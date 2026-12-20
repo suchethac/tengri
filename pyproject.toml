@@ -168,8 +168,21 @@ docs = [
     "sphinx-gallery>=0.15",
 ]
 
+[tool.setuptools]
+# Ship only the files declared under [tool.setuptools.package-data]; do not
+# pull every file under each package directory into the wheel/sdist. This is
+# what keeps src/tengri/data/filters_7dt out of the release build: its
+# package-data entry was removed (#2140), and the repo copy stays in place.
+include-package-data = false
+
 [tool.setuptools.packages.find]
 where = ["src"]
+# The 23 bundled 7DT curves live here but are not part of the release build
+# (#2140): excluding the package keeps every file under it -- .dat curves,
+# PROVENANCE.md and __init__.py -- out of the wheel and the sdist. The repo
+# copy is untouched; loading a 7dt_* band from an installed wheel raises a
+# clear error in tengri.observation.filters.bundled.
+exclude = ["tengri.data.filters_7dt"]
 
 [tool.setuptools.package-data]
 tengri = ["defaults.toml", "observation/data/filters_registry.json"]
@@ -179,7 +192,6 @@ tengri = ["defaults.toml", "observation/data/filters_registry.json"]
 "tengri.data.agn_ext" = ["*.dat", "PROVENANCE.md"]
 "tengri.data.agn_fe2" = ["*.txt", "PROVENANCE.md"]
 "tengri.data.h2_levels" = ["*.h5", "PROVENANCE.md"]
-"tengri.data.filters_7dt" = ["*.dat", "PROVENANCE.md"]
 "tengri.data.ssp_library_resolution" = ["*.dat", "PROVENANCE.md"]
 "tengri.data.ssp_mass_remaining" = ["*.h5", "PROVENANCE.md"]
 "tengri.data.ssp_top_z" = ["*.h5", "PROVENANCE.md"]
