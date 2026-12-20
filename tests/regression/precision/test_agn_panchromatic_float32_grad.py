@@ -49,7 +49,11 @@ def _log_total_flux(model, q):
     return jnp.log(jnp.sum(jnp.asarray(model.predict_photometry(q))))
 
 
-@pytest.mark.xfail(strict=True, reason=_REASON + ": 0.8956 vs 1.0000 on star_forming_photometry")
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason=_REASON + ": 0.8956 vs 1.0000 on star_forming_photometry",
+)
 def test_log_l_absorbed_mass_gradient_is_one_in_float32():
     model = _model(recipes.star_forming_photometry)
     params = _free_params(model)
@@ -59,7 +63,9 @@ def test_log_l_absorbed_mass_gradient_is_one_in_float32():
     np.testing.assert_allclose(g32, g64, rtol=1e-3)
 
 
-@pytest.mark.xfail(strict=True, reason=_REASON + ": agn_ir_frac gradient 3.02 vs 9.28")
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason=_REASON + ": agn_ir_frac gradient 3.02 vs 9.28"
+)
 def test_agn_panchromatic_ir_frac_gradient_matches_float64():
     model = _model(recipes.agn_panchromatic)
     params = _free_params(model)
