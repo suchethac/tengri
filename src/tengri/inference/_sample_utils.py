@@ -171,6 +171,12 @@ def _data_fingerprint(fitter: Any) -> str:
 
     override = getattr(fitter, "_line_flux_override", None)
     tail = (array_key(override.fluxes), array_key(override.errors)) if override is not None else ()
+    # #4177: params_override values ride the fingerprint tail so that two Fitters
+    # with identical data but different per-fit Fixed-param overrides (e.g. dust_Rv) no
+    # longer collide on the MAP-init cache.
+    params_override_tail = getattr(fitter, "_params_override_key", lambda: None)()
+    if params_override_tail is not None:
+        tail = (*tail, params_override_tail)
     key = derive_key(fitter, FINGERPRINT_POLICY, version=FINGERPRINT_VERSION, tail=tail)
     return stable_digest(repr(key).encode())
 
