@@ -138,6 +138,95 @@ def good_stated_dtype(grid):
 """
 
 
+def test_cached_loader_bare_conversion_is_flagged(tmp_path):
+    path = tmp_path / "mod.py"
+    path.write_text(
+        """import jax.numpy as jnp
+from functools import lru_cache
+@lru_cache
+def load(): return object()
+def f():
+    t = load()
+    return jnp.asarray(t.wave)
+"""
+    )
+    rows = mod.scan_cached_loader_uses([path])
+    assert len(rows) == 1
+    assert rows[0][3] == "VIOLATION: bare cached-loader read"
+
+
+def test_cached_loader_dtype_and_device_table_are_accepted(tmp_path):
+    path = tmp_path / "mod.py"
+    path.write_text(
+        """import jax.numpy as jnp
+from functools import lru_cache
+@lru_cache
+def load(): return object()
+def f():
+    t = load()
+    a = jnp.asarray(t.wave, dtype=jnp.float32)
+    return device_table(t.wave)
+"""
+    )
+    assert mod.scan_cached_loader_uses([path]) == []
+
+
+def test_cached_loader_name_crosses_modules(tmp_path):
+    a, b = tmp_path / "a.py", tmp_path / "b.py"
+    a.write_text(
+        """import functools\n@functools.lru_cache(maxsize=None)\ndef load(): return object()\n"""
+    )
+    b.write_text(
+        """import jax.numpy as jnp\ndef f():\n    t = load()\n    return jnp.asarray(t.wave)\n"""
+    )
+    assert len(mod.scan_cached_loader_uses([a, b])) == 1
+
+
+def test_direct_cached_loader_conversion_is_flagged(tmp_path):
+    path = tmp_path / "mod.py"
+    path.write_text(
+        """import jax.numpy as jnp
+from functools import lru_cache
+@lru_cache
+def load(): return object()
+def f(): return jnp.asarray(load().wave)
+"""
+    )
+    assert len(mod.scan_cached_loader_uses([path])) == 1
+
+
+_LOADER_MODULE = """
+import numpy as np
+import jax.numpy as jnp
+from functools import lru_cache
+from tengri.utils.host_array import host_array, device_table
+
+_LAM = host_array([0.1, 0.2, 0.3])
+
+
+@lru_cache
+def load_spectrum():
+    return object()
+
+
+def stated_use(x):
+    return len(_LAM) + device_table(_LAM).shape[0] * x
+
+
+def bare_cached_read(x):
+    spec = load_spectrum()
+    return jnp.asarray(spec.wave) + x
+"""
+
+
+def test_main_rejects_bare_cached_loader_read(tmp_path):
+    tree = tmp_path / "pkg"
+    tree.mkdir()
+    (tree / "mod.py").write_text(_LOADER_MODULE)
+    rc = mod.main(["--root", str(tree)])
+    assert rc != 0
+
+
 def test_library_conversions_without_a_stated_dtype_are_flagged(tmp_path):
     path = tmp_path / "agn_module.py"
     path.write_text(_LIBRARY_MODULE)

@@ -362,7 +362,7 @@ class AstrodustIRSEDComponent(EmissionComponent):
             "lgU_grid": jnp.asarray(templates.lgU, dtype=out_dtype),
             "lnu_template": lnu_template,
             "lnu_spinning": spd_aa,
-            "log_p0_msun": jnp.asarray(log_p0_msun),
+            "log_p0_msun": jnp.asarray(log_p0_msun, dtype=out_dtype),
         }
 
     def predict(

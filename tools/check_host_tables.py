@@ -103,6 +103,14 @@ def _verdict(parents: dict[ast.AST, ast.AST], node: ast.Name) -> str:
     return f"VIOLATION: bare in {type(p).__name__}"
 
 
+def _display_path(path: Path) -> Path:
+    """Path relative to the repo when printable, else the path itself (e.g. a tmp tree)."""
+    try:
+        return path.relative_to(REPO)
+    except ValueError:
+        return path
+
+
 def scan(paths: Iterable[Path]) -> list[tuple[Path, int, str, str]]:
     rows: list[tuple[Path, int, str, str]] = []
     for path in paths:
@@ -190,20 +198,105 @@ def scan_library_conversions(paths: Iterable[Path]) -> list[tuple[Path, int, str
     return rows
 
 
+def scan_cached_loader_uses(paths: Iterable[Path]) -> list[tuple[Path, int, str, str]]:
+    """Find dtype-unspecified JAX conversions of values from cached loaders."""
+    files = [(path, ast.parse(path.read_text(), filename=str(path))) for path in paths]
+    cached: set[str] = set()
+    for _, tree in files:
+        for fn in ast.walk(tree):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for dec in fn.decorator_list:
+                target = dec.func if isinstance(dec, ast.Call) else dec
+                name = (
+                    target.attr if isinstance(target, ast.Attribute) else getattr(target, "id", "")
+                )
+                if name in {"lru_cache", "cache"}:
+                    cached.add(fn.name)
+
+    def loader_call(node: ast.AST) -> bool:
+        if not isinstance(node, ast.Call):
+            return False
+        name = (
+            node.func.attr
+            if isinstance(node.func, ast.Attribute)
+            else getattr(node.func, "id", "")
+        )
+        return name in cached
+
+    def cached_read(node: ast.AST, names: set[str]) -> bool:
+        if isinstance(node, ast.Name):
+            return node.id in names
+        if isinstance(node, ast.Attribute):
+            return cached_read(node.value, names) or loader_call(node.value)
+        if isinstance(node, ast.Subscript):
+            return cached_read(node.value, names)
+        return loader_call(node)
+
+    rows: list[tuple[Path, int, str, str]] = []
+    for path, tree in files:
+        for fn in ast.walk(tree):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                continue
+            body = (
+                fn.body if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) else [fn.body]
+            )
+            names = set()
+            for stmt in body:
+                for node in ast.walk(stmt):
+                    if isinstance(node, ast.Assign) and loader_call(node.value):
+                        targets = node.targets
+                    elif isinstance(node, ast.AnnAssign) and loader_call(node.value):
+                        targets = [node.target]
+                    else:
+                        continue
+                    names.update(
+                        t.id
+                        for target in targets
+                        for t in ast.walk(target)
+                        if isinstance(t, ast.Name)
+                    )
+            for node in ast.walk(fn):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "jnp"
+                    and node.func.attr in {"array", "asarray"}
+                    and len(node.args) == 1
+                    and not any(k.arg == "dtype" for k in node.keywords)
+                    and cached_read(node.args[0], names)
+                ):
+                    rows.append(
+                        (
+                            path,
+                            node.lineno,
+                            ast.unparse(node)[:60],
+                            "VIOLATION: bare cached-loader read",
+                        )
+                    )
+    return rows
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
         "--list", action="store_true", help="print every table use with its verdict"
     )
+    parser.add_argument(
+        "--root", type=Path, default=SRC, help="package tree to scan (default: src/tengri)"
+    )
     args = parser.parse_args(argv)
-    rows = scan(sorted(SRC.rglob("*.py")))
+    root = args.root
+    rows = scan(sorted(root.rglob("*.py")))
     library_rows = scan_library_conversions(sorted(LIBRARY_DIR.rglob("*.py")))
+    loader_rows = scan_cached_loader_uses(sorted(root.rglob("*.py")))
     if args.list:
-        for path, line, name, verdict in rows + library_rows:
-            print(f"{path.relative_to(REPO)}:{line}: {name:<30} {verdict}")
+        for path, line, name, verdict in rows + library_rows + loader_rows:
+            print(f"{_display_path(path)}:{line}: {name:<30} {verdict}")
         print(f"{len(rows)} table uses inside function bodies")
         return 0
-    bad = [r for r in rows if r[3].startswith("VIOLATION")] + library_rows
+    bad = [r for r in rows if r[3].startswith("VIOLATION")] + library_rows + loader_rows
     if not rows:
         print("check_host_tables: no host tables found under src/tengri (the census is empty)")
         return 1
@@ -214,7 +307,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     print(f"check_host_tables: {len(bad)} table use(s) reach JAX as a bare module-scope array:")
     for path, line, name, verdict in bad:
-        print(f"  {path.relative_to(REPO)}:{line}: {name}  {verdict}")
+        print(f"  {_display_path(path)}:{line}: {name}  {verdict}")
     print(
         "Wrap as device_table(NAME) for the device copy in this trace's dtype, "
         "or np.asarray(NAME) for host use."
