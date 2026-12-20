@@ -302,6 +302,8 @@ the forward model, and listed oldest first within each group.
   [doi:10.1086/316293](https://doi.org/10.1086/316293).
 - SMC, LMC, and MW extinction curves. Gordon et al. (2003),
   [arXiv:astro-ph/0305257](https://arxiv.org/abs/astro-ph/0305257).
+- THEMIS Effective Attenuation (TEA) curve, tengri's `tea` law (Eq. 3). Faucher &
+  Blanton (2024), [doi:10.3847/1538-4357/ad9334](https://doi.org/10.3847/1538-4357/ad9334).
 - SMC Bar and LMC extinction curves. Pei (1992),
   [doi:10.1086/171637](https://doi.org/10.1086/171637).
 - Milky Way extinction curve from the far ultraviolet to the mid-infrared, tengri's `gordon23` law (R(V) = 3.1). Gordon et al. (2023),

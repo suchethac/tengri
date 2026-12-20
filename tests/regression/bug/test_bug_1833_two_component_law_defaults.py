@@ -63,6 +63,7 @@ import pytest
 from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, SSPData, list_dust_laws
 from tengri.components.dust.laws._registry import is_diffuse_only_law
 from tengri.observation.photometry import FilterCurve
+from tests._law_required import required_law_params
 
 pytestmark = pytest.mark.regression_bug
 
@@ -79,7 +80,9 @@ _TAU = 1.0
 #: default left to protect, and stating one now raises rather than being a no-op.
 #: :func:`test_narayanan_z_declares_no_shape_parameter_to_protect` pins that,
 #: so this list shrinking is a recorded fact and not a silent deletion.
-_PAPER_DEFAULT_LAWS = ("kriek_conroy", "tea")
+#: ``tea`` left in #3081: Faucher & Blanton (2024) give no default curve, so the law
+#: requires ``tea_slope`` and ``tea_bump`` and has no published default to protect.
+_PAPER_DEFAULT_LAWS = ("kriek_conroy",)
 
 
 def _all_laws() -> tuple[str, ...]:
@@ -189,8 +192,8 @@ def test_both_dust_geometries_agree_on_every_law(law, dust_ssp, uv_obs):
     """
     if is_diffuse_only_law(law):
         pytest.skip(f"{law} is legal only as law_diff: no single_component build to compare")
-    a = _sed(_build(dust_ssp, uv_obs, _single(law)))
-    b = _sed(_build(dust_ssp, uv_obs, _two(law)))
+    a = _sed(_build(dust_ssp, uv_obs, _single(law, **required_law_params(law))))
+    b = _sed(_build(dust_ssp, uv_obs, _two(law, **required_law_params(law))))
     diff = _rel(a, b)
     assert diff <= _INERT_TOL, (
         f"'{law}' gives different curves on the two dust geometries: max rel {diff:.6e}. "

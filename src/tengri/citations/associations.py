@@ -79,6 +79,7 @@ DUST_LAW_CITATIONS: dict[str, list[str]] = {
     "kriek_conroy": ["kriek_conroy2013"],
     "smc": ["pei1992"],
     "lmc": ["pei1992"],
+    "tea": ["faucher2024"],
     "gordon23": ["gordon2023_g23"],
     "cardelli": ["cardelli1989"],
     "mw": ["cardelli1989"],

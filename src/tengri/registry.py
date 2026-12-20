@@ -459,9 +459,15 @@ def _usage_hint(name: str, kind: str) -> str:
                 f"SEDModel.build(..., dust_attenuation={{'type': 'two_component', "
                 f"'law_bc': 'calzetti', 'law_diff': '{name}'}})"
             )
+        from tengri.components.dust.laws._registry import law_required_kwargs
+
+        # A law with no default curve (tea) builds only with its parameters set.
+        required = "".join(
+            f", '{kw.removeprefix('dust_')}': FREE" for kw in sorted(law_required_kwargs(name))
+        )
         return (
             f"SEDModel.build(..., dust_attenuation={{'type': 'single_component', "
-            f"'law': '{name}'}})"
+            f"'law': '{name}'{required}}})"
         )
     if kind == "dust_emission":
         from tengri.parameters.groups import _standalone_dust_emission_types
