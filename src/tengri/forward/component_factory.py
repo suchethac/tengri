@@ -35,7 +35,7 @@ from typing import Any, NamedTuple
 
 import jax.numpy as jnp
 
-from tengri.components.agn.component import AGNSEDComponentConfig
+from tengri.components.agn.component import AGNSEDComponentConfig, _published_scalar
 
 # Attenuator component CLASSES are resolved from _REGISTRY via the dispatch
 # seam (single dispatch, #844), only their config dataclasses are imported here.
@@ -434,6 +434,7 @@ def build_components(
     dust_parameterization: str = "tau_bc_diff",
     dust_ir_diffuse_screen: bool = False,
     dust_ir_cmb: bool = False,
+    dust_ir_md_over_mh: str = "jones2017",
     dust_emission_model: str = "modified_blackbody",
     astrodust_spinning_dust: bool = False,
     astrodust_f_cnm: float = 0.28,
@@ -659,6 +660,7 @@ def build_components(
             atten_type = "age_binned"
             atten_config = AgeBinnedDustComponentConfig(
                 screens=tuple(dust_screens),
+                shock_screen=dust_shock_screen,
                 nebular_screen=age_binned_nebular_mode(dust_nebular_screen),
                 law_neb=dust_law_neb if dust_nebular_screen == "own" else None,
                 transition_width_dex=dust_transition_width_dex,
@@ -791,6 +793,8 @@ def build_components(
                     "unconditionally (or has no CMB option); refusing to apply it twice."
                 )
             emission_component.cmb = dust_ir_cmb
+            if hasattr(emission_component, "md_over_mh"):
+                emission_component.md_over_mh = dust_ir_md_over_mh
             components.append(emission_component)
 
     # 3. Nebular (optional)
@@ -1621,3 +1625,69 @@ def state_to_emission_lines(state: Any):
         all_waves=line_waves,
         all_lums=line_lums,
     )
+
+
+#: Declared dust-emission outputs published by dust emission backends but not
+#: yet in the property catalog (#3144): key -> (units, doc).
+#: ``log_L_ir_emergent`` is published only when ``dust_emission={'diffuse_screen': True}``;
+#: ``L_ir_emission`` and ``dust_umean`` only by backends that declare them in their
+#: ``outputs``.
+_PUBLISHED_DUST_EMISSION_PROPERTIES = {
+    "log_L_ir_emergent": (
+        "dex",
+        "log10 of the IR luminosity escaping the diffuse dust screen [dex re erg/s]",
+    ),
+    "L_ir_emission": (
+        "erg/s",
+        "IR luminosity re-emitted by the dust template [erg/s]",
+    ),
+    "dust_umean": (
+        "",
+        "mean starlight intensity <U> heating the dust, in units of the local "
+        "ISRF [dimensionless]",
+    ),
+}
+
+
+def _declares_output(component, key: str) -> bool:
+    """Whether a chain component declares ``key`` among its cross-component outputs."""
+    return key in {d.name for d in getattr(component, "_outputs_tuple", ())}
+
+
+def _is_diffuse_screen(component) -> bool:
+    """Whether the dust emission component applies the single-pass diffuse screen."""
+    return bool(getattr(component, "diffuse_screen", False))
+
+
+# Register dust emission properties in the property catalog (#3144)
+# This runs after all component modules are imported, avoiding circular imports.
+# Registered once under the ``dust_emission`` group name, which is the name the
+# dust emission component carries in the forward chain whatever backend type is
+# selected (the registry type name would not match the chain component name).
+def _register_dust_emission_properties() -> None:
+    from tengri.forward.properties import Property, register_properties
+
+    predicates = {
+        "log_L_ir_emergent": lambda c: (
+            _declares_output(c, "log_L_ir_emergent") and _is_diffuse_screen(c)
+        ),
+        "L_ir_emission": lambda c: _declares_output(c, "L_ir_emission"),
+        "dust_umean": lambda c: _declares_output(c, "dust_umean"),
+    }
+
+    register_properties(
+        "dust_emission",
+        {
+            key: Property(
+                units=units,
+                group="dust_emission",
+                doc=doc,
+                fn=_published_scalar(key),
+                available=predicates[key],
+            )
+            for key, (units, doc) in _PUBLISHED_DUST_EMISSION_PROPERTIES.items()
+        },
+    )
+
+
+_register_dust_emission_properties()

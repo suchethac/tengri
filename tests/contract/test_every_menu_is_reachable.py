@@ -46,7 +46,7 @@ import warnings
 import pytest
 
 import tengri
-from tengri.registry import _every_menu_lister, _menu_listers
+from tengri.registry import _NETWORKED_LISTERS, _every_menu_lister, _menu_listers
 
 pytestmark = [pytest.mark.contract, pytest.mark.regression_bug]
 
@@ -150,6 +150,9 @@ class TestTheCensus:
             fn = getattr(tengri, name, None) if name.startswith("list_") else None
             if name == "list_all" or not callable(fn):
                 continue  # list_all is the meta-lister; census excludes it by design
+            if name in _NETWORKED_LISTERS:
+                assert name not in census, f"{name} reaches the network yet is swept"
+                continue
             rows = fn()
             if isinstance(rows, list) and rows and isinstance(rows[0], dict) and "name" in rows[0]:
                 menus[name] = str(rows[0]["name"])

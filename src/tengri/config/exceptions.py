@@ -23,6 +23,20 @@ class TengriError(Exception):
     """
 
 
+class RemovedNameError(TengriError, AttributeError):
+    """A public name that was removed; the message names its replacement.
+
+    An ``AttributeError`` so ``hasattr``, ``getattr(obj, name, default)`` and module
+    introspection see the name as absent. A ``from module import name`` of it reports
+    Python's generic ``ImportError``; attribute access shows the replacement.
+
+    Parameters
+    ----------
+    message : str
+        The removed name and what to use instead.
+    """
+
+
 class ParameterError(TengriError, ValueError):
     """Invalid parameter names, values, or conflicts.
 

@@ -2251,8 +2251,8 @@ class Fitter:
 
     References
     ----------
-    .. [1] B. D. Johnson et al., "Prospector: Stellar Population Inference from
-       Spectra and SEDs," ApJS, 254, 22 (2021).
+    .. [1] B. D. Johnson et al., "Stellar Population Inference with
+       Prospector," ApJS, 254, 22 (2021).
        arXiv:2012.01426. https://doi.org/10.3847/1538-4365/abef67
 
     Examples
@@ -2674,7 +2674,7 @@ class Fitter:
         - simple diagonal Gaussian → ``PhotometryLikelihood`` /
           ``SpectroscopyLikelihood``
         - joint phot+spec → ``CompositeLikelihood``
-        - Student-t (variable noise) → ``StudentTLikelihood``
+        - Student-t (variable noise) → ``NoiseModel(student_t_dof=nu)``
         - censored data → ``CensoredLikelihood``
         - spec covariance → ``MultivariateGaussianLikelihood``
         - calibration marginalization → ``CalibrationMarginalizedLikelihood``
@@ -4734,8 +4734,8 @@ class Fitter:
            inference," JMLR, 23, 306 (2022).
            https://arxiv.org/abs/2108.03782
 
-        .. [4] B. D. Johnson et al., "Prospector: Stellar Population Inference
-           from Spectra and SEDs," ApJS, 254, 22 (2021).
+        .. [4] B. D. Johnson et al., "Stellar Population Inference with
+           Prospector," ApJS, 254, 22 (2021).
            arXiv:2012.01426. https://doi.org/10.3847/1538-4365/abef67
 
         Examples

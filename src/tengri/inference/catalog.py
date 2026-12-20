@@ -18,7 +18,11 @@ from tengri.inference.catalog_fitter import (
     CatalogPosterior,
     _CatalogFitterOriginal as CatalogFitter,
 )
-from tengri.inference.catalog_ingest import ingest_catalog
+from tengri.inference.catalog_ingest import (
+    _REMOVED_OBSERVED_RELATIVE_ERROR,
+    ingest_catalog,
+    observed_relative_error_removed_message,
+)
 from tengri.inference.history_ingest import ingest_histories, refuse_history_past_obs_time
 from tengri.parameters.resolve import refuse_fixed_overrides
 from tengri.utils.batching import GALAXY_CHUNK_SIZE
@@ -350,12 +354,6 @@ class Catalog:
     lim_flag : {"none", "noscaling", "full"}, optional
         CIGALE's ``lim_flag`` convention for limits and invalid bands in the
         error column. See :func:`~tengri.inference.catalog_ingest.ingest_catalog`.
-    observed_relative_error : float, optional
-        Relative model error [dimensionless] added in quadrature, scaled by the
-        observed flux, to every detected band, as CIGALE's ``additionalerror``.
-        ``None`` adds nothing. See
-        :func:`~tengri.inference.catalog_ingest.ingest_catalog`.
-
     Raises
     ------
     ValueError
@@ -363,7 +361,10 @@ class Catalog:
         mechanism validation fails, or a NaN is present with
         ``missing="error"``.
     TypeError
-        If ``flux_unit`` is not provided.
+        If ``flux_unit`` is not provided, or the removed
+        ``observed_relative_error`` is passed: the observed-flux calibration
+        floor is ``NoiseModel(calibration_floor=f, scale='observed')`` on the
+        model's ``Observation``.
 
     Examples
     --------
@@ -390,12 +391,14 @@ class Catalog:
         missing="error",
         default_relative_error=None,
         lim_flag=None,
-        observed_relative_error=None,
+        observed_relative_error=_REMOVED_OBSERVED_RELATIVE_ERROR,
     ):
         """Initialize a Catalog with eager ingestion and validation.
 
         Parameters are documented in the class docstring.
         """
+        if observed_relative_error is not _REMOVED_OBSERVED_RELATIVE_ERROR:
+            raise observed_relative_error_removed_message("Catalog")
         self.table = table
         # Set by from_histories; makes predict() argument-optional (#1396).
         self._history_columns = None
@@ -423,7 +426,6 @@ class Catalog:
                 missing=missing,
                 default_relative_error=default_relative_error,
                 lim_flag=lim_flag,
-                observed_relative_error=observed_relative_error,
             )
             self._catalog_arrays = ca
 
