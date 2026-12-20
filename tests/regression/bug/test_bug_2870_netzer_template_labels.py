@@ -21,8 +21,9 @@ code parses the header. Two checks run:
   (``tests/fixtures/grahsp/netzer_disc_header_map.json``), which always runs.
 
 Upstream's labeling is a corrected upstream error, applied in the builder
-(``tools/build_grahsp_hdf5.py``) rather than inherited. The upstream reference file
-has no Netzer disc group, so no crossval comparison depends on the old labels.
+(``tools/build_grahsp_hdf5.py``) rather than inherited. The upstream reference file's Netzer disc
+was built with the old labels; the last test below pins that it equals the header-decoded node
+(8, 0, 0.03), not the node it is labeled (8, 0, 0.3) (#3029).
 
 Notes
 -----
@@ -38,6 +39,7 @@ import json
 import re
 from pathlib import Path
 
+import h5py
 import numpy as np
 import pytest
 
@@ -127,3 +129,31 @@ def test_header_map_fixture_matches_loaded_templates():
             rtol=1e-6,
             err_msg=f"column {col['column']} ({col['header']}) is not template {node}",
         )
+
+
+@pytest.mark.regression_bug
+def test_upstream_netzer_fiducial_is_the_header_decoded_node_not_its_label():
+    """#3029: upstream's 'M=8, a=0, Mdot=0.3' disc is headed M=8, a=0, Mdot=0.03.
+
+    data/grahsp_upstream_reference.h5 holds upstream GRAHSP's netzer_mn12 disc, built with the
+    labels (8.0, 0, 0.3) (the enumeration-order mislabeling of #2870). Measured 2026-12-21 with
+    both templates read by linear interpolation on the upstream grid, over 91.2 nm to 10 um:
+    the upstream disc equals tengri's (8.0, 0.0, 0.03) template to 1e-15 and differs from
+    tengri's (8.0, 0.0, 0.3) template by up to 0.39 dex (ratio 0.40 to 1.89). So the 'shape
+    differs from upstream' of #3029 is upstream's label error, not a tengri template error.
+    """
+    path = REPO_ROOT / "data" / "grahsp_upstream_reference.h5"
+    with h5py.File(path, "r") as f:
+        wave = np.asarray(f["wavelength_nm"])
+        upstream = np.asarray(f["fiducial"]["netzer_mn12.agn.activate_Disk"]) / 510.0
+    templates = load_grahsp_templates()
+    window = (wave > 91.2) & (wave < 1.0e4)
+
+    def row_on_upstream_grid(node):
+        row = np.asarray(templates.disc_lumin[_loaded_row(templates, node)])
+        return np.interp(wave, np.asarray(templates.disc_wave_nm), row) / 510.0
+
+    decoded = row_on_upstream_grid((8.0, 0.0, 0.03))
+    np.testing.assert_allclose(decoded[window], upstream[window], rtol=1e-9)
+    labeled = row_on_upstream_grid((8.0, 0.0, 0.3))
+    assert np.max(np.abs(np.log10(labeled[window] / upstream[window]))) > 0.3
