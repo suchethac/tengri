@@ -14,11 +14,11 @@ import numpy as np
 import pytest
 
 from tengri import Catalog, Fitter
+from tengri.inference.fitter import catalog_redshift_span
 from tests.integration.use_cases.run import (
     _load_ssp,
     _mock,
     _model,
-    _predicted,
     _standardized,
     _truth,
     case_named,
@@ -85,18 +85,24 @@ def test_catalog_row_no_failed_entries(fits):
 
 
 def test_forward_equivalence_at_identical_parameters(fits):
-    """(ii-a) Same parameters in, same fluxes out, catalog path against the single path."""
-    catalog, singles = fits["catalog"], fits["singles"]
-    case, sed, forward = fits["case"], fits["sed"], fits["forward"]
-    table = {n: np.array([_params(s)[n] for s in singles]) for n in _params(singles[0])}
-    cat_flux = np.asarray(catalog.predict(table))
+    """(ii-a) The promoted runtime-redshift model predicts what the fixed-z model predicts.
+
+    Both go through ``predict_photometry`` on the same approximation setting, at the singles'
+    MAP parameters; the catalog model is the one ``CatalogFitter`` builds from the catalog's
+    redshift span.
+    """
+    sed, singles = fits["sed"], fits["singles"]
+    z = float(fits["case"].redshift)
+    promoted = sed.with_runtime_redshift(catalog_redshift_span(np.full(N_GAL, z)))
     worst = 0.0
-    for i, single in enumerate(singles):
-        single_flux = _predicted(case, sed, forward, _params(single))
-        worst = max(worst, float(np.max(np.abs(cat_flux[i] - single_flux) / np.abs(single_flux))))
-    print(f"max relative flux difference, catalog.predict vs single path: {worst:.3e}")
+    for single in singles:
+        params = _params(single)
+        fixed = np.asarray(sed.predict_photometry(params))
+        runtime = np.asarray(promoted.predict_photometry({**params, "redshift": z}))
+        worst = max(worst, float(np.max(np.abs(runtime - fixed) / np.abs(fixed))))
+    print(f"max relative flux difference, promoted vs fixed-z model: {worst:.3e}")
     assert worst <= FLUX_RTOL, (
-        f"catalog and single forward differ by {worst:.3e} (bar {FLUX_RTOL})"
+        f"promoted and fixed-z forward differ by {worst:.3e} (bar {FLUX_RTOL})"
     )
 
 
