@@ -14,7 +14,7 @@ from tengri import DEFAULT, Fixed, ForwardModel, SEDModel, Uniform
 from tengri.forward._model_runtime import _ModelRuntime
 from tengri.inference import jit_engine
 from tengri.inference._model_cache import _default_owner
-from tengri.inference.fitter import Fitter, _memoized_predict_jit
+from tengri.inference.fitter import Fitter
 
 pytestmark = pytest.mark.regression_bug
 
@@ -77,23 +77,29 @@ def test_equal_models_do_not_share_per_model_programs():
     first = ForwardModel((), None)
     second = ForwardModel((), None)
     assert first == second
-    first_jit = _memoized_predict_jit(first, "predict_photometry")
+    entry = _default_owner.get_or_compile_model(first).setdefault("probe_program", object())
     assert hash(first) == hash(second)
-    assert _memoized_predict_jit(second, "predict_photometry") is not first_jit
+    second_entry = _default_owner.get_or_compile_model(second).setdefault(
+        "probe_program", object()
+    )
+    assert second_entry is not entry
 
 
 def test_runtime_state_is_not_copied_or_serialized():
     """Copy and persistence do not carry over an unpicklable runtime program (#3959)."""
     model = ForwardModel((), None)
     leaves, tree = jax.tree.flatten(model)
-    first_jit = _memoized_predict_jit(model, "predict_photometry")
+    entry = _default_owner.get_or_compile_model(model).setdefault("probe_program", object())
     _default_owner.get_or_compile_model(model)["unpicklable"] = lambda: model
     assert jax.tree.flatten(model) == (leaves, tree)
     for clone in (copy.copy(model), copy.deepcopy(model), pickle.loads(pickle.dumps(model))):
         assert clone is not model
         assert clone == model
         assert _default_owner.get_or_compile_model(clone) == {}
-        assert _memoized_predict_jit(clone, "predict_photometry") is not first_jit
+        clone_entry = _default_owner.get_or_compile_model(clone).setdefault(
+            "probe_program", object()
+        )
+        assert clone_entry is not entry
 
 
 class _SlottedModel(_ModelRuntime):
