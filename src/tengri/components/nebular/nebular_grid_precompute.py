@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 r"""Adaptive-axis nebular line grid: variable ionization via precompute (#950).
 
-Generalizes the fixed-ionization line-per-Q_H table (:mod:`line_precompute`,
-#955) to a grid over the ionization parameters that are **free** in a given
-model. Cue makes each nebular line luminosity exactly linear in the hydrogen-
+Generalizes the fixed-ionization line-per-Q_H table (#955) to a grid over the
+ionization parameters that are **free** in a given model. Cue makes each
+nebular line luminosity exactly linear in the hydrogen-
 ionizing photon rate Q_H, and the per-Q_H factor depends only on the stellar
 metallicity (which sets the ionizing-spectrum shape) and the gas conditions
 (logU, gas-phase metallicity): **not** on the star-formation-history shape
@@ -62,7 +62,6 @@ from tengri.components.nebular._params import (
 from tengri.components.nebular._shared import _FixedLineCells, render_nebular_lines
 from tengri.components.nebular.component import NebularSEDComponent
 from tengri.components.nebular.ionizing_spectrum import straight_through_clip
-from tengri.components.nebular.line_precompute import _log10_four_pi_dl2
 from tengri.components.nebular.nebular_band_z import (
     continuum_band_from_slab,
     continuum_z_slab,
@@ -89,7 +88,16 @@ from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import interp_nd_pchip
 from tengri.utils.host_array import device_table
 from tengri.utils.physics_constants import C_KM_S
-from tengri.utils.scale import apply_log10_scale, pow10, representable_floor
+from tengri.utils.scale import apply_log10_scale, log10_four_pi_dl2, pow10, representable_floor
+
+
+def _log10_four_pi_dl2(redshift) -> jnp.ndarray:
+    """log10(4 pi d_L(z)^2) [dex]: the line luminosity -> observed flux divisor."""
+    from tengri.cosmology import luminosity_distance
+
+    dl_cm = jnp.asarray(luminosity_distance(jnp.asarray(redshift))).reshape(())
+    return log10_four_pi_dl2(dl_cm)
+
 
 #: Parameters that may become grid axes when free. ``met_logzsol`` sets the
 #: ionizing-spectrum shape; ``neb_logU`` / ``neb_logZ_gas`` are the gas
@@ -820,10 +828,10 @@ def _refuse_tabulated_metallicity(model):
     model with a parametric metallicity. Metal-line ratios are what a nebular
     fit is *for*, so this is refused rather than warned about.
 
-    This is the same reasoning as ``_REQUIRED_FIXED`` in ``line_precompute``,
-    which refuses a *free* ionization parameter because the single-metallicity
-    axis makes reconstruction wrong away from its reference. Here the axis is
-    missing outright.
+    This is the same reasoning as the fixed-ionization requirement of the
+    retired fixed-axis line table (#955), which refuses a *free* ionization
+    parameter because the single-metallicity axis makes reconstruction wrong
+    away from its reference. Here the axis is missing outright.
 
     A tabulated **SFH** is fine and deliberately still allowed: the table is
     per-Q_H and so SFH-independent to 0.3% end-to-end (see

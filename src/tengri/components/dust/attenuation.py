@@ -51,7 +51,7 @@ References
 - Calzetti et al. 2000, ApJ, 533, 682
 - Cardelli et al. 1989, ApJ, 345, 245
 - Charlot & Fall 2000, ApJ, 539, 718
-- Conroy, White & Gunn 2010, ApJ, 708, 58
+- Conroy, Schiminovich & Blanton 2010, ApJ, 718, 184
 - Gordon et al. 2003, ApJ, 594, 279
 - Haskell et al. 2024, arXiv:2401.11007
 - Hobson & Padman 1993, MNRAS, 264, 161
@@ -707,7 +707,7 @@ def _pei92_curve(
 
     References
     ----------
-    .. [1] P. G. Pei, "Interstellar Dust from the Ultraviolet to the Infrared,"
+    .. [1] Y. C. Pei, "Interstellar Dust from the Milky Way to the Magellanic Clouds,"
        ApJ, 395, 130 (1992).
        https://doi.org/10.1086/171637
     """
@@ -783,7 +783,7 @@ def smc(
 
     References
     ----------
-    P. G. Pei, "Interstellar Dust from the Ultraviolet to the Infrared,"
+    Y. C. Pei, "Interstellar Dust from the Milky Way to the Magellanic Clouds,"
     ApJ, 395, 130 (1992).
     """
     return _pei92_curve(
@@ -826,7 +826,7 @@ def lmc(
 
     References
     ----------
-    P. G. Pei, "Interstellar Dust from the Ultraviolet to the Infrared,"
+    Y. C. Pei, "Interstellar Dust from the Milky Way to the Magellanic Clouds,"
     ApJ, 395, 130 (1992).
     """
     return _pei92_curve(
@@ -1962,7 +1962,7 @@ narayanan_z.redshift_breakpoints = tuple(float(z) for z in _NARAYANAN_Z_NODES)
 
 @register_dust_law(
     "conroy2010",
-    citation="Conroy et al. 2010 (ApJ 708, 58)",
+    citation="Conroy, Schiminovich & Blanton 2010 (ApJ 718, 184)",
     short_doc="Conroy+10 CCM89 with scalable 2175 Å bump (FSPS dust_type=1)",
 )
 def conroy2010(
@@ -2054,9 +2054,10 @@ def conroy2010(
        between Infrared, Optical, and Ultraviolet Extinction," ApJ, 345, 245 (1989).
        https://doi.org/10.1086/167900
 
-    .. [2] C. Conroy, R. H. White, and J. S. Gunn, "Recovering the Intergalactic
-       Dust from Galaxies with z < 1," ApJ, 708, 58 (2010).
-       https://doi.org/10.1088/0004-637X/708/1/58
+    .. [2] C. Conroy, D. Schiminovich, and M. R. Blanton, "Dust Attenuation in
+       Disk-dominated Galaxies: Evidence for the 2175 Å Dust Feature," ApJ, 718,
+       184 (2010). arXiv:1003.2202.
+       https://doi.org/10.1088/0004-637X/718/1/184
     """
     wave_um = wavelength / 1e4
     x = 1.0 / wave_um
@@ -2239,7 +2240,7 @@ def wg00_shell(
     References
     ----------
     .. [1] A. N. Witt and K. D. Gordon, "Multiple Scattering in Clumpy Media.
-       I. Point Source Embedded in a Clumpy Medium," ApJ, 528, 799 (2000).
+       II. Galactic Environments," ApJ, 528, 799 (2000).
        https://doi.org/10.1086/308197
     """
     reject_unread_law_kwargs(law_params, (law,), "wg00_shell")
@@ -2404,7 +2405,7 @@ def wg00_dusty(
        https://doi.org/10.1093/mnras/264.1.161
 
     .. [3] A. N. Witt and K. D. Gordon, "Multiple Scattering in Clumpy Media.
-       I. Point Source Embedded in a Clumpy Medium," ApJ, 528, 799 (2000).
+       II. Galactic Environments," ApJ, 528, 799 (2000).
        https://doi.org/10.1086/308197
     """
     reject_unread_law_kwargs(law_params, (law,), "wg00_dusty")
@@ -2808,7 +2809,8 @@ def hd23_mwrv31(wavelength: jnp.ndarray) -> jnp.ndarray:
     References
     ----------
     .. [1] B. S. Hensley & B. T. Draine, "The Astrodust+PAH Model: A Unified
-       Description of the Dust of the Diffuse Milky Way," ApJ, 948, 55 (2023).
+       Description of the Extinction, Emission, and Polarization from Dust in the
+       Diffuse Interstellar Medium," ApJ, 948, 55 (2023).
        arXiv:2208.12365. https://doi.org/10.3847/1538-4357/acc4c2
     .. [2] C. C. Lovell et al. 2025, Open J. Astrophys. 8,
        "Synthesizer: a Software Package for Synthetic Astronomical Observables,"

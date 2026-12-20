@@ -149,7 +149,6 @@ UNCURATED_DOIS = frozenset(
         "10.1051/0004-6361/201322803",  # attenuation.py
         "10.1051/0004-6361/201323152",  # _shared.py
         "10.1051/0004-6361/201731036",  # mean_sfh.py
-        "10.1051/0004-6361/202450510",  # disc.py +2
         "10.1051/0004-6361:20042363",  # disc.py +1
         "10.1051/0004-6361:20078263",  # mean_sfh.py (corrected DOI of a pinned wrong one)
         "10.1086/130718",  # _recombination_coeffs.py (corrected DOI of a pinned wrong one)
@@ -157,7 +156,6 @@ UNCURATED_DOIS = frozenset(
         "10.1086/161102",  # xray.py
         "10.1086/162480",  # _polar_smc_opacity.py
         "10.1086/162681",  # attenuation.py (corrected DOI of a pinned wrong one)
-        "10.1086/171637",  # attenuation.py
         "10.1086/174346",  # spectral.py +1 (corrected DOI of a pinned wrong one)
         "10.1086/307523",  # properties.py
         "10.1086/308056",  # spectral.py
@@ -171,7 +169,6 @@ UNCURATED_DOIS = frozenset(
         "10.1086/509629",  # radio_precompute.py
         "10.1086/519990",  # xray.py
         "10.1086/651008",  # desi.py +1
-        "10.1088/0004-637x/708/1/58",  # attenuation.py
         "10.1088/0004-637x/737/2/67",  # unified.py +2
         "10.1088/0004-637x/770/1/57",  # mean_sfh.py
         "10.1088/0067-0049/189/1/15",  # blr.py
@@ -234,12 +231,7 @@ UNCURATED_DOIS = frozenset(
 BIB_TITLE_DRIFT = frozenset(
     {
         "10.1051/0004-6361/200912497",  # bib: Analysis of galaxy spectral energy distributi
-        "10.1086/308197",  # bib: Multiple Scattering in Clumpy Media. II. Galactic Environm
         "10.1086/511055",  # bib: Infrared Emission from Interstellar Dust. IV. The Silicate
-        "10.1111/j.1365-2966.2012.21455.x",  # bib: Far-infrared spectral energy distributio
-        "10.3847/1538-4357/ab133c",  # bib: How to Measure Galaxy Star Formation Histories.
-        "10.3847/1538-4357/acc4c2",  # bib: The Astrodust+PAH Model: A Unified Description o
-        "10.3847/1538-4365/abef67",  # bib: Stellar Population Inference with Prospector
         "10.3847/2041-8213/adc388",  # bib: Improving Photometric Redshifts of Epoch of Reio
     }
 )
