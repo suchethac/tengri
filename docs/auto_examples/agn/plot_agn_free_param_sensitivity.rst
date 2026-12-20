@@ -116,7 +116,7 @@ blocks consume.
 
  .. code-block:: none
 
-    AGN parameters freed by agn={'all_params': FREE} (block-scoped): ['agn_a_spin', 'agn_ebv_disc', 'agn_inc_deg', 'agn_ir_frac', 'agn_log_mbh', 'agn_nlr_cf', 'agn_nlr_line_efficiency', 'agn_tau', 'agn_theta_torus', 'agn_torus_frac']
+    AGN parameters freed by agn={'all_params': FREE} (block-scoped): ['agn_a_spin', 'agn_ebv_disc', 'agn_inc_deg', 'agn_ir_frac', 'agn_log_mbh', 'agn_nlr_cf', 'agn_nlr_line_efficiency', 'agn_tau', 'agn_torus_frac']
 
 
 
@@ -127,7 +127,7 @@ Sweep three consumed parameters across their priors. We build the model once
 with the AGN sector held fixed at its defaults, then override one parameter at
 a time in the prediction dict — a clean, deterministic parameter sweep.
 
-.. GENERATED FROM PYTHON SOURCE LINES 72-118
+.. GENERATED FROM PYTHON SOURCE LINES 72-119
 
 .. code-block:: Python
 
@@ -136,7 +136,8 @@ a time in the prediction dict — a clean, deterministic parameter sweep.
         "log_lbol": 12.0,
         "lum_ratio": 1.0,
         "disc": {"type": "multicolor", "log_mbh": tengri.FREE},
-        "torus": {"type": "nenkova", "tau": tengri.FREE, "theta_torus": tengri.FREE},
+        "torus": {"type": "nenkova", "tau": tengri.FREE},
+        "inc_deg": tengri.FREE,
         "nlr": {"type": "analytic"},
         "blr": {"type": "none"},
     }
@@ -147,7 +148,7 @@ a time in the prediction dict — a clean, deterministic parameter sweep.
 
     SWEEPS = [
         ("agn_log_mbh", np.linspace(6.5, 9.5, 5), r"$\log_{10}(M_{\rm BH}/M_\odot)$"),
-        ("agn_theta_torus", np.linspace(20.0, 80.0, 5), r"Torus opening angle $\theta$ [deg]"),
+        ("agn_inc_deg", np.linspace(10.0, 80.0, 5), r"Viewing angle $i$ [deg]"),
         ("agn_tau", np.linspace(10.0, 140.0, 5), r"Nenkova torus $\tau_{9.7}$"),
     ]
 
@@ -181,7 +182,7 @@ a time in the prediction dict — a clean, deterministic parameter sweep.
 
 
 .. image-sg:: /auto_examples/agn/images/sphx_glr_plot_agn_free_param_sensitivity_001.png
-   :alt: Rest-frame AGN SED as each of three freed parameters is varied, $\log_{10}(M_{\rm BH}/M_\odot)$, Torus opening angle $\theta$ [deg], Nenkova torus $\tau_{9.7}$
+   :alt: Rest-frame AGN SED as each of three freed parameters is varied, $\log_{10}(M_{\rm BH}/M_\odot)$, Viewing angle $i$ [deg], Nenkova torus $\tau_{9.7}$
    :srcset: /auto_examples/agn/images/sphx_glr_plot_agn_free_param_sensitivity_001.png
    :class: sphx-glr-single-img
 
@@ -199,7 +200,7 @@ a time in the prediction dict — a clean, deterministic parameter sweep.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 40.837 seconds)
+   **Total running time of the script:** (0 minutes 11.113 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_agn_free_param_sensitivity.py:
