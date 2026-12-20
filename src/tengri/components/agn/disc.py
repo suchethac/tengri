@@ -1310,7 +1310,7 @@ def _hot_corona_lnu(
 
     References
     ----------
-    .. [1] A. Kubota and C. Done, "A physical model of the broadband continuum
+    .. [1] A. Kubota and C. Done, "A physical model of the broad-band continuum
        of AGN and its implications for the UV/X relation and optical
        variability," MNRAS, 480, 1247 (2018). arXiv:1804.00171.
        DOI:10.1093/mnras/sty1890. Section 2.2 (seed photons of the hot flow).
@@ -1737,8 +1737,8 @@ def _compute_zone_radii(
     .. [1] A. Kubota and C. Done, "A physical model of the broad-band continuum
        of AGN and its implications for the UV/X relation and optical variability,"
        MNRAS, 480, 1247 (2018). arXiv:1804.00171.
-    .. [2] A. Laor and B. Netzer, "Dust Sublimation Depth in the Infrared-Emitting
-       Accretion Disks of Quasars," MNRAS, 238, 897 (1989).
+    .. [2] A. Laor and H. Netzer, "Massive thin accretion discs – I. Calculated
+       spectra," MNRAS, 238, 897 (1989). https://doi.org/10.1093/mnras/238.3.897
     """
     # lambda_Edd = L_bol / L_Edd (E fix, #846), from the requested agn_log_lbol rather than the
     # now-derived agn_log_ledd. It is one ``pow10`` of a difference of logarithms in both

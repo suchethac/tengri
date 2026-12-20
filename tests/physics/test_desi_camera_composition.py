@@ -44,12 +44,12 @@ pytestmark = pytest.mark.conservation
 def desi_setup(tmp_path):
     """Per-camera spectra plus the block-diagonal operator over their grids."""
     pytest.importorskip("astropy")
-    from tengri.io import desi_spectroscopy, read_desi_cameras
+    from tengri.io.desi import _read_cameras, desi_resolution_matrix
 
     path = tmp_path / "coadd-physics.fits"
     built = write_desi_coadd(path, n_pix=64, n_diag=7, sigma_pix=1.3)
-    cameras = read_desi_cameras(path)
-    return cameras, desi_spectroscopy(cameras).resolution_matrix, built
+    cameras, _ = _read_cameras(path)
+    return cameras, desi_resolution_matrix(cameras), built
 
 
 def _leaky(operator, n_total):

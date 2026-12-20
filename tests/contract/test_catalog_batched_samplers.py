@@ -239,14 +239,14 @@ class TestTheAdaptationConvention:
     def test_the_catalog_docstring_names_all_three_conventions(self):
         """The rejected alternatives are recorded where the choice was made.
 
-        ``Fitter._fit_batch_vmap_mcmc`` adapts once on the first galaxy and
-        reuses it; that is the convention this path rejects, and a reader who
+        The removed ``Fitter.fit_batch`` adapted once on the first galaxy and
+        reused it; that is the convention this path rejects, and a reader who
         does not find it named here will eventually re-propose it.
         """
         from tengri.inference.backends.mcmc import catalog as mod
 
         doc = mod.__doc__
-        assert "_fit_batch_vmap_mcmc" in doc
+        assert "Fitter.fit_batch" in doc
         assert "chains-within-galaxy" in doc
         assert "Per-galaxy adaptation inside the vmap" in doc
 

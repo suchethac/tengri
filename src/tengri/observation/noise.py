@@ -70,7 +70,6 @@ from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
-from jax.core import Tracer
 
 from tengri.utils.scale import LOG_2PI, whiten
 
@@ -429,8 +428,8 @@ def censored_neg_log_likelihood(
     ``sigma_eff = hypot(sigma_obs, f_cal * |m|)``, so ``sigma_eff`` depends
     on the parameters and the energy carries the term ``ln sigma_eff``.
     CIGALE's ``additionalerror`` scales with the OBSERVED flux and adds no
-    ``ln sigma`` term; :func:`apply_zp_floor` is tengri's observed-scaled
-    form.
+    ``ln sigma`` term; ``NoiseModel(calibration_floor=f, scale='observed')`` is
+    tengri's observed-scaled form.
 
     References
     ----------
@@ -1037,93 +1036,6 @@ def gp_noise_covariance(
     return diag_noise + K_gp
 
 
-def apply_zp_floor(
-    flux: jnp.ndarray,
-    noise: jnp.ndarray,
-    floor: float | jnp.ndarray,
-) -> jnp.ndarray:
-    r"""Inflate per-band noise with a fractional zero-point systematic floor.
-
-    Combines the existing per-band statistical uncertainty with a
-    multiplicative ZP-calibration term in quadrature:
-
-    .. math::
-
-        \sigma_{\rm eff}^2 = \sigma_{\rm data}^2 +
-        \bigl(f_{\rm floor} \cdot |F|\bigr)^2
-
-    Different surveys / passbands have different ZP calibration
-    floors (e.g. SDSS ~2%, JWST NIRCam ~5%, Pan-STARRS ~1%). When the
-    photometric pipeline doesn't already fold these into the reported
-    noise, apply this preprocessing step before constructing the
-    Fitter so the fit can't be falsely confident below the
-    calibration limit.
-
-    Parameters
-    ----------
-    flux : array_like, shape (n_bands,)
-        Observed flux density per band. [erg/s/cm^2/Hz]
-    noise : array_like, shape (n_bands,)
-        Statistical 1-sigma noise per band. Same units as ``flux``.
-    floor : float or array_like, shape (n_bands,)
-        Fractional ZP floor (e.g. ``0.02`` for 2%). Scalar applies
-        the same floor to all bands; array gives per-band values.
-        Must be non-negative.
-
-    Returns
-    -------
-    ndarray, shape (n_bands,)
-        Effective per-band 1-sigma noise. Same units as ``noise``.
-
-    Raises
-    ------
-    ValueError
-        If ``floor`` has shape incompatible with ``flux``, or any
-        ``floor`` value is negative.
-
-    Notes
-    -----
-    **JIT-compatible**: yes, pure ``jnp`` arithmetic.
-
-    Caps the achievable per-band SNR at :math:`1/f_{\rm floor}` (e.g.
-    a 2% floor caps SNR at 50). Uses ``|F|`` so non-detections with
-    negative flux still yield a finite, positive noise term.
-
-    The fractional floor is *not* the same as the existing
-    ``noise_frac_cal`` parameter, which applies a global Student-t-style
-    calibration term inside the likelihood. Use this utility upstream
-    for known per-band ZP uncertainties; reserve ``noise_frac_cal``
-    for free-parameter calibration nuisances.
-
-    Examples
-    --------
-    >>> flux = jnp.array([1.0, 2.0, 3.0])
-    >>> noise = jnp.array([0.05, 0.10, 0.15])
-    >>> # SDSS optical: 2% per band
-    >>> sigma_eff = apply_zp_floor(flux, noise, 0.02)
-    """
-    flux_arr = jnp.asarray(flux)
-    noise_arr = jnp.asarray(noise)
-    floor_arr = jnp.asarray(floor)
-
-    # A traced floor (a fitted systematic) has no host value to range-check; the
-    # sign check runs only on concrete floors, so eager calls are unchanged.
-    concrete = not isinstance(floor_arr, Tracer)
-    if floor_arr.ndim == 0:
-        if concrete and float(floor_arr) < 0.0:
-            raise ValueError("zp floor must be non-negative (got < 0)")
-    else:
-        if floor_arr.shape != flux_arr.shape:
-            raise ValueError(f"floor shape {floor_arr.shape} != flux shape {flux_arr.shape}")
-        if concrete and not bool(jnp.all(floor_arr >= 0.0)):
-            raise ValueError("zp floor must be non-negative (got < 0 in some band)")
-
-    sys_term = floor_arr * jnp.abs(flux_arr)
-    # hypot avoids the float32 underflow of squaring ~1e-30 flux uncertainties
-    # (see compute_effective_noise). Identical in float64 (#1206).
-    return jnp.hypot(noise_arr, sys_term)
-
-
 # ── Photon-limited Poisson likelihood ─────────────────────────────
 
 
@@ -1253,106 +1165,12 @@ class PoissonNoiseLikelihood:
         return -0.5 * chi2 - jnp.log(sigma_eff)
 
 
-# ── Student-t robust likelihood (outlier-resistant) ────────────────
-
-
-@dataclass(frozen=True)
-class StudentTLikelihood:
-    r"""Heavy-tailed Student-t likelihood for outlier-robust SED fitting.
-
-    Implements the outlier-robust noise model of Hogg, Bovy & Lang (2010),
-    using a Student-t distribution with ν degrees of freedom.
-
-    For ν → ∞, reduces to Gaussian. For low ν (e.g., 2–4), the heavy
-    tails make outliers far less damaging to the posterior. Typical use:
-    ν is either fixed (e.g., 2, 4, 10) or fitted as a free parameter.
-
-    Parameters
-    ----------
-    dof : float
-        Degrees of freedom ν [dimensionless]. Default 4.0. Smaller values
-        give heavier tails; ν=1 is Cauchy. Typical range: [1, 30].
-
-    Attributes
-    ----------
-    dof : float
-        Degrees of freedom.
-
-    Notes
-    -----
-    **JIT-compatible**: yes, evaluates :func:`student_t_log_density` per datum.
-
-    The log-likelihood per data point is:
-
-    .. math::
-
-        \ln p(d | m, \sigma, \nu) = \ln T_\nu\!\left(\frac{d - m}{\sigma}; \nu\right)
-        - \ln \sigma
-
-    where :math:`T_\nu` is the Student-t PDF with :math:`\nu` degrees of freedom.
-
-    The residual scale σ should be supplied by the caller; this class does
-    not manage observational uncertainties, use a noise model (e.g.
-    ``compute_effective_noise``) to construct σ from data.
-
-    References
-    ----------
-    .. [1] Hogg, D. W., Bovy, J., & Lang, D. (2010).
-           "Data analysis recipes. I. Fitting a model to data."
-           arXiv:1008.4686
-           ADS: 2010arXiv1008.4686H
-           https://doi.org/10.48550/arXiv.1008.4686
-    """
-
-    dof: float = 4.0
-
-    def log_prob(
-        self,
-        observed: jnp.ndarray,
-        predicted: jnp.ndarray,
-        sigma: jnp.ndarray,
-    ) -> jnp.ndarray:
-        """Student-t log-likelihood.
-
-        Parameters
-        ----------
-        observed : array, shape (n_data,)
-            Observed values [arbitrary units].
-        predicted : array, shape (n_data,)
-            Model-predicted values [same units as observed].
-        sigma : array, shape (n_data,)
-            Noise standard deviation per datum [same units as observed].
-            Typically computed via ``compute_effective_noise(...)`` or
-            similar noise model.
-
-        Returns
-        -------
-        log_prob : array, shape (n_data,)
-            Per-datum log-likelihood. Caller sums for total likelihood.
-
-        Notes
-        -----
-        **JIT-compatible**: yes, delegates to :func:`student_t_log_density`.
-
-        Avoids numerical instability by clamping σ to ≥ eps internally.
-
-        Examples
-        --------
-        >>> import jax.numpy as jnp
-        >>> from tengri.observation.noise import StudentTLikelihood
-        >>> lh = StudentTLikelihood(dof=4.0)
-        >>> obs = jnp.array([1.0, 2.0, 5.0])  # 5.0 is outlier
-        >>> pred = jnp.array([1.0, 2.0, 1.5])
-        >>> sigma = jnp.array([0.5, 0.5, 0.5])
-        >>> lp = lh.log_prob(obs, pred, sigma)
-        >>> lp.shape
-        (3,)
-        """
-        # Clamp sigma to avoid numerical issues
-        eps = 1e-8
-        sigma_safe = jnp.maximum(sigma, eps)
-
-        # One datum at a time through the one Student-t density.
-        return jax.vmap(
-            lambda d, m, e: student_t_log_density(d[None], e[None], m[None], self.dof)
-        )(observed, predicted, sigma_safe)
+def __getattr__(name: str):
+    if name == "apply_zp_floor":
+        raise AttributeError(
+            f"{name!r} was removed. The observed-flux calibration floor is one "
+            "declaration on the model's Observation: NoiseModel(calibration_floor=f, "
+            "scale='observed') passed as Observation(noise=NoiseModel(calibration_floor=f, "
+            "scale='observed')) when the model is built."
+        )
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

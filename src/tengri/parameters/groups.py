@@ -478,7 +478,7 @@ _VALID_DUST_TYPES = {
 #: at the point of validation so :func:`tengri.list_shock_models` can derive
 #: its menu from the very set the builder checks against; the menu and the
 #: validator then cannot drift (the failure mode behind #1273 and #1276).
-_VALID_SHOCK_TYPES = frozenset({"none", "mappings"})
+_VALID_SHOCK_TYPES = frozenset({"none", "mappings", "flury2025"})
 
 #: Witt & Gordon (2000) structural selectors (dust_model="wg00", FSPS dust_type=3).
 _WG00_DUST_CURVES = ("mw", "smc")
@@ -1836,6 +1836,10 @@ def _selected_component(selector: str, structural) -> str | None:
     # (#2862). It is the one selector whose attribute name is not derived.
     if selector == "dust.attenuation":
         base = "dust_model"
+    # The shock library is ``shock_model``; ``shock`` itself is the on/off flag. With the
+    # component off the spec carries no shock parameters, so there is nothing to narrow.
+    if selector == "shock":
+        base = "shock_model"
     for attr in (base, f"{base}_block"):
         value = getattr(structural, attr, None)
         if isinstance(value, str):
@@ -3568,12 +3572,15 @@ def _wildcard_scopes(
     # other, so an unscoped wildcard always frees one inert luminosity scale.
     shock_group_params = {name for name, grp in param_partition.items() if grp == "shock"}
     if shock_group_params:
-        unused = (
+        unused = {
             "shock_log_lhalpha"
             if structural_kwargs.get("shock_norm", "frac") != "lhalpha"
             else "shock_frac"
-        )
-        scopes["shock"] = frozenset(shock_group_params - {unused})
+        }
+        # ``shock_logZ_gas`` is the metallicity axis of the Flury grid only.
+        if structural_kwargs.get("shock_model", "mappings") != "flury2025":
+            unused.add("shock_logZ_gas")
+        scopes["shock"] = frozenset(shock_group_params - unused)
 
     # ── molecular: the selected H2 type ──
     # Only 'powerlaw' is implemented; 'none' disables.
@@ -3715,8 +3722,23 @@ def _translate_structural(groups: dict) -> dict:
                 f"{group_name}={{'all_params': Fixed(DEFAULT)}}?"
             )
 
-        if not isinstance(group_dict, dict):
+        if group_dict is None:
+            # None is the meaningful "absent" spelling for a group; keep it.
             continue
+        if not isinstance(group_dict, dict):
+            if group_name == "sfh" and isinstance(group_dict, (list, tuple)):
+                # A list of SFH members is one composition: one dict with a type list,
+                # or the stochastic field as a sub-block of the mean SFH.
+                hint = (
+                    "one dict: sfh={'type': ['const', 'field'], ...} for a composition, "
+                    "or sfh={'type': 'const', ..., 'field': {'psd_sigma': ..., ...}} "
+                    "for a mean SFH with the stochastic field"
+                )
+            elif isinstance(group_dict, str):
+                hint = f"{group_name}={{'type': {group_dict!r}}}"
+            else:
+                hint = f"{group_name}={{'type': ...}} (tengri.list_components() lists the menus)"
+            raise ParameterError(f"{group_name}={group_dict!r} is not a group dict; write {hint}")
 
         if group_name == "sfh":
             _translate_sfh(group_dict, result)
@@ -5553,6 +5575,21 @@ def _translate_dust_emission(dust_emis_dict: dict, result: dict) -> None:
                 )
         result["dust_ir_cmb"] = cmb
 
+    # THEMIS dust-to-H mass ratio (owner, 2026-12-19): changes only log_dust_mass.
+    if "md_over_mh" in dust_emis_dict:
+        from tengri.components.dust.emission.templates.themis import MD_OVER_MH_CHOICES
+
+        md_val = dust_emis_dict["md_over_mh"]
+        if emission_type != "themis":
+            raise ValueError(
+                f"dust_emission md_over_mh only valid for THEMIS, got {emission_type!r}."
+            )
+        if md_val not in MD_OVER_MH_CHOICES:
+            raise ValueError(
+                f"dust_emission md_over_mh must be one of {MD_OVER_MH_CHOICES}, got {md_val!r}."
+            )
+        result["dust_ir_md_over_mh"] = md_val
+
     # Last, so the cmb refusal above keeps its specific message; diffuse_screen=True
     # without a type is refused after translation, with its own message.
     if dust_emis_dict.get("diffuse_screen") is not True:
@@ -5710,6 +5747,15 @@ def _translate_neb(neb_dict: dict, result: dict) -> None:
             result["nebular_mappings_agn_grid_path"] = str(neb_dict["grid"])
 
 
+def _is_inert_logz_default(value) -> bool:
+    """Whether ``value`` is the declared ``shock_logZ_gas`` default (or the DEFAULT token)."""
+    from tengri.components.nebular._params import DEFAULT_SHOCK_LOGZ_GAS
+
+    if value is DEFAULT or _is_default_fixed(value):
+        return True
+    return isinstance(value, Fixed) and float(value.value) == DEFAULT_SHOCK_LOGZ_GAS
+
+
 def _translate_shock(shock_dict: dict, result: dict) -> None:
     """Translate the top-level ``shock`` group to shock settings (#851).
 
@@ -5723,10 +5769,12 @@ def _translate_shock(shock_dict: dict, result: dict) -> None:
       ``"lhalpha"`` (absolute ``shock_log_lhalpha``).
     - ``abundance``: MAPPINGS abundance set (``"solar"``, ``"2xsolar"``, …), or
       ``"allen2008"`` for the hardcoded Allen+2008 Table 5 (no grid file needed).
+      Refused for ``type='flury2025'``, whose grid has a metallicity axis
+      (``shock_logZ_gas``) in place of abundance sets.
     - ``component``: ``"shock"`` | ``"precursor"`` | ``"combined"``.
 
     Per-parameter overrides (``frac``, ``log_lhalpha``, ``velocity``,
-    ``log_density``, ``b_over_sqrt_n``) resolve to the ``shock_*`` bucket
+    ``log_density``, ``b_over_sqrt_n``, ``logZ_gas``) resolve to the ``shock_*`` bucket
     params in :func:`parse_groups`.
     """
     shock_type = _normalize_off_switch(shock_dict.get("type", "mappings"))
@@ -5748,6 +5796,22 @@ def _translate_shock(shock_dict: dict, result: dict) -> None:
             "log10(L_Halpha/[erg/s]) via shock_log_lhalpha."
         )
     result["shock_norm"] = norm
+    if shock_type == "flury2025" and "abundance" in shock_dict:
+        raise ValueError(
+            "shock type 'flury2025' has a metallicity axis, not abundance sets: "
+            f"drop abundance={shock_dict['abundance']!r} and set the gas metallicity "
+            "with shock_logZ_gas (log10(Z/Zsun))."
+        )
+    # ``to_groups`` writes every shock parameter, so the declared default round-trips;
+    # any other value would be inert without the Flury metallicity axis.
+    logz = shock_dict.get("logZ_gas")
+    if shock_type != "flury2025" and logz is not None and not _is_inert_logz_default(logz):
+        raise ValueError(
+            f"shock type {shock_type!r} has no metallicity axis, so logZ_gas would be "
+            "inert: select shock={'type': 'flury2025', ...} to set the gas metallicity, "
+            "or use 'abundance' for the MAPPINGS abundance sets."
+        )
+    result["shock_model"] = shock_type
     result["shock_abundance"] = shock_dict.get("abundance", "solar")
     result["shock_component"] = shock_dict.get("component", "combined")
 
@@ -6626,6 +6690,7 @@ _GROUP_STRUCTURAL_KEYS: dict[str, frozenset[str]] = {
             # (da Cunha et al. 2013, #2766). Applied inside the emission
             # component's predict() when cmb=True.
             "cmb",
+            "md_over_mh",
         }
     ),
     # "grid" is NOT here (#2220 follow-up): it is legal only for the neb
@@ -6823,7 +6888,12 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
             "birth_cloud",
             only_types=("two_component", "age_binned"),
         ),
-        _Structural("shock_screen", "dust_shock_screen", "diffuse", only_types=("two_component",)),
+        _Structural(
+            "shock_screen",
+            "dust_shock_screen",
+            "diffuse",
+            only_types=("two_component", "age_binned"),
+        ),
         _Structural("agn_screen", "dust_agn_screen", "none", only_types=("two_component",)),
         _Structural("age_mixture", "dust_age_mixture", "grouped", only_types=("two_component",)),
         _Structural(
@@ -6852,6 +6922,7 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
         # model (#2766). Plain boolean; the parser refuses it for a type that
         # does not declare ``cmb_supported``, so a default comparison suffices.
         _Structural("cmb", "dust_ir_cmb", False),
+        _Structural("md_over_mh", "dust_ir_md_over_mh", "jones2017"),
         # eta_balance is a PARAMETER (dust_eta_balance), not a settings attribute,
         # so it has no attribute for this table to target; it is covered by the
         # test's hand_written allowlist instead. log_L_ir (dust_log_L_ir) is the
@@ -6906,7 +6977,7 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
     ),
     "shock": (
         _Structural("norm", "shock_norm", "frac"),
-        _Structural("abundance", "shock_abundance", "solar"),
+        _Structural("abundance", "shock_abundance", "solar", only_types=("mappings",)),
         _Structural("component", "shock_component", "combined"),
     ),
     "igm": (
@@ -10430,8 +10501,10 @@ def _extract_group_type(group_name: str, spec: Parameters) -> str | list[str] | 
         return "none" if spec.nebular_mode == "off" else spec.nebular_mode
     elif group_name == "shock":
         # ``shock`` is a boolean toggle on Parameters; the grammar type is
-        # ``"mappings"`` when active and ``"none"`` when off (#851).
-        return "mappings" if getattr(spec, "shock", False) else "none"
+        # the stored ``shock_model`` when active and ``"none"`` when off (#851).
+        return (
+            getattr(spec, "shock_model", "mappings") if getattr(spec, "shock", False) else "none"
+        )
     elif group_name == "agb_dust":
         # ``agb_dust`` is a boolean toggle on Parameters, like ``shock``
         # above; the grammar type is the stored ``agb_dust_model`` when

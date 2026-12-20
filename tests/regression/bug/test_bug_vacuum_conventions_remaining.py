@@ -189,8 +189,12 @@ def test_cue_infrared_labels_ingest_to_the_vacuum_value():
     assert not np.any(np.abs(waves - 18751.0) < 0.5)  # the air Pa-alpha label is gone
 
 
-def test_flury_infrared_labels_are_the_vacuum_values_and_stay_put():
+def test_flury_infrared_lines_are_vacuum_not_air():
     """The column names are NIST vacuum microns; the loader must not shift them as air.
+
+    The loader replaces each resolved label by the generated vacuum table
+    (``_flury_infrared_wavelengths``, #4105), which is closer to NIST than the
+    0.01 micron label; unresolved labels keep the label.
 
     ``O3_8836um`` is [O III] 88.36 micron: vacuum 88.3564, air 88.3323. (The stored value is
     100x the name's micron because ``scripts/build_flury2024_grids.py::_parse_wavelength_aa``
@@ -218,10 +222,23 @@ def test_flury_infrared_labels_are_the_vacuum_values_and_stay_put():
         assert abs(label_um / vacuum_um - 1.0) < 1e-4, name  # the label is the vacuum value
         assert abs(label_um / air_um - 1.0) > 2e-4, name  # and not the air one
         i = names.index(name)
-        assert got[i] == pytest.approx(raw[i], rel=1e-6), name  # untouched by the loader
+        assert abs(got[i] / (vacuum_um * 1.0e4) - 1.0) < 1e-4, name  # the vacuum value
+        assert abs(got[i] / (air_um * 1.0e4) - 1.0) > 2e-4, name  # not shifted as air
+    from tengri.components.nebular._flury_infrared_wavelengths import (
+        FLURY_INFRARED_UNRESOLVED,
+        FLURY_INFRARED_VACUUM_AA,
+    )
+
     ir = raw > LABEL_AIR_MAX_AA
     assert ir.sum() == 35
-    np.testing.assert_allclose(got[ir], raw[ir], rtol=1e-6)
+    for i in np.flatnonzero(ir):
+        if names[i] in FLURY_INFRARED_VACUUM_AA:
+            assert got[i] == pytest.approx(FLURY_INFRARED_VACUUM_AA[names[i]], rel=1e-9), names[i]
+        else:
+            assert names[i] in FLURY_INFRARED_UNRESOLVED, names[i]
+            assert got[i] == pytest.approx(raw[i], rel=1e-6), names[i]
+        # Inside the label quantum: an air shift is ~240 A at 88 um.
+        assert abs(got[i] - raw[i]) < 100.0, names[i]
 
 
 # ── 5. Dn4000 / D4000: published in air, applied in vacuum ────────────────────────────────

@@ -81,8 +81,8 @@ NAME_TO_BIBKEY: dict[str, str] = {
     "salim": "salim2018",
     "salim_sbl18": "salim2018",
     "li08": "li2008_ext",
-    "smc": "gordon2003_smc",
-    "lmc": "gordon2003_smc",
+    "smc": "pei1992",
+    "lmc": "pei1992",
     "power_law": "charlot_fall2000",
     "hd23_mwrv31": "hensley_draine2023",
     # ─ Dust attenuation *model* selector (dust_model, not a per-component law) ─

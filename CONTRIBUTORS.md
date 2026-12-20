@@ -2,7 +2,7 @@
 
 ## Maintainer
 
-- **Suchetha Cooray** ([ORCID 0000-0002-9217-1696](https://orcid.org/0000-0002-9217-1696)). KIPAC Postdoctoral Fellow, Kavli Institute for Particle Astrophysics & Cosmology, Stanford University. Lead developer and maintainer. [website](https://suchethacooray.com/) · [GitHub](https://github.com/suchethac).
+- **Suchetha Cooray** ([ORCID 0000-0002-9217-1696](https://orcid.org/0000-0002-9217-1696)). Specially Appointed Assistant Professor (Research), Astronomical Institute, Tohoku University. Lead developer and maintainer. [website](https://suchethacooray.com/) · [GitHub](https://github.com/suchethac).
 
 ## Contributors
 

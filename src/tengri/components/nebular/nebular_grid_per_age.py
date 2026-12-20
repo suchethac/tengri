@@ -27,7 +27,6 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri.components.nebular.cue import per_age_log_qion
-from tengri.components.nebular.line_precompute import _log10_four_pi_dl2
 from tengri.components.nebular.nebular_grid_dust_build import (
     _eb_screen_stacks,
     _lyc_cutoff_for,
@@ -37,6 +36,7 @@ from tengri.components.nebular.nebular_grid_dust_build import (
 from tengri.components.nebular.nebular_grid_per_age_read import _LOG_ZERO
 from tengri.components.nebular.nebular_grid_precompute import (
     _DUST_TAU_NAMES,
+    _log10_four_pi_dl2,
     _log_nion_of_state,
     _nebular_component,
     _tabulated_sfh_twin,

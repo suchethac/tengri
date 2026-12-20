@@ -1086,7 +1086,7 @@ class Observation:
 
         obs = Observation(
             photometry=Photometry.from_names(["jwst_f200w", "jwst_f356w"]),
-            spectroscopy=Spectroscopy.nirspec_prism(wave_obs),
+            spectroscopy=Spectroscopy(wave_obs=wave_obs, instrument="jwst_nirspec_prism"),
             noise=NoiseModel(calibration_floor=Uniform(0.01, 0.15)),
         )
 
@@ -2106,9 +2106,10 @@ class Observation:
           forming :math:`\langle S\rangle\langle T\rangle` where the flux needs
           :math:`\langle S\,T\rangle`. Across GALEX FUV at :math:`z\approx0.8`
           the transmission runs ~1 to ~0 *inside* the band and that covariance
-          term reaches **−9.5 %**. Folded into the sub-band weights
-          wherever a mean-IGM model is precomputable; patchy reionization and
-          DLAs read free parameters, so those configs keep the live path.
+          term reaches **−9.5 %**. The mean transmission is folded into the
+          sub-band weights; for patchy reionization and DLAs, whose parametric
+          factor reads free parameters, only that factor is multiplied in per
+          call.
         - **Additive emitters** (dust IR, radio, X-ray, AGN), exact where the
           emitter factorizes over the band response, else a dense band integral,
           else a single :math:`\lambda_{\rm eff}` sample.

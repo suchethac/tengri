@@ -58,9 +58,8 @@ class Casey2012IRSEDComponent(EmissionComponent):
 
     References
     ----------
-    .. [1] Casey, C. M., 2012, "Revised Constraints on Dust Emissivity and
-       Temperature from Planck and IRAS: a Resolved-source Perspective",
-       MNRAS, 425, 3094. arXiv:1206.2926.
+    .. [1] Casey, C. M., 2012, "Far-infrared spectral energy distribution fitting
+       for galaxies near and far", MNRAS, 425, 3094. arXiv:1206.1595.
 
     .. [2] da Cunha, E., Emerson, D. J., & Ivison, R. J., et al. 2013,
        "On the effect of the cosmic microwave background in high-redshift

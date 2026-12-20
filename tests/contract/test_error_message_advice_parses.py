@@ -361,66 +361,39 @@ def test_every_menu_usage_hint_is_accepted_by_the_grammar() -> None:
     assert not failures, "menus advertise build calls the grammar rejects:\n" + "\n".join(failures)
 
 
-def _shows_owed_build_calls(note: str, owed: int) -> bool:
-    """Does an ambiguity note quote as many build calls as its buildable rows owe?"""
-    return len(_dict_snippets(note)) >= owed
+def test_every_place_an_ambiguous_name_lives_is_reachable_by_group() -> None:
+    """A name in several menus is answered for every menu row that lists it (D19).
 
-
-def test_ambiguity_guard_fails_when_a_buildable_call_is_missing() -> None:
-    """A note owes a call per buildable row: missing one fails, an unbuildable name owes none.
-
-    Without this the zero-owed case could pass by accident, as it did when the default
-    was one call for every name.
-    """
-    head = "'x' is registered in 2 places [dust_emission; component]: showing the first "
-    shown = head + "(SEDModel.build(sfh={'type': 'dpl'})). The others: tengri.x."
-    hidden = head + "(see dust_emission). The others: tengri.x."
-    assert _shows_owed_build_calls(shown, 1)
-    assert not _shows_owed_build_calls(hidden, 1)
-    assert _shows_owed_build_calls(hidden, 0)
-
-
-def test_ambiguity_note_advice_is_accepted_by_the_grammar() -> None:
-    """``describe()``'s "registered in N places" note must also be executable.
-
-    It quotes each alternative's own build call; those must parse for the same
-    reason the menu hints must.
+    ``describe(name)`` returns one record per match; for each row, ``group=`` with
+    its build group, its category or its ``kind`` must narrow the answer to
+    records that include that row, so the way out of an ambiguity always works.
     """
     import tengri
-    from tengri.registry import _menu_listers
+    from tengri.registry import _DESCRIBE_GROUP_KINDS, _menu_listers
 
-    names = {name for fn in _menu_listers() for name in fn().names()}
-    notes = {n: dict(tengri.describe(n)).get("also_registered_as") for n in names}
-    notes = {n: note for n, note in notes.items() if note}
-    assert notes, "no ambiguous names found — this guard would pass vacuously"
-
-    # How many build calls each note *owes* the reader: one per menu row that
-    # claims the name and advertises a group dict. Without this the test is
-    # vacuous — the note this replaced named a helper function and contained no
-    # ``{...}`` at all, so the parse loop below ran zero times and passed.
-    owed: dict[str, int] = {}
+    build_group = {kind: g for g, kinds in _DESCRIBE_GROUP_KINDS.items() for kind in kinds}
+    rows: dict[str, list[dict]] = {}
     for fn in _menu_listers():
         for row in fn():
-            if row["name"] in notes and "={" in row.get("use", ""):
-                owed[row["name"]] = owed.get(row["name"], 0) + 1
-
-    for owner, note in notes.items():
-        snippets = _dict_snippets(note)
-        assert _shows_owed_build_calls(note, owed.get(owner, 0)), (
-            f"describe({owner!r})'s note names {owed.get(owner, 0)} menu entries but "
-            f"offers only {len(snippets)} build call(s) — it is describing the "
-            f"alternatives without showing how to reach them. Note: {note}"
-        )
-        for name, value in snippets:
-            if _skip_reason(owner, value, ""):
-                continue
-            try:
-                _parse_snippet(name, value)
-            except Exception as exc:
-                pytest.fail(
-                    f"describe({owner!r})'s ambiguity note recommends {name}={value!r}, "
-                    f"but that raises {type(exc).__name__}: {exc}"
-                )
+            rows.setdefault(row["name"], []).append(row)
+    ambiguous = {n: rs for n, rs in rows.items() if len(rs) > 1}
+    assert ambiguous, "no ambiguous names found: this guard would pass vacuously"
+    for name, name_rows in ambiguous.items():
+        everything = len(tengri.describe(name))
+        for row in name_rows:
+            reached = False
+            for group in (build_group.get(row["kind"]), row.get("category"), row["kind"]):
+                if group is None:
+                    continue
+                got = tengri.describe(name, group=group)
+                recs = got if isinstance(got, list) else [got]
+                if len(recs) < everything and any(
+                    (r["kind"], r.get("category")) == (row["kind"], row.get("category"))
+                    for r in recs
+                ):
+                    reached = True
+                    break
+            assert reached, f"no group= narrows {name!r} to its {row['kind']} row"
 
 
 def test_snippet_extractor_handles_nesting() -> None:

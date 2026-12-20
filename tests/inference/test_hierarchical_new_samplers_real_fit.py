@@ -41,7 +41,6 @@ from tengri import (
 pytestmark = pytest.mark.contract
 
 _NEW = (
-    "mcmc_nuts_fast",
     "mcmc_chees",
     "mcmc_smc",
     "hmc_is",
@@ -281,7 +280,7 @@ def test_the_memory_footprint_warning_names_the_computed_footprint(population):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         population.run(
-            "mcmc_nuts_fast",
+            "mcmc_nuts",
             key=jax.random.PRNGKey(2),
             n_warmup=20,
             n_burnin=5,

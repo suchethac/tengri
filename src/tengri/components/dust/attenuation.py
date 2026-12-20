@@ -51,7 +51,7 @@ References
 - Calzetti et al. 2000, ApJ, 533, 682
 - Cardelli et al. 1989, ApJ, 345, 245
 - Charlot & Fall 2000, ApJ, 539, 718
-- Conroy, White & Gunn 2010, ApJ, 708, 58
+- Conroy, Schiminovich & Blanton 2010, ApJ, 718, 184
 - Gordon et al. 2003, ApJ, 594, 279
 - Haskell et al. 2024, arXiv:2401.11007
 - Hobson & Padman 1993, MNRAS, 264, 161
@@ -91,21 +91,35 @@ from tengri.components.dust._params import (
     TEA_DELTA_DEFAULT,
 )
 from tengri.components.dust.laws._registry import (
-    _HEADLINE_LAWS as _HEADLINE_LAWS,
     DUST_LAWS as DUST_LAWS,
     DustLawRegistryEntry as DustLawRegistryEntry,
     _calzetti_kprime_unnormalized as _calzetti_kprime_unnormalized,
     _calzetti_l02_kprime as _calzetti_l02_kprime,
     _drude_profile as _drude_profile,
     law_kwarg_names as law_kwarg_names,
-    list_laws as list_laws,
     register_dust_law as register_dust_law,
     reject_unread_law_kwargs as reject_unread_law_kwargs,
     resolve_dust_law as resolve_dust_law,
     select_law_kwargs as select_law_kwargs,
 )
+from tengri.config.exceptions import RemovedNameError
 from tengri.utils.host_array import device_table, host_array
 from tengri.utils.physics_constants import V_BAND_ANGSTROM
+
+#: ``list_laws`` was the headline dust-law lister; :func:`tengri.list_dust_laws`
+#: is the one lister for this catalog and its ``fn`` column holds the callables.
+_REMOVED_NAMES = frozenset({"list_laws"})
+
+
+def __getattr__(name: str):
+    if name in _REMOVED_NAMES:
+        raise RemovedNameError(
+            f"tengri.components.dust.attenuation.{name} was removed in tengri #3547. Use "
+            "tengri.list_dust_laws() instead: its 'fn' column holds each law's callable, "
+            "so tengri.list_dust_laws().to_dict('fn') is the mapping list_laws() returned."
+        )
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 # ── Attenuation curves ────────────────────────────────────────────
 
@@ -693,7 +707,7 @@ def _pei92_curve(
 
     References
     ----------
-    .. [1] P. G. Pei, "Interstellar Dust from the Ultraviolet to the Infrared,"
+    .. [1] Y. C. Pei, "Interstellar Dust from the Milky Way to the Magellanic Clouds,"
        ApJ, 395, 130 (1992).
        https://doi.org/10.1086/171637
     """
@@ -769,7 +783,7 @@ def smc(
 
     References
     ----------
-    P. G. Pei, "Interstellar Dust from the Ultraviolet to the Infrared,"
+    Y. C. Pei, "Interstellar Dust from the Milky Way to the Magellanic Clouds,"
     ApJ, 395, 130 (1992).
     """
     return _pei92_curve(
@@ -812,7 +826,7 @@ def lmc(
 
     References
     ----------
-    P. G. Pei, "Interstellar Dust from the Ultraviolet to the Infrared,"
+    Y. C. Pei, "Interstellar Dust from the Milky Way to the Magellanic Clouds,"
     ApJ, 395, 130 (1992).
     """
     return _pei92_curve(
@@ -885,10 +899,9 @@ def prevot_smc(
     ----------
     .. [1] M. Prevot et al., "The Ultraviolet Extinction Curve in the Small
        Magellanic Cloud from 1200 Å to 3200 Å," A&A, 132, 389 (1984).
-    .. [2] J. Calistro Rivera et al., "AGNfitter: A Bayesian MCMC approach to
-       fitting spectral energy distributions of Active Galactic Nuclei,"
-       ApJ, 863, 56 (2018). arXiv:1808.04989.
-       https://doi.org/10.3847/1538-4357/aad235
+    .. [2] G. Calistro Rivera et al., "AGNfitter: A Bayesian MCMC Approach to Fitting
+       Spectral Energy Distributions of AGNs," ApJ, 833, 98 (2016).
+       https://doi.org/10.3847/1538-4357/833/1/98
     """
     # Convert wavelength from Å to μm
     wavelength_um = wavelength / 1e4
@@ -1548,9 +1561,9 @@ def noll09(
 
     References
     ----------
-    .. [1] S. Noll, S. Pierini, B. Coles, et al., "On the link between
-       galaxy morphology and supermassive black holes in the nearby Universe,"
-       A&A, 507, 1793 (2009).
+    .. [1] S. Noll, D. Burgarella, E. Giovannoli, et al., "Analysis of galaxy
+       spectral energy distributions from far-UV to far-IR with CIGALE: studying
+       a SINGS test sample," A&A, 507, 1793 (2009).
        https://doi.org/10.1051/0004-6361/200912497
     """
     wave_um = wavelength / 1e4
@@ -1949,7 +1962,7 @@ narayanan_z.redshift_breakpoints = tuple(float(z) for z in _NARAYANAN_Z_NODES)
 
 @register_dust_law(
     "conroy2010",
-    citation="Conroy et al. 2010 (ApJ 708, 58)",
+    citation="Conroy, Schiminovich & Blanton 2010 (ApJ 718, 184)",
     short_doc="Conroy+10 CCM89 with scalable 2175 Å bump (FSPS dust_type=1)",
 )
 def conroy2010(
@@ -2041,9 +2054,10 @@ def conroy2010(
        between Infrared, Optical, and Ultraviolet Extinction," ApJ, 345, 245 (1989).
        https://doi.org/10.1086/167900
 
-    .. [2] C. Conroy, R. H. White, and J. S. Gunn, "Recovering the Intergalactic
-       Dust from Galaxies with z < 1," ApJ, 708, 58 (2010).
-       https://doi.org/10.1088/0004-637X/708/1/58
+    .. [2] C. Conroy, D. Schiminovich, and M. R. Blanton, "Dust Attenuation in
+       Disk-dominated Galaxies: Evidence for the 2175 Å Dust Feature," ApJ, 718,
+       184 (2010). arXiv:1003.2202.
+       https://doi.org/10.1088/0004-637X/718/1/184
     """
     wave_um = wavelength / 1e4
     x = 1.0 / wave_um
@@ -2226,7 +2240,7 @@ def wg00_shell(
     References
     ----------
     .. [1] A. N. Witt and K. D. Gordon, "Multiple Scattering in Clumpy Media.
-       I. Point Source Embedded in a Clumpy Medium," ApJ, 528, 799 (2000).
+       II. Galactic Environments," ApJ, 528, 799 (2000).
        https://doi.org/10.1086/308197
     """
     reject_unread_law_kwargs(law_params, (law,), "wg00_shell")
@@ -2297,11 +2311,11 @@ def wg00_cloudy(
     References
     ----------
     .. [1] A. Natta and N. Panagia, "Extinction in inhomogeneous clouds," ApJ, 287, 228 (1984).
-       https://doi.org/10.1086/162686
+       https://doi.org/10.1086/162681
 
     .. [2] D. Calzetti, A. L. Kinney, and T. Storchi-Bergmann, "Dust Extinction of the Stellar
        Continua in Starburst Galaxies: The Ultraviolet and Optical Extinction Law,"
-       ApJ, 429, 582 (1994). https://doi.org/10.1086/174348
+       ApJ, 429, 582 (1994). https://doi.org/10.1086/174346
 
     .. [3] A. N. Witt and K. D. Gordon, "Multiple Scattering in Clumpy Media. II. Galactic
        Environments," ApJ, 528, 799 (2000). Section 3.2, "homogeneous" model.
@@ -2384,14 +2398,14 @@ def wg00_dusty(
     References
     ----------
     .. [1] A. Natta and N. Panagia, "Extinction in Inhomogeneous Clouds,"
-       ApJ, 287, 228 (1984). https://doi.org/10.1086/162686
+       ApJ, 287, 228 (1984). https://doi.org/10.1086/162681
 
-    .. [2] M. P. Hobson and L. Padman, "A Probabilistic Approach to Extinction
-       in Irregular Media," MNRAS, 264, 161 (1993).
+    .. [2] M. P. Hobson and L. Padman, "Radiative transfer in a clumpy medium - II. The mega-grains
+       approximation for two-phase models," MNRAS, 264, 161 (1993).
        https://doi.org/10.1093/mnras/264.1.161
 
     .. [3] A. N. Witt and K. D. Gordon, "Multiple Scattering in Clumpy Media.
-       I. Point Source Embedded in a Clumpy Medium," ApJ, 528, 799 (2000).
+       II. Galactic Environments," ApJ, 528, 799 (2000).
        https://doi.org/10.1086/308197
     """
     reject_unread_law_kwargs(law_params, (law,), "wg00_dusty")
@@ -2434,9 +2448,8 @@ def dust_to_gas_scaling_remy_ruyer(logzsol: float) -> float:
 
     References
     ----------
-    .. [1] S. Rémy-Ruyer, I. Miville-Deschênes, T. Siebel, et al.,
-       "Dust and Gas Relationship in Nearby Galaxies,"
-       A&A, 563, A31 (2014).
+    .. [1] A. Rémy-Ruyer, S. C. Madden, F. Galliano, et al., "Gas-to-dust mass ratios in local
+       galaxies over a 2 dex metallicity range," A&A, 563, A31 (2014).
        https://doi.org/10.1051/0004-6361/201322803
     """
     z_ratio = 10.0**logzsol
@@ -2795,7 +2808,8 @@ def hd23_mwrv31(wavelength: jnp.ndarray) -> jnp.ndarray:
     References
     ----------
     .. [1] B. S. Hensley & B. T. Draine, "The Astrodust+PAH Model: A Unified
-       Description of the Dust of the Diffuse Milky Way," ApJ, 948, 55 (2023).
+       Description of the Extinction, Emission, and Polarization from Dust in the
+       Diffuse Interstellar Medium," ApJ, 948, 55 (2023).
        arXiv:2208.12365. https://doi.org/10.3847/1538-4357/acc4c2
     .. [2] C. C. Lovell et al. 2025, Open J. Astrophys. 8,
        "Synthesizer: a Software Package for Synthetic Astronomical Observables,"
