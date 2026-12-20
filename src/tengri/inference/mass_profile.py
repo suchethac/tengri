@@ -1677,6 +1677,11 @@ def _threaded_predict_impl(model, use_components: bool):
     return model._get_or_build_predict_observables_jit()
 
 
+def _finalize_jit_inputs(fitter):
+    """The training loss's ``data_args["_jit_inputs"]`` (SSP grid and template arrays), or None."""
+    return (getattr(fitter, "_data_args", None) or {}).get("_jit_inputs")
+
+
 def build_profiled_loss_fn(fitter: Fitter):
     """Build ``loss_fn(params_unbounded, data_args) -> scalar`` with mass profiled out.
 
@@ -2147,6 +2152,7 @@ def _reinsert_mass_fn(fitter: Fitter):
         def one_draw(draw):
             sample_dict, key = draw
             phys = assemble_eval_params(model, {**fixed_values, **sample_dict}, runtime_values)
+            # same forward route as the training loss (#4226)
             A_ref, a_star, _, ell_ref = _profile_stats(
                 model,
                 mass_name,
@@ -2157,6 +2163,8 @@ def _reinsert_mass_fn(fitter: Fitter):
                 data_type=data_type,
                 use_components=use_components,
                 line_flux_block=_block_for(line_schema, line_obs, line_err),
+                jit_inputs=_finalize_jit_inputs(fitter),
+                threaded_impl=_threaded_predict_impl(model, use_components),
             )
             return _sample_log_mass(key, A_ref, a_star, ell_lo, ell_hi, mass_prior, ell_ref)
 
@@ -2321,6 +2329,7 @@ def reinsert_profiled_mass(
         # Same channel set as the objective and the draw path: a point estimate
         # taken against a different set of channels would disagree with the
         # samples beside it in the same Posterior.
+        # same forward route as the training loss (#4226)
         A_ref, a_star, _, ell_ref = _profile_stats(
             model,
             mass_name,
@@ -2331,6 +2340,8 @@ def reinsert_profiled_mass(
             data_type=data_type,
             use_components=use_components,
             line_flux_block=_block_for(_line_flux_schema(fitter), line_obs, line_err),
+            jit_inputs=_finalize_jit_inputs(fitter),
+            threaded_impl=_threaded_predict_impl(model, use_components),
         )
         ell_lo, ell_hi, mass_prior = _profile_mass_state(fitter)
         ell_map = _profile_map_mass(A_ref, a_star, ell_ref, ell_lo, ell_hi, mass_prior)
