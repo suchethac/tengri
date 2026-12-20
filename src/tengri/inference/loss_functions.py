@@ -476,6 +476,13 @@ def build_logprior_fn(fitter):
     spec = fitter.spec
     free_names = fitter._free_names
     extra_log_prior = getattr(fitter, "_extra_log_prior", None)
+    if getattr(spec, "stochastic", False):
+        raise ConfigError(
+            "the GP-field latent prior (psd_xi, N(0, I) or its centered form) is not evaluated on "
+            "the physical-space log-prior (build_logprior_fn, used by evidence and nested "
+            "sampling): psd_xi is not a free name, so the term would be silently absent. Use a "
+            "parametric SFH here, or a sampler on the standardized seam ('mcmc_nuts', 'vi')."
+        )
     if young_fraction_prior_for_spec(spec) is not None:
         raise ConfigError(
             "the young-fraction prior term is not evaluated on the physical-space log-prior "
