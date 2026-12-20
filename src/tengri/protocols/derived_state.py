@@ -1011,7 +1011,23 @@ class DerivedState:
 
 
 def _did_you_mean(target: str, options) -> str | None:
-    """Levenshtein-2 nearest match, or None if no close match."""
+    """Return a case-only match before falling back to a Levenshtein-2 hint.
+
+    A typo that differs only in case (e.g. ``L_IR`` vs ``L_ir``) should hint the
+    correctly-cased field even if another field is Levenshtein-2 close (e.g.
+    ``L_H2``).  We first look for an exact case-insensitive match among the
+    options; if multiple match we pick the first in sorted order.  If none match
+    we defer to the existing ``closest`` implementation which uses a Levenshtein
+    distance of up to two.
+    """
+    # Prefer case-only mismatches: find options that match target case-insensitively.
+    lower_target = target.lower()
+    case_matches = [opt for opt in options if isinstance(opt, str) and opt.lower() == lower_target]
+    if case_matches:
+        # Deterministic choice - sorted alphabetical order.
+        return sorted(case_matches)[0]
+
+    # Fallback to the original Levenshtein-2 nearest-match logic.
     from tengri.utils.strings import closest
 
     return closest(target, options, max_distance=2)
