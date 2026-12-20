@@ -157,7 +157,7 @@ def test_values_in_log_space(probes, recipe, point):
         f"only {int(compared.sum())} bands above the float32 floor; excluded bands {excluded}"
     )
     assert np.all(np.isfinite(got[compared])), f"non-finite float32 flux; excluded {excluded}"
-    assert np.any(got[compared] != 0.0), f"all-zero log flux in float32; excluded {excluded}"
+    assert np.all(10.0 ** got[compared] > 0.0), f"zero linear flux in float32; excluded {excluded}"
     worst = float(np.max(np.abs(got[compared] - ref[compared])))
     assert worst <= DEX_ATOL, f"bands off by {worst:.2e} dex (excluded bands {excluded})"
     assert set(f32["log_keys"]) == set(f64["log_keys"])
