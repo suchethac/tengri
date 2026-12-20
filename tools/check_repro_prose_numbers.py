@@ -18,8 +18,7 @@ shrink: a count above its recorded figure fails (a new stale quote), and a
 count below it fails as stale, so the file records the pages as they are.
 ``--paths`` checks notebooks in raw mode with no baseline.
 
-CI: not wired — the ratchet holds the current 12-quote backlog until it is
-fixed; it is not part of the fast CI tier.
+CI: the lint job in ``.github/workflows/tests.yml``.
 
 Usage::
 
