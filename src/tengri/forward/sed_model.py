@@ -4781,7 +4781,7 @@ class SEDModel(_ModelRuntime):
         if csp_integration != _DEFAULT_CSP_INTEGRATION:
             # Say it at construction, where the user can act on it. The stellar
             # component builds age weights with cloud-in-cell for every
-            # configuration (sps_backend="dsps" is the only backend), so this
+            # configuration (cloud-in-cell is the only integration), so this
             # cannot reach the SED -- photometry is bit-identical across all five
             # values. It used to change _predict_sfh_quantities alone, which meant
             # the reported stellar mass came from a different integration than the
@@ -10816,8 +10816,8 @@ class SEDModel(_ModelRuntime):
         #
         # This used to branch on ``csp_integration`` and compute its own weights
         # for 'log_interp' / 'dsps_native' / 'dsps_met_table'. Since the stellar
-        # component always integrates with cloud-in-cell (``sps_backend="dsps"``
-        # is the only backend), those branches changed the reported mass without
+        # component always integrates with cloud-in-cell (it is the only
+        # integration), those branches changed the reported mass without
         # changing the spectrum it was fitted to: 0.32% for 'log_interp' and
         # 'dsps_native', and NaN for 'dsps_met_table' -- which ``Posterior`` then
         # vmapped over every sample. Measured in #1500.

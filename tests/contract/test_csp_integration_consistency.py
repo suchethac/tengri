@@ -2,8 +2,8 @@
 """``csp_integration`` must not make the reported mass disagree with the SED (#1500).
 
 The stellar component builds its age weights with cloud-in-cell
-(``_age_weights_cic``) for **every** configuration -- ``sps_backend="dsps"`` is
-the only backend. ``csp_integration`` therefore cannot change the predicted SED,
+(``_age_weights_cic``) for **every** configuration -- cloud-in-cell is the
+only integration. ``csp_integration`` therefore cannot change the predicted SED,
 and measurement confirms it: photometry is bit-identical across all five accepted
 values.
 
