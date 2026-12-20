@@ -9,6 +9,8 @@ at the two optima differs by less than ``LOSS_BAR``; (iii) no NaN and no refused
 
 from __future__ import annotations
 
+import dataclasses
+
 import jax
 import numpy as np
 import pytest
@@ -25,7 +27,8 @@ from tests.integration.use_cases.run import (
 )
 
 N_GAL = 8
-FLUX_RTOL = 1e-10
+EXACT_RTOL = 1e-12
+LUT_RTOL = 2e-5
 SIGMA_BAR = 0.05
 LOSS_BAR = 1e-3
 
@@ -84,25 +87,43 @@ def test_catalog_row_no_failed_entries(fits):
     assert all(s.diagnostics["map_converged"] for s in fits["singles"])
 
 
-def test_forward_equivalence_at_identical_parameters(fits):
-    """(ii-a) The promoted runtime-redshift model predicts what the fixed-z model predicts.
-
-    Both go through ``predict_photometry`` on the same approximation setting, at the singles'
-    MAP parameters; the catalog model is the one ``CatalogFitter`` builds from the catalog's
-    redshift span.
-    """
-    sed, singles = fits["sed"], fits["singles"]
-    z = float(fits["case"].redshift)
-    promoted = sed.with_runtime_redshift(catalog_redshift_span(np.full(N_GAL, z)))
+def _promotion_gap(approx_case) -> float:
+    """Max relative flux gap, promoted runtime-z model against the fixed-z model, same approx."""
+    sed, _, _ = _model(approx_case, _load_ssp(approx_case))
+    z = float(approx_case.redshift)
+    z_range = None if approx_case.approx is None else catalog_redshift_span(np.full(N_GAL, z))
+    promoted = sed.with_runtime_redshift(z_range)
     worst = 0.0
-    for single in singles:
-        params = _params(single)
+    for seed in range(N_GAL):
+        truth = _truth(approx_case, sed, jax.random.PRNGKey(seed))
+        params = {k: float(v) for k, v in truth.items() if k != "redshift"}
         fixed = np.asarray(sed.predict_photometry(params))
         runtime = np.asarray(promoted.predict_photometry({**params, "redshift": z}))
         worst = max(worst, float(np.max(np.abs(runtime - fixed) / np.abs(fixed))))
-    print(f"max relative flux difference, promoted vs fixed-z model: {worst:.3e}")
-    assert worst <= FLUX_RTOL, (
-        f"promoted and fixed-z forward differ by {worst:.3e} (bar {FLUX_RTOL})"
+    return worst
+
+
+def test_forward_equivalence_exact():
+    """(ii-a-exact) Without approximations the promoted model is the fixed-z model."""
+    gap = _promotion_gap(dataclasses.replace(case_named("uv_to_mir"), approx=None))
+    print(f"promoted vs fixed-z model, approx=None: {gap:.3e}")
+    assert gap <= EXACT_RTOL, (
+        f"promoted and fixed-z forward differ by {gap:.3e} (bar {EXACT_RTOL})"
+    )
+
+
+def test_forward_equivalence_lut():
+    """(ii-a-LUT) With the default approximation the two models differ by the LUT build only.
+
+    The fixed-z and the runtime-z WavePrecomp tables are built differently, so they differ at
+    identical z, also at a runtime-table node. Measured: 6.4e-6 (seed 0) and 1.44e-5 (largest
+    over the 8 parameter sets) at z = 0.05, 5.96e-6 at a node (z = 0.04985925, seed 0), against
+    5.7e-4 for the LUT against the exact model; the bar below rounds the largest up.
+    """
+    gap = _promotion_gap(case_named("uv_to_mir"))
+    print(f"promoted vs fixed-z model, approx='auto': {gap:.3e}")
+    assert gap <= LUT_RTOL, (
+        f"promoted and fixed-z LUT forward differ by {gap:.3e} (bar {LUT_RTOL})"
     )
 
 
