@@ -562,3 +562,73 @@ def test_slone_netzer_consumes_log_ledd_measured_inside_its_own_grid():
     assert min(grads) > 1e-3, grads
 
     assert "agn_log_ledd" in AGN_BLOCK_CONSUMES[("disc", "slone_netzer")]
+
+
+# --------------------------------------------------------------------------
+# #3470: the Kubota & Done composable disc overruns its nthcomp table.
+# --------------------------------------------------------------------------
+
+
+def test_kt_warm_is_narrowed_onto_the_nthcomp_table():
+    """#3470 item 1: the declared prior U(0.1, 1.0) put 56 % of its width
+    (0.5 of 0.9 keV) above the nthcomp kte_grid (0.05 to 0.5 keV), where the
+    SED is constant and the gradient exactly zero."""
+    spec = _spec_with_disc("kubota_done")
+    assert spec._distributions["agn_kt_warm"].bounds == pytest.approx((0.05, 0.5), abs=1e-6)
+    assert spec._group_provenance["agn_kt_warm"].endswith("_grid")
+
+
+def test_kt_warm_support_is_read_from_the_table_file():
+    """The support must track the shipped axis, not a hand-typed copy."""
+    import h5py
+
+    from tengri._data_setup import find_data
+
+    path = find_data("nthcomp_templates.h5")
+    if path is None:
+        pytest.skip("nthcomp templates not installed")
+    with h5py.File(path) as f:
+        kte = f["kte_grid"][:]
+    result = grid_support_mod.grid_support("agn.disc", "kubota_done")
+    lo, hi = result["agn_kt_warm"]
+    assert lo == pytest.approx(float(kte.min()))
+    assert hi == pytest.approx(float(kte.max()))
+
+
+def test_explicit_kt_warm_prior_above_the_table_is_refused():
+    """An explicit U(0.1, 1.0) that overruns the grid must raise, not clip."""
+    from tengri.config.exceptions import ParameterError
+    from tengri.parameters import Uniform, parse_groups
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(ParameterError, match="agn_kt_warm"):
+            parse_groups(
+                sfh={"type": "dpl"},
+                agn={
+                    "type": "composable",
+                    "disc": {"type": "kubota_done", "agn_kt_warm": Uniform(0.1, 1.0)},
+                },
+                redshift=0.1,
+            )
+
+
+def test_kt_warm_gradient_is_live_inside_the_narrowed_prior_and_dead_above_it():
+    """The mechanism of #3470 item 1: the SED stops responding above the table (0.5 keV)."""
+    import numpy as np
+
+    from tengri.components.agn.blocks.disc import kubota_done_disc_block
+
+    wave = jnp.asarray(np.logspace(1.0, 5.0, 400))
+
+    def objective(kt):
+        disc = kubota_done_disc_block(
+            wave, agn_log_lbol=12.0, agn_log_mbh=8.0, agn_log_ledd=-0.5, agn_kt_warm=kt
+        )
+        return jnp.log(jnp.sum(disc))
+
+    spec = _spec_with_disc("kubota_done")
+    lo, hi = spec._distributions["agn_kt_warm"].bounds
+    for kt in (lo + 0.15, 0.5 * (lo + hi), hi - 0.05):
+        assert abs(float(jax.grad(objective)(kt))) > 1e-3, kt
+    assert float(jax.grad(objective)(hi + 0.2)) == 0.0

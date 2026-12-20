@@ -77,6 +77,18 @@ def _kd18_agnfitter_warmindex_support() -> dict[str, tuple[float, float]]:
     return kd18_agnfitter_warmindex_grid_support()
 
 
+def _kubota_done_support() -> dict[str, tuple[float, float]]:
+    """Kubota & Done composable disc: ``agn_kt_warm`` over the nthcomp
+    ``kte_grid`` axis, 0.05 to 0.5 keV.
+
+    The warm-Comptonization electron temperature is read from
+    ``nthcomp_templates.h5``, whose queries clip onto the axis; the declared
+    prior reaches 1.0 keV, so 56 % of it lay above the table, where the SED
+    and its gradient are constant (#3470).
+    """
+    return _h5_axis_support("nthcomp_templates.h5", "kte_grid", "agn_kt_warm")
+
+
 def _grahsp_netzer_support() -> dict[str, tuple[float, float]]:
     """Support of the GRAHSP Netzer disc grid, from the 16 template labels.
 
@@ -408,6 +420,7 @@ GRID_SUPPORT: dict[tuple[str, str], GridSupportFn] = {
     ("agn.disc", "slone_netzer"): _slone_netzer_support,
     ("agn.disc", "kd18_agnfitter"): _kd18_agnfitter_support,
     ("agn.disc", "kd18_agnfitter_warmindex"): _kd18_agnfitter_warmindex_support,
+    ("agn.disc", "kubota_done"): _kubota_done_support,
     ("agn.disc", "grahsp_netzer"): _grahsp_netzer_support,
     ("neb", "cloudy"): _cloudy_grid_support,
     ("neb", "cb19"): _cb19_grid_support,
@@ -719,6 +732,39 @@ def support_shift(
     return (0.0, 0.0) if fn is None else fn(param_support, settings)
 
 
+def dig_logu_below_fraction(
+    logu: tuple[float, float], delta: tuple[float, float], floor: float, n: int = 2000
+) -> float:
+    """Share of the joint uniform prior whose DIG query ``logU + delta`` lies below ``floor``.
+
+    The DIG fraction of the emission is evaluated at ``neb_logU + neb_dig_delta_logU``, which
+    no one-parameter support can see: each factor sits inside its own bounds while their sum
+    leaves the table (#3470). Independent uniform priors are assumed, integrated on an
+    ``n`` x ``n`` midpoint grid. [dimensionless, in [0, 1]]
+
+    Parameters
+    ----------
+    logu, delta : tuple of float
+        ``(lo, hi)`` of ``neb_logU`` and ``neb_dig_delta_logU``. [log10(U), dex]
+    floor : float
+        Lower edge of the table's ``neb_logU`` axis. [log10(U)]
+    n : int, optional
+        Midpoints per axis.
+
+    Returns
+    -------
+    float
+        ``P(logU + delta < floor)``.
+
+    Notes
+    -----
+    **JIT-compatible**: not applicable; composition-time only.
+    """
+    u = logu[0] + (logu[1] - logu[0]) * (np.arange(n) + 0.5) / n
+    d = delta[0] + (delta[1] - delta[0]) * (np.arange(n) + 0.5) / n
+    return float(np.mean(u[:, None] + d[None, :] < floor))
+
+
 def grid_refusal_message(
     selector: str,
     name: str,
@@ -819,6 +865,7 @@ __all__ = [
     "GridSupportFn",
     "check_grid_support",
     "describe_clipping",
+    "dig_logu_below_fraction",
     "grid_refusal_message",
     "grid_support",
     "is_contained",
