@@ -113,7 +113,7 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
         {
             "agn_cigale_disk_delta",
             "agn_inc_deg",
-            "agn_oa_skirtor",
+            "agn_oa_deg",
             "agn_p_skirtor",
             "agn_q_skirtor",
             "agn_tau_skirtor",

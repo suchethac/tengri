@@ -945,8 +945,10 @@ class Parameters:
         self._user_provided: frozenset[str] = frozenset()
         from tengri.parameters.opening_angle import opening_owner
 
-        # The torus block, or the self-contained AGN model that reads its own opening angle.
-        self._opening_owner = opening_owner(self.agn_model, self.agn_torus_block)
+        # The self-contained AGN model, the torus block, or a disc reading a torus library.
+        self._opening_owner = opening_owner(
+            self.agn_model, self.agn_torus_block, self.agn_disc_block
+        )
         user_names = set()
         for name in sorted(self._valid_param_names):
             if name in resolved_kwargs:

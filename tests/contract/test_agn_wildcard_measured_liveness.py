@@ -697,7 +697,7 @@ def test_previously_unfreeable_live_names_are_freed_by_their_owner(
 
 #: SKIRTOR geometry the schartmann2005_skirtor_atten DISC block applies to its
 #: own continuum (`skirtor_disc_attenuation`), all owned by `agn.torus`.
-_SKIRTOR_GEOMETRY = ("agn_oa_skirtor", "agn_p_skirtor", "agn_q_skirtor", "agn_tau_skirtor")
+_SKIRTOR_GEOMETRY = ("agn_oa_deg", "agn_p_skirtor", "agn_q_skirtor", "agn_tau_skirtor")
 
 
 def _build_skirtor_atten_disc(ssp_data, observation, torus_type: str):

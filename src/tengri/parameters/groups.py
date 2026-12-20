@@ -334,6 +334,7 @@ def _opening_owner_of(structural_params) -> str | None:
     return opening_owner(
         getattr(structural_params, "agn_model", None),
         getattr(structural_params, "agn_torus_block", "none"),
+        getattr(structural_params, "agn_disc_block", "none"),
     )
 
 
@@ -1627,7 +1628,9 @@ def parse_groups(**kwargs) -> Parameters:
             if tag.startswith("user_"):
                 from tengri.parameters.opening_angle import no_opening_angle_message
 
-                raise ValueError(no_opening_angle_message(_opening_owner_of(structural_params)))
+                raise ParameterError(
+                    no_opening_angle_message(_opening_owner_of(structural_params))
+                )
         elif group_dict or group == "_toplevel" or is_agn:
             resolved_kwargs[param_name] = final_dist
             provenance[param_name] = tag

@@ -352,3 +352,24 @@ def test_preset_name_on_a_flat_spec_reads_agn_oa_deg(ssp_data_wne):
     np.testing.assert_allclose(default, explicit, rtol=1e-12, atol=0.0)
     other = _flat_preset_sed(ssp_data_wne, agn_oa_deg=Fixed(70.0))
     assert float(np.max(np.abs(other - default)) / np.max(np.abs(default))) > 1e-3
+
+
+@pytest.mark.parametrize(
+    ("torus", "torus_internal"),
+    [("none", None), ("silva04", None), ("skirtor", "agn_oa_skirtor"), ("fritz", "agn_fritz_oa")],
+)
+def test_a_disc_reading_the_skirtor_library_sees_the_one_opening_angle(torus, torus_internal):
+    """``schartmann2005_skirtor_atten`` reads SKIRTOR geometry: it sees the same agn_oa_deg.
+
+    With no torus opening angle the disc owns the angle; beside a torus that has one, both
+    blocks read the one public value, each in its own internal name.
+    """
+    from tengri.parameters.opening_angle import internal_opening, opening_owner
+
+    disc = "schartmann2005_skirtor_atten"
+    out = internal_opening({"agn_oa_deg": 55.0}, torus, disc)
+    assert out["agn_oa_skirtor"] == 55.0
+    if torus_internal == "agn_fritz_oa":
+        assert out["agn_fritz_oa"] == 90.0 - 55.0
+    expected_owner = torus if torus_internal else disc
+    assert opening_owner("composable", torus, disc) == expected_owner

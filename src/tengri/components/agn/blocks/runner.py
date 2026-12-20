@@ -862,8 +862,8 @@ agn_torus_block, agn_attenuation_block : str
     # One inclination for every block (#2605): a retired SKIRTOR-AGNfitter angle becomes
     # agn_cos_inc here, before the disc mask and the torus read it (#3085).
     params = resolve_retired_incl_skirtor(params, caller="compose_l_nu()")
-    # The one public opening angle becomes the selected torus's own internal name (per block).
-    params = internal_opening(params, agn_torus_block)
+    # The one public opening angle becomes each reading block's own internal name.
+    params = internal_opening(params, agn_torus_block, agn_disc_block)
     if strict_keys:
         refuse_unread_keys(_selectors, params)
     # The model's own parameters, before the runner adds its internal hand-offs; the ledger

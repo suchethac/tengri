@@ -78,6 +78,12 @@ OPENING_ANGLE: dict[str, OpeningAngle] = {
 #: angle of their own, keyed by model name. ``skirtor_stalevski`` reads the SKIRTOR library.
 SELF_CONTAINED_OPENING_ANGLE: dict[str, OpeningAngle] = {"skirtor_stalevski": _SKIRTOR_OA}
 
+#: Disc blocks that attenuate their continuum through a torus library's geometry, keyed by
+#: disc block. ``schartmann2005_skirtor_atten`` reads the SKIRTOR library, so it reads the
+#: same one public ``agn_oa_deg`` as a SKIRTOR torus; it owns the angle on a build whose
+#: torus has none.
+DISC_OPENING_ANGLE: dict[str, OpeningAngle] = {"schartmann2005_skirtor_atten": _SKIRTOR_OA}
+
 #: Retired public spellings -> the conversion the error names. Retired in every group.
 RETIRED_OPENING_ANGLE: dict[str, str] = {
     "agn_oa_skirtor": "agn_oa_deg = agn_oa_skirtor (the same degrees; SKIRTOR family)",
@@ -91,8 +97,8 @@ RETIRED_OPENING_ANGLE: dict[str, str] = {
 }
 
 
-def opening_owner(agn_model: str | None, torus: str | None) -> str | None:
-    """The key whose opening angle a build reads: a self-contained model, else its torus.
+def opening_owner(agn_model: str | None, torus: str | None, disc: str | None = None) -> str | None:
+    """The key whose opening angle a build reads: a self-contained model, its torus, its disc.
 
     Parameters
     ----------
@@ -101,11 +107,15 @@ def opening_owner(agn_model: str | None, torus: str | None) -> str | None:
     torus : str or None
         The selected torus block (``'none'`` for a self-contained model, and on a flat spec
         that names a preset model).
+    disc : str or None, optional
+        The selected disc block. It owns the angle only when the torus has none and the
+        disc reads a library's geometry (:data:`DISC_OPENING_ANGLE`).
 
     Returns
     -------
     str or None
-        ``agn_model`` when it reads its own opening angle, otherwise ``torus``.
+        ``agn_model`` when it reads its own opening angle, otherwise the torus, otherwise a
+        disc that reads one.
     """
     if agn_model in SELF_CONTAINED_OPENING_ANGLE:
         return agn_model
@@ -114,13 +124,19 @@ def opening_owner(agn_model: str | None, torus: str | None) -> str | None:
         # ``agn_torus_block`` on a flat spec; read the block off the preset.
         from tengri.components.agn.unified import _AGN_PRESETS
 
-        return _AGN_PRESETS.get(agn_model, {}).get("agn_torus_block") or torus
+        torus = _AGN_PRESETS.get(agn_model, {}).get("agn_torus_block") or torus
+    if torus not in OPENING_ANGLE and disc in DISC_OPENING_ANGLE:
+        return disc
     return torus
 
 
 def _spec_of(owner: str | None) -> OpeningAngle | None:
     """The opening-angle entry of a torus block or a self-contained model, or None."""
-    return OPENING_ANGLE.get(owner) or SELF_CONTAINED_OPENING_ANGLE.get(owner)
+    return (
+        OPENING_ANGLE.get(owner)
+        or SELF_CONTAINED_OPENING_ANGLE.get(owner)
+        or DISC_OPENING_ANGLE.get(owner)
+    )
 
 
 def opening_default(torus: str | None) -> float | None:
@@ -140,8 +156,11 @@ def opening_default(torus: str | None) -> float | None:
     return None if spec is None else spec.default
 
 
-def internal_opening(params: dict, torus: str | None) -> dict:
-    """``params`` with the selected torus's internal opening name set from ``agn_oa_deg``.
+def internal_opening(params: dict, torus: str | None, disc: str | None = None) -> dict:
+    """``params`` with each reading block's internal opening name set from ``agn_oa_deg``.
+
+    The torus and a disc that reads a library's geometry (:data:`DISC_OPENING_ANGLE`) see
+    the one public angle, each in its own internal name.
 
     A missing ``agn_oa_deg`` takes the torus's own default, so a kernel called without
     the public key reads the same value as the default build. Returns a new dict.
@@ -152,23 +171,26 @@ def internal_opening(params: dict, torus: str | None) -> dict:
         Parameters keyed by public name.
     torus : str or None
         The selected torus block.
+    disc : str or None, optional
+        The selected disc block.
 
     Returns
     -------
     dict
-        ``params`` plus the torus's internal opening name; unchanged for a torus with
-        no opening axis.
+        ``params`` plus each reading block's internal opening name; unchanged when no
+        selected block has an opening axis.
     """
-    spec = _spec_of(torus)
-    if spec is None:
-        # The build pins agn_oa_deg for a torus without an axis (opening_prior), and an
-        # explicit value for one is refused at build (Parameters), so nothing to convert.
-        return params
-    if PUBLIC_OPENING_ANGLE not in params and spec.internal in params:
-        # A caller below the seam that already holds the internal value keeps it.
-        return params
-    oa = params.get(PUBLIC_OPENING_ANGLE, spec.default)
-    return {**params, spec.internal: spec.to_internal(oa)}
+    owner = opening_owner(None, torus, disc)
+    specs = [spec for spec in (_spec_of(owner), DISC_OPENING_ANGLE.get(disc)) if spec]
+    out = params
+    for spec in dict.fromkeys(specs):
+        if PUBLIC_OPENING_ANGLE not in out and spec.internal in out:
+            # A caller below the seam that already holds the internal value keeps it.
+            continue
+        # The owner's default when the public key is absent, so the default build matches.
+        oa = out.get(PUBLIC_OPENING_ANGLE, _spec_of(owner).default)
+        out = {**out, spec.internal: spec.to_internal(oa)}
+    return out
 
 
 def tori_with_opening_angle() -> tuple[str, ...]:
@@ -194,12 +216,16 @@ def models_with_opening_angle() -> tuple[str, ...]:
 
 
 def no_opening_angle_message(torus) -> str:
-    """The error text for ``agn_oa_deg`` given to a torus without an opening angle."""
+    """The error text for ``agn_oa_deg`` given to a build whose blocks have no opening angle.
+
+    Worded as the grammar's unread-key refusal, so it reads (and parses) like every other.
+    """
     return (
-        f"'agn_oa_deg' (the torus opening angle) is not defined for torus {torus!r}: that "
-        f"torus has no opening angle. Tori that take one: "
+        f"agn 'torus' type {torus!r} does not read the key 'agn_oa_deg', so writing it here "
+        f"would be silently ignored: that torus has no opening angle. Tori that take one: "
         f"{', '.join(tori_with_opening_angle())}; self-contained models: "
-        f"{', '.join(models_with_opening_angle())}. Remove 'oa_deg' from this torus."
+        f"{', '.join(models_with_opening_angle())}; discs that read a torus library: "
+        f"{', '.join(sorted(DISC_OPENING_ANGLE))}. Select one of those, or drop 'oa_deg'."
     )
 
 
@@ -249,13 +275,16 @@ def check_opening_prior(torus, dist) -> None:
 
     Raises
     ------
+    ParameterError
+        If the torus has no opening angle (a ``ValueError`` subclass).
     ValueError
-        If the torus has no opening angle, or a value or the support of a prior lies outside
-        the torus's library range.
+        If a value or the support of a prior lies outside the torus's library range.
     """
     spec = _spec_of(torus)
     if spec is None:
-        raise ValueError(no_opening_angle_message(torus))
+        from tengri.config.exceptions import ParameterError
+
+        raise ParameterError(no_opening_angle_message(torus))
     if dist.is_fixed:
         lo = hi = float(dist.value)
     else:
