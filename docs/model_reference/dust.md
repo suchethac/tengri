@@ -131,7 +131,7 @@ Table {ref}`1 <tab-dust-curves>` lists the attenuation curves registered in ten
 | `cardelli` | Cardelli+1989 | Yes | $R_V$ |
 | `li08` | Li et al. (2008) | Yes | $c_1$, $c_2$, $c_3$, $c_4$ |
 | `salim` | Salim+2018 (DSPS default) | Yes | $\delta$, $E_b$ |
-| `tea` | Faucher & Blanton (2024), Eq. 3 | Yes | $p$, $b_{\rm UV}/A_V$ (both required) |
+| `tea` | Faucher & Blanton (2024), Eq. 3 | Yes | $p$, $b_{\rm UV}/A_V$ (both required; the bump adds $0.096\,b_{\rm UV}/A_V$ at 5500 Å) |
 | `narayanan_z` | Narayanan+2018 ($z$-dependent) | Yes | $z$ (redshift) |
 | `conroy2010` | Conroy+2010 (CCM89, scaled 2175 Å bump) | Yes | $R_V$, $B$ (bump strength) |
 
