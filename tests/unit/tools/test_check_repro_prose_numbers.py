@@ -73,3 +73,60 @@ def test_allowlisted_number_passes(tmp_path, monkeypatch):
     path = _write_notebook(tmp_path, "the fixed setting is 9.8765×\n", "ratio 1.2345")
     monkeypatch.setitem(mod.ALLOWLIST, "demo", {"9.8765"})
     assert mod.check_notebook(path, "demo") == []
+
+
+def _setup_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, markdown: str, output: str, baseline: str
+) -> Path:
+    """Point the guard at a synthetic reproduction tree and a tmp baseline file."""
+    root = tmp_path / "root"
+    page_dir = root / "reproduction" / "demo"
+    page_dir.mkdir(parents=True)
+    (page_dir / "01_demo.py").write_text("", encoding="utf-8")
+    nb = _write_notebook(page_dir, markdown, output)
+    nb.rename(page_dir / "01_demo.ipynb")
+    baseline_path = tmp_path / "baseline.txt"
+    baseline_path.write_text(baseline, encoding="utf-8")
+    monkeypatch.setattr(mod, "ROOT", root)
+    monkeypatch.setattr(mod, "BASELINE_PATH", baseline_path)
+    return baseline_path
+
+
+def test_hits_equal_baseline_pass(tmp_path, monkeypatch):
+    """Counts matching the recorded baseline exit 0."""
+    _setup_page(tmp_path, monkeypatch, "ratio 9.8765×\n", "ratio 1.2345", "demo 9.8765 1\n")
+    assert mod.main([]) == 0
+
+
+def test_one_extra_hit_fails(tmp_path, monkeypatch, capsys):
+    """A count above its recorded baseline exits 1 and prints the hit."""
+    _setup_page(
+        tmp_path,
+        monkeypatch,
+        "first ratio 9.8765× and second ratio 8.7654×\n",
+        "ratio 1.2345",
+        "demo 9.8765 1\n",
+    )
+    assert mod.main([]) == 1
+    out = capsys.readouterr().out
+    assert "8.7654" in out
+    assert "demo 8.7654  1/0" in out
+
+
+def test_baseline_above_current_count_fails(tmp_path, monkeypatch, capsys):
+    """A recorded count with no current hit is stale and mentions --write-baseline."""
+    _setup_page(tmp_path, monkeypatch, "ratio 1.2345×\n", "ratio 1.2345", "demo 1.2345 2\n")
+    assert mod.main([]) == 1
+    out = capsys.readouterr().out
+    assert "--write-baseline" in out
+    assert "stale baseline" in out
+
+
+def test_write_baseline_round_trip(tmp_path, monkeypatch):
+    """--write-baseline writes the current counts and the next run exits 0."""
+    baseline_path = _setup_page(
+        tmp_path, monkeypatch, "ratio 9.8765×\n", "ratio 1.2345", "demo 9.8765 3\n"
+    )
+    assert mod.main(["--write-baseline"]) == 0
+    assert baseline_path.read_text(encoding="utf-8").splitlines()[-1] == "demo 9.8765 1"
+    assert mod.main([]) == 0

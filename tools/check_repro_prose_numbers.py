@@ -12,13 +12,20 @@ and checks two kinds of quote against them:
   markdown cell (a trailing range such as ``0.969–1.099×`` quotes both ends);
 * every decimal number in a markdown table row of a ``## Summary`` cell.
 
-CI: not wired — reports a backlog of hand-written prose quotes for triage;
-it is not part of the fast CI tier.
+The current unmatched quotes are recorded in :data:`BASELINE_PATH`, one
+``slug number count`` line per (page, quoted number). The baseline may only
+shrink: a count above its recorded figure fails (a new stale quote), and a
+count below it fails as stale, so the file records the pages as they are.
+``--paths`` checks notebooks in raw mode with no baseline.
+
+CI: not wired — the ratchet holds the current 12-quote backlog until it is
+fixed; it is not part of the fast CI tier.
 
 Usage::
 
     python tools/check_repro_prose_numbers.py
     python tools/check_repro_prose_numbers.py --list
+    python tools/check_repro_prose_numbers.py --write-baseline
     python tools/check_repro_prose_numbers.py --paths path/to/page.ipynb
 """
 
@@ -27,9 +34,15 @@ from __future__ import annotations
 import argparse
 import json
 import re
+from collections import Counter, defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+#: Recorded unmatched quotes, one ``slug number count`` line per (page, number).
+BASELINE_PATH = ROOT / "tools" / "repro_prose_numbers_baseline.txt"
+
+Key = tuple[str, str]
 
 # Settings and literature values are not outputs. Each entry needs a reason.
 ALLOWLIST: dict[str, set[str]] = {}
@@ -157,9 +170,48 @@ def check_notebook(path: Path, slug: str) -> list[dict]:
     return violations
 
 
+def _read_baseline(path: Path | None = None) -> dict[Key, int]:
+    """The recorded counts, comments and blank lines skipped."""
+    baseline = BASELINE_PATH if path is None else path
+    if not baseline.exists():
+        return {}
+    recorded: dict[Key, int] = {}
+    for line in baseline.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        slug, number, count = line.split()
+        recorded[(slug, number)] = int(count)
+    return recorded
+
+
+def _format_baseline(counts: dict[Key, int]) -> str:
+    """The baseline file text: a header, then one line per (slug, number), sorted."""
+    header = (
+        "# Repro prose numbers ratchet baseline (tools/check_repro_prose_numbers.py):\n"
+        "# unmatched prose quotes per page and number, one slug number count line each.\n"
+        "# This list may only shrink: fix a quote, then rerun with --write-baseline and\n"
+        "# commit the smaller file.\n"
+    )
+    body = "".join(
+        f"{slug} {number} {count}\n" for (slug, number), count in sorted(counts.items())
+    )
+    return header + body
+
+
+def _format_hit(slug: str, violation: dict) -> str:
+    """One violation line with its source context."""
+    return (
+        f"{slug}: cell {violation['cell']}: quote {violation['number']!r} has no output "
+        f"match; context: ...{violation['context']}..."
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--list", action="store_true", help="print every quote with its verdict")
+    parser.add_argument(
+        "--write-baseline", action="store_true", help="rewrite the baseline from current counts"
+    )
     parser.add_argument("--paths", nargs="+", type=Path, help="check these notebooks directly")
     args = parser.parse_args(argv)
 
@@ -174,25 +226,76 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL: no reproduction comparisons found under {ROOT / 'reproduction'}")
         return 1
 
-    problems = 0
-    for slug, path in pages:
-        cells = json.loads(path.read_text(encoding="utf-8")).get("cells", [])
-        violations = check_notebook(path, slug)
-        if args.list:
+    if args.list:
+        problems = 0
+        for slug, path in pages:
+            cells = json.loads(path.read_text(encoding="utf-8")).get("cells", [])
+            violations = check_notebook(path, slug)
             violated = {(v["cell"], v["number"]) for v in violations}
             for quote in collect_quotes(cells):
                 verdict = "BAD" if (quote["cell"], quote["number"]) in violated else "ok"
                 print(f"  {slug}: {verdict:3s} cell {quote['cell']}: {quote['number']}")
-        for violation in violations:
-            problems += 1
+            for violation in violations:
+                problems += 1
+                print(_format_hit(slug, violation))
+        if problems:
+            print(f"FAIL: {problems} unmatched prose quote(s).")
+            return 1
+        print(f"OK: every prose number in {len(pages)} reproduction page(s) matches an output.")
+        return 0
+
+    if args.paths:
+        problems = 0
+        for slug, path in pages:
+            for violation in check_notebook(path, slug):
+                problems += 1
+                print(_format_hit(slug, violation))
+        if problems:
+            print(f"FAIL: {problems} unmatched prose quote(s).")
+            return 1
+        print(f"OK: every prose number in {len(pages)} reproduction page(s) matches an output.")
+        return 0
+
+    by_key: dict[Key, list[dict]] = defaultdict(list)
+    for slug, path in pages:
+        for violation in check_notebook(path, slug):
+            by_key[(slug, violation["number"])].append(violation)
+    counts: Counter[Key] = Counter({key: len(hits) for key, hits in by_key.items()})
+
+    if args.write_baseline:
+        BASELINE_PATH.write_text(_format_baseline(counts), encoding="utf-8")
+        print(f"check_repro_prose_numbers: wrote {len(counts)} entries to {BASELINE_PATH.name}")
+        return 0
+
+    recorded = _read_baseline()
+    problems = False
+    for key in sorted(set(counts) | set(recorded)):
+        now = counts.get(key, 0)
+        base = recorded.get(key, 0)
+        slug, number = key
+        if now > base:
+            problems = True
+            for violation in by_key[key]:
+                print(_format_hit(slug, violation))
+            print(f"  new stale quote: {slug} {number}  {now}/{base}")
+        elif now < base:
+            problems = True
             print(
-                f"{slug}: cell {violation['cell']}: quote {violation['number']!r} has no output "
-                f"match; context: ...{violation['context']}..."
+                f"  stale baseline: {slug} {number} fixed {base - now}; "
+                "rewrite with --write-baseline"
             )
     if problems:
-        print(f"FAIL: {problems} unmatched prose quote(s).")
+        print(
+            "FAIL: repro prose quote counts do not match the baseline.\n"
+            "A count above its baseline is a new stale quote: fix it, or argue it into\n"
+            "the baseline. A stale line means a quote was fixed: shrink the baseline with\n"
+            "    python tools/check_repro_prose_numbers.py --write-baseline"
+        )
         return 1
-    print(f"OK: every prose number in {len(pages)} reproduction page(s) matches an output.")
+    print(
+        f"OK: repro prose quote counts match the baseline "
+        f"({len(pages)} page(s), {len(recorded)} entries)."
+    )
     return 0
 
 
