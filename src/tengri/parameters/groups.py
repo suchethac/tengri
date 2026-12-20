@@ -1681,6 +1681,7 @@ def parse_groups(**kwargs) -> Parameters:
     _refuse_explicit_grid_overhang(resolved_kwargs, provenance, structural_params)
     _approx = kwargs.get("approx")
     _warn_free_redshift_onset_ceiling(resolved_kwargs)
+    _warn_redshift_law_support(resolved_kwargs, structural_params)
     _default_nonparametric_bin_edges_from_z(resolved_kwargs)
     _check_met_bins_fit_cosmic_age(resolved_kwargs, kwargs)
 
@@ -2095,6 +2096,60 @@ def _settle_timing_pairs_for_build(resolved: dict, provenance: dict[str, str]) -
     redshift = resolved.get("redshift")
     fixed_z = redshift.value if isinstance(redshift, Fixed) else None
     return settle_timing_pairs(resolved, provenance, redshift_fixed=fixed_z)
+
+
+def _warn_redshift_law_support(resolved: dict, structural) -> None:
+    """Warn when the redshift prior reaches beyond the table of a redshift-reading law (#3470).
+
+    A law that reads the model redshift from a table (``narayanan_z``, nodes z = 0 to 6) holds
+    the end node outside it, so the curve is constant and its gradient in z exactly zero there.
+    Nothing else says so at build.
+
+    Parameters
+    ----------
+    resolved : dict
+        Resolved ``{param_name: Distribution}`` kwargs.
+    structural : Parameters
+        Structural-only spec carrying the dust-law selections.
+
+    Notes
+    -----
+    **JIT-compatible**: not applicable; composition-time only. Warns once per law with a
+    :class:`~tengri.config.exceptions.GridSupportWarning` carrying ``redshift_lo``,
+    ``redshift_hi``, ``support_lo`` and ``support_hi``.
+    """
+    from tengri.components.dust.laws._registry import law_kwarg_names, law_redshift_breakpoints
+    from tengri.config.exceptions import GridSupportWarning, warn_measured
+
+    dist = resolved.get("redshift")
+    if dist is None:
+        return
+    z_lo, z_hi = (float(b) for b in dist.bounds)
+    laws = {
+        law
+        for law in (getattr(structural, a, None) for a in ("dust_law_bc", "dust_law_diff"))
+        if isinstance(law, str)
+    }
+    for law in sorted(laws):
+        if "redshift" not in law_kwarg_names(law):
+            continue
+        nodes = law_redshift_breakpoints(law)
+        if not nodes:
+            continue
+        s_lo, s_hi = min(nodes), max(nodes)
+        if z_lo >= s_lo - 1e-9 and z_hi <= s_hi + 1e-9:
+            continue
+        warn_measured(
+            f"dust law {law!r} reads the redshift from a table that spans z = {s_lo:g} to "
+            f"{s_hi:g}; the redshift prior [{z_lo:g}, {z_hi:g}] reaches beyond it, where the "
+            f"end node is held, so the curve is constant and has no redshift gradient there.",
+            GridSupportWarning,
+            stacklevel=2,
+            redshift_lo=z_lo,
+            redshift_hi=z_hi,
+            support_lo=float(s_lo),
+            support_hi=float(s_hi),
+        )
 
 
 def _warn_free_redshift_onset_ceiling(resolved: dict) -> None:

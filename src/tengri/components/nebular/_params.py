@@ -202,7 +202,7 @@ CB19_PARAMS: tuple[ParamDeclaration, ...] = (
         Fixed(2.0),  # n_H = 100 cm⁻³, typical HII region
         "Log hydrogen density log10(n_H / cm⁻³) for CB_19 grid [grid range: 1–4]",
         lambda lo, hi: lo >= 0 and hi <= 6,
-        "must be in [0, 6] (CB_19 grid: 1–4; extrapolated outside)",
+        "must be in [0, 6] (CB_19 grid: 1–4; clipped to the grid edge outside)",
         free_prior=Uniform(1.0, 4.0, "Log hydrogen density", units="log10(cm^-3)", default=2.0),
         units="log10(cm^-3)",
     ),

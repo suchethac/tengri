@@ -163,7 +163,8 @@ def _cloudy_grid_support() -> dict[str, tuple[float, float]]:
 
 
 def _cb19_grid_support() -> dict[str, tuple[float, float]]:
-    """Read CB_19's default template grid's log U and log Z_gas support (#2460, #2244).
+    """Read CB_19's default template grid's log U, log Z_gas and
+    optional-axis support (#2460, #2244, #3470).
 
     ``CB19Backend`` clips ``neb_logU`` onto its grid axis exactly like
     ``CloudyGridBackend`` (``cloudy_cb19.py``'s ``_frac_idx``:
@@ -176,6 +177,10 @@ def _cb19_grid_support() -> dict[str, tuple[float, float]]:
     the lookup's ``log_OH_total`` is the public value plus ``_LOG_OH_SOLAR``
     (-3.07). The support in public units is therefore the two ends of the
     ``log_OH_total`` axis minus ``_LOG_OH_SOLAR``, about [-1.99, 0.49] (#2969).
+
+    The three optional axes ``neb_log_nH``, ``neb_co`` and ``neb_dno`` clip
+    like ``neb_logU``, so an explicit value outside them is refused at build
+    (#3470).
     """
     import h5py
 
@@ -191,6 +196,16 @@ def _cb19_grid_support() -> dict[str, tuple[float, float]]:
             raise FileNotFoundError(f"Grid {grid_path} missing axes/log_U or axes/log_OH_total")
         log_U = f["axes/log_U"][:]
         log_OH = f["axes/log_OH_total"][:]
+        optional = {
+            "neb_log_nH": "axes/log_nH",
+            "neb_co": "axes/log_CO",
+            "neb_dno": "axes/dNO",
+        }
+        axes = {
+            pname: (float(f[dataset][:].min()), float(f[dataset][:].max()))
+            for pname, dataset in optional.items()
+            if dataset in f
+        }
 
     return {
         "neb_logU": (float(log_U.min()), float(log_U.max())),
@@ -198,6 +213,7 @@ def _cb19_grid_support() -> dict[str, tuple[float, float]]:
             float(log_OH.min()) - _LOG_OH_SOLAR,
             float(log_OH.max()) - _LOG_OH_SOLAR,
         ),
+        **axes,
     }
 
 

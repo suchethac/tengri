@@ -2788,6 +2788,7 @@ _WAVELENGTH_KEY_TO_AA: dict[str, float] = {
     "wavelength_aa": 1.0,
     "wavelength": 1.0,
     "wavelength_um": 1.0e4,
+    "dh02_ce01/wavelength": 1.0,
 }
 
 
@@ -2799,6 +2800,11 @@ _CANONICAL_WAVELENGTH_UNIT: dict[float, str] = {
     1.0e4: "micron",
     1.0e10: "meter",
 }
+
+
+#: Template grids absent from :data:`_DUST_EMISSION_GRID_AXES` because no prior can overhang
+#: them, whose red end is still measured (for the band-coverage warning).
+_RED_END_ONLY_GRIDS: dict[str, str] = {"dh02_ce01": "dh02_ce01_grid.h5"}
 
 
 class GridRedEnd(NamedTuple):
@@ -2942,6 +2948,8 @@ def _red_end_from_grid_file(path: str) -> GridRedEnd | None:
         found = False
         for key in (
             "templates_sf",
+            "dh02_ce01/template",
+            "single_u",
             "spectra/templates",
             "spectra",
             "continuum",
@@ -3070,7 +3078,11 @@ def _dust_emission_red_end(name: str) -> GridRedEnd | None:
 
     entry = _DUST_EMISSION_GRID_AXES.get(_DUST_EMISSION_ALIASES.get(name, name))
     if entry is None:
-        return None
+        # A grid with no user-facing axis (``dh02_ce01``: its only axis is derived from
+        # energy balance) has no row in the axis table but still ends at a finite wavelength.
+        only = _RED_END_ONLY_GRIDS.get(_DUST_EMISSION_ALIASES.get(name, name))
+        path = None if only is None else find_data(only)
+        return None if path is None else _red_end_from_grid_file(str(path))
     stem = entry[0].rsplit(".", 1)[0]
     path = find_data(stem + "_v2.h5", entry[0])
     if path is None:
