@@ -277,10 +277,6 @@ ALLOWLIST: dict[str, str] = {
         "GAP: traced value skips the off-grid check; the builder's declared bounds refuse "
         "traced values at build (documented)"
     ),
-    "observation/noise.py::apply_zp_floor": (
-        "GAP: a traced floor skips the sign/validity check, so a negative traced floor is not "
-        "refused; it is applied by the same arithmetic (hypot of noise and floor*|flux|)"
-    ),
     "parameters/groups.py::_warn_free_redshift_onset_ceiling": (
         "GAP (warning only): Fixed redshift skips the onset-ceiling warning, including a catalog "
         "placeholder whose real range is free"

@@ -677,9 +677,9 @@ def double_powerlaw(
        quiescent galaxies with BAGPIPES: evidence for multiple quenching mechanisms,"
        MNRAS, 480, 4379 (2018). arXiv:1712.04452.
        https://doi.org/10.1093/mnras/sty2169
-    .. [2] P. S. Behroozi, R. H. Wechsler, C. Conroy, "The Average Star Formation
-       Histories of Galaxies in Dark Matter Halos from z=0-8," ApJ, 770, 57 (2013).
-       arXiv:1207.6105. https://doi.org/10.1088/0004-637X/770/1/57
+    .. [2] P. S. Behroozi, R. H. Wechsler, C. Conroy, "The Average Star Formation Histories of
+       Galaxies in Dark Matter Halos from z = 0-8," ApJ, 770, 57 (2013). arXiv:1207.6105.
+       https://doi.org/10.1088/0004-637X/770/1/57
 
     Examples
     --------
@@ -1135,7 +1135,8 @@ def sfhdelayed(
        Galaxy Emission," A&A 622, A103 (2019).
        https://doi.org/10.1051/0004-6361/201834156
     .. [2] A. C. Carnall et al., "Inferring the star formation histories
-       of massive quiescent galaxies with Bagpipes," MNRAS 480, 4379
+       of massive quiescent galaxies with BAGPIPES: evidence for multiple quenching
+       mechanisms," MNRAS 480, 4379
        (2018). https://doi.org/10.1093/mnras/sty2169
     """
     dt = age - t_lookback  # cosmic time elapsed since galaxy formation

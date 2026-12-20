@@ -321,15 +321,21 @@ def test_catalog_forwards_cigale_ingest_options(fwd_3band, table_3band):
     from tengri.inference.catalog_ingest import ingest_catalog
 
     photometry = fwd_3band.observation.photometry
+    # default_relative_error fills the error of a band whose error column is absent.
+    table_no_err = {k: v for k, v in table_3band.items() if k != "band_2_err"}
     cat = Catalog(
-        fwd_3band, table_3band, flux_unit="cgs_fnu", redshift_col="z", observed_relative_error=0.1
+        fwd_3band,
+        table_no_err,
+        flux_unit="cgs_fnu",
+        redshift_col="z",
+        default_relative_error=0.05,
     )
     direct = ingest_catalog(
-        table_3band,
+        table_no_err,
         photometry=photometry,
         flux_unit="cgs_fnu",
         redshift_col="z",
-        observed_relative_error=0.1,
+        default_relative_error=0.05,
     )
     np.testing.assert_allclose(cat._catalog_arrays.noise, direct.noise, rtol=1e-12)
 
@@ -338,4 +344,4 @@ def test_catalog_forwards_cigale_ingest_options(fwd_3band, table_3band):
         table_3band, photometry=photometry, flux_unit="cgs_fnu", redshift_col="z"
     )
     np.testing.assert_allclose(plain._catalog_arrays.noise, default.noise, rtol=1e-12)
-    assert not np.allclose(cat._catalog_arrays.noise, plain._catalog_arrays.noise, rtol=1e-12)
+    assert not np.allclose(cat._catalog_arrays.noise[:, 2], plain._catalog_arrays.noise[:, 2])

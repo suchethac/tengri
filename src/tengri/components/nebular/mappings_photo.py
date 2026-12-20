@@ -63,7 +63,10 @@ from tengri._data_setup import package_or_env_data_path
 from tengri.components.agn._params import PARAMS as AGN_PARAMS
 from tengri.components.nebular._component_params import NEBULAR_STANDARD_PARAMS
 from tengri.components.nebular._constants import _LOG10_ZSUN, _LSUN_ERG
-from tengri.components.nebular._line_ingest import rounded_labels_to_vacuum
+from tengri.components.nebular._line_ingest import (
+    flury_infrared_to_vacuum,
+    rounded_labels_to_vacuum,
+)
 from tengri.components.nebular._params import (
     DEFAULT_NEB_FESC,
     DEFAULT_NEB_FESC_LYA,
@@ -295,9 +298,13 @@ def _load_stellar_grid(filepath: str | Path, model: str, density: str) -> Mappin
         line_ratios = jnp.array(grp["line_ratios"][:])  # (N_z,N_a,N_s,N_u,N_n,N_lines)
 
         # Wavelengths stored in the top-level group per model/density sub-group
+        raw_names = [n.decode() if isinstance(n, bytes) else str(n) for n in grp["line_names"][:]]
         line_wavelengths = jnp.array(
-            rounded_labels_to_vacuum(
-                grp["line_wavelengths_aa"][:], half_width_aa=_LABEL_HALF_WIDTH_AA
+            flury_infrared_to_vacuum(
+                raw_names,
+                rounded_labels_to_vacuum(
+                    grp["line_wavelengths_aa"][:], half_width_aa=_LABEL_HALF_WIDTH_AA
+                ),
             )
         )
 
@@ -333,9 +340,13 @@ def _load_agn_grid(filepath: str | Path, density: str) -> MappingsAGNGridData:
         _require_current_schema(f, filepath)
         grp = f[f"agn_oxaf/{density}"]
 
+        raw_names = [n.decode() if isinstance(n, bytes) else str(n) for n in grp["line_names"][:]]
         line_wavelengths = jnp.array(
-            rounded_labels_to_vacuum(
-                grp["line_wavelengths_aa"][:], half_width_aa=_LABEL_HALF_WIDTH_AA
+            flury_infrared_to_vacuum(
+                raw_names,
+                rounded_labels_to_vacuum(
+                    grp["line_wavelengths_aa"][:], half_width_aa=_LABEL_HALF_WIDTH_AA
+                ),
             )
         )
         zo_axis = jnp.array(grp["z_axis"][:])

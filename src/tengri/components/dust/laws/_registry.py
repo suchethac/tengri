@@ -547,7 +547,7 @@ def _calzetti_l02_kprime(wavelength: jnp.ndarray) -> jnp.ndarray:
 
     References
     ----------
-    .. [1] C. Leitherer et al., "Global Far-Ultraviolet (912-1800 Å) Properties of
+    .. [1] C. Leitherer et al., "Global Far-Ultraviolet (912–1800 Å) Properties of
        Star-forming Galaxies," ApJS, 140, 303 (2002).
        https://doi.org/10.1086/342486
 
