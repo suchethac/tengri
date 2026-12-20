@@ -482,6 +482,60 @@ AGN_MODEL_CONSUMES: dict[str, frozenset[str]] = {
     ),
 }
 
+
+def _public_opening_angle(owner_spec, names: frozenset[str]) -> frozenset[str]:
+    """``names`` with each internal opening angle replaced by the public ``agn_oa_deg``.
+
+    A block with an opening axis (``owner_spec`` not None) reads the one public angle under
+    its own internal name; a block without one keeps a hidden internal value (the gray
+    mask's 30 deg), which is no parameter at all, so the name is dropped.
+    """
+    from tengri.parameters.opening_angle import (
+        DISC_OPENING_ANGLE,
+        OPENING_ANGLE,
+        SELF_CONTAINED_OPENING_ANGLE,
+    )
+
+    internal = {
+        spec.internal
+        for table in (OPENING_ANGLE, SELF_CONTAINED_OPENING_ANGLE, DISC_OPENING_ANGLE)
+        for spec in table.values()
+    }
+    if not names & internal:
+        return names
+    kept = names - internal
+    return kept | {"agn_oa_deg"} if owner_spec is not None else kept
+
+
+def _opening_spec_of_block(category: str, block: str):
+    """The opening-angle entry a composable block reads, or None."""
+    from tengri.parameters.opening_angle import DISC_OPENING_ANGLE, OPENING_ANGLE
+
+    return {"torus": OPENING_ANGLE, "disc": DISC_OPENING_ANGLE}.get(category, {}).get(block)
+
+
+def _opening_spec_of_model(model: str):
+    """The opening-angle entry a monolithic AGN model reads, or None."""
+    from tengri.parameters.opening_angle import (
+        SELF_CONTAINED_OPENING_ANGLE,
+        _spec_of,
+        opening_owner,
+    )
+
+    return SELF_CONTAINED_OPENING_ANGLE.get(model) or _spec_of(opening_owner(model, "none"))
+
+
+# The tables above name what each block's kernel reads; the public surface has one opening
+# angle (D16-b), so the internal names are mapped to it here, in one place.
+AGN_BLOCK_CONSUMES = {
+    key: _public_opening_angle(_opening_spec_of_block(*key), names)
+    for key, names in AGN_BLOCK_CONSUMES.items()
+}
+AGN_MODEL_CONSUMES = {
+    model: _public_opening_angle(_opening_spec_of_model(model), names)
+    for model, names in AGN_MODEL_CONSUMES.items()
+}
+
 _BLOCK_SELECTOR_KWARGS: tuple[tuple[str, str], ...] = (
     ("disc", "agn_disc_block"),
     ("nlr", "agn_nlr_block"),
