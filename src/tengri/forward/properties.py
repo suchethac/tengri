@@ -44,6 +44,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from tengri.components.dust.emission._component_base import _log_dust_mass_fn
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
 
 __all__ = [
@@ -196,6 +197,33 @@ def register_properties(component_name: str, props: dict[str, Property]) -> None
         if name not in PROPERTY_REGISTRY:
             PROPERTY_REGISTRY[name] = []
         PROPERTY_REGISTRY[name].append(entry)
+
+
+#: Dust mass is published by the dust-emission backends that carry a mass
+#: scale from their own source tables
+#: (``log10 M = log10 L_IR - log10 P0 - log10(U)``: astrodust from the file's
+#: per-H tables; Draine & Li 2007/2014 from ``_dl07_mass_scale`` /
+#: ``_dl14_mass_scale``, P0 interpolated in q_PAH). Registered at module load,
+#: the same house way radio and X-ray register theirs. It lives here, not in
+#: ``_component_base``: that module is imported early
+#: (parameters.groups -> components.dust), and importing this module from there
+#: cycles through forward.component_factory -> agn.component -> agn.reddening
+#: while ``tengri.components`` is still initializing.
+register_properties(
+    "dust_emission",
+    {
+        "log_dust_mass": Property(
+            units="dex",
+            group="sed",
+            doc=(
+                "log10 dust mass [dex re Msun] from the model's own tables; "
+                "astrodust, draine_li2007 and draine_li2014 publish one, "
+                "other dust models raise."
+            ),
+            fn=_log_dust_mass_fn,
+        )
+    },
+)
 
 
 def assemble_available_properties(

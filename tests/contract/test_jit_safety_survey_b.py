@@ -15,7 +15,6 @@ import pytest
 from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Uniform
 from tengri.analysis.diagnostics.fisher import compute_fisher_matrix
 from tengri.analysis.simulate import sed_from_sfh
-from tengri.observation.noise import apply_zp_floor
 
 pytestmark = pytest.mark.contract
 
@@ -71,22 +70,6 @@ def test_sed_from_sfh_traced_scalar_log_z_under_jit(synthetic_ssp_wide_physical)
         return sed_from_sfh(t_gyr, sfr, ssp, log_z=log_z)["sed"]
 
     _assert_close(jax.jit(sed_of)(-0.3), sed_of(-0.3))
-
-
-# -- observation/noise.py::apply_zp_floor ----------------------------------------------
-
-
-def test_apply_zp_floor_traced_floor_under_jit_and_vmap():
-    flux = jnp.array([1.0, 2.0, 3.0])
-    noise = jnp.array([0.05, 0.10, 0.15])
-
-    def sigma_of(floor):
-        return apply_zp_floor(flux, noise, floor)
-
-    floors = jnp.array([0.02, 0.10])
-    eager = jnp.stack([sigma_of(f) for f in floors])
-    _assert_close(jax.jit(sigma_of)(floors[0]), eager[0])
-    _assert_close(jax.vmap(sigma_of)(floors), eager)
 
 
 # -- analysis/diagnostics/fisher.py::compute_fisher_matrix -----------------------------

@@ -24,6 +24,7 @@ from pathlib import Path
 
 import jax.numpy as jnp
 
+from tengri.config.exceptions import TengriIOError
 from tengri.observation.photometry import FilterCurve
 from tengri.registry import _RegistryTable
 
@@ -84,9 +85,19 @@ def load_bundled_filter(name: str) -> FilterCurve:
     ------
     KeyError
         If *name* is not in :data:`BUNDLED_FILTER_REGISTRY`.
+    :class:`~tengri.config.exceptions.TengriIOError`
+        If the curve file is not present -- for example in an installed wheel,
+        because the 7DT curves are not shipped there (see below).
 
     Notes
     -----
+    The 23 bundled 7DT curves are excluded from the release build
+    ([tool.setuptools.package-data] in pyproject.toml, #2140): redistribution
+    permission for the delivered curves is not on record, so they travel in
+    the repository and in a git checkout, not in the PyPI wheel. A missing
+    curve raises a loud error naming where to get it instead of failing deep
+    in the loader or falling back to a different curve.
+
     No unit heuristic runs here. Bundled curves are converted to Angstrom once,
     at build time by ``tools/build_7dt_filter_curves.py``, and their conversion
     is pinned by a test rather than re-guessed on every load.
@@ -100,8 +111,34 @@ def load_bundled_filter(name: str) -> FilterCurve:
     """
     from tengri.observation.filters.custom import _load_filter_file
 
-    wave, trans = _load_filter_file(_resource_path(name))
+    try:
+        path = _resource_path(name)
+    except ModuleNotFoundError:
+        # The package itself is absent from this install (excluded from the
+        # wheel, #2140): every bundled curve is unavailable, not just one file.
+        raise _not_shipped(name, "this install does not include the 7DT package") from None
+
+    if not path.is_file():
+        raise _not_shipped(name, f"{path} does not exist")
+
+    wave, trans = _load_filter_file(path)
     return FilterCurve(wave=jnp.array(wave), trans=jnp.array(trans), name=name)
+
+
+def _not_shipped(name: str, detail: str) -> TengriIOError:
+    """Clear error for a 7DT curve that this install does not carry."""
+    return TengriIOError(
+        f"7DT filter curve '{name}' cannot be loaded: {detail}\n"
+        "The bundled 7DT filter curves are not shipped in the PyPI wheel: "
+        "src/tengri/data/filters_7dt is excluded from the release build "
+        "(#2140).\n"
+        "To use the 7dt_* bands, install from a git checkout of the "
+        "repository (src/tengri/data/filters_7dt/*.dat), or obtain the "
+        "delivered curves from Eunjae Herr, Im Lab, Seoul National "
+        "University (7DT_transmission_23bands, delivered 2026-08-27) and "
+        "place the .dat files on $TENGRI_FILTER_DIR or in "
+        "src/tengri/data/filters_7dt/."
+    )
 
 
 def list_bundled_filters() -> _RegistryTable:

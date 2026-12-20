@@ -21,6 +21,40 @@ from tengri.utils.catalog_status import (
 __all__ = ["CatalogArrays"]
 
 
+class _RemovedObservedRelativeError:
+    """Sentinel: the retired ``observed_relative_error`` keyword, absent unless passed."""
+
+
+_REMOVED_OBSERVED_RELATIVE_ERROR = _RemovedObservedRelativeError()
+
+
+def observed_relative_error_removed_message(surface: str) -> TypeError:
+    """The one TypeError the retired ``observed_relative_error`` keyword gets.
+
+    Parameters
+    ----------
+    surface : str
+        The entry point the keyword was passed to (``"Catalog"`` or
+        ``"ingest_catalog"``).
+
+    Returns
+    -------
+    TypeError
+        Naming the replacement: the observed-flux calibration floor is a
+        ``NoiseModel`` on the model's ``Observation``, not an ingestion option.
+    """
+    return TypeError(
+        f"observed_relative_error= was removed from {surface}. The observed-flux "
+        f"calibration floor (CIGALE 'additionalerror') is one declaration on the "
+        f"model's Observation: NoiseModel(calibration_floor=f, scale='observed'), "
+        f"passed as Observation(noise=NoiseModel(calibration_floor=f, "
+        f"scale='observed')) when the model is built. It folds "
+        f"sigma_eff = hypot(err, f * |obs|) into the detected bands inside the "
+        f"likelihood, which leaves the posterior unchanged, except that a detected "
+        f"band with zero error is now refused at ingestion instead of floored."
+    )
+
+
 class CatalogArrays(NamedTuple):
     """Contiguous validated arrays from table ingestion.
 
@@ -77,7 +111,7 @@ def ingest_catalog(
     missing="error",
     default_relative_error=None,
     lim_flag=None,
-    observed_relative_error=None,
+    observed_relative_error=_REMOVED_OBSERVED_RELATIVE_ERROR,
 ) -> CatalogArrays:
     """Convert a heterogeneous table into contiguous validated arrays.
 
@@ -169,14 +203,6 @@ def ingest_catalog(
         ``censor_cols`` (two sources of censor flags), and every option refuses
         ``flux_unit="ab_mag"``.
 
-    observed_relative_error : float, optional
-        CIGALE's ``additionalerror`` (Boquien et al. 2019, A&A 622, A103), scaled by
-        the observed flux. Each detected band (``presence`` true, not a limit, error
-        >= 0) gets ``noise = sqrt(noise**2 + (observed_relative_error * |flux|)**2)``
-        (pcigale ``managers/observations.py`` ``_add_model_error``). Limits and absent
-        bands are untouched. ``None`` (default) adds nothing. Must be finite and >= 0.
-        Not available with ``flux_unit="ab_mag"``.
-
     Returns
     -------
     CatalogArrays
@@ -184,7 +210,9 @@ def ingest_catalog(
     Raises
     ------
     TypeError
-        If flux_unit is not provided.
+        If flux_unit is not provided, or the removed ``observed_relative_error``
+        is passed (use ``NoiseModel(calibration_floor=f, scale='observed')`` on the
+        model's Observation).
     ValueError
         If a required column is missing, flux/error counts mismatch,
         redshift is outside bounds, or a NaN is present with missing="error".
@@ -201,8 +229,9 @@ def ingest_catalog(
     """
     if flux_unit is None:
         raise TypeError("flux_unit is required")
+    if observed_relative_error is not _REMOVED_OBSERVED_RELATIVE_ERROR:
+        raise observed_relative_error_removed_message("ingest_catalog")
     _validate_cigale_input_options(default_relative_error, lim_flag, flux_unit, censor_cols)
-    _validate_observed_floor(observed_relative_error, flux_unit)
 
     n_bands = photometry.n_filters
     band_names = tuple(photometry.names)
@@ -370,10 +399,7 @@ def ingest_catalog(
     else:
         censor = None
 
-    # Step 8b: CIGALE ``additionalerror`` on the detected bands (opt-in)
-    err = _apply_observed_floor(flux, err, presence, censor, observed_relative_error)
-
-    # Step 8c: the fitter refuses a present band whose sigma is not > 0, censored or not,
+    # Step 8b: the fitter refuses a present band whose sigma is not > 0, censored or not,
     # so refuse or mask it here on the final arrays.
     bad = presence & ~(err > 0.0)
     if bad.any():
@@ -382,8 +408,7 @@ def ingest_catalog(
             raise ValueError(
                 f"Non-positive error with finite flux at row(s) {i.tolist()}, "
                 f"band(s) {j.tolist()}. The error must be positive; missing='mask' "
-                f"treats such a band as absent, and lim_flag or observed_relative_error "
-                f"give such a band a meaning."
+                f"treats such a band as absent, and lim_flag gives such a band a meaning."
             )
         # The absent value the mask path stores (zeros, converted), so both routes agree.
         absent_flux, _ = convert_flux_to_cgs(np.zeros_like(flux), np.zeros_like(err), flux_unit)
@@ -550,64 +575,6 @@ def ingest_catalog(
         line_flux_err=line_flux_err,
         line_censor=line_censor,
     )
-
-
-def _validate_observed_floor(observed_relative_error, flux_unit):
-    """Refuse an invalid ``observed_relative_error`` (finite, >= 0, linear flux only)."""
-    if observed_relative_error is None:
-        return
-    if not (np.isfinite(observed_relative_error) and observed_relative_error >= 0.0):
-        raise ValueError(
-            f"observed_relative_error must be finite and >= 0 (CIGALE: 'The relative "
-            f"model error must be positive'); got {observed_relative_error!r}."
-        )
-    if flux_unit == "ab_mag":
-        raise ValueError(
-            "observed_relative_error scales the linear observed flux; it is not "
-            "defined for flux_unit='ab_mag'. Convert the table to a flux unit first."
-        )
-
-
-def _apply_observed_floor(flux, err, presence, censor, fraction):
-    r"""Add an observed-flux-scaled relative error in quadrature on the detections.
-
-    .. math::
-
-        \sigma_{\rm eff}^2 = \sigma^2 + (f_{\rm obs}\, \epsilon)^2
-
-    for each band with ``presence`` true, a non-negative error and a censor flag of
-    zero (CIGALE ``_add_model_error``, Boquien et al. 2019 Sect. 4.3). Limits and absent
-    bands keep ``err``. Returns a new array; the inputs are not modified.
-
-    Parameters
-    ----------
-    flux : ndarray, shape (N, n_bands)
-        Observed flux [erg/s/cm^2/Hz], already converted.
-    err : ndarray, shape (N, n_bands)
-        1-sigma error, same unit as ``flux``.
-    presence : ndarray of bool, shape (N, n_bands)
-        True where the band is present.
-    censor : ndarray of int, shape (N, n_bands), or None
-        Censor flags (0 detected, 1 upper limit, -1 lower limit); None if absent.
-    fraction : float or None
-        Relative error :math:`\epsilon`; None returns ``err`` unchanged.
-
-    Returns
-    -------
-    ndarray, shape (N, n_bands)
-        Effective 1-sigma error, same unit as ``err``.
-
-    Notes
-    -----
-    Not JIT-traced: runs once on host arrays during ingest.
-    """
-    if fraction is None:
-        return err
-    detected = presence & (err >= 0.0)
-    if censor is not None:
-        detected = detected & (censor == 0)
-    inflated = np.sqrt(err**2 + (fraction * np.abs(flux)) ** 2)
-    return np.where(detected, inflated, err)
 
 
 def _zero_non_finite(values: np.ndarray) -> np.ndarray:

@@ -469,8 +469,7 @@ ANALYTIC_BETA_IR_DEFAULT = 1.8  # modified_blackbody, graybody, casey2012
 # here is instead the LAW's OWN citation-backed value:
 # ``dust_bump_strength=1.0`` is Kriek & Conroy (2013)'s own E_b=0.85
 # fiducial (``e_b = bump_strength * (0.85 - 1.9*delta)``, this module's
-# Eq. 3 comment); ``dust_delta=-0.2`` is Haskell et al. (2024) TEA's own
-# NIHAO-SKIRT median, 0.5 < z < 2 star-forming galaxies.
+# Eq. 3 comment).
 # ``resolve_bc_diff_law_params`` in ``_apply.py`` (the ``live_shape_params``
 # gate, #1833) hands a caller that omits ``bump_strength``/``delta`` --
 # including a blanket ``all_params: Fixed(DEFAULT)`` wildcard -- the LAW's
@@ -478,7 +477,6 @@ ANALYTIC_BETA_IR_DEFAULT = 1.8  # modified_blackbody, graybody, casey2012
 # ``TestKriekConroyMatchesFSPS::test_bump_excess_matches_fsps_at_delta_zero``.
 KRIEK_CONROY_BUMP_STRENGTH_DEFAULT = 1.0  # Kriek & Conroy 2013 Eq. 3, E_b = 0.85 fiducial
 CONROY2010_BUMP_STRENGTH_DEFAULT = 1.0  # Conroy, White & Gunn 2010, full CCM89 bump (f_bump=1)
-TEA_DELTA_DEFAULT = -0.2  # Haskell et al. 2024 NIHAO-SKIRT median, 0.5 < z < 2 SF galaxies
 
 ATTENUATION_PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
@@ -789,17 +787,25 @@ ATTENUATION_PARAMS: tuple[ParamDeclaration, ...] = (
         "must be > 0",
         free_prior=Uniform(0.020, 0.050, "UV bump FWHM [μm]", default=0.035),
     ),
-    # ── TEA dust attenuation scatter parameter (#2542) ──────────────────────
-    # The TEA attenuation law (Haskell et al. 2024) derives the UV bump
-    # amplitude from the power-law slope via a tight relation calibrated on
-    # NIHAO-SKIRT simulations. This parameter controls the scatter around that
-    # median relation in dex: E_b = 2.5 × exp(3.5 × delta) × 10^scatter.
-    # Default 0.0 recovers the median; ±0.1-0.3 dex is typical intrinsic scatter.
+    # ── TEA (Faucher & Blanton 2024, Eq. 3; owner ruling 2026-12-20) ────────
+    # The two shape parameters of the THEMIS Effective Attenuation curve, with A_V
+    # as the overall scale: the power-law slope p and the bump strength b_UV / A_V.
+    # TEA has no default curve: a model that selects it must set both (a value, a
+    # prior or FREE), which SEDModel.build checks. The Fixed(0.0) below is only the
+    # inert value every other law's model carries; TEA refuses it.
     ParamDeclaration(
-        "dust_tea_scatter",
+        "dust_tea_slope",
         Fixed(0.0),
-        "TEA attenuation scatter around median E_b relation",
-        free_prior=Uniform(-0.3, 0.3, "TEA scatter in dex", default=0.0),
+        "TEA power-law slope p",
+        free_prior=Uniform(-5.0, 0.0, "TEA power-law slope p", default=-1.0),
+    ),
+    ParamDeclaration(
+        "dust_tea_bump",
+        Fixed(0.0),
+        "TEA UV-bump strength b_UV / A_V",
+        lambda lo, hi: lo >= 0,
+        "must have lo >= 0",
+        free_prior=Uniform(0.0, 5.0, "TEA UV-bump strength b_UV / A_V", default=1.0),
     ),
 )
 
@@ -815,7 +821,7 @@ DEFAULT_DUST_F_OBSCURATION = declared_default(ATTENUATION_PARAMS, "dust_f_obscur
 DEFAULT_DUST_BUMP_STRENGTH = declared_default(ATTENUATION_PARAMS, "dust_bump_strength")
 DEFAULT_DUST_DELTA = declared_default(ATTENUATION_PARAMS, "dust_delta")
 DEFAULT_DUST_RV = declared_default(ATTENUATION_PARAMS, "dust_Rv")
-# li08, noll09/salim_sbl18 and tea signature defaults (#2542): read off the
+# li08 and noll09/salim_sbl18 signature defaults (#2542): read off the
 # same declarations rather than repeated as bare literals (check_literal_
 # param_defaults.py).
 DEFAULT_DUST_C1 = declared_default(ATTENUATION_PARAMS, "dust_c1")
@@ -824,7 +830,6 @@ DEFAULT_DUST_C3 = declared_default(ATTENUATION_PARAMS, "dust_c3")
 DEFAULT_DUST_C4 = declared_default(ATTENUATION_PARAMS, "dust_c4")
 DEFAULT_DUST_BUMP_X0 = declared_default(ATTENUATION_PARAMS, "dust_bump_x0")
 DEFAULT_DUST_BUMP_GAMMA = declared_default(ATTENUATION_PARAMS, "dust_bump_gamma")
-DEFAULT_DUST_TEA_SCATTER = declared_default(ATTENUATION_PARAMS, "dust_tea_scatter")
 # No per-screen counterparts of the five constants above: the 12 per-screen
 # names (#2428) have no consumer that reads a bare Python float default off
 # this module the way the shared stems' aggregation-point ``.get(...)``
@@ -927,5 +932,4 @@ __all__ = [
     "SCHREIBER_T_K_DEFAULT",
     "SINGLE_COMPONENT_PARAMS",
     "TAUV_MU_PARAMS",
-    "TEA_DELTA_DEFAULT",
 ]

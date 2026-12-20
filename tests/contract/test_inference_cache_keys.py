@@ -169,13 +169,11 @@ def fitter_after_a_map_multistart_run() -> Fitter:
     MAP-then-sample workflow
     (``tests/regression/test_sampler_seed_reproducibility.py::
     test_explicit_map_seeds_the_sampler_instead_of_a_second_map``).
-    ``_batch_map_kernel_cache`` / ``_batch_mcmc_kernel_cache`` /
-    ``_blackjax_draw_kernel_cache`` / ``_batch_adapt_kernel_cache``
-    (fit_batch's vmapped kernels) and ``_native_vi_nonlinear_engine``
+    ``_blackjax_draw_kernel_cache`` (the blackjax posterior draw, pinned in
+    ``test_blackjax_draw_kernel_memo.py``) and ``_native_vi_nonlinear_engine``
     (vi/native.py) are the same class of lazy memo, found by source review
-    rather than by exercising them here: fit_batch needs a batched
-    ForwardModel/CatalogFitter and native VI is ``tier=broken`` (CLAUDE.md),
-    neither a good fit for a fast contract test.
+    rather than by exercising them here: native VI is ``tier=broken``
+    (CLAUDE.md), and the draw kernel has its own test.
     """
     ssp_data = resolve_ssp_data("bare-stellar")
     obs = Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i", "sdss_z"]))
@@ -236,16 +234,13 @@ def representative_fitters() -> list[Fitter]:
 #: -- the sibling that IS exercised, by representative F -- found the real
 #: bug (#2163 E.5): before it was classified, it defaulted to ``content``
 #: and broke ``_data_fingerprint`` reproducibility across a MAP-then-sample
-#: workflow. These five are excluded in ENGINE_POLICY/FINGERPRINT_POLICY for
+#: workflow. These two are excluded in ENGINE_POLICY/FINGERPRINT_POLICY for
 #: the identical reason (found by source review, see _engine_policy.py's
 #: comments), so ``assert_policy_complete``'s "stale" check -- which looks
 #: for a policy row with nothing backing it -- is told to allow them rather
 #: than either skipping the check or paying for a batched/native-VI fixture.
 _LAZY_MEMO_ATTRS_NOT_EXERCISED_HERE = frozenset(
     {
-        "_batch_map_kernel_cache",
-        "_batch_mcmc_kernel_cache",
-        "_batch_adapt_kernel_cache",
         "_blackjax_draw_kernel_cache",
         "_native_vi_nonlinear_engine",
     }
@@ -355,6 +350,52 @@ def test_data_values_do_not_move_the_engine_key_but_do_move_the_fingerprint():
     )
     assert _data_fingerprint(fa) != _data_fingerprint(fb), (
         "data VALUES must move the fingerprint -- that is its entire job"
+    )
+
+
+def test_line_flux_override_values_move_the_fingerprint():
+    """Same photometry + same line-flux schema: identical values fingerprint alike,
+    different flux values fingerprint apart (#4138)."""
+    ssp = _small_ssp()
+    line_fluxes = LineFluxData(
+        names=("Halpha", "Hbeta"),
+        fluxes=jnp.array([1e-16, 2e-16]),
+        errors=jnp.array([1e-17, 2e-17]),
+        wavelengths=jnp.array([6564.61, 4862.68]),
+    )
+    obs = Observation(
+        photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"]),
+        line_fluxes=line_fluxes,
+    )
+    model = SEDModel(_base_spec(), ssp, observation=obs)
+    data = jnp.ones(3)
+    noise = jnp.ones(3) * 0.1
+    shared = LineFluxData(
+        names=("Halpha", "Hbeta"),
+        fluxes=jnp.array([1e-16, 2e-16]),
+        errors=jnp.array([1e-17, 2e-17]),
+        wavelengths=jnp.array([6564.61, 4862.68]),
+    )
+    fa = Fitter(model, data, noise, data_type="photometry", line_flux_data=shared)
+    equal_copy = LineFluxData(
+        names=("Halpha", "Hbeta"),
+        fluxes=jnp.array([1e-16, 2e-16]),
+        errors=jnp.array([1e-17, 2e-17]),
+        wavelengths=jnp.array([6564.61, 4862.68]),
+    )
+    fb = Fitter(model, data, noise, data_type="photometry", line_flux_data=equal_copy)
+    different = LineFluxData(
+        names=("Halpha", "Hbeta"),
+        fluxes=jnp.array([9e-16, 2e-16]),
+        errors=jnp.array([1e-17, 2e-17]),
+        wavelengths=jnp.array([6564.61, 4862.68]),
+    )
+    fc = Fitter(model, data, noise, data_type="photometry", line_flux_data=different)
+    assert _data_fingerprint(fa) == _data_fingerprint(fb), (
+        "identical line-flux values must fingerprint alike"
+    )
+    assert _data_fingerprint(fa) != _data_fingerprint(fc), (
+        "different line-flux flux values must move the fingerprint (#4138)"
     )
 
 

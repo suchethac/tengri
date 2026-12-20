@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""``Spectroscopy.from_jwst_x1d`` reads the flux unit from TUNIT, and the LSF from GRATING (#3544).
+"""``read_spectrum`` reads the flux unit from TUNIT, and the LSF from GRATING (#3544).
 
 The reader assumed FLUX and FLUX_ERROR were in microjansky, so a pipeline x1d file
 (Jy) came out 10**6 too faint, and a grating other than PRISM or G140M got no LSF
@@ -15,10 +15,18 @@ import pytest
 
 pytestmark = pytest.mark.regression_bug
 
-from tengri.observation.spectroscopy import Spectroscopy
+import dataclasses
+
+from tengri import Spectroscopy
+from tengri.io import GENERIC, JWST_NIRSPEC_PRISM, read_spectrum
 
 N_PIX = 50
 CGS_PER_JY = 1e-23
+C_ANGSTROM_PER_S = 2.99792458e18
+#: x1d files with an explicit grating that has no definition: the generic layout plus um.
+X1D_GENERIC = dataclasses.replace(
+    GENERIC, wave_unit="um", err_col="FLUX_ERROR", wave_col="WAVELENGTH"
+)
 
 
 def _write_x1d(path, *, flux, unit=None, grating="PRISM"):
@@ -41,14 +49,14 @@ def test_jy_column_is_read_as_jy(tmp_path):
     """A Jy column with FLUX=1e-7 is 1e-30 erg/s/cm2/Hz, not the 1e-36 a uJy reading gives."""
     path = str(tmp_path / "jy.fits")
     _write_x1d(path, flux=1e-7, unit="Jy")
-    _, flux, _ = Spectroscopy.from_jwst_x1d(path)
+    flux = read_spectrum(path, JWST_NIRSPEC_PRISM).flux
     np.testing.assert_allclose(np.asarray(flux), 1e-7 * CGS_PER_JY, rtol=1e-12)
 
 
 def test_ujy_column_is_read_as_ujy(tmp_path):
     path = str(tmp_path / "ujy.fits")
     _write_x1d(path, flux=2.0, unit="uJy")
-    _, flux, _ = Spectroscopy.from_jwst_x1d(path)
+    flux = read_spectrum(path, JWST_NIRSPEC_PRISM).flux
     np.testing.assert_allclose(np.asarray(flux), 2.0e-29, rtol=1e-12)
 
 
@@ -56,27 +64,28 @@ def test_missing_tunit_is_refused(tmp_path):
     path = str(tmp_path / "no_unit.fits")
     _write_x1d(path, flux=1.0, unit=None)
     with pytest.raises(ValueError, match="TUNIT"):
-        Spectroscopy.from_jwst_x1d(path)
+        read_spectrum(path, JWST_NIRSPEC_PRISM)
 
 
 def test_unknown_tunit_is_refused(tmp_path):
     path = str(tmp_path / "counts.fits")
     _write_x1d(path, flux=1.0, unit="ct/s")
     with pytest.raises(ValueError, match="ct/s"):
-        Spectroscopy.from_jwst_x1d(path)
+        read_spectrum(path, JWST_NIRSPEC_PRISM)
 
 
 @pytest.mark.parametrize("grating", ["G395M", "G140H", "G235M", "UNKNOWN"])
-def test_unknown_grating_without_resolution_is_refused(tmp_path, grating):
-    """No LSF curve exists for these gratings in the repo, so the reader refuses."""
+def test_grating_without_a_definition_is_refused_by_the_prism_definition(tmp_path, grating):
+    """A file on another grating never gets the PRISM resolution law."""
     path = str(tmp_path / f"{grating}.fits")
     _write_x1d(path, flux=1.0, unit="Jy", grating=grating)
-    with pytest.raises(ValueError, match="resolution="):
-        Spectroscopy.from_jwst_x1d(path)
+    with pytest.raises(ValueError, match="expects GRATING"):
+        read_spectrum(path, JWST_NIRSPEC_PRISM)
 
 
 def test_unknown_grating_with_explicit_resolution_loads(tmp_path):
     path = str(tmp_path / "g395m.fits")
     _write_x1d(path, flux=1.0, unit="Jy", grating="G395M")
-    spec, _, _ = Spectroscopy.from_jwst_x1d(path, resolution=2700.0)
+    rec = read_spectrum(path, X1D_GENERIC)
+    spec = Spectroscopy(wave_obs=rec.wave, instrument=X1D_GENERIC, resolution=2700.0)
     assert spec.resolution == 2700.0

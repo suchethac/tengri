@@ -3,7 +3,8 @@
 
 Declarative specification of the spectroscopic instrument: wavelength grid,
 resolution profile, LSF settings, calibration polynomial, and emission-line
-marginalization. Includes factory methods for common instruments.
+marginalization. An instrument definition from :mod:`tengri.io` supplies the
+resolution through ``instrument=``.
 """
 
 from __future__ import annotations
@@ -38,7 +39,6 @@ from tengri.observation.spectrum import first_invalid_wavelength
 from tengri.parameters.priors import Distribution, Gaussian
 from tengri.utils.wave_unit import (
     check_wavelength_plausible,
-    convert_spectral_flux,
     to_angstrom,
 )
 
@@ -50,19 +50,19 @@ def _validate_resolution(resolution) -> None:
         raise ValueError("spectral resolution R must be finite and positive")
 
 
-def _x1d_flux_to_cgs(values: np.ndarray, unit: str | None, wave_aa: np.ndarray) -> np.ndarray:
-    """Convert one x1d flux column from its TUNIT to erg/s/cm2/Hz (#3544).
+class _RetiredFactory:
+    """Descriptor for a removed factory: any access raises, naming the new spelling."""
 
-    Raises
-    ------
-    ValueError
-        If the unit is missing or astropy cannot convert it to a flux density.
-    """
-    import astropy.units as u
+    def __init__(self, name: str) -> None:
+        self._name = name
 
-    if not unit:
-        raise ValueError("x1d flux column has no TUNIT; cannot tell its flux unit")
-    return convert_spectral_flux(values, unit, wave_aa, u.erg / u.s / u.cm**2 / u.Hz)
+    def __get__(self, obj, owner=None):
+        from tengri.io.instruments import retired_name_message
+
+        raise AttributeError(
+            retired_name_message(f"Spectroscopy.{self._name}")
+            + " Pass instrument=<definition> to Spectroscopy."
+        )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -236,14 +236,19 @@ class Spectroscopy:
     #: Unit of ``wave_obs`` at construction [AA | angstrom | nm | um | micron].
     #: Init-only: ``wave_obs`` is converted to Angstrom here and stored in Angstrom.
     wave_unit: dataclasses.InitVar[str] = "AA"
+    #: Instrument definition (or registered name) from :mod:`tengri.io`. Init-only: it
+    #: fills ``resolution`` when that is omitted and carries the instrument's checks.
+    instrument: dataclasses.InitVar[object] = None
 
-    def __post_init__(self, wave_unit: str) -> None:
+    def __post_init__(self, wave_unit: str, instrument: object) -> None:
         # Convert once, at ingestion, before any check reads the numbers as Angstrom.
         # Angstrom input is returned as the same object, so it is not re-wrapped.
         w_in = np.asarray(self.wave_obs, dtype=np.float64)
         w_aa = to_angstrom(w_in, wave_unit)
         if w_aa is not w_in:
             object.__setattr__(self, "wave_obs", jnp.asarray(w_aa))
+        if instrument is not None:
+            self._apply_instrument(instrument)
 
         # Validate wave_obs first (finite, positive, monotonic)
         w = np.asarray(self.wave_obs, dtype=np.float64)
@@ -312,6 +317,44 @@ class Spectroscopy:
                     f"resolution_matrix has {data.shape[1]} columns but wave_obs "
                     f"has length {len(self.wave_obs)}"
                 )
+
+    def _apply_instrument(self, instrument: object) -> None:
+        """Fill ``resolution`` from the instrument and run its checks (explicit kwargs win).
+
+        Raises
+        ------
+        ValueError
+            If the instrument states no resolution and none was given, if it needs a
+            resolution matrix from its file, or if a flux-conserving resample is asked
+            on a grid whose cameras overlap.
+        """
+        from tengri.io.instruments import get_instrument
+
+        defn = get_instrument(instrument)
+        wave = np.asarray(self.wave_obs, dtype=np.float64)
+        if defn.resolution_from_file:
+            if self.resolution_matrix is None:
+                raise ValueError(
+                    f"instrument {defn.name!r} carries its resolution in the file: pass "
+                    "resolution_matrix=read_spectrum(path, instrument=...).meta"
+                    "['resolution_matrix'] and wave_obs_segment_sizes= from the same read"
+                )
+        elif self.resolution is None:
+            law = defn.resolution_for(wave)
+            if law is None:
+                raise ValueError(
+                    f"instrument {defn.name!r} defines no spectral resolution; pass "
+                    "resolution= (a float R or a per-pixel array)"
+                )
+            object.__setattr__(self, "resolution", law)
+        refuse_overlap = defn.overlapping_cameras and self.resample == "conserving"
+        if refuse_overlap and np.any(np.diff(wave) <= 0.0):
+            raise ValueError(
+                f"resample='conserving' needs a strictly increasing grid, but the "
+                f"{defn.name} cameras overlap and the grid decreases at the seams. Use "
+                "resample='point' (the resolution matrix already encodes the LSF at pixel "
+                "resolution)."
+            )
 
     def _validate_calibration_options(self, w: np.ndarray) -> None:
         """Validate the segment layout, prior kind, fiber-fraction prior and window."""
@@ -725,372 +768,15 @@ class Spectroscopy:
         """
         return (self.wave_obs.min(), self.wave_obs.max())
 
-    # ── Instrument factories ──────────────────────────────────────
+    # ── Removed instrument factories (D5) ─────────────────────────
+    # Each name raises on access, naming the one reader and the instrument argument.
 
-    @staticmethod
-    def _from_resolution(
-        wave_obs: jnp.ndarray,
-        resolution: float | jnp.ndarray | None,
-        sigma_lib_kms: float = 70.0,
-        calibration_order: int = 0,
-        **kwargs,
-    ) -> Spectroscopy:
-        """Shared constructor for instrument factories.
-
-        Parameters
-        ----------
-        wave_obs : ndarray, shape (n_pix,)
-            Observed-frame wavelength grid [Angstrom], or in ``wave_unit``.
-        resolution : float, ndarray, or None
-            Spectral resolution ``R = lambda / delta_lambda``. Scalar for
-            constant R, per-pixel array for wavelength-dependent, or None
-            to skip LSF convolution.
-        sigma_lib_kms : float, optional
-            SSP library velocity dispersion to subtract in quadrature [km/s].
-            Default: 70.0 (MILES standard).
-        calibration_order : int, optional
-            Order of multiplicative Chebyshev calibration polynomial.
-            Default: 0 (no calibration).
-        **kwargs
-            Additional keyword arguments passed to ``Spectroscopy.__init__``.
-
-        Returns
-        -------
-        Spectroscopy
-            Configured spectroscopy object with all parameters set.
-
-        Notes
-        -----
-        Internal helper used by instrument-specific factories (``nirspec_prism``,
-        ``nirspec_g140m``, ``constant_r``). Not intended for direct public use.
-
-        """
-        return Spectroscopy(
-            wave_obs=jnp.asarray(wave_obs),
-            resolution=resolution,
-            sigma_lib_kms=sigma_lib_kms,
-            calibration_order=calibration_order,
-            **kwargs,
-        )
-
-    @staticmethod
-    def nirspec_prism(wave_obs: jnp.ndarray, *, wave_unit: str = "AA", **kwargs) -> Spectroscopy:
-        """JWST NIRSpec PRISM: variable R ~ 30-330 (Jakobsen+2022).
-
-        Parameters
-        ----------
-        wave_obs : ndarray, shape (n_pix,)
-            Observed-frame wavelength grid [Angstrom], or in ``wave_unit``.
-        wave_unit : str, optional
-            Unit of ``wave_obs``: ``"AA"`` (default), ``"nm"``, ``"um"``, ``"micron"``
-            or ``"angstrom"``, case-insensitive. Converted to Angstrom before the
-            resolution law is evaluated.
-        **kwargs
-            Additional keyword arguments passed to ``Spectroscopy``.
-
-        Returns
-        -------
-        Spectroscopy
-            Configured NIRSpec PRISM spectroscopy with wavelength-dependent
-            resolution.
-
-        Notes
-        -----
-        Applies wavelength-dependent resolution appropriate for NIRSpec's
-        PRISM mode. Resolution varies from R~30 in the red to R~330 in
-        the blue (Jakobsen et al. 2022).
-
-        """
-        from tengri.observation.spectrum import nirspec_prism_resolution
-
-        wave_jax = jnp.asarray(to_angstrom(jnp.asarray(wave_obs), wave_unit))
-        resolution = nirspec_prism_resolution(wave_jax / 1e4)
-        return Spectroscopy._from_resolution(wave_jax, resolution, **kwargs)
-
-    @staticmethod
-    def nirspec_g140m(wave_obs: jnp.ndarray, *, wave_unit: str = "AA", **kwargs) -> Spectroscopy:
-        """JWST NIRSpec G140M: roughly constant R ~ 1000.
-
-        Parameters
-        ----------
-        wave_obs : ndarray, shape (n_pix,)
-            Observed-frame wavelength grid [Angstrom], or in ``wave_unit``.
-        wave_unit : str, optional
-            Unit of ``wave_obs``: ``"AA"`` (default), ``"nm"``, ``"um"``, ``"micron"``
-            or ``"angstrom"``, case-insensitive. Converted to Angstrom before the
-            resolution law is evaluated.
-        **kwargs
-            Additional keyword arguments passed to ``Spectroscopy``.
-
-        Returns
-        -------
-        Spectroscopy
-            Configured NIRSpec G140M spectroscopy with approximately constant
-            resolution R~1000.
-
-        Notes
-        -----
-        Applies wavelength-dependent resolution for NIRSpec's medium-resolution
-        G140M mode. Resolution is approximately constant at R~1000 across
-        the wavelength range.
-
-        """
-        from tengri.observation.spectrum import nirspec_g140m_resolution
-
-        wave_jax = jnp.asarray(to_angstrom(jnp.asarray(wave_obs), wave_unit))
-        resolution = nirspec_g140m_resolution(wave_jax / 1e4)
-        return Spectroscopy._from_resolution(wave_jax, resolution, **kwargs)
-
-    @staticmethod
-    def constant_r(
-        wave_obs: jnp.ndarray, R: float, *, wave_unit: str = "AA", **kwargs
-    ) -> Spectroscopy:
-        """Constant-resolution spectrograph.
-
-        Parameters
-        ----------
-        wave_obs : ndarray, shape (n_pix,)
-            Observed-frame wavelength grid [Angstrom], or in ``wave_unit``.
-        R : float
-            Spectral resolution ``R = lambda / delta_lambda`` (constant across
-            all wavelengths, dimensionless).
-        wave_unit : str, optional
-            Unit of ``wave_obs``: ``"AA"`` (default), ``"nm"``, ``"um"``, ``"micron"``
-            or ``"angstrom"``, case-insensitive. Converted to Angstrom before the
-            resolution law is evaluated.
-        **kwargs
-            Additional keyword arguments passed to ``Spectroscopy``.
-
-        Returns
-        -------
-        Spectroscopy
-            Configured spectrograph with constant wavelength-independent
-            resolution.
-
-        Notes
-        -----
-        Convenient factory for instruments with wavelength-independent
-        spectral resolution, such as low-resolution JWST NIRSpec PRISM
-        approximations or ideal spectrographs.
-
-        """
-        wave_aa = to_angstrom(jnp.asarray(wave_obs), wave_unit)
-        return Spectroscopy._from_resolution(wave_aa, float(R), **kwargs)
-
-    @classmethod
-    def desi_like(
-        cls,
-        wave_obs: jnp.ndarray,
-        resolution: float = 2500.0,
-        *,
-        wave_unit: str = "AA",
-        **kwargs,
-    ) -> Spectroscopy:
-        """DESI-like spectroscopic configuration: resolution and calibration.
-
-        Pre-configured with a calibration polynomial of order 3. The line fit lives in
-        :class:`~tengri.observation.line_treatment.LineTreatment`; pass
-        ``LineTreatment.desi_like()`` as ``Observation(line_treatment=...)``.
-
-        Parameters
-        ----------
-        wave_obs : ndarray, shape (n_pix,)
-            Observed-frame wavelength grid [Angstrom], or in ``wave_unit``.
-        resolution : float, optional
-            Spectral resolution ``R = lambda / delta_lambda`` (dimensionless).
-            Default: 2500 (DESI standard).
-        wave_unit : str, optional
-            Unit of ``wave_obs``: ``"AA"`` (default), ``"nm"``, ``"um"``, ``"micron"``
-            or ``"angstrom"``, case-insensitive. Converted to Angstrom before the
-            resolution law is evaluated.
-        **kwargs
-            Additional keyword arguments passed to ``Spectroscopy``.
-
-        Returns
-        -------
-        Spectroscopy
-            Fully configured spectroscopy for DESI-like emission-line fitting
-            with all standard settings pre-applied.
-
-        Notes
-        -----
-        This configuration mirrors DESI's optical spectroscopy capabilities,
-        including marginalized emission line amplitudes with CLOUDY-based
-        priors and atomic physics constraints. Suitable for large spectroscopic
-        surveys of emission-line galaxies.
-
-        """
-        return cls(
-            wave_obs=wave_obs,
-            wave_unit=wave_unit,
-            resolution=resolution,
-            calibration_order=3,
-            **kwargs,
-        )
-
-    # ── FITS I/O factories ────────────────────────────────────────
-
-    @classmethod
-    def from_jwst_x1d(
-        cls,
-        fits_path: str,
-        *,
-        ext: int | str = 1,
-        resolution: float | jnp.ndarray | None = None,
-        **kwargs,
-    ) -> tuple[Spectroscopy, jnp.ndarray, jnp.ndarray]:
-        """Load from a JWST x1d/x1dints FITS spectrum.
-
-        Reads WAVELENGTH (µm), FLUX and FLUX_ERROR from the specified extension
-        and converts to tengri internal units (Angstrom, erg/s/cm²/Hz). Each flux
-        column is converted from its own TUNIT (Jy, µJy, nJy, or F_λ units).
-
-        Parameters
-        ----------
-        fits_path : str
-            Path to the x1d FITS file.
-        ext : int or str
-            FITS extension containing the spectrum table. Default: 1.
-        resolution : float, ndarray, or None
-            Spectral resolution override.  If None, the ``GRATING`` header keyword
-            selects ``PRISM`` or ``G140M``; any other grating needs an explicit
-            ``resolution=``. Default: None.
-            Additional keyword arguments passed to ``Spectroscopy``.
-
-        Returns
-        -------
-        tuple[Spectroscopy, ndarray, ndarray]
-            ``(spec_config, flux_obs, flux_err)`` where flux values are in
-            erg/s/cm²/Hz and wavelengths in Angstrom.
-
-        Raises
-        ------
-        ValueError
-            If a flux column has no TUNIT or one astropy cannot convert, or if
-            ``resolution`` is None and the grating has no built-in LSF.
-
-        Notes
-        -----
-        Requires ``astropy``.  NaN pixels are masked by setting their
-        error to infinity.
-
-        Unit conversions:
-
-        - Wavelength: µm → Å (×10⁴)
-        - Flux: the column's TUNIT → erg/s/cm²/Hz, via ``astropy.units``
-
-        """
-        from astropy.io import fits as pyfits
-
-        with pyfits.open(fits_path) as hdul:
-            data = hdul[ext].data
-            header = hdul[ext].header if hasattr(hdul[ext], "header") else {}
-            primary_header = hdul[0].header
-
-            wave_um = jnp.asarray(data["WAVELENGTH"], dtype=jnp.float64)
-            flux_raw = np.asarray(data["FLUX"], dtype=np.float64)
-            err_raw = np.asarray(data["FLUX_ERROR"], dtype=np.float64)
-            flux_unit = data.columns["FLUX"].unit
-            err_unit = data.columns["FLUX_ERROR"].unit
-
-        wave_aa = np.asarray(wave_um) * 1e4
-        flux_cgs = jnp.asarray(_x1d_flux_to_cgs(flux_raw, flux_unit, wave_aa))
-        err_cgs = jnp.asarray(_x1d_flux_to_cgs(err_raw, err_unit, wave_aa))
-
-        nan_mask = ~(jnp.isfinite(flux_cgs) & jnp.isfinite(err_cgs) & (err_cgs > 0.0))
-        err_cgs = jnp.where(nan_mask, jnp.inf, err_cgs)
-        flux_cgs = jnp.where(nan_mask, 0.0, flux_cgs)
-
-        if resolution is None:
-            grating = str(header.get("GRATING", primary_header.get("GRATING", ""))).upper()
-            if "PRISM" in grating:
-                from tengri.observation.spectrum import nirspec_prism_resolution
-
-                resolution = nirspec_prism_resolution(wave_um)
-            elif "G140M" in grating:
-                from tengri.observation.spectrum import nirspec_g140m_resolution
-
-                resolution = nirspec_g140m_resolution(wave_um)
-            else:
-                raise ValueError(
-                    f"no built-in LSF for GRATING={grating!r}; pass resolution= "
-                    "(a float R or a per-pixel array) to from_jwst_x1d"
-                )
-
-        spec = cls._from_resolution(jnp.asarray(wave_aa), resolution, **kwargs)
-        return spec, flux_cgs, err_cgs
-
-    @classmethod
-    def from_fits(
-        cls,
-        fits_path: str,
-        *,
-        wave_col: str = "WAVELENGTH",
-        flux_col: str = "FLUX",
-        err_col: str = "FLUX_ERROR",
-        wave_unit_aa: float = 1.0,
-        flux_unit_cgs: float = 1.0,
-        ext: int | str = 1,
-        resolution: float | jnp.ndarray | None = None,
-        **kwargs,
-    ) -> tuple[Spectroscopy, jnp.ndarray, jnp.ndarray]:
-        """Load from a generic FITS binary table spectrum.
-
-        Parameters
-        ----------
-        fits_path : str
-            Path to the FITS file.
-        wave_col : str
-            Column name for wavelength. Default: ``"WAVELENGTH"``.
-        flux_col : str
-            Column name for flux. Default: ``"FLUX"``.
-        err_col : str
-            Column name for flux error. Default: ``"FLUX_ERROR"``.
-        wave_unit_aa : float
-            Multiplicative factor to convert wavelength column to Angstrom.
-            E.g., 1e4 for µm input. Default: 1.0 (already Å). This is a scale
-            factor read from the file's header, not a unit name; to state a unit
-            name for a raw array, pass ``wave_unit=`` to the ``Spectroscopy``
-            constructor instead.
-        flux_unit_cgs : float
-            Multiplicative factor to convert flux column to erg/s/cm²/Hz.
-            E.g., 1e-29 for µJy. Default: 1.0 (already CGS).
-        ext : int or str
-            FITS extension. Default: 1.
-        resolution : float, ndarray, or None
-            Spectral resolution. Default: None.
-            Additional keyword arguments passed to ``Spectroscopy``.
-
-        Returns
-        -------
-        tuple[Spectroscopy, ndarray, ndarray]
-            ``(spec_config, flux_obs, flux_err)`` in Angstrom and CGS.
-
-        Notes
-        -----
-        Requires ``astropy``.  Generic reader for any FITS binary table
-        spectrum.  For JWST x1d files, prefer ``from_jwst_x1d`` which
-        handles unit conversion and resolution auto-detection.
-
-        """
-        from astropy.io import fits as pyfits
-
-        with pyfits.open(fits_path) as hdul:
-            data = hdul[ext].data
-            wave_raw = jnp.asarray(data[wave_col], dtype=jnp.float64)
-            flux_raw = jnp.asarray(data[flux_col], dtype=jnp.float64)
-            err_raw = jnp.asarray(data[err_col], dtype=jnp.float64)
-
-        wave_aa = wave_raw * wave_unit_aa
-        flux_cgs = flux_raw * flux_unit_cgs
-        err_cgs = err_raw * flux_unit_cgs
-
-        nan_mask = ~(jnp.isfinite(flux_cgs) & jnp.isfinite(err_cgs) & (err_cgs > 0.0))
-        err_cgs = jnp.where(nan_mask, jnp.inf, err_cgs)
-        flux_cgs = jnp.where(nan_mask, 0.0, flux_cgs)
-
-        spec = cls._from_resolution(wave_aa, resolution, **kwargs)
-        return spec, flux_cgs, err_cgs
+    nirspec_prism = _RetiredFactory("nirspec_prism")
+    nirspec_g140m = _RetiredFactory("nirspec_g140m")
+    constant_r = _RetiredFactory("constant_r")
+    desi_like = _RetiredFactory("desi_like")
+    from_jwst_x1d = _RetiredFactory("from_jwst_x1d")
+    from_fits = _RetiredFactory("from_fits")
 
     # ── Summary ───────────────────────────────────────────────────
 

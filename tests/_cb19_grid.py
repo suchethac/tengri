@@ -81,9 +81,8 @@ _HYDROGEN_INDICES: tuple[int, ...] = (0, 3, 4, 8)
 #: contract tests. ``HbFrac = [0.0, 1.0]`` is the shipped grid's two-node
 #: axis: since #2213 it is a genuine interpolation axis at runtime, and
 #: :func:`write_synthetic_cb19_grid` gives it real variation like the other
-#: five (below); :func:`~tengri.components.nebular.cb19_precompute.precompute`
-#: still snaps it to the nearest node as a discrete, load-time-style choice
-#: for that adapter.
+#: five (below); :meth:`CB19Backend.preintegrate_for_photometry` collapses it
+#: to a caller-supplied value, as a discrete, load-time-style choice.
 _SHAPE = (7, 11, 6, 4, 3, 3, 2, 10)
 
 

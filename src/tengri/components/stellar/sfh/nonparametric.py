@@ -37,7 +37,7 @@ References
 ----------
 
 - Leja+2017 (arXiv:1609.09073): Dirichlet SFH prior.
-- Leja+2019 (arXiv:1905.11997): Continuity and ContinuityFlex SFH priors.
+- Leja+2019 (arXiv:1811.03637): Continuity and ContinuityFlex SFH priors.
 - Johnson+2021: Prospector implementation.
 - Tacchella et al. 2022, ApJ, 926, 134 (arXiv:2102.11954): Bursty continuity.
 - Wang et al. 2024 (arXiv:2401.12198): Prospector-β agebins scheme.
@@ -379,9 +379,9 @@ def bursty_continuity_prior_logp(
 
     References
     ----------
-    .. [1] S. Tacchella et al., "Star Formation Histories from SEDs and Spectra,"
+    .. [1] S. Tacchella et al., "Fast, Slow, Early, Late: Quenching Massive Galaxies at z ~ 0.8,"
        ApJ, 926, 134 (2022). arXiv:2102.11954.
-       https://doi.org/10.3847/1538-4357/ac3aca
+       https://doi.org/10.3847/1538-4357/ac449b
     .. [2] J. Leja et al., "How to Measure Galaxy Star Formation Histories.
        II. Nonparametric Models," ApJ, 876, 3 (2019). arXiv:1811.03637.
        https://doi.org/10.3847/1538-4357/ab133c
@@ -763,8 +763,8 @@ def psb_continuity(
     .. [1] B. D. Johnson et al., "Stellar Population Inference," ApJS, 254,
        22 (2021). arXiv:2012.01426. https://doi.org/10.3847/1538-4365/abef67
     .. [2] K. A. Suess et al., "Half-mass Radii for ~7000 Galaxies," ApJ,
-       915, 87 (2021). arXiv:2101.03177.
-       https://doi.org/10.3847/1538-4357/ac062c
+       877, 103 (2019).
+       https://doi.org/10.3847/1538-4357/ab1bda
 
     Examples
     --------
@@ -1157,11 +1157,11 @@ def continuity_flex(
 
     References
     ----------
-    .. [1] J. Leja et al., "How to Measure Galaxy Star Formation Histories, I.
-       Parametric Models," ApJ, 876, 3 (2019). arXiv:1905.11997.
+    .. [1] J. Leja et al., "How to Measure Galaxy Star Formation Histories. II.
+       Nonparametric Models," ApJ, 876, 3 (2019). arXiv:1811.03637.
        https://doi.org/10.3847/1538-4357/ab133c
-    .. [2] B. D. Johnson et al., "Stellar Population Inference from the
-       Spectral Energy Distributions of Billions of Galaxies," ApJS, 254, 22
+    .. [2] B. D. Johnson et al., "Stellar Population Inference with
+       Prospector," ApJS, 254, 22
        (2021). arXiv:2012.01426. https://doi.org/10.3847/1538-4365/abef67
 
     Examples
@@ -1453,8 +1453,8 @@ def continuity_flex_prior_logp(
 
     References
     ----------
-    .. [1] J. Leja et al., "How to Measure Galaxy Star Formation Histories, I.
-       Parametric Models," ApJ, 876, 3 (2019). arXiv:1905.11997.
+    .. [1] J. Leja et al., "How to Measure Galaxy Star Formation Histories. II.
+       Nonparametric Models," ApJ, 876, 3 (2019). arXiv:1811.03637.
        https://doi.org/10.3847/1538-4357/ab133c
     """
     from jax.scipy.stats import t as student_t

@@ -135,14 +135,33 @@ SOURCES: tuple[WavelengthSource, ...] = (
         "vacuum, which would round to 2799) and MgII_2802A truncates the air 2802.71 "
         "(vacuum 2803.53 is 1.5 A away), so both read as air with residuals of "
         "-0.47/+0.08/-0.70 A (Hgamma/MgII 2798/MgII 2802) after conversion, which is the "
-        "label rounding; infrared labels (Ne2_1281um ... C2_15774um, > 1e4 A) are the "
-        "NIST VACUUM values (O3_8836um 88.36 and C2_15774um 157.74, air would be 88.33 "
-        "and 157.70) and are left alone (the stored values are 100x the label, a "
-        "separate scale defect in scripts/build_flury2024_grids.py _parse_wavelength_aa). "
+        "label rounding; infrared labels (Ne2_1281um ... C2_15774um, > 1e4 A) are stored "
+        "as hundredths of the micron label and are replaced by the exact vacuum values "
+        "from the generated table (components/nebular/_flury_infrared_wavelengths.py, "
+        "applied by flury_infrared_to_vacuum in _load_stellar_grid and _load_agn_grid); "
+        "the five unresolved labels (O4_2589um, Fe1_3420um, O1_6310um, C2_15774um, "
+        "H1r_0373um) keep the rounded label value (the stored values are 100x the label, "
+        "a separate scale defect in scripts/build_flury2024_grids.py _parse_wavelength_aa). "
         "Since #3113 each optical label within 0.5 A of the air wavelength of a line of "
         "observation/line_list.py takes that line's vacuum wavelength (the O2_7319/7320/"
         "7330/7331 labels name single components and keep the plain conversion)",
         "tengri.components.nebular.mappings_photo._load_agn_grid",
+    ),
+    WavelengthSource(
+        "flury25_shock_mappings5",
+        "data/flury2025_shock_grids.h5",
+        "air",
+        "optical integer labels (H1r_6563A, O3_5007A, ...) round the air wavelengths, as "
+        "in the Flury+2025 MAPPINGS V line list (Zenodo 24088993), whose columns the "
+        "builder keeps in the file's line_names; labels below 2000 A are vacuum as published; "
+        "infrared labels (suffix um, > 1e4 A) are stored in Angstrom as hundredths of the "
+        "micron label (O3_8836um is 883600) and are replaced by the generated vacuum table "
+        "(components/nebular/_flury_infrared_wavelengths.py) for every line it resolved; the "
+        "unresolved labels keep the rounded value. Each optical label within 0.5 A of the "
+        "air wavelength of a line of observation/line_list.py takes that line's vacuum "
+        "wavelength; the O2_7319/7320/7330/7331 labels name single components and keep the "
+        "plain conversion",
+        "tengri.components.nebular.shock._load_flury2025_shock_grid",
     ),
     WavelengthSource(
         "cb19_templates",
