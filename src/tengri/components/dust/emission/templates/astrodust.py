@@ -420,20 +420,22 @@ class AstrodustIRSEDComponent(EmissionComponent):
         if data is None:
             return sed_in, {}
 
-        # Dust mass: log10(M_dust / Msun) = log10(L_IR) - log10(P0) - log10(U),
-        # with U = 10**dust_lgU. P0 came with the loaded tables (concrete
-        # arrays, never traced): keeping it a local avoids mutating the
-        # component during a jit trace (#1738).
-        log_p0 = jnp.asarray(data["log_p0_msun"])
-        log_L_ir_input = inputs.get("log_L_ir")
-        log_L_ir = jnp.asarray(log_L_ir_input) if log_L_ir_input is not None else jnp.log10(L_ir)
-        log_dust_mass = jnp.asarray(log_L_ir) - log_p0 - jnp.asarray(p["lgU"])
-
         lgU_grid = data["lgU_grid"]
         lnu_template = data["lnu_template"]  # (n_lgU, n_wave)
         lnu_spinning = data["lnu_spinning"]
 
         lgU_clipped = jnp.clip(jnp.asarray(p["lgU"]), lgU_grid[0], lgU_grid[-1])
+
+        # Dust mass: log10(M_dust / Msun) = log10(L_IR) - log10(P0) - log10(U),
+        # with U = 10**lgU clipped to the template grid support, the same
+        # value the emitted SED is interpolated at. P0 came with the loaded
+        # tables (concrete arrays, never traced): keeping it a local avoids
+        # mutating the component during a jit trace (#1738).
+        log_p0 = jnp.asarray(data["log_p0_msun"])
+        log_L_ir_input = inputs.get("log_L_ir")
+        log_L_ir = jnp.asarray(log_L_ir_input) if log_L_ir_input is not None else jnp.log10(L_ir)
+        log_dust_mass = jnp.asarray(log_L_ir) - log_p0 - lgU_clipped
+
         L_nu_thermal = jax.vmap(
             lambda col: jnp.interp(lgU_clipped, lgU_grid, col),
             in_axes=1,
