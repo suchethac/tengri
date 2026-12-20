@@ -3394,6 +3394,10 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     "agn_polar_law": content("polar-dust extinction law changes the emitted SED"),
     "agn_ir_frac_window": content("CIGALE lambda_fracAGN window changes the AGN dust power"),
     "agn_torus_block": content("AGN torus type determines parameters"),
+    "_opening_owner": exclude(
+        "derived: the opening-angle table entry chosen from agn_model, agn_torus_block and "
+        "agn_disc_block, each already content in the key"
+    ),
     "alpha_fe_evolving": content("metallicity evolution choice determines parameters"),
     "apply_igm": content("IGM application affects forward model"),
     "astrodust_f_cnm": content("astrodust model variant determines parameters"),
