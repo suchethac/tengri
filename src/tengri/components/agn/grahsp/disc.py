@@ -120,8 +120,16 @@ def netzer_disc(
     10 um: upstream's disc agrees with tengri's (8, 0, 0.03) template to 1e-15, and differs
     from tengri's (8, 0, 0.3) template by up to 0.39 dex (ratio 0.40 to 1.89, largest at
     10 um). This function resamples in log space instead, which departs from upstream's
-    linear interpolation of the same template by 0.002 dex below 1 um and 0.42 dex at 10 um
-    (the template has three nodes between 3 and 10 um).
+    linear interpolation of the same template by 0.002 dex below 1 um and 0.42 dex at 10 um.
+    The departure is deliberate. The template falls as a steepening power law in the red (log
+    slope -3.2 at 2 um to -3.8 at 6 um, the Rayleigh-Jeans limit being -4) and has only three
+    nodes between 3 and 10 um, a factor 2 apart at the end. At 10 um, between the 6.2 um and
+    12.3 um nodes, linear interpolation gives 2.74e-4 (per nm, unit ``l5100``), log-log
+    interpolation 1.05e-4, and the lambda^-4 continuation of the 6.2 um node 0.95e-4: linear
+    interpolation of a convex power law overestimates it, here by a factor 2.6. On the
+    bolometric integral above the Lyman limit the choice moves ``lumBolBBB`` per unit
+    ``l5100`` by 1.4 % at (8, 0, 0.03) and 0.35 % at (8, 0, 0.3) (linear interpolation gives
+    the larger power).
     """
     wave = jnp.asarray(wave_nm)
     disc_wave = device_table(disc_wave_nm)
