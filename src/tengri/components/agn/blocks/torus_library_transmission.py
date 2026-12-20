@@ -87,7 +87,7 @@ from tengri.components.agn.skirtor import (
 )
 from tengri.components.xray.xray import wabs_cross_section
 from tengri.config.exceptions import TengriIOError
-from tengri.utils.grid_interp import library_lookup, resample_template
+from tengri.utils.grid_interp import library_lookup_points, resample_template
 from tengri.utils.host_array import device_table
 from tengri.utils.interpolation import edges_for_grid
 from tengri.utils.physics_constants import HC_KEV_ANGSTROM
@@ -227,13 +227,25 @@ def _normalized_ratio(
     :func:`library_lookup`: the numerical gaps of the prior (see :data:`_LOOKUP_EXTRAPOLATE`)
     continue the end cubic rather than clip to a zero gradient.
     """
-    point = tuple(jnp.asarray(c) for c in point)
-    point_face = tuple(jnp.asarray(c) for c in point_face)
-    log_i = library_lookup(log_disk, axes, point, extrapolate=extrapolate)
-    log_0 = library_lookup(log_disk, axes, point_face, extrapolate=extrapolate)
-    log_n = library_lookup(log_norm, axes, point, extrapolate=extrapolate) - library_lookup(
-        log_norm, axes, point_face, extrapolate=extrapolate
+    # #3884: the disc and norm tables share the parameter axes and both queries (the viewing
+    # record and the face-on record), so one traced read serves all four lookups. The two
+    # tables are flattened to their wavelength axis and stacked on it, then split back.
+    n_axes = len(axes)
+    flat_disk = log_disk.reshape(*log_disk.shape[:n_axes], -1)
+    flat_norm = log_norm.reshape(*log_norm.shape[:n_axes], -1)
+    n_disk = flat_disk.shape[-1]
+    queries = jnp.stack(
+        [
+            jnp.stack([jnp.asarray(c) for c in point]),
+            jnp.stack([jnp.asarray(c) for c in point_face]),
+        ]
     )
+    both = library_lookup_points(
+        jnp.concatenate([flat_disk, flat_norm], axis=-1), axes, queries, extrapolate
+    )
+    log_i = both[0, :n_disk].reshape(log_disk.shape[n_axes:])
+    log_0 = both[1, :n_disk].reshape(log_disk.shape[n_axes:])
+    log_n = (both[0, n_disk:] - both[1, n_disk:]).reshape(log_norm.shape[n_axes:])
     drift_native = log_i - log_0 + log_n
     live_native = (log_0 > jnp.log(_TABLE_FLOOR) + _LIVE_MARGIN).astype(drift_native.dtype)
     wave_grid = jnp.asarray(wave_grid)
