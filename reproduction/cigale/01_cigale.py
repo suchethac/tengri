@@ -3123,7 +3123,7 @@ print(
 #
 # **Inclination and polar cone.** `agn_inc_deg` is the one inclination of every
 # torus (cos 30° here). The polar cone shares the opening angle of the selected
-# torus (`agn_oa_skirtor`), so the cone's share of the disc follows the torus
+# torus (`agn_oa_deg`), so the cone's share of the disc follows the torus
 # geometry.
 #
 # **Polar-dust extinction law.** CIGALE's `law=0` is the Bongiorno et al. (2012)
@@ -3855,7 +3855,7 @@ print(
 # fracAGN=0.3 and EBV=0.03. `agn_inc_deg` is the one inclination: the library's
 # viewing elevation is ψ = 90° − i, so the cell passes `agn_inc_deg = 90° − ψ`.
 # CIGALE's opening angle is the full angle and maps to tengri's half-angle via
-# `agn_fritz_oa = (180 − opening_angle) / 2`. Under `cigale_joint` the Fritz torus
+# `agn_oa_deg = opening_angle / 2`, the half-opening angle from the equator. Under `cigale_joint` the Fritz torus
 # carries the same `agn_ir_frac` tie as SKIRTOR. Its tied disc is the library's isotropic
 # ratio, as in pcigale's `fritz2006`, and it continues below the library's 10 Å edge with the
 # X-ray transmission, where pcigale has no disc (§9f). CIGALE's `fritz2006` carries a
@@ -3935,7 +3935,7 @@ m_skirtor_sweep = SEDModel.build(
         "torus": {
             "type": "skirtor",
             "tau_skirtor": Uniform(3.0, 11.0, default=7.0),
-            "oa_skirtor": Uniform(10.0, 80.0, default=40.0),
+            "agn_oa_deg": Uniform(10.0, 80.0, default=40.0),
             "inc_deg": Uniform(0.0, 90.0, default=30.0),
             "all_params": Fixed(DEFAULT),
         },
@@ -3967,7 +3967,7 @@ for _tau, _oa, _i in _skirtor_grid:
         {
             **p_sk_sweep,
             "agn_tau_skirtor": jnp.float64(_tau),
-            "agn_oa_skirtor": jnp.float64(_oa),
+            "agn_oa_deg": jnp.float64(_oa),
             "agn_inc_deg": jnp.float64(_i),
         }
     )
@@ -4041,7 +4041,7 @@ m_fritz_sweep = SEDModel.build(
         "torus": {
             "type": "fritz",
             "fritz_tau": Uniform(0.1, 10.0, default=1.0),
-            "fritz_oa": Uniform(20.0, 60.0, default=60.0),
+            "agn_oa_deg": Uniform(30.0, 70.0, default=30.0),
             "inc_deg": Uniform(0.0, 90.0, default=45.0),
             "fritz_r_ratio": Fixed(60.0),
             "fritz_beta": Fixed(-0.5),
@@ -4064,12 +4064,11 @@ for _tau, _oa, _psy in _fritz_grid:
     _w_c9f, _L_torus_c9f = C.to_lnu_contribution(_sed_c9f, "agn.fritz2006_torus")
     _, _L_polar_c9f = C.to_lnu_contribution(_sed_c9f, "agn.fritz2006_polar_dust")
     _L_c9f = _L_torus_c9f + _L_polar_c9f  # Sum torus + polar (partition-independent)
-    _oa_half = (180.0 - _oa) / 2.0
     _pred_9f = m_fritz_sweep.predict(
         {
             **p_fritz_sweep,
             "agn_fritz_tau": jnp.float64(_tau),
-            "agn_fritz_oa": jnp.float64(_oa_half),
+            "agn_oa_deg": jnp.float64(_oa / 2.0),
             # One inclination: the library elevation is psi = 90 deg - i.
             "agn_inc_deg": jnp.float64(90.0 - _psy),
         }

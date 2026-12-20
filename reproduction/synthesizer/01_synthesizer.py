@@ -1354,7 +1354,7 @@ def _readers(category, key):
 
 _DISC_READS_LOG_MBH = _readers("disc", "agn_log_mbh")
 
-_TORUS_READS_THETA = _readers("torus", "agn_theta_torus")
+_TORUS_READS_THETA = _readers("torus", "agn_oa_deg")
 _TORUS_READS_FRAC = _readers("torus", "agn_torus_frac")
 
 
@@ -1369,7 +1369,7 @@ def _torus_keys(torus_type):
     """The torus block's theta and fraction entries, each present only where read."""
     keys = {}
     if torus_type in _TORUS_READS_THETA:
-        keys["agn_theta_torus"] = Fixed(THETA_TORUS)
+        keys["agn_oa_deg"] = Fixed(THETA_TORUS)
     if torus_type in _TORUS_READS_FRAC:
         keys["agn_torus_frac"] = Fixed(_TORUS_FRAC)
     return keys
@@ -1836,7 +1836,7 @@ _m_vis = SEDModel.build(
     agn={
         "type": "composable",
         "disc": {"type": "kubota_done"},
-        "torus": {"type": "simple", "agn_theta_torus": Fixed(THETA_TORUS)},
+        "torus": {"type": "simple", "agn_oa_deg": Fixed(THETA_TORUS)},
         "agn_log_lbol": Fixed(agn_log_lbol),
         "agn_inc_deg": Uniform(0.0, 90.0),
         "all_params": Fixed(DEFAULT),
@@ -1930,7 +1930,7 @@ def _unified_phot(approx):
             },
             "torus": {
                 "type": "simple",
-                "agn_theta_torus": Fixed(THETA_TORUS),
+                "agn_oa_deg": Fixed(THETA_TORUS),
                 "agn_torus_frac": Fixed(_TORUS_FRAC),
             },
             "nlr": {"type": "synthesizer_spectra"},
@@ -2040,7 +2040,7 @@ m_torus_i = SEDModel.build(
         "torus": {
             "type": "simple",
             "agn_T_torus": Uniform(300.0, 2000.0),
-            "agn_theta_torus": Fixed(THETA_TORUS),
+            "agn_oa_deg": Fixed(THETA_TORUS),
             "agn_torus_frac": Fixed(_TORUS_FRAC),
         },
         "nlr": {"type": "none"},

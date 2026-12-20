@@ -1445,7 +1445,7 @@ def _agn_model(log_lbol: float) -> SEDModel:
             "type": "skirtor_stalevski",
             "agn_log_lbol": Fixed(log_lbol),
             "agn_inc_deg": Fixed(30.0),  # ProSpect an=30°
-            "agn_oa_skirtor": Fixed(40.0),  # ProSpect ct=40°
+            "agn_oa_deg": Fixed(40.0),  # ProSpect ct=40°
             "agn_tau_skirtor": Fixed(1.0),  # ProSpect ta=1
             "agn_p_skirtor": Fixed(1.0),  # ProSpect p=1
             "agn_q_skirtor": Fixed(1.0),  # ProSpect q=1
@@ -1529,7 +1529,7 @@ m_skirtor_sweep = SEDModel.build(
         "type": "skirtor_stalevski",
         "agn_log_lbol": Uniform(9.0, 13.0, default=11.4),
         "agn_inc_deg": Uniform(0.0, 90.0, default=30.0),
-        "agn_oa_skirtor": Uniform(10.0, 80.0, default=40.0),
+        "agn_oa_deg": Uniform(10.0, 80.0, default=40.0),
         "agn_tau_skirtor": Uniform(0.1, 11.0, default=1.0),
         "agn_p_skirtor": Fixed(1.0),
         "agn_q_skirtor": Fixed(1.0),
@@ -1549,7 +1549,7 @@ for _ct, _an, _ta in SKIRTOR_NODES:
         {
             "agn_log_lbol": _log_lbol,
             "agn_inc_deg": float(_an),
-            "agn_oa_skirtor": float(_ct),
+            "agn_oa_deg": float(_ct),
             "agn_tau_skirtor": float(_ta),
         }
     )
@@ -1611,7 +1611,7 @@ m_fritz = SEDModel.build(
     agn={
         "torus": {
             "type": "fritz",
-            "agn_fritz_oa": Uniform(20.0, 60.0, default=60.0),
+            "agn_oa_deg": Uniform(30.0, 70.0, default=30.0),
             "agn_fritz_r_ratio": Fixed(60.0),  # ProSpect AGNrm default
             "agn_inc_deg": Uniform(0.0, 90.0, default=60.0),
             "agn_fritz_tau": Uniform(0.1, 10.0, default=1.0),
@@ -1639,7 +1639,8 @@ for _ct, _an, _ta, _al, _be in FRITZ_NODES:
     _s = m_fritz.predict_state(
         {
             "agn_log_lbol": _log_lbol,
-            "agn_fritz_oa": float(_ct),
+            # ProSpect's Fritz ct is the polar half-angle.
+            "agn_oa_deg": 90.0 - float(_ct),
             # Viewing elevation an = psi: i = 90 deg - psi.
             "agn_inc_deg": 90.0 - float(_an),
             "agn_fritz_tau": float(_ta),
