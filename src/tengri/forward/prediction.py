@@ -2249,8 +2249,6 @@ class Prediction:
             self._cache["line_waves"] = jnp.array([])
             self._cache["line_lums"] = jnp.array([])
             self._append_line_contributors()
-            self._cache["q_h_total"] = jnp.array(jnp.nan)
-            self._cache["log_q_h_total"] = jnp.array(jnp.nan)
             return
 
         # Pull the catalog from the orchestrator's NebularSEDComponent
@@ -2287,39 +2285,6 @@ class Prediction:
             self._cache["line_waves"] = jnp.array([])
             self._cache["line_lums"] = jnp.array([])
         self._append_line_contributors()
-
-        # Q_H: compute from backend's precomputed table if available.
-        # Uses the orchestrator-published ``age_weights`` (Msun/bin) +
-        # ``log_metallicity_history`` (present-day value) so the value
-        # matches the legacy path even when other consumers of the
-        # cache still go through the legacy ``_ensure_sed``.
-        weights_orch = derived.get("age_weights")
-        log_z_history = derived.get("log_metallicity_history")
-        if (
-            weights_orch is not None
-            and log_z_history is not None
-            and hasattr(backend, "_qh_table")
-            and backend._qh_table is not None
-        ):
-            from tengri.components.nebular._shared import log_q_h_total
-            from tengri.utils.scale import pow10
-
-            log_z = jnp.asarray(log_z_history)[0]
-            neb_fesc = jnp.asarray(self._params.get("neb_fesc", 0.0))
-            # Summed in the log domain (#2853): a linear Q_H is ~1e47 photons/s per
-            # Msun and overflows float32 once multiplied by the mass weight.
-            log_total = log_q_h_total(
-                backend,
-                model.ssp_log_ages_yr,
-                jnp.asarray(weights_orch),
-                log_z,
-                neb_fesc,
-            )
-            self._cache["log_q_h_total"] = log_total
-            self._cache["q_h_total"] = pow10(log_total)
-        else:
-            self._cache["q_h_total"] = jnp.array(jnp.nan)
-            self._cache["log_q_h_total"] = jnp.array(jnp.nan)
 
     @property
     def sed_array(self):

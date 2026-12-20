@@ -123,23 +123,11 @@ def test_mappings_halpha_over_qh_is_case_b_through_the_component(ssp_path):
 
 
 @requires_cloudy_grid
-def test_cloudy_q_h_total_carries_the_table_scale():
-    """Prediction's ``q_h_total`` for a 1e10 Msun population is near 10**52.8 photons/s.
-
-    ``q_h_total`` has no public accessor: :meth:`Prediction._ensure_lines` publishes it in the
-    line cache, and it is read from there. The public ``log_q_h`` (the derived log_nion) is
-    checked alongside it.
-    """
+def test_cloudy_log_q_h_carries_the_table_scale():
+    """Check the Cloudy table scale on the public ``log_q_h`` property."""
     _require(_FSPS)
     ssp = load_ssp_data(str(_FSPS))
     model = _model(ssp, "cloudy")
     pred = model.predict(_PARAMS)
     public = float(pred.properties["log_q_h"])
-    pred._ensure_lines()
-    q_h_total = float(pred._cache["q_h_total"])
-    log_total = float(np.log10(q_h_total))
     assert abs(public - _CLOUDY_LOG_QH) < _CLOUDY_LOG_QH_TOL, f"log_q_h = {public:.3f}"
-    assert abs(log_total - _CLOUDY_LOG_QH) < _CLOUDY_LOG_QH_TOL, (
-        f"Cloudy q_h_total = 10**{log_total:.3f} photons/s, expected 10**{_CLOUDY_LOG_QH} +/- "
-        f"{_CLOUDY_LOG_QH_TOL}. A value near 10**5.9 means the table's ~10**46.9 scale is missing"
-    )
