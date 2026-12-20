@@ -13856,11 +13856,17 @@ class SEDModel(_ModelRuntime):
                 z_min, z_max = self._spectrum_table_z_range()
                 if runtime_z:
                     cfg = self._approx_config or SpectrumPrecomp()
+                    # A WavePrecomp leaves n_z unset until the range is known (#3153).
+                    spec_n_z = (
+                        resolve_n_z(cfg, z_min, z_max)
+                        if isinstance(cfg, WavePrecomp)
+                        else getattr(cfg, "n_z", 100)
+                    )
                     spec_redshift_spec = {
                         "mode": "free",
                         "z_min": z_min,
                         "z_max": z_max,
-                        "n_z": getattr(cfg, "n_z", 100),
+                        "n_z": spec_n_z,
                     }
                 else:
                     spec_redshift_spec = {"mode": "fixed", "value": z_min}

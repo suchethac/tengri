@@ -88,3 +88,41 @@ def test_default_n_z_matches_explicit_250_within_bound():
         rel = np.abs(got - ref) / np.maximum(np.abs(ref), 1e-10)
         worst = max(worst, float(rel.max()))
     assert worst <= 4e-4, f"worst relative difference {worst:g} > 4e-4"
+
+
+def test_joint_runtime_z_build_resolves_n_z(ssp_data_wne):
+    """A joint photometry plus spectrum model with a catalog range builds its spectrum table.
+
+    The spectrum table reads the redshift grid size from the model's approximation; with the
+    default ``n_z=None`` of ``WavePrecomp`` that must resolve to a count, not stay ``None``.
+    """
+    import warnings
+
+    from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, WavePrecomp
+    from tengri.observation.spectroscopy import Spectroscopy
+
+    obs = Observation(
+        photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"]),
+        spectroscopy=Spectroscopy(
+            resample="conserving", wave_obs=np.linspace(4000.0, 7900.0, 300), resolution=2000.0
+        ),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        base = SEDModel.build(
+            ssp_data=ssp_data_wne,
+            observation=obs,
+            redshift=Fixed(0.1),
+            sfh={"type": "tsnorm", "all_params": Fixed(DEFAULT)},
+            neb={"type": "none"},
+            igm={"type": "madau"},
+        )
+        model = SEDModel(
+            base.spec,
+            ssp_data_wne,
+            observation=obs,
+            approx=WavePrecomp(catalog_z_range=(0.05, 0.3)),
+        )
+        spectrum = np.asarray(model.predict_spectrum({"redshift": 0.12}))
+    assert model._approx.get("spectrum_precomp"), "the spectrum table did not engage"
+    assert np.all(np.isfinite(spectrum))
