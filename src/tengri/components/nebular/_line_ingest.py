@@ -17,6 +17,9 @@ from functools import cache
 
 import numpy as np
 
+from tengri.components.nebular._flury_infrared_wavelengths import (
+    FLURY_INFRARED_VACUUM_AA,
+)
 from tengri.observation.line_list import LineList
 from tengri.utils.air_vacuum import air_to_vac, vac_to_air
 
@@ -27,6 +30,7 @@ __all__ = [
     "catalog_air_to_vacuum",
     "cloudy_labels_to_vacuum",
     "cue_lab_wavelength_correction",
+    "flury_infrared_to_vacuum",
     "rounded_labels_to_vacuum",
 ]
 
@@ -228,3 +232,35 @@ def cue_lab_wavelength_correction(wav: np.ndarray) -> np.ndarray:
         if abs(corrected[idx] - lab) / lab <= _CUE_LAB_MATCH_REL:
             corrected[idx] = lab
     return corrected
+
+
+def flury_infrared_to_vacuum(names, waves) -> np.ndarray:
+    """Replace Flury infrared label wavelengths by the exact vacuum table values.
+
+    The infrared labels of the Flury+2024 photoionized and Flury+2025 shock grids
+    (``H1r_0187um`` etc.) give the wavelength only
+    to hundredths of a micron; the generated table
+    ``FLURY_INFRARED_VACUUM_AA`` (``_flury_infrared_wavelengths``)
+    maps each resolved label to its exact vacuum wavelength [Angstrom]. Labels not
+    in the table (the unresolved list) keep their stored wavelength.
+
+    Parameters
+    ----------
+    names : sequence of str, shape (n_lines,)
+        The line labels as stored in the grid file.
+    waves : array_like, shape (n_lines,)
+        Line wavelengths [Angstrom] as ingested from the file.
+
+    Returns
+    -------
+    ndarray, shape (n_lines,)
+        A *new* float64 array (the input is not mutated) in which every label that
+        is a key of ``FLURY_INFRARED_VACUUM_AA`` takes that table value;
+        every other wavelength is unchanged.
+    """
+    names = list(names)
+    out = np.asarray(waves, dtype=np.float64).copy()
+    for i, name in enumerate(names):
+        if name in FLURY_INFRARED_VACUUM_AA:
+            out[i] = FLURY_INFRARED_VACUUM_AA[name]
+    return out
