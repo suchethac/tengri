@@ -516,7 +516,15 @@ class WavePrecomp:
     4.1e-4 at z = 2. At K=10 and z = 0.5 seven of the eight bands improve three to
     four times and the eighth (sdss_z) moves to 2.1e-4. Heavy attenuation is the
     exception (7.5e-3 in GALEX NUV at z = 0.01 with ``tau_diff`` = 4); the full
-    statement and its domain are in ``docs/known_limitations.md``. Runtime is
+    statement and its domain are in ``docs/known_limitations.md``. Steep
+    attenuation curves in UV bands are a second exception the default K = 5 does
+    not cover: at z = 0.1 with two-component TEA dust (``tau_bc`` = 0.7,
+    ``tau_diff`` = 0.3), the worst band (galex_fuv, which keeps 8.6e-5 of its
+    dust-free flux) is off by 7.81 % at the default K = 5, 3.39 % at K = 8,
+    1.04 % at K = 16, 0.39 % at K = 32 and 0.19 % at K = 64 for a slope of
+    -2.5, versus 0.090 % at the default for a slope of -1.0. For steep curves
+    in UV bands use ``WavePrecomp(n_subbands=32)`` (or ``approx=None``); no
+    fit-time check reaches the prior's steep edge. Runtime is
     *cheaper* than the Taylor form it replaces (0.93× its gradient at K=5), because
     that form carries a second tensor and a ``pow`` with a traced exponent.
 

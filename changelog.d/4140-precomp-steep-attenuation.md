@@ -1,0 +1,2 @@
+Documentation
+- **The `WavePrecomp` accuracy statement now names steep attenuation curves in UV bands as a second exception.** For two-component TEA dust at z = 0.1 (`tau_bc` 0.7, `tau_diff` 0.3), the GALEX FUV error against the exact path at slope -2.5 is 7.81% with the default 5 sub-bands, 3.39% at 8, 1.04% at 16, 0.39% at 32 and 0.19% at 64; slope -1.0 gives 0.090% at the default. The band keeps 8.6e-5 of its dust-free flux at that point. Use `WavePrecomp(n_subbands=32)` for steep curves in UV bands, or `approx=None` for the exact path.
