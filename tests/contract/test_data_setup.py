@@ -3,6 +3,7 @@
 
 import os
 import urllib.error
+from types import MappingProxyType
 
 import pytest
 
@@ -19,10 +20,19 @@ pytestmark = pytest.mark.contract
 
 # The default is the hosted nebular-baked grid (#3465); its file name is in the registry.
 DEFAULT_FILENAME = _KNOWN_SSPS[DEFAULT_SSP].filename
-# The mocked-download tests below fake the bytes of a catalog grid, which has no checksum,
-# so the SHA-256 check on the default (hosted) grid does not apply to them.
+# The mocked-download tests below fake the bytes of a catalog grid to test where the file
+# lands, so they unpin its digest and size (``_unpinned``); the integrity checks themselves
+# are tested in test_ssp_download_integrity.py.
 MOCK_NAME = "fsps_mist_c3k_a_chabrier"
 MOCK_FILENAME = f"{MOCK_NAME}.h5"
+
+
+@pytest.fixture
+def _unpinned(monkeypatch):
+    """``MOCK_NAME`` without its pinned SHA-256 and size, so fake bytes can stand in for it."""
+    monkeypatch.setitem(
+        _KNOWN_SSPS, MOCK_NAME, _KNOWN_SSPS[MOCK_NAME]._replace(sha256=None, nbytes=None)
+    )
 
 
 @pytest.mark.unit
@@ -44,10 +54,11 @@ def test_list_known_ssps_returns_copy():
 
 
 @pytest.mark.unit
+@pytest.mark.usefixtures("_unpinned")
 def test_download_ssp_skips_existing(tmp_path, monkeypatch):
-    """Verify that download_ssp skips existing files without calling urlopen."""
+    """An existing file is not downloaded again (pinned files: test_ssp_download_integrity)."""
     # Pre-create the target file with non-zero size
-    target_file = tmp_path / DEFAULT_FILENAME
+    target_file = tmp_path / MOCK_FILENAME
     target_file.write_bytes(b"existing data")
     mtime_before = target_file.stat().st_mtime
 
@@ -58,7 +69,7 @@ def test_download_ssp_skips_existing(tmp_path, monkeypatch):
     monkeypatch.setattr("urllib.request.urlopen", mock_urlopen)
 
     # Call download_ssp with the existing file path
-    result = download_ssp(dest=tmp_path)
+    result = download_ssp(MOCK_NAME, dest=tmp_path)
 
     # Verify file wasn't modified
     assert result == target_file
@@ -67,6 +78,7 @@ def test_download_ssp_skips_existing(tmp_path, monkeypatch):
 
 
 @pytest.mark.unit
+@pytest.mark.usefixtures("_unpinned")
 def test_download_ssp_uses_env_var(tmp_path, monkeypatch):
     """Verify that TENGRI_DATA_DIR env var is respected."""
     # Set the env var
@@ -76,6 +88,7 @@ def test_download_ssp_uses_env_var(tmp_path, monkeypatch):
     def mock_urlopen(url, timeout=None):
         class FakeResponse:
             status = 200
+            headers = MappingProxyType({})
 
             def read(self, chunk_size):
                 # Return 16 bytes total: 2 chunks of 8 bytes
@@ -115,6 +128,7 @@ def test_download_ssp_unknown_name(tmp_path):
 
 
 @pytest.mark.unit
+@pytest.mark.usefixtures("_unpinned")
 def test_download_ssp_default_dest_uses_cwd(tmp_path, monkeypatch):
     """Verify that default dest uses 'data/' relative to current directory.
 
@@ -141,6 +155,7 @@ def test_download_ssp_default_dest_uses_cwd(tmp_path, monkeypatch):
     def mock_urlopen(url, timeout=None):
         class FakeResponse:
             status = 200
+            headers = MappingProxyType({})
 
             def read(self, chunk_size):
                 if not hasattr(self, "_bytes_read"):
@@ -172,6 +187,7 @@ def test_download_ssp_default_dest_uses_cwd(tmp_path, monkeypatch):
 
 
 @pytest.mark.unit
+@pytest.mark.usefixtures("_unpinned")
 def test_download_ssp_creates_dest_directory(tmp_path, monkeypatch):
     """Verify that download_ssp creates the destination directory if needed."""
     dest = tmp_path / "subdir" / "another"
@@ -181,6 +197,7 @@ def test_download_ssp_creates_dest_directory(tmp_path, monkeypatch):
     def mock_urlopen(url, timeout=None):
         class FakeResponse:
             status = 200
+            headers = MappingProxyType({})
 
             def read(self, chunk_size):
                 if not hasattr(self, "_bytes_read"):
@@ -215,6 +232,7 @@ def test_hosted_download_with_wrong_bytes_is_refused_and_leaves_nothing(tmp_path
 
     class WrongBytes:
         status = 200
+        headers = MappingProxyType({})
 
         def __init__(self):
             self._sent = False
@@ -238,7 +256,8 @@ def test_hosted_download_with_wrong_bytes_is_refused_and_leaves_nothing(tmp_path
         return WrongBytes()
 
     monkeypatch.setattr("urllib.request.urlopen", mock_urlopen)
-    with pytest.raises(RuntimeError, match="SHA-256 mismatch"):
+    # The fake body is 12 bytes, so the pinned size refuses it before the digest is computed.
+    with pytest.raises(RuntimeError, match="Size mismatch"):
         download_ssp(DEFAULT_SSP, dest=tmp_path, force=True, progress=False)
     # The downloader sends a HEAD (a Request) and then the GET; the GET names the hosted URL.
     assert seen[-1] == _KNOWN_SSPS[DEFAULT_SSP].base_url + DEFAULT_FILENAME
