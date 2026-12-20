@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""The ``molecular`` group and the H2 component on the exact path (#4000, ADR-0025).
+"""The ``molecular`` group and the H2 component (#4000, ADR-0025).
+
+The WavePrecomp path is tested in ``test_molecular_precompute.py``.
 
 The H2 lines reach ``predict_line_fluxes``, the spectrum and the fit objective through the
 joined line list, behind the silicate screen of the component and not the stellar one. The
@@ -394,15 +396,19 @@ class TestOrthoParaRatio:
 class TestExactPathOnly:
     @pytest.mark.parametrize(
         "approx",
-        [WavePrecomp(), SpectrumPrecomp(), FeaturePrecomp(lines=[HALPHA])],
-        ids=["wave", "spectrum", "feature"],
+        [SpectrumPrecomp(), FeaturePrecomp(lines=[HALPHA])],
+        ids=["spectrum", "feature"],
     )
     def test_the_precompute_tables_refuse_the_group_by_name(self, ssp, sed_observation, approx):
-        with pytest.raises(
-            ConfigError, match=r"molecular is supported on the exact path only for now"
-        ) as error:
+        with pytest.raises(ConfigError, match="carry no H2 lines") as error:
             SEDModel.build(**_kw(ssp, sed_observation, molecular={"h2": _H2_BLOCK}, approx=approx))
         assert "build without approx=" in str(error.value)
+
+    def test_wave_precomp_no_longer_raises(self, ssp, sed_observation):
+        """WavePrecomp is supported (#4000 B2a): the band tables carry the H2 lines."""
+        SEDModel.build(
+            **_kw(ssp, sed_observation, molecular={"h2": _H2_BLOCK}, approx=WavePrecomp())
+        )
 
     def test_the_fitter_auto_policy_resolves_to_the_exact_path(self, ssp):
         observation = Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r"]))

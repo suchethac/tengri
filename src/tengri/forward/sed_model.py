@@ -3901,13 +3901,14 @@ class SEDModel(_ModelRuntime):
                     "approx= explicitly."
                 )
             if getattr(spec, "molecular_h2", False) and any(
-                isinstance(c, (WavePrecomp, SpectrumPrecomp, FeaturePrecomp)) for c in configs
+                isinstance(c, (SpectrumPrecomp, FeaturePrecomp)) for c in configs
             ):
                 raise PrecomputeRefusal(
-                    "molecular is supported on the exact path only for now; build without "
-                    "approx=. The WavePrecomp, SpectrumPrecomp and FeaturePrecomp tables "
-                    "carry no H2 lines. A Fitter's approx='auto' policy already resolves to "
-                    "the exact path for this model."
+                    "molecular is supported on the exact path and the WavePrecomp photometry "
+                    "path only for now; build without approx=, or with WavePrecomp() alone. "
+                    "The SpectrumPrecomp and FeaturePrecomp tables carry no H2 lines. A "
+                    "Fitter's approx='auto' policy already resolves to the exact path for "
+                    "this model."
                 )
             known = (WavePrecomp, SpectrumPrecomp, FeaturePrecomp)
             unknown = [c for c in configs if not isinstance(c, known)]
