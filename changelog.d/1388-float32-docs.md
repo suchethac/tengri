@@ -1,0 +1,2 @@
+Changed
+- **The installation page no longer says float32 reproduces the float64 optimum (Refs #1388).** It states the measured facts: reverse-mode gradients through the dust energy balance are biased in float32 (0.896 vs 1.000 on `log_L_absorbed`, 0.85% on the photometry gradient of the default recipe, 0.715 vs 2.303 on `agn_panchromatic`), forward values agree except the `composable_agn` polar-dust block, and Apple MPS users are affected. Float64 remains the advice.
