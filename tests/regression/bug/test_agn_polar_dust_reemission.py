@@ -819,3 +819,30 @@ class TestPolarReemissionIsIsotropic:
             f"{float(jnp.min(f2)):.4f}, so it is still reddening a sightline that does "
             "not pass through the near cone (R63: the LOS screen is Type-1 only)"
         )
+
+
+def _absorbed_total(n_wave):
+    """Absorbed polar-dust power [erg/s] of a lambda^-1.5 disc on ``n_wave`` log points."""
+    wave = jnp.logspace(jnp.log10(500.0), jnp.log10(1e9), n_wave)
+    l_lambda = 1e10 * (wave / 5000.0) ** (-1.5)
+    _, absorbed = polar_dust_reemission_lnu(
+        wave,
+        l_lambda,
+        return_absorbed=True,
+        agn_polar_ebv=0.3,
+        agn_cos_inc=0.5,
+        agn_polar_oa=45.0,
+    )
+    return float(absorbed)
+
+
+def test_absorbed_power_is_converged_on_a_coarse_grid():
+    """#2881: the absorbed power is the converged log-log integral, not a trapezoid.
+
+    On 500 log-spaced points the log-log rule is 2.95e-5 from the 400,000-point value
+    and the trapezoid it replaced is 3.4e-4 off, so 1e-4 separates the two rules. The
+    20,000-point grid of the conservation tests above cannot: there they differ by 2e-7.
+    """
+    coarse = _absorbed_total(500)
+    converged = _absorbed_total(400_000)
+    assert coarse == pytest.approx(converged, rel=1e-4, abs=0.0)
