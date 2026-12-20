@@ -14786,12 +14786,12 @@ class SEDModel(_ModelRuntime):
         >>> result = model.fit(flux_obs, noise, init="map")
         >>> result = model.fit(flux_obs, noise).refine("mcmc_raytrace")
         """
-        from tengri.forward.convenience import fit_model
+        from tengri.forward.forward_model import ForwardModel
 
-        return fit_model(
-            self,
-            data=data,
-            noise=noise,
+        # One implementation: sugar for ``ForwardModel.build(sed=self).fit(...)``.
+        result = ForwardModel.build(sed=self).fit(
+            data,
+            noise,
             method=method,
             data_type=data_type,
             photometry=photometry,
@@ -14799,6 +14799,8 @@ class SEDModel(_ModelRuntime):
             init=init,
             **kwargs,
         )
+        self.fitter_ = result._fitter
+        return result
 
     def fit_batch(
         self,
