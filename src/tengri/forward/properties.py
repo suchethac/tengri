@@ -217,8 +217,8 @@ register_properties(
             group="sed",
             doc=(
                 "log10 dust mass [dex re Msun] from the model's own tables; "
-                "astrodust, draine_li2007 and draine_li2014 publish one, "
-                "other dust models raise."
+                "astrodust, draine_li2007, draine_li2014 and themis publish one "
+                "(themis: the mass depends on md_over_mh), other dust models raise."
             ),
             fn=_log_dust_mass_fn,
         )

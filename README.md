@@ -6,7 +6,8 @@
 [![License: BSD-3](https://img.shields.io/badge/license-BSD--3--Clause-green.svg)](LICENSE)
 
 Tengri is a panchromatic galaxy SED inference library, written in
-JAX. The same forward model covers stellar populations, dust,
+JAX. The same forward model covers stellar populations, dust (with the derived
+`log_dust_mass` for the tabulated IR emission models), molecular H2 rotational lines,
 nebular emission, AGN, IGM, radio, and X-ray. Inference is modular
 too: the `Fitter` interface borrows optimizers from `optax`, samplers
 from `BlackJAX`, and variational inference from `NIFTy.re`. Gradients

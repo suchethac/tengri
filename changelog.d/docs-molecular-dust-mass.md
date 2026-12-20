@@ -1,0 +1,2 @@
+Changed
+- **Docs cover the molecular H2 kernel and the THEMIS dust mass.** `docs/model_configuration.md` gains a molecular section documenting the kernel as it is (the `molecular` group is not wired into the configuration grammar yet), `docs/model_reference/index.md` and README.md list molecular gas, and the `log_dust_mass` description names THEMIS alongside astrodust, draine_li2007 and draine_li2014, noting its mass depends on `md_over_mh`; the property table is regenerated. No physics, defaults or outputs changed.

@@ -2,7 +2,7 @@
 
 This catalog documents the physical model components of tengri, a differentiable modular framework for Bayesian galaxy spectral energy distribution (SED) fitting. It gives the exact formulation, parameters and priors of each physics block.
 
-The tengri framework decouples physics from inference by composing independent modules: stellar populations, metallicity and alpha-element enhancement, star formation histories, dust attenuation and emission, nebular and AGN emission, IGM absorption, and radio/X-ray components. Each module is selectable at configuration time. The forward model is differentiable, so the same problem can be fit with point estimation, MCMC sampling or variational inference.
+The tengri framework decouples physics from inference by composing independent modules: stellar populations, metallicity and alpha-element enhancement, star formation histories, dust attenuation and emission, molecular gas, nebular and AGN emission, IGM absorption, and radio/X-ray components. Each module is selectable at configuration time. The forward model is differentiable, so the same problem can be fit with point estimation, MCMC sampling or variational inference.
 
 For the framework architecture and inference methodology, see the companion framework paper (Cooray, in prep.).
 
