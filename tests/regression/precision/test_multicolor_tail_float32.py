@@ -77,3 +77,22 @@ def test_float32_tail_gradient_finite_and_nonzero(lbol):
 
         g = np.asarray(jax.grad(_obj)(7.6))
     assert np.isfinite(g) and g != 0, f"gradient {g} at agn_log_lbol={lbol}"
+
+
+def test_exp_floor_keeps_float32_positive_and_float64_exact():
+    """``exp_floor`` floors a finite log at float32's smallest normal and leaves float64 alone."""
+    from tengri.utils.scale import exp_floor
+
+    log_y = np.array([-200.0, -100.0, -50.0, 0.0, 5.0])
+    with jax.enable_x64(False):
+        y32 = np.asarray(exp_floor(jnp.asarray(log_y, jnp.float32)))
+        y_zero = np.asarray(exp_floor(jnp.asarray([-np.inf], jnp.float32)))
+    assert np.all(y32 > 0.0)
+    assert y_zero[0] == 0.0
+    np.testing.assert_allclose(y32[3:], np.exp(log_y[3:]), rtol=1e-6)
+    wide = np.linspace(-745.0, 700.0, 4000)
+    with jax.enable_x64(True):
+        assert np.array_equal(
+            np.asarray(exp_floor(jnp.asarray(wide, jnp.float64))),
+            np.asarray(jnp.exp(jnp.asarray(wide, jnp.float64))),
+        )

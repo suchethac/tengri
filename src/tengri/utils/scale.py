@@ -524,28 +524,6 @@ def exp_floor(log_y):
     return jnp.where(log_y > -jnp.inf, jnp.maximum(y, tiny), 0.0)
 
 
-def pow10_floor(log10_y):
-    """``10**log10_y`` with the floor rule of :func:`exp_floor`.
-
-    Parameters
-    ----------
-    log10_y : array_like
-        Base-10 logarithm of the result [dimensionless]. ``-inf`` marks a
-        genuine cutoff and stays exactly 0.
-
-    Returns
-    -------
-    ndarray
-        ``10**log10_y`` in the dtype of ``log10_y``, floored at float32's
-        smallest normal where the formula is positive (see :func:`exp_floor`).
-
-    Notes
-    -----
-    JIT/grad/vmap-safe; same floor semantics as :func:`exp_floor`.
-    """
-    return exp_floor(log10_y * math.log(10.0))
-
-
 def log10_four_pi_dl2(dl_cm):
     r"""``log10(4 pi d_L^2)`` [dex]; the luminosity-to-flux divisor, in log space.
 

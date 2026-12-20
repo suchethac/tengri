@@ -90,11 +90,6 @@ XFAIL = {
     ("composable_agn", "draw", "grad"): _REVERSE.format(f32="1.05471", f64="2.30258"),
     ("star_forming_photometry", "draw", "grad"): _REVERSE.format(f32="2.28311", f64="2.30259"),
     ("stochastic_sfh_jwst", "draw", "grad"): _REVERSE.format(f32="2.29832", f64="2.30259"),
-    # A float32 VALUE error, not a Jacobian: #4162 (polar-dust attenuation block).
-    ("composable_agn", "draw", "values"): (
-        "#4162: composable_agn band fluxes are 2.13e-3 dex low in float32 at this draw "
-        "(log_L_6um 2.2e-3 dex), gate 1e-4 dex"
-    ),
 }
 
 
