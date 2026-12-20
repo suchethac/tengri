@@ -1584,14 +1584,34 @@ def _bcast_axis0(vec: jnp.ndarray, ndim: int) -> jnp.ndarray:
     return vec.reshape((vec.shape[0],) + (1,) * (ndim - 1))
 
 
+# Each width is a relative width of a smoothstep in a dimensionless ratio,
+# not a tolerance on values.
+_PCHIP_GATE_WIDTH_INTERIOR = 1e-2  # secant-ratio gate: small/big secant
+_PCHIP_GATE_WIDTH_EDGE = 5e-2  # edge slope in units of the boundary secant
+_PCHIP_GATE_WIDTH_ANGLE = 5e-2  # cosine of the angle between the two boundary secants
+
+
+def _smoothstep(u: jnp.ndarray) -> jnp.ndarray:
+    """Cubic smoothstep on ``[0, 1]``; zero derivative at both ends."""
+    c = jnp.clip(u, 0.0, 1.0)
+    return c * c * (3.0 - 2.0 * c)
+
+
 def _pchip_edge_slope(
     h0: jnp.ndarray, h1: jnp.ndarray, m0: jnp.ndarray, m1: jnp.ndarray, *, fence: bool = False
 ) -> jnp.ndarray:
-    """Shape-preserving one-sided endpoint slope (Fritsch & Carlson 1980).
+    """Shape-preserving one-sided endpoint slope (smoothed Fritsch & Carlson 1980).
 
-    Mirrors SciPy's ``PchipInterpolator`` ``_edge_case`` so the endpoints stay
-    monotone and never overshoot. ``h0, h1`` are the two boundary interval
-    widths (scalars); ``m0, m1`` are the corresponding secant slopes (arrays).
+    The original limiter of Fritsch & Carlson (1980) zeroes the slope at a local
+    extremum and caps it at 3x the boundary secant; both switches are hard, so
+    the gradient of the interpolant jumps when the data cross one. This is an
+    approximation of that limiter: each switch is replaced by a cubic smoothstep
+    over a relative width (``_PCHIP_GATE_WIDTH_EDGE`` in units of the boundary
+    secant; ``_PCHIP_GATE_WIDTH_ANGLE`` on the cosine between the two boundary
+    secants, which selects the cap when the secants oppose). The slope is then
+    C1 in the data, and agrees with SciPy's ``PchipInterpolator`` ``_edge_case``
+    away from the switches. ``h0, h1`` are the two boundary interval widths
+    (scalars); ``m0, m1`` are the corresponding secant slopes (arrays).
     ``fence=True`` keeps the two products apart under jit, so a jitted program
     returns the eager bits (XLA otherwise contracts the canceling difference
     into an FMA, which moves the slope by about 1e-13 relative).
@@ -1601,13 +1621,21 @@ def _pchip_edge_slope(
     if fence:
         p, q = jax.lax.optimization_barrier((p, q))
     d = (p - q) / (h0 + h1)
-    # Zero the slope at a local extremum; otherwise cap at 3x the boundary
-    # secant so the cubic cannot overshoot.
-    mask_extremum = jnp.sign(d) != jnp.sign(m0)
-    mask_cap = (jnp.sign(m0) != jnp.sign(m1)) & (jnp.abs(d) > 3.0 * jnp.abs(m0))
-    d = jnp.where(mask_extremum, 0.0, d)
-    d = jnp.where((~mask_extremum) & mask_cap, 3.0 * m0, d)
-    return d
+    tiny = jnp.finfo(d.dtype).tiny
+    a0 = jnp.abs(m0)
+    m0s = jnp.where(a0 > tiny, m0, tiny)
+    r = d / m0s  # d in units of the boundary secant
+    g_lo = r * _smoothstep(r / _PCHIP_GATE_WIDTH_EDGE)  # 0 for r <= 0, ~r beyond eps
+    g_hi = 3.0 - (3.0 - g_lo) * _smoothstep((3.0 - g_lo) / _PCHIP_GATE_WIDTH_EDGE)  # caps at 3
+    a1 = jnp.abs(m1)
+    # m0*m1/(|m0| |m1|) as a ratio of units so extreme scales do not overflow.
+    cosang = jnp.where(
+        a0 * a1 > tiny,
+        (m0 / jnp.where(a0 > tiny, a0, 1.0)) * (m1 / jnp.where(a1 > tiny, a1, 1.0)),
+        0.0,
+    )
+    w = _smoothstep(-cosang / _PCHIP_GATE_WIDTH_ANGLE)  # 1 when the secants point opposite ways
+    return jnp.where(a0 > tiny, m0 * (w * g_hi + (1.0 - w) * g_lo), 0.0)
 
 
 def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray, *, fence: bool = False) -> jnp.ndarray:
@@ -1626,7 +1654,12 @@ def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray, *, fence: bool = False) -> jnp
     -------
     jnp.ndarray, shape (n, *rest)
         Per-node tangents that make the piecewise cubic monotone (no overshoot)
-        on monotone data and C¹-continuous everywhere.
+        on monotone data, C¹ in the query coordinate, and C¹ in the data: the
+        original Fritsch & Carlson (1980) limiter is approximated with smooth
+        gates so the derivative does not jump when the data cross a switch.
+        The interior gate is a smoothstep in the dimensionless secant ratio
+        ``small / big`` over relative width ``_PCHIP_GATE_WIDTH_INTERIOR``; the
+        endpoints use :func:`_pchip_edge_slope`.
     """
     h = jnp.diff(x)  # (n-1,)
     delta = jnp.diff(y, axis=0) / _bcast_axis0(h, y.ndim)  # (n-1, *rest)
@@ -1657,7 +1690,12 @@ def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray, *, fence: bool = False) -> jnp
     d_left_safe = jnp.where(mono, d_left, 1.0)
     d_right_safe = jnp.where(mono, d_right, 1.0)
     harmonic = (w1 + w2) / (w1 / d_left_safe + w2 / d_right_safe)
-    interior = jnp.where(mono, harmonic, 0.0)  # (n-2, *rest)
+    big = jnp.maximum(jnp.abs(d_left), jnp.abs(d_right))
+    small = jnp.minimum(jnp.abs(d_left), jnp.abs(d_right))
+    r = jnp.where(mono, small / jnp.where(big > 0.0, big, 1.0), 0.0)
+    interior = jnp.where(
+        mono, harmonic * _smoothstep(r / _PCHIP_GATE_WIDTH_INTERIOR), 0.0
+    )  # (n-2, *rest)
 
     first = _pchip_edge_slope(h[0], h[1], delta[0], delta[1], fence=fence)
     last = _pchip_edge_slope(h[-1], h[-2], delta[-1], delta[-2], fence=fence)
