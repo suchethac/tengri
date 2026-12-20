@@ -394,7 +394,9 @@ def _wildcard_obs():
     ("law", "key", "own_default", "table_off"),
     [
         ("kriek_conroy", "bump_strength", 1.0, 0.0),
-        ("tea", "delta", -0.2, 0.0),
+        # tea is not here: since the Faucher & Blanton (2024) rewrite it reads no
+        # dust_delta and has no default curve (its slope and bump are required), so
+        # there is no "own default" for a wildcard build to read.
     ],
 )
 def test_wildcard_single_component_reads_the_laws_own_default(
