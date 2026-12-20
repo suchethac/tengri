@@ -1183,13 +1183,14 @@ def test_the_precision_of_each_channel_arm_is_proven_on_the_gradient_dtype(chann
 #: than a defect.** Moving ``z`` slides every spectral feature across a fixed 256-pixel
 #: grid, so the objective's curvature along that one direction is enormous compared with
 #: the smooth continuum directions, and a central difference at ``h = 1e-4`` in
-#: standardized units carries an O(h**2 f''') error to match: measured 1.3e-01 at
-#: SNR 30 and 2.2e-01 at SNR 300. Three things say it is the difference quotient that is
-#: wrong and not the autodiff graph — the exact and LUT projectors agree with each other
-#: to the digit (1.29e-01 vs 1.30e-01), the same seam at *fixed* z checks out at 2.0e-05,
-#: and the residual shrinks with ``h`` (``test_the_spectroscopic_redshift_finite_
-#: difference_is_truncation_not_defect``). Photometry never shows it because a bandpass
-#: integrates the feature motion away.
+#: standardized units carries a step-size error to match (the higher derivatives vary on
+#: the pixel-crossing scale, so it is not O(h**2) at this h): measured 1.3e-01 at SNR 30
+#: and 2.2e-01 at SNR 300. Three things say it is the difference quotient that is wrong
+#: and not the autodiff graph — the exact and LUT projectors agree with each other to the
+#: digit (1.29e-01 vs 1.30e-01), the same seam at *fixed* z checks out at 2.0e-05, and at
+#: ``h = 1e-6`` the difference quotient converges to autodiff (``test_the_spectroscopic_
+#: redshift_finite_difference_converges_to_autodiff``). Photometry never shows it because
+#: a bandpass integrates the feature motion away.
 #: Measured 1.30e-01 on ``spec/stellar_dust/auto_freez`` at SNR 30. The line channel's
 #: own free-redshift seam needs no exception (1.86e-05), which is itself the evidence
 #: that this is about a *pixel grid*, not about freeing ``z``.
@@ -1698,20 +1699,22 @@ def test_the_mass_scale_power_of_two_split_is_exact_in_float64():
         )
 
 
-def test_the_spectroscopic_redshift_finite_difference_is_truncation_not_defect(ssp_bare):
+def test_the_spectroscopic_redshift_finite_difference_converges_to_autodiff(ssp_bare):
     """Why ``spec/*/…_freez`` gets a loosened finite-difference budget.
 
     A central difference validates the autodiff reference everywhere else in this module
-    to ~1e-05. On a **spectrum with a free redshift** it reads 1.3e-01, and the honest
-    question is whether the difference quotient is wrong or the gradient is. Moving
-    ``z`` slides every spectral feature across a fixed pixel grid, so the objective's
-    third derivative along that direction is large and a central difference carries an
-    O(h**2 f''') error to match.
+    to ~1e-05. On a **spectrum with a free redshift** it does not at ``h = 1e-4``, and the
+    honest question is whether the difference quotient is wrong or the gradient is.
+    Moving ``z`` slides every spectral feature across a fixed pixel grid. The objective
+    stays smooth along ``z`` (its slope changes by the same amount every 1e-6 step, with
+    no kinks), but its higher derivatives vary on the pixel-crossing scale, about 1e-4 to
+    1e-3 in standardized ``z``, so the central-difference error is not O(h**2) until
+    ``h`` is well below that scale. Measured on Linux, float64, at the origin: 7.3e-3 at
+    h = 1e-3, 1.3e-3 at 1e-4, 7.9e-5 at 1e-5, 3.7e-8 at 1e-6 (#3808).
 
-    The discriminating evidence is that the disagreement **shrinks with h**: a defect in
-    the autodiff graph would be a constant offset that no step size removes, whereas
-    truncation error falls. This test asserts that ordering rather than any particular
-    value, so it stays meaningful if the fixture's conditioning changes.
+    The discriminating evidence is convergence: a defect in the autodiff graph would leave
+    a difference that no step removes, so the test asserts that at ``h = 1e-6`` the
+    difference quotient agrees with autodiff to 1e-5 and is far closer than at 1e-3.
     """
     # PR #2104's hazard, met again: this module accumulates a large number of
     # distinct compiled programs, and XLA's CPU backend dies part-way through the
@@ -1748,7 +1751,7 @@ def test_the_spectroscopic_redshift_finite_difference_is_truncation_not_defect(s
         origin = [jnp.asarray(0.0)] * len(names)
         grad = np.array([float(np.asarray(x)) for x in jax.grad(nlp)(origin)])
         errs = {}
-        for h in (1e-3, 1e-4, 1e-5):
+        for h in (1e-3, 1e-6):
             fd = []
             for i in range(len(names)):
                 p = [jnp.asarray(0.0)] * len(names)
@@ -1758,10 +1761,10 @@ def test_the_spectroscopic_redshift_finite_difference_is_truncation_not_defect(s
                 fd.append(float((np.asarray(nlp(p)) - np.asarray(nlp(m))) / (2 * h)))
             errs[h] = _rel_norm(np.array(fd), grad)
 
-    assert errs[1e-5] < errs[1e-3], (
-        f"the float64 finite-difference disagreement on the spectroscopic free-redshift "
-        f"seam does not shrink with the step size ({errs}) — that is the signature of a "
-        f"defect in the autodiff graph rather than truncation error, and the loosened "
+    assert errs[1e-6] < 1e-5 and errs[1e-6] < 1e-3 * errs[1e-3], (
+        f"the float64 central difference on the spectroscopic free-redshift seam does not "
+        f"converge to the autodiff gradient ({errs}): that is the signature of a defect in "
+        f"the autodiff graph rather than step-size error, and the loosened "
         f"_CHANNEL_FD_BUDGET entry for this seam would no longer be justified ({_where()})"
     )
 
