@@ -474,6 +474,40 @@ def is_float32_arithmetic(grid) -> bool:
     return jnp.result_type(grid) == jnp.float32 or jnp.result_type(float) == jnp.float32
 
 
+#: log2 of the internal SED unit used in float32 (#1388): U = 2**100 erg/s/Hz (about 1.27e30).
+#: A power of two, so multiplying or dividing by U is exact in binary floating point.
+SED_UNIT_LOG2 = 100
+
+#: log10(U) [dex] for the float32 SED unit (#1388).
+SED_UNIT_LOG10_F32 = SED_UNIT_LOG2 * math.log10(2.0)
+
+
+def sed_unit_log10(grid) -> float:
+    """log10 of the internal SED unit U [dex]: 100*log10(2) in float32 arithmetic, else 0.0
+    (#1388).
+
+    Parameters
+    ----------
+    grid : array_like
+        Wavelength grid whose dtype is inspected, as in :func:`is_float32_arithmetic` [Angstrom].
+
+    Returns
+    -------
+    float
+        ``SED_UNIT_LOG10_F32`` when the forward arithmetic is float32, ``0.0`` otherwise. A Python
+        float chosen from dtypes only, so it is static under tracing and a float64 model subtracts
+        exactly 0.0 (bit-identical).
+
+    Notes
+    -----
+    SEDs are carried as ``hat = L_nu / U`` so the dust energy balance and the flux projection never
+    differentiate an array of physical size (cotangents ~1e-37 flush in float32). A quantity
+    published in log10 erg/s is recovered by adding ``sed_unit_log10(grid)``; a log10 scale that is
+    applied to a ``hat`` array is reduced by it.
+    """
+    return SED_UNIT_LOG10_F32 if is_float32_arithmetic(grid) else 0.0
+
+
 def pow10(x):
     """10**x, computed as ``exp(x·ln10)`` to preserve the input dtype.
 
