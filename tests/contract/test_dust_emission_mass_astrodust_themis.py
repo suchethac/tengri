@@ -108,6 +108,24 @@ def test_u_times_ten_lowers_mass_by_one_dex(synthetic_ssp_wide):
     assert mass2 - mass1 == pytest.approx(-1.0, abs=1e-12)
 
 
+def test_astrodust_mass_uses_the_clipped_field():
+    # dust_lgU above the template grid top is clipped to the grid edge for the
+    # emitted SED; log_dust_mass must use the same clipped field, so a lgU one
+    # dex above the grid top gives the same mass as the grid top itself at the
+    # same L_IR. (A model build refuses a Fixed lgU outside the grid extent,
+    # so this drives the component directly, as
+    # test_mass_uses_linear_luminosity_when_log_input_is_absent does.)
+    component = AstrodustIRSEDComponent()
+    wave = jnp.geomspace(1.0e3, 1.0e7, 256)
+    inputs = {"L_ir": jnp.array(1.0e35), "templates": component.load(wave)}
+    lgU_max = float(inputs["templates"]["lgU_grid"][-1])
+    _, edge = component.predict({"lgU": jnp.array(lgU_max)}, jnp.zeros_like(wave), wave, **inputs)
+    _, over = component.predict(
+        {"lgU": jnp.array(lgU_max + 1.0)}, jnp.zeros_like(wave), wave, **inputs
+    )
+    np.testing.assert_allclose(over["log_dust_mass"], edge["log_dust_mass"], rtol=1e-6)
+
+
 def test_stored_mass_scale_matches_the_template_file(synthetic_ssp_wide):
     # The value the code uses equals one recomputed from the file's raw
     # per-H data, to 1e-3 dex.

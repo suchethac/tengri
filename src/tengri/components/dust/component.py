@@ -806,6 +806,11 @@ class DustAttenuationSEDComponent(TemplateThreading):
         )
         if sed_agn_lines_unatt is not None:
             derived_overrides["sed_agn_lines_attenuated"] = sed_agn_lines_unatt * attenuation
+        _sed_neb_unatt = state.derived.get("sed_nebular")
+        if _sed_neb_unatt is not None:
+            # Republished reddened, as two-component dust does, so the spectrum split gives the
+            # attenuated lines to the instrument-only kernel (#3438).
+            derived_overrides["sed_nebular"] = jnp.asarray(_sed_neb_unatt) * attenuation
 
         # Discrete emission-line catalog, reddened with this component's single
         # screen (#1867, #2223). The two-component component does the same in

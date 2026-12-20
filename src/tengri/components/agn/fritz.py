@@ -525,14 +525,22 @@ def load_fritz_grid(grid_path: str) -> FritzGrid:
             UserWarning,
             stacklevel=2,
         )
+    # The tables are shape only (every lookup renormalizes), so one global peak is factored
+    # out at load. The raw dust values reach 1e-38 and their PCHIP slopes divide by those
+    # values, which overflows the reverse pass in float32 (#3182). Dust and disk share the
+    # factor, so their ratio is unchanged.
+    dust_raw = np.asarray(raw["dust"])
+    peak = float(np.max(dust_raw))
+    # A power of two, so the division is exact in every precision (no rounding change).
+    scale = 2.0 ** round(np.log2(peak)) if peak > 0.0 else 1.0
     with jax.ensure_compile_time_eval():
         axes = tuple(jnp.array(ax) for ax in raw["axes"])
         return FritzGrid(
-            dust=jnp.array(raw["dust"]),
+            dust=jnp.array(dust_raw / scale),
             wave_grid=jnp.array(raw["wave"]),
             axes=axes,
             edges=tuple(edges_for_grid(ax) for ax in axes),
-            disk=jnp.array(raw["disk"]),
+            disk=jnp.array(np.asarray(raw["disk"]) / scale),
             norm=jnp.array(raw["norm"]) if "norm" in raw else None,
         )
 
