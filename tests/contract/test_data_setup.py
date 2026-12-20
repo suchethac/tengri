@@ -54,10 +54,11 @@ def test_list_known_ssps_returns_copy():
 
 
 @pytest.mark.unit
+@pytest.mark.usefixtures("_unpinned")
 def test_download_ssp_skips_existing(tmp_path, monkeypatch):
-    """Verify that download_ssp skips existing files without calling urlopen."""
+    """An existing file is not downloaded again (pinned files: test_ssp_download_integrity)."""
     # Pre-create the target file with non-zero size
-    target_file = tmp_path / DEFAULT_FILENAME
+    target_file = tmp_path / MOCK_FILENAME
     target_file.write_bytes(b"existing data")
     mtime_before = target_file.stat().st_mtime
 
@@ -68,7 +69,7 @@ def test_download_ssp_skips_existing(tmp_path, monkeypatch):
     monkeypatch.setattr("urllib.request.urlopen", mock_urlopen)
 
     # Call download_ssp with the existing file path
-    result = download_ssp(dest=tmp_path)
+    result = download_ssp(MOCK_NAME, dest=tmp_path)
 
     # Verify file wasn't modified
     assert result == target_file

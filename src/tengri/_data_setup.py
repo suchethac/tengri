@@ -912,6 +912,57 @@ def _sha256_file(path: Path, chunk_size: int = 1 << 20) -> str:
     return digest.hexdigest()
 
 
+def _verified_marker(path: Path) -> Path:
+    """The marker beside ``path`` that records a completed SHA-256 check."""
+    return path.with_name(path.name + ".sha256-verified")
+
+
+def _marker_text(path: Path, sha256: str) -> str:
+    """Marker contents: the digest with the file's size and modification time [ns]."""
+    st = path.stat()
+    return f"{sha256} {st.st_size} {st.st_mtime_ns}\n"
+
+
+def _write_verified_marker(path: Path, sha256: str) -> None:
+    """Record that ``path`` matched ``sha256``, so a later cache hit need not hash it again."""
+    try:
+        _verified_marker(path).write_text(_marker_text(path, sha256), encoding="utf-8")
+    except OSError:
+        # A read-only data directory keeps no marker: each cache hit then hashes the file,
+        # which is slower but checks the same thing.
+        return
+
+
+def _verify_cached(path: Path, *, sha256: str | None, nbytes: int | None) -> None:
+    """Check a cached file before it is used: its size on every hit, its SHA-256 once.
+
+    The hash is recomputed only when no marker records a successful check for this
+    digest at the file's current size and modification time.
+
+    Raises
+    ------
+    RuntimeError
+        If the size differs from ``nbytes`` or the SHA-256 differs from ``sha256``.
+    """
+    if nbytes is not None and path.stat().st_size != nbytes:
+        raise RuntimeError(
+            f"Cached file {path} has {path.stat().st_size} bytes, expected {nbytes}: it is "
+            f"truncated or a different file. Re-download with force=True."
+        )
+    if sha256 is None:
+        return
+    marker = _verified_marker(path)
+    if marker.is_file() and marker.read_text(encoding="utf-8") == _marker_text(path, sha256):
+        return
+    actual = _sha256_file(path)
+    if actual != sha256:
+        raise RuntimeError(
+            f"Cached file {path} has SHA-256 {actual}, expected {sha256}: it is not the "
+            f"published grid. Re-download with force=True."
+        )
+    _write_verified_marker(path, sha256)
+
+
 def _resolve_ssp_filename(name: str) -> str:
     """Map a short SSP identifier or a catalog filename to a catalog filename.
 
@@ -977,6 +1028,7 @@ def _fetch_file(
     from tengri._display import _display
 
     if filepath.exists() and filepath.stat().st_size > 0 and not force:
+        _verify_cached(filepath, sha256=sha256, nbytes=nbytes)
         _display(f"{exists_label} already exists at {_display_path(filepath)}; skipping download.")
         return filepath
 
@@ -1001,6 +1053,8 @@ def _fetch_file(
     except (urllib.error.HTTPError, urllib.error.URLError) as e:
         raise RuntimeError(f"Failed to download {url}: {e}") from e
 
+    if sha256 is not None:
+        _write_verified_marker(filepath, sha256)
     _display(f"Downloaded {done_label} to {_display_path(filepath)}")
     return filepath
 

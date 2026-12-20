@@ -118,3 +118,77 @@ def test_unknown_length_is_not_zero(tmp_path, monkeypatch):
     _serve(monkeypatch, BODY, length=None, head_fails=True)
     path = _fetch(tmp_path)
     assert path.read_bytes() == BODY
+
+
+def _cached(tmp_path, body: bytes):
+    """A file already at the destination, as a previous run left it."""
+    path = tmp_path / "grid.h5"
+    path.write_bytes(body)
+    return path
+
+
+def _no_network(monkeypatch):
+    def urlopen(*args, **kwargs):
+        raise AssertionError("a cache hit must not touch the network")
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+
+
+def test_cache_hit_of_the_wrong_size_is_refused(tmp_path, monkeypatch):
+    _no_network(monkeypatch)
+    _cached(tmp_path, BODY[:-1])
+    with pytest.raises(RuntimeError, match="expected 2100"):
+        _fetch(tmp_path, sha256=hashlib.sha256(BODY).hexdigest(), nbytes=len(BODY))
+
+
+def test_cache_hit_of_the_right_size_but_wrong_bytes_is_refused(tmp_path, monkeypatch):
+    _no_network(monkeypatch)
+    _cached(tmp_path, BODY[::-1])
+    with pytest.raises(RuntimeError, match="not the published grid"):
+        _fetch(tmp_path, sha256=hashlib.sha256(BODY).hexdigest(), nbytes=len(BODY))
+
+
+def test_cache_hit_is_hashed_once_then_trusted_by_its_marker(tmp_path, monkeypatch):
+    _no_network(monkeypatch)
+    _cached(tmp_path, BODY)
+    calls = []
+    real = _data_setup._sha256_file
+    monkeypatch.setattr(_data_setup, "_sha256_file", lambda p: calls.append(p) or real(p))
+    digest = hashlib.sha256(BODY).hexdigest()
+    _fetch(tmp_path, sha256=digest, nbytes=len(BODY))
+    _fetch(tmp_path, sha256=digest, nbytes=len(BODY))
+    assert len(calls) == 1
+    assert (tmp_path / "grid.h5.sha256-verified").is_file()
+
+
+def test_a_file_changed_after_its_check_is_hashed_again(tmp_path, monkeypatch):
+    """Same size, new bytes: the marker no longer matches the modification time."""
+    _no_network(monkeypatch)
+    path = _cached(tmp_path, BODY)
+    digest = hashlib.sha256(BODY).hexdigest()
+    _fetch(tmp_path, sha256=digest, nbytes=len(BODY))
+    path.write_bytes(BODY[::-1])
+    import os
+
+    st = path.stat()
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+    with pytest.raises(RuntimeError, match="not the published grid"):
+        _fetch(tmp_path, sha256=digest, nbytes=len(BODY))
+
+
+def test_a_verified_download_leaves_a_marker(tmp_path, monkeypatch):
+    _serve(monkeypatch, BODY, length=len(BODY))
+    _fetch(tmp_path, sha256=hashlib.sha256(BODY).hexdigest(), nbytes=len(BODY))
+    assert (tmp_path / "grid.h5.sha256-verified").is_file()
+
+
+def test_tracked_fsps_grid_matches_its_pin():
+    """The tracked copy is canonical (owner 2026-12-20): its pin is its own digest and size."""
+    from tengri._data_setup import _CATALOG_DIGESTS, find_data
+
+    path = find_data("fsps_prsc_miles_chabrier.h5")
+    if path is None:
+        pytest.skip("data/fsps_prsc_miles_chabrier.h5 is not present")
+    sha, nbytes = _CATALOG_DIGESTS["fsps_prsc_miles_chabrier.h5"]
+    assert path.stat().st_size == nbytes
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == sha
