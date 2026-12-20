@@ -82,6 +82,28 @@ def test_explicit_redshift_col(tmp_path: Path) -> None:
     np.testing.assert_allclose(cat["redshift"], [0.30, 0.50])
 
 
+def test_ambiguous_redshift_columns_raise(tmp_path: Path) -> None:
+    p = tmp_path / "two_z.csv"
+    p.write_text(
+        "obj_id,z_spec,z_phot,flux_x,flux_err_x\nA,0.30,0.31,1.0,0.1\nB,0.50,0.49,2.0,0.2\n"
+    )
+    with pytest.raises(ValueError, match="z_spec"):
+        load_catalog(p, flux_unit="mJy")
+    with pytest.raises(ValueError, match="z_phot"):
+        load_catalog(p, flux_unit="mJy")
+    with pytest.raises(ValueError, match="redshift_col"):
+        load_catalog(p, flux_unit="mJy")
+    cat = load_catalog(p, flux_unit="mJy", redshift_col="z_spec")
+    np.testing.assert_allclose(cat["redshift"], [0.30, 0.50])
+
+
+def test_single_redshift_column_is_detected(tmp_path: Path) -> None:
+    p = tmp_path / "one_z.csv"
+    p.write_text("obj_id,z_phot,flux_x,flux_err_x\nA,0.31,1.0,0.1\nB,0.49,2.0,0.2\n")
+    cat = load_catalog(p, flux_unit="mJy")
+    np.testing.assert_allclose(cat["redshift"], [0.31, 0.49])
+
+
 def test_explicit_redshift_col_missing(tmp_path: Path) -> None:
     p = tmp_path / "z_named.csv"
     p.write_text("z,flux_x,flux_err_x\n0.1,1.0,0.1\n")
