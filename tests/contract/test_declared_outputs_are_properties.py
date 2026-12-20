@@ -23,6 +23,7 @@ import jax.numpy as jnp
 import pytest
 
 from tengri import DEFAULT, Fixed, SEDModel, list_dust_emission_models
+from tests._data_skip import requires_pahspec
 
 pytestmark = pytest.mark.contract
 
@@ -97,6 +98,7 @@ class TestDeclaredOutputsReachable:
         assert jnp.isfinite(value)
         assert float(value) == float(state.derived["log_L_ir_emergent"])
 
+    @requires_pahspec
     def test_L_ir_emission_is_a_property(self, lir_emission_model):
         """L_ir_emission is listed and equals state.derived."""
         assert lir_emission_model is not None
@@ -144,7 +146,13 @@ def _dust_emission_chain(ssp, emission_type):
     return model, model._build_component_chain()
 
 
-@pytest.mark.parametrize("emission_type", list_dust_emission_models().names())
+@pytest.mark.parametrize(
+    "emission_type",
+    [
+        pytest.param(name, marks=requires_pahspec) if name == "draine2021_pah" else name
+        for name in list_dust_emission_models().names()
+    ],
+)
 def test_every_declared_dust_emission_output_is_reachable(synthetic_ssp_wide, emission_type):
     """Each scalar output a dust emission backend declares is a property, unless
     its publishing condition is off (log_L_ir_emergent needs diffuse_screen)."""
