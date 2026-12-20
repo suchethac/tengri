@@ -4807,6 +4807,16 @@ class Fitter:
                 user_likelihood=self._likelihood_is_user_supplied,
                 runtime_redshift=self._runtime_redshift,
             )
+            from tengri.inference._precomp_steep_attenuation import (
+                warn_if_steep_attenuation_biased,
+            )
+
+            warn_if_steep_attenuation_biased(
+                self._pre_approx_model,
+                self.model,
+                _central_params(self._pre_approx_model.spec),
+                surface="Fitter",
+            )
 
         # --- Smart lean: drop only stale L3 entries before this run ---
         # Default: lean=True. The smart-lean path (below) preserves the

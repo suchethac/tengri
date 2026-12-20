@@ -80,9 +80,11 @@ for a slope of -2.5, versus 0.090 % at the default for a slope of -1.0.
 
 A slope of -1.0 is already converged at the default. For steeper curves in UV
 bands use ``WavePrecomp(n_subbands = 32)`` (or ``approx=None`` for the exact
-path). The default is kept for speed; the error grows with the steepness of
-the curve, so a free slope whose prior reaches -2.5 should take the finer
-setting.
+path). The default is kept for speed. A fit that resolves the LUT itself checks
+it once at the steepest attenuation its prior allows (every optical depth at its
+upper edge, the slope at its steep edge) and warns when a band that keeps more
+than 1e-6 of its dust-free flux is off the exact path by more than 0.1 %,
+naming the band and the corner.
 
 ## Inference backends
 
