@@ -290,9 +290,12 @@ See the Precompute Protocol at `src/tengri/forward/precompute/protocol.py`.
    (pure JAX).
 2. Create `src/tengri/components/<comp>/<comp>_precompute.py` exposing the Protocol
    surface: `AXIS_PARAMS: tuple[str, ...]` (or `dict[str, tuple[str, ...]]` for
-   multi-variant), `precompute(filter_waves, filter_trans, redshift, parameters,
-   **kwargs)`, `build_lookup(preint, **kwargs)`. Auto-collapse via
-   `slice_fixed_axes` whenever any `AXIS_PARAMS` entry is Fixed in `parameters`.
+   multi-variant) — the only required member (#3648). A component whose runtime
+   path tabulates a grid also adds `precompute(filter_waves, filter_trans,
+   redshift, parameters, **kwargs)`, auto-collapsing via `slice_fixed_axes`
+   whenever any `AXIS_PARAMS` entry is Fixed in `parameters`; a component that
+   serves band tables implements the sibling `BandTableProvider` contract
+   instead.
 3. Register in `src/tengri/forward/precompute/registry.py` — one new entry in
    `_REGISTRY`. That's the full extension surface; `SEDModel` does not need
    editing.

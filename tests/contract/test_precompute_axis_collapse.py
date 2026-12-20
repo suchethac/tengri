@@ -126,20 +126,6 @@ def filter_set_radio():
     return waves, trans
 
 
-@pytest.fixture(scope="module")
-def filter_set_xray():
-    """Synthetic 4-filter set for X-ray precompute (0.1-100 keV)."""
-    centers = np.array([1.0, 5.0, 50.0, 500.0])  # 0.1-100 keV in Angstrom
-    widths = np.array([0.3, 1.5, 15.0, 150.0])
-    waves: list[np.ndarray] = []
-    trans: list[np.ndarray] = []
-    for c, w in zip(centers, widths):
-        wv = np.linspace(max(c - 3 * w, 1e-2), c + 3 * w, 64)
-        waves.append(wv)
-        trans.append(np.exp(-0.5 * ((wv - c) / w) ** 2))
-    return waves, trans
-
-
 def _mock_params(fixed: dict[str, float]) -> MagicMock:
     """A stand-in Parameters whose ``get_fixed_values()`` returns ``fixed``."""
     mock = MagicMock()
@@ -252,15 +238,6 @@ def _assert_collapse_matches(adapter, filter_set, *, filters, model, fix_idx, n_
 #: (id, package, module, model or None, axis index to pin, axis count, filter
 #: fixture suffix, extra precompute kwargs, marks).
 _CASES = [
-    ("radio_synchrotron", "radio", "radio_precompute", "radio_synchrotron", 0, 1, "radio", {}, ()),
-    ("radio_freefree", "radio", "radio_precompute", "radio_freefree", 0, 1, "radio", {}, ()),
-    ("radio_agn_jet", "radio", "radio_precompute", "radio_agn_jet", 0, 1, "radio", {}, ()),
-    ("xray_xrb_ax0", "xray", "xray_precompute", "xray_xrb", 0, 2, "xray", {}, ()),
-    ("xray_xrb_ax1", "xray", "xray_precompute", "xray_xrb", 1, 2, "xray", {}, ()),
-    ("xray_corona_ax0", "xray", "xray_precompute", "xray_corona", 0, 2, "xray", {}, ()),
-    ("xray_corona_ax1", "xray", "xray_precompute", "xray_corona", 1, 2, "xray", {}, ()),
-    ("xray_lopez24_ax0", "xray", "xray_precompute", "xray_corona_lopez24", 0, 2, "xray", {}, ()),
-    ("xray_lopez24_ax1", "xray", "xray_precompute", "xray_corona_lopez24", 1, 2, "xray", {}, ()),
     ("dust_mbb", "dust", "dust_analytic_precompute", "modified_blackbody", 0, 2, "radio", {}, ()),
     # casey2012 carries four axes since ``dust_lambda_0_um`` became a declared
     # parameter: (T, beta_ir, alpha_mir, lambda_0_um). Pin the first and the
@@ -309,6 +286,10 @@ _UNCOVERED: dict[str, str] = {
     "cloudy_precompute": "3 axes; needs the untracked CLOUDY MIST grid",
     "mappings_shock_precompute": "3 axes; no collapse test written",
     "dust_emission_precompute": "8 models with axes; no collapse test written",
+    # The legacy grid precompute was removed (#3648): the runtime consumes the
+    # term shape / band tables, which have no fixed-axis collapse of their own.
+    "radio_precompute": "no grid precompute any more; axes serve the term shape tables",
+    "xray_precompute": "no grid precompute any more; axes serve the term shape tables",
 }
 
 
