@@ -72,7 +72,7 @@ class TestCoronaSeesInclination:
                     "type": "composable",
                     "disc": {"type": "schartmann2005", "all_params": Fixed(DEFAULT)},
                     "agn_log_lbol": Fixed(11.5),
-                    "agn_cos_inc": Fixed(cos_inc),
+                    "agn_inc_deg": Fixed(float(np.degrees(np.arccos(cos_inc)))),
                     "all_params": Fixed(DEFAULT),
                 },
                 xray={"type": "yang20", "all_params": Fixed(DEFAULT)},

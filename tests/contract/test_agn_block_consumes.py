@@ -223,7 +223,7 @@ def test_cat3d_wind_family_top_level_wildcard_frees_exact_consumed_set():
         active = agn_active_param_set(cfg)
         assert active != ALL_AGN_PARAMS, f"{torus_type}: still falling back to the full superset"
         expected = (
-            AGN_SHARED_PARAMS | {"agn_cos_inc", "agn_theta_torus", "agn_torus_frac"} | axis_params
+            AGN_SHARED_PARAMS | {"agn_inc_deg", "agn_theta_torus", "agn_torus_frac"} | axis_params
         )
         assert active == expected, (
             f"{torus_type}: freed {sorted(active)}, expected {sorted(expected)}"
@@ -416,13 +416,14 @@ def test_unified_agn_type1_type2_masking(synthetic_ssp_wide):
                 "disc": {"type": "multicolor"},
                 # agn_theta_torus is the gray mask's own opening angle, read at
                 # the runner's torus stage; R34 gave it its torus owner, so the
-                # composable spelling nests it (agn_cos_inc stays shared -- the
+                # composable spelling nests it (agn_inc_deg stays shared -- the
                 # sightline is read by disc, torus and atten alike).
                 "torus": {"type": "simple", "agn_theta_torus": Fixed(45.0)},
                 "nlr": {"type": nlr_block},
                 "blr": {"type": blr_block},
                 "agn_log_lbol": Fixed(12.0),
-                "agn_cos_inc": Fixed(cos_inc),
+                # The public viewing angle; the sightline cos i the closed forms use is cos_inc.
+                "agn_inc_deg": Fixed(float(np.degrees(np.arccos(cos_inc)))),
                 "all_params": Fixed(DEFAULT),
             },
             redshift=Fixed(0.05),

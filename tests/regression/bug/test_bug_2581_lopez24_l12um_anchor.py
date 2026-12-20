@@ -53,7 +53,7 @@ def _agn(torus, disc, cos_inc_deg):
         "torus": {"type": torus, "agn_torus_frac": Fixed(1.0), "all_params": Fixed(DEFAULT)},
         "atten": {"type": "none"},
         "agn_log_lbol": Fixed(12.0),
-        "agn_cos_inc": Fixed(float(np.cos(np.radians(cos_inc_deg)))),
+        "agn_inc_deg": Fixed(float(cos_inc_deg)),
         "all_params": Fixed(DEFAULT),
     }
 

@@ -8532,6 +8532,15 @@ def _check_dict_keys(
                 f"{group}={{{sub!r}: {{{key!r}: ...}}}}."
                 f"{cigale_spelling_hint(str(key))}"
             )
+        # A retired parameter, in its short or full spelling, says what replaced it.
+        from tengri.parameters.translate import _RETIRED_PARAM_HINTS
+
+        for retired in (str(key), f"{group.split('.')[0].split('_')[0]}_{key}"):
+            if retired in _RETIRED_PARAM_HINTS:
+                raise ValueError(
+                    f"Unknown key {key!r} in group {group!r}: {retired!r} is "
+                    f"{_RETIRED_PARAM_HINTS[retired]}"
+                )
         # Check if the unknown key is a citation key
         from tengri.citations.resolve import citation_key_hint
 

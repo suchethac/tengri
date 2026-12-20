@@ -137,6 +137,7 @@ from tengri.observation.eline_marginalization import (
 )
 from tengri.observation.linear_marginal import marginalize_linear_nuisance
 from tengri.parameters.priors import Gaussian, Uniform
+from tengri.parameters.resolve import merge_fixed_internal
 from tengri.utils.batching import GALAXY_CHUNK_SIZE
 
 _REDSHIFT = "redshift"
@@ -396,7 +397,7 @@ def _marginal_lines_loglik(
     The normalization constant is dropped, as in the per-galaxy line marginal.
     """
     model0 = out["spec_fnu"]
-    full = {**dict(model.spec.get_fixed_values()), **params}
+    full = merge_fixed_internal(model.spec, params)
     g_eff = batched_eline_design(model, spec, line_set, obs, full)
     line_cols = jnp.sum(jnp.abs(g_eff), axis=0) > 0
     scatter = obs.sigma if chol is None else chol.data[0]
