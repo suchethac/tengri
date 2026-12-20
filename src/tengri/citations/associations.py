@@ -35,8 +35,9 @@ CORE_CITATIONS: list[str] = ["tengri", "jax", "dsps"]
 #: in the two hand-written name→key maps and neither ``collect_citations`` nor
 #: ``print_components_bibtex`` cited ``delayed`` at all. Each entry below was
 #: checked against ``references.bib`` on volume and page, not on author+year:
-#: a fuzzy match wanted to send ``conroy2010`` (ApJ 708, 58) to ``Conroy_2010a``
-#: (ApJ 712, 833), which is a different paper, so that one is deliberately absent.
+#: a fuzzy match once wanted to send a Conroy+2010 key to ``Conroy_2010a``
+#: (ApJ 712, 833), a different paper; ``conroy2010`` is Conroy, Schiminovich &
+#: Blanton 2010 (ApJ 718, 184), registered in DUST_LAW_CITATIONS.
 SFH_CITATIONS: dict[str, list[str]] = {
     "dpl": ["bagpipes"],
     # Boquien+2019 (A&A 622, A103) for the CIGALE form, Carnall+2018
@@ -73,9 +74,11 @@ RADIO_MODEL_CITATIONS: dict[str, list[str]] = {
 # and DustConfig.model values.
 DUST_LAW_CITATIONS: dict[str, list[str]] = {
     "calzetti": ["calzetti2000"],
+    "conroy2010": ["conroy2010"],
     "power_law": [],
     "kriek_conroy": ["kriek_conroy2013"],
-    "smc": ["gordon2003_smc"],
+    "smc": ["pei1992"],
+    "lmc": ["pei1992"],
     "gordon23": ["gordon2023_g23"],
     "cardelli": ["cardelli1989"],
     "mw": ["cardelli1989"],

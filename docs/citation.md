@@ -252,6 +252,8 @@ the forward model, and listed oldest first within each group.
   [doi:10.1086/316293](https://doi.org/10.1086/316293).
 - SMC, LMC, and MW extinction curves. Gordon et al. (2003),
   [arXiv:astro-ph/0305257](https://arxiv.org/abs/astro-ph/0305257).
+- SMC Bar and LMC extinction curves. Pei (1992),
+  [doi:10.1086/171637](https://doi.org/10.1086/171637).
 - Milky Way extinction curve from the far ultraviolet to the mid-infrared, tengri's `gordon23` law (R(V) = 3.1). Gordon et al. (2023),
   [doi:10.3847/1538-4357/accb59](https://doi.org/10.3847/1538-4357/accb59).
 - Four-coefficient analytical extinction curve, tengri's `li08` law. Li et
@@ -264,6 +266,10 @@ the forward model, and listed oldest first within each group.
   [arXiv:1504.02782](https://arxiv.org/abs/1504.02782).
 - Modified-Calzetti attenuation with variable slope, the DSPS default.
   Salim et al. (2018), [arXiv:1804.05850](https://arxiv.org/abs/1804.05850).
+- CCM89 attenuation with a scalable 2175 A bump, tengri's `conroy2010` law.
+  Conroy, Schiminovich & Blanton (2010),
+  [arXiv:1003.2202](https://arxiv.org/abs/1003.2202),
+  [doi:10.1088/0004-637X/718/1/184](https://doi.org/10.1088/0004-637X/718/1/184).
 - Redshift-dependent median attenuation curves from MUFASA radiative
   transfer, tengri's `narayanan_z` law. Narayanan et al. (2018),
   [arXiv:1805.06905](https://arxiv.org/abs/1805.06905).
@@ -350,6 +356,10 @@ the forward model, and listed oldest first within each group.
   Hagen & Done (2023), [arXiv:2304.01253](https://arxiv.org/abs/2304.01253).
 - GRAHSP: composable AGN and host SED model. Buchner et al. (2024),
   [arXiv:2405.19297](https://arxiv.org/abs/2405.19297).
+- AGN accretion-mode disc blend and X-ray corona for low-luminosity AGN
+  (CIGALE ``skirtor2016`` / ``lopez24``). López (2024),
+  [arXiv:2404.16938](https://arxiv.org/abs/2404.16938),
+  [doi:10.1051/0004-6361/202450510](https://doi.org/10.1051/0004-6361/202450510).
 - CAT3D-Wind clumpy-disc-plus-polar-wind torus model. Hönig & Kishimoto
   (2017), [doi:10.3847/2041-8213/aa6838](https://doi.org/10.3847/2041-8213/aa6838).
 - Type-1 quasar SED template. Richards et al. (2006),
