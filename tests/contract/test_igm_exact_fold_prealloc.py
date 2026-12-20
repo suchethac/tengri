@@ -54,3 +54,23 @@ def test_preallocated_table_matches_stack_reference(ssp_data_fsps, monkeypatch):
     for name, reference in zip(exact_fold.SubbandFold._fields, expected):
         np.testing.assert_array_equal(getattr(actual, name), reference)
     _subband_cache.clear_memo()
+
+
+def test_empty_z_grid_raises_and_caches_nothing(ssp_data_fsps, monkeypatch, tmp_path):
+    monkeypatch.delenv("TENGRI_DISABLE_PRECOMP_CACHE", raising=False)
+    monkeypatch.setenv("TENGRI_PRECOMP_CACHE_DIR", str(tmp_path))
+    _subband_cache.clear_memo()
+    phot = tengri.Photometry.from_names(["galex_fuv", "sdss_z"])
+    filters = tuple(zip(phot.filter_waves, phot.filter_trans, strict=False))
+    bands = BandSpec(
+        filters=([fw for fw, _ in filters], [ft for _, ft in filters]),
+        convention=FilterConvention.BESSELL,
+        n_subbands=3,
+        lyc_gate=False,
+    )
+    empty = np.zeros(0, dtype=np.float64)
+    with pytest.raises(ValueError, match="z_grid is empty"):
+        exact_fold.subband_fold_table(ssp_data_fsps, bands, empty, igm_model="inoue")
+    key = _subband_cache.exact_fold_key(ssp_data_fsps, bands, empty, igm_model="inoue")
+    assert _subband_cache.memo_get(key) is None
+    assert list(tmp_path.iterdir()) == []

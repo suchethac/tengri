@@ -305,6 +305,8 @@ def subband_fold_table(ssp_data, bands, z_grid, *, igm_model) -> SubbandFold:
     from tengri.components.igm import _subband_cache
 
     z_grid = np.asarray(z_grid, dtype=np.float64)
+    if z_grid.size == 0:
+        raise ValueError("subband_fold_table: z_grid is empty, so there is no table to build")
     filters = list(zip(*bands.filters, strict=True))
     key = _subband_cache.exact_fold_key(ssp_data, bands, z_grid, igm_model=igm_model)
     cached = _subband_cache.memo_get(key)
