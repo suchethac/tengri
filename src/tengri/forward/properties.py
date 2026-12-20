@@ -199,13 +199,16 @@ def register_properties(component_name: str, props: dict[str, Property]) -> None
         PROPERTY_REGISTRY[name].append(entry)
 
 
-#: Dust mass is published by the Astrodust+PAH backend from its own source
-#: tables (``log10 M = log10 L_IR - log10 P0 - lgU``, P0 from the file's
-#: per-H tables). Registered at module load, the same house way radio and
-#: X-ray register theirs. It lives here, not in ``_component_base``: that module
-#: is imported early (parameters.groups -> components.dust), and importing this
-#: module from there cycles through forward.component_factory -> agn.component
-#: -> agn.reddening while ``tengri.components`` is still initializing.
+#: Dust mass is published by the dust-emission backends that carry a mass
+#: scale from their own source tables
+#: (``log10 M = log10 L_IR - log10 P0 - log10(U)``: astrodust from the file's
+#: per-H tables; Draine & Li 2007/2014 from ``_dl07_mass_scale`` /
+#: ``_dl14_mass_scale``, P0 interpolated in q_PAH). Registered at module load,
+#: the same house way radio and X-ray register theirs. It lives here, not in
+#: ``_component_base``: that module is imported early
+#: (parameters.groups -> components.dust), and importing this module from there
+#: cycles through forward.component_factory -> agn.component -> agn.reddening
+#: while ``tengri.components`` is still initializing.
 register_properties(
     "dust_emission",
     {
@@ -214,7 +217,8 @@ register_properties(
             group="sed",
             doc=(
                 "log10 dust mass [dex re Msun] from the model's own tables; "
-                "astrodust only, other dust models raise."
+                "astrodust, draine_li2007 and draine_li2014 publish one, "
+                "other dust models raise."
             ),
             fn=_log_dust_mass_fn,
         )
