@@ -177,7 +177,7 @@ class TestPolarDustCoveringFactor:
             law="smc",
         )
         idx_w = jnp.argsort(_WAVE)
-        l_absorbed_raw = jnp.trapezoid(l_absorbed_per_bin[idx_w], _WAVE[idx_w])
+        l_absorbed_raw = loglog_integral(_WAVE[idx_w], l_absorbed_per_bin[idx_w])
         cone_absorbed = polar_cone_covering_fraction(oa) * l_absorbed_raw
 
         assert float(cone_absorbed) != 0.0, (
@@ -286,7 +286,7 @@ class TestPolarDustCoveringFactorFaceOnReference:
             self._L_LAMBDA_DISC, _WAVE, cos_inc=1.0, opening_angle_deg=oa, ebv=self._EBV
         )
         idx = jnp.argsort(_WAVE)
-        absorbed = jnp.trapezoid(absorbed_per_bin[idx], _WAVE[idx])
+        absorbed = loglog_integral(_WAVE[idx], absorbed_per_bin[idx])
         cone_absorbed = polar_cone_covering_factor(oa, reference="face_on") * absorbed
         assert float(cone_absorbed) != 0.0
         rel = abs(_integrate_lnu_bolometric(reemitted) - float(cone_absorbed)) / float(
@@ -566,7 +566,7 @@ class TestPolarReemissionFollowsTheDiscsActualFrame:
             ebv=_JOINT_BASE["agn_polar_ebv"],
             law="smc",
         )
-        absorbed_over_power = float(jnp.trapezoid(absorbed_per_bin[idx], ref_wave[idx]))
+        absorbed_over_power = float(loglog_integral(ref_wave[idx], absorbed_per_bin[idx]))
         expected = (
             float(polar_cone_covering_factor(_JOINT_BASE["agn_polar_oa"], reference="face_on"))
             * absorbed_over_power
