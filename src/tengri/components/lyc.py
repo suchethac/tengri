@@ -461,10 +461,6 @@ def log10_lyc_luminosity(
     the log10(peak) added back, so the gradient is that of the unfactored
     integral; linear in ``lnu`` for fixed ``wave``/``edge_aa``.
 
-    :func:`tengri.forward.energy_balance.bolometric_lyc_log10` is a thin
-    wrapper around this function (``axis=-1``, no mass scaling) that also
-    reports the integral's sign, for callers combining it with another
-    signed term via :func:`tengri.utils.scale.log10_add`.
     """
     lnu = jnp.asarray(lnu)
     wave = jnp.asarray(wave)
@@ -814,7 +810,7 @@ def log10_age_sum_lyc(log_L_lyc_age, weights=None):
     ndarray, shape ()
         log10 of the weighted sum [erg/s]. ``-inf`` if every (weighted) entry
         has no ionizing luminosity, following the sentinel contract of
-        :func:`edge_trapezoid` and :func:`bolometric_lyc_log10`. ``+inf`` if
+        :func:`edge_trapezoid`. ``+inf`` if
         any entry of ``log_L_lyc_age`` is corrupt (non-finite), even one with
         zero weight -- a corrupt age can never read back as "contributed
         nothing" (the #1527 failure class :func:`log10_magnitude` exists to

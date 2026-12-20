@@ -75,7 +75,7 @@ from tengri._cache_keys import baked, frozen_dataclass_key
 from tengri._deprecated import UNSET, resolve_renamed_flag
 from tengri.components.stellar.component import SFHBeyondOldestTemplateWarning
 from tengri.components.stellar.sfh.registry import compute_field_gp, resolve_sfh
-from tengri.components.stellar.sps.dsps_wrapper import csp_age_dt, with_flux
+from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tengri.config.exceptions import (
     AdvisoryWarning,
     AlphaFeUnconstrainedWarning,
@@ -107,7 +107,6 @@ from tengri.forward.precompute.band_table import (
 from tengri.forward.sed_model_types import (
     MockData,
     PriorPredictive,
-    SEDModelState,
 )
 from tengri.forward.ssp_guard import check_ssp_flux_not_splat
 from tengri.inference._backend_registry import DEFAULT_METHOD
@@ -350,7 +349,6 @@ __all__ = [
     "MockData",
     "PriorPredictive",
     "SEDModel",
-    "SEDModelState",
     "SpectrumPrecomp",
     "WavePrecomp",
 ]
@@ -4122,55 +4120,6 @@ class SEDModel(_ModelRuntime):
         # via ``approx=WavePrecomp()`` / ``approx=SpectrumPrecomp()``.
         self._warm_grid_caches()
 
-        # ── Frozen runtime bundle for kernel layer (built BEFORE kernels) ──
-        self._state = SEDModelState(
-            spec=self.spec,
-            ssp_data=self.ssp_data,
-            filter_waves=self.filter_waves,
-            filter_trans=self.filter_trans,
-            rest_wavelength=self._rest_wavelength,
-            log_age_grid=self.log_age_grid,
-            age_yr=self.age_yr,
-            d_log_age=self.d_log_age,
-            n_grid=self._n_grid,
-            ssp_log_ages_yr=self.ssp_log_ages_yr,
-            ssp_ages_yr=self.ssp_ages_yr,
-            csp_matrix=self._csp_matrix,
-            csp_age_dt=self._csp_age_dt,
-            csp_integration=self._csp_integration,
-            forward_dtype=self._forward_dtype,
-            met_interp=self._met_interp,
-            met_mode=self._met_mode,
-            lgmet_scatter=self._lgmet_scatter,
-            sfh_fn=self._sfh_fn,
-            sfh_internal_names=self._sfh_internal_names,
-            uses_stochastic_sfh=self._uses_stochastic_sfh,
-            gp_kernel=self._gp_kernel,
-            dust_model=self._dust_model,
-            dust_law_bc=self._dust_law_bc,
-            dust_law_diff=self._dust_law_diff,
-            dust_law_bc_fn=self._dust_law_bc_fn,
-            dust_law_diff_fn=self._dust_law_diff_fn,
-            dust_emission_model=self._dust_emission_model,
-            nebular_backend=self._nebular_backend,
-            agn_model=self._agn_model,
-            agn_config=getattr(self, "_agn_config", None),
-            agn_luminosity_mode=self._agn_luminosity_mode,
-            uses_igm=self._uses_igm,
-            uses_radio=self._uses_radio,
-            uses_xray=self._uses_xray,
-            radio_sfr_mode=getattr(self, "_radio_sfr_mode", None),
-            radio_agn_model=getattr(self, "_radio_agn_model", None),
-            radio_include_freefree=getattr(self, "_radio_include_freefree", None),
-            radio_ir_window=getattr(self, "_radio_ir_window", None),
-            radio_sf_nu_ref=getattr(self, "_radio_sf_nu_ref", None),
-            radio_agn_loudness_ref=getattr(self, "_radio_agn_loudness_ref", None),
-            z_fixed=self._z_fixed,
-            dl_cm_fixed=self._dl_cm_fixed,
-            param_map=self._param_map,
-            igm_fn=self._igm_fn,
-        )
-
         # Structural component configs, unconditionally at construction (#2163).
         # Deliberately NOT read off ``_cached_component_chain``: that cache is
         # only populated here-and-now when approx=WavePrecomp()/SpectrumPrecomp()
@@ -4800,17 +4749,6 @@ class SEDModel(_ModelRuntime):
                 stacklevel=3,
             )
         self._csp_integration = csp_integration
-        if csp_integration == "log_interp":
-            from tengri.components.stellar.sps.dsps_wrapper import csp_log_interp_matrix
-
-            self._csp_matrix = jnp.array(csp_log_interp_matrix(self.ssp_ages_yr))
-            self._csp_age_dt = None
-        elif csp_integration in ("dsps_native", "dsps_met_table"):
-            self._csp_age_dt = None
-            self._csp_matrix = None
-        else:
-            self._csp_age_dt = csp_age_dt(self.ssp_ages_yr, csp_integration)
-            self._csp_matrix = None
 
         # Honor the user-set ``n_grid`` for every SFH type, not just
         # stochastic. ``spec.n_grid`` defaults to 256, so the parametric default
@@ -15172,24 +15110,6 @@ class SEDModel(_ModelRuntime):
         >>> # Default SSP range, e.g. 91.2 to 160000 Å
         """
         return self._rest_wavelength
-
-    @staticmethod
-    def _t_universe_gyr(z):
-        """Age of the universe at redshift z in Gyr.
-
-        Thin wrapper around age_at_z.
-
-        Parameters
-        ----------
-        z : float or jnp.ndarray
-            Redshift.
-
-        Returns
-        -------
-        float
-            Age of universe in Gyr.
-        """
-        return age_at_z(z)
 
     def _method_recommendation(self) -> tuple[str, str]:
         """Return (method_name, reason) for the recommended inference method."""
