@@ -6716,8 +6716,9 @@ class SEDModel(_ModelRuntime):
 
         The spectrum channel is point-sampled (``resample="point"``, or
         ``"auto"`` resolving to point) and the narrowest rendered emission
-        line's effective sigma -- line width, instrument kernel and stellar
-        velocity dispersion added in quadrature -- is below one pixel width.
+        line's effective sigma -- line width and instrument kernel added in
+        quadrature; the stellar ``sigma_v_kms`` does not broaden emission lines -- is
+        below one pixel width.
         The sampled line flux is then wrong by up to about 1.2 % (#3693); the
         message names :class:`~tengri.observation.spectroscopy.Spectroscopy`
         with ``resample='conserving'`` as the flux-conserving option.
@@ -6748,7 +6749,6 @@ class SEDModel(_ModelRuntime):
                 return  # the model renders no lines with a width parameter
             dist = self.spec.get_distribution("eline_sigma_kms")
             sigma_line = float(dist.value) if dist.is_fixed else float(dist.lo)
-            sigma_v = self._prior_lower_bound("sigma_v_kms", 0.0)
             if spectroscopy.has_resolution_matrix:
                 # A banded resolution matrix replaces the Gaussian instrument kernel;
                 # it carries no single R to turn into a sigma here.
@@ -6771,7 +6771,7 @@ class SEDModel(_ModelRuntime):
         except (AttributeError, KeyError):
             return
         msg = point_resampling_alias_warning(
-            pixel_width_kms, sigma_line, sigma_instrument_kms=sigma_instrument, sigma_v_kms=sigma_v
+            pixel_width_kms, sigma_line, sigma_instrument_kms=sigma_instrument
         )
         if msg is not None:
             warnings.warn(msg, AdvisoryWarning, stacklevel=2)

@@ -28,13 +28,12 @@ def point_resampling_alias_warning(
     pixel_width_kms: float,
     sigma_line_kms: float,
     sigma_instrument_kms: float,
-    sigma_v_kms: float = 0.0,
 ) -> str | None:
     """Return a warning when point resampling aliases the narrowest line, else None.
 
     The narrowest rendered emission line is unresolved by the pixel when its
-    effective sigma -- line width, instrument kernel and stellar velocity
-    dispersion added in quadrature -- is below one pixel width. In that case
+    effective sigma -- line width and instrument kernel added in quadrature
+    -- is below one pixel width. In that case
     point sampling (interpolation at pixel centers) mis-measures the line flux
     by up to about 1.2 %; the flux-conserving option integrates the model over
     each pixel instead.
@@ -50,9 +49,6 @@ def point_resampling_alias_warning(
         Instrument Gaussian sigma [km/s], ``c / (2.3548 * R)`` using the
         largest resolving power (the narrowest kernel). Zero when no instrument
         kernel applies (for example a banded ``resolution_matrix``).
-    sigma_v_kms : float, optional
-        Lower bound of the stellar ``sigma_v_kms`` [km/s]; zero when the model
-        has no such parameter.
 
     Returns
     -------
@@ -63,6 +59,10 @@ def point_resampling_alias_warning(
 
     Notes
     -----
+    The stellar ``sigma_v_kms`` is not part of the width: emission lines take the
+    instrument-only kernel in the spectrum split (the rule #4167 relies on), so adding
+    it would overstate the width and could hide a warning that should fire.
+
     Pure and host-side: only NumPy/scalar arithmetic, no JAX tracers, safe to
     call with static build-time values. Never invoked inside a JIT trace.
 
@@ -77,9 +77,7 @@ def point_resampling_alias_warning(
                the fix names ``resample='conserving'`` and quotes the ~1.2 %
                flux-error scale.
     """
-    sigma_eff = math.sqrt(
-        float(sigma_line_kms) ** 2 + float(sigma_instrument_kms) ** 2 + float(sigma_v_kms) ** 2
-    )
+    sigma_eff = math.hypot(float(sigma_line_kms), float(sigma_instrument_kms))
     if sigma_eff >= float(pixel_width_kms):
         return None
     sig = sigma_eff
