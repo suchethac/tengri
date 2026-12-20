@@ -119,17 +119,15 @@ def test_line_ratios_with_cii_warn(cue_model, params):
     assert "CII_158" in str(hits[0].message)
 
 
-def test_returned_fluxes_equal_those_with_the_warning_switched_off(cue_model, params, monkeypatch):
+def test_returned_fluxes_equal_those_with_the_warning_filtered_out(cue_model, params):
     targets = np.array([_cue_catalog_wave("CII_158", cue_model), _HALPHA_AA])
     warned, hits = _recorded(
         lambda: cue_model.predict_line_fluxes(params, target_wavelengths=targets)
     )
     assert len(hits) == 1
-    monkeypatch.setattr(cue_model, "_has_pdr_lines", True, raising=False)
-    quiet, hits = _recorded(
-        lambda: cue_model.predict_line_fluxes(params, target_wavelengths=targets)
-    )
-    assert hits == []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", PDRLineWarning)
+        quiet = cue_model.predict_line_fluxes(params, target_wavelengths=targets)
     assert np.all(np.isfinite(np.asarray(warned)))
     np.testing.assert_array_equal(np.asarray(warned), np.asarray(quiet))
 
@@ -363,3 +361,11 @@ def test_lines_declared_by_name_warn_at_build(cue_model, synthetic_ssp_wide):
     )
     assert len(hits) == 1
     assert "CII_158" in str(hits[0].message)
+
+
+def test_a_model_attribute_does_not_switch_the_warning_off(cue_model, params, monkeypatch):
+    """The ``_has_pdr_lines`` escape hatch was deleted (Refs #3547): no backend set it."""
+    targets = np.array([_cue_catalog_wave("CII_158", cue_model), _HALPHA_AA])
+    monkeypatch.setattr(cue_model, "_has_pdr_lines", True, raising=False)
+    _, hits = _recorded(lambda: cue_model.predict_line_fluxes(params, target_wavelengths=targets))
+    assert len(hits) == 1

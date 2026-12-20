@@ -623,8 +623,8 @@ class PDRLineWarning(AdvisoryWarning):
     145 um, [C I] 370 um and 609 um, and [Si II] 35 um also come from neutral gas
     behind the ionization front, so the predicted value is a lower limit on the
     observed flux. The line wavelengths are listed in
-    ``tengri.observation.line_list.PDR_SENSITIVE_LINES``. A backend that models
-    PDR emission sets ``_has_pdr_lines = True`` and does not warn.
+    ``tengri.observation.line_list.PDR_SENSITIVE_LINES``. No shipped backend models
+    PDR emission, so the warning is not switchable per model.
     """
 
 

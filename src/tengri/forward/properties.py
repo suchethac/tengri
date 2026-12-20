@@ -719,9 +719,8 @@ def warn_if_lines_lack_pdr(model, wavelengths, announced=frozenset()) -> None:
     as a lower limit on the observed flux (:class:`~tengri.config.exceptions.PDRLineWarning`).
     Nothing is returned and no value changes.
 
-    Returns without a warning when ``wavelengths`` is ``None`` or traced, when the model
-    has no line-publishing backend, or when the model sets ``_has_pdr_lines`` (a backend
-    that does model PDR emission). Reads no traced value, so it is safe under ``jax.jit``.
+    Returns without a warning when ``wavelengths`` is ``None`` or traced, or when the model
+    has no line-publishing backend. Reads no traced value, so it is safe under ``jax.jit``.
     """
     import warnings
 
@@ -729,8 +728,6 @@ def warn_if_lines_lack_pdr(model, wavelengths, announced=frozenset()) -> None:
 
     backend = getattr(model, "_nebular_backend", None)
     if backend is None or not hasattr(backend, "predict_nebular_line_luminosities"):
-        return
-    if getattr(model, "_has_pdr_lines", False):
         return
     names = [name for name in pdr_lines_in(wavelengths) if name not in announced]
     if not names:
