@@ -33,7 +33,7 @@ H2_K_RATIO = np.array(
 #: natural-log units, 1.8e-8 in log10.
 _SERIES_BELOW = 1e-3
 
-_GEOMETRIES = ("screen", "mixed")
+GEOMETRIES = ("screen", "mixed")
 
 
 def silicate_log_transmission(tau_si, k_ratio, geometry: str):
@@ -85,10 +85,10 @@ def silicate_log_transmission(tau_si, k_ratio, geometry: str):
        Extinction Relationship," ApJ, 950, 86 (2023).
        https://doi.org/10.3847/1538-4357/accb59
     """
-    if geometry not in _GEOMETRIES:
+    if geometry not in GEOMETRIES:
         raise ConfigError(
             f"Unknown silicate geometry {geometry!r}. Valid geometries: "
-            + ", ".join(repr(g) for g in _GEOMETRIES)
+            + ", ".join(repr(g) for g in GEOMETRIES)
             + "."
         )
     t = jnp.asarray(k_ratio) * jnp.asarray(tau_si)

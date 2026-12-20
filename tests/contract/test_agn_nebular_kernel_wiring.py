@@ -14,36 +14,59 @@ class TestAGNNebularConfigFlags:
     """Test that AGN-nebular config flags work correctly."""
 
     def test_agn_config_creation(self):
-        """Test that AGNConfig can be created with new flags."""
+        """Test that AGNConfig() carries the six remaining field defaults."""
         from tengri.config import AGNConfig
 
-        # Default: all off
-        cfg_default = AGNConfig()
-        assert cfg_default.agn_blr_enabled is False
-        assert cfg_default.agn_nlr_gaussian_enabled is False
-        assert cfg_default.agn_nlr_backend is None
+        cfg = AGNConfig()
+        assert cfg.disc == "multicolor"
+        assert cfg.torus == "skirtor"
+        assert cfg.nlr == "analytic"
+        assert cfg.blr is True
+        assert cfg.polar_dust is False
+        assert cfg.fe2 is False
 
-        # Enable BLR
-        cfg_blr = AGNConfig(agn_blr_enabled=True)
-        assert cfg_blr.agn_blr_enabled is True
-        assert cfg_blr.agn_nlr_gaussian_enabled is False
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            ("agn_blr_enabled", True),
+            ("agn_blr_enabled", False),
+            ("agn_blr_enabled", None),
+            ("agn_nlr_gaussian_enabled", True),
+            ("agn_nlr_gaussian_enabled", False),
+            ("agn_nlr_gaussian_enabled", None),
+            ("agn_nlr_backend", "feltre"),
+            ("agn_nlr_backend", False),
+            ("agn_nlr_backend", None),
+        ],
+    )
+    def test_removed_flags_raise_type_error(self, name, value):
+        """Removed AGNConfig keywords raise TypeError naming the replacement grammar."""
+        from tengri.config import AGNConfig
 
-        # Enable NLR
-        cfg_nlr = AGNConfig(agn_nlr_gaussian_enabled=True)
-        assert cfg_nlr.agn_nlr_gaussian_enabled is True
-        assert cfg_nlr.agn_blr_enabled is False
+        with pytest.raises(TypeError) as excinfo:
+            AGNConfig(**{name: value})
+        message = str(excinfo.value)
+        assert name in message
+        assert "agn={" in message
 
-        # Enable Feltre
-        cfg_feltre = AGNConfig(agn_nlr_backend="feltre")
-        assert cfg_feltre.agn_nlr_backend == "feltre"
+    def test_removed_names_are_not_fields(self):
+        """The removed names are not dataclass fields of AGNConfig."""
+        import dataclasses
+
+        from tengri.config import AGNConfig
+
+        field_names = {f.name for f in dataclasses.fields(AGNConfig)}
+        assert "agn_blr_enabled" not in field_names
+        assert "agn_nlr_gaussian_enabled" not in field_names
+        assert "agn_nlr_backend" not in field_names
 
     def test_agn_config_validation(self):
         """Test AGNConfig validation."""
         from tengri.config import AGNConfig
 
-        # Invalid backend should raise
-        with pytest.raises(ValueError, match="agn_nlr_backend"):
-            AGNConfig(agn_nlr_backend="invalid_backend")
+        # Invalid nlr choice should raise
+        with pytest.raises(ValueError, match=r"AGNConfig\.nlr"):
+            AGNConfig(nlr="bogus")
 
     def test_free_params_exist(self):
         """Test that new free parameters are registered."""
@@ -64,7 +87,7 @@ class TestAGNNebularConfigFlags:
         spec = Parameters(redshift=0.1)
 
         # Should not raise when passing agn_config
-        cfg = AGNConfig(agn_blr_enabled=True)
+        cfg = AGNConfig()
         # Just test the signature is accepted; skip full model build.
         # FileNotFoundError/AttributeError are expected from missing data; a
         # TypeError about an unexpected agn_config kwarg is a real failure.

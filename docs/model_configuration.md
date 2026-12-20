@@ -569,6 +569,32 @@ xray={'type': 'simple', 'log_nh': Fixed(21.0)}  # Hydrogen column density, log10
 - X-ray can be free or fixed like any component.
 
 
+### Molecular gas: `molecular`
+
+**Structural keys:**
+- `'type'`: Not a top-level selector here: a flat `molecular={'type': ...}` raises and shows the sub-block form below.
+- `'all_params'`: Wildcard: sets every parameter of every tracer block to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'`.
+- `'h2'`: H2 pure rotational lines S(0) to S(7) (ADR-0025), a sub-block with its own keys:
+  - `'type'`: `'powerlaw'` (warm gas with dN/dT proportional to T^-n) or `'none'` (off).
+  - `'t_low'`, `'t_eq'`, `'t_high'`: lower limit, ortho-to-para break and upper limit of the temperature distribution [K]; defaults 100, 1000, 2000.
+  - `'geometry'`: silicate dust geometry of the lines' own screen, `'screen'` (default) or `'mixed'`.
+  - `'rates'`: H2-H2 collision rates, `'wan2018'` (default) or `'flower_roueff1998'`.
+  - `'all_params'`: Wildcard over the `mol_h2_` parameters, as in every group.
+
+**Minimal example:**
+```python
+molecular={'h2': {'type': 'powerlaw'}}
+molecular={'h2': {'type': 'powerlaw', 'tau_si': Fixed(0.0), 'rates': 'flower_roueff1998'}}
+```
+
+**Gotchas:**
+- The parameters (`mol_h2_log_mass`, `slope`, `log_density`, `log_h_ratio`, `opr_frac`, `tau_si`) are **free by default** once the block is on.
+- A flat `molecular={'type': 'powerlaw'}` raises and shows the sub-block form.
+- The lines sit behind their own silicate screen; the stellar dust screen never touches them.
+- The exact path and `WavePrecomp` (photometry) carry the lines; `SpectrumPrecomp` and `FeaturePrecomp` refuse a model with the group, and `Fitter(approx='auto')` takes the exact path.
+- See the molecular model reference for the physics.
+
+
 ### AGN: `agn`
 
 **Structural keys:**

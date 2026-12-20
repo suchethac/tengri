@@ -591,7 +591,7 @@ def _additive_component_names(model) -> tuple[str, ...]:
 #: mass-independent offset physically plausible. Used only to phrase the
 #: refusal message: naming "an AGN continuum" on a model with no AGN sends the
 #: reader hunting for a contaminant they do not have.
-_ADDITIVE_COMPONENT_NAMES = frozenset({"agn", "radio", "xray", "shock"})
+_ADDITIVE_COMPONENT_NAMES = frozenset({"agn", "radio", "xray", "shock", "molecular"})
 
 #: How :func:`_linearity_refusal_reason` spells each of those in prose. "an AGN
 #: continuum" is the established wording (#2359) and several tests read it, so

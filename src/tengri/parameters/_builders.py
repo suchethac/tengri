@@ -54,6 +54,7 @@ _LAZY_DECL_SOURCES: dict[str, tuple[str, str]] = {
     "_AGN_PARAMS": ("tengri.components.agn._params", "PARAMS"),
     "_NEBULAR_PARAMS": ("tengri.components.nebular._params", "PARAMS"),
     "_DUST_EMISSION_PARAMS": ("tengri.components.dust._params", "PARAMS"),
+    "_MOLECULAR_PARAMS": ("tengri.components.molecular._params", "PARAMS"),
     # PR4: dust attenuation + single-component dust + IGM patchy + DLA
     "_DUST_EXTRA_PARAMS": ("tengri.components.dust._params", "ATTENUATION_PARAMS"),
     "_SINGLE_COMPONENT_DUST_PARAMS": (
@@ -171,6 +172,13 @@ SETTINGS_KEYS = frozenset(
         "xray",
         # Shock emission
         "shock",
+        # H2 component settings
+        "molecular_h2",
+        "h2_t_low",
+        "h2_t_eq",
+        "h2_t_high",
+        "h2_geometry",
+        "h2_rates",
         # Metallicity mode (registry-based, replaces evolving_metallicity/chem_evol)
         "met_mode",
         # Older boolean flags (resolved to met_mode internally)
@@ -199,6 +207,7 @@ def _build_param_registry(
     dust_law_neb=None,
     dust_parameterization="tau_bc_diff",
     dust_emission=None,
+    molecular_h2=False,
     agn_model=None,
     radio=False,
     xray=False,
@@ -374,6 +383,13 @@ def _build_param_registry(
     if dust_emission:
         dust_emission_bucket = _resolve_lazy_bucket("_DUST_EMISSION_PARAMS")
         for pname, (desc, check, err, default) in dust_emission_bucket.items():
+            registry[pname] = (desc, check, err)
+            defaults[pname] = default
+
+    # Molecular params (only when molecular H2 is enabled).
+    if molecular_h2:
+        molecular_bucket = _resolve_lazy_bucket("_MOLECULAR_PARAMS")
+        for pname, (desc, check, err, default) in molecular_bucket.items():
             registry[pname] = (desc, check, err)
             defaults[pname] = default
 

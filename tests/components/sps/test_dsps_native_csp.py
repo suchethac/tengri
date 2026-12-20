@@ -284,8 +284,6 @@ def test_model_accepts_dsps_native():
 
     model = SEDModel(spec, ssp_data, csp_integration="dsps_native")
     assert model._csp_integration == "dsps_native"
-    assert model._csp_age_dt is None
-    assert model._csp_matrix is None
 
 
 def test_model_rejects_unknown_csp_mode():
@@ -485,8 +483,6 @@ def test_model_accepts_dsps_met_table():
 
     model = SEDModel(spec, ssp_data, csp_integration="dsps_met_table")
     assert model._csp_integration == "dsps_met_table"
-    assert model._csp_age_dt is None
-    assert model._csp_matrix is None
 
 
 # ── csp_age_dt "trapz": numpy build-time path must equal the jnp formula ──

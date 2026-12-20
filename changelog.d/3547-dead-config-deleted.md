@@ -1,0 +1,2 @@
+Breaking
+- **Dead config fields deleted; setting one raises `TypeError` naming the replacement (Refs #3547).** `AGNConfig.agn_blr_enabled`, `agn_nlr_gaussian_enabled` and `agn_nlr_backend` never reached the SED: select the BLR and NLR with `agn={'blr': {'type': ...}}` and `agn={'nlr': {'type': ...}}` (including `'feltre'`). `StellarSEDComponentConfig.sps_backend` (a deprecation warning until now), `use_alpha_grid` and `met_n_bins` were inert: use `age_kernel`, `alpha_fe_evolving` and `met_bin_edges_log_yr`. No alias.

@@ -18,6 +18,7 @@ metallicity
 sfh
 dust
 nebular
+molecular
 agn
 xray_radio
 igm

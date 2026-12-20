@@ -131,6 +131,7 @@ def _build_domain_membership_map() -> dict[str, set[str]]:
     domain_membership: dict[str, set[str]] = {
         "dust_emission": set(),
         "dust_attenuation": {"single_component", "two_component", "wg00", "age_binned"},
+        "molecular": {"molecular"},
         "nebular": {"nebular", "shock"},
         "agn": {
             "agn",
@@ -479,6 +480,13 @@ def build_components(
     wg00_dust_curve: str = "mw",
     wg00_geometry: str = "shell",
     wg00_structure: str = "homogeneous",
+    # Molecular gas
+    molecular_h2: bool = False,
+    h2_t_low: float = 100.0,
+    h2_t_eq: float = 1000.0,
+    h2_t_high: float = 2000.0,
+    h2_geometry: str = "screen",
+    h2_rates: str = "wan2018",
     # Multiwavelength
     use_radio: bool = False,
     radio_sfr_mode: str = "bell2003",
@@ -797,7 +805,26 @@ def build_components(
                 emission_component.md_over_mh = dust_ir_md_over_mh
             components.append(emission_component)
 
-    # 3. Nebular (optional)
+    # 3b. Molecular (optional), H2 rotational line emission.
+    # Added after dust emission so its lines are not attenuated by the
+    # stellar dust screen (the screen is applied by the dust attenuation
+    # component which runs before this). Like radio and X-ray, it adds
+    # to sed_intrinsic after the screen has been applied.
+    if molecular_h2:
+        from tengri.components.molecular.h2_model import H2SEDComponent, H2SEDComponentConfig
+
+        molecular_component = H2SEDComponent()
+        molecular_component.observation = observation
+        molecular_component.config = H2SEDComponentConfig(
+            t_low=h2_t_low,
+            t_eq=h2_t_eq,
+            t_high=h2_t_high,
+            geometry=h2_geometry,
+            rates=h2_rates,
+        )
+        components.append(molecular_component)
+
+    # 3c. Nebular (optional)
     if nebular_backend is not None:
         components.append(
             _resolve_registry_component(

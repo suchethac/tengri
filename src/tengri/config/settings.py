@@ -25,6 +25,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from tengri.config.exceptions import reject_removed_kwargs
 from tengri.observation.constants import ELINE_MODES
 
 #: Cue's default line catalog (#2239): the full ~138-line Cue-trained set,
@@ -67,6 +68,19 @@ def _validate_enum(value: Any, valid: Iterable, where: str) -> None:
         raise ValueError(f"{where}={value!r} is not valid. Choose from: {choices}")
 
 
+@reject_removed_kwargs(
+    {
+        "agn_blr_enabled": (
+            "select the BLR with agn={'blr': {'type': ...}} (registered types: analytic, "
+            "grahsp, none, qsogen, synthesizer, synthesizer_spectra)"
+        ),
+        "agn_nlr_gaussian_enabled": (
+            "select the NLR with agn={'nlr': {'type': ...}} (analytic, cue, feltre, "
+            "grahsp, none, synthesizer, synthesizer_spectra)"
+        ),
+        "agn_nlr_backend": "select the Feltre NLR with agn={'nlr': {'type': 'feltre'}}",
+    }
+)
 @dataclass(frozen=True)
 class AGNConfig:
     """Static configuration for AGN sub-model selection.
@@ -94,19 +108,6 @@ class AGNConfig:
         Include SMC polar dust reddening. Default False.
     fe2 : bool
         Include Fe II pseudo-continuum. Default False.
-    agn_blr_enabled : bool
-        Enable BLR Gaussian emitter (additive to disc SED). Default False.
-        **Reserved**: declared for an upcoming AGN-nebular PR; no effect in
-        the current version.
-    agn_nlr_gaussian_enabled : bool
-        Enable NLR Gaussian emitter (additive to disc SED). Default False.
-        **Reserved**: declared for an upcoming AGN-nebular PR; no effect in
-        the current version.
-    agn_nlr_backend : str or None
-        Enable Feltre NLR backend. Options: None (disabled), "feltre".
-        Default None. Mutually exclusive with Cue path.
-        **Reserved**: declared for an upcoming AGN-nebular PR; no effect in
-        the current version.
 
     Attributes
     ----------
@@ -122,12 +123,6 @@ class AGNConfig:
         Whether to include SMC polar dust reddening.
     fe2 : bool
         Whether to include Fe II pseudo-continuum.
-    agn_blr_enabled : bool
-        Whether to enable BLR Gaussian emitter.
-    agn_nlr_gaussian_enabled : bool
-        Whether to enable NLR Gaussian emitter.
-    agn_nlr_backend : str or None
-        Feltre backend choice for AGN NLR.
 
     Notes
     -----
@@ -150,9 +145,6 @@ class AGNConfig:
     blr: bool = True
     polar_dust: bool = False
     fe2: bool = False
-    agn_blr_enabled: bool = False
-    agn_nlr_gaussian_enabled: bool = False
-    agn_nlr_backend: str | None = None
 
     def __post_init__(self) -> None:
         _validate_enum(
@@ -160,7 +152,6 @@ class AGNConfig:
         )
         _validate_enum(self.torus, {"simple", "two_temperature", "skirtor"}, "AGNConfig.torus")
         _validate_enum(self.nlr, {"analytic", "cue"}, "AGNConfig.nlr")
-        _validate_enum(self.agn_nlr_backend, {None, "feltre"}, "AGNConfig.agn_nlr_backend")
 
 
 @dataclass(frozen=True)

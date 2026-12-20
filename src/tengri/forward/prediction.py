@@ -2156,42 +2156,17 @@ class Prediction:
         return self._cache["_state"]
 
     def _ensure_sed(self):
-        """Populate SED cache from the orchestrator's ForwardState.
+        """Populate the SED cache from the orchestrator's ForwardState.
 
         Re-uses the state computed in :meth:`_ensure_sfh` (cached on
-        ``self._cache["_state"]``). Reconstructs the legacy cache
-        contract:
-
-        - ``sed_total`` ← ``state.sed_intrinsic`` (post-dust total)
-        - ``sed_intrinsic`` ← ``sum(lnu_age, axis=0)`` (pre-dust stellar)
-        - ``sed_attenuated`` ← ``state.derived["sed_dust_attenuated"]``
-        - ``ssp_flux_at_z`` ← ``lnu_age / (age_weights * LSUN_ERG)``
-          (safe-divided where ``age_weights`` is zero)
-        - ``agn_bol_erg`` ← ``state.derived["L_agn_bol"]`` if present.
-
+        ``self._cache["_state"]``) and publishes one key: ``sed_total`` ←
+        ``state.sed_intrinsic`` (post-dust total).
         """
         if "sed_total" in self._cache:
             return
         self._ensure_sfh()
         state = self._cache["_state"]
-        derived = state.derived
-
         self._cache["sed_total"] = state.sed_intrinsic
-
-        from tengri.utils.physics_constants import L_SUN
-
-        lnu_age_arr = jnp.asarray(derived["lnu_age"])
-        self._cache["sed_intrinsic"] = jnp.sum(lnu_age_arr, axis=0)
-        aw = jnp.asarray(self._cache["weights"])
-        aw_safe = jnp.maximum(aw, 1e-30)
-        self._cache["ssp_flux_at_z"] = lnu_age_arr / (aw_safe[:, None] * L_SUN)
-
-        sed_attenuated = derived.get("sed_dust_attenuated")
-        if sed_attenuated is not None:
-            self._cache["sed_attenuated"] = jnp.asarray(sed_attenuated)
-
-        if "L_agn_bol" in derived:
-            self._cache["agn_bol_erg"] = jnp.asarray(derived["L_agn_bol"])
 
     def _append_line_contributors(self):
         """Append the line contributors' lines [erg/s] to the cached catalog.

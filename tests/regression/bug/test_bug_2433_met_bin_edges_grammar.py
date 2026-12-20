@@ -20,6 +20,7 @@ https://github.com/suchethac/tengri/issues/2433
 
 from __future__ import annotations
 
+import jax
 import numpy as np
 import pytest
 
@@ -81,51 +82,53 @@ class TestMetBinEdgesGrammarStructuralKey:
         obs = simple_observation
         default_ladder = [6.0, 7.5, 8.5, 9.0, 9.5, 9.9, 10.14]
 
-        # Build model with implicit default
-        model_implicit = SEDModel.build(
-            ssp_data=tracked_ssp,
-            observation=obs,
-            sfh={"type": "tsnorm", "all_params": Fixed(DEFAULT), "log_total_mass": 10.0},
-            met={"type": "bins", "all_params": Fixed(DEFAULT), "met_bin_0": -0.3},
-            redshift=Fixed(0.1),
-        )
+        # route-agreement test: CPU explicitly, CUDA float64 differs from CPU by up to 1e-8 (#4144)
+        with jax.default_device(jax.devices("cpu")[0]):
+            # Build model with implicit default
+            model_implicit = SEDModel.build(
+                ssp_data=tracked_ssp,
+                observation=obs,
+                sfh={"type": "tsnorm", "all_params": Fixed(DEFAULT), "log_total_mass": 10.0},
+                met={"type": "bins", "all_params": Fixed(DEFAULT), "met_bin_0": -0.3},
+                redshift=Fixed(0.1),
+            )
 
-        # Build model with explicit default ladder
-        model_explicit = SEDModel.build(
-            ssp_data=tracked_ssp,
-            observation=obs,
-            sfh={"type": "tsnorm", "all_params": Fixed(DEFAULT), "log_total_mass": 10.0},
-            met={
-                "type": "bins",
-                "all_params": Fixed(DEFAULT),
-                "met_bin_0": -0.3,
-                "met_bin_edges_log_yr": default_ladder,
-            },
-            redshift=Fixed(0.1),
-        )
+            # Build model with explicit default ladder
+            model_explicit = SEDModel.build(
+                ssp_data=tracked_ssp,
+                observation=obs,
+                sfh={"type": "tsnorm", "all_params": Fixed(DEFAULT), "log_total_mass": 10.0},
+                met={
+                    "type": "bins",
+                    "all_params": Fixed(DEFAULT),
+                    "met_bin_0": -0.3,
+                    "met_bin_edges_log_yr": default_ladder,
+                },
+                redshift=Fixed(0.1),
+            )
 
-        # Predict with both models
-        params = {}
-        pred_implicit = model_implicit.predict(params)
-        pred_explicit = model_explicit.predict(params)
+            # Predict with both models
+            params = {}
+            pred_implicit = model_implicit.predict(params)
+            pred_explicit = model_explicit.predict(params)
 
-        # Rest SEDs should be bit-identical
-        sed_implicit = pred_implicit.rest_sed()
-        sed_explicit = pred_explicit.rest_sed()
-        np.testing.assert_array_equal(
-            sed_implicit,
-            sed_explicit,
-            err_msg="Explicit and implicit default ladder should give identical SED",
-        )
+            # Rest SEDs should be bit-identical
+            sed_implicit = pred_implicit.rest_sed()
+            sed_explicit = pred_explicit.rest_sed()
+            np.testing.assert_array_equal(
+                sed_implicit,
+                sed_explicit,
+                err_msg="Explicit and implicit default ladder should give identical SED",
+            )
 
-        # Photometry should also be bit-identical
-        phot_implicit = pred_implicit.photometry()
-        phot_explicit = pred_explicit.photometry()
-        np.testing.assert_array_equal(
-            phot_implicit,
-            phot_explicit,
-            err_msg="Explicit and implicit default ladder should give identical photometry",
-        )
+            # Photometry should also be bit-identical
+            phot_implicit = pred_implicit.photometry()
+            phot_explicit = pred_explicit.photometry()
+            np.testing.assert_array_equal(
+                phot_implicit,
+                phot_explicit,
+                err_msg="Explicit and implicit default ladder should give identical photometry",
+            )
 
     def test_engagement_ladder_structure_affects_predictions(
         self, tracked_ssp, simple_observation
