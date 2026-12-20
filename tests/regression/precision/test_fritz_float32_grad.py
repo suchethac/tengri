@@ -15,6 +15,8 @@ import pytest
 
 from tengri.components.agn.blocks.runner import composable_agn_l_nu
 
+pytestmark = pytest.mark.regression_bug
+
 WAVE = np.geomspace(20.0, 1.0e4, 3001)
 COS_INCS = (0.05, 0.3, 0.6, 1.0)
 
