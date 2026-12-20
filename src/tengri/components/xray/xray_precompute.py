@@ -38,8 +38,8 @@ References
 .. [4] I. E. Lopez et al., "A CIGALE module tailored (not only) for
    low-luminosity active galactic nuclei," A&A, 692, A209 (2024).
    arXiv:2404.16938. https://doi.org/10.1051/0004-6361/202450510
-.. [5] G. Yang et al., "Inclination-dependent anisotropy of AGN X-ray
-   emission," ApJ, 927, 192 (2022).
+.. [5] G. Yang et al., "Fitting AGN/Galaxy X-Ray-to-radio SEDs with CIGALE
+   and Improvement of the Code," ApJ, 927, 192 (2022).
    https://doi.org/10.3847/1538-4357/ac4971
 """
 
