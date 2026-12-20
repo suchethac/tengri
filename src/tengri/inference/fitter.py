@@ -547,11 +547,6 @@ def _try_feature_top_up(model, configs, *, stacklevel=4, on_refusal=None):
         return None
 
 
-def _recorded_feature_decline(model) -> str:
-    """The reason ``_try_feature_top_up`` just recorded on ``model`` for its refusal."""
-    return model.band_table_decline("approx", "feature_precomp").reason
-
-
 def _carry_approx_declines(model, resolved):
     """Copy the approx declines recorded on ``model`` onto the ``resolved`` fallback."""
     if resolved is not model:
