@@ -1,8 +1,7 @@
 """Benchmark precompute vs analytic-runtime paths for closed-form components.
 
-For each adapter that wraps a closed-form analytic spectrum (radio power-laws,
-X-ray power-law-with-cutoff, ``powerlaw_disc``, ``ss_disc``,
-``modified_blackbody``, ``casey2012``), measure:
+For each adapter that wraps a closed-form analytic spectrum
+(``modified_blackbody``), measure:
 
 * **Precompute path**: the JIT-compiled ``build_lookup`` closure that does an
   N-D triweight interpolation on a grid of band fluxes pre-integrated through
@@ -14,7 +13,9 @@ X-ray power-law-with-cutoff, ``powerlaw_disc``, ``ss_disc``,
   no caching.
 
 Each path is JIT-compiled and warmed up before timing.  Reports steady-state
-per-call wall time and the precompute speed-up factor.
+per-call wall time and the precompute speed-up factor.  The radio and X-ray
+cases this script once measured were retired with their grid adapters (#3648):
+no runtime path consumed their lookups.
 
 Run::
 
@@ -71,14 +72,6 @@ _FILTERS_UV_OPT = _make_filter_set(
 _FILTERS_FIR = _make_filter_set(
     np.array([7e4, 1.5e5, 5e5, 1e6, 5e6]),
     np.array([1e4, 3e4, 1e5, 2e5, 5e5]),
-)
-_FILTERS_RADIO = _make_filter_set(
-    np.array([3e5, 1e7, 1e8, 1e10]),
-    np.array([1e5, 3e6, 3e7, 3e9]),
-)
-_FILTERS_XRAY = _make_filter_set(
-    np.array([1.0, 5.0, 50.0, 500.0]),
-    np.array([0.3, 1.5, 15.0, 150.0]),
 )
 
 
@@ -137,36 +130,6 @@ class BenchCase:
 
 
 CASES: list[BenchCase] = [
-    BenchCase(
-        name="radio_synchrotron",
-        adapter_module_path="tengri.components.radio.radio_precompute",
-        model_kwarg="radio_synchrotron",
-        filter_set=_FILTERS_RADIO,
-        redshift=0.5,
-        runtime_fn_path="tengri.components.radio.radio:radio_sfr_bell2003",
-        runtime_kwargs={"L_ir": 1.0e44, "alpha_sf": 0.7},
-        lookup_args=(1.0, 0.7),
-    ),
-    BenchCase(
-        name="radio_freefree",
-        adapter_module_path="tengri.components.radio.radio_precompute",
-        model_kwarg="radio_freefree",
-        filter_set=_FILTERS_RADIO,
-        redshift=0.5,
-        runtime_fn_path="tengri.components.radio.radio:radio_freefree",
-        runtime_kwargs={"L_ir": 1.0e44, "alpha_ff": -0.1},
-        lookup_args=(1.0, -0.1),
-    ),
-    BenchCase(
-        name="xray_corona",
-        adapter_module_path="tengri.components.xray.xray_precompute",
-        model_kwarg="xray_corona",
-        filter_set=_FILTERS_XRAY,
-        redshift=0.5,
-        runtime_fn_path="tengri.components.xray.xray:xray_agn_corona",
-        runtime_kwargs={"L_agn_bol": 1.0e44, "gamma": 1.8, "alpha_ox": -1.4},
-        lookup_args=(1.0, 1.8, -1.4),
-    ),
     BenchCase(
         name="modified_blackbody",
         adapter_module_path="tengri.components.dust.dust_analytic_precompute",
