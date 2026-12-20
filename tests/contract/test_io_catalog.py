@@ -23,6 +23,7 @@ def _bands(table):
 # than failing every test with ImportError.
 pytest.importorskip("pandas")
 
+from tengri.config.exceptions import ParameterError
 from tengri.io import load_catalog
 
 
@@ -87,6 +88,32 @@ def test_explicit_redshift_col_missing(tmp_path: Path) -> None:
     p.write_text("z,flux_x,flux_err_x\n0.1,1.0,0.1\n")
     with pytest.raises(KeyError, match="not in"):
         load_catalog(p, flux_unit="mJy", redshift_col="not_a_col")
+
+
+def test_ambiguous_redshift_column_raises(tmp_path: Path) -> None:
+    """A table with multiple redshift candidates and no redshift_col raises."""
+    p = tmp_path / "ambig.csv"
+    p.write_text("z_spec,z_phot,flux_x,flux_err_x\n0.1,0.11,1.0,0.1\n")
+    with pytest.raises(ParameterError, match="Multiple redshift candidates found"):
+        load_catalog(p, flux_unit="mJy")
+
+
+def test_ambiguous_redshift_column_resolved(tmp_path: Path) -> None:
+    """A table with multiple redshift candidates reads the specified one."""
+    p = tmp_path / "ambig.csv"
+    p.write_text("z_spec,z_phot,flux_x,flux_err_x\n0.1,0.11,1.0,0.1\n")
+    cat = load_catalog(p, flux_unit="mJy", redshift_col="z_spec")
+    np.testing.assert_allclose(cat["redshift"], [0.1])
+    cat = load_catalog(p, flux_unit="mJy", redshift_col="z_phot")
+    np.testing.assert_allclose(cat["redshift"], [0.11])
+
+
+def test_single_redshift_candidate_auto_detects(tmp_path: Path) -> None:
+    """A table with only one candidate still auto-detects."""
+    p = tmp_path / "single.csv"
+    p.write_text("z_phot,flux_x,flux_err_x\n0.11,1.0,0.1\n")
+    cat = load_catalog(p, flux_unit="mJy")
+    np.testing.assert_allclose(cat["redshift"], [0.11])
 
 
 def test_unsupported_format(tmp_path: Path) -> None:

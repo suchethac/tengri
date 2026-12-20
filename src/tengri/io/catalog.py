@@ -119,10 +119,15 @@ def _norm(s: str) -> str:
 
 def _detect_redshift_column(columns: list[str]) -> str | None:
     norm = {_norm(c): c for c in columns}
-    for cand in _REDSHIFT_NAMES:
-        if cand in norm:
-            return norm[cand]
-    return None
+    matches = [norm[cand] for cand in _REDSHIFT_NAMES if cand in norm]
+    if len(matches) > 1:
+        from tengri.config.exceptions import ParameterError
+
+        raise ParameterError(
+            f"Multiple redshift candidates found in catalog: {matches}. "
+            "Pass redshift_col='<name>' to specify which one to use."
+        )
+    return matches[0] if matches else None
 
 
 def _detect_flux_columns(columns: list[str]) -> tuple[dict[str, dict[str, str]], list[str]]:
@@ -258,7 +263,8 @@ def load_catalog(
     redshift_col : str, optional
         Name of the redshift column. If ``None`` (default), tries the
         common names: ``redshift``, ``z``, ``z_phot``, ``z_spec``,
-        ``z_best``, ``zphot``, ``zspec``, ``z_peak``.
+        ``z_best``, ``zphot``, ``zspec``, ``z_peak``. If multiple
+        candidates are found, raises ``ParameterError``.
     flux_unit : str
         Unit of the flux and error columns, required (keyword-only): one of
         ``"cgs_fnu"``, ``"mJy"``, ``"uJy"``, ``"maggies"``, ``"ab_mag"``. A limit
@@ -340,6 +346,9 @@ def load_catalog(
         If the file suffix is not recognized, if no ``flux_*`` /
         error-column pairs or mapped bands are found, or if two mapped columns
         name the same band.
+    ParameterError
+        If multiple redshift candidates are auto-detected and no
+        ``redshift_col`` is provided.
     KeyError
         If ``redshift_col`` or ``id_col`` is given explicitly but not present.
 
