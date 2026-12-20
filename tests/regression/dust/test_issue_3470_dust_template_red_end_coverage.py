@@ -83,3 +83,42 @@ def test_band_beyond_themis_template_warns():
 
 def test_band_inside_themis_is_silent():
     assert _build("themis", ["sdss_g", "JCMT_SCUBA2_850GHz"]) == []
+
+
+def test_a_band_blueward_of_the_model_axis_is_not_a_red_end_case():
+    """A far-blue band (50 to 90 Angstrom, below the grid) is not past the template's red end.
+
+    The check measures the share of a band's transmission past the template's red edge only;
+    a band bluer than the model axis is the axis check's business.
+    """
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
+    obs = Observation(photometry=Photometry.from_names(["sdss_g"]))
+    model = SEDModel.build(
+        ssp,
+        observation=obs,
+        sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+        dust_attenuation={
+            "type": "two_component",
+            "law": "calzetti",
+            "all_params": Fixed(DEFAULT),
+        },
+        dust_emission={"type": "dh02_ce01", "all_params": Fixed(DEFAULT)},
+        redshift=Fixed(0.1),
+    )
+    real = model._photometry_or_none()
+    wave = np.linspace(50.0, 90.0, 40)
+    euv = SimpleNamespace(
+        filters=[SimpleNamespace(name="euv")],
+        filter_waves=[wave],
+        filter_trans=[np.ones_like(wave)],
+        convention=real.convention,
+    )
+    model._photometry_or_none = lambda: euv
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        model._warn_dust_template_coverage(model.spec)
+    assert [w for w in caught if "red end of the dust_emission=" in str(w.message)] == []

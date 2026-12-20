@@ -5189,15 +5189,16 @@ class SEDModel(_ModelRuntime):
         if red_edge is None:
             return
         names = [getattr(f, "name", f"band {k}") for k, f in enumerate(phot.filters)]
-        lo = float(np.min(np.asarray(self.wavelengths, dtype=float)))
         for z in self.filter_coverage_redshifts():
             edge_obs = float(red_edge) * (1.0 + float(z))
             if edge_obs >= float(np.max(np.asarray(self.wavelengths, dtype=float))) * (1.0 + z):
                 continue
+            # Red side only: the axis starts at 1 Angstrom, below every band, so the
+            # fraction is the share of each band's transmission past the template's red end.
             frac = filter_coverage_fraction(
                 phot.filter_waves,
                 phot.filter_trans,
-                np.asarray([lo * (1.0 + float(z)), edge_obs]),
+                np.asarray([1.0, edge_obs]),
                 convention=phot.convention,
             )
             over = np.flatnonzero(frac > FILTER_COVERAGE_TOLERANCE)
