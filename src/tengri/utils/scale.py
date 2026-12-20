@@ -12,6 +12,7 @@ See issue #1186.
 
 from __future__ import annotations
 
+import contextlib
 import math
 
 import jax
@@ -505,7 +506,35 @@ def sed_unit_log10(grid) -> float:
     published in log10 erg/s is recovered by adding ``sed_unit_log10(grid)``; a log10 scale that is
     applied to a ``hat`` array is reduced by it.
     """
+    if _SED_UNIT_OVERRIDE is not None:
+        return _SED_UNIT_OVERRIDE
     return SED_UNIT_LOG10_F32 if is_float32_arithmetic(grid) else 0.0
+
+
+#: Test hook (#1388): when not None, :func:`sed_unit_log10` returns it whatever the dtype.
+_SED_UNIT_OVERRIDE: float | None = None
+
+
+@contextlib.contextmanager
+def force_sed_unit_log10(value: float):
+    """Make :func:`sed_unit_log10` return ``value`` inside the block (tests only, #1388).
+
+    Lets a float64 run exercise the whole hat-unit pipeline: scaling by a power of two is exact, so
+    its outputs must equal the unit-0 outputs to rounding. Models built and evaluated inside the
+    block pick the forced unit up at trace time; do not reuse a jitted function across blocks.
+
+    Parameters
+    ----------
+    value : float
+        log10 of the unit to force [dex], e.g. ``SED_UNIT_LOG10_F32``.
+    """
+    global _SED_UNIT_OVERRIDE
+    previous = _SED_UNIT_OVERRIDE
+    _SED_UNIT_OVERRIDE = float(value)
+    try:
+        yield
+    finally:
+        _SED_UNIT_OVERRIDE = previous
 
 
 def pow10(x):
