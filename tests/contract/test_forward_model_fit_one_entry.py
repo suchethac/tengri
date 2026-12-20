@@ -185,19 +185,18 @@ def _joint_case():
     return model, (phot, 0.1 * np.abs(phot)), (spec, 0.1 * np.abs(spec))
 
 
-@pytest.mark.parametrize(("approx", "rtol"), [(None, 1e-12), ("auto", 1e-5)])
-def test_joint_fit_end_to_end_equals_the_hand_built_joint_fitter(approx, rtol):
+def test_joint_fit_end_to_end_equals_the_hand_built_joint_fitter():
     """photometry= + spectrum= through ``ForwardModel.fit`` is the joint Fitter on the
     photometry-first concatenation (the path ``fit_model`` used on SEDModel).
 
-    The exact route (``approx=None``) agrees to 1e-12. Under ``approx="auto"`` the
-    SEDModel-built and ForwardModel-built Fitters resolve the spectrum LUT differently
-    and the MAP mass differs by 7e-7 relative (measured: 12.719369 vs 12.719378, while
-    the photometry-only fits are array_equal); that is why the auto row is 1e-5.
+    Exact route only (``approx=None``, 1e-12). Under ``approx="auto"`` the SEDModel- and
+    ForwardModel-built Fitters reach MAP points 7e-7 apart: a real inconsistency, filed as
+    #4226 and deliberately not pinned here.
     """
     from tengri.forward.forward_model import ForwardModel
     from tengri.inference.fitter import Fitter
 
+    approx = None
     model, phot, spec = _joint_case()
     got = ForwardModel.build(sed=model).fit(
         photometry=phot, spectrum=spec, method="map", approx=approx
@@ -212,7 +211,7 @@ def test_joint_fit_end_to_end_equals_the_hand_built_joint_fitter(approx, rtol):
     assert got.params.keys() == ref.params.keys() and got.params
     for k in ref.params:
         np.testing.assert_allclose(
-            np.asarray(got.params[k]), np.asarray(ref.params[k]), rtol=rtol, err_msg=k
+            np.asarray(got.params[k]), np.asarray(ref.params[k]), rtol=1e-12, err_msg=k
         )
     # Order matters: a different photometry block is a different vector, so the fit differs.
     swapped = ForwardModel.build(sed=model).fit(
