@@ -256,8 +256,8 @@ def gaskell2004_extinction_curve(wavelength: jnp.ndarray) -> jnp.ndarray:
 
     References
     ----------
-    .. [1] C. M. Gaskell et al., "A Redetermination of the Reddening of
-       AGNs," ApJ, 616, 147 (2004).
+    .. [1] C. M. Gaskell et al., "The Nuclear Reddening Curve for Active Galactic Nuclei and the
+       Shape of the Infrared to X-Ray Spectral Energy Distribution," ApJ, 616, 147 (2004).
        https://doi.org/10.1086/423885
     .. [2] M. Boquien et al., "CIGALE: a python Code Investigating GALaxy
        Emission," A&A, 622, A103 (2019). arXiv:1811.03094.

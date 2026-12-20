@@ -7546,9 +7546,8 @@ class SEDModel(_ModelRuntime):
            Neutral Hydrogen Damping Wing Ly-alpha Absorption," ApJL, 983, L2
            (2025). arXiv:2410.21543.
            https://doi.org/10.3847/2041-8213/adc388
-        .. [3] C. A. Mason et al., "The Universe Is Reionizing at z ~ 7:
-           Bayesian Inference of the IGM Neutral Fraction Using Ly-alpha
-           Emission from Galaxies," ApJ, 856, 2 (2018).
+        .. [3] C. A. Mason et al., "The Universe Is Reionizing at z ∼ 7: Bayesian Inference of the
+           IGM Neutral Fraction Using Lyα Emission from Galaxies," ApJ, 856, 2 (2018).
            https://doi.org/10.3847/1538-4357/aab0a7
         """
         from tengri.forward.result import SEDResult
