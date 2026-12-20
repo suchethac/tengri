@@ -146,7 +146,12 @@ def _data_fingerprint(fitter: Any) -> str:
     ``_runtime_redshift``) are hashed by content; every other Fitter
     attribute is excluded there as structure, already covered by
     ``tengri.inference._engine_policy.ENGINE_POLICY`` (see that module's
-    docstring for the full complementarity rule).
+    docstring for the full complementarity rule). A per-galaxy
+    ``_line_flux_override`` (set from ``Fitter(..., line_flux_data=...)``)
+    is excluded as a row -- its schema is structure -- but its flux/error
+    VALUES ride the key's tail, so two Fitters with identical photometry
+    but different line-flux values no longer collide on the cached MAP /
+    adaptation (#4138).
 
     Parameters
     ----------
@@ -161,10 +166,12 @@ def _data_fingerprint(fitter: Any) -> str:
         ``hash()``). Cost is linear in the data bytes, negligible beside the
         thousands of forward passes a MAP run would otherwise repeat.
     """
-    from tengri._cache_keys import derive_key, stable_digest
+    from tengri._cache_keys import array_key, derive_key, stable_digest
     from tengri.inference._engine_policy import FINGERPRINT_POLICY, FINGERPRINT_VERSION
 
-    key = derive_key(fitter, FINGERPRINT_POLICY, version=FINGERPRINT_VERSION)
+    override = getattr(fitter, "_line_flux_override", None)
+    tail = (array_key(override.fluxes), array_key(override.errors)) if override is not None else ()
+    key = derive_key(fitter, FINGERPRINT_POLICY, version=FINGERPRINT_VERSION, tail=tail)
     return stable_digest(repr(key).encode())
 
 

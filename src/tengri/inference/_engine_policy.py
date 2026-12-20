@@ -117,7 +117,7 @@ ENGINE_VERSION = 4  # 2026-12-14: _per_age_declined (run-time per-age gate flag)
 
 #: Bump whenever the fingerprint derivation changes, or an existing row's
 #: MODE changes.
-FINGERPRINT_VERSION = 1
+FINGERPRINT_VERSION = 2  # #4138: line-flux values ride _data_fingerprint's tail
 
 # ---------------------------------------------------------------------------
 # ENGINE_POLICY -- what the compiled loss closure bakes in.
@@ -421,6 +421,9 @@ FINGERPRINT_POLICY: KeyPolicy = {
     "_eline_amplitude_names": exclude(_STRUCTURE_REASON),
     "_eline_amp_priors": exclude(_STRUCTURE_REASON),
     "line_model_sigma": exclude(_STRUCTURE_REASON),
-    "_line_flux_override": exclude(_STRUCTURE_REASON),
+    "_line_flux_override": exclude(
+        "structure, not data: keyed by ENGINE_POLICY; its flux/error VALUES ride "
+        "_data_fingerprint's tail (#4138)"
+    ),
     "_extra_log_prior": exclude(_STRUCTURE_REASON),
 }
