@@ -100,8 +100,8 @@ _NET_LOGQION = 50.0
 # Re-recorded: #3500: the instrument kernel on the ln-lambda lattice moves this emission-line
 # spectrum by 4.5e-3 of peak (owner ruling 2026-12-09, "Accept, state real size"). Recorded
 # on macOS at the .venv JAX by running the generator twice, bit-identical. The float32
-# spectrum is 2.3e-4 of peak from the float64 one on this model (2.7e-4 after #3694; the floor is the
-# float32 rounding of the line centers, 9e-5 of it is the continuum).
+# spectrum is 2.3e-4 of peak from the float64 one on this model (2.7e-4 after #3694). The floor is
+# the float32 rounding of the line centers; 9e-5 of it is the continuum.
 _X64_OFF_REFERENCE = (
     Path(__file__).resolve().parents[2] / "regression" / "precision" / "fixtures"
     / "cue_x64_off_reference.npz"
