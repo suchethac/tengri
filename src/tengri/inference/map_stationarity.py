@@ -20,6 +20,10 @@ from tengri.inference.curvature import derivatives
 #: Newton-decrement bar [nats] below which a MAP point counts as stationary (#3205).
 MAP_DECREMENT_BAR = 1e-8
 
+#: Hessian columns evaluated at once in the certificate [columns]; bounds the compiled
+#: program's temp memory (#3884).
+MAP_HESSIAN_TANGENT_BATCH = 4
+
 #: Jitted programs per loss, keyed weakly on the loss, so a repeated certificate on one
 #: objective reuses its compiled programs. Each entry holds the loss only through a weak
 #: reference, so a dropped loss frees its entry.
@@ -48,7 +52,9 @@ def _certificate_program(live: Callable):
     """
 
     def measure(vec, data):
-        value, grad, hessian = derivatives(live, vec, data)
+        value, grad, hessian = derivatives(
+            live, vec, data, tangent_batch=MAP_HESSIAN_TANGENT_BATCH
+        )
         finite = jnp.all(jnp.isfinite(hessian))
         eye = jnp.eye(hessian.shape[0], dtype=hessian.dtype)
         eigenvalues, eigenvectors = jnp.linalg.eigh(jnp.where(finite, hessian, eye))

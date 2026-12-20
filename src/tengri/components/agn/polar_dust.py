@@ -256,8 +256,8 @@ def gaskell2004_extinction_curve(wavelength: jnp.ndarray) -> jnp.ndarray:
 
     References
     ----------
-    .. [1] C. M. Gaskell et al., "A Redetermination of the Reddening of
-       AGNs," ApJ, 616, 147 (2004).
+    .. [1] C. M. Gaskell et al., "The Nuclear Reddening Curve for Active Galactic Nuclei and the
+       Shape of the Infrared to X-Ray Spectral Energy Distribution," ApJ, 616, 147 (2004).
        https://doi.org/10.1086/423885
     .. [2] M. Boquien et al., "CIGALE: a python Code Investigating GALaxy
        Emission," A&A, 622, A103 (2019). arXiv:1811.03094.
@@ -786,8 +786,8 @@ def anisotropic_polar_luminosity(
 
     References
     ----------
-    .. [1] M. Stalevski et al., "3D radiative transfer modeling of the dusty
-       torus around AGN, the influence of clumping," MNRAS, 420, 2756 (2012).
+    .. [1] M. Stalevski et al., "3D radiative transfer modelling of the dusty
+       tori around active galactic nuclei as a clumpy two-phase medium," MNRAS, 420, 2756 (2012).
        arXiv:1109.1286. https://doi.org/10.1111/j.1365-2966.2011.19775.x
     .. [2] M. Boquien et al., "CIGALE: a python Code Investigating GALaxy
        Emission," A&A, 622, A103 (2019). arXiv:1811.03094.

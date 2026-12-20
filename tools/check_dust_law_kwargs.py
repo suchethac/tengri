@@ -106,7 +106,8 @@ SHAPE_KWARGS = frozenset(
         "dust_bump_strength",
         "dust_delta",
         "dust_Rv",
-        "dust_tea_scatter",
+        "dust_tea_slope",
+        "dust_tea_bump",
     }
 )
 
@@ -129,7 +130,6 @@ EXEMPT_FILES: dict[str, str] = {
 # rather than evaluating a law with them. Applies to the dict-literal check
 # only; these files are still checked for hand-bound call kwargs.
 DECLARATION_FILES: dict[str, str] = {
-    "components/dust/laws/_registry.py": "declares which parameters each law accepts",
     "components/dust/priors.py": "declares the priors, keyed by parameter name",
     "presets/synthesizer.py": "a preset's parameter values, not a law evaluation",
 }
@@ -304,7 +304,8 @@ def build_law_params(attenuation_path: Path) -> dict[str, set[str]]:
         if registered:
             # Extract parameter names from the function signature
             params = set()
-            for arg in node.args.args:
+            # Keyword-only parameters (a law with no default curve, ``tea``) count too.
+            for arg in (*node.args.args, *node.args.kwonlyargs):
                 params.add(arg.arg)
             # Exclude 'self' if present
             params.discard("self")

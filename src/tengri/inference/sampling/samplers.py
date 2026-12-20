@@ -775,8 +775,8 @@ def _run_hmc_is(target, key, n_chains, metric, cfg):
 # Registrations
 # --------------------------------------------------------------------------------------
 
-#: Chain families the vmapped catalog engine runs (``nuts_fast`` as dense ``nuts``).
-_VMAPPABLE = ("nuts", "hmc", "dynamic_hmc", "ghmc", "barker", "mala", "nuts_fast")
+#: Chain families the vmapped catalog engine runs.
+_VMAPPABLE = ("nuts", "hmc", "dynamic_hmc", "ghmc", "barker", "mala")
 
 #: Why the samplers below have no vmapped catalog engine.
 _PATHFINDER_NOT_VMAPPABLE = (
@@ -793,7 +793,6 @@ _SAMPLERS: tuple[Sampler, ...] = (
             _chain_runner(family, force_dense=dense),
             metric_mode="native" if family in DENSE_FAMILIES else "layer",
             vmappable=name in _VMAPPABLE,
-            engine="nuts" if name == "nuts_fast" else None,
             dense_default=dense,
             not_vmappable=_PATHFINDER_NOT_VMAPPABLE if name == "nuts_pathfinder" else None,
         )
@@ -805,7 +804,6 @@ _SAMPLERS: tuple[Sampler, ...] = (
             ("ghmc", "ghmc", False),
             ("barker", "barker", False),
             ("mala", "mala", False),
-            ("nuts_fast", "nuts", True),
         )
     ),
     Sampler("chees", "ensemble", _run_chees, vmappable=True),

@@ -401,6 +401,10 @@ modules:
       src:
       - list_shock_models:mappings
       short: MAPPINGS shocks
+    - label: Flury+2025 MAPPINGS V shock + precursor
+      src:
+      - list_shock_models:flury2025
+      short: Flury+25 shocks
 - id: dust_attenuation
   label: Dust attenuation
   short: Attenuation
@@ -464,7 +468,7 @@ modules:
     - label: Narayanan+18 (z)
       src:
       - list_dust_laws:narayanan_z
-    - label: TEA (Haskell+24)
+    - label: TEA (Faucher & Blanton 24)
       src:
       - list_dust_laws:tea
     - label: Conroy+10 bump
@@ -910,7 +914,7 @@ modules:
       - list_inference_methods:mcmc_nuts
     - label: NUTS fast
       src:
-      - list_inference_methods:mcmc_nuts_fast
+      - list_inference_methods:mcmc_nuts
     - label: Dynamic HMC
       src:
       - list_inference_methods:mcmc_dynamic_hmc

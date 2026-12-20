@@ -264,9 +264,12 @@ def test_lim_flag_boundary_flux_exactly_minus_9990_is_kept():
         assert ca.presence[0, 0], f"flux = -9990.0 should be kept (strict <) with {flag}"
 
 
-def test_default_relative_error_zero_is_refused_alone_and_floored_with_observed():
-    """default_relative_error=0.0 gives error=0 on present bands: refused alone; with
-    observed_relative_error the detections get the relative floor, so error = 0.1 |flux|."""
+def test_default_relative_error_zero_is_refused_alone():
+    """default_relative_error=0.0 gives error=0 on present bands: refused alone.
+
+    (The observed-flux floor that used to rescue it is retired: it is
+    NoiseModel(calibration_floor=f, scale='observed') on the model's Observation.)
+    """
     t = _table(
         sdss_g=np.array([1.0, 2.0, 3.0, 4.0]),
         sdss_g_err=np.array([0.1, 0.5, 0.3, 0.2]),
@@ -275,9 +278,6 @@ def test_default_relative_error_zero_is_refused_alone_and_floored_with_observed(
     del t["sdss_i_err"]
     with pytest.warns(UserWarning), pytest.raises(ValueError, match="Non-positive error"):
         _ingest(t, default_relative_error=0.0)
-    with pytest.warns(UserWarning):
-        ca = _ingest(t, default_relative_error=0.0, observed_relative_error=0.1)
-    np.testing.assert_allclose(ca.noise[:, 2], 0.1 * np.array([5.0, 10, 15, 20]) * MJY)
 
 
 def test_lim_flag_invalid_and_negative_error_drops_not_limits():

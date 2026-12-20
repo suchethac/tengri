@@ -18,6 +18,7 @@ Three layers, strongest first:
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 
 import chex
@@ -25,7 +26,9 @@ import jax
 import jax.numpy as jnp
 import pytest
 
-from tengri import DEFAULT, Fixed, SEDModel, parse_groups, recipes
+from tengri import DEFAULT, Fixed, SEDModel, load_ssp, parse_groups, recipes
+from tengri.components.nebular import BakedInNebularWarning
+from tengri.config.exceptions import WildcardPartialFreeWarning
 
 pytestmark = pytest.mark.contract
 
@@ -255,6 +258,30 @@ RECIPE_FREE_PARAMS = {
 def _skip_if_no_synthesizer_grids():
     if not Path("data/synthesizer_grids").exists():
         pytest.skip("Synthesizer AGN grids not available at data/synthesizer_grids/")
+
+
+#: Recipes whose nebular backend is Cue and therefore require a bare-stellar
+#: SSP (a wNE grid would double-count the nebular emission already baked in).
+_CUE_RECIPES = {
+    "star_forming_photometry",
+    "quiescent_z0",
+    "stochastic_sfh_jwst",
+    "agn_panchromatic",
+    "composable_agn",
+}
+
+#: Warnings a shipped recipe must never emit about *its own* configuration --
+#: as distinct from advisories about the user's data or the SSP choice.
+_RECIPE_SELF_WARNINGS = (WildcardPartialFreeWarning, BakedInNebularWarning)
+
+
+@pytest.fixture(scope="session")
+def default_wne_ssp():
+    """Default wNE SSP (mist_c3k_hr_chabrier_wNE), present in the checkout."""
+    try:
+        return load_ssp()
+    except FileNotFoundError as exc:
+        pytest.skip(str(exc))
 
 
 class TestRecipesSurface:
@@ -568,3 +595,46 @@ class TestRecipesBuildAndPredict:
         template loads live in the dedicated AGN component tests.
         """
         _build_and_predict(name, ssp_data_bc03, synthetic_tophat_obs)
+
+
+class TestRecipesDoNotWarnAboutThemselves:
+    """Shipped recipes must build cleanly: no warning about a choice the
+    recipe author made, as distinct from an advisory about the user's data or
+    the SSP.
+
+    Regression for #3726: ``dust_attenuation`` used ``all_params: FREE``,
+    which freed ``tau_bc``/``tau_diff`` but left ``dust_f_obscuration`` (no
+    declared prior) pinned, emitting ``WildcardPartialFreeWarning``; and
+    ``dust_demo`` omitted ``neb=``, emitting ``BakedInNebularWarning``. Both
+    are fixed by stating the disposition explicitly, so each recipe's
+    free-parameter set is unchanged (guarded by
+    :meth:`TestRecipesSurface.test_recipe_free_params_frozen`).
+
+    ``unified_agn`` is excluded by name: it needs the Synthesizer AGN grids,
+    which are not part of the checkout and are absent in CI.
+    """
+
+    @pytest.mark.parametrize(
+        "name",
+        sorted(name for name in recipes.__all__ if name != "unified_agn"),
+    )
+    def test_no_self_warning(self, name, default_wne_ssp, ssp_data_bc03, synthetic_tophat_obs):
+        ssp = ssp_data_bc03 if name in _CUE_RECIPES else default_wne_ssp
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            SEDModel.build(
+                ssp_data=ssp,
+                observation=synthetic_tophat_obs,
+                **getattr(recipes, name)(),
+            )
+        for category in _RECIPE_SELF_WARNINGS:
+            offending = [str(w.message) for w in caught if w.category is category]
+            assert not offending, (
+                f"{name}: {category.__name__} about the recipe's own config:\n"
+                + "\n".join(offending)
+            )
+        no_effect = [str(w.message) for w in caught if "has no effect" in str(w.message)]
+        assert not no_effect, (
+            f"{name}: 'has no effect' warning about the recipe's own config:\n"
+            + "\n".join(no_effect)
+        )

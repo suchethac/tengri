@@ -350,6 +350,12 @@ class DerivedState:
     #: nebular emission but to dust heating. Added to ``log_L_absorbed`` by
     #: dust components (#2539). Published only when f_dust > 0.
     log_L_lyc_dust: jnp.ndarray | None = None
+    #: log10(dust mass / Msun) [dex]: published by dust-emission components
+    #: that carry a mass scale from their own source tables (astrodust here;
+    #: other engines join as they carry one). A dust backend without a defined
+    #: mass leaves this absent, and requesting the ``log_dust_mass`` property
+    #: raises ConfigError naming the models that have it.
+    log_dust_mass: jnp.ndarray | None = None
     #: log10(L_LyC / (erg/s)) [dex]: the RAW (pre-fesc, pre-fdust)
     #: Lyman-continuum luminosity of the whole stellar population (#2539 item
     #: 3). Published alongside ``lyc_fdust`` so a dust component can credit

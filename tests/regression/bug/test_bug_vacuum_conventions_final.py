@@ -190,10 +190,30 @@ def test_cue_far_infrared_labels_are_ingested_as_vacuum():
     if not path.is_file():
         pytest.skip("cue_weights.npz not present")
     from tengri.components.nebular.cue import load_cue_weights
+    from tengri.observation.line_list import _NAME_TO_WAVELENGTH
 
     raw = np.load(path)["nn_line_wavelength"]
     waves = np.asarray(load_cue_weights(str(path)).nn_line_wav)
     far = raw > 1.0e6
     assert far.sum() == len(_FAR_IR_AIR)
-    np.testing.assert_allclose(waves[far], air_to_vac(raw[far]), rtol=0, atol=1e-6)
-    assert np.all(waves[far] / raw[far] - 1.0 > 2.7e-4)
+    # The lab-corrected far-IR lines (issue #3998) are matched to their
+    # laboratory values; every other far-IR line still equals the plain
+    # air-to-vacuum conversion and is longer than its air label.
+    from tengri.components.nebular._line_ingest import _CUE_LAB_LINES as lab_names
+
+    lab_waves = np.array([_NAME_TO_WAVELENGTH[n] for n in lab_names])
+    corrected = np.zeros(raw.shape, dtype=bool)
+    for i in np.nonzero(far)[0]:
+        r = raw[i]
+        w = waves[i]
+        j = int(np.argmin(np.abs(lab_waves - r)))
+        if np.abs(lab_waves[j] - r) / r <= 1.5e-3:
+            corrected[i] = True
+            assert np.isclose(w, lab_waves[j], rtol=0, atol=1e-6), (
+                f"{r}: corrected {w!r} does not match lab {lab_waves[j]!r}"
+            )
+        else:
+            np.testing.assert_allclose(w, air_to_vac(r), rtol=0, atol=1e-6)
+    # Uncorrected far-IR lines are longer than their air labels (vacuum > air).
+    uncorrected = far & ~corrected
+    assert np.all(waves[uncorrected] / raw[uncorrected] - 1.0 > 2.7e-4)
