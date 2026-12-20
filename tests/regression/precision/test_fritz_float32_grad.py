@@ -74,6 +74,7 @@ _FACE_ON_EDGE_REASON = (
 def test_fritz_float32_grad_matches_float64_at_lbol6(cos_inc):
     g32, g64 = _float32_and_reference(6.0, cos_inc)
     assert np.isfinite(g32)
+    assert g32 != 0
     np.testing.assert_allclose(g32, g64, rtol=1e-3)
 
 
@@ -86,4 +87,5 @@ def test_fritz_float32_grad_matches_float64_at_lbol6(cos_inc):
 def test_fritz_float32_grad_matches_float64_high_lbol(agn_log_lbol):
     g32, g64 = _float32_and_reference(agn_log_lbol, 0.6)
     assert np.isfinite(g32)
+    assert g32 != 0
     np.testing.assert_allclose(g32, g64, rtol=1e-3)
