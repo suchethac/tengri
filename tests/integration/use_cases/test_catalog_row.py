@@ -153,8 +153,23 @@ def test_losses_at_the_two_optima_agree(fits):
     assert max(abs(g) for g in gaps) < LOSS_BAR, f"loss gaps {gaps}"
 
 
-def test_sigma_bar_detects_a_shifted_optimum(fits):
+@pytest.fixture(scope="module")
+def first_galaxy():
+    """One galaxy's single-fit MAP and Laplace sigma, without the catalog fit."""
+    case = case_named("uv_to_mir")
+    sed, forward, _ = _model(case, _load_ssp(case))
+    key = jax.random.PRNGKey(0)
+    mock = _mock(case, sed, _truth(case, sed, key), key)
+    fitter = Fitter(forward, mock.flux_obs, mock.noise)
+    single = fitter.run("map")
+    laplace = fitter.run("laplace", key=key, init_from=single, importance_draws=0)
+    sigma = {n: float(np.std(np.asarray(laplace.samples[n]))) for n in single.params}
+    return _params(single), sigma
+
+
+def test_sigma_bar_detects_a_shifted_optimum(first_galaxy):
     """Mutation check: a point moved by 0.1 sigma must fail the (ii-b) comparison."""
-    single, sigma = _params(fits["singles"][0]), fits["sigmas"][0]
+    single, sigma = first_galaxy
     moved = {n: v + 0.1 * sigma[n] for n, v in single.items()}
     assert max(_sigma_offsets(moved, single, sigma).values()) > SIGMA_BAR
+    assert max(_sigma_offsets(single, single, sigma).values()) == 0.0
