@@ -530,7 +530,7 @@ the forward model, and listed oldest first within each group.
   [doi:10.1088/0004-637x/737/2/67](https://doi.org/10.1088/0004-637x/737/2/67).
 - Photoelectric absorption cross sections from Table 2 of the paper. Morrison & McCammon (1983),
   [doi:10.1086/161102](https://doi.org/10.1086/161102).
-- CIGALE X-ray module for AGN and galaxy X-ray emission. Yang 杨 et al. (2022),
+- CIGALE X-ray module for AGN and galaxy X-ray emission. Yang et al. (2022),
   [doi:10.3847/1538-4357/ac4971](https://doi.org/10.3847/1538-4357/ac4971).
 - Provides an X-ray-selected AGN sample. Ricci et al. (2017),
   [doi:10.3847/1538-4365/aa96ad](https://doi.org/10.3847/1538-4365/aa96ad).
