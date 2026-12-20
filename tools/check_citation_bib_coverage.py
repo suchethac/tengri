@@ -231,12 +231,7 @@ UNCURATED_DOIS = frozenset(
 BIB_TITLE_DRIFT = frozenset(
     {
         "10.1051/0004-6361/200912497",  # bib: Analysis of galaxy spectral energy distributi
-        "10.1086/308197",  # bib: Multiple Scattering in Clumpy Media. II. Galactic Environm
         "10.1086/511055",  # bib: Infrared Emission from Interstellar Dust. IV. The Silicate
-        "10.1111/j.1365-2966.2012.21455.x",  # bib: Far-infrared spectral energy distributio
-        "10.3847/1538-4357/ab133c",  # bib: How to Measure Galaxy Star Formation Histories.
-        "10.3847/1538-4357/acc4c2",  # bib: The Astrodust+PAH Model: A Unified Description o
-        "10.3847/1538-4365/abef67",  # bib: Stellar Population Inference with Prospector
         "10.3847/2041-8213/adc388",  # bib: Improving Photometric Redshifts of Epoch of Reio
     }
 )

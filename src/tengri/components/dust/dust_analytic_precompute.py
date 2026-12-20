@@ -25,7 +25,8 @@ Auto-collapses axes whose corresponding parameters are ``Fixed`` in the user's
 
 References
 ----------
-.. [1] Casey, C. M., "Dusty star-forming galaxies at high redshift,"
+.. [1] Casey, C. M., "Far-infrared spectral energy distribution fitting
+       for galaxies near and far,"
        MNRAS, 425, 3094 (2012). arXiv:1206.1595.
        https://doi.org/10.1111/j.1365-2966.2012.21455.x
 .. [2] Smith, J. D. T., et al., "The Mid-Infrared Spectrum of Star-forming Galaxies:
@@ -596,7 +597,8 @@ def precompute(
 
     References
     ----------
-    .. [1] Casey, C. M., "Dusty star-forming galaxies at high redshift,"
+    .. [1] Casey, C. M., "Far-infrared spectral energy distribution fitting
+       for galaxies near and far,"
            MNRAS, 425, 3094 (2012).
     .. [2] Smith, J. D. T., et al., "The Mid-Infrared Spectrum of Star-forming Galaxies:
            Global Properties of Polycyclic Aromatic Hydrocarbon Emission," ApJ, 656, 770 (2007).
@@ -807,7 +809,8 @@ def build_lookup(
 
     References
     ----------
-    .. [1] Casey, C. M., "Dusty star-forming galaxies at high redshift,"
+    .. [1] Casey, C. M., "Far-infrared spectral energy distribution fitting
+       for galaxies near and far,"
            MNRAS, 425, 3094 (2012).
 
     Notes

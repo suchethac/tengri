@@ -106,8 +106,8 @@ def my_function(param: jnp.ndarray, tau_yr: float, *, flag: bool = True) -> jnp.
     ----------
     .. [1] A. Author et al., "Title of the Paper," ApJ, 900, 1 (2026).
        arXiv:2601.07912. https://doi.org/10.3847/1538-4357/abcdef
-    .. [2] B. D. Johnson et al., "Prospector: Stellar Population Inference from
-       Spectra and SEDs," ApJS, 254, 22 (2021).
+    .. [2] B. D. Johnson et al., "Stellar Population Inference with
+       Prospector," ApJS, 254, 22 (2021).
        https://doi.org/10.3847/1538-4365/abef67
 
     Examples
@@ -235,12 +235,11 @@ References
    Dust in Galaxies," ApJ, 539, 718 (2000).
    https://doi.org/10.1086/309250
 
-.. [2] J. Leja et al., "Deriving Physical Properties from Broadband Photometry with
-   Prospector: Description of the Code and Case Studies," ApJ, 876, 3 (2019).
-   arXiv:1905.11997. https://doi.org/10.3847/1538-4357/ab133c
+.. [2] J. Leja et al., "How to Measure Galaxy Star Formation Histories. II.
+   Nonparametric Models," ApJ, 876, 3 (2019).
+   arXiv:1811.03637. https://doi.org/10.3847/1538-4357/ab133c
 
-.. [3] B. D. Johnson et al., "Prospector: Stellar Population Inference from Spectra
-   and SEDs," ApJS, 254, 22 (2021).
+.. [3] B. D. Johnson et al., "Stellar Population Inference with Prospector," ApJS, 254, 22 (2021).
    arXiv:2012.01426. https://doi.org/10.3847/1538-4365/abef67
 ```
 

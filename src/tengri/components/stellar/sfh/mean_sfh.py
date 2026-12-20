@@ -1135,7 +1135,8 @@ def sfhdelayed(
        Galaxy Emission," A&A 622, A103 (2019).
        https://doi.org/10.1051/0004-6361/201834156
     .. [2] A. C. Carnall et al., "Inferring the star formation histories
-       of massive quiescent galaxies with Bagpipes," MNRAS 480, 4379
+       of massive quiescent galaxies with BAGPIPES: evidence for multiple quenching
+       mechanisms," MNRAS 480, 4379
        (2018). https://doi.org/10.1093/mnras/sty2169
     """
     dt = age - t_lookback  # cosmic time elapsed since galaxy formation
