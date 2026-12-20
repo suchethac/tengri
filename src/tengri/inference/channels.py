@@ -281,9 +281,6 @@ class Channel:
         ``data`` entries the channel needs; it is scored only when all are present.
     loglik : callable
         ``loglik(preds, data, noise)``, a scalar for one galaxy.
-    gaussian_linear : bool
-        Whether the term is linear-Gaussian in the predictions, so a linear-Gaussian
-        engine can score it in closed form.
     optional_keys : tuple of str, optional
         ``data`` entries it reads when present.
     applies : callable, optional
@@ -301,7 +298,6 @@ class Channel:
     name: str
     keys: tuple
     loglik: Callable
-    gaussian_linear: bool
     optional_keys: tuple = ()
     applies: Callable = lambda data, noise: True
     supersedes: tuple = ()
@@ -819,7 +815,6 @@ CHANNELS: tuple = (
         "photometry",
         _BASE,
         _photometry_loglik,
-        True,
         optional_keys=("presence",),
         applies=_photometry_applies,
         log_norm=_photometry_norm,
@@ -828,7 +823,6 @@ CHANNELS: tuple = (
         "censoring",
         (*_BASE, "data_mask"),
         _censoring_loglik,
-        False,
         optional_keys=("presence",),
         applies=_censoring_applies,
         supersedes=("photometry",),
@@ -838,7 +832,6 @@ CHANNELS: tuple = (
         "spectrum",
         _BASE,
         _spectrum_loglik,
-        True,
         optional_keys=("spec_cov_inv", "spec_chol_data", "spec_cov_chol_data"),
         applies=_spectrum_applies,
         log_norm=_spectrum_norm,
@@ -847,7 +840,6 @@ CHANNELS: tuple = (
         "calibration",
         _BASE,
         _calibration_loglik,
-        True,
         optional_keys=("spec_chol_data", "spec_cov_chol_data"),
         applies=_calibration_applies,
         marginal=True,
@@ -856,7 +848,6 @@ CHANNELS: tuple = (
         "lines",
         _BASE,
         _lines_loglik,
-        True,
         optional_keys=("spec_chol_data", "spec_cov_chol_data"),
         applies=_lines_applies,
         marginal=True,
@@ -865,7 +856,6 @@ CHANNELS: tuple = (
         "calibration_lines",
         _BASE,
         _calibration_lines_loglik,
-        True,
         optional_keys=("spec_chol_data", "spec_cov_chol_data"),
         applies=_calibration_lines_applies,
         marginal=True,
@@ -874,7 +864,6 @@ CHANNELS: tuple = (
         "line_fluxes",
         ("line_flux_obs", "line_flux_err", "line_flux_waves"),
         _line_gaussian_loglik,
-        True,
         applies=_line_gaussian_applies,
         log_norm=_line_gaussian_norm,
     ),
@@ -882,7 +871,6 @@ CHANNELS: tuple = (
         "line_censor",
         ("line_flux_obs", "line_flux_err", "line_flux_waves"),
         _line_censor_loglik,
-        False,
         optional_keys=("line_flux_limit_mask", "line_flux_model_sigma_frac"),
         applies=_line_censor_applies,
         supersedes=("line_fluxes",),
@@ -892,14 +880,12 @@ CHANNELS: tuple = (
         "line_ratios",
         ("line_ratio_obs", "line_ratio_err"),
         _ratios_loglik,
-        True,
         log_norm=_ratios_norm,
     ),
     Channel(
         "spectral_indices",
         ("index_obs", "index_err"),
         _indices_loglik,
-        True,
         log_norm=_indices_norm,
     ),
 )
