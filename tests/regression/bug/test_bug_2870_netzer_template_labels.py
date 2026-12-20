@@ -136,10 +136,11 @@ def test_upstream_netzer_fiducial_is_the_header_decoded_node_not_its_label():
     """#3029: upstream's 'M=8, a=0, Mdot=0.3' disc is headed M=8, a=0, Mdot=0.03.
 
     data/grahsp_upstream_reference.h5 holds upstream GRAHSP's netzer_mn12 disc, built with the
-    labels (8.0, 0, 0.3) (the enumeration-order mislabeling of #2870). Measured 2026-12-21: it
-    equals tengri's (8.0, 0.0, 0.03) template to 1e-15 over 91 nm to 10 um, and differs from
-    tengri's (8.0, 0.0, 0.3) template by up to 0.39 dex. So the 'shape differs from upstream' of
-    #3029 is upstream's label error, not a tengri template error.
+    labels (8.0, 0, 0.3) (the enumeration-order mislabeling of #2870). Measured 2026-12-21 with
+    both templates read by linear interpolation on the upstream grid, over 91.2 nm to 10 um:
+    the upstream disc equals tengri's (8.0, 0.0, 0.03) template to 1e-15 and differs from
+    tengri's (8.0, 0.0, 0.3) template by up to 0.39 dex (ratio 0.40 to 1.89). So the 'shape
+    differs from upstream' of #3029 is upstream's label error, not a tengri template error.
     """
     path = REPO_ROOT / "data" / "grahsp_upstream_reference.h5"
     with h5py.File(path, "r") as f:

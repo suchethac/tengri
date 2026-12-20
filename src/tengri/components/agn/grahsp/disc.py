@@ -115,10 +115,13 @@ def netzer_disc(
 
     Upstream's importer also labels the table's columns in its own enumeration order, not the
     order of the table's header. The disc it labels (log M, a, Mdot) = (8, 0, 0.3) is the
-    header column for (8, 0, 0.03), and tengri follows the header. Compared at the labeled
-    node, the two discs differ by up to 0.39 dex (a factor 15.9 at 30 nm, 0.15 at 10 um,
-    unit ``l5100``); against the header-decoded node (8, 0, 0.03) they agree to 1e-15
-    over 91 nm to 10 um.
+    header column for (8, 0, 0.03), and tengri follows the header. Both stored templates read
+    by linear interpolation between their nodes, as upstream reads them, over 91.2 nm to
+    10 um: upstream's disc agrees with tengri's (8, 0, 0.03) template to 1e-15, and differs
+    from tengri's (8, 0, 0.3) template by up to 0.39 dex (ratio 0.40 to 1.89, largest at
+    10 um). This function resamples in log space instead, which departs from upstream's
+    linear interpolation of the same template by 0.002 dex below 1 um and 0.42 dex at 10 um
+    (the template has three nodes between 3 and 10 um).
     """
     wave = jnp.asarray(wave_nm)
     disc_wave = device_table(disc_wave_nm)
