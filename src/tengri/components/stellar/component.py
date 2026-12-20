@@ -819,6 +819,10 @@ def _youngest_bin_lookback_multiplier(ssp_lg_age_gyr):
     return jnp.where(is_youngest, boost, 1.0)
 
 
+#: ``L_sun / U`` for the float32 SED unit U = 2**100 (#1388); exact, a power-of-two division.
+_LSUN_OVER_UNIT = LSUN_ERG_PER_S / 2.0**100
+
+
 @functools.partial(jax.custom_jvp, nondiff_argnums=(2,))
 def _mass_scale_lnu(per_msun_lsun, total_mass, sed_unit_log10=0.0):
     r"""``total_mass * per_msun_lsun * L_sun`` with a float32-safe reverse pass (#1206).
@@ -892,8 +896,10 @@ def _mass_scale_lnu(per_msun_lsun, total_mass, sed_unit_log10=0.0):
     # ``SpectrumPrecomp`` seam: byte-identical optimized HLO, finite under
     # jaxlib 0.11.0 and ``nan`` under 0.11.1. So the grouping has to be stated
     # in the graph rather than left to whichever kernel the backend emits.
-    lsun = LSUN_ERG_PER_S / 2.0**100 if sed_unit_log10 != 0.0 else LSUN_ERG_PER_S
-    return jax.lax.optimization_barrier(total_mass * per_msun_lsun) * lsun
+    if sed_unit_log10 != 0.0:
+        # #1388: hat = L_nu / U; the constant is an exact power of two below L_sun.
+        return jax.lax.optimization_barrier(total_mass * per_msun_lsun) * _LSUN_OVER_UNIT
+    return jax.lax.optimization_barrier(total_mass * per_msun_lsun) * LSUN_ERG_PER_S
 
 
 @_mass_scale_lnu.defjvp
@@ -910,8 +916,12 @@ def _mass_scale_lnu_jvp(sed_unit_log10, primals, tangents):
     """
     per_msun_lsun, total_mass = primals
     d_per_msun, d_total_mass = tangents
-    lsun = LSUN_ERG_PER_S / 2.0**100 if sed_unit_log10 != 0.0 else LSUN_ERG_PER_S
-    primal_out = jax.lax.optimization_barrier(total_mass * per_msun_lsun) * lsun
+    if sed_unit_log10 != 0.0:
+        lsun = _LSUN_OVER_UNIT
+        primal_out = jax.lax.optimization_barrier(total_mass * per_msun_lsun) * lsun
+    else:
+        primal_out = jax.lax.optimization_barrier(total_mass * per_msun_lsun) * LSUN_ERG_PER_S
+        lsun = LSUN_ERG_PER_S
     # ``optimization_barrier`` is what keeps the grouping: a ``custom_jvp``'s
     # transpose is inlined into the backward jaxpr and XLA is then free to
     # re-associate it back into ``total_mass * L_sun`` (3.8e43, inf in float32)
