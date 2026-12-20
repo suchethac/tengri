@@ -276,7 +276,10 @@ _lbt_yr = np.asarray(_state_sfh.derived["sfh_grid_lbt_yr"])
 _sfr_history = np.asarray(_state_sfh.derived["sfr_history"])
 t_t_cosmic_gyr = AGE_GYR_FIDUCIAL - _lbt_yr / 1e9
 _idx = np.argsort(_lbt_yr)
-_mass_t = float(np.trapezoid(_sfr_history[_idx], _lbt_yr[_idx]))
+# tengri holds the SFR flat from now to its first lookback node; count that cell.
+_mass_t = float(
+    np.trapezoid(_sfr_history[_idx], _lbt_yr[_idx]) + _sfr_history[_idx][0] * _lbt_yr[_idx][0]
+)
 print(
     f"§2 ∫SFR dt: Synthesizer = {_mass_s:.4f} M⊙, "
     f"tengri pipeline = {_mass_t:.4f} M⊙ (target 1.0000)"

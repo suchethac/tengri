@@ -129,13 +129,19 @@ class TestConstantSFHMassConservation:
         assert abs(numerical - expected) / expected < 0.005
 
     def test_flat_sfr_within_window(self):
-        """SFR should be constant (zero variance) within support."""
+        """SFR should be constant (zero variance) within support.
+
+        A family normalizes over the grid it is evaluated on, counting the cell
+        from lookback 0 to the first node, so the grid starts at the youngest
+        node (T_MIN = 1 Myr) as every model grid does; the in-window nodes are read off it.
+        """
         log_total_mass = 10.0
         start, end = 1e9, 10e9
-        t_in = np.linspace(start + 1e7, end - 1e7, 100)
-        sfr_in = np.array(
-            constant(jnp.array(t_in), log_total_mass=log_total_mass, start=start, end=end)
+        sfr = np.array(
+            constant(jnp.array(T_GRID), log_total_mass=log_total_mass, start=start, end=end)
         )
+        sfr_in = sfr[np.abs(T_GRID - 0.5 * (start + end)) <= 0.5 * (end - start) - 1e7]
+        assert sfr_in.size > 100
         # After renormalization the flat value is approximately
         # 10**log_total_mass / mass_norm, where mass_norm = trapezoid(mask, t)
         # over the FULL grid (including soft-edge bins). Small boundary effects

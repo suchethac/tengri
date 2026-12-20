@@ -66,3 +66,31 @@ def test_window_is_the_integral_of_a_linear_history():
     t = jnp.asarray(np.geomspace(1e6, 1e10, 200))
     sfr = 2.0 + t / 1e7
     np.testing.assert_allclose(float(time_weighted_sfr(sfr, t, 1e7)), 2.505, rtol=2e-3)
+
+
+def test_table_history_younger_than_its_first_row_forms_nothing(synthetic_ssp_wide):
+    """A table is zero outside its rows, so its formed mass is its own trapezoid.
+
+    The youngest row sits 90 Myr back. The first-cell credit belongs to a grid
+    that starts at the youngest SSP node; applied to the table's rows it counted
+    3 Msun/yr over the last 90 Myr that the model never forms (+0.72 %).
+    """
+    from tengri.observation import Observation as _Obs
+
+    model = SEDModel.build(
+        ssp_data=synthetic_ssp_wide,
+        observation=_Obs(photometry=Photometry.from_names(["sdss_r"])),
+        sfh={"type": "table"},
+        neb={"type": "none"},
+        dust_attenuation={"type": "none"},
+        dust_emission={"type": "none"},
+        redshift=Fixed(0.05),
+    )
+    t_gyr = np.concatenate([[0.0], np.linspace(1.0, 13.0, 39)])
+    sfr = np.full(t_gyr.shape, 3.0)
+    sfr[0] = 0.0
+    params = {"sfh_t_gyr": jnp.asarray(t_gyr), "sfh_sfr": jnp.asarray(sfr)}
+    formed = float(model.predict_properties(params, names=("stellar_mass",))["stellar_mass"])
+    # Every row is younger than age(z = 0.05) = 13.09 Gyr, so the table integral is exact.
+    expected = float(np.trapezoid(sfr, t_gyr * 1e9))
+    assert formed == pytest.approx(expected, rel=1e-10)

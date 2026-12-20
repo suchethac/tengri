@@ -395,9 +395,13 @@ assert t_t_valid.min() >= 0, f"negative cosmic age: min={t_t_valid.min()}"
 
 # Formed mass: integrate each history over its whole lookback grid (the SFR is zero
 # beyond the onset), so the segment between the last non-zero node and the zero node
-# that closes the rising edge is included.
+# that closes the rising edge is included. tengri holds the SFR flat from now to its
+# first lookback node; count that cell.
 _order_t = np.argsort(_lbt_yr)
-_mass_formed = float(np.trapezoid(_sfr_history[_order_t], _lbt_yr[_order_t]))
+_mass_formed = float(
+    np.trapezoid(_sfr_history[_order_t], _lbt_yr[_order_t])
+    + _sfr_history[_order_t][0] * _lbt_yr[_order_t][0]
+)
 print(
     f"tengri   ∫SFR dt = {_mass_formed:.4e} M☉  (log_total_mass=10 → 1.0000e+10)"
 )

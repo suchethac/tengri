@@ -1225,7 +1225,8 @@ def _pin_table_mass(total_mass, params, sfh_fn, tab_lbt_yr, t_obs_gyr):
         target = 10.0 ** jnp.asarray(params["sfh_table_log_total_mass"])
     else:
         t_pub, s_pub = collapse_to_support(sfh_fn(tab_lbt_yr), tab_lbt_yr, t_obs_gyr)
-        target = support_mass(s_pub, t_pub)
+        # A table is zero below its youngest row, so no first cell: the plain trapezoid.
+        target = jnp.trapezoid(s_pub, t_pub)
     return jnp.where(total_mass > representable_denominator(1e-30), target, total_mass)
 
 
@@ -4586,8 +4587,8 @@ class StellarSEDComponent:
                 )
         # Published history (#2640): a node is put exactly at age(z) (nodes
         # beyond collapse onto it, SFR from the same interpolant the
-        # trapezoid assumes) and one uniform factor, measured by the plain
-        # trapezoid on that grid, makes its integral equal the formed mass.
+        # trapezoid assumes) and one uniform factor, measured by support_mass
+        # on that grid, makes its integral equal the formed mass.
         # The factor is measured on the history's own grid because the
         # kernel's ``measured_total_mass`` comes from a different quadrature
         # (the dense integrand).

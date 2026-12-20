@@ -279,7 +279,10 @@ _lbt_yr = np.asarray(_state_sfh.derived["sfh_grid_lbt_yr"])
 _sfr_history = np.asarray(_state_sfh.derived["sfr_history"])
 t_t_cosmic_gyr = AGE_GYR_FIDUCIAL - _lbt_yr / 1e9
 _idx = np.argsort(_lbt_yr)
-_mass_t = float(np.trapezoid(_sfr_history[_idx], _lbt_yr[_idx]))
+# tengri holds the SFR flat from now to its first lookback node; count that cell.
+_mass_t = float(
+    np.trapezoid(_sfr_history[_idx], _lbt_yr[_idx]) + _sfr_history[_idx][0] * _lbt_yr[_idx][0]
+)
 print(f"§2 ∫SFR dt: FSPS = {_mass_p:.4f} M⊙, tengri pipeline = {_mass_t:.4f} M⊙ (target 1.0000)")
 
 fig, ax, ax_ratio, ratio = V.overlay_ratio_fig(
@@ -348,7 +351,8 @@ def _p1_case(label, *, sfh_p, tau_p, tage_p, const_p, sfh_t):
     order = np.argsort(lbt_t)
     lbt_t, sfr_t = lbt_t[order], sfr_t[order]
     mass_p = float(np.trapezoid(sfr_p, t_lb_yr))
-    mass_t = float(np.trapezoid(sfr_t, lbt_t))
+    # tengri holds the SFR flat from now to its first lookback node; count that cell.
+    mass_t = float(np.trapezoid(sfr_t, lbt_t) + sfr_t[0] * lbt_t[0])
     sfr_t_on_ref = np.interp(t_lb_yr, lbt_t, sfr_t, left=0.0, right=0.0)
     _assert_comparable(sfr_p, sfr_t_on_ref, name=f"§2 cont'd {label}")
     _p1_cases.append((label, t_lb_yr, sfr_p, lbt_t, sfr_t))

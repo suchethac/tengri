@@ -41,10 +41,12 @@ _WAVE_OBS = np.geomspace(1.2e3, 3.0e4, 400)
     log_total_mass=st.floats(8.0, 12.0),
 )
 def test_dpl_weights_integrate_to_formed_mass(alpha, beta, tau_gyr, log_total_mass):
-    """trapezoid(dpl SFR, lookback) equals 10**log_total_mass over the prior box.
+    """The mass formed by the dpl SFR equals 10**log_total_mass over the prior box.
 
-    The mass rescaling is a trapezoid over the same grid, so the identity holds
-    to float64 round-off (rtol 1e-10 covers a 2000-point sum).
+    The mass formed is the trapezoid over the lookback grid plus the first cell,
+    with the SFR held at its first-node value back to lookback 0. The rescaling
+    uses the same integral on the same grid, so the identity holds to float64
+    round-off (rtol 1e-10 covers a 2000-point sum).
     """
     sfr = np.asarray(
         dpl(
@@ -56,7 +58,7 @@ def test_dpl_weights_integrate_to_formed_mass(alpha, beta, tau_gyr, log_total_ma
             log_total_mass=log_total_mass,
         )
     )
-    formed = float(np.trapezoid(sfr, _T_LOOKBACK))
+    formed = float(np.trapezoid(sfr, _T_LOOKBACK) + sfr[0] * _T_LOOKBACK[0])
     assert np.isfinite(formed)
     assert formed == pytest.approx(10.0**log_total_mass, rel=1e-10)
 

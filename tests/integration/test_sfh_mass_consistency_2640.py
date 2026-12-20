@@ -43,11 +43,13 @@ _Z = 0.1
 
 
 def _trapz_inside_support(sfr, lbt_yr, age_z_yr):
-    """Plain integral of the published history, after checking its support.
+    """Mass formed by the published history, after checking its support.
 
     The history has a node exactly at age(z) and every older node collapses
     onto it: no node lies beyond age(z) (to the grid's float32 resolution) and
-    the trapezoid area over cells starting at age(z) is exactly zero.
+    the trapezoid area over cells starting at age(z) is exactly zero. The
+    integral is the trapezoid plus the first cell held flat back to lookback 0,
+    the mass formed since the grid's first node (#3228).
     """
     sfr = np.asarray(sfr)
     lbt = np.asarray(lbt_yr)
@@ -55,7 +57,7 @@ def _trapz_inside_support(sfr, lbt_yr, age_z_yr):
     beyond = lbt[:-1] >= age_z_yr * (1.0 - 1e-6)
     area_beyond = np.sum((0.5 * (sfr[1:] + sfr[:-1]) * np.diff(lbt))[beyond])
     assert area_beyond == 0.0
-    return float(np.trapezoid(sfr, lbt))
+    return float(np.trapezoid(sfr, lbt) + sfr[0] * lbt[0])
 
 
 @pytest.fixture(scope="module")
