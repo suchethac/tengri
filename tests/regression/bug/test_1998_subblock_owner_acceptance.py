@@ -68,16 +68,16 @@ class TestAGNSubblockOwnerAcceptance:
         with pytest.raises(ValueError, match=r"'polar_beta' is a 'agn\.atten' parameter"):
             tengri.parse_groups(redshift=tengri.Fixed(0.1), agn=agn_bad)
 
-    def test_cos_inc_under_torus_works(self):
-        """Torus-nested cos_inc should work (it's shared, can go anywhere)."""
+    def test_inc_deg_under_torus_works(self):
+        """Torus-nested inc_deg should work (it's shared, can go anywhere)."""
         agn_good = {
             "type": "composable",
-            "torus": {"type": "skirtor", "cos_inc": tengri.Fixed(0.5)},
+            "torus": {"type": "skirtor", "inc_deg": tengri.Fixed(60.0)},
             "atten": {"type": "none"},
         }
-        # cos_inc is shared (agn level), can be placed in any sub-block
+        # inc_deg is shared (agn level), can be placed in any sub-block
         params = tengri.parse_groups(redshift=tengri.Fixed(0.1), agn=agn_good)
-        assert params.get_fixed_values()["agn_cos_inc"] == 0.5
+        assert params.get_fixed_values()["agn_inc_deg"] == 60.0
 
     def test_torus_owned_param_under_torus_works(self):
         """A torus-owned param under torus should work (e.g., tau_skirtor)."""

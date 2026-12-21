@@ -234,7 +234,6 @@ def xray_seds(ssp):
     )
     l2500_c = _l2500(sed_c)
 
-    cos_inc = float(np.cos(np.radians(INCL_DEG)))
 
     def _tengri(log_lbol):
         return SEDModel.build(
@@ -259,7 +258,7 @@ def xray_seds(ssp):
                 "disc": {"type": "schartmann2005", "all_params": Fixed(DEFAULT)},
                 "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
                 "agn_log_lbol": Fixed(log_lbol),
-                "agn_cos_inc": Fixed(cos_inc),
+                "agn_inc_deg": Fixed(INCL_DEG),
                 "all_params": Fixed(DEFAULT),
             },
             xray={"type": "yang20", "log_nh": Fixed(0.0), "all_params": Fixed(DEFAULT)},

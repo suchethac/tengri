@@ -463,7 +463,7 @@ class Parameters:
     agn_p_skirtor              Fixed(1.0)        SKIRTOR radial density gradient
     agn_q_skirtor              Fixed(1.0)        SKIRTOR polar density gradient
     agn_oa_skirtor             Fixed(40)         SKIRTOR opening angle (degrees)
-    agn_cos_inc                Fixed(0.5)        Cosine of inclination (0=edge-on)
+    agn_inc_deg                Fixed(30.0)       Viewing angle [deg] (0=face-on, 90=edge-on)
     ========================== ================= =======================================
 
     **Radio** (``radio=True``):

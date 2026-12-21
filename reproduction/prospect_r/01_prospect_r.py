@@ -1407,7 +1407,7 @@ print(
 )
 
 # Pin tengri's SKIRTOR to ProSpect's `SKIRTOR_interp` defaults so the two read the
-# *same* point in the Stalevski (2016) library: inclination an=30° (cos_inc=0.866 —
+# *same* point in the Stalevski (2016) library: inclination an=30° (`agn_inc_deg` = 30 —
 # a Type-1 sightline that looks into the polar cone and sees the disc), opening angle
 # ct=40°, optical depth ta=1, and p=q=1. `agn_log_lbol` is the 4π accretion power, while ProSpect's ``lum``
 # fixes the line-of-sight integral, so `agn_log_lbol` is set below by the LOS/4π factor measured from tengri.
@@ -1444,7 +1444,7 @@ def _agn_model(log_lbol: float) -> SEDModel:
         agn={
             "type": "skirtor_stalevski",
             "agn_log_lbol": Fixed(log_lbol),
-            "agn_cos_inc": Fixed(float(np.cos(np.radians(30.0)))),  # ProSpect an=30°
+            "agn_inc_deg": Fixed(30.0),  # ProSpect an=30°
             "agn_oa_skirtor": Fixed(40.0),  # ProSpect ct=40°
             "agn_tau_skirtor": Fixed(1.0),  # ProSpect ta=1
             "agn_p_skirtor": Fixed(1.0),  # ProSpect p=1
@@ -1528,7 +1528,7 @@ m_skirtor_sweep = SEDModel.build(
     agn={
         "type": "skirtor_stalevski",
         "agn_log_lbol": Uniform(9.0, 13.0, default=11.4),
-        "agn_cos_inc": Uniform(0.0, 1.0, default=0.866),
+        "agn_inc_deg": Uniform(0.0, 90.0, default=30.0),
         "agn_oa_skirtor": Uniform(10.0, 80.0, default=40.0),
         "agn_tau_skirtor": Uniform(0.1, 11.0, default=1.0),
         "agn_p_skirtor": Fixed(1.0),
@@ -1548,7 +1548,7 @@ for _ct, _an, _ta in SKIRTOR_NODES:
     _s = m_skirtor_sweep.predict_state(
         {
             "agn_log_lbol": _log_lbol,
-            "agn_cos_inc": float(np.cos(np.radians(_an))),
+            "agn_inc_deg": float(_an),
             "agn_oa_skirtor": float(_ct),
             "agn_tau_skirtor": float(_ta),
         }
@@ -1613,7 +1613,7 @@ m_fritz = SEDModel.build(
             "type": "fritz",
             "agn_fritz_oa": Uniform(20.0, 60.0, default=60.0),
             "agn_fritz_r_ratio": Fixed(60.0),  # ProSpect AGNrm default
-            "agn_cos_inc": Uniform(0.0, 1.0, default=0.5),
+            "agn_inc_deg": Uniform(0.0, 90.0, default=60.0),
             "agn_fritz_tau": Uniform(0.1, 10.0, default=1.0),
             "agn_fritz_gamma": Uniform(0.0, 6.0, default=4.0),
             "agn_fritz_beta": Uniform(-1.0, 0.0, default=-0.5),
@@ -1640,8 +1640,8 @@ for _ct, _an, _ta, _al, _be in FRITZ_NODES:
         {
             "agn_log_lbol": _log_lbol,
             "agn_fritz_oa": float(_ct),
-            # Viewing elevation an = psi: cos i = sin psi.
-            "agn_cos_inc": float(np.sin(np.radians(_an))),
+            # Viewing elevation an = psi: i = 90 deg - psi.
+            "agn_inc_deg": 90.0 - float(_an),
             "agn_fritz_tau": float(_ta),
             "agn_fritz_gamma": float(_al),
             "agn_fritz_beta": float(_be),
