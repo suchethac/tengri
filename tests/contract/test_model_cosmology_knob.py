@@ -210,3 +210,41 @@ def test_simulate_and_measure_take_the_models_distance(ssp):
     )
     assert _build(ssp)._dl_cm_kw({"redshift": 0.3}) == {}
     assert callable(line_flux)
+
+
+def test_simulate_photometry_follows_cosmo(synthetic_ssp):
+    import jax.numpy as jnp
+
+    from tengri import load_filter_set
+    from tengri.analysis.simulate import photometry_from_sfh
+    from tengri.cosmology import age_at_z, luminosity_distance
+
+    filters = load_filter_set(["sdss_r"])
+    t = jnp.linspace(0.5, 10.0, 50)
+    sfr = jnp.exp(-t / 3.0) + 0.01
+    kw = dict(log_z=-0.3, redshift=0.3, apply_igm=False, t_obs_gyr=9.0)
+    base = photometry_from_sfh(t, sfr, synthetic_ssp, filters, **kw)["flux"]
+    assert float(
+        photometry_from_sfh(t, sfr, synthetic_ssp, filters, cosmo=PLANCK18, **kw)["flux"][0]
+    ) == float(base[0])
+    other = photometry_from_sfh(t, sfr, synthetic_ssp, filters, cosmo=OTHER, **kw)["flux"]
+    ratio = (float(luminosity_distance(0.3)) / float(luminosity_distance(0.3, cosmo=OTHER))) ** 2
+    np.testing.assert_allclose(float(other[0]) / float(base[0]), ratio, rtol=1e-6)
+    # With no explicit t_obs the observation age is age_at_z(z, cosmo): a different SED too.
+    free = dict(log_z=-0.3, redshift=0.3, apply_igm=False)
+    a = float(photometry_from_sfh(t, sfr, synthetic_ssp, filters, **free)["flux"][0])
+    b = float(photometry_from_sfh(t, sfr, synthetic_ssp, filters, cosmo=OTHER, **free)["flux"][0])
+    assert float(age_at_z(0.3)) != float(age_at_z(0.3, cosmo=OTHER))
+    assert abs(b / a - ratio) > 1e-9
+
+
+def test_measure_from_prediction_uses_the_models_distance(ssp):
+    from tengri import measure
+    from tengri.cosmology import luminosity_distance
+
+    def hbeta(model):
+        return float(measure.from_prediction(model.predict({}), lines=["Halpha"])["Halpha"])
+
+    base, other = hbeta(_build(ssp)), hbeta(_build(ssp, cosmology=OTHER))
+    ratio = (float(luminosity_distance(0.3)) / float(luminosity_distance(0.3, cosmo=OTHER))) ** 2
+    np.testing.assert_allclose(other / base, ratio, rtol=2e-3)
