@@ -303,6 +303,12 @@ _DPL_TWO_COMPONENT_MAP = {
     "agn_xray_delta_alpha_ox": ("agn_xray_delta_alpha_ox", 1.0, 0.0),
     "agn_xray_e_cut": ("agn_xray_e_cut", 1.0, 0.0),
     "line_flux_scaling": ("line_flux_scaling", 1.0, 0.0),
+    "mol_h2_log_mass": ("mol_h2_log_mass", 1.0, 0.0),
+    "mol_h2_slope": ("mol_h2_slope", 1.0, 0.0),
+    "mol_h2_log_density": ("mol_h2_log_density", 1.0, 0.0),
+    "mol_h2_log_h_ratio": ("mol_h2_log_h_ratio", 1.0, 0.0),
+    "mol_h2_opr_frac": ("mol_h2_opr_frac", 1.0, 0.0),
+    "mol_h2_tau_si": ("mol_h2_tau_si", 1.0, 0.0),
 }
 
 _CONTINUITY_TWO_COMPONENT_MAP = {
@@ -545,6 +551,12 @@ _CONTINUITY_TWO_COMPONENT_MAP = {
     "agn_xray_delta_alpha_ox": ("agn_xray_delta_alpha_ox", 1.0, 0.0),
     "agn_xray_e_cut": ("agn_xray_e_cut", 1.0, 0.0),
     "line_flux_scaling": ("line_flux_scaling", 1.0, 0.0),
+    "mol_h2_log_mass": ("mol_h2_log_mass", 1.0, 0.0),
+    "mol_h2_slope": ("mol_h2_slope", 1.0, 0.0),
+    "mol_h2_log_density": ("mol_h2_log_density", 1.0, 0.0),
+    "mol_h2_log_h_ratio": ("mol_h2_log_h_ratio", 1.0, 0.0),
+    "mol_h2_opr_frac": ("mol_h2_opr_frac", 1.0, 0.0),
+    "mol_h2_tau_si": ("mol_h2_tau_si", 1.0, 0.0),
 }
 
 _SEEDED_DRAW_NAMES = {

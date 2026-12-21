@@ -569,6 +569,41 @@ xray={'type': 'simple', 'log_nh': Fixed(21.0)}  # Hydrogen column density, log10
 - X-ray can be free or fixed like any component.
 
 
+### Molecular gas: `molecular`
+
+**Structural keys:**
+- `'type'`: Not a top-level selector here: a flat `molecular={'type': ...}` raises and shows the sub-block form below.
+- `'all_params'`: Wildcard: sets every parameter of every tracer block to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'`.
+- `'h2'`: H2 pure rotational lines S(0) to S(7) (ADR-0025), a sub-block with its own keys:
+  - `'type'`: `'powerlaw'` (warm gas with dN/dT proportional to T^-n) or `'none'` (off).
+  - `'t_low'`, `'t_eq'`, `'t_high'`: lower limit, ortho-to-para break and upper limit of the temperature distribution [K]; defaults 100, 1000, 2000.
+  - `'geometry'`: silicate dust geometry of the lines' own screen, `'screen'` (default) or `'mixed'`.
+  - `'rates'`: H2-H2 collision rates, `'wan2018'` (default) or `'flower_roueff1998'`.
+  - `'all_params'`: Wildcard over the `mol_h2_` parameters, as in every group.
+
+**Parameters** (default prior as declared; each is free by default once the block is on):
+- `mol_h2_log_mass`: log10 of the H2 mass between the temperature limits, no helium [log10(Msun)]. Default prior `Uniform(5.0, 10.0)` (default 8.0).
+- `mol_h2_slope`: power-law index n of dN/dT proportional to T^-n [dimensionless]. Default prior `Uniform(3.0, 7.0)` (default 4.0).
+- `mol_h2_log_density`: log10 H2 volume density [log10(cm^-3)]. Default prior `Uniform(2.0, 8.0)` (default 5.0).
+- `mol_h2_log_h_ratio`: log10 of the atomic to molecular hydrogen density ratio n(H)/n(H2) [dex]. Default prior `Uniform(-4.0, 1.0)` (default -1.0).
+- `mol_h2_opr_frac`: ortho-to-para ratio over its equilibrium value, below t_eq [dimensionless]. Default prior `Uniform(0.1, 1.0)` (default 0.5).
+- `mol_h2_tau_si`: silicate optical depth at 9.7 um of the lines' own screen [dimensionless]. Default prior `Uniform(0.0, 5.0)` (default 0.0).
+
+The block publishes the derived total S(0)-S(7) line luminosity `L_H2` after its own silicate extinction [log10 erg/s], next to `log_warm_h2_mass` and `h2_opr`.
+
+**Minimal example:**
+```python
+molecular={'h2': {'type': 'powerlaw', 'all_params': FREE}}
+molecular={'h2': {'type': 'powerlaw', 'tau_si': Fixed(0.0), 'rates': 'flower_roueff1998'}}
+```
+
+**Gotchas:**
+- A flat `molecular={'type': 'powerlaw'}` raises and shows the sub-block form.
+- The lines sit behind their own silicate screen; the stellar dust screen never touches them.
+- The exact path, `WavePrecomp` (photometry), `SpectrumPrecomp` (spectrum) and `FeaturePrecomp` (when it tabulates lines) carry the lines; `Fitter(approx='auto')` takes the exact path.
+- See `docs/model_reference/molecular.md` for the physics.
+
+
 ### AGN: `agn`
 
 **Structural keys:**

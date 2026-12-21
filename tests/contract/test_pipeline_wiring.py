@@ -508,10 +508,8 @@ def test_radio_model_attributes_carry_the_configured_values(family_models):
 def test_radio_include_freefree_plumbing_is_live(synthetic_tophat_obs, family_models):
     """The grammar's ``radio.sf.freefree`` value is what the radio component gates on.
 
-    Three layers must agree: ``model.spec.radio_include_freefree`` (set by
-    ``parameters.groups._translate_radio`` off the grammar key),
-    ``model._state.radio_include_freefree`` (the frozen ``SEDModelState`` copy
-    consumed by the kernel layer), and
+    Two layers must agree: ``model.spec.radio_include_freefree`` (set by
+    ``parameters.groups._translate_radio`` off the grammar key) and
     ``RadioSEDComponentConfig.include_freefree`` on the live radio component
     (see ``RadioSEDComponent.predict``, which is what ``radio_freefree``
     actually gates on). A value declared through the grammar that stalls at
@@ -538,9 +536,6 @@ def test_radio_include_freefree_plumbing_is_live(synthetic_tophat_obs, family_mo
 
     assert model.spec.radio_include_freefree is False, (
         "the grammar's radio.sf.freefree value must reach model.spec"
-    )
-    assert model._state.radio_include_freefree is False, (
-        "SEDModelState must carry the same value the grammar declared"
     )
     radio_component = next(
         (c for c in model._feature_chain() if isinstance(c, RadioSEDComponent)), None

@@ -96,6 +96,14 @@ CASES = (
         posterior_xfail_issue=3719,
     ),
     UseCase(
+        "hmc_multiband",
+        "star_forming_photometry",
+        UV_TO_MIR,
+        0.05,
+        posterior="mcmc_hmc",
+        posterior_xfail_issue=4164,
+    ),
+    UseCase(
         "quiescent",
         "quiescent_z0",
         SDSS,
