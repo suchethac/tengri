@@ -9,7 +9,10 @@ across parallel job legs.
 With --durations <json> the split is instead balanced by measured duration:
 files are assigned by greedy longest-processing-time (duration descending,
 ties by path; each goes to the currently lightest part, ties by lowest part
-index). A file missing from the ledger gets the ledger's median duration.
+index). A file missing from the ledger runs at the 90th-percentile default
+duration (see :func:`default_duration`; 1.0 s for an empty ledger) and a
+`::warning` naming each such file is printed to stderr, so a missing entry
+never silently makes a leg look lighter than it is.
 Within a part the paths are sorted. The ledger for tests/contract is
 tools/ci_contract_durations.json; it is read with --pattern '**/test_*.py' (the
 builders/ subtree) and --exclude for the 14 files that have their own shards. Its
@@ -62,7 +65,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import statistics
+import math
 import sys
 from pathlib import Path
 
@@ -118,15 +121,27 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def default_duration(ledger: dict[str, float]) -> float:
+    """Conservative default for a file the ledger has not measured yet: the
+    90th percentile, so a new file never makes a leg look lighter than it is."""
+    values = sorted(ledger.values())
+    n = len(values)
+    if n == 0:
+        return 1.0
+    return values[max(0, math.ceil(0.9 * n) - 1)]
+
+
 def balance_by_duration(
     files: list[Path], ledger: dict[str, float], parts: int
 ) -> list[list[Path]]:
     """Greedy longest-processing-time assignment; deterministic.
 
-    Files absent from the ledger take the ledger's median duration.
+    Files absent from the ledger take ``default_duration(ledger)`` (the 90th
+    percentile, 1.0 s for an empty ledger); ``main()`` prints a `::warning`
+    listing each such file to stderr.
     """
-    median = statistics.median(ledger.values()) if ledger else 1.0
-    weight = {f: float(ledger.get(str(f), median)) for f in files}
+    fallback = default_duration(ledger)
+    weight = {f: float(ledger.get(str(f), fallback)) for f in files}
     ordered = sorted(files, key=lambda f: (-weight[f], str(f)))
     loads = [0.0] * parts
     buckets: list[list[Path]] = [[] for _ in range(parts)]
@@ -172,6 +187,17 @@ def main(argv: list[str] | None = None) -> int:
                 f"::error::cannot read durations ledger {args.durations}: {exc}", file=sys.stderr
             )
             return 1
+        missing = [str(f) for f in all_files if str(f) not in ledger]
+        if missing:
+            d = default_duration(ledger)
+            names = ", ".join(missing[:8])
+            tail = " ..." if len(missing) > 8 else ""
+            print(
+                f"::warning::{len(missing)} test file(s) under {root} are not in "
+                f"{args.durations.name} and run at the default {d:.0f} s "
+                f"(90th percentile): {names}{tail}; refresh the ledger from a measured run",
+                file=sys.stderr,
+            )
         part_files = balance_by_duration(all_files, ledger, args.of)[args.part - 1]
         if not part_files:
             print(f"::error::empty part: part {args.part} of {args.of} is empty", file=sys.stderr)

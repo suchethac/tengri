@@ -1541,11 +1541,13 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "${{ matrix.bug_half }}" ]; then
-            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 3 --join --durations tools/ci_bug_durations.json 2>&1) || exit 1
+            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 3 --join --durations tools/ci_bug_durations.json 2>"$RUNNER_TEMP/split.err") || { cat "$RUNNER_TEMP/split.err" >&2; exit 1; }
+            cat "$RUNNER_TEMP/split.err" >&2
             echo "value=$RESULT" >> "$GITHUB_OUTPUT"
           elif [ -n "${{ matrix.contract_part }}" ]; then
             # The 14 files of contract-heavy and contract-redshift run in their own shards.
-            RESULT=$(python tools/ci_split_paths.py --root tests/contract --pattern '**/test_*.py' --part ${{ matrix.contract_part }} --of 5 --join --durations tools/ci_contract_durations.json --exclude test_chain_program.py,test_precompute_runtime_equivalence.py,test_precompute_protocol.py,test_param_groups_agn.py,test_agn_subblock_wildcard_scoping.py,test_nebular_backend_capabilities.py,test_band_projection_sweep.py,test_registry_components_emit.py,test_channel_engine_sweep.py,test_redshift_runtime_sweep.py,test_sampler_sweep.py,test_menu_use_strings_build.py,test_grid_support_policy.py,test_discovery_menu_and_catalog.py 2>&1) || exit 1
+            RESULT=$(python tools/ci_split_paths.py --root tests/contract --pattern '**/test_*.py' --part ${{ matrix.contract_part }} --of 5 --join --durations tools/ci_contract_durations.json --exclude test_chain_program.py,test_precompute_runtime_equivalence.py,test_precompute_protocol.py,test_param_groups_agn.py,test_agn_subblock_wildcard_scoping.py,test_nebular_backend_capabilities.py,test_band_projection_sweep.py,test_registry_components_emit.py,test_channel_engine_sweep.py,test_redshift_runtime_sweep.py,test_sampler_sweep.py,test_menu_use_strings_build.py,test_grid_support_policy.py,test_discovery_menu_and_catalog.py 2>"$RUNNER_TEMP/split.err") || { cat "$RUNNER_TEMP/split.err" >&2; exit 1; }
+            cat "$RUNNER_TEMP/split.err" >&2
             echo "value=$RESULT" >> "$GITHUB_OUTPUT"
           else
             echo "value=${{ matrix.paths }}" >> "$GITHUB_OUTPUT"
@@ -1985,7 +1987,8 @@ jobs:
           if [ -z "${{ matrix.bug_half }}" ]; then
             echo "value=${{ matrix.paths }}" >> "$GITHUB_OUTPUT"
           else
-            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 3 --join --durations tools/ci_bug_durations.json 2>&1) || exit 1
+            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 3 --join --durations tools/ci_bug_durations.json 2>"$RUNNER_TEMP/split.err") || { cat "$RUNNER_TEMP/split.err" >&2; exit 1; }
+            cat "$RUNNER_TEMP/split.err" >&2
             echo "value=$RESULT" >> "$GITHUB_OUTPUT"
           fi
       - run: |
