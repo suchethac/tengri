@@ -34,7 +34,6 @@ from tengri.components.agn._publication import (
 )
 from tengri.components.agn._torus_inclination import (
     TORUS_LEDGER_KEYS,
-    absent_torus_ledger,
     torus_ledger,
 )
 from tengri.components.agn.silva04 import create_silva04_from_grid
@@ -81,9 +80,9 @@ class Silva04TorusState(SEDComponentState):
     ----------
     name : str
         Component identifier.
-    silva04_fn : callable or None
-        Compiled interpolation function from create_silva04_from_grid,
-        or None if templates are not available.
+    silva04_fn : callable
+        Compiled interpolation function from create_silva04_from_grid
+        (raises ConfigError, not None, when the grid is missing).
     """
 
     name: str = "silva04"
@@ -205,8 +204,8 @@ class Silva04Torus(SEDModelComponent):
 
         Returns
         -------
-        callable or None
-            Interpolation function from create_silva04_from_grid, or None
+        callable
+            Interpolation function from create_silva04_from_grid.
             (``load`` raises ``ConfigError`` when ``grid_path`` is unset or unreadable).
         """
         if not self.config.grid_path:
@@ -264,9 +263,13 @@ class Silva04Torus(SEDModelComponent):
               (see Cross-component outputs).
 
         """
-        # If templates are not loaded, return zero emission
+        # No template data: precompute() has not run (or found no grid). Emitting zero here would
+        # be a torus that silently contributes nothing (#1738).
         if not hasattr(self, "data") or self.data is None:
-            return sed_in, absent_torus_ledger()
+            raise ConfigError(
+                "Silva+04 torus: no template data. Call precompute() first (SEDModel does this "
+                "at build) with a config whose grid_path names a readable template grid."
+            )
 
         silva04_fn = self.data
 

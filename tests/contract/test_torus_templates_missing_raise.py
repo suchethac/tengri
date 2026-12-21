@@ -43,3 +43,14 @@ def test_a_missing_grid_file_raises_and_names_the_path(cls, cfg, tmp_path):
     with pytest.raises((ConfigError, FileNotFoundError)) as excinfo:
         cls(config=cfg(grid_path=str(missing))).load(None)
     assert str(missing) in str(excinfo.value)
+
+
+@pytest.mark.parametrize(("cls", "cfg"), TORI, ids=IDS)
+def test_predict_without_precompute_raises_instead_of_emitting_zero(cls, cfg):
+    """No template data (``precompute()`` never ran) is an error from ``predict`` too (#1738)."""
+    import jax.numpy as jnp
+
+    component = cls(config=cfg(grid_path=None))
+    wave = jnp.logspace(2, 5, 50)
+    with pytest.raises(ConfigError, match="no template data"):
+        component.predict({"log_lbol": 44.0}, jnp.zeros_like(wave), wave)

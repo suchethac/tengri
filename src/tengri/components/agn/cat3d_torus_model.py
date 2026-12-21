@@ -34,7 +34,6 @@ from tengri.components.agn._publication import (
 )
 from tengri.components.agn._torus_inclination import (
     TORUS_LEDGER_KEYS,
-    absent_torus_ledger,
     torus_ledger,
 )
 from tengri.components.agn.cat3d_wind import create_cat3d_wind_from_grid
@@ -86,9 +85,9 @@ class CAT3DTorusState(SEDComponentState):
     ----------
     name : str
         Component identifier.
-    cat3d_fn : callable or None
-        Compiled interpolation function from create_cat3d_wind_from_grid,
-        or None if templates are not available.
+    cat3d_fn : callable
+        Compiled interpolation function from create_cat3d_wind_from_grid
+        (raises ConfigError, not None, when the grid is missing).
     """
 
     name: str = "cat3d_wind"
@@ -230,8 +229,8 @@ class CAT3DTorus(SEDModelComponent):
 
         Returns
         -------
-        callable or None
-            Interpolation function from create_cat3d_wind_from_grid, or None
+        callable
+            Interpolation function from create_cat3d_wind_from_grid.
             (``load`` raises ``ConfigError`` when ``grid_path`` is unset or unreadable).
         """
         if not self.config.grid_path:
@@ -291,9 +290,13 @@ class CAT3DTorus(SEDModelComponent):
               (see Cross-component outputs).
 
         """
-        # If templates are not loaded, return zero emission
+        # No template data: precompute() has not run (or found no grid). Emitting zero here would
+        # be a torus that silently contributes nothing (#1738).
         if not hasattr(self, "data") or self.data is None:
-            return sed_in, absent_torus_ledger()
+            raise ConfigError(
+                "CAT3D-WIND torus: no template data. Call precompute() first (SEDModel does this "
+                "at build) with a config whose grid_path names a readable template grid."
+            )
 
         cat3d_fn = self.data
 

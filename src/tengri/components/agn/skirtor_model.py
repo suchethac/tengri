@@ -266,9 +266,9 @@ class SKIRTORTorusState(SEDComponentState):
     ----------
     name : str
         Component identifier.
-    skirtor_fn : callable or None
-        Compiled interpolation function from create_skirtor_from_grid,
-        or None if templates are not available.
+    skirtor_fn : callable
+        Compiled interpolation function from create_skirtor_from_grid
+        (``load`` raises ``ConfigError``, not None, when the grid is missing).
     """
 
     name: str = "skirtor"
@@ -656,23 +656,13 @@ class SKIRTORTorus(SEDModelComponent):
         )
         from tengri.utils.scale import representable_denominator
 
-        # If templates are not loaded, return zero emission
+        # No template data: precompute() has not run (or found no grid). Emitting zero here would
+        # be a torus that silently contributes nothing (#1738).
         if not hasattr(self, "data") or self.data is None:
-            absent = jnp.array(-jnp.inf)
-            zero_dict = {
-                "log_L_agn_disc": absent,
-                "log_L_agn_disc_los": absent,
-                "log_L_agn_disc_unemitted": absent,
-                "log_L_agn_disc_unemitted_los": absent,
-                "log_L_agn_torus": absent,
-                "log_L_agn_torus_los": absent,
-                "log_L_agn_polar_dust": absent,
-                "log_L_agn_polar_dust_los": absent,
-                "L_2500_30deg": jnp.array(0.0),
-                "L_6um": jnp.array(0.0),
-                "L_12um": jnp.array(0.0),
-            }
-            return sed_in, with_lsun_siblings(zero_dict)
+            raise ConfigError(
+                "SKIRTOR torus: no template data. Call precompute() first (SEDModel does this "
+                "at build) with a config whose grid_path names a readable template grid."
+            )
 
         skirtor_fn = self.data
 
