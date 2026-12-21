@@ -92,6 +92,13 @@ COMPONENT_CASES = {
         "star_forming_photometry",
         {**_NO_RADIO_IR, "radio": {"sf": {"type": "mccheyne2022"}}},
     ),
+    # Shock forms its SED and WavePrecomp band table in the state's unit (#1388 stage 3):
+    # the relative (frac) and the absolute (lhalpha) normalizations.
+    "shock_frac": ("star_forming_photometry", {"shock": {"frac": 0.1}}),
+    "shock_lhalpha": (
+        "star_forming_photometry",
+        {"shock": {"norm": "lhalpha", "log_lhalpha": 40.0}},
+    ),
 }
 
 
