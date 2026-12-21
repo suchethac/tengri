@@ -45,13 +45,10 @@ def test_preallocated_table_matches_stack_reference(ssp_data_fsps, monkeypatch):
         for z, transmission in zip(z_grid, transmissions)
     ]
     expected = np.stack(
-        [
-            np.stack([getattr(fold, name) for fold in folds])
-            for name in exact_fold.SubbandFold._fields
-        ]
+        [np.stack([getattr(fold, name) for fold in folds]) for name in exact_fold.TABLE_FIELDS]
     )
     actual = exact_fold.subband_fold_table(ssp_data_fsps, bands, z_grid, igm_model="inoue")
-    for name, reference in zip(exact_fold.SubbandFold._fields, expected):
+    for name, reference in zip(exact_fold.TABLE_FIELDS, expected):
         np.testing.assert_array_equal(getattr(actual, name), reference)
     _subband_cache.clear_memo()
 
