@@ -85,6 +85,7 @@ def test_all_association_keys_registered(name: str, table: dict | list):
         ("calzetti", "calzetti2000"),
         ("kriek_conroy", "kriek_conroy2013"),
         ("smc", "pei1992"),
+        ("tea", "faucher2024"),
         ("lmc", "pei1992"),
         ("cardelli", "cardelli1989"),
         ("salim", "salim2018"),

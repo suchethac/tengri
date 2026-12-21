@@ -16,8 +16,8 @@ full Astrodust grid, 0.1-30 000 um -- the same wavelength range tengri
 integrates the emitted SED over for ``L_IR``) divided by the dust mass per
 H atom, and ``U = 10**dust_lgU`` the model's radiation-field parameter
 (Hensley & Draine 2023's sole continuous axis, ``log10(U)`` in local-ISRF
-units). THEMIS (Jones et al. 2017) ships no mass scale in
-``data/themis_templates.h5`` and raises when asked.
+units). THEMIS (Jones et al. 2017) takes its scale from the power per H
+recorded in ``data/themis_templates.h5`` and the ``md_over_mh`` ratio.
 """
 
 from __future__ import annotations
@@ -106,6 +106,24 @@ def test_u_times_ten_lowers_mass_by_one_dex(synthetic_ssp_wide):
     mass1 = float(m1.predict_properties({}, names=("log_dust_mass",))["log_dust_mass"])
     mass2 = float(m2.predict_properties({}, names=("log_dust_mass",))["log_dust_mass"])
     assert mass2 - mass1 == pytest.approx(-1.0, abs=1e-12)
+
+
+def test_astrodust_mass_uses_the_clipped_field():
+    # dust_lgU above the template grid top is clipped to the grid edge for the
+    # emitted SED; log_dust_mass must use the same clipped field, so a lgU one
+    # dex above the grid top gives the same mass as the grid top itself at the
+    # same L_IR. (A model build refuses a Fixed lgU outside the grid extent,
+    # so this drives the component directly, as
+    # test_mass_uses_linear_luminosity_when_log_input_is_absent does.)
+    component = AstrodustIRSEDComponent()
+    wave = jnp.geomspace(1.0e3, 1.0e7, 256)
+    inputs = {"L_ir": jnp.array(1.0e35), "templates": component.load(wave)}
+    lgU_max = float(inputs["templates"]["lgU_grid"][-1])
+    _, edge = component.predict({"lgU": jnp.array(lgU_max)}, jnp.zeros_like(wave), wave, **inputs)
+    _, over = component.predict(
+        {"lgU": jnp.array(lgU_max + 1.0)}, jnp.zeros_like(wave), wave, **inputs
+    )
+    np.testing.assert_allclose(over["log_dust_mass"], edge["log_dust_mass"], rtol=1e-6)
 
 
 def test_stored_mass_scale_matches_the_template_file(synthetic_ssp_wide):

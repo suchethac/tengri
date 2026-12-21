@@ -399,6 +399,28 @@ def test_line_flux_override_values_move_the_fingerprint():
     )
 
 
+def test_params_override_values_move_the_fingerprint():
+    """Same photometry + same params_override: identical values fingerprint alike,
+    different values fingerprint apart (#4177)."""
+    ssp = _small_ssp()
+    obs = Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"]))
+    model = SEDModel(_base_spec(), ssp, observation=obs)
+    data = jnp.ones(3)
+    noise = jnp.ones(3) * 0.1
+    shared = {"dust_Rv": 3.1}
+    fa = Fitter(model, data, noise, data_type="photometry", params_override=shared)
+    equal_copy = {"dust_Rv": 3.1}
+    fb = Fitter(model, data, noise, data_type="photometry", params_override=equal_copy)
+    different = {"dust_Rv": 3.6}
+    fc = Fitter(model, data, noise, data_type="photometry", params_override=different)
+    assert _data_fingerprint(fa) == _data_fingerprint(fb), (
+        "identical params_override values must fingerprint alike"
+    )
+    assert _data_fingerprint(fa) != _data_fingerprint(fc), (
+        "different params_override values must move the fingerprint (#4177)"
+    )
+
+
 def test_data_length_does_move_the_engine_key():
     """Two Fitters differing in data LENGTH get different engine keys (shape row)."""
     ssp = _small_ssp()

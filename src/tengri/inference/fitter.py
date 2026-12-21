@@ -117,6 +117,11 @@ _SPEC_STATIC_FORWARD_PARAMS = {
     "neb_fdust_frac": lambda v: float(v) != 0.0,
 }
 
+#: Bytes of live draw arrays allowed per chunk of posterior samples.
+POSTERIOR_DRAW_BUDGET_BYTES = 1_000_000_000
+#: Measured live ``(n_samples, n_age, n_wave)`` float64 copies in the vmapped draw program.
+POSTERIOR_DRAW_LIVE_COPIES = 8
+
 
 def _many_eval_samplers() -> frozenset[str]:
     """Return the methods whose fit is thousands of forward evaluations.
@@ -1578,10 +1583,13 @@ def _resolve_batch_fit_approx(model, approx, data_type):
 
         if _has_free_agb_dust_weight(model):
             return model
-        # age_binned (#2528): no WavePrecomp/SpectrumPrecomp LUT, mirroring
+        # age_binned (#2528) and molecular have no WavePrecomp/SpectrumPrecomp LUT, mirroring
         # Fitter._auto_approx_config's same-named guard -- "auto" stays exact
         # rather than attempting a clone that raises at construction.
-        if getattr(getattr(model, "spec", None), "dust_model", None) == "age_binned":
+        spec = getattr(model, "spec", None)
+        if getattr(spec, "dust_model", None) == "age_binned" or getattr(
+            spec, "molecular_h2", False
+        ):
             return model
 
         state = getattr(model, "approx", None)
@@ -2858,11 +2866,14 @@ class Fitter:
             WavePrecomp,
         )
 
-        # age_binned (#2528) has no WavePrecomp/SpectrumPrecomp LUT (a build
+        # age_binned (#2528) and molecular have no WavePrecomp/SpectrumPrecomp LUT (a build
         # with either explicit raises at construction, see SEDModel.__init__);
         # "auto" must still resolve to a model that fits, so it stays exact
         # here rather than attempting a clone that would raise.
-        if getattr(getattr(model, "spec", None), "dust_model", None) == "age_binned":
+        spec = getattr(model, "spec", None)
+        if getattr(spec, "dust_model", None) == "age_binned" or getattr(
+            spec, "molecular_h2", False
+        ):
             return None
         # AGB dust-shell (#2534): "auto" resolves to the exact path for a
         # model with a free agb_dust_weight (see _has_free_agb_dust_weight).
@@ -5190,6 +5201,22 @@ class Fitter:
             likelihood, pos_dict, key, n_samples, existing_samples, verbose=verbose
         )
 
+    def _auto_posterior_chunk(self, n_samples: int) -> int:
+        """Return the draw chunk size that fits the posterior-draw memory budget.
+
+        Notes
+        -----
+        For 200 samples on a 500-pixel spectrum the vmapped draw held about
+        6.47 GB of temporaries (9.5 GB peak RSS); chunking to 20 samples peaked
+        at 3.3 GB. The program keeps :data:`POSTERIOR_DRAW_LIVE_COPIES` live
+        ``(n_samples, n_age, n_wave)`` float64 copies, so the budget bounds
+        the chunk to :data:`POSTERIOR_DRAW_BUDGET_BYTES` bytes.
+        """
+        n_age = len(self.model.ssp_data.ssp_lg_age_gyr)
+        n_wave = len(self.model.ssp_data.ssp_wave)
+        budget = POSTERIOR_DRAW_BUDGET_BYTES // (POSTERIOR_DRAW_LIVE_COPIES * 8 * n_age * n_wave)
+        return max(1, min(n_samples, budget))
+
     def _draw_jit_samples(
         self,
         pos_dict,
@@ -5234,11 +5261,13 @@ class Fitter:
         #      recomputed forwards simultaneously, negating most
         #      of the memory saving. Chunking keeps that to
         #      O(64 · activations) regardless of n_samples.)
-        #   4. otherwise unchunked (preserves prior behavior)
+        #   4. otherwise the memory-budget chunk from _auto_posterior_chunk
         if posterior_chunk_size is None:
             posterior_chunk_size = getattr(self, "_posterior_chunk_size", None)
         if posterior_chunk_size is None and getattr(self, "_memory_mode", "fast") == "low":
             posterior_chunk_size = 64
+        if posterior_chunk_size is None:
+            posterior_chunk_size = self._auto_posterior_chunk(n_samples)
         chunk = posterior_chunk_size if posterior_chunk_size else n_samples
         chunk = min(int(chunk), int(n_samples))
         if chunk >= n_samples:
@@ -5304,7 +5333,11 @@ class Fitter:
             posterior_chunk_size = getattr(self, "_posterior_chunk_size", None)
         if posterior_chunk_size is None and getattr(self, "_memory_mode", "fast") == "low":
             posterior_chunk_size = 64
-        batch_size = int(posterior_chunk_size) if posterior_chunk_size else 50
+        batch_size = (
+            int(posterior_chunk_size)
+            if posterior_chunk_size
+            else min(50, self._auto_posterior_chunk(n_samples))
+        )
         batch_size = min(n_samples, batch_size)
         draw_keys = jax.random.split(key, n_samples)
 

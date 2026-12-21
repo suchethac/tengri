@@ -12,6 +12,7 @@ import numpy as np
 from tests._bounds import assert_non_negative
 from tests._dust_laws import every_dust_law
 from tests._jit_parity import assert_jit_matches_eager
+from tests._law_required import unit_at_v_kwargs
 
 
 def fd_grad(f, x: float, eps: float = 1e-4) -> float:
@@ -107,7 +108,9 @@ class TestSingleComponentDust:
         """
         from tengri.components.dust.attenuation import single_component_dust
 
-        trans = single_component_dust(wavelengths, tau_v=1.0, law=law_name)
+        trans = single_component_dust(
+            wavelengths, tau_v=1.0, law=law_name, **unit_at_v_kwargs(law_name)
+        )
         chex.assert_equal_shape([trans, wavelengths])
         chex.assert_tree_all_finite(trans)
         assert_non_negative(trans, name="trans")
