@@ -39,6 +39,7 @@ from tengri.components.nebular.nebular_grid_precompute import (
     _log10_four_pi_dl2,
     _log_nion_of_state,
     _nebular_component,
+    _table_cosmology,
     _tabulated_sfh_twin,
     _twin_probe_params,
 )
@@ -328,7 +329,8 @@ def make_per_age_setup(
     wave_obs = jnp.asarray(wavelengths)
     log10_div = jax.jit(
         lambda p, z: (
-            _log10_four_pi_dl2(z) - jnp.log10(model._line_igm_transmission(p, wave_obs, z))
+            _log10_four_pi_dl2(z, model.cosmology)
+            - jnp.log10(model._line_igm_transmission(p, wave_obs, z))
         )
     )(ref_params, ref_z)
     neb_state = _nebular_component(twin)._state
@@ -920,6 +922,7 @@ def build_per_age_table(
         wavelengths=jnp.asarray(wavelengths),
         axis_kinds=axis_kinds,
         reference_redshift=float(ref_z),
+        cosmology=_table_cosmology(model),
         cue_clamped_qh_share=None,
         trained_log_u=trained_log_u,
         eb_tau_a_grid=jnp.asarray(eb_tau_grids[0]) if has_eb else None,

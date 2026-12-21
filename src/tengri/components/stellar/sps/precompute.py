@@ -766,7 +766,7 @@ def _ztable_cache_dir():
     return _shared_cache_dir()
 
 
-def _ztable_cache_key(ssp_data, bands, z_grid, apply_igm, taylor_correction) -> str:
+def _ztable_cache_key(ssp_data, bands, z_grid, apply_igm, taylor_correction, cosmo=None) -> str:
     """Content hash over everything the table depends on.
 
     Includes session precision (jax_enable_x64) and JAX backend since stored
@@ -779,9 +779,8 @@ def _ztable_cache_key(ssp_data, bands, z_grid, apply_igm, taylor_correction) -> 
     input dimension is represented: omitting a field cannot be a silent bug
     because the dataclass has every field explicitly listed and type-annotated.
     """
-    # cosmology is a hardcoded module default on this path today (#2145);
-    # this row is the tripwire: the day a per-model cosmology is threaded
-    # through, it must reach this request
+    # The table bakes d_L(z) (``log10_flux_scale_table``): the model's cosmology is part of
+    # the request, ``None`` being the module default so default entries keep their key (U3).
     req = ZTableRequest(
         version=_ZTABLE_CACHE_VERSION,
         ssp_wave=array_key(ssp_data.ssp_wave),
@@ -790,7 +789,7 @@ def _ztable_cache_key(ssp_data, bands, z_grid, apply_igm, taylor_correction) -> 
         z_grid=array_key(z_grid),
         apply_igm=bool(apply_igm),
         taylor_correction=bool(taylor_correction),
-        cosmology=baked(DEFAULT_COSMO),
+        cosmology=baked(DEFAULT_COSMO if cosmo is None else cosmo),
         x64=bool(jax.config.jax_enable_x64),
         backend=jax.default_backend(),
     )
@@ -812,6 +811,7 @@ def precompute_photometry_ztable(
     *,
     convention: FilterConvention,
     lyc_gate: bool = False,
+    cosmo=None,
 ) -> PhotometricZTable:
     """Pre-compute SSP broadband fluxes on a redshift grid, disk-cached.
 
@@ -858,6 +858,7 @@ def precompute_photometry_ztable(
             z_grid,
             apply_igm,
             taylor_correction,
+            cosmo,
         )
         cache_path = cache_dir / f"ztable_{key}.npz"
         if cache_path.is_file():
@@ -912,6 +913,7 @@ def precompute_photometry_ztable(
         n_subbands=n_subbands,
         convention=convention,
         lyc_gate=lyc_gate,
+        cosmo=cosmo,
     )
 
     if cache_path is not None:
@@ -991,6 +993,7 @@ def _compute_photometry_ztable(
     *,
     convention: FilterConvention,
     lyc_gate: bool = False,
+    cosmo=None,
 ) -> PhotometricZTable:
     """Pre-compute SSP broadband fluxes on a redshift grid.
 
@@ -1114,7 +1117,9 @@ def _compute_photometry_ztable(
     z_np = np.asarray(z_grid, dtype=np.float64)
     # jit as well as vmap (#2914): the bare vmap dispatched the distance integral's
     # primitives as ~40 separate XLA compiles per build, each below the cache floor.
-    dl_cm_all = np.asarray(jax.jit(jax.vmap(luminosity_distance))(jnp.asarray(z_np)))
+    dl_cm_all = np.asarray(
+        jax.jit(jax.vmap(lambda z: luminosity_distance(z, cosmo=cosmo)))(jnp.asarray(z_np))
+    )
     if apply_igm:
         from tengri.components.igm import igm_transmission
 

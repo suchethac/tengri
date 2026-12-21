@@ -9445,13 +9445,6 @@ class SEDModel(_ModelRuntime):
         :meth:`predict_line_fluxes` are JIT- and gradient-safe; the one-time grid
         build is eager.
         """
-        if self.cosmology is not PLANCK18:
-            raise NotImplementedError(
-                "enable_fast_nebular bakes luminosity distances into its grid with the "
-                "Planck18 cosmology; this model was built with cosmology=... . Build with the "
-                "default cosmology, or skip enable_fast_nebular (the exact Cue path takes the "
-                "model's cosmology). Threading it through the grid is U3 slice 2."
-            )
         from tengri.components.dust.component import DustAttenuationSEDComponent
         from tengri.components.dust.two_component import DustSEDComponent
         from tengri.components.nebular.nebular_grid_precompute import precompute_nebular_grid

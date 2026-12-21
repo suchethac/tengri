@@ -3396,6 +3396,7 @@ class StellarSEDComponent:
                     n_subbands=int(approx.get("n_subbands", 0)),
                     lyc_gate=lyc_gate,
                     convention=bands.convention,
+                    cosmo=self.config.cosmology,
                 )
                 ztable = precompute_photometry_ztable(ssp_data=self.ssp_data, **ztable_kwargs)
                 # The same z-table build on the native PCHIP slopes (#3541).

@@ -91,11 +91,19 @@ from tengri.utils.physics_constants import C_KM_S
 from tengri.utils.scale import apply_log10_scale, log10_four_pi_dl2, pow10, representable_floor
 
 
-def _log10_four_pi_dl2(redshift) -> jnp.ndarray:
+def _table_cosmology(model):
+    """The cosmology a grid table stores: ``None`` for Planck18 (default tables unchanged)."""
+    from tengri.cosmology import PLANCK18
+
+    cosmology = getattr(model, "cosmology", PLANCK18)
+    return None if cosmology is PLANCK18 else cosmology
+
+
+def _log10_four_pi_dl2(redshift, cosmo=None) -> jnp.ndarray:
     """log10(4 pi d_L(z)^2) [dex]: the line luminosity -> observed flux divisor."""
     from tengri.cosmology import luminosity_distance
 
-    dl_cm = jnp.asarray(luminosity_distance(jnp.asarray(redshift))).reshape(())
+    dl_cm = jnp.asarray(luminosity_distance(jnp.asarray(redshift), cosmo=cosmo)).reshape(())
     return log10_four_pi_dl2(dl_cm)
 
 
@@ -416,6 +424,9 @@ class NebularGridTable:
     axis_kinds: tuple = ()
     log_restband_per_qh: jnp.ndarray | None = None
     reference_redshift: float | None = None
+    #: Cosmology the table's distance divisor was taken with; the reader divides by the same
+    #: one. ``None`` is Planck18 (U3).
+    cosmology: object | None = None
     sed_line_waves: jnp.ndarray | None = None
     line_sigma_kms: jnp.ndarray | None = None
     line_delta_v_kms: jnp.ndarray | None = None
@@ -1090,7 +1101,12 @@ def _tabulated_sfh_twin(model):
     groups["sfh"] = {"type": "table"}
     with warnings.catch_warnings(), agn_lbol_probe_suspended():
         warnings.simplefilter("ignore")
-        return SEDModel.build(ssp_data=model.ssp_data, observation=model.observation, **groups)
+        return SEDModel.build(
+            ssp_data=model.ssp_data,
+            observation=model.observation,
+            cosmology=_table_cosmology(model),
+            **groups,
+        )
 
 
 def _twin_probe_params(twin, ref_params):
@@ -1788,7 +1804,7 @@ def precompute_nebular_grid(
     # the way the reader does (#3683): the table then sits at the trained edge.
     if trained_log_u is not None and "neb_logU" not in axis_names and "neb_logU" in ref_params:
         ref_params["neb_logU"] = straight_through_clip(ref_params["neb_logU"], *trained_log_u)
-    log10_ref_divisor = _log10_four_pi_dl2(ref_z)  # observed flux -> luminosity
+    log10_ref_divisor = _log10_four_pi_dl2(ref_z, model.cosmology)  # observed flux -> luminosity
     # Cancel the IGM transmission (#2520) the same way the line above cancels
     # the distance: each per-node probe below calls the model's own
     # ``predict_line_fluxes``, which applies the profile-averaged IGM
@@ -2138,6 +2154,7 @@ def precompute_nebular_grid(
         axis_kinds=axis_kinds,
         log_restband_per_qh=log_rest,
         reference_redshift=float(ref_z),
+        cosmology=_table_cosmology(model),
         trained_log_u=trained_log_u,
         **split_fields,
         **dust_channels,
@@ -2320,7 +2337,7 @@ def reconstruct_nebular_lines(nion, params, redshift, table) -> jnp.ndarray:
     # so neither end is materialized: one exponent, one ``pow10`` (#1859).
     return pow10(
         reconstruct_nebular_line_log_lums(jnp.log10(jnp.asarray(nion)), params, table)
-        - _log10_four_pi_dl2(redshift)
+        - _log10_four_pi_dl2(redshift, table.cosmology)
     )
 
 

@@ -90,12 +90,6 @@ def test_a_non_cosmology_value_is_refused(ssp):
         _build(ssp, cosmology="planck18")
 
 
-def test_fast_nebular_refuses_a_non_default_cosmology(ssp):
-    # The grid bakes Planck18 distances (slice 2); a refusal beats a silently wrong table.
-    with pytest.raises(NotImplementedError, match="Planck18"):
-        _build(ssp, cosmology=OTHER).enable_fast_nebular([5000.0])
-
-
 # ── slice 2: the age-anchored quantities follow the model's cosmology ──────────────────────
 
 
@@ -248,3 +242,146 @@ def test_measure_from_prediction_uses_the_models_distance(ssp):
     base, other = hbeta(_build(ssp)), hbeta(_build(ssp, cosmology=OTHER))
     ratio = (float(luminosity_distance(0.3)) / float(luminosity_distance(0.3, cosmo=OTHER))) ** 2
     np.testing.assert_allclose(other / base, ratio, rtol=2e-3)
+
+
+# ── nebular grid: the distance divisor is taken with the model's cosmology ─────────────────
+
+_NEB_BANDS = ["des_g", "des_r", "des_i"]
+_NEB_LINES = ("Halpha", "Hbeta", "OIII_5007")
+
+
+def _fast_neb_model(cosmology=None, fast=True):
+    import warnings
+    from pathlib import Path
+
+    from tengri import FREE, Uniform, WavePrecomp
+    from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
+    from tengri.observation.line_flux_data import LineFluxData
+
+    if not (
+        Path("data/fsps_prsc_miles_chabrier.h5").is_file()
+        and Path("data/cue_weights.npz").is_file()
+    ):
+        pytest.skip("bare SSP or Cue weights not present")
+    lines = LineFluxData.from_dict({n: (1e-16, 1e-17) for n in _NEB_LINES})
+    obs = Observation(photometry=Photometry.from_names(_NEB_BANDS), line_fluxes=lines)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model = tengri.SEDModel.build(
+            ssp_data=load_ssp_data("data/fsps_prsc_miles_chabrier.h5"),
+            observation=obs,
+            sfh={"type": "dpl", "all_params": FREE},
+            neb={"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-4.0, -1.0)},
+            redshift=Fixed(0.15),
+            approx=WavePrecomp(),
+            **({} if cosmology is None else {"cosmology": cosmology}),
+        )
+    if fast:
+        model.enable_fast_nebular(lines.wavelengths, n_grid=8)
+    return model, lines.wavelengths
+
+
+def test_the_fast_nebular_grid_follows_the_models_cosmology():
+    import jax
+
+    base, wave = _fast_neb_model()
+    same, _ = _fast_neb_model(PLANCK18)
+    other, _ = _fast_neb_model(OTHER)
+    # default: the stored table carries no cosmology, and is identical to an explicit Planck18
+    assert (
+        base._nebular_grid_table.cosmology is None and same._nebular_grid_table.cosmology is None
+    )
+    np.testing.assert_array_equal(
+        np.asarray(base._nebular_grid_table.log_line_per_qh),
+        np.asarray(same._nebular_grid_table.log_line_per_qh),
+    )
+    assert other._nebular_grid_table.cosmology == OTHER
+    # The fast grid reproduces the EXACT line fluxes of its own model, whatever the cosmology:
+    # a grid divided by the wrong distance would be off by the d_L ratio squared (about 12 %
+    # here). The two cosmologies also give different fluxes (age and distance both move).
+    p = dict(base.spec.sample(jax.random.PRNGKey(1)))
+    exact_other = _fast_neb_model(OTHER, fast=False)[0]
+    fe = np.asarray(exact_other.predict_line_fluxes(p, target_wavelengths=wave, redden=True))
+    ff = np.asarray(other.predict_line_fluxes(p, target_wavelengths=wave, redden=True))
+    np.testing.assert_allclose(ff, fe, rtol=5e-2)
+    f0 = np.asarray(base.predict_line_fluxes(p, target_wavelengths=wave, redden=True))
+    assert not np.allclose(ff, f0, rtol=1e-2, atol=0.0)
+    # the models are distinct compile keys and the tables are two separate objects
+    assert base.compile_signature() != other.compile_signature()
+    assert base._nebular_grid_table is not other._nebular_grid_table
+
+
+def test_the_free_redshift_wave_table_follows_the_models_cosmology(ssp, tmp_path, monkeypatch):
+    """The WavePrecomp z-table bakes d_L(z) (``log10_flux_scale_table``): it must be the model's.
+
+    The persistent z-table cache is on, in a fresh directory: the second model must not be handed
+    the first one's Planck18 entry.
+    """
+    monkeypatch.delenv("TENGRI_DISABLE_PRECOMP_CACHE", raising=False)
+    monkeypatch.setenv("TENGRI_PRECOMP_CACHE_DIR", str(tmp_path))
+    import jax.numpy as jnp
+
+    from tengri import Uniform
+    from tengri.cosmology import luminosity_distance
+
+    def free_z(cosmology=None):
+        obs = Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"]))
+        return tengri.SEDModel.build(
+            ssp_data=ssp,
+            observation=obs,
+            sfh=_SFH,
+            redshift=Uniform(0.1, 0.5),
+            neb={"type": "none"},
+            approx=WavePrecomp(),
+            **({} if cosmology is None else {"cosmology": cosmology}),
+        )
+
+    params = {"redshift": jnp.asarray(0.3)}
+    f0 = np.asarray(free_z().predict_photometry(params))
+    f1 = np.asarray(free_z(OTHER).predict_photometry(params))
+    ratio = (float(luminosity_distance(0.3)) / float(luminosity_distance(0.3, cosmo=OTHER))) ** 2
+    np.testing.assert_allclose(f1 / f0, ratio, rtol=3e-3)
+
+
+def test_the_photometric_ztable_bakes_the_given_cosmology_and_keys_its_cache_on_it(
+    tmp_path, monkeypatch
+):
+    """``log10_flux_scale_table`` carries d_L(z): other cosmology, other table and cache entry."""
+    import jax.numpy as jnp
+
+    from tengri.components.stellar.sps.dsps_wrapper import SSPData
+    from tengri.components.stellar.sps.precompute import precompute_photometry_ztable
+    from tengri.cosmology import luminosity_distance
+    from tengri.utils.filter_convention import FilterConvention
+
+    monkeypatch.delenv("TENGRI_DISABLE_PRECOMP_CACHE", raising=False)
+    monkeypatch.setenv("TENGRI_PRECOMP_CACHE_DIR", str(tmp_path))
+    rng = np.random.default_rng(7)
+    ssp_data = SSPData(
+        ssp_wave=jnp.linspace(3000.0, 10000.0, 60),
+        ssp_flux=jnp.asarray(np.abs(rng.standard_normal((2, 6, 60))) * 1e-3 + 1e-5),
+        ssp_lg_age_gyr=jnp.linspace(-1.0, 1.0, 6),
+        ssp_lgmet=jnp.array([-1.0, 0.0]),
+    )
+    waves = [jnp.linspace(4000.0, 5000.0, 20)]
+    trans = [jnp.ones(20) * 0.5]
+    kw = dict(n_z=4, z_min=0.1, z_max=0.4, convention=FilterConvention.BESSELL)
+    default = precompute_photometry_ztable(ssp_data, waves, trans, **kw)
+    # Planck18 explicitly: the same cache entry and the same table
+    explicit = precompute_photometry_ztable(ssp_data, waves, trans, cosmo=PLANCK18, **kw)
+    np.testing.assert_array_equal(
+        np.asarray(default.log10_flux_scale_table), np.asarray(explicit.log10_flux_scale_table)
+    )
+    other = precompute_photometry_ztable(ssp_data, waves, trans, cosmo=OTHER, **kw)
+    z = np.asarray(default.z_grid)
+
+    def _dl(zi, cosmo):
+        return float(luminosity_distance(float(zi), cosmo=cosmo))
+
+    expected = [
+        2.0 * np.log10(_dl(zi, PLANCK18) / _dl(zi, OTHER))
+        for zi in z
+    ]  # fmt: skip
+    delta = np.asarray(other.log10_flux_scale_table) - np.asarray(default.log10_flux_scale_table)
+    np.testing.assert_allclose(delta, expected, atol=1e-9)
+    assert len(list(tmp_path.glob("ztable_*.npz"))) == 2  # one entry per cosmology
