@@ -2591,46 +2591,55 @@ def loglog_integral(
     power_law = x0 * y0_safe * a * ratio
 
     # Non-positive segments: y = F * x**weight_power with F linear in t = ln x,
-    # exactly the interpolant resample_template builds there.
-    # I = x0**q * (F0 * E0 + m * E1), q = weight_power + 1, m = (F1 - F0) / a,
-    # E0 = (exp(q a) - 1) / q, E1 = (a * exp(q a) - E0) / q (q != 0).
+    # exactly the interpolant resample_template builds there. With q = weight_power + 1,
+    # m = (F1 - F0) / a and P0, P1 = x0**q, x1**q:
+    #   I = F0 * P0 E0 + m * P0 E1,  P0 E0 = (P1 - P0) / q,  P0 E1 = (a P1 - P0 E0) / q.
+    # P1 = x0**q * exp(q a) is formed as a power, never as exp(q a) beside x0**q, so a wide
+    # ln x span with a large q cannot overflow an intermediate the product would have kept finite.
+    # A zero-width segment (a repeated node, as on a publication grid) integrates to 0: its
+    # slope m = (F1 - F0) / a is 0 / 0, so it leaves the fallback branch altogether.
     p = float(weight_power)
     q = p + 1.0
     F0 = y0 * jnp.power(x0, -p)
     F1 = y1 * jnp.power(x1, -p)
-    F0_safe = jnp.where(positive, 1.0, F0)
-    F1_safe = jnp.where(positive, 1.0, F1)
-    a_safe = jnp.where(positive, 1.0, a)
+    wide = (~positive) & (a != 0.0)
+    F0_safe = jnp.where(wide, F0, 1.0)
+    F1_safe = jnp.where(wide, F1, 1.0)
+    a_safe = jnp.where(wide, a, 1.0)
+    x0_safe = jnp.where(wide, x0, 1.0)
+    x1_safe = jnp.where(wide, x1, 1.0)
 
     if q == 0.0:
         # weight_power = -1: dx / x = dt, the integral of F dt on [0, a].
-        E0 = a_safe
-        E1 = 0.5 * a_safe * a_safe
+        P0E0 = a_safe
+        P0E1 = 0.5 * a_safe * a_safe
     else:
+        P0 = jnp.power(x0_safe, q)
+        P1 = jnp.power(x1_safe, q)
         z = q * a_safe
         small = jnp.abs(z) < _LOGLOG_SERIES_U
-        z_safe = jnp.where(small, 1.0, z)
-        E0_series = a_safe * (
-            1.0 + z * (1.0 / 2.0 + z * (1.0 / 6.0 + z * (1.0 / 24.0 + z / 120.0)))
+        E0_series = (
+            P0 * a_safe * (1.0 + z * (1.0 / 2.0 + z * (1.0 / 6.0 + z * (1.0 / 24.0 + z / 120.0))))
         )
         E1_series = (
-            a_safe
+            P0
+            * a_safe
             * a_safe
             * (1.0 / 2.0 + z * (1.0 / 3.0 + z * (1.0 / 8.0 + z * (1.0 / 30.0 + z / 144.0))))
         )
-        E0_formula = jnp.expm1(z_safe) / q
-        E1_formula = (a_safe * jnp.exp(z_safe) - E0_formula) / q
-        E0 = jnp.where(small, E0_series, E0_formula)
-        E1 = jnp.where(small, E1_series, E1_formula)
+        E0_formula = (P1 - P0) / q
+        E1_formula = (a_safe * P1 - E0_formula) / q
+        P0E0 = jnp.where(small, E0_series, E0_formula)
+        P0E1 = jnp.where(small, E1_series, E1_formula)
 
     m = (F1_safe - F0_safe) / a_safe
-    fallback = jnp.power(x0, q) * (F0_safe * E0 + m * E1)
+    fallback = F0_safe * P0E0 + m * P0E1
 
     if nonpositive == "trapezoid":
         fallback = 0.5 * (y0 + y1) * (x1 - x0)
     elif nonpositive != "interpolant":
         raise ValueError(f"nonpositive must be 'interpolant' or 'trapezoid', got {nonpositive!r}.")
-    return jnp.sum(jnp.where(positive, power_law, fallback))
+    return jnp.sum(jnp.where(positive, power_law, jnp.where(wide, fallback, 0.0)))
 
 
 def _pchip_slice(ax: jnp.ndarray, table: jnp.ndarray, axis_idx: int, value) -> jnp.ndarray:
