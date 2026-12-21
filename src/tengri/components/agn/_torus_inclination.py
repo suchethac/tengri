@@ -59,7 +59,6 @@ __all__ = [
     "TORUS_LEDGER_KEYS",
     "AnisotropyGrid",
     "TorusInclination",
-    "absent_torus_ledger",
     "anisotropy_at_nodes",
     "anisotropy_grid",
     "anisotropy_values",
@@ -511,17 +510,6 @@ TORUS_LEDGER_KEYS: tuple[str, ...] = (
     "log_L_agn_torus_los",
     "log_L_agn_disc_unemitted",
 )
-
-
-def absent_torus_ledger() -> dict:
-    """The ledger of an absent torus (no templates loaded): every key ``-inf``, siblings 0.
-
-    Returns
-    -------
-    dict
-        ``{key: -inf}`` for :data:`TORUS_LEDGER_KEYS`, with their ``L_agn_*_lsun`` siblings.
-    """
-    return with_lsun_siblings({k: jnp.array(-jnp.inf) for k in TORUS_LEDGER_KEYS})
 
 
 def torus_ledger(agn_log_lbol, agn_torus_frac, log_los) -> dict:

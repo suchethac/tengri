@@ -304,27 +304,13 @@ class TestSilva04TorusContract:
             "L_agn_disc_unemitted_lsun": "Lsun",
         }
 
-    def test_silva04_predict_no_grid(self):
-        """Silva04Torus.predict gracefully handles missing grid."""
+    def test_silva04_without_a_grid_raises_at_precompute(self):
+        """No grid_path is an error, not a torus that emits zero (#1738)."""
+        from tengri.config.exceptions import ConfigError
+
         component = Silva04Torus()  # grid_path is None by default
-
-        wave = jnp.logspace(0, 5, 100)
-        sed_in = jnp.zeros_like(wave)
-
-        # Precompute will set self.data = None since grid_path is None
-        component.precompute(wave_grid=wave)
-
-        p = {
-            "log_lbol": 44.0,
-            "log_nh_silva": 23.0,
-            "torus_frac": 0.5,
-        }
-
-        sed_out, published = component.predict(p, sed_in, wave)
-
-        # Should return zero emission gracefully
-        assert sed_out.shape == wave.shape
-        assert published["log_L_agn_torus"] == -np.inf
+        with pytest.raises(ConfigError, match="remove the torus component"):
+            component.precompute(wave_grid=jnp.logspace(0, 5, 100))
 
 
 class TestCAT3DTorusContract:
@@ -394,28 +380,13 @@ class TestCAT3DTorusContract:
             "L_agn_disc_unemitted_lsun": "Lsun",
         }
 
-    def test_cat3d_predict_no_grid(self):
-        """CAT3DTorus.predict gracefully handles missing grid."""
+    def test_cat3d_without_a_grid_raises_at_precompute(self):
+        """No grid_path is an error, not a torus that emits zero (#1738)."""
+        from tengri.config.exceptions import ConfigError
+
         component = CAT3DTorus()  # grid_path is None by default
-
-        wave = jnp.logspace(0, 5, 100)
-        sed_in = jnp.zeros_like(wave)
-
-        component.precompute(wave_grid=wave)
-
-        p = {
-            "log_lbol": 44.0,
-            "cos_inc": 0.5,
-            "a_cat3d": -2.0,
-            "fwd_cat3d": 1.75,
-            "torus_frac": 0.5,
-        }
-
-        sed_out, published = component.predict(p, sed_in, wave)
-
-        # Should return zero emission gracefully
-        assert sed_out.shape == wave.shape
-        assert published["log_L_agn_torus"] == -np.inf
+        with pytest.raises(ConfigError, match="remove the torus component"):
+            component.precompute(wave_grid=jnp.logspace(0, 5, 100))
 
 
 class TestSKIRTORAgnfitterTorusContract:
