@@ -263,7 +263,7 @@ def native_bolometric_nu(
     """
     wave = jnp.asarray(wave_native)
     integrand = jnp.asarray(lnu_native) * (_C_AA / wave**2)
-    return jnp.maximum(jnp.abs(loglog_integral(wave, integrand)), floor)
+    return jnp.maximum(jnp.abs(loglog_integral(wave, integrand, weight_power=-2.0)), floor)
 
 
 def native_bolometric_nu_np(
@@ -300,8 +300,30 @@ def native_bolometric_nu_np(
     small = np.abs(u) < 1e-7
     ratio = np.where(small, 1.0 + 0.5 * u, np.expm1(u) / np.where(small, 1.0, u))
     power_law = x0 * y0_safe * a * ratio
-    chord = 0.5 * (y0 + y1) * (x1 - x0)
-    return max(abs(float(np.sum(np.where(positive, power_law, chord)))), floor)
+
+    # Non-positive segments: y = F * x**-2 (p = -2, q = -1), F = y * x**2 linear
+    # in t = ln x, exactly the interpolant resample_template builds there.
+    # I = x0**-1 * (F0 * E0 + m * E1), m = (F1 - F0) / a,
+    # E0 = 1 - exp(-a), E1 = E0 - a * exp(-a).
+    F0 = y0 * x0**2
+    F1 = y1 * x1**2
+    F0_safe = np.where(positive, 1.0, F0)
+    F1_safe = np.where(positive, 1.0, F1)
+    a_safe = np.where(positive, 1.0, a)
+    z = -a_safe
+    small_z = np.abs(z) < 0.05
+    E0_series = a_safe * (1.0 + z * (0.5 + z * (1.0 / 6.0 + z * (1.0 / 24.0 + z / 120.0))))
+    E1_series = (
+        a_safe * a_safe * (0.5 + z * (1.0 / 3.0 + z * (1.0 / 8.0 + z * (1.0 / 30.0 + z / 144.0))))
+    )
+    E0_formula = 1.0 - np.exp(z)  # (exp(z) - 1) / q with q = -1
+    E1_formula = E0_formula - a_safe * np.exp(z)  # (a * exp(z) - E0) / q with q = -1
+    E0 = np.where(small_z, E0_series, E0_formula)
+    E1 = np.where(small_z, E1_series, E1_formula)
+    m = (F1_safe - F0_safe) / a_safe
+    segment = x0**-1 * (F0_safe * E0 + m * E1)
+
+    return max(abs(float(np.sum(np.where(positive, power_law, segment)))), floor)
 
 
 def scale_to_lbol_native(
