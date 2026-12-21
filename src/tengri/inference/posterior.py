@@ -2173,7 +2173,7 @@ class Posterior:
             def fn(p, sh):
                 free_p = {k: v for k, v in p.items() if k not in fixed_names}
                 state = model.predict_state(self._with_runtime(free_p), **sh)
-                return project_photometry(state, p, phot)
+                return project_photometry(state, p, phot, **model._dl_cm_kw(p))
 
         return vmap_chunked(fn, chunk_size=chunk_size, shared=tables)(draws)
 

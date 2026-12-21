@@ -362,7 +362,7 @@ def _line_unit_prior(
         match[1],
         line_set.independent_wavelengths,
         obs.z,
-        jnp.asarray(luminosity_distance(obs.z)).reshape(()),
+        jnp.asarray(luminosity_distance(obs.z, cosmo=model.cosmology)).reshape(()),
         full.get("eline_aperture_frac", 1.0),
         line_treatment.prior_width_dex,
         transmission=transmission,

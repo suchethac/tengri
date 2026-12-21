@@ -87,7 +87,7 @@ from tengri.config.exceptions import (
     warn_measured,
 )
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
-from tengri.cosmology import age_at_z, luminosity_distance
+from tengri.cosmology import PLANCK18, CosmoParams, age_at_z, luminosity_distance
 from tengri.forward._model_runtime import _ModelRuntime
 from tengri.forward.approx_policy import BAND_PROJECTION_KEYS, ApproxPolicy
 from tengri.forward.line_catalog import (
@@ -3032,6 +3032,18 @@ def feature_lut_serves_line_channel(model) -> bool:
     return not (callable(has_catalog) and has_catalog())
 
 
+def _resolve_cosmology(cosmology) -> CosmoParams:
+    """``None`` is Planck18; a :class:`CosmoParams` is kept; anything else is refused."""
+    if cosmology is None:
+        return PLANCK18
+    if not isinstance(cosmology, CosmoParams):
+        raise TypeError(
+            f"cosmology must be a tengri.cosmology.CosmoParams (e.g. PLANCK18) or None, got "
+            f"{type(cosmology).__name__}."
+        )
+    return cosmology
+
+
 class SEDModel(_ModelRuntime):
     """Differentiable SED forward model with modular physics and clean API.
 
@@ -3769,6 +3781,7 @@ class SEDModel(_ModelRuntime):
         strategy=UNSET,
         compile=None,
         z_runtime=False,
+        cosmology=None,
     ):
         # Retired kwargs. Both are still accepted so old call sites keep
         # running, but neither changes the model: warn when a caller passes one.
@@ -3804,6 +3817,9 @@ class SEDModel(_ModelRuntime):
             pdr_lines_in(observation_line_wavelengths(observation))
         )
         self.spec = spec
+        # The model's flat w0waCDM cosmology: every distance and age this model computes uses it.
+        # ``None`` is Planck18, the cosmology every earlier version used (U3).
+        self.cosmology = _resolve_cosmology(cosmology)
         # Refuse a splat SSP before anything is built on it (#3350).
         check_ssp_flux_not_splat(ssp_data.ssp_flux)
         self.ssp_data = ssp_data
@@ -5218,7 +5234,7 @@ class SEDModel(_ModelRuntime):
             return  # no concrete redshift range declared (per-galaxy redshift column)
         lg_ages = np.asarray(ssp_data.ssp_lg_age_gyr)
         oldest_gyr = float(10.0 ** lg_ages[np.isfinite(lg_ages)].max())
-        age_gyr = float(age_at_z(z_min))
+        age_gyr = float(age_at_z(z_min, cosmo=self.cosmology))
         if age_gyr <= oldest_gyr:
             return
         warn_measured(
@@ -6429,7 +6445,7 @@ class SEDModel(_ModelRuntime):
         """Precompute luminosity distance if redshift is fixed."""
         redshift_dist = spec.get_distribution("redshift")
         if not redshift_is_runtime(redshift_dist, self._catalog_z_range, self._z_runtime):
-            self._dl_cm_fixed = luminosity_distance(redshift_dist.bounds[0])
+            self._dl_cm_fixed = luminosity_distance(redshift_dist.bounds[0], cosmo=self.cosmology)
             self._z_fixed = redshift_dist.bounds[0]
         else:
             # Runtime-redshift mode (catalog Approach A, #3505): even though redshift
@@ -6643,7 +6659,18 @@ class SEDModel(_ModelRuntime):
             and self._dl_cm_fixed is not None
         ):
             return self._dl_cm_fixed
-        return luminosity_distance(z)
+        return luminosity_distance(z, cosmo=self.cosmology)
+
+    def _dl_cm_kw(self, params) -> dict:
+        """``{"dl_cm": d_L}`` when this model's cosmology is not Planck18, else ``{}``.
+
+        The observation projections default to Planck18 distances; a model with another
+        cosmology hands its own distance in. Empty for the default, so the default graph is
+        exactly what it was before the ``cosmology=`` knob.
+        """
+        if self.cosmology is PLANCK18:
+            return {}
+        return {"dl_cm": self._get_dl_cm(params)}
 
     def _get_sigma_v_kms(self, params):
         """Get stellar velocity dispersion sigma_v_kms from params.
@@ -6816,7 +6843,7 @@ class SEDModel(_ModelRuntime):
 
         if state is None:
             state = self.predict_state(params)
-        t_obs_gyr = age_at_z(self._get_redshift(params))
+        t_obs_gyr = age_at_z(self._get_redshift(params), cosmo=self.cosmology)
         if getattr(self.spec, "mean_sfh_type", None) in ("table", ["table"]):
             # The registry callable of a runtime table is a zero placeholder;
             # the history lives in the component state.
@@ -7068,6 +7095,7 @@ class SEDModel(_ModelRuntime):
             agn_config=self._agn_config,
             compile=str(self._compile_mode),
             approx=approx,
+            cosmology=self.cosmology,
         )
 
     def with_runtime_redshift(self, z_range=None):
@@ -7144,6 +7172,7 @@ class SEDModel(_ModelRuntime):
                 compile=str(self._compile_mode),
                 approx=approx_policy,
                 z_runtime=True,
+                cosmology=self.cosmology,
             )
 
         try:
@@ -7208,6 +7237,7 @@ class SEDModel(_ModelRuntime):
             agn_config=self._agn_config,
             compile=str(self._compile_mode),
             approx=self.approx_configs or None,
+            cosmology=self.cosmology,
         )
 
     # ── Predictions (public API) ──────────────────────────────────────
@@ -7789,6 +7819,10 @@ class SEDModel(_ModelRuntime):
         static_sigma_v_kms = self._fixed_sigma_v_kms()
         if static_sigma_v_kms:
             tail = (*tail, ("spec_static_sigma_v_kms", static_sigma_v_kms))
+        # A cosmology other than Planck18 changes every distance and age the graph bakes in;
+        # Planck18 adds nothing, so existing signatures are unchanged (U3).
+        if self.cosmology is not PLANCK18:
+            tail = (*tail, ("cosmology", repr(tuple(self.cosmology))))
         # The per-age rank is the build's choice from the bound, keyed here rather than left to
         # the factor shapes (#3573).
         grid = getattr(self, "_nebular_grid_table", None)
@@ -8264,7 +8298,7 @@ class SEDModel(_ModelRuntime):
                 ztable_data=ztable_data,
             )
             z = self._get_redshift(full)
-            dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
+            dl_cm = jnp.asarray(luminosity_distance(z, cosmo=self.cosmology)).reshape(())
             wave_rest = state.wave
             igm_trans = state.derived.get("igm_transmission", None)
             sigma_lib_curve = self._sigma_lib_curve_for(ssp_data)
@@ -9382,6 +9416,13 @@ class SEDModel(_ModelRuntime):
         :meth:`predict_line_fluxes` are JIT- and gradient-safe; the one-time grid
         build is eager.
         """
+        if self.cosmology is not PLANCK18:
+            raise NotImplementedError(
+                "enable_fast_nebular bakes luminosity distances into its grid with the "
+                "Planck18 cosmology; this model was built with cosmology=... . Build with the "
+                "default cosmology, or skip enable_fast_nebular (the exact Cue path takes the "
+                "model's cosmology). Threading it through the grid is U3 slice 2."
+            )
         from tengri.components.dust.component import DustAttenuationSEDComponent
         from tengri.components.dust.two_component import DustSEDComponent
         from tengri.components.nebular.nebular_grid_precompute import precompute_nebular_grid
@@ -9891,7 +9932,9 @@ class SEDModel(_ModelRuntime):
 
         evolving = bool(getattr(self, "_alpha_fe_evolving", False))
         t_universe_gyr = (
-            age_at_z(require_redshift(full_params, "_fast_alpha_bracket")) if evolving else None
+            age_at_z(require_redshift(full_params, "_fast_alpha_bracket"), cosmo=self.cosmology)
+            if evolving
+            else None
         )
         alpha_fe = _alpha_fe_at_ages(
             full_params, ssp, evolving=evolving, t_universe_gyr=t_universe_gyr
@@ -10241,7 +10284,7 @@ class SEDModel(_ModelRuntime):
         # (#1127). ``_get_redshift`` lets an explicit value win, falls back to the
         # fixed one, and raises if the model has neither.
         z = jnp.asarray(self._get_redshift(params, fixed_values=fixed_values))
-        dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
+        dl_cm = jnp.asarray(luminosity_distance(z, cosmo=self.cosmology)).reshape(())
         # log10, never the linear divisor: 4 pi d_L^2 is ~1e57 (and ~1.2e40 even
         # at the 10-pc z=0 convention) against a float32 ceiling of 3.4e38, so the
         # linear form is ``inf`` at every distance and the flux ``nan`` (#1859).
@@ -11185,9 +11228,9 @@ class SEDModel(_ModelRuntime):
         state = self.predict_state(params)
         # Refuse any Fixed key in params (#2296)
         full = merge_fixed_params(self.spec, params, self._runtime_keys)
-        return self.observation.predict(state, full, resample_z_ref=self._resample_z_ref())[
-            "phot_fnu"
-        ]
+        return self.observation.predict(
+            state, full, resample_z_ref=self._resample_z_ref(), **self._dl_cm_kw(full)
+        )["phot_fnu"]
 
     def _spectrum_via_state(self, params, wave_obs=None):
         """Spectrum through the orchestrator path (internal).
@@ -12007,10 +12050,15 @@ class SEDModel(_ModelRuntime):
                         conserving=spec_lut_conserving,
                         n_bins=lsf_n_bins,
                         box_in_kernel=spec_lut_box_in_kernel,
+                        **self._dl_cm_kw(full),
                     )
                 )
                 if observation.can_do_photometry and phot_lut:
-                    out.update(observation.predict_via_precomp(state, full, observables_type=None))
+                    out.update(
+                        observation.predict_via_precomp(
+                            state, full, observables_type=None, **self._dl_cm_kw(full)
+                        )
+                    )
                 avail = {k: v for k, v in out.items() if k in observables_type._fields}
                 return observables_type(**avail), state
             if observation.can_do_spectroscopy:
@@ -12046,16 +12094,22 @@ class SEDModel(_ModelRuntime):
                     # The exact kernel's own photometry is discarded (XLA drops it as dead
                     # code); the LUT supplies phot_fnu and phot_rest_fnu.
                     out = {"spec_fnu": obs["spec_fnu"]}
-                    out.update(observation.predict_via_precomp(state, full, observables_type=None))
+                    out.update(
+                        observation.predict_via_precomp(
+                            state, full, observables_type=None, **self._dl_cm_kw(full)
+                        )
+                    )
                     avail = {k: v for k, v in out.items() if k in observables_type._fields}
                     return observables_type(**avail), state
                 return obs, state
             if use_lut:
                 obs = observation.predict_via_precomp(
-                    state, full, observables_type=observables_type
+                    state, full, observables_type=observables_type, **self._dl_cm_kw(full)
                 )
                 return obs, state
-            return observation.predict(state, full, observables_type=observables_type), state
+            return observation.predict(
+                state, full, observables_type=observables_type, **self._dl_cm_kw(full)
+            ), state
 
         def _impl(params, fixed_values, ssp_data, template_data, ztable_data, *, with_state=False):
             obs, state = _forward(
@@ -14241,6 +14295,7 @@ class SEDModel(_ModelRuntime):
         sigma_v_kms=None,
         lsf_scale=None,
         line_flux_scaling=None,
+        cosmology=None,
         **model_kwargs,
     ) -> SEDModel:
         """Build an SEDModel from the nested-dict grammar.
@@ -14360,6 +14415,11 @@ class SEDModel(_ModelRuntime):
         line_flux_scaling : scalar or Distribution, optional
             Multiplier on the predicted line fluxes [dimensionless]; the default
             is ``Fixed(1.0)``.
+        cosmology : CosmoParams, optional
+            Flat w0waCDM cosmology for every luminosity distance and cosmic age this model
+            computes (a :class:`tengri.cosmology.CosmoParams`). ``None`` (default) is
+            Planck18, the cosmology of every earlier version. It is part of the compile
+            signature when it is not Planck18, and ``summary()`` states it.
         **model_kwargs
             Additional keywords forwarded to :meth:`__init__` (e.g.,
             ``approx``, ``precompute``, ``forward_dtype``).
@@ -14583,6 +14643,7 @@ class SEDModel(_ModelRuntime):
             ssp_data,
             filters=filters,
             observation=observation,
+            cosmology=cosmology,
             **model_kwargs,
         )
         from tengri.forward.properties import observation_line_wavelengths, warn_if_lines_lack_pdr
@@ -15175,24 +15236,6 @@ class SEDModel(_ModelRuntime):
         >>> # Default SSP range, e.g. 91.2 to 160000 Å
         """
         return self._rest_wavelength
-
-    @staticmethod
-    def _t_universe_gyr(z):
-        """Age of the universe at redshift z in Gyr.
-
-        Thin wrapper around age_at_z.
-
-        Parameters
-        ----------
-        z : float or jnp.ndarray
-            Redshift.
-
-        Returns
-        -------
-        float
-            Age of universe in Gyr.
-        """
-        return age_at_z(z)
 
     def _method_recommendation(self) -> tuple[str, str]:
         """Return (method_name, reason) for the recommended inference method."""

@@ -251,6 +251,8 @@ class ForwardModel(_ModelRuntime):
         "_get_or_build_predict_observables_jit",
         "_get_or_build_predict_observables_lines_jit",
         "_get_dl_cm",
+        "_dl_cm_kw",
+        "cosmology",
         "_get_redshift",
         "_photometry_via_state",
         "_spectrum_via_state",

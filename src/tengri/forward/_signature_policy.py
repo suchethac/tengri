@@ -100,6 +100,10 @@ SIGNATURE_POLICY: KeyPolicy = {
         "deterministic function of the already-keyed ssp_ages_yr"
     ),
     "_dl_cm_fixed": content("fixed luminosity distance, derived from _z_fixed"),
+    "cosmology": exclude(
+        "keyed in compile_signature's tail, and only when it is not Planck18, so every "
+        "existing model keeps its signature (U3)"
+    ),
     # ── SSP-derived scalars ──────────────────────────────────────────
     "_n_grid": content("stochastic-SFH grid resolution changes the graph shape"),
     "_lgmet_scatter": content(

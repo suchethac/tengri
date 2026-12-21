@@ -617,7 +617,7 @@ def predict_batched_observables(
             model.spec.foreground_law,
         )
         state = state.with_(derived=state.derived.with_(foreground_transmission=screen))
-    dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
+    dl_cm = jnp.asarray(luminosity_distance(z, cosmo=model.cosmology)).reshape(())
     sed_rest = state.sed_intrinsic
     wave_rest = state.wave
     igm_trans = combine_observed_transmission(
@@ -629,7 +629,9 @@ def predict_batched_observables(
         if bool(model._approx.get("wave_precomp")):
             # The per-galaxy joint kernel (SEDModel._forward, mixed_phot_lut) projects
             # photometry through the same LUT call beside its exact spectrum.
-            lut_obs = observation.predict_via_precomp(state, full, observables_type=None)
+            lut_obs = observation.predict_via_precomp(
+                state, full, observables_type=None, dl_cm=dl_cm
+            )
             out["phot_fnu"] = lut_obs["phot_fnu"]
         else:
             out["phot_fnu"] = project_photometry(state, full, observation.photometry, dl_cm=dl_cm)

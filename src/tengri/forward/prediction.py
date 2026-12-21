@@ -2504,7 +2504,12 @@ class Prediction:
 
             from tengri.observation.photometry import project_photometry
 
-            return project_photometry(self._ensure_state(), self._params, phot_obj)
+            return project_photometry(
+                self._ensure_state(),
+                self._params,
+                phot_obj,
+                **self._model._dl_cm_kw(self._params),
+            )
 
         # Mode 3: Default, the EXACT path, on the build-time filters.
         #
@@ -2523,7 +2528,10 @@ class Prediction:
         from tengri.observation.photometry import project_photometry
 
         return project_photometry(
-            self._ensure_state(), self._params, self._model.observation.photometry
+            self._ensure_state(),
+            self._params,
+            self._model.observation.photometry,
+            **self._model._dl_cm_kw(self._params),
         )
 
     def magnitudes(self, filters=None, approx=False, *, fast=UNSET):

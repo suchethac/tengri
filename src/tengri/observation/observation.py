@@ -2005,6 +2005,7 @@ class Observation:
         params,
         *,
         observables_type=None,
+        dl_cm=None,
     ):
         r"""Project observables via the photometric LUT instead of integrating ``sed_intrinsic``.
 
@@ -2549,7 +2550,12 @@ class Observation:
             total_lnu = total_phi
 
         z = jnp.asarray(require_redshift(params, "observation.observation.predict_via_precomp"))
-        dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
+        # The caller's luminosity distance (the model's cosmology); Planck18 when not given.
+        dl_cm = (
+            jnp.asarray(luminosity_distance(z)).reshape(())
+            if dl_cm is None
+            else jnp.asarray(dl_cm)
+        )
         log10_cos = log10_flux_scale(z, dl_cm)
         phot_fnu = apply_log10_scale(total_lnu, log10_cos)
 
@@ -2691,6 +2697,7 @@ class Observation:
         conserving=False,
         n_bins=16,
         box_in_kernel=False,
+        dl_cm=None,
     ):
         r"""Project spectrum observables via the spectrum table.
 
@@ -2819,7 +2826,11 @@ class Observation:
         z = jnp.asarray(
             require_redshift(params, "observation.observation.predict_spectrum_via_precomp")
         )
-        dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
+        dl_cm = (
+            jnp.asarray(luminosity_distance(z)).reshape(())
+            if dl_cm is None
+            else jnp.asarray(dl_cm)
+        )
         spectro = self.spectroscopy
         if spectro.resolution_matrix is not None:
             raise ValueError(

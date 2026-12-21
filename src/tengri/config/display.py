@@ -208,6 +208,31 @@ def summary(model: SEDModel) -> str:
     else:
         lines.append("  Redshift:    free")
 
+    # Cosmology: every distance and age this model computes uses it (U3).
+    from tengri.cosmology import PLANCK18
+
+    cosmo = model.cosmology
+    cosmo_name = "Planck18" if cosmo is PLANCK18 else "custom"
+    lines.append(
+        f"  Cosmology:   {cosmo_name} (flat w0waCDM: h={cosmo.h:g}, Om0={cosmo.Om0:g}, "
+        f"w0={cosmo.w0:g}, wa={cosmo.wa:g})"
+    )
+
+    # Observation-level nuisance parameters, Fixed or free (U2).
+    nuisance: list[str] = []
+    for name in ("sigma_v_kms", "lsf_scale", "line_flux_scaling"):
+        try:
+            dist = model.spec.get_distribution(name)
+        except KeyError:
+            continue
+        nuisance.append(
+            f"{name}={dist.bounds[0]:g} (fixed)"
+            if getattr(dist, "is_fixed", False)
+            else f"{name} (free)"
+        )
+    if nuisance:
+        lines.append(f"  Observation: {', '.join(nuisance)}")
+
     # Dtype and precompute fast-path eligibility
     lines.append(f"  Dtype:       {model._forward_dtype}")
     approx = getattr(model, "_approx", {}) or {}
