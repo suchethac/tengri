@@ -7455,7 +7455,10 @@ class SEDModel(_ModelRuntime):
         # Refuse a Fixed key and merge the Fixed values in, the same seam
         # Prediction uses (#2296). Without the merge, a Fixed value that the
         # IGM/DLA reads need (e.g. dla_z) is absent and silently defaults.
-        # ``merge_fixed_params`` refuses a Fixed key before it merges.
+        # ``merge_fixed_params`` refuses a Fixed key before it merges. Unknown names
+        # are refused first: the merge would overwrite a typed ``agn_cos_inc``.
+        params = alias_gyr_timings(params, self._param_map, self.spec)
+        check_unknown_params(params, self._param_map)
         full = merge_fixed_params(self.spec, params, self._runtime_keys)
         return self._predict_obs_sed(full, wave=wave)
 
@@ -7548,9 +7551,15 @@ class SEDModel(_ModelRuntime):
         # refuses a Fixed key of its own (#2296), so it gets every key except
         # the declared Fixed ones; runtime arrays (sfh_t_gyr, sfh_sfr,
         # met_history) and runtime keys travel with the free values (#3912).
-        _fixed = set(self.spec.fixed_params) - set(self._runtime_keys)
+        # The merge also adds the internal name of a converted public parameter
+        # (agn_inc_deg -> agn_cos_inc), which predict_state refuses as an input.
+        from tengri.parameters.translate import derived_internal_names
+
+        _merged_in = (
+            set(self.spec.fixed_params) - set(self._runtime_keys)
+        ) | derived_internal_names(params)
         rest_result = self._predict_rest_sed(
-            {k: v for k, v in params.items() if k not in _fixed}, wave=wave
+            {k: v for k, v in params.items() if k not in _merged_in}, wave=wave
         )
         z = self._get_redshift(params)
         wave_obs = rest_result.wavelength * (1.0 + z)
