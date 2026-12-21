@@ -94,7 +94,7 @@ def _cheap_elbo_draws(monkeypatch):
 #: Four tests previously triggered five runs across three configurations; they
 #: assert plumbing (a Posterior comes back, the diagnostics are labeled, the two
 #: warmup paths do not share a cache entry), none of which depends on the counts.
-_NUTS_KWARGS = dict(n_warmup=50, n_burnin=5, n_samples=20, verbose=False)
+_NUTS_KWARGS = dict(n_chains=2, n_warmup=50, n_burnin=5, n_samples=20, verbose=False)
 
 
 @pytest.fixture(scope="module")
@@ -131,7 +131,7 @@ class TestPathfinderWarmstart:
         assert isinstance(pathfinder_result, Posterior)
         assert pathfinder_result.samples is not None
         for arr in pathfinder_result.samples.values():
-            assert arr.shape[0] == _NUTS_KWARGS["n_samples"]
+            assert arr.shape[0] == _NUTS_KWARGS["n_chains"] * _NUTS_KWARGS["n_samples"]
 
     def test_diagnostics_label(self, pathfinder_result):
         assert pathfinder_result.diagnostics.get("warmup") == "pathfinder"
