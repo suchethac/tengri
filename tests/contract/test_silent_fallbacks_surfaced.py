@@ -45,7 +45,7 @@ def test_malformed_user_defaults_load_packaged_tree(tmp_path, monkeypatch):
     with pytest.warns(UserWarning):
         raw = defaults.load_defaults()
 
-    assert raw["sfh"]["n_grid"] == 256
+    assert raw["from_config"]["redshift"] == 0.1  # packaged tree still merged (was [sfh].n_grid)
 
 
 def test_hardcoded_from_config_fallback_agrees_with_packaged_toml():
