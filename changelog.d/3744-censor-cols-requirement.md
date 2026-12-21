@@ -1,1 +1,2 @@
-Fixed: the `censor_cols` docstring and the refusal for a band without an entry now say that every band needs a flag column and that a band without limits points at a column of zeros (#3744).
+Fixed
+- **The `censor_cols` refusal and docstring say every band needs a flag column (#3744).** A band without limits points at a column of zeros.

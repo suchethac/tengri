@@ -3131,7 +3131,7 @@ print(
 # CIGALE's defaults (`oa = 40°`, τ_9.7 = 7, p = q = 1, i = 30°,
 # `agn_polar_ebv = 0.03`, T = 100 K, β = 1.6).
 #
-# **Inclination and polar cone.** `agn_cos_inc` is the one inclination of every
+# **Inclination and polar cone.** `agn_inc_deg` is the one inclination of every
 # torus (cos 30° here). The polar cone shares the opening angle of the selected
 # torus (`agn_oa_skirtor`), so the cone's share of the disc follows the torus
 # geometry.
@@ -3862,8 +3862,8 @@ print(
 #
 # Fritz 2006: (τ, opening angle, ψ) ∈ {(1, 60°, 0.001°), (1, 100°, 40.1°),
 # (6, 60°, 89.99°)}, with r_ratio=60, β=−0.5, γ=4, a Schartmann disc,
-# fracAGN=0.3 and EBV=0.03. `agn_cos_inc` is the one inclination: the library's
-# viewing elevation is ψ = 90° − i, so the cell passes `agn_cos_inc = sin ψ`.
+# fracAGN=0.3 and EBV=0.03. `agn_inc_deg` is the one inclination: the library's
+# viewing elevation is ψ = 90° − i, so the cell passes `agn_inc_deg = 90° − ψ`.
 # CIGALE's opening angle is the full angle and maps to tengri's half-angle via
 # `agn_fritz_oa = (180 − opening_angle) / 2`. Under `cigale_joint` the Fritz torus
 # carries the same `agn_ir_frac` tie as SKIRTOR. Its tied disc is the library's isotropic
@@ -3946,7 +3946,7 @@ m_skirtor_sweep = SEDModel.build(
             "type": "skirtor",
             "tau_skirtor": Uniform(3.0, 11.0, default=7.0),
             "oa_skirtor": Uniform(10.0, 80.0, default=40.0),
-            "cos_inc": Uniform(0.0, 1.0, default=float(np.cos(np.deg2rad(30.0)))),
+            "inc_deg": Uniform(0.0, 90.0, default=30.0),
             "all_params": Fixed(DEFAULT),
         },
         "atten": _POLAR_DUST_BLOCK,
@@ -3978,7 +3978,7 @@ for _tau, _oa, _i in _skirtor_grid:
             **p_sk_sweep,
             "agn_tau_skirtor": jnp.float64(_tau),
             "agn_oa_skirtor": jnp.float64(_oa),
-            "agn_cos_inc": jnp.float64(np.cos(np.deg2rad(_i))),
+            "agn_inc_deg": jnp.float64(_i),
         }
     )
     _w_t_9e = np.asarray(_pred_9e.sed.components["wavelength"])
@@ -4052,7 +4052,7 @@ m_fritz_sweep = SEDModel.build(
             "type": "fritz",
             "fritz_tau": Uniform(0.1, 10.0, default=1.0),
             "fritz_oa": Uniform(20.0, 60.0, default=60.0),
-            "agn_cos_inc": Uniform(0.0, 1.0, default=0.7071),
+            "inc_deg": Uniform(0.0, 90.0, default=45.0),
             "fritz_r_ratio": Fixed(60.0),
             "fritz_beta": Fixed(-0.5),
             "fritz_gamma": Fixed(4.0),
@@ -4080,8 +4080,8 @@ for _tau, _oa, _psy in _fritz_grid:
             **p_fritz_sweep,
             "agn_fritz_tau": jnp.float64(_tau),
             "agn_fritz_oa": jnp.float64(_oa_half),
-            # One inclination: the library elevation psi = 90 deg - i, cos i = sin psi.
-            "agn_cos_inc": jnp.float64(np.sin(np.radians(_psy))),
+            # One inclination: the library elevation is psi = 90 deg - i.
+            "agn_inc_deg": jnp.float64(90.0 - _psy),
         }
     )
     _w_t_9f = np.asarray(_pred_9f.sed.components["wavelength"])
@@ -4246,7 +4246,7 @@ for _name, _sed_e, _torus in (
 # **AGN-only shape.** The AGN-only SED is each code's AGN minus the same host without it. For
 # tengri it is the SKIRTOR template's disc plus torus
 # (`create_skirtor_components_from_grid`, the library `torus.skirtor` reads) at `agn_log_lbol`
-# and `agn_cos_inc = cos 30°`, with no host, so no host quantity enters. The
+# and `agn_inc_deg = 30`, with no host, so no host quantity enters. The
 # shape is the mean $L_\nu$ over 1.0–1.2 μm divided by the mean over 5400–5600 Å, and the
 # bolometric ratio compares the AGN-only $\int L_\nu\,d\nu$. pcigale reddens the type-1
 # disc by $E(B-V) = 0.03$ and re-emits that energy as polar dust, which this tengri model
@@ -4418,7 +4418,7 @@ save_fig("cigale_09_skirtor_agn_only.png")
 # the two coronas against photon energy, with the tengri/CIGALE ratio below.
 # Three conventions are matched: α_ox is derived from L_2500 (Just et al. 2007,
 # `L_2keV = L_2500 · 10^(α_ox/0.3838)`) on both sides at log₁₀ L_2500 = 29.47;
-# inclination follows Yang+2020 at i = 30° (`agn_cos_inc`); and N_H is pinned to
+# inclination follows Yang+2020 at i = 30° (`agn_inc_deg`); and N_H is pinned to
 # zero on both sides. The disc power is set through `agn_log_lbol` (the
 # angle-integrated accretion power), solved so that both codes' intrinsic L_2500
 # agree to the printed digits. At `log N_H = 0` tengri's Ricci et al. (2017)
@@ -4506,7 +4506,7 @@ def _cigale_l2500(sed):
     return float(sed.info["agn.intrin_Lnu_2500A_30deg"]) * 1e7
 
 
-def _tengri_xray(log_lbol, cos_inc):
+def _tengri_xray(log_lbol, inc_deg):
     return SEDModel.build(
         ssp_data=ssp,
         met=MET_FIDUCIAL,
@@ -4540,7 +4540,7 @@ def _tengri_xray(log_lbol, cos_inc):
             # No ``agn_ir_frac`` here: this section solves for the disc power
             # directly, so ``agn_log_lbol`` is the knob that acts.
             "agn_log_lbol": Fixed(log_lbol),
-            "agn_cos_inc": Fixed(cos_inc),
+            "agn_inc_deg": Fixed(inc_deg),
             "all_params": Fixed(DEFAULT),
         },
         xray={"type": "yang20", "log_nh": Fixed(0.0), "all_params": Fixed(DEFAULT)},
@@ -4549,7 +4549,6 @@ def _tengri_xray(log_lbol, cos_inc):
     )
 
 
-_COS30 = float(np.cos(np.radians(30.0)))
 
 # Solve both codes onto log10 L_2500 = 29.47 from one trial run each —
 # the disc scales linearly with sfr_A (CIGALE, via fracAGN) and with
@@ -4560,11 +4559,11 @@ sed_x = _cigale_xray(_SFR_A_XRAY, 30)
 w_x, L_x = _cigale_corona(sed_x)
 _l2500_c = _cigale_l2500(sed_x)
 
-_trial_t = _tengri_xray(11.5, _COS30).predict_state({})
+_trial_t = _tengri_xray(11.5, 30.0).predict_state({})
 _AGN_LOG_LBOL_XRAY = 11.5 + float(
     np.log10(_l2500_c / float(np.asarray(_trial_t.derived["L_2500_intrinsic"])))
 )
-state_x = _tengri_xray(_AGN_LOG_LBOL_XRAY, _COS30).predict_state({})
+state_x = _tengri_xray(_AGN_LOG_LBOL_XRAY, 30.0).predict_state({})
 _l2500_t = float(np.asarray(state_x.derived["L_2500_intrinsic"]))
 print(
     f"§10 matched disc L_2500: CIGALE log10={np.log10(_l2500_c):.4f}  "
@@ -4639,7 +4638,7 @@ for _i_deg, _col in zip((0, 30, 60, 80), ("C0", "C2", "C3", "C4")):
     _l25_i = _cigale_l2500(sed_i)
     _mu = float(np.cos(np.radians(_i_deg)))
     st_i = _tengri_xray(
-        _AGN_LOG_LBOL_XRAY + float(np.log10(_l25_i / _l2500_c)), _mu
+        _AGN_LOG_LBOL_XRAY + float(np.log10(_l25_i / _l2500_c)), float(_i_deg)
     ).predict_state({})
     w_ti = np.asarray(st_i.wave)
     L_ti = np.asarray(st_i.derived["sed_xray"])
@@ -4749,7 +4748,7 @@ def _build_tengri_lopez24(alpha_irx, with_agn):
             "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
             "atten": {"type": "none"},
             "agn_ir_frac": Fixed(0.3),
-            "agn_cos_inc": Fixed(_COS30),
+            "agn_inc_deg": Fixed(30.0),
             "all_params": Fixed(DEFAULT),
         }
         if with_agn
@@ -5683,7 +5682,7 @@ plt.show()
 # | § | Block | Agreement |
 # |---|---|---|
 # | 1 | SSP | median residual 2.0–2.2e-8 at every age (float32 round-trip) |
-# | 2 | SFH | `delayed` median 1.00002×; `sfh2exp` median 1.00015×, 2 of 1969 points beyond 1 % (burst step); §2c median 1.000× except periodic exponential 0.999× and rectangular 0.993× |
+# | 2 | SFH | `delayed` median 0.99998×; `sfh2exp` median 1.00013×, 2 of 1969 points beyond 1 % (burst step); §2c median 1.000× except periodic exponential 0.999× and rectangular 0.993× |
 # | 3 | stellar SED | energy-weighted 912–1200 Å 1.061×, 1200–3000 Å 1.030×, 0.3–1 μm 1.008×, L_bol 1.018×, Q_H 1.151× (age convention: a continuous convolution gives 1.008× of tengri's Q_H, and aging every star by 0.5 Myr gives 1.000× of CIGALE's); §3b band medians 1.000–1.023×, worst band 1.083× (τ = 3 Gyr, age = 1 Gyr) |
 # | 4 | attenuation laws | max \|Δ\| 0.252 % (calzleit), 0.247 % (starburst + bump), 0.000 % (CF00); 0.000 % outside the 1500–1800 Å crossover |
 # | 5 | attenuation applied | energy-weighted 0.1–1 μm 1.0175× intrinsic and 0.9919× attenuated (912–1200 Å 1.0615×, 1.0557×); §5b band medians 0.996–1.000×; single-point maxima of 75–942 % over 0.1–1 μm sit on emission-line wings (line profile and grid sampling), not on the continuum |
@@ -5696,7 +5695,7 @@ plt.show()
 # | 9 | AGN, tied disc edge | step across the 10 Å library edge, F(10⁻)/[F(10⁺) T_X], 1.0000–1.0032 for Fritz and SKIRTOR at cos i = 0.94, 0.70, 0.30; pcigale `fritz2006` and `skirtor2016` have 0 grid points shortward of 10 Å |
 # | 9 | AGN, SKIRTOR normalization | agn_log_lbol = log10(P_acc / L_sun) with P_acc = 0.4931 L_intrin,disc agn_power; AGN-only NIR/V shape 0.960×, V 1.013×, 1.0–1.2 μm 0.972×, bolometric 1.062× at E(B−V) = 0.03, and 1.005×, 0.936×, 0.940×, 0.921× at E(B−V) = 0 |
 # | 10 | X-ray | 1.010× at 2 keV and as a 0.5–10 keV median, at i = 0°, 30°, 60° and 80° |
-# | 10c | X-ray, `lopez24` | L_12μm 1.0116×, corona 1.0125× at 2 keV and as a 0.5–10 keV median for α_IRX = 0, 0.3, 0.6, corona over L_12μm 1.0009×; host (hot gas and binaries) 0.992× at 2 keV, 0.994× median |
+# | 10c | X-ray, `lopez24` | L_12μm 1.0116×, corona 1.0125× at 2 keV and as a 0.5–10 keV median for α_IRX = 0, 0.3, 0.6, corona over L_12μm 1.0009×; host (hot gas and binaries) 0.992× at 2 keV, 0.993× median |
 # | 11 | radio | synchrotron 1.0115–1.0116× across 0.1–100 GHz against ×1.0116 predicted from the §6 energy balance alone, with `nu_ref: "21cm"` and `ir_window: "total"` set as in pcigale's `radio` module (`freefree: False`) |
 # | 11b | free-free | per ionizing photon Cue / CIGALE 1.06–1.09× (1.059× at 3 cm, 1.093× at 1 cm, 1.091× at 3 mm and 1.093× at 1 mm); against the analytic reference CIGALE 0.78–0.80× and Cue 0.85–0.87×; radio block / Cue 0.969–1.099× (0.969× at 3 and 1 cm, 1.025× at 3 mm, 1.099× at 1 mm); continuity through 1 mm: largest |d ln L_ν / d ln λ| 0.326 over 0.1–3 mm, flux ratio across 1 mm 0.9775 |
 # | 12 | IGM | max \|ΔT\| 4.4e-2, 4.6e-2, 2.0e-2 at z = 3, 5, 7; median \|ΔT\| 6.4e-4, 1.5e-4, 4.4e-7 (CIGALE evaluates the n ≥ 3 Lyman lines and the Lyα equation choice at the source redshift, tengri at each absorber's, as Meiksin's Table 1 defines); T(1730 Å, z = 5) is 0.003283 for tengri and 0.000909 for CIGALE against Meiksin's Table 2 0.003277; redward of Lyβ the max \|ΔT\| is ≤ 2.8e-16 |

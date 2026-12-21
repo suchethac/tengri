@@ -50,7 +50,7 @@ Table {ref}`1 <tab-params>` lists all configurable parameters in tengri, groupe
 | `agn_p_skirtor` | $p$ | Fixed(1) | $[0, 1.5]$ | --- | SKIRTOR radial density gradient |
 | `agn_q_skirtor` | $q$ | Fixed(1) | $[0, 1.5]$ | --- | SKIRTOR polar density gradient |
 | `agn_oa_skirtor` | $\theta_{\rm oa}$ | Fixed(40) | $[20, 60]$ | deg | SKIRTOR half-opening angle |
-| `agn_cos_inc` | $\cos i$ | Fixed(0.5) | $[0, 1]$ | --- | Cosine of inclination (the disc scales as $2\cos i$) |
+| `agn_inc_deg` | $i$ [deg] | Fixed(30.0) | $[0, 90]$ | --- | Viewing angle from the polar axis, 0 = face-on, 90 = edge-on (isotropic prior; the disc scales as $2\cos i$) |
 | *Nebular Emission (CloudyGrid / Cue)* |  |  |  |  |  |
 | `neb_logZ_gas` | $\log Z_{\rm gas}$ | Uniform | $[-2, 0.5]$ | --- | Gas metallicity |
 | `neb_logU` | $\log U$ | Uniform | $[-4, -1]$ | --- | Ionization parameter |

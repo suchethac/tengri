@@ -115,7 +115,11 @@ from tengri.observation.photometry import (
     ab_mag_from_flux,
     filter_coverage_fraction,
 )
-from tengri.parameters.resolve import merge_fixed_params, refuse_fixed_overrides
+from tengri.parameters.resolve import (
+    merge_fixed_internal,
+    merge_fixed_params,
+    refuse_fixed_overrides,
+)
 from tengri.parameters.timing import alias_gyr_timings
 from tengri.parameters.translate import (
     _CUE_GAS_IDENTITY_PARAMS,
@@ -8430,7 +8434,7 @@ class SEDModel(_ModelRuntime):
         stellar = next(c for c in chain if c.name == "stellar")
         # A caller may hand free-only or already-merged params; fill the Fixed
         # values in underneath either (the stellar methods read redshift, Z, ...).
-        full = {**dict(self.spec.get_fixed_values()), **dict(params)}
+        full = merge_fixed_internal(self.spec, params)
         return ionizing_interval_weights(
             interval_fractions(stellar.compute_age_boundary_fractions(full)),
             stellar.compute_log_L_lyc_age(full),
@@ -11668,8 +11672,11 @@ class SEDModel(_ModelRuntime):
             # raw user dict, so there is nothing here for
             # ``refuse_fixed_overrides`` to have caught or to re-check.
             from tengri.parameters.timing import route_timing_fracs
+            from tengri.parameters.translate import add_internal_fn_params
 
-            full_params = route_timing_fracs({**fixed_values, **params}, params)
+            full_params = add_internal_fn_params(
+                route_timing_fracs({**fixed_values, **params}, params)
+            )
 
         if self._spectrum_lut_active():
             # The stellar component broadens its spectrum family on the model grid with

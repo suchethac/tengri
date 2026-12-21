@@ -29,7 +29,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri.components.agn._lbol_reference import reference_evaluation, rescale
-from tengri.components.agn._params import PARAMS as _AGN_PARAMS
+from tengri.components.agn._params import PARAMS as _AGN_PARAMS, cos_inc_prior
 from tengri.components.agn._publication import (
     INCLINATION_GL_ORDER,
     inclination_quadrature,
@@ -70,7 +70,7 @@ _OA_SKIRTOR_PRIOR = declared_prior(_AGN_PARAMS, "agn_oa_skirtor")
 _TAU_SKIRTOR_PRIOR = declared_prior(_AGN_PARAMS, "agn_tau_skirtor")
 _P_SKIRTOR_PRIOR = declared_prior(_AGN_PARAMS, "agn_p_skirtor")
 _Q_SKIRTOR_PRIOR = declared_prior(_AGN_PARAMS, "agn_q_skirtor")
-_COS_INC_PRIOR = declared_prior(_AGN_PARAMS, "agn_cos_inc")
+_COS_INC_PRIOR = cos_inc_prior(_AGN_PARAMS)
 _RADIUS_RATIO_PRIOR = declared_prior(_AGN_PARAMS, "agn_radius_ratio")
 _POLAR_EBV_PRIOR = declared_prior(_AGN_PARAMS, "agn_polar_ebv")
 _POLAR_T_PRIOR = declared_prior(_AGN_PARAMS, "agn_polar_T")

@@ -81,7 +81,7 @@ def _sed(ssp, torus: dict) -> np.ndarray:
         # while the grid never did.
         ("silva04", "log_nh_silva", 21.5, 24.45),
         ("skirtor_agnfitter", "oa_skirtor", 20.0, 70.0),
-        # The inclination is the AGN's one agn_cos_inc, written at the agn level:
+        # The inclination is the AGN's one agn_inc_deg, written at the agn level:
         # test_skirtor_agnfitter_inclination_is_not_a_noop below.
         ("skirtor_agnfitter", "tv_skirtor", 3.0, 11.0),
     ],
@@ -97,8 +97,8 @@ def test_torus_param_is_not_a_noop(ssp, torus_type, key, v1, v2):
     )
 
 
-def _torus_component(ssp, torus_type: str, cos_inc: float) -> np.ndarray:
-    """The torus component of ``model.predict`` with the AGN's one inclination at ``cos_inc``."""
+def _torus_component(ssp, torus_type: str, inc_deg: float) -> np.ndarray:
+    """The torus component of ``model.predict`` at the AGN's one inclination ``inc_deg``."""
     model = tengri.SEDModel.build(
         ssp,
         sfh=_SFH,
@@ -106,7 +106,7 @@ def _torus_component(ssp, torus_type: str, cos_inc: float) -> np.ndarray:
         agn=dict(
             _DISC,
             torus={"type": torus_type, "all_params": tengri.Fixed(tengri.DEFAULT)},
-            cos_inc=tengri.Fixed(cos_inc),
+            inc_deg=tengri.Fixed(inc_deg),
         ),
         redshift=tengri.Fixed(0.05),
     )
@@ -118,12 +118,12 @@ def _torus_component(ssp, torus_type: str, cos_inc: float) -> np.ndarray:
     "torus_type", ["skirtor_agnfitter", "skirtor_agnfitter_1p", "skirtor_agnfitter_2p"]
 )
 def test_skirtor_agnfitter_inclination_is_not_a_noop(ssp, torus_type):
-    """``agn_cos_inc`` at the agn level moves the SKIRTOR-AGNfitter torus in predict() (#3085)."""
-    face_on = _torus_component(ssp, torus_type, float(np.cos(np.radians(10.0))))
-    edge_on = _torus_component(ssp, torus_type, float(np.cos(np.radians(80.0))))
+    """``agn_inc_deg`` at the agn level moves the SKIRTOR-AGNfitter torus in predict() (#3085)."""
+    face_on = _torus_component(ssp, torus_type, 10.0)
+    edge_on = _torus_component(ssp, torus_type, 80.0)
     rel = float(np.abs(face_on - edge_on).max() / max(np.abs(face_on).max(), 1e-99))
     assert rel > 1e-3, (
-        f"{torus_type}: agn_cos_inc does not reach the torus via the builder (rel diff {rel:.2e})"
+        f"{torus_type}: agn_inc_deg does not reach the torus via the builder (rel diff {rel:.2e})"
     )
 
 

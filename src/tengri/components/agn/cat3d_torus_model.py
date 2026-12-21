@@ -27,7 +27,7 @@ from typing import Any, ClassVar
 
 import jax.numpy as jnp
 
-from tengri.components.agn._params import PARAMS as _AGN_PARAMS
+from tengri.components.agn._params import PARAMS as _AGN_PARAMS, cos_inc_prior
 from tengri.components.agn._publication import (
     template_sed_and_log_power,
     with_lsun_outputs,
@@ -55,7 +55,7 @@ __all__ = ["CAT3DTorus"]
 #: ``[-3.0, -1.5]`` / ``[1.0, 2.25]``).
 _A_CAT3D_PRIOR = declared_prior(_AGN_PARAMS, "agn_a_cat3d")
 _FWD_CAT3D_PRIOR = declared_prior(_AGN_PARAMS, "agn_fwd_cat3d")
-_COS_INC_PRIOR = declared_prior(_AGN_PARAMS, "agn_cos_inc")
+_COS_INC_PRIOR = cos_inc_prior(_AGN_PARAMS)
 #: ``log_lbol``/``torus_frac`` restated stale literals (default 11.0 vs the
 #: canonical 10.0) -- the same mechanism as the three priors above, found by
 #: ``tools/check_param_restatements.py`` (Task 11 item 5 / fix round 1, R25).

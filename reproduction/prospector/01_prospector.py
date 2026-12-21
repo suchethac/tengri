@@ -2234,7 +2234,7 @@ plt.show()
 # | Block | § | Cases | Worst tengri/FSPS | Where |
 # |---|---|---|---|---|
 # | SFH families | §2 cont'd | 8 | 0.3 % of peak | SFR(t), 2–95 % of age (sfh=4 τ=0.3, age=1) |
-# | logzsol | §3b | 4 | 1.035× | UV-to-NIR bands (logzsol = −1) |
+# | logzsol | §3b | 4 | 1.039× | UV-to-NIR bands (logzsol = −1) |
 # | Dust types | §4b | 11 | 1.00× (WG00, same table as FSPS) | A(λ)/A_V, 1216–10000 Å |
 # | A_V + birth cloud | §5b | 5 | 0.90× (A_V = 3, Calzetti); birth cloud up to 1.10× | UV-to-NIR bands |
 # | DL07 grid | §6b | 4 | 0.84× | broadband, 3.4–863 μm |
