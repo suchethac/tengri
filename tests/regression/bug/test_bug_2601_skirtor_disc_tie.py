@@ -726,24 +726,30 @@ def test_written_out_discs_agree_with_cigale_output(disk_type, delta):
 #: solar node (Z = 0.0152) sits 0.03 dex from the default metallicity, so the stellar part of
 #: the SED moved; old -> new, relative, max over (sum, first, middle, last): 1.48e-03 (6),
 #: 1.47e-03 (8), 1.48e-03 (10), largest in the last bin.
+#: Re-pinned for the smooth PCHIP limiter gates (#4154): the stellar metallicity read goes through
+#: the PCHIP slopes, whose hard switches are now smoothsteps. Old -> new, relative, in
+#: (sum, first, middle, last) order:
+#:   log M_BH 6:  -3.46e-07 / -2.63e-07 / -4.4e-10 / +3.29e-07
+#:   log M_BH 8:  -3.41e-07 / -2.63e-07 / -1.9e-08 / +3.26e-07
+#:   log M_BH 10: -3.03e-07 / -2.1e-14 / -1.8e-11 / +3.29e-07
 _DISC_TIMES_ETA_T_REFERENCE = {
     6.0: (
-        1.5593326420603484e32,
-        85394909374405.42,
-        2.88601404085053e28,
-        8.765596894150294e21,
+        1.5593321021922193e32,
+        85394886936598.95,
+        2.886014039574444e28,
+        8.765599781477806e21,
     ),
     8.0: (
-        1.6538935910010686e32,
-        2.4201055156484108e16,
-        3.099914282303837e28,
-        8.817691263460114e21,
+        1.653893026286726e32,
+        2.4201048797573276e16,
+        3.099914224824729e28,
+        8.817694137099652e21,
     ),
     10.0: (
-        1.781930149298449e32,
-        6.035185906510221e17,
-        3.3367798043788174e28,
-        8.765115666069333e21,
+        1.7819296101122333e32,
+        6.035185906510092e17,
+        3.3367798043185523e28,
+        8.76511855352329e21,
     ),
 }
 #: Re-captured for #3015. (1) The disc ends at R_out = r_sg (Kubota & Done 2018; RELAGN), with no
