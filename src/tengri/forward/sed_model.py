@@ -5177,12 +5177,15 @@ class SEDModel(_ModelRuntime):
         **JIT-compatible**: not applicable; construction-time (NumPy, file I/O). Warns once per
         checked redshift with a :class:`~tengri.config.exceptions.FilterCoverageWarning` that
         carries ``redshift``, ``template_red_edge_aa`` and ``n_bands_beyond``. Silent when the
-        model has no photometry, no template-backed dust emission, or no declared redshift.
+        model has no photometry, no template-backed dust emission, an active radio block (which
+        carries the flux past the template's red end), or no declared redshift.
         """
         phot = self._photometry_or_none()
         emission = getattr(spec, "dust_emission", None)
         if phot is None or not emission:
             return
+        if getattr(spec, "radio", False):
+            return  # the radio block supplies the flux past the template's red end
         from tengri.components.dust.emission_templates import dust_emission_red_edge_aa
 
         red_edge = dust_emission_red_edge_aa(emission)

@@ -122,3 +122,42 @@ def test_a_band_blueward_of_the_model_axis_is_not_a_red_end_case():
         warnings.simplefilter("always")
         model._warn_dust_template_coverage(model.spec)
     assert [w for w in caught if "red end of the dust_emission=" in str(w.message)] == []
+
+
+def _build_radio(radio):
+    ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
+    obs = Observation(photometry=Photometry.from_names(["sdss_g", "vla_l_1p4ghz"]))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        SEDModel.build(
+            ssp,
+            observation=obs,
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            dust_attenuation={
+                "type": "single_component",
+                "law": "calzetti",
+                "all_params": Fixed(DEFAULT),
+            },
+            dust_emission={"type": "dh02_ce01", "all_params": Fixed(DEFAULT)},
+            redshift=Fixed(0.1),
+            **({"radio": radio} if radio else {}),
+        )
+    return [
+        w
+        for w in caught
+        if issubclass(w.category, FilterCoverageWarning)
+        and "red end of the dust_emission=" in str(w.message)
+    ]
+
+
+def test_a_radio_band_beyond_the_template_warns_without_a_radio_block():
+    assert len(_build_radio(None)) == 1
+
+
+def test_a_radio_band_is_silent_when_a_radio_block_supplies_the_flux():
+    radio = {
+        "sf": {"type": "bell2003_split"},
+        "agn": {"type": "none"},
+        "all_params": Fixed(DEFAULT),
+    }
+    assert _build_radio(radio) == []
