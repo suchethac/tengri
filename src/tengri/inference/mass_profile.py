@@ -1677,9 +1677,37 @@ def _threaded_predict_impl(model, use_components: bool):
     return model._get_or_build_predict_observables_jit()
 
 
+def _require_training_route(model, use_components: bool, jit_inputs):
+    """Refuse a finalization that would silently take a different forward route than the loss.
+
+    The training loss passes the threaded observables builder together with the model's
+    ``_jit_inputs``; without those the prediction falls back to the model's own ``predict_*``,
+    which is exactly the mismatch #4226 fixed. A model that cannot thread at all
+    (``_supports_jit_threading()`` false, or ``use_components``) is the one legitimate ``None``.
+    """
+    if jit_inputs is not None or _threaded_predict_impl(model, use_components) is None:
+        return
+    supports = getattr(model, "_supports_jit_threading", None)
+    if callable(supports) and not supports():
+        return
+    raise RuntimeError(
+        "profile-mass finalization could not build the threaded jit inputs the training loss "
+        "uses (fitter._data_args has no '_jit_inputs'): scoring the clone's own predict_* "
+        "instead would silently solve a different objective than the one the optimizer "
+        "minimized (#4226)."
+    )
+
+
 def _finalize_jit_inputs(fitter):
-    """The training loss's ``data_args["_jit_inputs"]`` (SSP grid and template arrays), or None."""
-    return (getattr(fitter, "_data_args", None) or {}).get("_jit_inputs")
+    """The training loss's ``data_args["_jit_inputs"]`` (SSP grid and template arrays).
+
+    ``None`` only for a model that cannot thread; raises when the loss threads and this cannot.
+    """
+    jit_inputs = (getattr(fitter, "_data_args", None) or {}).get("_jit_inputs")
+    _require_training_route(
+        fitter.model, bool(getattr(fitter, "use_components", False)), jit_inputs
+    )
+    return jit_inputs
 
 
 def build_profiled_loss_fn(fitter: Fitter):
@@ -2025,22 +2053,29 @@ def _compute_reinsertion_chunk_size(fitter: Fitter) -> int:
         ref_data = jnp.zeros_like(jnp.asarray(fitter.data))
         ref_noise = jnp.ones_like(jnp.asarray(fitter.noise))
 
-        def _stats_one(sample_dict):
-            phys = {**fixed_values, **sample_dict}
-            return _profile_stats(
-                model,
-                mass_name,
-                phys,
-                ref_data,
-                ref_noise,
-                presence=None,
-                data_type=data_type,
-                use_components=use_components,
-                line_flux_block=ref_block,
-            )
+        ref_jit_inputs = _finalize_jit_inputs(fitter)
+        ref_threaded_impl = _threaded_predict_impl(model, use_components)
 
-        def _reference_chunk(samples_chunk, keys_chunk):
-            """Reference per-chunk program for memory analysis."""
+        def _reference_chunk(samples_chunk, keys_chunk, jit_inputs):
+            """Reference per-chunk program for memory analysis: the program ``_reinsert`` runs,
+            with the same threaded route and ``jit_inputs`` passed as an argument."""
+
+            def _stats_one(sample_dict):
+                phys = {**fixed_values, **sample_dict}
+                return _profile_stats(
+                    model,
+                    mass_name,
+                    phys,
+                    ref_data,
+                    ref_noise,
+                    presence=None,
+                    data_type=data_type,
+                    use_components=use_components,
+                    line_flux_block=ref_block,
+                    jit_inputs=jit_inputs,
+                    threaded_impl=ref_threaded_impl,
+                )
+
             A_ref_chunk, a_star_chunk, _, ell_ref_chunk = jax.vmap(_stats_one)(samples_chunk)
             return jax.vmap(
                 lambda k, a, m, r: _sample_log_mass(k, a, m, ell_lo, ell_hi, mass_prior, r)
@@ -2051,7 +2086,7 @@ def _compute_reinsertion_chunk_size(fitter: Fitter) -> int:
         keys_ref = jax.random.split(jax.random.PRNGKey(0), reference_chunk_size)
 
         jitted_fn = jax.jit(_reference_chunk)
-        lowered = jitted_fn.lower(samples_ref, keys_ref)
+        lowered = jitted_fn.lower(samples_ref, keys_ref, ref_jit_inputs)
         compiled = lowered.compile()
         scratch_bytes = compiled.memory_analysis().temp_size_in_bytes
 
@@ -2127,6 +2162,7 @@ def _reinsert_mass_fn(fitter: Fitter):
         line_obs,
         line_err,
         runtime_values=None,
+        jit_inputs=None,
     ):
         """Map the per-draw conditional-mass draw over the posterior.
 
@@ -2147,7 +2183,12 @@ def _reinsert_mass_fn(fitter: Fitter):
         that objective's conditional. A block here without one there, or the
         reverse, is a mass drawn from a different posterior than the one
         sampled, again silently.
+
+        ``jit_inputs`` (the SSP grid and template arrays the training loss threads) is an
+        argument for the same reason: it is derived from the fitter, and this program is
+        cached on the model, so closing over one fitter's arrays would hand them to the next.
         """
+        _require_training_route(model, use_components, jit_inputs)
 
         def one_draw(draw):
             sample_dict, key = draw
@@ -2163,7 +2204,7 @@ def _reinsert_mass_fn(fitter: Fitter):
                 data_type=data_type,
                 use_components=use_components,
                 line_flux_block=_block_for(line_schema, line_obs, line_err),
-                jit_inputs=_finalize_jit_inputs(fitter),
+                jit_inputs=jit_inputs,
                 threaded_impl=_threaded_predict_impl(model, use_components),
             )
             return _sample_log_mass(key, A_ref, a_star, ell_lo, ell_hi, mass_prior, ell_ref)
@@ -2312,6 +2353,7 @@ def reinsert_profiled_mass(
                 line_obs,
                 line_err,
                 runtime_values,
+                _finalize_jit_inputs(fitter),
             )
             # Execute inside the lock: dispatch is asynchronous, and without
             # this the work (and its memory) would run whenever the caller

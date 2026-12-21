@@ -89,3 +89,82 @@ def test_the_profiled_mass_is_the_stationary_point_of_the_training_objective(
     at_mass, shifted = abs(grad_at(0.0)), abs(grad_at(0.02))
     assert shifted > 0.0
     assert at_mass < 1e-8 * shifted, (at_mass, shifted)
+
+
+# ── review follow-ups (#4231): the draw path, the cached program, the silent fallback ──────────
+
+
+def _profiled_fit(joint, approx="auto"):
+    model, data, noise = joint
+    fitter = Fitter(model, data, noise, data_type="joint", approx=approx, profile_mass=True)
+    return fitter, fitter.run("map")
+
+
+def _with_samples(fitter, fit, n=3):
+    import dataclasses
+
+    names = [k for k in fit.params if k != fitter._profile_mass_name]
+    samples = {k: jnp.repeat(jnp.asarray(fit.params[k])[None], n, axis=0) for k in names}
+    return dataclasses.replace(fit, samples=samples)
+
+
+def test_the_draw_path_and_the_point_estimate_take_the_training_route(joint, monkeypatch):
+    """Both finalization routes call ``_profile_stats`` with the training loss's route."""
+    from tengri.inference import mass_profile
+
+    fitter, fit = _profiled_fit(joint)
+    seen = {}
+    real = mass_profile._profile_stats
+
+    def spy(*args, **kwargs):
+        seen.setdefault("calls", []).append(
+            (kwargs.get("threaded_impl") is not None, kwargs.get("jit_inputs") is not None)
+        )
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(mass_profile, "_profile_stats", spy)
+    from tengri.inference._model_cache import _default_owner
+
+    _default_owner.get_or_compile_model(fitter.model).pop("profile_mass_reinsert", None)
+    common = dict(
+        data=fitter.data, noise=fitter.noise, presence=None, line_obs=None, line_err=None,
+        key=jax.random.PRNGKey(0),
+    )  # fmt: skip
+    for posterior in (fit, _with_samples(fitter, fit)):
+        seen["calls"] = []
+        mass_profile.reinsert_profiled_mass(fitter, posterior, **common)
+        assert seen["calls"], "the finalization never reached _profile_stats"
+        assert all(calls == (True, True) for calls in seen["calls"]), seen["calls"]
+
+
+def test_the_cached_reinsertion_program_takes_its_jit_inputs_as_an_argument(joint):
+    """Two fitters on one model must not share a closed-over copy of the first one's inputs."""
+    from tengri.inference import mass_profile
+    from tengri.inference._model_cache import _default_owner
+
+    # the exact path reads the template grid from the threaded inputs, so they matter here
+    fitter, fit = _profiled_fit(joint, approx=None)
+    _default_owner.get_or_compile_model(fitter.model).pop("profile_mass_reinsert", None)
+    fn = mass_profile._reinsert_mass_fn(fitter)
+    names = [k for k in fit.params if k != fitter._profile_mass_name]
+    samples = {k: jnp.repeat(jnp.asarray(fit.params[k])[None], 3, axis=0) for k in names}
+    keys = jax.random.split(jax.random.PRNGKey(5), 3)
+    args = (samples, keys, fitter.data, fitter.noise, None, None, None, None)
+    inputs_a = mass_profile._finalize_jit_inputs(fitter)
+    # a second fitter's inputs: the same model on a template grid twice as bright
+    ssp = inputs_a["ssp_data"]
+    inputs_b = {**inputs_a, "ssp_data": ssp._replace(ssp_flux=ssp.ssp_flux * 2.0)}
+    out_a = np.asarray(fn(*args, inputs_a))
+    out_b = np.asarray(fn(*args, inputs_b))
+    assert not np.allclose(out_a, out_b, rtol=1e-6, atol=0.0)
+    np.testing.assert_array_equal(out_a, np.asarray(fn(*args, inputs_a)))
+
+
+def test_finalization_refuses_to_fall_back_when_the_training_inputs_are_missing(joint):
+    from tengri.inference import mass_profile
+
+    fitter, _ = _profiled_fit(joint)
+    assert mass_profile._finalize_jit_inputs(fitter) is not None
+    fitter._data_args = {k: v for k, v in fitter._data_args.items() if k != "_jit_inputs"}
+    with pytest.raises(RuntimeError, match="threaded jit inputs"):
+        mass_profile._finalize_jit_inputs(fitter)
