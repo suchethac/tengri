@@ -2136,8 +2136,8 @@ def _evaluate_stencils(grid: jnp.ndarray, stencils, kinds) -> jnp.ndarray:
     return reduced
 
 
-def _unit_window_cubic(yn, xs, cell, xq):
-    """Hermite cubic through a window whose node values are already O(1) (see below)."""
+def _window_cubic_inputs(yn, xs, cell, xq):
+    """The cell's node values, tangents and normalized coordinate for one window."""
     x0 = xs[cell]
     h = xs[cell + 1] - x0
     y0 = jax.lax.dynamic_index_in_dim(yn, cell, axis=0, keepdims=False)
@@ -2146,14 +2146,39 @@ def _unit_window_cubic(yn, xs, cell, xq):
     m0 = jax.lax.dynamic_index_in_dim(slopes, cell, axis=0, keepdims=False)
     m1 = jax.lax.dynamic_index_in_dim(slopes, cell + 1, axis=0, keepdims=False)
     t = (xq - x0) / h
-    # Horner form in the node difference. The textbook form
-    #   (2t^3 - 3t^2 + 1) y0 + (t^3 - 2t^2 + t) h m0 + (-2t^3 + 3t^2) y1 + (t^3 - t^2) h m1
-    # is the same cubic, but its reverse pass forms ct * y0 and ct * y1 against opposite-sign
-    # weight derivatives and subtracts two large products. Next to a node where the slope is
-    # ~1e3 times smaller than the values (the face-on edge of the Fritz library) float32
-    # round-off in each product is amplified by that ratio: -2e-3 on d/d(psy) at psy = 89.96
-    # (#3182), where the forward mode, which combines the weight derivatives first, was exact to
-    # 2e-5. Forming ``y1 - y0`` before any product removes the large terms.
+    return y0, y1, h, m0, m1, t
+
+
+def _unit_window_cubic(yn, xs, cell, xq):
+    """Hermite cubic through a window whose node values are already O(1) (see below).
+
+    Weights times node values: exactly ``y0`` at ``t = 0`` and ``y1`` at ``t = 1`` (the
+    weights are 0 and 1 there), which is the node-exactness the lookups promise.
+    """
+    y0, y1, h, m0, m1, t = _window_cubic_inputs(yn, xs, cell, xq)
+    t2 = t * t
+    t3 = t2 * t
+    return (
+        (2.0 * t3 - 3.0 * t2 + 1.0) * y0
+        + (t3 - 2.0 * t2 + t) * h * m0
+        + (-2.0 * t3 + 3.0 * t2) * y1
+        + (t3 - t2) * h * m1
+    )
+
+
+def _unit_window_cubic_tangent_form(yn, xs, cell, xq):
+    """The same cubic in the node difference, for the derivative (reverse mode) only.
+
+    The weights-times-values form above is exact at the nodes, but its reverse pass forms
+    ``ct * y0`` and ``ct * y1`` against opposite-sign weight derivatives and subtracts two
+    large products. Next to a node where the slope is ~1e3 times smaller than the values (the
+    face-on edge of the Fritz library) float32 round-off in each product is amplified by that
+    ratio: -2e-3 on d/d(psy) at psy = 89.96 (#3182), while the forward mode, which combines the
+    weight derivatives first, was exact to 2e-5. Forming ``y1 - y0`` before any product removes
+    the large terms. Its value is not node-exact (up to 2e-7 of the node scale in float32 at ``t = 1``), so only the tangent
+    of :func:`_scaled_window_cubic` is taken through it.
+    """
+    y0, y1, h, m0, m1, t = _window_cubic_inputs(yn, xs, cell, xq)
     d = y1 - y0
     hm0 = h * m0
     hm1 = h * m1
@@ -2183,7 +2208,10 @@ def _scaled_window_cubic_jvp(primals, tangents):
     tangent = jnp.zeros_like(value)
     if not isinstance(d_ys, SymbolicZero):
         tangent = (
-            tangent + jax.jvp(lambda y: _unit_window_cubic(y, xs, cell, xq), (yn,), (d_ys,))[1]
+            tangent
+            + jax.jvp(lambda y: _unit_window_cubic_tangent_form(y, xs, cell, xq), (yn,), (d_ys,))[
+                1
+            ]
         )
     coords = [(c, d) for c, d in ((xs, d_xs), (xq, d_xq)) if not isinstance(d, SymbolicZero)]
     if coords:
@@ -2194,7 +2222,7 @@ def _scaled_window_cubic_jvp(primals, tangents):
             args = {"xs": xs, "xq": xq}
             names = [n for n, d in (("xs", d_xs), ("xq", d_xq)) if not isinstance(d, SymbolicZero)]
             args.update(dict(zip(names, cs, strict=True)))
-            return _unit_window_cubic(yn, args["xs"], cell, args["xq"])
+            return _unit_window_cubic_tangent_form(yn, args["xs"], cell, args["xq"])
 
         tangent = tangent + scale[0] * jax.jvp(at_coords, primals_c, tangents_c)[1]
     return value, tangent

@@ -47,27 +47,10 @@ def test_reverse_mode_matches_forward_mode_next_to_an_end_node():
 
 
 def test_the_textbook_form_fails_the_same_check(monkeypatch):
-    """The old weights-times-values cubic is off by ~6e-3 here (the mutation of the fix)."""
-
-    def textbook(yn, xs, cell, xq):
-        x0 = xs[cell]
-        h = xs[cell + 1] - x0
-        y0 = jax.lax.dynamic_index_in_dim(yn, cell, axis=0, keepdims=False)
-        y1 = jax.lax.dynamic_index_in_dim(yn, cell + 1, axis=0, keepdims=False)
-        slopes = grid_interp._pchip_slopes(xs, yn)
-        m0 = jax.lax.dynamic_index_in_dim(slopes, cell, axis=0, keepdims=False)
-        m1 = jax.lax.dynamic_index_in_dim(slopes, cell + 1, axis=0, keepdims=False)
-        t = (xq - x0) / h
-        t2 = t * t
-        t3 = t2 * t
-        return (
-            (2.0 * t3 - 3.0 * t2 + 1.0) * y0
-            + (t3 - 2.0 * t2 + t) * h * m0
-            + (-2.0 * t3 + 3.0 * t2) * y1
-            + (t3 - t2) * h * m1
-        )
-
-    monkeypatch.setattr(grid_interp, "_unit_window_cubic", textbook)
+    """The weights-times-values tangent is off by ~6e-3 here (the mutation of the fix)."""
+    monkeypatch.setattr(
+        grid_interp, "_unit_window_cubic_tangent_form", grid_interp._unit_window_cubic
+    )
     reverse, forward = _reverse_and_forward()
     assert abs(reverse / forward - 1.0) > 1e-3
 
