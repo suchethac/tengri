@@ -1506,7 +1506,7 @@ def _has_free_agb_dust_weight(model) -> bool:
     )
 
 
-def _resolve_batch_fit_approx(model, approx, data_type):
+def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = False):
     """Route a batch-fit model through the fit-time precompute policy.
 
     The batch surfaces' mirror of :meth:`Fitter._resolve_fit_approx`.
@@ -1532,6 +1532,10 @@ def _resolve_batch_fit_approx(model, approx, data_type):
         ``with_approx`` verbatim.
     data_type : str
         The fit's data type; selects the LUT under ``"auto"``.
+    defer_per_age : bool
+        When True, ``approx="auto"`` on a per-age Cue model defers the per-age
+        table (no ``FeaturePrecomp`` top-up) so the batch surface can decide at
+        run time, mirroring ``Fitter._resolve_fit_approx(defer_per_age=True)".
 
     Returns
     -------
@@ -1582,6 +1586,12 @@ def _resolve_batch_fit_approx(model, approx, data_type):
         from tengri.forward.sed_model import FeaturePrecomp, WavePrecomp
 
         if _has_free_agb_dust_weight(model):
+            return model
+        if defer_per_age and _is_per_age_cue(model):
+            # Mirror Fitter._resolve_fit_approx(defer_per_age=True): the per-age
+            # table is deferred to run(), which knows the evaluation count.
+            # Nothing is attached here -- not even WavePrecomp -- so the model
+            # stays exactly as the caller built it.
             return model
         # age_binned (#2528) and molecular have no WavePrecomp/SpectrumPrecomp LUT, mirroring
         # Fitter._auto_approx_config's same-named guard -- "auto" stays exact
@@ -2072,6 +2082,30 @@ def _per_age_evaluations(method: str, kwargs: Mapping) -> int:
     chains = int(kwargs.get("n_chains") or 1)
     draws = int(kwargs.get("n_warmup", 0)) + int(kwargs.get("n_samples", 0))
     return chains * draws * _NUTS_EVALS_PER_DRAW
+
+
+def _per_age_gate(model, evaluations: int) -> tuple[bool, str]:
+    """Decide whether to build the deferred per-age table.
+
+    ONE implementation, used by ``Fitter._decide_per_age_table`` and by the
+    batch surfaces (CatalogFitter, PopulationFitter). Returns ``(build, message)``
+    where ``message`` is non-empty only when declining.
+
+    The break-even is table-build seconds divided by seconds saved per
+    evaluation. Below it, the exact path serves the fit and the caller should
+    record the decline.
+    """
+    need = _per_age_break_even(model)
+    if evaluations >= need:
+        return True, ""
+    message = (
+        f"per-age table not built: this fit makes {evaluations} likelihood evaluations, "
+        f"below the {need:.0f} break-even (table build "
+        f"{_per_age_build_seconds(model):.1f} s at "
+        f"{_PER_AGE_SAVED_S_PER_EVAL * 1e3:.1f} ms saved per evaluation); the exact "
+        "path serves it"
+    )
+    return False, message
 
 
 class Fitter:
@@ -3072,21 +3106,13 @@ class Fitter:
         same mapping the sampler reads, so the count and the run agree on every default.
         """
         evals = _per_age_evaluations(method, kwargs)
-        need = _per_age_break_even(self._model_store)
-        if evals >= need:
+        build, message = _per_age_gate(self._model_store, evals)
+        if build:
             self._per_age_declined = False
             self._settle_per_age_table()
             return True
         self._per_age_declined = True
-        self._model_store.record_decline(
-            "approx",
-            "feature_precomp",
-            f"per-age table not built: this fit makes {evals} likelihood evaluations, "
-            f"below the {need:.0f} break-even (table build "
-            f"{_per_age_build_seconds(self._model_store):.1f} s at "
-            f"{_PER_AGE_SAVED_S_PER_EVAL * 1e3:.1f} ms saved per evaluation); the exact "
-            "path serves it",
-        )
+        self._model_store.record_decline("approx", "feature_precomp", message)
         return False
 
     def _resolve_fit_approx(self, model: Any, approx, *, defer_per_age: bool = False):

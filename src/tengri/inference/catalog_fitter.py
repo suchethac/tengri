@@ -811,6 +811,15 @@ class _CatalogFitterOriginal:
         have the same ``n_data``.
     data_type : str
         ``"photometry"`` (default), ``"spectroscopy"``, or ``"joint"``.
+    approx : "auto" or None or precompute config, optional
+        Fit-time precompute policy, mirroring :class:`~tengri.inference.fitter.Fitter`.
+        ``"auto"`` (default) routes every galaxy through the precompute LUT.
+        For a per-age Cue model, the per-age table is deferred from construction
+        to :meth:`run`, which builds it only when the catalog's total likelihood
+        evaluations (per-galaxy evaluations times the number of galaxies) repay
+        the table's build cost; otherwise the exact path serves the fit and the
+        decline is recorded with its count. ``None`` forces the exact
+        wave-grid path; an explicit config is used verbatim.
 
     Raises
     ------
@@ -1005,21 +1014,27 @@ class _CatalogFitterOriginal:
         return dataclasses.replace(template, **replacements)
 
     def __init__(self, model, galaxies, data_type="photometry", *, approx="auto"):
-        from tengri.inference.fitter import _resolve_batch_fit_approx
+        from tengri.inference.fitter import _is_per_age_cue, _resolve_batch_fit_approx
         from tengri.inference.jit_engine import CompileCache
 
         # Same default as Fitter and PopulationFitter: a catalog fit pays the
         # per-evaluation cost times the catalog size, so it routes through the
         # precompute LUT unless the caller says approx=None (exact) or hands an
-        # explicit config.
-        self.model = _resolve_batch_fit_approx(model, approx, data_type)
+        # explicit config. A per-age Cue model defers its table to run(), which
+        # knows the evaluation count (see _per_age_gate).
+        self.model = _resolve_batch_fit_approx(model, approx, data_type, defer_per_age=True)
         self.approx = approx
+        self._per_age_deferred = approx == "auto" and _is_per_age_cue(model)
         self.galaxies = list(galaxies)
         self.n_galaxies = len(self.galaxies)
+        # Keep the pre-promotion, pre-table model so run() can re-resolve it
+        # with the per-age table when the break-even gate says to build.
+        self._per_age_source = model
         # Per-galaxy redshifts run as a runtime input of ONE promoted model: an exact
         # model gets no table, a tabulated one a table over this catalog's span, and a
         # declared catalog_z_range is used as it is (#3505). The caller's model is kept.
         per_galaxy_z = [g["redshift"] for g in self.galaxies if "redshift" in g]
+        self._per_galaxy_z = per_galaxy_z
         if per_galaxy_z and len(per_galaxy_z) != self.n_galaxies:
             missing = [i for i, g in enumerate(self.galaxies) if "redshift" not in g]
             raise ValueError(
@@ -1288,6 +1303,43 @@ class _CatalogFitterOriginal:
         # dropped in silence -- that is how per-galaxy line fluxes reached the
         # objective on mcmc_nuts and not on map (#1599).
         self._refuse_unsupported_channels(resolved)
+
+        # Per-age auto table (deferred at construction): gate on evaluations x galaxies.
+        # Below break-even the exact path serves the catalog and the decline is recorded.
+        if self._per_age_deferred:
+            from tengri.inference.fitter import (
+                _per_age_evaluations,
+                _per_age_gate,
+                _resolve_batch_fit_approx,
+                promote_to_runtime_redshift,
+            )
+
+            try:
+                from tengri.parameters.defaults import get_inference_defaults
+
+                count_kwargs = {**get_inference_defaults(method), **kwargs}
+            except (ImportError, FileNotFoundError, OSError):
+                count_kwargs = dict(kwargs)
+
+            evals = _per_age_evaluations(method, count_kwargs) * self.n_galaxies
+            build, message = _per_age_gate(self._per_age_source, evals)
+            if build:
+                self._per_age_deferred = False
+                self.model = promote_to_runtime_redshift(
+                    _resolve_batch_fit_approx(self._per_age_source, "auto", self.data_type),
+                    self._per_galaxy_z,
+                )
+                self._pre_approx_model = (
+                    self._per_age_source if self.model is not self._per_age_source else None
+                )
+            else:
+                self.model.record_decline(
+                    "approx",
+                    "feature_precomp",
+                    message + f" (catalog of {self.n_galaxies} galaxies;"
+                    f" {evals} galaxy-evaluations total).",
+                )
+
         if resolved in self._NATIVE_VMAPPABLE:
             return self._run_native(
                 resolved,
