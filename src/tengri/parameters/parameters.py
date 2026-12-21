@@ -766,11 +766,10 @@ class Parameters:
 
         # ── Emission lines ────────────────────────────────────────
         self.eline_mode = kwargs.pop("eline_mode", "off")
-        if self.eline_mode not in ("off", "fixed", "marginalized", "fitted"):
-            raise ValueError(
-                f"eline_mode must be 'off', 'fixed', 'marginalized', or 'fitted', "
-                f"got '{self.eline_mode}'"
-            )
+        from tengri.observation.constants import ELINE_MODES
+
+        if self.eline_mode not in ELINE_MODES:
+            raise ValueError(f"eline_mode must be one of {ELINE_MODES}, got {self.eline_mode!r}")
         if kwargs.pop("eline_broad", False):
             from tengri.observation.constants import ELINE_BROAD_RETIRED
 

@@ -189,7 +189,7 @@ SETTINGS_KEYS = frozenset(
         "met_interp",
         "lgmet_scatter",
         # Emission line fitting mode
-        "eline_mode",  # "off", "fixed", "marginalized", "fitted"
+        "eline_mode",  # "off", "marginalized", "fitted" (ELINE_MODES)
         "eline_groups",  # tuple of named kinematic groups (width + offset each)
     }
 )
