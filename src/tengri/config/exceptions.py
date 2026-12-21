@@ -10,7 +10,9 @@ lets a warning carry the exact quantity it reports instead of only rendering a
 rounded copy of it into prose (#1645).
 """
 
+import functools
 import warnings
+from collections.abc import Mapping
 
 
 class TengriError(Exception):
@@ -993,6 +995,40 @@ class ImportanceSamplingUnreliableWarning(UserWarning):
 #: or to this mechanism itself, and shadowing them breaks ``str(w)``, pickling,
 #: or the uniform accessor.
 _RESERVED_MEASUREMENT_NAMES = frozenset({"args", "with_traceback", "add_note", "measurements"})
+
+
+def reject_removed_kwargs(advice: Mapping[str, str]):
+    """Class decorator: a removed keyword at construction raises TypeError naming the replacement.
+
+    Apply ABOVE @dataclass. The removed names are not fields, attributes or
+    signature entries.
+
+    Parameters
+    ----------
+    advice : Mapping[str, str]
+        Maps each removed keyword name to the replacement grammar spelling
+        quoted in the ``TypeError`` message.
+
+    Returns
+    -------
+    callable
+        Class decorator that wraps ``__init__`` with the removal check.
+    """
+
+    def decorate(cls):
+        init = cls.__init__
+
+        @functools.wraps(init)
+        def __init__(self, *args, **kwargs):
+            for name, replacement in advice.items():
+                if name in kwargs:
+                    raise TypeError(f"{cls.__name__}({name}=...) was removed: {replacement}")
+            init(self, *args, **kwargs)
+
+        cls.__init__ = __init__
+        return cls
+
+    return decorate
 
 
 def warn_measured(message, category: type[Warning] = UserWarning, *, stacklevel=2, **measurements):

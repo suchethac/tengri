@@ -97,9 +97,10 @@ class H2SEDComponent(LineContributor, SEDModelComponent):
 
     Notes
     -----
-    **JIT-compatible**: yes. **Gradient-safe**: yes. The exact path and the WavePrecomp
-    photometry path are supported; the SpectrumPrecomp and FeaturePrecomp tables refuse a
-    model that carries it.
+    **JIT-compatible**: yes. **Gradient-safe**: yes. The exact path, the WavePrecomp
+    photometry path, the SpectrumPrecomp spectrum path and the FeaturePrecomp line
+    path (when it tabulates lines; the H2 lines themselves join at the call) are
+    supported.
 
     The line width and offset are those of the observation's kinematic groups, the same
     source the shock and nebular lines use.
@@ -302,7 +303,9 @@ class H2SEDComponent(LineContributor, SEDModelComponent):
         eff = state.derived.get("filter_eff_waves")
         bare = state.with_(derived=state.derived.with_(filter_eff_waves=None))
         out = super().apply(bare, params, ssp_data, template_data, ztable_data)
-        sed = self._line_sed(self.slice_params(params), state.wave)
+        # predict rendered the line SED on state.wave and published it; the band and
+        # spectrum tables integrate that same array instead of rendering it again.
+        sed = out.derived["sed_molecular"]
         published = {}
         fw = state.derived.get("phot_filter_waves_padded")
         if eff is not None and fw is not None:
@@ -315,5 +318,34 @@ class H2SEDComponent(LineContributor, SEDModelComponent):
             published["line_contrib_restband_lnu_precomp"] = lnu_filter_integral_batch(
                 sed, state.wave, fw, ft, 0.0, convention=convention
             )
+        spec_eff = state.derived.get("spec_eff_waves")
+        if spec_eff is not None:
+            # SpectrumPrecomp: rest-frame Lν per lattice cell on the spec_eff_waves
+            # grid, same units/frame as nebular_spec_lnu_precomp
+            # (observation/predict_spectrum_via_precomp: rest-frame Lν at the
+            # source's z, erg/s/Hz). The silicate screen is already inside `sed`;
+            # predict_spectrum_via_precomp adds this bucket to the nebular family
+            # and applies the instrument kernel only.
+            from tengri.observation.spectrum import lattice_cell_lnu
+
+            published["line_contrib_spec_lnu_precomp"] = lattice_cell_lnu(
+                spec_eff, state.wave, sed
+            )
         derived = self._merge_published(out.derived, published)
         return out.with_(derived=derived.with_(filter_eff_waves=eff))
+
+    def _apply_spec_precomp(self, p, sed_in, spec_eff_waves, **inputs):
+        """H2's spectrum-table contribution ships through
+        ``line_contrib_spec_lnu_precomp`` (lattice cell means, published in
+        :meth:`apply`), not through ``molecular_spec_lnu_precomp``.
+
+        The per-component spec-lnu bucket is summed by
+        ``predict_spectrum_via_precomp`` into the *stellar* family, which takes
+        the stellar velocity kernel and the dust split; a line contributor takes
+        the instrument kernel only with its screen inside the table. Publishing
+        both would double-count the lines and send them through the wrong
+        kernel, so this component opts out of the per-component bucket and
+        leaves :meth:`predict`'s full-grid output (``sed_molecular`` etc.)
+        intact.
+        """
+        return {}
