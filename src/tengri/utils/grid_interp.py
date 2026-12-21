@@ -1591,6 +1591,11 @@ _PCHIP_GATE_WIDTH_EDGE = 5e-2  # edge slope in units of the boundary secant
 _PCHIP_GATE_WIDTH_ANGLE = 5e-2  # cosine of the angle between the two boundary secants
 
 
+def _slope_floor(a: jnp.ndarray) -> float:
+    """Secants below this are flat to the gates: see :func:`_pchip_edge_slope`."""
+    return jnp.finfo(a.dtype).tiny / jnp.finfo(a.dtype).eps
+
+
 def _smoothstep(u: jnp.ndarray) -> jnp.ndarray:
     """Cubic smoothstep on ``[0, 1]``; zero derivative at both ends."""
     c = jnp.clip(u, 0.0, 1.0)
@@ -1621,10 +1626,15 @@ def _pchip_edge_slope(
     if fence:
         p, q = jax.lax.optimization_barrier((p, q))
     d = (p - q) / (h0 + h1)
-    tiny = jnp.finfo(d.dtype).tiny
+    # Below this a secant is treated as flat: dividing by a value this close to the
+    # denormal range overflows (float32 on XLA CPU gave inf/NaN for slopes of ~1e-38).
+    tiny = jnp.finfo(d.dtype).tiny / jnp.finfo(d.dtype).eps
     a0 = jnp.abs(m0)
     m0s = jnp.where(a0 > tiny, m0, tiny)
-    r = d / m0s  # d in units of the boundary secant
+    # d in units of the boundary secant; XLA CPU can return inf/NaN for a ratio of
+    # denormal-range secants, so a non-finite ratio is treated as 0 (flat).
+    r = d / m0s
+    r = jnp.where(jnp.isfinite(r), r, 0.0)
     g_lo = r * _smoothstep(r / _PCHIP_GATE_WIDTH_EDGE)  # 0 for r <= 0, ~r beyond eps
     g_hi = 3.0 - (3.0 - g_lo) * _smoothstep((3.0 - g_lo) / _PCHIP_GATE_WIDTH_EDGE)  # caps at 3
     a1 = jnp.abs(m1)
@@ -1687,12 +1697,15 @@ def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray, *, fence: bool = False) -> jnp
     # pass stays finite. Forward is unchanged: interior is 0 in exactly the same
     # places (the secants have opposite signs or one is zero).
     mono = ((d_left > 0.0) & (d_right > 0.0)) | ((d_left < 0.0) & (d_right < 0.0))
+    # Secants this close to the denormal range are flat to the gate (see _slope_floor).
+    mono = mono & (jnp.minimum(jnp.abs(d_left), jnp.abs(d_right)) > _slope_floor(d_left))
     d_left_safe = jnp.where(mono, d_left, 1.0)
     d_right_safe = jnp.where(mono, d_right, 1.0)
     harmonic = (w1 + w2) / (w1 / d_left_safe + w2 / d_right_safe)
     big = jnp.maximum(jnp.abs(d_left), jnp.abs(d_right))
     small = jnp.minimum(jnp.abs(d_left), jnp.abs(d_right))
-    r = jnp.where(mono, small / jnp.where(big > 0.0, big, 1.0), 0.0)
+    r = jnp.where(mono, small / jnp.where(big > _slope_floor(big), big, 1.0), 0.0)
+    r = jnp.where(jnp.isfinite(r), r, 0.0)
     interior = jnp.where(
         mono, harmonic * _smoothstep(r / _PCHIP_GATE_WIDTH_INTERIOR), 0.0
     )  # (n-2, *rest)
