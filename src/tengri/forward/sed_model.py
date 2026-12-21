@@ -3026,6 +3026,11 @@ def feature_lut_serves_line_channel(model) -> bool:
     return not (callable(has_catalog) and has_catalog())
 
 
+#: With a radio block on, a band past a dust template's red end is checked only out to this
+#: multiple of the edge (see :meth:`SEDModel._warn_dust_template_coverage`).
+_DUST_TAIL_REACH = 10.0
+
+
 class SEDModel(_ModelRuntime):
     """Differentiable SED forward model with modular physics and clean API.
 
@@ -5177,15 +5182,24 @@ class SEDModel(_ModelRuntime):
         **JIT-compatible**: not applicable; construction-time (NumPy, file I/O). Warns once per
         checked redshift with a :class:`~tengri.config.exceptions.FilterCoverageWarning` that
         carries ``redshift``, ``template_red_edge_aa`` and ``n_bands_beyond``. Silent when the
-        model has no photometry, no template-backed dust emission, an active radio block (which
-        carries the flux past the template's red end), or no declared redshift.
+        model has no photometry, no template-backed dust emission, or no declared redshift.
+
+        With a radio block on, only the part of a band between the template's red end and
+        ``_DUST_TAIL_REACH`` times it counts: beyond that the radio component dominates the
+        band. Measured at z = 0.5 on the shipped templates (a modified blackbody with
+        beta 1.5 to 2, or the last-decade slope, extrapolated from the red edge, against the
+        model's total L_nu at that rest wavelength): the missing dust is 54 to 300 % of the
+        band flux at 3 mm and 1.3 to 31 % at 7 mm for ``dh02_ce01`` (edge 1.1 mm), 7 to 18 %
+        at 7 mm and 1.5 to 5 % at 1 cm for ``themis`` (edge 3.06 mm), and below 1 % for every
+        band redder than 10 times the edge on every shipped template (``dh02_ce01`` at 1 cm
+        0.3 to 12 %, 3 cm below 0.6 %; ``schreiber2016`` below 1 % from 7 mm;
+        ``dale2014_cigale``, ``bosa`` and ``astrodust`` below 0.1 % at every band beyond the edge).
         """
         phot = self._photometry_or_none()
         emission = getattr(spec, "dust_emission", None)
         if phot is None or not emission:
             return
-        if getattr(spec, "radio", False):
-            return  # the radio block supplies the flux past the template's red end
+        radio = bool(getattr(spec, "radio", False))
         from tengri.components.dust.emission_templates import dust_emission_red_edge_aa
 
         red_edge = dust_emission_red_edge_aa(emission)
@@ -5204,6 +5218,17 @@ class SEDModel(_ModelRuntime):
                 np.asarray([1.0, edge_obs]),
                 convention=phot.convention,
             )
+            if radio:
+                # A radio block supplies the flux far in the radio, but not the dust's
+                # Rayleigh-Jeans tail just past the template's edge: only the share of a band
+                # between the edge and ``_DUST_TAIL_REACH`` times the edge counts.
+                far = filter_coverage_fraction(
+                    phot.filter_waves,
+                    phot.filter_trans,
+                    np.asarray([1.0, edge_obs * _DUST_TAIL_REACH]),
+                    convention=phot.convention,
+                )
+                frac = np.maximum(frac - far, 0.0)
             over = np.flatnonzero(frac > FILTER_COVERAGE_TOLERANCE)
             if over.size == 0:
                 continue

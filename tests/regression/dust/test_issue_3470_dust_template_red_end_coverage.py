@@ -124,9 +124,9 @@ def test_a_band_blueward_of_the_model_axis_is_not_a_red_end_case():
     assert [w for w in caught if "red end of the dust_emission=" in str(w.message)] == []
 
 
-def _build_radio(radio):
+def _build_radio(radio, band="vla_l_1p4ghz"):
     ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
-    obs = Observation(photometry=Photometry.from_names(["sdss_g", "vla_l_1p4ghz"]))
+    obs = Observation(photometry=Photometry.from_names(["sdss_g", band]))
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         SEDModel.build(
@@ -154,10 +154,21 @@ def test_a_radio_band_beyond_the_template_warns_without_a_radio_block():
     assert len(_build_radio(None)) == 1
 
 
-def test_a_radio_band_is_silent_when_a_radio_block_supplies_the_flux():
+def test_a_radio_band_is_silent_when_the_radio_block_dominates_it():
     radio = {
         "sf": {"type": "bell2003_split"},
         "agn": {"type": "none"},
         "all_params": Fixed(DEFAULT),
     }
     assert _build_radio(radio) == []
+
+
+def test_a_millimeter_band_still_warns_with_a_radio_block_on():
+    """The dust Rayleigh-Jeans tail just past the edge is not radio: 2.7 mm rest vs 1.10 mm."""
+    radio = {
+        "sf": {"type": "bell2003_split"},
+        "agn": {"type": "none"},
+        "all_params": Fixed(DEFAULT),
+    }
+    found = _build_radio(radio, band="PLANCK_HFI_100GHz")
+    assert len(found) == 1 and "planck_hfi_100" in str(found[0].message)
