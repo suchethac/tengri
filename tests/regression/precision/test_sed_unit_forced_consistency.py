@@ -84,6 +84,10 @@ COMPONENT_CASES = {
     ),
     # X-ray binaries and hot gas scale with the SFR and the stellar mass; no AGN corona here.
     "xray_simple": ("star_forming_photometry", {"xray": {"type": "simple"}}),
+    # The SEDModelComponent subclasses: the base hands them the unit (#1388 stage 3).
+    # (RadioPowerLawSEDComponent is not reachable from the grammar; its unit is the
+    # radio_total kernel's, pinned in test_radio_kernels_sed_unit.py.)
+    "xray_aird": ("star_forming_photometry", {"xray": {"type": "xray_aird"}}),
     "radio_mccheyne2022": (
         "star_forming_photometry",
         {**_NO_RADIO_IR, "radio": {"sf": {"type": "mccheyne2022"}}},
