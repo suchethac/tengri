@@ -2175,8 +2175,8 @@ def _unit_window_cubic_tangent_form(yn, xs, cell, xq):
     face-on edge of the Fritz library) float32 round-off in each product is amplified by that
     ratio: -2e-3 on d/d(psy) at psy = 89.96 (#3182), while the forward mode, which combines the
     weight derivatives first, was exact to 2e-5. Forming ``y1 - y0`` before any product removes
-    the large terms. Its value is not node-exact (up to 2e-7 of the node scale in float32 at ``t = 1``), so only the tangent
-    of :func:`_scaled_window_cubic` is taken through it.
+    the large terms. Its value is not node-exact (up to 2e-7 of the node scale in float32 at
+    ``t = 1``), so only the tangent of :func:`_scaled_window_cubic` is taken through it.
     """
     y0, y1, h, m0, m1, t = _window_cubic_inputs(yn, xs, cell, xq)
     d = y1 - y0
