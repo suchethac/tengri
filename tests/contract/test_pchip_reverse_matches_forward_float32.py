@@ -73,7 +73,9 @@ def test_the_cubic_reproduces_the_node_values_and_a_cubic_polynomial():
 
 @pytest.mark.parametrize("query", [0.37, 4.2, 8.97])
 def test_the_tangent_form_is_the_exact_derivative_of_the_value_form(query):
-    """float64: the custom JVP equals a central difference of the value form to ~1e-7 (the difference quotient's own round-off).
+    """float64: the custom JVP equals a central difference of the value form to ~1e-7.
+
+    The tolerance is the difference quotient's own round-off.
 
     The tangent is taken through the node-difference form, the value through the
     weights-times-values form; they are one polynomial, so the derivative must agree with the
