@@ -1,0 +1,2 @@
+Changed
+- **The exact IGM sub-band fold table is filled in place (#3153).** `subband_fold_table` built a list of per-redshift results and stacked it twice, so three copies of the table coexisted; it now writes each node into one preallocated array and drops the per-node result. The table is bit-identical. A `WavePrecomp(catalog_z_range=...)` build of the 13-band reference model peaks at 4.95 GB instead of 6.00 GB.
