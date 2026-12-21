@@ -91,7 +91,7 @@ from tengri.components.nebular.ionizing_spectrum import require_ionizing_coverag
 from tengri.config.exceptions import BackendError, ParameterError
 from tengri.protocols.component import declared_default
 from tengri.utils.grid_interp import library_lookup
-from tengri.utils.scale import pow10
+from tengri.utils.scale import pow10, sub_sed_unit
 
 # Signature defaults are read off the ParamDeclarations (ADR-0011), never
 # repeated as literals: a bare numeral is a second copy that can drift.
@@ -329,6 +329,8 @@ class Gutkin16Backend(NebularBackendDefaults):
 
     config_name: ClassVar[str] = "gutkin16"
     supports_split_sed: ClassVar[bool] = True
+    #: Builds the SED directly in hat units when requested (#1388).
+    hat_native_sed: ClassVar[bool] = True
     line_fraction_policy: ClassVar[bool] = False
     reads: ClassVar[tuple[str, ...]] = ("lnu_age", "ssp_ages_yr")
     carries_freefree: ClassVar[bool] = True
@@ -552,9 +554,10 @@ class Gutkin16Backend(NebularBackendDefaults):
         log_z: float,
         neb_fesc: float = _DEFAULT_FESC,
         neb_fdust_frac: float = _DEFAULT_FDUST_FRAC,
+        sed_unit_log10: float = 0.0,
         **_kwargs,
     ) -> jnp.ndarray:
-        r"""Nebular continuum on the SSP wavelength grid [erg/s/Hz].
+        r"""Nebular continuum in L_nu / 10**sed_unit_log10 [erg/s/Hz / U].
 
         Free-free plus two-photon emission from
         ``compute_analytic_nebular_continuum``,
@@ -576,11 +579,13 @@ class Gutkin16Backend(NebularBackendDefaults):
         neb_fdust_frac : float, optional
             Dust share of the non-escaping ionizing budget [dimensionless, 0 to 1].
             Default 0.
+        sed_unit_log10 : float, optional
+            Log10 SED unit divisor [dex]. Default 0.
 
         Returns
         -------
         ndarray, shape (n_wave,)
-            Nebular continuum spectral luminosity density [erg/s/Hz].
+            Nebular continuum spectral luminosity density in the requested SED unit.
 
         Notes
         -----
@@ -595,7 +600,9 @@ class Gutkin16Backend(NebularBackendDefaults):
         log_qh = self._log_ionizing_rate(ssp_weights, ssp_log_ages_yr, log_z)
         log_k = self._log_lyc_share(neb_fesc, neb_fdust_frac)
         return compute_analytic_nebular_continuum(
-            jnp.asarray(ssp_wave), log_z_abs=log_z, log10_q_h=log_qh + log_k
+            jnp.asarray(ssp_wave),
+            log_z_abs=log_z,
+            log10_q_h=sub_sed_unit(log_qh + log_k, sed_unit_log10),
         )
 
     def predict_nebular_sed(
@@ -613,10 +620,11 @@ class Gutkin16Backend(NebularBackendDefaults):
         neb_xi_d: float = _DEFAULT_XI_D,
         neb_co_ratio: float = _DEFAULT_CO_RATIO,
         line_sigma_kms: float = 0.0,
+        sed_unit_log10: float = 0.0,
         template_data: Any | None = None,
         **_kwargs,
     ) -> jnp.ndarray:
-        """Nebular SED on the SSP wavelength grid: continuum plus rendered lines [erg/s/Hz].
+        """Nebular SED on the SSP wavelength grid, in L_nu / 10**sed_unit_log10 [erg/s/Hz / U].
 
         Parameters
         ----------
@@ -632,8 +640,9 @@ class Gutkin16Backend(NebularBackendDefaults):
         neb_xi_d, neb_co_ratio, template_data
             As in :meth:`predict_nebular_line_luminosities`.
         line_sigma_kms : float, optional
-            Gaussian line width [km/s].
-            Default 0.
+            Gaussian line width [km/s]. Default 0.
+        sed_unit_log10 : float, optional
+            Log10 SED unit divisor [dex]. Default 0.
 
         Returns
         -------
@@ -670,8 +679,11 @@ class Gutkin16Backend(NebularBackendDefaults):
             log_z,
             neb_fesc=neb_fesc,
             neb_fdust_frac=neb_fdust_frac,
+            sed_unit_log10=sed_unit_log10,
         )
-        # Lines are in Lsun; the continuum is already erg/s/Hz.
+        # Lines are in Lsun; the continuum is already in the requested SED unit.
+        if sed_unit_log10 != 0.0:
+            return lines_sed * (_LSUN_ERG / 2.0**100) + continuum
         return lines_sed * _LSUN_ERG + continuum
 
     def __repr__(self) -> str:
