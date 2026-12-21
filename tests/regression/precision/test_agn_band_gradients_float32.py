@@ -12,6 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 pytestmark = [pytest.mark.regression_bug, pytest.mark.slow]
@@ -42,5 +43,6 @@ def test_agn_band_flux_gradients_agree_in_float32(tmp_path):
     f64 = _run(True, params)
     f32 = _run(False, params)
     for name, want in f64.items():
-        assert want != 0.0, name
+        assert np.isfinite(want) and np.isfinite(f32[name]), name
+        assert want != 0.0 and f32[name] != 0.0, name
         assert f32[name] == pytest.approx(want, rel=RTOL), (name, f32[name], want)
