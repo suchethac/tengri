@@ -2496,7 +2496,7 @@ def resample_template(
 _LOGLOG_SERIES_U = 0.05
 
 
-def loglog_integral(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
+def loglog_integral(x: jnp.ndarray, y: jnp.ndarray, *, weight_power: float = 0.0) -> jnp.ndarray:
     """Integrate ``y`` over ``x`` treating each segment as a power law.
 
     The integral of the interpolant :func:`resample_template` builds, so a
@@ -2515,6 +2515,13 @@ def loglog_integral(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
     :math:`s = -1`: a real case, since :math:`\\nu F_\\nu` flat is exactly
     :math:`s = -1`.
 
+    On a segment with a non-positive endpoint (a zero or negative node value,
+    which a template can carry exactly) :func:`resample_template` does not use
+    the log-log law: it falls back to the quantity ``F`` linear in
+    :math:`t = \\ln x`. With :math:`y = F \\, x^{\\text{weight\\_power}}` that
+    segment integrates the exact integral of ``F`` linear in ``t``, so the
+    contract holds for every segment, not only the positive ones.
+
     Parameters
     ----------
     x : array_like, shape (n,)
@@ -2524,6 +2531,12 @@ def loglog_integral(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
         their sign convention.
     y : array_like, shape (n,)
         Values at ``x`` (any units).
+    weight_power : float, optional
+        ``y = F * x**weight_power`` where ``F`` is the quantity
+        :func:`resample_template` interpolates (default 0.0, so ``y`` itself is
+        the interpolated quantity). A weighted integrand such as
+        :math:`L_\nu c / \\lambda^2` is passed as ``y = L_\\nu c / x^2`` with
+        ``weight_power = -2.0`` without changing ``y``.
 
     Returns
     -------
@@ -2534,9 +2547,9 @@ def loglog_integral(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
     -----
     **JIT-compatible**: yes.
 
-    **Gradient-safe**: yes; segments with a non-positive endpoint fall back to
-    the trapezoid rule under a double-``where``, so the discarded ``log``
-    branch cannot form ``0 * inf`` in the VJP.
+    **Gradient-safe**: yes; segments with a non-positive endpoint integrate ``F``
+    linear in ``t = ln x`` under a double-``where``, so the discarded branch
+    cannot form ``0 * inf`` in the VJP.
     """
     x0, x1 = x[:-1], x[1:]
     y0, y1 = y[:-1], y[1:]
@@ -2568,8 +2581,44 @@ def loglog_integral(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
     ratio = jnp.where(small, series, jnp.expm1(u_safe) / u_safe)
 
     power_law = x0 * y0_safe * a * ratio
-    trapezoid = 0.5 * (y0 + y1) * (x1 - x0)
-    return jnp.sum(jnp.where(positive, power_law, trapezoid))
+
+    # Non-positive segments: y = F * x**weight_power with F linear in t = ln x,
+    # exactly the interpolant resample_template builds there.
+    # I = x0**q * (F0 * E0 + m * E1), q = weight_power + 1, m = (F1 - F0) / a,
+    # E0 = (exp(q a) - 1) / q, E1 = (a * exp(q a) - E0) / q (q != 0).
+    p = float(weight_power)
+    q = p + 1.0
+    F0 = y0 * jnp.power(x0, -p)
+    F1 = y1 * jnp.power(x1, -p)
+    F0_safe = jnp.where(positive, 1.0, F0)
+    F1_safe = jnp.where(positive, 1.0, F1)
+    a_safe = jnp.where(positive, 1.0, a)
+
+    if q == 0.0:
+        # weight_power = -1: dx / x = dt, the integral of F dt on [0, a].
+        E0 = a_safe
+        E1 = 0.5 * a_safe * a_safe
+    else:
+        z = q * a_safe
+        small = jnp.abs(z) < _LOGLOG_SERIES_U
+        z_safe = jnp.where(small, 1.0, z)
+        E0_series = a_safe * (
+            1.0 + z * (1.0 / 2.0 + z * (1.0 / 6.0 + z * (1.0 / 24.0 + z / 120.0)))
+        )
+        E1_series = (
+            a_safe
+            * a_safe
+            * (1.0 / 2.0 + z * (1.0 / 3.0 + z * (1.0 / 8.0 + z * (1.0 / 30.0 + z / 144.0))))
+        )
+        E0_formula = jnp.expm1(z_safe) / q
+        E1_formula = (a_safe * jnp.exp(z_safe) - E0_formula) / q
+        E0 = jnp.where(small, E0_series, E0_formula)
+        E1 = jnp.where(small, E1_series, E1_formula)
+
+    m = (F1_safe - F0_safe) / a_safe
+    fallback = jnp.power(x0, q) * (F0_safe * E0 + m * E1)
+
+    return jnp.sum(jnp.where(positive, power_law, fallback))
 
 
 def _pchip_slice(ax: jnp.ndarray, table: jnp.ndarray, axis_idx: int, value) -> jnp.ndarray:
