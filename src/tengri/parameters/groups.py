@@ -1679,6 +1679,7 @@ def parse_groups(**kwargs) -> Parameters:
     grid_labels = _narrow_free_priors_to_grid(resolved_kwargs, provenance, structural_params)
     _check_alpha_fe_explicit_prior(resolved_kwargs, provenance, ssp_data)
     _refuse_explicit_grid_overhang(resolved_kwargs, provenance, structural_params)
+    _check_dig_logu_reach(resolved_kwargs, provenance, structural_params)
     _approx = kwargs.get("approx")
     _warn_free_redshift_onset_ceiling(resolved_kwargs)
     _default_nonparametric_bin_edges_from_z(resolved_kwargs)
@@ -2081,6 +2082,81 @@ def _refuse_explicit_grid_overhang(resolved: dict, provenance: dict[str, str], s
             detail = describe_clipping(active, extent)
             if detail is not None:
                 raise ParameterError(grid_refusal_message(selector, name, pname, detail, extent))
+
+
+def _check_dig_logu_reach(resolved: dict, provenance: dict[str, str], structural) -> None:
+    """Refuse or warn when the DIG ionization parameter can leave the backend's table (#3470).
+
+    The DIG component is evaluated at ``neb_logU + neb_dig_delta_logU``. Each parameter is
+    inside its own support, so the one-parameter checks pass while the sum reaches below the
+    table's ``neb_logU`` axis, where the lookup clips and the gradient is exactly zero. An
+    explicit value or prior on either parameter is refused, because the user stated a
+    configuration the table cannot evaluate; the declared free defaults warn with the share of
+    the joint prior that falls below the table. Backends in
+    :data:`~tengri.components.grid_support.EXTRAPOLATING_SUPPORT` (Cue, which holds and flags
+    the query itself) are exempt.
+
+    Parameters
+    ----------
+    resolved : dict
+        Resolved ``{param_name: Distribution}`` kwargs.
+    provenance : dict of str to str
+        Resolution tag per parameter.
+    structural : Parameters
+        Structural-only spec carrying the component selections.
+
+    Raises
+    ------
+    ParameterError
+        For an explicit value or prior whose ``logU + delta`` range reaches below the table.
+
+    Notes
+    -----
+    **JIT-compatible**: not applicable; composition-time only.
+    """
+    from tengri.components.grid_support import EXTRAPOLATING_SUPPORT, dig_logu_below_fraction
+    from tengri.config.exceptions import GridSupportWarning, ParameterError, warn_measured
+
+    frac, delta = resolved.get("neb_dig_frac"), resolved.get("neb_dig_delta_logU")
+    logu = resolved.get("neb_logU")
+    if frac is None or delta is None or logu is None:
+        return
+    if frac.is_fixed and float(frac.value) == 0.0:
+        return
+    bounds = (logu.bounds, delta.bounds)
+    if any(b[0] is None or b[1] is None for b in bounds):
+        return
+    explicit = any(
+        _base_provenance(provenance.get(n, "")) in _EXPLICIT_TAGS
+        for n in ("neb_logU", "neb_dig_delta_logU")
+    )
+    for selector, name, support in _selected_grid_supports(structural):
+        extent = support.get("neb_logU")
+        if selector != "neb" or extent is None or (selector, name) in EXTRAPOLATING_SUPPORT:
+            continue
+        reach_lo = logu.bounds[0] + delta.bounds[0]
+        if reach_lo >= extent[0] - 1e-9:
+            continue
+        what = (
+            f"neb_logU in [{logu.bounds[0]:g}, {logu.bounds[1]:g}] plus neb_dig_delta_logU in "
+            f"[{delta.bounds[0]:g}, {delta.bounds[1]:g}] reaches {reach_lo:g}, below the "
+            f"neb_logU axis [{extent[0]:g}, {extent[1]:g}] of neb={name!r}"
+        )
+        if explicit:
+            raise ParameterError(
+                f"{what}: the DIG query would be clipped onto the edge node (bit-identical, "
+                f"zero gradient). Narrow neb_dig_delta_logU or neb_logU so their sum stays "
+                f"at or above {extent[0]:g}, or set neb_dig_frac to Fixed(0)."
+            )
+        share = dig_logu_below_fraction(logu.bounds, delta.bounds, extent[0])
+        warn_measured(
+            f"{what}; {share:.0%} of the joint prior falls below it, where the DIG component "
+            f"does not respond (clipped, zero gradient).",
+            GridSupportWarning,
+            stacklevel=2,
+            share_below_table=share,
+            reach_lo=float(reach_lo),
+        )
 
 
 def _settle_timing_pairs_for_build(resolved: dict, provenance: dict[str, str]) -> frozenset[str]:
