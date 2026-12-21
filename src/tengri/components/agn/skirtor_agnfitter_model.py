@@ -45,6 +45,7 @@ from tengri.components.agn._torus_inclination import (
 )
 from tengri.components.agn.skirtor_agnfitter import create_skirtor_agnfitter_from_grid
 from tengri.components.sed_model_component import SEDModelComponent
+from tengri.config.exceptions import ConfigError
 from tengri.parameters.priors import Uniform
 from tengri.protocols.component import SEDComponentConfig, SEDComponentState, declared_prior
 
@@ -156,8 +157,8 @@ class SKIRTORAgnfitterTorus(SEDModelComponent):
 
     **Requires template grid**: The SKIRTOR_mean_3p template library must be
     built separately and pointed to via ``grid_path`` in config.
-    The predict method gracefully returns zero emission if templates
-    are unavailable.
+    A torus without its template grid raises at ``load``;
+    it never emits zero silently (#1738). Remove the component to run without a torus.
 
     **AGNfitter parity**: This component reproduces AGNfitter-rX's
     SKIRTOR_mean_3p template selection exactly (nearest-neighbor in
@@ -249,16 +250,22 @@ class SKIRTORAgnfitterTorus(SEDModelComponent):
         -------
         callable or None
             Interpolation function from create_skirtor_agnfitter_from_grid, or None
-            if template file is not available or grid_path is not set.
+            (``load`` raises ``ConfigError`` when ``grid_path`` is unset or unreadable).
         """
         if not self.config.grid_path:
-            return None
+            raise ConfigError(
+                "SKIRTOR (AGNfitter) torus: no template grid. Set grid_path, or remove the torus "
+                "component to run without a torus (#1738)."
+            )
 
         try:
             return create_skirtor_agnfitter_from_grid(self.config.grid_path)
-        except (FileNotFoundError, OSError, KeyError):
-            # Templates not available: predict will return zero emission
-            return None
+        except (FileNotFoundError, OSError, KeyError) as exc:
+            raise ConfigError(
+                f"SKIRTOR (AGNfitter) torus: cannot load the grid {self.config.grid_path!r} "
+                f"({type(exc).__name__}: {exc}). A torus without templates would emit zero "
+                "silently (#1738)."
+            ) from exc
 
     def predict(
         self,
