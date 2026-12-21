@@ -60,7 +60,7 @@ from tengri.protocols.component import (
     SEDComponentState,
 )
 from tengri.utils.band_projection import BandSpec
-from tengri.utils.scale import log10_magnitude
+from tengri.utils.scale import log10_magnitude, sub_sed_unit
 
 __all__ = ["NebularSEDComponent", "NebularSEDComponentConfig"]
 
@@ -801,11 +801,7 @@ class NebularSEDComponent(TemplateThreading):
         line_frac = None
         # #1388: a backend that returns hat = L_nu / U itself (Cue) needs no publish shim below
         # while its SED comes from the backend rather than a precomputed grid.
-        sed_native = (
-            state.sed_unit_log10 != 0.0
-            and getattr(self.backend, "hat_native_sed", False)
-            and not use_grid
-        )
+        sed_native = state.sed_unit_log10 != 0.0 and getattr(self.backend, "hat_native_sed", False)
         _unit_kw = {"sed_unit_log10": state.sed_unit_log10} if sed_native else {}
         if not need_sed:
             nebular_sed = zeros
@@ -974,6 +970,7 @@ class NebularSEDComponent(TemplateThreading):
             # Photometry reads only the per-age channel factors, never the line field.
             channels = frozenset({CHANNELS})
             log_nion = reconstruction_amplitude_log10(state.derived["log_nion"], params)
+            log_nion_lnu = sub_sed_unit(log_nion, state.sed_unit_log10)
             interp_point = self._grid_interp_point(
                 grid, params, state, neb_logU=common_kwargs["neb_logU"]
             )
@@ -1016,7 +1013,7 @@ class NebularSEDComponent(TemplateThreading):
                 z = jnp.asarray(require_redshift(params, "components.nebular.component.apply"))
                 packed = mix_dig_grid_reconstruction(
                     partial(reconstruct_nebular_phot, redshift=z, packed=True),
-                    log_nion,
+                    log_nion_lnu,
                     interp_point,
                     grid,
                     neb_dig_frac=_dig_frac,
@@ -1041,7 +1038,7 @@ class NebularSEDComponent(TemplateThreading):
             else:
                 derived_overrides["nebular_phot_lnu_precomp"] = mix_dig_grid_reconstruction(
                     grid_reader(reconstruct_nebular_phot, shares, channels),
-                    log_nion,
+                    log_nion_lnu,
                     interp_point,
                     grid,
                     neb_dig_frac=_dig_frac,
@@ -1054,7 +1051,7 @@ class NebularSEDComponent(TemplateThreading):
             # emission missing: 13/13 spectral indices wrong, worst +1733 %.
             derived_overrides["nebular_restband_lnu_precomp"] = mix_dig_grid_reconstruction(
                 grid_reader(reconstruct_nebular_restband, shares, channels),
-                log_nion,
+                log_nion_lnu,
                 interp_point,
                 grid,
                 neb_dig_frac=_dig_frac,
@@ -1071,7 +1068,7 @@ class NebularSEDComponent(TemplateThreading):
                     derived_overrides["nebular_phot_lnu_subband_precomp"] = (
                         mix_dig_grid_reconstruction(
                             grid_reader(reconstruct_nebular_phot_subband, shares, channels),
-                            log_nion,
+                            log_nion_lnu,
                             interp_point,
                             grid,
                             neb_dig_frac=_dig_frac,
@@ -1089,7 +1086,7 @@ class NebularSEDComponent(TemplateThreading):
                 derived_overrides["nebular_restband_lnu_subband_precomp"] = (
                     mix_dig_grid_reconstruction(
                         grid_reader(reconstruct_nebular_restband_subband, shares, channels),
-                        log_nion,
+                        log_nion_lnu,
                         interp_point,
                         grid,
                         neb_dig_frac=_dig_frac,
@@ -1429,15 +1426,24 @@ class NebularSEDComponent(TemplateThreading):
             # bracket-cell conventions.
             derived_overrides["log_L_lyc"] = log_L_lyc
 
-        # #1388 stage 3: the nebular producers (lsun_erg at ~648 and ~822, the grid
-        # reconstructions) create physical L_nu and convert at source later. Until then every
-        # L_nu-valued key this component publishes is divided by U once, here, so the state
-        # carries only hat arrays (dimensionless keys and physical log10 values are not touched).
-        if state.sed_unit_log10 != 0.0 and not sed_native:
-            neb_total = neb_total / 2.0**100
-            for key in _NEBULAR_LNU_KEYS:
-                if key in derived_overrides:
-                    derived_overrides[key] = derived_overrides[key] / 2.0**100
+        # Exact producers still need the publish conversion; grid L_nu was scaled at source.
+        # Rule: grid-produced keys are never divided; backend-produced keys (sed_nebular,
+        # neb_total) are divided when the backend is not native.
+        # are divided when the backend is not native. On the exact path, all _NEBULAR_LNU_KEYS
+        # are backend-produced and get divided. On the grid path, only sed_nebular is
+        # backend-produced; the rest are grid-produced and stay hat.
+        if state.sed_unit_log10 != 0.0:
+            if not sed_native:
+                neb_total = neb_total / 2.0**100
+            if not use_grid:
+                # Exact path: all _NEBULAR_LNU_KEYS are backend-produced
+                for key in _NEBULAR_LNU_KEYS:
+                    if key in derived_overrides:
+                        derived_overrides[key] = derived_overrides[key] / 2.0**100
+            else:
+                # Grid path: only sed_nebular is backend-produced; grid-produced keys stay hat
+                if "sed_nebular" in derived_overrides:
+                    derived_overrides["sed_nebular"] = derived_overrides["sed_nebular"] / 2.0**100
         return state.with_(
             sed_intrinsic=(sed_intrinsic + neb_total if sed_intrinsic is not None else neb_total),
             derived=state.derived.with_(**derived_overrides),
