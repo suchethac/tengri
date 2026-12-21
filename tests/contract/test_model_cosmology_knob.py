@@ -250,7 +250,7 @@ _NEB_BANDS = ["des_g", "des_r", "des_i"]
 _NEB_LINES = ("Halpha", "Hbeta", "OIII_5007")
 
 
-def _fast_neb_model(cosmology=None, fast=True):
+def _fast_neb_model(cosmology=None, fast=True, combine=None):
     import warnings
     from pathlib import Path
 
@@ -271,7 +271,12 @@ def _fast_neb_model(cosmology=None, fast=True):
             ssp_data=load_ssp_data("data/fsps_prsc_miles_chabrier.h5"),
             observation=obs,
             sfh={"type": "dpl", "all_params": FREE},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-4.0, -1.0)},
+            neb={
+                "type": "cue",
+                "all_params": Fixed(DEFAULT),
+                "logU": Uniform(-4.0, -1.0),
+                **({} if combine is None else {"ionizing_combine": combine}),
+            },
             redshift=Fixed(0.15),
             approx=WavePrecomp(),
             **({} if cosmology is None else {"cosmology": cosmology}),
@@ -281,12 +286,13 @@ def _fast_neb_model(cosmology=None, fast=True):
     return model, lines.wavelengths
 
 
-def test_the_fast_nebular_grid_follows_the_models_cosmology():
+@pytest.mark.parametrize("combine", [None, "composite"], ids=["per_age", "composite"])
+def test_the_fast_nebular_grid_follows_the_models_cosmology(combine):
     import jax
 
-    base, wave = _fast_neb_model()
-    same, _ = _fast_neb_model(PLANCK18)
-    other, _ = _fast_neb_model(OTHER)
+    base, wave = _fast_neb_model(combine=combine)
+    same, _ = _fast_neb_model(PLANCK18, combine=combine)
+    other, _ = _fast_neb_model(OTHER, combine=combine)
     # default: the stored table carries no cosmology, and is identical to an explicit Planck18
     assert (
         base._nebular_grid_table.cosmology is None and same._nebular_grid_table.cosmology is None
@@ -300,7 +306,7 @@ def test_the_fast_nebular_grid_follows_the_models_cosmology():
     # a grid divided by the wrong distance would be off by the d_L ratio squared (about 12 %
     # here). The two cosmologies also give different fluxes (age and distance both move).
     p = dict(base.spec.sample(jax.random.PRNGKey(1)))
-    exact_other = _fast_neb_model(OTHER, fast=False)[0]
+    exact_other = _fast_neb_model(OTHER, fast=False, combine=combine)[0]
     fe = np.asarray(exact_other.predict_line_fluxes(p, target_wavelengths=wave, redden=True))
     ff = np.asarray(other.predict_line_fluxes(p, target_wavelengths=wave, redden=True))
     np.testing.assert_allclose(ff, fe, rtol=5e-2)
@@ -385,3 +391,28 @@ def test_the_photometric_ztable_bakes_the_given_cosmology_and_keys_its_cache_on_
     delta = np.asarray(other.log10_flux_scale_table) - np.asarray(default.log10_flux_scale_table)
     np.testing.assert_allclose(delta, expected, atol=1e-9)
     assert len(list(tmp_path.glob("ztable_*.npz"))) == 2  # one entry per cosmology
+
+
+def test_the_public_grid_reader_divides_by_its_tables_cosmology_and_matches_the_exact_model():
+    """``reconstruct_nebular_lines`` (a composite grid): table cosmology in, exact fluxes out."""
+    import dataclasses
+
+    import jax
+
+    from tengri.components.nebular.nebular_grid_precompute import reconstruct_nebular_lines
+    from tengri.cosmology import luminosity_distance
+
+    fast, wave = _fast_neb_model(OTHER, combine="composite")
+    exact = _fast_neb_model(OTHER, fast=False, combine="composite")[0]
+    table = fast._nebular_grid_table
+    p = dict(fast.spec.sample(jax.random.PRNGKey(2)))
+    nion = float(np.sum(np.asarray(fast.predict_state(p).derived["nion"])))
+    mine = np.asarray(reconstruct_nebular_lines(nion, p, 0.15, table))
+    truth = np.asarray(exact.predict_line_fluxes(p, target_wavelengths=wave, redden=False))
+    np.testing.assert_allclose(mine, truth, rtol=5e-2)
+    # a table that claimed Planck18 would divide by the wrong distance
+    planck = np.asarray(
+        reconstruct_nebular_lines(nion, p, 0.15, dataclasses.replace(table, cosmology=None))
+    )
+    ratio = (float(luminosity_distance(0.15)) / float(luminosity_distance(0.15, cosmo=OTHER))) ** 2
+    np.testing.assert_allclose(mine / planck, ratio, rtol=1e-6)
