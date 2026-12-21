@@ -315,6 +315,9 @@ class AGNSEDComponent(TemplateThreading):
         """
         return list(_AGN_PARAMS)
 
+    #: Forms its SED in the state's SED unit (#1388 stage 3): hat arrays in float32.
+    supports_sed_unit: ClassVar[bool] = True
+
     #: Parameters that set a sub-block's amplitude and never its spectral shape. Freeing
     #: one scales every term together, so the build-time band response stays valid (#1118).
     AMPLITUDE_PARAMS: ClassVar[frozenset[str]] = frozenset({"agn_log_lbol", "agn_lum_ratio"})
@@ -1033,6 +1036,11 @@ class AGNSEDComponent(TemplateThreading):
                 jnp.maximum(jnp.asarray(state.derived["L_absorbed"]), 1e-30)
             )
         _unit = state.sed_unit_log10
+        if self.config.model == "composable" and _unit != 0.0:
+            # #1388 stage 3: every composable evaluation, the fracAGN window's provisional
+            # passes included, forms its SED in the chain unit (the host light it is compared
+            # with is hat).
+            agn_kwargs = {**agn_kwargs, "sed_unit_log10": _unit}
         _log_window_host = None
         if _log_L_absorbed is None:
             # No dust screen published an absorbed luminosity. Construction
@@ -1159,9 +1167,6 @@ class AGNSEDComponent(TemplateThreading):
         # in components/agn/_lbol_reference.py and is called by the composable
         # runner and the monolithic branch here.
         if self.config.model == "composable":
-            # #1388 stage 3: composable AGN arrays use the chain SED unit.
-            if _unit != 0.0:
-                agn_kwargs = {**agn_kwargs, "sed_unit_log10": _unit}
             # The composable runner (compose_l_nu) performs the reference
             # factoring AND the ``agn_log_lbol_shape`` hand-off itself;
             # injecting the kwarg here as well would duplicate its hand-off.

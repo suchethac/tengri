@@ -61,7 +61,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, ClassVar
 
 import jax
 import jax.numpy as jnp
@@ -221,6 +221,9 @@ class GRAHSPSEDComponent(PublishedLuminosities):
     [erg/s/Hz]; GRAHSP returns :math:`L_\lambda` [erg/s/nm]. Conversion:
     :math:`L_\nu = L_\lambda \, \lambda^2 / c`.
     """
+
+    #: Forms its SED in the state's SED unit (#1388 stage 3): hat arrays in float32.
+    supports_sed_unit: ClassVar[bool] = True
 
     config: GRAHSPSEDComponentConfig = field(default_factory=GRAHSPSEDComponentConfig)
     name: str = "agn_grahsp"
