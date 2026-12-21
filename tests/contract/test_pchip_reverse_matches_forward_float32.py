@@ -69,3 +69,37 @@ def test_the_cubic_reproduces_the_node_values_and_a_cubic_polynomial():
             ]
         )
     np.testing.assert_allclose(at_nodes, poly(x), rtol=1e-14, atol=0.0)
+
+
+@pytest.mark.parametrize("query", [0.37, 4.2, 8.97])
+def test_the_tangent_form_is_the_exact_derivative_of_the_value_form(query):
+    """float64: the custom JVP equals a central difference of the value form to ~1e-7 (the difference quotient's own round-off).
+
+    The tangent is taken through the node-difference form, the value through the
+    weights-times-values form; they are one polynomial, so the derivative must agree with the
+    slope of the value, with respect to the query and to every table value.
+    """
+    rng = np.random.default_rng(3)
+    values = 100.0 + np.sin(np.pi * NODES / 18.0) + 0.01 * rng.standard_normal(NODES.size)
+    with jax.enable_x64(True):
+        axes = (jnp.asarray(NODES),)
+        table = jnp.asarray(values)
+
+        def f(q, tab):
+            return interp_nd_pchip(tab, axes, (q,), extrapolate=(False,))
+
+        q = jnp.asarray(query)
+        step = 1e-4
+        d_query = float(jax.jvp(lambda z: f(z, table), (q,), (jnp.ones_like(q),))[1])
+        fd_query = float((f(q + step, table) - f(q - step, table)) / (2.0 * step))
+        assert d_query == pytest.approx(fd_query, rel=1e-7)
+
+        direction = jnp.asarray(rng.standard_normal(NODES.size))
+        d_table = float(jax.jvp(lambda tab: f(q, tab), (table,), (direction,))[1])
+        fd_table = float(
+            (f(q, table + step * direction) - f(q, table - step * direction)) / (2.0 * step)
+        )
+        assert d_table == pytest.approx(fd_table, rel=1e-7)
+        # And reverse mode is the transpose of that tangent.
+        grad_q = float(jax.grad(lambda z: f(z, table))(q))
+        assert grad_q == pytest.approx(d_query, rel=1e-10)
