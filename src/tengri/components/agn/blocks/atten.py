@@ -19,6 +19,7 @@ from tengri.components.agn.polar_dust import (
     resolve_polar_opening_angle,
 )
 from tengri.protocols.component import declared_default
+from tengri.utils.grid_interp import loglog_integral
 
 #: Declared defaults for the polar-dust re-emission knobs (ADR-0011:
 #: read the number off the declaration, never repeat it as a literal).
@@ -284,7 +285,7 @@ def polar_dust_reemission_lnu(
     # integrate over wavelength (sorted ascending). Integrating over ν would
     # mix erg/s/Å with Hz and produce a ~12-dex overshoot in the reemission.
     idx_w = jnp.argsort(ref_wave_aa)
-    l_absorbed_total = jnp.trapezoid(l_absorbed_per_bin[idx_w], ref_wave_aa[idx_w])
+    l_absorbed_total = loglog_integral(ref_wave_aa[idx_w], l_absorbed_per_bin[idx_w])
 
     # Cone-covering factor (task13 fix-round-1 item 1): only the fraction of
     # the disc's bolometric luminosity within the polar cone can ever be

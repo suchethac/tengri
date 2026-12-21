@@ -77,7 +77,6 @@ from tengri.protocols.component import (
     SEDComponentConfig,
     SEDComponentState,
 )
-from tengri.utils.scale import is_float32_arithmetic
 
 __all__ = ["RadioSEDComponent", "RadioSEDComponentConfig"]
 
@@ -549,6 +548,10 @@ class RadioSEDComponent(TemplateThreading):
             "L_2500_intrinsic": jnp.asarray(derived.get("L_2500_intrinsic", 0.0)),
             "log_mstar": jnp.asarray(derived.get("log_mstar", 10.0)),
         }
+        # Only forward a log the upstream actually published. The component base class
+        # injects ``-inf`` for a missing ``log_L_*`` input; with the gate removed that
+        # sentinel would mask a finite linear L_ir/L_agn_bol instead of letting the
+        # kernels' linear fallback handle it (#4082).
         log_L_ir = derived.get("log_L_ir")
         if log_L_ir is not None:
             inputs["log_L_ir"] = jnp.asarray(log_L_ir)
@@ -765,18 +768,14 @@ class RadioSEDComponent(TemplateThreading):
             L_2500_intrinsic if self.config.agn_loudness_ref == "2500_30deg" else L_4400_intrinsic
         )
 
-        # Float32 routing (#1206, #3401): when the forward arithmetic is float32 we
-        # bypass the linear ``L_ir`` (~1e43) / ``L_agn_bol`` (~1e46), which overflow
-        # float32 max (3.4e38): by handing the log companions to the radio kernels
-        # (they form the representable ~1e28 radio luminosity via ``pow10``). The
-        # gate is the active precision, not the wave grid's dtype: a model built
-        # under float64 keeps a float64 grid when evaluated with x64 off, and its
-        # linear L_ir then overflows to inf. In float64 the logs are withheld so the
-        # exact linear path is bit-for-bit unchanged. Both require the producer to
-        # have published the log (dust → ``log_L_ir``, AGN → ``log_L_agn_bol``).
-        _use_log = is_float32_arithmetic(wave)
-        _log_L_ir = log_L_ir if _use_log else None
-        _log_L_agn = log_L_agn_bol if _use_log else None
+        # Prefer the published log companions in every precision (#4082): the linear
+        # ``L_ir`` (~1e43) / ``L_agn_bol`` (~1e46) overflow float32, and AGN's linear
+        # ``L_agn_bol`` is stop_gradient'ed, so in float64 the linear AGN jet path had
+        # d(radio)/d(agn_log_lbol) == 0. The kernels form the representable ~1e28
+        # radio luminosity from the logs via ``pow10`` and keep the derivative; their
+        # linear-value fallback still covers components publishing no log companion.
+        _log_L_ir = log_L_ir
+        _log_L_agn = log_L_agn_bol
 
         # FIRRC evolution coefficients for the evolving SF-radio models. The
         # active ``sfr_mode`` (static config) selects which model-specific
