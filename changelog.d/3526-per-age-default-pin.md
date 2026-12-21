@@ -1,0 +1,2 @@
+Fixed
+- **The default Cue line table is pinned to follow the star-formation history (#3526).** With `ionizing_combine="per_age"` (the default since #3573) `FeaturePrecomp` agrees with the exact lines within 1% on the MIST C3K default for delayed-tau histories of tau = 0.5, 2 and 6 Gyr ([OIII] 5007 0.9917 and 0.9951; Halpha and Hbeta within 0.06%); the stand-in composite table, whose per-photon lines depend on the SFH, is still refused. Test only; no output changes.
