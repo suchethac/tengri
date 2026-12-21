@@ -130,10 +130,10 @@ class TestLognormalJacobianFix:
         t_lookback = jnp.logspace(7, 10.14, 256)
         sfr = lognormal(t_lookback, log_total_mass, peak, width, age)
 
-        # Integrate and check.
+        # Integrate and check. The mass includes the first cell, [0, t_0], held flat (#3228).
         from jax.numpy import trapezoid
 
-        mass_int = trapezoid(sfr, t_lookback)
+        mass_int = trapezoid(sfr, t_lookback) + sfr[0] * t_lookback[0]
         expected_mass = 10.0**log_total_mass
 
         # Should match to machine precision.
