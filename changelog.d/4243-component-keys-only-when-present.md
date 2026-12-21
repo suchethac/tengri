@@ -1,0 +1,2 @@
+Fixed
+- **A model's compile signature no longer changes because of a component it does not have.** The THEMIS dust-to-H ratio (`dust_ir_md_over_mh`) and the molecular H2 settings are now part of a model's compile signature and parameter cache key only when the model has the THEMIS dust emission or the molecular H2 component. Models without those components keep the compile signatures, and hence the persisted compile caches, they had before those settings were introduced.
