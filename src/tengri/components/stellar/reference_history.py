@@ -162,7 +162,7 @@ def reference_history_for_config(config, *, redshift=0.0, n_nodes=_N_NODES):
 
     from tengri.utils.cosmology import age_at_z
 
-    t_obs_gyr = float(age_at_z(float(redshift)))
+    t_obs_gyr = float(age_at_z(float(redshift), cosmo=getattr(config, "cosmology", None)))
     t = np.linspace(0.0, t_obs_gyr, n_nodes)
     sfr = np.ones(n_nodes)
     sfr[0] = 0.0  # anchor at the Big Bang; the component warns on mass before it

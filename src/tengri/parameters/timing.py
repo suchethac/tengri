@@ -200,7 +200,9 @@ def settle_timing_pairs(resolved, provenance, *, redshift_fixed=None):
         if not gyr_dist.is_fixed:
             check_free_gyr_alias(gyr_name, gyr_dist)
         if redshift_fixed is not None:
-            _refuse_gyr_above_age(gyr_name, float(gyr_dist.value), redshift_fixed)
+            _refuse_gyr_above_age(
+                gyr_name, float(gyr_dist.value), redshift_fixed, resolved.get("cosmology")
+            )
         resolved.pop(frac_name, None)
         provenance.pop(frac_name, None)
         dropped.add(frac_name)
@@ -388,12 +390,12 @@ def timing_names_to_exclude(user_names, valid_names):
     return frozenset(excluded)
 
 
-def _refuse_gyr_above_age(gyr_name, gyr, z):
+def _refuse_gyr_above_age(gyr_name, gyr, z, cosmo=None):
     """Refuse a Fixed Gyr onset later than the age of the universe at a Fixed z (#2748)."""
     from tengri.config.exceptions import ConfigError
     from tengri.cosmology import age_at_z
 
-    age = float(age_at_z(z))
+    age = float(age_at_z(z, cosmo=cosmo))
     if gyr > age:
         raise ConfigError(
             f"{gyr_name!r}={gyr} Gyr is later than the age of the universe at "
@@ -436,7 +438,8 @@ def reference_timing_fracs(spec, params, ref_z):
     from tengri.cosmology import age_at_z
     from tengri.parameters.resolve import merge_fixed_params
 
-    scale = float(age_at_z(0.0)) / float(age_at_z(ref_z))
+    cosmo = getattr(spec, "cosmology", None)
+    scale = float(age_at_z(0.0, cosmo=cosmo)) / float(age_at_z(ref_z, cosmo=cosmo))
     fixed = merge_fixed_params(spec, {})
     frac_names = timing_frac_params({*params, *fixed})
     out = dict(params)
@@ -448,7 +451,7 @@ def reference_timing_fracs(spec, params, ref_z):
     return out
 
 
-def resolve_timing_fracs(internal, params, param_map, *, redshift):
+def resolve_timing_fracs(internal, params, param_map, *, redshift, cosmo=None):
     """Write the absolute Gyr of every present ``*_frac`` timing (#2748).
 
     A fraction in ``params`` (sampled or at its default) sets the internal Gyr
@@ -498,7 +501,7 @@ def resolve_timing_fracs(internal, params, param_map, *, redshift):
                 "'redshift' is absent from the parameters"
             )
         frac = params[frac_name] if frac_name in params else defaults[frac_name]
-        gyr = timing_gyr(frac=frac, age_universe_gyr=age_at_z(redshift))
+        gyr = timing_gyr(frac=frac, age_universe_gyr=age_at_z(redshift, cosmo=cosmo))
         internal[gyr_int] = gyr * gyr_scale
         if gyr_name in internal:
             # Composite SFHs also carry the public name (see translate); a

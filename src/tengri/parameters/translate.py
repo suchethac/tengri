@@ -488,7 +488,13 @@ def _apply_timing_frac(internal, params, param_map, spec):
             raise ConfigError(
                 f"give one of {gyr_name!r} or {frac_name!r}, not both: both are sampled"
             )
-    resolve_timing_fracs(internal, view, param_map, redshift=internal.get("redshift"))
+    resolve_timing_fracs(
+        internal,
+        view,
+        param_map,
+        redshift=internal.get("redshift"),
+        cosmo=getattr(spec, "cosmology", None),
+    )
 
 
 def _spec_fixed_value(spec, name):

@@ -3024,7 +3024,7 @@ def _refuse_crossed_ranges(sfh_type, last, flex, labels, unit) -> None:
     )
 
 
-def _redshift_age_range_gyr(redshift):
+def _redshift_age_range_gyr(redshift, cosmo=None):
     """Smallest and largest age(z) [Gyr] a build's redshift can give, or None.
 
     ``redshift`` is the resolved redshift ``Distribution`` (a ``Fixed`` gives a
@@ -3043,7 +3043,7 @@ def _redshift_age_range_gyr(redshift):
         return None
     if not (math.isfinite(z_lo) and math.isfinite(z_hi)):
         return None
-    return float(age_at_z(z_hi)), float(age_at_z(z_lo))
+    return float(age_at_z(z_hi, cosmo=cosmo)), float(age_at_z(z_lo, cosmo=cosmo))
 
 
 def _quench_time_choice(gyr_name, frac_name, resolved, user_named):
@@ -3062,7 +3062,9 @@ def _quench_time_choice(gyr_name, frac_name, resolved, user_named):
     return None
 
 
-def validate_psb_quench_ordering(sfh_type, resolved, *, user_named=(), redshift=None) -> None:
+def validate_psb_quench_ordering(
+    sfh_type, resolved, *, user_named=(), redshift=None, cosmo=None
+) -> None:
     """Refuse a post-starburst build whose flexible zone could have negative width.
 
     Parameters
@@ -3161,7 +3163,7 @@ def validate_psb_quench_ordering(sfh_type, resolved, *, user_named=(), redshift=
             "age(z) cannot be ordered against a time in Gyr without the "
             "redshift."
         )
-    ages = _redshift_age_range_gyr(redshift)
+    ages = _redshift_age_range_gyr(redshift, cosmo)
     if ages is None:
         raise ConfigError(
             f"sfh type={sfh_type!r} gives the two quench times in mixed units "

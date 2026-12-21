@@ -581,6 +581,12 @@ class Parameters:
         raw_sfh_type = kwargs.pop("mean_sfh_type", None)
         explicit_stochastic = kwargs.pop("stochastic", None)
         n_grid = int(kwargs.pop("n_grid", 256))
+        # The flat w0waCDM cosmology every age-anchored quantity of this spec is resolved with
+        # (timing fractions, age ceilings, the nonparametric ladder). One source of truth: the
+        # SEDModel built from this spec reads it back. ``None`` is Planck18 (U3).
+        from tengri.utils.cosmology import resolve_cosmology
+
+        self.cosmology = resolve_cosmology(kwargs.pop("cosmology", None))
         # Non-parametric SFH bin edges (``prospector_beta`` and other
         # ``_NONPARAM_NAMES`` entries). Stored as a structural setting
         # so ``_build_legacy`` can forward to ``resolve_sfh(...,
@@ -3350,6 +3356,11 @@ class Parameters:
         fixed_names = tuple(sorted(self.fixed_params))
         free_names = tuple(sorted(self.free_params))
         tail = (("fixed_names", fixed_names), ("free_names", free_names))
+        # Keyed only when it is not Planck18, so every existing cache key is unchanged (U3).
+        from tengri.utils.cosmology import PLANCK18
+
+        if self.cosmology is not PLANCK18:
+            tail = (*tail, ("cosmology", repr(tuple(self.cosmology))))
         return derive_key(self, _PARAMETERS_CACHE_KEY_POLICY, tail=tail)
 
     def __repr__(self) -> str:
@@ -3394,6 +3405,10 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     "agn_polar_law": content("polar-dust extinction law changes the emitted SED"),
     "agn_ir_frac_window": content("CIGALE lambda_fracAGN window changes the AGN dust power"),
     "agn_torus_block": content("AGN torus type determines parameters"),
+    "cosmology": exclude(
+        "keyed in cache_key's tail, and only when it is not Planck18, so existing keys are "
+        "unchanged (U3)"
+    ),
     "_opening_owner": exclude(
         "derived: the opening-angle table entry chosen from agn_model, agn_torus_block and "
         "agn_disc_block, each already content in the key"

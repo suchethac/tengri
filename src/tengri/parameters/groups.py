@@ -1053,6 +1053,8 @@ _AGN_BLOCK_TO_KWARG: dict[str, str] = {
 _TOP_LEVEL_SETTINGS = {
     "redshift",
     "n_grid",
+    # Flat w0waCDM cosmology (a ``CosmoParams``); None is Planck18 (U3).
+    "cosmology",
     # Emission-line velocity mode. Activating it (``"fixed"``/``"marginalized"``/
     # ``"fitted"``) registers the line-velocity params (``eline_sigma_kms``,
     # ``eline_delta_v_kms``). ``SEDModel.build`` auto-propagates this from a
@@ -2156,7 +2158,8 @@ def _warn_free_redshift_onset_ceiling(resolved: dict) -> None:
         return
     if z_floor is None or z_ceil is None or z_ceil <= z_floor:
         return
-    age_at_z_ceil = float(age_at_z(float(z_ceil)))
+    cosmo = resolved.get("cosmology")
+    age_at_z_ceil = float(age_at_z(float(z_ceil), cosmo=cosmo))
 
     offenders: list[tuple[str, float]] = []
     for gyr_name in sorted(set(timing_frac_params().values())):
@@ -2169,7 +2172,7 @@ def _warn_free_redshift_onset_ceiling(resolved: dict) -> None:
     if not offenders:
         return
 
-    age_at_z_floor = float(age_at_z(float(z_floor)))
+    age_at_z_floor = float(age_at_z(float(z_floor), cosmo=cosmo))
     named = ", ".join(f"{n} = {v:.4g} Gyr" for n, v in offenders)
     warn_measured(
         f"redshift is free over [{z_floor:g}, {z_ceil:g}], spanning cosmic ages "
@@ -2293,7 +2296,10 @@ def _default_nonparametric_bin_edges_from_z(resolved: dict) -> None:
 
     is_free = z_ceil is not None and z_ceil > z_floor
     z_for_edges = float(z_ceil) if is_free else float(z_floor)
-    resolved["bin_edges_gyr"] = make_agebins_from_zred(zred=z_for_edges, n_bins=DEFAULT_N_BINS)
+    cosmo = resolved.get("cosmology")
+    resolved["bin_edges_gyr"] = make_agebins_from_zred(
+        zred=z_for_edges, n_bins=DEFAULT_N_BINS, cosmo=cosmo
+    )
 
     if not is_free:
         return
@@ -2301,8 +2307,8 @@ def _default_nonparametric_bin_edges_from_z(resolved: dict) -> None:
     from tengri.config.exceptions import NonparametricBinEdgesAtRedshiftCeilingWarning
     from tengri.utils.cosmology import age_at_z
 
-    age_at_z_ceil = float(age_at_z(z_for_edges))
-    age_at_z_floor = float(age_at_z(float(z_floor)))
+    age_at_z_ceil = float(age_at_z(z_for_edges, cosmo=cosmo))
+    age_at_z_floor = float(age_at_z(float(z_floor), cosmo=cosmo))
     warn_measured(
         f"redshift is free over [{z_floor:g}, {z_ceil:g}]: the default nonparametric "
         f"age-bin ladder is built once, at age_at_z({z_ceil:g}) = {age_at_z_ceil:.4g} Gyr "
@@ -2396,7 +2402,7 @@ def _check_met_bins_fit_cosmic_age(resolved: dict, kwargs: dict) -> None:
         )
 
     # Compute cosmic age at redshift floor
-    cosmic_age_gyr = float(age_at_z(float(z_floor)))
+    cosmic_age_gyr = float(age_at_z(float(z_floor), cosmo=resolved.get("cosmology")))
 
     # Find unreachable bins: those whose lower edge (start in lookback time)
     # is at or beyond cosmic age. A bin is unreachable when no SSP age falls
@@ -3985,7 +3991,11 @@ def _validate_sfh_quench_ordering(sfh_type, resolved: dict, provenance: dict[str
     user_named = user_named_timing_keys(provenance)
     for type_name in types:
         validate_psb_quench_ordering(
-            type_name, resolved, user_named=user_named, redshift=resolved.get("redshift")
+            type_name,
+            resolved,
+            user_named=user_named,
+            redshift=resolved.get("redshift"),
+            cosmo=resolved.get("cosmology"),
         )
 
 

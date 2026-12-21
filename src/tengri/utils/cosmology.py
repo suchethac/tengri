@@ -600,6 +600,18 @@ def _age_gyr_jax(z: float, cosmo, ogamma0: float, ode0: float) -> float:
 _age_gyr_jit = jax.jit(_age_gyr_jax)
 
 
+def resolve_cosmology(cosmology=None) -> CosmoParams:
+    """``None`` is Planck18; a :class:`CosmoParams` is kept; anything else is refused."""
+    if cosmology is None:
+        return PLANCK18
+    if not isinstance(cosmology, CosmoParams):
+        raise TypeError(
+            f"cosmology must be a tengri.cosmology.CosmoParams (e.g. PLANCK18) or None, got "
+            f"{type(cosmology).__name__}."
+        )
+    return cosmology
+
+
 __all__ = [
     "DEFAULT_COSMO",
     "DEFAULT_H0",
@@ -621,6 +633,7 @@ __all__ = [
     "lookback_time",
     "luminosity_distance",
     "luminosity_distance_mpc",
+    "resolve_cosmology",
     "z_at_cosmic_time",
     "z_at_lookback_time",
 ]

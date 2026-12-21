@@ -134,6 +134,7 @@ from tengri.parameters.translate import (
 from tengri.utils.atomic_io import atomic_path
 from tengri.utils.band_projection import BandSpec
 from tengri.utils.batching import GALAXY_CHUNK_SIZE
+from tengri.utils.cosmology import resolve_cosmology
 from tengri.utils.grid import (
     grid_spacing,
     interpolate_to_linear_time,
@@ -3032,16 +3033,24 @@ def feature_lut_serves_line_channel(model) -> bool:
     return not (callable(has_catalog) and has_catalog())
 
 
-def _resolve_cosmology(cosmology) -> CosmoParams:
-    """``None`` is Planck18; a :class:`CosmoParams` is kept; anything else is refused."""
+def _model_cosmology(spec, cosmology) -> CosmoParams:
+    """The model's cosmology: the spec's, which an explicit ``cosmology=`` may only repeat.
+
+    ``Parameters`` carries the cosmology its age-anchored priors were resolved with; a model
+    that used another one would answer for different distances than its own priors assume.
+    """
+    spec_cosmo = getattr(spec, "cosmology", PLANCK18)
     if cosmology is None:
-        return PLANCK18
-    if not isinstance(cosmology, CosmoParams):
-        raise TypeError(
-            f"cosmology must be a tengri.cosmology.CosmoParams (e.g. PLANCK18) or None, got "
-            f"{type(cosmology).__name__}."
+        return spec_cosmo
+    given = resolve_cosmology(cosmology)
+    if given != spec_cosmo:
+        raise ValueError(
+            "SEDModel(cosmology=...) conflicts with the cosmology of its Parameters spec: the "
+            "spec's age-anchored priors were resolved with one cosmology and the model would "
+            "compute distances with another. Build both with the same cosmology, e.g. "
+            "SEDModel.build(cosmology=...), which passes it to the spec and the model."
         )
-    return cosmology
+    return spec_cosmo
 
 
 class SEDModel(_ModelRuntime):
@@ -3819,7 +3828,7 @@ class SEDModel(_ModelRuntime):
         self.spec = spec
         # The model's flat w0waCDM cosmology: every distance and age this model computes uses it.
         # ``None`` is Planck18, the cosmology every earlier version used (U3).
-        self.cosmology = _resolve_cosmology(cosmology)
+        self.cosmology = _model_cosmology(spec, cosmology)
         # Refuse a splat SSP before anything is built on it (#3350).
         check_ssp_flux_not_splat(ssp_data.ssp_flux)
         self.ssp_data = ssp_data
@@ -6888,7 +6897,10 @@ class SEDModel(_ModelRuntime):
         }
         if redshift is None:
             redshift = p["redshift"] if "redshift" in p else self._get_redshift({})
-        return {**kw, **age_universe_kwargs(self.spec.mean_sfh_type, redshift)}
+        return {
+            **kw,
+            **age_universe_kwargs(self.spec.mean_sfh_type, redshift, cosmo=self.cosmology),
+        }
 
     def _compute_sfr(self, p, redshift=None):
         """Compute SFR via the composed SFH function.
@@ -13674,6 +13686,7 @@ class SEDModel(_ModelRuntime):
 
         chain = build_components(
             ssp_data=self.ssp_data,
+            cosmology=None if self.cosmology is PLANCK18 else self.cosmology,
             agb_dust_ratio=_agb_dust_ratio,
             dust_live_shape_params=dust_live_shape_params,
             sfh_model=mean_model,
@@ -14621,6 +14634,8 @@ class SEDModel(_ModelRuntime):
         from tengri.components.stellar.sps.nebular_pairing import resolve_nebular_grid
 
         ssp_data = resolve_nebular_grid(ssp_data, groups.get("neb"))
+        if cosmology is not None:
+            groups["cosmology"] = cosmology  # the spec's priors resolve against it too
         spec = parse_groups(ssp_data=ssp_data, **groups)
         for _name, _value in (
             ("sigma_v_kms", sigma_v_kms),

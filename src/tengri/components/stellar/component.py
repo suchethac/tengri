@@ -224,7 +224,7 @@ def _is_age_anchored(member: str) -> bool:
     return entry is not None and getattr(entry.fn, "__name__", None) in _AGE_FAMILIES
 
 
-def age_universe_kwargs(sfh_model, redshift) -> dict:
+def age_universe_kwargs(sfh_model, redshift, cosmo=None) -> dict:
     """The ``age_universe_yr`` kwarg of an age-anchored SFH, at ``redshift``.
 
     The one definition of the rule every route that evaluates the SFH
@@ -253,7 +253,7 @@ def age_universe_kwargs(sfh_model, redshift) -> dict:
         return {}
     from tengri.cosmology import age_at_z
 
-    return {"age_universe_yr": jnp.asarray(age_at_z(redshift)).reshape(()) * 1e9}
+    return {"age_universe_yr": jnp.asarray(age_at_z(redshift, cosmo=cosmo)).reshape(()) * 1e9}
 
 
 def _resolve_age_kernel(config) -> str:
@@ -2498,6 +2498,9 @@ class StellarSEDComponentConfig(SEDComponentConfig):
     #: Publish the per-age-interval spectra ``lnu_interval`` (see the class
     #: docstring). Set by ``wire_age_boundaries`` for a grouped attenuator.
     publish_interval_spectra: bool = False
+    #: Flat w0waCDM cosmology of the model's ages; None is Planck18 (U3). Left out of
+    #: ``cache_key`` when it is, so every default model keeps its signature.
+    cosmology: Any = None
 
     def cache_key(self) -> tuple:
         """Field-by-field key, with the default ``field_model`` left out (#3790).
@@ -2509,6 +2512,8 @@ class StellarSEDComponentConfig(SEDComponentConfig):
         qualname, items = super().cache_key()
         if self.field_model == "drw":
             items = tuple(item for item in items if item[0] != "field_model")
+        if self.cosmology is None:
+            items = tuple(item for item in items if item[0] != "cosmology")
         return qualname, items
 
     def __post_init__(self):
@@ -2807,7 +2812,7 @@ def evaluate_sfh(
     from tengri.cosmology import age_at_z as _age_at_z
 
     z = jnp.asarray(require_redshift(params, "components.stellar.component.apply"))
-    t_obs_gyr = jnp.asarray(_age_at_z(z)).reshape(())
+    t_obs_gyr = jnp.asarray(_age_at_z(z, cosmo=config.cosmology)).reshape(())
 
     # ── 2. Evaluate mean SFH on grid (registry-driven) ──────────────
     # Translate user-facing public params → SFH-function kwargs via
@@ -2871,9 +2876,11 @@ def evaluate_sfh(
     # ``[tflex_gyr, age_universe_yr]``, so the fixed section never extends
     # past the Big Bang (#2645). Both routes use the same rule so they
     # cannot diverge (#982).
-    resolve_timing_fracs(sfh_kwargs, params, internal_param_map, redshift=z)
+    resolve_timing_fracs(
+        sfh_kwargs, params, internal_param_map, redshift=z, cosmo=config.cosmology
+    )
     sfh_timing_gyr = published_timing_gyr(sfh_kwargs, internal_param_map)
-    sfh_kwargs.update(age_universe_kwargs(sfh_model, z))
+    sfh_kwargs.update(age_universe_kwargs(sfh_model, z, cosmo=config.cosmology))
     sfh_kwargs.update(config.bin_edges_sfh_kwarg(params))
 
     # ── 2a′. Runtime tabular SFH (sfh_model="table", #996) ──────────
@@ -5481,7 +5488,9 @@ class StellarSEDComponent:
                 params,
                 ssp,
                 evolving=self.config.alpha_fe_evolving,
-                t_universe_gyr=age_at_z(require_redshift(params, "compute_log_nion")),
+                t_universe_gyr=age_at_z(
+                    require_redshift(params, "compute_log_nion"), cosmo=self.config.cosmology
+                ),
             )
             _alpha_ia, _alpha_fa = alpha_bracket(ssp.ssp_alpha_fe, _alpha_fe_value)
             ssp_flux_ion = ssp.ssp_flux[..., :n_ion]

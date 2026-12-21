@@ -94,3 +94,69 @@ def test_fast_nebular_refuses_a_non_default_cosmology(ssp):
     # The grid bakes Planck18 distances (slice 2); a refusal beats a silently wrong table.
     with pytest.raises(NotImplementedError, match="Planck18"):
         _build(ssp, cosmology=OTHER).enable_fast_nebular([5000.0])
+
+
+# ── slice 2: the age-anchored quantities follow the model's cosmology ──────────────────────
+
+
+def _dpl(ssp, **kw):
+    obs = Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r"]))
+    return tengri.SEDModel.build(
+        ssp_data=ssp,
+        observation=obs,
+        sfh={"type": "dpl", "all_params": Fixed(DEFAULT), "age_frac": Fixed(0.5)},
+        redshift=Fixed(0.3),
+        neb={"type": "none"},
+        **kw,
+    )
+
+
+def test_an_age_frac_prior_resolves_against_the_models_cosmology(ssp):
+    """age-anchored prior bounds follow the model's cosmology: frac * age_at_z(z, cosmo)."""
+    from tengri.cosmology import age_at_z
+
+    for cosmo in (PLANCK18, OTHER):
+        model = _dpl(ssp, cosmology=cosmo)
+        gyr = model.predict_state({}).derived["sfh_timing_gyr"]
+        (name,) = [k for k in gyr if "age" in k]
+        np.testing.assert_allclose(
+            float(gyr[name]), 0.5 * float(age_at_z(0.3, cosmo=cosmo)), rtol=1e-6
+        )
+    a = float(_dpl(ssp).predict_state({}).derived["sfh_timing_gyr"][name])
+    b = float(_dpl(ssp, cosmology=OTHER).predict_state({}).derived["sfh_timing_gyr"][name])
+    assert abs(a - b) > 1e-3 * a
+
+
+def test_the_spec_and_the_model_share_one_cosmology(ssp):
+    from tengri import Parameters
+    from tengri.forward.sed_model import SEDModel
+
+    spec = _dpl(ssp, cosmology=OTHER).spec
+    assert spec.cosmology is OTHER
+    assert SEDModel(spec, ssp).cosmology is OTHER  # the model reads the spec's
+    with pytest.raises(ValueError, match="conflicts with the cosmology"):
+        SEDModel(spec, ssp, cosmology=PLANCK18)
+    assert Parameters(redshift=0.1).cosmology is PLANCK18
+
+
+def test_the_parameters_cache_key_changes_only_for_a_non_default_cosmology(ssp):
+    default = _dpl(ssp).spec
+    assert default.cache_key() == _dpl(ssp, cosmology=PLANCK18).spec.cache_key()
+    assert default.cache_key() != _dpl(ssp, cosmology=OTHER).spec.cache_key()
+
+
+def test_the_translate_timing_route_uses_the_specs_cosmology(ssp):
+    from tengri.cosmology import age_at_z
+    from tengri.parameters.timing import timing_frac_params
+    from tengri.parameters.translate import _apply_timing_frac
+
+    model = _dpl(ssp, cosmology=OTHER)
+    assert timing_frac_params(model._param_map)["sfh_dpl_age_frac"] == "sfh_dpl_age_gyr"
+    frac_name, gyr_name = "sfh_dpl_age_frac", "sfh_dpl_age_gyr"
+    gyr_internal = model._param_map[gyr_name][0]
+    internal = {"redshift": 0.3}
+    _apply_timing_frac(internal, {frac_name: 0.5}, model._param_map, model.spec)
+    scale = model._param_map[gyr_name][1]
+    np.testing.assert_allclose(
+        internal[gyr_internal] / scale, 0.5 * float(age_at_z(0.3, cosmo=OTHER)), rtol=1e-6
+    )

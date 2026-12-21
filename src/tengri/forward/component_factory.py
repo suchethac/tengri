@@ -325,6 +325,7 @@ class IonizingQuantities(NamedTuple):
 def build_components(
     *,
     ssp_data: Any,
+    cosmology: Any = None,
     # Stellar
     sfh_model: str = "tsnorm",
     field: bool = False,
@@ -721,6 +722,7 @@ def build_components(
                 publish_interval_spectra=(
                     getattr(atten_config, "age_mixture", "per_node") == "grouped"
                 ),
+                cosmology=cosmology,
             ),
             ssp_data=ssp_data,
             agb_dust_ratio=agb_dust_ratio,
