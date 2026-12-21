@@ -2146,14 +2146,18 @@ def _unit_window_cubic(yn, xs, cell, xq):
     m0 = jax.lax.dynamic_index_in_dim(slopes, cell, axis=0, keepdims=False)
     m1 = jax.lax.dynamic_index_in_dim(slopes, cell + 1, axis=0, keepdims=False)
     t = (xq - x0) / h
-    t2 = t * t
-    t3 = t2 * t
-    return (
-        (2.0 * t3 - 3.0 * t2 + 1.0) * y0
-        + (t3 - 2.0 * t2 + t) * h * m0
-        + (-2.0 * t3 + 3.0 * t2) * y1
-        + (t3 - t2) * h * m1
-    )
+    # Horner form in the node difference. The textbook form
+    #   (2t^3 - 3t^2 + 1) y0 + (t^3 - 2t^2 + t) h m0 + (-2t^3 + 3t^2) y1 + (t^3 - t^2) h m1
+    # is the same cubic, but its reverse pass forms ct * y0 and ct * y1 against opposite-sign
+    # weight derivatives and subtracts two large products. Next to a node where the slope is
+    # ~1e3 times smaller than the values (the face-on edge of the Fritz library) float32
+    # round-off in each product is amplified by that ratio: -2e-3 on d/d(psy) at psy = 89.96
+    # (#3182), where the forward mode, which combines the weight derivatives first, was exact to
+    # 2e-5. Forming ``y1 - y0`` before any product removes the large terms.
+    d = y1 - y0
+    hm0 = h * m0
+    hm1 = h * m1
+    return y0 + t * (hm0 + t * ((3.0 * d - 2.0 * hm0 - hm1) + t * (hm0 + hm1 - 2.0 * d)))
 
 
 @jax.custom_jvp
