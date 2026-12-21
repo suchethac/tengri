@@ -9,6 +9,8 @@ the unit-0 one divided by ``U`` and every published log10 quantity is unchanged.
 forgets the conversion, or converts twice, breaks this by 30 dex.
 """
 
+import warnings
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -117,3 +119,48 @@ def test_agn_forced_unit_reproduces_the_unit_zero_outputs(monkeypatch, kind):
         np.testing.assert_allclose(
             float(forced.derived[key]), float(plain.derived[key]), rtol=0, atol=RTOL, err_msg=key
         )
+
+
+def _table_band_fluxes(unit):
+    """``agn_phot_lnu_precomp`` / ``agn_restband_lnu_precomp`` of the registry-band-table AGN.
+
+    ``predict_state`` does not thread the model's template data, so the AGN component is applied
+    directly with it, as the precompute reader does.
+    """
+    from tengri.forward.orchestrator import slice_params_for_component
+    from tengri.protocols.component import ForwardState
+    from tests.contract.test_agn_precompute_table_wired import (
+        _GATE_FAMILY,
+        FAMILIES,
+        _band_table,
+        _model,
+        _wavepre,
+    )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model = _model(FAMILIES[_GATE_FAMILY], _wavepre())
+    # Not vacuous: the registry built the table, so the AGN reads it.
+    assert _band_table(model) is not None
+    agn = next(c for c in model._full_state_chain() if c.name == "agn")
+    full = dict(model.spec.get_fixed_values())
+    for k in model.spec.free_params:
+        dist = model.spec.get_distribution(k)
+        full[k] = jnp.asarray(0.5 * (float(dist.lo) + float(dist.hi)))
+    wave = model._rest_wavelength
+    state = ForwardState(wave=wave, sed_observed=jnp.ones_like(wave), sed_unit_log10=unit)
+    out = agn.apply(
+        state, slice_params_for_component(agn, full), template_data=model._template_data_for_jit()
+    )
+    return {
+        k: np.asarray(out.derived[k], dtype=float)
+        for k in ("agn_phot_lnu_precomp", "agn_restband_lnu_precomp")
+    }
+
+
+def test_registry_band_table_is_published_in_the_unit():
+    """The table's physical band fluxes are published as ``flux / U``."""
+    plain = _table_band_fluxes(0.0)
+    forced = _table_band_fluxes(SED_UNIT_LOG10_F32)
+    for key, want in plain.items():
+        np.testing.assert_allclose(forced[key] * 2.0**100, want, rtol=1e-9, atol=0.0, err_msg=key)
