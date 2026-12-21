@@ -83,6 +83,7 @@ from tengri.components.agn._ir_frac_window import (
 )
 from tengri.components.agn._lbol_reference import (
     _LOG10_L_SUN,
+    needs_rescale,
     reference_evaluation,
     rescale,
 )
@@ -133,7 +134,7 @@ from tengri.protocols.component import (
     declared_default,
 )
 from tengri.utils.band_projection import BandSpec
-from tengri.utils.scale import log10_add, log10_magnitude
+from tengri.utils.scale import add_sed_unit, apply_log10_scale, log10_add, log10_magnitude
 
 __all__ = [
     "AGNSEDComponent",
@@ -1031,6 +1032,7 @@ class AGNSEDComponent(TemplateThreading):
             _log_L_absorbed = jnp.log10(
                 jnp.maximum(jnp.asarray(state.derived["L_absorbed"]), 1e-30)
             )
+        _unit = state.sed_unit_log10
         _log_window_host = None
         if _log_L_absorbed is None:
             # No dust screen published an absorbed luminosity. Construction
@@ -1072,7 +1074,7 @@ class AGNSEDComponent(TemplateThreading):
 
             _lam_min, _lam_max = ir_frac_window[0] * 1.0e4, ir_frac_window[1] * 1.0e4
             # The host light in the window, for the realized fraction served on request.
-            _log_window_host = _log10_window(wave, _host, _lam_min, _lam_max)
+            _log_window_host = add_sed_unit(_log10_window(wave, _host, _lam_min, _lam_max), _unit)
             if _conserving:
                 # Under 'conserving' the disc keeps (1 - t) of the accretion power, so the AGN
                 # window light is affine in t, not proportional to it: two passes fix the line.
@@ -1157,6 +1159,9 @@ class AGNSEDComponent(TemplateThreading):
         # in components/agn/_lbol_reference.py and is called by the composable
         # runner and the monolithic branch here.
         if self.config.model == "composable":
+            # #1388 stage 3: composable AGN arrays use the chain SED unit.
+            if _unit != 0.0:
+                agn_kwargs = {**agn_kwargs, "sed_unit_log10": _unit}
             # The composable runner (compose_l_nu) performs the reference
             # factoring AND the ``agn_log_lbol_shape`` hand-off itself;
             # injecting the kwarg here as well would duplicate its hand-off.
@@ -1187,13 +1192,15 @@ class AGNSEDComponent(TemplateThreading):
             mir_lnu = jnp.take(
                 comps_ext["disc"] + comps_ext["torus"] + comps_ext["polar"], to_diag, axis=-1
             )
-            mir_logs = _mir_logs(jnp.asarray(_MIR_DIAGNOSTIC_AA, dtype=wave.dtype), mir_lnu, 0.0)
+            mir_logs = _mir_logs(
+                jnp.asarray(_MIR_DIAGNOSTIC_AA, dtype=wave.dtype), mir_lnu, _unit
+            )  # #1388 stage 3
             agn_lines_for_kernel = agn_components["lines"]
             # nu L_nu at 12 and 6 um of the AGN's own emission: disc + torus +
             # polar dust of the runner's rescaled components (erg/s/Hz ~1e30,
             # representable in float32); the nu multiply is added in log space.
         else:
-            lbol_eval, use_ref, offset = reference_evaluation(agn_log_lbol, wave)
+            lbol_eval, use_ref, offset = reference_evaluation(agn_log_lbol, wave, unit=_unit)
             if use_ref:
                 # Disc shape can depend on L_bol (temperature), so evaluating a
                 # monolithic model wholly at the reference L_bol would give the
@@ -1212,8 +1219,11 @@ class AGNSEDComponent(TemplateThreading):
             else:
                 L_agn_unit = agn_fn(wave, agn_log_lbol=lbol_eval, **agn_kwargs)
                 lines_unit = jnp.zeros_like(L_agn_unit)
-            L_agn = rescale(L_agn_unit, offset) if use_ref else L_agn_unit
-            agn_lines_monolithic = rescale(lines_unit, offset) if use_ref else lines_unit
+            L_agn = rescale(L_agn_unit, offset) if needs_rescale(use_ref, _unit) else L_agn_unit
+            # #1388 stage 3: monolithic AGN converts at source (hat = L_nu / U)
+            agn_lines_monolithic = (
+                rescale(lines_unit, offset) if needs_rescale(use_ref, _unit) else lines_unit
+            )
             L_2500_intrinsic = jnp.asarray(0.0)
             L_4400_intrinsic = jnp.asarray(0.0)
             agn_components = None
@@ -1370,11 +1380,18 @@ class AGNSEDComponent(TemplateThreading):
                 agn_phot_lnu_precomp, agn_restband_lnu_precomp = self._band_table_phot(
                     params, band_table
                 )
+                # #1388 stage 3: table fluxes are physical; publish in hat units.
+                if _unit != 0.0:
+                    agn_phot_lnu_precomp = apply_log10_scale(agn_phot_lnu_precomp, -_unit)
+                    agn_restband_lnu_precomp = apply_log10_scale(agn_restband_lnu_precomp, -_unit)
             else:
                 if term_phot is not None:
                     # Rank-1 fast path (#1118): every sub-block is a fixed shape times its
                     # amplitude, so the filter integral is sum_k A_k R_kf with R_kf built once.
                     agn_phot_lnu_precomp = term_phot[0]
+                    # #1388 stage 3: rank-1 fluxes are physical; publish in hat units.
+                    if _unit != 0.0:
+                        agn_phot_lnu_precomp = apply_log10_scale(agn_phot_lnu_precomp, -_unit)
                 else:
                     agn_phot_lnu_precomp = jnp.asarray(
                         [
@@ -1525,6 +1542,7 @@ def _ir_frac_bundle(state, params, model, template_data) -> dict:
         log_agn = _log10_window(
             state.wave, state.derived["sed_agn"], window[0] * 1.0e4, window[1] * 1.0e4
         )
+        log_agn = add_sed_unit(log_agn, state.sed_unit_log10)
         log_rest = state.derived["log_agn_ir_frac_window_host"]
     else:
         log_rest = state.derived.get("log_L_absorbed")
