@@ -86,7 +86,9 @@ def folds():
 
     def photometry(fold):
         vml.WavePrecomp = (
-            (lambda: WavePrecomp()) if fold == "node" else (lambda: WavePrecomp(igm_fold="exact"))
+            (lambda: WavePrecomp(igm_fold="node"))
+            if fold == "node"
+            else (lambda: WavePrecomp(igm_fold="exact"))
         )
         try:
             model = vml.build_mock_model(ssp, observation)
