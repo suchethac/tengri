@@ -14239,6 +14239,8 @@ class SEDModel(_ModelRuntime):
         filters=None,
         observation=None,
         sigma_v_kms=None,
+        lsf_scale=None,
+        line_flux_scaling=None,
         **model_kwargs,
     ) -> SEDModel:
         """Build an SEDModel from the nested-dict grammar.
@@ -14350,6 +14352,14 @@ class SEDModel(_ModelRuntime):
         observation : Observation, optional
             Observation object (photometry, spectroscopy); forwarded to
             ``__init__``.
+        sigma_v_kms : scalar or Distribution, optional
+            Velocity dispersion [km/s]; ``Fixed(...)`` pins it, a prior frees it.
+        lsf_scale : scalar or Distribution, optional
+            Multiplier on the line-spread-function width [dimensionless]; the
+            default is ``Fixed(1.0)``.
+        line_flux_scaling : scalar or Distribution, optional
+            Multiplier on the predicted line fluxes [dimensionless]; the default
+            is ``Fixed(1.0)``.
         **model_kwargs
             Additional keywords forwarded to :meth:`__init__` (e.g.,
             ``approx``, ``precompute``, ``forward_dtype``).
@@ -14552,8 +14562,13 @@ class SEDModel(_ModelRuntime):
 
         ssp_data = resolve_nebular_grid(ssp_data, groups.get("neb"))
         spec = parse_groups(ssp_data=ssp_data, **groups)
-        if sigma_v_kms is not None:
-            spec = spec.merge_observation_params(sigma_v_kms=sigma_v_kms)
+        for _name, _value in (
+            ("sigma_v_kms", sigma_v_kms),
+            ("lsf_scale", lsf_scale),
+            ("line_flux_scaling", line_flux_scaling),
+        ):
+            if _value is not None:
+                spec = spec.merge_observation_params(**{_name: _value})
         _validate_dust_emission_is_energy_balanced(spec)
         _validate_torus_frac_fracagn_conflict(spec)
         _validate_fracagn_norm_policy(spec)

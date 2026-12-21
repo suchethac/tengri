@@ -107,6 +107,19 @@ model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={
 
 An optional group with no `'type'` but with other keys raises `ParameterError` with the required syntax.
 
+### Observation-level keys of `SEDModel.build`
+
+Three nuisance parameters are build keywords, not groups. Each takes a value, `Fixed(...)` or a
+prior, and is merged onto the spec: `sigma_v_kms` (velocity dispersion, km/s), `lsf_scale`
+(multiplier on the instrument line-spread-function width, default `Fixed(1.0)`) and
+`line_flux_scaling` (multiplier on the predicted line fluxes, default `Fixed(1.0)`). A prior frees
+the parameter; leaving the key out keeps the default.
+
+```python
+model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, redshift=Fixed(0.1),
+                       lsf_scale=Uniform(0.8, 1.2), line_flux_scaling=Fixed(1.0))
+```
+
 ### Wildcard rules and no-op detection
 
 `'all_params': FREE` on a group whose parameters default to `Fixed(DEFAULT)` is valid and cascades. However, when a wildcard cannot actually free anything, `'all_params': FREE` **raises `ParameterError`** instead of silently building a model with that physics pinned. Two shapes both raise:
