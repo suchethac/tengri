@@ -7756,6 +7756,12 @@ class SEDModel(_ModelRuntime):
         grid = getattr(self, "_nebular_grid_table", None)
         if grid is not None and grid.per_age_rank is not None:
             tail = (*tail, ("per_age_rank", int(grid.per_age_rank)))
+        # The THEMIS dust-to-H ratio changes the published dust mass; it is keyed only for a
+        # THEMIS model so every other model keeps its signature (#4243).
+        if self._dust_emission_model == "themis":
+            tail = (*tail, ("dust_ir_md_over_mh", self._dust_ir_md_over_mh))
+        if self._uses_molecular:
+            tail = (*tail, ("uses_molecular", True))
         signature = derive_key(
             self,
             SIGNATURE_POLICY,

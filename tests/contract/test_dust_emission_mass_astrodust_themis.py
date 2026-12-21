@@ -325,3 +325,19 @@ def test_log_dust_mass_float32_value_and_gradient():
         grad = jax.grad(mass_at)(jnp.array(1.0))
     assert jnp.isfinite(val) and float(val) != 0.0
     assert jnp.isfinite(grad) and float(grad) != 0.0
+
+
+def test_themis_md_over_mh_is_keyed_in_the_compile_signature(synthetic_ssp_wide):
+    """The two dust-to-H ratios publish different masses, so they are two programs (#4243)."""
+    jones = _themis(synthetic_ssp_wide, md_over_mh="jones2017")
+    hd23 = _themis(synthetic_ssp_wide, md_over_mh="hensley_draine2023")
+    assert jones.compile_signature() != hd23.compile_signature()
+    assert _themis(synthetic_ssp_wide).compile_signature() == jones.compile_signature()
+
+
+def test_md_over_mh_stays_out_of_a_non_themis_signature(synthetic_ssp_wide):
+    """Only a THEMIS model keys the ratio in the signature tail (#4243)."""
+    tail = _astrodust(synthetic_ssp_wide).compile_signature()[-1]
+    assert not [entry for entry in tail if entry[0] == "dust_ir_md_over_mh"]
+    themis_tail = _themis(synthetic_ssp_wide).compile_signature()[-1]
+    assert ("dust_ir_md_over_mh", "jones2017") in themis_tail
