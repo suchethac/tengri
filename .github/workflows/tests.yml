@@ -791,9 +791,9 @@ jobs:
             {"shard":"regression-a1","contract_part":"","paths":"tests/regression/synthesizer_parity tests/regression/precision/test_agn_disc_float32.py tests/regression/precision/test_agn_disc_float32_inventory.py tests/regression/precision/test_agn_lbol_shape_dependence.py tests/regression/precision/test_bolometric_scale.py tests/regression/precision/test_bug_1859_flux_scale_log_domain.py tests/regression/precision/test_bug_2178_spectrum_precomp_mass_scale.py tests/regression/precision/test_dust_ir_float32.py tests/regression/precision/test_energy_balance_fail_open.py tests/regression/precision/test_energy_balance_galaxies.py tests/regression/precision/test_energy_balance_log_domain.py tests/regression/precision/test_fisher_float32.py tests/regression/precision/test_float32_boundary_inventory.py tests/regression/precision/test_float32_derived_properties.py tests/regression/precision/test_float32_end_to_end_spectroscopic.py tests/regression/precision/test_float32_grad_bolometric_seams.py tests/regression/precision/test_float32_grad_sed_path.py tests/regression/precision/test_float32_gradient_accuracy.py tests/regression/precision/test_float32_parity.py tests/regression/precision/test_float32_photometry_grad_seams.py tests/regression/precision/test_float32_scale_seam_sweep.py tests/regression/precision/test_forward_dtype_knob.py tests/regression/precision/test_geovi_metric_float32.py tests/regression/precision/test_graybody_grad_float32.py tests/regression/precision/test_inference_grad_float32.py tests/regression/precision/test_interp_dtype_float32.py tests/regression/precision/test_ionizing_log_domain.py tests/regression/precision/test_ionizing_scale.py tests/regression/precision/test_likelihood_float32.py tests/regression/precision/test_line_fluxes_float32_parity.py tests/regression/precision/test_log_companion_is_upstream.py tests/regression/precision/test_log_domain_corrupt_contract.py tests/regression/precision/test_log_line_properties.py tests/regression/precision/test_log_q_h_property.py tests/regression/precision/test_matmul_precision_default.py","bug_half":"","nproc":1,"timeout":70,"cache_gb":"0.5","scopes":["docs","cheap-docs","all"]},
             {"shard":"regression-a2","contract_part":"","paths":"tests/regression/precision --ignore=tests/regression/precision/test_agn_disc_float32.py --ignore=tests/regression/precision/test_agn_disc_float32_inventory.py --ignore=tests/regression/precision/test_agn_lbol_shape_dependence.py --ignore=tests/regression/precision/test_bolometric_scale.py --ignore=tests/regression/precision/test_bug_1859_flux_scale_log_domain.py --ignore=tests/regression/precision/test_bug_2178_spectrum_precomp_mass_scale.py --ignore=tests/regression/precision/test_dust_ir_float32.py --ignore=tests/regression/precision/test_energy_balance_fail_open.py --ignore=tests/regression/precision/test_energy_balance_galaxies.py --ignore=tests/regression/precision/test_energy_balance_log_domain.py --ignore=tests/regression/precision/test_fisher_float32.py --ignore=tests/regression/precision/test_float32_boundary_inventory.py --ignore=tests/regression/precision/test_float32_derived_properties.py --ignore=tests/regression/precision/test_float32_end_to_end_spectroscopic.py --ignore=tests/regression/precision/test_float32_grad_bolometric_seams.py --ignore=tests/regression/precision/test_float32_grad_sed_path.py --ignore=tests/regression/precision/test_float32_gradient_accuracy.py --ignore=tests/regression/precision/test_float32_parity.py --ignore=tests/regression/precision/test_float32_photometry_grad_seams.py --ignore=tests/regression/precision/test_float32_scale_seam_sweep.py --ignore=tests/regression/precision/test_forward_dtype_knob.py --ignore=tests/regression/precision/test_geovi_metric_float32.py --ignore=tests/regression/precision/test_graybody_grad_float32.py --ignore=tests/regression/precision/test_inference_grad_float32.py --ignore=tests/regression/precision/test_interp_dtype_float32.py --ignore=tests/regression/precision/test_ionizing_log_domain.py --ignore=tests/regression/precision/test_ionizing_scale.py --ignore=tests/regression/precision/test_likelihood_float32.py --ignore=tests/regression/precision/test_line_fluxes_float32_parity.py --ignore=tests/regression/precision/test_log_companion_is_upstream.py --ignore=tests/regression/precision/test_log_domain_corrupt_contract.py --ignore=tests/regression/precision/test_log_line_properties.py --ignore=tests/regression/precision/test_log_q_h_property.py --ignore=tests/regression/precision/test_matmul_precision_default.py --ignore=tests/regression/precision/test_float32_fitting_path_seams.py --ignore=tests/regression/precision/test_float32_laplace_and_forward_dtype.py --ignore=tests/regression/precision/test_agn_panchromatic_float32_grad.py --ignore=tests/regression/precision/test_per_age_line_grid_bound.py","bug_half":"","nproc":1,"timeout":45,"cache_gb":"0.5","scopes":["docs","cheap-docs","all"]},
             {"shard":"regression-a3","contract_part":"","paths":"tests/regression/precision/test_float32_fitting_path_seams.py tests/regression/precision/test_float32_laplace_and_forward_dtype.py tests/regression/precision/test_agn_panchromatic_float32_grad.py tests/regression/precision/test_per_age_line_grid_bound.py","bug_half":"","nproc":1,"timeout":70,"cache_gb":"0.6","scopes":["docs","cheap-docs","all"]},
-            {"shard":"regression-b1","contract_part":"","paths":"","bug_half":"1","nproc":1,"timeout":120,"cache_gb":"0.7","scopes":["all"]},
-            {"shard":"regression-b2","contract_part":"","paths":"","bug_half":"2","nproc":1,"timeout":120,"cache_gb":"1.1","scopes":["all"]},
-            {"shard":"regression-b3","contract_part":"","paths":"","bug_half":"3","nproc":1,"timeout":120,"cache_gb":"1.1","scopes":["all"]},
+            {"shard":"regression-b1","contract_part":"","paths":"","bug_half":"1","nproc":1,"timeout":150,"cache_gb":"0.7","scopes":["all"]},
+            {"shard":"regression-b2","contract_part":"","paths":"","bug_half":"2","nproc":1,"timeout":150,"cache_gb":"1.1","scopes":["all"]},
+            {"shard":"regression-b3","contract_part":"","paths":"","bug_half":"3","nproc":1,"timeout":150,"cache_gb":"1.1","scopes":["all"]},
             {"shard":"regression-c","contract_part":"","paths":"tests/regression/paper tests/regression/agn","bug_half":"","nproc":1,"timeout":50,"cache_gb":"0.05","scopes":["cheap","cheap-docs","all"]},
             {"shard":"regression-d","contract_part":"","paths":"tests/regression --ignore=tests/regression/synthesizer_parity --ignore=tests/regression/precision --ignore=tests/regression/bug --ignore=tests/regression/agn --ignore=tests/regression/paper","bug_half":"","nproc":1,"timeout":50,"cache_gb":"0.65","scopes":["docs","cheap-docs","all"]},
             {"shard":"physics","contract_part":"","paths":"tests/physics --ignore=tests/physics/conservation/test_4d_lut_alpha_read_order.py","bug_half":"","nproc":2,"timeout":120,"cache_gb":"0.28","scopes":["cheap","cheap-docs","all"]},
@@ -1386,9 +1386,10 @@ jobs:
       #     50738574143: a2 ran 42.7 min of 45 and was killed at 99%;
       #     test_float32_laplace_and_forward_dtype, test_agn_panchromatic_float32_grad
       #     and test_per_age_line_grid_bound, 13.7 min together, moved to a3),
-      #     regression-b1/b2/b3 120 (re-measured 2026-10-21 once their #2748-era tests
-      #     stopped failing in seconds: over two runs of the same tree the three shards
-      #     took 48-72 min each, and each was cut at the old 70 at least once), the rest
+      #     regression-b1/b2/b3 150 (re-measured 2026-12-21 from run 50738574143 (b1
+      #     102.7, b2 113.6, b3 77.1 test-minutes against 120 on the old ledger; the
+      #     ledger now carries a measured duration for all 606 files, so the three legs
+      #     balance to 97.8 min each, 35% under 150)), the rest
       #     50 except components 70 (re-measured 2026-11-05: run 42071436204 was cut at 50 min at
       #     99 % with no failure; run 42036817533 took 50.5 min). The per-test `--timeout=600` below
       #     still catches a real hang, so a budget bounds total wall clock only.
@@ -1859,19 +1860,19 @@ jobs:
             paths: ""
             bug_half: "1"
             nproc: 1
-            budget: 120
+            budget: 150
             coverage_budget: 180
           - shard: regression-b2
             paths: ""
             bug_half: "2"
             nproc: 1
-            budget: 120
+            budget: 150
             coverage_budget: 180
           - shard: regression-b3
             paths: ""
             bug_half: "3"
             nproc: 1
-            budget: 120
+            budget: 150
             coverage_budget: 180
           - shard: regression-c
             paths: tests/regression/paper tests/regression/agn

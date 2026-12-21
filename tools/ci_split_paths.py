@@ -35,6 +35,12 @@ TENGRI_DISABLE_JAX_CACHE=1:
 
 then sum the setup+call+teardown lines per file and write them rounded to 0.1 s
 with sorted keys (a per-file sum of the three phases).
+The current ledger (2026-12-21) is the per-file wall time read from the timestamps
+of the verbose `[gw0] PASSED` lines of CI run 50738574143, jobs 156596707893
+(regression-b1), 156596707958 (regression-b2) and 156596708238 (regression-b3),
+covering 604 of the 606 files; test_bug_3618_vi_no_retrace.py and
+test_issue_3526_per_age_default_is_sfh_aware.py ran in none of the three logs and
+carry 1.0 s.
 
 The ledger for tests/inference is tools/ci_inference_durations.json, the
 wall-clock seconds of each file run alone under the slow-tier selection

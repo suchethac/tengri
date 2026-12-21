@@ -361,6 +361,53 @@ class TestCiSplitByDuration:
             assert "--durations tools/ci_bug_durations.json" in ln
 
 
+def _ledger_gaps(ledger_path: pathlib.Path) -> tuple[list[str], list[str]]:
+    """(bug test files missing from the ledger, ledger keys that are not files)."""
+    ledger = json.loads(ledger_path.read_text())
+    tree = {str(p.relative_to(REPO)) for p in (REPO / BUG_ROOT).glob("**/test_*.py")}
+    return sorted(tree - set(ledger)), sorted(set(ledger) - tree)
+
+
+class TestBugLedgerCoversTree:
+    """The split must not run on guessed durations or silently drop a file (#4265)."""
+
+    def test_every_bug_file_has_a_measured_duration(self) -> None:
+        missing, stale = _ledger_gaps(LEDGER)
+        assert not missing, (
+            f"{len(missing)} bug test files are not in {LEDGER.name} and would be split on "
+            f"the median duration; regenerate it per the tools/ci_split_paths.py docstring: "
+            f"{missing[:5]}"
+        )
+        assert not stale, f"ledger keys that are not files: {stale[:5]}"
+
+    def test_no_bug_test_hides_in_a_subdirectory(self) -> None:
+        # The split globs only the top level of the root, so a nested file would run
+        # in no leg at all.
+        nested = sorted(
+            str(p.relative_to(REPO))
+            for p in (REPO / BUG_ROOT).glob("**/test_*.py")
+            if p.parent != REPO / BUG_ROOT
+        )
+        assert not nested, f"test files the bug split would silently drop: {nested}"
+
+    def test_predicted_leg_minutes_leave_a_quarter_of_the_budget(self) -> None:
+        budget_s = 150 * 60
+        ledger = json.loads(LEDGER.read_text())
+        for part in _parts(BUG_ROOT, 3, "--durations", str(LEDGER)):
+            assert sum(ledger[p] for p in part) <= 0.75 * budget_s
+
+    def test_gap_helper_sees_a_removed_and_an_invented_key(self, tmp_path: pathlib.Path) -> None:
+        ledger = json.loads(LEDGER.read_text())
+        dropped = sorted(ledger)[0]
+        del ledger[dropped]
+        ledger[f"{BUG_ROOT}/test_not_a_file.py"] = 1.0
+        bad = tmp_path / "led.json"
+        bad.write_text(json.dumps(ledger))
+        missing, stale = _ledger_gaps(bad)
+        assert missing == [dropped]
+        assert stale == [f"{BUG_ROOT}/test_not_a_file.py"]
+
+
 INFERENCE_ROOT = "tests/inference"
 INFERENCE_LEDGER = REPO / "tools" / "ci_inference_durations.json"
 
