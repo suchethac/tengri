@@ -129,3 +129,30 @@ def test_predict_emission_lines_falls_back_to_log10_attenuated(ssp_data_fsps):
     assert jnp.all(jnp.isfinite(result.all_lums))
     assert jnp.allclose(result.all_log_lums, jnp.log10(result.all_lums), rtol=0, atol=1e-12)
     assert jnp.any(jnp.abs(result.all_log_lums - intrinsic_log) > 1e-3)
+
+
+def test_state_to_emission_lines_log10_fallback(ssp_data_fsps):
+    """A state with ``line_lums`` but no ``log_line_lums`` still gives a full log catalog."""
+    model = _dust_off_model(ssp_data_fsps)
+    state = model.predict_state(model.spec.sample(jax.random.PRNGKey(0)))
+    kept = {k: v for k, v in state.derived.items() if k != "log_line_lums"}
+    lines = state_to_emission_lines(state.with_(derived=kept))
+
+    assert lines.all_lums.size > 0
+    assert lines.all_log_lums.shape == lines.all_lums.shape
+    log_halpha = float(lines.get_log(_HALPHA_AA))
+    assert log_halpha == pytest.approx(float(jnp.log10(lines.get(_HALPHA_AA))), abs=1e-12)
+
+
+def test_get_log_without_a_log_catalog_reads_the_linear_one():
+    """``EmissionLines`` built without ``all_log_lums`` answers ``get_log`` from ``all_lums``."""
+    headline = {
+        k: jnp.nan
+        for k in prediction_module.EmissionLines._fields
+        if k not in ("all_waves", "all_lums", "all_log_lums")
+    }
+    lines = prediction_module.EmissionLines(
+        all_waves=jnp.array([4862.7, _HALPHA_AA]), all_lums=jnp.array([1.0e40, 1.0e41]), **headline
+    )
+    assert float(lines.get_log(_HALPHA_AA)) == pytest.approx(41.0, abs=1e-12)
+    assert jnp.isnan(lines.get_log(9000.0))

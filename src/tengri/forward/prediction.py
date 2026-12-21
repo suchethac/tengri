@@ -454,8 +454,8 @@ class EmissionLines(NamedTuple):
             no line is within ``tol_aa``. Returns ``nan`` if the active backend
             did not publish a discrete catalog.
         """
-        if self.all_waves.size == 0:
-            return jnp.asarray(jnp.nan)
+        if self.all_log_lums.size == 0:
+            return jnp.log10(self.get(wavelength, tol_aa))
         from tengri.observation.eline_marginalization import _match_to_catalog
 
         idx, matched, _ = _match_to_catalog(wavelength, self.all_waves, tol_aa)

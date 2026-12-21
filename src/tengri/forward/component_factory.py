@@ -1607,7 +1607,8 @@ def state_to_emission_lines(state: Any):
 
     line_waves = jnp.asarray(derived["line_waves"])
     line_lums = jnp.asarray(derived["line_lums"])
-    log_lums = jnp.asarray(derived.get("log_line_lums", jnp.array([])))
+    log_lums = derived.get("log_line_lums")
+    log_lums = jnp.log10(line_lums) if log_lums is None else jnp.asarray(log_lums)
 
     return EmissionLines(
         lya=extract_line_luminosity(line_waves, line_lums, KEY_LINES["lya"]),
