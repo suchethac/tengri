@@ -73,7 +73,10 @@ import numpy as np
 
 from tengri._cache_keys import baked, frozen_dataclass_key
 from tengri._deprecated import UNSET, resolve_renamed_flag
-from tengri.components.stellar.component import SFHBeyondOldestTemplateWarning
+from tengri.components.stellar.component import (
+    SFHBeyondOldestTemplateWarning,
+    StellarSEDComponentConfig,
+)
 from tengri.components.stellar.sfh.registry import compute_field_gp, resolve_sfh
 from tengri.components.stellar.sps.dsps_wrapper import csp_age_dt, with_flux
 from tengri.config.exceptions import (
@@ -6669,6 +6672,20 @@ class SEDModel(_ModelRuntime):
         ):
             return self._dl_cm_fixed
         return luminosity_distance(z, cosmo=self.cosmology)
+
+    def _check_chain_cosmology(self, chain) -> None:
+        """The stellar component's cosmology must be the model's, never set on its own."""
+        for component in chain:
+            config = getattr(component, "config", None)
+            if not isinstance(config, StellarSEDComponentConfig):
+                continue
+            used = PLANCK18 if config.cosmology is None else config.cosmology
+            if used != self.cosmology:
+                raise ValueError(
+                    "the stellar component carries a different cosmology than the model that "
+                    "owns it; the stellar cosmology is derived from the model's (the spec's) at "
+                    "build and must not be set independently."
+                )
 
     def _dl_cm_kw(self, params) -> dict:
         """``{"dl_cm": d_L}`` when this model's cosmology is not Planck18, else ``{}``.
@@ -13768,6 +13785,7 @@ class SEDModel(_ModelRuntime):
             shock_abundance=getattr(self, "_shock_abundance", "solar"),
             shock_component=getattr(self, "_shock_component", "combined"),
         )
+        self._check_chain_cosmology(chain)
         return chain
 
     def _build_component_chain(self):

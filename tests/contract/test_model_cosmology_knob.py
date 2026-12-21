@@ -160,3 +160,25 @@ def test_the_translate_timing_route_uses_the_specs_cosmology(ssp):
     np.testing.assert_allclose(
         internal[gyr_internal] / scale, 0.5 * float(age_at_z(0.3, cosmo=OTHER)), rtol=1e-6
     )
+
+
+def test_the_stellar_cosmology_is_derived_from_the_models_never_independent(ssp):
+    from tengri.components.stellar.component import StellarSEDComponentConfig
+
+    def stellar_config(model):
+        return next(
+            c.config for c in model._build_component_chain()
+            if isinstance(getattr(c, "config", None), StellarSEDComponentConfig)
+        )  # fmt: skip
+
+    model = _dpl(ssp, cosmology=OTHER)
+    assert stellar_config(model).cosmology == OTHER
+    assert model.spec.cosmology == OTHER and model.cosmology == OTHER
+    # The default model's stellar config carries None (Planck18), which keeps its cache key.
+    assert stellar_config(_dpl(ssp)).cosmology is None
+    # A chain whose stellar component was built with another cosmology is refused.
+    from tengri.forward.component_factory import build_components
+
+    bad = build_components(ssp_data=ssp, cosmology=PLANCK18 if model.cosmology is OTHER else OTHER)
+    with pytest.raises(ValueError, match="derived from the model's"):
+        model._check_chain_cosmology(bad)
