@@ -61,16 +61,23 @@ The fix is shared helpers rather than three separate arguments:
    there, but it must not lose the light.
 
 All three placement modes now route through the same rendering.
+
+The placement contract changed again (#3694): a cell's Gaussian share is now split between the
+cell's node and one neighbor so the split conserves the share's first moment in :math:`\nu`, which
+makes the rendered line's :math:`\nu` centroid exact on any grid; an off-node sub-pixel line
+therefore lights the two bracketing pixels instead of one.
 """
 
 from __future__ import annotations
 
+import jax.numpy as jnp
 import numpy as np
 import pytest
 
 pytestmark = pytest.mark.regression_bug
 
 _C_CGS = 2.99792458e10
+_C_AA_HZ = 2.99792458e18  # Angstrom Hz, for the nu centroid check
 
 # A grid with the MILES pathology in miniature: a dense optical window bracketed
 # by coarse wings, so lines fall on both sides of the resolution cliff.
@@ -162,23 +169,54 @@ def test_width_still_changes_the_profile_shape():
     assert int(np.sum(wide > wide.max() / 2)) > 3 * int(np.sum(narrow > narrow.max() / 2))
 
 
-def test_a_sub_pixel_line_occupies_one_pixel_not_two():
-    """sigma_v -> 0 must still render the NARROWEST line the grid can hold.
+def test_a_sub_pixel_line_occupies_only_the_pixels_bracketing_it():
+    """sigma_v -> 0 renders the narrowest line the grid can hold, without doubling its support.
 
     The width floor is what decides this. Flooring at the full local spacing
-    doubles the support and lights two pixels per line, which is a real behavior
-    regression even though flux is still conserved --
-    ``tests/components/nebular/test_shock_emission.py`` asserts one pixel per
-    line and caught exactly that.
+    doubles the support and lights two pixels per line where one is right.
+    Under the #3694 placement the split is a moment-conserving deposit on the two
+    bracketing nodes: a line exactly on a node still lights exactly one pixel, an
+    off-node line lights at most the two pixels that bracket it -- never more.
     """
-    from tengri.components.nebular._shared import render_nebular_lines
+    from tengri.components.nebular._shared import (
+        _nu_quadrature_weights,
+        render_nebular_lines,
+    )
 
-    grid = np.linspace(3000.0, 8000.0, 5000)  # uniform, ~1.0 A
-    lines = np.array([4000.0, 5000.5, 6123.7])
+    grid = np.linspace(3000.0, 8000.0, 5000)  # uniform, spacing 5000/4999 ~ 1.0 A
+    on_node = np.array([grid[1000], grid[2500], grid[4000]])  # lines exactly on nodes
+    off_node = np.array([on_node[0] + 0.5, on_node[1] + 0.2, on_node[2] - 0.3])
     lums = np.array([1.0e40, 2.0e40, 3.0e40])
-    sed = np.asarray(render_nebular_lines(lines, lums, grid, 0.0))
-    assert int(np.sum(sed > 0)) <= lines.shape[0]
-    assert _integral_dnu(sed, grid) == pytest.approx(lums.sum(), rel=1e-6)
+
+    # (i) a line exactly ON a node lights exactly one pixel
+    for lam in on_node:
+        sed = np.asarray(render_nebular_lines(np.array([lam]), np.array([1.0e40]), grid, 0.0))
+        assert int(np.sum(sed > 0)) == 1, lam
+
+    # (ii) an off-node line lights at most the two bracketing pixels, never more
+    for lam in off_node:
+        sed = np.asarray(render_nebular_lines(np.array([lam]), np.array([1.0e40]), grid, 0.0))
+        lit = int(np.sum(sed > 0))
+        assert 1 <= lit <= 2, (lam, lit)
+        assert np.all(np.abs(grid[sed > 0] - lam) < 2.0), (lam, grid[sed > 0])
+
+    sed = np.asarray(
+        render_nebular_lines(
+            np.concatenate([on_node, off_node]), np.concatenate([lums, lums]), grid, 0.0
+        )
+    )
+    assert int(np.sum(sed > 0)) <= 6  # 3 on-node + 3 off-node, each within its bracket
+
+    # (iii) flux conserved to rel 1e-6
+    assert _integral_dnu(sed, grid) == pytest.approx(2.0 * lums.sum(), rel=1e-6)
+
+    # (iv) the nu centroid is exact: a width-floor line centered at lam_line sits at
+    # (C/lam_line) * exp(s^2 / 2) in nu with s = sigma/c, i.e. at (C/lam_line) for sigma = 0.
+    cell_nu = np.asarray(_nu_quadrature_weights(jnp.asarray(grid)))
+    for lam in np.concatenate([on_node, off_node]):
+        sed = np.asarray(render_nebular_lines(np.array([lam]), np.array([1.0e40]), grid, 0.0))
+        centroid = float(np.sum(sed * cell_nu * (_C_AA_HZ / grid)) / np.sum(sed * cell_nu))
+        assert centroid == pytest.approx(_C_AA_HZ / lam, rel=1e-8), lam
 
 
 def test_a_line_exactly_between_two_nodes_is_not_lost():

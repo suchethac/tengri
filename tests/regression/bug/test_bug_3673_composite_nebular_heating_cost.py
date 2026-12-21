@@ -64,7 +64,10 @@ def test_heating_line_cells_reproduce_the_renderer(model):
     rendered = jax.vmap(lambda e: render_nebular_lines(waves, e, wave, kinematics))(basis)
     fixed = jax.vmap(lambda e: render_nebular_lines(waves, e, wave, _fixed_cells=cells))(basis)
     assert np.all(np.asarray(rendered).sum(axis=1) > 0)
-    np.testing.assert_array_equal(fixed, rendered)
+    # #3694: the two-node deposit weights cancel by nu/dnu ~ 1e3, so the eager sparse geometry and
+    # the jitted renderer differ in the last bits (9.4e-11 relative worst, only in tails below
+    # 1e-14 of the line): equal to rtol 1e-9, not bit for bit.
+    np.testing.assert_allclose(fixed, rendered, rtol=1e-9, atol=1e-30)
 
 
 def test_composite_heating_value_and_gradient_cost(model):

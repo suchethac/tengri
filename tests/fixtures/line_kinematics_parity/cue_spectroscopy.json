@@ -1,4 +1,4 @@
 {
- "environment": "darwin-arm64-jax0.11.1",
+ "environment": "linux-x86_64-jax0.12.1",
  "free_params": []
 }
