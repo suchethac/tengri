@@ -7827,6 +7827,12 @@ class SEDModel(_ModelRuntime):
         grid = getattr(self, "_nebular_grid_table", None)
         if grid is not None and grid.per_age_rank is not None:
             tail = (*tail, ("per_age_rank", int(grid.per_age_rank)))
+        # The dust-to-H ratio reaches only an emission component that reads it (THEMIS); key it
+        # only then, so every other model keeps its signature (#4243).
+        if self._dust_emission_reads_md_over_mh():
+            tail = (*tail, ("dust_ir_md_over_mh", self._dust_ir_md_over_mh))
+        if getattr(self, "_uses_molecular", False):
+            tail = (*tail, ("uses_molecular", True))
         signature = derive_key(
             self,
             SIGNATURE_POLICY,
@@ -7835,6 +7841,12 @@ class SEDModel(_ModelRuntime):
         )
         self._signature_memo = signature
         return signature
+
+    def _dust_emission_reads_md_over_mh(self) -> bool:
+        """Whether the dust-emission component reads the dust-to-H ratio (THEMIS)."""
+        from tengri.components.dust.emission.templates.themis import MD_OVER_MH_MODELS
+
+        return getattr(self, "_dust_emission_model", None) in MD_OVER_MH_MODELS
 
     def _invalidate_signature(self) -> None:
         """Clear the memoized :meth:`compile_signature`.

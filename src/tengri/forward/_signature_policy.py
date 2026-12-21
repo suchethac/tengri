@@ -144,7 +144,10 @@ SIGNATURE_POLICY: KeyPolicy = {
     ),
     "_dust_ir_diffuse_screen": content("diffuse-screen pass changes the emitted IR SED"),
     "_dust_ir_cmb": content("CMB heating/contrast changes the emitted IR SED"),
-    "_dust_ir_md_over_mh": content("THEMIS dust-to-H ratio changes the published dust mass"),
+    "_dust_ir_md_over_mh": exclude(
+        "keyed in compile_signature's tail only when the dust emission reads it (THEMIS), so a "
+        "model without THEMIS keeps its signature and its persisted compile cache (#4243)"
+    ),
     "_astrodust_spinning_dust": content("astrodust AME enable flag changes the emitted SED"),
     "_astrodust_f_cnm": content("astrodust cold-neutral-medium filling fraction"),
     "_wg00_dust_curve": content("WG00 dust curve selector (dust_type=3 only)"),
@@ -224,7 +227,10 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_shock_model": content("shock grid library changes the emitted SED"),
     "_shock_abundance": content("shock abundance set changes the emitted SED"),
     "_shock_component": content("shock component selector changes the emitted SED"),
-    "_uses_molecular": content("whether the molecular H2 component is attached"),
+    "_uses_molecular": exclude(
+        "keyed in compile_signature's tail only when True, so a model without the molecular "
+        "component keeps its signature (#4243, the rule of #4118's dust-to-H ratio)"
+    ),
     # ── Instrument / spectroscopy-adjacent scalars ─────────────────────
     "_sigma_lib_kms": content("SSP library velocity dispersion affects LSF deconvolution"),
     "_lsf_resolution": content("spectral resolution affects LSF convolution"),
