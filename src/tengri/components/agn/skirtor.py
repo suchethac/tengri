@@ -1370,7 +1370,8 @@ def skirtor_disc_dust_ratio(
     # A trapezoid normalization here left ``loglog(shape_n)`` 0.39 % off unity, so R at
     # i = 0 read 4.40727 against R_faceon 4.42464 (#2319, #2322).
     shape_n = disc_n / jnp.maximum(
-        loglog_integral(wave_grid, disc_n), representable_denominator(1e-30)
+        loglog_integral(wave_grid, disc_n, nonpositive="trapezoid"),
+        representable_denominator(1e-30),
     )
     disk_analytic = shape_n * int_disk0
     # CIGALE nan_to_num: continue the inclination ratio smoothly where the
@@ -1398,7 +1399,8 @@ def skirtor_disc_dust_ratio(
     sk_disk_reddened = disk_analytic * incl_n * ext_n
 
     int_dust = jnp.maximum(loglog_integral(wave_grid, dust_i_n), 1e-30)
-    R = loglog_integral(wave_grid, sk_disk_reddened) / int_dust
+    # pcigale's rule on the truncated disc nodes (zeros): R keeps the trapezoid there.
+    R = loglog_integral(wave_grid, sk_disk_reddened, nonpositive="trapezoid") / int_dust
     # ``R_faceon`` = ∫AGN1.disk(face-on, UN-reddened) / ∫dust, the ratio the
     # polar ``l_ext`` proxy needs (CIGALE l_ext = geom·∫AGN1.disk·(1-ext_fac)),
     # distinct from ``R`` (the reddened, inclination-weighted *observed* disc

@@ -154,3 +154,15 @@ def test_native_bolometric_np_matches_jax_on_nenkova_tau30():
     got = float(native_bolometric_nu(jnp.asarray(lnu), jnp.asarray(wave)))
     want = float(native_bolometric_nu_np(lnu, wave))
     assert abs(got - want) <= 1e-12 * abs(want), f"JAX {got} vs NumPy {want}"
+
+
+def test_trapezoid_option_keeps_pcigales_rule_on_non_positive_segments():
+    """``nonpositive="trapezoid"`` is the old rule (the SKIRTOR polar reference ``R`` keeps it)."""
+    x, y = _template_zero_first()
+    old = _old_loglog_integral(x, y)
+    kept = float(loglog_integral(jnp.asarray(x), jnp.asarray(y), nonpositive="trapezoid"))
+    assert kept == pytest.approx(old, rel=1e-12)
+    exact = float(loglog_integral(jnp.asarray(x), jnp.asarray(y)))
+    assert abs(exact - old) / old > 1e-4
+    with pytest.raises(ValueError, match="nonpositive"):
+        loglog_integral(jnp.asarray(x), jnp.asarray(y), nonpositive="chord")

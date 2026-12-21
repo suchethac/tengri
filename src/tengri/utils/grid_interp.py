@@ -2496,7 +2496,9 @@ def resample_template(
 _LOGLOG_SERIES_U = 0.05
 
 
-def loglog_integral(x: jnp.ndarray, y: jnp.ndarray, *, weight_power: float = 0.0) -> jnp.ndarray:
+def loglog_integral(
+    x: jnp.ndarray, y: jnp.ndarray, *, weight_power: float = 0.0, nonpositive: str = "interpolant"
+) -> jnp.ndarray:
     """Integrate ``y`` over ``x`` treating each segment as a power law.
 
     The integral of the interpolant :func:`resample_template` builds, so a
@@ -2537,6 +2539,12 @@ def loglog_integral(x: jnp.ndarray, y: jnp.ndarray, *, weight_power: float = 0.0
         the interpolated quantity). A weighted integrand such as
         :math:`L_\nu c / \\lambda^2` is passed as ``y = L_\\nu c / x^2`` with
         ``weight_power = -2.0`` without changing ``y``.
+
+    nonpositive : {"interpolant", "trapezoid"}, optional
+        How a segment with a non-positive endpoint is integrated. ``"interpolant"`` (default)
+        is the exact integral of what :func:`resample_template` builds there. ``"trapezoid"``
+        is the trapezoid in ``x`` of ``y``, the rule pcigale uses on its native grids; a path
+        that reproduces pcigale (the SKIRTOR polar reference ``R``) keeps it.
 
     Returns
     -------
@@ -2618,6 +2626,10 @@ def loglog_integral(x: jnp.ndarray, y: jnp.ndarray, *, weight_power: float = 0.0
     m = (F1_safe - F0_safe) / a_safe
     fallback = jnp.power(x0, q) * (F0_safe * E0 + m * E1)
 
+    if nonpositive == "trapezoid":
+        fallback = 0.5 * (y0 + y1) * (x1 - x0)
+    elif nonpositive != "interpolant":
+        raise ValueError(f"nonpositive must be 'interpolant' or 'trapezoid', got {nonpositive!r}.")
     return jnp.sum(jnp.where(positive, power_law, fallback))
 
 
