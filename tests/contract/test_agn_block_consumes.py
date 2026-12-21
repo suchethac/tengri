@@ -37,6 +37,7 @@ from tengri.components.agn.blocks._consumes import (
     AGN_SHARED_PARAMS,
     ALL_AGN_PARAMS,
     agn_active_param_set,
+    monolithic_agn_declared_params,
 )
 from tengri.components.agn.polar_dust import type1_weight
 
@@ -204,7 +205,9 @@ def test_unknown_block_falls_back_to_full_superset():
     cfg = {"agn_model": "composable", "agn_torus_block": "definitely_unregistered_torus_type"}
     assert agn_active_param_set(cfg) == ALL_AGN_PARAMS
     # Unknown monolithic model likewise.
-    assert agn_active_param_set({"agn_model": "grahsp"}) == ALL_AGN_PARAMS
+    assert agn_active_param_set({"agn_model": "grahsp"}) == monolithic_agn_declared_params(
+        "grahsp"
+    )
 
 
 def test_cat3d_wind_family_top_level_wildcard_frees_exact_consumed_set():
