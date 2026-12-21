@@ -1003,6 +1003,7 @@ def build_components(
                     igm_model=igm_model if use_igm else "none",
                     igm_patchy=igm_patchy,
                     use_dla=use_dla,
+                    cosmology=cosmology,
                 ),
             )
         )

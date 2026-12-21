@@ -102,6 +102,15 @@ class IGMSEDComponentConfig(SEDComponentConfig):
     igm_model: str = "inoue"
     igm_patchy: bool = False
     use_dla: bool = False
+    #: Cosmology of the patchy damping wing's H(z); None is Planck18 (U3).
+    cosmology: Any = None
+
+    def cache_key(self) -> tuple:
+        """The inherited key, without ``cosmology`` when it is Planck18 (None)."""
+        qualname, items = super().cache_key()
+        if self.cosmology is None:
+            items = tuple(item for item in items if item[0] != "cosmology")
+        return qualname, items
 
 
 @dataclass(frozen=True)
@@ -846,6 +855,7 @@ def _igm_kwargs(component: IGMSEDComponent, params: Mapping[str, jnp.ndarray]) -
         "dla_log_n_hi": params.get("dla_log_n_hi", DEFAULT_DLA_LOG_N_HI),
         "dla_temp": params.get("dla_temp", DEFAULT_DLA_TEMP),
         "dla_b_turb": params.get("dla_b_turb", DEFAULT_DLA_B_TURB),
+        "cosmo": component.config.cosmology,
     }
 
 

@@ -182,3 +182,31 @@ def test_the_stellar_cosmology_is_derived_from_the_models_never_independent(ssp)
     bad = build_components(ssp_data=ssp, cosmology=PLANCK18 if model.cosmology is OTHER else OTHER)
     with pytest.raises(ValueError, match="derived from the model's"):
         model._check_chain_cosmology(bad)
+
+
+# ── slice 2b: IGM damping wing, simulate, measure ──────────────────────────────────────────
+
+
+def test_the_patchy_igm_damping_wing_uses_the_cosmology_it_is_given():
+    import jax.numpy as jnp
+
+    from tengri.components.igm.igm import igm_absorption
+
+    wave = jnp.linspace(8000.0, 12000.0, 40)
+    kw = dict(igm_x_HI=0.5, igm_bubble_mpc=1.0, igm_patchy=True, igm_model="inoue")
+    default = igm_absorption(wave, 7.0, **kw)
+    np.testing.assert_array_equal(default, igm_absorption(wave, 7.0, cosmo=PLANCK18, **kw))
+    other = igm_absorption(wave, 7.0, cosmo=OTHER, **kw)
+    assert not np.allclose(np.asarray(default), np.asarray(other), rtol=1e-6, atol=0.0)
+
+
+def test_simulate_and_measure_take_the_models_distance(ssp):
+    from tengri.cosmology import luminosity_distance
+    from tengri.measure import line_flux
+
+    model = _build(ssp, cosmology=OTHER)
+    assert model._dl_cm_kw({"redshift": 0.3})["dl_cm"] == pytest.approx(
+        float(luminosity_distance(0.3, cosmo=OTHER)), rel=1e-12
+    )
+    assert _build(ssp)._dl_cm_kw({"redshift": 0.3}) == {}
+    assert callable(line_flux)

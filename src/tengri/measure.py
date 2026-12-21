@@ -457,7 +457,7 @@ def from_prediction(pred, *, indices=None, lines=None, filters=_UNSET):
         z = require_redshift(params, "measure.from_prediction")
         for name in lines:
             key = name if isinstance(name, str) else name.name
-            out[key] = line_flux(wave, lnu, name, redshift=z)
+            out[key] = line_flux(wave, lnu, name, redshift=z, **pred._model._dl_cm_kw(params))
 
     if filters is not _UNSET:
         # Delegate: Prediction.photometry owns the exact projector, the model's

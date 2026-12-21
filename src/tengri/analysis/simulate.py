@@ -103,6 +103,7 @@ def sed_from_sfh(
     t_obs_gyr: float | None = None,
     redshift: float | None = None,
     on_out_of_grid: str = "raise",
+    cosmo=None,
     **dust_kwargs,
 ):
     """Compute rest-frame SED from a tabulated star formation history.
@@ -178,7 +179,11 @@ def sed_from_sfh(
     """
     t_gyr = jnp.asarray(t_gyr)
     sfr = jnp.asarray(sfr)
-    t_obs = age_at_z(0.0 if redshift is None else redshift) if t_obs_gyr is None else t_obs_gyr
+    t_obs = (
+        age_at_z(0.0 if redshift is None else redshift, cosmo=cosmo)
+        if t_obs_gyr is None
+        else t_obs_gyr
+    )
 
     _check_metallicity_on_grid(t_gyr, sfr, log_z, ssp_data.ssp_lgmet, on_out_of_grid)
     log_z_abs = jnp.asarray(log_z) + LOG10_ZSUN  # solar offset, traced-safe
@@ -298,6 +303,7 @@ def photometry_from_sfh(
     dust_tau_bc: float = 0.0,
     dust_tau_diff: float = 0.0,
     apply_igm: bool = True,
+    cosmo=None,
     **kwargs,
 ):
     """Compute observed photometry from a tabulated SFH.
@@ -343,6 +349,7 @@ def photometry_from_sfh(
         dust_tau_bc=dust_tau_bc,
         dust_tau_diff=dust_tau_diff,
         redshift=redshift,
+        cosmo=cosmo,
         **kwargs,
     )
     sed = result["sed"]
@@ -360,7 +367,7 @@ def photometry_from_sfh(
     # 10-pc absolute-magnitude convention at z=0 (returns ~3.086e19 cm).
     # The earlier ``if redshift > 0 else 1.0`` fallback was a 10^19×
     # flux error at z=0; the dead branch is gone.
-    dl_cm = luminosity_distance(redshift)
+    dl_cm = luminosity_distance(redshift, cosmo=cosmo)
 
     # Filter convolution
     filter_waves, filter_trans = _filter_waves_and_trans(filters)
@@ -390,6 +397,7 @@ def spectrum_from_sfh(
     apply_igm: bool = True,
     sigma_v: float = 0.0,
     resample: str = "auto",
+    cosmo=None,
     **kwargs,
 ):
     """Compute observed spectrum from a tabulated SFH.
@@ -440,6 +448,7 @@ def spectrum_from_sfh(
         dust_tau_bc=dust_tau_bc,
         dust_tau_diff=dust_tau_diff,
         redshift=redshift,
+        cosmo=cosmo,
         **kwargs,
     )
     sed = result["sed"]
@@ -447,7 +456,7 @@ def spectrum_from_sfh(
 
     # See note in ``sed_from_sfh``: ``luminosity_distance`` already
     # handles the z=0 → 10 pc absolute-magnitude convention.
-    dl_cm = luminosity_distance(redshift)
+    dl_cm = luminosity_distance(redshift, cosmo=cosmo)
 
     # Compute observed spectrum (pre-IGM: stellar kinematics act on the
     # galaxy's own light, which the IGM has not yet absorbed).

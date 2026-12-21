@@ -617,6 +617,7 @@ def _damping_wing_tau(
     z: float,
     x_HI: float,
     R_bubble: float,
+    cosmo=None,
 ) -> jnp.ndarray:
     """Damping wing optical depth from a partially neutral IGM.
 
@@ -681,7 +682,8 @@ def _damping_wing_tau(
     # H(z) = H_0 * sqrt(Omega_m * (1+z)^3) for matter-dominated era
     # Use canonical PLANCK18 cosmology: sourced from tengri.cosmology
     # (Planck 2020, A&A 641, A6: h = 0.6766, Om0 = 0.30966).
-    h_z_kms_per_mpc = 100.0 * PLANCK18.h * jnp.sqrt(PLANCK18.Om0 * (1.0 + z) ** 3)
+    _cosmo = PLANCK18 if cosmo is None else cosmo
+    h_z_kms_per_mpc = 100.0 * _cosmo.h * jnp.sqrt(_cosmo.Om0 * (1.0 + z) ** 3)
     v_bubble = R_bubble * h_z_kms_per_mpc  # km/s
     x_bubble = v_bubble / 2.998e5  # dimensionless
 
@@ -800,7 +802,7 @@ def igm_transmission_patchy(
     t_inoue = igm_transmission(wave_obs, z, **kwargs)
 
     # Damping wing from partially neutral IGM
-    tau_wing = _damping_wing_tau(wave_obs, z, x_HI, R_bubble)
+    tau_wing = _damping_wing_tau(wave_obs, z, x_HI, R_bubble, cosmo=kwargs.get("cosmo"))
     t_wing = jnp.exp(-tau_wing)
 
     return t_inoue * t_wing
@@ -1084,6 +1086,7 @@ def igm_absorption(
     dla_log_n_hi: float = DEFAULT_DLA_LOG_N_HI,
     dla_temp: float = DEFAULT_DLA_TEMP,
     dla_b_turb: float = DEFAULT_DLA_B_TURB,
+    cosmo=None,
 ) -> jnp.ndarray:
     r"""Total observed-frame absorption: the single flat dispatch.
 
@@ -1150,6 +1153,7 @@ def igm_absorption(
         dla_log_n_hi=dla_log_n_hi,
         dla_temp=dla_temp,
         dla_b_turb=dla_b_turb,
+        cosmo=cosmo,
     )
 
 
@@ -1222,6 +1226,7 @@ def igm_parametric_factor(
     dla_log_n_hi: float = DEFAULT_DLA_LOG_N_HI,
     dla_temp: float = DEFAULT_DLA_TEMP,
     dla_b_turb: float = DEFAULT_DLA_B_TURB,
+    cosmo=None,
 ) -> jnp.ndarray:
     r"""The parameter-dependent factor of :func:`igm_absorption`.
 
@@ -1258,7 +1263,7 @@ def igm_parametric_factor(
     factor = jnp.ones_like(wave_obs)
     if igm_patchy and igm_model not in ("none", None):
         # Scales linearly with x_HI, so the factor is exactly 1 at x_HI = 0.
-        factor = jnp.exp(-_damping_wing_tau(wave_obs, z, igm_x_HI, igm_bubble_mpc))
+        factor = jnp.exp(-_damping_wing_tau(wave_obs, z, igm_x_HI, igm_bubble_mpc, cosmo=cosmo))
     if use_dla:
         from tengri.components.igm.dla import dla_transmission_obs
 
