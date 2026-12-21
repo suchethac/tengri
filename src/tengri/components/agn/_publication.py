@@ -274,7 +274,7 @@ def log10_native_bolometric(lnu_native, wave_native) -> jnp.ndarray:
     lnu = jnp.asarray(lnu_native)
     peak = jax.lax.stop_gradient(jnp.max(jnp.abs(lnu), initial=0.0))
     safe_peak = jnp.where(peak > 0, peak, jnp.ones_like(peak))
-    total = jnp.abs(loglog_integral(wave, lnu / safe_peak * (C_AA / wave**2)))
+    total = jnp.abs(loglog_integral(wave, lnu / safe_peak * (C_AA / wave**2), weight_power=-2.0))
     return log10_magnitude(total) + jnp.log10(safe_peak)
 
 
