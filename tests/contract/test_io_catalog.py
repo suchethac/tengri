@@ -94,7 +94,8 @@ def test_ambiguous_redshift_column_raises(tmp_path: Path) -> None:
     """A table with multiple redshift candidates and no redshift_col raises."""
     p = tmp_path / "ambig.csv"
     p.write_text("z_spec,z_phot,flux_x,flux_err_x\n0.1,0.11,1.0,0.1\n")
-    with pytest.raises(ParameterError, match="Multiple redshift candidates found"):
+    # Named in table order (z_spec first), not in the detection priority (z_phot first).
+    with pytest.raises(ParameterError, match=r"Several redshift columns found \(z_spec, z_phot\)"):
         load_catalog(p, flux_unit="mJy")
 
 
