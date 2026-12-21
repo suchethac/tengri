@@ -521,7 +521,8 @@ def exp_floor(log_y):
     if y.dtype != jnp.float32:
         return y
     tiny = float(jnp.finfo(jnp.float32).tiny)
-    return jnp.where(log_y > -jnp.inf, jnp.maximum(y, tiny), 0.0)
+    # ``log_y == -inf`` is the only cutoff; a NaN fails the test and rides through ``maximum``.
+    return jnp.where(log_y == -jnp.inf, 0.0, jnp.maximum(y, tiny))
 
 
 def log10_four_pi_dl2(dl_cm):

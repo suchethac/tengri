@@ -96,3 +96,16 @@ def test_exp_floor_keeps_float32_positive_and_float64_exact():
             np.asarray(exp_floor(jnp.asarray(wide, jnp.float64))),
             np.asarray(jnp.exp(jnp.asarray(wide, jnp.float64))),
         )
+
+
+@pytest.mark.parametrize("x64", [False, True])
+def test_exp_floor_propagates_nan(x64):
+    """A NaN log stays NaN (it is not a cutoff); only ``-inf`` is 0."""
+    from tengri.utils.scale import exp_floor
+
+    dtype = jnp.float64 if x64 else jnp.float32
+    with jax.enable_x64(x64):
+        out = np.asarray(exp_floor(jnp.asarray([np.nan, -np.inf, 0.0], dtype)))
+    assert np.isnan(out[0])
+    assert out[1] == 0.0
+    assert out[2] == 1.0

@@ -90,6 +90,7 @@ from tengri.components.agn._phys import (
 from tengri.components.agn._template_grid import scale_to_torus_power_native
 from tengri.utils.blackbody import (
     _T_MIN as _BB_T_MIN,
+    _X_MAX as _BB_X_MAX,
     _X_MIN as _BB_X_MIN,
 )
 from tengri.utils.grid_interp import library_lookup, loglog_integral, resample_template
@@ -1004,7 +1005,7 @@ def multicolor_disc(
         x = jnp.clip(
             (_H_PLANCK / _K_BOLTZ) * nu[None, :] / jnp.maximum(t_profile, _BB_T_MIN)[:, None],
             _BB_X_MIN,
-            500.0,
+            _BB_X_MAX,
         )  # (n_radii, n_wave)
         # Double-where so neither branch's ``inf`` can reach the reverse pass.
         _log_xm1 = jnp.where(
