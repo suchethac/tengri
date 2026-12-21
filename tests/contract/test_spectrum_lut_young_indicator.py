@@ -28,6 +28,7 @@ from tengri import (
 )
 from tengri.components.dust.laws._registry import law_screen_keys
 from tengri.observation.spectroscopy import Spectroscopy
+from tests._law_required import required_law_params
 
 pytestmark = pytest.mark.contract
 
@@ -60,6 +61,7 @@ def test_spectroscopy_only_spectrum_lut_publishes_the_single_indicator(synthetic
         dust_attenuation={
             "type": "two_component",
             **law_screen_keys(law),
+            **required_law_params(law),
             "all_params": Fixed(DEFAULT),
         },
         neb={"type": "none"},

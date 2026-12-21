@@ -75,7 +75,7 @@ from tengri._cache_keys import baked, frozen_dataclass_key
 from tengri._deprecated import UNSET, resolve_renamed_flag
 from tengri.components.stellar.component import SFHBeyondOldestTemplateWarning
 from tengri.components.stellar.sfh.registry import compute_field_gp, resolve_sfh
-from tengri.components.stellar.sps.dsps_wrapper import csp_age_dt, with_flux
+from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tengri.config.exceptions import (
     AdvisoryWarning,
     AlphaFeUnconstrainedWarning,
@@ -107,7 +107,6 @@ from tengri.forward.precompute.band_table import (
 from tengri.forward.sed_model_types import (
     MockData,
     PriorPredictive,
-    SEDModelState,
 )
 from tengri.forward.ssp_guard import check_ssp_flux_not_splat
 from tengri.inference._backend_registry import DEFAULT_METHOD
@@ -350,7 +349,6 @@ __all__ = [
     "MockData",
     "PriorPredictive",
     "SEDModel",
-    "SEDModelState",
     "SpectrumPrecomp",
     "WavePrecomp",
 ]
@@ -1150,6 +1148,23 @@ _SERVED_PREFIX = "served, not exact: "
 
 #: Rest wavelength of Lyman-alpha [Angstrom]; the IGM transmission is unity redward of it.
 _LYMAN_ALPHA_AA = 1215.67
+
+
+def _law_probe_kwargs(law: str) -> dict[str, float]:
+    """Values for an attenuation law's default-less parameters when its curve is probed.
+
+    A law with no default curve (``tea``) is evaluated at the ``default`` its declared
+    free prior names (the starting value a ``FREE`` parameter takes); every other law
+    needs nothing.
+    """
+    from tengri.components.dust._params import ATTENUATION_PARAMS
+    from tengri.components.dust.laws._registry import law_required_kwargs
+
+    declared = {d.name: d for d in ATTENUATION_PARAMS}
+    probe = {}
+    for name in law_required_kwargs(law):
+        probe[name] = float(declared[name].free_prior.default)
+    return probe
 
 
 def _redshift_ends(spec, catalog_z_range=None) -> list[float]:
@@ -3457,7 +3472,8 @@ class SEDModel(_ModelRuntime):
         rest = np.arange(wave_obs[0] / (1.0 + max(ends)), wave_obs[-1] / (1.0 + min(ends)), 0.05)
         largest = 0.0
         for law in {self.spec.dust_law_bc, self.spec.dust_law_diff}:
-            change = np.abs(np.diff(np.asarray(resolve_dust_law(law)(jnp.asarray(rest)))))
+            curve = resolve_dust_law(law)(jnp.asarray(rest), **_law_probe_kwargs(law))
+            change = np.abs(np.diff(np.asarray(curve)))
             neighbors = np.maximum(change[:-2], change[2:])
             steps = change[1:-1][change[1:-1] > 20.0 * neighbors]
             largest = max(largest, float(steps.max()) if steps.size else 0.0)
@@ -3882,6 +3898,31 @@ class SEDModel(_ModelRuntime):
                     "path for this dust type, so a fit still runs without naming "
                     "approx= explicitly."
                 )
+            # molecular_h2 (#4000 B2c): supported on FeaturePrecomp when it has line
+            # targets to tabulate -- the nebular lines go on the per-Q_H grid and the
+            # H2 lines join at the call through the contributor mechanism. A config
+            # that resolves to NO targets tabulates nothing for this model's line
+            # channel (an empty grid is a no-op attachment), so it is refused rather
+            # than silently attached.
+            if getattr(spec, "molecular_h2", False):
+                for feat in feat_cfgs:
+                    feat_lines = feat.lines
+                    if feat_lines is None and observation is not None:
+                        line_fluxes = getattr(observation, "line_fluxes", None)
+                        if line_fluxes is not None:
+                            feat_lines = line_fluxes.wavelengths
+                    if feat_lines is None or len(feat_lines) == 0:
+                        raise PrecomputeRefusal(
+                            "molecular is supported on FeaturePrecomp only when it "
+                            "tabulates emission lines: give FeaturePrecomp(lines=...) "
+                            "or an Observation carrying line_fluxes (the H2 lines "
+                            "themselves join at the call and need not be named). A "
+                            "FeaturePrecomp with no line targets tabulates nothing "
+                            "for this model's line channel. Otherwise build without "
+                            "approx=, or with WavePrecomp() or SpectrumPrecomp() "
+                            "alone. A Fitter's approx='auto' policy already resolves "
+                            "to the exact path for this model."
+                        )
             known = (WavePrecomp, SpectrumPrecomp, FeaturePrecomp)
             unknown = [c for c in configs if not isinstance(c, known)]
             if (
@@ -4093,55 +4134,6 @@ class SEDModel(_ModelRuntime):
         # retired ``_build_precomputed_data``, #620). The fast path is opt-in
         # via ``approx=WavePrecomp()`` / ``approx=SpectrumPrecomp()``.
         self._warm_grid_caches()
-
-        # ── Frozen runtime bundle for kernel layer (built BEFORE kernels) ──
-        self._state = SEDModelState(
-            spec=self.spec,
-            ssp_data=self.ssp_data,
-            filter_waves=self.filter_waves,
-            filter_trans=self.filter_trans,
-            rest_wavelength=self._rest_wavelength,
-            log_age_grid=self.log_age_grid,
-            age_yr=self.age_yr,
-            d_log_age=self.d_log_age,
-            n_grid=self._n_grid,
-            ssp_log_ages_yr=self.ssp_log_ages_yr,
-            ssp_ages_yr=self.ssp_ages_yr,
-            csp_matrix=self._csp_matrix,
-            csp_age_dt=self._csp_age_dt,
-            csp_integration=self._csp_integration,
-            forward_dtype=self._forward_dtype,
-            met_interp=self._met_interp,
-            met_mode=self._met_mode,
-            lgmet_scatter=self._lgmet_scatter,
-            sfh_fn=self._sfh_fn,
-            sfh_internal_names=self._sfh_internal_names,
-            uses_stochastic_sfh=self._uses_stochastic_sfh,
-            gp_kernel=self._gp_kernel,
-            dust_model=self._dust_model,
-            dust_law_bc=self._dust_law_bc,
-            dust_law_diff=self._dust_law_diff,
-            dust_law_bc_fn=self._dust_law_bc_fn,
-            dust_law_diff_fn=self._dust_law_diff_fn,
-            dust_emission_model=self._dust_emission_model,
-            nebular_backend=self._nebular_backend,
-            agn_model=self._agn_model,
-            agn_config=getattr(self, "_agn_config", None),
-            agn_luminosity_mode=self._agn_luminosity_mode,
-            uses_igm=self._uses_igm,
-            uses_radio=self._uses_radio,
-            uses_xray=self._uses_xray,
-            radio_sfr_mode=getattr(self, "_radio_sfr_mode", None),
-            radio_agn_model=getattr(self, "_radio_agn_model", None),
-            radio_include_freefree=getattr(self, "_radio_include_freefree", None),
-            radio_ir_window=getattr(self, "_radio_ir_window", None),
-            radio_sf_nu_ref=getattr(self, "_radio_sf_nu_ref", None),
-            radio_agn_loudness_ref=getattr(self, "_radio_agn_loudness_ref", None),
-            z_fixed=self._z_fixed,
-            dl_cm_fixed=self._dl_cm_fixed,
-            param_map=self._param_map,
-            igm_fn=self._igm_fn,
-        )
 
         # Structural component configs, unconditionally at construction (#2163).
         # Deliberately NOT read off ``_cached_component_chain``: that cache is
@@ -4753,7 +4745,7 @@ class SEDModel(_ModelRuntime):
         if csp_integration != _DEFAULT_CSP_INTEGRATION:
             # Say it at construction, where the user can act on it. The stellar
             # component builds age weights with cloud-in-cell for every
-            # configuration (sps_backend="dsps" is the only backend), so this
+            # configuration (cloud-in-cell is the only integration), so this
             # cannot reach the SED -- photometry is bit-identical across all five
             # values. It used to change _predict_sfh_quantities alone, which meant
             # the reported stellar mass came from a different integration than the
@@ -4772,17 +4764,6 @@ class SEDModel(_ModelRuntime):
                 stacklevel=3,
             )
         self._csp_integration = csp_integration
-        if csp_integration == "log_interp":
-            from tengri.components.stellar.sps.dsps_wrapper import csp_log_interp_matrix
-
-            self._csp_matrix = jnp.array(csp_log_interp_matrix(self.ssp_ages_yr))
-            self._csp_age_dt = None
-        elif csp_integration in ("dsps_native", "dsps_met_table"):
-            self._csp_age_dt = None
-            self._csp_matrix = None
-        else:
-            self._csp_age_dt = csp_age_dt(self.ssp_ages_yr, csp_integration)
-            self._csp_matrix = None
 
         # Honor the user-set ``n_grid`` for every SFH type, not just
         # stochastic. ``spec.n_grid`` defaults to 256, so the parametric default
@@ -5947,6 +5928,9 @@ class SEDModel(_ModelRuntime):
         self._shock_model = getattr(spec, "shock_model", "mappings")
         self._shock_abundance = getattr(spec, "shock_abundance", "solar")
         self._shock_component = getattr(spec, "shock_component", "combined")
+
+        # Molecular (H2) component
+        self._uses_molecular = getattr(spec, "molecular_h2", False)
 
         return delta
 
@@ -10785,8 +10769,8 @@ class SEDModel(_ModelRuntime):
         #
         # This used to branch on ``csp_integration`` and compute its own weights
         # for 'log_interp' / 'dsps_native' / 'dsps_met_table'. Since the stellar
-        # component always integrates with cloud-in-cell (``sps_backend="dsps"``
-        # is the only backend), those branches changed the reported mass without
+        # component always integrates with cloud-in-cell (it is the only
+        # integration), those branches changed the reported mass without
         # changing the spectrum it was fitted to: 0.32% for 'log_interp' and
         # 'dsps_native', and NaN for 'dsps_met_table' -- which ``Posterior`` then
         # vmapped over every sample. Measured in #1500.
@@ -13256,6 +13240,47 @@ class SEDModel(_ModelRuntime):
     #: published default must stand rather than the shared spec default.
     _REQUESTED_PROVENANCE = frozenset({"user_prior", "user_fixed", "user_free", "wildcard_free"})
 
+    def _require_law_shape_params(self, requested: frozenset[str]) -> None:
+        """Refuse a model whose attenuation law has no default and was given no values.
+
+        A law that declares a shape parameter without a default (``tea``, owner ruling
+        2026-12-20: "No default; user sets both") has no curve until the caller sets it.
+        The spec still carries the declaration's inert ``Fixed`` value for every other
+        law, so "set" means requested, by provenance: a value, a prior or ``FREE``.
+
+        Parameters
+        ----------
+        requested : frozenset of str
+            The flat names :meth:`_requested_law_shape_params` found requested.
+
+        Raises
+        ------
+        ParameterError
+            If a selected law has a default-less parameter that was not requested.
+        """
+        from tengri.components.dust.laws._registry import law_required_kwargs
+        from tengri.config.exceptions import ParameterError
+
+        _dust_model = getattr(self, "_dust_model", "two_component")
+        if _dust_model == "single_component":
+            diffuse = getattr(self, "_dust_law_diff", None)
+            laws = {diffuse or getattr(self.spec, "dust_law_diff", None)}
+        else:
+            laws = {
+                getattr(self, "_dust_law_bc", None),
+                getattr(self, "_dust_law_diff", None),
+                getattr(self, "_dust_law_neb", None),
+            }
+        for law in sorted(law for law in laws if law):
+            missing = sorted(law_required_kwargs(law) - requested)
+            if missing:
+                shorts = ", ".join(repr(name.removeprefix("dust_")) for name in missing)
+                raise ParameterError(
+                    f"Attenuation law {law!r} has no default curve: set {shorts} in "
+                    f"dust_attenuation (a value, a prior, or FREE). Missing: "
+                    f"{', '.join(missing)}."
+                )
+
     def _requested_law_shape_params(self, *laws: str | None) -> frozenset[str]:
         """Shape parameters of the selected attenuation law(s) a caller asked for.
 
@@ -13530,6 +13555,7 @@ class SEDModel(_ModelRuntime):
                 getattr(self, "_dust_law_diff", None),
                 getattr(self, "_dust_law_neb", None),
             )
+        self._require_law_shape_params(dust_live_shape_params)
 
         # AGB dust-shell (#2534): a FREE weight cannot be baked into
         # ssp_data at __init__ time (the value is only known per sample), so
@@ -13624,6 +13650,12 @@ class SEDModel(_ModelRuntime):
             shock_model=getattr(self, "_shock_model", "mappings"),
             shock_abundance=getattr(self, "_shock_abundance", "solar"),
             shock_component=getattr(self, "_shock_component", "combined"),
+            molecular_h2=bool(getattr(self.spec, "molecular_h2", False)),
+            h2_t_low=float(getattr(self.spec, "h2_t_low", 100.0)),
+            h2_t_eq=float(getattr(self.spec, "h2_t_eq", 1000.0)),
+            h2_t_high=float(getattr(self.spec, "h2_t_high", 2000.0)),
+            h2_geometry=getattr(self.spec, "h2_geometry", "screen"),
+            h2_rates=getattr(self.spec, "h2_rates", "wan2018"),
         )
         return chain
 
@@ -15084,24 +15116,6 @@ class SEDModel(_ModelRuntime):
         >>> # Default SSP range, e.g. 91.2 to 160000 Å
         """
         return self._rest_wavelength
-
-    @staticmethod
-    def _t_universe_gyr(z):
-        """Age of the universe at redshift z in Gyr.
-
-        Thin wrapper around age_at_z.
-
-        Parameters
-        ----------
-        z : float or jnp.ndarray
-            Redshift.
-
-        Returns
-        -------
-        float
-            Age of universe in Gyr.
-        """
-        return age_at_z(z)
 
     def _method_recommendation(self) -> tuple[str, str]:
         """Return (method_name, reason) for the recommended inference method."""

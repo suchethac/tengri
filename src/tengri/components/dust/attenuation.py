@@ -32,7 +32,7 @@ Available Attenuation Curves
 - **cardelli**: Cardelli et al. (1989) MW curve with free R_V
 - **li08**: Li et al. (2008) Eq. (1) four-coefficient curve (continuum + FUV rise + 2175 Å bump)
 - **salim**: Salim et al. (2018) modified Calzetti (= DSPS default)
-- **tea**: Haskell et al. (2024) TEA 3-param empirical (NIHAO-SKIRT bump-slope correlation)
+- **tea**: Faucher & Blanton (2024) THEMIS Effective Attenuation, Eq. 3 (power law + skewed UV bump)
 - **narayanan_z**: Narayanan et al. (2018) redshift-dependent Kriek-Conroy (MUFASA RT)
 - **conroy2010**: Conroy+2010 CCM89 with scalable 2175 Å bump (FSPS dust_type=1)
 - **vw07_bc**: Wild+2007 birth cloud power-law (n=-1.3)
@@ -53,7 +53,7 @@ References
 - Charlot & Fall 2000, ApJ, 539, 718
 - Conroy, Schiminovich & Blanton 2010, ApJ, 718, 184
 - Gordon et al. 2003, ApJ, 594, 279
-- Haskell et al. 2024, arXiv:2401.11007
+- Faucher & Blanton 2024, ApJ, 977, 164 (arXiv:2401.11007)
 - Hobson & Padman 1993, MNRAS, 264, 161
 - Kriek & Conroy 2013, ApJL, 775, L16
 - Leitherer et al. 2002, ApJS, 140, 303
@@ -71,6 +71,7 @@ References
 
 import jax.numpy as jnp
 import numpy as np
+from jax.scipy.special import erf as _erf
 
 from tengri._deprecated import renamed_kwarg as renamed_kwarg
 from tengri.components.dust._params import (
@@ -86,9 +87,7 @@ from tengri.components.dust._params import (
     DEFAULT_DUST_RV,
     DEFAULT_DUST_SLOPE,
     DEFAULT_DUST_TAU_V,
-    DEFAULT_DUST_TEA_SCATTER,
     KRIEK_CONROY_BUMP_STRENGTH_DEFAULT,
-    TEA_DELTA_DEFAULT,
 )
 from tengri.components.dust.laws._registry import (
     DUST_LAWS as DUST_LAWS,
@@ -1758,59 +1757,82 @@ def salim_sbl18(
     return jnp.clip(k_prime / k_prime_5500, 0.0)
 
 
+#: TEA bump-skewness constant :math:`s_{\rm UV}` (Faucher & Blanton 2024, Eq. 3).
+_TEA_S_UV = 6.95
+
+
 @register_dust_law(
     "tea",
-    citation="Haskell et al. 2024 (arXiv:2401.11007)",
-    short_doc="TEA empirical attenuation from NIHAO-SKIRT simulations",
+    citation="Faucher & Blanton 2024 (ApJ 977, 164), Eq. 3",
+    short_doc="THEMIS Effective Attenuation: power law plus skewed UV bump (NIHAO-SKIRT)",
 )
 def tea(
     wavelength: jnp.ndarray,
-    dust_delta: float = TEA_DELTA_DEFAULT,
-    dust_tea_scatter: float = DEFAULT_DUST_TEA_SCATTER,
+    *,
+    dust_tea_slope: float,
+    dust_tea_bump: float,
 ) -> jnp.ndarray:
-    r"""TEA attenuation curve (Haskell+2024, NIHAO-SKIRT).
+    r"""THEMIS Effective Attenuation (TEA) curve of Faucher & Blanton (2024).
 
-    Three-parameter empirical attenuation with physically motivated
-    bump-slope correlation from radiative transfer simulations. The
-    functional form is identical to Kriek & Conroy (2013), but E_b is
-    derived from delta via a tight relation calibrated on NIHAO-SKIRT.
+    Eq. 3 of the paper divided by :math:`A_V`, which is the overall scale (the
+    attenuation optical depth the dust model multiplies this curve by). Both
+    parameters are required: TEA has no default curve.
 
     Parameters
     ----------
     wavelength : array_like, shape (n_wave,)
         Wavelength grid. [Å]
-    dust_delta : float
-        Power-law slope modification. [dimensionless] Default: -0.2.
-        Steeper (more negative) = weaker bump.
-    dust_tea_scatter : float
-        Scatter in E_b around the median relation. [dex] Default: 0.0 (median).
+    dust_tea_slope : float
+        Power-law slope :math:`p` (the paper's prior is :math:`[-5, 0]`).
+        [dimensionless]
+    dust_tea_bump : float
+        UV-bump strength in units of the overall scale, :math:`b_{\rm UV}/A_V`.
+        [dimensionless]
 
     Returns
     -------
     ndarray, shape (n_wave,)
-        Attenuation curve k(λ), normalized to k(5500 Å) = 1. [dimensionless]
+        :math:`k(\lambda) = A_\lambda / A_V`. [dimensionless]
 
     Notes
     -----
     **JIT-compatible**: yes, all operations are ``jnp`` primitives.
 
-    The bump amplitude is derived from the slope via:
+    Implements Eq. 3 of Faucher & Blanton (2024) [1]_:
 
     .. math::
 
-        E_b = 2.5 \times \exp(3.5 \times \delta) \times 10^{\text{scatter}}
+        \frac{A_\lambda}{A_V} = \left(\frac{\lambda}{5500\,{\rm \AA}}\right)^{p}
+        + \frac{b_{\rm UV}}{A_V}\left\{\left[1 + {\rm erf}(s_{\rm UV} f_1)\right]
+        \left(1 + (6 f_1)^2\right)^{-3/2}
+        - \frac{1}{4}\left(\frac{f_2^5}{f_2^4 + 1} - f_2\right)\right\},
 
-    then uses Kriek & Conroy (2013) functional form with the derived E_b.
+    with :math:`f_1 = \log_{10}\lambda - 3.312`, :math:`f_2 = 16(\log_{10}\lambda - 3.285)`,
+    :math:`\lambda` in Å and :math:`s_{\rm UV} = 6.95`. :math:`A_V` is the V-band
+    attenuation of the power-law term alone, so :math:`k(5500\,{\rm \AA}) = 1` only
+    when the bump is off; the bump term extends redward of 5500 Å.
+
+    The last term is written with :math:`-f_2`. The equation as typeset in
+    arXiv:2401.11007v1 has :math:`+f_2`, which makes the term grow without bound
+    (negative attenuation redward of the bump). The paper's description of that term
+    (attenuation added to the bump and removed just blueward of it) and its figure of
+    TEA curves (A_V = 1, p = -0.8, b_UV = 1: peak 3.40 near log10(lambda) = 3.335,
+    0.65 at 10^4 Å, all curves meeting at 10^3 Å) are reproduced only by
+    :math:`-f_2`, which this implements.
 
     References
     ----------
-    .. [1] A. Haskell, C. L. Steinhardt, C. Conselice, et al., "The Evolution
-       of the Dust Attenuation Curve with Redshift from SIMULATIONS,"
-       arXiv:2401.11007 (2024).
-       https://arxiv.org/abs/2401.11007
+    .. [1] N. Faucher and M. R. Blanton, "A Dust Attenuation Model Inspired by the
+       NIHAO-SKIRT-Catalog," ApJ, 977, 164 (2024). arXiv:2401.11007.
+       https://doi.org/10.3847/1538-4357/ad9334
     """
-    eb = 2.5 * jnp.exp(3.5 * dust_delta) * 10.0**dust_tea_scatter
-    return kriek_conroy(wavelength, dust_delta=dust_delta, dust_bump_strength=eb)
+    log_lam = jnp.log10(wavelength)
+    f1 = log_lam - 3.312
+    f2 = 16.0 * (log_lam - 3.285)
+    bump = (1.0 + _erf(_TEA_S_UV * f1)) * (1.0 + (6.0 * f1) ** 2) ** -1.5 - 0.25 * (
+        f2**5 / (f2**4 + 1.0) - f2
+    )
+    return (wavelength / 5500.0) ** dust_tea_slope + dust_tea_bump * bump
 
 
 # The three tables below are the output of

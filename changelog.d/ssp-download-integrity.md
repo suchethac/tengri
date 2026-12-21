@@ -1,0 +1,2 @@
+Fixed
+- **Every SSP grid `download_ssp` can fetch is checked against the host's SHA-256 and size.** The 192 catalog grids now carry the digest and byte count from the host's own `SHA256SUMS` (packaged as `tengri/data/ssp_sha256sums.txt`), as the two quickstart grids already did. A transfer shorter than the server's `Content-Length`, or a file whose size or digest differs from the pinned one, is refused and nothing is left at the destination. A failed or missing `Content-Length` is now an unknown size, not a size of zero. A grid already on disk is not re-checked yet.

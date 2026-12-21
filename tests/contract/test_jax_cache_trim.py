@@ -190,8 +190,11 @@ def test_repaired_marker_carries_the_artifacts_mtime(tmp_path):
         assert stamp == cache.stat().st_mtime_ns == marker.stat().st_mtime_ns
 
 
-def test_repair_reports_at_info_not_above(tmp_path, caplog):
+def test_repair_reports_at_info_not_above(tmp_path, caplog, monkeypatch):
     """Orphans are routine under shared caches: the repair is an INFO, never a warning."""
+    # Any earlier logging.config.dictConfig() (default disable_existing_loggers=True)
+    # disables this already-created logger, and caplog.at_level does not undo that (#4126).
+    monkeypatch.setattr(jax_cache.logger, "disabled", False)
     _fill_uncapped(tmp_path, 3)
     with caplog.at_level(logging.INFO, logger="tengri.utils.jax_cache"):
         assert jax_cache.repair_orphaned_atimes(tmp_path) == 3

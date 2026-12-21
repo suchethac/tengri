@@ -52,6 +52,7 @@ from tengri.components.agn._phys import (
 )
 from tengri.utils.grid_interp import (
     interp_nd_pchip,
+    interp_nd_pchip_points,
     library_lookup,
     loglog_integral,
     resample_template,
@@ -1320,29 +1321,41 @@ def skirtor_disc_dust_ratio(
         )
     disk_jax, dust_jax, wave_grid, axes, norm_jax = _as_disc_dust_grid(raw)
 
-    def _interp_native(grid, cos_inc):
-        point = (
-            jnp.asarray(agn_tau_skirtor),
-            jnp.asarray(agn_p_skirtor),
-            jnp.asarray(agn_q_skirtor),
-            jnp.asarray(agn_oa_skirtor),
-            jnp.asarray(agn_radius_ratio),
-            jnp.asarray(cos_inc),
-        )
-        # RAW interpolated L_λ template on the NATIVE grid; NO per-component
-        # normalization (preserves the disk/dust ratio) and NO wave resampling
-        # (CIGALE integrates lumin_disk/lumin_dust on the SKIRTOR template grid;
-        # resampling onto the user grid distorts the integrals → R ~10% off).
-        # PCHIP (node-EXACT) not triweight (a smoother): the triweight kernel
-        # does not pass through grid nodes, distorting the disk/dust *integral
-        # ratio* by ~10% even at exact-node params (R 2.45 vs CIGALE 2.22).
-        return interp_nd_pchip(
-            grid, axes, _match_point_to_axes(point, axes), extrapolate=_cos_inc_extrapolate(axes)
+    def _native_point(cos_inc):
+        return _match_point_to_axes(
+            (
+                jnp.asarray(agn_tau_skirtor),
+                jnp.asarray(agn_p_skirtor),
+                jnp.asarray(agn_q_skirtor),
+                jnp.asarray(agn_oa_skirtor),
+                jnp.asarray(agn_radius_ratio),
+                jnp.asarray(cos_inc),
+            ),
+            axes,
         )
 
-    disk_i_n = _interp_native(disk_jax, agn_cos_inc)
-    dust_i_n = _interp_native(dust_jax, agn_cos_inc)
-    disk_0_n = _interp_native(disk_jax, 1.0)  # face-on
+    # RAW interpolated L_λ templates on the NATIVE grid; NO per-component normalization
+    # (preserves the disk/dust ratio) and NO wave resampling (CIGALE integrates
+    # lumin_disk/lumin_dust on the SKIRTOR template grid; resampling onto the user grid
+    # distorts the integrals → R ~10% off). PCHIP (node-EXACT) not triweight (a smoother):
+    # the triweight kernel does not pass through grid nodes, distorting the disk/dust
+    # *integral ratio* by ~10% even at exact-node params (R 2.45 vs CIGALE 2.22).
+    # #3884: the disk, dust and norm cubes share the parameter axes, so one traced PCHIP
+    # read serves all of them at both queries (the inclination and face-on). The cubes are
+    # stacked on the wavelength axis; norm has none, so it gets a unit axis and is sliced
+    # back out below. Each column is interpolated on its own, so the values are unchanged.
+    n_native = disk_jax.shape[-1]
+    _cubes = [disk_jax, dust_jax] + ([norm_jax[..., None]] if norm_jax is not None else [])
+    _native = interp_nd_pchip_points(
+        jnp.concatenate(_cubes, axis=-1),
+        axes,
+        jnp.asarray([_native_point(agn_cos_inc), _native_point(1.0)]),
+        extrapolate=_cos_inc_extrapolate(axes),
+    )
+
+    disk_i_n = _native[0, :n_native]
+    dust_i_n = _native[0, n_native : 2 * n_native]
+    disk_0_n = _native[1, :n_native]  # face-on
 
     # --- R on the native template grid (CIGALE convention) ---
     # Bring the analytic disc shape + reddening onto the native grid.
@@ -1421,8 +1434,8 @@ def skirtor_disc_dust_ratio(
         # scale; ``SkirtorDiscDustGrid.norm`` documents it as absent.
         incl_norm_ratio = jnp.asarray(1.0)
     else:
-        norm_i = _interp_native(norm_jax, agn_cos_inc)
-        norm_0 = _interp_native(norm_jax, 1.0)
+        norm_i = _native[0, 2 * n_native]
+        norm_0 = _native[1, 2 * n_native]
         # A non-positive interpolated norm can only come from an incompletely
         # covered regenerated grid, where ``norm = 0`` marks a cell carrying no
         # template at all and the 1e-99 filler spectra already make R

@@ -69,7 +69,7 @@ Bibkeys recorded below all resolve in source #1 unless otherwise noted.
 | Lower et al. 2022 (clumpy) | `Lower_2022` | |
 | Leitherer et al. 2002 | `Leitherer_2002` | |
 | Witt & Gordon 2000 (clumpy geometry) | `Witt_2000` | |
-| Haskell et al. 2024 (TEA) | `Haskell_2024` | |
+| Faucher & Blanton 2024 (TEA) | `Faucher_2024` | |
 | Narayanan et al. 2018 | `Narayanan_2018` | |
 | Li & Draine 2008 | `ALi_2008` *(also `Li_2008` exists in `_global_context`)* | Verify which is the dust-grain paper before citing |
 | Weingartner & Draine 2001 (WD01 grain-model curve) | `Weingartner_2001` | **Already implemented** in `attenuation.py:2273` via `dust_extinction.grain_models.WD01("MWRV31")`; canonical MW R_V=3.1 grain-model attenuation. |

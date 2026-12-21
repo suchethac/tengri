@@ -1,0 +1,2 @@
+Removed
+- **Unread runtime caches deleted (Refs #3547).** `SEDModel._state` (the 45-field `SEDModelState` bundle, built at every construction and read by nothing) with `_csp_matrix` and `_csp_age_dt`, the four `Prediction._ensure_sed` cache keys `sed_intrinsic`, `ssp_flux_at_z`, `sed_attenuated` and `agn_bol_erg`, `SEDModel._t_universe_gyr`, and `bolometric_lyc_log10` (a wrapper of `log10_lyc_luminosity` with no caller). Predictions are bit-identical.

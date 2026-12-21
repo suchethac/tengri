@@ -122,15 +122,16 @@ class TestAttenuationParameterSensitivity:
         k_slope = salim_sbl18(wave, dust_bump_strength=0.0, dust_delta=-0.5)
         assert float(jnp.max(jnp.abs(k_base - k_slope))) > 0.1, "SBL18 delta IGNORED"
 
-    def test_tea_delta_not_ignored(self):
-        """TEA attenuation must respond to delta parameter."""
+    def test_tea_slope_and_bump_not_ignored(self):
+        """TEA attenuation must respond to both of its parameters."""
         from tengri.components.dust.attenuation import tea
 
         wave = jnp.geomspace(912.0, 30000.0, 200)
-        k1 = tea(wave, dust_delta=-0.5)
-        k2 = tea(wave, dust_delta=0.3)
-        max_diff = float(jnp.max(jnp.abs(k1 - k2)))
-        assert max_diff > 0.1, f"TEA delta is IGNORED — max change is only {max_diff:.4f}"
+        k0 = tea(wave, dust_tea_slope=-1.0, dust_tea_bump=0.5)
+        k_slope = tea(wave, dust_tea_slope=-2.0, dust_tea_bump=0.5)
+        k_bump = tea(wave, dust_tea_slope=-1.0, dust_tea_bump=2.0)
+        assert float(jnp.max(jnp.abs(k0 - k_slope))) > 0.1, "TEA slope is IGNORED"
+        assert float(jnp.max(jnp.abs(k0 - k_bump))) > 0.1, "TEA bump is IGNORED"
 
     def test_narayanan_redshift_not_ignored(self):
         """Narayanan curve must respond to redshift."""
@@ -586,10 +587,11 @@ class TestNotReturningDummies:
     def test_attenuation_not_all_ones(self):
         """k(λ) must vary with wavelength (not all 1.0)."""
         from tengri.components.dust.attenuation import DUST_LAWS
+        from tengri.forward.sed_model import _law_probe_kwargs
 
         wave = jnp.geomspace(1000.0, 20000.0, 100)
         for name, fn in DUST_LAWS.items():
-            k = fn(wave)
+            k = fn(wave, **_law_probe_kwargs(name))
             std = float(jnp.std(k))
             assert std > 0.01, f"{name}: k(λ) is nearly constant (std={std:.6f}) — suspicious"
 

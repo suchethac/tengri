@@ -1913,6 +1913,27 @@ def pchip_interp_local(
     )
 
 
+def _pchip_options(axes, kinds, extrapolate):
+    """Resolve and validate the per-axis ``kinds`` and ``extrapolate`` of a PCHIP read."""
+    if kinds is None:
+        kinds = ("pchip",) * len(axes)
+    elif len(kinds) != len(axes):
+        raise ValueError(f"kinds has {len(kinds)} entries but there are {len(axes)} axes")
+    unknown = set(kinds) - set(_EVAL_AXIS0)
+    if unknown:
+        raise ValueError(f"unknown interpolation kind(s) {sorted(unknown)}; expected pchip/linear")
+    if extrapolate is None:
+        extrapolate = (False,) * len(axes)
+    elif len(extrapolate) != len(axes):
+        raise ValueError(
+            f"extrapolate has {len(extrapolate)} entries but there are {len(axes)} axes"
+        )
+    if any(e and k == "linear" for e, k in zip(extrapolate, kinds, strict=True)):
+        raise ValueError("extrapolate is only defined for pchip axes")
+
+    return kinds, extrapolate
+
+
 def interp_nd_pchip(
     grid: jnp.ndarray,
     axes: tuple[jnp.ndarray, ...],
@@ -1997,27 +2018,56 @@ def interp_nd_pchip(
        Interpolation," SIAM J. Numer. Anal. 17, 238 (1980).
        DOI: 10.1137/0717021.
     """
-    if kinds is None:
-        kinds = ("pchip",) * len(axes)
-    elif len(kinds) != len(axes):
-        raise ValueError(f"kinds has {len(kinds)} entries but there are {len(axes)} axes")
-    unknown = set(kinds) - set(_EVAL_AXIS0)
-    if unknown:
-        raise ValueError(f"unknown interpolation kind(s) {sorted(unknown)}; expected pchip/linear")
-    if extrapolate is None:
-        extrapolate = (False,) * len(axes)
-    elif len(extrapolate) != len(axes):
-        raise ValueError(
-            f"extrapolate has {len(extrapolate)} entries but there are {len(axes)} axes"
-        )
-    if any(e and k == "linear" for e, k in zip(extrapolate, kinds, strict=True)):
-        raise ValueError("extrapolate is only defined for pchip axes")
-
+    kinds, extrapolate = _pchip_options(axes, kinds, extrapolate)
     stencils = [
         _axis_stencil(ax, p, kind, bool(ext))
         for ax, p, kind, ext in zip(axes, point, kinds, extrapolate, strict=True)
     ]
     return _evaluate_stencils(grid, stencils, kinds)
+
+
+def interp_nd_pchip_points(
+    grid: jnp.ndarray,
+    axes: tuple[jnp.ndarray, ...],
+    points,
+    kinds: tuple[str, ...] | None = None,
+    extrapolate: tuple[bool, ...] | None = None,
+) -> jnp.ndarray:
+    """Evaluate :func:`interp_nd_pchip` at a stack of query points in one traced read.
+
+    Parameters
+    ----------
+    grid : jnp.ndarray, shape (*grid_dims, *trailing)
+        Values to interpolate, as for :func:`interp_nd_pchip`.
+    axes : tuple[jnp.ndarray, ...]
+        One strictly-ascending coordinate vector per interpolation dimension.
+    points : array_like, shape (n_points, n_axes)
+        Query coordinates, one row per point.
+    kinds, extrapolate : tuple, optional
+        As for :func:`interp_nd_pchip`, shared by every point.
+
+    Returns
+    -------
+    jnp.ndarray, shape (n_points, *trailing)
+        ``out[i]`` equals ``interp_nd_pchip(grid, axes, points[i], kinds, extrapolate)``.
+
+    Notes
+    -----
+    **JIT-compatible**: yes. **Gradient-safe**: yes, the same C1 cubic as
+    :func:`interp_nd_pchip`, evaluated per point under :func:`jax.vmap`. The stencil
+    read is traced once for any number of points, so a caller that needs several
+    queries on one table does not multiply the lowered program by the query count.
+    """
+    kinds, extrapolate = _pchip_options(axes, kinds, extrapolate)
+
+    def _one(point):
+        stencils = [
+            _axis_stencil(ax, p, kind, bool(ext))
+            for ax, p, kind, ext in zip(axes, point, kinds, extrapolate, strict=True)
+        ]
+        return _evaluate_stencils(grid, stencils, kinds)
+
+    return jax.vmap(_one)(jnp.asarray(points))
 
 
 #: Nodes per axis that the local PCHIP read gathers: the two bracketing nodes
@@ -2191,6 +2241,54 @@ def _library_axis_query(ax: jnp.ndarray, p, extrapolate: bool):
     else:
         lo, hi = ax[0], ax[-1]
     return jnp.where(p < lo, lo, jnp.where(p > hi, hi, p))
+
+
+def library_lookup_points(grid, axes, points, extrapolate):
+    """Batched :func:`library_lookup` (no population mask): one traced read for many points.
+
+    Parameters
+    ----------
+    grid : jnp.ndarray, shape (*grid_dims, *trailing)
+        Tabulated values, as for :func:`library_lookup`.
+    axes : tuple[jnp.ndarray, ...]
+        One ascending coordinate vector per axis.
+    points : array_like, shape (n_points, n_axes)
+        Query coordinates, one row per point.
+    extrapolate : tuple of bool
+        Per-axis extrapolation flags, as for :func:`library_lookup`.
+
+    Returns
+    -------
+    jnp.ndarray, shape (n_points, *trailing)
+        ``out[i]`` equals ``library_lookup(grid, axes, points[i], extrapolate)``.
+
+    Notes
+    -----
+    Singleton axes are peeled exactly as :func:`library_lookup` peels them, and each
+    query is clamped by the same :func:`_library_axis_query` rule. The stencil read is
+    traced once for all points (#3884).
+    """
+    keep = [i for i, ax in enumerate(axes) if ax.shape[0] > 1]
+    if len(keep) < len(axes):
+        grid = grid[tuple(slice(None) if i in keep else 0 for i in range(len(axes)))]
+        axes = tuple(axes[i] for i in keep)
+        extrapolate = tuple(extrapolate[i] for i in keep)
+        points = jnp.asarray(points)[:, keep]
+        if not axes:
+            return jnp.broadcast_to(grid, (jnp.shape(points)[0], *grid.shape))
+    rows = jnp.asarray(points)
+    queries = jnp.stack(
+        [
+            jnp.stack(
+                [
+                    _library_axis_query(ax, row[i], bool(ext))
+                    for i, (ax, ext) in enumerate(zip(axes, extrapolate, strict=True))
+                ]
+            )
+            for row in rows
+        ]
+    )
+    return interp_nd_pchip_points(grid, axes, queries, extrapolate=(True,) * len(axes))
 
 
 def library_lookup(

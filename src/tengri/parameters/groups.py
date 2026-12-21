@@ -1492,6 +1492,15 @@ def parse_groups(**kwargs) -> Parameters:
             subkey = "sf" if group == "radio.sf" else "agn"
             sub = radio_top.get(subkey, {})
             group_dict = sub if isinstance(sub, dict) else {}
+        elif group == "molecular.h2":
+            # Molecular H2 sub-block: descend into molecular={'h2': {...}}
+            molecular_top = kwargs.get("molecular")
+            molecular_top = molecular_top if isinstance(molecular_top, dict) else {}
+            sub = molecular_top.get("h2", {})
+            group_dict = sub if isinstance(sub, dict) else {}
+            # Every H2 parameter is free unless the sub-block says otherwise (owner, ADR-0025).
+            if "*" not in group_dict:
+                group_dict = {"*": FREE, **group_dict}
         else:
             group_dict = kwargs.get(group, {})
 
@@ -1670,6 +1679,7 @@ def parse_groups(**kwargs) -> Parameters:
     grid_labels = _narrow_free_priors_to_grid(resolved_kwargs, provenance, structural_params)
     _check_alpha_fe_explicit_prior(resolved_kwargs, provenance, ssp_data)
     _refuse_explicit_grid_overhang(resolved_kwargs, provenance, structural_params)
+    _check_dig_logu_reach(resolved_kwargs, provenance, structural_params)
     _approx = kwargs.get("approx")
     _warn_free_redshift_onset_ceiling(resolved_kwargs)
     _default_nonparametric_bin_edges_from_z(resolved_kwargs)
@@ -2072,6 +2082,81 @@ def _refuse_explicit_grid_overhang(resolved: dict, provenance: dict[str, str], s
             detail = describe_clipping(active, extent)
             if detail is not None:
                 raise ParameterError(grid_refusal_message(selector, name, pname, detail, extent))
+
+
+def _check_dig_logu_reach(resolved: dict, provenance: dict[str, str], structural) -> None:
+    """Refuse or warn when the DIG ionization parameter can leave the backend's table (#3470).
+
+    The DIG component is evaluated at ``neb_logU + neb_dig_delta_logU``. Each parameter is
+    inside its own support, so the one-parameter checks pass while the sum reaches below the
+    table's ``neb_logU`` axis, where the lookup clips and the gradient is exactly zero. An
+    explicit value or prior on either parameter is refused, because the user stated a
+    configuration the table cannot evaluate; the declared free defaults warn with the share of
+    the joint prior that falls below the table. Backends in
+    :data:`~tengri.components.grid_support.EXTRAPOLATING_SUPPORT` (Cue, which holds and flags
+    the query itself) are exempt.
+
+    Parameters
+    ----------
+    resolved : dict
+        Resolved ``{param_name: Distribution}`` kwargs.
+    provenance : dict of str to str
+        Resolution tag per parameter.
+    structural : Parameters
+        Structural-only spec carrying the component selections.
+
+    Raises
+    ------
+    ParameterError
+        For an explicit value or prior whose ``logU + delta`` range reaches below the table.
+
+    Notes
+    -----
+    **JIT-compatible**: not applicable; composition-time only.
+    """
+    from tengri.components.grid_support import EXTRAPOLATING_SUPPORT, dig_logu_below_fraction
+    from tengri.config.exceptions import GridSupportWarning, ParameterError, warn_measured
+
+    frac, delta = resolved.get("neb_dig_frac"), resolved.get("neb_dig_delta_logU")
+    logu = resolved.get("neb_logU")
+    if frac is None or delta is None or logu is None:
+        return
+    if frac.is_fixed and float(frac.value) == 0.0:
+        return
+    bounds = (logu.bounds, delta.bounds)
+    if any(b[0] is None or b[1] is None for b in bounds):
+        return
+    explicit = any(
+        _base_provenance(provenance.get(n, "")) in _EXPLICIT_TAGS
+        for n in ("neb_logU", "neb_dig_delta_logU")
+    )
+    for selector, name, support in _selected_grid_supports(structural):
+        extent = support.get("neb_logU")
+        if selector != "neb" or extent is None or (selector, name) in EXTRAPOLATING_SUPPORT:
+            continue
+        reach_lo = logu.bounds[0] + delta.bounds[0]
+        if reach_lo >= extent[0] - 1e-9:
+            continue
+        what = (
+            f"neb_logU in [{logu.bounds[0]:g}, {logu.bounds[1]:g}] plus neb_dig_delta_logU in "
+            f"[{delta.bounds[0]:g}, {delta.bounds[1]:g}] reaches {reach_lo:g}, below the "
+            f"neb_logU axis [{extent[0]:g}, {extent[1]:g}] of neb={name!r}"
+        )
+        if explicit:
+            raise ParameterError(
+                f"{what}: the DIG query would be clipped onto the edge node (bit-identical, "
+                f"zero gradient). Narrow neb_dig_delta_logU or neb_logU so their sum stays "
+                f"at or above {extent[0]:g}, or set neb_dig_frac to Fixed(0)."
+            )
+        share = dig_logu_below_fraction(logu.bounds, delta.bounds, extent[0])
+        warn_measured(
+            f"{what}; {share:.0%} of the joint prior falls below it, where the DIG component "
+            f"does not respond (clipped, zero gradient).",
+            GridSupportWarning,
+            stacklevel=2,
+            share_below_table=share,
+            reach_lo=float(reach_lo),
+        )
 
 
 def _settle_timing_pairs_for_build(resolved: dict, provenance: dict[str, str]) -> frozenset[str]:
@@ -3573,6 +3658,16 @@ def _wildcard_scopes(
             unused.add("shock_logZ_gas")
         scopes["shock"] = frozenset(shock_group_params - unused)
 
+    # ── molecular: the selected H2 type ──
+    # Only 'powerlaw' is implemented; 'none' disables.
+    molecular_h2_params = {name for name, grp in param_partition.items() if grp == "molecular.h2"}
+    mol_h2_active = structural_kwargs.get("molecular_h2", False)
+    if molecular_h2_params and mol_h2_active:
+        scopes["molecular.h2"] = frozenset(molecular_h2_params)
+    elif molecular_h2_params:
+        # H2 disabled: empty scope
+        scopes["molecular.h2"] = frozenset()
+
     # Note: sfh scoping is handled differently in parse_groups();
     # met_* parameters in sfh (when no met block) skip the group dict to avoid
     # forcing them through wildcard scoping (see line ~850 for the check).
@@ -3748,6 +3843,8 @@ def _translate_structural(groups: dict) -> dict:
             _translate_foreground(group_dict, result)
         elif group_name == "agn":
             _translate_agn(group_dict, result)
+        elif group_name == "molecular":
+            _translate_molecular(group_dict, result)
 
     # Top-level settings win over group-derived ones; sentinels (FREE,
     # Fixed(DEFAULT), and bare DEFAULT) are resolved (or, for bare DEFAULT,
@@ -5795,6 +5892,98 @@ def _translate_shock(shock_dict: dict, result: dict) -> None:
     result["shock_component"] = shock_dict.get("component", "combined")
 
 
+def _translate_molecular(molecular_dict: dict, result: dict) -> None:
+    """Translate the top-level ``molecular`` group with composable sub-blocks.
+
+    Each tracer is a sub-block with its own ``type``:
+
+    .. code-block:: python
+
+        molecular = {"h2": {"type": "powerlaw", "all_params": FREE}}
+
+    H2 parameters use the prefix ``mol_h2_``. Structural keys in the ``h2``
+    sub-block:
+
+    - ``t_low``, ``t_eq``, ``t_high``: temperature limits [K]
+    - ``geometry``: ``'screen'`` or ``'mixed'`` (silicate screen geometry)
+    - ``rates``: ``'wan2018'`` or ``'flower_roueff1998'`` (H2-H2 collision rates)
+
+    ``molecular={'h2': {'type': 'none'}}`` or omitting the group disables it.
+    A flat ``molecular={'type': ...}`` raises with the sub-block form.
+    """
+    # Check for flat form (retired/unsupported)
+    if "type" in molecular_dict:
+        raise ValueError(
+            "molecular: the flat 'type' form is not supported. Use the sub-block form: "
+            "molecular={'h2': {'type': 'powerlaw', ...}} "
+            "or molecular={'h2': {'type': 'none'}} to disable."
+        )
+
+    h2_dict = molecular_dict.get("h2")
+    if h2_dict is None:
+        if molecular_dict:
+            raise ValueError(
+                f"molecular: no tracer sub-block (got keys {sorted(molecular_dict)}). "
+                "Use molecular={'h2': {'type': 'powerlaw', ...}}, or leave the group out."
+            )
+        result["molecular_h2"] = False
+        return
+
+    if not isinstance(h2_dict, dict):
+        raise TypeError(f"molecular['h2'] must be a dict, got {type(h2_dict).__name__}.")
+
+    h2_type = _normalize_off_switch(h2_dict.get("type", "powerlaw"))
+
+    # Validate H2 type
+    valid_h2_types = _H2_TYPES
+    if h2_type not in valid_h2_types:
+        raise _unknown_name_error(
+            "H2 type",
+            h2_type,
+            valid_h2_types,
+            keyword="type",
+            extra=f" Available: {', '.join(valid_h2_types)}.",
+        )
+
+    if h2_type == "none":
+        result["molecular_h2"] = False
+        return
+
+    result["molecular_h2"] = True
+
+    # Structural keys from the h2 sub-block
+    from tengri.components.molecular.h2_levels import H2_RATE_SETS
+    from tengri.components.molecular.silicate import GEOMETRIES
+
+    geometry = h2_dict.get("geometry", "screen")
+    if geometry not in GEOMETRIES:
+        raise _unknown_name_error(
+            "H2 silicate geometry",
+            geometry,
+            GEOMETRIES,
+            keyword="geometry",
+            extra=f" Available: {', '.join(GEOMETRIES)}.",
+        )
+    rates = h2_dict.get("rates", H2_RATE_SETS[0])
+    if rates not in H2_RATE_SETS:
+        raise _unknown_name_error(
+            "H2-H2 rate set",
+            rates,
+            H2_RATE_SETS,
+            keyword="rates",
+            extra=f" Available: {', '.join(H2_RATE_SETS)}.",
+        )
+    result["h2_t_low"] = h2_dict.get("t_low", 100.0)
+    result["h2_t_eq"] = h2_dict.get("t_eq", 1000.0)
+    result["h2_t_high"] = h2_dict.get("t_high", 2000.0)
+    result["h2_geometry"] = geometry
+    result["h2_rates"] = rates
+
+
+#: Selectable H2 model types: the one model, and the off switch.
+_H2_TYPES = ("powerlaw", "none")
+
+
 def _translate_igm(igm_dict: dict, result: dict) -> None:
     """Translate igm group to igm_model and related settings.
 
@@ -6590,6 +6779,11 @@ _GROUP_STRUCTURAL_KEYS: dict[str, frozenset[str]] = {
     # AGB circumstellar dust-shell weighting (#2534): a one-parameter group,
     # no structural sub-keys beyond the universal 'type'/'*'/'all_params'.
     "agb_dust": frozenset({"type", "*", "all_params"}),
+    # Molecular gas emission (H2, CO, etc.) -- sub-blocks with their own 'type'.
+    "molecular": frozenset({"type", "*", "all_params", "h2"}),
+    "molecular.h2": frozenset(
+        {"type", "*", "all_params", "t_low", "t_eq", "t_high", "geometry", "rates"}
+    ),
     "igm": frozenset({"type", "*", "all_params", "patchy", "dla"}),
     "igm.dla": frozenset({"type", "*", "all_params"}),
     "radio": frozenset({"type", "*", "all_params", "sf", "agn"}),
@@ -6875,6 +7069,13 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
         _Structural("ir_frac_window", "agn_ir_frac_window", (0.0, 0.0)),
     ),
     "radio.agn": (_Structural("loudness_ref", "radio_agn_loudness_ref", "4400"),),
+    "molecular.h2": (
+        _Structural("t_low", "h2_t_low", 100.0),
+        _Structural("t_eq", "h2_t_eq", 1000.0),
+        _Structural("t_high", "h2_t_high", 2000.0),
+        _Structural("geometry", "h2_geometry", "screen"),
+        _Structural("rates", "h2_rates", "wan2018"),
+    ),
     "radio.sf": (
         _Structural("freefree", "radio_include_freefree", None),
         _Structural("ir_window", "radio_ir_window", None),
@@ -7629,6 +7830,7 @@ def _validate_user_keys(
         "xray",
         "agn",
         "foreground",
+        "molecular",
     }
 
     # Build the AGN cross-level acceptance set (shared params land in any sub-block).
@@ -7913,6 +8115,16 @@ def _validate_user_keys(
                             structural_params,
                         )
                 _check_dict_keys(sub_group, sub, sub_allowed | sub_params, param_partition)
+        elif top_key == "molecular":
+            sub = top_val.get("h2")
+            if isinstance(sub, dict):
+                _check_dict_keys(
+                    "molecular.h2",
+                    sub,
+                    _GROUP_STRUCTURAL_KEYS["molecular.h2"]
+                    | _short_names_for_group("molecular.h2", param_partition),
+                    param_partition,
+                )
 
 
 #: Both spellings of the retired covering-fraction key (R17): the short sub-block
@@ -8489,6 +8701,15 @@ def _check_dict_keys(
                 f"{group}={{{sub!r}: {{{key!r}: ...}}}}."
                 f"{cigale_spelling_hint(str(key))}"
             )
+        # A retired parameter, in its short or full spelling, says what replaced it.
+        from tengri.parameters.translate import _RETIRED_PARAM_HINTS
+
+        for retired in (str(key), f"{group.split('.')[0].split('_')[0]}_{key}"):
+            if retired in _RETIRED_PARAM_HINTS:
+                raise ValueError(
+                    f"Unknown key {key!r} in group {group!r}: {retired!r} is "
+                    f"{_RETIRED_PARAM_HINTS[retired]}"
+                )
         # Check if the unknown key is a citation key
         from tengri.citations.resolve import citation_key_hint
 
@@ -9344,6 +9565,8 @@ def _partition_by_group(
             partition[name] = "shock"
         elif name.startswith("agb_dust_"):
             partition[name] = "agb_dust"
+        elif name.startswith("mol_h2_"):
+            partition[name] = "molecular.h2"
         elif dust_emission_active and name in _DUST_EMISSION_PARAM_NAMES:
             partition[name] = "dust_emission"
         elif name.startswith("dust_"):
@@ -9864,6 +10087,8 @@ def _extract_short_name(full_param_name: str, group_dict: dict) -> str:
         return full_param_name[4:]
     elif full_param_name.startswith("shock_"):
         return full_param_name[6:]
+    elif full_param_name.startswith("mol_h2_"):
+        return full_param_name[7:]
     elif full_param_name.startswith("agb_dust_"):
         return full_param_name[9:]
     elif full_param_name.startswith("ionspec_"):
@@ -10390,6 +10615,8 @@ def _extract_group_type(group_name: str, spec: Parameters) -> str | list[str] | 
         return spec.radio_sfr_mode if getattr(spec, "radio", False) else None
     elif group_name == "radio.agn":
         return spec.radio_agn_model if getattr(spec, "radio", False) else None
+    elif group_name == "molecular.h2":
+        return "powerlaw" if getattr(spec, "molecular_h2", False) else None
     elif group_name == "met":
         return getattr(spec, "met_mode", "delta")
     elif group_name == "xray":

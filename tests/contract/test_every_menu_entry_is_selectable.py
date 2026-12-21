@@ -54,6 +54,7 @@ pytestmark = pytest.mark.contract
 ALLOWED_REFUSALS = (
     "not yet validated against the DSPS forward path",
     "is the diffuse-ISM screen law only",  # chevallard13 as a non-law_diff slot (#3178)
+    "has no default curve",  # tea: both shape parameters are required (#3081)
     "At least one additive (smooth) SFH component required",
     # Current-episode types (#3177) splice over a smooth member, so they are
     # refused alone and built as ``['delayed', name]``.

@@ -131,7 +131,7 @@ Table {ref}`1 <tab-dust-curves>` lists the attenuation curves registered in ten
 | `cardelli` | Cardelli+1989 | Yes | $R_V$ |
 | `li08` | Li et al. (2008) | Yes | $c_1$, $c_2$, $c_3$, $c_4$ |
 | `salim` | Salim+2018 (DSPS default) | Yes | $\delta$, $E_b$ |
-| `tea` | Haskell et al. (2024) | Yes | $p$, $b_{\rm UV}$ |
+| `tea` | Faucher & Blanton (2024), Eq. 3 | Yes | $p$, $b_{\rm UV}/A_V$ (both required; the bump adds $0.096\,b_{\rm UV}/A_V$ at 5500 Å) |
 | `narayanan_z` | Narayanan+2018 ($z$-dependent) | Yes | $z$ (redshift) |
 | `conroy2010` | Conroy+2010 (CCM89, scaled 2175 Å bump) | Yes | $R_V$, $B$ (bump strength) |
 
@@ -145,7 +145,7 @@ $$ (eq-drude)
  with default $\lambda_0 = 0.2175\,\mu{\rm m}$ and $\gamma_D = 0.035\,\mu{\rm m}$. The Kriek--Conroy family of curves (Kriek and Conroy 2013; Salim et al. 2018) modifies the Calzetti base by adding a power-law slope deviation $\delta$ and UV bump amplitude $E_b$: $$k(\lambda) = k_{\rm base}(\lambda) \cdot \left(\frac{\lambda}{5500\,\text{\AA}}\right)^{\delta} + E_b\cdot D(\lambda).
 
 $$ (eq-kriek-conroy)
- Several variants differ in operator ordering: Noll09 applies $(\text{base} + \text{bump}) \times \text{slope}$, whereas Kriek--Conroy and SBL18 apply $\text{base} \times \text{slope} + \text{bump}$; the SBL18 variant (Salim et al. 2018) uses the far-UV Leitherer02 extension. The TEA curve (Haskell et al. 2024) imposes a physically motivated $E_b(\delta) = 2.5\,\exp(3.5\,\delta)\times 10^s$ correlation calibrated on NIHAO-SKIRT radiative transfer, reducing the free parameters to two.
+ Several variants differ in operator ordering: Noll09 applies $(\text{base} + \text{bump}) \times \text{slope}$, whereas Kriek--Conroy and SBL18 apply $\text{base} \times \text{slope} + \text{bump}$; the SBL18 variant (Salim et al. 2018) uses the far-UV Leitherer02 extension. The TEA curve (Faucher & Blanton 2024, Eq. 3) is a power law of slope $p$ plus a skewed 2175 Å bump of strength $b_{\rm UV}/A_V$, fitted to NIHAO-SKIRT radiative-transfer attenuation curves; it has no default curve, so a model that selects it sets both parameters.
 
 The Li et al. (2008) analytical curve provides a four-parameter family ($c_1$--$c_4$) that reproduces MW, LMC, SMC, and Calzetti-like curves within a single functional form (see also Markov et al. 2023, 2025): $$\begin{aligned}
 
@@ -309,7 +309,7 @@ Draine, B. T., and Aigen Li. 2007. "Infrared Emission from Interstellar Dust. IV
 
 Draine, Bruce T., and Aigen Li. 2014. "Interstellar Dust Models with Updated Optical Properties." 785: 159. <https://doi.org/10.1088/0004-637X/785/2/159>.
 
-Haskell, P., S. Das, D. J. B. Smith, R. K. Cochrane, C. C. Hayward, and D. Anglés-Alcázar. 2024. "Beware the recent past: a bias in spectral energy distribution modelling due to bursty star formation." 530 (1): L7--12. <https://doi.org/10.1093/mnrasl/slae019>.
+Faucher, Nicholas, and Michael R. Blanton. 2024. "A Dust Attenuation Model Inspired by the NIHAO-SKIRT-Catalog." 977: 164. <https://doi.org/10.3847/1538-4357/ad9334>.
 
 Hensley, Brandon S., and Bruce T. Draine. 2023. "An Updated Model for Interstellar Grain Alignment and the Astrodust+PAH Grain Model." 948: 55. <https://doi.org/10.3847/1538-4357/acc4c2>.
 
