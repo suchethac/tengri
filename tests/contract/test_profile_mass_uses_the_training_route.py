@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 
 from tengri import ForwardModel, Observation, Parameters, Photometry, SEDModel, Uniform
+from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tengri.inference.fitter import Fitter
 from tengri.observation.spectroscopy import Spectroscopy
 from tests.contract.test_inference_cache_keys import _small_ssp
@@ -153,7 +154,7 @@ def test_the_cached_reinsertion_program_takes_its_jit_inputs_as_an_argument(join
     inputs_a = mass_profile._finalize_jit_inputs(fitter)
     # a second fitter's inputs: the same model on a template grid twice as bright
     ssp = inputs_a["ssp_data"]
-    inputs_b = {**inputs_a, "ssp_data": ssp._replace(ssp_flux=ssp.ssp_flux * 2.0)}
+    inputs_b = {**inputs_a, "ssp_data": with_flux(ssp, ssp.ssp_flux * 2.0)}
     out_a = np.asarray(fn(*args, inputs_a))
     out_b = np.asarray(fn(*args, inputs_b))
     assert not np.allclose(out_a, out_b, rtol=1e-6, atol=0.0)
