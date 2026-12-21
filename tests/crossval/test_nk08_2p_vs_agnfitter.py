@@ -189,10 +189,8 @@ def test_extents_match_h5(grid):
     by_name = {pd.name: pd.prior for pd in PARAMS}
     oa = by_name["agn_oa_nenkova"]
     assert (float(oa.lo), float(oa.hi)) == (float(grid["oa"].min()), float(grid["oa"].max()))
-    cos_inc = by_name["agn_cos_inc"]
-    cos_axis = np.cos(np.deg2rad(grid["incl"]))
-    assert abs(float(cos_inc.lo) - float(cos_axis.min())) < 1e-9
-    assert abs(float(cos_inc.hi) - float(cos_axis.max())) < 1e-9
+    inc = by_name["agn_inc_deg"]
+    assert inc.bounds == (float(grid["incl"].min()), float(grid["incl"].max()))
 
 
 def test_composable_wiring_differs_from_sibling_and_gradients_live(synthetic_ssp_wide):

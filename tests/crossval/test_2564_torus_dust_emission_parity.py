@@ -143,7 +143,7 @@ def peak_um(wave_aa, lnu):
 
 def _predict_torus(ssp, block, kw):
     torus = {"type": block, "all_params": Fixed(DEFAULT)}
-    torus.update({k.removeprefix("agn_"): Fixed(v) for k, v in kw.items()})
+    torus.update({k.removeprefix("agn_"): Fixed(v) for k, v in kw.items() if k != "agn_cos_inc"})
     model = SEDModel.build(
         ssp_data=ssp,
         sfh=_SFH,
@@ -162,6 +162,7 @@ def _predict_torus(ssp, block, kw):
             "blr": {"type": "none"},
             "atten": {"type": "none"},
             "agn_log_lbol": Fixed(11.0),
+            "agn_inc_deg": Fixed(30.0),  # cos i = _COS30
             "all_params": Fixed(DEFAULT),
             "norm": "independent",
         },
@@ -373,7 +374,7 @@ def _predict_disc(ssp, disc):
             "blr": {"type": "none"},
             "atten": {"type": "none"},
             "agn_log_lbol": Fixed(11.0),
-            "agn_cos_inc": Fixed(_DISC_COS_INC),
+            "agn_inc_deg": Fixed(60.0),  # cos i = _DISC_COS_INC
             "all_params": Fixed(DEFAULT),
             "norm": "independent",
         },
