@@ -366,8 +366,8 @@ def truncated_skewnormal(
 
     Fitted to photometry alone at the default settings this family's shape is weakly
     constrained (R-hat above 1.01 and/or divergences above 1% in the default-budget
-    sweep, #3871); the build warns (``SFHWeaklyConstrainedWarning``). A spectrum
-    constrains it. ``dpl``, ``delayed`` and ``declining_exp`` converge at the defaults.
+    sweep, #3871); the build warns (``SFHWeaklyConstrainedWarning``). This was
+    not tested with a spectrum.
 
     Examples
     --------
@@ -557,8 +557,8 @@ def lognormal(
 
     Fitted to photometry alone at the default settings this family's shape is weakly
     constrained (R-hat above 1.01 and/or divergences above 1% in the default-budget
-    sweep, #3871); the build warns (``SFHWeaklyConstrainedWarning``). A spectrum
-    constrains it. ``dpl``, ``delayed`` and ``declining_exp`` converge at the defaults.
+    sweep, #3871); the build warns (``SFHWeaklyConstrainedWarning``). This was
+    not tested with a spectrum.
 
     References
     ----------

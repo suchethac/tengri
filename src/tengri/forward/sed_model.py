@@ -5037,13 +5037,17 @@ class SEDModel(_ModelRuntime):
         warn_measured(text, AlphaFeUnconstrainedWarning, stacklevel=3, **measurements)
 
     def _warn_sfh_weakly_constrained(self, spec):
-        """Warn once per build when a weakly constrained SFH family fits photometry alone (#3871).
+        """Warn once per build when a weakly constrained SFH family is free on photometry (#3871).
 
-        ``tsnorm``, ``lnorm`` and ``continuity`` do not converge on photometry
-        alone at the default sampler budget (R-hat above 1.01 and/or divergences
-        above 1%). Quiet when the observation has a spectrum, cannot do
-        photometry, or the mean SFH is any other family.
+        ``tsnorm``, ``lnorm`` and ``continuity`` did not converge on photometry alone at the
+        default sampler budget in the default-budget sweep (R-hat above 1.01 and/or
+        divergences above 1%). Not tested with a spectrum. Quiet when the observation has a
+        spectrum, cannot do photometry, the mean SFH is any other family, or no shape
+        parameter of the family is free (``log_total_mass`` alone does not count), the way
+        :meth:`_warn_alpha_fe_unconstrained` judges a free parameter.
         """
+        from tengri.components.stellar.sfh.registry import SFH_REGISTRY
+
         if self.observation is None:
             return
         if self.observation.spectroscopy is not None:
@@ -5054,16 +5058,22 @@ class SEDModel(_ModelRuntime):
         if raw is None:
             return
         names = [raw] if isinstance(raw, str) else list(raw)
-        weak = [n for n in names if n in {"tsnorm", "lnorm", "continuity"}]
+        free = set(spec.free_params)
+        weak = [
+            n
+            for n in names
+            if n in {"tsnorm", "lnorm", "continuity"}
+            and any(p in free for p in SFH_REGISTRY[n].params if not p.endswith("log_total_mass"))
+        ]
         if not weak:
             return
         label = ", ".join(weak)
         n_bands = getattr(self.observation.photometry, "n_filters", 0)
         text = (
-            f"The {label} star-formation history is fitted to photometry only: its shape is "
-            "weakly constrained, and at the default sampler settings the chains typically do "
-            "not reach R-hat < 1.01 with at most 1% divergences (#3871). Add a spectrum, or "
-            "use dpl, delayed or declining_exp, whose default photometry fits converge."
+            f"The {label} star-formation history has free shape parameters and is fitted to "
+            "photometry only: its shape is weakly constrained, and at the default sampler "
+            "settings the chains typically do not reach R-hat < 1.01 with at most 1% "
+            "divergences (#3871). This was not tested with a spectrum."
         )
         warn_measured(
             text,

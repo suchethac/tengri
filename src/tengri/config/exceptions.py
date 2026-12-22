@@ -497,11 +497,12 @@ class SFHWeaklyConstrainedWarning(AdvisoryWarning):
 
     The shape of the ``tsnorm``, ``lnorm`` and ``continuity`` star-formation
     histories is weakly constrained by broadband photometry alone: at the
-    library default fit budget the NUTS chains do not reach R-hat below 1.01
-    with divergences at or below 1%, so the posterior shape is poorly
-    determined. The model still builds, so this warns rather than refuses.
-    Add a spectrum, or use ``dpl``, ``delayed`` or ``declining_exp``, whose
-    default photometry fits converge.
+    library default fit budget the NUTS chains did not reach R-hat below 1.01
+    with divergences at or below 1% in the default-budget sweep, so the
+    posterior shape is poorly determined. It is raised only when a shape
+    parameter of the family is free (``log_total_mass`` alone does not count).
+    These families were not tested with a spectrum. The model still builds, so
+    this warns rather than refuses.
 
     Filter this category if you accept it.
     """

@@ -46,7 +46,7 @@ X = \frac{t - t_p}{w},
 $$ (eq-skewed-kernel)
  where $t_p$ is the peak lookback time, $w$ is the Gaussian width, and $\gamma$ is the skewness parameter ($\gamma = 0$ recovers a symmetric Gaussian).
 
-**Weakly constrained families on photometry alone.** Fitted to photometry alone at the default settings, the shape of the `tsnorm`, `lnorm` and `continuity` families is weakly constrained (R-hat above 1.01 and/or divergences above 1% in the default-budget sweep) and the build emits an advisory (`SFHWeaklyConstrainedWarning`). A spectrum constrains them; `dpl`, `delayed` and `declining_exp` converge at the defaults.
+**Weakly constrained families on photometry alone.** Fitted to photometry alone at the default settings, the shape of the `tsnorm`, `lnorm` and `continuity` families is weakly constrained (R-hat above 1.01 and/or divergences above 1% in the default-budget sweep) and the build emits an advisory (`SFHWeaklyConstrainedWarning`) when a shape parameter of the family is free. These families were not tested with a spectrum.
 
 (app-sfh-burst)=
 

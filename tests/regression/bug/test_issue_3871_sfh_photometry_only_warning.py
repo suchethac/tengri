@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 
 import tengri
-from tengri import DEFAULT, SEDModel
+from tengri import DEFAULT, FREE, SEDModel
 from tengri.components.stellar.sps.dsps_wrapper import SSPData
 from tengri.config.exceptions import SFHWeaklyConstrainedWarning
 from tengri.parameters import Fixed
@@ -61,11 +61,27 @@ def _spectrum(rest_lo=3500.0, rest_hi=9000.0, resolution=2000.0, z=0.05):
     return tengri.Spectroscopy(wave_obs=wave_obs, resolution=resolution)
 
 
-def _model(ssp, observation, sfh_type):
+def _shape_param(sfh_type):
+    """The first shape parameter (not the mass) the registry declares for ``sfh_type``."""
+    from tengri.components.stellar.sfh.registry import SFH_REGISTRY
+
+    return next(
+        p
+        for p in SFH_REGISTRY[sfh_type].params
+        if not p.endswith(
+            ("log_total_mass", "peak_lbt_gyr")
+        )  # the Gyr timing is a Fixed-only alias
+    )
+
+
+def _model(ssp, observation, sfh_type, *, free=()):
+    """Build with every SFH parameter Fixed except the names in ``free`` (full names)."""
+    sfh = {"type": sfh_type, "all_params": Fixed(DEFAULT), "log_total_mass": Fixed(10.0)}
+    sfh.update({name: FREE for name in free})
     return SEDModel.build(
         ssp_data=ssp,
         observation=observation,
-        sfh={"type": sfh_type, "all_params": Fixed(DEFAULT), "log_total_mass": Fixed(10.0)},
+        sfh=sfh,
         met={"logzsol": Fixed(-0.3)},
         redshift=Fixed(0.05),
         neb={"type": "ssp"},
@@ -80,27 +96,47 @@ def _sfh_warnings(build):
 
 
 @pytest.mark.parametrize("sfh_type", ["tsnorm", "lnorm", "continuity"])
-def test_photometry_only_warns_once_and_names_the_family(ssp, sfh_type):
-    msgs = _sfh_warnings(lambda: _model(ssp, _photometry_only(), sfh_type))
+def test_free_shape_on_photometry_only_warns_once_and_names_the_family(ssp, sfh_type):
+    msgs = _sfh_warnings(
+        lambda: _model(ssp, _photometry_only(), sfh_type, free=[_shape_param(sfh_type)])
+    )
     assert len(msgs) == 1, msgs
     assert "photometry" in msgs[0]
     assert sfh_type in msgs[0]
     assert "#3871" in msgs[0]
+    assert "not tested with a spectrum" in msgs[0]
+
+
+@pytest.mark.parametrize("sfh_type", ["tsnorm", "lnorm", "continuity"])
+def test_fixed_shape_does_not_warn(ssp, sfh_type):
+    msgs = _sfh_warnings(lambda: _model(ssp, _photometry_only(), sfh_type))
+    assert msgs == []
+
+
+@pytest.mark.parametrize("sfh_type", ["tsnorm", "lnorm", "continuity"])
+def test_only_the_mass_free_does_not_warn(ssp, sfh_type):
+    from tengri.components.stellar.sfh.registry import SFH_REGISTRY
+
+    mass = next(p for p in SFH_REGISTRY[sfh_type].params if p.endswith("log_total_mass"))
+    msgs = _sfh_warnings(lambda: _model(ssp, _photometry_only(), sfh_type, free=[mass]))
+    assert msgs == []
 
 
 @pytest.mark.parametrize("sfh_type", ["tsnorm", "lnorm", "continuity"])
 def test_photometry_and_spectrum_does_not_warn(ssp, sfh_type):
     obs = tengri.Observation(photometry=_photometry(), spectroscopy=_spectrum())
-    msgs = _sfh_warnings(lambda: _model(ssp, obs, sfh_type))
+    msgs = _sfh_warnings(lambda: _model(ssp, obs, sfh_type, free=[_shape_param(sfh_type)]))
     assert msgs == []
 
 
 @pytest.mark.parametrize("sfh_type", ["dpl", "delayed", "declining_exp"])
-def test_converging_families_do_not_warn(ssp, sfh_type):
-    msgs = _sfh_warnings(lambda: _model(ssp, _photometry_only(), sfh_type))
+def test_other_families_do_not_warn(ssp, sfh_type):
+    msgs = _sfh_warnings(
+        lambda: _model(ssp, _photometry_only(), sfh_type, free=[_shape_param(sfh_type)])
+    )
     assert msgs == []
 
 
 def test_no_observation_does_not_warn(ssp):
-    msgs = _sfh_warnings(lambda: _model(ssp, None, "tsnorm"))
+    msgs = _sfh_warnings(lambda: _model(ssp, None, "tsnorm", free=[_shape_param("tsnorm")]))
     assert msgs == []
