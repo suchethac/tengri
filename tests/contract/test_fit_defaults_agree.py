@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """The fit surfaces agree about what a fit is (#1289).
 
-Five surfaces started a fit and three of them disagreed about the default:
+Surfaces that started a fit disagreed about the default (``SEDModel.fit`` and ``Galaxy.fit`` were
+removed in #3547 D2; the table shows the history):
 
     ForwardModel.fit   'vi'                  <- canonical
     Fitter.run         'vi_nonlinear_fast'   <- the engine ForwardModel.fit calls
@@ -20,8 +21,6 @@ Same objects, same data, two backends, no warning. ``'vi'`` and
 ``sample_mode="nonlinear_resample"``, differing only in Python logging — so
 aligning them preserves the posterior.
 
-``Galaxy.fit`` keeps ``"map"`` on purpose; the test below pins that as a
-*documented* difference rather than an accident.
 """
 
 from __future__ import annotations
@@ -41,7 +40,6 @@ pytestmark = pytest.mark.contract
 SHARED_DEFAULT = {
     "ForwardModel.fit": lambda: tengri.ForwardModel.fit,
     "Fitter.run": lambda: tengri.Fitter.run,
-    "SEDModel.fit": lambda: tengri.SEDModel.fit,
     "fit_batch": lambda: tengri.fit_batch,
 }
 
@@ -62,110 +60,6 @@ def test_the_default_is_a_real_working_backend():
     """Guard the guard: a DEFAULT_METHOD naming a phantom would pass above."""
     entry = get_backend(DEFAULT_METHOD)
     assert entry.tier != "broken", f"DEFAULT_METHOD={DEFAULT_METHOD!r} is tier='broken' (#1287)"
-
-
-def test_galaxy_fit_takes_method_not_backend():
-    sig = inspect.signature(tengri.Galaxy.fit)
-    assert "method" in sig.parameters, "Galaxy.fit must accept 'method'"
-    assert "backend" in sig.parameters, "'backend' must remain as a deprecated alias"
-
-
-class _RecordingFitter:
-    """Captures the method Galaxy.fit dispatches, without running inference."""
-
-    seen: str | None = None
-
-    def __init__(self, *a, **k):
-        pass
-
-    def run(self, method, **kw):
-        _RecordingFitter.seen = method
-        return "RESULT"
-
-
-class _RecordingBibliography:
-    def __init__(self):
-        self.cited: list = []
-
-    def add_backend(self, m):
-        self.cited.append(m)
-
-
-def _stub_galaxy():
-    """A Galaxy with just enough state for ``fit`` to reach dispatch."""
-    g = tengri.Galaxy.__new__(tengri.Galaxy)
-    g.build_model = lambda: None
-    g._flux_obs = [1.0]
-    g._noise = [0.1]
-    g.model = None
-    g.bibliography = _RecordingBibliography()
-    return g
-
-
-def _run_fit(**kwargs):
-    """Dispatch a fit against the recording fitter; return (method, galaxy)."""
-    from unittest.mock import patch
-
-    import tengri.facade as facade
-
-    g = _stub_galaxy()
-    with patch.object(facade, "Fitter", _RecordingFitter):
-        tengri.Galaxy.fit(g, **kwargs)
-    return _RecordingFitter.seen, g
-
-
-def test_galaxy_bare_fit_still_defaults_to_map():
-    """The facade's documented, deliberate divergence — pinned, not accidental."""
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        method, _ = _run_fit()
-    assert method == "map"
-    assert not caught, "the ordinary path must be silent"
-
-
-def test_galaxy_backend_alias_warns_and_is_honored():
-    """The alias must keep working, loudly — asserted by behavior, not source."""
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        method, _ = _run_fit(backend="vi")
-    assert method == "vi", "the deprecated alias must still select the backend"
-    assert any(issubclass(w.category, DeprecationWarning) for w in caught), (
-        "Galaxy.fit(backend=) must warn, not silently accept"
-    )
-
-
-def test_galaxy_method_kwarg_is_silent():
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        method, _ = _run_fit(method="mcmc_nuts")
-    assert method == "mcmc_nuts"
-    assert not caught, "the new spelling must not warn"
-
-
-def test_passing_both_method_and_backend_is_an_error():
-    """Two names for one concept must not be allowed to disagree silently."""
-    with pytest.raises(TypeError, match="backend"):
-        _run_fit(method="vi", backend="map")
-
-
-@pytest.mark.parametrize(
-    "kwargs,expected",
-    [({}, "map"), ({"backend": "vi"}, "vi"), ({"method": "mcmc_nuts"}, "mcmc_nuts")],
-)
-def test_the_citation_records_the_method_actually_run(kwargs, expected):
-    """Regression: the citation hook read the raw ``backend`` alias.
-
-    After ``backend`` became an optional alias defaulting to ``None``, that
-    line recorded ``None`` for every call that used the new spelling — three
-    of four paths — silently dropping the inference citation. Inspecting the
-    source would not have caught it.
-    """
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        _, g = _run_fit(**kwargs)
-    assert g.bibliography.cited == [expected], (
-        f"citation recorded {g.bibliography.cited} for {kwargs}, expected [{expected!r}]"
-    )
 
 
 def test_defaults_toml_advertises_only_real_methods():
@@ -222,11 +116,11 @@ def test_no_deprecation_warning_on_the_canonical_path():
         inspect.signature(tengri.Fitter.run)
 
 
-def test_sedmodel_fit_emits_no_deprecation_warning(ssp_data_wne, simple_observation):
-    """SEDModel.fit is un-deprecated sugar — it must not warn.
+def test_forward_fit_emits_no_deprecation_warning(ssp_data_wne, simple_observation):
+    """ForwardModel.fit must not warn.
 
-    Regression for #1322 Wave 3: SEDModel.fit was un-deprecated as the
-    Bagpipes one-liner. Verify it emits NO DeprecationWarning on actual use.
+    Regression for #1322 Wave 3, kept on the canonical surface now that the SEDModel.fit sugar
+    is removed (#3547 D2): a real fit emits NO tengri DeprecationWarning.
     """
     from tengri import DEFAULT
 
