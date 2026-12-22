@@ -108,10 +108,14 @@ class TestOrderedTxFromLatents:
 
 class TestLatentsFromOrderedTxDocstringDomain:
     def test_needs_ordered_tx_with_gap(self):
-        """The inverse is documented to require tx ordered with the minimum gap."""
-        tx = jnp.array([0.9, 0.5, 0.2])  # unordered: outside the documented domain
-        z = latents_from_ordered_tx(tx)
+        """The inverse does not sort: an unordered triple maps outside [0, 1]."""
+        unordered = jnp.array([0.9, 0.5, 0.2])
+        z = latents_from_ordered_tx(unordered)
         assert z.shape == (3,)
+        assert bool(jnp.any((z < 0.0) | (z > 1.0))), "an unordered triple must not look valid"
+        # The same times, ordered, are a valid triple: ordering is what the caller must enforce.
+        z_sorted = latents_from_ordered_tx(jnp.sort(unordered))
+        assert bool(jnp.all((z_sorted >= 0.0) & (z_sorted <= 1.0)))
 
 
 class TestRegistry:
