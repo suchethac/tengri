@@ -233,10 +233,90 @@ def scan_cached_loader_uses(paths: Iterable[Path]) -> list[tuple[Path, int, str,
             return cached_read(node.value, names)
         return loader_call(node)
 
+    host_calls = {"len", "float", "int", "tuple", "list", "abs", "host_array"}
+    arithmetic = (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow, ast.MatMult)
+
+    def touches_jax(fn: ast.AST) -> bool:
+        """True when the function body names jax, jnp or device_table."""
+        return any(
+            isinstance(node, ast.Name) and node.id in {"jax", "jnp", "device_table"}
+            for node in ast.walk(fn)
+        )
+
+    def host_only(node: ast.AST, names: set[str], host_names: set[str] = frozenset()) -> bool:
+        """True for a value computed without JAX: loader output, a literal, a numpy or
+        host call, a host metadata attribute (``.shape``, ...), or arithmetic on
+        those alone."""
+        if isinstance(node, ast.Constant):
+            return True
+        if isinstance(node, ast.Name):
+            return node.id in host_names or cached_read(node, names)
+        if cached_read(node, names):
+            return True
+        if isinstance(node, ast.Attribute):
+            return node.attr in HOST_ATTRS
+        if isinstance(node, ast.Call):
+            f = node.func
+            if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name):
+                return f.value.id == "np"
+            return isinstance(f, ast.Name) and f.id in host_calls
+        if isinstance(node, ast.UnaryOp):
+            return host_only(node.operand, names, host_names)
+        if isinstance(node, ast.BinOp):
+            return host_only(node.left, names, host_names) and host_only(
+                node.right, names, host_names
+            )
+        if isinstance(node, ast.Subscript):
+            return host_only(node.value, names, host_names)
+        if isinstance(node, (ast.Tuple, ast.List)):
+            return all(host_only(e, names, host_names) for e in node.elts)
+        return False
+
+    def host_names_in(body: list[ast.stmt], names: set[str]) -> set[str]:
+        """Local names whose every binding in the function is host-only."""
+        bindings: dict[str, list[ast.AST]] = {}
+        for stmt in body:
+            for node in ast.walk(stmt):
+                if isinstance(node, ast.Assign):
+                    targets = node.targets
+                elif isinstance(node, (ast.AnnAssign, ast.AugAssign)) and node.value is not None:
+                    targets = [node.target]
+                else:
+                    continue
+                for target in targets:
+                    for t in ast.walk(target):
+                        if isinstance(t, ast.Name) and isinstance(t.ctx, ast.Store):
+                            bindings.setdefault(t.id, []).append(node.value)
+        host_names: set[str] = set()
+        while True:
+            found = {
+                name
+                for name, values in bindings.items()
+                if all(host_only(value, names, host_names) for value in values)
+            }
+            if found <= host_names:
+                return host_names
+            host_names |= found
+
+    def in_host_call(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> bool:
+        """True when an arithmetic expression is enclosed in a host call or device_table."""
+        child = node
+        p = parents.get(node)
+        while isinstance(p, (ast.BinOp, ast.UnaryOp)):
+            child, p = p, parents.get(p)
+        if not isinstance(p, ast.Call) or child not in p.args:
+            return False
+        f = p.func
+        if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name):
+            return f.value.id == "np"
+        return isinstance(f, ast.Name) and (f.id in host_calls or f.id == "device_table")
+
     rows: list[tuple[Path, int, str, str]] = []
     for path, tree in files:
         for fn in ast.walk(tree):
             if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                continue
+            if not touches_jax(fn):
                 continue
             body = (
                 fn.body if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) else [fn.body]
@@ -256,6 +336,11 @@ def scan_cached_loader_uses(paths: Iterable[Path]) -> list[tuple[Path, int, str,
                         for t in ast.walk(target)
                         if isinstance(t, ast.Name)
                     )
+            host_names = host_names_in(body, names)
+            parents: dict[ast.AST, ast.AST] = {}
+            for node in ast.walk(fn):
+                for child in ast.iter_child_nodes(node):
+                    parents[child] = node
             for node in ast.walk(fn):
                 if (
                     isinstance(node, ast.Call)
@@ -275,6 +360,23 @@ def scan_cached_loader_uses(paths: Iterable[Path]) -> list[tuple[Path, int, str,
                             "VIOLATION: bare cached-loader read",
                         )
                     )
+                if (
+                    isinstance(node, ast.BinOp)
+                    and isinstance(node.op, arithmetic)
+                    and not in_host_call(node, parents)
+                ):
+                    left, right = node.left, node.right
+                    if (cached_read(left, names) and not host_only(right, names, host_names)) or (
+                        cached_read(right, names) and not host_only(left, names, host_names)
+                    ):
+                        rows.append(
+                            (
+                                path,
+                                node.lineno,
+                                ast.unparse(node)[:60],
+                                "VIOLATION: bare cached-loader arithmetic",
+                            )
+                        )
     return rows
 
 
