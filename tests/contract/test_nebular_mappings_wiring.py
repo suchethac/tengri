@@ -151,7 +151,7 @@ def test_unknown_neb_key_refused(ssp_data_fsps):
     """Unknown keys in neb dict are refused at grammar validation."""
     obs = Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r"]))
 
-    with pytest.raises(ValueError, match="Unknown key"):
+    with pytest.raises(ValueError, match="Unknown key 'densty'"):
         SEDModel.build(
             ssp_data=ssp_data_fsps,
             observation=obs,
@@ -159,7 +159,6 @@ def test_unknown_neb_key_refused(ssp_data_fsps):
             redshift=Fixed(0.1),
             neb={
                 "type": "cue",
-                "ionizing_source_warning": "suppress",
                 "densty": "cpr",  # typo: should be 'density'
             },
         )
