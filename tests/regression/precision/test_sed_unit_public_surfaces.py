@@ -68,6 +68,13 @@ def _normalize(node):
     return node
 
 
+def _is_rounding_residual(values):
+    """Where ``values`` are what a cancellation of order-one numbers leaves: whole multiples of
+    ``2**-53`` no larger than 1e-14. A physical flux of 1e-28 is not one, so it stays compared."""
+    units = values * 2.0**53
+    return (np.abs(values) <= 1e-14) & (units == np.round(units))
+
+
 def _compare_outputs(plain, forced, label: str):
     """Two outputs are the same physical values: same tree structure, every numeric leaf
     allclose at ``rtol = 1e-12`` (see ``atol`` below; NaN in plain must be NaN in forced at the
@@ -95,10 +102,12 @@ def _compare_outputs(plain, forced, label: str):
         zero = (pa == 0.0) | (fa == 0.0)
         if zero.any():
             assert np.all(np.abs(pa[zero] - fa[zero]) <= 1e-14), f"{label}: leaf {i}: {fa[zero]}"
-        if (~zero).any():
+        # The same residual can also be nonzero in both runs (-2.2e-16 against -6.7e-16).
+        compared = ~(zero | (_is_rounding_residual(pa) & _is_rounding_residual(fa)))
+        if compared.any():
             np.testing.assert_allclose(
-                fa[~zero],
-                pa[~zero],
+                fa[compared],
+                pa[compared],
                 rtol=RTOL,
                 atol=floor,
                 equal_nan=bool(np.isnan(pa).any()),
@@ -182,6 +191,17 @@ def _batch_params(params):
 
 
 _RECIPES = ("star_forming_photometry", "dust_demo", "quiescent_z0")
+
+
+def test_compare_outputs_accepts_rounding_residuals_and_catches_a_unit_leak():
+    """Residuals of a cancellation pass; a small flux off by the unit, or by 1e-9, fails."""
+    _compare_outputs({"r": -(2.0**-52)}, {"r": -3 * 2.0**-52}, "residual")
+    flux = np.array([3.1e-28, 4.7e-29])
+    for wrong in (flux * 2.0**-100, flux * 2.0**100, flux * (1.0 + 1e-9)):
+        with pytest.raises(AssertionError):
+            _compare_outputs({"f": flux}, {"f": wrong}, "leak")
+    with pytest.raises(AssertionError):
+        _compare_outputs({"r": -(2.0**-52)}, {"r": -(2.0**-152)}, "leaked residual")
 
 
 @pytest.mark.parametrize("function_name", sorted(CALLS))
