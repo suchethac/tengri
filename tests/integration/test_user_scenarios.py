@@ -181,6 +181,10 @@ def map_chi2_per_band(result: dict) -> float:
     """
     posterior = result["posterior"]
     free = {name: posterior.params[name] for name in result["truth"]}
+    # A stochastic-SFH fit also fits the field realization: without it the prediction is the
+    # smooth SFH alone, which is not the model the optimizer fitted (d1: 9.7 vs 0.7 per band).
+    if "psd_xi" in posterior.params:
+        free["sfh_field_xi"] = posterior.params["psd_xi"]
     pred = np.asarray(result["model"].predict_photometry(free))
     resid = (pred - np.asarray(result["data"])) / np.asarray(result["noise"])
     return float(np.sum(resid**2) / resid.size)
@@ -922,19 +926,7 @@ class TestInferenceStressTests:
             result,
             {"sfh_dbp_log_total_mass": 0.3},
         )
-        # The fit is underdetermined (D=11 free parameters on 11 bands). The MAP is the mode of the
-        # unconstrained-space posterior, whose position (and so its chi-square) depends on the
-        # parametrization: with the dense_basis timing quantiles as ordered unit latents (#3871)
-        # it sits at chi-square ~9.7 per band, while the old unordered quantiles gave < 3. The
-        # optimizer is not what moved: every start reaches the same optimum, so the viability
-        # claim is that a second start, with a different key, reaches the same chi-square.
-        chi2 = map_chi2_per_band(result)
-        again = result["fitter"].run("map", key=jax.random.PRNGKey(7))
-        chi2_again = map_chi2_per_band({**result, "posterior": again})
-        assert np.isfinite(chi2) and chi2_again == pytest.approx(chi2, rel=1e-3), (
-            f"D1: MAP chi-square per band {chi2:.4f} from the test key but {chi2_again:.4f} from "
-            "another start: the optimizer is not converging to one optimum"
-        )
+        assert_fits_mock(result)
 
 
 class TestEdgeCases:
