@@ -1595,20 +1595,22 @@ _PCHIP_GATE_WIDTH_ANGLE = 1e-2  # bounded cosine-like angle between the unconstr
 # opposite ways
 
 
-def _pow2_inverse_scale(*arrays: jnp.ndarray) -> jnp.ndarray:
-    """Exact power of two that rescales the largest ``|a|`` of the arrays into [0.5, 1).
+def _inverse_scale(*arrays: jnp.ndarray) -> jnp.ndarray:
+    """Reciprocal of the largest ``|a|`` of the arrays (1 where that is not a normal number).
 
-    ``s`` is the stop-gradiented max of the ``|a|``: a constant for autodiff, so the
-    normalization never adds a kink to the gradient. ``jnp.frexp`` returns the
-    exponent without rounding, so the result is an exact power of two and the
-    rescale loses no bit; it is 1 where ``s`` is 0.
+    Multiplying the arrays by it brings the largest into (0, 1] at any data scale, so
+    ratios, products and the harmonic mean are formed on O(1) numbers whatever the
+    unit of the table (a column of SED values around 1e-35 is not zeroed by an
+    absolute floor). The maximum is stop-gradiented: a constant for autodiff, so the
+    normalization never adds a kink to the gradient. (``jnp.frexp`` would give an exact
+    power of two but its batching rule mis-shapes the exponent under ``vmap``.)
     """
     s = jnp.abs(arrays[0])
     for a in arrays[1:]:
         s = jnp.maximum(s, jnp.abs(a))
     s = jax.lax.stop_gradient(s)
-    _, e = jnp.frexp(s)
-    return jnp.ldexp(jnp.ones_like(s), -e)
+    ok = s >= jnp.finfo(s.dtype).tiny
+    return jnp.where(ok, 1.0 / jnp.where(ok, s, 1.0), 1.0)
 
 
 def _smoothstep(u: jnp.ndarray) -> jnp.ndarray:
@@ -1637,8 +1639,8 @@ def _pchip_interior_slope(
     Notes
     -----
     Every comparison is dimensionless: both secants are first rescaled by an
-    exact power of two (:func:`_pow2_inverse_scale`) that brings the larger
-    magnitude into [0.5, 1), so a column of tiny values (SED units, e.g. 1e-35)
+    the reciprocal of the larger magnitude (:func:`_inverse_scale`), which brings
+    the larger magnitude to 1, so a column of tiny values (SED units, e.g. 1e-35)
     gets the same gated tangent as the same column at unit scale, in float32 as
     well as float64. The one dtype constant is ``eps**2`` on the normalized
     ratio ``r``: below it the gate smoothstep is under 1e-20 of the tangent, and
@@ -1647,10 +1649,10 @@ def _pchip_interior_slope(
     # Monotonicity: both secants share the same strict sign (sign tests on the
     # unscaled values, so they cannot be affected by the rescale).
     mono = ((d_left > 0.0) & (d_right > 0.0)) | ((d_left < 0.0) & (d_right < 0.0))
-    # Rescale both secants by the same exact power of two: their ratio and the
-    # harmonic mean are then computed on numbers in [~eps^2, 1] at any data scale,
-    # and the final division by the power of two is exact.
-    inv = _pow2_inverse_scale(d_left, d_right)
+    # Rescale both secants by the same factor: their ratio and the harmonic mean
+    # are then computed on numbers in (0, 1] at any data scale, and the result
+    # is scaled back.
+    inv = _inverse_scale(d_left, d_right)
     ln = d_left * inv
     rn = d_right * inv
     # Gate on the dimensionless ratio small / big over the interior gate width.
@@ -1693,7 +1695,7 @@ def _pchip_edge_slope(
     into an FMA, which moves the slope by about 1e-13 relative).
 
     Every comparison is dimensionless: ``d`` and ``m0`` are rescaled by one
-    exact power of two (:func:`_pow2_inverse_scale`), so the extremum, cap and
+    the reciprocal of the larger magnitude (:func:`_inverse_scale`), so the extremum, cap and
     angle gates see the same numbers for a column of SED-scale values (1e-35)
     as at unit scale, in float32 as well as float64. The ratio ``r`` is clipped
     to +-1e6, which both bounds the gate arguments and turns an
@@ -1704,7 +1706,7 @@ def _pchip_edge_slope(
     if fence:
         p, q = jax.lax.optimization_barrier((p, q))
     d = (p - q) / (h0 + h1)
-    inv = _pow2_inverse_scale(d, m0)
+    inv = _inverse_scale(d, m0)
     dn = d * inv
     mn = m0 * inv
     live = mn != 0.0  # a zero boundary secant is the only dead case
