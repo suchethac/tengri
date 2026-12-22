@@ -340,6 +340,10 @@ def rest_frame_luminosity(
     Notes
     -----
     **JIT-compatible**: yes, all operations are ``jnp`` primitives.
+    ``convention`` is a static
+    :class:`~tengri.utils.filter_convention.FilterConvention` and must be
+    passed as a static argument under :func:`jax.jit` (e.g.
+    ``static_argnames=['convention']``).
 
     The photometric luminosity is:
 
@@ -412,6 +416,10 @@ def rest_frame_color(
     Notes
     -----
     **JIT-compatible**: yes, all operations are ``jnp`` primitives.
+    ``convention`` is a static
+    :class:`~tengri.utils.filter_convention.FilterConvention` and must be
+    passed as a static argument under :func:`jax.jit` (e.g.
+    ``static_argnames=['convention']``).
 
     The color is computed from the flux ratio:
 
