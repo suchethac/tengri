@@ -620,7 +620,7 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
                         internal[int_name] = translated
                         if is_sfh:
                             internal[pub_name] = translated
-                else:
+                elif not (pub_name in _LATENT_DECLINING_EXP and _physical_declining_exp_given(params)):
                     raise KeyError(f"Free parameter '{pub_name}' not found in params dict")
 
     # Handle field latent vector (both full and short names)
@@ -757,6 +757,14 @@ def check_unknown_params(params, param_map):
         raise UnknownParameterError(_unknown_param_msg(unrecognized, param_map))
 
 
+_LATENT_DECLINING_EXP = ("sfh_declining_exp_u_w", "sfh_declining_exp_u_age")
+
+
+def _physical_declining_exp_given(params):
+    """True when both physical ``declining_exp`` names stand in for the latents (#3871)."""
+    return "sfh_declining_exp_tau_gyr" in params and "sfh_declining_exp_age_frac" in params
+
+
 def check_missing_free_params(params, spec, param_map=None):
     """Raise when a free (non-Fixed) parameter has no value in ``params``.
 
@@ -806,6 +814,8 @@ def check_missing_free_params(params, spec, param_map=None):
         if legacy_flat_spec and pub_name.startswith(("agn_", "radio_", "xray_", "igm_")):
             continue
         if pub_name == "sfh_field_xi" and "psd_xi" in params:
+            continue
+        if pub_name in _LATENT_DECLINING_EXP and _physical_declining_exp_given(params):
             continue
         if gyr_supplies_fraction(pub_name, params):
             continue

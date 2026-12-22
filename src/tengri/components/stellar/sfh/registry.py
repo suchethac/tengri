@@ -1189,6 +1189,9 @@ _register(
             "sfh_declining_exp_tau_gyr": ("tau", 1e9, 0.0),
             "sfh_declining_exp_age_gyr": ("age", 1e9, 0.0),
             "sfh_declining_exp_age_frac": ("sfh_declining_exp_age_frac", 1.0, 0.0),
+            # Latents: mapped to tau_gyr / age_frac before the kernel reads them (#3871).
+            "sfh_declining_exp_u_w": ("sfh_declining_exp_u_w", 1.0, 0.0),
+            "sfh_declining_exp_u_age": ("sfh_declining_exp_u_age", 1.0, 0.0),
         },
         composition_type="additive",
     ),

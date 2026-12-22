@@ -2821,6 +2821,12 @@ def evaluate_sfh(
 
     z = jnp.asarray(require_redshift(params, "components.stellar.component.apply"))
     t_obs_gyr = jnp.asarray(_age_at_z(z)).reshape(())
+    from tengri.components.stellar.sfh._latent_declining_exp import (
+        LATENT_DECLINING_EXP_NAMES,
+        physical_params_from_latents,
+    )
+
+    params = physical_params_from_latents(params, t_obs_gyr)
 
     # ── 2. Evaluate mean SFH on grid (registry-driven) ──────────────
     # Translate user-facing public params → SFH-function kwargs via
@@ -2854,6 +2860,8 @@ def evaluate_sfh(
 
     sfh_kwargs = {}
     for public_name, (internal_name, scale, offset) in internal_param_map.items():
+        if public_name in LATENT_DECLINING_EXP_NAMES:
+            continue  # consumed by physical_params_from_latents above
         if public_name in params:
             raw = params[public_name]
         else:

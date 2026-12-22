@@ -2186,6 +2186,9 @@ def _settle_timing_pairs_for_build(resolved: dict, provenance: dict[str, str]) -
     return settle_timing_pairs(resolved, provenance, redshift_fixed=fixed_z)
 
 
+_USER_TAGS = frozenset({"user_free", "user_prior", "user_fixed"})
+
+
 def _settle_declining_exp_latent(
     resolved: dict, provenance: dict[str, str], excluded: frozenset[str]
 ) -> frozenset[str]:
@@ -2231,6 +2234,12 @@ def _settle_declining_exp_latent(
     )
     if not is_on:
         for name in (u_w, u_age):
+            if provenance.get(name) in _USER_TAGS:
+                raise ValueError(
+                    f"Unknown parameter '{name}': the declining_exp latents exist only in "
+                    "latent mode, which needs tau_gyr and age_frac both free with the "
+                    "library default prior (all_params FREE, or named FREE)"
+                )
             resolved.pop(name, None)
             provenance.pop(name, None)
         return excluded | {u_w, u_age}
@@ -2238,9 +2247,10 @@ def _settle_declining_exp_latent(
         resolved.pop(name)
         provenance.pop(name, None)
     for name in (u_w, u_age):
-        resolved[name] = Uniform(0.0, 1.0, default=0.5)
-        provenance[name] = "latent_free"
-    return excluded
+        if name not in resolved:
+            resolved[name] = Uniform(0.0, 1.0, default=0.5)
+            provenance[name] = "latent_free"
+    return excluded | {tau, age}
 
 
 def _warn_redshift_law_support(resolved: dict, structural) -> None:

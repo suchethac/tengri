@@ -248,3 +248,63 @@ def declining_exp_from_latents(u_w, u_age, age_universe_gyr, frac_bounds, tau_bo
         t1,
     )
     return age_gyr, tau_gyr, age_gyr / age_universe_gyr
+
+
+#: The two latent public names of the ``declining_exp`` mode (#3871).
+LATENT_DECLINING_EXP_NAMES = ("sfh_declining_exp_u_w", "sfh_declining_exp_u_age")
+
+#: The physical ``declining_exp`` names the latents stand for: ``(tau_gyr, age_frac)``.
+PHYSICAL_DECLINING_EXP_NAMES = ("sfh_declining_exp_tau_gyr", "sfh_declining_exp_age_frac")
+
+
+def physical_params_from_latents(params, age_universe_gyr):
+    """Fill the physical ``tau_gyr`` and ``age_frac`` from the latents, when absent.
+
+    Physical values come first: a dict that carries both physical names is returned
+    unchanged, latents and all. The latents map forward only when the physical pair is
+    absent. A dict with exactly one physical name next to the latents is refused, since
+    the pair is one draw and a mixed dict has no defined meaning.
+
+    Parameters
+    ----------
+    params : Mapping
+        Public parameter dict, possibly holding the latent and/or physical names.
+    age_universe_gyr : float or jnp array
+        Age of the universe at the model redshift. [Gyr] May be traced.
+
+    Returns
+    -------
+    dict
+        ``params`` unchanged, or a new dict with the physical pair added.
+
+    Raises
+    ------
+    ConfigError
+        If exactly one of ``tau_gyr`` and ``age_frac`` is given next to the latents.
+
+    Notes
+    -----
+    **JIT-compatible**: yes; the presence tests are static dict-key checks, and the map
+    is :func:`declining_exp_from_latents`.
+    """
+    from tengri.config.exceptions import ConfigError
+
+    if not all(name in params for name in LATENT_DECLINING_EXP_NAMES):
+        return params
+    present = [name in params for name in PHYSICAL_DECLINING_EXP_NAMES]
+    if all(present):
+        return params
+    if any(present):
+        raise ConfigError(
+            "declining_exp latent mode: give both 'sfh_declining_exp_tau_gyr' and "
+            "'sfh_declining_exp_age_frac', or the two latents, not one physical value"
+        )
+    _, tau_gyr, age_frac = declining_exp_from_latents(
+        params[LATENT_DECLINING_EXP_NAMES[0]],
+        params[LATENT_DECLINING_EXP_NAMES[1]],
+        age_universe_gyr,
+        LATENT_DECLINING_EXP_FRAC_BOUNDS,
+        LATENT_DECLINING_EXP_TAU_BOUNDS,
+    )
+    tau_name, frac_name = PHYSICAL_DECLINING_EXP_NAMES
+    return {**params, tau_name: tau_gyr, frac_name: age_frac}
