@@ -1237,38 +1237,6 @@ class _CatalogFitterOriginal:
                 **kwargs,
             )
 
-        # #1671 made operational: this catalog fit runs on a resolved
-        # precompute LUT, so price the LUT's forward bias against the whole
-        # catalog's SNR once and warn with the number when the amplified
-        # estimate is material. Once per catalog fitter instance.
-        if not self._lut_bias_checked and self._pre_approx_model is not None:
-            self._lut_bias_checked = True
-            from tengri.inference.fitter import _warn_if_lut_bias_amplified
-
-            try:
-                all_flux = np.concatenate(
-                    [np.asarray(g["flux_obs"]).reshape(-1) for g in self.galaxies]
-                )
-                all_noise = np.concatenate(
-                    [np.asarray(g["noise"]).reshape(-1) for g in self.galaxies]
-                )
-            except TengriError:
-                logging.getLogger(__name__).warning(
-                    "LUT-bias advisory skipped: galaxy flux/noise arrays could not be "
-                    "concatenated.",
-                    exc_info=True,
-                )
-                all_flux = all_noise = None
-            if all_flux is not None:
-                _warn_if_lut_bias_amplified(
-                    self._pre_approx_model,
-                    self.model,
-                    all_flux,
-                    all_noise,
-                    self.data_type,
-                    surface="CatalogFitter",
-                )
-
         # Auto-select store mode based on catalog size if not specified
         if store is None:
             if self.n_galaxies <= 1000:
@@ -1335,6 +1303,38 @@ class _CatalogFitterOriginal:
                     "feature_precomp",
                     message + f" (catalog of {self.n_galaxies} galaxies;"
                     f" {evals} galaxy-evaluations total).",
+                )
+
+        # #1671 made operational: price the LUT's forward bias against the whole
+        # catalog's SNR once per fitter instance. Runs after the per-age gate so a
+        # table the gate just built is priced against the resolved model, not the
+        # pre-gate (exact) one.
+        if not self._lut_bias_checked and self._pre_approx_model is not None:
+            self._lut_bias_checked = True
+            from tengri.inference.fitter import _warn_if_lut_bias_amplified
+
+            try:
+                all_flux = np.concatenate(
+                    [np.asarray(g["flux_obs"]).reshape(-1) for g in self.galaxies]
+                )
+                all_noise = np.concatenate(
+                    [np.asarray(g["noise"]).reshape(-1) for g in self.galaxies]
+                )
+            except TengriError:
+                logging.getLogger(__name__).warning(
+                    "LUT-bias advisory skipped: galaxy flux/noise arrays could not be "
+                    "concatenated.",
+                    exc_info=True,
+                )
+                all_flux = all_noise = None
+            if all_flux is not None:
+                _warn_if_lut_bias_amplified(
+                    self._pre_approx_model,
+                    self.model,
+                    all_flux,
+                    all_noise,
+                    self.data_type,
+                    surface="CatalogFitter",
                 )
 
         if resolved in self._NATIVE_VMAPPABLE:
@@ -1610,7 +1610,10 @@ class _CatalogFitterOriginal:
                 presence=g.get("presence", None),
                 cache=self.cache,
                 profile_mass=profile_mass,
-                approx=self.approx,
+                # A declined per-age gate leaves the table deferred: wrapping the
+                # exact model in an inner Fitter on approx="auto" would rebuild the
+                # table on the first .model read, so stay exact until the gate builds.
+                approx=None if self._per_age_deferred else self.approx,
             )
             self._dummy_fitters[key] = cached
         return cached

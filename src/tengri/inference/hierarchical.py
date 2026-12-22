@@ -552,6 +552,11 @@ class PopulationFitter:
     >>> # result = pop.run('vi', key=jax.random.PRNGKey(0))
     """
 
+    # Class-level default: a stub built with object.__new__ (no __init__ state)
+    # must not raise AttributeError when the per-age gate reads this attribute.
+    # __init__ overrides it for real instances.
+    _per_age_defer = False
+
     def __init__(
         self,
         model_factory,
@@ -853,33 +858,6 @@ class PopulationFitter:
 
         refuse_if_broken(method, allow_unvalidated=allow_unvalidated)
 
-        # Per-age auto table (deferred at construction): gate on evaluations x galaxies.
-        # Below break-even the exact path serves the population and the decline is recorded.
-        if self._per_age_defer:
-            from tengri.inference.fitter import (
-                _per_age_evaluations,
-                _per_age_gate,
-            )
-
-            try:
-                from tengri.parameters.defaults import get_inference_defaults
-
-                count_kwargs = {**get_inference_defaults(method), **kwargs}
-            except (ImportError, FileNotFoundError, OSError):
-                count_kwargs = dict(kwargs)
-
-            _evals = _per_age_evaluations(method, count_kwargs) * self.n_galaxies
-            _build, _message = _per_age_gate(self._template, _evals)
-            if _build:
-                self._per_age_defer = False
-            else:
-                self._template.record_decline(
-                    "approx",
-                    "feature_precomp",
-                    _message + f" (population of {self.n_galaxies} galaxies;"
-                    f" {_evals} galaxy-evaluations total).",
-                )
-
         # 6 canonical VI methods for PopulationFitter (no CFM in this table):
         #   vi_nonlinear / vi_nonlinear_fast → _run_geovi (standard NIFTy optimize_kl)
         #   vi_linear / vi_linear_fast       → _run_geovi with linear_resample mode
@@ -905,6 +883,35 @@ class PopulationFitter:
             self._refuse_unknown_kwargs(method, _method_map[method][0], kwargs)
         if method not in flat_method_map():
             self._refuse_flat_only_channels(method)
+
+        # Per-age auto table (deferred at construction): gate on evaluations x galaxies.
+        # Below break-even the exact path serves the population and the decline is recorded.
+        # Runs after the kwargs refusals so an uninitialized stub (object.__new__)
+        # never reads instance state before a bad kwarg is refused (#3702).
+        if self._per_age_defer:
+            from tengri.inference.fitter import (
+                _per_age_evaluations,
+                _per_age_gate,
+            )
+
+            try:
+                from tengri.parameters.defaults import get_inference_defaults
+
+                count_kwargs = {**get_inference_defaults(method), **kwargs}
+            except (ImportError, FileNotFoundError, OSError):
+                count_kwargs = dict(kwargs)
+
+            _evals = _per_age_evaluations(method, count_kwargs) * self.n_galaxies
+            _build, _message = _per_age_gate(self._template, _evals)
+            if _build:
+                self._per_age_defer = False
+            else:
+                self._template.record_decline(
+                    "approx",
+                    "feature_precomp",
+                    _message + f" (population of {self.n_galaxies} galaxies;"
+                    f" {_evals} galaxy-evaluations total).",
+                )
 
         if method not in _method_map:
             # Unreachable since 60418bd7f (2026-04-10): resolve_method refuses the name (#4058).
@@ -1242,12 +1249,15 @@ class PopulationFitter:
         if verbose:
             print("  Initializing per-galaxy params via vectorized MAP...")
 
+        # Decline leaves the table deferred: stay exact until the per-age gate builds.
+        _template_approx = None if self._per_age_defer else self.approx
         _template_gal = self.galaxies[0]
         _template_fitter = Fitter(
             model,
             _template_gal["flux_obs"],
             _template_gal["noise"],
             data_type=self.data_type,
+            approx=_template_approx,
         )
         map_solve_one = build_vectorized_map_solver(
             _template_fitter,
@@ -1626,12 +1636,15 @@ class PopulationFitter:
 
         # Template fitter: any galaxy's flux/noise will do, its model,
         # observation, and _data_args layout are reused inside map_solve_one.
+        # Decline leaves the table deferred: stay exact until the per-age gate builds.
+        _template_approx = None if self._per_age_defer else self.approx
         _template_gal = self.galaxies[0]
         _template_fitter = Fitter(
             model,
             _template_gal["flux_obs"],
             _template_gal["noise"],
             data_type=self.data_type,
+            approx=_template_approx,
         )
         map_solve_one = build_vectorized_map_solver(
             _template_fitter,
@@ -1979,12 +1992,15 @@ class PopulationFitter:
         if verbose:
             print("  Initializing per-galaxy params via vectorized MAP...")
 
+        # Decline leaves the table deferred: stay exact until the per-age gate builds.
+        _template_approx = None if self._per_age_defer else self.approx
         _template_gal = self.galaxies[0]
         _template_fitter = Fitter(
             model,
             _template_gal["flux_obs"],
             _template_gal["noise"],
             data_type=self.data_type,
+            approx=_template_approx,
         )
         map_solve_one = build_vectorized_map_solver(
             _template_fitter,

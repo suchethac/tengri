@@ -13,6 +13,7 @@ no real per-age table is ever built.
 from __future__ import annotations
 
 import sys
+import types
 import warnings
 
 import jax
@@ -280,3 +281,210 @@ def test_population_defers_at_construction(monkeypatch):
     )
     fitter.model_factory(psd_sigma=1.0, psd_tau_myr=50.0)
     assert captured["defer_per_age"] is True, captured
+
+
+# ------------------------------------------------------------------
+# Inner Fitters built after a decline stay on the exact path
+
+
+class _StopAtInnerFitter(Exception):
+    """Raised by the inner Fitter spy after it records the ``approx`` keyword."""
+
+
+def test_catalog_inner_fitter_stays_exact_after_a_decline(
+    synthetic_ssp, simple_observation, monkeypatch
+):
+    """After a declined run, ``_get_dummy_fitter`` passes ``approx=None``."""
+    monkeypatch.setattr(fitter_module, "_is_per_age_cue", lambda m: True)
+    monkeypatch.setattr(fitter_module, "_per_age_build_seconds", lambda m: 1000.0)
+    model = _build_model(synthetic_ssp, simple_observation)
+    galaxies = _galaxies(model, n=2)
+    fitter = _make_catalog_fitter(model, galaxies)
+    fitter.run("map", key=jax.random.PRNGKey(0), n_steps=1, verbose=False)
+    assert fitter._per_age_deferred is True
+
+    recorded = []
+
+    def spy(*args, **kwargs):
+        recorded.append(kwargs.get("approx"))
+        raise _StopAtInnerFitter
+
+    monkeypatch.setattr(fitter_module, "Fitter", spy)
+    fitter._dummy_fitters.clear()
+    with pytest.raises(_StopAtInnerFitter):
+        fitter._get_dummy_fitter()
+    assert recorded == [None], recorded
+
+
+def test_catalog_inner_fitter_follows_a_building_gate(
+    synthetic_ssp, simple_observation, monkeypatch
+):
+    """After a building run, ``_get_dummy_fitter`` passes the fitter's ``"auto"``."""
+    monkeypatch.setattr(fitter_module, "_is_per_age_cue", lambda m: True)
+    monkeypatch.setattr(fitter_module, "_per_age_build_seconds", lambda m: 0.001)
+    model = _build_model(synthetic_ssp, simple_observation)
+    galaxies = _galaxies(model, n=2)
+    fitter = _make_catalog_fitter(model, galaxies)
+    fitter.run("map", key=jax.random.PRNGKey(0), n_steps=1, verbose=False)
+    assert fitter._per_age_deferred is False
+
+    recorded = []
+
+    def spy(*args, **kwargs):
+        recorded.append(kwargs.get("approx"))
+        raise _StopAtInnerFitter
+
+    monkeypatch.setattr(fitter_module, "Fitter", spy)
+    fitter._dummy_fitters.clear()
+    with pytest.raises(_StopAtInnerFitter):
+        fitter._get_dummy_fitter()
+    assert recorded == ["auto"], recorded
+
+
+def test_catalog_bias_advisory_runs_after_the_gate_builds(
+    synthetic_ssp, simple_observation, monkeypatch
+):
+    """The LUT-bias advisory gets the post-gate model with deferral already cleared."""
+    monkeypatch.setattr(fitter_module, "_is_per_age_cue", lambda m: True)
+    monkeypatch.setattr(fitter_module, "_per_age_build_seconds", lambda m: 0.001)
+    model = _build_model(synthetic_ssp, simple_observation)
+    galaxies = _galaxies(model, n=2)
+    fitter = _make_catalog_fitter(model, galaxies)
+    fitter._pre_approx_model = model
+
+    seen = []
+
+    def spy(reference, resolved, *args, **kwargs):
+        seen.append((reference, resolved, fitter._per_age_deferred, fitter.model))
+
+    monkeypatch.setattr(fitter_module, "_warn_if_lut_bias_amplified", spy, raising=False)
+    fitter.run("map", key=jax.random.PRNGKey(0), n_steps=1, verbose=False)
+
+    assert len(seen) == 1, seen
+    reference, resolved, deferred_at_call, model_at_call = seen[0]
+    assert reference is model
+    assert resolved is fitter.model
+    assert resolved is not model
+    assert deferred_at_call is False
+    assert model_at_call is resolved
+
+
+# ------------------------------------------------------------------
+# PopulationFitter template Fitters follow the per-age gate
+
+
+class _StopAtTemplateFitter(Exception):
+    """Raised by the Fitter spy after it records the ``approx`` keyword."""
+
+
+class _StubDistribution:
+    """Minimal declared-prior stand-in for ``_physical_map``."""
+
+    def __init__(self, lo, hi):
+        self.bounds = (lo, hi)
+
+    def unstandardize(self, u):
+        return u
+
+
+class _StubSpec:
+    """Minimal spec read by ``build_flat_problem`` and the VI setup."""
+
+    stochastic = False
+    n_grid = 8
+    mean_sfh_type = "dpl"
+    bin_edges_gyr = None
+
+    def get_distribution(self, name):
+        if name == "sfh_field_psd_sigma":
+            return _StubDistribution(0.1, 3.0)
+        return _StubDistribution(10.0, 500.0)
+
+    def resolve_mirrors(self, params):
+        return params
+
+
+def _population_stub(deferred):
+    """A PopulationFitter built without construction, only the fields the setup reads."""
+    from tengri.inference.hierarchical import PopulationFitter
+
+    spec = _StubSpec()
+    galaxies = [
+        {
+            "flux_obs": jnp.ones(2, dtype=jnp.float32),
+            "noise": jnp.ones(2, dtype=jnp.float32),
+        }
+        for _ in range(2)
+    ]
+    model = types.SimpleNamespace(
+        spec=spec,
+        has_fixedz_photometry_precompute=False,
+        predict_photometry=lambda params: jnp.zeros(4),
+    )
+    fitter = object.__new__(PopulationFitter)
+    fitter.n_galaxies = len(galaxies)
+    fitter.galaxies = galaxies
+    fitter._spec = spec
+    fitter._free_names = ("sfh_field_psd_sigma", "sfh_field_psd_tau_myr")
+    fitter.psd_sigma_bounds = (0.1, 3.0)
+    fitter.psd_tau_bounds = (10.0, 500.0)
+    fitter.data_type = "photometry"
+    fitter.model_factory = lambda **kwargs: model
+    fitter._per_age_defer = deferred
+    fitter.approx = "auto"
+    return fitter
+
+
+@pytest.mark.parametrize("deferred", [True, False])
+def test_population_flat_template_fitter_follows_the_gate(monkeypatch, deferred):
+    """``build_flat_problem`` passes ``approx=None`` while deferred, else ``auto``."""
+    import tengri
+    import tengri.inference._hierarchical_flat as hf
+
+    stub = _population_stub(deferred)
+    recorded = []
+
+    def spy(*args, **kwargs):
+        recorded.append(kwargs.get("approx"))
+        raise _StopAtTemplateFitter
+
+    monkeypatch.setattr(tengri, "Fitter", spy)
+    with pytest.raises(_StopAtTemplateFitter):
+        hf.build_flat_problem(stub, key=jax.random.PRNGKey(0), verbose=False)
+
+    expected = None if deferred else "auto"
+    assert recorded == [expected], recorded
+
+
+@pytest.mark.parametrize(
+    "runner",
+    ["_run_native_vi_linear", "_run_native_vi_nonlinear", "_run_geovi_cfm"],
+)
+@pytest.mark.parametrize("deferred", [True, False])
+def test_population_vi_runners_template_fitter_follows_the_gate(monkeypatch, runner, deferred):
+    """The three VI runners pass ``approx=None`` while deferred, else ``auto``."""
+    import tengri
+    import tengri.inference.backends.vi.native as native
+
+    if runner == "_run_geovi_cfm":
+        pytest.importorskip("nifty8.re")
+
+    stub = _population_stub(deferred)
+    recorded = []
+
+    def spy(*args, **kwargs):
+        recorded.append(kwargs.get("approx"))
+        raise _StopAtTemplateFitter
+
+    def _engine(*args, **kwargs):
+        return (None, None, None)
+
+    monkeypatch.setattr(tengri, "Fitter", spy)
+    monkeypatch.setattr(native, "build_native_vi_linear_engine", _engine)
+    monkeypatch.setattr(native, "build_native_vi_nonlinear_engine", _engine)
+
+    with pytest.raises(_StopAtTemplateFitter):
+        getattr(stub, runner)(key=jax.random.PRNGKey(0), verbose=False)
+
+    expected = None if deferred else "auto"
+    assert recorded == [expected], recorded
