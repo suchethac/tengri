@@ -46,6 +46,8 @@ X = \frac{t - t_p}{w},
 $$ (eq-skewed-kernel)
  where $t_p$ is the peak lookback time, $w$ is the Gaussian width, and $\gamma$ is the skewness parameter ($\gamma = 0$ recovers a symmetric Gaussian).
 
+**Weakly constrained families on photometry alone.** Fitted to photometry alone at the default settings, the shape of the `tsnorm`, `lnorm` and `continuity` families is weakly constrained (R-hat above 1.01 and/or divergences above 1% in the default-budget sweep) and the build emits an advisory (`SFHWeaklyConstrainedWarning`) when a shape parameter of the family is free. These families were not tested with a spectrum.
+
 (app-sfh-burst)=
 
 ## Current Episode Component
@@ -78,6 +80,8 @@ $$ (eq-triweight-burst)
 (app-sfh-nonparametric)=
 
 ## Nonparametric SFH Models
+
+`continuity` fitted to photometry alone is weakly constrained; see the advisory note under Parametric Model Library.
 
 Two nonparametric SFH models are available for compatibility with existing codes and for comparison tests. Both describe the SFH as piecewise-constant in $N = 7$ lookback-time bins (default edges built from the source redshift as described below; at $z = 0$: 0, 30, 100 Myr, then 0.33, 1.11, 3.72, 12.41 and 13.79 Gyr), but differ in how the free parameters are defined and what priors they imply.
 

@@ -78,6 +78,12 @@ pedantry — there are two public ``list_filters``, one taking ``survey`` and
 one taking ``instrument``, and resolving the name globally reports the
 correct docstring of one as a violation of the other's signature.
 
+Check 5 covers bare role targets (``:func:`name```) and numpydoc See Also
+entries in ``src/``. It reports a bare name only when its last segment is
+defined nowhere under ``src/tengri``, so a real name attached to the wrong
+class passes. Check 6 requires every ``docs/*.md`` or ``.rst`` path named in
+``src/`` to exist.
+
 Usage
 -----
     python tools/check_doc_examples.py            # check
@@ -90,6 +96,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import builtins
 import inspect
 import re
 import sys
@@ -152,6 +159,29 @@ AUTODOC = re.compile(
     r"^\s*\.\.\s+auto(?:function|class|data|method|attribute|exception|module)::\s+([\w.]+)",
     re.MULTILINE,
 )
+
+#: First segments that name packages outside tengri and are therefore never
+#: resolved as tengri API targets (jax, numpy, scipy ... plus the standard
+#: library). A See Also entry or role naming one of these is prose about an
+#: external dependency, not a claim about the tengri API.
+_EXTERNAL_HEADS = frozenset(
+    {"jax", "numpy", "scipy", "matplotlib", "astropy", "h5py", "dsps", "nifty8", "blackjax"}
+)
+
+
+def _is_external_head(head: str) -> bool:
+    return head in _EXTERNAL_HEADS or head in sys.stdlib_module_names
+
+
+#: A numpydoc "See Also" section, up to the next section header. Entry bodies
+#: wrap across lines, so the block is captured lazily and parsed line by line.
+_SEE_ALSO_SECTION = re.compile(
+    r"^See Also\s*\n^[-]+\s*\n(.*?)(?=\n\S|\Z)", re.MULTILINE | re.DOTALL
+)
+
+#: A ``docs/<path>.md`` or ``docs/<path>.rst`` reference anywhere in a src/
+#: file — docstring, comment, or plain text.
+_DOCS_PATH_REF = re.compile(r"docs/(?:[A-Za-z0-9_./-]+\.(?:md|rst))")
 
 
 def is_excluded(path: Path) -> bool:
@@ -362,6 +392,15 @@ def bind_violations(code: str, namespace: dict, resolve) -> list[tuple[str, str]
 XREF = re.compile(r":(func|meth|class|attr|data|exc|obj|mod):`~?([^`<>]*?)(?:\s*<([^`>]+)>)?`")
 
 
+def _xref_target(m: re.Match) -> str | None:
+    """Cleaned target from an ``XREF`` match, or None when it spans prose."""
+    raw = m.group(3) if m.group(3) is not None else m.group(2)
+    for line in raw.splitlines():
+        if any(ch.isspace() for ch in line.strip()):
+            return None
+    return _clean_target(raw) or None
+
+
 def xref_targets(text: str) -> list[str]:
     """Every ``tengri.*`` cross-reference target in *text*, whitespace-joined.
 
@@ -371,8 +410,8 @@ def xref_targets(text: str) -> list[str]:
     """
     out = []
     for m in XREF.finditer(text):
-        target = re.sub(r"\s+", "", m.group(3) or m.group(2)).rstrip("()")
-        if target.startswith("tengri"):
+        target = _xref_target(m)
+        if target is not None and target.startswith("tengri"):
             out.append(target)
     return out
 
@@ -410,6 +449,239 @@ def xref_resolves(dotted: str) -> bool:
         else:
             return True
     return False
+
+
+def _clean_target(target: str) -> str:
+    """Collapse whitespace, strip a leading ``~`` and a trailing ``()``."""
+    target = re.sub(r"\s+", "", target)
+    if target.startswith("~"):
+        target = target[1:]
+    if target.endswith("()"):
+        target = target[:-2]
+    return target
+
+
+def _class_attr_names(node: ast.ClassDef) -> set[str]:
+    """Names defined directly in a class body: methods, nested classes, assignments."""
+    names: set[str] = set()
+    for stmt in node.body:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(stmt.name)
+        elif isinstance(stmt, ast.Assign):
+            for target in stmt.targets:
+                if isinstance(target, ast.Name):
+                    names.add(target.id)
+        elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
+            names.add(stmt.target.id)
+    return names
+
+
+def _docstring_contexts(path: Path):
+    """Yield ``(docstring, enclosing class attribute names)`` for each docstring.
+
+    A class's own docstring resolves bare names against the class itself; a
+    method's docstring against the class that contains it; a module-level
+    docstring against the module and the tengri package only.
+    """
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+    except SyntaxError:
+        return
+
+    def walk(node, enclosing_attrs):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            doc = ast.get_docstring(node)
+            if doc is not None:
+                if isinstance(node, ast.ClassDef):
+                    yield doc, _class_attr_names(node)
+                else:
+                    yield doc, enclosing_attrs
+            if isinstance(node, ast.ClassDef):
+                enclosing_attrs = _class_attr_names(node)
+        for child in ast.iter_child_nodes(node):
+            yield from walk(child, enclosing_attrs)
+
+    yield from walk(tree, None)
+
+
+_BUILTIN_NAMES = frozenset(dir(builtins))
+
+
+def _defined_names() -> set[str]:
+    """Every name defined anywhere under ``src/tengri``.
+
+    Collected from the syntax trees: function, class and argument names,
+    storage targets (including ``self.x``), import aliases, module and package
+    names, dictionary keys and identifier string constants.
+    """
+    names: set[str] = {"tengri"}
+    src = REPO / "src" / "tengri"
+    for path in sorted(src.rglob("*.py")):
+        names.add(path.stem)
+        if path.name == "__init__.py":
+            names.add(path.parent.name)
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                names.add(node.name)
+            elif isinstance(node, ast.arg):
+                names.add(node.arg)
+            elif isinstance(node, ast.Name):
+                if isinstance(node.ctx, ast.Store):
+                    names.add(node.id)
+            elif isinstance(node, ast.Attribute):
+                if isinstance(node.ctx, ast.Store):
+                    names.add(node.attr)
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.asname:
+                        names.add(alias.asname)
+                    else:
+                        names.update(alias.name.split("."))
+            elif isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    names.add(alias.name)
+                    if alias.asname:
+                        names.add(alias.asname)
+            elif isinstance(node, ast.ExceptHandler):
+                if node.name:
+                    names.add(node.name)
+            elif (
+                isinstance(node, ast.Constant)
+                and isinstance(node.value, str)
+                and node.value.isidentifier()
+            ):
+                names.add(node.value)
+    for directory in src.rglob("*"):
+        if directory.is_dir():
+            names.add(directory.name)
+    return names
+
+
+def _undefined_bare_target(
+    target: str, enclosing_attrs, mod_ns: dict, defined_names: set[str]
+) -> bool:
+    """Whether *target* is an unresolved bare name that names no defined symbol."""
+    if _resolve_bare_target(target, enclosing_attrs, mod_ns):
+        return False
+    last = target.rsplit(".", 1)[-1]
+    if not last.isidentifier():
+        return False
+    return last not in defined_names and last not in _BUILTIN_NAMES
+
+
+def _resolve_bare_target(target: str, enclosing_attrs, mod_ns: dict) -> bool:
+    """Resolve a bare (non-``tengri.``-qualified) target.
+
+    Resolution order: the enclosing class's attributes, the defining module's
+    globals, then the tengri package's own attributes; a dotted target walks
+    from a head found in the module or tengri. A miss means the target cannot
+    be decided statically — it is not treated as wrong.
+    """
+    import tengri
+
+    segs = target.split(".")
+    head = segs[0]
+    if len(segs) == 1:
+        if enclosing_attrs is not None and head in enclosing_attrs:
+            return True
+        if head in mod_ns:
+            return True
+        return getattr(tengri, head, None) is not None
+    if head == "tengri":
+        obj = tengri
+    else:
+        obj = mod_ns.get(head)
+        if obj is None:
+            obj = getattr(tengri, head, None)
+    if obj is None:
+        return False
+    for attr in segs[1:]:
+        obj = getattr(obj, attr, None)
+        if obj is None:
+            return False
+    return True
+
+
+def _see_also_names(body: str) -> list[str]:
+    """Entry names from a numpydoc "See Also" block body.
+
+    Entries read ``name : description`` (or ``name1, name2 : description``),
+    possibly role-wrapped (``:meth:`Galaxy.predict``). A line without a `` :
+    `` separator that is not a single bare name is prose (an issue number, a
+    citation) and contributes no names.
+    """
+    names: list[str] = []
+    for line in body.splitlines():
+        if not line.strip() or line[0] in " \t":
+            continue
+        m = XREF.search(line)
+        target = _xref_target(m) if m else None
+        if target:
+            raws = [target]
+        elif " : " in line:
+            raws = line.split(" : ", 1)[0].split(",")
+        else:
+            raws = line.split()[:1]
+        for raw in raws:
+            if not raw.strip() or any(ch.isspace() for ch in raw.strip()):
+                continue
+            name = _clean_target(raw)
+            if not name or "&" in name or name.startswith("#"):
+                continue
+            names.append(name)
+    return names
+
+
+def _reference_violations(
+    text: str, enclosing_attrs, mod_ns: dict, defined_names: set[str] | None = None
+) -> list[str]:
+    """Role and See Also targets in a docstring that are certainly wrong.
+
+    An explicit ``tengri.*`` target that does not resolve is a violation.
+    A bare target resolves against the enclosing class, then the module, then
+    tengri. An unresolved bare target is reported only when its last segment
+    is a plain identifier that is not a Python builtin and does not appear
+    anywhere under ``src/tengri``; external packages (jax, numpy, scipy,
+    stdlib ...) are never reported.
+    """
+    if defined_names is None:
+        defined_names = _defined_names()
+    violations: list[str] = []
+    for m in XREF.finditer(text):
+        target = _xref_target(m)
+        if not target:
+            continue
+        if target.startswith("tengri."):
+            if not xref_resolves(target):
+                violations.append(f"cross-reference `{target}` does not resolve")
+        elif not _is_external_head(target.split(".", 1)[0]) and _undefined_bare_target(
+            target, enclosing_attrs, mod_ns, defined_names
+        ):
+            violations.append(f"cross-reference `{target}` does not resolve")
+    for block in _SEE_ALSO_SECTION.finditer(text):
+        for name in _see_also_names(block.group(1)):
+            if name.startswith("tengri."):
+                if not xref_resolves(name):
+                    violations.append(f"See Also entry `{name}` does not resolve")
+            elif not _is_external_head(name.split(".", 1)[0]) and _undefined_bare_target(
+                name, enclosing_attrs, mod_ns, defined_names
+            ):
+                violations.append(f"See Also entry `{name}` does not resolve")
+    return violations
+
+
+def _docs_path_violations(text: str) -> list[str]:
+    """Every ``docs/<path>.md|rst`` named in *text* that does not exist on disk."""
+    violations: list[str] = []
+    for m in _DOCS_PATH_REF.finditer(text):
+        path = m.group(0)
+        if not (REPO / path).exists():
+            violations.append(f"docs path `{path}` named in src does not exist on disk")
+    return violations
 
 
 def check(verbose: bool = False) -> list[str]:
@@ -585,6 +857,35 @@ def check(verbose: bool = False) -> list[str]:
                     )
                 elif not xref_resolves(target):
                     violations.append(f"{rel}: cross-reference `{target}` does not resolve")
+
+    # 5. Role targets with bare names and numpydoc "See Also" entries in
+    #    src/ docstrings. A bare name resolves against the enclosing class,
+    #    then the defining module, then the tengri package. An unresolved
+    #    bare target is reported only when its last segment is an identifier
+    #    not defined anywhere under src/tengri and not a Python builtin, and
+    #    external packages are never reported. Explicit tengri.* roles are
+    #    also covered by check 4 above, so identical reports collapse in the
+    #    set() below.
+    defined_names = _defined_names()
+    for p in sorted((REPO / "src" / "tengri").rglob("*.py")):
+        if is_excluded(p):
+            continue
+        rel = p.relative_to(REPO)
+        mod_ns = _module_namespace(p)
+        for doc, enclosing_attrs in _docstring_contexts(p):
+            for violation in _reference_violations(doc, enclosing_attrs, mod_ns, defined_names):
+                checked += 1
+                violations.append(f"{rel}: {violation}")
+
+    # 6. Every docs/<path>.md or .rst named in src/ must exist on disk.
+    for p in sorted((REPO / "src" / "tengri").rglob("*.py")):
+        if is_excluded(p):
+            continue
+        rel = p.relative_to(REPO)
+        text = p.read_text(encoding="utf-8", errors="replace")
+        for violation in _docs_path_violations(text):
+            checked += 1
+            violations.append(f"{rel}: {violation}")
 
     print(f"checked {checked} references across {len(targets)} files")
     return sorted(set(violations))
