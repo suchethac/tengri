@@ -1,0 +1,177 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Latent ``declining_exp`` mode at predict time: physical values first (#3871).
+
+In latent mode the spec holds the two Rosenblatt latents instead of ``tau_gyr`` and
+``age_frac``. The physical names stay valid runtime keys: a dict that carries them is
+used as given, and the latents map forward only when the physical pair is absent.
+"""
+
+from __future__ import annotations
+
+import warnings
+
+import jax
+import jax.numpy as jnp
+import pytest
+
+from tengri import DEFAULT, FREE, Fixed, SEDModel, Uniform
+from tengri.components.stellar.sfh._latent_declining_exp import (
+    LATENT_DECLINING_EXP_FRAC_BOUNDS,
+    LATENT_DECLINING_EXP_TAU_BOUNDS,
+    declining_exp_from_latents,
+)
+from tengri.cosmology import age_at_z
+from tengri.parameters import parse_groups
+
+pytestmark = pytest.mark.contract
+
+_Z = 0.05
+_LOG_MASS = 10.0
+_U_W = "sfh_declining_exp_u_w"
+_U_AGE = "sfh_declining_exp_u_age"
+_TAU = "sfh_declining_exp_tau_gyr"
+_FRAC = "sfh_declining_exp_age_frac"
+_MASS = "sfh_declining_exp_log_total_mass"
+
+
+@pytest.fixture(scope="module")
+def latent_model(ssp_data_fsps):
+    """A declining_exp model with tau and age free, so latent mode is ON."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return SEDModel.build(
+            ssp_data=ssp_data_fsps,
+            neb={"type": "none"},
+            sfh={"type": "declining_exp", "all_params": FREE, "log_total_mass": Fixed(_LOG_MASS)},
+            redshift=Fixed(_Z),
+        )
+
+
+def _physical_from(uw, ua):
+    """The physical ``(tau_gyr, age_frac)`` the latents stand for at the model redshift."""
+    _, tau, frac = declining_exp_from_latents(
+        uw,
+        ua,
+        age_at_z(_Z),
+        LATENT_DECLINING_EXP_FRAC_BOUNDS,
+        LATENT_DECLINING_EXP_TAU_BOUNDS,
+    )
+    return float(tau), float(frac)
+
+
+def _sed_sum(model, params):
+    return float(jnp.sum(model.predict(params).rest_sed()))
+
+
+def test_latent_mode_is_on(latent_model):
+    assert _U_W in latent_model.spec.free_params
+    assert _U_AGE in latent_model.spec.free_params
+    assert _TAU not in latent_model.spec.free_params
+    assert _FRAC not in latent_model.spec.free_params
+
+
+def test_latent_only_physical_only_and_both_predict_the_same(latent_model):
+    uw, ua = 0.3, 0.8
+    tau, frac = _physical_from(uw, ua)
+    latent = {_U_W: uw, _U_AGE: ua}
+    physical = {_TAU: tau, _FRAC: frac}
+    both = {**latent, **physical}
+    ref = latent_model.predict(physical).rest_sed()
+    assert jnp.array_equal(latent_model.predict(latent).rest_sed(), ref)
+    assert jnp.array_equal(latent_model.predict(both).rest_sed(), ref)
+
+
+def test_editing_physical_tau_changes_the_prediction(latent_model):
+    uw, ua = 0.3, 0.8
+    tau, frac = _physical_from(uw, ua)
+    base = {_TAU: tau, _FRAC: frac}
+    edited = {**base, _TAU: 4.0 * tau}
+    assert _sed_sum(latent_model, base) != _sed_sum(latent_model, edited)
+
+
+def test_posterior_style_dict_with_physical_edit_is_used(latent_model):
+    """Both names present: the physical tau wins over the latent it was derived from."""
+    uw, ua = 0.3, 0.8
+    tau, frac = _physical_from(uw, ua)
+    mixed = {_U_W: uw, _U_AGE: ua, _TAU: 4.0 * tau, _FRAC: frac}
+    physical_only = {_TAU: 4.0 * tau, _FRAC: frac}
+    assert jnp.array_equal(
+        latent_model.predict(mixed).rest_sed(),
+        latent_model.predict(physical_only).rest_sed(),
+    )
+
+
+def test_latents_only_use_their_own_tau_not_the_registry_default(latent_model):
+    uw, ua = 0.3, 0.8
+    tau, frac = _physical_from(uw, ua)
+    assert abs(tau - 2.0) > 0.5  # the registry default is 2.0; the test must not hit it
+    latent = {_U_W: uw, _U_AGE: ua}
+    physical = {_TAU: tau, _FRAC: frac}
+    default_tau = {_TAU: 2.0, _FRAC: frac}
+    assert _sed_sum(latent_model, latent) == _sed_sum(latent_model, physical)
+    assert _sed_sum(latent_model, latent) != _sed_sum(latent_model, default_tau)
+
+
+def test_missing_latents_and_physical_refuse_instead_of_defaulting(latent_model):
+    from tengri.config.exceptions import MissingParameterError
+
+    with pytest.raises(MissingParameterError):
+        latent_model.predict({})
+
+
+def test_half_physical_pair_next_to_latents_is_refused(latent_model):
+    from tengri.config.exceptions import ConfigError
+
+    with pytest.raises(ConfigError):
+        latent_model.predict({_U_W: 0.3, _U_AGE: 0.8, _TAU: 2.0}).rest_sed()
+
+
+def test_predict_with_spec_sample_runs_in_latent_mode(latent_model):
+    s = latent_model.spec.sample(jax.random.PRNGKey(0))
+    assert _U_W in s and _U_AGE in s
+    assert jnp.all(jnp.isfinite(latent_model.predict(s).rest_sed()))
+
+
+# ── Mode decision matrix ───────────────────────────────────────────────
+
+_TAU_CHOICES = {
+    "absent": None,
+    "free": FREE,
+    "uniform_default": Uniform(0.1, 10.0),
+    "fixed": Fixed(2.0),
+}
+_AGE_CHOICES = {
+    "absent": None,
+    "free": FREE,
+    "uniform_default": Uniform(0.1, 0.9),
+    "fixed": Fixed(DEFAULT),
+}
+
+
+def _expected_on(all_params, tau, age):
+    """ON iff both are free by the wildcard or by name, with the library default prior."""
+    tau_free = tau == "free" or (tau == "absent" and all_params == "FREE")
+    age_free = age == "free" or (age == "absent" and all_params == "FREE")
+    return tau_free and age_free
+
+
+@pytest.mark.parametrize("all_params", ["none", "FREE"])
+@pytest.mark.parametrize("tau", list(_TAU_CHOICES))
+@pytest.mark.parametrize("age", list(_AGE_CHOICES))
+def test_mode_decision_matrix(all_params, tau, age):
+    sfh = {"type": "declining_exp"}
+    if all_params == "FREE":
+        sfh["all_params"] = FREE
+    if _TAU_CHOICES[tau] is not None:
+        sfh["tau_gyr"] = _TAU_CHOICES[tau]
+    if _AGE_CHOICES[age] is not None:
+        sfh["age_frac"] = _AGE_CHOICES[age]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        spec = parse_groups(sfh=sfh, redshift=_Z)
+    on = _U_W in spec.free_params
+    assert on == _expected_on(all_params, tau, age)
+    if on:
+        assert _TAU not in spec.free_params and _FRAC not in spec.free_params
+    else:
+        assert _U_W not in spec._distributions and _U_AGE not in spec._distributions

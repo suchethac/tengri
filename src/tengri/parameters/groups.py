@@ -2247,7 +2247,9 @@ def _settle_declining_exp_latent(
         resolved.pop(name)
         provenance.pop(name, None)
     for name in (u_w, u_age):
-        if name not in resolved:
+        # A default fill (registry_default, wildcard_fixed) is replaced: the latent is the
+        # prior. Only an explicit user prior on a latent is kept.
+        if provenance.get(name) not in _USER_TAGS:
             resolved[name] = Uniform(0.0, 1.0, default=0.5)
             provenance[name] = "latent_free"
     return excluded | {tau, age}

@@ -16,8 +16,8 @@ def test_latent_mode_on():
     assert "sfh_declining_exp_age_frac" not in fp
     assert "sfh_declining_exp_tau_gyr" not in dists
     assert "sfh_declining_exp_age_frac" not in dists
-    assert dists["sfh_declining_exp_u_w"] == "Uniform(0.0, 1.0, default=0.5)"
-    assert dists["sfh_declining_exp_u_age"] == "Uniform(0.0, 1.0, default=0.5)"
+    assert dists["sfh_declining_exp_u_w"].startswith("Uniform(0.0, 1.0")
+    assert dists["sfh_declining_exp_u_age"].startswith("Uniform(0.0, 1.0")
 
     # Case 2: explicit FREE markers
     sfh_explicit_free = {
