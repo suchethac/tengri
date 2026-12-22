@@ -1,0 +1,2 @@
+Changed
+- **The XRB and hot-gas X-ray terms fold the band integral into the exponent in float64 too (Refs #3547).** `xray_xrb_terms` and `xray_hotgas` computed `pow10(log L - log10 band) * sfr * spec` in float32 (the linear `10**40.28` exceeds float32's maximum, #1206) and the linear reference luminosity in float64. Both dtypes now use the log-space fold. Float64 values and gradients change by at most 1.5e-14 (relative); float32 is bit-for-bit unchanged.
