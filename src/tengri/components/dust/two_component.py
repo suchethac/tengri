@@ -1596,7 +1596,8 @@ class DustSEDComponent(TemplateThreading):
         # reddened here with the young-limit transmission (sigmoid weight -> 1,
         # i.e. both screens), matching the emission-LINE treatment in §2c
         # (``_line_transmission``, both screens). BakedIn nebular is already
-        # inside ``lnu_age`` (attenuated above) and publishes zeros here -> no-op.
+        # inside ``lnu_age`` (attenuated above) and publishes nothing here (#3868)
+        # -> no-op.
         from tengri.components.dust.attenuation import (
             apply_lyman_cutoff as _lyman_clip,
             resolve_dust_law as _resolve_law,
@@ -2124,14 +2125,18 @@ class DustSEDComponent(TemplateThreading):
             log_L_ir=log_L_ir,
             log_L_absorbed=log_L_absorbed,
             sed_dust_attenuated=sed_attenuated,
-            # Re-publish the nebular continuum as its dust-reddened (observed)
-            # form, consistent with ``sed_dust_attenuated`` being the observed
-            # stellar SED. Consumers that sum the published per-component SEDs
-            # (e.g. the reproduction notebooks:
-            # ``sed_dust_attenuated + sed_dust_ir + sed_nebular``) then recover
-            # the true observed total. Unattenuated when dust is off / zero-τ.
-            sed_nebular=sed_neb_attenuated,
         )
+        # Re-publish the nebular continuum as its dust-reddened (observed)
+        # form, consistent with ``sed_dust_attenuated`` being the observed
+        # stellar SED. Consumers that sum the published per-component SEDs
+        # (e.g. the reproduction notebooks:
+        # ``sed_dust_attenuated + sed_dust_ir + sed_nebular``) then recover
+        # the true observed total. Unattenuated when dust is off / zero-τ.
+        # Skipped when the nebular component published nothing at all (the
+        # template-mode baked-in backend, #3868): re-publishing zeros here
+        # would resurrect the key every reader then projects.
+        if _sed_neb is not None:
+            derived_overrides["sed_nebular"] = sed_neb_attenuated
         if sed_agn_lines_attenuated is not None:
             derived_overrides["sed_agn_lines_attenuated"] = sed_agn_lines_attenuated
         # Discrete emission-line catalog, reddened in 2c with the same screen
@@ -2219,9 +2224,10 @@ class DustSEDComponent(TemplateThreading):
             # screen, hence nothing to correct. A dust component flagged to take the
             # nebular from the grid declares the grid channels as inputs instead
             # (``inputs()`` reads ``nebular_from_grid``). Guarded on the
-            # bucket this term REPLACES, not on the continuum it reads. A
-            # ``neb={'type': 'none'}`` model still publishes ``sed_nebular``: as zeros:
-            # so keying off the continuum does not discriminate, and the projection
+            # bucket this term REPLACES, not on the continuum it reads:
+            # keying off the continuum does not discriminate -- a
+            # ``neb={'type': 'none'}``/``'ssp'`` model publishes no
+            # ``sed_nebular`` at all (#3868) -- and the projection
             # READS the dense grid: on a dust-only model it resurrects the
             # full-resolution chain XLA had eliminated, measured at 197,365 ->
             # 1,285,037 gradient FLOPs (6.5x). That elimination is the entire point of

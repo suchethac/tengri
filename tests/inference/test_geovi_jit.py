@@ -85,35 +85,12 @@ class TestEnginePrimitives:
         """Engine dict includes geoVI-specific entries."""
         assert "run_evi_geovi" in engine
         assert "draw_nonlinear_samples" in engine
-        assert "param_ranges" in engine
-        assert "make_mask" in engine
-        assert "make_pe_mask" in engine
         assert "d_total" in engine
 
-    def test_param_ranges_covers_all_dims(self, engine):
-        """param_ranges spans the full d_total dimensions."""
-        total = sum(end - start for start, end in engine["param_ranges"].values())
-        assert total == engine["d_total"]
-
-    def test_make_mask_zeros_and_ones(self, engine):
-        """make_mask produces correct boolean mask."""
-        keys = list(engine["param_ranges"].keys())
-        if len(keys) >= 2:
-            mask = engine["make_mask"]((keys[0],))
-            start, end = engine["param_ranges"][keys[0]]
-            assert bool(jnp.all(mask[start:end]))  # True for named param
-            start2, end2 = engine["param_ranges"][keys[1]]
-            assert not bool(jnp.any(mask[start2:end2]))  # False for other
-
-    def test_make_pe_mask_zeros_and_ones(self, engine):
-        """make_pe_mask produces 0.0 for PE params, 1.0 for sampled."""
-        keys = list(engine["param_ranges"].keys())
-        pe_mask = engine["make_pe_mask"]((keys[0],))
-        start, end = engine["param_ranges"][keys[0]]
-        assert float(jnp.sum(pe_mask[start:end])) == 0.0
-        # Other params should be 1.0
-        total_ones = float(jnp.sum(pe_mask))
-        assert total_ones == engine["d_total"] - (end - start)
+    def test_engine_has_no_mask_helpers(self, engine):
+        """Engine dict does not include dead mask helpers."""
+        for key in ("param_ranges", "make_mask", "make_pe_mask"):
+            assert key not in engine
 
 
 # ── geoVI run tests ───────────────────────────────────────────────

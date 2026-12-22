@@ -1,18 +1,23 @@
 {
+ "cpu": "AMD Ryzen 9 5900X 12-Core Processor",
+ "environment": {
+  "jaxlib": "0.12.1",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1"
+ },
  "params": {
   "sfh_dpl_log_total_mass": 8.444870947551594
  },
  "platform": "linux-x86_64",
- "cpu": "AMD Ryzen 9 5900X 12-Core Processor",
- "repin_note": "Re-captured 2026-11-16 on main 45e59ac86 + #3560 (native-slope table reads, #3541), twice, bit-identical. Against 45e59ac86's golden, matched by leaf path: 12 new native-slope sibling leaves; 0 existing leaves moved, max rel 0 (none); photometry max rel 1.09e-05; compile signature unchanged.  Re-captured 2026-12-08: the compile signature moved because neb_eline_sigma_kms left the parameter registry and the default eline_sigma_kms is now Fixed(100.0) with prior Uniform(0, 2000); no existing leaf value and no photometry moved (array_equal against the previous golden).  Re-captured 2026-12-09: #3630 keys forward_dtype (float32 compiles a different kernel); signature only, no array or photometry moved.  Re-captured 2026-12-09 on the merge of #3606 with main 9c4aa97b0, twice, bit-identical: the compile signature moved for two reasons, the forward_dtype entry of the key (#3630, already in main's digest) and the line_treatment field of Observation (#3606: the observation's cache key now holds the LineTreatment, default mode off); with the line_treatment entry excluded the digest equals main's golden. No leaf, array, parameter or engagement summary moved (array_equal against main's golden).  Re-captured 2026-12-11: plain callables in the compile signature carry a digest of their code (#3608); signature only, no array or photometry moved.  Re-captured 2026-12-13 on Linux (linux-x86_64, jax 0.12.1 from .github/ci-constraints.txt, suchetha-fractal) at main b2efe24bf, by the owner's ruling (\"Just do Linux. No more Mac for now.\"): the capturing platform moved from darwin-arm64, so every digest and the compile signature are the Linux ones; tree paths, dtypes, shapes, the engagement summary and the sampled parameters are unchanged (compared against the darwin golden). 2026-12-16: signature_sha256 only. Two causes: #3897 raised the default log_total_mass prior cap from 12.5 to 13.0 (the signature holds the prior bounds), and a callable's code digest no longer covers its docstring. Leaf digests and photometry unchanged.",
- "signature_sha256": "ded564eed612841df5d746cacb7084a5debb58ee2dee3b3b780bd551bde511ef",
+ "repin_note": "Re-captured 2026-11-16 on main 45e59ac86 + #3560 (native-slope table reads, #3541), twice, bit-identical. Against 45e59ac86's golden, matched by leaf path: 12 new native-slope sibling leaves; 0 existing leaves moved, max rel 0 (none); photometry max rel 1.09e-05; compile signature unchanged.  Re-captured 2026-12-08: the compile signature moved because neb_eline_sigma_kms left the parameter registry and the default eline_sigma_kms is now Fixed(100.0) with prior Uniform(0, 2000); no existing leaf value and no photometry moved (array_equal against the previous golden).  Re-captured 2026-12-09: #3630 keys forward_dtype (float32 compiles a different kernel); signature only, no array or photometry moved.  Re-captured 2026-12-09 on the merge of #3606 with main 9c4aa97b0, twice, bit-identical: the compile signature moved for two reasons, the forward_dtype entry of the key (#3630, already in main's digest) and the line_treatment field of Observation (#3606: the observation's cache key now holds the LineTreatment, default mode off); with the line_treatment entry excluded the digest equals main's golden. No leaf, array, parameter or engagement summary moved (array_equal against main's golden).  Re-captured 2026-12-11: plain callables in the compile signature carry a digest of their code (#3608); signature only, no array or photometry moved.  Re-captured 2026-12-13 on Linux (linux-x86_64, jax 0.12.1 from .github/ci-constraints.txt, suchetha-fractal) at main b2efe24bf, by the owner's ruling (\"Just do Linux. No more Mac for now.\"): the capturing platform moved from darwin-arm64, so every digest and the compile signature are the Linux ones; tree paths, dtypes, shapes, the engagement summary and the sampled parameters are unchanged (compared against the darwin golden). 2026-12-16: signature_sha256 only. Two causes: #3897 raised the default log_total_mass prior cap from 12.5 to 13.0 (the signature holds the prior bounds), and a callable's code digest no longer covers its docstring. Leaf digests and photometry unchanged. Re-pinned 2026-12-21 (#4243), compile signature only (leaf digests and arrays untouched): the signature moved because #4143 deleted the dead sps_backend / use_alpha_grid / met_n_bins config fields, #4145 replaced dust_tea_scatter with dust_tea_slope and dust_tea_bump in the parameter map, and #4061 added the six mol_h2_* parameters to the parameter map; #4118's dust_ir_md_over_mh and #4061's molecular flags are keyed only when their component is present, so they do not appear here. Re-pinned 2026-12-22 with the owner's approval, signature_sha256 and photometry only (leaves untouched): the signature moved because #4121 renamed agn_cos_inc to agn_inc_deg; photometry moved by max rel 4.7e-16 (rounding) with #4146. 2026-12-22 (#4197): re-captured after the band-table sums moved to one BLAS thread; every array is bit-identical on 1, 2, 3 and 4 cores.",
+ "signature_sha256": "ea5ea5299e873dec7b1eb067086ddaf2e32b64e1b5a2ae97fe696acacaf4aecf",
  "summary": "Precompute Engagement Summary\n===========================\n\n\u2022 Energy-balance LUT: ENGAGED\n\u2022 Dust band response: ENGAGED\n\n\u2022 Observed facts:\n  components: stellar, nebular, dust, dust_emission\n  dust_emission_configured: True\n  free_params: sfh_dpl_log_total_mass\n  igm_fold: declared=auto, resolved=None\n  redshift_fixed: 0.1\n  wave_precomp_enabled: True\n  ztable_enabled: False",
  "tree": [
   {
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/ssp_phot",
-   "sha256": "42dd7a3506ac10ca182b628f4028897037cd35c8bab9573bd3aad7bc612dc20a",
+   "sha256": "3917d8b32e972c6f178a8cdc93cd4b582994eefb676ea3863b25003b044e1a2e",
    "shape": [
     15,
     93,
@@ -50,7 +55,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/ssp_subband_phot",
-   "sha256": "af52305879f1fb13ebe339a0f51b81dae04e30e275b89664e5eea134d2bb7141",
+   "sha256": "7b234787869bd680827fe15c30da67f598c0e3b9ad6b84c7e59d191b14fbfa29",
    "shape": [
     15,
     93,
@@ -62,7 +67,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/ssp_subband_waves_rest",
-   "sha256": "07e342887b81e5f791f9774e0dd22a7deba4e7f5be6081c34dd3ae8196cbe403",
+   "sha256": "c12e090ebbb944a3b63008529b76d212abb09dbbe8334fb6bd5d23a3e0d0b4c0",
    "shape": [
     15,
     93,
@@ -74,7 +79,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/slopes/ssp_phot",
-   "sha256": "9d647c56d0fff2841f1950663641a024c862ddf8634ffeb3ecb4084e9c5299bd",
+   "sha256": "3a3643c5388b69cfb408b65dacc1a77eef7e3e397c7aa62816a1213e424fe383",
    "shape": [
     15,
     93,
@@ -112,7 +117,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/slopes/ssp_subband_phot",
-   "sha256": "0d07fa5653ff69a39f5fdda7ff0ced388ae6c786e2868607f7a96e412526c114",
+   "sha256": "ce24d37759085dd7cd5ba36c2e6f3ac29eb12d9262af100efac0c6e9421e6d43",
    "shape": [
     15,
     93,
@@ -124,7 +129,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/slopes/ssp_subband_waves_rest",
-   "sha256": "7dea221c139417082dea9da3889645d8de0284b32027c768c28325cfd0ffa6b5",
+   "sha256": "47676577c64b4e5be8a6194b4ba3d6f66d6369920f5b5971b1d7fdd6061e35f2",
    "shape": [
     15,
     93,

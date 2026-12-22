@@ -248,8 +248,8 @@ PHYSICAL_ROWS: tuple[tuple[str, str, str, tuple[float, float], float, str], ...]
     (
         "agn.torus",
         "nenkova_agnfitter",
-        "agn_cos_inc",
-        (0.0, 1.0),
+        "agn_inc_deg",
+        (0.0, 90.0),
         1.0,
         "nenkova_agnfitter_torus_grid.h5",
     ),
@@ -420,8 +420,7 @@ def _axis_extent_from_file(filename: str) -> tuple[float, float]:
     with h5py.File(path, "r") as f:
         if filename.startswith("nenkova"):
             incl = np.asarray(f["nenkova_agnfitter/incl_axis"][:], dtype=np.float64)
-            cos = np.cos(np.radians(incl))
-            return float(cos.min()), float(cos.max())
+            return float(incl.min()), float(incl.max())
         if filename.startswith("relagn"):
             ax = np.asarray(f["log_mbh"][:], dtype=np.float64)
         else:

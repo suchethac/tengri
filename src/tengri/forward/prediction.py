@@ -78,12 +78,25 @@ Lines triggers SFH first. Luminosity-weighted quantities in
 
 from typing import NamedTuple
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
 from tengri._deprecated import UNSET, resolve_renamed_flag
 from tengri._mapping import ReadOnlyPropertyMapping
 from tengri.forward.line_catalog import join_line_catalog, line_contributors
+
+
+def _refuse_line_overflow(lums, advice: str):
+    """Raise if a concrete line-luminosity array overflowed float32 in erg/s.
+
+    Under ``jax.jit``/``jax.vmap`` tracing ``lums`` is a tracer and nothing is
+    raised: the overflow comes back as inf in the traced output instead.
+    """
+    if isinstance(lums, jax.core.Tracer):
+        return
+    if jnp.any(jnp.isposinf(lums)):
+        raise ValueError("line luminosities overflow float32 in erg/s; " + advice)
 
 
 class _SEDCallable:
@@ -359,6 +372,9 @@ class EmissionLines(NamedTuple):
         Luminosities at ``all_waves``, in the same dust regime as the
         headline fields (i.e. attenuated by the active dust model when
         present) [erg/s].
+    all_log_lums : jnp.ndarray, shape ``(n_lines,)``
+        Base-10 logarithm of ``all_lums`` [dex re erg/s], carried directly
+        in the log domain so it stays finite in float32.
 
     Returns
     -------
@@ -386,6 +402,12 @@ class EmissionLines(NamedTuple):
 
     ``model.predict(params).lines`` is a different object (:class:`LineProperties`):
     its headline fields are in L_sun, while its ``all_lums`` and ``get`` are in erg/s.
+    Both objects expose ``all_log_lums`` / ``get_log`` for the float32-safe
+    log-domain companion.
+
+    The linear headline fields (lya ... sii_6731) are plain tuple entries:
+    on float32 overflow they hold +inf rather than raising; use ``get_log``
+    for the finite log-domain value.
     """
 
     lya: jnp.ndarray
@@ -401,6 +423,7 @@ class EmissionLines(NamedTuple):
     sii_6731: jnp.ndarray
     all_waves: jnp.ndarray
     all_lums: jnp.ndarray
+    all_log_lums: jnp.ndarray = jnp.array([])
 
     def get(self, wavelength: float, tol_aa: float = _USER_LINE_LOOKUP_TOL_AA) -> jnp.ndarray:
         """Return the luminosity at the species nearest ``wavelength`` Å.
@@ -419,13 +442,80 @@ class EmissionLines(NamedTuple):
             Luminosity at the matched line [erg/s], or ``nan`` if no line
             is within ``tol_aa``. Returns ``nan`` if the active backend
             did not publish a discrete catalog.
+
+        Raises
+        ------
+        ValueError
+            If the matched line's linear luminosity is +inf (float32
+            overflow in erg/s). Use ``.all_log_lums`` or ``.get_log(...)``
+            (log10 erg/s) instead when the catalog publishes them;
+            otherwise rerun in float64 (JAX_ENABLE_X64=1). Only the
+            matched line is checked, so an unmatched wavelength still
+            returns nan.
+
+        Notes
+        -----
+        The overflow check runs only on concrete values: under
+        ``jax.jit`` or ``jax.vmap`` tracing nothing is raised and the
+        overflow comes back as inf.
         """
         if self.all_waves.size == 0:
             return jnp.asarray(jnp.nan)
         from tengri.observation.eline_marginalization import _match_to_catalog
 
         idx, matched, _ = _match_to_catalog(wavelength, self.all_waves, tol_aa)
-        return jnp.where(matched, self.all_lums[idx], jnp.asarray(jnp.nan))
+        value = jnp.where(matched, self.all_lums[idx], jnp.asarray(jnp.nan))
+        _refuse_line_overflow(
+            value,
+            advice=(
+                "use .all_log_lums or .get_log(...) (log10 erg/s) instead"
+                if self.all_log_lums.size
+                else "run in float64 (JAX_ENABLE_X64=1)"
+            ),
+        )
+        return value
+
+    def get_log(self, wavelength: float, tol_aa: float = _USER_LINE_LOOKUP_TOL_AA) -> jnp.ndarray:
+        """Return the log10 luminosity at the species nearest *wavelength* Å.
+
+        The log-domain companion of :meth:`get`: finite in float32 even when
+        the linear erg/s value overflows.
+
+        Parameters
+        ----------
+        wavelength : float
+            Rest-frame vacuum wavelength to look up [Angstrom].
+        tol_aa : float, optional
+            Acceptable distance to the nearest cataloged line [Angstrom].
+            Returns ``nan`` if the nearest line is further than this. Default 2.0.
+
+        Returns
+        -------
+        jnp.ndarray
+            log10 luminosity at the matched line [dex re erg/s], or ``nan`` if
+            no line is within ``tol_aa``. Returns ``nan`` if the active backend
+            did not publish a discrete catalog.
+
+        Raises
+        ------
+        ValueError
+            If ``all_log_lums`` is empty (no log-domain catalog) and the
+            matched linear luminosity overflows float32: :meth:`get` raises
+            in that case. With a published log catalog this stays finite and
+            no error is raised.
+
+        Notes
+        -----
+        The overflow check runs only on concrete values: under
+        ``jax.jit`` or ``jax.vmap`` tracing nothing is raised and the
+        overflow comes back as inf.
+        """
+        if self.all_log_lums.size == 0:
+            return jnp.log10(self.get(wavelength, tol_aa))
+        from tengri.observation.eline_marginalization import _match_to_catalog
+
+        idx, matched, _ = _match_to_catalog(wavelength, self.all_waves, tol_aa)
+        return jnp.where(matched, self.all_log_lums[idx], jnp.asarray(jnp.nan))
 
 
 class DerivedQuantities(NamedTuple):
@@ -1457,7 +1547,73 @@ class LineProperties(_CachedBase):
         not inside :func:`jax.jit`.
         """
         self._pred._ensure_lines()
-        return self._pred._cache.get("line_lums", jnp.array([]))
+        lums = self._pred._cache.get("line_lums", jnp.array([]))
+        log_lums = self._pred._cache.get("line_log_lums", jnp.array([]))
+        if (
+            lums.size
+            and log_lums.shape == lums.shape
+            and jnp.any((~jnp.isfinite(lums)) & jnp.isfinite(log_lums))
+        ):
+            raise ValueError(
+                "line luminosities overflow float32 in erg/s; use .all_log_lums "
+                "or .get_log(...) (log10 erg/s) instead"
+            )
+        return lums
+
+    @property
+    def all_log_lums(self):
+        """log10 line luminosities at all_waves [dex re erg/s].
+
+        Returns
+        -------
+        jnp.ndarray, shape (n_lines,)
+            Base-10 logarithm of the line luminosities in erg/s. Float32-safe
+            by construction: it is carried in the log domain and never formed
+            from the linear value. Empty array when neither the backend nor a
+            contributor exposes a discrete catalog.
+
+        Notes
+        -----
+        **JIT-compatible**: no, Python property accessor. Use in postprocessing,
+        not inside :func:`jax.jit`.
+        """
+        self._pred._ensure_lines()
+        return self._pred._cache.get("line_log_lums", jnp.array([]))
+
+    def get_log(self, wavelength: float, tol_aa: float = _USER_LINE_LOOKUP_TOL_AA) -> jnp.ndarray:
+        """Return the log10 luminosity at the species nearest *wavelength* Å.
+
+        The log-domain companion of :meth:`get`: finite in float32 even when
+        the linear erg/s value overflows.
+
+        Parameters
+        ----------
+        wavelength : float
+            Rest-frame vacuum wavelength to look up [Angstrom].
+        tol_aa : float, optional
+            Acceptable distance to the nearest cataloged line [Angstrom].
+            Returns ``nan`` if the nearest line is further than this. Default 2.0.
+
+        Returns
+        -------
+        jnp.ndarray
+            log10 luminosity at the matched line [dex re erg/s], or ``nan`` if
+            no line is within ``tol_aa``. Returns ``nan`` if the active backend
+            did not publish a discrete catalog.
+
+        Notes
+        -----
+        **JIT-compatible**: no, Python property accessor. Use in postprocessing,
+        not inside :func:`jax.jit`.
+        """
+        all_waves = self.all_waves
+        all_log_lums = self.all_log_lums
+        if all_waves.size == 0:
+            return jnp.asarray(jnp.nan)
+        from tengri.observation.eline_marginalization import _match_to_catalog
+
+        idx, matched, _ = _match_to_catalog(wavelength, all_waves, tol_aa)
+        return jnp.where(matched, all_log_lums[idx], jnp.asarray(jnp.nan))
 
     def get(self, wavelength: float, tol_aa: float = _USER_LINE_LOOKUP_TOL_AA) -> jnp.ndarray:
         """Return the luminosity at the species nearest *wavelength* Å.
@@ -1483,7 +1639,8 @@ class LineProperties(_CachedBase):
         Notes
         -----
         **JIT-compatible**: no, Python property accessor. Use in postprocessing,
-        not inside :func:`jax.jit`.
+        not inside :func:`jax.jit`. Raises ``ValueError`` naming
+        ``.all_log_lums`` when a matched linear value overflows float32.
 
         Examples
         --------
@@ -2196,6 +2353,9 @@ class Prediction:
         )
         self._cache["line_waves"] = jnp.concatenate([self._cache["line_waves"], waves])
         self._cache["line_lums"] = jnp.concatenate([self._cache["line_lums"], pow10(log_lums)])
+        self._cache["line_log_lums"] = jnp.concatenate(
+            [self._cache.get("line_log_lums", jnp.array([])), log_lums]
+        )
 
     def _ensure_lines(self):
         """Compute and cache emission line luminosities.
@@ -2227,9 +2387,8 @@ class Prediction:
             # silence, now warn too. Warning here as well fired it twice.
             self._cache["line_waves"] = jnp.array([])
             self._cache["line_lums"] = jnp.array([])
+            self._cache["line_log_lums"] = jnp.array([])
             self._append_line_contributors()
-            self._cache["q_h_total"] = jnp.array(jnp.nan)
-            self._cache["log_q_h_total"] = jnp.array(jnp.nan)
             return
 
         # Pull the catalog from the orchestrator's NebularSEDComponent
@@ -2258,47 +2417,20 @@ class Prediction:
             _log_atten = derived.get("log_line_lums_attenuated")
             if _log_atten is None:
                 self._cache["line_lums"] = lums
+                _log = derived.get("log_line_lums")
+                self._cache["line_log_lums"] = (
+                    jnp.log10(jnp.asarray(lums)) if _log is None else jnp.asarray(_log)
+                )
             else:
                 from tengri.utils.scale import pow10
 
                 self._cache["line_lums"] = pow10(jnp.asarray(_log_atten))
+                self._cache["line_log_lums"] = jnp.asarray(_log_atten)
         else:
             self._cache["line_waves"] = jnp.array([])
             self._cache["line_lums"] = jnp.array([])
+            self._cache["line_log_lums"] = jnp.array([])
         self._append_line_contributors()
-
-        # Q_H: compute from backend's precomputed table if available.
-        # Uses the orchestrator-published ``age_weights`` (Msun/bin) +
-        # ``log_metallicity_history`` (present-day value) so the value
-        # matches the legacy path even when other consumers of the
-        # cache still go through the legacy ``_ensure_sed``.
-        weights_orch = derived.get("age_weights")
-        log_z_history = derived.get("log_metallicity_history")
-        if (
-            weights_orch is not None
-            and log_z_history is not None
-            and hasattr(backend, "_qh_table")
-            and backend._qh_table is not None
-        ):
-            from tengri.components.nebular._shared import log_q_h_total
-            from tengri.utils.scale import pow10
-
-            log_z = jnp.asarray(log_z_history)[0]
-            neb_fesc = jnp.asarray(self._params.get("neb_fesc", 0.0))
-            # Summed in the log domain (#2853): a linear Q_H is ~1e47 photons/s per
-            # Msun and overflows float32 once multiplied by the mass weight.
-            log_total = log_q_h_total(
-                backend,
-                model.ssp_log_ages_yr,
-                jnp.asarray(weights_orch),
-                log_z,
-                neb_fesc,
-            )
-            self._cache["log_q_h_total"] = log_total
-            self._cache["q_h_total"] = pow10(log_total)
-        else:
-            self._cache["q_h_total"] = jnp.array(jnp.nan)
-            self._cache["log_q_h_total"] = jnp.array(jnp.nan)
 
     @property
     def sed_array(self):

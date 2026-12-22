@@ -492,6 +492,22 @@ class AlphaFeUnconstrainedWarning(AdvisoryWarning):
     """
 
 
+class SFHWeaklyConstrainedWarning(AdvisoryWarning):
+    """An SFH family fitted to photometry alone is weakly constrained (#3871).
+
+    The shape of the ``tsnorm``, ``lnorm`` and ``continuity`` star-formation
+    histories is weakly constrained by broadband photometry alone: at the
+    library default fit budget the NUTS chains did not reach R-hat below 1.01
+    with divergences at or below 1% in the default-budget sweep, so the
+    posterior shape is poorly determined. It is raised only when a shape
+    parameter of the family is free (``log_total_mass`` alone does not count).
+    These families were not tested with a spectrum. The model still builds, so
+    this warns rather than refuses.
+
+    Filter this category if you accept it.
+    """
+
+
 class ZTableCoverageWarning(AdvisoryWarning):
     """A fitted redshift prior reaches past the redshift table by a support gap.
 
@@ -625,8 +641,8 @@ class PDRLineWarning(AdvisoryWarning):
     145 um, [C I] 370 um and 609 um, and [Si II] 35 um also come from neutral gas
     behind the ionization front, so the predicted value is a lower limit on the
     observed flux. The line wavelengths are listed in
-    ``tengri.observation.line_list.PDR_SENSITIVE_LINES``. A backend that models
-    PDR emission sets ``_has_pdr_lines = True`` and does not warn.
+    ``tengri.observation.line_list.PDR_SENSITIVE_LINES``. No shipped backend models
+    PDR emission, so the warning is not switchable per model.
     """
 
 

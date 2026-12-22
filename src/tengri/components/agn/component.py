@@ -123,7 +123,7 @@ from tengri.components.agn.unified import (
 )
 from tengri.components.template_threading import TemplateThreading
 from tengri.components.xray.xray import COS_INC_REF_30DEG as _XRAY_COS_INC_REF_30DEG
-from tengri.parameters.resolve import require_redshift
+from tengri.parameters.resolve import merge_fixed_internal, require_redshift
 from tengri.protocols.component import (
     DerivedKey,
     ForwardState,
@@ -1502,7 +1502,7 @@ def _composable_ledger_bundle(state, params, model, template_data) -> dict:
     from tengri.forward.orchestrator import slice_params_for_component
 
     agn = next(c for c in model._full_state_chain() if c.name == "agn")
-    full = {**dict(model.spec.get_fixed_values()), **dict(params)}
+    full = merge_fixed_internal(model.spec, params)
     return agn.energy_ledger(state, slice_params_for_component(agn, full), template_data)
 
 
@@ -1530,7 +1530,7 @@ def _ir_frac_bundle(state, params, model, template_data) -> dict:
         log_rest = state.derived.get("log_L_absorbed")
         if log_rest is None:
             return {"agn_ir_frac_realized": jnp.asarray(jnp.nan, dtype=state.wave.dtype)}
-        full = {**dict(model.spec.get_fixed_values()), **dict(params)}
+        full = merge_fixed_internal(model.spec, params)
         ledger = agn.energy_ledger(state, slice_params_for_component(agn, full), template_data)
         if agn.config.agn_norm == "conserving":
             log_agn = log10_add(ledger["log_L_agn_torus"], ledger["log_L_agn_polar_dust"])
