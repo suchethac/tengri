@@ -30,6 +30,7 @@ affordable to gate on. A single nb05 NUTS fit costs 200-500 s.
 
 from __future__ import annotations
 
+import logging
 import sys
 from pathlib import Path
 
@@ -279,3 +280,23 @@ def test_prediction_check_sees_what_the_spec_cannot(models):
     a, b = models["05"], models["05pre"]
     assert parity.max_relative_flux_difference(a, a) == 0.0
     assert parity.max_relative_flux_difference(a, b) > parity.FLUX_RTOL
+
+
+def test_running_a_notebook_leaves_logger_filters_alone(tmp_path):
+    """A filter a notebook installs must not outlive the run and mute later tests."""
+    logger = logging.getLogger("tengri.utils.jax_cache")
+    before = list(logger.filters)
+    notebook = tmp_path / "nb.py"
+    notebook.write_text(
+        "# %%\nimport logging\n"
+        "ran = logging.getLogger('tengri.utils.jax_cache')\n"
+        "ran.addFilter(lambda record: False)\n"
+        "assert ran.filters\n"
+    )
+    try:
+        # No SEDModel in the cell, so the run ends in ParityError after executing it.
+        with pytest.raises(parity.ParityError, match="ran every code cell"):
+            parity.notebook_model(str(notebook))
+        assert logger.filters == before
+    finally:
+        logger.filters = before

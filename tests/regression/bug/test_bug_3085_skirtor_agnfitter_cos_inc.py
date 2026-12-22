@@ -205,33 +205,37 @@ def _model(inputs, agn_top=None, **torus):
 @pytest.mark.parametrize(
     ("value", "translation"),
     [
-        (Fixed(60.0), r"'cos_inc': Fixed\(0\.5\)"),
-        (Uniform(10.0, 80.0), r"'cos_inc': Uniform\(0\.173648, 0\.984808\)"),
-        (FREE, r"'cos_inc': FREE\}"),
-        (Fixed(DEFAULT), r"'cos_inc': Fixed\(DEFAULT\)\}"),
+        (Fixed(60.0), r"agn_inc_deg = (agn_)?incl_skirtor \(the same degrees"),
+        (Uniform(10.0, 80.0), r"agn_inc_deg = (agn_)?incl_skirtor \(the same degrees"),
+        (FREE, r"agn_inc_deg = (agn_)?incl_skirtor \(the same degrees"),
+        (Fixed(DEFAULT), r"agn_inc_deg = (agn_)?incl_skirtor \(the same degrees"),
     ],
 )
 @pytest.mark.parametrize("key", ["incl_skirtor", "agn_incl_skirtor"])
 def test_grammar_refuses_the_retired_angle_with_its_translation(
     _model_inputs, key, value, translation
 ):
-    """The model grammar refuses ``incl_skirtor`` and spells the ``agn_cos_inc`` entry."""
-    with pytest.raises(ValueError, match=rf"retired \(#3085\)(.|\n)*{translation}"):
+    """The model grammar refuses ``incl_skirtor`` and names ``agn_inc_deg`` with the conversion."""
+    with pytest.raises(
+        ValueError, match=rf"is retired: the viewing angle is 'agn_inc_deg'(.|\n)*{translation}"
+    ):
         _model(_model_inputs, **{key: value})
 
 
 def test_model_frees_one_inclination_for_disc_and_torus(_model_inputs):
-    """A free inclination is ``agn_cos_inc``; the model carries no second angle."""
-    model = _model(_model_inputs, agn_top={"cos_inc": Uniform(0.0, 1.0)})
-    assert "agn_cos_inc" in model.spec.free_params
+    """A free inclination is ``agn_inc_deg``; the model carries no second angle."""
+    model = _model(_model_inputs, agn_top={"inc_deg": Uniform(0.0, 90.0)})
+    assert "agn_inc_deg" in model.spec.free_params
     names = [*model.spec.free_params, *model.spec.fixed_params]
-    assert not any("incl_skirtor" in name for name in names)
+    assert not any("incl_skirtor" in name or "cos_inc" in name for name in names)
 
 
 def test_predict_refuses_the_retired_angle_with_its_translation(_model_inputs):
-    """``model.predict({'agn_incl_skirtor': ...})`` names ``agn_cos_inc``, not a guess."""
+    """``model.predict({'agn_incl_skirtor': ...})`` names ``agn_inc_deg``, not a guess."""
     from tengri.config.exceptions import UnknownParameterError
 
-    model = _model(_model_inputs, agn_top={"cos_inc": Uniform(0.0, 1.0)})
-    with pytest.raises(UnknownParameterError, match=r"retired \(#3085\)(.|\n)*agn_cos_inc"):
-        model.predict({"agn_cos_inc": 0.5, "agn_incl_skirtor": 40.0})
+    model = _model(_model_inputs, agn_top={"inc_deg": Uniform(0.0, 90.0)})
+    with pytest.raises(
+        UnknownParameterError, match=r"retired(.|\n)*agn_inc_deg = agn_incl_skirtor"
+    ):
+        model.predict({"agn_inc_deg": 60.0, "agn_incl_skirtor": 40.0})

@@ -19,7 +19,7 @@ For a fixed :class:`Recipe` (a 5-tuple of block selectors) and a set of
    fixed values).
 3. Pre-integrates the resulting spectra through the user's filter set via
    the shared :func:`precompute_template_photometry` helper (same path
-   used by :mod:`qsogen_precompute`, :mod:`skirtor_precompute`, etc.).
+   used by :mod:`~tengri.components.dust.dust_emission_precompute`).
 4. Returns the standard ``{grid_phot, axes, _preint, _collapsed_axes?}``
    dict consumed by :func:`build_template_photometry_lookup` at runtime.
 
@@ -27,8 +27,8 @@ Auto-collapse
 -------------
 Any axis whose corresponding parameter is :class:`~tengri.parameters.priors.Fixed`
 in the user's :class:`Parameters` is collapsed at construction time via
-:func:`slice_fixed_axes`, mirroring how :mod:`qsogen_precompute` handles
-``Fixed(agn_plslp1)``.
+:func:`slice_fixed_axes`, as in
+:mod:`~tengri.components.dust.dust_emission_precompute`.
 
 References
 ----------
@@ -54,6 +54,7 @@ from tengri.forward.precompute.templates import (
     collapse_fixed_axes,
     precompute_template_photometry,
 )
+from tengri.parameters.translate import add_internal_fn_params
 from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import (
     library_lookup,
@@ -191,7 +192,9 @@ def _evaluate_recipe_on_grid(
         call = dict(base_call)
         for name, grid, idx in zip(axis_names, grids, multi_idx, strict=True):
             call[name] = float(grid[idx])
-        spectra[flat_idx] = np.asarray(_one_point(**call))
+        # The blocks read internal names: a public axis such as agn_inc_deg reaches them as
+        # agn_cos_inc only through the same translation the forward chain applies.
+        spectra[flat_idx] = np.asarray(_one_point(**add_internal_fn_params(call)))
 
     return spectra.reshape(*grid_shape, wave_rest.size)
 

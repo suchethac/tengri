@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Fold ``changelog.d/*.md`` fragments into CHANGELOG.md's [Unreleased] section.
 
-A fragment's first line is the section (Added, Breaking, Changed, Fixed, Removed); the
+A fragment's first line is the section (Added, Breaking, Changed, Fixed, Performance, Removed); the
 rest is the bullet text. Run by hand at release time: a bare run only prints the
 [Unreleased] section; ``--write`` rewrites CHANGELOG.md and deletes the fragments.
 """
@@ -13,19 +13,37 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+SECTIONS = ("Added", "Breaking", "Changed", "Fixed", "Performance", "Removed")
+
+
+def check_fragment(path: Path) -> tuple[str, list[str]]:
+    """Validate a changelog fragment and return its section and body lines."""
+    lines = path.read_text().strip().splitlines()
+    section = lines[0].strip() if lines else ""
+    body = lines[1:]
+    expected = (
+        f"{path}: expected two-line form (section line, then a '- ' bullet); "
+        "see changelog.d/README.md"
+    )
+    if section not in SECTIONS or not any(line.strip() for line in body):
+        raise ValueError(expected)
+    first_body = next(line for line in body if line.strip())
+    if not first_body.startswith("- "):
+        raise ValueError(expected)
+    return section, body
 
 
 def assemble(changelog: Path, fragment_dir: Path, write: bool = False) -> tuple[int, str]:
     """Fold fragments into [Unreleased]; return (count, section text). Writes only if ``write``."""
     fragments = sorted(p for p in fragment_dir.glob("*.md") if p.name != "README.md")
+    checked = [check_fragment(frag) for frag in fragments]
     lines = changelog.read_text().splitlines()
     start = next(i for i, ln in enumerate(lines) if ln.startswith("## [Unreleased]"))
     end = next(
         (i for i in range(start + 1, len(lines)) if lines[i].startswith("## [")), len(lines)
     )
-    for frag in fragments:
-        section, *body = frag.read_text().strip().splitlines()
-        heading = f"### {section.strip()}"
+    for section, body in checked:
+        heading = f"### {section}"
         at = next((i for i in range(start + 1, end) if lines[i] == heading), None)
         if at is None:  # new section goes at the end of [Unreleased]
             lines[end:end] = [heading, ""]

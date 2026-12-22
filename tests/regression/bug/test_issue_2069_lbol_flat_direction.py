@@ -9,6 +9,7 @@ likelihood direction. Blocks that consume agn_log_lbol (polar, NLR, BLR, FeII)
 keep the direction live even under cigale_joint + skirtor.
 """
 
+import math
 import warnings
 from unittest import mock
 
@@ -20,6 +21,8 @@ from tengri import Fixed, Parameters, SEDModel, Uniform
 from tengri.config.exceptions import ConfigError
 
 pytestmark = pytest.mark.regression_bug
+
+_INC_DEG = math.degrees(math.acos(0.7))  # cos i = 0.7
 
 
 @pytest.fixture(scope="module")
@@ -58,7 +61,7 @@ def issue_spec():
         agn_p_skirtor=Fixed(1.0),
         agn_q_skirtor=Fixed(1.0),
         agn_oa_skirtor=Fixed(40.0),
-        agn_cos_inc=Fixed(0.7),
+        agn_inc_deg=Fixed(_INC_DEG),
         agn_torus_frac=Fixed(0.5),
         agn_alpha=Fixed(-1.0),
         agn_polar_ebv=Fixed(0.0),  # Polar block inert (key!)
@@ -120,7 +123,7 @@ class TestLBolFlatDirectionRefusal:
             agn_p_skirtor=Fixed(1.0),
             agn_q_skirtor=Fixed(1.0),
             agn_oa_skirtor=Fixed(40.0),
-            agn_cos_inc=Fixed(0.7),
+            agn_inc_deg=Fixed(_INC_DEG),
             agn_torus_frac=Fixed(0.5),
             agn_alpha=Fixed(-1.0),
             agn_polar_ebv=Fixed(0.0),  # Polar block inactive
@@ -170,7 +173,7 @@ class TestLBolFlatDirectionRefusal:
             agn_p_skirtor=Fixed(1.0),
             agn_q_skirtor=Fixed(1.0),
             agn_oa_skirtor=Fixed(40.0),
-            agn_cos_inc=Fixed(0.7),
+            agn_inc_deg=Fixed(_INC_DEG),
             agn_torus_frac=Fixed(0.5),
             agn_alpha=Fixed(-1.0),
             agn_polar_ebv=Fixed(0.0),
@@ -214,7 +217,7 @@ class TestLBolFlatDirectionRefusal:
             agn_p_skirtor=Fixed(1.0),
             agn_q_skirtor=Fixed(1.0),
             agn_oa_skirtor=Fixed(40.0),
-            agn_cos_inc=Fixed(0.7),
+            agn_inc_deg=Fixed(_INC_DEG),
             agn_torus_frac=Fixed(0.5),
             agn_alpha=Fixed(-1.0),
             agn_polar_ebv=Fixed(0.0),
@@ -250,7 +253,7 @@ class TestLBolFlatDirectionRefusal:
             agn_p_skirtor=Fixed(1.0),
             agn_q_skirtor=Fixed(1.0),
             agn_oa_skirtor=Fixed(40.0),
-            agn_cos_inc=Fixed(0.7),
+            agn_inc_deg=Fixed(_INC_DEG),
             agn_torus_frac=Fixed(0.5),
             agn_alpha=Fixed(-1.0),
             agn_polar_ebv=Fixed(0.0),
@@ -305,7 +308,7 @@ class TestLBolFlatDirectionRefusal:
             agn_p_skirtor=Fixed(1.0),
             agn_q_skirtor=Fixed(1.0),
             agn_oa_skirtor=Fixed(40.0),
-            agn_cos_inc=Fixed(0.7),
+            agn_inc_deg=Fixed(_INC_DEG),
             agn_torus_frac=Fixed(0.5),
             agn_alpha=Fixed(-1.0),
             agn_polar_ebv=Fixed(0.0),
@@ -413,7 +416,7 @@ def test_with_approx_clone_inherits_the_probe_verdict(
         agn_p_skirtor=Fixed(1.0),
         agn_q_skirtor=Fixed(1.0),
         agn_oa_skirtor=Fixed(40.0),
-        agn_cos_inc=Fixed(0.7),
+        agn_inc_deg=Fixed(_INC_DEG),
         agn_torus_frac=Fixed(0.5),
         agn_alpha=Fixed(-1.0),
         agn_polar_ebv=Fixed(0.0),
@@ -476,7 +479,7 @@ def _skirtor_nlr_spec(**overrides):
         agn_p_skirtor=Fixed(1.0),
         agn_q_skirtor=Fixed(1.0),
         agn_oa_skirtor=Fixed(40.0),
-        agn_cos_inc=Fixed(0.7),
+        agn_inc_deg=Fixed(_INC_DEG),
         agn_torus_frac=Fixed(0.5),
         agn_alpha=Fixed(-1.0),
         agn_polar_ebv=Fixed(0.0),

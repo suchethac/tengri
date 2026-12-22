@@ -65,8 +65,9 @@ def test_burst_composite_equals_the_mixture_of_continuity_with_the_edges():
     }
     f = 10.0 ** kw.pop("log_fburst")
     shape = np.asarray(burst_spec.fn(jnp.asarray(AGES_YR), **kw))
-    m = np.trapezoid(smooth, AGES_YR)
-    s = np.trapezoid(shape, AGES_YR)
+    # Each formed mass includes the first cell, held flat back to lookback 0 (#3228).
+    m = np.trapezoid(smooth, AGES_YR) + smooth[0] * AGES_YR[0]
+    s = np.trapezoid(shape, AGES_YR) + shape[0] * AGES_YR[0]
     expected = (1.0 - f) * smooth + f * m * shape / s
     np.testing.assert_allclose(_sfr(["continuity", "burst"]), expected, rtol=1e-12, atol=0.0)
 

@@ -355,7 +355,7 @@ class TestAGNSKIRTORTemplateThreading:
         spec = _base_spec(
             agn_model="skirtor",
             agn_log_lbol=Fixed(11.42),
-            agn_cos_inc=Fixed(0.5),
+            agn_inc_deg=Fixed(60.0),
             agn_torus_frac=Fixed(0.5),
         )
 

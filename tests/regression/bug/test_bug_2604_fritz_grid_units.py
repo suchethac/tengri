@@ -358,8 +358,9 @@ def _build_fritz_model(ssp, obs, node):
             "agn_fritz_gamma": Fixed(gamma),
             "agn_fritz_oa": Fixed(_half_angle(theta)),
         },
-        # One inclination: the library elevation psi = 90 deg - i, cos i = sin psi.
-        "agn_cos_inc": Fixed(float(np.sin(np.radians(psy)))),
+        # One inclination: the public spelling is the angle from the polar axis,
+        # inc_deg = 90 - psy (the library elevation psi = 90 deg - i).
+        "inc_deg": Fixed(90.0 - psy),
         "agn_log_lbol": Fixed(_MODEL_AGN_LOG_LBOL),
         "all_params": Fixed(DEFAULT),
     }
