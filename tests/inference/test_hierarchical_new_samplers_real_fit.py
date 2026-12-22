@@ -285,6 +285,7 @@ def test_the_memory_footprint_warning_names_the_computed_footprint(population):
             n_warmup=20,
             n_burnin=5,
             n_samples=20,
+            dense_mass_matrix=True,  # only a dense metric has a footprint to estimate
             memory_budget_gb=1e-9,
         )
     texts = [str(w.message) for w in caught if "memory footprint" in str(w.message)]
