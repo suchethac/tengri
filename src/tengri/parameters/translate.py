@@ -620,7 +620,9 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
                         internal[int_name] = translated
                         if is_sfh:
                             internal[pub_name] = translated
-                elif not (pub_name in _LATENT_DECLINING_EXP and _physical_declining_exp_given(params)):
+                elif not (
+                    pub_name in _LATENT_DECLINING_EXP and _physical_declining_exp_given(params)
+                ):
                     raise KeyError(f"Free parameter '{pub_name}' not found in params dict")
 
     # Handle field latent vector (both full and short names)

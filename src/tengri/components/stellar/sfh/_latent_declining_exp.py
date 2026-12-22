@@ -308,3 +308,39 @@ def physical_params_from_latents(params, age_universe_gyr):
     )
     tau_name, frac_name = PHYSICAL_DECLINING_EXP_NAMES
     return {**params, tau_name: tau_gyr, frac_name: age_frac}
+
+
+def publish_physical_from_latents(params, redshift):
+    """Return ``{tau_gyr, age_frac}`` for each draw, from its own latents and redshift.
+
+    Used to publish the physical ``declining_exp`` names as derived posterior outputs
+    (#3871). Each draw maps with the age of the universe at that draw's redshift, the
+    same map the predict path applies, so the published pair reproduces the prediction.
+
+    Parameters
+    ----------
+    params : Mapping
+        Physical-space draw holding both latents.
+    redshift : float or array_like
+        Redshift of the draw(s). [dimensionless] May be traced.
+
+    Returns
+    -------
+    dict
+        ``{"sfh_declining_exp_tau_gyr": tau [Gyr], "sfh_declining_exp_age_frac": frac}``.
+
+    Notes
+    -----
+    **JIT-compatible**: yes; a pure map over the latents and ``age_at_z(redshift)``.
+    """
+    from tengri.cosmology import age_at_z
+
+    _, tau_gyr, age_frac = declining_exp_from_latents(
+        params[LATENT_DECLINING_EXP_NAMES[0]],
+        params[LATENT_DECLINING_EXP_NAMES[1]],
+        age_at_z(redshift),
+        LATENT_DECLINING_EXP_FRAC_BOUNDS,
+        LATENT_DECLINING_EXP_TAU_BOUNDS,
+    )
+    tau_name, frac_name = PHYSICAL_DECLINING_EXP_NAMES
+    return {tau_name: tau_gyr, frac_name: age_frac}

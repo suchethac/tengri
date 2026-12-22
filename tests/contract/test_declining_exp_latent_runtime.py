@@ -194,3 +194,48 @@ def test_latent_only_fit_compiles_once(latent_model):
     for uw, ua in [(0.1, 0.2), (0.6, 0.9), (0.95, 0.05)]:
         jitted({_U_W: jnp.asarray(uw), _U_AGE: jnp.asarray(ua)})
     assert len(traces) == 1
+
+
+def _publish(model, unbounded):
+    """Run the real ``Fitter._to_physical`` on a bare stand-in carrying the spec."""
+    from types import SimpleNamespace
+
+    from tengri.inference.fitter import Fitter
+
+    stub = SimpleNamespace(spec=model.spec, _free_names=list(model.spec.free_params))
+    return Fitter._to_physical(stub, unbounded)
+
+
+def test_posterior_params_carry_the_published_physical_pair(latent_model):
+    uw, ua = 0.3, 0.8
+    unbounded = {
+        name: latent_model.spec.get_distribution(name).standardize(jnp.asarray(value))
+        for name, value in ((_U_W, uw), (_U_AGE, ua))
+    }
+    out = _publish(latent_model, unbounded)
+    tau, frac = _physical_from(uw, ua)
+    assert float(out[_TAU]) == pytest.approx(tau, rel=1e-12)
+    assert float(out[_FRAC]) == pytest.approx(frac, rel=1e-12)
+    assert jnp.array_equal(
+        latent_model.predict(out).rest_sed(),
+        latent_model.predict({_U_W: uw, _U_AGE: ua}).rest_sed(),
+    )
+
+
+def test_published_pair_is_redshift_independent_per_draw():
+    """The map works in age-fraction units, so the pair does not depend on the draw's z.
+
+    The per-draw redshift still enters through ``age_at_z`` (the Gyr age), but the ratio
+    cancels: the published ``age_frac`` and ``tau_gyr`` are the same at z = 0.05 and z = 2.
+    """
+    from tengri.components.stellar.sfh._latent_declining_exp import (
+        publish_physical_from_latents,
+    )
+
+    params = {_U_W: jnp.asarray([0.3, 0.3]), _U_AGE: jnp.asarray([0.8, 0.8])}
+    out = publish_physical_from_latents(params, jnp.asarray([0.05, 2.0]))
+    _, tau_ref, frac_ref = declining_exp_from_latents(
+        0.3, 0.8, age_at_z(0.05), LATENT_DECLINING_EXP_FRAC_BOUNDS, LATENT_DECLINING_EXP_TAU_BOUNDS
+    )
+    assert jnp.allclose(out[_FRAC], float(frac_ref), rtol=1e-12)
+    assert jnp.allclose(out[_TAU], float(tau_ref), rtol=1e-12)
