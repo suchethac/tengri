@@ -175,3 +175,22 @@ def test_mode_decision_matrix(all_params, tau, age):
         assert _TAU not in spec.free_params and _FRAC not in spec.free_params
     else:
         assert _U_W not in spec._distributions and _U_AGE not in spec._distributions
+
+
+def test_latent_only_fit_compiles_once(latent_model):
+    """A fit passes only the latents, so the jitted program traces once for any draw.
+
+    The three dict shapes (latent-only, physical-only, both-present) have different key
+    sets, so JAX traces each as its own pytree: that is expected and not asserted away.
+    The fit path only ever feeds latents, which is what this test pins.
+    """
+    traces = []
+
+    def program(p):
+        traces.append(1)
+        return latent_model.predict_state(p).sed_intrinsic
+
+    jitted = jax.jit(program)
+    for uw, ua in [(0.1, 0.2), (0.6, 0.9), (0.95, 0.05)]:
+        jitted({_U_W: jnp.asarray(uw), _U_AGE: jnp.asarray(ua)})
+    assert len(traces) == 1
