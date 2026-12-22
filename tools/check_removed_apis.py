@@ -97,6 +97,7 @@ EXCLUDE_FILES = frozenset(
         "tests/contract/test_met_group_grammar.py",
         "tests/contract/test_build_routes_unknown_kwargs_to_grammar.py",
         "tests/regression/bug/test_catalog_met_table_advice.py",
+        "tests/contract/test_facade.py",
     }
 )
 

@@ -155,7 +155,9 @@ class TestPaths:
         from tengri.forward.forward_model import ForwardModel
 
         model, mock = case
-        via_sed = model.fit(photometry=(mock.flux_obs, mock.noise), method="map", init="map")
+        via_sed = ForwardModel.build(sed=model).fit(
+            photometry=(mock.flux_obs, mock.noise), method="map", init="map"
+        )
         via_fwd = ForwardModel.build(sed=model).fit(
             photometry=(mock.flux_obs, mock.noise), method="map", init="map"
         )

@@ -32,7 +32,7 @@ import warnings
 import pytest
 
 import tengri
-from tengri import Fixed
+from tengri import Fixed, ForwardModel
 from tengri.inference._backend_registry import DEFAULT_METHOD, get_backend
 
 pytestmark = pytest.mark.contract
@@ -247,10 +247,11 @@ def test_sedmodel_fit_emits_no_deprecation_warning(ssp_data_wne, simple_observat
     params = {name: 0.5 for name in sed.spec.free_params}
     mock = sed.mock(params, snr=5.0, key=__import__("jax").random.PRNGKey(0))
 
-    # Verify sed.fit(method="map") emits NO DeprecationWarning (excluding unrelated JAX warnings)
+    # Verify ForwardModel.build(sed=sed).fit(method="map") emits NO DeprecationWarning
+    # (excluding unrelated JAX warnings)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        result = sed.fit(mock.flux_obs, mock.noise, method="map")
+        result = ForwardModel.build(sed=sed).fit(mock.flux_obs, mock.noise, method="map")
 
     # sed.fit is un-deprecated sugar, so it must emit NO tengri DeprecationWarning
     # — neither its own (removed) warning nor the internal Fitter(sed_model) one

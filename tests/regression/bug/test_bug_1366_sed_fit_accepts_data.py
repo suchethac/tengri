@@ -89,7 +89,7 @@ class TestSedFitAcceptsData:
         sed, flux, err = sed_and_mock
         result = _fit(sed, Data(photometry=(flux, err)))
         assert result is not None
-        assert result.params, "sed.fit(Data) returned no parameters"
+        assert result.params, "ForwardModel.build(sed=sed).fit(Data) returned no parameters"
 
     def test_both_surfaces_agree_on_the_same_record(self, sed_and_mock):
         """Equivalence, not mere acceptance.
@@ -116,7 +116,7 @@ class TestSedFitAcceptsData:
     def test_bare_arrays_still_work(self, sed_and_mock):
         """The sugar's original contract is untouched by the new branch."""
         sed, flux, err = sed_and_mock
-        result = sed.fit(
+        result = ForwardModel.build(sed=sed).fit(
             flux, err, method="map", key=jax.random.PRNGKey(2), n_steps=2, verbose=False
         )
         assert result.params
@@ -139,7 +139,8 @@ class TestValidationIsSharedNotDuplicated:
             _fit(ForwardModel.build(sed=sed), bad)
 
         assert "censor" in str(sugar_err.value), (
-            "sed.fit(Data) still reports a call-shape problem instead of the real "
+            "ForwardModel.build(sed=sed).fit(Data) still reports a call-shape problem "
+            "instead of the real "
             f"validation failure: {sugar_err.value}"
         )
         assert str(sugar_err.value) == str(canonical_err.value), (
@@ -153,7 +154,7 @@ class TestAmbiguousCombinationsAreLoud:
     def test_data_plus_positional_noise(self, sed_and_mock):
         sed, flux, err = sed_and_mock
         with pytest.raises(TypeError, match="already carries its uncertainties"):
-            sed.fit(
+            ForwardModel.build(sed=sed).fit(
                 Data(photometry=(flux, err)),
                 err,
                 method="map",
