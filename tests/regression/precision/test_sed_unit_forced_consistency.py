@@ -64,7 +64,8 @@ _WINDOW_AGN = {
 #: The two AGN band routes ``predict_state`` of ``agn_panchromatic`` does not take: the rank-1
 #: term band response (every sub-block a fixed shape times its amplitude) and the registry band
 #: table (an E(B-V) axis breaks the rank-1 form). Both publish PHYSICAL band fluxes that the
-#: component converts to the state's unit.
+#: component converts to the state's unit. Both exist at a fixed redshift only, so the cases
+#: fix the recipe's free one, and ``BAND_ROUTES`` makes each test assert its table engaged.
 _RANK1_AGN = {
     "type": "composable",
     "all_params": Fixed(DEFAULT),
@@ -74,8 +75,8 @@ _RANK1_AGN = {
 }
 _TABLE_AGN = {**_RANK1_AGN, "atten": {"law": "prevot_smc", "ebv": Uniform(0.0, 0.5)}}
 COMPONENT_CASES = {
-    "agn_band_rank1": ("agn_panchromatic", {"agn": _RANK1_AGN}),
-    "agn_band_table": ("agn_panchromatic", {"agn": _TABLE_AGN}),
+    "agn_band_rank1": ("agn_panchromatic", {"agn": _RANK1_AGN, "redshift": Fixed(0.5)}),
+    "agn_band_table": ("agn_panchromatic", {"agn": _TABLE_AGN, "redshift": Fixed(0.5)}),
     "agn_ir_frac_window": ("agn_panchromatic", {"agn": _WINDOW_AGN}),
     "radio_bell2003": (
         "star_forming_photometry",
@@ -97,8 +98,10 @@ COMPONENT_CASES = {
     ),
 }
 
+BAND_ROUTES = {"agn_band_rank1": "term_band_response", "agn_band_table": "band_table"}
 
-def _evaluate(recipe, extra=None):
+
+def _evaluate(recipe, extra=None, agn_slot=None):
     """Build the recipe fresh and return (unit seen by the chain, physical outputs)."""
     model = SEDModel.build(
         ssp_data=tengri.load_ssp(BARE_SSP),
@@ -115,19 +118,21 @@ def _evaluate(recipe, extra=None):
         "photometry": np.asarray(model.predict_photometry(params), dtype=float),
         "rest_sed": np.asarray(model.predict_rest_sed(params).sed, dtype=float),
     }
+    if agn_slot is not None:
+        assert model.band_table("agn", agn_slot) is not None, f"agn/{agn_slot} did not engage"
     for key, value in state.derived.items():
         if key.startswith("log_") and np.ndim(value) == 0 and np.isfinite(float(value)):
             out[key] = np.asarray(float(value))
     return state.sed_unit_log10, out
 
 
-def _check_forced_matches_plain(label, recipe, extra=None):
+def _check_forced_matches_plain(label, recipe, extra=None, agn_slot=None):
     jax.clear_caches()
-    unit0, plain = _evaluate(recipe, extra)
+    unit0, plain = _evaluate(recipe, extra, agn_slot)
     assert unit0 == 0.0
     jax.clear_caches()
     with force_sed_unit_log10(SED_UNIT_LOG10_F32):
-        unit, forced = _evaluate(recipe, extra)
+        unit, forced = _evaluate(recipe, extra, agn_slot)
     # Not vacuous: the chain really ran in hat units.
     assert unit == SED_UNIT_LOG10_F32
     assert set(plain) == set(forced)
@@ -146,4 +151,4 @@ def test_forced_unit_reproduces_the_unit_zero_outputs(recipe):
 @pytest.mark.parametrize("case", sorted(COMPONENT_CASES))
 def test_forced_unit_reproduces_the_unit_zero_outputs_with_the_component(case):
     recipe, extra = COMPONENT_CASES[case]
-    _check_forced_matches_plain(case, recipe, extra)
+    _check_forced_matches_plain(case, recipe, extra, BAND_ROUTES.get(case))
