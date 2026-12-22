@@ -1590,7 +1590,9 @@ def _bcast_axis0(vec: jnp.ndarray, ndim: int) -> jnp.ndarray:
 # not a tolerance on values.
 _PCHIP_GATE_WIDTH_INTERIOR = 1e-2  # secant-ratio gate: small/big secant
 _PCHIP_GATE_WIDTH_EDGE = 5e-2  # edge slope in units of the boundary secant
-_PCHIP_GATE_WIDTH_ANGLE = 5e-2  # cosine of the angle between the two boundary secants
+_PCHIP_GATE_WIDTH_ANGLE = 1e-2  # bounded cosine-like angle between the unconstrained edge
+# slope d and the boundary secant m0; zero when they point
+# opposite ways
 
 
 def _slope_floor(a: jnp.ndarray) -> float:
@@ -1614,8 +1616,8 @@ def _pchip_edge_slope(
     the gradient of the interpolant jumps when the data cross one. This is an
     approximation of that limiter: each switch is replaced by a cubic smoothstep
     over a relative width (``_PCHIP_GATE_WIDTH_EDGE`` in units of the boundary
-    secant; ``_PCHIP_GATE_WIDTH_ANGLE`` on the cosine between the two boundary
-    secants, which selects the cap when the secants oppose). The slope is then
+    secant; ``_PCHIP_GATE_WIDTH_ANGLE`` smooths the extremum/cap switch through
+    m0 = 0 and is the same gate in float32 and float64). The slope is then
     C1 in the data, and agrees with SciPy's ``PchipInterpolator`` ``_edge_case``
     away from the switches. ``h0, h1`` are the two boundary interval widths
     (scalars); ``m0, m1`` are the corresponding secant slopes (arrays).
@@ -1628,26 +1630,20 @@ def _pchip_edge_slope(
     if fence:
         p, q = jax.lax.optimization_barrier((p, q))
     d = (p - q) / (h0 + h1)
-    # Below this a secant is treated as flat: dividing by a value this close to the
-    # denormal range overflows (float32 on XLA CPU gave inf/NaN for slopes of ~1e-38).
-    tiny = jnp.finfo(d.dtype).tiny / jnp.finfo(d.dtype).eps
+    floor = _slope_floor(d)  # same per-dtype flat-secant floor as before (finfo.tiny /
+    # finfo.eps); one expression for both dtypes
     a0 = jnp.abs(m0)
-    m0s = jnp.where(a0 > tiny, m0, tiny)
-    # d in units of the boundary secant; XLA CPU can return inf/NaN for a ratio of
-    # denormal-range secants, so a non-finite ratio is treated as 0 (flat).
-    r = d / m0s
+    live = a0 > floor  # each secant is compared with the floor on its own
+    r = d / jnp.where(live, m0, 1.0)  # d in units of the boundary secant
     r = jnp.where(jnp.isfinite(r), r, 0.0)
-    g_lo = r * _smoothstep(r / _PCHIP_GATE_WIDTH_EDGE)  # 0 for r <= 0, ~r beyond eps
-    g_hi = 3.0 - (3.0 - g_lo) * _smoothstep((3.0 - g_lo) / _PCHIP_GATE_WIDTH_EDGE)  # caps at 3
-    a1 = jnp.abs(m1)
-    # m0*m1/(|m0| |m1|) as a ratio of units so extreme scales do not overflow.
-    cosang = jnp.where(
-        a0 * a1 > tiny,
-        (m0 / jnp.where(a0 > tiny, a0, 1.0)) * (m1 / jnp.where(a1 > tiny, a1, 1.0)),
-        0.0,
-    )
-    w = _smoothstep(-cosang / _PCHIP_GATE_WIDTH_ANGLE)  # 1 when the secants point opposite ways
-    return jnp.where(a0 > tiny, m0 * (w * g_hi + (1.0 - w) * g_lo), 0.0)
+    g_lo = r * _smoothstep(r / _PCHIP_GATE_WIDTH_EDGE)
+    g_hi = 3.0 - (3.0 - g_lo) * _smoothstep((3.0 - g_lo) / _PCHIP_GATE_WIDTH_EDGE)
+    s = jnp.maximum(a0, jnp.abs(d))
+    s = jnp.where(s > floor, s, 1.0)
+    dn, mn = d / s, m0 / s
+    c = dn * mn / (dn * dn + mn * mn)  # cosine-like, bounded, 1/2 sin(2 theta)
+    w = _smoothstep(c / _PCHIP_GATE_WIDTH_ANGLE)
+    return jnp.where(live, m0 * g_hi * w, 0.0)
 
 
 def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray, *, fence: bool = False) -> jnp.ndarray:

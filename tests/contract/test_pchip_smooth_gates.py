@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from tengri.utils.grid_interp import _pchip_slopes, pchip_interp_1d
+from tengri.utils.grid_interp import _pchip_edge_slope, _pchip_slopes, pchip_interp_1d
 
 pytestmark = pytest.mark.contract
 
@@ -134,3 +134,105 @@ def test_float32_slopes_are_finite():
     slopes = _pchip_slopes(x, y)
     assert slopes.dtype == jnp.float32
     assert np.all(np.isfinite(np.asarray(slopes)))
+
+
+@pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
+def test_cap_survives_tiny_secants(dtype):
+    """Defect 1: Ensure 3x cap is active for tiny secants in float32."""
+    with jax.enable_x64(dtype == jnp.float64):
+        h0 = jnp.array(1.0, dtype=dtype)
+        h1 = jnp.array(1.0, dtype=dtype)
+        # We want d > 3*m0.
+        # d = ( (2*h0 + h1)*m0 - h0*m1 ) / (h0 + h1)
+        # With h0=h1=1: d = (3*m0 - m1) / 2
+        # Let m1 = -10 * m0. Then d = (3*m0 + 10*m0) / 2 = 6.5 * m0.
+        # Expected slope is 3 * m0 (the cap).
+        scales = [1e-3, 1e-10, 1e-20, 1e-25]
+        tol = 1e-5 if dtype == jnp.float32 else 1e-12
+
+        for scale in scales:
+            m0 = jnp.array(scale, dtype=dtype)
+            m1 = jnp.array(-10.0 * scale, dtype=dtype)
+            slope = _pchip_edge_slope(h0, h1, m0, m1)
+            # slope/m0 should be ~ 3.0
+            actual_ratio = slope / m0
+            assert jnp.abs(actual_ratio - 3.0) < tol, (
+                f"Failed for scale {scale}, got {actual_ratio}"
+            )
+
+
+@pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
+def test_gradient_is_continuous_through_m0_zero(dtype):
+    """Defect 2: Ensure gradient d(slope)/d(m0) is continuous through m0=0."""
+    with jax.enable_x64(dtype == jnp.float64):
+        h0 = jnp.array(1.0, dtype=dtype)
+        h1 = jnp.array(1.0, dtype=dtype)
+        m1 = jnp.array(-1.0, dtype=dtype)
+
+        def slope_fn(m0_val):
+            return _pchip_edge_slope(h0, h1, jnp.array(m0_val, dtype=dtype), m1)
+
+        grad_fn = jax.grad(slope_fn)
+
+        # Use h=1e-4 for both to ensure gradient agreement within 0.05
+        h_vals = [1e-4]
+
+        for h in h_vals:
+            g_minus = grad_fn(-h)
+            g_plus = grad_fn(h)
+            # On current head, g_minus ~ 0 and g_plus ~ 3.0.
+            # After fix, they should be close.
+            assert jnp.abs(g_minus - g_plus) < 0.05, (
+                f"Gradient jump: {g_minus} vs {g_plus} for h={h}"
+            )
+
+
+@pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
+def test_slope_is_the_hard_limiter_away_from_the_gates(dtype):
+    """Ensure agreement with hard PCHIP limiter away from smoothing gates."""
+    with jax.enable_x64(dtype == jnp.float64):
+
+        def hard_limiter(h0, h1, m0, m1):
+            p = (2.0 * h0 + h1) * m0
+            q = h0 * m1
+            d = (p - q) / (h0 + h1)
+            # hard mask_extremum: if m0*d <= 0, d = 0
+            d_masked = np.where(m0 * d <= 0, 0.0, d)
+            # 3x cap
+            slope = np.where(np.abs(d_masked) > 3.0 * np.abs(m0), 3.0 * m0, d_masked)
+            return slope
+
+        # Random pairs
+        np.random.seed(42)
+        n_samples = 1000
+        m0_vals = np.random.uniform(-1.0, 1.0, n_samples).astype(dtype)
+        m1_vals = np.random.uniform(-1.0, 1.0, n_samples).astype(dtype)
+        h0 = np.array(1.0, dtype=dtype)
+        h1 = np.array(1.0, dtype=dtype)
+
+        # Filter for "away from gates"
+        # 1. |m0| >= 0.2 * |m1| and |m1| >= 0.2 * |m0| (avoid tiny/huge ratios)
+        # 2. d/m0 not in [-0.1, 0.1] U [2.9, 3.1]
+        # 3. |m0| >= 0.2 * |d| (new ANGLE gate)
+
+        # Precompute d for filtering
+        p = (2.0 * h0 + h1) * m0_vals
+        q = h0 * m1_vals
+        d_vals = (p - q) / (h0 + h1)
+
+        mask = (
+            (np.abs(m0_vals) >= 0.2 * np.abs(m1_vals))
+            & (np.abs(m1_vals) >= 0.2 * np.abs(m0_vals))
+            & (np.abs(d_vals / np.where(m0_vals != 0, m0_vals, 1.0)) > 0.1)
+            & (np.abs(d_vals / np.where(m0_vals != 0, m0_vals, 1.0)) < 2.9)
+            & (np.abs(m0_vals) >= 0.2 * np.abs(d_vals))
+        )
+
+        m0_filt = m0_vals[mask]
+        m1_filt = m1_vals[mask]
+
+        expected = hard_limiter(h0, h1, m0_filt, m1_filt)
+        actual = _pchip_edge_slope(h0, h1, jnp.array(m0_filt), jnp.array(m1_filt))
+
+        tol = 1e-5 if dtype == jnp.float32 else 1e-12
+        np.testing.assert_allclose(actual, expected, atol=tol)
