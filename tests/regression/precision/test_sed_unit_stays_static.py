@@ -68,10 +68,11 @@ def test_the_unit_stays_a_python_float_through_jit_vmap_and_grad(grid):
         phot_batch = jax.vmap(model.predict_photometry)(batch)
         sed_batch = jax.vmap(lambda p: model._predict_state_scaled(p).sed_intrinsic)(batch)
         grads = jax.grad(lambda p: jnp.sum(model.predict_photometry(p)))(params)
-    assert np.all(np.isfinite(np.asarray(phot)))
-    assert np.all(np.isfinite(np.asarray(phot_batch)))
-    assert np.all(np.isfinite(np.asarray(sed_batch)))
+    for value in (phot, phot_batch, sed_batch):
+        assert np.all(np.isfinite(np.asarray(value)))
+        assert np.any(np.asarray(value) != 0)
     assert all(np.isfinite(float(g)) for g in grads.values())
+    assert any(float(g) != 0.0 for g in grads.values())
 
 
 def test_a_traced_unit_is_refused_at_trace_time():

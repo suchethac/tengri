@@ -209,6 +209,7 @@ def test_float32_published_values_are_finite_and_right(tmp_path):
     assert done.returncode == 0, done.stderr[-2000:]
     out = json.loads(done.stdout.strip().splitlines()[-1])
     assert out["finite"] and np.isfinite(out["xi_ion"]), out
+    assert out["xi_ion"] > 0 and out["sed_sum"] > 0, out
     np.testing.assert_allclose(out["xi_ion"], xi64, rtol=2e-2)
     np.testing.assert_allclose(out["sed_sum"], sed64, rtol=2e-2)
 
