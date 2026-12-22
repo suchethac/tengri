@@ -411,7 +411,11 @@ def test_term_response_nodes_equal_project_bands(name, convention, redshift):
 
 @pytest.mark.parametrize("convention", CONVENTIONS, ids=lambda c: c.value)
 def test_shock_line_coefficients_equal_project_bands(convention):
-    """Each line's observed and rest band coefficient is ``project_bands`` of its unit line."""
+    """Each line's band coefficient is its Gaussian profile through the filter (#4255).
+
+    The width only matters at a filter edge, which the adapters test covers; here a lit line
+    must match the plain-numpy integral at both frames.
+    """
     from tengri.components.nebular.mappings_shock_precompute import _load_mappings_grids
 
     model = _wavepre_model("shock", convention, None)
