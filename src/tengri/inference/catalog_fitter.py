@@ -1014,25 +1014,20 @@ class _CatalogFitterOriginal:
         return dataclasses.replace(template, **replacements)
 
     def __init__(self, model, galaxies, data_type="photometry", *, approx="auto"):
-        from tengri.inference.fitter import _is_per_age_cue, _resolve_batch_fit_approx
+        from tengri.inference.fitter import _is_per_age_cue
         from tengri.inference.jit_engine import CompileCache
 
         # Same default as Fitter and PopulationFitter: a catalog fit pays the
         # per-evaluation cost times the catalog size, so it routes through the
         # precompute LUT unless the caller says approx=None (exact) or hands an
         # explicit config. A per-age Cue model defers its table to run(), which
-        # knows the evaluation count (see _per_age_gate).
-        self.model = _resolve_batch_fit_approx(model, approx, data_type, defer_per_age=True)
+        # knows the evaluation count (see _per_age_gate) and re-resolves this source.
+        self._per_age_source = model
         self.approx = approx
+        self.data_type = data_type
         self._per_age_deferred = approx == "auto" and _is_per_age_cue(model)
         self.galaxies = list(galaxies)
         self.n_galaxies = len(self.galaxies)
-        # Keep the pre-promotion, pre-table model so run() can re-resolve it
-        # with the per-age table when the break-even gate says to build.
-        self._per_age_source = model
-        # Per-galaxy redshifts run as a runtime input of ONE promoted model: an exact
-        # model gets no table, a tabulated one a table over this catalog's span, and a
-        # declared catalog_z_range is used as it is (#3505). The caller's model is kept.
         per_galaxy_z = [g["redshift"] for g in self.galaxies if "redshift" in g]
         self._per_galaxy_z = per_galaxy_z
         if per_galaxy_z and len(per_galaxy_z) != self.n_galaxies:
@@ -1041,24 +1036,37 @@ class _CatalogFitterOriginal:
                 f"only some galaxies carry a 'redshift': row(s) {missing} have none. Give "
                 "every galaxy a redshift, or none (all are then fit at the model's own)."
             )
-        if per_galaxy_z:
-            from tengri.inference.fitter import promote_to_runtime_redshift
-
-            self.model = promote_to_runtime_redshift(self.model, per_galaxy_z)
-        # For the #1671 bias advisory in run(): the exact reference when
-        # resolution produced a LUT clone. Deferred to run() so construction
-        # stays cheap; priced once for the whole catalog (the probe caches on
-        # the clone, one exact forward, not one per galaxy).
-        self._pre_approx_model = model if self.model is not model else None
-        self._lut_bias_checked = False
-        self.data_type = data_type
-        self._dummy_fitters: dict[bool, object] = {}
-        self._catalog_linear_engine = None
-        self._catalog_nonlinear_engine = None
+        self._resolve_model(defer_per_age=True)
         # Create a single CompileCache for all per-galaxy Fitter instances.
         # This prevents cross-galaxy cache evictions: each galaxy's compile
         # stays in the same bounded cache, not in competing global singletons.
         self.cache = CompileCache()
+
+    def _resolve_model(self, *, defer_per_age: bool) -> None:
+        """Set ``self.model`` from the caller's model, and reset what is memoized on it."""
+        from tengri.inference.fitter import (
+            _resolve_batch_fit_approx,
+            promote_to_runtime_redshift,
+        )
+
+        source = self._per_age_source
+        self.model = _resolve_batch_fit_approx(
+            source, self.approx, self.data_type, defer_per_age=defer_per_age
+        )
+        # Per-galaxy redshifts run as a runtime input of ONE promoted model: an exact
+        # model gets no table, a tabulated one a table over this catalog's span, and a
+        # declared catalog_z_range is used as it is (#3505). The caller's model is kept.
+        if self._per_galaxy_z:
+            self.model = promote_to_runtime_redshift(self.model, self._per_galaxy_z)
+        # For the #1671 bias advisory in run(): the exact reference when
+        # resolution produced a LUT clone. Deferred to run() so construction
+        # stays cheap; priced once for the whole catalog (the probe caches on
+        # the clone, one exact forward, not one per galaxy).
+        self._pre_approx_model = source if self.model is not source else None
+        self._lut_bias_checked = False
+        self._dummy_fitters: dict[bool, object] = {}
+        self._catalog_linear_engine = None
+        self._catalog_nonlinear_engine = None
 
     # ------------------------------------------------------------------
     # Public API
@@ -1307,12 +1315,7 @@ class _CatalogFitterOriginal:
         # Per-age auto table (deferred at construction): gate on evaluations x galaxies.
         # Below break-even the exact path serves the catalog and the decline is recorded.
         if self._per_age_deferred:
-            from tengri.inference.fitter import (
-                _per_age_evaluations,
-                _per_age_gate,
-                _resolve_batch_fit_approx,
-                promote_to_runtime_redshift,
-            )
+            from tengri.inference.fitter import _per_age_evaluations, _per_age_gate
 
             try:
                 from tengri.parameters.defaults import get_inference_defaults
@@ -1325,13 +1328,7 @@ class _CatalogFitterOriginal:
             build, message = _per_age_gate(self._per_age_source, evals)
             if build:
                 self._per_age_deferred = False
-                self.model = promote_to_runtime_redshift(
-                    _resolve_batch_fit_approx(self._per_age_source, "auto", self.data_type),
-                    self._per_galaxy_z,
-                )
-                self._pre_approx_model = (
-                    self._per_age_source if self.model is not self._per_age_source else None
-                )
+                self._resolve_model(defer_per_age=False)
             else:
                 self.model.record_decline(
                     "approx",

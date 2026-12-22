@@ -1535,7 +1535,7 @@ def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = Fa
     defer_per_age : bool
         When True, ``approx="auto"`` on a per-age Cue model defers the per-age
         table (no ``FeaturePrecomp`` top-up) so the batch surface can decide at
-        run time, mirroring ``Fitter._resolve_fit_approx(defer_per_age=True)".
+        run time, mirroring ``Fitter._resolve_fit_approx(defer_per_age=True)``.
 
     Returns
     -------

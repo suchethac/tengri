@@ -157,6 +157,28 @@ def test_catalog_above_break_even_resolves_with_table_policy(
     assert fitter._per_age_source is model  # source unchanged
 
 
+def test_catalog_without_redshifts_builds_after_a_declined_run(
+    synthetic_ssp, simple_observation, monkeypatch
+):
+    """No galaxy redshifts: the build path runs, and drops what the declined run memoized."""
+    monkeypatch.setattr(fitter_module, "_is_per_age_cue", lambda m: True)
+    monkeypatch.setattr(fitter_module, "_per_age_build_seconds", lambda m: 1000.0)
+    model = _build_model(synthetic_ssp, simple_observation)
+    galaxies = [{k: v for k, v in g.items() if k != "redshift"} for g in _galaxies(model, n=2)]
+    fitter = _make_catalog_fitter(model, galaxies)
+    fitter.run("map", key=jax.random.PRNGKey(0), n_steps=1, verbose=False)
+    assert fitter._per_age_deferred is True
+    exact_model = fitter.model
+    fitter._dummy_fitters[False] = object()
+
+    monkeypatch.setattr(fitter_module, "_per_age_build_seconds", lambda m: 0.001)
+    fitter.run("map", key=jax.random.PRNGKey(1), n_steps=1, verbose=False)
+
+    assert fitter._per_age_deferred is False
+    assert fitter.model is not exact_model
+    assert fitter._dummy_fitters == {}
+
+
 def test_catalog_approx_none_never_gates(synthetic_ssp, simple_observation, monkeypatch):
     """approx=None: the construction deferral is off, run() never re-resolves."""
     monkeypatch.setattr(fitter_module, "_is_per_age_cue", lambda m: True)
