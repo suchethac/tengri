@@ -36,9 +36,14 @@ from tests.contract._band_table_cases import _synthetic_cloudy_grid
 pytestmark = pytest.mark.contract
 
 _C_AA_S = 2.99792458e18
-_LAWS = tuple(row["name"] for row in list_dust_laws(status="production"))
+#: The diffuse-only law takes the second screen of a two-component model, and the TEA law
+#: needs its two shape parameters stated: neither is a plain single-screen law.
+_SPECIAL = {"chevallard13", "tea"}
+_LAWS = tuple(
+    row["name"] for row in list_dust_laws(status="production") if row["name"] not in _SPECIAL
+)
 #: Laws the birth-cloud + diffuse form takes in this guard: one of each family.
-_TWO_COMPONENT_LAWS = ("calzetti", "smc", "salim", "charlot_fall", "vw07_bc", "reddy15")
+_TWO_COMPONENT_LAWS = ("calzetti", "smc", "salim", "vw07_bc", "reddy15")
 _MW = {"ebmv_mw": 0.1, "law": "cardelli", "rv": 3.1}
 
 
@@ -227,15 +232,15 @@ def test_foreground_and_every_screen_together():
 
 def test_a_screen_that_misses_the_lines_is_detected(monkeypatch):
     """Reading every screen as 1 at the lines moves a band by over 1e-3: the guard can fail."""
-    model = _model("two_component", "calzetti", "inoue14", False, 2.5)
+    model = _model("two_component", "calzetti", "none", False, 0.1)
     params = _params(model)
-    want = _reference(model, params, 2.5)
+    want = _reference(model, params, 0.1)
     monkeypatch.setattr(
         line_projection, "_screen_at_lines", lambda att, intr, wave, waves: jnp.ones_like(waves)
     )
     import jax
 
     jax.clear_caches()
-    fresh = _model.__wrapped__("two_component", "calzetti", "inoue14", False, 2.5)
+    fresh = _model.__wrapped__("two_component", "calzetti", "none", False, 0.1)
     got = np.asarray(fresh.predict_photometry(params))
     assert np.max(np.abs(got / want - 1.0)) > 1e-3

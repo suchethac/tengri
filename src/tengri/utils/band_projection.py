@@ -469,14 +469,19 @@ _LINE_WINDOW_SIGMA = 6.0
 
 
 def _line_span(fw, obs, width):
-    """First and last filter segment within +-6 sigma of each line (ln-lambda width)."""
+    """First and last filter segment within +-6 sigma of each line (ln-lambda width).
+
+    The zero-width pad of an ascending padded row (:func:`_ascending_padded_filter`) holds no
+    light and is never part of a span.
+    """
     lo = obs * jnp.exp(-_LINE_WINDOW_SIGMA * width)
     hi = obs * jnp.exp(_LINE_WINDOW_SIGMA * width)
-    n_seg = fw.shape[0] - 1
+    last_node = jnp.searchsorted(fw, fw[-1], side="left")  # the row's last real node
+    top = jnp.where(last_node > 1, last_node - 1, 0)  # its last real segment
     first = jnp.searchsorted(fw, lo, side="right") - 1
     last = jnp.searchsorted(fw, hi, side="left")
-    first = jnp.where(first < 0, 0, jnp.where(first > n_seg - 1, n_seg - 1, first))
-    last = jnp.where(last < first, first, jnp.where(last > n_seg - 1, n_seg - 1, last))
+    first = jnp.where(first < 0, 0, jnp.where(first > top, top, first))
+    last = jnp.where(last < first, first, jnp.where(last > top, top, last))
     return first, last
 
 

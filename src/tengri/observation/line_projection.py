@@ -156,7 +156,7 @@ def nebular_line_split(derived, attenuated, wave, intrinsic=None):
     deposit = intrinsic * frac if intrinsic.ndim == 1 else jnp.sum(intrinsic * frac, axis=0)
     live = summed > 0.0
     node_screen = jnp.where(live, attenuated / jnp.where(live, summed, 1.0), 1.0)
-    t_lines = jnp.interp(waves, wave, node_screen)
+    t_lines = _screen_at_lines(attenuated, summed, wave, waves)
     return LineSplit(
         deposit * node_screen,
         waves,
