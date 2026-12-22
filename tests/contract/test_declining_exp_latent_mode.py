@@ -2,6 +2,7 @@ import pytest
 
 from tengri.parameters import FREE, Fixed, Uniform, parse_groups
 
+pytestmark = pytest.mark.contract
 
 def get_params_info(sfh_config, redshift=0.05):
     params = parse_groups(
