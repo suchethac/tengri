@@ -81,9 +81,9 @@ def collapse_fixed_axes(
         and not meant to be user parameters. Default: None. See issue #1827.
     axis_transforms : mapping of str to callable, optional
         Parameter value -> grid-axis coordinate, for an axis tabulated in another
-        variable than its governing parameter: the SKIRTOR-AGNfitter tori store the
-        inclination in degrees and are governed by ``agn_cos_inc``, so their
-        adapters pass ``{"agn_cos_inc": skirtor_incl_from_cos_inc}`` (#3085).
+        variable than its governing parameter. The SKIRTOR-AGNfitter tori store the
+        inclination in degrees, the viewing angle ``agn_inc_deg`` itself, so they need
+        no transform (#3085; owner ruling 2026-12-19).
         Names absent from the mapping collapse at the parameter value itself.
     origin : str, optional
         Module or component name, used only in the ``DeadPrecomputeAxisWarning``

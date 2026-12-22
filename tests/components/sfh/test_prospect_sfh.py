@@ -250,7 +250,8 @@ class TestSnormBurstSfh:
         at the test parameters equals 31.623 (10^1.5 Msun).
         """
         sfr = snorm_burst(_T, **self._KWARGS)
-        total_mass = jnp.trapezoid(sfr, _T)
+        # Formed mass: trapezoid plus the first cell back to lookback 0 (#3228).
+        total_mass = jnp.trapezoid(sfr, _T) + sfr[0] * _T[0]
         # Golden: 10^1.5 ≈ 31.623 Msun
         expected = 10.0 ** self._KWARGS["log_total_mass"]
         assert_allclose(float(total_mass), expected, rtol=1e-8)
@@ -329,7 +330,8 @@ class TestSnormTruncBurstSfh:
         at the test parameters equals 31.623 (10^1.5 Msun).
         """
         sfr = snorm_trunc_burst(_T, **self._KWARGS)
-        total_mass = jnp.trapezoid(sfr, _T)
+        # Formed mass: trapezoid plus the first cell back to lookback 0 (#3228).
+        total_mass = jnp.trapezoid(sfr, _T) + sfr[0] * _T[0]
         # Golden: 10^1.5 ≈ 31.623 Msun
         expected = 10.0 ** self._KWARGS["log_total_mass"]
         assert_allclose(float(total_mass), expected, rtol=1e-8)

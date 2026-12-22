@@ -12,6 +12,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import warnings
 
 
 class TestCiSplitPaths:
@@ -315,7 +316,7 @@ class TestCiSplitByDuration:
         assert a == b
         assert all(part == sorted(part) for part in a)
 
-    def test_unknown_file_gets_median(self, tmp_path: pathlib.Path) -> None:
+    def test_unknown_file_gets_the_conservative_default(self, tmp_path: pathlib.Path) -> None:
         root = tmp_path / "t"
         root.mkdir()
         for name in ("test_a.py", "test_b.py", "test_c.py", "test_new.py"):
@@ -330,11 +331,15 @@ class TestCiSplitByDuration:
                 }
             )
         )
+        res = _run("--root", str(root), "--part", "1", "--of", "2", "--durations", str(ledger))
+        assert res.returncode == 0, res.stderr
+        assert "::warning::" in res.stderr and "test_new.py" in res.stderr
         parts = _parts(str(root), 2, "--durations", str(ledger))
-        # median is 10: a(30) -> part 1; new(10), b(10), c(10) -> part 2 (30 vs 30)
+        # default = 90th percentile = 30: a(30) and new(30) take one part each, then
+        # b(10) -> part 1, c(10) -> part 2. The unknown file still runs.
         assert [sorted(pathlib.Path(x).name for x in p) for p in parts] == [
-            ["test_a.py"],
-            ["test_b.py", "test_c.py", "test_new.py"],
+            ["test_a.py", "test_b.py"],
+            ["test_c.py", "test_new.py"],
         ]
 
     def test_without_durations_contiguous_unchanged(self, tmp_path: pathlib.Path) -> None:
@@ -361,6 +366,121 @@ class TestCiSplitByDuration:
             assert "--durations tools/ci_bug_durations.json" in ln
 
 
+def _tool():
+    """tools/ci_split_paths.py as a module (the split's own default and balance)."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "ci_split_paths_tool", REPO / "tools" / "ci_split_paths.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _ledger_report(
+    ledger_path: pathlib.Path,
+    tree_root: pathlib.Path,
+    *,
+    base: pathlib.Path = REPO,
+    budget_min: float | None = None,
+) -> tuple[list[str], list[str]]:
+    """(failures, warnings) of a duration ledger against its test tree.
+
+    A failure is something that rots: a key with no file (stale), a test file in a
+    subdirectory (the split globs only the top level, so it would run in no leg), or,
+    with a budget, a leg over 75% of it with the default counted. A file with no entry
+    is only a warning: the split runs it at the default duration, so a PR that adds a
+    test file cannot break main by itself.
+    """
+    ledger = json.loads(ledger_path.read_text())
+    nested_and_top = {str(p.relative_to(base)) for p in tree_root.glob("**/test_*.py")}
+    top = {str(p.relative_to(base)) for p in tree_root.glob("test_*.py")}
+    failures, warnings_ = [], []
+    stale = sorted(set(ledger) - nested_and_top)
+    if stale:
+        failures.append(f"{len(stale)} ledger keys have no file: {stale[:5]}")
+    nested = sorted(nested_and_top - top)
+    if nested:
+        failures.append(f"test files the split would drop (subdirectory): {nested[:5]}")
+    missing = sorted(top - set(ledger))
+    if missing:
+        warnings_.append(
+            f"{len(missing)} files not in the ledger, run at the default: {missing[:5]}"
+        )
+    if budget_min is not None:
+        tool = _tool()
+        default = tool.default_duration(ledger)
+        parts = tool.balance_by_duration([pathlib.Path(f) for f in sorted(top)], ledger, 3)
+        sums = [sum(ledger.get(str(f), default) for f in part) for part in parts]
+        if max(sums) > 0.75 * budget_min * 60:
+            failures.append(
+                f"leg over 75% of {budget_min} min: {[round(x / 60, 1) for x in sums]}"
+            )
+    return failures, warnings_
+
+
+class TestBugLedgerCoversTree:
+    """A missing ledger entry warns and runs at the default; only rot fails (#4265)."""
+
+    def test_the_real_ledger_has_no_failure(self) -> None:
+        failures, warnings_ = _ledger_report(LEDGER, REPO / BUG_ROOT, budget_min=150)
+        for w in warnings_:
+            warnings.warn(w, stacklevel=1)
+        assert not failures, failures
+
+    def test_default_is_the_90th_percentile(self) -> None:
+        tool = _tool()
+        assert tool.default_duration({"a": 1.0, "b": 2.0, "c": 3.0, "d": 100.0}) == 100.0
+        assert tool.default_duration({f"k{i}": float(i) for i in range(1, 11)}) == 9.0
+        assert tool.default_duration({}) == 1.0
+
+    def test_a_removed_key_warns_and_the_file_still_runs(self, tmp_path: pathlib.Path) -> None:
+        ledger = json.loads(LEDGER.read_text())
+        dropped = sorted(ledger)[0]
+        del ledger[dropped]
+        cut = tmp_path / "led.json"
+        cut.write_text(json.dumps(ledger))
+        failures, warnings_ = _ledger_report(cut, REPO / BUG_ROOT, budget_min=150)
+        assert failures == []
+        assert len(warnings_) == 1 and pathlib.Path(dropped).name in warnings_[0]
+        ran = []
+        for part in range(1, 4):
+            res = _run(
+                "--root", BUG_ROOT, "--part", str(part), "--of", "3", "--join",
+                "--durations", str(cut),
+            )  # fmt: skip
+            assert res.returncode == 0, res.stderr
+            assert "::warning::" in res.stderr and pathlib.Path(dropped).name in res.stderr
+            ran += res.stdout.split()
+        assert ran.count(dropped) == 1, "the unmeasured file must run in exactly one leg"
+
+    def test_an_invented_key_fails(self, tmp_path: pathlib.Path) -> None:
+        ledger = json.loads(LEDGER.read_text())
+        ledger[f"{BUG_ROOT}/test_not_a_file.py"] = 1.0
+        bad = tmp_path / "led.json"
+        bad.write_text(json.dumps(ledger))
+        failures, _ = _ledger_report(bad, REPO / BUG_ROOT, budget_min=150)
+        assert len(failures) == 1 and "no file" in failures[0]
+
+    def test_a_test_in_a_subdirectory_fails(self, tmp_path: pathlib.Path) -> None:
+        (tmp_path / "sub").mkdir()
+        (tmp_path / "test_a.py").touch()
+        (tmp_path / "sub" / "test_b.py").touch()
+        led = tmp_path / "led.json"
+        led.write_text(json.dumps({"test_a.py": 1.0, "sub/test_b.py": 1.0}))
+        failures, _ = _ledger_report(led, tmp_path, base=tmp_path)
+        assert len(failures) == 1 and "subdirectory" in failures[0]
+
+    def test_a_leg_over_three_quarters_of_the_budget_fails(self, tmp_path: pathlib.Path) -> None:
+        ledger = json.loads(LEDGER.read_text())
+        ledger[sorted(ledger)[0]] = 150 * 60.0
+        heavy = tmp_path / "led.json"
+        heavy.write_text(json.dumps(ledger))
+        failures, _ = _ledger_report(heavy, REPO / BUG_ROOT, budget_min=150)
+        assert any("over 75%" in f for f in failures)
+
+
 INFERENCE_ROOT = "tests/inference"
 INFERENCE_LEDGER = REPO / "tools" / "ci_inference_durations.json"
 
@@ -368,14 +488,45 @@ INFERENCE_LEDGER = REPO / "tools" / "ci_inference_durations.json"
 class TestCiSplitInference:
     """The slow-tier inference legs are split by the measured per-file ledger."""
 
-    def test_ledger_names_exactly_the_inference_test_files(self) -> None:
+    def test_the_ledger_has_no_stale_key_and_no_hidden_test(self) -> None:
+        # No budget check: these are relative weights from a loaded Mac, not runner
+        # seconds (see tools/ci_split_paths.py). A missing key is a warning only.
         ledger = json.loads(INFERENCE_LEDGER.read_text())
-        tree = {
-            str(pathlib.Path(INFERENCE_ROOT) / p.name)
-            for p in (REPO / INFERENCE_ROOT).glob("test_*.py")
-        }
-        assert set(ledger) == tree
         assert all(isinstance(v, (int, float)) and v >= 0 for v in ledger.values())
+        failures, warnings_ = _ledger_report(INFERENCE_LEDGER, REPO / INFERENCE_ROOT)
+        for w in warnings_:
+            warnings.warn(w, stacklevel=1)
+        assert not failures, failures
+
+    def test_a_removed_inference_key_warns_and_the_file_still_runs(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        ledger = json.loads(INFERENCE_LEDGER.read_text())
+        dropped = sorted(ledger)[0]
+        del ledger[dropped]
+        cut = tmp_path / "led.json"
+        cut.write_text(json.dumps(ledger))
+        failures, warnings_ = _ledger_report(cut, REPO / INFERENCE_ROOT)
+        assert failures == []
+        assert len(warnings_) == 1 and pathlib.Path(dropped).name in warnings_[0]
+        ran = []
+        for part in range(1, 4):
+            res = _run(
+                "--root", INFERENCE_ROOT, "--part", str(part), "--of", "3", "--join",
+                "--durations", str(cut),
+            )  # fmt: skip
+            assert res.returncode == 0, res.stderr
+            assert "::warning::" in res.stderr and pathlib.Path(dropped).name in res.stderr
+            ran += res.stdout.split()
+        assert ran.count(dropped) == 1
+
+    def test_an_invented_inference_key_fails(self, tmp_path: pathlib.Path) -> None:
+        ledger = json.loads(INFERENCE_LEDGER.read_text())
+        ledger[f"{INFERENCE_ROOT}/test_not_a_file.py"] = 1.0
+        bad = tmp_path / "led.json"
+        bad.write_text(json.dumps(ledger))
+        failures, _ = _ledger_report(bad, REPO / INFERENCE_ROOT)
+        assert len(failures) == 1 and "no file" in failures[0]
 
     def test_legs_are_disjoint_cover_the_tree_and_none_is_empty(self) -> None:
         parts = _parts(INFERENCE_ROOT, 3, "--durations", str(INFERENCE_LEDGER))

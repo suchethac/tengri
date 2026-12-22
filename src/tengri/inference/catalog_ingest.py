@@ -147,7 +147,9 @@ def ingest_catalog(
         Column name for redshifts. If None, redshift field is None.
     censor_cols : dict[str, str], optional
         Mapping from band name to censoring flag column. Flag values: 0
-        (detected), 1 (upper limit), -1 (lower limit).
+        (detected), 1 (upper limit), -1 (lower limit). Every band of the
+        observation needs an entry; give a band that is never censored a column of
+        zeros.
     line_cols : list[str], optional
         Emission-line flux column names in your table, bound positionally to the
         observation's line order. If None and the observation carries line fluxes,
@@ -383,7 +385,10 @@ def ingest_catalog(
         flag_names, flag_columns = [], []
         for band_name in band_names:
             if band_name not in censor_cols:
-                raise ValueError(f"Band '{band_name}' not in censor_cols mapping")
+                raise ValueError(
+                    f"Band '{band_name}' not in censor_cols mapping: censor_cols needs a flag "
+                    "column for every band; point a band without limits at a column of zeros."
+                )
             flag_names.append(censor_cols[band_name])
             flag_columns.append(np.asarray(table[censor_cols[band_name]]))
         censor = assign_cell_status(

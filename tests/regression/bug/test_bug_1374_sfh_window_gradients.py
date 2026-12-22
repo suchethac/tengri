@@ -267,7 +267,8 @@ def test_total_mass_is_preserved_for_every_patched_model():
     """The renormalization contract still holds after the window change."""
     for label, fn, kwargs, param, value in _WINDOW_PARAMS:
         sfr = fn(_T, **{**kwargs, param: value})
-        mass = float(jnp.trapezoid(sfr, _T))
+        # The formed mass includes the first cell, [0, _T[0]], held flat (#3228).
+        mass = float(jnp.trapezoid(sfr, _T) + sfr[0] * _T[0])
         assert abs(mass - 1e10) <= 1e-6 * 1e10, f"{label}: mass {mass:.6e} != 1e10"
 
 

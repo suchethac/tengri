@@ -97,7 +97,6 @@ True
 from __future__ import annotations
 
 import difflib
-import math
 import warnings
 from collections.abc import Callable, Iterable, Mapping
 from functools import cache, lru_cache
@@ -155,7 +154,13 @@ from tengri.parameters.agn_ownership import (  # noqa: F401
     cigale_spelling_hint,
 )
 from tengri.parameters.parameters import CUE_FULL_CATALOG_DEFAULT, Parameters
-from tengri.parameters.priors import Distribution, Fixed, Uniform, _is_default_fixed
+from tengri.parameters.priors import (
+    Distribution,
+    Fixed,
+    IsotropicInclination,
+    Uniform,
+    _is_default_fixed,
+)
 from tengri.parameters.sentinels import (
     DEFAULT,
     FREE,
@@ -1679,8 +1684,10 @@ def parse_groups(**kwargs) -> Parameters:
     grid_labels = _narrow_free_priors_to_grid(resolved_kwargs, provenance, structural_params)
     _check_alpha_fe_explicit_prior(resolved_kwargs, provenance, ssp_data)
     _refuse_explicit_grid_overhang(resolved_kwargs, provenance, structural_params)
+    _check_dig_logu_reach(resolved_kwargs, provenance, structural_params)
     _approx = kwargs.get("approx")
     _warn_free_redshift_onset_ceiling(resolved_kwargs)
+    _warn_redshift_law_support(resolved_kwargs, structural_params)
     _default_nonparametric_bin_edges_from_z(resolved_kwargs)
     _check_met_bins_fit_cosmic_age(resolved_kwargs, kwargs)
 
@@ -1966,8 +1973,10 @@ def _narrow_free_priors_to_grid(
     -----
     **JIT-compatible**: not applicable; composition-time only.
 
-    - Only :class:`~tengri.parameters.priors.Uniform` declarations are resolved.
-      A non-Uniform declaration keeps its prior and falls through to the
+    - Only :class:`~tengri.parameters.priors.Uniform` and
+      :class:`~tengri.parameters.priors.IsotropicInclination` declarations are
+      resolved, each keeping its shape on the narrowed range. Any other
+      declaration keeps its prior and falls through to the
       warning in ``Parameters._warn_on_grid_overhang``.
     - The **declaration is never edited** in the registry. ``dust_lgU`` is
       shared with ``draine2021_pah_ir``, whose grid need not match
@@ -1978,7 +1987,6 @@ def _narrow_free_priors_to_grid(
     """
     from tengri.components.grid_support import support_shift
     from tengri.config.exceptions import ParameterError
-    from tengri.parameters.priors import Uniform
 
     labels: dict[str, str] = {}
     cue_nitrogen = getattr(structural, "cue_nitrogen", "absolute")
@@ -1987,7 +1995,7 @@ def _narrow_free_priors_to_grid(
             if provenance.get(pname) not in _DECLARATION_SOURCED_FREE:
                 continue
             dist = resolved.get(pname)
-            if not isinstance(dist, Uniform):
+            if not isinstance(dist, (Uniform, IsotropicInclination)):
                 continue
             # An offset parameter (gas_logno, #2693) is bounded through its shift.
             s_lo, s_hi = support_shift(
@@ -2017,7 +2025,9 @@ def _narrow_free_priors_to_grid(
             default = dist.default
             if default is not None:
                 default = min(max(default, new_lo), new_hi)
-            resolved[pname] = Uniform(
+            # The resolved prior keeps the declaration's shape on the narrowed range:
+            # an isotropic inclination stays uniform in cos i (D16).
+            resolved[pname] = type(dist)(
                 new_lo,
                 new_hi,
                 dist.description,
@@ -2083,6 +2093,81 @@ def _refuse_explicit_grid_overhang(resolved: dict, provenance: dict[str, str], s
                 raise ParameterError(grid_refusal_message(selector, name, pname, detail, extent))
 
 
+def _check_dig_logu_reach(resolved: dict, provenance: dict[str, str], structural) -> None:
+    """Refuse or warn when the DIG ionization parameter can leave the backend's table (#3470).
+
+    The DIG component is evaluated at ``neb_logU + neb_dig_delta_logU``. Each parameter is
+    inside its own support, so the one-parameter checks pass while the sum reaches below the
+    table's ``neb_logU`` axis, where the lookup clips and the gradient is exactly zero. An
+    explicit value or prior on either parameter is refused, because the user stated a
+    configuration the table cannot evaluate; the declared free defaults warn with the share of
+    the joint prior that falls below the table. Backends in
+    :data:`~tengri.components.grid_support.EXTRAPOLATING_SUPPORT` (Cue, which holds and flags
+    the query itself) are exempt.
+
+    Parameters
+    ----------
+    resolved : dict
+        Resolved ``{param_name: Distribution}`` kwargs.
+    provenance : dict of str to str
+        Resolution tag per parameter.
+    structural : Parameters
+        Structural-only spec carrying the component selections.
+
+    Raises
+    ------
+    ParameterError
+        For an explicit value or prior whose ``logU + delta`` range reaches below the table.
+
+    Notes
+    -----
+    **JIT-compatible**: not applicable; composition-time only.
+    """
+    from tengri.components.grid_support import EXTRAPOLATING_SUPPORT, dig_logu_below_fraction
+    from tengri.config.exceptions import GridSupportWarning, ParameterError, warn_measured
+
+    frac, delta = resolved.get("neb_dig_frac"), resolved.get("neb_dig_delta_logU")
+    logu = resolved.get("neb_logU")
+    if frac is None or delta is None or logu is None:
+        return
+    if frac.is_fixed and float(frac.value) == 0.0:
+        return
+    bounds = (logu.bounds, delta.bounds)
+    if any(b[0] is None or b[1] is None for b in bounds):
+        return
+    explicit = any(
+        _base_provenance(provenance.get(n, "")) in _EXPLICIT_TAGS
+        for n in ("neb_logU", "neb_dig_delta_logU")
+    )
+    for selector, name, support in _selected_grid_supports(structural):
+        extent = support.get("neb_logU")
+        if selector != "neb" or extent is None or (selector, name) in EXTRAPOLATING_SUPPORT:
+            continue
+        reach_lo = logu.bounds[0] + delta.bounds[0]
+        if reach_lo >= extent[0] - 1e-9:
+            continue
+        what = (
+            f"neb_logU in [{logu.bounds[0]:g}, {logu.bounds[1]:g}] plus neb_dig_delta_logU in "
+            f"[{delta.bounds[0]:g}, {delta.bounds[1]:g}] reaches {reach_lo:g}, below the "
+            f"neb_logU axis [{extent[0]:g}, {extent[1]:g}] of neb={name!r}"
+        )
+        if explicit:
+            raise ParameterError(
+                f"{what}: the DIG query would be clipped onto the edge node (bit-identical, "
+                f"zero gradient). Narrow neb_dig_delta_logU or neb_logU so their sum stays "
+                f"at or above {extent[0]:g}, or set neb_dig_frac to Fixed(0)."
+            )
+        share = dig_logu_below_fraction(logu.bounds, delta.bounds, extent[0])
+        warn_measured(
+            f"{what}; {share:.0%} of the joint prior falls below it, where the DIG component "
+            f"does not respond (clipped, zero gradient).",
+            GridSupportWarning,
+            stacklevel=2,
+            share_below_table=share,
+            reach_lo=float(reach_lo),
+        )
+
+
 def _settle_timing_pairs_for_build(resolved: dict, provenance: dict[str, str]) -> frozenset[str]:
     """Keep one of each ``*_frac`` / ``*_gyr`` timing pair (#2748).
 
@@ -2095,6 +2180,60 @@ def _settle_timing_pairs_for_build(resolved: dict, provenance: dict[str, str]) -
     redshift = resolved.get("redshift")
     fixed_z = redshift.value if isinstance(redshift, Fixed) else None
     return settle_timing_pairs(resolved, provenance, redshift_fixed=fixed_z)
+
+
+def _warn_redshift_law_support(resolved: dict, structural) -> None:
+    """Warn when the redshift prior reaches beyond the table of a redshift-reading law (#3470).
+
+    A law that reads the model redshift from a table (``narayanan_z``, nodes z = 0 to 6) holds
+    the end node outside it, so the curve is constant and its gradient in z exactly zero there.
+    Nothing else says so at build.
+
+    Parameters
+    ----------
+    resolved : dict
+        Resolved ``{param_name: Distribution}`` kwargs.
+    structural : Parameters
+        Structural-only spec carrying the dust-law selections.
+
+    Notes
+    -----
+    **JIT-compatible**: not applicable; composition-time only. Warns once per law with a
+    :class:`~tengri.config.exceptions.GridSupportWarning` carrying ``redshift_lo``,
+    ``redshift_hi``, ``support_lo`` and ``support_hi``.
+    """
+    from tengri.components.dust.laws._registry import law_kwarg_names, law_redshift_breakpoints
+    from tengri.config.exceptions import GridSupportWarning, warn_measured
+
+    dist = resolved.get("redshift")
+    if dist is None:
+        return
+    z_lo, z_hi = (float(b) for b in dist.bounds)
+    laws = {
+        law
+        for law in (getattr(structural, a, None) for a in ("dust_law_bc", "dust_law_diff"))
+        if isinstance(law, str)
+    }
+    for law in sorted(laws):
+        if "redshift" not in law_kwarg_names(law):
+            continue
+        nodes = law_redshift_breakpoints(law)
+        if not nodes:
+            continue
+        s_lo, s_hi = min(nodes), max(nodes)
+        if z_lo >= s_lo - 1e-9 and z_hi <= s_hi + 1e-9:
+            continue
+        warn_measured(
+            f"dust law {law!r} reads the redshift from a table that spans z = {s_lo:g} to "
+            f"{s_hi:g}; the redshift prior [{z_lo:g}, {z_hi:g}] reaches beyond it, where the "
+            f"end node is held, so the curve is constant and has no redshift gradient there.",
+            GridSupportWarning,
+            stacklevel=2,
+            redshift_lo=z_lo,
+            redshift_hi=z_hi,
+            support_lo=float(s_lo),
+            support_hi=float(s_hi),
+        )
 
 
 def _warn_free_redshift_onset_ceiling(resolved: dict) -> None:
@@ -7169,7 +7308,14 @@ def _short_names_for_registered_type(type_name: str | None) -> set[str]:
     for short in priors:
         out.add(short)
         out.add(f"{prefix}{short}")
-    return out
+    # A retired viewing-angle spelling is never accepted, even when a registered class
+    # declares it (the standalone torus's own cos_inc): it must reach the retired check.
+    return out - _RETIRED_VIEWING_ANGLE_SPELLINGS
+
+
+_RETIRED_VIEWING_ANGLE_SPELLINGS: frozenset[str] = frozenset(
+    {"cos_inc", "agn_cos_inc", "agn_incl_skirtor", "incl_skirtor", "agn_fritz_psy", "fritz_psy"}
+)
 
 
 #: Threshold for switching from listing parameter short names to pointing at
@@ -8285,73 +8431,27 @@ def _agn_atten_ebv_retired_error(group: str, key: str) -> ValueError:
     )
 
 
-#: The retired Fritz viewing-elevation parameter (owner ruling, #2605): the model
-#: has one inclination for every torus, ``agn_cos_inc``, and the Fritz library's
-#: elevation above the equatorial plane is derived from it. A second,
-#: independent angle left a Fritz model type 2 by its library axis and type 1 by
-#: its disc screen at once.
+#: The viewing angle is ``agn_inc_deg`` (owner ruling 2026-12-19): degrees from the pole,
+#: 0 = face-on, 90 = edge-on, converted once to the internal ``cos i``. Every earlier
+#: spelling of an inclination is retired and raises, naming ``agn_inc_deg`` and the
+#: conversion from the old value.
+_AGN_COS_INC_KEYS: frozenset[str] = frozenset({"agn_cos_inc", "cos_inc"})
 _AGN_FRITZ_PSY_KEYS: frozenset[str] = frozenset({"agn_fritz_psy", "fritz_psy"})
-
-
-def _agn_fritz_psy_retired_error(group: str, key: str) -> ValueError:
-    """The one message the retired ``agn_fritz_psy`` gets, wherever written.
-
-    Parameters
-    ----------
-    group : str
-        The group the key was found in (``'agn'``, ``'agn.torus'``, ...).
-    key : str
-        The spelling the caller wrote.
-
-    Returns
-    -------
-    ValueError
-        Naming the replacement parameter and the mapping.
-    """
-    return ValueError(
-        f"{key!r} (found in group {group!r}) is retired (#2605): the model has one "
-        f"inclination for every torus, 'agn_cos_inc' (cos i, i from the polar axis), and "
-        f"the Fritz library's viewing elevation above the equatorial plane is derived "
-        f"from it, psy = 90 deg - i (cos i = sin psy). The sightline is type 1 when "
-        f"i < agn_fritz_oa (the half-angle of the dust-free polar cone; full opening "
-        f"angle = 180 - 2 x agn_fritz_oa). Translate psy to an inclination:\n"
-        f"  agn={{'type': 'composable', ..., 'agn_cos_inc': Fixed(sin(psy))}}  "
-        f"# e.g. psy = 60 deg -> agn_cos_inc = 0.866"
-    )
-
-
-#: The retired SKIRTOR-AGNfitter inclination (owner ruling #2605, #3085): the
-#: ``skirtor_agnfitter{,_1p,_2p}`` tori were keyed by their own angle in degrees
-#: while the disc screen read ``agn_cos_inc``, so a model saw its torus and its
-#: disc along two sightlines. The library's inclination is derived from the one
-#: inclination, i = arccos(agn_cos_inc).
 _AGN_INCL_SKIRTOR_KEYS: frozenset[str] = frozenset({"agn_incl_skirtor", "incl_skirtor"})
 
-
-def _incl_skirtor_translation(value) -> str:
-    """The closing ``agn_cos_inc`` entry for a retired ``agn_incl_skirtor`` value, when known."""
-
-    def _cos(deg) -> float:
-        return round(math.cos(math.radians(float(deg))), 6)
-
-    if value is FREE:
-        return "'cos_inc': FREE}  # frees the one inclination, for the disc and torus alike"
-    if _is_default_fixed(value):
-        return "'cos_inc': Fixed(DEFAULT)}"
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return f"'cos_inc': Fixed({_cos(value)!r})}}"
-    if isinstance(value, Fixed) and isinstance(value.value, (int, float)):
-        return f"'cos_inc': Fixed({_cos(value.value)!r})}}"
-    if isinstance(value, Uniform):
-        return (
-            f"'cos_inc': Uniform({_cos(value.hi)!r}, {_cos(value.lo)!r})}}  "
-            f"# the same sightlines; a Uniform in cos i is not uniform in degrees"
-        )
-    return "'cos_inc': Fixed(cos(radians(incl)))}"
+#: The conversion from each retired spelling to ``agn_inc_deg``, in the words of the error.
+_AGN_INC_RETIRED_CONVERSION: dict[str, str] = {
+    "agn_cos_inc": "agn_inc_deg = degrees(arccos(agn_cos_inc)), e.g. cos i = 0.866 -> 30",
+    "cos_inc": "agn_inc_deg = degrees(arccos(cos_inc)), e.g. cos i = 0.866 -> 30",
+    "agn_incl_skirtor": "agn_inc_deg = agn_incl_skirtor (the same degrees, the same sightline)",
+    "incl_skirtor": "agn_inc_deg = incl_skirtor (the same degrees, the same sightline)",
+    "agn_fritz_psy": "agn_inc_deg = 90 - agn_fritz_psy (psy is the elevation above the plane)",
+    "fritz_psy": "agn_inc_deg = 90 - fritz_psy (psy is the elevation above the plane)",
+}
 
 
-def _agn_incl_skirtor_retired_error(group: str, key: str, value) -> ValueError:
-    """The one message the retired ``agn_incl_skirtor`` gets, wherever written.
+def _agn_inc_retired_error(group: str, key: str) -> ParameterError:
+    """The one message every retired viewing-angle spelling gets, wherever written.
 
     Parameters
     ----------
@@ -8359,22 +8459,18 @@ def _agn_incl_skirtor_retired_error(group: str, key: str, value) -> ValueError:
         The group the key was found in (``'agn'``, ``'agn.torus'``, ...).
     key : str
         The spelling the caller wrote.
-    value : object
-        What the caller wrote for it; a number, ``Fixed`` or ``Uniform`` is translated.
 
     Returns
     -------
-    ValueError
-        Naming the replacement parameter, the mapping and the translated entry.
+    ParameterError
+        Naming ``agn_inc_deg``, the short key ``inc_deg`` to write, and the conversion.
     """
-    return ValueError(
-        f"{key!r} (found in group {group!r}) is retired (#3085): the AGN has one "
-        f"inclination, 'agn_cos_inc' (cos i, i from the polar axis), read by the torus, the "
-        f"disc screen and the X-ray corona alike (#2605). The SKIRTOR-AGNfitter tori "
-        f"(skirtor_agnfitter, skirtor_agnfitter_1p, skirtor_agnfitter_2p) key their 0-90 deg "
-        f"inclination axis at i = arccos(agn_cos_inc). Give the inclination at the top of the "
-        f"agn group (a torus-level 'all_params': FREE does not free it):\n"
-        f"  agn={{'type': 'composable', ..., {_incl_skirtor_translation(value)}"
+    return ParameterError(
+        f"{key!r} (found in group {group!r}) is retired: the viewing angle is 'agn_inc_deg' "
+        f"(degrees from the polar axis, 0 = face-on, 90 = edge-on), declared isotropic and "
+        f"converted once to the internal cos i. Write it as 'inc_deg' in the agn group, "
+        f"with {_AGN_INC_RETIRED_CONVERSION[key]}:\n"
+        f"  agn={{'type': 'composable', ..., 'inc_deg': Fixed(30.0)}}"
     )
 
 
@@ -8547,13 +8643,11 @@ def _check_dict_keys(
         if key in _RETIRED_AGN_ATTEN_EBV:
             raise _agn_atten_ebv_retired_error(group, str(key))
         # #2605 (owner ruling): the retired Fritz viewing elevation is
-        # intercepted in every group; the one inclination is agn_cos_inc.
-        if key in _AGN_FRITZ_PSY_KEYS or (key == "psy" and str(group).endswith("torus")):
-            raise _agn_fritz_psy_retired_error(group, str(key))
-        # #3085 (owner ruling #2605): the retired SKIRTOR-AGNfitter angle,
-        # likewise intercepted in every group.
-        if key in _AGN_INCL_SKIRTOR_KEYS:
-            raise _agn_incl_skirtor_retired_error(group, str(key), user_dict[key])
+        # Every retired viewing-angle spelling raises, naming agn_inc_deg.
+        if key in _AGN_COS_INC_KEYS | _AGN_FRITZ_PSY_KEYS | _AGN_INCL_SKIRTOR_KEYS or (
+            key == "psy" and str(group).endswith("torus")
+        ):
+            raise _agn_inc_retired_error(group, str(key))
         # #2436 (owner ruling): the retired absolute neb_fdust is intercepted
         # before the generic resolver reaches it -- it was always written
         # under the 'neb' group, so no cross-group form is needed here.
