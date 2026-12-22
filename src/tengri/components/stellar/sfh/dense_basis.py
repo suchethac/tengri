@@ -711,7 +711,7 @@ def dense_basis_pure(
 # TX_LO / TX_HI / TX_MIN_GAP are fractions of the age of the universe at the
 # observed redshift. A minimum gap of 0.02 of the cosmic time means bursts
 # shorter than 2% of the age of the universe at the observed redshift are not
-# modelled.
+# modeled.
 TX_LO = 0.05
 TX_HI = 0.95
 TX_MIN_GAP = 0.02
@@ -881,7 +881,7 @@ def dense_basis_latent(
     parameters at build time.
 
     The minimum gap of 0.02 of the cosmic time means bursts shorter than 2%
-    of the age of the universe at the observed redshift are not modelled. The
+    of the age of the universe at the observed redshift are not modeled. The
     old prior -- three independent Uniform(0.05, 0.95) quantiles that the
     function then sorted -- is the same distribution of ordered times except
     for this gap (order statistics, density 6 / span**3), so the sampler no

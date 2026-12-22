@@ -27,7 +27,7 @@ from tengri.components.stellar.sfh.dense_basis import (
 from tengri.components.stellar.sfh.registry import resolve_sfh
 from tengri.parameters.priors import Uniform
 
-pytestmark = pytest.mark.unit
+pytestmark = pytest.mark.contract
 
 _N_DRAW = 20
 _N_PRIOR = 200_000
@@ -81,7 +81,8 @@ class TestOrderedTxFromLatents:
         z = jnp.array([0.2, 0.5, 0.8])
         weights = jnp.array([1.0, 2.0, 3.0])
         g = jax.grad(lambda zz: jnp.sum(ordered_tx_from_latents(zz) ** 2 * weights))(z)
-        assert jnp.all(jnp.isfinite(g))
+        assert jnp.all(jnp.isfinite(g)), "a non-finite gradient of the ordered map"
+        assert jnp.any(g != 0.0), "an identically zero gradient: the latents would not move tx"
 
         J = jnp.asarray(jax.jacfwd(ordered_tx_from_latents)(z))
         assert jnp.all(jnp.isfinite(J))
@@ -97,7 +98,8 @@ class TestOrderedTxFromLatents:
             lambda zz: jnp.sum(ordered_tx_from_latents(zz) ** 2 * weights.astype(jnp.float32))
         )(z32)
         J32 = jnp.asarray(jax.jacfwd(ordered_tx_from_latents)(z32))
-        assert jnp.all(jnp.isfinite(g32))
+        assert jnp.all(jnp.isfinite(g32)), "a non-finite float32 gradient of the ordered map"
+        assert jnp.any(g32 != 0.0), "an identically zero float32 gradient"
         assert jnp.all(jnp.isfinite(J32))
         for k in range(3):
             for j in range(k + 1):
