@@ -415,7 +415,7 @@ class WavePrecomp:
         or, when ``catalog_z_range`` is set and no explicit ``n_z`` is given,
         the width-based count from :func:`resolve_n_z`: one node per 1.8e-3 in
         ln(1+z), floored at 25 and capped at 250, so a narrow range builds a
-        smaller table while keeping the interpolation error at or below 25
+        smaller photometry table while keeping the interpolation error at or below 25
         percent of the lookup table's own error against exact. Higher → finer
         redshift interpolation. Default 250 holds the ztable's *own*
         contribution below 1 % across all bands over z ∈ [0, 1.5].
@@ -14113,12 +14113,11 @@ class SEDModel(_ModelRuntime):
                 z_min, z_max = self._spectrum_table_z_range()
                 if runtime_z:
                     cfg = self._approx_config or SpectrumPrecomp()
-                    # A WavePrecomp leaves n_z unset until the range is known (#3153).
-                    spec_n_z = (
-                        resolve_n_z(cfg, z_min, z_max)
-                        if isinstance(cfg, WavePrecomp)
-                        else getattr(cfg, "n_z", 100)
-                    )
+                    # An unset WavePrecomp ``n_z`` keeps the full default here: the node
+                    # spacing of ``resolve_n_z`` was measured on photometry only (#3153).
+                    spec_n_z = getattr(cfg, "n_z", 100)
+                    if spec_n_z is None:
+                        spec_n_z = _N_Z_DEFAULT
                     spec_redshift_spec = {
                         "mode": "free",
                         "z_min": z_min,

@@ -121,13 +121,24 @@ def test_promotion_without_a_declared_range_keeps_the_default_table():
     assert _node_count(base.with_runtime_redshift((0.55, 0.65))) == 250
 
 
-def test_joint_runtime_z_build_resolves_n_z(ssp_data_wne):
-    """A joint photometry plus spectrum model with a catalog range builds its spectrum table.
+@pytest.mark.parametrize(("n_z", "expected"), [(None, 250), (60, 60)])
+def test_joint_runtime_z_build_resolves_n_z(ssp_data_wne, monkeypatch, n_z, expected):
+    """The spectrum table asks for 250 nodes by default, whatever the width of the range.
 
-    The spectrum table reads the redshift grid size from the model's approximation; with the
-    default ``n_z=None`` of ``WavePrecomp`` that must resolve to a count, not stay ``None``.
+    The width rule of ``resolve_n_z`` was measured on photometry only, so it must not size the
+    spectrum table; an explicit ``n_z`` is honored. The request is recorded rather than the
+    built table, whose IGM redshift axis has its own floor of 400 nodes.
     """
     import warnings
+
+    from tengri.components.igm.component import IGMSEDComponent
+
+    requested = []
+    original = IGMSEDComponent.precompute_spec_factors
+
+    def _record(self, *args, **kwargs):
+        requested.append(kwargs["redshift_spec"]["n_z"])
+        return original(self, *args, **kwargs)
 
     from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, WavePrecomp
     from tengri.observation.spectroscopy import Spectroscopy
@@ -148,12 +159,14 @@ def test_joint_runtime_z_build_resolves_n_z(ssp_data_wne):
             neb={"type": "none"},
             igm={"type": "madau"},
         )
+        monkeypatch.setattr(IGMSEDComponent, "precompute_spec_factors", _record)
         model = SEDModel(
             base.spec,
             ssp_data_wne,
             observation=obs,
-            approx=WavePrecomp(catalog_z_range=(0.05, 0.3)),
+            approx=WavePrecomp(catalog_z_range=(0.05, 0.3), n_z=n_z),
         )
         spectrum = np.asarray(model.predict_spectrum({"redshift": 0.12}))
+    assert requested and set(requested) == {expected}
     assert model._approx.get("spectrum_precomp"), "the spectrum table did not engage"
     assert np.all(np.isfinite(spectrum))
