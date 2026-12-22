@@ -1216,6 +1216,39 @@ def _central_params(spec):
     return params
 
 
+def _corner_estimate(exact_model, lut_model, flat_noise, n_channels, data_type):
+    """The LUT's photometry error at the steepest attenuation corner, in noise units (#4140).
+
+    Returns ``(estimate, channel, forward_bias, model_snr, corner_text)`` for the worst
+    photometry band, or None when the model has no free depth, no ``WavePrecomp`` LUT
+    or no photometry channel. ``model_snr`` is the corner model's flux over the noise,
+    so ``estimate = forward_bias * model_snr = |lut - exact| / sigma``.
+    """
+    from tengri.inference._precomp_steep_attenuation import corner_clause, corner_lut_error
+
+    if data_type not in ("photometry", "joint"):
+        return None
+    hit = corner_lut_error(exact_model, lut_model, _central_params(exact_model.spec))
+    if hit is None:
+        return None
+    err, exact, corner = hit
+    n_phot = int(err.shape[0])
+    if n_phot == 0 or n_phot > n_channels:
+        return None
+    sigma = flat_noise.reshape(-1, n_channels)[:, :n_phot]
+    valid_estimate = np.isfinite(sigma) & (sigma > 0.0) & np.isfinite(err)[None, :]
+    if not np.any(valid_estimate):
+        return None
+    est_all = np.full(sigma.shape, np.nan, dtype=float)
+    np.divide(err[None, :], sigma, out=est_all, where=valid_estimate)
+    i_flat = int(np.nanargmax(est_all))
+    band = i_flat % n_phot
+    flux = max(abs(float(exact[band])), np.finfo(float).tiny)
+    bias = float(err[band]) / flux
+    model_snr = flux / float(sigma.reshape(-1)[i_flat])
+    return float(est_all.reshape(-1)[i_flat]), band, bias, model_snr, corner_clause(corner)
+
+
 def _lut_forward_bias(exact_model, lut_model, data_type, *, redshift=None):
     """Per-channel relative forward bias of the LUT, ``|lut - exact| / |exact|``.
 
@@ -1453,16 +1486,29 @@ def _warn_if_lut_bias_amplified(
             channel = i_flat % n
             snr_at = float(snr[i_flat])
             bias_at = float(bias[channel])
-            if not np.isfinite(est) or est <= _LUT_BIAS_GRAD_WARN:
-                return
-            channel_str = _format_channel_name(channel, data_type)
-            from tengri.config.exceptions import PrecompBiasWarning, warn_measured
-
             z_clause = (
                 f", peaking at z={z_peak:.3f} (redshift is free; the LUT interpolates in z)"
                 if z_peak is not None
                 else ""
             )
+            # #4140: the same estimate at the prior's steepest attenuation, where the
+            # LUT's dust-screen quadrature is least accurate in UV bands. There the
+            # model need not resemble the data, so the error is priced in noise units
+            # against the corner model itself, |lut - exact| / sigma, rather than as a
+            # relative bias times the data's SNR.
+            corner = _corner_estimate(exact_model, lut_model, flat_noise, n, data_type)
+            if corner is not None and corner[0] > est:
+                est, channel, bias_at, snr_at, corner_at = corner
+                z_clause = (
+                    f" at the steepest attenuation the prior allows ({corner_at}); the LUT "
+                    f"samples the dust screen too coarsely there, so "
+                    f"approx=WavePrecomp(n_subbands=32) is the cheaper remedy"
+                )
+            if not np.isfinite(est) or est <= _LUT_BIAS_GRAD_WARN:
+                return
+            channel_str = _format_channel_name(channel, data_type)
+            from tengri.config.exceptions import PrecompBiasWarning, warn_measured
+
             warn_measured(
                 f"{surface}: the precompute LUT's forward bias, amplified by this "
                 f"fit's SNR, gives an estimated relative posterior-gradient error "

@@ -115,7 +115,11 @@ from tengri.observation.photometry import (
     ab_mag_from_flux,
     filter_coverage_fraction,
 )
-from tengri.parameters.resolve import merge_fixed_params, refuse_fixed_overrides
+from tengri.parameters.resolve import (
+    merge_fixed_internal,
+    merge_fixed_params,
+    refuse_fixed_overrides,
+)
 from tengri.parameters.timing import alias_gyr_timings
 from tengri.parameters.translate import (
     _CUE_GAS_IDENTITY_PARAMS,
@@ -514,7 +518,18 @@ class WavePrecomp:
     4.1e-4 at z = 2. At K=10 and z = 0.5 seven of the eight bands improve three to
     four times and the eighth (sdss_z) moves to 2.1e-4. Heavy attenuation is the
     exception (7.5e-3 in GALEX NUV at z = 0.01 with ``tau_diff`` = 4); the full
-    statement and its domain are in ``docs/known_limitations.md``. Runtime is
+    statement and its domain are in ``docs/known_limitations.md``. Steep
+    attenuation curves in UV bands are a second exception the default K = 5 does
+    not cover: at z = 0.1 with two-component TEA dust (``tau_bc`` = 0.7,
+    ``tau_diff`` = 0.3), the worst band (galex_fuv, which keeps 8.6e-5 of its
+    dust-free flux) is off by 7.81 % at the default K = 5, 3.39 % at K = 8,
+    1.04 % at K = 16, 0.39 % at K = 32 and 0.19 % at K = 64 for a slope of
+    -2.5, versus 0.090 % at the default for a slope of -1.0. For steep curves
+    in UV bands use ``WavePrecomp(n_subbands=32)`` (or ``approx=None``). A fit
+    on a LUT it resolved also prices the LUT at the steepest attenuation its
+    prior allows, in units of the data's noise, and the ``PrecompBiasWarning``
+    advisory names that corner when it is where the LUT's error matters most.
+    Runtime is
     *cheaper* than the Taylor form it replaces (0.93× its gradient at K=5), because
     that form carries a second tensor and a ``pow`` with a traced exponent.
 
@@ -7451,7 +7466,10 @@ class SEDModel(_ModelRuntime):
         # Refuse a Fixed key and merge the Fixed values in, the same seam
         # Prediction uses (#2296). Without the merge, a Fixed value that the
         # IGM/DLA reads need (e.g. dla_z) is absent and silently defaults.
-        # ``merge_fixed_params`` refuses a Fixed key before it merges.
+        # ``merge_fixed_params`` refuses a Fixed key before it merges. Unknown names
+        # are refused first: the merge would overwrite a typed ``agn_cos_inc``.
+        params = alias_gyr_timings(params, self._param_map, self.spec)
+        check_unknown_params(params, self._param_map)
         full = merge_fixed_params(self.spec, params, self._runtime_keys)
         return self._predict_obs_sed(full, wave=wave)
 
@@ -7544,9 +7562,15 @@ class SEDModel(_ModelRuntime):
         # refuses a Fixed key of its own (#2296), so it gets every key except
         # the declared Fixed ones; runtime arrays (sfh_t_gyr, sfh_sfr,
         # met_history) and runtime keys travel with the free values (#3912).
-        _fixed = set(self.spec.fixed_params) - set(self._runtime_keys)
+        # The merge also adds the internal name of a converted public parameter
+        # (agn_inc_deg -> agn_cos_inc), which predict_state refuses as an input.
+        from tengri.parameters.translate import derived_internal_names
+
+        _merged_in = (
+            set(self.spec.fixed_params) - set(self._runtime_keys)
+        ) | derived_internal_names(params)
         rest_result = self._predict_rest_sed(
-            {k: v for k, v in params.items() if k not in _fixed}, wave=wave
+            {k: v for k, v in params.items() if k not in _merged_in}, wave=wave
         )
         z = self._get_redshift(params)
         wave_obs = rest_result.wavelength * (1.0 + z)
@@ -8442,7 +8466,7 @@ class SEDModel(_ModelRuntime):
         stellar = next(c for c in chain if c.name == "stellar")
         # A caller may hand free-only or already-merged params; fill the Fixed
         # values in underneath either (the stellar methods read redshift, Z, ...).
-        full = {**dict(self.spec.get_fixed_values()), **dict(params)}
+        full = merge_fixed_internal(self.spec, params)
         return ionizing_interval_weights(
             interval_fractions(stellar.compute_age_boundary_fractions(full)),
             stellar.compute_log_L_lyc_age(full),
@@ -10793,7 +10817,7 @@ class SEDModel(_ModelRuntime):
         # values someone happened to test; the rest kept the divergent path. Now
         # there is no path to diverge.
         state_orch = self.predict_state(params)
-        _, sfr = self._publish_history(sfr, params, state_orch)
+        t_pub, sfr = self._publish_history(sfr, params, state_orch)
         weights = jnp.asarray(state_orch.derived["age_weights"])
         mass_formed = jnp.sum(weights)
 
@@ -10802,21 +10826,12 @@ class SEDModel(_ModelRuntime):
         # published value to avoid duplicating the computation (#2613).
         mass_surviving = 10.0 ** jnp.asarray(state_orch.derived["log_mstar_surviving"])
 
-        # SFR averages, time-weighted mean over a lookback-time window.
-        # <SFR>_T = sum(SFR_i * dt_i) / sum(dt_i)  for all age_i <= T.
-        # Use jnp.gradient for symmetric bin widths; avoids the trapezoid boundary
-        # artifact where zeroing SFR outside the window but keeping the full age
-        # axis creates a phantom half-bin contribution at the window edge.
-        dt = jnp.gradient(self.age_yr)
-        mask_100 = self.age_yr <= 1e8
-        numerator_100 = jnp.sum(jnp.where(mask_100, sfr * dt, 0.0))
-        denom_100 = jnp.maximum(jnp.sum(jnp.where(mask_100, dt, 0.0)), 1.0)
-        sfr_100myr = jnp.where(jnp.sum(mask_100) > 1, numerator_100 / denom_100, sfr[0])
+        # SFR averages: the one estimator the stellar component publishes, the
+        # mass formed in the window over its length (#3228).
+        from tengri.components.stellar.sfh.sfr_window import time_weighted_sfr
 
-        mask_10 = self.age_yr <= 1e7
-        numerator_10 = jnp.sum(jnp.where(mask_10, sfr * dt, 0.0))
-        denom_10 = jnp.maximum(jnp.sum(jnp.where(mask_10, dt, 0.0)), 1.0)
-        sfr_10myr = jnp.where(jnp.sum(mask_10) > 1, numerator_10 / denom_10, sfr[0])
+        sfr_100myr = time_weighted_sfr(sfr, t_pub, 1e8)
+        sfr_10myr = time_weighted_sfr(sfr, t_pub, 1e7)
 
         # sSFR
         mass_for_ssfr = jnp.where(jnp.isnan(mass_surviving), mass_formed, mass_surviving)
@@ -11393,6 +11408,11 @@ class SEDModel(_ModelRuntime):
             sii_6731=_at("sii_6731"),
             all_waves=lines.all_waves,
             all_lums=atten_lums,
+            all_log_lums=(
+                jnp.asarray(state.derived["log_line_lums_attenuated"])
+                if "log_line_lums_attenuated" in state.derived
+                else jnp.log10(jnp.asarray(atten_lums))
+            ),
         )
 
     def declared_parameters(self):
@@ -11689,8 +11709,11 @@ class SEDModel(_ModelRuntime):
             # raw user dict, so there is nothing here for
             # ``refuse_fixed_overrides`` to have caught or to re-check.
             from tengri.parameters.timing import route_timing_fracs
+            from tengri.parameters.translate import add_internal_fn_params
 
-            full_params = route_timing_fracs({**fixed_values, **params}, params)
+            full_params = add_internal_fn_params(
+                route_timing_fracs({**fixed_values, **params}, params)
+            )
 
         if self._spectrum_lut_active():
             # The stellar component broadens its spectrum family on the model grid with

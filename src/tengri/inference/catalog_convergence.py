@@ -186,6 +186,9 @@ def galaxy_health(posterior, *, index: int = 0, ess_floor: float | None = None) 
     #2093's fit trips both. #1999's frozen-with-zero-divergences fits trip only
     the second, and a sampler that rejects everything at a step size it cannot
     recover from trips only the first. Requiring both would miss half of each.
+
+    A posterior without samples that records ``converged`` (a MAP fit) is
+    judged by that flag, since R-hat and ESS are undefined for it.
     """
     from tengri.inference.backends.mcmc._shared import total_draws
 
@@ -199,6 +202,21 @@ def galaxy_health(posterior, *, index: int = 0, ess_floor: float | None = None) 
         )
 
     diag = getattr(posterior, "diagnostics", None) or {}
+
+    if getattr(posterior, "samples", None) is None and "converged" in diag:
+        ok = bool(diag["converged"])
+        return GalaxyHealth(
+            index=index,
+            verdict="converged" if ok else "unconverged",
+            reason=None
+            if ok
+            else str(
+                diag.get("map_reason")
+                or diag.get("map_message")
+                or "the optimizer did not certify a stationary point"
+            ),
+        )
+
     columns = _free_sample_columns(posterior)
 
     n_chains = max(int(diag.get("n_chains", 1) or 1), 1)

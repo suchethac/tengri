@@ -128,5 +128,5 @@ def test_parameter_bounds():
 
     c = SKIRTORAgnfitterTorus()
     assert (c.oa_skirtor.lo, c.oa_skirtor.hi) == (10.0, 80.0)
-    assert (c.cos_inc.lo, c.cos_inc.hi) == (0.0, 1.0)
+    assert (c.cos_inc.lo, c.cos_inc.hi) == (np.cos(np.radians(90.0)), 1.0)
     assert (c.tv_skirtor.lo, c.tv_skirtor.hi) == (3.0, 11.0)

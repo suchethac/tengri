@@ -112,10 +112,11 @@ def _component_history(model, params):
 
 
 def _window_mean(age_yr, sfr, window_yr):
-    """Mean SFR over lookback <= window, with the weights of ``predict_sfh_quantities``."""
-    dt = np.gradient(age_yr)
-    mask = age_yr <= window_yr
-    return float(np.sum(np.where(mask, sfr * dt, 0.0)) / max(np.sum(np.where(mask, dt, 0.0)), 1.0))
+    """Formed mass over lookback [0, window] divided by window (first cell held flat, #3228)."""
+    inside = age_yr <= window_yr
+    t = np.append(age_yr[inside], window_yr)
+    s = np.append(sfr[inside], np.interp(window_yr, age_yr, sfr))
+    return float((np.trapezoid(s, t) + s[0] * t[0]) / window_yr)
 
 
 @pytest.mark.parametrize("family", _BUILDABLE)
