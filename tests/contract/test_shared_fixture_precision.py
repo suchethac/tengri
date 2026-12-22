@@ -1,8 +1,11 @@
+# SPDX-License-Identifier: BSD-3-Clause
 """A shared fixture is float64 even when a float32 test is the first to request it (#4286)."""
 
 import jax
 import jax.numpy as jnp
 import pytest
+
+pytestmark = pytest.mark.contract
 
 
 @pytest.fixture(scope="session")
