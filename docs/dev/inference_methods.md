@@ -65,11 +65,21 @@ NIFTy is the computational library implementing geoVI; the `vi` method uses its 
 | Validation (low-D) | <20 | `mcmc_nuts` | `mcmc_raytrace` |
 | Validation (high-D) | >20 | `mcmc_raytrace` | `vi` + `.refine("mcmc_nuts")` |
 
-The default budget was chosen on two photometry fits with a double-power-law SFH (8 free
-parameters, three seeds each) against R-hat < 1.01, minimum ESS > 400 and divergences <= 1%
-(#3871). It passes all three seeds on both: minimum ESS 941, 1200 and 1400 on five SDSS bands,
-and 902, 996 and 518 on 12 bands from the UV to the mid-infrared. Other SFH families can need
-more; check `result.rhat()` and `result.effective_sample_size()` before quoting intervals.
+The default budget does not guarantee convergence: check `result.rhat()` and
+`result.effective_sample_size()` before quoting intervals. The bar used below is R-hat < 1.01,
+minimum ESS > 400 and divergences <= 1% (#3871). A plain `fit()` with nothing overridden, on a
+12-band photometry mock (GALEX to WISE, signal-to-noise 30), passes:
+
+| SFH | Seeds passing | Lowest min ESS | Seeds |
+|-----|--------------:|---------------:|-------|
+| Double power law | 2 of 4 | 165 | one mock galaxy, four chain seeds |
+| `delayed` | 1 of 4 | 157 | a new mock galaxy per seed |
+| `declining_exp` | 0 of 4 | 145 | a new mock galaxy per seed |
+
+The budget was chosen on two other double-power-law photometry fits whose chains started from a
+full `run("map")` (`init_from=`), which a plain `fit()` does not do. There it passes three seeds
+of three on both: minimum ESS 941, 1200 and 1400 on five SDSS bands, and 902, 996 and 518 on 12
+bands from the UV to the mid-infrared.
 
 ### Usage
 

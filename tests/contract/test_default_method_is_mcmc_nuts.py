@@ -136,7 +136,7 @@ def test_mcmc_nuts_is_canonical_primary_and_many_evaluation():
 
 
 def test_mcmc_nuts_defaults_are_the_measured_recipe():
-    """The measured photometry budget: R-hat < 1.01, min ESS > 400, divergences <= 1% (#3871)."""
+    """Pins the shipped budget (#3871). It is a default, not a convergence guarantee."""
     defaults = get_inference_defaults("mcmc_nuts")
     assert {
         k: defaults[k]
