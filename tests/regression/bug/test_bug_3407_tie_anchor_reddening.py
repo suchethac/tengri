@@ -58,7 +58,7 @@ def tied_params(tied_model):
     model, _ = tied_model
     params = dict(model.spec.sample(jax.random.PRNGKey(1)))
     params.update(
-        agn_cos_inc=0.5,
+        agn_inc_deg=60.0,
         agn_log_mbh=8.0,
         agn_polar_ebv=0.0,
         agn_lum_ratio=1.0,
