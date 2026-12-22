@@ -21,6 +21,8 @@ import tengri
 from tengri import DEFAULT, FREE, SEDModel
 from tengri.components.stellar.sps.dsps_wrapper import SSPData
 from tengri.config.exceptions import SFHWeaklyConstrainedWarning
+from tengri.observation import LineFluxData, LineRatioData
+from tengri.observation.spectral_indices import STANDARD_INDICES, SpectralIndexData
 from tengri.parameters import Fixed
 from tengri.utils.physics_constants import LOG10_ZSUN
 
@@ -126,6 +128,43 @@ def test_only_the_mass_free_does_not_warn(ssp, sfh_type):
 def test_photometry_and_spectrum_does_not_warn(ssp, sfh_type):
     obs = tengri.Observation(photometry=_photometry(), spectroscopy=_spectrum())
     msgs = _sfh_warnings(lambda: _model(ssp, obs, sfh_type, free=[_shape_param(sfh_type)]))
+    assert msgs == []
+
+
+@pytest.mark.parametrize(
+    "kind,extra",
+    [
+        pytest.param(
+            "line_fluxes",
+            LineFluxData(
+                names=("Halpha", "Hbeta"),
+                fluxes=jnp.array([1.0, 0.35]),
+                errors=jnp.array([0.05, 0.02]),
+                wavelengths=jnp.array([6564.61, 4862.72]),
+            ),
+            id="line_fluxes",
+        ),
+        pytest.param(
+            "line_ratios",
+            LineRatioData.from_dict({("Halpha", "Hbeta"): (2.86, 0.1)}),
+            id="line_ratios",
+        ),
+        pytest.param(
+            "spectral_indices",
+            SpectralIndexData(
+                index_defs=(STANDARD_INDICES["Dn4000"],),
+                values=jnp.array([1.4]),
+                errors=jnp.array([0.02]),
+            ),
+            id="spectral_indices",
+        ),
+    ],
+)
+def test_photometry_with_line_or_index_data_does_not_warn(ssp, kind, extra):
+    """Photometry plus line fluxes, line ratios or spectral indices is not "photometry only",
+    so the weakly constrained SFH advisory stays silent (#3871)."""
+    obs = tengri.Observation(photometry=_photometry(), **{kind: extra})
+    msgs = _sfh_warnings(lambda: _model(ssp, obs, "tsnorm", free=[_shape_param("tsnorm")]))
     assert msgs == []
 
 

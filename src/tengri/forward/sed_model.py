@@ -5047,16 +5047,22 @@ class SEDModel(_ModelRuntime):
 
         ``tsnorm``, ``lnorm`` and ``continuity`` did not converge on photometry alone at the
         default sampler budget in the default-budget sweep (R-hat above 1.01 and/or
-        divergences above 1%). Not tested with a spectrum. Quiet when the observation has a
-        spectrum, cannot do photometry, the mean SFH is any other family, or no shape
-        parameter of the family is free (``log_total_mass`` alone does not count), the way
-        :meth:`_warn_alpha_fe_unconstrained` judges a free parameter.
+        divergences above 1%). Not tested with a spectrum, line fluxes, line ratios or spectral
+        indices. Quiet when the observation has any of those, cannot do photometry, the mean SFH
+        is any other family, or no shape parameter of the family is free (``log_total_mass`` alone
+        does not count), the way :meth:`_warn_alpha_fe_unconstrained` judges a free parameter.
         """
         from tengri.components.stellar.sfh.registry import SFH_REGISTRY
 
         if self.observation is None:
             return
         if self.observation.spectroscopy is not None:
+            return
+        if self.observation.has_line_fluxes:
+            return
+        if self.observation.has_line_ratios:
+            return
+        if self.observation.has_spectral_indices:
             return
         if not self.observation.can_do_photometry:
             return
