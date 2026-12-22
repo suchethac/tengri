@@ -592,8 +592,8 @@ def force_sed_unit_log10(value: float):
     """Make :func:`sed_unit_log10` return ``value`` inside the block (tests only, #1388).
 
     Lets a float64 run exercise the whole hat-unit pipeline: scaling by a power of two is exact, so
-    its outputs must equal the unit-0 outputs to rounding. Models built and evaluated inside the
-    block pick the forced unit up at trace time; do not reuse a jitted function across blocks.
+    its outputs must equal the unit-0 outputs to rounding. Compiled programs are dropped on
+    entering and leaving the block, so a forced call never reuses a plain program or the reverse.
 
     Parameters
     ----------
@@ -602,11 +602,27 @@ def force_sed_unit_log10(value: float):
     """
     global _SED_UNIT_OVERRIDE
     previous = _SED_UNIT_OVERRIDE
+    _drop_compiled_programs()
     _SED_UNIT_OVERRIDE = float(value)
     try:
         yield
     finally:
         _SED_UNIT_OVERRIDE = previous
+        _drop_compiled_programs()
+
+
+def _drop_compiled_programs() -> None:
+    """Forget every compiled prediction program (the unit is read at trace time, not keyed).
+
+    The unit is decided while a program is traced and is not part of any jit key or compile
+    signature, so a forced call after a plain one would reuse the plain program and a
+    ``forced == plain`` check would pass vacuously. Clearing on both edges of the block makes the
+    result independent of the order the two ran in (#1388).
+    """
+    from tengri.inference._model_cache import _default_owner
+
+    _default_owner.clear()
+    jax.clear_caches()
 
 
 def pow10(x):
