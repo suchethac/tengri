@@ -1609,30 +1609,6 @@ def build_jit_engine(fitter, pos_dict):
         result = jax.lax.while_loop(cond_fn, body_fn, init_state)
         return result[0], result[4]  # m_final, n_iters
 
-    # --- Parameter range mapping for mask construction ---
-    param_ranges = {}
-    for i_k, k in enumerate(param_keys):
-        start, end, _shape = slices[i_k]
-        param_ranges[k] = (start, end)
-
-    def make_mask(param_names):
-        """Create boolean mask: True for named params, False otherwise."""
-        mask = jnp.zeros(d_total, dtype=bool)
-        for name in param_names:
-            if name in param_ranges:
-                start, end = param_ranges[name]
-                mask = mask.at[start:end].set(True)
-        return mask
-
-    def make_pe_mask(param_names):
-        """Create point-estimate mask: 0.0 for PE params, 1.0 for sampled."""
-        mask = jnp.ones(d_total)
-        for name in param_names:
-            if name in param_ranges:
-                start, end = param_ranges[name]
-                mask = mask.at[start:end].set(0.0)
-        return mask
-
     # --- NIFTy model (physics wrapper, no data) ---
     # ``_nifty_model`` wraps the shared signal_response_jit so NIFTy's trace
     # cache hits on the second galaxy.  The per-Fitter nifty_likelihood
@@ -1707,9 +1683,6 @@ def build_jit_engine(fitter, pos_dict):
         "flatten": flatten,
         "unflatten": unflatten,
         "param_keys": param_keys,
-        "param_ranges": param_ranges,
-        "make_mask": make_mask,
-        "make_pe_mask": make_pe_mask,
         "d_total": d_total,
         "SAMPLE_LINEAR": SAMPLE_LINEAR,
         "SAMPLE_NONLINEAR_RESAMPLE": SAMPLE_NONLINEAR_RESAMPLE,
