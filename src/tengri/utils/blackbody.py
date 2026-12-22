@@ -101,17 +101,16 @@ def _planck_core(nu_w: jnp.ndarray, x: jnp.ndarray) -> jnp.ndarray:
     # float32 the Wien-tail gradient goes from a silent ``-0.0`` to the correct
     # value (x=44: -7.78e-08, x=60: -8.76e-15, x=87: -1.65e-26), each matching
     # float64.
-    # Float32 forms the Wien-tail product in log space: ``2h nu (nu/c)**2 exp(-x)`` is
+    # The Wien-tail product is formed in log space in both dtypes: ``2h nu (nu/c)**2 exp(-x)`` is
     # ``exp(log 2h + 3 log nu - 2 log c - x)``. Under jit XLA re-associates the constant products
     # of the vmapped ring sum, and the ``nu**3``-sized prefactor times the underflowed ``exp(-x)``
     # gave ``inf * 0 = NaN`` for every frequency where ``exp(-x)`` is zero (the Wien tail, lambda
     # below 0.05 A for a 2e5 K ring; #3104). Every log-space intermediate is O(10), so no grouping
-    # can overflow, and the underflow is a clean 0. float64 keeps its original order, so it is
-    # bit-identical.
-    if nu_w.dtype == jnp.float32:
-        _log_pre = _LOG_PREFACTOR_AT_NU_REF + 3.0 * jnp.log(nu_w / _NU_REF)
-        return jnp.exp(_log_pre - x) / -jnp.expm1(-x)
-    return (2.0 * _H_PLANCK * nu_w) * ((nu_w / _C_CGS) ** 2) * jnp.exp(-x) / -jnp.expm1(-x)
+    # can overflow, and the underflow is a clean 0. One formula for both dtypes (the float64 path
+    # used to keep the linear product; the two now agree to rounding, see
+    # ``tests/regression/precision/test_planck_core_one_path.py``).
+    _log_pre = _LOG_PREFACTOR_AT_NU_REF + 3.0 * jnp.log(nu_w / _NU_REF)
+    return jnp.exp(_log_pre - x) / -jnp.expm1(-x)
 
 
 @_planck_core.defjvp

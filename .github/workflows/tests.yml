@@ -422,6 +422,11 @@ jobs:
       # every removed spelling on purpose, and a checker that fails on its own
       # documentation gets silenced. Stdlib-only, same as the guards around it.
       - run: python tools/check_removed_apis.py
+      # No new float32/float64 branch (owner ruling 2026-12-22: unify the paths). Sites that still
+      # carry a different formula per dtype are a shrink-only MATH baseline in
+      # tools/dtype_branch_allowlist.py; legitimate dtype configuration is allowlisted with a
+      # reason. Stdlib-only.
+      - run: python tools/check_dtype_branches.py
       # Every test tree must be reachable from some job's path list. The matrix
       # below is explicit, so a directory it stops naming goes dark silently —
       # which is what happened to `tests/unit`. Stdlib-only by design: this job
