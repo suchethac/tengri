@@ -1595,4 +1595,6 @@ When `tau_gyr` and `age_frac` are both free with the library default prior (`all
 
 An explicit `Uniform` on either timing (for example `tau_gyr=Uniform(0.1, 10.0)`) is a user prior and keeps the previous geometry. Passing a latent name while latent mode is off raises.
 
-Measured limits (mock recovery, plain `ForwardModel.fit`, default budget 4 x (500 + 1000)): delayed passes the full bar on about 9 of 16 seeds; tsnorm, lnorm and continuity are not improved by this change. The remaining age-dust-metallicity ridge is tracked in #4299.
+The latent `w` coordinate is `age_frac / tau_gyr`, which equals `age / tau` over `age(z)`. At fixed redshift this is the geometry measured in the evidence (z = 0.05). With a free redshift the coordinate is slightly different and its convergence is untested.
+
+Measured limits (mock recovery, plain `ForwardModel.fit`, default budget 4 x (500 + 1000)): delayed passes the full bar on about 9 of 16 seeds; tsnorm, lnorm and continuity are not improved by this change (#4299). The remaining age-dust-metallicity ridge is tracked in #4299.
