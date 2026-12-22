@@ -259,6 +259,10 @@ SIGNATURE_POLICY: KeyPolicy = {
         "names of the PDR lines already warned about at build (#3995); changes only which "
         "advisory warning fires, never a compiled output"
     ),
+    "fitter_": exclude(
+        "handle to the last fit engine, left by SEDModel.fit; a fitted model compiles the same "
+        "programs (#4277)"
+    ),
     "_draw_kernels": exclude(
         "owner-cached plot kernels (draw_maps.map_draws), keyed BY compile_signature(); "
         "keying the signature on them would be circular"
