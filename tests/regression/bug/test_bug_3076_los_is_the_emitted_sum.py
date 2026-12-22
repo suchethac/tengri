@@ -105,7 +105,7 @@ def _model(ssp, agn_type="composable"):
         "atten": {"type": "none"},
         "norm": "conserving",
         "agn_log_lbol": Fixed(_LOG_LBOL),
-        "agn_cos_inc": Fixed(_COS_TYPE2),
+        "agn_inc_deg": Fixed(float(np.degrees(np.arccos(_COS_TYPE2)))),
         "all_params": Fixed(DEFAULT),
     }
     return SEDModel.build(

@@ -997,7 +997,7 @@ def create_skirtor_components_from_grid(grid_path: str) -> Callable:
        SIAM J. Numer. Anal. 17, 238 (1980). https://doi.org/10.1137/0717021
     """
     from tengri.components.agn import _publication
-    from tengri.components.agn._template_grid import native_bolometric_nu
+    from tengri.components.agn._template_grid import skirtor_bolometric_nu
 
     raw = _load_grid_arrays(grid_path)
 
@@ -1124,9 +1124,9 @@ def create_skirtor_components_from_grid(grid_path: str) -> Callable:
             rows = {
                 k: _at_inclination(v, mu) * wave_grid**2 / _C_AA_PER_S for k, v in by_inc.items()
             }
-            return native_bolometric_nu(rows["disk"], wave_grid, floor=0.0) + native_bolometric_nu(
-                rows["dust"], wave_grid, floor=0.0
-            )
+            return skirtor_bolometric_nu(
+                rows["disk"], wave_grid, floor=0.0
+            ) + skirtor_bolometric_nu(rows["dust"], wave_grid, floor=0.0)
 
         mean_power = jnp.sum(weight * jax.vmap(_power_at)(mu_nodes))
         scale = l_scale / jnp.where(mean_power > 0.0, mean_power, 1.0)
@@ -1370,7 +1370,8 @@ def skirtor_disc_dust_ratio(
     # A trapezoid normalization here left ``loglog(shape_n)`` 0.39 % off unity, so R at
     # i = 0 read 4.40727 against R_faceon 4.42464 (#2319, #2322).
     shape_n = disc_n / jnp.maximum(
-        loglog_integral(wave_grid, disc_n), representable_denominator(1e-30)
+        loglog_integral(wave_grid, disc_n, nonpositive="trapezoid"),
+        representable_denominator(1e-30),
     )
     disk_analytic = shape_n * int_disk0
     # CIGALE nan_to_num: continue the inclination ratio smoothly where the
@@ -1398,7 +1399,8 @@ def skirtor_disc_dust_ratio(
     sk_disk_reddened = disk_analytic * incl_n * ext_n
 
     int_dust = jnp.maximum(loglog_integral(wave_grid, dust_i_n), 1e-30)
-    R = loglog_integral(wave_grid, sk_disk_reddened) / int_dust
+    # pcigale's rule on the truncated disc nodes (zeros): R keeps the trapezoid there.
+    R = loglog_integral(wave_grid, sk_disk_reddened, nonpositive="trapezoid") / int_dust
     # ``R_faceon`` = ∫AGN1.disk(face-on, UN-reddened) / ∫dust, the ratio the
     # polar ``l_ext`` proxy needs (CIGALE l_ext = geom·∫AGN1.disk·(1-ext_fac)),
     # distinct from ``R`` (the reddened, inclination-weighted *observed* disc

@@ -86,7 +86,7 @@ disc); Feltre et al. 2016 (NLR grid).
 
  .. code-block:: none
 
-    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:545: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
       return load_ssp_data(
 
 
@@ -116,7 +116,7 @@ blocks consume.
 
  .. code-block:: none
 
-    AGN parameters freed by agn={'all_params': FREE} (block-scoped): ['agn_a_spin', 'agn_cos_inc', 'agn_ebv_disc', 'agn_ir_frac', 'agn_log_mbh', 'agn_nlr_cf', 'agn_nlr_line_efficiency', 'agn_tau', 'agn_theta_torus', 'agn_torus_frac']
+    AGN parameters freed by agn={'all_params': FREE} (block-scoped): ['agn_a_spin', 'agn_ebv_disc', 'agn_inc_deg', 'agn_ir_frac', 'agn_log_mbh', 'agn_nlr_cf', 'agn_nlr_line_efficiency', 'agn_tau', 'agn_theta_torus', 'agn_torus_frac']
 
 
 
@@ -147,7 +147,7 @@ a time in the prediction dict — a clean, deterministic parameter sweep.
 
     SWEEPS = [
         ("agn_log_mbh", np.linspace(6.5, 9.5, 5), r"$\log_{10}(M_{\rm BH}/M_\odot)$"),
-        ("agn_theta_torus", np.linspace(20.0, 80.0, 5), r"Torus viewing angle $\theta$ [deg]"),
+        ("agn_theta_torus", np.linspace(20.0, 80.0, 5), r"Torus opening angle $\theta$ [deg]"),
         ("agn_tau", np.linspace(10.0, 140.0, 5), r"Nenkova torus $\tau_{9.7}$"),
     ]
 
@@ -181,7 +181,7 @@ a time in the prediction dict — a clean, deterministic parameter sweep.
 
 
 .. image-sg:: /auto_examples/agn/images/sphx_glr_plot_agn_free_param_sensitivity_001.png
-   :alt: Rest-frame AGN SED as each of three freed parameters is varied, $\log_{10}(M_{\rm BH}/M_\odot)$, Torus viewing angle $\theta$ [deg], Nenkova torus $\tau_{9.7}$
+   :alt: Rest-frame AGN SED as each of three freed parameters is varied, $\log_{10}(M_{\rm BH}/M_\odot)$, Torus opening angle $\theta$ [deg], Nenkova torus $\tau_{9.7}$
    :srcset: /auto_examples/agn/images/sphx_glr_plot_agn_free_param_sensitivity_001.png
    :class: sphx-glr-single-img
 
@@ -190,7 +190,7 @@ a time in the prediction dict — a clean, deterministic parameter sweep.
 
  .. code-block:: none
 
-    /tengri/src/tengri/components/stellar/component.py:4652: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+    /tengri/src/tengri/components/stellar/component.py:4659: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
       w = self._csp_weights(b, params, ssp)
 
 
@@ -199,7 +199,7 @@ a time in the prediction dict — a clean, deterministic parameter sweep.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 10.466 seconds)
+   **Total running time of the script:** (0 minutes 40.837 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_agn_free_param_sensitivity.py:

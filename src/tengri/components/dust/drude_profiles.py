@@ -40,7 +40,7 @@ class PAHFeature(NamedTuple):
     -----
     Used to define the 18-feature PAH template from Smith et al. (2007).
     Each feature can be evaluated as a Drude profile via
-    :func:`drude_profile` or combined via :func:`pah_template`.
+    :func:`drude_profile` or combined via :func:`compute_pah_template`.
 
     """
 

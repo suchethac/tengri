@@ -29,6 +29,7 @@ from tengri import (
 from tengri.inference.fitter import Fitter
 from tengri.inference.loss_functions import _resolve_measured_line_defs
 from tengri.inference.mass_profile import (
+    _finalize_jit_inputs,
     _line_flux_schema,
     _reinsert_mass_fn,
 )
@@ -212,8 +213,9 @@ class TestReinsertionIsPerGalaxy:
         noise = jnp.asarray(fitter.noise)
 
         fn = _reinsert_mass_fn(fitter)
-        out_a = fn(samples, keys, data, noise, None, obs_a, err)
-        out_b = fn(samples, keys, data, noise, None, obs_b, err)
+        jit_inputs = _finalize_jit_inputs(fitter)
+        out_a = fn(samples, keys, data, noise, None, obs_a, err, None, jit_inputs)
+        out_b = fn(samples, keys, data, noise, None, obs_b, err, None, jit_inputs)
 
         assert np.all(np.isfinite(np.asarray(out_a)))
         assert np.all(np.isfinite(np.asarray(out_b)))

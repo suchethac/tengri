@@ -2285,7 +2285,7 @@ def lattice_pixel_read(
         Dispersion [km/s] of the cell-mean box still to be taken out of the kernel in
         quadrature for the center readout. The whole box by default; less when an earlier
         kernel on ``on_lattice`` already had part of it removed
-        (:func:`lattice_box_remainder_kms`).
+        (the second value of :func:`lattice_box_split_kms`).
 
     Returns
     -------

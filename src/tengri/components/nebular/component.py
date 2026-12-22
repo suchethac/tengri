@@ -363,7 +363,14 @@ class NebularSEDComponent(TemplateThreading):
         See :func:`tengri.forward.orchestrator.validate_pipeline`.
         """
         outs = [
-            DerivedKey("sed_nebular", "erg/s/Hz", "Photoionized continuum + lines"),
+            DerivedKey(
+                "sed_nebular",
+                "erg/s/Hz",
+                "Photoionized continuum + lines; ABSENT for a non-additive "
+                "(template-mode, baked-in) backend, whose emission is already "
+                "inside sed_intrinsic -- every reader treats absence as zero "
+                "and skips the term (#3868)",
+            ),
             DerivedKey(
                 "nebular_line_frac",
                 "",
@@ -721,7 +728,10 @@ class NebularSEDComponent(TemplateThreading):
         Returns
         -------
         ForwardState
-            New state with ``derived["sed_nebular"]`` populated. ``derived["sed_shock"]``
+            New state with ``derived["sed_nebular"]`` populated for every
+            additive backend; ABSENT for a non-additive (baked-in, template-mode)
+            backend, whose emission is already inside ``sed_intrinsic`` and whose
+            readers treat absence as zero (#3868). ``derived["sed_shock"]``
             is not published here; it is absent unless ``ShockNebular`` runs.
             ``sed_intrinsic`` is updated to include the active emission
             for non-BakedIn backends.
@@ -753,14 +763,17 @@ class NebularSEDComponent(TemplateThreading):
         if isinstance(template_data, dict) and "nebular" in template_data:
             template_data = template_data["nebular"]
 
-        # Publish ``sed_nebular`` for every backend. ``baked_in`` returns zeros
-        # because emission is already in the SSP grid. ``ShockNebular`` (#851)
-        # owns the shock SED ``sed_shock``; ``Posterior`` reads it via
+        # A non-additive backend (the baked-in / template mode) leaves the
+        # key ABSENT rather than publishing zeros: the emission is already
+        # inside ``sed_intrinsic``, and a published zero array costs every
+        # spectrum evaluation an instrument-only LSF projection of nothing
+        # (#3868). Every direct reader treats absence as zero. ``ShockNebular``
+        # (#851) owns the shock SED ``sed_shock``; ``Posterior`` reads it via
         # ``.get(..., zeros)`` so an unset key is harmless.
         zeros = jnp.zeros_like(state.wave)
 
         if not self._backend_cls.additive:
-            return state.with_(derived=state.derived.with_(sed_nebular=zeros))
+            return state.with_()
 
         # Stellar metallicity (absolute log10(Z)) for downstream backends.
         log_z = self._stellar_log_z(state, params)

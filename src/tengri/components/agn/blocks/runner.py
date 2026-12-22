@@ -2363,7 +2363,7 @@ def composable_agn_l_nu(
     strict_keys: bool = True,
     **params,
 ) -> Array | tuple[Array, float]:
-    r"""AGN_MODELS["composable"] entry point: :data:`L_ν` in erg/s/Hz.
+    r"""AGN_MODELS["composable"] entry point: ``L_ν`` in erg/s/Hz.
 
     Thin wrapper around :func:`compose_l_nu` matching the AGN_MODELS
     registry signature::

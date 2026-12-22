@@ -27,18 +27,18 @@ from typing import Any, ClassVar
 
 import jax.numpy as jnp
 
-from tengri.components.agn._params import PARAMS as _AGN_PARAMS
+from tengri.components.agn._params import PARAMS as _AGN_PARAMS, cos_inc_prior
 from tengri.components.agn._publication import (
     template_sed_and_log_power,
     with_lsun_outputs,
 )
 from tengri.components.agn._torus_inclination import (
     TORUS_LEDGER_KEYS,
-    absent_torus_ledger,
     torus_ledger,
 )
 from tengri.components.agn.cat3d_wind import create_cat3d_wind_from_grid
 from tengri.components.sed_model_component import SEDModelComponent
+from tengri.config.exceptions import ConfigError
 from tengri.parameters.priors import Uniform
 from tengri.protocols.component import SEDComponentConfig, SEDComponentState, declared_prior
 
@@ -55,7 +55,7 @@ __all__ = ["CAT3DTorus"]
 #: ``[-3.0, -1.5]`` / ``[1.0, 2.25]``).
 _A_CAT3D_PRIOR = declared_prior(_AGN_PARAMS, "agn_a_cat3d")
 _FWD_CAT3D_PRIOR = declared_prior(_AGN_PARAMS, "agn_fwd_cat3d")
-_COS_INC_PRIOR = declared_prior(_AGN_PARAMS, "agn_cos_inc")
+_COS_INC_PRIOR = cos_inc_prior(_AGN_PARAMS)
 #: ``log_lbol``/``torus_frac`` restated stale literals (default 11.0 vs the
 #: canonical 10.0) -- the same mechanism as the three priors above, found by
 #: ``tools/check_param_restatements.py`` (Task 11 item 5 / fix round 1, R25).
@@ -85,9 +85,9 @@ class CAT3DTorusState(SEDComponentState):
     ----------
     name : str
         Component identifier.
-    cat3d_fn : callable or None
-        Compiled interpolation function from create_cat3d_wind_from_grid,
-        or None if templates are not available.
+    cat3d_fn : callable
+        Compiled interpolation function from create_cat3d_wind_from_grid
+        (raises ConfigError, not None, when the grid is missing).
     """
 
     name: str = "cat3d_wind"
@@ -148,8 +148,8 @@ class CAT3DTorus(SEDModelComponent):
 
     **Requires template grid**: The CAT3D-Wind template library must be
     downloaded separately and pointed to via ``grid_path`` in config.
-    The predict method gracefully returns zero emission if templates
-    are unavailable.
+    A torus without its template grid raises at ``load``;
+    it never emits zero silently (#1738). Remove the component to run without a torus.
 
     **Inclination parameterization**: Uses cosine of inclination (not degrees)
     to align with SKIRTOR and other components.
@@ -229,18 +229,24 @@ class CAT3DTorus(SEDModelComponent):
 
         Returns
         -------
-        callable or None
-            Interpolation function from create_cat3d_wind_from_grid, or None
-            if template file is not available or grid_path is not set.
+        callable
+            Interpolation function from create_cat3d_wind_from_grid.
+            (``load`` raises ``ConfigError`` when ``grid_path`` is unset or unreadable).
         """
         if not self.config.grid_path:
-            return None
+            raise ConfigError(
+                "CAT3D-WIND torus: no template grid. Set grid_path, or remove the torus "
+                "component to run without a torus (#1738)."
+            )
 
         try:
             return create_cat3d_wind_from_grid(self.config.grid_path)
-        except (FileNotFoundError, OSError, KeyError):
-            # Templates not available: predict will return zero emission
-            return None
+        except (FileNotFoundError, OSError, KeyError) as exc:
+            raise ConfigError(
+                f"CAT3D-WIND torus: cannot load the template grid {self.config.grid_path!r} "
+                f"({type(exc).__name__}: {exc}). A torus without templates would emit zero "
+                "silently (#1738)."
+            ) from exc
 
     def predict(
         self,
@@ -284,9 +290,13 @@ class CAT3DTorus(SEDModelComponent):
               (see Cross-component outputs).
 
         """
-        # If templates are not loaded, return zero emission
+        # No template data: precompute() has not run (or found no grid). Emitting zero here would
+        # be a torus that silently contributes nothing (#1738).
         if not hasattr(self, "data") or self.data is None:
-            return sed_in, absent_torus_ledger()
+            raise ConfigError(
+                "CAT3D-WIND torus: no template data. Call precompute() first (SEDModel does this "
+                "at build) with a config whose grid_path names a readable template grid."
+            )
 
         cat3d_fn = self.data
 

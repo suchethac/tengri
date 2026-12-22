@@ -567,8 +567,11 @@ def compute_grid_window(
 
     Notes
     -----
-    **JIT-compatible**: yes.
-    **Gradient-safe**: yes.  ``start`` is integer-valued and carries no
+    **JIT-compatible**: yes when ``bandwidth_cells`` is a static Python
+    number: it sets the returned window's shape, so a traced value cannot
+    size the window (pass it via ``static_argnames=['bandwidth_cells']``
+    under :func:`jax.jit`).  **Gradient-safe**: yes.  ``start`` is
+    integer-valued and carries no
     tangent, so ``d/dx`` flows through ``weights`` alone, exactly as in the
     dense path.  The window slides by one node when ``x`` crosses a cell
     midpoint; the node that leaves and the node that enters both carry zero
