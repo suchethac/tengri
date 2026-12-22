@@ -89,11 +89,12 @@ def _compare_outputs(plain, forced, label: str):
             continue
         finite = np.abs(pa[np.isfinite(pa)])
         floor = 1e-20 * float(finite.max()) if finite.size else 0.0
-        # A physical zero cannot hide a scale leak (0 * 2**100 = 0), so where the unit-0 value is
-        # exactly 0 a rounding residual of 1e-14 passes; elsewhere only a subnormal does.
-        zero = pa == 0.0
+        # A rounding residual (a log ratio that cancels to -6.7e-16 in one run and 0.0 in the
+        # other) must not fail. A scale leak never produces an exact zero from a nonzero value,
+        # so where either run is exactly 0 the other may be a residual up to 1e-14.
+        zero = (pa == 0.0) | (fa == 0.0)
         if zero.any():
-            assert np.all(np.abs(fa[zero]) <= 1e-14), f"{label}: leaf {i}: {fa[zero]}"
+            assert np.all(np.abs(pa[zero] - fa[zero]) <= 1e-14), f"{label}: leaf {i}: {fa[zero]}"
         if (~zero).any():
             np.testing.assert_allclose(
                 fa[~zero],
