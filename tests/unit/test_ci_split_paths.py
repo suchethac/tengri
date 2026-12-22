@@ -206,7 +206,7 @@ class TestBugTreeWorkflowSplit:
     """The workflow's bug/ shards must agree with the splitter's part count."""
 
     REPO = pathlib.Path(__file__).resolve().parents[2]
-    BUG_PARTS = ("1", "2", "3")
+    BUG_PARTS = ("1", "2", "3", "4", "5", "6")
 
     def _workflow(self) -> dict:
         import yaml
@@ -222,29 +222,36 @@ class TestBugTreeWorkflowSplit:
         body = script.split("<<'JSON'\n", 1)[1].split("\nJSON\n", 1)[0]
         return json.loads(body)
 
-    def test_every_matrix_has_three_bug_shards(self) -> None:
+    def test_every_matrix_has_six_bug_shards(self) -> None:
         wf = self._workflow()
-        expected = {"regression-b1": "1", "regression-b2": "2", "regression-b3": "3"}
+        expected = {
+            "regression-b1": "1",
+            "regression-b2": "2",
+            "regression-b3": "3",
+            "regression-b4": "4",
+            "regression-b5": "5",
+            "regression-b6": "6",
+        }
         include = wf["jobs"]["coverage"]["strategy"]["matrix"]["include"]
         halves = {e["shard"]: e["bug_half"] for e in include if e.get("bug_half")}
         assert halves == expected, "coverage"
         halves = {e["shard"]: e["bug_half"] for e in self._gate_table() if e.get("bug_half")}
         assert halves == expected, "test (gate table)"
 
-    def test_split_command_uses_three_parts(self) -> None:
+    def test_split_command_uses_six_parts(self) -> None:
         text = (self.REPO / ".github/workflows/tests.yml").read_text()
         calls = [ln for ln in text.splitlines() if "--root tests/regression/bug" in ln]
         assert len(calls) == 2
-        assert all("--of 3" in ln for ln in calls)
+        assert all("--of 6" in ln for ln in calls)
 
-    def test_b3_is_wired_like_b2(self) -> None:
+    def test_b6_is_wired_like_b2(self) -> None:
         text = (self.REPO / ".github/workflows/tests.yml").read_text()
-        assert "- shard: regression-b3" in text  # the coverage job's matrix
+        assert "- shard: regression-b6" in text  # the coverage job's matrix
         shards = {e["shard"]: e for e in self._gate_table()}
-        assert shards["regression-b3"]["timeout"] == shards["regression-b2"]["timeout"]
-        assert shards["regression-b3"]["cache_gb"] == "1.1"
+        assert shards["regression-b6"]["timeout"] == shards["regression-b2"]["timeout"]
+        assert shards["regression-b6"]["cache_gb"] == "0.48"
 
-    def test_three_parts_partition_the_real_bug_tree(self) -> None:
+    def test_six_parts_partition_the_real_bug_tree(self) -> None:
         parts = []
         for n in self.BUG_PARTS:
             r = subprocess.run(
@@ -256,7 +263,7 @@ class TestBugTreeWorkflowSplit:
                     "--part",
                     n,
                     "--of",
-                    "3",
+                    "6",
                 ],
                 capture_output=True,
                 text=True,
@@ -384,6 +391,7 @@ def _ledger_report(
     *,
     base: pathlib.Path = REPO,
     budget_min: float | None = None,
+    parts: int,
 ) -> tuple[list[str], list[str]]:
     """(failures, warnings) of a duration ledger against its test tree.
 
@@ -411,8 +419,8 @@ def _ledger_report(
     if budget_min is not None:
         tool = _tool()
         default = tool.default_duration(ledger)
-        parts = tool.balance_by_duration([pathlib.Path(f) for f in sorted(top)], ledger, 3)
-        sums = [sum(ledger.get(str(f), default) for f in part) for part in parts]
+        legs = tool.balance_by_duration([pathlib.Path(f) for f in sorted(top)], ledger, parts)
+        sums = [sum(ledger.get(str(f), default) for f in leg) for leg in legs]
         if max(sums) > 0.75 * budget_min * 60:
             failures.append(
                 f"leg over 75% of {budget_min} min: {[round(x / 60, 1) for x in sums]}"
@@ -424,7 +432,7 @@ class TestBugLedgerCoversTree:
     """A missing ledger entry warns and runs at the default; only rot fails (#4265)."""
 
     def test_the_real_ledger_has_no_failure(self) -> None:
-        failures, warnings_ = _ledger_report(LEDGER, REPO / BUG_ROOT, budget_min=150)
+        failures, warnings_ = _ledger_report(LEDGER, REPO / BUG_ROOT, budget_min=90, parts=6)
         for w in warnings_:
             warnings.warn(w, stacklevel=1)
         assert not failures, failures
@@ -441,13 +449,13 @@ class TestBugLedgerCoversTree:
         del ledger[dropped]
         cut = tmp_path / "led.json"
         cut.write_text(json.dumps(ledger))
-        failures, warnings_ = _ledger_report(cut, REPO / BUG_ROOT, budget_min=150)
+        failures, warnings_ = _ledger_report(cut, REPO / BUG_ROOT, budget_min=90, parts=6)
         assert failures == []
         assert len(warnings_) == 1 and pathlib.Path(dropped).name in warnings_[0]
         ran = []
-        for part in range(1, 4):
+        for part in range(1, 7):
             res = _run(
-                "--root", BUG_ROOT, "--part", str(part), "--of", "3", "--join",
+                "--root", BUG_ROOT, "--part", str(part), "--of", "6", "--join",
                 "--durations", str(cut),
             )  # fmt: skip
             assert res.returncode == 0, res.stderr
@@ -460,7 +468,7 @@ class TestBugLedgerCoversTree:
         ledger[f"{BUG_ROOT}/test_not_a_file.py"] = 1.0
         bad = tmp_path / "led.json"
         bad.write_text(json.dumps(ledger))
-        failures, _ = _ledger_report(bad, REPO / BUG_ROOT, budget_min=150)
+        failures, _ = _ledger_report(bad, REPO / BUG_ROOT, budget_min=90, parts=6)
         assert len(failures) == 1 and "no file" in failures[0]
 
     def test_a_test_in_a_subdirectory_fails(self, tmp_path: pathlib.Path) -> None:
@@ -469,15 +477,15 @@ class TestBugLedgerCoversTree:
         (tmp_path / "sub" / "test_b.py").touch()
         led = tmp_path / "led.json"
         led.write_text(json.dumps({"test_a.py": 1.0, "sub/test_b.py": 1.0}))
-        failures, _ = _ledger_report(led, tmp_path, base=tmp_path)
+        failures, _ = _ledger_report(led, tmp_path, base=tmp_path, parts=3)
         assert len(failures) == 1 and "subdirectory" in failures[0]
 
     def test_a_leg_over_three_quarters_of_the_budget_fails(self, tmp_path: pathlib.Path) -> None:
         ledger = json.loads(LEDGER.read_text())
-        ledger[sorted(ledger)[0]] = 150 * 60.0
+        ledger[sorted(ledger)[0]] = 90 * 60.0
         heavy = tmp_path / "led.json"
         heavy.write_text(json.dumps(ledger))
-        failures, _ = _ledger_report(heavy, REPO / BUG_ROOT, budget_min=150)
+        failures, _ = _ledger_report(heavy, REPO / BUG_ROOT, budget_min=90, parts=6)
         assert any("over 75%" in f for f in failures)
 
 
@@ -493,7 +501,7 @@ class TestCiSplitInference:
         # seconds (see tools/ci_split_paths.py). A missing key is a warning only.
         ledger = json.loads(INFERENCE_LEDGER.read_text())
         assert all(isinstance(v, (int, float)) and v >= 0 for v in ledger.values())
-        failures, warnings_ = _ledger_report(INFERENCE_LEDGER, REPO / INFERENCE_ROOT)
+        failures, warnings_ = _ledger_report(INFERENCE_LEDGER, REPO / INFERENCE_ROOT, parts=3)
         for w in warnings_:
             warnings.warn(w, stacklevel=1)
         assert not failures, failures
@@ -506,7 +514,7 @@ class TestCiSplitInference:
         del ledger[dropped]
         cut = tmp_path / "led.json"
         cut.write_text(json.dumps(ledger))
-        failures, warnings_ = _ledger_report(cut, REPO / INFERENCE_ROOT)
+        failures, warnings_ = _ledger_report(cut, REPO / INFERENCE_ROOT, parts=3)
         assert failures == []
         assert len(warnings_) == 1 and pathlib.Path(dropped).name in warnings_[0]
         ran = []
@@ -525,7 +533,7 @@ class TestCiSplitInference:
         ledger[f"{INFERENCE_ROOT}/test_not_a_file.py"] = 1.0
         bad = tmp_path / "led.json"
         bad.write_text(json.dumps(ledger))
-        failures, _ = _ledger_report(bad, REPO / INFERENCE_ROOT)
+        failures, _ = _ledger_report(bad, REPO / INFERENCE_ROOT, parts=3)
         assert len(failures) == 1 and "no file" in failures[0]
 
     def test_legs_are_disjoint_cover_the_tree_and_none_is_empty(self) -> None:
