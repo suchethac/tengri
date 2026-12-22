@@ -39,7 +39,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri.components.nebular._params import DEFAULT_SHOCK_LOGZ_GAS
-from tengri.components.nebular._shared import line_kinematics_for
+from tengri.components.nebular._shared import line_kinematics_for, rendered_line_centers_and_widths
 from tengri.components.nebular.shock import (
     SHOCK_LHA_LOG_REF,
     _shock_grid,
@@ -550,7 +550,33 @@ class ShockNebular(SEDModelComponent):
         out = self._apply_sed(
             state, params, ssp_data=ssp_data, template_data=template_data, ztable_data=ztable_data
         )
+        out = self._publish_band_lines(state, out, params, template_data)
         return self._add_catalog_lines(state, out, params, template_data)
+
+    def _publish_band_lines(self, state_in, state_out, params, template_data):
+        """Publish the shock lines the exact band projection takes off the node grid (#4255).
+
+        The rendered centers and widths, and every line's intrinsic log luminosity, from the
+        same anchor and line list :meth:`predict` renders. The projection reads them with
+        ``sed_shock`` and the dust component's ``sed_shock_attenuated``.
+        """
+        p = self.slice_params(params)
+        sed_in = (
+            state_in.sed_intrinsic
+            if state_in.sed_intrinsic is not None
+            else jnp.zeros_like(state_in.wave)
+        )
+        waves, log_lums = self._log_line_lums(
+            p, sed_in, state_in.derived["log_nion"], self.threaded_templates(template_data)
+        )
+        centers, sigma = rendered_line_centers_and_widths(waves, self._line_kinematics(p))
+        return state_out.with_(
+            derived=state_out.derived.with_(
+                shock_line_band_waves=centers,
+                shock_line_sigma_kms=sigma,
+                log_shock_line_lums_all=log_lums,
+            )
+        )
 
     def _apply_sed(
         self,
@@ -666,19 +692,26 @@ class ShockNebular(SEDModelComponent):
                     ),
                 }
             else:
-                from tengri.observation.photometry import lnu_filter_integral_batch
+                # The band of a line is its profile through the filter, not the node spike
+                # the SED renders it as (#4255): the response the exact projection reads.
+                from tengri.observation.line_projection import lines_band_lnu, spec_line_response
 
                 z = jnp.asarray(p["redshift"])
-                shock_sed = published["sed_shock"]
-                convention = state.derived["phot_band_spec"].convention
+                band_spec = state.derived["phot_band_spec"]
+                waves, log_lums = self._log_line_lums(
+                    p, sed_in, log_nion, self.threaded_templates(template_data)
+                )
+                centers, sigma = rendered_line_centers_and_widths(waves, self._line_kinematics(p))
+                bands = [
+                    lines_band_lnu(
+                        log_lums, spec_line_response(band_spec, centers, frame_z, sigma)
+                    )
+                    for frame_z in (z, 0.0)
+                ]
                 published = {
                     **published,
-                    "shock_phot_lnu_precomp": lnu_filter_integral_batch(
-                        shock_sed, state.wave, fw, ft, z, convention=convention
-                    ),
-                    "shock_restband_lnu_precomp": lnu_filter_integral_batch(
-                        shock_sed, state.wave, fw, ft, 0.0, convention=convention
-                    ),
+                    "shock_phot_lnu_precomp": bands[0],
+                    "shock_restband_lnu_precomp": bands[1],
                 }
 
         new_derived = self._merge_published(state.derived, published)

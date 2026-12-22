@@ -41,7 +41,11 @@ from tengri.components.nebular._params import (
     DEFAULT_NEB_FESC,
     DEFAULT_NEB_FESC_LYA,
 )
-from tengri.components.nebular._shared import line_kinematics_for, render_nebular_lines
+from tengri.components.nebular._shared import (
+    line_kinematics_for,
+    render_nebular_lines,
+    rendered_line_centers_and_widths,
+)
 from tengri.components.nebular.dig import (
     mix_dig_emission,
     mix_dig_grid_reconstruction,
@@ -51,6 +55,7 @@ from tengri.components.template_threading import TemplateThreading
 from tengri.config.exceptions import BackendError
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
 from tengri.forward.energy_balance import log10_fdust_lyc_credit
+from tengri.observation.line_projection import lines_are_analytic, nebular_lines_band_rows
 from tengri.parameters.resolve import require_redshift
 from tengri.protocols.component import (
     DerivedKey,
@@ -796,6 +801,8 @@ class NebularSEDComponent(TemplateThreading):
         if use_grid and self.exact_nebular_energy_balance:
             call["_fixed_line_cells"] = self.grid_table._heating_line_cells
         line_frac = None
+        rendered_lines = None  # (waves, [Lsun], kinematics) of the lines the SED renders
+        line_deposit_lsun = None  # their deposit on the grid [Lsun/Hz], when the backend hands it
         if not need_sed:
             nebular_sed = zeros
         elif self._backend_cls.line_fraction_policy and self.config.publish_line_fraction:
@@ -820,10 +827,20 @@ class NebularSEDComponent(TemplateThreading):
             # CueBackend.lsun_erg: the L_sun the network was trained on, the
             # constant predict_nebular_sed converts with.
             nebular_sed = total_lsun * self.backend.lsun_erg
+            rendered_lines = (line_wav, line_lum, line_sigma_kms)
             line_frac = jnp.where(
                 total_lsun > 0, lines_lsun / jnp.where(total_lsun > 0, total_lsun, 1.0), 0.0
             )
         else:
+            # With DIG inactive Cue hands back the lines its SED renders, at no extra forward.
+            lines_sink = (
+                []
+                if self._backend_cls.line_fraction_policy
+                and not self.config.dig_active
+                and not use_grid
+                else None
+            )
+            sink_kwargs = {} if lines_sink is None else {"_lines_sink": lines_sink}
             nebular_sed = mix_dig_emission(
                 self.backend,
                 neb_dig_frac=_dig_frac,
@@ -831,7 +848,12 @@ class NebularSEDComponent(TemplateThreading):
                 dig_active=self.config.dig_active,
                 template_data=template_data,
                 **call,
+                **sink_kwargs,
             )
+            if lines_sink:
+                sink_wav, sink_lum, sink_deposit = lines_sink[0]
+                rendered_lines = (sink_wav, sink_lum, call.get("line_sigma_kms", 0.0))
+                line_deposit_lsun = sink_deposit
         # Publish the discrete line catalog (``line_waves`` /
         # ``line_lums``) when the backend supports it. This is what the
         # legacy ``state_to_emission_lines`` bridge consumes. Skipped on the
@@ -892,6 +914,9 @@ class NebularSEDComponent(TemplateThreading):
                 log_per_age = (
                     log10_magnitude(line_lums) + float(np.log10(lsun_erg)) if per_age else None
                 )
+                if not self._backend_cls.line_fraction_policy and call is not None:
+                    # The catalog is the line list the SED renders (Cue renders its own).
+                    rendered_lines = (line_waves, line_lums, call.get("line_sigma_kms", 0.0))
                 state = state.with_(
                     derived=state.derived.with_(
                         line_waves=line_waves,
@@ -909,6 +934,30 @@ class NebularSEDComponent(TemplateThreading):
                     f"nebular backend {self.config.backend!r}: discrete line-catalog "
                     f"publish failed ({type(exc).__name__}: {exc})"
                 ) from exc
+
+        if rendered_lines is not None and not use_grid:
+            # The exact band projection takes the lines off the node grid (#4255): where the
+            # renderer put each line, its width and intrinsic luminosity, and the share of
+            # ``sed_nebular`` the rendered lines hold node by node.
+            waves_r, lums_r, kinematics_r = rendered_lines
+            lsun_r = getattr(self.backend, "lsun_erg", _LSUN_ERG)
+            centers, sigma = rendered_line_centers_and_widths(waves_r, kinematics_r)
+            band_overrides = {
+                "line_band_waves": centers,
+                "line_sigma_kms": sigma,
+                "log_line_band_lums": log10_magnitude(lums_r) + float(np.log10(lsun_r)),
+                "sed_nebular_intrinsic": nebular_sed,
+            }
+            rendered = (
+                line_deposit_lsun
+                if line_deposit_lsun is not None
+                else render_nebular_lines(waves_r, lums_r, call["ssp_wave"], kinematics_r)
+            )
+            live = nebular_sed > 0
+            band_overrides["line_band_frac"] = jnp.where(
+                live, rendered * lsun_r / jnp.where(live, nebular_sed, 1.0), 0.0
+            )
+            state = state.with_(derived=state.derived.with_(**band_overrides))
 
         # Add nebular contribution to sed_intrinsic. Birth-cloud + diffuse
         # dust attenuation of this continuum is the dust component's
@@ -1140,10 +1189,21 @@ class NebularSEDComponent(TemplateThreading):
                 derived_overrides["nebular_phot_lnu_precomp"] = bands[0]
                 derived_overrides["nebular_restband_lnu_precomp"] = bands[1]
             else:
-                nebular_phot_lnu_precomp = jnp.stack(
+                # The rendered lines leave the node grid and enter analytically, as in the
+                # exact projection (#4255): the grid integral sees the continuum only.
+                split_rows = (
+                    nebular_lines_band_rows(state.derived, nebular_sed, self._state.band_spec, z)
+                    if lines_are_analytic()
+                    else None
+                )
+                if split_rows is None:
+                    band_sed, lines_obs, lines_rest = nebular_sed, 0.0, 0.0
+                else:
+                    band_sed, lines_obs, lines_rest = split_rows
+                nebular_phot_lnu_precomp = lines_obs + jnp.stack(
                     [
                         lnu_filter_integral(
-                            nebular_sed,
+                            band_sed,
                             state.wave,
                             fw,
                             ft,
@@ -1164,10 +1224,10 @@ class NebularSEDComponent(TemplateThreading):
                 # its own pivot: the SAME integral with redshift=0, not the observed-band
                 # value reused. Reusing it is what made the LUT report a different
                 # physical quantity from the exact path (769 % in des_g at z=0.5).
-                derived_overrides["nebular_restband_lnu_precomp"] = jnp.stack(
+                derived_overrides["nebular_restband_lnu_precomp"] = lines_rest + jnp.stack(
                     [
                         lnu_filter_integral(
-                            nebular_sed,
+                            band_sed,
                             state.wave,
                             fw,
                             ft,

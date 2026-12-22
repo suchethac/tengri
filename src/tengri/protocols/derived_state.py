@@ -596,6 +596,36 @@ class DerivedState:
     #: component when built with ``publish_line_fraction=True``; read by
     #: ``Spectroscopy(nebular_lines=False)`` to drop the lines from the spectrum.
     nebular_line_frac: jnp.ndarray | None = None
+    #: Rendered rest-frame centers of the discrete lines, shape (n_lines,) [Angstrom]: the
+    #: catalog's waves shifted by the kinematic offset, as the renderer placed them. With
+    #: ``line_sigma_kms`` and the (attenuated) ``log_line_lums`` they let the exact photometry
+    #: take the lines off the node grid (#4255).
+    line_band_waves: jnp.ndarray | None = None
+    #: Velocity dispersion of each rendered line, shape (n_lines,) [km/s].
+    line_sigma_kms: jnp.ndarray | None = None
+    #: Intrinsic log10 luminosities of the rendered lines, shape (n_lines,) [dex, erg/s]: the
+    #: lines of ``line_band_waves`` as the SED renders them (the catalog can hold others).
+    log_line_band_lums: jnp.ndarray | None = None
+    #: Share of ``sed_nebular`` the rendered lines hold, node by node, shape (n_wave,): the
+    #: attenuated deposit is ``sed_nebular * line_band_frac`` (a per-age axis in build mode).
+    line_band_frac: jnp.ndarray | None = None
+    #: Profile-averaged IGM transmission at each of ``line_band_waves`` and of
+    #: ``shock_line_band_waves``, shape (n_lines,) [dimensionless]: a line on the Lyman-alpha
+    #: edge of the mean-IGM curve sits at a step, so the node-grid curve cannot give its factor.
+    line_igm_transmission: jnp.ndarray | None = None
+    shock_line_igm_transmission: jnp.ndarray | None = None
+    #: ``sed_nebular`` as the nebular component published it, before any screen: the
+    #: denominator of the transmission the exact band projection reads at each line (#4255).
+    sed_nebular_intrinsic: jnp.ndarray | None = None
+    #: Rendered centers [Angstrom], widths [km/s] and intrinsic log10 luminosities [dex, erg/s]
+    #: of every MAPPINGS V shock line, shape (n_shock_lines,): the shock counterpart of
+    #: ``line_band_waves`` / ``line_sigma_kms`` / ``log_line_lums``.
+    shock_line_band_waves: jnp.ndarray | None = None
+    shock_line_sigma_kms: jnp.ndarray | None = None
+    log_shock_line_lums_all: jnp.ndarray | None = None
+    #: ``sed_shock`` after the dust screen, published by the dust component that ran; absent
+    #: when no dust screens the shock (then ``sed_shock`` is the observed light).
+    sed_shock_attenuated: jnp.ndarray | None = None
     sed_shock: jnp.ndarray | None = None
     line_waves: jnp.ndarray | None = None
     line_lums: jnp.ndarray | None = None

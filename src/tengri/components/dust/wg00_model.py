@@ -418,6 +418,15 @@ class WG00AttenuationSEDComponent(TemplateThreading):
             log_L_absorbed=log_l_absorbed,
             sed_dust_attenuated=attenuated,
         )
+        # The nebular light and the shock light are republished through the same screen as
+        # the total, as the single-screen component does: the exact band projection reads the
+        # lines through the node-by-node ratio of these to their intrinsic forms (#4255).
+        _sed_neb = state.derived.get("sed_nebular")
+        if _sed_neb is not None:
+            derived_overrides["sed_nebular"] = jnp.asarray(_sed_neb) * attenuation
+        _sed_shock = state.derived.get("sed_shock")
+        if _sed_shock is not None:
+            derived_overrides["sed_shock_attenuated"] = jnp.asarray(_sed_shock) * attenuation
         # Attenuate line catalog if present in state (#2541).
         _line_waves = state.derived.get("line_waves")
         _log_line_lums = state.derived.get("log_line_lums")

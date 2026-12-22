@@ -19,6 +19,7 @@ import numpy as np
 # definition without a circular import. Re-exported here for back-compat.
 from tengri._cache_keys import KeyPolicy, content, derive_key
 from tengri.components.lyc import LYMAN_LIMIT_AA, edge_bracket_values, edge_interp
+from tengri.observation.line_projection import exact_line_splits, line_band_lnu
 from tengri.parameters.resolve import require_redshift
 from tengri.units import fnu_to_ab_mag, lnu_to_fnu
 from tengri.utils.filter_convention import (
@@ -908,7 +909,11 @@ def project_photometry(state, params, photometry, *, dl_cm=None) -> jnp.ndarray:
     # (structural no-op) when IGM is disabled, so low-z / IGM-off models are
     # bit-unchanged.
     igm_trans = state.derived.get("igm_transmission", None) if state.derived is not None else None
+    # The IGM and foreground screens multiply the grid; the lines are read at their own
+    # wavelengths through the same two curves (#4255).
+    screens = []
     if igm_trans is not None:
+        screens.append(igm_trans)
         sed_rest = sed_rest * igm_trans
     # Milky Way foreground screen (#3140), published on the same rest grid by
     # ``SEDModel.predict_state``. Applied once here, so the photometric block of
@@ -917,7 +922,31 @@ def project_photometry(state, params, photometry, *, dl_cm=None) -> jnp.ndarray:
         state.derived.get("foreground_transmission", None) if state.derived is not None else None
     )
     if foreground_trans is not None:
+        screens.append(foreground_trans)
         sed_rest = sed_rest * foreground_trans
+
+    # Emission lines leave the node grid and enter analytically (#4255): the grid integral
+    # sees the continuum only, so a line near a filter edge contributes what its profile puts
+    # inside the band, not what its node spike reads through the interpolated transmission.
+    line_splits = exact_line_splits(state)
+    line_screens = []
+    if line_splits:
+        node_screen = 1.0
+        for curve in screens:
+            node_screen = node_screen * curve
+        for part in line_splits:
+            sed_rest = sed_rest - part.nodes * node_screen
+            # The IGM component's profile average where it published one (Lyman alpha sits
+            # on a step of the curve); the node-grid curve at the line center otherwise.
+            at_line = 1.0
+            for curve in screens:
+                reading = (
+                    part.igm
+                    if part.igm is not None and curve is igm_trans
+                    else jnp.interp(part.waves, wave_rest, curve)
+                )
+                at_line = at_line * reading
+            line_screens.append(at_line)
 
     # Exact Lyman-continuum edge on THIS projection's own (finer) union grid
     # (#2447, one Lyman edge): ``sed_rest`` already carries the physical
@@ -940,6 +969,16 @@ def project_photometry(state, params, photometry, *, dl_cm=None) -> jnp.ndarray:
         convention=photometry.convention,
         has_lyc_edge=has_lyc_edge,
     )
+    for part, t_lines in zip(line_splits, line_screens, strict=True):
+        line_lnu = line_band_lnu(
+            part,
+            photometry._fw_padded,
+            photometry._ft_padded,
+            z,
+            photometry.convention,
+            transmission_at_lines=t_lines,
+        )
+        fluxes = fluxes + lnu_to_fnu(line_lnu, dl_cm, z)
     return fluxes[:n_real]
 
 

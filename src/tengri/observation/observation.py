@@ -1977,15 +1977,37 @@ class Observation:
                 # lands now, before a Lyman-continuum band added for escape-fraction
                 # work quietly returns an answer that scales with source redshift.
                 # ``predict_via_precomp`` already did this; the two paths now agree.
+                # Rendered lines enter as lines here too (#4255): the rest-frame band reads
+                # the same continuum and the same Gaussian line response as the observed one.
+                from tengri.observation.line_projection import exact_line_splits, line_band_lnu
+                from tengri.units import lnu_to_fnu as _lnu_to_fnu
+
+                splits = exact_line_splits(state)
+                sed_rest_cont = sed_rest
+                for part in splits:
+                    sed_rest_cont = sed_rest_cont - part.nodes
                 phot_rest = compute_flux_density_batch(
-                    sed_rest,
+                    sed_rest_cont,
                     wave_rest,
                     self.photometry._fw_padded,
                     self.photometry._ft_padded,
                     jnp.asarray(0.0),
                     jnp.asarray(dl_rest),
                     convention=self.photometry.convention,
-                )[:n_real]
+                )
+                for part in splits:
+                    phot_rest = phot_rest + _lnu_to_fnu(
+                        line_band_lnu(
+                            part,
+                            self.photometry._fw_padded,
+                            self.photometry._ft_padded,
+                            jnp.asarray(0.0),
+                            self.photometry.convention,
+                        ),
+                        jnp.asarray(dl_rest),
+                        jnp.asarray(0.0),
+                    )
+                phot_rest = phot_rest[:n_real]
 
             # Build positional arguments in order: phot_fnu, phot_rest_fnu, spec_fnu
             args = []

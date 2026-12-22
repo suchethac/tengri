@@ -1542,6 +1542,25 @@ def build_reference_params(model, ref_params: dict | None = None) -> tuple[dict,
     return ref_params, ref_z
 
 
+def _reading_lines_as_node_spikes(fn):
+    """Run ``fn`` with lines read through their node spikes (#4255).
+
+    The grid's dust sub-band channels factor the whole nebular SED, spikes included, and must
+    sum to the whole-band channel it captures from the per-call projection.
+    """
+    from functools import wraps
+
+    from tengri.observation.line_projection import lines_as_node_spikes
+
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        with lines_as_node_spikes():
+            return fn(*args, **kwargs)
+
+    return wrapper
+
+
+@_reading_lines_as_node_spikes
 def precompute_nebular_grid(
     model,
     wavelengths,

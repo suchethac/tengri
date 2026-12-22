@@ -25,6 +25,7 @@ def project_additive_onto_photometry(
     redshift: jnp.ndarray,
     fallback_fn: Callable[[jnp.ndarray], jnp.ndarray] | None = None,
     lyc_gate: bool = False,
+    lines=None,
 ) -> jnp.ndarray:
     r"""Project an additive emitter's rest-frame SED onto photometric bands.
 
@@ -61,6 +62,11 @@ def project_additive_onto_photometry(
         Whether ``sed`` steps at the Lyman limit (a live nebular continuum). The band
         spec's own flag is the observation's, shared by every emitter, so each emitter
         states its own here. Read by branch 2 only. Default False.
+    lines : LineSplit, optional
+        The emitter's rendered lines (``nebular_line_split`` or ``shock_line_split`` of
+        ``tengri.observation.line_projection``). Branch 2 then integrates ``sed`` with the line
+        deposit removed and adds each line as its Gaussian profile against the filter, so a
+        line near a filter edge is not read through its node spike (#4255).
 
     Returns
     -------
@@ -98,7 +104,17 @@ def project_additive_onto_photometry(
         return precomputed_phot
 
     if bands is not None:
-        return project_bands(sed, wave, bands.replace(lyc_gate=lyc_gate), redshift)
+        spec = bands.replace(lyc_gate=lyc_gate)
+        if lines is None:
+            return project_bands(sed, wave, spec, redshift)
+        from tengri.observation.line_projection import lines_band_lnu, spec_line_response
+
+        continuum = project_bands(sed - lines.nodes, wave, spec, redshift)
+        response = spec_line_response(spec, lines.waves, redshift, lines.sigma_kms)
+        in_lines = lines_band_lnu(lines.log_lums, response)
+        if in_lines.ndim > 1:  # a kept per-age axis: the screened total sums the ages
+            in_lines = jnp.sum(in_lines, axis=0)
+        return continuum + in_lines
 
     if fallback_fn is not None:
         return fallback_fn(filter_eff_waves)

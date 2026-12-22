@@ -305,6 +305,35 @@ def render_nebular_lines(
     return jax.lax.cond(fits, jax.checkpoint(_render_window), jax.checkpoint(_render_dense), *args)
 
 
+def rendered_line_centers_and_widths(
+    line_wavelengths: jnp.ndarray,
+    line_sigma_kms: float | jnp.ndarray | Callable = 0.0,
+) -> tuple[jnp.ndarray, jnp.ndarray]:
+    """Centers and widths :func:`render_nebular_lines` draws, as arrays.
+
+    Resolves the ``line_sigma_kms`` argument exactly as the renderer does (a callable
+    returns the width and the velocity offset that shifts the center), so the exact band
+    projection places each line where the spectrum put it (#4255).
+
+    Parameters
+    ----------
+    line_wavelengths : ndarray, shape (n_lines,)
+        Rest-frame line centers [Angstrom].
+    line_sigma_kms : float, array_like of shape (n_lines,) or callable
+        As :func:`render_nebular_lines`.
+
+    Returns
+    -------
+    centers, sigma_kms : ndarray, shape (n_lines,)
+        Offset-shifted rest centers [Angstrom] and widths [km/s].
+    """
+    if callable(line_sigma_kms):
+        line_sigma_kms, delta_v_kms = line_sigma_kms(line_wavelengths)
+        line_wavelengths = line_wavelengths * (1.0 + delta_v_kms / _C_KM_S)
+    centers = jnp.asarray(line_wavelengths, dtype=jnp.result_type(float))
+    return centers, jnp.broadcast_to(jnp.asarray(line_sigma_kms), centers.shape)
+
+
 def interp_continuum_with_freefree_tail(
     wave: jnp.ndarray,
     cont_wave: jnp.ndarray,

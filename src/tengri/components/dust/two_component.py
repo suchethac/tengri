@@ -2128,6 +2128,8 @@ class DustSEDComponent(TemplateThreading):
         )
         if sed_agn_lines_attenuated is not None:
             derived_overrides["sed_agn_lines_attenuated"] = sed_agn_lines_attenuated
+        if sed_shock_unatt is not None:
+            derived_overrides["sed_shock_attenuated"] = sed_shock_attenuated
         # Discrete emission-line catalog, reddened in 2c with the same screen
         # as the nebular continuum above (#1867). Absent when no photoionized
         # backend published a catalog; consumers then fall back to the
@@ -2247,12 +2249,17 @@ class DustSEDComponent(TemplateThreading):
                 from tengri.components._band_projection import (
                     project_additive_onto_photometry,
                 )
+                from tengri.observation.line_projection import nebular_line_split
                 from tengri.parameters.resolve import require_redshift
 
                 z_neb = jnp.asarray(
                     require_redshift(params, "components.dust.two_component.apply")
                 )
                 bands = state.derived.get("phot_band_spec")
+                # The rendered lines enter as lines, not as node spikes (#4255).
+                neb_lines = nebular_line_split(
+                    state.derived, sed_neb_att_total, wave, intrinsic=_sed_neb
+                )
                 derived_overrides["nebular_phot_lnu_attenuated_precomp"] = (
                     project_additive_onto_photometry(
                         None,  # no band response: a multiplicative screen is not rank-1
@@ -2262,6 +2269,7 @@ class DustSEDComponent(TemplateThreading):
                         bands,
                         z_neb,
                         lyc_gate=state.derived.get("lyc_transmission") is not None,
+                        lines=neb_lines,
                     )
                 )
                 # The spectrum inside the band, for the IGM weighting in predict_via_precomp.
@@ -2283,6 +2291,11 @@ class DustSEDComponent(TemplateThreading):
                     require_redshift(params, "components.dust.two_component.apply")
                 )
                 bands = state.derived.get("phot_band_spec")
+                from tengri.observation.line_projection import shock_line_split
+
+                shock_lines = shock_line_split(
+                    state.derived, sed_shock_attenuated, wave, intrinsic=sed_shock
+                )
                 derived_overrides["shock_phot_lnu_attenuated_precomp"] = (
                     project_additive_onto_photometry(
                         None,  # no band response: a multiplicative screen is not rank-1
@@ -2291,6 +2304,7 @@ class DustSEDComponent(TemplateThreading):
                         filter_eff,
                         bands,
                         z_shock,
+                        lines=shock_lines,
                     )
                 )
                 # The spectrum inside the band, for the IGM weighting in predict_via_precomp.
@@ -2468,6 +2482,8 @@ class DustSEDComponent(TemplateThreading):
                     )
                 )
             elif rb_eff is not None and _neb_phot is not None and _sed_neb is not None:
+                from tengri.observation.line_projection import nebular_line_split
+
                 derived_overrides["nebular_restband_lnu_attenuated_precomp"] = (
                     project_additive_onto_photometry(
                         None,
@@ -2477,6 +2493,9 @@ class DustSEDComponent(TemplateThreading):
                         bands,
                         jnp.zeros_like(z_neb),
                         lyc_gate=state.derived.get("lyc_transmission") is not None,
+                        lines=nebular_line_split(
+                            state.derived, sed_neb_att_total, wave, intrinsic=_sed_neb
+                        ),
                     )
                 )
 
