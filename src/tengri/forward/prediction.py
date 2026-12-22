@@ -78,12 +78,25 @@ Lines triggers SFH first. Luminosity-weighted quantities in
 
 from typing import NamedTuple
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
 from tengri._deprecated import UNSET, resolve_renamed_flag
 from tengri._mapping import ReadOnlyPropertyMapping
 from tengri.forward.line_catalog import join_line_catalog, line_contributors
+
+
+def _refuse_line_overflow(lums, advice: str):
+    """Raise if a concrete line-luminosity array overflowed float32 in erg/s.
+
+    Under ``jax.jit``/``jax.vmap`` tracing ``lums`` is a tracer and nothing is
+    raised: the overflow comes back as inf in the traced output instead.
+    """
+    if isinstance(lums, jax.core.Tracer):
+        return
+    if jnp.any(jnp.isposinf(lums)):
+        raise ValueError("line luminosities overflow float32 in erg/s; " + advice)
 
 
 class _SEDCallable:
@@ -391,6 +404,10 @@ class EmissionLines(NamedTuple):
     its headline fields are in L_sun, while its ``all_lums`` and ``get`` are in erg/s.
     Both objects expose ``all_log_lums`` / ``get_log`` for the float32-safe
     log-domain companion.
+
+    The linear headline fields (lya ... sii_6731) are plain tuple entries:
+    on float32 overflow they hold +inf rather than raising; use ``get_log``
+    for the finite log-domain value.
     """
 
     lya: jnp.ndarray
@@ -425,13 +442,38 @@ class EmissionLines(NamedTuple):
             Luminosity at the matched line [erg/s], or ``nan`` if no line
             is within ``tol_aa``. Returns ``nan`` if the active backend
             did not publish a discrete catalog.
+
+        Raises
+        ------
+        ValueError
+            If the matched line's linear luminosity is +inf (float32
+            overflow in erg/s). Use ``.all_log_lums`` or ``.get_log(...)``
+            (log10 erg/s) instead when the catalog publishes them;
+            otherwise rerun in float64 (JAX_ENABLE_X64=1). Only the
+            matched line is checked, so an unmatched wavelength still
+            returns nan.
+
+        Notes
+        -----
+        The overflow check runs only on concrete values: under
+        ``jax.jit`` or ``jax.vmap`` tracing nothing is raised and the
+        overflow comes back as inf.
         """
         if self.all_waves.size == 0:
             return jnp.asarray(jnp.nan)
         from tengri.observation.eline_marginalization import _match_to_catalog
 
         idx, matched, _ = _match_to_catalog(wavelength, self.all_waves, tol_aa)
-        return jnp.where(matched, self.all_lums[idx], jnp.asarray(jnp.nan))
+        value = jnp.where(matched, self.all_lums[idx], jnp.asarray(jnp.nan))
+        _refuse_line_overflow(
+            value,
+            advice=(
+                "use .all_log_lums or .get_log(...) (log10 erg/s) instead"
+                if self.all_log_lums.size
+                else "run in float64 (JAX_ENABLE_X64=1)"
+            ),
+        )
+        return value
 
     def get_log(self, wavelength: float, tol_aa: float = _USER_LINE_LOOKUP_TOL_AA) -> jnp.ndarray:
         """Return the log10 luminosity at the species nearest *wavelength* Å.
@@ -453,6 +495,20 @@ class EmissionLines(NamedTuple):
             log10 luminosity at the matched line [dex re erg/s], or ``nan`` if
             no line is within ``tol_aa``. Returns ``nan`` if the active backend
             did not publish a discrete catalog.
+
+        Raises
+        ------
+        ValueError
+            If ``all_log_lums`` is empty (no log-domain catalog) and the
+            matched linear luminosity overflows float32: :meth:`get` raises
+            in that case. With a published log catalog this stays finite and
+            no error is raised.
+
+        Notes
+        -----
+        The overflow check runs only on concrete values: under
+        ``jax.jit`` or ``jax.vmap`` tracing nothing is raised and the
+        overflow comes back as inf.
         """
         if self.all_log_lums.size == 0:
             return jnp.log10(self.get(wavelength, tol_aa))

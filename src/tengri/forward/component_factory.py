@@ -1614,8 +1614,20 @@ def state_to_emission_lines(state: Any):
         were written against, which is how they came to publish [Lsun] into an
         [erg/s] key and emit line fluxes a factor 3.839e33 too faint.
 
+    Raises
+    ------
+    ValueError
+        If ``log_line_lums`` is not published and a line luminosity is +inf
+        (float32 overflow in erg/s); rerun in float64 (JAX_ENABLE_X64=1).
+        When ``log_line_lums`` is published this stays finite and no error
+        is raised.
+
     Notes
     -----
+    The overflow check runs only on concrete values: under
+    ``jax.jit`` or ``jax.vmap`` tracing nothing is raised and the overflow
+    comes back as inf.
+
     Returns all-NaN headlines and empty ``all_*`` arrays when the
     chain's nebular backend did not publish a line catalog (BakedIn:
     emission baked into SSP grid; shock: publishes a continuous line
@@ -1623,7 +1635,7 @@ def state_to_emission_lines(state: Any):
     ``state.derived["sed_nebular"]`` and perform their own narrow-band
     integration.
     """
-    from tengri.forward.prediction import EmissionLines
+    from tengri.forward.prediction import EmissionLines, _refuse_line_overflow
     from tengri.utils.sed_quantities import KEY_LINES, extract_line_luminosity
 
     derived = state.derived
@@ -1641,7 +1653,11 @@ def state_to_emission_lines(state: Any):
     line_waves = jnp.asarray(derived["line_waves"])
     line_lums = jnp.asarray(derived["line_lums"])
     log_lums = derived.get("log_line_lums")
-    log_lums = jnp.log10(line_lums) if log_lums is None else jnp.asarray(log_lums)
+    if log_lums is None:
+        _refuse_line_overflow(line_lums, advice="run in float64 (JAX_ENABLE_X64=1)")
+        log_lums = jnp.log10(line_lums)
+    else:
+        log_lums = jnp.asarray(log_lums)
 
     return EmissionLines(
         lya=extract_line_luminosity(line_waves, line_lums, KEY_LINES["lya"]),
