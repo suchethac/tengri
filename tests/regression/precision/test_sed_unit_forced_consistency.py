@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 
 import tengri
-from tengri import Observation, Photometry, SEDModel, recipes
+from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Uniform, recipes
 from tengri.utils.scale import SED_UNIT_LOG10_F32, force_sed_unit_log10
 
 pytestmark = [pytest.mark.regression_bug, pytest.mark.slow]
@@ -33,20 +33,77 @@ CONVERTED = (
     "mock_recovery_minimal",
     "photoz",
     "stochastic_sfh_jwst",
+    # Stage 3: the AGN components, radio and X-ray convert too. ``agn_panchromatic`` carries
+    # ``approx=WavePrecomp()``, so its photometry reads the AGN band-table / rank-1 fluxes.
+    "agn_panchromatic",
+    "composable_agn",
 )
-#: Recipes with a component that still creates a physical L_nu (stage 3).
-UNCONVERTED = ("agn_panchromatic", "composable_agn")
 #: One bare-stellar grid for every recipe (Cue needs it; the check does not depend on it).
 BARE_SSP = "fsps_prsc_miles_chabrier"
 RTOL = 1e-9
 
 
-def _evaluate(recipe):
+#: Converted components that no shipped recipe carries without an unconverted one (radio sits
+#: beside AGN in both AGN recipes): each is added to a converted recipe here (#1388 stage 3).
+#: SF radio takes casey2012 dust emission, which carries no radio of its own (the recipe's
+#: dale2014 embeds an SF radio continuum, and the build refuses the double count).
+_NO_RADIO_IR = {"dust_emission": {"type": "casey2012"}}
+#: The fracAGN window (``agn={'ir_frac_window': ...}``) integrates the host SED beside the AGN's.
+_WINDOW_AGN = {
+    "type": "composable",
+    "disc": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
+    "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
+    "nlr": {"type": "none"},
+    "blr": {"type": "none"},
+    "atten": {"type": "none"},
+    "agn_ir_frac": Fixed(0.3),
+    "all_params": Fixed(DEFAULT),
+    "norm": "cigale_joint",
+    "ir_frac_window": (5.0, 20.0),
+}
+#: The two AGN band routes ``predict_state`` of ``agn_panchromatic`` does not take: the rank-1
+#: term band response (every sub-block a fixed shape times its amplitude) and the registry band
+#: table (an E(B-V) axis breaks the rank-1 form). Both publish PHYSICAL band fluxes that the
+#: component converts to the state's unit.
+_RANK1_AGN = {
+    "type": "composable",
+    "all_params": Fixed(DEFAULT),
+    "disc": {"type": "powerlaw"},
+    "torus": {"type": "simple"},
+    "agn_log_lbol": Uniform(8.0, 14.0),
+}
+_TABLE_AGN = {**_RANK1_AGN, "atten": {"law": "prevot_smc", "ebv": Uniform(0.0, 0.5)}}
+COMPONENT_CASES = {
+    "agn_band_rank1": ("agn_panchromatic", {"agn": _RANK1_AGN}),
+    "agn_band_table": ("agn_panchromatic", {"agn": _TABLE_AGN}),
+    "agn_ir_frac_window": ("agn_panchromatic", {"agn": _WINDOW_AGN}),
+    "radio_bell2003": (
+        "star_forming_photometry",
+        {**_NO_RADIO_IR, "radio": {"sf": {"type": "bell2003"}}},
+    ),
+    "radio_delvecchio2021": (
+        "star_forming_photometry",
+        {**_NO_RADIO_IR, "radio": {"sf": {"type": "delvecchio2021"}}},
+    ),
+    # X-ray binaries and hot gas scale with the SFR and the stellar mass; no AGN corona here.
+    "xray_simple": ("star_forming_photometry", {"xray": {"type": "simple"}}),
+    # The SEDModelComponent subclasses: the base hands them the unit (#1388 stage 3).
+    # (RadioPowerLawSEDComponent is not reachable from the grammar; its unit is the
+    # radio_total kernel's, pinned in test_radio_kernels_sed_unit.py.)
+    "xray_aird": ("star_forming_photometry", {"xray": {"type": "xray_aird"}}),
+    "radio_mccheyne2022": (
+        "star_forming_photometry",
+        {**_NO_RADIO_IR, "radio": {"sf": {"type": "mccheyne2022"}}},
+    ),
+}
+
+
+def _evaluate(recipe, extra=None):
     """Build the recipe fresh and return (unit seen by the chain, physical outputs)."""
     model = SEDModel.build(
         ssp_data=tengri.load_ssp(BARE_SSP),
         observation=Observation(photometry=Photometry.from_names(BANDS)),
-        **getattr(recipes, recipe)(),
+        **{**getattr(recipes, recipe)(), **(extra or {})},
     )
     params = {
         k: jnp.asarray(float(v))
@@ -64,27 +121,29 @@ def _evaluate(recipe):
     return state.sed_unit_log10, out
 
 
-@pytest.mark.parametrize("recipe", CONVERTED)
-def test_forced_unit_reproduces_the_unit_zero_outputs(recipe):
+def _check_forced_matches_plain(label, recipe, extra=None):
     jax.clear_caches()
-    unit0, plain = _evaluate(recipe)
+    unit0, plain = _evaluate(recipe, extra)
     assert unit0 == 0.0
     jax.clear_caches()
     with force_sed_unit_log10(SED_UNIT_LOG10_F32):
-        unit, forced = _evaluate(recipe)
+        unit, forced = _evaluate(recipe, extra)
     # Not vacuous: the chain really ran in hat units.
     assert unit == SED_UNIT_LOG10_F32
     assert set(plain) == set(forced)
     for key in plain:
         scale = np.max(np.abs(plain[key])) or 1.0
         np.testing.assert_allclose(
-            forced[key], plain[key], rtol=0, atol=RTOL * scale, err_msg=f"{recipe}:{key}"
+            forced[key], plain[key], rtol=0, atol=RTOL * scale, err_msg=f"{label}:{key}"
         )
 
 
-@pytest.mark.parametrize("recipe", UNCONVERTED)
-def test_a_chain_with_an_unconverted_component_keeps_unit_zero(recipe):
-    jax.clear_caches()
-    with force_sed_unit_log10(SED_UNIT_LOG10_F32):
-        unit, _ = _evaluate(recipe)
-    assert unit == 0.0
+@pytest.mark.parametrize("recipe", CONVERTED)
+def test_forced_unit_reproduces_the_unit_zero_outputs(recipe):
+    _check_forced_matches_plain(recipe, recipe)
+
+
+@pytest.mark.parametrize("case", sorted(COMPONENT_CASES))
+def test_forced_unit_reproduces_the_unit_zero_outputs_with_the_component(case):
+    recipe, extra = COMPONENT_CASES[case]
+    _check_forced_matches_plain(case, recipe, extra)
