@@ -773,7 +773,7 @@ class NebularSEDComponent(TemplateThreading):
         zeros = jnp.zeros_like(state.wave)
 
         if not self._backend_cls.additive:
-            return state
+            return state.with_()
 
         # Stellar metallicity (absolute log10(Z)) for downstream backends.
         log_z = self._stellar_log_z(state, params)
