@@ -1679,6 +1679,7 @@ def parse_groups(**kwargs) -> Parameters:
     # ── Construct final Parameters ────────────────────────────────────
 
     timing_dropped = _settle_timing_pairs_for_build(resolved_kwargs, provenance)
+    timing_dropped = _settle_declining_exp_latent(resolved_kwargs, provenance, timing_dropped)
     _validate_sfh_quench_ordering(
         (kwargs.get("sfh") or {}).get("type") if isinstance(kwargs.get("sfh"), dict) else None,
         resolved_kwargs,
@@ -2183,6 +2184,63 @@ def _settle_timing_pairs_for_build(resolved: dict, provenance: dict[str, str]) -
     redshift = resolved.get("redshift")
     fixed_z = redshift.value if isinstance(redshift, Fixed) else None
     return settle_timing_pairs(resolved, provenance, redshift_fixed=fixed_z)
+
+
+def _settle_declining_exp_latent(
+    resolved: dict, provenance: dict[str, str], excluded: frozenset[str]
+) -> frozenset[str]:
+    """Decide whether ``declining_exp`` samples the Rosenblatt latents (#3871).
+
+    Latent mode is ON iff the SFH is the plain family ``declining_exp`` and BOTH
+    ``tau_gyr`` and ``age_frac`` are free with the library default prior, read from the
+    provenance tag (``wildcard_free`` or ``user_free``), never from the prior's value: an
+    explicit ``Uniform(0.1, 10)`` is ``user_prior`` and stays OFF. ON replaces the two
+    distributions by ``sfh_declining_exp_u_w`` and ``sfh_declining_exp_u_age``, Uniform(0, 1);
+    the physical names stay valid keys (derived outputs, authoritative when a params dict
+    carries them) but have no distribution. OFF makes the latent names invalid.
+
+    Parameters
+    ----------
+    resolved : dict
+        Resolved ``{name: Distribution}`` kwargs, edited in place when the mode is ON.
+    provenance : dict
+        Provenance tags, edited in place when the mode is ON.
+    excluded : frozenset of str
+        Names already dropped from the spec.
+
+    Returns
+    -------
+    frozenset of str
+        ``excluded`` plus the latent names when the mode is OFF.
+    """
+    u_w, u_age = "sfh_declining_exp_u_w", "sfh_declining_exp_u_age"
+    tau, age = "sfh_declining_exp_tau_gyr", "sfh_declining_exp_age_frac"
+    free_tags = {"wildcard_free", "user_free"}
+    sfh_type = resolved.get("mean_sfh_type")
+    plain = sfh_type == "declining_exp" or (
+        isinstance(sfh_type, (list, tuple)) and list(sfh_type) == ["declining_exp"]
+    )
+    is_on = (
+        plain
+        and tau in resolved
+        and age in resolved
+        and not resolved[tau].is_fixed
+        and not resolved[age].is_fixed
+        and provenance.get(tau) in free_tags
+        and provenance.get(age) in free_tags
+    )
+    if not is_on:
+        for name in (u_w, u_age):
+            resolved.pop(name, None)
+            provenance.pop(name, None)
+        return excluded | {u_w, u_age}
+    for name in (tau, age):
+        resolved.pop(name)
+        provenance.pop(name, None)
+    for name in (u_w, u_age):
+        resolved[name] = Uniform(0.0, 1.0, default=0.5)
+        provenance[name] = "latent_free"
+    return excluded
 
 
 def _warn_redshift_law_support(resolved: dict, structural) -> None:

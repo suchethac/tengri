@@ -1170,6 +1170,18 @@ _register(
                 _AGE_FRAC_PRIORS["sfh_declining_exp_age_frac"],
                 gyr_twin="sfh_declining_exp_age_gyr",
             ),
+            "sfh_declining_exp_u_w": ParamDef(
+                "latent rank of the age/tau ratio (Rosenblatt map)",
+                _always_true,
+                "",
+                Uniform(0.0, 1.0, default=0.5),
+            ),
+            "sfh_declining_exp_u_age": ParamDef(
+                "latent rank of age given the ratio",
+                _always_true,
+                "",
+                Uniform(0.0, 1.0, default=0.5),
+            ),
         },
         settings={},
         internal_param_map={
