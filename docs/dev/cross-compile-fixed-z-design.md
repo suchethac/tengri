@@ -84,7 +84,8 @@ Alternatively, keep `Fixed(z)` (an explicit per-fit value) and let
 the model accept an override at call time:
 
 ```python
-posterior = model.fit(data=row.fluxes, overrides={"redshift": row.z})
+forward = ForwardModel.build(sed=model)
+posterior = forward.fit(data=row.fluxes, overrides={"redshift": row.z})
 ```
 
 ## What needs to change
@@ -107,7 +108,7 @@ adding a constructor knob and a small router change.
 ### Approach B — full: any Fixed(*) param overridable at call time
 
 Generalize to "any `Fixed(x)` parameter can be lifted to a runtime
-input via an explicit override." `model.fit(data, overrides={"x":
+input via an explicit override." `forward.fit(data, overrides={"x":
 new_value})` re-uses the JIT trace because the compile signature for
 `x` is "runtime parameter slot", not "baked constant".
 
