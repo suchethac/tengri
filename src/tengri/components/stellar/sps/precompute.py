@@ -1032,8 +1032,8 @@ def _compute_photometry_ztable(
     Returns
     -------
     PhotometricZTable
-        Pre-computed table for :func:`fast_photometry_ztable` and
-        :func:`interpolate_ztable`.
+        Pre-computed table for :func:`interpolate_ztable` and
+        :func:`interpolate_ztable_smooth`.
 
     Notes
     -----
