@@ -17,7 +17,7 @@ import pytest
 from tengri.components.nebular._shared import NebularBackendDefaults
 from tengri.config.exceptions import BackendError, TengriIOError
 
-pytestmark = pytest.mark.regression_bug
+pytestmark = [pytest.mark.regression_bug, pytest.mark.usefixtures("lift_withheld_nebular")]
 
 
 class _PublishFailsBackend(NebularBackendDefaults):
