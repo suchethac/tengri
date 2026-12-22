@@ -1595,9 +1595,20 @@ _PCHIP_GATE_WIDTH_ANGLE = 1e-2  # bounded cosine-like angle between the unconstr
 # opposite ways
 
 
-def _slope_floor(a: jnp.ndarray) -> float:
-    """Secants below this are flat to the gates: see :func:`_pchip_edge_slope`."""
-    return jnp.finfo(a.dtype).tiny / jnp.finfo(a.dtype).eps
+def _pow2_inverse_scale(*arrays: jnp.ndarray) -> jnp.ndarray:
+    """Exact power of two that rescales the largest ``|a|`` of the arrays into [0.5, 1).
+
+    ``s`` is the stop-gradiented max of the ``|a|``: a constant for autodiff, so the
+    normalization never adds a kink to the gradient. ``jnp.frexp`` returns the
+    exponent without rounding, so the result is an exact power of two and the
+    rescale loses no bit; it is 1 where ``s`` is 0.
+    """
+    s = jnp.abs(arrays[0])
+    for a in arrays[1:]:
+        s = jnp.maximum(s, jnp.abs(a))
+    s = jax.lax.stop_gradient(s)
+    _, e = jnp.frexp(s)
+    return jnp.ldexp(jnp.ones_like(s), -e)
 
 
 def _smoothstep(u: jnp.ndarray) -> jnp.ndarray:
@@ -1622,27 +1633,44 @@ def _pchip_interior_slope(
     -------
     jnp.ndarray
         Interior tangent, zero where secants change sign or are degenerate.
+
+    Notes
+    -----
+    Every comparison is dimensionless: both secants are first rescaled by an
+    exact power of two (:func:`_pow2_inverse_scale`) that brings the larger
+    magnitude into [0.5, 1), so a column of tiny values (SED units, e.g. 1e-35)
+    gets the same gated tangent as the same column at unit scale, in float32 as
+    well as float64. The one dtype constant is ``eps**2`` on the normalized
+    ratio ``r``: below it the gate smoothstep is under 1e-20 of the tangent, and
+    the guard keeps ``w1/ln`` finite in forward and reverse mode.
     """
-    # Monotonicity: both secants share the same sign (or both are effectively zero).
+    # Monotonicity: both secants share the same strict sign (sign tests on the
+    # unscaled values, so they cannot be affected by the rescale).
     mono = ((d_left > 0.0) & (d_right > 0.0)) | ((d_left < 0.0) & (d_right < 0.0))
-    # Secants below the per-dtype floor are treated as flat to the gate.
-    mono = mono & (jnp.minimum(jnp.abs(d_left), jnp.abs(d_right)) > _slope_floor(d_left))
-    # Safe denominators: where monotonicity fails, replace secants with 1.0
-    # so w1/d_left_safe + w2/d_right_safe = w1 + w2 > 0 and the reverse pass
-    # stays finite (no 0*inf = NaN).
-    d_left_safe = jnp.where(mono, d_left, 1.0)
-    d_right_safe = jnp.where(mono, d_right, 1.0)
-    # Weighted harmonic mean of the bracketing secants.
-    harmonic = (w1 + w2) / (w1 / d_left_safe + w2 / d_right_safe)
+    # Rescale both secants by the same exact power of two: their ratio and the
+    # harmonic mean are then computed on numbers in [~eps^2, 1] at any data scale,
+    # and the final division by the power of two is exact.
+    inv = _pow2_inverse_scale(d_left, d_right)
+    ln = d_left * inv
+    rn = d_right * inv
     # Gate on the dimensionless ratio small / big over the interior gate width.
-    big = jnp.maximum(jnp.abs(d_left), jnp.abs(d_right))
-    small = jnp.minimum(jnp.abs(d_left), jnp.abs(d_right))
-    r = jnp.where(mono, small / jnp.where(big > _slope_floor(big), big, 1.0), 0.0)
-    r = jnp.where(jnp.isfinite(r), r, 0.0)
-    interior = jnp.where(
-        mono, harmonic * _smoothstep(r / _PCHIP_GATE_WIDTH_INTERIOR), 0.0
-    )
-    return interior
+    big = jnp.maximum(jnp.abs(ln), jnp.abs(rn))
+    small = jnp.minimum(jnp.abs(ln), jnp.abs(rn))
+    r = jnp.where(mono, small / jnp.where(big > 0.0, big, 1.0), 0.0)
+    # eps**2 is the one dtype constant in these gates: for r at or below it the
+    # gate smoothstep(r / width) contributes under 1e-20 of the tangent, and
+    # switching the tangent off there keeps w1/ln + w2/rn bounded in the reverse
+    # pass (one secant up to ~eps^-2 times the other).
+    act = mono & (r > jnp.finfo(r.dtype).eps ** 2)
+    # Safe denominators: where the gate is inactive, replace secants with 1.0
+    # so w1/ln_safe + w2/rn_safe = w1 + w2 > 0 and the reverse pass stays
+    # finite (no 0*inf = NaN).
+    ln_s = jnp.where(act, ln, 1.0)
+    rn_s = jnp.where(act, rn, 1.0)
+    # Weighted harmonic mean of the bracketing secants, in rescaled units.
+    harmonic_n = (w1 + w2) / (w1 / ln_s + w2 / rn_s)
+    interior_n = jnp.where(act, harmonic_n * _smoothstep(r / _PCHIP_GATE_WIDTH_INTERIOR), 0.0)
+    return interior_n / inv
 
 
 def _pchip_edge_slope(
@@ -1663,28 +1691,31 @@ def _pchip_edge_slope(
     ``fence=True`` keeps the two products apart under jit, so a jitted program
     returns the eager bits (XLA otherwise contracts the canceling difference
     into an FMA, which moves the slope by about 1e-13 relative).
+
+    Every comparison is dimensionless: ``d`` and ``m0`` are rescaled by one
+    exact power of two (:func:`_pow2_inverse_scale`), so the extremum, cap and
+    angle gates see the same numbers for a column of SED-scale values (1e-35)
+    as at unit scale, in float32 as well as float64. The ratio ``r`` is clipped
+    to +-1e6, which both bounds the gate arguments and turns an
+    overflow-to-inf ratio into +-1e6, so no separate isfinite guard is needed.
     """
     p = (2.0 * h0 + h1) * m0
     q = h0 * m1
     if fence:
         p, q = jax.lax.optimization_barrier((p, q))
     d = (p - q) / (h0 + h1)
-    floor = _slope_floor(d)  # same per-dtype flat-secant floor as before (finfo.tiny /
-    # finfo.eps); one expression for both dtypes
-    a0 = jnp.abs(m0)
-    live = a0 > floor  # each secant is compared with the floor on its own
-    r = d / jnp.where(live, m0, 1.0)  # d in units of the boundary secant
-    r = jnp.where(jnp.isfinite(r), r, 0.0)
+    inv = _pow2_inverse_scale(d, m0)
+    dn = d * inv
+    mn = m0 * inv
+    live = mn != 0.0  # a zero boundary secant is the only dead case
+    r = jnp.clip(dn / jnp.where(live, mn, 1.0), -1e6, 1e6)  # d in units of m0
     g_lo = r * _smoothstep(r / _PCHIP_GATE_WIDTH_EDGE)
     g_hi = 3.0 - (3.0 - g_lo) * _smoothstep((3.0 - g_lo) / _PCHIP_GATE_WIDTH_EDGE)
-    s = jnp.maximum(a0, jnp.abs(d))
-    s = jnp.where(s > floor, s, 1.0)
-    dn, mn = d / s, m0 / s
     den = dn * dn + mn * mn
     den_ok = den > 0.0
     c = jnp.where(
         den_ok, dn * mn / jnp.where(den_ok, den, 1.0), 0.0
-    )  # c is defined as 0 where both d and m0 vanish
+    )  # c is defined as 0 where both d and m0 vanish; inv cancels in it
     w = _smoothstep(c / _PCHIP_GATE_WIDTH_ANGLE)
     return jnp.where(live, m0 * g_hi * w, 0.0)
 

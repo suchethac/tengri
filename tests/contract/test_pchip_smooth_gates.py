@@ -118,12 +118,14 @@ def test_c1_across_former_switch(make_data, t0):
 
 
 @pytest.mark.limit
-def test_float32_subnormal_columns_give_finite_slopes(monkeypatch):
+def test_float32_subnormal_columns_give_finite_slopes():
     """Float32 subnormal-column inputs give finite slopes and finite grad.
 
     x = linspace(0,1,15, float32), y = denormal-range values stacked with
     0.5x and 2x copies, shape (15,3). Under x64=False the slopes and their
-    grad w.r.t. y must stay finite.
+    grad w.r.t. y must stay finite: the secant comparisons are relative to the
+    column's own power-of-two scale, so the gates see the same dimensionless
+    ratios as a unit-scale column and no absolute floor is involved.
     """
     with jax.enable_x64(False):
         x = jnp.linspace(0, 1, 15, dtype=jnp.float32)
@@ -155,53 +157,91 @@ def test_float32_subnormal_columns_give_finite_slopes(monkeypatch):
         g = jax.grad(lambda yy: jnp.sum(_pchip_slopes(x, yy)))(y)
         assert jnp.all(jnp.isfinite(g)), "grad of slopes sum not finite"
 
-    # Prove it can fail: remove the floor (monkeypatch _slope_floor to 0.0)
-    # Only run if monkeypatch fixture is available (i.e., running under pytest)
-    if monkeypatch is not None:
-        import tengri.utils.grid_interp as gi
-        orig_floor = gi._slope_floor
-        try:
-            monkeypatch.setattr(gi, "_slope_floor", lambda a: 0.0)
-            col = jnp.array(
-                [
-                    8.750713860978347e-39,
-                    7.642158278712343e-39,
-                    7.239250554700734e-39,
-                    6.796199373202493e-39,
-                    5.8013371153316445e-39,
-                    3.6176131144090175e-39,
-                    1.4862466272766367e-39,
-                    2.3987027145096698e-42,
-                    1.62828509134529e-70,
-                    1.6282373441234264e-70,
-                    1.628158667222234e-70,
-                    1.628094362678194e-70,
-                    1.6277954571332352e-70,
-                    1.6274252113983513e-70,
-                    1.626560158616707e-70,
-                ]
-            )
-            y = jnp.stack([col, 0.5 * col, 2.0 * col], axis=-1)
-            slopes_floor0 = _pchip_slopes(x, y)
-            has_nan_eager = ~jnp.all(jnp.isfinite(slopes_floor0))
-            # Also check jit with floor removed
-            slopes_floor0_jit = jax.jit(_pchip_slopes)(x, y)
-            has_nan_jit = ~jnp.all(jnp.isfinite(slopes_floor0_jit))
-        finally:
-            # restore
-            gi._slope_floor = orig_floor
 
-        if has_nan_eager or has_nan_jit:
-            # The floor is needed for finiteness; report and add second test
-            if has_nan_eager:
-                print("FAIL: slopes are NaN when floor is 0 (eager)")
-            if has_nan_jit:
-                print("FAIL: slopes are NaN when floor is 0 (jit)")
-            raise AssertionError("NaN detected with floor=0 - floor is required for finite slopes")
-        else:
-            print("PASS: slopes are finite even with floor=0 (eager and jit)")
-    else:
-        print("SKIP: monkeypatch not available, skipping floor-removal test")
+@pytest.mark.parametrize(
+    ("dtype", "scales"),
+    [
+        (jnp.float32, (1e-35, 1e-36, 1.0)),
+        (jnp.float64, (1e-300, 1e-100, 1.0)),
+    ],
+)
+def test_slopes_are_scale_invariant(dtype, scales):
+    """Slopes are dimensionless: scaling the column scales the slopes exactly.
+
+    The secant comparisons are relative to the column's own scale (an exact
+    power-of-two normalization), so a column of tiny SED values gets the same
+    gated slopes as the same column at unit scale, in float32 as well as
+    float64, down to subnormal magnitudes.
+
+    The column is the 9-node example (increasing, a peak, a flat segment, a
+    1e3-contrast step) times 100: at float32 scale 1e-36 the example's
+    smallest nonzero slope (2.04e-40) is a subnormal float32, which the XLA
+    CPU backend flushes to zero in arithmetic on this platform, so it is kept
+    a normal float32 here (2.04e-38). The absolute-floor code this test
+    replaced zeroed the whole column at every scale below its ~1e-31 floor
+    (finfo.tiny/finfo.eps), which the smallest scaled secants are still far
+    below.
+    """
+    y0 = 100.0 * np.array([0.0, 0.1, 0.5, 0.52, 0.5, 0.5, 0.5, 2.0, 2.001])
+    x = np.linspace(0.0, 1.0, 9)
+    with jax.enable_x64(dtype == jnp.float64):
+        xj = jnp.asarray(x, dtype=dtype)
+        ref = np.asarray(_pchip_slopes(xj, jnp.asarray(y0, dtype=dtype)[:, None]))[:, 0]
+        rtol = 1e-5 if dtype == jnp.float32 else 1e-12
+        for scale in scales:
+            data = jnp.asarray(scale * y0, dtype=dtype)
+            got = np.asarray(_pchip_slopes(xj, data[:, None]))[:, 0]
+            if dtype == jnp.float32:
+                # The float32 data is rounded once (scale * y0 does not round-trip), and a
+                # secant of two nearby values amplifies that; the reference is therefore
+                # the float64 slopes of the very same rounded data, which tests the
+                # algorithm and not the rounding of the input.
+                with jax.enable_x64(True):
+                    want = np.asarray(
+                        _pchip_slopes(
+                            jnp.asarray(x, dtype=jnp.float64),
+                            jnp.asarray(np.asarray(data), dtype=jnp.float64)[:, None],
+                        )
+                    )[:, 0]
+            else:
+                want = ref * scale
+            assert np.array_equal(got == 0.0, want == 0.0), (
+                f"{dtype} scale={scale}: zero pattern differs"
+            )
+            np.testing.assert_allclose(
+                got, want, rtol=rtol, atol=0.0, err_msg=f"{dtype} scale={scale}"
+            )
+
+        # _pchip_edge_slope: same scaling for the boundary secants themselves
+        for m1_sign in (-0.5, 0.6):
+            h0, h1 = jnp.asarray(1.0, dtype=dtype), jnp.asarray(2.0, dtype=dtype)
+            ref_e = np.asarray(
+                _pchip_edge_slope(
+                    h0,
+                    h1,
+                    jnp.asarray(0.3, dtype=dtype),
+                    jnp.asarray(m1_sign, dtype=dtype),
+                )
+            )
+            for scale in scales:
+                got_e = np.asarray(
+                    _pchip_edge_slope(
+                        h0,
+                        h1,
+                        jnp.asarray(scale * 0.3, dtype=dtype),
+                        jnp.asarray(scale * m1_sign, dtype=dtype),
+                    )
+                )
+                if ref_e == 0.0:
+                    assert got_e == 0.0, f"{dtype} scale={scale}: edge slope not 0"
+                else:
+                    np.testing.assert_allclose(
+                        got_e / scale,
+                        ref_e,
+                        rtol=rtol,
+                        atol=0.0,
+                        err_msg=f"{dtype} scale={scale} edge m1={m1_sign}",
+                    )
 
 
 @pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
@@ -462,6 +502,7 @@ def test_masked_interior_tangent_is_the_shared_one():
 
     # also test under jax.grad
     import jax
+
     def f(h_prev_val, h_next_val, d_left_val, d_right_val):
         return _pchip_interior_slope(
             jnp.array(2.0 * h_next_val + h_prev_val, dtype=jnp.float64),
@@ -469,8 +510,9 @@ def test_masked_interior_tangent_is_the_shared_one():
             jnp.array(d_left_val, dtype=jnp.float64),
             jnp.array(d_right_val, dtype=jnp.float64),
         )
+
     grad = jax.grad(lambda params: jnp.sum(f(*params)))((1.0, 1.0, 1.0, 1.0))
-    assert jnp.isfinite(grad), "grad of shared interior tangent not finite"
+    assert jnp.all(jnp.isfinite(jnp.asarray(grad))), "grad of shared interior tangent not finite"
 
 
 @pytest.mark.contract
@@ -495,7 +537,7 @@ def test_interior_gradient_is_continuous_through_a_sign_change(dtype):
     # --- test via shared _pchip_slopes on a 3-node column ---
     # With x=[0,1,2] and y=[0,1,1+t], the interior slope at node 1 is
     # _pchip_slopes result for the middle node.
-    ts = [1e-4, -1e-4] if dtype == jnp.float64 else [1e-4, -1e-4]
+    from tengri.utils.grid_interp import _pchip_interior_slope
 
     for t_val in [1e-4, -1e-4]:
         y = y_base.at[2].set(1.0 + t_val)
@@ -545,12 +587,11 @@ def test_interior_gradient_is_continuous_through_a_sign_change(dtype):
     # Now check gradient continuity: derivative of tangent w.r.t. t at t=-1e-4
     # and t=+1e-4 must agree to 1e-2
     for t_sign, t_val in [("plus", 1e-4), ("minus", -1e-4)]:
-
         # gradient via shared _pchip_interior_slope (used by _pchip_slopes)
         def tangent_fn_shared(t):
             y = y_base.at[2].set(1.0 + t)
             slopes = _pchip_slopes(x, y[:, None])
-            return slopes[1]  # middle node tangent
+            return slopes[1, 0]  # middle node tangent, scalar for jax.grad
 
         def tangent_fn_masked(t):
             h_prev_val = 1.0
