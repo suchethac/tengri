@@ -3,7 +3,8 @@
 
 ``tengri.Galaxy`` bundled a model, an observation and a fitter behind one object. It duplicated
 :class:`tengri.ForwardModel` (one way to fit, one result type), so it was deleted before v0.1.0
-with no alias bridge: constructing it or reading any attribute raises with the migration below.
+with no alias bridge: constructing it, or calling its two former constructors, raises with the
+migration below (any other attribute is an ordinary ``AttributeError``).
 """
 
 from __future__ import annotations
