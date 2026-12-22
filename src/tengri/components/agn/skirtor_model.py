@@ -36,7 +36,7 @@ from tengri.components.agn._publication import (
     with_lsun_outputs,
     with_lsun_siblings,
 )
-from tengri.components.agn._template_grid import native_bolometric_nu
+from tengri.components.agn._template_grid import skirtor_bolometric_nu
 from tengri.components.agn.disc_cigale import (
     adaf_disk_limits,
     adaf_disk_parts,
@@ -44,6 +44,7 @@ from tengri.components.agn.disc_cigale import (
     skirtor_disk_limits,
 )
 from tengri.components.sed_model_component import SEDModelComponent
+from tengri.config.exceptions import ConfigError
 from tengri.parameters.priors import Uniform
 from tengri.protocols.component import SEDComponentConfig, SEDComponentState, declared_prior
 from tengri.utils.physics_constants import C_AA
@@ -265,9 +266,9 @@ class SKIRTORTorusState(SEDComponentState):
     ----------
     name : str
         Component identifier.
-    skirtor_fn : callable or None
-        Compiled interpolation function from create_skirtor_from_grid,
-        or None if templates are not available.
+    skirtor_fn : callable
+        Compiled interpolation function from create_skirtor_from_grid
+        (``load`` raises ``ConfigError``, not None, when the grid is missing).
     """
 
     name: str = "skirtor"
@@ -388,7 +389,8 @@ class SKIRTORTorus(SEDModelComponent):
 
     **Requires template grid**: The SKIRTOR template library (~1 GB) must be
     downloaded separately and pointed to via ``grid_path`` in config. The
-    predict method gracefully returns zero emission if templates are unavailable.
+    ``load`` raises when ``grid_path`` is unset or unreadable; the torus never emits zero
+    silently (#1738). Remove the component to run without a torus.
 
     **Polar dust**: the observed disc is attenuated on Type 1 sightlines (cos_inc ≥
     cos(90° - oa)) via the smooth sigmoid from polar_dust.py. The re-emitted power does not
@@ -546,14 +548,14 @@ class SKIRTORTorus(SEDModelComponent):
 
         Returns
         -------
-        callable or None
+        callable
             Interpolation function from create_skirtor_components_from_grid
-            (returns SKIRTORComponents), or None if ``grid_path`` is not set --
-            i.e. no torus library was requested, so the component contributes
-            zero emission by design.
+            (returns SKIRTORComponents).
 
         Raises
         ------
+        ConfigError
+            If ``grid_path`` is not set: remove the torus component to run without a torus.
         FileNotFoundError
             If ``grid_path`` is set but the grid cannot be loaded. A named grid
             that fails to load is a user error, not a reason to fall back to
@@ -563,7 +565,10 @@ class SKIRTORTorus(SEDModelComponent):
         from tengri.components.agn.skirtor import create_skirtor_components_from_grid
 
         if not self.config.grid_path:
-            return None
+            raise ConfigError(
+                "SKIRTOR torus: no template grid. Set grid_path, or remove the torus "
+                "component to run without a torus (#1738)."
+            )
 
         try:
             return create_skirtor_components_from_grid(self.config.grid_path)
@@ -651,23 +656,13 @@ class SKIRTORTorus(SEDModelComponent):
         )
         from tengri.utils.scale import representable_denominator
 
-        # If templates are not loaded, return zero emission
+        # No template data: precompute() has not run (or found no grid). Emitting zero here would
+        # be a torus that silently contributes nothing (#1738).
         if not hasattr(self, "data") or self.data is None:
-            absent = jnp.array(-jnp.inf)
-            zero_dict = {
-                "log_L_agn_disc": absent,
-                "log_L_agn_disc_los": absent,
-                "log_L_agn_disc_unemitted": absent,
-                "log_L_agn_disc_unemitted_los": absent,
-                "log_L_agn_torus": absent,
-                "log_L_agn_torus_los": absent,
-                "log_L_agn_polar_dust": absent,
-                "log_L_agn_polar_dust_los": absent,
-                "L_2500_30deg": jnp.array(0.0),
-                "L_6um": jnp.array(0.0),
-                "L_12um": jnp.array(0.0),
-            }
-            return sed_in, with_lsun_siblings(zero_dict)
+            raise ConfigError(
+                "SKIRTOR torus: no template data. Call precompute() first (SEDModel does this "
+                "at build) with a config whose grid_path names a readable template grid."
+            )
 
         skirtor_fn = self.data
 
@@ -732,7 +727,7 @@ class SKIRTORTorus(SEDModelComponent):
         def _bolometric_tilted(raw, wave_eval, mask=1.0):
             """Closed-form integral of ``raw * retilt * mask``, part by part."""
             return sum(
-                native_bolometric_nu(raw * part * mask, wave_eval, floor=0.0)
+                skirtor_bolometric_nu(raw * part * mask, wave_eval, floor=0.0)
                 for part in _retilt_parts(wave_eval)
             )
 
@@ -768,7 +763,7 @@ class SKIRTORTorus(SEDModelComponent):
             # The two integrals are unfloored: a disc of exactly zero power then renormalizes by
             # 0, not by a floor that float32 flushes to 0 (0/0).
             tilted_support = _bolometric_tilted(raw_pub, wave_pub, support_pub)
-            disc_renorm = native_bolometric_nu(raw_pub * support_pub, wave_pub, floor=0.0) / (
+            disc_renorm = skirtor_bolometric_nu(raw_pub * support_pub, wave_pub, floor=0.0) / (
                 jnp.where(tilted_support > 0.0, tilted_support, 1.0)
             )
             return raw_pub, comp_pub.dust, disc_renorm
@@ -784,8 +779,8 @@ class SKIRTORTorus(SEDModelComponent):
             return jnp.stack(
                 [
                     disc_renorm * _bolometric_tilted(raw_pub, wave_pub),
-                    native_bolometric_nu(dust_pub, wave_pub, floor=0.0),
-                    native_bolometric_nu(raw_pub * (1.0 - support_pub), wave_pub, floor=0.0),
+                    skirtor_bolometric_nu(dust_pub, wave_pub, floor=0.0),
+                    skirtor_bolometric_nu(raw_pub * (1.0 - support_pub), wave_pub, floor=0.0),
                 ]
             )
 

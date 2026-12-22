@@ -511,9 +511,9 @@ def agn_active_param_set(structural_kwargs: dict) -> frozenset[str]:
     frozenset of str
         Parameter names a group-level wildcard should free. Empty if no AGN
         model is active. Falls back to the full superset
-        (:data:`ALL_AGN_PARAMS`) for any model/block missing from the tables
-        (grid-gated blocks), so the wildcard over-frees rather than silently
-        excluding a consumed parameter.
+        (:data:`ALL_AGN_PARAMS`) for unknown models and unmapped blocks
+        (grid-gated blocks); recognized monolithic models use their declared
+        forward parameters.
 
     Notes
     -----
@@ -526,7 +526,8 @@ def agn_active_param_set(structural_kwargs: dict) -> frozenset[str]:
     if model != "composable":
         consumed = AGN_MODEL_CONSUMES.get(model)
         if consumed is None:
-            return ALL_AGN_PARAMS  # unknown monolithic model: safe over-free
+            declared = monolithic_agn_declared_params(model)
+            return declared if declared else ALL_AGN_PARAMS
         return AGN_SHARED_PARAMS | consumed
 
     active: set[str] = set(AGN_SHARED_PARAMS)

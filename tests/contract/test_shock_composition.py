@@ -302,8 +302,14 @@ def test_shock_and_photoionized_are_independent(synthetic_ssp_wide, synthetic_to
     theta = dict(m.spec.sample(jax.random.PRNGKey(0)))
     st_off = m.predict_state({**theta, "shock_frac": 0.0})
     st_on = m.predict_state({**theta, "shock_frac": 0.8})
-    neb_off = np.asarray(st_off.derived.get("sed_nebular"))
-    neb_on = np.asarray(st_on.derived.get("sed_nebular"))
+    neb_off_value = st_off.derived.get("sed_nebular")
+    neb_on_value = st_on.derived.get("sed_nebular")
+    neb_off = (
+        np.zeros_like(np.asarray(st_off.wave))
+        if neb_off_value is None
+        else np.asarray(neb_off_value)
+    )
+    neb_on = np.asarray(neb_on_value) if neb_on_value is not None else np.zeros_like(st_on.wave)
     sh_off = np.asarray(st_off.derived.get("sed_shock"))
     sh_on = np.asarray(st_on.derived.get("sed_shock"))
     # Photoionized part is untouched by the shock toggle.

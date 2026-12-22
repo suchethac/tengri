@@ -120,6 +120,11 @@ ALLOWLIST: dict[str, str] = {
         "traced targets -> matched in JAX like concrete ones; a target with no match is "
         "-inf (zero flux) instead of the host-side ValueError (#3997)"
     ),
+    "forward/prediction.py::_refuse_line_overflow": (
+        "traced luminosities -> no refusal, since the check needs concrete values; a float32 "
+        "overflow comes back as inf, never as a finite wrong number (#4262, pinned by "
+        "test_jit_over_get_returns_inf_instead_of_raising)"
+    ),
     "forward/properties.py::pdr_lines_in": (
         "traced wavelengths -> no names, so no PDRLineWarning; the build-time call on the "
         "Observation's concrete lines covers fits (#3995)"
