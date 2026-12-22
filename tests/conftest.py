@@ -703,6 +703,27 @@ def pytest_runtest_setup(item):
     _LAST_MODULE = module
 
 
+class _SharedFixturesInFloat64:
+    """Build every shared fixture in float64, whatever precision the requesting test is in.
+
+    A fixture wider than function scope is built once, by the first test that asks for it. When
+    that request came from inside ``jax.enable_x64(False)``, the arrays were float32 for every
+    later test on the worker (#4286). A fixture that needs float32 sets it in its own body.
+
+    A registered plugin, not a conftest-level hook: pytest calls the hook for a session fixture
+    through the session node, which leaves out the hooks of conftests below the root directory.
+    """
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_fixture_setup(self, fixturedef, request):
+        # Entered only when x64 is off: the context is part of JAX's compilation-cache key,
+        # so entering it always would recompile what fixtures and tests share.
+        if fixturedef.scope == "function" or jax.config.jax_enable_x64:
+            return (yield)
+        with jax.enable_x64(True):
+            return (yield)
+
+
 @pytest.fixture(autouse=True)
 def _isolate_component_registry():
     """Undo global ``SEDModelComponent`` registrations a test makes.
@@ -741,6 +762,7 @@ def pytest_configure(config):
     docs/internal/advanced/cb19_grid.md for the current status), this hook is
     a no-op.
     """
+    config.pluginmanager.register(_SharedFixturesInFloat64(), "shared-fixtures-in-float64")
     # Keep the suite hermetic: never read or write the user's on-disk
     # z-table cache (~/.cache/tengri_precomp). The cache's own contract
     # tests opt back in with monkeypatch.delenv + a tmp_path cache dir.
