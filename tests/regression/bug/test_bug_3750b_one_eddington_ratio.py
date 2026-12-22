@@ -6,7 +6,7 @@ own luminosity and mass, log10(lambda_Edd) = agn_log_lbol + log10(L_sun) - log10
 Before this fix the Synthesizer NLR/BLR line grids read a second, independent ``agn_log_ledd``
 (declared default -1.0, against a disc-derived -1.5165 at the declared defaults), so one model
 carried two Eddington ratios. Now the line grids read the disc-derived ratio and
-``agn_log_ledd`` is not a parameter of those discs (``ConfigError``). A disc that does not
+``agn_log_ledd`` is not a parameter of those discs (``ParameterError``). A disc that does not
 derive a ratio keeps ``agn_log_ledd`` as a real input.
 
 Issue: #3750 (part b). The Eddington luminosity is computed here from CODATA constants
@@ -28,7 +28,7 @@ from tengri.components.agn.blocks.nlr import (
     _resolve_synthesizer_grid,
     nlr_synthesizer_spectra_block,
 )
-from tengri.config.exceptions import ConfigError, TengriIOError
+from tengri.config.exceptions import ParameterError, TengriIOError
 from tengri.parameters.priors import Uniform
 from tengri.protocols.component import declared_default
 from tengri.utils.physics_constants import C_AA, L_SUN
@@ -279,7 +279,7 @@ def test_mass_gradient_includes_the_path_through_the_derived_ratio(synthetic_ssp
 )
 def test_agn_log_ledd_in_the_disc_group_is_a_config_error(disc, value):
     """Any form of agn_log_ledd in the disc group names the derived ratio and the fix."""
-    with pytest.raises(ConfigError, match=r"disc-derived") as err:
+    with pytest.raises(ParameterError, match=r"disc-derived") as err:
         parse_groups(
             redshift=Fixed(0.1),
             agn={
@@ -295,7 +295,7 @@ def test_agn_log_ledd_in_the_disc_group_is_a_config_error(disc, value):
 @pytest.mark.parametrize("disc", _DERIVING_DISCS)
 def test_agn_log_ledd_on_the_flat_form_is_a_config_error(disc):
     """The expert flat constructor refuses it too."""
-    with pytest.raises(ConfigError, match=r"disc-derived"):
+    with pytest.raises(ParameterError, match=r"disc-derived"):
         Parameters(
             agn_model="composable",
             agn_disc_block=disc,

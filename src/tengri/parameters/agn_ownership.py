@@ -285,7 +285,7 @@ _AGN_CONSUMES_CATEGORY: dict[str, str] = {
 
 
 def refuse_eddington_ratio_override(agn_model: str | None, disc_block: str | None) -> None:
-    """Raise ``ConfigError`` for ``agn_log_ledd`` on a build whose disc derives the ratio.
+    """Raise ``ParameterError`` for ``agn_log_ledd`` on a build whose disc derives the ratio.
 
     One Eddington ratio per model (#3750): the ``kubota_done`` and ``multicolor`` discs derive
     ``log10(L_bol / L_Edd)`` from ``agn_log_lbol`` and ``agn_log_mbh``, and the runner hands
@@ -302,7 +302,7 @@ def refuse_eddington_ratio_override(agn_model: str | None, disc_block: str | Non
 
     Raises
     ------
-    ConfigError
+    ParameterError
         When the disc derives the ratio.
 
     Notes
@@ -310,10 +310,10 @@ def refuse_eddington_ratio_override(agn_model: str | None, disc_block: str | Non
     **JIT-compatible**: no, pure-Python builder-time check.
     """
     from tengri.components.agn.blocks._consumes import EDDINGTON_DERIVING_DISCS
-    from tengri.config.exceptions import ConfigError
+    from tengri.config.exceptions import ParameterError
 
     if agn_model == "composable" and disc_block in EDDINGTON_DERIVING_DISCS:
-        raise ConfigError(
+        raise ParameterError(
             f"agn_log_ledd is not a parameter of the '{disc_block}' disc: the Eddington "
             "ratio is the disc-derived log10(L_bol / L_Edd) = agn_log_lbol + log10(L_sun) "
             "- log10(L_Edd(agn_log_mbh)), and the NLR/BLR line grids read that same ratio "

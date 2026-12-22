@@ -146,9 +146,9 @@ def test_agn_log_ledd_is_refused_when_set_on_composable():
     makes it an error, because the line grids read the disc-derived ratio too.
     """
     from tengri import Fixed, Parameters
-    from tengri.config.exceptions import ConfigError
+    from tengri.config.exceptions import ParameterError
 
-    with pytest.raises(ConfigError, match="disc-derived"):
+    with pytest.raises(ParameterError, match="disc-derived"):
         Parameters(
             agn_model="composable",
             agn_disc_block="multicolor",

@@ -479,7 +479,7 @@ AGN_MODEL_CONSUMES: dict[str, frozenset[str]] = {
 
 #: Disc blocks that DERIVE the Eddington ratio from ``agn_log_lbol`` and ``agn_log_mbh``
 #: (#846, #3750). On these discs ``agn_log_ledd`` is not a parameter: the runner hands every
-#: line block the derived ratio, and setting ``agn_log_ledd`` is a ``ConfigError``.
+#: line block the derived ratio, and setting ``agn_log_ledd`` is a ``ParameterError``.
 EDDINGTON_DERIVING_DISCS: frozenset[str] = frozenset({"multicolor", "kubota_done"})
 
 _BLOCK_SELECTOR_KWARGS: tuple[tuple[str, str], ...] = (
