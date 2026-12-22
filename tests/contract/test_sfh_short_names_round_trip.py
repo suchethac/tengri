@@ -155,6 +155,17 @@ def _sampled_params(sfh_type):
     return tuple(p for p in SFH_REGISTRY[sfh_type].params if p not in _GYR_ALIASES)
 
 
+# The declining_exp latents are valid only in latent mode (#3871); this file tests the
+# OFF grammar, where a user-given latent is refused. Latent mode is covered by
+# tests/contract/test_declining_exp_latent_mode.py and _latent_runtime.py.
+_LATENT_ONLY = frozenset({"sfh_declining_exp_u_w", "sfh_declining_exp_u_age"})
+
+
+def _without_latents(params):
+    """The sampled names minus the latent-only ones, for the OFF grammar."""
+    return tuple(p for p in params if p not in _LATENT_ONLY)
+
+
 def _gyr_alias_cases():
     return [
         (sfh_type, gyr)
@@ -173,7 +184,7 @@ def test_every_short_key_resolves_back_to_its_full_parameter(sfh_type):
     spelling. Provenance records which lookups hit, so an unresolved short
     key shows up as ``registry_default`` rather than ``user_*``.
     """
-    params = _sampled_params(sfh_type)
+    params = _without_latents(_sampled_params(sfh_type))
     group = {"type": _sfh_type_value(sfh_type), "all_params": Fixed(DEFAULT)}
     for full in params:
         group[_extract_short_name(full, {})] = Fixed(DEFAULT)
@@ -234,7 +245,7 @@ def test_builder_factory_kwargs_are_the_keys_the_parser_accepts(sfh_type):
     key" ``ValueError`` one step later.
     """
     factory = getattr(builders.sfh, sfh_type)
-    params = _sampled_params(sfh_type)
+    params = _without_latents(_sampled_params(sfh_type))
     kwargs = {_extract_short_name(full, {}): Fixed(DEFAULT) for full in params}
     group = factory(all_params=Fixed(DEFAULT), **kwargs)
     if sfh_type in _COMPOSE_WITH_DPL:
