@@ -94,6 +94,16 @@ def _nebular_subband_channels(
     Notes
     -----
     **JIT-compatible**: no; build-time numpy precompute.
+
+    The band spec is built with ``lyc_gate=False`` on purpose (#3868). The sub-band
+    chunks are equal-mass partitions of the attenuated band integral, so they already
+    reproduce the whole-band attenuated integral to quadrature noise, including bands
+    straddling ``912*(1+z)`` (measured at z = 3, 5, 7 with a dusty Cue model at
+    ``neb_fesc = 0.3``, and on a synthetic SED stepping at 912 A). Forcing the Lyman
+    edge as an extra chunk boundary moves the flux-weighted chunk wavelengths the dust
+    screen is evaluated at, and degraded the dust-screened sub-band photometry by up to
+    9.6% (z = 5, sdss_g); it also changes the chunk count to K+1, which the split
+    fields do not accept.
     """
     spec = BandSpec(
         filters=([fw for fw, _ in filters], [ft for _, ft in filters]),

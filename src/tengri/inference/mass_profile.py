@@ -107,6 +107,7 @@ from typing import TYPE_CHECKING, Any
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax.scipy.special import logsumexp
 
 from tengri.inference._prediction import assemble_eval_params
@@ -425,8 +426,12 @@ def _linearity_max_deviation(
         )
 
         # Restrict comparison to valid bands (finite and strictly positive).
-        valid = jnp.isfinite(pred_a) & (pred_a > 0.0)
-        if not bool(jnp.any(valid)):
+        # pred_a / pred_b are concrete build-time arrays; use NumPy so the
+        # comparisons do not each compile a one-op XLA program (#3868).
+        pred_a = np.asarray(pred_a)
+        pred_b = np.asarray(pred_b)
+        valid = np.isfinite(pred_a) & (pred_a > 0.0)
+        if not bool(np.any(valid)):
             if first_error is None:
                 first_error = ValueError(
                     f"linearity probe at theta {i}: no valid bands (all predictions zero, "
@@ -435,8 +440,8 @@ def _linearity_max_deviation(
             continue
 
         # Compute the deviation at this theta.
-        ratio = jnp.where(valid, pred_b / pred_a, 10.0)
-        dev = float(jnp.max(jnp.abs(ratio - 10.0)))
+        ratio = np.where(valid, pred_b / pred_a, 10.0)
+        dev = float(np.max(np.abs(ratio - 10.0)))
         if dev > max_dev_overall or worst is None:
             worst = (phys, pred_a, pred_b, valid)
         max_dev_overall = max(max_dev_overall, dev)
@@ -536,18 +541,22 @@ def _classify_nonproportional(
     g = pred_a - m_a * f
     predicted_c = m_c * f + g
 
-    both_valid = valid & jnp.isfinite(pred_c) & (jnp.abs(pred_c) > 0.0)
-    if not bool(jnp.any(both_valid)):
+    # pred_a / pred_b / valid are NumPy (set in the probe above); pred_c is a
+    # concrete build-time array, so keep everything in NumPy here too and avoid
+    # compiling one-op XLA programs (#3868).
+    pred_c = np.asarray(pred_c)
+    both_valid = valid & np.isfinite(pred_c) & (np.abs(pred_c) > 0.0)
+    if not bool(np.any(both_valid)):
         return "nonlinear"
-    rel = jnp.where(both_valid, jnp.abs(predicted_c / pred_c - 1.0), 0.0)
-    worst_rel = float(jnp.max(rel))
+    rel = np.where(both_valid, np.abs(predicted_c / pred_c - 1.0), 0.0)
+    worst_rel = float(np.max(rel))
 
     # The same roundoff-scaled floor the proportionality test uses: an exactly
     # affine model reproduces the third point to arithmetic precision, and a
     # merely-locally-linear one misses it by orders of magnitude (measured on
     # dense_basis, whose two-point affine fit extrapolates 1.5e-1 to 1.3e+1
     # relative).
-    affine_tol = max(_LINEARITY_TOL, 1e4 * float(jnp.finfo(pred_a.dtype).eps))
+    affine_tol = max(_LINEARITY_TOL, 1e4 * float(np.finfo(pred_a.dtype).eps))
     return "affine" if worst_rel < affine_tol else "nonlinear"
 
 
