@@ -35,6 +35,7 @@ from tengri.utils.grid_interp import (
     _clamp_to_hull,
     _library_axis_query,
     _pchip_edge_slope,
+    _pchip_interior_slope,
     interp_nd_pchip,
 )
 
@@ -51,14 +52,15 @@ def _secant(x0, x1, y0, y1):
 
 
 def _interior_tangent(h_prev, h_next, d_left, d_right):
-    """Fritsch-Carlson weighted harmonic tangent; zero at a local extremum."""
+    """Fritsch-Carlson weighted harmonic tangent; zero at a local extremion.
+
+    Now delegates to the shared ``_pchip_interior_slope`` from ``grid_interp``,
+    which handles degenerate intervals (d_left = 0 or d_right = 0) with finite
+    double-where guards so the backward pass stays safe.
+    """
     w1 = 2.0 * h_next + h_prev
     w2 = h_next + 2.0 * h_prev
-    mono = d_left * d_right > 0.0
-    d_left_s = jnp.where(mono, d_left, 1.0)
-    d_right_s = jnp.where(mono, d_right, 1.0)
-    harmonic = _safe_div(w1 + w2, w1 / d_left_s + w2 / d_right_s)
-    return jnp.where(mono, harmonic, 0.0)
+    return _pchip_interior_slope(w1, w2, d_left, d_right)
 
 
 def _populated_bracket(x, populated, xq):

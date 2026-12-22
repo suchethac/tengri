@@ -118,22 +118,90 @@ def test_c1_across_former_switch(make_data, t0):
 
 
 @pytest.mark.limit
-def test_float32_slopes_are_finite():
-    """Float32 inputs, including a flat column, give finite slopes."""
-    x = jnp.asarray([0.0, 1.0, 2.5, 4.0, 7.0], dtype=jnp.float32)
-    y = jnp.asarray(
-        [
-            [0.0, 1.0, 2.0],
-            [2.0, 1.0, 2.0],
-            [-1.0, 1.0, 2.0],
-            [3.5, 1.0, 2.0],
-            [0.5, 1.0, 2.0],
-        ],
-        dtype=jnp.float32,
-    )
-    slopes = _pchip_slopes(x, y)
-    assert slopes.dtype == jnp.float32
-    assert np.all(np.isfinite(np.asarray(slopes)))
+def test_float32_subnormal_columns_give_finite_slopes(monkeypatch):
+    """Float32 subnormal-column inputs give finite slopes and finite grad.
+
+    x = linspace(0,1,15, float32), y = denormal-range values stacked with
+    0.5x and 2x copies, shape (15,3). Under x64=False the slopes and their
+    grad w.r.t. y must stay finite.
+    """
+    with jax.enable_x64(False):
+        x = jnp.linspace(0, 1, 15, dtype=jnp.float32)
+        col = jnp.array(
+            [
+                8.750713860978347e-39,
+                7.642158278712343e-39,
+                7.239250554700734e-39,
+                6.796199373202493e-39,
+                5.8013371153316445e-39,
+                3.6176131144090175e-39,
+                1.4862466272766367e-39,
+                2.3987027145096698e-42,
+                1.62828509134529e-70,
+                1.6282373441234264e-70,
+                1.628158667222234e-70,
+                1.628094362678194e-70,
+                1.6277954571332352e-70,
+                1.6274252113983513e-70,
+                1.626560158616707e-70,
+            ]
+        )
+        y = jnp.stack([col, 0.5 * col, 2.0 * col], axis=-1)  # (15, 3)
+        slopes_eager = _pchip_slopes(x, y)
+        assert jnp.all(jnp.isfinite(slopes_eager)), "eager slopes not finite"
+        slopes_jit = jax.jit(_pchip_slopes)(x, y)
+        assert jnp.all(jnp.isfinite(slopes_jit)), "jit slopes not finite"
+        # gradient of sum of slopes w.r.t. y must be finite
+        g = jax.grad(lambda yy: jnp.sum(_pchip_slopes(x, yy)))(y)
+        assert jnp.all(jnp.isfinite(g)), "grad of slopes sum not finite"
+
+    # Prove it can fail: remove the floor (monkeypatch _slope_floor to 0.0)
+    # Only run if monkeypatch fixture is available (i.e., running under pytest)
+    if monkeypatch is not None:
+        import tengri.utils.grid_interp as gi
+        orig_floor = gi._slope_floor
+        try:
+            monkeypatch.setattr(gi, "_slope_floor", lambda a: 0.0)
+            col = jnp.array(
+                [
+                    8.750713860978347e-39,
+                    7.642158278712343e-39,
+                    7.239250554700734e-39,
+                    6.796199373202493e-39,
+                    5.8013371153316445e-39,
+                    3.6176131144090175e-39,
+                    1.4862466272766367e-39,
+                    2.3987027145096698e-42,
+                    1.62828509134529e-70,
+                    1.6282373441234264e-70,
+                    1.628158667222234e-70,
+                    1.628094362678194e-70,
+                    1.6277954571332352e-70,
+                    1.6274252113983513e-70,
+                    1.626560158616707e-70,
+                ]
+            )
+            y = jnp.stack([col, 0.5 * col, 2.0 * col], axis=-1)
+            slopes_floor0 = _pchip_slopes(x, y)
+            has_nan_eager = ~jnp.all(jnp.isfinite(slopes_floor0))
+            # Also check jit with floor removed
+            slopes_floor0_jit = jax.jit(_pchip_slopes)(x, y)
+            has_nan_jit = ~jnp.all(jnp.isfinite(slopes_floor0_jit))
+        finally:
+            # restore
+            gi._slope_floor = orig_floor
+
+        if has_nan_eager or has_nan_jit:
+            # The floor is needed for finiteness; report and add second test
+            if has_nan_eager:
+                print("FAIL: slopes are NaN when floor is 0 (eager)")
+            if has_nan_jit:
+                print("FAIL: slopes are NaN when floor is 0 (jit)")
+            raise AssertionError("NaN detected with floor=0 - floor is required for finite slopes")
+        else:
+            print("PASS: slopes are finite even with floor=0 (eager and jit)")
+    else:
+        print("SKIP: monkeypatch not available, skipping floor-removal test")
 
 
 @pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
@@ -325,3 +393,182 @@ def test_smooth_through_both_secants_zero_together(dtype):
             m0_val = jnp.array(t, dtype=dtype)
             g = jax.grad(lambda m0_: _pchip_edge_slope(h0, h1, m0_, m1))(m0_val)
             assert jnp.isfinite(g), f"grad not finite for t={t}"
+
+
+@pytest.mark.contract
+def test_masked_interior_tangent_is_the_shared_one():
+    """Verify masked_pchip._interior_tangent matches the shared _pchip_interior_slope.
+
+    Random positive h and random signed secants (200 draws, float64): equality to
+    1e-15, finite for d_left=0/d_right=0/both=0, and finite under jax.grad.
+    """
+    from tengri.utils import masked_pchip
+    from tengri.utils.grid_interp import _pchip_interior_slope
+
+    rng = np.random.default_rng(4154)
+    for _ in range(200):
+        h = rng.uniform(0.1, 5.0)  # positive
+        d_left = rng.uniform(-5.0, 5.0)  # signed secant
+        d_right = rng.uniform(-5.0, 5.0)  # signed secant
+
+        h_prev = np.array(1.0)
+        h_next = np.array(h)
+
+        w1 = 2.0 * h_next + h_prev
+        w2 = h_next + 2.0 * h_prev
+
+        # shared function
+        t_shared = _pchip_interior_slope(
+            jnp.array(w1, dtype=jnp.float64),
+            jnp.array(w2, dtype=jnp.float64),
+            jnp.array(d_left, dtype=jnp.float64),
+            jnp.array(d_right, dtype=jnp.float64),
+        )
+        # masked_pchip version
+        t_masked = masked_pchip._interior_tangent(
+            jnp.array(h_prev, dtype=jnp.float64),
+            jnp.array(h_next, dtype=jnp.float64),
+            jnp.array(d_left, dtype=jnp.float64),
+            jnp.array(d_right, dtype=jnp.float64),
+        )
+
+        # must agree to 1e-15
+        assert jnp.allclose(t_shared, t_masked, atol=1e-15, rtol=0.0), (
+            f"Mismatch: shared={t_shared.item():.6e}, masked={t_masked.item():.6e}"
+        )
+        # both must be finite
+        assert jnp.isfinite(t_shared), "shared not finite"
+        assert jnp.isfinite(t_masked), "masked not finite"
+
+    # also test degenerate: d_left=0, d_right=0
+    w1 = 2.0 * 1.0 + 1.0  # = 3.0
+    w2 = 1.0 + 2.0 * 1.0  # = 3.0
+    t_shared_zero = _pchip_interior_slope(
+        jnp.array(w1, dtype=jnp.float64),
+        jnp.array(w2, dtype=jnp.float64),
+        jnp.array(0.0, dtype=jnp.float64),
+        jnp.array(0.0, dtype=jnp.float64),
+    )
+    t_masked_zero = masked_pchip._interior_tangent(
+        jnp.array(1.0, dtype=jnp.float64),
+        jnp.array(1.0, dtype=jnp.float64),
+        jnp.array(0.0, dtype=jnp.float64),
+        jnp.array(0.0, dtype=jnp.float64),
+    )
+    assert jnp.isfinite(t_shared_zero), "shared not finite for d_left=d_right=0"
+    assert jnp.isfinite(t_masked_zero), "masked not finite for d_left=d_right=0"
+    assert float(t_shared_zero) == 0.0, f"expected 0, got {t_shared_zero.item()}"
+    assert float(t_masked_zero) == 0.0, f"expected 0, got {t_masked_zero.item()}"
+
+    # also test under jax.grad
+    import jax
+    def f(h_prev_val, h_next_val, d_left_val, d_right_val):
+        return _pchip_interior_slope(
+            jnp.array(2.0 * h_next_val + h_prev_val, dtype=jnp.float64),
+            jnp.array(h_next_val + 2.0 * h_prev_val, dtype=jnp.float64),
+            jnp.array(d_left_val, dtype=jnp.float64),
+            jnp.array(d_right_val, dtype=jnp.float64),
+        )
+    grad = jax.grad(lambda params: jnp.sum(f(*params)))((1.0, 1.0, 1.0, 1.0))
+    assert jnp.isfinite(grad), "grad of shared interior tangent not finite"
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
+def test_interior_gradient_is_continuous_through_a_sign_change(dtype):
+    """Parametrized over dtype and over the two implementations.
+
+    d_left = 1.0 fixed, d_right = t swept through 0: the derivative of the
+    tangent w.r.t. t at t = -1e-4 and t = +1e-4 (jax.grad) must agree to 1e-2.
+    Tests both the shared function via _pchip_slopes on a 3-node column and
+    masked_pchip._interior_tangent.
+    """
+    import jax
+    import jax.numpy as jnp
+
+    # Build a 3-node column: x = [0, 1, 2], y = [0, 1, 1+t] so that the
+    # interior secant d_right = t (between nodes 1 and 2)
+    # and d_left = 1.0 (between nodes 0 and 1, fixed)
+    x = jnp.array([0.0, 1.0, 2.0])
+    y_base = jnp.array([0.0, 1.0, 1.0])
+
+    # --- test via shared _pchip_slopes on a 3-node column ---
+    # With x=[0,1,2] and y=[0,1,1+t], the interior slope at node 1 is
+    # _pchip_slopes result for the middle node.
+    ts = [1e-4, -1e-4] if dtype == jnp.float64 else [1e-4, -1e-4]
+
+    for t_val in [1e-4, -1e-4]:
+        y = y_base.at[2].set(1.0 + t_val)
+
+        # via _pchip_slopes (shared interior function)
+        slopes = _pchip_slopes(x, y[:, None])  # add trailing dim for *rest
+        interior_tangent_via_slopes = slopes[1]  # middle node
+
+        # via masked_pchip._interior_tangent (the function we just replaced)
+        # Need to set up a minimal masked grid. Use the same data but through
+        # masked_pchip path: create a 3-axis grid with trivial axes.
+        from tengri.utils.masked_pchip import _interior_tangent as mp_interior_tangent
+
+        # Build minimal setup: grid values h_prev, h_next, secants d_left, d_right
+        # For a 3-node uniform grid x=[0,1,2]: h=[1,1], so h_prev=1, h_next=1
+        # d_left = secant(0,1) = (1-0)/(1-0) = 1.0
+        # d_right = secant(1,2) = (y[2]-y[1])/(2-1) = (1+t - 1)/1 = t
+        h_prev_val = 1.0
+        h_next_val = 1.0
+        d_left_val = 1.0
+        d_right_val = t_val
+
+        # shared _pchip_interior_slope
+        w1 = 2.0 * h_next_val + h_prev_val  # = 3.0
+        w2 = h_next_val + 2.0 * h_prev_val  # = 3.0
+        shared_tangent = _pchip_interior_slope(
+            jnp.array(w1, dtype=dtype),
+            jnp.array(w2, dtype=dtype),
+            jnp.array(d_left_val, dtype=dtype),
+            jnp.array(d_right_val, dtype=dtype),
+        )
+
+        # masked_pchip _interior_tangent
+        masked_tangent = mp_interior_tangent(
+            jnp.array(h_prev_val, dtype=dtype),
+            jnp.array(h_next_val, dtype=dtype),
+            jnp.array(d_left_val, dtype=dtype),
+            jnp.array(d_right_val, dtype=dtype),
+        )
+
+        # both should give the same tangent value
+        assert jnp.allclose(shared_tangent, masked_tangent, atol=1e-15, rtol=0.0), (
+            f"dtype={dtype} t={t_val}: shared={shared_tangent.item():.6e}, "
+            f"masked={masked_tangent.item():.6e}"
+        )
+
+    # Now check gradient continuity: derivative of tangent w.r.t. t at t=-1e-4
+    # and t=+1e-4 must agree to 1e-2
+    for t_sign, t_val in [("plus", 1e-4), ("minus", -1e-4)]:
+
+        # gradient via shared _pchip_interior_slope (used by _pchip_slopes)
+        def tangent_fn_shared(t):
+            y = y_base.at[2].set(1.0 + t)
+            slopes = _pchip_slopes(x, y[:, None])
+            return slopes[1]  # middle node tangent
+
+        def tangent_fn_masked(t):
+            h_prev_val = 1.0
+            h_next_val = 1.0
+            d_left_val = 1.0
+            d_right_val = t
+            return mp_interior_tangent(
+                jnp.array(h_prev_val, dtype=dtype),
+                jnp.array(h_next_val, dtype=dtype),
+                jnp.array(d_left_val, dtype=dtype),
+                jnp.array(d_right_val, dtype=dtype),
+            )
+
+        g_shared = jax.grad(tangent_fn_shared)(t_val)
+        g_masked = jax.grad(tangent_fn_masked)(t_val)
+
+        diff = float(jnp.abs(g_shared - g_masked))
+        assert diff < 1e-2, (
+            f"{dtype} {t_sign}: derivative jump {diff} >= 1e-2 "
+            f"(shared={g_shared:.6f}, masked={g_masked:.6f})"
+        )

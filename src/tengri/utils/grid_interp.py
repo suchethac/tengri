@@ -1606,6 +1606,45 @@ def _smoothstep(u: jnp.ndarray) -> jnp.ndarray:
     return c * c * (3.0 - 2.0 * c)
 
 
+def _pchip_interior_slope(
+    w1: jnp.ndarray, w2: jnp.ndarray, d_left: jnp.ndarray, d_right: jnp.ndarray
+) -> jnp.ndarray:
+    """Shared interior-tangent implementation: smoothed Fritsch-Carlson interior tangent.
+
+    Parameters
+    ----------
+    w1, w2 : jnp.ndarray
+        Already-broadcast weights (2*h_next+h_prev and h_next+2*h_prev).
+    d_left, d_right : jnp.ndarray
+        Secants from the node to its left and right neighbors.
+
+    Returns
+    -------
+    jnp.ndarray
+        Interior tangent, zero where secants change sign or are degenerate.
+    """
+    # Monotonicity: both secants share the same sign (or both are effectively zero).
+    mono = ((d_left > 0.0) & (d_right > 0.0)) | ((d_left < 0.0) & (d_right < 0.0))
+    # Secants below the per-dtype floor are treated as flat to the gate.
+    mono = mono & (jnp.minimum(jnp.abs(d_left), jnp.abs(d_right)) > _slope_floor(d_left))
+    # Safe denominators: where monotonicity fails, replace secants with 1.0
+    # so w1/d_left_safe + w2/d_right_safe = w1 + w2 > 0 and the reverse pass
+    # stays finite (no 0*inf = NaN).
+    d_left_safe = jnp.where(mono, d_left, 1.0)
+    d_right_safe = jnp.where(mono, d_right, 1.0)
+    # Weighted harmonic mean of the bracketing secants.
+    harmonic = (w1 + w2) / (w1 / d_left_safe + w2 / d_right_safe)
+    # Gate on the dimensionless ratio small / big over the interior gate width.
+    big = jnp.maximum(jnp.abs(d_left), jnp.abs(d_right))
+    small = jnp.minimum(jnp.abs(d_left), jnp.abs(d_right))
+    r = jnp.where(mono, small / jnp.where(big > _slope_floor(big), big, 1.0), 0.0)
+    r = jnp.where(jnp.isfinite(r), r, 0.0)
+    interior = jnp.where(
+        mono, harmonic * _smoothstep(r / _PCHIP_GATE_WIDTH_INTERIOR), 0.0
+    )
+    return interior
+
+
 def _pchip_edge_slope(
     h0: jnp.ndarray, h1: jnp.ndarray, m0: jnp.ndarray, m1: jnp.ndarray, *, fence: bool = False
 ) -> jnp.ndarray:
@@ -1687,30 +1726,7 @@ def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray, *, fence: bool = False) -> jnp
     w1 = _bcast_axis0(2.0 * h_next + h_prev, y.ndim)
     w2 = _bcast_axis0(h_next + 2.0 * h_prev, y.ndim)
 
-    # Weighted harmonic mean of the bracketing secants, used only where the two
-    # secants share a sign (monotonic). Gate the division INPUTS on that SAME
-    # condition (double-where), not merely on d==0: for non-monotonic data the
-    # secants have opposite signs, so w1/d_left + w2/d_right can pass through 0,
-    # sending harmonic->inf. The outer where() discards that value, but its VJP
-    # then forms 0*inf = NaN (poisoning the gradient of any param the grid
-    # values depend on: e.g. the SKIRTOR dust-template pchip in
-    # skirtor_disc_dust_ratio, #892). Replacing d_left/d_right with 1.0 wherever
-    # the harmonic is unused keeps the denominator = w1+w2 > 0, so the reverse
-    # pass stays finite. Forward is unchanged: interior is 0 in exactly the same
-    # places (the secants have opposite signs or one is zero).
-    mono = ((d_left > 0.0) & (d_right > 0.0)) | ((d_left < 0.0) & (d_right < 0.0))
-    # Secants this close to the denormal range are flat to the gate (see _slope_floor).
-    mono = mono & (jnp.minimum(jnp.abs(d_left), jnp.abs(d_right)) > _slope_floor(d_left))
-    d_left_safe = jnp.where(mono, d_left, 1.0)
-    d_right_safe = jnp.where(mono, d_right, 1.0)
-    harmonic = (w1 + w2) / (w1 / d_left_safe + w2 / d_right_safe)
-    big = jnp.maximum(jnp.abs(d_left), jnp.abs(d_right))
-    small = jnp.minimum(jnp.abs(d_left), jnp.abs(d_right))
-    r = jnp.where(mono, small / jnp.where(big > _slope_floor(big), big, 1.0), 0.0)
-    r = jnp.where(jnp.isfinite(r), r, 0.0)
-    interior = jnp.where(
-        mono, harmonic * _smoothstep(r / _PCHIP_GATE_WIDTH_INTERIOR), 0.0
-    )  # (n-2, *rest)
+    interior = _pchip_interior_slope(w1, w2, d_left, d_right)  # (n-2, *rest)
 
     first = _pchip_edge_slope(h[0], h[1], delta[0], delta[1], fence=fence)
     last = _pchip_edge_slope(h[-1], h[-2], delta[-1], delta[-2], fence=fence)
