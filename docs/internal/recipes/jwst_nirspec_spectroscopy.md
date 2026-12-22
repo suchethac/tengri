@@ -4,7 +4,7 @@ You have a JWST NIRSpec x1d extracted spectrum and want to fit the stellar mass
 and star formation history. Extract the 1D spectrum using the specutils bridge,
 then build an Observation manually.
 
-For a photometric equivalent using the Galaxy facade, see [SDSS photometry](sdss_photometry_oneliner.md).
+For a photometric equivalent, see [SDSS photometry](sdss_photometry_oneliner.md).
 
 ## Extract spectrum from FITS
 

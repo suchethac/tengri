@@ -4,8 +4,9 @@
 This module provides preset Parameter + SEDModelConfig tuples for typical galaxy
 populations, avoiding the 10-line setup ritual. Each preset is a callable that
 returns a fully-configured (Parameters, SEDModelConfig) pair ready for forward
-modeling or inference. It is the surface consumed by :class:`tengri.Galaxy`
-(``Galaxy.from_arrays(preset=...)``) via :func:`resolve_preset`.
+modeling or inference. It is the legacy expert surface resolved via
+:func:`resolve_preset`; the ``tengri.Galaxy`` facade that consumed it
+(``Galaxy.from_arrays(preset=...)``) was removed (#3547 D2).
 
 For new code prefer the nested-dict grammar recipes in :mod:`tengri.recipes`
 (``SEDModel.build(**recipes.high_z())``): the ``high_z`` and ``photoz``

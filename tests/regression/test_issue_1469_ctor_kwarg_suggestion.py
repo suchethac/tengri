@@ -27,6 +27,7 @@ import inspect
 
 import pytest
 
+from tengri import ForwardModel
 from tengri.inference._backend_registry import check_unknown_kwargs, lookup_backend
 from tengri.inference.fitter import _FIT_SURFACE_POSITIONAL, Fitter
 
@@ -121,6 +122,8 @@ def test_end_to_end_through_the_fit_surface(synthetic_ssp_wide, synthetic_tophat
     noise = np.abs(flux) * 0.05 + 1e-30
 
     with pytest.raises(TypeError) as excinfo:
-        model.fit(data=flux, noise=noise, method="map", n_steps=2, calibration_marginalze=True)
+        ForwardModel.build(sed=model).fit(
+            data=flux, noise=noise, method="map", n_steps=2, calibration_marginalze=True
+        )
 
     assert "calibration_marginalize" in str(excinfo.value), str(excinfo.value)

@@ -171,19 +171,3 @@ class TestJointDataRecordFits:
             "reversing the channel order left the objective unchanged -- the "
             "equivalence test above cannot detect a mis-ordered concatenation"
         )
-
-    def test_sugar_agrees_with_the_canonical_surface(self, joint_model_and_mock):
-        """``sed.fit`` forwards joint records to ``ForwardModel.fit`` unchanged."""
-        sed, flux_p, err_p, flux_s, err_s = joint_model_and_mock
-        record = Data(photometry=(flux_p, err_p), spectrum=(flux_s, err_s))
-
-        via_sugar = _map(sed, record)
-        via_canonical = _map(ForwardModel.build(sed=sed), record)
-
-        for name, value in via_sugar.params.items():
-            np.testing.assert_allclose(
-                np.asarray(value),
-                np.asarray(via_canonical.params[name]),
-                rtol=1e-10,
-                err_msg=f"sed.fit and ForwardModel.fit disagree on '{name}'",
-            )

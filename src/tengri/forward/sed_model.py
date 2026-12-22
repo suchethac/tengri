@@ -110,7 +110,6 @@ from tengri.forward.sed_model_types import (
     PriorPredictive,
 )
 from tengri.forward.ssp_guard import check_ssp_flux_not_splat
-from tengri.inference._backend_registry import DEFAULT_METHOD
 from tengri.observation.line_aliasing import point_resampling_alias_warning
 from tengri.observation.photometry import (
     FILTER_COVERAGE_TOLERANCE,
@@ -14959,95 +14958,20 @@ class SEDModel(_ModelRuntime):
 
         return _fn(self, n=n, seed=seed, chunk_size=chunk_size)
 
-    def fit(
-        self,
-        data=None,
-        noise=None,
-        method: str = DEFAULT_METHOD,
-        data_type: str | None = None,
-        *,
-        photometry: tuple | None = None,
-        spectrum: tuple | None = None,
-        init: str | None = None,
-        **kwargs,
-    ):
-        """Fit observed data with a convenient one-liner.
+    def fit(self, *args, **kwargs):
+        """Removed: use :meth:`tengri.ForwardModel.fit` (#3547 D2). Always raises ``ConfigError``.
 
-        A Bagpipes-style sugar over :class:`ForwardModel.fit`; equivalent to::
-
-            forward = ForwardModel.build(sed=self, observation=...)
-            result = forward.fit(data, noise, method=method, ...)
-
-        For full control, a custom likelihood, per-fit parameter overrides,
-        iterative refinement, or anything with a non-trivial output shape,
-        build the :class:`ForwardModel` yourself and call
-        :meth:`ForwardModel.fit`, the canonical inference surface. For many
-        independent galaxies, use :class:`~tengri.Catalog`.
-
-        Parameters
-        ----------
-        data : array, optional
-            Observed flux array (photometry or spectroscopy). For joint fitting,
-            leave as ``None`` and use ``photometry=`` / ``spectrum=`` instead.
-        noise : array, optional
-            1-sigma uncertainties matching ``data``.
-        method : str
-            Inference method. Default ``"mcmc_nuts"`` (four NUTS chains).
-            Any canonical name accepted by ``Fitter.run()`` works here:
-            ``"vi"``, ``"vi_linear"``, ``"mcmc"``, ``"mcmc_raytrace"``,
-            ``"mcmc_nuts"``, ``"map"``, ``"laplace"``, ``"auto"``, etc.
-        data_type : str or None
-            ``"photometry"``, ``"spectroscopy"``, or ``"joint"``.
-            When ``None`` (default), inferred from the model's ``observation``
-            or from whether ``photometry=`` / ``spectrum=`` kwargs are used.
-        photometry : tuple of (flux, noise), optional
-            Photometric data for joint fitting. Pass alongside ``spectrum=``.
-        spectrum : tuple of (flux, noise), optional
-            Spectroscopic data for joint fitting. Pass alongside ``photometry=``.
-        init : str or None
-            Initialization strategy. ``"map"`` runs MAP optimization first, then
-            uses the result to warm-start the requested method. ``None`` (default)
-            uses the method's own default initialization.
-        **kwargs
-            Forwarded to the inference method (e.g. ``n_warmup``,
-            ``n_samples`` for MCMC).
-
-        Returns
-        -------
-        Posterior
-            Inference results. ``.refine()`` continues or refines the fit.
-
-        Notes
-        -----
-        Sugar over :meth:`ForwardModel.fit`, which stays the canonical
-        inference surface. The engine underneath is an internal detail: all
-        of its expensive caches are model-keyed, so it holds no state a
-        fresh instance lacks and there is never a reason to reach for it
-        directly.
-
-        Examples
-        --------
-        >>> result = model.fit(flux_obs, noise)
-        >>> result = model.fit(flux_obs, noise, method="mcmc")
-        >>> result = model.fit(photometry=(flux_p, noise_p), spectrum=(flux_s, noise_s))
-        >>> result = model.fit(flux_obs, noise, init="map")
-        >>> result = model.fit(flux_obs, noise).refine("mcmc_raytrace")
+        There is one way to fit. ``ForwardModel.build(sed=model, observation=obs).fit(data, noise,
+        method=...)`` takes every option this sugar did (``photometry=``, ``spectrum=``,
+        ``init="map"``, ``data_type=``, a ``Data`` record) and returns the same ``Posterior``.
         """
-        from tengri.forward.forward_model import ForwardModel
+        from tengri.config.exceptions import ConfigError
 
-        # One implementation: sugar for ``ForwardModel.build(sed=self).fit(...)``.
-        result = ForwardModel.build(sed=self).fit(
-            data,
-            noise,
-            method=method,
-            data_type=data_type,
-            photometry=photometry,
-            spectrum=spectrum,
-            init=init,
-            **kwargs,
+        raise ConfigError(
+            "SEDModel.fit() was removed (#3547 D2): there is one way to fit. Use\n"
+            "    forward = tengri.ForwardModel.build(sed=model, observation=obs)\n"
+            "    result = forward.fit(flux, noise, method='map')   # a Posterior"
         )
-        self.fitter_ = result._fitter
-        return result
 
     def fit_batch(
         self,
@@ -15301,7 +15225,7 @@ class SEDModel(_ModelRuntime):
 
         Examples
         --------
-        >>> result = model.fit(flux, noise)
+        >>> result = ForwardModel.build(sed=model).fit(flux, noise)
         >>> ax = model.plot_sfh_posterior(result)
         >>> ax.set_yscale("log")
         """
@@ -15413,17 +15337,17 @@ class SEDModel(_ModelRuntime):
         Returns
         -------
         str
-            Canonical method name for ``Fitter.run()`` or ``model.fit()``.
+            Canonical method name for ``Fitter.run()`` or ``ForwardModel.fit()``.
 
         Notes
         -----
         Based on model dimensionality, complexity, and available precomputation.
-        Use as input to ``model.fit(method=model.recommend_method())``.
+        Use as input to ``ForwardModel.build(sed=model).fit(method=model.recommend_method())``.
 
         Examples
         --------
         >>> method = model.recommend_method()
-        >>> result = model.fit(flux, noise, method=method)
+        >>> result = ForwardModel.build(sed=model).fit(flux, noise, method=method)
         """
         method, _ = self._method_recommendation()
         return method
