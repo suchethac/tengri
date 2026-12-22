@@ -33,8 +33,8 @@ pytestmark = pytest.mark.regression_bug
 #: The four tabled stems (dust_slope, dust_bump_strength, dust_delta, dust_Rv).
 TABLED_STEMS = ("dust_slope", "dust_bump_strength", "dust_delta", "dust_Rv")
 
-#: The seven law-specific names added by #2542 (li08's c1-c4, noll09/salim_sbl18's
-#: bump_x0/bump_gamma, tea's tea_scatter) -- these DO support only shared
+#: The law-specific names added by #2542 (li08's c1-c4, noll09/salim_sbl18's
+#: bump_x0/bump_gamma, tea's tea_slope/tea_bump) -- these DO support only shared
 #: spelling, and must still be forwarded (not the bug this file guards).
 LAW_SPECIFIC_NAMES = (
     "dust_c1",
@@ -43,7 +43,8 @@ LAW_SPECIFIC_NAMES = (
     "dust_c4",
     "dust_bump_x0",
     "dust_bump_gamma",
-    "dust_tea_scatter",
+    "dust_tea_slope",
+    "dust_tea_bump",
 )
 
 

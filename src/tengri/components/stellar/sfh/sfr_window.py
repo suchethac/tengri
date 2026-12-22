@@ -24,17 +24,20 @@ def time_weighted_sfr(
     lbt_grid: jnp.ndarray,
     window_yr: float = 1e7,
 ) -> jnp.ndarray:
-    r"""Time-weighted SFR over the most recent ``window_yr`` years.
+    r"""Mean SFR over the last ``window_yr`` years: the mass formed in the window over its length.
 
     .. math::
 
         \langle\mathrm{SFR}\rangle_{T}
-            = \frac{\sum_i \mathrm{SFR}_i \, \Delta t_i}
-                   {\sum_i \Delta t_i}
-        \quad \text{for } t_{\rm lbt,i} \leq T
+            = \frac{1}{T}\int_0^{T} \mathrm{SFR}(t)\,dt
 
-    where :math:`T` = ``window_yr`` and bin widths :math:`\Delta t_i`
-    are estimated by ``jnp.gradient(lbt_grid)``.
+    with :math:`T` = ``window_yr`` [yr] and SFR(t) [Msun/yr] the linear
+    interpolant of the history, held flat at its first node back to lookback 0
+    (the grid starts at its first node, 1 Myr on the default grid). The window
+    edge is a partial cell. This is the same integral
+    :func:`~tengri.components.stellar.component.support_mass` takes over the
+    whole history, so a constant SFR returns its level and a burst of mass
+    :math:`M` inside the window returns :math:`M / T` (#3228).
 
     Parameters
     ----------
@@ -49,15 +52,13 @@ def time_weighted_sfr(
     Returns
     -------
     scalar ndarray
-        Time-weighted SFR over the window [Msun/yr]. Falls back to
-        ``sfr[0]`` (the most recent grid point) if no bins fall inside
-        the window: e.g. a coarse grid where only the boundary bin
-        qualifies.
+        Mean SFR over the window [Msun/yr]. A window shorter than the first
+        node returns ``sfr[0]``.
 
     Notes
     -----
-    **JIT-compatible**: yes, uses ``jnp.where`` masking on a
-    fixed-shape array (no boolean indexing).
+    **JIT-compatible**: yes, ``jnp.where`` + ``jnp.interp`` on a fixed-shape
+    array (no boolean indexing). Differentiable in ``sfr``.
 
     **Physical interpretation**: 10 Myr is the canonical SFR-tracer
     timescale for radio free-free / synchrotron, X-ray HMXB, and
@@ -75,12 +76,13 @@ def time_weighted_sfr(
        the Milky Way and Nearby Galaxies", ARA&A, 50, 531.
        https://doi.org/10.1146/annurev-astro-081811-125610.
     """
-    bin_widths = jnp.gradient(lbt_grid)
-    in_window = lbt_grid <= window_yr
-    weights = jnp.where(in_window, bin_widths, 0.0)
-    weighted_sum = jnp.sum(sfr * weights)
-    weight_total = jnp.sum(weights)
-    return jnp.where(weight_total > 0.0, weighted_sum / weight_total, sfr[0])
+    sfr = jnp.asarray(sfr)
+    t = jnp.asarray(lbt_grid)
+    inside = t <= window_yr
+    t_c = jnp.where(inside, t, window_yr)
+    s_c = jnp.where(inside, sfr, jnp.interp(window_yr, t, sfr))
+    mass = jnp.trapezoid(s_c, t_c) + s_c[0] * t_c[0]
+    return mass / window_yr
 
 
 __all__ = ["time_weighted_sfr"]

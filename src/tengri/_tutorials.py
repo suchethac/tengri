@@ -202,9 +202,9 @@ _CUSTOM_LIKELIHOOD = _Tutorial(
         # likelihood you want.  These three are built-in:
         from tengri import NoiseModel
 
-        gauss      = NoiseModel.gaussian(noise)                   # default
-        student_t  = NoiseModel.student_t(noise, dof=4.0)         # heavy-tail
-        with_floor = NoiseModel.gaussian(noise, frac_cal=0.05)    # 5% calibration floor
+        gauss      = NoiseModel()                               # default
+        student_t  = NoiseModel(student_t_dof=4.0)                 # heavy-tail
+        with_floor = NoiseModel(calibration_floor=0.05)             # 5% calibration floor
 
         fitter = tengri.Fitter(model, data=fluxes, noise=student_t)
 

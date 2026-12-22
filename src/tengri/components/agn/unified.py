@@ -1666,8 +1666,8 @@ def unified_nlr_blr(
 
         where the return value is L_nu [erg/s/Hz]. Default ``None`` uses the
         built-in analytic template from :func:`~tengri.components.agn.nlr.compute_nlr_sed`.
-        To use the Cue neural-net emulator, pass the result of
-        :func:`make_cue_nlr_fn`.
+        To use the Feltre et al. (2016) photoionization grid, pass
+        :func:`~tengri.components.agn.nlr_cloudy.compute_nlr_sed_feltre`.
     blr_fn : callable or None
         BLR emission backend. Same signature as ``nlr_fn``. Default ``None``
         uses the built-in analytic template from
@@ -1738,11 +1738,11 @@ def unified_nlr_blr(
     .. [3] G. Yang et al. 2020, MNRAS, 491, 740, "X-CIGALE: Fitting AGN/galaxy
            SEDs from X-ray to infrared" (skirtor2016 module),
            https://doi.org/10.1093/mnras/stz3001
-    .. [4] C. Ricci et al. 2017, ApJS, 233, 17, "Swift/BAT and XMM-Newton
-           observations of the hard X-ray selected active galactic nuclei
-           sample" (X-ray AGN sample), https://doi.org/10.3847/1538-4365/aa96ad
-    .. [5] Murphy E.~J. et al. 2011, ApJ, 737, 67, "The Radio Flux and
-           Infrared Properties of the GOODS-North Radio Sources",
+    .. [4] C. Ricci et al. 2017, ApJS, 233, 17, "BAT AGN Spectroscopic Survey. V. X-Ray Properties
+           of the Swift/BAT 70-month AGN Catalog" (X-ray AGN sample),
+           https://doi.org/10.3847/1538-4365/aa96ad
+    .. [5] Murphy E.~J. et al. 2011, ApJ, 737, 67, "Calibrating Extinction-free
+           Star Formation Rate Diagnostics with 33 GHz Free-free Emission in NGC 6946",
            https://doi.org/10.1088/0004-637X/737/2/67
 
     Examples

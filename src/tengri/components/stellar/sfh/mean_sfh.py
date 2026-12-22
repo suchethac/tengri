@@ -64,6 +64,40 @@ _INV_SQRT2 = host_array(1.0 / math.sqrt(2.0))  # 0-d, see #2271
 # ── Shared helpers ────────────────────────────────────────────────
 
 
+def formed_mass(sfr: jnp.ndarray, t_lookback: jnp.ndarray) -> jnp.ndarray:
+    r"""Mass formed by an SFR history on its lookback grid, from lookback 0 [Msun].
+
+    The trapezoid over the grid plus the first cell held flat back to lookback 0.
+    The grid starts at its first node (1 Myr on the default grid), and the mass
+    formed since then is real: without it a 10 Myr constant burst would be
+    normalized to an SFR 11 % high (#3228).
+
+    .. math::
+
+        M = \int_{t_0}^{t_{\rm end}} \mathrm{SFR}\,dt + \mathrm{SFR}(t_0)\,t_0
+
+    with :math:`t_0` the first lookback node [yr] and SFR in [Msun/yr].
+
+    Parameters
+    ----------
+    sfr : array_like, shape (n_age,)
+        SFR on the lookback grid [Msun/yr].
+    t_lookback : array_like, shape (n_age,)
+        Ascending lookback grid [yr].
+
+    Returns
+    -------
+    jnp.ndarray
+        Formed mass [Msun].
+    """
+    sfr = jnp.asarray(sfr)
+    t_lookback = jnp.asarray(t_lookback)
+    # Prepending the (0, sfr[0]) node holds the first cell flat; cheaper to differentiate
+    # than adding sfr[0] * t[0] (quickstart gradient +1.8k FLOPs against +10.5k).
+    t0 = jnp.zeros_like(t_lookback[:1])
+    return jnp.trapezoid(jnp.concatenate([sfr[:1], sfr]), jnp.concatenate([t0, t_lookback]))
+
+
 def _renormalize_to_mass(
     shape: jnp.ndarray, t_lookback: jnp.ndarray, log_total_mass: float
 ) -> jnp.ndarray:
@@ -71,7 +105,7 @@ def _renormalize_to_mass(
 
     Implements the Bagpipes / Prospector convention: every parametric SFH
     returns a dimensionless shape that is rescaled so that
-    ``trapezoid(sfr, t_lookback) = 10**log_total_mass`` exactly.
+    ``formed_mass(sfr, t_lookback) = 10**log_total_mass`` exactly.
 
     Parameters
     ----------
@@ -85,18 +119,19 @@ def _renormalize_to_mass(
     Returns
     -------
     ndarray, shape (n_age,)
-        SFR [Msun/yr] such that ``trapezoid(out, t_lookback) = 10**log_total_mass``.
+        SFR [Msun/yr] such that ``formed_mass(out, t_lookback) = 10**log_total_mass``.
 
     Notes
     -----
     **JIT-compatible**: yes, uses ``jnp.trapezoid`` and elementwise ops.
 
-    The mass integral uses :func:`jax.numpy.trapezoid` over ``t_lookback`` so
-    the rescaling is exact at the resolution of the input grid. A 1e-30 floor
+    The mass integral is :func:`formed_mass` (the trapezoid plus the first
+    cell back to lookback 0, #3228), so the rescaling is exact at the
+    resolution of the input grid. A 1e-30 floor
     on ``mass_norm`` prevents division-by-zero for degenerate (all-zero)
     shapes without changing the answer when the shape is non-trivial.
     """
-    mass_norm = jnp.trapezoid(shape, t_lookback)
+    mass_norm = formed_mass(shape, t_lookback)
     return (
         shape * (10.0**log_total_mass) / jnp.maximum(mass_norm, representable_denominator(1e-30))
     )
@@ -260,7 +295,7 @@ def truncated_skewnormal(
         Lookback time [yr].
     log_total_mass : float
         log10 of total stellar mass formed [Msun]. The shape is rescaled so
-        that ``trapezoid(sfr, t_lookback) = 10**log_total_mass`` exactly.
+        that ``formed_mass(sfr, t_lookback) = 10**log_total_mass`` exactly.
     peak_lbt : float
         Peak lookback time [yr].
     width : float
@@ -329,6 +364,11 @@ def truncated_skewnormal(
        MNRAS, 495, 905 (2020). arXiv:2002.06980.
        https://doi.org/10.1093/mnras/staa1116
 
+    Fitted to photometry alone at the default settings this family's shape is weakly
+    constrained (R-hat above 1.01 and/or divergences above 1% in the default-budget
+    sweep, #3871); the build warns (``SFHWeaklyConstrainedWarning``). This was
+    not tested with a spectrum.
+
     Examples
     --------
     >>> import jax.numpy as jnp
@@ -372,7 +412,7 @@ def skewnormal(
         Lookback time [yr].
     log_total_mass : float
         log10 of total stellar mass formed [Msun]. The shape is rescaled so
-        that ``trapezoid(sfr, t_lookback) = 10**log_total_mass`` exactly.
+        that ``formed_mass(sfr, t_lookback) = 10**log_total_mass`` exactly.
     peak_lbt : float
         Peak lookback time [yr].
     width : float
@@ -422,7 +462,7 @@ def gaussian(
         Lookback time [yr].
     log_total_mass : float
         log10 of total stellar mass formed [Msun]. The shape is rescaled so
-        that ``trapezoid(sfr, t_lookback) = 10**log_total_mass`` exactly.
+        that ``formed_mass(sfr, t_lookback) = 10**log_total_mass`` exactly.
     peak_lbt : float
         Peak lookback time [yr].
     width : float
@@ -492,7 +532,7 @@ def lognormal(
         Lookback time [yr].
     log_total_mass : float
         log10 of total stellar mass formed [Msun]. The shape is rescaled so
-        that ``trapezoid(sfr, t_lookback) = 10**log_total_mass`` exactly.
+        that ``formed_mass(sfr, t_lookback) = 10**log_total_mass`` exactly.
     peak : float
         Peak location (mode) in cosmic time since formation [yr].
     width : float
@@ -514,6 +554,11 @@ def lognormal(
 
     **Gradient-safe**: yes, the 1/T factor is computed using safe division
     to avoid NaN leakage in gradients when T ≤ 0.
+
+    Fitted to photometry alone at the default settings this family's shape is weakly
+    constrained (R-hat above 1.01 and/or divergences above 1% in the default-budget
+    sweep, #3871); the build warns (``SFHWeaklyConstrainedWarning``). This was
+    not tested with a spectrum.
 
     References
     ----------
@@ -677,9 +722,9 @@ def double_powerlaw(
        quiescent galaxies with BAGPIPES: evidence for multiple quenching mechanisms,"
        MNRAS, 480, 4379 (2018). arXiv:1712.04452.
        https://doi.org/10.1093/mnras/sty2169
-    .. [2] P. S. Behroozi, R. H. Wechsler, C. Conroy, "The Average Star Formation
-       Histories of Galaxies in Dark Matter Halos from z=0-8," ApJ, 770, 57 (2013).
-       arXiv:1207.6105. https://doi.org/10.1088/0004-637X/770/1/57
+    .. [2] P. S. Behroozi, R. H. Wechsler, C. Conroy, "The Average Star Formation Histories of
+       Galaxies in Dark Matter Halos from z = 0-8," ApJ, 770, 57 (2013). arXiv:1207.6105.
+       https://doi.org/10.1088/0004-637X/770/1/57
 
     Examples
     --------
@@ -749,7 +794,7 @@ def dpl(
         SFR is zero before formation (``t_lookback > age``).
     log_total_mass : float
         log10 of total stellar mass formed [Msun]. The shape is rescaled
-        so that ``trapezoid(sfr, t_lookback) = 10**log_total_mass``.
+        so that ``formed_mass(sfr, t_lookback) = 10**log_total_mass``.
 
     Returns
     -------
@@ -831,7 +876,7 @@ def dpl_lookback(
         observation.
     log_total_mass : float
         log10 of total stellar mass formed [Msun]. The shape is rescaled so that
-        ``trapezoid(sfr, t_lookback) = 10**log_total_mass``.
+        ``formed_mass(sfr, t_lookback) = 10**log_total_mass``.
 
     Returns
     -------
@@ -1105,7 +1150,7 @@ def sfhdelayed(
     -------
     ndarray, shape (n_age,)
         SFR at each lookback time [Msun/yr]. Mass-conserving:
-        ``trapezoid(out, t_lookback) == 10**log_total_mass`` to
+        ``formed_mass(out, t_lookback) == 10**log_total_mass`` to
         floating-point precision.
 
     Notes
@@ -1135,7 +1180,8 @@ def sfhdelayed(
        Galaxy Emission," A&A 622, A103 (2019).
        https://doi.org/10.1051/0004-6361/201834156
     .. [2] A. C. Carnall et al., "Inferring the star formation histories
-       of massive quiescent galaxies with Bagpipes," MNRAS 480, 4379
+       of massive quiescent galaxies with BAGPIPES: evidence for multiple quenching
+       mechanisms," MNRAS 480, 4379
        (2018). https://doi.org/10.1093/mnras/sty2169
     """
     dt = age - t_lookback  # cosmic time elapsed since galaxy formation
@@ -1681,7 +1727,7 @@ def delayed_bq(
         Lookback time [yr].
     log_total_mass : float
         log10 of total stellar mass formed [Msun]. The shape is rescaled so
-        that ``trapezoid(sfr, t_lookback) = 10**log_total_mass`` exactly.
+        that ``formed_mass(sfr, t_lookback) = 10**log_total_mass`` exactly.
     tau_main_yr : float
         e-folding timescale of main component [yr]. Peak occurs at cosmic
         time T = ``tau_main_yr`` after formation.
@@ -1791,7 +1837,7 @@ def periodic(
         Lookback time [yr].
     log_total_mass : float
         log10 of total stellar mass formed [Msun]. The shape is rescaled so
-        that ``trapezoid(sfr, t_lookback) = 10**log_total_mass`` exactly.
+        that ``formed_mass(sfr, t_lookback) = 10**log_total_mass`` exactly.
     delta_bursts_yr : float
         Elapsed time between the beginning of each burst [yr].
     tau_bursts_yr : float
@@ -1948,7 +1994,7 @@ def sfh2exp(
     -------
     ndarray, shape (n_age,)
         SFR at each lookback time [Msun/yr], non-negative, with
-        ``trapezoid(out, t_lookback) = 10**log_total_mass``.
+        ``formed_mass(out, t_lookback) = 10**log_total_mass``.
 
     Notes
     -----
@@ -2025,8 +2071,8 @@ def sfh2exp(
 
     # Normalize each component to unit mass over the grid, then weight so the
     # burst holds exactly f_burst of the total stellar mass (CIGALE convention).
-    m_main = jnp.trapezoid(main, t_lookback)
-    m_burst = jnp.trapezoid(burst, t_lookback)
+    m_main = formed_mass(main, t_lookback)
+    m_burst = formed_mass(burst, t_lookback)
     main_unit = main / jnp.maximum(jnp.abs(m_main), representable_denominator(1e-300))
     burst_unit = burst / jnp.maximum(jnp.abs(m_burst), representable_denominator(1e-300))
     shape = (1.0 - f_burst) * main_unit + f_burst * burst_unit
@@ -2068,7 +2114,7 @@ def buat08(
         Lookback time [yr].
     log_total_mass : float
         log10 of total stellar mass formed [Msun]. The shape is rescaled so
-        that ``trapezoid(sfr, t_lookback) = 10**log_total_mass`` exactly.
+        that ``formed_mass(sfr, t_lookback) = 10**log_total_mass`` exactly.
     velocity_km_s : float
         Rotational velocity of the galaxy [km/s]. Must be between 40 and 360.
         Will be clipped to this range if necessary.
@@ -2099,7 +2145,7 @@ def buat08(
     .. [1] V. Buat et al., "Star formation history of galaxies from z = 0 to
        z = 0.7. A backward approach to the evolution of star-forming galaxies,"
        A&A, 483, 107 (2008). arXiv:0803.0414.
-       https://doi.org/10.1051/0004-6361:20078829
+       https://doi.org/10.1051/0004-6361:20078263
     .. [2] M. Boquien et al., "CIGALE: a python Code Investigating GALaxy
        Emission," A&A, 622, A103 (2019). arXiv:1811.03094.
        https://doi.org/10.1051/0004-6361/201834156
@@ -2687,9 +2733,9 @@ def splice_current_episode(
        with BEAGLE", doi:10.1093/mnras/stw1756, arXiv:1603.03037.
     """
     w = window_weight(t_lookback, 0.0, timescale_yr)
-    m_smooth = jnp.trapezoid(smooth_sfr, t_lookback)
+    m_smooth = formed_mass(smooth_sfr, t_lookback)
     outside = smooth_sfr * (1.0 - w)
-    norm = jnp.trapezoid(outside, t_lookback)
+    norm = formed_mass(outside, t_lookback)
     scale = m_smooth / norm
     return psi * w + outside * scale
 

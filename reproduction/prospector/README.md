@@ -27,13 +27,17 @@ tengri. Both read the *same* FSPS MIST + MILES Chabrier templates, so a
 
 ## Prerequisites
 
+The stored page was rendered with astro-prospector 1.4.1 and python-fsps 0.4.7.
+
 ```bash
 git clone https://github.com/cconroy20/fsps.git && git -C fsps checkout a431c59
 export SPS_HOME=$PWD/fsps
 FFLAGS="-DMILES=1 -DC3K_LR=0 -DC3K_HR=0 -DMIST=1" \
   pip install --no-binary fsps --no-deps 'fsps==0.4.7'
 codesign --force -s - "$(python -c 'import fsps,glob,os;print(glob.glob(os.path.join(os.path.dirname(fsps.__file__),"_fsps*.so"))[0])')"   # Apple Silicon only
-pip install astro-prospector sedpy jupytext jupyter
+pip install astro-prospector jupytext jupyter
+# The PyPI `sedpy` is a stub without `sedpy.observate`; install it from GitHub:
+pip install git+https://github.com/bd-j/sedpy.git
 ```
 
 Four things, each of which fails silently on its own. The check that they all

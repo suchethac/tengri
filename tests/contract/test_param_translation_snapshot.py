@@ -110,7 +110,7 @@ _DPL_TWO_COMPONENT_MAP = {
     "agn_q_skirtor": ("agn_q_skirtor", 1.0, 0.0),
     "agn_oa_skirtor": ("agn_oa_skirtor", 1.0, 0.0),
     "agn_radius_ratio": ("agn_radius_ratio", 1.0, 0.0),
-    "agn_cos_inc": ("agn_cos_inc", 1.0, 0.0),
+    "agn_inc_deg": ("agn_cos_inc", 1.0, 0.0),
     "agn_a_cat3d": ("agn_a_cat3d", 1.0, 0.0),
     "agn_fwd_cat3d": ("agn_fwd_cat3d", 1.0, 0.0),
     "agn_log_nh_silva": ("agn_log_nh_silva", 1.0, 0.0),
@@ -203,7 +203,8 @@ _DPL_TWO_COMPONENT_MAP = {
     "dust_c4": ("dust_c4", 1.0, 0.0),
     "dust_bump_x0": ("dust_bump_x0", 1.0, 0.0),
     "dust_bump_gamma": ("dust_bump_gamma", 1.0, 0.0),
-    "dust_tea_scatter": ("dust_tea_scatter", 1.0, 0.0),
+    "dust_tea_slope": ("dust_tea_slope", 1.0, 0.0),
+    "dust_tea_bump": ("dust_tea_bump", 1.0, 0.0),
     "dust_T": ("dust_T", 1.0, 0.0),
     "dust_beta_ir": ("dust_beta_ir", 1.0, 0.0),
     "dust_lambda_0_um": ("dust_lambda_0_um", 1.0, 0.0),
@@ -302,6 +303,12 @@ _DPL_TWO_COMPONENT_MAP = {
     "agn_xray_delta_alpha_ox": ("agn_xray_delta_alpha_ox", 1.0, 0.0),
     "agn_xray_e_cut": ("agn_xray_e_cut", 1.0, 0.0),
     "line_flux_scaling": ("line_flux_scaling", 1.0, 0.0),
+    "mol_h2_log_mass": ("mol_h2_log_mass", 1.0, 0.0),
+    "mol_h2_slope": ("mol_h2_slope", 1.0, 0.0),
+    "mol_h2_log_density": ("mol_h2_log_density", 1.0, 0.0),
+    "mol_h2_log_h_ratio": ("mol_h2_log_h_ratio", 1.0, 0.0),
+    "mol_h2_opr_frac": ("mol_h2_opr_frac", 1.0, 0.0),
+    "mol_h2_tau_si": ("mol_h2_tau_si", 1.0, 0.0),
 }
 
 _CONTINUITY_TWO_COMPONENT_MAP = {
@@ -351,7 +358,7 @@ _CONTINUITY_TWO_COMPONENT_MAP = {
     "agn_q_skirtor": ("agn_q_skirtor", 1.0, 0.0),
     "agn_oa_skirtor": ("agn_oa_skirtor", 1.0, 0.0),
     "agn_radius_ratio": ("agn_radius_ratio", 1.0, 0.0),
-    "agn_cos_inc": ("agn_cos_inc", 1.0, 0.0),
+    "agn_inc_deg": ("agn_cos_inc", 1.0, 0.0),
     "agn_a_cat3d": ("agn_a_cat3d", 1.0, 0.0),
     "agn_fwd_cat3d": ("agn_fwd_cat3d", 1.0, 0.0),
     "agn_log_nh_silva": ("agn_log_nh_silva", 1.0, 0.0),
@@ -444,7 +451,8 @@ _CONTINUITY_TWO_COMPONENT_MAP = {
     "dust_c4": ("dust_c4", 1.0, 0.0),
     "dust_bump_x0": ("dust_bump_x0", 1.0, 0.0),
     "dust_bump_gamma": ("dust_bump_gamma", 1.0, 0.0),
-    "dust_tea_scatter": ("dust_tea_scatter", 1.0, 0.0),
+    "dust_tea_slope": ("dust_tea_slope", 1.0, 0.0),
+    "dust_tea_bump": ("dust_tea_bump", 1.0, 0.0),
     "dust_T": ("dust_T", 1.0, 0.0),
     "dust_beta_ir": ("dust_beta_ir", 1.0, 0.0),
     "dust_lambda_0_um": ("dust_lambda_0_um", 1.0, 0.0),
@@ -543,6 +551,12 @@ _CONTINUITY_TWO_COMPONENT_MAP = {
     "agn_xray_delta_alpha_ox": ("agn_xray_delta_alpha_ox", 1.0, 0.0),
     "agn_xray_e_cut": ("agn_xray_e_cut", 1.0, 0.0),
     "line_flux_scaling": ("line_flux_scaling", 1.0, 0.0),
+    "mol_h2_log_mass": ("mol_h2_log_mass", 1.0, 0.0),
+    "mol_h2_slope": ("mol_h2_slope", 1.0, 0.0),
+    "mol_h2_log_density": ("mol_h2_log_density", 1.0, 0.0),
+    "mol_h2_log_h_ratio": ("mol_h2_log_h_ratio", 1.0, 0.0),
+    "mol_h2_opr_frac": ("mol_h2_opr_frac", 1.0, 0.0),
+    "mol_h2_tau_si": ("mol_h2_tau_si", 1.0, 0.0),
 }
 
 _SEEDED_DRAW_NAMES = {
@@ -706,6 +720,9 @@ _NON_SFH_LITERAL = {
     "sigma_v_kms": ("sigma_v_kms", 1.0, 0.0),
     "lsf_scale": ("lsf_scale", 1.0, 0.0),
     "neb_logZ_gas": ("neb_logZ_gas", 1.0, LOG10_ZSUN),
+    # The viewing angle declares its internal cosine; the triple is a placeholder, the
+    # conversion is the callable in translate._PUBLIC_TO_INTERNAL_FN (D16-a).
+    "agn_inc_deg": ("agn_cos_inc", 1.0, 0.0),
 }
 
 _EVOLVING_ALPHA_LITERAL = {

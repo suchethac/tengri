@@ -48,7 +48,7 @@ class Citation:
     journal : str | None
         Journal name (None for preprints or code packages).
     doi : str | None
-        DOI URL or identifier (e.g., "10.1086/512090").
+        DOI URL or identifier (e.g., "10.1086/174346").
     arxiv : str | None
         ArXiv identifier (e.g., "astro-ph/0309170").
     bibtex_key : str

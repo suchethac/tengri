@@ -79,16 +79,19 @@ milliseconds. `TENGRI_PRECOMP_CACHE_DIR` / `TENGRI_DISABLE_PRECOMP_CACHE`
 mirror the JAX-cache knobs. The pytest suite disables it globally in
 `tests/conftest.py` (hermeticity); its contract tests opt back in.
 
-`TENGRI_HOST_DEVICES=<n>` gets CPU users extra JAX devices without knowing the
-XLA flag spelling: `src/tengri/__init__.py` reads it before its own `import jax`
-and appends `--xla_force_host_platform_device_count=<n>` to `XLA_FLAGS` (a
-no-op if `XLA_FLAGS` already requests a host device count). This is what lets
-`run_nuts(..., chain_parallel="pmap")` (and `run_dynamic_hmc`, and `run_hmc`'s
-`chain_method="parallel"`) map `n_chains` MCMC chains one-per-device via
-`jax.pmap` instead of SIMD-batching them onto one device — measured 19.5s ->
-3.5s for the sampling phase of a 4-chain NUTS fit with
-`TENGRI_HOST_DEVICES=4`. See `docs/dev/inference_methods.md` ("CPU Chain
-Parallelism").
+`import tengri` requests `min(4, cores)` host CPU devices by default, before its own
+`import jax` (it appends `--xla_force_host_platform_device_count=<n>` to `XLA_FLAGS` and sets
+`TENGRI_HOST_DEVICES_DEFAULT=<n>` to mark that flag as tengri's own). `TENGRI_HOST_DEVICES=<n>`
+asks for a different count and `TENGRI_HOST_DEVICES=1` opts out. A child process that inherits
+the defaulted environment and sets `TENGRI_HOST_DEVICES` gets its own count: the marked default
+flag is replaced. A user-written `XLA_FLAGS` host count (no marker) still wins. If JAX's backend is already up when tengri is
+imported, the default request is dropped with one INFO line (an explicit request raises).
+With the devices in place, `run_nuts` / `run_dynamic_hmc` `chain_parallel="auto"` maps one
+chain per device (`"pmap"`); with too few devices on CPU it runs the chains one after another
+(`"sequential"`, one compiled single-chain program), not `"vmap"`. Measured 2026-12-19, NUTS
+default budget, 4 chains, warm, ms per chain-gradient: quickstart pmap 0.084, sequential
+0.31, vmap 0.50; uv_to_mir pmap 3.02, sequential 2.91, vmap 4.2 (vmap waits for the deepest
+tree in the batch). See `docs/dev/inference_methods.md` ("CPU Chain Parallelism").
 
 After upgrading JAX (`pip install -U jax`), wipe stale entries:
 

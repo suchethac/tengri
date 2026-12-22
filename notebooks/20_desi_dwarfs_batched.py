@@ -556,7 +556,7 @@ plt.show()
 # ## Real DESI coadds
 #
 # To fit DESI spectra, read the three camera spectra of each target with
-# `tengri.io.desi.read_desi_cameras` and build the banded resolution with
+# `tengri.io.read_spectrum(path, "desi")` and build the banded resolution with
 # `tengri.io.desi.desi_resolution_matrix`. The cameras overlap in wavelength, so the reader keeps
 # them separate and concatenates them in camera order, never sorted. The calibration segment ids
 # of each pixel then follow the camera order, as they do here.

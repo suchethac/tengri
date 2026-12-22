@@ -23,11 +23,11 @@ References
   https://doi.org/10.1086/321167
 - Netzer 1990, in Accretion Power in Astrophysics (Broad-line region models)
 - Boroson & Green 1992, ApJS, 80, 109 (Fe II / H-beta ratio)
-  https://doi.org/10.1086/191679
+  https://doi.org/10.1086/191661
 - Vestergaard & Wilkes 2001, ApJS, 134, 1 (UV Fe II templates)
-  https://doi.org/10.1086/320360
+  https://doi.org/10.1086/320357
 - Tsuzuki et al. 2006, ApJ, 650, 57 (UV Fe II decomposition)
-  https://doi.org/10.1086/506270
+  https://doi.org/10.1086/506376
 - Kovacevic et al. 2010, ApJS, 189, 15 (optical Fe II model)
   https://doi.org/10.1088/0067-0049/189/1/15
 
@@ -765,12 +765,12 @@ def compute_blr_sed(
        Press (1990). Chapter 2: Broad-line region models.
     .. [3] T. A. Boroson and R. F. Green, "The Emission-Line Properties of
        Low-Redshift Quasi-stellar Objects," ApJS, 80, 109 (1992).
-       https://doi.org/10.1086/191679
-    .. [4] Y. Tsuzuki et al., "Very Large Array Imaging of Submillimeter
-       Galaxies," ApJ, 650, 57 (2006). https://doi.org/10.1086/506270
-    .. [5] M. Vestergaard and R. F. Green, "Equivalent Widths and Scaling
-       Relations in Quasar Emission Lines," ApJS, 134, 1 (2001).
-       https://doi.org/10.1086/320360
+       https://doi.org/10.1086/191661
+    .. [4] Y. Tsuzuki et al., "Fe II Emission in 14 Low-Redshift Quasars," ApJ, 650, 57
+       (2006). https://doi.org/10.1086/506376
+    .. [5] M. Vestergaard and B. J. Wilkes, "An Empirical Ultraviolet Template for Iron
+       Emission in Quasars as Derived from I Zwicky 1," ApJS, 134, 1 (2001).
+       https://doi.org/10.1086/320357
     """
     # The line luminosity is carried in log10: the linear erg/s value overflows float32.
     log10_l_lines_total = (

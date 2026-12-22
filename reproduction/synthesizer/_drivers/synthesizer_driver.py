@@ -83,10 +83,12 @@ def cue_logu_from_synthesizer_u(u_syn: float, n_h: float = 100.0, log_r: float =
     import math
 
     from synthesizer.photoionisation import calculate_Q_from_U
+    from unyt import cm
 
     from tengri.utils.physics_constants import C_CGS
 
-    q_ion = calculate_Q_from_U(u_syn, n_h)
+    # cosmos-synthesizer 1.3.3 requires n_h with units and returns Q as a unyt quantity [1/s].
+    q_ion = float(calculate_Q_from_U(u_syn, n_h * cm**-3).to("1/s").value)
     radius = 10.0**log_r
     return math.log10(q_ion / (4.0 * math.pi * radius**2 * n_h * C_CGS))
 
@@ -326,7 +328,10 @@ def dust_emission_named(
     model = cls(**init_kwargs)
     wave_aa = np.asarray(wave_aa, dtype=np.float64)
     sed = model.get_spectra(wave_aa * angstrom)
-    return U.sed_to_lnu(sed)
+    # 1.3.3 normalizes these shapes to one L_sun (default luminosity unit is Lsun,
+    # units_changelog.yml); divide so the shape integrates to 1 erg/s per unit L_bol.
+    wave_out, L_nu = U.sed_to_lnu(sed)
+    return wave_out, L_nu / U.L_SUN_ERG_PER_S
 
 
 # ---------------------------------------------------------------------------
@@ -505,7 +510,6 @@ def total_emission(
     from unyt import Msun
 
     g = _load_grid(_STELLAR_GRID)
-    dust_grid = _load_grid(_DUST_GRID)
     stars = _build_stars(
         tau_gyr=tau_gyr, max_age_gyr=max_age_gyr, metallicity=metallicity, log_mass=log_mass
     )
@@ -514,7 +518,10 @@ def total_emission(
     # here are placeholders.
     stars.dust_mass = 1e7 * Msun
     stars.hydrogen_mass = 1e9 * Msun
-    de = DraineLi07(grid=dust_grid, qpah=qpah, umin=umin, alpha=alpha, gamma=gamma)
+    # 1.3.3 takes the grid by name and directory; it no longer accepts a Grid object.
+    de = DraineLi07(
+        grid_name=_DUST_GRID, grid_dir=_grid_dir(), qpah=qpah, umin=umin, alpha=alpha, gamma=gamma
+    )
     model = TotalEmission(
         grid=g, dust_curve=Calzetti2000(), dust_emission_model=de, tau_v=av / 1.086, fesc=fesc
     )

@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 r"""Adaptive-axis nebular line grid: variable ionization via precompute (#950).
 
-Generalizes the fixed-ionization line-per-Q_H table (:mod:`line_precompute`,
-#955) to a grid over the ionization parameters that are **free** in a given
-model. Cue makes each nebular line luminosity exactly linear in the hydrogen-
+Generalizes the fixed-ionization line-per-Q_H table (#955) to a grid over the
+ionization parameters that are **free** in a given model. Cue makes each
+nebular line luminosity exactly linear in the hydrogen-
 ionizing photon rate Q_H, and the per-Q_H factor depends only on the stellar
 metallicity (which sets the ionizing-spectrum shape) and the gas conditions
 (logU, gas-phase metallicity): **not** on the star-formation-history shape
@@ -62,7 +62,6 @@ from tengri.components.nebular._params import (
 from tengri.components.nebular._shared import _FixedLineCells, render_nebular_lines
 from tengri.components.nebular.component import NebularSEDComponent
 from tengri.components.nebular.ionizing_spectrum import straight_through_clip
-from tengri.components.nebular.line_precompute import _log10_four_pi_dl2
 from tengri.components.nebular.nebular_band_z import (
     continuum_band_from_slab,
     continuum_z_slab,
@@ -89,7 +88,16 @@ from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import interp_nd_pchip
 from tengri.utils.host_array import device_table
 from tengri.utils.physics_constants import C_KM_S
-from tengri.utils.scale import apply_log10_scale, pow10, representable_floor
+from tengri.utils.scale import apply_log10_scale, log10_four_pi_dl2, pow10, representable_floor
+
+
+def _log10_four_pi_dl2(redshift) -> jnp.ndarray:
+    """log10(4 pi d_L(z)^2) [dex]: the line luminosity -> observed flux divisor."""
+    from tengri.cosmology import luminosity_distance
+
+    dl_cm = jnp.asarray(luminosity_distance(jnp.asarray(redshift))).reshape(())
+    return log10_four_pi_dl2(dl_cm)
+
 
 #: Parameters that may become grid axes when free. ``met_logzsol`` sets the
 #: ionizing-spectrum shape; ``neb_logU`` / ``neb_logZ_gas`` are the gas
@@ -173,9 +181,9 @@ _NEB_DIG_DELTA_LOGU_DEFAULT: float = declared_default(
 #:
 #: Applied **only** when the met axis cannot be snapped to the SSP metallicity
 #: nodes (``snap_met_to_ssp_nodes=False``, or a model exposing no SSP metallicity
-#: grid). A snapped axis puts knots on the kinks and interpolates linearly across
-#: them, which converges: blind densification of an unsnapped axis does not, so
-#: it needs the extra points more (#1020).
+#: grid). A snapped axis has a knot on every node, where the forward's tangents
+#: change; an unsnapped one has to resolve them by density, so it needs the extra
+#: points more (#1020, #3516).
 _MET_AXIS_DENSITY_FACTOR = 2
 
 #: A uniform grid point within this fraction of a cell width of an SSP metallicity
@@ -305,10 +313,11 @@ class NebularGridTable:
         no ``WavePrecomp`` filters to integrate against (line-only grid).
     axis_kinds : tuple of str
         Interpolation kind per axis (``'pchip'`` / ``'linear'``), matching
-        ``axes``. The ``met_logzsol`` axis is ``'linear'`` when its knots are
-        snapped to the SSP metallicity nodes: the exact emissivity has C0 kinks
-        there, and a cubic's two-sided tangent straddles them (#1020). Empty
-        tuple means PCHIP everywhere (the pre-#1020 default).
+        ``axes``. Every axis this builder makes is ``'pchip'``, the ``met_logzsol``
+        axis included: the forward reads the SSP metallicity axis by a monotone
+        PCHIP, C1 at the nodes, so the exact emissivity has no kink there and a
+        cubic on knots snapped to the nodes follows it (#3516). Empty tuple means
+        PCHIP everywhere.
     log_restband_per_qh : ndarray, shape ``(*grid_dims, n_filter)`` or None
         The **rest-frame** twin of ``log_phot_per_qh``: the same filters
         integrated at ``redshift=0`` instead of at the model redshift, so the
@@ -562,13 +571,13 @@ def _ssp_met_nodes(model):
 def _snap_axis_to_nodes(lo, hi, n, nodes):
     """Ascending grid on ``[lo, hi]``: the uniform axis **plus** every interior node.
 
-    ``met_logzsol`` reaches the forward through an interpolation over the SSP
-    metallicity axis that is node-exact but not smooth across the nodes: linear before
-    #3434, node-exact cubic Hermite since (#3462), which also curves inside each cell, so
-    a linear table now carries a ~1 % [OIII] floor in the widest near-solar cell. The exact
-    per-Q_H emissivity is piecewise-smooth with kinks at *known* locations. A
-    PCHIP interpolant is node-exact, so a knot placed on a kink reproduces it exactly
-    instead of smearing it across a cell -- an O(h) error becomes O(h^2).
+    ``met_logzsol`` reaches the forward through a monotone PCHIP over the SSP
+    metallicity axis, node-exact and C1, with tangents that change at every node and a
+    curved read inside each cell (linear before #3434). The exact per-Q_H emissivity is
+    piecewise-smooth with its changes of curvature at *known* locations, the nodes. A
+    PCHIP interpolant on knots that include the nodes resolves each cell separately; a
+    linear read of the same knots left a ~1 % [OIII] floor in the widest near-solar cell
+    (#3516).
 
     The nodes are **added to** a uniform axis of ``n`` points rather than replacing
     it. Two measured facts force that choice (dense 401-point sweep, FSPS/MILES):
@@ -820,10 +829,10 @@ def _refuse_tabulated_metallicity(model):
     model with a parametric metallicity. Metal-line ratios are what a nebular
     fit is *for*, so this is refused rather than warned about.
 
-    This is the same reasoning as ``_REQUIRED_FIXED`` in ``line_precompute``,
-    which refuses a *free* ionization parameter because the single-metallicity
-    axis makes reconstruction wrong away from its reference. Here the axis is
-    missing outright.
+    This is the same reasoning as the fixed-ionization requirement of the
+    retired fixed-axis line table (#955), which refuses a *free* ionization
+    parameter because the single-metallicity axis makes reconstruction wrong
+    away from its reference. Here the axis is missing outright.
 
     A tabulated **SFH** is fine and deliberately still allowed: the table is
     per-Q_H and so SFH-independent to 0.3% end-to-end (see
@@ -1602,13 +1611,11 @@ def precompute_nebular_grid(
         Nodes in the redshift table (uniform in ln(1+z)); default the model's
         ``WavePrecomp.n_z`` (250).
     snap_met_to_ssp_nodes : bool, optional
-        Place knots on the SSP metallicity nodes and interpolate that axis
-        linearly (default True). ``met_logzsol`` reaches the forward through a
-        bilinear interpolation of the ionizing-spectrum tables, so the exact
-        per-Q_H emissivity has C0 kinks exactly at ``ssp_data.ssp_lgmet``. Knots
-        on the kinks + a C0 interpolant converge normally; a uniform axis, or a
-        cubic whose tangent straddles a kink, does not (#1020). Set False to
-        recover the pre-#1020 uniform + PCHIP axis.
+        Add the SSP metallicity nodes to the ``met_logzsol`` knots (default True);
+        the axis is read by PCHIP either way. ``met_logzsol`` reaches the forward
+        through a monotone PCHIP over ``ssp_data.ssp_lgmet`` whose tangents change
+        at each node, so a knot on every node resolves each cell the forward
+        curves in separately (#3516). Set False for a uniform axis.
     dust_component : SEDModelComponent or None, optional
         The chain's DustSEDComponent or DustAttenuationSEDComponent, or None (then
         the dust channels stay None).
@@ -1635,13 +1642,21 @@ def precompute_nebular_grid(
     z = 0.15, met the only free axis; worst-case relative error, requires the
     #1018 ionizing-shape fix):
 
-    ==========================  ========  ==========  ==========
-    met axis                    n points  [OIII]5007  Balmer
-    ==========================  ========  ==========  ==========
-    uniform + PCHIP (pre-#1020)       32      1.31 %      1.23 %
-    snapped + linear                  23      0.46 %      0.24 %
-    snapped + linear                  30      0.28 %      0.15 %
-    ==========================  ========  ==========  ==========
+    ==========================  ========  ==========
+    met axis                    n points  [OIII]5007
+    ==========================  ========  ==========
+    snapped + linear (pre-#3516)      23      0.95 %
+    snapped + linear (pre-#3516)      34      0.82 %
+    uniform + PCHIP                   23      1.21 %
+    uniform + PCHIP                   34      0.47 %
+    snapped + PCHIP                   23      0.40 %
+    snapped + PCHIP                   34      0.44 %
+    snapped + PCHIP                   64      0.10 %
+    ==========================  ========  ==========
+
+    (121-point sweep inside ``[-1.75, 0.15]``, 2026-12-21, main 7ce8ed95d; the
+    table is the one the sweep of
+    ``test_snapped_met_axis_beats_uniform_on_a_dense_sweep`` measures.)
 
     **Band photometry follows the evaluation redshift.** The nebular SED is a
     continuum plus a line catalog, both linear in :math:`Q_H`, and both are
@@ -1762,13 +1777,12 @@ def precompute_nebular_grid(
         warnings.warn(
             f"nebular fast grid: met_logzsol is a FREE axis resolved on a UNIFORM "
             f"grid of {_axis_n('met_logzsol')} points. The exact per-Q_H emissivity "
-            f"has C0 kinks at the SSP metallicity nodes (the ionizing-spectrum "
-            f"tables interpolate bilinearly in met), which a uniform axis straddles: "
-            f"the collisionally-excited lines then converge only as O(h): a dense "
-            f"sweep shows [OIII] worst-case ~1.3 % at n=32 versus ~0.5 % for a "
-            f"node-snapped axis of 23 points. Balmer lines are shape-insensitive and "
-            f"are less affected. Prefer snap_met_to_ssp_nodes=True (the default), "
-            f"which needs a model carrying ssp_data.ssp_lgmet.",
+            f"changes tangent at every SSP metallicity node (the forward reads the "
+            f"ionizing-spectrum tables by PCHIP over them), which a uniform axis does "
+            f"not resolve: a dense sweep shows [OIII] worst-case ~1.2 % at n=23 versus "
+            f"~0.4 % for a node-snapped axis of 23 points. Balmer lines are "
+            f"shape-insensitive and are less affected. Prefer snap_met_to_ssp_nodes=True "
+            f"(the default), which needs a model carrying ssp_data.ssp_lgmet.",
             stacklevel=2,
         )
 
@@ -1824,10 +1838,10 @@ def precompute_nebular_grid(
             # edge would only repeat the edge value, so the axis stops at it.
             lo, hi = (min(max(v, trained_log_u[0]), trained_log_u[1]) for v in (lo, hi))
         if name == "met_logzsol" and met_nodes is not None:
-            # knots on the kinks -> the cubic's cross-kink tangent is the error
-            # floor, so this axis interpolates linearly (#1020)
+            # the forward's metallicity read is C1 at the nodes, so a cubic on knots that
+            # include them follows it; a linear read left a ~1 % [OIII] floor (#3516)
             axes.append(jnp.asarray(_snap_axis_to_nodes(lo, hi, n_points, met_nodes)))
-            axis_kinds.append("linear")
+            axis_kinds.append("pchip")
         else:
             axes.append(jnp.linspace(lo, hi, n_points))
             axis_kinds.append("pchip")

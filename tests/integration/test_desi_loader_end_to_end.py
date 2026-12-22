@@ -3,8 +3,9 @@
 
 The unit and physics tests pin the loader and the block-diagonal operator in
 isolation. This closes the loop: a DESI-format file goes through
-``read_desi_cameras`` -> ``desi_spectroscopy`` -> ``SEDModel.build`` ->
-``predict_spectrum``, and the flux/error vectors ``read_desi`` returns line up
+``read_spectrum(path, "desi")`` -> ``Spectroscopy(instrument="desi")`` ->
+``SEDModel.build`` -> ``predict_spectrum``, and the flux/error vectors that
+``read_spectrum`` returns line up
 with the prediction pixel for pixel.
 
 That alignment is the whole contract. The grid is the camera-order
@@ -48,15 +49,19 @@ def ssp_data():
 def desi_model(tmp_path, ssp_data):
     """A model whose observation came entirely out of a DESI-format file."""
     pytest.importorskip("astropy")
-    from tengri import DEFAULT, Fixed, Observation, SEDModel
-    from tengri.io import desi_spectroscopy, read_desi, read_desi_cameras
+    from tengri import DEFAULT, Fixed, Observation, SEDModel, Spectroscopy
+    from tengri.io import read_spectrum
 
     path = tmp_path / "coadd-e2e.fits"
     built = write_desi_coadd(path, n_pix=48, n_diag=7)
 
-    cameras = read_desi_cameras(path)
-    spectrum = read_desi(path)
-    spectroscopy = desi_spectroscopy(cameras)
+    spectrum = read_spectrum(path, "desi")
+    spectroscopy = Spectroscopy(
+        wave_obs=spectrum.wave,
+        instrument="desi",
+        resolution_matrix=spectrum.meta["resolution_matrix"],
+        wave_obs_segment_sizes=spectrum.meta["wave_obs_segment_sizes"],
+    )
 
     model = SEDModel.build(
         ssp_data=ssp_data,
@@ -88,7 +93,7 @@ def test_predicts_on_the_loaded_grid(desi_model):
     assert np.all(np.isfinite(predicted))
 
 
-def test_read_desi_arrays_align_with_the_prediction(desi_model):
+def test_read_spectrum_arrays_align_with_the_prediction(desi_model):
     """The data vector and the model vector must index the same pixels."""
     import jax
 

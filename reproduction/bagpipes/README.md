@@ -29,14 +29,19 @@ convention, reference code or open.
 
 ## Prerequisites
 
+The stored page was rendered with BAGPIPES 1.4.1.
+
 ```bash
-pip install bagpipes jupytext jupyter
+pip install 'bagpipes==1.4.1' jupytext jupyter
 ```
 
 Only `bagpipes.model_galaxy` is used (forward modeling); the optional `pymultinest`
 dependency is not needed. tengri must be importable.
 
-### BAGPIPES 1.3.5 with NumPy 2
+### Only for the older BAGPIPES 1.3.5 with NumPy 2
+
+BAGPIPES 1.4.1, the pinned version, needs no patch. With 1.3.5 the numbers differ from the
+committed page, so use it only if 1.4.1 is unavailable:
 
 - `star_formation_history.py` line 51 raises `TypeError: only 0-dimensional arrays
   can be converted to Python scalars`. Change

@@ -318,7 +318,7 @@ agb_dust={'type': 'fsps_shell', 'weight': Fixed(2.0)}  # fixed at a non-default 
   - `'chevallard13'` (Chevallard et al. 2013, optical-depth-dependent curve) is accepted as `'law_diff'` only. Its slope flattens as the diffuse depth grows, and it is fitted over 0.1 to 2.5 μm, with the index held at its edge values outside that range.
 - `'law_neb'`: Nebular dust law (the curve for the nebular channel; which screen that channel passes through is `'nebular_screen'`). Under `'nebular_screen': 'own'` it is the law of the own screen.
 - `'nebular_screen'`: Which dust screen the nebular continuum, the line catalog and the fast-nebular fallback pass through. On `'two_component'`: `'birth_cloud'` (default: the young-star screen, birth cloud + diffuse, mixed by where the ionizing photons come from), `'diffuse'` (the old-star screen), `'none'` (`'off'` is a synonym), or `'own'`: one dedicated screen `T_neb(λ) = exp(−tau_neb · k_neb(λ))`, with `k_neb` the `'law_neb'` curve (default `'law_bc'`, normalized to k(5500 Å) = 1) and `tau_neb` the declared parameter `dust_tau_neb` (Fixed at 1 unless set or freed; `Uniform(0, 4)` when freed). `'own'` is the TOTAL nebular attenuation: no cascade through the diffuse screen, no young/old mixture, no `dust_f_obscuration` floor; the absorbed nebular energy joins the dust budget as for the other choices. On `'age_binned'`: `'birth_cloud'` (default, the ionizing-weighted interval mixture) or `'own'` (`law_neb` defaults to the first screen's law, with that screen's shape parameters; an explicit `law_neb` declares its own `<shape>_neb` parameters). `'tau_neb'` (and, on `'age_binned'`, `'law_neb'` and the `<shape>_neb` keys) is refused with any choice but `'own'`, naming `nebular_screen='own'`. `'single_component'` accepts only `'none'`. Cross-code: CIGALE's `E(B−V)_lines = f_att⁻¹ · E(B−V)_stars` is this screen with `tau_neb = f_att⁻¹ · tau_stars`; Prospector/FSPS (`dust1` + `dust2` on the lines) and BAGPIPES (`η · A_V` on the birth cloud) have no separate nebular depth, which is what the default reproduces.
-- `'shock_screen'`: Which screen the shock SED passes through; same values; default `'diffuse'` (AGN-outflow shocks sit outside the birth clouds).
+- `'shock_screen'`: Which screen the shock SED and the shock part of the line catalog pass through; `'birth_cloud'`, `'diffuse'` or `'none'`; default `'diffuse'` (AGN-outflow shocks sit outside the birth clouds). On `'age_binned'`, `'diffuse'` is the transmission an SSP of the grid's oldest age sees, `'birth_cloud'` the one its youngest age sees, and `'none'` leaves the shock unattenuated; the absorbed shock power joins the dust budget.
 - `'agn_screen'`: Screen choice for AGN continuum attenuation: `'birth_cloud'`, `'diffuse'`, or `'none'` (default). Two-component only. Incompatible with `agn_norm='cigale_joint'` (both read the dust budget); use `agn_norm='independent'` or `'conserving'` instead.
 - `'dust_curve'`: WG00 dust curve selector (only for `type='wg00'`).
 - `'geometry'`: WG00 geometry ('slab', 'sphere', etc.) (only for `type='wg00'`).
@@ -419,6 +419,8 @@ dust_attenuation={
 - `'log_L_ir'`: Total dust IR budget override, `log10(L_IR/L_sun)`. Declaring it (with `Fixed(...)` or any prior) **replaces** the energy-balance budget outright. Leaving it undeclared keeps energy balance. Because it renders `eta_balance` inert, declaring both (with `eta_balance` free or fixed not equal to 1) raises at build. Radio's FIRRC amplitudes follow this budget, so it is not a dust-only knob. Never reached by the `all_params` wildcard. An explicit `FREE` on it is refused; declare a real prior instead.
 - `'diffuse_screen'`: Opt-in single-pass attenuation of the re-emitted IR dust emission by the diffuse dust screen's transmission `T(λ)` (the `dust_diff_transmission` derived key, published by every `dust_attenuation` type). The escaping SED is `sed_dust_ir * T`: the IR energy absorbed on the way out is REMOVED, not re-emitted or iterated back into the budget (unlike FSPS, which iterates the IR to convergence; CIGALE never attenuates its re-emitted IR at all — this is a deliberate single pass). `log_L_ir_emergent` reports the escaping (post-screen) IR luminosity; `L_ir`/`L_absorbed` (and radio's FIRRC amplitudes, which read `L_ir`) keep the pre-screen absorbed budget unchanged. For single-screen attenuators (`dust_attenuation={'type': 'single_component', ...}`) and for `type='wg00'`, "diffuse" means the *single* screen — there is no separate birth-cloud/diffuse split to choose between. Default false (off, bit-identical to a build without this key). Requires an active, non-`'none'` `dust_attenuation` and a real `dust_emission` type; raises a clear `ValueError` at parse time otherwise.
 - `'cmb'`: Opt-in CMB heating and contrast of a tabulated emission model (da Cunha et al. 2013, Eqs. 12 and 18). `True` applies the contrast factor `1 - B_nu(T_CMB(z))/B_nu(T_d(z))` to every tabulated type (`schreiber2016`, `schreiber2018`, `draine_li2007`, `draine_li2014`, `dale2014`, `themis`, `astrodust`, `dh02_ce01`, `bosa`) and, for the single-temperature `schreiber2016` / `schreiber2018` libraries, also heats the dust temperature (Eq. 12) and scales the luminosity by the heated-to-intrinsic temperature ratio to the power 4 + beta, beta = 1.8. The radiation-field libraries get the contrast only, at a dust temperature read off the template (an approximation, see the dust reference). Default false (off, bit-identical to a build without the key). Reads the model's redshift. Raises a `ValueError` for `modified_blackbody`, `graybody` and `casey2012`, which always apply both effects, and without a `dust_emission` type.
+- `'md_over_mh'`: THEMIS only; `'jones2017'` (default, M_d/M_H = 7.4e-3, Jones et al. 2017 Table 1, thin a-C mantles) or `'hensley_draine2023'` (6.6e-3, Hensley & Draine 2023); changes only ``log_dust_mass`` and never the SED.
+- **Dust mass:** tabulated emission models that carry a mass normalization publish the derived key ``log_dust_mass`` [log10 Msun], computed from the absorbed budget as ``log10(L_IR) - log10(P0) - log10(<U>)``. ``P0`` is the tabulated spectrum's power per unit dust mass at the reference field ``U = 1`` -- its frequency integral over the template's full wavelength range, the same range tengri normalizes the emitted SED over for ``L_IR`` -- divided by the dust mass per H atom; ``<U>`` is the model's mean starlight intensity (``dust_umean``; for Astrodust, ``U = 10**dust_lgU``). Four engines publish one, each from its own source tables: Draine & Li 2007 (``draine_li2007``, MW3.1 dust; P0 interpolated in q_PAH over the template grid), Draine & Li 2014 (``draine_li2014``, the same grain models with the free alpha slope), Astrodust (Hensley & Draine 2023, ``astrodust``, from the per-H grain and PAH masses recorded in ``data/astrodust_templates.h5``) and THEMIS (Jones et al. 2017, ``themis``, from the power per H that ``data/themis_templates.h5`` records as ``power_per_h_u1`` and the dust-to-H ratio ``md_over_mh`` selects). Every other dust-emission model raises ``ConfigError`` when ``log_dust_mass`` is requested, naming the models that carry one.
 
 **Minimal example:**
 ```python
@@ -565,6 +567,41 @@ xray={'type': 'simple', 'log_nh': Fixed(21.0)}  # Hydrogen column density, log10
 - X-ray emission scales with star-formation rate and optionally AGN accretion rate.
 - Default calibrations assume specific normalization conventions; consult paper for details.
 - X-ray can be free or fixed like any component.
+
+
+### Molecular gas: `molecular`
+
+**Structural keys:**
+- `'type'`: Not a top-level selector here: a flat `molecular={'type': ...}` raises and shows the sub-block form below.
+- `'all_params'`: Wildcard: sets every parameter of every tracer block to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'`.
+- `'h2'`: H2 pure rotational lines S(0) to S(7) (ADR-0025), a sub-block with its own keys:
+  - `'type'`: `'powerlaw'` (warm gas with dN/dT proportional to T^-n) or `'none'` (off).
+  - `'t_low'`, `'t_eq'`, `'t_high'`: lower limit, ortho-to-para break and upper limit of the temperature distribution [K]; defaults 100, 1000, 2000.
+  - `'geometry'`: silicate dust geometry of the lines' own screen, `'screen'` (default) or `'mixed'`.
+  - `'rates'`: H2-H2 collision rates, `'wan2018'` (default) or `'flower_roueff1998'`.
+  - `'all_params'`: Wildcard over the `mol_h2_` parameters, as in every group.
+
+**Parameters** (default prior as declared; each is free by default once the block is on):
+- `mol_h2_log_mass`: log10 of the H2 mass between the temperature limits, no helium [log10(Msun)]. Default prior `Uniform(5.0, 10.0)` (default 8.0).
+- `mol_h2_slope`: power-law index n of dN/dT proportional to T^-n [dimensionless]. Default prior `Uniform(3.0, 7.0)` (default 4.0).
+- `mol_h2_log_density`: log10 H2 volume density [log10(cm^-3)]. Default prior `Uniform(2.0, 8.0)` (default 5.0).
+- `mol_h2_log_h_ratio`: log10 of the atomic to molecular hydrogen density ratio n(H)/n(H2) [dex]. Default prior `Uniform(-4.0, 1.0)` (default -1.0).
+- `mol_h2_opr_frac`: ortho-to-para ratio over its equilibrium value, below t_eq [dimensionless]. Default prior `Uniform(0.1, 1.0)` (default 0.5).
+- `mol_h2_tau_si`: silicate optical depth at 9.7 um of the lines' own screen [dimensionless]. Default prior `Uniform(0.0, 5.0)` (default 0.0).
+
+The block publishes the derived total S(0)-S(7) line luminosity `L_H2` after its own silicate extinction [log10 erg/s], next to `log_warm_h2_mass` and `h2_opr`.
+
+**Minimal example:**
+```python
+molecular={'h2': {'type': 'powerlaw', 'all_params': FREE}}
+molecular={'h2': {'type': 'powerlaw', 'tau_si': Fixed(0.0), 'rates': 'flower_roueff1998'}}
+```
+
+**Gotchas:**
+- A flat `molecular={'type': 'powerlaw'}` raises and shows the sub-block form.
+- The lines sit behind their own silicate screen; the stellar dust screen never touches them.
+- The exact path, `WavePrecomp` (photometry), `SpectrumPrecomp` (spectrum) and `FeaturePrecomp` (when it tabulates lines) carry the lines; `Fitter(approx='auto')` takes the exact path.
+- See `docs/model_reference/molecular.md` for the physics.
 
 
 ### AGN: `agn`

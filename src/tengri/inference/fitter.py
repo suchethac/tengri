@@ -117,6 +117,11 @@ _SPEC_STATIC_FORWARD_PARAMS = {
     "neb_fdust_frac": lambda v: float(v) != 0.0,
 }
 
+#: Bytes of live draw arrays allowed per chunk of posterior samples.
+POSTERIOR_DRAW_BUDGET_BYTES = 1_000_000_000
+#: Measured live ``(n_samples, n_age, n_wave)`` float64 copies in the vmapped draw program.
+POSTERIOR_DRAW_LIVE_COPIES = 8
+
 
 def _many_eval_samplers() -> frozenset[str]:
     """Return the methods whose fit is thousands of forward evaluations.
@@ -545,11 +550,6 @@ def _try_feature_top_up(model, configs, *, stacklevel=4, on_refusal=None):
         if on_refusal is not None:
             on_refusal(reason)
         return None
-
-
-def _recorded_feature_decline(model) -> str:
-    """The reason ``_try_feature_top_up`` just recorded on ``model`` for its refusal."""
-    return model.band_table_decline("approx", "feature_precomp").reason
 
 
 def _carry_approx_declines(model, resolved):
@@ -1211,6 +1211,39 @@ def _central_params(spec):
     return params
 
 
+def _corner_estimate(exact_model, lut_model, flat_noise, n_channels, data_type):
+    """The LUT's photometry error at the steepest attenuation corner, in noise units (#4140).
+
+    Returns ``(estimate, channel, forward_bias, model_snr, corner_text)`` for the worst
+    photometry band, or None when the model has no free depth, no ``WavePrecomp`` LUT
+    or no photometry channel. ``model_snr`` is the corner model's flux over the noise,
+    so ``estimate = forward_bias * model_snr = |lut - exact| / sigma``.
+    """
+    from tengri.inference._precomp_steep_attenuation import corner_clause, corner_lut_error
+
+    if data_type not in ("photometry", "joint"):
+        return None
+    hit = corner_lut_error(exact_model, lut_model, _central_params(exact_model.spec))
+    if hit is None:
+        return None
+    err, exact, corner = hit
+    n_phot = int(err.shape[0])
+    if n_phot == 0 or n_phot > n_channels:
+        return None
+    sigma = flat_noise.reshape(-1, n_channels)[:, :n_phot]
+    valid_estimate = np.isfinite(sigma) & (sigma > 0.0) & np.isfinite(err)[None, :]
+    if not np.any(valid_estimate):
+        return None
+    est_all = np.full(sigma.shape, np.nan, dtype=float)
+    np.divide(err[None, :], sigma, out=est_all, where=valid_estimate)
+    i_flat = int(np.nanargmax(est_all))
+    band = i_flat % n_phot
+    flux = max(abs(float(exact[band])), np.finfo(float).tiny)
+    bias = float(err[band]) / flux
+    model_snr = flux / float(sigma.reshape(-1)[i_flat])
+    return float(est_all.reshape(-1)[i_flat]), band, bias, model_snr, corner_clause(corner)
+
+
 def _lut_forward_bias(exact_model, lut_model, data_type, *, redshift=None):
     """Per-channel relative forward bias of the LUT, ``|lut - exact| / |exact|``.
 
@@ -1448,16 +1481,29 @@ def _warn_if_lut_bias_amplified(
             channel = i_flat % n
             snr_at = float(snr[i_flat])
             bias_at = float(bias[channel])
-            if not np.isfinite(est) or est <= _LUT_BIAS_GRAD_WARN:
-                return
-            channel_str = _format_channel_name(channel, data_type)
-            from tengri.config.exceptions import PrecompBiasWarning, warn_measured
-
             z_clause = (
                 f", peaking at z={z_peak:.3f} (redshift is free; the LUT interpolates in z)"
                 if z_peak is not None
                 else ""
             )
+            # #4140: the same estimate at the prior's steepest attenuation, where the
+            # LUT's dust-screen quadrature is least accurate in UV bands. There the
+            # model need not resemble the data, so the error is priced in noise units
+            # against the corner model itself, |lut - exact| / sigma, rather than as a
+            # relative bias times the data's SNR.
+            corner = _corner_estimate(exact_model, lut_model, flat_noise, n, data_type)
+            if corner is not None and corner[0] > est:
+                est, channel, bias_at, snr_at, corner_at = corner
+                z_clause = (
+                    f" at the steepest attenuation the prior allows ({corner_at}); the LUT "
+                    f"samples the dust screen too coarsely there, so "
+                    f"approx=WavePrecomp(n_subbands=32) is the cheaper remedy"
+                )
+            if not np.isfinite(est) or est <= _LUT_BIAS_GRAD_WARN:
+                return
+            channel_str = _format_channel_name(channel, data_type)
+            from tengri.config.exceptions import PrecompBiasWarning, warn_measured
+
             warn_measured(
                 f"{surface}: the precompute LUT's forward bias, amplified by this "
                 f"fit's SNR, gives an estimated relative posterior-gradient error "
@@ -1578,10 +1624,13 @@ def _resolve_batch_fit_approx(model, approx, data_type):
 
         if _has_free_agb_dust_weight(model):
             return model
-        # age_binned (#2528): no WavePrecomp/SpectrumPrecomp LUT, mirroring
+        # age_binned (#2528) and molecular have no WavePrecomp/SpectrumPrecomp LUT, mirroring
         # Fitter._auto_approx_config's same-named guard -- "auto" stays exact
         # rather than attempting a clone that raises at construction.
-        if getattr(getattr(model, "spec", None), "dust_model", None) == "age_binned":
+        spec = getattr(model, "spec", None)
+        if getattr(spec, "dust_model", None) == "age_binned" or getattr(
+            spec, "molecular_h2", False
+        ):
             return model
 
         state = getattr(model, "approx", None)
@@ -1709,38 +1758,6 @@ def _approx_decline_slot(resolved) -> str:
     if isinstance(cfg, WavePrecomp):
         return "wave_precomp"
     raise TypeError(f"no approx decline slot for {type(cfg).__name__}")
-
-
-# Jitted predict wrappers, memoized per (model, method name).
-#
-# ``jax.jit`` caches on the callable's identity, and ``model.predict_photometry``
-# constructs a fresh bound method on every attribute access, so
-# ``jax.jit(model.predict_photometry)`` is a different function each time and
-# recompiles. Holding the wrapper keeps the identity stable across fits.
-
-
-def _memoized_predict_jit(model, name: str):
-    """``jax.jit(getattr(model, name))`` with a stable identity across calls.
-
-    Parameters
-    ----------
-    model : SEDModel or ForwardModel
-        Fit model that owns the wrapper.
-    name : str
-        Attribute name of the accessor to wrap, e.g. ``"predict_photometry"``.
-
-    Returns
-    -------
-    callable
-        The jitted accessor, the same object on every call for a given
-        ``(model, name)``, so JAX reuses its compiled executable.
-    """
-    bucket = _model_cache_owner.get_or_compile_model(model).setdefault("predict_jit", {})
-    fn = bucket.get(name)
-    if fn is None:
-        fn = jax.jit(getattr(model, name))
-        bucket[name] = fn
-    return fn
 
 
 def _reject_non_finite_data(data, noise, presence) -> None:
@@ -2251,8 +2268,8 @@ class Fitter:
 
     References
     ----------
-    .. [1] B. D. Johnson et al., "Prospector: Stellar Population Inference from
-       Spectra and SEDs," ApJS, 254, 22 (2021).
+    .. [1] B. D. Johnson et al., "Stellar Population Inference with
+       Prospector," ApJS, 254, 22 (2021).
        arXiv:2012.01426. https://doi.org/10.3847/1538-4365/abef67
 
     Examples
@@ -2674,7 +2691,7 @@ class Fitter:
         - simple diagonal Gaussian → ``PhotometryLikelihood`` /
           ``SpectroscopyLikelihood``
         - joint phot+spec → ``CompositeLikelihood``
-        - Student-t (variable noise) → ``StudentTLikelihood``
+        - Student-t (variable noise) → ``NoiseModel(student_t_dof=nu)``
         - censored data → ``CensoredLikelihood``
         - spec covariance → ``MultivariateGaussianLikelihood``
         - calibration marginalization → ``CalibrationMarginalizedLikelihood``
@@ -2858,11 +2875,14 @@ class Fitter:
             WavePrecomp,
         )
 
-        # age_binned (#2528) has no WavePrecomp/SpectrumPrecomp LUT (a build
+        # age_binned (#2528) and molecular have no WavePrecomp/SpectrumPrecomp LUT (a build
         # with either explicit raises at construction, see SEDModel.__init__);
         # "auto" must still resolve to a model that fits, so it stays exact
         # here rather than attempting a clone that would raise.
-        if getattr(getattr(model, "spec", None), "dust_model", None) == "age_binned":
+        spec = getattr(model, "spec", None)
+        if getattr(spec, "dust_model", None) == "age_binned" or getattr(
+            spec, "molecular_h2", False
+        ):
             return None
         # AGB dust-shell (#2534): "auto" resolves to the exact path for a
         # model with a free agb_dust_weight (see _has_free_agb_dust_weight).
@@ -4734,8 +4754,8 @@ class Fitter:
            inference," JMLR, 23, 306 (2022).
            https://arxiv.org/abs/2108.03782
 
-        .. [4] B. D. Johnson et al., "Prospector: Stellar Population Inference
-           from Spectra and SEDs," ApJS, 254, 22 (2021).
+        .. [4] B. D. Johnson et al., "Stellar Population Inference with
+           Prospector," ApJS, 254, 22 (2021).
            arXiv:2012.01426. https://doi.org/10.3847/1538-4365/abef67
 
         Examples
@@ -5190,6 +5210,22 @@ class Fitter:
             likelihood, pos_dict, key, n_samples, existing_samples, verbose=verbose
         )
 
+    def _auto_posterior_chunk(self, n_samples: int) -> int:
+        """Return the draw chunk size that fits the posterior-draw memory budget.
+
+        Notes
+        -----
+        For 200 samples on a 500-pixel spectrum the vmapped draw held about
+        6.47 GB of temporaries (9.5 GB peak RSS); chunking to 20 samples peaked
+        at 3.3 GB. The program keeps :data:`POSTERIOR_DRAW_LIVE_COPIES` live
+        ``(n_samples, n_age, n_wave)`` float64 copies, so the budget bounds
+        the chunk to :data:`POSTERIOR_DRAW_BUDGET_BYTES` bytes.
+        """
+        n_age = len(self.model.ssp_data.ssp_lg_age_gyr)
+        n_wave = len(self.model.ssp_data.ssp_wave)
+        budget = POSTERIOR_DRAW_BUDGET_BYTES // (POSTERIOR_DRAW_LIVE_COPIES * 8 * n_age * n_wave)
+        return max(1, min(n_samples, budget))
+
     def _draw_jit_samples(
         self,
         pos_dict,
@@ -5234,11 +5270,13 @@ class Fitter:
         #      recomputed forwards simultaneously, negating most
         #      of the memory saving. Chunking keeps that to
         #      O(64 · activations) regardless of n_samples.)
-        #   4. otherwise unchunked (preserves prior behavior)
+        #   4. otherwise the memory-budget chunk from _auto_posterior_chunk
         if posterior_chunk_size is None:
             posterior_chunk_size = getattr(self, "_posterior_chunk_size", None)
         if posterior_chunk_size is None and getattr(self, "_memory_mode", "fast") == "low":
             posterior_chunk_size = 64
+        if posterior_chunk_size is None:
+            posterior_chunk_size = self._auto_posterior_chunk(n_samples)
         chunk = posterior_chunk_size if posterior_chunk_size else n_samples
         chunk = min(int(chunk), int(n_samples))
         if chunk >= n_samples:
@@ -5304,7 +5342,11 @@ class Fitter:
             posterior_chunk_size = getattr(self, "_posterior_chunk_size", None)
         if posterior_chunk_size is None and getattr(self, "_memory_mode", "fast") == "low":
             posterior_chunk_size = 64
-        batch_size = int(posterior_chunk_size) if posterior_chunk_size else 50
+        batch_size = (
+            int(posterior_chunk_size)
+            if posterior_chunk_size
+            else min(50, self._auto_posterior_chunk(n_samples))
+        )
         batch_size = min(n_samples, batch_size)
         draw_keys = jax.random.split(key, n_samples)
 

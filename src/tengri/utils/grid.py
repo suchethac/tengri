@@ -49,7 +49,9 @@ def make_log_age_grid(
 
     Notes
     -----
-    **JIT-compatible**: yes.
+    **JIT-compatible**: yes when ``n_grid`` is static: it sets the output
+    length of :func:`jax.numpy.linspace`, so a traced value cannot size the
+    grid (pass it via ``static_argnames=['n_grid']`` under :func:`jax.jit`).
 
     This grid is the internal representation for age in GP-based SFH models.
     The log-space parametrization provides better resolution at young ages and

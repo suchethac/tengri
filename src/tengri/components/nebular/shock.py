@@ -51,7 +51,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.components.nebular._line_ingest import rounded_labels_to_vacuum
+from tengri.components.nebular._line_ingest import (
+    flury_infrared_to_vacuum,
+    rounded_labels_to_vacuum,
+)
 from tengri.components.nebular._params import (
     DEFAULT_SHOCK_B_OVER_SQRT_N,
     DEFAULT_SHOCK_LOG_DENSITY,
@@ -315,10 +318,6 @@ def _load_flury2025_shock_grid() -> dict:
             )
         import h5py
 
-        from tengri.components.nebular._flury_infrared_wavelengths import (
-            FLURY_INFRARED_VACUUM_AA,
-        )
-
         rename = {"H1r_6563A": "HA_6563A", "H1r_4861A": "Hb_4861A"}
         with h5py.File(path, "r") as f:
             raw_names = [
@@ -328,12 +327,9 @@ def _load_flury2025_shock_grid() -> dict:
             waves = rounded_labels_to_vacuum(
                 f["line_wavelengths_aa"][:], half_width_aa=0.5, blends=False
             )
-            # Replace infrared line wavelengths (those with 'um' suffix before rename)
-            # with their exact vacuum values from the generated table.
-            waves = np.asarray(waves, dtype=np.float32)
-            for i, raw_name in enumerate(raw_names):
-                if raw_name in FLURY_INFRARED_VACUUM_AA:
-                    waves[i] = np.float32(FLURY_INFRARED_VACUUM_AA[raw_name])
+            # Replace infrared line wavelengths with their exact vacuum values from
+            # the generated table (unresolved labels keep their stored value).
+            waves = np.asarray(flury_infrared_to_vacuum(raw_names, waves), dtype=np.float32)
             return {
                 "velocities_kms": jnp.asarray(f["velocities_kms"][:]),
                 "b_axis": jnp.asarray(10.0 ** f["log_b_uG"][:]),

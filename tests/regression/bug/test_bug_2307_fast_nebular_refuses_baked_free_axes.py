@@ -51,7 +51,7 @@ def test_enable_fast_nebular_allows_pinned_optional_axes(tmp_path, synthetic_ssp
         "type": "cb19",
         "grid": str(grid_path),
         "neb_hbfrac": Fixed(0.5),
-        "neb_log_nH": Fixed(0.0),
+        "neb_log_nH": Fixed(2.0),
     }
 
     model = SEDModel.build(

@@ -508,10 +508,9 @@ class ShockNebular(SEDModelComponent):
 
         References
         ----------
-        .. [1] Storey, P. J. & Hummer, D. G. 1995, "Recombination line intensities
-           for hydrogenic ions - IV. Total recombination coefficients and
-           machine-readable tables for Z = 1 to 8", MNRAS 272, 41.
-           doi:10.1093/mnras/272.1.41
+        .. [1] Storey, P. J. & Hummer, D. G. 1995, "Recombination line intensities for hydrogenic
+           ions-IV. Total recombination coefficients and machine-readable tables for Z=1 to 8",
+           MNRAS 272, 41. doi:10.1093/mnras/272.1.41
         """
         l_shock_halpha, _f32 = self._halpha_anchor(p, sed_in, log_nion, templates)
         shock_sed = compute_shock_sed(

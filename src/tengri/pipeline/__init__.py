@@ -72,7 +72,6 @@ from tengri.inference.likelihoods.protocol import (
     CensoredLikelihood,
     GaussianLikelihood,
     MultivariateGaussianLikelihood,
-    StudentTLikelihood,
 )
 from tengri.inference.photometry_likelihood import PhotometryLikelihood
 from tengri.inference.spectroscopy_likelihood import SpectroscopyLikelihood
@@ -113,7 +112,6 @@ __all__ = [
     "SEDComponentConfig",
     "SEDComponentState",
     "SpectroscopyLikelihood",
-    "StudentTLikelihood",
     "XRaySEDComponent",
     "default_params_dict",
     "merge_declared_parameters",
@@ -132,6 +130,8 @@ _REMOVED_DUST_EMISSION_NAMES = frozenset(
     {"DustEmissionSEDComponent", "DustEmissionSEDComponentConfig", "DustEmissionSEDComponentState"}
 )
 
+_REMOVED_STUDENT_T_NAMES = frozenset({"StudentTLikelihood"})
+
 
 def __getattr__(name: str):
     if name in _REMOVED_DUST_EMISSION_NAMES:
@@ -144,4 +144,6 @@ def __getattr__(name: str):
             "'casey2012', 'schreiber2016', ...}. To import a component directly use e.g. "
             "tengri.components.dust.emission.templates.astrodust.AstrodustIRSEDComponent."
         )
+    if name in _REMOVED_STUDENT_T_NAMES:
+        raise AttributeError(f"{name!r} was removed. Use NoiseModel(student_t_dof=nu) instead.")
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -27,6 +27,7 @@ from tengri.inference._model_cache import _default_owner as _model_cache_owner
 from tengri.inference._prediction import assemble_eval_params
 from tengri.inference._sample_utils import _mean_params, check_posterior_method
 from tengri.inference.likelihoods.gaussian import diag_noise_operators
+from tengri.observation.noise_model import refuse_unwired_floor
 
 
 def run_nifty_fast_vi(
@@ -349,6 +350,7 @@ def _build_nifty_likelihood(fitter):
     and refuses ``data_mask`` limits (see
     ``tengri.inference._censoring.refuse_unsupported_censoring``).
     """
+    refuse_unwired_floor(fitter.model, "the legacy VI engine (NIFTy likelihood)")
     import nifty8.re as jft
 
     from tengri.observation.noise import (

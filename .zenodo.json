@@ -1,0 +1,30 @@
+{
+  "title": "tengri: A Differentiable, Modular Framework for Bayesian Galaxy SED Fitting",
+  "upload_type": "software",
+  "description": "Differentiable SED fitting with IFT star formation history priors.",
+  "creators": [
+    {
+      "name": "Cooray, Suchetha",
+      "affiliation": "Astronomical Institute, Tohoku University",
+      "orcid": "0000-0002-9217-1696"
+    }
+  ],
+  "license": "BSD-3-Clause",
+  "keywords": [
+    "galaxy",
+    "SED fitting",
+    "star formation history",
+    "differentiable programming",
+    "JAX",
+    "Bayesian inference",
+    "spectral energy distribution",
+    "automatic differentiation"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/suchethac/tengri",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    }
+  ]
+}

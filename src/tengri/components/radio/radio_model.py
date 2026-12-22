@@ -52,9 +52,27 @@ from tengri.protocols.component import (
     SEDComponentConfig,
     declared_default,
 )
-from tengri.utils.scale import is_float32_arithmetic
 
 __all__ = ["RadioPowerLawSEDComponent", "RadioPowerLawSEDComponentConfig"]
+
+
+def _published_log_or_linear(log_lum, linear_lum):
+    r"""The log companion when published, else the log of a finite linear luminosity.
+
+    The component base class injects ``-inf`` for a missing ``log_L_*`` key: that is
+    its "source absent" sentinel, not a published log. When a finite positive linear
+    luminosity *is* present, fall back to its ``log10`` instead; an overflowed
+    linear value keeps the sentinel so float32 never materializes ``inf``.
+    """
+    if log_lum is None:
+        return None
+    linear = jnp.asarray(linear_lum)
+    usable_linear = jnp.isfinite(linear) & (linear > 0.0)
+    return jnp.where(
+        (jnp.asarray(log_lum) == -jnp.inf) & usable_linear,
+        jnp.log10(jnp.where(usable_linear, linear, 1.0)),
+        jnp.asarray(log_lum),
+    )
 
 
 def _declared_free_prior(params: tuple[ParamDeclaration, ...], name: str) -> Uniform:
@@ -237,12 +255,12 @@ class RadioPowerLawSEDComponent(SEDModelComponent):
         # Read cross-component inputs with fallbacks
         L_ir = jnp.asarray(inputs.get("L_ir", 0.0))
         L_agn_bol = jnp.asarray(inputs.get("L_agn_bol", 0.0))
-        # Float32: the linear ~1e44 erg/s values are ``inf``, so the kernels are handed the
-        # log companions (they form the representable radio luminosity by ``pow10``). In
-        # float64 the logs are withheld and the linear path is unchanged.
-        use_log = is_float32_arithmetic(wave)
-        log_L_ir = inputs.get("log_L_ir") if use_log else None
-        log_L_agn_bol = inputs.get("log_L_agn_bol") if use_log else None
+        # Prefer published log companions in every precision: the linear ~1e44 erg/s
+        # values overflow float32, and AGN's linear ``L_agn_bol`` is stop_gradient'ed so
+        # it carries no derivative w.r.t. ``agn_log_lbol``. The kernels keep their
+        # linear-value fallback for a genuinely absent log companion.
+        log_L_ir = _published_log_or_linear(inputs.get("log_L_ir"), L_ir)
+        log_L_agn_bol = _published_log_or_linear(inputs.get("log_L_agn_bol"), L_agn_bol)
         log_mstar = jnp.asarray(inputs.get("log_mstar", 10.0))
         redshift = jnp.asarray(require_redshift(p, "components.radio.radio_model.predict"))
 

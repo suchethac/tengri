@@ -69,7 +69,7 @@ If you find evidence the feature shipped, **update this file** (move the item to
 
 ### 9. Correlated noise / jitter (audit was partly stale)
 - **Original claim:** no GP-correlated noise / per-pixel jitter.
-- **Verified state (2026-05-03):** `src/tengri/observation/noise.py` already provides `gp_noise_covariance`, `exp_squared_kernel`, and `matern32_kernel` for wavelength-correlated GP noise on spectroscopy. Per-pixel jitter is structurally the same as the new `apply_zp_floor` utility (added 2026-05-03 commit 16c8131) — apply it to a spectrum's per-pixel noise. Audit closed without further code changes.
+- **Verified state (2026-05-03):** `src/tengri/observation/noise.py` already provides `gp_noise_covariance`, `exp_squared_kernel`, and `matern32_kernel` for wavelength-correlated GP noise on spectroscopy. Per-pixel jitter is structurally the same as a per-band fractional floor — since D8 B2 that is `NoiseModel(calibration_floor=f, scale='observed')` on the model's `Observation` (the pre-fit floor utility it replaces is retired). Audit closed without further code changes.
 
 ### 5. Additional SFH parameterizations (audit was stale)
 - **Original claim:** missing constant, rising, piecewise (continuity), composite (quiescent + post-quench).
@@ -85,7 +85,7 @@ If you find evidence the feature shipped, **update this file** (move the item to
 
 ### 6. Per-band ZP systematic floor (resolved 2026-05-03)
 - **Original problem:** noise model supported a global Student-t-style calibration term (`noise_frac_cal`) but no first-class per-band / per-survey ZP systematic floor.
-- **Fix:** added `tengri.observation.apply_zp_floor(flux, noise, floor)` in `src/tengri/observation/noise.py`. Inflates noise as `σ²_eff = σ²_data + (f_floor × |F|)²` per band; caps achievable per-band SNR at `1/f_floor`. Tests in `tests/unit/test_zp_floor.py`.
+- **Fix:** added a per-band fractional floor utility in `src/tengri/observation/noise.py` (2026-05-03). It inflated noise as `σ²_eff = σ²_data + (f_floor × |F|)²` per band, capping achievable per-band SNR at `1/f_floor`. Since D8 B2 the utility is retired: the same floor is `NoiseModel(calibration_floor=f, scale='observed')` on the model's `Observation`, scored inside the likelihood on the detected bands (retirement tests in `tests/components/observation/test_zp_floor.py`, equivalence in `tests/contract/test_observed_floor_equivalence.py`).
 
 ### 10. Aperture-correction preprocessing (resolved 2026-05-03)
 - **Original problem:** pipeline assumed pre-corrected photometry; no in-tree utility for users to apply per-band aperture corrections.

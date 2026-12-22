@@ -49,11 +49,11 @@ pyright	src/tengri/observation/linear_marginal.py	3
 pyright	src/tengri/observation/noise.py	2
 pyright	src/tengri/observation/noise_model.py	1
 pyright	src/tengri/observation/observables.py	1
-pyright	src/tengri/observation/observation.py	20
+pyright	src/tengri/observation/observation.py	19
 pyright	src/tengri/observation/photometry.py	3
 pyright	src/tengri/observation/photometry_config.py	6
 pyright	src/tengri/observation/photometry_model.py	1
 pyright	src/tengri/observation/redshift_kernel.py	1
 pyright	src/tengri/observation/spectral_indices.py	7
-pyright	src/tengri/observation/spectroscopy.py	24
+pyright	src/tengri/observation/spectroscopy.py	17
 pyright	src/tengri/observation/spectrum.py	7

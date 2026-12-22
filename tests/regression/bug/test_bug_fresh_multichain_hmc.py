@@ -107,11 +107,12 @@ def test_chain_method_parallel_falls_back_without_devices(
 ):
     """chain_method='parallel' warns and falls back to vmap when too few devices.
 
-    With the default single CPU device, requesting parallel chains cannot use
-    pmap; it must degrade to vmap (still producing all chains), not crash.
+    Asking for one chain more than the JAX devices present cannot use pmap, however
+    many host devices the runner has; it must degrade to vmap (still producing all
+    chains), not crash.
     """
     tengri, model, flux = _tiny_model_and_data(synthetic_ssp_wide, synthetic_tophat_obs)
-    n_chains, n_samples = 2, 20
+    n_chains, n_samples = jax.device_count() + 1, 20
     fitter = tengri.Fitter(model, flux, flux / 20.0, data_type="photometry")
     with pytest.warns(RuntimeWarning, match="parallel"):
         post = fitter.run(

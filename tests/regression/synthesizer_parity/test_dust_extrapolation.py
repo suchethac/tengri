@@ -15,10 +15,15 @@ with hard wavelength caps. Tengri must avoid the same pitfall.
 
 from __future__ import annotations
 
+import functools
+
 import chex
 import jax
 import jax.numpy as jnp
 import pytest
+
+from tengri.forward.sed_model import _law_probe_kwargs
+from tests._law_required import unit_at_v_kwargs
 
 pytestmark = pytest.mark.regression_paper
 
@@ -96,7 +101,7 @@ class TestDustAttenuationFiniteness:
         or inf, breaking likelihood evaluation.
         """
         law_func = DUST_LAWS[law_name].callable
-        k = law_func(wide_wavelength_grid, **{})
+        k = law_func(wide_wavelength_grid, **_law_probe_kwargs(law_name))
 
         assert jnp.all(jnp.isfinite(k)), (
             f"Law {law_name!r} produced NaN or inf on wide grid: "
@@ -112,7 +117,7 @@ class TestDustAttenuationFiniteness:
         exp(-tau) ≤ 1 and causing unphysical amplification.
         """
         law_func = DUST_LAWS[law_name].callable
-        k = law_func(wide_wavelength_grid, **{})
+        k = law_func(wide_wavelength_grid, **_law_probe_kwargs(law_name))
 
         assert_non_negative(
             k,
@@ -134,7 +139,7 @@ class TestDustAttenuationFiniteness:
         """
         law_func = DUST_LAWS[law_name].callable
         wave_v = jnp.array([5500.0])
-        k_v = law_func(wave_v, **{})
+        k_v = law_func(wave_v, **unit_at_v_kwargs(law_name))
 
         # Most laws normalize to k(5500 A) = 1, but allow some tolerance
         # for parametric laws or those with different definitions.
@@ -160,8 +165,8 @@ class TestDustAttenuationFiniteness:
         wave_v = jnp.array([5500.0])
         wave_fir = jnp.array([300000.0])  # 30 µm = 3e5 Å
 
-        k_v = law_func(wave_v, **{})[0]
-        k_fir = law_func(wave_fir, **{})[0]
+        k_v = law_func(wave_v, **_law_probe_kwargs(law_name))[0]
+        k_fir = law_func(wave_fir, **_law_probe_kwargs(law_name))[0]
 
         # Far-IR should be much attenuated compared to V
         assert k_fir <= 0.1 * k_v, (
@@ -185,8 +190,8 @@ class TestDustAttenuationFiniteness:
         wave_uv = jnp.array([1500.0])
         wave_v = jnp.array([5500.0])
 
-        k_uv = law_func(wave_uv, **{})[0]
-        k_v = law_func(wave_v, **{})[0]
+        k_uv = law_func(wave_uv, **_law_probe_kwargs(law_name))[0]
+        k_v = law_func(wave_v, **_law_probe_kwargs(law_name))[0]
 
         assert k_uv > k_v, (
             f"Law {law_name!r} has inverted UV slope: k(1500 A)={k_uv:.6f}, k(V)={k_v:.6f}"
@@ -216,7 +221,9 @@ class TestDustAttenuationJitCompatibility:
         law_func = DUST_LAWS[law_name].callable
 
         # Should compile and run without error
-        k = assert_jit_matches_eager(law_func, wide_wavelength_grid)
+        k = assert_jit_matches_eager(
+            functools.partial(law_func, **_law_probe_kwargs(law_name)), wide_wavelength_grid
+        )
         chex.assert_tree_all_finite(k)
 
     @pytest.mark.parametrize(

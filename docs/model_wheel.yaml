@@ -468,7 +468,7 @@ modules:
     - label: Narayanan+18 (z)
       src:
       - list_dust_laws:narayanan_z
-    - label: TEA (Haskell+24)
+    - label: TEA (Faucher & Blanton 24)
       src:
       - list_dust_laws:tea
     - label: Conroy+10 bump

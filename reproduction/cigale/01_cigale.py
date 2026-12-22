@@ -105,7 +105,7 @@ if _CIGALE_DALE_PATH.is_file():
 warnings.filterwarnings("ignore")
 warnings.filterwarnings("default", module=r"tengri(\.|$)")
 tengri.plot.setup_style()
-plt.rcParams["figure.dpi"] = 120  # 22 inline figures, 4 MiB cap; ×1.44 scaling
+plt.rcParams["figure.dpi"] = 110  # 26 inline figures, 4 MiB cap
 
 # Unit-sanity guard: every panel below claims percent-level agreement,
 # which rests on the CIGALE-W/nm → tengri-erg/s/Hz converter in
@@ -120,8 +120,9 @@ print(
 
 # CIGALE's `sfhdelayed(..., normalise=True)` integrates the τ-delayed
 # shape to 1 M☉ formed. tengri's parametric SFHs adopt the Bagpipes /
-# Prospector convention: every shape is rescaled so that
-# `trapezoid(SFR, t_lookback) = 10**log_total_mass` exactly. Setting
+# Prospector convention: every shape is rescaled so that the mass formed (the
+# trapezoid over its lookback nodes plus the first cell, where the SFR is held
+# flat from now to the first node) is `10**log_total_mass`. Setting
 # `log_total_mass = 0.0` is the bit-for-bit equivalent.
 #
 # Dust mapping: CIGALE's `dustatt_modified_starburst(E_BV_lines)` applies a
@@ -507,9 +508,13 @@ assert t_t_valid.min() >= 0, f"negative cosmic age: min={t_t_valid.min()}"
 # Verify normalization: trapezoid of SFR over cosmic-age axis should be
 # 10**log_total_mass = 1.0 M☉ within numerical accuracy of the n_grid pipeline.
 # tengri's pipeline carries sfh_grid in decreasing lookback time, so
-# integrate against the increasing-time order.
+# integrate against the increasing-time order, counting the cell from the last
+# node to now, where tengri holds the SFR flat.
 _idx = np.argsort(t_t_valid)
-_mass_formed = float(np.trapezoid(sfr_t_valid[_idx], t_t_valid[_idx]))
+_mass_formed = float(
+    np.trapezoid(sfr_t_valid[_idx], t_t_valid[_idx])
+    + sfr_t_valid[_idx][-1] * (age_gyr * 1e9 - t_t_valid[_idx][-1])
+)
 print(f"tengri ∫SFR dt = {_mass_formed:.4f} M☉  (log_total_mass=0 → 1.0000)")
 
 
@@ -618,7 +623,8 @@ save_fig("cigale_02_sfh_tau.png")
 # number of points more than 1 % from CIGALE; the points that differ sit at
 # the discontinuity, so this is a sampling difference and not a difference in
 # the SFH. The printed ∫SFR dt is the trapezoid sum over tengri's sampled
-# history, to be read against the 1 M☉ the shape is normalized to.
+# history plus the cell from its last node to now, to be read against the
+# 1 M☉ the shape is normalized to.
 
 # %%
 t_c2, sfr_c2 = C.sfh_curve(
@@ -667,7 +673,11 @@ _t_2exp_valid = _t_2exp[_keep_2exp]
 _sfr_2exp_valid = _sfr_2exp[_keep_2exp]
 assert _t_2exp_valid.min() >= 0, f"negative cosmic age: min={_t_2exp_valid.min()}"
 _idx2 = np.argsort(_t_2exp_valid)
-_mass_2exp = float(np.trapezoid(_sfr_2exp_valid[_idx2], _t_2exp_valid[_idx2]))
+# tengri holds the SFR flat from its last node to now; count that cell.
+_mass_2exp = float(
+    np.trapezoid(_sfr_2exp_valid[_idx2], _t_2exp_valid[_idx2])
+    + _sfr_2exp_valid[_idx2][-1] * (_age_gyr_2exp * 1e9 - _t_2exp_valid[_idx2][-1])
+)
 print(f"tengri ∫SFR dt = {_mass_2exp:.4f} M☉  (log_total_mass=0 → 1.0000)")
 _sfr_shape_report("§2 sfh2exp", t_c2, sfr_c2, _t_2exp_valid, _sfr_2exp_valid, _age_gyr_2exp)
 
@@ -906,11 +916,11 @@ V.print_window_table(
 #
 # | quantity | tengri / CIGALE |
 # |---|---|
-# | 912–1200 Å | 1.063× |
+# | 912–1200 Å | 1.061× |
 # | 1200–3000 Å | 1.030× |
-# | 0.3–1 μm | 1.007× |
-# | stellar L_bol | 1.017× |
-# | Q_H (λ < 911.76 Å) | 1.150× |
+# | 0.3–1 μm | 1.008× |
+# | stellar L_bol | 1.018× |
+# | Q_H (λ < 911.76 Å) | 1.151× |
 #
 # The 200–912 Å band is not quoted: with the nebular emitter on, both codes
 # absorb nearly every Lyman-continuum photon, so there is nothing to take a
@@ -919,7 +929,7 @@ V.print_window_table(
 #
 # Three later sections are this table and nothing else. §6's dust IR is
 # normalized to `L_absorbed`, which inherits the L_bol offset weighted toward
-# the UV, and lands at 1.011× CIGALE's `dust.luminosity`. §11's synchrotron is
+# the UV, and lands at 1.012× CIGALE's `dust.luminosity`. §11's synchrotron is
 # anchored on the same luminosity, so that factor appears there as a flat
 # offset. §8's line luminosities scale with Q_H. None of those is a separate
 # discrepancy.
@@ -1072,14 +1082,12 @@ assert abs(_q_shift_3 / _n_ly_c3 - 1.0) < 0.01, "a 0.5 Myr aging should reproduc
 # one CIGALE `sfhdelayed` + `bc03` chain per case. Table over the
 # GALEX-through-2MASS bands (`UV_TO_NIR`), since this comparison carries
 # no dust IR. The worst band ratio in the printed table is τ = 3 Gyr, age = 1 Gyr
-# (1.066×, SDSS u). The τ = 1 and 3 Gyr cases at age 1 Gyr
-# have one band each outside 5 % (worst 1.062× and 1.066×, both SDSS u), where the
-# youngest stars carry the §3 convention; the remaining five cases have none. Of
-# those five, the three 10 Gyr cases tie at 1.044× (GALEX NUV, GALEX FUV and SDSS u for
-# τ = 0.3, 1 and 3 Gyr), and the worst band of each case is printed. The
-# quiescent cases sit near unity because Cue counts ionizing photons from every
-# stellar age, so the old population supplies the nebular far-UV that CIGALE also
-# includes.
+# (1.083×, SDSS u). At age 1 Gyr the τ = 0.3 and 1 Gyr cases have one band each
+# outside 5 % and τ = 3 Gyr has two (worst 1.058×, 1.079× and 1.083×, all SDSS u),
+# where the youngest stars carry the §3 convention. At age 10 Gyr the worst bands are
+# 1.032×, 1.039× and 1.055× (GALEX FUV, GALEX FUV and SDSS u for τ = 0.3, 1 and
+# 3 Gyr), so only τ = 3 Gyr has a band outside 5 %; the age 5 Gyr fiducial has none
+# (worst 1.042×, SDSS u). The worst band of each case is printed.
 
 # %%
 _tau_age_cases_grid = [
@@ -1204,9 +1212,9 @@ for _label, _w_ref, _L_ref, _w_t, _L_t in _cases_3b:
 # **Verification Status:** CROSSVAL: Attenuation law library
 
 # %%
-from tengri.dust import list_laws
+from tengri import list_dust_laws
 
-_tengri_laws = list_laws(headline=False).to_dict("fn")  # {name: fn(wave_aa) -> k at tau_V=1}
+_tengri_laws = list_dust_laws().to_dict("fn")  # {name: fn(wave_aa) -> k at tau_V=1}
 wave_law = np.logspace(np.log10(1000.0), np.log10(30000.0), 2000)
 
 
@@ -2068,21 +2076,21 @@ plt.show()
 # family, swept knob(s) free, via `predict_rest_sed`. `IR_BANDS` rows plus
 # the 8–1000 μm L_ν ratio locate each family's shape. Both implementations are normalized
 # on the same absorbed stellar energy (`L_absorbed`), and the 8–1000 μm L_ν ratios printed
-# below lie between 1.0111× and 1.0143× across the sweep. The filter-by-filter tables show
+# below lie between 1.0112× and 1.0143× across the sweep. The filter-by-filter tables show
 # where shapes differ: no row has a band outside 5 % (`f_pah` matches CIGALE's 0.05
 # default). `dl2014` is compared as dust emission alone: at α = 1 the dust is only
 # part of the total beyond 250 μm, and the rest is the nebular free-free continuum, so
 # a total-SED ratio there measures the nebular continuum and not the dust. Each code's
 # twin without dust emission, at the same attenuation, is subtracted from its total;
-# the dust-only 8–1000 μm medians are 1.0121×, 1.0118× and 1.0118× for α = 1, 2 and 3,
-# with worst filter ratios 1.012×, 0.985× and 0.975×.
+# the dust-only 8–1000 μm medians are 1.0123×, 1.0120× and 1.0120× for α = 1, 2 and 3,
+# with worst filter ratios 1.013×, 0.985× and 0.975×.
 # `schreiber2016` is the tabulated Schreiber et al. (2018) library as
 # CIGALE packages it: per unit dust mass, a dust-continuum and a PAH template at
 # each temperature (the library tabulates 15–99 K; pcigale accepts 15–60 K), mixed
 # by the PAH mass fraction `f_pah` as pcigale does and normalized to the absorbed
 # energy. At T = 25, 35 and 50 K
-# its 8–1000 μm ratio is 1.0117×, 1.0117× and 1.0118×, and its filter-by-filter median is
-# 1.011×, 1.011× and 1.012×, with worst cases of 1.021×, 1.020× and 1.038×.
+# its 8–1000 μm ratio is 1.0118×, 1.0119× and 1.0119×, and its filter-by-filter median is
+# 1.011×, 1.011× and 1.011×, with worst cases of 1.016×, 1.018× and 1.040×.
 
 # %%
 _peaks_6c = []
@@ -2455,10 +2463,10 @@ for _name, _cases in (
 # left panel overlays the two codes (pcigale as the wide band, tengri `graybody` as the line),
 # the dotted line is tengri's optically thin `mbb`, and the lower panel gives the ratios.
 # The comparison is of dust emission alone, each code's total minus its own twin without
-# dust emission, as in §6c. The `graybody` medians over 8–1000 μm are 1.0108×, 1.0112× and
-# 1.0114× at 25, 35 and 50 K, the same 1.1 % as the §6 anchor, with a worst filter of 1.015×,
+# dust emission, as in §6c. The `graybody` medians over 8–1000 μm are 1.0109×, 1.0114× and
+# 1.0115× at 25, 35 and 50 K, the same 1.2 % as the §6 anchor, with a worst filter of 1.015×,
 # 1.015× and 1.016× and no band outside 5 %. The optically thin `mbb` has 8–1000 μm medians of
-# 1.0465×, 1.0466× and 0.789×, and over 100–1000 μm 0.532×, 0.377× and 0.245×.
+# 1.0517×, 1.0406× and 0.801×, and over 100–1000 μm 0.532×, 0.377× and 0.245×.
 
 # %%
 from tengri.components.stellar.component import SFHBeyondOldestTemplateWarning
@@ -2657,18 +2665,18 @@ plt.show()
 # **Read the ionizing budget before the line ratios.** Every line scales with the
 # Q_H handed to the emitter, so the cell prints Q_H first: CIGALE's
 # `stellar.n_ly` against tengri's `nion`, both on the shared BC03 grid. There the
-# ratio is §3's age convention alone, 1.146× for this population. Both emitters
+# ratio is §3's age convention alone, 1.147× for this population. Both emitters
 # see the same stellar population, and the lines are compared on that shared
 # grid: tengri's from Cue's catalogue, which returns each line's integrated
 # luminosity independent of any wavelength grid, and CIGALE's from a window
 # integral over its own line-resolved grid.
 #
 # **Raw ratios and ratios per ionizing photon.** The raw line ratio contains Q_H;
-# line / Q_H takes it out and leaves the emitter. Hα and Hβ are 1.12× raw, which is
-# the 1.146× of Q_H less the emitter's deficit, and 0.974× and 0.978× per photon:
+# line / Q_H takes it out and leaves the emitter. Hα and Hβ are 1.11× and 1.12× raw, which is
+# the 1.147× of Q_H less the emitter's deficit, and 0.968× and 0.973× per photon:
 # Cue's Balmer emission per ionizing photon is 2–3 % below CIGALE's Cloudy grid, a
 # difference between two photoionization models.
-# [O III] is 0.96× raw and 0.834× per photon.
+# [O III] is 1.04× raw and 0.904× per photon.
 #
 # **[O III] and the U definition.** Two conventions set the [O III] per photon,
 # and neither is a normalization error. First, Cue's ionizing spectrum enters as a
@@ -2889,7 +2897,7 @@ for _c, _name in [(6564.61, "Hα"), (5008.24, "[O III]"), (4862.68, "Hβ")]:
 # **Reading the [O III]/Hβ response.** `neb_logU` reaches Cue unchanged as its own
 # ionization parameter. Cue's [O III]/Hβ response to it depends on the ionizing
 # spectrum Cue is fed. At the shape fitted to this population the ratio rises
-# modestly with logU (1.154, 1.596, 1.663 in the table above, for logU = −3, −2,
+# modestly with logU (1.101, 1.739, 1.850 in the table above, for logU = −3, −2,
 # −1.5). A final cell evaluates the network at Cue's own default (hard)
 # young-starburst shape and prints the ratio for it, which rises much more steeply
 # (3.416, 5.499, 6.085). The cell shows that the response depends on the ionizing
@@ -3123,7 +3131,7 @@ print(
 # CIGALE's defaults (`oa = 40°`, τ_9.7 = 7, p = q = 1, i = 30°,
 # `agn_polar_ebv = 0.03`, T = 100 K, β = 1.6).
 #
-# **Inclination and polar cone.** `agn_cos_inc` is the one inclination of every
+# **Inclination and polar cone.** `agn_inc_deg` is the one inclination of every
 # torus (cos 30° here). The polar cone shares the opening angle of the selected
 # torus (`agn_oa_skirtor`), so the cone's share of the disc follows the torus
 # geometry.
@@ -3854,8 +3862,8 @@ print(
 #
 # Fritz 2006: (τ, opening angle, ψ) ∈ {(1, 60°, 0.001°), (1, 100°, 40.1°),
 # (6, 60°, 89.99°)}, with r_ratio=60, β=−0.5, γ=4, a Schartmann disc,
-# fracAGN=0.3 and EBV=0.03. `agn_cos_inc` is the one inclination: the library's
-# viewing elevation is ψ = 90° − i, so the cell passes `agn_cos_inc = sin ψ`.
+# fracAGN=0.3 and EBV=0.03. `agn_inc_deg` is the one inclination: the library's
+# viewing elevation is ψ = 90° − i, so the cell passes `agn_inc_deg = 90° − ψ`.
 # CIGALE's opening angle is the full angle and maps to tengri's half-angle via
 # `agn_fritz_oa = (180 − opening_angle) / 2`. Under `cigale_joint` the Fritz torus
 # carries the same `agn_ir_frac` tie as SKIRTOR. Its tied disc is the library's isotropic
@@ -3866,12 +3874,12 @@ print(
 # the same on both sides.
 #
 # The Fritz comparison agrees in these three cases. The printed table gives band medians of
-# 1.011×, 1.009× and 1.010×, worst bands 0.975×, 0.974× and 0.974×, and none of 12 IR bands
+# 1.011×, 1.010× and 1.010×, worst bands 0.975×, 0.974× and 0.974×, and none of 12 IR bands
 # outside 5 %. Under `cigale_joint` the tied Fritz torus plus polar dust carries `agn_power`
 # at every ψ, as pcigale's `fritz2006` does: pcigale divides the dust by its own integral at
 # the chosen ψ and multiplies it by `agn_power`, so the library's per-inclination dust flux
 # does not enter the total. The cell prints the torus plus polar luminosity as a multiple of
-# `agn_power`, 1.011× at each of ψ = 0.001°, 40.1° and 89.99°, the same flat value as the
+# `agn_power`, 1.012× at each of ψ = 0.001°, 40.1° and 89.99°, the same flat value as the
 # SKIRTOR cases above. The per-sightline spectral shape of the torus is the library's; only
 # the total is held. The untied path (`agn_ir_frac = 0`) and `agn_norm="independent"` keep the
 # library's anisotropy.
@@ -3938,7 +3946,7 @@ m_skirtor_sweep = SEDModel.build(
             "type": "skirtor",
             "tau_skirtor": Uniform(3.0, 11.0, default=7.0),
             "oa_skirtor": Uniform(10.0, 80.0, default=40.0),
-            "cos_inc": Uniform(0.0, 1.0, default=float(np.cos(np.deg2rad(30.0)))),
+            "inc_deg": Uniform(0.0, 90.0, default=30.0),
             "all_params": Fixed(DEFAULT),
         },
         "atten": _POLAR_DUST_BLOCK,
@@ -3970,7 +3978,7 @@ for _tau, _oa, _i in _skirtor_grid:
             **p_sk_sweep,
             "agn_tau_skirtor": jnp.float64(_tau),
             "agn_oa_skirtor": jnp.float64(_oa),
-            "agn_cos_inc": jnp.float64(np.cos(np.deg2rad(_i))),
+            "agn_inc_deg": jnp.float64(_i),
         }
     )
     _w_t_9e = np.asarray(_pred_9e.sed.components["wavelength"])
@@ -4044,7 +4052,7 @@ m_fritz_sweep = SEDModel.build(
             "type": "fritz",
             "fritz_tau": Uniform(0.1, 10.0, default=1.0),
             "fritz_oa": Uniform(20.0, 60.0, default=60.0),
-            "agn_cos_inc": Uniform(0.0, 1.0, default=0.7071),
+            "inc_deg": Uniform(0.0, 90.0, default=45.0),
             "fritz_r_ratio": Fixed(60.0),
             "fritz_beta": Fixed(-0.5),
             "fritz_gamma": Fixed(4.0),
@@ -4072,8 +4080,8 @@ for _tau, _oa, _psy in _fritz_grid:
             **p_fritz_sweep,
             "agn_fritz_tau": jnp.float64(_tau),
             "agn_fritz_oa": jnp.float64(_oa_half),
-            # One inclination: the library elevation psi = 90 deg - i, cos i = sin psi.
-            "agn_cos_inc": jnp.float64(np.sin(np.radians(_psy))),
+            # One inclination: the library elevation is psi = 90 deg - i.
+            "agn_inc_deg": jnp.float64(90.0 - _psy),
         }
     )
     _w_t_9f = np.asarray(_pred_9f.sed.components["wavelength"])
@@ -4238,7 +4246,7 @@ for _name, _sed_e, _torus in (
 # **AGN-only shape.** The AGN-only SED is each code's AGN minus the same host without it. For
 # tengri it is the SKIRTOR template's disc plus torus
 # (`create_skirtor_components_from_grid`, the library `torus.skirtor` reads) at `agn_log_lbol`
-# and `agn_cos_inc = cos 30°`, with no host, so no host quantity enters. The
+# and `agn_inc_deg = 30`, with no host, so no host quantity enters. The
 # shape is the mean $L_\nu$ over 1.0–1.2 μm divided by the mean over 5400–5600 Å, and the
 # bolometric ratio compares the AGN-only $\int L_\nu\,d\nu$. pcigale reddens the type-1
 # disc by $E(B-V) = 0.03$ and re-emits that energy as polar dust, which this tengri model
@@ -4410,7 +4418,7 @@ save_fig("cigale_09_skirtor_agn_only.png")
 # the two coronas against photon energy, with the tengri/CIGALE ratio below.
 # Three conventions are matched: α_ox is derived from L_2500 (Just et al. 2007,
 # `L_2keV = L_2500 · 10^(α_ox/0.3838)`) on both sides at log₁₀ L_2500 = 29.47;
-# inclination follows Yang+2020 at i = 30° (`agn_cos_inc`); and N_H is pinned to
+# inclination follows Yang+2020 at i = 30° (`agn_inc_deg`); and N_H is pinned to
 # zero on both sides. The disc power is set through `agn_log_lbol` (the
 # angle-integrated accretion power), solved so that both codes' intrinsic L_2500
 # agree to the printed digits. At `log N_H = 0` tengri's Ricci et al. (2017)
@@ -4498,7 +4506,7 @@ def _cigale_l2500(sed):
     return float(sed.info["agn.intrin_Lnu_2500A_30deg"]) * 1e7
 
 
-def _tengri_xray(log_lbol, cos_inc):
+def _tengri_xray(log_lbol, inc_deg):
     return SEDModel.build(
         ssp_data=ssp,
         met=MET_FIDUCIAL,
@@ -4532,7 +4540,7 @@ def _tengri_xray(log_lbol, cos_inc):
             # No ``agn_ir_frac`` here: this section solves for the disc power
             # directly, so ``agn_log_lbol`` is the knob that acts.
             "agn_log_lbol": Fixed(log_lbol),
-            "agn_cos_inc": Fixed(cos_inc),
+            "agn_inc_deg": Fixed(inc_deg),
             "all_params": Fixed(DEFAULT),
         },
         xray={"type": "yang20", "log_nh": Fixed(0.0), "all_params": Fixed(DEFAULT)},
@@ -4541,7 +4549,6 @@ def _tengri_xray(log_lbol, cos_inc):
     )
 
 
-_COS30 = float(np.cos(np.radians(30.0)))
 
 # Solve both codes onto log10 L_2500 = 29.47 from one trial run each —
 # the disc scales linearly with sfr_A (CIGALE, via fracAGN) and with
@@ -4552,11 +4559,11 @@ sed_x = _cigale_xray(_SFR_A_XRAY, 30)
 w_x, L_x = _cigale_corona(sed_x)
 _l2500_c = _cigale_l2500(sed_x)
 
-_trial_t = _tengri_xray(11.5, _COS30).predict_state({})
+_trial_t = _tengri_xray(11.5, 30.0).predict_state({})
 _AGN_LOG_LBOL_XRAY = 11.5 + float(
     np.log10(_l2500_c / float(np.asarray(_trial_t.derived["L_2500_intrinsic"])))
 )
-state_x = _tengri_xray(_AGN_LOG_LBOL_XRAY, _COS30).predict_state({})
+state_x = _tengri_xray(_AGN_LOG_LBOL_XRAY, 30.0).predict_state({})
 _l2500_t = float(np.asarray(state_x.derived["L_2500_intrinsic"]))
 print(
     f"§10 matched disc L_2500: CIGALE log10={np.log10(_l2500_c):.4f}  "
@@ -4631,7 +4638,7 @@ for _i_deg, _col in zip((0, 30, 60, 80), ("C0", "C2", "C3", "C4")):
     _l25_i = _cigale_l2500(sed_i)
     _mu = float(np.cos(np.radians(_i_deg)))
     st_i = _tengri_xray(
-        _AGN_LOG_LBOL_XRAY + float(np.log10(_l25_i / _l2500_c)), _mu
+        _AGN_LOG_LBOL_XRAY + float(np.log10(_l25_i / _l2500_c)), float(_i_deg)
     ).predict_state({})
     w_ti = np.asarray(st_i.wave)
     L_ti = np.asarray(st_i.derived["sed_xray"])
@@ -4683,7 +4690,7 @@ save_fig("cigale_10b_xray_inclination.png")
 # table prints the host (hot gas plus binaries) and corona ratios at 2 keV and as a median over
 # 0.5–10 keV, beside the ratio of the two codes' 12 μm luminosities. The corona ratio follows
 # the 12 μm ratio at the 0.1 % level, so what separates the two codes is the AGN's
-# mid-infrared luminosity (§9, torus 1.011×) and not the X-ray module.
+# mid-infrared luminosity (§9, torus 1.012×) and not the X-ray module.
 
 # %%
 _LOPEZ_MASS = 1e11
@@ -4741,7 +4748,7 @@ def _build_tengri_lopez24(alpha_irx, with_agn):
             "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
             "atten": {"type": "none"},
             "agn_ir_frac": Fixed(0.3),
-            "agn_cos_inc": Fixed(_COS30),
+            "agn_inc_deg": Fixed(30.0),
             "all_params": Fixed(DEFAULT),
         }
         if with_agn
@@ -4761,8 +4768,8 @@ def _build_tengri_lopez24(alpha_irx, with_agn):
         agn=agn,
         xray={
             "type": "lopez24",
-            "log_nh": Fixed(0.0),
-            "alpha_irx": Fixed(alpha_irx),
+            # The AGN corona keys exist only with an AGN; the host-only model omits them.
+            **({"log_nh": Fixed(0.0), "alpha_irx": Fixed(alpha_irx)} if with_agn else {}),
             "all_params": Fixed(DEFAULT),
         },
         neb=NEB_FIDUCIAL_TENGRI,
@@ -4887,11 +4894,11 @@ save_fig("cigale_10c_xray_lopez24.png")
 # removed from Bell's total, that smaller TIR input and the 1.4 against
 # 1.4276 GHz anchor. The remaining numbers share one base, Bell's TIR total at
 # exactly 1.4 GHz: the synchrotron is 0.9033 of it and the nebular continuum
-# 0.0583, so (synchrotron + nebular continuum) / Bell
-# total is 0.9615. It falls below 1 because the
+# 0.0591, so (synchrotron + nebular continuum) / Bell
+# total is 0.9624. It falls below 1 because the
 # thermal share removed from the total, which is the Murphy et al. (2011) term at
 # the TIR input (0.0967), exceeds the nebular continuum by
-# 0.0385.
+# 0.0376.
 #
 # The ratio panel also compares the two thermal terms, the nebular continuum's
 # free-free tail and the Murphy et al. (2011) term, with CIGALE's synchrotron: a
@@ -5126,8 +5133,8 @@ save_fig("cigale_11_radio_synchrotron.png")
 #
 # **1. Per ionizing photon, Cue against Cloudy.** Each code's free-free continuum divided
 # by its own Q_H, at 3 cm, 1 cm, 3 mm and 1 mm. Cue's continuum per photon over CIGALE's
-# is 1.04–1.08× (1.044× at 3 cm, 1.077× at 1 cm, 1.075× at 3 mm and 1 mm), asserted to lie in 0.95–1.12×. The nebular continuum
-# ratio of the full SED is this ratio times §3's Q_H ratio, 1.150×: the excess there is
+# is 1.06–1.09× (1.059× at 3 cm, 1.093× at 1 cm, 1.091× at 3 mm and 1.093× at 1 mm), asserted to lie in 0.95–1.12×. The nebular continuum
+# ratio of the full SED is this ratio times §3's Q_H ratio, 1.151×: the excess there is
 # the age convention and the emitter, and not a normalization error in either code, since
 # lines and continuum share one Q_H.
 #
@@ -5143,7 +5150,7 @@ save_fig("cigale_11_radio_synchrotron.png")
 # at 0.4 GHz, 0.9 % at 1.4 GHz and 0.5 % at 70 GHz. $\alpha_B$ is the Hui & Gnedin (1997)
 # fit to the Ferland et al. (1992) case B coefficient, 2.592e-13 cm³ s⁻¹ at 10⁴ K.
 # CIGALE's continuum per photon is 0.78–0.80× this reference and Cue's is
-# 0.83–0.86×; both are asserted to lie in 0.70–1.00×. The
+# 0.85–0.87×; both are asserted to lie in 0.70–1.00×. The
 # reference is hydrogen at one temperature, so a gas at another temperature or with a
 # different ionization structure sits off it; the cell does not separate those.
 # CIGALE's library adds a trend that a hydrogen plasma does not have: its continuum per
@@ -5156,7 +5163,7 @@ save_fig("cigale_11_radio_synchrotron.png")
 # Q_H. A history that is nearly constant over 10 Myr (τ = 20 Gyr, age 1 Gyr) makes Q_H proportional to the
 # star formation rate over the last 10 Myr, so one SFR gives one Q_H; the radio block is
 # evaluated at the L_IR that Murphy et al.'s Eq. 4 assigns to that SFR. The ratio of the
-# two per unit Q_H is 0.985–1.119× (0.985× at 3 and 1 cm, 1.043× at 3 mm, 1.119× at 1 mm), asserted to lie in 0.8–1.25× at every
+# two per unit Q_H is 0.969–1.099× (0.969× at 3 and 1 cm, 1.025× at 3 mm, 1.099× at 1 mm), asserted to lie in 0.8–1.25× at every
 # wavelength the radio block reaches.
 #
 # **4. Continuity through 1 mm.** The radio SED with `freefree: True` has no step
@@ -5675,24 +5682,24 @@ plt.show()
 # | § | Block | Agreement |
 # |---|---|---|
 # | 1 | SSP | median residual 2.0–2.2e-8 at every age (float32 round-trip) |
-# | 2 | SFH | `delayed` median 1.00002×; `sfh2exp` median 1.00015×, 2 of 1969 points beyond 1 % (burst step); §2c median 1.000× except periodic exponential 0.999× and rectangular 0.993× |
-# | 3 | stellar SED | energy-weighted 912–1200 Å 1.063×, 1200–3000 Å 1.030×, 0.3–1 μm 1.007×, L_bol 1.017×, Q_H 1.150× (age convention: a continuous convolution gives 1.009× of tengri's Q_H, and aging every star by 0.5 Myr gives 1.000× of CIGALE's); §3b band medians 1.001–1.018×, worst band 1.055× (τ = 3 Gyr, age = 1 Gyr) |
+# | 2 | SFH | `delayed` median 0.99998×; `sfh2exp` median 1.00013×, 2 of 1969 points beyond 1 % (burst step); §2c median 1.000× except periodic exponential 0.999× and rectangular 0.993× |
+# | 3 | stellar SED | energy-weighted 912–1200 Å 1.061×, 1200–3000 Å 1.030×, 0.3–1 μm 1.008×, L_bol 1.018×, Q_H 1.151× (age convention: a continuous convolution gives 1.008× of tengri's Q_H, and aging every star by 0.5 Myr gives 1.000× of CIGALE's); §3b band medians 1.000–1.023×, worst band 1.083× (τ = 3 Gyr, age = 1 Gyr) |
 # | 4 | attenuation laws | max \|Δ\| 0.252 % (calzleit), 0.247 % (starburst + bump), 0.000 % (CF00); 0.000 % outside the 1500–1800 Å crossover |
-# | 5 | attenuation applied | energy-weighted 0.1–1 μm 1.0168× intrinsic and 0.9923× attenuated (912–1200 Å 1.0631×, 1.0571×); §5b band medians 0.997–1.000×; single-point maxima of 75–942 % over 0.1–1 μm sit on emission-line wings (line profile and grid sampling), not on the continuum |
-# | 6 | dust IR | 10–100 μm energy-weighted 1.013×; `L_absorbed` 1.0114× `dust.luminosity`; energy balance residual 0; §6c 8–1000 μm medians 1.0111–1.0143×, worst filter 1.043× (`dl2007`, qpah = 4.58); `dl2014` as dust emission alone 1.0121×, 1.0118×, 1.0118× at α = 1, 2, 3 with no band outside 5 %; `schreiber2016` 1.0115× |
-# | 6d | dust IR, `mbb` | dust emission alone, 8–1000 μm medians 1.0108×, 1.0112×, 1.0114× at T = 25, 35, 50 K with `graybody` (worst filter 1.015×, 1.015×, 1.016×, none outside 5 %); tengri's optically thin `mbb` 1.0465×, 1.0466×, 0.789× and, over 100–1000 μm, 0.532×, 0.377×, 0.245× |
-# | 7 | panchromatic | energy-weighted 1.0616× (912–1200 Å), 1.0614× (1250–3000 Å), 1.0125× (0.3–1 μm), 1.0081× (3–8 μm), 1.0127× (10–100 μm), 1.0118× (100–1000 μm) |
-# | 8 | nebular | Q_H 1.146× (shared SSP); raw Hα 1.12×, [O III] 0.96×, Hβ 1.12×, and per ionizing photon 0.974×, 0.834×, 0.978×; §8b at the six stable cases the largest ratio-of-ratios is 0.99× (Hα/Hβ), 2.06× ([O III]/Hβ) and 4.23× ([O II]/Hβ), with Z_gas = 0.041 degenerate in CIGALE's grid (18.87× and 44.38×); Hβ/Q_H at f_esc = 0.5 over f_esc = 0 is 0.3851 (tengri) and 0.3862 (CIGALE) against (1 − f)/(1 + 0.597 f) = 0.3851; Cue's [O III]/Hβ response to logU is 1.154 / 1.596 / 1.663 at the fitted shape and 3.416 / 5.499 / 6.085 at Cue's default hard shape, for logU = −3 / −2 / −1.5 |
-# | 9 | AGN, SKIRTOR | disc 1.0101×, torus 1.0113×, polar dust 1.0120× (§9); 1.0076×, 1.0150×, 0.9998× with the SKIRTOR disc (§9b); 1500–3000 Å full SED 1.027×, of which host 1.061× and disc 1.009×; §9d `R_faceon` 0.998154×, quadrature term 0.994058×, curve term 1.002761×, polar reference 0.996803× (`polar_law="bongiorno"`; 0.970908× with the default `"smc"`); §9e SKIRTOR grid band medians 1.011–1.012×, worst band 1.013× |
-# | 9 | AGN, Fritz | §9e band medians 1.011×, 1.009×, 1.010× (worst bands 0.975×, 0.974×, 0.974×; none of 12 bands outside 5 %): under `cigale_joint` tengri's torus plus polar dust is 1.011× of `agn_power` at every ψ, as pcigale holds it |
+# | 5 | attenuation applied | energy-weighted 0.1–1 μm 1.0175× intrinsic and 0.9919× attenuated (912–1200 Å 1.0615×, 1.0557×); §5b band medians 0.996–1.000×; single-point maxima of 75–942 % over 0.1–1 μm sit on emission-line wings (line profile and grid sampling), not on the continuum |
+# | 6 | dust IR | 10–100 μm energy-weighted 1.011×; `L_absorbed` 1.0116× `dust.luminosity`; energy balance residual 0; §6c 8–1000 μm medians 1.0112–1.0143×, worst filter 1.044× (`dl2007`, qpah = 4.58); `dl2014` as dust emission alone 1.0123×, 1.0120×, 1.0120× at α = 1, 2, 3 with no band outside 5 %; `schreiber2016` 1.0118–1.0119× |
+# | 6d | dust IR, `mbb` | dust emission alone, 8–1000 μm medians 1.0109×, 1.0114×, 1.0115× at T = 25, 35, 50 K with `graybody` (worst filter 1.015×, 1.015×, 1.016×, none outside 5 %); tengri's optically thin `mbb` 1.0517×, 1.0406×, 0.801× and, over 100–1000 μm, 0.532×, 0.377×, 0.245× |
+# | 7 | panchromatic | energy-weighted 1.0600× (912–1200 Å), 1.0614× (1250–3000 Å), 1.0137× (0.3–1 μm), 1.0057× (3–8 μm), 1.0109× (10–100 μm), 1.0121× (100–1000 μm) |
+# | 8 | nebular | Q_H 1.147× (shared SSP); raw Hα 1.11×, [O III] 1.04×, Hβ 1.12×, and per ionizing photon 0.968×, 0.904×, 0.973×; §8b at the six stable cases the largest ratio-of-ratios is 0.98× (Hα/Hβ), 1.97× ([O III]/Hβ) and 6.62× ([O II]/Hβ), with Z_gas = 0.041 degenerate in CIGALE's grid (36.14× and 55.49×); Hβ/Q_H at f_esc = 0.5 over f_esc = 0 is 0.3851 (tengri) and 0.3862 (CIGALE) against (1 − f)/(1 + 0.597 f) = 0.3851; Cue's [O III]/Hβ response to logU is 1.101 / 1.739 / 1.850 at the fitted shape and 3.416 / 5.499 / 6.085 at Cue's default hard shape, for logU = −3 / −2 / −1.5. The [O II]/Hβ gap is open: at logU = −3 tengri's ratio is 4.78× CIGALE's, and the two codes use different nebular models (Cue against CIGALE's CLOUDY templates), so which input drives it is not isolated |
+# | 9 | AGN, SKIRTOR | disc 1.0103×, torus 1.0115×, polar dust 1.0122× (§9); 1.0077×, 1.0151×, 1.0000× with the SKIRTOR disc (§9b); 1500–3000 Å full SED 1.027×, of which host 1.061× and disc 1.009×; §9d `R_faceon` 0.998154×, quadrature term 0.994058×, curve term 1.002761×, polar reference 0.996803× (`polar_law="bongiorno"`; 0.970908× with the default `"smc"`); §9e SKIRTOR grid band medians 1.011–1.012×, worst band 1.013× |
+# | 9 | AGN, Fritz | §9e band medians 1.011×, 1.010×, 1.010× (worst bands 0.975×, 0.974×, 0.974×; none of 12 bands outside 5 %): under `cigale_joint` tengri's torus plus polar dust is 1.012× of `agn_power` at every ψ, as pcigale holds it |
 # | 9 | AGN, tied disc edge | step across the 10 Å library edge, F(10⁻)/[F(10⁺) T_X], 1.0000–1.0032 for Fritz and SKIRTOR at cos i = 0.94, 0.70, 0.30; pcigale `fritz2006` and `skirtor2016` have 0 grid points shortward of 10 Å |
 # | 9 | AGN, SKIRTOR normalization | agn_log_lbol = log10(P_acc / L_sun) with P_acc = 0.4931 L_intrin,disc agn_power; AGN-only NIR/V shape 0.960×, V 1.013×, 1.0–1.2 μm 0.972×, bolometric 1.062× at E(B−V) = 0.03, and 1.005×, 0.936×, 0.940×, 0.921× at E(B−V) = 0 |
 # | 10 | X-ray | 1.010× at 2 keV and as a 0.5–10 keV median, at i = 0°, 30°, 60° and 80° |
-# | 10c | X-ray, `lopez24` | L_12μm 1.0115×, corona 1.0124× at 2 keV and as a 0.5–10 keV median for α_IRX = 0, 0.3, 0.6, corona over L_12μm 1.0009×; host (hot gas and binaries) 0.992× at 2 keV, 0.994× median |
-# | 11 | radio | synchrotron 1.0114× across 0.1–100 GHz against ×1.0114 predicted from the §6 energy balance alone, with `nu_ref: "21cm"` and `ir_window: "total"` set as in pcigale's `radio` module (`freefree: False`) |
-# | 11b | free-free | per ionizing photon Cue / CIGALE 1.04–1.08× (1.044× at 3 cm, 1.077× at 1 cm, 1.075× at 3 mm and 1 mm); against the analytic reference CIGALE 0.78–0.80× and Cue 0.83–0.86×; radio block / Cue 0.985–1.119× (0.985× at 3 and 1 cm, 1.043× at 3 mm, 1.119× at 1 mm); continuity through 1 mm: largest |d ln L_ν / d ln λ| 0.326 over 0.1–3 mm, flux ratio across 1 mm 0.9775 |
+# | 10c | X-ray, `lopez24` | L_12μm 1.0116×, corona 1.0125× at 2 keV and as a 0.5–10 keV median for α_IRX = 0, 0.3, 0.6, corona over L_12μm 1.0009×; host (hot gas and binaries) 0.992× at 2 keV, 0.993× median |
+# | 11 | radio | synchrotron 1.0115–1.0116× across 0.1–100 GHz against ×1.0116 predicted from the §6 energy balance alone, with `nu_ref: "21cm"` and `ir_window: "total"` set as in pcigale's `radio` module (`freefree: False`) |
+# | 11b | free-free | per ionizing photon Cue / CIGALE 1.06–1.09× (1.059× at 3 cm, 1.093× at 1 cm, 1.091× at 3 mm and 1.093× at 1 mm); against the analytic reference CIGALE 0.78–0.80× and Cue 0.85–0.87×; radio block / Cue 0.969–1.099× (0.969× at 3 and 1 cm, 1.025× at 3 mm, 1.099× at 1 mm); continuity through 1 mm: largest |d ln L_ν / d ln λ| 0.326 over 0.1–3 mm, flux ratio across 1 mm 0.9775 |
 # | 12 | IGM | max \|ΔT\| 4.4e-2, 4.6e-2, 2.0e-2 at z = 3, 5, 7; median \|ΔT\| 6.4e-4, 1.5e-4, 4.4e-7 (CIGALE evaluates the n ≥ 3 Lyman lines and the Lyα equation choice at the source redshift, tengri at each absorber's, as Meiksin's Table 1 defines); T(1730 Å, z = 5) is 0.003283 for tengri and 0.000909 for CIGALE against Meiksin's Table 2 0.003277; redward of Lyβ the max \|ΔT\| is ≤ 2.8e-16 |
-# | full | CIGALE-mode SED | optical 1.02× (16–84 %: 1.00–1.07×); X-ray 0.99× (1 keV), 0.99× (5 keV); radio 1.02× (1.4 GHz), 1.02× (150 MHz); 1 mm / 3 mm / 1 cm / 3 cm 1.02× / 1.09× / 1.07× / 1.04× |
+# | full | CIGALE-mode SED | optical 1.03× (16–84 %: 1.00–1.07×); X-ray 0.99× (1 keV), 0.99× (5 keV); radio 1.02× (1.4 GHz), 1.02× (150 MHz); 1 mm / 3 mm / 1 cm / 3 cm 1.02× / 1.10× / 1.08× / 1.04× |
 #
 # tengri's `graybody`, and not its optically thin `mbb`, is CIGALE's `mbb` (§6d).
 #

@@ -69,6 +69,7 @@ this order.
    | `src/tengri/__init__.py` | Derives via `importlib.metadata.version("astro-tengri")` with fallback to reading `pyproject.toml` |
    | `docs/conf.py` | Derives via `import tengri; release = tengri.__version__` |
    | `CITATION.cff` | **MUST BE MANUALLY SYNCED** — hand-update `version: 0.1.0` (guarded by `tools/check_version_single_source.py`) |
+   | `.zenodo.json` | Carries no version: Zenodo takes it from the GitHub release tag |
 
    To catch any legacy hard-coded version strings, run:
 
@@ -83,6 +84,9 @@ this order.
    from `pyproject.toml`.** Run the same grep again *after* the bump on the old
    version string — survivors should only be the `jax-metal` floor and the
    publish.yml example tag.
+
+   Set `date-released` in `CITATION.cff` to the tag date (the file carries a
+   `TODO at tag` line where it goes).
 
    Run `python tools/assemble_changelog.py --write` and commit the folded `CHANGELOG.md`
    together with the bump — `## [Unreleased]`
