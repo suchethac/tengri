@@ -2658,8 +2658,19 @@ class Observation:
                     dust_mode = "single"
                 else:
                     dust_mode = "none"
+                from tengri.observation.line_projection import (
+                    nebular_line_split,
+                    shock_line_split,
+                )
+
+                line_splits = (
+                    nebular_line_split(
+                        state.derived, state.derived.get("sed_nebular"), state.wave
+                    ),
+                    shock_line_split(state.derived, None, state.wave),
+                )
                 correction = spectral_igm_correction(
-                    igm_weighted_parts(state.derived, dust_mode),
+                    igm_weighted_parts(state.derived, dust_mode, line_splits, state.wave),
                     rest_t,
                     reach,
                     state.wave,

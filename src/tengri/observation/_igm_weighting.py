@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import jax.numpy as jnp
 
+from tengri.observation.line_projection import line_band_lnu, nebular_line_split, shock_line_split
 from tengri.utils.band_projection import project_bands
 
 __all__ = [
@@ -56,7 +57,7 @@ def _sum_seds(*seds):
     return out
 
 
-def igm_weighted_parts(derived, dust_mode: str) -> list[tuple]:
+def igm_weighted_parts(derived, dust_mode: str, line_splits: tuple, wave) -> list[tuple]:
     """Each non-stellar band contribution to the LUT total, with its dense spectrum.
 
     Mirrors how :meth:`Observation.predict_via_precomp` assembles the total in
@@ -69,13 +70,17 @@ def igm_weighted_parts(derived, dust_mode: str) -> list[tuple]:
         The forward state's derived keys.
     dust_mode : {"two_component", "single", "none"}
         Which dust branch the projector took.
+    line_splits : tuple
+        Nebular and shock LineSplits for the dust-free case, in that order.
+    wave : ndarray, shape (n_wave,)
+        Rest wavelength grid [Angstrom].
 
     Returns
     -------
-    list of (ndarray, ndarray or None)
+    list of (ndarray, ndarray or None, LineSplit or None)
         ``(band flux, shape (n_filters,) [erg/s/Hz], dense rest spectrum,
-        shape (n_wave,) [erg/s/Hz])`` pairs. Bands carried by a component with
-        no spectrum here keep the filter-averaged transmission.
+        shape (n_wave,) [erg/s/Hz], LineSplit)`` triples. Bands carried by a
+        component with no spectrum here keep the filter-averaged transmission.
     """
     get = derived.get
     parts = []
@@ -84,32 +89,43 @@ def igm_weighted_parts(derived, dust_mode: str) -> list[tuple]:
 
     if dust_mode == "two_component":
         neb_att = get("nebular_phot_lnu_attenuated_precomp")
-        if neb_att is not None:
-            parts.append((neb_att, get("sed_nebular_attenuated_precomp")))
+        sed_neb_att = get("sed_nebular_attenuated_precomp")
+        sed_neb_int = get("sed_nebular_intrinsic")
+        if neb_att is not None and sed_neb_att is not None and sed_neb_int is not None:
+            split = nebular_line_split(derived, sed_neb_att, wave, intrinsic=sed_neb_int)
+            parts.append((neb_att, sed_neb_att, split))
         elif neb is not None:
             screen = get("dust_diff_attenuation_precomp") * get("dust_bc_attenuation_precomp")
-            parts.append((screen * neb, sed_neb))
+            parts.append((screen * neb, sed_neb, None))
         shock_att = get("shock_phot_lnu_attenuated_precomp")
-        if shock_att is not None:
-            parts.append((shock_att, get("sed_shock_attenuated_precomp")))
+        sed_shock_att = get("sed_shock_attenuated_precomp")
+        if shock_att is not None and sed_shock_att is not None:
+            split = shock_line_split(derived, sed_shock_att, wave, intrinsic=sed_shock)
+            parts.append((shock_att, sed_shock_att, split))
     elif dust_mode == "single":
-        # One λ_eff screen over the nebular bucket, which also holds shock here.
+        # One λ_eff screen over the nebular bucket, which also holds shock here. Its lines
+        # keep the node-spike weight: the single-screen LUT is not line-split (a known limit,
+        # already 3% off the exact path at z = 7.3 on plain main).
         bucket = _sum_seds(neb, shock)
         if bucket is not None:
-            parts.append((get("dust_attenuation_precomp") * bucket, _sum_seds(sed_neb, sed_shock)))
+            parts.append(
+                (get("dust_attenuation_precomp") * bucket, _sum_seds(sed_neb, sed_shock), None)
+            )
     else:
         # The nebular grid serves its band flux as sub-band chunks instead, which
         # :func:`subband_igm_correction` weights.
         if neb is not None and get("nebular_phot_lnu_subband_precomp") is None:
-            parts.append((neb, sed_neb))
+            split = line_splits[0] if len(line_splits) > 0 else None
+            parts.append((neb, sed_neb, split))
         if shock is not None:
-            parts.append((shock, sed_shock))
+            split = line_splits[1] if len(line_splits) > 1 else None
+            parts.append((shock, sed_shock, split))
 
     agn_att = get("agn_phot_lnu_attenuated_precomp")
     if agn_att is not None:
-        parts.append((agn_att, get("sed_agn_attenuated_precomp")))
+        parts.append((agn_att, get("sed_agn_attenuated_precomp"), None))
     elif get("agn_phot_lnu_precomp") is not None:
-        parts.append((get("agn_phot_lnu_precomp"), get("sed_agn")))
+        parts.append((get("agn_phot_lnu_precomp"), get("sed_agn"), None))
     return parts
 
 
@@ -118,7 +134,7 @@ def spectral_igm_correction(parts, transmission, reach, wave, bands, z, band_fac
 
     Parameters
     ----------
-    parts : list of (ndarray, ndarray or None)
+    parts : list of (ndarray, ndarray or None, LineSplit or None)
         From :func:`igm_weighted_parts`.
     transmission : ndarray, shape (n_wave,)
         IGM transmission on the rest grid at ``z`` [dimensionless].
@@ -146,13 +162,40 @@ def spectral_igm_correction(parts, transmission, reach, wave, bands, z, band_fac
     n_filters = band_factor.shape[0]
     t_avg = band_factor[reach]
     correction = jnp.zeros(n_filters, dtype=band_factor.dtype)
-    for band_flux, sed in parts:
+    for band_flux, sed, split in parts:
         if sed is None:
             continue
-        num = project_bands(sed, wave, bands, z, node_transmission=transmission, select=reach)
-        den = project_bands(sed, wave, bands, z, select=reach)
-        live = den != 0.0
-        t_own = jnp.where(live, num / jnp.where(live, den, 1.0), t_avg)
+        if split is not None:
+            S_c = sed - split.nodes
+            num = (
+                project_bands(S_c, wave, bands, z, node_transmission=transmission, select=reach)
+                + line_band_lnu(
+                    split,
+                    bands.padded()[0],
+                    bands.padded()[1],
+                    z,
+                    bands.convention,
+                    transmission_at_lines=split.igm,
+                )[reach]
+            )
+            den = (
+                project_bands(S_c, wave, bands, z, select=reach)
+                + line_band_lnu(
+                    split,
+                    bands.padded()[0],
+                    bands.padded()[1],
+                    z,
+                    bands.convention,
+                    transmission_at_lines=1.0,
+                )[reach]
+            )
+            live = den != 0.0
+            t_own = jnp.where(live, num / jnp.where(live, den, 1.0), t_avg)
+        else:
+            num = project_bands(sed, wave, bands, z, node_transmission=transmission, select=reach)
+            den = project_bands(sed, wave, bands, z, select=reach)
+            live = den != 0.0
+            t_own = jnp.where(live, num / jnp.where(live, den, 1.0), t_avg)
         correction = correction.at[reach].add(band_flux[reach] * (t_own - t_avg))
     return correction
 
