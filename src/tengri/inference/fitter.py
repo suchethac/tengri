@@ -1231,12 +1231,16 @@ def _corner_estimate(exact_model, lut_model, flat_noise, n_channels, data_type):
     if n_phot == 0 or n_phot > n_channels:
         return None
     sigma = flat_noise.reshape(-1, n_channels)[:, :n_phot]
-    est_all = err[None, :] / np.maximum(sigma, np.finfo(float).tiny)
+    valid_estimate = np.isfinite(sigma) & (sigma > 0.0) & np.isfinite(err)[None, :]
+    if not np.any(valid_estimate):
+        return None
+    est_all = np.full(sigma.shape, np.nan, dtype=float)
+    np.divide(err[None, :], sigma, out=est_all, where=valid_estimate)
     i_flat = int(np.nanargmax(est_all))
     band = i_flat % n_phot
     flux = max(abs(float(exact[band])), np.finfo(float).tiny)
     bias = float(err[band]) / flux
-    model_snr = flux / max(float(sigma.reshape(-1)[i_flat]), np.finfo(float).tiny)
+    model_snr = flux / float(sigma.reshape(-1)[i_flat])
     return float(est_all.reshape(-1)[i_flat]), band, bias, model_snr, corner_clause(corner)
 
 

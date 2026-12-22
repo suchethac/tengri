@@ -45,7 +45,12 @@ from tengri import (
 from tengri.components.dust.laws._registry import law_screen_keys
 from tengri.config.exceptions import PrecompBiasWarning
 from tengri.inference import _precomp_steep_attenuation as steep
-from tengri.inference.fitter import Fitter, _central_params, _warn_if_lut_bias_amplified
+from tengri.inference.fitter import (
+    Fitter,
+    _central_params,
+    _corner_estimate,
+    _warn_if_lut_bias_amplified,
+)
 
 pytestmark = pytest.mark.contract
 
@@ -55,6 +60,38 @@ _SDSS = ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]
 
 def _observation(bands):
     return Observation(photometry=Photometry.from_names(bands))
+
+
+def test_corner_estimate_ignores_invalid_noise_channels(monkeypatch):
+    """Invalid/masked bands cannot hide the largest valid corner estimate."""
+    exact_model = type("Model", (), {"spec": type("Spec", (), {"free_params": ()})()})()
+    lut_model = object()
+    monkeypatch.setattr(
+        steep,
+        "corner_lut_error",
+        lambda *_args: (np.array([0.1, 0.2, 0.3]), np.array([1.0, 1.0, 1.0]), {}),
+    )
+    result = _corner_estimate(
+        exact_model,
+        lut_model,
+        np.array([0.01, 0.0, np.nan, np.inf, 0.1, -1.0]),
+        3,
+        "photometry",
+    )
+    assert result is not None
+    assert result[1] == 0
+    assert result[0] == pytest.approx(10.0)
+
+
+def test_corner_estimate_skips_when_all_noise_is_invalid(monkeypatch):
+    exact_model = type("Model", (), {"spec": type("Spec", (), {"free_params": ()})()})()
+    monkeypatch.setattr(
+        steep,
+        "corner_lut_error",
+        lambda *_args: (np.array([0.1]), np.array([1.0]), {}),
+    )
+    result = _corner_estimate(exact_model, object(), np.array([0.0, np.nan]), 1, "photometry")
+    assert result is None
 
 
 @pytest.fixture(scope="module")
