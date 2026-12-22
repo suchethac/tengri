@@ -67,8 +67,7 @@ lgmet_scatter = 0.1
 # ─────────────────────────────────────────────────────────────────────────────
 
 [inference]
-# Default method for the module-level fit_model() when its method argument is
-# omitted. Fitter.run(), ForwardModel.fit() and SEDModel.fit() default to
+# Fitter.run(), ForwardModel.fit() and SEDModel.fit() default to
 # DEFAULT_METHOD = "mcmc_nuts" (tengri.inference._backend_registry), not to
 # this value.
 #
