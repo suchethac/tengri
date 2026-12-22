@@ -27,24 +27,32 @@ _GALAXY_REMOVED = (
 )
 
 
-class _RemovedFacade(type):
-    """Metaclass: any attribute read on the removed class raises the migration error."""
+class Galaxy:
+    """Removed: use :meth:`tengri.ForwardModel.fit` (#3547 D2); every entry point raises.
 
-    def __getattr__(cls, name: str):
-        if name.startswith("__") and name.endswith("__"):
-            raise AttributeError(name)
-        from tengri.config.exceptions import ConfigError
-
-        raise ConfigError(_GALAXY_REMOVED)
-
-
-class Galaxy(metaclass=_RemovedFacade):
-    """Removed: use :meth:`tengri.ForwardModel.fit` (#3547 D2). Always raises ``ConfigError``."""
+    A plain class: constructing it, or calling the two former constructors ``from_arrays`` and
+    ``from_observation``, raises with the migration. Any other attribute is an ordinary
+    ``AttributeError``, so introspection (``inspect``, autodoc, pickle) is unaffected.
+    """
 
     def __init__(self, *args, **kwargs):
-        from tengri.config.exceptions import ConfigError
+        _raise_removed()
 
-        raise ConfigError(_GALAXY_REMOVED)
+    @classmethod
+    def from_arrays(cls, *args, **kwargs):
+        """Removed (#3547 D2); always raises ``ConfigError``."""
+        _raise_removed()
+
+    @classmethod
+    def from_observation(cls, *args, **kwargs):
+        """Removed (#3547 D2); always raises ``ConfigError``."""
+        _raise_removed()
+
+
+def _raise_removed():
+    from tengri.config.exceptions import ConfigError
+
+    raise ConfigError(_GALAXY_REMOVED)
 
 
 def doctor() -> str:
