@@ -2496,7 +2496,9 @@ def resample_template(
 _LOGLOG_SERIES_U = 0.05
 
 
-def loglog_integral(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
+def loglog_integral(
+    x: jnp.ndarray, y: jnp.ndarray, *, weight_power: float = 0.0, nonpositive: str = "interpolant"
+) -> jnp.ndarray:
     """Integrate ``y`` over ``x`` treating each segment as a power law.
 
     The integral of the interpolant :func:`resample_template` builds, so a
@@ -2515,6 +2517,13 @@ def loglog_integral(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
     :math:`s = -1`: a real case, since :math:`\\nu F_\\nu` flat is exactly
     :math:`s = -1`.
 
+    On a segment with a non-positive endpoint (a zero or negative node value,
+    which a template can carry exactly) :func:`resample_template` does not use
+    the log-log law: it falls back to the quantity ``F`` linear in
+    :math:`t = \\ln x`. With :math:`y = F \\, x^{\\text{weight\\_power}}` that
+    segment integrates the exact integral of ``F`` linear in ``t``, so the
+    contract holds for every segment, not only the positive ones.
+
     Parameters
     ----------
     x : array_like, shape (n,)
@@ -2524,6 +2533,18 @@ def loglog_integral(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
         their sign convention.
     y : array_like, shape (n,)
         Values at ``x`` (any units).
+    weight_power : float, optional
+        ``y = F * x**weight_power`` where ``F`` is the quantity
+        :func:`resample_template` interpolates (default 0.0, so ``y`` itself is
+        the interpolated quantity). A weighted integrand such as
+        :math:`L_\nu c / \\lambda^2` is passed as ``y = L_\\nu c / x^2`` with
+        ``weight_power = -2.0`` without changing ``y``.
+
+    nonpositive : {"interpolant", "trapezoid"}, optional
+        How a segment with a non-positive endpoint is integrated. ``"interpolant"`` (default)
+        is the exact integral of what :func:`resample_template` builds there. ``"trapezoid"``
+        is the trapezoid in ``x`` of ``y``, the rule pcigale uses on its native grids; a path
+        that reproduces pcigale (the SKIRTOR polar reference ``R``) keeps it.
 
     Returns
     -------
@@ -2534,9 +2555,9 @@ def loglog_integral(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
     -----
     **JIT-compatible**: yes.
 
-    **Gradient-safe**: yes; segments with a non-positive endpoint fall back to
-    the trapezoid rule under a double-``where``, so the discarded ``log``
-    branch cannot form ``0 * inf`` in the VJP.
+    **Gradient-safe**: yes; segments with a non-positive endpoint integrate ``F``
+    linear in ``t = ln x`` under a double-``where``, so the discarded branch
+    cannot form ``0 * inf`` in the VJP.
     """
     x0, x1 = x[:-1], x[1:]
     y0, y1 = y[:-1], y[1:]
@@ -2568,8 +2589,57 @@ def loglog_integral(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
     ratio = jnp.where(small, series, jnp.expm1(u_safe) / u_safe)
 
     power_law = x0 * y0_safe * a * ratio
-    trapezoid = 0.5 * (y0 + y1) * (x1 - x0)
-    return jnp.sum(jnp.where(positive, power_law, trapezoid))
+
+    # Non-positive segments: y = F * x**weight_power with F linear in t = ln x,
+    # exactly the interpolant resample_template builds there. With q = weight_power + 1,
+    # m = (F1 - F0) / a and P0, P1 = x0**q, x1**q:
+    #   I = F0 * P0 E0 + m * P0 E1,  P0 E0 = (P1 - P0) / q,  P0 E1 = (a P1 - P0 E0) / q.
+    # P1 = x0**q * exp(q a) is formed as a power, never as exp(q a) beside x0**q, so a wide
+    # ln x span with a large q cannot overflow an intermediate the product would have kept finite.
+    # A zero-width segment (a repeated node, as on a publication grid) integrates to 0: its
+    # slope m = (F1 - F0) / a is 0 / 0, so it leaves the fallback branch altogether.
+    p = float(weight_power)
+    q = p + 1.0
+    F0 = y0 * jnp.power(x0, -p)
+    F1 = y1 * jnp.power(x1, -p)
+    wide = (~positive) & (a != 0.0)
+    F0_safe = jnp.where(wide, F0, 1.0)
+    F1_safe = jnp.where(wide, F1, 1.0)
+    a_safe = jnp.where(wide, a, 1.0)
+    x0_safe = jnp.where(wide, x0, 1.0)
+    x1_safe = jnp.where(wide, x1, 1.0)
+
+    if q == 0.0:
+        # weight_power = -1: dx / x = dt, the integral of F dt on [0, a].
+        P0E0 = a_safe
+        P0E1 = 0.5 * a_safe * a_safe
+    else:
+        P0 = jnp.power(x0_safe, q)
+        P1 = jnp.power(x1_safe, q)
+        z = q * a_safe
+        small = jnp.abs(z) < _LOGLOG_SERIES_U
+        E0_series = (
+            P0 * a_safe * (1.0 + z * (1.0 / 2.0 + z * (1.0 / 6.0 + z * (1.0 / 24.0 + z / 120.0))))
+        )
+        E1_series = (
+            P0
+            * a_safe
+            * a_safe
+            * (1.0 / 2.0 + z * (1.0 / 3.0 + z * (1.0 / 8.0 + z * (1.0 / 30.0 + z / 144.0))))
+        )
+        E0_formula = (P1 - P0) / q
+        E1_formula = (a_safe * P1 - E0_formula) / q
+        P0E0 = jnp.where(small, E0_series, E0_formula)
+        P0E1 = jnp.where(small, E1_series, E1_formula)
+
+    m = (F1_safe - F0_safe) / a_safe
+    fallback = F0_safe * P0E0 + m * P0E1
+
+    if nonpositive == "trapezoid":
+        fallback = 0.5 * (y0 + y1) * (x1 - x0)
+    elif nonpositive != "interpolant":
+        raise ValueError(f"nonpositive must be 'interpolant' or 'trapezoid', got {nonpositive!r}.")
+    return jnp.sum(jnp.where(positive, power_law, jnp.where(wide, fallback, 0.0)))
 
 
 def _pchip_slice(ax: jnp.ndarray, table: jnp.ndarray, axis_idx: int, value) -> jnp.ndarray:
