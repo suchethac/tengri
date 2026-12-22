@@ -456,7 +456,17 @@ def _core_row(setup: PerAgeSetup, row) -> dict:
         out["phot_pp"] = _per_photon(state.derived["nebular_phot_lnu_precomp"], valid, neg)
         out["rest_pp"] = _per_photon(state.derived["nebular_restband_lnu_precomp"], valid, neg)
     if setup.needs_sed:
-        out["sed_pp"] = _per_photon(state.derived["sed_nebular"], valid, neg)
+        sed_neb = state.derived.get("sed_nebular")
+        if sed_neb is None:
+            # Unreachable by construction: a per-Q_H grid attaches only to a
+            # Q_H-linear (photoionized) backend, which publishes the continuum.
+            # Loud rather than a zero channel (#3868: a template-mode nebular
+            # leaves the key absent on purpose).
+            raise ValueError(
+                "per-age nebular grid: sed_nebular is absent; a per-Q_H grid needs "
+                "a photoionized backend, which publishes the nebular continuum."
+            )
+        out["sed_pp"] = _per_photon(sed_neb, valid, neg)
     return out
 
 

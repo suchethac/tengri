@@ -111,6 +111,7 @@ from tengri.forward.sed_model_types import (
 )
 from tengri.forward.ssp_guard import check_ssp_flux_not_splat
 from tengri.inference._backend_registry import DEFAULT_METHOD
+from tengri.observation.line_aliasing import point_resampling_alias_warning
 from tengri.observation.photometry import (
     FILTER_COVERAGE_TOLERANCE,
     ab_mag_from_flux,
@@ -141,6 +142,7 @@ from tengri.utils.grid import (
     make_log_age_grid,
 )
 from tengri.utils.host_array import device_table
+from tengri.utils.physics_constants import C_KM_S, GAUSSIAN_FWHM_PER_SIGMA
 from tengri.utils.scale import apply_log10_scale, log10_four_pi_dl2
 
 #: Gaussian-stencil quadrature for :meth:`SEDModel._line_igm_transmission`
@@ -4281,6 +4283,10 @@ class SEDModel(_ModelRuntime):
         if self._approx_config_feature is not None:
             self._resolve_feature_precomp(self._approx_config_feature, observation)
 
+        # Advisory: point resampling aliases lines narrower than a pixel (#3693).
+        # Runs once at build, on concrete values, never inside a JIT trace.
+        self._warn_if_point_resampling_aliases_lines()
+
     def _resolve_feature_precomp(self, cfg, observation) -> None:
         """Build the emission-line precompute selected by ``approx=FeaturePrecomp()``.
 
@@ -6855,6 +6861,71 @@ class SEDModel(_ModelRuntime):
             return None
         return spectroscopy.resolve_conserving(self.wavelengths, self._resample_z_ref())
 
+    def _warn_if_point_resampling_aliases_lines(self) -> None:
+        """Warn once at build when point resampling cannot resolve the narrowest line.
+
+        The spectrum channel is point-sampled (``resample="point"``, or
+        ``"auto"`` resolving to point) and the narrowest rendered emission
+        line's effective sigma -- line width and instrument kernel added in
+        quadrature; the stellar ``sigma_v_kms`` does not broaden emission lines -- is
+        below one pixel width.
+        The sampled line flux is then wrong by up to about 1.2 % (#3693); the
+        message names :class:`~tengri.observation.spectroscopy.Spectroscopy`
+        with ``resample='conserving'`` as the flux-conserving option.
+
+        Emits :class:`~tengri.config.exceptions.AdvisoryWarning`, once, at model
+        build; never on later predict calls.
+
+        Notes
+        -----
+        Host-side and static: all reads are concrete NumPy values and nothing
+        here is traced. The warning itself is outside the ``try`` block, which
+        guards only the reads of optional attributes that may be missing (no
+        spectroscopy channel, no ``eline_sigma_kms`` parameter), so an
+        exception the existing code would have raised is never swallowed.
+        """
+        # Guard the reads of optional attributes that may be missing; the
+        # warning itself stays outside this block.
+        try:
+            observation = self.observation
+            if observation is None:
+                return
+            spectroscopy = observation.spectroscopy
+            if spectroscopy is None:
+                return
+            if self._spectrum_resample_decision() is not False:
+                return  # no spectroscopy channel, or not point-sampled
+            if "eline_sigma_kms" not in self.spec.valid_param_names:
+                return  # the model renders no lines with a width parameter
+            dist = self.spec.get_distribution("eline_sigma_kms")
+            sigma_line = float(dist.value) if dist.is_fixed else float(dist.lo)
+            if spectroscopy.has_resolution_matrix:
+                # A banded resolution matrix replaces the Gaussian instrument kernel;
+                # it carries no single R to turn into a sigma here.
+                sigma_instrument = 0.0
+            else:
+                resolution = spectroscopy.resolution
+                sigma_instrument = (
+                    0.0
+                    if resolution is None
+                    else float(
+                        C_KM_S
+                        / (
+                            GAUSSIAN_FWHM_PER_SIGMA
+                            * float(np.max(np.asarray(resolution, dtype=float)))
+                        )
+                    )
+                )
+            wave_obs = np.asarray(spectroscopy.wave_obs, dtype=float)
+            pixel_width_kms = float(C_KM_S * float(np.min(np.diff(wave_obs) / wave_obs[1:])))
+        except (AttributeError, KeyError):
+            return
+        msg = point_resampling_alias_warning(
+            pixel_width_kms, sigma_line, sigma_instrument_kms=sigma_instrument
+        )
+        if msg is not None:
+            warnings.warn(msg, AdvisoryWarning, stacklevel=2)
+
     def _resample_z_ref(self) -> float:
         """Redshift at which ``resample="auto"`` is decided (#2530, #3171).
 
@@ -7915,6 +7986,12 @@ class SEDModel(_ModelRuntime):
         grid = getattr(self, "_nebular_grid_table", None)
         if grid is not None and grid.per_age_rank is not None:
             tail = (*tail, ("per_age_rank", int(grid.per_age_rank)))
+        # The dust-to-H ratio reaches only an emission component that reads it (THEMIS); key it
+        # only then, so every other model keeps its signature (#4243).
+        if self._dust_emission_reads_md_over_mh():
+            tail = (*tail, ("dust_ir_md_over_mh", self._dust_ir_md_over_mh))
+        if getattr(self, "_uses_molecular", False):
+            tail = (*tail, ("uses_molecular", True))
         signature = derive_key(
             self,
             SIGNATURE_POLICY,
@@ -7923,6 +8000,12 @@ class SEDModel(_ModelRuntime):
         )
         self._signature_memo = signature
         return signature
+
+    def _dust_emission_reads_md_over_mh(self) -> bool:
+        """Whether the dust-emission component reads the dust-to-H ratio (THEMIS)."""
+        from tengri.components.dust.emission.templates.themis import MD_OVER_MH_MODELS
+
+        return getattr(self, "_dust_emission_model", None) in MD_OVER_MH_MODELS
 
     def _invalidate_signature(self) -> None:
         """Clear the memoized :meth:`compile_signature`.
