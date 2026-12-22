@@ -39,6 +39,12 @@ from tengri.components.stellar.sfh.mean_sfh import triweight_burst
 
 pytestmark = pytest.mark.contract
 
+
+def _formed(sfr, t):
+    """Formed mass from lookback 0: trapezoid plus the first cell held flat (#3228)."""
+    return np.trapezoid(sfr, t) + sfr[0] * t[0]
+
+
 _W = Fixed(DEFAULT)
 _Z = Fixed(0.05)
 _LOG_FBURST = -0.5
@@ -123,8 +129,8 @@ def test_the_burst_carries_fraction_f_of_the_formed_mass(ssp_data_fsps, burst):
     sfr_const = np.asarray(s_const.derived["sfr_history"])
     sfr_mix = np.asarray(s_mix.derived["sfr_history"])
 
-    m_total = np.trapezoid(sfr_mix, lbt)
-    m_burst = np.trapezoid(sfr_mix - (1.0 - _F) * sfr_const, lbt)
+    m_total = _formed(sfr_mix, lbt)
+    m_burst = _formed(sfr_mix - (1.0 - _F) * sfr_const, lbt)
     assert abs(m_burst / m_total - _F) < 1e-6, (
         f"burst carries {m_burst / m_total:.6f} of the mass, not {_F:.6f}"
     )
@@ -150,7 +156,7 @@ def test_the_burst_mass_is_independent_of_the_smooth_history_peak(ssp_data_fsps)
         lbt = np.asarray(s_const.derived["sfh_grid_lbt_yr"])
         sfr_const = np.asarray(s_const.derived["sfr_history"])
         sfr_mix = np.asarray(s_mix.derived["sfr_history"])
-        masses.append(np.trapezoid(sfr_mix - (1.0 - _F) * sfr_const, lbt))
+        masses.append(_formed(sfr_mix - (1.0 - _F) * sfr_const, lbt))
 
     np.testing.assert_allclose(masses[0], masses[1], rtol=1e-6, atol=0.0)
     np.testing.assert_allclose(masses[0], _F * 1e10, rtol=1e-3, atol=0.0)

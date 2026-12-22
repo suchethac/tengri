@@ -94,7 +94,8 @@ def test_sfr_history_integrates_to_requested_mass(family, z, log_mass, built):
     st = model.predict_state({mass_key: log_mass})
     lookback_yr = np.asarray(st.derived["sfh_grid_lbt_yr"])
     sfr = np.asarray(st.derived["sfr_history"])
-    integral = float(np.trapezoid(sfr, lookback_yr))
+    # The first cell back to lookback 0 is formed mass too (#3228).
+    integral = float(np.trapezoid(sfr, lookback_yr) + sfr[0] * lookback_yr[0])
     assert integral == pytest.approx(10.0**log_mass, rel=RTOL)
 
 

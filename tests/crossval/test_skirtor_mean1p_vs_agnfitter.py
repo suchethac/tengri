@@ -138,18 +138,8 @@ def test_extents_match_h5(grid):
     from tengri.components.agn._params import PARAMS
 
     by_name = {pd.name: pd.prior for pd in PARAMS}
-    # The sightline is the AGN's one agn_cos_inc; the library is keyed at
-    # i = arccos(agn_cos_inc), so cos of the 0-90 deg axis spans the declared [0, 1].
-    cos_inc = by_name["agn_cos_inc"]
-    np.testing.assert_allclose(
-        (float(cos_inc.lo), float(cos_inc.hi)),
-        (
-            np.cos(np.radians(float(grid["incl"].max()))),
-            np.cos(np.radians(float(grid["incl"].min()))),
-        ),
-        rtol=0.0,
-        atol=1e-12,
-    )
+    inc = by_name["agn_inc_deg"]
+    assert inc.bounds == (float(grid["incl"].min()), float(grid["incl"].max()))
 
 
 def test_composable_wiring_differs_from_sibling_and_gradients_live(synthetic_ssp_wide):
@@ -183,7 +173,7 @@ def test_composable_wiring_differs_from_sibling_and_gradients_live(synthetic_ssp
                 "type": "composable",
                 "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT)},
                 "torus": {"type": torus_type, "all_params": all_params},
-                "agn_cos_inc": all_params,
+                "agn_inc_deg": all_params,
                 "all_params": Fixed(DEFAULT),
                 "agn_log_lbol": Fixed(12.0),
                 "norm": "independent",
@@ -201,14 +191,14 @@ def test_composable_wiring_differs_from_sibling_and_gradients_live(synthetic_ssp
 
     m_free = _build("skirtor_agnfitter_1p", FREE)
     free_agn = {p for p in m_free.spec.free_params if p.startswith("agn_")}
-    assert {"agn_cos_inc", "agn_torus_frac"} <= free_agn
+    assert {"agn_inc_deg", "agn_torus_frac"} <= free_agn
 
     p0 = dict(m_free.spec.sample(jax.random.PRNGKey(0)))
 
     def obj(pd):
         return jnp.log(jnp.sum(m_free.predict_photometry(pd)) + 1e-300)
 
-    for name in ("agn_cos_inc", "agn_torus_frac"):
+    for name in ("agn_inc_deg", "agn_torus_frac"):
         v0 = jnp.asarray(p0[name])
         g = float(jax.grad(lambda v, name=name: obj({**p0, name: v}))(v0))
         assert jnp.isfinite(g), (

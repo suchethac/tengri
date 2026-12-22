@@ -18,8 +18,25 @@ import pytest
 from tengri.components.grid_support import dig_logu_below_fraction
 from tengri.config.exceptions import GridSupportWarning, ParameterError
 from tengri.parameters import FREE, Fixed, Uniform, parse_groups
+from tests._cloudy_grid import write_synthetic_cloudy_grid
 
 pytestmark = pytest.mark.regression_bug
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _cloudy_grid_on_the_data_path(tmp_path_factory):
+    """A synthetic CLOUDY grid on the data path, with the real grids' log U hull (-4 to -1).
+
+    The reach check reads the default grid's log U axis ([-4, -1] on every shipped grid), and
+    CI has no cloudy_grid_*.h5, so the grid is written here in the real layout.
+    """
+    data_dir = tmp_path_factory.mktemp("cloudy_data")
+    write_synthetic_cloudy_grid(
+        data_dir / "cloudy_grid_mist.h5", log_u_axis=(-4.0, -3.0, -2.0, -1.0)
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("TENGRI_DATA_DIR", str(data_dir))
+        yield
 
 
 def _build(neb):
