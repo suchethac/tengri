@@ -15171,7 +15171,7 @@ class SEDModel(_ModelRuntime):
 
         Examples
         --------
-        >>> result = model.fit(flux, noise)
+        >>> result = ForwardModel.build(sed=model).fit(flux, noise)
         >>> ax = model.plot_sfh_posterior(result)
         >>> ax.set_yscale("log")
         """
@@ -15283,17 +15283,17 @@ class SEDModel(_ModelRuntime):
         Returns
         -------
         str
-            Canonical method name for ``Fitter.run()`` or ``model.fit()``.
+            Canonical method name for ``Fitter.run()`` or ``ForwardModel.fit()``.
 
         Notes
         -----
         Based on model dimensionality, complexity, and available precomputation.
-        Use as input to ``model.fit(method=model.recommend_method())``.
+        Use as input to ``ForwardModel.build(sed=model).fit(method=model.recommend_method())``.
 
         Examples
         --------
         >>> method = model.recommend_method()
-        >>> result = model.fit(flux, noise, method=method)
+        >>> result = ForwardModel.build(sed=model).fit(flux, noise, method=method)
         """
         method, _ = self._method_recommendation()
         return method
