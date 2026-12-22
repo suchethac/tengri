@@ -441,4 +441,4 @@ def test_shock_line_coefficients_equal_project_bands(convention):
                 ]
             )
             scale = float(np.max(np.abs(coeff[:, j, :])))
-            np.testing.assert_allclose(coeff[i, j], expected, rtol=1e-4, atol=1e-9 * scale)
+            np.testing.assert_allclose(coeff[i, j], expected, rtol=1e-10, atol=1e-9 * scale)

@@ -203,8 +203,10 @@ def test_shock_coefficients_equal_the_integral_of_each_delta_line():
 
     Since #4255 a line is its Gaussian profile at the declared default width of 100 km/s, not
     a node spike. The reference is a plain-numpy integral on a dense grid (independent of the
-    kernel). Measured max relative difference is 1.8e-5 over the 24 lines (the 0.02 A full-spectrum
-    render agrees to the same level), the spike definition differs by 3.7e-3, so rtol = 1e-4.
+    kernel). The line wavelengths are float32 in the grid, so the reference casts them to
+    float64 first (without that its own rounding gave a spurious 1.8e-5). Measured agreement
+    2e-14, the node
+    spike differs by 3.7e-3, so rtol = 1e-10.
     """
     fw, ft = _padded_filters()
     result = mappings_shock_precompute.band_table(
@@ -229,7 +231,7 @@ def test_shock_coefficients_equal_the_integral_of_each_delta_line():
                 ]
             )
             scale = max(float(np.max(np.abs(coeff[:, frame, :]))), 1e-300)
-            np.testing.assert_allclose(coeff[i, frame], expected, rtol=1e-4, atol=1e-9 * scale)
+            np.testing.assert_allclose(coeff[i, frame], expected, rtol=1e-10, atol=1e-9 * scale)
 
 
 def _dust_context(model, z_nodes=None) -> BandTableContext:

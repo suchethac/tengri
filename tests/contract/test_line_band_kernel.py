@@ -238,3 +238,40 @@ def test_the_window_is_read_not_the_whole_table(monkeypatch):
     monkeypatch.setattr(band_projection, "LINE_WINDOW_SEGMENTS", 10**6)
     dense = _kernel([4500.0], [100.0], 0.0, [_dense_filter()], FilterConvention.BESSELL)
     np.testing.assert_allclose(narrow, dense, rtol=1e-8, atol=0.0)
+
+
+@pytest.mark.parametrize("sigma_kms", [30.0, 100.0, 300.0])
+@pytest.mark.parametrize("offset_sigma", [-1.5, 0.0, 1.5])
+def test_line_at_a_filter_edge_reads_its_width(sigma_kms, offset_sigma, monkeypatch):
+    """A line within 1.5 sigma of the filter's blue edge reads the profile, so the width shows.
+
+    The filter is a 500 A ramp-up from zero at its edge. The padded kernel is compared with the
+    plain-numpy Gaussian integral at the same width (rtol 1e-8), and on or beyond the edge the
+    response at this width must differ from the 3 km/s (near-spike) response by more than 1e-2,
+    so a width that is ignored or mis-scaled fails here.
+    """
+    from tests.contract import _line_band_reference
+    from tests.contract._line_band_reference import gaussian_line_band
+
+    # The edge is a kink, so the reference's trapezoid converges as 1/N^2: 4e6 points give 3e-10.
+    monkeypatch.setattr(_line_band_reference, "N_GRID", 4_000_001)
+    fw = np.concatenate([np.linspace(4000.0, 5000.0, 21), np.full(4, 5000.0)])
+    ft = np.concatenate([np.linspace(0.0, 1.0, 21), np.zeros(4)])
+    z = 0.0
+    sigma_aa = 4000.0 * sigma_kms / 2.99792458e5
+    lam = 4000.0 + offset_sigma * sigma_aa
+    got = float(
+        line_band_weights_padded(
+            jnp.asarray([lam]),
+            jnp.asarray(fw[None, :]),
+            jnp.asarray(ft[None, :]),
+            z,
+            FilterConvention.BESSELL,
+            sigma_kms=sigma_kms,
+        )[0, 0]
+    )
+    want = gaussian_line_band(lam, sigma_kms, z, fw, ft)
+    assert got == pytest.approx(want, rel=1e-8, abs=0.0)
+    if offset_sigma <= 0.0:  # on or beyond the edge the response is the profile's tail
+        spike = gaussian_line_band(lam, 3.0, z, fw, ft)
+        assert abs(want / spike - 1.0) > 1e-2

@@ -13,13 +13,14 @@ import numpy as np
 
 _C_AA_S = 2.99792458e18
 _C_KMS = 2.99792458e5
-N_GRID = 200001
+N_GRID = 40001
 
 
 def gaussian_line_band(lam0, sigma_kms, z, fw, ft, *, energy=False):
     """Band response [1/Hz] of a unit line luminosity [erg/s], ``fw``/``ft`` unpadded."""
     fw = np.asarray(fw, dtype=np.float64)
     ft = np.asarray(ft, dtype=np.float64)
+    lam0 = np.float64(lam0)
     keep = fw > 0.0
     fw, ft = fw[keep], ft[keep]
     weight = (lambda x: x**-2.0) if energy else (lambda x: 1.0 / x)
