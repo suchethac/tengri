@@ -63,7 +63,7 @@ import numpy as np
 import pytest
 
 import tengri
-from tengri.components.agn._params import PARAMS as _AGN_PARAMS
+from tengri.components.agn._params import PARAMS as _AGN_PARAMS, cos_inc_prior
 from tengri.components.agn.blocks.torus import skirtor_torus_block
 from tengri.components.agn.skirtor import (
     _find_skirtor_grid,
@@ -283,7 +283,13 @@ def test_skirtor_torus_all_declared_params_match_canonical():
         name = decl.name
         if name in _DELIBERATE_DEVIATIONS:
             continue
-        canonical = declared_prior(_AGN_PARAMS, name)
+        # agn_cos_inc is the internal cosine of the one public inclination agn_inc_deg:
+        # its canonical declaration is the cosine of that declaration (cos_inc_prior).
+        canonical = (
+            cos_inc_prior(_AGN_PARAMS)
+            if name == "agn_cos_inc"
+            else declared_prior(_AGN_PARAMS, name)
+        )
         class_prior = decl.prior
         if class_prior.lo != canonical.lo:
             mismatches.append(f"{name}.lo: class={class_prior.lo} canonical={canonical.lo}")

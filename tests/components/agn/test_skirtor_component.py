@@ -23,6 +23,7 @@ import pytest
 
 from tengri.components.agn.skirtor_model import SKIRTORTorus, SKIRTORTorusConfig
 from tengri.components.sed_model_component import _REGISTRY, SEDModelComponent
+from tengri.config.exceptions import ConfigError
 from tests._bounds import assert_non_negative
 
 pytestmark = pytest.mark.contract
@@ -351,22 +352,27 @@ class TestSKIRTORPredictParity:
 class TestSKIRTORMissingData:
     """Test graceful degradation when templates are unavailable."""
 
-    def test_no_templates_no_crash(self):
-        """predict() returns zero emission when data is None."""
+    def test_no_templates_raises_not_zero(self):
+        """predict() with no template data raises; a torus never emits zero silently (#1738).
+
+        It used to return the input SED unchanged with ``log_L_agn_torus = -inf``, a torus
+        that contributes nothing with no word said. Leave the component out to run without one.
+        """
         comp = SKIRTORTorus(config=SKIRTORTorusConfig(grid_path=None))
-        # Don't load anything
         assert not hasattr(comp, "data") or comp.data is None
 
         sed_in = jnp.zeros(100)
         params = dict(_PREDICT_PARAMS)
         wave = jnp.logspace(4, 7, 100)
 
-        sed_out, published = comp.predict(params, sed_in, wave)
+        with pytest.raises(ConfigError, match="SKIRTOR torus: no template data"):
+            comp.predict(params, sed_in, wave)
 
-        assert jnp.allclose(sed_out, sed_in), "Should return input SED unchanged"
-        assert published["log_L_agn_torus"] == -jnp.inf, (
-            "Should publish zero luminosity (-inf dex)"
-        )
+    def test_unset_grid_path_raises_at_load(self):
+        """load() with no grid_path names the way out: remove the torus component."""
+        comp = SKIRTORTorus(config=SKIRTORTorusConfig(grid_path=None))
+        with pytest.raises(ConfigError, match="remove the torus component"):
+            comp.load(wave=jnp.logspace(4, 7, 100))
 
     def test_load_nonexistent_path_raises(self):
         """load() raises for a grid_path that is set but cannot be loaded.
@@ -374,8 +380,9 @@ class TestSKIRTORMissingData:
         Degrading to ``None`` here would be graceful in the wrong direction: the
         user named a grid file, so a typo would silently become a fit in which
         the torus contributes zero and every ``agn_*_skirtor`` parameter is a
-        no-op. Only an *unset* grid_path means "no torus wanted" -- see
-        :func:`test_no_templates_no_crash` above, which still holds.
+        no-op. An *unset* grid_path raises too (``ConfigError``, see
+        :func:`test_unset_grid_path_raises_at_load`): leave the component out to run without a
+        torus.
         """
         comp = SKIRTORTorus(config=SKIRTORTorusConfig(grid_path="/nonexistent/path.h5"))
         with pytest.raises(FileNotFoundError, match=re.escape("/nonexistent/path.h5")):

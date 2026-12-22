@@ -4,11 +4,6 @@
 # commit the smaller file.
 beagle 1.62 1
 cigale 1.25 1
-prospect_r 0.28 2
-prospect_r 0.66 1
-prospect_r 0.74 1
-prospect_r 1.326 2
-prospect_r 1.49 1
-prospector 1.035 1
+prospect_r 0.28 1
 prospector 3.4 1
 synthesizer 0.19 1

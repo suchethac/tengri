@@ -1444,7 +1444,7 @@ class TestCrossCategoryCompanionDoesNotDisturbOtherWildcards:
 
     * the claims map admitted any companion whose owner differed from the
       block's own group, and a SHARED name's owner is ``"agn"``, which differs
-      from every ``"agn.<category>"`` -- so ``agn_cos_inc`` and
+      from every ``"agn.<category>"`` -- so ``agn_inc_deg`` and
       ``agn_polar_law`` were claimed by ``atten``;
     * the outcome was re-booked to the claiming category whenever a wildcard
       freed the name, without asking which wildcard fired.
@@ -1458,7 +1458,7 @@ class TestCrossCategoryCompanionDoesNotDisturbOtherWildcards:
         ``atten='polar_dust'`` with an explicit ``Fixed(DEFAULT)`` wildcard --
         the exact spelling ``DefaultFixedParametersWarning`` tells users to
         write -- plus a top-level ``all_params: FREE``. The shared
-        ``agn_cos_inc``/``agn_polar_law``, freed by the TOP-LEVEL wildcard,
+        ``agn_inc_deg``/``agn_polar_law``, freed by the TOP-LEVEL wildcard,
         were booked under ``agn.atten``; that group was then rebuilt from its
         declared set (the four polar names, none of them freed) and reported
         as ``'all_params: FREE' freed 0 of 4 parameters in group 'agn.atten'``.
@@ -1480,7 +1480,7 @@ class TestCrossCategoryCompanionDoesNotDisturbOtherWildcards:
             )
         free_agn = {p for p in params.free_params if p.startswith("agn_")}
         # The shared knobs the top-level wildcard reaches, and nothing else.
-        assert free_agn == {"agn_cos_inc", "agn_log_lbol", "agn_lum_ratio"}, sorted(free_agn)
+        assert free_agn == {"agn_inc_deg", "agn_log_lbol", "agn_lum_ratio"}, sorted(free_agn)
         # The atten sub-block said Fixed(DEFAULT), so its own names stay pinned.
         for name in ("agn_polar_T", "agn_polar_beta", "agn_polar_ebv", "agn_polar_oa"):
             assert params.get_distribution(name).is_fixed, name

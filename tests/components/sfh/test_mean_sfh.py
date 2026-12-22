@@ -275,7 +275,9 @@ class TestDpl:
         mask = (sfr_bare > 0) & (T > 0)
         ratio = sfr_new[mask] / sfr_bare[mask]
         assert_allclose(ratio, ratio[0] * jnp.ones_like(ratio), rtol=1e-6)
-        assert float(jnp.trapezoid(sfr_new, t)) == pytest.approx(1e10, rel=1e-6)
+        # The trapezoid plus the first cell, held flat back to lookback 0 (#3228).
+        mass = float(jnp.trapezoid(sfr_new, t) + sfr_new[0] * t[0])
+        assert mass == pytest.approx(1e10, rel=1e-6)
 
     def test_dpl_peak_time(self):
         """DPL peaks at cosmic time T=tau after formation (Carnall+2018 Eq. A3).

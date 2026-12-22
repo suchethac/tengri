@@ -77,7 +77,7 @@ pytestmark = pytest.mark.contract
 _FORWARDED: tuple[tuple[str, str, float, float], ...] = (
     # AGN — disc (Kubota & Done 2018 three-zone) and clumpy torus (SKIRTOR)
     ("agn_a_spin", "agn", 0.0, 0.9),
-    ("agn_cos_inc", "agn", 0.1, 0.99),
+    ("agn_inc_deg", "agn", 8.0, 84.0),  # cos i = 0.99 .. 0.1
     ("agn_tau_skirtor", "agn", 3.0, 11.0),
     ("agn_p_skirtor", "agn", 0.0, 1.5),
     ("agn_q_skirtor", "agn", 0.0, 1.5),

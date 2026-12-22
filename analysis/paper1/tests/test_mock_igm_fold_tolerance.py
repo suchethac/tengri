@@ -86,7 +86,9 @@ def folds():
 
     def photometry(fold):
         vml.WavePrecomp = (
-            (lambda: WavePrecomp()) if fold == "node" else (lambda: WavePrecomp(igm_fold="exact"))
+            (lambda: WavePrecomp(igm_fold="node"))
+            if fold == "node"
+            else (lambda: WavePrecomp(igm_fold="exact"))
         )
         try:
             model = vml.build_mock_model(ssp, observation)
@@ -118,9 +120,27 @@ def test_the_probe_separates_the_two_folds(folds):
     )
 
 
+#: Two folds of a band with flat transmission agree to round-off (the 12-20 measurement on
+#: #2866: 2mass_j and 2mass_ks differ by ~1e-16 relative); anything above this is a real shift.
+ROUNDOFF_RTOL = 1e-15
+
+
+def _bands_that_moved(bands, node, exact):
+    """Bands whose two folds differ by more than round-off."""
+    return [band for band, a, b in zip(bands, node, exact) if abs(a - b) > ROUNDOFF_RTOL * abs(b)]
+
+
+def test_roundoff_is_tolerated_but_a_real_shift_is_not():
+    """The predicate behind the next test: 2e-16 passes, 1e-9 does not (mutation guard)."""
+    bands = ["flat", "shifted"]
+    exact = np.array([1.0, 1.0])
+    node = np.array([1.0 + 2.2e-16, 1.0 + 1e-9])
+    assert _bands_that_moved(bands, node, exact) == ["shifted"]
+
+
 def test_only_the_structured_band_moves(folds):
-    """A fold must not perturb bands that carry no IGM structure."""
-    moved = [band for band, a, b in zip(folds["bands"], folds["node"], folds["exact"]) if a != b]
+    """A fold must not perturb bands that carry no IGM structure (beyond round-off)."""
+    moved = _bands_that_moved(folds["bands"], folds["node"], folds["exact"])
     assert moved == [STRUCTURED_BAND], (
         f"the fold moved {moved}, expected only [{STRUCTURED_BAND!r}]. A band "
         "with flat transmission changing means the fold is reaching something "
