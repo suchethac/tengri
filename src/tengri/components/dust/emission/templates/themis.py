@@ -21,7 +21,7 @@ from tengri.config.exceptions import ConfigError
 from tengri.parameters.priors import Fixed
 from tengri.utils.physics_constants import M_PROTON, M_SUN
 
-__all__ = ["ThemisIRSEDComponent"]
+__all__ = ["MD_OVER_MH_MODELS", "ThemisIRSEDComponent"]
 
 #: Upper end of the THEMIS power-law radiation field [dimensionless], as in the
 #: DustEM grids the templates come from (CIGALE ``themis``: ``U..._1e7``).
@@ -29,6 +29,9 @@ _THEMIS_UMAX_POWERLAW = 1.0e7
 
 #: Dust-to-H mass ratios the template file records, by the user-facing name.
 MD_OVER_MH_CHOICES = ("jones2017", "hensley_draine2023")
+#: Dust-emission types that read ``dust_ir_md_over_mh``. Only they key it into a model's
+#: cache key and compile signature, so every other model keeps its signature (#4243).
+MD_OVER_MH_MODELS = frozenset({"themis"})
 
 
 class ThemisIRSEDComponent(EmissionComponent):
