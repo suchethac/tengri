@@ -3,10 +3,10 @@
 """An SFH family that photometry alone cannot constrain warns once per build (#3871).
 
 The shape of tsnorm, lnorm and continuity is weakly constrained by broadband photometry
-alone: at the default sampler budget the NUTS chains do not reach R-hat below 1.01 with
-at most 1% divergences. The model still builds, so the advisory warns and never refuses.
-dpl, delayed and declining_exp converge at the defaults and stay silent, and a spectrum
-removes the advisory.
+alone: in the default-budget sweep the NUTS chains did not reach R-hat below 1.01 with
+at most 1% divergences. The advisory needs a free shape parameter and photometry only
+(not tested with a spectrum). The model still builds, so the advisory warns and never
+refuses. Other families stay silent.
 """
 
 from __future__ import annotations

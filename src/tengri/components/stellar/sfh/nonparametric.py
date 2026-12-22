@@ -243,7 +243,6 @@ def continuity(
     constrained (R-hat above 1.01 and/or divergences above 1% in the default-budget
     sweep, #3871); the build warns (``SFHWeaklyConstrainedWarning``). This was
     not tested with a spectrum.
-
     """
     if bin_edges_gyr is None:
         bin_edges_gyr = device_table(DEFAULT_BIN_EDGES_GYR)
