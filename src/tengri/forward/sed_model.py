@@ -84,6 +84,7 @@ from tengri.config.exceptions import (
     ParameterError,
     ParameterMapError,
     PrecomputeRefusal,
+    SFHWeaklyConstrainedWarning,
     warn_measured,
 )
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
@@ -4097,6 +4098,7 @@ class SEDModel(_ModelRuntime):
         self._warn_young_top_metallicity(spec, ssp_data)
         self._refuse_alpha_fe_without_alpha_axis(spec, ssp_data)
         self._warn_alpha_fe_unconstrained(spec, ssp_data)
+        self._warn_sfh_weakly_constrained(spec)
         self._warn_sfh_beyond_oldest_template(spec, ssp_data)
 
         # ── AGB circumstellar dust-shell weighting (#2534) ─────────
@@ -5033,6 +5035,42 @@ class SEDModel(_ModelRuntime):
             "indices. The posterior will follow the prior."
         )
         warn_measured(text, AlphaFeUnconstrainedWarning, stacklevel=3, **measurements)
+
+    def _warn_sfh_weakly_constrained(self, spec):
+        """Warn once per build when a weakly constrained SFH family fits photometry alone (#3871).
+
+        ``tsnorm``, ``lnorm`` and ``continuity`` do not converge on photometry
+        alone at the default sampler budget (R-hat above 1.01 and/or divergences
+        above 1%). Quiet when the observation has a spectrum, cannot do
+        photometry, or the mean SFH is any other family.
+        """
+        if self.observation is None:
+            return
+        if self.observation.spectroscopy is not None:
+            return
+        if not self.observation.can_do_photometry:
+            return
+        raw = getattr(spec, "mean_sfh_type", None)
+        if raw is None:
+            return
+        names = [raw] if isinstance(raw, str) else list(raw)
+        weak = [n for n in names if n in {"tsnorm", "lnorm", "continuity"}]
+        if not weak:
+            return
+        label = ", ".join(weak)
+        n_bands = getattr(self.observation.photometry, "n_filters", 0)
+        text = (
+            f"The {label} star-formation history is fitted to photometry only: its shape is "
+            "weakly constrained, and at the default sampler settings the chains typically do "
+            "not reach R-hat < 1.01 with at most 1% divergences (#3871). Add a spectrum, or "
+            "use dpl, delayed or declining_exp, whose default photometry fits converge."
+        )
+        warn_measured(
+            text,
+            SFHWeaklyConstrainedWarning,
+            stacklevel=3,
+            n_photometric_bands=n_bands,
+        )
 
     def _warn_young_top_metallicity(self, spec, ssp_data):
         """Warn once per build when the metallicity weights can reach the truncated top node.

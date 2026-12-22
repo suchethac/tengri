@@ -492,6 +492,21 @@ class AlphaFeUnconstrainedWarning(AdvisoryWarning):
     """
 
 
+class SFHWeaklyConstrainedWarning(AdvisoryWarning):
+    """An SFH family fitted to photometry alone is weakly constrained (#3871).
+
+    The shape of the ``tsnorm``, ``lnorm`` and ``continuity`` star-formation
+    histories is weakly constrained by broadband photometry alone: at the
+    library default fit budget the NUTS chains do not reach R-hat below 1.01
+    with divergences at or below 1%, so the posterior shape is poorly
+    determined. The model still builds, so this warns rather than refuses.
+    Add a spectrum, or use ``dpl``, ``delayed`` or ``declining_exp``, whose
+    default photometry fits converge.
+
+    Filter this category if you accept it.
+    """
+
+
 class ZTableCoverageWarning(AdvisoryWarning):
     """A fitted redshift prior reaches past the redshift table by a support gap.
 
