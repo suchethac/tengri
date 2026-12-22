@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
 """#3750 part (b): one Eddington ratio per model.
 
 The ``kubota_done`` and ``multicolor`` discs derive their Eddington ratio from the model's
@@ -330,7 +331,7 @@ def test_agn_log_ledd_is_still_an_input_where_the_disc_does_not_derive_it(disc):
         redshift=Fixed(0.1),
         agn={
             "type": "composable",
-            "disc": {"type": disc, "log_ledd": Uniform(-3.5, -2.5)},
+            "disc": {"type": disc, "log_ledd": Uniform(-3.0, -1.97)},
             "nlr": {"type": "synthesizer_spectra"},
         },
     )
@@ -339,7 +340,7 @@ def test_agn_log_ledd_is_still_an_input_where_the_disc_does_not_derive_it(disc):
         agn_model="composable",
         agn_disc_block=disc,
         agn_nlr_block="synthesizer_spectra",
-        agn_log_ledd=Uniform(-3.5, -2.5),
+        agn_log_ledd=Uniform(-3.0, -1.97),
         redshift=Fixed(0.1),
     )
     assert "agn_log_ledd" in flat.free_params

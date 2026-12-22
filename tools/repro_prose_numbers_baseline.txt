@@ -1,0 +1,9 @@
+# Repro prose numbers ratchet baseline (tools/check_repro_prose_numbers.py):
+# unmatched prose quotes per page and number, one slug number count line each.
+# This list may only shrink: fix a quote, then rerun with --write-baseline and
+# commit the smaller file.
+beagle 1.62 1
+cigale 1.25 1
+prospect_r 0.28 1
+prospector 3.4 1
+synthesizer 0.19 1

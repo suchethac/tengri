@@ -45,7 +45,19 @@ def test_malformed_user_defaults_load_packaged_tree(tmp_path, monkeypatch):
     with pytest.warns(UserWarning):
         raw = defaults.load_defaults()
 
-    assert raw["sfh"]["n_grid"] == 256
+    assert raw["from_config"]["redshift"] == 0.1  # packaged tree still merged (was [sfh].n_grid)
+
+
+def test_empty_optional_dust_defaults_resolve_to_none(tmp_path, monkeypatch):
+    """User overrides retain the documented empty-string sentinel for optional dust fields."""
+    user = tmp_path / "defaults.toml"
+    user.write_text('[dust]\nlaw_diff = ""\nemission = ""\n')
+    monkeypatch.setattr(defaults, "_USER_DEFAULTS", user)
+
+    raw = defaults.load_defaults()
+
+    assert raw["dust"]["law_diff"] is None
+    assert raw["dust"]["emission"] is None
 
 
 def test_hardcoded_from_config_fallback_agrees_with_packaged_toml():

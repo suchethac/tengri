@@ -43,8 +43,10 @@ is now exactly this tuple and the ``agn_*`` prefix invariant
 
 from __future__ import annotations
 
-from tengri.parameters.priors import Fixed, Uniform
-from tengri.protocols.component import ParamDeclaration, declared_default
+import math
+
+from tengri.parameters.priors import Fixed, IsotropicInclination, Uniform
+from tengri.protocols.component import ParamDeclaration, declared_default, declared_prior
 
 PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
@@ -230,18 +232,18 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         "must be > 0",
     ),
     ParamDeclaration(
-        "agn_cos_inc",
-        # cos(30°): matches CIGALE skirtor2016 ``i=30`` default
-        # (Boquien+2019 A&A 622, A103). Previous library default 0.5
-        # (= i=60°) silently disagreed with CIGALE's face-on type-1
-        # convention; the §9 reproduction audit revealed the
-        # inclination mismatch as the dominant source of residual at
-        # the SKIRTOR torus peak.
-        Uniform(0.0, 1.0, default=0.86602540378443864),
-        "Cosine of inclination (0=edge-on, 1=face-on); the disc and warm zones scale "
-        "as 2 cos i, the corona is isotropic; default matches CIGALE i=30",
-        lambda lo, hi: lo >= 0 and hi <= 1,
-        "must be in [0, 1]",
+        "agn_inc_deg",
+        # Viewing angle from the polar axis, 0 = face-on, 90 = edge-on; isotropic
+        # (uniform in cos i). Default 30 deg matches CIGALE skirtor2016 ``i=30``.
+        # The internal cosine ``agn_cos_inc`` is derived once at translate.
+        IsotropicInclination(0.0, 90.0, default=30.0),
+        "Viewing angle from the polar axis [deg] (0=face-on, 90=edge-on); isotropic "
+        "prior, uniform in cos i; the disc and warm zones scale as 2 cos i, the corona "
+        "is isotropic; default 30 deg matches CIGALE i=30",
+        lambda lo, hi: lo >= 0 and hi <= 90,
+        "must be in [0, 90] deg",
+        units="deg",
+        internal_name="agn_cos_inc",
     ),
     # Hönig & Kishimoto (2017) CAT3D-Wind clumpy-disc-plus-polar-wind torus.
     # Defaults match the cat3d_wind_torus_block; grid extent a in [-3, -1.5],
@@ -1000,7 +1002,23 @@ DEFAULT_AGN_LOG_LEDD = declared_default(PARAMS, "agn_log_ledd")
 #: ``i=30`` face-on type-1 convention; the older 0.5 (``i=60``) was found by the
 #: §9 reproduction audit to be the dominant residual at the SKIRTOR torus peak,
 #: which is why the declaration moved and these call sites must follow.
-DEFAULT_AGN_COS_INC = declared_default(PARAMS, "agn_cos_inc")
+DEFAULT_AGN_COS_INC = math.cos(math.radians(declared_default(PARAMS, "agn_inc_deg")))
+
+
+def cos_inc_prior(params=None):
+    """The ``cos i`` prior the standalone torus models read, derived from ``agn_inc_deg``.
+
+    The cosine of the declared viewing-angle bounds, so a standalone model's own
+    ``cos_inc`` axis is unchanged (``[0, 1]`` up to the float64 cosine of 90 deg).
+    """
+    inc = declared_prior(PARAMS if params is None else params, "agn_inc_deg")
+    lo, hi = inc.bounds
+    return Uniform(
+        math.cos(math.radians(hi)),
+        math.cos(math.radians(lo)),
+        default=math.cos(math.radians(inc.default)),
+    )
+
 
 #: Default torus half-opening angle [deg] for the generic Type-1/2 mask, read off
 #: the declaration rather than repeated in the AGN blocks (ADR-0011).
@@ -1191,10 +1209,10 @@ GRID_EXTENT_SOURCES: dict[str, tuple[str, str, str, str]] = {
         "identity",
     ),
     "cat3d_cos_inc": (
-        "agn_cos_inc",
+        "agn_inc_deg",
         "data/cat3d_wind_torus_grid.h5",
         "cat3d_wind/incl_axis",
-        "cos_deg",
+        "identity",
     ),
     "skirtor_agnfitter_oa": (
         "agn_oa_skirtor",
@@ -1206,10 +1224,10 @@ GRID_EXTENT_SOURCES: dict[str, tuple[str, str, str, str]] = {
     # axis) back the shared agn_cos_inc declaration (cos 0-1, matching [0, 1]),
     # as NK0_mean_2p/3p's do (#3085).
     "skirtor_agnfitter_incl": (
-        "agn_cos_inc",
+        "agn_inc_deg",
         "data/skirtor_mean3p_torus_grid.h5",
         "skirtor_mean3p/incl_axis",
-        "cos_deg",
+        "identity",
     ),
     "skirtor_agnfitter_tv": (
         "agn_tv_skirtor",
@@ -1244,25 +1262,25 @@ GRID_EXTENT_SOURCES: dict[str, tuple[str, str, str, str]] = {
     # above). Fix round 1: registered so the guard actually checks this
     # (mirrors cat3d_lowfwd_cos_inc's transform).
     "nk08_2p_incl": (
-        "agn_cos_inc",
+        "agn_inc_deg",
         "data/nenkova_agnfitter_2p_torus_grid.h5",
         "nenkova_agnfitter_2p/incl_axis",
-        "cos_deg",
+        "identity",
     ),
     "nk08_3p_incl": (
-        "agn_cos_inc",
+        "agn_inc_deg",
         "data/nenkova_agnfitter_3p_torus_grid.h5",
         "nenkova_agnfitter_3p/incl_axis",
-        "cos_deg",
+        "identity",
     ),
     # SKIRTOR_mean_1p / SKIRTOR_mean_2p share the agn_oa_skirtor / agn_cos_inc
     # declarations registered above for SKIRTOR_mean_3p (all three grids agree
     # on both extents).
     "skirtor_mean1p_incl": (
-        "agn_cos_inc",
+        "agn_inc_deg",
         "data/skirtor_mean1p_torus_grid.h5",
         "skirtor_mean1p/incl_axis",
-        "cos_deg",
+        "identity",
     ),
     "skirtor_mean2p_oa": (
         "agn_oa_skirtor",
@@ -1271,10 +1289,10 @@ GRID_EXTENT_SOURCES: dict[str, tuple[str, str, str, str]] = {
         "identity",
     ),
     "skirtor_mean2p_incl": (
-        "agn_cos_inc",
+        "agn_inc_deg",
         "data/skirtor_mean2p_torus_grid.h5",
         "skirtor_mean2p/incl_axis",
-        "cos_deg",
+        "identity",
     ),
     # CAT3D-Wind low-fwd (rows 0-209): its own a/fwd declarations (disjoint
     # from the high-fwd rows-210+ grid's agn_a_cat3d/agn_fwd_cat3d), plus the
@@ -1292,10 +1310,10 @@ GRID_EXTENT_SOURCES: dict[str, tuple[str, str, str, str]] = {
         "identity",
     ),
     "cat3d_lowfwd_cos_inc": (
-        "agn_cos_inc",
+        "agn_inc_deg",
         "data/cat3d_wind_lowfwd_torus_grid.h5",
         "cat3d_wind_lowfwd/incl_axis",
-        "cos_deg",
+        "identity",
     ),
     # SKIRTOR (X-CIGALE-faithful, default ``skirtor`` block) v3 templates.
     # Independent vendored grid from the skirtor_agnfitter entries above (same
@@ -1339,10 +1357,10 @@ GRID_EXTENT_SOURCES: dict[str, tuple[str, str, str, str]] = {
     # unlike CAT3D-Wind's ``incl_axis`` -- so the transform is "identity" here,
     # not "cos_deg".
     "skirtor_cos_inc": (
-        "agn_cos_inc",
+        "agn_inc_deg",
         "data/skirtor_templates_v3.h5",
         "grid/cos_inclination",
-        "identity",
+        "declared_deg_as_cos",
     ),
     # Feltre+2016 CLOUDY NLR photoionization grid axes (Task 16 follow-up
     # round 2, item B): the re-review found this guard's 24 cases came from

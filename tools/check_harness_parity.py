@@ -119,8 +119,11 @@ CI: not wired — guard for benchmark fixtures; not part of the fast CI tier (#2
 from __future__ import annotations
 
 import argparse
+import contextlib
 import functools
 import importlib.util
+import io
+import logging
 import os
 import sys
 from collections.abc import Sequence
@@ -197,6 +200,25 @@ def _percent_code_cells(text: str) -> list[str]:
     return parse_percent_code_cells(text)
 
 
+@contextlib.contextmanager
+def _logger_filters_restored():
+    """Undo the logging filters notebook code installs on existing loggers.
+
+    The spine notebooks mute ``tengri.utils.jax_cache`` with a filter. Loggers are
+    process-wide, so without this every later test in the same process loses those
+    records too, and nothing about the logger's level or handlers shows why.
+    """
+    loggers = [
+        x for x in logging.root.manager.loggerDict.values() if isinstance(x, logging.Logger)
+    ]
+    before = [(logger, list(logger.filters)) for logger in (logging.root, *loggers)]
+    try:
+        yield
+    finally:
+        for logger, filters in before:
+            logger.filters = filters
+
+
 @functools.cache
 def notebook_model(rel_path: str):
     """Build the model a published notebook builds, by running the notebook's own code.
@@ -216,8 +238,6 @@ def notebook_model(rel_path: str):
     path = REPO_ROOT / rel_path
     if not path.is_file():
         raise ParityError(f"{rel_path}: notebook source not found")
-    import contextlib
-    import io
 
     cells = _percent_code_cells(path.read_text(encoding="utf-8"))
     ns: dict[str, Any] = {"__name__": "__notebook__", "__file__": str(path)}
@@ -228,7 +248,7 @@ def notebook_model(rel_path: str):
         # Notebooks print -- model summaries, citation blocks, bin edges. That is
         # their job and not this guard's output, so it is swallowed; a failure
         # here raises rather than printing, so nothing diagnostic is lost.
-        with contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stdout(io.StringIO()), _logger_filters_restored():
             for index, cell in enumerate(cells):
                 exec(compile(cell, f"{rel_path}#cell{index}", "exec"), ns)
                 models = [

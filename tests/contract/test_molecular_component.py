@@ -4,8 +4,9 @@
 The WavePrecomp path is tested in ``test_molecular_precompute.py``.
 
 The H2 lines reach ``predict_line_fluxes``, the spectrum and the fit objective through the
-joined line list, behind the silicate screen of the component and not the stellar one. The
-precompute tables refuse a model that carries the group.
+joined line list, behind the silicate screen of the component and not the stellar one.
+``SpectrumPrecomp`` is supported on the spectrum path (#4000 B2b) and ``FeaturePrecomp``
+on the line path when it tabulates lines (#4000 B2c).
 """
 
 from __future__ import annotations
@@ -394,15 +395,28 @@ class TestOrthoParaRatio:
 
 
 class TestExactPathOnly:
-    @pytest.mark.parametrize(
-        "approx",
-        [SpectrumPrecomp(), FeaturePrecomp(lines=[HALPHA])],
-        ids=["spectrum", "feature"],
-    )
-    def test_the_precompute_tables_refuse_the_group_by_name(self, ssp, sed_observation, approx):
-        with pytest.raises(ConfigError, match="carry no H2 lines") as error:
-            SEDModel.build(**_kw(ssp, sed_observation, molecular={"h2": _H2_BLOCK}, approx=approx))
-        assert "build without approx=" in str(error.value)
+    def test_feature_precomp_builds_with_line_targets(self, ssp, sed_observation):
+        """FeaturePrecomp is supported when it tabulates lines (#4000 B2c): the nebular
+        lines go on the per-Q_H grid and the H2 lines join at the call."""
+        approx = FeaturePrecomp(lines=[HALPHA])
+        model = SEDModel.build(
+            **_kw(ssp, sed_observation, molecular={"h2": _H2_BLOCK}, approx=approx)
+        )
+        assert model.approx.feature_precomp
+
+    def test_feature_precomp_with_no_line_targets_still_refuses(self, ssp, sed_observation):
+        """A FeaturePrecomp that tabulates nothing for this model's line channel is
+        refused, not silently attached (#4000 B2c)."""
+        with pytest.raises(ConfigError, match="only when it tabulates emission lines"):
+            SEDModel.build(
+                **_kw(ssp, sed_observation, molecular={"h2": _H2_BLOCK}, approx=FeaturePrecomp())
+            )
+
+    def test_spectrum_precomp_no_longer_raises(self, ssp, sed_observation):
+        """SpectrumPrecomp is supported (#4000 B2b): the lattice table carries the H2 lines."""
+        SEDModel.build(
+            **_kw(ssp, sed_observation, molecular={"h2": _H2_BLOCK}, approx=SpectrumPrecomp())
+        )
 
     def test_wave_precomp_no_longer_raises(self, ssp, sed_observation):
         """WavePrecomp is supported (#4000 B2a): the band tables carry the H2 lines."""

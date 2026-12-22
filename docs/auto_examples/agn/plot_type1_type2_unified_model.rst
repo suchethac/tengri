@@ -24,11 +24,11 @@ Type 1 vs Type 2 AGN: Unified viewing-angle classification
 Unified AGN models explain the Type 1/Type 2 dichotomy as a **purely geometric
 effect** — the same accretion disc + dusty torus system appears as:
 
-- **Type 1 (face-on, cos θ_inc = 1)**: Direct view of the hot accretion disc
+- **Type 1 (face-on, inc_deg = 0)**: Direct view of the hot accretion disc
   producing a bright, blue continuum and broad emission lines (BLR) visible
   across the spectrum.
 
-- **Type 2 (edge-on, cos θ_inc = 0)**: Torus blocks the disc and BLR, leaving
+- **Type 2 (edge-on, inc_deg = 90)**: Torus blocks the disc and BLR, leaving
   only the isotropic narrow-line region (NLR) and dusty torus reprocessed IR
   emission visible.
 
@@ -57,7 +57,7 @@ References
     *
 
       .. image-sg:: /auto_examples/agn/images/sphx_glr_plot_type1_type2_unified_model_001.png
-         :alt: Type 1 (face-on, cos θ = 1.0), Type 2 (edge-on, cos θ = 0.0)
+         :alt: Type 1 (face-on, i = 0°), Type 2 (edge-on, i = 90°)
          :srcset: /auto_examples/agn/images/sphx_glr_plot_type1_type2_unified_model_001.png
          :class: sphx-glr-multi-img
 
@@ -73,8 +73,16 @@ References
 
  .. code-block:: none
 
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:545: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
     Building Type 1 (face-on, BLR) model...
     Building Type 2 (edge-on, NLR) model...
+    /tengri/src/tengri/components/stellar/component.py:4659: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
+    /tengri/src/tengri/components/stellar/component.py:4659: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
+    /tengri/src/tengri/components/stellar/component.py:4659: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
     Saved: plot_type1_type2_unified_model.png
     Saved: plot_type1_type2_unified_model_transition.png
 
@@ -139,8 +147,8 @@ References
         **BASE_AGN,
         "nlr": {"type": "none", "all_params": tengri.Fixed(tengri.DEFAULT)},
         "blr": {"type": "analytic", "all_params": tengri.Fixed(tengri.DEFAULT)},
-        # Inclination: cos(theta) = 1 (face-on).
-        "cos_inc": 1.0,
+        # Inclination: 0 deg from the pole (face-on).
+        "inc_deg": 0.0,
     }
     model_type1 = tengri.SEDModel.build(ssp, agn=agn_type1, **COMMON)
     params_type1 = dict(model_type1.spec.sample(jax.random.PRNGKey(42)))
@@ -154,8 +162,8 @@ References
         **BASE_AGN,
         "nlr": {"type": "analytic", "all_params": tengri.Fixed(tengri.DEFAULT)},
         "blr": {"type": "none", "all_params": tengri.Fixed(tengri.DEFAULT)},
-        # Inclination: cos(theta) = 0 (edge-on).
-        "cos_inc": 0.0,
+        # Inclination: 90 deg from the pole (edge-on).
+        "inc_deg": 90.0,
     }
     model_type2 = tengri.SEDModel.build(ssp, agn=agn_type2, **COMMON)
     params_type2 = dict(model_type2.spec.sample(jax.random.PRNGKey(42)))
@@ -181,7 +189,7 @@ References
     ax1.set_ylim(1e42, 1e46)
     ax1.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]", fontsize=11)
     ax1.set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]", fontsize=11)
-    ax1.set_title("Type 1 (face-on, cos θ = 1.0)", fontsize=12, fontweight="bold")
+    ax1.set_title("Type 1 (face-on, i = 0°)", fontsize=12, fontweight="bold")
     ax1.legend(fontsize=9, frameon=False, loc="lower left")
     ax1.grid(True, alpha=0.2, which="both")
 
@@ -196,7 +204,7 @@ References
     )
     ax2.set_xlim(100, 1e6)
     ax2.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]", fontsize=11)
-    ax2.set_title("Type 2 (edge-on, cos θ = 0.0)", fontsize=12, fontweight="bold")
+    ax2.set_title("Type 2 (edge-on, i = 90°)", fontsize=12, fontweight="bold")
     ax2.legend(fontsize=9, frameon=False, loc="lower left")
     ax2.grid(True, alpha=0.2, which="both")
 
@@ -209,9 +217,9 @@ References
     # ============================================================================
 
     INCLINATIONS = (
-        ("Type 1 (face-on)", 0.95, "#1f77b4"),
-        ("Intermediate (45°)", 0.50, "#ff7f0e"),
-        ("Type 2 (edge-on)", 0.10, "#d62728"),
+        ("Type 1 (face-on)", 18.19, "#1f77b4"),
+        ("Intermediate (45°)", 60.0, "#ff7f0e"),
+        ("Type 2 (edge-on)", 84.26, "#d62728"),
     )
     SFH_TRANS = {"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT), "log_total_mass": -10.0}
     DUST_TRANS = {
@@ -225,7 +233,7 @@ References
     # Create a second figure for the transition narrative
     fig2, ax_trans = plt.subplots(figsize=(7.5, 4.8))
 
-    for label, cos_inc, color in INCLINATIONS:
+    for label, inc_deg, color in INCLINATIONS:
         model_trans = tengri.SEDModel.build(
             ssp,
             sfh=SFH_TRANS,
@@ -234,7 +242,7 @@ References
                 "all_params": tengri.Fixed(tengri.DEFAULT),
                 "log_lbol": 12.5,
                 "lum_ratio": 1.0,
-                "cos_inc": cos_inc,
+                "inc_deg": inc_deg,
                 "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
                 "torus": {"type": "skirtor", "all_params": tengri.Fixed(tengri.DEFAULT)},
                 "nlr": {"type": "none", "all_params": tengri.Fixed(tengri.DEFAULT)},
@@ -288,7 +296,7 @@ References
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 8.055 seconds)
+   **Total running time of the script:** (0 minutes 13.042 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_type1_type2_unified_model.py:

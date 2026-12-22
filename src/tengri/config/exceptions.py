@@ -10,7 +10,9 @@ lets a warning carry the exact quantity it reports instead of only rendering a
 rounded copy of it into prose (#1645).
 """
 
+import functools
 import warnings
+from collections.abc import Mapping
 
 
 class TengriError(Exception):
@@ -490,6 +492,22 @@ class AlphaFeUnconstrainedWarning(AdvisoryWarning):
     """
 
 
+class SFHWeaklyConstrainedWarning(AdvisoryWarning):
+    """An SFH family fitted to photometry alone is weakly constrained (#3871).
+
+    The shape of the ``tsnorm``, ``lnorm`` and ``continuity`` star-formation
+    histories is weakly constrained by broadband photometry alone: at the
+    library default fit budget the NUTS chains did not reach R-hat below 1.01
+    with divergences at or below 1% in the default-budget sweep, so the
+    posterior shape is poorly determined. It is raised only when a shape
+    parameter of the family is free (``log_total_mass`` alone does not count).
+    These families were not tested with a spectrum. The model still builds, so
+    this warns rather than refuses.
+
+    Filter this category if you accept it.
+    """
+
+
 class ZTableCoverageWarning(AdvisoryWarning):
     """A fitted redshift prior reaches past the redshift table by a support gap.
 
@@ -623,8 +641,8 @@ class PDRLineWarning(AdvisoryWarning):
     145 um, [C I] 370 um and 609 um, and [Si II] 35 um also come from neutral gas
     behind the ionization front, so the predicted value is a lower limit on the
     observed flux. The line wavelengths are listed in
-    ``tengri.observation.line_list.PDR_SENSITIVE_LINES``. A backend that models
-    PDR emission sets ``_has_pdr_lines = True`` and does not warn.
+    ``tengri.observation.line_list.PDR_SENSITIVE_LINES``. No shipped backend models
+    PDR emission, so the warning is not switchable per model.
     """
 
 
@@ -993,6 +1011,40 @@ class ImportanceSamplingUnreliableWarning(UserWarning):
 #: or to this mechanism itself, and shadowing them breaks ``str(w)``, pickling,
 #: or the uniform accessor.
 _RESERVED_MEASUREMENT_NAMES = frozenset({"args", "with_traceback", "add_note", "measurements"})
+
+
+def reject_removed_kwargs(advice: Mapping[str, str]):
+    """Class decorator: a removed keyword at construction raises TypeError naming the replacement.
+
+    Apply ABOVE @dataclass. The removed names are not fields, attributes or
+    signature entries.
+
+    Parameters
+    ----------
+    advice : Mapping[str, str]
+        Maps each removed keyword name to the replacement grammar spelling
+        quoted in the ``TypeError`` message.
+
+    Returns
+    -------
+    callable
+        Class decorator that wraps ``__init__`` with the removal check.
+    """
+
+    def decorate(cls):
+        init = cls.__init__
+
+        @functools.wraps(init)
+        def __init__(self, *args, **kwargs):
+            for name, replacement in advice.items():
+                if name in kwargs:
+                    raise TypeError(f"{cls.__name__}({name}=...) was removed: {replacement}")
+            init(self, *args, **kwargs)
+
+        cls.__init__ = __init__
+        return cls
+
+    return decorate
 
 
 def warn_measured(message, category: type[Warning] = UserWarning, *, stacklevel=2, **measurements):

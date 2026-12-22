@@ -925,11 +925,14 @@ class AgeBinnedDustComponent(TemplateThreading):
             log_L_ir=log_L_ir,
             log_L_absorbed=log_L_absorbed,
             sed_dust_attenuated=sed_attenuated,
-            # Re-published dust-reddened, mirroring two_component (#2528):
-            # downstream consumers summing per-component SEDs then recover
-            # the observed total.
-            sed_nebular=sed_neb_attenuated,
         )
+        # Re-published dust-reddened, mirroring two_component (#2528):
+        # downstream consumers summing per-component SEDs then recover
+        # the observed total. Skipped when the nebular component published
+        # nothing at all (the template-mode baked-in backend, #3868): a
+        # re-published zero would resurrect the key every reader projects.
+        if _sed_neb is not None:
+            derived_overrides["sed_nebular"] = sed_neb_attenuated
         if log_line_lums_attenuated is not None:
             derived_overrides["log_line_lums_attenuated"] = log_line_lums_attenuated
 

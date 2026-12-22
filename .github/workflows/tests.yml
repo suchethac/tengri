@@ -288,6 +288,10 @@ jobs:
       # download skips on every runner and never says so. Shrink-only baseline
       # (tools/untracked_data_gates_baseline.txt); stdlib-only.
       - run: python tools/check_untracked_data_gates.py
+      # A number quoted in a reproduction page's prose that no output cell of the
+      # rendered notebook reproduces. Shrink-only baseline
+      # (tools/repro_prose_numbers_baseline.txt); stdlib-only.
+      - run: python tools/check_repro_prose_numbers.py
       - run: python tools/add_spdx_headers.py --check
       - run: python tools/check_british_spelling.py
       # CLAUDE.md says its instructions OVERRIDE default behavior and must be
@@ -785,11 +789,11 @@ jobs:
             {"shard":"contract-redshift","contract_part":"","paths":"tests/contract/test_redshift_runtime_sweep.py tests/contract/test_sampler_sweep.py tests/contract/test_menu_use_strings_build.py tests/contract/test_grid_support_policy.py tests/contract/test_discovery_menu_and_catalog.py","bug_half":"","nproc":1,"timeout":240,"cache_gb":"1.55","scopes":["docs","cheap-docs","all"]},
             {"shard":"components","contract_part":"","paths":"tests/components tests/unit","bug_half":"","nproc":2,"timeout":70,"cache_gb":"0.6","scopes":["docs","cheap-docs","all"]},
             {"shard":"regression-a1","contract_part":"","paths":"tests/regression/synthesizer_parity tests/regression/precision/test_agn_disc_float32.py tests/regression/precision/test_agn_disc_float32_inventory.py tests/regression/precision/test_agn_lbol_shape_dependence.py tests/regression/precision/test_bolometric_scale.py tests/regression/precision/test_bug_1859_flux_scale_log_domain.py tests/regression/precision/test_bug_2178_spectrum_precomp_mass_scale.py tests/regression/precision/test_dust_ir_float32.py tests/regression/precision/test_energy_balance_fail_open.py tests/regression/precision/test_energy_balance_galaxies.py tests/regression/precision/test_energy_balance_log_domain.py tests/regression/precision/test_fisher_float32.py tests/regression/precision/test_float32_boundary_inventory.py tests/regression/precision/test_float32_derived_properties.py tests/regression/precision/test_float32_end_to_end_spectroscopic.py tests/regression/precision/test_float32_grad_bolometric_seams.py tests/regression/precision/test_float32_grad_sed_path.py tests/regression/precision/test_float32_gradient_accuracy.py tests/regression/precision/test_float32_parity.py tests/regression/precision/test_float32_photometry_grad_seams.py tests/regression/precision/test_float32_scale_seam_sweep.py tests/regression/precision/test_forward_dtype_knob.py tests/regression/precision/test_geovi_metric_float32.py tests/regression/precision/test_graybody_grad_float32.py tests/regression/precision/test_inference_grad_float32.py tests/regression/precision/test_interp_dtype_float32.py tests/regression/precision/test_ionizing_log_domain.py tests/regression/precision/test_ionizing_scale.py tests/regression/precision/test_likelihood_float32.py tests/regression/precision/test_line_fluxes_float32_parity.py tests/regression/precision/test_log_companion_is_upstream.py tests/regression/precision/test_log_domain_corrupt_contract.py tests/regression/precision/test_log_line_properties.py tests/regression/precision/test_log_q_h_property.py tests/regression/precision/test_matmul_precision_default.py","bug_half":"","nproc":1,"timeout":70,"cache_gb":"0.5","scopes":["docs","cheap-docs","all"]},
-            {"shard":"regression-a2","contract_part":"","paths":"tests/regression/precision --ignore=tests/regression/precision/test_agn_disc_float32.py --ignore=tests/regression/precision/test_agn_disc_float32_inventory.py --ignore=tests/regression/precision/test_agn_lbol_shape_dependence.py --ignore=tests/regression/precision/test_bolometric_scale.py --ignore=tests/regression/precision/test_bug_1859_flux_scale_log_domain.py --ignore=tests/regression/precision/test_bug_2178_spectrum_precomp_mass_scale.py --ignore=tests/regression/precision/test_dust_ir_float32.py --ignore=tests/regression/precision/test_energy_balance_fail_open.py --ignore=tests/regression/precision/test_energy_balance_galaxies.py --ignore=tests/regression/precision/test_energy_balance_log_domain.py --ignore=tests/regression/precision/test_fisher_float32.py --ignore=tests/regression/precision/test_float32_boundary_inventory.py --ignore=tests/regression/precision/test_float32_derived_properties.py --ignore=tests/regression/precision/test_float32_end_to_end_spectroscopic.py --ignore=tests/regression/precision/test_float32_grad_bolometric_seams.py --ignore=tests/regression/precision/test_float32_grad_sed_path.py --ignore=tests/regression/precision/test_float32_gradient_accuracy.py --ignore=tests/regression/precision/test_float32_parity.py --ignore=tests/regression/precision/test_float32_photometry_grad_seams.py --ignore=tests/regression/precision/test_float32_scale_seam_sweep.py --ignore=tests/regression/precision/test_forward_dtype_knob.py --ignore=tests/regression/precision/test_geovi_metric_float32.py --ignore=tests/regression/precision/test_graybody_grad_float32.py --ignore=tests/regression/precision/test_inference_grad_float32.py --ignore=tests/regression/precision/test_interp_dtype_float32.py --ignore=tests/regression/precision/test_ionizing_log_domain.py --ignore=tests/regression/precision/test_ionizing_scale.py --ignore=tests/regression/precision/test_likelihood_float32.py --ignore=tests/regression/precision/test_line_fluxes_float32_parity.py --ignore=tests/regression/precision/test_log_companion_is_upstream.py --ignore=tests/regression/precision/test_log_domain_corrupt_contract.py --ignore=tests/regression/precision/test_log_line_properties.py --ignore=tests/regression/precision/test_log_q_h_property.py --ignore=tests/regression/precision/test_matmul_precision_default.py --ignore=tests/regression/precision/test_float32_fitting_path_seams.py","bug_half":"","nproc":1,"timeout":45,"cache_gb":"0.5","scopes":["docs","cheap-docs","all"]},
-            {"shard":"regression-a3","contract_part":"","paths":"tests/regression/precision/test_float32_fitting_path_seams.py","bug_half":"","nproc":1,"timeout":70,"cache_gb":"0.6","scopes":["docs","cheap-docs","all"]},
-            {"shard":"regression-b1","contract_part":"","paths":"","bug_half":"1","nproc":1,"timeout":120,"cache_gb":"0.7","scopes":["all"]},
-            {"shard":"regression-b2","contract_part":"","paths":"","bug_half":"2","nproc":1,"timeout":120,"cache_gb":"1.1","scopes":["all"]},
-            {"shard":"regression-b3","contract_part":"","paths":"","bug_half":"3","nproc":1,"timeout":120,"cache_gb":"1.1","scopes":["all"]},
+            {"shard":"regression-a2","contract_part":"","paths":"tests/regression/precision --ignore=tests/regression/precision/test_agn_disc_float32.py --ignore=tests/regression/precision/test_agn_disc_float32_inventory.py --ignore=tests/regression/precision/test_agn_lbol_shape_dependence.py --ignore=tests/regression/precision/test_bolometric_scale.py --ignore=tests/regression/precision/test_bug_1859_flux_scale_log_domain.py --ignore=tests/regression/precision/test_bug_2178_spectrum_precomp_mass_scale.py --ignore=tests/regression/precision/test_dust_ir_float32.py --ignore=tests/regression/precision/test_energy_balance_fail_open.py --ignore=tests/regression/precision/test_energy_balance_galaxies.py --ignore=tests/regression/precision/test_energy_balance_log_domain.py --ignore=tests/regression/precision/test_fisher_float32.py --ignore=tests/regression/precision/test_float32_boundary_inventory.py --ignore=tests/regression/precision/test_float32_derived_properties.py --ignore=tests/regression/precision/test_float32_end_to_end_spectroscopic.py --ignore=tests/regression/precision/test_float32_grad_bolometric_seams.py --ignore=tests/regression/precision/test_float32_grad_sed_path.py --ignore=tests/regression/precision/test_float32_gradient_accuracy.py --ignore=tests/regression/precision/test_float32_parity.py --ignore=tests/regression/precision/test_float32_photometry_grad_seams.py --ignore=tests/regression/precision/test_float32_scale_seam_sweep.py --ignore=tests/regression/precision/test_forward_dtype_knob.py --ignore=tests/regression/precision/test_geovi_metric_float32.py --ignore=tests/regression/precision/test_graybody_grad_float32.py --ignore=tests/regression/precision/test_inference_grad_float32.py --ignore=tests/regression/precision/test_interp_dtype_float32.py --ignore=tests/regression/precision/test_ionizing_log_domain.py --ignore=tests/regression/precision/test_ionizing_scale.py --ignore=tests/regression/precision/test_likelihood_float32.py --ignore=tests/regression/precision/test_line_fluxes_float32_parity.py --ignore=tests/regression/precision/test_log_companion_is_upstream.py --ignore=tests/regression/precision/test_log_domain_corrupt_contract.py --ignore=tests/regression/precision/test_log_line_properties.py --ignore=tests/regression/precision/test_log_q_h_property.py --ignore=tests/regression/precision/test_matmul_precision_default.py --ignore=tests/regression/precision/test_float32_fitting_path_seams.py --ignore=tests/regression/precision/test_float32_laplace_and_forward_dtype.py --ignore=tests/regression/precision/test_agn_panchromatic_float32_grad.py --ignore=tests/regression/precision/test_per_age_line_grid_bound.py","bug_half":"","nproc":1,"timeout":45,"cache_gb":"0.5","scopes":["docs","cheap-docs","all"]},
+            {"shard":"regression-a3","contract_part":"","paths":"tests/regression/precision/test_float32_fitting_path_seams.py tests/regression/precision/test_float32_laplace_and_forward_dtype.py tests/regression/precision/test_agn_panchromatic_float32_grad.py tests/regression/precision/test_per_age_line_grid_bound.py","bug_half":"","nproc":1,"timeout":70,"cache_gb":"0.6","scopes":["docs","cheap-docs","all"]},
+            {"shard":"regression-b1","contract_part":"","paths":"","bug_half":"1","nproc":1,"timeout":150,"cache_gb":"0.7","scopes":["all"]},
+            {"shard":"regression-b2","contract_part":"","paths":"","bug_half":"2","nproc":1,"timeout":150,"cache_gb":"1.1","scopes":["all"]},
+            {"shard":"regression-b3","contract_part":"","paths":"","bug_half":"3","nproc":1,"timeout":150,"cache_gb":"1.1","scopes":["all"]},
             {"shard":"regression-c","contract_part":"","paths":"tests/regression/paper tests/regression/agn","bug_half":"","nproc":1,"timeout":50,"cache_gb":"0.05","scopes":["cheap","cheap-docs","all"]},
             {"shard":"regression-d","contract_part":"","paths":"tests/regression --ignore=tests/regression/synthesizer_parity --ignore=tests/regression/precision --ignore=tests/regression/bug --ignore=tests/regression/agn --ignore=tests/regression/paper","bug_half":"","nproc":1,"timeout":50,"cache_gb":"0.65","scopes":["docs","cheap-docs","all"]},
             {"shard":"physics","contract_part":"","paths":"tests/physics --ignore=tests/physics/conservation/test_4d_lut_alpha_read_order.py","bug_half":"","nproc":2,"timeout":120,"cache_gb":"0.28","scopes":["cheap","cheap-docs","all"]},
@@ -1378,11 +1382,14 @@ jobs:
       #     2026-10-30 and ~140 min on 2026-10-21; the tree grows by a few hundred tests a
       #     day, so splitting the shard is the lasting fix), regression-a1 70 (re-measured 2026-10-31:
       #     warm pytest max 39.1 min, job 119154441970; 50 left 28 % headroom),
-      #     regression-a2 45, regression-a3 70 (a2/a3 unchanged until a cold-cache run
-      #     is measured: every run 2026-10-21..30 restored its JAX cache),
-      #     regression-b1/b2/b3 120 (re-measured 2026-10-21 once their #2748-era tests
-      #     stopped failing in seconds: over two runs of the same tree the three shards
-      #     took 48-72 min each, and each was cut at the old 70 at least once), the rest
+      #     regression-a2 45 and regression-a3 70, re-measured 2026-12-21 (run
+      #     50738574143: a2 ran 42.7 min of 45 and was killed at 99%;
+      #     test_float32_laplace_and_forward_dtype, test_agn_panchromatic_float32_grad
+      #     and test_per_age_line_grid_bound, 13.7 min together, moved to a3),
+      #     regression-b1/b2/b3 150 (re-measured 2026-12-21 from run 50738574143 (b1
+      #     102.7, b2 113.6, b3 77.1 test-minutes against 120 on the old ledger; the
+      #     ledger now carries a measured duration for all 606 files, so the three legs
+      #     balance to 97.8 min each, 35% under 150)), the rest
       #     50 except components 70 (re-measured 2026-11-05: run 42071436204 was cut at 50 min at
       #     99 % with no failure; run 42036817533 took 50.5 min). The per-test `--timeout=600` below
       #     still catches a real hang, so a budget bounds total wall clock only.
@@ -1534,11 +1541,13 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "${{ matrix.bug_half }}" ]; then
-            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 3 --join --durations tools/ci_bug_durations.json 2>&1) || exit 1
+            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 3 --join --durations tools/ci_bug_durations.json 2>"$RUNNER_TEMP/split.err") || { cat "$RUNNER_TEMP/split.err" >&2; exit 1; }
+            cat "$RUNNER_TEMP/split.err" >&2
             echo "value=$RESULT" >> "$GITHUB_OUTPUT"
           elif [ -n "${{ matrix.contract_part }}" ]; then
             # The 14 files of contract-heavy and contract-redshift run in their own shards.
-            RESULT=$(python tools/ci_split_paths.py --root tests/contract --pattern '**/test_*.py' --part ${{ matrix.contract_part }} --of 5 --join --durations tools/ci_contract_durations.json --exclude test_chain_program.py,test_precompute_runtime_equivalence.py,test_precompute_protocol.py,test_param_groups_agn.py,test_agn_subblock_wildcard_scoping.py,test_nebular_backend_capabilities.py,test_band_projection_sweep.py,test_registry_components_emit.py,test_channel_engine_sweep.py,test_redshift_runtime_sweep.py,test_sampler_sweep.py,test_menu_use_strings_build.py,test_grid_support_policy.py,test_discovery_menu_and_catalog.py 2>&1) || exit 1
+            RESULT=$(python tools/ci_split_paths.py --root tests/contract --pattern '**/test_*.py' --part ${{ matrix.contract_part }} --of 5 --join --durations tools/ci_contract_durations.json --exclude test_chain_program.py,test_precompute_runtime_equivalence.py,test_precompute_protocol.py,test_param_groups_agn.py,test_agn_subblock_wildcard_scoping.py,test_nebular_backend_capabilities.py,test_band_projection_sweep.py,test_registry_components_emit.py,test_channel_engine_sweep.py,test_redshift_runtime_sweep.py,test_sampler_sweep.py,test_menu_use_strings_build.py,test_grid_support_policy.py,test_discovery_menu_and_catalog.py 2>"$RUNNER_TEMP/split.err") || { cat "$RUNNER_TEMP/split.err" >&2; exit 1; }
+            cat "$RUNNER_TEMP/split.err" >&2
             echo "value=$RESULT" >> "$GITHUB_OUTPUT"
           else
             echo "value=${{ matrix.paths }}" >> "$GITHUB_OUTPUT"
@@ -1832,12 +1841,12 @@ jobs:
             budget: 50
             coverage_budget: 105
           - shard: regression-a2
-            paths: tests/regression/precision --ignore=tests/regression/precision/test_agn_disc_float32.py --ignore=tests/regression/precision/test_agn_disc_float32_inventory.py --ignore=tests/regression/precision/test_agn_lbol_shape_dependence.py --ignore=tests/regression/precision/test_bolometric_scale.py --ignore=tests/regression/precision/test_bug_1859_flux_scale_log_domain.py --ignore=tests/regression/precision/test_bug_2178_spectrum_precomp_mass_scale.py --ignore=tests/regression/precision/test_dust_ir_float32.py --ignore=tests/regression/precision/test_energy_balance_fail_open.py --ignore=tests/regression/precision/test_energy_balance_galaxies.py --ignore=tests/regression/precision/test_energy_balance_log_domain.py --ignore=tests/regression/precision/test_fisher_float32.py --ignore=tests/regression/precision/test_float32_boundary_inventory.py --ignore=tests/regression/precision/test_float32_derived_properties.py --ignore=tests/regression/precision/test_float32_end_to_end_spectroscopic.py --ignore=tests/regression/precision/test_float32_grad_bolometric_seams.py --ignore=tests/regression/precision/test_float32_grad_sed_path.py --ignore=tests/regression/precision/test_float32_gradient_accuracy.py --ignore=tests/regression/precision/test_float32_parity.py --ignore=tests/regression/precision/test_float32_photometry_grad_seams.py --ignore=tests/regression/precision/test_float32_scale_seam_sweep.py --ignore=tests/regression/precision/test_forward_dtype_knob.py --ignore=tests/regression/precision/test_geovi_metric_float32.py --ignore=tests/regression/precision/test_graybody_grad_float32.py --ignore=tests/regression/precision/test_inference_grad_float32.py --ignore=tests/regression/precision/test_interp_dtype_float32.py --ignore=tests/regression/precision/test_ionizing_log_domain.py --ignore=tests/regression/precision/test_ionizing_scale.py --ignore=tests/regression/precision/test_likelihood_float32.py --ignore=tests/regression/precision/test_line_fluxes_float32_parity.py --ignore=tests/regression/precision/test_log_companion_is_upstream.py --ignore=tests/regression/precision/test_log_domain_corrupt_contract.py --ignore=tests/regression/precision/test_log_line_properties.py --ignore=tests/regression/precision/test_log_q_h_property.py --ignore=tests/regression/precision/test_matmul_precision_default.py --ignore=tests/regression/precision/test_float32_fitting_path_seams.py
+            paths: tests/regression/precision --ignore=tests/regression/precision/test_agn_disc_float32.py --ignore=tests/regression/precision/test_agn_disc_float32_inventory.py --ignore=tests/regression/precision/test_agn_lbol_shape_dependence.py --ignore=tests/regression/precision/test_bolometric_scale.py --ignore=tests/regression/precision/test_bug_1859_flux_scale_log_domain.py --ignore=tests/regression/precision/test_bug_2178_spectrum_precomp_mass_scale.py --ignore=tests/regression/precision/test_dust_ir_float32.py --ignore=tests/regression/precision/test_energy_balance_fail_open.py --ignore=tests/regression/precision/test_energy_balance_galaxies.py --ignore=tests/regression/precision/test_energy_balance_log_domain.py --ignore=tests/regression/precision/test_fisher_float32.py --ignore=tests/regression/precision/test_float32_boundary_inventory.py --ignore=tests/regression/precision/test_float32_derived_properties.py --ignore=tests/regression/precision/test_float32_end_to_end_spectroscopic.py --ignore=tests/regression/precision/test_float32_grad_bolometric_seams.py --ignore=tests/regression/precision/test_float32_grad_sed_path.py --ignore=tests/regression/precision/test_float32_gradient_accuracy.py --ignore=tests/regression/precision/test_float32_parity.py --ignore=tests/regression/precision/test_float32_photometry_grad_seams.py --ignore=tests/regression/precision/test_float32_scale_seam_sweep.py --ignore=tests/regression/precision/test_forward_dtype_knob.py --ignore=tests/regression/precision/test_geovi_metric_float32.py --ignore=tests/regression/precision/test_graybody_grad_float32.py --ignore=tests/regression/precision/test_inference_grad_float32.py --ignore=tests/regression/precision/test_interp_dtype_float32.py --ignore=tests/regression/precision/test_ionizing_log_domain.py --ignore=tests/regression/precision/test_ionizing_scale.py --ignore=tests/regression/precision/test_likelihood_float32.py --ignore=tests/regression/precision/test_line_fluxes_float32_parity.py --ignore=tests/regression/precision/test_log_companion_is_upstream.py --ignore=tests/regression/precision/test_log_domain_corrupt_contract.py --ignore=tests/regression/precision/test_log_line_properties.py --ignore=tests/regression/precision/test_log_q_h_property.py --ignore=tests/regression/precision/test_matmul_precision_default.py --ignore=tests/regression/precision/test_float32_fitting_path_seams.py --ignore=tests/regression/precision/test_float32_laplace_and_forward_dtype.py --ignore=tests/regression/precision/test_agn_panchromatic_float32_grad.py --ignore=tests/regression/precision/test_per_age_line_grid_bound.py
             nproc: 1
             budget: 45
             coverage_budget: 105
           - shard: regression-a3
-            paths: tests/regression/precision/test_float32_fitting_path_seams.py
+            paths: tests/regression/precision/test_float32_fitting_path_seams.py tests/regression/precision/test_float32_laplace_and_forward_dtype.py tests/regression/precision/test_agn_panchromatic_float32_grad.py tests/regression/precision/test_per_age_line_grid_bound.py
             nproc: 1
             budget: 70
             coverage_budget: 105
@@ -1853,19 +1862,19 @@ jobs:
             paths: ""
             bug_half: "1"
             nproc: 1
-            budget: 120
+            budget: 150
             coverage_budget: 180
           - shard: regression-b2
             paths: ""
             bug_half: "2"
             nproc: 1
-            budget: 120
+            budget: 150
             coverage_budget: 180
           - shard: regression-b3
             paths: ""
             bug_half: "3"
             nproc: 1
-            budget: 120
+            budget: 150
             coverage_budget: 180
           - shard: regression-c
             paths: tests/regression/paper tests/regression/agn
@@ -1978,7 +1987,8 @@ jobs:
           if [ -z "${{ matrix.bug_half }}" ]; then
             echo "value=${{ matrix.paths }}" >> "$GITHUB_OUTPUT"
           else
-            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 3 --join --durations tools/ci_bug_durations.json 2>&1) || exit 1
+            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 3 --join --durations tools/ci_bug_durations.json 2>"$RUNNER_TEMP/split.err") || { cat "$RUNNER_TEMP/split.err" >&2; exit 1; }
+            cat "$RUNNER_TEMP/split.err" >&2
             echo "value=$RESULT" >> "$GITHUB_OUTPUT"
           fi
       - run: |
@@ -2063,15 +2073,20 @@ jobs:
           # measured under load on a Mac); 60 min keeps headroom for growth.
           # As of this change, test_agn_wildcard_measured_liveness.py (#2291)
           # is excluded and runs in its own entry below.
-          - suite: components-unit-regression-contract-physics
-            paths: tests/components tests/unit tests/regression tests/contract tests/physics
+          # tests/contract has its own entry: in one entry these five trees were cut at
+          # the 60-minute limit at about 79% (runs 50473273410 and 50610508590).
+          - suite: components-unit-regression-physics
+            paths: tests/components tests/unit tests/regression tests/physics
+            timeout: 60
+          - suite: contract
+            paths: tests/contract
             ignore: --ignore=tests/contract/test_agn_wildcard_measured_liveness.py
             timeout: 60
           # The exhaustive AGN wildcard liveness sweep (#2291): 130 (category,
           # type) pairs plus the polar atten x torus sweep, each paying a full
           # composable SEDModel.build (~30 s on a runner) and no gradient on a
-          # green tree. Its own entry so its budget is its own; the third entry
-          # ignores the file (see `ignore` above).
+          # green tree. Its own entry so its budget is its own; the `contract`
+          # entry ignores the file (see `ignore` above).
           - suite: agn-wildcard-liveness
             paths: tests/contract/test_agn_wildcard_measured_liveness.py
             timeout: 90
@@ -2095,7 +2110,7 @@ jobs:
     # as before) are provisional: they follow the ledger split (leg 1 is test_profile_mass.py
     # alone) and are to be re-measured from the next nightly's warm cache.
     env:
-      TENGRI_JAX_CACHE_MAX_GB: ${{ fromJSON('{"inference-1":"0.4","inference-2":"0.4","inference-3":"0.25","integration-all":"0.5","components-unit-regression-contract-physics-all":"0.12","agn-wildcard-liveness-all":"0.15"}')[format('{0}-{1}', matrix.suite, matrix.part || 'all')] }}
+      TENGRI_JAX_CACHE_MAX_GB: ${{ fromJSON('{"inference-1":"0.4","inference-2":"0.4","inference-3":"0.25","integration-all":"0.5","components-unit-regression-physics-all":"0.06","contract-all":"0.06","agn-wildcard-liveness-all":"0.15"}')[format('{0}-{1}', matrix.suite, matrix.part || 'all')] }}
     timeout-minutes: 185
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2231,8 +2246,8 @@ jobs:
           fi
         timeout-minutes: ${{ matrix.timeout }}
       # The slow contract tests are NOT run here. They run in the
-      # `components-unit-regression-contract-physics` entry (paths include
-      # tests/contract, `-m slow`), except test_agn_wildcard_measured_liveness.py,
+      # `contract` entry (paths include tests/contract, `-m slow`), except
+      # test_agn_wildcard_measured_liveness.py,
       # which has its own `agn-wildcard-liveness` entry. A step here once ran the
       # same tests a second time on inference leg 1 under a 30-minute limit and
       # timed out on every scheduled run (2026-12-18: 62% at 30 min); it was a

@@ -44,6 +44,7 @@ import pytest
 from tengri import DEFAULT, Fixed, SEDModel, load_ssp_data
 from tengri._data_setup import find_data
 from tengri.components.agn.blocks._protocol import AGN_BLOCKS
+from tengri.components.agn.disc import kubota_done_unemitted_fraction
 from tengri.components.dust.emission.emission import DUST_EMISSION_MODELS
 from tengri.forward.wavelength_extension import (
     native_wave_agn_torus,
@@ -143,7 +144,7 @@ def peak_um(wave_aa, lnu):
 
 def _predict_torus(ssp, block, kw):
     torus = {"type": block, "all_params": Fixed(DEFAULT)}
-    torus.update({k.removeprefix("agn_"): Fixed(v) for k, v in kw.items()})
+    torus.update({k.removeprefix("agn_"): Fixed(v) for k, v in kw.items() if k != "agn_cos_inc"})
     model = SEDModel.build(
         ssp_data=ssp,
         sfh=_SFH,
@@ -162,6 +163,7 @@ def _predict_torus(ssp, block, kw):
             "blr": {"type": "none"},
             "atten": {"type": "none"},
             "agn_log_lbol": Fixed(11.0),
+            "agn_inc_deg": Fixed(30.0),  # cos i = _COS30
             "all_params": Fixed(DEFAULT),
             "norm": "independent",
         },
@@ -373,7 +375,7 @@ def _predict_disc(ssp, disc):
             "blr": {"type": "none"},
             "atten": {"type": "none"},
             "agn_log_lbol": Fixed(11.0),
-            "agn_cos_inc": Fixed(_DISC_COS_INC),
+            "agn_inc_deg": Fixed(60.0),  # cos i = _DISC_COS_INC
             "all_params": Fixed(DEFAULT),
             "norm": "independent",
         },
@@ -385,7 +387,7 @@ def _predict_disc(ssp, disc):
         pred = model.predict({})
     w = np.asarray(pred.sed.components["wavelength"], float)
     l_nu = np.asarray(pred.sed.components["sed_agn_disc"], float)
-    return w, l_nu * _C_AA_PER_S / w**2  # L_lambda [erg/s/A]
+    return w, l_nu * _C_AA_PER_S / w**2, pred  # L_lambda [erg/s/A]
 
 
 def _disc_block(disc, w):
@@ -397,7 +399,7 @@ def _disc_block(disc, w):
 
 @pytest.mark.parametrize("disc", _DISC_CASES)
 def test_disc_sedmodel_conserves_energy_and_level(ssp, disc):
-    w_m, lam_m = _predict_disc(ssp, disc)
+    w_m, lam_m, pred = _predict_disc(ssp, disc)
 
     w_d = np.geomspace(w_m.min(), w_m.max(), 200000)
     lam_d = _disc_block(disc, w_d)
@@ -405,11 +407,21 @@ def test_disc_sedmodel_conserves_energy_and_level(ssp, disc):
     bol_m = float(np.trapezoid(lam_m, w_m))
     bol_d = float(np.trapezoid(lam_d, w_d))
     if disc != "schartmann2005_skirtor_atten":
-        # kubota_done integrates to 1.000014 L_bol on a 1e-3 A - 1e10 A grid (measured on #2733,
-        # once the corona carries its counted power and the disc its complement; was 0.99876).
+        # The K&D disc stops at its self-gravity radius; the power beyond it is not
+        # emitted but is published as L_agn_disc_unemitted_lsun.
+        if disc == "kubota_done":
+            unemitted = float(pred.properties["L_agn_disc_unemitted_lsun"]) * _LSUN
+            assert unemitted == pytest.approx(
+                float(kubota_done_unemitted_fraction(7.0, 11.0, 0.0)) * _DISC_LBOL,
+                rel=1.0e-6,
+            )
+            bol_total = bol_m + unemitted
+        else:
+            bol_total = bol_m
+        # kubota_done closes L_bol with its unemitted piece; the other discs emit all of it.
         tol = 2.0e-5 if disc == "kubota_done" else _DISC_TOL
-        assert bol_m == pytest.approx(_DISC_LBOL, rel=tol), (
-            f"{disc}: bolometric / L_bol = {bol_m / _DISC_LBOL:.5f}"
+        assert bol_total == pytest.approx(_DISC_LBOL, rel=tol), (
+            f"{disc}: bolometric / L_bol = {bol_total / _DISC_LBOL:.5f}"
         )
     assert bol_m == pytest.approx(bol_d, rel=_DISC_TOL), (
         f"{disc}: bolometric SEDModel/dense = {bol_m / bol_d:.5f}"

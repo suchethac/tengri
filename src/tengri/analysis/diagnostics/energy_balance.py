@@ -133,8 +133,12 @@ def dust_energy_balance(
 
     Notes
     -----
-    **JIT-compatible**: yes for the underlying integrals; the dict
-    return is constructed at trace time.
+    **Host-only**: not JIT-compatible.  The absorbed / emitted integrals
+    are pure ``jnp`` and trace fine, but the return is built with
+    :func:`float` and :func:`bool`, so ``absorbed``, ``emitted``,
+    ``ratio`` and ``balanced`` are Python scalars and tracing the function
+    under :func:`jax.jit` raises a ``ConcretizationTypeError``.  Call it on
+    the host with concrete arrays after the traced computation.
 
     The default UV-NIR/IR band split at 3 μm is the conventional
     boundary used by MAGPHYS and CIGALE. For galaxies with significant
