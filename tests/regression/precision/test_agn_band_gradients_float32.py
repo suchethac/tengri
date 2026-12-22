@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Float32 gradients of the AGN band fluxes match float64 for the disc and torus parameters.
 
-#3432: in a pure-float32 process d log(AGN band flux) / d agn_log_mbh and d agn_cos_inc were 30 %
+#3432: in a pure-float32 process d log(AGN band flux) / d agn_log_mbh and d agn_inc_deg were 30 %
 low and d agn_a_spin 0.8 % low, while the mass and fracAGN gradients agreed. The multicolor disc's
 flushed Wien tail (#4162) was the cause: with it floored the three agree to 1e-4.
 """

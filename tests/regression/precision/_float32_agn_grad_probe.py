@@ -16,7 +16,7 @@ import tengri
 from tengri import Observation, Photometry, SEDModel, recipes
 
 BANDS = ["wise_w1", "wise_w2", "wise_w3"]
-PARAMS = ("agn_a_spin", "agn_cos_inc", "agn_log_mbh", "agn_log_lbol", "agn_ir_frac")
+PARAMS = ("agn_a_spin", "agn_inc_deg", "agn_log_mbh", "agn_log_lbol", "agn_ir_frac")
 
 
 def main(params_path):
