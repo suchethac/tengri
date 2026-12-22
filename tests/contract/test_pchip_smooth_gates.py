@@ -155,6 +155,7 @@ def test_float32_subnormal_columns_give_finite_slopes():
         assert jnp.all(jnp.isfinite(slopes_jit)), "jit slopes not finite"
         # gradient of sum of slopes w.r.t. y must be finite
         g = jax.grad(lambda yy: jnp.sum(_pchip_slopes(x, yy)))(y)
+        # grad-assert: finite-only — the claim is a NaN-free reverse pass; zero is correct
         assert jnp.all(jnp.isfinite(g)), "grad of slopes sum not finite"
 
 
@@ -379,7 +380,9 @@ def test_flat_segments_value_and_gradient_are_finite(dtype):
         # gradients at (0,0)
         g_m0 = jax.grad(lambda m0_: _pchip_edge_slope(h0, h1, m0_, m1))(m0)
         g_m1 = jax.grad(lambda m1_: _pchip_edge_slope(h0, h1, m0, m1_))(m1)
+        # grad-assert: finite-only — the claim is a NaN-free reverse pass; zero is correct
         assert jnp.isfinite(g_m0), "grad w.r.t. m0 not finite at (0,0)"
+        # grad-assert: finite-only — the claim is a NaN-free reverse pass; zero is correct
         assert jnp.isfinite(g_m1), "grad w.r.t. m1 not finite at (0,0)"
 
 
@@ -432,6 +435,7 @@ def test_smooth_through_both_secants_zero_together(dtype):
         for t in ts:
             m0_val = jnp.array(t, dtype=dtype)
             g = jax.grad(lambda m0_: _pchip_edge_slope(h0, h1, m0_, m1))(m0_val)
+            # grad-assert: finite-only — the claim is a NaN-free reverse pass; zero is correct
             assert jnp.isfinite(g), f"grad not finite for t={t}"
 
 
@@ -512,6 +516,7 @@ def test_masked_interior_tangent_is_the_shared_one():
         )
 
     grad = jax.grad(lambda params: jnp.sum(f(*params)))((1.0, 1.0, 1.0, 1.0))
+    # grad-assert: finite-only — the claim is a NaN-free reverse pass; zero is correct
     assert jnp.all(jnp.isfinite(jnp.asarray(grad))), "grad of shared interior tangent not finite"
 
 
