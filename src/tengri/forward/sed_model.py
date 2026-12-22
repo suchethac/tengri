@@ -7352,6 +7352,12 @@ class SEDModel(_ModelRuntime):
                     "with_runtime_redshift on a WavePrecomp model needs z_range=(z_lo, z_hi)"
                 )
             wave_cfg = dataclasses.replace(self._approx_config_wave, catalog_z_range=cz)
+            if self._approx_config_wave.catalog_z_range is None:
+                # The span is ours, not a catalog range the user declared, so it must not
+                # shrink the table: the copy has to match a direct build at each redshift.
+                wave_cfg = dataclasses.replace(
+                    wave_cfg, n_z=resolve_n_z(self._approx_config_wave, *cz)
+                )
             approx = tuple(
                 wave_cfg if cfg is self._approx_config_wave else cfg for cfg in self.approx_configs
             )

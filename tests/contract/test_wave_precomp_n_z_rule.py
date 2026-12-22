@@ -101,6 +101,26 @@ def test_default_table_follows_the_range_width_and_stays_within_the_bound():
     assert worst <= 4e-4, f"worst relative difference {worst:g} > 4e-4"
 
 
+def test_promotion_without_a_declared_range_keeps_the_default_table():
+    """A redshift override promotes the model over an internal span; the table stays at 250.
+
+    The width rule is for a ``catalog_z_range`` the user declared. Applied to the promotion
+    span it moved an overridden fit up to 2e-5 away from a direct build at that redshift.
+    """
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        base = SEDModel.build(
+            ssp_data=_ssp(),
+            observation=_obs(),
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            redshift=Fixed(0.55),
+            approx=WavePrecomp(),
+        )
+    assert _node_count(base.with_runtime_redshift((0.55, 0.65))) == 250
+
+
 def test_joint_runtime_z_build_resolves_n_z(ssp_data_wne):
     """A joint photometry plus spectrum model with a catalog range builds its spectrum table.
 
