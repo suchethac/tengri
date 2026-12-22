@@ -5,9 +5,8 @@ r"""#4162: the multicolor disc's Wien tail must survive float32.
 Wien exponent ``exp(-h nu / kT)`` underflows in the far UV and the linear products flush to
 zero over most of the grid (443 of 800 nodes at the reference luminosity, 55 nodes at
 log L_bol = 9), so a float32 zero sat next to positive float64 values and a float32 zero next
-to a positive neighbor sends ``loglog_integral`` to its trapezoid branch. The float32 branch
-now sums the rings through ``logsumexp`` and floors the exponential with ``exp_floor``;
-float64 keeps the linear arithmetic bit-identical.
+to a positive neighbor sends ``loglog_integral`` to its trapezoid branch. Both dtypes now sum
+the rings through ``logsumexp`` and floor the exponential with ``exp_floor``.
 """
 
 import jax
@@ -79,23 +78,50 @@ def test_float32_tail_gradient_finite_and_nonzero(lbol):
     assert np.isfinite(g) and g != 0, f"gradient {g} at agn_log_lbol={lbol}"
 
 
-def test_exp_floor_keeps_float32_positive_and_float64_exact():
-    """``exp_floor`` floors a finite log at float32's smallest normal and leaves float64 alone."""
+@pytest.mark.parametrize("x64", [False, True])
+def test_exp_floor_is_exp_above_the_smallest_normal_and_positive_below(x64):
+    """One rule for both dtypes: ``exp`` where it is a normal number, the smallest normal below."""
     from tengri.utils.scale import exp_floor
 
-    log_y = np.array([-200.0, -100.0, -50.0, 0.0, 5.0])
-    with jax.enable_x64(False):
-        y32 = np.asarray(exp_floor(jnp.asarray(log_y, jnp.float32)))
-        y_zero = np.asarray(exp_floor(jnp.asarray([-np.inf], jnp.float32)))
-    assert np.all(y32 > 0.0)
-    assert y_zero[0] == 0.0
-    np.testing.assert_allclose(y32[3:], np.exp(log_y[3:]), rtol=1e-6)
-    wide = np.linspace(-745.0, 700.0, 4000)
-    with jax.enable_x64(True):
-        assert np.array_equal(
-            np.asarray(exp_floor(jnp.asarray(wide, jnp.float64))),
-            np.asarray(jnp.exp(jnp.asarray(wide, jnp.float64))),
-        )
+    dtype = jnp.float64 if x64 else jnp.float32
+    with jax.enable_x64(x64):
+        tiny = float(jnp.finfo(dtype).tiny)
+        edge = np.log(tiny)
+        normal = jnp.asarray(np.linspace(edge + 1.0, 80.0, 4000), dtype)
+        below = jnp.asarray(edge - np.array([1.0, 50.0, 1e4]), dtype)
+        y_normal = np.asarray(exp_floor(normal))
+        exact = np.asarray(jnp.exp(normal))
+        y_below = np.asarray(exp_floor(below))
+        y_zero = float(exp_floor(jnp.asarray(-jnp.inf, dtype)))
+    assert np.array_equal(y_normal, exact)
+    assert np.all(y_below == tiny)
+    assert y_zero == 0.0
+
+
+@pytest.mark.parametrize("x64", [False, True])
+def test_inclination_gradient_survives_the_edge_on_limit(x64):
+    """No NaN at ``agn_cos_inc = 0`` (a ``log(cos_inc)`` gives one) and the linear slope beside it.
+
+    The flux is linear in ``cos_inc``, so its slope next to edge-on is the face-on flux. At
+    exactly 0 float32 returns a zero gradient, as before #4162; only the NaN is excluded there.
+    """
+    from tengri.components.agn import disc as D
+
+    dtype = jnp.float64 if x64 else jnp.float32
+    with jax.enable_x64(x64):
+        wave = jnp.asarray(_WAVE, dtype)
+
+        def _total(cos_inc):
+            return jnp.sum(D.multicolor_disc(wave, 9.0, agn_log_mbh=7.6, agn_cos_inc=cos_inc))
+
+        value, grad_edge = jax.value_and_grad(_total)(jnp.asarray(0.0, dtype))
+        grad = float(jax.grad(_total)(jnp.asarray(1e-6, dtype)))
+        face_on = float(_total(jnp.asarray(1.0, dtype)))
+    assert float(value) == 0.0
+    # grad-assert: finite-only — float32 gives 0 at exactly edge-on, on main too
+    assert np.isfinite(float(grad_edge))
+    assert np.isfinite(grad) and grad > 0.0
+    np.testing.assert_allclose(grad, face_on, rtol=1e-5)
 
 
 @pytest.mark.parametrize("x64", [False, True])

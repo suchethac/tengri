@@ -559,7 +559,7 @@ def pow10(x):
 
 
 def exp_floor(log_y):
-    """``exp(log_y)`` that, in float32, never flushes a positive value to zero.
+    """``exp(log_y)`` that never flushes a positive value to zero.
 
     Parameters
     ----------
@@ -570,22 +570,18 @@ def exp_floor(log_y):
     Returns
     -------
     ndarray
-        ``exp(log_y)``, floored at float32's smallest normal where the formula
-        is positive. float64 is ``exp(log_y)`` exactly (the floor is applied
-        only to float32 arrays).
+        ``exp(log_y)``, floored at the smallest normal number of its dtype
+        (1.2e-38 in float32, 2.2e-308 in float64) where the formula is positive.
 
     Notes
     -----
     JIT/grad/vmap-safe. ``log_y = -inf`` stays exactly 0 (callers pass -inf for
     masked entries); a NaN stays NaN. The gradient at a floored entry is 0, as
-    for a flushed value today.
+    for a flushed value.
     """
     y = jnp.exp(log_y)
-    if y.dtype != jnp.float32:
-        return y
-    tiny = float(jnp.finfo(jnp.float32).tiny)
     # ``log_y == -inf`` is the only cutoff; a NaN fails the test and rides through ``maximum``.
-    return jnp.where(log_y == -jnp.inf, 0.0, jnp.maximum(y, tiny))
+    return jnp.where(log_y == -jnp.inf, 0.0, jnp.maximum(y, float(jnp.finfo(y.dtype).tiny)))
 
 
 def log10_four_pi_dl2(dl_cm):
