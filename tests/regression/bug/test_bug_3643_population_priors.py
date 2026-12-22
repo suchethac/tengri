@@ -19,6 +19,7 @@ pytestmark = pytest.mark.regression_bug
 _SIGMA = "sfh_field_psd_sigma"
 _TAU = "sfh_field_psd_tau_myr"
 _MASS = "sfh_dpl_log_total_mass"
+_ALPHA = "sfh_dpl_alpha"
 _BOUNDS = (0.5, 1.0)
 
 
@@ -32,6 +33,24 @@ def template(synthetic_ssp, simple_observation):
             "all_params": Fixed(DEFAULT),
             "psd_sigma": LogUniform(0.1, 0.4),
             "psd_tau_myr": Uniform(10.0, 30.0),
+            "log_total_mass": Uniform(8.0, 10.0),
+        },
+        neb={"type": "none"},
+        redshift=0.05,
+        n_grid=12,
+    )
+
+
+@pytest.fixture(scope="module")
+def parametric_template(synthetic_ssp, simple_observation):
+    """No GP field: the physical-space log-prior refuses a stochastic SFH (#3162)."""
+    return SEDModel.build(
+        ssp_data=synthetic_ssp,
+        observation=simple_observation,
+        sfh={
+            "type": "dpl",
+            "all_params": Fixed(DEFAULT),
+            "alpha": LogUniform(0.1, 0.4),
             "log_total_mass": Uniform(8.0, 10.0),
         },
         neb={"type": "none"},
@@ -86,8 +105,8 @@ def test_override_changes_population_sampling(template, galaxies):
     np.testing.assert_array_equal(draw[_MASS], original.spec.sample(key)[_MASS])
 
 
-def test_override_changes_fit_prior_and_transform(template, galaxies):
-    """A fit counts a shared prior once and each galaxy's prior separately."""
+def test_override_changes_fit_bounds_and_transform(template, galaxies):
+    """A shared field prior's override sets the fit's bounds and its latent transform."""
     pop = PopulationSEDModel(template, galaxies, shared=(_SIGMA,), priors={_SIGMA: _BOUNDS})
     fitter = Fitter(ForwardModel.build(population=pop, observation=template.observation))
     assert fitter._bounds[_SIGMA] == _BOUNDS
@@ -95,9 +114,24 @@ def test_override_changes_fit_prior_and_transform(template, galaxies):
     physical = fitter._to_physical(jax.tree.map(jnp.zeros_like, latents))
     assert physical[_SIGMA] == 0.75
     np.testing.assert_array_equal(physical[_TAU], [20.0, 20.0])
+
+
+def test_override_changes_fit_prior(parametric_template, galaxies):
+    """A fit counts a shared prior once and each galaxy's prior separately."""
+    pop = PopulationSEDModel(
+        parametric_template, galaxies, shared=(_ALPHA,), priors={_ALPHA: _BOUNDS}
+    )
+    fitter = Fitter(
+        ForwardModel.build(population=pop, observation=parametric_template.observation)
+    )
+    assert fitter._bounds[_ALPHA] == _BOUNDS
+    latents = fitter._initialize_unbounded(jax.random.PRNGKey(0))
+    physical = fitter._to_physical(jax.tree.map(jnp.zeros_like, latents))
+    assert physical[_ALPHA] == 0.75
+    np.testing.assert_array_equal(physical[_MASS], [9.0, 9.0])
     log_prior = jax.jit(fitter._build_logprior_fn())
-    assert float(log_prior(physical)) == pytest.approx(-math.log(0.5) - 2 * math.log(40))
-    assert float(log_prior({**physical, _SIGMA: 0.3})) == -math.inf
+    assert float(log_prior(physical)) == pytest.approx(-math.log(0.5) - 2 * math.log(2))
+    assert float(log_prior({**physical, _ALPHA: 0.3})) == -math.inf
 
 
 @pytest.mark.parametrize(

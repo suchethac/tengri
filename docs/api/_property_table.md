@@ -51,21 +51,21 @@
 | `log_L_agn_bol` | dex | agn | agn | log10(L_agn_bol / (erg/s)), float32-safe |
 | `log_L_agn_direct_los` | dex | agn | agn | log10 of the line-of-sight isotropic-equivalent direct AGN luminosity [dex re erg/s]; composable only |
 | `log_L_agn_disc` | dex | agn | agn | log10 power [dex re erg/s] of the disc (with its corona) as emitted, integrated over all directions (sphere mean over cos i); composable AGN only |
-| `log_L_agn_disc_los` | dex | agn | agn | log10 power [dex re erg/s] of the disc (with its corona) as emitted along agn_cos_inc, the integral of that piece of the SED; composable AGN only |
+| `log_L_agn_disc_los` | dex | agn | agn | log10 power [dex re erg/s] of the disc (with its corona) as emitted along agn_inc_deg, the integral of that piece of the SED; composable AGN only |
 | `log_L_agn_disc_unemitted` | dex | agn | agn | log10 power [dex re erg/s] carried by the disc (with its corona) but removed before it leaves the AGN (torus screen, polar dust, attenuation block, disc reddening), integrated over all directions; composable AGN only |
 | `log_L_agn_lines` | dex | agn | agn | log10 power [dex re erg/s] of the NLR + BLR + FeII emission lines as emitted, integrated over all directions (sphere mean over cos i); composable AGN only |
-| `log_L_agn_lines_los` | dex | agn | agn | log10 power [dex re erg/s] of the NLR + BLR + FeII emission lines as emitted along agn_cos_inc, the integral of that piece of the SED; composable AGN only |
+| `log_L_agn_lines_los` | dex | agn | agn | log10 power [dex re erg/s] of the NLR + BLR + FeII emission lines as emitted along agn_inc_deg, the integral of that piece of the SED; composable AGN only |
 | `log_L_agn_lines_unemitted` | dex | agn | agn | log10 power [dex re erg/s] carried by the NLR + BLR + FeII emission lines but removed before it leaves the AGN (torus screen, polar dust, attenuation block, disc reddening), integrated over all directions; composable AGN only |
-| `log_L_agn_los` | dex | agn | agn | log10 of the emitted AGN SED integrated over frequency along agn_cos_inc [dex re erg/s], the line-of-sight sum of the ledger pieces; composable AGN only |
+| `log_L_agn_los` | dex | agn | agn | log10 of the emitted AGN SED integrated over frequency along agn_inc_deg [dex re erg/s], the line-of-sight sum of the ledger pieces; composable AGN only |
 | `log_L_agn_polar_dust` | dex | agn | agn | log10 power [dex re erg/s] of the polar-dust re-emission as emitted, integrated over all directions (sphere mean over cos i); composable AGN only |
-| `log_L_agn_polar_dust_los` | dex | agn | agn | log10 power [dex re erg/s] of the polar-dust re-emission as emitted along agn_cos_inc, the integral of that piece of the SED; composable AGN only |
-| `log_L_agn_power` | dex | agn | agn | log10 of the AGN dust power the runner normalizes the torus and the polar dust on [dex re erg/s], the torus block's power along agn_cos_inc (CIGALE's agn_power, the anchor of the agn_ir_frac tie); composable AGN with a torus only |
+| `log_L_agn_polar_dust_los` | dex | agn | agn | log10 power [dex re erg/s] of the polar-dust re-emission as emitted along agn_inc_deg, the integral of that piece of the SED; composable AGN only |
+| `log_L_agn_power` | dex | agn | agn | log10 of the AGN dust power the runner normalizes the torus and the polar dust on [dex re erg/s], the torus block's power along agn_inc_deg (CIGALE's agn_power, the anchor of the agn_ir_frac tie); composable AGN with a torus only |
 | `log_L_agn_torus` | dex | agn | agn | log10 power [dex re erg/s] of the torus dust as emitted, integrated over all directions (sphere mean over cos i); composable AGN only |
-| `log_L_agn_torus_los` | dex | agn | agn | log10 power [dex re erg/s] of the torus dust as emitted along agn_cos_inc, the integral of that piece of the SED; composable AGN only |
+| `log_L_agn_torus_los` | dex | agn | agn | log10 power [dex re erg/s] of the torus dust as emitted along agn_inc_deg, the integral of that piece of the SED; composable AGN only |
 | `log_L_agn_torus_unemitted` | dex | agn | agn | log10 power [dex re erg/s] carried by the torus dust but removed before it leaves the AGN (torus screen, polar dust, attenuation block, disc reddening), integrated over all directions; composable AGN only |
 | `log_L_ir_emergent` | dex | dust_emission | dust_emission | log10 of the IR luminosity escaping the diffuse dust screen [dex re erg/s] |
 | `log_civ_1549` | dex | lines | nebular | log10 of civ 1549 line luminosity, nan with a warning on cue's legacy 128-line subset (full_catalog=false), where no catalog line falls within tolerance of this wavelength [dex re erg/s]; float32-safe form of `civ_1549`. `log_civ_1549 = log10(civ_1549) + log10(L_sun)`. |
-| `log_dust_mass` | dex | sed | dust_emission | log10 dust mass [dex re Msun] from the model's own tables; astrodust, draine_li2007 and draine_li2014 publish one, other dust models raise. |
+| `log_dust_mass` | dex | sed | dust_emission | log10 dust mass [dex re Msun] from the model's own tables; astrodust, draine_li2007, draine_li2014 and themis publish one (themis: the mass depends on md_over_mh), other dust models raise. |
 | `log_halpha` | dex | lines | nebular | log10 of hα line luminosity [dex re erg/s]; float32-safe form of `halpha`. `log_halpha = log10(halpha) + log10(L_sun)`. |
 | `log_hbeta` | dex | lines | nebular | log10 of hβ line luminosity [dex re erg/s]; float32-safe form of `hbeta`. `log_hbeta = log10(hbeta) + log10(L_sun)`. |
 | `log_l_x_agn` | dex | xray | xray | log10 X-ray luminosity from AGN [dex re erg/s]; float32-safe form of `l_x_agn`. -inf when no AGN is present, where the linear form is 0.0 |

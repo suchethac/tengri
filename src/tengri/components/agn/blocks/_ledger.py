@@ -121,7 +121,7 @@ def _key_description(key: str) -> str:
     """One-line description of a ledger ``log_L_agn_*`` key."""
     if key == "log_L_agn_los":
         return (
-            "log10 of the emitted AGN SED integrated over frequency along agn_cos_inc "
+            "log10 of the emitted AGN SED integrated over frequency along agn_inc_deg "
             "[dex re erg/s], the line-of-sight sum of the ledger pieces"
         )
     stem = key[len("log_L_agn_") :]
@@ -131,7 +131,7 @@ def _key_description(key: str) -> str:
             "carried by the {p} but removed before it leaves the AGN (torus screen, "
             "polar dust, attenuation block, disc reddening), integrated over all directions",
         ),
-        ("_los", "of the {p} as emitted along agn_cos_inc, the integral of that piece of the SED"),
+        ("_los", "of the {p} as emitted along agn_inc_deg, the integral of that piece of the SED"),
         ("", "of the {p} as emitted, integrated over all directions (sphere mean over cos i)"),
     ):
         if stem.endswith(suffix) and stem[: len(stem) - len(suffix)] in _PIECE_PROSE:
@@ -155,7 +155,7 @@ def ledger_property_specs() -> dict[str, tuple[str, str]]:
     specs[POWER_KEY] = (
         "dex",
         "log10 of the AGN dust power the runner normalizes the torus and the polar dust on "
-        "[dex re erg/s], the torus block's power along agn_cos_inc (CIGALE's agn_power, the "
+        "[dex re erg/s], the torus block's power along agn_inc_deg (CIGALE's agn_power, the "
         "anchor of the agn_ir_frac tie); composable AGN with a torus only",
     )
     for k in (*LEDGER_KEYS, POWER_KEY):

@@ -81,4 +81,4 @@ formed mass on the delayed-τ and 0.3 % on the sfh2exp (∫SFR dt = 0.9999 and 0
 unit target).
 
 What the blank figures were hiding is agreement: SFR(t) shape, tengri against pcigale on
-tengri's own grid, is a median 1.00002× for the delayed-τ and 1.00015× for the sfh2exp.
+tengri's own grid, is a median 0.99998× for the delayed-τ and 1.00013× for the sfh2exp.

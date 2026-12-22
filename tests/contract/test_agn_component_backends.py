@@ -105,7 +105,7 @@ class TestKD18DiscContract:
         ``0.5`` vs canonical ``0.0``. Fails if the class ever restates one
         of them as a literal again.
         """
-        from tengri.components.agn._params import PARAMS
+        from tengri.components.agn._params import PARAMS, cos_inc_prior
         from tengri.protocols.component import declared_prior
 
         component = KD18Disc()
@@ -123,7 +123,11 @@ class TestKD18DiscContract:
             ("r_warm_ratio", "agn_r_warm_ratio"),
             ("lum_ratio", "agn_lum_ratio"),
         ):
-            canonical = declared_prior(PARAMS, canonical_name)
+            canonical = (
+                cos_inc_prior(PARAMS)
+                if canonical_name == "agn_cos_inc"
+                else declared_prior(PARAMS, canonical_name)
+            )
             prior = getattr(component, attr)
             assert prior.lo == canonical.lo, attr
             assert prior.hi == canonical.hi, attr
@@ -304,27 +308,13 @@ class TestSilva04TorusContract:
             "L_agn_disc_unemitted_lsun": "Lsun",
         }
 
-    def test_silva04_predict_no_grid(self):
-        """Silva04Torus.predict gracefully handles missing grid."""
+    def test_silva04_without_a_grid_raises_at_precompute(self):
+        """No grid_path is an error, not a torus that emits zero (#1738)."""
+        from tengri.config.exceptions import ConfigError
+
         component = Silva04Torus()  # grid_path is None by default
-
-        wave = jnp.logspace(0, 5, 100)
-        sed_in = jnp.zeros_like(wave)
-
-        # Precompute will set self.data = None since grid_path is None
-        component.precompute(wave_grid=wave)
-
-        p = {
-            "log_lbol": 44.0,
-            "log_nh_silva": 23.0,
-            "torus_frac": 0.5,
-        }
-
-        sed_out, published = component.predict(p, sed_in, wave)
-
-        # Should return zero emission gracefully
-        assert sed_out.shape == wave.shape
-        assert published["log_L_agn_torus"] == -np.inf
+        with pytest.raises(ConfigError, match="remove the torus component"):
+            component.precompute(wave_grid=jnp.logspace(0, 5, 100))
 
 
 class TestCAT3DTorusContract:
@@ -364,7 +354,7 @@ class TestCAT3DTorusContract:
         ``default=11.0`` (vs canonical ``10.0``) and stale ``torus_frac``
         bounds/default respectively.
         """
-        from tengri.components.agn._params import PARAMS
+        from tengri.components.agn._params import PARAMS, cos_inc_prior
         from tengri.protocols.component import declared_prior
 
         component = CAT3DTorus()
@@ -375,7 +365,11 @@ class TestCAT3DTorusContract:
             ("log_lbol", "agn_log_lbol"),
             ("torus_frac", "agn_torus_frac"),
         ):
-            canonical = declared_prior(PARAMS, canonical_name)
+            canonical = (
+                cos_inc_prior(PARAMS)
+                if canonical_name == "agn_cos_inc"
+                else declared_prior(PARAMS, canonical_name)
+            )
             prior = getattr(component, attr)
             assert prior.lo == canonical.lo, attr
             assert prior.hi == canonical.hi, attr
@@ -394,28 +388,13 @@ class TestCAT3DTorusContract:
             "L_agn_disc_unemitted_lsun": "Lsun",
         }
 
-    def test_cat3d_predict_no_grid(self):
-        """CAT3DTorus.predict gracefully handles missing grid."""
+    def test_cat3d_without_a_grid_raises_at_precompute(self):
+        """No grid_path is an error, not a torus that emits zero (#1738)."""
+        from tengri.config.exceptions import ConfigError
+
         component = CAT3DTorus()  # grid_path is None by default
-
-        wave = jnp.logspace(0, 5, 100)
-        sed_in = jnp.zeros_like(wave)
-
-        component.precompute(wave_grid=wave)
-
-        p = {
-            "log_lbol": 44.0,
-            "cos_inc": 0.5,
-            "a_cat3d": -2.0,
-            "fwd_cat3d": 1.75,
-            "torus_frac": 0.5,
-        }
-
-        sed_out, published = component.predict(p, sed_in, wave)
-
-        # Should return zero emission gracefully
-        assert sed_out.shape == wave.shape
-        assert published["log_L_agn_torus"] == -np.inf
+        with pytest.raises(ConfigError, match="remove the torus component"):
+            component.precompute(wave_grid=jnp.logspace(0, 5, 100))
 
 
 class TestSKIRTORAgnfitterTorusContract:
@@ -442,7 +421,7 @@ class TestSKIRTORAgnfitterTorusContract:
         ``log_lbol``/``torus_frac``, which were genuine drifts (``log_lbol``
         default ``11.0`` vs canonical ``10.0``), not merely unprotected.
         """
-        from tengri.components.agn._params import PARAMS
+        from tengri.components.agn._params import PARAMS, cos_inc_prior
         from tengri.protocols.component import declared_prior
 
         component = SKIRTORAgnfitterTorus()
@@ -453,7 +432,11 @@ class TestSKIRTORAgnfitterTorusContract:
             ("log_lbol", "agn_log_lbol"),
             ("torus_frac", "agn_torus_frac"),
         ):
-            canonical = declared_prior(PARAMS, canonical_name)
+            canonical = (
+                cos_inc_prior(PARAMS)
+                if canonical_name == "agn_cos_inc"
+                else declared_prior(PARAMS, canonical_name)
+            )
             prior = getattr(component, attr)
             assert prior.lo == canonical.lo, attr
             assert prior.hi == canonical.hi, attr
@@ -482,7 +465,7 @@ class TestSKIRTORTorusContract:
         (``data/skirtor_templates_v3.h5``, ``grid/opening_angle`` = [10, 80])
         moved to ``(10.0, 80.0)``.
         """
-        from tengri.components.agn._params import PARAMS
+        from tengri.components.agn._params import PARAMS, cos_inc_prior
         from tengri.protocols.component import declared_prior
 
         component = SKIRTORTorus()
@@ -493,7 +476,11 @@ class TestSKIRTORTorusContract:
             ("q_skirtor", "agn_q_skirtor"),
             ("cos_inc", "agn_cos_inc"),
         ):
-            canonical = declared_prior(PARAMS, canonical_name)
+            canonical = (
+                cos_inc_prior(PARAMS)
+                if canonical_name == "agn_cos_inc"
+                else declared_prior(PARAMS, canonical_name)
+            )
             prior = getattr(component, attr)
             assert prior.lo == canonical.lo, attr
             assert prior.hi == canonical.hi, attr

@@ -212,7 +212,35 @@ def merge_fixed_params(spec, params, runtime_keys=()):
     # does not show that it was sampled. Routing here keeps the Gyr value of an
     # unsampled timing and keeps a sampled fraction for the component to convert
     # (#2748).
-    return route_timing_fracs(spec.resolve_mirrors(merged), params)
+    from tengri.parameters.translate import add_internal_fn_params
+
+    return add_internal_fn_params(route_timing_fracs(spec.resolve_mirrors(merged), params))
+
+
+def merge_fixed_internal(spec, params):
+    """``params`` over the spec's Fixed values, plus the internal names the components read.
+
+    For callers that may hold free-only or already-merged parameters, where
+    :func:`merge_fixed_params` would refuse the Fixed keys. The internal names of
+    callable-translated public parameters (``agn_inc_deg`` -> ``agn_cos_inc``) are added as on
+    the forward pass, so a component evaluated here sees the same values as in
+    :meth:`~tengri.forward.sed_model.SEDModel.predict`.
+
+    Parameters
+    ----------
+    spec : Parameters
+        The model's parameter spec.
+    params : mapping
+        Parameter values by public name.
+
+    Returns
+    -------
+    dict
+        The merged parameters.
+    """
+    from tengri.parameters.translate import add_internal_fn_params
+
+    return add_internal_fn_params({**dict(spec.get_fixed_values()), **dict(params)})
 
 
 def resolve_fixed_params(model, params):

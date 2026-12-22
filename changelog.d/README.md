@@ -2,7 +2,9 @@
 
 Do not edit `CHANGELOG.md` in a PR: every merge would make the next PR conflict.
 Add one file, `changelog.d/<PR-number-or-branch-slug>.md`, instead. The first line
-is the section (`Added`, `Breaking`, `Changed`, `Fixed` or `Removed`); the rest is the bullet:
+is the section (`Added`, `Breaking`, `Changed`, `Fixed`, `Performance` or `Removed`); the rest is
+the bullet, starting with `- `. `tools/assemble_changelog.py` refuses any other shape, and a unit
+test checks every fragment in the PR:
 
 ```
 Fixed

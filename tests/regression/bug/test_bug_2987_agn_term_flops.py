@@ -58,20 +58,20 @@ def test_cached_agn_amplitudes_match_the_per_call_path(monkeypatch):
     """A model with the AGN shape freed must reproduce the cached model's photometry.
 
     The cached model has every AGN parameter fixed, so its amplitudes are build-time constants.
-    Freeing ``agn_cos_inc`` to its fixed value makes the gate refuse the term response: that
+    Freeing ``agn_inc_deg`` to its fixed value makes the gate refuse the term response: that
     model takes the per-call path, and it is the independent reference for the cached one.
     """
     cached = _base_model()
-    fixed_cos_inc = float(cached.spec.get_fixed_values()["agn_cos_inc"])
+    fixed_inc_deg = float(cached.spec.get_fixed_values()["agn_inc_deg"])
     monkeypatch.setattr(
         band,
         "AGN",
-        {**band.AGN, "cos_inc": Uniform(0.2, 0.9)},
+        {**band.AGN, "inc_deg": Uniform(0.0, 90.0)},
     )
     per_call = band._model(None, approx=WavePrecomp(), bands="xray_yang20")
-    assert "agn_cos_inc" in per_call.spec.free_params, "the reference must free the shape"
+    assert "agn_inc_deg" in per_call.spec.free_params, "the reference must free the shape"
 
-    p_per_call = {**band._params(per_call), "agn_cos_inc": jnp.asarray(fixed_cos_inc)}
+    p_per_call = {**band._params(per_call), "agn_inc_deg": jnp.asarray(fixed_inc_deg)}
     got = np.asarray(cached.predict_photometry(band._params(cached)))
     ref = np.asarray(per_call.predict_photometry(p_per_call))
 

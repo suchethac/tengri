@@ -107,15 +107,19 @@ def test_published_histories_are_bounded_rescaled_and_agree(synthetic_ssp_wide, 
     assert not over.any()
     assert np.all(np.diff(lbt) >= 0.0)
 
-    # The PLAIN trapezoid is the formed mass to round-off.
-    np.testing.assert_allclose(np.trapezoid(sfr, lbt), formed, rtol=1e-8)
+    # The trapezoid plus the first cell back to lookback 0 (#3228) is the formed mass
+    # to round-off.
+    np.testing.assert_allclose(np.trapezoid(sfr, lbt) + sfr[0] * lbt[0], formed, rtol=1e-8)
 
     # predict_sfh (native grid) is the same history, and its mean is bounded
     # and rescaled to the same mass.
     out = model.predict_sfh(extra, grid="native")
     np.testing.assert_allclose(np.asarray(out["t_gyr"]) * 1e9, lbt, rtol=1e-12)
     np.testing.assert_allclose(np.asarray(out["sfr_full"]), sfr, rtol=1e-10, atol=0.0)
-    np.testing.assert_allclose(np.trapezoid(np.asarray(out["sfr_mean"]), lbt), formed, rtol=1e-8)
+    sfr_mean = np.asarray(out["sfr_mean"])
+    np.testing.assert_allclose(
+        np.trapezoid(sfr_mean, lbt) + sfr_mean[0] * lbt[0], formed, rtol=1e-8
+    )
 
 
 @pytest.mark.parametrize(("sfh", "extra"), [c for c in _cases() if "table" not in c.id])
