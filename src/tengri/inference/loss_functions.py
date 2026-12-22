@@ -406,7 +406,9 @@ def build_loss_fn(fitter):
             # predict_state handles merging Fixed values internally (#2296).
             # Pass the free parameters and the runtime keys (#3912).
             free_params_dict = {k: v for k, v in params.items() if k in free_names}
-            state = model.predict_state(assemble_eval_params(model, free_params_dict, params))
+            state = model._predict_state_scaled(
+                assemble_eval_params(model, free_params_dict, params)
+            )
             loss = loss - extra_log_prior(params, state)
         return loss
 
@@ -529,7 +531,7 @@ def build_logprior_fn(fitter):
         """Per-parameter log prior plus the user's ``extra_log_prior`` term."""
         # predict_state handles merging Fixed values internally (#2296).
         # Pass the free parameters and the runtime keys (#3912).
-        state = model.predict_state(assemble_eval_params(model, free_params, fixed_values))
+        state = model._predict_state_scaled(assemble_eval_params(model, free_params, fixed_values))
         # For the extra_log_prior callback, construct the full params dict
         # (mirrors are resolved internally by predict_state)
         params = dict(free_params)

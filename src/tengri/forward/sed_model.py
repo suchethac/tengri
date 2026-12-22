@@ -8234,7 +8234,7 @@ class SEDModel(_ModelRuntime):
             # Merged view, as in predict_observables_jit. Fixed values enter here through the
             # runtime fixed_values input; the inference objectives close over theirs as constants.
             full = {**fixed_values, **params}
-            state = self.predict_state(
+            state = self._predict_state_scaled(
                 params,
                 fixed_values=fixed_values,
                 ssp_data=ssp_data,
@@ -11509,7 +11509,48 @@ class SEDModel(_ModelRuntime):
         observables_only=False,
         physical_sed=False,
     ):
-        """Forward pass via the SEDComponent orchestrator.
+        """Forward pass via the SEDComponent orchestrator, in physical units.
+
+        The state of :meth:`_predict_state_scaled` with the float32 SED unit undone (#1388):
+        every SED array and every derived key that carries the unit is back in the physical
+        erg/s/Hz (erg/s) that ``DerivedKey`` declares, and ``sed_unit_log10`` is 0.0, whatever the
+        precision. Parameters and the returned state are those documented on
+        :meth:`_predict_state_scaled`. Callers that differentiate the state (the fit objectives and
+        the projected-observables kernel) call that method instead and keep the unit.
+
+        **Not a public prediction surface**; see :meth:`predict`. Returns the published
+        :class:`~tengri.protocols.ForwardState`.
+        """
+        from tengri.forward._physical_state import publish_physical_state
+
+        return publish_physical_state(
+            self._predict_state_scaled(
+                params,
+                fixed_values,
+                ssp_data,
+                template_data,
+                ztable_data,
+                observables_only=observables_only,
+                physical_sed=physical_sed,
+            )
+        )
+
+    def _predict_state_scaled(
+        self,
+        params,
+        fixed_values=None,
+        ssp_data=None,
+        template_data=None,
+        ztable_data=None,
+        *,
+        observables_only=False,
+        physical_sed=False,
+    ):
+        """Forward pass via the SEDComponent orchestrator; SED arrays in the float32 unit.
+
+        Internal entry point for code that differentiates the state: when every component of
+        the chain carries it, the SED arrays are ``hat = L_nu / U`` (``state.sed_unit_log10``,
+        #1388). Anything that hands a state to a user goes through :meth:`predict_state`.
 
         Builds a component chain from this model's structural settings
         (``self.spec`` + ``self.ssp_data`` + dust / nebular / AGN / radio
@@ -11961,7 +12002,7 @@ class SEDModel(_ModelRuntime):
             # Without ``with_state`` this kernel returns projected observables and never
             # exposes the state, so the publication shortcuts (a zeroed sed_nebular) are
             # invisible to it. With it the state is returned, so the full chain runs.
-            state = self.predict_state(
+            state = self._predict_state_scaled(
                 params,
                 fixed_values=fixed_values,
                 ssp_data=ssp_data,

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import math
+import numbers
 
 import jax
 import jax.numpy as jnp
@@ -511,6 +512,38 @@ def sed_unit_log10(grid) -> float:
     return SED_UNIT_LOG10_F32 if is_float32_arithmetic(grid) else 0.0
 
 
+def require_static_sed_unit(unit):
+    """Return ``unit`` after checking it is a Python number, never an array or tracer (#1388).
+
+    Every ``unit == 0.0`` skip in the float32 helpers is decided at trace time. A traced unit
+    makes that comparison a tracer (a ``TracerBoolConversionError`` at best, a silently taken
+    branch at worst) and float64 would no longer be bit-identical. The unit therefore has to be
+    a static ``float``: pytree metadata, never a leaf.
+
+    Parameters
+    ----------
+    unit : float
+        log10 of the SED unit [dex], as ``ForwardState.sed_unit_log10``.
+
+    Returns
+    -------
+    float
+        ``unit`` unchanged.
+
+    Raises
+    ------
+    TypeError
+        When ``unit`` is a JAX array, a tracer or a NumPy array rather than a Python number.
+    """
+    if not isinstance(unit, numbers.Real):
+        raise TypeError(
+            f"the SED unit must be a static Python float, got {type(unit).__name__}: it is "
+            "pytree metadata and every `unit == 0.0` skip is decided at trace time (#1388). "
+            "Pass the float from `sed_unit_log10(wave)`, never a traced value."
+        )
+    return unit
+
+
 def add_sed_unit(log_value, unit):
     """``log_value + unit``, skipping the add entirely when ``unit`` is 0.0 (#1388).
 
@@ -529,7 +562,7 @@ def add_sed_unit(log_value, unit):
     array_like
         ``log_value`` unchanged when ``unit == 0.0``, else ``log_value + unit``.
     """
-    return log_value if unit == 0.0 else log_value + unit
+    return log_value if require_static_sed_unit(unit) == 0.0 else log_value + unit
 
 
 def sub_sed_unit(log_value, unit):
@@ -547,7 +580,7 @@ def sub_sed_unit(log_value, unit):
     array_like
         ``log_value`` unchanged when ``unit == 0.0``, else ``log_value - unit``.
     """
-    return log_value if unit == 0.0 else log_value - unit
+    return log_value if require_static_sed_unit(unit) == 0.0 else log_value - unit
 
 
 #: Test hook (#1388): when not None, :func:`sed_unit_log10` returns it whatever the dtype.

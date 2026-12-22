@@ -1384,12 +1384,15 @@ def state_to_radio_quantities(state: Any) -> RadioQuantities:
     Returns ``NaN`` fields when the chain did not include
     :class:`RadioSEDComponent` (no ``L_radio`` published).
     """
+    from tengri.forward._physical_state import publish_physical_state
     from tengri.utils.sed_quantities import (
         compute_l_radio_thermal_from_log_qh,
         compute_q_ir,
         derived_luminosity_lsun,
     )
 
+    # A state still in the float32 SED unit would read L_1.4GHz 2**100 too small (#1388).
+    state = publish_physical_state(state)
     derived = state.derived
     nan_scalar = jnp.asarray(jnp.nan)
     if "sed_radio" not in derived:
@@ -1478,8 +1481,12 @@ def state_to_ionizing_quantities(state: Any) -> IonizingQuantities:
     IonizingQuantities
         ``xi_ion``.
     """
+    from tengri.forward._physical_state import publish_physical_state
     from tengri.utils.sed_quantities import compute_xi_ion_from_log_qh
 
+    # xi_ion is a log-domain ratio of ``log_nion`` (physical) to the FUV L_nu: it needs the
+    # physical SED, not the float32 hat (#1388).
+    state = publish_physical_state(state)
     derived = state.derived
     nan_scalar = jnp.asarray(jnp.nan)
 

@@ -1959,6 +1959,9 @@ class Observation:
                 from tengri.utils.physics_constants import TEN_PC_CM
 
                 dl_rest = TEN_PC_CM  # 10 pc in cm
+                if getattr(state, "sed_unit_log10", 0.0) != 0.0:
+                    # #1388: ``sed_rest`` is hat = L_nu / U; d_L / 2**50 (exact) carries the U.
+                    dl_rest = dl_rest / 2.0**50
                 n_real = self.photometry.n_filters
                 # ``sed_rest``, NOT ``sed_atten`` (#1115). ``phot_rest_fnu`` is the
                 # SED reprojected at z=0, d_L=10 pc, the galaxy as it is. The IGM is

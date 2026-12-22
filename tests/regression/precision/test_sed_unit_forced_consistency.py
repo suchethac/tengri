@@ -53,7 +53,7 @@ def _evaluate(recipe):
         for k, v in dict(model.spec.sample(jax.random.PRNGKey(0))).items()
         if k in model.spec.free_params
     }
-    state = model.predict_state(params)
+    state = model._predict_state_scaled(params)
     out = {
         "photometry": np.asarray(model.predict_photometry(params), dtype=float),
         "rest_sed": np.asarray(model.predict_rest_sed(params).sed, dtype=float),
