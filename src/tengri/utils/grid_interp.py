@@ -29,6 +29,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax.custom_derivatives import SymbolicZero
 
+from tengri.utils.blas_threads import single_thread_matmul
 from tengri.utils.filter_convention import FilterConvention, filter_weight_np as _filter_weight_np
 from tengri.utils.interpolation import compute_grid_weights, edges_for_grid
 from tengri.utils.physics_constants import C_AA, LYMAN_LIMIT_AA
@@ -87,7 +88,8 @@ def _cumtrapz_weights(x: np.ndarray, xq: np.ndarray) -> np.ndarray:
 
 def _rows_dot(y: np.ndarray, weights: np.ndarray) -> np.ndarray:
     """``y @ weights`` over the last axis of ``y``. Shapes: (..., m), (m, q) -> (..., q)."""
-    return (y.reshape(-1, y.shape[-1]) @ weights).reshape(*y.shape[:-1], weights.shape[-1])
+    rows = single_thread_matmul(y.reshape(-1, y.shape[-1]), weights)
+    return rows.reshape(*y.shape[:-1], weights.shape[-1])
 
 
 def _interp_rows(xq: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -198,7 +200,7 @@ class _FoldedIntegrand:
             restricted[:, q] = np.bincount(
                 self._c1, weights=self._w1 * col, minlength=self._n
             ) + np.bincount(self._c2, weights=self._w2 * col, minlength=self._n)
-        return (self.src_T.T @ restricted).reshape(*self._lead, w.shape[1])
+        return single_thread_matmul(self.src_T.T, restricted).reshape(*self._lead, w.shape[1])
 
     def trapezoid(self, factor: np.ndarray | None = None) -> np.ndarray:
         """``np.trapezoid(integrand * factor, grid)`` (``factor`` a grid-only array, default 1)."""
