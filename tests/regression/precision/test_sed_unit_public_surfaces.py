@@ -105,6 +105,74 @@ def _compare_outputs(plain, forced, label: str):
             )
 
 
+_LINE_RATIO_DATA = LineRatioData.from_dict(
+    {("Halpha", "Hbeta"): (4.2, 0.3), ("NII_6584", "Halpha"): (0.35, 0.05)}
+)
+_INDEX_DEFS = [STANDARD_INDICES["D4000"]]
+
+
+def _plain(name):
+    """A call table entry for a method that takes only the parameters."""
+    return lambda model, params: getattr(model, name)(params)
+
+
+#: name -> callable(model, params) -> output. One entry per public ``predict_*`` function;
+#: functions that need extra inputs (line ratios, index definitions, a stacked batch) close over
+#: them here.
+CALLS = {
+    name: _plain(name)
+    for name in (
+        "predict_derived",
+        "predict_emission_lines",
+        "predict_hbeta",
+        "predict_ionizing_quantities",
+        "predict_line_fluxes",
+        "predict_luminosity",
+        "predict_magnitudes",
+        "predict_obs_sed",
+        "predict_observables",
+        "predict_observables_jit",
+        "predict_photometry",
+        "predict_photometry_components",
+        "predict_properties",
+        "predict_radio_quantities",
+        "predict_rest_sed",
+        "predict_sed_quantities",
+        "predict_sed_quantities_components",
+        "predict_sfh",
+        "predict_sfh_quantities",
+        "predict_sfh_quantities_components",
+        "predict_spectrum",
+        "predict_spectrum_components",
+        "predict_xray_quantities",
+        "predict_state",
+    )
+}
+CALLS["predict_line_ratios"] = lambda model, params: model.predict_line_ratios(
+    params, _LINE_RATIO_DATA
+)
+CALLS["predict_spectral_indices"] = lambda model, params: model.predict_spectral_indices(
+    params, _INDEX_DEFS
+)
+CALLS["predict_photometry_batch"] = lambda model, params: model.predict_photometry_batch(
+    _batch_params(params)
+)
+CALLS["predict_spectrum_batch"] = lambda model, params: model.predict_spectrum_batch(
+    _batch_params(params)
+)
+
+#: predict_* names with no CALLS entry (none today). A per-recipe failure (missing line catalog,
+#: missing grid data) skips at call time instead.
+SKIPPED: dict[str, str] = {}
+
+PUBLIC_PREDICT = [
+    n for n, _ in inspect.getmembers(SEDModel, inspect.isfunction) if n.startswith("predict_")
+]
+assert set(PUBLIC_PREDICT) == set(CALLS) | set(SKIPPED), (
+    "a new public predict_* function must be added to CALLS or SKIPPED"
+)
+
+
 def _batch_params(params):
     """Two identical parameter sets stacked along axis 0 (a batch of 2)."""
     return jax.tree_util.tree_map(
