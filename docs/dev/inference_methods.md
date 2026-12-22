@@ -65,6 +65,12 @@ NIFTy is the computational library implementing geoVI; the `vi` method uses its 
 | Validation (low-D) | <20 | `mcmc_nuts` | `mcmc_raytrace` |
 | Validation (high-D) | >20 | `mcmc_raytrace` | `vi` + `.refine("mcmc_nuts")` |
 
+The default budget was chosen on two photometry fits with a double-power-law SFH (8 free
+parameters, three seeds each) against R-hat < 1.01, minimum ESS > 400 and divergences <= 1%
+(#3871). It passes all three seeds on both: minimum ESS 941, 1200 and 1400 on five SDSS bands,
+and 902, 996 and 518 on 12 bands from the UV to the mid-infrared. Other SFH families can need
+more; check `result.rhat` and `result.effective_sample_size()` before quoting intervals.
+
 ### Usage
 
 All methods are accessed through `Fitter.run()`:
