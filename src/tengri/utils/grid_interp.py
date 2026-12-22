@@ -1641,7 +1641,11 @@ def _pchip_edge_slope(
     s = jnp.maximum(a0, jnp.abs(d))
     s = jnp.where(s > floor, s, 1.0)
     dn, mn = d / s, m0 / s
-    c = dn * mn / (dn * dn + mn * mn)  # cosine-like, bounded, 1/2 sin(2 theta)
+    den = dn * dn + mn * mn
+    den_ok = den > 0.0
+    c = jnp.where(
+        den_ok, dn * mn / jnp.where(den_ok, den, 1.0), 0.0
+    )  # c is defined as 0 where both d and m0 vanish
     w = _smoothstep(c / _PCHIP_GATE_WIDTH_ANGLE)
     return jnp.where(live, m0 * g_hi * w, 0.0)
 

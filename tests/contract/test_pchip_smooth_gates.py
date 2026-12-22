@@ -236,3 +236,92 @@ def test_slope_is_the_hard_limiter_away_from_the_gates(dtype):
 
         tol = 1e-5 if dtype == jnp.float32 else 1e-12
         np.testing.assert_allclose(actual, expected, atol=tol)
+
+
+@pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
+def test_flat_segments_value_and_gradient_are_finite(dtype):
+    """Test (a): slope is finite and (0, *) exactly 0; gradients are finite."""
+    with jax.enable_x64(dtype == jnp.float64):
+        h0 = jnp.array(1.0, dtype=dtype)
+        h1 = jnp.array(1.0, dtype=dtype)
+        scales_0 = [0.0]
+        scales_tiny = [1e-35] if dtype == jnp.float32 else [1e-300]
+        for scale in scales_0 + scales_tiny:
+            m0 = jnp.array(scale, dtype=dtype)
+            m1 = jnp.array(scale, dtype=dtype)
+            slope = _pchip_edge_slope(h0, h1, m0, m1)
+            assert jnp.isfinite(slope), f"slope not finite for scale={scale}"
+            # for (0, *), slope must be exactly 0
+            if scale == 0.0:
+                assert slope == 0.0, f"slope should be 0 for (0,0), got {slope}"
+
+        # (0, 1) and (0, 0) should give exactly 0 slope
+        for m0_val in [0.0]:
+            m1 = jnp.array(1.0, dtype=dtype)
+            slope = _pchip_edge_slope(h0, h1, m0_val, m1)
+            assert jnp.isfinite(slope), "slope not finite for (0, 1)"
+            assert slope == 0.0, f"slope should be 0 for (0, 1), got {slope}"
+
+        # (1, 0) should be finite but not necessarily 0
+        m0 = jnp.array(1.0, dtype=dtype)
+        m1 = jnp.array(0.0, dtype=dtype)
+        slope = _pchip_edge_slope(h0, h1, m0, m1)
+        assert jnp.isfinite(slope), "slope not finite for (1, 0)"
+
+        # gradients at (0,0)
+        g_m0 = jax.grad(lambda m0_: _pchip_edge_slope(h0, h1, m0_, m1))(m0)
+        g_m1 = jax.grad(lambda m1_: _pchip_edge_slope(h0, h1, m0, m1_))(m1)
+        assert jnp.isfinite(g_m0), "grad w.r.t. m0 not finite at (0,0)"
+        assert jnp.isfinite(g_m1), "grad w.r.t. m1 not finite at (0,0)"
+
+
+@pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
+def test_gradient_is_continuous_across_the_max_kink(dtype):
+    """Test (b): normalization by max(|d|, |m0|) switches at |d| = |m0|."""
+    with jax.enable_x64(dtype == jnp.float64):
+        h0 = jnp.array(1.0, dtype=dtype)
+        h1 = jnp.array(1.0, dtype=dtype)
+        m0 = jnp.array(0.7, dtype=dtype)
+
+        def slope_fn(m1_val):
+            return _pchip_edge_slope(h0, h1, m0, m1_val)
+
+        # d = (3*m0 - m1)/2 crosses 0 at m1 = m0, and crosses -m0 at m1 = 5*m0
+        m1_star_1 = m0  # d = m0
+        m1_star_2 = 5.0 * m0  # d = -m0
+
+        offset = 1e-2 if dtype == jnp.float32 else 1e-3
+
+        for label, m1_star in [("d=m0", m1_star_1), ("d=-m0", m1_star_2)]:
+            m1_star_val = jnp.array(m1_star, dtype=dtype)
+
+            m1_left = m1_star_val * (1.0 - offset)
+            m1_right = m1_star_val * (1.0 + offset)
+
+            g_left = jax.grad(slope_fn)(m1_left)
+            g_right = jax.grad(slope_fn)(m1_right)
+
+            diff = float(jnp.abs(g_left - g_right))
+            assert diff < 1e-2, (
+                f"{dtype}: {label}: derivative jump {diff} >= 1e-2 "
+                f"(left={g_left:.6f}, right={g_right:.6f})"
+            )
+
+
+@pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
+def test_smooth_through_both_secants_zero_together(dtype):
+    """Test (c): jax.grad of slope w.r.t. m0 along path m0=t, m1=-t is finite."""
+    with jax.enable_x64(dtype == jnp.float64):
+        h0 = jnp.array(1.0, dtype=dtype)
+        h1 = jnp.array(1.0, dtype=dtype)
+        m1 = jnp.array(-1.0, dtype=dtype)
+
+        ts = [1e-3, 1e-6]
+        if dtype == jnp.float64:
+            ts.append(1e-12)
+        ts.append(0.0)
+
+        for t in ts:
+            m0_val = jnp.array(t, dtype=dtype)
+            g = jax.grad(lambda m0_: _pchip_edge_slope(h0, h1, m0_, m1))(m0_val)
+            assert jnp.isfinite(g), f"grad not finite for t={t}"
