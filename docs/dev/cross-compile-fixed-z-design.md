@@ -53,8 +53,10 @@ model = SEDModel.build(
     approx=WavePrecomp(),   # the ztable is automatic
 )
 
+forward = ForwardModel.build(sed=model)
+
 for row in catalog:
-    posterior = model.fit(
+    posterior = forward.fit(
         data=row.fluxes,
         params={"redshift": row.z},   # injected per row, no recompile
     )

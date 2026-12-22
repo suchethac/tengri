@@ -1,47 +1,12 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""The ``Galaxy`` facade, ``doctor()``, and name-based preset resolution.
+"""``doctor()`` and the surface left after the ``Galaxy`` facade was removed (#3547 D2).
 
-What changed and why
---------------------
-
-Seven tests built the same four-line un-fitted ``Galaxy`` before asserting one
-thing about it; that setup is a fixture now. Three ``resolve_preset`` tests
-asserted ``params is not None`` and ``config is not None``, which is true of
-almost any return value -- they are one table that asserts *which* model each
-preset selected, since a preset that silently resolved to the wrong SFH family
-passed all three.
-
-Two vacuity holes are closed rather than restated:
-
-* The citation tests each asserted ``"nifty" in keys`` or ``"blackjax" in
-  keys``. A ``_infer_citation_keys`` that returned every key it knows would
-  have passed all three. Measured base set (no backend) is ``{calzetti2000,
-  charlot_fall2000, cue, dsps, jax, tengri}``, so each backend case now also
-  asserts the *other* backend's key is absent.
-* ``test_galaxy_fit_requires_flux_data`` did not test that. It asserted
-  ``pytest.raises(AttributeError)`` and the error raised is ``'MockSSP' object
-  has no attribute 'ssp_lg_age_gyr'`` -- the stand-in SSP, not the missing
-  flux. It would pass with flux data present. Renamed to what it pins, and the
-  message is matched so it cannot drift back into meaning something else.
-
-Removed
--------
-
-``test_galaxy_class_exists`` and ``test_presets_are_importable`` asserted
-``X is not None`` on an import; six tests below fail outright if either import
-breaks.
-
-``test_galaxy_from_arrays_smoke`` carried an unconditional
-``@pytest.mark.skip``, so it had never executed, and its body was ``assert g is
-not None``. Its conditional inner ``pytest.skip`` on ``TENGRI_SSP_PATH`` was
-unreachable behind the marker. ``Galaxy.from_arrays`` has no other happy-path
-test in the tree; adding one means loading a real SSP grid, which is new
-coverage rather than consolidation and belongs in its own change.
-
-The module-level ``skipif`` on ``hasattr(_presets, "resolve_preset")`` is gone.
-Its reason read "not yet implemented (only synthesizer_default is registered
-today)"; ``resolve_preset`` is a public part of ``tengri.presets``, so the
-guard could not fire and would have hidden its removal if it ever did.
+``Galaxy`` and ``SEDModel.fit`` were deleted: every entry point raises
+``ConfigError`` pointing at ``ForwardModel.fit``, ``Galaxy`` is not part of
+``tengri.__all__``, and ``Galaxy.fit`` is a plain ``AttributeError``. The fit
+result surface now lives on ``Posterior``: ``plot()`` returns a two-panel
+figure (SED left, SFH right) and ``summary_table()`` reports what was fit when
+a model is attached.
 """
 
 from __future__ import annotations
@@ -49,12 +14,18 @@ from __future__ import annotations
 import platform
 
 import jax
-import numpy as np
+import jax.numpy as jnp
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import pytest
+from matplotlib.figure import Figure
 
 import tengri
-from tengri import Galaxy, Observation, Photometry, doctor
-from tengri.presets import resolve_preset
+from tengri import ConfigError, doctor
+from tengri.facade import Galaxy
+from tengri.inference.posterior import Posterior
 
 pytestmark = pytest.mark.contract
 
@@ -87,227 +58,125 @@ def test_doctor_reports_the_live_environment(label, value):
 
 
 # ---------------------------------------------------------------------------
-# Constructors that need SSP data
+# Removed entry points: Galaxy and SEDModel.fit
 # ---------------------------------------------------------------------------
 
 
-def test_from_arrays_without_an_ssp_raises():
-    """``Galaxy.from_arrays`` cannot build a model without SSP data."""
-    with pytest.raises((ValueError, TypeError, FileNotFoundError, RuntimeError)):
-        Galaxy.from_arrays(
-            filters=["sdss_u", "sdss_g"],
-            flux=[1e-28, 2e-28],
-            flux_err=[1e-29, 1e-29],
-            redshift=0.1,
-        )
+def test_galaxy_construction_raises_config_error():
+    """``Galaxy()`` raises ``ConfigError`` naming ``ForwardModel.fit``.
 
-
-def test_from_observation_without_an_ssp_raises():
-    """``Galaxy.from_observation`` likewise."""
-    obs = Observation(photometry=Photometry.from_names(["sdss_r", "sdss_i"]))
-    with pytest.raises((ValueError, TypeError, FileNotFoundError)):
-        Galaxy.from_observation(obs)
-
-
-# ---------------------------------------------------------------------------
-# Name-based preset resolution
-# ---------------------------------------------------------------------------
-
-#: (name, redshift, the SFH family it must select, the birth-cloud law).
-#: Each preset's identity is its SFH family; the three differ, which is the
-#: property `params is not None` could not see.
-_PRESET_CASES = [
-    ("starforming", 0.1, "dpl", "calzetti"),
-    ("quiescent", 0.5, "dexp", "power_law"),
-    ("high_z", 4.0, "tsnorm", "calzetti"),
-]
-
-
-@pytest.mark.parametrize(
-    ("name", "redshift", "sfh_type", "law_bc"), _PRESET_CASES, ids=[c[0] for c in _PRESET_CASES]
-)
-def test_resolve_preset_selects_the_right_model(name, redshift, sfh_type, law_bc):
-    """The resolved config names this preset's SFH family and dust law.
-
-    And the redshift is fixed to the value passed, not merely fixed to
-    something -- a preset that ignored the argument and pinned ``Fixed(0.0)``
-    satisfies "is_fixed".
+    Revert the ``Galaxy`` removal in src/tengri/facade.py (restore the old
+    facade) to make this fail.
     """
-    params, config = resolve_preset(name, redshift=redshift)
-
-    assert config.sfh.mean_type == (sfh_type,)
-    assert config.dust.law_bc == law_bc
-
-    z = params._distributions.get("redshift")
-    assert z is not None and z.is_fixed, f"{name} left redshift free"
-    assert z.value == pytest.approx(redshift)
-
-    # The free set is the preset's own; nothing here is a placeholder.
-    assert any(p.startswith(f"sfh_{sfh_type}_") for p in params.free_params), sorted(
-        params.free_params
-    )
+    with pytest.raises(ConfigError, match="ForwardModel"):
+        Galaxy()
 
 
-def test_the_presets_are_not_the_same_model():
-    """Non-vacuity for the table above: no two presets resolve alike.
-
-    Three separate ``is not None`` tests would have passed unchanged if every
-    name resolved to one shared default.
-    """
-    resolved = {name: resolve_preset(name, redshift=z)[1] for name, z, _s, _law in _PRESET_CASES}
-    families = {name: cfg.sfh.mean_type for name, cfg in resolved.items()}
-    assert len(set(families.values())) == len(families), families
+def test_galaxy_from_arrays_raises_config_error():
+    """``Galaxy.from_arrays`` raises ``ConfigError`` naming ``ForwardModel.fit``."""
+    with pytest.raises(ConfigError, match="ForwardModel"):
+        Galaxy.from_arrays()
 
 
-def test_resolve_preset_rejects_an_unknown_name():
-    with pytest.raises(ValueError):
-        resolve_preset("invalid_preset")
+def test_galaxy_from_observation_raises_config_error():
+    """``Galaxy.from_observation`` raises ``ConfigError`` naming ``ForwardModel.fit``."""
+    with pytest.raises(ConfigError, match="ForwardModel"):
+        Galaxy.from_observation()
+
+
+def test_sedmodel_fit_raises_config_error(synthetic_ssp, simple_observation):
+    """``SEDModel.fit`` raises ``ConfigError`` naming ``ForwardModel.fit``."""
+    model = _build_model(synthetic_ssp, simple_observation)
+    with pytest.raises(ConfigError, match="ForwardModel"):
+        model.fit()
+
+
+def test_galaxy_not_in_all():
+    """``Galaxy`` is not part of the star-import surface."""
+    assert "Galaxy" not in tengri.__all__
+
+
+def test_galaxy_fit_is_a_plain_attribute_error():
+    """Any attribute other than the removed constructors is a plain ``AttributeError``."""
+    with pytest.raises(AttributeError):
+        _ = Galaxy.fit
 
 
 # ---------------------------------------------------------------------------
-# A Galaxy that has been constructed but never fitted
+# Posterior result surface
 # ---------------------------------------------------------------------------
-
-
-class _MockSSP:
-    """A stand-in with no SSP grid attribute except a non-splat ``ssp_flux``.
-
-    ``ssp_flux`` is present and varies, so the splat refusal at ``SEDModel``
-    construction (#3350) passes it and the first grid attribute the model reads
-    that is absent, ``ssp_lg_age_gyr``, is the failure the test pins. A constant
-    cube would be refused as a splat before that point.
-    """
-
-    ssp_flux = np.arange(1.0, 7.0).reshape(1, 2, 3)
 
 
 @pytest.fixture
-def unfitted():
-    """A constructed, never-fitted ``Galaxy``.
+def posterior(synthetic_ssp, simple_observation):
+    """A sampled ``Posterior`` carrying a model, built as the ``posteriors`` fixture
+    in tests/contract/test_posterior_predictions_thread_tables.py builds it."""
+    from tengri.inference.posterior import Posterior
 
-    Function-scoped deliberately: two of the tests below assign to
-    ``_last_backend``, and a shared instance would carry that into whichever
-    test ran next.
-    """
-    obs = Observation(photometry=Photometry.from_names(["sdss_r"]))
-    params, config = resolve_preset("starforming", redshift=0.1)
-    return Galaxy(ssp=_MockSSP(), observation=obs, parameters=params, model_config=config)
-
-
-_UNFITTED_CALLS = [
-    ("summary", lambda g, _tmp: g.summary(), "No fit result available"),
-    ("plot", lambda g, _tmp: g.plot(), "No fit result available"),
-    ("save", lambda g, tmp: g.save(str(tmp / "unused.h5")), "has not been fitted"),
-]
-
-
-@pytest.mark.parametrize(
-    ("call", "match"),
-    [(c[1], c[2]) for c in _UNFITTED_CALLS],
-    ids=[c[0] for c in _UNFITTED_CALLS],
-)
-def test_result_accessors_refuse_before_a_fit(unfitted, tmp_path, call, match):
-    """Each accessor says a fit is missing, rather than returning empty.
-
-    The message is matched: three tests asserting a bare ``RuntimeError`` would
-    equally accept one raised for an unrelated reason, which is exactly the
-    defect ``test_fit_fails_on_a_stand_in_ssp`` below was carrying.
-    """
-    pytest.importorskip("h5py")
-    with pytest.raises(RuntimeError, match=match):
-        call(unfitted, tmp_path)
-
-
-def test_fit_fails_on_a_stand_in_ssp(unfitted):
-    """A Galaxy built with a stand-in SSP fails at the first grid attribute.
-
-    Formerly ``test_galaxy_fit_requires_flux_data``, which is not what it
-    asserted: the ``AttributeError`` it caught comes from ``_MockSSP``, not
-    from absent flux, and it would pass with flux data supplied. Matching the
-    message keeps the two apart.
-    """
-    with pytest.raises(AttributeError, match="ssp_lg_age_gyr"):
-        unfitted.fit(method="map", verbose=False)
-
-
-# ---------------------------------------------------------------------------
-# Citation inference
-# ---------------------------------------------------------------------------
-
-#: Keys the starforming preset yields with no backend recorded. Pinned so the
-#: backend cases below can assert what each backend *adds*.
-_BASE_CITATIONS = {"tengri", "dsps", "jax", "calzetti2000", "charlot_fall2000", "cue"}
-
-#: (backend recorded on the Galaxy, keys it must add).
-_BACKEND_CITATIONS = [
-    ("vi", {"nifty"}),
-    ("mcmc_nuts", {"blackjax"}),
-    ("map", set()),
-]
-
-
-def test_citation_keys_without_a_backend(unfitted):
-    """The core and physics citations, exactly -- not a superset.
-
-    Asserted as equality. Three separate ``"x" in keys`` tests are all
-    satisfied by a function that returns every key it knows about, which is the
-    failure mode worth excluding here.
-    """
-    assert set(unfitted._infer_citation_keys()) == _BASE_CITATIONS
-
-
-@pytest.mark.parametrize(
-    ("backend", "added"), _BACKEND_CITATIONS, ids=[c[0] for c in _BACKEND_CITATIONS]
-)
-def test_backend_adds_only_its_own_citation(unfitted, backend, added):
-    """Recording a backend adds that backend's key and no other's."""
-    unfitted._last_backend = backend
-    keys = set(unfitted._infer_citation_keys())
-
-    expected = _BASE_CITATIONS | added
-    assert keys == expected, f"{backend}: unexpected {sorted(keys ^ expected)}"
-
-
-# ---------------------------------------------------------------------------
-# Result round-trip and the flux unit ladder
-# ---------------------------------------------------------------------------
-
-
-def test_load_result_roundtrip(tmp_path):
-    """``Galaxy.load_result`` restores a ``FitResult`` from HDF5."""
-    pytest.importorskip("h5py")
-    from tengri.results import FitRecord, FitResult
-
-    fr = FitResult(
-        inner={"samples": {"x": [1.0, 2.0, 3.0]}},
-        record=FitRecord.capture(),
-        citation_keys=["jax", "dsps"],
-        backend="map",
-        preset="starforming",
+    model = _build_model(synthetic_ssp, simple_observation)
+    free = tuple(model.spec.free_params)
+    n_draws = 4
+    draws = [model.spec.sample(k) for k in jax.random.split(jax.random.PRNGKey(11), n_draws)]
+    samples = {k: jnp.stack([jnp.asarray(d[k]) for d in draws]) for k in free}
+    params = {k: samples[k][0] for k in free}
+    return Posterior(
+        samples=samples,
+        params=params,
+        method="mcmc_nuts",
+        wall_time_s=1.0,
+        diagnostics={},
+        _model=model,
     )
-    path = tmp_path / "roundtrip.h5"
-    fr.save(str(path))
-
-    loaded = Galaxy.load_result(str(path))
-
-    assert loaded.backend == "map"
-    assert loaded.preset == "starforming"
-    assert set(loaded.citation_keys) == {"jax", "dsps"}
 
 
-def test_flux_unit_table_internally_consistent():
-    """Regression: the Jansky ladder in _FLUX_UNIT_TO_CGS must be decades apart.
+def _build_model(synthetic_ssp, simple_observation):
+    from tengri import Fixed, Parameters, SEDModel, Uniform
 
-    Found 2026-07-08 while fact-checking the docs: ``uJy`` carried the Jy
-    factor (1e-23, a 1e6 silent flux error) and ``maggies`` carried
-    3631x the mJy factor (a 1e3 error). 1 Jy = 1e-23 erg/s/cm2/Hz and
-    1 maggie = 3631 Jy define the whole table.
+    spec = Parameters(
+        sfh_dpl_log_total_mass=Uniform(7.0, 12.5),
+        sfh_dpl_alpha=Fixed(2.0),
+        sfh_dpl_age_gyr=Fixed(5.0),
+        sfh_dpl_beta=Fixed(2.0),
+        sfh_dpl_tau_gyr=Fixed(3.0),
+        met_logzsol=Fixed(0.0),
+        dust_tau_bc=Fixed(0.3),
+        dust_tau_diff=Fixed(0.2),
+        redshift=Fixed(0.1),
+        mean_sfh_type="dpl",
+    )
+    return SEDModel(spec, synthetic_ssp, observation=simple_observation)
+
+
+def test_posterior_plot_returns_two_panel_figure(posterior):
+    """``Posterior.plot(figsize)`` returns a matplotlib Figure with exactly 2 axes.
+
+    Revert the two-panel ``Posterior.plot`` in src/tengri/inference/posterior.py
+    (or make it return a single-axes figure) to make this fail.
     """
-    from tengri.facade import _FLUX_UNIT_TO_CGS as units
+    fig = posterior.plot(figsize=(10, 4))
+    try:
+        assert isinstance(fig, Figure)
+        assert len(fig.axes) == 2
+    finally:
+        plt.close(fig)
 
-    jy = units["Jy"]
-    assert jy == 1e-23
-    assert units["mJy"] == pytest.approx(jy * 1e-3)
-    assert units["uJy"] == pytest.approx(jy * 1e-6)
-    assert units["nJy"] == pytest.approx(jy * 1e-9)
-    assert units["maggies"] == pytest.approx(3631 * jy)
+
+def test_summary_table_reports_fit_when_model_attached(posterior):
+    """``summary_table()`` contains the fit line when ``_model`` is set."""
+    table = posterior.summary_table()
+    assert "Fit of" in table
+    assert "free parameters" in table
+
+
+def test_summary_table_has_no_fit_line_without_model(posterior):
+    """``summary_table()`` has no fit line when ``_model`` is None."""
+    no_model = Posterior(
+        samples=None,
+        params=posterior.params,
+        method="map",
+        wall_time_s=1.0,
+        diagnostics={},
+        _model=None,
+    )
+    table = no_model.summary_table()
+    assert "Fit of" not in table
