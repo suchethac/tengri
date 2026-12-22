@@ -997,7 +997,7 @@ def create_skirtor_components_from_grid(grid_path: str) -> Callable:
        SIAM J. Numer. Anal. 17, 238 (1980). https://doi.org/10.1137/0717021
     """
     from tengri.components.agn import _publication
-    from tengri.components.agn._template_grid import native_bolometric_nu
+    from tengri.components.agn._template_grid import skirtor_bolometric_nu
 
     raw = _load_grid_arrays(grid_path)
 
@@ -1124,9 +1124,9 @@ def create_skirtor_components_from_grid(grid_path: str) -> Callable:
             rows = {
                 k: _at_inclination(v, mu) * wave_grid**2 / _C_AA_PER_S for k, v in by_inc.items()
             }
-            return native_bolometric_nu(rows["disk"], wave_grid, floor=0.0) + native_bolometric_nu(
-                rows["dust"], wave_grid, floor=0.0
-            )
+            return skirtor_bolometric_nu(
+                rows["disk"], wave_grid, floor=0.0
+            ) + skirtor_bolometric_nu(rows["dust"], wave_grid, floor=0.0)
 
         mean_power = jnp.sum(weight * jax.vmap(_power_at)(mu_nodes))
         scale = l_scale / jnp.where(mean_power > 0.0, mean_power, 1.0)

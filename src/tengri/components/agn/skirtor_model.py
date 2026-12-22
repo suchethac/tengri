@@ -36,7 +36,7 @@ from tengri.components.agn._publication import (
     with_lsun_outputs,
     with_lsun_siblings,
 )
-from tengri.components.agn._template_grid import native_bolometric_nu
+from tengri.components.agn._template_grid import skirtor_bolometric_nu
 from tengri.components.agn.disc_cigale import (
     adaf_disk_limits,
     adaf_disk_parts,
@@ -732,7 +732,7 @@ class SKIRTORTorus(SEDModelComponent):
         def _bolometric_tilted(raw, wave_eval, mask=1.0):
             """Closed-form integral of ``raw * retilt * mask``, part by part."""
             return sum(
-                native_bolometric_nu(raw * part * mask, wave_eval, floor=0.0)
+                skirtor_bolometric_nu(raw * part * mask, wave_eval, floor=0.0)
                 for part in _retilt_parts(wave_eval)
             )
 
@@ -768,7 +768,7 @@ class SKIRTORTorus(SEDModelComponent):
             # The two integrals are unfloored: a disc of exactly zero power then renormalizes by
             # 0, not by a floor that float32 flushes to 0 (0/0).
             tilted_support = _bolometric_tilted(raw_pub, wave_pub, support_pub)
-            disc_renorm = native_bolometric_nu(raw_pub * support_pub, wave_pub, floor=0.0) / (
+            disc_renorm = skirtor_bolometric_nu(raw_pub * support_pub, wave_pub, floor=0.0) / (
                 jnp.where(tilted_support > 0.0, tilted_support, 1.0)
             )
             return raw_pub, comp_pub.dust, disc_renorm
@@ -784,8 +784,8 @@ class SKIRTORTorus(SEDModelComponent):
             return jnp.stack(
                 [
                     disc_renorm * _bolometric_tilted(raw_pub, wave_pub),
-                    native_bolometric_nu(dust_pub, wave_pub, floor=0.0),
-                    native_bolometric_nu(raw_pub * (1.0 - support_pub), wave_pub, floor=0.0),
+                    skirtor_bolometric_nu(dust_pub, wave_pub, floor=0.0),
+                    skirtor_bolometric_nu(raw_pub * (1.0 - support_pub), wave_pub, floor=0.0),
                 ]
             )
 

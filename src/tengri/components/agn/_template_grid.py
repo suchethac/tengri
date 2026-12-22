@@ -47,6 +47,7 @@ __all__ = [
     "scale_by_torus_power",
     "scale_to_lbol_native",
     "scale_to_torus_power_native",
+    "skirtor_bolometric_nu",
     "torus_lnu_from_grid",
 ]
 
@@ -210,7 +211,11 @@ def cache_per_float_dtype(loader: Callable) -> Callable:
 
 
 def native_bolometric_nu(
-    lnu_native: jnp.ndarray, wave_native: jnp.ndarray, *, floor: float = 1e-100
+    lnu_native: jnp.ndarray,
+    wave_native: jnp.ndarray,
+    *,
+    floor: float = 1e-100,
+    nonpositive: str = "interpolant",
 ) -> jnp.ndarray:
     r"""Frequency integral of a template on its OWN wavelength grid.
 
@@ -238,6 +243,12 @@ def native_bolometric_nu(
         Template wavelength grid [Angstrom], ascending.
     floor : float, optional
         Lower bound on the returned magnitude, so the division cannot hit zero.
+    nonpositive : {"interpolant", "trapezoid"}, optional
+        Rule across a segment with a zero or negative end, forwarded to
+        :func:`~tengri.utils.grid_interp.loglog_integral`. The default is the
+        interpolant ``resample_template`` builds. SKIRTOR passes ``"trapezoid"``,
+        the convention of the upstream library's own normalization records, which
+        its published powers are pinned to at 1e-12.
 
     Returns
     -------
@@ -263,7 +274,17 @@ def native_bolometric_nu(
     """
     wave = jnp.asarray(wave_native)
     integrand = jnp.asarray(lnu_native) * (_C_AA / wave**2)
-    return jnp.maximum(jnp.abs(loglog_integral(wave, integrand, weight_power=-2.0)), floor)
+    return jnp.maximum(
+        jnp.abs(loglog_integral(wave, integrand, weight_power=-2.0, nonpositive=nonpositive)),
+        floor,
+    )
+
+
+#: :func:`native_bolometric_nu` with the SKIRTOR rule: a trapezoid across a segment with a
+#: zero end, the convention of the upstream library's own normalization records, which the
+#: SKIRTOR published powers are pinned to at 1e-12
+#: (``test_bug_2851_skirtor_published_angle_convention``).
+skirtor_bolometric_nu = functools.partial(native_bolometric_nu, nonpositive="trapezoid")
 
 
 def native_bolometric_nu_np(
