@@ -227,11 +227,41 @@ _REMOVED_TENGRI_NAMES = {
         "`tengri.HierarchicalFitter` was removed -- use `tengri.PopulationFitter`"
     ),
     "SpectroscopyConfig": "`tengri.SpectroscopyConfig` was removed -- use `tengri.Spectroscopy`",
+    "Galaxy": (
+        "`tengri.Galaxy` was removed (#3547 D2) -- build `ForwardModel.build(sed=..., "
+        "observation=...)` and call `.fit(...)`; `result.summary()` / `result.plot()`"
+    ),
     "effective_metallicity": (
         "`tengri.effective_metallicity` was removed in #3411 -- met_logzsol is the total "
         "metallicity on every grid; alpha enhancement needs a 4-D `_afe` grid"
     ),
 }
+
+_SED_FIT_REASON = (
+    "`SEDModel.fit` was removed (#3547 D2) -- use `ForwardModel.build(sed=model, "
+    "observation=obs).fit(data, noise, method=...)`"
+)
+
+
+def _sed_model_names(tree: ast.AST) -> frozenset[str]:
+    """Names assigned from ``SEDModel.build(...)`` or ``SEDModel(...)`` in this file."""
+    names: set[str] = set()
+
+    def is_sed_ctor(call: ast.AST) -> bool:
+        if not isinstance(call, ast.Call):
+            return False
+        fn = call.func
+        if isinstance(fn, ast.Attribute) and fn.attr == "build":
+            fn = fn.value
+        return (isinstance(fn, ast.Name) and fn.id == "SEDModel") or (
+            isinstance(fn, ast.Attribute) and fn.attr == "SEDModel"
+        )
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and is_sed_ctor(node.value):
+            names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+    return frozenset(names)
+
 
 _PRECOMPUTE_METHOD_REASON = (
     "`SEDModel.precompute_spectroscopy` was removed -- the spectrum table is "
@@ -293,6 +323,7 @@ def _sps_precompute_names(tree: ast.AST) -> frozenset[str]:
 def _scan_removed_names(tree: ast.AST):
     """Yield (lineno, reason) for the names removed in #3358."""
     module_names = _sps_precompute_names(tree)
+    sed_models = _sed_model_names(tree)
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module == "tengri" and node.level == 0:
             for alias in node.names:
@@ -300,6 +331,20 @@ def _scan_removed_names(tree: ast.AST):
                     yield node.lineno, _REMOVED_TENGRI_NAMES[alias.name]
         if isinstance(node, ast.Call):
             fn = node.func
+            if (isinstance(fn, ast.Name) and fn.id == "Galaxy") or (
+                isinstance(fn, ast.Attribute)
+                and fn.attr == "Galaxy"
+                and isinstance(fn.value, ast.Name)
+                and fn.value.id == "tengri"
+            ):
+                yield node.lineno, _REMOVED_TENGRI_NAMES["Galaxy"]
+            if (
+                isinstance(fn, ast.Attribute)
+                and fn.attr == "fit"
+                and isinstance(fn.value, ast.Name)
+                and fn.value.id in sed_models
+            ):
+                yield node.lineno, _SED_FIT_REASON
             if (
                 isinstance(fn, ast.Attribute)
                 and fn.attr == "precompute_spectroscopy"

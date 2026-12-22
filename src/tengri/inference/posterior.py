@@ -1507,6 +1507,55 @@ class Posterior:
 
         return result
 
+    def _what_was_fit(self) -> str:
+        """One line saying what was fit: free parameters, photometric bands, redshift handling.
+
+        Empty when no model is attached (a Posterior read back with ``Posterior.load``). This is
+        what ``Galaxy.explain()`` printed before the facade was removed (#3547 D2).
+        """
+        model = self._model
+        if model is None:
+            return ""
+        spec = getattr(model, "spec", None)
+        observation = getattr(model, "observation", None)
+        photometry = getattr(observation, "photometry", None)
+        n_bands = photometry.n_filters if photometry is not None else 0
+        free = tuple(getattr(spec, "free_params", ()) or ())
+        z_state = "z free" if "redshift" in free else "z fixed"
+        return f"Fit of {len(free)} free parameters to {n_bands} photometric bands, {z_state}."
+
+    def plot(self, figsize: tuple[int, int] = (14, 5)):
+        """Two-panel figure: the posterior predictive SED and the star formation history.
+
+        The one plot of a fit (it replaces ``Galaxy.plot()``, #3547 D2): :meth:`plot_sed` on
+        the left, :meth:`plot_sfh` on the right.
+
+        Parameters
+        ----------
+        figsize : tuple of int, optional
+            Figure size (width, height) in inches.
+
+        Returns
+        -------
+        matplotlib.figure.Figure
+            The figure.
+
+        Raises
+        ------
+        ImportError
+            If matplotlib is not installed.
+        """
+        try:
+            import matplotlib.pyplot as plt
+        except ImportError:
+            raise ImportError("Plotting requires matplotlib: pip install matplotlib") from None
+
+        fig, (ax_sed, ax_sfh) = plt.subplots(1, 2, figsize=figsize)
+        self.plot_sed(ax=ax_sed)
+        self.plot_sfh(ax=ax_sfh)
+        fig.tight_layout()
+        return fig
+
     def summary(self) -> None:
         """Print the per-parameter median ± 68% credible interval table.
 
@@ -1567,6 +1616,9 @@ class Posterior:
             f"samples: {n_samples}  "
             f"wall_time: {self.wall_time_s:.1f}s"
         )
+        what = self._what_was_fit()
+        if what:
+            lines.append(what)
         lines.append(sep)
 
         stats = self.stats()
