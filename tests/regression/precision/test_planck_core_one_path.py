@@ -76,9 +76,11 @@ _CHILD = textwrap.dedent(
     nu, temp = np.meshgrid(np.geomspace(3e12, 3e16, 40), np.geomspace(100.0, 1e6, 30))
     f = jax.jit(jax.vmap(jax.vmap(planck_bnu_nu)))
     g = jax.jit(jax.vmap(jax.vmap(jax.grad(planck_bnu_nu, argnums=1))))
+    gn = jax.jit(jax.vmap(jax.vmap(jax.grad(planck_bnu_nu, argnums=0))))
     val = np.asarray(f(jnp.asarray(nu), jnp.asarray(temp)), dtype=np.float64)
     grad = np.asarray(g(jnp.asarray(nu), jnp.asarray(temp)), dtype=np.float64)
-    print(json.dumps({"val": val.tolist(), "grad": grad.tolist()}))
+    grad_nu = np.asarray(gn(jnp.asarray(nu), jnp.asarray(temp)), dtype=np.float64)
+    print(json.dumps({"val": val.tolist(), "grad": grad.tolist(), "grad_nu": grad_nu.tolist()}))
     """
 )
 
@@ -106,3 +108,19 @@ def test_float32_is_finite_and_agrees_with_float64():
     np.testing.assert_allclose(val32[ok], ref[ok], rtol=5e-5)
     np.testing.assert_allclose(grad32[ok], ref_grad[ok], rtol=5e-5)
     assert np.any(val32[ok] > 0) and np.any(grad32[ok] != 0)
+
+    # dB/dnu = (B / nu) (3 - x / (1 - e^-x)) is a difference of two O(3) terms that crosses zero at
+    # x = 2.82, so its error is judged against its scale B / nu, not against itself: relative to
+    # that scale float32 is within 5e-4 wherever B is in float32's normal range (measured 2.4e-4).
+    # Where B < 1e-10 the scale B / nu falls below ~1e-27 and a float32 gradient near 1e-38 is
+    # subnormal; those points carry no information and are excluded (a "relative error" there is
+    # an underflow artefact, not an accuracy gap).
+    grad_nu32 = np.array(out["grad_nu"])
+    b64, scale = ref, ref / nu
+    ref_nu = b64 * (3.0 / nu - (x / nu) / -np.expm1(-x))
+    strong = b64 > 1e-10
+    assert strong.sum() > 0.3 * strong.size
+    assert np.all(np.isfinite(grad_nu32))
+    err = np.abs(grad_nu32[strong] - ref_nu[strong]) / scale[strong]
+    assert err.max() < 5e-4, f"float32 dB/dnu error {err.max():.2e} of its scale B/nu"
+    assert np.any(grad_nu32[strong] != 0)
