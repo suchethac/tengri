@@ -63,6 +63,7 @@ _USER_DEFAULTS: Path = Path.home() / ".tengri" / "defaults.toml"
 # Fields whose empty-string TOML value should become Python None
 _NULLABLE: dict[str, tuple[str, ...]] = {
     "from_config": ("nebular", "agn"),
+    "dust": ("law_diff", "emission"),
 }
 
 # Used only when tomllib cannot be imported or the packaged TOML cannot be
