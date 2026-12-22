@@ -522,9 +522,10 @@ def stellar_dense_basis_model(ssp):
         mean_sfh_type=["dense_basis"],
         sfh_db_log_total_mass=Uniform(8.0, 12.0),
         sfh_db_log_sfr_inst=Uniform(-2.0, 3.0),
-        sfh_db_tx_frac_0=Uniform(0.05, 0.95),
-        sfh_db_tx_frac_1=Uniform(0.05, 0.95),
-        sfh_db_tx_frac_2=Uniform(0.05, 0.95),
+        # unit latents mapped to ordered times by ordered_tx_from_latents
+        sfh_db_tx_z_0=Uniform(0.0, 1.0),
+        sfh_db_tx_z_1=Uniform(0.0, 1.0),
+        sfh_db_tx_z_2=Uniform(0.0, 1.0),
         met_logzsol=Fixed(-0.5),
         redshift=Fixed(_Z_MODEL),
         dust_tau_bc=Fixed(0.0),
@@ -539,9 +540,10 @@ def stellar_dense_basis_model(ssp):
 _DENSE_BASIS_PARAMS = {
     "sfh_db_log_total_mass": 10.5,
     "sfh_db_log_sfr_inst": 0.5,
-    "sfh_db_tx_frac_0": 0.25,
-    "sfh_db_tx_frac_1": 0.50,
-    "sfh_db_tx_frac_2": 0.75,
+    # physical tx = (0.25, 0.50, 0.75)
+    "sfh_db_tx_z_0": 0.548002,
+    "sfh_db_tx_z_1": 0.575528,
+    "sfh_db_tx_z_2": 0.534884,
 }
 
 
@@ -753,7 +755,7 @@ def _stellar_only_spec(sfh_name: str, sfh_params: dict):
             "_beta",
             "ratio",
             "flex_",
-            "tx_frac",
+            "tx_z",
             "fburst",
             "_r_sfr",
         )
@@ -1052,15 +1054,17 @@ def test_orchestrator_dense_basis_pure_close_to_legacy(ssp):
     """``dense_basis_pure`` — orchestrator vs legacy."""
     priors = {
         "sfh_dbp_log_total_mass": Uniform(8.0, 12.0),
-        "sfh_dbp_tx_frac_0": Uniform(0.05, 0.95),
-        "sfh_dbp_tx_frac_1": Uniform(0.05, 0.95),
-        "sfh_dbp_tx_frac_2": Uniform(0.05, 0.95),
+        # unit latents (old physical prior: Uniform(0.05, 0.95) per quantile)
+        "sfh_dbp_tx_z_0": Uniform(0.0, 1.0),
+        "sfh_dbp_tx_z_1": Uniform(0.0, 1.0),
+        "sfh_dbp_tx_z_2": Uniform(0.0, 1.0),
     }
     sfh_params = {
         "sfh_dbp_log_total_mass": 10.0,
-        "sfh_dbp_tx_frac_0": 0.25,
-        "sfh_dbp_tx_frac_1": 0.5,
-        "sfh_dbp_tx_frac_2": 0.75,
+        # physical tx = (0.25, 0.5, 0.75)
+        "sfh_dbp_tx_z_0": 0.548002,
+        "sfh_dbp_tx_z_1": 0.575528,
+        "sfh_dbp_tx_z_2": 0.534884,
     }
     _check_with_priors(ssp, "dense_basis_pure", priors, sfh_params)
 

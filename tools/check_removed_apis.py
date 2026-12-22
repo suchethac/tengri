@@ -97,6 +97,7 @@ EXCLUDE_FILES = frozenset(
         "tests/contract/test_met_group_grammar.py",
         "tests/contract/test_build_routes_unknown_kwargs_to_grammar.py",
         "tests/regression/bug/test_catalog_met_table_advice.py",
+        "tests/components/sfh/test_dense_basis_ordered_latents.py",
     }
 )
 
@@ -141,10 +142,28 @@ _PARAM_MAP_REASON = (
 )
 
 
+_DB_TX_FRAC_RE = re.compile(r"^sfh_dbp?_tx_frac_\d+$")
+_DB_TX_FRAC_REASON = (
+    "the dense_basis timing parameters `sfh_db_tx_frac_i` / `sfh_dbp_tx_frac_i` were "
+    "replaced in #3871 by the unit latents `sfh_db_tx_z_i` / `sfh_dbp_tx_z_i` -- convert a "
+    "physical value with `dense_basis.latents_from_ordered_tx`"
+)
+
+
 def scan_tree(tree: ast.AST):
     """Yield (lineno, reason) for each removed spelling used as real syntax."""
     yield from _scan_removed_names(tree)
     for node in ast.walk(tree):
+        # #3871 -- the dense_basis quantile times are ordered unit latents now; the old
+        # public spellings raise, so a keyword or a string key using one is dead code.
+        if isinstance(node, ast.keyword) and node.arg and _DB_TX_FRAC_RE.match(node.arg):
+            yield node.value.lineno, _DB_TX_FRAC_REASON
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and _DB_TX_FRAC_RE.match(node.value)
+        ):
+            yield node.lineno, _DB_TX_FRAC_REASON
         # #1720 -- the metallicity group is `met`; `stellar` is gone.
         if isinstance(node, ast.Call):
             for kw in node.keywords:
