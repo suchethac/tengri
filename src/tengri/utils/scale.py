@@ -12,6 +12,7 @@ See issue #1186.
 
 from __future__ import annotations
 
+import contextlib
 import math
 
 import jax
@@ -472,6 +473,68 @@ def is_float32_arithmetic(grid) -> bool:
         Static under tracing: it reads dtypes only.
     """
     return jnp.result_type(grid) == jnp.float32 or jnp.result_type(float) == jnp.float32
+
+
+#: log2 of the internal SED unit used in float32 (#1388): U = 2**100 erg/s/Hz (about 1.27e30).
+#: A power of two, so multiplying or dividing by U is exact in binary floating point.
+SED_UNIT_LOG2 = 100
+
+#: log10(U) [dex] for the float32 SED unit (#1388).
+SED_UNIT_LOG10_F32 = SED_UNIT_LOG2 * math.log10(2.0)
+
+
+def sed_unit_log10(grid) -> float:
+    """log10 of the internal SED unit U [dex]: 100*log10(2) in float32 arithmetic, else 0.0
+    (#1388).
+
+    Parameters
+    ----------
+    grid : array_like
+        Wavelength grid whose dtype is inspected, as in :func:`is_float32_arithmetic` [Angstrom].
+
+    Returns
+    -------
+    float
+        ``SED_UNIT_LOG10_F32`` when the forward arithmetic is float32, ``0.0`` otherwise. A Python
+        float chosen from dtypes only, so it is static under tracing and a float64 model subtracts
+        exactly 0.0 (bit-identical).
+
+    Notes
+    -----
+    SEDs are carried as ``hat = L_nu / U`` so the dust energy balance and the flux projection never
+    differentiate an array of physical size (cotangents ~1e-37 flush in float32). A quantity
+    published in log10 erg/s is recovered by adding ``sed_unit_log10(grid)``; a log10 scale that is
+    applied to a ``hat`` array is reduced by it.
+    """
+    if _SED_UNIT_OVERRIDE is not None:
+        return _SED_UNIT_OVERRIDE
+    return SED_UNIT_LOG10_F32 if is_float32_arithmetic(grid) else 0.0
+
+
+#: Test hook (#1388): when not None, :func:`sed_unit_log10` returns it whatever the dtype.
+_SED_UNIT_OVERRIDE: float | None = None
+
+
+@contextlib.contextmanager
+def force_sed_unit_log10(value: float):
+    """Make :func:`sed_unit_log10` return ``value`` inside the block (tests only, #1388).
+
+    Lets a float64 run exercise the whole hat-unit pipeline: scaling by a power of two is exact, so
+    its outputs must equal the unit-0 outputs to rounding. Models built and evaluated inside the
+    block pick the forced unit up at trace time; do not reuse a jitted function across blocks.
+
+    Parameters
+    ----------
+    value : float
+        log10 of the unit to force [dex], e.g. ``SED_UNIT_LOG10_F32``.
+    """
+    global _SED_UNIT_OVERRIDE
+    previous = _SED_UNIT_OVERRIDE
+    _SED_UNIT_OVERRIDE = float(value)
+    try:
+        yield
+    finally:
+        _SED_UNIT_OVERRIDE = previous
 
 
 def pow10(x):

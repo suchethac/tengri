@@ -3041,6 +3041,11 @@ def feature_lut_serves_line_channel(model) -> bool:
     return not (callable(has_catalog) and has_catalog())
 
 
+#: With a radio block on, a band past a dust template's red end is checked only out to this
+#: multiple of the edge (see :meth:`SEDModel._warn_dust_template_coverage`).
+_DUST_TAIL_REACH = 10.0
+
+
 class SEDModel(_ModelRuntime):
     """Differentiable SED forward model with modular physics and clean API.
 
@@ -4115,6 +4120,7 @@ class SEDModel(_ModelRuntime):
         param_map_deltas.append(self._init_multiwavelength(spec, ssp_data))
         self._validate_shock_coverage(spec)
         self._warn_filter_coverage()
+        self._warn_dust_template_coverage(spec)
 
         # ── The polar reference's integration range (R66) ─────────
         # Runs here and not beside the ``spec``-only guards in ``build``
@@ -5170,6 +5176,87 @@ class SEDModel(_ModelRuntime):
                 redshift=z,
                 axis_min_aa=lo,
                 axis_max_aa=hi,
+                n_bands_beyond=int(over.size),
+            )
+
+    def _warn_dust_template_coverage(self, spec) -> None:
+        """Warn when a band lies beyond the red end of the selected dust-emission template.
+
+        A template-backed dust emission ends at a finite wavelength (``dh02_ce01`` at 1.1 mm,
+        ``themis`` and ``schreiber2016`` near 3 mm) and is resampled with zero beyond it, while
+        :meth:`_warn_filter_coverage` compares the bands with the model axis alone. A band past
+        the template's red end therefore receives no dust flux and no warning (#3470).
+
+        Parameters
+        ----------
+        spec : Parameters
+            The parsed grammar spec; ``spec.dust_emission`` names the emission model.
+
+        Notes
+        -----
+        **JIT-compatible**: not applicable; construction-time (NumPy, file I/O). Warns once per
+        checked redshift with a :class:`~tengri.config.exceptions.FilterCoverageWarning` that
+        carries ``redshift``, ``template_red_edge_aa`` and ``n_bands_beyond``. Silent when the
+        model has no photometry, no template-backed dust emission, or no declared redshift.
+
+        With a radio block on, only the part of a band between the template's red end and
+        ``_DUST_TAIL_REACH`` times it counts: beyond that the radio component dominates the
+        band. Measured at z = 0.5 on the shipped templates (a modified blackbody with
+        beta 1.5 to 2, or the last-decade slope, extrapolated from the red edge, against the
+        model's total L_nu at that rest wavelength): the missing dust is 54 to 300 % of the
+        band flux at 3 mm and 1.3 to 31 % at 7 mm for ``dh02_ce01`` (edge 1.1 mm), 7 to 18 %
+        at 7 mm and 1.5 to 5 % at 1 cm for ``themis`` (edge 3.06 mm), and below 1 % for every
+        band redder than 10 times the edge on every shipped template (``dh02_ce01`` at 1 cm
+        0.3 to 12 %, 3 cm below 0.6 %; ``schreiber2016`` below 1 % from 7 mm;
+        ``dale2014_cigale``, ``bosa`` and ``astrodust`` below 0.1 % at every band beyond the edge).
+        """
+        phot = self._photometry_or_none()
+        emission = getattr(spec, "dust_emission", None)
+        if phot is None or not emission:
+            return
+        radio = bool(getattr(spec, "radio", False))
+        from tengri.components.dust.emission_templates import dust_emission_red_edge_aa
+
+        red_edge = dust_emission_red_edge_aa(emission)
+        if red_edge is None:
+            return
+        names = [getattr(f, "name", f"band {k}") for k, f in enumerate(phot.filters)]
+        for z in self.filter_coverage_redshifts():
+            edge_obs = float(red_edge) * (1.0 + float(z))
+            if edge_obs >= float(np.max(np.asarray(self.wavelengths, dtype=float))) * (1.0 + z):
+                continue
+            # Red side only: the axis starts at 1 Angstrom, below every band, so the
+            # fraction is the share of each band's transmission past the template's red end.
+            frac = filter_coverage_fraction(
+                phot.filter_waves,
+                phot.filter_trans,
+                np.asarray([1.0, edge_obs]),
+                convention=phot.convention,
+            )
+            if radio:
+                # A radio block supplies the flux far in the radio, but not the dust's
+                # Rayleigh-Jeans tail just past the template's edge: only the share of a band
+                # between the edge and ``_DUST_TAIL_REACH`` times the edge counts.
+                far = filter_coverage_fraction(
+                    phot.filter_waves,
+                    phot.filter_trans,
+                    np.asarray([1.0, edge_obs * _DUST_TAIL_REACH]),
+                    convention=phot.convention,
+                )
+                frac = np.maximum(frac - far, 0.0)
+            over = np.flatnonzero(frac > FILTER_COVERAGE_TOLERANCE)
+            if over.size == 0:
+                continue
+            described = ", ".join(f"{names[k]} ({frac[k]:.3g})" for k in over)
+            warn_measured(
+                f"Photometric band(s) {described} lie beyond the red end of the "
+                f"dust_emission={emission!r} template ({edge_obs:.4g} Angstrom observed at "
+                f"z={z:g}). The template is zero there, so those bands receive no dust "
+                f"emission. Use a template that reaches the band, or drop the band.",
+                FilterCoverageWarning,
+                stacklevel=3,
+                redshift=float(z),
+                template_red_edge_aa=float(red_edge),
                 n_bands_beyond=int(over.size),
             )
 
@@ -14821,12 +14908,12 @@ class SEDModel(_ModelRuntime):
         >>> result = model.fit(flux_obs, noise, init="map")
         >>> result = model.fit(flux_obs, noise).refine("mcmc_raytrace")
         """
-        from tengri.forward.convenience import fit_model
+        from tengri.forward.forward_model import ForwardModel
 
-        return fit_model(
-            self,
-            data=data,
-            noise=noise,
+        # One implementation: sugar for ``ForwardModel.build(sed=self).fit(...)``.
+        result = ForwardModel.build(sed=self).fit(
+            data,
+            noise,
             method=method,
             data_type=data_type,
             photometry=photometry,
@@ -14834,6 +14921,8 @@ class SEDModel(_ModelRuntime):
             init=init,
             **kwargs,
         )
+        self.fitter_ = result._fitter
+        return result
 
     def fit_batch(
         self,

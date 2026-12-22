@@ -552,11 +552,6 @@ def _try_feature_top_up(model, configs, *, stacklevel=4, on_refusal=None):
         return None
 
 
-def _recorded_feature_decline(model) -> str:
-    """The reason ``_try_feature_top_up`` just recorded on ``model`` for its refusal."""
-    return model.band_table_decline("approx", "feature_precomp").reason
-
-
 def _carry_approx_declines(model, resolved):
     """Copy the approx declines recorded on ``model`` onto the ``resolved`` fallback."""
     if resolved is not model:
@@ -1763,38 +1758,6 @@ def _approx_decline_slot(resolved) -> str:
     if isinstance(cfg, WavePrecomp):
         return "wave_precomp"
     raise TypeError(f"no approx decline slot for {type(cfg).__name__}")
-
-
-# Jitted predict wrappers, memoized per (model, method name).
-#
-# ``jax.jit`` caches on the callable's identity, and ``model.predict_photometry``
-# constructs a fresh bound method on every attribute access, so
-# ``jax.jit(model.predict_photometry)`` is a different function each time and
-# recompiles. Holding the wrapper keeps the identity stable across fits.
-
-
-def _memoized_predict_jit(model, name: str):
-    """``jax.jit(getattr(model, name))`` with a stable identity across calls.
-
-    Parameters
-    ----------
-    model : SEDModel or ForwardModel
-        Fit model that owns the wrapper.
-    name : str
-        Attribute name of the accessor to wrap, e.g. ``"predict_photometry"``.
-
-    Returns
-    -------
-    callable
-        The jitted accessor, the same object on every call for a given
-        ``(model, name)``, so JAX reuses its compiled executable.
-    """
-    bucket = _model_cache_owner.get_or_compile_model(model).setdefault("predict_jit", {})
-    fn = bucket.get(name)
-    if fn is None:
-        fn = jax.jit(getattr(model, name))
-        bucket[name] = fn
-    return fn
 
 
 def _reject_non_finite_data(data, noise, presence) -> None:
