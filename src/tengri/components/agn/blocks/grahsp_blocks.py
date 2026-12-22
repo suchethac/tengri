@@ -549,7 +549,7 @@ def grahsp_feii_block(
         ``1`` (broad-line AGN) emits the forest; ``2`` / ``3`` return zeros,
         as for the broad lines (FeII is broad-line-region emission).
     templates : GRAHSPTemplates, optional
-        Same template-hoist contract as :func:`grahsp_lines_block`.
+        Same template-hoist contract as :func:`grahsp_blr_block`.
     """
     wave_aa = jnp.asarray(wavelength)
     wave_nm = wave_aa * 0.1
@@ -593,7 +593,7 @@ def grahsp_veroncetty_feii_block(
         ``1`` (broad-line AGN) emits the forest; ``2`` / ``3`` return zeros,
         as for the broad lines (FeII is broad-line-region emission).
     templates : GRAHSPTemplates, optional
-        Same template-hoist contract as :func:`grahsp_lines_block`.
+        Same template-hoist contract as :func:`grahsp_blr_block`.
     """
     wave_aa = jnp.asarray(wavelength)
     wave_nm = wave_aa * 0.1
