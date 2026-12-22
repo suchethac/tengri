@@ -207,10 +207,12 @@ def test_planck_still_supports_forward_mode():
 
 
 def test_planck_float64_gradient_is_unchanged_by_the_custom_rule():
-    """The explicit rule must not move float64: value bit-identical, grad <= 1 ulp.
+    """The explicit rule must not move float64 beyond rounding: value and grad to 1e-12.
 
-    Compared against autodiff of the *unmodified* expression, written out here
-    so the comparison cannot drift with the implementation.
+    Compared against autodiff of the plain linear expression, written out here
+    so the comparison cannot drift with the implementation. Since the Wien tail
+    is formed in log space in both dtypes (one formula, #3547), float64 differs from
+    this expression by rounding only, measured at 3.1e-14 relative (was bit-identical).
     """
     from tengri.utils.blackbody import _T_MIN, _X_MAX, _X_MIN
     from tengri.utils.physics_constants import C_CGS, H_PLANCK, K_BOLTZ
@@ -227,12 +229,15 @@ def test_planck_float64_gradient_is_unchanged_by_the_custom_rule():
             t = jnp.asarray(temperature)
             got_v = np.asarray(_agn_lnu(nu, t), dtype=np.float64)
             want_v = np.asarray(plain(nu, t), dtype=np.float64)
-            assert np.array_equal(got_v, want_v), (
-                f"float64 Planck value moved at T={temperature}: the custom rule "
-                "must not touch the primal expression"
+            np.testing.assert_allclose(
+                got_v,
+                want_v,
+                rtol=1e-12,
+                err_msg=f"float64 Planck value moved at T={temperature}: the custom rule "
+                "must not touch the primal expression",
             )
             got_g = float(jax.grad(lambda tt: jnp.sum(_agn_lnu(nu, tt)))(t))
             want_g = float(jax.grad(lambda tt: jnp.sum(plain(nu, tt)))(t))
-            assert abs(got_g - want_g) <= 4e-16 * abs(want_g), (
+            assert abs(got_g - want_g) <= 1e-12 * abs(want_g), (
                 f"float64 gradient moved at T={temperature}: {got_g!r} vs {want_g!r}"
             )
