@@ -25,7 +25,7 @@ dust continuum would count that energy twice.
 
    molecular={'h2': {'type': 'powerlaw',
                      'log_mass': Uniform(5, 10), 'log_density': Uniform(2, 8),
-                     'other_params': Fixed(DEFAULT)}}
+                     'all_params': Fixed(DEFAULT)}}
 
    molecular={'h2': {'type': 'none'}}      # same as leaving the group out
    ```

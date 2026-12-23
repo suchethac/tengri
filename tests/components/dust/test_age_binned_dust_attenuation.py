@@ -539,8 +539,8 @@ def test_age_binned_tau_beyond_screen_count_is_refused(_ssp, _obs):
         )
 
 
-def test_age_binned_other_params_fixed_default_pins_law_params(_ssp, _obs):
-    """other_params: Fixed(DEFAULT) pins every per-screen law param at its
+def test_age_binned_emits_all_params_fixed_default_pins_law_params(_ssp, _obs):
+    """all_params input emits all_params: Fixed(DEFAULT) pins every per-screen law param at its
     OWN law's published default (kriek_conroy's bump_strength=1.0, not the
     shared stem's Fixed(0.0))."""
     m = SEDModel.build(

@@ -102,7 +102,7 @@ def test_docs_copy_code_source_matches_source(slug: str) -> None:
     """``docs/reproduction/<slug>.ipynb`` runs the same code as its source.
 
     Currently fails for every published slug: the `Fixed(DEFAULT)`
-    other_params migration (#2126) rewrote every reproduction notebook's
+    migration (#2126) rewrote every reproduction notebook's
     source `.py`/`.ipynb`, but no docs copy was re-synced afterward, so all
     six still import the removed `FIXED` sentinel -- the figure-hash test
     above cannot see this because the migration changed no numeric output.

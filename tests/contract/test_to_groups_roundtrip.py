@@ -580,10 +580,8 @@ class TestWildcardEmissionIdempotence:
 class TestWildcardSpellingConvention:
     """Pins the grammar's emission convention itself (not just one emitter).
 
-    ``'all_params'`` when the wildcard is a group's only parameter directive
-    (nothing else survived collapsing); ``'other_params'``, placed LAST,
-    when explicit per-param entries coexist beside it. Both keys stay exact
-    synonyms on input -- this convention governs only what emitters produce.
+    ``'all_params'`` is the only wildcard spelling, written last when explicit
+    per-param entries coexist beside it.
     """
 
     def test_collapsed_sole_directive_emits_all_params(self):
@@ -598,9 +596,9 @@ class TestWildcardSpellingConvention:
         result = spec.to_groups()
         assert result["sfh"] == {"type": "dpl", "all_params": Fixed(DEFAULT)}
 
-    def test_explicit_overrides_emit_other_params_last(self):
+    def test_explicit_overrides_emit_all_params_last(self):
         """A group whose wildcard coexists with explicit per-param overrides
-        spells the wildcard 'other_params' and emits it as the LAST key.
+        spells the wildcard 'all_params' and emits it as the LAST key.
 
         The explicit entry is a real one (``tau_bc``). It used to be implicit:
         a bare ``{'law': 'calzetti', 'all_params': FREE}`` emitted ``Rv``,
@@ -626,23 +624,23 @@ class TestWildcardSpellingConvention:
             )
         result = spec.to_groups()
         dust_dict = result["dust_attenuation"]
-        assert list(dust_dict.keys())[-1] == "other_params"
-        assert dust_dict["other_params"] is FREE
+        assert list(dust_dict.keys())[-1] == "all_params"
+        assert dust_dict["all_params"] is FREE
         assert "all_params" not in dust_dict
         # At least one genuine per-param entry precedes the wildcard.
-        assert set(dust_dict) - {"type", "law", "other_params"}
+        assert set(dust_dict) - {"type", "law", "all_params"}
 
     def test_builder_sole_directive_emits_all_params(self):
         """``builders.sfh.dpl()`` with no per-param overrides: sole-directive
         'all_params'."""
         assert builders.sfh.dpl() == {"type": "dpl", "all_params": Fixed(DEFAULT)}
 
-    def test_builder_with_override_emits_other_params_last(self):
+    def test_builder_with_override_emits_all_params_last(self):
         """``builders.sfh.dpl(beta=...)``: the per-param entry comes first,
-        'other_params' last."""
+        'all_params' last."""
         result = builders.sfh.dpl(beta=Uniform(1, 3))
         assert result == {"type": "dpl", "beta": Uniform(1, 3), "all_params": Fixed(DEFAULT)}
-        assert list(result.keys()) == ["type", "beta", "other_params"]
+        assert list(result.keys()) == ["type", "beta", "all_params"]
 
 
 #: Every onset family whose absolute-Gyr timing has a ``*_frac`` twin (#2748):

@@ -440,9 +440,9 @@ spec.summary_str()
 
 ### Wildcard semantics
 
-The `'all_params'` key in a sub-dict (exact synonym: `'other_params'`) sets a
+The `'all_params'` key in a sub-dict sets a
 default (`FREE` or `Fixed(DEFAULT)`) for every parameter in that group not
-explicitly overridden. `'other_params'` reads best written **last**, after
+explicitly overridden. It reads best written **last**, after
 explicit per-parameter entries, meaning "the others":
 
 ```python
@@ -450,7 +450,7 @@ dust_attenuation={
     'type': 'two_component',
     'law': 'calzetti',
     'tau_bc': Uniform(0, 1),          # Override: explicitly free
-    'other_params': Fixed(DEFAULT),   # Everything else is [all_params Fixed(DEFAULT)]
+    'all_params': Fixed(DEFAULT),   # Everything else is [all_params Fixed(DEFAULT)]
 }
 ```
 
@@ -583,7 +583,7 @@ flux = model.predict_photometry(model.spec.sample(key))
 
 **4. Bad wildcard sentinel values now raise instead of falling through.**
 
-As of fe2e69f, the `'all_params'` slot (or its `'other_params'` synonym) must
+As of fe2e69f, the `'all_params'` slot must
 be the ``FREE`` sentinel or ``Fixed(DEFAULT)`` — strings (including the
 retired ``'FIXED'``), ``None``, bools, and a concrete ``Fixed(v)`` all raise
 ``ValueError`` with a clear hint. Previously bad values silently fell through
@@ -1155,6 +1155,8 @@ different models.
 
 ## Parameter freedom is Fixed(DEFAULT) + other_params (2026-09)
 
+*`'other_params'` was removed on 2026-12-24 (#3547): write `'all_params'` wherever this section says `'other_params'`.*
+
 **Breaking — no shim.** The `FIXED` sentinel is removed. Pinning a parameter
 at the registry default is now spelled `Fixed(DEFAULT)` — the same `Fixed(...)`
 prior used to pin at your own value, with the new `DEFAULT` sentinel as its
@@ -1210,7 +1212,7 @@ deprecate.
 
 ## Wildcard/per-parameter FREE that frees nothing now raises (2026-09, #2187)
 
-**Breaking — no shim.** `'all_params'/'other_params': FREE`, and an
+**Breaking — no shim.** `'all_params': FREE`, and an
 explicitly named per-parameter `FREE`, that cannot actually free anything now
 raise `ParameterError` instead of silently building a model with that physics
 pinned. The prior behavior — a `WildcardNoOpWarning` for an empty-coverage
@@ -1599,3 +1601,15 @@ An explicit `Uniform` on either timing (for example `tau_gyr=Uniform(0.1, 10.0)`
 The latent `w` is dimensionless: `age / tau_gyr` with both in Gyr, and `age = age_frac * age(z)`. The latent-to-pair map does not depend on redshift (the age of the universe cancels in `age_frac`), so the latent geometry is the same at every redshift. What is not tested is the sampler's convergence with a free redshift.
 
 Measured limits (mock recovery, plain `ForwardModel.fit`, default budget 4 x (500 + 1000)): delayed passes the full bar on about 9 of 16 seeds; declining_exp passes it on 7 of 16 (3 of 16 before the latent map) and diverges on 2 of 16 seeds (9 of 16 before); tsnorm, lnorm and continuity are not improved by this change (#4299). The remaining age-dust-metallicity ridge is tracked in #4299.
+
+## The `'other_params'` wildcard is removed (2026-12-24, #3547)
+
+**Breaking, no shim.** `'all_params'` is the one wildcard key, on input and in what `to_groups()`, the recipes and the
+builder factories write. A group that also has explicit entries carries it as its last key.
+
+| Before | After |
+| --- | --- |
+| `sfh={'type': 'dpl', 'beta': Uniform(1, 3), 'other_params': FREE}` | `sfh={'type': 'dpl', 'beta': Uniform(1, 3), 'all_params': FREE}` |
+| `builders.sfh.dpl(other_params=FREE)` | `builders.sfh.dpl(all_params=FREE)` |
+
+The old key raises in a group dict, and `other_params=` raises in a builder factory.

@@ -60,14 +60,12 @@ groups = model.spec.to_groups()   # round-trip back to the grammar for editing
   - `'type'` — the structural choice (which variant), validated against the
     domain's registered names.
   - `'all_params'` — the wildcard: `FREE` or `Fixed(DEFAULT)` (default
-    `Fixed(DEFAULT)`). Its exact synonym `'other_params'` is preferred once the
-    group also has explicit per-parameter entries (`'other_params'` written
-    last, meaning "the others"); giving both spellings in one dict raises. The
-    wildcard cascades over the group's parameters. A wildcard `FREE` that
-    frees only part of a group warns about the remainder; one that frees
-    nothing at all (e.g. `igm={'type': 'inoue14'}` declares no parameters)
-    warns that it had no effect — use explicit priors
+    `Fixed(DEFAULT)`). The wildcard cascades over the group's parameters. A
+    wildcard `FREE` that frees only part of a group warns about the remainder;
+    one that frees nothing at all (e.g. `igm={'type': 'inoue14'}` declares no
+    parameters) warns that it had no effect — use explicit priors
     (`shock={'frac': Uniform(0, 0.9)}`) when you mean specific parameters.
+    `to_groups()` writes the wildcard last, after any explicit entries.
   - **Per-parameter short-forms** — a bare parameter name inside the group
     resolves to the full prefixed name (`'beta'` in the `sfh` group →
     `sfh_dpl_beta`; `'frac'` in `shock` → `shock_frac`). The full prefixed

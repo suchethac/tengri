@@ -72,10 +72,7 @@ def test_dpl_signature_lists_expected_params() -> None:
     sig = inspect.signature(builders.sfh.dpl)
     params = list(sig.parameters)
     assert params[0] == "all_params", "wildcard kwarg must come first for ergonomics"
-    # ``other_params`` is the synonym alias for the wildcard kwarg; it sits
-    # alongside ``all_params`` on every factory now.
     assert set(params[1:]) == {
-        "other_params",
         "alpha",
         "beta",
         "tau_gyr",
@@ -113,19 +110,19 @@ def test_wildcard_free() -> None:
 
 
 def test_per_param_override_is_preserved() -> None:
-    """A per-param override means the wildcard is spelled 'other_params', LAST."""
+    """A per-param override means the wildcard is spelled 'all_params', LAST."""
     prior = Uniform(1.0, 3.0)
     out = builders.sfh.dpl(beta=prior)
     assert out == {"type": "dpl", "beta": prior, "all_params": Fixed(DEFAULT)}
-    assert list(out.keys()) == ["type", "beta", "other_params"]
+    assert list(out.keys()) == ["type", "beta", "all_params"]
 
 
 def test_wildcard_plus_explicit_override() -> None:
-    """Same convention with all_params=FREE: still 'other_params', LAST."""
+    """Same convention with all_params=FREE: still 'all_params', LAST."""
     pin = Fixed(1.0)
     out = builders.sfh.dpl(all_params=FREE, log_total_mass=pin)
     assert out == {"type": "dpl", "log_total_mass": pin, "all_params": FREE}
-    assert list(out.keys()) == ["type", "log_total_mass", "other_params"]
+    assert list(out.keys()) == ["type", "log_total_mass", "all_params"]
 
 
 # ── Validation: typos and bad sentinels ───────────────────────────

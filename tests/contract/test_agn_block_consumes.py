@@ -467,8 +467,8 @@ def test_unified_agn_recipe_structure():
     assert isinstance(agn["lum_ratio"], Fixed)
     assert isinstance(agn["ir_frac"], Fixed)
     # Mixed group (explicit lum_ratio/ir_frac entries alongside the wildcard)
-    # spells the wildcard "other_params", not "all_params".
-    assert agn["other_params"] is FREE
+    # the wildcard is written last as ``all_params``.
+    assert agn["all_params"] is FREE
 
 
 def test_composable_wildcard_frees_only_active_params(synthetic_ssp_wide):

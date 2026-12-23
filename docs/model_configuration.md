@@ -21,15 +21,15 @@ Every group dict contains three kinds of keys:
 sfh={'type': 'dpl', 'age_kernel': 'cic'}
 ```
 
-**2. The wildcard keys `'all_params'` and `'other_params'`**: exact synonyms that set the free/fixed status for every parameter in the group not explicitly overridden. Each accepts `FREE` (defer to the registry's default prior) or `Fixed(DEFAULT)` (pin at the registry default value). Never a concrete `Fixed(v)`, since one literal value cannot apply across every parameter in the group, and never an arbitrary `Distribution`. Giving both spellings in the same dict raises. The retired `'*'` synonym raises `ValueError` naming both accepted spellings.
+**2. The wildcard key `'all_params'`**: sets the free/fixed status for every parameter in the group not explicitly overridden. It accepts `FREE` (defer to the registry's default prior) or `Fixed(DEFAULT)` (pin at the registry default value). Never a concrete `Fixed(v)`, since one literal value cannot apply across every parameter in the group, and never an arbitrary `Distribution`. The retired `'*'` synonym raises `ValueError`.
 
-Pick the spelling that reads best for the shape of the dict. Use `'all_params'` when the wildcard is the group's only directive. Use `'other_params'` written **last**, after explicit per-parameter entries, where it reads as "the others." The `to_groups()` method and the builder factories always emit following this convention:
+The `to_groups()` method and the builder factories always emit the wildcard as `'all_params'`, placed last after any explicit entries:
 
 ```python
 # Sole directive: 'all_params' reads best
 dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'all_params': Fixed(DEFAULT)}
 
-# Mixed: explicit overrides first, 'other_params' last
+# Mixed: explicit overrides first, 'all_params' last
 dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'tau_bc': 0.5, 'all_params': Fixed(DEFAULT)}
 # NOT (legal, but not the taught style): {..., 'all_params': Fixed(DEFAULT), 'tau_bc': 0.5}
 ```
@@ -52,7 +52,7 @@ Every parameter is either **free** (sampled during inference) or **fixed** (pinn
 | **free**   | `FREE` (sampled with the registry's default prior) | any `Distribution`, e.g. `Uniform(1, 3)` |
 | **fixed**  | `Fixed(DEFAULT)` (pinned at the registry's default value) | `Fixed(0.3)` (pinned at your value) |
 
-**`FREE`** means "free to vary using the registry's default prior." **`Fixed(DEFAULT)`** means "pinned at the registry's default value." The `'all_params'` wildcard applies one disposition to all parameters in the group. After explicit per-parameter entries, spell the remainder `'other_params'`:
+**`FREE`** means "free to vary using the registry's default prior." **`Fixed(DEFAULT)`** means "pinned at the registry's default value." The `'all_params'` wildcard applies one disposition to all parameters in the group:
 
 ```python
 sfh={'type': 'dpl', 'all_params': FREE}                               # everything free
@@ -237,7 +237,7 @@ Generated per-domain parameter references are shown above. For per-type paramete
 
 **Structural keys:**
 - `'type'`: SFH model (`'dpl'`, `'delayed_tau'`, `'lognorm'`, `'field'`, etc.). Menu: `tengri.list_sfh_models()`.
-- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
+- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Not `'*'` (retired).
 - `'age_kernel'`: `'cic'` (default, cloud-in-cell) or `'dsps'`, which names the same integration.
 - `'bin_edges_gyr'`: Non-parametric bin edges (Gyr). Only for `type='histogram'` or similar.
 - `'field_centering'`: Field draw centering ('none' or 'mean'). Only for `type='field'`.
@@ -259,7 +259,7 @@ sfh={'type': 'dpl', 'all_params': FREE, 'beta': Uniform(1, 3), 'age_kernel': 'ci
 
 **Structural keys:**
 - `'type'`: Metallicity model (`'table'` for per-age SSP indexing, `'ramp'` for a linear Z(t) history, etc.). Menu: `tengri.list_metallicity_modes()`.
-- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
+- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Not `'*'` (retired).
 - `'met_bin_edges_log_yr'`: Lookback-time bin edges [log₁₀ yr] for metallicity-history modes (`'bins'` or `'bins_continuity'`). Default spans 1 Myr to 13.8 Gyr. Accepts an array of strictly increasing edge values (at least 2 edges). Mirroring `sfh={'bin_edges_gyr': [...]}` for non-parametric star formation histories.
 - `'alpha_fe_evolving'`: `True` replaces the single `alpha_fe` by a linear ramp in lookback time between `alpha_fe_young` (today) and `alpha_fe_old` (the oldest stars). Needs an SSP grid with an [α/Fe] axis; `alpha_fe` and `alpha_fe_evolving` cannot be given together. Both ends are fixed at 0.0 unless given explicit priors, which follow the same rule as `alpha_fe`. Default `False`.
 
@@ -281,7 +281,7 @@ met={'alpha_fe_evolving': True, 'alpha_fe_old': Uniform(0.0, 0.6), 'alpha_fe_you
 
 **Structural keys:**
 - `'type'`: AGB dust-shell model: `'fsps_shell'` (the only supported type). Omitting the group, or `agb_dust={'type': 'none'}`, leaves the SSP grid untouched.
-- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
+- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Not `'*'` (retired).
 
 **Minimal example:**
 ```python
@@ -308,7 +308,7 @@ agb_dust={'type': 'fsps_shell', 'weight': Fixed(2.0)}  # fixed at a non-default 
 - `'parameterization'`: Screen-depth parameterization of a `'two_component'` block: `'tau_bc_diff'` (default; declares `'tau_bc'` and `'tau_diff'`) or `'tauv_mu'` (declares `'tau_v'` and `'mu'`). Charlot & Fall (2000) written as a total V-band depth and the fraction in the diffuse ISM: `tau_BC = (1 - mu) tau_V`, `tau_ISM = mu tau_V`. The two forms are the same model, bit-identical at equivalent values.
   - `'tau_v'` (under `'tauv_mu'`): total V-band optical depth of the two screens (`dust_tau_v`). Default `Fixed(1.0)`; free prior `Uniform(0, 4)`.
   - `'mu'` (under `'tauv_mu'`): fraction of the V-band depth in the diffuse ISM (`dust_mu`), in [0, 1]. Default `Fixed(0.3)`; free prior `Uniform(0, 1)`.
-- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
+- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Not `'*'` (retired).
 - `'law'`: Attenuation law: `'calzetti'`, `'ccm89'`, `'mw_rv31'`, `'kext00'`, etc. Menu: `tengri.list_dust_laws()`.
   - On `'single_component'`: one law for the entire dust.
   - On `'two_component'`: `'law'` applies to both screens. Override per-screen with `'law_bc'` and `'law_diff'`.
@@ -412,7 +412,7 @@ dust_attenuation={
 
 **Structural keys:**
 - `'type'`: Emission model: `'dale2014'`, `'draine2016'`, etc. Menu: `tengri.list_dust_emission_models()`.
-- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
+- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Not `'*'` (retired).
 - `'spinning_dust'`: Include small spinning dust grains (default: auto from type).
 - `'f_cnm'`: Cold neutral medium fraction (parametrization-dependent).
 - `'eta_balance'`: Energy-balance coupling: `Fixed(1.0)` (default, strict balance where `L_IR = eta * L_absorbed`). `FREE` selects the default free prior, `Gaussian(1.0, 0.2)` truncated at 0. Pass an explicit `Uniform(...)` or any other prior to override it. The `all_params` wildcard reaches it on **every** emission engine, since it scales the budget every template normalizes to, so it remains live regardless of the selected engine.
@@ -437,7 +437,7 @@ dust_emission={'type': 'dale2014', 'eta_balance': Fixed(1.0), 'all_params': Fixe
 
 **Structural keys:**
 - `'type'`: Backend: `'cue'` (Cue, default), `'cloudy'` (CLOUDY, slower, higher fidelity), `'cb19'` (Charlot & Bruzual 2019), `'gutkin16'` (Gutkin+2016 NEOGAL H II line tables), `'mappings_agn'` (MAPPINGS V AGN; registered as experimental, refuses loudly pending data rehabilitation: AGN backend lacks protocol surface), or `'none'` (off). The MAPPINGS V stellar backend (`'mappings'`) is withheld in v0.1.0 while its grid is rebuilt (#2082): selecting it raises `ConfigError` naming #2082, and `tengri.list_nebular_backends()` omits it. Menu: `tengri.list_nebular_backends()`.
-- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
+- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Not `'*'` (retired).
 - `'full_catalog'`: `cue` only: bool, default `True`. Publishes the full ~138-line Cue-trained catalog. Set to `False` to narrow to the legacy 128-line CLOUDY/FSPS-matched subset, kept for cross-code comparisons. No-op on other backends.
 - `'nitrogen'`: `cue` only: `'absolute'` (default) or a relation name (`'nicholls17'`). Selects the meaning of `gas_logno`; see the nebular notes below. Raises on other backends.
 - `'ionizing_combine'`: `cue` only: how the stellar ages are grouped into Cue calls, `'per_age'` (default), `'composite'` or `'young_old'`. `'per_age'` runs one Cue call per SSP age bin, each with that age's own ionizing shape and its own share of Q_H, and sums the line luminosities. `'composite'` runs one call on the summed ionizing spectrum, so every counted age shares one shape (faster). `'young_old'` runs two calls, one for ages below 1e7 yr and one for ages at or above it, each with the shape of its group. `'per_age'` and `'composite'` are both served by the fast nebular table: `'per_age'` at a fixed redshift, `'composite'` at any redshift. `'young_old'` uses the exact path. Raises on other backends.
@@ -492,7 +492,7 @@ model = SEDModel.build(
 
 **Structural keys:**
 - `'type'`: Shock backend: `'mappings'` (MAPPINGS V, default) or `'none'` (off).
-- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
+- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Not `'*'` (retired).
 - `'norm'`: Normalization: `'frac'` (`shock_frac` is the shock's share of the total Hβ, in [0, 1); the photoionized Hβ is the case-B value of the stellar ionizing photons), `'lhalpha'` (absolute Hα luminosity, decoupled from SFR), or `'component'` (explicit component label).
 - `'abundance'`: Abundance mode: `'solar'`, `'lmc'`, etc.
 - `'component'`: Component label for compartmentalization (advanced).
@@ -513,7 +513,7 @@ shock={'type': 'mappings', 'norm': 'lhalpha', 'lhalpha': 10**42}  # erg/s
 
 **Structural keys:**
 - `'type'`: IGM model: `'inoue'` (Inoue+2014, default), `'madau'` (Madau+1995), `'meiksin06'` (Meiksin 2006), `'none'` (off).
-- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
+- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Not `'*'` (retired).
 - `'patchy'`: Patchy reionization: bool, default `False`. Adds the damping wing and Gunn-Peterson absorption of a partly neutral IGM outside an ionized bubble on top of the Inoue+2014 mean IGM, with parameters `x_HI` (volume-averaged neutral fraction) and `bubble_mpc` (bubble radius [proper Mpc]). At `x_HI = 0` it equals the mean IGM.
 - `'dla'`: Damped Lyman alpha: omit for no DLA, or provide `{'type': ...}` for DLA models (e.g., `{'type': 'dla_lookback'}` to evolve DLA properties with redshift).
 
@@ -534,7 +534,7 @@ igm={'type': 'inoue', 'dla': {'type': 'dla_lookback'}}  # With evolving DLA
 
 **Structural keys:**
 - `'type'`: Radio model: `'sfonly'` (star-formation only, default), `'agn'` (AGN only), `'sf_agn'` (both), `'none'` (off).
-- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
+- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Not `'*'` (retired).
 - `'sf'`: Star-formation radio sub-block: `{'type': ..., 'nu_ref': ..., 'freefree': bool, 'ir_window': 'total' | 'tir' | 'fir'}` to customize. For `bell2003`, `'nu_ref'` sets where the q calibration anchors the synchrotron: `'1.4GHz'` (default, Bell 2003), `'21cm'` (1.42758 GHz, CIGALE's convention) or a frequency in Hz; `'freefree'` (`True`/`False`) overrides whether the radio block carries the Murphy et al. (2011) free-free term. `'ir_window'` selects the infrared band of the dust-emission SED that `L_IR` is integrated over for the q relations: `'tir'` is 8-1000 um (Bell 2003; Delvecchio et al. 2021; McCheyne et al. 2022), `'fir'` is 42.5-122.5 um (Helou et al. 1985, nominal IRAS band) and `'total'` is the dust power as published (CIGALE's convention). Unset, each model takes its own paper's window: `'tir'` for `bell2003`, `bell2003_split`, `delvecchio2021` and `mccheyne2022`. See the radio model reference.
 - `'agn'`: AGN radio sub-block: `{'type': ...}` to customize.
 
@@ -554,7 +554,7 @@ radio={'type': 'sf_agn', 'sf': {'type': 'condon'}, 'agn': {'type': 'nandra'}}
 
 **Structural keys:**
 - `'type'`: X-ray model: `'simple'` / `'yang20'` (Yang+2020 corona, Fragos+2013 XRBs), `'lopez24'` (Lopez+2024 corona), `'none'` (off).
-- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
+- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Not `'*'` (retired).
 
 **Minimal example:**
 ```python
@@ -573,7 +573,7 @@ xray={'type': 'simple', 'log_nh': Fixed(21.0)}  # Hydrogen column density, log10
 
 **Structural keys:**
 - `'type'`: Not a top-level selector here: a flat `molecular={'type': ...}` raises and shows the sub-block form below.
-- `'all_params'`: Wildcard: sets every parameter of every tracer block to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'`.
+- `'all_params'`: Wildcard: sets every parameter of every tracer block to `FREE` or `Fixed(DEFAULT)`. Not `'*'` (retired).
 - `'h2'`: H2 pure rotational lines S(0) to S(7) (ADR-0025), a sub-block with its own keys:
   - `'type'`: `'powerlaw'` (warm gas with dN/dT proportional to T^-n) or `'none'` (off).
   - `'t_low'`, `'t_eq'`, `'t_high'`: lower limit, ortho-to-para break and upper limit of the temperature distribution [K]; defaults 100, 1000, 2000.
@@ -608,7 +608,7 @@ molecular={'h2': {'type': 'powerlaw', 'tau_si': Fixed(0.0), 'rates': 'flower_rou
 
 **Structural keys:**
 - `'type'`: AGN mode: `'composable'` (six independent emitters), `'legacy'` (single monolithic AGN), or `'none'` (off).
-- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
+- `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Not `'*'` (retired).
 - `'norm'`: Across-component normalization: `'cigale_joint'` (default, CIGALE-style energy conservation across disc/torus/polar) or `'independent'` (each component on its own scale).
 - `'polar_law'`: Extinction curve of the polar dust: `'smc'` (default, Pei 1992), `'calzetti'`, `'gaskell'` or `'bongiorno'` (CIGALE's `extinction_law = 0`: the Bongiorno et al. 2012 power law above 100 nm with the Weingartner & Draine 2001 SMC-bar shape below it). Also accepted inside `'atten'`.
 - `'axis_grids'`: User-supplied node grids for the composable AGN band table (WavePrecomp): a dict mapping each free `agn_*` parameter name to a 1-D increasing array, which must span that parameter's prior. A grid that does not cover the prior is refused at build with a `ValueError`, and parameters without a grid use the default nodes. The build also measures the table at its cell centers and uses the exact per-call path instead when it is off by more than 1e-3.
@@ -758,7 +758,7 @@ model = SEDModel.from_dict(config_dict, ssp_data=ssp, observation=obs)
 
 ### Round-trip semantics
 
-`to_groups()` never expands a wildcard into individual per-parameter priors. A mixed group (explicit overrides plus a wildcard) round-trips with the overrides first and the wildcard collapsed to `'other_params'` last. This follows the same convention the grammar teaches for hand-written dicts:
+`to_groups()` never expands a wildcard into individual per-parameter priors. A mixed group (explicit overrides plus a wildcard) round-trips with the overrides first and the wildcard emitted as `'all_params'` last. This follows the same convention the grammar teaches for hand-written dicts:
 
 ```python
 # Input
@@ -893,7 +893,7 @@ stellar={'type': 'chabrier'}
 ```text
 sfh={'type': 'dpl', '*': FREE}
 # ValueError: The wildcard key '*' has been retired; the wildcard is spelled
-# 'all_params' (or its synonym 'other_params'). Write {'all_params': FREE}
+# 'all_params'. Write {'all_params': FREE}
 # instead of {'*': FREE}.
 ```
 

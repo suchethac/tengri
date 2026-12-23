@@ -102,7 +102,7 @@ class TestResolveMethod:
         resolved = spec.resolve_mirrors(params)
         assert resolved is params
 
-    def test_resolve_preserves_other_params(self, mirrored_spec):
+    def test_resolve_preserves_extra_params(self, mirrored_spec):
         params = {
             "dust_delta": -0.3,
             "dust_slope": 0.0,

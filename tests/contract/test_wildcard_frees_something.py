@@ -506,16 +506,6 @@ def test_igm_inoue14_wildcard_free_raises_no_op():
         )
 
 
-def test_igm_inoue14_wildcard_free_raises_no_op_other_params_spelling():
-    """Same repro under the ``other_params`` synonym."""
-    with pytest.raises(ParameterError, match=r"group 'igm' covers no parameters"):
-        tengri.parse_groups(
-            sfh={"type": "dpl"},
-            igm={"type": "inoue14", "all_params": FREE},
-            redshift=Fixed(2.0),
-        )
-
-
 def test_igm_inoue14_fixed_default_wildcard_does_not_warn():
     """``Fixed(DEFAULT)`` is the documented suppression idiom; never warns here."""
     with warnings.catch_warnings(record=True) as caught:
