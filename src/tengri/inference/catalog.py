@@ -534,6 +534,7 @@ class Catalog:
         reducers=None,
         properties=None,
         approx="auto",
+        output_dir=None,
         **kwargs,
     ) -> CatalogPosterior:
         """Fit all galaxies independently.
@@ -578,6 +579,16 @@ class Catalog:
             model provides, so ``post.percentiles["stellar_mass"]`` works;
             ``()`` includes none (parameters only); an explicit
             tuple narrows it.
+        output_dir : str or None, default None
+            Save each galaxy there as ``{row:06d}.h5`` (readable with
+            :meth:`tengri.Posterior.load`) and, on a repeated call, load the galaxies
+            already done instead of fitting them. Galaxies are fitted and saved in
+            blocks of 64, each with its own key derived from ``key``, so a resumed run
+            gives the numbers of an uninterrupted run with ``output_dir``, not those of
+            a run without it. A file made from other inputs (data, redshift, method,
+            run options, key or model) raises ``ValueError``; the tengri version is not
+            checked. Files hold the full samples whatever ``store`` is, and
+            ``result.diagnostics["checkpoint"]`` counts the galaxies loaded and fitted.
         **kwargs
             Forwarded to the inference method (e.g., ``n_warmup``, ``n_samples``
             for MCMC). ``fallback="mcmc_chees"``, the opt-in second sampler for
@@ -593,7 +604,8 @@ class Catalog:
         Raises
         ------
         ValueError
-            If no table was provided at construction (use `.predict()` instead).
+            If no table was provided at construction (use `.predict()` instead), or a
+            file in ``output_dir`` was made from other inputs.
         TypeError
             If ``**kwargs`` carries a name the chosen method does not accept.
         """
@@ -648,6 +660,7 @@ class Catalog:
             percentiles=percentiles,
             reducers=reducers,
             properties=properties,
+            output_dir=output_dir,
             **kwargs,
         )
 
