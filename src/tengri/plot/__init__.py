@@ -32,6 +32,7 @@ from tengri.analysis.plotting import (
     plot_spectrum_fit,
     safe_corner,
     setup_style,
+    sweep_parameter,
 )
 
 __all__ = [
@@ -48,4 +49,5 @@ __all__ = [
     "plot_spectrum_fit",
     "safe_corner",
     "setup_style",
+    "sweep_parameter",
 ]

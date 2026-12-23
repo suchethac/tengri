@@ -579,10 +579,6 @@ class DustSEDComponent(TemplateThreading):
     needs_nebular_interval_weights: ClassVar[bool] = True
     name: str = "dust"
     parameter_prefix: str = "dust_"
-    #: When set (via ``approx=WavePrecomp(fast_dust_emission=True)``), project IR
-    #: re-emission at the filter effective wavelength rather than integrating the
-    #: dense template through each bandpass: much cheaper, slightly approximate.
-    fast_emission: bool = False
     #: Whether the per-Q_H grid supplies the nebular bands and, unless heating is exact,
     #: the absorbed energy.
     nebular_from_grid: bool = False
