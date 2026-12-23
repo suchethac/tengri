@@ -283,8 +283,11 @@ def test_gradient_is_continuous_through_m0_zero(dtype):
 
         grad_fn = jax.grad(slope_fn)
 
-        # Use h=1e-4 for both to ensure gradient agreement within 0.05
-        h_vals = [1e-4]
+        # A probe a hundredth of the angle-gate width from m0 = 0 sits inside the band, so the
+        # one-sided gradients agree within 0.05 only if the gate is smooth there.
+        from tengri.utils.grid_interp import _PCHIP_GATE_WIDTH_ANGLE
+
+        h_vals = [1e-2 * _PCHIP_GATE_WIDTH_ANGLE]
 
         for h in h_vals:
             g_minus = grad_fn(-h)

@@ -1588,9 +1588,9 @@ def _bcast_axis0(vec: jnp.ndarray, ndim: int) -> jnp.ndarray:
 
 # Each width is a relative width of a smoothstep in a dimensionless ratio,
 # not a tolerance on values.
-_PCHIP_GATE_WIDTH_INTERIOR = 1e-2  # secant-ratio gate: small/big secant
-_PCHIP_GATE_WIDTH_EDGE = 5e-2  # edge slope in units of the boundary secant
-_PCHIP_GATE_WIDTH_ANGLE = 1e-2  # bounded cosine-like angle between the unconstrained edge
+_PCHIP_GATE_WIDTH_INTERIOR = 1e-3  # secant-ratio gate: small/big secant
+_PCHIP_GATE_WIDTH_EDGE = 5e-3  # edge slope in units of the boundary secant
+_PCHIP_GATE_WIDTH_ANGLE = 1e-3  # bounded cosine-like angle between the unconstrained edge
 # slope d and the boundary secant m0; zero when they point
 # opposite ways
 
