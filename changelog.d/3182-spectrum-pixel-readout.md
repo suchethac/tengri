@@ -1,0 +1,2 @@
+Fixed
+- **The float32 redshift gradient of a flux-conserving spectrum with an instrument resolution is about 100 times more accurate (#3182).** The spectrum's cumulative integral is read at the pixel edges with a cubic whose derivative was a small difference of large terms, which float32 rounded away. Measured on `predict_spectrum` with redshift free, the median gradient error falls from 3.5% to 0.035% at R = 2000 and from 2.3% to 0.004% at R = 300. Float32 and float64 use the same formula; float64 spectra agree with the previous ones to 3e-13.
