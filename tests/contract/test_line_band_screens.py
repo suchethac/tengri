@@ -236,7 +236,7 @@ def test_a_screen_that_misses_the_lines_is_detected(monkeypatch):
     params = _params(model)
     want = _reference(model, params, 0.1)
     monkeypatch.setattr(
-        line_projection, "_screen_at_lines", lambda att, intr, wave, waves: jnp.ones_like(waves)
+        line_projection, "_screen_at_lines", lambda _a, _i, _w, waves, *_: jnp.ones_like(waves)
     )
     import jax
 
@@ -256,7 +256,8 @@ def test_line_beyond_the_rest_grid_is_not_added_back():
     derived = {
         "line_band_waves": jnp.array([5000.0, 3000.0, 7000.0]),
         "line_sigma_kms": jnp.array([100.0, 100.0, 100.0]),
-        "line_band_frac": jnp.full_like(wave, 0.5),
+        "line_band_deposit": jnp.full_like(wave, 0.5),
+        "line_band_amp": jnp.ones(3),
         "log_line_band_lums": jnp.array([40.0, 40.0, 40.0]),
         "sed_nebular_intrinsic": sed,
     }

@@ -933,10 +933,12 @@ class AgeBinnedDustComponent(TemplateThreading):
         # re-published zero would resurrect the key every reader projects.
         if _sed_neb is not None:
             derived_overrides["sed_nebular"] = sed_neb_attenuated
+            derived_overrides["sed_nebular_screen"] = transmission_neb
         if log_line_lums_attenuated is not None:
             derived_overrides["log_line_lums_attenuated"] = log_line_lums_attenuated
         if _sed_shock is not None:
             derived_overrides["sed_shock_attenuated"] = sed_shock_attenuated
+            derived_overrides["sed_shock_screen"] = transmission_shock
 
         return state.with_(
             sed_intrinsic=sed_total,

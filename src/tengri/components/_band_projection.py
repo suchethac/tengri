@@ -111,7 +111,7 @@ def project_additive_onto_photometry(
 
         continuum = project_bands(sed - lines.nodes, wave, spec, redshift)
         response = spec_line_response(spec, lines.waves, redshift, lines.sigma_kms)
-        in_lines = lines_band_lnu(lines.log_lums, response)
+        in_lines = lines_band_lnu(lines.log_lums, response, lines.amp)
         if in_lines.ndim > 1:  # a kept per-age axis: the screened total sums the ages
             in_lines = jnp.sum(in_lines, axis=0)
         return continuum + in_lines

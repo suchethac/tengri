@@ -21,10 +21,16 @@ band response of :func:`~tengri.utils.band_projection.line_band_weights_padded`,
 redshift, the width and the center. The spectrum itself is unchanged.
 
 The emitters publish the pieces in ``state.derived``: ``line_band_waves`` and
-``line_sigma_kms`` (the rendered centers and widths), ``log_line_lums`` (and the dust
-components' ``log_line_lums_attenuated``), and ``line_band_frac`` (the line share of
-``sed_nebular`` node by node). Dust multiplies ``sed_nebular`` node by node, so
-``sed_nebular * line_band_frac`` is the attenuated deposit exactly.
+``line_sigma_kms`` (the rendered centers and widths), the line luminosities as
+``log_line_band_lums`` and ``line_band_amp``, ``line_band_deposit`` (the rendered line light
+node by node) and, from the dust component that ran, the screens ``sed_nebular_screen`` and
+``sed_shock_screen``. Dust multiplies ``sed_nebular`` node by node, so the deposit times the
+node's transmission is the attenuated deposit exactly.
+
+A luminosity is carried as ``amp * 10**log_lum`` (:func:`split_amplitude`): for a lit line
+``amp`` is 1 and ``log_lum`` its log10, for a dark one ``amp`` is the luminosity itself (0)
+and ``log_lum`` a nonzero reference, so the band stays linear in the line amplitude through
+zero and no erg/s value is formed (float32).
 """
 
 from __future__ import annotations
@@ -50,6 +56,7 @@ __all__ = [
     "nebular_line_split",
     "shock_line_split",
     "spec_line_response",
+    "split_amplitude",
 ]
 
 
@@ -76,6 +83,34 @@ def lines_are_analytic() -> bool:
     return _ANALYTIC.get()
 
 
+def split_amplitude(lums, log_scale=0.0):
+    r"""Line luminosities as a log10 reference and a linear amplitude.
+
+    Parameters
+    ----------
+    lums : array_like
+        Line luminosities in units of ``10**log_scale`` erg/s, non-negative.
+    log_scale : float, optional
+        log10 of the unit of ``lums`` [dex, erg/s].
+
+    Returns
+    -------
+    log_ref : ndarray
+        ``log10(lums) + log_scale`` for a lit line, ``log_scale`` for a dark one [dex, erg/s].
+    amp : ndarray
+        1 for a lit line, ``lums`` otherwise [dimensionless]; ``amp * 10**log_ref`` is the
+        luminosity, with a finite derivative through 0.
+
+    Notes
+    -----
+    **JIT-compatible**: yes.
+    """
+    lums = jnp.asarray(lums)
+    lit = lums > 0.0
+    safe = jnp.where(lit, lums, 1.0)
+    return jnp.log10(safe) + log_scale, jnp.where(lit, 1.0, lums)
+
+
 class LineSplit(NamedTuple):
     """The pieces that move lines from the node grid to the analytic band response.
 
@@ -88,10 +123,13 @@ class LineSplit(NamedTuple):
     sigma_kms : ndarray, shape (n_lines,)
         Velocity dispersion of each line [km/s].
     log_lums : ndarray, shape (n_lines,)
-        log10 of the attenuated line luminosities [dex, erg/s].
+        log10 of the attenuated line luminosities [dex, erg/s], per unit ``amp``.
     igm : ndarray, shape (n_lines,) or None
         IGM transmission averaged over each line's profile, when the IGM component
         published it; None reads the node-grid curve at the line center.
+    amp : ndarray, shape (n_lines,) or None
+        Linear amplitude [dimensionless] multiplying ``10**log_lums``
+        (:func:`split_amplitude`); None is 1.
     """
 
     nodes: jnp.ndarray
@@ -99,17 +137,24 @@ class LineSplit(NamedTuple):
     sigma_kms: jnp.ndarray
     log_lums: jnp.ndarray
     igm: jnp.ndarray | None = None
+    amp: jnp.ndarray | None = None
 
 
-def _screen_at_lines(attenuated, intrinsic, wave, line_waves):
+def _node_screen(attenuated, intrinsic, screen):
+    """``attenuated / intrinsic`` node by node; ``screen`` (1 if None) where the light is 0."""
+    safe = jnp.where(intrinsic > 0.0, intrinsic, 1.0)
+    fill = 1.0 if screen is None else screen
+    return jnp.where(intrinsic > 0.0, attenuated / safe, fill)
+
+
+def _screen_at_lines(attenuated, intrinsic, wave, line_waves, screen=None):
     """Transmission of a screen read at the lines: node-by-node ratio, interpolated.
 
     ``attenuated / intrinsic`` is exactly the factor the dust component multiplied into the
-    light node by node; where the intrinsic light is 0 the ratio is undefined and reads 1.
+    light node by node; where the intrinsic light is 0 the ratio is undefined and reads the
+    published ``screen``, so a line that is exactly dark keeps its attenuated slope.
     """
-    safe = jnp.where(intrinsic > 0.0, intrinsic, 1.0)
-    ratio = jnp.where(intrinsic > 0.0, attenuated / safe, 1.0)
-    return jnp.interp(line_waves, wave, ratio)
+    return jnp.interp(line_waves, wave, _node_screen(attenuated, intrinsic, screen))
 
 
 def _grid_share(wave, line_waves, sigma_kms):
@@ -128,7 +173,7 @@ def _log_with_transmission(log_lums, transmission):
     return jnp.where(lit, log_lums + jnp.log10(jnp.where(lit, transmission, 1.0)), -jnp.inf)
 
 
-def nebular_line_split(derived, attenuated, wave, intrinsic=None):
+def nebular_line_split(derived, attenuated, wave, intrinsic=None, screen=None):
     """The nebular lines as a :class:`LineSplit`, read through ``attenuated``.
 
     Parameters
@@ -142,33 +187,37 @@ def nebular_line_split(derived, attenuated, wave, intrinsic=None):
         Rest wavelength grid [Angstrom].
     intrinsic : ndarray, shape (n_wave,), optional
         The SED before the screen; defaults to ``derived["sed_nebular_intrinsic"]``.
+    screen : ndarray, shape (n_wave,), optional
+        The screen's transmission, read where ``intrinsic`` is 0; defaults to
+        ``derived["sed_nebular_screen"]`` (1 when no screen ran).
 
     Returns
     -------
     LineSplit or None
         None when the line pieces were not published or carry a per-age axis.
     """
-    waves, sigma, frac = (
-        derived.get(k) for k in ("line_band_waves", "line_sigma_kms", "line_band_frac")
+    waves, sigma, deposit = (
+        derived.get(k) for k in ("line_band_waves", "line_sigma_kms", "line_band_deposit")
     )
     if intrinsic is None:
         intrinsic = derived.get("sed_nebular_intrinsic")
-    log_lums = derived.get("log_line_band_lums")
-    if any(v is None for v in (waves, sigma, frac, attenuated, intrinsic, log_lums)):
+    if screen is None:
+        screen = derived.get("sed_nebular_screen")
+    log_lums, amp = (derived.get(k) for k in ("log_line_band_lums", "line_band_amp"))
+    if any(v is None for v in (waves, sigma, deposit, attenuated, intrinsic, log_lums, amp)):
         return None
     attenuated = jnp.asarray(attenuated)
     if attenuated.ndim != 1:  # the per-age build axis of a published SED: the tables own that
         return None
     intrinsic = jnp.asarray(intrinsic)
-    frac = jnp.asarray(frac)
+    deposit = jnp.asarray(deposit)
     waves = jnp.asarray(waves)
     # With a kept per-age axis the screen is the same for every age, so it is read off the
-    # age sums, and the deposit and the line luminosities keep their ages.
+    # age sums, and the line luminosities keep their ages.
     summed = intrinsic if intrinsic.ndim == 1 else jnp.sum(intrinsic, axis=0)
-    deposit = intrinsic * frac if intrinsic.ndim == 1 else jnp.sum(intrinsic * frac, axis=0)
-    live = summed > 0.0
-    node_screen = jnp.where(live, attenuated / jnp.where(live, summed, 1.0), 1.0)
-    t_lines = _screen_at_lines(attenuated, summed, wave, waves)
+    deposit = deposit if deposit.ndim == 1 else jnp.sum(deposit, axis=0)
+    node_screen = _node_screen(attenuated, summed, screen)
+    t_lines = _screen_at_lines(attenuated, summed, wave, waves, screen)
     t_lines = t_lines * _grid_share(wave, waves, sigma)
     return LineSplit(
         deposit * node_screen,
@@ -176,28 +225,32 @@ def nebular_line_split(derived, attenuated, wave, intrinsic=None):
         jnp.asarray(sigma),
         _log_with_transmission(jnp.asarray(log_lums), t_lines),
         derived.get("line_igm_transmission"),
+        jnp.asarray(amp),
     )
 
 
-def shock_line_split(derived, attenuated, wave, intrinsic=None):
+def shock_line_split(derived, attenuated, wave, intrinsic=None, screen=None):
     """The shock lines as a :class:`LineSplit`, read through ``attenuated`` (see above).
 
     ``attenuated=None`` reads ``derived["sed_shock_attenuated"]``, or the intrinsic shock SED
-    when no screen ran; ``intrinsic`` defaults to ``derived["sed_shock"]``.
+    when no screen ran; ``intrinsic`` defaults to ``derived["sed_shock"]`` and ``screen``
+    to ``derived["sed_shock_screen"]``.
     """
     waves = derived.get("shock_line_band_waves")
     sigma = derived.get("shock_line_sigma_kms")
-    log_lums = derived.get("log_shock_line_lums_all")
+    log_lums, amp = (derived.get(k) for k in ("log_shock_line_lums_all", "shock_line_band_amp"))
     if intrinsic is None:
         intrinsic = derived.get("sed_shock")
-    if any(v is None for v in (waves, sigma, log_lums, intrinsic)):
+    if screen is None:
+        screen = derived.get("sed_shock_screen")
+    if any(v is None for v in (waves, sigma, log_lums, amp, intrinsic)):
         return None
     intrinsic = jnp.asarray(intrinsic)
     if attenuated is None:
         attenuated = derived.get("sed_shock_attenuated")
     attenuated = intrinsic if attenuated is None else jnp.asarray(attenuated)
     waves = jnp.asarray(waves)
-    t_lines = _screen_at_lines(attenuated, intrinsic, wave, waves)
+    t_lines = _screen_at_lines(attenuated, intrinsic, wave, waves, screen)
     t_lines = t_lines * _grid_share(wave, waves, sigma)
     return LineSplit(
         attenuated,
@@ -205,6 +258,7 @@ def shock_line_split(derived, attenuated, wave, intrinsic=None):
         jnp.asarray(sigma),
         _log_with_transmission(jnp.asarray(log_lums), t_lines),
         derived.get("shock_line_igm_transmission"),
+        jnp.asarray(amp),
     )
 
 
@@ -261,7 +315,7 @@ def spec_line_response(spec, waves, z, sigma_kms):
     return line_band_weights_padded(waves, fw_pad, ft_pad, z, spec.convention, sigma_kms=sigma_kms)
 
 
-def lines_band_lnu(log_lums, resp) -> jnp.ndarray:
+def lines_band_lnu(log_lums, resp, amp=None) -> jnp.ndarray:
     r"""Band-averaged :math:`L_\nu` of lines from their log luminosities and band responses.
 
     Parameters
@@ -271,6 +325,9 @@ def lines_band_lnu(log_lums, resp) -> jnp.ndarray:
         ``-inf`` is a dark line.
     resp : array_like, shape (n_lines, n_filters)
         Band response of a unit line luminosity [1/Hz].
+    amp : array_like, shape (..., n_lines), optional
+        Linear amplitude [dimensionless] multiplying ``10**log_lums``
+        (:func:`split_amplitude`); None is 1.
 
     Returns
     -------
@@ -284,6 +341,8 @@ def lines_band_lnu(log_lums, resp) -> jnp.ndarray:
     log_lum = jnp.asarray(log_lums)[..., :, None]
     live = positive & jnp.isfinite(log_lum)
     term = jnp.where(live, pow10(jnp.where(live, log_lum + log_resp, 0.0)), 0.0)
+    if amp is not None:
+        term = term * jnp.asarray(amp)[..., :, None]
     return jnp.sum(term, axis=-2)
 
 
@@ -308,15 +367,14 @@ def nebular_lines_band_rows(state_derived, nebular_sed, band_spec, z):
         removed; ``lines_obs`` and ``lines_rest`` [erg/s/Hz, shape (n_filters,)] are the
         analytic line bands at ``z`` and 0. None when the lines were not published.
     """
-    waves = state_derived.get("line_band_waves")
-    sigma = state_derived.get("line_sigma_kms")
-    frac = state_derived.get("line_band_frac")
-    log_lums = state_derived.get("log_line_band_lums")
-    if any(v is None for v in (waves, sigma, frac, log_lums)):
+    keys = ("line_band_waves", "line_sigma_kms", "line_band_deposit")
+    waves, sigma, deposit = (state_derived.get(k) for k in keys)
+    log_lums, amp = (state_derived.get(k) for k in ("log_line_band_lums", "line_band_amp"))
+    if any(v is None for v in (waves, sigma, deposit, log_lums, amp)):
         return None
-    continuum = nebular_sed - nebular_sed * frac
+    continuum = nebular_sed - deposit
     rows = [
-        lines_band_lnu(log_lums, spec_line_response(band_spec, waves, frame_z, sigma))
+        lines_band_lnu(log_lums, spec_line_response(band_spec, waves, frame_z, sigma), amp)
         for frame_z in (z, 0.0)
     ]
     return continuum, rows[0], rows[1]
@@ -361,4 +419,4 @@ def line_band_lnu(
         t = jnp.asarray(transmission_at_lines)
         log_lum = log_lum + jnp.log10(jnp.where(t > 0.0, t, 1.0))
         log_lum = jnp.where(t > 0.0, log_lum, -jnp.inf)
-    return lines_band_lnu(log_lum, resp)
+    return lines_band_lnu(log_lum, resp, split.amp)

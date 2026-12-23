@@ -1,0 +1,161 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""A line amplitude of exactly zero keeps its slope in the band projection (#4255).
+
+The exact and ``WavePrecomp`` paths add emission lines analytically. At the edge of an
+amplitude's prior (``shock_frac = 0``, an ionizing escape or dust fraction of 1, a Lyman-alpha
+escape fraction of 0) every affected line is dark while the derivative of the band flux with
+respect to the amplitude is not: it must equal the one-sided finite difference.
+
+The two ionizing-loss fractions act through ``lyc_dust_escape_factor`` alone, in which the band
+flux is linear. Their reference is the finite difference times that helper's own ratio of
+derivative to one-sided difference at the edge, so the helper's clamp cancels and the test
+measures the line route only.
+"""
+
+import functools
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+pytestmark = pytest.mark.contract
+
+FILTERS = ["galex_fuv", "sdss_g", "sdss_r", "sdss_i"]
+
+# name -> (edge of the prior, one-sided step into it)
+EDGES = {
+    "shock_frac": (0.0, 1e-6),
+    "neb_fesc": (1.0, -1e-6),
+    "neb_fdust_frac": (1.0, -1e-6),
+    "neb_fesc_lya": (0.0, 1e-6),
+}
+
+
+@functools.cache
+def _model(name, dust, approx):
+    from tengri import (
+        DEFAULT,
+        FREE,
+        Fixed,
+        Observation,
+        Photometry,
+        SEDModel,
+        Uniform,
+        WavePrecomp,
+        load_ssp,
+    )
+
+    neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
+    extra = {}
+    if name == "shock_frac":
+        extra["shock"] = {"type": "mappings", "frac": FREE, "all_params": Fixed(DEFAULT)}
+    else:
+        neb[name.removeprefix("neb_")] = Uniform(0.0, 1.0)
+    if dust != "none":
+        law = {"type": dust, "law": "calzetti"}
+        if dust == "two_component":
+            law.update(other_params=Fixed(DEFAULT), tau_diff=0.3, tau_bc=0.5)
+        else:
+            law["tau_v"] = Fixed(0.3)
+        extra["dust_attenuation"] = law
+    return SEDModel.build(
+        ssp_data=load_ssp("fsps_prsc_miles_chabrier"),
+        observation=Observation(photometry=Photometry.from_names(FILTERS)),
+        sfh={
+            "type": "delayed",
+            "all_params": Fixed(DEFAULT),
+            "tau_gyr": 1.0,
+            "log_total_mass": 10.0,
+        },
+        neb=neb,
+        # z = 0.3 puts Lyman alpha inside GALEX FUV.
+        redshift=Fixed(0.3 if name == "neb_fesc_lya" else 0.1),
+        approx=WavePrecomp() if approx == "wave_precomp" else None,
+        **extra,
+    )
+
+
+def _flux(model, name):
+    return lambda x: model.predict_photometry({name: x}) * 1e27
+
+
+def _helper_derivative_ratio(name, x, step):
+    """Derivative over one-sided difference of the escape factor at the edge (else 1)."""
+    if name not in ("neb_fesc", "neb_fdust_frac"):
+        return 1.0
+    from tengri.components.nebular._recombination_coeffs import lyc_dust_escape_factor
+
+    def factor(f):
+        return lyc_dust_escape_factor(f, 0.0)
+
+    return float(jax.grad(factor)(x) / ((factor(x + step) - factor(x)) / step))
+
+
+@pytest.mark.gradient
+@pytest.mark.parametrize(
+    "name,dust,approx",
+    [
+        ("shock_frac", "none", "exact"),
+        ("shock_frac", "two_component", "exact"),
+        ("shock_frac", "single_component", "exact"),
+        ("shock_frac", "two_component", "wave_precomp"),
+        ("neb_fesc", "none", "exact"),
+        ("neb_fesc", "none", "wave_precomp"),
+        ("neb_fesc", "two_component", "exact"),
+        ("neb_fesc", "two_component", "wave_precomp"),
+        ("neb_fesc", "single_component", "exact"),
+        ("neb_fdust_frac", "none", "exact"),
+        ("neb_fdust_frac", "two_component", "wave_precomp"),
+        ("neb_fesc_lya", "none", "exact"),
+        ("neb_fesc_lya", "two_component", "exact"),
+        ("neb_fesc_lya", "none", "wave_precomp"),
+    ],
+)
+def test_gradient_at_a_dark_line_edge_matches_the_one_sided_difference(name, dust, approx):
+    """Forward and reverse derivatives at the edge follow the one-sided finite difference."""
+    edge, step = EDGES[name]
+    model = _model(name, dust, approx)
+    flux = _flux(model, name)
+    x = jnp.float64(edge)
+    want = np.asarray((flux(x + step) - flux(x)) / step)
+    assert np.max(np.abs(want)) > 0.0, "the probe does not move any band"
+    want = want * _helper_derivative_ratio(name, x, step)
+    got = np.asarray(jax.jacfwd(flux)(x))
+    np.testing.assert_allclose(got, want, rtol=1e-4, atol=1e-4 * np.max(np.abs(want)))
+    reverse = float(jax.grad(lambda v: jnp.sum(flux(v)))(x))
+    np.testing.assert_allclose(reverse, got.sum(), rtol=1e-10)
+
+
+@pytest.mark.gradient
+@pytest.mark.parametrize("dust", ["none", "two_component"])
+def test_float32_tangent_at_zero_shock_frac_matches_float64(dust):
+    """Pure float32 carries the same slope at frac = 0, without forming erg/s values."""
+    x = jnp.float64(0.0)
+    want = np.asarray(jax.jacfwd(_flux(_model("shock_frac", dust, "exact"), "shock_frac"))(x))
+    assert np.max(np.abs(want)) > 0.0, "the float64 reference does not move any band"
+    with jax.enable_x64(False):
+        _model.cache_clear()
+        model = _model("shock_frac", dust, "exact")
+        got = np.asarray(jax.jacfwd(_flux(model, "shock_frac"))(jnp.float32(0.0)))
+    _model.cache_clear()
+    np.testing.assert_allclose(got, want, rtol=5e-3, atol=5e-3 * np.max(np.abs(want)))
+
+
+@pytest.mark.gradient
+def test_apply_log10_scale_keeps_the_slope_of_an_all_zero_array():
+    """A zero array scaled by 10**s has value 0 and derivative 10**s."""
+    from tengri.utils.scale import apply_log10_scale
+
+    zeros = jnp.zeros(3)
+    out, tangent = jax.jvp(lambda a: apply_log10_scale(a, -55.0), (zeros,), (jnp.ones(3),))
+    np.testing.assert_array_equal(np.asarray(out), 0.0)
+    np.testing.assert_allclose(np.asarray(tangent), 1e-55, rtol=1e-12)
+    # A scale whose 10** overflows the dtype keeps the value and derivative finite.
+    with jax.enable_x64(False):
+        out, tangent = jax.jvp(
+            lambda a: apply_log10_scale(a, 43.0),
+            (jnp.zeros(3, jnp.float32),),
+            (jnp.ones(3, jnp.float32),),
+        )
+    assert np.all(np.isfinite(np.asarray(out))) and np.all(np.isfinite(np.asarray(tangent)))

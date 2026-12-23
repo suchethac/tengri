@@ -55,7 +55,11 @@ from tengri.components.template_threading import TemplateThreading
 from tengri.config.exceptions import BackendError
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
 from tengri.forward.energy_balance import log10_fdust_lyc_credit
-from tengri.observation.line_projection import lines_are_analytic, nebular_lines_band_rows
+from tengri.observation.line_projection import (
+    lines_are_analytic,
+    nebular_lines_band_rows,
+    split_amplitude,
+)
 from tengri.parameters.resolve import require_redshift
 from tengri.protocols.component import (
     DerivedKey,
@@ -953,10 +957,12 @@ class NebularSEDComponent(TemplateThreading):
             waves_r, lums_r, kinematics_r = rendered_lines
             lsun_r = getattr(self.backend, "lsun_erg", _LSUN_ERG)
             centers, sigma = rendered_line_centers_and_widths(waves_r, kinematics_r)
+            log_lums_r, amp_r = split_amplitude(lums_r, float(np.log10(lsun_r)))
             band_overrides = {
                 "line_band_waves": centers,
                 "line_sigma_kms": sigma,
-                "log_line_band_lums": log10_magnitude(lums_r) + float(np.log10(lsun_r)),
+                "log_line_band_lums": log_lums_r,
+                "line_band_amp": amp_r,
                 "sed_nebular_intrinsic": nebular_sed,
             }
             rendered = (
@@ -965,8 +971,11 @@ class NebularSEDComponent(TemplateThreading):
                 else render_nebular_lines(waves_r, lums_r, call["ssp_wave"], kinematics_r)
             )
             live = nebular_sed > 0
-            band_overrides["line_band_frac"] = jnp.where(
-                live, rendered * lsun_r / jnp.where(live, nebular_sed, 1.0), 0.0
+            # Where the SED is 0 (no line light) the deposit is the rendered light itself,
+            # 0 with a nonzero slope; elsewhere it is the SED times its line share.
+            frac = jnp.where(live, rendered * lsun_r / jnp.where(live, nebular_sed, 1.0), 0.0)
+            band_overrides["line_band_deposit"] = jnp.where(
+                live, nebular_sed * frac, rendered * lsun_r
             )
             state = state.with_(derived=state.derived.with_(**band_overrides))
 

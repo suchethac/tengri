@@ -742,6 +742,8 @@ def apply_log10_scale(arr, log10_scale):
     -----
     JIT/grad/vmap-safe. Factors ``arr`` by its peak so the exponentiated scale
     is applied to an O(1) array; the peak's decades are folded into the exponent.
+    An all-zero ``arr`` has no peak to fold in: the value is 0 and the derivative
+    with respect to ``arr`` is still ``10**log10_scale``, applied in two halves.
 
     The peak is held under ``stop_gradient`` (#1415). It is a pure factorization
     constant; ``(arr/p) * 10**(s + log10 p)`` equals ``arr * 10**s`` for *any*
@@ -786,14 +788,14 @@ def apply_log10_scale(arr, log10_scale):
     peak = jax.lax.stop_gradient(jnp.max(jnp.abs(arr), initial=0.0))
     usable = peak > 0
     safe_peak = jnp.where(usable, peak, jnp.ones_like(peak))
-    # With no peak to fold in, the exponent would collapse to the raw
-    # ``log10_scale``. That is fine in float64, but a dust-luminosity scale
-    # (~43 dex) overflows float32, and ``0 * inf`` is NaN: so an all-zero
-    # array would scale to NaN rather than to zero (#1206). Zeroing the
-    # exponent keeps the identity ``0 * 10**s == 0`` at every scale, and costs
-    # nothing when there is a peak.
-    net = jnp.where(usable, log10_scale + jnp.log10(safe_peak), jnp.zeros_like(peak))
-    return (arr / safe_peak) * pow10(net)
+    # With no peak to fold in (an all-zero arr) the value is 0 at any scale, but
+    # the derivative is still 10**log10_scale (an emission amplitude of exactly
+    # zero, #4255). Apply that scale in two halves, so a dimming past the float32
+    # range keeps a forward-mode tangent; a scale whose 10** overflows (a
+    # ~43 dex luminosity in float32) drops to 0, since 0 * inf is NaN (#1206).
+    half = 0.5 * jnp.where(jnp.isfinite(pow10(log10_scale)), log10_scale, 0.0)
+    net = jnp.where(usable, log10_scale + jnp.log10(safe_peak), half)
+    return (arr / safe_peak) * pow10(net) * pow10(jnp.where(usable, 0.0, half))
 
 
 #: Default cotangent boost for :func:`loss_scaled_grad` [dimensionless].

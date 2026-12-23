@@ -603,12 +603,14 @@ class DerivedState:
     line_band_waves: jnp.ndarray | None = None
     #: Velocity dispersion of each rendered line, shape (n_lines,) [km/s].
     line_sigma_kms: jnp.ndarray | None = None
-    #: Intrinsic log10 luminosities of the rendered lines, shape (n_lines,) [dex, erg/s]: the
-    #: lines of ``line_band_waves`` as the SED renders them (the catalog can hold others).
+    #: Intrinsic luminosities of the rendered lines, shape (n_lines,): ``line_band_amp *
+    #: 10**log_line_band_lums`` [erg/s] (``observation.line_projection.split_amplitude``;
+    #: a dark line has a finite ``log_line_band_lums`` and ``line_band_amp`` 0).
     log_line_band_lums: jnp.ndarray | None = None
-    #: Share of ``sed_nebular`` the rendered lines hold, node by node, shape (n_wave,): the
-    #: attenuated deposit is ``sed_nebular * line_band_frac`` (a per-age axis in build mode).
-    line_band_frac: jnp.ndarray | None = None
+    line_band_amp: jnp.ndarray | None = None
+    #: The rendered line light on the rest grid, shape (n_wave,) [erg/s/Hz] (a per-age axis
+    #: in build mode): the attenuated deposit is this times the node's screen transmission.
+    line_band_deposit: jnp.ndarray | None = None
     #: Profile-averaged IGM transmission at each of ``line_band_waves``, shape (n_lines,)
     #: [dimensionless]: a line on the Lyman-alpha edge of the mean-IGM curve sits at a step,
     #: so the node-grid curve cannot give its factor. The shock lines have their own key.
@@ -630,12 +632,18 @@ class DerivedState:
     #: ``sed_nebular`` as the nebular component published it, before any screen: the
     #: denominator of the transmission the exact band projection reads at each line (#4255).
     sed_nebular_intrinsic: jnp.ndarray | None = None
-    #: Rendered centers [Angstrom], widths [km/s] and intrinsic log10 luminosities [dex, erg/s]
-    #: of every MAPPINGS V shock line, shape (n_shock_lines,): the shock counterpart of
-    #: ``line_band_waves`` / ``line_sigma_kms`` / ``log_line_band_lums``.
+    #: Rendered centers [Angstrom], widths [km/s] and intrinsic luminosities of every
+    #: MAPPINGS V shock line, shape (n_shock_lines,): the shock counterpart of
+    #: ``line_band_waves`` / ``line_sigma_kms`` / ``log_line_band_lums`` / ``line_band_amp``.
     shock_line_band_waves: jnp.ndarray | None = None
     shock_line_sigma_kms: jnp.ndarray | None = None
     log_shock_line_lums_all: jnp.ndarray | None = None
+    shock_line_band_amp: jnp.ndarray | None = None
+    #: Transmission of the dust screen over the nebular and the shock light, shape (n_wave,)
+    #: [dimensionless]: read where the unattenuated light is 0, so a dark line keeps its
+    #: attenuated slope (#4255).
+    sed_nebular_screen: jnp.ndarray | None = None
+    sed_shock_screen: jnp.ndarray | None = None
     #: ``sed_shock`` after the dust screen, published by the dust component that ran; absent
     #: when no dust screens the shock (then ``sed_shock`` is the observed light).
     sed_shock_attenuated: jnp.ndarray | None = None

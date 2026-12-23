@@ -2007,24 +2007,20 @@ class Observation:
                 sed_rest_cont = sed_rest
                 for part in splits:
                     sed_rest_cont = sed_rest_cont - part.nodes
+                phot = self.photometry
+                fw_pad, ft_pad, convention = phot._fw_padded, phot._ft_padded, phot.convention
                 phot_rest = compute_flux_density_batch(
                     sed_rest_cont,
                     wave_rest,
-                    self.photometry._fw_padded,
-                    self.photometry._ft_padded,
+                    fw_pad,
+                    ft_pad,
                     jnp.asarray(0.0),
                     jnp.asarray(dl_rest),
-                    convention=self.photometry.convention,
+                    convention=convention,
                 )
                 for part in splits:
                     phot_rest = phot_rest + _lnu_to_fnu(
-                        line_band_lnu(
-                            part,
-                            self.photometry._fw_padded,
-                            self.photometry._ft_padded,
-                            jnp.asarray(0.0),
-                            self.photometry.convention,
-                        ),
+                        line_band_lnu(part, fw_pad, ft_pad, jnp.asarray(0.0), convention),
                         jnp.asarray(dl_rest),
                         jnp.asarray(0.0),
                     )

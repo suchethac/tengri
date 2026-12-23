@@ -810,11 +810,13 @@ class DustAttenuationSEDComponent(TemplateThreading):
         _sed_shock_unatt = state.derived.get("sed_shock")
         if _sed_shock_unatt is not None:
             derived_overrides["sed_shock_attenuated"] = jnp.asarray(_sed_shock_unatt) * attenuation
+            derived_overrides["sed_shock_screen"] = attenuation
         _sed_neb_unatt = state.derived.get("sed_nebular")
         if _sed_neb_unatt is not None:
             # Republished reddened, as two-component dust does, so the spectrum split gives the
             # attenuated lines to the instrument-only kernel (#3438).
             derived_overrides["sed_nebular"] = jnp.asarray(_sed_neb_unatt) * attenuation
+            derived_overrides["sed_nebular_screen"] = attenuation
 
         # Discrete emission-line catalog, reddened with this component's single
         # screen (#1867, #2223). The two-component component does the same in
@@ -909,7 +911,11 @@ class DustAttenuationSEDComponent(TemplateThreading):
                 lyc_gate = state.derived.get("lyc_transmission") is not None
                 # The rendered lines enter as lines, not as node spikes (#4255).
                 neb_lines = nebular_line_split(
-                    state.derived, sed_neb_reddened, state.wave, intrinsic=_sed_neb
+                    state.derived,
+                    sed_neb_reddened,
+                    state.wave,
+                    intrinsic=_sed_neb,
+                    screen=attenuation,
                 )
                 derived_overrides["nebular_phot_lnu_attenuated_precomp"] = (
                     project_additive_onto_photometry(

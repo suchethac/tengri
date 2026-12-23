@@ -475,18 +475,19 @@ def _line_pieces(derived, sed_neb, valid, neg) -> dict:
     """The rendered lines of one node: their deposit on the grid and their luminosities (#4255).
 
     The sub-band channels read each line through its Gaussian profile, so the SED's line deposit
-    (``sed_nebular`` times the share the rendered lines hold) comes off the node SED and the
+    (``line_band_deposit``) comes off the node SED and the
     lines enter analytically. Empty when the nebular component published no line pieces.
     """
-    keys = ("line_band_waves", "line_sigma_kms", "log_line_band_lums", "line_band_frac")
-    waves, sigma, log_lums, frac = (derived.get(k) for k in keys)
-    if any(v is None for v in (waves, sigma, log_lums, frac)):
+    keys = ("line_band_waves", "line_sigma_kms", "log_line_band_lums", "line_band_deposit")
+    waves, sigma, log_lums, deposit = (derived.get(k) for k in keys)
+    amp = derived.get("line_band_amp")
+    if any(v is None for v in (waves, sigma, log_lums, deposit, amp)):
         return {}
     n_age = sed_neb.shape[0]
     log_lums = jnp.broadcast_to(jnp.asarray(log_lums), (n_age, jnp.shape(waves)[0]))
     return {
-        "dep_pp": _per_photon(sed_neb * jnp.asarray(frac), valid, neg),
-        "lum_pp": jnp.where(valid[:, None], pow10(log_lums + neg[:, None]), 0.0),
+        "dep_pp": _per_photon(jnp.broadcast_to(deposit, sed_neb.shape), valid, neg),
+        "lum_pp": jnp.where(valid[:, None], amp * pow10(log_lums + neg[:, None]), 0.0),
         "line_waves": jnp.asarray(waves),
         "line_sigma_kms": jnp.asarray(sigma),
     }

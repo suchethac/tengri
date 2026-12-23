@@ -424,9 +424,11 @@ class WG00AttenuationSEDComponent(TemplateThreading):
         _sed_neb = state.derived.get("sed_nebular")
         if _sed_neb is not None:
             derived_overrides["sed_nebular"] = jnp.asarray(_sed_neb) * attenuation
+            derived_overrides["sed_nebular_screen"] = attenuation
         _sed_shock = state.derived.get("sed_shock")
         if _sed_shock is not None:
             derived_overrides["sed_shock_attenuated"] = jnp.asarray(_sed_shock) * attenuation
+            derived_overrides["sed_shock_screen"] = attenuation
         # Attenuate line catalog if present in state (#2541).
         _line_waves = state.derived.get("line_waves")
         _log_line_lums = state.derived.get("log_line_lums")
