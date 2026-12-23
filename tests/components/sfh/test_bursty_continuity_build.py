@@ -49,9 +49,14 @@ def bursty(synthetic_ssp_wide):
     return _build(synthetic_ssp_wide, "bursty_continuity")
 
 
-@pytest.mark.parametrize("name", ["sfh_burstcont_ratio_0", "sfh_burstcont_ratio_5"])
-def test_built_prior_is_the_published_student_t(bursty, name):
-    prior = bursty.spec._distributions[name]
+def test_there_are_six_ratios(bursty):
+    names = [n for n in bursty.spec.free_params if n.startswith("sfh_burstcont_ratio_")]
+    assert sorted(names) == [f"sfh_burstcont_ratio_{i}" for i in range(len(_RATIOS))]
+
+
+@pytest.mark.parametrize("i", range(len(_RATIOS)))
+def test_built_prior_is_the_published_student_t(bursty, i):
+    prior = bursty.spec._distributions[f"sfh_burstcont_ratio_{i}"]
     assert isinstance(prior, StudentT)
     x = np.array([-1.5, -0.3, 0.0, 0.4, 2.0])
     np.testing.assert_allclose(

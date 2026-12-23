@@ -45,7 +45,7 @@ def test_z0_returns_l_nu_at_10pc(fiducial_sed):
     f_nu = shift_to_obs_frame(wave_rest, L_nu, wave_rest, jnp.asarray(0.0), PLANCK18)
     d_10pc_cm = 3.0856775814913673e24 * 1e-5
     expected = L_nu / (4.0 * jnp.pi * d_10pc_cm**2)
-    assert jnp.allclose(f_nu, expected, rtol=1e-6)
+    assert jnp.allclose(f_nu, expected, rtol=1e-6, atol=0.0)
 
 
 def test_calc_obs_mag_parity(fiducial_sed):
