@@ -536,7 +536,7 @@
 - GRAHSP publishes `L_agn_bol`, `L_agn_torus` and `L_agn_absorbed` from the fixed budget grid instead of a trapezoid over the caller's wavelength array. On a 60-point against a 6000-point caller grid the BBB value had moved by 14 % (#2745).
 - The SKIRTOR torus is renormalized with the log-log integral of the template interpolant rather than a trapezoid over the native nodes, so the resampled torus carries its full normalized power at every inclination (0.37-0.59 % was lost before; the loss depended on inclination) (#2319).
 
-- The inference docstrings and the `[inference]` config comment state the real defaults: `Fitter.run`, `fit_batch`, `ForwardModel.fit` and `SEDModel.fit` default to `mcmc_nuts_fast`, not `vi`, and the `method` key in `defaults.toml` is the default of the module-level `fit_model` only (`"auto"`, which dispatches on dimension). Documentation pages that named geoVI as the default now say so only where it is the method being described (#2340).
+- The inference docstrings and the `[inference]` config comment state the real defaults: `Fitter.run`, `fit_batch`, `ForwardModel.fit` and `SEDModel.fit` default to `mcmc_nuts` (the interim name `mcmc_nuts_fast` is retired), not `vi`, and the `method` key in `defaults.toml` is the default of the module-level `fit_model` only (`"auto"`, which dispatches on dimension). Documentation pages that named geoVI as the default now say so only where it is the method being described (#2340).
 
 - The Cue nebular emulator is described as trained on Cloudy 22.00 in the anatomy and menu notebooks and the ProSpect-R reproduction, where they said Cloudy 17.03 / 17.
 
@@ -2423,19 +2423,17 @@
   now profile the mass under `profile_mass="auto"` where they previously always sampled
   it.
 
-- **The default inference method is `mcmc_nuts_fast`** (was `vi`): four NUTS
-  chains, 150 warmup steps, no separate burn-in, 300 draws, target acceptance
-  0.8, on the mass-profiled posterior with the dense metric and, when the CPU
-  is exposed as devices (`TENGRI_HOST_DEVICES`), pmapped chains. Measured at
-  9.5-17.2 s per galaxy on eight logical cores across twelve `ctl-dpl` /
-  `ctl-jwst` seeds with min ESS >= 100 on eleven
-  (`bench/reports/2026-09-11_profile_mass_20s.md`). `forward.fit(data)`,
+- **The default inference method is `mcmc_nuts`** (was `vi`): four NUTS
+  chains, 500 warmup steps, no separate burn-in, 1000 draws, target acceptance
+  0.9, on the mass-profiled posterior and, when the CPU is exposed as devices
+  (`TENGRI_HOST_DEVICES`), with pmapped chains. `forward.fit(data)`,
   `Fitter.run()` and `fit_batch` all share it; `fit_batch` runs it one galaxy
   at a time (the vmapped shared-adaptation engine is measured to freeze
-  lanes). `method="vi"` is unchanged and still selectable. The new method is
-  canonical (`mcmc_nuts_fast`), primary tier, and every setting is
-  overridable; its draw budget lives in `defaults.toml`
-  `[inference.mcmc_nuts_fast]`.
+  lanes). `method="vi"` is unchanged and still selectable. An interim name,
+  `mcmc_nuts_fast` (150 warmup, 300 draws, target 0.8), was never released and
+  is retired; the settings and the convergence caveats are in the #3871 entry
+  under Changed. Its draw budget lives in `defaults.toml`
+  `[inference.mcmc_nuts]`.
 
 - **NUTS/HMC/dynamic-HMC `dense_mass_matrix=None` auto-policy is dense at
   D <= 12, not D < 8** (behavioral change, #319 revision). The D < 8 cliff

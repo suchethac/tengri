@@ -1222,6 +1222,39 @@ def _emits_enough_to_weight_by(l_per_bin: jnp.ndarray, l_total: jnp.ndarray) -> 
     return l_total > _WEIGHT_SUM_REL_FLOOR * scale
 
 
+def weighted_mean_or_nan(values: jnp.ndarray, weights: jnp.ndarray) -> jnp.ndarray:
+    r"""Weighted mean ``sum(values * weights) / sum(weights)``, NaN when degenerate.
+
+    Parameters
+    ----------
+    values : array_like, shape (n_bin,)
+        Quantity to average, in any units.
+    weights : array_like, shape (n_bin,)
+        Non-negative weights in one common unit; only ratios matter.
+
+    Returns
+    -------
+    ndarray, shape ()
+        :math:`\frac{\sum_i values_i \, weights_i}{\sum_i weights_i}` when there
+        is enough weight to average by, NaN otherwise. With no weight the
+        quantity is undefined, and a clamped denominator would return a
+        plausible-but-finite 0.0 that reads as a real measurement (#1404).
+
+    Notes
+    -----
+    **JIT-compatible**: yes. The emptiness test is
+    :func:`_emits_enough_to_weight_by`, which is scale-free, so rescaling the
+    weights cannot flip the branch. The denominator is selected before the
+    divide: ``jnp.where(live, total, 1.0)`` keeps the discarded branch's VJP
+    finite instead of dividing by a squared 1e-30 floor (#1860), so
+    ``jax.grad`` stays finite even on the all-zero branch.
+    """
+    total = jnp.sum(weights)
+    live = _emits_enough_to_weight_by(weights, total)
+    safe_total = jnp.where(live, total, 1.0)
+    return jnp.where(live, jnp.sum(values * weights) / safe_total, jnp.nan)
+
+
 def _per_bin_luminosity_relative(
     weights: jnp.ndarray, ssp_flux_at_z: jnp.ndarray, wave: jnp.ndarray
 ) -> jnp.ndarray:

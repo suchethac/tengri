@@ -88,6 +88,11 @@ from tengri.components.agn._phys import (
     wavelength_to_nu as _wavelength_to_nu,
 )
 from tengri.components.agn._template_grid import scale_to_torus_power_native
+from tengri.utils.blackbody import (
+    _T_MIN as _BB_T_MIN,
+    _X_MAX as _BB_X_MAX,
+    _X_MIN as _BB_X_MIN,
+)
 from tengri.utils.grid_interp import library_lookup, loglog_integral, resample_template
 from tengri.utils.host_array import device_table, host_array
 from tengri.utils.physics_constants import (
@@ -351,6 +356,38 @@ def _log10_eddington_luminosity(log_mbh: float) -> float:
     combinations; the linear :math:`L_{\rm Edd}` is never materialized.
     """
     return _LOG10_L_EDD_1MSUN + log_mbh
+
+
+def derived_log_eddington_ratio(agn_log_lbol: float, agn_log_mbh: float) -> float:
+    r"""Eddington ratio the disc derives, :math:`\log_{10}(L_{\rm bol}/L_{\rm Edd})`.
+
+    The one definition every consumer of the model's Eddington ratio reads: the
+    ``kubota_done`` and ``multicolor`` discs (inside their own shape) and the
+    Synthesizer NLR/BLR line grids (through ``compose_l_nu``). Unclipped; each
+    consumer clips to its own axis.
+
+    .. math::
+
+        \log_{10}\lambda_{\rm Edd} = \log_{10}L_{\rm bol}
+        - \log_{10}L_{\rm Edd}(M_{\rm BH}),
+
+    Parameters
+    ----------
+    agn_log_lbol : float
+        Bolometric luminosity [log10(L_sun)].
+    agn_log_mbh : float
+        Black hole mass [log10(M_sun)].
+
+    Returns
+    -------
+    float
+        :math:`\log_{10}\lambda_{\rm Edd}` [dimensionless].
+
+    Notes
+    -----
+    **JIT/grad/vmap-safe**: yes; log-space arithmetic only (#2210).
+    """
+    return agn_log_lbol + _LOG10_LSUN_ERG - _log10_eddington_luminosity(agn_log_mbh)
 
 
 def _gravitational_radius(log_mbh: float) -> float:
@@ -983,15 +1020,34 @@ def multicolor_disc(
     d_log_r = log_r_grid[1] - log_r_grid[0]
     dr = r_grid * jnp.log(10.0) * d_log_r  # [cm]
 
-    # B_nu at each (radius, wavelength): shape (n_radii, n_wave)
-    # Use vmap over radii
-    def _ring_lnu(r_cm, t_ring, dr_ring):
-        """Compute Planck luminosity per unit frequency for disc annulus."""
-        b_nu = _planck_lnu(nu, t_ring)
-        return b_nu * _ring_area(r_cm, dr_ring, agn_cos_inc)
-
-    ring_contributions = jax.vmap(_ring_lnu)(r_grid, t_profile, dr)  # (n_radii, n_wave)
-    l_nu_wien = jnp.sum(ring_contributions, axis=0)  # (n_wave,) [erg s^-1 Hz^-1]
+    # Ring sum of B_nu(T_i) * area_i with the slowest exponential factored out, for both dtypes
+    # (#4162). Summed directly, exp(-h nu / kT) flushes the Wien tail to zero in float32. With
+    # x0 = min_i x_i, the sum over exp(-(x_i - x0)) is O(1) and exp(-x0) is applied in two halves,
+    # each next to a large factor, so the tail survives to the dtype's smallest normal. A log-space
+    # sum reaches as far but carries log(2h/c^2) ~ -108, which costs float64 ~1e-14 relative.
+    # Same clamps and (h/k) nu / T grouping as ``tengri.utils.blackbody.planck_bnu_nu``.
+    x = jnp.clip(
+        (_H_PLANCK / _K_BOLTZ) * nu[None, :] / jnp.maximum(t_profile, _BB_T_MIN)[:, None],
+        _BB_X_MIN,
+        _BB_X_MAX,
+    )  # (n_radii, n_wave)
+    # stop_gradient: factorization constant, it cancels between the sum and the two halves.
+    _x0 = jax.lax.stop_gradient(jnp.min(x, axis=0))
+    _half = jnp.exp(-0.5 * _x0)
+    # Ratios to the hottest ring; dividing by its ~1e31 cm^2 area flushes float32 cotangents.
+    _i_ref = jnp.argmax(t_profile)
+    _r_ref, _dr_ref = jax.lax.stop_gradient((r_grid[_i_ref], dr[_i_ref]))
+    _area_ref = _ring_area(_r_ref, _dr_ref, 1.0)  # [cm^2]
+    _area_rel = _ring_area_relative(r_grid, dr, 1.0, _r_ref, _dr_ref)
+    _ring_sum = jnp.sum(
+        _area_rel[:, None] * (jnp.exp(_x0 - x) / -jnp.expm1(-x)), axis=0
+    )  # (n_wave,) [dimensionless]
+    _two_h_nu3_c2 = 2.0 * _H_PLANCK * nu * (nu / _C_LIGHT) ** 2
+    _l_face_on = (_two_h_nu3_c2 * _ring_sum * _half) * (_area_ref * _half)
+    # Positive by construction: keep the smallest normal where the product still underflows.
+    _l_face_on = jnp.maximum(_l_face_on, float(jnp.finfo(_l_face_on.dtype).tiny))
+    # The cosine multiplies outside, so an edge-on disc (cos_inc = 0) keeps a finite gradient.
+    l_nu_wien = _l_face_on * agn_cos_inc  # (n_wave,) [erg s^-1 Hz^-1]
 
     # Bolometric content of the Wien disc, closed form: each ring radiates
     # int B_nu dnu * area = (sigma_Planck T^4 / pi) * area. Folded in L_sun so the ~1e44 erg/s
@@ -1111,7 +1167,12 @@ def multicolor_disc(
         # ``(l/p) * s`` back into ``l * (s/p)``, which reinstates the ~1e64
         # inner product this factorization exists to avoid (the same reason the
         # stellar component's barriers are load-bearing, #1436).
-        return jax.lax.optimization_barrier(_l_hat) * _scale_hat * agn_lum_ratio
+        _out = jax.lax.optimization_barrier(_l_hat) * _scale_hat * agn_lum_ratio
+        # The tail the ring sum kept positive can still flush in the peak and L1 normalization
+        # and the scale above (the array is at the reference luminosity, ~1e-18 at its largest
+        # tail nodes): keep the dtype's smallest normal where the formula is positive (#4162).
+        _positive = (_l_face_on > 0.0) & (agn_cos_inc > 0.0) & (agn_lum_ratio > 0.0)
+        return jnp.where((_out == 0.0) & _positive, float(jnp.finfo(_out.dtype).tiny), _out)
 
     # Unit-ratio normalization, then the ratio multiplies linearly (same design as kubota_done).
     l_bol_unit = 10.0**agn_log_lbol * _LSUN_ERG
@@ -1661,7 +1722,7 @@ def kubota_done_unemitted_fraction(
     .. [1] A. Kubota and C. Done, MNRAS, 480, 1247 (2018), arXiv:1804.00171.
     """
     l_edd_ratio = jnp.clip(
-        _pow10(agn_log_lbol + _LOG10_LSUN_ERG - _log10_eddington_luminosity(agn_log_mbh)),
+        _pow10(derived_log_eddington_ratio(agn_log_lbol, agn_log_mbh)),
         1e-10,
         1.0,
     )
