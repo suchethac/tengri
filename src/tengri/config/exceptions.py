@@ -69,7 +69,7 @@ class UnknownParameterError(ParameterError):
     """Unknown parameter name passed to a ``predict_*`` method.
 
     Raised by :meth:`SEDModel.predict_photometry`, ``predict_spectrum``,
-    ``predict_rest_sed``, ``predict_emission_lines``, etc., when the user
+    ``predict_rest_sed``, etc., when the user
     passes an override key that doesn't match any free or fixed parameter
     of the assembled model (typo, deleted param, or param from a component
     the spec doesn't use).

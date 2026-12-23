@@ -322,6 +322,31 @@ _PRECOMPUTE_METHOD_REASON = (
     "built at build time: pass `approx=SpectrumPrecomp()` to `SEDModel.build`"
 )
 
+#: SEDModel methods removed in #3547 with no deprecated alias shipped. Any
+#: attribute call to one (``model.predict_derived(...)``) is dead code; the
+#: replacement is the canonical ``model.predict(...)`` surface, or the private
+#: route kept for tests.
+_REMOVED_SED_MODEL_METHODS = {
+    "predict_hbeta": (
+        "`SEDModel.predict_hbeta` was removed (#3547) -- use `model.predict(params).lines.hbeta`"
+    ),
+    "predict_derived": (
+        "`SEDModel.predict_derived` was removed (#3547) -- use `model.predict(params).properties`"
+    ),
+    "predict_emission_lines": (
+        "`SEDModel.predict_emission_lines` was removed (#3547) -- "
+        "use `model.predict(params).lines`"
+    ),
+    "predict_photometry_components": (
+        "`SEDModel.predict_photometry_components` was removed (#3547) -- "
+        "use `SEDModel.predict_photometry(params)`"
+    ),
+    "predict_spectrum_components": (
+        "`SEDModel.predict_spectrum_components` was removed (#3547) -- "
+        "use `SEDModel.predict_spectrum(params, wave_obs=...)`"
+    ),
+}
+
 #: The Gyr timing prior is a Fixed-only alias since #2748; the wording mirrors
 #: ``check_free_gyr_alias`` in src/tengri/parameters/timing.py.
 #: Spellings of the Gyr timing prior: the flat name, and the ``sfh`` group short name.
@@ -408,6 +433,9 @@ def _scan_removed_names(tree: ast.AST):
                 and not (isinstance(fn.value, ast.Name) and fn.value.id in module_names)
             ):
                 yield node.lineno, _PRECOMPUTE_METHOD_REASON
+            # #3547 -- the SEDModel component prediction methods are gone.
+            if isinstance(fn, ast.Attribute) and fn.attr in _REMOVED_SED_MODEL_METHODS:
+                yield node.lineno, _REMOVED_SED_MODEL_METHODS[fn.attr]
             for kw in node.keywords:
                 # The Gyr spelling as a keyword of any call (Parameters, build, dict).
                 if kw.arg in _GYR_PRIOR_KEYS and _is_free_gyr_prior(kw.value):
