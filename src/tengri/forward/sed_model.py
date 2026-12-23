@@ -8045,6 +8045,7 @@ class SEDModel(_ModelRuntime):
             tail = (*tail, ("dust_ir_md_over_mh", self._dust_ir_md_over_mh))
         if getattr(self, "_uses_molecular", False):
             tail = (*tail, ("uses_molecular", True))
+        tail = (*tail, ("param_map", self._signature_param_map()))
         signature = derive_key(
             self,
             SIGNATURE_POLICY,
@@ -8053,6 +8054,20 @@ class SEDModel(_ModelRuntime):
         )
         self._signature_memo = signature
         return signature
+
+    def _signature_param_map(self) -> tuple:
+        """Sorted ``_param_map`` entries that key the model.
+
+        The map holds an identity entry for every registered parameter, including those of
+        components the model does not contain (#4244). An identity entry converts nothing, so it
+        is left out when the spec does not have the parameter. Every other entry is kept.
+        """
+        in_spec = set(self.spec.all_params)
+        return tuple(
+            (name, entry)
+            for name, entry in sorted(self._param_map.items())
+            if name in in_spec or entry != (name, 1.0, 0.0)
+        )
 
     def _dust_emission_reads_md_over_mh(self) -> bool:
         """Whether the dust-emission component reads the dust-to-H ratio (THEMIS)."""
