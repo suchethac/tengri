@@ -287,6 +287,10 @@ jobs:
       # Broad `except` in src/tengri that falls through without keeping the exception.
       # Shrink-only baseline (tools/src_silent_fallback_baseline.txt); stdlib-only.
       - run: python tools/check_src_silent_fallback.py
+      # Precision branches in src/tengri that read a dtype or the x64 flag and take a
+      # different path in float32 than in float64. Shrink-only baseline
+      # (tools/dtype_branches_baseline.txt); stdlib-only.
+      - run: python tools/check_dtype_branches.py
       # A test gated on a data file that is neither tracked in git nor named by a workflow
       # download skips on every runner and never says so. Shrink-only baseline
       # (tools/untracked_data_gates_baseline.txt); stdlib-only.

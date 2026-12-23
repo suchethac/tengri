@@ -4339,6 +4339,11 @@ class Fitter:
             # SMOOTH model -- chi2/N 0.34 read back as 9.00 (#1271).
             params["psd_xi"] = params_unbounded["psd_xi"]
             params["sfh_field_xi"] = params_unbounded["psd_xi"]
+        from tengri.components.stellar.sfh._latent_declining_exp import (
+            with_physical_declining_exp,
+        )
+
+        params = with_physical_declining_exp(params, self.spec)
         return params
 
     # ── AOT pre-warm and adaptation persistence ──────────────────────
@@ -4676,14 +4681,17 @@ class Fitter:
 
             - ``"auto"``: NUTS (D≤20) or geoVI (D>20) based on dimensionality
 
-        init_from : Posterior, optional
-            Previous inference result to use as warm-start initialization.
-            The posterior mean is extracted and converted to unbounded space.
-            Useful for refining results across different methods. Default ``None``.
+        init_from : Posterior or dict, optional
+            Starting point: a previous result (its ``params`` are used) or a dict
+            of parameter values. Every method checks it the same way: an unknown
+            name, no free parameter at all, or a free value that is not finite or
+            lies outside its prior raises ``ParameterError``. Free parameters left
+            out start at the prior center, with a warning. Default ``None``.
 
         key : PRNGKey, optional
             JAX random key. Default ``PRNGKey(42)`` for reproducibility.
-            Ignored for deterministic methods (``"map"``, ``"laplace"``).
+            Point estimates use it too: ``"map"`` draws its random starting
+            points from it, including every restart when ``n_restarts > 1``.
 
         allow_unvalidated : bool, optional
             Run a backend registered at ``tier="broken"``, one that reports
@@ -4813,8 +4821,8 @@ class Fitter:
            Setting Path Lengths in Hamiltonian Monte Carlo," JMLR, 15, 1593 (2014).
            https://arxiv.org/abs/1111.4246
 
-        .. [2] P. Behroozi, "The Ray Tracing Sampler," arXiv:2504.20029 (2025).
-           https://arxiv.org/abs/2504.20029
+        .. [2] P. Behroozi, "The Ray Tracing Sampler," arXiv:2510.25824 (2025).
+           https://arxiv.org/abs/2510.25824
 
         .. [3] L. Zhang et al., "Pathfinder: Parallel quasi-Newton variational
            inference," JMLR, 23, 306 (2022).

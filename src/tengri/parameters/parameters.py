@@ -1133,7 +1133,8 @@ class Parameters:
         # in years; 1e8 restores the former 100 Myr cut.
         from tengri.components.nebular.ionizing_spectrum import validate_lyc_max_age_yr
 
-        self.cue_lyc_max_age_yr = validate_lyc_max_age_yr(kwargs.pop("cue_lyc_max_age_yr", "all"))
+        # Set only on Cue specs (below, with nebular_mode), so non-Cue keys stay unchanged (#3667).
+        cue_lyc_max_age_yr = validate_lyc_max_age_yr(kwargs.pop("cue_lyc_max_age_yr", "all"))
         from tengri.components.nebular.ionizing_spectrum import (
             IONIZING_COMBINE_DEFAULT,
             validate_ionizing_combine,
@@ -1148,7 +1149,7 @@ class Parameters:
             validate_balmer_series_n_max,
         )
 
-        self.cue_balmer_series_n_max = validate_balmer_series_n_max(
+        cue_balmer_series_n_max = validate_balmer_series_n_max(
             kwargs.pop("cue_balmer_series_n_max", BALMER_SERIES_N_MAX_DEFAULT)
         )
         # Opt-in publish of the Cue line share (``nebular_line_frac``), read by
@@ -1220,6 +1221,8 @@ class Parameters:
         if nebular_cue:
             self.nebular_mode = "cue"
             self.cue_ionizing_combine = cue_ionizing_combine
+            self.cue_lyc_max_age_yr = cue_lyc_max_age_yr
+            self.cue_balmer_series_n_max = cue_balmer_series_n_max
             if self.cue_weights_path is None:
                 from tengri.components.nebular import _DEFAULT_CUE_WEIGHTS_PATH
 

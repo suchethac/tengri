@@ -62,7 +62,7 @@ def build(sfh_type):
         "type": sfh_type,
         "all_params": Fixed(DEFAULT),
         "tau_gyr": Uniform(0.5, 13.0),
-        "age_gyr": Uniform(1.0, AGE),
+        "age_frac": Uniform(1.0 / AGE, 1.0),
         "log_total_mass": Uniform(8.0, 12.5),
         "met_logzsol": configs.met_prior_for(ssp),
     }
@@ -95,9 +95,7 @@ for sfh_type in ("dpl", "delayed"):
         p = {
             k: float(np.asarray(v)) for k, v in model.spec.sample(jax.random.PRNGKey(seed)).items()
         }
-        p[pre + "age_gyr"] = min(
-            p[pre + "age_gyr"], 0.35 * AGE
-        )  # young: turnover clearly escapable
+        p[pre + "age_frac"] = min(p[pre + "age_frac"], 0.35)  # young: turnover clearly escapable
         out = []
         for lo, hi in ((0.5, 3.0), (7.0, 13.0)):
             a = dict(p)

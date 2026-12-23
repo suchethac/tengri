@@ -1687,6 +1687,7 @@ def parse_groups(**kwargs) -> Parameters:
     # ── Construct final Parameters ────────────────────────────────────
 
     timing_dropped = _settle_timing_pairs_for_build(resolved_kwargs, provenance)
+    timing_dropped = _settle_declining_exp_latent(resolved_kwargs, provenance, timing_dropped)
     _validate_sfh_quench_ordering(
         (kwargs.get("sfh") or {}).get("type") if isinstance(kwargs.get("sfh"), dict) else None,
         resolved_kwargs,
@@ -2079,6 +2080,7 @@ def _refuse_explicit_grid_overhang(resolved: dict, provenance: dict[str, str], s
     """
     from tengri.components.grid_support import (
         EXTRAPOLATING_SUPPORT,
+        WARN_ONLY_SUPPORT,
         describe_clipping,
         grid_refusal_message,
         support_shift,
@@ -2087,7 +2089,7 @@ def _refuse_explicit_grid_overhang(resolved: dict, provenance: dict[str, str], s
 
     cue_nitrogen = getattr(structural, "cue_nitrogen", "absolute")
     for selector, name, support in _selected_grid_supports(structural):
-        if (selector, name) in EXTRAPOLATING_SUPPORT:
+        if (selector, name) in EXTRAPOLATING_SUPPORT | WARN_ONLY_SUPPORT:
             continue
         for pname, extent in support.items():
             if _base_provenance(provenance.get(pname, "")) not in _EXPLICIT_TAGS:
@@ -2191,6 +2193,80 @@ def _settle_timing_pairs_for_build(resolved: dict, provenance: dict[str, str]) -
     redshift = resolved.get("redshift")
     fixed_z = redshift.value if isinstance(redshift, Fixed) else None
     return settle_timing_pairs(resolved, provenance, redshift_fixed=fixed_z)
+
+
+_USER_TAGS = frozenset({"user_free", "user_prior", "user_fixed"})
+
+
+def _settle_declining_exp_latent(
+    resolved: dict, provenance: dict[str, str], excluded: frozenset[str]
+) -> frozenset[str]:
+    """Decide whether ``declining_exp`` samples the Rosenblatt latents (#3871).
+
+    Latent mode is ON iff the SFH is the plain family ``declining_exp`` and BOTH
+    ``tau_gyr`` and ``age_frac`` are free with the library default prior, read from the
+    provenance tag (``wildcard_free`` or ``user_free``), never from the prior's value: an
+    explicit ``Uniform(0.1, 10)`` is ``user_prior`` and stays OFF. ON replaces the two
+    distributions by ``sfh_declining_exp_u_w`` and ``sfh_declining_exp_u_age``, Uniform(0, 1);
+    the physical names stay valid keys (derived outputs, authoritative when a params dict
+    carries them) but have no distribution. OFF makes the latent names invalid.
+
+    Parameters
+    ----------
+    resolved : dict
+        Resolved ``{name: Distribution}`` kwargs, edited in place when the mode is ON.
+    provenance : dict
+        Provenance tags, edited in place when the mode is ON.
+    excluded : frozenset of str
+        Names already dropped from the spec.
+
+    Returns
+    -------
+    frozenset of str
+        ``excluded`` plus the latent names when the mode is OFF.
+    """
+    from tengri.components.stellar.sfh.registry import (
+        LATENT_DECLINING_EXP_NAMES,
+        PHYSICAL_DECLINING_EXP_NAMES,
+    )
+
+    u_w, u_age = LATENT_DECLINING_EXP_NAMES
+    tau, age = PHYSICAL_DECLINING_EXP_NAMES
+    free_tags = {"wildcard_free", "user_free"}
+    sfh_type = resolved.get("mean_sfh_type")
+    plain = sfh_type == "declining_exp" or (
+        isinstance(sfh_type, (list, tuple)) and list(sfh_type) == ["declining_exp"]
+    )
+    is_on = (
+        plain
+        and tau in resolved
+        and age in resolved
+        and not resolved[tau].is_fixed
+        and not resolved[age].is_fixed
+        and provenance.get(tau) in free_tags
+        and provenance.get(age) in free_tags
+    )
+    if not is_on:
+        for name in (u_w, u_age):
+            if provenance.get(name) in _USER_TAGS:
+                raise ValueError(
+                    f"Unknown parameter '{name}': the declining_exp latents exist only in "
+                    "latent mode, which needs tau_gyr and age_frac both free with the "
+                    "library default prior (all_params FREE, or named FREE)"
+                )
+            resolved.pop(name, None)
+            provenance.pop(name, None)
+        return excluded | {u_w, u_age}
+    for name in (tau, age):
+        resolved.pop(name)
+        provenance.pop(name, None)
+    for name in (u_w, u_age):
+        # A default fill (registry_default, wildcard_fixed) is replaced: the latent is the
+        # prior. Only an explicit user prior on a latent is kept.
+        if provenance.get(name) not in _USER_TAGS:
+            resolved[name] = Uniform(0.0, 1.0, default=0.5)
+            provenance[name] = "latent_free"
+    return excluded | {tau, age}
 
 
 def _warn_redshift_law_support(resolved: dict, structural) -> None:
@@ -2347,7 +2423,7 @@ def _default_nonparametric_bin_edges_from_z(resolved: dict) -> None:
     shape toward ages the ladder happens to offer a bin for. This builds the
     default ladder from the source redshift instead, via
     :func:`~tengri.components.stellar.sfh.nonparametric.make_agebins_from_zred`
-    (the Prospector-beta scheme, Wang et al. 2024): for a source redshift
+    (the Prospector-beta scheme, Wang et al. 2023): for a source redshift
     ``<= 3`` the two youngest edges stay fixed (30 Myr, 100 Myr) and the
     remaining interior edges are log-spaced up to 90% of the universe age;
     for ``> 3`` the universe is too young to hold a 100 Myr bin and still

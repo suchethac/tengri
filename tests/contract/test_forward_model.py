@@ -174,7 +174,7 @@ def test_multi_population_predict_sums_in_linear_flux(
 
     single_phot = pred_single.get("phot_fnu", pred_single.get("fnu_obs"))
     twin_phot = pred_twin.get("phot_fnu", pred_twin.get("fnu_obs"))
-    assert jnp.allclose(twin_phot, 2.0 * single_phot, rtol=1e-10)
+    assert jnp.allclose(twin_phot, 2.0 * single_phot, rtol=1e-10, atol=0.0)
 
 
 def test_multi_population_params_slice_by_namespace(synthetic_ssp, simple_observation) -> None:
@@ -313,7 +313,7 @@ def test_forward_model_predict_delegates_match_inner_sed(
 
     direct_phot = sed_model_minimal.predict_photometry(params)
     forward_phot = forward.predict_photometry(params)
-    assert jnp.allclose(direct_phot, forward_phot, rtol=1e-12)
+    assert jnp.allclose(direct_phot, forward_phot, rtol=1e-12, atol=0.0)
 
 
 def test_forward_model_feature_delegates_forward_state_kwarg(
