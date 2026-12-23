@@ -161,7 +161,4 @@ ADR-0010) → posterior-sample drawing helpers.
   packages (benchmarks, profiling helpers, data hygiene). The actual physics
   and inference are in `components/`, `observation/`, `inference/`,
   `forward/`.
-- **Not in `presets/`** — that's a small library of canned model + observation
-  pairs for tests and demos, not the recipes you'd use day-to-day. For those,
-  use `tengri.recipes`.
 

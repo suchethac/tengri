@@ -257,6 +257,26 @@ _REMOVED_TENGRI_NAMES = {
         "`tengri.effective_metallicity` was removed in #3411 -- met_logzsol is the total "
         "metallicity on every grid; alpha enhancement needs a 4-D `_afe` grid"
     ),
+    "presets": (
+        "`tengri.presets` was removed (#3547) -- curated starting points live in "
+        "`tengri.recipes`; list them with `tengri.list_recipes()`"
+    ),
+    "list_presets": "`tengri.list_presets` was removed (#3547) -- use `tengri.list_recipes()`",
+    "describe_preset": (
+        "`tengri.presets.describe_preset` was removed (#3547) -- use "
+        "`tengri.registry.describe_recipe(name)`"
+    ),
+    "register_preset": (
+        "`tengri.presets.register_preset` was removed (#3547) -- write a plain function "
+        "that calls `SEDModel.build(...)`"
+    ),
+    "resolve_preset": (
+        "`tengri.presets.resolve_preset` was removed (#3547) -- call the function in "
+        "`tengri.recipes`"
+    ),
+    "synthesizer_default": (
+        "`tengri.presets.synthesizer_default` was removed (#3547) -- use `tengri.recipes`"
+    ),
 }
 
 _GALAXY_CONSTRUCTORS = frozenset({"from_arrays", "from_observation", "load_result"})

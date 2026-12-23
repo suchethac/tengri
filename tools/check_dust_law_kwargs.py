@@ -131,7 +131,6 @@ EXEMPT_FILES: dict[str, str] = {
 # only; these files are still checked for hand-bound call kwargs.
 DECLARATION_FILES: dict[str, str] = {
     "components/dust/priors.py": "declares the priors, keyed by parameter name",
-    "presets/synthesizer.py": "a preset's parameter values, not a law evaluation",
 }
 
 # Individual sites that are deliberately hand-bound. Each needs a written

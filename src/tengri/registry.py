@@ -2682,17 +2682,10 @@ def describe(name: str, *, group: str | None = None) -> _DescribeRecord | _Descr
             return _DescribeRecord({"name": name, "kind": "filter", "description": filter_desc})
         except (KeyError, ValueError, AttributeError):
             pass
-        try:
-            from tengri.presets import param_presets as _presets_module
-
-            preset_desc = _presets_module.describe(name)
-            return _DescribeRecord({"name": name, "kind": "preset", "description": preset_desc})
-        except (ValueError, AttributeError):
-            pass
         raise KeyError(
             f"Unknown name '{name}'.  Try tengri.summary() for a menu of every "
             "core class, AGN model, dust law, SFH variant, nebular backend, "
-            "component, filter, preset, or inference method that exists."
+            "component, filter, or inference method that exists."
         )
 
     # Optional group filtering. A build group names one or more registry kinds:
