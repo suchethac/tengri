@@ -231,15 +231,15 @@ def model_per_precision(factory: Callable) -> Callable:
     def build(*factory_args, **factory_kwargs):
         # Not under ensure_compile_time_eval: a caller may pass traced templates.
         first = factory(*factory_args, **factory_kwargs)
-        models = {bool(jax.config.jax_enable_x64): first}
+        models = {process_float_dtype(): first}
 
         @functools.wraps(first)
         def model(*args, **kwargs):
-            x64 = bool(jax.config.jax_enable_x64)
-            if x64 not in models:
+            dtype = process_float_dtype()
+            if dtype not in models:
                 with jax.ensure_compile_time_eval():
-                    models[x64] = factory(*factory_args, **factory_kwargs)
-            return models[x64](*args, **kwargs)
+                    models[dtype] = factory(*factory_args, **factory_kwargs)
+            return models[dtype](*args, **kwargs)
 
         return model
 
