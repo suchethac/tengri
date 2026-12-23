@@ -848,14 +848,9 @@ class NebularSEDComponent(TemplateThreading):
                 total_lsun > 0, lines_lsun / jnp.where(total_lsun > 0, total_lsun, 1.0), 0.0
             )
         else:
-            # With DIG inactive Cue hands back the lines its SED renders, at no extra forward.
-            lines_sink = (
-                []
-                if self._backend_cls.line_fraction_policy
-                and not self.config.dig_active
-                and not use_grid
-                else None
-            )
+            # Cue hands back the lines its SED renders (mixed like the SED when DIG is on),
+            # at no extra forward.
+            lines_sink = [] if self._backend_cls.line_fraction_policy and not use_grid else None
             sink_kwargs = {} if lines_sink is None else {"_lines_sink": lines_sink}
             nebular_sed = mix_dig_emission(
                 self.backend,
