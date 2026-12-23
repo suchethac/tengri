@@ -30,6 +30,8 @@ from __future__ import annotations
 
 import jax.numpy as jnp
 
+from tengri.components._z_response import _clamp_unit
+
 __all__ = [
     "ALPHA_1",
     "ALPHA_B",
@@ -162,9 +164,9 @@ def lyc_dust_escape_factor(f_esc: jnp.ndarray | float, f_dust: jnp.ndarray | flo
     # full photon loss (f_esc + f_dust = 1), so nebular emission vanishes
     # cleanly instead of leaving a ~6e-9 residual that, scaled by bright line
     # luminosities (~1e38 erg/s), left ~1e30 erg/s of "suppressed" emission
-    # (P-11). The ``jnp.clip`` upper bound has zero gradient for f > 1, keeping
+    # (P-11). The ``_clamp_unit`` upper bound has zero gradient for f > 1, keeping
     # the VJP finite.
-    f_total = jnp.clip(f_esc + f_dust, 0.0, 1.0)
+    f_total = _clamp_unit(f_esc + f_dust)
 
     alpha_ratio = ALPHA_1 / ALPHA_B  # ~= 0.5969
 
