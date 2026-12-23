@@ -29,11 +29,14 @@ the PR gate, where SSP data is absent.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tengri import Uniform
 from tengri.inference._sample_utils import _maybe_map_init
 
 pytestmark = pytest.mark.regression_bug
@@ -160,6 +163,13 @@ class TestTheCacheStillWorks:
     def test_explicit_init_from_still_short_circuits(self):
         """``init_from`` precedes the cache in the documented resolution order."""
         fitter = _StubFitter(_Model(), [1.0, 2.0, 3.0], [0.1, 0.1, 0.1])
+        # An explicit start is checked against the parameter spec before it is used.
+        fitter.spec = SimpleNamespace(
+            free_params=["a"],
+            all_params=["a"],
+            get_fixed_values=dict,
+            get_distribution=lambda name: Uniform(0.0, 3.0),
+        )
         params, _ = _maybe_map_init(
             fitter, jax.random.PRNGKey(0), _MapResult({"a": jnp.asarray(1.5)}), False
         )
