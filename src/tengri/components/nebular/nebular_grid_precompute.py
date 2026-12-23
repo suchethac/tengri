@@ -80,6 +80,7 @@ from tengri.components.nebular.nebular_grid_dust_build import (
 from tengri.components.stellar.reference_history import reference_history_params
 from tengri.config.exceptions import PrecomputeRefusal, TengriError
 from tengri.observation.eline_marginalization import line_kinematics_at
+from tengri.observation.line_projection import lines_are_analytic
 from tengri.parameters.resolve import merge_fixed_params
 from tengri.parameters.timing import reference_timing_fracs
 from tengri.parameters.translate import LOG10_ZSUN
@@ -1561,6 +1562,11 @@ def _reading_lines_as_node_spikes(fn):
 
     @wraps(fn)
     def wrapper(*args, **kwargs):
+        # Without dust sub-band channels there is nothing that must sum to the whole band, and
+        # a per-age table builds its sub-band channels with the lines analytic: both keep the
+        # exact path's reading of a line.
+        if kwargs.get("n_subbands") is None or _is_per_age_cue(args[0]):
+            return fn(*args, **kwargs)
         with lines_as_node_spikes():
             return fn(*args, **kwargs)
 
@@ -2241,9 +2247,20 @@ def _split_band_fields(
         profiles = jax.vmap(
             lambda unit: render_nebular_lines(shifted_waves, unit, jnp.asarray(wave_np), sigma)
         )(jnp.eye(n_lines))
-        kernel = rendered_line_band_kernel(
-            profiles, wave_np, filter_waves, filter_trans, ref_z, convention=convention
-        )
+        if lines_are_analytic():
+            kernel = delta_line_band_kernel(
+                ref_z,
+                sed_line_waves,
+                filter_waves,
+                filter_trans,
+                convention,
+                sigma_kms=sigma,
+                delta_v_kms=delta_v,
+            )
+        else:
+            kernel = rendered_line_band_kernel(
+                profiles, wave_np, filter_waves, filter_trans, ref_z, convention=convention
+            )
     else:
         z_lo, z_hi, n_default = request
         if z_hi <= z_lo:

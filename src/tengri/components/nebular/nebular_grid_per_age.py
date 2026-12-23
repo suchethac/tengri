@@ -46,7 +46,7 @@ from tengri.config.exceptions import PrecomputeRefusal, TengriError
 from tengri.forward.energy_balance import bolometric_absorbed
 from tengri.utils.blas_threads import single_thread_blas
 from tengri.utils.physics_constants import C_AA
-from tengri.utils.scale import apply_log10_scale
+from tengri.utils.scale import apply_log10_scale, pow10
 
 #: Floor of the per-age factorization rank. The build takes the smallest rank from here that
 #: passes the row bound, up to the byte budget (``_rank_cap``); the stored U and V carry it.
@@ -467,7 +467,29 @@ def _core_row(setup: PerAgeSetup, row) -> dict:
                 "a photoionized backend, which publishes the nebular continuum."
             )
         out["sed_pp"] = _per_photon(sed_neb, valid, neg)
+        out.update(_line_pieces(state.derived, sed_neb, valid, neg))
     return out
+
+
+def _line_pieces(derived, sed_neb, valid, neg) -> dict:
+    """The rendered lines of one node: their deposit on the grid and their luminosities (#4255).
+
+    The sub-band channels read each line through its Gaussian profile, so the SED's line deposit
+    (``sed_nebular`` times the share the rendered lines hold) comes off the node SED and the
+    lines enter analytically. Empty when the nebular component published no line pieces.
+    """
+    keys = ("line_band_waves", "line_sigma_kms", "log_line_band_lums", "line_band_frac")
+    waves, sigma, log_lums, frac = (derived.get(k) for k in keys)
+    if any(v is None for v in (waves, sigma, log_lums, frac)):
+        return {}
+    n_age = sed_neb.shape[0]
+    log_lums = jnp.broadcast_to(jnp.asarray(log_lums), (n_age, jnp.shape(waves)[0]))
+    return {
+        "dep_pp": _per_photon(sed_neb * jnp.asarray(frac), valid, neg),
+        "lum_pp": jnp.where(valid[:, None], pow10(log_lums + neg[:, None]), 0.0),
+        "line_waves": jnp.asarray(waves),
+        "line_sigma_kms": jnp.asarray(sigma),
+    }
 
 
 def _per_photon(values, valid, neg):
@@ -537,7 +559,12 @@ def _node_result(setup: PerAgeSetup, out: dict) -> PerAgeNode:
         channels["band_obs"] = np.asarray(out["phot_pp"], dtype=np.float64)
         channels["band_rest"] = np.asarray(out["rest_pp"], dtype=np.float64)
     if setup.needs_sed:
-        channels.update(_sed_channels(setup, np.asarray(out["sed_pp"], dtype=np.float64)))
+        lines = {
+            k: np.asarray(out[k], dtype=np.float64)
+            for k in ("dep_pp", "lum_pp", "line_waves", "line_sigma_kms")
+            if k in out
+        }
+        channels.update(_sed_channels(setup, np.asarray(out["sed_pp"], dtype=np.float64), lines))
     columns = _layout(
         channels["band_obs"].shape[1] if setup.has_bands else None,
         setup.n_subbands if setup.filters is not None else None,
@@ -558,17 +585,44 @@ def _node_result(setup: PerAgeSetup, out: dict) -> PerAgeNode:
     )
 
 
-def _sed_channels(setup: PerAgeSetup, sed_pp: np.ndarray) -> dict:
-    """Sub-band, product and energy-balance channels of one node's per-photon age SEDs."""
+def _sed_channels(setup: PerAgeSetup, sed_pp: np.ndarray, lines: Mapping | None = None) -> dict:
+    """Sub-band, product and energy-balance channels of one node's per-photon age SEDs.
+
+    With the rendered lines given, each sub-band is the continuum chunk (``sed_pp`` less the line
+    deposit) plus the lines through their own Gaussian response in that chunk
+    (:func:`~tengri.utils.band_projection.line_subband_weights`), so the chunks sum to the
+    analytic whole band.
+    """
     out: dict = {}
     if setup.filters is not None and setup.n_subbands is not None:
+        from tengri.utils.band_projection import line_subband_weights
+
         k = int(setup.n_subbands)
+        split = bool(lines) and "dep_pp" in lines
         for tag, z in (("obs", setup.ref_z), ("rest", 0.0)):
+            continuum = sed_pp - lines["dep_pp"] if split else sed_pp
             phi, lam = _nebular_subband_channels(
-                sed_pp, setup.wave_rest, setup.filters, z, k, setup.convention
+                continuum, setup.wave_rest, setup.filters, z, k, setup.convention
             )
+            prod = phi * lam
+            if split:
+                weights = line_subband_weights(
+                    lines["line_waves"],
+                    (
+                        [np.asarray(fw, dtype=np.float64) for fw, _ in setup.filters],
+                        [np.asarray(ft, dtype=np.float64) for _, ft in setup.filters],
+                    ),
+                    setup.convention,
+                    z,
+                    setup.wave_rest,
+                    k,
+                    sigma_kms=lines["line_sigma_kms"],
+                )  # (n_lines, n_filter, K)
+                lum = lines["lum_pp"]  # (n_age, n_lines)
+                phi = phi + np.einsum("aj,jbk->abk", lum, weights)
+                prod = prod + np.einsum("aj,jbk,j->abk", lum, weights, lines["line_waves"])
             out[f"sub_{tag}"] = phi.reshape(phi.shape[0], -1)
-            out[f"prod_{tag}"] = (phi * lam).reshape(phi.shape[0], -1)
+            out[f"prod_{tag}"] = prod.reshape(phi.shape[0], -1)
     if setup.eb_weights is not None:
         out["eb"] = sed_pp @ setup.eb_weights
     return out
