@@ -645,15 +645,18 @@ def test_smoothstep_clip_is_the_definition(dtype):
 
 @pytest.mark.limit
 @pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
-def test_the_ratio_clip_in_the_edge_slope_changes_no_result(dtype):
-    """Beyond |r| = 1e6 the edge slope is already saturated, so the clip hides nothing.
+def test_the_ratio_clip_in_the_edge_slope_changes_no_tangent(dtype):
+    """Beyond |r| = 1e6 the smoothed edge tangent is already saturated, so the clip hides nothing.
 
-    r = d / m0 is clipped to +-1e6 only to keep an overflow to inf out of the
-    arithmetic. For r above 3.05 the cap gate is exactly 3 and for r below 0 the
-    extremum gate is exactly 0; the angle gate acts on the unclipped normalized d and
-    m0. The slope is compared with the same gates evaluated in numpy WITHOUT any clip,
-    across contrasts from just past the cap to far beyond the clip bound, so the bound
-    cannot be what sets the result.
+    The edge slope is homogeneous of degree one in ``(m0, m1)``, so its tangent along
+    ``(m0, m1)`` itself is the smoothed slope (Euler). r = d / m0 is clipped to +-1e6 inside
+    the smooth gates only to keep an overflow to inf out of the arithmetic; for r above 3.05
+    the cap gate is exactly 3 and for r below 0 the extremum gate is exactly 0, and the angle
+    gate acts on the unclipped normalized d and m0. That tangent is compared with the same
+    gates evaluated in numpy WITHOUT any clip, from just past the cap to far beyond the
+    clip bound, so the bound cannot be what sets it. The value stays SciPy's hard limiter
+    (3 m0 past the cap, 0 at an extremum), which the smooth tangent differs from where the
+    angle gate is partly open.
     """
     from tengri.utils.grid_interp import _PCHIP_GATE_WIDTH_ANGLE as angle
 
@@ -669,11 +672,73 @@ def test_the_ratio_clip_in_the_edge_slope_changes_no_result(dtype):
             for c in contrasts:
                 d = sign * c  # h0 = h1: d = (3 m0 - m1) / 2
                 m1 = 3.0 * m0 - 2.0 * d
-                got = float(
-                    _pchip_edge_slope(h0, h1, jnp.asarray(m0, dtype), jnp.asarray(m1, dtype))
+                a, b = jnp.asarray(m0, dtype), jnp.asarray(m1, dtype)
+                value, tangent = jax.jvp(
+                    lambda u, v: _pchip_edge_slope(h0, h1, u, v), (a, b), (a, b)
                 )
                 cosine = d * m0 / (d * d + m0 * m0)
                 want = 3.0 * smooth(cosine / angle) * m0 if sign > 0 else 0.0
                 np.testing.assert_allclose(
-                    got, want, rtol=1e-4, atol=1e-30, err_msg=f"{dtype} r={sign * c}"
+                    float(tangent), want, rtol=1e-4, atol=1e-30, err_msg=f"{dtype} r={sign * c}"
                 )
+                assert float(value) == (3.0 * m0 if sign > 0 else 0.0), f"{dtype} r={sign * c}"
+
+
+def _band_columns():
+    """Columns whose limiter inputs sit inside every smoothing band (the hard switch's side).
+
+    Each row of the returned ``(n, 7)`` array is a column of node values: tiny interior
+    secant ratios (1e-3, 1e-5), edge slopes within 5e-2 of zero and of the 3x cap, an exact
+    flat segment, and a sign change.
+    """
+    base = np.array([0.0, 1.0, 2.0, 3.0, 4.0, 5.0])
+    cols = [
+        np.cumsum([0.0, 1.0, 1e-3, 1.0, 1.0, 1.0]),
+        np.cumsum([0.0, 1.0, 1e-5, 1.0, 2.0, 1.0]),
+        np.cumsum([0.0, 1.0, 4.0 + 0.02, 1.0, 1.0, 1.0]),  # d/m0 near 0 at the first edge
+        np.cumsum([0.0, 1.0, -(3.0 - 0.1) * 2.0 - 1.0, 1.0, 1.0, 1.0]),  # near the 3x cap
+        np.cumsum([0.0, 1.0, 0.0, 0.0, 1.0, 2.0]),
+        np.cumsum([0.0, 1.0, -1e-4, 1.0, 1.0, 1.0]),
+        np.cumsum([0.0, 3.0, -2.0, 1.0, 1e-3, 1.0]),
+    ]
+    return base, np.stack(cols, axis=1)
+
+
+@pytest.mark.limit
+def test_reads_are_scipy_exact_inside_the_gate_bands():
+    """Values are SciPy's PCHIP to round-off even where the smooth gates are partly open (#3434)."""
+    from scipy.interpolate import PchipInterpolator
+
+    x, y = _band_columns()
+    xq = np.linspace(x[0], x[-1], 401)
+    ref = PchipInterpolator(x, y, axis=0)(xq)
+    got = np.stack(
+        [
+            np.asarray(pchip_interp_1d(jnp.asarray(x), jnp.asarray(y[:, j]), jnp.asarray(xq)))
+            for j in range(y.shape[1])
+        ],
+        axis=1,
+    )
+    peak = np.abs(y).max(axis=0)
+    assert np.max(np.abs(got - ref) / peak) < 1e-13
+
+
+@pytest.mark.gradient
+@pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
+def test_second_order_through_the_gate_bands_is_finite(dtype):
+    """Hessian (jvp of grad) of a read is finite for data inside the bands, in both dtypes."""
+    x, y = _band_columns()
+    with jax.enable_x64(dtype == jnp.float64):
+        xj = jnp.asarray(x, dtype)
+        for j in range(y.shape[1]):
+            yj = jnp.asarray(y[:, j], dtype)
+
+            def read(v):
+                return pchip_interp_1d(xj, v, jnp.asarray([0.5, 2.5, 4.5], dtype)).sum()
+
+            hess = jax.hessian(read)(yj)
+            # grad-assert: finite-only — the claim is a NaN-free second-order pass
+            assert jnp.all(jnp.isfinite(hess)), f"{dtype} column {j}"
+            # a second order that is finite but identically zero would mean the smooth path
+            # is cut off from the tangent
+            assert float(jnp.abs(hess).max()) > 0.0 or j == 4
