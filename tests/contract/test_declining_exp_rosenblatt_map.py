@@ -255,3 +255,41 @@ def test_age_over_tau_is_monotone_in_u_w():
     ratio = np.asarray(age_gyr) / np.asarray(tau_gyr)
     diffs = np.diff(ratio)
     assert np.all(diffs >= -1e-9), f"age/tau folds back in u_w: min diff = {diffs.min():.3e}"
+
+
+@pytest.mark.parametrize("x64", [True, False], ids=["float64", "float32"])
+def test_clamps_only_catch_rounding(x64):
+    """The two remaining clamps only absorb rounding; the gradient is never zeroed.
+
+    Samples ``u`` on ``[1e-6, 1 - 1e-6]`` for the declared bounds. The pre-clamp
+    regime-2 denominator and regime-3 discriminant must be non-negative up to a
+    relative 1e-6 of their scale, so the clamps never hide a real negative. The
+    gradient of ``w_from_u`` must be finite everywhere.
+    """
+    from tengri.components.stellar.sfh._latent_declining_exp import (
+        LATENT_DECLINING_EXP_FRAC_BOUNDS,
+        LATENT_DECLINING_EXP_TAU_BOUNDS,
+        _r2_denominator,
+        _r3_discriminant,
+        ratio_cdf_regimes,
+        w_from_u,
+    )
+    from tengri.cosmology import age_at_z
+
+    age = float(age_at_z(0.05))
+    f0, f1 = LATENT_DECLINING_EXP_FRAC_BOUNDS
+    t0, t1 = LATENT_DECLINING_EXP_TAU_BOUNDS
+    a0, a1 = f0 * age, f1 * age
+    with jax.enable_x64(x64):
+        dtype = jnp.float64 if x64 else jnp.float32
+        u = jnp.linspace(1e-6, 1.0 - 1e-6, 4001, dtype=dtype)
+        L, tot, _, _ = ratio_cdf_regimes(a0, a1, t0, t1)
+        S = u * tot
+        den = _r2_denominator(S, L, t1)
+        assert bool(jnp.all(den >= -1e-6 * (L * t1))), "regime-2 denominator went negative"
+        K = L * t1 + a0 * t0 - S
+        disc = _r3_discriminant(K, t0, a1)
+        assert bool(jnp.all(disc >= -1e-6 * K**2)), "regime-3 discriminant went negative"
+        grad = jax.vmap(jax.grad(lambda uu: w_from_u(uu, a0, a1, t0, t1)))(u)
+        assert bool(jnp.all(jnp.isfinite(grad)))
+        assert float(jnp.max(jnp.abs(grad))) > 0.0

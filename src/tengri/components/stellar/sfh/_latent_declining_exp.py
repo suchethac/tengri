@@ -122,6 +122,16 @@ def area_of_w(w, a0, a1, t0, t1):
     return jnp.where(w < w1, r1, jnp.where(w < w2, r2, r3))
 
 
+def _r2_denominator(S, L, t1):
+    """Regime-2 denominator ``L * t1 - S`` before its floor [dimensionless area]."""
+    return L * t1 - S
+
+
+def _r3_discriminant(K, t0, a1):
+    """Regime-3 square-root argument ``K**2 - (t0 * a1)**2`` before its clamp."""
+    return K**2 - (t0 * a1) ** 2
+
+
 def w_from_u(u, a0, a1, t0, t1):
     """Inverse CDF of ``w = age / tau`` under the independent (age, tau) prior.
 
@@ -155,12 +165,16 @@ def w_from_u(u, a0, a1, t0, t1):
     S = u * tot
     # R1
     b1 = a0 * t1 + S
-    wr1 = (b1 + jnp.sqrt(jnp.maximum(b1**2 - (t1 * a0) ** 2, 0.0))) / t1**2
-    # R2
-    wr2 = (a1**2 - a0**2) / (2 * jnp.maximum(L * t1 - S, 1e-30))
-    # R3
+    # b1**2 - (t1*a0)**2 = S * (b1 + t1*a0) with S >= 0: a product of non-negative terms,
+    # so the root needs no clamp.
+    wr1 = (b1 + jnp.sqrt(S * (b1 + t1 * a0))) / t1**2
+    # R2: the denominator vanishes only at u = 1 (S = L * t1); the floor catches that
+    # rounding edge. Ledgered; pinned by test_clamps_only_catch_rounding.
+    wr2 = (a1**2 - a0**2) / (2 * jnp.maximum(_r2_denominator(S, L, t1), 1e-30))
+    # R3: the discriminant is non-negative up to rounding at the u edges. Ledgered; pinned
+    # by test_clamps_only_catch_rounding.
     K = L * t1 + a0 * t0 - S
-    wr3 = (K - jnp.sqrt(jnp.maximum(K**2 - (t0 * a1) ** 2, 0.0))) / t0**2
+    wr3 = (K - jnp.sqrt(jnp.maximum(_r3_discriminant(K, t0, a1), 0.0))) / t0**2
     S1 = area_of_w(w1, a0, a1, t0, t1)
     S2 = area_of_w(w2, a0, a1, t0, t1)
     return jnp.where(S < S1, wr1, jnp.where(S < S2, wr2, wr3))
