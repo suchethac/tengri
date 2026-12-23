@@ -3606,6 +3606,7 @@ class StellarSEDComponent:
             "psb_flex",
             "continuity",
             "continuity_young_fraction",
+            "bursty_continuity",
             "dirichlet",
             "dense_basis",
             "lnorm",

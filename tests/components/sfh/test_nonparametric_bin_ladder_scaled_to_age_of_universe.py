@@ -43,10 +43,10 @@ from tengri.utils.cosmology import age_at_z
 pytestmark = pytest.mark.bounds
 
 #: Buildable directly through SEDModel.build.
-_BUILDABLE_FAMILIES = ("continuity", "dirichlet")
+_BUILDABLE_FAMILIES = ("continuity", "dirichlet", "bursty_continuity")
 #: Registered but not yet forward-validated (UNVALIDATED_SFH_TYPES); exercised
 #: against the mechanism function directly instead.
-_UNBUILDABLE_FAMILIES = ("bursty_continuity", "prospector_beta")
+_UNBUILDABLE_FAMILIES = ("prospector_beta",)
 _REDSHIFTS = (0.5, 2.5, 6.0, 10.0)
 
 
