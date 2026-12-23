@@ -26,7 +26,7 @@ import jax.random as jr
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, FREE, Fixed, SEDModel
+from tengri import DEFAULT, FREE, Fixed, ForwardModel, SEDModel
 from tengri.config.exceptions import ParameterError
 from tengri.inference.catalog import Catalog
 
@@ -238,7 +238,7 @@ def test_posterior_round_trip_is_free_only(model_with_fixed_redshift, free_param
     truth = dict(free_params_dict)
     mock = model.mock(truth, snr=10.0, key=jr.PRNGKey(0))
 
-    posterior = model.fit(
+    posterior = ForwardModel.build(sed=model).fit(
         mock.flux_obs, mock.noise, method="map", n_steps=30, verbose=False, key=jr.PRNGKey(1)
     )
 
@@ -426,7 +426,7 @@ def test_posterior_fixed_values_excludes_the_profiled_mass(profile_mass_model):
     truth = {mass_name: 10.0, "sfh_dpl_alpha": 1.5}
     mock = model.mock(truth, snr=20.0, key=jr.PRNGKey(5))
 
-    posterior = model.fit(
+    posterior = ForwardModel.build(sed=model).fit(
         mock.flux_obs,
         mock.noise,
         method="map",

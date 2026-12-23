@@ -63,6 +63,10 @@ BUILD_EXEMPT = {
 }
 
 
+#: Public functions of ``tengri.recipes`` that are not recipes: ``recipe(name)`` looks one up.
+_NOT_RECIPES = frozenset({"recipe"})
+
+
 def _recipe_functions() -> set[str]:
     """Every public recipe factory this module *owns*.
 
@@ -89,6 +93,7 @@ def _recipe_functions() -> set[str]:
         name
         for name, obj in vars(recipes).items()
         if not name.startswith("_")
+        and name not in _NOT_RECIPES
         and inspect.isfunction(obj)
         and (getattr(obj, "__module__", None) == recipes.__name__ or name in exported)
     }
@@ -329,6 +334,17 @@ class TestRecipesSurface:
         assert curated_dir.__module__ != recipes.__name__
         assert "curated_dir" not in getattr(recipes, "__all__", ())
         assert "curated_dir" not in _recipe_functions()
+
+    def test_the_census_skips_only_the_lookup_function(self, monkeypatch):
+        """``recipe(name)`` is no recipe; an unpinned one defined here is still caught."""
+        assert _NOT_RECIPES.isdisjoint(recipes.RECIPES)
+
+        def unpinned_recipe():  # pragma: no cover - never called
+            return {}
+
+        unpinned_recipe.__module__ = recipes.__name__
+        monkeypatch.setattr(recipes, "unpinned_recipe", unpinned_recipe, raising=False)
+        assert _recipe_functions() - set(ALL_RECIPES) == {"unpinned_recipe"}
 
     def test_the_census_still_catches_a_recipe_defined_elsewhere(self, monkeypatch):
         """Owned means defined here **or** exported here.

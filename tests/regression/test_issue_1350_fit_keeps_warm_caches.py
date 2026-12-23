@@ -23,6 +23,8 @@ import jax
 import numpy as np
 import pytest
 
+from tengri import ForwardModel
+
 
 def _canary():
     """A jitted function that counts how many times JAX traced it."""
@@ -71,7 +73,9 @@ class TestFitKeepsWarmCaches:
         model, flux, noise, key = self._model_and_data(ssp_data_wne, synthetic_tophat_obs)
         fn, traces = _canary()
 
-        model.fit(flux, noise, method="map", key=key, n_steps=50, verbose=False)
+        ForwardModel.build(sed=model).fit(
+            flux, noise, method="map", key=key, n_steps=50, verbose=False
+        )
 
         fn(1.0)  # would re-trace only if the process's JAX caches were cleared
         assert len(traces) == 1, (
@@ -91,7 +95,7 @@ class TestFitKeepsWarmCaches:
 
         # _cache_policy="sweep" is the private kwarg Catalog uses; the retired
         # lean=True maps onto it as well.
-        model.fit(
+        ForwardModel.build(sed=model).fit(
             flux, noise, method="map", key=key, n_steps=50, verbose=False, _cache_policy="sweep"
         )
 

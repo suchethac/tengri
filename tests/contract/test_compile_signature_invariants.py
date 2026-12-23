@@ -389,30 +389,12 @@ def test_sed_model_policy_complete():
     model_b.predict_spectral_indices(params_b, (STANDARD_INDICES["Dn4000"],), approx=True)
     models.append(model_b)
 
-    # A fitted model: SEDModel.fit leaves its engine on ``fitter_`` (#4277).
-    model_fit = build_photometry_star_forming()
-    flux = model_fit.predict_photometry(predict_for_build(model_fit))
-    model_fit.fit(flux, 0.1 * flux, method="map", n_steps=2, n_restarts=1)
-    models.append(model_fit)
-
     # H: Cue nebular + AGN + radio + shock, for the attributes A-G never touch.
     model_h = build_kitchen_sink_for_completeness()
     exercise_kitchen_sink(model_h)
     models.append(model_h)
 
     assert_policy_complete(models, SIGNATURE_POLICY)
-
-
-def test_the_fit_handle_does_not_enter_the_signature(mock_ssp_data, photometry, spec_dpl):
-    """``SEDModel.fit`` leaves the last engine on ``fitter_``; a fitted model
-    still compiles the same programs, so its signature must not move."""
-    model = SEDModel(spec_dpl, mock_ssp_data, observation=photometry)
-    before = model.compile_signature()
-
-    model.fitter_ = Fitter(model, jnp.ones(3), jnp.ones(3), data_type="photometry")
-    model._invalidate_signature()
-
-    assert model.compile_signature() == before
 
 
 def test_signature_is_memoized_and_invalidated():

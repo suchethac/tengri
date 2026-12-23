@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """``Bibliography``: a live citation container carried by tengri objects.
 
-Each object that performs scientific work (``Galaxy``, ``SEDModel``, a future
-``Fitter`` wrapper, ``FitResult``) owns a :class:`Bibliography` instance.
+Each object that performs scientific work (``SEDModel``, ``Fitter``,
+``FitResult``, a ``Posterior``) owns a :class:`Bibliography` instance.
 Components register themselves into that bibliography at construction time
 or when they are invoked. Reading the bibliography gives the user exactly
 the citations that *their* configured run requires; no more, no less.
@@ -11,10 +11,13 @@ Basic usage
 -----------
 
 >>> import tengri as tg  # doctest: +SKIP
->>> g = tg.Galaxy.from_arrays(..., preset="starforming")  # doctest: +SKIP
->>> print(g.bibliography.report())  # doctest: +SKIP
->>> print(g.bibliography.to_bibtex())  # doctest: +SKIP
->>> g.bibliography.keys  # doctest: +SKIP
+>>> model = tg.SEDModel.build(
+...     ssp_data=ssp, observation=obs, **tg.recipes.high_z()
+... )  # doctest: +SKIP
+>>> bib = tg.Bibliography.from_object(model)  # doctest: +SKIP
+>>> print(bib.report())  # doctest: +SKIP
+>>> print(bib.to_bibtex())  # doctest: +SKIP
+>>> bib.keys  # doctest: +SKIP
 
 The container is intentionally small: it is an ordered, deduplicated list
 of registry keys plus helpers for human / BibTeX output.
@@ -40,7 +43,7 @@ class Bibliography:
         duplicates.
     source : str
         Human-readable label describing what the bibliography is tied to
-        (e.g. ``"Galaxy(preset=starforming)"``); used in ``report()``.
+        (e.g. ``"SEDModel(preset=starforming)"``); used in ``report()``.
     """
 
     keys: list[str] = field(default_factory=list)
@@ -331,7 +334,7 @@ class Bibliography:
         Parameters
         ----------
         obj : Any
-            Galaxy, SEDModel, Fitter, SEDModelConfig, FitResult, or any other
+            SEDModel, Fitter, SEDModelConfig, FitResult, or any other
             object whose configuration can be inspected for component choices.
         include_backend : bool, optional
             Include inference-backend citations from ``obj._last_backend``
@@ -349,16 +352,13 @@ class Bibliography:
 
         Examples
         --------
-        >>> import numpy as np, tengri as tg
-        >>> g = tg.Galaxy.from_arrays(
-        ...     filters=["sdss_g", "sdss_r"],
-        ...     flux=np.array([1e-28, 2e-28]),
-        ...     flux_err=np.array([1e-29] * 2),
-        ...     redshift=0.1,
-        ...     ssp_path="data/ssp.h5",
-        ...     preset="starforming",
+        >>> import tengri as tg
+        >>> model = tg.SEDModel.build(
+        ...     ssp_data=ssp,
+        ...     observation=obs,
+        ...     **tg.recipes.star_forming_photometry(),
         ... )  # doctest: +SKIP
-        >>> bib = Bibliography.from_object(g)  # doctest: +SKIP
+        >>> bib = Bibliography.from_object(model)  # doctest: +SKIP
         >>> bib.keys  # doctest: +SKIP
         ['tengri', 'jax', 'dsps', 'charlot_fall2000', 'calzetti2000']
         """
