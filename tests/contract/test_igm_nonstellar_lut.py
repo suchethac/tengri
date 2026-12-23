@@ -154,7 +154,8 @@ def test_a_band_the_igm_cannot_reach_publishes_nothing(ssp):
     assert state.derived.get("igm_rest_transmission_precomp") is None
 
 
-def test_a_dusty_nebular_grid_takes_the_igm_at_its_sub_band_nodes(ssp):
+@pytest.mark.parametrize("z", [7.0, 7.3])
+def test_a_dusty_nebular_grid_takes_the_igm_at_its_sub_band_nodes(ssp, z):
     """#2679: the grid serves dusty nebular flux as screened chunks, no spectrum.
 
     With dust emission the energy-balance LUT exists and the per-Q_H grid serves
@@ -175,7 +176,6 @@ def test_a_dusty_nebular_grid_takes_the_igm_at_its_sub_band_nodes(ssp):
         },
         "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
     }
-    z = 7.0
     lut = _model(ssp, BANDS, z, (WavePrecomp(igm_fold="exact"), FeaturePrecomp()), **groups)
     state = lut.predict_state({}, observables_only=True)
     assert state.derived.get("nebular_phot_lnu_subband_screened_precomp") is not None, (
