@@ -210,7 +210,11 @@ def test_axes_move_the_spectrum_by_the_backend_amount(key, axis):
 
 
 def _build(ssp, ledd, variant):
-    """Composable AGN with the grid NLR; ``log_ledd`` sits in the disc scope."""
+    """Composable AGN with the grid NLR; ``log_ledd`` sits in the disc scope.
+
+    The power-law disc derives no Eddington ratio, so ``agn_log_ledd`` is a real input here
+    (kubota_done and multicolor derive it and refuse it, #3750).
+    """
     return SEDModel.build(
         ssp,
         sfh={
@@ -231,7 +235,7 @@ def _build(ssp, ledd, variant):
             "type": "composable",
             "all_params": Fixed(DEFAULT),
             "log_lbol": _LOG_LBOL,
-            "disc": {"type": "multicolor", "log_ledd": ledd, "all_params": Fixed(DEFAULT)},
+            "disc": {"type": "powerlaw", "log_ledd": ledd, "all_params": Fixed(DEFAULT)},
             "nlr": {"type": variant, "all_params": Fixed(DEFAULT)},
         },
         redshift=Fixed(0.0),
@@ -244,7 +248,6 @@ _LINES = "sed_agn_lines"  # nlr + blr + feii light of the composable AGN
 
 @needs_grids
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
-@pytest.mark.filterwarnings("ignore:agn_log_ledd has no effect:UserWarning")
 @pytest.mark.parametrize("variant", _VARIANTS)
 def test_agn_log_ledd_moves_the_nlr_light_through_the_grammar(synthetic_ssp_wide, variant):
     """(c) Value: Fixed(-1.0) vs Fixed(-0.3) differ by more than 1e-2 (relative max)."""
@@ -261,7 +264,6 @@ def test_agn_log_ledd_moves_the_nlr_light_through_the_grammar(synthetic_ssp_wide
 
 @needs_grids
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
-@pytest.mark.filterwarnings("ignore:agn_log_ledd has no effect:UserWarning")
 @pytest.mark.parametrize("variant", _VARIANTS)
 def test_agn_log_ledd_gradient_reaches_the_nlr_light(synthetic_ssp_wide, variant):
     """(c) With ``agn_log_ledd`` free, d(sum lines)/d(agn_log_ledd) is finite and non-zero."""

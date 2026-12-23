@@ -12,6 +12,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from tengri.config.exceptions import ParameterError
 from tengri.utils.catalog_status import (
     LIM_FLAGS,
     assign_cell_status,
@@ -26,6 +27,21 @@ class _RemovedObservedRelativeError:
 
 
 _REMOVED_OBSERVED_RELATIVE_ERROR = _RemovedObservedRelativeError()
+
+
+def _refuse_misplaced_columns(arg_name: str, columns: list[str], defaults: list[str]) -> None:
+    """Refuse a column list that gives one position the default name of another (#4233)."""
+    misplaced = [
+        f"position {i} reads {column!r} instead of {default!r}"
+        for i, (column, default) in enumerate(zip(columns, defaults, strict=True))
+        if column != default and column in defaults
+    ]
+    if misplaced:
+        raise ParameterError(
+            f"{arg_name} is bound by position, and it names the column of another position: "
+            f"{'; '.join(misplaced)}. Pass the columns in Observation order {defaults}, or omit "
+            f"{arg_name} to read those names."
+        )
 
 
 def observed_relative_error_removed_message(surface: str) -> TypeError:
@@ -137,6 +153,11 @@ def ingest_catalog(
             # bands are ("sdss_g", "sdss_r")
             flux_cols = ["FLUX_G", "FLUX_R"]  # g -> FLUX_G, r -> FLUX_R
             flux_cols = ["FLUX_R", "FLUX_G"]  # silently swaps the two bands
+            flux_cols = ["sdss_r", "sdss_g"]  # raises: each names the other band
+
+        An entry that is the default name of a different position is refused,
+        here and in ``err_cols`` and ``line_err_cols``. Any other name is
+        accepted as given.
 
         A name absent from the table raises, listing the table's actual
         columns.
@@ -262,6 +283,8 @@ def ingest_catalog(
         raise ValueError(f"flux_cols count ({len(flux_cols)}) != n_bands ({n_bands})")
     if len(err_cols) != n_bands:
         raise ValueError(f"err_cols count ({len(err_cols)}) != n_bands ({n_bands})")
+    _refuse_misplaced_columns("flux_cols", flux_cols, list(band_names))
+    _refuse_misplaced_columns("err_cols", err_cols, [f"{name}_err" for name in band_names])
 
     # Step 2: Extract arrays from table
     flux_arrays = []
@@ -447,6 +470,9 @@ def ingest_catalog(
             raise ValueError(
                 f"line_cols count ({len(line_cols)}) != line_err_cols count ({len(line_err_cols)})"
             )
+        _refuse_misplaced_columns(
+            "line_err_cols", line_err_cols, [f"{col}_err" for col in line_cols]
+        )
 
         # Extract line flux arrays
         line_flux_arrays = []

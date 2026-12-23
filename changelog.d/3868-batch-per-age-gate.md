@@ -1,0 +1,2 @@
+Changed
+- **CatalogFitter and PopulationFitter with `approx='auto'` and a per-age Cue nebular model now decide at `run()` whether to build the per-age table.** They apply the same break-even rule as `Fitter`, counting likelihood evaluations over all galaxies: per-galaxy evaluations times the number of galaxies. Below break-even the exact path serves the fit, and the decline is recorded on the model with its count. `approx=None` and explicit configs are unchanged.
