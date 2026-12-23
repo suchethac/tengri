@@ -26,6 +26,7 @@ from tengri.inference._prediction import _build_prediction, _resolve_measured_li
 from tengri.inference.channels import (
     NoiseSpec,
     Predictions,
+    _part,
     has_student_t_marginal,
     log_normalization,
     mode_summary,
@@ -981,3 +982,37 @@ def _check_reference_channel_scales(
             else (likelihood,)
         )
     _check_channel_scales(members, ref_prediction, ref_params, data_args)
+    if noise is not None:
+        _refuse_errors_in_other_units(ref_prediction, data_args, noise)
+
+
+#: Smallest credible ratio of a model flux to its error. Jansky-family values passed as
+#: erg/s/cm^2/Hz are 1e23 (Jy) to 1e32 (nJy) too large; the margin covers S/N 1e4 with a
+#: reference draw 1e3 brighter than the galaxy, or a model 1e16 times below the noise.
+_MIN_FLUX_TO_ERROR = 1e-16
+
+
+def _refuse_errors_in_other_units(prediction, data_args, noise):
+    """Raise when a flux channel's errors all dwarf the model by 1e16 (#4356).
+
+    Data and errors that share a wrong unit give an ordinary chi-squared, which
+    ``_check_channel_scales`` accepts, while the model contributes nothing to it.
+    """
+    channels = {
+        "photometry": ("phot_fnu", _part(data_args["noise"], "phot", noise), "erg/s/cm^2/Hz"),
+        "spectrum": ("spec_fnu", _part(data_args["noise"], "spec", noise), "erg/s/cm^2/Hz"),
+        "line fluxes": ("line_fluxes", data_args.get("line_flux_err"), "erg/s/cm^2"),
+    }
+    for name, (key, errors, unit) in channels.items():
+        if prediction.get(key) is None or errors is None:
+            continue
+        model_peak = float(np.max(np.abs(np.asarray(prediction[key])), initial=0.0))
+        err = np.asarray(errors)
+        err = err[np.isfinite(err) & (err > 0.0)]
+        # A model flux of exactly zero (every band below the Lyman break) is not a unit mistake.
+        if err.size and 0.0 < model_peak < _MIN_FLUX_TO_ERROR * float(err.min()):
+            raise ValueError(
+                f"The {name} errors are not in the model's units: the smallest error is "
+                f"{err.min():.3e}, but the brightest model flux at the reference parameters is "
+                f"{model_peak:.3e} {unit}. Convert the {name} and their errors to {unit}."
+            )
