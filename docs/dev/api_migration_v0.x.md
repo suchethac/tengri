@@ -1589,3 +1589,13 @@ rest-mass rate `Mdot c^2` is 10 times larger.
 | New top-level name | Lives in                              | Purpose                                                                                  |
 | ------------------ | ------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `LineTreatment`    | `tengri.observation.line_treatment`   | Emission-line treatment option object, passed as `Observation(line_treatment=...)`.      |
+
+## declining_exp latent reparametrization (#3871)
+
+When `tau_gyr` and `age_frac` are both free with the library default prior (`all_params: FREE`, or named `FREE`), `declining_exp` samples `sfh_declining_exp_u_w` and `sfh_declining_exp_u_age` instead. Both are Uniform(0, 1) and map exactly to the same independent prior. Physical `tau_gyr` and `age_frac` are accepted as runtime keys and published on `posterior.params`; a dict with both physical names is used as given. Passing one physical name next to the latents raises.
+
+An explicit `Uniform` on either timing (for example `tau_gyr=Uniform(0.1, 10.0)`) is a user prior and keeps the previous geometry. Passing a latent name while latent mode is off raises.
+
+The latent `w` is dimensionless: `age / tau_gyr` with both in Gyr, and `age = age_frac * age(z)`. The latent-to-pair map does not depend on redshift (the age of the universe cancels in `age_frac`), so the latent geometry is the same at every redshift. What is not tested is the sampler's convergence with a free redshift.
+
+Measured limits (mock recovery, plain `ForwardModel.fit`, default budget 4 x (500 + 1000)): delayed passes the full bar on about 9 of 16 seeds; declining_exp passes it on 7 of 16 (3 of 16 before the latent map) and diverges on 2 of 16 seeds (9 of 16 before); tsnorm, lnorm and continuity are not improved by this change (#4299). The remaining age-dust-metallicity ridge is tracked in #4299.
