@@ -2,7 +2,8 @@
 """Presence on a joint photometry + spectrum fit, through the Fitter.
 
 ``presence`` with one entry per photometric band masks the photometric block; the spectrum
-pixels stay present (``test_spectrum_pixel_presence_fitter`` covers absent pixels). A joint fit with one band absent (stored as zero flux and zero error)
+pixels stay present (``test_spectrum_pixel_presence_fitter`` covers absent pixels). A joint
+fit with one band absent (stored as zero flux and zero error)
 equals the joint fit on data from which that band was removed.
 """
 

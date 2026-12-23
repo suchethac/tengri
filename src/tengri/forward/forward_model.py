@@ -1238,6 +1238,7 @@ class ForwardModel(_ModelRuntime):
         ctor_kwargs, kwargs = split_fitter_kwargs(kwargs)
 
         data_mask = None
+        presence = None
         if isinstance(data, _Data):
             if photometry is not None or spectrum is not None:
                 raise TypeError(
@@ -1254,6 +1255,12 @@ class ForwardModel(_ModelRuntime):
                 raise TypeError(
                     "fit(Data, noise=...) is ambiguous: the Data "
                     "record already carries its uncertainties."
+                )
+            if "presence" in ctor_kwargs or "presence" in kwargs:
+                raise TypeError(
+                    "fit(Data, presence=...) is ambiguous: the Data record "
+                    "already carries presence=/spectrum_presence=. Pass them "
+                    "on the record alone, or drop presence= from the fit call."
                 )
             v = data.validate_against(self.observation)
             data_mask = v.censor
@@ -1301,6 +1308,18 @@ class ForwardModel(_ModelRuntime):
                 data, noise = v.spec_flux, v.spec_noise
             else:
                 data, noise = v.flux, v.noise
+            # The Fitter takes one mask over its data vector: bands, then pixels.
+            if v.presence is not None or v.spectrum_presence is not None:
+                presence = jnp.concatenate(
+                    [
+                        jnp.ones(values.shape) if mask is None else mask
+                        for values, mask in (
+                            (v.flux, v.presence),
+                            (v.spec_flux, v.spectrum_presence),
+                        )
+                        if values is not None
+                    ]
+                )
             if v.line_values is not None:
                 # Route Data.lines through to the Fitter using schema wavelengths
                 # and per-galaxy values. Create a temporary Observation with the
@@ -1392,6 +1411,7 @@ class ForwardModel(_ModelRuntime):
                     data=data,
                     noise=noise,
                     data_mask=data_mask,
+                    presence=presence,
                     approx=approx,
                     params_override=params,
                     **ctor_kwargs,
@@ -1404,12 +1424,16 @@ class ForwardModel(_ModelRuntime):
             )
         if data_type is not None:
             ctor_kwargs.setdefault("data_type", data_type)
+        # A user-supplied presence= for a non-Data fit rides in ctor_kwargs;
+        # pull it out so it is passed explicitly (avoids a duplicate keyword).
+        presence = ctor_kwargs.pop("presence", presence)
 
         fitter = Fitter(
             self,
             data=data,
             noise=noise,
             data_mask=data_mask,
+            presence=presence,
             approx=approx,
             params_override=params,
             **ctor_kwargs,
