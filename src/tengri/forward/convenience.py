@@ -304,7 +304,7 @@ def predict_spectrum_batch(
 
 
 def prior_predictive(
-    model: SEDModel, n: int = 500, seed: int = 42, chunk_size: int = GALAXY_CHUNK_SIZE
+    model: SEDModel, n: int = 500, key=None, chunk_size: int = GALAXY_CHUNK_SIZE
 ) -> PriorPredictive:
     """Sample prior and evaluate forward model on each draw.
 
@@ -317,8 +317,8 @@ def prior_predictive(
         Forward model instance.
     n : int, optional
         Number of prior draws. Default 500.
-    seed : int, optional
-        Random seed for reproducibility. Default 42.
+    key : PRNGKey, optional
+        Random key for sampling. Default None (uses PRNGKey(42)).
     chunk_size : int, optional
         Draws per compiled chunk [draws]. Default 32. Each draw holds one
         ``(n_age, n_wave)`` per-age cube, about ``n_age * n_wave * 8`` bytes.
@@ -338,7 +338,8 @@ def prior_predictive(
     """
     from tengri.forward.sed_model import PriorPredictive
 
-    key = jax.random.PRNGKey(seed)
+    if key is None:
+        key = jax.random.PRNGKey(42)
     params_batch = model.spec.sample_batch(key, n)
 
     # SFH draws

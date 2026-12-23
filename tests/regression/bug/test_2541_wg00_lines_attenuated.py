@@ -394,12 +394,16 @@ class TestWG00SurfacesAgreeAndShowAttenuation:
         lo, hi = sweep
         p_lo = float(
             np.asarray(
-                model_wg00.predict_properties(lo, names=("balmer_decrement",))["balmer_decrement"]
+                model_wg00.predict_properties(lo, properties=("balmer_decrement",))[
+                    "balmer_decrement"
+                ]
             )
         )
         p_hi = float(
             np.asarray(
-                model_wg00.predict_properties(hi, names=("balmer_decrement",))["balmer_decrement"]
+                model_wg00.predict_properties(hi, properties=("balmer_decrement",))[
+                    "balmer_decrement"
+                ]
             )
         )
         assert p_hi > p_lo, (

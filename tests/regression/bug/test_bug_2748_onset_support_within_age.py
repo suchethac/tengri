@@ -266,13 +266,13 @@ def test_published_gyr_of_a_fraction_is_the_fraction_of_age_at_z(synthetic_ssp_w
     z = 0.5
     model = _timing_gyr_model(synthetic_ssp_wide, "dpl", {"age_frac": Fixed(0.5)}, z)
     params = model.spec.sample(jax.random.PRNGKey(0))
-    props = model.predict_properties(params, names=("sfh_dpl_age_gyr",))
+    props = model.predict_properties(params, properties=("sfh_dpl_age_gyr",))
     assert float(props["sfh_dpl_age_gyr"]) == pytest.approx(
         0.5 * float(age_at_z(z)), rel=0, abs=1e-10
     )
 
     jitted = jax.jit(
-        lambda p: model.predict_properties(p, names=("sfh_dpl_age_gyr",))["sfh_dpl_age_gyr"]
+        lambda p: model.predict_properties(p, properties=("sfh_dpl_age_gyr",))["sfh_dpl_age_gyr"]
     )
     assert float(jitted(params)) == pytest.approx(0.5 * float(age_at_z(z)), rel=0, abs=1e-10)
 
@@ -284,7 +284,7 @@ def test_published_gyr_of_a_fixed_gyr_shim_is_that_gyr(synthetic_ssp_wide):
     z = 0.5
     model = _timing_gyr_model(synthetic_ssp_wide, "dpl", {"age_gyr": Fixed(5.0)}, z)
     props = model.predict_properties(
-        model.spec.sample(jax.random.PRNGKey(0)), names=("sfh_dpl_age_gyr",)
+        model.spec.sample(jax.random.PRNGKey(0)), properties=("sfh_dpl_age_gyr",)
     )
     assert float(props["sfh_dpl_age_gyr"]) == pytest.approx(5.0, rel=0, abs=1e-10)
 
@@ -295,7 +295,7 @@ def test_timing_gyr_property_is_nan_for_an_sfh_without_that_timing(synthetic_ssp
 
     model = _timing_gyr_model(synthetic_ssp_wide, "exp", {"start_frac": Fixed(0.5)}, 0.5)
     props = model.predict_properties(
-        model.spec.sample(jax.random.PRNGKey(0)), names=("sfh_dpl_age_gyr",)
+        model.spec.sample(jax.random.PRNGKey(0)), properties=("sfh_dpl_age_gyr",)
     )
     assert bool(jax.numpy.isnan(props["sfh_dpl_age_gyr"]))
 

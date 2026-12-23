@@ -56,7 +56,7 @@ class TestBitEquality:
         stellar_mass_ref = sfh_qty.stellar_mass
 
         # Get from predict_properties
-        props = base_model.predict_properties(params, names=("stellar_mass",))
+        props = base_model.predict_properties(params, properties=("stellar_mass",))
         stellar_mass = props["stellar_mass"]
 
         # Must match exactly (rtol=0, atol=0)
@@ -68,7 +68,7 @@ class TestBitEquality:
         state = base_model.predict_state(params)
         sfh_qty = state_to_sfh_quantities(state)
 
-        props = base_model.predict_properties(params, names=("stellar_mass_surviving",))
+        props = base_model.predict_properties(params, properties=("stellar_mass_surviving",))
         chex.assert_trees_all_close(
             props["stellar_mass_surviving"],
             sfh_qty.stellar_mass_surviving,
@@ -82,7 +82,7 @@ class TestBitEquality:
         state = base_model.predict_state(params)
         sfh_qty = state_to_sfh_quantities(state)
 
-        props = base_model.predict_properties(params, names=("sfr_100myr",))
+        props = base_model.predict_properties(params, properties=("sfr_100myr",))
         chex.assert_trees_all_close(
             props["sfr_100myr"],
             sfh_qty.sfr_100myr,
@@ -96,7 +96,7 @@ class TestBitEquality:
         state = base_model.predict_state(params)
         sfh_qty = state_to_sfh_quantities(state)
 
-        props = base_model.predict_properties(params, names=("sfr_10myr",))
+        props = base_model.predict_properties(params, properties=("sfr_10myr",))
         chex.assert_trees_all_close(
             props["sfr_10myr"],
             sfh_qty.sfr_10myr,
@@ -110,7 +110,7 @@ class TestBitEquality:
         state = base_model.predict_state(params)
         sfh_qty = state_to_sfh_quantities(state)
 
-        props = base_model.predict_properties(params, names=("ssfr",))
+        props = base_model.predict_properties(params, properties=("ssfr",))
         chex.assert_trees_all_close(
             props["ssfr"],
             sfh_qty.ssfr,
@@ -124,7 +124,7 @@ class TestBitEquality:
         state = base_model.predict_state(params)
         sfh_qty = state_to_sfh_quantities(state)
 
-        props = base_model.predict_properties(params, names=("mass_weighted_age_gyr",))
+        props = base_model.predict_properties(params, properties=("mass_weighted_age_gyr",))
         chex.assert_trees_all_close(
             props["mass_weighted_age_gyr"],
             sfh_qty.mass_weighted_age_gyr,
@@ -138,7 +138,7 @@ class TestBitEquality:
         state = base_model.predict_state(params)
         sfh_qty = state_to_sfh_quantities(state)
 
-        props = base_model.predict_properties(params, names=("mass_weighted_metallicity",))
+        props = base_model.predict_properties(params, properties=("mass_weighted_metallicity",))
         chex.assert_trees_all_close(
             props["mass_weighted_metallicity"],
             sfh_qty.mass_weighted_metallicity,
@@ -155,7 +155,7 @@ class TestLegacyPathAgreement:
         params = base_model.spec.sample(jax.random.PRNGKey(50))
 
         # New path via predict_properties
-        props = base_model.predict_properties(params, names=("stellar_mass",))
+        props = base_model.predict_properties(params, properties=("stellar_mass",))
         stellar_mass = props["stellar_mass"]
 
         # Legacy path via predict_sfh_quantities (independent recompute)
@@ -180,12 +180,12 @@ class TestJITCompatibility:
 
         @jax.jit
         def compute_stellar_mass(p):
-            return base_model.predict_properties(p, names=("stellar_mass",))["stellar_mass"]
+            return base_model.predict_properties(p, properties=("stellar_mass",))["stellar_mass"]
 
         result = compute_stellar_mass(params)
         chex.assert_shape(result, ())
         chex.assert_tree_all_finite(result)
-        eager = base_model.predict_properties(params, names=("stellar_mass",))["stellar_mass"]
+        eager = base_model.predict_properties(params, properties=("stellar_mass",))["stellar_mass"]
         np.testing.assert_allclose(np.asarray(result), np.asarray(eager), rtol=1e-12, atol=0.0)
 
     def test_vmap_batch(self, base_model):
@@ -193,7 +193,7 @@ class TestJITCompatibility:
         params_batch = base_model.spec.sample_batch(jax.random.PRNGKey(52), n=5)
 
         def single_call(p):
-            return base_model.predict_properties(p, names=("stellar_mass",))["stellar_mass"]
+            return base_model.predict_properties(p, properties=("stellar_mass",))["stellar_mass"]
 
         vmapped = jax.vmap(single_call)
         result = vmapped(params_batch)
@@ -210,7 +210,7 @@ class TestJITCompatibility:
         params = base_model.spec.sample(jax.random.PRNGKey(53))
 
         def mass_fn(p):
-            return base_model.predict_properties(p, names=("stellar_mass",))["stellar_mass"]
+            return base_model.predict_properties(p, properties=("stellar_mass",))["stellar_mass"]
 
         # Find a free SFH parameter. Prefer *_log_total_mass: stellar_mass is
         # pinned to exactly 10**log_total_mass regardless of the SFH shape
@@ -243,7 +243,7 @@ class TestKeyError:
         params = base_model.spec.sample(jax.random.PRNGKey(54))
 
         with pytest.raises(KeyError) as exc_info:
-            base_model.predict_properties(params, names=("nonexistent_prop",))
+            base_model.predict_properties(params, properties=("nonexistent_prop",))
 
         assert "nonexistent_prop" in str(exc_info.value)
         # The rule, not the phrasing: a name in no registry is reported as
@@ -536,7 +536,7 @@ class TestSEDGroupBitEquality:
         state = base_model.predict_state(params)
         sed_qty = state_to_sed_quantities(state)
 
-        props = base_model.predict_properties(params, names=("l_bol",))
+        props = base_model.predict_properties(params, properties=("l_bol",))
         chex.assert_trees_all_close(props["l_bol"], sed_qty.l_bol, rtol=0, atol=0)
 
     def test_l_tir(self, base_model):
@@ -547,7 +547,7 @@ class TestSEDGroupBitEquality:
         state = base_model.predict_state(params)
         sed_qty = state_to_sed_quantities(state)
 
-        props = base_model.predict_properties(params, names=("l_tir",))
+        props = base_model.predict_properties(params, properties=("l_tir",))
         chex.assert_trees_all_close(props["l_tir"], sed_qty.l_tir, rtol=0, atol=0)
 
     def test_irx(self, base_model):
@@ -558,7 +558,7 @@ class TestSEDGroupBitEquality:
         state = base_model.predict_state(params)
         sed_qty = state_to_sed_quantities(state)
 
-        props = base_model.predict_properties(params, names=("irx",))
+        props = base_model.predict_properties(params, properties=("irx",))
         chex.assert_trees_all_close(props["irx"], sed_qty.irx, rtol=0, atol=0)
 
     def test_uv_slope_beta(self, base_model):
@@ -569,7 +569,7 @@ class TestSEDGroupBitEquality:
         state = base_model.predict_state(params)
         sed_qty = state_to_sed_quantities(state)
 
-        props = base_model.predict_properties(params, names=("uv_slope_beta",))
+        props = base_model.predict_properties(params, properties=("uv_slope_beta",))
         chex.assert_trees_all_close(props["uv_slope_beta"], sed_qty.uv_slope_beta, rtol=0, atol=0)
 
 
@@ -581,7 +581,7 @@ class TestLuminosityWeightedSFHBitEquality:
         params = base_model.spec.sample(jax.random.PRNGKey(110))
         pred = base_model.predict(params)
 
-        props = base_model.predict_properties(params, names=("luminosity_weighted_age_gyr",))
+        props = base_model.predict_properties(params, properties=("luminosity_weighted_age_gyr",))
         # Documented float-precision tolerance (not rtol=0): the catalog fn
         # computes from the orchestrator's published per-age luminosity
         # (state.derived["L_age"]) while Prediction.sfh recomputes from the full
@@ -600,7 +600,9 @@ class TestLuminosityWeightedSFHBitEquality:
         params = base_model.spec.sample(jax.random.PRNGKey(111))
         pred = base_model.predict(params)
 
-        props = base_model.predict_properties(params, names=("luminosity_weighted_metallicity",))
+        props = base_model.predict_properties(
+            params, properties=("luminosity_weighted_metallicity",)
+        )
         # Documented float-precision tolerance (see luminosity_weighted_age_gyr):
         # orchestrator-L_age route vs the lazy SED-cube helper agree to ~ULP.
         chex.assert_trees_all_close(
@@ -618,7 +620,7 @@ class TestIonizingGroupBitEquality:
         """``q_h`` was retired with no alias (#1206 §C): raises, names ``log_q_h``."""
         params = base_model.spec.sample(jax.random.PRNGKey(120))
         with pytest.raises(KeyError, match="log_q_h"):
-            base_model.predict_properties(params, names=("q_h",))
+            base_model.predict_properties(params, properties=("q_h",))
         # The bridge NamedTuple dropped the field entirely, not just the
         # registry entry (#1206 §C) -- a stray `.q_h` would otherwise pass
         # silently as an `AttributeError` some callers catch too broadly.
@@ -631,7 +633,7 @@ class TestIonizingGroupBitEquality:
         params = base_model.spec.sample(jax.random.PRNGKey(120))
         state = base_model.predict_state(params)
 
-        props = base_model.predict_properties(params, names=("log_q_h",))
+        props = base_model.predict_properties(params, properties=("log_q_h",))
         chex.assert_trees_all_close(
             props["log_q_h"], jnp.asarray(state.derived["log_nion"]), rtol=0, atol=0
         )
@@ -644,7 +646,7 @@ class TestIonizingGroupBitEquality:
         state = base_model.predict_state(params)
         ion_qty = state_to_ionizing_quantities(state)
 
-        props = base_model.predict_properties(params, names=("xi_ion",))
+        props = base_model.predict_properties(params, properties=("xi_ion",))
         chex.assert_trees_all_close(props["xi_ion"], ion_qty.xi_ion, rtol=0, atol=0)
 
 
@@ -682,7 +684,7 @@ class TestRadioGroupBitEquality:
         state = radio_model.predict_state(params)
         radio_qty = state_to_radio_quantities(state)
 
-        props = radio_model.predict_properties(params, names=("l_1p4ghz",))
+        props = radio_model.predict_properties(params, properties=("l_1p4ghz",))
         # Bit-equal: the property fn and state_to_radio_quantities interpolate
         # sed_radio at the identical 21 cm wavelength literal (_WAVE_21CM_AA).
         chex.assert_trees_all_close(props["l_1p4ghz"], radio_qty.l_1p4ghz, rtol=0, atol=0)
@@ -695,7 +697,7 @@ class TestRadioGroupBitEquality:
         state = radio_model.predict_state(params)
         radio_qty = state_to_radio_quantities(state)
 
-        props = radio_model.predict_properties(params, names=("l_thermal",))
+        props = radio_model.predict_properties(params, properties=("l_thermal",))
         chex.assert_trees_all_close(props["l_thermal"], radio_qty.l_thermal, rtol=0, atol=0)
 
 
@@ -737,7 +739,7 @@ class TestXRayGroupBitEquality:
         state = xray_model.predict_state(params)
         xray_qty = state_to_xray_quantities(state)
 
-        props = xray_model.predict_properties(params, names=("l_x_xrb",))
+        props = xray_model.predict_properties(params, properties=("l_x_xrb",))
         chex.assert_trees_all_close(props["l_x_xrb"], xray_qty.l_x_xrb, rtol=0, atol=0)
 
     def test_l_x_agn(self, xray_model):
@@ -755,7 +757,7 @@ class TestXRayGroupBitEquality:
         state = xray_model.predict_state(params)
         xray_qty = state_to_xray_quantities(state)
 
-        props = xray_model.predict_properties(params, names=("l_x_agn",))
+        props = xray_model.predict_properties(params, properties=("l_x_agn",))
         chex.assert_trees_all_close(props["l_x_agn"], xray_qty.l_x_agn, rtol=0, atol=0)
         assert float(props["l_x_agn"]) > 0.0
 
@@ -777,14 +779,14 @@ class TestLinesGroupNaNBehavior:
         """halpha returns NaN when nebular component has no catalog."""
         params = base_model.spec.sample(jax.random.PRNGKey(150))
 
-        props = base_model.predict_properties(params, names=("halpha",))
+        props = base_model.predict_properties(params, properties=("halpha",))
         assert jnp.isnan(props["halpha"])
 
     def test_bpt_nii_is_nan_when_no_catalog(self, base_model):
         """bpt_nii returns NaN when nebular component has no catalog."""
         params = base_model.spec.sample(jax.random.PRNGKey(151))
 
-        props = base_model.predict_properties(params, names=("bpt_nii",))
+        props = base_model.predict_properties(params, properties=("bpt_nii",))
         assert jnp.isnan(props["bpt_nii"])
 
 

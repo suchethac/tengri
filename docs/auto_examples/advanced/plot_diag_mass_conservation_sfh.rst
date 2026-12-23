@@ -125,7 +125,7 @@ Reference: Mass conservation identity: M_formed = ∫ SFR(t) dt.
                     m_manual = float(np.trapezoid(sfr, t_lookback_yr))
 
                     # Library integration via predict_properties
-                    q = model.predict_properties(params, names=("stellar_mass",))
+                    q = model.predict_properties(params, properties=("stellar_mass",))
                     m_lib = float(q["stellar_mass"])
 
                     m_manual_list.append(m_manual)

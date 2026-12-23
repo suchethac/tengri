@@ -146,7 +146,7 @@ LINE_NAMES = ["Hβ", "[O III] 5007", "Hα", "[N II] 6584"]
 
 rows = []
 for name, model in MODELS.items():
-    props = model.predict_properties(PARAMS[name], names=("sfr_10myr", "sfr_100myr"))
+    props = model.predict_properties(PARAMS[name], properties=("sfr_10myr", "sfr_100myr"))
     fluxes = np.asarray(model.predict_line_fluxes(PARAMS[name], target_wavelengths=LINE_TARGETS))
     rows.append((name, props, fluxes))
 
@@ -369,7 +369,7 @@ def sweep_point(logu, frac):
         "neb_logU": float(logu),
         "neb_logZ_gas": Z_SOLAR_GAS,
     }
-    props = model_sweep.predict_properties(p, names=("sfr_10myr", "sfr_100myr", "stellar_mass"))
+    props = model_sweep.predict_properties(p, properties=("sfr_10myr", "sfr_100myr", "stellar_mass"))
     flux_ha = float(
         np.asarray(model_sweep.predict_line_fluxes(p, target_wavelengths=HA_TARGET, redden=False))[0]
     )
@@ -432,7 +432,7 @@ for logu in EW_LOGU:
             "neb_logU": float(logu),
             "neb_logZ_gas": Z_SOLAR_GAS,
         }
-        props = model_sweep.predict_properties(p, names=("sfr_10myr", "stellar_mass"))
+        props = model_sweep.predict_properties(p, properties=("sfr_10myr", "stellar_mass"))
         pred = model_sweep.predict(p)
         flux_ha = float(
             np.asarray(model_sweep.predict_line_fluxes(p, target_wavelengths=HA_TARGET))[0]

@@ -1006,7 +1006,7 @@ class Catalog:
             names = tuple(properties)
 
             def _props(params):
-                return self.fwd.predict_properties(params, names=names)
+                return self.fwd.predict_properties(params, properties=names)
 
             # predict_properties returns dict[str, scalar]; vmapped and joined
             # per key that is already {name: (N,)}.

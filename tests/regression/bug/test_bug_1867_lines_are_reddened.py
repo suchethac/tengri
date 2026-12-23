@@ -8,7 +8,7 @@
 -> ``state.derived["line_lums"]`` — the component's INTRINSIC publication
 (pre-dust by design, ``forward/component_factory.py``). The attenuation is
 computed on every access and discarded, so ``pred.lines.*`` and
-``predict_properties(names=("halpha", ...))`` are both un-reddened while
+``predict_properties(properties=("halpha", ...))`` are both un-reddened while
 documented as observed. Measured: Balmer decrement pinned at 2.7886 across
 ``dust_tau_diff`` 0.8 -> 2.5, where ``predict_line_fluxes(redden=True)``
 correctly rose 4.3282 -> 7.3814.
@@ -182,8 +182,8 @@ def test_predict_properties_lines_are_reddened(model, sweep):
     """
     lo, hi = sweep
     names = ("halpha", "hbeta")
-    p_lo = model.predict_properties(lo, names=names)
-    p_hi = model.predict_properties(hi, names=names)
+    p_lo = model.predict_properties(lo, properties=names)
+    p_hi = model.predict_properties(hi, properties=names)
     d_lo = float(np.asarray(p_lo["halpha"] / p_lo["hbeta"]))
     d_hi = float(np.asarray(p_hi["halpha"] / p_hi["hbeta"]))
     assert d_hi - d_lo > _MOVED, (
@@ -223,10 +223,14 @@ def test_the_published_balmer_decrement_property_rises(model, sweep):
     """
     lo, hi = sweep
     d_lo = float(
-        np.asarray(model.predict_properties(lo, names=("balmer_decrement",))["balmer_decrement"])
+        np.asarray(
+            model.predict_properties(lo, properties=("balmer_decrement",))["balmer_decrement"]
+        )
     )
     d_hi = float(
-        np.asarray(model.predict_properties(hi, names=("balmer_decrement",))["balmer_decrement"])
+        np.asarray(
+            model.predict_properties(hi, properties=("balmer_decrement",))["balmer_decrement"]
+        )
     )
     assert d_hi - d_lo > _MOVED, (
         f"published balmer_decrement did not move under dust ({d_lo} -> {d_hi}); "
@@ -253,7 +257,7 @@ def test_the_log_companion_follows_its_linear_sibling(model, sweep):
 
     lo, hi = sweep
     for label, params in (("tau_lo", lo), ("tau_hi", hi)):
-        out = model.predict_properties(params, names=("halpha", "hbeta", "log_halpha"))
+        out = model.predict_properties(params, properties=("halpha", "hbeta", "log_halpha"))
         linear = float(np.asarray(out["halpha"]))
         log_companion = float(np.asarray(out["log_halpha"]))
         expected = np.log10(linear) + LOG10_L_SUN
@@ -270,8 +274,12 @@ def test_the_log_companion_is_itself_reddened(model, sweep):
     test cannot stand on its own.
     """
     lo, hi = sweep
-    v_lo = float(np.asarray(model.predict_properties(lo, names=("log_halpha",))["log_halpha"]))
-    v_hi = float(np.asarray(model.predict_properties(hi, names=("log_halpha",))["log_halpha"]))
+    v_lo = float(
+        np.asarray(model.predict_properties(lo, properties=("log_halpha",))["log_halpha"])
+    )
+    v_hi = float(
+        np.asarray(model.predict_properties(hi, properties=("log_halpha",))["log_halpha"])
+    )
     assert v_lo - v_hi > 0.05, (
         f"log_halpha did not dim under dust ({v_lo} -> {v_hi} dex); "
         "the log catalog is still intrinsic"
@@ -392,7 +400,7 @@ def test_every_public_line_surface_shares_one_screen(ssp_bare, observation, law)
     pred = model.predict(params)
     d_lines = float(np.asarray(pred.lines.halpha / pred.lines.hbeta))
     d_fluxes = _decrement_from_fluxes(model, params, redden=True)
-    props = model.predict_properties(params, names=("balmer_decrement",))
+    props = model.predict_properties(params, properties=("balmer_decrement",))
     d_property = float(np.asarray(props["balmer_decrement"]))
 
     assert d_fluxes == pytest.approx(d_lines, rel=1e-6), (

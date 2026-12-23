@@ -91,7 +91,7 @@ _SURFACES = {
         "luminosity_weighted_metallicity"
     ],
     "predict_properties(mass_weighted)": lambda m, p: m.predict_properties(
-        p, names=("mass_weighted_metallicity",)
+        p, properties=("mass_weighted_metallicity",)
     )["mass_weighted_metallicity"],
     "pred.sfh.mass_weighted_metallicity": lambda m, p: m.predict(p).sfh.mass_weighted_metallicity,
     "pred.sfh.luminosity_weighted_metallicity": lambda m, p: (

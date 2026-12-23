@@ -221,7 +221,7 @@ class PriorPredictive:
 
         spec = Parameters(sfh_dpl_alpha=Uniform(0.5, 4.0), sfh_dpl_beta=Uniform(0.5, 4.0))
         model = SEDModel(spec, ssp_data, filter_names=["sdss_r", "sdss_i"])
-        ppc = model.prior_predictive(n=200, seed=0)
+        ppc = model.prior_predictive(n=200, key=jax.random.PRNGKey(0))
         ppc.flux.shape  # (200, 2)
         ppc.sfh.shape  # (200, n_grid)
         check = ppc.check_finite()

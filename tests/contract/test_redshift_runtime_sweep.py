@@ -1123,8 +1123,8 @@ def test_properties_at_fixed_parameters_follow_the_runtime_redshift(representati
     """Properties at one parameter point equal a Fixed-z build's, extensive and intensive."""
     base = _fit_model(representation, Fixed(Z_PLACEHOLDER))
     runtime = base if representation == "wp" else base.with_runtime_redshift(None)
-    got = runtime.predict_properties({**FIT_TRUTH, "redshift": z}, names=PROPERTY_NAMES)
-    ref = _fit_model("exact", Fixed(z)).predict_properties(FIT_TRUTH, names=PROPERTY_NAMES)
+    got = runtime.predict_properties({**FIT_TRUTH, "redshift": z}, properties=PROPERTY_NAMES)
+    ref = _fit_model("exact", Fixed(z)).predict_properties(FIT_TRUTH, properties=PROPERTY_NAMES)
     for name in PROPERTY_NAMES:
         np.testing.assert_allclose(
             np.asarray(got[name]),

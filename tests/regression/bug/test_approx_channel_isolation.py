@@ -163,7 +163,7 @@ def _photometry_and_eb(ssp, obs, groups, approx):
     model = _build(ssp, obs, groups, approx)
     params = _at_prior_center(model)
     phot = np.asarray(model.predict_photometry(params), dtype=np.float64)
-    props = model.predict_properties(params, names=_EB_KEYS)
+    props = model.predict_properties(params, properties=_EB_KEYS)
     eb = {k: float(np.asarray(props[k])) for k in _EB_KEYS}
     return phot, eb, model
 

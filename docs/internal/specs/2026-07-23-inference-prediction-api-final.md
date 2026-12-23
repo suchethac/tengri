@@ -399,7 +399,7 @@ pred.rest_sed(); pred.rest_sed(wave); pred.properties["stellar_mass"]
 pred = fwd.predict(params)         # + instrument accessors                        ✓
 pred.photometry(); pred.spectrum(wave_obs); pred.obs_sed()
 
-fwd.predict_properties(params, names=("stellar_mass", "sfr"))   # the ONE jit/vmap surface ✓
+fwd.predict_properties(params, properties=("stellar_mass", "sfr"))   # the ONE jit/vmap surface ✓
 ```
 
 Preserved rules (NAMING_CONTRACT §4b): `predict()` takes `params` and nothing else; arrays don't carry their axis (`pred.wave_rest`/`pred.wave_obs`); `obs_sed()` is L_ν (a *frame*, not a flux); bare `pred.rest_sed` raises.

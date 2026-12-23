@@ -12,8 +12,8 @@ deprecated                 replacement
 ``predict_obs_sed``        ``pred.obs_sed()``
 ``predict_derived``        ``pred.properties``
 ``predict_magnitudes``     ``pred.magnitudes()``
-``predict_sfh_quantities`` ``predict_properties(names=...)``
-``predict_sed_quantities`` ``predict_properties(names=...)``
+``predict_sfh_quantities`` ``predict_properties(properties=...)``
+``predict_sed_quantities`` ``predict_properties(properties=...)``
 =========================  ==========================================
 
 Two things must hold, and the second is the one that bites: the warning has to

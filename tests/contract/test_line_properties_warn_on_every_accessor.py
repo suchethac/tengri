@@ -11,7 +11,7 @@ accessor                                     value   warned
 ===========================================  ======  =======
 ``pred.lines.halpha``                        NaN     yes
 ``pred.properties["halpha"]``                NaN     **no**
-``predict_properties(names=("halpha",))``    NaN     **no**
+``predict_properties(properties=("halpha",))``    NaN     **no**
 ===========================================  ======  =======
 
 The two silent ones include ``predict_properties`` — the surface the naming
@@ -73,8 +73,8 @@ def _line_warnings(fn) -> list[str]:
 _ACCESSORS = {
     "pred.lines.halpha": lambda m, p: m.predict(p).lines.halpha,
     "pred.properties['halpha']": lambda m, p: m.predict(p).properties["halpha"],
-    "predict_properties(names=('halpha',))": lambda m, p: m.predict_properties(
-        p, names=("halpha",)
+    "predict_properties(properties=('halpha',))": lambda m, p: m.predict_properties(
+        p, properties=("halpha",)
     )["halpha"],
 }
 
@@ -136,7 +136,7 @@ class TestItStaysQuietWhenItShould:
     def test_a_non_line_property_does_not_warn(self, no_lines_model):
         params = {}  # All parameters are Fixed in this model
         messages = _line_warnings(
-            lambda: no_lines_model.predict_properties(params, names=("stellar_mass",))
+            lambda: no_lines_model.predict_properties(params, properties=("stellar_mass",))
         )
         assert not messages, f"asking for stellar_mass warned about emission lines: {messages}"
 

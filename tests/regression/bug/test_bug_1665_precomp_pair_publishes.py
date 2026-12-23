@@ -228,8 +228,8 @@ def test_sed_derived_properties_are_exact_on_the_fast_path():
 
     sid = _index_data()
     names = (*sorted(_FAST_NEBULAR_UNSAFE_PROPERTIES), "stellar_mass")
-    exact = _build(_approx_arms()["exact"](), sid).predict_properties({}, names=names)
-    fast = _build((WavePrecomp(), FeaturePrecomp()), sid).predict_properties({}, names=names)
+    exact = _build(_approx_arms()["exact"](), sid).predict_properties({}, properties=names)
+    fast = _build((WavePrecomp(), FeaturePrecomp()), sid).predict_properties({}, properties=names)
 
     assert "stellar_mass" not in _FAST_NEBULAR_UNSAFE_PROPERTIES
 

@@ -878,7 +878,7 @@ _PROPERTIES = _Tutorial(
         from tengri import vmap_chunked
 
         props = vmap_chunked(
-            lambda p: model.predict_properties(p, names=("stellar_mass", "sfr_100myr")),
+            lambda p: model.predict_properties(p, properties=("stellar_mass", "sfr_100myr")),
             chunk_size=256,
         )(params_batch)
         props["stellar_mass"]  # shape (10_000,)

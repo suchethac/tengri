@@ -165,7 +165,7 @@ def test_log_l_x_xrb_is_the_emitted_band_luminosity(ssp, sfh_name, xray_type):
     model = _build(ssp, _SFHS[sfh_name], xray_type)
     _, _, wave, terms = _emitted(model, xray_type)
     expected = np.log10(_band(wave, terms["hmxb"] + terms["lmxb"], 2.0, 10.0))
-    prop = float(model.predict_properties({}, names=("log_l_x_xrb",))["log_l_x_xrb"])
+    prop = float(model.predict_properties({}, properties=("log_l_x_xrb",))["log_l_x_xrb"])
     assert prop == pytest.approx(expected, abs=2e-3)
 
 
@@ -175,7 +175,7 @@ def test_log_l_x_agn_is_the_emitted_corona_band_luminosity(ssp, xray_type):
     model = _build(ssp, _SFHS["delayed"], xray_type, agn=_AGN)
     _, _, wave, terms = _emitted(model, xray_type)
     expected = np.log10(_band(wave, terms["agn"], 2.0, 10.0))
-    prop = float(model.predict_properties({}, names=("log_l_x_agn",))["log_l_x_agn"])
+    prop = float(model.predict_properties({}, properties=("log_l_x_agn",))["log_l_x_agn"])
     assert prop == pytest.approx(expected, abs=2e-3)
 
 
@@ -191,14 +191,14 @@ def test_hot_gas_band_luminosity_is_the_emitted_one(ssp):
 def test_no_agn_property_is_minus_infinity(ssp):
     """Without an AGN the corona luminosity is exactly zero, i.e. -inf in dex."""
     model = _build(ssp, _SFHS["const"], "yang20")
-    prop = float(model.predict_properties({}, names=("log_l_x_agn",))["log_l_x_agn"])
+    prop = float(model.predict_properties({}, properties=("log_l_x_agn",))["log_l_x_agn"])
     assert prop == -np.inf
 
 
 def _properties(ssp, dtype64, xray_type, sfh, agn):
     with jax.enable_x64(dtype64):
         model = _build(ssp, sfh, xray_type, agn=agn)
-        props = model.predict_properties({}, names=("log_l_x_xrb", "log_l_x_agn"))
+        props = model.predict_properties({}, properties=("log_l_x_xrb", "log_l_x_agn"))
         return {k: float(v) for k, v in props.items()}
 
 
@@ -297,7 +297,7 @@ def test_log_properties_across_the_declared_mass_prior_in_float32(ssp, xray_type
     for x in grid:
         with jax.enable_x64(True):
             p = {name: float(x)}
-            ref = {k: float(v) for k, v in model64.predict_properties(p, names=names).items()}
+            ref = {k: float(v) for k, v in model64.predict_properties(p, properties=names).items()}
             inp = comp.emitter_inputs(model64.predict_state(p).derived)
             expected = _lehmer2016_log_xrb(
                 float(inp["sfr"]),
@@ -306,7 +306,7 @@ def test_log_properties_across_the_declared_mass_prior_in_float32(ssp, xray_type
                 float(inp["stellar_age_gyr"]),
             )
         with jax.enable_x64(False):
-            out = model32.predict_properties({name: np.float32(x)}, names=names)
+            out = model32.predict_properties({name: np.float32(x)}, properties=names)
             assert all(np.asarray(v).dtype == np.float32 for v in out.values())
             f32 = {k: float(v) for k, v in out.items()}
         for k in names:

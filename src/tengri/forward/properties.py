@@ -23,7 +23,7 @@ Define properties on a component::
 Access properties on a model::
 
     model = SEDModel.build(...)
-    props = model.predict_properties(params, names=("stellar_mass",))
+    props = model.predict_properties(params, properties=("stellar_mass",))
     # or
     pred = model.predict(params)
     stellar_mass = pred.stellar_mass

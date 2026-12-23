@@ -203,8 +203,8 @@ def test_absorbed_energy_keys_are_bit_identical_to_exact_on_the_no_ir_pair(ssp_d
     base = dict(pair.spec.sample(jax.random.PRNGKey(0)))
     for tau_bc, tau_diff, sfh_key in itertools.product((0.0, 2.0, 4.0), (0.0, 2.0, 4.0), _SFH):
         p = _grid_point(base, tau_bc, tau_diff, sfh_key, -2.25, -0.4)
-        got = pair.predict_properties(p, names=_ABSORBED_KEYS)
-        ref = exact.predict_properties(p, names=_ABSORBED_KEYS)
+        got = pair.predict_properties(p, properties=_ABSORBED_KEYS)
+        ref = exact.predict_properties(p, properties=_ABSORBED_KEYS)
         for key in _ABSORBED_KEYS:
             np.testing.assert_array_equal(
                 np.asarray(got[key]),

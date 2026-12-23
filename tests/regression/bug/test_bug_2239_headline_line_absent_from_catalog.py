@@ -178,7 +178,7 @@ def test_halpha_does_not_warn_on_the_legacy_subset(_cue_fixture_available):
 
 @requires_cue_weights
 def test_predict_properties_is_jit_safe_for_line_properties(_cue_fixture_available):
-    """``jax.jit(predict_properties(names=(...)))`` must not raise, either catalog.
+    """``jax.jit(predict_properties(properties=(...)))`` must not raise, either catalog.
 
     No blanket ignore: exactly one of the four (full_catalog, name) cases is
     expected to warn (civ_1549 on the legacy subset); the other three must
@@ -191,7 +191,7 @@ def test_predict_properties_is_jit_safe_for_line_properties(_cue_fixture_availab
 
             @jax.jit
             def _compute(p, _model=model, _name=name):
-                return _model.predict_properties(p, names=(_name,))[_name]
+                return _model.predict_properties(p, properties=(_name,))[_name]
 
             expect_warning = full_catalog is False and name == "civ_1549"
             if expect_warning:
@@ -229,7 +229,7 @@ def test_predict_properties_is_vmap_safe_for_a_line_property(_cue_fixture_availa
     params_batch = model.spec.sample_batch(jax.random.PRNGKey(0), n=4)
 
     def _single(p):
-        return model.predict_properties(p, names=("halpha",))["halpha"]
+        return model.predict_properties(p, properties=("halpha",))["halpha"]
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -251,7 +251,7 @@ def test_civ_1549_warns_at_trace_time_under_jit_on_the_legacy_subset(_cue_fixtur
 
     @jax.jit
     def _compute(p):
-        return model.predict_properties(p, names=("civ_1549",))["civ_1549"]
+        return model.predict_properties(p, properties=("civ_1549",))["civ_1549"]
 
     with pytest.warns(UserWarning, match=r"'civ_1549'.*full_catalog"):
         value = float(_compute(params))

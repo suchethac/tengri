@@ -60,7 +60,17 @@ warnings.filterwarnings("ignore")
 
 import tengri
 from _setup import FIG_DIR, REPO_ROOT
-from tengri import DEFAULT, Fixed, FREE, ForwardModel, Observation, Photometry, SEDModel, Uniform, WavePrecomp
+from tengri import (
+    DEFAULT,
+    Fixed,
+    FREE,
+    ForwardModel,
+    Observation,
+    Photometry,
+    SEDModel,
+    Uniform,
+    WavePrecomp,
+)
 from tengri.units import ab_mag_to_fnu
 
 
@@ -771,7 +781,7 @@ def collect_predictions(g, route):
 
         # Derived quantities: predict_properties is the single JIT/vmap surface.
         q = vmap_chunked(
-            lambda p, m=model: m.predict_properties(p, names=("stellar_mass", "sfr_100myr")),
+            lambda p, m=model: m.predict_properties(p, properties=("stellar_mass", "sfr_100myr")),
             batch,
             n_use,
         )

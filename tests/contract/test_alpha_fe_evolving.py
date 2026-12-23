@@ -704,7 +704,7 @@ def _phot_and_absorbed(model, z):
     params = {"redshift": z}
     phot = np.asarray(model.predict_photometry(params))
     props = model.predict_properties(
-        params, names=("l_dust_absorbed",), template_data=model._template_data_for_jit()
+        params, properties=("l_dust_absorbed",), template_data=model._template_data_for_jit()
     )
     return phot, float(props["l_dust_absorbed"])
 

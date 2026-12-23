@@ -2123,7 +2123,7 @@ class Prediction:
 
     **For batch computation, use JIT-compatible methods instead:**
 
-    >>> batch = jax.vmap(lambda p: model.predict_properties(p, names=("stellar_mass",)))(
+    >>> batch = jax.vmap(lambda p: model.predict_properties(p, properties=("stellar_mass",)))(
     ...     params_batch
     ... )
     """
@@ -2255,7 +2255,7 @@ class Prediction:
         raise TypeError(
             "Prediction objects are not JIT/vmap-compatible due to Python-level "
             "caching. For batch computations use model.predict_properties("
-            "params, names=(...)), the one JIT/vmap-safe surface for derived "
+            "params, properties=(...)), the one JIT/vmap-safe surface for derived "
             "quantities, or model.predict_photometry(params) on an inference "
             "hot path. Both return plain JAX values suitable for jax.vmap "
             "and jax.jit."

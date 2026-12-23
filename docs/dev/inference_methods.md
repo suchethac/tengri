@@ -1911,9 +1911,9 @@ independent and embarrassingly parallel.
 
 ### `chain_parallel`
 
-`run_nuts` and `run_dynamic_hmc` accept `chain_parallel: {"auto", "vmap", "pmap", "sequential"}`
-(default `"auto"`); `mcmc_hmc`'s existing `chain_method="parallel"` already covers
-the same ground via the same underlying `_parallel_chains` (`jax.pmap`) executor.
+`run_nuts`, `run_hmc` and `run_dynamic_hmc` accept
+`chain_parallel: {"auto", "vmap", "pmap", "sequential"}`; all three share the same
+underlying `_parallel_chains` (`jax.pmap`) executor.
 
 - `"vmap"`: the original single-device SIMD-batched behavior.
 - `"pmap"`: maps `n_chains` chains one-per-device via `jax.pmap`. Raises

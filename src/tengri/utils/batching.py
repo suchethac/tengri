@@ -194,7 +194,7 @@ def vmap_chunked(fn, chunk_size: int = 16, *, shared=None):
     --------
     >>> from tengri import vmap_chunked
     >>> masses = vmap_chunked(  # doctest: +SKIP
-    ...     lambda p: model.predict_properties(p, names=("stellar_mass",)),
+    ...     lambda p: model.predict_properties(p, properties=("stellar_mass",)),
     ...     chunk_size=32,
     ... )(posterior.samples)
     >>> masses["stellar_mass"].shape  # doctest: +SKIP

@@ -1432,7 +1432,7 @@ the unit-standard rule this establishes.
 | --- | --- | --- |
 | `halpha`, `hbeta`, `lya`, `oii`, `oiii_4959`, `oiii_5007`, `nii_6548`, `nii_6584`, `sii_6717`, `sii_6731`, `civ_1549` — `[erg/s]` | Same names, `[Lsun]` | No alias. `log_<name>` (dex re erg/s) unchanged: `log_halpha == log10(halpha * L_sun)` |
 | `l_x_xrb`, `l_x_agn`, `l_x_total` — `[erg/s]` | Same names, `[Lsun]` | No alias. `log_l_x_*` (dex re erg/s) unchanged |
-| `q_h` [photons/s] (`pred.q_h`, `pred.ionizing.q_h`, `predict_properties(names=("q_h",))`) | `log_q_h` [dex re photons/s]; `q_h = 10**log_q_h` | `q_h` raises `KeyError` naming `log_q_h`. No re-united `Lsun`-style form: every physical `q_h` overflows float32 in any linear unit |
+| `q_h` [photons/s] (`pred.q_h`, `pred.ionizing.q_h`, `predict_properties(properties=("q_h",))`) | `log_q_h` [dex re photons/s]; `q_h = 10**log_q_h` | `q_h` raises `KeyError` naming `log_q_h`. No re-united `Lsun`-style form: every physical `q_h` overflows float32 in any linear unit |
 | `agn_grahsp_l5100` — `LogUniform(1e42, 1e47)` [erg/s] | `agn_grahsp_log_l5100` — `Uniform(42.0, 47.0)` [dex] | No alias |
 
 Consumer-side translations: `halpha_erg_s = halpha * 3.828e33`; `q_h_linear =

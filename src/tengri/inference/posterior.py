@@ -228,13 +228,15 @@ class PosteriorProperties(ReadOnlyPropertyMapping, Mapping):
         if post.samples is None:
             # MAP: one point, no sample axis. Same key, zero extra axes.
             values = model.predict_properties(
-                post._with_runtime(post.params), names=names, **tables
+                post._with_runtime(post.params), properties=names, **tables
             )
         else:
             from tengri.utils.batching import vmap_chunked
 
             fn = vmap_chunked(
-                lambda p, sh: model.predict_properties(post._with_runtime(p), names=names, **sh),
+                lambda p, sh: model.predict_properties(
+                    post._with_runtime(p), properties=names, **sh
+                ),
                 chunk_size=_PROPERTY_CHUNK,
                 shared=tables,
             )

@@ -90,7 +90,7 @@ def test_table_history_younger_than_its_first_row_forms_nothing(synthetic_ssp_wi
     sfr = np.full(t_gyr.shape, 3.0)
     sfr[0] = 0.0
     params = {"sfh_t_gyr": jnp.asarray(t_gyr), "sfh_sfr": jnp.asarray(sfr)}
-    formed = float(model.predict_properties(params, names=("stellar_mass",))["stellar_mass"])
+    formed = float(model.predict_properties(params, properties=("stellar_mass",))["stellar_mass"])
     # Every row is younger than age(z = 0.05) = 13.09 Gyr, so the table integral is exact.
     expected = float(np.trapezoid(sfr, t_gyr * 1e9))
     assert formed == pytest.approx(expected, rel=1e-10)

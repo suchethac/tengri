@@ -2277,7 +2277,7 @@ _ADAPT_IRRELEVANT: dict[str, str] = {
     "n_burnin": "post-warmup draws discarded Python-side; does not change what is tuned",
     "n_samples": "post-warmup draw count; does not change what is tuned",
     "n_chains": "chain count; the same adaptation seeds every chain",
-    "chain_method": "sampling batching strategy (vmap/sequential); does not change what is tuned",
+    "chain_parallel": "chain layout (vmap/pmap/sequential); does not change what is tuned",
     "verbose": "logging only",
     "progress": "progress-reporting only",
     "progress_bar": "progress-reporting only",
@@ -2672,8 +2672,8 @@ def _vmap_chains(
     sequential 2.91, vmap 4.2. Vmap is slower for NUTS because each vmapped step
     waits for the deepest tree in the batch. ``run_nuts`` and ``run_dynamic_hmc``
     resolve ``"auto"`` themselves and pass the concrete layout through, so this
-    function's own default only matters to callers (GHMC, MCLMC, HMC's
-    ``chain_method``) that do not pass ``chain_parallel`` at all.
+    function's own default only matters to callers (GHMC, MCLMC) that do not pass
+    ``chain_parallel`` at all.
     Per-chain burnin is discarded before the ``(n_chains, n_iter, ...)`` →
     flattened reshape so ``n_burnin`` correctly applies to *each* chain.
 
@@ -2810,10 +2810,10 @@ def _parallel_chains(
     n_dev = jax.device_count()
     if n_dev < n_chains:
         raise RuntimeError(
-            f"chain_method='parallel' needs at least n_chains={n_chains} JAX devices, "
+            f"chain_parallel='pmap' needs at least n_chains={n_chains} JAX devices, "
             f"found {n_dev}. On CPU, set "
             f"XLA_FLAGS=--xla_force_host_platform_device_count={n_chains} before importing "
-            f"jax / tengri, or use chain_method='vmap'."
+            f"jax / tengri, or use chain_parallel='vmap'."
         )
     devices = jax.devices()[:n_chains]
 
@@ -2848,77 +2848,6 @@ def _parallel_chains(
     # (n_chains, n_iter, D) floats -- kilobytes -- so the gather is free.
     out = jax.device_get(out)
     return _trim_and_flatten_chains(out, n_burnin)
-
-
-def _sequential_chains(
-    init_state_fn,
-    chain_scan_fn,
-    *,
-    init_flat,
-    chain_key,
-    n_chains,
-    n_iter,
-    n_burnin,
-    jitter_scale=1e-3,
-):
-    """Run ``n_chains`` MCMC chains one at a time, the memory-frugal executor.
-
-    Same jitter / burn-in / flatten contract and return shape as
-    :func:`_vmap_chains`, but the chains are looped in Python instead of
-    SIMD-batched. ``chain_scan_fn`` is a single-chain program, compiled once on
-    the first call and reused, so **peak memory stays at one chain's** rather
-    than ``n_chains`` × (the vmap path compiles the whole batch into one XLA
-    program, which is what OOMs a dense-mass multi-chain fit on modest RAM).
-    The trade-off is wall time: ~``n_chains`` × a single chain's sampling. This
-    is the default for a converged multi-chain fit that must run on cheap
-    hardware; use ``chain_method="vmap"`` / ``"parallel"`` when RAM / devices
-    allow.
-
-    Parameters
-    ----------
-    init_state_fn, chain_scan_fn, init_flat, chain_key, n_chains, n_iter, \
-    n_burnin, jitter_scale
-        Identical to :func:`_vmap_chains`.
-
-    Returns
-    -------
-    Same shape as :func:`_vmap_chains`.
-    """
-    keys = jax.random.split(chain_key, n_chains + 2)
-    new_chain_key, jitter_key, init_key_seed = keys[0], keys[1], keys[2]
-    per_chain_init_keys = jax.random.split(init_key_seed, n_chains)
-    jitter = jitter_scale * jax.random.normal(jitter_key, shape=(n_chains, init_flat.shape[0]))
-    init_flat_batch = init_flat[None, :] + jitter
-    per_chain_keys = jax.random.split(new_chain_key, n_chains * n_iter)
-    per_chain_keys = per_chain_keys.reshape(n_chains, n_iter, 2)
-
-    import inspect as _inspect
-
-    arity = len(_inspect.signature(init_state_fn).parameters)
-
-    per_chain_out = []
-    for c in range(n_chains):
-        if arity == 1:
-            state = init_state_fn(init_flat_batch[c])
-        else:
-            state = init_state_fn(init_flat_batch[c], per_chain_init_keys[c])
-        out = chain_scan_fn(state, per_chain_keys[c])
-        if n_burnin > 0:
-            out = jax.tree_util.tree_map(lambda a: a[n_burnin:], out)
-        jax.block_until_ready(out)  # free this chain's trace before the next
-        per_chain_out.append(out)
-
-    # Stack over chains, then flatten (n_chains, per_chain, ...) -> (total, ...).
-    stacked = jax.tree_util.tree_map(lambda *xs: jnp.stack(xs), *per_chain_out)
-
-    def _flatten(arr):
-        if arr.ndim >= 2:
-            return arr.reshape(-1, *arr.shape[2:])
-        return arr.reshape(-1)
-
-    if isinstance(stacked, tuple):
-        return tuple(_flatten(a) for a in stacked)
-    return _flatten(stacked)
 
 
 # ---------------------------------------------------------------------------

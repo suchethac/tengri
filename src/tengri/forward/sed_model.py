@@ -7981,7 +7981,7 @@ class SEDModel(_ModelRuntime):
 
         >>> import jax
         >>> params_batch = spec.sample(jax.random.PRNGKey(0), n=10000)
-        >>> sfh_fn = jax.vmap(lambda p: model.predict_properties(p, names=("stellar_mass",)))
+        >>> sfh_fn = jax.vmap(lambda p: model.predict_properties(p, properties=("stellar_mass",)))
         >>> sfh_batch = sfh_fn(params_batch)
         >>> sfh_batch["stellar_mass"].shape  # (10000,)
         >>> sfh_batch["stellar_mass"].mean()
@@ -10834,7 +10834,7 @@ class SEDModel(_ModelRuntime):
         return self._property_catalog
 
     def predict_properties(
-        self, params, names=None, *, ssp_data=None, template_data=None, ztable_data=None
+        self, params, properties=None, *, ssp_data=None, template_data=None, ztable_data=None
     ):
         """Compute derived properties from the forward state.
 
@@ -10848,7 +10848,7 @@ class SEDModel(_ModelRuntime):
         params : dict
             Free parameters only, using public parameter names. A key the
             spec declared ``Fixed`` is refused with ``ParameterError``.
-        names : tuple[str] or list[str], optional
+        properties : tuple[str] or list[str], optional
             Property names to compute. If None, computes all available
             properties. Each name must be in :attr:`available_properties`,
             else :exc:`KeyError` is raised.
@@ -10869,7 +10869,7 @@ class SEDModel(_ModelRuntime):
         Raises
         ------
         KeyError
-            If any name in ``names`` is not in :attr:`available_properties`.
+            If any name in ``properties`` is not in :attr:`available_properties`.
             The error message lists the available names.
 
         Notes
@@ -10881,7 +10881,7 @@ class SEDModel(_ModelRuntime):
 
             @jax.jit
             def compute_stellar_mass(p):
-                return model.predict_properties(p, names=("stellar_mass",))["stellar_mass"]
+                return model.predict_properties(p, properties=("stellar_mass",))["stellar_mass"]
 
         The returned dict has JAX-array values, so downstream operations on
         the scalars are fully differentiable.
@@ -10897,7 +10897,7 @@ class SEDModel(_ModelRuntime):
 
         >>> model = SEDModel.build(...)
         >>> params = {...}
-        >>> props = model.predict_properties(params, names=("stellar_mass",))
+        >>> props = model.predict_properties(params, properties=("stellar_mass",))
         >>> print(props["stellar_mass"])
 
         **Compute all properties:**
@@ -10908,9 +10908,9 @@ class SEDModel(_ModelRuntime):
 
         **Under jax.jit with vmap:**
 
-        >>> vmap_props = jax.vmap(lambda p: model.predict_properties(p, names=("stellar_mass",)))(
-        ...     params_batch
-        ... )
+        >>> vmap_props = jax.vmap(
+        ...     lambda p: model.predict_properties(p, properties=("stellar_mass",))
+        ... )(params_batch)
         >>> print(vmap_props["stellar_mass"].shape)  # (N,)
 
         See Also
@@ -10921,10 +10921,10 @@ class SEDModel(_ModelRuntime):
         self._ensure_property_catalog()
 
         # Resolve names to compute (default = all)
-        if names is None:
+        if properties is None:
             names_to_compute = tuple(sorted(self._property_catalog.keys()))
         else:
-            names_to_compute = tuple(names)  # Ensure tuple for consistency
+            names_to_compute = tuple(properties)  # Ensure tuple for consistency
 
         # Validate all names are known
         unknown = set(names_to_compute) - set(self._property_catalog.keys())
@@ -10939,11 +10939,11 @@ class SEDModel(_ModelRuntime):
         # that doesn't carry this specific headline line, #2239) is NaN. Say
         # so here too: pred.lines.* has warned since #361 but this surface --
         # the documented jit/vmap one -- returned the same NaN in silence.
-        # Only when the caller asked by name; `names=None` means "everything
+        # Only when the caller asked by name; `properties=None` means "everything
         # the model has" and would warn on every default call. Reads only
         # static (never-traced) backend state, so this is safe to call before
         # `state` exists and safe under `jax.jit`/`jax.vmap` (#2239).
-        if names is not None:
+        if properties is not None:
             from tengri.forward.properties import warn_if_lines_are_unavailable
 
             warn_if_lines_are_unavailable(self, names_to_compute)
@@ -10979,7 +10979,7 @@ class SEDModel(_ModelRuntime):
         return result
 
     def predict_sfh_quantities(self, params):
-        """Deprecated. Use ``model.predict_properties(params, names=(...))``.
+        """Deprecated. Use ``model.predict_properties(params, properties=(...))``.
 
         .. deprecated:: 2026-07
            Superseded by the property catalog and the ``Prediction`` surface
@@ -10993,7 +10993,7 @@ class SEDModel(_ModelRuntime):
         """
         warnings.warn(
             "predict_sfh_quantities() is deprecated, use "
-            "model.predict_properties(params, names=(...)) instead "
+            "model.predict_properties(params, properties=(...)) instead "
             "(cached, one forward pass). Will be removed in tengri v1.0.",
             DeprecationWarning,
             stacklevel=2,
@@ -11165,7 +11165,7 @@ class SEDModel(_ModelRuntime):
         )
 
     def predict_sed_quantities(self, params):
-        """Deprecated. Use ``model.predict_properties(params, names=(...))``.
+        """Deprecated. Use ``model.predict_properties(params, properties=(...))``.
 
         .. deprecated:: 2026-07
            Superseded by the property catalog and the ``Prediction`` surface
@@ -11179,7 +11179,7 @@ class SEDModel(_ModelRuntime):
         """
         warnings.warn(
             "predict_sed_quantities() is deprecated, use "
-            "model.predict_properties(params, names=(...)) instead "
+            "model.predict_properties(params, properties=(...)) instead "
             "(cached, one forward pass). Will be removed in tengri v1.0.",
             DeprecationWarning,
             stacklevel=2,
@@ -15022,7 +15022,7 @@ class SEDModel(_ModelRuntime):
         return json_str
 
     def prior_predictive(
-        self, n: int = 500, seed: int = 42, chunk_size: int = GALAXY_CHUNK_SIZE
+        self, n: int = 500, key=None, chunk_size: int = GALAXY_CHUNK_SIZE
     ) -> PriorPredictive:
         """Sample from the prior and evaluate forward model on each draw.
 
@@ -15030,8 +15030,8 @@ class SEDModel(_ModelRuntime):
         ----------
         n : int
             Number of prior samples. Default 500.
-        seed : int
-            Random seed. Default 42.
+        key : PRNGKey, optional
+            Random key for sampling. Default None (uses PRNGKey(42)).
 
         Returns
         -------
@@ -15045,12 +15045,12 @@ class SEDModel(_ModelRuntime):
 
         Examples
         --------
-        >>> pp = model.prior_predictive(n=100, seed=42)
+        >>> pp = model.prior_predictive(n=100, key=jax.random.PRNGKey(42))
         >>> # Access photometry, SFH, and parameters from the prior
         """
         from tengri.forward.convenience import prior_predictive as _fn
 
-        return _fn(self, n=n, seed=seed, chunk_size=chunk_size)
+        return _fn(self, n=n, key=key, chunk_size=chunk_size)
 
     def fit(self, *args, **kwargs):
         """Removed: use :meth:`tengri.ForwardModel.fit` (#3547 D2). Always raises ``ConfigError``.

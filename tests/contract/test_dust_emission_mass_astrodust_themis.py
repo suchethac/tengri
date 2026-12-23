@@ -92,8 +92,8 @@ def test_doubling_l_ir_adds_log10_2(synthetic_ssp_wide):
     # L_IR = eta_balance x L_absorbed: doubling the budget doubles the mass.
     m1 = _astrodust(synthetic_ssp_wide, eta=1.0)
     m2 = _astrodust(synthetic_ssp_wide, eta=2.0)
-    mass1 = float(m1.predict_properties({}, names=("log_dust_mass",))["log_dust_mass"])
-    mass2 = float(m2.predict_properties({}, names=("log_dust_mass",))["log_dust_mass"])
+    mass1 = float(m1.predict_properties({}, properties=("log_dust_mass",))["log_dust_mass"])
+    mass2 = float(m2.predict_properties({}, properties=("log_dust_mass",))["log_dust_mass"])
     assert mass2 - mass1 == pytest.approx(np.log10(2.0), abs=1e-12)
 
 
@@ -103,8 +103,8 @@ def test_u_times_ten_lowers_mass_by_one_dex(synthetic_ssp_wide):
     m1 = _astrodust(synthetic_ssp_wide, lgU=1.0)
 
     m2 = _astrodust(synthetic_ssp_wide, lgU=2.0)
-    mass1 = float(m1.predict_properties({}, names=("log_dust_mass",))["log_dust_mass"])
-    mass2 = float(m2.predict_properties({}, names=("log_dust_mass",))["log_dust_mass"])
+    mass1 = float(m1.predict_properties({}, properties=("log_dust_mass",))["log_dust_mass"])
+    mass2 = float(m2.predict_properties({}, properties=("log_dust_mass",))["log_dust_mass"])
     assert mass2 - mass1 == pytest.approx(-1.0, abs=1e-12)
 
 
@@ -132,7 +132,9 @@ def test_stored_mass_scale_matches_the_template_file(synthetic_ssp_wide):
     model = _astrodust(synthetic_ssp_wide, lgU=1.0)
     state = model.predict_state({})
     log_l_ir = float(state.derived["log_L_ir"])
-    log_dust_mass = float(model.predict_properties({}, names=("log_dust_mass",))["log_dust_mass"])
+    log_dust_mass = float(
+        model.predict_properties({}, properties=("log_dust_mass",))["log_dust_mass"]
+    )
     log_p0_code = log_l_ir - 1.0 - log_dust_mass  # log10(P0 [erg/s per Msun])
 
     templates = load_astrodust_hd23_or_raise(None)
@@ -157,7 +159,7 @@ def _themis(ssp, md_over_mh: str | None = None, eta: float = 1.0, qhac: float = 
 
 
 def _mass(model) -> float:
-    return float(model.predict_properties({}, names=("log_dust_mass",))["log_dust_mass"])
+    return float(model.predict_properties({}, properties=("log_dust_mass",))["log_dust_mass"])
 
 
 def test_themis_mass_is_the_file_power_per_h_over_the_jones2017_ratio(synthetic_ssp_wide):
@@ -226,7 +228,7 @@ def test_a_model_without_a_mass_scale_raises_the_named_error(synthetic_ssp_wide)
     # models that publish one; THEMIS is now among them.
     model = _build(synthetic_ssp_wide, {"type": "dale2014", **_BASE_EMISSION})
     with pytest.raises(ConfigError, match="themis"):
-        model.predict_properties({}, names=("log_dust_mass",))
+        model.predict_properties({}, properties=("log_dust_mass",))
 
 
 def test_mass_uses_linear_luminosity_when_log_input_is_absent():
@@ -316,7 +318,7 @@ def test_log_dust_mass_float32_value_and_gradient():
     )
 
     def mass_at(eta):
-        return model.predict_properties({"dust_eta_balance": eta}, names=("log_dust_mass",))[
+        return model.predict_properties({"dust_eta_balance": eta}, properties=("log_dust_mass",))[
             "log_dust_mass"
         ]
 

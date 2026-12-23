@@ -67,7 +67,7 @@ def test_log_l_x_agn_float64_is_the_emitted_corona_band_luminosity(ssp_bare):
     oo = np.argsort(nu)
     expected = np.log10(np.trapezoid(interp[oo], nu[oo]))
 
-    got = float(m64.predict_properties(p, names=("log_l_x_agn",))["log_l_x_agn"])
+    got = float(m64.predict_properties(p, properties=("log_l_x_agn",))["log_l_x_agn"])
     assert np.isfinite(got), f"log_l_x_agn is non-finite in float64: {got}"
     assert_allclose(got, expected, atol=1e-4)
 
@@ -84,11 +84,11 @@ def test_log_l_x_agn_and_total_pure_float32_finite_and_tracks_float64(ssp_bare):
     m64 = _panchromatic_model(ssp_bare, "float64")
     p = dict(m64.spec.sample(jax.random.PRNGKey(0)))
     p["redshift"] = 0.5
-    ref = m64.predict_properties(p, names=("log_l_x_agn", "log_l_x_total"))
+    ref = m64.predict_properties(p, properties=("log_l_x_agn", "log_l_x_total"))
 
     with jax.enable_x64(False):
         m32 = _panchromatic_model(ssp_bare, "float32")
-        got = m32.predict_properties(p, names=("log_l_x_agn", "log_l_x_total"))
+        got = m32.predict_properties(p, properties=("log_l_x_agn", "log_l_x_total"))
 
     for name in ("log_l_x_agn", "log_l_x_total"):
         v32 = float(np.asarray(got[name]))

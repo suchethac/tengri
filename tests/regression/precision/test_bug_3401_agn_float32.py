@@ -54,7 +54,7 @@ def _grad_f32(model, params):
     def l_tir_of_lbol(lbol):
         p = dict(params)
         p["agn_log_lbol"] = lbol
-        return model.predict_properties(p, names=("l_tir",))["l_tir"]
+        return model.predict_properties(p, properties=("l_tir",))["l_tir"]
 
     with jax.enable_x64(False):
         return float(jax.grad(l_tir_of_lbol)(jnp.asarray(LOG_LBOL, dtype=jnp.float32)))

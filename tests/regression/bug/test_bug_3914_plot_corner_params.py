@@ -26,7 +26,7 @@ class _Model:
         self.property_error = property_error
         self.truth_error = truth_error
 
-    def predict_properties(self, params, names, **kwargs):
+    def predict_properties(self, params, properties, **kwargs):
         if self.property_error is not None:
             raise self.property_error
         values = {
@@ -34,7 +34,7 @@ class _Model:
             "sfr_100myr": params["a"] + 1.0,
             "sfr_10myr": params["a"] + 2.0,
         }
-        return {name: values[name] for name in names}
+        return {name: values[name] for name in properties}
 
     def _predict_derived(self, truths):
         if self.truth_error is not None:

@@ -100,7 +100,7 @@ def _model(ssp, *, alpha_free=True):
 
 
 def _surviving(model, alpha: float) -> float:
-    out = model.predict_properties({"met_alpha_fe": alpha}, names=("stellar_mass_surviving",))
+    out = model.predict_properties({"met_alpha_fe": alpha}, properties=("stellar_mass_surviving",))
     return float(np.asarray(out["stellar_mass_surviving"]))
 
 
@@ -128,7 +128,7 @@ def test_alpha_zero_on_the_4d_grid_equals_the_3d_slice(ssp4):
 
 
 def _surviving_fixed(model) -> float:
-    out = model.predict_properties({}, names=("stellar_mass_surviving",))
+    out = model.predict_properties({}, properties=("stellar_mass_surviving",))
     return float(np.asarray(out["stellar_mass_surviving"]))
 
 
@@ -142,7 +142,7 @@ def test_gradient_with_respect_to_alpha_is_finite_and_matches_fd(ssp4):
     m = _model(ssp4)
 
     def f(a):
-        out = m.predict_properties({"met_alpha_fe": a}, names=("stellar_mass_surviving",))
+        out = m.predict_properties({"met_alpha_fe": a}, properties=("stellar_mass_surviving",))
         return out["stellar_mass_surviving"]
 
     g = float(jax.grad(f)(0.25))

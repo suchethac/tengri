@@ -573,7 +573,7 @@ def test_conserving_fracagn_build_closes_the_ledger(
         *(f"log_L_agn_{p}_unemitted" for p in _UNEMITTED),
         "agn_ledger_closed",
     )
-    comps = {k: np.asarray(v) for k, v in model.predict_properties({}, names=keys).items()}
+    comps = {k: np.asarray(v) for k, v in model.predict_properties({}, properties=keys).items()}
     t = float(model.predict_state({}).derived["agn_torus_frac_effective"])
     assert 0.0 < t <= 1.0
     fixed = model.spec.get_fixed_values()

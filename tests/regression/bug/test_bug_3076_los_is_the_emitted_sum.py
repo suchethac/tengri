@@ -141,7 +141,7 @@ def test_model_computes_the_ledger_on_request(ssp):
         assert derived.get(key) is None, key
     assert derived.get("log_L_agn_direct_los") is not None
     assert derived.get("L_agn_direct_los_lsun") is not None
-    props = model.predict_properties({}, names=keys)
+    props = model.predict_properties({}, properties=keys)
     pred = model.predict({})
     assert float(pred.properties["log_L_agn_los"]) == float(props["log_L_agn_los"])
     assert float(pred.log_L_agn_disc) == float(props["log_L_agn_disc"])

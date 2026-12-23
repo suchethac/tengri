@@ -445,7 +445,7 @@ class TestModelFitIntegration:
         from tengri.forward.sed_model import PriorPredictive
 
         model, _ = model_and_mock
-        ppc = model.prior_predictive(n=20, seed=0)
+        ppc = model.prior_predictive(n=20, key=jax.random.PRNGKey(0))
         assert isinstance(ppc, PriorPredictive)
         assert ppc.sfh is not None
         result = ppc.check_finite()

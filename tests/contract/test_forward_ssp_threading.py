@@ -236,8 +236,8 @@ def test_threading_does_not_change_properties(synthetic_ssp_wide, synthetic_toph
     p = model.spec.sample(jax.random.PRNGKey(2))
     names = ("stellar_mass", "sfr_100myr")
 
-    baked = model.predict_properties(p, names=names)
-    threaded = model.predict_properties(p, names=names, ssp_data=ssp)
+    baked = model.predict_properties(p, properties=names)
+    threaded = model.predict_properties(p, properties=names, ssp_data=ssp)
 
     for k in names:
         np.testing.assert_allclose(

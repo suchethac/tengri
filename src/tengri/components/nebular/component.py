@@ -1532,7 +1532,7 @@ def _line_luminosity_helper(state, params, line_key):
     erg/s and are unaffected: ``log_halpha == log10(halpha * L_sun)``.
 
     This one lookup is what makes BOTH public line surfaces observed:
-    ``pred.lines.*`` and ``predict_properties(names=("halpha", ...))`` route
+    ``pred.lines.*`` and ``predict_properties(properties=("halpha", ...))`` route
     through these property functions. Before #1867 they read the intrinsic
     catalog while documented as observed, so the Balmer decrement sat at 2.7886
     however hard dust was varied. Reddening in the accessor instead would have

@@ -190,7 +190,7 @@ def _objective(kind, names=_PROPERTY_NAMES):
         return jnp.sum(jnp.log10(o.phot_fnu)) + jnp.sum(jnp.log10(o.spec_fnu))
 
     def props(model, p):
-        d = model.predict_properties(p, names=names)
+        d = model.predict_properties(p, properties=names)
         return sum(jnp.sum(jnp.asarray(d[n])) for n in names)
 
     return {"phot": phot, "spec": spec, "joint": joint, "props": props}[kind]

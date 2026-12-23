@@ -89,7 +89,7 @@ class TestTheMessage:
             if consumer == "prediction":
                 stellar_only_model.predict(params).properties[absent]
             else:
-                stellar_only_model.predict_properties(params, names=(absent,))
+                stellar_only_model.predict_properties(params, properties=(absent,))
         message = str(excinfo.value)
         assert "Unknown property" not in message, (
             f"{absent!r} is a registered property that this model cannot "

@@ -420,7 +420,7 @@ for label, make in sfh_builders.items():
     hist = m.predict_sfh(p)
     t_gyr = np.asarray(hist["t_gyr"])
     sfr_t = np.asarray(hist["sfr_mean"])
-    formed = float(m.predict_properties(p, names=("stellar_mass",))["stellar_mass"])
+    formed = float(m.predict_properties(p, properties=("stellar_mass",))["stellar_mass"])
     print(f"{label}: mass formed = {formed:.3e} Msun")
     ax_in.plot(t_gyr, sfr_t, color=sfh_colors[label], lw=1.2)
 ax_in.invert_xaxis()

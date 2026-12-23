@@ -275,7 +275,7 @@ There are exactly two, and nothing else is public:
 
 **`model.predict()` takes `params` and nothing else.** It has no `wave=` argument. (Resampling belongs to the accessor: `pred.rest_sed(wave)`.) Three separate agents have "migrated" a call site to `model.predict(p, wave=...)`; it raises `TypeError`, and `py_compile` does not catch it.
 
-`predict_properties(params, names=...)` is the **single** JIT/vmap surface for derived quantities.
+`predict_properties(params, properties=...)` is the **single** JIT/vmap surface for derived quantities.
 
 **`predict_state` is not one of them** (#1736). It is the internal bridge to the orchestrator — called by `predict_observables_jit` and `ForwardModel.predict_observables` — and its return type and keys may change without a deprecation cycle. Its docstring called itself "the public bridge" until #1736; two reviewers auditing the published notebooks read the two sources and reached opposite conclusions about whether to teach it to beginners, and the quickstart nearly shipped a paragraph doing so. Saying nothing here is what allowed that, so this says it.
 
@@ -478,7 +478,7 @@ Every power is scaled by `agn_lum_ratio` with the SED.
 so it is not part of the forward pass: `model.predict`, `predict_state` and
 `predict_photometry` cost what they cost without it (measured: the same steady `predict` time
 and bit-identical photometry FLOPs). It is a property surface: `pred.properties["log_L_agn_disc"]`,
-`pred.log_L_agn_disc`, or `model.predict_properties(params, names=(...))` (the jit/vmap
+`pred.log_L_agn_disc`, or `model.predict_properties(params, properties=(...))` (the jit/vmap
 surface). The keys are in `model.available_properties` for a model with the composable AGN
 and absent from `state.derived`. A request evaluates the whole ledger once and serves every
 key from it (`Property.bundle`); the AGN publishes `agn_torus_frac_effective` so the request

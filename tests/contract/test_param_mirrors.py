@@ -197,7 +197,7 @@ class TestMirroredSampleReachesEveryPredictSurface:
 
     def test_predict_properties_accepts_the_mirrored_sample(self, mirrored_model):
         p = dict(mirrored_model.spec.sample(jax.random.PRNGKey(3)))
-        props = mirrored_model.predict_properties(p, names=("stellar_mass",))
+        props = mirrored_model.predict_properties(p, properties=("stellar_mass",))
         assert "stellar_mass" in props
 
     def test_merge_fixed_params_resolves_the_mirror_from_a_free_only_dict(self, mirrored_model):
@@ -302,7 +302,7 @@ class TestMirrorTargetValueConflictIsRefused:
         p = dict(mirrored_model.spec.sample(jax.random.PRNGKey(3)))
         p["dust_slope"] = float(p["dust_delta"]) - 1.0
         with pytest.raises(ParameterError, match="dust_slope"):
-            mirrored_model.predict_properties(p, names=("stellar_mass",))
+            mirrored_model.predict_properties(p, properties=("stellar_mass",))
 
     def test_catalog_from_histories_refuses_a_different_mirror_column(
         self, synthetic_ssp_wide, synthetic_tophat_obs

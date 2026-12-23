@@ -56,7 +56,7 @@ params_batch = spec.sample_batch(key, n=10_000)
 
 # vmap over property computation
 def predict_one_property(params):
-    return model.predict_properties(params, names=("stellar_mass",))["stellar_mass"]
+    return model.predict_properties(params, properties=("stellar_mass",))["stellar_mass"]
 
 fn = jax.vmap(predict_one_property)
 stellar_mass_batch = fn(params_batch)  # shape (10_000,)
@@ -342,7 +342,7 @@ mocks = predict_photometry_batch(params_prior)
 # Properties need a full forward state per draw, so map them sequentially
 # (lax.map); vmap would hold every draw's SED stack in memory at once.
 props = jax.lax.map(
-    lambda p: model.predict_properties(p, names=("stellar_mass", "sfr_100myr")),
+    lambda p: model.predict_properties(p, properties=("stellar_mass", "sfr_100myr")),
     params_prior,
 )
 stellar_masses = props["stellar_mass"]
