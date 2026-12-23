@@ -26,7 +26,7 @@
 
 # %%
 # _setup silences the XLA log, which only takes effect if it is imported before jax.
-from _plot_style import setup_style
+from _plot_style import readable_log, setup_style
 from _setup import FIG_DIR, effective_wavelengths_um, quiet
 
 quiet()
@@ -251,11 +251,13 @@ for name, (_, posterior) in fits.items():
 #
 # (i) The injected truth and both recovered SFHs with 68% credible bands, on a
 # log lookback-time axis so the recent, bursty part of the history is readable.
+# The dotted line is the smooth backbone of the injected history.
 # (ii) Photometric residuals (data - model) / sigma per band for each fit.
 # (iii) Recovered minus true, in units of half the 68% range and in dex, for the four integrated
 # quantities, for both fits.
 
 # %%
+COLORS = {"A — delayed-tau": "0.5", "B — stochastic": "#2f7d3f"}
 fig, ax = plt.subplots(figsize=(7.2, 4.4))
 model_b, posterior_b = fits["B — stochastic"]
 model_a, posterior_a = fits["A — delayed-tau"]
@@ -264,7 +266,7 @@ plot_sfh(
     posterior_b,
     true_params=truth,
     ax=ax,
-    color="#2f7d3f",
+    color=COLORS["B — stochastic"],
     label="Fit B — stochastic dpl + field",
     method="NUTS",
     xscale="log",
@@ -274,7 +276,7 @@ plot_sfh(
     model_a,
     posterior_a,
     ax=ax,
-    color="0.5",
+    color=COLORS["A — delayed-tau"],
     label="Fit A — delayed-tau",
     method="NUTS",
     xscale="log",
@@ -294,10 +296,11 @@ fig, axes = plt.subplots(2, 1, figsize=(7.2, 5.6), sharex=True, sharey=True)
 for ax, (name, resid) in zip(axes, residuals.items()):
     ax.axhline(0.0, color="0.4", lw=0.6)
     ax.axhspan(-1.0, 1.0, color="0.85", alpha=0.4, zorder=0)
-    ax.plot(wave_um, resid, "o", ms=6, color="0.35")
+    ax.plot(wave_um, resid, "o", ms=6, color=COLORS[name])
     ax.set_xscale("log")
     ax.set_ylabel("(data - model) / sigma")
     ax.set_title(name, fontsize=10)
+readable_log(axes[-1], axis="x")
 axes[-1].set_xlabel("observed wavelength [micron]")
 fig.tight_layout()
 fig.savefig(FIG_DIR / "wrong_model_trap_residuals.png", dpi=150, bbox_inches="tight")
@@ -313,7 +316,7 @@ for ax, column, ylabel in zip(
     ("(median - truth) / half 68% range", "log10(median / truth) [dex]"),
 ):
     for i, (name, rows) in enumerate(summary.items()):
-        ax.bar(x + (i - 0.5) * width, [rows[k][column] for k in QUANTITIES], width, label=name)
+        ax.bar(x + (i - 0.5) * width, [rows[k][column] for k in QUANTITIES], width, label=name, color=COLORS[name])
     ax.axhline(0, color="0.4", lw=0.6)
     ax.set_xticks(x)
     ax.set_xticklabels(["mass formed", "SFR 10 Myr", "SFR 100 Myr", "mass-wtd age"], fontsize=8)
