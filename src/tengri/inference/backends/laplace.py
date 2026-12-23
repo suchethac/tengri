@@ -376,8 +376,10 @@ def run_laplace(
         a converged endpoint takes one.
     importance_draws : int, optional
         Number of Student-t proposal draws for the importance check (see Notes).
-        ``0`` disables the check and the samples are Gaussian. A positive value
-        must be at least 10. Default 0.
+        ``0`` disables the check and the samples are Gaussian; the widths are
+        then unchecked and ``diagnostics["importance_check"]`` is ``"off"``.
+        A positive value must be at least 10, and then
+        ``diagnostics["importance_check"]`` is ``"on"``. Default 0.
     importance_df : float, optional
         Degrees of freedom of the Student-t proposal used by the importance
         check. Default 5.0.
@@ -393,7 +395,12 @@ def run_laplace(
         Samples from the Gaussian approximation, with Laplace log-evidence.
         With ``importance_draws > 0`` the samples are resampled from the
         importance draws in proportion to their PSIS-smoothed weights, and the
-        diagnostics carry the importance check (see Notes).
+        diagnostics carry the importance check (see Notes); with the default
+        ``importance_draws=0`` the check is off and the widths are unchecked.
+        ``diagnostics["expansion_point"]`` is the polished MAP, the center of
+        the Gaussian, as a dict of physical values under the same names as
+        ``Posterior.params``. ``Posterior.params`` is the mean of the draws,
+        which can differ from the MAP near a prior bound.
         ``Posterior.log_evidence`` is populated from the Gaussian approximation
         formula (see Notes), valid only when stated guards are met.
 
@@ -637,9 +644,12 @@ def run_laplace(
             importance_df=importance_df,
         )
         importance_diagnostics["log_evidence_is"] += log_evidence_normalization
+        importance_diagnostics["importance_check"] = "on"
     else:
-        # Draw samples from N(theta_MAP, H^{-1})
+        # Draw samples from N(theta_MAP, H^{-1}); the importance check is off
+        # (importance_draws == 0, the default), so the widths are unchecked.
         samples_flat = jax.random.multivariate_normal(key, theta_flat, cov, shape=(n_samples,))
+        importance_diagnostics["importance_check"] = "off"
 
     # Laplace log-evidence estimate. The loss is -log L + 0.5*sum(xi^2), i.e. the
     # prior enters UNNORMALIZED (standardized_neg_log_prior omits -(D/2) log 2pi).
@@ -663,6 +673,17 @@ def run_laplace(
     samples_phys = _vmap_samples_to_physical(samples_flat, unravel_fn, to_physical_fn)
     best_params = _mean_params(samples_phys)
 
+    # Expansion point: the polished MAP, i.e. the center of the Gaussian, in
+    # physical space under the same names as Posterior.params. Computed from the
+    # polished theta_flat the code already holds, via the same unravel + physical
+    # conversion the samples go through. Scalar values are stored as plain
+    # floats so the nested dict round-trips through the diagnostics serializer
+    # (scalar arrays are written as datasets that its reader cannot read back).
+    _raw_expansion = to_physical_fn(unravel_fn(theta_flat))
+    expansion_point = {
+        name: (float(v) if jnp.asarray(v).ndim == 0 else v) for name, v in _raw_expansion.items()
+    }
+
     wall_time = time.time() - t0
     if verbose:
         print(f"  Laplace complete in {wall_time:.1f}s")
@@ -684,6 +705,7 @@ def run_laplace(
             "newton_steps_accepted": n_newton_accepted,
             "grad_norm_at_expansion": grad_norm,
             "curvature_dtype": str(hessian.dtype),
+            "expansion_point": expansion_point,
             **importance_diagnostics,
         },
         loss_history=None,
