@@ -2080,6 +2080,7 @@ def _refuse_explicit_grid_overhang(resolved: dict, provenance: dict[str, str], s
     """
     from tengri.components.grid_support import (
         EXTRAPOLATING_SUPPORT,
+        WARN_ONLY_SUPPORT,
         describe_clipping,
         grid_refusal_message,
         support_shift,
@@ -2088,7 +2089,7 @@ def _refuse_explicit_grid_overhang(resolved: dict, provenance: dict[str, str], s
 
     cue_nitrogen = getattr(structural, "cue_nitrogen", "absolute")
     for selector, name, support in _selected_grid_supports(structural):
-        if (selector, name) in EXTRAPOLATING_SUPPORT:
+        if (selector, name) in EXTRAPOLATING_SUPPORT | WARN_ONLY_SUPPORT:
             continue
         for pname, extent in support.items():
             if _base_provenance(provenance.get(pname, "")) not in _EXPLICIT_TAGS:
