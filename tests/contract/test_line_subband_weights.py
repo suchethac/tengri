@@ -13,14 +13,14 @@ def _gaussian_line_subband_ref(lam0, sigma_kms, z, fw, ft, e_lo, e_hi, *, energy
     fw, ft = np.asarray(fw, dtype=np.float64), np.asarray(ft, dtype=np.float64)
     weight = (lambda x: x**-2.0) if energy else (lambda x: 1.0 / x)
     den = np.trapezoid(ft * weight(fw), fw)
-    centre = np.log((1.0 + z) * lam0)
+    center = np.log((1.0 + z) * lam0)
     s = sigma_kms / 299792.458
     n_pts = 400001
-    if any(np.abs(np.exp(centre) - e) < 2 * s * np.exp(centre) for e in (e_lo, e_hi)):
+    if any(np.abs(np.exp(center) - e) < 2 * s * np.exp(center) for e in (e_lo, e_hi)):
         n_pts = 4000001
-    u = np.linspace(centre - 12 * s, centre + 12 * s, n_pts)
+    u = np.linspace(center - 12 * s, center + 12 * s, n_pts)
     x = np.exp(u)
-    gauss = np.exp(-0.5 * ((u - centre) / s) ** 2) / (s * np.sqrt(2.0 * np.pi))
+    gauss = np.exp(-0.5 * ((u - center) / s) ** 2) / (s * np.sqrt(2.0 * np.pi))
     trans = np.interp(x, fw, ft, left=0.0, right=0.0)
     trans = np.where((x >= e_lo) & (x <= e_hi), trans, 0.0)
     return np.trapezoid(gauss * (x / (1.0 + z)) / 2.99792458e18 * trans * weight(x) * x, u) / den

@@ -25,10 +25,10 @@ def gaussian_line_band(lam0, sigma_kms, z, fw, ft, *, energy=False):
     fw, ft = fw[keep], ft[keep]
     weight = (lambda x: x**-2.0) if energy else (lambda x: 1.0 / x)
     den = np.trapezoid(ft * weight(fw), fw)
-    centre = np.log((1.0 + z) * lam0)
+    center = np.log((1.0 + z) * lam0)
     s = sigma_kms / _C_KMS
-    u = np.linspace(centre - 12 * s, centre + 12 * s, N_GRID)
+    u = np.linspace(center - 12 * s, center + 12 * s, N_GRID)
     x = np.exp(u)
-    gauss = np.exp(-0.5 * ((u - centre) / s) ** 2) / (s * np.sqrt(2.0 * np.pi))
+    gauss = np.exp(-0.5 * ((u - center) / s) ** 2) / (s * np.sqrt(2.0 * np.pi))
     trans = np.interp(x, fw, ft, left=0.0, right=0.0)
     return np.trapezoid(gauss * (x / (1.0 + z)) / _C_AA_S * trans * weight(x) * x, u) / den

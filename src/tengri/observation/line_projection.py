@@ -322,7 +322,7 @@ def line_band_lnu(
     Parameters
     ----------
     split : LineSplit
-        From :func:`exact_line_split`.
+        From :func:`exact_line_splits`.
     fw_padded, ft_padded : array_like, shape (n_filters, max_len)
         Zero-padded filter stack (observed frame).
     z : float or jax.Array
