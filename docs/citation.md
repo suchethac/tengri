@@ -318,6 +318,9 @@ the forward model, and listed oldest first within each group.
   [arXiv:1504.02782](https://arxiv.org/abs/1504.02782).
 - Modified-Calzetti attenuation with variable slope, the DSPS default.
   Salim et al. (2018), [arXiv:1804.05850](https://arxiv.org/abs/1804.05850).
+- Symbolic-regression attenuation law fit to simulated galaxies, tengri's `sommovigo2026` law.
+  Sommovigo et al. (2026), [arXiv:2606.10027](https://arxiv.org/abs/2606.10027),
+  [doi:10.3847/1538-4357/ae8e78](https://doi.org/10.3847/1538-4357/ae8e78).
 - CCM89 attenuation with a scalable 2175 A bump, tengri's `conroy2010` law.
   Conroy, Schiminovich & Blanton (2010),
   [arXiv:1003.2202](https://arxiv.org/abs/1003.2202),
