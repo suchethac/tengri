@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Presence on a joint photometry + spectrum fit, through the Fitter.
 
-``presence`` has one entry per photometric band and masks the photometric block; the spectrum
-pixels stay present. A joint fit with one band absent (stored as zero flux and zero error)
+``presence`` with one entry per photometric band masks the photometric block; the spectrum
+pixels stay present (``test_spectrum_pixel_presence_fitter`` covers absent pixels). A joint fit with one band absent (stored as zero flux and zero error)
 equals the joint fit on data from which that band was removed.
 """
 
@@ -91,7 +91,7 @@ def test_a_joint_fit_takes_one_presence_entry_per_photometric_band(cells):
     assert np.isfinite(float(term.log_prob(physical, fitter._data_args)))
 
 
-@pytest.mark.parametrize("length", (3, len(BANDS) + N_PIX))
+@pytest.mark.parametrize("length", (3, len(BANDS) + N_PIX - 1))
 def test_any_other_presence_length_is_refused_with_the_expected_length(cells, length):
     with pytest.raises(
         ValueError, match=rf"expected \({len(BANDS)},\), one entry per photometric"

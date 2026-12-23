@@ -143,7 +143,7 @@ def _data_fingerprint(fitter: Any) -> str:
 
     Derived from every Fitter attribute under
     ``tengri.inference._engine_policy.FINGERPRINT_POLICY``: exactly the
-    five data rows (``data``, ``noise``, ``data_mask``, ``presence``,
+    six data rows (``data``, ``noise``, ``data_mask``, ``presence``, ``spec_presence``,
     ``_runtime_redshift``) are hashed by content; every other Fitter
     attribute is excluded there as structure, already covered by
     ``tengri.inference._engine_policy.ENGINE_POLICY`` (see that module's
