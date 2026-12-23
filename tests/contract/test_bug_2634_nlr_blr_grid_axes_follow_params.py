@@ -106,17 +106,17 @@ _BASE = (8.0, -0.3)
 #: Grids: ``test_grid_agn-{nlr,blr}.hdf5``, 1.2.0 layout, synthesizer_grids_version
 #: 0.1.dev581+g6eb8104.d20250213, sha256 (the two files are identical)
 #: 5558a40ce92f8a0fa8f331306c3ff0ab7ccf9e30204588a3800066839c9cb179.
-#: The ``synthesizer`` rows sit at log Z = -1.8477, above the grid's [-3, -2], so they also hold
-#: the lookup's continuation past the last metallicity node.
+#: The ``synthesizer`` rows ask for log Z = -1.8477, above the grid's [-3, -2], and are read at
+#: the last metallicity node, where the lookup holds them (#4307).
 _RATIOS = {
     ("synthesizer_spectra", "nlr", "ledd"): (0.7495845230694425, 0.7008502691301404),
     ("synthesizer_spectra", "nlr", "mbh"): (0.6527356372513381, 0.6076839962458563),
     ("synthesizer_spectra", "blr", "ledd"): (0.7573401708433398, 0.7117052474293489),
     ("synthesizer_spectra", "blr", "mbh"): (0.6691397744330143, 0.617272050852599),
-    ("synthesizer", "nlr", "ledd"): (0.8015247392626333, 0.7350901769181291),
-    ("synthesizer", "nlr", "mbh"): (0.7027739152269679, 0.6380174541789468),
-    ("synthesizer", "blr", "ledd"): (0.8414242412199463, 0.9544333379605098),
-    ("synthesizer", "blr", "mbh"): (0.7464296059076948, 0.8852799099599105),
+    ("synthesizer", "nlr", "ledd"): (0.807089829867, 0.745973008926),
+    ("synthesizer", "nlr", "mbh"): (0.707278119127, 0.645330239341),
+    ("synthesizer", "blr", "ledd"): (0.840820422702, 0.955329117450),
+    ("synthesizer", "blr", "mbh"): (0.743959769204, 0.887521412411),
 }
 _AXIS_POINTS = {"ledd": (8.0, -1.0), "mbh": (9.0, -0.3)}
 
