@@ -251,7 +251,7 @@ ess_name = min(ess, key=ess.get)
 ess_val = ess[ess_name]
 
 lo, med, hi = np.percentile(np.asarray(posterior.samples[MASS_KEY]), [16, 50, 84])
-print(f"NUTS (4 chains x 300 draws): {nuts_wall:.0f} s, min ESS {ess_val:.0f} ({ess_name})")
+print(f"NUTS (4 chains x 1000 draws): {nuts_wall:.0f} s, min ESS {ess_val:.0f} ({ess_name})")
 print(
     f"log total mass = {med:.2f} [+{hi - med:.2f} -{med - lo:.2f}] (truth {truth[MASS_KEY]:.2f})"
 )
