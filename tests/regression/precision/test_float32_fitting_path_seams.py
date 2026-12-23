@@ -1389,10 +1389,10 @@ def test_the_boosted_unweighted_observable_gradient_is_nonzero_in_float32(unweig
 _BARE_UNWEIGHTED_STILL_ZERO = pytest.mark.xfail(
     strict=True,
     reason=(
-        "The bare (unboosted) unweighted observable gradient is identically zero in "
-        "float32 — measured on 2026-09-05 on BOTH channels and BOTH projectors "
-        "(exact and WavePrecomp/SpectrumPrecomp). PR #2100 measured only the exact "
-        "projector; the LUT arms are new and behave identically. loss_scaled_grad is "
+        "The bare (unboosted) unweighted observable gradient has an exactly zero "
+        "component in float32 on phot2/exact, phot2/lut and spec/lut: d flux / "
+        "d log_total_mass (spec/exact has none left since #1388 stage 2). "
+        "loss_scaled_grad is "
         "the remedy and is pinned by the test above. The assertion requires the "
         "gradient to be BOTH finite AND non-zero, so a NaN cannot masquerade as a "
         "fix. XPASS therefore means the underflow was genuinely repaired — re-take "

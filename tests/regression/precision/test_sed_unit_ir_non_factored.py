@@ -21,11 +21,10 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import tengri
-from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, recipes
+from tengri import DEFAULT, Fixed, recipes
 from tengri.utils.scale import SED_UNIT_LOG10_F32, force_sed_unit_log10
 
-from .test_sed_unit_forced_consistency import BANDS, BARE_SSP, RTOL
+from .test_sed_unit_forced_consistency import RTOL, build_or_skip
 
 pytestmark = [pytest.mark.regression_bug, pytest.mark.slow]
 
@@ -48,11 +47,7 @@ def _evaluate(template, approx_kind):
     recipe["dust_emission"] = {"type": template, "all_params": Fixed(DEFAULT)}
     if approx_kind == "exact":
         recipe["approx"] = None
-    model = SEDModel.build(
-        ssp_data=tengri.load_ssp(BARE_SSP),
-        observation=Observation(photometry=Photometry.from_names(BANDS)),
-        **recipe,
-    )
+    model = build_or_skip(recipe)
     params = {
         k: jnp.asarray(float(v))
         for k, v in dict(model.spec.sample(jax.random.PRNGKey(0))).items()
@@ -78,10 +73,6 @@ def _evaluate(template, approx_kind):
 @pytest.mark.parametrize("approx_kind", ["precomp", "exact"])
 @pytest.mark.parametrize("template", TEMPLATES)
 def test_forced_unit_reproduces_the_unit_zero_outputs(template, approx_kind):
-    try:
-        tengri.load_ssp(BARE_SSP)
-    except FileNotFoundError as exc:
-        pytest.skip(f"bare SSP {BARE_SSP!r} not on disk: {exc}")
     jax.clear_caches()
     unit0, plain, pub0 = _evaluate(template, approx_kind)
     assert unit0 == 0.0

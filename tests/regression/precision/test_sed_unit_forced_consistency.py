@@ -8,8 +8,7 @@ and every published log10 quantity. A component that creates a physical L_nu wit
 it, or a consumer that forgets to add the unit back, breaks this immediately (by 30 dex).
 
 The unit is switched on only when every component of the chain declares ``supports_sed_unit``;
-a model with an unconverted component (AGN, radio, X-ray, shock: stage 3) keeps unit 0.0 and its
-exact pre-#1388 arithmetic, which the second test pins.
+a model with an unconverted component (shock) keeps unit 0.0 and its exact pre-#1388 arithmetic.
 """
 
 import jax
@@ -19,6 +18,7 @@ import pytest
 
 import tengri
 from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Uniform, recipes
+from tengri.config.exceptions import TengriIOError
 from tengri.utils.scale import SED_UNIT_LOG10_F32, force_sed_unit_log10
 
 pytestmark = [pytest.mark.regression_bug, pytest.mark.slow]
@@ -101,13 +101,35 @@ COMPONENT_CASES = {
 BAND_ROUTES = {"agn_band_rank1": "term_band_response", "agn_band_table": "band_table"}
 
 
+def grid_is_missing(exc):
+    """Whether ``exc`` reports a data grid that is not on disk.
+
+    The Synthesizer line grids (``unified_agn``) raise ``TengriIOError`` when they are absent,
+    every other grid ``FileNotFoundError``. A malformed grid is also a ``TengriIOError``; it is
+    a failure, not a missing file.
+    """
+    return isinstance(exc, FileNotFoundError) or (
+        isinstance(exc, TengriIOError) and "not found" in str(exc)
+    )
+
+
+def build_or_skip(groups, observation=None):
+    """Build a model on the bare grid, skipping the test when a data grid is not on disk."""
+    try:
+        return SEDModel.build(
+            ssp_data=tengri.load_ssp(BARE_SSP),
+            observation=observation or Observation(photometry=Photometry.from_names(BANDS)),
+            **groups,
+        )
+    except (FileNotFoundError, TengriIOError) as exc:
+        if not grid_is_missing(exc):
+            raise
+        pytest.skip(f"a data grid is not on disk: {str(exc).splitlines()[0]}")
+
+
 def _evaluate(recipe, extra=None, agn_slot=None):
     """Build the recipe fresh and return (unit seen by the chain, physical outputs)."""
-    model = SEDModel.build(
-        ssp_data=tengri.load_ssp(BARE_SSP),
-        observation=Observation(photometry=Photometry.from_names(BANDS)),
-        **{**getattr(recipes, recipe)(), **(extra or {})},
-    )
+    model = build_or_skip({**getattr(recipes, recipe)(), **(extra or {})})
     params = {
         k: jnp.asarray(float(v))
         for k, v in dict(model.spec.sample(jax.random.PRNGKey(0))).items()
@@ -124,6 +146,26 @@ def _evaluate(recipe, extra=None, agn_slot=None):
         if key.startswith("log_") and np.ndim(value) == 0 and np.isfinite(float(value)):
             out[key] = np.asarray(float(value))
     return state.sed_unit_log10, out
+
+
+@pytest.mark.parametrize(
+    ("exc", "missing"),
+    [
+        (FileNotFoundError("SSP file 'x.h5' not found."), True),
+        (TengriIOError("Synthesizer AGN NLR grid 'x.hdf5' not found."), True),
+        (TengriIOError("SSP file 'x.h5' has an unrecognized metallicity_axis='y'."), False),
+        (ValueError("not found"), False),
+    ],
+)
+def test_only_a_missing_grid_skips(exc, missing, monkeypatch):
+    """A missing grid skips the test; a malformed one, or any other error, fails it."""
+
+    def raise_it(*args, **kwargs):
+        raise exc
+
+    monkeypatch.setattr(tengri, "load_ssp", raise_it)
+    with pytest.raises(pytest.skip.Exception if missing else type(exc)):
+        build_or_skip({})
 
 
 def _check_forced_matches_plain(label, recipe, extra=None, agn_slot=None):
