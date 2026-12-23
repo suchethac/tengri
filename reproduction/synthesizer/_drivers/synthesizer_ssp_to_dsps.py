@@ -111,4 +111,4 @@ def repackage_stellar_grid(out_path: str | Path, *, grid_name: str = _STELLAR_GR
 
 if __name__ == "__main__":
     out = Path(__file__).parent / "data" / "synthesizer_test_grid.h5"
-    port_stellar_grid(out)
+    repackage_stellar_grid(out)
