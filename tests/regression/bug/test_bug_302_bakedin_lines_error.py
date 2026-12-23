@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Regression test for #302: BakedIn predict_emission_lines silent NaN.
+"""Regression test for #302: BakedIn emission lines raise, never silent NaN.
 
-`SEDModel.predict_emission_lines` on a BakedInBackend nebular returned
+`SEDModel._predict_emission_lines` on a BakedInBackend nebular returned
 all-NaN silently — the backend bakes emission into the SSP grid and
 doesn't publish a discrete line catalog. Fix raises NotImplementedError
 with an actionable migration message.
@@ -41,4 +41,4 @@ def test_bakedin_predict_emission_lines_raises():
         )
     params = dict(model.spec.sample(jax.random.PRNGKey(0)))
     with pytest.raises(NotImplementedError, match="BakedIn"):
-        model.predict_emission_lines(params)
+        model._predict_emission_lines(params)

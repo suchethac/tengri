@@ -73,7 +73,7 @@ def _line_ratios(model, dig_frac: float, dig_delta_logU: float) -> dict:
     p = dict(model.spec.sample(jax.random.PRNGKey(0)))
     p["neb_dig_frac"] = jnp.float64(dig_frac)
     p["neb_dig_delta_logU"] = jnp.float64(dig_delta_logU)
-    lines = model.predict_emission_lines(p)
+    lines = model._predict_emission_lines(p)
     return {
         "nii_ha": float(lines.nii_6584 / lines.halpha),
         "sii_ha": float((lines.sii_6717 + lines.sii_6731) / lines.halpha),

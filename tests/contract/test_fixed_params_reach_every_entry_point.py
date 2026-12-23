@@ -137,7 +137,6 @@ NEEDS_EXTRA_ARGS = {"predict_line_ratios", "predict_state"}
 # skip-on-exception is how the seventh instance would get in unnoticed.
 RAISES_ON_BARE_PARAMS = {
     "mock_spectrum": TypeError,
-    "predict_emission_lines": NotImplementedError,
     "predict_line_fluxes": ValueError,
     "predict_spectral_indices": TypeError,
     "predict_spectrum": ValueError,

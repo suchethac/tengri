@@ -106,14 +106,6 @@ class TestTailShims:
         with pytest.warns(DeprecationWarning, match="model.predict"):
             xray_model.predict_xray_quantities({})
 
-    def test_emission_lines_warns_before_backend_error(self, model):
-        """The shim warns even when the no-nebular model then raises."""
-        with (
-            pytest.warns(DeprecationWarning, match="model.predict"),
-            pytest.raises(NotImplementedError, match="BakedIn"),
-        ):
-            model.predict_emission_lines({})
-
 
 class TestComponentsPromotion:
     """pred.sed.components — the one per-component decomposition surface."""

@@ -11,8 +11,7 @@ bypasses unit tests.
 
 This fix validates at :meth:`SEDModel.predict_state` so the entire
 orchestrator-path predict family (``predict_rest_sed``,
-``predict_emission_lines``, ``predict_photometry``, …) gets the same
-:class:`UnknownParameterError`.
+``predict_photometry``, …) gets the same :class:`UnknownParameterError`.
 """
 
 from __future__ import annotations

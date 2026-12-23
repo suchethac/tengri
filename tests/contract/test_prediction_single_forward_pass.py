@@ -5,9 +5,7 @@ The Prediction wrapper's documented contract is one cached ForwardState
 shared by the ``sfh`` / ``sed`` / ``lines`` property groups. Before this
 fix, ``pred.lines`` re-ran ``predict_state`` after ``_ensure_sfh`` had
 already cached the state, doubling the forward-model cost (and its
-transient memory peak) of the *recommended* interactive path — while the
-deprecated ``predict_emission_lines()`` ran it once, so memory-constrained
-users saw the recommended API die where the deprecated one survived.
+transient memory peak) of the *recommended* interactive path.
 """
 
 import os

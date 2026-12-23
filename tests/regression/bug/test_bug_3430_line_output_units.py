@@ -3,7 +3,7 @@
 
 ``pred.lines`` headline fields are in L_sun (#1206 section A), the catalog
 ``pred.lines.all_lums`` / ``.get()`` and the ``log_<line>`` properties are in
-erg/s, and the ``EmissionLines`` NamedTuple from ``predict_emission_lines`` is
+erg/s, and the ``EmissionLines`` NamedTuple from ``_predict_emission_lines`` is
 in erg/s. The units were right; the docstrings were not. ``EmissionLines`` was
 documented as the return type of ``Prediction.lines``, and its example printed
 ``pred.lines.halpha`` as erg/s.
@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import math
 import os
-import warnings
 
 import jax
 import pytest
@@ -75,7 +74,7 @@ def _build(backend: str):
 
 @pytest.mark.parametrize("backend", ["cue", "cloudy_grid", "gutkin16"])
 def test_units_agree_across_accessors(backend):
-    """Headline L_sun, log_halpha erg/s, catalog erg/s and predict_emission_lines erg/s agree.
+    """Headline L_sun, log_halpha erg/s, catalog erg/s and _predict_emission_lines erg/s agree.
 
     The conversion between any L_sun and erg/s pair is exactly ``L_SUN``.
     """
@@ -94,8 +93,6 @@ def test_units_agree_across_accessors(backend):
     if math.isfinite(catalog_halpha_erg):
         assert catalog_halpha_erg == pytest.approx(10.0**log_halpha_erg, rel=1e-6)
 
-    # The deprecated NamedTuple surface is erg/s, as its docstring says.
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        legacy = model.predict_emission_lines(params)
+    # The bridge is erg/s, as its docstring says.
+    legacy = model._predict_emission_lines(params)
     assert float(legacy.halpha) == pytest.approx(10.0**log_halpha_erg, rel=1e-6)
