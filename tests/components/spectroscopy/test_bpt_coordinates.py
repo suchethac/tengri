@@ -17,7 +17,6 @@ import numpy as np
 import pytest
 
 from tengri import DEFAULT, Fixed, SEDModel
-from tengri.components.nebular.component import _line_ratio_floor
 from tengri.forward.properties import PROPERTY_REGISTRY, line_property_names
 from tengri.utils.sed_quantities import KEY_LINES
 
@@ -40,7 +39,7 @@ _LUMINOSITY_LINES = (
 )
 
 # Each ratio property with the line keys it divides, as (numerator, denominator, log10).
-# The Balmer decrement is linear and clamps only its denominator.
+# The Balmer decrement is linear.
 _RATIOS = {
     "bpt_nii": (("nii_6584",), ("halpha",), True),
     "bpt_sii": (("sii_6717", "sii_6731"), ("halpha",), True),
@@ -165,85 +164,36 @@ def _dark(*keys: str) -> dict:
     return {key: (0.0 if key in keys else _LIVE[key]) for key in _LUMINOSITY_LINES}
 
 
-def _total(keys) -> float:
-    return float(sum(_LIVE[key] for key in keys))
+@pytest.mark.parametrize("name", sorted(_RATIOS))
+def test_dark_numerator_is_nan(name):
+    """A ratio whose numerator is not emitted is undefined, not the floor (#1404)."""
+    num, _, _ = _RATIOS[name]
+    assert np.isnan(float(_ratio(name, _dark(*num))))
 
 
 @pytest.mark.parametrize("name", sorted(_RATIOS))
-def test_dark_numerator_gives_the_floor(name):
-    """A dark numerator clamps to the floor: log10(floor / denominator) for a log ratio.
-
-    The linear Balmer decrement clamps only its denominator, so a dark H-alpha gives 0.
-    """
-    num, den, is_log = _RATIOS[name]
-    with jax.enable_x64(True):
-        floor = float(_line_ratio_floor())
-        value = float(_ratio(name, _dark(*num)))
-    if is_log:
-        assert value == pytest.approx(np.log10(floor / _total(den)), rel=1e-12)
-    else:
-        assert value == 0.0
+def test_dark_denominator_is_nan(name):
+    """A ratio whose denominator is not emitted is undefined, not numerator / floor (#1404)."""
+    _, den, _ = _RATIOS[name]
+    assert np.isnan(float(_ratio(name, _dark(*den))))
 
 
 @pytest.mark.parametrize("name", sorted(_RATIOS))
-def test_dark_denominator_gives_the_clamped_ratio(name):
-    """A dark denominator clamps to the floor: log10(numerator / floor) for a log ratio.
-
-    The linear Balmer decrement gives numerator / floor, finite and very large.
-    """
-    num, den, is_log = _RATIOS[name]
-    with jax.enable_x64(True):
-        floor = float(_line_ratio_floor())
-        value = float(_ratio(name, _dark(*den)))
-    expected = _total(num) / floor
-    if is_log:
-        expected = np.log10(expected)
-    assert value == pytest.approx(expected, rel=1e-12)
+def test_dark_over_dark_is_nan_not_zero_dex(name):
+    """Two dark lines have no ratio; 0 dex would read as two equal lines (#1404)."""
+    num, den, _ = _RATIOS[name]
+    assert np.isnan(float(_ratio(name, _dark(*num, *den))))
 
 
 @pytest.mark.parametrize("name", sorted(_RATIOS))
-def test_dark_over_dark_is_zero_dex_not_nan(name):
-    """A dark line over a dark line is the finite ratio floor / floor = 1: 0 dex, or 0.
+def test_gradient_at_a_dark_line_is_zero(name):
+    """Where the ratio is NaN it is a constant: its gradient in every line is exactly 0.
 
-    This is the case the floor exists for (#1568): without the clamp it was 0 / 0 = NaN.
+    The value carries the undefined mark. A NaN gradient would also spoil the
+    derivatives of every other term that shares these luminosities.
     """
     num, den, _ = _RATIOS[name]
-    with jax.enable_x64(True):
-        value = float(_ratio(name, _dark(*num, *den)))
-    assert np.isfinite(value)
-    assert value == 0.0
-
-
-@pytest.mark.parametrize("name", sorted(_RATIOS))
-def test_gradient_wrt_the_live_line_is_the_clamped_derivative(name):
-    """With one side dark, the gradient in a live line on the other side is finite and exact.
-
-    A log ratio gives -1/(D ln 10) with a dark numerator and 1/(N ln 10) with a dark
-    denominator, where D and N are the live totals. The Balmer decrement with a dark
-    numerator is identically 0 in the denominator, so its gradient is exactly 0 there.
-    """
-    num, den, is_log = _RATIOS[name]
-
-    def grad_in(key: str, dark: dict) -> float:
-        def value(x):
-            return _ratio(name, {**dark, key: x})
-
-        return float(jax.grad(value)(jnp.asarray(_LIVE[key], dtype=jnp.float64)))
-
-    with jax.enable_x64(True):
-        floor = float(_line_ratio_floor())
-        g_dark_num = grad_in(den[0], _dark(*num))
-        g_dark_den = grad_in(num[0], _dark(*den))
-    assert np.isfinite(g_dark_num) and np.isfinite(g_dark_den)
-    ln10 = np.log(10.0)
-    if is_log:
-        assert g_dark_num != 0.0 and g_dark_den != 0.0
-        np.testing.assert_allclose(
-            [g_dark_num, g_dark_den],
-            [-1.0 / (_LIVE[den[0]] * ln10), 1.0 / (_total(num) * ln10)],
-            rtol=1e-9,
-        )
-    else:
-        assert g_dark_num == 0.0
-        assert g_dark_den != 0.0
-        np.testing.assert_allclose(g_dark_den, 1.0 / floor, rtol=1e-9)
+    for dark in (num, den, (*num, *den)):
+        lums = {key: jnp.asarray(value) for key, value in _dark(*dark).items()}
+        grads = jax.grad(lambda x: _ratio(name, x))(lums)
+        assert {key: float(g) for key, g in grads.items()} == dict.fromkeys(lums, 0.0)

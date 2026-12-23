@@ -159,7 +159,7 @@ def met_to_logzsol(met, met_unit):
 
     The solar value is 0.0142 on every SSP grid, the one constant the forward
     model uses, so ingest and forward agree. Libraries quote their own nodes
-    against other solar scales (BC03/Padova 0.0190, PARSEC 0.0152, BASTI
+    against other solar scales (BC03/Padova 0.0190, PARSEC 0.0152, BPASS 0.0200, BASTI
     0.0200; ``LOG10_ZSUN_BY_LIBRARY``); a caller pinning a cross-code
     comparison should pass ``log_z_abs``.
     """
