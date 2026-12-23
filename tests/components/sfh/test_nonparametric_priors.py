@@ -3,7 +3,7 @@
 
 Asserts that the registered default priors for the non-parametric SFH models
 match the published values from Leja+2017, Leja+2019, Tacchella+2022,
-Suess+2022, and the Prospector-beta scheme (Wang+2024). This protects the
+Suess+2022, and the Prospector-beta scheme (Wang+2023). This protects the
 *prior*, which controls the posterior under HMC/NUTS — the SFR shape
 functions themselves are tested elsewhere.
 """

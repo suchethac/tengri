@@ -983,7 +983,7 @@ def xray_xrb_terms(
        rate indicator in distant galaxies," MNRAS, 339, 793 (2003).
        https://doi.org/10.1046/j.1365-8711.2003.06224.x
     .. [3] M. Gilfanov, "Low-mass X-ray binaries as a stellar mass indicator
-       for the host galaxy," MNRAS, 349, 146 (2004). arXiv:astro-ph/0309171.
+       for the host galaxy," MNRAS, 349, 146 (2004). arXiv:astro-ph/0309454.
        https://doi.org/10.1111/j.1365-2966.2004.07473.x
     .. [4] G. Yang et al., "Fitting AGN/galaxy X-ray-to-radio SEDs with
        CIGALE and improvement of the code," ApJ, 927, 192 (2022).
@@ -1183,7 +1183,7 @@ def xray_xrb(
        rate indicator in distant galaxies," MNRAS, 339, 793 (2003).
        https://doi.org/10.1046/j.1365-8711.2003.06224.x
     .. [3] M. Gilfanov, "Low-mass X-ray binaries as a stellar mass indicator
-       for the host galaxy," MNRAS, 349, 146 (2004). arXiv:astro-ph/0309171.
+       for the host galaxy," MNRAS, 349, 146 (2004). arXiv:astro-ph/0309454.
        https://doi.org/10.1111/j.1365-2966.2004.07473.x
     .. [4] G. Yang et al., "Fitting AGN/galaxy X-ray-to-radio SEDs with
        CIGALE and improvement of the code," ApJ, 927, 192 (2022).
