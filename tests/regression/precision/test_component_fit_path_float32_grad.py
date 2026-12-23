@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Uniform
+from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tengri.inference.context import InferenceContext
 from tengri.inference.fitter import Fitter
 from tengri.observation.spectroscopy import Spectroscopy
@@ -35,7 +36,7 @@ def _model(ssp, channel):
         else Observation(spectroscopy=Spectroscopy(wave_obs=jnp.asarray(_WAVE_OBS)))
     )
     return SEDModel.build(
-        ssp_data=ssp._replace(ssp_flux=ssp.ssp_flux * _SSP_FLUX_SCALE),
+        ssp_data=with_flux(ssp, ssp.ssp_flux * _SSP_FLUX_SCALE),
         observation=observation,
         met={"logzsol": Uniform(-1.0, 0.2), "all_params": Fixed(DEFAULT)},
         sfh={

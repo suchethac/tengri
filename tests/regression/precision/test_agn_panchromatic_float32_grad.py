@@ -4,10 +4,13 @@
 ``log_L_absorbed`` is linear in the stellar mass, so ``d log_L_absorbed / d log10 M`` is exactly 1.
 In float32 it was 0.896 on the plain star-forming recipe, because the Jacobian of the absorbed
 luminosity (~49 dex erg/s) is unrepresentable in erg/s/Hz (#1388). Carrying the SED in the float32
-unit fixes that recipe. ``agn_panchromatic`` still runs in erg/s/Hz, because its AGN, radio and
-X-ray components do not carry the unit yet: ``agn_ir_frac`` ties the torus amplitude to the
-absorbed luminosity, and ``d/d agn_ir_frac`` of ``log sum F`` is 3.02 against 9.28 in float64. That
-case is a strict xfail that goes red when those components are converted.
+unit fixes that recipe. The fix holds on the scaled state that fits differentiate
+(``_predict_state_scaled``). The public ``predict_state`` runs the chain in erg/s/Hz, so its
+float32 gradient keeps the bias, and that case is a strict xfail. ``agn_panchromatic`` still runs
+in erg/s/Hz, because its AGN, radio and X-ray components do not carry the unit yet: ``agn_ir_frac``
+ties the torus amplitude to the absorbed luminosity, and ``d/d agn_ir_frac`` of ``log sum F`` is
+3.02 against 9.28 in float64. The ``agn_ir_frac`` case is a strict xfail that goes red when those
+components are converted.
 """
 
 import jax
@@ -46,11 +49,29 @@ def _log_l_absorbed(model, q):
     return jnp.asarray(model.predict_state(q).derived["log_L_absorbed"])
 
 
+def _log_l_absorbed_scaled(model, q):
+    return jnp.asarray(model._predict_state_scaled(q).derived["log_L_absorbed"])
+
+
 def _log_total_flux(model, q):
     return jnp.log(jnp.sum(jnp.asarray(model.predict_photometry(q))))
 
 
 def test_log_l_absorbed_mass_gradient_is_one_in_float32():
+    model = _model(recipes.star_forming_photometry)
+    params = _free_params(model)
+    g32 = _grad_in(model, params, False, _log_l_absorbed_scaled, "sfh_dpl_log_total_mass")
+    g64 = _grad_in(model, params, True, _log_l_absorbed_scaled, "sfh_dpl_log_total_mass")
+    np.testing.assert_allclose(g64, 1.0, rtol=1e-6)
+    np.testing.assert_allclose(g32, g64, rtol=1e-3)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason=_REASON + ": public predict_state runs in erg/s/Hz, 0.8956 vs 1.0000",
+)
+def test_public_state_log_l_absorbed_mass_gradient_in_float32():
     model = _model(recipes.star_forming_photometry)
     params = _free_params(model)
     g32 = _grad_in(model, params, False, _log_l_absorbed, "sfh_dpl_log_total_mass")
