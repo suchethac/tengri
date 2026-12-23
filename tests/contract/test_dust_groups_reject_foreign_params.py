@@ -158,6 +158,9 @@ class TestErrorMessageContent:
         for accepted in ("T", "beta_ir", "alpha_mir", "eta_balance"):
             assert accepted in message
 
+    def test_mentions_the_wildcard(self, message):
+        assert "'all_params'" in message
+
     def test_is_a_value_error(self, message):
         """``ParameterError`` subclasses ``ValueError``, so ``except ValueError`` catches it."""
         assert issubclass(ParameterError, ValueError)
@@ -761,6 +764,3 @@ class TestReachableThroughTheBuilder:
             redshift=Fixed(0.05),
         )
         assert "dust_alpha_mir" in model.spec.free_params
-
-    def test_mentions_the_wildcard(self, message):
-        assert "'all_params'" in message
