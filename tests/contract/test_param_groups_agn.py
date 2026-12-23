@@ -892,7 +892,7 @@ class TestComposableAGNRuntimeWiring:
 
     These tests verify (a) the AGNSEDComponentConfig now carries the
     selectors and (b) the composable AGN actually produces non-zero
-    SED through the standard ``SEDModel.build → predict_rest_sed`` path.
+    SED through the standard ``SEDModel.build → predict`` path.
     Needs SSP data; skips when unavailable.
     """
 
@@ -930,16 +930,16 @@ class TestComposableAGNRuntimeWiring:
         )
 
     def test_composable_agn_emits_nonzero_sed(self, synthetic_ssp_wide):
-        """``predict_rest_sed`` on a composable-AGN model must produce a
+        """``predict`` on a composable-AGN model must produce a
         non-zero SED dominated by the AGN (BBB peak in the UV)."""
         import jax
         import numpy as np
 
         model = self._build_composable_model(synthetic_ssp_wide)
         p = dict(model.spec.sample(jax.random.PRNGKey(0)))
-        result = model.predict_rest_sed(p)
-        sed = np.asarray(result.sed)
-        wave = np.asarray(result.wavelength)
+        pred = model.predict(p)
+        sed = np.asarray(pred.rest_sed())
+        wave = np.asarray(pred.wave_rest)
         peak_nu_L = (2.998e18 / wave * sed).max()
         # AGN BBB should dominate at ~1e46 erg/s. The stellar host-Hα floor
         # is ~1e34 — we set a safety margin of 1e40 to detect the AGN even
@@ -1135,8 +1135,8 @@ class TestComposableAGNRuntimeWiring:
         # (c) end-to-end: the policy must propagate all the way to the total
         # predicted rest-frame SED (the spectrum photometry integrates), not
         # just the isolated AGN component.
-        total_cons = np.asarray(m_cons.predict_rest_sed({}).sed)
-        total_indep = np.asarray(m_indep.predict_rest_sed({}).sed)
+        total_cons = np.asarray(m_cons.predict({}).rest_sed())
+        total_indep = np.asarray(m_indep.predict({}).rest_sed())
         assert not np.allclose(total_cons, total_indep), (
             "agn_norm='conserving' did not change the total predicted SED — "
             "the policy is not propagating end-to-end."

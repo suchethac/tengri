@@ -61,8 +61,9 @@ def intrinsic_sed():
         redshift=tengri.Fixed(0.05),
     )
     p = dict(m.spec.sample(jax.random.PRNGKey(0)))
-    sed = np.asarray(m.predict_rest_sed(p).sed)
-    wave = np.asarray(m.ssp_data.ssp_wave)
+    pred = m.predict(p)
+    sed = np.asarray(pred.rest_sed())
+    wave = np.asarray(pred.wave_rest)
     return sed, wave, ssp
 
 
@@ -88,13 +89,13 @@ def test_dust_energy_balance(intrinsic_sed, emission_type, tau):
         redshift=tengri.Fixed(0.05),
     )
     p = dict(m.spec.sample(jax.random.PRNGKey(0)))
-    out_d = m.predict_rest_sed(p)
-    sed_d = np.asarray(out_d.sed)
+    pred_d = m.predict(p)
+    sed_d = np.asarray(pred_d.rest_sed())
     # Dust emission extends the prediction onto the union-of-component-grids
     # (panchromatic FIR/mm; #463/#476), which is longer than the intrinsic
     # dust-off SED's ssp_wave grid. Compare on the dusted grid by interpolating
     # the intrinsic SED onto it.
-    wave_d = np.asarray(out_d.wavelength)
+    wave_d = np.asarray(pred_d.wave_rest)
     sed_intr_on_d = np.interp(wave_d, wave, sed_intr)
 
     L_abs = _lnu_integrate(sed_intr_on_d - sed_d, wave_d, 912.0, 3.0e4)
@@ -133,9 +134,8 @@ _GRID_BALANCED = ["draine_li2014", "astrodust", "bosa", "schreiber2018"]
 
 def _dust_ir_energy(m, p):
     """Frequency-integrated 8-1000 um luminosity of a built model (total SED)."""
-    out = m.predict_rest_sed(p)
-    w = np.asarray(out.wavelength)
-    return _lnu_integrate(np.asarray(out.sed), w, 8.0e4, 1.0e7)
+    pred = m.predict(p)
+    return _lnu_integrate(np.asarray(pred.rest_sed()), np.asarray(pred.wave_rest), 8.0e4, 1.0e7)
 
 
 def _pure_dust_ir_energy(m, p):
@@ -173,11 +173,11 @@ def test_energy_balance_all_models(intrinsic_sed, emission_type):
         m = _build_emission(
             ssp, {"type": emission_type, "all_params": tengri.Fixed(tengri.DEFAULT)}
         )
-        out = m.predict_rest_sed(dict(m.spec.sample(jax.random.PRNGKey(0))))
+        pred = m.predict(dict(m.spec.sample(jax.random.PRNGKey(0))))
     except FileNotFoundError as exc:
         pytest.skip(f"{emission_type} template grid not on disk: {exc}")
-    wave_d = np.asarray(out.wavelength)
-    sed_d = np.asarray(out.sed)
+    wave_d = np.asarray(pred.wave_rest)
+    sed_d = np.asarray(pred.rest_sed())
     sed_intr_on_d = np.interp(wave_d, wave, sed_intr)
     L_abs = _lnu_integrate(sed_intr_on_d - sed_d, wave_d, 912.0, 3.0e4)
     L_emit = _lnu_integrate(sed_d, wave_d, 8.0e4, 1.0e7)
