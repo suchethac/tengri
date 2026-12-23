@@ -118,6 +118,7 @@ _KEV_PER_UNIT: dict[str, float] = {"ev": 1.0e-3, "kev": 1.0}
 #: Plausible bounds in the unit named by a timescale suffix: ``(lo, hi)``.
 TIMESCALE_BOUNDS: dict[str, tuple[float, float]] = {
     "_myr": (1.0e-3, 2.0e4),
+    "_tau_gyr": (1.0e-6, 40.0),
     "_gyr": (1.0e-6, 20.0),
     "_yr": (1.0, 2.0e10),
 }
@@ -377,7 +378,7 @@ def check_timescale(value: float | None, name: str) -> None:
     val = float(value)
     if not math.isfinite(val) or val == 0.0:
         return
-    label = unit.lstrip("_")
+    label = "gyr" if unit == "_tau_gyr" else unit.lstrip("_")
     if val < 0.0:
         raise ParameterError(
             f"Parameter {name!r} = {val:g} {label} is negative; a timescale is "
@@ -430,6 +431,8 @@ def _timescale_unit(name: str) -> str | None:
     """
     if _LOG_SCALE_TOKENS.intersection(name.split("_")):
         return None
+    if name.endswith("_tau_gyr"):
+        return "_tau_gyr"
     for unit in TIMESCALE_BOUNDS:
         if name.endswith(unit):
             return unit
