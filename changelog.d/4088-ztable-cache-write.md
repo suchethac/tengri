@@ -1,0 +1,2 @@
+Fixed
+- **A failed write of the photometry redshift table to the precompute cache no longer passes in silence or stops the build.** A read-only or full cache directory dropped the write without a message, and a directory that could not be created raised out of `SEDModel` building. Both now warn once per directory, and the table is recomputed instead of cached, as the IGM tables already did (#4088).
