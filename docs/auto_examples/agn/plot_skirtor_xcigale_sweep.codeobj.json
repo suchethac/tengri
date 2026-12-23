@@ -42,15 +42,6 @@
    "name": "C_AA"
   }
  ],
- "DISC_ONLY": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
  "DUST": [
   {
    "is_class": false,
@@ -148,15 +139,6 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "builtin_function_or_method"
-  }
- ],
- "WAVE": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
   }
  ],
  "_build_sed": [
@@ -956,22 +938,6 @@
    "name": "asarray"
   }
  ],
- "np.clip": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "clip"
-  }
- ],
  "np.degrees": [
   {
    "is_class": false,
@@ -986,22 +952,6 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "degrees"
-  }
- ],
- "np.interp": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "interp"
   }
  ],
  "np.linspace": [
