@@ -147,6 +147,25 @@ def _age_frac_prior(lo_gyr, hi_gyr, default_gyr=None):
     return Uniform(_age_frac(lo_gyr), _age_frac(hi_gyr), default=default)
 
 
+# Names of the declining_exp latent reparametrization and the physical pair they stand for
+# (#3871). One definition: the map, the mode decision and the publish path import these.
+LATENT_DECLINING_EXP_NAMES = ("sfh_declining_exp_u_w", "sfh_declining_exp_u_age")
+PHYSICAL_DECLINING_EXP_NAMES = ("sfh_declining_exp_tau_gyr", "sfh_declining_exp_age_frac")
+
+
+def kernel_param_map(param_map):
+    """The part of an SFH ``internal_param_map`` that becomes SFR-function kwargs (#3871).
+
+    The declining_exp latents are map entries so the parameter map validates them, but
+    they never reach the SFR function: the physical pair replaces them first. Every
+    consumer that turns the map into kernel kwargs goes through this.
+    """
+    return {k: v for k, v in param_map.items() if k not in LATENT_DECLINING_EXP_NAMES}
+
+
+# Prior of ``sfh_declining_exp_tau_gyr`` [Gyr]; the latent map reads its bounds (#3871).
+_DECLINING_EXP_TAU_PRIOR = Uniform(0.1, 10.0, default=2.0)
+
 #: Free priors of the ``*_frac`` timing parameters, keyed by public name. Each is
 #: the absolute-Gyr prior of its ``*_gyr`` twin divided by the unrounded age of
 #: the universe and capped at 1. ``all_params: FREE`` does not free these; a
@@ -1155,7 +1174,7 @@ _register(
                 "e-folding decline timescale (Gyr): larger τ declines slower",
                 _lo_positive,
                 "must have lo > 0",
-                Uniform(0.1, 10.0, default=2.0),
+                _DECLINING_EXP_TAU_PRIOR,
             ),
             "sfh_declining_exp_age_gyr": ParamDef(
                 "Galaxy age / lookback time of formation (Gyr)",
@@ -1170,6 +1189,18 @@ _register(
                 _AGE_FRAC_PRIORS["sfh_declining_exp_age_frac"],
                 gyr_twin="sfh_declining_exp_age_gyr",
             ),
+            "sfh_declining_exp_u_w": ParamDef(
+                "latent rank of the age/tau ratio (Rosenblatt map)",
+                _always_true,
+                "",
+                Uniform(0.0, 1.0, default=0.5),
+            ),
+            "sfh_declining_exp_u_age": ParamDef(
+                "latent rank of age given the ratio",
+                _always_true,
+                "",
+                Uniform(0.0, 1.0, default=0.5),
+            ),
         },
         settings={},
         internal_param_map={
@@ -1177,6 +1208,9 @@ _register(
             "sfh_declining_exp_tau_gyr": ("tau", 1e9, 0.0),
             "sfh_declining_exp_age_gyr": ("age", 1e9, 0.0),
             "sfh_declining_exp_age_frac": ("sfh_declining_exp_age_frac", 1.0, 0.0),
+            # Latents: mapped to tau_gyr / age_frac before the kernel reads them (#3871).
+            "sfh_declining_exp_u_w": ("sfh_declining_exp_u_w", 1.0, 0.0),
+            "sfh_declining_exp_u_age": ("sfh_declining_exp_u_age", 1.0, 0.0),
         },
         composition_type="additive",
     ),

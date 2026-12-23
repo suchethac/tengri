@@ -16,13 +16,15 @@ driver carrying a third, `ess_min >= fit_one.ESS_FLOOR` (100, the owner's
 ruling), added in 03ffff576 on `paper1/nss-profile-mass`; that commit is on
 neither this branch, nor `paper1/grid-20x6-locked`, nor `main`, so the flag
 means different things on either side and a cell's provenance decides which.
-Configuration III is the single exception, and it is measured rather than
-assumed: across `results/fits_superseded_oldsuite_20260920`, 0 of 17 of its
-cells clear a zero-divergence bar, against 15 of 17, 14 of 18, 16 of 18, 15 of
-16 and 15 of 15 for the other five. Its nonparametric continuity SFH does not
-reach that bar at this dimensionality, so it is judged on convergence and a
-divergence rate instead. Any figure drawing Configuration III must say so in
-its caption; the relaxation is not applied to any other configuration.
+Configurations I and VI are the exception: their nonparametric continuity SFH
+does not reach zero divergences at this dimensionality, so they are judged on
+convergence, a divergence rate and the effective-sample floor instead. The
+exemption was measured on the continuity model across
+`results/fits_superseded_oldsuite_20260920`, where it was labeled III (0 of 17
+cells divergence-free, against 14 of 18 or better for the other five); the
+locked suite moved that SFH to I and VI and made III a delayed-tau model, which
+clears the strict bar in 19 of 20 cells (#2496). Any figure drawing I or VI must
+say so in its caption; the relaxation is not applied to any other configuration.
 """
 
 from __future__ import annotations
@@ -30,7 +32,7 @@ from __future__ import annotations
 import re
 from typing import NamedTuple
 
-RELAXED_CONFIGS = frozenset({"III"})
+RELAXED_CONFIGS = frozenset({"I", "VI"})
 RELAXED_RHAT_MAX = 1.01
 RELAXED_DIVERGENCE_RATE = 0.015
 
@@ -106,7 +108,7 @@ def is_adopted(meta: dict, config: str) -> Verdict:
         # The owner added an effective-sample leg to the grid's bar
         # (fit_one.ESS_FLOOR = 100) on 2026-09-21. The relaxed bar is computed
         # here rather than read from adoption_pass, so without this it would
-        # adopt a Configuration III cell the grid itself refuses. Absent means
+        # adopt a relaxed cell the grid itself refuses. Absent means
         # unverified, consistently with the rhat_max and divergence checks above.
         ess_min = meta.get("ess_min")
         if ess_min is None:
