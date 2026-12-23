@@ -158,8 +158,8 @@ class TestLegacyPathAgreement:
         props = base_model.predict_properties(params, names=("stellar_mass",))
         stellar_mass = props["stellar_mass"]
 
-        # Legacy path via predict_sfh_quantities (independent recompute)
-        sfh_legacy = base_model.predict_sfh_quantities(params)
+        # Legacy path via _predict_sfh_quantities (independent recompute)
+        sfh_legacy = base_model._predict_sfh_quantities(params)
 
         # Should agree to high tolerance (legacy path is a different recompute)
         rel_diff = jnp.abs(stellar_mass - sfh_legacy.stellar_mass) / (

@@ -184,7 +184,7 @@ def test_predict_sfh_vanishes_beyond_age_at_z(family, synthetic_ssp_wide):
 def test_predict_sfh_quantities_sfr_windows_equal_component_history(family, synthetic_ssp_wide):
     """``predict_sfh_quantities`` averages the component's history over 10 and 100 Myr."""
     model = _build(synthetic_ssp_wide, family, Fixed(_Z))
-    quantities = model.predict_sfh_quantities({})
+    quantities = model._predict_sfh_quantities({})
     ref = _component_history(model, {})
     age_yr = np.asarray(model.age_yr)
 
