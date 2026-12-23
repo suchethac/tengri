@@ -679,12 +679,11 @@ class EmissionComponent(SEDModelComponent):
         """Project dust IR emission onto photometry filters.
 
         Recovers pre-slim DustSEDComponent.apply() photometry-LUT logic with
-        five branches:
+        four branches:
         1. band_response (linear models like Dale2014): exact, fast
         2. shape_table (free shape, one redshift): adapter lookup, or filter weights (exact)
-        3. fast_emission: effective-wavelength sample (approximate)
-        4. padded_curves: full filter integral (exact)
-        5. fallback: effective-wavelength sample (default)
+        3. padded_curves: full filter integral (exact)
+        4. fallback: effective-wavelength sample (default)
 
         Parameters
         ----------
@@ -742,9 +741,6 @@ class EmissionComponent(SEDModelComponent):
             # shape axes at build, or the filter integral was stored as weights, so no filter
             # is integrated per call.
             phot_lnu = self._shape_table_phot(p, shape_table, L_ir, sed_ir)
-        elif getattr(self, "fast_emission", False):
-            # Approximate path: sample at effective wavelength
-            phot_lnu = jnp.interp(filter_eff_waves, state.wave, sed_ir)
         else:
             # Exact path: full filter integral (when padded curves are available)
             bands = state.derived.get("phot_band_spec")
