@@ -586,8 +586,9 @@ class Catalog:
             blocks of 64, each with its own key derived from ``key``, so a resumed run
             gives the numbers of an uninterrupted run with ``output_dir``, not those of
             a run without it. A file made from other inputs (data, redshift, method,
-            run options, key or model) raises ``ValueError``; the tengri version is not
-            checked. Files hold the full samples whatever ``store`` is, and
+            options of the method, key or model) raises ``ValueError``; the tengri version
+            is not checked. Files hold the full samples, so ``store``, ``percentiles``,
+            ``reducers`` and ``properties`` may differ on the repeated call, and
             ``result.diagnostics["checkpoint"]`` counts the galaxies loaded and fitted.
         **kwargs
             Forwarded to the inference method (e.g., ``n_warmup``, ``n_samples``
