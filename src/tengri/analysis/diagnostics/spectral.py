@@ -29,7 +29,7 @@ import jax.numpy as jnp
 from tengri.utils.break_windows import DN4000_BLUE_AA, DN4000_RED_AA
 from tengri.utils.filter_convention import FilterConvention, filter_weight as _filter_weight
 from tengri.utils.physics_constants import C_AA
-from tengri.utils.scale import representable_denominator, representable_floor
+from tengri.utils.scale import ratio_or_nan, representable_denominator, representable_floor
 from tengri.utils.sed_quantities import CALZETTI94_WINDOWS_AA, band_integral
 
 # ── UV Slope (Calzetti et al. 1994) ────────────────────────────────
@@ -106,9 +106,9 @@ def uv_slope_beta(wavelength_aa: jnp.ndarray, l_nu: jnp.ndarray) -> float:
     yc = log_f - jnp.sum(w * log_f) / n_pix
     sxx = jnp.sum(w * xc**2)
     sxy = jnp.sum(w * xc * yc)
-    beta = sxy / jnp.maximum(sxx, representable_denominator(1e-30))
-
-    return beta
+    # Undefined (NaN) without two in-window pixels or with a non-positive one (#4353).
+    all_positive = jnp.all(jnp.where(in_window, l_nu > 0.0, True))
+    return jnp.where(all_positive, ratio_or_nan(sxy, sxx), jnp.nan)
 
 
 # ── Dn4000 (Balogh et al. 1999) ────────────────────────────────────
@@ -133,7 +133,8 @@ def dn4000(wavelength_aa: jnp.ndarray, l_nu: jnp.ndarray) -> float:
     Returns
     -------
     float
-        Dn4000 index: ratio of red to blue band flux. [dimensionless]
+        Dn4000 index: ratio of red to blue band flux. [dimensionless] NaN when the
+        grid does not cover both bands or the blue band has no flux.
 
     Notes
     -----
@@ -153,17 +154,15 @@ def dn4000(wavelength_aa: jnp.ndarray, l_nu: jnp.ndarray) -> float:
     def _mean_flux_in_band(lam_lo: float, lam_hi: float) -> float:
         """Wavelength-integrated mean flux over exactly [lam_lo, lam_hi]."""
         num, den = band_integral(wavelength_aa, l_nu, lam_lo, lam_hi)
-        ok = den > 1e-20
-        return jnp.where(ok, num / jnp.where(ok, den, 1.0), 0.0)
+        ok = (wavelength_aa[0] <= lam_lo) & (wavelength_aa[-1] >= lam_hi)
+        return jnp.where(ok, num / jnp.where(ok, den, 1.0), jnp.nan)
 
     f_blue = _mean_flux_in_band(*DN4000_BLUE_AA)
     f_red = _mean_flux_in_band(*DN4000_RED_AA)
 
-    return jnp.where(
-        f_blue > 0.0,
-        f_red / f_blue,
-        0.0,
-    )
+    # ``> 0`` and not a representable floor: a spectrum in flux units sits near 1e-30.
+    ok = f_blue > 0.0
+    return jnp.where(ok, f_red / jnp.where(ok, f_blue, 1.0), jnp.nan)
 
 
 # ── Infrared Excess (IRX) ──────────────────────────────────────────
@@ -185,7 +184,7 @@ def irx(l_dust: float, l_fuv: float) -> float:
     Returns
     -------
     float
-        log₁₀(L_dust / L_FUV). [dimensionless]
+        log₁₀(L_dust / L_FUV). [dimensionless] NaN when either is not positive.
 
     Notes
     -----
@@ -208,10 +207,9 @@ def irx(l_dust: float, l_fuv: float) -> float:
 
     See also ``uv_slope_beta``.
     """
-    # Clamp to avoid log(0)
-    l_dust_safe = jnp.maximum(l_dust, 1e-40)
-    l_fuv_safe = jnp.maximum(l_fuv, 1e-40)
-    return jnp.log10(l_dust_safe / l_fuv_safe)
+    ok = (jnp.asarray(l_dust) > 0.0) & (jnp.asarray(l_fuv) > 0.0)
+    ratio = jnp.where(ok, l_dust, 1.0) / jnp.where(ok, l_fuv, 1.0)
+    return jnp.where(ok, jnp.log10(ratio), jnp.nan)
 
 
 # ── Rest-frame Photometry ──────────────────────────────────────────
@@ -252,7 +250,8 @@ def equivalent_width(
     -------
     float
         Equivalent width [Å].  Positive for emission, negative for
-        absorption (astronomical convention).
+        absorption (astronomical convention). NaN when the grid does not cover the
+        line window, covers neither sideband, or the continuum is not positive.
 
     Notes
     -----
@@ -296,9 +295,9 @@ def equivalent_width(
     i_line, w_line = band_integral(
         wavelength_aa, f_lambda, line_center_aa - window_aa, line_center_aa + window_aa
     )
-    # Derivative-sized floor: f_cont is a denominator, so its VJP needs
-    # 1/floor**2 representable (#1860). 1e-40 squares to 0.0 in float32.
-    return i_line / jnp.maximum(f_cont, representable_denominator(1e-40)) - w_line
+    # Undefined (NaN) off the grid or without a positive continuum (#4353).
+    covered = (wavelength_aa[0] <= blue_hi) & (wavelength_aa[-1] >= red_lo)
+    return jnp.where(covered, ratio_or_nan(i_line, f_cont) - w_line, jnp.nan)
 
 
 # ── Rest-frame Photometry ──────────────────────────────────────────
