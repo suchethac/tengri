@@ -202,9 +202,9 @@ _CUSTOM_LIKELIHOOD = _Tutorial(
         # likelihood you want.  These three are built-in:
         from tengri import NoiseModel
 
-        gauss      = NoiseModel.gaussian(noise)                   # default
-        student_t  = NoiseModel.student_t(noise, dof=4.0)         # heavy-tail
-        with_floor = NoiseModel.gaussian(noise, frac_cal=0.05)    # 5% calibration floor
+        gauss      = NoiseModel()                               # default
+        student_t  = NoiseModel(student_t_dof=4.0)                 # heavy-tail
+        with_floor = NoiseModel(calibration_floor=0.05)             # 5% calibration floor
 
         fitter = tengri.Fitter(model, data=fluxes, noise=student_t)
 
@@ -588,8 +588,9 @@ _USE_CASES = _Tutorial(
 
             obs = tengri.Observation(photometry=phot, spectroscopy=spec_data)
             model = tengri.SEDModel.build(ssp_data=ssp, observation=obs, ...)
-            post = model.fit(photometry=(flux_p, err_p),
-                             spectrum=(flux_s, err_s), method="mcmc_nuts")
+            forward = tengri.ForwardModel.build(sed=model)
+            post = forward.fit(photometry=(flux_p, err_p),
+                               spectrum=(flux_s, err_s), method="mcmc_nuts")
 
         Use case 3  ──  CATALOG of N galaxies, independent fits
         ─────────────────────────────────────────────────────────
@@ -617,7 +618,8 @@ _USE_CASES = _Tutorial(
                 sfh_field_psd_tau_myr=tengri.LogUniform(10, 500),
                 ...
             )
-            posterior = model.fit(flux, err, method="vi")  # geoVI scales to high-D
+            forward = tengri.ForwardModel.build(sed=model)
+            posterior = forward.fit(flux, err, method="vi")  # geoVI scales to high-D
 
         Use case 6  ──  MOCK RECOVERY (validation / Paper I)
         ─────────────────────────────────────────────────────
@@ -625,7 +627,8 @@ _USE_CASES = _Tutorial(
 
             truth = model.spec.sample(jax.random.PRNGKey(0))
             mock = tengri.generate_mock(model, truth, key=jax.random.PRNGKey(1), snr=20.0)
-            posterior = model.fit(mock["flux_obs"], mock["noise"], method="mcmc_nuts")
+            forward = tengri.ForwardModel.build(sed=model)
+            posterior = forward.fit(mock["flux_obs"], mock["noise"], method="mcmc_nuts")
             posterior.plot_corner(truths=mock["params"])
 
         Use case 7  ──  MODEL COMPARISON

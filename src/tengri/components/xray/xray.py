@@ -36,7 +36,6 @@ from tengri.utils.physics_constants import (
     H_PLANCK as _H_PLANCK,
     KEV_TO_ERG as _KEV_TO_ERG,
     KEV_TO_HZ as _KEV_TO_HZ,
-    L_SUN as _L_SUN,
     Z_SUN as _Z_SUN,
 )
 from tengri.utils.scale import (
@@ -234,9 +233,8 @@ def wabs_transmission(E_keV: jnp.ndarray, log_nh: float) -> jnp.ndarray:
 
     References
     ----------
-    .. [1] R. Morrison and D. McCammon, "Interstellar photoelectric
-       absorption cross-sections, 0.03–10 keV," ApJ, 270, 119 (1983),
-       Table 2. https://doi.org/10.1086/161102
+    .. [1] R. Morrison and D. McCammon, "Interstellar photoelectric absorption cross sections,
+       0.03-10 keV," ApJ, 270, 119 (1983), Table 2. https://doi.org/10.1086/161102
     .. [2] J. Wilms, A. Allen and R. McCray, "On the absorption of X-rays
        in the interstellar medium," ApJ, 542, 914 (2000). arXiv:astro-ph/0008425.
     """
@@ -277,9 +275,8 @@ def _wabs_sigma_1e22(E_keV: jnp.ndarray) -> jnp.ndarray:
 
     References
     ----------
-    .. [1] R. Morrison and D. McCammon, "Interstellar photoelectric absorption
-       cross-sections, 0.03–10 keV," ApJ, 270, 119 (1983), Table 2.
-       https://doi.org/10.1086/161102
+    .. [1] R. Morrison and D. McCammon, "Interstellar photoelectric absorption cross sections,
+       0.03-10 keV," ApJ, 270, 119 (1983), Table 2. https://doi.org/10.1086/161102
     """
     E = jnp.asarray(E_keV)
     in_range = E >= 0.030
@@ -1401,9 +1398,9 @@ def xray_hotgas(
     .. [2] G. Yang et al., "Fitting AGN/galaxy X-ray-to-radio SEDs with
        CIGALE and improvement of the code," ApJ, 927, 192 (2022).
        https://doi.org/10.3847/1538-4357/ac4971
-    .. [3] S. Mineo et al., "The hot and energetic universe: The X-ray binary
-       populations in normal galaxies," ApJ, 745, 181 (2012).
-       https://doi.org/10.1088/0004-637X/745/2/181
+    .. [3] S. Mineo et al., "X-ray emission from star-forming galaxies - I. High-mass X-ray
+       binaries," MNRAS, 419, 2095 (2012).
+       https://doi.org/10.1111/j.1365-2966.2011.19862.x
     """
     nu = _C_AA / wavelength
     E_keV = _H_PLANCK * nu / _KEV_TO_ERG
@@ -1697,10 +1694,9 @@ def xray_agn_corona(
 
     References
     ----------
-    .. [1] D. W. Just et al., "The X-ray Properties of the Most-Luminous
-       Quasars from the SDSS," ApJ, 665, 1004 (2007). The relation is the
-       Steffen et al. (2006, AJ, 131, 2826) fit, quoted as Eq. 2.
-       https://doi.org/10.1086/519990
+    .. [1] D. W. Just et al., "The X-Ray Properties of the Most Luminous Quasars from the Sloan
+       Digital Sky Survey," ApJ, 665, 1004 (2007). The relation is the Steffen et al. (2006, AJ,
+       131, 2826) fit, quoted as Eq. 2. https://doi.org/10.1086/519990
     .. [2] G. Yang et al., "X-CIGALE: fitting AGN/galaxy SEDs from X-ray
        to infrared," MNRAS, 491, 740 (2020).
        https://doi.org/10.1093/mnras/stz3001
@@ -2111,63 +2107,6 @@ def xray_total(
 # ── Lopez+2024 IRX-based X-ray (for low-luminosity AGN) ─────────
 
 
-def xray_bolometric_correction_duras(l_bol_erg: float) -> float:
-    r"""X-ray bolometric correction k_X (Duras et al. 2020, Eq. 2).
-
-    Returns the bolometric correction k_X = L_bol / L_X(2-10 keV) of the
-    general (type 1 + type 2) relation, Eq. 2 of Duras et al. (2020).
-
-    Parameters
-    ----------
-    l_bol_erg : float
-        AGN bolometric luminosity. [erg/s]
-
-    Returns
-    -------
-    float
-        Bolometric correction factor k_X = L_bol / L_X. [dimensionless]
-
-    Notes
-    -----
-    **JIT-compatible**: yes, uses ``jnp`` primitives. Differentiable in float32:
-    the power is applied to the clamped argument, so the unselected branch is
-    never a NaN.
-
-    The fit, Eq. 2 of Duras et al. (2020) with the "General" row of their Table 1,
-    is written in the solar-luminosity log:
-
-    .. math::
-
-        k_X(L_{\rm bol}) = a \left[1 + \left(
-            \frac{\log_{10}(L_{\rm bol}/L_\odot)}{b}\right)^c\right]
-
-    with a = 10.96 +/- 0.06, b = 11.93 +/- 0.01, c = 17.79 +/- 0.10 and an
-    intrinsic spread of 0.27 dex. Here L_bol is in erg/s and L_odot = 3.828e33 erg/s
-    (``utils.physics_constants.L_SUN``).
-
-    **Approximation (clamp).** The argument is clamped at
-    log10(L_bol/L_odot) = 7.5, the lower edge of the calibrated range. The paper
-    reports a constant correction for 7.5 < log10(L_bol/L_odot) < 11, so the
-    clamp is the paper's own plateau extended flat below 7.5. Without it the base
-    is negative for L_bol < L_odot and the power c = 17.79 is undefined. Validity:
-    the fit is calibrated over 7.5 <~ log10(L_bol/L_odot) <~ 14 (the paper's sample;
-    it rises by about an order of magnitude toward log10 ~ 14.5). Below 7.5 the
-    clamp value is an extrapolation, not a measurement; above the sample the fit
-    is an extrapolation of Eq. 2.
-
-    References
-    ----------
-    .. [1] K. Duras et al., "Universal bolometric corrections for active
-       galactic nuclei over seven luminosity decades," A&A, 636, A73 (2020).
-       arXiv:2001.09984. https://doi.org/10.1051/0004-6361/201936817
-    """
-    a, b, c = 10.96, 11.93, 17.79
-    log_lsun_min = 7.5
-    log_l_lsun = jnp.log10(jnp.maximum(l_bol_erg, representable_floor(1e-100)) / _L_SUN)
-    log_l_clamped = jnp.maximum(log_l_lsun, log_lsun_min)
-    return a * (1.0 + (log_l_clamped / b) ** c)
-
-
 def xray_agn_corona_lopez24(
     wavelength: jnp.ndarray,
     log_l_12um_erg: float,
@@ -2262,8 +2201,8 @@ def xray_agn_corona_lopez24(
     .. [2] P. Gandhi et al., "Resolving the mid-infrared cores of local
        Seyferts," A&A, 502, 457 (2009). arXiv:0905.2577.
        https://doi.org/10.1051/0004-6361/200811368
-    .. [3] D. Asmus et al., "Local AGN survey (LASr): I. Galaxy sample,
-       infrared and X-ray data," MNRAS, 454, 766 (2015).
+    .. [3] D. Asmus et al., "The subarcsecond mid-infrared view of local active galactic nuclei --
+       II. The mid-infrared--X-ray correlation," MNRAS, 454, 766 (2015).
        https://doi.org/10.1093/mnras/stv1950
     .. [4] G. Yang et al., "Fitting AGN/galaxy X-ray-to-radio SEDs with
        CIGALE and improvement of the code," ApJ, 927, 192 (2022).

@@ -333,8 +333,7 @@ def test_no_method_is_silently_substituted_for_another():
         "laplace",
         "pathfinder",
         "nss",
-        # The nine names the seam used to refuse, driven by the shared sampler driver.
-        "mcmc_nuts_fast",
+        # The eight names the seam used to refuse, driven by the shared sampler driver.
         "mcmc_chees",
         "mcmc_smc",
         "hmc_is",

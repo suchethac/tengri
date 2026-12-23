@@ -18,7 +18,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri.components.nebular._line_ingest import cloudy_labels_to_vacuum
+from tengri.components.nebular._line_ingest import _CUE_LAB_LINES, cloudy_labels_to_vacuum
+from tengri.observation.line_list import _NAME_TO_WAVELENGTH
 
 pytestmark = pytest.mark.crossval
 
@@ -164,6 +165,11 @@ class TestCueVsTFReference:
 
         JAX outputs all 138 lines; TF Emulator filters to 128 via
         line_ind (excludes ionization-energy pseudo-lines).
+
+        The far-IR fine-structure lines in _CUE_LAB_LINES are intentionally corrected to
+        laboratory values at ingest (issue #3998): their TF reference
+        wavelengths no longer match JAX output, so they are excluded from
+        the exact subset check.
         """
         params = _TEST_PARAMS[0]
         wav_jax, _ = cue_backend.predict_nebular_line_luminosities(cloudyfsps_only=False, **params)
@@ -171,7 +177,11 @@ class TestCueVsTFReference:
         wav_ref = cloudy_labels_to_vacuum(reference["line_wavelengths"])
         wav_jax_np = np.sort(np.asarray(wav_jax))
 
+        # Lab wavelengths of the corrected Cue far-IR lines.
+        lab_waves = np.array([_NAME_TO_WAVELENGTH[n] for n in _CUE_LAB_LINES])
         for w_ref in wav_ref:
+            if np.min(np.abs(lab_waves - w_ref)) / w_ref <= 1.5e-3:
+                continue  # intentionally corrected to lab value
             closest = wav_jax_np[np.argmin(np.abs(wav_jax_np - w_ref))]
             np.testing.assert_allclose(
                 closest,

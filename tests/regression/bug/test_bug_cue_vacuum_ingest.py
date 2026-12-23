@@ -91,10 +91,18 @@ def test_cue_published_centers_land_on_the_desi_vacuum_lines(cue_waves):
 
 
 def test_cue_weights_arrays_are_the_vacuum_conversion_of_the_stored_air_labels():
-    """The file stores air; the loaded arrays are air_to_vac of it, once."""
+    """The file stores air; the loaded arrays are air_to_vac of it, once.
+
+    The far-IR fine-structure lines in _CUE_LAB_LINES are further corrected to their
+    laboratory values after the air-to-vacuum conversion (issue #3998);
+    they are excluded from the plain air_to_vac check and checked against
+    the lab values instead.
+    """
     if not CUE_WEIGHTS.is_file():
         pytest.skip("cue_weights.npz not present")
+    from tengri.components.nebular._line_ingest import _CUE_LAB_LINES
     from tengri.components.nebular.cue import load_cue_weights
+    from tengri.observation.line_list import _NAME_TO_WAVELENGTH
     from tengri.utils.air_vacuum import air_to_vac
 
     raw = np.load(CUE_WEIGHTS)["nn_line_wavelength"]
@@ -108,9 +116,23 @@ def test_cue_weights_arrays_are_the_vacuum_conversion_of_the_stored_air_labels()
     blend = np.isin(raw, list(_line_ingest.CLOUDY_BLEND_LABEL_LINES))
     optical = optical & ~blend
     assert optical.sum() > 50
-    np.testing.assert_allclose(w.nn_line_wav[optical], air_to_vac(raw[optical]), rtol=0, atol=1e-9)
+    # The far-IR lines in _CUE_LAB_LINES are lab-corrected after air_to_vac: exclude them
+    # from the plain conversion check.
+    lab_waves = np.array([_NAME_TO_WAVELENGTH[n] for n in _CUE_LAB_LINES])
+    # Identify the raw Cue labels that correspond to the lab lines by nearest match.
+    lab_corrected_mask = np.zeros(raw.shape, dtype=bool)
+    for lab in lab_waves:
+        idx = int(np.argmin(np.abs(raw - lab)))
+        if abs(raw[idx] - lab) / lab <= 1.5e-3:
+            lab_corrected_mask[idx] = True
+    plain = optical & ~lab_corrected_mask
+    np.testing.assert_allclose(w.nn_line_wav[plain], air_to_vac(raw[plain]), rtol=0, atol=1e-9)
+    # The corrected lines match their laboratory values exactly.
+    for lab in lab_waves:
+        idx = int(np.argmin(np.abs(w.nn_line_wav - lab)))
+        assert abs(w.nn_line_wav[idx] - lab) < 1e-6, (lab, w.nn_line_wav[idx])
     np.testing.assert_array_equal(w.nn_line_wav[~optical & ~blend], raw[~optical & ~blend])
-    assert np.all(w.nn_line_wav[optical] - raw[optical] > 0.5)  # vacuum is longer than air
+    assert np.all(w.nn_line_wav[plain] - raw[plain] > 0.5)  # vacuum is longer than air
 
 
 @requires_cue_weights

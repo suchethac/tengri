@@ -98,15 +98,10 @@ def _forward_model_fit(sed, fwd, table, **kwargs):
     return fwd.fit(_FLUX, _NOISE, key=jax.random.PRNGKey(0), **kwargs)
 
 
-def _sed_model_fit(sed, fwd, table, **kwargs):
-    return sed.fit(_FLUX, _NOISE, key=jax.random.PRNGKey(0), **kwargs)
-
-
 ENTRIES = {
     "Catalog.fit": _catalog_fit,
     "CatalogFitter.run": _catalog_fitter_run,
     "ForwardModel.fit": _forward_model_fit,
-    "SEDModel.fit": _sed_model_fit,
 }
 
 
@@ -147,12 +142,7 @@ def _population_fitter():
     return object.__new__(PopulationFitter)
 
 
-_POP_SKIP = pytest.mark.skip(
-    reason="#3746: PopulationFitter has no attribute 'galaxies'; owner: skip for now"
-)
-
-
-@pytest.mark.parametrize("method", [pytest.param(m, marks=_POP_SKIP) for m in _POP_METHODS])
+@pytest.mark.parametrize("method", _POP_METHODS)
 def test_population_unknown_kwarg_names_the_call_not_the_runner(method):
     pop = _population_fitter()
     with pytest.raises(TypeError) as excinfo:

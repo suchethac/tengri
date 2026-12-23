@@ -73,7 +73,13 @@ _INNER_OVERRIDE = {("dust.emission", "astrodust", "dust_lgU"): Uniform(0.5, 5.5)
 #: bare FREE for them (an explicit prior is required). That refusal is the
 #: policy for these rows: FREE has no declared prior to resolve.
 _FREE_REFUSED = frozenset(
-    {("neb", "cue", "gas_logn"), ("neb", "cue", "gas_logco"), ("neb", "cue", "gas_logno")}
+    {
+        ("neb", "cue", "gas_logn"),
+        ("neb", "cue", "gas_logco"),
+        ("neb", "cue", "gas_logno"),
+        # No declared free prior: one declaration serves the sparse 3MdB grid too (#2066).
+        ("shock", "flury2025", "shock_b_over_sqrt_n"),
+    }
 )
 
 #: Where the registry's physical range is narrower than the grid, the resolved
@@ -133,6 +139,8 @@ def _key(selector: str, name: str, pname: str) -> tuple[str, str]:
         return "agn", pname[len("agn_") :] if pname.startswith("agn_") else pname
     if head == "dust":
         return f"dust_{selector.split('.', 1)[1]}", pname[len("dust_") :]
+    if head == "shock":
+        return "shock", pname[len("shock_") :]
     if pname in _NEB_KEY:
         return "neb", _NEB_KEY[pname]
     return "neb", _CUE_KEYS.get(pname, pname)

@@ -63,6 +63,7 @@ from reproduction.synthesizer._drivers import (
     units as U,
 )
 from synthesizer.photoionisation import calculate_Q_from_U
+from unyt import cm
 
 import tengri
 from tengri import (
@@ -115,7 +116,7 @@ LOGU_CUE_FIDUCIAL = S.cue_logu_from_synthesizer_u(0.01)
 print(
     f"Synthesizer log U = -2 (volume-averaged, n_H = 100 cm^-3) -> "
     f"Cue inner-face log U = {LOGU_CUE_FIDUCIAL:.3f} at R = 10^19 cm "
-    f"(Q = {calculate_Q_from_U(0.01, 100.0):.3e} s^-1)"
+    f"(Q = {float(calculate_Q_from_U(0.01, 100.0 * cm**-3).to('1/s').value):.3e} s^-1)"
 )
 
 # Fiducial nebular configuration (Cue at the matched log U, solar metallicity, f_esc=0).
@@ -275,7 +276,10 @@ _lbt_yr = np.asarray(_state_sfh.derived["sfh_grid_lbt_yr"])
 _sfr_history = np.asarray(_state_sfh.derived["sfr_history"])
 t_t_cosmic_gyr = AGE_GYR_FIDUCIAL - _lbt_yr / 1e9
 _idx = np.argsort(_lbt_yr)
-_mass_t = float(np.trapezoid(_sfr_history[_idx], _lbt_yr[_idx]))
+# tengri holds the SFR flat from now to its first lookback node; count that cell.
+_mass_t = float(
+    np.trapezoid(_sfr_history[_idx], _lbt_yr[_idx]) + _sfr_history[_idx][0] * _lbt_yr[_idx][0]
+)
 print(
     f"§2 ∫SFR dt: Synthesizer = {_mass_s:.4f} M⊙, "
     f"tengri pipeline = {_mass_t:.4f} M⊙ (target 1.0000)"
@@ -514,9 +518,9 @@ print(
 # **Verification Status:** CROSSVAL — Attenuation law library
 
 # %%
-from tengri.dust import list_laws
+from tengri import list_dust_laws
 
-_tengri_laws = list_laws(headline=False).to_dict("fn")
+_tengri_laws = list_dust_laws().to_dict("fn")
 wave_law = np.logspace(np.log10(1000.0), np.log10(30000.0), 2000)
 
 
@@ -539,7 +543,8 @@ _law_pairs = [
 # near-exact. `MWN18` (fixed Milky Way curve) against `narayanan_z` at
 # z = 0, 2, 6 — tengri's law evolves with redshift while Synthesizer's does not,
 # so the residual grows with z by construction, reaching 2× at 0.1 μm (far-UV)
-# at z = 0 while all other cases stay within ±10 %. `ParametricLi08` against
+# at z = 0; the z = 2 and z = 6 cases reach 1.76× and 20 % (max window deviation), and the
+# other cases stay within ±10 %. `ParametricLi08` against
 # `li08`, both at a Calzetti-like node — independent parameterizations of
 # the same functional family. `Calzetti2000(ampl=...)` against `noll09` at
 # matched bump amplitude 0.5, 1. Worst window deviation printed below.
@@ -1059,7 +1064,7 @@ save_fig("synthesizer_07_panchromatic.png")
 # (`calculate_U_from_Q`) is the volume-averaged value, three times the Strömgren-
 # radius parameter U_S of Gutkin et al. (2016) eq. 7. Cue's `neb_logU` is the
 # inner-face value at R = 10¹⁹ cm, U = Q / (4π R² n_H c). At n_H = 100 cm⁻³ the grid's
-# log U = −2 is Q = 1.67 × 10⁴⁹ s⁻¹, which gives Cue log U = −2.35 at R = 10¹⁹ cm (the
+# log U = −2 is Q = 1.68 × 10⁴⁹ s⁻¹, which gives Cue log U = −2.35 at R = 10¹⁹ cm (the
 # matched value in the Setup cell). The grid fixes U and n_H, so Q is fixed and the
 # mapping is one constant on this page. Cue at log U = −2 would be a different
 # ionizing rate, so the matched value is the one compared here.
@@ -1100,15 +1105,17 @@ L_neb_t = np.asarray(s_neb.derived["sed_nebular"])
 #
 # Note on the window: this notebook reads Synthesizer's *test* grid, which is
 # coarse in the optical (~17 Å), so a line's flux spreads beyond a tight ±12 Å
-# window (Hα lands on a single grid point). A wider ±30 Å window captures the
-# full line on both sides; with it the integrated ratio is well behaved and
-# consistent with the other Cloudy codes (Hα/Hβ ≈ 1.0× vs FSPS and BAGPIPES),
-# confirming Cue's line physics is sound. [O III] carries the usual
-# Cloudy-version spread. (The notebook's headline Synthesizer comparison is the
+# window (Hα lands on a single grid point). The line luminosities therefore come from
+# ±30 Å windows, which capture the full line on both sides. The Hα window also takes in
+# the [N II] 6548, 6584 doublet, so the Hα+[N II] row and the (Ha+NII)/Hb columns of
+# §8b are blends, not Balmer decrements, and the line width sets how much of each line
+# falls inside the window. [O III] carries the usual
+# Cloudy-version spread.
+# (The notebook's headline Synthesizer comparison is the
 # Unified AGN model in §9.)
 _w_t = np.asarray(s_neb.wave)
 print("§8 integrated line luminosity (tengri Cue / Synthesizer Cloudy; test grid, ±30 Å):")
-for _c, _name in [(6563.0, "Hα"), (5007.0, "[O III]"), (4861.0, "Hβ"), (3727.0, "[O II]")]:
+for _c, _name in [(6563.0, "Hα+[N II]"), (5007.0, "[O III]"), (4861.0, "Hβ"), (3727.0, "[O II]")]:
     _ls = U.line_lum(w_neb_s, L_neb_s, _c, half=30.0)
     _lt = U.line_lum(_w_t, L_neb_t, _c, half=30.0)
     if _ls > 0:
@@ -1199,13 +1206,13 @@ for Z_node in (0.004, 0.02):
 
 print("\n  §8b logU × Z × f_esc line ratios (tengri Cue / Synthesizer Cloudy, ±30 Å)")
 print(
-    f"  {'Z':>6} {'fesc':>5} {'logU':>6} {'Ha/Hb t':>8} {'Ha/Hb s':>8} "
+    f"  {'Z':>6} {'fesc':>5} {'logU':>6} {'(Ha+NII)/Hb t':>14} {'(Ha+NII)/Hb s':>14} "
     f"{'OIII/Hb t':>10} {'OIII/Hb s':>10} {'OII/Hb t':>9} {'OII/Hb s':>9} {'Hb tengri':>11}"
 )
 _worst_hb_ratio = 1.0
 for Z_snap, fesc_node, logU_node, ha_t, ha_s, o3_t, o3_s, o2_t, o2_s, hb_t, hb_s in _neb8b_rows:
     print(
-        f"  {Z_snap:>6.3f} {fesc_node:>5.1f} {logU_node:>6.2f} {ha_t:>8.2f} {ha_s:>8.2f} "
+        f"  {Z_snap:>6.3f} {fesc_node:>5.1f} {logU_node:>6.2f} {ha_t:>14.2f} {ha_s:>14.2f} "
         f"{o3_t:>10.2f} {o3_s:>10.2f} {o2_t:>9.2f} {o2_s:>9.2f} {hb_t:>11.2e}"
     )
     if hb_s > 0:
@@ -1330,7 +1337,6 @@ print(
 # never a raw internal adapter — the same path a fit uses. ``_agn_grammar`` builds
 # a composable AGN at the fiducial geometry and returns sed_agn (rest-frame L_nu).
 os.environ.setdefault("TENGRI_SYNTHESIZER_AGN_GRID_DIR", _SYN_GRID_DIR)
-BH_COS_INC = float(np.cos(np.radians(BH_INC)))
 # Match Synthesizer's geometric torus coupling: it reprocesses a fraction
 # ``torus_fraction = θ_torus / 90°`` of L_bol (0.33 at θ_torus = 30°). tengri keeps
 # ``agn_torus_frac`` free (default 0.5 over-weights the torus ~1.5x here); pinning
@@ -1372,7 +1378,7 @@ def _torus_keys(torus_type):
     return keys
 
 
-def _agn_grammar(disc="kubota_done", torus="simple", nlr="none", blr="none", cos_inc=BH_COS_INC):
+def _agn_grammar(disc="kubota_done", torus="simple", nlr="none", blr="none", inc_deg=BH_INC):
     """Build a composable AGN via the public API; return (wave, L_nu of sed_agn)."""
     m = SEDModel.build(
         ssp_data=ssp,
@@ -1396,14 +1402,14 @@ def _agn_grammar(disc="kubota_done", torus="simple", nlr="none", blr="none", cos
             # the kubota_done (qsosed) disc temperature profile — and therefore the
             # UV bump shape and height — is set by M_BH (the Eddington ratio is
             # derived from agn_log_lbol and agn_log_mbh, #846, not a separate knob).
-            # Leaving agn_log_mbh at tengri's default (1e7 M⊙) ran a hotter, fainter
-            # disc (0.75x); pinning it to the §9 BH gives a ~0.98x match.
+            # agn_log_mbh is pinned to the §9 BH so the two discs share a temperature
+            # profile; tengri's default 1e7 M⊙ gives a hotter disc.
             "disc": {"type": disc, **_disc_keys(disc)},
             "torus": {"type": torus, **_torus_keys(torus)},
             "nlr": {"type": nlr},
             "blr": {"type": blr},
             "agn_log_lbol": Fixed(agn_log_lbol),
-            "agn_cos_inc": Fixed(cos_inc),
+            "agn_inc_deg": Fixed(inc_deg),
             "all_params": Fixed(DEFAULT),
         },
         neb=NEB_FIDUCIAL, redshift=Fixed(0.0),
@@ -1451,8 +1457,7 @@ for disc_type, _ in _disc_models:
         agn={
             "type": "composable",
             # Match the §9 BH so the kubota_done disc temperature profile matches
-            # Synthesizer's qsosed (ignored by the power-law disc). Without this the
-            # disc runs at tengri's default 1e7 M⊙ — hotter and ~0.75x in peak.
+            # Synthesizer's qsosed (ignored by the power-law disc).
             "disc": {"type": disc_type, **_disc_keys(disc_type)},
             "torus": {"type": "none"},
             "nlr": {"type": "none"},
@@ -1538,18 +1543,10 @@ save_fig("synthesizer_09b_disc_transmitted.png")
 # array (nebular continuum + lines, extracted isotropically at
 # `cosine_inclination = 0.5`). tengri reads that same array via the public
 # grammar (`nlr={'type': 'synthesizer_spectra'}`): an [O III] 5007-dominant
-# reprocessed spectrum scaled by `L_bol × covering_fraction`. Shape
-# correlation ≈ 0.97; residual line-peak smoothing is tengri's C²-grid
+# reprocessed spectrum scaled by `L_bol × covering_fraction`. The shape
+# correlation is printed below; residual line-peak smoothing is tengri's C²-grid
 # interpolation (same gradient-friendly kernel as §9f mask), which shrinks
 # on production grids.
-#
-# **Caveat:** The Synthesizer-side NLR spectrum depends on the Python hash
-# seed — `UnifiedAGN.get_spectra` assembles its emission-model tree in
-# dict/set order, and the [O III]/Hβ peak ratio lands at 20.9
-# (`PYTHONHASHSEED=0`) or 15.6 (other seeds) while tengri stays at 12.8.
-# Renders pin `PYTHONHASHSEED=0` (see `reproduction/CONTRACT.md`); both
-# orderings are [O III]-dominant, so the conclusion does not depend on the
-# seed.
 
 # %%
 w_nlr_s, L_nlr_s = agn["nlr"]
@@ -1586,6 +1583,14 @@ print(
     "§9c NLR (/spectra/nebular path): "
     f"[OIII]5007/Hβ tengri={_o3hb_t:.1f} vs Synthesizer={_o3hb_s:.1f} — both [O III]-dominant."
 )
+# Shape correlation: Pearson r of log10 L_nu on Synthesizer's grid, 1000–10000 Å.
+_nlr_m = (w_nlr_s >= 1000) & (w_nlr_s <= 10000)
+_nlr_t_on_s = np.interp(w_nlr_s[_nlr_m], _wave_nlr, L_nlr_t)
+_nlr_ok = (_nlr_t_on_s > 0) & (L_nlr_s[_nlr_m] > 0)
+_nlr_r = np.corrcoef(
+    np.log10(_nlr_t_on_s[_nlr_ok]), np.log10(L_nlr_s[_nlr_m][_nlr_ok])
+)[0, 1]
+print(f"§9c NLR shape correlation (log L_nu, 1000–10000 Å): r = {_nlr_r:.3f}")
 
 
 # %% [markdown]
@@ -1836,18 +1841,18 @@ _m_vis = SEDModel.build(
         "disc": {"type": "kubota_done"},
         "torus": {"type": "simple", "agn_theta_torus": Fixed(THETA_TORUS)},
         "agn_log_lbol": Fixed(agn_log_lbol),
-        "agn_cos_inc": Uniform(0.0, 1.0),
+        "agn_inc_deg": Uniform(0.0, 90.0),
         "all_params": Fixed(DEFAULT),
     },
     neb=NEB_FIDUCIAL, redshift=Fixed(0.0),
 )
-_w_vis = np.asarray(_m_vis.predict_state({"agn_cos_inc": 0.5}).wave)
+_w_vis = np.asarray(_m_vis.predict_state({"agn_inc_deg": 60.0}).wave)
 _i5000 = int(np.argmin(np.abs(_w_vis - 5000.0)))
 tengri_vis = np.array(
     [
         float(
             np.asarray(
-                _m_vis.predict_state({"agn_cos_inc": float(np.cos(np.radians(i)))}).derived[
+                _m_vis.predict_state({"agn_inc_deg": float(i)}).derived[
                     "sed_agn"
                 ]
             )[_i5000]
@@ -1934,7 +1939,7 @@ def _unified_phot(approx):
             "nlr": {"type": "synthesizer_spectra"},
             "blr": {"type": "synthesizer_spectra"},
             "agn_log_lbol": Fixed(agn_log_lbol),
-            "agn_cos_inc": Fixed(BH_COS_INC),
+            "agn_inc_deg": Fixed(BH_INC),
             "all_params": Fixed(DEFAULT),
         },
         neb=NEB_FIDUCIAL, redshift=Fixed(0.05),
@@ -2110,7 +2115,7 @@ m_nlr_i = SEDModel.build(
         "nlr": {"type": "synthesizer_spectra", "agn_nlr_cf": Uniform(0.0, 1.0)},
         "blr": {"type": "none"},
         "agn_log_lbol": Fixed(agn_log_lbol),
-        "agn_cos_inc": Fixed(BH_COS_INC),
+        "agn_inc_deg": Fixed(BH_INC),
         "all_params": Fixed(DEFAULT),
     },
     neb=NEB_FIDUCIAL,
@@ -2212,16 +2217,16 @@ print(
 # Inoue+2014 to numerical precision at every z. The Madau+1995 curves differ
 # only at the Lyman-series edges: tengri places each line at its vacuum wavelength
 # (Lyβ 1025.72 Å) while Synthesizer uses the paper's rounded values (1026 Å);
-# with the model's step at each edge the one-node offset reads as up to 21% of
+# with the model's step at each edge the one-node offset reads as up to 20% of
 # unit transmission at z=5 and vanishes elsewhere. Window deviations |ΔT| in per cent
 # of unit transmission over 850–1210 Å, clear of the Lyα step at 1215.67 Å, where the
 # same wavelength-convention offset is larger. Worst deviation printed below.
 #
-# **Caveat:** the 21 % at z = 5 sits on the Lyβ band edge. tengri cuts at 1025.72(1+z) Å;
+# **Caveat:** the 20 % at z = 5 sits on the Lyβ band edge. tengri cuts at 1025.72(1+z) Å;
 # Synthesizer's `Madau96` cuts at the paper's rounded 1026(1+z) Å (6154.3 Å against
 # 6156.0 Å at z = 5). The same rounding shifts the Lyα edge. Away from the edges the two
-# codes agree to 1–3 %: at rest 1100, 980 and 950 Å at z = 5, tengri gives 0.2770, 0.2059
-# and 0.1411 against Synthesizer's 0.2856, 0.2112 and 0.1437. Synthesizer's `Madau96`
+# codes agree to 2–5 %: the transmissions at rest 1100, 980 and 950 Å at z = 5 are printed
+# below the table. Synthesizer's `Madau96`
 # anchors the photoelectric term at 950 Å rather than the 912 Å Lyman limit (eq. 16 and
 # its footnote 3), sums Lyα to Lyγ only (Lyδ is dropped) and omits the eq. 13 metal-line
 # term. tengri follows eqs. 12–16 to better than 0.001 away from the edges. It carries 17
@@ -2262,6 +2267,16 @@ V.print_window_table(
     ref_name="Synthesizer",
     title="§12b IGM transmission, rest-frame 850–1210 Å; deviation as % of unit transmission",
 )
+
+# Madau at z = 5 away from the band edges (rest 1100, 980 and 950 Å).
+_z5m = next(c for c in _igm_cases if c[0] == "z=5 Madau")
+_probe = np.array([1100.0, 980.0, 950.0])
+_T_t_probe = np.interp(_probe, _z5m[3], _z5m[4])
+_T_s_probe = np.interp(_probe, _z5m[1], _z5m[2])
+print("§12b Madau z=5 off-edge T(λ_rest): " + ", ".join(
+    f"{w:.0f} Å tengri {t:.4f} vs Synthesizer {r:.4f}"
+    for w, t, r in zip(_probe, _T_t_probe, _T_s_probe)
+))
 
 
 # %% [markdown]
@@ -2348,13 +2363,13 @@ plt.show()
 # | Block | § | Cases | Worst tengri/Synthesizer | Where |
 # |---|---|---|---|---|
 # | Parametric SFH | §2b | 7 | 37.0 % of peak (LogNormal tail, different functional form) | SFR(t) window |
-# | Attenuation laws | §4b | 11 | 2.043x (MWN18 vs narayanan_z at z=0; far-UV only) | A(λ)/A_V window; other cases ±10% |
-# | DL07/DL14 grid | §6b | 6 | 1.23x median (qpah=2.5%, Umin=5) | IR_BANDS |
-# | Analytic emitters | §6b | 6 | 1.236x (Greybody T=30 K, β=1.5) | IR_BANDS |
-# | Nebular logU/Z/f_esc | §8b | 12 | 3.98x ([O III]/Hβ, Z=0.004, logU=-1.5) | line ratios |
-# | AGN torus temperature | §9i | 3 | 0.24x median (normalization offset, shape tracks T) | IR_BANDS |
-# | AGN NLR covering factor | §9i | 3 | 1.0x ([O III]/Hβ, covering fraction is ratio-invariant) | line ratio |
-# | IGM z sweep | §12b | 8 | 21.1 % of unit transmission at z=5 Madau (Inoue14 exact at every z) | T(λ) window, 850–1210 Å |
+# | Attenuation laws | §4b | 10 | 2.043x (MWN18 vs narayanan_z at z=0; far-UV only) | A(λ)/A_V window; other cases ±10% except MWN18 z=2 and z=6 |
+# | DL07/DL14 grid | §6b | 6 | 1.369x median (qpah=4.58%, Umin=20) | IR_BANDS |
+# | Analytic emitters | §6b | 6 | 1.227x median (Graybody T=45 K, β=2) | IR_BANDS |
+# | Nebular logU/Z/f_esc | §8b | 16 | 0.19x ([O III]/Hβ, Z=0.004, logU=-3.0) | line ratios |
+# | AGN torus temperature | §9i | 3 | 0.235x median (T=1500 K; normalization offset, shape tracks T) | IR_BANDS |
+# | AGN NLR covering factor | §9i | 3 | 1.04x ([O III]/Hβ, covering fraction is ratio-invariant) | line ratio |
+# | IGM z sweep | §12b | 8 | 20.2 % of unit transmission at z=5 Madau (Inoue14 exact at every z) | T(λ) window, 850–1210 Å |
 
 # %% [markdown]
 # **Verification Status:** PARTIAL (3/16) — Synthesizer parity

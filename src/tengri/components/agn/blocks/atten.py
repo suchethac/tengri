@@ -284,6 +284,8 @@ def polar_dust_reemission_lnu(
     # integrate over wavelength (sorted ascending). Integrating over ν would
     # mix erg/s/Å with Hz and produce a ~12-dex overshoot in the reemission.
     idx_w = jnp.argsort(ref_wave_aa)
+    # The trapezoid is pcigale's own rule (skirtor2016 l_ext, np.trapezoid); keep it: the
+    # converged log-log rule breaks CIGALE parity and the E(B-V)=0 derivative (#2881, #4235).
     l_absorbed_total = jnp.trapezoid(l_absorbed_per_bin[idx_w], ref_wave_aa[idx_w])
 
     # Cone-covering factor (task13 fix-round-1 item 1): only the fraction of

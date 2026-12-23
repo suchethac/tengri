@@ -164,6 +164,19 @@ class TestExtrasSpillover:
         with pytest.raises(TypeError, match=r"L_IR.*Did you mean.*L_ir"):
             DerivedState.from_dict({"L_IR": 1.0})
 
+    @pytest.mark.parametrize(
+        "typo, expected",
+        [
+            ("L_IR", "L_ir"),
+            ("L_h2", "L_H2"),
+        ],
+    )
+    def test_from_dict_hint_prefers_case_only_match(self, typo, expected):
+        """Case-only mismatches win over Levenshtein proximity hints."""
+        with pytest.raises(TypeError) as exc:
+            DerivedState.from_dict({typo: 1.0})
+        assert f"Did you mean: {expected!r}" in str(exc.value)
+
     def test_from_dict_strict_only_typed_keys_ok(self):
         """Dict with only typed keys passes strict mode."""
         b = DerivedState.from_dict({"L_ir": 1.0, "sfr": 2.0})

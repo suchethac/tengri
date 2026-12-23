@@ -160,9 +160,14 @@ def tree(model: SEDModel) -> str:
     lines.append("")
     rec_method, reason = method_recommendation(model)
     lines.append("Recommended inference:")
-    lines.append(f"  -> model.fit(data, noise, method={rec_method!r})   [{reason}]")
+    lines.append(
+        f"  -> ForwardModel.build(sed=model).fit(data, noise, method={rec_method!r})   [{reason}]"
+    )
     if not model.spec.stochastic and d <= 30:
-        lines.append("  -> model.fit(data, noise, method='evidence')  [Bayesian evidence, D<=30]")
+        lines.append(
+            "  -> ForwardModel.build(sed=model).fit(data, noise, method='evidence')"
+            "  [Bayesian evidence, D<=30]"
+        )
 
     return "\n".join(lines)
 
@@ -236,6 +241,8 @@ def summary(model: SEDModel) -> str:
         components.append("xray")
     if model._uses_shock:
         components.append("shock")
+    if getattr(model, "_uses_molecular", False):
+        components.append("molecular")
     if components:
         lines.append(f"  Components:  {', '.join(components)}")
 

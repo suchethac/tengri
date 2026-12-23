@@ -39,7 +39,7 @@ from _plot_style import (
 from _setup import FIG_DIR, quiet
 from tengri import builders, citations, DEFAULT, Fixed, Observation, Photometry, recipes, SEDModel
 from tengri.components.stellar.sfh.mean_sfh import periodic
-from tengri.dust import list_laws
+from tengri import list_dust_laws
 
 setup_style()
 quiet()
@@ -249,14 +249,17 @@ print(f"Builders expose {len(sfh_names)} of them.")
 # %% [markdown]
 # ### Attenuation curves on one axis
 #
-# Every registered attenuation law, normalized to A_λ/A_V = 1 at V (5500 Å). Laws that take extra arguments are drawn at their default values. Each highlighted law has its own color, and its family is in the legend; the rest are gray. The 2175 Å bump sits at 4.6 μm⁻¹ and is shown in the right panel.
+# Every registered attenuation law, normalized to A_λ/A_V = 1 at V (5500 Å). Laws that take extra arguments are drawn at their default values; `tea` has no default curve, so it is drawn at slope $p = -1$ and bump $b_{\rm UV}/A_V = 1$. Each highlighted law has its own color, and its family is in the legend; the rest are gray. The 2175 Å bump sits at 4.6 μm⁻¹ and is shown in the right panel.
 
 # %%
 WAVE_AA = np.geomspace(1000.0, 10000.0, 400)
 V_AA = 5500.0
-laws = list_laws(headline=False).to_dict("fn")
+laws = list_dust_laws().to_dict("fn")
+# tea requires both of its shape parameters.
+LAW_ARGS = {"tea": {"dust_tea_slope": -1.0, "dust_tea_bump": 1.0}}
 curves = {
-    name: np.asarray(law(WAVE_AA)) / float(np.asarray(law(np.array([V_AA])))[0])
+    name: np.asarray(law(WAVE_AA, **LAW_ARGS.get(name, {})))
+    / float(np.asarray(law(np.array([V_AA]), **LAW_ARGS.get(name, {})))[0])
     for name, law in laws.items()
 }
 

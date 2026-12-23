@@ -18,6 +18,7 @@ Three layers, strongest first:
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 
 import chex
@@ -25,7 +26,9 @@ import jax
 import jax.numpy as jnp
 import pytest
 
-from tengri import DEFAULT, Fixed, SEDModel, parse_groups, recipes
+from tengri import DEFAULT, Fixed, SEDModel, load_ssp, parse_groups, recipes
+from tengri.components.nebular import BakedInNebularWarning
+from tengri.config.exceptions import WildcardPartialFreeWarning
 
 pytestmark = pytest.mark.contract
 
@@ -60,6 +63,10 @@ BUILD_EXEMPT = {
 }
 
 
+#: Public functions of ``tengri.recipes`` that are not recipes: ``recipe(name)`` looks one up.
+_NOT_RECIPES = frozenset({"recipe"})
+
+
 def _recipe_functions() -> set[str]:
     """Every public recipe factory this module *owns*.
 
@@ -86,6 +93,7 @@ def _recipe_functions() -> set[str]:
         name
         for name, obj in vars(recipes).items()
         if not name.startswith("_")
+        and name not in _NOT_RECIPES
         and inspect.isfunction(obj)
         and (getattr(obj, "__module__", None) == recipes.__name__ or name in exported)
     }
@@ -121,7 +129,6 @@ RECIPE_FREE_PARAMS = {
     ],
     "agn_panchromatic": [
         "agn_a_spin",
-        "agn_cos_inc",
         # agn_ebv_disc added (Task 16, item 2): a category-wide companion
         # read (compose_l_nu reddens EVERY disc block's own continuum with
         # this Prevot-SMC screen at the runner stage, #916) invisible to
@@ -129,6 +136,7 @@ RECIPE_FREE_PARAMS = {
         # disc sub-dict states no 'all_params' of its own, so it inherits
         # the top-level wildcard and is now correctly freed.
         "agn_ebv_disc",
+        "agn_inc_deg",
         "agn_ir_frac",
         "agn_log_lbol",
         "agn_log_mbh",
@@ -166,11 +174,11 @@ RECIPE_FREE_PARAMS = {
         "agn_a_spin",
         "agn_blr_cf",
         "agn_blr_line_efficiency",
-        "agn_cos_inc",
         # agn_ebv_disc added (Task 16, item 2): see the agn_panchromatic
         # entry above for the same note.
         "agn_ebv_disc",
         "agn_fe2_strength",
+        "agn_inc_deg",
         "agn_ir_frac",
         "agn_log_lbol",
         "agn_log_mbh",
@@ -257,6 +265,30 @@ def _skip_if_no_synthesizer_grids():
         pytest.skip("Synthesizer AGN grids not available at data/synthesizer_grids/")
 
 
+#: Recipes whose nebular backend is Cue and therefore require a bare-stellar
+#: SSP (a wNE grid would double-count the nebular emission already baked in).
+_CUE_RECIPES = {
+    "star_forming_photometry",
+    "quiescent_z0",
+    "stochastic_sfh_jwst",
+    "agn_panchromatic",
+    "composable_agn",
+}
+
+#: Warnings a shipped recipe must never emit about *its own* configuration --
+#: as distinct from advisories about the user's data or the SSP choice.
+_RECIPE_SELF_WARNINGS = (WildcardPartialFreeWarning, BakedInNebularWarning)
+
+
+@pytest.fixture(scope="session")
+def default_wne_ssp():
+    """Default wNE SSP (mist_c3k_hr_chabrier_wNE), present in the checkout."""
+    try:
+        return load_ssp()
+    except FileNotFoundError as exc:
+        pytest.skip(str(exc))
+
+
 class TestRecipesSurface:
     """Export surface + the frozen free-parameter contract."""
 
@@ -302,6 +334,17 @@ class TestRecipesSurface:
         assert curated_dir.__module__ != recipes.__name__
         assert "curated_dir" not in getattr(recipes, "__all__", ())
         assert "curated_dir" not in _recipe_functions()
+
+    def test_the_census_skips_only_the_lookup_function(self, monkeypatch):
+        """``recipe(name)`` is no recipe; an unpinned one defined here is still caught."""
+        assert _NOT_RECIPES.isdisjoint(recipes.RECIPES)
+
+        def unpinned_recipe():  # pragma: no cover - never called
+            return {}
+
+        unpinned_recipe.__module__ = recipes.__name__
+        monkeypatch.setattr(recipes, "unpinned_recipe", unpinned_recipe, raising=False)
+        assert _recipe_functions() - set(ALL_RECIPES) == {"unpinned_recipe"}
 
     def test_the_census_still_catches_a_recipe_defined_elsewhere(self, monkeypatch):
         """Owned means defined here **or** exported here.
@@ -568,3 +611,46 @@ class TestRecipesBuildAndPredict:
         template loads live in the dedicated AGN component tests.
         """
         _build_and_predict(name, ssp_data_bc03, synthetic_tophat_obs)
+
+
+class TestRecipesDoNotWarnAboutThemselves:
+    """Shipped recipes must build cleanly: no warning about a choice the
+    recipe author made, as distinct from an advisory about the user's data or
+    the SSP.
+
+    Regression for #3726: ``dust_attenuation`` used ``all_params: FREE``,
+    which freed ``tau_bc``/``tau_diff`` but left ``dust_f_obscuration`` (no
+    declared prior) pinned, emitting ``WildcardPartialFreeWarning``; and
+    ``dust_demo`` omitted ``neb=``, emitting ``BakedInNebularWarning``. Both
+    are fixed by stating the disposition explicitly, so each recipe's
+    free-parameter set is unchanged (guarded by
+    :meth:`TestRecipesSurface.test_recipe_free_params_frozen`).
+
+    ``unified_agn`` is excluded by name: it needs the Synthesizer AGN grids,
+    which are not part of the checkout and are absent in CI.
+    """
+
+    @pytest.mark.parametrize(
+        "name",
+        sorted(name for name in recipes.__all__ if name != "unified_agn"),
+    )
+    def test_no_self_warning(self, name, default_wne_ssp, ssp_data_bc03, synthetic_tophat_obs):
+        ssp = ssp_data_bc03 if name in _CUE_RECIPES else default_wne_ssp
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            SEDModel.build(
+                ssp_data=ssp,
+                observation=synthetic_tophat_obs,
+                **getattr(recipes, name)(),
+            )
+        for category in _RECIPE_SELF_WARNINGS:
+            offending = [str(w.message) for w in caught if w.category is category]
+            assert not offending, (
+                f"{name}: {category.__name__} about the recipe's own config:\n"
+                + "\n".join(offending)
+            )
+        no_effect = [str(w.message) for w in caught if "has no effect" in str(w.message)]
+        assert not no_effect, (
+            f"{name}: 'has no effect' warning about the recipe's own config:\n"
+            + "\n".join(no_effect)
+        )

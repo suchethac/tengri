@@ -27,7 +27,6 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri.components.nebular.cue import per_age_log_qion
-from tengri.components.nebular.line_precompute import _log10_four_pi_dl2
 from tengri.components.nebular.nebular_grid_dust_build import (
     _eb_screen_stacks,
     _lyc_cutoff_for,
@@ -37,6 +36,7 @@ from tengri.components.nebular.nebular_grid_dust_build import (
 from tengri.components.nebular.nebular_grid_per_age_read import _LOG_ZERO
 from tengri.components.nebular.nebular_grid_precompute import (
     _DUST_TAU_NAMES,
+    _log10_four_pi_dl2,
     _log_nion_of_state,
     _nebular_component,
     _tabulated_sfh_twin,
@@ -456,7 +456,17 @@ def _core_row(setup: PerAgeSetup, row) -> dict:
         out["phot_pp"] = _per_photon(state.derived["nebular_phot_lnu_precomp"], valid, neg)
         out["rest_pp"] = _per_photon(state.derived["nebular_restband_lnu_precomp"], valid, neg)
     if setup.needs_sed:
-        out["sed_pp"] = _per_photon(state.derived["sed_nebular"], valid, neg)
+        sed_neb = state.derived.get("sed_nebular")
+        if sed_neb is None:
+            # Unreachable by construction: a per-Q_H grid attaches only to a
+            # Q_H-linear (photoionized) backend, which publishes the continuum.
+            # Loud rather than a zero channel (#3868: a template-mode nebular
+            # leaves the key absent on purpose).
+            raise ValueError(
+                "per-age nebular grid: sed_nebular is absent; a per-Q_H grid needs "
+                "a photoionized backend, which publishes the nebular continuum."
+            )
+        out["sed_pp"] = _per_photon(sed_neb, valid, neg)
     return out
 
 

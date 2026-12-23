@@ -51,9 +51,10 @@ class PAHDrudeIRSEDComponent(EmissionComponent):
 
     References
     ----------
-    .. [1] Smith, J. D., et al., "The mid-infrared emission of ultraluminous
-       infrared galaxies," ApJ, 656, 770 (2007). arXiv:astro-ph/0701042.
-       https://doi.org/10.1086/510378
+    .. [1] Smith, J. D. T., et al., "The Mid-Infrared Spectrum of Star-forming Galaxies:
+       Global Properties of Polycyclic Aromatic Hydrocarbon Emission," ApJ, 656, 770 (2007).
+       arXiv:astro-ph/0701042.
+       https://doi.org/10.1086/510549
 
     """
 

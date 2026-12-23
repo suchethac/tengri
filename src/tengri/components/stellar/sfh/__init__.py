@@ -11,10 +11,7 @@ from tengri.components.stellar.sfh.chemical_evolution import (
     closed_box_metallicity,
     closed_box_metallicity_anchored,
 )
-from tengri.components.stellar.sfh.dense_basis import (
-    dense_basis,
-    dense_basis_pure,
-)
+from tengri.components.stellar.sfh.dense_basis import dense_basis_pure
 from tengri.components.stellar.sfh.gp_sfh import (
     compute_sqrt_power_drw as compute_sqrt_power_drw,
     generate_gp_fourier as generate_gp_fourier,
@@ -116,7 +113,6 @@ __all__ = [
     "declining_exponential",
     "delayed_exponential",
     "delayed_tau",
-    "dense_basis",
     "dense_basis_pure",
     "dirichlet",
     "double_powerlaw",

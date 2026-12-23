@@ -1,14 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Regression tests: Duras+2020 k_X below its calibrated range, pexrav gradient in float32.
+"""Regression tests: pexrav gradient in float32.
 
-Bug 1 (Duras): ``xray_bolometric_correction_duras`` evaluated ``(log L / b) ** c`` with
-``log L`` taken in erg/s. Below 1 erg/s the base is negative and a non-integer power
-(c = 17.79) returns NaN, in float64 as well. The paper (Duras et al. 2020, A&A 636, A73,
-Eq. 2 and Table 1, "General" row, arXiv:2001.09984) writes the fit in
-``log10(L_bol / L_sun)``, and the fit is flat for 7.5 < log10(L_bol/L_sun) < 11, so the
-argument is clamped at the lower edge 7.5.
-
-Bug 2 (pexrav): the branching ratio ``sigma_T / (sigma_T + sigma_phabs)`` was formed in
+Bug (pexrav): the branching ratio ``sigma_T / (sigma_T + sigma_phabs)`` was formed in
 cm^2, where ``sigma_T + sigma_phabs`` is about 1e-22 cm^2. The reverse-mode backward pass
 squares that sum, ~1e-44 is below the float32 range, and the wavelength gradient is NaN.
 The fix works in units of 1e-22 cm^2, so the squared quantity is O(1e-5).
@@ -22,19 +15,6 @@ import pytest
 from tengri.components.xray import xray as X
 
 pytestmark = pytest.mark.regression_bug
-
-#: Duras et al. (2020) Table 1, General row, K_X(L_bol): a, b, c.
-DURAS_A, DURAS_B, DURAS_C = 10.96, 11.93, 17.79
-#: Lower edge of the calibrated range, log10(L_bol / L_sun) [dex].
-DURAS_LOG_LSUN_MIN = 7.5
-#: Solar luminosity used by tengri (IAU 2015 nominal) [erg/s].
-L_SUN = 3.828e33
-
-
-def _duras_reference_float64(l_bol_erg: float) -> float:
-    """Eq. 2 of Duras+2020 with the calibrated-range clamp, evaluated in float64 NumPy."""
-    log_lsun = max(np.log10(l_bol_erg / L_SUN), DURAS_LOG_LSUN_MIN)
-    return DURAS_A * (1.0 + (log_lsun / DURAS_B) ** DURAS_C)
 
 
 def _old_pexrav_reflection(
@@ -57,43 +37,6 @@ def _old_pexrav_reflection(
     return np.asarray(
         jnp.where(in_band, R * mu_factor * g_branch * g_kn * jnp.asarray(l_primary), 0.0)
     )
-
-
-class TestDuras:
-    """Bug 1: K_X is finite below the calibrated range and equals the clamp value there."""
-
-    @pytest.mark.parametrize("l_bol", [1e-3, 1e-1, 1.0])
-    def test_finite_below_one_erg_per_second(self, l_bol):
-        """Below 1 erg/s the old power of a negative base returned NaN.
-
-        Physical limit: the fit is flat below its range edge, so K_X is finite and
-        equals its clamp value. Bounds: K_X >= a for any L, since the bracket is >= 1.
-        """
-        k = float(X.xray_bolometric_correction_duras(l_bol))
-        assert np.isfinite(k)
-        assert k >= DURAS_A
-
-    @pytest.mark.parametrize("l_bol", [1e-3, 1e-1, 1.0])
-    def test_equals_value_at_clamp(self, l_bol):
-        """K_X below the range equals K_X at the lower edge, 10**7.5 L_sun."""
-        l_clamp = 10.0**DURAS_LOG_LSUN_MIN * L_SUN
-        k = float(X.xray_bolometric_correction_duras(l_bol))
-        k_clamp = float(X.xray_bolometric_correction_duras(l_clamp))
-        np.testing.assert_allclose(k, k_clamp, rtol=1e-12)
-        np.testing.assert_allclose(k, _duras_reference_float64(l_bol), rtol=1e-12)
-
-    @pytest.mark.parametrize("l_bol", [1e41, 1e43, 1e45])
-    def test_inside_calibrated_range_matches_eq2(self, l_bol):
-        """Inside the calibrated range the float64 value is Eq. 2 with Table 1 values."""
-        k = float(X.xray_bolometric_correction_duras(l_bol))
-        np.testing.assert_allclose(k, _duras_reference_float64(l_bol), rtol=1e-12)
-
-    def test_float32_finite_below_range(self):
-        """The clamp keeps the float32 path finite too."""
-        with jax.enable_x64(False):
-            k = X.xray_bolometric_correction_duras(jnp.float32(1e-3))
-            assert np.isfinite(float(k))
-            np.testing.assert_allclose(float(k), _duras_reference_float64(1e-3), rtol=1e-5)
 
 
 class TestPexravFloat32:

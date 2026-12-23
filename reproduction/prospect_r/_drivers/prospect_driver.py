@@ -45,18 +45,26 @@ from . import units as U
 # rpy2 session + ProSpect library, lazily constructed and cached.
 # ---------------------------------------------------------------------------
 _R: Any = None  # rpy2.robjects module
-_PROSPECT: Any = None  # importr("ProSpect")
 _DATA: dict[str, Any] = {}  # cache of loaded ProSpect data objects
+
+# Attach ProSpect with base library(). Every attach warns "libraries ... contain no packages"
+# for the empty system site-library paths; that warning is harmless, so only it is muffled.
+# Other R warnings and messages still reach the console. importr() is not used because it
+# repeats the library() call and re-raises the warning.
+_ATTACH_PROSPECT_R = (
+    'withCallingHandlers(library(ProSpect), warning = function(w) '
+    'if (grepl("contain no packages", conditionMessage(w), fixed = TRUE)) '
+    'invokeRestart("muffleWarning"))'
+)
 
 
 def _get_r():
-    """Return the cached ``rpy2.robjects`` handle, importing ProSpect once."""
-    global _R, _PROSPECT
+    """Return the cached ``rpy2.robjects`` handle, attaching ProSpect once."""
+    global _R
     if _R is None:
         import rpy2.robjects as ro
-        from rpy2.robjects.packages import importr
 
-        _PROSPECT = importr("ProSpect")
+        ro.r(_ATTACH_PROSPECT_R)
         _R = ro
     return _R
 

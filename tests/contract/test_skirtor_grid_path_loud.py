@@ -33,10 +33,13 @@ from tengri.components.agn.skirtor_model import SKIRTORTorus, SKIRTORTorusConfig
 pytestmark = pytest.mark.contract
 
 
-def test_unset_grid_path_returns_none():
-    """Case 1: no grid requested -> None (zero emission) is intended."""
+def test_unset_grid_path_raises():
+    """Case 1: no grid named -> raise; a torus without templates would emit zero (#1738)."""
+    from tengri.config.exceptions import ConfigError
+
     torus = SKIRTORTorus(config=SKIRTORTorusConfig(grid_path=None))
-    assert torus.load(None) is None
+    with pytest.raises(ConfigError, match="remove the torus component"):
+        torus.load(None)
 
 
 def test_missing_grid_file_raises_rather_than_zeroing(tmp_path):

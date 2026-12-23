@@ -77,6 +77,11 @@ def _parse_params_module() -> ast.Module:
     return ast.parse(PARAMS_FILE.read_text(), filename=str(PARAMS_FILE))
 
 
+#: Priors whose literal ``(lo, hi)`` are the declared range: ``Uniform`` and the
+#: viewing-angle ``IsotropicInclination`` (bounds in degrees, like its grid axis).
+_BOUNDED_PRIOR_NAMES = frozenset({"Uniform", "IsotropicInclination"})
+
+
 def _extract_declared_bounds(tree: ast.Module) -> dict[str, Bounds]:
     """Return ``{param_name: (lo, hi)}`` for every literal ``Uniform(lo, hi, ...)``
     prior inside a ``ParamDeclaration(name, Uniform(lo, hi, ...), ...)`` call in
@@ -103,7 +108,7 @@ def _extract_declared_bounds(tree: ast.Module) -> dict[str, Bounds]:
         is_uniform_call = (
             isinstance(prior_node, ast.Call)
             and isinstance(prior_node.func, ast.Name)
-            and prior_node.func.id == "Uniform"
+            and prior_node.func.id in _BOUNDED_PRIOR_NAMES
             and len(prior_node.args) >= 2
         )
         if not is_uniform_call:
@@ -146,7 +151,7 @@ def _axis_extent(h5_path: Path, dataset: str, transform: str) -> Bounds:
         axis = np.asarray(f[dataset][:], dtype=np.float64)
     if transform == "cos_deg":
         axis = np.cos(np.deg2rad(axis))
-    elif transform != "identity":
+    elif transform not in ("identity", "declared_deg_as_cos"):
         raise ValueError(f"unknown transform {transform!r} for dataset {dataset!r}")
     return float(axis.min()), float(axis.max())
 
@@ -190,9 +195,11 @@ def main() -> int:
             ok = False
             continue
 
-        match = all(
-            abs(d - g) <= TOL for d, g in zip(declared[param_name], grid_bounds, strict=True)
-        )
+        expected = declared[param_name]
+        if transform == "declared_deg_as_cos":
+            # A cosine axis backing an angle declaration: compare cos of the bounds.
+            expected = tuple(sorted(np.cos(np.deg2rad(expected))))
+        match = all(abs(d - g) <= TOL for d, g in zip(expected, grid_bounds, strict=True))
         status = "PASS" if match else "FAIL"
         ok = ok and match
         rows.append((key, param_name, declared_str, _fmt(grid_bounds), status))

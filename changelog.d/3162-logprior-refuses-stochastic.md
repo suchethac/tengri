@@ -1,0 +1,2 @@
+Fixed
+- **The physical-space log-prior refuses a stochastic SFH instead of dropping its field prior (#3162).** ``build_logprior_fn``, used by evidence and nested sampling, returned 0.0 for a spec with a GP/DRW field because ``psd_xi`` is not a free name, so the N(0, I) field term was silently absent. It now raises ``ConfigError`` and names the standardized-seam samplers. Nested sampling was already refused for stochastic models; this closes the other callers.

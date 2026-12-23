@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Unit tests for Spectroscopy FITS reader factory methods.
+"""Synthetic FITS round-trips through ``read_spectrum`` and ``Spectroscopy(instrument=...)``.
 
-Uses synthetic FITS files to test round-trip I/O without requiring real data.
+Each test writes a small FITS file, reads it as F_nu and builds the spectroscopy the
+instrument definition describes. No real data is needed.
 """
 
 from __future__ import annotations
+
+import dataclasses
 
 import chex
 import jax.numpy as jnp
@@ -13,11 +16,12 @@ import pytest
 
 pytestmark = pytest.mark.contract
 
+from tengri.io import GENERIC, JWST_NIRSPEC_G140M, JWST_NIRSPEC_PRISM, read_spectrum
 from tengri.observation.spectroscopy import Spectroscopy
 
 
 def _write_synthetic_x1d(path, grating="PRISM"):
-    """Write a minimal JWST x1d-style FITS file."""
+    """Write a minimal JWST x1d-style FITS file (FLUX in uJy)."""
     from astropy.io import fits as pyfits
 
     n = 200
@@ -37,8 +41,8 @@ def _write_synthetic_x1d(path, grating="PRISM"):
     hdul.writeto(path, overwrite=True)
 
 
-def _write_generic_fits(path):
-    """Write a generic FITS binary table spectrum."""
+def _write_generic_fits(path, unit="erg/(s cm2 Angstrom)"):
+    """Write a generic FITS binary table spectrum with a declared flux unit."""
     from astropy.io import fits as pyfits
 
     n = 100
@@ -47,8 +51,8 @@ def _write_generic_fits(path):
     err_cgs = np.ones(n) * 1e-19
 
     col_w = pyfits.Column(name="WAVE", format="D", array=wave_aa)
-    col_f = pyfits.Column(name="FVAL", format="D", array=flux_cgs)
-    col_e = pyfits.Column(name="FERR", format="D", array=err_cgs)
+    col_f = pyfits.Column(name="FVAL", format="D", unit=unit, array=flux_cgs)
+    col_e = pyfits.Column(name="FERR", format="D", unit=unit, array=err_cgs)
     tbhdu = pyfits.BinTableHDU.from_columns([col_w, col_f, col_e])
 
     primary = pyfits.PrimaryHDU()
@@ -56,104 +60,97 @@ def _write_generic_fits(path):
     hdul.writeto(path, overwrite=True)
 
 
-class TestFromJwstX1d:
-    """Spectroscopy.from_jwst_x1d round-trip tests."""
+GENERIC_COLUMNS = dataclasses.replace(GENERIC, wave_col="WAVE", flux_col="FVAL", err_col="FERR")
+
+
+class TestJwstX1d:
+    """JWST NIRSpec x1d files through the prism and G140M definitions."""
 
     def test_loads_prism(self, tmp_path):
         fpath = str(tmp_path / "test_x1d.fits")
         _write_synthetic_x1d(fpath, grating="PRISM")
-        spec, flux, err = Spectroscopy.from_jwst_x1d(fpath)
+        rec = read_spectrum(fpath, JWST_NIRSPEC_PRISM)
+        spec = Spectroscopy(wave_obs=rec.wave, instrument=JWST_NIRSPEC_PRISM)
         assert spec.n_pixels == 200
-        chex.assert_shape(flux, (200,))
-        chex.assert_shape(err, (200,))
+        chex.assert_shape(rec.flux, (200,))
+        chex.assert_shape(rec.sigma, (200,))
 
     def test_wavelength_in_angstrom(self, tmp_path):
         fpath = str(tmp_path / "test_x1d.fits")
         _write_synthetic_x1d(fpath)
-        spec, _, _ = Spectroscopy.from_jwst_x1d(fpath)
-        assert float(spec.wave_obs[0]) == pytest.approx(6000.0, rel=0.01)
-        assert float(spec.wave_obs[-1]) == pytest.approx(53000.0, rel=0.01)
+        rec = read_spectrum(fpath, JWST_NIRSPEC_PRISM)
+        assert float(rec.wave[0]) == pytest.approx(6000.0, rel=0.01)
+        assert float(rec.wave[-1]) == pytest.approx(53000.0, rel=0.01)
 
     def test_flux_units_cgs(self, tmp_path):
         fpath = str(tmp_path / "test_x1d.fits")
         _write_synthetic_x1d(fpath)
-        _, flux, _err = Spectroscopy.from_jwst_x1d(fpath)
-        assert float(jnp.max(flux)) < 1e-27
+        rec = read_spectrum(fpath, JWST_NIRSPEC_PRISM)
+        assert float(jnp.max(rec.flux)) < 1e-27
 
     def test_nan_masking(self, tmp_path):
         fpath = str(tmp_path / "test_x1d.fits")
         _write_synthetic_x1d(fpath)
-        _, flux, err = Spectroscopy.from_jwst_x1d(fpath)
-        chex.assert_tree_all_finite(flux)
-        assert float(err[10]) == jnp.inf
+        rec = read_spectrum(fpath, JWST_NIRSPEC_PRISM)
+        chex.assert_tree_all_finite(rec.flux)
+        assert float(rec.sigma[10]) == jnp.inf
+        assert float(rec.flux[10]) == 0.0
 
-    def test_prism_resolution_autodetect(self, tmp_path):
+    def test_prism_resolution_comes_from_the_definition(self, tmp_path):
         fpath = str(tmp_path / "test_x1d.fits")
         _write_synthetic_x1d(fpath, grating="PRISM")
-        spec, _, _ = Spectroscopy.from_jwst_x1d(fpath)
+        rec = read_spectrum(fpath, JWST_NIRSPEC_PRISM)
+        spec = Spectroscopy(wave_obs=rec.wave, instrument=JWST_NIRSPEC_PRISM)
         assert spec.resolution is not None
         assert not isinstance(spec.resolution, (int, float))
 
-    def test_g140m_resolution_autodetect(self, tmp_path):
+    def test_g140m_resolution_comes_from_the_definition(self, tmp_path):
         fpath = str(tmp_path / "test_x1d.fits")
         _write_synthetic_x1d(fpath, grating="G140M")
-        spec, _, _ = Spectroscopy.from_jwst_x1d(fpath)
+        rec = read_spectrum(fpath, JWST_NIRSPEC_G140M)
+        spec = Spectroscopy(wave_obs=rec.wave, instrument=JWST_NIRSPEC_G140M)
         assert spec.resolution is not None
 
-    def test_unknown_grating_no_resolution_refused(self, tmp_path):
+    def test_unknown_grating_is_refused(self, tmp_path):
         fpath = str(tmp_path / "test_x1d.fits")
         _write_synthetic_x1d(fpath, grating="UNKNOWN")
-        with pytest.raises(ValueError, match="resolution="):
-            Spectroscopy.from_jwst_x1d(fpath)
+        with pytest.raises(ValueError, match="expects GRATING"):
+            read_spectrum(fpath, JWST_NIRSPEC_PRISM)
 
     def test_kwargs_forwarded(self, tmp_path):
         fpath = str(tmp_path / "test_x1d.fits")
         _write_synthetic_x1d(fpath)
-        spec, _, _ = Spectroscopy.from_jwst_x1d(fpath, calibration_order=2)
+        rec = read_spectrum(fpath, JWST_NIRSPEC_PRISM)
+        spec = Spectroscopy(wave_obs=rec.wave, instrument=JWST_NIRSPEC_PRISM, calibration_order=2)
         assert spec.calibration_order == 2
 
 
-class TestFromFits:
-    """Spectroscopy.from_fits generic reader tests."""
+class TestGenericColumns:
+    """A generic column layout, declared by a replaced definition."""
 
     def test_loads_generic(self, tmp_path):
         fpath = str(tmp_path / "test_spec.fits")
         _write_generic_fits(fpath)
-        _spec, flux, _err = Spectroscopy.from_fits(
-            fpath, wave_col="WAVE", flux_col="FVAL", err_col="FERR"
-        )
-        assert _spec.n_pixels == 100
-        chex.assert_shape(flux, (100,))
+        rec = read_spectrum(fpath, GENERIC_COLUMNS)
+        spec = Spectroscopy(wave_obs=rec.wave, instrument=GENERIC_COLUMNS, resolution=1000.0)
+        assert spec.n_pixels == 100
+        chex.assert_shape(rec.flux, (100,))
 
-    def test_unit_conversion(self, tmp_path):
-        fpath = str(tmp_path / "test_spec.fits")
-        _write_generic_fits(fpath)
-        _spec, flux, _ = Spectroscopy.from_fits(
-            fpath,
-            wave_col="WAVE",
-            flux_col="FVAL",
-            err_col="FERR",
-            wave_unit_aa=1.0,
-            flux_unit_cgs=2.0,
+    def test_declared_unit_scales_the_flux(self, tmp_path):
+        """A TUNIT of 1e-17 erg/(s cm2 A) gives 1e-17 times the F_lambda-in-cgs flux."""
+        scaled_path = str(tmp_path / "scaled.fits")
+        plain_path = str(tmp_path / "plain.fits")
+        _write_generic_fits(scaled_path, unit="1e-17 erg/(s cm2 Angstrom)")
+        _write_generic_fits(plain_path)
+        scaled = read_spectrum(scaled_path, GENERIC_COLUMNS)
+        plain = read_spectrum(plain_path, GENERIC_COLUMNS)
+        np.testing.assert_allclose(
+            np.asarray(scaled.flux), 1e-17 * np.asarray(plain.flux), rtol=1e-10
         )
-        _spec2, flux2, _ = Spectroscopy.from_fits(
-            fpath,
-            wave_col="WAVE",
-            flux_col="FVAL",
-            err_col="FERR",
-            wave_unit_aa=1.0,
-            flux_unit_cgs=1.0,
-        )
-        np.testing.assert_allclose(np.asarray(flux), 2.0 * np.asarray(flux2), rtol=1e-10)
 
     def test_resolution_passed_through(self, tmp_path):
         fpath = str(tmp_path / "test_spec.fits")
         _write_generic_fits(fpath)
-        spec, _, _ = Spectroscopy.from_fits(
-            fpath,
-            wave_col="WAVE",
-            flux_col="FVAL",
-            err_col="FERR",
-            resolution=2500.0,
-        )
+        rec = read_spectrum(fpath, GENERIC_COLUMNS)
+        spec = Spectroscopy(wave_obs=rec.wave, instrument=GENERIC_COLUMNS, resolution=2500.0)
         assert spec.resolution == 2500.0

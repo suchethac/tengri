@@ -640,9 +640,10 @@ def pah_drude(
 
     References
     ----------
-    .. [1] Smith, J. D., et al., "The mid-infrared emission of ultraluminous
-           infrared galaxies," ApJ, 656, 770 (2007). arXiv:astro-ph/0701042.
-           https://doi.org/10.1086/510378
+    .. [1] Smith, J. D. T., et al., "The Mid-Infrared Spectrum of Star-forming Galaxies:
+           Global Properties of Polycyclic Aromatic Hydrocarbon Emission," ApJ, 656, 770
+           (2007). arXiv:astro-ph/0701042.
+           https://doi.org/10.1086/510549
 
     """
     from tengri.components.dust.drude_profiles import compute_pah_template
@@ -737,12 +738,11 @@ def energy_balance_split(
 
     References
     ----------
-    .. [1] V. Kokorev et al., "STARDUST: Spectral Template Analysis and
-       Recovery of Dust and Ultraviolet Spectral features,"
-       ApJ, 921, 40 (2021). https://doi.org/10.3847/1538-4357/ac1aa7
+    .. [1] V. Kokorev et al., "The Evolving Interstellar Medium of Star-forming Galaxies, as
+       Traced by Stardust," ApJ, 921, 40 (2021). https://doi.org/10.3847/1538-4357/ac18ce
 
-    .. [2] E. da Cunha et al., "MAGPHYS: a new code to compute and interpret
-       the Spectral Energy Distribution of the Galaxy," MNRAS, 388, 1595 (2008).
+    .. [2] E. da Cunha, S. Charlot and D. Elbaz, "A simple model to interpret the
+       ultraviolet, optical and infrared emission from galaxies," MNRAS, 388, 1595 (2008).
        https://doi.org/10.1111/j.1365-2966.2008.13535.x
 
     """

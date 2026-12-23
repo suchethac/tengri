@@ -25,6 +25,7 @@ fit.
 from __future__ import annotations
 
 import dataclasses
+import math
 import warnings
 
 import jax
@@ -35,6 +36,7 @@ import pytest
 from tengri.components.agn.blocks.composable_precompute import _AGN_TABLE_RTOL, UNWIRED_BLOCKS
 from tengri.config.exceptions import TengriIOError
 from tengri.forward.precompute.band_table import Decline
+from tengri.parameters.priors import IsotropicInclination
 from tengri.profiling import compiled_flops
 from tengri.utils.filter_convention import FilterConvention
 
@@ -86,13 +88,20 @@ class Family:
     atten: dict | None = None
 
 
+#: Uniform in cos i on [0.1, 0.9], as the isotropic prior on the viewing angle [deg]: the
+#: same sightlines the old cos prior drew, so the table's node range is unchanged.
+_COS_UNIFORM_AS_ANGLE = IsotropicInclination(
+    math.degrees(math.acos(0.9)), math.degrees(math.acos(0.1))
+)
+
+
 def _free(*names, lbol=(8.0, 14.0)):
     from tengri import Uniform
 
     # Units are the declared ones: agn_log_lbol is log10(L_bol / L_sun), declared Uniform(8, 14).
     priors = {
         "agn_log_lbol": Uniform(*lbol),
-        "agn_cos_inc": Uniform(0.1, 0.9),
+        "agn_inc_deg": _COS_UNIFORM_AS_ANGLE,
     }
     return {n: priors[n] for n in names}
 
@@ -120,7 +129,7 @@ FAMILIES: dict[str, Family] = {
     ),
     "kubota_done+skirtor/lbol": Family("kubota_done", "skirtor", _free("agn_log_lbol"), rtol=1e-3),
     "kubota_done+skirtor/lbol+cos_inc": Family(
-        "kubota_done", "skirtor", _free("agn_log_lbol", "agn_cos_inc"), rtol=1e-3
+        "kubota_done", "skirtor", _free("agn_log_lbol", "agn_inc_deg"), rtol=1e-3
     ),
 }
 
@@ -138,7 +147,7 @@ UNWIRED: dict[str, tuple[str, str]] = {
     "kubota_done+skirtor/lbol+cos_inc": (
         _MISSES,
         "4.6e-2 at 17 x 17 nodes with lbol (10.5, 14), and 4.2e-1 with a powerlaw disc: SKIRTOR "
-        "hides the disc behind the torus at its opening angle, a step in agn_cos_inc (the error "
+        "hides the disc behind the torus at its opening angle, a step in agn_inc_deg (the error "
         "halves per doubling of the cos_inc nodes, 5.1e-2 at 17 and 2.7e-2 at 33)",
     ),
     "powerlaw+simple/lbol": (
@@ -601,14 +610,14 @@ TORUS_TYPES = ("silva04", "nenkova", "cat3d_wind", "simple", "fritz")
 #: derived below, never listed by hand: a parameter a type does not declare is refused by
 #: ``_reject_inert_agn_subblock_keys`` (main, #985), and the earlier hand list passed only
 #: because such keys were silently dropped.
-_TORUS_SHAPE_CANDIDATES = ("agn_T_torus", "agn_cos_inc")
+_TORUS_SHAPE_CANDIDATES = ("agn_T_torus", "agn_inc_deg")
 
 
 def _declared_torus_axes(torus: str) -> tuple[str, ...]:
     """Shape axes ``torus`` declares, in candidate order.
 
     ``agn_T_torus`` must be in the torus sub-block's own declared set (the one
-    ``_reject_inert_agn_subblock_keys`` checks an explicit key against). ``agn_cos_inc``
+    ``_reject_inert_agn_subblock_keys`` checks an explicit key against). ``agn_inc_deg``
     is a shared masking knob owned by the top-level ``agn`` group, so it is checked
     against the block's declared reads (``AGN_BLOCK_CONSUMES``) instead, which is what the
     top-level wildcard sources.
@@ -647,7 +656,7 @@ def _torus_model(torus: str, param: str, approx):
     if param == "agn_T_torus":
         tor["agn_T_torus"] = Uniform(100.0, 1500.0)
     else:
-        agn[param] = Uniform(0.1, 0.9)
+        agn[param] = _COS_UNIFORM_AS_ANGLE
     return SEDModel.build(
         ssp_data=_ssp(),
         observation=Observation(
@@ -675,12 +684,12 @@ def test_every_torus_type_declares_a_shape_axis():
 #: Torus axes whose table the build keeps (measured verdicts; the rest are declined at the cell
 #: centers: cat3d_wind cos_inc 1.24e-3, fritz cos_inc 4.1e-3, simple T_torus 1.5e-2 at 65 nodes).
 #: Pinned so a regression that declines every table fails here rather than passing quietly.
-_KEPT_TORUS_AXES = {("silva04", "agn_cos_inc"), ("nenkova", "agn_cos_inc")}
+_KEPT_TORUS_AXES = {("silva04", "agn_inc_deg"), ("nenkova", "agn_inc_deg")}
 
 
 #: Torus axes the PR gate runs: one declined by the gate's measured error (simple's T_torus), one
 #: kept (nenkova's cos_inc). The other pairs check the same two outcomes, so they are slow.
-_GATE_TORUS_AXES = {("simple", "agn_T_torus"), ("nenkova", "agn_cos_inc")}
+_GATE_TORUS_AXES = {("simple", "agn_T_torus"), ("nenkova", "agn_inc_deg")}
 
 
 @pytest.mark.parametrize("torus,param", _gated(TORUS_AXIS_PAIRS, _GATE_TORUS_AXES))

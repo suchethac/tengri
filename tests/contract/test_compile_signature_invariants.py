@@ -580,28 +580,29 @@ def _bare_stellar_ssp():
 
 
 def test_igm_patchy_numeric_probe():
-    """igm_patchy False vs True at z=2.5 (where IGM absorption is material).
+    """igm_patchy False vs True at z=7 with half the IGM neutral (igm_x_HI=0.5).
 
-    Measured: max relative difference in predict_photometry is 1.77e-5
-    (small -- IGM patchiness is a modest broadband effect -- but real and
-    reproducible; np.allclose's default atol=1e-8 would mask it against
-    these ~1e-27 erg/s/cm^2/Hz fluxes, so the comparison below uses atol=0
-    and compares the RELATIVE difference directly).
+    Patchy reionization only differs from the mean IGM where the neutral IGM
+    imprints its damping wing; at z=2.5 or x_HI=0 the two are the same
+    transmission and give the same photometry (the 1.77e-5 once measured at
+    z=2.5 was a WavePrecomp fold artifact, #3704). jwst_f115w sits on the z=7
+    wing, so the probe compares the RELATIVE difference there with atol=0
+    (the fluxes are ~1e-27 erg/s/cm^2/Hz, where np.allclose's atol would mask it).
     """
     ssp = _bare_stellar_ssp()
-    obs = Observation(
-        photometry=Photometry.from_names(["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"])
-    )
+    obs = Observation(photometry=Photometry.from_names(["jwst_f115w", "jwst_f150w", "jwst_f200w"]))
 
     def build(patchy):
         from tengri import WavePrecomp as _WavePrecomp
 
+        extra = {"igm_x_HI": 0.5} if patchy else {}
         spec = Parameters(
-            redshift=2.5,
+            redshift=7.0,
             sfh_dpl_alpha=Uniform(0.5, 4.0),
             sfh_dpl_beta=Uniform(0.3, 3.0),
             apply_igm=True,
             igm_patchy=patchy,
+            **extra,
         )
         return SEDModel(spec, ssp, observation=obs, approx=_WavePrecomp())
 

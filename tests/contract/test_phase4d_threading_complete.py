@@ -44,11 +44,10 @@ What they would have done:
   Exception`` cannot tell "optional dependency absent" from "the code is
   telling you something".
 
-And the wiring those six were named for does not exist: ``mappings`` is not a
-registered nebular type at all (#2070). ``neb={'type': 'mappings'}`` raises
-with the menu, and ``tengri``'s own listing advertises five backends without
-it, while ``mappings_photo.py`` and a four-axis ``mappings_photo_precompute.py``
-sit there complete and unreachable.
+The stellar ``mappings`` backend is registered but withheld (#2082): it is absent from
+``tengri``'s listing and ``neb={'type': 'mappings'}`` raises a ``ConfigError`` naming the
+issue before any grid is read. ``mappings_photo.py`` stays complete; its precompute adapter
+``mappings_photo_precompute.py`` was removed (#2324).
 
 The SSP fixture is the tracked one now
 --------------------------------------
@@ -93,7 +92,6 @@ _REGISTERED_NEBULAR = {
     "cloudy",
     "cue",
     "gutkin16",
-    "mappings",
     "mappings_agn",
     "none",
     "ssp",
@@ -355,7 +353,7 @@ class TestAGNSKIRTORTemplateThreading:
         spec = _base_spec(
             agn_model="skirtor",
             agn_log_lbol=Fixed(11.42),
-            agn_cos_inc=Fixed(0.5),
+            agn_inc_deg=Fixed(60.0),
             agn_torus_frac=Fixed(0.5),
         )
 

@@ -100,6 +100,41 @@ def _resolve_sed_approx(sed, approx, observation):
     return sed.with_approx(approx, observation=observation)
 
 
+def _resolve_channel_tuples(data, noise, data_type, photometry, spectrum):
+    """``photometry=(flux, noise)`` / ``spectrum=(flux, noise)`` -> ``(data, noise, data_type)``.
+
+    Both given is a joint fit: photometry first, the order the joint likelihood
+    splits on. Positional ``data`` alongside either is ambiguous and raises.
+    """
+    if data is not None or noise is not None:
+        raise TypeError(
+            "fit(): pass either positional (data, noise) or photometry=/spectrum= "
+            "tuples, not both."
+        )
+    if photometry is not None and spectrum is not None:
+        flux_p, noise_p = photometry
+        flux_s, noise_s = spectrum
+        return (
+            jnp.concatenate([jnp.asarray(flux_p), jnp.asarray(flux_s)]),
+            jnp.concatenate([jnp.asarray(noise_p), jnp.asarray(noise_s)]),
+            data_type or "joint",
+        )
+    if photometry is not None:
+        flux, err = photometry
+        return flux, err, data_type or "photometry"
+    flux, err = spectrum
+    return flux, err, data_type or "spectroscopy"
+
+
+def _run_fitter(fitter, method, init, key, run_kwargs):
+    """Run ``fitter``; ``init="map"`` warm-starts ``method`` from a MAP fit first."""
+    if init is None:
+        return fitter.run(method, key=key, **run_kwargs)
+    if init != "map":
+        raise ValueError(f"fit(init=...) must be None or 'map', got {init!r}.")
+    return fitter.run(method, key=key, init_from=fitter.run("map"), **run_kwargs)
+
+
 @dataclass(frozen=True)
 class ForwardModel(_ModelRuntime):
     """The outer shell of the forward model, and the surface inference consumes.
@@ -1122,7 +1157,11 @@ class ForwardModel(_ModelRuntime):
         data: Any = None,
         noise: Any = None,
         method: str = DEFAULT_METHOD,
+        data_type: str | None = None,
         *,
+        photometry: tuple | None = None,
+        spectrum: tuple | None = None,
+        init: str | None = None,
         approx: Any = "auto",
         key: Any = None,
         params: dict[str, Any] | None = None,
@@ -1142,10 +1181,21 @@ class ForwardModel(_ModelRuntime):
         noise : array, optional
             1-sigma uncertainties matching ``data``. Must be ``None`` if
             ``data`` is a :class:`Data` record.
-        method : str, default ``"mcmc_nuts_fast"``
+        method : str, default ``"mcmc_nuts"``
             Inference method. Any value accepted by
             :meth:`Fitter.run` (``"vi"``, ``"mcmc_nuts"``, ``"map"``,
             …).
+        data_type : str, optional
+            ``"photometry"``, ``"spectroscopy"`` or ``"joint"``. Inferred from
+            ``photometry=`` / ``spectrum=`` when those are given, else from the
+            model. Redundant (and rejected) with a :class:`Data` record, which
+            declares its own channels.
+        photometry, spectrum : tuple, optional
+            ``(flux, noise)`` shorthand for one channel [erg/s/cm^2/Hz]; give both
+            for a joint fit (photometry first). Mutually exclusive with ``data``
+            and with a :class:`Data` record.
+        init : {"map", None}, optional
+            ``"map"`` runs a MAP fit first and warm-starts ``method`` from it.
         approx : {"auto", None} or WavePrecomp or SpectrumPrecomp or tuple, default ``"auto"``
             Approximation policy for the fit. ``"auto"`` (default) routes the
             fit through the fast precompute LUT selected by data type
@@ -1189,6 +1239,17 @@ class ForwardModel(_ModelRuntime):
 
         data_mask = None
         if isinstance(data, _Data):
+            if photometry is not None or spectrum is not None:
+                raise TypeError(
+                    "fit(Data, photometry=... / spectrum=...) is ambiguous: the Data "
+                    "record already carries every channel. Pass the record alone."
+                )
+            if data_type is not None:
+                raise TypeError(
+                    "fit(Data, data_type=...) is redundant: the Data record already "
+                    "declares its channels (photometry=, spectrum=, lines=). Drop "
+                    "data_type."
+                )
             if noise is not None:
                 raise TypeError(
                     "fit(Data, noise=...) is ambiguous: the Data "
@@ -1335,7 +1396,14 @@ class ForwardModel(_ModelRuntime):
                     params_override=params,
                     **ctor_kwargs,
                 )
-                return fitter.run(method, key=key, **kwargs)
+                return _run_fitter(fitter, method, init, key, kwargs)
+
+        if not isinstance(data, _Data) and (photometry is not None or spectrum is not None):
+            data, noise, data_type = _resolve_channel_tuples(
+                data, noise, data_type, photometry, spectrum
+            )
+        if data_type is not None:
+            ctor_kwargs.setdefault("data_type", data_type)
 
         fitter = Fitter(
             self,
@@ -1346,7 +1414,7 @@ class ForwardModel(_ModelRuntime):
             params_override=params,
             **ctor_kwargs,
         )
-        return fitter.run(method, key=key, **kwargs)
+        return _run_fitter(fitter, method, init, key, kwargs)
 
     def prewarm(self, *, data_shape=None, method: str = "mcmc_nuts", **kwargs):
         """Pre-compile the JIT kernels for ``method`` against this model's shape.

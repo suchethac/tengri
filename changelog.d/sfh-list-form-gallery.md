@@ -1,0 +1,2 @@
+Fixed
+- **Two SFH gallery examples showed the wrong model, and a list of SFH members now says how to write it.** `plot_psd_burstiness` and `plot_continuity_vs_bursty_psd` passed `sfh=[{...}, {...}]`, which the grammar never read: the model fell back to the default `dpl` + `field` with every parameter free, so their fixed `log_total_mass` and `psd_tau_myr` were dropped. They now use the `field` sub-block (`sfh={'type': 'const', ..., 'field': {...}}`). Passing a list or tuple to `sfh` raises `ParameterError` naming the type-list and `field` sub-block spellings.

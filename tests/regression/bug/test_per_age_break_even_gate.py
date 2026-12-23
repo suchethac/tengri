@@ -176,13 +176,21 @@ def test_plain_map_run_builds_the_ugriz_table(ugriz_fitter, monkeypatch):
 
 
 def test_plain_mcmc_defaults_are_the_sampler_defaults_and_build_the_photometry_table(ugriz_fitter):
-    """The gate's MCMC count reads the merged defaults the sampler reads, with one chain."""
+    """The gate counts a plain mcmc_nuts fit from the layered defaults Fitter.run merges.
+
+    Fitter.run hands the gate ``{**get_inference_defaults(method), **kwargs}``; with no caller
+    kwargs that is the defaults.toml layer alone, so the chain, warmup and sample counts the
+    gate needs must all be in it. At those defaults the ugriz photometry table pays for itself.
+    """
     from tengri.parameters.defaults import get_inference_defaults
 
     fitter = ugriz_fitter
     merged = {**get_inference_defaults("mcmc_nuts")}
-    assert merged["n_warmup"] == 500 and merged["n_samples"] == 1000
-    assert fitter_module._per_age_evaluations("mcmc_nuts", merged) == 1 * 1500 * 8
+    assert {"n_chains", "n_warmup", "n_samples"} <= merged.keys()
+    draws = merged["n_warmup"] + merged["n_samples"]
+    assert fitter_module._per_age_evaluations("mcmc_nuts", merged) == (
+        merged["n_chains"] * draws * fitter_module._NUTS_EVALS_PER_DRAW
+    )
     assert fitter._decide_per_age_table("mcmc_nuts", merged)
     assert not fitter._per_age_deferred
     assert getattr(fitter.model, "_nebular_grid_table", None) is not None

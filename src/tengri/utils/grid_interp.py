@@ -29,6 +29,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax.custom_derivatives import SymbolicZero
 
+from tengri.utils.blas_threads import single_thread_matmul
 from tengri.utils.filter_convention import FilterConvention, filter_weight_np as _filter_weight_np
 from tengri.utils.interpolation import compute_grid_weights, edges_for_grid
 from tengri.utils.physics_constants import C_AA, LYMAN_LIMIT_AA
@@ -87,7 +88,8 @@ def _cumtrapz_weights(x: np.ndarray, xq: np.ndarray) -> np.ndarray:
 
 def _rows_dot(y: np.ndarray, weights: np.ndarray) -> np.ndarray:
     """``y @ weights`` over the last axis of ``y``. Shapes: (..., m), (m, q) -> (..., q)."""
-    return (y.reshape(-1, y.shape[-1]) @ weights).reshape(*y.shape[:-1], weights.shape[-1])
+    rows = single_thread_matmul(y.reshape(-1, y.shape[-1]), weights)
+    return rows.reshape(*y.shape[:-1], weights.shape[-1])
 
 
 def _interp_rows(xq: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -198,7 +200,7 @@ class _FoldedIntegrand:
             restricted[:, q] = np.bincount(
                 self._c1, weights=self._w1 * col, minlength=self._n
             ) + np.bincount(self._c2, weights=self._w2 * col, minlength=self._n)
-        return (self.src_T.T @ restricted).reshape(*self._lead, w.shape[1])
+        return single_thread_matmul(self.src_T.T, restricted).reshape(*self._lead, w.shape[1])
 
     def trapezoid(self, factor: np.ndarray | None = None) -> np.ndarray:
         """``np.trapezoid(integrand * factor, grid)`` (``factor`` a grid-only array, default 1)."""
@@ -1913,6 +1915,27 @@ def pchip_interp_local(
     )
 
 
+def _pchip_options(axes, kinds, extrapolate):
+    """Resolve and validate the per-axis ``kinds`` and ``extrapolate`` of a PCHIP read."""
+    if kinds is None:
+        kinds = ("pchip",) * len(axes)
+    elif len(kinds) != len(axes):
+        raise ValueError(f"kinds has {len(kinds)} entries but there are {len(axes)} axes")
+    unknown = set(kinds) - set(_EVAL_AXIS0)
+    if unknown:
+        raise ValueError(f"unknown interpolation kind(s) {sorted(unknown)}; expected pchip/linear")
+    if extrapolate is None:
+        extrapolate = (False,) * len(axes)
+    elif len(extrapolate) != len(axes):
+        raise ValueError(
+            f"extrapolate has {len(extrapolate)} entries but there are {len(axes)} axes"
+        )
+    if any(e and k == "linear" for e, k in zip(extrapolate, kinds, strict=True)):
+        raise ValueError("extrapolate is only defined for pchip axes")
+
+    return kinds, extrapolate
+
+
 def interp_nd_pchip(
     grid: jnp.ndarray,
     axes: tuple[jnp.ndarray, ...],
@@ -1997,27 +2020,56 @@ def interp_nd_pchip(
        Interpolation," SIAM J. Numer. Anal. 17, 238 (1980).
        DOI: 10.1137/0717021.
     """
-    if kinds is None:
-        kinds = ("pchip",) * len(axes)
-    elif len(kinds) != len(axes):
-        raise ValueError(f"kinds has {len(kinds)} entries but there are {len(axes)} axes")
-    unknown = set(kinds) - set(_EVAL_AXIS0)
-    if unknown:
-        raise ValueError(f"unknown interpolation kind(s) {sorted(unknown)}; expected pchip/linear")
-    if extrapolate is None:
-        extrapolate = (False,) * len(axes)
-    elif len(extrapolate) != len(axes):
-        raise ValueError(
-            f"extrapolate has {len(extrapolate)} entries but there are {len(axes)} axes"
-        )
-    if any(e and k == "linear" for e, k in zip(extrapolate, kinds, strict=True)):
-        raise ValueError("extrapolate is only defined for pchip axes")
-
+    kinds, extrapolate = _pchip_options(axes, kinds, extrapolate)
     stencils = [
         _axis_stencil(ax, p, kind, bool(ext))
         for ax, p, kind, ext in zip(axes, point, kinds, extrapolate, strict=True)
     ]
     return _evaluate_stencils(grid, stencils, kinds)
+
+
+def interp_nd_pchip_points(
+    grid: jnp.ndarray,
+    axes: tuple[jnp.ndarray, ...],
+    points,
+    kinds: tuple[str, ...] | None = None,
+    extrapolate: tuple[bool, ...] | None = None,
+) -> jnp.ndarray:
+    """Evaluate :func:`interp_nd_pchip` at a stack of query points in one traced read.
+
+    Parameters
+    ----------
+    grid : jnp.ndarray, shape (*grid_dims, *trailing)
+        Values to interpolate, as for :func:`interp_nd_pchip`.
+    axes : tuple[jnp.ndarray, ...]
+        One strictly-ascending coordinate vector per interpolation dimension.
+    points : array_like, shape (n_points, n_axes)
+        Query coordinates, one row per point.
+    kinds, extrapolate : tuple, optional
+        As for :func:`interp_nd_pchip`, shared by every point.
+
+    Returns
+    -------
+    jnp.ndarray, shape (n_points, *trailing)
+        ``out[i]`` equals ``interp_nd_pchip(grid, axes, points[i], kinds, extrapolate)``.
+
+    Notes
+    -----
+    **JIT-compatible**: yes. **Gradient-safe**: yes, the same C1 cubic as
+    :func:`interp_nd_pchip`, evaluated per point under :func:`jax.vmap`. The stencil
+    read is traced once for any number of points, so a caller that needs several
+    queries on one table does not multiply the lowered program by the query count.
+    """
+    kinds, extrapolate = _pchip_options(axes, kinds, extrapolate)
+
+    def _one(point):
+        stencils = [
+            _axis_stencil(ax, p, kind, bool(ext))
+            for ax, p, kind, ext in zip(axes, point, kinds, extrapolate, strict=True)
+        ]
+        return _evaluate_stencils(grid, stencils, kinds)
+
+    return jax.vmap(_one)(jnp.asarray(points))
 
 
 #: Nodes per axis that the local PCHIP read gathers: the two bracketing nodes
@@ -2086,8 +2138,8 @@ def _evaluate_stencils(grid: jnp.ndarray, stencils, kinds) -> jnp.ndarray:
     return reduced
 
 
-def _unit_window_cubic(yn, xs, cell, xq):
-    """Hermite cubic through a window whose node values are already O(1) (see below)."""
+def _window_cubic_inputs(yn, xs, cell, xq):
+    """The cell's node values, tangents and normalized coordinate for one window."""
     x0 = xs[cell]
     h = xs[cell + 1] - x0
     y0 = jax.lax.dynamic_index_in_dim(yn, cell, axis=0, keepdims=False)
@@ -2096,6 +2148,16 @@ def _unit_window_cubic(yn, xs, cell, xq):
     m0 = jax.lax.dynamic_index_in_dim(slopes, cell, axis=0, keepdims=False)
     m1 = jax.lax.dynamic_index_in_dim(slopes, cell + 1, axis=0, keepdims=False)
     t = (xq - x0) / h
+    return y0, y1, h, m0, m1, t
+
+
+def _unit_window_cubic(yn, xs, cell, xq):
+    """Hermite cubic through a window whose node values are already O(1) (see below).
+
+    Weights times node values: exactly ``y0`` at ``t = 0`` and ``y1`` at ``t = 1`` (the
+    weights are 0 and 1 there), which is the node-exactness the lookups promise.
+    """
+    y0, y1, h, m0, m1, t = _window_cubic_inputs(yn, xs, cell, xq)
     t2 = t * t
     t3 = t2 * t
     return (
@@ -2104,6 +2166,25 @@ def _unit_window_cubic(yn, xs, cell, xq):
         + (-2.0 * t3 + 3.0 * t2) * y1
         + (t3 - t2) * h * m1
     )
+
+
+def _unit_window_cubic_tangent_form(yn, xs, cell, xq):
+    """The same cubic in the node difference, for the derivative (reverse mode) only.
+
+    The weights-times-values form above is exact at the nodes, but its reverse pass forms
+    ``ct * y0`` and ``ct * y1`` against opposite-sign weight derivatives and subtracts two
+    large products. Next to a node where the slope is ~1e3 times smaller than the values (the
+    face-on edge of the Fritz library) float32 round-off in each product is amplified by that
+    ratio: -2e-3 on d/d(psy) at psy = 89.96 (#3182), while the forward mode, which combines the
+    weight derivatives first, was exact to 2e-5. Forming ``y1 - y0`` before any product removes
+    the large terms. Its value is not node-exact (up to 2e-7 of the node scale in float32 at
+    ``t = 1``), so only the tangent of :func:`_scaled_window_cubic` is taken through it.
+    """
+    y0, y1, h, m0, m1, t = _window_cubic_inputs(yn, xs, cell, xq)
+    d = y1 - y0
+    hm0 = h * m0
+    hm1 = h * m1
+    return y0 + t * (hm0 + t * ((3.0 * d - 2.0 * hm0 - hm1) + t * (hm0 + hm1 - 2.0 * d)))
 
 
 @jax.custom_jvp
@@ -2129,7 +2210,10 @@ def _scaled_window_cubic_jvp(primals, tangents):
     tangent = jnp.zeros_like(value)
     if not isinstance(d_ys, SymbolicZero):
         tangent = (
-            tangent + jax.jvp(lambda y: _unit_window_cubic(y, xs, cell, xq), (yn,), (d_ys,))[1]
+            tangent
+            + jax.jvp(lambda y: _unit_window_cubic_tangent_form(y, xs, cell, xq), (yn,), (d_ys,))[
+                1
+            ]
         )
     coords = [(c, d) for c, d in ((xs, d_xs), (xq, d_xq)) if not isinstance(d, SymbolicZero)]
     if coords:
@@ -2140,7 +2224,7 @@ def _scaled_window_cubic_jvp(primals, tangents):
             args = {"xs": xs, "xq": xq}
             names = [n for n, d in (("xs", d_xs), ("xq", d_xq)) if not isinstance(d, SymbolicZero)]
             args.update(dict(zip(names, cs, strict=True)))
-            return _unit_window_cubic(yn, args["xs"], cell, args["xq"])
+            return _unit_window_cubic_tangent_form(yn, args["xs"], cell, args["xq"])
 
         tangent = tangent + scale[0] * jax.jvp(at_coords, primals_c, tangents_c)[1]
     return value, tangent
@@ -2191,6 +2275,54 @@ def _library_axis_query(ax: jnp.ndarray, p, extrapolate: bool):
     else:
         lo, hi = ax[0], ax[-1]
     return jnp.where(p < lo, lo, jnp.where(p > hi, hi, p))
+
+
+def library_lookup_points(grid, axes, points, extrapolate):
+    """Batched :func:`library_lookup` (no population mask): one traced read for many points.
+
+    Parameters
+    ----------
+    grid : jnp.ndarray, shape (*grid_dims, *trailing)
+        Tabulated values, as for :func:`library_lookup`.
+    axes : tuple[jnp.ndarray, ...]
+        One ascending coordinate vector per axis.
+    points : array_like, shape (n_points, n_axes)
+        Query coordinates, one row per point.
+    extrapolate : tuple of bool
+        Per-axis extrapolation flags, as for :func:`library_lookup`.
+
+    Returns
+    -------
+    jnp.ndarray, shape (n_points, *trailing)
+        ``out[i]`` equals ``library_lookup(grid, axes, points[i], extrapolate)``.
+
+    Notes
+    -----
+    Singleton axes are peeled exactly as :func:`library_lookup` peels them, and each
+    query is clamped by the same :func:`_library_axis_query` rule. The stencil read is
+    traced once for all points (#3884).
+    """
+    keep = [i for i, ax in enumerate(axes) if ax.shape[0] > 1]
+    if len(keep) < len(axes):
+        grid = grid[tuple(slice(None) if i in keep else 0 for i in range(len(axes)))]
+        axes = tuple(axes[i] for i in keep)
+        extrapolate = tuple(extrapolate[i] for i in keep)
+        points = jnp.asarray(points)[:, keep]
+        if not axes:
+            return jnp.broadcast_to(grid, (jnp.shape(points)[0], *grid.shape))
+    rows = jnp.asarray(points)
+    queries = jnp.stack(
+        [
+            jnp.stack(
+                [
+                    _library_axis_query(ax, row[i], bool(ext))
+                    for i, (ax, ext) in enumerate(zip(axes, extrapolate, strict=True))
+                ]
+            )
+            for row in rows
+        ]
+    )
+    return interp_nd_pchip_points(grid, axes, queries, extrapolate=(True,) * len(axes))
 
 
 def library_lookup(
@@ -2398,7 +2530,9 @@ def resample_template(
 _LOGLOG_SERIES_U = 0.05
 
 
-def loglog_integral(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
+def loglog_integral(
+    x: jnp.ndarray, y: jnp.ndarray, *, weight_power: float = 0.0, nonpositive: str = "interpolant"
+) -> jnp.ndarray:
     """Integrate ``y`` over ``x`` treating each segment as a power law.
 
     The integral of the interpolant :func:`resample_template` builds, so a
@@ -2417,6 +2551,13 @@ def loglog_integral(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
     :math:`s = -1`: a real case, since :math:`\\nu F_\\nu` flat is exactly
     :math:`s = -1`.
 
+    On a segment with a non-positive endpoint (a zero or negative node value,
+    which a template can carry exactly) :func:`resample_template` does not use
+    the log-log law: it falls back to the quantity ``F`` linear in
+    :math:`t = \\ln x`. With :math:`y = F \\, x^{\\text{weight\\_power}}` that
+    segment integrates the exact integral of ``F`` linear in ``t``, so the
+    contract holds for every segment, not only the positive ones.
+
     Parameters
     ----------
     x : array_like, shape (n,)
@@ -2426,6 +2567,18 @@ def loglog_integral(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
         their sign convention.
     y : array_like, shape (n,)
         Values at ``x`` (any units).
+    weight_power : float, optional
+        ``y = F * x**weight_power`` where ``F`` is the quantity
+        :func:`resample_template` interpolates (default 0.0, so ``y`` itself is
+        the interpolated quantity). A weighted integrand such as
+        :math:`L_\nu c / \\lambda^2` is passed as ``y = L_\\nu c / x^2`` with
+        ``weight_power = -2.0`` without changing ``y``.
+
+    nonpositive : {"interpolant", "trapezoid"}, optional
+        How a segment with a non-positive endpoint is integrated. ``"interpolant"`` (default)
+        is the exact integral of what :func:`resample_template` builds there. ``"trapezoid"``
+        is the trapezoid in ``x`` of ``y``, the rule pcigale uses on its native grids; a path
+        that reproduces pcigale (the SKIRTOR polar reference ``R``) keeps it.
 
     Returns
     -------
@@ -2436,9 +2589,9 @@ def loglog_integral(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
     -----
     **JIT-compatible**: yes.
 
-    **Gradient-safe**: yes; segments with a non-positive endpoint fall back to
-    the trapezoid rule under a double-``where``, so the discarded ``log``
-    branch cannot form ``0 * inf`` in the VJP.
+    **Gradient-safe**: yes; segments with a non-positive endpoint integrate ``F``
+    linear in ``t = ln x`` under a double-``where``, so the discarded branch
+    cannot form ``0 * inf`` in the VJP.
     """
     x0, x1 = x[:-1], x[1:]
     y0, y1 = y[:-1], y[1:]
@@ -2470,8 +2623,57 @@ def loglog_integral(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
     ratio = jnp.where(small, series, jnp.expm1(u_safe) / u_safe)
 
     power_law = x0 * y0_safe * a * ratio
-    trapezoid = 0.5 * (y0 + y1) * (x1 - x0)
-    return jnp.sum(jnp.where(positive, power_law, trapezoid))
+
+    # Non-positive segments: y = F * x**weight_power with F linear in t = ln x,
+    # exactly the interpolant resample_template builds there. With q = weight_power + 1,
+    # m = (F1 - F0) / a and P0, P1 = x0**q, x1**q:
+    #   I = F0 * P0 E0 + m * P0 E1,  P0 E0 = (P1 - P0) / q,  P0 E1 = (a P1 - P0 E0) / q.
+    # P1 = x0**q * exp(q a) is formed as a power, never as exp(q a) beside x0**q, so a wide
+    # ln x span with a large q cannot overflow an intermediate the product would have kept finite.
+    # A zero-width segment (a repeated node, as on a publication grid) integrates to 0: its
+    # slope m = (F1 - F0) / a is 0 / 0, so it leaves the fallback branch altogether.
+    p = float(weight_power)
+    q = p + 1.0
+    F0 = y0 * jnp.power(x0, -p)
+    F1 = y1 * jnp.power(x1, -p)
+    wide = (~positive) & (a != 0.0)
+    F0_safe = jnp.where(wide, F0, 1.0)
+    F1_safe = jnp.where(wide, F1, 1.0)
+    a_safe = jnp.where(wide, a, 1.0)
+    x0_safe = jnp.where(wide, x0, 1.0)
+    x1_safe = jnp.where(wide, x1, 1.0)
+
+    if q == 0.0:
+        # weight_power = -1: dx / x = dt, the integral of F dt on [0, a].
+        P0E0 = a_safe
+        P0E1 = 0.5 * a_safe * a_safe
+    else:
+        P0 = jnp.power(x0_safe, q)
+        P1 = jnp.power(x1_safe, q)
+        z = q * a_safe
+        small = jnp.abs(z) < _LOGLOG_SERIES_U
+        E0_series = (
+            P0 * a_safe * (1.0 + z * (1.0 / 2.0 + z * (1.0 / 6.0 + z * (1.0 / 24.0 + z / 120.0))))
+        )
+        E1_series = (
+            P0
+            * a_safe
+            * a_safe
+            * (1.0 / 2.0 + z * (1.0 / 3.0 + z * (1.0 / 8.0 + z * (1.0 / 30.0 + z / 144.0))))
+        )
+        E0_formula = (P1 - P0) / q
+        E1_formula = (a_safe * P1 - E0_formula) / q
+        P0E0 = jnp.where(small, E0_series, E0_formula)
+        P0E1 = jnp.where(small, E1_series, E1_formula)
+
+    m = (F1_safe - F0_safe) / a_safe
+    fallback = F0_safe * P0E0 + m * P0E1
+
+    if nonpositive == "trapezoid":
+        fallback = 0.5 * (y0 + y1) * (x1 - x0)
+    elif nonpositive != "interpolant":
+        raise ValueError(f"nonpositive must be 'interpolant' or 'trapezoid', got {nonpositive!r}.")
+    return jnp.sum(jnp.where(positive, power_law, jnp.where(wide, fallback, 0.0)))
 
 
 def _pchip_slice(ax: jnp.ndarray, table: jnp.ndarray, axis_idx: int, value) -> jnp.ndarray:

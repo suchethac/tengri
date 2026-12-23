@@ -41,7 +41,6 @@ from tengri import (
 pytestmark = pytest.mark.contract
 
 _NEW = (
-    "mcmc_nuts_fast",
     "mcmc_chees",
     "mcmc_smc",
     "hmc_is",
@@ -281,11 +280,12 @@ def test_the_memory_footprint_warning_names_the_computed_footprint(population):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         population.run(
-            "mcmc_nuts_fast",
+            "mcmc_nuts",
             key=jax.random.PRNGKey(2),
             n_warmup=20,
             n_burnin=5,
             n_samples=20,
+            dense_mass_matrix=True,  # only a dense metric has a footprint to estimate
             memory_budget_gb=1e-9,
         )
     texts = [str(w.message) for w in caught if "memory footprint" in str(w.message)]

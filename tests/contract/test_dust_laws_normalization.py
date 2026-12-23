@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import pytest
 
+from tests._law_required import unit_at_v_kwargs
+
 pytestmark = pytest.mark.contract
 
 
@@ -28,7 +30,7 @@ def test_all_dust_laws_normalized_at_5500():
 
     for law_name, law_func in DUST_LAWS.items():
         try:
-            k_5500 = float(law_func(wave_5500))
+            k_5500 = float(law_func(wave_5500, **unit_at_v_kwargs(law_name)))
         except ImportError:
             # Skip laws that require optional dependencies (e.g., dust-extinction)
             continue

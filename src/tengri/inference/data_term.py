@@ -735,7 +735,14 @@ def build_data_term(
     measured_line_defs = _resolve_measured_line_defs(model, has_line_fluxes=has_line_fluxes)
     needs_line_lums = options.eline_prior_type == "model"
     use_components = options.use_components
-    noise_spec, resolved_builders = _noise_of(likelihood, options, data_args, noise_dof)
+    noise_spec, resolved_builders = _noise_of(
+        likelihood,
+        options,
+        data_args,
+        noise_dof,
+        model=model,
+        spec=spec,
+    )
     builders = ColumnBuilders() if resolved_builders is None else resolved_builders
 
     # Template threading: every channel routes through the threaded orchestrator so the
@@ -838,7 +845,7 @@ def build_data_term(
     )
 
 
-def _noise_of(likelihood, options, data_args, noise_dof):
+def _noise_of(likelihood, options, data_args, noise_dof, *, model, spec=None):
     """The noise model and column builders a term scores under, or ``(None, None)``.
 
     A shipped likelihood cohort is read as a :class:`NoiseSpec`. With no likelihood the
@@ -849,7 +856,37 @@ def _noise_of(likelihood, options, data_args, noise_dof):
     if likelihood is None:
         if "data_mask" not in data_args:
             return None, None
-        spec = NoiseSpec(data_type=options.data_type, dof=noise_dof, f_cal_param="noise_frac_cal")
+        spec = model.spec if spec is None else spec
+        # The censored term scores through ``score`` → ``_censoring_loglik``, which reads
+        # ``floor_scale`` and ``f_cal_array`` from the NoiseSpec. Take them from the same
+        # source ``build_base_likelihood``'s ``_floor_kwargs`` reads
+        # (``observation_noise(model)``) instead of silently scoring a model-scaled scalar
+        # floor. Reuse that helper rather than re-implementing it; it raises
+        # ``ParameterError`` for a floor the censored term cannot score.
+        from tengri.inference.likelihood import FloorQuery, _floor_kwargs
+
+        floor = _floor_kwargs(
+            FloorQuery(
+                model=model,
+                spec=spec,
+                data=data_args.get("data"),
+                data_type=options.data_type,
+                data_mask=data_args.get("data_mask"),
+                data_args=data_args,
+                has_spectroscopy=options.data_type in ("spectroscopy", "joint"),
+                calibration_marginalize=options.calibration_marginalize,
+                eline_marginalize=options.eline_marginalize,
+                eline_fitted=False,
+            )
+        )
+        spec = NoiseSpec(
+            data_type=options.data_type,
+            dof=noise_dof,
+            f_cal_param="noise_frac_cal",
+            floor_scale=floor.get("floor_scale", "model"),
+        )
+        if "f_cal_array" in floor:
+            spec = replace(spec, f_cal_array=floor["f_cal_array"])
         validate(spec, data_args.keys())
         return spec, ColumnBuilders()
     resolved = noise_spec_of(likelihood, options.data_type, data_args.keys())

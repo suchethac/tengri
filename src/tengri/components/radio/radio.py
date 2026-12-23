@@ -343,7 +343,7 @@ def radio_sfr_bell2003_split(
        ApJ, 586, 794 (2003). https://doi.org/10.1086/367829
        bibcode: 2003ApJ...586..794B
     .. [2] W. A. Baan and H. R. Klockner, "Radio properties of FIR-megamaser
-       nuclei," A&A, 449, 559 (2006). https://doi.org/10.1051/0004-6361:20053936
+       nuclei," A&A, 449, 559 (2006). https://doi.org/10.1051/0004-6361:20042331
        bibcode: 2006A&A...449..559B
     .. [3] D. A. Dale and G. Helou, "The Infrared Spectral Energy
        Distribution of Normal Star-forming Galaxies: Calibration at

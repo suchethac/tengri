@@ -39,7 +39,7 @@ The Sphinx-Gallery output under `docs/auto_examples/` had grown to
 | #   | Title                                                   | Scope                                     | Lines net |
 | --- | ------------------------------------------------------- | ----------------------------------------- | --------- |
 | #15 | gallery audit + restructure                             | All 19 sections: conf.py fix, dust split, orphan index, blank PNG, vacuum-wavelength fixes, audit reports | +44.6 k / −4.1 k (mostly auto-regen) |
-| #20 | dust_attenuation pilot                                  | 8 scripts; introduced `load_ssp`, `recipes.dust_demo`, `dust.list_laws` | 619 → 392 lines (−37 %) |
+| #20 | dust_attenuation pilot                                  | 8 scripts; introduced `load_ssp`, `recipes.dust_demo`, `tengri.list_dust_laws()` | 619 → 392 lines (−37 %) |
 | #24 | dust_emission pilot                                     | 21 scripts; added `data_path` helper                                | 1987 → 1411 lines (−29 %) |
 | #28 | batch 2 — quickstart, recipes, sps, metallicity, sfh    | 32 scripts                                                          | ~30 % avg reduction |
 | #31 | batch 3 — mechanical cleanup of 12 remaining sections   | ~67 of 86 scripts                                                   | substantial |
@@ -65,10 +65,10 @@ hand-rolled boilerplate in dozens of scripts:
 3. **`tengri.recipes.dust_demo()`** — typical SF-galaxy recipe with
    every parameter `FIXED`. Drop into `SEDModel.from_groups(**recipe)`
    and override knobs via `recipe["sfh"].update(...)` when needed.
-4. **`tengri.dust.list_laws()`** — returns a `{label: callable}` dict
-   of the six headline attenuation laws (Calzetti, Charlot & Fall,
-   Cardelli MW, SMC, Kriek & Conroy, Salim+2018) at their canonical
-   kwargs. Drives `plot_attenuation_law_compare` and `plot_dust_curves`
+4. **`tengri.list_dust_laws()`** — returns a table whose ``fn`` column holds
+   each registered attenuation law's callable (Calzetti, Charlot & Fall,
+   Cardelli MW, SMC, Kriek & Conroy, Salim+2018). Drives
+   `plot_attenuation_law_compare` and `plot_dust_curves`
    without restating any law's argument signature.
 
 These helpers are the explanatory anchor of the recipe-card style:

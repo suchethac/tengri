@@ -1,0 +1,2 @@
+Removed
+- **`tengri.components.nebular.line_precompute` deleted (#3627).** The metallicity-indexed `L_line/Q_H` table (`LinePerQHTable`, `precompute_line_per_qh`, `reconstruct_line_lums`) was never wired into the forward, per its own docstring, and its SFH-independence claim no longer holds under the per-age Cue default (#3573). The live grid builders keep the same behavior: the private `_log10_four_pi_dl2` divisor helper moved to `nebular_grid_precompute` on top of `tengri.utils.scale.log10_four_pi_dl2`.

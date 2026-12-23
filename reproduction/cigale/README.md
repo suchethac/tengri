@@ -25,6 +25,8 @@ component.
 
 ## Prerequisites
 
+The stored page was rendered with pcigale 2025.1.
+
 ```bash
 # pcigale is not on PyPI under any name; it builds its template database at
 # install time, which is why the clone is ~2.8 GB and the build is not quick.

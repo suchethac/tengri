@@ -22,7 +22,7 @@ WAVES = [4862.68, 5008.24, 6564.61, 6585.28]  # vacuum [Å]
 NAMES = ["Hbeta", "OIII_5007", "Halpha", "NII_6584"]
 
 
-def _build(obs):
+def _build(obs, library="mappings"):
     from tengri import DEFAULT, Fixed, SEDModel, Uniform, load_ssp
 
     with warnings.catch_warnings():
@@ -37,22 +37,24 @@ def _build(obs):
                 "all_params": Fixed(DEFAULT),
             },
             neb={"type": "cue", "all_params": Fixed(DEFAULT)},
-            shock={"type": "mappings", "frac": Uniform(0.0, 0.9), "all_params": Fixed(DEFAULT)},
+            shock={"type": library, "frac": Uniform(0.0, 0.9), "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.1),
         )
 
 
-@pytest.fixture(scope="module")
-def setup():
+@pytest.fixture(scope="module", params=["mappings", "flury2025"])
+def setup(request):
     from tengri import Observation, Photometry
     from tengri.observation.line_flux_data import LineFluxData
 
-    phot_only = _build(Observation(photometry=Photometry.from_names(BANDS)))
+    phot_only = _build(Observation(photometry=Photometry.from_names(BANDS)), request.param)
     truth = {"shock_frac": jnp.float64(0.3)}
     phot = np.asarray(phot_only.predict_photometry(truth))
     lines = np.asarray(phot_only.predict_line_fluxes(truth, target_wavelengths=WAVES))
     lfd = LineFluxData(names=NAMES, fluxes=lines, errors=0.05 * lines, wavelengths=np.array(WAVES))
-    with_lines = _build(Observation(photometry=Photometry.from_names(BANDS), line_fluxes=lfd))
+    with_lines = _build(
+        Observation(photometry=Photometry.from_names(BANDS), line_fluxes=lfd), request.param
+    )
     return phot_only, with_lines, phot
 
 

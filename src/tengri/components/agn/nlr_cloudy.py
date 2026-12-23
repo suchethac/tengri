@@ -40,8 +40,8 @@ exposed at the AGN component level).
 
 References
 ----------
-.. [1] A. Feltre, S. Charlot, J. Gutkin, "Nuclear activity in galaxies:
-   the effective slope of the ionizing spectrum," MNRAS 456, 3354 (2016).
+.. [1] A. Feltre, S. Charlot, J. Gutkin, "Nuclear activity versus star formation:
+   emission-line diagnostics at ultraviolet and optical wavelengths," MNRAS 456, 3354 (2016).
    https://doi.org/10.1093/mnras/stv2794
 .. [2] C. C. Lovell et al. 2025, Open Journal of Astrophysics, 8,
    "Synthesizer: a Software Package for Synthetic Astronomical Observables",

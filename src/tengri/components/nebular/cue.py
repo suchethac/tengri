@@ -122,6 +122,7 @@ from tengri.components.nebular._constants import _LOG10_ZSUN
 from tengri.components.nebular._default_nitrogen import NITROGEN_MODES, relation_offset
 from tengri.components.nebular._line_ingest import (
     cloudy_labels_to_vacuum,
+    cue_lab_wavelength_correction,
 )
 from tengri.components.nebular._params import (
     CUE_GAS_EXTRA_PARAMS,
@@ -537,7 +538,7 @@ def load_cue_weights(npz_path: str) -> CueWeights:
         ApJ, 986, 9 (2025). arXiv:2405.04598.
         https://doi.org/10.3847/1538-4357/adcab4
     .. [2] Charlot & Fall 2000, "A simple model for the absorption of starlight
-        by dust grains and its application to metal-rich galaxies", ApJ 539, 718
+        by dust in galaxies", ApJ 539, 718
 
     """
     with jax.ensure_compile_time_eval():
@@ -626,13 +627,20 @@ def _load_cue_weights_eager(npz_path: str) -> CueWeights:
     # blend labels go to the line list's vacuum blend centers (#3113). The
     # conversion is monotonic, so the sort order below is unchanged.
     nn_line_wav = cloudy_labels_to_vacuum(npz["nn_line_wavelength"])
+    # Seven of Cue's far-infrared fine-structure lines are off from the laboratory
+    # values after the Cloudy air-to-vacuum conversion. Correct them once, at
+    # load, keyed by matching each Cue line to its laboratory line within
+    # 1.5e-3 relative. Every other line stays bit-identical.
+    nn_line_wav = cue_lab_wavelength_correction(nn_line_wav)
 
     return CueWeights(
         line_nets=tuple(line_nets),
         cont_net=cont_net,
         line_names=_LINE_NAMES,
         line_wav_selections=tuple(line_wav_sels),
-        sorted_line_wav=cloudy_labels_to_vacuum(npz["sorted_line_wavelength"]),
+        sorted_line_wav=cue_lab_wavelength_correction(
+            cloudy_labels_to_vacuum(npz["sorted_line_wavelength"])
+        ),
         nn_line_wav=nn_line_wav,
         line_old_idx=np.asarray(npz["line_old_idx"]),
         cont_wav=np.asarray(npz["cont_wavelength"]),

@@ -117,14 +117,14 @@ def test_a_supported_kwarg_still_reaches_the_backend(synthetic_ssp_wide, synthet
 
 
 def test_single_galaxy_surface_gets_the_same_answer(synthetic_ssp_wide, synthetic_tophat_obs):
-    """The rule lives at dispatch, so ``SEDModel.fit`` is covered too.
+    """The rule lives at dispatch, so a single-galaxy ``ForwardModel.fit`` is covered too.
 
     Fixing this only on ``Catalog`` would leave the identical leak on the
     surface most users reach first.
     """
     import numpy as np
 
-    from tengri import DEFAULT, FREE, Fixed, SEDModel
+    from tengri import DEFAULT, FREE, Fixed, ForwardModel, SEDModel
 
     model = SEDModel.build(
         ssp_data=synthetic_ssp_wide,
@@ -143,7 +143,12 @@ def test_single_galaxy_surface_gets_the_same_answer(synthetic_ssp_wide, syntheti
     noise = np.abs(flux) * 0.05 + 1e-30
 
     err = _unknown_kwarg_error(
-        model.fit, data=flux, noise=noise, method="map", n_steps=2, nonsense_kwarg=3
+        ForwardModel.build(sed=model).fit,
+        data=flux,
+        noise=noise,
+        method="map",
+        n_steps=2,
+        nonsense_kwarg=3,
     )
 
     assert "does not accept" in str(err), f"the guard did not catch it: {err}"

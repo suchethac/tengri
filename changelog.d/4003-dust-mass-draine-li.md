@@ -1,0 +1,2 @@
+Added
+- **Dust mass for the Draine & Li 2007 and 2014 dust models (#4003, stage 2).** Both engines publish the derived key ``log_dust_mass`` [dex re M_sun], ``log10(L_IR) - log10(P0(q_PAH)) - log10(<U>)``, with ``L_IR`` the luminosity the SED is normalized to and ``P0`` the mass-power scale at ``U = 1`` from `_dl07_mass_scale` / `_dl14_mass_scale`, interpolated in q_PAH with the template spectrum's scheme. The SED is bit-identical to before. Models without a mass scale raise `ConfigError` naming the three engines that publish one.

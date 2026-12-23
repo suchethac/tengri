@@ -79,71 +79,43 @@ def _fit(target, data, **kw):
     )
 
 
-class TestSedFitAcceptsData:
-    def test_sed_fit_accepts_a_data_record(self, sed_and_mock):
+class TestFitAcceptsData:
+    def test_fit_accepts_a_data_record(self, sed_and_mock):
         """LOAD-BEARING. Neuter: drop the Data branch in ``convenience.fit_model``.
 
         Without it this raises ``ValueError: Provide either positional
         (data, noise) ...`` -- the misleading message this issue is about.
         """
         sed, flux, err = sed_and_mock
-        result = _fit(sed, Data(photometry=(flux, err)))
+        result = _fit(ForwardModel.build(sed=sed), Data(photometry=(flux, err)))
         assert result is not None
-        assert result.params, "sed.fit(Data) returned no parameters"
-
-    def test_both_surfaces_agree_on_the_same_record(self, sed_and_mock):
-        """Equivalence, not mere acceptance.
-
-        ``sed.fit`` is documented as sugar for ``ForwardModel.build(sed=...).fit``,
-        so the two must land on the same objective. Comparing the fitted parameters
-        rather than just 'it did not raise' is what makes this test able to catch a
-        sugar that quietly fits something else.
-        """
-        sed, flux, err = sed_and_mock
-        record = Data(photometry=(flux, err))
-        via_sugar = _fit(sed, record)
-        via_canonical = _fit(ForwardModel.build(sed=sed), record)
-
-        assert set(via_sugar.params) == set(via_canonical.params)
-        for name, value in via_sugar.params.items():
-            np.testing.assert_allclose(
-                np.asarray(value),
-                np.asarray(via_canonical.params[name]),
-                rtol=1e-10,
-                err_msg=f"sed.fit and ForwardModel.fit disagree on '{name}'",
-            )
+        assert result.params, "ForwardModel.build(sed=sed).fit(Data) returned no parameters"
 
     def test_bare_arrays_still_work(self, sed_and_mock):
         """The sugar's original contract is untouched by the new branch."""
         sed, flux, err = sed_and_mock
-        result = sed.fit(
+        result = ForwardModel.build(sed=sed).fit(
             flux, err, method="map", key=jax.random.PRNGKey(2), n_steps=2, verbose=False
         )
         assert result.params
 
 
-class TestValidationIsSharedNotDuplicated:
-    def test_a_bad_censor_raises_the_same_error_on_both_surfaces(self, sed_and_mock):
-        """The point of forwarding: ONE validation seam, so the messages match.
+class TestValidationNamesTheRealProblem:
+    def test_a_bad_censor_raises_the_validation_error(self, sed_and_mock):
+        """A boolean censor array is rejected by ``Data.validate_against``.
 
-        A boolean censor array is rejected by ``Data.validate_against`` because
-        ``True`` would silently mean 'upper limit'. Before the fix the sugar never
-        reached that check and complained about ``(flux, noise)`` tuples instead.
+        ``True`` would silently mean 'upper limit', so the error must name ``censor``, not a
+        call-shape problem with ``(flux, noise)`` tuples (the message #1366 was about).
         """
         sed, flux, err = sed_and_mock
         bad = Data(photometry=(flux, err), censor=np.array([True, False, True, False, True]))
 
-        with pytest.raises(ValueError) as sugar_err:
-            _fit(sed, bad)
-        with pytest.raises(ValueError) as canonical_err:
+        with pytest.raises(ValueError) as err_info:
             _fit(ForwardModel.build(sed=sed), bad)
 
-        assert "censor" in str(sugar_err.value), (
-            "sed.fit(Data) still reports a call-shape problem instead of the real "
-            f"validation failure: {sugar_err.value}"
-        )
-        assert str(sugar_err.value) == str(canonical_err.value), (
-            "the two surfaces validate differently, so the seam is duplicated"
+        assert "censor" in str(err_info.value), (
+            "ForwardModel.fit(Data) reports a call-shape problem instead of the real "
+            f"validation failure: {err_info.value}"
         )
 
 
@@ -153,7 +125,7 @@ class TestAmbiguousCombinationsAreLoud:
     def test_data_plus_positional_noise(self, sed_and_mock):
         sed, flux, err = sed_and_mock
         with pytest.raises(TypeError, match="already carries its uncertainties"):
-            sed.fit(
+            ForwardModel.build(sed=sed).fit(
                 Data(photometry=(flux, err)),
                 err,
                 method="map",
@@ -164,7 +136,7 @@ class TestAmbiguousCombinationsAreLoud:
     def test_data_plus_channel_keyword(self, sed_and_mock):
         sed, flux, err = sed_and_mock
         with pytest.raises(TypeError, match="already carries every channel"):
-            _fit(sed, Data(photometry=(flux, err)), photometry=(flux, err))
+            _fit(ForwardModel.build(sed=sed), Data(photometry=(flux, err)), photometry=(flux, err))
 
     def test_data_plus_data_type(self, sed_and_mock):
         """``data_type`` would be DROPPED, not honored, if forwarded blindly.
@@ -176,7 +148,7 @@ class TestAmbiguousCombinationsAreLoud:
         """
         sed, flux, err = sed_and_mock
         with pytest.raises(TypeError, match="already declares its channels"):
-            _fit(sed, Data(photometry=(flux, err)), data_type="photometry")
+            _fit(ForwardModel.build(sed=sed), Data(photometry=(flux, err)), data_type="photometry")
 
 
 class TestValidateAgainstCoversBothChannels:

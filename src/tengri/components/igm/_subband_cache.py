@@ -71,12 +71,14 @@ _CACHE_VERSION = 5
 #: Version of the exact-fold ratio table (:class:`ExactFoldRequest`), separate
 #: from :data:`_CACHE_VERSION` because the two tables change for different
 #: reasons. Bump when :mod:`tengri.components.igm.exact_fold` changes what it stores.
-_EXACT_FOLD_CACHE_VERSION = 5
+_EXACT_FOLD_CACHE_VERSION = 6
 #: 1 -> 2: the entry stores (ratio, with-IGM nodes) stacked, not the ratio alone.
 #: 2 -> 3: the cached with-IGM stellar nodes are weighted by the exact young/old split.
 #: 3 -> 4: sub-band integrals are read off node weights, not as differences of one
 #: running total (#2769); faint-chunk ratios and nodes move by up to 2.5e-7 relative.
 #: 4 -> 5: the entry stores (ratio, nodes, folded integral, folded numerator) stacked (#3541).
+#: 5 -> 6: the entry stores (folded integral, folded numerator) only; the ratio and
+#: with-IGM nodes are not read from the table.
 
 #: File prefix of the exact-fold ratio tables; the node tables use the default.
 EXACT_FOLD_PREFIX = "igm_exact_fold"
@@ -169,10 +171,9 @@ def cache_dir() -> Path | None:
     the photometry z-table, so one pair of knobs governs both halves of the
     build-time precompute.
     """
-    if os.environ.get("TENGRI_DISABLE_PRECOMP_CACHE"):
-        return None
-    custom = os.environ.get("TENGRI_PRECOMP_CACHE_DIR")
-    return Path(custom) if custom else Path.home() / ".cache" / "tengri_precomp"
+    from tengri.utils.precomp_cache import cache_dir as _shared_cache_dir
+
+    return _shared_cache_dir()
 
 
 def cache_key(waves_rest, z_grid, igm_model, *, igm_patchy=False, use_dla=False) -> str:

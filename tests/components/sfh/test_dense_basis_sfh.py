@@ -442,9 +442,9 @@ class TestDenseBasisRegistry:
         fn, params, _pmap, _settings = resolve_sfh("dense_basis")
         assert fn is not None
         assert "sfh_db_log_total_mass" in params
-        assert "sfh_db_tx_frac_0" in params
-        assert "sfh_db_tx_frac_1" in params
-        assert "sfh_db_tx_frac_2" in params
+        assert "sfh_db_tx_z_0" in params
+        assert "sfh_db_tx_z_1" in params
+        assert "sfh_db_tx_z_2" in params
 
     def test_alias_db(self) -> None:
         _, params1, pmap1, _ = resolve_sfh("dense_basis")
@@ -455,7 +455,7 @@ class TestDenseBasisRegistry:
     def test_internal_param_map(self) -> None:
         _, _, pmap, _ = resolve_sfh("dense_basis")
         assert pmap["sfh_db_log_total_mass"] == ("log_total_mass", 1.0, 0.0)
-        assert pmap["sfh_db_tx_frac_0"] == ("tx_frac_0", 1.0, 0.0)
+        assert pmap["sfh_db_tx_z_0"] == ("tx_z_0", 1.0, 0.0)
 
     def test_composition_with_burst(self) -> None:
         """Auto-swaps to dense_basis_pure when burst is present."""

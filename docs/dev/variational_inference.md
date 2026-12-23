@@ -77,7 +77,7 @@ Fresh scouts every 5 iterations. Deterministic refinement in between. This gives
 
 ```python
 # Just works. Uses the optimal schedule internally.
-# vi (NIFTy geoVI); the Fitter.run default is mcmc_nuts_fast.
+# vi (NIFTy geoVI); the Fitter.run default is mcmc_nuts.
 result = fitter.run("vi", n_iterations=15)
 ```
 
@@ -140,9 +140,10 @@ The following method names are no longer in the registry. If you encounter them 
 
 ### Batch fitting
 
-`fitter.fit_batch(galaxies)` fits multiple galaxies. Default method is `vi`.
+`Catalog(fwd, table, flux_unit="cgs_fnu").fit(key=key)` fits multiple galaxies through the
+`CatalogFitter` engine, whose `run()` defaults to `mcmc_nuts`.
 
-**Removed names**: `fit_catalog` -> `fit_batch`.
+**Removed names**: `fit_catalog`, `Fitter.fit_batch` -> `Catalog(...).fit()`.
 
 ## The Five Sample Modes (for advanced users)
 
@@ -224,7 +225,7 @@ Readers encountering references to `"vi_native"` in older code should substitute
 | Stochastic SFH, 5 bands | ~137 | `vi` (15 iterations) | ~10-30s |
 | Stochastic SFH, spectrum | ~200 | `vi_linear` (20 iterations) | ~30-60s |
 | Hierarchical, 10 galaxies | ~1,400 | `vi_linear` (25 iterations) | ~10 min |
-| Catalog, 100+ galaxies | ~7/galaxy | `vi` via `fit_batch` | ~3-10s total (after compilation) |
+| Catalog, 100+ galaxies | ~7/galaxy | `vi` via `Catalog(...).fit()` | ~3-10s total (after compilation) |
 
 ## Mathematical Details
 

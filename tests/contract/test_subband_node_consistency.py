@@ -156,10 +156,12 @@ class _Recorder:
             return self._wrap("dust_law", resolve(name))
 
         self._mp.setattr(attenuation, "resolve_dust_law", resolve_spy)
+        # The live part of a patchy/DLA transmission is the parametric factor, evaluated at
+        # the published nodes every call (the mean part is folded at build time).
         self._mp.setattr(
             igm_component,
-            "igm_absorption_for_component",
-            self._wrap("igm_runtime_fold", igm_component.igm_absorption_for_component, 2),
+            "igm_parametric_factor",
+            self._wrap("igm_runtime_fold", igm_component.igm_parametric_factor, 0),
         )
 
     def patch_build(self):

@@ -350,6 +350,12 @@ class DerivedState:
     #: nebular emission but to dust heating. Added to ``log_L_absorbed`` by
     #: dust components (#2539). Published only when f_dust > 0.
     log_L_lyc_dust: jnp.ndarray | None = None
+    #: log10(dust mass / Msun) [dex]: published by dust-emission components
+    #: that carry a mass scale from their own source tables (astrodust here;
+    #: other engines join as they carry one). A dust backend without a defined
+    #: mass leaves this absent, and requesting the ``log_dust_mass`` property
+    #: raises ConfigError naming the models that have it.
+    log_dust_mass: jnp.ndarray | None = None
     #: log10(L_LyC / (erg/s)) [dex]: the RAW (pre-fesc, pre-fdust)
     #: Lyman-continuum luminosity of the whole stellar population (#2539 item
     #: 3). Published alongside ``lyc_fdust`` so a dust component can credit
@@ -380,6 +386,13 @@ class DerivedState:
     #: ``U_min [(1 - gamma) + gamma R]`` (CIGALE ``dust.umean``). Published by
     #: ``draine_li2007`` and ``draine_li2014``.
     dust_umean: jnp.ndarray | None = None
+    # Molecular (H2) rotational line emission
+    sed_molecular: jnp.ndarray | None = None
+    log_line_lums_molecular: jnp.ndarray | None = None
+    log_line_lums_molecular_attenuated: jnp.ndarray | None = None
+    log_warm_h2_mass: jnp.ndarray | None = None
+    h2_opr: jnp.ndarray | None = None
+    L_H2: jnp.ndarray | None = None
     # Dust attenuation per filter. A(λ_eff) and its
     # wavelength derivative A'(λ_eff) at each filter pivot, used
     # to apply Taylor-expansion attenuation in
@@ -1004,7 +1017,23 @@ class DerivedState:
 
 
 def _did_you_mean(target: str, options) -> str | None:
-    """Levenshtein-2 nearest match, or None if no close match."""
+    """Return a case-only match before falling back to a Levenshtein-2 hint.
+
+    A typo that differs only in case (e.g. ``L_IR`` vs ``L_ir``) should hint the
+    correctly-cased field even if another field is Levenshtein-2 close (e.g.
+    ``L_H2``).  We first look for an exact case-insensitive match among the
+    options; if multiple match we pick the first in sorted order.  If none match
+    we defer to the existing ``closest`` implementation which uses a Levenshtein
+    distance of up to two.
+    """
+    # Prefer case-only mismatches: find options that match target case-insensitively.
+    lower_target = target.lower()
+    case_matches = [opt for opt in options if isinstance(opt, str) and opt.lower() == lower_target]
+    if case_matches:
+        # Deterministic choice - sorted alphabetical order.
+        return sorted(case_matches)[0]
+
+    # Fallback to the original Levenshtein-2 nearest-match logic.
     from tengri.utils.strings import closest
 
     return closest(target, options, max_distance=2)

@@ -1,0 +1,2 @@
+Added
+- Offline dust-mass scale for the Draine & Li (2007) templates: `templates/_dl07_mass_scale.py` stores log10(P0 [erg/s per Msun of dust]) at U = 1 for the seven q_PAH nodes, computed from the original DL07spec tables (`scripts/compute_dl07_mass_scale.py` re-derives and verifies them) before any template normalization, with source URLs, SHA-256s, and the Draine & Li 2007 Table 3 M_dust/M_H values recorded in the docstring (#4003). No model behavior change: a later job wires the scale in.

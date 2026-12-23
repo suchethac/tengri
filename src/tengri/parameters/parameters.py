@@ -16,9 +16,9 @@ Default (dense_basis + GP field)::
     spec = Parameters(
         sfh_db_log_total_mass=Uniform(8, 12),
         sfh_db_log_sfr_inst=Uniform(-2, 3),
-        sfh_db_tx_frac_0=Uniform(0.05, 0.95),
-        sfh_db_tx_frac_1=Uniform(0.05, 0.95),
-        sfh_db_tx_frac_2=Uniform(0.05, 0.95),
+        sfh_db_tx_z_0=Uniform(0.0, 1.0),
+        sfh_db_tx_z_1=Uniform(0.0, 1.0),
+        sfh_db_tx_z_2=Uniform(0.0, 1.0),
         sfh_field_psd_sigma=Uniform(0.01, 1.0),
         sfh_field_psd_tau_myr=Uniform(10, 500),
         met_logzsol=Gaussian(-0.3, 0.2),
@@ -463,7 +463,7 @@ class Parameters:
     agn_p_skirtor              Fixed(1.0)        SKIRTOR radial density gradient
     agn_q_skirtor              Fixed(1.0)        SKIRTOR polar density gradient
     agn_oa_skirtor             Fixed(40)         SKIRTOR opening angle (degrees)
-    agn_cos_inc                Fixed(0.5)        Cosine of inclination (0=edge-on)
+    agn_inc_deg                Fixed(30.0)       Viewing angle [deg] (0=face-on, 90=edge-on)
     ========================== ================= =======================================
 
     **Radio** (``radio=True``):
@@ -736,10 +736,12 @@ class Parameters:
         self.shock = kwargs.pop("shock", False)
         # Composable MAPPINGS V shock config (#851). ``shock_norm`` selects the
         # relative (``"frac"``) vs absolute (``"lhalpha"``) Halpha
-        # normalization; ``shock_abundance`` / ``shock_component`` are the
-        # categorical MAPPINGS knobs. These are static structural settings
-        # (like ``radio_sfr_mode`` / ``xray_model``), not traced free params.
+        # normalization; ``shock_model`` / ``shock_abundance`` /
+        # ``shock_component`` are the categorical MAPPINGS knobs. These are static
+        # structural settings (like ``radio_sfr_mode`` / ``xray_model``), not traced
+        # free params.
         self.shock_norm = kwargs.pop("shock_norm", "frac")
+        self.shock_model = kwargs.pop("shock_model", "mappings")
         self.shock_abundance = kwargs.pop("shock_abundance", "solar")
         self.shock_component = kwargs.pop("shock_component", "combined")
 
@@ -751,16 +753,23 @@ class Parameters:
         self.agb_dust = kwargs.pop("agb_dust", False)
         self.agb_dust_model = kwargs.pop("agb_dust_model", "fsps_shell")
 
+        # Molecular (H2) component
+        self.molecular_h2 = kwargs.pop("molecular_h2", False)
+        self.h2_t_low = kwargs.pop("h2_t_low", 100.0)
+        self.h2_t_eq = kwargs.pop("h2_t_eq", 1000.0)
+        self.h2_t_high = kwargs.pop("h2_t_high", 2000.0)
+        self.h2_geometry = kwargs.pop("h2_geometry", "screen")
+        self.h2_rates = kwargs.pop("h2_rates", "wan2018")
+
         # ── Metallicity ───────────────────────────────────────────
         self._init_metallicity_config(kwargs)
 
         # ── Emission lines ────────────────────────────────────────
         self.eline_mode = kwargs.pop("eline_mode", "off")
-        if self.eline_mode not in ("off", "fixed", "marginalized", "fitted"):
-            raise ValueError(
-                f"eline_mode must be 'off', 'fixed', 'marginalized', or 'fitted', "
-                f"got '{self.eline_mode}'"
-            )
+        from tengri.observation.constants import ELINE_MODES
+
+        if self.eline_mode not in ELINE_MODES:
+            raise ValueError(f"eline_mode must be one of {ELINE_MODES}, got {self.eline_mode!r}")
         if kwargs.pop("eline_broad", False):
             from tengri.observation.constants import ELINE_BROAD_RETIRED
 
@@ -819,6 +828,7 @@ class Parameters:
             dust_law_neb=self.dust_law_neb,
             dust_parameterization=self.dust_parameterization,
             dust_emission=self.dust_emission,
+            molecular_h2=self.molecular_h2,
             agn_model=self.agn_model,
             radio=self.radio,
             xray=self.xray,
@@ -1068,6 +1078,8 @@ class Parameters:
 
     def _init_nebular_config(self, kwargs, *, defer_resource_paths=False):
         """Resolve nebular emission backend from kwargs."""
+        from tengri.components.nebular._models import refuse_withheld_nebular
+
         # R49: presence, not value, of any of the three neb-group kwargs
         # means the caller explicitly stated a nebular disposition -- via
         # ``SEDModel.build(neb={'type': ...})`` -> ``parse_groups``
@@ -1081,11 +1093,13 @@ class Parameters:
         # :class:`~tengri.components.nebular.baked_in.BakedInBackend`'s
         # advisory should fire (see ``SEDModel._init_nebular``'s ``else``
         # branch).
+        nebular_present = "nebular" in kwargs
         self._nebular_explicit = (
-            "nebular_ssp" in kwargs or "nebular" in kwargs or "nebular_cue" in kwargs
+            nebular_present or "nebular_ssp" in kwargs or "nebular_cue" in kwargs
         )
         nebular_ssp = kwargs.pop("nebular_ssp", False)
         nebular = kwargs.pop("nebular", False)
+        refuse_withheld_nebular(nebular)
         nebular_cue = kwargs.pop("nebular_cue", False)
         self.cloudy_grid_path = kwargs.pop("cloudy_grid_path", None)
         # Isochrone tag read off the build's SSP (#2426), threaded in by
@@ -1646,6 +1660,7 @@ class Parameters:
         # Opt-in CMB heating / contrast (da Cunha et al. 2013) of a tabulated
         # dust-emission model (#2766). Default False (off, bit-identical).
         self.dust_ir_cmb = bool(kwargs.pop("dust_ir_cmb", False))
+        self.dust_ir_md_over_mh = str(kwargs.pop("dust_ir_md_over_mh", "jones2017"))
 
         self.dust_emission = kwargs.pop("dust_emission", None)
         self.dl07_grid_path = kwargs.pop("dl07_grid_path", None)
@@ -2019,6 +2034,9 @@ class Parameters:
         # clipped onto the stored grid, so a prior past it warns here.
         if getattr(self, "dust_model", None) == "wg00":
             selected.append(("dust.attenuation", "wg00"))
+        # The shock library's velocity, density, B and metallicity axes are clipped too.
+        if getattr(self, "shock", False):
+            selected.append(("shock", self.shock_model))
         return selected
 
     def _provenance_label(
@@ -3319,6 +3337,14 @@ class Parameters:
         fixed_names = tuple(sorted(self.fixed_params))
         free_names = tuple(sorted(self.free_params))
         tail = (("fixed_names", fixed_names), ("free_names", free_names))
+        from tengri.components.dust.emission.templates.themis import MD_OVER_MH_MODELS
+
+        # The dust-to-H ratio changes only a THEMIS model; keyed only then (#4243).
+        if self.dust_emission in MD_OVER_MH_MODELS:
+            tail = (*tail, ("dust_ir_md_over_mh", self.dust_ir_md_over_mh))
+        # The molecular H2 settings change only a model that has the component (#4243).
+        if self.molecular_h2:
+            tail = (*tail, *((k, getattr(self, k)) for k in _H2_KEYED))
         return derive_key(self, _PARAMETERS_CACHE_KEY_POLICY, tail=tail)
 
     def __repr__(self) -> str:
@@ -3331,6 +3357,9 @@ class Parameters:
         lines.append(")")
         return "\n".join(lines)
 
+
+#: Molecular H2 settings, keyed into ``cache_key`` only when ``molecular_h2`` is on (#4243).
+_H2_KEYED = ("molecular_h2", "h2_t_low", "h2_t_eq", "h2_t_high", "h2_geometry", "h2_rates")
 
 _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     # Structural settings: which components are enabled
@@ -3394,6 +3423,10 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     "dust_lyc_in_energy_balance": content("dust LyC treatment determines parameters"),
     "dust_ir_diffuse_screen": content("opt-in diffuse-screen attenuation of IR emission (#2533)"),
     "dust_ir_cmb": content("opt-in CMB heating/contrast of tabulated IR emission (#2766)"),
+    "dust_ir_md_over_mh": exclude(
+        "keyed in cache_key's tail only when the dust emission reads it (THEMIS), so a spec "
+        "without THEMIS keeps its key and its model's compile signature (#4243)"
+    ),
     "dust_emission": content("dust emission model selection determines parameters"),
     "dust_law_bc": content("birth cloud dust law determines parameters"),
     "dust_law_diff": content("diffuse dust law determines parameters"),
@@ -3473,9 +3506,16 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     "radio_agn_loudness_ref": content("AGN loudness anchor changes the emitted radio SED"),
     "radio_sfr_mode": content("radio SFR mode determines parameters"),
     "shock": content("shock component flag determines parameters"),
+    "shock_model": content("shock grid library determines parameters"),
     "shock_abundance": content("shock abundance setting determines parameters"),
     "shock_component": content("shock component type determines parameters"),
     "shock_norm": content("shock normalization determines parameters"),
+    "molecular_h2": exclude("keyed in cache_key's tail only when molecular_h2 is on (#4243)"),
+    "h2_t_low": exclude("keyed in cache_key's tail only when molecular_h2 is on (#4243)"),
+    "h2_t_eq": exclude("keyed in cache_key's tail only when molecular_h2 is on (#4243)"),
+    "h2_t_high": exclude("keyed in cache_key's tail only when molecular_h2 is on (#4243)"),
+    "h2_geometry": exclude("keyed in cache_key's tail only when molecular_h2 is on (#4243)"),
+    "h2_rates": exclude("keyed in cache_key's tail only when molecular_h2 is on (#4243)"),
     "xray": content("X-ray component flag determines parameters"),
     "xray_model": content("X-ray model determines parameters"),
     "xray_alpha_ox_mode": content("which alpha_ox declaration the corona reads"),

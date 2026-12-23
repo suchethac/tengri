@@ -98,22 +98,59 @@ if not _os.environ.get("TENGRI_VERBOSE_JAX"):
     _os.environ.setdefault("ABSL_LOG_LEVEL", "ERROR")
 
 # Host-device fan-out for CPU chain parallelism (jax.pmap over MCMC chains --
-# see chain_parallel="pmap" on run_nuts / _parallel_chains in
+# see chain_parallel on run_nuts / _parallel_chains in
 # inference/backends/mcmc/_shared.py). JAX only exposes multiple CPU
 # "devices" via the XLA flag --xla_force_host_platform_device_count, and that
 # flag must be set BEFORE the first `import jax` below: device count is fixed
 # at backend initialization and cannot be changed afterwards.
 # TENGRI_HOST_DEVICES=<n> is the documented shortcut so a user need not know
 # the XLA_FLAGS spelling; it is a no-op when XLA_FLAGS already requests a host
-# device count of its own (an explicit XLA_FLAGS wins).
+# device count of its own (an explicit XLA_FLAGS wins), and TENGRI_HOST_DEVICES=1
+# opts out entirely. With no request at all, tengri asks for min(4, cores)
+# devices, so chain_parallel="auto" resolves to pmap on a multi-core CPU (the
+# NUTS A/B of 2026-12-19 is in run_nuts). The default is marked: tengri also sets
+# TENGRI_HOST_DEVICES_DEFAULT=<n> next to the flag it appends. A child process
+# inherits both, and an explicit TENGRI_HOST_DEVICES in the child replaces the
+# inherited default flag (matched by that marker) instead of deferring to it; a
+# user-written XLA_FLAGS host count carries no marker and still wins. An explicit
+# request that cannot take effect raises in _check_host_devices_honored(); the
+# default request never raises, and when the backend is already up it is dropped
+# with one log line.
 _host_devices = _os.environ.get("TENGRI_HOST_DEVICES")
-if _host_devices and "xla_force_host_platform_device_count" not in _os.environ.get(
-    "XLA_FLAGS", ""
-):
+_xla_host_count = "--xla_force_host_platform_device_count"
+_marked_default = _os.environ.get("TENGRI_HOST_DEVICES_DEFAULT")
+if _host_devices and _marked_default:
+    # Drop only the flag tengri's own default put in XLA_FLAGS (in an ancestor).
+    _kept = [
+        t
+        for t in _os.environ.get("XLA_FLAGS", "").split()
+        if t != f"{_xla_host_count}={_marked_default}"
+    ]
+    _os.environ["XLA_FLAGS"] = " ".join(_kept)
+    _os.environ.pop("TENGRI_HOST_DEVICES_DEFAULT", None)
+if _host_devices and _xla_host_count not in _os.environ.get("XLA_FLAGS", ""):
     _os.environ["XLA_FLAGS"] = (
-        f"{_os.environ.get('XLA_FLAGS', '')} "
-        f"--xla_force_host_platform_device_count={int(_host_devices)}"
+        f"{_os.environ.get('XLA_FLAGS', '')} {_xla_host_count}={int(_host_devices)}"
     ).strip()
+elif _host_devices != "1" and _xla_host_count not in _os.environ.get("XLA_FLAGS", ""):
+    # Default request: min(4, cores) host CPU devices (see comment above).
+    from jax._src import xla_bridge as _xb_init
+
+    if getattr(_xb_init, "backends_are_initialized", lambda: False)():
+        import logging as _logging
+
+        _logging.getLogger(__name__).info(
+            "tengri: JAX's backend was already initialized before tengri was imported, so "
+            "the default host-device request (min(4, cores) CPU devices) was not made; "
+            "multi-chain sampling falls back to sequential chains. Import tengri before "
+            "blackjax or any JAX operation to enable it."
+        )
+    else:
+        _n_default = min(4, _os.cpu_count() or 1)
+        _os.environ["XLA_FLAGS"] = (
+            f"{_os.environ.get('XLA_FLAGS', '')} {_xla_host_count}={_n_default}"
+        ).strip()
+        _os.environ["TENGRI_HOST_DEVICES_DEFAULT"] = str(_n_default)
 del _host_devices
 
 # Enable float64 by DEFAULT: required for cosmological distance calculations
@@ -267,15 +304,40 @@ def gc() -> None:
 
 from tengri.utils.jax_cache import (
     cache_size_bytes,
-    clear_cache,
+    clear_cache as _jax_clear_cache,
     enable_persistent_cache,
     is_cache_enabled,
 )
+from tengri.utils.precomp_cache import clear_precomp_cache, enable_precomp_cache
 
 try:
     enable_persistent_cache()
 except Exception as _cache_err:  # never break import
     _logging.getLogger(__name__).warning("Failed to enable persistent JAX cache: %s", _cache_err)
+
+try:
+    enable_precomp_cache()
+except (OSError, ValueError) as _precomp_err:  # an unwritable dir or a bad cap: warn
+    _logging.getLogger(__name__).warning("Failed to trim precompute cache: %s", _precomp_err)
+
+
+def clear_cache() -> int:
+    """Remove all entries from both persistent caches.
+
+    The JAX compiled-kernel cache (``~/.cache/tengri_jax_cache``) and the
+    precompute cache (``~/.cache/tengri_precomp``). The directories themselves
+    are preserved (the caches stay enabled). Use after ``pip install -U jax``
+    to evict stale-key artifacts, or periodically for general housekeeping.
+
+    Returns
+    -------
+    int
+        Total bytes reclaimed across both caches.
+    """
+    freed = _jax_clear_cache()
+    freed += clear_precomp_cache()
+    return freed
+
 
 # Test/dev escape hatch: disable JIT globally so each test pays trace-only cost
 # instead of full compile cost. Useful when running large pytest suites where
@@ -413,6 +475,7 @@ from tengri.config.exceptions import (
     TengriError,
     TengriIOError,
 )
+from tengri.data import list_remote_ssps
 from tengri.facade import Galaxy, doctor
 from tengri.observation.spectral_indices import (
     STANDARD_COMPOSITE_INDICES,
@@ -499,7 +562,6 @@ from tengri.observation.filters import (
 )
 from tengri.observation.noise import (
     PoissonNoiseLikelihood,
-    StudentTLikelihood,
     compute_effective_noise,
     compute_std_inv,
     exp_squared_kernel,
@@ -674,7 +736,7 @@ from tengri.registry import (
 # The advertised top-level surface (api_migration_v0.x.md Phase 6, 2026-05).
 #
 # This list is the *recommended* import paths. Everything in it is
-# either a user-facing class/facade (Galaxy, SEDModel, Fitter, ...) or
+# either a user-facing class/facade (SEDModel, Fitter, ...) or
 # a subpackage namespace (tengri.sfh, tengri.dust, tengri.cosmology, ...).
 # Implementation details (noise kernels, branding strings, individual
 # citation helpers, single-purpose loaders) are no longer advertised
@@ -682,7 +744,7 @@ from tengri.registry import (
 # docs/dev/api_migration_v0.x.md for the full story.
 # Top-level surface, sorted alphabetically (ruff RUF022).
 # Buckets:
-#   Core classes:    Galaxy, Parameters, SEDModel
+#   Core classes:    Parameters, SEDModel
 #   Physics modules: agn, dust, igm, nebular, radio, sfh, sps, stellar, xray
 #   Layer modules:   citations, config, cosmology, filters, inference, io,
 #                    observation, pipeline, plot, preprocessing, presets,
@@ -695,8 +757,9 @@ from tengri.registry import (
 # Cache / JIT machinery (gc, lean, persistent, clear_shared_caches,
 # cache_size_bytes, enable_persistent_cache, is_cache_enabled) is
 # intentionally NOT advertised. The one entry point at the top level is
-# ``tengri.clear_cache()``; the rest live in ``tengri.utils.jax_cache``
-# and ``tengri.inference.jit_engine`` for callers who need them.
+# ``tengri.clear_cache()``; the rest live in ``tengri.utils.jax_cache``,
+# ``tengri.utils.precomp_cache`` and ``tengri.inference.jit_engine`` for
+# callers who need them.
 # RUF022 (alphabetical __all__) is disabled on purpose: the list is grouped into
 # the tiers documented in the module docstring, and sorting it would destroy the
 # map. tests/contract/test_public_api_tiers.py enforces that the tiers partition
@@ -729,7 +792,6 @@ __all__ = [  # noqa: RUF022
     # Inference
     # Results
     # High-level facade
-    "Galaxy",
     "doctor",
     # Core utilities
     "load_ssp",
@@ -775,6 +837,7 @@ __all__ = [  # noqa: RUF022
     "download_ssp",
     "list_available_ssps",
     "list_known_ssps",
+    "list_remote_ssps",
     "load_ssp_data",
     "data_path",
     # Components & physics
@@ -990,6 +1053,7 @@ _CURATED_DIR = (
     "download_ssp",
     "list_known_ssps",
     "list_available_ssps",
+    "list_remote_ssps",
     "SSPData",
     "Parameters",
     "parse_groups",
@@ -1104,7 +1168,12 @@ _LAZY_PLOTTING = frozenset(
 )
 
 
+_REMOVED_STUDENT_T_NAMES = frozenset({"StudentTLikelihood"})
+
+
 def __getattr__(name: str) -> object:
+    if name in _REMOVED_STUDENT_T_NAMES:
+        raise AttributeError(f"{name!r} was removed. Use NoiseModel(student_t_dof=nu) instead.")
     if name == "plot":
         import tengri.plot as _plot
 
@@ -1175,3 +1244,34 @@ def _reassert_x64_preference() -> None:
 # through to the real jax.config.update, then restore the flag (#1880, #1840).
 _remove_x64_guard()
 _reassert_x64_preference()
+
+
+def _check_host_devices_honored() -> None:
+    """Raise when ``TENGRI_HOST_DEVICES`` was requested but the backend was already up.
+
+    The device count is fixed when JAX initializes its backend. A JAX operation, or
+    ``import blackjax``, before ``import tengri`` starts the backend before the
+    ``--xla_force_host_platform_device_count`` flag set above can take effect, and the
+    request would otherwise be dropped silently: multi-chain sampling then runs every
+    chain on one device. Nothing is checked when no host devices were requested, and the
+    check never initializes the backend itself.
+    """
+    requested = _os.environ.get("TENGRI_HOST_DEVICES")
+    if not requested:
+        return
+    from jax._src import xla_bridge as _xb
+
+    if not getattr(_xb, "backends_are_initialized", lambda: False)():
+        return  # the flag set at the top of this module takes effect at backend start
+    n_cpu = len(jax.devices("cpu"))
+    if n_cpu < int(requested):
+        raise TengriError(
+            f"TENGRI_HOST_DEVICES={requested} was requested, but JAX's backend was already "
+            f"initialized with {n_cpu} CPU device(s) when tengri was imported, so the request "
+            "cannot take effect. Import tengri before blackjax or any JAX operation, or set "
+            f"XLA_FLAGS=--xla_force_host_platform_device_count={int(requested)} in the "
+            "environment before Python starts."
+        )
+
+
+_check_host_devices_honored()

@@ -33,6 +33,7 @@ from tengri.components.dust.laws._registry import DUST_LAWS, resolve_dust_law
 from tengri.config.exceptions import ParameterError
 from tengri.protocols.component import ForwardState
 from tengri.utils.physics_constants import C_AA, LYMAN_LIMIT_AA
+from tests._law_required import unit_at_v_kwargs
 
 pytestmark = pytest.mark.regression_bug
 
@@ -279,6 +280,7 @@ def test_every_registered_law_normalizes_at_v_band(law_name):
         for name, p in sig.parameters.items()
         if name != "wavelength" and p.default is not inspect.Parameter.empty
     }
+    kwargs.update(unit_at_v_kwargs(law_name))
     k = fn(jnp.array([5500.0]), **kwargs)
     np.testing.assert_allclose(float(k[0]), 1.0, atol=1e-6)
 

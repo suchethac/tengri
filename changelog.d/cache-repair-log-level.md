@@ -1,0 +1,2 @@
+Changed
+- **The orphaned-cache-entry repair reported at import now logs at INFO with a factual message (#1661).** Orphaned `-atime` markers arise routinely from concurrent puts and evictions on shared caches, so the old `WARNING` ("cache writes were failing until now") fired on most imports on such machines and reached stderr in every notebook, while the claim was usually false there. The repair itself is unchanged; only the level and wording moved.

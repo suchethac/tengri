@@ -120,6 +120,11 @@ ALLOWLIST: dict[str, str] = {
         "traced targets -> matched in JAX like concrete ones; a target with no match is "
         "-inf (zero flux) instead of the host-side ValueError (#3997)"
     ),
+    "forward/prediction.py::_refuse_line_overflow": (
+        "traced luminosities -> no refusal, since the check needs concrete values; a float32 "
+        "overflow comes back as inf, never as a finite wrong number (#4262, pinned by "
+        "test_jit_over_get_returns_inf_instead_of_raising)"
+    ),
     "forward/properties.py::pdr_lines_in": (
         "traced wavelengths -> no names, so no PDRLineWarning; the build-time call on the "
         "Observation's concrete lines covers fits (#3995)"
@@ -276,10 +281,6 @@ ALLOWLIST: dict[str, str] = {
     "components/agn/fritz.py::_refuse_off_grid": (
         "GAP: traced value skips the off-grid check; the builder's declared bounds refuse "
         "traced values at build (documented)"
-    ),
-    "observation/noise.py::apply_zp_floor": (
-        "GAP: a traced floor skips the sign/validity check, so a negative traced floor is not "
-        "refused; it is applied by the same arithmetic (hypot of noise and floor*|flux|)"
     ),
     "parameters/groups.py::_warn_free_redshift_onset_ceiling": (
         "GAP (warning only): Fixed redshift skips the onset-ceiling warning, including a catalog "

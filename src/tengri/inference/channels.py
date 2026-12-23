@@ -41,7 +41,8 @@ from tengri.inference.likelihoods.terms import (
     eline_flat_marginal_term,
     eline_model_marginal_term,
     fitted_line_model,
-    floor_value,
+    resolve_floor,
+    scored_floor_and_noise,
     student_t_term,
 )
 from tengri.observation.noise import student_t_log_density, student_t_log_norm
@@ -231,6 +232,12 @@ class NoiseSpec:
         Student-t degrees of freedom; ``None`` with ``student_t`` is the floored Gaussian.
     f_cal_param : str or None, optional
         Parameter holding the fractional calibration floor.
+    f_cal_array : array or None, optional
+        Fixed per-band calibration floor [dimensionless], shape ``(n_bands,)`` over the
+        photometric bands. It takes the place of the parameter; it is never fitted.
+    floor_scale : {"model", "observed"}, optional
+        Flux the floor multiplies: the model (default) or the observed flux on detected
+        bands (see :func:`~tengri.inference.likelihoods.terms.scored_floor_and_noise`).
     covariance : {"diagonal", "dense", "banded"}, optional
         Pixel covariance of the spectrum. Dense reads ``spec_cov_inv``, banded reads
         ``spec_chol_data`` with ``chol_offsets``.
@@ -251,6 +258,8 @@ class NoiseSpec:
     student_t: bool = False
     dof: float | None = None
     f_cal_param: str | None = None
+    f_cal_array: Any = None
+    floor_scale: str = "model"
     covariance: str = "diagonal"
     chol_offsets: tuple | None = None
     calibration: CalibrationSpec | None = None
@@ -272,9 +281,6 @@ class Channel:
         ``data`` entries the channel needs; it is scored only when all are present.
     loglik : callable
         ``loglik(preds, data, noise)``, a scalar for one galaxy.
-    gaussian_linear : bool
-        Whether the term is linear-Gaussian in the predictions, so a linear-Gaussian
-        engine can score it in closed form.
     optional_keys : tuple of str, optional
         ``data`` entries it reads when present.
     applies : callable, optional
@@ -292,7 +298,6 @@ class Channel:
     name: str
     keys: tuple
     loglik: Callable
-    gaussian_linear: bool
     optional_keys: tuple = ()
     applies: Callable = lambda data, noise: True
     supersedes: tuple = ()
@@ -310,7 +315,7 @@ def _part(arr, block, noise):
 def _floor(preds, noise):
     """The calibration floor a marginal whitens with, or ``None`` when there is none."""
     if noise.student_t:
-        return floor_value(preds.params, noise.f_cal_param)
+        return resolve_floor(preds.params, noise.f_cal_param, per_band=noise.f_cal_array)
     return None
 
 
@@ -432,9 +437,9 @@ def _photometry_loglik(preds, data, noise):
         design = _design_rows(preds, noise, "phot")
         pred = fitted_line_model(pred, design, _fitted_amplitudes(preds, noise))
     if noise.student_t:
-        return _student_t_with_presence(
-            pred, obs, err, floor_value(preds.params, noise.f_cal_param), noise.dof, present
-        )
+        f_cal = resolve_floor(preds.params, noise.f_cal_param, per_band=noise.f_cal_array)
+        err, f_cal = scored_floor_and_noise(obs, err, f_cal, noise.floor_scale, detected=present)
+        return _student_t_with_presence(pred, obs, err, f_cal, noise.dof, present)
     return diag_gaussian_log_prob(pred, obs, err)
 
 
@@ -470,9 +475,9 @@ def _censoring_loglik(preds, data, noise):
         obs = jnp.where(present, obs, 0.0)
         err = jnp.where(present, err, 1.0)
         mask = jnp.where(present, mask, 0)
-    return censored_term(
-        pred, obs, err, mask, floor_value(preds.params, noise.f_cal_param), noise.dof
-    )
+    f_cal = resolve_floor(preds.params, noise.f_cal_param, per_band=noise.f_cal_array)
+    err, f_cal = scored_floor_and_noise(obs, err, f_cal, noise.floor_scale, detected=mask == 0)
+    return censored_term(pred, obs, err, mask, f_cal, noise.dof)
 
 
 def _censoring_norm(data, noise):
@@ -541,13 +546,13 @@ def _spectrum_loglik(preds, data, noise):
             cov_inv=None if banded else data["spec_cov_inv"],
             chol_data=data["spec_chol_data"] if banded else None,
             chol_offsets=noise.chol_offsets if banded else None,
-            f_cal=floor_value(preds.params, noise.f_cal_param),
+            f_cal=resolve_floor(preds.params, noise.f_cal_param, per_band=noise.f_cal_array),
             dof=noise.dof,
         )
     if noise.student_t:
-        return student_t_term(
-            model, obs, err, floor_value(preds.params, noise.f_cal_param), noise.dof
-        )
+        f_cal = resolve_floor(preds.params, noise.f_cal_param, per_band=noise.f_cal_array)
+        err, f_cal = scored_floor_and_noise(obs, err, f_cal, noise.floor_scale)
+        return student_t_term(model, obs, err, f_cal, noise.dof)
     if noise.covariance == "diagonal":
         return diag_gaussian_log_prob(model, obs, err)
     if noise.covariance == "banded":
@@ -810,7 +815,6 @@ CHANNELS: tuple = (
         "photometry",
         _BASE,
         _photometry_loglik,
-        True,
         optional_keys=("presence",),
         applies=_photometry_applies,
         log_norm=_photometry_norm,
@@ -819,7 +823,6 @@ CHANNELS: tuple = (
         "censoring",
         (*_BASE, "data_mask"),
         _censoring_loglik,
-        False,
         optional_keys=("presence",),
         applies=_censoring_applies,
         supersedes=("photometry",),
@@ -829,7 +832,6 @@ CHANNELS: tuple = (
         "spectrum",
         _BASE,
         _spectrum_loglik,
-        True,
         optional_keys=("spec_cov_inv", "spec_chol_data", "spec_cov_chol_data"),
         applies=_spectrum_applies,
         log_norm=_spectrum_norm,
@@ -838,7 +840,6 @@ CHANNELS: tuple = (
         "calibration",
         _BASE,
         _calibration_loglik,
-        True,
         optional_keys=("spec_chol_data", "spec_cov_chol_data"),
         applies=_calibration_applies,
         marginal=True,
@@ -847,7 +848,6 @@ CHANNELS: tuple = (
         "lines",
         _BASE,
         _lines_loglik,
-        True,
         optional_keys=("spec_chol_data", "spec_cov_chol_data"),
         applies=_lines_applies,
         marginal=True,
@@ -856,7 +856,6 @@ CHANNELS: tuple = (
         "calibration_lines",
         _BASE,
         _calibration_lines_loglik,
-        True,
         optional_keys=("spec_chol_data", "spec_cov_chol_data"),
         applies=_calibration_lines_applies,
         marginal=True,
@@ -865,7 +864,6 @@ CHANNELS: tuple = (
         "line_fluxes",
         ("line_flux_obs", "line_flux_err", "line_flux_waves"),
         _line_gaussian_loglik,
-        True,
         applies=_line_gaussian_applies,
         log_norm=_line_gaussian_norm,
     ),
@@ -873,7 +871,6 @@ CHANNELS: tuple = (
         "line_censor",
         ("line_flux_obs", "line_flux_err", "line_flux_waves"),
         _line_censor_loglik,
-        False,
         optional_keys=("line_flux_limit_mask", "line_flux_model_sigma_frac"),
         applies=_line_censor_applies,
         supersedes=("line_fluxes",),
@@ -883,14 +880,12 @@ CHANNELS: tuple = (
         "line_ratios",
         ("line_ratio_obs", "line_ratio_err"),
         _ratios_loglik,
-        True,
         log_norm=_ratios_norm,
     ),
     Channel(
         "spectral_indices",
         ("index_obs", "index_err"),
         _indices_loglik,
-        True,
         log_norm=_indices_norm,
     ),
 )

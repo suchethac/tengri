@@ -56,6 +56,8 @@ __all__ = [
     "fitted_line_model",
     "floor_value",
     "floored_noise",
+    "resolve_floor",
+    "scored_floor_and_noise",
     "student_t_term",
 ]
 
@@ -74,6 +76,33 @@ def floor_value(params, name, default=0.0):
     if name is None or params is None:
         return default
     return params.get(name, default)
+
+
+def resolve_floor(params, name, default=0.0, per_band=None):
+    """The fractional calibration floor [dimensionless] a term scores with.
+
+    A per-band array (``per_band``, fixed on the noise model) wins; otherwise the named
+    parameter, else ``default``. An array is never a parameter, so it cannot be fitted.
+    """
+    if per_band is not None:
+        return per_band
+    return floor_value(params, name, default)
+
+
+def scored_floor_and_noise(obs, err, f_cal, floor_scale, detected=None):
+    """The ``(err, f_cal)`` a Student-t or floored-Gaussian energy is evaluated with.
+
+    ``floor_scale='model'`` returns both unchanged: the energy floors by the model. With
+    ``'observed'`` the floor is folded into the uncertainty by the observed flux,
+    ``sigma_eff^2 = sigma^2 + (f_cal |obs|)^2``, on the ``detected`` entries only (all when
+    ``None``), and the energy then receives a zero floor. Censored entries keep ``err``.
+    """
+    if floor_scale == "model":
+        return err, f_cal
+    floored = jnp.hypot(err, f_cal * jnp.abs(obs))
+    if detected is not None:
+        floored = jnp.where(detected, floored, err)
+    return floored, 0.0
 
 
 def student_t_term(predicted, obs, err, f_cal, dof):
