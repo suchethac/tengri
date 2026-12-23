@@ -2323,13 +2323,16 @@ jobs:
       #
       # Run under python -X faulthandler so seg faults print stack traces instead
       # of silent kills at interpreter teardown (the 139 exit code from slow leg 2).
+      #
+      # Outside the inference legs each file has its own process: one process can keep every
+      # file's memory, and a killed runner's log named no test (#3132).
       - run: |
           if [ -n "${{ matrix.of }}" ]; then
             python -X faulthandler -m pytest $(python tools/ci_split_paths.py --root tests/inference --part ${{ matrix.part }} --of ${{ matrix.of }} --join --durations tools/ci_inference_durations.json) -v --ignore=tests/crossval -m 'not crossval and not population_fit and not vi and not weekly' -n 0 --timeout=600 --timeout-method=signal --durations=30
           elif [ -n "${{ matrix.paths }}" ]; then
-            python -X faulthandler -m pytest ${{ matrix.paths }} -q -m 'slow and not population_fit and not vi and not weekly' -n 0 ${{ matrix.ignore }}
+            python tools/ci_pytest_per_file.py ${{ matrix.paths }} -m 'slow and not population_fit and not vi and not weekly' ${{ matrix.ignore }}
           else
-            python -X faulthandler -m pytest tests/${{ matrix.suite }} -q --ignore=tests/crossval -m 'not crossval and not population_fit and not vi and not weekly' -n 0 --durations=30
+            python tools/ci_pytest_per_file.py tests/${{ matrix.suite }} --ignore=tests/crossval -m 'not crossval and not population_fit and not vi and not weekly'
           fi
         timeout-minutes: ${{ matrix.timeout }}
       # The slow contract tests are NOT run here. They run in the
