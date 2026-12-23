@@ -76,7 +76,7 @@ from tengri.builders.agn import atten, blr, disc, feii, nlr, torus
 from tengri.components.agn.unified import monolithic_agn_model_names
 from tengri.parameters.groups import _AGN_PARTITION
 from tengri.parameters.registry import recipe_parameters
-from tengri.parameters.sentinels import FREE, WILDCARD_ALIAS, WILDCARD_ALIAS_OTHER
+from tengri.parameters.sentinels import FREE, WILDCARD_ALIAS
 
 _AXIS_MODULES = {
     "disc": disc,
@@ -141,8 +141,7 @@ def composable(**kwargs: Any) -> dict:
             f"agn.composable() got unexpected keyword arguments: {unknown}. "
             f"Valid sub-blocks: {list(_AXIS_MODULES)}. "
             f"Valid shared params: {_SHARED_SHORT_PARAMS}. "
-            f"(Pass ``all_params=FREE`` or ``all_params=Fixed(DEFAULT)`` -- or the "
-            f"synonym ``other_params=`` -- to set the policy.)"
+            f"(Pass ``all_params=FREE`` or ``all_params=Fixed(DEFAULT)`` to set the policy.)"
         )
     out: dict[str, Any] = {"type": "composable"}
     # Sub-block dicts are structural selectors, not per-parameter overrides
@@ -156,11 +155,8 @@ def composable(**kwargs: Any) -> dict:
         if short in kwargs and kwargs[short] is not UNSET
     }
     out.update(param_entries)
-    # Wildcard LAST: 'all_params' when it is the only parameter directive
-    # (sub-blocks don't count), 'other_params' when shared per-param
-    # overrides precede it.
-    wildcard_key = WILDCARD_ALIAS if not param_entries else WILDCARD_ALIAS_OTHER
-    out[wildcard_key] = wildcard
+    # Wildcard LAST. Always spelled 'all_params'.
+    out[WILDCARD_ALIAS] = wildcard
     return out
 
 
@@ -168,9 +164,6 @@ def composable(**kwargs: Any) -> dict:
 _sig_params = [
     inspect.Parameter(
         "all_params", inspect.Parameter.KEYWORD_ONLY, default=_DEFAULT_WILDCARD, annotation=Any
-    ),
-    inspect.Parameter(
-        "other_params", inspect.Parameter.KEYWORD_ONLY, default=UNSET, annotation=Any
     ),
 ]
 for axis in _AXIS_MODULES:

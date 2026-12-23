@@ -20,7 +20,7 @@ from collections.abc import Callable
 from typing import Any
 
 from tengri.parameters.priors import Fixed, _is_default_fixed
-from tengri.parameters.sentinels import DEFAULT, FREE, WILDCARD_ALIAS, WILDCARD_ALIAS_OTHER
+from tengri.parameters.sentinels import DEFAULT, FREE, WILDCARD_ALIAS
 
 # Sentinel marking a parameter that was not specified at call time. We
 # can't use ``None`` because ``None`` is a legitimate dict value users
@@ -35,7 +35,7 @@ _DEFAULT_WILDCARD = Fixed(DEFAULT)
 
 
 def _validate_wildcard(label: str, wildcard: Any) -> None:
-    """Validate a builder factory's ``all_params=`` / ``other_params=`` value.
+    """Validate a builder factory's ``all_params=`` value.
 
     Accepts ``FREE`` or an unresolved ``Fixed(DEFAULT)`` token (the
     per-parameter "pin at the registry default" spelling, also legal in
@@ -43,9 +43,8 @@ def _validate_wildcard(label: str, wildcard: Any) -> None:
     ``Fixed(v)`` and a bare ``DEFAULT`` sentinel -- the latter gets its own
     message pointing at ``Fixed(DEFAULT)``.
 
-    Shared by every ``tengri.builders.*`` factory (``_factory.py``'s
-    ``make_factory``, and the SFH/AGN/dust modules' own inline factories) so
-    the four near-identical copies of this check stay in exact sync.
+    Shared by every ``tengri.builders.*`` factory so the copies of this
+    check stay in exact sync.
 
     Parameters
     ----------
@@ -53,7 +52,7 @@ def _validate_wildcard(label: str, wildcard: Any) -> None:
         The factory call site as it should read in the error, e.g.
         ``"sfh.dpl"`` or ``"agn.composable"``.
     wildcard : object
-        The value popped from ``all_params=`` / ``other_params=``.
+        The value popped from ``all_params=``.
 
     Raises
     ------
@@ -128,8 +127,7 @@ def make_factory(
             raise TypeError(
                 f"{variant}() got unexpected keyword arguments: {unknown}. "
                 f"Valid: {valid_kwargs}. "
-                f"(Pass ``all_params=FREE`` or ``all_params=Fixed(DEFAULT)`` -- or the "
-                f"synonym ``other_params=`` -- to set the policy.)"
+                f"(Pass ``all_params=FREE`` or ``all_params=Fixed(DEFAULT)`` to set the policy.)"
             )
 
         # Auto-enable flag when a flag-conditional param was given.
@@ -142,19 +140,15 @@ def make_factory(
             if value:
                 out[flag] = True
         # Per-parameter entries before the wildcard: bool flags and the
-        # 'type' selector above are structural, not parameter overrides, so
-        # they don't count toward the all_params/other_params choice below.
+        # 'type' selector above are structural, not parameter overrides.
         param_entries: dict[str, Any] = {
             short: kwargs[short]
             for short in short_params
             if short in kwargs and kwargs[short] is not UNSET
         }
         out.update(param_entries)
-        # Wildcard LAST: 'all_params' when it is the only parameter
-        # directive, 'other_params' when explicit per-param entries precede
-        # it.
-        wildcard_key = WILDCARD_ALIAS if not param_entries else WILDCARD_ALIAS_OTHER
-        out[wildcard_key] = wildcard
+        # Wildcard LAST. Always spelled 'all_params'.
+        out[WILDCARD_ALIAS] = wildcard
         return out
 
     sig_params = [
@@ -162,12 +156,6 @@ def make_factory(
             "all_params",
             inspect.Parameter.KEYWORD_ONLY,
             default=_DEFAULT_WILDCARD,
-            annotation=Any,
-        ),
-        inspect.Parameter(
-            "other_params",
-            inspect.Parameter.KEYWORD_ONLY,
-            default=UNSET,
             annotation=Any,
         ),
     ]
@@ -208,12 +196,6 @@ def make_factory(
         "makes them fit; ``Fixed(DEFAULT)`` (default) pins them to their registry "
         "center. Matches the ``'all_params'`` key in the dict grammar."
     )
-    lines.append("other_params : sentinel, optional")
-    lines.append(
-        "    Exact synonym of ``all_params``; give only one. Reads best written "
-        'last, after explicit per-parameter overrides, as "the others". Matches '
-        "the ``'other_params'`` key in the dict grammar."
-    )
     for flag in bool_flags:
         lines.append(f"{flag} : bool, optional")
         lines.append(
@@ -239,21 +221,14 @@ def make_factory(
 
 
 def _pop_wildcard(variant: str, kwargs: dict[str, Any]) -> Any:
-    """Pop the wildcard kwarg, supporting ``all_params=`` and its exact synonym
-    ``other_params=``.
+    """Pop the wildcard kwarg from ``all_params=``.
 
-    The canonical builder name for the wildcard policy is ``all_params=``,
-    mirroring the dict grammar's ``'all_params'`` key; ``other_params=`` is an
-    exact synonym, mirroring the grammar's ``'other_params'`` key (see
-    ``tengri.parameters.sentinels.WILDCARD_ALIAS_OTHER``). Only one of the two
-    may be given. The retired aliases ``defaults=`` and ``_=`` raise
-    ``TypeError`` naming ``all_params=`` as the required spelling.
+    The retired aliases ``defaults=`` and ``_=`` raise ``TypeError`` naming
+    ``all_params=`` as the required spelling.
 
-    Raises ``TypeError`` if ``defaults=`` or ``_=`` are passed. Raises
-    ``ValueError`` if both ``all_params=`` and ``other_params=`` are passed.
+    Raises ``TypeError`` if ``defaults=`` or ``_=`` are passed.
     """
     has_canonical = "all_params" in kwargs
-    has_other = "other_params" in kwargs
     has_deprecated = "defaults" in kwargs
     has_legacy = "_" in kwargs
 
@@ -268,20 +243,10 @@ def _pop_wildcard(variant: str, kwargs: dict[str, Any]) -> Any:
             "The `_=` alias has been retired; the wildcard parameter is "
             "`all_params=`. Write all_params=FREE instead of _=FREE."
         )
-    # The two spellings set the same policy; giving both is a contradiction,
-    # not a redundancy to silently resolve.
-    if has_canonical and has_other:
-        raise ValueError(
-            "`all_params=` and `other_params=` are synonyms for the same wildcard "
-            "parameter; give only one. Write all_params=FREE or other_params=FREE, "
-            "not both."
-        )
 
-    # Pop the canonical form (or its synonym) or return default
+    # Pop the canonical form or return default
     if has_canonical:
         return kwargs.pop("all_params")
-    if has_other:
-        return kwargs.pop("other_params")
     return _DEFAULT_WILDCARD
 
 

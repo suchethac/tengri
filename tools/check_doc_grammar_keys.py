@@ -10,14 +10,11 @@ Ensures that:
    domain, not per type.
 2. Every user-facing structural key appears somewhere in the documentation.
 
-The internal '*' wildcard is refused as user input; the grammar accepts two
-exact user-facing spellings, 'all_params' and 'other_params'. Code-side key
-sets already carry both spellings (see tengri.parameters.groups
-._GROUP_STRUCTURAL_KEYS, which unions 'other_params' in wherever 'all_params'
-is listed), so this guard's '*' -> 'all_params' translation only normalizes
-the retired internal spelling if it ever appears literally; a doc bullet
-naming both 'all_params' and 'other_params' is matched key-for-key against
-that unioned set with no special-casing required.
+The internal '*' wildcard is refused as user input; the grammar accepts the
+user-facing spelling 'all_params'. Code-side key sets already carry that
+spelling (see tengri.parameters.groups._GROUP_STRUCTURAL_KEYS), so this
+guard's '*' -> 'all_params' translation only normalizes the retired internal
+spelling if it ever appears literally.
 
 Exit codes:
 - 0: All structural keys documented and accounted for.
@@ -60,9 +57,8 @@ def _read_doc_keys_from_file(doc_path: pathlib.Path) -> dict[str, set[str]]:
     dict[str, set[str]]
         Mapping of domain name to set of documented keys (with any literal
         '*' replaced by 'all_params' to match user-facing spelling;
-        'all_params' and 'other_params' are both extracted verbatim, since
-        the bullet regex matches every backtick-quoted key on the line
-        regardless of how many spellings it names).
+        'all_params' is extracted verbatim, since the bullet regex matches
+        every backtick-quoted key on the line.
     """
     content = doc_path.read_text(encoding="utf-8")
 
@@ -127,10 +123,7 @@ def _read_doc_keys_from_file(doc_path: pathlib.Path) -> dict[str, set[str]]:
             keys.update(key_matches)
 
             # The wildcard bullet documents its exact synonym in the
-            # description rather than before the em-dash, e.g.:
-            #   - `'all_params'` — Wildcard: ... Exact synonym:
-            #     `'other_params'` (reads best written last, ...). Not
-            #     `'*'` (retired).
+            # description rather than before the em-dash (retired).
             # That callout sits in the same after-dash region as the
             # `'type'` bullet's throwaway value strings, so it is matched by
             # its distinctive "Exact synonym:" label rather than by
@@ -143,9 +136,6 @@ def _read_doc_keys_from_file(doc_path: pathlib.Path) -> dict[str, set[str]]:
             keys.update(synonym_matches)
 
         # Translate a literal '*' to 'all_params' for user-facing comparison.
-        # 'other_params' needs no translation: it is extracted verbatim above
-        # when the doc bullet names it directly (e.g. "'all_params' /
-        # 'other_params'") or via the "Exact synonym:" callout.
         keys = {("all_params" if k == "*" else k) for k in keys}
         domain_keys[domain] = keys
 
@@ -158,16 +148,13 @@ def _get_code_keys() -> dict[str, set[str]]:
     Reads tengri.parameters.groups._GROUP_STRUCTURAL_KEYS and returns
     a mapping of domain to keys. The internal '*' is kept as-is in the code
     mapping (since we'll translate it to 'all_params' in the comparison).
-    'other_params' is already present as a literal member of each domain's
-    key set wherever 'all_params' is -- _GROUP_STRUCTURAL_KEYS unions it in
-    at import time -- so it needs no translation here either.
 
     Returns
     -------
     dict[str, set[str]]
-        Mapping of domain name to set of structural keys (with '*' and, where
-        applicable, 'other_params' included). For ``neb``, this is the base
-        set unioned with every entry of ``_NEB_TYPE_SPECIFIC_KEYS`` (#2220
+        Mapping of domain name to set of structural keys (with '*' included).
+        For ``neb``, this is the base set unioned with every entry of
+        ``_NEB_TYPE_SPECIFIC_KEYS`` (#2220
         follow-up): keys like ``grid`` are legal only for specific neb types
         (``cloudy``, ``cb19``, ``mappings``, ``mappings_agn``) and so are
         deliberately absent from the base ``_GROUP_STRUCTURAL_KEYS["neb"]``
@@ -211,10 +198,7 @@ def _check_consistency(
             issues.append(KeyMismatch(domain, "missing_from_docs"))
             continue
 
-        # Translate '*' to 'all_params' for comparison. 'other_params' is
-        # already a literal member of `keys` wherever 'all_params' is
-        # (unioned in by _GROUP_STRUCTURAL_KEYS), so it passes through
-        # unchanged and is compared like any other structural key.
+        # Translate '*' to 'all_params' for comparison.
         code_keys_translated = {("all_params" if k == "*" else k) for k in keys}
         doc_keys_for_domain = doc_keys[domain]
 

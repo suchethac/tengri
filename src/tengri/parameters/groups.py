@@ -165,7 +165,6 @@ from tengri.parameters.sentinels import (
     DEFAULT,
     FREE,
     WILDCARD_ALIAS,
-    WILDCARD_ALIAS_OTHER,
     WILDCARD_KEY,
     _Sentinel,
 )
@@ -1085,10 +1084,9 @@ _SEDMODEL_PASSTHROUGH = {
 def _normalize_wildcard_keys(group: object) -> object:
     """Rewrite the user-facing wildcard key spelling to internal ``'*'``.
 
-    ``all_params`` (:data:`WILDCARD_ALIAS`) and its exact synonym
-    ``other_params`` (:data:`WILDCARD_ALIAS_OTHER`) are the two spellings the
-    grammar accepts; ``'*'`` is an internal detail and is refused on input.
-    This normalizer rewrites whichever spelling the user wrote to the internal
+    ``all_params`` (:data:`WILDCARD_ALIAS`) is the one spelling the grammar
+    accepts; ``'*'`` is an internal detail and is refused on input.
+    This normalizer rewrites the spelling the user wrote to the internal
     one once at the parser boundary, so every downstream site keeps operating
     on the single ``'*'`` invariant without that invariant ever being
     something a user has to know. Anything printing a normalized dict back to
@@ -1105,17 +1103,13 @@ def _normalize_wildcard_keys(group: object) -> object:
     Returns
     -------
     object
-        A new dict with ``all_params`` / ``other_params`` keys rewritten to
-        ``'*'`` (the input is never mutated), or the original value if it is
-        not a dict.
+        A new dict with ``all_params`` keys rewritten to ``'*'`` (the input is
+        never mutated), or the original value if it is not a dict.
 
     Raises
     ------
     ValueError
-        If a dict carries ``'*'`` at all -- the key is retired, whether or not
-        ``all_params`` / ``other_params`` is present beside it. Also raised if
-        a dict carries BOTH ``all_params`` and ``other_params`` -- they are
-        synonyms for the same wildcard, so only one may be given.
+        If a dict carries ``'*'`` at all -- the key is retired.
 
     Notes
     -----
@@ -1130,20 +1124,12 @@ def _normalize_wildcard_keys(group: object) -> object:
     if WILDCARD_KEY in group:
         raise ValueError(
             f"The wildcard key {WILDCARD_KEY!r} has been retired; the wildcard "
-            f"is spelled {WILDCARD_ALIAS!r} (or its synonym {WILDCARD_ALIAS_OTHER!r}). "
+            f"is spelled {WILDCARD_ALIAS!r}. "
             f"Write {{{WILDCARD_ALIAS!r}: FREE}} instead of {{{WILDCARD_KEY!r}: FREE}}."
-        )
-    # The two spellings set the same policy; giving both is a contradiction
-    # in the making (which one wins?), not a redundancy to silently resolve.
-    if WILDCARD_ALIAS in group and WILDCARD_ALIAS_OTHER in group:
-        raise ValueError(
-            f"{WILDCARD_ALIAS!r} and {WILDCARD_ALIAS_OTHER!r} are synonyms for the same "
-            f"wildcard; give only one. Write {{{WILDCARD_ALIAS!r}: FREE}} or "
-            f"{{{WILDCARD_ALIAS_OTHER!r}: FREE}}, not both."
         )
     normalized: dict[object, object] = {}
     for key, value in group.items():
-        canonical_key = WILDCARD_KEY if key in (WILDCARD_ALIAS, WILDCARD_ALIAS_OTHER) else key
+        canonical_key = WILDCARD_KEY if key == WILDCARD_ALIAS else key
         normalized[canonical_key] = _normalize_wildcard_keys(value)
     return normalized
 
@@ -2870,7 +2856,7 @@ def _seed_zero_declaration_wildcards(
     kwargs : dict
         :func:`parse_groups` kwargs after Pass-0 wildcard-key normalization
         AND after :func:`_validate_user_keys` has run, so every
-        ``all_params``/``other_params`` spelling is already the internal
+        ``all_params`` spelling is already the internal
         ``'*'`` (:data:`tengri.parameters.sentinels.WILDCARD_KEY`) and every
         surviving dict-valued kwarg key names a recognized group or sub-block.
 
@@ -3021,7 +3007,7 @@ def _check_wildcard_freed_something(
         if not entries:
             reason = _empty_scope_reason(group, structural_params)
             raise ParameterError(
-                f"'all_params'/'other_params': FREE in group {group!r} "
+                f"'all_params': FREE in group {group!r} "
                 f"covers no parameters -- this group declares none to free "
                 f"under the selected configuration." + (f" {reason}" if reason else "") + "\n"
                 f"FREE resolves each parameter's registry default; with "
@@ -3080,8 +3066,8 @@ def _warn_silently_fixed_parameters(
         Maps parameter names to their group (group name or "_toplevel", "_structural").
     kwargs : dict
         The parse_groups kwargs after Pass 0 normalization: the user-facing
-        ``'all_params'`` / ``'other_params'`` wildcard spellings have already
-        been rewritten to the internal ``'*'`` key by
+        ``'all_params'`` wildcard spelling has already been rewritten to the internal
+        ``'*'`` key by
         :func:`_normalize_wildcard_keys` by the time this runs.
 
     Notes
@@ -4651,8 +4637,7 @@ def _translate_age_binned(dust_atten_dict: dict, result: dict) -> None:
 
     Resolution order per key (mirrors ``_resolve_value``'s contract): (1) an
     explicit per-screen override in ``dust_atten_dict`` (either spelling,
-    ``tau_0`` or ``dust_tau_0``); (2) the ``all_params``/``other_params``/``*``
-    wildcard (exact synonyms); (3) the registry default from
+    ``tau_0`` or ``dust_tau_0``); (2) the ``all_params`` wildcard; (3) the registry default from
     :meth:`~tengri.components.dust.age_binned.AgeBinnedDustComponent.declared_parameters`,
     which needs no entry here.
 
@@ -4701,12 +4686,9 @@ def _translate_age_binned(dust_atten_dict: dict, result: dict) -> None:
     ).declared_parameters()
     declared_by_name = {d.name: d for d in declared}
 
-    wildcard_keys_given = [k for k in ("all_params", "other_params", "*") if k in dust_atten_dict]
+    wildcard_keys_given = [k for k in ("all_params", "*") if k in dust_atten_dict]
     if len(wildcard_keys_given) > 1:
-        raise ValueError(
-            "dust_attenuation: give only one of 'all_params'/'other_params'/'*' "
-            "(they are exact synonyms)."
-        )
+        raise ValueError("dust_attenuation: give only one wildcard ('all_params').")
     wildcard = dust_atten_dict[wildcard_keys_given[0]] if wildcard_keys_given else None
 
     # (law, suffix) per parameter family: every screen, then the own nebular screen.
@@ -4762,7 +4744,7 @@ def _translate_age_binned(dust_atten_dict: dict, result: dict) -> None:
                     result[full_name] = Fixed(_default_fixed_value(full_name, decl.prior))
                 else:
                     raise ValueError(
-                        f"dust_attenuation 'all_params'/'other_params'/'*' must be "
+                        f"dust_attenuation 'all_params' must be "
                         f"FREE or Fixed(DEFAULT), got {wildcard!r}."
                     )
             # else: nothing given at all -> the registry default (decl.prior)
@@ -6802,12 +6784,10 @@ _AGN_SUBBLOCK_KEYS = frozenset({"disc", "torus", "nlr", "blr", "feii", "atten", 
 #: Keys nested in a sub-block (e.g. ``dust.emission``) appear separately.
 # Do NOT remove entries from _GROUP_STRUCTURAL_KEYS. The '*' key (WILDCARD_KEY)
 # is required for post-normalization acceptance; validation runs after
-# _normalize_wildcard_keys converts user-facing 'all_params' / 'other_params' to
+# _normalize_wildcard_keys converts user-facing 'all_params' to
 # '*', and the acceptance set must contain '*' for the converted dict to pass
 # validation. The 'all_params' key is required as user-facing vocabulary for
-# typo suggestions and displayed key lists in error messages; 'other_params'
-# (added below, not in the literal table) serves the same two purposes for its
-# exact synonym. Removing any of the three breaks a different consumer.
+# typo suggestions and displayed key lists in error messages.
 #
 # Exception: for 'neb', this base set is NOT the full displayed/suggested set
 # (#2220 I2). 'grid' is deliberately absent here -- it is legal only for the
@@ -6955,20 +6935,6 @@ _GROUP_STRUCTURAL_KEYS: dict[str, frozenset[str]] = {
     # Deprecated: agn.lines is expanded to (agn.nlr, agn.blr) via expand_lines_alias
     "agn.lines": frozenset({"type", "*", "all_params"}),
     "foreground": frozenset({"ebmv_mw", "law", "rv"}),
-}
-
-# other_params (WILDCARD_ALIAS_OTHER) is an exact synonym of all_params
-# (WILDCARD_ALIAS) -- see sentinels.py. Every group above that lists
-# 'all_params' must also list 'other_params', for the same two reasons the
-# comment above gives for 'all_params' itself (typo-suggestion pools and
-# displayed-key lists in error messages); validation runs post-normalization,
-# so this union does not change what keys are actually *accepted* -- both
-# spellings are already rewritten to '*' by then. A one-line union keeps the
-# literal table above single-spelling and readable rather than doubling every
-# entry.
-_GROUP_STRUCTURAL_KEYS = {
-    group: (keys | {WILDCARD_ALIAS_OTHER} if WILDCARD_ALIAS in keys else keys)
-    for group, keys in _GROUP_STRUCTURAL_KEYS.items()
 }
 
 #: Structural keys legal on top of a group's base ``_GROUP_STRUCTURAL_KEYS``
@@ -7637,7 +7603,7 @@ def _reject_foreign_variant_keys(
         f"another {group!r} variant. This {selection} accepts: {accepts} "
         f"(either spelling, short or fully prefixed). "
         f"Drop the {noun}, select a variant that reads {pronoun}, or use the "
-        f"'all_params' / 'other_params' wildcard to set the policy for every parameter "
+        f"'all_params' wildcard to set the policy for every parameter "
         f"this variant does read." + _laws_reading_hint(group, foreign)
     )
 
@@ -8775,17 +8741,16 @@ def _check_dict_keys(
         if group == "foreground" and key == WILDCARD_KEY:
             raise ParameterError(
                 "group 'foreground' declares no parameters; the "
-                "'all_params'/'other_params' wildcard has nothing to govern here"
+                "'all_params' wildcard has nothing to govern here"
             )
 
         # Special case: user wrote 'defaults' instead of 'all_params'
         if key == "defaults":
             raise ValueError(
-                f"Unknown key 'defaults' in group {group!r}. Did you mean 'all_params' "
-                f"(or its exact synonym 'other_params')? "
-                f"The nested-dict grammar uses ``'all_params': FREE`` / ``Fixed(DEFAULT)`` (or "
-                f"``'other_params'``) to set the wildcard policy (matching the builder "
-                f"factories' ``all_params=`` / ``other_params=`` parameter)."
+                f"Unknown key 'defaults' in group {group!r}. Did you mean 'all_params'? "
+                f"The nested-dict grammar uses ``'all_params': FREE`` / ``Fixed(DEFAULT)`` "
+                f"to set the wildcard policy (matching the builder "
+                f"factories' ``all_params=`` parameter)."
             )
 
         # Suggestion pool: same group's allowed keys + every short name
@@ -10012,15 +9977,15 @@ def _resolve_value(
             # literal value cannot apply across different parameters -- give
             # each parameter its own entry instead.
             raise ValueError(
-                f"The 'all_params' wildcard (or its synonym 'other_params') must be "
-                f"FREE or Fixed(DEFAULT), got {wildcard!r}. A concrete Fixed(v) "
-                f"cannot be the wildcard because one literal value cannot apply "
-                f"across different parameters; give each parameter its own entry, "
+                f"The 'all_params' wildcard must be FREE or Fixed(DEFAULT), "
+                f"got {wildcard!r}. A concrete Fixed(v) cannot be the wildcard "
+                f"because one literal value cannot apply across different "
+                f"parameters; give each parameter its own entry, "
                 f"e.g. {{'{short_name}': {wildcard!r}, ...}}."
             )
         else:
             # Bad wildcard value: only FREE or Fixed(DEFAULT) are accepted in
-            # the wildcard slot ('all_params', or its synonym 'other_params').
+            # the wildcard slot ('all_params').
             raise ValueError(
                 f"The 'all_params' wildcard must be FREE or Fixed(DEFAULT) "
                 f"(the sentinels/distribution exported from tengri), got {wildcard!r}. "
@@ -10306,12 +10271,7 @@ def parameters_to_groups(spec: Parameters) -> dict:
     explicit overrides listed separately.
 
     **Wildcard emission convention**: per-parameter entries are emitted
-    first, then the wildcard LAST. The wildcard is spelled 'all_params' when
-    it is the group's only parameter directive (nothing survived collapsing
-    as an explicit override), and 'other_params' when explicit per-param
-    entries coexist beside it -- reading as "the others" after the named
-    overrides. Both spellings are exact synonyms on input; this only governs
-    which spelling and position the emitter produces.
+    first, then the wildcard LAST. The wildcard is always spelled 'all_params'.
 
     **Flat-built fallback**: If spec was built via flat-kwarg Parameters(...),
     all parameters are listed explicitly (no wildcard).
@@ -10505,16 +10465,10 @@ def parameters_to_groups(spec: Parameters) -> dict:
             short_name = _extract_short_name(full_name, {})
             group_output[short_name] = distribution
 
-        # Emit the wildcard LAST, after any per-param entries. Spelled
-        # ``all_params`` when it is the group's only parameter directive
-        # (no explicit overrides survived collapsing), ``other_params`` when
-        # explicit per-param entries coexist beside it -- reading as "the
-        # others" after the named overrides. The two keys are exact synonyms
-        # on input (:data:`WILDCARD_ALIAS` / :data:`WILDCARD_ALIAS_OTHER`);
-        # this only decides which spelling and position the emitter uses.
+        # Emit the wildcard LAST, after any per-param entries.
+        # Always spelled ``all_params``.
         if wildcard_intent is not None:
-            wildcard_key = WILDCARD_ALIAS if not explicit_params else WILDCARD_ALIAS_OTHER
-            group_output[wildcard_key] = wildcard_intent
+            group_output[WILDCARD_ALIAS] = wildcard_intent
 
     # Also add groups that have no params but have a configured type (e.g., neb='none')
     for group_name in sorted(_TOP_LEVEL_TYPED_GROUPS):

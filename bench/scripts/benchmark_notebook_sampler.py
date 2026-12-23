@@ -758,7 +758,6 @@ NOTEBOOKS = {
                 "neb.type",
                 "sfh.age_frac",
                 "sfh.all_params",
-                "sfh.all_params",
                 "sfh.type",
                 "ssp.file",
                 "ssp.nebular",

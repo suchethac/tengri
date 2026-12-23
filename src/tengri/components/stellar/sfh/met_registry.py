@@ -189,12 +189,12 @@ _register(
                 # gives metallicity an explicit, non-wildcard disposition: the
                 # six that pass an explicit ``met={'logzsol': FREE, ...}``
                 # block name only ``logzsol``, and an unlisted sibling in a
-                # per-param dict with no ``all_params``/``other_params`` key
+                # per-param dict with no ``all_params`` key
                 # stays at its registry ``Fixed`` default regardless of
                 # free_prior; the other four route metallicity through the
                 # ``sfh`` group's own wildcard (no explicit ``met=`` block),
                 # which every one of them already pins at
-                # ``other_params: Fixed(DEFAULT)``. This supersedes an earlier
+                # ``all_params: Fixed(DEFAULT)``. This supersedes an earlier
                 # count of "6 of 10" recorded before ``met`` became its own
                 # top-level group (parallel to ``sfh``) -- that number no
                 # longer reproduces against the current grammar.

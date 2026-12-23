@@ -2468,12 +2468,8 @@ class Parameters:
         separately.
 
         **Wildcard emission convention**: per-parameter entries are emitted
-        first, then the wildcard LAST. It is spelled ``'all_params'`` when it
-        is the group's only parameter directive, and ``'other_params'`` when
-        explicit per-param entries coexist beside it -- reading as "the
-        others" after the named overrides. Both spellings are exact synonyms
-        on input; this only governs which spelling and position ``to_groups``
-        produces.
+        first, then the wildcard LAST. The wildcard is always spelled
+        ``'all_params'``.
 
         **Flat-built fallback**: If this Parameters was built via flat-kwarg
         ``Parameters(...)``, all parameters are listed explicitly (no wildcard).

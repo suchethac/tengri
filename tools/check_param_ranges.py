@@ -74,7 +74,7 @@ registry** to resolve them, avoiding hand-curated type-name lists that drift.
 
 **Registry-based resolution**: inside a dict the tool has identified as an
 ``agn=`` block, for each key whose value is a prior Call: skip structural keys
-(type, *, all_params, other_params, sub-block names), then resolve the key
+(type, *, all_params, sub-block names), then resolve the key
 as ``agn_<key>`` against the registry and check the prior for overlap
 against its declared support. New AGN block types are covered without
 updating the tool.
@@ -355,13 +355,11 @@ def _agn_prior_sites(tree: ast.AST):
     # Structural keys that are never parameters, regardless of context. '*'
     # is the retired internal spelling (parse_groups refuses it as user
     # input, but illustrative doc examples may still show it literally);
-    # 'all_params' / 'other_params' are the two accepted user-facing
-    # wildcard spellings, kept symmetric here.
+    # 'all_params' is the accepted user-facing wildcard spelling.
     _STRUCTURAL_KEYS = {
         "type",
         "*",
         "all_params",
-        "other_params",
         "norm",  # Grammar structural keys
         "disc",
         "torus",
@@ -499,7 +497,6 @@ def _dust_prior_sites(tree: ast.AST):
         "law_diff",
         "law_neb",
         "all_params",
-        "other_params",
     }
 
     def _try_resolve_dust_param(short_name: str) -> str | None:
