@@ -28,6 +28,7 @@ from tengri import (
     Observation,
     Photometry,
     SEDModel,
+    Uniform,
     builders,
     load_ssp_data,
 )
@@ -43,15 +44,38 @@ _SSP = (
 )
 #: Age of the universe at the model redshift (``Fixed(0.1)``) [Gyr].
 _AGE_AT_Z = float(age_at_z(0.1))
-_MET_HISTORIES = (
-    "ramp",
-    "chem_evol",
-    "two_step",
-    "psb_two_step",
-    "bins",
-    "bins_continuity",
-    "massmap_lin",
-)
+#: The ``met`` types of :func:`tengri.list_metallicity_modes`.
+_MET_CASES = {
+    "delta": {"type": "delta", "all_params": FREE},
+    # A declared scatter spreads each age over the metallicity axis (lognormal).
+    "delta+scatter": {
+        "type": "delta",
+        "logzsol": Uniform(-1.0, 0.2),
+        "logzsol_scatter": Uniform(0.05, 0.4),
+    },
+    # The met group refuses every ``chem_*`` parameter (#4379), so this runs at their defaults.
+    "chem_evol": {"type": "chem_evol"},
+    "table": {"type": "table"},
+    **{
+        name: {"type": name, "all_params": FREE}
+        for name in (
+            "ramp",
+            "two_step",
+            "psb_two_step",
+            "bins",
+            "bins_continuity",
+            "massmap_lin",
+            "massmap_box",
+        )
+    },
+}
+#: A tabulated star formation and metallicity history, both rising to the present.
+_COSMIC_GYR = jnp.linspace(0.1, _AGE_AT_Z, 60)
+_TABLE_HISTORY = {
+    "sfh_t_gyr": _COSMIC_GYR,
+    "sfh_sfr": 1.0 + _COSMIC_GYR,
+    "met_history": jnp.linspace(-1.2, 0.1, 60),
+}
 
 
 #: A star-forming field truth (moderate burstiness, modest dust).
@@ -67,7 +91,7 @@ _TRUTH = {
 }
 
 
-def _build(sfh_type, met):
+def _build(sfh, met):
     """Three-line, three-band model with the line LUT attached, and its line definitions."""
     lfd = LineFluxData.from_dict({nm: (1e-16, 1e-17) for nm in ("Halpha", "Hbeta", "OIII_5007")})
     model = SEDModel.build(
@@ -77,7 +101,7 @@ def _build(sfh_type, met):
             line_fluxes=lfd,
             noise=NoiseModel(),
         ),
-        sfh={"type": sfh_type, "all_params": FREE},
+        sfh=sfh,
         met=met,
         dust_attenuation=builders.dust.two_component(all_params=FREE, law="calzetti"),
         neb=builders.neb.ssp(),
@@ -98,7 +122,7 @@ def _draw(model, seed):
 @pytest.mark.skipif(not _SSP.exists(), reason="wNE SSP grid not available")
 def test_field_fast_line_matches_exact():
     # met_logzsol is Fixed: measure_line_fluxes fills it in and refuses an explicit key (#2296).
-    model, ld = _build(["dpl", "field"], {"logzsol": Fixed(-0.3)})
+    model, ld = _build({"type": ["dpl", "field"], "all_params": FREE}, {"logzsol": Fixed(-0.3)})
     p = _draw(model, 3)
 
     fast = np.asarray(model.measure_line_fluxes(p, ld, approx=True))
@@ -109,15 +133,17 @@ def test_field_fast_line_matches_exact():
 
 
 @pytest.mark.skipif(not _SSP.exists(), reason="wNE SSP grid not available")
-@pytest.mark.parametrize("met_type", _MET_HISTORIES)
-@pytest.mark.parametrize("sfh_type", ["dpl", ["dpl", "field"]], ids=["dpl", "dpl+field"])
-def test_fast_line_matches_exact_for_every_metallicity_history(sfh_type, met_type):
+@pytest.mark.parametrize("case", _MET_CASES)
+@pytest.mark.parametrize("field", [False, True], ids=["smooth", "field"])
+def test_fast_line_matches_exact_for_every_metallicity_history(field, case):
     """Per-age metallicity reaches the fast path through the same joint weights (#1205)."""
-    met = {"type": met_type}
-    if met_type != "chem_evol":  # its one parameter has no prior to free
-        met["all_params"] = FREE
-    model, ld = _build(sfh_type, met)
-    p = _draw(model, 1)
+    # A tabulated Z(t) is read at the nodes of a tabulated SFH, so it needs one.
+    mean = "table" if case == "table" else "dpl"
+    sfh = {"type": [mean, "field"] if field else mean}
+    if field or mean == "dpl":  # a bare table declares no parameters to free
+        sfh["all_params"] = FREE
+    model, ld = _build(sfh, _MET_CASES[case])
+    p = {**_draw(model, 1), **(_TABLE_HISTORY if case == "table" else {})}
 
     def lines(q, approx):
         return model.measure_line_fluxes(q, ld, approx=approx)
