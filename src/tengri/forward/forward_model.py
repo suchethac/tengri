@@ -834,19 +834,27 @@ class ForwardModel(_ModelRuntime):
         # without this the LUT never helps ``predict_observables`` (the fit path
         # already routes through ``predict_photometry`` and was unaffected).
         # Tightly guarded: multi-population, spatial, spectroscopy/joint,
-        # hierarchical (PopulationSEDModel), and exact (non-LUT) models all fall
-        # through to the unchanged orchestration.
+        # and exact (non-LUT) models all fall through to the unchanged orchestration.
         if len(self.populations) == 1 and self.populations[0].spatial is None:
             only = self.populations[0].sed
             obs = self.observation
+            inner = getattr(only, "sed", only)
             if (
                 obs is not None
                 and getattr(obs, "can_do_photometry", False)
                 and not getattr(obs, "can_do_spectroscopy", False)
-                and not hasattr(only, "sed")  # plain SEDModel, not a PopulationSEDModel
-                and hasattr(only, "predict_observables_jit")
-                and bool(getattr(only, "_approx", {}).get("wave_precomp"))
+                and hasattr(inner, "predict_observables_jit")
+                and bool(getattr(inner, "_approx", {}).get("wave_precomp"))
             ):
+                if inner is not only:  # PopulationSEDModel: one LUT read per galaxy
+                    return only._map_galaxies(
+                        lambda one: dict(
+                            inner.predict_observables_jit(
+                                one, ssp_data=ssp_data, template_data=template_data
+                            )._asdict()
+                        ),
+                        self._params_for_population(params, self.populations[0]),
+                    )
                 return dict(
                     only.predict_observables_jit(
                         params, ssp_data=ssp_data, template_data=template_data
@@ -1008,10 +1016,10 @@ class ForwardModel(_ModelRuntime):
         """Return a copy of this forward model with a different ``approx`` policy.
 
         Clones the wrapped SED via :meth:`SEDModel.with_approx` and re-wraps it,
-        preserving the observation. Only the common single-population, SED-only
-        forward is cloned; multi-population, spatial, and hierarchical
-        (PopulationSEDModel) forwards are returned unchanged, as is any request
-        that resolves to a no-op.
+        preserving the observation. For a hierarchical forward the template SED
+        inside the :class:`PopulationSEDModel` is cloned. Multi-population and
+        spatial forwards are returned unchanged, as is any request that resolves
+        to a no-op.
 
         Parameters
         ----------
@@ -1028,13 +1036,16 @@ class ForwardModel(_ModelRuntime):
         """
         if len(self.populations) != 1 or self.populations[0].spatial is not None:
             return self
-        sub = self.populations[0].sed
+        import dataclasses
+
+        (pop,) = self.populations
+        sub = pop.sed
         inner = getattr(sub, "sed", sub)
-        if inner is not sub:
-            # PopulationSEDModel-wrapped (hierarchical), leave unchanged.
-            return self
         if not hasattr(inner, "with_approx"):
             return self
+        if inner is not sub:
+            new_pop = self._population_rebuilt(pop, "with_approx", approx)
+            return self if new_pop is pop else dataclasses.replace(self, populations=(new_pop,))
         new_inner = inner.with_approx(approx)
         if new_inner is inner:
             return self
