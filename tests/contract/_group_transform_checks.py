@@ -8,7 +8,7 @@ test_group_transforms.py.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
@@ -91,7 +91,7 @@ def assert_exact_pushforward(
         stat = _ks_statistic(np.asarray(physical[name]), cdfs[name])
         assert stat < limit, f"{name}: KS statistic {stat:.6f} not < {limit:.6f}"
 
-    if transform.log_det is None and jacobian_const is not None:
+    if jacobian_const is not None:
         points = jax.random.uniform(jax.random.PRNGKey(1), (50, len(transform.latent_names)))
 
         def map_(vec):
@@ -107,25 +107,3 @@ def assert_exact_pushforward(
             rtol=1e-8,
             atol=0.0,
         )
-
-
-def assert_log_det_matches_numeric(
-    transform: GroupTransform,
-    ctx: TransformContext,
-    latent_points: list[Mapping[str, float]],
-    rtol: float = 1e-6,
-) -> None:
-    """transform.log_det equals log|det jacfwd(latents -> physical)| at each point."""
-    for point in latent_points:
-        latents = {k: jnp.asarray(v, dtype=jnp.float64) for k, v in point.items()}
-
-        def map_(vec):
-            values = transform.forward(
-                {name: vec[i] for i, name in enumerate(transform.latent_names)}, ctx
-            )
-            return jnp.stack([values[name] for name in transform.physical_names])
-
-        vec = jnp.stack([latents[name] for name in transform.latent_names])
-        numeric = jnp.log(jnp.abs(jnp.linalg.det(jax.jacfwd(map_)(vec))))
-        declared = transform.log_det(latents, ctx)
-        np.testing.assert_allclose(np.asarray(declared), np.asarray(numeric), rtol=rtol, atol=0.0)

@@ -7,10 +7,10 @@ values (the SFR kwargs, the publish sites, ``predict`` with user-given values, i
 posterior) goes through :func:`apply_group_transforms` and :func:`invert_group_transforms`
 instead of carrying a private map.
 
-The prior is stated on the latents. A transform whose latents have the physical prior exactly
-(a Rosenblatt map onto Uniform(0, 1) latents) declares ``log_det=None`` and needs no Jacobian;
-a transform whose prior is defined on the physical names supplies ``log_det``, the
-log |d physical / d latent| that :func:`total_log_det` adds to the log prior.
+The prior is stated on the latents, and every transform must push it forward to the physical
+prior exactly (a Rosenblatt map onto Uniform(0, 1) latents), so no Jacobian enters the posterior.
+A transform whose prior is defined on the physical names would need a log-determinant in the
+prior term; nothing wires that term yet, so a transform that declares ``log_det`` is refused.
 
 Every function here is one ``jnp`` path with no dtype branches, so float32 and float64 share it.
 """
@@ -26,6 +26,7 @@ from tengri.config.exceptions import ConfigError
 __all__ = [
     "GroupTransform",
     "TransformContext",
+    "active_physical_names",
     "all_latent_names",
     "apply_group_transforms",
     "invert_group_transforms",
@@ -34,7 +35,6 @@ __all__ = [
     "physical_params",
     "publish_physical",
     "register_group_transform",
-    "total_log_det",
     "transforms_for_family",
 ]
 
@@ -71,10 +71,13 @@ class GroupTransform:
         to its value.
     inverse : callable
         ``inverse(physical, ctx) -> {latent_name: value}``, the exact inverse of ``forward``.
-    log_det : callable or None
-        ``log_det(latents, ctx)``, the log absolute Jacobian determinant of ``forward``
-        [dimensionless]. ``None`` declares that the latent prior pushes forward to the physical
-        prior exactly, so no Jacobian enters the posterior.
+    log_det : None
+        Must be ``None``: the latent prior pushes forward to the physical prior exactly, so no
+        Jacobian enters the posterior. A log-determinant is not wired into the prior term, so
+        declaring one raises ``NotImplementedError`` rather than sampling the wrong prior.
+    physical_bounds : tuple of (float, float), optional
+        ``(lo, hi)`` of each physical name in ``physical_names`` order, the declared prior
+        support. :func:`latents_from_physical` refuses a value outside it.
     """
 
     name: str
@@ -83,7 +86,16 @@ class GroupTransform:
     physical_names: tuple[str, ...]
     forward: Callable[[Mapping, TransformContext], dict]
     inverse: Callable[[Mapping, TransformContext], dict]
-    log_det: Callable[[Mapping, TransformContext], Any] | None = None
+    log_det: None = None
+    physical_bounds: tuple[tuple[float, float], ...] | None = None
+
+    def __post_init__(self):
+        if self.log_det is not None:
+            raise NotImplementedError(
+                f"{self.name}: a group transform with a log-determinant is not supported; "
+                "the prior term does not read it, so the posterior would use the wrong prior. "
+                "Use a transform whose latent prior pushes forward to the physical prior exactly."
+            )
 
 
 _REGISTRY: dict[str, GroupTransform] = {}
@@ -133,6 +145,21 @@ def transforms_for_family(families):
 def all_latent_names():
     """Every latent name of every registered transform, as a frozenset."""
     return frozenset(n for t in _REGISTRY.values() for n in t.latent_names)
+
+
+def active_physical_names(spec):
+    """The physical names that stand for the free latents of ``spec``, as a frozenset.
+
+    These are valid keys for a start or a prediction although the spec holds no distribution
+    for them.
+    """
+    free = set(getattr(spec, "free_params", ()))
+    return frozenset(
+        name
+        for t in _REGISTRY.values()
+        if all(n in free for n in t.latent_names)
+        for name in t.physical_names
+    )
 
 
 def kernel_param_map(param_map):
@@ -240,35 +267,6 @@ def invert_group_transforms(params, transforms, ctx):
     return out
 
 
-def total_log_det(latents, transforms, ctx):
-    """Sum of ``log_det`` over the transforms that declare one and have their latents given.
-
-    Parameters
-    ----------
-    latents : Mapping
-        Dict holding the latent names.
-    transforms : iterable of GroupTransform
-        The transforms active for the model.
-    ctx : TransformContext
-        Per-draw context.
-
-    Returns
-    -------
-    float or jnp array
-        The log Jacobian to add to the log prior; 0.0 when no transform declares one.
-
-    Notes
-    -----
-    **JIT-compatible**: yes.
-    """
-    total = 0.0
-    for transform in transforms:
-        if transform.log_det is None or not all(_present(transform.latent_names, latents)):
-            continue
-        total = total + transform.log_det({n: latents[n] for n in transform.latent_names}, ctx)
-    return total
-
-
 def physical_params(params, age_universe_gyr):
     """Apply every registered transform to ``params`` for a model at ``age_universe_gyr``.
 
@@ -325,33 +323,67 @@ def publish_physical(samples, spec):
     return apply_group_transforms(samples, active, TransformContext(age_at_z(z)))
 
 
-def latents_from_physical(params, spec):
+def latents_from_physical(params, spec=None):
     """Return ``params`` with the latents of every transform whose physical names are all given.
 
     The init side of :func:`publish_physical`: a fit started from physical values
-    (``init_from`` a posterior or dict that carries only the physical names) needs the latents
-    the sampler actually moves. Latents already present are kept.
+    (``init_from`` a result, a ``dict(result.params)`` or physical names only) needs the latents
+    the sampler moves. Physical values win over latents already present, as at predict time. A
+    transform acts only when its latents are free parameters of ``spec``.
 
     Parameters
     ----------
     params : Mapping
         Physical-space dict.
-    spec : Parameters
-        The model's spec, read for its Fixed redshift when ``params`` has none.
+    spec : Parameters or None
+        The model's spec, read for its free latents and its Fixed redshift (the age of the
+        universe in Gyr, ``ctx.age_universe_gyr``, is only read by a transform that needs it).
 
     Returns
     -------
-    dict
-        A copy of ``params`` with the missing latents added.
+    Mapping
+        A new dict with the latents set, or ``params`` itself (the same object) when no
+        transform applies.
+
+    Raises
+    ------
+    ParameterError
+        If a physical value is non-finite or outside the transform's declared bounds (beyond
+        the rounding tolerance of ``_check_start_values``).
     """
+    import numpy as np
+
+    from tengri.config.exceptions import ParameterError
+
+    free = set(getattr(spec, "free_params", ()))
     pending = tuple(
         t
         for t in _REGISTRY.values()
-        if all(_present(t.physical_names, params)) and not all(_present(t.latent_names, params))
+        if all(_present(t.physical_names, params))
+        and (spec is None or all(n in free for n in t.latent_names))
     )
     if not pending:
-        return dict(params)
-    from tengri.cosmology import age_at_z
-
-    z = params["redshift"] if "redshift" in params else spec.fixed_value("redshift")
-    return invert_group_transforms(params, pending, TransformContext(age_at_z(z)))
+        return params
+    for transform in pending:
+        for name, (lo, hi) in zip(transform.physical_names, transform.physical_bounds or ()):
+            value = np.asarray(params[name], dtype=float)
+            slack = 1e-5 * max(abs(lo), abs(hi))  # the tolerance of _check_start_values
+            if (
+                not np.all(np.isfinite(value))
+                or np.any(value < lo - slack)
+                or np.any(value > hi + slack)
+            ):
+                raise ParameterError(
+                    f"init_from starts {name!r} at {params[name]}, but the prior allows finite "
+                    f"values in [{lo:g}, {hi:g}]. Choose a starting value inside the prior."
+                )
+    out = dict(params)
+    for transform in pending:
+        physical = {n: out[n] for n in transform.physical_names}
+        if transform.physical_bounds is not None:
+            physical = {
+                n: np.clip(physical[n], lo, hi)
+                for n, (lo, hi) in zip(transform.physical_names, transform.physical_bounds)
+            }
+        out.update(transform.inverse(physical, TransformContext(None)))
+    return out

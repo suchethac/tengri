@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Contract for the synthetic group transforms (toy, toy2) exercising apply/invert/total_log_det.
+"""Contract for the synthetic group transforms (toy, toy2): apply, invert, log_det refusal.
 
 The toy map (toy_u1, toy_u2) -> (toy_x, toy_y) with x = lo + (hi-lo)*u1, y = x*u2
 pushes the Uniform(0,1) latent prior forward to x ~ Uniform[lo, hi], y/x ~ Uniform[0,1]
-exactly, so it declares log_det=None. The toy2 map (v1, v2) -> (a=exp(v1), b=v2)
-declares log_det = v1 and tests the numeric Jacobian match.
+exactly, so it declares log_det=None. The toy2 map (v1, v2) -> (a=exp(v1), b=v2) declares a
+log-determinant, which no prior term reads, so building it must raise.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from tengri.parameters.group_transforms import (
     TransformContext,
     apply_group_transforms,
     invert_group_transforms,
-    total_log_det,
 )
 from tests.contract import _group_transform_checks as checks
 
@@ -68,15 +67,16 @@ def _toy2_log_det(latents: Mapping, ctx: TransformContext):
     return latents["v1"]
 
 
-TOY2 = GroupTransform(
-    family="toy",
-    name="toy2",
-    latent_names=("v1", "v2"),
-    physical_names=("a", "b"),
-    forward=_toy2_forward,
-    inverse=_toy2_inverse,
-    log_det=_toy2_log_det,
-)
+def _build_toy2():
+    return GroupTransform(
+        family="toy",
+        name="toy2",
+        latent_names=("v1", "v2"),
+        physical_names=("a", "b"),
+        forward=_toy2_forward,
+        inverse=_toy2_inverse,
+        log_det=_toy2_log_det,
+    )
 
 
 def _cdf_x(t):
@@ -105,21 +105,9 @@ def _toy_sampler(key, n):
     return {"toy_u1": u[:, 0], "toy_u2": u[:, 1]}
 
 
-def _toy2_sampler(key, n):
-    return {
-        "v1": jax.random.normal(jax.random.PRNGKey(1), (n,)),
-        "v2": jax.random.uniform(key, (n,)),
-    }
-
-
 def test_toy_round_trip_float64_and_float32():
     """forward/inverse round trip for toy in float64 and float32 via the helper."""
     checks.assert_round_trip(TOY, CTX, _toy_sampler)
-
-
-def test_toy2_round_trip_float64_and_float32():
-    """forward/inverse round trip for toy2 in float64 and float32 via the helper."""
-    checks.assert_round_trip(TOY2, CTX, _toy2_sampler)
 
 
 def test_toy_exact_pushforward():
@@ -133,15 +121,10 @@ def test_toy_exact_pushforward():
     )
 
 
-def test_toy2_log_det_matches_numeric():
-    """toy2 declared log_det v1 equals log|det jacfwd| at random points."""
-    points = [
-        {"v1": -1.0, "v2": 0.3},
-        {"v1": 0.0, "v2": -2.0},
-        {"v1": 0.7, "v2": 4.0},
-        {"v1": -2.5, "v2": 0.0},
-    ]
-    checks.assert_log_det_matches_numeric(TOY2, CTX, points)
+def test_declaring_a_log_det_is_refused_until_the_prior_term_reads_it():
+    """A log-determinant that no prior term reads would sample the wrong prior: refuse it."""
+    with pytest.raises(NotImplementedError, match="log-determinant"):
+        _build_toy2()
 
 
 def test_apply_latents_only_adds_physical_keeps_originals_does_not_mutate():
@@ -211,21 +194,6 @@ def test_invert_physical_absent_params_unchanged():
     assert out == params
 
 
-def test_total_log_det_zero_with_no_declaring_transform():
-    """total_log_det is 0.0 when no transform declares a log_det."""
-    assert total_log_det({"toy_u1": 0.3, "toy_u2": 0.7}, [TOY], CTX) == 0.0
-    assert total_log_det({}, [], CTX) == 0.0
-
-
-def test_total_log_det_equals_log_det_sum():
-    """total_log_det sums log_det over transforms declaring one with latents given."""
-    latents = {"v1": 0.5, "v2": 0.2}
-    assert total_log_det(latents, [TOY2], CTX) == 0.5
-    assert total_log_det(latents, [TOY, TOY2], CTX) == 0.5
-    # toy2's latents absent: contributes nothing.
-    assert total_log_det({"v2": 0.2}, [TOY2], CTX) == 0.0
-
-
 def test_latents_from_physical_inverts_the_declining_exp_publish():
     """A dict with only the physical pair gets the latents that publish back to it."""
     import jax.numpy as jnp
@@ -244,3 +212,47 @@ def test_latents_from_physical_inverts_the_declining_exp_publish():
     assert float(back["sfh_declining_exp_u_w"]) == pytest.approx(0.3, rel=1e-9)
     assert float(back["sfh_declining_exp_u_age"]) == pytest.approx(0.8, rel=1e-9)
     assert jnp.all(jnp.isfinite(jnp.asarray(list(back.values()), dtype=float)))
+
+
+def _declining_transform():
+    from tengri.components.stellar.sfh.registry import _DECLINING_EXP_AGE_TAU_TRANSFORM
+
+    return _DECLINING_EXP_AGE_TAU_TRANSFORM
+
+
+@pytest.mark.parametrize("x64", [True, False], ids=["float64", "float32"])
+def test_inverse_is_finite_on_the_closed_prior_box(x64):
+    """The corners of the physical prior box invert to finite latents in [0, 1], both dtypes."""
+    transform = _declining_transform()
+    tau_bounds, frac_bounds = transform.physical_bounds
+    tau_name, frac_name = transform.physical_names
+    with jax.enable_x64(x64):
+        for tau in tau_bounds:
+            for frac in frac_bounds:
+                out = transform.inverse(
+                    {tau_name: jnp.asarray(tau), frac_name: jnp.asarray(frac)}, CTX
+                )
+                for value in out.values():
+                    assert bool(jnp.isfinite(value)), (tau, frac)
+                    assert 0.0 <= float(value) <= 1.0
+                back = transform.forward(out, TransformContext(10.0))
+                rel = 5e-3 if not x64 else 1e-9
+                assert float(back[tau_name]) == pytest.approx(tau, rel=rel)
+                assert float(back[frac_name]) == pytest.approx(frac, rel=rel)
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_latents_from_physical_refuses_a_value_outside_the_prior(which):
+    """An out-of-prior physical start is refused, never clipped silently onto the edge."""
+    from tengri.config.exceptions import ParameterError
+    from tengri.parameters.group_transforms import latents_from_physical
+
+    transform = _declining_transform()
+    tau_bounds, frac_bounds = transform.physical_bounds
+    start = {
+        transform.physical_names[0]: 0.5 * sum(tau_bounds),
+        transform.physical_names[1]: 0.5 * sum(frac_bounds),
+    }
+    start[transform.physical_names[which]] = 1e3
+    with pytest.raises(ParameterError, match="prior allows"):
+        latents_from_physical(start, spec=None)

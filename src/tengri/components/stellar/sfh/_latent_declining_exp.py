@@ -16,6 +16,7 @@ from tengri.components.stellar.sfh._age_tau_rosenblatt import (
     age_tau_from_latents,
     area_of_w,
     check_regime_ordering,
+    latents_from_age_tau,
     ratio_cdf_regimes,
     w_from_u,
 )
@@ -28,6 +29,7 @@ __all__ = [
     "area_of_w",
     "check_regime_ordering",
     "declining_exp_from_latents",
+    "latents_from_age_tau",
     "ratio_cdf_regimes",
     "w_from_u",
 ]

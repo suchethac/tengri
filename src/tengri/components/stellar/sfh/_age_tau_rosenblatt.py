@@ -289,31 +289,38 @@ def age_frac_tau_from_latents(u_w, u_age, age_universe_gyr, frac_bounds, tau_bou
     return age_gyr, tau_gyr, age_gyr / age_universe_gyr
 
 
-def latents_from_age_tau(age_gyr, tau_gyr, a0, a1, t0, t1):
+def latents_from_age_tau(age, tau, a0, a1, t0, t1):
     """Inverse of :func:`age_tau_from_latents`: the latents of one ``(age, tau)`` point.
 
     Parameters
     ----------
-    age_gyr, tau_gyr : float or jnp array
-        Formation age and e-folding timescale. [Gyr]
+    age, tau : float or jnp array
+        Formation age and e-folding timescale, in the units of the bounds. Inside the prior
+        box ``[a0, a1] x [t0, t1]``.
     a0, a1, t0, t1 : float or jnp array
         Prior bounds as in :func:`ratio_cdf_regimes`.
 
     Returns
     -------
     tuple
-        ``(u_w, u_age)``, each in [0, 1], the latents that map to the point.
+        ``(u_w, u_age)``, finite and inside [0, 1] on the closed prior box.
 
     Notes
     -----
-    **JIT-compatible**: yes. ``u_w`` is the area CDF of ``w = age / tau``; ``u_age`` is the
-    position of ``age**2`` inside ``[lo**2, hi**2]`` at that ``w``.
+    **JIT-compatible**: yes. At the two prior corners where ``age / tau`` is smallest and
+    largest the age interval at fixed ``w`` collapses to a point (``hi == lo``), so every
+    ``u_age`` maps to the same ``(age, tau)``; the inverse returns the interval midpoint 0.5
+    there. The results are clipped to [0, 1], which only absorbs rounding at the box edge.
     """
+    w = age / tau
     _, tot, _, _ = ratio_cdf_regimes(a0, a1, t0, t1)
-    w = age_gyr / tau_gyr
     lo = jnp.maximum(a0, t0 * w)
     hi = jnp.minimum(a1, t1 * w)
-    return area_of_w(w, a0, a1, t0, t1) / tot, (age_gyr**2 - lo**2) / (hi**2 - lo**2)
+    span = hi**2 - lo**2
+    degenerate = span <= 1e-12 * (a1**2 - a0**2)
+    u_age = jnp.where(degenerate, 0.5, (age**2 - lo**2) / jnp.where(degenerate, 1.0, span))
+    u_w = area_of_w(w, a0, a1, t0, t1) / tot
+    return jnp.clip(u_w, 0.0, 1.0), jnp.clip(u_age, 0.0, 1.0)
 
 
 def age_tau_group_transform(name, family, latent_names, physical_names, frac_bounds, tau_bounds):
@@ -353,14 +360,8 @@ def age_tau_group_transform(name, family, latent_names, physical_names, frac_bou
         return {tau_name: tau_gyr, frac_name: age_frac}
 
     def inverse(physical, ctx: TransformContext):
-        u_w, u_age = latents_from_age_tau(
-            physical[frac_name] * ctx.age_universe_gyr,
-            physical[tau_name],
-            f0 * ctx.age_universe_gyr,
-            f1 * ctx.age_universe_gyr,
-            t0,
-            t1,
-        )
+        # age_frac * A and the bounds f * A share the factor A, which cancels: no redshift read.
+        u_w, u_age = latents_from_age_tau(physical[frac_name], physical[tau_name], f0, f1, t0, t1)
         return {u_w_name: u_w, u_age_name: u_age}
 
     return GroupTransform(
@@ -370,4 +371,5 @@ def age_tau_group_transform(name, family, latent_names, physical_names, frac_bou
         physical_names=physical_names,
         forward=forward,
         inverse=inverse,
+        physical_bounds=((t0, t1), (f0, f1)),
     )
