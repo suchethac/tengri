@@ -14,9 +14,10 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import Parameters, SEDModel, Uniform
+from tengri import CatalogFitter, Fitter, Parameters, SEDModel, Uniform
 from tengri.components.stellar.sps.dsps_wrapper import SSPData
 from tengri.config.exceptions import UnknownParameterError
+from tengri.inference import jit_engine
 from tengri.observation.observation import Observation
 from tengri.observation.photometry_config import Photometry
 from tengri.parameters import registry
@@ -124,6 +125,52 @@ def test_models_sharing_a_signature_accept_only_their_own_names(
     np.testing.assert_array_equal(
         np.asarray(plain.predict_photometry(own)), np.asarray(extended.predict_photometry(own))
     )
+
+
+def _fit(kind, model, flux, noise):
+    """A few NUTS draws; enough to run the shared programs, far too few to be a posterior."""
+    settings = {"key": jax.random.PRNGKey(3), "n_warmup": 8, "n_samples": 8, "verbose": False}
+    if kind == "fitter":
+        result = Fitter(model, flux, noise, approx=None).run("mcmc_nuts", n_chains=1, **settings)
+        return [result.samples]
+    galaxies = [{"flux_obs": f, "noise": noise} for f in (flux, 1.5 * flux)]
+    result = CatalogFitter(model, galaxies, approx=None).run("mcmc_nuts", n_chains=1, **settings)
+    return [result[i].samples for i in range(len(galaxies))]
+
+
+def _cached_programs():
+    return {
+        "engine": set(jit_engine._SHARED_ENGINE_CACHE),
+        **{kind: set(cache) for kind, (cache, _) in jit_engine._SHARED_CACHES.items()},
+    }
+
+
+@pytest.mark.filterwarnings("ignore")
+@pytest.mark.parametrize("kind", ["fitter", "catalog"])
+@pytest.mark.parametrize("extended_first", [True, False])
+def test_fits_sharing_programs_match_a_fit_that_built_its_own(
+    model_with_extra_record, kind, extended_first
+):
+    models = [model_with_extra_record(), _model()]
+    first, second = models if extended_first else models[::-1]
+    flux = second.predict_photometry(second.spec.sample(jax.random.PRNGKey(0)))
+    noise = 0.05 * jnp.abs(flux)
+
+    jit_engine.clear_shared_caches()
+    own = _fit(kind, second, flux, noise)
+    jit_engine.clear_shared_caches()
+    _fit(kind, first, flux, noise)
+    before = _cached_programs()
+    assert any(before.values())
+    shared = _fit(kind, second, flux, noise)
+    assert _cached_programs() == before
+
+    for own_draws, shared_draws in zip(own, shared, strict=True):
+        assert own_draws.keys() == shared_draws.keys()
+        for name in own_draws:
+            np.testing.assert_array_equal(
+                np.asarray(own_draws[name]), np.asarray(shared_draws[name]), err_msg=name
+            )
 
 
 @pytest.mark.parametrize(
