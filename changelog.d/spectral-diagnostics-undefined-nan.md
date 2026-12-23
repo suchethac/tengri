@@ -1,0 +1,2 @@
+Fixed
+- `dn4000`, `uv_slope_beta`, `equivalent_width` and `irx` return NaN when the spectrum does not cover the measurement windows or holds no flux there, instead of 0, -2, a negative window width or about -43. The model properties `dn4000`, `balmer_break` and `uv_slope_beta` do the same for a model without flux. Defined values are unchanged. `Posterior.equivalent_widths()` leaves out draws where a width is undefined and warns, as `balmer_decrement()` does.

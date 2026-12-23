@@ -3,7 +3,7 @@
 # Keyed on (file path, pattern description) for drift-proofness (#2050).
 # Blind spot: same-bucket swap (remove + add in one commit) ships unadjudicated; code review catches it.
 src/tengri/analysis/diagnostics/lines.py | jnp.clip with floor 0.0 < 1e-20 -> 2
-src/tengri/analysis/diagnostics/spectral.py | jnp.maximum with floor 1e-40 < 1e-20 -> 4
+src/tengri/analysis/diagnostics/spectral.py | jnp.maximum with floor 1e-40 < 1e-20 -> 2
 src/tengri/components/_z_response.py | jnp.clip with floor 0.0 < 1e-20 -> 1
 src/tengri/components/agn/_ir_frac_window.py | jnp.clip with floor 0.0 < 1e-20 -> 2
 src/tengri/components/agn/_nthcomp.py | jnp.clip with floor 0.0 < 1e-20 -> 2
