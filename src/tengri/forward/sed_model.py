@@ -5693,9 +5693,7 @@ class SEDModel(_ModelRuntime):
             # nlr or blr block, a torus without the disc tie, no torus, and
             # norm='independent' all measure 2.5e5. The measurement below sees
             # every one of those without being told about them.
-            torus_is_tied = (
-                self._agn_torus_block in ("skirtor", "fritz") or self._agn_model == "skirtor"
-            )
+            torus_is_tied = self._agn_torus_block in ("skirtor", "fritz")
             agn_norm_is_cigale_joint = self._agn_norm == "cigale_joint"
             lbol_is_user_provided = _param_is_user_provided(spec, "agn_log_lbol")
             if (
@@ -5717,23 +5715,9 @@ class SEDModel(_ModelRuntime):
                     self._needs_agn_lbol_flat_check = True
             # Identity entries for agn_* now come from registry auto-derive
             # in _build_param_map (Step B).
-            if self._agn_model == "skirtor":
-                # Pre-warm the SKIRTOR template cache outside any JIT context.
-                # Calling _load_skirtor_fn() lazily inside jit.trace causes a
-                # tracer leak because create_skirtor_from_grid allocates jnp.array
-                # objects that get captured as DynamicJaxprTracers.
-                # Only a missing grid file is skipped here: the lazy load that
-                # follows reports it at the point of use.
-                try:
-                    from tengri.components.agn.unified import _load_skirtor_fn
-
-                    _load_skirtor_fn()
-                except FileNotFoundError:
-                    pass
-
             # Pre-warm the Synthesizer CLOUDY line-region grid singletons for
             # the composable ``nlr_synthesizer`` / ``blr_synthesizer`` line
-            # blocks, for the same reason as SKIRTOR above (#390 class of bug):
+            # blocks, outside any JIT context (#390 class of bug):
             # ``SynthesizerNLRBackend.__init__`` reads the HDF5 grid and runs
             # ``jnp.sort`` / ``bool(axis[0] > axis[-1])`` on the grid axes to
             # pick interpolation direction. If that construction first happens
@@ -6674,15 +6658,6 @@ class SEDModel(_ModelRuntime):
                 _shock_grid(self._shock_model, self._shock_abundance)
             except (OSError, ImportError) as exc:
                 _warn_grid_warm_failed("shock emission", exc)
-
-        # CAT3D-Wind AGN torus grids (agn/cat3d_wind.py:_load_cat3d_default)
-        if self._agn_model == "cat3d_wind":
-            try:
-                from tengri.components.agn.cat3d_wind import _load_cat3d_default
-
-                _load_cat3d_default()
-            except (OSError, ImportError) as exc:
-                _warn_grid_warm_failed("CAT3D-Wind AGN torus", exc)
 
         # Astrodust+PAH emission grid (dust/emission/templates/astrodust.py).
         # The faithful HD23 implementation self-loads its grid in load()/predict();

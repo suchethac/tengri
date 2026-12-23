@@ -190,7 +190,10 @@ spec = Parameters(
     # agn_log_lbol MUST be Uniform (free) — pipeline sets _agn_parametric=True
     # only when lbol is non-Fixed. With Fixed, it falls back to agn_frac=0 path
     # and returns zero AGN emission. Inject the actual value via params dict below.
-    agn_model="kubota_done_full",
+    agn_model="composable",
+    agn_disc_block="kubota_done",
+    agn_torus_block="silva04",
+    agn_norm="conserving",
     agn_log_lbol=Uniform(9.0, 12.0),  # free → parametric mode; value set in params
     agn_log_mbh=Fixed(AGN_LOG_MBH),
     agn_log_ledd=Fixed(AGN_LOG_LEDD),

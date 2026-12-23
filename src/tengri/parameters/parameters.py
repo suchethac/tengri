@@ -536,7 +536,14 @@ class Parameters:
             neb_logU=Uniform(-4.0, -1.0),
             neb_fesc_lya=Uniform(0.0, 1.0),
             # AGN (qsogen empirical quasar)
-            agn_model="qsogen",
+            agn_model="composable",
+            agn_disc_block="qsogen",
+            agn_nlr_block="none",
+            agn_blr_block="qsogen",
+            agn_feii_block="qsogen_balmer",
+            agn_torus_block="qsogen",
+            agn_attenuation_block="qsogen_smc",
+            agn_norm="independent",
             agn_log_lbol=Uniform(6.42, 12.42),
             # IGM
             apply_igm=True,
@@ -635,6 +642,16 @@ class Parameters:
         # ── Component flags ───────────────────────────────────────
         self.igm_patchy = kwargs.pop("igm_patchy", False)
         self.dla = kwargs.pop("dla", False)
+        # A deprecated preset name is its composable recipe from here on. The recipe wins over
+        # the selectors in kwargs, where the grammar puts "none" for a preset. The grammar's
+        # structural pass builds the same spec a second time, so only the final one warns.
+        from tengri.components.agn.unified import preset_recipe, warn_preset_deprecated
+
+        preset = preset_recipe(kwargs.get("agn_model"))
+        if preset is not None:
+            if not defer_resource_paths:
+                warn_preset_deprecated(kwargs["agn_model"])
+            kwargs = {**kwargs, **preset}
         self.agn_model = kwargs.pop("agn_model", None)
         # AGN block-recipe selectors (consumed when agn_model="composable").
         # Validation of the (category, name) pair is deferred to

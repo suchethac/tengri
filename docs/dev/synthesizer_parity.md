@@ -213,7 +213,12 @@ Each parameter below can be passed to `Parameters(sfh_dpl_alpha=...)` or set via
                radio=False, xray=False, shock=False,
                apply_igm=True, igm_model="inoue"
            ),
-           agn_model="unified_nlr_blr",
+           agn_model="composable",
+           agn_disc_block="multicolor",
+           agn_nlr_block="analytic",
+           agn_blr_block="analytic",
+           agn_torus_block="silva04",
+           agn_norm="conserving",
            agn_config=AGNConfig(
                disc="multicolor",
                torus="skirtor",

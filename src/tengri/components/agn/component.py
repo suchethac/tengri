@@ -120,7 +120,6 @@ from tengri.components.agn.blocks.torus_library_transmission import below_librar
 from tengri.components.agn.unified import (
     is_composable_recipe,
     monolithic_models_with_line_components,
-    preset_overrides,
     resolve_agn_model,
 )
 from tengri.components.template_threading import TemplateThreading
@@ -841,27 +840,18 @@ class AGNSEDComponent(TemplateThreading):
         }
 
     def resolved_recipe(self) -> dict[str, str]:
-        """The block selectors and normalization the AGN model actually evaluates with.
-
-        For a deprecated preset (``agn={'type': 'skirtor'}``) the preset's selectors and norm
-        override the config, as they do in :func:`resolve_agn_model`; :meth:`block_recipe`
-        returns the config, which holds the grammar's ``"none"`` selectors for a preset. For a
-        ``composable`` model the two agree.
+        """The six stages of :meth:`block_recipe`, plus ``"norm"`` and ``"polar_law"``.
 
         Returns
         -------
         dict of str to str
-            The six stages of :meth:`block_recipe`, plus ``"norm"`` (``agn_norm``) and
-            ``"polar_law"`` (``agn_polar_law``).
+            Block selectors, ``agn_norm`` and ``agn_polar_law`` of the config.
         """
-        overrides = preset_overrides(self.config.model)
-        resolved = {
-            stage: overrides.get(f"agn_{stage}_block", block)
-            for stage, block in self.block_recipe().items()
+        return {
+            **self.block_recipe(),
+            "norm": self.config.agn_norm,
+            "polar_law": self.config.agn_polar_law,
         }
-        resolved["norm"] = overrides.get("agn_norm", self.config.agn_norm)
-        resolved["polar_law"] = overrides.get("agn_polar_law", self.config.agn_polar_law)
-        return resolved
 
     def _agn_call_kwargs(self, params, template_data, wave) -> dict:
         """The keyword arguments the AGN model function is called with, before the coupling.

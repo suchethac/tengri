@@ -126,6 +126,7 @@ References
 import functools
 import warnings
 from collections.abc import Callable
+from pathlib import Path
 
 import jax.numpy as jnp
 
@@ -405,46 +406,57 @@ def monolithic_models_with_line_components() -> frozenset[str]:
     return frozenset(_AGN_PRESETS) | frozenset({"grahsp"})
 
 
-def is_composable_recipe(name: str) -> bool:
-    """Whether ``agn={'type': name}`` runs through the composable block runner.
+def preset_recipe(name: str | None) -> dict[str, str] | None:
+    """The composable recipe a deprecated preset name stands for.
 
-    ``"composable"`` and every deprecated preset name qualify: a preset is a fixed choice of
-    block selectors and normalization over that runner (see :func:`resolve_agn_model`). The
-    self-contained models (``grahsp``, ``skirtor_stalevski``) do not.
-
-    Parameters
-    ----------
-    name : str
-        AGN model name (the component's ``config.model``).
-
-    Returns
-    -------
-    bool
-    """
-    return name == "composable" or name in _AGN_PRESETS
-
-
-def preset_overrides(name: str) -> dict[str, str]:
-    """Block selectors and normalization a deprecated preset forces over the component config.
-
-    ``preset_wrapper`` in :func:`resolve_agn_model` lets the preset win over the config, so
-    the config's selectors (the grammar's ``"none"`` for a preset build) are not what runs.
+    :class:`~tengri.parameters.Parameters` applies it, so a build that names a preset is a
+    ``composable`` build with these selectors from there on.
 
     Parameters
     ----------
-    name : str
+    name : str or None
         AGN model name.
 
     Returns
     -------
-    dict of str to str
-        ``{"agn_<stage>_block": ..., "agn_norm": ...}`` for the keys the preset sets; empty for
-        ``"composable"`` and for any name that is not a preset.
+    dict of str to str or None
+        ``agn_model='composable'``, all six ``agn_<stage>_block`` selectors and ``agn_norm``;
+        None for a name that is not a preset (``"composable"``, a self-contained model).
     """
     preset = _AGN_PRESETS.get(name)
     if preset is None:
-        return {}
-    return {k: v for k, v in preset.items() if k != "_description"}
+        return None
+    stages = ("disc", "nlr", "blr", "feii", "torus", "attenuation")
+    return {
+        "agn_model": "composable",
+        **{f"agn_{stage}_block": "none" for stage in stages},
+        **{k: v for k, v in preset.items() if k != "_description"},
+    }
+
+
+def warn_preset_deprecated(name: str) -> None:
+    """Emit the ``DeprecationWarning`` of a preset name, at the caller's own line.
+
+    Parameters
+    ----------
+    name : str
+        A name in ``_AGN_PRESETS``.
+    """
+    recipe = {k: v for k, v in _AGN_PRESETS[name].items() if k != "_description"}
+    blocks = {
+        k.removeprefix("agn_").removesuffix("_block"): {"type": v}
+        for k, v in recipe.items()
+        if k != "agn_norm"
+    }
+    grammar = {"type": "composable", "norm": recipe["agn_norm"], **blocks}
+    warnings.warn(
+        f"AGN model '{name}' is deprecated: it is the composable recipe "
+        f"{_AGN_PRESETS[name]['_description']}. Use agn={grammar} instead "
+        f"(flat keywords: agn_model='composable', "
+        f"{', '.join(f'{k}={v!r}' for k, v in recipe.items())}).",
+        DeprecationWarning,
+        skip_file_prefixes=(str(Path(__file__).parents[2]),),
+    )
 
 
 def _resolve_monolithic_model(name: str) -> Callable | None:
@@ -549,17 +561,7 @@ def resolve_agn_model(name: str) -> Callable:
             f"or any of the deprecated monolithic names: {deprecated}"
         )
 
-    # Route deprecated monolithic names through composable with presets
-    _preset_args = ", ".join(
-        f"{k}={v}" for k, v in _AGN_PRESETS[name].items() if k != "_description"
-    )
-    warnings.warn(
-        f"AGN model '{name}' is deprecated. It routes through composable blocks: "
-        f"{_AGN_PRESETS[name]['_description']}. "
-        f"Update your code to use: agn_model='composable', {_preset_args}",
-        DeprecationWarning,
-        stacklevel=2,
-    )
+    warn_preset_deprecated(name)
 
     # Return a wrapper that applies the preset
     preset = _AGN_PRESETS[name]
@@ -631,13 +633,12 @@ _AGN_PRESETS = {
         "_description": "disc=relagn + torus=silva04",
     },
     "skirtor": {
-        # The monolithic ``skirtor_agn`` pairs a *power-law* disc with the
-        # SKIRTOR clumpy torus (CIGALE ``skirtor2016``); ``disc='skirtor'``
-        # (the raw Stalevski disc) belongs to ``skirtor_stalevski`` only.
-        "agn_disc_block": "powerlaw",
+        # CIGALE ``skirtor2016``: the Stalevski+2016 disc that lit the torus templates. A
+        # power-law disc is flat in nu L_nu to the submillimeter: 28x CIGALE at 100 um, i = 70 deg.
+        "agn_disc_block": "skirtor",
         "agn_torus_block": "skirtor",
         "agn_norm": "cigale_joint",
-        "_description": "disc=powerlaw + torus=skirtor",
+        "_description": "disc=skirtor + torus=skirtor",
     },
     # NOTE: ``skirtor_stalevski`` is intentionally absent; it is an
     # un-composable raw radiative-transfer template routed directly to the
