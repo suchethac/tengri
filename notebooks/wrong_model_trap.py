@@ -32,8 +32,6 @@ from _setup import FIG_DIR, effective_wavelengths_um, quiet
 quiet()
 setup_style()
 
-import time
-
 import jax
 import jax.numpy as jnp
 
@@ -192,7 +190,6 @@ for name, model, key in (
     ("A — delayed-tau", build_delayed_tau(observation), jax.random.PRNGKey(FIT_KEY_A)),
     ("B — stochastic", model_stoch, jax.random.PRNGKey(FIT_KEY_B)),
 ):
-    t0 = time.perf_counter()
     fitter = tengri.Fitter(model, flux_obs, noise)
     posterior = fitter.run(
         method="mcmc_nuts",
@@ -209,8 +206,7 @@ for name, model, key in (
     n_div = int(posterior.diagnostics.get("n_divergent", 0))
     rhat_show = float("nan") if worst is None else finite[worst]
     print(
-        f"{name}: fit in {time.perf_counter() - t0:6.1f} s  "
-        f"max R-hat {rhat_show:.3f} ({worst})  "
+        f"{name}: max R-hat {rhat_show:.3f} ({worst})  "
         f"divergent transitions {n_div}"
     )
 
