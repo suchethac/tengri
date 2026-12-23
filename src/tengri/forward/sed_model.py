@@ -5576,6 +5576,12 @@ class SEDModel(_ModelRuntime):
         # emission model is retained at the apply/predict layer; the
         # param-map can carry the entries unconditionally because
         # ``get_internal_params`` silently skips names absent from spec.
+        # The inferred age split (#2904) is declared only under the opt-in flag,
+        # so it is not in the static tables the auto-derive reads: identity here.
+        if getattr(spec, "dust_infer_t_birth", False):
+            return {
+                name: (name, 1.0, 0.0) for name in ("dust_log_t_birth", "dust_t_birth_width_dex")
+            }
         return {}
 
     def _init_igm(self, spec):
@@ -13920,6 +13926,9 @@ class SEDModel(_ModelRuntime):
             dust_age_mixture=getattr(self, "_dust_age_mixture", "grouped"),
             dust_t_birth_yr=getattr(self, "_dust_t_birth_yr", 1e7),
             dust_transition_width_dex=getattr(self, "_dust_transition_width_dex", 0.0),
+            # Read from the spec (keyed there only when on), not kept on the model,
+            # so every other model's compile signature is unchanged (#2904).
+            dust_infer_t_birth=bool(getattr(self.spec, "dust_infer_t_birth", False)),
             dust_parameterization=getattr(self, "_dust_parameterization", "tau_bc_diff"),
             dust_ir_diffuse_screen=getattr(self, "_dust_ir_diffuse_screen", False),
             dust_ir_cmb=getattr(self, "_dust_ir_cmb", False),

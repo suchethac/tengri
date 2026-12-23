@@ -147,10 +147,12 @@ def survival_cell_mean(lo, hi, boundary_yr: float, width_dex: float):
     ----------
     lo, hi : array_like, shape (n,)
         Cell edges [yr], ``hi >= lo >= 0``.
-    boundary_yr : float
-        Boundary age ``b`` [yr], static.
-    width_dex : float
-        Dispersal width ``w`` [dex], static; ``0`` is the exact step.
+    boundary_yr : float or array_like, shape ()
+        Boundary age ``b`` [yr]. A Python number takes the static path; a JAX
+        value (``infer_t_birth``, #2904) takes the traced path.
+    width_dex : float or array_like, shape ()
+        Dispersal width ``w`` [dex]; ``0`` is the exact step. Traced like
+        ``boundary_yr``.
 
     Returns
     -------
@@ -172,14 +174,50 @@ def survival_cell_mean(lo, hi, boundary_yr: float, width_dex: float):
     width = hi - lo
     positive = width > 0.0
     safe_width = jnp.where(positive, width, 1.0)
+    if not (_is_static(boundary_yr) and _is_static(width_dex)):
+        return _survival_cell_mean_traced(lo, hi, boundary_yr, width_dex, positive, safe_width)
     b = float(boundary_yr)
     if float(width_dex) == 0.0:
-        share = jnp.clip((b - lo) / safe_width, 0.0, 1.0)
-        return jnp.where(positive, share, jnp.where(lo < b, 1.0, 0.0).astype(share.dtype))
+        return _step_cell_mean(lo, b, positive, safe_width)
 
     c = float(width_dex) * math.log(10.0)
     t_lo = b * math.exp(-c * _V_CLIP)
     t_hi = b * math.exp(c * _V_CLIP)
+    return _smooth_cell_mean(lo, hi, b, c, t_lo, t_hi, positive, safe_width)
+
+
+def _is_static(x) -> bool:
+    """True for a Python/NumPy number: the build-time boundary of every default model."""
+    return isinstance(x, (int, float, np.floating, np.integer))
+
+
+def _step_cell_mean(lo, b, positive, safe_width):
+    """Hard-step survival ``w = 0``: the share of each cell younger than ``b``."""
+    share = jnp.clip((b - lo) / safe_width, 0.0, 1.0)
+    return jnp.where(positive, share, jnp.where(lo < b, 1.0, 0.0).astype(share.dtype))
+
+
+def _survival_cell_mean_traced(lo, hi, boundary_yr, width_dex, positive, safe_width):
+    """``survival_cell_mean`` for a traced boundary and width (#2904).
+
+    Both branches are evaluated and selected with ``jnp.where``. The smooth one
+    runs on a safe ``c = 1`` where ``w = 0``, so the unselected branch has finite
+    values and gradients. A free width is kept off ``w = 0`` by its prior
+    (``dust_t_birth_width_dex`` refuses a lower bound below 0.01 dex), so the
+    ``w -> 0`` kink is never inside a sampled region.
+    """
+    b = jnp.asarray(boundary_yr, dtype=lo.dtype)
+    w = jnp.asarray(width_dex, dtype=lo.dtype)
+    has_width = w > 0.0
+    c = jnp.where(has_width, w * math.log(10.0), 1.0)
+    t_lo = b * jnp.exp(-c * _V_CLIP)
+    t_hi = b * jnp.exp(c * _V_CLIP)
+    smooth = _smooth_cell_mean(lo, hi, b, c, t_lo, t_hi, positive, safe_width)
+    return jnp.where(has_width, smooth, _step_cell_mean(lo, b, positive, safe_width))
+
+
+def _smooth_cell_mean(lo, hi, b, c, t_lo, t_hi, positive, safe_width):
+    """Logistic-survival cell mean for ``w > 0`` (see :func:`survival_cell_mean`)."""
     young_floor = jnp.maximum(jnp.minimum(hi, t_lo) - lo, 0.0)
     a = jnp.clip(lo, t_lo, t_hi)
     z = jnp.clip(hi, t_lo, t_hi)
@@ -197,7 +235,14 @@ def survival_cell_mean(lo, hi, boundary_yr: float, width_dex: float):
     transition = jnp.sum(integrand * jnp.asarray(_GL_W, dtype=lo.dtype)[None, None, :], axis=-1)
     transition = jnp.sum(transition, axis=-1) * (v_z - v_a) * half
     smooth = (young_floor + transition) / safe_width
-    s_edge = jax.nn.sigmoid(-jnp.log(jnp.maximum(lo, jnp.finfo(lo.dtype).tiny) / b) / c)
+    lo_safe = jnp.maximum(lo, jnp.finfo(lo.dtype).tiny)
+    if isinstance(b, float):
+        log_ratio = jnp.log(lo_safe / b)
+    else:
+        # A traced b: tiny / b is denormal for an age-0 edge, and d log(x)/dx = 1/x
+        # overflows there (inf * 0 = NaN in the gradient). The difference form is exact.
+        log_ratio = jnp.log(lo_safe) - jnp.log(b)
+    s_edge = jax.nn.sigmoid(-log_ratio / c)
     return jnp.where(positive, jnp.clip(smooth, 0.0, 1.0), s_edge)
 
 
@@ -230,9 +275,9 @@ def age_boundary_younger_fraction_cic(
         and the extended lookback grid [yr].
     n_age : int
         Number of SSP age nodes.
-    boundaries_yr : sequence of float
-        Static boundary ages [yr].
-    width_dex : float
+    boundaries_yr : sequence of float or of traced scalars
+        Boundary ages [yr]; traced under ``infer_t_birth`` (#2904).
+    width_dex : float or traced scalar
         Dispersal width [dex]; ``0`` is the hard step.
 
     Returns

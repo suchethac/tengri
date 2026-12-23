@@ -2464,6 +2464,10 @@ class StellarSEDComponentConfig(SEDComponentConfig):
     age_boundary_width_dex : float
         Dispersal width [dex] of the survival function at every boundary;
         ``0`` (default) is the hard step.
+    age_boundary_traced : bool
+        Read the boundary [log10 yr] and width [dex] from the parameters
+        ``dust_log_t_birth`` and ``dust_t_birth_width_dex`` (one boundary only)
+        instead of the static fields (#2904). Default False.
     publish_interval_spectra : bool
         Also publish ``lnu_interval``, shape ``(n_boundary + 1, n_wave)``: the
         per-age-interval L_nu ``sum_a F_j(a) lnu_age(a)`` [erg/s/Hz], formed in
@@ -2514,7 +2518,7 @@ class StellarSEDComponentConfig(SEDComponentConfig):
     #: young/old split) wants the exact per-node formed-mass fraction younger
     #: than the boundary. Empty (the default) elides the computation: dust-free
     #: and single-screen models pay nothing. Set at build time by the one
-    #: decision point ``SEDModel._age_boundary_request``.
+    #: decision point :func:`tengri.forward.orchestrator.wire_age_boundaries`.
     age_boundaries_yr: tuple = ()
     #: Dispersal width [dex] of the survival function at every boundary; 0 is
     #: the hard step (see :mod:`tengri.components.stellar.age_boundary`).
@@ -2522,6 +2526,10 @@ class StellarSEDComponentConfig(SEDComponentConfig):
     #: Publish the per-age-interval spectra ``lnu_interval`` (see the class
     #: docstring). Set by ``wire_age_boundaries`` for a grouped attenuator.
     publish_interval_spectra: bool = False
+    #: Read the boundary and width from ``dust_log_t_birth`` and
+    #: ``dust_t_birth_width_dex`` (an inferred age split, #2904) instead of the two
+    #: static fields above. Set by ``wire_age_boundaries``.
+    age_boundary_traced: bool = False
 
     def cache_key(self) -> tuple:
         """Field-by-field key, with the default ``field_model`` left out (#3790).
@@ -2533,6 +2541,8 @@ class StellarSEDComponentConfig(SEDComponentConfig):
         qualname, items = super().cache_key()
         if self.field_model == "drw":
             items = tuple(item for item in items if item[0] != "field_model")
+        if not self.age_boundary_traced:
+            items = tuple(item for item in items if item[0] != "age_boundary_traced")
         return qualname, items
 
     def __post_init__(self):
@@ -2547,6 +2557,11 @@ class StellarSEDComponentConfig(SEDComponentConfig):
             raise ValueError(
                 "StellarSEDComponentConfig.publish_interval_spectra needs age_boundaries_yr: "
                 "the intervals are the ones those boundaries define."
+            )
+        if self.age_boundary_traced and len(self.age_boundaries_yr) != 1:
+            raise ValueError(
+                "StellarSEDComponentConfig.age_boundary_traced reads one boundary "
+                f"(dust_log_t_birth); got age_boundaries_yr={self.age_boundaries_yr!r}."
             )
 
         self._validate_table_metallicity_source()
@@ -4496,7 +4511,7 @@ class StellarSEDComponent:
         )
         if self.config.age_boundaries_yr:
             younger_fraction = self._boundary_fraction_cic(
-                _fine_age_yr, _fine_sfr, ssp_ages_yr, t_obs_gyr
+                params, _fine_age_yr, _fine_sfr, ssp_ages_yr, t_obs_gyr
             )
         if self.config.metallicity_model == "delta":
             # Delta metallicity: separable joint weights, the age marginal times
@@ -5170,17 +5185,23 @@ class StellarSEDComponent:
             "spec_eff_waves": jnp.asarray(table.cell_centers),
         }
 
-    def _boundary_fraction_cic(self, fine_age_yr, fine_sfr, ssp_ages_yr, t_obs_gyr):
+    @property
+    def extra_parameter_prefixes(self) -> tuple[str, ...]:
+        """The inferred age-split parameters this component reads (#2904), else none."""
+        if self.config.age_boundary_traced:
+            return ("dust_log_t_birth", "dust_t_birth_width_dex")
+        return ()
+
+    def _boundary_fraction_cic(self, params, fine_age_yr, fine_sfr, ssp_ages_yr, t_obs_gyr):
         """Per-node younger-than-boundary mass fraction, cloud-in-cell kernel."""
         contrib, idx, f, _, age = _cic_parcels(fine_age_yr, fine_sfr, ssp_ages_yr, t_obs_gyr)
+        boundaries = self.config.age_boundaries_yr
+        width = self.config.age_boundary_width_dex
+        if self.config.age_boundary_traced:
+            boundaries = (10.0 ** jnp.asarray(params["dust_log_t_birth"]),)
+            width = jnp.asarray(params["dust_t_birth_width_dex"])
         return age_boundary_younger_fraction_cic(
-            contrib,
-            idx,
-            f,
-            age,
-            ssp_ages_yr.shape[0],
-            self.config.age_boundaries_yr,
-            self.config.age_boundary_width_dex,
+            contrib, idx, f, age, ssp_ages_yr.shape[0], boundaries, width
         )
 
     def compute_age_boundary_fractions(self, params, ssp_data=None):

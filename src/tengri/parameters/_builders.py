@@ -204,6 +204,7 @@ def _build_param_registry(
     dust_model="two_component",
     dust_screens=(),
     dust_nebular_screen="birth_cloud",
+    dust_t_birth_split=None,
     dust_law_neb=None,
     dust_parameterization="tau_bc_diff",
     dust_emission=None,
@@ -236,6 +237,10 @@ def _build_param_registry(
     dust_nebular_screen : str
         The nebular screen choice; ``"own"`` registers ``dust_tau_neb`` (and
         age_binned's own-law shape parameters).
+    dust_t_birth_split : tuple of (float, float), optional
+        ``(t_birth_yr, transition_width_dex)`` when the two-component split is
+        inferred (``dust_infer_t_birth``, #2904): declares ``dust_log_t_birth``
+        and ``dust_t_birth_width_dex`` Fixed at them. None (default) declares neither.
     dust_law_neb : str or None
         age_binned's own-screen law; ``None`` reads the youngest screen's law.
     dust_parameterization : str
@@ -325,6 +330,12 @@ def _build_param_registry(
             check = decl.bound_check if decl.bound_check is not None else (lambda lo, hi: True)
             registry[decl.name] = (decl.description, check, decl.bound_error)
             defaults[decl.name] = decl.prior
+        if dust_t_birth_split is not None and not _is_single:
+            from tengri.components.dust._params import t_birth_declarations
+
+            for decl in t_birth_declarations(*dust_t_birth_split):
+                registry[decl.name] = (decl.description, decl.bound_check, decl.bound_error)
+                defaults[decl.name] = decl.prior
 
         if _is_single:
             single_comp_bucket = _resolve_lazy_bucket("_SINGLE_COMPONENT_DUST_PARAMS")

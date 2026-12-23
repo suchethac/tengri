@@ -825,6 +825,9 @@ class Parameters:
             dust_model=self.dust_model,
             dust_screens=self.dust_screens,
             dust_nebular_screen=self.dust_nebular_screen,
+            dust_t_birth_split=(self.dust_t_birth_yr, self.dust_transition_width_dex)
+            if self.dust_infer_t_birth
+            else None,
             dust_law_neb=self.dust_law_neb,
             dust_parameterization=self.dust_parameterization,
             dust_emission=self.dust_emission,
@@ -1573,6 +1576,16 @@ class Parameters:
         # Same validation the grammar layer runs, repeated for the flat surface.
         self.dust_t_birth_yr = float(kwargs.pop("dust_t_birth_yr", 1e7))
         self.dust_transition_width_dex = float(kwargs.pop("dust_transition_width_dex", 0.0))
+        # Opt-in (#2904): declare the split as dust_log_t_birth / dust_t_birth_width_dex,
+        # Fixed at the two settings above unless a prior frees them.
+        self.dust_infer_t_birth = kwargs.pop("dust_infer_t_birth", False)
+        if not isinstance(self.dust_infer_t_birth, bool):
+            raise ValueError(f"dust_infer_t_birth must be a bool, got {self.dust_infer_t_birth!r}")
+        if self.dust_infer_t_birth and self.dust_model != "two_component":
+            raise ValueError(
+                "dust_infer_t_birth needs dust_model='two_component' (the one model with "
+                f"a single birth-cloud boundary); got dust_model={self.dust_model!r}"
+            )
         if not 0.0 < self.dust_t_birth_yr < float("inf"):
             raise ValueError(
                 f"dust_t_birth_yr must be finite and > 0 yr, got {self.dust_t_birth_yr!r}"
@@ -3326,6 +3339,9 @@ class Parameters:
         # The molecular H2 settings change only a model that has the component (#4243).
         if self.molecular_h2:
             tail = (*tail, *((k, getattr(self, k)) for k in _H2_KEYED))
+        # The inferred age split changes the chain only when on (#2904).
+        if self.dust_infer_t_birth:
+            tail = (*tail, ("dust_infer_t_birth", True))
         return derive_key(self, _PARAMETERS_CACHE_KEY_POLICY, tail=tail)
 
     def __repr__(self) -> str:
@@ -3435,6 +3451,10 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     "dust_age_mixture": content("two-component age-mixture evaluation order changes the graph"),
     "dust_t_birth_yr": content("birth-cloud dispersal age sets the young/old mass split"),
     "dust_transition_width_dex": content("dispersal width of the young/old split (0 = step)"),
+    "dust_infer_t_birth": exclude(
+        "keyed in cache_key's tail only when True, so every other spec keeps its key and "
+        "its model's compile signature (#2904)"
+    ),
     "dust_lyman_cutoff_aa": content("Lyman cutoff wavelength affects model"),
     "dust_model": content("dust model type determines parameters"),
     "dust_screens": content(

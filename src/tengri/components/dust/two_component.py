@@ -61,6 +61,7 @@ from tengri.components.dust._params import (
     DUST_PARAMETERIZATIONS,
     SINGLE_COMPONENT_PARAMS,
     TAUV_MU_PARAMS,
+    t_birth_declarations,
 )
 from tengri.components.dust.attenuation import (
     merge_neb_screen_live_overrides,
@@ -298,6 +299,10 @@ class DustSEDComponentConfig(SEDComponentConfig):
         (default) is the hard step.  The young share of an SSP node is the
         exact fraction of its formed mass younger than ``t_birth_yr``
         (:mod:`tengri.components.stellar.age_boundary`).
+    infer_t_birth : bool
+        Declare the split as parameters (#2904): ``dust_log_t_birth`` [log10 yr]
+        and ``dust_t_birth_width_dex`` [dex], Fixed at ``t_birth_yr`` and
+        ``transition_width_dex`` unless a prior frees them. Default False.
     nebular_screen : str
         Which screen attenuates the nebular continuum, the discrete line
         catalog, and the fast-nebular fallback grid (#2234): ``"birth_cloud"``
@@ -355,6 +360,7 @@ class DustSEDComponentConfig(SEDComponentConfig):
     law_neb: str | None = None
     t_birth_yr: float = 1e7
     transition_width_dex: float = 0.0
+    infer_t_birth: bool = False
     #: Per-source dust-screen choice (#2234 replacement). Defaults match
     #: the pre-#2234 behavior for ``nebular_screen`` (young-limit screen,
     #: unconditional) and are a NEW default for ``shock_screen`` (previously
@@ -489,6 +495,11 @@ class DustSEDComponentConfig(SEDComponentConfig):
     def age_boundary_width_dex(self) -> float:
         """Dispersal width [dex] of the survival function at those boundaries."""
         return float(self.transition_width_dex)
+
+    @property
+    def age_boundary_traced(self) -> bool:
+        """Whether the stellar component reads the boundary and width from parameters."""
+        return bool(self.infer_t_birth)
 
 
 @dataclass(frozen=True)
@@ -877,6 +888,10 @@ class DustSEDComponent(TemplateThreading):
         if self.config.nebular_screen == NEBULAR_OWN_SCREEN:
             # The one declaration of dust_tau_neb (nebular_screen='own' only).
             decls.append(next(d for d in ATTENUATION_PARAMS if d.name == "dust_tau_neb"))
+        if self.config.infer_t_birth:
+            decls.extend(
+                t_birth_declarations(self.config.t_birth_yr, self.config.transition_width_dex)
+            )
         return decls
 
     def _screen_depths(self, params: Mapping[str, jnp.ndarray]) -> tuple[jnp.ndarray, jnp.ndarray]:

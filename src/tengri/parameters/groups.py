@@ -5024,6 +5024,17 @@ def _translate_dust_attenuation(dust_atten_dict: dict, result: dict) -> None:
             f"(got type={dust_type!r}). age_binned takes its edges from each screen's "
             f"'window_log_yr'; drop 't_birth_yr'."
         )
+    if "infer_t_birth" in dust_atten_dict:
+        if not isinstance(dust_atten_dict["infer_t_birth"], bool):
+            raise ValueError(
+                f"dust_attenuation 'infer_t_birth' must be a bool; got "
+                f"{dust_atten_dict['infer_t_birth']!r}."
+            )
+        if dust_atten_dict["infer_t_birth"] and dust_type != "two_component":
+            raise ValueError(
+                f"dust_attenuation 'infer_t_birth' needs type='two_component' (one "
+                f"birth-cloud boundary); got type={dust_type!r}."
+            )
     if "transition_width_dex" in dust_atten_dict and dust_type not in DUST_TYPES_WITH_AGE_SPLIT:
         raise ValueError(
             f"dust_attenuation 'transition_width_dex' needs an age split (got "
@@ -5474,6 +5485,8 @@ def _translate_age_split_and_lyc_keys(dust_atten_dict: dict, result: dict) -> No
         result["dust_transition_width_dex"] = _validate_transition_width_dex(
             dust_atten_dict["transition_width_dex"]
         )
+    if dust_atten_dict.get("infer_t_birth", False):
+        result["dust_infer_t_birth"] = True
 
     # Whether ALL stellar LyC is absorbed by neb_fesc (FSPS/CIGALE) or only the
     # young/birth-cloud population (default; bagpipes). See DustSEDComponent.
@@ -6810,9 +6823,11 @@ _GROUP_STRUCTURAL_KEYS: dict[str, frozenset[str]] = {
             # 'tauv_mu' (tau_v and mu in place of tau_bc/tau_diff). Two-component only.
             "parameterization",
             # Young/old split: birth-cloud dispersal age [yr] (two_component) and
-            # the dispersal width [dex] of every age edge (0 = hard step). Static.
+            # the dispersal width [dex] of every age edge (0 = hard step). Static
+            # unless infer_t_birth declares them as parameters (#2904).
             "t_birth_yr",
             "transition_width_dex",
+            "infer_t_birth",
             # Per-source dust-screen choice (#2234 replacement):
             # nebular_screen / shock_screen / agn_screen. Derived from
             # screen_keys() in _dust_keys.py -- the single home of this list
@@ -9830,6 +9845,7 @@ def _resolve_value(
             "age_mixture",
             "t_birth_yr",
             "transition_width_dex",
+            "infer_t_birth",
         }
         # A per-screen shape key (``slope_bc``, ``Rv_neb``, ...) carrying
         # ``FREE``, bare ``DEFAULT``, or a ``Distribution`` (``Fixed(...)``
@@ -10778,6 +10794,8 @@ def _add_structural_settings(group_name: str, group_output: dict, spec: Paramete
             group_output["t_birth_yr"] = float(spec.dust_t_birth_yr)
         if float(getattr(spec, "dust_transition_width_dex", 0.0)) != 0.0:
             group_output["transition_width_dex"] = float(spec.dust_transition_width_dex)
+        if bool(getattr(spec, "dust_infer_t_birth", False)):
+            group_output["infer_t_birth"] = True
         # Round-trip the #2529 escape geometry (non-default only).
         if str(getattr(spec, "dust_lyc_escape_geometry", "screened")) != "screened":
             group_output["lyc_escape_geometry"] = spec.dust_lyc_escape_geometry
