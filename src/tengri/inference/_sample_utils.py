@@ -277,6 +277,17 @@ def _as_posterior_like(fitter: Any, init_from: Any) -> Any:
 
     params = init_from if isinstance(init_from, Mapping) else getattr(init_from, "params", None)
     if isinstance(params, Mapping):
+        # In latent mode the physical pair stands for the latents (#3871): derive them first.
+        from tengri.components.stellar.sfh._latent_declining_exp import (
+            declining_exp_latents_from_physical,
+        )
+        from tengri.components.stellar.sfh.registry import PHYSICAL_DECLINING_EXP_NAMES
+
+        converted = declining_exp_latents_from_physical(params, fitter.spec)
+        derived = converted is not params
+        if derived:
+            params = converted
+            init_from = _ParamsShim(dict(converted))
         free = list(getattr(fitter.spec, "free_params", ()))
         try:
             fixed = set(fitter.spec.get_fixed_values())
@@ -284,6 +295,8 @@ def _as_posterior_like(fitter: Any, init_from: Any) -> Any:
             fixed = set()
         # ``Fitter._to_physical`` publishes the stochastic field under both names.
         known = {*fitter.spec.all_params, *fixed, "psd_xi", "sfh_field_xi"}
+        if derived:
+            known.update(PHYSICAL_DECLINING_EXP_NAMES)
         known.update(getattr(fitter, "_eline_amplitude_names", None) or ())
 
         unknown = sorted(name for name in params if name not in known)

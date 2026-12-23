@@ -80,6 +80,9 @@ def test_the_parameters_carry_the_full_prefix():
         "sfh_declining_exp_age_frac",
         # Fixed-only alias of the onset fraction above (#2748).
         "sfh_declining_exp_age_gyr",
+        # Latent names of the reparametrization, free only in latent mode (#3871).
+        "sfh_declining_exp_u_w",
+        "sfh_declining_exp_u_age",
     }, declared
 
 
@@ -136,10 +139,16 @@ def _sed(ssp_data, sfh_type, tau_gyr=2.0, age_gyr=5.0):
         redshift=Fixed(0.1),
     )
     params = dict(model.spec.sample(jax.random.PRNGKey(0)))
-    for key, value in (("tau_gyr", tau_gyr), ("age_frac", age_gyr / _AGE_AT_SED_Z)):
-        name = f"sfh_{sfh_type}_{key}"
-        if name in params:
-            params[name] = jnp.asarray(value)
+    # In latent mode the spec samples the latents, so the physical pair is passed as runtime
+    # keys: both names, since a single physical name next to the latents is refused (#3871).
+    if sfh_type == _TYPE:
+        for key, value in (("tau_gyr", tau_gyr), ("age_frac", age_gyr / _AGE_AT_SED_Z)):
+            params[f"sfh_{sfh_type}_{key}"] = jnp.asarray(value)
+    else:
+        for key, value in (("tau_gyr", tau_gyr), ("age_frac", age_gyr / _AGE_AT_SED_Z)):
+            name = f"sfh_{sfh_type}_{key}"
+            if name in params:
+                params[name] = jnp.asarray(value)
     sed = np.asarray(model.predict(params).rest_sed())
     return sed / np.max(sed)
 
@@ -205,9 +214,37 @@ def test_every_declared_parameter_moves_the_photometry(ssp_data_wne):
     params = model.spec.sample(jax.random.PRNGKey(0))
     grad = jax.grad(lambda p: jnp.sum(model.predict_photometry(p)))(params)
 
-    declared = SFH_REGISTRY[_TYPE].params
-    knobs = [n for n in declared if n.replace("_gyr", "_frac") not in declared]
+    # The knobs are the free parameters of the spec: in latent mode the physical pair is a
+    # derived output, not a sampled knob, so the latents stand for it here.
+    knobs = [n for n in model.spec.free_params if n in SFH_REGISTRY[_TYPE].params]
+    assert knobs, "no free declining_exp knob was sampled"
     for name in knobs:
         g = float(grad[name])
         assert np.isfinite(g), f"{name}: non-finite gradient {g}"
         assert g != 0.0, f"{name}: identically-zero gradient — an inert knob (#1764)"
+
+
+def test_a_physical_tau_next_to_latents_takes_effect_or_raises(ssp_data_wne):
+    """With tau free the spec holds the latents, so a lone physical tau must never be ignored.
+
+    A lone tau next to the latents is refused (the pair is one draw). The complete pair
+    takes effect: slower decline must change the prediction.
+    """
+    from tengri.config.exceptions import ConfigError
+    from tengri.observation import Photometry
+
+    obs = Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"])
+    model = SEDModel.build(
+        ssp_data=ssp_data_wne,
+        observation=obs,
+        sfh={"type": _TYPE, "all_params": FREE},
+        dust_attenuation={"type": "none"},
+        redshift=Fixed(0.1),
+    )
+    sample = dict(model.spec.sample(jax.random.PRNGKey(0)))
+    base = np.asarray(model.predict(sample).rest_sed())
+    with pytest.raises(ConfigError):
+        model.predict({**sample, "sfh_declining_exp_tau_gyr": 8.0}).rest_sed()
+    pair = {**sample, "sfh_declining_exp_tau_gyr": 8.0, "sfh_declining_exp_age_frac": 0.5}
+    changed = np.asarray(model.predict(pair).rest_sed())
+    assert float(np.max(np.abs(changed - base))) > 0.0

@@ -145,7 +145,9 @@ def _make_ssp() -> SSPData:
     """Synthetic UV->submm SSP (no data/ssp_*.h5 dependency; mirrors
     tests/conftest.py::synthetic_ssp_wide, kept local and small so this
     module's ~45 builds stay cheap). Factored out of the ``ssp`` fixture
-    (task-12 fix round 1, item 2)."""
+    (task-12 fix round 1, item 2). Normalized by ``physical_ssp``."""
+    from tests.conftest import physical_ssp
+
     n_met, n_age = 3, 25
     wave = jnp.logspace(2.0, 7.0, 1600)  # 100 A - 1 mm
     ages_gyr = jnp.linspace(-3.0, 1.14, n_age)
@@ -157,7 +159,8 @@ def _make_ssp() -> SSPData:
         * (1.0 + 0.10 * (lgmet - lgmet.mean()))[:, None, None]
     )
     flux = jnp.abs(flux) + 1e-12
-    return SSPData(ssp_wave=wave, ssp_flux=flux, ssp_lg_age_gyr=ages_gyr, ssp_lgmet=lgmet)
+    ssp = SSPData(ssp_wave=wave, ssp_flux=flux, ssp_lg_age_gyr=ages_gyr, ssp_lgmet=lgmet)
+    return physical_ssp(ssp)
 
 
 def _make_obs() -> Observation:

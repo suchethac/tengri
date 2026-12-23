@@ -606,21 +606,6 @@ class WavePrecomp:
         combination with ``n_subbands=0``; on its own it was silently inert,
         which meant asking for Taylor returned quadrature."""
 
-    fast_dust_emission: bool = False
-    """Approximate the dust IR re-emission *band projection* when its exact, fast
-    form is unavailable. For a ``modified_blackbody`` with fixed shape (``dust_T``,
-    ``dust_beta_ir``, ``dust_epsilon_mbb``) and fixed ``redshift``, the template is
-    linear in ``L_ir`` and its per-band integral ``R`` is precomputed once
-    (CIGALE ``dl2014`` style): the exact ``L_ir × R`` projection is then used
-    automatically, fastest *and* exact, no flag needed. This flag only bites when
-    that constant ``R`` cannot be formed (free emission shape / redshift, or
-    structured templates): ``True`` then samples the self-normalizing template at
-    the filter effective wavelength instead of integrating it through each
-    bandpass, much cheaper than the exact per-band integral (#622), at a
-    band-shape approximation (smooth on a modified blackbody; up to a few percent
-    on a band crossing a steep IR rise or a PAH complex). The energy balance is
-    unaffected either way."""
-
     _VALID_BAND_INTEGRATION: ClassVar[tuple[str, ...]] = (
         "quadrature",
         "taylor",
@@ -7813,11 +7798,8 @@ class SEDModel(_ModelRuntime):
            IGM Neutral Fraction Using Lyα Emission from Galaxies," ApJ, 856, 2 (2018).
            https://doi.org/10.3847/1538-4357/aab0a7
         """
-        from tengri.forward.result import SEDResult
-
-        # ``params`` may already be fully merged here (Prediction._obs_sed_on
-        # passes its own merged self._params, so the IGM/DLA reads below get
-        # real Fixed values via plain .get() rather than silently defaulting).
+        # ``params`` may already be fully merged here, so the IGM/DLA reads in
+        # _obs_sed_from_rest get real Fixed values rather than silent defaults.
         # _predict_rest_sed self-merges via predict_state internally and
         # refuses a Fixed key of its own (#2296), so it gets every key except
         # the declared Fixed ones; runtime arrays (sfh_t_gyr, sfh_sfr,
@@ -7832,9 +7814,37 @@ class SEDModel(_ModelRuntime):
         rest_result = self._predict_rest_sed(
             {k: v for k, v in params.items() if k not in _merged_in}, wave=wave
         )
+        return self._obs_sed_from_rest(rest_result.wavelength, rest_result.sed, params)
+
+    def _obs_sed_from_rest(self, rest_wave, rest_sed, params):
+        """Compute observed-frame SED from rest-frame wavelength and SED.
+
+        Applies redshift (wavelength x (1+z)), IGM/DLA absorption where
+        configured, and the Milky Way foreground screen. Does not run any
+        forward pass: the rest-frame SED is taken as input.
+
+        Parameters
+        ----------
+        rest_wave : array, shape (n_wave,)
+            Rest-frame wavelength grid [Angstrom].
+        rest_sed : array, shape (n_wave,)
+            Rest-frame spectral luminosity density [erg/s/Hz].
+        params : dict
+            Parameter values using public parameter names. Reads ``redshift``,
+            and (on active branches) ``dla_z``/``dla_log_n_hi``/``dla_temp``/
+            ``dla_b_turb`` and ``igm_x_HI``/``igm_bubble_mpc``.
+
+        Returns
+        -------
+        SEDResult
+            ``wavelength`` in the observed frame, ``sed`` in the observed
+            frame with IGM/DLA and MW foreground applied.
+        """
+        from tengri.forward.result import SEDResult
+
         z = self._get_redshift(params)
-        wave_obs = rest_result.wavelength * (1.0 + z)
-        sed_obs = rest_result.sed
+        wave_obs = rest_wave * (1.0 + z)
+        sed_obs = rest_sed
         if self._uses_igm or self._uses_dla:
             from tengri.components.igm.igm import igm_absorption
 
@@ -8046,6 +8056,7 @@ class SEDModel(_ModelRuntime):
             tail = (*tail, ("dust_ir_md_over_mh", self._dust_ir_md_over_mh))
         if getattr(self, "_uses_molecular", False):
             tail = (*tail, ("uses_molecular", True))
+        tail = (*tail, ("param_map", self._signature_param_map()))
         signature = derive_key(
             self,
             SIGNATURE_POLICY,
@@ -8054,6 +8065,20 @@ class SEDModel(_ModelRuntime):
         )
         self._signature_memo = signature
         return signature
+
+    def _signature_param_map(self) -> tuple:
+        """Sorted ``_param_map`` entries that key the model.
+
+        The map holds an identity entry for every registered parameter, including those of
+        components the model does not contain (#4244). An identity entry converts nothing, so it
+        is left out when the spec does not have the parameter. Every other entry is kept.
+        """
+        in_spec = set(self.spec.all_params)
+        return tuple(
+            (name, entry)
+            for name, entry in sorted(self._param_map.items())
+            if name in in_spec or entry != (name, 1.0, 0.0)
+        )
 
     def _dust_emission_reads_md_over_mh(self) -> bool:
         """Whether the dust-emission component reads the dust-to-H ratio (THEMIS)."""
@@ -14276,18 +14301,6 @@ class SEDModel(_ModelRuntime):
                 # Only replace if: (1) new state has content, or (2) old state was empty
                 if new_has_content or not old_has_content:
                     chain[idx] = replace(comp, _state=state)
-
-        # Bake the fast-dust-emission routing flag onto the dust component so
-        # ``apply`` can branch on it statically (structural, not a runtime arg).
-        if self._approx.get("fast_dust_emission"):
-            from dataclasses import replace as _replace
-
-            from tengri.components.dust.two_component import DustSEDComponent
-
-            for _i, _c in enumerate(chain):
-                if isinstance(_c, DustSEDComponent):
-                    chain[_i] = _replace(_c, fast_emission=True)
-                    break
 
         return chain
 

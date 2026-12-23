@@ -391,18 +391,21 @@ def test_bit_identical_at_zero_sigma_v_and_zero_sigma_lib():
 
 
 def test_integrated_halpha_flux_unchanged_across_sigma_v():
-    """The split changes H-alpha's shape, not its integrated flux: Gaussian
-    convolution with any normalized kernel conserves the integral, so the
-    windowed flux is unchanged whether sigma_v broadens the (unaffected)
-    stellar continuum or not (#2519).
+    """sigma_v broadens the stars, not H-alpha, so the line's flux in the window
+    is unchanged (#2519).
+
+    The line is the spectrum with nebular emission minus the same model without
+    it. Subtracting the window minimum instead would mix in the stellar H-alpha
+    absorption, which sigma_v does broaden (2% of the line flux here).
     """
     _cue_or_skip()
     ssp = _ssp_or_skip(_MILES_BARE)
     z = 0.05
     halpha_obs = _HALPHA_REST * (1.0 + z)
     wave_obs = jnp.linspace(halpha_obs - 9.0, halpha_obs + 9.0, 2000)
-    neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
-    model = _build_model_free_sigma_v(z, wave_obs, 5000.0, ssp, neb)
+    cue = {"type": "cue", "all_params": Fixed(DEFAULT)}
+    model = _build_model_free_sigma_v(z, wave_obs, 5000.0, ssp, cue)
+    stars = _build_model_free_sigma_v(z, wave_obs, 5000.0, ssp, {"type": "none"})
     p0 = dict(model.spec.sample(jax.random.PRNGKey(2)))
     p0["sfh_dpl_log_total_mass"] = jnp.asarray(10.0)
     p0["dust_tau_bc"] = jnp.asarray(0.0)
@@ -411,13 +414,11 @@ def test_integrated_halpha_flux_unchanged_across_sigma_v():
     trapz = np.trapezoid if hasattr(np, "trapezoid") else np.trapz
     fluxes = {}
     for sigma_v in (0.0, 300.0):
-        p = dict(p0)
-        p["sigma_v_kms"] = jnp.asarray(sigma_v)
-        flux = np.asarray(model.predict_spectrum(p))
-        cont = np.min(flux)
-        fluxes[sigma_v] = trapz(flux - cont, np.asarray(wave_obs))
+        p = {**p0, "sigma_v_kms": jnp.asarray(sigma_v)}
+        line = np.asarray(model.predict_spectrum(p)) - np.asarray(stars.predict_spectrum(p))
+        fluxes[sigma_v] = trapz(line, np.asarray(wave_obs))
 
-    assert fluxes[300.0] == pytest.approx(fluxes[0.0], rel=1e-4)
+    assert fluxes[300.0] == pytest.approx(fluxes[0.0], rel=1e-4, abs=0.0)
 
 
 def test_mutation_line_routed_back_through_stellar_kernel_would_fail_invariance():
