@@ -187,13 +187,9 @@ ax.set(xlabel=r"$\lambda_{\rm obs}$ [$\mu$m]", ylabel="transmission", xlim=(0.32
 ax.legend(frameon=False, fontsize=9, loc="upper right")
 fig.tight_layout()
 
-peaks = {
-    name: float(np.max(load_filter(name).trans)) for name in (BANDS_MEDIUM[0], BANDS_MEDIUM[-1])
-}
-print(
-    f"peak transmission: {peaks[BANDS_MEDIUM[0]]:.2f} at {BANDS_MEDIUM[0]}, "
-    f"{peaks[BANDS_MEDIUM[-1]]:.2f} at {BANDS_MEDIUM[-1]}"
-)
+peaks = {name: float(np.max(load_filter(name).trans)) for name in (BANDS_MEDIUM[0], BANDS_MEDIUM[-1])}
+print(f"peak transmission: {peaks[BANDS_MEDIUM[0]]:.2f} at {BANDS_MEDIUM[0]}, "
+      f"{peaks[BANDS_MEDIUM[-1]]:.2f} at {BANDS_MEDIUM[-1]}")
 
 # %% [markdown]
 # The peak transmission falls steadily from the blue end of the set to the red end (printed above).
