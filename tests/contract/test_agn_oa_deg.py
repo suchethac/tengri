@@ -462,10 +462,81 @@ def test_an_angle_put_on_a_built_spec_reaches_the_disc():
     assert moved.cache_key() != spec.cache_key()
 
 
+@pytest.mark.parametrize("oa", [30.0, 60.0])
+def test_a_repinned_angle_reaches_the_disc_and_survives_a_redshift_change(ssp_data_wne, oa):
+    """Re-pinning gives the angle, also at the torus's default and also across re-parses."""
+    agn = {
+        **_agn("fritz"),
+        "inc_deg": Fixed(50.0),
+        "disc": {"type": _ATTEN_DISC, "all_params": Fixed(tengri.DEFAULT)},
+    }
+    keys = {"sfh": _SFH, "dust_attenuation": _DUST, "redshift": Fixed(0.0)}
+    spec = tengri.parse_groups(agn=agn, **keys)
+    agn["torus"]["oa_deg"] = Fixed(oa)
+    given = _rest_sed(tengri.SEDModel(tengri.parse_groups(agn=agn, **keys), ssp_data_wne), {})
+    default = _rest_sed(tengri.SEDModel(spec, ssp_data_wne), {})
+    assert np.max(np.abs(given - default)) > 0.01 * np.max(default)
+    direct = spec.with_fixed_value("agn_oa_deg", oa)
+    chain = spec.with_fixed_value("agn_oa_deg", 100.0 - oa).with_fixed_value("agn_oa_deg", oa)
+    moved = chain.with_fixed_value("redshift", 0.5).with_fixed_value("redshift", 0.0)
+    for pinned in (direct, chain, moved):
+        assert not pinned.agn_disc_oa_at_default
+        sed = _rest_sed(tengri.SEDModel(pinned, ssp_data_wne), {})
+        np.testing.assert_allclose(sed, given, rtol=1e-12, atol=0.0)
+
+
+def test_fixed_default_is_the_angle_nobody_gave(ssp_data_wne):
+    """``oa_deg: Fixed(DEFAULT)`` asks for each block's own default, as the wildcard does."""
+    _, omitted = _disc_opening_factor(ssp_data_wne, "fritz")
+    _, default = _disc_opening_factor(ssp_data_wne, "fritz", oa_deg=Fixed(tengri.DEFAULT))
+    np.testing.assert_array_equal(default, omitted)
+
+
+@pytest.mark.parametrize("torus_keys", [{}, {"oa_deg": Fixed(30.0)}], ids=["default", "given"])
+@pytest.mark.parametrize("torus", ["cat3d_wind", "fritz"])
+def test_the_fast_photometry_table_puts_the_disc_where_the_exact_model_does(
+    ssp_data_wne, torus, torus_keys
+):
+    """At 51-54 deg a 40 deg disc is behind the torus and a 30 deg one is not."""
+    models = [
+        tengri.SEDModel.build(
+            ssp_data_wne,
+            observation=Observation(photometry=Photometry.from_names(("sdss_g", "sdss_z"))),
+            sfh=_SFH,
+            dust_attenuation=_DUST,
+            agn={
+                **_agn(torus, **torus_keys),
+                "ir_frac": Fixed(0.0),
+                "inc_deg": Uniform(51.0, 54.0),
+                "disc": {"type": _ATTEN_DISC, "all_params": Fixed(tengri.DEFAULT)},
+            },
+            redshift=Fixed(0.1),
+            approx=approx,
+        )
+        for approx in (None, tengri.WavePrecomp())
+    ]
+    declined = models[1].band_table_decline("agn", "band_table")
+    assert declined is None, declined.reason
+    exact, fast = (np.asarray(m.predict_photometry({"agn_inc_deg": 52.3})) for m in models)
+    np.testing.assert_allclose(fast, exact, rtol=1e-3)
+
+
+@pytest.mark.parametrize("oa", [5.0, 85.0])
+def test_a_repinned_angle_outside_the_library_range_is_refused(oa):
+    """A built spec takes no angle that the same build would refuse."""
+    agn = {
+        **_agn("cat3d_wind", oa_deg=Fixed(50.0)),
+        "disc": {"type": _ATTEN_DISC, "all_params": Fixed(tengri.DEFAULT)},
+    }
+    spec = tengri.parse_groups(sfh=_SFH, dust_attenuation=_DUST, agn=agn, redshift=Fixed(0.0))
+    with pytest.raises(ParameterError, match=r"\[10, 80\] deg of torus 'cat3d_wind' with disc"):
+        spec.with_fixed_value("agn_oa_deg", oa)
+
+
 def test_a_fit_override_of_an_angle_the_disc_would_not_read_is_refused(ssp_data_wne):
     """A disc built at its own default cannot follow ``params_override``; a given angle can."""
 
-    def fitter(**torus):
+    def fitter(override=60.0, **torus):
         agn = {
             **_agn("cat3d_wind", **torus),
             "disc": {"type": _ATTEN_DISC, "all_params": Fixed(tengri.DEFAULT)},
@@ -479,11 +550,13 @@ def test_a_fit_override_of_an_angle_the_disc_would_not_read_is_refused(ssp_data_
             redshift=Fixed(0.1),
         )
         flux = np.full(2, 1e-28)
-        return Fitter(model, flux, 0.1 * flux, params_override={"agn_oa_deg": 60.0})
+        return Fitter(model, flux, 0.1 * flux, params_override={"agn_oa_deg": override})
 
     with pytest.raises(ValueError, match=r"agn_oa_deg.*rebuild the model"):
         fitter()
     assert fitter(oa_deg=Fixed(50.0))._fixed_values["agn_oa_deg"] == 60.0
+    with pytest.raises(ParameterError, match="library range"):
+        fitter(85.0, oa_deg=Fixed(50.0))
 
 
 @pytest.mark.parametrize("oa", [Fixed(5.0), Fixed(85.0), Uniform(0.0, 90.0)])

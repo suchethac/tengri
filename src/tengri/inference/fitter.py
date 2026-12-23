@@ -2658,6 +2658,9 @@ class Fitter:
                         f"Fixed parameter from its spec at construction; rebuild the model with "
                         f"{key}={self._params_override[key]!r}."
                     )
+                if key == "agn_oa_deg":
+                    # Refuses an angle outside the range of the libraries that read it.
+                    self.spec.with_fixed_value(key, float(self._params_override[key]))
                 # Check if the built likelihood can read this parameter.
                 # Noise parameters are only wired into the likelihood when
                 # has_noise_model(spec) is True. If not, a noise_* override is

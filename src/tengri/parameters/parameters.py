@@ -2893,13 +2893,15 @@ class Parameters:
         -------
         Parameters
             New instance; the original is not modified. Unchanged (``self``)
-            when ``value`` already equals the current constant.
+            when ``value`` already equals the current constant, unless ``name`` is an
+            ``agn_oa_deg`` nobody gave: pinning it gives it, so the disc leaves its own default.
 
         Raises
         ------
         ParameterError
             If ``name`` is unknown or is a free parameter (a free parameter
-            has a prior, not a constant, so there is nothing to re-pin).
+            has a prior, not a constant, so there is nothing to re-pin), or if an
+            ``agn_oa_deg`` lies outside the library range of the blocks that read it.
 
         Notes
         -----
@@ -2914,7 +2916,17 @@ class Parameters:
             raise ParameterError(
                 f"Parameter {name!r} is free; with_fixed_value re-pins a Fixed parameter only."
             )
-        if current.bounds[0] is not None and float(current.bounds[0]) == float(value):
+        if name == "agn_oa_deg":
+            from tengri.parameters.opening_angle import check_opening_prior
+
+            check_opening_prior(self._opening_owner, Fixed(float(value)), self.agn_disc_block)
+        # An angle nobody gave is not the same constant: the disc sits at its own default.
+        not_given = name == "agn_oa_deg" and self.agn_disc_oa_at_default
+        if (
+            not not_given
+            and current.bounds[0] is not None
+            and float(current.bounds[0]) == float(value)
+        ):
             return self
         if name == "redshift" and getattr(self, "_parse_inputs", None) is not None:
             return self._reparsed_at_fixed_redshift(float(value))
@@ -2947,11 +2959,18 @@ class Parameters:
             warnings.simplefilter("ignore")
             at_cur = parse_groups(**{**inputs, "redshift": Fixed(float(cur))})
             fresh = parse_groups(**{**inputs, "redshift": Fixed(value)})
+        # An angle given after the parse can equal the torus's default, which repr cannot tell
+        # from an angle nobody gave.
+        angle_given = at_cur.agn_disc_oa_at_default and not self.agn_disc_oa_at_default
         carried = {
             n: d
             for n, d in self._distributions.items()
             if n != "redshift"
-            and (n not in at_cur._distributions or repr(at_cur._distributions[n]) != repr(d))
+            and (
+                n not in at_cur._distributions
+                or repr(at_cur._distributions[n]) != repr(d)
+                or (n == "agn_oa_deg" and angle_given)
+            )
         }
         return fresh.merge_observation_params(**carried) if carried else fresh
 

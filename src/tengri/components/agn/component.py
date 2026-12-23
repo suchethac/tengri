@@ -455,17 +455,34 @@ class AGNSEDComponent(TemplateThreading):
         kwargs["agn_attenuation_block"] = self.config.agn_attenuation_block
         kwargs["agn_norm"] = self.config.agn_norm
         kwargs["agn_polar_law"] = self.config.agn_polar_law
-        if self.config.agn_disc_oa_at_default:
-            # Nobody gave agn_oa_deg and the two defaults differ: hand over both internal
-            # angles, which the runner keeps when the public one is absent.
-            kwargs = internal_opening(
-                kwargs,
-                self.config.agn_torus_block,
-                self.config.agn_disc_block,
-                disc_at_default=True,
-            )
-            kwargs.pop("agn_oa_deg", None)
-        return kwargs
+        return self.disc_opening_kwargs(kwargs)
+
+    def disc_opening_kwargs(self, kwargs: dict[str, Any]) -> dict[str, Any]:
+        """``kwargs`` with the disc at its own opening angle when nobody gave one.
+
+        Every caller of the composable runner that starts from the spec's values goes
+        through here: the dense path, the term response and the band table.
+
+        Parameters
+        ----------
+        kwargs : dict
+            Runner keyword arguments holding the public ``agn_oa_deg``.
+
+        Returns
+        -------
+        dict
+            ``kwargs`` unchanged when the angle was given or the defaults agree; otherwise
+            both internal angles in place of ``agn_oa_deg``, which the runner keeps.
+        """
+        if not self.config.agn_disc_oa_at_default:
+            return kwargs
+        kwargs = internal_opening(
+            kwargs,
+            self.config.agn_torus_block,
+            self.config.agn_disc_block,
+            disc_at_default=True,
+        )
+        return {k: v for k, v in kwargs.items() if k != "agn_oa_deg"}
 
     def _term_band_photometry(
         self,

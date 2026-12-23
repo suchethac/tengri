@@ -1646,7 +1646,12 @@ def parse_groups(**kwargs) -> Parameters:
         elif group_dict or group == "_toplevel" or is_agn:
             resolved_kwargs[param_name] = final_dist
             provenance[param_name] = tag
-            if param_name == "agn_oa_deg" and final_dist.is_fixed and not tag.startswith("user_"):
+            # Fixed(DEFAULT) names no angle: each block keeps its own default, as when omitted.
+            not_given = param_name == "agn_oa_deg" and (
+                not tag.startswith("user_")
+                or _is_default_fixed(group_dict.get(_override_key_for(param_name, group_dict)))
+            )
+            if not_given and final_dist.is_fixed:
                 from tengri.parameters.opening_angle import disc_keeps_own_opening
 
                 resolved_kwargs["agn_disc_oa_at_default"] = disc_keeps_own_opening(
