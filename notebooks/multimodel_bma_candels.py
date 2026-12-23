@@ -60,17 +60,7 @@ warnings.filterwarnings("ignore")
 
 import tengri
 from _setup import FIG_DIR, REPO_ROOT
-from tengri import (
-    DEFAULT,
-    Fixed,
-    FREE,
-    ForwardModel,
-    Observation,
-    Photometry,
-    SEDModel,
-    Uniform,
-    WavePrecomp,
-)
+from tengri import DEFAULT, Fixed, FREE, ForwardModel, Observation, Photometry, SEDModel, Uniform, WavePrecomp
 from tengri.units import ab_mag_to_fnu
 
 
