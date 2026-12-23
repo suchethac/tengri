@@ -746,6 +746,11 @@ class IGMSEDComponent(TemplateThreading):
         for waves_key, sigma_key, out_key in (
             ("line_band_waves", "line_sigma_kms", "line_igm_transmission"),
             ("shock_line_band_waves", "shock_line_sigma_kms", "shock_line_igm_transmission"),
+            (
+                "nebular_line_phot_waves_rest",
+                "nebular_line_phot_sigma_kms",
+                "nebular_line_phot_igm_transmission",
+            ),
         ):
             waves, sigma = derived.get(waves_key), derived.get(sigma_key)
             if waves is not None and sigma is not None:

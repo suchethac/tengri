@@ -42,6 +42,7 @@ from tengri.utils.band_projection import project_bands
 
 __all__ = [
     "igm_weighted_parts",
+    "line_igm_correction",
     "spectral_igm_correction",
     "subband_igm_correction",
 ]
@@ -200,7 +201,9 @@ def spectral_igm_correction(parts, transmission, reach, wave, bands, z, band_fac
     return correction
 
 
-def subband_igm_correction(chunks, nodes_rest, transmission, wave, reach, band_factor):
+def subband_igm_correction(
+    chunks, nodes_rest, transmission, wave, reach, band_factor, t_at_nodes=None
+):
     r"""Correction for a band flux served as sub-band chunks, with no dense spectrum.
 
     The nebular grid serves a dusty model's nebular band flux as screened chunks
@@ -215,15 +218,22 @@ def subband_igm_correction(chunks, nodes_rest, transmission, wave, reach, band_f
     chunks : ndarray, shape (n_filters, n_subbands)
         Screened sub-band band fluxes [erg/s/Hz].
     nodes_rest : ndarray, shape (n_filters, n_subbands)
-        Their rest-frame nodes [Angstrom].
+        Their rest-frame nodes [Angstrom]. Unused when ``t_at_nodes`` is given.
     transmission : ndarray, shape (n_wave,)
-        IGM transmission on the rest grid at the runtime redshift.
+        IGM transmission on the rest grid at the runtime redshift. Unused when
+        ``t_at_nodes`` is given.
     wave : ndarray, shape (n_wave,)
-        Rest wavelength grid [Angstrom].
+        Rest wavelength grid [Angstrom]. Unused when ``t_at_nodes`` is given.
     reach : ndarray of int, shape (n_reach,)
         Filters the IGM can reach.
     band_factor : ndarray, shape (n_filters,)
         The band-averaged transmission the caller already applied.
+    t_at_nodes : ndarray, shape (n_filters, n_subbands) or None
+        Per-chunk transmission already evaluated where it lives, used in place of
+        interpolating ``transmission`` at ``nodes_rest``. The line rows of a
+        dust-free nebular grid carry the transmission averaged over each rendered
+        line profile; only the continuum chunks read ``T`` off the coarse rest
+        grid at their nodes.
 
     Returns
     -------
@@ -235,6 +245,41 @@ def subband_igm_correction(chunks, nodes_rest, transmission, wave, reach, band_f
     -----
     **JIT-compatible**: yes.
     """
-    t_nodes = jnp.interp(nodes_rest[reach], wave, transmission)
-    delta = jnp.sum(chunks[reach] * (t_nodes - band_factor[reach][:, None]), axis=-1)
+    if t_at_nodes is None:
+        t_at_nodes = jnp.interp(nodes_rest[reach], wave, transmission)
+    else:
+        t_at_nodes = t_at_nodes[reach]
+    delta = jnp.sum(chunks[reach] * (t_at_nodes - band_factor[reach][:, None]), axis=-1)
+    return jnp.zeros_like(band_factor).at[reach].add(delta)
+
+
+def line_igm_correction(line_bands, line_transmission, reach, band_factor):
+    r"""Correction for the grid's emission lines, each read at its profile-averaged transmission.
+
+    The nebular grid serves one band flux :math:`F_{jb}` per SED line (a Gaussian profile through
+    the filter, no IGM). The band factor :math:`\langle T\rangle_b` has already multiplied the
+    whole nebular flux, so each line adds :math:`F_{jb}(T_j - \langle T\rangle_b)`.
+
+    Parameters
+    ----------
+    line_bands : ndarray, shape (n_lines, n_filters)
+        Per-line band flux without the IGM [erg/s/Hz].
+    line_transmission : ndarray, shape (n_lines,)
+        IGM transmission averaged over each line's Gaussian profile [dimensionless].
+    reach : ndarray of int, shape (n_reach,)
+        Filters the IGM can reach.
+    band_factor : ndarray, shape (n_filters,)
+        The band-averaged transmission the caller already applied.
+
+    Returns
+    -------
+    ndarray, shape (n_filters,)
+        :math:`\sum_j F_{jb}(T_j - \langle T\rangle_b)` [erg/s/Hz], zero outside ``reach``.
+
+    Notes
+    -----
+    **JIT-compatible**: yes.
+    """
+    diff = line_transmission[:, None] - band_factor[reach][None, :]
+    delta = jnp.sum(line_bands[:, reach] * diff, axis=0)
     return jnp.zeros_like(band_factor).at[reach].add(delta)

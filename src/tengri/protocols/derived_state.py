@@ -614,6 +614,11 @@ class DerivedState:
     #: edge of the mean-IGM curve sits at a step, so the node-grid curve cannot give its factor.
     line_igm_transmission: jnp.ndarray | None = None
     shock_line_igm_transmission: jnp.ndarray | None = None
+    #: Profile-averaged IGM transmission at each of ``nebular_line_phot_waves_rest``,
+    #: shape (n_sed_lines,) [dimensionless]: the per-Q_H grid serves its line rows as
+    #: sub-band chunks, and a line on the Lyman-alpha step of the coarse rest-grid curve
+    #: reads the wrong ``T`` there; the profile average is the right factor.
+    nebular_line_phot_igm_transmission: jnp.ndarray | None = None
     #: ``sed_nebular`` as the nebular component published it, before any screen: the
     #: denominator of the transmission the exact band projection reads at each line (#4255).
     sed_nebular_intrinsic: jnp.ndarray | None = None
@@ -701,6 +706,9 @@ class DerivedState:
     nebular_phot_lnu_lines_precomp: jnp.ndarray | None = None
     nebular_phot_lnu_cont_precomp: jnp.ndarray | None = None
     nebular_line_phot_waves_rest: jnp.ndarray | None = None
+    #: Velocity width of each of those line rows [km/s]: the rendered Gaussian
+    #: ``nebular_line_phot_igm_transmission`` is averaged over.
+    nebular_line_phot_sigma_kms: jnp.ndarray | None = None
     # The same bucket with the young-limit dust screen already integrated THROUGH
     # each band, published by the dust component from the reddened continuum it
     # computes anyway (#1738). ``predict_via_precomp`` prefers this over reddening
@@ -732,6 +740,16 @@ class DerivedState:
     # ``predict_via_precomp``, which would otherwise add the bucket unscreened.
     nebular_phot_lnu_subband_precomp: jnp.ndarray | None = None
     nebular_subband_waves_rest_precomp: jnp.ndarray | None = None
+    #: Continuum-only twin of ``nebular_phot_lnu_subband_precomp``: its last K
+    #: columns (the 5 columns per SED line that lead it are the line chunks),
+    #: shape (n_filter, K) [erg/s/Hz]. Published separately because K is not
+    #: available at the observation site; the dust-free grid branch screens
+    #: these at their nodes and handles the line rows with their own
+    #: profile-averaged IGM transmission.
+    nebular_phot_lnu_cont_subband_precomp: jnp.ndarray | None = None
+    #: Rest wavelength of each continuum chunk [Angstrom], shape (n_filter, K):
+    #: the matching last K columns of ``nebular_subband_waves_rest_precomp``.
+    nebular_cont_subband_waves_rest_precomp: jnp.ndarray | None = None
     # The same chunks after the dust screen, shape (n_filter, n_subbands)
     # [erg/s/Hz]: summed over chunks they are ``nebular_phot_lnu_attenuated_precomp``.
     # Kept per chunk so the IGM can be evaluated at each chunk's node (#2679).

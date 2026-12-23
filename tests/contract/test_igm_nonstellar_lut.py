@@ -228,6 +228,7 @@ def test_a_dust_free_nebular_grid_without_its_correction_is_wrong(free_z_grid, m
 
     clear_structural_kernel_cache()
     monkeypatch.setattr(_igm_weighting, "subband_igm_correction", _zeroed)
+    monkeypatch.setattr(_igm_weighting, "line_igm_correction", _zeroed)
     try:
         worst = _grid_worst(free_z_grid)
     finally:

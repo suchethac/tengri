@@ -2648,6 +2648,7 @@ class Observation:
             if rest_t is not None and reach is not None:
                 from tengri.observation._igm_weighting import (
                     igm_weighted_parts,
+                    line_igm_correction,
                     spectral_igm_correction,
                     subband_igm_correction,
                 )
@@ -2682,9 +2683,22 @@ class Observation:
                 if neb_chunks is not None:
                     neb_nodes = state.derived["nebular_subband_waves_rest_precomp"]
                 elif dust_mode == "none":
-                    # Unscreened: the grid's lines over their profiles + continuum.
+                    # Unscreened: the grid's lines over their profiles + continuum. Where the
+                    # lines' profile-averaged transmission is published, the lines leave the
+                    # chunks and take it directly; the chunks keep the continuum only.
                     neb_chunks = state.derived.get("nebular_phot_lnu_subband_precomp")
                     neb_nodes = state.derived.get("nebular_subband_waves_rest_precomp")
+                    line_t = state.derived.get("nebular_line_phot_igm_transmission")
+                    cont_nodes = state.derived.get("nebular_cont_subband_waves_rest_precomp")
+                    if line_t is not None and cont_nodes is not None and neb_chunks is not None:
+                        n_cont = cont_nodes.shape[-1]
+                        neb_chunks, neb_nodes = neb_chunks[:, -n_cont:], cont_nodes
+                        correction = correction + line_igm_correction(
+                            state.derived["nebular_phot_lnu_lines_precomp"],
+                            line_t,
+                            reach,
+                            igm_factor,
+                        )
                 if neb_chunks is not None:
                     correction = correction + subband_igm_correction(
                         neb_chunks,

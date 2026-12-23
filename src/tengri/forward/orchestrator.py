@@ -330,6 +330,7 @@ _CANONICAL_UNITS: dict[str, str] = {
     "line_band_frac": "",
     "line_igm_transmission": "",
     "shock_line_igm_transmission": "",
+    "nebular_line_phot_igm_transmission": "",
     "sed_nebular_intrinsic": "erg/s/Hz",
     "shock_line_band_waves": "Angstrom",
     "shock_line_sigma_kms": "km/s",
@@ -358,6 +359,7 @@ _CANONICAL_UNITS: dict[str, str] = {
     "nebular_phot_lnu_lines_precomp": "erg/s/Hz",
     "nebular_phot_lnu_cont_precomp": "erg/s/Hz",
     "nebular_line_phot_waves_rest": "Angstrom",
+    "nebular_line_phot_sigma_kms": "km/s",
     # The same bucket with the young-limit screen integrated THROUGH each band,
     # published by the dust component from the reddened continuum (#1738). Replaces
     # the lambda_eff screening of the key above rather than adding to it, the
@@ -368,6 +370,8 @@ _CANONICAL_UNITS: dict[str, str] = {
     # Nebular sub-band channels served by the per-Q_H grid (see DerivedState).
     "nebular_phot_lnu_subband_precomp": "erg/s/Hz",
     "nebular_subband_waves_rest_precomp": "Angstrom",
+    "nebular_phot_lnu_cont_subband_precomp": "erg/s/Hz",
+    "nebular_cont_subband_waves_rest_precomp": "Angstrom",
     "nebular_restband_lnu_subband_precomp": "erg/s/Hz",
     "nebular_restband_subband_waves_precomp": "Angstrom",
     "nebular_eb_absorbed_per_qh_grid_precomp": "erg/s per (photon/s)",

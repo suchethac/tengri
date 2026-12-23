@@ -1064,6 +1064,7 @@ class NebularSEDComponent(TemplateThreading):
                 derived_overrides["nebular_line_phot_waves_rest"] = jnp.asarray(
                     grid.sed_line_waves
                 )
+                derived_overrides["nebular_line_phot_sigma_kms"] = jnp.asarray(grid.line_sigma_kms)
                 if grid.cont_subband_frac is not None:
                     # The observed sub-bands at the EVALUATION redshift: each SED
                     # line spread over its rendered profile, plus the continuum's
@@ -1072,6 +1073,18 @@ class NebularSEDComponent(TemplateThreading):
                     phi_sub, lam_sub = nebular_subband_decomposition(packed, z, grid)
                     derived_overrides["nebular_phot_lnu_subband_precomp"] = phi_sub
                     derived_overrides["nebular_subband_waves_rest_precomp"] = lam_sub
+                    # The decomposition packs 5 rendered line columns per SED line
+                    # first; the trailing K columns are the continuum chunks, which
+                    # the dust-free grid branch screens at their nodes without the
+                    # line columns. K is static on the table; slicing keeps one
+                    # computation path for both keys.
+                    n_cont = int(grid.cont_subband_frac.shape[-1])
+                    derived_overrides["nebular_phot_lnu_cont_subband_precomp"] = phi_sub[
+                        :, -n_cont:
+                    ]
+                    derived_overrides["nebular_cont_subband_waves_rest_precomp"] = lam_sub[
+                        :, -n_cont:
+                    ]
                 derived_overrides["nebular_phot_lnu_precomp"] = line_bands.sum(axis=-2) + cont_band
             else:
                 derived_overrides["nebular_phot_lnu_precomp"] = mix_dig_grid_reconstruction(
