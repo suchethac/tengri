@@ -183,7 +183,10 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_agn_attenuation_block": content("AGN attenuation block selector (#1462)"),
     "_agn_polar_law": content("AGN polar-dust extinction law changes the emitted SED"),
     "_agn_ir_frac_window": content("AGN CIGALE lambda_fracAGN window changes the AGN dust power"),
-    "_agn_disc_oa_at_default": content("the AGN disc's opening angle changes the emitted SED"),
+    "_agn_disc_oa_at_default": exclude(
+        "keyed in compile_signature's tail only when True, so a model whose disc reads the given "
+        "or shared angle keeps its signature (the rule of #4243)"
+    ),
     "_agn_norm": content("AGN cross-block normalization policy changes the emitted SED"),
     "_agn_config": content("frozen AGNConfig, keyed field by field"),
     "_agn_ir_frac_dist": content("AGN IR-fraction Distribution, keyed via jit_cache_key"),

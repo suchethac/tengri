@@ -8072,6 +8072,8 @@ class SEDModel(_ModelRuntime):
             tail = (*tail, ("dust_ir_md_over_mh", self._dust_ir_md_over_mh))
         if getattr(self, "_uses_molecular", False):
             tail = (*tail, ("uses_molecular", True))
+        if self._agn_disc_oa_at_default:
+            tail = (*tail, ("agn_disc_oa_at_default", True))
         tail = (*tail, ("param_map", self._signature_param_map()))
         signature = derive_key(
             self,
