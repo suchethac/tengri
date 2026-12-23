@@ -103,7 +103,7 @@ References
        arXiv:1504.00900, doi:10.1088/0004-637X/806/1/82
 .. [2] Conroy, C., Gunn, J. E., & White, M. (2009), "The Propagation of
        Uncertainties in Stellar Population Synthesis Modeling. I.",
-       ApJ, 699, 486. arXiv:0905.0391, doi:10.1088/0004-637X/699/1/486
+       ApJ, 699, 486. arXiv:0809.4261, doi:10.1088/0004-637X/699/1/486
 """
 
 from __future__ import annotations

@@ -135,22 +135,12 @@ def provenance_check(results_dir: Path) -> dict:
 def relaxation_audit(rows: list[dict]) -> dict:
     """Does each relaxed configuration still need its relaxation?
 
-    ``_adoption.RELAXED_CONFIGS`` holds ``{"III"}`` and the reason is recorded
-    there: across the superseded suite, 0 of 17 Configuration III cells cleared
-    a zero-divergence bar, so it is judged on convergence and a divergence rate
-    instead. That measurement was taken when III was the nonparametric
-    continuity model.
-
-    The 20x6 scheme redefined the configurations. III is now delayed-tau at six
-    free parameters and continuity moved to I and VI, so the key selects a
-    different model than the one the exemption was measured on. This reports
-    whether the cells on disk actually need it, because a relaxation nobody
-    needs is not harmless: ``_adoption`` requires every figure drawing a
-    relaxed configuration to say so in its caption, and that caveat would be
-    describing a bar the cells clear outright.
-
-    Deciding what to do about it is the owner's -- moving the key silently
-    would change which cells the paper draws.
+    ``_adoption.RELAXED_CONFIGS`` names the continuity-SFH configurations and
+    records why. The key is a label, and a relabeled suite can leave it on a
+    different model than the one the exemption was measured on (#2496). This
+    reports whether the cells on disk need it, because a relaxation nobody needs
+    is not harmless: every figure drawing a relaxed configuration must say so in
+    its caption, and that caveat would describe a bar the cells clear outright.
     """
     from _adoption import RELAXED_CONFIGS
 
