@@ -7034,8 +7034,9 @@ class SEDModel(_ModelRuntime):
         """Publish ``sfr`` as ``(t, sfr)`` bounded to ``[0, age(z)]`` with the formed mass (#2640).
 
         Applies the component's own :func:`bounded_rescaled_history` after the
-        SFH evaluation, so ``predict_sfh`` / ``predict_sfh_quantities`` publish
-        the same history the stellar component does (no second normalization).
+        SFH evaluation, so ``predict_sfh`` and the derived-quantity route
+        (``_predict_sfh_quantities``) publish the same history the stellar
+        component does (no second normalization).
         With ``resample`` (a callable ``(values, age_at_z_gyr) -> (t_gyr,
         values_out)``) the rescaled history is resampled onto the output grid,
         which ends at ``age(z)``; returns ``(t_gyr, values_out)``.
@@ -7647,8 +7648,8 @@ class SEDModel(_ModelRuntime):
         -----
         **JIT-compatible**: no, computes SED components via the
         orchestrator path (:meth:`predict_state`) which is not
-        JIT'd. For JIT-compatible SED access, use
-        :meth:`predict_sed_quantities` instead.
+        JIT'd. For JIT-compatible derived-quantity access, use
+        :meth:`predict_properties` instead.
 
         **Physical units**:
 
@@ -7682,7 +7683,7 @@ class SEDModel(_ModelRuntime):
         See Also
         --------
         predict_obs_sed : Observed-frame SED (redshifted + IGM).
-        predict_sed_quantities : JIT-compatible SED-derived quantities.
+        predict_properties : JIT-compatible derived properties.
         """
         from tengri.forward.result import SEDResult
 
@@ -10660,7 +10661,7 @@ class SEDModel(_ModelRuntime):
 
         Notes
         -----
-        **JIT-compatible**: no, wraps :meth:`predict_sfh_quantities`.
+        **JIT-compatible**: no, wraps the internal SFH quantities route.
 
         Uses Case B recombination coefficients (Leitherer et al. 1999 [1]_).
         Errors from the SFH computation propagate to the caller; there is no
@@ -10668,7 +10669,7 @@ class SEDModel(_ModelRuntime):
 
         See Also
         --------
-        predict_sfh_quantities : JIT-compatible SFH quantities including sfr_10myr.
+        predict_properties : JIT-compatible derived properties, including sfr_10myr.
 
         References
         ----------
@@ -10729,7 +10730,7 @@ class SEDModel(_ModelRuntime):
         Convenience wrapper around :meth:`predict` that extracts the key
         SFH-derived scalars into a plain dict. Use :meth:`predict` for
         lazy on-demand access to all quantities, or
-        :meth:`predict_sfh_quantities` for JIT-compatible batch computation.
+        :meth:`predict_properties` for JIT-compatible batch computation.
 
         Parameters
         ----------
@@ -10752,7 +10753,7 @@ class SEDModel(_ModelRuntime):
         **JIT-compatible**: no, wraps :meth:`predict`.
 
         Convenience wrapper around the lazy :meth:`predict` object.
-        For batch operations, use :meth:`predict_sfh_quantities` directly
+        For batch operations, use :meth:`predict_properties` directly
         with :func:`jax.vmap`.
         """
         pred = self.predict(params)
@@ -10957,28 +10958,6 @@ class SEDModel(_ModelRuntime):
 
         return result
 
-    def predict_sfh_quantities(self, params):
-        """Deprecated. Use ``model.predict_properties(params, names=(...))``.
-
-        .. deprecated:: 2026-07
-           Superseded by the property catalog and the ``Prediction`` surface
-           (#1043 contract §2). The body is unchanged, this shim is bit-exact
-           with the method it replaces, so migrating changes no number.
-           Will be removed in tengri v1.0.
-
-        Returns
-        -------
-        Same as :meth:`_predict_sfh_quantities`.
-        """
-        warnings.warn(
-            "predict_sfh_quantities() is deprecated, use "
-            "model.predict_properties(params, names=(...)) instead "
-            "(cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self._predict_sfh_quantities(params)
-
     def _predict_sfh_quantities(self, params):
         """Compute SFH-derived quantities in JIT-compatible form.
 
@@ -11056,16 +11035,18 @@ class SEDModel(_ModelRuntime):
         **Batch over 10,000 posterior samples:**
 
         >>> import jax
-        >>> sfh_fn = jax.vmap(model.predict_sfh_quantities)
+        >>> sfh_fn = jax.vmap(
+        ...     lambda p: model.predict_properties(p, names=("stellar_mass",))
+        ... )
         >>> sfh_batch = sfh_fn(params_batch)
-        >>> sfh_batch.stellar_mass  # shape (10000,)
-        >>> print(sfh_batch.stellar_mass.mean())
+        >>> sfh_batch["stellar_mass"]  # shape (10000,)
+        >>> print(sfh_batch["stellar_mass"].mean())
 
         See Also
         --------
         predict : Lazy prediction for single-galaxy exploration (non-JIT).
         predict_sfh : SFH on linear-time grid for visualization.
-        predict_sed_quantities : JIT-compatible SED quantities.
+        predict_properties : JIT-compatible derived properties.
         """
         from tengri.forward.prediction import SFHQuantities
         from tengri.utils.sed_quantities import (
@@ -11090,7 +11071,7 @@ class SEDModel(_ModelRuntime):
         # 'dsps_native', and NaN for 'dsps_met_table' -- which ``Posterior`` then
         # vmapped over every sample. Measured in #1500.
         #
-        # The default already routed here "so predict_sfh_quantities returns the
+        # The default already routed here "so the quantities route returns the
         # same stellar_mass / weights as predict_derived ... was 4.1% apart with
         # the legacy rectangle rule". That consistency fix was applied to the
         # values someone happened to test; the rest kept the divergent path. Now
@@ -11142,28 +11123,6 @@ class SEDModel(_ModelRuntime):
             mass_weighted_age_gyr=mw_age,
             mass_weighted_metallicity=mw_z,
         )
-
-    def predict_sed_quantities(self, params):
-        """Deprecated. Use ``model.predict_properties(params, names=(...))``.
-
-        .. deprecated:: 2026-07
-           Superseded by the property catalog and the ``Prediction`` surface
-           (#1043 contract §2). The body is unchanged, this shim is bit-exact
-           with the method it replaces, so migrating changes no number.
-           Will be removed in tengri v1.0.
-
-        Returns
-        -------
-        Same as :meth:`_predict_sed_quantities`.
-        """
-        warnings.warn(
-            "predict_sed_quantities() is deprecated, use "
-            "model.predict_properties(params, names=(...)) instead "
-            "(cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self._predict_sed_quantities(params)
 
     def _predict_sed_quantities(self, params):
         """Compute SED-derived quantities in JIT-compatible form.
@@ -11256,22 +11215,25 @@ class SEDModel(_ModelRuntime):
         **Batch over posterior samples:**
 
         >>> import jax
-        >>> sed_fn = jax.vmap(model.predict_sed_quantities)
+        >>> sed_fn = jax.vmap(
+        ...     lambda p: model.predict_properties(
+        ...         p, names=("m_uv", "dn4000", "irx", "uv_slope_beta")
+        ...     )
+        ... )
         >>> sed_batch = sed_fn(params_batch)
-        >>> sed_batch.m_uv  # shape (n_samples,)
-        >>> sed_batch.dn4000.mean()
+        >>> sed_batch["m_uv"]  # shape (n_samples,)
+        >>> sed_batch["dn4000"].mean()
 
         **Computing IRX − β relation:**
 
-        >>> sed_q = sed_fn(params_batch)
-        >>> irx = sed_q.irx
-        >>> beta = sed_q.uv_slope_beta
+        >>> irx = sed_batch["irx"]
+        >>> beta = sed_batch["uv_slope_beta"]
         >>> # Compare to Meurer et al. (1999) IRX-β calibration
 
         See Also
         --------
         predict : Lazy prediction for single-galaxy exploration.
-        predict_sfh_quantities : JIT-compatible SFH quantities.
+        predict_properties : JIT-compatible derived properties.
         predict_rest_sed : Full rest-frame SED (for custom analysis).
         """
         # Dispatch to the orchestrator-backed bridge. Same semantics shift
@@ -11292,118 +11254,6 @@ class SEDModel(_ModelRuntime):
         return state_to_sed_quantities(self.predict_state(params))
 
     # ── Component orchestrator path ───────────────────────────────────
-
-    def predict_sfh_quantities_components(self, params):
-        """Deprecated alias of :meth:`predict_sfh_quantities`.
-
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            The migration-era A/B twin is gone, the canonical method is
-            orchestrator-routed. Removed in tengri v1.0.
-        """
-        warnings.warn(
-            "predict_sfh_quantities_components() is deprecated, use "
-            "state_to_sfh_quantities(model.predict_state(params)) for these "
-            "exact numerics, or predict_sfh_quantities(params) / "
-            "model.predict(params).sfh for the canonical surface. "
-            "Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        from tengri.forward import state_to_sfh_quantities
-
-        return state_to_sfh_quantities(self.predict_state(params))
-
-    def predict_sed_quantities_components(self, params):
-        """Deprecated alias of :meth:`predict_sed_quantities`.
-
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            The migration-era A/B twin is gone, the canonical method is
-            orchestrator-routed. Removed in tengri v1.0.
-        """
-        warnings.warn(
-            "predict_sed_quantities_components() is deprecated, use "
-            "predict_sed_quantities(params) (same orchestrator numerics). "
-            "Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self._predict_sed_quantities(params)
-
-    def predict_radio_quantities(self, params):
-        """Orchestrator-path radio quantities.
-
-        Returns
-        -------
-        RadioQuantities
-            ``l_1p4ghz``, ``l_thermal``, ``l_nonthermal``, ``q_ir``.
-            Fields are NaN if the configured chain has no
-            :class:`RadioSEDComponent`.
-
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            Interactive getter moved to the lazy Prediction wrapper:
-            ``model.predict(params).radio`` (one cached forward pass shared across
-            all derived quantities). Removed in tengri v1.0.
-        """
-        warnings.warn(
-            "predict_radio_quantities() is deprecated, use "
-            "model.predict(params).radio instead "
-            "(cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        from tengri.forward import state_to_radio_quantities
-
-        return state_to_radio_quantities(self.predict_state(params))
-
-    def predict_xray_quantities(self, params):
-        """Orchestrator-path X-ray quantities.
-
-        Returns
-        -------
-        XRayQuantities
-            ``l_x_xrb``, ``l_x_agn``, ``l_x_total``.
-
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            Interactive getter moved to the lazy Prediction wrapper:
-            ``model.predict(params).xray`` (one cached forward pass shared across
-            all derived quantities). Removed in tengri v1.0.
-        """
-        warnings.warn(
-            "predict_xray_quantities() is deprecated, use "
-            "model.predict(params).xray instead "
-            "(cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        from tengri.forward import state_to_xray_quantities
-
-        return state_to_xray_quantities(self.predict_state(params))
-
-    def predict_ionizing_quantities(self, params):
-        """Orchestrator-path ionizing-photon quantities.
-
-        Returns
-        -------
-        IonizingQuantities
-            ``xi_ion``. ``q_h`` was retired with no alias (#1206 §C); read
-            ``log_q_h`` from :meth:`predict_properties` instead
-            (``q_h = 10**log_q_h``).
-
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            Interactive getter moved to the lazy Prediction wrapper:
-            ``model.predict(params).ionizing`` (one cached forward pass shared across
-            all derived quantities). Removed in tengri v1.0.
-        """
-        warnings.warn(
-            "predict_ionizing_quantities() is deprecated, use "
-            "model.predict(params).ionizing instead "
-            "(cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        from tengri.forward import state_to_ionizing_quantities
-
-        return state_to_ionizing_quantities(self.predict_state(params))
 
     def _photometry_via_state(self, params):
         """Photometry through the orchestrator path (internal).

@@ -506,10 +506,6 @@ class ForwardModel(_ModelRuntime):
         """Delegate to :meth:`SEDModel.predict_sfh` on the inner SED."""
         return self._inner_sed_for_delegation().predict_sfh(params, *args, **kwargs)
 
-    def predict_sfh_quantities(self, params, *args, **kwargs):
-        """Delegate to :meth:`SEDModel.predict_sfh_quantities` on the inner SED."""
-        return self._inner_sed_for_delegation()._predict_sfh_quantities(params, *args, **kwargs)
-
     def predict_rest_sed(self, params, *args, **kwargs):
         """Delegate to :meth:`SEDModel.predict_rest_sed` on the inner SED."""
         return self._inner_sed_for_delegation()._predict_rest_sed(params, *args, **kwargs)

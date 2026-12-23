@@ -13,8 +13,6 @@ Three guarantees:
 
 from __future__ import annotations
 
-import warnings
-
 import chex
 import jax.numpy as jnp
 import pytest
@@ -42,69 +40,30 @@ def model(synthetic_ssp_wide, synthetic_tophat_obs):
     )
 
 
-def _no_dep_warnings():
-    ctx = warnings.catch_warnings()
-    warnings.simplefilter("ignore", DeprecationWarning)
-    return ctx
-
-
 class TestTwinShims:
-    """Migration-era ``*_components`` twins: warn + bit-exact pass-through."""
+    """Migration-era ``*_components`` twins: warn + bit-exact pass-through.
+
+    The SFH/SED quantities twins of this family were removed outright in
+    #3547 (no deprecated name ships in v0.x); the photometry twin remains.
+    """
 
     def test_photometry_twin_warns_and_matches(self, model):
         with pytest.warns(DeprecationWarning, match="predict_photometry"):
             via_shim = model.predict_photometry_components({})
         chex.assert_trees_all_close(via_shim, model._photometry_via_state({}), rtol=0)
 
-    def test_sfh_quantities_twin_warns_and_matches(self, model):
-        from tengri.forward import state_to_sfh_quantities
-
-        with pytest.warns(DeprecationWarning, match="state_to_sfh_quantities"):
-            via_shim = model.predict_sfh_quantities_components({})
-        direct = state_to_sfh_quantities(model.predict_state({}))
-        chex.assert_trees_all_close(
-            jnp.asarray(via_shim.stellar_mass), jnp.asarray(direct.stellar_mass), rtol=0
-        )
-
-    def test_sed_quantities_twin_warns_and_matches_canonical(self, model):
-        with pytest.warns(DeprecationWarning, match="predict_sed_quantities"):
-            via_shim = model.predict_sed_quantities_components({})
-        with _no_dep_warnings():
-            canonical = model.predict_sed_quantities({})
-        chex.assert_trees_all_close(
-            jnp.asarray(via_shim.l_bol), jnp.asarray(canonical.l_bol), rtol=0
-        )
-
 
 class TestTailShims:
-    """Zero-caller interactive getters: warn, behavior unchanged."""
+    """Zero-caller interactive getters: warn, behavior unchanged.
 
-    @pytest.mark.parametrize(
-        "method",
-        [
-            "predict_luminosity",
-            "predict_ionizing_quantities",
-            "predict_radio_quantities",
-        ],
-    )
+    The radio / X-ray / ionizing getters of this family were removed outright
+    in #3547; ``predict_luminosity`` remains deprecated until v1.0.
+    """
+
+    @pytest.mark.parametrize("method", ["predict_luminosity"])
     def test_tail_method_warns(self, model, method):
         with pytest.warns(DeprecationWarning, match="model.predict"):
             getattr(model, method)({})
-
-    def test_xray_quantities_shim_warns_on_a_model_with_an_xray_block(
-        self, synthetic_ssp_wide, synthetic_tophat_obs
-    ):
-        """predict_xray_quantities needs the X-ray component, so it gets a model with one."""
-        xray_model = SEDModel.build(
-            ssp_data=synthetic_ssp_wide,
-            observation=synthetic_tophat_obs,
-            sfh={"type": "dpl"},
-            neb={"type": "none"},
-            xray={"type": "yang20"},
-            redshift=Fixed(0.1),
-        )
-        with pytest.warns(DeprecationWarning, match="model.predict"):
-            xray_model.predict_xray_quantities({})
 
     def test_emission_lines_warns_before_backend_error(self, model):
         """The shim warns even when the no-nebular model then raises."""

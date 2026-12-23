@@ -3,7 +3,7 @@
 
 This module provides the computational primitives used by both the lazy
 ``Prediction`` object (for single-galaxy exploration) and the JIT-compatible
-``predict_sfh_quantities`` / ``predict_sed_quantities`` methods (for
+property catalog (:meth:`SEDModel.predict_properties`, for
 population-level batch computation via ``jax.vmap``).
 
 All functions are:

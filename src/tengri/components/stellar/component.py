@@ -4783,7 +4783,7 @@ class StellarSEDComponent:
         # to "how much stellar mass is left", and when the grid cannot say, the
         # honest answer is NaN; not the formed mass, which silently asserts zero
         # mass loss (typically 30-40% of the formed mass; #1131). The old
-        # ``predict_sfh_quantities`` returned NaN here and was right to.
+        # ``_predict_sfh_quantities`` returned NaN here and was right to.
         log_mstar_formed = jnp.log10(jnp.maximum(jnp.sum(age_weights), 1e-30))
         if ssp.ssp_mass_remaining is not None:
             # Surviving mass is the joint-weight contraction with each (age, Z) node

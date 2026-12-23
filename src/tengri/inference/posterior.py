@@ -829,7 +829,7 @@ class Posterior:
         )
 
         # The body below is UNCHANGED on purpose. `derived` routes through
-        # `predict_sfh_quantities`, a separate internal recompute path from the
+        # `_predict_sfh_quantities`, a separate internal recompute path from the
         # orchestrator `state_to_*` functions the property catalog is pinned to,
         # so the two agree to ~1e-10 but are not bit-identical (the Phase 1
         # finding). Contract §7 requires a *bit-exact* shim for one cycle, so we
@@ -855,11 +855,9 @@ class Posterior:
                 stacklevel=2,
             )
 
-        # The PRIVATE twin. `predict_sfh_quantities` is deprecated (#1049), and a
-        # deprecated shim must not warn about a *second* method the user never
-        # called, `derived` already tells them what to do. The public name is
-        # also invisible to the acceptance grep, because vmap takes the method as
-        # a REFERENCE (`vmap(model.name)`), not a call (`model.name(...)`).
+        # The PRIVATE twin: the deprecated public shim is gone (#1049 lineage),
+        # and a deprecated shim must not warn about a *second* method the user
+        # never called, `derived` already tells them what to do.
         sfh_batch = jax.vmap(self._model._predict_sfh_quantities)(self.samples)
 
         # Extract and convert NamedTuple fields to dict

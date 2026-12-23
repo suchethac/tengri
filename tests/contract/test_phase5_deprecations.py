@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 r"""Contract §6: a deprecated method warns, and returns *exactly* what it always did.
 
-Phase 5 of #1043 (#1049). Six ``SEDModel`` methods are superseded by the property
+Phase 5 of #1043 (#1049). Four ``SEDModel`` methods are superseded by the property
 catalog and the ``Prediction`` surface. Each keeps its body untouched behind a
 private twin, so migrating a user changes no number:
 
@@ -12,9 +12,12 @@ deprecated                 replacement
 ``predict_obs_sed``        ``pred.obs_sed()``
 ``predict_derived``        ``pred.properties``
 ``predict_magnitudes``     ``pred.magnitudes()``
-``predict_sfh_quantities`` ``predict_properties(names=...)``
-``predict_sed_quantities`` ``predict_properties(names=...)``
 =========================  ==========================================
+
+(Two more from the original six, ``predict_sfh_quantities`` and
+``predict_sed_quantities``, were removed outright in #3547 — no deprecated name
+ships in v0.x — together with the four ``*_components`` / radio / X-ray /
+ionizing shims of cleanup PR-2.)
 
 Two things must hold, and the second is the one that bites: the warning has to
 fire for a **user**, and it must never fire because *tengri itself* called the old
@@ -41,8 +44,6 @@ DEPRECATED = [
     "predict_obs_sed",
     "predict_derived",
     "predict_magnitudes",
-    "predict_sfh_quantities",
-    "predict_sed_quantities",
 ]
 
 
@@ -189,46 +190,6 @@ def test_the_library_does_not_warn_at_itself(model, params):
         # Also exercise posterior.properties (non-deprecated)
         _ = posterior.properties["stellar_mass"]
         _ = posterior.stellar_mass
-
-
-def test_the_quantities_methods_agree_with_the_catalog(model, params):
-    """The replacement must actually be able to replace them (contract §7).
-
-    Every field of the old NamedTuples must exist in the catalog *and* carry the
-    same number — otherwise the deprecation is pointing users at a different
-    answer. This was false until #1131: ``mass_weighted_age_gyr`` differed by 4.6%
-    and ``irx`` by 3 dex between the two paths.
-    """
-    catalog = model.predict_properties(params)
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        sfh = model.predict_sfh_quantities(params)
-        sed = model.predict_sed_quantities(params)
-
-    checked = 0
-    for group in (sfh, sed):
-        for field, value in group._asdict().items():
-            assert field in catalog, (
-                f"{field!r} has no catalog equivalent — deprecating the method that "
-                "produces it would strand the user (contract §7)"
-            )
-            np.testing.assert_allclose(
-                np.asarray(catalog[field], dtype=float),
-                np.asarray(value, dtype=float),
-                rtol=1e-10,
-                # `rtol` alone is infinite against an expected value of exactly
-                # zero, and several of these fields legitimately reach it — the
-                # default metallicity is solar, i.e. log10(Z/Zsun) = 0, where
-                # the two paths differ by one ULP (2.2e-16). 1e-12 sits far
-                # below any physically meaningful difference in dex, Gyr or
-                # 1/yr while still catching a real disagreement (#1703).
-                atol=1e-12,
-                err_msg=f"catalog[{field!r}] != the method it replaces",
-            )
-            checked += 1
-
-    assert checked >= 20, f"only {checked} fields compared — this test has gone vacuous"
 
 
 def test_wave_rest_and_wave_obs_have_correct_shapes(model, params):

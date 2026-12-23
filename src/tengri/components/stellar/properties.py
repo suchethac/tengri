@@ -123,7 +123,7 @@ def _mass_weighted_age_gyr_fn(state, params):
     were both live under this one name until #1131.
 
     Shares :func:`~tengri.utils.sed_quantities.compute_mass_weighted_age` with
-    ``predict_sfh_quantities`` and ``Prediction.sfh``: one implementation, so
+    ``Prediction.sfh`` and the derived-quantity route: one implementation, so
     they cannot drift apart again.
     """
     from tengri.utils.sed_quantities import compute_mass_weighted_age
