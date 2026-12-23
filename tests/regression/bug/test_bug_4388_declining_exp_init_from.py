@@ -143,3 +143,48 @@ def test_inverse_map_is_finite_on_the_closed_prior_box_and_round_trips(x64):
                 age, back_tau, _ = age_tau_from_latents(u_w, u_age, F[0], F[1], T[0], T[1])
                 assert float(age) == pytest.approx(frac, rel=5e-3 if not x64 else 1e-9)
                 assert float(back_tau) == pytest.approx(tau, rel=5e-3 if not x64 else 1e-9)
+
+
+@pytest.fixture(scope="module")
+def fitter_free_z(ssp_data_fsps):
+    """A latent-mode model with a free redshift, so a physical-only start still names a free axis."""
+    sed = SEDModel.build(
+        ssp_data=ssp_data_fsps,
+        observation=Observation(
+            photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i", "sdss_z"])
+        ),
+        approx=None,
+        sfh={"type": "declining_exp", "all_params": FREE, "log_total_mass": Uniform(8, 12)},
+        dust_attenuation={
+            "type": "single_component",
+            "law": "calzetti",
+            "all_params": Fixed(DEFAULT),
+        },
+        met={"logzsol": Fixed(-0.3)},
+        neb={"type": "none"},
+        redshift=Uniform(0.05, 0.3),
+    )
+    assert _U_W in sed.spec.free_params and "redshift" in sed.spec.free_params
+    mock = generate_mock(sed, sed.spec.sample(KEY), key=KEY, snr=30.0)
+    return Fitter(
+        ForwardModel.build(sed=sed),
+        np.asarray(mock["flux_obs"]),
+        np.asarray(mock["noise"]),
+        approx=None,
+    )
+
+
+@pytest.mark.parametrize("given,missing", [(_TAU, _FRAC), (_FRAC, _TAU)])
+def test_one_physical_name_alone_is_refused_by_name(fitter_free_z, given, missing):
+    """The pair is one draw: one physical name would be dropped silently, so it is refused."""
+    start = {"redshift": 0.1, given: 1.0 if given == _TAU else 0.5}
+    with pytest.raises(ParameterError, match=missing):
+        fitter_free_z.run("map", key=KEY, init_from=start)
+
+
+@pytest.mark.parametrize("given,missing", [(_TAU, _FRAC), (_FRAC, _TAU)])
+def test_one_physical_name_beside_the_latents_is_refused_by_name(fitter_free_z, given, missing):
+    """The latents do not make half the physical pair meaningful: refuse it, name the partner."""
+    start = {"redshift": 0.1, _U_W: 0.3, _U_AGE: 0.7, given: 1.0 if given == _TAU else 0.5}
+    with pytest.raises(ParameterError, match=missing):
+        fitter_free_z.run("map", key=KEY, init_from=start)

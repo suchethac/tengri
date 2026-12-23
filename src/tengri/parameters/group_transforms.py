@@ -183,6 +183,22 @@ def kernel_param_map(param_map):
     return {k: v for k, v in param_map.items() if k not in latents}
 
 
+def _refuse_partial_physical(params, transform, error):
+    """Raise ``error`` naming the missing partner when only some physical names are given.
+
+    The physical names of a group are one draw. Used by :func:`apply_group_transforms`
+    (predict) and :func:`latents_from_physical` (starts), so the two cannot drift.
+    """
+    present = _present(transform.physical_names, params)
+    if any(present) and not all(present):
+        missing = [n for n, ok in zip(transform.physical_names, present) if not ok]
+        raise error(
+            f"{transform.name}: give all of {list(transform.physical_names)} or the latents "
+            f"{list(transform.latent_names)}, not part of the physical names; "
+            f"missing {missing}"
+        )
+
+
 def _present(names, params):
     return [name in params for name in names]
 
@@ -224,11 +240,7 @@ def apply_group_transforms(params, transforms, ctx):
         present = _present(transform.physical_names, out)
         if all(present):
             continue
-        if any(present):
-            raise ConfigError(
-                f"{transform.name}: give all of {list(transform.physical_names)} or the latents "
-                f"{list(transform.latent_names)}, not part of the physical names"
-            )
+        _refuse_partial_physical(out, transform, ConfigError)
         out.update(transform.forward({n: out[n] for n in transform.latent_names}, ctx))
     return out
 
@@ -356,12 +368,12 @@ def latents_from_physical(params, spec=None):
     from tengri.config.exceptions import ParameterError
 
     free = set(getattr(spec, "free_params", ()))
-    pending = tuple(
-        t
-        for t in _REGISTRY.values()
-        if all(_present(t.physical_names, params))
-        and (spec is None or all(n in free for n in t.latent_names))
+    active = tuple(
+        t for t in _REGISTRY.values() if spec is None or all(n in free for n in t.latent_names)
     )
+    for transform in active:
+        _refuse_partial_physical(params, transform, ParameterError)
+    pending = tuple(t for t in active if all(_present(t.physical_names, params)))
     if not pending:
         return params
     for transform in pending:
