@@ -21,20 +21,12 @@ the inventory drift into a lie while staying green.
 
 Fixture note
 ------------
-``synthetic_ssp_wide`` cannot host this test. Its ``ssp_flux`` is
-``(5000/wave)**2`` (~1e-12 to 2.5e3) against a real grid's ~1.4e-70 to 9.4e-11,
-so a 1e10 Msun galaxy lands at ``sed_intrinsic ~ 2.8e47`` — seventeen decades
-brighter than reality and nine past the float32 ceiling. Under pure float32 the
-*SED itself* overflows there, which drives ``log_L_ir`` to ``-inf`` and
-``log_nion`` to ``nan``: the log contracts look broken when what is actually
-broken is the input.
-
-So the flux is rescaled to physical magnitudes (:data:`_SSP_FLUX_SCALE`). The
-rescaled grid reproduces a real SSP's regime closely — ``L_ir`` 1.5e43 against a
-real 2.4e43, ``lnu_age`` 5.7e29 against 2.8e28 — while staying a pure fixture,
-so this guard runs on CI instead of skipping with the gitignored
-``data/ssp_*.h5`` grids (data-gated tests are invisible, which is how #629/#617
-reached main).
+``synthetic_ssp_wide`` is normalized to a physical light-to-mass ratio by
+:func:`physical_ssp`, so a 1e10 Msun galaxy lands at a realistic
+``sed_intrinsic`` (~1e28 erg/s/Hz) inside the float32 window and the ~1e43
+scalars are the only values that overflow. The grid stays a pure fixture, so
+this guard runs on CI instead of skipping with the gitignored ``data/ssp_*.h5``
+grids (data-gated tests are invisible, which is how #629/#617 reached main).
 """
 
 from collections.abc import Mapping
@@ -101,25 +93,6 @@ UNMEASURABLE_HERE = ("line_lums",)  # covered by test_log_companion_is_upstream.
 ATOL_DEX = 1.0e-4
 
 
-#: Brings ``synthetic_ssp_wide``'s per-Msun flux down to a real grid's regime.
-#: Chosen by measurement, not theory: it puts ``L_ir`` at 1.5e43 against a real
-#: grid's 2.4e43. Anything within an order of magnitude would do — what matters
-#: is that the SED sits inside the float32 window and the ~1e43 scalars do not.
-_SSP_FLUX_SCALE = 1.0e-17
-
-
-def _physical_ssp(ssp):
-    """``ssp`` with its per-Msun flux rescaled to physical magnitudes."""
-    from tengri.components.stellar.sps.dsps_wrapper import SSPData
-
-    return SSPData(
-        ssp_wave=ssp.ssp_wave,
-        ssp_flux=ssp.ssp_flux * _SSP_FLUX_SCALE,
-        ssp_lg_age_gyr=ssp.ssp_lg_age_gyr,
-        ssp_lgmet=ssp.ssp_lgmet,
-    )
-
-
 def _model(ssp):
     """Stellar + two-component dust + Dale IR emission, everything pinned."""
     return SEDModel.build(
@@ -148,12 +121,12 @@ def _model(ssp):
 @pytest.fixture(scope="module")
 def derived_pair(synthetic_ssp_wide):
     """``(float64, pure float32)`` derived states from the same model spec."""
-    ssp = _physical_ssp(synthetic_ssp_wide)
+    ssp = synthetic_ssp_wide
     f64 = _model(ssp).predict_state({}).derived
     # Precondition: the SED must be inside float32 range, or this measures the
     # fixture's brightness rather than the log contracts (see the module docstring).
     sed_max = float(np.abs(np.asarray(f64["lnu_age"], dtype=np.float64)).max())
-    assert sed_max < 3.4e38, f"setup: rescaled SED still overflows float32 ({sed_max:.3e})"
+    assert sed_max < 3.4e38, f"setup: fixture SED still overflows float32 ({sed_max:.3e})"
     with jax.enable_x64(False):
         state32 = _model(ssp).predict_state({})
         # Materialize inside the context: the catalog is lazy, so reading a key

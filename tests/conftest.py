@@ -555,7 +555,7 @@ def sdss_filters():
 
 
 @pytest.fixture(scope="session")
-def synthetic_ssp():
+def synthetic_ssp(synthetic_ssp_raw):
     """Minimal synthetic SSP: 3 Z × 20 ages × 100 wavelengths.
 
     ``ssp_lgmet`` is absolute log10(Z), as in ``SSPData``: the nodes are
@@ -564,14 +564,22 @@ def synthetic_ssp():
 
     Normalized by :func:`physical_ssp`.
     """
+    return physical_ssp(synthetic_ssp_raw)
+
+
+@pytest.fixture(scope="session")
+def synthetic_ssp_raw():
+    """:func:`synthetic_ssp` before :func:`physical_ssp`, about 3e11 times too bright.
+
+    Only for tests that hold digests or round-off limits recorded on this grid.
+    """
     n_met, n_age, n_wave = 3, 20, 100
     wave = jnp.linspace(3000.0, 10000.0, n_wave)
     ages_gyr = jnp.linspace(-1.0, 1.14, n_age)
     key = jax.random.PRNGKey(123)
     flux = jnp.abs(jax.random.normal(key, (n_met, n_age, n_wave))) * 1e-3 + 1e-5
     lgmet = jnp.array([-1.5, -0.5, 0.0]) + LOG10_ZSUN
-    ssp = SSPData(ssp_wave=wave, ssp_flux=flux, ssp_lg_age_gyr=ages_gyr, ssp_lgmet=lgmet)
-    return physical_ssp(ssp)
+    return SSPData(ssp_wave=wave, ssp_flux=flux, ssp_lg_age_gyr=ages_gyr, ssp_lgmet=lgmet)
 
 
 @pytest.fixture(scope="session")

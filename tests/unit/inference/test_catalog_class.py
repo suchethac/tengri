@@ -7,6 +7,7 @@ import warnings
 import jax
 import numpy as np
 import pytest
+from tests._shared_mocks import mock_photometry
 
 
 @pytest.fixture
@@ -104,15 +105,16 @@ def fwd_3band_zcapped_onset(synthetic_ssp_wide, simple_observation):
 
 
 @pytest.fixture
-def table_3band():
-    """3-row table with 3 bands and redshifts."""
+def table_3band(fwd_3band):
+    """3-row table with 3 bands and redshifts; flux drawn from the model."""
+    flux, noise = mock_photometry(fwd_3band, (3, 3))
     return {
-        "band_0": np.array([1.0, 2.0, 1.5]),
-        "band_0_err": np.array([0.1, 0.1, 0.1]),
-        "band_1": np.array([3.0, 4.0, 3.5]),
-        "band_1_err": np.array([0.2, 0.2, 0.2]),
-        "band_2": np.array([5.0, 6.0, 5.5]),
-        "band_2_err": np.array([0.3, 0.3, 0.3]),
+        "band_0": flux[:, 0],
+        "band_0_err": noise[:, 0],
+        "band_1": flux[:, 1],
+        "band_1_err": noise[:, 1],
+        "band_2": flux[:, 2],
+        "band_2_err": noise[:, 2],
         "z": np.array([0.1, 0.5, 0.3]),
     }
 
