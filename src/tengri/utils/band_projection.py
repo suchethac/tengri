@@ -634,6 +634,32 @@ def line_subband_weights(
     Returns the band response [1/Hz] of a unit-luminosity Gaussian line restricted to
     each of the K equal-filter-mass sub-bands. The sum over K equals the whole-band
     response :func:`delta_line_matrix`.
+
+    Parameters
+    ----------
+    line_waves_rest : ndarray, shape (n_lines,)
+        Rest wavelengths of the lines [Angstrom].
+    filters : tuple of (list of ndarray, list of ndarray)
+        Observed-frame filter wavelengths [Angstrom] and transmission [dimensionless], one
+        array each per filter, each of length ``n_nodes_f``. Every row must be ascending and
+        unpadded (it is read with ``np.interp``); unlike :func:`delta_line_matrix`, which
+        drops a zero pad itself, a zero-padded row would be read as light at wavelength 0.
+    convention : FilterConvention
+        Bandpass weight.
+    z : float
+        Redshift [dimensionless].
+    wave_rest : ndarray, shape (n_wave,)
+        Rest-frame wavelength grid of the table the sub-bands are cut on [Angstrom].
+    n_subbands : int
+        Number K of equal-filter-mass sub-bands per filter.
+    sigma_kms, delta_v_kms : ndarray, shape (n_lines,), optional
+        Per-line velocity dispersion and offset [km/s]; ``None`` is a delta line at the
+        systemic redshift.
+
+    Returns
+    -------
+    ndarray, shape (n_lines, n_filters, n_subbands)
+        Band response [1/Hz] of a unit line luminosity [erg/s] in each sub-band.
     """
     from tengri.utils.grid_interp import _filter_weight_np, filter_support_slice, subband_edges
 

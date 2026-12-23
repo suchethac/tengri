@@ -244,3 +244,24 @@ def test_a_screen_that_misses_the_lines_is_detected(monkeypatch):
     fresh = _model.__wrapped__("two_component", "calzetti", "none", False, 0.1)
     got = np.asarray(fresh.predict_photometry(params))
     assert np.max(np.abs(got / want - 1.0)) > 1e-3
+
+
+def test_line_beyond_the_rest_grid_is_not_added_back():
+    """The renderer drops a line centered off the grid and the tail of one at its end node;
+    the split must carry only the share the grid holds (#4255)."""
+    from tengri.observation.line_projection import nebular_line_split
+
+    wave = jnp.linspace(4000.0, 7000.0, 301)
+    sed = jnp.ones_like(wave)
+    derived = {
+        "line_band_waves": jnp.array([5000.0, 3000.0, 7000.0]),
+        "line_sigma_kms": jnp.array([100.0, 100.0, 100.0]),
+        "line_band_frac": jnp.full_like(wave, 0.5),
+        "log_line_band_lums": jnp.array([40.0, 40.0, 40.0]),
+        "sed_nebular_intrinsic": sed,
+    }
+    split = nebular_line_split(derived, sed, wave)
+    logs = np.asarray(split.log_lums)
+    assert logs[0] == pytest.approx(40.0, abs=1e-12)  # inside: whole line
+    assert np.isneginf(logs[1])  # off the grid: nothing was rendered
+    assert logs[2] == pytest.approx(40.0 + np.log10(0.5), abs=1e-9)  # end node: half

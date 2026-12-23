@@ -36,6 +36,8 @@ from typing import NamedTuple
 import jax.numpy as jnp
 
 from tengri.utils.band_projection import line_band_weights_padded
+from tengri.utils.gaussian_segments import gaussian_cell_fractions
+from tengri.utils.physics_constants import C_KM_S
 from tengri.utils.scale import pow10
 
 __all__ = [
@@ -110,6 +112,16 @@ def _screen_at_lines(attenuated, intrinsic, wave, line_waves):
     return jnp.interp(line_waves, wave, ratio)
 
 
+def _grid_share(wave, line_waves, sigma_kms):
+    """Share of each line's Gaussian that lies on the rest grid, where the renderer put it.
+
+    The renderer drops the part of a line beyond the end nodes (and the whole of a line
+    centered outside the grid), so the analytic projection must not add it back.
+    """
+    width = jnp.asarray(sigma_kms) / C_KM_S
+    return gaussian_cell_fractions(wave[0], wave[-1], line_waves, width)
+
+
 def _log_with_transmission(log_lums, transmission):
     """``log10(L T)``: a fully opaque screen gives the catalog's dark-line ``-inf``."""
     lit = transmission > 0.0
@@ -157,6 +169,7 @@ def nebular_line_split(derived, attenuated, wave, intrinsic=None):
     live = summed > 0.0
     node_screen = jnp.where(live, attenuated / jnp.where(live, summed, 1.0), 1.0)
     t_lines = _screen_at_lines(attenuated, summed, wave, waves)
+    t_lines = t_lines * _grid_share(wave, waves, sigma)
     return LineSplit(
         deposit * node_screen,
         waves,
@@ -185,6 +198,7 @@ def shock_line_split(derived, attenuated, wave, intrinsic=None):
     attenuated = intrinsic if attenuated is None else jnp.asarray(attenuated)
     waves = jnp.asarray(waves)
     t_lines = _screen_at_lines(attenuated, intrinsic, wave, waves)
+    t_lines = t_lines * _grid_share(wave, waves, sigma)
     return LineSplit(
         attenuated,
         waves,

@@ -598,7 +598,7 @@ class DerivedState:
     nebular_line_frac: jnp.ndarray | None = None
     #: Rendered rest-frame centers of the discrete lines, shape (n_lines,) [Angstrom]: the
     #: catalog's waves shifted by the kinematic offset, as the renderer placed them. With
-    #: ``line_sigma_kms`` and the (attenuated) ``log_line_lums`` they let the exact photometry
+    #: ``line_sigma_kms`` and the (attenuated) ``log_line_band_lums`` they let the exact photometry
     #: take the lines off the node grid (#4255).
     line_band_waves: jnp.ndarray | None = None
     #: Velocity dispersion of each rendered line, shape (n_lines,) [km/s].
@@ -609,10 +609,11 @@ class DerivedState:
     #: Share of ``sed_nebular`` the rendered lines hold, node by node, shape (n_wave,): the
     #: attenuated deposit is ``sed_nebular * line_band_frac`` (a per-age axis in build mode).
     line_band_frac: jnp.ndarray | None = None
-    #: Profile-averaged IGM transmission at each of ``line_band_waves`` and of
-    #: ``shock_line_band_waves``, shape (n_lines,) [dimensionless]: a line on the Lyman-alpha
-    #: edge of the mean-IGM curve sits at a step, so the node-grid curve cannot give its factor.
+    #: Profile-averaged IGM transmission at each of ``line_band_waves``, shape (n_lines,)
+    #: [dimensionless]: a line on the Lyman-alpha edge of the mean-IGM curve sits at a step,
+    #: so the node-grid curve cannot give its factor. The shock lines have their own key.
     line_igm_transmission: jnp.ndarray | None = None
+    #: The same for each of ``shock_line_band_waves``, shape (n_shock_lines,) [dimensionless].
     shock_line_igm_transmission: jnp.ndarray | None = None
     #: Profile-averaged IGM transmission at each of ``nebular_line_phot_waves_rest``,
     #: shape (n_sed_lines,) [dimensionless]: the per-Q_H grid serves its line rows as
@@ -631,7 +632,7 @@ class DerivedState:
     sed_nebular_intrinsic: jnp.ndarray | None = None
     #: Rendered centers [Angstrom], widths [km/s] and intrinsic log10 luminosities [dex, erg/s]
     #: of every MAPPINGS V shock line, shape (n_shock_lines,): the shock counterpart of
-    #: ``line_band_waves`` / ``line_sigma_kms`` / ``log_line_lums``.
+    #: ``line_band_waves`` / ``line_sigma_kms`` / ``log_line_band_lums``.
     shock_line_band_waves: jnp.ndarray | None = None
     shock_line_sigma_kms: jnp.ndarray | None = None
     log_shock_line_lums_all: jnp.ndarray | None = None
