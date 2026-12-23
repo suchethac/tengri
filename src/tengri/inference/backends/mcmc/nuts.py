@@ -44,7 +44,7 @@ from tengri.inference.backends.mcmc.chain_program import (
 )
 from tengri.inference.preconditioning import prepare_preconditioning
 from tengri.inference.sampler_health import TREE_DEPTH_SATURATION_WARN
-from tengri.inference.sampling.chains import PRIOR_SCALE, start_scale
+from tengri.inference.sampling.chains import PRIOR_SCALE, settle_starts, start_scale
 from tengri.utils.compile_log import compile_timer
 
 logger = logging.getLogger(__name__)
@@ -996,6 +996,12 @@ def run_nuts(
         # default, so a second mode inside the prior is not invisible to the
         # cross-chain R-hat.
         chain_jitter = start_scale(parameters["inverse_mass_matrix"], PRIOR_SCALE)
+
+        def _settle(starts, probe_key):
+            return settle_starts(
+                log_posterior_flat_2arg, data_args, init_flat, starts, probe_key, *sample_params
+            )
+
         with compile_timer("nuts_chain_scan_vmap", fitter.compile_signature(), method="mcmc_nuts"):
             (positions, divergent, expansions, n_leapfrog, energy), burnin_outputs = _vmap_chains(
                 _init,
@@ -1013,6 +1019,7 @@ def run_nuts(
                 on_first_block=_first_block_saturation_check(
                     float(parameters["step_size"]), n_chains, n_samples, max_num_doublings
                 ),
+                settle_fn=_settle,
             )
             jax.block_until_ready(positions)
         # Burn-in gradients are paid in wall time, so count them before the trim drops them.
