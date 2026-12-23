@@ -149,7 +149,9 @@ def area_of_w(w, a0, a1, t0, t1):
     Parameters
     ----------
     w : float or jnp array
-        Ratio value(s) at which to evaluate the area. Dimensionless.
+        Ratio value(s) at which to evaluate the area. Dimensionless. The support of
+        ``age / tau`` is ``[a0 / t1, a1 / t0]``; the area is 0 at its lower edge and
+        ``L * (t1 - t0)`` at its upper edge, and outside it the branches are not a CDF.
     a0, a1, t0, t1 : float or jnp array
         Prior bounds as in :func:`ratio_cdf_regimes`.
 

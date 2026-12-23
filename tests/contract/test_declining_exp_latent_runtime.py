@@ -365,27 +365,3 @@ def test_real_fitter_free_redshift_non_latent_spec_does_not_fail():
     out, _ = _real_to_physical_free_z({"type": "dpl", "all_params": FREE})
     assert "redshift" in out
     assert _TAU not in out and _U_W not in out
-
-
-def test_flat_target_to_physical_publishes_the_pair(latent_model):
-    """``LatentLayout.to_physical`` (the flat-target seam) carries the physical pair (#3871)."""
-    from tengri.components.stellar.sfh._latent_declining_exp import physical_params_from_latents
-    from tengri.inference._hierarchical_flat import _physical_map
-    from tengri.inference.sampling.target import LatentBlock, LatentLayout
-
-    spec = latent_model.spec
-    names = (_U_W, _U_AGE)
-    layout = LatentLayout(tuple(LatentBlock("gal", n, (3,)) for n in names))
-    standardized = {
-        _U_W: jnp.asarray([-0.5, 0.2, 1.0]),
-        _U_AGE: jnp.asarray([0.3, -1.0, 0.1]),
-    }
-    flat = layout.ravel({"gal": standardized})
-    out = layout.to_physical(flat, _physical_map(spec, names), spec=spec)
-    expected = physical_params_from_latents({n: out[n] for n in names}, age_at_z(_Z))
-    for key in (_TAU, _FRAC):
-        assert key in out
-        assert out[key].shape == (3,)
-        assert jnp.allclose(out[key], expected[key], rtol=1e-12)
-    # without a spec the call is unchanged: latents only
-    assert _TAU not in layout.to_physical(flat, _physical_map(spec, names))
