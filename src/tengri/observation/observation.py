@@ -2683,22 +2683,23 @@ class Observation:
                 if neb_chunks is not None:
                     neb_nodes = state.derived["nebular_subband_waves_rest_precomp"]
                 elif dust_mode == "none":
-                    # Unscreened: the grid's lines over their profiles + continuum. Where the
-                    # lines' profile-averaged transmission is published, the lines leave the
-                    # chunks and take it directly; the chunks keep the continuum only.
+                    # Unscreened: the grid's lines over their profiles + continuum.
                     neb_chunks = state.derived.get("nebular_phot_lnu_subband_precomp")
                     neb_nodes = state.derived.get("nebular_subband_waves_rest_precomp")
-                    line_t = state.derived.get("nebular_line_phot_igm_transmission")
-                    cont_nodes = state.derived.get("nebular_cont_subband_waves_rest_precomp")
-                    if line_t is not None and cont_nodes is not None and neb_chunks is not None:
-                        n_cont = cont_nodes.shape[-1]
-                        neb_chunks, neb_nodes = neb_chunks[:, -n_cont:], cont_nodes
-                        correction = correction + line_igm_correction(
-                            state.derived["nebular_phot_lnu_lines_precomp"],
-                            line_t,
-                            reach,
-                            igm_factor,
-                        )
+                line_t = state.derived.get("nebular_line_phot_igm_transmission")
+                cont_nodes = state.derived.get("nebular_cont_subband_waves_rest_precomp")
+                if line_t is not None and cont_nodes is not None and neb_chunks is not None:
+                    # The chunks are 5 rendered node columns per SED line, then the continuum.
+                    # Where the lines' profile-averaged transmission is published the lines
+                    # leave the chunks (summed over their node columns, so a dust screen is
+                    # kept) and take it directly; the chunks keep the continuum only.
+                    n_cont = cont_nodes.shape[-1]
+                    n_line = line_t.shape[0]
+                    line_flux = neb_chunks[:, : 5 * n_line].reshape(neb_chunks.shape[0], n_line, 5)
+                    correction = correction + line_igm_correction(
+                        line_flux.sum(axis=-1).T, line_t, reach, igm_factor
+                    )
+                    neb_chunks, neb_nodes = neb_chunks[:, -n_cont:], cont_nodes
                 if neb_chunks is not None:
                     correction = correction + subband_igm_correction(
                         neb_chunks,
