@@ -1596,7 +1596,7 @@ _PCHIP_GATE_WIDTH_ANGLE = 1e-3  # bounded cosine-like angle between the unconstr
 
 
 def _inverse_scale(*arrays: jnp.ndarray) -> jnp.ndarray:
-    """Reciprocal of the largest ``|a|`` of the arrays (1 where that is not a normal number).
+    """Reciprocal of the largest ``|a|`` of the arrays (1 where that is not finite and normal).
 
     Multiplying the arrays by it brings the largest into (0, 1] at any data scale, so
     ratios, products and the harmonic mean are formed on O(1) numbers whatever the
@@ -1609,7 +1609,7 @@ def _inverse_scale(*arrays: jnp.ndarray) -> jnp.ndarray:
     for a in arrays[1:]:
         s = jnp.maximum(s, jnp.abs(a))
     s = jax.lax.stop_gradient(s)
-    ok = s >= jnp.finfo(s.dtype).tiny
+    ok = (s >= jnp.finfo(s.dtype).tiny) & jnp.isfinite(s)
     return jnp.where(ok, 1.0 / jnp.where(ok, s, 1.0), 1.0)
 
 
@@ -1737,10 +1737,15 @@ def _hard_interior_slope(w1, w2, d_left, d_right):
     Evaluated on secants rescaled by their larger magnitude, so the value is the same at any
     data scale; the double ``where`` keeps the reverse pass finite.
     """
-    mono = ((d_left > 0.0) & (d_right > 0.0)) | ((d_left < 0.0) & (d_right < 0.0))
     inv = _inverse_scale(d_left, d_right)
-    ln = jnp.where(mono, d_left * inv, 1.0)
-    rn = jnp.where(mono, d_right * inv, 1.0)
+    ln0 = d_left * inv
+    rn0 = d_right * inv
+    # The sign test is made on the rescaled secants, the numbers the harmonic mean is formed
+    # from: a denormal secant that the backend flushes to zero in the rescale is then also
+    # "not monotone" here, instead of dividing by a signed zero (inf - inf).
+    mono = ((ln0 > 0.0) & (rn0 > 0.0)) | ((ln0 < 0.0) & (rn0 < 0.0))
+    ln = jnp.where(mono, ln0, 1.0)
+    rn = jnp.where(mono, rn0, 1.0)
     harmonic_n = (w1 + w2) / (w1 / ln + w2 / rn)
     return jnp.where(mono, harmonic_n, 0.0) / inv
 
@@ -1753,9 +1758,11 @@ def _hard_edge_slope(h0, h1, m0, m1, fence=False):
         p, q = jax.lax.optimization_barrier((p, q))
     d = (p - q) / (h0 + h1)
     inv = _inverse_scale(d, m0)
-    dn, mn = d * inv, m0 * inv
-    capped = (mn * m1 * inv < 0.0) & (jnp.abs(dn) > 3.0 * jnp.abs(mn))
-    return jnp.where(dn * mn <= 0.0, 0.0, jnp.where(capped, 3.0 * m0, d))
+    dn, mn, m1n = d * inv, m0 * inv, m1 * inv
+    opposite = ((mn > 0.0) & (m1n < 0.0)) | ((mn < 0.0) & (m1n > 0.0))
+    capped = opposite & (jnp.abs(dn) > 3.0 * jnp.abs(mn))
+    same_side = ((dn > 0.0) & (mn > 0.0)) | ((dn < 0.0) & (mn < 0.0))
+    return jnp.where(same_side, jnp.where(capped, 3.0 * m0, d), 0.0)
 
 
 def _with_smooth_gradient(hard, smooth):
