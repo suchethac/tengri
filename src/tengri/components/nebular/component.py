@@ -1461,6 +1461,21 @@ def _line_ratio_floor() -> float:
     return representable_floor(1e-300)
 
 
+def _defined_ratio(num, den):
+    """``num / den`` where both lines are emitted, NaN where either is absent (#1404)."""
+    floor = _line_ratio_floor()
+    ok = (num > floor) & (den > floor)
+    return jnp.where(ok, num / jnp.where(ok, den, 1.0), jnp.nan)
+
+
+def _defined_log_ratio(num, den):
+    """``log10(num / den)`` where both lines are emitted, NaN where either is absent (#1404)."""
+    floor = _line_ratio_floor()
+    ok = (num > floor) & (den > floor)
+    safe_num, safe_den = jnp.where(ok, num, 1.0), jnp.where(ok, den, 1.0)
+    return jnp.where(ok, jnp.log10(safe_num / safe_den), jnp.nan)
+
+
 def _line_lums_for_ratios(derived):
     """``(line_waves, line_lums)`` on a peak-relative scale, for ratio diagnostics.
 
@@ -1602,9 +1617,7 @@ def _bpt_nii_fn(state, params):
     line_waves, line_lums = _line_lums_for_ratios(derived)
     nii_6584 = extract_line_luminosity(line_waves, line_lums, KEY_LINES["nii_6584"])
     halpha = extract_line_luminosity(line_waves, line_lums, KEY_LINES["halpha"])
-    return jnp.log10(
-        jnp.maximum(nii_6584, _line_ratio_floor()) / jnp.maximum(halpha, _line_ratio_floor())
-    )
+    return _defined_log_ratio(nii_6584, halpha)
 
 
 def _bpt_sii_fn(state, params):
@@ -1622,9 +1635,7 @@ def _bpt_sii_fn(state, params):
     sii_6731 = extract_line_luminosity(line_waves, line_lums, KEY_LINES["sii_6731"])
     halpha = extract_line_luminosity(line_waves, line_lums, KEY_LINES["halpha"])
     sii_total = sii_6717 + sii_6731
-    return jnp.log10(
-        jnp.maximum(sii_total, _line_ratio_floor()) / jnp.maximum(halpha, _line_ratio_floor())
-    )
+    return _defined_log_ratio(sii_total, halpha)
 
 
 def _o3hb_fn(state, params):
@@ -1640,9 +1651,7 @@ def _o3hb_fn(state, params):
     line_waves, line_lums = _line_lums_for_ratios(derived)
     oiii_5007 = extract_line_luminosity(line_waves, line_lums, KEY_LINES["oiii_5007"])
     hbeta = extract_line_luminosity(line_waves, line_lums, KEY_LINES["hbeta"])
-    return jnp.log10(
-        jnp.maximum(oiii_5007, _line_ratio_floor()) / jnp.maximum(hbeta, _line_ratio_floor())
-    )
+    return _defined_log_ratio(oiii_5007, hbeta)
 
 
 def _r23_fn(state, params):
@@ -1661,9 +1670,7 @@ def _r23_fn(state, params):
     oiii_5007 = extract_line_luminosity(line_waves, line_lums, KEY_LINES["oiii_5007"])
     hbeta = extract_line_luminosity(line_waves, line_lums, KEY_LINES["hbeta"])
     numerator = oii + oiii_4959 + oiii_5007
-    return jnp.log10(
-        jnp.maximum(numerator, _line_ratio_floor()) / jnp.maximum(hbeta, _line_ratio_floor())
-    )
+    return _defined_log_ratio(numerator, hbeta)
 
 
 def _o32_fn(state, params):
@@ -1679,9 +1686,7 @@ def _o32_fn(state, params):
     line_waves, line_lums = _line_lums_for_ratios(derived)
     oiii_5007 = extract_line_luminosity(line_waves, line_lums, KEY_LINES["oiii_5007"])
     oii = extract_line_luminosity(line_waves, line_lums, KEY_LINES["oii"])
-    return jnp.log10(
-        jnp.maximum(oiii_5007, _line_ratio_floor()) / jnp.maximum(oii, _line_ratio_floor())
-    )
+    return _defined_log_ratio(oiii_5007, oii)
 
 
 def _balmer_decrement_fn(state, params):
@@ -1697,7 +1702,7 @@ def _balmer_decrement_fn(state, params):
     line_waves, line_lums = _line_lums_for_ratios(derived)
     halpha = extract_line_luminosity(line_waves, line_lums, KEY_LINES["halpha"])
     hbeta = extract_line_luminosity(line_waves, line_lums, KEY_LINES["hbeta"])
-    return halpha / jnp.maximum(hbeta, _line_ratio_floor())
+    return _defined_ratio(halpha, hbeta)
 
 
 from tengri.forward.properties import Property, register_properties
