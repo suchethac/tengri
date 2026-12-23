@@ -619,6 +619,13 @@ class DerivedState:
     #: sub-band chunks, and a line on the Lyman-alpha step of the coarse rest-grid curve
     #: reads the wrong ``T`` there; the profile average is the right factor.
     nebular_line_phot_igm_transmission: jnp.ndarray | None = None
+    #: The lines a per-age grid carries as the trailing sub-band columns: rest centers
+    #: [Angstrom], widths [km/s] and their profile-averaged IGM transmission [dimensionless],
+    #: shape (n_uv_lines,). The trailing ``n_uv_lines`` columns of
+    #: ``nebular_phot_lnu_subband_precomp`` are these lines, one column each.
+    nebular_uv_line_waves: jnp.ndarray | None = None
+    nebular_uv_line_sigma_kms: jnp.ndarray | None = None
+    nebular_uv_line_igm_transmission: jnp.ndarray | None = None
     #: ``sed_nebular`` as the nebular component published it, before any screen: the
     #: denominator of the transmission the exact band projection reads at each line (#4255).
     sed_nebular_intrinsic: jnp.ndarray | None = None

@@ -476,6 +476,11 @@ class NebularGridTable:
     #: flux, observed and rest frame, shape ``(n_filter, K)`` [Angstrom]. Filter-only, so static.
     per_age_subband_fallback_obs: jnp.ndarray | None = None
     per_age_subband_fallback_rest: jnp.ndarray | None = None
+    #: Per-age tables only: the rest-frame centers [Angstrom] and widths [km/s] of the lines the
+    #: IGM can reach, which the sub-band channels carry as their own trailing columns so the IGM
+    #: reads each at its profile-averaged transmission (#4255). Static.
+    uv_line_waves: jnp.ndarray | None = None
+    uv_line_sigma_kms: jnp.ndarray | None = None
 
     @property
     def serves_split_bands(self) -> bool:

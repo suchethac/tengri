@@ -751,6 +751,11 @@ class IGMSEDComponent(TemplateThreading):
                 "nebular_line_phot_sigma_kms",
                 "nebular_line_phot_igm_transmission",
             ),
+            (
+                "nebular_uv_line_waves",
+                "nebular_uv_line_sigma_kms",
+                "nebular_uv_line_igm_transmission",
+            ),
         ):
             waves, sigma = derived.get(waves_key), derived.get(sigma_key)
             if waves is not None and sigma is not None:

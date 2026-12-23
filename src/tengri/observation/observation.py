@@ -2722,6 +2722,13 @@ class Observation:
                     )
                     neb_chunks, neb_nodes = neb_chunks[:, -n_cont:], cont_nodes
                 if neb_chunks is not None:
+                    uv_t = state.derived.get("nebular_uv_line_igm_transmission")
+                    t_nodes = None
+                    if uv_t is not None:
+                        # The trailing columns are single lines (a per-age grid): each reads its
+                        # profile-averaged transmission, the chunks read the curve at their nodes.
+                        t_nodes = jnp.interp(neb_nodes, state.wave, rest_t)
+                        t_nodes = t_nodes.at[:, -uv_t.shape[0] :].set(uv_t[None, :])
                     correction = correction + subband_igm_correction(
                         neb_chunks,
                         neb_nodes,
@@ -2729,6 +2736,7 @@ class Observation:
                         state.wave,
                         reach,
                         igm_factor,
+                        t_at_nodes=t_nodes,
                     )
             if stellar_attenuated_igm is not None:
                 # Stellar already carries T evaluated AT the quadrature nodes

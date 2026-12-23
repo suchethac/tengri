@@ -497,14 +497,20 @@ def _per_photon(values, valid, neg):
     return jnp.where(valid[:, None], apply_log10_scale(values, neg[:, None]), 0.0)
 
 
-def _layout(n_band, n_subbands, eb_width: int) -> tuple:
+#: The lines the sub-band channels carry as their own trailing columns: the shortest-wavelength
+#: ones, the set the IGM component averages over each line's profile (Lyman alpha sits on a step
+#: of the mean-IGM curve, which a chunk centroid cannot resolve).
+_UV_LINES = 12
+
+
+def _layout(n_band, n_subbands, eb_width: int, n_uv: int = 0) -> tuple:
     """Column layout ``(name, start, stop)`` of the per-age channel matrix.
 
     ``n_band`` is None for a line-only model (no band channel): no band or sub-band columns.
     """
     spec = [] if n_band is None else [("band_obs", n_band), ("band_rest", n_band)]
     if n_band is not None and n_subbands is not None:
-        k = int(n_subbands)
+        k = int(n_subbands) + int(n_uv)
         spec += [
             ("sub_obs", n_band * k),
             ("sub_rest", n_band * k),
@@ -569,6 +575,7 @@ def _node_result(setup: PerAgeSetup, out: dict) -> PerAgeNode:
         channels["band_obs"].shape[1] if setup.has_bands else None,
         setup.n_subbands if setup.filters is not None else None,
         _eb_width(setup.dust_component, setup.eb_tau_grids),
+        _uv_count(out["line_waves"].shape[0]) if "line_waves" in out else 0,
     )
     n_age = out["lines_pp"].shape[0]
     matrix = (
@@ -583,6 +590,11 @@ def _node_result(setup: PerAgeSetup, out: dict) -> PerAgeNode:
         probes={k: np.asarray(v, dtype=np.float64) for k, v in out["share_probes"].items()},
         columns=columns,
     )
+
+
+def _uv_count(n_lines: int) -> int:
+    """How many trailing line columns the sub-band channels carry for ``n_lines`` lines."""
+    return min(_UV_LINES, int(n_lines))
 
 
 def _sed_channels(setup: PerAgeSetup, sed_pp: np.ndarray, lines: Mapping | None = None) -> dict:
@@ -619,8 +631,15 @@ def _sed_channels(setup: PerAgeSetup, sed_pp: np.ndarray, lines: Mapping | None 
                     sigma_kms=lines["line_sigma_kms"],
                 )  # (n_lines, n_filter, K)
                 lum = lines["lum_pp"]  # (n_age, n_lines)
-                phi = phi + np.einsum("aj,jbk->abk", lum, weights)
-                prod = prod + np.einsum("aj,jbk,j->abk", lum, weights, lines["line_waves"])
+                waves = lines["line_waves"]
+                uv = np.argsort(waves, kind="stable")[: _uv_count(waves.shape[0])]
+                chunk_lum = lum.copy()
+                chunk_lum[:, uv] = 0.0  # the UV lines are columns of their own, below
+                phi = phi + np.einsum("aj,jbk->abk", chunk_lum, weights)
+                prod = prod + np.einsum("aj,jbk,j->abk", chunk_lum, weights, waves)
+                phi_uv = lum[:, None, uv] * weights[uv].sum(axis=-1).T[None]  # (a, b, n_uv)
+                phi = np.concatenate([phi, phi_uv], axis=-1)
+                prod = np.concatenate([prod, phi_uv * waves[uv]], axis=-1)
             out[f"sub_{tag}"] = phi.reshape(phi.shape[0], -1)
             out[f"prod_{tag}"] = prod.reshape(phi.shape[0], -1)
     if setup.eb_weights is not None:
@@ -800,7 +819,7 @@ def _chunk_factors_serial(setup: PerAgeSetup, out: dict, rank_cap: int) -> tuple
     )
 
 
-def _subband_fallbacks(setup: PerAgeSetup) -> tuple:
+def _subband_fallbacks(setup: PerAgeSetup, n_uv: int = 0) -> tuple:
     """Chunk centroids of an empty SED, observed and rest frame, or ``(None, None)``.
 
     A sub-band chunk that carries no flux has no flux-weighted wavelength; the composite
@@ -814,7 +833,11 @@ def _subband_fallbacks(setup: PerAgeSetup) -> tuple:
     args = (zero, setup.wave_rest, setup.filters)
     _, lam_obs = _nebular_subband_channels(*args, setup.ref_z, k, setup.convention)
     _, lam_rest = _nebular_subband_channels(*args, 0.0, k, setup.convention)
-    return jnp.asarray(lam_obs[0]), jnp.asarray(lam_rest[0])
+    lam_obs, lam_rest = lam_obs[0], lam_rest[0]
+    if n_uv:  # a trailing line column that is empty is dark, so any wavelength serves
+        lam_obs = np.concatenate([lam_obs, np.repeat(lam_obs[:, :1], n_uv, axis=1)], axis=1)
+        lam_rest = np.concatenate([lam_rest, np.repeat(lam_rest[:, :1], n_uv, axis=1)], axis=1)
+    return jnp.asarray(lam_obs), jnp.asarray(lam_rest)
 
 
 def _take(value, i):
@@ -914,10 +937,12 @@ def build_per_age_table(
     n_nodes = int(pts.shape[0])
     shapes = jax.eval_shape(lambda row: _core_row(setup, row), pts[0])
     n_age, n_line = shapes["lines_pp"].shape
+    n_uv = _uv_count(shapes["line_waves"].shape[0]) if "line_waves" in shapes else 0
     layout = _layout(
         shapes["phot_pp"].shape[1] if setup.has_bands else None,
         n_subbands if setup.filters is not None else None,
         _eb_width(dust_component, eb_tau_grids),
+        n_uv,
     )
     n_ch = layout[-1][2] if layout else 0
     stored = _stored_bytes(n_nodes, n_age, n_line, n_ch, PER_AGE_RANK)
@@ -972,7 +997,14 @@ def build_per_age_table(
     vs = vs[:, :rank, :]
     stored = _stored_bytes(n_nodes, n_age, n_line, n_ch, rank)
     grid = tuple(len(a) for a in axes)
-    sub_obs, sub_rest = _subband_fallbacks(setup)
+    sub_obs, sub_rest = _subband_fallbacks(setup, n_uv)
+    uv_waves = uv_sigma = None
+    if n_uv and setup.filters is not None and setup.n_subbands is not None:
+        first = _core_row(setup, pts[0])  # one eager node: the line list is the same at every node
+        waves = np.asarray(first["line_waves"], dtype=np.float64)
+        order = np.argsort(waves, kind="stable")[:n_uv]
+        uv_waves = jnp.asarray(waves[order])
+        uv_sigma = jnp.asarray(np.asarray(first["line_sigma_kms"], dtype=np.float64)[order])
     has_eb = dust_component is not None and eb_tau_grids is not None
     return NebularGridTable(
         axis_names=axis_names,
@@ -991,6 +1023,8 @@ def build_per_age_table(
         lyc_in_energy_balance=has_eb and _lyc_cutoff_for(dust_component) is None,
         per_age_subband_fallback_obs=sub_obs,
         per_age_subband_fallback_rest=sub_rest,
+        uv_line_waves=uv_waves,
+        uv_line_sigma_kms=uv_sigma,
         per_age_log_line_per_qh=lg.reshape(*grid, n_age, n_line),
         per_age_u=us.reshape(*grid, n_age, rank) if n_ch else None,
         per_age_v=vs.reshape(*grid, rank, n_ch) if n_ch else None,

@@ -1145,6 +1145,10 @@ class NebularSEDComponent(TemplateThreading):
                             rest=False,
                         )
                     )
+                    if grid.uv_line_waves is not None:
+                        # The trailing sub-band columns are these lines, one each.
+                        derived_overrides["nebular_uv_line_waves"] = grid.uv_line_waves
+                        derived_overrides["nebular_uv_line_sigma_kms"] = grid.uv_line_sigma_kms
                 derived_overrides["nebular_restband_lnu_subband_precomp"] = (
                     mix_dig_grid_reconstruction(
                         grid_reader(reconstruct_nebular_restband_subband, shares, channels),
