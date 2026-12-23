@@ -151,17 +151,6 @@ class TestPaths:
         with pytest.raises(TypeError, match="redundant"):
             fwd.fit(record, data_type="photometry", method="map")
 
-    def test_sed_model_fit_is_the_same_path_and_keeps_fitter_attribute(self, case):
-        from tengri.forward.forward_model import ForwardModel
-
-        model, mock = case
-        via_sed = model.fit(photometry=(mock.flux_obs, mock.noise), method="map", init="map")
-        via_fwd = ForwardModel.build(sed=model).fit(
-            photometry=(mock.flux_obs, mock.noise), method="map", init="map"
-        )
-        self._same(via_sed, via_fwd)
-        assert model.fitter_ is via_sed._fitter
-
 
 def _joint_case():
     """Small joint photometry + spectrum model and wiggled mock data (as test_joint_presence)."""

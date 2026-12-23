@@ -1666,8 +1666,8 @@ def unified_nlr_blr(
 
         where the return value is L_nu [erg/s/Hz]. Default ``None`` uses the
         built-in analytic template from :func:`~tengri.components.agn.nlr.compute_nlr_sed`.
-        To use the Cue neural-net emulator, pass the result of
-        :func:`make_cue_nlr_fn`.
+        To use the Feltre et al. (2016) photoionization grid, pass
+        :func:`~tengri.components.agn.nlr_cloudy.compute_nlr_sed_feltre`.
     blr_fn : callable or None
         BLR emission backend. Same signature as ``nlr_fn``. Default ``None``
         uses the built-in analytic template from

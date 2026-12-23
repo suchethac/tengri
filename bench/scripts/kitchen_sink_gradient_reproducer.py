@@ -48,9 +48,9 @@ base_kwargs = dict(
     redshift=Fixed(0.1),
     mean_sfh_type=["dense_basis", "field"],
     sfh_dbp_log_total_mass=Uniform(8, 12),
-    sfh_dbp_tx_frac_0=Uniform(0.05, 0.95),
-    sfh_dbp_tx_frac_1=Uniform(0.05, 0.95),
-    sfh_dbp_tx_frac_2=Uniform(0.05, 0.95),
+    sfh_dbp_tx_z_0=Uniform(0.0, 1.0),
+    sfh_dbp_tx_z_1=Uniform(0.0, 1.0),
+    sfh_dbp_tx_z_2=Uniform(0.0, 1.0),
     sfh_field_psd_sigma=Uniform(0.1, 2.0),
     sfh_field_psd_tau_myr=Uniform(10, 1000),
 )
