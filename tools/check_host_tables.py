@@ -9,7 +9,7 @@ scope, built with ``tengri.utils.host_array.host_array``. That is the fix for
 so its dtype is fixed by the x64 state at import time, and a backend with no
 float64 (jax-mps) cannot even import the package.
 
-A plain numpy table is only half of the fix. JAX 0.11 memoizes a numpy object's
+A plain numpy table is only half of the fix. JAX (0.11 and 0.12.1) memoizes a numpy object's
 device conversion **by object identity, with the dtype of its first
 conversion**: the same module-level array reused across traces under a
 different x64 state comes back with the old dtype. Loudly when it meets a
