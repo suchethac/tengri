@@ -2020,3 +2020,414 @@ def compute_radio_components(
     )
     total = synchrotron + ff + agn
     return {"synchrotron": synchrotron, "freefree": ff, "agn": agn, "total": total}
+
+
+def radio_pl(
+    wavelength: jnp.ndarray,
+    A: float,
+    alpha: float,
+    nu_ref: float = 1.4e9,
+) -> jnp.ndarray:
+    r"""PL model: S_nu = A (nu/nu_ref)^alpha.
+
+    Dey+2024 Table 2 shape ``PL``, referenced to ``nu0 = 1.4 GHz``.
+
+    .. math::
+
+        S_\nu = A \left(\frac{\nu}{\nu_0}\right)^\alpha
+
+    Parameters
+    ----------
+    wavelength : array, shape (n_wave,)
+        Wavelength [Angstrom].
+    A : float
+        Normalization amplitude [erg/s/Hz].
+    alpha : float
+        Synchrotron spectral index (S_\nu \propto \nu^{-\alpha}).
+    nu_ref : float
+        Reference frequency [Hz]. Default 1.4e9 (1.4 GHz).
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Spectral luminosity density [erg/s/Hz].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, pure JAX function.
+    """
+    nu = _C_AA / wavelength
+    return A * (nu / nu_ref) ** alpha
+
+
+def radio_sfg_nc(
+    wavelength: jnp.ndarray,
+    A: float,
+    alpha: float,
+    B: float,
+    nu_ref: float = 1.4e9,
+) -> jnp.ndarray:
+    r"""SFG NC model: synchrotron + free-free, no curvature.
+
+    Dey+2024 Table 2 shape ``SFG NC``, referenced to ``nu0 = 1.4 GHz``.
+
+    .. math::
+
+        S_\nu = A \left(\frac{\nu}{\nu_0}\right)^\alpha + B \left(\frac{\nu}{\nu_0}\right)^{-0.1}
+
+    Parameters
+    ----------
+    wavelength : array, shape (n_wave,)
+        Wavelength [Angstrom].
+    A : float
+        Synchrotron normalization amplitude [erg/s/Hz].
+    alpha : float
+        Synchrotron spectral index (S_\nu \propto \nu^{-\alpha}).
+    B : float
+        Free-free normalization amplitude [erg/s/Hz].
+    nu_ref : float
+        Reference frequency [Hz]. Default 1.4e9 (1.4 GHz).
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Spectral luminosity density [erg/s/Hz].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, pure JAX function.
+    """
+    nu = _C_AA / wavelength
+    return A * (nu / nu_ref) ** alpha + B * (nu / nu_ref) ** (-0.1)
+
+
+def radio_sfg_c(
+    wavelength: jnp.ndarray,
+    A: float,
+    alpha: float,
+    B: float,
+    nu_t: float,
+    nu_ref: float = 1.4e9,
+) -> jnp.ndarray:
+    r"""SFG C model: one FFA-screened component.
+
+    Dey+2024 Table 2 shape ``SFG C``, referenced to ``nu0 = 1.4 GHz``.
+
+    .. math::
+
+        S_\nu = (1 - e^{-\tau_\nu}) \left[B + A \left(\frac{\nu}{\nu_t}\right)^{0.1+\alpha}\right] \left(\frac{\nu}{\nu_t}\right)^2,\n        \tau_\nu = \left(\frac{\nu}{\nu_t}\right)^{-2.1}
+
+    Parameters
+    ----------
+    wavelength : array, shape (n_wave,)
+        Wavelength [Angstrom].
+    A : float
+        Synchrotron normalization amplitude [erg/s/Hz].
+    alpha : float
+        Synchrotron spectral index (S_\nu \propto \nu^{-\alpha}).
+    B : float
+        Free-free normalization amplitude [erg/s/Hz].
+    nu_t : float
+        Turnover frequency where ``tau_nu = 1`` [Hz]. Default 1.5e9 (1.5 GHz). Example: 1.5e9.
+    nu_ref : float
+        Reference frequency [Hz]. Default 1.4e9 (1.4 GHz). Example: 1.5e9 for 1.5 GHz.
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Spectral luminosity density [erg/s/Hz].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, pure JAX function.
+    The optical depth convention follows Condon 1992: ``tau_nu = (nu/nu_t)^{-2.1}``.
+    At ``nu = nu_t``, ``tau_nu = 1`` and the FFA factor ``(1-e^{-1}) \approx 0.632``.
+    """
+    nu = _C_AA / wavelength
+    tau_nu = (nu / nu_t) ** (-2.1)
+    return (1.0 - jnp.exp(-tau_nu)) * (B + A * (nu / nu_t) ** (0.1 + alpha)) * (nu / nu_t) ** 2
+
+
+def radio_sfg_nc2(
+    wavelength: jnp.ndarray,
+    A: float,
+    alpha1: float,
+    B: float,
+    C: float,
+    alpha2: float,
+    D: float,
+    nu_ref: float = 1.4e9,
+) -> jnp.ndarray:
+    r"""SFG NC2 model: two components, no curvature.
+
+    Dey+2024 Table 2 shape ``SFG NC2``, referenced to ``nu0 = 1.4 GHz``.
+
+    .. math::
+
+        S_\nu = A \left(\frac{\nu}{\nu_0}\right)^{\alpha_1} + B \left(\frac{\nu}{\nu_0}\right)^{-0.1} + C \left(\frac{\nu}{\nu_0}\right)^{\alpha_2} + D \left(\frac{\nu}{\nu_0}\right)^{-0.1}
+
+    Parameters
+    ----------
+    wavelength : array, shape (n_wave,)
+        Wavelength [Angstrom].
+    A : float
+        First synchrotron normalization amplitude [erg/s/Hz].
+    alpha1 : float
+        First synchrotron spectral index (S_\nu \propto \nu^{-\alpha_1}).
+    B : float
+        First free-free normalization amplitude [erg/s/Hz].
+    C : float
+        Second synchrotron normalization amplitude [erg/s/Hz].
+    alpha2 : float
+        Second synchrotron spectral index (S_\nu \propto \nu^{-\alpha_2}).
+    D : float
+        Second free-free normalization amplitude [erg/s/Hz].
+    nu_ref : float
+        Reference frequency [Hz]. Default 1.4e9 (1.4 GHz).
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Spectral luminosity density [erg/s/Hz].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, pure JAX function.
+    """
+    nu = _C_AA / wavelength
+    return (
+        A * (nu / nu_ref) ** alpha1
+        + B * (nu / nu_ref) ** (-0.1)
+        + C * (nu / nu_ref) ** alpha2
+        + D * (nu / nu_ref) ** (-0.1)
+    )
+
+
+def radio_c2(
+    wavelength: jnp.ndarray,
+    A: float,
+    alpha1: float,
+    B: float,
+    C: float,
+    alpha2: float,
+    D: float,
+    nu_t1: float,
+    nu_t2: float,
+    nu_ref: float = 1.4e9,
+) -> jnp.ndarray:
+    r"""C2 model: full two-component FFA model.
+
+    Dey+2024 Table 2 shape ``C2``, referenced to ``nu0 = 1.4 GHz``.
+
+    .. math::
+
+        S_\nu = \left[1 - e^{-\tau_{\nu,1}}\right] \left[A \left(\frac{\nu}{\nu_{t,1}}\right)^{0.1+\alpha_1}\right] \left(\frac{\nu}{\nu_{t,1}}\right)^2 + \left[1 - e^{-\tau_{\nu,2}}\right] \left[C \left(\frac{\nu}{\nu_{t,2}}\right)^{0.1+\alpha_2}\right] \left(\frac{\nu}{\nu_{t,2}}\right)^2\n        + \text{free-free terms}
+
+    where ``\tau_{\nu,i} = (\nu/\nu_{t,i})^{-2.1}`` for ``i=1,2``.
+
+    Parameters
+    ----------
+    wavelength : array, shape (n_wave,)
+        Wavelength [Angstrom].
+    A : float
+        First synchrotron normalization amplitude [erg/s/Hz].
+    alpha1 : float
+        First synchrotron spectral index.
+    B : float
+        First free-free normalization amplitude [erg/s/Hz].
+    C : float
+        Second synchrotron normalization amplitude [erg/s/Hz].
+    alpha2 : float
+        Second synchrotron spectral index.
+    D : float
+        Second free-free normalization amplitude [erg/s/Hz].
+    nu_t1 : float
+        First turnover frequency [Hz] where ``tau_nu = 1``. Default 1.5e9 (1.5 GHz). Example: 1.5e9.
+    nu_t2 : float
+        Second turnover frequency [Hz] where ``tau_nu = 1``. Default 3.0e9 (3.0 GHz). Example: 3.0e9.
+    nu_ref : float
+        Reference frequency [Hz]. Default 1.4e9 (1.4 GHz). Example: 1.5e9 for 1.5 GHz.
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Spectral luminosity density [erg/s/Hz].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, pure JAX function.
+    The full C2 model includes two FFA-screened components with independent
+    turnover frequencies and spectral indices.
+    """
+    nu = _C_AA / wavelength
+    tau1 = (nu / nu_t1) ** (-2.1)
+    tau2 = (nu / nu_t2) ** (-2.1)
+    comp1 = (1.0 - jnp.exp(-tau1)) * A * (nu / nu_t1) ** (0.1 + alpha1) * (nu / nu_t1) ** 2
+    comp2 = (1.0 - jnp.exp(-tau2)) * C * (nu / nu_t2) ** (0.1 + alpha2) * (nu / nu_t2) ** 2
+    ff1 = B * (nu / nu_ref) ** (-0.1)
+    ff2 = D * (nu / nu_ref) ** (-0.1)
+    return comp1 + comp2 + ff1 + ff2
+
+
+def radio_c2_1sa(
+    wavelength: jnp.ndarray,
+    A: float,
+    alpha: float,
+    B: float,
+    nu_t: float,
+    nu_ref: float = 1.4e9,
+) -> jnp.ndarray:
+    r"""C2 1SA model: reduced two-component with shared alpha and one turnover.
+
+    Dey+2024 Table 2 shape ``C2 1SA``, referenced to ``nu0 = 1.4 GHz``.
+
+    .. math::
+
+        S_\nu = (1 - e^{-\tau_\nu}) \left[A \left(\frac{\nu}{\nu_t}\right)^{0.1+\alpha}\right] \left(\frac{\nu}{\nu_t}\right)^2 + B \left(\frac{\nu}{\nu_0}\right)^{-0.1}
+
+    where ``\tau_\nu = (\nu/\nu_t)^{-2.1}``.
+
+    Parameters
+    ----------
+    wavelength : array, shape (n_wave,)
+        Wavelength [Angstrom].
+    A : float
+        Synchrotron normalization amplitude [erg/s/Hz].
+    alpha : float
+        Synchrotron spectral index (S_\nu \propto \nu^{-\alpha}).
+    B : float
+        Free-free normalization amplitude [erg/s/Hz].
+    nu_t : float
+        Turnover frequency where ``tau_nu = 1`` [Hz]. Default 1.5e9 (1.5 GHz). Example: 1.5e9.
+    nu_ref : float
+        Reference frequency [Hz]. Default 1.4e9 (1.4 GHz). Example: 1.5e9 for 1.5 GHz.
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Spectral luminosity density [erg/s/Hz].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, pure JAX function.
+    The ``C2 1SA`` variant has one synchrotron component with amplitude ``A``,
+    one FFA turnover at frequency ``nu_t``, and a free-free component ``B``.
+    """
+    nu = _C_AA / wavelength
+    tau_nu = (nu / nu_t) ** (-2.1)
+    synch = A * (nu / nu_t) ** (0.1 + alpha) * (nu / nu_t) ** 2
+    ff = B * (nu / nu_ref) ** (-0.1)
+    return (1.0 - jnp.exp(-tau_nu)) * synch + ff
+
+
+def radio_c2_1san(
+    wavelength: jnp.ndarray,
+    A: float,
+    alpha: float,
+    B: float,
+    C: float,
+    nu_t: float,
+    nu_ref: float = 1.4e9,
+) -> jnp.ndarray:
+    r"""C2 1SAN model: one synchrotron, one FFA, shared alpha, two FFA components.
+
+    Dey+2024 Table 2 shape ``C2 1SAN``, referenced to ``nu0 = 1.4 GHz``.
+
+    .. math::
+
+        S_\nu = (1 - e^{-\tau_\nu}) \left[A \left(\frac{\nu}{\nu_t}\right)^{0.1+\alpha}\right] \left(\frac{\nu}{\nu_t}\right)^2 + B_1 \left(\frac{\nu}{\nu_0}\right)^{-0.1} + B_2 \left(\frac{\nu}{\nu_0}\right)^{-0.1}
+
+    where ``\tau_\nu = (\nu/\nu_t)^{-2.1}``.
+
+    Parameters
+    ----------
+    wavelength : array, shape (n_wave,)
+        Wavelength [Angstrom].
+    A : float
+        Synchrotron normalization amplitude [erg/s/Hz].
+    alpha : float
+        Synchrotron spectral index (S_\nu \propto \nu^{-\alpha}).
+    B : float
+        First free-free normalization amplitude [erg/s/Hz].
+    C : float
+        Second free-free amplitude [erg/s/Hz].
+    nu_t : float
+        Turnover frequency where ``tau_nu = 1`` [Hz]. Default 1.5e9 (1.5 GHz). Example: 1.5e9.
+    nu_ref : float
+        Reference frequency [Hz]. Default 1.4e9 (1.4 GHz). Example: 1.5e9 for 1.5 GHz.
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Spectral luminosity density [erg/s/Hz].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, pure JAX function.
+    The ``C2 1SAN`` variant has one synchrotron component, one FFA turnover,
+    and two free-free components sharing the same alpha.
+    """
+    nu = _C_AA / wavelength
+    tau_nu = (nu / nu_t) ** (-2.1)
+    synch_ffa = (1.0 - jnp.exp(-tau_nu)) * A * (nu / nu_t) ** (0.1 + alpha) * (nu / nu_t) ** 2
+    ff_total = B * (nu / nu_ref) ** (-0.1) + C * (nu / nu_ref) ** (-0.1)
+    return synch_ffa + ff_total
+
+
+def radio_c2_1sanan2(
+    wavelength: jnp.ndarray,
+    A: float,
+    alpha: float,
+    B: float,
+    C: float,
+    D: float,
+    nu_t: float,
+    nu_ref: float = 1.4e9,
+) -> jnp.ndarray:
+    r"""C2 1SAN2 model: one synchrotron, one FFA, shared alpha, two FFA components.
+
+    Dey+2024 Table 2 shape ``C2 1SAN2``, referenced to ``nu0 = 1.4 GHz``.
+
+    .. math::
+
+        S_\nu = (1 - e^{-\tau_\nu}) \left[A \left(\frac{\nu}{\nu_t}\right)^{0.1+\alpha}\right] \left(\frac{\nu}{\nu_t}\right)^2 + B_1 \left(\frac{\nu}{\nu_0}\right)^{-0.1} + B_2 \left(\frac{\nu}{\nu_0}\right)^{-0.1}
+
+    where ``\tau_\nu = (\nu/\nu_t)^{-2.1}``.
+
+    Parameters
+    ----------
+    wavelength : array, shape (n_wave,)
+        Wavelength [Angstrom].
+    A : float
+        Synchrotron normalization amplitude [erg/s/Hz].
+    alpha : float
+        Synchrotron spectral index (S_\nu \propto \nu^{-\alpha}).
+    B : float
+        First free-free normalization amplitude [erg/s/Hz].
+    C : float
+        Second free-free amplitude [erg/s/Hz].
+    D : float
+        Third free-free amplitude [erg/s/Hz].
+    nu_t : float
+        Turnover frequency where ``tau_nu = 1`` [Hz]. Default 1.5e9 (1.5 GHz). Example: 1.5e9.
+    nu_ref : float
+        Reference frequency [Hz]. Default 1.4e9 (1.4 GHz). Example: 1.5e9 for 1.5 GHz.
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Spectral luminosity density [erg/s/Hz].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, pure JAX function.
+    The ``C2 1SAN2`` variant has one synchrotron component, one FFA turnover,
+    and multiple free-free components.
+    """
+    nu = _C_AA / wavelength
+    tau_nu = (nu / nu_t) ** (-2.1)
+    synch_ffa = (1.0 - jnp.exp(-tau_nu)) * A * (nu / nu_t) ** (0.1 + alpha) * (nu / nu_t) ** 2
+    ff_total = (
+        B * (nu / nu_ref) ** (-0.1) + C * (nu / nu_ref) ** (-0.1) + D * (nu / nu_ref) ** (-0.1)
+    )
+    return synch_ffa + ff_total
