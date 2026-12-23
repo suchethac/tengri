@@ -163,9 +163,9 @@ def test_too_long_list_keeps_the_count_message(phot, table):
 
 
 @pytest.fixture
-def fwd_3band(synthetic_ssp_wide, simple_observation):
-    """Synthetic 3-band ForwardModel (bands ``band_0``, ``band_1``, ``band_2``)."""
-    sed = SEDModel.build(
+def sed_3band(synthetic_ssp_wide, simple_observation):
+    """Synthetic 3-band SEDModel (bands ``band_0``, ``band_1``, ``band_2``)."""
+    return SEDModel.build(
         ssp_data=synthetic_ssp_wide,
         observation=simple_observation,
         sfh={"type": "dpl", "all_params": FREE},
@@ -178,7 +178,11 @@ def fwd_3band(synthetic_ssp_wide, simple_observation):
         neb={"type": "none"},
         redshift=Fixed(DEFAULT),
     )
-    return ForwardModel.build(sed=sed, observation=simple_observation)
+
+
+@pytest.fixture
+def fwd_3band(sed_3band, simple_observation):
+    return ForwardModel.build(sed=sed_3band, observation=simple_observation)
 
 
 def test_catalog_caller_refuses_permuted_flux_cols(fwd_3band):
@@ -202,3 +206,22 @@ def test_catalog_caller_refuses_permuted_flux_cols(fwd_3band):
         )
     message = str(excinfo.value)
     assert "band_2" in message and "band_0" in message
+
+
+@pytest.mark.parametrize("checkpointed", [False, True])
+@pytest.mark.parametrize("swapped", ["flux_cols", "err_cols"])
+def test_fit_batch_refuses_permuted_columns(sed_3band, tmp_path, checkpointed, swapped):
+    """``fit_batch`` drops the column names in both of its branches, so it checks them first."""
+    columns = {
+        "flux_cols": ["band_0", "band_1", "band_2"],
+        "err_cols": ["band_0_err", "band_1_err", "band_2_err"],
+    }
+    row = {name: 1.0 for names in columns.values() for name in names}
+    columns[swapped] = columns[swapped][::-1]
+    with (
+        pytest.warns(DeprecationWarning, match="fit_batch is deprecated"),
+        pytest.raises(ParameterError, match=f"{swapped} is bound by position"),
+    ):
+        sed_3band.fit_batch(
+            [row], method="map", output_dir=str(tmp_path) if checkpointed else None, **columns
+        )
