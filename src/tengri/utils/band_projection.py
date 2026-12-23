@@ -398,8 +398,8 @@ def line_band_weights_padded(
 
     Notes
     -----
-    **JIT/grad/vmap-safe.** Agrees with :func:`line_band_weights` on unpadded filters to the
-    last bit of the segment sums.
+    **JIT/grad/vmap-safe.** Agrees with :func:`line_band_weights` on unpadded filters up to the
+    8 sigma window truncation, about 1e-15 of the local response.
     """
     from tengri.observation.photometry import _ascending_padded_filter
     from tengri.utils.filter_convention import filter_weight, photon_relative_weight
@@ -452,7 +452,7 @@ def line_band_weights_padded(
         return jax.vmap(_one)(fw_asc, ft_asc, norm, start, last)
 
     # Chunks run in sequence and only while some line still has segments left in its
-    # +-6 sigma span: a narrow line is one chunk, a broad line on a finely sampled table
+    # +-8 sigma span: a narrow line is one chunk, a broad line on a finely sampled table
     # several. The while-style scan counts its body once in a compiled-FLOP census.
     def _body(acc, c):
         needed = jnp.any(last - first + 1 > c * chunk)
@@ -466,11 +466,17 @@ def line_band_weights_padded(
 #: Segments each line reads per chunk, and the half-width of the profile the chunks must span
 #: [sigma]. A line reads one chunk, and further chunks only while its span runs on.
 LINE_WINDOW_SEGMENTS = 12
-_LINE_WINDOW_SIGMA = 6.0
+#: 8 sigma, not 6: the windowed path drops the Gaussian tail beyond the last segment it reads,
+#: erfc(6/sqrt(2)) = 2e-9 of the local response at 6 sigma, which the dense
+#: :func:`line_band_weights` (and the LUT built on it) keeps. At 8 sigma the dropped tail is
+#: 1.2e-15, below float64 resolution of the sum.
+_LINE_WINDOW_SIGMA = 8.0
 
 
 def _line_span(fw, obs, width):
-    """First and last filter segment within +-6 sigma of each line (ln-lambda width).
+    """First and last filter segment within +-8 sigma of each line (ln-lambda width).
+
+    8 sigma so that the tail dropped beyond the span (1.2e-15) is below float64 resolution.
 
     The zero-width pad of an ascending padded row (:func:`_ascending_padded_filter`) holds no
     light and is never part of a span.
