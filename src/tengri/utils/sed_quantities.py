@@ -1549,26 +1549,6 @@ def extract_log_line_luminosity(
 # ── Radio quantities (empirical scaling relations) ────────────────
 
 
-def compute_l_radio_1p4ghz_from_sfr(sfr: jnp.ndarray) -> jnp.ndarray:
-    """1.4 GHz radio luminosity from SFR (Murphy et al. 2011).
-
-    .. math::
-
-        L_{1.4\\,{\\rm GHz}} = \\frac{\\rm SFR}{5.52 \\times 10^{-22}}
-
-    Parameters
-    ----------
-    sfr : float
-        Star formation rate in Msun/yr.
-
-    Returns
-    -------
-    float
-        L_1.4GHz in erg/s/Hz.
-    """
-    return sfr / 5.52e-22
-
-
 def compute_l_radio_thermal(q_h: jnp.ndarray) -> jnp.ndarray:
     """Thermal (free-free) radio luminosity at 1.4 GHz from Q_H.
 
@@ -1717,43 +1697,3 @@ def compute_q_ir(l_tir_lsun: jnp.ndarray, l_1p4ghz: jnp.ndarray) -> jnp.ndarray:
         - jnp.log10(3.75e12)
         - jnp.maximum(log_l_radio_w, log_floor)
     )
-
-
-# ── Ionizing photon budget ────────────────────────────────────────
-
-
-def compute_ionizing_efficiency(q_h: jnp.ndarray, l_uv_erg: jnp.ndarray) -> jnp.ndarray:
-    """Ionizing photon production efficiency ξ_ion.
-
-    Key parameter for cosmic reionization studies:
-
-    .. math::
-
-        \\xi_{\\rm ion} = Q_H / L_{\\rm UV}
-
-    where L_UV is the monochromatic UV luminosity density at 1500 Å
-    in erg/s/Hz.
-
-    Parameters
-    ----------
-    q_h : float
-        Ionizing photon production rate (photons/s).
-    l_uv_erg : float
-        UV luminosity νL_ν at 1600 Å in erg/s, or L_ν in erg/s/Hz.
-        Convention varies: typically expressed as
-        ``log10(ξ_ion / Hz erg^-1)``.
-
-    Returns
-    -------
-    float
-        log10(ξ_ion) in Hz/erg.
-
-    Notes
-    -----
-    **float64 only.** ``q_h`` is ~1e53-1e56 photons/s, past float32's 3.4e38
-    ceiling at any physical ionizing rate; there is no in-range linear form
-    to accept. Use :func:`compute_xi_ion_from_log_qh` under float32 (no
-    ``src/`` caller reads this function today -- ``xi_ion`` uses the
-    ``_from_log_qh`` twin, #1206 §C).
-    """
-    return jnp.log10(jnp.maximum(q_h, _FLOOR()) / jnp.maximum(l_uv_erg, _FLOOR()))

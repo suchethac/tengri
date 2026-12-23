@@ -98,15 +98,10 @@ def _forward_model_fit(sed, fwd, table, **kwargs):
     return fwd.fit(_FLUX, _NOISE, key=jax.random.PRNGKey(0), **kwargs)
 
 
-def _sed_model_fit(sed, fwd, table, **kwargs):
-    return sed.fit(_FLUX, _NOISE, key=jax.random.PRNGKey(0), **kwargs)
-
-
 ENTRIES = {
     "Catalog.fit": _catalog_fit,
     "CatalogFitter.run": _catalog_fitter_run,
     "ForwardModel.fit": _forward_model_fit,
-    "SEDModel.fit": _sed_model_fit,
 }
 
 

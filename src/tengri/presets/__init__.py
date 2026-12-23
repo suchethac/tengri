@@ -25,9 +25,10 @@ Two factory contracts coexist in the registry:
 - **Galaxy-type parameter presets** (``starforming``, ``quiescent``,
   ``high_z``, ``photoz``, ``jwst_spec``, ``agn_host``; in
   :mod:`~tengri.presets.param_presets`) return ``(Parameters,
-  SEDModelConfig)``; the legacy expert surface consumed by
-  :class:`tengri.Galaxy` via :func:`resolve_preset`. For new code prefer the
-  grammar recipes in :mod:`tengri.recipes`.
+  SEDModelConfig)``; the legacy expert surface resolved via
+  :func:`resolve_preset`. The ``tengri.Galaxy`` facade that consumed it was
+  removed (#3547 D2). For new code prefer the grammar recipes in
+  :mod:`tengri.recipes`.
 
 """
 

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Per-object citation collection: the public ``collect_citations()`` API.
 
-Inspects a Galaxy / SEDModel / Fitter / SEDModelConfig / Parameters instance and
+Inspects an SEDModel / Fitter / SEDModelConfig / Parameters instance and
 returns the subset of the citation registry that applies to *that specific
 configuration*. Users only cite what they actually use.
 """
@@ -118,7 +118,8 @@ def _backend_from(obj: Any) -> str | None:
     bk = getattr(obj, "_backend_key", None)
     if bk:
         return str(bk)
-    # Galaxy sets _last_backend after fit().
+    # Legacy read: the removed ``Galaxy`` facade (#3547 D2) used to set
+    # ``_last_backend`` after ``fit()``.
     bk = getattr(obj, "_last_backend", None)
     if bk:
         return str(bk)
@@ -500,7 +501,7 @@ def collect_citations(
 
     Parameters
     ----------
-    obj : Galaxy | SEDModel | Fitter | SEDModelConfig | FitResult | Any
+    obj : SEDModel | ForwardModel | Fitter | SEDModelConfig | FitResult | Any
         Object whose configuration is inspected. If ``obj`` exposes a
         ``bibliography`` attribute, its contents are returned verbatim; for
         plain objects the citations are reconstructed from ``model_config``.
@@ -548,18 +549,15 @@ def collect_citations(
 
     Examples
     --------
-    Galaxy-level; only cites what this galaxy uses:
+    Model-level; only cites what this galaxy uses:
 
-    >>> import numpy as np, tengri as tg
-    >>> g = tg.Galaxy.from_arrays(
-    ...     filters=["sdss_u", "sdss_g", "sdss_r"],
-    ...     flux=np.array([1e-28, 2e-28, 3e-28]),
-    ...     flux_err=np.array([1e-29] * 3),
-    ...     redshift=0.1,
-    ...     ssp_path="data/ssp.h5",
-    ...     preset="starforming",
+    >>> import tengri as tg
+    >>> model = tg.SEDModel.build(
+    ...     ssp_data=ssp,
+    ...     observation=obs,
+    ...     **tg.recipes.star_forming_photometry(),
     ... )  # doctest: +SKIP
-    >>> [c.key for c in tg.collect_citations(g)]  # doctest: +SKIP
+    >>> [c.key for c in tg.collect_citations(model)]  # doctest: +SKIP
     ['tengri', 'jax', 'dsps', 'charlot_fall2000', 'calzetti2000']
 
     Config-only, no backend:
@@ -585,7 +583,7 @@ def citations_report(obj: Any, *, include_backend: bool = True) -> str:
     Parameters
     ----------
     obj : Any
-        Any object understood by :func:`collect_citations` (Galaxy,
+        Any object understood by :func:`collect_citations` (SEDModel,
         SEDModelConfig, Fitter, FitResult, ...).
     include_backend : bool, optional
         Include inference-backend citations. Default ``True``.
@@ -702,9 +700,11 @@ def print_citations(obj: Any, *, include_backend: bool = True) -> None:
 
     Examples
     --------
-    >>> import numpy as np, tengri as tg
-    >>> g = tg.Galaxy.from_arrays(..., preset="starforming")  # doctest: +SKIP
-    >>> tg.print_citations(g)  # doctest: +SKIP
+    >>> import tengri as tg
+    >>> model = tg.SEDModel.build(
+    ...     ssp_data=ssp, observation=obs, **tg.recipes.star_forming_photometry()
+    ... )  # doctest: +SKIP
+    >>> tg.print_citations(model)  # doctest: +SKIP
     Please cite the following when publishing results that use tengri:
       [1] Cooray et al. (2026, Paper I); SED fitting framework ...
       ...

@@ -312,81 +312,6 @@ def test_field_legacy_runs(stellar_field_model):
     assert jnp.any(sfh["sfr_full"] > 0.0), "legacy sfr_full all zero — field branch dead?"
 
 
-# ── Phase II-2.6: Galaxy.predict() unified entry point ───────────────
-
-
-@pytest.fixture(scope="module")
-def stellar_only_galaxy(ssp, stellar_only_model):
-    """Minimal Galaxy wrapping the stellar-only SEDModel.
-
-    Bypasses ``Galaxy.from_arrays`` (which builds the full model from
-    a preset) by constructing the Galaxy directly with a pre-built
-    ``SEDModel``. We don't need real photometry for this dispatch test;
-    we just need a Galaxy whose ``build_model()`` returns the stellar-
-    only model already used by the SED-equivalence tests.
-    """
-    from tengri import Galaxy
-    from tengri.config.settings import SEDModelConfig
-
-    return Galaxy(
-        ssp=ssp,
-        observation=None,
-        parameters=stellar_only_model.spec,
-        model_config=SEDModelConfig(),
-        model=stellar_only_model,
-    )
-
-
-def test_galaxy_predict_legacy_returns_prediction(stellar_only_galaxy):
-    """Galaxy.predict(..., backend='legacy') returns a Prediction."""
-    from tengri.forward.prediction import Prediction
-
-    pred = stellar_only_galaxy.predict(_STELLAR_PARAMS)
-    assert isinstance(pred, Prediction)
-    # And the SED is finite
-    assert jnp.all(jnp.isfinite(pred.sed.l_bol)) if hasattr(pred.sed, "l_bol") else True
-
-
-def test_galaxy_predict_component_returns_pipeline_state(stellar_only_galaxy):
-    """Galaxy.predict(..., backend='component') returns a ForwardState
-    with the expected stellar derived keys."""
-    from tengri.protocols.component import ForwardState
-
-    state = stellar_only_galaxy.predict(_STELLAR_PARAMS, backend="component")
-    assert isinstance(state, ForwardState)
-    assert "log_mstar" in state.derived
-    assert "sfr_history" in state.derived
-
-
-def test_galaxy_predict_unknown_backend_raises(stellar_only_galaxy):
-    """Galaxy.predict(..., backend='nonsense') raises ValueError."""
-    with pytest.raises(ValueError, match="must be 'legacy' or 'component'"):
-        stellar_only_galaxy.predict(_STELLAR_PARAMS, backend="nonsense")
-
-
-def test_galaxy_predict_default_is_legacy(stellar_only_galaxy):
-    """Default backend remains 'legacy' until Phase B v1.0 cutover."""
-    from tengri.forward.prediction import Prediction
-    from tengri.protocols.component import ForwardState
-
-    default_pred = stellar_only_galaxy.predict(_STELLAR_PARAMS)
-    explicit_legacy = stellar_only_galaxy.predict(_STELLAR_PARAMS, backend="legacy")
-    assert isinstance(default_pred, Prediction)
-    assert isinstance(explicit_legacy, Prediction)
-    # And not a ForwardState
-    assert not isinstance(default_pred, ForwardState)
-
-
-def test_galaxy_predict_via_components_alias_unchanged(stellar_only_galaxy):
-    """The pre-existing predict_via_components() shim still works (aliasing
-    Galaxy.predict(..., backend='component'))."""
-    state_alias = stellar_only_galaxy.predict_via_components(_STELLAR_PARAMS)
-    state_unified = stellar_only_galaxy.predict(_STELLAR_PARAMS, backend="component")
-    # Both call the same SEDModel.predict_state on the same params,
-    # so the published quantities should be identical.
-    assert jnp.allclose(state_alias.sed_intrinsic, state_unified.sed_intrinsic, rtol=1e-12)
-
-
 # ── Phase II-2.5: non-parametric SFH modes ───────────────────────────
 
 
@@ -522,9 +447,10 @@ def stellar_dense_basis_model(ssp):
         mean_sfh_type=["dense_basis"],
         sfh_db_log_total_mass=Uniform(8.0, 12.0),
         sfh_db_log_sfr_inst=Uniform(-2.0, 3.0),
-        sfh_db_tx_frac_0=Uniform(0.05, 0.95),
-        sfh_db_tx_frac_1=Uniform(0.05, 0.95),
-        sfh_db_tx_frac_2=Uniform(0.05, 0.95),
+        # unit latents mapped to ordered times by ordered_tx_from_latents
+        sfh_db_tx_z_0=Uniform(0.0, 1.0),
+        sfh_db_tx_z_1=Uniform(0.0, 1.0),
+        sfh_db_tx_z_2=Uniform(0.0, 1.0),
         met_logzsol=Fixed(-0.5),
         redshift=Fixed(_Z_MODEL),
         dust_tau_bc=Fixed(0.0),
@@ -539,9 +465,10 @@ def stellar_dense_basis_model(ssp):
 _DENSE_BASIS_PARAMS = {
     "sfh_db_log_total_mass": 10.5,
     "sfh_db_log_sfr_inst": 0.5,
-    "sfh_db_tx_frac_0": 0.25,
-    "sfh_db_tx_frac_1": 0.50,
-    "sfh_db_tx_frac_2": 0.75,
+    # physical tx = (0.25, 0.50, 0.75)
+    "sfh_db_tx_z_0": 0.548002,
+    "sfh_db_tx_z_1": 0.575528,
+    "sfh_db_tx_z_2": 0.534884,
 }
 
 
@@ -753,7 +680,7 @@ def _stellar_only_spec(sfh_name: str, sfh_params: dict):
             "_beta",
             "ratio",
             "flex_",
-            "tx_frac",
+            "tx_z",
             "fburst",
             "_r_sfr",
         )
@@ -1052,15 +979,17 @@ def test_orchestrator_dense_basis_pure_close_to_legacy(ssp):
     """``dense_basis_pure`` — orchestrator vs legacy."""
     priors = {
         "sfh_dbp_log_total_mass": Uniform(8.0, 12.0),
-        "sfh_dbp_tx_frac_0": Uniform(0.05, 0.95),
-        "sfh_dbp_tx_frac_1": Uniform(0.05, 0.95),
-        "sfh_dbp_tx_frac_2": Uniform(0.05, 0.95),
+        # unit latents (old physical prior: Uniform(0.05, 0.95) per quantile)
+        "sfh_dbp_tx_z_0": Uniform(0.0, 1.0),
+        "sfh_dbp_tx_z_1": Uniform(0.0, 1.0),
+        "sfh_dbp_tx_z_2": Uniform(0.0, 1.0),
     }
     sfh_params = {
         "sfh_dbp_log_total_mass": 10.0,
-        "sfh_dbp_tx_frac_0": 0.25,
-        "sfh_dbp_tx_frac_1": 0.5,
-        "sfh_dbp_tx_frac_2": 0.75,
+        # physical tx = (0.25, 0.5, 0.75)
+        "sfh_dbp_tx_z_0": 0.548002,
+        "sfh_dbp_tx_z_1": 0.575528,
+        "sfh_dbp_tx_z_2": 0.534884,
     }
     _check_with_priors(ssp, "dense_basis_pure", priors, sfh_params)
 

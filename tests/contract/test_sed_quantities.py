@@ -26,10 +26,8 @@ from tengri.utils.sed_quantities import (
     compute_bolometric_luminosity,
     compute_dn4000,
     compute_fuv_flux,
-    compute_ionizing_efficiency,
     compute_irx,
     compute_l_dust_absorbed,
-    compute_l_radio_1p4ghz_from_sfr,
     compute_l_radio_thermal,
     compute_l_tir,
     compute_luminosity_weighted_age,
@@ -42,6 +40,7 @@ from tengri.utils.sed_quantities import (
     compute_rest_uv_color,
     compute_uv_luminosity_1600,
     compute_uv_slope_beta,
+    compute_xi_ion_from_log_qh,
     extract_line_luminosity,
 )
 
@@ -310,10 +309,6 @@ class TestLineExtraction:
 
 
 class TestRadio:
-    def test_l_radio_positive(self):
-        l = compute_l_radio_1p4ghz_from_sfr(1.0)
-        assert l > 0
-
     def test_l_thermal_positive(self):
         l = compute_l_radio_thermal(1e53)
         assert l > 0
@@ -349,12 +344,12 @@ class TestXRay:
 
 
 class TestIonizingEfficiency:
-    def test_typical_range(self):
-        """log10(ξ_ion) should be ~25 for typical star-forming galaxies."""
-        q_h = 1e54  # photons/s
-        l_uv = 1e29  # erg/s/Hz (νLν ~ 1e44)
-        xi = compute_ionizing_efficiency(q_h, l_uv)
-        assert 24.0 < float(xi) < 26.0
+    def test_flat_sed_matches_analytic_xi_ion(self, wave):
+        """Flat FUV spectrum: ξ_ion = Q_H / L_nu = 1e54 / 1e29 = 1e25 Hz/erg."""
+        log_q_h = 54.0
+        sed = jnp.ones_like(wave) * 1e29  # flat L_nu across the FUV window
+        xi = compute_xi_ion_from_log_qh(log_q_h, sed, wave)
+        assert float(xi) == pytest.approx(1e25, rel=1e-6)
 
 
 # ── Luminosity-weighted quantities ────────────────────────────────

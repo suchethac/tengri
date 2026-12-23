@@ -258,9 +258,9 @@ def main():
             "spec_kwargs": {
                 "mean_sfh_type": ["dense_basis", "field"],
                 "sfh_dbp_log_total_mass": Uniform(9.0, 11.5),
-                "sfh_dbp_tx_frac_0": Uniform(0.0, 1.0),
-                "sfh_dbp_tx_frac_1": Uniform(0.0, 1.0),
-                "sfh_dbp_tx_frac_2": Uniform(0.0, 1.0),
+                "sfh_dbp_tx_z_0": Uniform(0.0, 1.0),
+                "sfh_dbp_tx_z_1": Uniform(0.0, 1.0),
+                "sfh_dbp_tx_z_2": Uniform(0.0, 1.0),
                 "sfh_field_psd_type": "power_law",
                 "sfh_field_psd_sigma": LogUniform(0.01, 1.0),
                 "sfh_field_psd_tau_myr": LogUniform(10.0, 1000.0),
@@ -272,9 +272,10 @@ def main():
             },
             "true_params": {
                 "sfh_dbp_log_total_mass": 10.2,
-                "sfh_dbp_tx_frac_0": 0.3,
-                "sfh_dbp_tx_frac_1": 0.4,
-                "sfh_dbp_tx_frac_2": 0.3,
+                # moved from (0.3, 0.4, 0.3) to a valid ordered triple
+                "sfh_dbp_tx_z_0": 0.643143,  # physical tx = (0.3, 0.32, 0.4)
+                "sfh_dbp_tx_z_1": 0.0,  # physical tx = (0.3, 0.32, 0.4)
+                "sfh_dbp_tx_z_2": 0.098361,  # physical tx = (0.3, 0.32, 0.4)
                 "sfh_field_psd_sigma": 0.3,
                 "sfh_field_psd_tau_myr": 100.0,
                 "met_logzsol": -0.3,

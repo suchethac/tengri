@@ -96,10 +96,24 @@ def _draw_case(rng):
     return grid, axes, point, kinds, extrapolate, trailing
 
 
-def _assert_close(got, ref, what):
+def _query_gradient_floor(grid, axes):
+    """Scale of a derivative with respect to a query: ``max|values| / min node spacing``.
+
+    A gradient with respect to the query can be exactly zero (a query where the interpolant is
+    stationary). The reference and the code under test then both return round-off, ~1e-17 of the
+    field's own scale, and a check relative to the reference's own maximum compares noise with
+    noise (#3182: seed 13, true gradient zero, -3e-19 against 9e-18 at a value scale of 0.7). The
+    check is therefore relative to the derivative scale of the field, which keeps the units of a
+    derivative; a wrong gradient is wrong by ~1e-3 of that scale or more.
+    """
+    spacing = min(float(np.min(np.diff(np.asarray(ax)))) for ax in axes)
+    return float(np.max(np.abs(np.asarray(grid)))) / spacing
+
+
+def _assert_close(got, ref, what, floor=0.0):
     got = np.asarray(got)
     ref = np.asarray(ref)
-    scale = max(float(np.max(np.abs(ref))), 1e-300)
+    scale = max(float(np.max(np.abs(ref))), floor, 1e-300)
     err = float(np.max(np.abs(got - ref))) if got.size else 0.0
     assert err <= _REL_TOL * scale, f"{what}: max |diff| {err:.3e} vs scale {scale:.3e}"
 
@@ -140,7 +154,7 @@ def test_interp_nd_pchip_local_matches_full_axis(seed):
     got_gg, got_gp = _grad_pair(new_fn, grid, point, weights)
     ref_gg, ref_gp = _grad_pair(ref_fn, grid, point, weights)
     _assert_close(got_gg, ref_gg, "grad wrt grid")
-    _assert_close(got_gp, ref_gp, "grad wrt query")
+    _assert_close(got_gp, ref_gp, "grad wrt query", _query_gradient_floor(grid, axes))
 
 
 @pytest.mark.parametrize("seed", range(8))
@@ -166,7 +180,7 @@ def test_library_lookup_local_matches_full_axis(seed):
     got_gg, got_gp = _grad_pair(new_fn, grid, point, weights)
     ref_gg, ref_gp = _grad_pair(ref_fn, grid, point, weights)
     _assert_close(got_gg, ref_gg, "grad wrt grid")
-    _assert_close(got_gp, ref_gp, "grad wrt query")
+    _assert_close(got_gp, ref_gp, "grad wrt query", _query_gradient_floor(grid, axes))
 
 
 @pytest.mark.parametrize("n", [2, 3])

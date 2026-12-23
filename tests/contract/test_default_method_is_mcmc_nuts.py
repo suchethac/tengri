@@ -13,7 +13,7 @@ import jax
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, FREE, Fixed
+from tengri import DEFAULT, FREE, Fixed, ForwardModel
 from tengri.inference._backend_registry import DEFAULT_METHOD, get_backend
 from tengri.inference.fitter import Fitter, ParameterError, _many_eval_samplers, resolve_method
 from tengri.inference.posterior import Posterior
@@ -95,10 +95,10 @@ def test_bit_identity_lightest_photometry_fixture(ssp_data_wne, simple_observati
     mock = sed.mock(params, snr=5.0, key=key)
 
     # --- Default fit (no method=) ---
-    result_default = sed.fit(mock.flux_obs, mock.noise, key=key)
+    result_default = ForwardModel.build(sed=sed).fit(mock.flux_obs, mock.noise, key=key)
 
     # --- Explicit fit with method="mcmc_nuts" ---
-    result_explicit = sed.fit(
+    result_explicit = ForwardModel.build(sed=sed).fit(
         mock.flux_obs,
         mock.noise,
         method="mcmc_nuts",
