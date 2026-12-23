@@ -265,7 +265,7 @@ def test_batched_spectroscopy_publishes_the_physical_pair(latent_model):
         assert float(out[_FRAC][i]) == pytest.approx(frac, rel=1e-10)
 
 
-def test_population_style_per_galaxy_draws_carry_the_pair():
+def test_population_style_per_galaxy_draws_carry_the_pair(latent_model):
     """Per-galaxy draws (population and hierarchical) get the pair from the one helper (#3871)."""
     from tengri.components.stellar.sfh._latent_declining_exp import (
         with_physical_declining_exp,
@@ -273,12 +273,12 @@ def test_population_style_per_galaxy_draws_carry_the_pair():
 
     uw = jnp.asarray([0.2, 0.7, 0.9])
     ua = jnp.asarray([0.4, 0.5, 0.1])
-    out = with_physical_declining_exp({_U_W: uw, _U_AGE: ua}, fixed_redshift=0.05)
+    out = with_physical_declining_exp({_U_W: uw, _U_AGE: ua}, latent_model.spec)
     for i in range(3):
         tau, frac = _physical_from(float(uw[i]), float(ua[i]))
         assert float(out[_TAU][i]) == pytest.approx(tau, rel=1e-10)
         assert float(out[_FRAC][i]) == pytest.approx(frac, rel=1e-10)
-    assert with_physical_declining_exp({_MASS: 10.0}) == {_MASS: 10.0}
+    assert with_physical_declining_exp({_MASS: 10.0}, latent_model.spec) == {_MASS: 10.0}
 
 
 def test_every_physical_publish_site_uses_the_shared_helper():
@@ -322,3 +322,46 @@ def test_off_model_refuses_latent_keys_at_predict_time():
         get_internal_params(
             {_U_W: 0.3, _U_AGE: 0.8}, param_map, off, False, strict_unknown_params=True
         )
+
+
+def _real_to_physical_free_z(sfh, free_z_bounds=(0.01, 0.2)):
+    """Run the real ``Fitter._to_physical`` on a spec with a free redshift."""
+    from types import SimpleNamespace
+
+    from tengri.inference.fitter import Fitter
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        spec = parse_groups(sfh=sfh, redshift=Uniform(*free_z_bounds))
+    assert "redshift" in spec.free_params
+    stub = SimpleNamespace(spec=spec, _free_names=list(spec.free_params))
+    unbounded = {
+        name: spec.get_distribution(name).standardize(jnp.asarray(_test_value(name, spec)))
+        for name in spec.free_params
+    }
+    return Fitter._to_physical(stub, unbounded), spec
+
+
+def _test_value(name, spec):
+    """A value inside each free prior, for building an unbounded point."""
+    dist = spec.get_distribution(name)
+    lo, hi = dist.bounds
+    return 0.5 * (float(lo) + float(hi))
+
+
+def test_real_fitter_free_redshift_latent_spec_publishes_the_pair():
+    out, _ = _real_to_physical_free_z({"type": "declining_exp", "all_params": FREE})
+    assert "redshift" in out
+    assert _TAU in out and _FRAC in out
+    uw = float(out[_U_W])
+    ua = float(out[_U_AGE])
+    tau, frac = _physical_from(uw, ua)
+    assert float(out[_TAU]) == pytest.approx(tau, rel=1e-10)
+    assert float(out[_FRAC]) == pytest.approx(frac, rel=1e-10)
+
+
+def test_real_fitter_free_redshift_non_latent_spec_does_not_fail():
+    """A non-declining_exp spec with a free redshift publishes its draws unchanged (#3871)."""
+    out, _ = _real_to_physical_free_z({"type": "dpl", "all_params": FREE})
+    assert "redshift" in out
+    assert _TAU not in out and _U_W not in out

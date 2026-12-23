@@ -1595,6 +1595,6 @@ When `tau_gyr` and `age_frac` are both free with the library default prior (`all
 
 An explicit `Uniform` on either timing (for example `tau_gyr=Uniform(0.1, 10.0)`) is a user prior and keeps the previous geometry. Passing a latent name while latent mode is off raises.
 
-The latent `w` is `age / tau_gyr` in Gyr, with `age = age_frac * age(z)`. The latent-to-pair map does not depend on redshift (the age of the universe cancels in `age_frac`), so the latent geometry is the same at every redshift. What is not tested is the sampler's convergence with a free redshift.
+The latent `w` is dimensionless: `age / tau_gyr` with both in Gyr, and `age = age_frac * age(z)`. The latent-to-pair map does not depend on redshift (the age of the universe cancels in `age_frac`), so the latent geometry is the same at every redshift. What is not tested is the sampler's convergence with a free redshift.
 
 Measured limits (mock recovery, plain `ForwardModel.fit`, default budget 4 x (500 + 1000)): delayed passes the full bar on about 9 of 16 seeds; tsnorm, lnorm and continuity are not improved by this change (#4299). The remaining age-dust-metallicity ridge is tracked in #4299.

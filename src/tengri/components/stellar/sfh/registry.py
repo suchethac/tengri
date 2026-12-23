@@ -147,18 +147,18 @@ def _age_frac_prior(lo_gyr, hi_gyr, default_gyr=None):
     return Uniform(_age_frac(lo_gyr), _age_frac(hi_gyr), default=default)
 
 
+# Names of the declining_exp latent reparametrization and the physical pair they stand for
+# (#3871). One definition: the map, the mode decision and the publish path import these.
+LATENT_DECLINING_EXP_NAMES = ("sfh_declining_exp_u_w", "sfh_declining_exp_u_age")
+PHYSICAL_DECLINING_EXP_NAMES = ("sfh_declining_exp_tau_gyr", "sfh_declining_exp_age_frac")
+
+# Prior of ``sfh_declining_exp_tau_gyr`` [Gyr]; the latent map reads its bounds (#3871).
+_DECLINING_EXP_TAU_PRIOR = Uniform(0.1, 10.0, default=2.0)
+
 #: Free priors of the ``*_frac`` timing parameters, keyed by public name. Each is
 #: the absolute-Gyr prior of its ``*_gyr`` twin divided by the unrounded age of
 #: the universe and capped at 1. ``all_params: FREE`` does not free these; a
 #: fraction is freed by an explicit Uniform on it.
-#: Names of the declining_exp latent reparametrization and the physical pair they stand for
-#: (#3871). One definition: the map, the mode decision and the publish path import these.
-LATENT_DECLINING_EXP_NAMES = ("sfh_declining_exp_u_w", "sfh_declining_exp_u_age")
-PHYSICAL_DECLINING_EXP_NAMES = ("sfh_declining_exp_tau_gyr", "sfh_declining_exp_age_frac")
-
-#: Prior of ``sfh_declining_exp_tau_gyr`` [Gyr]; the latent map reads its bounds (#3871).
-_DECLINING_EXP_TAU_PRIOR = Uniform(0.1, 10.0, default=2.0)
-
 _AGE_FRAC_PRIORS = {
     "sfh_dpl_age_frac": _age_frac_prior(0.5, _AGE_UNIV_GYR, _AGE_UNIV_GYR),
     "sfh_dpl_lookback_age_frac": _age_frac_prior(0.5, _AGE_UNIV_GYR, _AGE_UNIV_GYR),

@@ -1330,9 +1330,7 @@ class PopulationFitter:
                 gal_samples[name] = to_bounded(combined, lo, hi)
             if stochastic:
                 gal_samples["psd_xi"] = converged_p["gal_xi"][g] + all_res_p["gal_xi"][:, g]
-            gal_samples = with_physical_declining_exp(
-                gal_samples, self._template.spec.fixed_value("redshift")
-            )
+            gal_samples = with_physical_declining_exp(gal_samples, self._template.spec)
             individual_samples.append(gal_samples)
 
         if verbose:
@@ -1722,9 +1720,7 @@ class PopulationFitter:
                 gal_samples[name] = to_bounded(combined, lo, hi)
             if stochastic:
                 gal_samples["psd_xi"] = converged_p["gal_xi"][g] + all_res_p["gal_xi"][:, g]
-            gal_samples = with_physical_declining_exp(
-                gal_samples, self._template.spec.fixed_value("redshift")
-            )
+            gal_samples = with_physical_declining_exp(gal_samples, self._template.spec)
             individual_samples.append(gal_samples)
 
         if verbose:

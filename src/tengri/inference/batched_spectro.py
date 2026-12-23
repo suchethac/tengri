@@ -774,7 +774,7 @@ def _to_physical(model, params_unbounded_batch: dict) -> dict:
             p, latent_spec, free_names, fixed_values, stochastic=False, data_args={}
         )
         out = {n: physical[n] for n in free_names}
-        return with_physical_declining_exp(out, fixed_values.get("redshift"))
+        return with_physical_declining_exp(out, model.spec)
 
     return jax.vmap(one)(params_unbounded_batch)
 

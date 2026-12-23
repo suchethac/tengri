@@ -269,11 +269,6 @@ def declining_exp_from_latents(u_w, u_age, age_universe_gyr, frac_bounds, tau_bo
     return age_gyr, tau_gyr, age_gyr / age_universe_gyr
 
 
-#: The two latent public names of the ``declining_exp`` mode (#3871).
-
-#: The physical ``declining_exp`` names the latents stand for: ``(tau_gyr, age_frac)``.
-
-
 def physical_params_from_latents(params, age_universe_gyr):
     """Fill the physical ``tau_gyr`` and ``age_frac`` from the latents, when absent.
 
@@ -363,20 +358,21 @@ def publish_physical_from_latents(params, redshift):
     return {tau_name: tau_gyr, frac_name: age_frac}
 
 
-def with_physical_declining_exp(samples, fixed_redshift=None):
+def with_physical_declining_exp(samples, spec):
     """Return ``samples`` with the physical pair added when the latents are present (#3871).
 
-    The single publish helper for every fit entry point: single-galaxy, batched,
-    population and hierarchical draws all pass through here. A dict without both latents
-    is returned unchanged. The redshift is the draw's own ``redshift`` when it is sampled,
-    else ``fixed_redshift``.
+    The single publish helper for every fit entry point: single-galaxy, batched and
+    hierarchical draws pass through here. A dict without both latents is returned
+    unchanged. The redshift is the draw's own ``redshift`` when it is sampled; the Fixed
+    redshift of ``spec`` is read only when the draw lacks one, so a free-redshift fit
+    never reaches ``fixed_value``.
 
     Parameters
     ----------
     samples : Mapping
         Physical-space draws, one entry per parameter name; arrays broadcast per draw.
-    fixed_redshift : float or None
-        The Fixed redshift of the model, used when ``redshift`` is not in ``samples``.
+    spec : Parameters
+        The model's spec, read for its Fixed redshift when ``samples`` has none.
 
     Returns
     -------
@@ -385,5 +381,5 @@ def with_physical_declining_exp(samples, fixed_redshift=None):
     """
     if not all(name in samples for name in LATENT_DECLINING_EXP_NAMES):
         return dict(samples)
-    z = samples.get("redshift", fixed_redshift)
+    z = samples["redshift"] if "redshift" in samples else spec.fixed_value("redshift")
     return {**samples, **publish_physical_from_latents(samples, z)}

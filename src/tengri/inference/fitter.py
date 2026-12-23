@@ -4277,7 +4277,7 @@ class Fitter:
             with_physical_declining_exp,
         )
 
-        params = with_physical_declining_exp(params, self.spec.fixed_value("redshift"))
+        params = with_physical_declining_exp(params, self.spec)
         return params
 
     # ── AOT pre-warm and adaptation persistence ──────────────────────
