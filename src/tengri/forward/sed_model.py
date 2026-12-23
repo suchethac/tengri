@@ -13804,7 +13804,7 @@ class SEDModel(_ModelRuntime):
         # public parameters ``sfh_db_*`` → ``sfh_dbp_*``; handing the component
         # the pre-swap name made it resolve the wrong spec, miss every
         # ``sfh_dbp_*`` the user set, and silently fall back to registry
-        # defaults, so tx_frac_* moved predict_sfh but never the photometry.
+        # defaults, so tx_z_* moved predict_sfh but never the photometry.
         mean_types = apply_compositor_swap(list(getattr(self.spec, "mean_sfh_type", ["tsnorm"])))
         # A composite SFH (more than one non-field type, e.g. ["const", "norm"]
         # or ["tsnorm", "burst"]) reaches the component as the full list so
