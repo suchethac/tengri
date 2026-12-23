@@ -2216,8 +2216,13 @@ def _settle_declining_exp_latent(
     frozenset of str
         ``excluded`` plus the latent names when the mode is OFF.
     """
-    u_w, u_age = "sfh_declining_exp_u_w", "sfh_declining_exp_u_age"
-    tau, age = "sfh_declining_exp_tau_gyr", "sfh_declining_exp_age_frac"
+    from tengri.components.stellar.sfh.registry import (
+        LATENT_DECLINING_EXP_NAMES,
+        PHYSICAL_DECLINING_EXP_NAMES,
+    )
+
+    u_w, u_age = LATENT_DECLINING_EXP_NAMES
+    tau, age = PHYSICAL_DECLINING_EXP_NAMES
     free_tags = {"wildcard_free", "user_free"}
     sfh_type = resolved.get("mean_sfh_type")
     plain = sfh_type == "declining_exp" or (

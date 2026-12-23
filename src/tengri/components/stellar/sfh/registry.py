@@ -151,6 +151,11 @@ def _age_frac_prior(lo_gyr, hi_gyr, default_gyr=None):
 #: the absolute-Gyr prior of its ``*_gyr`` twin divided by the unrounded age of
 #: the universe and capped at 1. ``all_params: FREE`` does not free these; a
 #: fraction is freed by an explicit Uniform on it.
+#: Names of the declining_exp latent reparametrization and the physical pair they stand for
+#: (#3871). One definition: the map, the mode decision and the publish path import these.
+LATENT_DECLINING_EXP_NAMES = ("sfh_declining_exp_u_w", "sfh_declining_exp_u_age")
+PHYSICAL_DECLINING_EXP_NAMES = ("sfh_declining_exp_tau_gyr", "sfh_declining_exp_age_frac")
+
 #: Prior of ``sfh_declining_exp_tau_gyr`` [Gyr]; the latent map reads its bounds (#3871).
 _DECLINING_EXP_TAU_PRIOR = Uniform(0.1, 10.0, default=2.0)
 

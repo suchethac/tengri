@@ -2083,9 +2083,6 @@ def _per_age_evaluations(method: str, kwargs: Mapping) -> int:
     return chains * draws * _NUTS_EVALS_PER_DRAW
 
 
-_DECLINING_LATENTS = ("sfh_declining_exp_u_w", "sfh_declining_exp_u_age")
-
-
 class Fitter:
     """Inference engine for differentiable SED fitting with flexible method dispatch.
 
@@ -4276,7 +4273,9 @@ class Fitter:
             # SMOOTH model -- chi2/N 0.34 read back as 9.00 (#1271).
             params["psd_xi"] = params_unbounded["psd_xi"]
             params["sfh_field_xi"] = params_unbounded["psd_xi"]
-        if all(n in params for n in _DECLINING_LATENTS):
+        from tengri.components.stellar.sfh.registry import LATENT_DECLINING_EXP_NAMES
+
+        if all(n in params for n in LATENT_DECLINING_EXP_NAMES):
             # Publish the physical pair the latents stand for, per draw, at this draw's
             # redshift (fixed or free), so Posterior.params predicts as the fit did (#3871).
             from tengri.components.stellar.sfh._latent_declining_exp import (

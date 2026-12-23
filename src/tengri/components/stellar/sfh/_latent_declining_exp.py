@@ -36,7 +36,12 @@ import jax.numpy as jnp
 # Top-level import is safe: nothing in the sfh package imports this module.
 # Should registry ever grow a latent-sampling hook that imports this module,
 # move this import into a function (lazy) to break the cycle.
-from tengri.components.stellar.sfh.registry import _AGE_FRAC_PRIORS, _DECLINING_EXP_TAU_PRIOR
+from tengri.components.stellar.sfh.registry import (
+    _AGE_FRAC_PRIORS,
+    _DECLINING_EXP_TAU_PRIOR,
+    LATENT_DECLINING_EXP_NAMES,
+    PHYSICAL_DECLINING_EXP_NAMES,
+)
 
 __all__ = [
     "LATENT_DECLINING_EXP_FRAC_BOUNDS",
@@ -265,10 +270,8 @@ def declining_exp_from_latents(u_w, u_age, age_universe_gyr, frac_bounds, tau_bo
 
 
 #: The two latent public names of the ``declining_exp`` mode (#3871).
-LATENT_DECLINING_EXP_NAMES = ("sfh_declining_exp_u_w", "sfh_declining_exp_u_age")
 
 #: The physical ``declining_exp`` names the latents stand for: ``(tau_gyr, age_frac)``.
-PHYSICAL_DECLINING_EXP_NAMES = ("sfh_declining_exp_tau_gyr", "sfh_declining_exp_age_frac")
 
 
 def physical_params_from_latents(params, age_universe_gyr):

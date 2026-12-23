@@ -621,7 +621,8 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
                         if is_sfh:
                             internal[pub_name] = translated
                 elif not (
-                    pub_name in _LATENT_DECLINING_EXP and _physical_declining_exp_given(params)
+                    pub_name in _declining_exp_latent_names()
+                    and _physical_declining_exp_given(params)
                 ):
                     raise KeyError(f"Free parameter '{pub_name}' not found in params dict")
 
@@ -759,12 +760,23 @@ def check_unknown_params(params, param_map):
         raise UnknownParameterError(_unknown_param_msg(unrecognized, param_map))
 
 
-_LATENT_DECLINING_EXP = ("sfh_declining_exp_u_w", "sfh_declining_exp_u_age")
+def _declining_exp_latent_names():
+    """The latent names of ``declining_exp`` (#3871), imported lazily.
+
+    The registry imports the parameter package, so a module-level import here would be
+    circular.
+    """
+    from tengri.components.stellar.sfh.registry import LATENT_DECLINING_EXP_NAMES
+
+    return LATENT_DECLINING_EXP_NAMES
 
 
 def _physical_declining_exp_given(params):
     """True when both physical ``declining_exp`` names stand in for the latents (#3871)."""
-    return "sfh_declining_exp_tau_gyr" in params and "sfh_declining_exp_age_frac" in params
+    from tengri.components.stellar.sfh.registry import PHYSICAL_DECLINING_EXP_NAMES
+
+    tau_name, frac_name = PHYSICAL_DECLINING_EXP_NAMES
+    return tau_name in params and frac_name in params
 
 
 def check_missing_free_params(params, spec, param_map=None):
@@ -817,7 +829,7 @@ def check_missing_free_params(params, spec, param_map=None):
             continue
         if pub_name == "sfh_field_xi" and "psd_xi" in params:
             continue
-        if pub_name in _LATENT_DECLINING_EXP and _physical_declining_exp_given(params):
+        if pub_name in _declining_exp_latent_names() and _physical_declining_exp_given(params):
             continue
         if gyr_supplies_fraction(pub_name, params):
             continue
