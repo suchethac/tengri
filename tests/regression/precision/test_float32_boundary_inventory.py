@@ -22,9 +22,9 @@ the inventory drift into a lie while staying green.
 Fixture note
 ------------
 ``synthetic_ssp_wide`` is normalized to a physical light-to-mass ratio by
-:func:`physical_ssp`, so a 1e10 Msun galaxy lands at a realistic
-``sed_intrinsic`` (~1e28 erg/s/Hz) inside the float32 window and the ~1e43
-scalars are the only values that overflow. The grid stays a pure fixture, so
+:func:`physical_ssp`, so a 1e10 Msun galaxy's ``sed_intrinsic``
+[erg/s/Hz] lies inside the float32 window and the erg/s-scale scalars are the
+only values that overflow. The grid stays a pure fixture, so
 this guard runs on CI instead of skipping with the gitignored ``data/ssp_*.h5``
 grids (data-gated tests are invisible, which is how #629/#617 reached main).
 """

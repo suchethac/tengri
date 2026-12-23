@@ -346,4 +346,6 @@ def test_catalog_forwards_cigale_ingest_options(fwd_3band, table_3band):
         table_3band, photometry=photometry, flux_unit="cgs_fnu", redshift_col="z"
     )
     np.testing.assert_allclose(plain._catalog_arrays.noise, default.noise, rtol=1e-12)
-    assert not np.allclose(cat._catalog_arrays.noise[:, 2], plain._catalog_arrays.noise[:, 2])
+    assert not np.allclose(
+        cat._catalog_arrays.noise[:, 2], plain._catalog_arrays.noise[:, 2], atol=0.0
+    )
