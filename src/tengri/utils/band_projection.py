@@ -318,7 +318,8 @@ def line_band_weights(
 
     Notes
     -----
-    **JIT-compatible**: yes (``spec`` is static). **Gradient-safe**: the width enters only
+    **JIT-compatible**: yes (``spec`` and ``per_hz`` are static; both are
+    resolved at trace time). **Gradient-safe**: the width enters only
     through :math:`\sigma/c` divided into the segment limits, with a safe stand-in where the
     width is 0, so a zero width has a finite gradient (the delta branch, constant in the
     width); for a positive width the gradient with respect to it is that of the Gaussian

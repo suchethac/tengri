@@ -619,7 +619,7 @@ def _valid_nebular_types() -> frozenset[str]:
     """
     from tengri.components.nebular import NEBULAR_MODELS
 
-    return frozenset(NEBULAR_MODELS.keys())
+    return frozenset(name for name, entry in NEBULAR_MODELS.items() if not entry.withheld)
 
 
 def _valid_igm_types() -> frozenset[str]:
@@ -1359,10 +1359,13 @@ def parse_groups(**kwargs) -> Parameters:
     # ``met`` owns met_* when present (#1720), else ``sfh``; the pre-#311
     # default, kept so a legacy ``sfh={'*': Fixed(DEFAULT)}`` wildcard still cascades
     # over met_* for fixtures and recipes that pass no metallicity block.
+    agn_model = structural_kwargs.get("agn_model")
+    agn_flat = agn_model is not None and agn_model != "composable"
     param_partition = _partition_by_group(
         structural_params.all_params,
         dust_emission_active,
         met_group="met" if has_met_block else "sfh",
+        agn_flat=agn_flat,
     )
 
     # Resolve each parameter's final distribution
@@ -5768,6 +5771,9 @@ def _require_type(group: str, group_dict: dict, valid: Iterable[str]) -> None:
 
 def _translate_neb(neb_dict: dict, result: dict) -> None:
     """Translate neb group to nebular settings."""
+    from tengri.components.nebular._models import refuse_withheld_nebular
+
+    refuse_withheld_nebular(neb_dict.get("type"))
     _require_type("neb", neb_dict, _valid_nebular_types())
     neb_type = _normalize_off_switch(neb_dict.get("type", "none"))
 
@@ -7904,6 +7910,12 @@ def _validate_user_keys(
     }
 
     # Build the AGN cross-level acceptance set (shared params land in any sub-block).
+    # Validate against each agn_* name's owning sub-block. A monolithic build
+    # partitions every agn_* name flat to "agn" for resolution (#4124); read here,
+    # that would make every one "shared" and admit names the model does not declare.
+    param_partition = {
+        n: _agn_param_group(n) if n.startswith("agn_") else g for n, g in param_partition.items()
+    }
     agn_shared_names = _short_names_for_group("agn", param_partition)
 
     for top_key, top_val in kwargs.items():

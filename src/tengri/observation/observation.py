@@ -211,13 +211,16 @@ def _nebular_lines_rest_sed(state) -> jnp.ndarray:
     Raises
     ------
     ValueError
-        If ``nebular_line_frac`` was not published.
+        If ``nebular_line_frac`` or ``sed_nebular`` was not published: the
+        baked-in (template-mode) backend publishes neither, and its lines are
+        baked into the SSP, so there is nothing to drop.
     """
     derived = getattr(state, "derived", None)
     frac = None if derived is None else derived.get("nebular_line_frac")
-    if frac is None:
+    sed_neb = None if derived is None else derived.get("sed_nebular")
+    if frac is None or sed_neb is None:
         raise ValueError(NEBULAR_LINES_OFF_NEEDS_FRACTION + ".")
-    return jnp.asarray(derived["sed_nebular"]) * jnp.asarray(frac)
+    return jnp.asarray(sed_neb) * jnp.asarray(frac)
 
 
 def _split_stellar_and_instrument_only_sed(
@@ -710,6 +713,12 @@ def project_spectrum_kernel_split(
     has_lyc_edge = derived is not None and derived.get("lyc_transmission") is not None
     # Rest-frame line light to drop from the instrument-only group (None keeps the lines).
     lines_rest = None if nebular_lines else _nebular_lines_rest_sed(state)
+    # Whether any instrument-only light exists at all, decided structurally (#3868):
+    # a template-mode (baked-in) nebular publishes no ``sed_nebular``, and a model
+    # without shock / AGN lines / line contribution then has nothing for the
+    # instrument-only projection to act on, so that projection is skipped entirely
+    # instead of integrating a zero array through the LSF lattice.
+    has_instrument_only = _has_instrument_only_group(state)
 
     if z_window is None and window_z is not None:
         z_window = (float(window_z), float(window_z))
@@ -762,25 +771,28 @@ def project_spectrum_kernel_split(
                 z_window=z_window,
                 lattice_window=lattice_window,
             )
-            flux_instrument_only = project_spectrum(
-                sed_instrument_only,
-                wave_rest,
-                wave_obs,
-                redshift,
-                dl_cm,
-                resolution=resolution,
-                sigma_lib_kms=sigma_lib_kms,
-                n_bins=n_bins,
-                lsf_pad_pixels=lsf_pad_pixels,
-                sigma_v_kms=0.0,
-                cal_coeffs=None,
-                conserving=conserving,
-                has_lyc_edge=has_lyc_edge,
-                resolution_matrix=resolution_matrix,
-                z_window=z_window,
-                lattice_window=lattice_window,
-            )
-            flux = flux_stellar + flux_instrument_only
+            if has_instrument_only:
+                flux_instrument_only = project_spectrum(
+                    sed_instrument_only,
+                    wave_rest,
+                    wave_obs,
+                    redshift,
+                    dl_cm,
+                    resolution=resolution,
+                    sigma_lib_kms=sigma_lib_kms,
+                    n_bins=n_bins,
+                    lsf_pad_pixels=lsf_pad_pixels,
+                    sigma_v_kms=0.0,
+                    cal_coeffs=None,
+                    conserving=conserving,
+                    has_lyc_edge=has_lyc_edge,
+                    resolution_matrix=resolution_matrix,
+                    z_window=z_window,
+                    lattice_window=lattice_window,
+                )
+                flux = flux_stellar + flux_instrument_only
+            else:
+                flux = flux_stellar
         elif resolution is None:
             flux = project_spectrum(
                 sed_atten if lines_rest is None else sed_atten - lines_rest,
@@ -823,24 +835,27 @@ def project_spectrum_kernel_split(
                 z_window=z_window,
                 lattice_window=lattice_window,
             )
-            flux_instrument_only = project_spectrum(
-                sed_instrument_only,
-                wave_rest,
-                wave_obs,
-                redshift,
-                dl_cm,
-                resolution=resolution_scaled,
-                sigma_lib_kms=0.0,
-                n_bins=n_bins,
-                lsf_pad_pixels=lsf_pad_pixels,
-                sigma_v_kms=0.0,
-                cal_coeffs=None,
-                conserving=conserving,
-                has_lyc_edge=has_lyc_edge,
-                z_window=z_window,
-                lattice_window=lattice_window,
-            )
-            flux = flux_stellar + flux_instrument_only
+            if has_instrument_only:
+                flux_instrument_only = project_spectrum(
+                    sed_instrument_only,
+                    wave_rest,
+                    wave_obs,
+                    redshift,
+                    dl_cm,
+                    resolution=resolution_scaled,
+                    sigma_lib_kms=0.0,
+                    n_bins=n_bins,
+                    lsf_pad_pixels=lsf_pad_pixels,
+                    sigma_v_kms=0.0,
+                    cal_coeffs=None,
+                    conserving=conserving,
+                    has_lyc_edge=has_lyc_edge,
+                    z_window=z_window,
+                    lattice_window=lattice_window,
+                )
+                flux = flux_stellar + flux_instrument_only
+            else:
+                flux = flux_stellar
     else:
         # IGM present: #2589 three-stage split. sigma_v broadens the
         # stellar piece first (rest grid, pre-IGM); igm_trans then
@@ -940,25 +955,28 @@ def project_spectrum_kernel_split(
                     z_window=z_window,
                     lattice_window=lattice_window,
                 )
-                flux_instrument_only = project_spectrum(
-                    sed_instrument_only,
-                    wave_rest,
-                    wave_obs,
-                    redshift,
-                    dl_cm,
-                    resolution=resolution,
-                    sigma_lib_kms=sigma_lib_kms,
-                    n_bins=n_bins,
-                    lsf_pad_pixels=lsf_pad_pixels,
-                    sigma_v_kms=0.0,
-                    cal_coeffs=None,
-                    conserving=conserving,
-                    has_lyc_edge=has_lyc_edge,
-                    resolution_matrix=resolution_matrix,
-                    z_window=z_window,
-                    lattice_window=lattice_window,
-                )
-                flux = flux_stellar + flux_instrument_only
+                if has_instrument_only:
+                    flux_instrument_only = project_spectrum(
+                        sed_instrument_only,
+                        wave_rest,
+                        wave_obs,
+                        redshift,
+                        dl_cm,
+                        resolution=resolution,
+                        sigma_lib_kms=sigma_lib_kms,
+                        n_bins=n_bins,
+                        lsf_pad_pixels=lsf_pad_pixels,
+                        sigma_v_kms=0.0,
+                        cal_coeffs=None,
+                        conserving=conserving,
+                        has_lyc_edge=has_lyc_edge,
+                        resolution_matrix=resolution_matrix,
+                        z_window=z_window,
+                        lattice_window=lattice_window,
+                    )
+                    flux = flux_stellar + flux_instrument_only
+                else:
+                    flux = flux_stellar
             elif resolution is None:
                 flux = project_spectrum(
                     sed_stellar + sed_instrument_only,
@@ -996,24 +1014,27 @@ def project_spectrum_kernel_split(
                     z_window=z_window,
                     lattice_window=lattice_window,
                 )
-                flux_instrument_only = project_spectrum(
-                    sed_instrument_only,
-                    wave_rest,
-                    wave_obs,
-                    redshift,
-                    dl_cm,
-                    resolution=resolution_scaled,
-                    sigma_lib_kms=0.0,
-                    n_bins=n_bins,
-                    lsf_pad_pixels=lsf_pad_pixels,
-                    sigma_v_kms=0.0,
-                    cal_coeffs=None,
-                    conserving=conserving,
-                    has_lyc_edge=has_lyc_edge,
-                    z_window=z_window,
-                    lattice_window=lattice_window,
-                )
-                flux = flux_stellar + flux_instrument_only
+                if has_instrument_only:
+                    flux_instrument_only = project_spectrum(
+                        sed_instrument_only,
+                        wave_rest,
+                        wave_obs,
+                        redshift,
+                        dl_cm,
+                        resolution=resolution_scaled,
+                        sigma_lib_kms=0.0,
+                        n_bins=n_bins,
+                        lsf_pad_pixels=lsf_pad_pixels,
+                        sigma_v_kms=0.0,
+                        cal_coeffs=None,
+                        conserving=conserving,
+                        has_lyc_edge=has_lyc_edge,
+                        z_window=z_window,
+                        lattice_window=lattice_window,
+                    )
+                    flux = flux_stellar + flux_instrument_only
+                else:
+                    flux = flux_stellar
 
     if cal_coeffs is not None:
         from tengri.observation.calibration import apply_calibration

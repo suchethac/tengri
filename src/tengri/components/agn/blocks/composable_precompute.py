@@ -19,7 +19,7 @@ For a fixed :class:`Recipe` (a 5-tuple of block selectors) and a set of
    fixed values).
 3. Pre-integrates the resulting spectra through the user's filter set via
    the shared :func:`precompute_template_photometry` helper (same path
-   used by :mod:`qsogen_precompute`, :mod:`skirtor_precompute`, etc.).
+   used by :mod:`~tengri.components.dust.dust_emission_precompute`).
 4. Returns the standard ``{grid_phot, axes, _preint, _collapsed_axes?}``
    dict consumed by :func:`build_template_photometry_lookup` at runtime.
 
@@ -27,8 +27,8 @@ Auto-collapse
 -------------
 Any axis whose corresponding parameter is :class:`~tengri.parameters.priors.Fixed`
 in the user's :class:`Parameters` is collapsed at construction time via
-:func:`slice_fixed_axes`, mirroring how :mod:`qsogen_precompute` handles
-``Fixed(agn_plslp1)``.
+:func:`slice_fixed_axes`, as in
+:mod:`~tengri.components.dust.dust_emission_precompute`.
 
 References
 ----------

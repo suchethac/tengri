@@ -219,6 +219,88 @@ def bare_cached_read(x):
 """
 
 
+_ARITH_HEADER = """import jax.numpy as jnp
+from functools import lru_cache
+@lru_cache
+def load(): return object()
+def f():
+%s
+"""
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    _ = jnp.zeros(1)\n    return scale * load().field",
+        "    _ = jnp.zeros(1)\n    t = load()\n    return t.field * scale",
+        '    _ = jnp.zeros(1)\n    t = load()\n    return t["k"] + scale',
+        "    _ = jnp.zeros(1)\n    t = load()\n    return scale / t.field",
+        "    x = np.ones(3)\n    x = jnp.ones(3)\n    t = load()\n    return t.field * x",
+    ],
+)
+def test_cached_loader_arithmetic_is_flagged(tmp_path, body):
+    path = tmp_path / "mod.py"
+    path.write_text(_ARITH_HEADER % body)
+    rows = mod.scan_cached_loader_uses([path])
+    assert len(rows) == 1, rows
+    assert "bare cached-loader arithmetic" in rows[0][3]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    _ = jnp.zeros(1)\n    t = load()\n    return scale * device_table(t.field)",
+        "    _ = jnp.zeros(1)\n    t = load()\n    return t.field * 2.0",
+        "    _ = jnp.zeros(1)\n    t = load()\n    return np.log10(t.field) - t.other",
+        "    _ = jnp.zeros(1)\n    y = np.ones(3) + 1.0\n    t = load()\n    return t.field * y",
+    ],
+)
+def test_cached_loader_host_arithmetic_is_accepted(tmp_path, body):
+    path = tmp_path / "mod.py"
+    head = "import numpy as np\nimport jax.numpy as jnp\nfrom functools import lru_cache\n"
+    head += "from tengri.utils.host_array import device_table\n"
+    head += "@lru_cache\ndef load(): return object()\n"
+    path.write_text(head + "def f():\n" + body + "\n")
+    assert mod.scan_cached_loader_uses([path]) == []
+
+
+def test_cached_loader_arithmetic_outside_jax_function_is_accepted(tmp_path):
+    path = tmp_path / "mod.py"
+    path.write_text(
+        "from functools import lru_cache\n"
+        "@lru_cache\ndef load(): return object()\n"
+        "def f(scale):\n    t = load()\n    return t.field * scale\n"
+    )
+    assert mod.scan_cached_loader_uses([path]) == []
+
+
+def test_main_rejects_bare_cached_loader_arithmetic(tmp_path):
+    tree = tmp_path / "pkg"
+    tree.mkdir()
+    (tree / "mod.py").write_text(
+        """import numpy as np
+import jax.numpy as jnp
+from functools import lru_cache
+from tengri.utils.host_array import host_array
+
+_LAM = host_array([0.1, 0.2, 0.3])
+
+@lru_cache
+def load_spectrum():
+    return object()
+
+def stated_use(x):
+    return len(_LAM) + x
+
+def bare_cached_arithmetic(x):
+    spec = load_spectrum()
+    return spec.wave * jnp.asarray(x)
+"""
+    )
+    rc = mod.main(["--root", str(tree)])
+    assert rc != 0
+
+
 def test_main_rejects_bare_cached_loader_read(tmp_path):
     tree = tmp_path / "pkg"
     tree.mkdir()

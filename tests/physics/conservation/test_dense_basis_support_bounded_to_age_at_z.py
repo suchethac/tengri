@@ -57,9 +57,10 @@ def _sfh_dict(family) -> dict:
     sfh = {
         "type": family,
         "log_total_mass": Fixed(10.0),
-        "tx_frac_0": Fixed(0.3),
-        "tx_frac_1": Fixed(0.5),
-        "tx_frac_2": Fixed(0.8),
+        # physical tx = (0.3, 0.5, 0.8); unit latents mapped to ordered times
+        "tx_z_0": Fixed(0.643143),
+        "tx_z_1": Fixed(0.503091),
+        "tx_z_2": Fixed(0.651163),
         "all_params": Fixed(DEFAULT),
     }
     if family == "dense_basis":

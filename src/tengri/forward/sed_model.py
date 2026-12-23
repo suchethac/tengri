@@ -84,6 +84,7 @@ from tengri.config.exceptions import (
     ParameterError,
     ParameterMapError,
     PrecomputeRefusal,
+    SFHWeaklyConstrainedWarning,
     warn_measured,
 )
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
@@ -109,7 +110,7 @@ from tengri.forward.sed_model_types import (
     PriorPredictive,
 )
 from tengri.forward.ssp_guard import check_ssp_flux_not_splat
-from tengri.inference._backend_registry import DEFAULT_METHOD
+from tengri.observation.line_aliasing import point_resampling_alias_warning
 from tengri.observation.photometry import (
     FILTER_COVERAGE_TOLERANCE,
     ab_mag_from_flux,
@@ -140,6 +141,7 @@ from tengri.utils.grid import (
     make_log_age_grid,
 )
 from tengri.utils.host_array import device_table
+from tengri.utils.physics_constants import C_KM_S, GAUSSIAN_FWHM_PER_SIGMA
 from tengri.utils.scale import apply_log10_scale, log10_four_pi_dl2
 
 #: Gaussian-stencil quadrature for :meth:`SEDModel._line_igm_transmission`
@@ -358,6 +360,43 @@ __all__ = [
 ]
 
 
+# Redshift-table sizing for ``WavePrecomp`` (#3153).
+# When the user does not choose ``n_z`` and a ``catalog_z_range`` is set, the
+# table has one node per _LN1PZ_NODE_SPACING in ln(1+z): about the largest spacing
+# that keeps the redshift interpolation error <= 25 percent of the lookup
+# table's own error against exact (4e-4 against 1.56e-3). Measured against a
+# 250-node table on the 13-band reference model (#3153), range (0.5, 0.7): 1.7e-3
+# at a spacing of 3.9e-3, 5.5e-4 at 2.2e-3, 3.4e-4 at 1.8e-3.
+_N_Z_DEFAULT = 250
+_N_Z_FLOOR = 25
+_LN1PZ_NODE_SPACING = 1.8e-3
+
+
+def resolve_n_z(cfg, z_min: float, z_max: float) -> int:
+    """Resolve the number of redshift-table nodes for one ``WavePrecomp``.
+
+    Returns ``cfg.n_z`` when it was chosen explicitly. Otherwise
+    ``_N_Z_DEFAULT`` (250), or, when ``cfg.catalog_z_range`` is set, the
+    width-based count: one node per _LN1PZ_NODE_SPACING in ln(1+z), floored at
+    _N_Z_FLOOR and capped at _N_Z_DEFAULT.
+
+    Notes
+    -----
+    The width-based count keeps the interpolation error at or below 25 percent
+    of the LUT's own error against exact (4e-4 against 1.56e-3): measured against a
+    250-node table, 3.4e-4 at the 1.8e-3 spacing used here, against 5.5e-4 at 2.2e-3
+    and 1.7e-3 at 3.9e-3. A range wider than 0.45 in ln(1+z) is capped at 250 nodes
+    (spacing above the criterion; 9e-4 against a 400-node table on (0.2, 1.6)), as it
+    was before this rule.
+    """
+    if cfg.n_z is not None:
+        return int(cfg.n_z)
+    if cfg.catalog_z_range is None:
+        return _N_Z_DEFAULT
+    span = math.log1p(float(z_max)) - math.log1p(float(z_min))
+    return min(_N_Z_DEFAULT, max(_N_Z_FLOOR, math.ceil(span / _LN1PZ_NODE_SPACING) + 1))
+
+
 @dataclasses.dataclass(frozen=True)
 class WavePrecomp:
     """Configuration for the ``wave_precomp`` approximation method.
@@ -370,10 +409,15 @@ class WavePrecomp:
 
     Parameters
     ----------
-    n_z : int, default 250
-        Number of grid points in the ztable. Higher → finer redshift
-        interpolation. Default 250 holds the ztable's *own* contribution
-        below 1 % across all bands over z ∈ [0, 1.5].
+    n_z : int or None, default None
+        Number of grid points in the ztable. ``None`` (the default) means 250,
+        or, when ``catalog_z_range`` is set and no explicit ``n_z`` is given,
+        the width-based count from :func:`resolve_n_z`: one node per 1.8e-3 in
+        ln(1+z), floored at 25 and capped at 250, so a narrow range builds a
+        smaller photometry table while keeping the interpolation error at or below 25
+        percent of the lookup table's own error against exact. Higher → finer
+        redshift interpolation. Default 250 holds the ztable's *own*
+        contribution below 1 % across all bands over z ∈ [0, 1.5].
 
         That is a bound on the redshift interpolation alone, **not** on the
         LUT's total error, and the two are not close. Measured on a 12-band
@@ -460,7 +504,7 @@ class WavePrecomp:
     ~1-sigma posterior shift on a 50-pixel, 5 %-noise fixture.
     """
 
-    n_z: int = 250
+    n_z: int | None = None
     z_min: float | None = None
     z_max: float | None = None
     catalog_z_range: tuple[float, float] | None = None
@@ -4097,6 +4141,7 @@ class SEDModel(_ModelRuntime):
         self._warn_young_top_metallicity(spec, ssp_data)
         self._refuse_alpha_fe_without_alpha_axis(spec, ssp_data)
         self._warn_alpha_fe_unconstrained(spec, ssp_data)
+        self._warn_sfh_weakly_constrained(spec)
         self._warn_sfh_beyond_oldest_template(spec, ssp_data)
 
         # ── AGB circumstellar dust-shell weighting (#2534) ─────────
@@ -4278,6 +4323,10 @@ class SEDModel(_ModelRuntime):
         self._fast_line_measurement = False
         if self._approx_config_feature is not None:
             self._resolve_feature_precomp(self._approx_config_feature, observation)
+
+        # Advisory: point resampling aliases lines narrower than a pixel (#3693).
+        # Runs once at build, on concrete values, never inside a JIT trace.
+        self._warn_if_point_resampling_aliases_lines()
 
     def _resolve_feature_precomp(self, cfg, observation) -> None:
         """Build the emission-line precompute selected by ``approx=FeaturePrecomp()``.
@@ -5033,6 +5082,58 @@ class SEDModel(_ModelRuntime):
             "indices. The posterior will follow the prior."
         )
         warn_measured(text, AlphaFeUnconstrainedWarning, stacklevel=3, **measurements)
+
+    def _warn_sfh_weakly_constrained(self, spec):
+        """Warn once per build when a weakly constrained SFH family is free on photometry (#3871).
+
+        ``tsnorm``, ``lnorm`` and ``continuity`` did not converge on photometry alone at the
+        default sampler budget in the default-budget sweep (R-hat above 1.01 and/or
+        divergences above 1%). Not tested with a spectrum, line fluxes, line ratios or spectral
+        indices. Quiet when the observation has any of those, cannot do photometry, the mean SFH
+        is any other family, or no shape parameter of the family is free (``log_total_mass`` alone
+        does not count), the way :meth:`_warn_alpha_fe_unconstrained` judges a free parameter.
+        """
+        from tengri.components.stellar.sfh.registry import SFH_REGISTRY
+
+        if self.observation is None:
+            return
+        if self.observation.spectroscopy is not None:
+            return
+        if self.observation.has_line_fluxes:
+            return
+        if self.observation.has_line_ratios:
+            return
+        if self.observation.has_spectral_indices:
+            return
+        if not self.observation.can_do_photometry:
+            return
+        raw = getattr(spec, "mean_sfh_type", None)
+        if raw is None:
+            return
+        names = [raw] if isinstance(raw, str) else list(raw)
+        free = set(spec.free_params)
+        weak = [
+            n
+            for n in names
+            if n in {"tsnorm", "lnorm", "continuity"}
+            and any(p in free for p in SFH_REGISTRY[n].params if not p.endswith("log_total_mass"))
+        ]
+        if not weak:
+            return
+        label = ", ".join(weak)
+        n_bands = getattr(self.observation.photometry, "n_filters", 0)
+        text = (
+            f"The {label} star-formation history has free shape parameters and is fitted to "
+            "photometry only: its shape is weakly constrained, and at the default sampler "
+            "settings the chains typically do not reach R-hat < 1.01 with at most 1% "
+            "divergences (#3871). This was not tested with a spectrum."
+        )
+        warn_measured(
+            text,
+            SFHWeaklyConstrainedWarning,
+            stacklevel=3,
+            n_photometric_bands=n_bands,
+        )
 
     def _warn_young_top_metallicity(self, spec, ssp_data):
         """Warn once per build when the metallicity weights can reach the truncated top node.
@@ -6807,6 +6908,71 @@ class SEDModel(_ModelRuntime):
             return None
         return spectroscopy.resolve_conserving(self.wavelengths, self._resample_z_ref())
 
+    def _warn_if_point_resampling_aliases_lines(self) -> None:
+        """Warn once at build when point resampling cannot resolve the narrowest line.
+
+        The spectrum channel is point-sampled (``resample="point"``, or
+        ``"auto"`` resolving to point) and the narrowest rendered emission
+        line's effective sigma -- line width and instrument kernel added in
+        quadrature; the stellar ``sigma_v_kms`` does not broaden emission lines -- is
+        below one pixel width.
+        The sampled line flux is then wrong by up to about 1.2 % (#3693); the
+        message names :class:`~tengri.observation.spectroscopy.Spectroscopy`
+        with ``resample='conserving'`` as the flux-conserving option.
+
+        Emits :class:`~tengri.config.exceptions.AdvisoryWarning`, once, at model
+        build; never on later predict calls.
+
+        Notes
+        -----
+        Host-side and static: all reads are concrete NumPy values and nothing
+        here is traced. The warning itself is outside the ``try`` block, which
+        guards only the reads of optional attributes that may be missing (no
+        spectroscopy channel, no ``eline_sigma_kms`` parameter), so an
+        exception the existing code would have raised is never swallowed.
+        """
+        # Guard the reads of optional attributes that may be missing; the
+        # warning itself stays outside this block.
+        try:
+            observation = self.observation
+            if observation is None:
+                return
+            spectroscopy = observation.spectroscopy
+            if spectroscopy is None:
+                return
+            if self._spectrum_resample_decision() is not False:
+                return  # no spectroscopy channel, or not point-sampled
+            if "eline_sigma_kms" not in self.spec.valid_param_names:
+                return  # the model renders no lines with a width parameter
+            dist = self.spec.get_distribution("eline_sigma_kms")
+            sigma_line = float(dist.value) if dist.is_fixed else float(dist.lo)
+            if spectroscopy.has_resolution_matrix:
+                # A banded resolution matrix replaces the Gaussian instrument kernel;
+                # it carries no single R to turn into a sigma here.
+                sigma_instrument = 0.0
+            else:
+                resolution = spectroscopy.resolution
+                sigma_instrument = (
+                    0.0
+                    if resolution is None
+                    else float(
+                        C_KM_S
+                        / (
+                            GAUSSIAN_FWHM_PER_SIGMA
+                            * float(np.max(np.asarray(resolution, dtype=float)))
+                        )
+                    )
+                )
+            wave_obs = np.asarray(spectroscopy.wave_obs, dtype=float)
+            pixel_width_kms = float(C_KM_S * float(np.min(np.diff(wave_obs) / wave_obs[1:])))
+        except (AttributeError, KeyError):
+            return
+        msg = point_resampling_alias_warning(
+            pixel_width_kms, sigma_line, sigma_instrument_kms=sigma_instrument
+        )
+        if msg is not None:
+            warnings.warn(msg, AdvisoryWarning, stacklevel=2)
+
     def _resample_z_ref(self) -> float:
         """Redshift at which ``resample="auto"`` is decided (#2530, #3171).
 
@@ -7185,6 +7351,12 @@ class SEDModel(_ModelRuntime):
                     "with_runtime_redshift on a WavePrecomp model needs z_range=(z_lo, z_hi)"
                 )
             wave_cfg = dataclasses.replace(self._approx_config_wave, catalog_z_range=cz)
+            if self._approx_config_wave.catalog_z_range is None:
+                # The span is ours, not a catalog range the user declared, so it must not
+                # shrink the table: the copy has to match a direct build at each redshift.
+                wave_cfg = dataclasses.replace(
+                    wave_cfg, n_z=resolve_n_z(self._approx_config_wave, *cz)
+                )
             approx = tuple(
                 wave_cfg if cfg is self._approx_config_wave else cfg for cfg in self.approx_configs
             )
@@ -7867,6 +8039,12 @@ class SEDModel(_ModelRuntime):
         grid = getattr(self, "_nebular_grid_table", None)
         if grid is not None and grid.per_age_rank is not None:
             tail = (*tail, ("per_age_rank", int(grid.per_age_rank)))
+        # The dust-to-H ratio reaches only an emission component that reads it (THEMIS); key it
+        # only then, so every other model keeps its signature (#4243).
+        if self._dust_emission_reads_md_over_mh():
+            tail = (*tail, ("dust_ir_md_over_mh", self._dust_ir_md_over_mh))
+        if getattr(self, "_uses_molecular", False):
+            tail = (*tail, ("uses_molecular", True))
         signature = derive_key(
             self,
             SIGNATURE_POLICY,
@@ -7875,6 +8053,12 @@ class SEDModel(_ModelRuntime):
         )
         self._signature_memo = signature
         return signature
+
+    def _dust_emission_reads_md_over_mh(self) -> bool:
+        """Whether the dust-emission component reads the dust-to-H ratio (THEMIS)."""
+        from tengri.components.dust.emission.templates.themis import MD_OVER_MH_MODELS
+
+        return getattr(self, "_dust_emission_model", None) in MD_OVER_MH_MODELS
 
     def _invalidate_signature(self) -> None:
         """Clear the memoized :meth:`compile_signature`.
@@ -13188,7 +13372,7 @@ class SEDModel(_ModelRuntime):
         cfg = self._approx_config_wave or WavePrecomp()
         bounds = getattr(dist, "bounds", None)
         z_min, z_max = _z_table_range(cfg, bounds, self._catalog_z_range)
-        nodes = ln1pz_nodes(z_min, z_max, cfg.n_z, dtype)
+        nodes = ln1pz_nodes(z_min, z_max, resolve_n_z(cfg, z_min, z_max), dtype)
         prior = self._catalog_z_range if self._catalog_z_range is not None else bounds
         if prior is not None and len(prior) >= 2:
             from tengri.components._z_response import warn_if_z_table_narrower_than_prior
@@ -13620,7 +13804,7 @@ class SEDModel(_ModelRuntime):
         # public parameters ``sfh_db_*`` → ``sfh_dbp_*``; handing the component
         # the pre-swap name made it resolve the wrong spec, miss every
         # ``sfh_dbp_*`` the user set, and silently fall back to registry
-        # defaults, so tx_frac_* moved predict_sfh but never the photometry.
+        # defaults, so tx_z_* moved predict_sfh but never the photometry.
         mean_types = apply_compositor_swap(list(getattr(self.spec, "mean_sfh_type", ["tsnorm"])))
         # A composite SFH (more than one non-field type, e.g. ["const", "norm"]
         # or ["tsnorm", "burst"]) reaches the component as the full list so
@@ -13905,7 +14089,7 @@ class SEDModel(_ModelRuntime):
                         "mode": "free",
                         "z_min": z_min,
                         "z_max": z_max,
-                        "n_z": cfg.n_z,
+                        "n_z": resolve_n_z(cfg, z_min, z_max),
                     }
                     prior = (
                         self._catalog_z_range if self._catalog_z_range is not None else z_bounds
@@ -13917,7 +14101,7 @@ class SEDModel(_ModelRuntime):
                         )
 
                         warn_if_z_table_narrower_than_prior(
-                            ln1pz_nodes(z_min, z_max, cfg.n_z),
+                            ln1pz_nodes(z_min, z_max, resolve_n_z(cfg, z_min, z_max)),
                             (float(prior[0]), float(prior[1])),
                         )
 
@@ -13928,11 +14112,16 @@ class SEDModel(_ModelRuntime):
                 z_min, z_max = self._spectrum_table_z_range()
                 if runtime_z:
                     cfg = self._approx_config or SpectrumPrecomp()
+                    # An unset WavePrecomp ``n_z`` keeps the full default here: the node
+                    # spacing of ``resolve_n_z`` was measured on photometry only (#3153).
+                    spec_n_z = getattr(cfg, "n_z", 100)
+                    if spec_n_z is None:
+                        spec_n_z = _N_Z_DEFAULT
                     spec_redshift_spec = {
                         "mode": "free",
                         "z_min": z_min,
                         "z_max": z_max,
-                        "n_z": getattr(cfg, "n_z", 100),
+                        "n_z": spec_n_z,
                     }
                 else:
                     spec_redshift_spec = {"mode": "fixed", "value": z_min}
@@ -14822,95 +15011,20 @@ class SEDModel(_ModelRuntime):
 
         return _fn(self, n=n, seed=seed, chunk_size=chunk_size)
 
-    def fit(
-        self,
-        data=None,
-        noise=None,
-        method: str = DEFAULT_METHOD,
-        data_type: str | None = None,
-        *,
-        photometry: tuple | None = None,
-        spectrum: tuple | None = None,
-        init: str | None = None,
-        **kwargs,
-    ):
-        """Fit observed data with a convenient one-liner.
+    def fit(self, *args, **kwargs):
+        """Removed: use :meth:`tengri.ForwardModel.fit` (#3547 D2). Always raises ``ConfigError``.
 
-        A Bagpipes-style sugar over :class:`ForwardModel.fit`; equivalent to::
-
-            forward = ForwardModel.build(sed=self, observation=...)
-            result = forward.fit(data, noise, method=method, ...)
-
-        For full control, a custom likelihood, per-fit parameter overrides,
-        iterative refinement, or anything with a non-trivial output shape,
-        build the :class:`ForwardModel` yourself and call
-        :meth:`ForwardModel.fit`, the canonical inference surface. For many
-        independent galaxies, use :class:`~tengri.Catalog`.
-
-        Parameters
-        ----------
-        data : array, optional
-            Observed flux array (photometry or spectroscopy). For joint fitting,
-            leave as ``None`` and use ``photometry=`` / ``spectrum=`` instead.
-        noise : array, optional
-            1-sigma uncertainties matching ``data``.
-        method : str
-            Inference method. Default ``"mcmc_nuts"`` (four NUTS chains).
-            Any canonical name accepted by ``Fitter.run()`` works here:
-            ``"vi"``, ``"vi_linear"``, ``"mcmc"``, ``"mcmc_raytrace"``,
-            ``"mcmc_nuts"``, ``"map"``, ``"laplace"``, ``"auto"``, etc.
-        data_type : str or None
-            ``"photometry"``, ``"spectroscopy"``, or ``"joint"``.
-            When ``None`` (default), inferred from the model's ``observation``
-            or from whether ``photometry=`` / ``spectrum=`` kwargs are used.
-        photometry : tuple of (flux, noise), optional
-            Photometric data for joint fitting. Pass alongside ``spectrum=``.
-        spectrum : tuple of (flux, noise), optional
-            Spectroscopic data for joint fitting. Pass alongside ``photometry=``.
-        init : str or None
-            Initialization strategy. ``"map"`` runs MAP optimization first, then
-            uses the result to warm-start the requested method. ``None`` (default)
-            uses the method's own default initialization.
-        **kwargs
-            Forwarded to the inference method (e.g. ``n_warmup``,
-            ``n_samples`` for MCMC).
-
-        Returns
-        -------
-        Posterior
-            Inference results. ``.refine()`` continues or refines the fit.
-
-        Notes
-        -----
-        Sugar over :meth:`ForwardModel.fit`, which stays the canonical
-        inference surface. The engine underneath is an internal detail: all
-        of its expensive caches are model-keyed, so it holds no state a
-        fresh instance lacks and there is never a reason to reach for it
-        directly.
-
-        Examples
-        --------
-        >>> result = model.fit(flux_obs, noise)
-        >>> result = model.fit(flux_obs, noise, method="mcmc")
-        >>> result = model.fit(photometry=(flux_p, noise_p), spectrum=(flux_s, noise_s))
-        >>> result = model.fit(flux_obs, noise, init="map")
-        >>> result = model.fit(flux_obs, noise).refine("mcmc_raytrace")
+        There is one way to fit. ``ForwardModel.build(sed=model, observation=obs).fit(data, noise,
+        method=...)`` takes every option this sugar did (``photometry=``, ``spectrum=``,
+        ``init="map"``, ``data_type=``, a ``Data`` record) and returns the same ``Posterior``.
         """
-        from tengri.forward.forward_model import ForwardModel
+        from tengri.config.exceptions import ConfigError
 
-        # One implementation: sugar for ``ForwardModel.build(sed=self).fit(...)``.
-        result = ForwardModel.build(sed=self).fit(
-            data,
-            noise,
-            method=method,
-            data_type=data_type,
-            photometry=photometry,
-            spectrum=spectrum,
-            init=init,
-            **kwargs,
+        raise ConfigError(
+            "SEDModel.fit() was removed (#3547 D2): there is one way to fit. Use\n"
+            "    forward = tengri.ForwardModel.build(sed=model, observation=obs)\n"
+            "    result = forward.fit(flux, noise, method='map')   # a Posterior"
         )
-        self.fitter_ = result._fitter
-        return result
 
     def fit_batch(
         self,
@@ -15164,7 +15278,7 @@ class SEDModel(_ModelRuntime):
 
         Examples
         --------
-        >>> result = model.fit(flux, noise)
+        >>> result = ForwardModel.build(sed=model).fit(flux, noise)
         >>> ax = model.plot_sfh_posterior(result)
         >>> ax.set_yscale("log")
         """
@@ -15276,17 +15390,17 @@ class SEDModel(_ModelRuntime):
         Returns
         -------
         str
-            Canonical method name for ``Fitter.run()`` or ``model.fit()``.
+            Canonical method name for ``Fitter.run()`` or ``ForwardModel.fit()``.
 
         Notes
         -----
         Based on model dimensionality, complexity, and available precomputation.
-        Use as input to ``model.fit(method=model.recommend_method())``.
+        Use as input to ``ForwardModel.build(sed=model).fit(method=model.recommend_method())``.
 
         Examples
         --------
         >>> method = model.recommend_method()
-        >>> result = model.fit(flux, noise, method=method)
+        >>> result = ForwardModel.build(sed=model).fit(flux, noise, method=method)
         """
         method, _ = self._method_recommendation()
         return method

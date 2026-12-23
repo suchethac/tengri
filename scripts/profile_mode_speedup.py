@@ -63,9 +63,10 @@ def profile_model_components(fitter, mode):
         mean_sfh_type="dense_basis",
         sfh_db_log_total_mass=Fixed(10.5),
         sfh_db_log_sfr_inst=Fixed(1.0),
-        sfh_db_tx_frac_0=Fixed(0.3),
-        sfh_db_tx_frac_1=Fixed(0.3),
-        sfh_db_tx_frac_2=Fixed(0.3),
+        # moved from (0.3, 0.3, 0.3) to a valid ordered triple
+        sfh_db_tx_z_0=Fixed(0.606879),  # physical tx = (0.28, 0.3, 0.32)
+        sfh_db_tx_z_1=Fixed(0.0),  # physical tx = (0.28, 0.3, 0.32)
+        sfh_db_tx_z_2=Fixed(0.0),  # physical tx = (0.28, 0.3, 0.32)
         met_logzsol=Fixed(-0.5),
         dust_law_bc="calzetti",
         dust_tau_bc=Fixed(1.0),
@@ -126,9 +127,9 @@ def main():
         mean_sfh_type="dense_basis",
         sfh_db_log_total_mass=Uniform(9.0, 11.5),
         sfh_db_log_sfr_inst=Uniform(-1.0, 2.0),
-        sfh_db_tx_frac_0=Uniform(0.0, 1.0),
-        sfh_db_tx_frac_1=Uniform(0.0, 1.0),
-        sfh_db_tx_frac_2=Uniform(0.0, 1.0),
+        sfh_db_tx_z_0=Uniform(0.0, 1.0),
+        sfh_db_tx_z_1=Uniform(0.0, 1.0),
+        sfh_db_tx_z_2=Uniform(0.0, 1.0),
         met_logzsol=Uniform(-2.0, 0.2),
         dust_law_bc="calzetti",
         dust_tau_bc=Uniform(0.0, 3.0),

@@ -3,7 +3,10 @@
 
 from __future__ import annotations
 
-from threadpoolctl import threadpool_limits
+from functools import cache
+
+import numpy as np
+from threadpoolctl import ThreadpoolController, threadpool_limits
 
 
 def single_thread_blas():
@@ -17,3 +20,18 @@ def single_thread_blas():
     processes, which matters where they bake into a JAX trace as constants.
     """
     return threadpool_limits(limits=1)
+
+
+@cache
+def _loaded_blas() -> ThreadpoolController:
+    # Scanning the loaded libraries takes about 4 ms; NumPy's BLAS is loaded by the import above.
+    return ThreadpoolController()
+
+
+def single_thread_matmul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """``a @ b`` on one BLAS thread, so its bits do not depend on the core count (#4197).
+
+    Shapes: (n, m), (m, q) -> (n, q).
+    """
+    with _loaded_blas().limit(limits=1, user_api="blas"):
+        return a @ b

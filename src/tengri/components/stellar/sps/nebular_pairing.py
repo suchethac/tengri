@@ -36,8 +36,13 @@ def _neb_type(neb: Any) -> str | None:
     if neb is None:
         return None
     if isinstance(neb, dict):
-        return neb.get("type")
-    return getattr(neb, "type", None)
+        ntype = neb.get("type")
+    else:
+        ntype = getattr(neb, "type", None)
+    from tengri.components.nebular._models import refuse_withheld_nebular
+
+    refuse_withheld_nebular(ntype)
+    return ntype
 
 
 def _wne_short_name(ssp_data) -> str | None:
