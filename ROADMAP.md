@@ -25,7 +25,7 @@ entry or public builder today, and most have a rendered example in the gallery:
 | ADAF Disc | `builders.agn.disc.adaf`, `builders.agn.disc.adaf_lopez2024` |
 | THEMIS Dust | `themis` in `DUST_EMISSION_MODELS` |
 | Patchy IGM Reionization | `builders.igm.inoue14(patchy=True, bubble_mpc=...)` |
-| PAH Emission Features | `draine2021_pah`, `pah_drude` in `DUST_EMISSION_MODELS` |
+| PAH Emission Features | `draine2021_pah` and `pah_drude` are registered dust-emission types (`dust_emission={'type': ...}`); `draine2021_pah` resolves through the `draine2021_pah_ir` alias |
 | Astrodust + PAH | `astrodust` in `DUST_EMISSION_MODELS` |
 | BOSA Templates | `bosa` in `DUST_EMISSION_MODELS` |
 | TEA Dust Attenuation | `tea` in `tengri.list_dust_laws()` (Haskell+2024, NIHAO-SKIRT) |
