@@ -48,6 +48,7 @@ import numpy as np
 from tengri import Data, ForwardModel, Observation, Photometry
 from tengri.inference.mass_profile import REINSERT_LOCK_ENV
 
+from ._adoption import is_adopted
 from ._posterior_utils import build_npz_payload, divergent_draw_payload, thin_samples
 from .candels_io import load_candels_z1, photometry_for_row
 from .configs import (
@@ -411,7 +412,13 @@ BEST_ATTEMPT_RHAT_GATE = 1.02
 
 
 def select_best_attempt(attempts: list[dict]) -> int:
-    """Index of the best attempt: mixed first, then fewest divergences, then lowest R-hat.
+    """Index of the best attempt: adoptable, then mixed, fewest divergences, lowest R-hat.
+
+    An attempt its configuration's own bar adopts (``_adoption.is_adopted``)
+    outranks every other. The retune loop stops only on the strict bar, so a
+    relaxed configuration can hold a passing attempt followed by one with fewer
+    divergences and too few effective samples: cell 1826/I had 11 divergences at
+    ESS 191, then 3 at ESS 81, and only the first is adoptable (#2496).
 
     An attempt is mixed when ``rhat_max < BEST_ATTEMPT_RHAT_GATE``; every mixed
     attempt outranks every unmixed one. Mixing gates the rest because divergence
@@ -438,6 +445,7 @@ def select_best_attempt(attempts: list[dict]) -> int:
     return min(
         range(len(attempts)),
         key=lambda i: (
+            not is_adopted(attempts[i], attempts[i].get("config", "")).adopted,
             attempts[i]["rhat_max"] >= BEST_ATTEMPT_RHAT_GATE,
             attempts[i]["divergences"],
             attempts[i]["rhat_max"],
