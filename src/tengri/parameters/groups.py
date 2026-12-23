@@ -1638,6 +1638,7 @@ def parse_groups(**kwargs) -> Parameters:
             # these knobs carry no registry default to resolve it against, so
             # it must hit the "needs an explicit prior or value" error below
             # rather than being accepted as a plain user-supplied Fixed.
+            _refuse_string_value(pname, pname, val)
             if val is DEFAULT:
                 raise _bare_default_error(pname)
             elif val is FREE or _is_default_fixed(val):
@@ -9835,6 +9836,18 @@ def _age_binned_param_names(
     return frozenset(names)
 
 
+def _refuse_string_value(param_name: str, key: str, val: object) -> None:
+    """Raise when a group gives a string to a registry parameter, all of which are numbers."""
+    value = val._value if isinstance(val, Fixed) else val
+    if not isinstance(value, str):
+        return
+    raise ParameterError(
+        f"{key!r}: {param_name!r} takes a number or a prior, got the string {value!r}. "
+        f"A group cannot tie one parameter to another; only the flat form "
+        f"Parameters({param_name}='<other parameter>') can."
+    )
+
+
 def _resolve_value(
     param_name: str,
     group_dict: dict,
@@ -9941,6 +9954,7 @@ def _resolve_value(
                 return registry_default, "user_fixed"
             return registry_default, "registry_default"
 
+        _refuse_string_value(param_name, override_key, val)
         if val is DEFAULT:
             raise _bare_default_error(param_name)
         if val is FREE:
