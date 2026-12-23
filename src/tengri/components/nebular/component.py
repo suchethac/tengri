@@ -217,6 +217,9 @@ class NebularSEDComponentConfig(SEDComponentConfig):
     publish_line_fraction: bool = False
 
     def __post_init__(self) -> None:
+        from tengri.components.nebular._models import refuse_withheld_nebular
+
+        refuse_withheld_nebular(self.backend)
         backend_cls = resolve_nebular_backend(self.backend)
         if self.publish_line_fraction and not backend_cls.line_fraction_policy:
             raise ValueError(

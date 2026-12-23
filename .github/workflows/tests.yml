@@ -94,7 +94,8 @@ permissions:
 #
 # The nightly `schedule` run is the whole suite -- `test`, `coverage`, `slow`,
 # `crossval` -- on the tip of `main`, and `nightly-alarm` opens an issue when it
-# is red.
+# is red. A commit an earlier nightly already finished is not run again; ci-ok
+# repeats that verdict.
 #
 # Concurrency by event:
 #
@@ -151,12 +152,14 @@ env:
 #                  diff touching the CI machinery (workflows, ci_ok.py,
 #                  ci_split_paths.py, pyproject.toml, any conftest.py). A draft
 #                  runs the gates only (scope none).
-#   push (main)    the FULL suite after the commit lands (scope all: all eleven
-#                  shards and the gallery). A failure in a shard the cheap
+#   push (main)    the FULL suite after the commit lands (scope all: every shard
+#                  and the gallery). A failure in a shard the cheap
 #                  tier skipped is caught here, right after landing. Runs are
 #                  coalesced (see Concurrency), so a verdict covers every
 #                  commit since the last completed run.
-#   schedule       the whole suite nightly, plus coverage, slow and crossval.
+#   schedule       the whole suite nightly, plus coverage, slow and crossval. A
+#                  commit an earlier nightly already finished is not run again;
+#                  ci-ok repeats that verdict.
 #
 # The test matrix is DYNAMIC: `gallery-changes` builds it from the scope, so a
 # shard the scope withholds never takes a runner. `ci-ok` compares the shards
@@ -750,12 +753,15 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     outputs:
       needed: ${{ steps.decide.outputs.needed }}
       scope: ${{ steps.decide.outputs.scope }}
       shards: ${{ steps.decide.outputs.shards }}
       expected: ${{ steps.decide.outputs.expected }}
       all_shards: ${{ steps.decide.outputs.all_shards }}
+      prior_run: ${{ steps.decide.outputs.prior_run }}
+      prior_conclusion: ${{ steps.decide.outputs.prior_conclusion }}
     steps:
       - id: decide
         env:
@@ -767,12 +773,15 @@ jobs:
           DRAFT: ${{ github.event.pull_request.draft }}
           BASE_REF: ${{ github.base_ref }}
           BASE_CHANGED: ${{ github.event.changes.base != null }}
+          SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
           LABELS_JSON: ${{ github.event_name == 'pull_request' && toJSON(github.event.pull_request.labels.*.name) || '[]' }}
         run: |
           set -uo pipefail
 
           # The shard table: the single definition. Per shard: `paths` for
-          # pytest, `bug_half` (non-empty for the three bug/ shards, split at
+          # pytest, `bug_half` (non-empty for the six bug/ shards, split at
           # runtime), `contract_part` (1 to 5 for the five contract pieces, which
           # split tests/contract by the duration ledger; `paths` is empty for
           # them), `nproc` (xdist workers), `timeout` (step budget, minutes),
@@ -791,9 +800,12 @@ jobs:
             {"shard":"regression-a1","contract_part":"","paths":"tests/regression/synthesizer_parity tests/regression/precision/test_agn_disc_float32.py tests/regression/precision/test_agn_disc_float32_inventory.py tests/regression/precision/test_agn_lbol_shape_dependence.py tests/regression/precision/test_bolometric_scale.py tests/regression/precision/test_bug_1859_flux_scale_log_domain.py tests/regression/precision/test_bug_2178_spectrum_precomp_mass_scale.py tests/regression/precision/test_dust_ir_float32.py tests/regression/precision/test_energy_balance_fail_open.py tests/regression/precision/test_energy_balance_galaxies.py tests/regression/precision/test_energy_balance_log_domain.py tests/regression/precision/test_fisher_float32.py tests/regression/precision/test_float32_boundary_inventory.py tests/regression/precision/test_float32_derived_properties.py tests/regression/precision/test_float32_end_to_end_spectroscopic.py tests/regression/precision/test_float32_grad_bolometric_seams.py tests/regression/precision/test_float32_grad_sed_path.py tests/regression/precision/test_float32_gradient_accuracy.py tests/regression/precision/test_float32_parity.py tests/regression/precision/test_float32_photometry_grad_seams.py tests/regression/precision/test_float32_scale_seam_sweep.py tests/regression/precision/test_forward_dtype_knob.py tests/regression/precision/test_geovi_metric_float32.py tests/regression/precision/test_graybody_grad_float32.py tests/regression/precision/test_inference_grad_float32.py tests/regression/precision/test_interp_dtype_float32.py tests/regression/precision/test_ionizing_log_domain.py tests/regression/precision/test_ionizing_scale.py tests/regression/precision/test_likelihood_float32.py tests/regression/precision/test_line_fluxes_float32_parity.py tests/regression/precision/test_log_companion_is_upstream.py tests/regression/precision/test_log_domain_corrupt_contract.py tests/regression/precision/test_log_line_properties.py tests/regression/precision/test_log_q_h_property.py tests/regression/precision/test_matmul_precision_default.py","bug_half":"","nproc":1,"timeout":70,"cache_gb":"0.5","scopes":["docs","cheap-docs","all"]},
             {"shard":"regression-a2","contract_part":"","paths":"tests/regression/precision --ignore=tests/regression/precision/test_agn_disc_float32.py --ignore=tests/regression/precision/test_agn_disc_float32_inventory.py --ignore=tests/regression/precision/test_agn_lbol_shape_dependence.py --ignore=tests/regression/precision/test_bolometric_scale.py --ignore=tests/regression/precision/test_bug_1859_flux_scale_log_domain.py --ignore=tests/regression/precision/test_bug_2178_spectrum_precomp_mass_scale.py --ignore=tests/regression/precision/test_dust_ir_float32.py --ignore=tests/regression/precision/test_energy_balance_fail_open.py --ignore=tests/regression/precision/test_energy_balance_galaxies.py --ignore=tests/regression/precision/test_energy_balance_log_domain.py --ignore=tests/regression/precision/test_fisher_float32.py --ignore=tests/regression/precision/test_float32_boundary_inventory.py --ignore=tests/regression/precision/test_float32_derived_properties.py --ignore=tests/regression/precision/test_float32_end_to_end_spectroscopic.py --ignore=tests/regression/precision/test_float32_grad_bolometric_seams.py --ignore=tests/regression/precision/test_float32_grad_sed_path.py --ignore=tests/regression/precision/test_float32_gradient_accuracy.py --ignore=tests/regression/precision/test_float32_parity.py --ignore=tests/regression/precision/test_float32_photometry_grad_seams.py --ignore=tests/regression/precision/test_float32_scale_seam_sweep.py --ignore=tests/regression/precision/test_forward_dtype_knob.py --ignore=tests/regression/precision/test_geovi_metric_float32.py --ignore=tests/regression/precision/test_graybody_grad_float32.py --ignore=tests/regression/precision/test_inference_grad_float32.py --ignore=tests/regression/precision/test_interp_dtype_float32.py --ignore=tests/regression/precision/test_ionizing_log_domain.py --ignore=tests/regression/precision/test_ionizing_scale.py --ignore=tests/regression/precision/test_likelihood_float32.py --ignore=tests/regression/precision/test_line_fluxes_float32_parity.py --ignore=tests/regression/precision/test_log_companion_is_upstream.py --ignore=tests/regression/precision/test_log_domain_corrupt_contract.py --ignore=tests/regression/precision/test_log_line_properties.py --ignore=tests/regression/precision/test_log_q_h_property.py --ignore=tests/regression/precision/test_matmul_precision_default.py --ignore=tests/regression/precision/test_float32_fitting_path_seams.py --ignore=tests/regression/precision/test_float32_laplace_and_forward_dtype.py --ignore=tests/regression/precision/test_agn_panchromatic_float32_grad.py --ignore=tests/regression/precision/test_per_age_line_grid_bound.py","bug_half":"","nproc":1,"timeout":45,"cache_gb":"0.5","scopes":["docs","cheap-docs","all"]},
             {"shard":"regression-a3","contract_part":"","paths":"tests/regression/precision/test_float32_fitting_path_seams.py tests/regression/precision/test_float32_laplace_and_forward_dtype.py tests/regression/precision/test_agn_panchromatic_float32_grad.py tests/regression/precision/test_per_age_line_grid_bound.py","bug_half":"","nproc":1,"timeout":70,"cache_gb":"0.6","scopes":["docs","cheap-docs","all"]},
-            {"shard":"regression-b1","contract_part":"","paths":"","bug_half":"1","nproc":1,"timeout":150,"cache_gb":"0.7","scopes":["all"]},
-            {"shard":"regression-b2","contract_part":"","paths":"","bug_half":"2","nproc":1,"timeout":150,"cache_gb":"1.1","scopes":["all"]},
-            {"shard":"regression-b3","contract_part":"","paths":"","bug_half":"3","nproc":1,"timeout":150,"cache_gb":"1.1","scopes":["all"]},
+            {"shard":"regression-b1","contract_part":"","paths":"","bug_half":"1","nproc":1,"timeout":90,"cache_gb":"0.48","scopes":["all"]},
+            {"shard":"regression-b2","contract_part":"","paths":"","bug_half":"2","nproc":1,"timeout":90,"cache_gb":"0.48","scopes":["all"]},
+            {"shard":"regression-b3","contract_part":"","paths":"","bug_half":"3","nproc":1,"timeout":90,"cache_gb":"0.48","scopes":["all"]},
+            {"shard":"regression-b4","contract_part":"","paths":"","bug_half":"4","nproc":1,"timeout":90,"cache_gb":"0.48","scopes":["all"]},
+            {"shard":"regression-b5","contract_part":"","paths":"","bug_half":"5","nproc":1,"timeout":90,"cache_gb":"0.48","scopes":["all"]},
+            {"shard":"regression-b6","contract_part":"","paths":"","bug_half":"6","nproc":1,"timeout":90,"cache_gb":"0.48","scopes":["all"]},
             {"shard":"regression-c","contract_part":"","paths":"tests/regression/paper tests/regression/agn","bug_half":"","nproc":1,"timeout":50,"cache_gb":"0.05","scopes":["cheap","cheap-docs","all"]},
             {"shard":"regression-d","contract_part":"","paths":"tests/regression --ignore=tests/regression/synthesizer_parity --ignore=tests/regression/precision --ignore=tests/regression/bug --ignore=tests/regression/agn --ignore=tests/regression/paper","bug_half":"","nproc":1,"timeout":50,"cache_gb":"0.65","scopes":["docs","cheap-docs","all"]},
             {"shard":"physics","contract_part":"","paths":"tests/physics --ignore=tests/physics/conservation/test_4d_lut_alpha_read_order.py","bug_half":"","nproc":2,"timeout":120,"cache_gb":"0.28","scopes":["cheap","cheap-docs","all"]},
@@ -807,7 +819,7 @@ jobs:
             local needed=$1 scope=$2 selector matrix
             case "$scope" in
               all)  selector='.' ;;
-              none) selector='[]' ;;
+              none|repeat) selector='[]' ;;
               *)    selector="map(select(.scopes | index(\"$scope\")))" ;;
             esac
             if ! matrix=$(jq -c "{include: ($selector | map(del(.scopes)))}" <<<"$table"); then
@@ -856,15 +868,55 @@ jobs:
           # computed by this very machinery, so a PR that edits it cannot be
           # trusted to have been routed by the old rules.
           # tools/ci_bug_durations.json is the ledger that splits regression/bug
-          # across the three b-shards, and tools/ci_inference_durations.json the one
+          # across the six b-shards, and tools/ci_inference_durations.json the one
           # that splits tests/inference across the three slow legs: a change to
           # either moves tests between shards.
           force_re='^(\.github/workflows/|tools/ci_ok\.py$|tools/ci_split_paths\.py$|tools/ci_(bug|inference)_durations\.json$|pyproject\.toml$|(.*/)?conftest\.py$)'
 
-          # schedule and workflow_dispatch always run everything. The nightly is
-          # the backstop that catches drift a per-PR filter cannot see.
+          # Find the newest earlier nightly that finished this very commit. It
+          # counts only if every shard of the table ran and no job was cancelled,
+          # so a run that was itself a repeat (it has no shard) is passed over.
+          # Any API failure means "not found", and the nightly runs in full.
+          find_prior() {
+            local runs id conclusion jobs want got
+            want=$(jq 'length' <<<"$table") || return 1
+            runs=$(gh api --paginate \
+              "repos/$REPO/actions/workflows/tests.yml/runs?event=schedule&head_sha=$SHA&status=completed&per_page=100" \
+              --jq '.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure") | "\(.id) \(.conclusion)"') || return 1
+            while read -r id conclusion; do
+              if [ -z "$id" ] || [ "$id" = "$RUN_ID" ]; then continue; fi
+              jobs=$(gh api --paginate "repos/$REPO/actions/runs/$id/jobs?filter=latest&per_page=100" \
+                --jq '.jobs[] | "\(.conclusion) \(.name)"') || return 1
+              got=$(jq -Rs 'split("\n") | if any(startswith("cancelled ")) then 0
+                else map(select(test("^(success|failure|timed_out) test \\("))) | map(sub("^[a-z_]+ "; "")) | unique | length end' <<<"$jobs") || return 1
+              if [ "$got" -eq "$want" ]; then
+                prior_run=$id
+                prior_conclusion=$conclusion
+                return 0
+              fi
+            done <<<"$runs"
+            return 1
+          }
+
+          # workflow_dispatch and a re-run always run everything. So does the
+          # nightly, the backstop that catches drift a per-PR filter cannot see,
+          # unless an earlier nightly already finished this commit: then no suite
+          # runs and `ci-ok` takes over that run's verdict, green or red.
           case "$EVENT" in
-            schedule|workflow_dispatch) emit true all; exit 0 ;;
+            workflow_dispatch) emit true all; exit 0 ;;
+            schedule)
+              if [ "$RUN_ATTEMPT" = "1" ] && find_prior; then
+                echo "run $prior_run already finished $SHA ($prior_conclusion) -> not repeating it"
+                emit false repeat
+                {
+                  echo "prior_run=$prior_run"
+                  echo "prior_conclusion=$prior_conclusion"
+                } >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              emit true all
+              exit 0
+              ;;
           esac
 
           # A draft is not proposed for merge. Lint, security and smoke still
@@ -1365,7 +1417,7 @@ jobs:
       #     accumulates across the tests of a file (~0.66 GB/test unreleased in the
       #     worst one) and `--dist=loadfile` pins a file to one worker. More
       #     RUNNERS is free; more workers per runner is not (#1346).
-      #   * `bug/` is split in thirds at runtime from the committed duration ledger
+      #   * `bug/` is split in six at runtime from the committed duration ledger
       #     (`tools/ci_bug_durations.json`, `tools/ci_split_paths.py`), so new test
       #     files are absorbed instead of landing on whichever side a frozen glob
       #     happens to match.
@@ -1386,10 +1438,9 @@ jobs:
       #     50738574143: a2 ran 42.7 min of 45 and was killed at 99%;
       #     test_float32_laplace_and_forward_dtype, test_agn_panchromatic_float32_grad
       #     and test_per_age_line_grid_bound, 13.7 min together, moved to a3),
-      #     regression-b1/b2/b3 150 (re-measured 2026-12-21 from run 50738574143 (b1
-      #     102.7, b2 113.6, b3 77.1 test-minutes against 120 on the old ledger; the
-      #     ledger now carries a measured duration for all 606 files, so the three legs
-      #     balance to 97.8 min each, 35% under 150)), the rest
+      #     regression-b1..b6 90 (split from three legs on 2026-12-23: 293 ledger
+      #     minutes over six legs is 49 min each, 46% under 90; the three legs had
+      #     medians of 74 to 89 min and a worst case of 116 over 15 runs)), the rest
       #     50 except components 70 (re-measured 2026-11-05: run 42071436204 was cut at 50 min at
       #     99 % with no failure; run 42036817533 took 50.5 min). The per-test `--timeout=600` below
       #     still catches a real hang, so a budget bounds total wall clock only.
@@ -1487,11 +1538,12 @@ jobs:
           # the nightly saves under their own keys. `regression-a-` cannot prefix-
           # match an `a1`/`a2`/`a3` key, and the empty line other shards get is
           # dropped by actions/cache. A fallback restore is not an exact hit, so the
-          # nightly still saves each shard's own entry.
+          # nightly still saves each shard's own entry. b4/b5/b6 (split from b1-b3)
+          # fall back to the older shards' snapshots until the nightly saves their own.
           restore-keys: |
             tengri-jax-test-${{ matrix.shard }}-${{ hashFiles('pyproject.toml') }}-
             tengri-jax-test-${{ matrix.shard }}-
-            ${{ startsWith(matrix.shard, 'regression-a') && 'tengri-jax-test-regression-a-' || '' }}
+            ${{ startsWith(matrix.shard, 'regression-a') && 'tengri-jax-test-regression-a-' || matrix.shard == 'regression-b4' && 'tengri-jax-test-regression-b1-' || matrix.shard == 'regression-b5' && 'tengri-jax-test-regression-b2-' || matrix.shard == 'regression-b6' && 'tengri-jax-test-regression-b3-' || '' }}
       # Fast PR feedback: NO coverage instrumentation (cov adds ~30-50% wall
       # clock) — coverage runs separately on push/nightly in the `coverage` job
       # below. tests/inference + integration are gated to the slow tier; crossval
@@ -1541,7 +1593,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "${{ matrix.bug_half }}" ]; then
-            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 3 --join --durations tools/ci_bug_durations.json 2>"$RUNNER_TEMP/split.err") || { cat "$RUNNER_TEMP/split.err" >&2; exit 1; }
+            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 6 --join --durations tools/ci_bug_durations.json 2>"$RUNNER_TEMP/split.err") || { cat "$RUNNER_TEMP/split.err" >&2; exit 1; }
             cat "$RUNNER_TEMP/split.err" >&2
             echo "value=$RESULT" >> "$GITHUB_OUTPUT"
           elif [ -n "${{ matrix.contract_part }}" ]; then
@@ -1670,6 +1722,8 @@ jobs:
           CI_OK_ACTION: ${{ github.event.action }}
           CI_OK_EVENT_LABEL: ${{ github.event.label.name }}
           CI_OK_LABELS: ${{ github.event_name == 'pull_request' && toJSON(github.event.pull_request.labels.*.name) || '[]' }}
+          CI_OK_PRIOR_RUN: ${{ needs.gallery-changes.outputs.prior_run }}
+          CI_OK_PRIOR_CONCLUSION: ${{ needs.gallery-changes.outputs.prior_conclusion }}
 
   # Alert on nightly schedule run failure. Opens or updates a deduplicated
   # issue when ci-ok fails on schedule events, so red nightly runs are never
@@ -1728,7 +1782,7 @@ jobs:
   # requirement — the merge happens regardless.
   coverage:
     runs-on: ubuntu-latest
-    needs: smoke
+    needs: [smoke, gallery-changes]
     # Runs only on `schedule` and `workflow_dispatch` (see `if:`), never on a
     # pull request or a push. This job and `test` take their shards from the same
     # table in `gallery-changes`, filtered by the run's scope, and run them over
@@ -1754,7 +1808,11 @@ jobs:
     # landed at 08:57, was fixed at 09:50, and CI first reported it at 10:13 --
     # 23 minutes AFTER the fix had merged, with five commits stacked on the red
     # in between. Halving the push path is the cheapest lever on that lag.
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    if: >-
+      ${{ !cancelled()
+      && needs.smoke.result == 'success'
+      && needs.gallery-changes.outputs.scope != 'repeat'
+      && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     strategy:
       fail-fast: false
       matrix:
@@ -1850,11 +1908,11 @@ jobs:
             nproc: 1
             budget: 70
             coverage_budget: 105
-          # Budgets match the test job's regression-b rows (120): over the
+          # Budgets match the test job's regression-b rows (90): over the
           # 2026-10-23..30 nightlies these coverage shards were cut at their old
           # 75 min on 13 of 24 runs, and the ones that completed took 56-75 min.
           # bug/ has no hotspot to extract (its heaviest single file is
-          # 9.5% of the subtree), so it is split into thirds by FILE COUNT at runtime rather
+          # 9.5% of the subtree), so it is split into six by the committed duration ledger at runtime rather
           # than by a hardcoded list. `bug_half` triggers that in the run step;
           # new test files are absorbed automatically instead of silently landing
           # on whichever side a frozen glob happens to match.
@@ -1862,20 +1920,38 @@ jobs:
             paths: ""
             bug_half: "1"
             nproc: 1
-            budget: 150
-            coverage_budget: 180
+            budget: 90
+            coverage_budget: 135
           - shard: regression-b2
             paths: ""
             bug_half: "2"
             nproc: 1
-            budget: 150
-            coverage_budget: 180
+            budget: 90
+            coverage_budget: 135
           - shard: regression-b3
             paths: ""
             bug_half: "3"
             nproc: 1
-            budget: 150
-            coverage_budget: 180
+            budget: 90
+            coverage_budget: 135
+          - shard: regression-b4
+            paths: ""
+            bug_half: "4"
+            nproc: 1
+            budget: 90
+            coverage_budget: 135
+          - shard: regression-b5
+            paths: ""
+            bug_half: "5"
+            nproc: 1
+            budget: 90
+            coverage_budget: 135
+          - shard: regression-b6
+            paths: ""
+            bug_half: "6"
+            nproc: 1
+            budget: 90
+            coverage_budget: 135
           - shard: regression-c
             paths: tests/regression/paper tests/regression/agn
             nproc: 1
@@ -1987,7 +2063,7 @@ jobs:
           if [ -z "${{ matrix.bug_half }}" ]; then
             echo "value=${{ matrix.paths }}" >> "$GITHUB_OUTPUT"
           else
-            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 3 --join --durations tools/ci_bug_durations.json 2>"$RUNNER_TEMP/split.err") || { cat "$RUNNER_TEMP/split.err" >&2; exit 1; }
+            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 6 --join --durations tools/ci_bug_durations.json 2>"$RUNNER_TEMP/split.err") || { cat "$RUNNER_TEMP/split.err" >&2; exit 1; }
             cat "$RUNNER_TEMP/split.err" >&2
             echo "value=$RESULT" >> "$GITHUB_OUTPUT"
           fi
@@ -2028,6 +2104,7 @@ jobs:
   # `run-slow-tests` itself starts it.
   slow:
     runs-on: ubuntu-latest
+    needs: gallery-changes
     # Split the ~1,270-test tier across two parallel runners (one per suite):
     # run serially, the combined tier overran the 40-min step timeout (~55 %
     # done), so it never completed and its failure summary was never printed.
@@ -2098,13 +2175,17 @@ jobs:
     concurrency:
       group: tests-slow-${{ matrix.suite }}-${{ matrix.part && format('{0}', matrix.part) || 'all' }}-${{ github.ref }}
       cancel-in-progress: false
-    if: |
+    # `!cancelled()` because gallery-changes is skipped on a pull request whose
+    # base is not main, and a labelled one must still run.
+    if: >-
+      ${{ !cancelled() && needs.gallery-changes.outputs.scope != 'repeat' && (
       github.event_name == 'schedule'
       || github.event_name == 'workflow_dispatch'
       || (github.event_name == 'pull_request'
           && contains(github.event.pull_request.labels.*.name, 'run-slow-tests')
           && (!contains(fromJSON('["labeled","unlabeled"]'), github.event.action)
               || github.event.label.name == 'run-slow-tests'))
+      ) }}
     # Bound this job's JAX cache entries so the repo's cached set fits the GitHub 10 GB quota.
     # Sizes from warm working sets; see CHANGELOG.md. The three inference caps (total 1.05,
     # as before) are provisional: they follow the ledger split (leg 1 is test_profile_mass.py
@@ -2282,13 +2363,18 @@ jobs:
   # kind of ambiguity this tier is meant to remove.
   crossval:
     runs-on: ubuntu-latest
-    if: |
+    needs: gallery-changes
+    # `!cancelled()` because gallery-changes is skipped on a pull request whose
+    # base is not main, and a labelled one must still run.
+    if: >-
+      ${{ !cancelled() && needs.gallery-changes.outputs.scope != 'repeat' && (
       github.event_name == 'schedule'
       || github.event_name == 'workflow_dispatch'
       || (github.event_name == 'pull_request'
           && contains(github.event.pull_request.labels.*.name, 'run-crossval')
           && (!contains(fromJSON('["labeled","unlabeled"]'), github.event.action)
               || github.event.label.name == 'run-crossval'))
+      ) }}
     # 30 -> 45: the per-file loop pays pytest+JAX startup ~55 times, and the
     # first run on a cold compile cache also pays every compilation once.
     # Bound this job's JAX cache entries so the repo's cached set fits the GitHub 10 GB quota.

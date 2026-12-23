@@ -1,0 +1,2 @@
+Performance
+- A single-galaxy photometry fit with measured line ratios on a Cue model now uses the `(WavePrecomp, FeaturePrecomp)` pair under `approx="auto"`. The gradient of the fit objective costs 78 (dusty) to 135 (dust-free) times fewer FLOPs than with `WavePrecomp` alone; the predicted ratios are unchanged. Fits with spectral indices, or with line fluxes beside the ratios, are not affected (#1947).

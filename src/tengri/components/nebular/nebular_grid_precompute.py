@@ -732,8 +732,10 @@ def nebular_z_request(model) -> tuple[float, float, int] | None:
 
     Mirrors how the stellar z-table sizes its own grid, so the two cover the same
     redshifts: the prior support padded by 1 % (``catalog_z_range`` unpadded),
-    overridden by ``WavePrecomp(z_min=, z_max=)``, at ``WavePrecomp.n_z`` nodes
-    (default 250), uniform in :math:`\\ln(1+z)`.
+    overridden by ``WavePrecomp(z_min=, z_max=)``, at the node count the stellar table
+    resolves (``WavePrecomp.n_z``; 250 when unset, or the width-based count of
+    :func:`~tengri.forward.sed_model.resolve_n_z` under a ``catalog_z_range``), uniform in
+    :math:`\\ln(1+z)`.
 
     Parameters
     ----------
@@ -771,7 +773,11 @@ def nebular_z_request(model) -> tuple[float, float, int] | None:
     cfg_zmax = getattr(cfg, "z_max", None)
     z_min = float(cfg_zmin) if cfg_zmin is not None else max(0.001, float(z_lo) - pad)
     z_max = float(cfg_zmax) if cfg_zmax is not None else float(z_hi) + pad
-    return z_min, z_max, int(getattr(cfg, "n_z", _DEFAULT_N_Z))
+    if getattr(cfg, "n_z", None) is None and not hasattr(cfg, "catalog_z_range"):
+        return z_min, z_max, int(_DEFAULT_N_Z)
+    from tengri.forward.sed_model import resolve_n_z
+
+    return z_min, z_max, int(resolve_n_z(cfg, z_min, z_max))
 
 
 def _nebular_component(model):
@@ -1608,8 +1614,9 @@ def precompute_nebular_grid(
         for a model whose redshift is a build-time constant; ``(z_min, z_max)``
         forces a range.
     n_z : int, optional
-        Nodes in the redshift table (uniform in ln(1+z)); default the model's
-        ``WavePrecomp.n_z`` (250).
+        Nodes in the redshift table (uniform in ln(1+z)); default the count the model's
+        ``WavePrecomp`` resolves (250 when ``n_z`` is unset, fewer for a narrow
+        ``catalog_z_range``).
     snap_met_to_ssp_nodes : bool, optional
         Add the SSP metallicity nodes to the ``met_logzsol`` knots (default True);
         the axis is read by PCHIP either way. ``met_logzsol`` reaches the forward

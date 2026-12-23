@@ -1222,6 +1222,39 @@ def _emits_enough_to_weight_by(l_per_bin: jnp.ndarray, l_total: jnp.ndarray) -> 
     return l_total > _WEIGHT_SUM_REL_FLOOR * scale
 
 
+def weighted_mean_or_nan(values: jnp.ndarray, weights: jnp.ndarray) -> jnp.ndarray:
+    r"""Weighted mean ``sum(values * weights) / sum(weights)``, NaN when degenerate.
+
+    Parameters
+    ----------
+    values : array_like, shape (n_bin,)
+        Quantity to average, in any units.
+    weights : array_like, shape (n_bin,)
+        Non-negative weights in one common unit; only ratios matter.
+
+    Returns
+    -------
+    ndarray, shape ()
+        :math:`\frac{\sum_i values_i \, weights_i}{\sum_i weights_i}` when there
+        is enough weight to average by, NaN otherwise. With no weight the
+        quantity is undefined, and a clamped denominator would return a
+        plausible-but-finite 0.0 that reads as a real measurement (#1404).
+
+    Notes
+    -----
+    **JIT-compatible**: yes. The emptiness test is
+    :func:`_emits_enough_to_weight_by`, which is scale-free, so rescaling the
+    weights cannot flip the branch. The denominator is selected before the
+    divide: ``jnp.where(live, total, 1.0)`` keeps the discarded branch's VJP
+    finite instead of dividing by a squared 1e-30 floor (#1860), so
+    ``jax.grad`` stays finite even on the all-zero branch.
+    """
+    total = jnp.sum(weights)
+    live = _emits_enough_to_weight_by(weights, total)
+    safe_total = jnp.where(live, total, 1.0)
+    return jnp.where(live, jnp.sum(values * weights) / safe_total, jnp.nan)
+
+
 def _per_bin_luminosity_relative(
     weights: jnp.ndarray, ssp_flux_at_z: jnp.ndarray, wave: jnp.ndarray
 ) -> jnp.ndarray:
@@ -1549,26 +1582,6 @@ def extract_log_line_luminosity(
 # ── Radio quantities (empirical scaling relations) ────────────────
 
 
-def compute_l_radio_1p4ghz_from_sfr(sfr: jnp.ndarray) -> jnp.ndarray:
-    """1.4 GHz radio luminosity from SFR (Murphy et al. 2011).
-
-    .. math::
-
-        L_{1.4\\,{\\rm GHz}} = \\frac{\\rm SFR}{5.52 \\times 10^{-22}}
-
-    Parameters
-    ----------
-    sfr : float
-        Star formation rate in Msun/yr.
-
-    Returns
-    -------
-    float
-        L_1.4GHz in erg/s/Hz.
-    """
-    return sfr / 5.52e-22
-
-
 def compute_l_radio_thermal(q_h: jnp.ndarray) -> jnp.ndarray:
     """Thermal (free-free) radio luminosity at 1.4 GHz from Q_H.
 
@@ -1717,43 +1730,3 @@ def compute_q_ir(l_tir_lsun: jnp.ndarray, l_1p4ghz: jnp.ndarray) -> jnp.ndarray:
         - jnp.log10(3.75e12)
         - jnp.maximum(log_l_radio_w, log_floor)
     )
-
-
-# ── Ionizing photon budget ────────────────────────────────────────
-
-
-def compute_ionizing_efficiency(q_h: jnp.ndarray, l_uv_erg: jnp.ndarray) -> jnp.ndarray:
-    """Ionizing photon production efficiency ξ_ion.
-
-    Key parameter for cosmic reionization studies:
-
-    .. math::
-
-        \\xi_{\\rm ion} = Q_H / L_{\\rm UV}
-
-    where L_UV is the monochromatic UV luminosity density at 1500 Å
-    in erg/s/Hz.
-
-    Parameters
-    ----------
-    q_h : float
-        Ionizing photon production rate (photons/s).
-    l_uv_erg : float
-        UV luminosity νL_ν at 1600 Å in erg/s, or L_ν in erg/s/Hz.
-        Convention varies: typically expressed as
-        ``log10(ξ_ion / Hz erg^-1)``.
-
-    Returns
-    -------
-    float
-        log10(ξ_ion) in Hz/erg.
-
-    Notes
-    -----
-    **float64 only.** ``q_h`` is ~1e53-1e56 photons/s, past float32's 3.4e38
-    ceiling at any physical ionizing rate; there is no in-range linear form
-    to accept. Use :func:`compute_xi_ion_from_log_qh` under float32 (no
-    ``src/`` caller reads this function today -- ``xi_ion`` uses the
-    ``_from_log_qh`` twin, #1206 §C).
-    """
-    return jnp.log10(jnp.maximum(q_h, _FLOOR()) / jnp.maximum(l_uv_erg, _FLOOR()))

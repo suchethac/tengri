@@ -89,25 +89,27 @@ def test_fwd_fit_routes_calibration_flags_to_the_constructor(model, mock_data, c
     assert received.get("cal_n_poly") == 4
 
 
-def test_sed_fit_routes_ctor_kwargs(model, mock_data, ctor_spy):
-    """Same routing on the sed.fit sugar (fit_model path)."""
+def test_forward_model_fit_routes_ctor_kwargs(model, mock_data, ctor_spy):
+    """Same routing on ForwardModel.fit."""
     flux, err = mock_data
 
-    model.fit(flux, err, method="map", n_steps=3, calibration_marginalize=True)
+    fwd = ForwardModel.build(sed=model)
+    fwd.fit(flux, err, method="map", n_steps=3, calibration_marginalize=True)
 
     assert ctor_spy, "Fitter was never constructed"
     assert ctor_spy[-1].get("calibration_marginalize") is True
 
 
-def test_sed_fit_params_reaches_params_override(model, mock_data):
-    """The WavePrecomp docstring's taught call: model.fit(..., params={...}).
+def test_forward_model_fit_params_reaches_params_override(model, mock_data):
+    """The WavePrecomp docstring's taught call: ForwardModel.fit(..., params={...}).
 
     #1329's plumbing covered forward.fit only; the sed surface raised
     ``TypeError: run_map() got an unexpected keyword argument 'params'``.
     """
     flux, err = mock_data
 
-    post = model.fit(flux, err, method="map", n_steps=3, params={"met_logzsol": -0.5})
+    fwd = ForwardModel.build(sed=model)
+    post = fwd.fit(flux, err, method="map", n_steps=3, params={"met_logzsol": -0.5})
 
     # ``params={...}`` routes to ``Fitter(params_override=...)`` -- a re-pin,
     # so ``met_logzsol`` is Fixed for this fit and reachable through

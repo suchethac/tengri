@@ -93,6 +93,7 @@ def _case_b_grid():
     )
 
 
+@pytest.mark.usefixtures("lift_withheld_nebular")
 @pytest.mark.parametrize("ssp_path", [_FSPS, _BPSS], ids=["prsc", "bpss"])
 def test_mappings_halpha_over_qh_is_case_b_through_the_component(ssp_path):
     """Through ``SEDModel.predict_state``, ``L(Hα)/Q_H`` lies in the repo's Case B band.

@@ -214,18 +214,19 @@ _AGE_FAMILIES = (
 
 
 def _is_age_anchored(member: str) -> bool:
-    """Whether one registry name is an age-anchored family, by name or by function.
+    """Whether one registry name is an age-anchored family, by name or by canonical name.
 
-    An alias (``db`` and ``dbp``) shares its implementation with its family, so the
-    registry function's name is checked as well as the name itself. Without this an
-    alias silently loses its ``age_universe_yr`` and fails at evaluation.
+    An alias (``db`` and ``dbp``) is the same registry entry as its family, so the entry's
+    canonical ``name`` is checked as well as the spelling used. Without this an alias
+    silently loses its ``age_universe_yr`` and fails at evaluation. The implementing
+    function's ``__name__`` is not used: a family may be registered under a wrapper.
     """
     from tengri.components.stellar.sfh.registry import SFH_REGISTRY
 
     if member in _AGE_FAMILIES:
         return True
     entry = SFH_REGISTRY.get(member)
-    return entry is not None and getattr(entry.fn, "__name__", None) in _AGE_FAMILIES
+    return entry is not None and entry.name in _AGE_FAMILIES
 
 
 def age_universe_kwargs(sfh_model, redshift) -> dict:

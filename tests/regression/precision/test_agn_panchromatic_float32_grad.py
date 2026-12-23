@@ -2,11 +2,12 @@
 """Float32 gradients through the dust-absorbed luminosity, seen by ``agn_panchromatic`` (#3432).
 
 ``log_L_absorbed`` is linear in the stellar mass, so ``d log_L_absorbed / d log10 M`` is exactly 1.
-In float32 it is 0.896 on the plain star-forming recipe too (no AGN), and the ``agn_ir_frac``
-coupling ties the torus amplitude to it, so the ``agn_panchromatic`` gradients are wrong
-(``d/d agn_ir_frac`` of ``log sum F`` is 3.02 against 9.28 in float64). The SKIRTOR block alone
-agrees with float64 to 1e-5 in value. The cause is the unrepresentable Jacobian of the absorbed
-luminosity (~49 dex erg/s) of #1388, so both cases are strict xfails that go red when it is fixed.
+In float32 it was 0.896 on the plain star-forming recipe, because the Jacobian of the absorbed
+luminosity (~49 dex erg/s) is unrepresentable in erg/s/Hz (#1388). Carrying the SED in the float32
+unit fixes that recipe. ``agn_panchromatic`` still runs in erg/s/Hz, because its AGN, radio and
+X-ray components do not carry the unit yet: ``agn_ir_frac`` ties the torus amplitude to the
+absorbed luminosity, and ``d/d agn_ir_frac`` of ``log sum F`` is 3.02 against 9.28 in float64. That
+case is a strict xfail that goes red when those components are converted.
 """
 
 import jax
@@ -49,11 +50,6 @@ def _log_total_flux(model, q):
     return jnp.log(jnp.sum(jnp.asarray(model.predict_photometry(q))))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=_REASON + ": 0.8956 vs 1.0000 on star_forming_photometry",
-)
 def test_log_l_absorbed_mass_gradient_is_one_in_float32():
     model = _model(recipes.star_forming_photometry)
     params = _free_params(model)

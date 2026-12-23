@@ -13,7 +13,7 @@ import jax
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, FREE, Fixed
+from tengri import DEFAULT, FREE, Fixed, ForwardModel
 from tengri.inference._backend_registry import DEFAULT_METHOD, get_backend
 from tengri.inference.fitter import Fitter, ParameterError, _many_eval_samplers, resolve_method
 from tengri.inference.posterior import Posterior
@@ -95,18 +95,18 @@ def test_bit_identity_lightest_photometry_fixture(ssp_data_wne, simple_observati
     mock = sed.mock(params, snr=5.0, key=key)
 
     # --- Default fit (no method=) ---
-    result_default = sed.fit(mock.flux_obs, mock.noise, key=key)
+    result_default = ForwardModel.build(sed=sed).fit(mock.flux_obs, mock.noise, key=key)
 
     # --- Explicit fit with method="mcmc_nuts" ---
-    result_explicit = sed.fit(
+    result_explicit = ForwardModel.build(sed=sed).fit(
         mock.flux_obs,
         mock.noise,
         method="mcmc_nuts",
         n_chains=4,
-        n_warmup=150,
+        n_warmup=500,
         n_burnin=0,
-        n_samples=300,
-        target_accept_rate=0.8,
+        n_samples=1000,
+        target_accept_rate=0.9,
         key=key,
     )
 
@@ -136,17 +136,17 @@ def test_mcmc_nuts_is_canonical_primary_and_many_evaluation():
 
 
 def test_mcmc_nuts_defaults_are_the_measured_recipe():
-    """The 20 s photometry recipe (bench/reports/2026-09-11_profile_mass_20s.md)."""
+    """Pins the shipped budget (#3871). It is a default, not a convergence guarantee."""
     defaults = get_inference_defaults("mcmc_nuts")
     assert {
         k: defaults[k]
         for k in ("n_chains", "n_warmup", "n_burnin", "n_samples", "target_accept_rate")
     } == {
         "n_chains": 4,
-        "n_warmup": 150,
+        "n_warmup": 500,
         "n_burnin": 0,
-        "n_samples": 300,
-        "target_accept_rate": 0.8,
+        "n_samples": 1000,
+        "target_accept_rate": 0.9,
     }
 
 

@@ -446,6 +446,9 @@ _ALL_SHARDS = [
     "regression-b1",
     "regression-b2",
     "regression-b3",
+    "regression-b4",
+    "regression-b5",
+    "regression-b6",
     "regression-c",
     "regression-d",
     "physics",
@@ -547,6 +550,67 @@ class TestWhichShardsRan:
 
     def test_the_cheap_and_docs_sets_are_disjoint(self):
         assert not ci_ok.CHEAP_SHARDS & ci_ok.DOCS_SHARDS
+
+
+class TestRepeatVerdict:
+    """A nightly on an already tested commit reports the earlier nightly's verdict."""
+
+    GREEN = ci_ok.PriorRun(run_id="123", conclusion="success")
+
+    @staticmethod
+    def _stood_down():
+        """The results of a repeat: every job it does not owe is skipped."""
+        return _all_green() | dict.fromkeys(
+            ("test", "gallery", "slow", "coverage", "crossval"), "skipped"
+        )
+
+    def _decide(self, results, *, prior, event="schedule", scope="repeat", shards=None):
+        return ci_ok.decide(results, event, "", scope=scope, shards=shards, prior=prior)
+
+    def test_a_green_prior_run_passes(self):
+        shards = _evidence("repeat")
+        assert self._decide(self._stood_down(), prior=self.GREEN, shards=shards) == []
+
+    @pytest.mark.parametrize(
+        ("prior", "reason"),
+        [
+            (ci_ok.PriorRun(run_id="123", conclusion="failure"), "concluded `failure`"),
+            (ci_ok.PriorRun(run_id="123", conclusion=""), "concluded `<none>`"),
+            (ci_ok.PriorRun(run_id="", conclusion="success"), "names no earlier run"),
+            (None, "names no earlier run"),
+        ],
+    )
+    def test_any_other_prior_run_is_the_only_problem(self, prior, reason):
+        problems = self._decide(self._stood_down(), prior=prior)
+        assert len(problems) == 1, problems
+        assert reason in problems[0]
+
+    @pytest.mark.parametrize("job", ["test", "slow", "coverage", "crossval"])
+    def test_a_green_prior_run_excuses_nothing_in_scope_all(self, job):
+        results = _all_green() | {job: "skipped"}
+        problems = self._decide(results, prior=self.GREEN, scope="all")
+        assert any(f"`{job}`" in p for p in problems)
+
+    @pytest.mark.parametrize("event", ["push", "workflow_dispatch", "pull_request"])
+    def test_only_a_schedule_may_repeat(self, event):
+        problems = self._decide(_all_green(), prior=self.GREEN, event=event)
+        assert any("scope `repeat`" in p for p in problems), problems
+
+    def test_a_manual_repeat_still_owes_the_skipped_jobs(self):
+        problems = self._decide(self._stood_down(), prior=self.GREEN, event="workflow_dispatch")
+        for job in ("test", "slow", "coverage", "crossval"):
+            assert any(f"`{job}`" in p for p in problems), job
+
+    @pytest.mark.parametrize("job", ["lint", "smoke"])
+    def test_a_failed_job_the_repeat_did_run_is_red(self, job):
+        problems = self._decide(self._stood_down() | {job: "failure"}, prior=self.GREEN)
+        assert len(problems) == 1, problems
+        assert f"`{job}`" in problems[0]
+
+    def test_a_shard_that_ran_is_red(self):
+        shards = _evidence("repeat", ran=["physics"])
+        problems = self._decide(self._stood_down(), prior=self.GREEN, shards=shards)
+        assert any("physics" in p for p in problems)
 
 
 class TestDraftRunsNoShards:

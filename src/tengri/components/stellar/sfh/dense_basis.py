@@ -700,3 +700,227 @@ def dense_basis_pure(
 
     result = jnp.interp(age_yr, t_lookback_yr, sfr)
     return jnp.maximum(result, 0.0)
+
+
+# ── Ordered quantile-time latents (#3871) ───────────────────────────
+# The three free timing quantiles of the dense_basis SFH are Uniform(0,1)
+# latents mapped to ordered cosmic-time fractions with a minimum gap. This
+# removes the label-switching modes of the old prior (three independent
+# Uniform(0.05, 0.95) quantiles that the function then sorted).
+#
+# TX_LO / TX_HI / TX_MIN_GAP are fractions of the age of the universe at the
+# observed redshift. A minimum gap of 0.02 of the cosmic time means bursts
+# shorter than 2% of the age of the universe at the observed redshift are not
+# modeled.
+TX_LO = 0.05
+TX_HI = 0.95
+TX_MIN_GAP = 0.02
+
+
+def _tx_z_latent_array(kw: dict, caller: str) -> jnp.ndarray:
+    """Pop and validate tx_z_* unit-latent keywords from ``kw``.
+
+    Returns the latents as a 1-D ``jnp`` array in key order. Old ``tx_frac_*``
+    names raise (no alias); a missing ``tx_z_{i}`` raises naming that key.
+    """
+    tx_frac_keys = sorted(k for k in kw if k.startswith("tx_frac_"))
+    if tx_frac_keys:
+        raise ValueError(
+            f"{caller} does not accept the old tx_frac_* names; "
+            f"got {tx_frac_keys}. Pass unit latents tx_z_0, tx_z_1, ... "
+            "(ordered via ordered_tx_from_latents); no alias."
+        )
+
+    def _index(key: str) -> int:
+        return int(key.rsplit("_", 1)[-1])
+
+    tx_z_keys = sorted((k for k in kw if k.startswith("tx_z_")), key=_index)
+    n_param = len(tx_z_keys)
+    if n_param == 0:
+        raise ValueError(f"{caller} requires at least one tx_z_* parameter")
+    expected = [f"tx_z_{i}" for i in range(n_param)]
+    if tx_z_keys != expected:
+        missing = [k for k in expected if k not in kw]
+        raise ValueError(
+            f"Missing required parameter '{missing[0]}'. Got keys: {sorted(kw)}. "
+            f"Expected {expected}."
+        )
+    return jnp.array([kw.pop(k) for k in tx_z_keys])
+
+
+def ordered_tx_from_latents(z: jnp.ndarray) -> jnp.ndarray:
+    """Map unit latents ``z[..., n]`` in (0, 1) to ordered cosmic-time fractions.
+
+    Stick-breaking of the order statistics of ``n`` iid Uniform(0,1) draws:
+    for ``k = 0..n-1`` with ``m = n - k``::
+
+        step_k = 1 - (1 - z_k)**(1/m) = -expm1(log1p(-z_k) / m)
+        s_k = s_{k-1} + (1 - s_{k-1}) * step_k,  s_{-1} = 0
+
+    and ``tx = TX_LO + span * s + TX_MIN_GAP * arange(n)`` with
+    ``span = TX_HI - TX_LO - (n - 1) * TX_MIN_GAP``, so ``tx`` is strictly
+    increasing, ``tx[0] >= TX_LO``, ``tx[-1] <= TX_HI`` and
+    ``tx[k+1] - tx[k] >= TX_MIN_GAP``.
+
+    Parameters
+    ----------
+    z : array_like, shape (..., n)
+        Unit latents, each in [0, 1] [dimensionless].
+
+    Returns
+    -------
+    ndarray, shape (..., n)
+        Ordered cosmic-time fractions [dimensionless].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, one ``jnp`` code path with no dtype branches --
+    identical code in float32 and float64. The Python loop over ``k`` has a
+    fixed trip count (n = 3 for dense_basis) and is traceable.
+
+    The induced law on ordered times is the order-statistics law of n iid
+    uniforms (density n! / span**n on the ordered simplex): the same
+    distribution as the old prior of n independent Uniform(TX_LO, TX_HI)
+    quantiles sorted a posteriori, except for the minimum gap, so the sampler
+    no longer sees the label-switching modes (#3871).
+    """
+    z = jnp.asarray(z)
+    n = z.shape[-1]
+    span = TX_HI - TX_LO - (n - 1) * TX_MIN_GAP
+    s = jnp.zeros(z.shape[:-1], dtype=z.dtype)
+    parts = []
+    for k in range(n):
+        m = n - k
+        step = -jnp.expm1(jnp.log1p(-z[..., k]) / m)
+        s = s + (1.0 - s) * step
+        parts.append(s[..., None])
+    s_all = jnp.concatenate(parts, axis=-1)
+    return TX_LO + span * s_all + TX_MIN_GAP * jnp.arange(n, dtype=z.dtype)
+
+
+def latents_from_ordered_tx(tx: jnp.ndarray) -> jnp.ndarray:
+    """Inverse of :func:`ordered_tx_from_latents`, for tests and starting values.
+
+    Given ordered cosmic-time fractions ``tx``, recover the unit latents::
+
+        s_k = (tx_k - TX_LO - TX_MIN_GAP * k) / span
+        z_k = 1 - ((1 - s_k) / (1 - s_{k-1}))**m,  s_{-1} = 0, m = n - k
+
+    (for the last ``k``, ``m = 1`` so ``z_k = (s_k - s_{k-1}) / (1 - s_{k-1})``).
+
+    Parameters
+    ----------
+    tx : array_like, shape (..., n)
+        Ordered cosmic-time fractions. Must satisfy ``tx[0] >= TX_LO``,
+        ``tx[-1] <= TX_HI`` and ``tx[k+1] - tx[k] >= TX_MIN_GAP``; outside
+        that domain the result is not a valid latent in [0, 1].
+
+    Returns
+    -------
+    ndarray, shape (..., n)
+        Unit latents in [0, 1] [dimensionless].
+
+    Notes
+    -----
+    One ``jnp`` code path, no dtype branches; identical code in float32 and
+    float64. Documented here because it needs ``tx`` ordered with the minimum
+    gap -- callers must enforce that (the forward map always does).
+    """
+    tx = jnp.asarray(tx)
+    n = tx.shape[-1]
+    span = TX_HI - TX_LO - (n - 1) * TX_MIN_GAP
+    ar = jnp.arange(n, dtype=tx.dtype)
+    s = (tx - TX_LO - TX_MIN_GAP * ar) / span
+    s_prev = jnp.zeros(tx.shape[:-1], dtype=tx.dtype)
+    parts = []
+    for k in range(n):
+        m = n - k
+        z_k = 1.0 - ((1.0 - s[..., k]) / (1.0 - s_prev)) ** m
+        parts.append(z_k[..., None])
+        s_prev = s[..., k]
+    return jnp.concatenate(parts, axis=-1)
+
+
+def dense_basis_latent(
+    age_yr: jnp.ndarray,
+    log_total_mass: float = 10.0,
+    log_sfr_inst: float = 0.0,
+    *,
+    age_universe_yr: float,
+    **kw: float,
+) -> jnp.ndarray:
+    """dense_basis with ordered latent timing quantiles in place of tx_frac_*.
+
+    Same signature as :func:`dense_basis`; the timing keywords are
+    ``tx_z_0``, ``tx_z_1``, ... (unit latents in [0, 1]) instead of
+    ``tx_frac_0``, ... . They are mapped inside the model by
+    :func:`ordered_tx_from_latents` to ordered cosmic-time fractions, so the
+    sampler never sees the unsorted, label-switching parameterization.
+
+    Parameters
+    ----------
+    age_yr : array_like, shape (n_age,)
+        Lookback time grid [yr].
+    log_total_mass : float, optional
+        log10(total stellar mass formed / Msun). Default: 10.0.
+    log_sfr_inst : float, optional
+        log10(instantaneous SFR at observation / Msun/yr). Default: 0.0.
+    age_universe_yr : float
+        Age of the universe at the source redshift [yr].
+    tx_z_0, tx_z_1, ... : float
+        Unit latents, each in [0, 1] [dimensionless].
+
+    Returns
+    -------
+    ndarray, shape (n_age,)
+        SFR at each lookback time [Msun/yr], non-negative.
+
+    Notes
+    -----
+    **JIT-compatible**: yes; the wrapper itself is evaluated with concrete
+    parameters at build time.
+
+    The minimum gap of 0.02 of the cosmic time means bursts shorter than 2%
+    of the age of the universe at the observed redshift are not modeled. The
+    old prior -- three independent Uniform(0.05, 0.95) quantiles that the
+    function then sorted -- is the same distribution of ordered times except
+    for this gap (order statistics, density 6 / span**3), so the sampler no
+    longer sees the label-switching modes (#3871).
+    """
+    z = _tx_z_latent_array(kw, "dense_basis_latent")
+    tx = ordered_tx_from_latents(z)
+    tx_kwargs = {f"tx_frac_{i}": tx[i] for i in range(tx.shape[-1])}
+    return dense_basis(
+        age_yr,
+        log_total_mass=log_total_mass,
+        log_sfr_inst=log_sfr_inst,
+        age_universe_yr=age_universe_yr,
+        **tx_kwargs,
+        **kw,
+    )
+
+
+def dense_basis_pure_latent(
+    age_yr: jnp.ndarray,
+    log_total_mass: float = 10.0,
+    *,
+    age_universe_yr: float,
+    **kw: float,
+) -> jnp.ndarray:
+    """dense_basis_pure with ordered latent timing quantiles in place of tx_frac_*.
+
+    Same signature as :func:`dense_basis_pure`; the timing keywords are
+    ``tx_z_0``, ``tx_z_1``, ... (unit latents in [0, 1]) instead of
+    ``tx_frac_0``, ... . See :func:`dense_basis_latent` for the prior and the
+    2% minimum-gap semantics (#3871).
+    """
+    z = _tx_z_latent_array(kw, "dense_basis_pure_latent")
+    tx = ordered_tx_from_latents(z)
+    tx_kwargs = {f"tx_frac_{i}": tx[i] for i in range(tx.shape[-1])}
+    return dense_basis_pure(
+        age_yr,
+        log_total_mass=log_total_mass,
+        age_universe_yr=age_universe_yr,
+        **tx_kwargs,
+        **kw,
+    )
