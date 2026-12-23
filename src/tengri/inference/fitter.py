@@ -2005,10 +2005,7 @@ def _neutralize_absent(data, noise, presence):
         and 1.0. Present entries are untouched — the guard has already refused
         any non-finite value among them.
     """
-    p = jnp.asarray(presence)
-    if p.shape != data.shape:
-        return data, noise
-    absent = p == 0.0
+    absent = jnp.asarray(presence) == 0.0
     data = jnp.where(absent, 0.0, data)
     noise = jnp.where(absent, 1.0, noise)
     return data, noise
