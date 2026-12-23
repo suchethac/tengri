@@ -208,6 +208,30 @@ class TestBalmerDecrement:
         with pytest.raises(ValueError, match="Halpha"):
             p.balmer_decrement()
 
+    @pytest.mark.parametrize("flux", [0.0, -1.0])
+    @pytest.mark.parametrize("dark", [(0,), (1,), (0, 1)], ids=["ha", "hb", "both"])
+    def test_map_non_detection_is_nan(self, map_eline_posterior, dark, flux):
+        """An undetected line leaves the ratio and A(V) undefined, not a clamped number (#1404)."""
+        map_eline_posterior.eline_fluxes = _BPT_FLUX_1D.at[jnp.array(dark)].set(flux)
+        assert np.isnan(map_eline_posterior.balmer_decrement()).all()
+        assert np.isnan(map_eline_posterior.balmer_av()).all()
+
+    def test_percentiles_use_the_defined_draws_and_say_so(self, sampling_eline_posterior):
+        """Draws with a non-positive line are left out, and the warning counts them (#1404)."""
+        fluxes = sampling_eline_posterior.eline_fluxes
+        undefined = fluxes.at[:20, 1].set(-1.0).at[20:30, 0].set(0.0)
+        sampling_eline_posterior.eline_fluxes = undefined
+        with pytest.warns(UserWarning, match="undefined in 30 of 100 draws"):
+            med, lo, hi = sampling_eline_posterior.balmer_decrement()
+        kept = np.asarray(fluxes[30:, 0] / fluxes[30:, 1])
+        np.testing.assert_allclose([lo, med, hi], np.percentile(kept, [16, 50, 84]), rtol=1e-10)
+
+    def test_no_defined_draw_is_nan(self, sampling_eline_posterior):
+        """With no detected draw there is no percentile to report (#1404)."""
+        sampling_eline_posterior.eline_fluxes = -sampling_eline_posterior.eline_fluxes
+        with pytest.warns(UserWarning, match="undefined in 100 of 100 draws"):
+            assert np.isnan(sampling_eline_posterior.balmer_decrement()).all()
+
 
 # ── TestEquivalentWidths ──────────────────────────────────────────────────────
 

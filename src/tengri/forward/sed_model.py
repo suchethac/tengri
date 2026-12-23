@@ -930,10 +930,11 @@ class FeaturePrecomp:
     *not* allowed for spectral indices, where a break is a flux **ratio** and a
     smooth additive offset does not cancel.
 
-    **Accuracy.** Reproduces measured line fluxes to 4.8e-5–1.0e-3 relative
-    (max over five prior draws on the wNE grid, #2376); against typical 5 %
-    line errors that is ≲0.002 σ. The photometry half's fidelity is measured
-    separately (see :class:`WavePrecomp`).
+    **Accuracy.** On a baked-in grid the window LUT applies the dust screen
+    across each window as the exact path does, so its line fluxes agree with the
+    exact ones to better than 1e-9 relative (five prior draws on the wNE grid,
+    #2376). The photometry half's fidelity is measured separately (see
+    :class:`WavePrecomp`).
 
     **DIG mixing.** Served from this same table by two lookups --
     HII at ``neb_logU``, DIG at ``neb_logU + neb_dig_delta_logU`` -- mixed by
@@ -11450,7 +11451,8 @@ class SEDModel(_ModelRuntime):
                 "model with ``filters=`` or pass an Observation that "
                 "carries a Photometry instance."
             )
-        state = self.predict_state(params)
+        # Differentiated by the component fit path: keep the float32 SED unit (#1388).
+        state = self._predict_state_scaled(params)
         # Refuse any Fixed key in params (#2296)
         full = merge_fixed_params(self.spec, params, self._runtime_keys)
         return self.observation.predict(state, full, resample_z_ref=self._resample_z_ref())[
@@ -11516,7 +11518,8 @@ class SEDModel(_ModelRuntime):
                 "Observation(spectroscopy=Spectroscopy(wave_obs=...)))."
             )
 
-        state = self.predict_state(params)
+        # Differentiated by the component fit path: keep the float32 SED unit (#1388).
+        state = self._predict_state_scaled(params)
         # Refuse any Fixed key in params (#2296)
         full = merge_fixed_params(self.spec, params, self._runtime_keys)
         return self.observation.predict(
@@ -11798,32 +11801,41 @@ class SEDModel(_ModelRuntime):
         ztable_data=None,
         *,
         observables_only=False,
-        physical_sed=False,
     ):
         """Forward pass via the SEDComponent orchestrator, in physical units.
 
-        The state of :meth:`_predict_state_scaled` with the float32 SED unit undone (#1388):
-        every SED array and every derived key that carries the unit is back in the physical
-        erg/s/Hz (erg/s) that ``DerivedKey`` declares, and ``sed_unit_log10`` is 0.0, whatever the
-        precision. Parameters and the returned state are those documented on
-        :meth:`_predict_state_scaled`. Callers that differentiate the state (the fit objectives and
-        the projected-observables kernel) call that method instead and keep the unit.
+        Every SED array and derived key is in the physical erg/s/Hz (erg/s) that ``DerivedKey``
+        declares, and ``sed_unit_log10`` is 0.0, whatever the precision: the chain runs without
+        the float32 SED unit (#1388). Undoing the unit afterwards would give the same values but
+        not the same gradient. The reverse pass would start from ``2**100``, and times a stellar
+        mass that overflows float32. Parameters and the returned state are those documented on
+        :meth:`_predict_state_scaled`, which the fit objectives and the projected-observables
+        kernel call instead, because their cotangents need the unit.
 
         **Not a public prediction surface**; see :meth:`predict`. Returns the published
         :class:`~tengri.protocols.ForwardState`.
-        """
-        from tengri.forward._physical_state import publish_physical_state
 
-        return publish_physical_state(
-            self._predict_state_scaled(
-                params,
-                fixed_values,
-                ssp_data,
-                template_data,
-                ztable_data,
-                observables_only=observables_only,
-                physical_sed=physical_sed,
-            )
+        **If you reached for this to get per-component SEDs, use**
+        :attr:`pred.sed.components
+        <tengri.forward.prediction.SEDProperties.components>` **instead**::
+
+            comp = model.predict(params).sed.components
+            comp["sed_intrinsic"]  # stellar, pre-dust  [erg/s/Hz]
+            comp["sed_dust_ir"]  # and sed_nebular, sed_agn, sed_total, ...
+
+        That is the supported decomposition. It reuses the prediction's cached
+        forward state (no second forward pass) and returns a plain dict of named
+        arrays. The ``derived`` dict of the :class:`~tengri.protocols.ForwardState`
+        returned here is internal.
+        """
+        return self._predict_state_scaled(
+            params,
+            fixed_values,
+            ssp_data,
+            template_data,
+            ztable_data,
+            observables_only=observables_only,
+            physical_sed=True,
         )
 
     def _predict_state_scaled(
@@ -11857,19 +11869,6 @@ class SEDModel(_ModelRuntime):
         from this model's configuration surface to the orchestrator; its
         return type and the keys on it carry no stability guarantee and may
         change without notice.
-
-        **If you reached for this to get per-component SEDs, use**
-        :attr:`pred.sed.components
-        <tengri.forward.prediction.SEDProperties.components>` **instead**::
-
-            comp = model.predict(params).sed.components
-            comp["sed_intrinsic"]  # stellar, pre-dust  [erg/s/Hz]
-            comp["sed_dust_ir"]  # and sed_nebular, sed_agn, sed_total, ...
-
-        That is the supported decomposition. It reuses the prediction's cached
-        forward state (no second forward pass) and returns a plain dict of named
-        arrays. The ``derived`` dict of the :class:`~tengri.protocols.ForwardState`
-        returned here is internal.
 
         Parameters
         ----------

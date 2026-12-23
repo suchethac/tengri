@@ -4676,14 +4676,17 @@ class Fitter:
 
             - ``"auto"``: NUTS (D≤20) or geoVI (D>20) based on dimensionality
 
-        init_from : Posterior, optional
-            Previous inference result to use as warm-start initialization.
-            The posterior mean is extracted and converted to unbounded space.
-            Useful for refining results across different methods. Default ``None``.
+        init_from : Posterior or dict, optional
+            Starting point: a previous result (its ``params`` are used) or a dict
+            of parameter values. Every method checks it the same way: an unknown
+            name, no free parameter at all, or a free value that is not finite or
+            lies outside its prior raises ``ParameterError``. Free parameters left
+            out start at the prior center, with a warning. Default ``None``.
 
         key : PRNGKey, optional
             JAX random key. Default ``PRNGKey(42)`` for reproducibility.
-            Ignored for deterministic methods (``"map"``, ``"laplace"``).
+            Point estimates use it too: ``"map"`` draws its random starting
+            points from it, including every restart when ``n_restarts > 1``.
 
         allow_unvalidated : bool, optional
             Run a backend registered at ``tier="broken"``, one that reports

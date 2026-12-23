@@ -75,6 +75,9 @@ The full catalog of pre-formatted grids (BC03, BPASS, FSPS,
 ProGeny) lives at the
 [public mirror](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/).
 Use `tengri.list_known_ssps()` to list the hosted SSP grids.
+The binary-population (BPASS) grid is ``bpss_stars_c3k_a_chabrier``: BPASS
+binary isochrones with C3K atmospheres and a Chabrier IMF, 13 metallicities
+from Z = 1e-5 to 0.04.
 
 ## Verify your install
 
@@ -99,7 +102,21 @@ tengri.doctor()        # install + JAX backend + SSP files
 import tengri; tengri.clear_cache()
 ```
 
-A sibling cache at `~/.cache/tengri_precomp` persists the photometry redshift table that free-redshift models precompute at build time, so the first `SEDModel.build` of a given SSP plus filter set pays the cost once, and subsequent builds (in any session) take seconds.
+A sibling cache at `~/.cache/tengri_precomp` persists the photometry redshift table that models with a free or per-galaxy redshift precompute at build time. The cost is paid once per SSP, filter set and redshift range; later builds with the same three, in any session, take seconds. When you fit a catalog in chunks, each chunk covers a different range and builds its own table unless you declare the range of the whole catalog, so that all chunks share one:
+
+```python
+import tengri
+from tengri import Fixed, Observation, Photometry, SEDModel, WavePrecomp, load_ssp_data
+
+model = SEDModel.build(
+    ssp_data=load_ssp_data(tengri.download_ssp()),
+    observation=Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"])),
+    redshift=Fixed(0.1),
+    approx=WavePrecomp(catalog_z_range=(0.05, 1.5)),
+)
+```
+
+With a declared range the table has one node per 0.0018 in ln(1+z), up to 250 nodes, so a range wider than about 0.45 in ln(1+z) is sampled more coarsely; set `n_z` in `WavePrecomp` to choose the number yourself.
 
 Override the location or disable via env:
 
@@ -108,4 +125,5 @@ export TENGRI_JAX_CACHE_DIR=/scratch/$USER/jax_cache
 export TENGRI_DISABLE_JAX_CACHE=1
 export TENGRI_PRECOMP_CACHE_DIR=/scratch/$USER/tengri_precomp
 export TENGRI_DISABLE_PRECOMP_CACHE=1
+export TENGRI_PRECOMP_CACHE_MAX_GB=8  # Default is 8 GiB; 0 is unbounded
 ```
