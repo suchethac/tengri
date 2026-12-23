@@ -117,10 +117,21 @@ def register_group_transform(transform):
     Raises
     ------
     ValueError
-        If the name is taken.
+        If the transform name, or any latent or physical name, is already registered.
     """
     if transform.name in _REGISTRY:
         raise ValueError(f"group transform '{transform.name}' is already registered")
+    taken = {
+        name: other.name
+        for other in _REGISTRY.values()
+        for name in (*other.latent_names, *other.physical_names)
+    }
+    clash = sorted(n for n in (*transform.latent_names, *transform.physical_names) if n in taken)
+    if clash:
+        raise ValueError(
+            f"group transform '{transform.name}' reuses parameter names already owned by another "
+            f"transform: {[(n, taken[n]) for n in clash]}"
+        )
     _REGISTRY[transform.name] = transform
     return transform
 

@@ -147,7 +147,7 @@ def test_inverse_map_is_finite_on_the_closed_prior_box_and_round_trips(x64):
 
 @pytest.fixture(scope="module")
 def fitter_free_z(ssp_data_fsps):
-    """A latent-mode model with a free redshift, so a physical-only start still names a free axis."""
+    """A latent-mode model with a free redshift, so a physical-only start has a free axis."""
     sed = SEDModel.build(
         ssp_data=ssp_data_fsps,
         observation=Observation(
@@ -175,7 +175,9 @@ def fitter_free_z(ssp_data_fsps):
 
 
 @pytest.mark.parametrize("given,missing", [(_TAU, _FRAC), (_FRAC, _TAU)])
-def test_one_physical_name_alone_is_refused_by_name(fitter_free_z, given, missing):
+def test_one_physical_name_beside_another_free_parameter_is_refused_by_name(
+    fitter_free_z, given, missing
+):
     """The pair is one draw: one physical name would be dropped silently, so it is refused."""
     start = {"redshift": 0.1, given: 1.0 if given == _TAU else 0.5}
     with pytest.raises(ParameterError, match=missing):
@@ -188,3 +190,10 @@ def test_one_physical_name_beside_the_latents_is_refused_by_name(fitter_free_z, 
     start = {"redshift": 0.1, _U_W: 0.3, _U_AGE: 0.7, given: 1.0 if given == _TAU else 0.5}
     with pytest.raises(ParameterError, match=missing):
         fitter_free_z.run("map", key=KEY, init_from=start)
+
+
+@pytest.mark.parametrize("given,missing", [(_TAU, _FRAC), (_FRAC, _TAU)])
+def test_one_physical_name_alone_is_refused_by_name(fitter, given, missing):
+    """Alone, it names the missing partner, not the generic 'names no free parameter'."""
+    with pytest.raises(ParameterError, match=missing):
+        fitter.run("map", key=KEY, init_from={given: 1.0 if given == _TAU else 0.5})

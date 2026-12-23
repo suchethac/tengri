@@ -256,3 +256,30 @@ def test_latents_from_physical_refuses_a_value_outside_the_prior(which):
     start[transform.physical_names[which]] = 1e3
     with pytest.raises(ParameterError, match="prior allows"):
         latents_from_physical(start, spec=None)
+
+
+def test_register_refuses_a_name_another_transform_owns(monkeypatch):
+    """Two transforms may not share a latent or a physical name, whatever their family."""
+    from tengri.parameters import group_transforms as gt
+
+    monkeypatch.setattr(gt, "_REGISTRY", {})
+    gt.register_group_transform(TOY)
+
+    def clone(**changes):
+        fields = {
+            "name": "other",
+            "family": "other",
+            "latent_names": ("o_u1", "o_u2"),
+            "physical_names": ("o_x", "o_y"),
+            "forward": TOY.forward,
+            "inverse": TOY.inverse,
+        }
+        return GroupTransform(**{**fields, **changes})
+
+    gt.register_group_transform(clone())  # disjoint names register
+    with pytest.raises(ValueError, match="already registered"):
+        gt.register_group_transform(clone())
+    with pytest.raises(ValueError, match="toy_u1"):
+        gt.register_group_transform(clone(name="b", latent_names=("toy_u1", "b_u2")))
+    with pytest.raises(ValueError, match="toy_y"):
+        gt.register_group_transform(clone(name="c", physical_names=("c_x", "toy_y")))
