@@ -108,6 +108,16 @@ def without_correction(monkeypatch):
         ),
         pytest.param(
             {
+                "dust_attenuation": {
+                    "type": "single_component",
+                    "law": "calzetti",
+                    "all_params": Fixed(DEFAULT),
+                }
+            },
+            id="single-screen",
+        ),
+        pytest.param(
+            {
                 "agn": {
                     "type": "composable",
                     "disc": {"type": "multicolor"},
