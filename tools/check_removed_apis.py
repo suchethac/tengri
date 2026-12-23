@@ -75,7 +75,9 @@ DOC_ROOT = "docs"
 #: Repo-relative directories under ``docs/`` that are excluded from the fence scan.
 #: ``archive``/``internal`` are excluded by EXCLUDE_PARTS; ``history`` is a frozen
 #: snapshot of the docs as they were, so its fences name what was true then.
-DOC_EXCLUDE_PREFIXES = ("docs/dev/history/",)
+#: ``docs/dev/20260404-refactor.md`` is a dated design note whose sketches predate the removals;
+#: rewriting it would falsify what it records.
+DOC_EXCLUDE_PREFIXES = ("docs/dev/history/", "docs/dev/20260404-refactor.md")
 PY_FENCE = re.compile(r"^```(?:python|py)[ \t]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
 
 # Exact-match on path parts, so a renamed directory stops being excluded
@@ -98,6 +100,7 @@ EXCLUDE_FILES = frozenset(
         "tests/contract/test_build_routes_unknown_kwargs_to_grammar.py",
         "tests/regression/bug/test_catalog_met_table_advice.py",
         "tests/components/sfh/test_dense_basis_ordered_latents.py",
+        "tests/contract/test_facade.py",
     }
 )
 
@@ -246,11 +249,51 @@ _REMOVED_TENGRI_NAMES = {
         "`tengri.HierarchicalFitter` was removed -- use `tengri.PopulationFitter`"
     ),
     "SpectroscopyConfig": "`tengri.SpectroscopyConfig` was removed -- use `tengri.Spectroscopy`",
+    "Galaxy": (
+        "`tengri.Galaxy` was removed (#3547 D2) -- build `ForwardModel.build(sed=..., "
+        "observation=...)` and call `.fit(...)`; `result.summary()` / `result.plot()`"
+    ),
     "effective_metallicity": (
         "`tengri.effective_metallicity` was removed in #3411 -- met_logzsol is the total "
         "metallicity on every grid; alpha enhancement needs a 4-D `_afe` grid"
     ),
 }
+
+_GALAXY_CONSTRUCTORS = frozenset({"from_arrays", "from_observation", "load_result"})
+
+_SED_FIT_REASON = (
+    "`SEDModel.fit` was removed (#3547 D2) -- use `ForwardModel.build(sed=model, "
+    "observation=obs).fit(data, noise, method=...)`"
+)
+
+
+def _is_sed_ctor(node: ast.AST) -> bool:
+    """``SEDModel.build(...)``, ``SEDModel(...)`` or ``tengri.SEDModel...(...)``."""
+    if not isinstance(node, ast.Call):
+        return False
+    fn = node.func
+    if isinstance(fn, ast.Attribute) and fn.attr == "build":
+        fn = fn.value
+    return (isinstance(fn, ast.Name) and fn.id == "SEDModel") or (
+        isinstance(fn, ast.Attribute) and fn.attr == "SEDModel"
+    )
+
+
+def _is_galaxy_ref(node: ast.AST) -> bool:
+    """``Galaxy`` or ``tengri.Galaxy`` as a bare reference."""
+    return (isinstance(node, ast.Name) and node.id == "Galaxy") or (
+        isinstance(node, ast.Attribute) and node.attr == "Galaxy"
+    )
+
+
+def _sed_model_names(tree: ast.AST) -> frozenset[str]:
+    """Names assigned from ``SEDModel.build(...)`` or ``SEDModel(...)`` in this file."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and _is_sed_ctor(node.value):
+            names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+    return frozenset(names)
+
 
 _PRECOMPUTE_METHOD_REASON = (
     "`SEDModel.precompute_spectroscopy` was removed -- the spectrum table is "
@@ -312,6 +355,7 @@ def _sps_precompute_names(tree: ast.AST) -> frozenset[str]:
 def _scan_removed_names(tree: ast.AST):
     """Yield (lineno, reason) for the names removed in #3358."""
     module_names = _sps_precompute_names(tree)
+    sed_models = _sed_model_names(tree)
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module == "tengri" and node.level == 0:
             for alias in node.names:
@@ -319,6 +363,23 @@ def _scan_removed_names(tree: ast.AST):
                     yield node.lineno, _REMOVED_TENGRI_NAMES[alias.name]
         if isinstance(node, ast.Call):
             fn = node.func
+            if _is_galaxy_ref(fn):
+                yield node.lineno, _REMOVED_TENGRI_NAMES["Galaxy"]
+            if (
+                isinstance(fn, ast.Attribute)
+                and fn.attr in _GALAXY_CONSTRUCTORS
+                and _is_galaxy_ref(fn.value)
+            ):
+                yield node.lineno, _REMOVED_TENGRI_NAMES["Galaxy"]
+            if (
+                isinstance(fn, ast.Attribute)
+                and fn.attr == "fit"
+                and (
+                    (isinstance(fn.value, ast.Name) and fn.value.id in sed_models)
+                    or _is_sed_ctor(fn.value)
+                )
+            ):
+                yield node.lineno, _SED_FIT_REASON
             if (
                 isinstance(fn, ast.Attribute)
                 and fn.attr == "precompute_spectroscopy"
@@ -418,6 +479,83 @@ def iter_files(roots):
             yield path
 
 
+# ---------------------------------------------------------------------------
+# Advice in prose (#3547 D2). The AST scan cannot see a string, a docstring or a markdown
+# paragraph, and those are where users read "call model.fit(...)". This pass reads the text of
+# src/, the live docs and the live notebooks and flags SEDModel-fit advice.
+# ---------------------------------------------------------------------------
+
+#: A receiver that is an SEDModel by name, or an SEDModel built inline, calling ``.fit(``.
+ADVICE = re.compile(
+    r"(?<![\w.])(?:model|sed|sed_model)\.fit\("
+    r"|SEDModel(?:\.build)?\([^()]*(?:\([^()]*\)[^()]*)*\)\.fit\("
+    r"|\bGalaxy\.(?:from_arrays|from_observation|load_result)\b"
+    r"|autoclass:: tengri\.Galaxy"
+)
+#: A line that explains the removal or the history is not advice.
+ADVICE_SKIP = re.compile(r"removed|no longer|historical|was sugar|used to|formerly", re.IGNORECASE)
+ADVICE_ROOTS = ("src", "docs", "notebooks", "README.md")
+ADVICE_EXCLUDE_PARTS = ("archive", "internal", "history", "_build", "auto_examples")
+ADVICE_EXCLUDE_FILES = ("docs/dev/20260404-refactor.md",)
+ADVICE_SUFFIXES = (".py", ".md", ".rst", ".ipynb")
+
+
+def advice_lines(text: str):
+    """Yield ``(lineno, line)`` for each line of ``text`` that advises a removed spelling.
+
+    A receiver assigned from ``ForwardModel`` or a ``Catalog`` anywhere in the same text is a
+    legitimate ``.fit`` receiver (``model = ForwardModel.build(...)`` then ``model.fit(...)``).
+    """
+    forward_names = set(
+        re.findall(r"\b(\w+)\s*=\s*(?:tengri\.)?(?:ForwardModel|Catalog|CatalogFitter)\b", text)
+    )
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        if ADVICE_SKIP.search(line):
+            continue
+        for match in ADVICE.finditer(line):
+            token = match.group(0)
+            receiver = re.match(r"(?:model|sed|sed_model)(?=\.fit)", token)
+            if receiver and receiver.group(0) in forward_names:
+                continue
+            yield lineno, line.strip()
+            break
+
+
+def iter_advice_files(root: Path = REPO_ROOT):
+    for top in ADVICE_ROOTS:
+        base = root / top
+        if not base.exists():
+            continue
+        for path in [base] if base.is_file() else sorted(base.rglob("*")):
+            if not path.is_file() or path.suffix not in ADVICE_SUFFIXES:
+                continue
+            rel = path.relative_to(root).as_posix()
+            if (
+                any(part in ADVICE_EXCLUDE_PARTS for part in path.parts)
+                or rel in EXCLUDE_FILES
+                or rel in ADVICE_EXCLUDE_FILES
+            ):
+                continue
+            yield path
+
+
+def scan_advice(root: Path = REPO_ROOT):
+    """Yield ``(path, lineno, line)`` for prose that advises SEDModel.fit or the Galaxy facade."""
+    for path in iter_advice_files(root):
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        if path.suffix == ".ipynb":
+            try:
+                cells = json.loads(text).get("cells", [])
+            except json.JSONDecodeError:
+                continue
+            text = "\n".join(
+                "".join(c["source"]) if isinstance(c.get("source"), list) else c.get("source", "")
+                for c in cells
+            )
+        for lineno, line in advice_lines(text):
+            yield path, lineno, line
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -434,8 +572,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         for where, reason in scan_file(path):
             violations.append((path.relative_to(REPO_ROOT), where, reason))
 
+    advice = [] if args.roots else list(scan_advice())
+    if advice:
+        print(f"FAIL: {len(advice)} line(s) advise a removed API (SEDModel.fit or Galaxy)\n")
+        for path, lineno, line in advice:
+            print(f"  {path.relative_to(REPO_ROOT)}:{lineno}  {line[:100]}")
+        print("\nFix: say `ForwardModel.build(sed=model).fit(...)` (or `forward.fit(...)`).")
+        if not violations:
+            return 1
+        print()
+
     if not violations:
-        print("OK: no removed API spellings in executable source")
+        print("OK: no removed API spellings in executable source or advice text")
         return 0
 
     print(f"FAIL: {len(violations)} removed API call site(s)\n")

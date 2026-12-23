@@ -217,11 +217,13 @@ def interp_z_table(
 ) -> jnp.ndarray:
     """Read a tabulated response at the evaluation redshift ``z``.
 
-    With ``extrapolate=True`` the continuation past the table is linear in the
-    response, so a response that falls steeply across the edge cell can go
-    negative there. The nebular band path uses a positive exponential
-    continuation instead (``blend_z_nonneg``, #3042); aligning this reader is
-    tracked in #3078.
+    With ``extrapolate=True`` the continuation past the table is **linear in the
+    response (flux)**: the edge cell's line continues for half an end spacing,
+    then holds flat.  The value half a cell past the end is
+    ``1.5 * v_end - 0.5 * v_next``, so it is negative exactly when the end node
+    is below a third of its neighbor.  This is the rule used by dust-IR band
+    responses, radio term responses, and X-ray term responses; the nebular
+    continuum bands use ``blend_z_nonneg`` instead.
 
     Parameters
     ----------

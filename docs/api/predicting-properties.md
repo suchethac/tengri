@@ -160,7 +160,8 @@ print_stellar_mass(population)      # (n_galaxies,) array
 For posteriors, use the `.ci()` method to compute credible intervals:
 
 ```python
-result = model.fit(data, noise)
+forward = ForwardModel.build(sed=model, observation=obs)
+result = forward.fit(data, noise)
 posterior = result.posterior
 
 # Credible interval on a property

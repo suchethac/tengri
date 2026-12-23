@@ -6,7 +6,7 @@ provides summary statistics, derived quantities, and can convert to ArviZ
 format or back to a Parameters for mock generation.
 
 Usage:
-    result = model.fit(data, noise, method="mcmc_nuts")
+    result = ForwardModel.build(sed=model).fit(data, noise, method="mcmc_nuts")
     print(result.stats())
     sfh_draws = [model.predict_sfh(result.resample(key)) for ...]
     idata = result.to_arviz()
@@ -1453,7 +1453,7 @@ class Posterior:
 
         Examples
         --------
-        >>> post = model.fit(data, noise, method="map")  # doctest: +SKIP
+        >>> post = ForwardModel.build(sed=model).fit(data, noise, method="map")  # doctest: +SKIP
         >>> print(post.information().summary())  # doctest: +SKIP
         """
         from tengri.inference.information import parameter_information
@@ -1506,6 +1506,55 @@ class Posterior:
                     }
 
         return result
+
+    def _what_was_fit(self) -> str:
+        """One line saying what was fit: free parameters, photometric bands, redshift handling.
+
+        Empty when no model is attached (a Posterior read back with ``Posterior.load``). This is
+        what ``Galaxy.explain()`` printed before the facade was removed (#3547 D2).
+        """
+        model = self._model
+        if model is None:
+            return ""
+        spec = getattr(model, "spec", None)
+        observation = getattr(model, "observation", None)
+        photometry = getattr(observation, "photometry", None)
+        n_bands = photometry.n_filters if photometry is not None else 0
+        free = tuple(getattr(spec, "free_params", ()) or ())
+        z_state = "z free" if "redshift" in free else "z fixed"
+        return f"Fit of {len(free)} free parameters to {n_bands} photometric bands, {z_state}."
+
+    def plot(self, figsize: tuple[int, int] = (14, 5)):
+        """Two-panel figure: the posterior predictive SED and the star formation history.
+
+        The one plot of a fit (it replaces ``Galaxy.plot()``, #3547 D2): :meth:`plot_sed` on
+        the left, :meth:`plot_sfh` on the right.
+
+        Parameters
+        ----------
+        figsize : tuple of int, optional
+            Figure size (width, height) in inches.
+
+        Returns
+        -------
+        matplotlib.figure.Figure
+            The figure.
+
+        Raises
+        ------
+        ImportError
+            If matplotlib is not installed.
+        """
+        try:
+            import matplotlib.pyplot as plt
+        except ImportError:
+            raise ImportError("Plotting requires matplotlib: pip install matplotlib") from None
+
+        fig, (ax_sed, ax_sfh) = plt.subplots(1, 2, figsize=figsize)
+        self.plot_sed(ax=ax_sed)
+        self.plot_sfh(ax=ax_sfh)
+        fig.tight_layout()
+        return fig
 
     def summary(self) -> None:
         """Print the per-parameter median ± 68% credible interval table.
@@ -1567,6 +1616,9 @@ class Posterior:
             f"samples: {n_samples}  "
             f"wall_time: {self.wall_time_s:.1f}s"
         )
+        what = self._what_was_fit()
+        if what:
+            lines.append(what)
         lines.append(sep)
 
         stats = self.stats()
@@ -2778,7 +2830,7 @@ class Posterior:
         -----
         Reads HDF5 file saved by ``save()``. The fitter back-reference
         is not restored (it is runtime-only), so ``refine()`` and ``validate()``
-        need a posterior from ``model.fit(...)`` or ``Fitter.run(...)``.
+        need a posterior from ``ForwardModel.fit(...)`` or ``Fitter.run(...)``.
         Provide ``model`` to enable derived quantity computation.
 
         Examples
@@ -3196,7 +3248,7 @@ class Posterior:
         For MAP results, shows the single best-fit SED.
         For sampling methods, draws n_draws random samples and computes
         percentiles of the SED over those draws.
-        Requires a forward model (attached by ``model.fit()``).
+        Requires a forward model (attached by ``ForwardModel.fit()``).
         Uses log-log axes for visibility across wavelength range.
 
         Examples
@@ -3207,7 +3259,9 @@ class Posterior:
         import matplotlib.pyplot as plt
 
         if self._model is None:
-            raise ValueError("plot_sed requires a model reference (produced by model.fit())")
+            raise ValueError(
+                "plot_sed requires a model reference (produced by ForwardModel.fit())"
+            )
 
         fig = None
         if ax is None:
@@ -3296,7 +3350,7 @@ class Posterior:
         percentile bands.
         X-axis: lookback time [Gyr].
         Y-axis: SFR [Msun/yr].
-        Requires a forward model (attached by ``model.fit()``).
+        Requires a forward model (attached by ``ForwardModel.fit()``).
 
         Examples
         --------
@@ -3306,7 +3360,9 @@ class Posterior:
         import matplotlib.pyplot as plt
 
         if self._model is None:
-            raise ValueError("plot_sfh requires a model reference (produced by model.fit())")
+            raise ValueError(
+                "plot_sfh requires a model reference (produced by ForwardModel.fit())"
+            )
 
         fig = None
         if ax is None:
@@ -3444,7 +3500,7 @@ class Posterior:
     def refine(self, method: str, **kwargs):
         """Re-run inference from this result using a different method.
 
-        Requires that this Posterior was produced by ``model.fit()`` or
+        Requires that this Posterior was produced by ``ForwardModel.fit()`` or
         ``fitter.run()``, both attach the fitter to the result.
 
         Parameters
@@ -3463,7 +3519,7 @@ class Posterior:
         Raises
         ------
         RuntimeError
-            If the posterior has no fitter (created outside model.fit/fitter.run).
+            If the posterior has no fitter (created outside ForwardModel.fit/fitter.run).
 
         Notes
         -----
@@ -3474,13 +3530,13 @@ class Posterior:
 
         Examples
         --------
-        >>> result_vi = model.fit(flux, noise)
+        >>> result_vi = ForwardModel.build(sed=model).fit(flux, noise)
         >>> result_exact = result_vi.refine("mcmc_raytrace", n_steps=1000)
         """
         if self._fitter is None:
             raise RuntimeError(
                 "Posterior.refine() requires a back-reference to its Fitter. "
-                "Use model.fit() or fitter.run() to produce this Posterior. "
+                "Use ForwardModel.fit() or fitter.run() to produce this Posterior. "
                 "Posteriors loaded from disk or created manually lack this reference."
             )
         return self._fitter.run(method, init_from=self, **kwargs)
@@ -3510,7 +3566,7 @@ class Posterior:
         Raises
         ------
         RuntimeError
-            If the posterior has no fitter (created outside model.fit/fitter.run).
+            If the posterior has no fitter (created outside ForwardModel.fit/fitter.run).
 
         Notes
         -----
@@ -3524,7 +3580,7 @@ class Posterior:
 
         Examples
         --------
-        >>> result_vi = model.fit(flux, noise, method="vi")
+        >>> result_vi = ForwardModel.build(sed=model).fit(flux, noise, method="vi")
         >>> val = result_vi.validate(n_samples=500)
         >>> print(f"Validation passed: {val['passed']}")
         >>> for param, ov in val["overlap"].items():
@@ -3533,7 +3589,7 @@ class Posterior:
         if self._fitter is None:
             raise RuntimeError(
                 "Posterior.validate() requires a back-reference to its Fitter. "
-                "Use model.fit() or fitter.run() to produce this Posterior."
+                "Use ForwardModel.fit() or fitter.run() to produce this Posterior."
             )
 
         # Validation requires samples to compare histograms against

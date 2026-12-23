@@ -168,13 +168,6 @@ that describes them.
    :members:
    :show-inheritance:
 
-Galaxy
-------
-
-.. autoclass:: tengri.Galaxy
-   :members:
-   :show-inheritance:
-
 Photometry
 ----------
 

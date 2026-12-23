@@ -63,7 +63,7 @@ tests/contract/test_fused_kernels.py	1
 tests/contract/test_line_model_sigma_cue_e2e.py	1
 tests/contract/test_neb_eline_broadening.py	3
 tests/contract/test_nebular_shared.py	1
-tests/contract/test_physics_constraints.py	4
+tests/contract/test_physics_constraints.py	3
 tests/contract/test_radio_grammar.py	1
 tests/contract/test_redshift_kernel_dsps_parity.py	2
 tests/contract/test_restframe_diagnostics.py	1
