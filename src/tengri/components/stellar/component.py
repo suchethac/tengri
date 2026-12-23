@@ -2822,10 +2822,8 @@ def evaluate_sfh(
 
     z = jnp.asarray(require_redshift(params, "components.stellar.component.apply"))
     t_obs_gyr = jnp.asarray(_age_at_z(z)).reshape(())
-    from tengri.components.stellar.sfh._latent_declining_exp import (
-        LATENT_DECLINING_EXP_NAMES,
-        physical_params_from_latents,
-    )
+    from tengri.components.stellar.sfh._latent_declining_exp import physical_params_from_latents
+    from tengri.components.stellar.sfh.registry import kernel_param_map
 
     params = physical_params_from_latents(params, t_obs_gyr)
 
@@ -2860,9 +2858,9 @@ def evaluate_sfh(
         internal_param_map = sfh_spec.internal_param_map
 
     sfh_kwargs = {}
-    for public_name, (internal_name, scale, offset) in internal_param_map.items():
-        if public_name in LATENT_DECLINING_EXP_NAMES:
-            continue  # consumed by physical_params_from_latents above
+    for public_name, (internal_name, scale, offset) in kernel_param_map(
+        internal_param_map
+    ).items():
         if public_name in params:
             raw = params[public_name]
         else:

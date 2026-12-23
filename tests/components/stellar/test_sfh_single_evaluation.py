@@ -44,6 +44,7 @@ from tengri.components.stellar.sfh._prior_sampling import _bin_edges_for, _prior
 from tengri.components.stellar.sfh.registry import (
     SFH_REGISTRY,
     UNVALIDATED_SFH_TYPES,
+    kernel_param_map,
     resolve_sfh,
 )
 from tengri.cosmology import age_at_z
@@ -281,7 +282,9 @@ def test_prior_curves_equal_the_registry_sfr(sfh, field):
             param_map: dict = {}
             for name in family:
                 spec = SFH_REGISTRY[name]
-                for public, (internal, scale, offset) in spec.internal_param_map.items():
+                for public, (internal, scale, offset) in kernel_param_map(
+                    spec.internal_param_map
+                ).items():
                     param_map[public] = (internal, scale, offset)
                     if public not in row:
                         continue

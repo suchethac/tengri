@@ -152,6 +152,17 @@ def _age_frac_prior(lo_gyr, hi_gyr, default_gyr=None):
 LATENT_DECLINING_EXP_NAMES = ("sfh_declining_exp_u_w", "sfh_declining_exp_u_age")
 PHYSICAL_DECLINING_EXP_NAMES = ("sfh_declining_exp_tau_gyr", "sfh_declining_exp_age_frac")
 
+
+def kernel_param_map(param_map):
+    """The part of an SFH ``internal_param_map`` that becomes SFR-function kwargs (#3871).
+
+    The declining_exp latents are map entries so the parameter map validates them, but
+    they never reach the SFR function: the physical pair replaces them first. Every
+    consumer that turns the map into kernel kwargs goes through this.
+    """
+    return {k: v for k, v in param_map.items() if k not in LATENT_DECLINING_EXP_NAMES}
+
+
 # Prior of ``sfh_declining_exp_tau_gyr`` [Gyr]; the latent map reads its bounds (#3871).
 _DECLINING_EXP_TAU_PRIOR = Uniform(0.1, 10.0, default=2.0)
 
