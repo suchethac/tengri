@@ -496,10 +496,10 @@ class SFHWeaklyConstrainedWarning(AdvisoryWarning):
     """An SFH family fitted to photometry alone is weakly constrained (#3871).
 
     The shape of the ``tsnorm``, ``lnorm`` and ``continuity`` star-formation
-    histories is weakly constrained by broadband photometry alone: at the
-    library default fit budget the NUTS chains did not reach R-hat below 1.01
-    with divergences at or below 1% in the default-budget sweep, so the
-    posterior shape is poorly determined. It is raised only when a shape
+    histories is weakly constrained by broadband photometry alone: no
+    budget up to 4 x (1000 + 2000) at target acceptance 0.85 brought the NUTS
+    chains to R-hat below 1.01 with divergences at or below 1% on both seeds
+    tried, so the posterior shape is poorly determined. It is raised only when a shape
     parameter of the family is free (``log_total_mass`` alone does not count).
     These families were not tested with a spectrum. The model still builds, so
     this warns rather than refuses.
