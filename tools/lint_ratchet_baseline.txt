@@ -86,7 +86,7 @@ T201	src/tengri/inference/backends/mcmc/elliptical_slice.py	4
 T201	src/tengri/inference/backends/mcmc/hmc_is.py	6
 T201	src/tengri/inference/backends/pathfinder.py	4
 T201	src/tengri/inference/backends/vi/native.py	12
-T201	src/tengri/inference/backends/vi/nifty.py	5
+T201	src/tengri/inference/backends/vi/nifty.py	3
 T201	src/tengri/inference/catalog_fitter.py	12
 T201	src/tengri/inference/fitter.py	1
 T201	src/tengri/inference/hierarchical.py	34

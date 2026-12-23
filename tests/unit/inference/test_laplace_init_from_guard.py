@@ -40,6 +40,9 @@ class _FakeContext:
     def unbounded_from_posterior(self, posterior):
         return self._unbounded
 
+    def initial_params(self, key, init_from=None):
+        return self._unbounded
+
     def to_physical(self, params):
         return params
 

@@ -22,9 +22,12 @@ import logging
 import os
 import shutil
 import time
+import warnings
+from collections.abc import Callable
 from pathlib import Path
 
 from tengri.utils import jax_cache
+from tengri.utils.atomic_io import atomic_path
 
 logger = logging.getLogger(__name__)
 
@@ -192,3 +195,40 @@ def clear_precomp_cache(cache_dir: str | os.PathLike[str] | None = None) -> int:
     freed_mb = freed / 1024**2
     logger.info("Cleared tengri precompute cache at %s (%.1f MB reclaimed)", target, freed_mb)
     return freed
+
+
+#: Cache directories whose failed write has been reported in this process (#3609, #4088).
+_WARNED_DIRS: set[str] = set()
+
+
+def write_cache_file(
+    cache_dir: str | os.PathLike[str], filename: str, write: Callable[[str], None]
+) -> None:
+    """Write one cache file atomically; a failed write warns once and never raises.
+
+    The cache is optional, so an ``OSError`` (full disk, read-only or uncreatable
+    directory) costs a recompute, not the build. The warning is given once per directory
+    and process.
+
+    Parameters
+    ----------
+    cache_dir : str or os.PathLike
+        Cache directory, created when missing.
+    filename : str
+        Name of the file inside ``cache_dir``.
+    write : callable
+        Receives the temporary path to write. It keeps the suffix of ``filename``.
+    """
+    directory = Path(cache_dir)
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        with atomic_path(directory / filename) as tmp:
+            write(tmp)
+    except OSError as exc:
+        if str(directory) not in _WARNED_DIRS:
+            _WARNED_DIRS.add(str(directory))
+            warnings.warn(
+                f"Precompute cache directory {directory} is not writable ({exc}); "
+                "tables are recomputed instead of cached.",
+                stacklevel=3,
+            )
