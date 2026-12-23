@@ -1382,7 +1382,7 @@ def _emission_band_response(ctx):
     A free redshift, and a ``catalog_z_range`` redshift that is a
     per-galaxy runtime value while the spec carries a placeholder, both use
     this path. Returns a ``Decline`` when the emission shape is free (keep the
-    per-call integral, or ``fast_dust_emission``).
+    per-call integral).
     """
     chain = ctx.chain
     response = None
@@ -1645,8 +1645,8 @@ def _emission_shape_table(ctx):
         reason = "no dust emission component, or approx=WavePrecomp() not enabled"
     elif getattr(st, "phot_fw_padded", None) is None:
         reason = "no padded filter curves"
-    elif getattr(emitter, "fast_emission", False) or ctx.dust_ir_diffuse_screen:
-        reason = "fast_emission or diffuse_screen is set"
+    elif ctx.dust_ir_diffuse_screen:
+        reason = "diffuse_screen is set"
     elif not (free_dust - ctx.atten_free_ok):
         reason = "the emission shape is fixed; the exact band response applies"
     elif ctx.z_nodes is not None:

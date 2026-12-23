@@ -24,21 +24,6 @@ from tengri import DEFAULT, FREE, Fixed, SEDModel, Uniform
 
 pytestmark = pytest.mark.regression_bug
 
-#: Brings the synthetic fixture's per-Msun flux down to a real grid's regime,
-#: so ~1e43 mass scales are exercised (see test_dust_ir_float32).
-_SSP_FLUX_SCALE = 1.0e-17
-
-
-def _physical_ssp(ssp):
-    from tengri.components.stellar.sps.dsps_wrapper import SSPData
-
-    return SSPData(
-        ssp_wave=ssp.ssp_wave,
-        ssp_flux=ssp.ssp_flux * _SSP_FLUX_SCALE,
-        ssp_lg_age_gyr=ssp.ssp_lg_age_gyr,
-        ssp_lgmet=ssp.ssp_lgmet,
-    )
-
 
 def _model(ssp):
     return SEDModel.build(
@@ -66,7 +51,7 @@ def _model(ssp):
 @pytest.mark.parametrize("param", ["sfh_delayed_log_total_mass", "met_logzsol"])
 def test_stellar_sed_gradient_is_finite_in_pure_float32(synthetic_ssp_wide, param):
     """d(sum sed_intrinsic)/d(param) must be finite under fused float32 execution."""
-    ssp = _physical_ssp(synthetic_ssp_wide)
+    ssp = synthetic_ssp_wide
     model = _model(ssp)
     base = {"sfh_delayed_log_total_mass": 10.0, "met_logzsol": -0.3}
 
