@@ -502,6 +502,9 @@ def _per_photon(values, valid, neg):
 #: of the mean-IGM curve, which a chunk centroid cannot resolve).
 _UV_LINES = 12
 
+#: Relative to the band's largest chunk, below which a UV line's column is exactly zero.
+_UV_TAIL_FLOOR = 1e-12
+
 
 def _layout(n_band, n_subbands, eb_width: int, n_uv: int = 0) -> tuple:
     """Column layout ``(name, start, stop)`` of the per-age channel matrix.
@@ -638,6 +641,11 @@ def _sed_channels(setup: PerAgeSetup, sed_pp: np.ndarray, lines: Mapping | None 
                 phi = phi + np.einsum("aj,jbk->abk", chunk_lum, weights)
                 prod = prod + np.einsum("aj,jbk,j->abk", chunk_lum, weights, waves)
                 phi_uv = lum[:, None, uv] * weights[uv].sum(axis=-1).T[None]  # (a, b, n_uv)
+                # A line far outside a band reaches it only through the Gaussian's far tail, a
+                # value below float32 range that the stored factors would round to zero against
+                # a column that is not. Below the conservation tolerance of the band it is zero.
+                band_scale = np.abs(phi).max(axis=(0, 2))[None, :, None]
+                phi_uv = np.where(phi_uv < _UV_TAIL_FLOOR * band_scale, 0.0, phi_uv)
                 phi = np.concatenate([phi, phi_uv], axis=-1)
                 prod = np.concatenate([prod, phi_uv * waves[uv]], axis=-1)
             out[f"sub_{tag}"] = phi.reshape(phi.shape[0], -1)
