@@ -264,16 +264,16 @@ _SFH_SHORT_NAMES: dict[str, dict[str, str]] = {
     "dense_basis": {
         "log_total_mass": "sfh_db_log_total_mass",
         "log_sfr_inst": "sfh_db_log_sfr_inst",
-        "tx_frac_0": "sfh_db_tx_frac_0",
-        "tx_frac_1": "sfh_db_tx_frac_1",
-        "tx_frac_2": "sfh_db_tx_frac_2",
+        "tx_z_0": "sfh_db_tx_z_0",
+        "tx_z_1": "sfh_db_tx_z_1",
+        "tx_z_2": "sfh_db_tx_z_2",
     },
     "db": {
         "log_total_mass": "sfh_db_log_total_mass",
         "log_sfr_inst": "sfh_db_log_sfr_inst",
-        "tx_frac_0": "sfh_db_tx_frac_0",
-        "tx_frac_1": "sfh_db_tx_frac_1",
-        "tx_frac_2": "sfh_db_tx_frac_2",
+        "tx_z_0": "sfh_db_tx_z_0",
+        "tx_z_1": "sfh_db_tx_z_1",
+        "tx_z_2": "sfh_db_tx_z_2",
     },
 }
 
@@ -725,6 +725,18 @@ _RETIRED_PARAM_HINTS: dict[str, str] = {
             ("agn_fritz_psy", "agn_inc_deg = 90 - agn_fritz_psy"),
             ("fritz_psy", "agn_inc_deg = 90 - fritz_psy"),
         )
+    },
+    # #3871: dense_basis timing quantiles became ordered unit latents (breaking rename).
+    **{
+        name: (
+            f"retired (#3871): the dense_basis timing quantiles are sampled as unit latents "
+            f"'{prefix}tx_z_{i}' in [0, 1], mapped by ordered_tx_from_latents to ordered "
+            f"cosmic-time fractions with a minimum gap of 0.02. To keep a physical value, "
+            f"convert it with tengri.components.stellar.sfh.dense_basis.latents_from_ordered_tx."
+        )
+        for prefix in ("", "sfh_db_", "sfh_dbp_")
+        for i in range(3)
+        for name in (f"{prefix}tx_frac_{i}",)
     },
     "dust_tea_scatter": (
         "retired: the TEA law (Faucher & Blanton 2024, Eq. 3) reads 'dust_tea_slope' "

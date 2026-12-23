@@ -321,7 +321,7 @@ class TestModelTree:
     def test_tree_contains_recommended_method(self, smooth_model):
         result = smooth_model.tree()
         assert "Recommended inference" in result
-        assert "model.fit(" in result
+        assert "ForwardModel.build(sed=model).fit(" in result
 
     def test_recommend_method_returns_string(self, smooth_model):
         method = smooth_model.recommend_method()
@@ -330,7 +330,7 @@ class TestModelTree:
         assert method in ("laplace", "vi_nifty_linear", "vi_nifty")
 
     def test_recommend_method_used_in_fit(self, smooth_model):
-        """recommend_method() output should be accepted by model.fit()."""
+        """recommend_method() output should be accepted by ForwardModel.fit()."""
         # Only include free parameters in the dict passed to mock/predict/etc.
         # Fixed parameters (dust_slope, redshift) are not allowed in params dicts (#2296).
         true_params = {
@@ -345,7 +345,10 @@ class TestModelTree:
         }
         mock = smooth_model.mock(true_params, snr=10.0, key=jax.random.PRNGKey(99))
         # Just test it runs without error; MAP is fast
-        result = smooth_model.fit(mock.flux_obs, mock.noise, method="map")
+        import tengri
+
+        forward = tengri.ForwardModel.build(sed=smooth_model)
+        result = forward.fit(mock.flux_obs, mock.noise, method="map")
         from tengri.inference.posterior import Posterior
 
         assert isinstance(result, Posterior)

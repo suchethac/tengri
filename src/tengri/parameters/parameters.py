@@ -16,9 +16,9 @@ Default (dense_basis + GP field)::
     spec = Parameters(
         sfh_db_log_total_mass=Uniform(8, 12),
         sfh_db_log_sfr_inst=Uniform(-2, 3),
-        sfh_db_tx_frac_0=Uniform(0.05, 0.95),
-        sfh_db_tx_frac_1=Uniform(0.05, 0.95),
-        sfh_db_tx_frac_2=Uniform(0.05, 0.95),
+        sfh_db_tx_z_0=Uniform(0.0, 1.0),
+        sfh_db_tx_z_1=Uniform(0.0, 1.0),
+        sfh_db_tx_z_2=Uniform(0.0, 1.0),
         sfh_field_psd_sigma=Uniform(0.01, 1.0),
         sfh_field_psd_tau_myr=Uniform(10, 500),
         met_logzsol=Gaussian(-0.3, 0.2),

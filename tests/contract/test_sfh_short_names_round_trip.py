@@ -80,7 +80,7 @@ EXPECTED_SHORT_NAMES = [
     ("continuity", "sfh_cont_ratio_3", "ratio_3"),
     ("const_exp", "sfh_cexp_quench_gyr", "quench_gyr"),
     ("psb_suess2022", "sfh_psb2022_ratio_old_1", "ratio_old_1"),
-    ("dense_basis", "sfh_db_tx_frac_0", "tx_frac_0"),
+    ("dense_basis", "sfh_db_tx_z_0", "tx_z_0"),
     ("dpl", "sfh_dpl_alpha", "alpha"),
     ("dpl", "sfh_dpl_log_total_mass", "log_total_mass"),
     ("delayed", "sfh_delayed_tau_gyr", "tau_gyr"),

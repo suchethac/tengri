@@ -14,6 +14,7 @@ import jax
 import jax.numpy as jnp
 import pytest
 
+from tengri import ForwardModel
 from tengri.cosmology import age_at_z
 
 pytestmark = pytest.mark.contract
@@ -424,17 +425,20 @@ class TestModelFitIntegration:
         from tengri.inference.posterior import Posterior
 
         model, mock = model_and_mock
-        result = model.fit(mock.flux_obs, mock.noise, method="map")
+        fwd = ForwardModel.build(sed=model)
+        result = fwd.fit(mock.flux_obs, mock.noise, method="map")
         assert isinstance(result, Posterior)
 
     def test_model_fit_sets_fitter_attribute(self, model_and_mock):
         model, mock = model_and_mock
-        model.fit(mock.flux_obs, mock.noise, method="map")
-        assert hasattr(model, "fitter_")
+        fwd = ForwardModel.build(sed=model)
+        result = fwd.fit(mock.flux_obs, mock.noise, method="map")
+        assert result._fitter is not None
 
     def test_model_fit_result_has_fitter_backref(self, model_and_mock):
         model, mock = model_and_mock
-        result = model.fit(mock.flux_obs, mock.noise, method="map")
+        fwd = ForwardModel.build(sed=model)
+        result = fwd.fit(mock.flux_obs, mock.noise, method="map")
         assert result._fitter is not None
 
     def test_prior_predictive(self, model_and_mock):

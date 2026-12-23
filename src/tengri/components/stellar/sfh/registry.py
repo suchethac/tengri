@@ -43,7 +43,7 @@ from typing import Any, NamedTuple
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.components.stellar.sfh.dense_basis import dense_basis, dense_basis_pure
+from tengri.components.stellar.sfh.dense_basis import dense_basis_latent, dense_basis_pure_latent
 from tengri.components.stellar.sfh.gp_sfh import (
     compute_sqrt_power_drw,
     drw_innovations_gp_from_xi,
@@ -2362,7 +2362,7 @@ _register(
 _register(
     SFHModelSpec(
         name="dense_basis",
-        fn=dense_basis,
+        fn=dense_basis_latent,
         params={
             "sfh_db_log_total_mass": ParamDef(
                 "log10 total stellar mass formed (Msun)",
@@ -2377,13 +2377,16 @@ _register(
                 Uniform(-2.0, 3.0, default=0.0),
             ),
             **{
-                f"sfh_db_tx_frac_{i}": ParamDef(
-                    f"Cosmic time fraction at {(i + 1) * 25}% mass",
+                f"sfh_db_tx_z_{i}": ParamDef(
+                    (
+                        f"Unit latent of ordered quantile time {i}"
+                        " (stick-breaking; tx = ordered_tx_from_latents)"
+                    ),
                     lambda lo, hi: lo >= 0 and hi <= 1,
                     "must be in [0, 1]",
-                    Uniform(0.05, 0.95, default=0.5),
+                    Uniform(0.0, 1.0, default=0.5),
                 )
-                for i in range(3)  # default Nparam=3 → 3 quantile parameters
+                for i in range(3)  # default Nparam=3 → 3 ordered-latent parameters
             },
         },
         settings={
@@ -2392,11 +2395,11 @@ _register(
         internal_param_map={
             "sfh_db_log_total_mass": ("log_total_mass", 1.0, 0.0),
             "sfh_db_log_sfr_inst": ("log_sfr_inst", 1.0, 0.0),
-            **{f"sfh_db_tx_frac_{i}": (f"tx_frac_{i}", 1.0, 0.0) for i in range(3)},
+            **{f"sfh_db_tx_z_{i}": (f"tx_z_{i}", 1.0, 0.0) for i in range(3)},
         },
         composition_type="additive",
     ),
-    short_doc="Dense-basis non-parametric SFH (Iyer+19)",
+    short_doc="Dense-basis non-parametric SFH (Iyer+19) with ordered tx_z_* latents",
 )
 SFH_REGISTRY["db"] = SFH_REGISTRY["dense_basis"]
 
@@ -2405,7 +2408,7 @@ SFH_REGISTRY["db"] = SFH_REGISTRY["dense_basis"]
 _register(
     SFHModelSpec(
         name="dense_basis_pure",
-        fn=dense_basis_pure,
+        fn=dense_basis_pure_latent,
         params={
             "sfh_dbp_log_total_mass": ParamDef(
                 "log10 total stellar mass formed (Msun)",
@@ -2414,11 +2417,14 @@ _register(
                 Uniform(8.0, 12.0, default=10.0),
             ),
             **{
-                f"sfh_dbp_tx_frac_{i}": ParamDef(
-                    f"Cosmic time fraction at {(i + 1) * 25}% mass",
+                f"sfh_dbp_tx_z_{i}": ParamDef(
+                    (
+                        f"Unit latent of ordered quantile time {i}"
+                        " (stick-breaking; tx = ordered_tx_from_latents)"
+                    ),
                     lambda lo, hi: lo >= 0 and hi <= 1,
                     "must be in [0, 1]",
-                    Uniform(0.05, 0.95, default=0.5),
+                    Uniform(0.0, 1.0, default=0.5),
                 )
                 for i in range(3)
             },
@@ -2428,11 +2434,11 @@ _register(
         },
         internal_param_map={
             "sfh_dbp_log_total_mass": ("log_total_mass", 1.0, 0.0),
-            **{f"sfh_dbp_tx_frac_{i}": (f"tx_frac_{i}", 1.0, 0.0) for i in range(3)},
+            **{f"sfh_dbp_tx_z_{i}": (f"tx_z_{i}", 1.0, 0.0) for i in range(3)},
         },
         composition_type="additive",
     ),
-    short_doc="Dense-basis SFH without GP constraints",
+    short_doc="Dense-basis SFH without GP constraints, ordered tx_z_* latents",
 )
 SFH_REGISTRY["dbp"] = SFH_REGISTRY["dense_basis_pure"]
 
@@ -2724,7 +2730,7 @@ def apply_compositor_swap(names: list[str]) -> list[str]:
     swap renames the public parameters (``sfh_db_*`` → ``sfh_dbp_*``), so a
     consumer that skips it looks up the wrong spec, fails to find the user's
     parameters, and silently substitutes registry defaults. That is exactly how
-    ``tx_frac_*`` became a no-op in the composite forward model (#1074).
+    ``tx_z_*`` became a no-op in the composite forward model (#1074).
 
     Parameters
     ----------
@@ -3635,11 +3641,14 @@ def resolve_sfh(
                     "the age of the universe at the evaluation redshift [yr]; the "
                     "registry route does not fall back to a constant 13.7 Gyr (#2645)"
                 )
-            if fn_i in (psb_wild2020, psb_continuity_flex, dense_basis, dense_basis_pure) and (
-                "age_universe_yr" in kw
-            ):
+            if fn_i in (
+                psb_wild2020,
+                psb_continuity_flex,
+                dense_basis_latent,
+                dense_basis_pure_latent,
+            ) and ("age_universe_yr" in kw):
                 # Age-of-universe-dependent families anchor their time axis to
-                # age(z): dense_basis / dense_basis_pure their tx quantiles
+                # age(z): dense_basis_latent / dense_basis_pure_latent their tx quantiles
                 # (Iyer et al. 2019), psb_wild2020 its burst (Wild et al. 2020
                 # eq. 5), psb_continuity_flex its fixed old bins (#2645). The
                 # stellar component injects the age; it is not a declared

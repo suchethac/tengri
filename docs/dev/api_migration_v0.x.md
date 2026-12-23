@@ -270,7 +270,8 @@ than directly importing them) is the canonical way to escalate a name
 from "tolerated at top level" to "actively migrated."
 
 After this wave, `tengri.__all__` shrinks from 73 entries to ~55 and
-contains only: 3 core classes (`Galaxy`, `Parameters`, `SEDModel`); 23
+contains only: 3 core classes (`Galaxy`, `Parameters`, `SEDModel`; historical: `Galaxy` was
+removed in #3547 D2); 23
 sub-namespace modules (`agn`, `dust`, `sfh`, …, `results`, `config`,
 `inference`, `observation`, …); ~17 verbs (registry introspection
 including `search`, plus cache helpers, `doctor`, `register_component`);
