@@ -61,7 +61,7 @@ def test_colon_separator_format() -> None:
 
 **Structural keys:**
 - `'type'`: Selects the SFH family; values are `'dpl'`, `'delayed_tau'`
-- `'all_params'`: Wildcard: FREE or Fixed. Exact synonym: `'other_params'`
+- `'all_params'`: Wildcard: FREE or Fixed
 - `'age_kernel'`: Integration method; default is `'cic'`
 
 ### Metallicity: `met`
@@ -76,8 +76,7 @@ def test_colon_separator_format() -> None:
         doc_keys = _read_doc_keys_from_file(doc_file)
 
         # Verify that only the keys are extracted, not the type values.
-        # The all_params bullet includes other_params via the "Exact synonym:" callout.
-        assert doc_keys["sfh"] == {"type", "all_params", "other_params", "age_kernel"}
+        assert doc_keys["sfh"] == {"type", "all_params", "age_kernel"}
         assert doc_keys["met"] == {"type"}
 
         # Ensure that type values like 'dpl', 'delayed_tau', 'table', 'ramp'

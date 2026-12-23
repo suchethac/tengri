@@ -158,10 +158,6 @@ class TestErrorMessageContent:
         for accepted in ("T", "beta_ir", "alpha_mir", "eta_balance"):
             assert accepted in message
 
-    def test_mentions_both_wildcard_spellings(self, message):
-        assert "all_params" in message
-        assert "other_params" in message
-
     def test_is_a_value_error(self, message):
         """``ParameterError`` subclasses ``ValueError``, so ``except ValueError`` catches it."""
         assert issubclass(ParameterError, ValueError)
@@ -621,12 +617,6 @@ class TestWildcardOnlyBuildsUnaffected:
             redshift=Fixed(0.05),
         )
 
-    def test_other_params_synonym_only(self):
-        spec = build_groups(dust_emission={"type": "casey2012", "all_params": WILDCARD})
-        reference = build_groups(dust_emission={"type": "casey2012", "all_params": WILDCARD})
-        assert spec.free_params == reference.free_params
-        assert spec.get_fixed_values() == reference.get_fixed_values()
-
     def test_free_wildcard_only(self):
         spec = build_groups(dust_emission={"type": "themis", "all_params": FREE})
         assert {"dust_qhac", "dust_gamma_dl"} <= set(spec.free_params)
@@ -771,3 +761,6 @@ class TestReachableThroughTheBuilder:
             redshift=Fixed(0.05),
         )
         assert "dust_alpha_mir" in model.spec.free_params
+
+    def test_mentions_the_wildcard(self, message):
+        assert "'all_params'" in message

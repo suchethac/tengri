@@ -302,10 +302,10 @@ def test_a_narrowed_prior_still_round_trips_through_to_groups():
     is unchanged: ``lgU`` must not surface as an explicit override.
 
     The emission convention is: wildcard as sole directive -> ``all_params``;
-    explicit entries alongside it -> ``other_params``, written last. With
+    explicit entries alongside it -> the wildcard written last as ``all_params``. With
     ``dust_log_L_ir`` as a declared policy switch that the wildcard must not
     free, it surfaces as an explicit Fixed entry, making the wildcard take the
-    ``other_params`` form. ``dust_eta_balance`` collapsed into the wildcard
+    ``all_params`` form. ``dust_eta_balance`` collapsed into the wildcard
     when it joined every IR engine's freeable set (it is read by the
     attenuator, not by any engine's own ``predict``, so scoping it to the
     selected engine's declarations left it reachable by no wildcard at all),
@@ -322,14 +322,14 @@ def test_a_narrowed_prior_still_round_trips_through_to_groups():
     )
     # After the split, dust_emission is now a separate top-level group
     emitted = spec.to_groups()["dust_emission"]
-    assert emitted["other_params"] is FREE, (
+    assert emitted["all_params"] is FREE, (
         "the wildcard is not the sole directive; an explicit entry surfaced"
     )
-    assert list(emitted.keys())[-1] == "other_params", (
+    assert list(emitted.keys())[-1] == "all_params", (
         "the wildcard must be written last when not the sole directive"
     )
     assert "all_params" not in emitted, (
-        "when an explicit entry surfaces, the wildcard form is 'other_params'"
+        "when an explicit entry surfaces, the wildcard form is 'all_params'"
     )
     assert "lgU" not in emitted, "narrowed param must collapse into the wildcard"
     assert "eta_balance" not in emitted, (
@@ -338,7 +338,7 @@ def test_a_narrowed_prior_still_round_trips_through_to_groups():
     assert isinstance(emitted["log_L_ir"], Fixed), (
         "dust_log_L_ir is a declared policy switch the wildcard must not "
         "free; it is the explicit Fixed entry that makes the wildcard take "
-        "the 'other_params' form"
+        "the 'all_params' form"
     )
 
     with warnings.catch_warnings():

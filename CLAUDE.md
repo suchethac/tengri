@@ -220,8 +220,7 @@ model = SEDModel.build(
 ```
 
 - Grammar: each group dict accepts `'type'` (structural choice), `'all_params'`
-  wildcard (exact synonym `'other_params'`, written last after explicit
-  per-param entries; `FREE`/`Fixed(DEFAULT)`; default `Fixed(DEFAULT)`), and
+  wildcard (`FREE`/`Fixed(DEFAULT)`; default `Fixed(DEFAULT)`), and
   per-parameter short-form overrides (e.g. `'beta'` inside the sfh group
   resolves to `sfh_dpl_beta`).
 - **`met` is the metallicity group**, parallel to `sfh`: `met={'type': 'table'}`,

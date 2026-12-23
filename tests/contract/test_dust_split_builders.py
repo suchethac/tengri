@@ -317,54 +317,56 @@ class TestExplicitAllParamsPreserved:
     """Recipes that declare all_params: Fixed(DEFAULT) are preserved exactly."""
 
     def test_high_z_all_params_fixed(self):
-        """high_z has other_params: Fixed(DEFAULT) on dust_attenuation and sfh.
+        """high_z emits all_params: Fixed(DEFAULT) on dust_attenuation and sfh.
 
         Both groups carry explicit per-param entries alongside the wildcard,
-        so the recipe spells it ``other_params`` (placed last) rather than
-        ``all_params`` -- see ``TestWildcardSpellingConvention`` in
-        ``test_to_groups_roundtrip.py`` for the pinned convention itself.
+        so the wildcard is ``all_params``, placed last -- see
+        ``TestWildcardSpellingConvention`` in ``test_to_groups_roundtrip.py``
+        for the pinned convention itself.
         """
         recipe_dict = recipes.high_z()
-        assert recipe_dict["sfh"]["other_params"] == Fixed(DEFAULT)
-        assert recipe_dict["dust_attenuation"]["other_params"] == Fixed(DEFAULT)
+        assert recipe_dict["sfh"]["all_params"] == Fixed(DEFAULT)
+        assert recipe_dict["dust_attenuation"]["all_params"] == Fixed(DEFAULT)
 
     def test_photoz_all_params_fixed(self):
-        """photoz has other_params: Fixed(DEFAULT) on dust_attenuation and sfh."""
+        """photoz emits all_params: Fixed(DEFAULT) on dust_attenuation and sfh.
+
+        The wildcard is always written last as ``all_params``."""
         recipe_dict = recipes.photoz()
-        assert recipe_dict["sfh"]["other_params"] == Fixed(DEFAULT)
-        assert recipe_dict["dust_attenuation"]["other_params"] == Fixed(DEFAULT)
+        assert recipe_dict["sfh"]["all_params"] == Fixed(DEFAULT)
+        assert recipe_dict["dust_attenuation"]["all_params"] == Fixed(DEFAULT)
 
     def test_unified_agn_all_params_fixed(self):
         """unified_agn: sfh is a sole-directive group (all_params); dust_attenuation
-        carries explicit tau_bc/tau_diff plus the wildcard, so it is other_params.
+        carries explicit tau_bc/tau_diff plus the wildcard, so it emits all_params.
 
-        This pins the grammar's spelling convention itself: a group with no
+        This pins the grammar's emission convention itself: a group with no
         explicit per-param entries spells the wildcard ``all_params`` (sfh,
-        here); a group that also carries explicit per-param entries spells
-        it ``other_params``, placed last in the dict (dust_attenuation, here).
+        here); a group that also carries explicit per-param entries emits
+        it ``all_params``, placed last in the dict (dust_attenuation, here).
         """
         recipe_dict = recipes.unified_agn()
         # Sole-directive group: only "type" + "all_params", nothing else.
         assert list(recipe_dict["sfh"].keys()) == ["type", "all_params"]
         assert recipe_dict["sfh"]["all_params"] == Fixed(DEFAULT)
-        # Mixed group: explicit per-param entries plus "other_params" last.
-        assert list(recipe_dict["dust_attenuation"].keys())[-1] == "other_params"
-        assert recipe_dict["dust_attenuation"]["other_params"] == Fixed(DEFAULT)
+        # Mixed group: explicit per-param entries plus "all_params" last.
+        assert list(recipe_dict["dust_attenuation"].keys())[-1] == "all_params"
+        assert recipe_dict["dust_attenuation"]["all_params"] == Fixed(DEFAULT)
 
-    def test_dust_demo_other_params_fixed(self):
-        """dust_demo has other_params: Fixed(DEFAULT), LAST, on sfh and dust_attenuation.
+    def test_dust_demo_all_params_fixed(self):
+        """dust_demo emits all_params: Fixed(DEFAULT), LAST, on sfh and dust_attenuation.
 
         Both builder calls (``builders.sfh.tsnorm``, ``builders.dust.two_component``)
         are given explicit per-param kwargs, so the emitted wildcard is spelled
-        ``other_params`` rather than ``all_params`` -- see
+        ``all_params`` (placed last) -- see
         ``TestWildcardSpellingConvention`` in ``test_to_groups_roundtrip.py`` for
         the pinned convention itself.
         """
         recipe_dict = recipes.dust_demo()
-        assert recipe_dict["sfh"]["other_params"] == Fixed(DEFAULT)
-        assert recipe_dict["dust_attenuation"]["other_params"] == Fixed(DEFAULT)
-        assert list(recipe_dict["sfh"].keys())[-1] == "other_params"
-        assert list(recipe_dict["dust_attenuation"].keys())[-1] == "other_params"
+        assert recipe_dict["sfh"]["all_params"] == Fixed(DEFAULT)
+        assert recipe_dict["dust_attenuation"]["all_params"] == Fixed(DEFAULT)
+        assert list(recipe_dict["sfh"].keys())[-1] == "all_params"
+        assert list(recipe_dict["dust_attenuation"].keys())[-1] == "all_params"
 
 
 class TestBuildersSurfaceContract:

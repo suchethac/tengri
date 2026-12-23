@@ -13,7 +13,7 @@ removal (pre-1.0 clean break), none previously covered by a contract test:
   govern -- ``foreground={'all_params': FREE}`` raises ``ParameterError``.
 - ``foreground`` is key-validated like every other group: a typo'd settings
   key gets a "did you mean" suggestion rather than silently vanishing.
-- A concrete ``Fixed(v)`` cannot be the ``'all_params'``/``'other_params'``
+- A concrete ``Fixed(v)`` cannot be the ``'all_params'``
   wildcard value: one literal value cannot apply across different
   parameters, so the dict-grammar (not just the builder factories) raises
   naming ``Fixed(DEFAULT)`` as the only accepted Fixed spelling there.
@@ -91,14 +91,6 @@ class TestConcreteFixedCannotSmearAcrossTheWildcard:
 
     def test_message_names_fixed_default_as_the_accepted_spelling(self):
         with pytest.raises(ValueError, match=r"must be FREE or Fixed\(DEFAULT\)"):
-            parse_groups(
-                sfh={"type": "dpl", "all_params": Fixed(0.5)},
-                redshift=Fixed(0.1),
-            )
-
-    def test_other_params_synonym_rejects_it_too(self):
-        """The synonym spelling hits the identical check -- not a second path."""
-        with pytest.raises(ValueError, match=r"one literal value cannot apply"):
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(0.5)},
                 redshift=Fixed(0.1),

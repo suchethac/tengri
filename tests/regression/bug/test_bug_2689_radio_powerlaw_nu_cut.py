@@ -285,7 +285,7 @@ def test_signature_default_matches_declaration():
 
 # ── round trip: spec -> groups -> spec ────────────────────────────────────────────────
 
-_STRUCTURAL = {"type", "all_params", "other_params", "*"}
+_STRUCTURAL = {"type", "all_params", "*"}
 
 
 def _agn_keys(groups):

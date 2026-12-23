@@ -138,11 +138,8 @@ def test_met_mode_inside_the_met_group_is_refused_with_the_right_form():
 def test_there_is_exactly_one_spelling_left():
     """The point of the change: no second *structural* form to keep working, test, or teach.
 
-    ``'other_params'`` is not that second form -- it is an exact synonym of
-    ``'all_params'`` (write one or the other, never both), and every group's
-    normalizer rewrites either spelling to the single internal ``'*'`` at one
-    choke point before this census is read. The census stays an exact
-    equality on purpose: it is what refuses a new ad-hoc key (e.g. the
+    The internal ``'*'`` is the retired user-facing wildcard. The census stays an
+    exact equality on purpose: it is what refuses a new ad-hoc key (e.g. the
     retired ``stellar={'met_mode': ...}``) rather than merely tolerating one.
     """
     assert "stellar" not in _GROUP_STRUCTURAL_KEYS
@@ -151,14 +148,12 @@ def test_there_is_exactly_one_spelling_left():
             "type",
             "*",
             "all_params",
-            "other_params",
             "met_bin_edges_log_yr",
             "alpha_fe_evolving",
         }
     ), (
-        "the met group selects with 'type', takes the wildcard, and has "
-        "'all_params' and its exact synonym 'other_params', both normalized "
-        "to the internal '*', plus 'met_bin_edges_log_yr' the bin-ladder key (#2433) "
+        "the met group selects with 'type', takes the wildcard, "
+        "plus 'met_bin_edges_log_yr' the bin-ladder key (#2433) "
         "and 'alpha_fe_evolving', the flag that swaps the scalar met_alpha_fe for the "
         "per-age ramp (#2250, #3497)"
     )

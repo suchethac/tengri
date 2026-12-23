@@ -35,7 +35,7 @@ pytestmark = pytest.mark.regression_bug
 
 PARTITION = {name: _agn_param_group(name) for name in _AGN_PARTITION}
 _CATEGORY_OF_CONSUMES = {v: k for k, v in _AGN_CONSUMES_CATEGORY.items()}
-_STRUCTURAL = frozenset({"type", "law", "all_params", "other_params"})
+_STRUCTURAL = frozenset({"type", "law", "all_params"})
 
 
 def _registry_cases():
