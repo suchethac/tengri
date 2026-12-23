@@ -108,7 +108,7 @@ def boroson_green_feii_block(
        Published 1992 September 1. https://doi.org/10.1086/191661
     .. [2] Krawczyk, C. M., et al. 2013, ApJS, 206, 4. Mean Spectral Energy
        Distributions and Bolometric Corrections for Luminous Quasars.
-       arXiv:1304.0227. https://doi.org/10.1088/0067-0049/206/1/4
+       arXiv:1304.5573. https://doi.org/10.1088/0067-0049/206/1/4
     .. [3] Temple, M. J., Hewett, P. C., & Banerji, M. 2021, MNRAS, 508,
        737. PyQSOFit: A Python-based spectral fitting code for quasars.
     """

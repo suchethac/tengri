@@ -13,7 +13,7 @@ import numpy as np
 os.environ["JAX_PLATFORMS"] = "cpu"
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "2"
 
-from configs import config_II, load_ssp_for
+from configs import age_at_z, config_II, load_ssp_for
 
 import tengri
 from tengri import (
@@ -236,11 +236,10 @@ def plot_figures(
         "sfh_dpl_alpha": r"$\alpha$",
         "sfh_dpl_beta": r"$\beta$",
         "sfh_dpl_tau_gyr": r"$\tau$ (Gyr)",
-        "sfh_dpl_age_gyr": "age (Gyr)",
+        "sfh_dpl_age_frac": r"age / $t_{\rm univ}(z)$",
         "sfh_dpl_log_total_mass": r"$\log M_*$",
         "met_logzsol": r"$\log Z$",
-        "dust_tau_bc": r"$\tau_{\rm bc}$",
-        "dust_tau_diff": r"$\tau_{\rm diff}$",
+        "dust_tau_v": r"$\tau_V$",
     }
     param_labels = [label_map.get(p, p) for p in free_params]
     ax_a.set_yticklabels(param_labels, fontsize=10)
@@ -278,13 +277,12 @@ def main():
 
     eval_point = {
         "sfh_dpl_log_total_mass": 10.5,
-        "sfh_dpl_age_gyr": 4.0,
+        "sfh_dpl_age_frac": float(4.0 / age_at_z(z)),  # 4 Gyr
         "sfh_dpl_tau_gyr": 2.0,
         "sfh_dpl_alpha": 2.0,
         "sfh_dpl_beta": 1.0,
         "met_logzsol": -0.3,
-        "dust_tau_bc": 1.0,
-        "dust_tau_diff": 0.5,
+        "dust_tau_v": 0.5,
     }
 
     print("\n1. Resolving filters...")

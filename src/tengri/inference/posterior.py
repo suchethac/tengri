@@ -1365,6 +1365,13 @@ class Posterior:
             If ``eline_fluxes`` / ``eline_wavelengths`` are unavailable, or if
             no forward model is attached to compute the continuum.
 
+        Warns
+        -----
+        UserWarning
+            If a line has no defined width in some draws (the model spectrum does
+            not cover its window or has no continuum there). The percentiles
+            describe the remaining draws only; with none left they are NaN.
+
         Notes
         -----
         The continuum is estimated locally per line from the model-predicted rest-frame SED, *not*
@@ -1427,7 +1434,20 @@ class Posterior:
 
         result: dict[str, tuple[float, float, float]] = {}
         for j, name in enumerate(names):
-            lo, med, hi = np.percentile(ew_samples[:, j], [16.0, 50.0, 84.0])
+            widths = ew_samples[:, j]
+            defined = widths[~np.isnan(widths)]
+            if defined.size < widths.size:
+                warnings.warn(
+                    f"The equivalent width of {name} is undefined in "
+                    f"{widths.size - defined.size} of {widths.size} draws (no continuum or no "
+                    "coverage at the line); the percentiles describe the remaining draws only.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            if not defined.size:
+                result[name] = (float("nan"), float("nan"), float("nan"))
+                continue
+            lo, med, hi = np.percentile(defined, [16.0, 50.0, 84.0])
             result[name] = (float(med), float(lo), float(hi))
         return result
 

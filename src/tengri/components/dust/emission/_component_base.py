@@ -639,11 +639,12 @@ class EmissionComponent(SEDModelComponent):
         """Project dust IR emission onto photometry filters.
 
         Recovers pre-slim DustSEDComponent.apply() photometry-LUT logic with
-        four branches:
+        five branches:
         1. band_response (linear models like Dale2014): exact, fast
-        2. fast_emission: effective-wavelength sample (approximate)
-        3. padded_curves: full filter integral (exact)
-        4. fallback: effective-wavelength sample (default)
+        2. shape_table (free shape, one redshift): adapter lookup, or filter weights (exact)
+        3. fast_emission: effective-wavelength sample (approximate)
+        4. padded_curves: full filter integral (exact)
+        5. fallback: effective-wavelength sample (default)
 
         Parameters
         ----------
@@ -696,10 +697,11 @@ class EmissionComponent(SEDModelComponent):
                     extrapolate=True,
                 )
             phot_lnu = L_ir * response
-        elif shape_table is not None and self.precompute_key is not None:
+        elif shape_table is not None:
             # Free shape parameters: the registry adapter tabulated the band fluxes over the
-            # shape axes at build, so the per-call filter integral is replaced by a lookup.
-            phot_lnu = self._shape_table_phot(p, shape_table, L_ir)
+            # shape axes at build, or the filter integral was stored as weights, so no filter
+            # is integrated per call.
+            phot_lnu = self._shape_table_phot(p, shape_table, L_ir, sed_ir)
         elif getattr(self, "fast_emission", False):
             # Approximate path: sample at effective wavelength
             phot_lnu = jnp.interp(filter_eff_waves, state.wave, sed_ir)
@@ -720,10 +722,10 @@ class EmissionComponent(SEDModelComponent):
                 # Fallback: effective wavelength sample (no padded curves)
                 phot_lnu = jnp.interp(filter_eff_waves, state.wave, sed_ir)
 
-        if band_response is None and shape_table is not None and self.precompute_key is not None:
-            # Free shape: the rest band is read from the same adapter table at z = 0, so no
+        if band_response is None and shape_table is not None:
+            # Free shape: the rest band is read from the same table at z = 0, so no
             # per-call filter integral remains (#2559 publishes it beside the photometry).
-            restband_lnu = self._shape_table_phot(p, shape_table, L_ir, rest=True)
+            restband_lnu = self._shape_table_phot(p, shape_table, L_ir, sed_ir, rest=True)
         else:
             restband_lnu = self._restband_phot_lnu(
                 sed_ir,
@@ -792,19 +794,25 @@ class EmissionComponent(SEDModelComponent):
         p: Mapping[str, jnp.ndarray],
         table: Mapping[str, Any],
         L_ir: jnp.ndarray,
+        sed_ir: jnp.ndarray,
         *,
         rest: bool = False,
     ) -> jnp.ndarray:
-        """Band fluxes from the registry adapter's table at the current shape parameters.
+        """Band fluxes at the current shape parameters, from the free-shape table.
+
+        The table is either the registry adapter's, read at the shape parameters, or filter
+        weights applied to the emission template of this call.
 
         Parameters
         ----------
         p : mapping[str, ndarray]
             Parameters with prefix stripped.
         table : mapping
-            The adapter's table arrays (``dust_ir["emission_shape_table"]``).
+            The table arrays (``dust_ir["emission_shape_table"]``).
         L_ir : ndarray
             Amplitude the exact band-response branch multiplies [erg/s, or 1 when factored].
+        sed_ir : ndarray, shape (n_wave,)
+            Emission on the full grid, already scaled by ``L_ir`` [erg/s/Hz].
         rest : bool, optional
             Read the z = 0 rest-band table (``table["rest"]``) instead of the observed-frame one.
 
@@ -813,13 +821,16 @@ class EmissionComponent(SEDModelComponent):
         ndarray, shape (n_filter,)
             Photometric L_nu [erg/s/Hz].
         """
+        band = table["rest"] if rest else table
+        if "weights" in band:
+            return band["weights"].astype(sed_ir.dtype) @ sed_ir
+
         from tengri.forward.precompute import registry
 
         module = registry.resolve(self.precompute_key)
         prefix_len = len(self.parameter_prefix)
         names = [n for n in module.AXIS_PARAMS[self.precompute_key] if n in table["axes"]]
         values = [p[n[prefix_len:]] for n in names]
-        band = table["rest"] if rest else table
         return module.lookup_from_table(
             band, self.precompute_key, L_ir * self.lookup_amplitude(p), *values
         )

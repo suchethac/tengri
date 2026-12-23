@@ -120,7 +120,7 @@ def test_photometry_auto_builds_phot_likelihood():
     )
     lk = Fitter._maybe_build_default_likelihood(fitter)
     assert isinstance(lk, PhotometryLikelihood)
-    assert jnp.allclose(lk.fnu_obs, jnp.asarray([1e-29, 2e-29, 3e-29]))
+    assert jnp.allclose(lk.fnu_obs, jnp.asarray([1e-29, 2e-29, 3e-29]), atol=0.0)
 
 
 @pytest.mark.unit

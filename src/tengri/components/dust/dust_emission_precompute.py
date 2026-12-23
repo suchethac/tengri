@@ -34,6 +34,7 @@ from tengri.forward.precompute.templates import (
     build_template_photometry_lookup,
     precompute_template_photometry,
 )
+from tengri.utils.band_projection import project_bands
 from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import (
     PreintegratedGrid,
@@ -1594,8 +1595,23 @@ def _dust_gate_decline_reason(emitter, wave_precomp, shape_free, fw_pad, ft_pad)
     return "the dust emitter lacks predict/slice_params, so it cannot be probed"
 
 
+def _filter_weights(ctx, bands, redshift):
+    """Matrix ``W`` with ``project_bands(sed, ctx.wave, bands, redshift) == W @ sed``.
+
+    The filter integral is linear in the SED, so at one redshift it is this fixed matrix,
+    equal to its Jacobian at any SED.
+
+    Returns
+    -------
+    ndarray, shape (n_filter, n_wave)
+        Weights [dimensionless]: ``L_nu`` on the grid to band-averaged ``L_nu``.
+    """
+    wave = jnp.asarray(ctx.wave)
+    return jax.jacrev(lambda sed: project_bands(sed, wave, bands, redshift))(jnp.ones_like(wave))
+
+
 def _emission_shape_table(ctx):
-    """Registry-adapter band fluxes of the dust emission over its free shape axes.
+    """Band fluxes of the dust emission when its shape parameters are free.
 
     :func:`_emission_band_response` is exact but needs every shape parameter fixed.
     With ``dust_T``, ``dust_beta_ir``, ``dust_alpha_mir`` or ``dust_lambda_0_um`` free
@@ -1604,7 +1620,12 @@ def _emission_shape_table(ctx):
     fluxes over those axes at build, spanning the priors, and the component reads the table
     at the current shape parameters (``EmissionComponent._shape_table_phot``).
 
-    The adapter is built at one redshift, so the table is built only for a single ``Fixed``
+    An emitter without such an adapter, or with a free parameter that is not one of its axes,
+    gets the filter integral itself as a matrix instead (``"weights"``, see
+    :func:`_filter_weights`): the component still evaluates its template on every call, and
+    multiplies it by the weights (#708). This is exact to rounding for any emission shape.
+
+    Both forms hold at one redshift, so the table is built only for a single ``Fixed``
     redshift. Returns the adapter's ``table_arrays`` dict (its band array and ``"axes"``)
     with a ``"rest"`` entry holding the same arrays for the adapter at z = 0, the rest band
     the photometry publishes beside the observed one (#2559), so a free-shape predict
@@ -1620,8 +1641,8 @@ def _emission_shape_table(ctx):
     st = getattr(stellar, "_state", None)
     free_dust = {p for p in ctx.spec.free_params if p.startswith("dust_")}
 
-    if emitter is None or key is None or not ctx.wave_precomp:
-        reason = "no registry adapter for this dust emission model"
+    if emitter is None or not ctx.wave_precomp:
+        reason = "no dust emission component, or approx=WavePrecomp() not enabled"
     elif getattr(st, "phot_fw_padded", None) is None:
         reason = "no padded filter curves"
     elif getattr(emitter, "fast_emission", False) or ctx.dust_ir_diffuse_screen:
@@ -1629,18 +1650,22 @@ def _emission_shape_table(ctx):
     elif not (free_dust - ctx.atten_free_ok):
         reason = "the emission shape is fixed; the exact band response applies"
     elif ctx.z_nodes is not None:
-        reason = "the registry adapter is built at one redshift and the redshift is not Fixed"
+        reason = "the table is built at one redshift and the redshift is not Fixed"
     else:
         from tengri.forward.precompute import registry
 
-        module = registry.resolve(key)
-        axes = set(module.AXIS_PARAMS[key])
+        redshift = float(ctx.spec.get_fixed_values()["redshift"])
+        module = None if key is None else registry.resolve(key)
+        axes = set() if module is None else set(module.AXIS_PARAMS[key])
         amplitude = set(getattr(emitter, "lookup_amplitude_params", ()))
-        unknown = free_dust - ctx.atten_free_ok - axes - amplitude
-        if unknown:
-            reason = f"free parameters {sorted(unknown)} are not axes of the {key} table"
+        if module is None or free_dust - ctx.atten_free_ok - axes - amplitude:
+            # Same two integrals the component runs per call without a table: no Lyman-limit
+            # step in the observed band, the bands as they are at z = 0.
+            table = {
+                "weights": _filter_weights(ctx, ctx.bands.replace(lyc_gate=False), redshift),
+                "rest": {"weights": _filter_weights(ctx, ctx.bands, 0.0)},
+            }
         else:
-            redshift = float(ctx.spec.get_fixed_values()["redshift"])
             filter_args = (
                 [np.asarray(w, dtype=np.float64) for w in ctx.bands.filters[0]],
                 [np.asarray(t, dtype=np.float64) for t in ctx.bands.filters[1]],

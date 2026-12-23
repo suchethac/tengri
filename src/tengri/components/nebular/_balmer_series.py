@@ -96,7 +96,7 @@ References
    recombination coefficients and machine-readable tables for Z=1 to 8," MNRAS, 272, 41 (1995).
    https://doi.org/10.1093/mnras/272.1.41
 .. [2] V. Luridiana, C. Morisset, and R. A. Shaw, "PyNeb: a new tool for analyzing emission lines,"
-   A&A, 573, A42 (2015). arXiv:1412.6345. https://doi.org/10.1051/0004-6361/201323152
+   A&A, 573, A42 (2015). arXiv:1410.6662. https://doi.org/10.1051/0004-6361/201323152
 .. [3] A. Kramida, Yu. Ralchenko, J. Reader and NIST ASD Team, "NIST Atomic
    Spectra Database," National Institute of Standards and Technology,
    Gaithersburg, MD. https://physics.nist.gov/asd

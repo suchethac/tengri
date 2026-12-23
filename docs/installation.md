@@ -105,10 +105,11 @@ import tengri; tengri.clear_cache()
 A sibling cache at `~/.cache/tengri_precomp` persists the photometry redshift table that models with a free or per-galaxy redshift precompute at build time. The cost is paid once per SSP, filter set and redshift range; later builds with the same three, in any session, take seconds. When you fit a catalog in chunks, each chunk covers a different range and builds its own table unless you declare the range of the whole catalog, so that all chunks share one:
 
 ```python
-from tengri import Fixed, Observation, Photometry, SEDModel, WavePrecomp, load_ssp
+import tengri
+from tengri import Fixed, Observation, Photometry, SEDModel, WavePrecomp, load_ssp_data
 
 model = SEDModel.build(
-    ssp_data=load_ssp("mist_c3k_hr_chabrier_wNE"),
+    ssp_data=load_ssp_data(tengri.download_ssp()),
     observation=Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"])),
     redshift=Fixed(0.1),
     approx=WavePrecomp(catalog_z_range=(0.05, 1.5)),
