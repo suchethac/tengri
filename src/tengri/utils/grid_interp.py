@@ -1621,7 +1621,7 @@ def _smoothstep(u: jnp.ndarray) -> jnp.ndarray:
     return c * c * (3.0 - 2.0 * c)
 
 
-def _pchip_interior_slope(
+def _smooth_interior_slope(
     w1: jnp.ndarray, w2: jnp.ndarray, d_left: jnp.ndarray, d_right: jnp.ndarray
 ) -> jnp.ndarray:
     """Shared interior-tangent implementation: smoothed Fritsch-Carlson interior tangent.
@@ -1677,7 +1677,7 @@ def _pchip_interior_slope(
     return interior_n / inv
 
 
-def _pchip_edge_slope(
+def _smooth_edge_slope(
     h0: jnp.ndarray, h1: jnp.ndarray, m0: jnp.ndarray, m1: jnp.ndarray, *, fence: bool = False
 ) -> jnp.ndarray:
     """Shape-preserving one-sided endpoint slope (smoothed Fritsch & Carlson 1980).
@@ -1725,6 +1725,63 @@ def _pchip_edge_slope(
     )  # c is defined as 0 where both d and m0 vanish; inv cancels in it
     w = _smoothstep(c / _PCHIP_GATE_WIDTH_ANGLE)
     return jnp.where(live, m0 * g_hi * w, 0.0)
+
+
+def _hard_interior_slope(w1, w2, d_left, d_right):
+    """SciPy's interior tangent (weighted harmonic mean, zero unless the secants share a sign).
+
+    Evaluated on secants rescaled by their larger magnitude, so the value is the same at any
+    data scale; the double ``where`` keeps the reverse pass finite.
+    """
+    mono = ((d_left > 0.0) & (d_right > 0.0)) | ((d_left < 0.0) & (d_right < 0.0))
+    inv = _inverse_scale(d_left, d_right)
+    ln = jnp.where(mono, d_left * inv, 1.0)
+    rn = jnp.where(mono, d_right * inv, 1.0)
+    harmonic_n = (w1 + w2) / (w1 / ln + w2 / rn)
+    return jnp.where(mono, harmonic_n, 0.0) / inv
+
+
+def _hard_edge_slope(h0, h1, m0, m1, fence=False):
+    """SciPy's one-sided endpoint slope: zero at an extremum, 3x the boundary secant at the cap."""
+    p = (2.0 * h0 + h1) * m0
+    q = h0 * m1
+    if fence:
+        p, q = jax.lax.optimization_barrier((p, q))
+    d = (p - q) / (h0 + h1)
+    inv = _inverse_scale(d, m0)
+    dn, mn = d * inv, m0 * inv
+    capped = (mn * m1 * inv < 0.0) & (jnp.abs(dn) > 3.0 * jnp.abs(mn))
+    return jnp.where(dn * mn <= 0.0, 0.0, jnp.where(capped, 3.0 * m0, d))
+
+
+def _with_smooth_gradient(hard, smooth):
+    """``hard`` in value, the gradient of ``smooth`` (the gates only shape the derivative)."""
+
+    @jax.custom_jvp
+    def f(*args):
+        return hard(*args)
+
+    @f.defjvp
+    def f_jvp(primals, tangents):
+        return hard(*primals), jax.jvp(smooth, primals, tangents)[1]
+
+    return f
+
+
+_pchip_interior_slope = _with_smooth_gradient(_hard_interior_slope, _smooth_interior_slope)
+_edge_slope_fenced = _with_smooth_gradient(
+    lambda h0, h1, m0, m1: _hard_edge_slope(h0, h1, m0, m1, True),
+    lambda h0, h1, m0, m1: _smooth_edge_slope(h0, h1, m0, m1, fence=True),
+)
+_edge_slope_plain = _with_smooth_gradient(
+    lambda h0, h1, m0, m1: _hard_edge_slope(h0, h1, m0, m1, False),
+    lambda h0, h1, m0, m1: _smooth_edge_slope(h0, h1, m0, m1, fence=False),
+)
+
+
+def _pchip_edge_slope(h0, h1, m0, m1, *, fence: bool = False):
+    """Endpoint slope: SciPy's value, smoothed-gate gradient."""
+    return (_edge_slope_fenced if fence else _edge_slope_plain)(h0, h1, m0, m1)
 
 
 def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray, *, fence: bool = False) -> jnp.ndarray:
