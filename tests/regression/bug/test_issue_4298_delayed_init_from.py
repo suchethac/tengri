@@ -147,3 +147,58 @@ def test_inverse_map_is_finite_on_the_closed_prior_box_and_round_trips(x64):
                 age, back_tau, _ = age_tau_from_latents(u_w, u_age, F[0], F[1], T[0], T[1])
                 assert float(age) == pytest.approx(frac, rel=5e-3 if not x64 else 1e-9)
                 assert float(back_tau) == pytest.approx(tau, rel=5e-3 if not x64 else 1e-9)
+
+
+@pytest.fixture(scope="module")
+def fitter_free_z(ssp_data_fsps):
+    """A latent-mode delayed model with a free redshift (a free axis beside the physical pair)."""
+    sed = SEDModel.build(
+        ssp_data=ssp_data_fsps,
+        observation=Observation(
+            photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i", "sdss_z"])
+        ),
+        approx=None,
+        sfh={"type": "delayed", "all_params": FREE, "log_total_mass": Uniform(8, 12)},
+        dust_attenuation={
+            "type": "single_component",
+            "law": "calzetti",
+            "all_params": Fixed(DEFAULT),
+        },
+        met={"logzsol": Fixed(-0.3)},
+        neb={"type": "none"},
+        redshift=Uniform(0.05, 0.3),
+    )
+    assert _U_W in sed.spec.free_params and "redshift" in sed.spec.free_params
+    mock = generate_mock(sed, sed.spec.sample(KEY), key=KEY, snr=30.0)
+    return Fitter(
+        ForwardModel.build(sed=sed),
+        np.asarray(mock["flux_obs"]),
+        np.asarray(mock["noise"]),
+        approx=None,
+    )
+
+
+_PARTIAL = [(_TAU, _FRAC, 1.0), (_FRAC, _TAU, 0.5)]
+
+
+@pytest.mark.parametrize("given,missing,value", _PARTIAL)
+def test_one_physical_name_alone_is_refused_by_name(fitter, given, missing, value):
+    with pytest.raises(ParameterError, match=missing):
+        fitter.run("map", key=KEY, init_from={given: value})
+
+
+@pytest.mark.parametrize("given,missing,value", _PARTIAL)
+def test_one_physical_name_beside_a_free_parameter_is_refused_by_name(
+    fitter_free_z, given, missing, value
+):
+    with pytest.raises(ParameterError, match=missing):
+        fitter_free_z.run("map", key=KEY, init_from={"redshift": 0.1, given: value})
+
+
+@pytest.mark.parametrize("given,missing,value", _PARTIAL)
+def test_one_physical_name_beside_the_latents_is_refused_by_name(
+    fitter_free_z, given, missing, value
+):
+    start = {"redshift": 0.1, _U_W: 0.3, _U_AGE: 0.7, given: value}
+    with pytest.raises(ParameterError, match=missing):
+        fitter_free_z.run("map", key=KEY, init_from=start)
