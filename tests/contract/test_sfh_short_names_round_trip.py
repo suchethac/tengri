@@ -37,6 +37,7 @@ import pytest
 
 from tengri import DEFAULT, FREE, Fixed, SEDModel, Uniform, builders
 from tengri.components.stellar.sfh.registry import SFH_REGISTRY
+from tengri.parameters.group_transforms import all_latent_names
 from tengri.parameters.groups import (
     _extract_short_name,
     _valid_sfh_types,
@@ -155,15 +156,12 @@ def _sampled_params(sfh_type):
     return tuple(p for p in SFH_REGISTRY[sfh_type].params if p not in _GYR_ALIASES)
 
 
-# The declining_exp latents are valid only in latent mode (#3871); this file tests the
-# OFF grammar, where a user-given latent is refused. Latent mode is covered by
+# Group-transform latents are valid only in latent mode (#4299); this file tests the OFF
+# grammar, where a user-given latent is refused. Latent mode is covered by
 # tests/contract/test_declining_exp_latent_mode.py and _latent_runtime.py.
-_LATENT_ONLY = frozenset({"sfh_declining_exp_u_w", "sfh_declining_exp_u_age"})
-
-
 def _without_latents(params):
     """The sampled names minus the latent-only ones, for the OFF grammar."""
-    return tuple(p for p in params if p not in _LATENT_ONLY)
+    return tuple(p for p in params if p not in all_latent_names())
 
 
 def _gyr_alias_cases():

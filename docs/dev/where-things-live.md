@@ -77,6 +77,12 @@ Each component owns its own `_params.py` (see the list above and the
    the next process start.
 3. Cross-check with `tools/check_param_prefixes.py` (CI guard).
 
+A reparametrization of a parameter group (sampled latents standing for physical names) is a
+`GroupTransform` in `src/tengri/parameters/group_transforms.py`, declared once on the SFH
+family's registry entry (see `_DECLINING_EXP_AGE_TAU_TRANSFORM` in
+`components/stellar/sfh/registry.py`). Consumers call `physical_params`, `publish_physical` and
+`latents_from_physical`; do not write a private map at a call site.
+
 ## Observation, fitting, inference
 
 | Layer | Where |
