@@ -33,17 +33,9 @@ import jax.numpy as jnp
 from tengri._cache_keys import frozen_dataclass_key
 from tengri.protocols.derived_state import DerivedState
 
-# Deprecated alias kept on tengri.protocols.component for one release;
-# imports of ``DerivedBundle`` from this module continue to work via the
-# renamed canonical type ``DerivedState``. The walker in
-# ``tengri.citations.collect`` and a few legacy test fixtures still
-# read this attribute; remove in v1.0.
-DerivedBundle = DerivedState
-
 __all__ = [
     "BARE_NAME_ALLOWLIST",
     "ComponentIOError",
-    "DerivedBundle",
     "DerivedKey",
     "DerivedState",
     "ForwardState",
@@ -63,10 +55,6 @@ class ComponentIOError(ValueError):
     always names the offending component class and the offending derived key,
     with a "Did you mean: ..." hint when a missing producer looks like a typo.
     """
-
-
-# Deprecated alias: old name kept for one release.
-PipelineContractError = ComponentIOError
 
 
 # ─────────────────────────────────────────────────────────────────────
@@ -363,9 +351,7 @@ class ForwardState:
 
     The carrier object for the forward model: holds the SED-in-progress
     plus a typed bag of derived quantities that downstream components
-    read from upstream components. Renamed from ``PipelineState``
-    (2026-05-18) for astronomer-friendly user-facing names;
-    ``PipelineState`` remains as a soft alias for one minor version.
+    read from upstream components.
 
     Each component reads what it needs and returns a new ``ForwardState``
     (immutable). Field semantics match :mod:`tengri.forward.prediction`:
@@ -506,13 +492,6 @@ _tree_util.register_dataclass(
 )
 
 del _tree_util
-
-
-# Soft alias for backwards compatibility. ``ForwardState`` is the canonical
-# name as of 2026-05-18; ``PipelineState`` will be removed in
-# tengri v1.0. Aliasing the class object (rather than wrapping it) preserves
-# isinstance checks and type-annotation equivalence in downstream code.
-PipelineState = ForwardState
 
 
 # ─────────────────────────────────────────────────────────────────────

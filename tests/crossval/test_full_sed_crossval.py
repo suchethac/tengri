@@ -2526,7 +2526,7 @@ class TestCIGALESKIRTOR:
     """Cross-validate tengri SKIRTOR against pCIGALE SKIRTOR2016 templates.
 
     pCIGALE keys: cigale_agn_{name}  and  cigale_agn_{name}_noagn
-    tengri: skirtor_analytic() from tengri.components.agn.skirtor
+    tengri: skirtor_sed() from tengri.components.agn.skirtor
 
     Both codes use the same SKIRTOR2016 template library, so direct shape
     comparison is valid.  Tolerance: 20% in 1–3 μm (10000–30000 Å) where the

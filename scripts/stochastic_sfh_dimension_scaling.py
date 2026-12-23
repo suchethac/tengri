@@ -157,7 +157,7 @@ def synthesize(model, line_defs, fixed_values, truth, seed, phot_snr, line_snr):
     truth_full = {**fixed_values, **truth}
     mp = model.mock(truth_full, snr=phot_snr, key=jax.random.PRNGKey(seed + 10_000))
     flux_phot, noise_phot = np.asarray(mp.flux_obs), np.asarray(mp.noise)
-    lf_true = np.asarray(model.measure_line_fluxes(truth_full, line_defs, fast=False))
+    lf_true = np.asarray(model.measure_line_fluxes(truth_full, line_defs, approx=False))
     lf_err = np.abs(lf_true) / line_snr
     lf_obs = lf_true + lf_err * np.random.default_rng(seed + 20_000).standard_normal(lf_true.shape)
     return flux_phot, noise_phot, lf_obs, lf_err, lf_true

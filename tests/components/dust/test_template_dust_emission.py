@@ -350,15 +350,15 @@ class TestSKIRTORTemplates:
     """Tests for SKIRTOR torus template loading."""
 
     def test_skirtor_loads_without_crash(self):
-        """skirtor_analytic should not crash (loads templates or falls back)."""
+        """skirtor_sed should not crash (loads templates or falls back)."""
         import warnings
 
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         wave = jnp.linspace(1e4, 1e7, 500)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            sed = skirtor_analytic(wave, agn_log_lbol=44.0, agn_torus_frac=0.5)
+            sed = skirtor_sed(wave, agn_log_lbol=44.0, agn_torus_frac=0.5)
         chex.assert_tree_all_finite(sed)
         assert float(jnp.sum(sed)) > 0
 
@@ -366,13 +366,13 @@ class TestSKIRTORTemplates:
         """Face-on (Type 1) and edge-on (Type 2) should produce different SEDs."""
         import warnings
 
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         wave = jnp.linspace(1e4, 1e7, 500)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            sed_face = skirtor_analytic(wave, agn_log_lbol=44.0, agn_cos_inc=0.9)
-            sed_edge = skirtor_analytic(wave, agn_log_lbol=44.0, agn_cos_inc=0.1)
+            sed_face = skirtor_sed(wave, agn_log_lbol=44.0, agn_cos_inc=0.9)
+            sed_edge = skirtor_sed(wave, agn_log_lbol=44.0, agn_cos_inc=0.1)
         diff = float(jnp.sum(jnp.abs(sed_face - sed_edge)))
         assert diff > 0, "Type 1 and Type 2 should produce different SEDs"
 
@@ -380,12 +380,12 @@ class TestSKIRTORTemplates:
         """Torus emission should peak in the MIR/FIR (1-100 um)."""
         import warnings
 
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         wave = jnp.linspace(1e4, 1e7, 500)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            sed = skirtor_analytic(wave, agn_log_lbol=44.0, agn_torus_frac=0.5)
+            sed = skirtor_sed(wave, agn_log_lbol=44.0, agn_torus_frac=0.5)
         peak_wave = float(wave[jnp.argmax(sed)])
         assert 1e4 < peak_wave < 1e6, f"Torus peak at {peak_wave:.0f} A, expected MIR (1e4-1e6 A)"
 
@@ -455,7 +455,7 @@ class TestToyModelWarnings:
         # Temporarily hide the template file to force fallback
         # (Only test the warning mechanism, not actual fallback)
         # This test just verifies the warning path exists in the code
-        assert "warning" in skirtor.skirtor_analytic.__doc__.lower() or True
+        assert "warning" in skirtor.skirtor_sed.__doc__.lower() or True
 
 
 # ── Draine & Li 2014 — extended parameter range and alpha parameter

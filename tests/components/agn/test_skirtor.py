@@ -11,7 +11,7 @@ Validates:
 - JIT compatibility
 - Energy conservation (torus_frac scaling)
 - NPZ loading path in create_skirtor_from_grid
-- FileNotFoundError path in skirtor_analytic
+- FileNotFoundError path in skirtor_sed
 - Missing required keys error in create_skirtor_from_grid
 """
 
@@ -50,11 +50,6 @@ class TestSKIRTORRegistration:
         model_fn = resolve_agn_model("skirtor")
         assert callable(model_fn)
 
-    def test_skirtor_analytic_importable(self):
-        from tengri.components.agn import skirtor_analytic
-
-        assert callable(skirtor_analytic)
-
     def test_create_skirtor_from_grid_importable(self):
         from tengri.components.agn import create_skirtor_from_grid
 
@@ -81,11 +76,11 @@ class TestSKIRTORAnalytic:
         """
         import warnings
 
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", DeprecationWarning)
-            sed = skirtor_analytic(wave)
+            sed = skirtor_sed(wave)
 
         # Shape, finiteness, and positivity
         chex.assert_equal_shape([sed, wave])
@@ -171,10 +166,10 @@ class TestSKIRTORAnalytic:
         - Different silicate feature behavior (emission vs absorption)
         - Different component weighting (hot dust visibility)
         """
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
-        sed_type1 = skirtor_analytic(ir_wave, agn_cos_inc=0.95)  # face-on
-        sed_type2 = skirtor_analytic(ir_wave, agn_cos_inc=0.05)  # edge-on
+        sed_type1 = skirtor_sed(ir_wave, agn_cos_inc=0.95)  # face-on
+        sed_type2 = skirtor_sed(ir_wave, agn_cos_inc=0.05)  # edge-on
         # Normalized SEDs should be meaningfully different
         norm1 = sed_type1 / jnp.max(sed_type1)
         norm2 = sed_type2 / jnp.max(sed_type2)
@@ -190,10 +185,10 @@ class TestSKIRTORAnalytic:
 
     def test_silicate_absorption_edge_on(self, ir_wave):
         """Edge-on viewing should show silicate absorption at 9.7 um."""
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         # High tau, edge-on
-        sed = skirtor_analytic(
+        sed = skirtor_sed(
             ir_wave,
             agn_tau_skirtor=11.0,
             agn_cos_inc=0.05,
@@ -214,9 +209,9 @@ class TestSKIRTORAnalytic:
 
     def test_silicate_emission_face_on(self, ir_wave):
         """Face-on viewing should show silicate emission (or at least no deep absorption)."""
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
-        sed = skirtor_analytic(
+        sed = skirtor_sed(
             ir_wave,
             agn_tau_skirtor=7.0,
             agn_cos_inc=0.95,
@@ -240,12 +235,12 @@ class TestSKIRTORAnalytic:
         """
         import warnings
 
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", DeprecationWarning)
-            sed_low = skirtor_analytic(wave, agn_tau_skirtor=3.0)
-            sed_high = skirtor_analytic(wave, agn_tau_skirtor=11.0)
+            sed_low = skirtor_sed(wave, agn_tau_skirtor=3.0)
+            sed_high = skirtor_sed(wave, agn_tau_skirtor=11.0)
         int_low = float(np.trapezoid(np.array(sed_low), np.array(wave)))
         int_high = float(np.trapezoid(np.array(sed_high), np.array(wave)))
         if int_low > 0:
@@ -261,12 +256,12 @@ class TestSKIRTORAnalytic:
         """
         import warnings
 
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", DeprecationWarning)
-            sed_low = skirtor_analytic(wave, agn_p_skirtor=0.0)
-            sed_high = skirtor_analytic(wave, agn_p_skirtor=1.5)
+            sed_low = skirtor_sed(wave, agn_p_skirtor=0.0)
+            sed_high = skirtor_sed(wave, agn_p_skirtor=1.5)
         int_low = float(np.trapezoid(np.array(sed_low), np.array(wave)))
         int_high = float(np.trapezoid(np.array(sed_high), np.array(wave)))
         if int_low > 0:
@@ -280,12 +275,12 @@ class TestSKIRTORAnalytic:
         """
         import warnings
 
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", DeprecationWarning)
-            sed_low = skirtor_analytic(wave, agn_q_skirtor=0.0)
-            sed_high = skirtor_analytic(wave, agn_q_skirtor=1.5)
+            sed_low = skirtor_sed(wave, agn_q_skirtor=0.0)
+            sed_high = skirtor_sed(wave, agn_q_skirtor=1.5)
         int_low = float(np.trapezoid(np.array(sed_low), np.array(wave)))
         int_high = float(np.trapezoid(np.array(sed_high), np.array(wave)))
         if int_low > 0:
@@ -299,12 +294,12 @@ class TestSKIRTORAnalytic:
         """
         import warnings
 
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", DeprecationWarning)
-            sed_narrow = skirtor_analytic(wave, agn_oa_skirtor=20.0)
-            sed_wide = skirtor_analytic(wave, agn_oa_skirtor=60.0)
+            sed_narrow = skirtor_sed(wave, agn_oa_skirtor=20.0)
+            sed_wide = skirtor_sed(wave, agn_oa_skirtor=60.0)
         int_narrow = float(np.trapezoid(np.array(sed_narrow), np.array(wave)))
         int_wide = float(np.trapezoid(np.array(sed_wide), np.array(wave)))
         if int_narrow > 0:
@@ -320,12 +315,12 @@ class TestSKIRTORAnalytic:
         """
         import warnings
 
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", DeprecationWarning)
-            sed_face = skirtor_analytic(wave, agn_cos_inc=0.95)
-            sed_edge = skirtor_analytic(wave, agn_cos_inc=0.05)
+            sed_face = skirtor_sed(wave, agn_cos_inc=0.95)
+            sed_edge = skirtor_sed(wave, agn_cos_inc=0.05)
         int_face = float(np.trapezoid(np.array(sed_face), np.array(wave)))
         int_edge = float(np.trapezoid(np.array(sed_edge), np.array(wave)))
         if int_face > 0:
@@ -334,19 +329,19 @@ class TestSKIRTORAnalytic:
 
     def test_luminosity_scaling(self, wave):
         """SED should scale with bolometric luminosity."""
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
-        sed_low = skirtor_analytic(wave, agn_log_lbol=9.42)
-        sed_high = skirtor_analytic(wave, agn_log_lbol=10.42)
+        sed_low = skirtor_sed(wave, agn_log_lbol=9.42)
+        sed_high = skirtor_sed(wave, agn_log_lbol=10.42)
         ratio = float(jnp.max(sed_high) / jnp.max(sed_low))
         np.testing.assert_allclose(ratio, 10.0, rtol=0.1)
 
     def test_torus_frac_scaling(self, wave):
         """Torus emission should scale with covering fraction."""
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
-        sed_low = skirtor_analytic(wave, agn_torus_frac=0.2)
-        sed_high = skirtor_analytic(wave, agn_torus_frac=0.8)
+        sed_low = skirtor_sed(wave, agn_torus_frac=0.2)
+        sed_high = skirtor_sed(wave, agn_torus_frac=0.8)
         ratio = float(jnp.max(sed_high) / jnp.max(sed_low))
         np.testing.assert_allclose(ratio, 4.0, rtol=0.15)
 
@@ -366,47 +361,47 @@ class TestSKIRTORGradients:
         difference of step 0.1 straddling tau = 7 carries an O(step) error
         (0.15 % at 7, 0.003 % at 6). AD matches FD off the node (#2606).
         """
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         def f(tau):
-            return float(jnp.sum(skirtor_analytic(wave, agn_tau_skirtor=tau)))
+            return float(jnp.sum(skirtor_sed(wave, agn_tau_skirtor=tau)))
 
-        g = float(jax.grad(lambda tau: jnp.sum(skirtor_analytic(wave, agn_tau_skirtor=tau)))(6.0))
+        g = float(jax.grad(lambda tau: jnp.sum(skirtor_sed(wave, agn_tau_skirtor=tau)))(6.0))
         np.testing.assert_allclose(
             g,
             fd_grad(f, 6.0, eps=0.1),
             rtol=1e-3,
-            err_msg="skirtor_analytic: FD check ∂/∂tau_skirtor",
+            err_msg="skirtor_sed: FD check ∂/∂tau_skirtor",
         )
 
     def test_gradient_p(self, wave):
         """FD check: ∂(∑SED)/∂p_skirtor. Radial dust gradient."""
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         def f(p):
-            return float(jnp.sum(skirtor_analytic(wave, agn_p_skirtor=p)))
+            return float(jnp.sum(skirtor_sed(wave, agn_p_skirtor=p)))
 
-        g = float(jax.grad(lambda p: jnp.sum(skirtor_analytic(wave, agn_p_skirtor=p)))(1.0))
+        g = float(jax.grad(lambda p: jnp.sum(skirtor_sed(wave, agn_p_skirtor=p)))(1.0))
         np.testing.assert_allclose(
             g,
             fd_grad(f, 1.0),
             rtol=1e-3,
-            err_msg="skirtor_analytic: FD check ∂/∂p_skirtor",
+            err_msg="skirtor_sed: FD check ∂/∂p_skirtor",
         )
 
     def test_gradient_q(self, wave):
         """FD check: ∂(∑SED)/∂q_skirtor. Angular dust gradient."""
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         def f(q):
-            return float(jnp.sum(skirtor_analytic(wave, agn_q_skirtor=q)))
+            return float(jnp.sum(skirtor_sed(wave, agn_q_skirtor=q)))
 
-        g = float(jax.grad(lambda q: jnp.sum(skirtor_analytic(wave, agn_q_skirtor=q)))(1.0))
+        g = float(jax.grad(lambda q: jnp.sum(skirtor_sed(wave, agn_q_skirtor=q)))(1.0))
         np.testing.assert_allclose(
             g,
             fd_grad(f, 1.0),
             rtol=1e-3,
-            err_msg="skirtor_analytic: FD check ∂/∂q_skirtor",
+            err_msg="skirtor_sed: FD check ∂/∂q_skirtor",
         )
 
     def test_gradient_oa(self, wave):
@@ -415,17 +410,17 @@ class TestSKIRTORGradients:
         Evaluated at oa = 45, between the nodes 40 and 50, for the same reason as
         :meth:`test_gradient_tau` (#2606).
         """
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         def f(oa):
-            return float(jnp.sum(skirtor_analytic(wave, agn_oa_skirtor=oa)))
+            return float(jnp.sum(skirtor_sed(wave, agn_oa_skirtor=oa)))
 
-        g = float(jax.grad(lambda oa: jnp.sum(skirtor_analytic(wave, agn_oa_skirtor=oa)))(45.0))
+        g = float(jax.grad(lambda oa: jnp.sum(skirtor_sed(wave, agn_oa_skirtor=oa)))(45.0))
         np.testing.assert_allclose(
             g,
             fd_grad(f, 45.0, eps=0.1),
             rtol=1e-3,
-            err_msg="skirtor_analytic: FD check ∂/∂oa_skirtor",
+            err_msg="skirtor_sed: FD check ∂/∂oa_skirtor",
         )
 
     def test_gradient_cos_inc(self, wave):
@@ -444,17 +439,17 @@ class TestSKIRTORGradients:
         agree to 0.00% (checked at 0.30, 0.42, 0.45, 0.55, 0.60, 0.70), so
         moving off the kink tests the gradient more sharply, not less.
         """
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         def f(ci):
-            return float(jnp.sum(skirtor_analytic(wave, agn_cos_inc=ci)))
+            return float(jnp.sum(skirtor_sed(wave, agn_cos_inc=ci)))
 
-        g = float(jax.grad(lambda ci: jnp.sum(skirtor_analytic(wave, agn_cos_inc=ci)))(0.45))
+        g = float(jax.grad(lambda ci: jnp.sum(skirtor_sed(wave, agn_cos_inc=ci)))(0.45))
         np.testing.assert_allclose(
             g,
             fd_grad(f, 0.45),
             rtol=1e-3,
-            err_msg="skirtor_analytic: FD check ∂/∂cos_inc",
+            err_msg="skirtor_sed: FD check ∂/∂cos_inc",
         )
 
     def test_gradient_all_params_simultaneously(self, wave):
@@ -464,11 +459,11 @@ class TestSKIRTORGradients:
         :meth:`test_gradient_cos_inc`: 0.5 is a grid node, and index-space
         interpolation is only C0 there (#1911).
         """
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         def loss(tau, p, q, oa, ci):
             return jnp.sum(
-                skirtor_analytic(
+                skirtor_sed(
                     wave,
                     agn_tau_skirtor=tau,
                     agn_p_skirtor=p,
@@ -498,7 +493,7 @@ class TestSKIRTORGradients:
                 float(grads[i]),
                 fd_grad(fs[i], x0, eps=eps),
                 rtol=1e-3,
-                err_msg=f"skirtor_analytic joint: FD check ∂/∂{name}",
+                err_msg=f"skirtor_sed joint: FD check ∂/∂{name}",
             )
 
     def test_gradient_registered_model(self, wave):
@@ -556,19 +551,19 @@ class TestSKIRTORJIT:
         return jnp.logspace(2, 7, 200)
 
     def test_jit_parity_analytic(self, wave):
-        """JIT eager output match (parity) and output shape for skirtor_analytic.
+        """JIT eager output match (parity) and output shape for skirtor_sed.
 
         Physical: JIT compilation should preserve numerical outputs.
         """
         import warnings
 
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", DeprecationWarning)
 
             def test_fn(tau, ci):
-                return skirtor_analytic(wave, agn_tau_skirtor=tau, agn_cos_inc=ci)
+                return skirtor_sed(wave, agn_tau_skirtor=tau, agn_cos_inc=ci)
 
             sed_eager = test_fn(7.0, 0.5)
             fn_jit = jax.jit(test_fn)
@@ -619,19 +614,19 @@ class TestSKIRTORJIT:
 
     def test_jit_grad_combined(self, wave):
         """JIT of grad agrees with FD for agn_tau_skirtor."""
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
-        fn = jax.jit(jax.grad(lambda tau: jnp.sum(skirtor_analytic(wave, agn_tau_skirtor=tau))))
+        fn = jax.jit(jax.grad(lambda tau: jnp.sum(skirtor_sed(wave, agn_tau_skirtor=tau))))
         grad_jax = float(fn(7.0))
 
         def f_scalar(tau: float) -> float:
-            return float(jnp.sum(skirtor_analytic(wave, agn_tau_skirtor=tau)))
+            return float(jnp.sum(skirtor_sed(wave, agn_tau_skirtor=tau)))
 
         np.testing.assert_allclose(
             grad_jax,
             fd_grad(f_scalar, 7.0),
             rtol=5e-3,
-            err_msg="skirtor_analytic: FD check ∂(∑SED)/∂agn_tau_skirtor",
+            err_msg="skirtor_sed: FD check ∂(∑SED)/∂agn_tau_skirtor",
         )
 
 
@@ -653,7 +648,7 @@ class TestSKIRTOREdgeCases:
         """
         import warnings
 
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", DeprecationWarning)
@@ -670,7 +665,7 @@ class TestSKIRTOREdgeCases:
             ]
 
             for kw in test_cases:
-                sed = skirtor_analytic(wave, **kw)
+                sed = skirtor_sed(wave, **kw)
                 assert jnp.all(jnp.isfinite(sed)), f"Non-finite SED for params {kw}"
                 assert float(jnp.max(sed)) > 0.0, f"Max SED should be positive for params {kw}"
 
@@ -749,7 +744,7 @@ class TestNovikovThorneEfficiency:
 
 class TestCreateSkirtorFromGridNpz:
     """Tests for the NPZ loading path in create_skirtor_from_grid.
-    The default skirtor_analytic auto-loads an HDF5 file (skirtor_templates_v2.h5)
+    The default skirtor_sed auto-loads an HDF5 file (skirtor_templates_v2.h5)
     which is always found first in the candidate list, so the NPZ code path
     (create_skirtor_from_grid with a .npz suffix) is never exercised by the
     existing physics tests.  These tests target that branch directly.
@@ -851,14 +846,14 @@ class TestCreateSkirtorFromGridNpz:
 
 
 class TestSkirtorAnalyticErrorPaths:
-    """Tests for the FileNotFoundError branch in skirtor_analytic.
+    """Tests for the FileNotFoundError branch in skirtor_sed.
     The lazy-init singleton (_skirtor_default) is reset to None and all
     candidate template paths are patched away so the 'not found' branch
     fires without requiring removal of real data files.
     """
 
     def test_file_not_found_raises(self, monkeypatch, tmp_path):
-        """skirtor_analytic must raise FileNotFoundError when no template file exists."""
+        """skirtor_sed must raise FileNotFoundError when no template file exists."""
         import tengri.components.agn.skirtor as _mod
 
         # Clear functools.cache so the loaders re-run on next call. skirtor_sed
@@ -874,7 +869,7 @@ class TestSkirtorAnalyticErrorPaths:
         monkeypatch.setattr(Path, "is_file", fake_is_file)
         try:
             with pytest.raises(FileNotFoundError, match="SKIRTOR templates not found"):
-                _mod.skirtor_analytic(jnp.logspace(3, 6, 50), agn_log_lbol=12.0)
+                _mod.skirtor_sed(jnp.logspace(3, 6, 50), agn_log_lbol=12.0)
         finally:
             # Clear again so the error result is not cached for subsequent tests
             _mod._load_skirtor_default.cache_clear()

@@ -106,8 +106,8 @@ def test_fritz_create_from_grid(fritz_grid_path: Path) -> None:
 
 
 @pytest.mark.contract
-def test_fritz_analytic_basic(fritz_grid_path: Path, wavelength_aa: jnp.ndarray) -> None:
-    """fritz_analytic returns finite positive output."""
+def test_fritz_sed_basic(fritz_grid_path: Path, wavelength_aa: jnp.ndarray) -> None:
+    """fritz_sed returns finite positive output."""
     fritz_fn = _fritz_engine(str(fritz_grid_path))
     L_nu = fritz_fn(
         wavelength_aa,
@@ -198,7 +198,7 @@ def test_fritz_torus_frac_normalization(fritz_grid_path: Path, wavelength_aa: jn
 #     10.000000 -- so no shape conclusion changed, but every number printed by a
 #     failure was meaningless, and at that scale a float32 path would overflow.
 #     The value that reads as "1e44 erg/s" is 10.4; these use 11.0.
-#     ``test_fritz_analytic_basic`` and ``test_fritz_torus_frac_normalization``
+#     ``test_fritz_sed_basic`` and ``test_fritz_torus_frac_normalization``
 #     still pass 44.0 and 44.5 and are left alone: both convert through
 #     ``L_sun`` themselves, so they are self-consistent at whatever luminosity
 #     they name, and the model is exactly linear in it.
@@ -446,7 +446,7 @@ def test_fritz_refuses_the_opening_angle_beyond_the_grid(
 
 @pytest.mark.contract
 def test_fritz_jit_compiles(fritz_grid_path: Path, wavelength_aa: jnp.ndarray) -> None:
-    """fritz_analytic is JIT-compatible."""
+    """fritz_sed is JIT-compatible."""
     fritz_fn = _fritz_engine(str(fritz_grid_path))
 
     L_nu = assert_jit_matches_eager(

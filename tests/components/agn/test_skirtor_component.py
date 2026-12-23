@@ -5,7 +5,7 @@ Validates:
 - isinstance(SKIRTORTorus, SEDModelComponent)
 - Registry entry under name "skirtor"
 - Free parameter discovery and units preservation
-- Parity vs existing skirtor_analytic for same parameters
+- Parity vs existing skirtor_sed for same parameters
 - Cross-component output (log_L_agn_torus) publishing
 - Missing template data: zero emission when no grid was requested, a loud
   FileNotFoundError when a named grid cannot be loaded
@@ -244,7 +244,7 @@ class TestSKIRTORParameterDiscovery:
 
 @pytest.mark.skipif(not _has_skirtor_data, reason="SKIRTOR template data not available")
 class TestSKIRTORPredictParity:
-    """Test numerical equivalence to original skirtor_analytic."""
+    """Test numerical equivalence to original skirtor_sed."""
 
     @pytest.fixture
     def wave(self):
@@ -317,7 +317,7 @@ class TestSKIRTORPredictParity:
             "start passing unnoticed."
         ),
     )
-    def test_parity_vs_skirtor_analytic(self, skirtor_component, wave):
+    def test_parity_vs_skirtor_sed(self, skirtor_component, wave):
         """Output matches create_skirtor_from_grid result."""
         from tengri.components.agn.skirtor import create_skirtor_from_grid
 

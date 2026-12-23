@@ -99,11 +99,11 @@ def _citations_from_components(obj: Any) -> list[str]:
 
 
 def _find_model_config(obj: Any) -> Any:
-    """Return a ModelConfig-like object from ``obj``, or ``None``."""
+    """Return a SEDModelConfig-like object from ``obj``, or ``None``."""
     mc = getattr(obj, "model_config", None)
     if mc is not None:
         return mc
-    # obj itself might already be a ModelConfig (has dust/nebular/igm fields).
+    # obj itself might already be a SEDModelConfig (has dust/nebular/igm fields).
     if any(hasattr(obj, f) for f in ("dust", "nebular", "igm", "sfh")):
         return obj
     return None
@@ -448,7 +448,7 @@ def _keys_from_live_registry(obj: Any) -> list[str]:
 
     # IGM mean-model + DLA (observed-frame absorption). The config-based
     # ``_collect_keys`` path only fires when ``_find_model_config`` resolves a
-    # ModelConfig; a live SEDModel exposes these on the spec, so map them here
+    # SEDModelConfig; a live SEDModel exposes these on the spec, so map them here
     # too (mean-IGM inoue/madau/meiksin06/asada25 + DLA cite their papers).
     if getattr(spec, "apply_igm", False):
         igm_model = getattr(spec, "igm_model", None)
@@ -460,7 +460,7 @@ def _keys_from_live_registry(obj: Any) -> list[str]:
     # Nebular backend, X-ray, radio, shock: read off the live model (``obj``);
     # these are not exposed as flat spec attributes the way the mean-IGM model
     # is. The config-based ``_collect_keys`` path handles nebular only when
-    # ``_find_model_config`` resolves a ModelConfig (it returns None for a live
+    # ``_find_model_config`` resolves a SEDModelConfig (it returns None for a live
     # SEDModel), so map them here too. See #938.
     backend = getattr(obj, "_nebular_backend", None)
     backend_name = getattr(backend, "name", None)

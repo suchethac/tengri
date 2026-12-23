@@ -57,7 +57,7 @@ def _restband_lnu(state) -> jnp.ndarray:
 
     Parameters
     ----------
-    state : PipelineState
+    state : ForwardState
         Carrying the ``*_restband_lnu_precomp`` family and the rest-band dust screens.
 
     Returns

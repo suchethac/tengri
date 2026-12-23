@@ -45,7 +45,6 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri._deprecated import deprecated_alias
 from tengri.components.agn._params import (
     DEFAULT_AGN_FRITZ_BETA,
     DEFAULT_AGN_FRITZ_GAMMA,
@@ -1111,7 +1110,7 @@ def fritz_components(*args, **kwargs) -> FritzComponents:
         Covering factor [0, 1]. Default: 0.5.
     agn_fritz_r_ratio, agn_fritz_tau, agn_fritz_beta, agn_fritz_gamma,
     agn_fritz_oa, agn_fritz_psy : float, optional
-        Grid parameters (see fritz_analytic docstring).
+        Grid parameters (see fritz_sed docstring).
     _template : callable, optional
         Pre-loaded template function (for JIT threading). When provided,
         uses this instead of the module-level cached loader. Internal use.
@@ -1141,8 +1140,3 @@ def fritz_components(*args, **kwargs) -> FritzComponents:
     else:
         fn = _load_fritz_components()
     return fn(*args, **kwargs)
-
-
-# Deprecated: "_analytic" was a misnomer; Fritz+2006 is a 6D template-grid
-# interpolation, not a closed-form model. Use fritz_sed. Removed in v1.0.
-fritz_analytic = deprecated_alias(fritz_sed, old_name="fritz_analytic", new_name="fritz_sed")

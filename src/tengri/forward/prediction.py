@@ -82,7 +82,6 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri._deprecated import UNSET, resolve_renamed_flag
 from tengri._mapping import ReadOnlyPropertyMapping
 from tengri.forward.line_catalog import join_line_catalog, line_contributors
 
@@ -2446,7 +2445,7 @@ class Prediction:
         self._ensure_sed()
         return self._cache["sed_total"]
 
-    def photometry(self, filters=None, approx=False, *, fast=UNSET):
+    def photometry(self, filters=None, approx=False):
         r"""Observed-frame photometric flux densities.
 
         Integrates the model SED through each filter and applies the cosmological
@@ -2470,8 +2469,6 @@ class Prediction:
             when the model was built with ``approx=WavePrecomp(...)``. If
             `filters` is also provided, raises ValueError. Default: False
             (exact path).
-        fast : bool, optional
-            Deprecated spelling of `approx`. Removed in v1.0.
 
         Returns
         -------
@@ -2485,9 +2482,6 @@ class Prediction:
             ``approx=True`` is requested, or if both `filters` and ``approx=True``.
         ValueError
             If no photometry is configured on the model.
-        TypeError
-            If both `approx` and the deprecated `fast` are passed with
-            contradictory values.
 
         Notes
         -----
@@ -2535,13 +2529,6 @@ class Prediction:
         >>> phot_custom.shape
         (2,)
         """
-        approx = resolve_renamed_flag(
-            approx,
-            fast,
-            old_name="fast",
-            new_name="approx",
-            caller="Prediction.photometry",
-        )
         # A model built without an observation is a valid rest-frame-only model
         # (pred.rest_sed(), pred.stellar_mass, ... all work), but has nothing to
         # project photometry onto. Name the fix instead of crashing with a bare
@@ -2634,7 +2621,7 @@ class Prediction:
             self._ensure_state(), self._params, self._model.observation.photometry
         )
 
-    def magnitudes(self, filters=None, approx=False, *, fast=UNSET):
+    def magnitudes(self, filters=None, approx=False):
         r"""AB magnitudes through filters.
 
         Computes AB magnitudes by converting observed flux densities from
@@ -2651,8 +2638,6 @@ class Prediction:
             `filters` is also provided, raises ValueError. Default: False
             (exact path). See :meth:`photometry` for the measured size of the
             approximation.
-        fast : bool, optional
-            Deprecated spelling of `approx`. Removed in v1.0.
 
         Returns
         -------
@@ -2666,9 +2651,6 @@ class Prediction:
             ``approx=True`` is requested, or if both `filters` and ``approx=True``.
         ValueError
             If no photometry is configured on the model.
-        TypeError
-            If both `approx` and the deprecated `fast` are passed with
-            contradictory values.
 
         Notes
         -----
@@ -2698,19 +2680,10 @@ class Prediction:
         """
         from tengri.utils.magnitudes import fnu_to_ab_mag
 
-        # Resolved here rather than forwarded, so the DeprecationWarning names
-        # ``magnitudes`` (what the user called) and not ``photometry``.
-        approx = resolve_renamed_flag(
-            approx,
-            fast,
-            old_name="fast",
-            new_name="approx",
-            caller="Prediction.magnitudes",
-        )
         fnu = self.photometry(filters=filters, approx=approx)
         return fnu_to_ab_mag(fnu)
 
-    def spectrum(self, wave_obs=None, approx=False, *, fast=UNSET):
+    def spectrum(self, wave_obs=None, approx=False):
         r"""Instrument-grid, LSF-convolved spectrum.
 
         Computes the observed-frame spectrum at the instrument wavelength grid,
@@ -2725,8 +2698,6 @@ class Prediction:
             If True, use the build-time ``SpectrumPrecomp`` approximation. Only
             valid when the model was built with ``approx=SpectrumPrecomp(...)``.
             Default False (exact).
-        fast : bool, optional
-            Deprecated spelling of `approx`. Removed in v1.0.
 
         Returns
         -------
@@ -2738,9 +2709,6 @@ class Prediction:
         ValueError
             If no spectroscopy is configured on the model, or if ``approx=True``
             on a model not built with ``approx=SpectrumPrecomp(...)``.
-        TypeError
-            If both `approx` and the deprecated `fast` are passed with
-            contradictory values.
 
         Notes
         -----
@@ -2762,13 +2730,6 @@ class Prediction:
         >>> spec.shape
         (2048,)
         """
-        approx = resolve_renamed_flag(
-            approx,
-            fast,
-            old_name="fast",
-            new_name="approx",
-            caller="Prediction.spectrum",
-        )
         if self._model.observation is None or self._model.observation.spectroscopy is None:
             raise ValueError(
                 "No spectroscopy is configured on the model. "

@@ -244,7 +244,7 @@ These are not numerical bugs but missing or placeholder implementations that pro
 
 **File:** `src/tengri/models/agn/torus.py`
 **Functions:** `simple_torus`, `two_temperature_torus`
-**Fix:** Both functions now emit `DeprecationWarning` at call time, directing users to `skirtor_analytic`. Regression tests in `tests/unit/test_torus_deprecation.py` (8 tests) verify: warning is emitted, message mentions `skirtor_analytic`, output is still finite/non-negative, shape differs from featureless MBB (silicate opacity present).
+**Fix:** Both functions now emit `DeprecationWarning` at call time, directing users to `skirtor_sed`. Regression tests in `tests/unit/test_torus_deprecation.py` (8 tests) verify: warning is emitted, message mentions `skirtor_sed`, output is still finite/non-negative, shape differs from featureless MBB (silicate opacity present).
 **Note:** The toy models still exist for testing and fast prototyping. A full RT implementation (SKIRTOR or CLUMPY) remains future work.
 **Reference:** Stalevski et al. 2012, MNRAS 420, 2756 (SKIRTOR); Nenkova et al. 2008, ApJ 685, 147 (CLUMPY).
 

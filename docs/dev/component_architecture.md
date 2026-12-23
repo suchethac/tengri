@@ -47,7 +47,7 @@ from typing import Any
 import jax.numpy as jnp
 
 from tengri.protocols.component import (
-    ParamDeclaration, PipelineState, SEDComponentConfig, SEDComponentState,
+    ParamDeclaration, ForwardState, SEDComponentConfig, SEDComponentState,
 )
 from tengri.parameters.priors import Fixed, Uniform
 
@@ -90,9 +90,9 @@ class MyPhysicsSEDComponent:
 
     def apply(
         self,
-        state: PipelineState,
+        state: ForwardState,
         params: Mapping[str, jnp.ndarray],
-    ) -> PipelineState:
+    ) -> ForwardState:
         # Pure JAX. No file I/O, no numpy primitives, no float() casts on
         # traced arrays.
         new_sed = ...  # whatever your physics computes
@@ -130,7 +130,7 @@ class MyPhysicsSEDComponent:
 
 ```python
 from tengri.forward import build_components, run_components
-from tengri.protocols.component import PipelineState
+from tengri.protocols.component import ForwardState
 
 components = build_components(
     ssp_data=ssp,
@@ -142,7 +142,7 @@ components = build_components(
 )
 state = run_components(
     components,
-    PipelineState(wave=ssp.ssp_wave),
+    ForwardState(wave=ssp.ssp_wave),
     params,
 )
 # state.sed_intrinsic, state.derived[<your keys>] etc. populated.

@@ -153,7 +153,7 @@ ADR-0010) → posterior-sample drawing helpers.
 ## Where things definitely are NOT
 
 - **Not in `protocols/`** — `protocols/` holds *interface definitions*
-  (`SEDComponent`, `DerivedBundle`, `PipelineState`, etc.), not business logic.
+  (`SEDComponent`, `DerivedState`, `ForwardState`, etc.), not business logic.
   The real forward-model orchestrator is `forward/sed_model.py`.
   (This directory was called `core/` before May 2026 — the old path still
   works via a one-shot DeprecationWarning shim.)

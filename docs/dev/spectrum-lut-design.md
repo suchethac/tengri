@@ -147,7 +147,7 @@ than the full rest-frame grid.
    `src/tengri/forward/sed_model.py` (or a sibling module). Frozen,
    no params for v0. Future: `taylor_order` mirroring `WavePrecomp`.
 2. **State publication**: a new `spec_eff_waves` key in
-   `DerivedBundle` and `_CANONICAL_UNITS` (units `"Å"`).
+   `DerivedState` and `_CANONICAL_UNITS` (units `"Å"`).
 3. **Per-component LUT publishing**: extend the
    `SEDModelComponent.apply()` dispatch to produce
    `<name>_spec_lnu_precomp` LUTs in addition to the photometry LUT.

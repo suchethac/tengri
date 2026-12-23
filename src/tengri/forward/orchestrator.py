@@ -51,42 +51,37 @@ __all__ = [
 # Components that have not been annotated contribute the safe empty-tuple
 # default. These three helpers live at module scope so both
 # validate_pipeline and topological_sort can reuse them.
-#
-# Renamed from ``outputs`` / ``inputs`` / ``optional_inputs``. For one
-# minor version the accessors fall back to the old names with a
-# ``DeprecationWarning`` so components can be migrated incrementally;
-# the old names are removed in v1.0.
-
-
-def _contract_method(c: SEDComponent, new: str, old: str) -> tuple[DerivedKey, ...]:
-    fn = getattr(c, new, None)
-    if callable(fn):
-        return tuple(fn())
-    legacy = getattr(c, old, None)
-    if callable(legacy):
-        import warnings
-
-        warnings.warn(
-            f"Component {type(c).__name__!r} declares `{old}()`; this is "
-            f"deprecated and will be removed in tengri v1.0. Rename the "
-            f"method to `{new}()`.",
-            DeprecationWarning,
-            stacklevel=3,
-        )
-        return tuple(legacy())
-    return ()
 
 
 def _outputs(c: SEDComponent) -> tuple[DerivedKey, ...]:
-    return _contract_method(c, "outputs", "publishes")
+    fn = getattr(c, "outputs", None)
+    if callable(fn):
+        return tuple(fn())
+    if callable(getattr(c, "publishes", None)):
+        raise ComponentIOError(
+            f"Component {type(c).__name__!r} declares publishes(), which was "
+            f"renamed to outputs(). Rename the method to outputs()."
+        )
+    return ()
 
 
 def _inputs(c: SEDComponent) -> tuple[DerivedKey, ...]:
-    return _contract_method(c, "inputs", "requires")
+    fn = getattr(c, "inputs", None)
+    if callable(fn):
+        return tuple(fn())
+    if callable(getattr(c, "requires", None)):
+        raise ComponentIOError(
+            f"Component {type(c).__name__!r} declares requires(), which was "
+            f"renamed to inputs(). Rename the method to inputs()."
+        )
+    return ()
 
 
 def _optional_inputs(c: SEDComponent) -> tuple[DerivedKey, ...]:
-    return _contract_method(c, "optional_inputs", "requires_optional")
+    fn = getattr(c, "optional_inputs", None)
+    if callable(fn):
+        return tuple(fn())
+    return ()
 
 
 def components_consuming(

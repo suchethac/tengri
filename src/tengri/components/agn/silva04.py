@@ -45,7 +45,6 @@ from typing import NamedTuple
 import jax.numpy as jnp
 import numpy as np
 
-from tengri._deprecated import deprecated_alias
 from tengri.components.agn._params import (
     DEFAULT_AGN_LOG_LBOL,
     DEFAULT_AGN_LOG_NH_SILVA,
@@ -64,7 +63,6 @@ __all__ = [
     "Silva04Grid",
     "create_silva04_from_grid",
     "load_silva04_grid",
-    "silva04_analytic",
     "silva04_sed",
     "silva04_sed_from_grid",
 ]
@@ -358,10 +356,3 @@ def silva04_sed(*args, _template: Silva04Grid | None = None, **kwargs) -> jnp.nd
     if _template is not None:
         return silva04_sed_from_grid(_template, *args, **kwargs)
     return _load_silva04_default()(*args, **kwargs)
-
-
-# Deprecated: "_analytic" was a misnomer; this is grid interpolation, not a
-# closed-form model. Use silva04_sed. Alias removed in v1.0.
-silva04_analytic = deprecated_alias(
-    silva04_sed, old_name="silva04_analytic", new_name="silva04_sed"
-)

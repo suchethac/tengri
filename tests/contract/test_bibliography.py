@@ -235,10 +235,10 @@ def test_from_object_returns_existing_bibliography_verbatim():
 
 
 def test_from_object_falls_back_to_model_config():
-    from tengri.config.settings import DustConfig, ModelConfig
+    from tengri.config.settings import DustConfig, SEDModelConfig
 
     class Fake:
-        model_config = ModelConfig(dust=DustConfig(law_bc="calzetti"))
+        model_config = SEDModelConfig(dust=DustConfig(law_bc="calzetti"))
         _last_backend = None
         preset_name = "starforming"
 

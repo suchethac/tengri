@@ -36,7 +36,6 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri._deprecated import deprecated_alias
 from tengri.components.agn._params import (
     DEFAULT_AGN_COS_INC,
     DEFAULT_AGN_LOG_LBOL,
@@ -748,7 +747,7 @@ def _load_skirtor_default_grid() -> SKIRTORGrid:
 def create_skirtor_from_grid(grid_path: str) -> Callable:
     """Load SKIRTOR templates and return an interpolation function.
 
-    The returned function has the same signature as ``skirtor_analytic``
+    The returned function has the same signature as ``skirtor_sed``
     and can be used as a drop-in replacement.
 
     Grid dimensions: tau × p × q × oa × inc × wave.
@@ -2188,10 +2187,3 @@ def skirtor_components(*args, **kwargs) -> SKIRTORComponents:
             "Run: python scripts/download_skirtor_templates.py --input-dir <raw-files>"
         )
     return fn(*args, **kwargs)
-
-
-# Deprecated: "_analytic" was a misnomer; SKIRTOR is a template-grid
-# interpolation, not a closed-form model. Use skirtor_sed. Removed in v1.0.
-skirtor_analytic = deprecated_alias(
-    skirtor_sed, old_name="skirtor_analytic", new_name="skirtor_sed"
-)

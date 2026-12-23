@@ -257,6 +257,28 @@ _REMOVED_TENGRI_NAMES = {
         "`tengri.effective_metallicity` was removed in #3411 -- met_logzsol is the total "
         "metallicity on every grid; alpha enhancement needs a 4-D `_afe` grid"
     ),
+    # Removed in #3547 (2026-12-24): no deprecated aliases ship in v0.x
+    "Provenance": "`tengri.Provenance` was removed -- use `tengri.FitRecord`",
+    "DerivedBundle": "`tengri.DerivedBundle` was removed -- use `tengri.protocols.DerivedState`",
+    "PipelineContractError": (
+        "`tengri.PipelineContractError` was removed -- use `tengri.protocols.ComponentIOError`"
+    ),
+    "PipelineState": "`tengri.PipelineState` was removed -- use `tengri.protocols.ForwardState`",
+    "ModelConfig": (
+        "`tengri.ModelConfig` was removed -- use `tengri.config.settings.SEDModelConfig`"
+    ),
+    "cat3d_wind_analytic": (
+        "`tengri.cat3d_wind_analytic` was removed -- use `tengri.components.agn.cat3d_wind_sed`"
+    ),
+    "fritz_analytic": (
+        "`tengri.fritz_analytic` was removed -- use `tengri.components.agn.fritz_sed`"
+    ),
+    "silva04_analytic": (
+        "`tengri.silva04_analytic` was removed -- use `tengri.components.agn.silva04_sed`"
+    ),
+    "skirtor_analytic": (
+        "`tengri.skirtor_analytic` was removed -- use `tengri.components.agn.skirtor_sed`"
+    ),
 }
 
 _GALAXY_CONSTRUCTORS = frozenset({"from_arrays", "from_observation", "load_result"})

@@ -22,7 +22,7 @@ from __future__ import annotations
 import importlib
 from types import ModuleType
 
-# Maps the component identifier (as used in ModelConfig / Parameters model selection)
+# Maps the component identifier (as used in SEDModelConfig / Parameters model selection)
 # to the dotted module path of its precompute adapter.
 _REGISTRY: dict[str, str] = {
     # Stellar population photometry (redshift + filters fixed → preintegrate SSP×filter tensor)
@@ -103,7 +103,7 @@ def resolve(component_name: str) -> ModuleType | None:
     Parameters
     ----------
     component_name : str
-        Component identifier used in ModelConfig (e.g., ``"ssp"``, ``"dl07"``,
+        Component identifier used in SEDModelConfig (e.g., ``"ssp"``, ``"dl07"``,
         ``"skirtor"``).
 
     Returns

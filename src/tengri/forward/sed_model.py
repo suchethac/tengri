@@ -72,7 +72,6 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri._cache_keys import baked, frozen_dataclass_key
-from tengri._deprecated import UNSET, resolve_renamed_flag
 from tengri.components.stellar.component import SFHBeyondOldestTemplateWarning
 from tengri.components.stellar.sfh.registry import compute_field_gp, resolve_sfh
 from tengri.components.stellar.sps.dsps_wrapper import with_flux
@@ -116,6 +115,7 @@ from tengri.observation.photometry import (
     ab_mag_from_flux,
     filter_coverage_fraction,
 )
+from tengri.parameters.defaults import UNSET
 from tengri.parameters.resolve import (
     merge_fixed_internal,
     merge_fixed_params,
@@ -3197,7 +3197,7 @@ class SEDModel(_ModelRuntime):
         Parameter specification defining all free/fixed parameters and their priors.
     ssp_data : SSPData
         Pre-loaded stellar population synthesis templates (from ``load_ssp_data()``).
-    config : ModelConfig
+    config : SEDModelConfig
         Frozen model configuration (immutable after init).
 
     Notes
@@ -9924,7 +9924,6 @@ class SEDModel(_ModelRuntime):
         *,
         state=None,
         approx=False,
-        fast=UNSET,
         fixed_values=None,
         broaden=True,
     ):
@@ -9968,8 +9967,6 @@ class SEDModel(_ModelRuntime):
             SED (they are not window-LUT-expressible).
 
             Named for the build-time ``approx=FeaturePrecomp(...)`` it selects.
-        fast : bool, optional
-            Deprecated spelling of `approx`. Removed in v1.0.
         broaden : bool, default True
             Measure each index on the rest-frame SED broadened by the model's
             ``sigma_v_kms``, so the model index is comparable with an observed
@@ -9999,14 +9996,6 @@ class SEDModel(_ModelRuntime):
         """
         from tengri.forward.result import SEDResult
         from tengri.observation.spectral_indices import broaden_index_sed, measure_index_jax
-
-        approx = resolve_renamed_flag(
-            approx,
-            fast,
-            old_name="fast",
-            new_name="approx",
-            caller="SEDModel.predict_spectral_indices",
-        )
 
         # Indices are measured off the rest-frame SED, which the fast-nebular
         # grid path gutted (#1665). Same guard as predict_spectrum, this
@@ -10358,7 +10347,6 @@ class SEDModel(_ModelRuntime):
         approx=False,
         state=None,
         fixed_values=None,
-        fast=UNSET,
     ):
         r"""Emission-line fluxes **measured from the model spectrum**, catalog-style.
 
@@ -10409,8 +10397,6 @@ class SEDModel(_ModelRuntime):
             Fixed parameter values (evaluation-time only). When supplied, these
             are consulted during redshift resolution to support per-galaxy or
             per-call redshift overrides that do not appear in the free params.
-        fast : bool, optional
-            Deprecated spelling of `approx`. Removed in v1.0.
 
         Returns
         -------
@@ -10449,13 +10435,6 @@ class SEDModel(_ModelRuntime):
             resolve_line_defs,
         )
 
-        approx = resolve_renamed_flag(
-            approx,
-            fast,
-            old_name="fast",
-            new_name="approx",
-            caller="SEDModel.measure_line_fluxes",
-        )
         # Omitting ``line_defs`` used to mean DESI_LINES unconditionally, ignoring
         # the model's own Observation: a model built with an eight-line
         # LineFluxData returned FIVE fluxes, for different lines, in a different

@@ -453,18 +453,3 @@ class SEDModelConfig:
     multiwavelength: MultiwavelengthConfig = field(default_factory=MultiwavelengthConfig)
     agn_model: str | None = None
     agn_config: AGNConfig | None = None
-
-
-# Deprecated alias: removed in v1.0 per docs/dev/NAMING_CONTRACT.md
-def __getattr__(name: str):
-    if name == "ModelConfig":
-        import warnings
-
-        warnings.warn(
-            "ModelConfig is deprecated; use SEDModelConfig instead. "
-            "ModelConfig will be removed in v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return SEDModelConfig
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

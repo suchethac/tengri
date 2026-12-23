@@ -339,7 +339,7 @@ without breaking it.
 
 The `tengri.core` package was renamed to `tengri.protocols` because its
 contents are protocol/interface definitions (`SEDComponent`,
-`DerivedBundle`, `PipelineState`, `ParamDeclaration`, …), not core
+`DerivedState`, `ForwardState`, `ParamDeclaration`, …), not core
 business logic. The misleading name was the last remaining
 "navigability rough edge" identified in `docs/dev/where-things-live.md`.
 
@@ -671,7 +671,7 @@ a `DeprecationWarning`; they are removed in v1.0.
 | `SEDComponent.publishes()`              | `SEDComponent.outputs()`                         | Both work; old warns |
 | `SEDComponent.requires()`               | `SEDComponent.inputs()`                          | Both work; old warns |
 | `SEDComponent.requires_optional()`      | `SEDComponent.optional_inputs()`                 | Both work; old warns |
-| `tengri.protocols.PipelineState`        | `tengri.protocols.ForwardState`                  | Both work (soft alias) |
+| `tengri.protocols.PipelineState`        | `tengri.protocols.ForwardState`                  | Old name removed |
 | `InferenceContext.loss_fn`              | `InferenceContext.neg_log_posterior_fn`          | Both work; old warns |
 
 Rationale and out-of-scope items are documented in the plan at

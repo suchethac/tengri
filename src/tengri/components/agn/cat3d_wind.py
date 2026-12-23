@@ -64,7 +64,6 @@ from collections.abc import Callable
 import jax.numpy as jnp
 import numpy as np
 
-from tengri._deprecated import deprecated_alias
 from tengri.components.agn._params import (
     DEFAULT_AGN_A_CAT3D,
     DEFAULT_AGN_COS_INC,
@@ -80,7 +79,6 @@ from tengri.components.agn._template_grid import (
 )
 
 __all__ = [
-    "cat3d_wind_analytic",
     "cat3d_wind_sed",
     "cat3d_wind_sed_from_grid",
     "create_cat3d_wind_from_grid",
@@ -335,10 +333,3 @@ def cat3d_wind_sed(*args, _template: TorusTemplateGrid | None = None, **kwargs) 
     if _template is not None:
         return cat3d_wind_sed_from_grid(_template, *args, **kwargs)
     return _load_cat3d_default()(*args, **kwargs)
-
-
-# Deprecated: "_analytic" was a misnomer; this is grid interpolation, not a
-# closed-form model. Use cat3d_wind_sed. Alias removed in v1.0.
-cat3d_wind_analytic = deprecated_alias(
-    cat3d_wind_sed, old_name="cat3d_wind_analytic", new_name="cat3d_wind_sed"
-)
