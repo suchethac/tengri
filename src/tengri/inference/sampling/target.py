@@ -132,7 +132,12 @@ class LatentLayout:
         """Return the nested pytree of latents held by ``flat``."""
         return _unraveler(self)(flat)
 
-    def to_physical(self, flat: jax.Array, pushforwards: dict[str, Callable] | None = None):
+    def to_physical(
+        self,
+        flat: jax.Array,
+        pushforwards: dict[str, Callable] | None = None,
+        spec=None,
+    ):
         """Map the latents to physical values.
 
         Parameters
@@ -142,11 +147,17 @@ class LatentLayout:
         pushforwards : dict of callable, optional
             ``name -> f`` applied to the per-galaxy blocks of that name; a bounded block is
             mapped by its bounds, and a block with neither is returned unchanged.
+        spec : Parameters, optional
+            The model's spec. When given and the blocks hold the ``declining_exp`` latents,
+            the physical ``tau_gyr`` and ``age_frac`` are published beside them through
+            ``with_physical_declining_exp``,
+            the helper ``Fitter._to_physical`` uses (#3871).
 
         Returns
         -------
         dict
-            ``name -> physical value`` for every block.
+            ``name -> physical value`` for every block, plus the physical pair when
+            ``spec`` is given and the latents are present.
         """
         tree = self.unravel(flat)
         out = {}
@@ -157,6 +168,12 @@ class LatentLayout:
             elif pushforwards and block.name in pushforwards:
                 value = pushforwards[block.name](value)
             out[block.name] = value
+        if spec is not None:
+            from tengri.components.stellar.sfh._latent_declining_exp import (
+                with_physical_declining_exp,
+            )
+
+            out = with_physical_declining_exp(out, spec)
         return out
 
 
