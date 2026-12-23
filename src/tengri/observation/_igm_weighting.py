@@ -104,14 +104,19 @@ def igm_weighted_parts(derived, dust_mode: str, line_splits: tuple, wave) -> lis
             split = shock_line_split(derived, sed_shock_att, wave, intrinsic=sed_shock)
             parts.append((shock_att, sed_shock_att, split))
     elif dust_mode == "single":
-        # One λ_eff screen over the nebular bucket, which also holds shock here. Its lines
-        # keep the node-spike weight: the single-screen LUT is not line-split (a known limit,
-        # already 3% off the exact path at z = 7.3 on plain main).
-        bucket = _sum_seds(neb, shock)
-        if bucket is not None:
-            parts.append(
-                (get("dust_attenuation_precomp") * bucket, _sum_seds(sed_neb, sed_shock), None)
-            )
+        # One λ_eff screen over the shock band flux; the nebular band flux is screened at its
+        # emission by the dust component (``nebular_phot_lnu_attenuated_precomp``), with the
+        # attenuated dense spectrum republished as ``sed_nebular``.
+        screen = get("dust_attenuation_precomp")
+        neb_att = get("nebular_phot_lnu_attenuated_precomp")
+        sed_neb_int = get("sed_nebular_intrinsic")
+        if neb_att is not None and sed_neb is not None and sed_neb_int is not None:
+            split = nebular_line_split(derived, sed_neb, wave, intrinsic=sed_neb_int)
+            parts.append((neb_att, sed_neb, split))
+        elif neb is not None:
+            parts.append((screen * neb, sed_neb, None))
+        if shock is not None:
+            parts.append((screen * shock, sed_shock, None))
     else:
         # The nebular grid serves its band flux as sub-band chunks instead, which
         # :func:`subband_igm_correction` weights.
