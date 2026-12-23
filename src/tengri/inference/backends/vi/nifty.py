@@ -30,54 +30,30 @@ from tengri.inference.likelihoods.gaussian import diag_noise_operators
 from tengri.observation.noise_model import refuse_unwired_floor
 
 
-def run_nifty_fast_vi(
+def _optimize_kl_posterior(
     context,
     *,
     key,
-    init_from=None,
-    n_iterations=10,
-    n_samples=3,
-    n_posterior_samples=200,
-    sample_mode="nonlinear_resample",
-    vi_config=None,
-    posterior_method="jit",
-    verbose=True,
+    init_from,
+    n_iterations,
+    n_samples,
+    n_posterior_samples,
+    sample_mode,
+    vi_config,
+    posterior_method,
+    verbose,
+    labels,
+    method,
+    report_chi2,
 ):
-    """NIFTy geoVI via OptimizeVI.update in a tight loop.
+    """Run KL optimization and draw posterior samples.
 
-    Uses NIFTy's exact CG, Newton-CG, line search, and sampnorm.
-    Skips logging, pickling, and stdout capture for ~35% speedup
-    over ``_run_nifty_vi`` while producing identical results.
-
-    Parameters
-    ----------
-    n_iterations : int
-        Number of KL minimization iterations.
-    n_samples : int
-        Samples per iteration (doubled by mirror_samples).
-    n_posterior_samples : int
-        Posterior samples drawn after convergence.
-    sample_mode : str
-        ``"nonlinear_resample"`` (geoVI), ``"linear_resample"`` (MGVI),
-        or ``"evi"`` (MGVI first half, geoVI second half).
-    vi_config : VIConfig, optional
-        Advanced configuration. If None, uses defaults.
-    posterior_method : str
-        ``"jit"`` (default), fast JIT CG sampling.
-        ``"nonlinear"``, geoVI-curved JIT draws.
-        ``"blackjax"``, independent NUTS sampling.
-        ``"nifty"``, NIFTy ``draw_linear_residual`` (slow).
-    verbose : bool
-        Print progress.
-
-    Raises
-    ------
-    ParameterError
-        If ``posterior_method`` is not one of the values above.
+    labels maps sample modes to human-readable strings, method is the
+    identifier recorded in the returned Posterior, and report_chi2
+    controls whether chi-squared per degree of freedom is computed and
+    included in diagnostics.
     """
     import time
-
-    check_posterior_method(posterior_method, "run_nifty_fast_vi")
 
     from tengri.inference.context import InferenceContext
     from tengri.inference.posterior import Posterior
@@ -117,13 +93,8 @@ def run_nifty_fast_vi(
         resolved_mode = sample_mode
 
     n_total = len(fitter._free_names) + (fitter.spec.n_grid if fitter.spec.stochastic else 0)
-    _mode_labels = {
-        "nonlinear_resample": "geovi",
-        "linear_resample": "mgvi",
-        "evi": "evi",
-    }
     if verbose:
-        mode_label = _mode_labels.get(sample_mode, sample_mode)
+        mode_label = labels.get(sample_mode, sample_mode)
         print(
             f"{mode_label}: {n_total} params, {len(fitter.data)} data points, "
             f"{n_iterations} iterations, {n_samples} samples/iter"
@@ -199,32 +170,99 @@ def run_nifty_fast_vi(
     best_params = _mean_params(samples_phys)
 
     chi2_dof = None
-    if fitter.data_type == "photometry" and best_params:
+    if report_chi2 and fitter.data_type == "photometry" and best_params:
         pred = fitter.model.predict_photometry(best_params)
         chi2_dof = detected_chi2_dof(fitter.data, fitter.noise, pred, fitter.data_mask)
 
     if verbose:
         print(
-            f"  {_mode_labels.get(sample_mode, sample_mode)} complete in "
+            f"  {labels.get(sample_mode, sample_mode)} complete in "
             f"{wall_time:.1f}s, {n_iterations} iterations, "
             f"{n_posterior} posterior samples"
         )
-        if chi2_dof is not None and chi2_dof > 5.0:
+        if report_chi2 and chi2_dof is not None and chi2_dof > 5.0:
             print(f"  WARNING: Poor fit: chi2/dof={chi2_dof:.1f}")
+
+    diagnostics = {
+        "n_iterations": n_iterations,
+        "n_samples": n_posterior,
+    }
+    if report_chi2:
+        diagnostics["chi2_dof"] = chi2_dof
+    diagnostics["sample_mode"] = sample_mode
 
     return Posterior(
         samples=samples_phys,
         params=best_params,
-        method=f"fast_{sample_mode}",
+        method=method,
         wall_time_s=wall_time,
-        diagnostics={
-            "n_iterations": n_iterations,
-            "n_samples": n_posterior,
-            "chi2_dof": chi2_dof,
-            "sample_mode": sample_mode,
-        },
+        diagnostics=diagnostics,
         loss_history=None,
         _model=fitter.model,
+    )
+
+
+def run_nifty_fast_vi(
+    context,
+    *,
+    key,
+    init_from=None,
+    n_iterations=10,
+    n_samples=3,
+    n_posterior_samples=200,
+    sample_mode="nonlinear_resample",
+    vi_config=None,
+    posterior_method="jit",
+    verbose=True,
+):
+    """NIFTy geoVI via OptimizeVI.update in a tight loop.
+
+    Uses NIFTy's exact CG, Newton-CG, line search, and sampnorm.
+    Skips logging, pickling, and stdout capture for ~35% speedup
+    over ``_run_nifty_vi`` while producing identical results.
+
+    Parameters
+    ----------
+    n_iterations : int
+        Number of KL minimization iterations.
+    n_samples : int
+        Samples per iteration (doubled by mirror_samples).
+    n_posterior_samples : int
+        Posterior samples drawn after convergence.
+    sample_mode : str
+        ``"nonlinear_resample"`` (geoVI), ``"linear_resample"`` (MGVI),
+        or ``"evi"`` (MGVI first half, geoVI second half).
+    vi_config : VIConfig, optional
+        Advanced configuration. If None, uses defaults.
+    posterior_method : str
+        ``"jit"`` (default), fast JIT CG sampling.
+        ``"nonlinear"``, geoVI-curved JIT draws.
+        ``"blackjax"``, independent NUTS sampling.
+        ``"nifty"``, NIFTy ``draw_linear_residual`` (slow).
+    verbose : bool
+        Print progress.
+
+    Raises
+    ------
+    ParameterError
+        If ``posterior_method`` is not one of the values above.
+    """
+    check_posterior_method(posterior_method, "run_nifty_fast_vi")
+
+    return _optimize_kl_posterior(
+        context,
+        key=key,
+        init_from=init_from,
+        n_iterations=n_iterations,
+        n_samples=n_samples,
+        n_posterior_samples=n_posterior_samples,
+        sample_mode=sample_mode,
+        vi_config=vi_config,
+        posterior_method=posterior_method,
+        verbose=verbose,
+        labels={"nonlinear_resample": "geovi", "linear_resample": "mgvi", "evi": "evi"},
+        method=f"fast_{sample_mode}",
+        report_chi2=True,
     )
 
 
@@ -461,142 +499,26 @@ def run_nifty_vi(
     ParameterError
         If ``posterior_method`` is not one of the values above.
     """
-    import time
-
     check_posterior_method(posterior_method, "run_nifty_vi")
 
     try:
-        import nifty8.re as jft
+        import nifty8.re  # noqa: F401
     except ImportError:
         raise ImportError("nifty8.re required for geoVI: pip install nifty8[re]") from None
 
-    from tengri.inference.context import InferenceContext
-    from tengri.inference.posterior import Posterior
-    from tengri.inference.vi_config import VIConfig, evi_sample_mode
-
-    context = InferenceContext.from_target(context)
-    # See ``run_nifty_fast_vi``, the JIT sampler cache and friends
-    # live on the Fitter; we reach through ``context.fitter``.
-    fitter = context.fitter
-    refuse_unsupported_censoring(fitter, f"vi (sample_mode={sample_mode!r})")
-
-    cfg = vi_config or VIConfig()
-
-    likelihood = _build_nifty_likelihood(fitter)
-
-    data = fitter.data
-    free_names = fitter._free_names
-    spec = context.spec
-
-    init_params = context.initial_params(key, init_from=init_from)
-
-    # Convert to jft.Vector
-    init_pos = jft.Vector(init_params)
-
-    if verbose:
-        n_total = len(free_names) + (spec.n_grid if spec.stochastic else 0)
-        _mode_labels = {
-            "nonlinear_resample": "geoVI",
-            "linear_resample": "MGVI",
-            "evi": "EVI (MGVI→geoVI)",
-        }
-        mode_label = _mode_labels.get(sample_mode, sample_mode)
-        print(
-            f"{mode_label}: {n_total} params, {len(data)} data points, "
-            f"{n_iterations} iterations, {n_samples} samples/iter"
-        )
-
-    t0 = time.time()
-
-    # Resolve sample_mode, same optimal schedule as _run_nifty_fast_vi
-    resample_every = 5
-    if sample_mode == "evi":
-        resolved_mode = evi_sample_mode(n_iterations, cfg.evi_linear_fraction)
-    elif sample_mode == "nonlinear_resample":
-
-        def resolved_mode(i: int) -> str:
-            """Schedule nonlinear_resample periodically, nonlinear_update otherwise."""
-            if i == 0 or i % resample_every == 0:
-                return "nonlinear_resample"
-            return "nonlinear_update"
-
-    else:
-        resolved_mode = sample_mode
-
-    key, opt_key = jax.random.split(key)
-    samples, _state = jft.optimize_kl(
-        likelihood,
-        init_pos,
-        n_total_iterations=n_iterations,
+    _mode_labels = {"nonlinear_resample": "geoVI", "linear_resample": "MGVI", "evi": "EVI"}
+    return _optimize_kl_posterior(
+        context,
+        key=key,
+        init_from=init_from,
+        n_iterations=n_iterations,
         n_samples=n_samples,
-        key=opt_key,
-        sample_mode=resolved_mode,
-        residual_map=jax.vmap if cfg.use_vmap else "lmap",
-        draw_linear_kwargs=cfg.draw_linear_kwargs,
-        nonlinearly_update_kwargs=cfg.nonlinearly_update_kwargs,
-        kl_kwargs=cfg.kl_kwargs,
-        odir=None,
-    )
-
-    # Draw additional posterior samples from the converged approximation
-    converged_pos = samples.pos
-    key, draw_key = jax.random.split(key)
-
-    all_sample_dicts = []
-
-    # Include the optimization samples (from the last iteration)
-    for s in list(samples):
-        sd = s.tree if hasattr(s, "tree") else dict(s)
-        all_sample_dicts.append(sd)
-
-    # Draw additional samples
-    if n_posterior_samples > 0:
-        pos_dict = converged_pos.tree if hasattr(converged_pos, "tree") else dict(converged_pos)
-        all_sample_dicts = fitter._draw_posterior_samples(
-            likelihood,
-            pos_dict,
-            draw_key,
-            n_posterior_samples,
-            all_sample_dicts,
-            method=posterior_method,
-            verbose=verbose,
-        )
-
-    wall_time = time.time() - t0
-    n_posterior = len(all_sample_dicts)
-
-    # Convert all samples to physical space
-    samples_phys = {}
-    for sample_dict in all_sample_dicts:
-        phys = fitter._to_physical(sample_dict)
-        for k, v in phys.items():
-            if k not in samples_phys:
-                samples_phys[k] = []
-            samples_phys[k].append(v)
-
-    samples_phys = {k: jnp.stack(v) for k, v in samples_phys.items()}
-    best_params = _mean_params(samples_phys)
-
-    _mode_labels = {
-        "nonlinear_resample": "geoVI",
-        "linear_resample": "MGVI",
-        "evi": "EVI",
-    }
-    mode_label = _mode_labels.get(sample_mode, sample_mode)
-
-    if verbose:
-        print(f"  {mode_label} complete in {wall_time:.1f}s, {n_posterior} posterior samples")
-
-    return Posterior(
-        samples=samples_phys,
-        params=best_params,
-        method=f"{mode_label} (NIFTy.re)",
-        wall_time_s=wall_time,
-        diagnostics={
-            "n_iterations": n_iterations,
-            "n_samples": n_posterior,
-            "sample_mode": sample_mode,
-        },
-        loss_history=None,
-        _model=fitter.model,
+        n_posterior_samples=n_posterior_samples,
+        sample_mode=sample_mode,
+        vi_config=vi_config,
+        posterior_method=posterior_method,
+        verbose=verbose,
+        labels=_mode_labels,
+        method=f"{_mode_labels.get(sample_mode, sample_mode)} (NIFTy.re)",
+        report_chi2=False,
     )

@@ -52,8 +52,8 @@ def test_missing_adoption_pass_is_not_adopted():
     assert is_adopted({"adoption_pass": None}, "II").adopted is False
 
 
-def test_config_iii_is_accepted_on_the_relaxed_bar():
-    """III does not clear a zero-divergence bar, so it is judged differently.
+def test_a_continuity_config_is_accepted_on_the_relaxed_bar():
+    """A continuity SFH does not clear a zero-divergence bar, so it is judged differently.
 
     13601/III in the archive: 12 divergences in 1200 draws is 1.0%, inside the
     1.5% bar, at R-hat 1.0012.
@@ -66,12 +66,12 @@ def test_config_iii_is_accepted_on_the_relaxed_bar():
         "n_samples": 300,
         "n_chains": 4,
     }
-    verdict = is_adopted(meta, "III")
+    verdict = is_adopted(meta, "I")
     assert verdict.adopted is True
     assert "relaxed" in verdict.reason
 
 
-def test_config_iii_is_refused_on_convergence():
+def test_a_continuity_config_is_refused_on_convergence():
     meta = {
         "adoption_pass": False,
         "rhat_max": 1.0187,
@@ -79,12 +79,12 @@ def test_config_iii_is_refused_on_convergence():
         "n_samples": 300,
         "n_chains": 4,
     }
-    verdict = is_adopted(meta, "III")
+    verdict = is_adopted(meta, "I")
     assert verdict.adopted is False
     assert "rhat_max" in verdict.reason
 
 
-def test_config_iii_is_refused_on_divergence_rate():
+def test_a_continuity_config_is_refused_on_divergence_rate():
     """69 divergences in 1200 draws is 5.75%, past the 1.5% bar.
 
     R-hat is held inside its own bar so the refusal can only come from the
@@ -97,19 +97,19 @@ def test_config_iii_is_refused_on_divergence_rate():
         "n_samples": 300,
         "n_chains": 4,
     }
-    verdict = is_adopted(meta, "III")
+    verdict = is_adopted(meta, "I")
     assert verdict.adopted is False
     assert "divergence rate" in verdict.reason
 
 
-def test_config_iii_needs_a_recorded_rhat():
-    verdict = is_adopted({"adoption_pass": False, "divergences": 0}, "III")
+def test_a_continuity_config_needs_a_recorded_rhat():
+    verdict = is_adopted({"adoption_pass": False, "divergences": 0}, "I")
     assert verdict.adopted is False
     assert "rhat_max" in verdict.reason
 
 
 def test_the_relaxation_does_not_leak_to_other_configurations():
-    """The same diagnostics that carry III past the bar must not carry II."""
+    """The same diagnostics that carry I past the bar must not carry II."""
     meta = {
         "adoption_pass": False,
         "rhat_max": 1.0001,
@@ -118,7 +118,7 @@ def test_the_relaxation_does_not_leak_to_other_configurations():
         "n_samples": 300,
         "n_chains": 4,
     }
-    assert is_adopted(meta, "III").adopted is True
+    assert is_adopted(meta, "I").adopted is True
     for config in UNRELAXED:
         assert is_adopted(meta, config).adopted is False, config
 
@@ -233,7 +233,7 @@ def test_a_recorded_zero_is_still_a_clean_cell():
 def test_the_relaxed_bar_refuses_a_cell_with_no_divergence_count():
     from _adoption import is_adopted
 
-    verdict = is_adopted({"rhat_max": 1.004, "n_samples": 300, "n_chains": 4}, "III")
+    verdict = is_adopted({"rhat_max": 1.004, "n_samples": 300, "n_chains": 4}, "I")
     assert not verdict.adopted
     assert "divergence count" in verdict.reason
 
@@ -244,7 +244,7 @@ def test_the_relaxed_bar_still_adopts_a_clean_cell():
 
     verdict = is_adopted(
         {"rhat_max": 1.004, "divergences": 0, "ess_min": 300.0, "n_samples": 300, "n_chains": 4},
-        "III",
+        "I",
     )
     assert verdict.adopted, verdict.reason
 
@@ -259,7 +259,7 @@ def test_the_relaxed_bar_refuses_a_low_ess_cell():
 
     verdict = is_adopted(
         {"rhat_max": 1.004, "divergences": 0, "ess_min": 3.0, "n_samples": 300, "n_chains": 4},
-        "III",
+        "I",
     )
     assert not verdict.adopted
     assert "ess_min" in verdict.reason
@@ -269,7 +269,7 @@ def test_the_relaxed_bar_refuses_a_cell_with_no_ess_recorded():
     from _adoption import is_adopted
 
     verdict = is_adopted(
-        {"rhat_max": 1.004, "divergences": 0, "n_samples": 300, "n_chains": 4}, "III"
+        {"rhat_max": 1.004, "divergences": 0, "n_samples": 300, "n_chains": 4}, "I"
     )
     assert not verdict.adopted
     assert "ess_min" in verdict.reason
@@ -315,3 +315,37 @@ def test_the_peak_cap_check_is_configuration_v_only():
 
     assert uncapped_peak_note({}, "III") is None
     assert uncapped_peak_note({}, "VI") is None
+
+
+def test_the_relaxed_configurations_are_the_continuity_ones():
+    """The exemption is about the continuity SFH, not a label (#2496)."""
+    from analysis.paper1 import configs
+
+    source = Path(configs.__file__).read_text()
+    continuity = {
+        block.split("(")[0]
+        for block in source.split("\ndef config_")[1:]
+        if "_continuity_sfh(" in block.split("\ndef ")[0]
+    }
+    assert continuity == RELAXED_CONFIGS
+
+
+@pytest.mark.parametrize(("config", "best"), [("I", 1), ("II", 2)])
+def test_a_passing_attempt_is_kept_over_a_later_one_that_fails(config, best):
+    """Cell 1826/I: rung 2 passes the relaxed bar, rung 3 falls under the ESS floor."""
+    from analysis.paper1.fit_one import select_best_attempt
+
+    ladder = [(83, 1.0078, 171.0), (11, 1.0054, 191.0), (3, 1.0010, 81.0)]
+    attempts = [
+        {
+            "config": config,
+            "divergences": divergences,
+            "rhat_max": rhat,
+            "ess_min": ess,
+            "n_samples": 300,
+            "n_chains": 4,
+            "adoption_pass": False,
+        }
+        for divergences, rhat, ess in ladder
+    ]
+    assert select_best_attempt(attempts) == best
