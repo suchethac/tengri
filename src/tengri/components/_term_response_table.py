@@ -87,8 +87,7 @@ def additive_term_band_response(ctx, name):
     approximation: the true filter transmission is still integrated on the full
     wavelength grid with the identical quadrature the dense path uses
     (:func:`~tengri.observation.photometry.lnu_filter_integral_batch`), just once
-    instead of on every call. Contrast ``fast_emission``, which samples the emitter
-    at one effective wavelength, and the stellar WavePrecomp Taylor projection (#617).
+    instead of on every call.
 
     Dust IR happens to be the :math:`k=1` case (``sed = L_ir * S_unit``). X-ray is
     :math:`k=4` (HMXB, LMXB, hot gas, corona) and radio :math:`k=3` (SF synchrotron,

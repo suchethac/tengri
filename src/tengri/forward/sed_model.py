@@ -606,21 +606,6 @@ class WavePrecomp:
         combination with ``n_subbands=0``; on its own it was silently inert,
         which meant asking for Taylor returned quadrature."""
 
-    fast_dust_emission: bool = False
-    """Approximate the dust IR re-emission *band projection* when its exact, fast
-    form is unavailable. For a ``modified_blackbody`` with fixed shape (``dust_T``,
-    ``dust_beta_ir``, ``dust_epsilon_mbb``) and fixed ``redshift``, the template is
-    linear in ``L_ir`` and its per-band integral ``R`` is precomputed once
-    (CIGALE ``dl2014`` style): the exact ``L_ir × R`` projection is then used
-    automatically, fastest *and* exact, no flag needed. This flag only bites when
-    that constant ``R`` cannot be formed (free emission shape / redshift, or
-    structured templates): ``True`` then samples the self-normalizing template at
-    the filter effective wavelength instead of integrating it through each
-    bandpass, much cheaper than the exact per-band integral (#622), at a
-    band-shape approximation (smooth on a modified blackbody; up to a few percent
-    on a band crossing a steep IR rise or a PAH complex). The energy balance is
-    unaffected either way."""
-
     _VALID_BAND_INTEGRATION: ClassVar[tuple[str, ...]] = (
         "quadrature",
         "taylor",
@@ -14275,18 +14260,6 @@ class SEDModel(_ModelRuntime):
                 # Only replace if: (1) new state has content, or (2) old state was empty
                 if new_has_content or not old_has_content:
                     chain[idx] = replace(comp, _state=state)
-
-        # Bake the fast-dust-emission routing flag onto the dust component so
-        # ``apply`` can branch on it statically (structural, not a runtime arg).
-        if self._approx.get("fast_dust_emission"):
-            from dataclasses import replace as _replace
-
-            from tengri.components.dust.two_component import DustSEDComponent
-
-            for _i, _c in enumerate(chain):
-                if isinstance(_c, DustSEDComponent):
-                    chain[_i] = _replace(_c, fast_emission=True)
-                    break
 
         return chain
 
