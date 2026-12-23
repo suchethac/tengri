@@ -20,7 +20,7 @@ pyright	src/tengri/inference/backends/nested/slice_sampling.py	2
 pyright	src/tengri/inference/backends/nested/utils.py	1
 pyright	src/tengri/inference/backends/sbi.py	3
 pyright	src/tengri/inference/backends/vi/native.py	5
-pyright	src/tengri/inference/backends/vi/nifty.py	15
+pyright	src/tengri/inference/backends/vi/nifty.py	8
 pyright	src/tengri/inference/batched_spectro.py	5
 pyright	src/tengri/inference/bma.py	3
 pyright	src/tengri/inference/catalog.py	3

@@ -16,12 +16,11 @@ Needs ``synthesizer`` with its test grids downloaded
 (``synthesizer-download --stellar-test-grids --agn-test-grids --dust-grid``)
 and the re-shaped stellar grid cached under ``_drivers/data/``.
 
-``PYTHONHASHSEED=0`` is pinned deliberately: ``UnifiedAGN.get_spectra``
-assembles its emission-model tree in dict/set order, so the AGN line-region
-spectrum genuinely changes with the seed (``reproduction/CONTRACT.md`` §7,
-01_synthesizer.py §9c). This script touches only the stellar channel, where
-the seed does not matter, but the pin keeps every reproduction entry point
-consistent.
+``PYTHONHASHSEED=0`` is kept on the command line for consistency with the other
+reproduction entry points: ``UnifiedAGN.get_spectra`` assembles its
+emission-model tree in dict/set order, so the AGN line-region spectrum depends
+on the seed (``reproduction/CONTRACT.md`` §7, 01_synthesizer.py §9c). This
+script touches only the stellar channel, where the seed does not matter.
 
 FINDING -- the dust mapping matters
 -----------------------------------
@@ -70,7 +69,6 @@ import os
 
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "2"
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
-os.environ.setdefault("PYTHONHASHSEED", "0")
 
 import warnings
 from pathlib import Path

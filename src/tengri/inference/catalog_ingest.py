@@ -37,10 +37,17 @@ def _refuse_misplaced_columns(arg_name: str, columns: list[str], defaults: list[
         if column != default and column in defaults
     ]
     if misplaced:
+        # line_cols cannot be omitted when the model carries line fluxes (that
+        # raises), so the "or omit" remedy would point into another refusal (#4347).
+        remedy = (
+            f"Pass the columns in Observation order {defaults}."
+            if arg_name == "line_cols"
+            else f"Pass the columns in Observation order {defaults}, or omit "
+            f"{arg_name} to read those names."
+        )
         raise ParameterError(
             f"{arg_name} is bound by position, and it names the column of another position: "
-            f"{'; '.join(misplaced)}. Pass the columns in Observation order {defaults}, or omit "
-            f"{arg_name} to read those names."
+            f"{'; '.join(misplaced)}. {remedy}"
         )
 
 
