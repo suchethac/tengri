@@ -655,7 +655,7 @@ def line_subband_weights(
         edges = subband_edges(grid, tw_grid, n_subbands)
 
         for k in range(n_subbands):
-            e_lo, e_hi = edges[k], edges[k+1]
+            e_lo, e_hi = edges[k], edges[k + 1]
             mask = (fw > e_lo) & (fw < e_hi)
             sub_fw = fw[mask]
             sub_ft = ft[mask]
