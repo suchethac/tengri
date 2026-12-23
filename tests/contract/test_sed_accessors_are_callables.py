@@ -8,8 +8,8 @@ callable with a default* — ``pred.rest_sed()`` for the model's own grid,
 
 Two things this pins down, both of which have already gone wrong:
 
-* **Resampling must not move a number.** The deprecated
-  ``model.predict_rest_sed(params, wave=W)`` is exactly ``jnp.interp`` onto
+* **Resampling must not move a number.** The raw
+  ``model._predict_rest_sed(params, wave=W)`` is exactly ``jnp.interp`` onto
   ``W``; the replacement must be bit-identical, or migrating a call site
   silently changes a published figure.
 * **Forgetting the parentheses must raise.** ``pred.rest_sed`` is a method
@@ -80,16 +80,15 @@ def test_resampling_onto_its_own_axis_is_the_identity(pred):
     assert np.array_equal(np.asarray(pred.obs_sed(pred.wave_obs)), np.asarray(pred.obs_sed()))
 
 
-def test_rest_sed_is_bit_exact_with_the_deprecated_wave_argument(model, params, pred):
-    """Migrating ``predict_rest_sed(p, wave=W)`` must change no number.
+def test_rest_sed_is_bit_exact_with_the_raw_wave_argument(model, params, pred):
+    """``pred.rest_sed(W)`` and the raw ``_predict_rest_sed(p, wave=W)`` agree exactly.
 
-    Not a tautology: the two paths are different code. The deprecated method
+    Not a tautology: the two paths are different code. The raw method
     interpolates ``state.sed_intrinsic`` onto ``W``; the accessor must do the
     same interpolation, from the same grid, in the same order.
     """
     wave = jnp.logspace(3.0, 4.5, 233)
-    with pytest.warns(DeprecationWarning):
-        old = np.asarray(model.predict_rest_sed(params, wave=wave).sed)
+    old = np.asarray(model._predict_rest_sed(params, wave=wave).sed)
     new = np.asarray(pred.rest_sed(wave))
     assert np.array_equal(old, new), (
         f"resampling moved the SED: max rel diff {np.abs(old - new).max() / np.abs(old).max():.3e}"
@@ -99,7 +98,7 @@ def test_rest_sed_is_bit_exact_with_the_deprecated_wave_argument(model, params, 
 def test_obs_sed_takes_an_observed_frame_grid(model, params, pred):
     """§4b.3: the wavelength argument is in the accessor's OWN frame.
 
-    The deprecated ``predict_obs_sed(params, wave=...)`` took a *rest*-frame
+    The removed ``predict_obs_sed(params, wave=...)`` took a *rest*-frame
     grid and redshifted it — an observed-frame result with a rest-frame
     argument. That footgun is deliberately not reproduced, so ``obs_sed`` must
     be self-consistent with its own axis and NOT with the rest-frame one.

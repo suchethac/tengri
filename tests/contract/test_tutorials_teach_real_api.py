@@ -43,10 +43,7 @@ pytestmark = pytest.mark.contract
 _DEPRECATED = frozenset(
     {
         "derived",
-        "predict_rest_sed",
-        "predict_obs_sed",
         "predict_derived",
-        "predict_magnitudes",
         "predict_sfh_quantities",
         "predict_sed_quantities",
     }

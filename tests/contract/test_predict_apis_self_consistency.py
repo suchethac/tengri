@@ -4,7 +4,7 @@
 These are not physics tests — they pin contracts between APIs that users
 mix in the same workflow and need to agree:
 
-* :meth:`SEDModel.predict_magnitudes` must equal
+* ``model.predict(params).magnitudes()`` must equal
   ``ab_mag_from_flux(SEDModel.predict_photometry(...))`` to within
   numerical noise. Before #436's fix the two routed through different
   filter-convolution conventions (Bessell & Murphy 2012 eq. A24 vs.
@@ -58,21 +58,21 @@ def photometric_model(ssp, synthetic_tophat_obs):
     )
 
 
-# ── #436: predict_magnitudes ↔ predict_photometry ─────────────────
+# ── #436: magnitudes ↔ predict_photometry ─────────────────
 
 
 class TestMagnitudesMatchPhotometry:
     """Two public APIs that share a filter convolution must agree."""
 
     def test_magnitudes_match_ab_mag_from_flux(self, photometric_model):
-        """``predict_magnitudes`` ≡ ``ab_mag_from_flux ∘ predict_photometry`` ."""
+        """``magnitudes`` (via ``predict``) ≡ ``ab_mag_from_flux ∘ predict_photometry`` ."""
         from tengri.observation.photometry import ab_mag_from_flux
 
         m = photometric_model
         params = dict(m.spec.sample(jax.random.PRNGKey(0)))
 
         flux = np.asarray(m.predict_photometry(params))
-        mag_direct = np.asarray(m.predict_magnitudes(params))
+        mag_direct = np.asarray(m.predict(params).magnitudes())
         mag_from_flux = np.asarray(ab_mag_from_flux(flux))
 
         # Numerical noise from float32 SED + log conversion; well under
@@ -82,7 +82,7 @@ class TestMagnitudesMatchPhotometry:
             mag_from_flux,
             atol=1e-4,
             err_msg=(
-                "predict_magnitudes and predict_photometry disagree by more "
+                "magnitudes (via predict) and predict_photometry disagree by more "
                 "than 0.1 mmag — they should share the same filter "
                 "convolution (issue #436). Difference per band (mmag): "
                 f"{(mag_direct - mag_from_flux) * 1000}"

@@ -51,8 +51,7 @@ def test_schreiber2016_builds_and_balances():
         redshift=tengri.Fixed(0.05),
     )
     p = dict(m.spec.sample(jax.random.PRNGKey(0)))
-    pred = m.predict_rest_sed(p)
-    sed = np.asarray(pred.sed)
+    sed = np.asarray(m.predict(p).rest_sed())
     assert np.isfinite(sed).all() and sed.max() > 0.0
 
     # Energy balance against the model's own published L_absorbed — the
