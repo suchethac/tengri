@@ -49,6 +49,7 @@ from tengri.utils.cosmology import age_at_z
 N_WARMUP = 500
 N_SAMPLES = 1000
 N_CHAINS = 4
+TARGET_ACCEPT = 0.95  # smaller steps than the default, for fewer divergent transitions
 
 # Fixed design constants.
 SEED = 3  # truth: field amplitude, timescale and realization
@@ -181,9 +182,11 @@ for name, model, key in (
     ("A — delayed-tau", build_delayed_tau(observation), jax.random.PRNGKey(FIT_KEY_A)),
     ("B — stochastic", model_stoch, jax.random.PRNGKey(FIT_KEY_B)),
 ):
-    fitter = tengri.Fitter(model, flux_obs, noise)
-    posterior = fitter.run(
+    posterior = tengri.ForwardModel.build(sed=model).fit(
+        flux_obs,
+        noise,
         method="mcmc_nuts",
+        target_accept_rate=TARGET_ACCEPT,
         n_warmup=N_WARMUP,
         n_samples=N_SAMPLES,
         n_chains=N_CHAINS,
