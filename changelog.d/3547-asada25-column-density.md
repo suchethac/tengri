@@ -1,0 +1,2 @@
+Fixed
+- **`igm={'type': 'asada25'}` reads `log_nhi`, `z_mid` and `dz`.** They were declared but no prediction read them, so a prior on them came back unchanged. Given together they replace the published N_HI(z) relation by the logistic N_HI(z) = 10^log_nhi / (1 + exp(-(z - z_mid)/dz)) on top of the Inoue+2014 mean IGM. One or two of them raise `ParameterError` naming the missing keys. Without them the published relation is used, as before (#3547).

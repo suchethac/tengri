@@ -36,7 +36,10 @@ from tengri.components.igm._params import (
     DEFAULT_DLA_TEMP,
     DEFAULT_DLA_Z,
     DEFAULT_IGM_BUBBLE_MPC,
+    DEFAULT_IGM_DZ,
+    DEFAULT_IGM_LOG_NHI,
     DEFAULT_IGM_X_HI,
+    DEFAULT_IGM_Z_MID,
     PARAMS as _IGM_PARAMS,
 )
 from tengri.components.igm.igm import (
@@ -92,6 +95,10 @@ class IGMSEDComponentConfig(SEDComponentConfig):
     igm_patchy : bool
         Use the patchy-reionization damping-wing model instead of the mean
         IGM. Default ``False``.
+    igm_cgm_logistic : bool
+        Multiply by a CGM damping wing whose column density follows the logistic
+        :math:`N_{\rm HI}(z)` of ``igm_log_nhi``, ``igm_z_mid`` and ``igm_dz``
+        (read at apply time). Default ``False``.
     use_dla : bool
         Multiply by a damped-Lyman-α absorber (params read at apply time),
         so photometry/spectroscopy see the DLA: not only
@@ -101,7 +108,13 @@ class IGMSEDComponentConfig(SEDComponentConfig):
     name: str = "igm"
     igm_model: str = "inoue"
     igm_patchy: bool = False
+    igm_cgm_logistic: bool = False
     use_dla: bool = False
+
+    @property
+    def reads_free_parameters(self) -> bool:
+        """Whether the transmission depends on more than wavelength and redshift."""
+        return self.igm_patchy or self.igm_cgm_logistic or self.use_dla
 
 
 @dataclass(frozen=True)
@@ -285,8 +298,8 @@ class IGMSEDComponent(TemplateThreading):
         -----
         **JIT-compatible**: build-time only; call outside any trace.
 
-        **Not precomputable** when ``igm_patchy`` or ``use_dla`` is set: both
-        read free parameters (``igm_x_HI``, ``dla_log_n_hi``, …), so the full
+        **Not precomputable** when ``igm_patchy``, ``igm_cgm_logistic`` or ``use_dla`` is
+        set: they read free parameters (``igm_x_HI``, ``dla_log_n_hi``, …), so the full
         :math:`T` is no longer a function of redshift alone. Those configs still
         get the build-time fold of the mean transmission at the sub-band nodes
         (:meth:`subband_node_transmission`); the parametric factor is multiplied
@@ -294,7 +307,7 @@ class IGMSEDComponent(TemplateThreading):
         """
         import numpy as np
 
-        if self.config.igm_patchy or self.config.use_dla:
+        if self.config.reads_free_parameters:
             return IGMSEDComponentState(name=self.name)
 
         if bands is None or bands.n_filters == 0 or wave_rest is None:
@@ -471,7 +484,7 @@ class IGMSEDComponent(TemplateThreading):
 
         from tengri.observation.spectrum import lattice_cell_transmission
 
-        if self.config.igm_patchy or self.config.use_dla:
+        if self.config.reads_free_parameters:
             return IGMSEDComponentState(name=self.name)
         if wave_rest is None or spec_lattice is None:
             return IGMSEDComponentState(name=self.name)
@@ -767,7 +780,7 @@ class IGMSEDComponent(TemplateThreading):
         -----
         **JIT-compatible**: yes, pure array ops on published derived tensors.
         """
-        parametric = self.config.igm_patchy or self.config.use_dla
+        parametric = self.config.reads_free_parameters
         folded = derived.get("stellar_phot_lnu_per_age_subband_igm_precomp")
         if folded is not None and not parametric:
             return derived  # the build-time fold is the whole transmission
@@ -841,6 +854,10 @@ def _igm_kwargs(component: IGMSEDComponent, params: Mapping[str, jnp.ndarray]) -
         "igm_bubble_mpc": params.get("igm_bubble_mpc", DEFAULT_IGM_BUBBLE_MPC),
         "igm_patchy": component.config.igm_patchy,
         "igm_model": component.config.igm_model,
+        "igm_cgm_logistic": component.config.igm_cgm_logistic,
+        "igm_z_mid": params.get("igm_z_mid", DEFAULT_IGM_Z_MID),
+        "igm_dz": params.get("igm_dz", DEFAULT_IGM_DZ),
+        "igm_log_nhi": params.get("igm_log_nhi", DEFAULT_IGM_LOG_NHI),
         "use_dla": component.config.use_dla,
         "dla_z": params.get("dla_z", DEFAULT_DLA_Z),
         "dla_log_n_hi": params.get("dla_log_n_hi", DEFAULT_DLA_LOG_N_HI),

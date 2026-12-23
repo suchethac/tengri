@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""The three CGM keys of ``igm={'type': 'asada25'}`` reach the prediction (#3547).
+
+``log_nhi``, ``z_mid`` and ``dz`` were declared but read by nothing: a prior on them
+returned itself. Given together they replace the published N_HI(z) by a logistic one.
+"""
+
+from __future__ import annotations
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+from tengri import (
+    DEFAULT,
+    Fixed,
+    SEDModel,
+    Uniform,
+    WavePrecomp,
+    load_ssp_data,
+)
+from tengri.components.igm.igm import _cgm_damping_wing_tau, igm_transmission
+from tengri.config.exceptions import ParameterError
+from tengri.parameters.groups import parameters_to_groups
+
+pytestmark = pytest.mark.regression_bug
+
+_SSP = load_ssp_data("data/ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5")
+Z = 7.0
+LOGISTIC = {"log_nhi": Fixed(21.5), "z_mid": Fixed(7.2), "dz": Fixed(0.4)}
+
+
+def _build(igm, *, redshift=Z, approx=None):
+    return SEDModel.build(
+        _SSP,
+        sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+        neb={"type": "none"},
+        igm=igm,
+        redshift=redshift,
+        filters=["jwst_f090w", "jwst_f115w", "jwst_f150w"],
+        approx=approx,
+    )
+
+
+def _transmission(igm):
+    """Model transmission: the observed SED over the same model's without an IGM."""
+    seen, bare = (_build(i).predict_obs_sed({}) for i in (igm, {"type": "none"}))
+    wave = np.asarray(seen.wavelength)
+    use = (wave > 1218.0 * (1 + Z)) & (wave < 1500.0 * (1 + Z))
+    return wave[use], np.asarray(seen.sed)[use] / np.asarray(bare.sed)[use]
+
+
+@pytest.mark.parametrize("extra", [{}, {"all_params": Fixed(DEFAULT)}])
+def test_no_key_keeps_the_published_column_density(extra):
+    wave, got = _transmission({"type": "asada25", **extra})
+    want = np.asarray(igm_transmission(jnp.asarray(wave), Z, add_cgm=True))
+    np.testing.assert_allclose(got, want, rtol=1e-10)
+    assert want.min() < 0.9
+
+
+def test_three_keys_replace_it_by_the_logistic_one():
+    wave, got = _transmission({"type": "asada25", **LOGISTIC})
+    tau = _cgm_damping_wing_tau(jnp.asarray(wave), Z, 7.2, 0.4, 21.5)
+    mean = igm_transmission(jnp.asarray(wave), Z, add_cgm=False)
+    np.testing.assert_allclose(got, np.asarray(mean * jnp.exp(-tau)), rtol=1e-10)
+    published = np.asarray(igm_transmission(jnp.asarray(wave), Z, add_cgm=True))
+    assert np.abs(got / published - 1).max() > 1e-2
+
+
+@pytest.mark.parametrize("given", [("log_nhi",), ("z_mid", "dz")])
+def test_a_subset_is_refused_naming_the_missing_keys(given):
+    absent = [k for k in LOGISTIC if k not in given]
+    with pytest.raises(ParameterError, match=f"missing {', '.join(absent)}"):
+        _build({"type": "asada25", **{k: LOGISTIC[k] for k in given}})
+
+
+def test_other_igm_types_refuse_the_keys():
+    with pytest.raises(ValueError, match="log_nhi"):
+        _build({"type": "inoue14", **LOGISTIC})
+
+
+@pytest.mark.parametrize("redshift", [Z, Uniform(6.5, 7.5)])
+def test_free_column_density_moves_photometry_the_same_exact_and_precomputed(redshift):
+    igm = {"type": "asada25", **LOGISTIC, "log_nhi": Uniform(17.0, 22.0)}
+    exact = _build(igm, redshift=redshift)
+    fast = _build(igm, redshift=redshift, approx=WavePrecomp())
+    at = {} if redshift == Z else {"redshift": 6.98}
+
+    def band(model, approx, value):
+        params = {**at, "igm_log_nhi": value}
+        return model.predict_photometry(params, approx=approx)[0]
+
+    for value in (19.0, 21.8):
+        np.testing.assert_allclose(band(fast, True, value), band(exact, False, value), rtol=3e-3)
+    slope = float(jax.grad(lambda v: band(fast, True, v))(21.8))
+    step = float(band(fast, True, 21.81) - band(fast, True, 21.79)) / 0.02
+    assert slope < 0
+    np.testing.assert_allclose(slope, step, rtol=1e-3)
+    assert float(band(fast, True, 21.8) / band(fast, True, 19.0)) < 0.99
+
+
+def test_round_trip_through_groups_keeps_the_keys():
+    spec = _build({"type": "asada25", **LOGISTIC}).spec
+    igm = parameters_to_groups(spec)["igm"]
+    assert {k: igm[k].value for k in LOGISTIC} == {k: v.value for k, v in LOGISTIC.items()}

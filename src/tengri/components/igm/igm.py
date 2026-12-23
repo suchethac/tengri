@@ -26,7 +26,10 @@ from tengri.components.igm._params import (
     DEFAULT_DLA_TEMP,
     DEFAULT_DLA_Z,
     DEFAULT_IGM_BUBBLE_MPC,
+    DEFAULT_IGM_DZ,
+    DEFAULT_IGM_LOG_NHI,
     DEFAULT_IGM_X_HI,
+    DEFAULT_IGM_Z_MID,
 )
 from tengri.components.igm.dla import _A_LYA, _NU_LYA, _WL_LYA
 from tengri.cosmology import PLANCK18
@@ -1079,6 +1082,10 @@ def igm_absorption(
     igm_bubble_mpc: float = DEFAULT_IGM_BUBBLE_MPC,
     igm_patchy: bool = False,
     igm_model: str = "inoue",
+    igm_cgm_logistic: bool = False,
+    igm_z_mid: float = DEFAULT_IGM_Z_MID,
+    igm_dz: float = DEFAULT_IGM_DZ,
+    igm_log_nhi: float = DEFAULT_IGM_LOG_NHI,
     use_dla: bool = False,
     dla_z: float = DEFAULT_DLA_Z,
     dla_log_n_hi: float = DEFAULT_DLA_LOG_N_HI,
@@ -1117,6 +1124,14 @@ def igm_absorption(
         IGM. Default ``False``.
     igm_model : str, optional
         Registry key or alias of the mean-IGM model. Default ``"inoue"``.
+    igm_cgm_logistic : bool, optional
+        Multiply by the CGM damping wing of a logistic column density,
+        :math:`N_{\rm HI}(z) = 10^{\rm igm\_log\_nhi} / (1 + e^{-(z - z_{\rm mid})/dz})`,
+        in place of the published relation of ``igm_model="asada25"``, whose own
+        wing would come on top: pass ``igm_model="inoue14"`` with it. Default ``False``.
+    igm_z_mid, igm_dz, igm_log_nhi : float, optional
+        Midpoint redshift, width and plateau :math:`\log_{10}(N_{\rm HI}/{\rm cm}^{-2})`
+        of that logistic. Only read when ``igm_cgm_logistic=True``.
     use_dla : bool, optional
         Multiply by a damped-Lyman-α absorber. Default ``False``.
     dla_z, dla_log_n_hi, dla_temp, dla_b_turb : float, optional
@@ -1145,6 +1160,10 @@ def igm_absorption(
         igm_bubble_mpc=igm_bubble_mpc,
         igm_patchy=igm_patchy,
         igm_model=igm_model,
+        igm_cgm_logistic=igm_cgm_logistic,
+        igm_z_mid=igm_z_mid,
+        igm_dz=igm_dz,
+        igm_log_nhi=igm_log_nhi,
         use_dla=use_dla,
         dla_z=dla_z,
         dla_log_n_hi=dla_log_n_hi,
@@ -1217,6 +1236,10 @@ def igm_parametric_factor(
     igm_bubble_mpc: float = DEFAULT_IGM_BUBBLE_MPC,
     igm_patchy: bool = False,
     igm_model: str = "inoue",
+    igm_cgm_logistic: bool = False,
+    igm_z_mid: float = DEFAULT_IGM_Z_MID,
+    igm_dz: float = DEFAULT_IGM_DZ,
+    igm_log_nhi: float = DEFAULT_IGM_LOG_NHI,
     use_dla: bool = False,
     dla_z: float = DEFAULT_DLA_Z,
     dla_log_n_hi: float = DEFAULT_DLA_LOG_N_HI,
@@ -1228,12 +1251,13 @@ def igm_parametric_factor(
     .. math::
 
         F(\lambda) = e^{-\tau_{\rm DW}(\lambda;\, x_{\rm HI}, R_b)}\;
+                      e^{-\tau_{\rm CGM}(\lambda;\, N_{\rm HI}(z))}\;
                       T_{\rm DLA}(\lambda;\, z_{\rm DLA}, N_{\rm HI}, T, b)
 
     where :math:`\tau_{\rm DW}` is the patchy-reionization damping wing and
-    Gunn-Peterson term (:func:`igm_transmission_patchy`) and :math:`T_{\rm DLA}`
-    the damped Lyman-alpha absorber; each factor is 1 when its flag is off.
-    :func:`igm_absorption` is :func:`igm_mean_transmission` times this factor.
+    Gunn-Peterson term (:func:`igm_transmission_patchy`), :math:`\tau_{\rm CGM}` the
+    logistic-column CGM damping wing and :math:`T_{\rm DLA}` the damped Lyman-alpha
+    absorber; each factor is 1 when its flag is off. :func:`igm_absorption` is :func:`igm_mean_transmission` times this factor.
 
     Parameters
     ----------
@@ -1241,7 +1265,9 @@ def igm_parametric_factor(
         Observed-frame wavelength [Angstrom].
     z : float
         Source redshift [dimensionless].
-    igm_x_HI, igm_bubble_mpc, igm_patchy, igm_model, use_dla, dla_z, dla_log_n_hi, dla_temp, dla_b_turb
+    igm_x_HI, igm_bubble_mpc, igm_patchy, igm_model : optional
+    igm_cgm_logistic, igm_z_mid, igm_dz, igm_log_nhi : optional
+    use_dla, dla_z, dla_log_n_hi, dla_temp, dla_b_turb : optional
         As in :func:`igm_absorption`. The damping wing applies only on a mean
         IGM (``igm_model`` not ``"none"``).
 
@@ -1259,6 +1285,10 @@ def igm_parametric_factor(
     if igm_patchy and igm_model not in ("none", None):
         # Scales linearly with x_HI, so the factor is exactly 1 at x_HI = 0.
         factor = jnp.exp(-_damping_wing_tau(wave_obs, z, igm_x_HI, igm_bubble_mpc))
+    if igm_cgm_logistic and igm_model not in ("none", None):
+        factor = factor * jnp.exp(
+            -_cgm_damping_wing_tau(wave_obs, z, igm_z_mid, igm_dz, igm_log_nhi)
+        )
     if use_dla:
         from tengri.components.igm.dla import dla_transmission_obs
 
