@@ -41,7 +41,9 @@ from tengri.observation.eline_priors import (
     cloudy_line_priors,
     marginalize_emission_lines_cloudy,
 )
+from tengri.observation.fiber_aperture import aperture_fraction
 from tengri.observation.line_mask import build_line_mask
+from tengri.observation.line_measurement import default_line_defs
 from tengri.observation.spectral_indices import measure_index_jax
 from tengri.observation.spectroscopy import apply_wavelength_mask
 from tengri.observation.spectrum import (
@@ -54,6 +56,7 @@ from tengri.observation.spectrum import (
 )
 
 __all__ = [
+    "aperture_fraction",
     "apply_aperture_correction",
     "apply_lsf",
     "apply_wavelength_mask",
@@ -61,6 +64,7 @@ __all__ = [
     "build_eline_design_matrix",
     "build_line_mask",
     "cloudy_line_priors",
+    "default_line_defs",
     "marginalize_emission_lines_cloudy",
     "measure_index_jax",
     "nirspec_g140m_resolution",
