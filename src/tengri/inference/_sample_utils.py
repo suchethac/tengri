@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import warnings
 from collections import OrderedDict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from threading import Lock
 from typing import TYPE_CHECKING, Any
 
@@ -196,7 +196,7 @@ class _ParamsShim:
 _START_BOUND_RTOL = 1e-5
 
 
-def _check_start_values(spec: Any, params: Mapping, names: list[str]) -> None:
+def _check_start_values(spec: Any, params: Mapping, names: Iterable[str]) -> None:
     """Refuse a non-finite or out-of-prior starting value for any of ``names``."""
     from tengri.config.exceptions import ParameterError
 

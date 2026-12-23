@@ -679,7 +679,7 @@ def run_native_vi(
     for s in range(n_seeds):
         if map_result is not None:
             init_params = fitter._unbounded_from_posterior(map_result)
-        elif init_from != "random":
+        elif not isinstance(init_from, str):
             init_params = fitter._unbounded_from_posterior(init_from)
         else:
             init_params = fitter._initialize_unbounded(seed_keys[s])
