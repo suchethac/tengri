@@ -431,3 +431,93 @@ def with_physical_declining_exp(samples, spec):
         return dict(samples)
     z = samples["redshift"] if "redshift" in samples else spec.fixed_value("redshift")
     return {**samples, **publish_physical_from_latents(samples, z)}
+
+
+def latents_from_age_tau(age, tau, a0, a1, t0, t1):
+    """Inverse of :func:`age_tau_from_latents`: the latents of one ``(age, tau)`` point.
+
+    Parameters
+    ----------
+    age, tau : float or jnp array
+        Formation age and e-folding timescale, in the units of the bounds. Inside the prior
+        box ``[a0, a1] x [t0, t1]``.
+    a0, a1, t0, t1 : float or jnp array
+        Prior bounds as in :func:`ratio_cdf_regimes`.
+
+    Returns
+    -------
+    tuple
+        ``(u_w, u_age)``, finite and inside [0, 1] on the closed prior box.
+
+    Notes
+    -----
+    **JIT-compatible**: yes. At the two prior corners where ``age / tau`` is smallest and
+    largest the age interval at fixed ``w`` collapses to a point (``hi == lo``), so every
+    ``u_age`` maps to the same ``(age, tau)``; the inverse returns the interval midpoint 0.5
+    there. The results are clipped to [0, 1], which only absorbs rounding at the box edge.
+    """
+    w = age / tau
+    _, tot, _, _ = ratio_cdf_regimes(a0, a1, t0, t1)
+    lo = jnp.maximum(a0, t0 * w)
+    hi = jnp.minimum(a1, t1 * w)
+    span = hi**2 - lo**2
+    degenerate = span <= 1e-12 * (a1**2 - a0**2)
+    u_age = jnp.where(degenerate, 0.5, (age**2 - lo**2) / jnp.where(degenerate, 1.0, span))
+    u_w = area_of_w(w, a0, a1, t0, t1) / tot
+    return jnp.clip(u_w, 0.0, 1.0), jnp.clip(u_age, 0.0, 1.0)
+
+
+def declining_exp_latents_from_physical(params, spec):
+    """Add the latents to ``params`` when it carries both physical ``declining_exp`` names.
+
+    Physical values win over latents already in ``params``, as at predict time: the latents
+    are recomputed from the physical pair. The age of the universe cancels in ``age_frac``,
+    so no redshift is read.
+
+    Parameters
+    ----------
+    params : Mapping
+        Parameter dict (a result's ``params`` or a user start).
+    spec : Parameters
+        The model's spec; latents are added only when it holds them as free parameters.
+
+    Returns
+    -------
+    Mapping
+        A new dict with the latents set, or ``params`` itself (the same object) when the spec
+        is not in latent mode or the physical pair is incomplete.
+
+    Raises
+    ------
+    ParameterError
+        If a physical value is non-finite or outside its declared prior (beyond rounding).
+    """
+    import numpy as np
+
+    from tengri.config.exceptions import ParameterError
+
+    u_w, u_age = LATENT_DECLINING_EXP_NAMES
+    tau_name, frac_name = PHYSICAL_DECLINING_EXP_NAMES
+    if (
+        u_w not in getattr(spec, "free_params", ())
+        or tau_name not in params
+        or frac_name not in params
+    ):
+        return params
+    out = dict(params)
+    (f0, f1), (t0, t1) = LATENT_DECLINING_EXP_FRAC_BOUNDS, LATENT_DECLINING_EXP_TAU_BOUNDS
+    for name, value, lo, hi in (
+        (frac_name, out[frac_name], f0, f1),
+        (tau_name, out[tau_name], t0, t1),
+    ):
+        v = np.asarray(value, dtype=float)
+        slack = 1e-5 * max(abs(lo), abs(hi))  # the tolerance of _check_start_values
+        if not np.all(np.isfinite(v)) or np.any(v < lo - slack) or np.any(v > hi + slack):
+            raise ParameterError(
+                f"init_from starts {name!r} at {value}, but the prior allows finite "
+                f"values in [{lo:g}, {hi:g}]. Choose a starting value inside the prior."
+            )
+    frac = jnp.clip(jnp.asarray(out[frac_name]), f0, f1)
+    tau = jnp.clip(jnp.asarray(out[tau_name]), t0, t1)
+    out[u_w], out[u_age] = latents_from_age_tau(frac, tau, f0, f1, t0, t1)
+    return out
