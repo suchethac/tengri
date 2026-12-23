@@ -11811,6 +11811,19 @@ class SEDModel(_ModelRuntime):
 
         **Not a public prediction surface**; see :meth:`predict`. Returns the published
         :class:`~tengri.protocols.ForwardState`.
+
+        **If you reached for this to get per-component SEDs, use**
+        :attr:`pred.sed.components
+        <tengri.forward.prediction.SEDProperties.components>` **instead**::
+
+            comp = model.predict(params).sed.components
+            comp["sed_intrinsic"]  # stellar, pre-dust  [erg/s/Hz]
+            comp["sed_dust_ir"]  # and sed_nebular, sed_agn, sed_total, ...
+
+        That is the supported decomposition. It reuses the prediction's cached
+        forward state (no second forward pass) and returns a plain dict of named
+        arrays. The ``derived`` dict of the :class:`~tengri.protocols.ForwardState`
+        returned here is internal.
         """
         from tengri.forward._physical_state import publish_physical_state
 
@@ -11857,19 +11870,6 @@ class SEDModel(_ModelRuntime):
         from this model's configuration surface to the orchestrator; its
         return type and the keys on it carry no stability guarantee and may
         change without notice.
-
-        **If you reached for this to get per-component SEDs, use**
-        :attr:`pred.sed.components
-        <tengri.forward.prediction.SEDProperties.components>` **instead**::
-
-            comp = model.predict(params).sed.components
-            comp["sed_intrinsic"]  # stellar, pre-dust  [erg/s/Hz]
-            comp["sed_dust_ir"]  # and sed_nebular, sed_agn, sed_total, ...
-
-        That is the supported decomposition. It reuses the prediction's cached
-        forward state (no second forward pass) and returns a plain dict of named
-        arrays. The ``derived`` dict of the :class:`~tengri.protocols.ForwardState`
-        returned here is internal.
 
         Parameters
         ----------
