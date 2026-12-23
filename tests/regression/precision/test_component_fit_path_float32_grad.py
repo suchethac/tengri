@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: BSD-3-Clause
-r"""The component fit path keeps the float32 SED unit, so its gradient stays finite (#1388).
+r"""The component fit path differentiates the scaled float32 SED, and matches float64 (#1388).
 
-``SEDModel.predict_state`` runs the chain in physical units, and a float32 reverse pass
-started from an observed flux then overflows or underflows on the way back to the
-parameters. ``Fitter(use_components=True)`` differentiates the state through
-``_photometry_via_state`` and ``_spectrum_via_state``, so both must run the scaled chain.
-The objective here is the fit's own negative log posterior, in both precisions.
+``Fitter(use_components=True)`` differentiates the state through ``_photometry_via_state`` and
+``_spectrum_via_state``. Both must run the chain with the float32 SED unit, not the physical
+chain of ``SEDModel.predict_state``. The objective here is the fit's own negative log
+posterior. Its noise weights keep the physical chain accurate for this bright mock too
+(5e-5 of float64), so the gradient cannot tell the two chains apart: the unit is asserted
+on the state itself.
 """
 
 import jax
@@ -17,6 +18,7 @@ from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Uniform
 from tengri.inference.context import InferenceContext
 from tengri.inference.fitter import Fitter
 from tengri.observation.spectroscopy import Spectroscopy
+from tengri.utils.scale import SED_UNIT_LOG10_F32
 
 pytestmark = pytest.mark.regression_bug
 
@@ -73,8 +75,10 @@ def _objective_gradient(ssp, channel, data, *, x64):
 
 
 @pytest.mark.parametrize("channel", ["photometry", "spectroscopy"])
-def test_component_fit_objective_gradient_matches_float64(synthetic_ssp_wide, channel):
-    """The float32 gradient of the fit objective is finite and equals float64 to 1%."""
+def test_component_fit_objective_gradient_matches_float64(
+    synthetic_ssp_wide, channel, monkeypatch
+):
+    """The fit reads the scaled state, and its float32 gradient equals float64 to 5e-3."""
     with jax.enable_x64(True):
         model = _model(synthetic_ssp_wide, channel)
         predict = (
@@ -82,13 +86,26 @@ def test_component_fit_objective_gradient_matches_float64(synthetic_ssp_wide, ch
         )
         data = np.asarray(predict(_TRUTH), dtype=np.float64)
     g64 = _objective_gradient(synthetic_ssp_wide, channel, data, x64=True)
+
+    units = []
+    run_chain = SEDModel._predict_state_scaled
+
+    def _record_unit(self, *args, **kwargs):
+        state = run_chain(self, *args, **kwargs)
+        units.append(state.sed_unit_log10)
+        return state
+
+    monkeypatch.setattr(SEDModel, "_predict_state_scaled", _record_unit)
     g32 = _objective_gradient(synthetic_ssp_wide, channel, data, x64=False)
+    assert units, "the spy saw no forward pass"
+    assert set(units) == {SED_UNIT_LOG10_F32}, f"the fit differentiated unit-0 states: {units}"
 
     assert len(g64) == len(_TRUTH), sorted(g64)
     for name, reference in g64.items():
         assert reference != 0.0, f"setup: the float64 gradient of {name} is zero"
         assert g32[name].dtype == np.float32, "precondition: genuinely float32"
         assert np.isfinite(g32[name]), f"d(objective)/d({name}) is not finite in float32"
+        assert g32[name] != 0.0, f"d(objective)/d({name}) is zero in float32"
     scale = np.sqrt(sum(float(v) ** 2 for v in g64.values()))
     worst = max(abs(float(g32[n]) - float(g64[n])) for n in g64) / scale
     assert worst < 5e-3, f"float32 gradient departs from float64 by {worst:.2e} of its norm"

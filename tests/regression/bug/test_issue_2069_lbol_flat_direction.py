@@ -348,8 +348,8 @@ class TestLBolFlatDirectionRefusal:
 
         real_predict_state = SEDModel._predict_state_scaled
 
-        def _predict_state_or_nan(self, params, fixed_values=None, **kwargs):
-            state = real_predict_state(self, params, fixed_values=fixed_values, **kwargs)
+        def _predict_state_or_nan(self, params, fixed_values=None, *args, **kwargs):
+            state = real_predict_state(self, params, fixed_values, *args, **kwargs)
             if fixed_values is not None:
                 state = dataclasses.replace(
                     state, sed_intrinsic=jnp.broadcast_to(jnp.nan, state.sed_intrinsic.shape)
@@ -427,10 +427,10 @@ def test_with_approx_clone_inherits_the_probe_verdict(
     real_predict_state = SEDModel._predict_state_scaled
     probe_calls = []
 
-    def _recording_predict_state(self, params, fixed_values=None, **kwargs):
+    def _recording_predict_state(self, params, fixed_values=None, *args, **kwargs):
         if fixed_values is not None and "agn_log_lbol" in params:
             probe_calls.append(id(self))
-        return real_predict_state(self, params, fixed_values=fixed_values, **kwargs)
+        return real_predict_state(self, params, fixed_values, *args, **kwargs)
 
     with (
         mock.patch.object(SEDModel, "_predict_state_scaled", _recording_predict_state),
@@ -514,10 +514,10 @@ def test_the_probe_verdict_is_shared_by_content_and_not_beyond(
     real_predict_state = SEDModel._predict_state_scaled
     probe_calls = []
 
-    def _recording_predict_state(self, params, fixed_values=None, **kwargs):
+    def _recording_predict_state(self, params, fixed_values=None, *args, **kwargs):
         if fixed_values is not None and "agn_log_lbol" in params:
             probe_calls.append(id(self))
-        return real_predict_state(self, params, fixed_values=fixed_values, **kwargs)
+        return real_predict_state(self, params, fixed_values, *args, **kwargs)
 
     counts = {}
     with (
