@@ -1640,7 +1640,7 @@ def _pchip_interior_slope(
 
     Notes
     -----
-    Every comparison is dimensionless: both secants are first rescaled by an
+    Every comparison is dimensionless: both secants are first rescaled by
     the reciprocal of the larger magnitude (:func:`_inverse_scale`), which brings
     the larger magnitude to 1, so a column of tiny values (SED units, e.g. 1e-35)
     gets the same gated tangent as the same column at unit scale, in float32 as
@@ -1696,7 +1696,7 @@ def _pchip_edge_slope(
     returns the eager bits (XLA otherwise contracts the canceling difference
     into an FMA, which moves the slope by about 1e-13 relative).
 
-    Every comparison is dimensionless: ``d`` and ``m0`` are rescaled by one
+    Every comparison is dimensionless: ``d`` and ``m0`` are rescaled by
     the reciprocal of the larger magnitude (:func:`_inverse_scale`), so the extremum, cap and
     angle gates see the same numbers for a column of SED-scale values (1e-35)
     as at unit scale, in float32 as well as float64. The ratio ``r`` is clipped

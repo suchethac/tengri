@@ -52,7 +52,7 @@ def _secant(x0, x1, y0, y1):
 
 
 def _interior_tangent(h_prev, h_next, d_left, d_right):
-    """Fritsch-Carlson weighted harmonic tangent; zero at a local extremion.
+    """Fritsch-Carlson weighted harmonic tangent; zero at a local extremum.
 
     Now delegates to the shared ``_pchip_interior_slope`` from ``grid_interp``,
     which handles degenerate intervals (d_left = 0 or d_right = 0) with finite
