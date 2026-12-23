@@ -14,6 +14,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri.forward.precompute.band_table import BandTable, Decline
+from tengri.parameters.translate import add_internal_fn_params
 
 #: Relative tolerance for the rank-1 check in
 #: :func:`additive_term_band_response`. Two probe draws must reproduce
@@ -204,7 +205,10 @@ def _build_term_response_table(ctx, comp, fw_pad, ft_pad, *, amplitudes=False):
     from tengri.components._z_response import build_z_table, single_node
     from tengri.observation.photometry import lnu_filter_integral_batch
 
-    fixed = {k: jnp.asarray(v) for k, v in ctx.spec.get_fixed_values().items()}
+    # The emitters read internal names (``agn_cos_inc``), as they do on every call.
+    fixed = add_internal_fn_params(
+        {k: jnp.asarray(v) for k, v in ctx.spec.get_fixed_values().items()}
+    )
     wave = ctx.wave
     nodes = ctx.z_nodes
     single = nodes is None
