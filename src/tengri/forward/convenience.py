@@ -654,6 +654,19 @@ def fit_batch(
             f"Got {type(catalog)}"
         )
 
+    # Both branches below bind the columns by position and drop their names, so the
+    # check Catalog makes on them has to happen here (#4233).
+    from tengri.inference.catalog_ingest import _refuse_misplaced_columns
+
+    band_names = list(model.observation.photometry.names)
+    if len(flux_cols) != len(band_names) or len(err_cols) != len(band_names):
+        raise ValueError(
+            f"flux_cols/err_cols must have one entry per observation band "
+            f"({len(band_names)}); got {len(flux_cols)} flux, {len(err_cols)} err."
+        )
+    _refuse_misplaced_columns("flux_cols", flux_cols, band_names)
+    _refuse_misplaced_columns("err_cols", err_cols, [f"{name}_err" for name in band_names])
+
     # ── Consolidation (#1336): unless per-galaxy checkpointing is requested,
     # route the whole batch through Catalog, the one fitting code path. Catalog
     # owns ingestion, unit conversion, and per-galaxy redshift; we unwrap its
@@ -671,12 +684,6 @@ def fit_batch(
         if fwd is None:
             fwd = ForwardModel.build(sed=model)
             model.__dict__["_fit_batch_forward"] = fwd
-        band_names = list(fwd.observation.photometry.names)
-        if len(flux_cols) != len(band_names) or len(err_cols) != len(band_names):
-            raise ValueError(
-                f"flux_cols/err_cols must have one entry per observation band "
-                f"({len(band_names)}); got {len(flux_cols)} flux, {len(err_cols)} err."
-            )
         # fit_batch's flux_cols/err_cols are POSITIONAL (catalog column names,
         # mapped to the model's bands in order), the catalog columns need not be
         # named after the bands. Rename them to the observation band names so
