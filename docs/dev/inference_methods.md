@@ -56,7 +56,7 @@ NIFTy is the computational library implementing geoVI; the `vi` method uses its 
 
 | Problem | D | Recommended | Fallback |
 |---------|--:|-------------|----------|
-| Photometry, parametric SFH (the default) | 7-12 | `mcmc_nuts` (4 chains x 500 + 1000, mass profiled, dense metric) | `mcmc_nuts` |
+| Photometry, parametric SFH (the default) | 7-12 | `mcmc_nuts` (4 chains x 1000 + 2000, mass profiled, dense metric) | `mcmc_nuts` |
 | Smooth SFH, few bands | ~7 | `vi` (15 iter) | `mcmc_raytrace` |
 | Stochastic SFH, photometry | ~137 | `vi` (15 iter) | `vi_linear` (20 iter) |
 | Stochastic SFH, spectrum | ~200 | `vi_linear` (20 iter) | `vi` (25 iter) |
@@ -91,8 +91,8 @@ from tengri import SEDModel, Parameters, Fitter, Catalog
 model = SEDModel(spec, ssp)
 fitter = Fitter(model, data, noise)
 
-# Simple: the default is mcmc_nuts -- four NUTS chains, 500 warmup steps,
-# no separate burn-in, 1000 draws, on the mass-profiled posterior with a dense
+# Simple: the default is mcmc_nuts -- four NUTS chains, 1000 warmup steps,
+# no separate burn-in, 2000 draws, on the mass-profiled posterior with a dense
 # metric. Export
 # TENGRI_HOST_DEVICES=4 before importing tengri to pmap the chains.
 result = fitter.run()
