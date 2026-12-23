@@ -71,7 +71,9 @@ def test_fixed_inferred_split_is_the_static_model(synthetic_ssp_wide, synthetic_
 
 
 @pytest.mark.parametrize("width", [0.0, 0.2])
-def test_split_gradient_matches_central_difference(synthetic_ssp_wide, synthetic_tophat_obs, width):
+def test_split_gradient_matches_central_difference(
+    synthetic_ssp_wide, synthetic_tophat_obs, width
+):
     model = _model(
         synthetic_ssp_wide,
         synthetic_tophat_obs,
@@ -119,4 +121,20 @@ def test_infer_t_birth_needs_two_component(synthetic_ssp_wide, synthetic_tophat_
             dust_attenuation={"type": "single_component", "infer_t_birth": True},
             neb={"type": "none"},
             redshift=Fixed(0.05),
+        )
+
+
+def test_age_window_binds_free_priors_only(synthetic_ssp_wide, synthetic_tophat_obs):
+    # A static t_birth_yr outside [1e5, 10**9.5] yr builds with the flag on (Fixed there).
+    model = _model(
+        synthetic_ssp_wide, synthetic_tophat_obs, 0.0, t_birth_yr=3e4, infer_t_birth=True
+    )
+    assert "dust_log_t_birth" in set(model.spec.fixed_params)
+    with pytest.raises(ValueError, match="dust_log_t_birth"):
+        _model(
+            synthetic_ssp_wide,
+            synthetic_tophat_obs,
+            0.0,
+            infer_t_birth=True,
+            log_t_birth=Uniform(4.0, 8.0),
         )

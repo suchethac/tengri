@@ -871,8 +871,9 @@ def t_birth_declarations(t_birth_yr: float, width_dex: float) -> tuple[ParamDecl
             "dust_log_t_birth",
             Fixed(math.log10(float(t_birth_yr))),
             "log10 birth-cloud dispersal age [log10 yr]",
-            bound_check=lambda lo, hi: lo_b <= lo and hi <= hi_b,
-            bound_error=f"dust_log_t_birth must lie in [{lo_b}, {hi_b}] (0.1 Myr to 3 Gyr)",
+            # Fixed passes whatever the static t_birth_yr is, as the static path does.
+            bound_check=lambda lo, hi: lo == hi or (lo_b <= lo and hi <= hi_b),
+            bound_error=f"a free dust_log_t_birth must lie in [{lo_b}, {hi_b}] (0.1 Myr to 3 Gyr)",
         ),
         ParamDeclaration(
             "dust_t_birth_width_dex",
