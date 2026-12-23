@@ -2070,7 +2070,7 @@ def _compute_reinsertion_chunk_size(fitter: Fitter) -> int:
             with the same threaded route and ``jit_inputs`` passed as an argument."""
 
             def _stats_one(sample_dict):
-                phys = {**fixed_values, **sample_dict}
+                phys = model.spec.resolve_mirrors({**fixed_values, **sample_dict})
                 return _profile_stats(
                     model,
                     mass_name,
@@ -2201,7 +2201,11 @@ def _reinsert_mass_fn(fitter: Fitter):
 
         def one_draw(draw):
             sample_dict, key = draw
-            phys = assemble_eval_params(model, {**fixed_values, **sample_dict}, runtime_values)
+            phys = assemble_eval_params(
+                model,
+                model.spec.resolve_mirrors({**fixed_values, **sample_dict}),
+                runtime_values,
+            )
             # same forward route as the training loss (#4226)
             A_ref, a_star, _, ell_ref = _profile_stats(
                 model,
@@ -2374,7 +2378,9 @@ def reinsert_profiled_mass(
     else:
         phys = assemble_eval_params(
             model,
-            {**fixed_values, **{k: v for k, v in posterior.params.items() if k != mass_name}},
+            model.spec.resolve_mirrors(
+                {**fixed_values, **{k: v for k, v in posterior.params.items() if k != mass_name}}
+            ),
             runtime_values,
         )
         # Same channel set as the objective and the draw path: a point estimate

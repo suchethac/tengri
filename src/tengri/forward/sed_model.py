@@ -8538,7 +8538,7 @@ class SEDModel(_ModelRuntime):
 
             # Merged view, as in predict_observables_jit. Fixed values enter here through the
             # runtime fixed_values input; the inference objectives close over theirs as constants.
-            full = {**fixed_values, **params}
+            full = self.spec.resolve_mirrors({**fixed_values, **params})
             state = self.predict_state(
                 params,
                 fixed_values=fixed_values,
@@ -8803,7 +8803,7 @@ class SEDModel(_ModelRuntime):
             params = merge_fixed_params(self.spec, params, self._runtime_keys)
         else:
             refuse_fixed_overrides(self.spec, params, self._runtime_keys)
-            params = {**fixed_values, **params}
+            params = self.spec.resolve_mirrors({**fixed_values, **params})
         z = self._get_redshift(params)
         wave_rest = self._rest_wavelength
         wave_obs, kernel = self.observation.spectrum_kernel_kwargs(
@@ -11997,7 +11997,7 @@ class SEDModel(_ModelRuntime):
             from tengri.parameters.translate import add_internal_fn_params
 
             full_params = add_internal_fn_params(
-                route_timing_fracs({**fixed_values, **params}, params)
+                route_timing_fracs(self.spec.resolve_mirrors({**fixed_values, **params}), params)
             )
 
         if self._spectrum_lut_active():
@@ -12255,7 +12255,7 @@ class SEDModel(_ModelRuntime):
                 ztable_data=ztable_data,
                 observables_only=not with_state,
             )
-            full = {**fixed_values, **params}
+            full = self.spec.resolve_mirrors({**fixed_values, **params})
             # Part B: spectrum LUT (and, for a joint model, photometry LUT)
             # projected inside the fused kernel. Each projector sums its own
             # ``*_spec_lnu_precomp`` / ``*_phot_lnu_precomp`` family; collect

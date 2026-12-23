@@ -1,0 +1,2 @@
+Fixed
+- A parameter tied to another (`Parameters(dust_tau_diff="dust_tau_bc")`) was read as 0 by `predict_photometry`, `predict_spectrum`, batched spectroscopy and the mass drawn after a mass-profiled fit; all now use the value of its source. `to_groups()` and a string given to `redshift` in `SEDModel.build` raise a `ParameterError` instead of dropping the tie or failing with a `TypeError` (#4392).

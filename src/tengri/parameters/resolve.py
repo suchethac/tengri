@@ -236,11 +236,12 @@ def merge_fixed_internal(spec, params):
     Returns
     -------
     dict
-        The merged parameters.
+        The merged parameters, each tied parameter at its source's value.
     """
     from tengri.parameters.translate import add_internal_fn_params
 
-    return add_internal_fn_params({**dict(spec.get_fixed_values()), **dict(params)})
+    merged = {**dict(spec.get_fixed_values()), **dict(params)}
+    return add_internal_fn_params(spec.resolve_mirrors(merged))
 
 
 def resolve_fixed_params(model, params):
