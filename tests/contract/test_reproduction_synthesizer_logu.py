@@ -40,7 +40,13 @@ def calculate_q_from_u():
     so a module-level import fails collection of the whole suite on a runner without it.
     """
     photoionisation = pytest.importorskip("synthesizer.photoionisation")
-    return photoionisation.calculate_Q_from_U
+    from unyt import cm
+
+    def q_from_u(u_syn: float, n_h: float) -> float:
+        """Q [1/s]; Synthesizer 1.3.3 takes n_h with units and returns a unyt quantity."""
+        return float(photoionisation.calculate_Q_from_U(u_syn, n_h * cm**-3).to("1/s").value)
+
+    return q_from_u
 
 
 def _inline_logu(calculate_q_from_u, u_syn: float) -> float:

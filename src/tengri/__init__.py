@@ -736,7 +736,7 @@ from tengri.registry import (
 # The advertised top-level surface (api_migration_v0.x.md Phase 6, 2026-05).
 #
 # This list is the *recommended* import paths. Everything in it is
-# either a user-facing class/facade (Galaxy, SEDModel, Fitter, ...) or
+# either a user-facing class/facade (SEDModel, Fitter, ...) or
 # a subpackage namespace (tengri.sfh, tengri.dust, tengri.cosmology, ...).
 # Implementation details (noise kernels, branding strings, individual
 # citation helpers, single-purpose loaders) are no longer advertised
@@ -744,7 +744,7 @@ from tengri.registry import (
 # docs/dev/api_migration_v0.x.md for the full story.
 # Top-level surface, sorted alphabetically (ruff RUF022).
 # Buckets:
-#   Core classes:    Galaxy, Parameters, SEDModel
+#   Core classes:    Parameters, SEDModel
 #   Physics modules: agn, dust, igm, nebular, radio, sfh, sps, stellar, xray
 #   Layer modules:   citations, config, cosmology, filters, inference, io,
 #                    observation, pipeline, plot, preprocessing, presets,
@@ -792,7 +792,6 @@ __all__ = [  # noqa: RUF022
     # Inference
     # Results
     # High-level facade
-    "Galaxy",
     "doctor",
     # Core utilities
     "load_ssp",

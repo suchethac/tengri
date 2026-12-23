@@ -52,9 +52,11 @@ def db_spec() -> Parameters:
         mean_sfh_type="dense_basis",
         sfh_db_log_total_mass=Uniform(8.0, 12.0),
         sfh_db_log_sfr_inst=Uniform(-3.0, 3.0),
-        sfh_db_tx_frac_0=Uniform(0.05, 0.95),
-        sfh_db_tx_frac_1=Uniform(0.05, 0.95),
-        sfh_db_tx_frac_2=Uniform(0.05, 0.95),
+        # unit latents mapped to ordered times by ordered_tx_from_latents
+        # (old physical prior: Uniform(0.05, 0.95) per quantile, sorted by the model)
+        sfh_db_tx_z_0=Uniform(0.0, 1.0),
+        sfh_db_tx_z_1=Uniform(0.0, 1.0),
+        sfh_db_tx_z_2=Uniform(0.0, 1.0),
         met_logzsol=Uniform(-2.0, 0.5),
         dust_tau_diff=Fixed(0.2),
         redshift=Fixed(0.1),
@@ -241,7 +243,8 @@ class TestResolveShortNamesDenseBasis:
         assert "log_total_mass" not in result
 
     def test_db_alias_works_same_as_dense_basis(self) -> None:
-        priors = {"tx_frac_0": Uniform(0.05, 0.95)}
+        # short names are now unit latents; prior bounds are immaterial here
+        priors = {"tx_z_0": Uniform(0.0, 1.0)}
         result_full = resolve_short_names("dense_basis", priors)
         result_short = resolve_short_names("db", priors)
         assert result_full == result_short

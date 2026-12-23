@@ -31,7 +31,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import Fitter, Gaussian, Parameters, SEDModel, Uniform
+from tengri import Fitter, ForwardModel, Gaussian, Parameters, SEDModel, Uniform
 from tengri.components.stellar.sps.dsps_wrapper import SSPData
 from tengri.inference.jit_engine import clear_shared_caches, get_or_build_signal_response
 from tengri.observation.observation import Observation
@@ -163,7 +163,7 @@ def _mass_model(ssp_real, mass_prior):
 def _map_mass(ssp_real, mass_prior, data, noise):
     """MAP-fit ``mass_prior`` on ``data``; return recovered log_total_mass."""
     model = _mass_model(ssp_real, mass_prior)
-    result = model.fit(data, noise, method="map", verbose=False)
+    result = ForwardModel.build(sed=model).fit(data, noise, method="map", verbose=False)
     params = result.params if hasattr(result, "params") else result
     return float(np.asarray(params[MASS]).ravel()[0])
 

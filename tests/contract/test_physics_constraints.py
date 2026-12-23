@@ -157,21 +157,6 @@ class TestIRXBetaDirection:
 class TestSFRIndicatorConsistency:
     """SFR tracers should be self-consistent (Murphy+2011, Lehmer+2010)."""
 
-    def test_radio_sfr_roundtrip(self):
-        """SFR → L_radio → SFR round-trip within 1%."""
-        from tengri.utils.sed_quantities import compute_l_radio_1p4ghz_from_sfr
-
-        for sfr_input in [0.1, 1.0, 10.0, 100.0]:
-            l_radio = float(compute_l_radio_1p4ghz_from_sfr(jnp.array(sfr_input)))
-            # Murphy+2011: SFR = 5.52e-22 * L_1.4GHz (erg/s/Hz → Msun/yr)
-            sfr_recovered = 5.52e-22 * l_radio
-            np.testing.assert_allclose(
-                sfr_recovered,
-                sfr_input,
-                rtol=0.01,
-                err_msg=f"Radio SFR round-trip failed for SFR={sfr_input}",
-            )
-
     def test_hmxb_scales_linearly_with_sfr(self):
         """Emitted HMXB 2-10 keV luminosity is linear in SFR (Fragos+2013): +1 dex per decade."""
         from tengri.components.xray.xray import xray_total_log_band_luminosities

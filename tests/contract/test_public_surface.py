@@ -36,7 +36,6 @@ EXPECTED_ALL = frozenset(
         "FilterCurve",
         "FlatSlab",
         "ForwardModel",
-        "Galaxy",
         "Parameters",
         "parse_groups",
         "Population",

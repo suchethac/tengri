@@ -51,25 +51,9 @@ def _float32_and_reference(agn_log_lbol, cos_inc):
     return g32, g64
 
 
-_FACE_ON_EDGE_REASON = (
-    "#1388, #3182: float32 round-off in the tensor-product stages feeding the psy axis at "
-    "the face-on edge: 0.506% at lbol 6 (f32 2.11802e24 vs f64 2.107354e24), rtol 1e-3"
-)
-
-
 @pytest.mark.parametrize(
     "cos_inc",
-    [
-        c
-        if c < 1.0
-        else pytest.param(
-            c,
-            marks=pytest.mark.xfail(
-                strict=True, raises=AssertionError, reason=_FACE_ON_EDGE_REASON
-            ),
-        )
-        for c in COS_INCS
-    ],
+    COS_INCS,
 )
 def test_fritz_float32_grad_matches_float64_at_lbol6(cos_inc):
     g32, g64 = _float32_and_reference(6.0, cos_inc)

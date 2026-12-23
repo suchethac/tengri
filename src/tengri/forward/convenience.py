@@ -1162,6 +1162,9 @@ def build_model_from_config(
         _defs["dust_attenuation_law"] if dust_attenuation_law is _UNSET else dust_attenuation_law
     )
     nebular = _defs["nebular"] if nebular is _UNSET else nebular
+    from tengri.components.nebular._models import refuse_withheld_nebular
+
+    refuse_withheld_nebular(nebular)  # before the SSP below is loaded
     agn = _defs["agn"] if agn is _UNSET else agn
     redshift = _defs["redshift"] if redshift is _UNSET else redshift
     from tengri.components.agn._params import PARAMS as _AGN_PARAMS
