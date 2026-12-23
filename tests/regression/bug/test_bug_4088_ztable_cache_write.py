@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""A z-table build whose cache write fails warns once and returns the same table (#4088).
+"""A table build whose cache write fails warns once and returns the same table (#4088).
 
 The write used to be dropped without a message when the directory was read-only or full,
 and to crash the build when the directory could not be created.
@@ -13,6 +13,7 @@ import warnings
 import numpy as np
 import pytest
 
+from tengri.components.nebular import ionizing_spectrum as ion
 from tengri.components.stellar.sps import precompute as pc
 from tengri.utils import precomp_cache
 from tengri.utils.filter_convention import FilterConvention
@@ -79,3 +80,21 @@ def test_ztable_write_succeeds_in_a_new_directory(synthetic_ssp_wide, tmp_path, 
     _, messages = _build(synthetic_ssp_wide)
     assert messages == []
     assert len(list((tmp_path / "new" / "cache").glob("ztable_*.npz"))) == 1
+
+
+@pytest.mark.parametrize("fault", [_uncreatable, _full_disk])
+def test_failed_ionspec_write_warns_once(fault, tmp_path, monkeypatch):
+    cache_dir = fault(tmp_path, monkeypatch)
+    monkeypatch.setenv("TENGRI_JAX_CACHE_DIR", str(cache_dir))
+    wave = np.linspace(100.0, 10000.0, 64)
+    lgmet = np.linspace(-2.0, 0.0, 2)
+    messages = []
+    for _ in range(2):
+        monkeypatch.setattr(ion, "_IONSPEC_TABLE_CACHE", type(ion._IONSPEC_TABLE_CACHE)())
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = ion.precompute_ionizing_params_table(wave, np.ones((2, 3, 64)), lgmet)
+        assert np.isfinite(result["logqion_table"]).all()
+        messages.append([str(w.message) for w in caught if "Precompute cache" in str(w.message)])
+    assert len(messages[0]) == 1 and "ionspec_tables" in messages[0][0]
+    assert messages[1] == []
