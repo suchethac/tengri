@@ -275,10 +275,13 @@ def test_the_profiled_objective_matches_the_exact_objective(ssp_data_wne, real_s
     # it is supposed to be checking.
     m_lut = _model(ssp_data_wne, obs, (WavePrecomp(), FeaturePrecomp()))
     m_exact = _model(ssp_data_wne, obs, WavePrecomp())
-    a = np.asarray(m_exact.measure_line_fluxes(truth, approx=False))[:3]
-    b = np.asarray(m_lut.measure_line_fluxes(truth, approx=True))[:3]
-    lut_line_error = float(np.max(np.abs(b - a) / np.abs(a)))
-    assert lut_line_error < 1e-9, f"LUT line fluxes differ from exact by {lut_line_error:.3e}"
+    # Seeds 0-4 are the draws of the #2376 accuracy table (seed 0 is the truth).
+    for seed in range(5):
+        draw = base.spec.sample(jax.random.PRNGKey(seed))
+        a = np.asarray(m_exact.measure_line_fluxes(draw, approx=False))[:3]
+        b = np.asarray(m_lut.measure_line_fluxes(draw, approx=True))[:3]
+        err = float(np.max(np.abs(b - a) / np.abs(a)))
+        assert err < 1e-9, f"seed {seed}: LUT line fluxes differ from exact by {err:.3e}"
 
     lut_approx = (WavePrecomp(), FeaturePrecomp())
     v_lut = _objective(ssp_data_wne, obs, phot, lut_approx, profile_mass=True)

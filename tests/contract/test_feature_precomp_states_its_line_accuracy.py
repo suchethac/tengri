@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Contract: FeaturePrecomp docstring states the line-flux accuracy it was measured to.
 
-The line LUT reproduces measured line fluxes to 4.8e-05 – 1.0e-03 relative
-(five thetas, wNE grid, #2376). This accuracy is not obvious from the
+On a baked-in grid the line LUT agrees with the exact line fluxes to better than
+1e-9 relative (five thetas, wNE grid, #2376). This accuracy is not obvious from the
 implementation, so it must be stated in the class docstring where a user
 chooses the approximation.
 """
