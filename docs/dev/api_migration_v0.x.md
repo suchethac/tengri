@@ -176,7 +176,7 @@ parameter name and verifies that it matches:
 to compliant `sfh_field_*` public names in `parameters/translate.py`,
 so the public API is already compliant.
 
-`tests/unit/test_param_prefix_guard.py` covers the guard. To run manually:
+`tests/contract/test_param_prefix_guard.py` covers the guard. To run manually:
 
 ```bash
 .venv/bin/python tools/check_param_prefixes.py
