@@ -304,3 +304,50 @@ def test_latent_tau_bounds_equal_the_registry_prior():
 
     prior = SFH_REGISTRY["declining_exp"].params["sfh_declining_exp_tau_gyr"].default
     assert (float(prior.lo), float(prior.hi)) == LATENT_DECLINING_EXP_TAU_BOUNDS
+
+
+@pytest.mark.parametrize("x64", [True, False], ids=["float64", "float32"])
+@pytest.mark.parametrize("age", [1.1, 5.9, 13.4])
+def test_gradient_wrt_standardized_latent_is_finite_at_saturation(x64, age):
+    """d(age + tau)/d xi is finite for xi in [-40, 40], where u_w saturates to 0 and 1 (#3871).
+
+    ``Uniform(0, 1).unstandardize`` pins ``u_w`` at exactly 0 or 1 in the tails with a zero
+    slope; the roots of the ratio inverse CDF have an infinite slope there, and the product
+    was NaN.
+    """
+    from tengri import Uniform
+    from tengri.components.stellar.sfh._latent_declining_exp import age_tau_from_latents
+
+    t0, t1 = LATENT_DECLINING_EXP_TAU_BOUNDS
+    unit = Uniform(0.0, 1.0)
+    with jax.enable_x64(x64):
+        dtype = jnp.float64 if x64 else jnp.float32
+
+        def total(xi, universe):
+            a, tau, _ = age_tau_from_latents(
+                unit.unstandardize(xi),
+                jnp.asarray(0.5, dtype),
+                F0 * universe,
+                F1 * universe,
+                t0,
+                t1,
+            )
+            return a + tau
+
+        xi = jnp.linspace(-40.0, 40.0, 3201, dtype=dtype)
+        universe = jnp.asarray(age, dtype)
+        values = jax.vmap(total, (0, None))(xi, universe)
+        grads = jax.vmap(jax.grad(total), (0, None))(xi, universe)
+    assert bool(jnp.all(jnp.isfinite(values)))
+    bad = np.asarray(xi)[~np.isfinite(np.asarray(grads))]
+    assert bad.size == 0, f"non-finite gradient at xi in {bad.min()}..{bad.max()}"
+
+
+def test_regime_ordering_is_checked_on_the_bounds():
+    """A prior with ``age_frac_hi * tau_lo > age_frac_lo * tau_hi`` is refused (#3871)."""
+    from tengri.components.stellar.sfh._latent_declining_exp import check_regime_ordering
+    from tengri.config.exceptions import ConfigError
+
+    check_regime_ordering(LATENT_DECLINING_EXP_FRAC_BOUNDS, LATENT_DECLINING_EXP_TAU_BOUNDS)
+    with pytest.raises(ConfigError, match="three regimes"):
+        check_regime_ordering((0.1, 0.9), (1.0, 5.0))

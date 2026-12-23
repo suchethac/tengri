@@ -48,6 +48,7 @@ __all__ = [
     "LATENT_DECLINING_EXP_TAU_BOUNDS",
     "age_tau_from_latents",
     "area_of_w",
+    "check_regime_ordering",
     "declining_exp_from_latents",
     "ratio_cdf_regimes",
     "w_from_u",
@@ -67,6 +68,48 @@ LATENT_DECLINING_EXP_TAU_BOUNDS = (
     float(_DECLINING_EXP_TAU_PRIOR.lo),
     float(_DECLINING_EXP_TAU_PRIOR.hi),
 )
+
+
+#: Floor of the arguments of the two square roots in :func:`w_from_u` and of the regime-2
+#: denominator's lower edge. The roots have an infinite slope at their zero (``u_w`` at the
+#: edge of (0, 1)), and a latent that saturates there has a zero slope upstream, so the
+#: product is ``inf * 0 = NaN``. The floor keeps every slope finite; it is far below the
+#: rounding floor of either dtype, so a value above it is unchanged.
+_SQRT_FLOOR = 1e-30
+
+
+def check_regime_ordering(frac_bounds, tau_bounds):
+    """Refuse prior bounds for which the three-regime ratio CDF is not valid.
+
+    The CDF of ``w = age / tau`` has regimes ordered ``w1 = a1/t1 <= w2 = a0/t0``, which
+    holds when ``a1 * t0 <= a0 * t1``. The age scale of the universe cancels, so the check
+    is on the age-fraction and tau bounds.
+
+    Parameters
+    ----------
+    frac_bounds : tuple of float
+        ``(f0, f1)``, Uniform bounds of the age fraction. Dimensionless.
+    tau_bounds : tuple of float
+        ``(t0, t1)``, Uniform bounds of tau. [Gyr]
+
+    Raises
+    ------
+    ConfigError
+        If ``f1 * t0 > f0 * t1``.
+    """
+    from tengri.config.exceptions import ConfigError
+
+    (f0, f1), (t0, t1) = frac_bounds, tau_bounds
+    if not f1 * t0 <= f0 * t1:
+        raise ConfigError(
+            f"declining_exp latent map needs age_frac_hi * tau_lo <= age_frac_lo * tau_hi "
+            f"(the ratio CDF has three regimes only then); got age_frac=({f0}, {f1}), "
+            f"tau_gyr=({t0}, {t1}): {f1 * t0:g} > {f0 * t1:g}. Narrow the age_frac prior "
+            f"or widen the tau prior."
+        )
+
+
+check_regime_ordering(LATENT_DECLINING_EXP_FRAC_BOUNDS, LATENT_DECLINING_EXP_TAU_BOUNDS)
 
 
 def ratio_cdf_regimes(a0, a1, t0, t1):
@@ -161,25 +204,28 @@ def w_from_u(u, a0, a1, t0, t1):
     **JIT-compatible**: yes. Each regime inverts its closed-form area
     analytically (quadratic formula; the root inside the regime is the one
     taken) and ``jnp.where`` selects by the cumulative area. The
-    ``jnp.maximum(..., 0.0)`` clamps keep the sqrt of a discriminant that
-    float roundoff can push marginally negative, and the ``1e-30`` floor
-    guards the regime-2 division where the area saturates; both are value
-    clamps, not dtype branches.
+    ``jnp.maximum`` floors keep every branch's derivative finite where a
+    square root or the regime-2 denominator reaches zero, so the gradient is
+    finite for a latent that saturates at 0 or 1; they act only on values
+    below float roundoff, with no dtype branch.
     """
     L, tot, w1, w2 = ratio_cdf_regimes(a0, a1, t0, t1)
     S = u * tot
     # R1
     b1 = a0 * t1 + S
-    # b1**2 - (t1*a0)**2 = S * (b1 + t1*a0) with S >= 0: a product of non-negative terms,
-    # so the root needs no clamp.
-    wr1 = (b1 + jnp.sqrt(S * (b1 + t1 * a0))) / t1**2
-    # R2: the denominator vanishes only at u = 1 (S = L * t1); the floor catches that
-    # rounding edge. Ledgered; pinned by test_clamps_only_catch_rounding.
-    wr2 = (a1**2 - a0**2) / (2 * jnp.maximum(_r2_denominator(S, L, t1), 1e-30))
-    # R3: the discriminant is non-negative up to rounding at the u edges. Ledgered; pinned
-    # by test_clamps_only_catch_rounding.
+    # b1**2 - (t1*a0)**2 = S * (b1 + t1*a0) with S >= 0: a product of non-negative terms.
+    # The root's slope is infinite at S = 0, so S is floored there; jnp.where selects the
+    # branch, and every branch is differentiated (#3871).
+    wr1 = (b1 + jnp.sqrt(jnp.maximum(S, _SQRT_FLOOR) * (b1 + t1 * a0))) / t1**2
+    # R2: the denominator is L*t1 - S, bounded below by (a1**2 - a0**2) / (2 * w2) on the
+    # regime it serves (S <= S2). Flooring at that edge leaves the served values alone and
+    # keeps the unserved branch's slope finite where the denominator reaches 0 at u = 1.
+    den2_min = (a1**2 - a0**2) / (2 * w2)
+    wr2 = (a1**2 - a0**2) / (2 * jnp.maximum(_r2_denominator(S, L, t1), den2_min))
+    # R3: the discriminant is non-negative up to rounding and zero at u = 1, where the
+    # root's slope is infinite; floored like R1.
     K = L * t1 + a0 * t0 - S
-    wr3 = (K - jnp.sqrt(jnp.maximum(_r3_discriminant(K, t0, a1), 0.0))) / t0**2
+    wr3 = (K - jnp.sqrt(jnp.maximum(_r3_discriminant(K, t0, a1), _SQRT_FLOOR))) / t0**2
     S1 = area_of_w(w1, a0, a1, t0, t1)
     S2 = area_of_w(w2, a0, a1, t0, t1)
     return jnp.where(S < S1, wr1, jnp.where(S < S2, wr2, wr3))

@@ -93,7 +93,3 @@ src/tengri/utils/grid_interp.py | jnp.clip with floor 0.0 < 1e-20 -> 1
 src/tengri/utils/interpolation.py | jnp.clip with floor 0.0 < 1e-20 -> 3
 src/tengri/utils/sed_quantities.py | jnp.maximum with floor 0.0 < 1e-20 -> 2
 src/tengri/utils/sed_quantities.py | jnp.maximum with floor 1e-30 < 1e-20 -> 2
-# R2 denominator L*t1 - S: zero only at u = 1 (rounding edge); pinned by test_clamps_only_catch_rounding (#3871)
-src/tengri/components/stellar/sfh/_latent_declining_exp.py | jnp.maximum with floor 1e-30 < 1e-20 -> 1
-# R3 discriminant K**2 - (t0*a1)**2: non-negative up to rounding at the u edges; pinned by test_clamps_only_catch_rounding (#3871)
-src/tengri/components/stellar/sfh/_latent_declining_exp.py | jnp.maximum with floor 0.0 < 1e-20 -> 1
