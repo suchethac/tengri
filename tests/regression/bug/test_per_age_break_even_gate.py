@@ -142,8 +142,8 @@ def ugriz_fit_input(ssp):
 
 
 @pytest.fixture
-def ugriz_fitter(ugriz_fit_input, monkeypatch):
-    """Pay for a small real table once; its node values are not the gate's oracle."""
+def small_table(monkeypatch):
+    """Pay for a small real table; its node values are not the gate's oracle."""
     from tengri.components.nebular import nebular_grid_precompute
 
     build_grid = nebular_grid_precompute.precompute_nebular_grid
@@ -152,6 +152,11 @@ def ugriz_fitter(ugriz_fit_input, monkeypatch):
         return build_grid(*args, **{**kwargs, "n_grid": 2})
 
     monkeypatch.setattr(nebular_grid_precompute, "precompute_nebular_grid", small_grid)
+
+
+@pytest.fixture
+def ugriz_fitter(ugriz_fit_input, small_table):
+    """A deferred fitter on the ``SEDModel``."""
     fitter = Fitter(*ugriz_fit_input, data_type="photometry")
     assert fitter._per_age_deferred
     assert getattr(fitter._model_store, "_nebular_grid_table", None) is None
@@ -267,7 +272,7 @@ def test_forward_model_with_two_populations_is_not_a_per_age_cue_model(ssp):
     assert fitter_module._is_per_age_cue(forward) is False
 
 
-def test_short_fit_through_forward_model_declines_the_table_with_a_reason(ssp):
+def test_short_fit_through_forward_model_declines_the_table_with_a_reason(ssp, small_table):
     """``Fitter(ForwardModel)`` defers like ``Fitter(SEDModel)`` instead of paying up front."""
     model = _per_age_model(ssp, _UGRIZ)
     ref = dict(model.spec.sample(jax.random.PRNGKey(0)))
@@ -284,3 +289,16 @@ def test_short_fit_through_forward_model_declines_the_table_with_a_reason(ssp):
     assert getattr(fitter.model._inner_sed_for_delegation(), "_nebular_grid_table", None) is None
     reasons = [str(getattr(d, "reason", "")) for d in fitter.model._band_tables["approx"].values()]
     assert any("below the" in r and "break-even" in r for r in reasons), reasons
+
+
+def test_long_fit_through_forward_model_builds_the_table(ugriz_fit_input, small_table):
+    """At the break-even, ``run`` attaches the deferred table to the wrapped ``SEDModel``."""
+    model, data, noise = ugriz_fit_input
+    fitter = Fitter(ForwardModel.build(sed=model), data, noise, data_type="photometry")
+    assert fitter._per_age_deferred
+    need = fitter_module._per_age_break_even(model)
+    fitter.run("map", n_steps=math.ceil(need / fitter_module._MAP_EVALS_PER_STEP))
+    # The stored model, not the property: reading fitter.model would settle an open deferral.
+    inner = fitter._model_store._inner_sed_for_delegation()
+    assert getattr(inner, "_nebular_grid_table", None) is not None
+    assert not fitter._per_age_deferred
