@@ -25,24 +25,23 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, ClassVar
 
 import jax
 import jax.numpy as jnp
 
 from tengri.components.igm._params import (
-    DEFAULT_DLA_B_TURB,
-    DEFAULT_DLA_LOG_N_HI,
-    DEFAULT_DLA_TEMP,
-    DEFAULT_DLA_Z,
-    DEFAULT_IGM_BUBBLE_MPC,
-    DEFAULT_IGM_X_HI,
     PARAMS as _IGM_PARAMS,
 )
 from tengri.components.igm.igm import (
     igm_absorption,
     igm_mean_transmission,
     igm_parametric_factor,
+)
+from tengri.components.igm.parametric_fold import (
+    SubbandGeometry,
+    subband_factor_mean,
+    subband_geometry,
 )
 from tengri.components.template_threading import TemplateThreading
 from tengri.protocols.component import (
@@ -127,6 +126,8 @@ class IGMSEDComponentState(SEDComponentState):
         redshift range, which is then the whole story for the IGM.
     reach_filters : ndarray, shape (n_reach,) or None
         Indices of the filters that can.
+    subbands : SubbandGeometry or None
+        Sub-band partition over which a patchy or DLA factor is averaged per call.
     """
 
     name: str = "igm"
@@ -138,6 +139,7 @@ class IGMSEDComponentState(SEDComponentState):
     rest_n_blue: int | None = None
     rest_table: Any | None = None
     reach_filters: Any | None = None
+    subbands: SubbandGeometry | None = None
 
 
 @dataclass(frozen=True)
@@ -159,6 +161,8 @@ class IGMSEDComponent(TemplateThreading):
     config: IGMSEDComponentConfig = field(default_factory=IGMSEDComponentConfig)
     name: str = "igm"
     parameter_prefix: str = "igm_"
+    #: The DLA keys this component reads besides the ``igm_`` ones.
+    extra_parameter_prefixes: ClassVar[tuple[str, ...]] = ("dla_",)
     _state: IGMSEDComponentState | None = None
 
     def citations(self) -> tuple[str, ...]:
@@ -295,7 +299,10 @@ class IGMSEDComponent(TemplateThreading):
         import numpy as np
 
         if self.config.igm_patchy or self.config.use_dla:
-            return IGMSEDComponentState(name=self.name)
+            split = bands is not None and bands.subbands > 0 and wave_rest is not None
+            return IGMSEDComponentState(
+                name=self.name, subbands=subband_geometry(bands, wave_rest) if split else None
+            )
 
         if bands is None or bands.n_filters == 0 or wave_rest is None:
             return IGMSEDComponentState(name=self.name)
@@ -730,11 +737,11 @@ class IGMSEDComponent(TemplateThreading):
                 igm_rest_transmission_precomp=rest_t,
                 igm_reach_filters_precomp=self._state.reach_filters,
             )
-        derived = self._fold_transmission_into_subbands(derived, params, z)
+        derived = self._fold_transmission_into_subbands(derived, params, z, state.wave)
 
         return state.with_(sed_observed=state.sed_observed * T, derived=derived)
 
-    def _fold_transmission_into_subbands(self, derived, params, z):
+    def _fold_transmission_into_subbands(self, derived, params, z, wave):
         r"""Fold the parameter-dependent IGM factor at the photometry sub-band nodes (#1149).
 
         The WavePrecomp photometry path integrates the stellar continuum as a
@@ -748,13 +755,12 @@ class IGMSEDComponent(TemplateThreading):
 
         Patchy reionization and DLAs multiply that mean part by a factor that
         reads free parameters (:func:`~tengri.components.igm.igm.igm_parametric_factor`).
-        Here that factor is evaluated at the published, metallicity-contracted
-        nodes on **every call** and multiplied into the folded tensor. The
-        factor is smooth across a band (a damping wing, a Gunn-Peterson step at
-        Lyman-alpha, a Voigt absorber), so the contracted node carries it well;
-        the jagged Lyman-forest transmission stays on the exact pre-contraction
-        fold. At ``igm_x_HI = 0`` with no DLA the factor is exactly 1 and the
-        photometry equals the mean IGM's.
+        Here that factor is averaged over each sub-band on **every call**, weighted
+        by the filter, the mean IGM and each age's own spectrum
+        (:func:`~tengri.components.igm.parametric_fold.subband_factor_mean`), and
+        multiplied into the folded tensor: next to Lyman-alpha it varies too much
+        inside one sub-band for its value at a single node. At ``igm_x_HI = 0``
+        with no DLA the factor is exactly 1 and the photometry equals the mean IGM's.
 
         When no build-time fold exists (the stellar state published sub-band
         tensors without one), the whole :math:`T` is folded at the contracted
@@ -776,16 +782,30 @@ class IGMSEDComponent(TemplateThreading):
             return derived  # exact path publishes no sub-band tensors
         wave_obs = node_waves.reshape(-1) * (1.0 + z)
         if folded is not None:
-            # The folded tensor holds the light the mean IGM lets through, so the factor
-            # belongs at that light's centroid: where Ly-alpha cuts a sub-band the bare
-            # node can sit blueward of the cut and zero light that lies redward (#4051).
+            kwargs = _igm_kwargs(self, params)
             igm_nodes = derived.get("stellar_subband_waves_rest_igm_precomp", node_waves)
-            fold_obs = igm_nodes.reshape(-1) * (1.0 + z)
-            factor = igm_parametric_factor(fold_obs, z, **_igm_kwargs(self, params))
-            return derived.with_(
-                stellar_phot_lnu_per_age_subband_igm_precomp=folded
-                * factor.reshape(node_waves.shape)
-            )
+            factor = igm_parametric_factor(igm_nodes.reshape(-1) * (1.0 + z), z, **kwargs)
+            factor = factor.reshape(node_waves.shape)
+            spectra = derived.get("lnu_age")
+            geometry = None if self._state is None else self._state.subbands
+            if spectra is not None and geometry is not None:
+                n = geometry.n_resolved
+                blue = wave[:n]
+                factor = subband_factor_mean(
+                    geometry,
+                    z,
+                    blue,
+                    spectra[:, :n],
+                    igm_mean_transmission(
+                        blue * (1.0 + z),
+                        z,
+                        igm_patchy=self.config.igm_patchy,
+                        igm_model=self.config.igm_model,
+                    ),
+                    igm_parametric_factor(blue * (1.0 + z), z, **kwargs),
+                    factor,
+                )
+            return derived.with_(stellar_phot_lnu_per_age_subband_igm_precomp=folded * factor)
         sub_per_age = derived.get("stellar_phot_lnu_per_age_subband_precomp")
         if sub_per_age is None:
             return derived
@@ -835,17 +855,21 @@ def igm_absorption_for_component(
 
 
 def _igm_kwargs(component: IGMSEDComponent, params: Mapping[str, jnp.ndarray]) -> dict:
-    """The structural flags and absorber parameters :func:`igm_absorption` takes."""
+    """The structural flags and absorber parameters :func:`igm_absorption` takes.
+
+    The keys of an active branch are indexed, so a missing one raises. A default here
+    hid that no ``dla_*`` value reached this component.
+    """
+    names: tuple[str, ...] = ()
+    if component.config.igm_patchy:
+        names += ("igm_x_HI", "igm_bubble_mpc")
+    if component.config.use_dla:
+        names += ("dla_z", "dla_log_n_hi", "dla_temp", "dla_b_turb")
     return {
-        "igm_x_HI": params.get("igm_x_HI", DEFAULT_IGM_X_HI),
-        "igm_bubble_mpc": params.get("igm_bubble_mpc", DEFAULT_IGM_BUBBLE_MPC),
         "igm_patchy": component.config.igm_patchy,
         "igm_model": component.config.igm_model,
         "use_dla": component.config.use_dla,
-        "dla_z": params.get("dla_z", DEFAULT_DLA_Z),
-        "dla_log_n_hi": params.get("dla_log_n_hi", DEFAULT_DLA_LOG_N_HI),
-        "dla_temp": params.get("dla_temp", DEFAULT_DLA_TEMP),
-        "dla_b_turb": params.get("dla_b_turb", DEFAULT_DLA_B_TURB),
+        **{name: params[name] for name in names},
     }
 
 
