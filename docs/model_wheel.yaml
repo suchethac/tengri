@@ -391,9 +391,6 @@ modules:
     - label: CB19 (3MdB)
       src:
       - list_nebular_backends:cb19
-    - label: MAPPINGS V
-      src:
-      - list_nebular_backends:mappings
   - id: shocks
     label: Shocks
     models:

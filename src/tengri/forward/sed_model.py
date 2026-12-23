@@ -360,6 +360,43 @@ __all__ = [
 ]
 
 
+# Redshift-table sizing for ``WavePrecomp`` (#3153).
+# When the user does not choose ``n_z`` and a ``catalog_z_range`` is set, the
+# table has one node per _LN1PZ_NODE_SPACING in ln(1+z): about the largest spacing
+# that keeps the redshift interpolation error <= 25 percent of the lookup
+# table's own error against exact (4e-4 against 1.56e-3). Measured against a
+# 250-node table on the 13-band reference model (#3153), range (0.5, 0.7): 1.7e-3
+# at a spacing of 3.9e-3, 5.5e-4 at 2.2e-3, 3.4e-4 at 1.8e-3.
+_N_Z_DEFAULT = 250
+_N_Z_FLOOR = 25
+_LN1PZ_NODE_SPACING = 1.8e-3
+
+
+def resolve_n_z(cfg, z_min: float, z_max: float) -> int:
+    """Resolve the number of redshift-table nodes for one ``WavePrecomp``.
+
+    Returns ``cfg.n_z`` when it was chosen explicitly. Otherwise
+    ``_N_Z_DEFAULT`` (250), or, when ``cfg.catalog_z_range`` is set, the
+    width-based count: one node per _LN1PZ_NODE_SPACING in ln(1+z), floored at
+    _N_Z_FLOOR and capped at _N_Z_DEFAULT.
+
+    Notes
+    -----
+    The width-based count keeps the interpolation error at or below 25 percent
+    of the LUT's own error against exact (4e-4 against 1.56e-3): measured against a
+    250-node table, 3.4e-4 at the 1.8e-3 spacing used here, against 5.5e-4 at 2.2e-3
+    and 1.7e-3 at 3.9e-3. A range wider than 0.45 in ln(1+z) is capped at 250 nodes
+    (spacing above the criterion; 9e-4 against a 400-node table on (0.2, 1.6)), as it
+    was before this rule.
+    """
+    if cfg.n_z is not None:
+        return int(cfg.n_z)
+    if cfg.catalog_z_range is None:
+        return _N_Z_DEFAULT
+    span = math.log1p(float(z_max)) - math.log1p(float(z_min))
+    return min(_N_Z_DEFAULT, max(_N_Z_FLOOR, math.ceil(span / _LN1PZ_NODE_SPACING) + 1))
+
+
 @dataclasses.dataclass(frozen=True)
 class WavePrecomp:
     """Configuration for the ``wave_precomp`` approximation method.
@@ -372,10 +409,15 @@ class WavePrecomp:
 
     Parameters
     ----------
-    n_z : int, default 250
-        Number of grid points in the ztable. Higher → finer redshift
-        interpolation. Default 250 holds the ztable's *own* contribution
-        below 1 % across all bands over z ∈ [0, 1.5].
+    n_z : int or None, default None
+        Number of grid points in the ztable. ``None`` (the default) means 250,
+        or, when ``catalog_z_range`` is set and no explicit ``n_z`` is given,
+        the width-based count from :func:`resolve_n_z`: one node per 1.8e-3 in
+        ln(1+z), floored at 25 and capped at 250, so a narrow range builds a
+        smaller photometry table while keeping the interpolation error at or below 25
+        percent of the lookup table's own error against exact. Higher → finer
+        redshift interpolation. Default 250 holds the ztable's *own*
+        contribution below 1 % across all bands over z ∈ [0, 1.5].
 
         That is a bound on the redshift interpolation alone, **not** on the
         LUT's total error, and the two are not close. Measured on a 12-band
@@ -462,7 +504,7 @@ class WavePrecomp:
     ~1-sigma posterior shift on a 50-pixel, 5 %-noise fixture.
     """
 
-    n_z: int = 250
+    n_z: int | None = None
     z_min: float | None = None
     z_max: float | None = None
     catalog_z_range: tuple[float, float] | None = None
@@ -7309,6 +7351,12 @@ class SEDModel(_ModelRuntime):
                     "with_runtime_redshift on a WavePrecomp model needs z_range=(z_lo, z_hi)"
                 )
             wave_cfg = dataclasses.replace(self._approx_config_wave, catalog_z_range=cz)
+            if self._approx_config_wave.catalog_z_range is None:
+                # The span is ours, not a catalog range the user declared, so it must not
+                # shrink the table: the copy has to match a direct build at each redshift.
+                wave_cfg = dataclasses.replace(
+                    wave_cfg, n_z=resolve_n_z(self._approx_config_wave, *cz)
+                )
             approx = tuple(
                 wave_cfg if cfg is self._approx_config_wave else cfg for cfg in self.approx_configs
             )
@@ -13324,7 +13372,7 @@ class SEDModel(_ModelRuntime):
         cfg = self._approx_config_wave or WavePrecomp()
         bounds = getattr(dist, "bounds", None)
         z_min, z_max = _z_table_range(cfg, bounds, self._catalog_z_range)
-        nodes = ln1pz_nodes(z_min, z_max, cfg.n_z, dtype)
+        nodes = ln1pz_nodes(z_min, z_max, resolve_n_z(cfg, z_min, z_max), dtype)
         prior = self._catalog_z_range if self._catalog_z_range is not None else bounds
         if prior is not None and len(prior) >= 2:
             from tengri.components._z_response import warn_if_z_table_narrower_than_prior
@@ -13756,7 +13804,7 @@ class SEDModel(_ModelRuntime):
         # public parameters ``sfh_db_*`` → ``sfh_dbp_*``; handing the component
         # the pre-swap name made it resolve the wrong spec, miss every
         # ``sfh_dbp_*`` the user set, and silently fall back to registry
-        # defaults, so tx_frac_* moved predict_sfh but never the photometry.
+        # defaults, so tx_z_* moved predict_sfh but never the photometry.
         mean_types = apply_compositor_swap(list(getattr(self.spec, "mean_sfh_type", ["tsnorm"])))
         # A composite SFH (more than one non-field type, e.g. ["const", "norm"]
         # or ["tsnorm", "burst"]) reaches the component as the full list so
@@ -14041,7 +14089,7 @@ class SEDModel(_ModelRuntime):
                         "mode": "free",
                         "z_min": z_min,
                         "z_max": z_max,
-                        "n_z": cfg.n_z,
+                        "n_z": resolve_n_z(cfg, z_min, z_max),
                     }
                     prior = (
                         self._catalog_z_range if self._catalog_z_range is not None else z_bounds
@@ -14053,7 +14101,7 @@ class SEDModel(_ModelRuntime):
                         )
 
                         warn_if_z_table_narrower_than_prior(
-                            ln1pz_nodes(z_min, z_max, cfg.n_z),
+                            ln1pz_nodes(z_min, z_max, resolve_n_z(cfg, z_min, z_max)),
                             (float(prior[0]), float(prior[1])),
                         )
 
@@ -14064,11 +14112,16 @@ class SEDModel(_ModelRuntime):
                 z_min, z_max = self._spectrum_table_z_range()
                 if runtime_z:
                     cfg = self._approx_config or SpectrumPrecomp()
+                    # An unset WavePrecomp ``n_z`` keeps the full default here: the node
+                    # spacing of ``resolve_n_z`` was measured on photometry only (#3153).
+                    spec_n_z = getattr(cfg, "n_z", 100)
+                    if spec_n_z is None:
+                        spec_n_z = _N_Z_DEFAULT
                     spec_redshift_spec = {
                         "mode": "free",
                         "z_min": z_min,
                         "z_max": z_max,
-                        "n_z": getattr(cfg, "n_z", 100),
+                        "n_z": spec_n_z,
                     }
                 else:
                     spec_redshift_spec = {"mode": "fixed", "value": z_min}

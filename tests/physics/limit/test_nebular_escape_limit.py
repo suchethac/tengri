@@ -13,6 +13,7 @@ tracked data (MAPPINGS), or when its grid is absent or the flat placeholder on t
 from __future__ import annotations
 
 import warnings
+from types import SimpleNamespace
 
 import jax
 import numpy as np
@@ -23,7 +24,8 @@ from tengri.components.nebular import NEBULAR_MODELS
 from tengri.components.nebular._models import nebular_backend_classes
 from tengri.components.nebular._recombination_coeffs import ALPHA_1, ALPHA_B
 from tengri.components.nebular.cloudy_cb19 import CB19Backend, CB19DegenerateGridError
-from tengri.components.nebular.mappings_photo import IonizingSpectrumInconsistencyError
+from tengri.components.nebular.mappings_photo import MappingsPhotoStellarBackend
+from tengri.config.exceptions import TengriIOError
 from tests._data_skip import requires_cloudy_grid
 
 _BANDS = ["galex_nuv", "des_g", "des_r", "wise_w1"]
@@ -31,7 +33,7 @@ _Z = 0.15
 
 # Refused on the tracked data itself, so the refusal is the same on every machine (MAPPINGS
 # ionizes with Starburst99). The parked-backend test asserts the named refusal.
-_REFUSED_BY_TRACKED_DATA = {"mappings": IonizingSpectrumInconsistencyError}
+_REFUSED_BY_TRACKED_DATA = {"mappings": TengriIOError}
 
 
 def _cb19_builds_here() -> bool:
@@ -160,11 +162,19 @@ def test_escape_sweep_includes_cue():
 
 
 @pytest.mark.limit
-@pytest.mark.parametrize("backend", sorted(_REFUSED_BY_TRACKED_DATA))
-def test_parked_backend_still_refuses_to_build(backend, ssp_data_fsps):
-    """A backend parked on the tracked data must still refuse to build with its named error.
+def test_parked_backend_still_refuses_to_build(ssp_data_fsps):
+    """The parked MAPPINGS backend must still refuse via its own grid-completeness guard.
 
-    The exclusion from the sweep is only honest while the refusal holds.
+    ``SEDModel.build`` now refuses earlier with a ConfigError naming #2082, before any
+    grid is read, so the backend's own ``TengriIOError`` guard (51.2% NaN in the shipped
+    grid, issue #2082) is exercised by constructing the class directly through
+    ``from_spec`` instead of through the grammar.
     """
-    with pytest.raises(_REFUSED_BY_TRACKED_DATA[backend]):
-        _build(ssp_data_fsps, backend, None)
+    spec = SimpleNamespace(
+        nebular_mappings_grid_path=None,
+        nebular_mappings_model=None,
+        nebular_mappings_density=None,
+        nebular_mappings_ionizing_source_warning="suppress",
+    )
+    with pytest.raises(TengriIOError):
+        MappingsPhotoStellarBackend.from_spec(spec, ssp_data_fsps)
