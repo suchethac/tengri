@@ -3137,7 +3137,7 @@ class SEDModel(_ModelRuntime):
         ``"float64"`` (default) or ``"float32"``. This is float32 SSP tables plus a
         float32 cast of the outputs, **not float32 arithmetic end to end**. The SSP
         tables are held in float32, and ``predict_photometry``, ``predict_spectrum``,
-        ``predict_magnitudes``, ``predict_line_fluxes`` and the observables the
+        ``predict(params).magnitudes()``, ``predict_line_fluxes`` and the observables the
         ``Fitter`` evaluates are returned in float32. The parameters are not cast, so
         with float64 parameters under x64 the chain promotes back to float64 after the
         tables. The forward state (``predict_state``) and the ``predict(...)``
@@ -3222,7 +3222,7 @@ class SEDModel(_ModelRuntime):
     - Metallicity (SSP grid): log₁₀(Z) absolute. User API uses log₁₀(Z/Z☉).
     - AGN bolometric luminosity: log₁₀(L_bol/L☉) at API level.
 
-    **IGM absorption gotcha**: :meth:`predict_obs_sed` applies IGM transmission
+    **IGM absorption gotcha**: the ``pred.obs_sed()`` accessor applies IGM transmission
     at observed-frame wavelengths (input to ``igm_transmission()`` is redshifted).
     This is automatic when ``igm=True`` in spec.
 
@@ -7588,27 +7588,6 @@ class SEDModel(_ModelRuntime):
             "sfr_full": sfr_full_lin,
         }
 
-    def predict_rest_sed(self, params, wave=None):
-        """Deprecated. Use ``model.predict(params).rest_sed()``.
-
-        .. deprecated:: 2026-07
-           Superseded by the property catalog and the ``Prediction`` surface
-           (#1043 contract §2). The body is unchanged, this shim is bit-exact
-           with the method it replaces, so migrating changes no number.
-           Will be removed in tengri v1.0.
-
-        Returns
-        -------
-        Same as :meth:`_predict_rest_sed`.
-        """
-        warnings.warn(
-            "predict_rest_sed() is deprecated, use model.predict(params).rest_sed() "
-            "instead (cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self._predict_rest_sed(params, wave=wave)
-
     def _predict_rest_sed(self, params, wave=None, *, fixed_values=None):
         """Compute rest-frame panchromatic SED luminosity spectrum.
 
@@ -7681,7 +7660,7 @@ class SEDModel(_ModelRuntime):
 
         See Also
         --------
-        predict_obs_sed : Observed-frame SED (redshifted + IGM).
+        predict(params).obs_sed() : Observed-frame SED (redshifted + IGM).
         predict_sed_quantities : JIT-compatible SED-derived quantities.
         """
         from tengri.forward.result import SEDResult
@@ -7704,41 +7683,12 @@ class SEDModel(_ModelRuntime):
         sed_interp = jnp.interp(wave_target, state.wave, state.sed_intrinsic)
         return SEDResult(wavelength=wave_target, sed=sed_interp)
 
-    def predict_obs_sed(self, params, wave=None):
-        """Deprecated. Use ``model.predict(params).obs_sed()``.
-
-        .. deprecated:: 2026-07
-           Superseded by the property catalog and the ``Prediction`` surface
-           (#1043 contract §2). The body is unchanged, this shim is bit-exact
-           with the method it replaces, so migrating changes no number.
-           Will be removed in tengri v1.0.
-
-        Returns
-        -------
-        Same as :meth:`_predict_obs_sed`.
-        """
-        warnings.warn(
-            "predict_obs_sed() is deprecated, use model.predict(params).obs_sed() "
-            "instead (cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        # Refuse a Fixed key and merge the Fixed values in, the same seam
-        # Prediction uses (#2296). Without the merge, a Fixed value that the
-        # IGM/DLA reads need (e.g. dla_z) is absent and silently defaults.
-        # ``merge_fixed_params`` refuses a Fixed key before it merges. Unknown names
-        # are refused first: the merge would overwrite a typed ``agn_cos_inc``.
-        params = alias_gyr_timings(params, self._param_map, self.spec)
-        check_unknown_params(params, self._param_map)
-        full = merge_fixed_params(self.spec, params, self._runtime_keys)
-        return self._predict_obs_sed(full, wave=wave)
-
     def _predict_obs_sed(self, params, wave=None):
         """Compute observed-frame SED (redshifted + IGM + DLA transmission).
 
         Evaluates the rest-frame SED, redshifts to observed frame
         (wavelength × (1+z)), and applies IGM and DLA absorption where
-        configured. At z=0, identical to :meth:`predict_rest_sed`.
+        configured. At z=0, identical to the rest-frame SED.
 
         **Raw forward-pass output.** Returns ``(wavelength, sed)`` in the
         observed frame. For interactive use with derived quantities, see
@@ -7764,7 +7714,7 @@ class SEDModel(_ModelRuntime):
 
         Notes
         -----
-        **JIT-compatible**: no, delegates to :meth:`predict_rest_sed`.
+        **JIT-compatible**: no, delegates to the internal rest-frame accessor.
 
         **IGM absorption**: Applies transmission via
         :math:`T_{\\mathrm{IGM}}(\\lambda_{\\mathrm{obs}}, z)` when ``igm=True`` in spec.
@@ -7796,7 +7746,7 @@ class SEDModel(_ModelRuntime):
 
         See Also
         --------
-        predict_rest_sed : Rest-frame SED (before redshift/IGM).
+        predict(params).rest_sed() : Rest-frame SED (before redshift/IGM).
         predict_photometry : Filter-integrated observed flux (uses this internally).
 
         References
@@ -7884,7 +7834,7 @@ class SEDModel(_ModelRuntime):
             )
             # One flat dispatch: mean-IGM model (or 'none' when only a DLA is
             # requested) plus the optional DLA absorber. This is the same call
-            # the IGMSEDComponent projection makes, so predict_obs_sed and
+            # the IGMSEDComponent projection makes, so the obs_sed accessor and
             # photometry/spectroscopy stay consistent (#932). Transmission is
             # all-ones at z=0, so no z>0 comparison is needed under JIT.
             transmission = igm_absorption(
@@ -8448,7 +8398,7 @@ class SEDModel(_ModelRuntime):
         # refuse-then-merge. Without this, predict_state's internal
         # free-name filter would silently drop a Fixed-key override before
         # any refusal saw it -- the same silent-ignore closed for
-        # predict_obs_sed itself.
+        # the obs_sed accessor itself.
         refuse_fixed_overrides(self.spec, params, self._runtime_keys)
         spectroscopy = (
             getattr(self.observation, "spectroscopy", None) if self.observation else None
@@ -8602,27 +8552,6 @@ class SEDModel(_ModelRuntime):
         cache[key] = jit_fn
         return jit_fn
 
-    def predict_magnitudes(self, params):
-        """Deprecated. Use ``model.predict(params).magnitudes()``.
-
-        .. deprecated:: 2026-07
-           Superseded by the property catalog and the ``Prediction`` surface
-           (#1043 contract §2). The body is unchanged, this shim is bit-exact
-           with the method it replaces, so migrating changes no number.
-           Will be removed in tengri v1.0.
-
-        Returns
-        -------
-        Same as :meth:`_predict_magnitudes`.
-        """
-        warnings.warn(
-            "predict_magnitudes() is deprecated, use model.predict(params).magnitudes() "
-            "instead (cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self._predict_magnitudes(params)
-
     def _predict_magnitudes(self, params):
         """Compute observed AB magnitudes through all filters.
 
@@ -8658,46 +8587,6 @@ class SEDModel(_ModelRuntime):
             raise ValueError("No filters set.")
         flux = self.predict_photometry(params)
         return ab_mag_from_flux(flux)
-
-    def predict_luminosity(self, params):
-        """Compute rest-frame luminosity SED in solar units.
-
-        **Raw forward-pass output.** For interactive use with derived
-        scalars (L_bol, L_uv, L_ir), see ``model.predict(params).sed.*``.
-
-        Parameters
-        ----------
-        params : dict
-            Parameter values using public parameter names.
-
-        Returns
-        -------
-        array, shape (n_wave,)
-            Rest-frame luminosity [L_sun/Hz].
-
-        Notes
-        -----
-        **JIT-compatible**: no, wraps :meth:`predict_rest_sed`.
-
-        Divides rest-frame SED by :math:`L_{\\odot} = 3.828 \\times 10^{33}` erg/s
-        (IAU 2015 definition).
-
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            Interactive getter moved to the lazy Prediction wrapper:
-            ``model.predict(params).sed.l_bol`` (one cached forward pass shared across
-            all derived quantities). Removed in tengri v1.0.
-        """
-        warnings.warn(
-            "predict_luminosity() is deprecated, use "
-            "model.predict(params).sed.l_bol instead "
-            "(cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        from tengri.utils.physics_constants import L_SUN
-
-        sed_erg = self._predict_rest_sed(params).sed
-        return sed_erg / L_SUN
 
     def _has_line_catalog(self):
         """Whether the nebular backend publishes a discrete line catalog.
@@ -10034,7 +9923,7 @@ class SEDModel(_ModelRuntime):
         #
         # ``state`` may be supplied by a caller that already ran the forward
         # (the joint loss shares ONE ``predict_state`` across the line-flux,
-        # line-ratio, and index channels), ``predict_rest_sed`` reads exactly
+        # line-ratio, and index channels), the internal rest-frame SED reads exactly
         # ``(state.wave, state.sed_intrinsic)`` on the native grid, so deriving
         # ``rest`` from a shared state is bit-identical to recomputing it.
         if state is None:
@@ -11272,10 +11161,10 @@ class SEDModel(_ModelRuntime):
         --------
         predict : Lazy prediction for single-galaxy exploration.
         predict_sfh_quantities : JIT-compatible SFH quantities.
-        predict_rest_sed : Full rest-frame SED (for custom analysis).
+        predict(params).rest_sed() : Full rest-frame SED (for custom analysis).
         """
         # Dispatch to the orchestrator-backed bridge. Same semantics shift
-        # PR 5a applied to ``predict_rest_sed``: the orchestrator's
+        # PR 5a applied to the rest-frame SED: the orchestrator's
         # stellar adapter uses DSPS-canonical (lognormal-MDF) CSP
         # integration unconditionally. For ``csp_integration='dsps_native'``
         # the legacy path produces identical results (sub-0.1% drift on
@@ -11597,7 +11486,7 @@ class SEDModel(_ModelRuntime):
         write-only since #923/#2230) is live again as explicit config (#2234,
         #2234): see ``dust_attenuation={'nebular_screen': ...}`` /
         ``Parameters(dust_nebular_screen=...)``. The line-attenuated values
-        match the continuum treatment in :meth:`predict_rest_sed`, so Balmer
+        match the continuum treatment in the rest-frame SED accessor, so Balmer
         decrement, BPT, and other line-ratio diagnostics behave correctly
         under a dust sweep (regression: issue #313).
 
@@ -11925,7 +11814,7 @@ class SEDModel(_ModelRuntime):
         # radio/xray is configured. RadioSEDComponent / XRaySEDComponent
         # populate ``state.derived["sed_radio"]`` / ``["sed_xray"]``
         # over the full ``state.wave`` range; downstream consumers
-        # (``predict_rest_sed.wavelength`` for the panchromatic SED,
+        # (``state.wave`` for the panchromatic SED,
         # FIR–radio q ratio, X-ray luminosity diagnostics) need pixels
         # below ~10 Å and above ~1e7 Å. Without the extension the
         # chain runs on the SSP grid only (typically 91–100000 Å) and
@@ -11936,7 +11825,7 @@ class SEDModel(_ModelRuntime):
 
         # Inject Fixed values from spec for parameters absent from
         # ``params``. Matches the legacy ``get_internal_params``
-        # convention so callers using ``predict_rest_sed`` and
+        # convention so callers using the rest-frame SED and
         # ``predict_state`` can pass the same params dict.
         #
         # ``fixed_values`` is an optional override. When provided
