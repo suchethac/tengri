@@ -2199,7 +2199,7 @@ def xray_agn_corona_lopez24(
        low-luminosity active galactic nuclei," A&A, 692, A209 (2024).
        arXiv:2404.16938. https://doi.org/10.1051/0004-6361/202450510
     .. [2] P. Gandhi et al., "Resolving the mid-infrared cores of local
-       Seyferts," A&A, 502, 457 (2009). arXiv:0905.2577.
+       Seyferts," A&A, 502, 457 (2009). arXiv:0902.2777.
        https://doi.org/10.1051/0004-6361/200811368
     .. [3] D. Asmus et al., "The subarcsecond mid-infrared view of local active galactic nuclei --
        II. The mid-infrared--X-ray correlation," MNRAS, 454, 766 (2015).

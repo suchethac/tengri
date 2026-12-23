@@ -141,7 +141,7 @@ Test paths are checked by `tools/check_verification_protocol_paths.py` — see
 | Component | Primary Reference | Upstream Code | Test File | Status |
 |---|---|---|---|---|
 | Cloudy grid / Cue vs FSPS baked-in | Byler et al. 2017 | none | `tests/crossval/test_nebular_crossval.py` | CROSSVAL |
-| Cue nebular emulator | Li et al. 2025 (arXiv:2408.07738) | yi-jia-li/cue | `tests/crossval/test_cue_crossval.py` | PARTIAL (1/10) |
+| Cue nebular emulator | Li et al. 2025 (arXiv:2405.04598) | yi-jia-li/cue | `tests/crossval/test_cue_crossval.py` | PARTIAL (1/10) |
 | Nebular + SPS + observation vs published | — | none | `tests/crossval/test_nebular_sps_crossval.py` | PARTIAL (6/33) |
 | Shock emission, DIG, NLR/BLR lines | Allen et al. 2008 | none | `tests/crossval/test_nebular_physics.py` | PARTIAL (16/20) — mostly broken |
 

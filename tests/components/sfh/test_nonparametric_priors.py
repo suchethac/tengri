@@ -162,7 +162,7 @@ class TestPSBSuess2022Registration:
 
 
 class TestProspectorBetaRegistration:
-    """Wang+2024 (arXiv:2401.12198): continuity SFH with redshift-dependent bins."""
+    """Wang+2023 (arXiv:2302.08486): continuity SFH with redshift-dependent bins."""
 
     def test_registered(self):
         assert "prospector_beta" in SFH_REGISTRY

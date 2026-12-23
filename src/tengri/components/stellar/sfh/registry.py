@@ -2327,7 +2327,7 @@ _register(
 )
 
 
-# --- prospector_beta (Wang+2024): redshift-aware continuity SFH ---
+# --- prospector_beta (Wang+2023): redshift-aware continuity SFH ---
 # Same shape and ratio prior as `continuity`; differs by using
 # redshift-dependent bin edges produced by `make_agebins_from_zred(zred)`.
 # Edges are passed via the composer's `bin_edges_gyr` argument at build
@@ -2361,7 +2361,7 @@ _register(
         },
         composition_type="additive",
     ),
-    citation="Wang et al. 2024 (arXiv:2401.12198); SFH shape from Leja+2019",
+    citation="Wang et al. 2023 (arXiv:2302.08486); SFH shape from Leja+2019",
     short_doc=(
         "Prospector-beta: continuity SFH with redshift-aware bin edges from "
         "make_agebins_from_zred(zred); StudentT(0, 0.3, df=2) on log-SFR ratios"
