@@ -5670,6 +5670,7 @@ class SEDModel(_ModelRuntime):
         self._agn_norm = getattr(spec, "agn_norm", "cigale_joint")
         self._agn_polar_law = getattr(spec, "agn_polar_law", "smc")
         self._agn_ir_frac_window = tuple(getattr(spec, "agn_ir_frac_window", (0.0, 0.0)))
+        self._agn_disc_oa_at_default = getattr(spec, "agn_disc_oa_at_default", False)
         self._agn_luminosity_mode = False
 
         delta = {}
@@ -13905,6 +13906,7 @@ class SEDModel(_ModelRuntime):
             agn_norm=getattr(self, "_agn_norm", "cigale_joint"),
             agn_polar_law=getattr(self, "_agn_polar_law", "smc"),
             agn_ir_frac_window=getattr(self, "_agn_ir_frac_window", (0.0, 0.0)),
+            agn_disc_oa_at_default=getattr(self, "_agn_disc_oa_at_default", False),
             dust_law_bc=getattr(self, "_dust_law_bc", "power_law"),
             dust_law_diff=getattr(self, "_dust_law_diff", "power_law"),
             dust_law_neb=getattr(self, "_dust_law_neb", None),

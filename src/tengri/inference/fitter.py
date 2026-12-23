@@ -2641,9 +2641,17 @@ class Fitter:
                         f"Valid parameters: {all_params}"
                     )
                 static = _SPEC_STATIC_FORWARD_PARAMS.get(key, False)
-                if static is None or (
-                    static
-                    and static(self._params_override[key]) != static(self._fixed_values[key])
+                # The model was built with the disc at its own opening angle.
+                disc_angle = key == "agn_oa_deg" and getattr(
+                    self.spec, "agn_disc_oa_at_default", False
+                )
+                if (
+                    static is None
+                    or disc_angle
+                    or (
+                        static
+                        and static(self._params_override[key]) != static(self._fixed_values[key])
+                    )
                 ):
                     raise ValueError(
                         f"params_override cannot change {key!r}: the forward model reads this "

@@ -81,7 +81,8 @@ SELF_CONTAINED_OPENING_ANGLE: dict[str, OpeningAngle] = {"skirtor_stalevski": _S
 #: Disc blocks that attenuate their continuum through a torus library's geometry, keyed by
 #: disc block. ``schartmann2005_skirtor_atten`` reads the SKIRTOR library, so it reads the
 #: same one public ``agn_oa_deg`` as a SKIRTOR torus; it owns the angle on a build whose
-#: torus has none.
+#: torus has none. Beside a torus with another default it keeps its own default until the
+#: angle is given (:func:`disc_keeps_own_opening`).
 DISC_OPENING_ANGLE: dict[str, OpeningAngle] = {"schartmann2005_skirtor_atten": _SKIRTOR_OA}
 
 #: Retired public spellings -> the conversion the error names. Retired in every group.
@@ -156,14 +157,55 @@ def opening_default(torus: str | None) -> float | None:
     return None if spec is None else spec.default
 
 
-def internal_opening(params: dict, torus: str | None, disc: str | None = None) -> dict:
+def disc_keeps_own_opening(owner: str | None, disc: str | None) -> bool:
+    """Whether an ``agn_oa_deg`` nobody gave leaves the disc at a default of its own.
+
+    Parameters
+    ----------
+    owner : str or None
+        The key whose opening angle the build reads (:func:`opening_owner`).
+    disc : str or None
+        The selected disc block.
+
+    Returns
+    -------
+    bool
+        True when the disc reads a library's opening angle and its default differs from the
+        owner's (``schartmann2005_skirtor_atten``, 40 deg, beside a torus at 30 deg).
+    """
+    own, spec = DISC_OPENING_ANGLE.get(disc), _spec_of(owner)
+    return own is not None and spec is not None and own.default != spec.default
+
+
+def opening_range(owner: str | None, disc: str | None = None) -> tuple[float, float]:
+    """The range of ``agn_oa_deg`` every reading block's library covers [deg].
+
+    Parameters
+    ----------
+    owner : str
+        The key whose opening angle the build reads (:func:`opening_owner`).
+    disc : str or None, optional
+        The selected disc block.
+
+    Returns
+    -------
+    tuple of float
+        ``(lo, hi)`` [deg]: the owner's range, cut to the disc's when the disc reads one.
+    """
+    specs = [spec for spec in (_spec_of(owner), DISC_OPENING_ANGLE.get(disc)) if spec]
+    return max(spec.lo for spec in specs), min(spec.hi for spec in specs)
+
+
+def internal_opening(
+    params: dict, torus: str | None, disc: str | None = None, *, disc_at_default: bool = False
+) -> dict:
     """``params`` with each reading block's internal opening name set from ``agn_oa_deg``.
 
     The torus and a disc that reads a library's geometry (:data:`DISC_OPENING_ANGLE`) see
     the one public angle, each in its own internal name.
 
-    A missing ``agn_oa_deg`` takes the torus's own default, so a kernel called without
-    the public key reads the same value as the default build. Returns a new dict.
+    A missing ``agn_oa_deg`` takes each block's own default, so a kernel called without
+    the public key reads the same values as the default build. Returns a new dict.
 
     Parameters
     ----------
@@ -173,6 +215,9 @@ def internal_opening(params: dict, torus: str | None, disc: str | None = None) -
         The selected torus block.
     disc : str or None, optional
         The selected disc block.
+    disc_at_default : bool, optional
+        Keep the disc at its own default beside the torus's angle: ``agn_oa_deg`` in
+        ``params`` is the torus's default, not a given angle.
 
     Returns
     -------
@@ -187,8 +232,9 @@ def internal_opening(params: dict, torus: str | None, disc: str | None = None) -
         if PUBLIC_OPENING_ANGLE not in out and spec.internal in out:
             # A caller below the seam that already holds the internal value keeps it.
             continue
-        # The owner's default when the public key is absent, so the default build matches.
-        oa = out.get(PUBLIC_OPENING_ANGLE, _spec_of(owner).default)
+        # Each block's own default when the angle was not given, so the default build matches.
+        given = spec is _spec_of(owner) or not disc_at_default
+        oa = out.get(PUBLIC_OPENING_ANGLE, spec.default) if given else spec.default
         out = {**out, spec.internal: spec.to_internal(oa)}
     return out
 
@@ -229,11 +275,12 @@ def no_opening_angle_message(torus) -> str:
     )
 
 
-def opening_prior(torus, registry_default):
+def opening_prior(torus, registry_default, disc=None):
     """The effective ``agn_oa_deg`` distribution of a torus that has an opening angle.
 
     The declared registry prior (``Uniform(0, 90)``) is narrowed to the torus's library
-    range and given its own default, so a free fit samples the library range.
+    range (and to that of a disc reading a library of its own) and given its own default, so
+    a free fit samples the library range.
 
     Parameters
     ----------
@@ -241,6 +288,8 @@ def opening_prior(torus, registry_default):
         The selected torus block.
     registry_default : Distribution
         The declared ``agn_oa_deg`` distribution.
+    disc : str or None, optional
+        The selected disc block.
 
     Returns
     -------
@@ -255,15 +304,14 @@ def opening_prior(torus, registry_default):
         # Inert for this torus: pinned, so no free fit or wildcard sees it.
         return Fixed(float(registry_default.default))
     return Uniform(
-        spec.lo,
-        spec.hi,
+        *opening_range(torus, disc),
         registry_default.description,
         units=registry_default.units,
         default=spec.default,
     )
 
 
-def check_opening_prior(torus, dist) -> None:
+def check_opening_prior(torus, dist, disc=None) -> None:
     """Refuse a user ``agn_oa_deg`` that the selected torus cannot take.
 
     Parameters
@@ -272,26 +320,31 @@ def check_opening_prior(torus, dist) -> None:
         The selected torus block.
     dist : Distribution
         The distribution the user gave for ``agn_oa_deg`` (a value or a prior).
+    disc : str or None, optional
+        The selected disc block.
 
     Raises
     ------
     ParameterError
-        If the torus has no opening angle (a ``ValueError`` subclass).
-    ValueError
-        If a value or the support of a prior lies outside the torus's library range.
+        If the torus has no opening angle, or a value or the support of a prior lies outside
+        a reading block's library range (a ``ValueError`` subclass).
     """
+    from tengri.config.exceptions import ParameterError
+
     spec = _spec_of(torus)
     if spec is None:
-        from tengri.config.exceptions import ParameterError
-
         raise ParameterError(no_opening_angle_message(torus))
     if dist.is_fixed:
         lo = hi = float(dist.value)
     else:
         lo, hi = (float(b) for b in dist.bounds)
-    if lo < spec.lo or hi > spec.hi:
+    lib_lo, lib_hi = opening_range(torus, disc)
+    if lo < lib_lo or hi > lib_hi:
+        blocks = f"torus {torus!r}"
+        if (lib_lo, lib_hi) != (spec.lo, spec.hi):
+            blocks += f" with disc {disc!r}"
         what = "Fixed value" if dist.is_fixed else "prior support"
-        raise ValueError(
+        raise ParameterError(
             f"'agn_oa_deg' {what} [{lo:g}, {hi:g}] deg lies outside the library range "
-            f"[{spec.lo:g}, {spec.hi:g}] deg of torus {torus!r}."
+            f"[{lib_lo:g}, {lib_hi:g}] deg of {blocks}."
         )

@@ -1646,6 +1646,12 @@ def parse_groups(**kwargs) -> Parameters:
         elif group_dict or group == "_toplevel" or is_agn:
             resolved_kwargs[param_name] = final_dist
             provenance[param_name] = tag
+            if param_name == "agn_oa_deg" and final_dist.is_fixed and not tag.startswith("user_"):
+                from tengri.parameters.opening_angle import disc_keeps_own_opening
+
+                resolved_kwargs["agn_disc_oa_at_default"] = disc_keeps_own_opening(
+                    _opening_owner_of(structural_params), structural_params.agn_disc_block
+                )
 
     # ── Optional Cue knobs (density / abundances / ionizing spectrum) ──
     # These carry None priors so they never appear on ``structural_params``
@@ -10412,8 +10418,11 @@ def parameters_to_groups(spec: Parameters) -> dict:
 
         if group == "_structural" or group == "_toplevel":
             continue
-        # The parser refuses an opening angle on a build that reads none.
-        if param_name == "agn_oa_deg" and not _torus_has_opening_angle(spec):
+        # The parser refuses an opening angle on a build that reads none, and reads a written one
+        # as given: a disc at its own default needs it left out.
+        if param_name == "agn_oa_deg" and (
+            spec.agn_disc_oa_at_default or not _torus_has_opening_angle(spec)
+        ):
             continue
 
         if group not in groups_dict:

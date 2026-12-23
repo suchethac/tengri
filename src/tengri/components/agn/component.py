@@ -203,6 +203,9 @@ class AGNSEDComponentConfig(SEDComponentConfig):
         luminosity. A window makes ``agn_ir_frac`` the fraction of the light in
         ``[lambda_min, lambda_max]``; ``lambda_min == lambda_max != 0`` is monochromatic.
         A static build-time value, not a parameter.
+    agn_disc_oa_at_default : bool
+        Nobody gave ``agn_oa_deg`` and the disc's own default differs from the torus's, so the
+        disc stays at its default (``schartmann2005_skirtor_atten``, 40 deg).
     agn_polar_law : str
         Polar-dust extinction curve: ``"smc"`` (default), ``"calzetti"``,
         ``"gaskell"`` or ``"bongiorno"``. A static string read by the runner.
@@ -236,6 +239,7 @@ class AGNSEDComponentConfig(SEDComponentConfig):
     agn_norm: str = "cigale_joint"
     agn_polar_law: str = "smc"
     agn_ir_frac_window: tuple[float, float] = (0.0, 0.0)
+    agn_disc_oa_at_default: bool = False
     agn_screened: bool = False
 
 
@@ -451,6 +455,16 @@ class AGNSEDComponent(TemplateThreading):
         kwargs["agn_attenuation_block"] = self.config.agn_attenuation_block
         kwargs["agn_norm"] = self.config.agn_norm
         kwargs["agn_polar_law"] = self.config.agn_polar_law
+        if self.config.agn_disc_oa_at_default:
+            # Nobody gave agn_oa_deg and the two defaults differ: hand over both internal
+            # angles, which the runner keeps when the public one is absent.
+            kwargs = internal_opening(
+                kwargs,
+                self.config.agn_torus_block,
+                self.config.agn_disc_block,
+                disc_at_default=True,
+            )
+            kwargs.pop("agn_oa_deg", None)
         return kwargs
 
     def _term_band_photometry(
