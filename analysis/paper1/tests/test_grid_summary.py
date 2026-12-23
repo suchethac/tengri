@@ -236,11 +236,9 @@ def test_a_checked_directory_reports_how_many_cells_it_examined(tmp_path):
 # ---------------------------------------------------------------------------
 # Is the relaxed bar still needed by the configuration it names?
 #
-# RELAXED_CONFIGS holds "III" because 0 of 17 Configuration III cells cleared a
-# zero-divergence bar in the superseded suite -- measured when III was the
-# nonparametric continuity model. The 20x6 scheme made III delayed-tau and
-# moved continuity to I and VI, so the key selects a different model than the
-# exemption was measured on.
+# RELAXED_CONFIGS holds the continuity-SFH configurations, I and VI. It held
+# "III" until the 20x6 scheme made III delayed-tau and moved continuity to I and
+# VI, which left the key on a model the exemption was not measured on (#2496).
 
 
 def test_a_relaxed_configuration_whose_cells_clear_the_strict_bar_is_reported_inert():
