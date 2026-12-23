@@ -415,7 +415,8 @@ register_backend(
     tier="primary",
     short_doc=(
         "Laplace approximation around the MAP (cold ~5-9s, warm ~1-2s, ~3 GB); "
-        "point estimate with approximate widths, check pareto_k and importance ESS"
+        "point estimate with approximate widths; the importance check (pareto_k, ESS) "
+        "is off by default, requested with importance_draws"
     ),
     legacy_fitter=False,
 )(_ctx_run_laplace)
