@@ -71,8 +71,8 @@ def test_predict_photometry_jit_matches_eager(model_pair):
 
 def test_predict_rest_sed_jit_matches_eager(model_pair):
     model, params = model_pair
-    eager = model.predict_rest_sed(params)
-    jitted = jax.jit(model.predict_rest_sed)(params)
+    eager = model._predict_rest_sed(params)
+    jitted = jax.jit(model._predict_rest_sed)(params)
     chex.assert_trees_all_close(jitted, eager, rtol=1e-6)
 
 

@@ -210,10 +210,10 @@ def _build_tengri_sed(
     model = SEDModel(spec, ssp_data)
     params = spec.sample(jax.random.PRNGKey(0))
 
-    # predict_rest_sed returns SEDResult(wavelength=..., sed=...) — a NamedTuple
-    result = model.predict_rest_sed(params)
-    wave = np.asarray(result.wavelength)  # Å
-    sed_total = np.asarray(result.sed)  # erg/s/Hz (total for all stars formed)
+    # predict returns a prediction object with rest_sed() and wave_rest
+    pred = model.predict(params)
+    wave = np.asarray(pred.wave_rest)  # Å
+    sed_total = np.asarray(pred.rest_sed())  # erg/s/Hz (total for all stars formed)
 
     # Duration runs from the larger lookback to the smaller.
     m_formed = (onset_lookback_gyr - cessation_lookback_gyr) * 1.0e9  # Msun (SFR = 1 Msun/yr)
@@ -651,8 +651,8 @@ def _build_tengri_sed_raw(
     spec = Parameters(**kwargs)
     model = SEDModel(spec, ssp_data)
     params = spec.sample(jax.random.PRNGKey(0))
-    result = model.predict_rest_sed(params)
-    return np.asarray(result.wavelength), np.asarray(result.sed)
+    pred = model.predict(params)
+    return np.asarray(pred.wave_rest), np.asarray(pred.rest_sed())
 
 
 class TestSFRNormalization:
@@ -1202,9 +1202,9 @@ def _build_tengri_tau_sed_table(
     )
     params["sfh_sfr"] = jnp.asarray(sfr_table, dtype=jnp.float64)
 
-    result = model.predict_rest_sed(params)
-    wave = np.asarray(result.wavelength)
-    sed = np.asarray(result.sed)
+    pred = model.predict(params)
+    wave = np.asarray(pred.wave_rest)
+    sed = np.asarray(pred.rest_sed())
 
     m_formed = _tau_m_formed(total_mass, tau_gyr * 1e9, age_gyr * 1e9)
     return wave, sed / m_formed
@@ -1629,9 +1629,9 @@ def _build_tengri_nebular_sed(
     )
     model = SEDModel(spec, ssp_data)
     params = spec.sample(jax.random.PRNGKey(0))
-    result = model.predict_rest_sed(params)
-    wave = np.asarray(result.wavelength)
-    sed = np.asarray(result.sed)
+    pred = model.predict(params)
+    wave = np.asarray(pred.wave_rest)
+    sed = np.asarray(pred.rest_sed())
     return wave, sed / m_formed
 
 
@@ -2894,7 +2894,7 @@ class TestHighZPassive:
 
     The FSPS highz reference uses FSPS `get_spectrum(zred=z)` which returns
     REST-FRAME wavelengths (zred only affects IGM absorption, not wavelength grid).
-    Therefore tengri's `predict_rest_sed` output is directly comparable.
+    Therefore tengri's `predict` output is directly comparable.
 
     Cases: 5 Gyr const / logzsol=0 (z0p5), 3 Gyr / logzsol=-0.3 (z1),
            1.5 Gyr / logzsol=-0.5 (z2).  No dust.
@@ -3759,10 +3759,10 @@ def _build_tengri_step_sed(
     )
     params["sfh_sfr"] = jnp.asarray(sfr_table, dtype=jnp.float64)
 
-    result = model.predict_rest_sed(params)
-    wave = np.asarray(result.wavelength)
-    sed = np.asarray(result.sed)
-    # Note: predict_rest_sed returns absolute erg/s/Hz for the given SFR table.
+    pred = model.predict(params)
+    wave = np.asarray(pred.wave_rest)
+    sed = np.asarray(pred.rest_sed())
+    # Note: predict().rest_sed() returns absolute erg/s/Hz for the given SFR table.
     # We need to normalize by the total mass formed to get per-Msun units.
     # The trapezoid integration gives the total mass from integrating SFR over time.
     m_formed = float(_trapezoid(sfr_table, t_cosmic * 1e9))  # convert Gyr → yr

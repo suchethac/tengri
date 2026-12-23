@@ -91,9 +91,9 @@ class TestSSPAbsoluteNormalization:
             redshift=0.001,
         )
         model = SEDModel(spec, ssp)
-        result = model.predict_rest_sed({})
-        wave = np.asarray(result.wavelength)
-        sed = np.asarray(result.sed)
+        pred = model.predict({})
+        wave = np.asarray(pred.wave_rest)
+        sed = np.asarray(pred.rest_sed())
 
         # V-band (5500 Å) luminosity per unit mass
         l_v = _band_avg(wave, sed, 5500.0, 200.0)
@@ -142,9 +142,10 @@ class TestSSPAbsoluteNormalization:
         m_sf = SEDModel(spec_sf, ssp)
         m_q = SEDModel(spec_q, ssp)
 
-        wave = np.asarray(m_sf.predict_rest_sed({}).wavelength)
-        sed_sf = np.asarray(m_sf.predict_rest_sed({}).sed)
-        sed_q = np.asarray(m_q.predict_rest_sed({}).sed)
+        pred_sf = m_sf.predict({})
+        wave = np.asarray(pred_sf.wave_rest)
+        sed_sf = np.asarray(pred_sf.rest_sed())
+        sed_q = np.asarray(m_q.predict({}).rest_sed())
 
         # Same mass formed (3e9 Msun each)
         l_v_sf = _band_avg(wave, sed_sf, 5500.0) / 3e9
@@ -175,9 +176,9 @@ class TestSSPAbsoluteNormalization:
                 redshift=0.001,
             )
             model = SEDModel(spec, ssp)
-            r = model.predict_rest_sed({})
-            wave = np.asarray(r.wavelength)
-            sed = np.asarray(r.sed)
+            pred = model.predict({})
+            wave = np.asarray(pred.wave_rest)
+            sed = np.asarray(pred.rest_sed())
             uv = _band_avg(wave, sed, 2000.0, 300.0)
             v = _band_avg(wave, sed, 5500.0, 200.0)
             return uv / max(v, 1e-50)
@@ -230,9 +231,10 @@ class TestDustAttenuationAbsolute:
         m_clean = SEDModel(spec_clean, ssp)
         m_dusty = SEDModel(spec_dusty, ssp)
 
-        wave = np.asarray(m_clean.predict_rest_sed({}).wavelength)
-        sed_clean = np.asarray(m_clean.predict_rest_sed({}).sed)
-        sed_dusty = np.asarray(m_dusty.predict_rest_sed({}).sed)
+        pred_clean = m_clean.predict({})
+        wave = np.asarray(pred_clean.wave_rest)
+        sed_clean = np.asarray(pred_clean.rest_sed())
+        sed_dusty = np.asarray(m_dusty.predict({}).rest_sed())
 
         v_clean = _band_avg(wave, sed_clean, 5500.0, 200.0)
         v_dusty = _band_avg(wave, sed_dusty, 5500.0, 200.0)
@@ -272,9 +274,10 @@ class TestDustAttenuationAbsolute:
         m_clean = SEDModel(spec_clean, ssp)
         m_dusty = SEDModel(spec_dusty, ssp)
 
-        wave = np.asarray(m_clean.predict_rest_sed({}).wavelength)
-        sed_clean = np.asarray(m_clean.predict_rest_sed({}).sed)
-        sed_dusty = np.asarray(m_dusty.predict_rest_sed({}).sed)
+        pred_clean = m_clean.predict({})
+        wave = np.asarray(pred_clean.wave_rest)
+        sed_clean = np.asarray(pred_clean.rest_sed())
+        sed_dusty = np.asarray(m_dusty.predict({}).rest_sed())
 
         uv_clean = _band_avg(wave, sed_clean, 1500.0, 200.0)
         uv_dusty = _band_avg(wave, sed_dusty, 1500.0, 200.0)
@@ -324,9 +327,9 @@ class TestSFRLuminosityCalibrations:
             redshift=0.001,
         )
         model = SEDModel(spec, ssp)
-        r = model.predict_rest_sed({})
-        wave = np.asarray(r.wavelength)
-        sed = np.asarray(r.sed)
+        pred = model.predict({})
+        wave = np.asarray(pred.wave_rest)
+        sed = np.asarray(pred.rest_sed())
 
         l_uv = _band_avg(wave, sed, 1500.0, 200.0)
 
@@ -447,9 +450,9 @@ class TestDustLawComparison:
                 redshift=0.001,
             )
             model = SEDModel(spec, ssp)
-            r = model.predict_rest_sed({})
-            wave = np.asarray(r.wavelength)
-            sed = np.asarray(r.sed)
+            pred = model.predict({})
+            wave = np.asarray(pred.wave_rest)
+            sed = np.asarray(pred.rest_sed())
             return _band_avg(wave, sed, 1500.0, 200.0)
 
         uv_calz = _make("calzetti")

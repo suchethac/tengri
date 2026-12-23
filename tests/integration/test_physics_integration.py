@@ -353,7 +353,7 @@ class TestPhotometricColorOrdering:
             sfh_tsnorm_peak_lbt_gyr=10.0,
             sfh_tsnorm_width_gyr=0.5,
         )
-        mags = np.asarray(model.predict_magnitudes(params))
+        mags = np.asarray(model.predict(params).magnitudes())
         # u, g, r, i, z bands: old population should be u > g > r
         assert mags[0] > mags[1], f"u ({mags[0]:.2f}) should be fainter than g ({mags[1]:.2f})"
         assert mags[1] > mags[2], f"g ({mags[1]:.2f}) should be fainter than r ({mags[2]:.2f})"
@@ -373,8 +373,8 @@ class TestPhotometricColorOrdering:
             dust_tau_diff=2.0,
         )
 
-        mags_clean = np.asarray(model_clean.predict_magnitudes(params_clean))
-        mags_dusty = np.asarray(model_dusty.predict_magnitudes(params_dusty))
+        mags_clean = np.asarray(model_clean.predict(params_clean).magnitudes())
+        mags_dusty = np.asarray(model_dusty.predict(params_dusty).magnitudes())
 
         ur_clean = mags_clean[0] - mags_clean[2]  # u - r
         ur_dusty = mags_dusty[0] - mags_dusty[2]
