@@ -12,13 +12,17 @@ import time
 import jax
 import jax.numpy as jnp
 
-from tengri.config.exceptions import warn_measured
+from tengri.config.exceptions import ParameterError, warn_measured
 from tengri.inference._censoring import (
     data_energy,
     detected_chi2_dof,
     refuse_unsupported_censoring,
 )
-from tengri.inference._sample_utils import _mean_params, check_posterior_method
+from tengri.inference._sample_utils import (
+    _as_posterior_like,
+    _mean_params,
+    check_posterior_method,
+)
 from tengri.inference.likelihoods.gaussian import (
     inv_noise_std,
     standardized_residual,
@@ -456,14 +460,14 @@ def run_native_vi(
 
     Parameters
     ----------
-    init_from : str, Posterior, or None
-        ``"auto"`` (default): MAP for ``n_seeds=1``, random for
+    init_from : str, Posterior, dict, or None
+        ``"auto"`` (default) or ``None``: MAP for ``n_seeds=1``, random for
         ``n_seeds>1``. MAP gives better convergence for a single
         seed; random init is better for multi-seed because vmap
         needs diverse starting points to find the global mode.
         ``"map"``: quick MAP estimate as starting point for all seeds.
-        ``"random"`` or ``None``: random init near prior midpoint.
-        ``Posterior``: use a previous result as initialization.
+        ``"random"``: random init near prior midpoint.
+        ``Posterior`` or ``dict``: start every seed from these parameter values.
     n_iterations : int
         Maximum KL iterations. Auto-stops when converged.
     n_samples : int
@@ -535,6 +539,13 @@ def run_native_vi(
     # Normalize init_from: None → "auto"
     if init_from is None:
         init_from = "auto"
+    elif not isinstance(init_from, str):
+        init_from = _as_posterior_like(fitter, init_from)
+    elif init_from not in ("auto", "map", "random"):
+        raise ParameterError(
+            f"init_from={init_from!r} is not a start this method knows. Use 'auto', 'map', "
+            "'random', a dict of parameter values or a previous result."
+        )
 
     dummy_pos = fitter._initialize_unbounded(jax.random.PRNGKey(0))
     if fitter._jit_sampler is None:
@@ -668,7 +679,7 @@ def run_native_vi(
     for s in range(n_seeds):
         if map_result is not None:
             init_params = fitter._unbounded_from_posterior(map_result)
-        elif isinstance(init_from, Posterior):
+        elif not isinstance(init_from, str):
             init_params = fitter._unbounded_from_posterior(init_from)
         else:
             init_params = fitter._initialize_unbounded(seed_keys[s])
