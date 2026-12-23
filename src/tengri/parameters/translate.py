@@ -127,6 +127,9 @@ LOG10_ZSUN_BY_LIBRARY: dict[str, float] = {
     "parsec": -1.8181,  # Bressan+ 2012, Zsun = 0.0152
     "padova": -1.7212,  # BC03 / CIGALE default, Zsun = 0.0190
     "basti": -1.6990,  # Pietrinferni+ 2004, Zsun = 0.0200
+    "bpass": -1.6990,  # BPASS uses Zsun=0.020 by convention (Eldridge et al. 2017,
+    # PASA 34, e058); same source as cloudy_grid "bpss": 0.020;
+    # differs from BC03/MIST (0.0142)
 }
 
 # ── Parameter maps: public → (internal, unit_scale, offset) ───────

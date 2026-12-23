@@ -75,6 +75,9 @@ The full catalog of pre-formatted grids (BC03, BPASS, FSPS,
 ProGeny) lives at the
 [public mirror](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/).
 Use `tengri.list_known_ssps()` to list the hosted SSP grids.
+The binary-population (BPASS) grid is ``bpss_stars_c3k_a_chabrier``: BPASS
+binary isochrones with C3K atmospheres and a Chabrier IMF, 13 metallicities
+from Z = 1e-5 to 0.04.
 
 ## Verify your install
 
