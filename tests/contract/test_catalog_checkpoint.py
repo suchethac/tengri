@@ -147,9 +147,9 @@ def test_each_block_draws_its_own_random_numbers(forward, table, tmp_path):
     assert not np.array_equal(first, second)
 
 
-@pytest.mark.parametrize("change", ["flux", "option", "key", "fixed value"])
+@pytest.mark.parametrize("change", ["flux", "option", "key", "fixed value", "version"])
 def test_a_file_from_other_inputs_is_refused(
-    forward, table, tmp_path, change, synthetic_ssp_wide, synthetic_tophat_obs
+    forward, table, tmp_path, change, synthetic_ssp_wide, synthetic_tophat_obs, monkeypatch
 ):
     _fit(forward, table, tmp_path)
     kwargs = {}
@@ -160,6 +160,8 @@ def test_a_file_from_other_inputs_is_refused(
         kwargs["n_steps"] = 31
     elif change == "key":
         kwargs["key"] = jax.random.PRNGKey(4)
+    elif change == "version":
+        monkeypatch.setattr("tengri.__version__", "0.0.0")
     else:
         forward = _forward(synthetic_ssp_wide, synthetic_tophat_obs, tau_diff=0.4)
     with pytest.raises(ValueError, match="made from different inputs"):
@@ -193,6 +195,16 @@ def test_a_refused_row_keeps_its_catalog_index(forward, table, tmp_path):
     resumed = catalog.fit("map", record_refusals=True, **options)
     assert resumed.diagnostics["checkpoint"]["n_fitted"] == 0
     assert resumed.refusals == result.refusals
+
+
+def test_a_catalog_with_no_data_reports_every_row(forward, table, tmp_path):
+    empty = {name: np.full(N_GALAXIES, np.nan) for name in table}
+    catalog = Catalog(forward, empty, flux_unit="cgs_fnu", missing="mask")
+    options = {"key": KEY, "verbose": False, "n_steps": 5, "record_refusals": True}
+    plain = catalog.fit("map", **options)
+    result = catalog.fit("map", output_dir=tmp_path, **options)
+    assert result.refusals == plain.refusals and list(result.refusals) == list(range(N_GALAXIES))
+    assert len(result.posteriors) == 0 and not list(tmp_path.iterdir())
 
 
 def test_without_output_dir_nothing_is_written(forward, table, tmp_path, monkeypatch):

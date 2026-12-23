@@ -45,6 +45,8 @@ def _model_id(fitter):
     from tengri.inference.catalog_fitter import _all_absent
 
     present = [g for g in fitter.galaxies if not _all_absent(g.get("presence"))]
+    if not present:  # every row is refused, so no file is written
+        return None
     return fitter._sub_catalog(present[:1])._get_dummy_fitter().compile_signature()
 
 
@@ -52,9 +54,20 @@ def _block_input_key(model_id, block, method, options) -> str:
     """Hash everything that decides a block's fit.
 
     One hash per block, not per galaxy: a sampler may pool its adaptation over the
-    galaxies it runs together, so a galaxy's draws can depend on its neighbors.
+    galaxies it runs together, so a galaxy's draws can depend on its neighbors. The tengri
+    version is part of it: another release may predict other fluxes for the same model.
     """
-    payload = (model_id, method, block.approx, block.data_type, block.galaxies, options)
+    from tengri import __version__
+
+    payload = (
+        __version__,
+        model_id,
+        method,
+        block.approx,
+        block.data_type,
+        block.galaxies,
+        options,
+    )
     return hashlib.sha256(stable_repr(payload).encode()).hexdigest()
 
 
@@ -81,8 +94,8 @@ def _load_block(paths, input_key, model):
         if recorded != input_key:
             raise ValueError(
                 f"{path} was made from different inputs (data, redshift, method, "
-                "run options, key or model) than this call. Delete it or pass a different "
-                "output_dir to refit."
+                "run options, key, model or tengri version) than this call. Delete it or pass a "
+                "different output_dir to refit."
             )
         refused = {int(row): why for row, why in json.loads(refused_json).items()}
         loaded.append(posterior)
