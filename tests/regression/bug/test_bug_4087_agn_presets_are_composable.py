@@ -17,7 +17,7 @@ import pytest
 
 from tengri import DEFAULT, Fixed, Parameters, SEDModel
 from tengri.components.agn.unified import _AGN_PRESETS
-from tengri.config.exceptions import TengriIOError
+from tengri.config.exceptions import ParameterError, TengriIOError
 from tengri.parameters.groups import parse_groups
 from tengri.utils.physics_constants import C_AA, L_SUN
 
@@ -91,6 +91,30 @@ def test_both_routes_resolve_the_preset_and_warn_once(name, recwarn):
             if key != "_description":
                 assert getattr(spec, key) == value
         assert [w.filename for w in caught] == [__file__]
+
+
+@pytest.mark.parametrize(
+    "selector",
+    [
+        {"agn_norm": "independent"},
+        {"agn_disc_block": "powerlaw"},
+        {"agn_nlr_block": "nlr_synthesizer"},
+        {"agn_lines_block": "osterbrock"},
+    ],
+    ids=lambda s: next(iter(s)),
+)
+def test_a_selector_that_contradicts_the_preset_is_refused(selector):
+    """It used to be dropped: the build ran the preset's recipe and said nothing."""
+    with pytest.raises(ParameterError, match=next(iter(selector))):
+        Parameters(mean_sfh_type="dpl", agn_model="skirtor", redshift=Fixed(0.3), **selector)
+
+
+def test_a_selector_that_repeats_the_preset_is_accepted():
+    """Stating the policy the preset already uses changes nothing."""
+    spec = Parameters(
+        mean_sfh_type="dpl", agn_model="skirtor", agn_norm="cigale_joint", redshift=Fixed(0.3)
+    )
+    assert (spec.agn_norm, spec.agn_torus_block) == ("cigale_joint", "skirtor")
 
 
 @pytest.mark.parametrize("name", ["multicolor_agn", "silva04"])

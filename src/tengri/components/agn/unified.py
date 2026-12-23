@@ -409,8 +409,8 @@ def monolithic_models_with_line_components() -> frozenset[str]:
 def preset_recipe(name: str | None) -> dict[str, str] | None:
     """The composable recipe a deprecated preset name stands for.
 
-    :class:`~tengri.parameters.Parameters` applies it, so a build that names a preset is a
-    ``composable`` build with these selectors from there on.
+    :class:`~tengri.parameters.parameters.Parameters` applies it, so a build that names a
+    preset is a ``composable`` build with these selectors from there on.
 
     Parameters
     ----------

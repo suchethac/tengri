@@ -199,7 +199,7 @@ class TestLBolFlatDirectionRefusal:
         )
 
     def test_independent_norm_allows_build(self, issue_spec, synthetic_ssp_wide, simple_filters):
-        """With agn_norm='independent', model builds."""
+        """With agn_norm='independent' the disc follows agn_log_lbol, so the model builds."""
         spec = Parameters(
             mean_sfh_type="dpl",
             sfh_dpl_alpha=Fixed(1.5),
@@ -211,7 +211,9 @@ class TestLBolFlatDirectionRefusal:
             dust_tau_diff=Fixed(0.2),
             dust_slope=Fixed(-0.7),
             redshift=Fixed(0.3),
-            agn_model="skirtor",
+            agn_model="composable",
+            agn_disc_block="skirtor",
+            agn_torus_block="skirtor",
             agn_log_lbol=Uniform(9.0, 12.0),
             agn_tau_skirtor=Fixed(3.0),
             agn_p_skirtor=Fixed(1.0),
@@ -231,8 +233,10 @@ class TestLBolFlatDirectionRefusal:
 
         key = jax.random.PRNGKey(42)
         params = spec.sample(key)
-        phot = model.predict_photometry(params)
-        assert jnp.all(jnp.isfinite(phot))
+        phot_low = model.predict_photometry({**params, "agn_log_lbol": 9.0})
+        phot_high = model.predict_photometry({**params, "agn_log_lbol": 12.0})
+        assert jnp.all(jnp.isfinite(phot_high))
+        assert jnp.all(phot_high > phot_low)
 
     def test_fixed_agn_log_lbol_allows_build(self, issue_spec, synthetic_ssp_wide, simple_filters):
         """With agn_log_lbol=Fixed(10.5), model builds."""

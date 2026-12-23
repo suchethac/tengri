@@ -642,13 +642,25 @@ class Parameters:
         # ── Component flags ───────────────────────────────────────
         self.igm_patchy = kwargs.pop("igm_patchy", False)
         self.dla = kwargs.pop("dla", False)
-        # A deprecated preset name is its composable recipe from here on. The recipe wins over
-        # the selectors in kwargs, where the grammar puts "none" for a preset. The grammar's
-        # structural pass builds the same spec a second time, so only the final one warns.
+        # A deprecated preset name is its composable recipe from here on. The recipe replaces the
+        # "none" the grammar puts in kwargs for each block; any other selector that differs from
+        # it is the caller's own, and is refused rather than dropped. The grammar's structural
+        # pass builds the same spec a second time, so only the final one warns.
         from tengri.components.agn.unified import preset_recipe, warn_preset_deprecated
 
         preset = preset_recipe(kwargs.get("agn_model"))
         if preset is not None:
+            clashes = {
+                key: kwargs[key]
+                for key in (*preset, "agn_lines_block")
+                if key != "agn_model" and kwargs.get(key) not in (None, "none", preset.get(key))
+            }
+            if clashes:
+                raise ParameterError(
+                    f"agn_model={kwargs['agn_model']!r} is a fixed recipe and cannot be combined "
+                    f"with {clashes}. Write the recipe out and change the selector there; "
+                    f"{kwargs['agn_model']!r} stands for {preset}."
+                )
             if not defer_resource_paths:
                 warn_preset_deprecated(kwargs["agn_model"])
             kwargs = {**kwargs, **preset}
@@ -717,8 +729,6 @@ class Parameters:
             and self.agn_norm == "cigale_joint"
             and self.dust_agn_screen != "none"
         ):
-            from tengri.config.exceptions import ParameterError
-
             raise ParameterError(
                 f"dust_agn_screen={self.dust_agn_screen!r} is incompatible with "
                 f"agn_norm='cigale_joint'. Both read the dust budget (L_ir, L_absorbed) "
