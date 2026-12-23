@@ -1,0 +1,2 @@
+Fixed
+- **`from_config` with AGN enabled injects the declared `agn_log_lbol` prior instead of a stale hand-written range (#3622).** The injection carried `Uniform(8, 12)`, while the component declaration reads `Uniform(8, 14, default=10)`; it now reads the declaration through `declared_prior`, so the injected bounds and default track it. A user who never names `agn_log_lbol` or `agn_lum_ratio` now gets the declared box.

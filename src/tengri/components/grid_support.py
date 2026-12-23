@@ -77,6 +77,18 @@ def _kd18_agnfitter_warmindex_support() -> dict[str, tuple[float, float]]:
     return kd18_agnfitter_warmindex_grid_support()
 
 
+def _kubota_done_support() -> dict[str, tuple[float, float]]:
+    """Kubota & Done composable disc: ``agn_kt_warm`` over the nthcomp
+    ``kte_grid`` axis, 0.05 to 0.5 keV.
+
+    The warm-Comptonization electron temperature is read from
+    ``nthcomp_templates.h5``, whose queries clip onto the axis; the declared
+    prior reaches 1.0 keV, so 56 % of it lay above the table, where the SED
+    and its gradient are constant (#3470).
+    """
+    return _h5_axis_support("nthcomp_templates.h5", "kte_grid", "agn_kt_warm")
+
+
 def _grahsp_netzer_support() -> dict[str, tuple[float, float]]:
     """Support of the GRAHSP Netzer disc grid, from the 16 template labels.
 
@@ -163,7 +175,8 @@ def _cloudy_grid_support() -> dict[str, tuple[float, float]]:
 
 
 def _cb19_grid_support() -> dict[str, tuple[float, float]]:
-    """Read CB_19's default template grid's log U and log Z_gas support (#2460, #2244).
+    """Read CB_19's default template grid's log U, log Z_gas and
+    optional-axis support (#2460, #2244, #3470).
 
     ``CB19Backend`` clips ``neb_logU`` onto its grid axis exactly like
     ``CloudyGridBackend`` (``cloudy_cb19.py``'s ``_frac_idx``:
@@ -176,6 +189,10 @@ def _cb19_grid_support() -> dict[str, tuple[float, float]]:
     the lookup's ``log_OH_total`` is the public value plus ``_LOG_OH_SOLAR``
     (-3.07). The support in public units is therefore the two ends of the
     ``log_OH_total`` axis minus ``_LOG_OH_SOLAR``, about [-1.99, 0.49] (#2969).
+
+    The three optional axes ``neb_log_nH``, ``neb_co`` and ``neb_dno`` clip
+    like ``neb_logU``, so an explicit value outside them is refused at build
+    (#3470).
     """
     import h5py
 
@@ -191,6 +208,16 @@ def _cb19_grid_support() -> dict[str, tuple[float, float]]:
             raise FileNotFoundError(f"Grid {grid_path} missing axes/log_U or axes/log_OH_total")
         log_U = f["axes/log_U"][:]
         log_OH = f["axes/log_OH_total"][:]
+        optional = {
+            "neb_log_nH": "axes/log_nH",
+            "neb_co": "axes/log_CO",
+            "neb_dno": "axes/dNO",
+        }
+        axes = {
+            pname: (float(f[dataset][:].min()), float(f[dataset][:].max()))
+            for pname, dataset in optional.items()
+            if dataset in f
+        }
 
     return {
         "neb_logU": (float(log_U.min()), float(log_U.max())),
@@ -198,6 +225,7 @@ def _cb19_grid_support() -> dict[str, tuple[float, float]]:
             float(log_OH.min()) - _LOG_OH_SOLAR,
             float(log_OH.max()) - _LOG_OH_SOLAR,
         ),
+        **axes,
     }
 
 
@@ -351,16 +379,14 @@ def _h5_axis_support(
 
 
 def _nenkova_agnfitter_support() -> dict[str, tuple[float, float]]:
-    """Nenkova AGNfitter torus: ``agn_cos_inc`` over the stored inclination axis.
+    """Nenkova AGNfitter torus: ``agn_inc_deg`` over the stored inclination axis.
 
-    The stored axis is 10..90 deg, so ``cos i`` reaches only 0.98481 at its top
-    (a physical 10 deg gap to the prior's ``cos i = 1``).
+    The stored axis is 10..90 deg, the viewing angle itself (no cosine to take).
     """
     return _h5_axis_support(
         "nenkova_agnfitter_torus_grid.h5",
         "nenkova_agnfitter/incl_axis",
-        "agn_cos_inc",
-        transform=lambda incl: np.cos(np.radians(incl)),
+        "agn_inc_deg",
     )
 
 
@@ -374,6 +400,33 @@ def _wg00_support() -> dict[str, tuple[float, float]]:
     return _h5_axis_support("wg00_attenuation_grid.h5", "wg00/tau_v_axis", "dust_tau_v")
 
 
+def _flury2025_shock_support() -> dict[str, tuple[float, float]]:
+    """Flury+2025 shock grid: velocity, density, metallicity and B axes of the stored cube.
+
+    ``shock_logZ_gas`` is ``log10`` of the stored ``Z/Zsun`` axis and
+    ``shock_b_over_sqrt_n`` (the absolute field in uG) is ``10**`` of the stored
+    ``log_b_uG`` axis, the units the kernel queries in.
+    """
+    out: dict[str, tuple[float, float]] = {}
+    for dataset, pname, transform in (
+        ("velocities_kms", "shock_velocity", None),
+        ("log_density_cm3", "shock_log_density", None),
+        ("z_zsun_axis", "shock_logZ_gas", np.log10),
+        ("log_b_uG", "shock_b_over_sqrt_n", lambda axis: 10.0**axis),
+    ):
+        out.update(_h5_axis_support("flury2025_shock_grids.h5", dataset, pname, transform))
+    return out
+
+
+def _mappings_shock_support() -> dict[str, tuple[float, float]]:
+    """MAPPINGS V shock grid: the velocity axis, 100-1000 km/s.
+
+    The declared ``shock_velocity`` bound is 50 km/s, the start of the Flury grid,
+    so this entry is what refuses 50-99 km/s for ``'mappings'``.
+    """
+    return _h5_axis_support("mappings_templates.h5", "mappings5/velocities_kms", "shock_velocity")
+
+
 GRID_SUPPORT: dict[tuple[str, str], GridSupportFn] = {
     ("agn.torus", "nenkova_agnfitter"): _nenkova_agnfitter_support,
     ("agn.disc", "relagn"): _relagn_support,
@@ -381,6 +434,7 @@ GRID_SUPPORT: dict[tuple[str, str], GridSupportFn] = {
     ("agn.disc", "slone_netzer"): _slone_netzer_support,
     ("agn.disc", "kd18_agnfitter"): _kd18_agnfitter_support,
     ("agn.disc", "kd18_agnfitter_warmindex"): _kd18_agnfitter_warmindex_support,
+    ("agn.disc", "kubota_done"): _kubota_done_support,
     ("agn.disc", "grahsp_netzer"): _grahsp_netzer_support,
     ("neb", "cloudy"): _cloudy_grid_support,
     ("neb", "cb19"): _cb19_grid_support,
@@ -388,6 +442,8 @@ GRID_SUPPORT: dict[tuple[str, str], GridSupportFn] = {
     ("neb", "mappings"): _mappings_stellar_grid_support,
     ("neb", "mappings_agn"): _mappings_agn_grid_support,
     ("neb", "cue"): _cue_grid_support,
+    ("shock", "flury2025"): _flury2025_shock_support,
+    ("shock", "mappings"): _mappings_shock_support,
     **{
         ("dust.emission", _name): _dust_emission_support(_name)
         # Every selectable spelling, aliases included: the menu exposes
@@ -434,6 +490,13 @@ GRID_SUPPORT: dict[tuple[str, str], GridSupportFn] = {
 # see EXTRAPOLATING_SUPPORT, which ("neb", "cue") is the sole member of, and
 # which describe_clipping/_warn_on_grid_overhang consult to word the warning
 # for extrapolation rather than clipping.
+#
+# Shock libraries: ("shock", "flury2025") registers the velocity, density,
+# metallicity and B axes of data/flury2025_shock_grids.h5, which the kernel clips
+# its queries onto. ("shock", "mappings") registers only the velocity axis of
+# mappings_templates.h5, because the declared shock_velocity bound (50 km/s) is
+# set by the Flury grid and the MAPPINGS grid starts at 100 km/s; its density and
+# B axes are sparse and answered by SEDModel._validate_shock_coverage (#2065).
 #
 # The grid support accessor returns empty dict {} if the grid file
 # is not found, so model construction does not fail when grids are unavailable.
@@ -683,6 +746,39 @@ def support_shift(
     return (0.0, 0.0) if fn is None else fn(param_support, settings)
 
 
+def dig_logu_below_fraction(
+    logu: tuple[float, float], delta: tuple[float, float], floor: float, n: int = 2000
+) -> float:
+    """Share of the joint uniform prior whose DIG query ``logU + delta`` lies below ``floor``.
+
+    The DIG fraction of the emission is evaluated at ``neb_logU + neb_dig_delta_logU``, which
+    no one-parameter support can see: each factor sits inside its own bounds while their sum
+    leaves the table (#3470). Independent uniform priors are assumed, integrated on an
+    ``n`` x ``n`` midpoint grid. [dimensionless, in [0, 1]]
+
+    Parameters
+    ----------
+    logu, delta : tuple of float
+        ``(lo, hi)`` of ``neb_logU`` and ``neb_dig_delta_logU``. [log10(U), dex]
+    floor : float
+        Lower edge of the table's ``neb_logU`` axis. [log10(U)]
+    n : int, optional
+        Midpoints per axis.
+
+    Returns
+    -------
+    float
+        ``P(logU + delta < floor)``.
+
+    Notes
+    -----
+    **JIT-compatible**: not applicable; composition-time only.
+    """
+    u = logu[0] + (logu[1] - logu[0]) * (np.arange(n) + 0.5) / n
+    d = delta[0] + (delta[1] - delta[0]) * (np.arange(n) + 0.5) / n
+    return float(np.mean(u[:, None] + d[None, :] < floor))
+
+
 def grid_refusal_message(
     selector: str,
     name: str,
@@ -783,6 +879,7 @@ __all__ = [
     "GridSupportFn",
     "check_grid_support",
     "describe_clipping",
+    "dig_logu_below_fraction",
     "grid_refusal_message",
     "grid_support",
     "is_contained",

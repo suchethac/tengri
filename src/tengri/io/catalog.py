@@ -118,11 +118,15 @@ def _norm(s: str) -> str:
 
 
 def _detect_redshift_column(columns: list[str]) -> str | None:
-    norm = {_norm(c): c for c in columns}
-    for cand in _REDSHIFT_NAMES:
-        if cand in norm:
-            return norm[cand]
-    return None
+    matches = [c for c in columns if _norm(c) in _REDSHIFT_NAMES]
+    if len(matches) > 1:
+        from tengri.config.exceptions import ParameterError
+
+        raise ParameterError(
+            f"Several redshift columns found ({', '.join(matches)}); "
+            "pass redshift_col= to choose one."
+        )
+    return matches[0] if matches else None
 
 
 def _detect_flux_columns(columns: list[str]) -> tuple[dict[str, dict[str, str]], list[str]]:
@@ -256,9 +260,11 @@ def load_catalog(
         (astropy VOTable), ``.fits`` / ``.fit`` / ``.fts`` (astropy
         Table).
     redshift_col : str, optional
-        Name of the redshift column. If ``None`` (default), tries the
-        common names: ``redshift``, ``z``, ``z_phot``, ``z_spec``,
-        ``z_best``, ``zphot``, ``zspec``, ``z_peak``.
+        Name of the redshift column. If ``None`` (default), it is detected from
+        the common names: ``redshift``, ``z``, ``z_phot``, ``z_spec``,
+        ``z_best``, ``zphot``, ``zspec``, ``z_peak``, and only when exactly one
+        such column exists. A table with several (for example ``z_spec`` and
+        ``z_phot``) raises ``ParameterError`` naming them.
     flux_unit : str
         Unit of the flux and error columns, required (keyword-only): one of
         ``"cgs_fnu"``, ``"mJy"``, ``"uJy"``, ``"maggies"``, ``"ab_mag"``. A limit
@@ -340,6 +346,9 @@ def load_catalog(
         If the file suffix is not recognized, if no ``flux_*`` /
         error-column pairs or mapped bands are found, or if two mapped columns
         name the same band.
+    ParameterError
+        If several redshift columns are found and no
+        ``redshift_col`` is provided.
     KeyError
         If ``redshift_col`` or ``id_col`` is given explicitly but not present.
 

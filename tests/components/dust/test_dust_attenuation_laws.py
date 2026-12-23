@@ -15,6 +15,7 @@ import pytest
 
 from tests._bounds import assert_non_negative
 from tests._dust_laws import every_dust_law, requires_dust_extinction
+from tests._law_required import unit_at_v_kwargs
 
 pytestmark = pytest.mark.bounds
 
@@ -144,7 +145,7 @@ class TestDustLawCombinations:
         from tengri.components.dust.attenuation import resolve_dust_law
 
         fn = resolve_dust_law(name)
-        kwargs = self._rv_kwargs(name)
+        kwargs = {**self._rv_kwargs(name), **unit_at_v_kwargs(name)}
         k = np.array(fn(self.WL, **kwargs))
         chex.assert_tree_all_finite(k)
         assert_non_negative(k, name="k", msg=f"{name}: negative k values")

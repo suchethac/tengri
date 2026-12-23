@@ -40,7 +40,7 @@ class PAHFeature(NamedTuple):
     -----
     Used to define the 18-feature PAH template from Smith et al. (2007).
     Each feature can be evaluated as a Drude profile via
-    :func:`drude_profile` or combined via :func:`pah_template`.
+    :func:`drude_profile` or combined via :func:`compute_pah_template`.
 
     """
 
@@ -215,9 +215,10 @@ def decompose_pah(
 
     References
     ----------
-    .. [1] D. M. Smith et al., "The Mid-Infrared Emission of Ultraluminous
-           Infrared Galaxies," ApJ, 656, 770 (2007). arXiv:astro-ph/0701042.
-           https://doi.org/10.1086/510378
+    .. [1] J. D. T. Smith et al., "The Mid-Infrared Spectrum of Star-forming Galaxies: Global
+       Properties of Polycyclic Aromatic Hydrocarbon Emission," ApJ, 656, 770 (2007).
+       arXiv:astro-ph/0701042.
+       https://doi.org/10.1086/510549
 
     Notes
     -----

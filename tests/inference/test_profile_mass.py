@@ -716,7 +716,8 @@ def test_profiling_steps_aside_for_backends_that_build_their_own_objective():
         resolve_profile_mass_for_method,
     )
 
-    assert "mcmc_nuts_fast" in PROFILE_MASS_BACKENDS
+    assert "mcmc_nuts" in PROFILE_MASS_BACKENDS
+    assert "mcmc_nuts_fast" not in PROFILE_MASS_BACKENDS
     assert "vi" not in PROFILE_MASS_BACKENDS
     # NSS scores live points with ``Fitter._get_or_build_loglikelihood_fn()``,
     # the seam ``build_profiled_loglikelihood_fn`` was written for; it was
@@ -898,7 +899,17 @@ def test_reinsertion_scratch_is_bounded_by_chunk_size(ssp_data_fsps, monkeypatch
         samples = {name: jnp.zeros((n_draws,)) for name in names}
         keys = jax.random.split(jax.random.PRNGKey(0), n_draws)
         # No line channel on this fitter: the two trailing None args say so.
-        compiled = fn.lower(samples, keys, flux, noise, None, None, None).compile()
+        compiled = fn.lower(
+            samples,
+            keys,
+            flux,
+            noise,
+            None,
+            None,
+            None,
+            None,
+            mass_profile._finalize_jit_inputs(fitter),
+        ).compile()
         return compiled.memory_analysis().temp_size_in_bytes
 
     unchunked = scratch_bytes(256, 257) / scratch_bytes(64, 65)
@@ -998,7 +1009,17 @@ def test_chunking_changes_reinserted_draws_by_reduction_noise_only(ssp_data_fsps
         monkeypatch.setattr(mass_profile, "_compute_reinsertion_chunk_size", lambda _fitter: width)
         _default_owner.get_or_compile_model(fitter.model).pop("profile_mass_reinsert", None)
         return np.asarray(
-            mass_profile._reinsert_mass_fn(fitter)(samples, keys, flux, noise, None, None, None)
+            mass_profile._reinsert_mass_fn(fitter)(
+                samples,
+                keys,
+                flux,
+                noise,
+                None,
+                None,
+                None,
+                None,
+                mass_profile._finalize_jit_inputs(fitter),
+            )
         )
 
     reference = draws_at(n_draws + 1)
@@ -1062,7 +1083,10 @@ def test_reinsertion_logs_the_chunk_width_and_whether_chunking_engaged(
 
         # Call the reinsertion function; this triggers _reinsert which logs the message
         _fn = mass_profile._reinsert_mass_fn(fitter)
-        _fn(samples, keys, flux, noise, None, None, None)
+        _fn(
+            samples, keys, flux, noise, None, None, None, None,
+            mass_profile._finalize_jit_inputs(fitter),
+        )  # fmt: skip
 
         return caplog.text
 

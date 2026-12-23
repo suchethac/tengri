@@ -7,6 +7,7 @@ to Parameters objects via parse_groups().
 
 import pytest
 
+from tengri.config.exceptions import ParameterError
 from tengri.parameters import DEFAULT, FREE, Fixed, Uniform
 from tengri.parameters.groups import parse_groups
 from tengri.parameters.parameters import Parameters
@@ -956,3 +957,45 @@ class TestRoundTripGroupTypes:
     def test_igm_none_round_trips_off(self):
         _, _, rebuilt = self._roundtrip(igm={"type": "none"})
         assert rebuilt.apply_igm is False
+
+
+class TestNonDictGroupValueRaises:
+    """A non-dict group value is refused; None still means "absent".
+
+    Regression test for #3645 item 1: ``SEDModel.build(..., agn="skirtor")`` and
+    the same string spelling for the other optional groups used to build with
+    that component entirely absent and no warning. A group must be a dict
+    selecting a model, e.g. ``agn={"type": "skirtor"}``; anything else (except
+    ``None``, which stays a meaningful "off") raises ``ParameterError`` naming
+    the dict form.
+    """
+
+    @pytest.mark.parametrize(
+        "group,value",
+        [
+            ("agn", "skirtor"),
+            ("xray", "simple"),
+            ("radio", "condon92"),
+            ("dust_emission", "casey2012"),
+            ("neb", "cue"),
+        ],
+    )
+    def test_string_group_value_raises_naming_the_dict_form(self, group, value):
+        with pytest.raises(ParameterError, match=r"{'type':"):
+            parse_groups(
+                sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+                redshift=Fixed(0.1),
+                **{group: value},
+            )
+
+    def test_none_group_value_still_means_absent(self):
+        spec = parse_groups(
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            redshift=Fixed(0.1),
+            agn=None,
+            xray=None,
+            radio=None,
+            dust_emission=None,
+            neb=None,
+        )
+        assert isinstance(spec, Parameters)

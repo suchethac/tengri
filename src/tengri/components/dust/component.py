@@ -280,8 +280,9 @@ class DustAttenuationSEDComponent(TemplateThreading):
         sort kept dust *before* nebular, leaving the continuum unattenuated
         (the single-screen analog of the two-component bug fixed in #668).
 
-        BakedIn backends publish ``sed_nebular`` as zeros (emission is
-        already in the SSP grid), so this is a no-op there. The screen acts on
+        BakedIn (template-mode) backends publish no ``sed_nebular`` at all
+        (#3868; the emission is already in the SSP grid), so this is a no-op
+        there. The screen acts on
         the already-summed ``sed_intrinsic``; it also reads ``sed_nebular``
         together with ``nebular_phot_lnu_precomp`` to publish the reddened
         nebular continuum integrated through each observed and rest-frame band
@@ -672,8 +673,8 @@ class DustAttenuationSEDComponent(TemplateThreading):
             # needed. ``log10_add`` carries each integral's own sign rather
             # than inventing one for a partial sum.
             #
-            # BakedIn publishes ``sed_nebular`` as zeros, so this costs a
-            # zero-valued integral there and changes nothing.
+            # BakedIn (template mode) publishes no ``sed_nebular`` at all
+            # (#3868), so the absent-key branch below skips the integral.
             _sed_neb = state.derived.get("sed_nebular")
             if self.nebular_from_grid and not self.exact_nebular_energy_balance:
                 log_neb, sign_neb = self._nebular_grid_absorbed(
@@ -806,6 +807,11 @@ class DustAttenuationSEDComponent(TemplateThreading):
         )
         if sed_agn_lines_unatt is not None:
             derived_overrides["sed_agn_lines_attenuated"] = sed_agn_lines_unatt * attenuation
+        _sed_neb_unatt = state.derived.get("sed_nebular")
+        if _sed_neb_unatt is not None:
+            # Republished reddened, as two-component dust does, so the spectrum split gives the
+            # attenuated lines to the instrument-only kernel (#3438).
+            derived_overrides["sed_nebular"] = jnp.asarray(_sed_neb_unatt) * attenuation
 
         # Discrete emission-line catalog, reddened with this component's single
         # screen (#1867, #2223). The two-component component does the same in

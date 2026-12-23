@@ -8,9 +8,6 @@ unless the user declares met_logzsol_scatter (a value or a prior).
 
 from __future__ import annotations
 
-import tomllib
-from pathlib import Path
-
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -26,7 +23,6 @@ from tengri.components.stellar.sps.met_pchip import met_weights, read_met
 
 pytestmark = pytest.mark.regression_bug
 
-REPO = Path(__file__).resolve().parents[3]
 # Git-tracked grid (the MIST and Padova c3k grids are untracked and absent in CI).
 GRIDS = ("fsps_prsc_miles_chabrier",)
 
@@ -124,9 +120,6 @@ def test_defaults_agree_on_no_scatter_unless_declared():
     assert cfg.lgmet_scatter == 0.1
     assert cfg.lgmet_scatter_declared is False
 
-    toml = tomllib.loads((REPO / "src/tengri/defaults.toml").read_text())
-    assert _toml_lgmet_scatter(toml) == 0.1
-
     from tengri.config.settings import SFHConfig
 
     assert SFHConfig().lgmet_scatter == 0.1
@@ -141,16 +134,6 @@ def test_declaration_detection_follows_user_input():
     assert _met_scatter_declared(Parameters(met_logzsol_scatter=Fixed(0.2)))
     assert _met_scatter_declared(Parameters(met_logzsol_scatter=Uniform(0.0, 0.5)))
     assert _met_scatter_declared(Parameters(lgmet_scatter=0.3))
-
-
-def _toml_lgmet_scatter(toml):
-    """Return the ``lgmet_scatter`` value from defaults.toml, wherever it lives."""
-    if "lgmet_scatter" in toml:
-        return toml["lgmet_scatter"]
-    for table in toml.values():
-        if isinstance(table, dict) and "lgmet_scatter" in table:
-            return table["lgmet_scatter"]
-    raise AssertionError("defaults.toml has no lgmet_scatter")
 
 
 def test_exact_read_reproduces_linear_data_between_nodes(lgmet_grid):

@@ -26,6 +26,7 @@ print(result.summary_table())
 discovery
 predicting-properties
 core
+io
 contract
 inference
 distributions

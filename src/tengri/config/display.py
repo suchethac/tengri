@@ -236,6 +236,8 @@ def summary(model: SEDModel) -> str:
         components.append("xray")
     if model._uses_shock:
         components.append("shock")
+    if getattr(model, "_uses_molecular", False):
+        components.append("molecular")
     if components:
         lines.append(f"  Components:  {', '.join(components)}")
 

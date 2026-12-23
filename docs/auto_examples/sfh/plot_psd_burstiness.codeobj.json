@@ -1641,6 +1641,27 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "SEDModel.predict"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward._model_runtime",
+   "module_short": "tengri.forward._model_runtime",
+   "name": "_ModelRuntime.predict"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward",
+   "module_short": "tengri.forward",
+   "name": "_ModelRuntime.predict"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "_ModelRuntime.predict"
   }
  ],
  "model_sigma.spec.sample": [
@@ -1687,6 +1708,27 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "SEDModel.wavelengths"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward._model_runtime",
+   "module_short": "tengri.forward._model_runtime",
+   "name": "_ModelRuntime.wavelengths"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward",
+   "module_short": "tengri.forward",
+   "name": "_ModelRuntime.wavelengths"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "_ModelRuntime.wavelengths"
   }
  ],
  "model_tau": [
@@ -1733,6 +1775,27 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "SEDModel.predict"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward._model_runtime",
+   "module_short": "tengri.forward._model_runtime",
+   "name": "_ModelRuntime.predict"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward",
+   "module_short": "tengri.forward",
+   "name": "_ModelRuntime.predict"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "_ModelRuntime.predict"
   }
  ],
  "model_tau.spec.sample": [
@@ -1779,6 +1842,27 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "SEDModel.wavelengths"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward._model_runtime",
+   "module_short": "tengri.forward._model_runtime",
+   "name": "_ModelRuntime.wavelengths"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward",
+   "module_short": "tengri.forward",
+   "name": "_ModelRuntime.wavelengths"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "_ModelRuntime.wavelengths"
   }
  ],
  "mpl.colors.Normalize": [
@@ -2406,6 +2490,27 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "SEDModel.build"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "tengri.forward._model_runtime",
+   "module_short": "tengri.forward._model_runtime",
+   "name": "_ModelRuntime.build"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "tengri.forward",
+   "module_short": "tengri.forward",
+   "name": "_ModelRuntime.build"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "_ModelRuntime.build"
   },
   {
    "is_class": false,

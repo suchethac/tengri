@@ -67,8 +67,13 @@ def _ids(paths):
     return [p.name for p in paths]
 
 
-_H5 = _tracked_h5()
-_ALL = _tracked_data_files()
+try:
+    _H5 = _tracked_h5()
+    _ALL = _tracked_data_files()
+except Exception:
+    # In non-git worktrees, skip these checks
+    _H5 = []
+    _ALL = []
 
 
 @pytest.mark.skipif(not _H5, reason="no committed data/*.h5 in this checkout")

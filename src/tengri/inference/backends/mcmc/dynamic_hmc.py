@@ -85,13 +85,17 @@ def run_dynamic_hmc(
         Target acceptance rate for step size adaptation.
     dense_mass_matrix : bool
         Use dense mass matrix. Set False for D>30.
-    chain_parallel : {"auto", "vmap", "pmap"}, default "auto"
+    chain_parallel : {"auto", "vmap", "pmap", "sequential"}, default "auto"
         How ``n_chains > 1`` chains are dispatched; see
         :func:`~tengri.inference.backends.mcmc.nuts.run_nuts` for the full
-        rationale and the measured ``vmap`` vs ``pmap`` numbers. ``"pmap"``
-        raises ``ValueError`` when fewer than ``n_chains`` JAX devices are
-        visible (set ``TENGRI_HOST_DEVICES`` to get more on GPU/TPU platforms;
-        vmap is faster on CPU, so the hint applies to GPU/TPU only).
+        rationale and the measured layout numbers. ``"pmap"`` raises
+        ``ValueError`` when fewer than ``n_chains`` JAX devices are visible
+        (on CPU, ``tengri`` requests ``min(4, cores)`` host devices at import;
+        on GPU/TPU set ``TENGRI_HOST_DEVICES``). ``"sequential"`` runs the chains
+        one at a time with ``jax.lax.map`` over one compiled single-chain
+        program, keeping peak memory at one chain's worth; it is the CPU
+        ``"auto"`` fallback. The measured A/B behind this default is NUTS
+        (see ``run_nuts``); dynamic HMC has not been measured separately.
     precondition : bool, float or None, default None
         Sample in metric-whitened coordinates, mapping draws back afterwards.
         A linear change of variables, so the posterior is unchanged. **Opt-in**
@@ -302,8 +306,7 @@ def run_dynamic_hmc(
     # ── Sampling: one path, whether the adaptation was just tuned or reused. ──
     key, chain_key = jax.random.split(key)
     if n_chains > 1:
-        use_pmap = _resolve_chain_parallel(chain_parallel, n_chains)
-        chain_parallel_effective = "pmap" if use_pmap else "vmap"
+        chain_parallel_effective = _resolve_chain_parallel(chain_parallel, n_chains)
 
         def _init(p, init_key):
             return DYNAMIC_HMC.init(p, ld_1arg, init_key)

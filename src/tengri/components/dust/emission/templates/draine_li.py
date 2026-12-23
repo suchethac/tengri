@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import ClassVar
 
 import jax.numpy as jnp
+import numpy as np
 
 from tengri.components.dust._params import (
     DEFAULT_DUST_ALPHA_DL14,
@@ -17,6 +18,14 @@ from tengri.components.dust._params import (
     DEFAULT_DUST_UMIN,
 )
 from tengri.components.dust.emission._component_base import EmissionComponent
+from tengri.components.dust.emission.templates._dl07_mass_scale import (
+    DL07_LOG10_P0,
+    DL07_QPAH,
+)
+from tengri.components.dust.emission.templates._dl14_mass_scale import (
+    DL14_LOG10_P0,
+    DL14_QPAH,
+)
 from tengri.components.dust.emission_templates import (
     _DL07_UMAX_POWERLAW,
     _DL14_UMAX_POWERLAW,
@@ -75,6 +84,38 @@ def _dl_umean(umin, gamma, umax, alpha):
     return umin * ((1.0 - gamma) + gamma * _pdr_luminosity_weight(umin, umax, alpha))
 
 
+#: q_PAH nodes of the shipped DL07 grid -- the same axis the template spectrum
+#: interpolates over (``emission_templates.py`` ``dl07_tabulated``) -- as JAX
+#: constants, so the P0(q_PAH) interpolation stays JIT- and gradient-safe.
+_DL07_QPAH_GRID = np.asarray(DL07_QPAH)
+#: log10(P0 [erg/s per Msun of dust]) at U = 1, per DL07 q_PAH node, from the
+#: original Draine & Li (2007) source tables (_dl07_mass_scale.py).
+_DL07_LOG10_P0_NODES = np.asarray(DL07_LOG10_P0)
+
+#: Same, for the DL14 grid (_dl14_mass_scale.py).
+_DL14_QPAH_GRID = np.asarray(DL14_QPAH)
+_DL14_LOG10_P0_NODES = np.asarray(DL14_LOG10_P0)
+
+
+def _dl_log_p0_at_qpah(qpah, qpah_grid, log_p0_nodes):
+    r"""log10(P0 [erg/s per Msun of dust]) at q_PAH.
+
+    Interpolates the tabulated log10(P0) node values in q_PAH with the *same*
+    scheme and clipping the template spectrum uses over its q_PAH grid
+    (``emission_templates.py``: clip to the grid support, bracket with
+    ``searchsorted``, linear between the bracketing nodes). P0 is the power
+    radiated per solar mass of dust at :math:`U = 1`, computed offline from the
+    original Draine & Li source tables and stored in
+    ``_dl07_mass_scale`` / ``_dl14_mass_scale``.
+    """
+    # numpy at module scope (no import-time device array); jnp here for traced indexing
+    qpah_grid, log_p0_nodes = jnp.asarray(qpah_grid), jnp.asarray(log_p0_nodes)
+    qpah_c = jnp.clip(qpah, qpah_grid[0], qpah_grid[-1])
+    i_q = jnp.clip(jnp.searchsorted(qpah_grid, qpah_c) - 1, 0, len(qpah_grid) - 2)
+    fq = (qpah_c - qpah_grid[i_q]) / (qpah_grid[i_q + 1] - qpah_grid[i_q])
+    return (1.0 - fq) * log_p0_nodes[i_q] + fq * log_p0_nodes[i_q + 1]
+
+
 class DraineLi2007IRSEDComponent(EmissionComponent):
     """Draine & Li (2007) dust IR emission template.
 
@@ -123,7 +164,18 @@ class DraineLi2007IRSEDComponent(EmissionComponent):
     _citations_tuple: ClassVar[tuple[str, ...]] = ("draine_li2007",)
 
     #: ``dust_umean``: the model's mean radiation field <U> (CIGALE ``dust.umean``).
-    outputs: ClassVar = {"dust_umean": ""}
+    #: ``log_dust_mass``: log10 dust mass [dex re Msun], from the absorbed budget
+    #: and the tabulated Draine & Li (2007) mass-power scale P0(q_PAH).
+    outputs: ClassVar = {
+        "dust_umean": "",
+        "log_dust_mass": "dex",
+    }
+
+    #: Optional inputs: ``L_ir`` (erg/s) and its float32-safe log form
+    #: (dex). The mass uses the log form so the out-of-range linear
+    #: luminosity (~1e43 erg/s) is never materialized (#1206); the linear
+    #: value is used only when the log form is absent, never a -inf default.
+    optional_inputs: ClassVar[dict[str, str]] = {"L_ir": "erg/s", "log_L_ir": "dex"}
 
     accepts_threaded_templates: ClassVar[bool] = True
 
@@ -157,9 +209,10 @@ class DraineLi2007IRSEDComponent(EmissionComponent):
         wave: jnp.ndarray,
         *,
         L_ir: float,
+        log_L_ir: float | None = None,
         templates=None,
     ) -> tuple[jnp.ndarray, dict[str, jnp.ndarray]]:
-        """Compute Draine & Li (2007) dust emission.
+        r"""Compute Draine & Li (2007) dust emission.
 
         Parameters
         ----------
@@ -171,14 +224,51 @@ class DraineLi2007IRSEDComponent(EmissionComponent):
         wave : ndarray, shape (n_wave,)
             Rest-frame wavelength grid in Angstrom.
         L_ir : float
-            Total absorbed luminosity in erg/s.
+            Total absorbed luminosity in erg/s; the luminosity the SED is
+            normalized to.
+        log_L_ir : float or None
+            log10(L_ir / (erg/s)) when the caller has it (the pipeline
+            publishes it under energy balance); used for the dust-mass scale so
+            the ~1e43 erg/s linear value is never materialized. When absent,
+            falls back to log10(L_ir) -- never a -inf default.
+        templates : dict or None
+            Threaded template grid (precompute path).
 
         Returns
         -------
         tuple[ndarray, dict]
             (sed_out, published) where sed_out is the updated SED and published
-            contains {"sed_dust_ir": emission SED in erg/s/Hz, "dust_umean": <U> (dimensionless)}.
+            contains {"sed_dust_ir": emission SED in erg/s/Hz,
+            "dust_umean": <U> (dimensionless), "log_dust_mass": log10(M_dust /
+            Msun)}.
 
+        Notes
+        -----
+        **Dust mass**: the normalization luminosity L is the same one the SED
+        is normalized to (``log_L_ir`` when the pipeline supplies it, else
+        log10 of the ``L_ir`` input). With P0 the power radiated per solar
+        mass of dust at :math:`U = 1` (tabulated per q_PAH node in
+        ``_dl07_mass_scale.py`` from the original Draine & Li (2007) source
+        tables, interpolated in q_PAH like the template spectrum) and
+        :math:`\langle U\rangle = ` ``dust_umean``,
+
+        .. math::
+
+            \log_{10}(M_{\rm dust}/{\rm M}_\odot)
+                = \log_{10} L_{\rm IR}
+                  - \log_{10} P_0(q_{\rm PAH})
+                  - \log_{10}\langle U\rangle .
+
+        P0 is the frequency integral of the tabulated per-H emissivity at
+        U = 1 over the template's full wavelength range -- the same range
+        tengri integrates the emitted SED over for L_IR -- divided by the dust
+        mass per H atom and converted to erg/s per Msun of dust
+        (M_dust/M_H from Draine & Li 2007, ApJ 657, 810, Table 3: 0.0100 to
+        0.0104 over the seven MW3.1 q_PAH models).
+
+        **JIT-compatible**: yes, all operations are ``jnp`` primitives.
+
+        **Gradient-safe**: yes, differentiable everywhere.
         """
         kwargs = dict(
             dust_umin=p["umin"],
@@ -194,7 +284,16 @@ class DraineLi2007IRSEDComponent(EmissionComponent):
 
             sed = dl07_fn(wave, L_ir, **kwargs)
         umean = _dl_umean(p["umin"], p["gamma_dl"], _DL07_UMAX_POWERLAW, 2.0)
-        return sed_in + sed, {"sed_dust_ir": sed, "dust_umean": umean}
+        log_L = jnp.asarray(log_L_ir) if log_L_ir is not None else jnp.log10(jnp.asarray(L_ir))
+        log_dust_mass = (
+            log_L
+            - _dl_log_p0_at_qpah(p["qpah"], _DL07_QPAH_GRID, _DL07_LOG10_P0_NODES)
+            - jnp.log10(umean)
+        )
+        return (
+            sed_in + sed,
+            {"sed_dust_ir": sed, "dust_umean": umean, "log_dust_mass": log_dust_mass},
+        )
 
 
 class DraineLi2014IRSEDComponent(EmissionComponent):
@@ -238,7 +337,18 @@ class DraineLi2014IRSEDComponent(EmissionComponent):
     _citations_tuple: ClassVar[tuple[str, ...]] = ("draine2014",)
 
     #: ``dust_umean``: the model's mean radiation field <U> (CIGALE ``dust.umean``).
-    outputs: ClassVar = {"dust_umean": ""}
+    #: ``log_dust_mass``: log10 dust mass [dex re Msun], from the absorbed budget
+    #: and the tabulated Draine & Li (2014) mass-power scale P0(q_PAH).
+    outputs: ClassVar = {
+        "dust_umean": "",
+        "log_dust_mass": "dex",
+    }
+
+    #: Optional inputs: ``L_ir`` (erg/s) and its float32-safe log form
+    #: (dex). The mass uses the log form so the out-of-range linear
+    #: luminosity (~1e43 erg/s) is never materialized (#1206); the linear
+    #: value is used only when the log form is absent, never a -inf default.
+    optional_inputs: ClassVar[dict[str, str]] = {"L_ir": "erg/s", "log_L_ir": "dex"}
 
     accepts_threaded_templates: ClassVar[bool] = True
 
@@ -273,9 +383,10 @@ class DraineLi2014IRSEDComponent(EmissionComponent):
         wave: jnp.ndarray,
         *,
         L_ir: float,
+        log_L_ir: float | None = None,
         templates=None,
     ) -> tuple[jnp.ndarray, dict[str, jnp.ndarray]]:
-        """Compute Draine & Li (2014) dust emission.
+        r"""Compute Draine & Li (2014) dust emission.
 
         Parameters
         ----------
@@ -287,14 +398,49 @@ class DraineLi2014IRSEDComponent(EmissionComponent):
         wave : ndarray, shape (n_wave,)
             Rest-frame wavelength grid in Angstrom.
         L_ir : float
-            Total absorbed luminosity in erg/s.
+            Total absorbed luminosity in erg/s; the luminosity the SED is
+            normalized to.
+        log_L_ir : float or None
+            log10(L_ir / (erg/s)) when the caller has it (the pipeline
+            publishes it under energy balance); used for the dust-mass scale so
+            the ~1e43 erg/s linear value is never materialized (#1206). When
+            absent, falls back to log10(L_ir) -- never a -inf default.
+        templates : dict or None
+            Threaded template grid (precompute path).
 
         Returns
         -------
         tuple[ndarray, dict]
             (sed_out, published) where sed_out is the updated SED and published
-            contains {"sed_dust_ir": emission SED in erg/s/Hz, "dust_umean": <U> (dimensionless)}.
+            contains {"sed_dust_ir": emission SED in erg/s/Hz,
+            "dust_umean": <U> (dimensionless), "log_dust_mass": log10(M_dust /
+            Msun)}.
 
+        Notes
+        -----
+        **Dust mass**: the normalization luminosity L is the same one the SED
+        is normalized to (``log_L_ir`` when the pipeline supplies it, else
+        log10 of the ``L_ir`` input). With P0 the power radiated per solar
+        mass of dust at :math:`U = 1` (tabulated per q_PAH node in
+        ``_dl14_mass_scale.py`` from the original Draine & Li (2014) source
+        tables, interpolated in q_PAH like the template spectrum) and
+        :math:`\langle U\rangle = ` ``dust_umean``,
+
+        .. math::
+
+            \log_{10}(M_{\rm dust}/{\rm M}_\odot)
+                = \log_{10} L_{\rm IR}
+                  - \log_{10} P_0(q_{\rm PAH})
+                  - \log_{10}\langle U\rangle .
+
+        P0 is the frequency integral of the tabulated per-H emissivity at
+        U = 1 over the template's full wavelength range -- the same range
+        tengri integrates the emitted SED over for L_IR -- divided by the dust
+        mass per H atom and converted to erg/s per Msun of dust.
+
+        **JIT-compatible**: yes, all operations are ``jnp`` primitives.
+
+        **Gradient-safe**: yes, differentiable everywhere.
         """
         kwargs = dict(
             dust_umin=p["umin"],
@@ -312,4 +458,13 @@ class DraineLi2014IRSEDComponent(EmissionComponent):
 
             sed = dl14_fn(wave, L_ir, **kwargs)
         umean = _dl_umean(p["umin"], p["gamma_dl"], _DL14_UMAX_POWERLAW, p["alpha_dl14"])
-        return sed_in + sed, {"sed_dust_ir": sed, "dust_umean": umean}
+        log_L = jnp.asarray(log_L_ir) if log_L_ir is not None else jnp.log10(jnp.asarray(L_ir))
+        log_dust_mass = (
+            log_L
+            - _dl_log_p0_at_qpah(p["qpah"], _DL14_QPAH_GRID, _DL14_LOG10_P0_NODES)
+            - jnp.log10(umean)
+        )
+        return (
+            sed_in + sed,
+            {"sed_dust_ir": sed, "dust_umean": umean, "log_dust_mass": log_dust_mass},
+        )

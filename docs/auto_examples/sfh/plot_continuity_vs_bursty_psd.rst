@@ -28,7 +28,7 @@ log-normal transitions; field produces controlled burstiness governed by σ_fiel
 Twenty samples from each prior, overlaid translucently with median shown in bold.
 Visual width difference reveals each prior's implicit stochastic assumptions.
 
-.. GENERATED FROM PYTHON SOURCE LINES 12-101
+.. GENERATED FROM PYTHON SOURCE LINES 12-98
 
 
 
@@ -42,7 +42,7 @@ Visual width difference reveals each prior's implicit stochastic assumptions.
 
  .. code-block:: none
 
-    /tengri/src/tengri/forward/sed_model.py:14763: WildcardPartialFreeWarning: sfh={'all_params': FREE} no longer frees metallicity parameters when there is no explicit met block. Before this change, met_logzsol (and other met_* params) were freed by the sfh wildcard.
+    /tengri/src/tengri/forward/sed_model.py:14486: WildcardPartialFreeWarning: sfh={'all_params': FREE} no longer frees metallicity parameters when there is no explicit met block. Before this change, met_logzsol (and other met_* params) were freed by the sfh wildcard.
 
     To free metallicity parameters explicitly, pass either:
       met={'all_params': FREE}
@@ -51,13 +51,30 @@ Visual width difference reveals each prior's implicit stochastic assumptions.
 
     Issue #1796
       spec = parse_groups(ssp_data=ssp_data, **groups)
-    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.787 Gyr old at redshift 0. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.787 Gyr (e.g. MIST) to remove the approximation.
-      return cls(
-    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.787 Gyr old at redshift 0. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.787 Gyr (e.g. MIST) to remove the approximation.
-      return cls(
-    /tengri/src/tengri/components/stellar/component.py:744: SFHBeyondSSPGridWarning: The tabulated star formation history forms 2% of its stellar mass at lookback ages older than the oldest SSP template (12.59 Gyr). No template represents stars that old, so that mass is assigned to the oldest one: the total is conserved, but those stars carry the colors of a 12.59 Gyr population rather than their true age. Use an SSP grid that spans the galaxy's age, or start the history later, to remove the approximation.
+    /tengri/src/tengri/forward/sed_model.py:14498: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.787 Gyr old at redshift 0. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.787 Gyr (e.g. MIST) to remove the approximation.
+      model = cls(
+    /tengri/src/tengri/forward/sed_model.py:14486: WildcardPartialFreeWarning: sfh={'all_params': FREE} no longer frees metallicity parameters when there is no explicit met block. Before this change, met_logzsol (and other met_* params) were freed by the sfh wildcard.
+
+    To free metallicity parameters explicitly, pass either:
+      met={'all_params': FREE}
+    or:
+      met={'logzsol': Uniform(-2, 0.2)}
+
+    Issue #1796
+      spec = parse_groups(ssp_data=ssp_data, **groups)
+    /tengri/src/tengri/forward/sed_model.py:14498: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.787 Gyr old at redshift 0. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.787 Gyr (e.g. MIST) to remove the approximation.
+      model = cls(
+    /tengri/src/tengri/components/stellar/component.py:750: SFHBeyondSSPGridWarning: The tabulated star formation history forms 62% of its stellar mass at lookback ages older than the oldest SSP template (12.59 Gyr). No template represents stars that old, so that mass is assigned to the oldest one: the total is conserved, but those stars carry the colors of a 12.59 Gyr population rather than their true age. Use an SSP grid that spans the galaxy's age, or start the history later, to remove the approximation.
       _warn_if_history_exceeds_ssp_grid(fine_age_yr, sfr, ssp_ages_yr, tab_lbt_yr)
-    /tengri/src/tengri/components/stellar/component.py:744: SFHBeyondSSPGridWarning: The tabulated star formation history forms 98% of its stellar mass at lookback ages older than the oldest SSP template (12.59 Gyr). No template represents stars that old, so that mass is assigned to the oldest one: the total is conserved, but those stars carry the colors of a 12.59 Gyr population rather than their true age. Use an SSP grid that spans the galaxy's age, or start the history later, to remove the approximation.
+    /tengri/src/tengri/components/stellar/component.py:750: SFHBeyondSSPGridWarning: The tabulated star formation history forms 1% of its stellar mass at lookback ages older than the oldest SSP template (12.59 Gyr). No template represents stars that old, so that mass is assigned to the oldest one: the total is conserved, but those stars carry the colors of a 12.59 Gyr population rather than their true age. Use an SSP grid that spans the galaxy's age, or start the history later, to remove the approximation.
+      _warn_if_history_exceeds_ssp_grid(fine_age_yr, sfr, ssp_ages_yr, tab_lbt_yr)
+    /tengri/src/tengri/components/stellar/component.py:750: SFHBeyondSSPGridWarning: The tabulated star formation history forms 44% of its stellar mass at lookback ages older than the oldest SSP template (12.59 Gyr). No template represents stars that old, so that mass is assigned to the oldest one: the total is conserved, but those stars carry the colors of a 12.59 Gyr population rather than their true age. Use an SSP grid that spans the galaxy's age, or start the history later, to remove the approximation.
+      _warn_if_history_exceeds_ssp_grid(fine_age_yr, sfr, ssp_ages_yr, tab_lbt_yr)
+    /tengri/src/tengri/components/stellar/component.py:750: SFHBeyondSSPGridWarning: The tabulated star formation history forms 11% of its stellar mass at lookback ages older than the oldest SSP template (12.59 Gyr). No template represents stars that old, so that mass is assigned to the oldest one: the total is conserved, but those stars carry the colors of a 12.59 Gyr population rather than their true age. Use an SSP grid that spans the galaxy's age, or start the history later, to remove the approximation.
+      _warn_if_history_exceeds_ssp_grid(fine_age_yr, sfr, ssp_ages_yr, tab_lbt_yr)
+    /tengri/src/tengri/components/stellar/component.py:750: SFHBeyondSSPGridWarning: The tabulated star formation history forms 4% of its stellar mass at lookback ages older than the oldest SSP template (12.59 Gyr). No template represents stars that old, so that mass is assigned to the oldest one: the total is conserved, but those stars carry the colors of a 12.59 Gyr population rather than their true age. Use an SSP grid that spans the galaxy's age, or start the history later, to remove the approximation.
+      _warn_if_history_exceeds_ssp_grid(fine_age_yr, sfr, ssp_ages_yr, tab_lbt_yr)
+    /tengri/src/tengri/components/stellar/component.py:750: SFHBeyondSSPGridWarning: The tabulated star formation history forms 2% of its stellar mass at lookback ages older than the oldest SSP template (12.59 Gyr). No template represents stars that old, so that mass is assigned to the oldest one: the total is conserved, but those stars carry the colors of a 12.59 Gyr population rather than their true age. Use an SSP grid that spans the galaxy's age, or start the history later, to remove the approximation.
       _warn_if_history_exceeds_ssp_grid(fine_age_yr, sfr, ssp_ages_yr, tab_lbt_yr)
 
 
@@ -89,10 +106,7 @@ Visual width difference reveals each prior's implicit stochastic assumptions.
     )
     model_field = SEDModel.build(
         ssp_data=ssp,
-        sfh=[
-            {"type": "tsnorm", "all_params": FREE},
-            {"type": "field", "psd_sigma": 0.6, "psd_tau_myr": 100},
-        ],
+        sfh={"type": "tsnorm", "all_params": FREE, "field": {"psd_sigma": 0.6, "psd_tau_myr": 100}},
         redshift=Fixed(0.0),
     )
 
@@ -162,7 +176,7 @@ Visual width difference reveals each prior's implicit stochastic assumptions.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 7.938 seconds)
+   **Total running time of the script:** (0 minutes 38.944 seconds)
 
 
 .. _sphx_glr_download_auto_examples_sfh_plot_continuity_vs_bursty_psd.py:

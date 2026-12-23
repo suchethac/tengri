@@ -187,29 +187,35 @@ def test_spectroscopy_unknown_unit_raises():
 
 
 def test_nirspec_prism_nm_matches_angstrom():
-    nm = Spectroscopy.nirspec_prism(jnp.asarray(WAVE_NM * 1.0e2), wave_unit="nm")
-    aa = Spectroscopy.nirspec_prism(jnp.asarray(WAVE_NM * 1.0e3))
+    nm = Spectroscopy(
+        wave_obs=jnp.asarray(WAVE_NM * 1.0e2), wave_unit="nm", instrument="jwst_nirspec_prism"
+    )
+    aa = Spectroscopy(wave_obs=jnp.asarray(WAVE_NM * 1.0e3), instrument="jwst_nirspec_prism")
     chex.assert_trees_all_equal(nm.wave_obs, aa.wave_obs)
     chex.assert_trees_all_equal(nm.resolution, aa.resolution)
 
 
 def test_nirspec_g140m_um_matches_angstrom():
     wave_um = np.linspace(1.0, 2.0, 40)
-    um = Spectroscopy.nirspec_g140m(jnp.asarray(wave_um), wave_unit="um")
-    aa = Spectroscopy.nirspec_g140m(jnp.asarray(wave_um * 1.0e4))
+    um = Spectroscopy(
+        wave_obs=jnp.asarray(wave_um), wave_unit="um", instrument="jwst_nirspec_g140m"
+    )
+    aa = Spectroscopy(wave_obs=jnp.asarray(wave_um * 1.0e4), instrument="jwst_nirspec_g140m")
     chex.assert_trees_all_equal(um.wave_obs, aa.wave_obs)
     chex.assert_trees_all_equal(um.resolution, aa.resolution)
 
 
 def test_constant_r_nm_matches_angstrom():
-    nm = Spectroscopy.constant_r(jnp.asarray(WAVE_NM), 1000.0, wave_unit="nm")
-    aa = Spectroscopy.constant_r(jnp.asarray(WAVE_NM * 10.0), 1000.0)
+    nm = Spectroscopy(wave_obs=jnp.asarray(WAVE_NM), resolution=1000.0, wave_unit="nm")
+    aa = Spectroscopy(wave_obs=jnp.asarray(WAVE_NM * 10.0), resolution=1000.0)
     chex.assert_trees_all_equal(nm.wave_obs, aa.wave_obs)
 
 
 def test_desi_like_nm_matches_angstrom():
-    nm = Spectroscopy.desi_like(jnp.asarray(WAVE_NM), wave_unit="nm")
-    aa = Spectroscopy.desi_like(jnp.asarray(WAVE_NM * 10.0))
+    nm = Spectroscopy(
+        wave_obs=jnp.asarray(WAVE_NM), resolution=2500.0, calibration_order=3, wave_unit="nm"
+    )
+    aa = Spectroscopy(wave_obs=jnp.asarray(WAVE_NM * 10.0), resolution=2500.0, calibration_order=3)
     chex.assert_trees_all_equal(nm.wave_obs, aa.wave_obs)
 
 

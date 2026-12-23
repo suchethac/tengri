@@ -128,6 +128,42 @@ def _require_data(relpath: str) -> None:
         pytest.skip(f"{relpath} is not present in this checkout")
 
 
+def _require_real_cb19(relpath: str) -> None:
+    """Skip the CB19 grid when it is the flat placeholder, not only when absent.
+
+    The placeholder the test conftest writes (#924/#3706) has the real file's
+    layout with every line ratio set to the same number, so ``_require_data``
+    alone lets the build run and fail with ``CB19DegenerateGridError``. Every
+    ``line_ratios`` dataset under ``grids/`` is read here and the file is
+    skipped only when the finite values across all of them are one identical
+    number — the same rule ``_reject_degenerate_line_ratios`` applies at load
+    time. Any other defect is left for the build itself to report.
+    """
+    import h5py
+
+    _require_data(relpath)
+    finite: list[np.ndarray] = []
+    with h5py.File(_ROOT / relpath, "r") as f:
+
+        def _collect(name: str, obj) -> None:
+            if not name.startswith("grids/"):
+                return
+            if isinstance(obj, h5py.Dataset) and name.rsplit("/", 1)[-1] == "line_ratios":
+                vals = np.asarray(obj[()], dtype=np.float64)
+                finite.append(vals[np.isfinite(vals)])
+
+        f.visititems(_collect)
+    if not finite:
+        return  # no line_ratios datasets: not the placeholder; the build reports it
+    pool = np.concatenate(finite)
+    if pool.size == 0 or float(pool.min()) == float(pool.max()):
+        value = float(pool.min()) if pool.size else float("nan")
+        pytest.skip(
+            f"{relpath} is the flat placeholder (#924/#3706): every line ratio in "
+            f"it is identical ({value:g}), so it is not a usable CLOUDY grid"
+        )
+
+
 def _ionizing_mask(wave) -> np.ndarray:
     """Samples on the hydrogen-ionizing side of the Lyman limit, ``wave`` [Angstrom]."""
     from tengri.components.lyc import LYMAN_LIMIT_AA
@@ -197,10 +233,14 @@ def test_cue_float32_build_matches_float64(ssp_path, tmp_path):
 def test_photoionized_backend_float32_build(kind, tmp_path):
     """Cloudy and CB19 already build log-domain; they must stay float32-finite.
 
-    Skipped only when the backend's grid file is absent from the checkout.
+    Skipped when the backend's grid file is absent, or when the CB19 file is
+    the flat placeholder (#924/#3706).
     """
     grid = {"cloudy": "data/cloudy_grid_mist.h5", "cb19": "data/cb19_templates.h5"}[kind]
-    _require_data(grid)
+    if kind == "cb19":
+        _require_real_cb19(grid)
+    else:
+        _require_data(grid)
     _require_data(_SSP)
     f32 = _run_child(kind, x64=False, cache_dir=tmp_path / "c32")
     f64 = _run_child(kind, x64=True, cache_dir=tmp_path / "c64")
@@ -228,7 +268,10 @@ def test_log_qh_table_float32_matches_float64(kind):
 
     grid_file = {"cloudy": "data/cloudy_grid_mist.h5", "cb19": "data/cb19_templates.h5"}[kind]
     fn = cb19_grid if kind == "cb19" else cloudy_grid
-    _require_data(grid_file)
+    if kind == "cb19":
+        _require_real_cb19(grid_file)
+    else:
+        _require_data(grid_file)
     _require_data(_SSP)
 
     def _log_table(x64: bool):

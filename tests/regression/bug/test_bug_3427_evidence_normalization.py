@@ -41,8 +41,8 @@ from tengri.inference.likelihoods import (
     CensoredLikelihood,
     GaussianLikelihood,
     MultivariateGaussianLikelihood,
-    StudentTLikelihood,
 )
+from tengri.inference.likelihoods.protocol import StudentTLikelihood
 
 pytestmark = pytest.mark.regression_bug
 

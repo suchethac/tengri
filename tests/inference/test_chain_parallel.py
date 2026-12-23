@@ -172,10 +172,11 @@ def test_tengri_host_devices_env_gives_four_cpu_devices():
 
 
 def test_pmap_without_enough_devices_raises_value_error():
-    """``pmap`` without devices: platform-aware error (vmap on CPU, env on GPU)."""
+    """``pmap`` without devices: platform-aware error (sequential on CPU, env on GPU)."""
     from tengri.inference.backends.mcmc._shared import _pmap_hint_applies
 
-    out = _run("pmap_needs_devices", host_devices=None)
+    # TENGRI_HOST_DEVICES=1 opts out of the default min(4, cores) devices: one device.
+    out = _run("pmap_needs_devices", host_devices=1)
     assert out["raised"] is True
     assert "n_chains=4" in out["message"]
 
@@ -190,8 +191,8 @@ def test_pmap_without_enough_devices_raises_value_error():
         )
     else:
         # CPU: expect vmap comparison, not TENGRI_HOST_DEVICES
-        assert "vmap is faster than pmap" in out["message"], (
-            f"CPU platform should mention vmap is faster; got: {out['message']}"
+        assert "sequential" in out["message"], (
+            f"CPU platform should point at sequential; got: {out['message']}"
         )
         assert "TENGRI_HOST_DEVICES" not in out["message"], (
             f"CPU platform should not mention TENGRI_HOST_DEVICES; got: {out['message']}"

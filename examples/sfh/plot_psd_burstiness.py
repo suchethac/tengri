@@ -96,15 +96,16 @@ ssp = tengri.load_ssp()
 # Panel σ sweep (fixed τ)
 model_sigma = tengri.SEDModel.build(
     ssp,
-    sfh=[
-        {"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT), "log_total_mass": 10.5},
-        {
-            "type": "field",
+    sfh={
+        "type": "const",
+        "all_params": tengri.Fixed(tengri.DEFAULT),
+        "log_total_mass": 10.5,
+        "field": {
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "psd_sigma": tengri.Uniform(0.1, 3.5),
             "psd_tau_myr": 100.0,
         },
-    ],
+    },
     dust_attenuation={
         "law": "power_law",
         "type": "two_component",
@@ -143,15 +144,16 @@ cbar_sigma.set_label(r"PSD amplitude $\sigma$")
 # Panel τ sweep (fixed σ)
 model_tau = tengri.SEDModel.build(
     ssp,
-    sfh=[
-        {"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT), "log_total_mass": 10.5},
-        {
-            "type": "field",
+    sfh={
+        "type": "const",
+        "all_params": tengri.Fixed(tengri.DEFAULT),
+        "log_total_mass": 10.5,
+        "field": {
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "psd_sigma": 1.0,
             "psd_tau_myr": tengri.Uniform(30, 3000),
         },
-    ],
+    },
     dust_attenuation={
         "law": "power_law",
         "type": "two_component",

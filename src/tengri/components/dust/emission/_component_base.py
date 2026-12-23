@@ -52,6 +52,38 @@ _PRECOMP_UNITS: dict[str, str] = {
     "dust_emission_spec_lnu_precomp": "erg/s/Hz",
 }
 
+#: Dust-emission components that publish a dust-mass scale
+#: (``log_dust_mass`` [dex re Msun] in state.derived), computed from each
+#: model's *own* source tables before any template normalization, with the
+#: source recorded on the component. A model whose dust-emission backend is
+#: not in this set raises :exc:`~tengri.config.exceptions.ConfigError` when
+#: ``log_dust_mass`` is requested; the error names the entries below.
+DUST_MODELS_WITH_MASS: frozenset[str] = frozenset(
+    {"astrodust", "draine_li2007", "draine_li2014", "themis"}
+)
+
+
+def _log_dust_mass_fn(state, params):
+    r"""Return the published ``log_dust_mass`` [dex re Msun], or raise loudly.
+
+    Dust backends without a defined mass never publish the derived key, so
+    asking for the property raises instead of returning a silent wrong value
+    (a dropped keyword would look like a zero mass).
+    """
+    del params  # read from state.derived only
+    value = state.derived.get("log_dust_mass")
+    if value is None:
+        from tengri.config.exceptions import ConfigError
+
+        names = ", ".join(sorted(DUST_MODELS_WITH_MASS))
+        raise ConfigError(
+            "log_dust_mass is not defined for this dust model: its "
+            "dust-emission component publishes no dust-mass scale (the key "
+            "is absent from state.derived). Models with a published "
+            f"dust-mass scale: {names}."
+        )
+    return value
+
 
 def _apply_diffuse_screen(
     sed_ir: jnp.ndarray,

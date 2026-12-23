@@ -2,8 +2,7 @@
 """The line-emitter precompute builders project delta lines with the observation's convention.
 
 This is a builder-level check: it calls each ``line_weight_matrix`` builder directly, not the
-runtime model. ``mappings_photo_precompute`` is not registered in
-``forward/precompute/registry.py`` yet (#3074), so its entry tests the builder alone.
+runtime model.
 
 A delta line's band flux carries the weight at its observed wavelength and the filter
 normalization of the convention (#3505); a builder that takes only the transmission at the line
@@ -43,23 +42,6 @@ def _bands():
     return waves, trans
 
 
-def _nlr(fw, ft, convention):
-    from tengri.components.agn import nlr_gaussian_precompute as m
-
-    out = m.precompute(fw, ft, Z, None, convention=convention)
-    return np.asarray(out["line_weight_matrix"]), np.asarray(out["line_wavelengths_obs"]) / (1 + Z)
-
-
-def _blr(fw, ft, convention):
-    from tengri.components.agn import blr_precompute as m
-
-    out = m.precompute(fw, ft, Z, None, convention=convention)
-    rest = np.concatenate(
-        [np.asarray(out["line_wavelengths_obs"]), np.asarray(out["feii_centers"])]
-    ) / (1 + Z)
-    return np.asarray(out["line_weight_matrix"]), rest
-
-
 def _grid_builder(module_path, **kwargs):
     def build(fw, ft, convention):
         import importlib
@@ -75,10 +57,6 @@ def _grid_builder(module_path, **kwargs):
 
 
 BUILDERS = {
-    "nlr_gaussian": _nlr,
-    "blr": _blr,
-    "cb19": _grid_builder("tengri.components.nebular.cb19_precompute"),
-    "mappings_photo": _grid_builder("tengri.components.nebular.mappings_photo_precompute"),
     "mappings_shock": _grid_builder("tengri.components.nebular.mappings_shock_precompute"),
 }
 

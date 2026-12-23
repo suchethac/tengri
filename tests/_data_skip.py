@@ -50,6 +50,7 @@ DATA_DIR = REPO_ROOT / "data"
 SILVA04_GRID = DATA_DIR / "silva04_torus_grid.h5"
 CAT3D_WIND_GRID = DATA_DIR / "cat3d_wind_torus_grid.h5"
 MAPPINGS_TEMPLATES = DATA_DIR / "mappings_templates.h5"
+FLURY2025_SHOCK_GRID = DATA_DIR / "flury2025_shock_grids.h5"
 SKIRTOR_TEMPLATES = ("skirtor_templates_v2.h5", "skirtor_templates_v3.h5")
 
 requires_silva04 = pytest.mark.skipif(
@@ -68,6 +69,12 @@ requires_mappings = pytest.mark.skipif(
     not MAPPINGS_TEMPLATES.is_file(),
     reason=f"MAPPINGS V template grid not found at {MAPPINGS_TEMPLATES} "
     "(run scripts/download_mappings_templates.py)",
+)
+
+requires_flury2025_shock = pytest.mark.skipif(
+    not FLURY2025_SHOCK_GRID.is_file(),
+    reason=f"Flury+2025 shock grid not found at {FLURY2025_SHOCK_GRID} "
+    "(build via scripts/build_flury2025_shock_grids.py)",
 )
 
 #: Basename of the Draine+2021 PAHspec grid, built by

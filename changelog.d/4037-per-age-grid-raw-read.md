@@ -1,0 +1,2 @@
+Fixed
+- **A per-age nebular grid table refuses a raw read instead of returning empty lines (#4037).** Since the Cue per-age default (#3573), a per-age `NebularGridTable` carries its lines per age, and `reconstruct_nebular_line_lums` / `reconstruct_nebular_phot` read on it directly returned an empty array. They now raise `ValueError` naming the history-weighted reader (`grid_reader` with `per_age_log_shares`), the path fits already use. Fit results are unchanged.

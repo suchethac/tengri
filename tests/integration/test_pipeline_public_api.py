@@ -84,7 +84,8 @@ def test_full_five_adapter_chain_via_public_api():
 
     final = pipeline.run_components(chain, state, params)
 
-    # Every published derived key from the chain should be present. Dust IR
+    # Every published derived key from the chain should be present. The default
+    # nebular is baked-in, so its zero ``sed_nebular`` is omitted (#3868). Dust IR
     # *emission* is no longer part of this adapter cohort (it is an
     # SEDModelComponent; #871), so ``sed_dust_ir`` is not expected here —
     # the attenuator still publishes ``L_ir`` for a downstream emission component.
@@ -92,7 +93,6 @@ def test_full_five_adapter_chain_via_public_api():
         "L_ir",
         "dust_attenuation_factor",
         "sed_xray",
-        "sed_nebular",
     ):
         assert key in final.derived, key
 

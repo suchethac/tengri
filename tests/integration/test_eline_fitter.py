@@ -38,7 +38,7 @@ class TestSpectroscopy:
 
     def test_desi_like_factory(self):
         wave_obs = jnp.linspace(3600, 9800, 1000)
-        cfg = Spectroscopy.desi_like(wave_obs)
+        cfg = Spectroscopy(wave_obs=wave_obs, resolution=2500.0, calibration_order=3)
         line = LineTreatment.desi_like()
         assert line.mode == "marginalized"
         assert line.prior_type == "cloudy"

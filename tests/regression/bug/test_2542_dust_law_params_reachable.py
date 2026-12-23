@@ -7,7 +7,7 @@ were not declared in the parameter grammar and were masked by _KNOWN_UNDECLARED.
 - li08 reads: dust_c1, dust_c2, dust_c3, dust_c4
 - noll09 reads: dust_bump_x0, dust_bump_gamma
 - salim_sbl18 reads: dust_bump_x0, dust_bump_gamma
-- tea reads: dust_tea_scatter
+- tea reads: dust_tea_slope, dust_tea_bump (both required)
 
 Part A adds 7 ParamDeclaration entries to ATTENUATION_PARAMS, each Fixed at the
 law's own default with a sensible free_prior. Part A also extends
@@ -41,6 +41,7 @@ from tengri.components.dust.laws._registry import (
     is_diffuse_only_law,
     law_user_kwarg_names,
 )
+from tengri.forward.sed_model import _law_probe_kwargs
 from tengri.observation.photometry import FilterCurve
 
 pytestmark = pytest.mark.regression_bug
@@ -112,7 +113,11 @@ def _law_default(law_name: str, param_name: str) -> float | None:
     sig = inspect.signature(law_func)
     if param_name not in sig.parameters:
         return None
-    return sig.parameters[param_name].default
+    default = sig.parameters[param_name].default
+    if default is inspect.Parameter.empty:
+        # A required shape parameter: sweep around its declared starting value.
+        return _law_probe_kwargs(law_name).get(param_name)
+    return default
 
 
 def _is_declared(param_name: str) -> bool:
@@ -132,7 +137,7 @@ def _get_param_declaration(param_name: str):
 # parameters that support per-screen spelling (``dust_slope_bc``, ...). Every
 # other declared attenuation parameter -- including the law-specific ones
 # #2542 added (``dust_c1``-``c4``, ``dust_bump_x0``, ``dust_bump_gamma``,
-# ``dust_tea_scatter``) -- only accepts the shared spelling (A3).
+# ``dust_tea_slope``) -- only accepts the shared spelling (A3).
 _PER_SCREEN_TABLED_NAMES = frozenset({"dust_slope", "dust_bump_strength", "dust_delta", "dust_Rv"})
 
 
@@ -151,6 +156,9 @@ def _enabling_overrides(param_name: str) -> dict[str, float]:
     """
     if param_name in ("dust_bump_x0", "dust_bump_gamma"):
         return {"dust_bump_strength": 0.5}
+    if param_name in ("dust_tea_slope", "dust_tea_bump"):
+        # tea has no default curve: both builds carry both required parameters.
+        return dict(_law_probe_kwargs("tea"))
     return {}
 
 
@@ -316,7 +324,7 @@ def test_two_component_param_reaches_bc_diff_screens(law_name: str, screen: str,
         ("li08", ["dust_c1", "dust_c2", "dust_c3", "dust_c4"]),
         ("noll09", ["dust_bump_x0", "dust_bump_gamma"]),
         ("salim_sbl18", ["dust_bump_x0", "dust_bump_gamma"]),
-        ("tea", ["dust_tea_scatter"]),
+        ("tea", ["dust_tea_slope", "dust_tea_bump"]),
     ],
 )
 def test_law_specific_params_single_component(
@@ -365,14 +373,14 @@ def test_law_specific_params_single_component(
         ("li08", ["dust_c1", "dust_c2", "dust_c3", "dust_c4"]),
         ("noll09", ["dust_bump_x0", "dust_bump_gamma"]),
         ("salim_sbl18", ["dust_bump_x0", "dust_bump_gamma"]),
-        ("tea", ["dust_tea_scatter"]),
+        ("tea", ["dust_tea_slope", "dust_tea_bump"]),
     ],
 )
 def test_law_specific_params_two_component(law_name: str, param_names: list[str], uv_ssp, uv_obs):
     """Law-specific parameters reach the law in two_component on all screens.
 
     Before Part A, bc/diff screens silently dropped law-specific parameters like
-    dust_c1-c4, dust_bump_x0/gamma, and dust_tea_scatter. These parameters do NOT
+    dust_c1-c4, dust_bump_x0/gamma, and the tea shape parameters. These parameters do NOT
     support per-screen spelling (only shared), so we test that the shared spelling
     reaches both screens correctly.
     """
@@ -594,10 +602,10 @@ def test_exact_value_two_component(law_name: str, param_name: str, value: float,
 
 @pytest.mark.parametrize(
     "key",
-    ["c1_bc", "dust_c1_bc", "dust_bump_x0_bc", "dust_tea_scatter_neb"],
+    ["c1_bc", "dust_c1_bc", "dust_bump_x0_bc", "dust_tea_slope_neb"],
 )
 def test_law_specific_param_per_screen_spelling_raises(key: str):
-    """A3: dust_c1/dust_bump_x0/dust_bump_gamma/dust_tea_scatter are NOT
+    """A3: dust_c1/dust_bump_x0/dust_bump_gamma/dust_tea_slope are NOT
     ``OVERRIDE_STEMS`` table entries, so unlike ``slope``/``bump_strength``/
     ``delta``/``Rv`` they do not get a per-screen spelling
     (``dust_c1_bc``). The grammar already refuses the per-screen spelling of

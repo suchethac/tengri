@@ -57,7 +57,6 @@ from tengri.components.dust.attenuation import (
     gordon23 as gordon23,
     hd23_mwrv31 as hd23_mwrv31,
     li08 as li08,
-    list_laws,
     lmc as lmc,
     prevot_smc as prevot_smc,
     register_dust_law,
@@ -149,6 +148,7 @@ from tengri.components.dust.wg00_model import (
     WG00AttenuationSEDComponent as WG00AttenuationSEDComponent,
     WG00AttenuationSEDComponentConfig as WG00AttenuationSEDComponentConfig,
 )
+from tengri.config.exceptions import RemovedNameError, TengriError
 
 # ──────────────────────────────────────────────────────────────────
 # Curated tab-completion surface for `tengri.dust.<TAB>`.
@@ -205,7 +205,6 @@ _CURATED_DIR = (
     "energy_balance_split",
     "apply_lyman_cutoff",
     # Registration / resolver
-    "list_laws",
     "register_dust_law",
     "resolve_dust_law",
     "register_emission_model",
@@ -238,7 +237,22 @@ _REMOVED_DUST_EMISSION_NAMES = frozenset(
 )
 
 
+#: Names removed from this package, mapped to the replacement to use instead.
+#: ``list_laws`` was the six-law headline subset; ``tengri.list_dust_laws`` is
+#: the one dust-law lister and its ``fn`` column holds the same callables.
+_REMOVED_NAMES: dict[str, str] = {
+    "list_laws": (
+        "Use tengri.list_dust_laws() instead: its 'fn' column holds each law's callable,"
+        " so tengri.list_dust_laws().to_dict('fn') is the mapping list_laws() returned."
+    ),
+}
+
+
 def __getattr__(name: str):
+    if name in _REMOVED_NAMES:
+        raise RemovedNameError(
+            f"tengri.dust.{name} was removed in tengri #3547. {_REMOVED_NAMES[name]}"
+        )
     if name in _REMOVED_DUST_EMISSION_NAMES:
         raise AttributeError(
             f"{name!r} was removed in tengri #871. Dust IR emission is now authored "

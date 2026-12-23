@@ -51,6 +51,7 @@ from tengri.components.dust.laws._registry import is_diffuse_only_law, law_scree
 from tengri.components.stellar.sfh.registry import SFH_REGISTRY
 from tengri.parameters.groups import _legacy_radio_type_to_blocks
 from tengri.registry import _RegistryTable
+from tests._law_required import required_law_params
 
 pytestmark = pytest.mark.contract
 
@@ -254,7 +255,11 @@ class TestRegistryComponentsEmit:
                 if is_diffuse_only_law(name):
                     dust_cfg = {"type": "two_component", **law_screen_keys(name)}
                 else:
-                    dust_cfg = {"type": "single_component", "law": name}
+                    dust_cfg = {
+                        "type": "single_component",
+                        "law": name,
+                        **required_law_params(name),
+                    }
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
                     model = SEDModel.build(

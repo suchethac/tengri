@@ -117,7 +117,8 @@ ENGINE_VERSION = 4  # 2026-12-14: _per_age_declined (run-time per-age gate flag)
 
 #: Bump whenever the fingerprint derivation changes, or an existing row's
 #: MODE changes.
-FINGERPRINT_VERSION = 1
+FINGERPRINT_VERSION = 3  # #4138: line-flux values ride _data_fingerprint's tail;
+# #4177: params_override values ride _data_fingerprint's tail
 
 # ---------------------------------------------------------------------------
 # ENGINE_POLICY -- what the compiled loss closure bakes in.
@@ -139,19 +140,9 @@ ENGINE_POLICY: KeyPolicy = {
         "model's own compile_signature(), so the flag itself is not an engine input"
     ),
     # ── Lazy post-construction memo caches (absent until first exercised;
-    # a representative Fitter that never ran a MAP/MCMC/native-VI batch path
-    # never materializes these -- see _memo_batch_kernel and vi/native.py) ──
-    "_batch_map_kernel_cache": exclude(
-        "memo: compiled jax.jit(jax.vmap(...)) batch-MAP kernel, keyed internally "
-        "by its own tuple (see _memo_batch_map_kernel); not an engine-key input"
-    ),
-    "_batch_mcmc_kernel_cache": exclude(
-        "memo: compiled jax.jit(jax.vmap(...)) batch-MCMC kernel, keyed internally; "
-        "not an engine-key input"
-    ),
-    "_batch_adapt_kernel_cache": exclude(
-        "memo: compiled batched-adaptation kernel, keyed internally; not an engine-key input"
-    ),
+    # a representative Fitter that never ran a posterior draw, MAP multistart or
+    # native-VI path never materializes these -- see _memo_batch_kernel and
+    # vi/native.py) ──
     "_blackjax_draw_kernel_cache": exclude(
         "memo: compiled posterior-draw kernel, keyed internally; not an engine-key input"
     ),
@@ -373,9 +364,6 @@ FINGERPRINT_POLICY: KeyPolicy = {
     "_compilation_thread": exclude(_MEMO_REASON),
     "_compilation_error": exclude(_MEMO_REASON),
     "_jit_sampler": exclude(_MEMO_REASON),
-    "_batch_map_kernel_cache": exclude(_MEMO_REASON),
-    "_batch_mcmc_kernel_cache": exclude(_MEMO_REASON),
-    "_batch_adapt_kernel_cache": exclude(_MEMO_REASON),
     "_blackjax_draw_kernel_cache": exclude(_MEMO_REASON),
     "_map_multistart_kernel_cache": exclude(_MEMO_REASON),
     "_native_vi_nonlinear_engine": exclude(_MEMO_REASON),
@@ -388,7 +376,10 @@ FINGERPRINT_POLICY: KeyPolicy = {
     "_pre_approx_model": exclude(_STRUCTURE_REASON),
     "_data_args": exclude(_STRUCTURE_REASON),
     "_fixed_values": exclude(_STRUCTURE_REASON),
-    "_params_override": exclude(_STRUCTURE_REASON),
+    "_params_override": exclude(
+        "structure, not data: keyed by ENGINE_POLICY; its values ride "
+        "_data_fingerprint's tail through _params_override_key() (#4177)"
+    ),
     "data_type": exclude(_STRUCTURE_REASON),
     "spec": exclude(_STRUCTURE_REASON),
     "use_components": exclude(_STRUCTURE_REASON),
@@ -434,6 +425,9 @@ FINGERPRINT_POLICY: KeyPolicy = {
     "_eline_amplitude_names": exclude(_STRUCTURE_REASON),
     "_eline_amp_priors": exclude(_STRUCTURE_REASON),
     "line_model_sigma": exclude(_STRUCTURE_REASON),
-    "_line_flux_override": exclude(_STRUCTURE_REASON),
+    "_line_flux_override": exclude(
+        "structure, not data: keyed by ENGINE_POLICY; its flux/error VALUES ride "
+        "_data_fingerprint's tail (#4138)"
+    ),
     "_extra_log_prior": exclude(_STRUCTURE_REASON),
 }

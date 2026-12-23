@@ -200,7 +200,10 @@ def test_a_free_redshift_is_served_by_the_grid_at_the_evaluation_redshift(ssp, d
     table = m_auto._nebular_grid_table
     assert table.redshift_is_tabulated
     if dust_type == "dusty":
-        assert table.serves_dust
+        # The grid serves the dust sub-bands; the dust heating of composite Cue is computed
+        # exactly for the evaluated history (#3673), so the absorbed-energy channels are not
+        # tabulated and ``serves_dust`` (bands AND absorbed energy) is False by design.
+        assert table.serves_dust_bands
     neb_comp = next(
         c for c in m_auto._cached_component_chain if getattr(c, "name", "") == "nebular"
     )

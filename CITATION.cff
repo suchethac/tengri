@@ -6,18 +6,21 @@ authors:
   - family-names: Cooray
     given-names: Suchetha
     email: astro.tengri@gmail.com
-    # orcid: "https://orcid.org/0000-0000-0000-0000"   # paste ORCID here
+    affiliation: "Astronomical Institute, Tohoku University"
+    orcid: "https://orcid.org/0000-0002-9217-1696"
 license: BSD-3-Clause
 repository-code: "https://github.com/suchethac/tengri"
 url: "https://github.com/suchethac/tengri"
 version: 0.1.0
-date-released: "2026-01-01"
+# TODO at tag: add date-released: "YYYY-MM-DD" (the date of the release tag).
 preferred-citation:
   type: article
   authors:
     - family-names: Cooray
       given-names: Suchetha
       email: astro.tengri@gmail.com
+      affiliation: "Astronomical Institute, Tohoku University"
+      orcid: "https://orcid.org/0000-0002-9217-1696"
   title: "tengri: A Differentiable, Modular Framework for Bayesian Galaxy Spectral Energy Distribution Fitting"
   journal: "in preparation"
   year: 2026

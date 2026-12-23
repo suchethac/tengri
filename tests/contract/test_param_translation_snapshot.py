@@ -17,6 +17,7 @@ outputs and compile signatures do not depend on it.
 from __future__ import annotations
 
 import jax
+import numpy as np
 import pytest
 
 from tengri import FREE, Fixed
@@ -26,6 +27,7 @@ from tengri.parameters.groups import parse_groups
 from tengri.parameters.registry import registry
 from tengri.parameters.translate import _build_param_map
 from tengri.utils.physics_constants import LOG10_ZSUN
+from tests._cpu import CUE_REFERENCE_CPU, cpu_model
 
 pytestmark = pytest.mark.contract
 
@@ -108,7 +110,7 @@ _DPL_TWO_COMPONENT_MAP = {
     "agn_q_skirtor": ("agn_q_skirtor", 1.0, 0.0),
     "agn_oa_skirtor": ("agn_oa_skirtor", 1.0, 0.0),
     "agn_radius_ratio": ("agn_radius_ratio", 1.0, 0.0),
-    "agn_cos_inc": ("agn_cos_inc", 1.0, 0.0),
+    "agn_inc_deg": ("agn_cos_inc", 1.0, 0.0),
     "agn_a_cat3d": ("agn_a_cat3d", 1.0, 0.0),
     "agn_fwd_cat3d": ("agn_fwd_cat3d", 1.0, 0.0),
     "agn_log_nh_silva": ("agn_log_nh_silva", 1.0, 0.0),
@@ -201,7 +203,8 @@ _DPL_TWO_COMPONENT_MAP = {
     "dust_c4": ("dust_c4", 1.0, 0.0),
     "dust_bump_x0": ("dust_bump_x0", 1.0, 0.0),
     "dust_bump_gamma": ("dust_bump_gamma", 1.0, 0.0),
-    "dust_tea_scatter": ("dust_tea_scatter", 1.0, 0.0),
+    "dust_tea_slope": ("dust_tea_slope", 1.0, 0.0),
+    "dust_tea_bump": ("dust_tea_bump", 1.0, 0.0),
     "dust_T": ("dust_T", 1.0, 0.0),
     "dust_beta_ir": ("dust_beta_ir", 1.0, 0.0),
     "dust_lambda_0_um": ("dust_lambda_0_um", 1.0, 0.0),
@@ -267,6 +270,7 @@ _DPL_TWO_COMPONENT_MAP = {
     "shock_velocity": ("shock_velocity", 1.0, 0.0),
     "shock_log_density": ("shock_log_density", 1.0, 0.0),
     "shock_b_over_sqrt_n": ("shock_b_over_sqrt_n", 1.0, 0.0),
+    "shock_logZ_gas": ("shock_logZ_gas", 1.0, 0.0),
     "radio_q_ir": ("radio_q_ir", 1.0, 0.0),
     "radio_alpha_sf": ("radio_alpha_sf", 1.0, 0.0),
     "radio_loudness": ("radio_loudness", 1.0, 0.0),
@@ -299,6 +303,12 @@ _DPL_TWO_COMPONENT_MAP = {
     "agn_xray_delta_alpha_ox": ("agn_xray_delta_alpha_ox", 1.0, 0.0),
     "agn_xray_e_cut": ("agn_xray_e_cut", 1.0, 0.0),
     "line_flux_scaling": ("line_flux_scaling", 1.0, 0.0),
+    "mol_h2_log_mass": ("mol_h2_log_mass", 1.0, 0.0),
+    "mol_h2_slope": ("mol_h2_slope", 1.0, 0.0),
+    "mol_h2_log_density": ("mol_h2_log_density", 1.0, 0.0),
+    "mol_h2_log_h_ratio": ("mol_h2_log_h_ratio", 1.0, 0.0),
+    "mol_h2_opr_frac": ("mol_h2_opr_frac", 1.0, 0.0),
+    "mol_h2_tau_si": ("mol_h2_tau_si", 1.0, 0.0),
 }
 
 _CONTINUITY_TWO_COMPONENT_MAP = {
@@ -348,7 +358,7 @@ _CONTINUITY_TWO_COMPONENT_MAP = {
     "agn_q_skirtor": ("agn_q_skirtor", 1.0, 0.0),
     "agn_oa_skirtor": ("agn_oa_skirtor", 1.0, 0.0),
     "agn_radius_ratio": ("agn_radius_ratio", 1.0, 0.0),
-    "agn_cos_inc": ("agn_cos_inc", 1.0, 0.0),
+    "agn_inc_deg": ("agn_cos_inc", 1.0, 0.0),
     "agn_a_cat3d": ("agn_a_cat3d", 1.0, 0.0),
     "agn_fwd_cat3d": ("agn_fwd_cat3d", 1.0, 0.0),
     "agn_log_nh_silva": ("agn_log_nh_silva", 1.0, 0.0),
@@ -441,7 +451,8 @@ _CONTINUITY_TWO_COMPONENT_MAP = {
     "dust_c4": ("dust_c4", 1.0, 0.0),
     "dust_bump_x0": ("dust_bump_x0", 1.0, 0.0),
     "dust_bump_gamma": ("dust_bump_gamma", 1.0, 0.0),
-    "dust_tea_scatter": ("dust_tea_scatter", 1.0, 0.0),
+    "dust_tea_slope": ("dust_tea_slope", 1.0, 0.0),
+    "dust_tea_bump": ("dust_tea_bump", 1.0, 0.0),
     "dust_T": ("dust_T", 1.0, 0.0),
     "dust_beta_ir": ("dust_beta_ir", 1.0, 0.0),
     "dust_lambda_0_um": ("dust_lambda_0_um", 1.0, 0.0),
@@ -507,6 +518,7 @@ _CONTINUITY_TWO_COMPONENT_MAP = {
     "shock_velocity": ("shock_velocity", 1.0, 0.0),
     "shock_log_density": ("shock_log_density", 1.0, 0.0),
     "shock_b_over_sqrt_n": ("shock_b_over_sqrt_n", 1.0, 0.0),
+    "shock_logZ_gas": ("shock_logZ_gas", 1.0, 0.0),
     "radio_q_ir": ("radio_q_ir", 1.0, 0.0),
     "radio_alpha_sf": ("radio_alpha_sf", 1.0, 0.0),
     "radio_loudness": ("radio_loudness", 1.0, 0.0),
@@ -539,6 +551,12 @@ _CONTINUITY_TWO_COMPONENT_MAP = {
     "agn_xray_delta_alpha_ox": ("agn_xray_delta_alpha_ox", 1.0, 0.0),
     "agn_xray_e_cut": ("agn_xray_e_cut", 1.0, 0.0),
     "line_flux_scaling": ("line_flux_scaling", 1.0, 0.0),
+    "mol_h2_log_mass": ("mol_h2_log_mass", 1.0, 0.0),
+    "mol_h2_slope": ("mol_h2_slope", 1.0, 0.0),
+    "mol_h2_log_density": ("mol_h2_log_density", 1.0, 0.0),
+    "mol_h2_log_h_ratio": ("mol_h2_log_h_ratio", 1.0, 0.0),
+    "mol_h2_opr_frac": ("mol_h2_opr_frac", 1.0, 0.0),
+    "mol_h2_tau_si": ("mol_h2_tau_si", 1.0, 0.0),
 }
 
 _SEEDED_DRAW_NAMES = {
@@ -594,6 +612,64 @@ _SEEDED_DRAW_NAMES = {
     ],
 }
 
+# Values of the seeded draws above (#3296), captured on CUE_REFERENCE_CPU (fractal). The
+# refactor that derived the translation table from the declarations (#3393, #3395) left all 43
+# draws bit-identical (measured at 268eb8c2c^ against d70803e28). Two later, deliberate changes
+# moved them: #3604 removed neb_eline_sigma_kms, and #3897 raised the DPL log_total_mass prior
+# cap to 13.0. A change here is a change of the prior; say which one in the PR.
+_SEEDED_DRAW_VALUES = {
+    "a_dpl_calzetti": {
+        "dust_tau_bc": 2.0500806464881807,
+        "dust_tau_diff": 0.7917842074231438,
+        "sfh_dpl_age_frac": 0.042609623182758585,
+        "sfh_dpl_alpha": 2.256957698893471,
+        "sfh_dpl_beta": 2.747430670176521,
+        "sfh_dpl_log_total_mass": 12.70778904627442,
+        "sfh_dpl_tau_gyr": 7.85481454795904,
+    },
+    "b_dpl_cue": {
+        "dust_tau_bc": 2.0500806464881807,
+        "dust_tau_diff": 0.7917842074231438,
+        "neb_dig_delta_logU": -3.003175711561279,
+        "neb_dig_frac": 0.8252202192538882,
+        "neb_fdust_frac": 0.5597029136372245,
+        "neb_fesc": 0.3128653259625467,
+        "neb_fesc_lya": 0.6984555773852228,
+        "neb_logU": -1.1752388719606564,
+        "neb_logZ_gas": -0.4112553907165304,
+        "sfh_dpl_age_frac": 0.042609623182758585,
+        "sfh_dpl_alpha": 2.256957698893471,
+        "sfh_dpl_beta": 2.747430670176521,
+        "sfh_dpl_log_total_mass": 12.70778904627442,
+        "sfh_dpl_tau_gyr": 7.85481454795904,
+    },
+    "c_continuity": {
+        "dust_tau_bc": 2.0500806464881807,
+        "dust_tau_diff": 0.7917842074231438,
+        "sfh_cont_log_total_mass": 10.445655242667812,
+        "sfh_cont_ratio_0": 0.37075112489639156,
+        "sfh_cont_ratio_1": 0.5887968334863193,
+        "sfh_cont_ratio_2": -0.19403114110211145,
+        "sfh_cont_ratio_3": -1.2090339430693813,
+        "sfh_cont_ratio_4": 0.638078484714477,
+        "sfh_cont_ratio_5": -0.15420012931839902,
+    },
+    "d_dpl_agn": {
+        "agn_T_max": 742414.7152928626,
+        "agn_alpha": -1.6250432536218242,
+        "agn_ebv_disc": 0.13237582538065573,
+        "agn_log_lbol": 8.998575598404692,
+        "agn_lum_ratio": 2.5006321041622472,
+        "dust_tau_bc": 2.0500806464881807,
+        "dust_tau_diff": 0.7917842074231438,
+        "sfh_dpl_age_frac": 0.042609623182758585,
+        "sfh_dpl_alpha": 2.256957698893471,
+        "sfh_dpl_beta": 2.747430670176521,
+        "sfh_dpl_log_total_mass": 12.70778904627442,
+        "sfh_dpl_tau_gyr": 7.85481454795904,
+    },
+}
+
 
 @pytest.mark.parametrize(
     ("case", "sfh_type", "expected"),
@@ -615,6 +691,19 @@ def test_seeded_draw_names_and_order_are_pinned(case):
     assert list(_spec(case).sample(jax.random.PRNGKey(0))) == _SEEDED_DRAW_NAMES[case]
 
 
+@pytest.mark.parametrize("case", list(_SEEDED_DRAW_VALUES))
+def test_seeded_draw_values_are_pinned(case):
+    """Byte-equal on the CPU that captured the values; 1e-12 on any other (#3989)."""
+    draws = {k: float(v) for k, v in _spec(case).sample(jax.random.PRNGKey(0)).items()}
+    expected = _SEEDED_DRAW_VALUES[case]
+    assert set(draws) == set(expected)
+    if cpu_model() == CUE_REFERENCE_CPU:
+        assert draws == expected
+    else:
+        for name, value in expected.items():
+            np.testing.assert_allclose(draws[name], value, rtol=1e-12, atol=0, err_msg=name)
+
+
 _NON_SFH_LITERAL = {
     "met_logzsol": ("log_z_abs", 1.0, LOG10_ZSUN),
     "met_alpha_fe": ("alpha_fe", 1.0, 0.0),
@@ -631,6 +720,9 @@ _NON_SFH_LITERAL = {
     "sigma_v_kms": ("sigma_v_kms", 1.0, 0.0),
     "lsf_scale": ("lsf_scale", 1.0, 0.0),
     "neb_logZ_gas": ("neb_logZ_gas", 1.0, LOG10_ZSUN),
+    # The viewing angle declares its internal cosine; the triple is a placeholder, the
+    # conversion is the callable in translate._PUBLIC_TO_INTERNAL_FN (D16-a).
+    "agn_inc_deg": ("agn_cos_inc", 1.0, 0.0),
 }
 
 _EVOLVING_ALPHA_LITERAL = {

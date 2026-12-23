@@ -474,8 +474,7 @@ def _keys_from_live_registry(obj: Any) -> list[str]:
         out.extend(RADIO_CITATIONS)
 
     if getattr(obj, "_uses_shock", False):
-        # The canonical shock component is the MAPPINGS V grid.
-        out.extend(SHOCK_CITATIONS["mappings"])
+        out.extend(SHOCK_CITATIONS[getattr(spec, "shock_model", "mappings")])
 
     # Inference method (Posterior exposes .method)
     method = getattr(obj, "method", None)

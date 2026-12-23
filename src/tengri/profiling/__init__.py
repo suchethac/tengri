@@ -20,7 +20,6 @@ from tengri.profiling.timers import (
     bench,
     profiled,
     tic,
-    timers,
     toc,
 )
 
@@ -32,6 +31,5 @@ __all__ = [
     "profile_pipeline",
     "profiled",
     "tic",
-    "timers",
     "toc",
 ]

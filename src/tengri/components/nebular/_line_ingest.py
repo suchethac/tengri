@@ -17,6 +17,9 @@ from functools import cache
 
 import numpy as np
 
+from tengri.components.nebular._flury_infrared_wavelengths import (
+    FLURY_INFRARED_VACUUM_AA,
+)
 from tengri.observation.line_list import LineList
 from tengri.utils.air_vacuum import air_to_vac, vac_to_air
 
@@ -26,6 +29,8 @@ __all__ = [
     "LABEL_AIR_MAX_AA",
     "catalog_air_to_vacuum",
     "cloudy_labels_to_vacuum",
+    "cue_lab_wavelength_correction",
+    "flury_infrared_to_vacuum",
     "rounded_labels_to_vacuum",
 ]
 
@@ -175,3 +180,87 @@ def rounded_labels_to_vacuum(
     in_window = vac != raw
     hit = in_window & (dist[np.arange(raw.size), nearest] <= half_width_aa)
     return np.where(hit, centers[nearest], vac)
+
+
+#: Cue far-infrared fine-structure lines whose ingested (air-to-vacuum
+#: converted) wavelengths are off from the laboratory values, keyed by their
+#: name in ``tengri.observation.line_list._NAME_TO_WAVELENGTH``.
+#: The laboratory values come from Leiden LAMDA frequencies (c/nu). Cue's [N II] 122 and
+#: 205 um carry the rounded NIST ASD values, 235 km/s off.
+_CUE_LAB_LINES: tuple[str, ...] = (
+    "CII_158",
+    "CI_609",
+    "CI_370",
+    "OI_145",
+    "OI_63",
+    "NII_122",
+    "NII_205",
+)
+
+#: Maximum relative offset for matching a Cue far-IR line to its
+#: laboratory value.
+_CUE_LAB_MATCH_REL: float = 1.5e-3
+
+
+def cue_lab_wavelength_correction(wav: np.ndarray) -> np.ndarray:
+    """Correct Cue far-IR line wavelengths to laboratory values.
+
+    Matches each Cue far-infrared fine-structure line in :data:`_CUE_LAB_LINES` to its
+    laboratory wavelength within :data:`_CUE_LAB_MATCH_REL` relative and
+    replaces the Cue value with the laboratory value. Every other
+    wavelength is returned unchanged. Applied once, at load, after the
+    Cloudy air-to-vacuum conversion.
+
+    Parameters
+    ----------
+    wav : ndarray, shape (n_lines,)
+        Rest-frame vacuum wavelengths [Angstrom] as ingested from the Cue
+        weights file (Cloudy air labels already converted to vacuum).
+
+    Returns
+    -------
+    ndarray, shape (n_lines,)
+        Wavelengths with the listed far-IR lines corrected to laboratory
+        values; all other wavelengths unchanged.
+    """
+    from tengri.observation.line_list import _NAME_TO_WAVELENGTH
+
+    corrected = np.array(wav, dtype=np.float64, copy=True)
+    for name in _CUE_LAB_LINES:
+        lab = _NAME_TO_WAVELENGTH[name]
+        idx = int(np.argmin(np.abs(corrected - lab)))
+        if abs(corrected[idx] - lab) / lab <= _CUE_LAB_MATCH_REL:
+            corrected[idx] = lab
+    return corrected
+
+
+def flury_infrared_to_vacuum(names, waves) -> np.ndarray:
+    """Replace Flury infrared label wavelengths by the exact vacuum table values.
+
+    The infrared labels of the Flury+2024 photoionized and Flury+2025 shock grids
+    (``H1r_0187um`` etc.) give the wavelength only
+    to hundredths of a micron; the generated table
+    ``FLURY_INFRARED_VACUUM_AA`` (``_flury_infrared_wavelengths``)
+    maps each resolved label to its exact vacuum wavelength [Angstrom]. Labels not
+    in the table (the unresolved list) keep their stored wavelength.
+
+    Parameters
+    ----------
+    names : sequence of str, shape (n_lines,)
+        The line labels as stored in the grid file.
+    waves : array_like, shape (n_lines,)
+        Line wavelengths [Angstrom] as ingested from the file.
+
+    Returns
+    -------
+    ndarray, shape (n_lines,)
+        A *new* float64 array (the input is not mutated) in which every label that
+        is a key of ``FLURY_INFRARED_VACUUM_AA`` takes that table value;
+        every other wavelength is unchanged.
+    """
+    names = list(names)
+    out = np.asarray(waves, dtype=np.float64).copy()
+    for i, name in enumerate(names):
+        if name in FLURY_INFRARED_VACUUM_AA:
+            out[i] = FLURY_INFRARED_VACUUM_AA[name]
+    return out

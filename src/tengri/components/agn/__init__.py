@@ -94,11 +94,8 @@ from tengri.components.agn.nlr_cloudy import (
 from tengri.components.agn.powerlaw_disc_model import PowerLawDisc
 
 # QSOgen must be imported after unified (needs register_agn_model)
-from tengri.components.agn.qsogen import compute_qsogen_sed, qsogen
-from tengri.components.agn.richards2006_disc import (
-    richards2006,
-    richards2006_disc,
-)
+from tengri.components.agn.qsogen import compute_qsogen_sed
+from tengri.components.agn.richards2006_disc import richards2006
 from tengri.components.agn.silva04 import create_silva04_from_grid, silva04_analytic, silva04_sed
 from tengri.components.agn.silva04_model import Silva04Torus
 from tengri.components.agn.skirtor import create_skirtor_from_grid, skirtor_analytic, skirtor_sed
@@ -171,13 +168,11 @@ __all__ = [
     "planck_lnu",
     "powerlaw_disc",
     "priors",
-    "qsogen",
     "register_agn_block",
     "register_agn_model",
     "resolve_agn_block",
     "resolve_agn_model",
     "richards2006",
-    "richards2006_disc",
     "silva04_analytic",
     "silva04_sed",
     "unified_agn",

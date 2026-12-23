@@ -587,7 +587,7 @@ def fit_batch(
     redshift_col : str, optional
         Column name for per-row redshift. If None, uses model redshift.
     method : str, optional
-        Inference method (e.g. "vi", "mcmc"). Default ``"mcmc_nuts_fast"``.
+        Inference method (e.g. "vi", "mcmc"). Default ``"mcmc_nuts"``.
     n_workers : int, optional
         Reserved for future multiprocessing. Default 1.
     verbose : bool, optional
@@ -964,7 +964,7 @@ def fit_population(
         Each element is either (flux, noise) tuple or dict with
         ``"flux_obs"`` [erg/s/cm²/Hz] and ``"noise"`` [erg/s/cm²/Hz] keys.
     method : str, optional
-        Hierarchical inference method (e.g. "vi", "mcmc"). Default ``"mcmc_nuts_fast"``.
+        Hierarchical inference method (e.g. "vi", "mcmc"). Default ``"mcmc_nuts"``.
     population_prior : dict, optional
         Hyperpriors on shared PSD parameters (e.g. ``psd_sigma``, ``psd_tau_myr``).
     **kwargs
@@ -1164,10 +1164,12 @@ def build_model_from_config(
     nebular = _defs["nebular"] if nebular is _UNSET else nebular
     agn = _defs["agn"] if agn is _UNSET else agn
     redshift = _defs["redshift"] if redshift is _UNSET else redshift
+    from tengri.components.agn._params import PARAMS as _AGN_PARAMS
     from tengri.components.stellar.sps.dsps_wrapper import SSPData, load_ssp_data
     from tengri.observation.observation import Observation
     from tengri.parameters.parameters import Parameters
     from tengri.parameters.priors import Uniform
+    from tengri.protocols.component import declared_prior
 
     # --- Load SSP data ---
     if isinstance(ssp, str):
@@ -1193,7 +1195,7 @@ def build_model_from_config(
     # compositional) because L_bol is specified directly, avoiding
     # the circular dependency L_AGN = f × (L_stellar + L_AGN).
     if agn is not None and "agn_lum_ratio" not in expanded and "agn_log_lbol" not in expanded:
-        expanded["agn_log_lbol"] = Uniform(8.0, 12.0)
+        expanded["agn_log_lbol"] = declared_prior(_AGN_PARAMS, "agn_log_lbol")
 
     # --- Build Parameters ---
     sfh_tokens = [t.strip() for t in sfh.replace("+", " ").split()]
@@ -1279,153 +1281,16 @@ def fit_model(
     approx="auto",
     **kwargs,
 ):
-    """Fit observed data using specified inference method.
+    """Removed: use :meth:`tengri.ForwardModel.fit` (#3547 D2).
 
-    Convenience wrapper for single-galaxy inference via Fitter.
-
-    Parameters
-    ----------
-    model : SEDModel
-        Forward model instance.
-    data : array_like, optional
-        Observed flux [erg/s/cm²/Hz]. Required unless photometry or spectrum given.
-    noise : array_like, optional
-        1-sigma uncertainty [erg/s/cm²/Hz]. Required unless photometry or spectrum given.
-    method : str, optional
-        Inference method (e.g. "vi", "mcmc"). Uses default if unset.
-    data_type : str, optional
-        Data type ("photometry", "spectroscopy", "joint"). Auto-detected if None.
-    photometry : tuple, optional
-        Shorthand for (flux, noise) tuple from photometry [erg/s/cm²/Hz].
-    spectrum : tuple, optional
-        Shorthand for (flux, noise) tuple from spectroscopy [erg/s/cm²/Hz].
-    init : str, optional
-        Initialization method ("map" runs MAP first for warm start).
-    **kwargs
-        Forwarded to ``Fitter.run()``.
-
-    Returns
-    -------
-    Posterior
-        Fitted posterior with posterior samples or MAP point estimate.
-
-    Notes
-    -----
-    **JIT-compatible**: no, uses Fitter with inference internals.
+    ``ForwardModel.fit`` takes every option this function did (``photometry=``,
+    ``spectrum=``, ``init="map"``, ``data_type=``, a ``Data`` record, and the Fitter
+    options) and is the one implementation behind ``SEDModel.fit``.
     """
-    from tengri.inference.fitter import Fitter
-    from tengri.parameters.defaults import get_inference_defaults
+    from tengri.config.exceptions import ConfigError
 
-    if method is None:
-        from tengri.config.exceptions import ParameterError
-
-        raise ParameterError(
-            "method=None is not allowed. Pass an explicit method string "
-            "(e.g. 'vi_nifty', 'mcmc_nuts', 'auto') or omit the argument to use "
-            "the default from defaults.toml."
-        )
-    if method is _UNSET:
-        method = get_inference_defaults().get("method", "vi")
-
-    # --- A Data record goes to the canonical surface, not through here (#1366) ---
-    #
-    # ``SEDModel.fit`` is documented as sugar for
-    # ``ForwardModel.build(sed=self).fit(...)``, but only ``ForwardModel.fit``
-    # knew how to unpack a ``Data``. A record therefore fell through to the
-    # positional-argument check below and the user got a message about
-    # ``(flux, noise)`` tuples that never mentioned ``Data`` -- implying the call
-    # shape was wrong rather than that this surface did not support the type.
-    # Everything ``Data`` carries (censoring, line fluxes, joint
-    # photometry+spectrum) was unreachable from the one-liner we teach.
-    #
-    # Forwarding rather than re-implementing is deliberate: ``Data`` unpacking is
-    # ~70 lines that ends by rebuilding the Observation for line fluxes, and a
-    # second copy would drift. One record type, one validation seam
-    # (``Data.validate_against``), reached from both verbs.
-    from tengri.observation.data import Data as _Data
-
-    if isinstance(data, _Data):
-        from tengri.forward.forward_model import ForwardModel
-
-        if photometry is not None or spectrum is not None:
-            raise TypeError(
-                "fit(Data, photometry=... / spectrum=...) is ambiguous: the Data "
-                "record already carries every channel. Pass the record alone."
-            )
-        if data_type is not None:
-            # ForwardModel.fit has no data_type parameter, so forwarding it would
-            # drop it silently. It is redundant anyway -- which channels exist is
-            # already determined by which fields the record carries.
-            raise TypeError(
-                "fit(Data, data_type=...) is redundant: the Data record already "
-                "declares its channels (photometry=, spectrum=, lines=). Drop "
-                "data_type."
-            )
-        forward = ForwardModel.build(sed=model)
-        return forward.fit(data, noise, method=method, approx=approx, **kwargs)
-
-    # --- Resolve data arrays ---
-    if photometry is not None or spectrum is not None:
-        if photometry is not None and spectrum is not None:
-            flux_p, noise_p = photometry
-            flux_s, noise_s = spectrum
-            data = jnp.concatenate([jnp.asarray(flux_p), jnp.asarray(flux_s)])
-            noise = jnp.concatenate([jnp.asarray(noise_p), jnp.asarray(noise_s)])
-            data_type = data_type or "joint"
-        elif photometry is not None:
-            data, noise = photometry
-            data_type = data_type or "photometry"
-        else:
-            data, noise = spectrum
-            data_type = data_type or "spectroscopy"
-    else:
-        if data is None or noise is None:
-            raise ValueError(
-                "Provide either positional (data, noise) or keyword "
-                "photometry=(flux, noise) / spectrum=(flux, noise)."
-            )
-
-    # --- Infer data_type if still None ---
-    if data_type is None:
-        obs = getattr(model, "observation", None)
-        if obs is not None:
-            data_type = obs.data_type
-        else:
-            data_type = "photometry"
-
-    # --- Build fitter ---
-    # When SEDModel.fit() delegates to fit_model(), silence the Fitter(sed_model)
-    # deprecation warning since SEDModel.fit is now un-deprecated sugar (#1322).
-    import warnings
-
-    from tengri.inference.fitter import split_fitter_kwargs
-
-    # ``params`` is the per-fit Fixed-value override (#1329); constructor-owned
-    # kwargs (calibration_marginalize, likelihood, ...) go to Fitter(...) and
-    # the rest to run(), spec §7's fit-time flags (#1378).
-    params_override = kwargs.pop("params", None)
-    ctor_kwargs, kwargs = split_fitter_kwargs(kwargs)
-
-    with warnings.catch_warnings():
-        warnings.filterwarnings(
-            "ignore",
-            message="Fitter\\(sed_model.*",
-            category=DeprecationWarning,
-        )
-        fitter = Fitter(
-            model,
-            data,
-            noise,
-            data_type=data_type,
-            approx=approx,
-            params_override=params_override,
-            **ctor_kwargs,
-        )
-    model.fitter_ = fitter
-
-    # --- Optional MAP warm start ---
-    init_from = None
-    if init == "map":
-        init_from = fitter.run("map")
-
-    return fitter.run(method, init_from=init_from, **kwargs)
+    raise ConfigError(
+        "tengri.forward.convenience.fit_model() was removed; use "
+        "ForwardModel.build(sed=model, observation=obs).fit(data, noise, method=..., "
+        "photometry=..., spectrum=..., init=...)."
+    )

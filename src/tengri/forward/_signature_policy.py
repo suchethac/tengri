@@ -85,20 +85,6 @@ SIGNATURE_POLICY: KeyPolicy = {
     "d_log_age": content("log-age grid spacing"),
     "ssp_ages_yr": content("SSP age nodes in years"),
     "ssp_log_ages_yr": content("SSP log10(age/yr) nodes"),
-    "_csp_age_dt": exclude(
-        "deterministic function of ssp_ages_yr (content-keyed above) AND the "
-        "deprecated, no-effect csp_integration knob (#1500, excluded below): "
-        "csp_age_dt(ssp_ages_yr, csp_integration) reads the knob directly, so "
-        "keying this row transitively re-admits csp_integration's dead variation "
-        "and reopens exactly the bug _csp_integration's own exclusion closed --"
-        "measured: four of the five csp_integration values produced four distinct "
-        "signatures via this row alone before it was excluded here"
-    ),
-    "_csp_matrix": exclude(
-        "same hazard as _csp_age_dt immediately above: None for four of the five "
-        "deprecated csp_integration values and, on the fifth ('log_interp'), a "
-        "deterministic function of the already-keyed ssp_ages_yr"
-    ),
     "_dl_cm_fixed": content("fixed luminosity distance, derived from _z_fixed"),
     # ── SSP-derived scalars ──────────────────────────────────────────
     "_n_grid": content("stochastic-SFH grid resolution changes the graph shape"),
@@ -158,6 +144,10 @@ SIGNATURE_POLICY: KeyPolicy = {
     ),
     "_dust_ir_diffuse_screen": content("diffuse-screen pass changes the emitted IR SED"),
     "_dust_ir_cmb": content("CMB heating/contrast changes the emitted IR SED"),
+    "_dust_ir_md_over_mh": exclude(
+        "keyed in compile_signature's tail only when the dust emission reads it (THEMIS), so a "
+        "model without THEMIS keeps its signature and its persisted compile cache (#4243)"
+    ),
     "_astrodust_spinning_dust": content("astrodust AME enable flag changes the emitted SED"),
     "_astrodust_f_cnm": content("astrodust cold-neutral-medium filling fraction"),
     "_wg00_dust_curve": content("WG00 dust curve selector (dust_type=3 only)"),
@@ -234,8 +224,13 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_xray_alpha_ox_mode": content("which alpha_ox declaration the yang20 corona reads (#2661)"),
     "_uses_shock": content("whether shock nebular emission is attached"),
     "_shock_norm": content("shock normalization mode changes the emitted SED"),
+    "_shock_model": content("shock grid library changes the emitted SED"),
     "_shock_abundance": content("shock abundance set changes the emitted SED"),
     "_shock_component": content("shock component selector changes the emitted SED"),
+    "_uses_molecular": exclude(
+        "keyed in compile_signature's tail only when True, so a model without the molecular "
+        "component keeps its signature (#4243, the rule of #4118's dust-to-H ratio)"
+    ),
     # ── Instrument / spectroscopy-adjacent scalars ─────────────────────
     "_sigma_lib_kms": content("SSP library velocity dispersion affects LSF deconvolution"),
     "_lsf_resolution": content("spectral resolution affects LSF convolution"),
@@ -270,6 +265,10 @@ SIGNATURE_POLICY: KeyPolicy = {
         "names of the PDR lines already warned about at build (#3995); changes only which "
         "advisory warning fires, never a compiled output"
     ),
+    "fitter_": exclude(
+        "handle to the last fit engine, left by SEDModel.fit; a fitted model compiles the same "
+        "programs (#4277)"
+    ),
     "_draw_kernels": exclude(
         "owner-cached plot kernels (draw_maps.map_draws), keyed BY compile_signature(); "
         "keying the signature on them would be circular"
@@ -289,7 +288,6 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_index_window_lut_cache": exclude("memo cache computed from keyed structure"),
     "_line_window_lut_cache": exclude("memo cache computed from keyed structure"),
     "_property_catalog": exclude("memo cache computed from keyed structure"),
-    "_state": exclude("runtime state container rebuilt from keyed structure"),
     "_csp_integration": exclude(
         "deliberately NOT part of the signature. Every value produces an "
         "identical program (#1500); including it split the compile cache five "

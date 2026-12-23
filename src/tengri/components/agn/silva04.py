@@ -225,7 +225,7 @@ def silva04_sed_from_grid(
         Bolometric luminosity, ``log10(L_bol / L_sun)``. Default 10.0.
     agn_log_nh_silva : float, optional
         Hydrogen column density, ``log10(N_H / cm^-2)``. Valid over the
-        grid extent (Silva+04 bins typically 22–25). Default 23.0.
+        grid extent (Silva+04 bins 21.5–24.45). Default 23.0.
     agn_torus_frac : float, optional
         Fraction of L_bol reprocessed by the torus. Default 0.5.
 

@@ -136,30 +136,6 @@ def test_synthesizer_nlr_lookup_reproduces_grid_nodes():
         np.testing.assert_allclose(np.asarray(lum), log_line[idx], rtol=1e-10, atol=0.0)
 
 
-def test_cb19_precompute_lookup_reproduces_grid_nodes():
-    from tengri.components.nebular import cb19_precompute as cp
-
-    rng = np.random.default_rng(3)
-    axes = tuple(
-        jnp.asarray(_ascending_axis(3, lo, hi))
-        for lo, hi in [(-4.0, -1.0), (-2.0, 0.2), (0.1, 0.5)]
-    )
-    shape = tuple(a.shape[0] for a in axes)
-    preint = {
-        "line_wavelengths": np.array([5007.0, 6563.0]),
-        "log_line_ratios": jnp.asarray(rng.uniform(-3.0, 0.0, size=(*shape, 2))),
-        "log_hb_per_qh": -12.0,
-        "grid_axes": axes,
-        "_collapsed_axes": {},
-    }
-    lookup = cp.build_lookup(preint)
-    for idx in np.ndindex(*shape):
-        point = [float(a[i]) for a, i in zip(axes, idx, strict=True)]
-        _, lum = lookup["predict_lines"](0.0, *point)
-        expected = 10.0 ** np.asarray(preint["log_line_ratios"])[idx] * 10.0**-12.0 / an._LSUN_ERG
-        np.testing.assert_allclose(np.asarray(lum), expected, rtol=1e-10, atol=0.0)
-
-
 def _interior_point(axes: list[np.ndarray], seed: int) -> list[float]:
     rng = np.random.default_rng(seed)
     return [float(a[0] + (a[-1] - a[0]) * rng.uniform(0.2, 0.8)) for a in axes]

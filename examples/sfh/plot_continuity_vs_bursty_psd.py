@@ -29,10 +29,7 @@ model_cont = SEDModel.build(
 )
 model_field = SEDModel.build(
     ssp_data=ssp,
-    sfh=[
-        {"type": "tsnorm", "all_params": FREE},
-        {"type": "field", "psd_sigma": 0.6, "psd_tau_myr": 100},
-    ],
+    sfh={"type": "tsnorm", "all_params": FREE, "field": {"psd_sigma": 0.6, "psd_tau_myr": 100}},
     redshift=Fixed(0.0),
 )
 

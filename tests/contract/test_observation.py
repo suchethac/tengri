@@ -206,33 +206,33 @@ class TestSpectroscopy:
         for v in params.values():
             assert isinstance(v, Gaussian)
 
-    def test_nirspec_prism_factory(self):
-        """nirspec_prism() creates config with variable-R array."""
+    def test_nirspec_prism_instrument(self):
+        """instrument="jwst_nirspec_prism" fills a variable-R array."""
         wave = jnp.linspace(6000.0, 53000.0, 200)
-        sc = Spectroscopy.nirspec_prism(wave)
+        sc = Spectroscopy(wave_obs=wave, instrument="jwst_nirspec_prism")
         assert sc.has_lsf
         assert isinstance(sc.resolution, jnp.ndarray)
         chex.assert_shape(sc.resolution, (200,))
 
-    def test_nirspec_g140m_factory(self):
-        """nirspec_g140m() creates config with R~1000 via resolution function."""
+    def test_nirspec_g140m_instrument(self):
+        """instrument="jwst_nirspec_g140m" fills R~1000 via the resolution law."""
         wave = _make_wave_obs()
-        sc = Spectroscopy.nirspec_g140m(wave)
+        sc = Spectroscopy(wave_obs=wave, instrument="jwst_nirspec_g140m")
         assert sc.has_lsf
         # nirspec_g140m_resolution returns ~1000 for all wavelengths
         r = jnp.asarray(sc.resolution)
         assert jnp.allclose(r, 1000.0)
 
-    def test_constant_r_factory(self):
-        """constant_r(R=5000) stores scalar resolution."""
+    def test_constant_r_is_resolution(self):
+        """Spectroscopy(resolution=5000) stores scalar resolution."""
         wave = _make_wave_obs()
-        sc = Spectroscopy.constant_r(wave, R=5000)
+        sc = Spectroscopy(wave_obs=wave, resolution=5000)
         assert sc.resolution == 5000.0
 
-    def test_factory_with_calibration(self):
-        """Factories pass through calibration_order."""
+    def test_instrument_with_calibration(self):
+        """An instrument passes through calibration_order."""
         wave = _make_wave_obs()
-        sc = Spectroscopy.nirspec_prism(wave, calibration_order=2)
+        sc = Spectroscopy(wave_obs=wave, instrument="jwst_nirspec_prism", calibration_order=2)
         assert sc.calibration_order == 2
         assert len(sc.get_calibration_params()) == 2
 
@@ -254,14 +254,19 @@ class TestSpectroscopy:
     def test_overlapping_multicamera_grid_builds(self, tmp_path):
         """Multi-camera DESI spectrum with overlapping wavelength ranges builds."""
         pytest.importorskip("astropy")
-        from tengri.io import desi_spectroscopy, read_desi_cameras
+        from tengri.io import read_spectrum
         from tests._desi_fixture import write_desi_coadd
 
         path = tmp_path / "coadd-test.fits"
         built = write_desi_coadd(path)
-        cameras = read_desi_cameras(path)
+        rec = read_spectrum(path, "desi")
         # This should NOT raise ValueError about wave_obs monotonicity
-        spec = desi_spectroscopy(cameras)
+        spec = Spectroscopy(
+            wave_obs=rec.wave,
+            instrument="desi",
+            resolution_matrix=rec.meta["resolution_matrix"],
+            wave_obs_segment_sizes=rec.meta["wave_obs_segment_sizes"],
+        )
         assert spec.n_pixels == 3 * built["n_pix"]
         assert spec.has_resolution_matrix
 

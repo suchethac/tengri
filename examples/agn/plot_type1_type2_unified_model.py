@@ -5,11 +5,11 @@ Type 1 vs Type 2 AGN: Unified viewing-angle classification
 Unified AGN models explain the Type 1/Type 2 dichotomy as a **purely geometric
 effect** — the same accretion disc + dusty torus system appears as:
 
-- **Type 1 (face-on, cos θ_inc = 1)**: Direct view of the hot accretion disc
+- **Type 1 (face-on, inc_deg = 0)**: Direct view of the hot accretion disc
   producing a bright, blue continuum and broad emission lines (BLR) visible
   across the spectrum.
 
-- **Type 2 (edge-on, cos θ_inc = 0)**: Torus blocks the disc and BLR, leaving
+- **Type 2 (edge-on, inc_deg = 90)**: Torus blocks the disc and BLR, leaving
   only the isotropic narrow-line region (NLR) and dusty torus reprocessed IR
   emission visible.
 
@@ -80,8 +80,8 @@ agn_type1 = {
     **BASE_AGN,
     "nlr": {"type": "none", "all_params": tengri.Fixed(tengri.DEFAULT)},
     "blr": {"type": "analytic", "all_params": tengri.Fixed(tengri.DEFAULT)},
-    # Inclination: cos(theta) = 1 (face-on).
-    "cos_inc": 1.0,
+    # Inclination: 0 deg from the pole (face-on).
+    "inc_deg": 0.0,
 }
 model_type1 = tengri.SEDModel.build(ssp, agn=agn_type1, **COMMON)
 params_type1 = dict(model_type1.spec.sample(jax.random.PRNGKey(42)))
@@ -95,8 +95,8 @@ agn_type2 = {
     **BASE_AGN,
     "nlr": {"type": "analytic", "all_params": tengri.Fixed(tengri.DEFAULT)},
     "blr": {"type": "none", "all_params": tengri.Fixed(tengri.DEFAULT)},
-    # Inclination: cos(theta) = 0 (edge-on).
-    "cos_inc": 0.0,
+    # Inclination: 90 deg from the pole (edge-on).
+    "inc_deg": 90.0,
 }
 model_type2 = tengri.SEDModel.build(ssp, agn=agn_type2, **COMMON)
 params_type2 = dict(model_type2.spec.sample(jax.random.PRNGKey(42)))
@@ -122,7 +122,7 @@ ax1.set_xlim(100, 1e6)
 ax1.set_ylim(1e42, 1e46)
 ax1.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]", fontsize=11)
 ax1.set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]", fontsize=11)
-ax1.set_title("Type 1 (face-on, cos θ = 1.0)", fontsize=12, fontweight="bold")
+ax1.set_title("Type 1 (face-on, i = 0°)", fontsize=12, fontweight="bold")
 ax1.legend(fontsize=9, frameon=False, loc="lower left")
 ax1.grid(True, alpha=0.2, which="both")
 
@@ -137,7 +137,7 @@ ax2.fill_between(
 )
 ax2.set_xlim(100, 1e6)
 ax2.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]", fontsize=11)
-ax2.set_title("Type 2 (edge-on, cos θ = 0.0)", fontsize=12, fontweight="bold")
+ax2.set_title("Type 2 (edge-on, i = 90°)", fontsize=12, fontweight="bold")
 ax2.legend(fontsize=9, frameon=False, loc="lower left")
 ax2.grid(True, alpha=0.2, which="both")
 
@@ -150,9 +150,9 @@ for wl, _lbl in [(6563, r"[N II]"), (6583, r"H$\alpha$"), (5007, r"[O III]")]:
 # ============================================================================
 
 INCLINATIONS = (
-    ("Type 1 (face-on)", 0.95, "#1f77b4"),
-    ("Intermediate (45°)", 0.50, "#ff7f0e"),
-    ("Type 2 (edge-on)", 0.10, "#d62728"),
+    ("Type 1 (face-on)", 18.19, "#1f77b4"),
+    ("Intermediate (45°)", 60.0, "#ff7f0e"),
+    ("Type 2 (edge-on)", 84.26, "#d62728"),
 )
 SFH_TRANS = {"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT), "log_total_mass": -10.0}
 DUST_TRANS = {
@@ -166,7 +166,7 @@ DUST_TRANS = {
 # Create a second figure for the transition narrative
 fig2, ax_trans = plt.subplots(figsize=(7.5, 4.8))
 
-for label, cos_inc, color in INCLINATIONS:
+for label, inc_deg, color in INCLINATIONS:
     model_trans = tengri.SEDModel.build(
         ssp,
         sfh=SFH_TRANS,
@@ -175,7 +175,7 @@ for label, cos_inc, color in INCLINATIONS:
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "log_lbol": 12.5,
             "lum_ratio": 1.0,
-            "cos_inc": cos_inc,
+            "inc_deg": inc_deg,
             "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
             "torus": {"type": "skirtor", "all_params": tengri.Fixed(tengri.DEFAULT)},
             "nlr": {"type": "none", "all_params": tengri.Fixed(tengri.DEFAULT)},

@@ -27,7 +27,6 @@ from tengri.inference.likelihoods.protocol import (
     CensoredLikelihood,
     GaussianLikelihood,
     MultivariateGaussianLikelihood,
-    StudentTLikelihood,
 )
 
 __all__ = [
@@ -40,7 +39,6 @@ __all__ = [
     "GaussianLikelihood",
     "ModelELineMarginalizedLikelihood",
     "MultivariateGaussianLikelihood",
-    "StudentTLikelihood",
     "diag_gaussian_chi2",
     "diag_gaussian_log_prob",
 ]

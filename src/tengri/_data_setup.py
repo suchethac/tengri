@@ -692,6 +692,7 @@ _CATALOG_SSP_FILENAMES: dict[str, str] = {
     "smiles_bsti_unimodal3.50_afe": "smiles_bsti_unimodal3.50_afe.h5",
 }
 
+
 #: THE SSP registry: every grid :func:`download_ssp` can fetch, by short name. Each
 #: entry says where its file is hosted. The catalog literal above is on
 #: :data:`SSP_BASE_URL`. The two nebular-baked grids are on
@@ -699,8 +700,29 @@ _CATALOG_SSP_FILENAMES: dict[str, str] = {
 #: they carry a checksum, verified after every download. The ``hr`` grid (C3K HR,
 #: lambda/dlambda about 6000 over 3000-9000 A) is the quickstart grid; the file is
 #: named after the grid's logU/logZ gas point (-3.0, 0.0).
+def _catalog_digests() -> dict[str, tuple[str, int]]:
+    """``filename -> (sha256, nbytes)`` for the grids on :data:`SSP_BASE_URL`.
+
+    Read from the packaged ``tengri/data/ssp_sha256sums.txt``, which copies the host's
+    ``SHA256SUMS`` and its ``Content-Length`` per file.
+    """
+    # By path, not importlib.resources: tengri.data imports this module.
+    text = (Path(__file__).parent / "data" / "ssp_sha256sums.txt").read_text(encoding="utf-8")
+    digests = {}
+    for line in text.splitlines():
+        if line.strip() and not line.startswith("#"):
+            sha256, nbytes, filename = line.split()
+            digests[filename] = (sha256, int(nbytes))
+    return digests
+
+
+_CATALOG_DIGESTS = _catalog_digests()
+
 _KNOWN_SSPS: dict[str, _SSPEntry] = {
-    **{name: _SSPEntry(filename) for name, filename in _CATALOG_SSP_FILENAMES.items()},
+    **{
+        name: _SSPEntry(filename, SSP_BASE_URL, *_CATALOG_DIGESTS.get(filename, (None, None)))
+        for name, filename in _CATALOG_SSP_FILENAMES.items()
+    },
     "mist_c3k_hr_chabrier_wNE": _SSPEntry(
         filename="ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5",
         base_url=DSPS_SSP_BASE_URL,
@@ -890,6 +912,57 @@ def _sha256_file(path: Path, chunk_size: int = 1 << 20) -> str:
     return digest.hexdigest()
 
 
+def _verified_marker(path: Path) -> Path:
+    """The marker beside ``path`` that records a completed SHA-256 check."""
+    return path.with_name(path.name + ".sha256-verified")
+
+
+def _marker_text(path: Path, sha256: str) -> str:
+    """Marker contents: the digest with the file's size and modification time [ns]."""
+    st = path.stat()
+    return f"{sha256} {st.st_size} {st.st_mtime_ns}\n"
+
+
+def _write_verified_marker(path: Path, sha256: str) -> None:
+    """Record that ``path`` matched ``sha256``, so a later cache hit need not hash it again."""
+    try:
+        _verified_marker(path).write_text(_marker_text(path, sha256), encoding="utf-8")
+    except OSError:
+        # A read-only data directory keeps no marker: each cache hit then hashes the file,
+        # which is slower but checks the same thing.
+        return
+
+
+def _verify_cached(path: Path, *, sha256: str | None, nbytes: int | None) -> None:
+    """Check a cached file before it is used: its size on every hit, its SHA-256 once.
+
+    The hash is recomputed only when no marker records a successful check for this
+    digest at the file's current size and modification time.
+
+    Raises
+    ------
+    RuntimeError
+        If the size differs from ``nbytes`` or the SHA-256 differs from ``sha256``.
+    """
+    if nbytes is not None and path.stat().st_size != nbytes:
+        raise RuntimeError(
+            f"Cached file {path} has {path.stat().st_size} bytes, expected {nbytes}: it is "
+            f"truncated or a different file. Re-download with force=True."
+        )
+    if sha256 is None:
+        return
+    marker = _verified_marker(path)
+    if marker.is_file() and marker.read_text(encoding="utf-8") == _marker_text(path, sha256):
+        return
+    actual = _sha256_file(path)
+    if actual != sha256:
+        raise RuntimeError(
+            f"Cached file {path} has SHA-256 {actual}, expected {sha256}: it is not the "
+            f"published grid. Re-download with force=True."
+        )
+    _write_verified_marker(path, sha256)
+
+
 def _resolve_ssp_filename(name: str) -> str:
     """Map a short SSP identifier or a catalog filename to a catalog filename.
 
@@ -935,6 +1008,7 @@ def _fetch_file(
     force: bool,
     progress: bool = True,
     sha256: str | None = None,
+    nbytes: int | None = None,
 ) -> Path:
     """Download ``url`` to ``filepath`` through :func:`~tengri.utils.atomic_io.atomic_path`.
 
@@ -948,17 +1022,25 @@ def _fetch_file(
     Raises
     ------
     RuntimeError
-        If the HTTP download fails or the SHA-256 differs from ``sha256``.
+        If the HTTP download fails, the size differs from ``nbytes`` or the response's
+        ``Content-Length``, or the SHA-256 differs from ``sha256``.
     """
     from tengri._display import _display
 
     if filepath.exists() and filepath.stat().st_size > 0 and not force:
+        _verify_cached(filepath, sha256=sha256, nbytes=nbytes)
         _display(f"{exists_label} already exists at {_display_path(filepath)}; skipping download.")
         return filepath
 
     try:
         with atomic_path(filepath) as tmp:
             _download_file(url, Path(tmp), progress=progress)
+            received = Path(tmp).stat().st_size
+            if nbytes is not None and received != nbytes:
+                raise RuntimeError(
+                    f"Size mismatch for {url}: expected {nbytes} bytes, received {received}. "
+                    f"The download was discarded; retry, or check the host's SHA256SUMS."
+                )
             if sha256 is not None:
                 # A wrong or truncated grid would load and predict without error, so the
                 # hash gates the rename: a mismatch leaves nothing behind.
@@ -971,6 +1053,8 @@ def _fetch_file(
     except (urllib.error.HTTPError, urllib.error.URLError) as e:
         raise RuntimeError(f"Failed to download {url}: {e}") from e
 
+    if sha256 is not None:
+        _write_verified_marker(filepath, sha256)
     _display(f"Downloaded {done_label} to {_display_path(filepath)}")
     return filepath
 
@@ -1039,6 +1123,7 @@ def download_ssp(
         force=force,
         progress=progress,
         sha256=entry.sha256 if entry is not None else None,
+        nbytes=entry.nbytes if entry is not None else None,
     )
 
 
@@ -1170,9 +1255,12 @@ def _download_file(url: str, dest: Path, chunk_size: int = 8192, progress: bool 
         head_request = urllib.request.Request(url, method="HEAD")
         # B310: scheme restricted to http/https by require_remote_url above.
         with urllib.request.urlopen(head_request, timeout=10) as response:  # nosec B310
-            total_size = int(response.headers.get("Content-Length", 0))
-    except Exception:
-        total_size = 0
+            length = response.headers.get("Content-Length")
+            total_size = int(length) if length is not None else None
+    except (OSError, ValueError, TypeError):
+        # A failed HEAD (OSError, URLError and HTTPError included) or a malformed length: the
+        # size is unknown, not zero, and the short-read check uses the GET's length if any.
+        total_size = None
 
     # Download with progress
     downloaded = 0
@@ -1183,7 +1271,10 @@ def _download_file(url: str, dest: Path, chunk_size: int = 8192, progress: bool 
                 url, response.status, f"HTTP {response.status}", response.headers, None
             )
 
-        if use_progress and total_size > 0:
+        length = response.headers.get("Content-Length")
+        if length is not None:
+            total_size = int(length)
+        if use_progress and total_size:
             pbar = tqdm.tqdm(total=total_size, unit="B", unit_scale=True)
             while True:
                 chunk = response.read(chunk_size)
@@ -1205,3 +1296,9 @@ def _download_file(url: str, dest: Path, chunk_size: int = 8192, progress: bool 
                     from tengri._display import _display
 
                     _display(f"Downloaded {downloaded / (1024 * 1024):.1f} MB...")
+
+    if total_size is not None and downloaded != total_size:
+        raise RuntimeError(
+            f"Short read from {url}: the server announced {total_size} bytes and sent "
+            f"{downloaded}. Retry the download."
+        )

@@ -50,16 +50,17 @@ Table {ref}`1 <tab-params>` lists all configurable parameters in tengri, groupe
 | `agn_p_skirtor` | $p$ | Fixed(1) | $[0, 1.5]$ | --- | SKIRTOR radial density gradient |
 | `agn_q_skirtor` | $q$ | Fixed(1) | $[0, 1.5]$ | --- | SKIRTOR polar density gradient |
 | `agn_oa_skirtor` | $\theta_{\rm oa}$ | Fixed(40) | $[20, 60]$ | deg | SKIRTOR half-opening angle |
-| `agn_cos_inc` | $\cos i$ | Fixed(0.5) | $[0, 1]$ | --- | Cosine of inclination (the disc scales as $2\cos i$) |
+| `agn_inc_deg` | $i$ [deg] | Fixed(30.0) | $[0, 90]$ | --- | Viewing angle from the polar axis, 0 = face-on, 90 = edge-on (isotropic prior; the disc scales as $2\cos i$) |
 | *Nebular Emission (CloudyGrid / Cue)* |  |  |  |  |  |
 | `neb_logZ_gas` | $\log Z_{\rm gas}$ | Uniform | $[-2, 0.5]$ | --- | Gas metallicity |
 | `neb_logU` | $\log U$ | Uniform | $[-4, -1]$ | --- | Ionization parameter |
 | `neb_dig_frac` | $f_{\rm DIG}$ | Uniform | $[0, 0.6]$ | --- | DIG mixing fraction |
 | *Shock Emission (MAPPINGS V / 3MdBs)* |  |  |  |  |  |
 | `shock_frac` | $f_{\rm shock}$ | Fixed(0) | $[0, 1)$ | --- | Shock share of the total H$\beta$ |
-| `shock_velocity` | $v_s$ | Fixed(300) | $[100, 1000]$ | km s$^{-1}$ | Shock velocity |
-| `shock_log_density` | $\log n$ | Fixed(0) | $[-2, 3]$ | cm$^{-3}$ | Log pre-shock density (snapped) |
-| `shock_b_over_sqrt_n` | $B$ | Fixed(1) | --- | $\mu$G | Magnetic field strength (snapped) |
+| `shock_velocity` | $v_s$ | Fixed(300) | $[50, 1000]$ | km s$^{-1}$ | Shock velocity ($[100, 1000]$ for `mappings`) |
+| `shock_log_density` | $\log n$ | Fixed(0) | $[-2, 3]$ | dex | Log pre-shock density $\log_{10}(n/\mathrm{cm}^{-3})$ |
+| `shock_b_over_sqrt_n` | $B$ | Fixed(1) | --- | $\mu$G | Magnetic field strength |
+| `shock_logZ_gas` | $\log Z_{\rm gas}$ | Fixed(0) | $[-1.30, 0.30]$ | dex | Gas metallicity $\log_{10}(Z/Z_\odot)$, `flury2025` only |
 | `shock_abundance` | --- | Fixed(`solar`) | --- | --- | Abundance set (categorical) |
 | `shock_component` | --- | Fixed(`combined`) | --- | --- | Emission component (categorical) |
 | *Dust Emission* |  |  |  |  |  |

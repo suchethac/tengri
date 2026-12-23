@@ -12,6 +12,11 @@ Build the grid with::
 
     python scripts/download_mappings_templates.py
 
+``shock={'type': 'flury2025'}`` selects the Flury et al. (2025, MNRAS, 543, 3367)
+MAPPINGS V grid from ``data/flury2025_shock_grids.h5`` instead, a complete 4-D grid
+over ``(log10 Z/Zsun, v_shock, log10 B, log_density)``; build it with
+``scripts/build_flury2025_shock_grids.py``.
+
 The Allen+2008 Table 5 hardcoded arrays (solar, n=1 cm⁻³, 8 velocity points,
 10 lines) are used only on request, with ``shock={'abundance': 'allen2008'}``.
 
@@ -22,6 +27,8 @@ Interpolation strategy
   cubic (PCHIP) over the populated cells of the MAPPINGS V grid (#2861). The
   population mask (#2575) restricts each read to populated nodes; the masked
   axes hold at their populated hull.
+- Flury+2025 : the same node-exact PCHIP over all four axes, with no population
+  mask (the grid is complete); B enters as log10 B
 - abundance, component, version : Python string → integer index (static)
 
 References
@@ -44,10 +51,14 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.components.nebular._line_ingest import rounded_labels_to_vacuum
+from tengri.components.nebular._line_ingest import (
+    flury_infrared_to_vacuum,
+    rounded_labels_to_vacuum,
+)
 from tengri.components.nebular._params import (
     DEFAULT_SHOCK_B_OVER_SQRT_N,
     DEFAULT_SHOCK_LOG_DENSITY,
+    DEFAULT_SHOCK_LOGZ_GAS,
 )
 from tengri.components.nebular._shared import (
     render_nebular_lines as _render_lines,
@@ -167,12 +178,16 @@ def _validate_shock_params(
     shock_abundance: str,
     shock_component: str,
     g: dict,
+    shock_logZ_gas: float | None = None,
 ) -> None:
     """Raise ``ValueError`` for any shock parameter that is out of range.
 
     Discrete parameters (density, B-field, abundance, component) are always
     validated because they must be concrete values (they are never JAX-traced
     in normal use: they are Fixed in Parameters).
+
+    ``shock_logZ_gas`` is checked against ``g["logZ_axis"]`` when it is not ``None``
+    (the Flury grid only).
 
     Velocity is validated only when it is a concrete Python number; when called
     inside ``jax.jit`` with a traced velocity, the check is skipped so that JIT
@@ -217,6 +232,19 @@ def _validate_shock_params(
                 "Use a value within this range."
             )
 
+    if shock_logZ_gas is not None:
+        z_arr = np.asarray(g["logZ_axis"])
+        try:
+            z = float(shock_logZ_gas)
+        except (TypeError, AttributeError):
+            pass
+        else:
+            if not (z_arr[0] <= z <= z_arr[-1]):
+                raise ValueError(
+                    f"shock_logZ_gas={z:.3f} is outside the grid "
+                    f"[{z_arr[0]:.3f}, {z_arr[-1]:.3f}] log10(Z/Zsun)."
+                )
+
     v_arr = np.asarray(g["velocities_kms"])
     try:
         v = float(shock_velocity)
@@ -233,6 +261,27 @@ def _validate_shock_params(
 # ── HDF5 grid cache ───────────────────────────────────────────────
 
 
+def _shock_grid(shock_model: str, shock_abundance: str = "solar") -> dict | None:
+    """The grid dict of the selected shock library.
+
+    ``None`` only for ``shock_model="mappings"`` with the Allen+2008 table, which has no
+    grid. Both models return the same keys: ``velocities_kms``, ``b_axis`` [uG],
+    ``log_density_cm3``, ``line_names``, ``line_wavelengths_aa``, the three ratio
+    cubes and ``hbeta_log_lum_erg_s``.
+
+    Raises
+    ------
+    ValueError
+        If *shock_model* is not ``"mappings"`` or ``"flury2025"``.
+    """
+    if shock_model == "flury2025":
+        return _load_flury2025_shock_grid()
+    if shock_model == "mappings":
+        grids = _grids_for(shock_abundance)
+        return None if grids is None else grids["mappings5"]
+    raise ValueError(f"Unknown shock_model={shock_model!r}; choose 'mappings' or 'flury2025'.")
+
+
 def _grids_for(shock_abundance: str) -> dict | None:
     """The MAPPINGS grids, or ``None`` when *shock_abundance* names the Allen table."""
     if shock_abundance == ALLEN_TABLE_ABUNDANCE:
@@ -241,6 +290,60 @@ def _grids_for(shock_abundance: str) -> dict | None:
     if grids is None or "mappings5" not in grids:
         raise FileNotFoundError(_NOT_FOUND_MSG)
     return grids
+
+
+@functools.cache
+def _load_flury2025_shock_grid() -> dict:
+    """Load the Flury et al. (2025) shock grid from ``data/flury2025_shock_grids.h5``.
+
+    Returns the keys of the MAPPINGS V grid dict that apply, plus ``logZ_axis``
+    [log10(Z/Zsun)]. ``b_axis`` is the absolute field in uG, as for MAPPINGS V.
+    The Halpha and Hbeta columns are renamed ``HA_6563A`` and ``Hb_4861A``, the
+    names the kernel anchors on.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the HDF5 file is absent; build it with
+        ``scripts/build_flury2025_shock_grids.py``.
+    """
+    with jax.ensure_compile_time_eval():
+        from tengri._data_setup import find_data
+
+        path = find_data("flury2025_shock_grids.h5") or Path("flury2025_shock_grids.h5")
+        if not path.exists():
+            raise FileNotFoundError(
+                "Flury 2025 shock grid (flury2025_shock_grids.h5) not found; build it with "
+                "scripts/build_flury2025_shock_grids.py (Zenodo refuses scripted downloads)."
+            )
+        import h5py
+
+        rename = {"H1r_6563A": "HA_6563A", "H1r_4861A": "Hb_4861A"}
+        with h5py.File(path, "r") as f:
+            raw_names = [
+                x.decode() if isinstance(x, bytes) else str(x) for x in f["line_names"][:]
+            ]
+            names = [rename.get(n, n) for n in raw_names]
+            waves = rounded_labels_to_vacuum(
+                f["line_wavelengths_aa"][:], half_width_aa=0.5, blends=False
+            )
+            # Replace infrared line wavelengths with their exact vacuum values from
+            # the generated table (unresolved labels keep their stored value).
+            waves = np.asarray(flury_infrared_to_vacuum(raw_names, waves), dtype=np.float32)
+            return {
+                "velocities_kms": jnp.asarray(f["velocities_kms"][:]),
+                "b_axis": jnp.asarray(10.0 ** f["log_b_uG"][:]),
+                "log_density_cm3": jnp.asarray(f["log_density_cm3"][:]),
+                "logZ_axis": jnp.asarray(np.log10(f["z_zsun_axis"][:])),
+                "line_names": names,
+                "line_wavelengths_aa": jnp.asarray(waves, dtype=jnp.float32),
+                "shock_ratios": jnp.asarray(f["shock_ratios"][:]),
+                "precursor_ratios": jnp.asarray(f["precursor_ratios"][:]),
+                "combined_ratios": jnp.asarray(f["combined_ratios"][:]),
+                # log10 Hbeta flux in the model's own units (not erg/s). It fills the
+                # ShockTemplateGrid field of this name; the kernel never reads it.
+                "hbeta_log_lum_erg_s": jnp.asarray(f["combined_hbeta_log_flux"][:]),
+            }
 
 
 _NOT_FOUND_MSG = (
@@ -384,9 +487,11 @@ class ShockTemplateGrid(NamedTuple):
     shock_ratios, precursor_ratios, combined_ratios : ndarray
         Line ratios relative to Hbeta, shape
         ``(n_abund, n_n, n_v, n_b, n_lines)`` [dimensionless]. Sparse grid
-        cells are NaN in the file and stored as 0.0 here.
+        cells are NaN in the file and stored as 0.0 here. For the Flury grid the
+        first axis is metallicity and the grid is complete.
     hbeta_log_lum_erg_s : ndarray
-        Hbeta luminosity normalization [log10(erg/s)].
+        Hbeta normalization. MAPPINGS V: log10 luminosity [log10(erg/s)]. Flury:
+        log10 Hbeta flux in the model's own units. The kernel never reads it.
 
     Notes
     -----
@@ -400,14 +505,18 @@ class ShockTemplateGrid(NamedTuple):
     hbeta_log_lum_erg_s: jnp.ndarray
 
 
-def load_shock_template_grid(shock_abundance: str = "solar") -> ShockTemplateGrid | None:
-    """Load the MAPPINGS V ratio cubes in threadable form.
+def load_shock_template_grid(
+    shock_abundance: str = "solar", *, shock_model: str = "mappings"
+) -> ShockTemplateGrid | None:
+    """Load the shock ratio cubes in threadable form.
 
     Parameters
     ----------
     shock_abundance : str
         Abundance set; ``"allen2008"`` selects the hardcoded Allen+2008
-        table, which has no cubes to thread.
+        table, which has no cubes to thread. Ignored for ``"flury2025"``.
+    shock_model : str
+        ``"mappings"`` (MAPPINGS V, 3MdBs) or ``"flury2025"``.
 
     Returns
     -------
@@ -417,17 +526,18 @@ def load_shock_template_grid(shock_abundance: str = "solar") -> ShockTemplateGri
     Raises
     ------
     FileNotFoundError
-        If the MAPPINGS grid is absent (#3626).
+        If the shock grid is absent (#3626).
+    ValueError
+        If *shock_model* is unknown.
 
     Notes
     -----
     **JIT-compatible**: no, call at build time. The returned value is what
     threads.
     """
-    grids = _grids_for(shock_abundance)
-    if grids is None:
+    g = _shock_grid(shock_model, shock_abundance)
+    if g is None:
         return None
-    g = grids["mappings5"]
     return ShockTemplateGrid(
         shock_ratios=g["shock_ratios"],
         precursor_ratios=g["precursor_ratios"],
@@ -437,7 +547,7 @@ def load_shock_template_grid(shock_abundance: str = "solar") -> ShockTemplateGri
 
 
 def population_envelope(
-    shock_abundance: str, shock_component: str = "combined"
+    shock_abundance: str, shock_component: str = "combined", *, shock_model: str = "mappings"
 ) -> tuple[float, float, float, float] | None:
     """Populated (density, B-field) envelope for one (abundance, component) grid.
 
@@ -467,6 +577,9 @@ def population_envelope(
     shock_component : str
         ``"shock"``, ``"precursor"``, or ``"combined"``. Default
         ``"combined"``.
+    shock_model : str
+        ``"mappings"`` or ``"flury2025"``. The Flury grid is complete, so it
+        returns its full (density, B) hull and ignores the other two arguments.
 
     Returns
     -------
@@ -483,10 +596,12 @@ def population_envelope(
     guard needs a concrete Python ``shock_abundance`` string, never legal
     inside a JAX trace).
     """
-    grids = _grids_for(shock_abundance)
-    if grids is None:
+    g = _shock_grid(shock_model, shock_abundance)
+    if g is None:
         return None
-    g = grids["mappings5"]
+    if shock_model == "flury2025":
+        dens, b = np.asarray(g["log_density_cm3"]), np.asarray(g["b_axis"])
+        return float(dens[0]), float(dens[-1]), float(b[0]), float(b[-1])
     i_abund = _resolve_abundance(shock_abundance, g["abundance_names"])
     mask_field = _COMPONENT_MASK_FIELD.get(shock_component, "combined_pop_mask")
     mask = np.asarray(g[mask_field])[i_abund]  # (N_n, N_B)
@@ -515,6 +630,9 @@ def shock_line_ratios(
     shock_abundance: str = "solar",
     shock_component: str = "combined",
     templates: ShockTemplateGrid | None = None,
+    *,
+    shock_model: str = "mappings",
+    shock_logZ_gas: float = DEFAULT_SHOCK_LOGZ_GAS,
 ) -> dict[str, float]:
     """Return emission line luminosity ratios relative to Hβ.
 
@@ -568,6 +686,14 @@ def shock_line_ratios(
         costs 3.73 MB per compile. Supplied automatically by
         :class:`~tengri.components.nebular.shock_model.ShockNebular` on the
         model path; callers using this function directly rarely need it.
+    shock_model : str
+        ``"mappings"`` (MAPPINGS V, 3MdBs; default) or ``"flury2025"``
+        (Flury et al. 2025: 50-1000 km/s, 1e-4-10 uG, 0-5 log10(cm^-3);
+        ``shock_abundance`` ignored).
+        Raises ``ValueError`` for unknown names.
+    shock_logZ_gas : float
+        Gas metallicity log10(Z/Zsun) in ``[log10(0.05), log10(2)]``. Read by
+        ``"flury2025"`` only; ``"mappings"`` ignores it.
 
     Returns
     -------
@@ -616,12 +742,41 @@ def shock_line_ratios(
     >>> ratios = shock_line_ratios(400.0, shock_abundance="lmc", shock_log_density=1.0)
 
     """
-    grids = _grids_for(shock_abundance)
+    g = _shock_grid(shock_model, shock_abundance)
 
     # ── HDF5 grid path ─────────────────────────────────────────────
-    if grids is not None:
-        g = grids["mappings5"]
+    if g is not None and shock_model == "flury2025":
+        _validate_shock_params(
+            shock_velocity,
+            shock_log_density,
+            shock_b_over_sqrt_n,
+            shock_abundance,
+            shock_component,
+            g,
+            shock_logZ_gas,
+        )
+        ratio_array = (
+            getattr(templates, f"{shock_component}_ratios")
+            if templates is not None
+            else g[f"{shock_component}_ratios"]
+        )
+        # (n_z, n_n, n_v, n_B, n_lines) -> (n_z, n_v, n_B, n_n, n_lines); the clip comes
+        # before the log10 so a query outside the hull holds at the edge node.
+        b_q = jnp.clip(shock_b_over_sqrt_n, g["b_axis"][0], g["b_axis"][-1])
+        ratios_vec = _library_lookup(
+            jnp.transpose(ratio_array, (0, 2, 3, 1, 4)),
+            (g["logZ_axis"], g["velocities_kms"], jnp.log10(g["b_axis"]), g["log_density_cm3"]),
+            (
+                jnp.clip(shock_logZ_gas, g["logZ_axis"][0], g["logZ_axis"][-1]),
+                jnp.clip(shock_velocity, g["velocities_kms"][0], g["velocities_kms"][-1]),
+                jnp.log10(b_q),
+                jnp.clip(shock_log_density, g["log_density_cm3"][0], g["log_density_cm3"][-1]),
+            ),
+            extrapolate=(False, False, False, False),
+        )
+        return {name: ratios_vec[j] for j, name in enumerate(g["line_names"])}
 
+    if g is not None:
         # Validate before any indexing: raises ValueError for out-of-range inputs
         _validate_shock_params(
             shock_velocity,
@@ -723,6 +878,9 @@ def _shock_line_arrays(
     shock_abundance: str = "solar",
     shock_component: str = "combined",
     templates: ShockTemplateGrid | None = None,
+    *,
+    shock_model: str = "mappings",
+    shock_logZ_gas: float = DEFAULT_SHOCK_LOGZ_GAS,
 ) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Compute shock line wavelengths and absolute luminosities.
 
@@ -741,12 +899,14 @@ def _shock_line_arrays(
         shock_abundance=shock_abundance,
         shock_component=shock_component,
         templates=templates,
+        shock_model=shock_model,
+        shock_logZ_gas=shock_logZ_gas,
     )
 
-    grids = _grids_for(shock_abundance)
-    if grids is not None:
-        line_waves = grids["mappings5"]["line_wavelengths_aa"]
-        line_names = grids["mappings5"]["line_names"]
+    g = _shock_grid(shock_model, shock_abundance)
+    if g is not None:
+        line_waves = g["line_wavelengths_aa"]
+        line_names = g["line_names"]
     else:
         line_waves = device_table(_FALLBACK_LINE_WAVES)
         line_names = _FALLBACK_LINE_NAMES
@@ -776,6 +936,9 @@ def compute_shock_sed(
     shock_component: str = "combined",
     line_sigma_kms: float | Callable = 0.0,
     templates: ShockTemplateGrid | None = None,
+    *,
+    shock_model: str = "mappings",
+    shock_logZ_gas: float = DEFAULT_SHOCK_LOGZ_GAS,
 ) -> jnp.ndarray:
     """Compute shock emission line SED.
 
@@ -806,6 +969,10 @@ def compute_shock_sed(
         Pre-loaded ratio cubes threaded as a JIT argument instead of baked into
         the graph as 3.73 MB of constants (#1694). Forwarded to
         :func:`shock_line_ratios`; ``None`` reads the module-level cache.
+    shock_model : str
+        ``"mappings"`` or ``"flury2025"``; see :func:`shock_line_ratios`.
+    shock_logZ_gas : float
+        Gas metallicity log10(Z/Zsun); read by ``"flury2025"`` only.
 
     Returns
     -------
@@ -829,6 +996,8 @@ def compute_shock_sed(
         shock_abundance=shock_abundance,
         shock_component=shock_component,
         templates=templates,
+        shock_model=shock_model,
+        shock_logZ_gas=shock_logZ_gas,
     )
 
     return _render_lines(line_waves, line_lums, wavelength, line_sigma_kms)

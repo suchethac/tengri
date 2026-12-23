@@ -79,7 +79,6 @@ def test_switched_sites_no_longer_use_kernel():
     switched = (
         "components/dust/wg00.py",
         "components/nebular/agn_nebular.py",
-        "components/nebular/cb19_precompute.py",
         "components/agn/skirtor.py",
         "components/agn/torus.py",
         "components/agn/disc.py",

@@ -162,11 +162,8 @@ TIERS: frozenset[str] = frozenset({"primary", "experimental", "broken"})
 #: so aligning them is posterior-preserving.
 #:
 #: ``Galaxy.fit`` deliberately keeps ``"map"`` -- see the note in its docstring.
-#: 2026-09-11: ``"mcmc_nuts_fast"`` -- the owner's call ("default should be nuts"),
-#: backed by bench/reports/2026-09-11_profile_mass_20s.md: four NUTS chains on the
-#: mass-profiled posterior with a dense metric reach min ESS >= 100 in 9.5-17.2 s
-#: on eleven of twelve photometry seeds. ``Galaxy.fit`` still keeps ``"map"``.
-DEFAULT_METHOD: str = "mcmc_nuts_fast"
+#: 2026-11-16 owner ruling: one NUTS name; default photometry budget is in defaults.toml.
+DEFAULT_METHOD: str = "mcmc_nuts"
 
 _BACKENDS: dict[str, BackendEntry] = {}
 
@@ -389,16 +386,8 @@ def refuse_if_broken(method: str, *, allow_unvalidated: bool = False) -> None:
     forget. This is the name-keyed form so the lookup is not the caller's job.
 
     Unknown names return silently: name validation belongs to
-    ``resolve_method``, and a hierarchical method can legitimately have no
-    registry entry, ``evi_nifty`` is dispatched by
-    :func:`~tengri.inference.hierarchical.PopulationFitter` but registered
-    nowhere. Raising here would turn a missing registration into a broken
-    user call.
-
-    (This paragraph long cited ``vi_nonlinear`` as the unregistered example.
-    It is registered (a ``tier="primary"`` alias of ``vi``) so the
-    justification named a case that never reaches this branch; ``evi_nifty``
-    is the one that does.)
+    ``resolve_method``. Raising here would turn a missing registration into a
+    broken user call.
 
     Parameters
     ----------

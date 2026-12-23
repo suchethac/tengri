@@ -61,9 +61,8 @@ These two sites are doing an apply-then-undo dance with `compute_flux_density`. 
 | Module | Purpose | Status |
 |---|---|---|
 | `components/stellar/sps/precompute.py:292, 312, 467, 470, 492, 505` | Stellar photometry precompute (n_z, n_met, n_age, n_filter). | Has flux-scale duplicates. |
-| `components/agn/blr_precompute.py:127, 135` | BLR line precompute. | Redshift handling consistent with main path. |
 | `components/agn/kd_precompute.py:168, 256, 359, 416` | AGN spectral templates precompute. | Uses obs→rest direction (`fw_np / (1+z)`). |
-| `components/nebular/{cb19,mappings_photo,mappings_shock,feltre}_precompute.py` | Nebular line precompute. | All use `× (1+z)` consistently. |
+| `components/nebular/{mappings_photo,mappings_shock,feltre}_precompute.py` | Nebular line precompute. | All use `× (1+z)` consistently. |
 
 ### Diagnostics + plotting (informational, not in forward path)
 

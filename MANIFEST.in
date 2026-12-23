@@ -21,6 +21,9 @@ include MANIFEST.in
 recursive-include src/tengri *.py *.toml *.json *.bib
 
 # What gets pruned (everything below):
+# The 7DT curves are excluded from the release build (#2140); keep them out
+# of the sdist too (recursive-include above would otherwise pull __init__.py).
+prune src/tengri/data/filters_7dt
 prune data
 prune analysis
 prune bench

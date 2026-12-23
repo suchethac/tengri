@@ -21,7 +21,7 @@ import numpy as np
 from tengri.config.exceptions import NonFiniteGradientError
 
 
-def derivatives(fn: Callable, x, *args):
+def derivatives(fn: Callable, x, *args, tangent_batch: int | None = None):
     """Value, gradient and symmetrized Hessian of ``fn(x, *args)`` at ``x``.
 
     Parameters
@@ -32,6 +32,10 @@ def derivatives(fn: Callable, x, *args):
         Point at which to evaluate.
     *args : pytree
         Passed through to ``fn``; not differentiated.
+    tangent_batch : int | None, optional
+        Number of Hessian columns evaluated at once; ``None`` (default) is the full
+        vmap of ``jax.jacfwd``. A smaller number lowers the peak memory of the compiled
+        program and leaves the values unchanged.
 
     Returns
     -------
@@ -48,11 +52,28 @@ def derivatives(fn: Callable, x, *args):
     applies :func:`require_finite_derivatives`.
     """
 
-    def grad_with_aux(v):
-        value, grad = jax.value_and_grad(fn)(v, *args)
-        return grad, (value, grad)
+    if tangent_batch is None:
 
-    hess, (value, grad) = jax.jacfwd(grad_with_aux, has_aux=True)(jnp.asarray(x))
+        def grad_with_aux(v):
+            value, grad = jax.value_and_grad(fn)(v, *args)
+            return grad, (value, grad)
+
+        hess, (value, grad) = jax.jacfwd(grad_with_aux, has_aux=True)(jnp.asarray(x))
+        return value, grad, 0.5 * (hess + hess.T)
+
+    x_arr = jnp.asarray(x)
+    value, grad = jax.value_and_grad(fn)(x_arr, *args)
+
+    def grad_f(v):
+        return jax.grad(fn)(v, *args)
+
+    eye = jnp.eye(x_arr.shape[0], dtype=x_arr.dtype)
+    cols = jax.lax.map(
+        lambda t: jax.jvp(grad_f, (x_arr,), (t,))[1],
+        eye,
+        batch_size=tangent_batch,
+    )
+    hess = cols.T
     return value, grad, 0.5 * (hess + hess.T)
 
 

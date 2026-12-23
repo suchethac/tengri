@@ -205,9 +205,10 @@ def _build_optax_optimizer(optimizer, learning_rate):
 def _build_jaxopt_solver(optimizer, loss_fn, *, maxiter, tol):
     """Build a jaxopt solver from a string name.
 
-    Used by ``_fit_batch_vmap_map`` for batched ``jax.vmap(solver.run)``
-    optimization.  For single-galaxy optimization, use ``_run_map_scipy``
-    which avoids all JAX compilation for the optimizer.
+    A ``jax.vmap``-able jaxopt solver for batched optimization (its batch caller, the
+    removed ``Fitter.fit_batch``, is gone; kept with its tests in
+    ``tests/inference/test_map_jaxopt_optimizers.py``). For single-galaxy optimization,
+    use ``_run_map_scipy``, which avoids all JAX compilation for the optimizer.
 
     Parameters
     ----------

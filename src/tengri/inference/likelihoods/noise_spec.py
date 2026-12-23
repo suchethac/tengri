@@ -156,7 +156,9 @@ def _split(member, fields, data_type, data_keys):
         return _fold_marginal(member, fields, data_type)
     if isinstance(member, StudentTLikelihood):
         ok = member.channel in ("phot_fnu", "spec_fnu") and _routes_data(member)
-        fields.update(student_t=True, dof=member.dof, f_cal_param=member.f_cal_param)
+        fields.update(
+            student_t=True, dof=member.dof, f_cal_param=member.f_cal_param, **_floor_fields(member)
+        )
         return ok and member.f_cal == 0.0
     if isinstance(member, CensoredLikelihood):
         return _fold_censored(member, fields)
@@ -197,8 +199,20 @@ def _fold_censored(member, fields):
         return member.f_cal == 0.0 and member.dof is None
     if member.channel != "phot_fnu" or not _routes_data(member):
         return False
-    fields.update(dof=member.dof, f_cal_param=member.f_cal_param)
+    fields.update(dof=member.dof, f_cal_param=member.f_cal_param, **_floor_fields(member))
     return member.mask_key == "data_mask" and member.model_sigma_frac_key is None
+
+
+def _floor_fields(member) -> dict:
+    """The per-band floor and its scale a phot adapter carries; the array only when set.
+
+    A joint cohort folds two members into one spec, so a member without an array must not
+    overwrite the photometry member's array.
+    """
+    fields = {"floor_scale": member.floor_scale}
+    if member.f_cal_array is not None:
+        fields["f_cal_array"] = member.f_cal_array
+    return fields
 
 
 def _fold_marginal(member, fields, data_type):

@@ -389,12 +389,30 @@ def test_sed_model_policy_complete():
     model_b.predict_spectral_indices(params_b, (STANDARD_INDICES["Dn4000"],), approx=True)
     models.append(model_b)
 
+    # A fitted model: SEDModel.fit leaves its engine on ``fitter_`` (#4277).
+    model_fit = build_photometry_star_forming()
+    flux = model_fit.predict_photometry(predict_for_build(model_fit))
+    model_fit.fit(flux, 0.1 * flux, method="map", n_steps=2, n_restarts=1)
+    models.append(model_fit)
+
     # H: Cue nebular + AGN + radio + shock, for the attributes A-G never touch.
     model_h = build_kitchen_sink_for_completeness()
     exercise_kitchen_sink(model_h)
     models.append(model_h)
 
     assert_policy_complete(models, SIGNATURE_POLICY)
+
+
+def test_the_fit_handle_does_not_enter_the_signature(mock_ssp_data, photometry, spec_dpl):
+    """``SEDModel.fit`` leaves the last engine on ``fitter_``; a fitted model
+    still compiles the same programs, so its signature must not move."""
+    model = SEDModel(spec_dpl, mock_ssp_data, observation=photometry)
+    before = model.compile_signature()
+
+    model.fitter_ = Fitter(model, jnp.ones(3), jnp.ones(3), data_type="photometry")
+    model._invalidate_signature()
+
+    assert model.compile_signature() == before
 
 
 def test_signature_is_memoized_and_invalidated():
@@ -580,28 +598,29 @@ def _bare_stellar_ssp():
 
 
 def test_igm_patchy_numeric_probe():
-    """igm_patchy False vs True at z=2.5 (where IGM absorption is material).
+    """igm_patchy False vs True at z=7 with half the IGM neutral (igm_x_HI=0.5).
 
-    Measured: max relative difference in predict_photometry is 1.77e-5
-    (small -- IGM patchiness is a modest broadband effect -- but real and
-    reproducible; np.allclose's default atol=1e-8 would mask it against
-    these ~1e-27 erg/s/cm^2/Hz fluxes, so the comparison below uses atol=0
-    and compares the RELATIVE difference directly).
+    Patchy reionization only differs from the mean IGM where the neutral IGM
+    imprints its damping wing; at z=2.5 or x_HI=0 the two are the same
+    transmission and give the same photometry (the 1.77e-5 once measured at
+    z=2.5 was a WavePrecomp fold artifact, #3704). jwst_f115w sits on the z=7
+    wing, so the probe compares the RELATIVE difference there with atol=0
+    (the fluxes are ~1e-27 erg/s/cm^2/Hz, where np.allclose's atol would mask it).
     """
     ssp = _bare_stellar_ssp()
-    obs = Observation(
-        photometry=Photometry.from_names(["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"])
-    )
+    obs = Observation(photometry=Photometry.from_names(["jwst_f115w", "jwst_f150w", "jwst_f200w"]))
 
     def build(patchy):
         from tengri import WavePrecomp as _WavePrecomp
 
+        extra = {"igm_x_HI": 0.5} if patchy else {}
         spec = Parameters(
-            redshift=2.5,
+            redshift=7.0,
             sfh_dpl_alpha=Uniform(0.5, 4.0),
             sfh_dpl_beta=Uniform(0.3, 3.0),
             apply_igm=True,
             igm_patchy=patchy,
+            **extra,
         )
         return SEDModel(spec, ssp, observation=obs, approx=_WavePrecomp())
 
