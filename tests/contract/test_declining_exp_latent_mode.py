@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
 import pytest
 
 from tengri.parameters import FREE, Fixed, Uniform, parse_groups
