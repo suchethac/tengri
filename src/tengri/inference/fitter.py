@@ -2353,7 +2353,7 @@ class Fitter:
         use_components=False,
         compile_modes=None,
         cache=None,
-        approx="auto",
+        approx: object = "auto",
         params_override=None,
         profile_mass: bool | str = "auto",
         extra_log_prior: Callable | None = None,
