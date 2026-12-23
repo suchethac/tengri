@@ -2160,6 +2160,11 @@ jobs:
           # 51042848462). At 120 they end before the 180-minute integration entry.
           - suite: components-unit-regression-physics
             paths: tests/components tests/unit tests/regression tests/physics
+            ignore: --ignore=tests/regression/test_h2_mock_recovery.py
+            timeout: 120
+          # Three of its four cases took 43 minutes of the entry above, which was cut at 120.
+          - suite: h2-mock-recovery
+            paths: tests/regression/test_h2_mock_recovery.py
             timeout: 120
           - suite: contract
             paths: tests/contract
@@ -2197,7 +2202,7 @@ jobs:
     # as before) are provisional: they follow the ledger split (leg 1 is test_profile_mass.py
     # alone) and are to be re-measured from the next nightly's warm cache.
     env:
-      TENGRI_JAX_CACHE_MAX_GB: ${{ fromJSON('{"inference-1":"0.4","inference-2":"0.4","inference-3":"0.25","integration-all":"0.5","components-unit-regression-physics-all":"0.06","contract-all":"0.06","agn-wildcard-liveness-all":"0.15"}')[format('{0}-{1}', matrix.suite, matrix.part || 'all')] }}
+      TENGRI_JAX_CACHE_MAX_GB: ${{ fromJSON('{"inference-1":"0.4","inference-2":"0.4","inference-3":"0.25","integration-all":"0.5","components-unit-regression-physics-all":"0.06","h2-mock-recovery-all":"0.06","contract-all":"0.06","agn-wildcard-liveness-all":"0.15"}')[format('{0}-{1}', matrix.suite, matrix.part || 'all')] }}
     timeout-minutes: 185
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

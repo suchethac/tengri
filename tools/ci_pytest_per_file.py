@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 import time
@@ -29,9 +30,9 @@ def collect_files(paths: list[str], markexpr: str, ignore: list[str]) -> list[st
     # Verbosity -1 prints one node id per line, whatever addopts holds.
     cmd += ["--verbosity=-1", *(f"--ignore={path}" for path in ignore)]
     done = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, check=False)
-    files = dict.fromkeys(
-        line.split("::")[0] for line in done.stdout.splitlines() if ".py::" in line
-    )
+    # A node id starts its line; the warnings summary can name one after "  Test: ".
+    ids = [line for line in done.stdout.splitlines() if re.match(r"\S+\.py::", line)]
+    files = dict.fromkeys(line.split("::")[0] for line in ids)
     if done.returncode or not files:
         print(done.stdout, flush=True)
         sys.exit(done.returncode or 1)

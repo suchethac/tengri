@@ -15,6 +15,7 @@ _SCRIPT = Path(__file__).resolve().parents[2] / "tools/ci_pytest_per_file.py"
 _PASS = "def test_ok():\n    pass\n"
 _FAIL = "def test_bad():\n    assert False\n"
 _KILL = "import os, signal\ndef test_die():\n    os.kill(os.getpid(), signal.SIGKILL)\n"
+_WARN = "import warnings\nwarnings.warn('x\\n  Test: test_b.py::test_ok')\n" + _PASS
 _SLOW = "import pytest\n@pytest.mark.slow\ndef test_slow():\n    pass\n"
 
 
@@ -53,6 +54,12 @@ def test_bad_file_fails_the_run_and_later_files_still_run(
 def test_deselected_and_ignored_files_are_not_started(tmp_path: Path) -> None:
     files = {"test_a.py": _PASS, "test_b.py": _SLOW, "test_c.py": _FAIL}
     done = _run(tmp_path, files, "--ignore=test_c.py")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "[1/1] test_a.py: exit 0," in done.stdout
+
+
+def test_a_warning_that_names_a_test_is_not_a_file(tmp_path: Path) -> None:
+    done = _run(tmp_path, {"test_a.py": _WARN})
     assert done.returncode == 0, done.stdout + done.stderr
     assert "[1/1] test_a.py: exit 0," in done.stdout
 
