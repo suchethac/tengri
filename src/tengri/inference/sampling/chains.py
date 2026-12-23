@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import functools
+from typing import cast
 
 import jax
 import jax.numpy as jnp
@@ -157,7 +158,7 @@ def settle_starts(log_density, data_args, center, starts, key, step_size, invers
         logp, grad = grad_fn(position)
 
         def one(draw_key):
-            momentum = metric.sample_momentum(draw_key, position)
+            momentum = cast(jax.Array, metric.sample_momentum(draw_key, position))
             old = IntegratorState(position, momentum, logp, grad)
             new = leapfrog(old, step_size)
             gain = (new.logdensity - metric.kinetic_energy(new.momentum)) - (

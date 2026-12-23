@@ -2657,7 +2657,7 @@ def _vmap_chains(
     n_chains,
     n_iter,
     n_burnin,
-    jitter_scale=1e-3,
+    jitter_scale: float | jax.Array = 1e-3,
     chain_parallel="vmap",
     chain_block_fn=None,
     chain_full_block_fn=None,
@@ -2707,7 +2707,7 @@ def _vmap_chains(
         Iterations per chain (caller passes ``n_burnin + n_samples``).
     n_burnin : int
         Per-chain burn-in to discard before flatten.
-    jitter_scale : float or ndarray, shape (D,), default 1e-3
+    jitter_scale : float or ndarray, shape (D,) or (D, D), default 1e-3
         Gaussian jitter scale applied to ``init_flat`` for each chain, isotropic or
         per-coordinate (the shared start policy, ``chains.start_scale``).
     chain_parallel : {"auto", "vmap", "pmap", "sequential"}, default "vmap"
@@ -2786,7 +2786,7 @@ def _parallel_chains(
     n_chains,
     n_iter,
     n_burnin,
-    jitter_scale=1e-3,
+    jitter_scale: float | jax.Array = 1e-3,
     chain_block_fn=None,
     chain_full_block_fn=None,
     block_args=(),
@@ -2874,7 +2874,7 @@ def _sequential_chains(
     n_chains,
     n_iter,
     n_burnin,
-    jitter_scale=1e-3,
+    jitter_scale: float | jax.Array = 1e-3,
 ):
     """Run ``n_chains`` MCMC chains one at a time, the memory-frugal executor.
 
