@@ -527,7 +527,7 @@ class Catalog:
         method="map",
         *,
         key,
-        forward_chunk_size=AUTO,
+        chunk_size=AUTO,
         n_pad=None,
         store=None,
         percentiles=None,
@@ -545,7 +545,7 @@ class Catalog:
             ``"mcmc_nuts"`` for posteriors. Never defaults to VI.
         key : jax.random.PRNGKey
             Base random key; per-galaxy keys are derived via ``jax.random.split``.
-        forward_chunk_size : int or "auto", default "auto"
+        chunk_size : int or "auto", default "auto"
             K galaxies evaluated in parallel (native methods only).
             ``"auto"`` derives K from the memory budget; an explicit int is honored.
         n_pad : int, "auto", or None
@@ -642,7 +642,7 @@ class Catalog:
         result = fitter.run(
             method=method,
             key=key,
-            forward_chunk_size=forward_chunk_size,
+            chunk_size=chunk_size,
             n_pad=n_pad,
             store=store,
             percentiles=percentiles,
