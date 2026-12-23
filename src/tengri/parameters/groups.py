@@ -1688,7 +1688,7 @@ def parse_groups(**kwargs) -> Parameters:
     # ── Construct final Parameters ────────────────────────────────────
 
     timing_dropped = _settle_timing_pairs_for_build(resolved_kwargs, provenance)
-    timing_dropped = _settle_declining_exp_latent(resolved_kwargs, provenance, timing_dropped)
+    timing_dropped = _settle_group_latents(resolved_kwargs, provenance, timing_dropped)
     _validate_sfh_quench_ordering(
         (kwargs.get("sfh") or {}).get("type") if isinstance(kwargs.get("sfh"), dict) else None,
         resolved_kwargs,
@@ -2199,75 +2199,69 @@ def _settle_timing_pairs_for_build(resolved: dict, provenance: dict[str, str]) -
 _USER_TAGS = frozenset({"user_free", "user_prior", "user_fixed"})
 
 
-def _settle_declining_exp_latent(
+def _settle_group_latents(
     resolved: dict, provenance: dict[str, str], excluded: frozenset[str]
 ) -> frozenset[str]:
-    """Decide whether ``declining_exp`` samples the Rosenblatt latents (#3871).
+    """Decide, per registered group transform, whether the model samples its latents (#4299).
 
-    Latent mode is ON iff the SFH is the plain family ``declining_exp`` and BOTH
-    ``tau_gyr`` and ``age_frac`` are free with the library default prior, read from the
+    Latent mode of a transform is ON iff the SFH is the plain family the transform belongs to
+    and ALL its physical names are free with the library default prior, read from the
     provenance tag (``wildcard_free`` or ``user_free``), never from the prior's value: an
-    explicit ``Uniform(0.1, 10)`` is ``user_prior`` and stays OFF. ON replaces the two
-    distributions by ``sfh_declining_exp_u_w`` and ``sfh_declining_exp_u_age``, Uniform(0, 1);
-    the physical names stay valid keys (derived outputs, authoritative when a params dict
-    carries them) but have no distribution. OFF makes the latent names invalid.
+    explicit ``Uniform(0.1, 10)`` is ``user_prior`` and stays OFF. ON replaces the physical
+    distributions by the latents, Uniform(0, 1); the physical names stay valid keys (derived
+    outputs, authoritative when a params dict carries them) but have no distribution. OFF
+    makes the latent names invalid.
 
     Parameters
     ----------
     resolved : dict
-        Resolved ``{name: Distribution}`` kwargs, edited in place when the mode is ON.
+        Resolved ``{name: Distribution}`` kwargs, edited in place.
     provenance : dict
-        Provenance tags, edited in place when the mode is ON.
+        Provenance tags, edited in place.
     excluded : frozenset of str
         Names already dropped from the spec.
 
     Returns
     -------
     frozenset of str
-        ``excluded`` plus the latent names when the mode is OFF.
+        ``excluded`` plus the names the decision drops.
     """
-    from tengri.components.stellar.sfh.registry import (
-        LATENT_DECLINING_EXP_NAMES,
-        PHYSICAL_DECLINING_EXP_NAMES,
-    )
+    from tengri.parameters.group_transforms import _REGISTRY
 
-    u_w, u_age = LATENT_DECLINING_EXP_NAMES
-    tau, age = PHYSICAL_DECLINING_EXP_NAMES
-    free_tags = {"wildcard_free", "user_free"}
     sfh_type = resolved.get("mean_sfh_type")
-    plain = sfh_type == "declining_exp" or (
-        isinstance(sfh_type, (list, tuple)) and list(sfh_type) == ["declining_exp"]
-    )
-    is_on = (
-        plain
-        and tau in resolved
-        and age in resolved
-        and not resolved[tau].is_fixed
-        and not resolved[age].is_fixed
-        and provenance.get(tau) in free_tags
-        and provenance.get(age) in free_tags
-    )
-    if not is_on:
-        for name in (u_w, u_age):
-            if provenance.get(name) in _USER_TAGS:
-                raise ValueError(
-                    f"Unknown parameter '{name}': the declining_exp latents exist only in "
-                    "latent mode, which needs tau_gyr and age_frac both free with the "
-                    "library default prior (all_params FREE, or named FREE)"
-                )
-            resolved.pop(name, None)
+    free_tags = {"wildcard_free", "user_free"}
+    dropped = set(excluded)
+    for transform in _REGISTRY.values():
+        plain = sfh_type == transform.family or (
+            isinstance(sfh_type, (list, tuple)) and list(sfh_type) == [transform.family]
+        )
+        is_on = plain and all(
+            n in resolved and not resolved[n].is_fixed and provenance.get(n) in free_tags
+            for n in transform.physical_names
+        )
+        if not is_on:
+            for name in transform.latent_names:
+                if provenance.get(name) in _USER_TAGS:
+                    raise ValueError(
+                        f"Unknown parameter '{name}': the {transform.family} latents exist only "
+                        f"in latent mode, which needs {list(transform.physical_names)} all free "
+                        "with the library default prior (all_params FREE, or named FREE)"
+                    )
+                resolved.pop(name, None)
+                provenance.pop(name, None)
+            dropped |= set(transform.latent_names)
+            continue
+        for name in transform.physical_names:
+            resolved.pop(name)
             provenance.pop(name, None)
-        return excluded | {u_w, u_age}
-    for name in (tau, age):
-        resolved.pop(name)
-        provenance.pop(name, None)
-    for name in (u_w, u_age):
-        # A default fill (registry_default, wildcard_fixed) is replaced: the latent is the
-        # prior. Only an explicit user prior on a latent is kept.
-        if provenance.get(name) not in _USER_TAGS:
-            resolved[name] = Uniform(0.0, 1.0, default=0.5)
-            provenance[name] = "latent_free"
-    return excluded | {tau, age}
+        for name in transform.latent_names:
+            # A default fill (registry_default, wildcard_fixed) is replaced: the latent is the
+            # prior. Only an explicit user prior on a latent is kept.
+            if provenance.get(name) not in _USER_TAGS:
+                resolved[name] = Uniform(0.0, 1.0, default=0.5)
+                provenance[name] = "latent_free"
+        dropped |= set(transform.physical_names)
+    return frozenset(dropped)
 
 
 def _warn_redshift_law_support(resolved: dict, structural) -> None:
