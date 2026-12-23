@@ -48,7 +48,7 @@ def test_nebular_does_not_modify_sed_intrinsic():
 
 @pytest.mark.unit
 def test_nebular_publishes_sed_keys_for_baked_in():
-    """A photoionized/BakedIn nebular publishes ``sed_nebular`` (zeros for BakedIn).
+    """Baked-in nebular emission does not publish a zero ``sed_nebular`` array.
 
     It deliberately does NOT publish ``sed_shock``: since #851 shock emission is a
     separate composable :class:`ShockNebular` component that owns that key, and
@@ -60,8 +60,7 @@ def test_nebular_publishes_sed_keys_for_baked_in():
     wave = jnp.linspace(1000.0, 10000.0, 32)
     state = ForwardState(wave=wave)
     out = NebularSEDComponent().apply(state, {"redshift": 0.0})
-    assert "sed_nebular" in out.derived
-    assert jnp.all(out.derived["sed_nebular"] == 0.0)
+    assert "sed_nebular" not in out.derived  # #3868: zero baked-in projection is omitted.
     assert "sed_shock" not in out.derived  # owned by ShockNebular (#851)
 
 
@@ -98,7 +97,7 @@ def test_nebular_in_orchestrator_chain():
     # All three components must have run successfully. ``sed_shock`` is NOT among
     # the keys: it is owned by the composable ShockNebular component (#851), not the
     # photoionized nebular in this chain; consumers default to zeros via ``.get``.
-    assert "sed_nebular" in final.derived
+    assert "sed_nebular" not in final.derived  # #3868: baked-in nebular is implicit zero.
     assert "sed_shock" not in final.derived
     assert "sed_radio" in final.derived
     assert final.sed_attenuated is not None

@@ -1377,10 +1377,13 @@ def parse_groups(**kwargs) -> Parameters:
     # ``met`` owns met_* when present (#1720), else ``sfh``; the pre-#311
     # default, kept so a legacy ``sfh={'*': Fixed(DEFAULT)}`` wildcard still cascades
     # over met_* for fixtures and recipes that pass no metallicity block.
+    agn_model = structural_kwargs.get("agn_model")
+    agn_flat = agn_model is not None and agn_model != "composable"
     param_partition = _partition_by_group(
         structural_params.all_params,
         dust_emission_active,
         met_group="met" if has_met_block else "sfh",
+        agn_flat=agn_flat,
     )
 
     # Resolve each parameter's final distribution
@@ -1711,8 +1714,10 @@ def parse_groups(**kwargs) -> Parameters:
     grid_labels = _narrow_free_priors_to_grid(resolved_kwargs, provenance, structural_params)
     _check_alpha_fe_explicit_prior(resolved_kwargs, provenance, ssp_data)
     _refuse_explicit_grid_overhang(resolved_kwargs, provenance, structural_params)
+    _check_dig_logu_reach(resolved_kwargs, provenance, structural_params)
     _approx = kwargs.get("approx")
     _warn_free_redshift_onset_ceiling(resolved_kwargs)
+    _warn_redshift_law_support(resolved_kwargs, structural_params)
     _default_nonparametric_bin_edges_from_z(resolved_kwargs)
     _check_met_bins_fit_cosmic_age(resolved_kwargs, kwargs)
 
@@ -2118,6 +2123,81 @@ def _refuse_explicit_grid_overhang(resolved: dict, provenance: dict[str, str], s
                 raise ParameterError(grid_refusal_message(selector, name, pname, detail, extent))
 
 
+def _check_dig_logu_reach(resolved: dict, provenance: dict[str, str], structural) -> None:
+    """Refuse or warn when the DIG ionization parameter can leave the backend's table (#3470).
+
+    The DIG component is evaluated at ``neb_logU + neb_dig_delta_logU``. Each parameter is
+    inside its own support, so the one-parameter checks pass while the sum reaches below the
+    table's ``neb_logU`` axis, where the lookup clips and the gradient is exactly zero. An
+    explicit value or prior on either parameter is refused, because the user stated a
+    configuration the table cannot evaluate; the declared free defaults warn with the share of
+    the joint prior that falls below the table. Backends in
+    :data:`~tengri.components.grid_support.EXTRAPOLATING_SUPPORT` (Cue, which holds and flags
+    the query itself) are exempt.
+
+    Parameters
+    ----------
+    resolved : dict
+        Resolved ``{param_name: Distribution}`` kwargs.
+    provenance : dict of str to str
+        Resolution tag per parameter.
+    structural : Parameters
+        Structural-only spec carrying the component selections.
+
+    Raises
+    ------
+    ParameterError
+        For an explicit value or prior whose ``logU + delta`` range reaches below the table.
+
+    Notes
+    -----
+    **JIT-compatible**: not applicable; composition-time only.
+    """
+    from tengri.components.grid_support import EXTRAPOLATING_SUPPORT, dig_logu_below_fraction
+    from tengri.config.exceptions import GridSupportWarning, ParameterError, warn_measured
+
+    frac, delta = resolved.get("neb_dig_frac"), resolved.get("neb_dig_delta_logU")
+    logu = resolved.get("neb_logU")
+    if frac is None or delta is None or logu is None:
+        return
+    if frac.is_fixed and float(frac.value) == 0.0:
+        return
+    bounds = (logu.bounds, delta.bounds)
+    if any(b[0] is None or b[1] is None for b in bounds):
+        return
+    explicit = any(
+        _base_provenance(provenance.get(n, "")) in _EXPLICIT_TAGS
+        for n in ("neb_logU", "neb_dig_delta_logU")
+    )
+    for selector, name, support in _selected_grid_supports(structural):
+        extent = support.get("neb_logU")
+        if selector != "neb" or extent is None or (selector, name) in EXTRAPOLATING_SUPPORT:
+            continue
+        reach_lo = logu.bounds[0] + delta.bounds[0]
+        if reach_lo >= extent[0] - 1e-9:
+            continue
+        what = (
+            f"neb_logU in [{logu.bounds[0]:g}, {logu.bounds[1]:g}] plus neb_dig_delta_logU in "
+            f"[{delta.bounds[0]:g}, {delta.bounds[1]:g}] reaches {reach_lo:g}, below the "
+            f"neb_logU axis [{extent[0]:g}, {extent[1]:g}] of neb={name!r}"
+        )
+        if explicit:
+            raise ParameterError(
+                f"{what}: the DIG query would be clipped onto the edge node (bit-identical, "
+                f"zero gradient). Narrow neb_dig_delta_logU or neb_logU so their sum stays "
+                f"at or above {extent[0]:g}, or set neb_dig_frac to Fixed(0)."
+            )
+        share = dig_logu_below_fraction(logu.bounds, delta.bounds, extent[0])
+        warn_measured(
+            f"{what}; {share:.0%} of the joint prior falls below it, where the DIG component "
+            f"does not respond (clipped, zero gradient).",
+            GridSupportWarning,
+            stacklevel=2,
+            share_below_table=share,
+            reach_lo=float(reach_lo),
+        )
+
+
 def _settle_timing_pairs_for_build(resolved: dict, provenance: dict[str, str]) -> frozenset[str]:
     """Keep one of each ``*_frac`` / ``*_gyr`` timing pair (#2748).
 
@@ -2130,6 +2210,60 @@ def _settle_timing_pairs_for_build(resolved: dict, provenance: dict[str, str]) -
     redshift = resolved.get("redshift")
     fixed_z = redshift.value if isinstance(redshift, Fixed) else None
     return settle_timing_pairs(resolved, provenance, redshift_fixed=fixed_z)
+
+
+def _warn_redshift_law_support(resolved: dict, structural) -> None:
+    """Warn when the redshift prior reaches beyond the table of a redshift-reading law (#3470).
+
+    A law that reads the model redshift from a table (``narayanan_z``, nodes z = 0 to 6) holds
+    the end node outside it, so the curve is constant and its gradient in z exactly zero there.
+    Nothing else says so at build.
+
+    Parameters
+    ----------
+    resolved : dict
+        Resolved ``{param_name: Distribution}`` kwargs.
+    structural : Parameters
+        Structural-only spec carrying the dust-law selections.
+
+    Notes
+    -----
+    **JIT-compatible**: not applicable; composition-time only. Warns once per law with a
+    :class:`~tengri.config.exceptions.GridSupportWarning` carrying ``redshift_lo``,
+    ``redshift_hi``, ``support_lo`` and ``support_hi``.
+    """
+    from tengri.components.dust.laws._registry import law_kwarg_names, law_redshift_breakpoints
+    from tengri.config.exceptions import GridSupportWarning, warn_measured
+
+    dist = resolved.get("redshift")
+    if dist is None:
+        return
+    z_lo, z_hi = (float(b) for b in dist.bounds)
+    laws = {
+        law
+        for law in (getattr(structural, a, None) for a in ("dust_law_bc", "dust_law_diff"))
+        if isinstance(law, str)
+    }
+    for law in sorted(laws):
+        if "redshift" not in law_kwarg_names(law):
+            continue
+        nodes = law_redshift_breakpoints(law)
+        if not nodes:
+            continue
+        s_lo, s_hi = min(nodes), max(nodes)
+        if z_lo >= s_lo - 1e-9 and z_hi <= s_hi + 1e-9:
+            continue
+        warn_measured(
+            f"dust law {law!r} reads the redshift from a table that spans z = {s_lo:g} to "
+            f"{s_hi:g}; the redshift prior [{z_lo:g}, {z_hi:g}] reaches beyond it, where the "
+            f"end node is held, so the curve is constant and has no redshift gradient there.",
+            GridSupportWarning,
+            stacklevel=2,
+            redshift_lo=z_lo,
+            redshift_hi=z_hi,
+            support_lo=float(s_lo),
+            support_hi=float(s_hi),
+        )
 
 
 def _warn_free_redshift_onset_ceiling(resolved: dict) -> None:
@@ -7825,6 +7959,12 @@ def _validate_user_keys(
     }
 
     # Build the AGN cross-level acceptance set (shared params land in any sub-block).
+    # Validate against each agn_* name's owning sub-block. A monolithic build
+    # partitions every agn_* name flat to "agn" for resolution (#4124); read here,
+    # that would make every one "shared" and admit names the model does not declare.
+    param_partition = {
+        n: _agn_param_group(n) if n.startswith("agn_") else g for n, g in param_partition.items()
+    }
     agn_shared_names = _short_names_for_group("agn", param_partition)
 
     for top_key, top_val in kwargs.items():
@@ -10254,6 +10394,9 @@ def parameters_to_groups(spec: Parameters) -> dict:
         group = partition.get(param_name, "_structural")
 
         if group == "_structural" or group == "_toplevel":
+            continue
+        # The parser refuses an opening angle on a build that reads none.
+        if param_name == "agn_oa_deg" and not _torus_has_opening_angle(spec):
             continue
 
         if group not in groups_dict:

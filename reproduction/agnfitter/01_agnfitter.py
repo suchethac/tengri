@@ -400,8 +400,8 @@ print(
 
 # %% [markdown]
 # **Result.** tengri's own 10-Myr SFR matches the template's tabulated SFR at the same formed mass
-# to 0.5–0.7% at all four ages (ratios 1.0048–1.0068), against a window factor of 1.0050, so the
-# two histories agree to 0.2%. The formed mass closes to 1.0000 at every age, and the template's SFR
+# to 0.4–0.5% at all four ages (ratios 1.0044–1.0051), against a window factor of 1.0050, so the
+# two histories agree to 0.1%. The formed mass closes to 1.0000 at every age, and the template's SFR
 # is monotonically declining, as printed.
 
 # %% [markdown]

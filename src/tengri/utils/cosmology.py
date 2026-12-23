@@ -722,7 +722,7 @@ def cosmo_from_astropy(astropy_cosmo) -> CosmoParams:
     >>> abs(cp.h - 0.6766) < 1e-4
     True
 
-    Custom dark-energy equation of state via :class:`Flatw0waCDM`:
+    Custom dark-energy equation of state via :class:`~astropy.cosmology.Flatw0waCDM`:
 
     >>> from astropy.cosmology import Flatw0waCDM  # doctest: +SKIP
     >>> de = Flatw0waCDM(H0=70, Om0=0.3, w0=-0.95, wa=-0.05)  # doctest: +SKIP

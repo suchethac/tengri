@@ -171,6 +171,10 @@ f_\nu = {} & f_\nu^{\rm disc}(\alpha_1, \alpha_2, \lambda_{\rm break})
   + f_\nu^{\rm reddening}(E(B{-}V)),
 \end{aligned}$$ where $\alpha_1$ (default $-0.349$) and $\alpha_2$ (default $+0.593$) are the blue/UV and red/optical power-law slopes, $\lambda_{\rm break} = 3880$ Å is the break wavelength, $T_{\rm bb} = 1240$ K is the hot dust temperature, $A_{\rm bb} = 3.96$ is the dust blackbody normalization at 2 $\mu$m, $\eta_{\rm line}$ scales all emission-line equivalent widths, and $E(B{-}V)$ applies SMC-like reddening. This 7-parameter model is computationally inexpensive (a single analytic evaluation) and well-suited for broadband photometric fitting where a physical disc model is unnecessary.
 
+## GRAHSP Netzer Disc Template
+
+The `grahsp_netzer` disc reads a grid of 16 accretion-disc spectra over black-hole mass, spin and accretion rate (Mor & Netzer 2012), normalized to $\lambda L_\lambda(5100\,\text{\AA}) = $ `l5100`. Two conventions differ from the GRAHSP code that supplies the same table. First, GRAHSP assigns the table's columns to $(\log M, a, \dot m)$ in its own enumeration order rather than in the order of the table header; tengri follows the header, so the disc GRAHSP labels $(8, 0, 0.3)$ is the node tengri labels $(8, 0, 0.03)$, and the two agree to $10^{-15}$ at that node over 91.2 nm to 10 $\mu$m when both read the template by linear interpolation. Second, tengri interpolates the template in log wavelength and log luminosity. Beyond 3 $\mu$m the template falls as a power law with log slope from $-3.2$ to $-3.8$ and has three nodes between 3 and 10 $\mu$m, so linear interpolation overestimates it: at 10 $\mu$m the linear value is $2.74\times10^{-4}$, the log-space value $1.05\times10^{-4}$ and the $\lambda^{-4}$ continuation of the 6.2 $\mu$m node $0.95\times10^{-4}$ (per nm, unit `l5100`). Against GRAHSP's own disc the tengri spectrum is lower by 0.002 dex below 1 $\mu$m, 0.04 dex below 3 $\mu$m and 0.42 dex at 10 $\mu$m, and the bolometric power above the Lyman limit per unit `l5100` is 1.4 % lower at $(8, 0, 0.03)$.
+
 (app-agn-backends)=
 
 ## Backend System and Presets

@@ -65,6 +65,7 @@
 "tests/inference/test_population_flat_only_channels.py": 3.0,
 "tests/inference/test_posterior_arithmetic.py": 7.0,
 "tests/inference/test_posterior_chain_aware_diagnostics.py": 3.0,
+"tests/inference/test_posterior_chunk_default.py": 22.0,
 "tests/inference/test_posterior_serialization.py": 7.0,
 "tests/inference/test_profile_mass.py": 489.0,
 "tests/inference/test_profile_mass_backend_coverage.py": 14.0,
