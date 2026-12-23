@@ -231,7 +231,7 @@ def test_every_band_knob_is_copied_from_the_config(ssp, obs):
     """
     from tengri.forward.approx_policy import BAND_PROJECTION_KEYS
 
-    cfg = WavePrecomp(band_integration="taylor", fast_dust_emission=True)
+    cfg = WavePrecomp(band_integration="taylor")
     m = _model(ssp, obs, dust_type="two_component", approx=cfg)
     for key in BAND_PROJECTION_KEYS:
         assert m._approx[key] == getattr(cfg, key), (
