@@ -418,7 +418,11 @@ def test_hbeta_width_unchanged_with_igm_on():
     assert widths[300.0] == pytest.approx(widths[0.0], rel=2e-2), widths
     expected = float(np.sqrt(sigma_gas**2 + sigma_inst_kms**2))
     for sigma_v, w in widths.items():
-        assert w == pytest.approx(expected, rel=3e-2), (sigma_v, w, expected)
+        # 3.5% (was 3%, #3694): the two-node line deposit drops the within-cell variance the old
+        # one-node snap added back, so the fitted width is 0.7% narrower (176.18 and 174.46 km/s
+        # against 177.42 and 175.61 before, expected 180.28 = sqrt(100^2 + 150^2)). The line-blend
+        # bias of the +-15 A fit window is the rest. Invariance in sigma_v is the 2e-2 check above.
+        assert w == pytest.approx(expected, rel=3.5e-2), (sigma_v, w, expected)
 
 
 # ── (e) cross-path agreement with IGM on, incl. the LUT and banded paths ──

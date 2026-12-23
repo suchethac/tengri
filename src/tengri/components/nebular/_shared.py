@@ -23,7 +23,7 @@ from tengri.components.nebular._constants import (
     _LYMAN_LIMIT,
     NEBULAR_FREEFREE_TAIL_ALPHA_NU,
 )
-from tengri.utils.gaussian_segments import gaussian_cell_fractions
+from tengri.utils.gaussian_segments import gaussian_cell_fractions, positive_width
 from tengri.utils.physics_constants import (
     C_KM_S as _C_KM_S,
     CASE_B_ALPHA_B_T4,
@@ -48,6 +48,9 @@ LINE_WINDOW_NODES = 256
 
 #: Half-width of a line's window in units of its Gaussian width; the flux beyond is 1e-19.
 _LINE_WINDOW_SIGMAS = 9.0
+
+#: sqrt(2 pi), for the Gaussian pdf phi used in the line-deposit moments.
+_SQRT2PI: float = _math.sqrt(2.0 * _math.pi)
 
 
 def _nu_quadrature_weights(obs_wavelengths: jnp.ndarray) -> jnp.ndarray:
@@ -105,13 +108,89 @@ def _line_cell_fractions(idx, valid, centers, width, edges, cell_nu):
     return fractions, nu_w, valid & (nu_w > 0.0)
 
 
-def _render_cells(idx, valid, centers, luminosities, width, edges, cell_nu):
-    """Spectral luminosity density of Gaussian lines over the cells ``idx`` (one per line)."""
-    fractions, nu_w, usable = _line_cell_fractions(idx, valid, centers, width, edges, cell_nu)
-    density = jnp.where(
-        usable, fractions * luminosities[:, None] / jnp.where(usable, nu_w, 1.0), 0.0
+def _line_deposits(idx, valid, centers, width, edges, cell_nu, node_wave):
+    """Split each cell's Gaussian share over adjacent nodes, conserving its nu moment.
+
+    The share of cell ``i`` is ``f`` (from :func:`_line_cell_fractions`, unchanged). Writing
+    the line profile as a Gaussian in :math:`x = \\ln(\\lambda/\\lambda_0)` of width
+    :math:`s = \\sigma/c`, the share's conditional first two moments of :math:`x` are
+
+    .. math::
+
+        m_1 = s \\frac{\\phi(z_\\mathrm{lo}) - \\phi(z_\\mathrm{hi})}{f},
+        \\quad
+        V = s^2\\left(
+            1 + \\frac{z_\\mathrm{lo}\\phi(z_\\mathrm{lo}) - z_\\mathrm{hi}\\phi(z_\\mathrm{hi})}{f}
+            - \\left(\\frac{\\phi(z_\\mathrm{lo}) - \\phi(z_\\mathrm{hi})}{f}\\right)^2
+        \\right),
+
+    with :math:`z_{\\mathrm{lo},\\mathrm{hi}} = \\log1p((\\lambda_{\\mathrm{lo},\\mathrm{hi}}/\\lambda_0 - 1))/s`
+    and :math:`\\phi` the standard normal pdf. The share's mean offset from node ``i`` in
+    :math:`\\ln\\lambda` is :math:`\\bar{x} = \\log1p((\\lambda_0 - \\lambda_i)/\\lambda_i) + m_1`,
+    and the effective offset that conserves the frequency moment to third cumulant order is
+    :math:`\\delta = \\bar{x} - V/2` (since :math:`E[e^{-x}] = e^{-\\bar{x} + V/2 - \\cdots}`).
+    The neighbor is ``j = i + 1`` when :math:`\\delta > 0`, else ``j = i - 1``, clipped to
+    the grid (an end node keeps the whole share). With :math:`\\Delta =
+    \\log1p((\\lambda_j - \\lambda_i)/\\lambda_i)` the node-j weight is
+    :math:`w_j = \\operatorname{expm1}(-\\delta) / \\operatorname{expm1}(-\\Delta)`, clipped to
+    :math:`[0, 1]`, and the deposits are ``dep_nb = f w_j`` and ``dep_self = f - dep_nb``.
+    Where the width is 0 the moments are taken as 0 (so :math:`\\delta` is just the
+    node offset and the share still splits); where the share underflows
+    (:math:`f \\le 10^{-30}`) everything stays on node ``i``.
+
+    This replaces the old rule ``d_i = (f_i \\nu_j - M_i)/(\\nu_j - \\nu_i)`` with the exact
+    lognormal moment ``M_i = (C/lam0) exp(s^2/2) f'`` of the share centered at
+    ``lam0 * exp(-s^2)``. That shifted center moves by only :math:`s^2 \\sim 10^{-7}` in
+    float32 — an ulp of the wavelength — so ``M_i`` was the difference of nearly equal
+    quantities and the two-node deposit disagreed between float32 and float64 at the
+    :math:`10^{-1}` level (#3694). The new form never forms the shifted center or the
+    moment; everything is conditioned on the well-scaled share moments in :math:`\\ln\\lambda`.
+    """
+    fractions, _, usable = _line_cell_fractions(idx, valid, centers, width, edges, cell_nu)
+    lam0 = centers[:, None]
+    lam_i = node_wave[idx]
+    s_col = width[:, None]
+    positive, s_safe = positive_width(width)
+    s_safe = s_safe[:, None]
+    positive = positive[:, None]
+    z_lo = jnp.log1p((edges[idx] - lam0) / lam0) / s_safe
+    z_hi = jnp.log1p((edges[idx + 1] - lam0) / lam0) / s_safe
+    phi_lo = jnp.exp(-0.5 * z_lo * z_lo) / _SQRT2PI
+    phi_hi = jnp.exp(-0.5 * z_hi * z_hi) / _SQRT2PI
+    d_phi = phi_lo - phi_hi
+    f_ok = fractions > 1.0e-30
+    f_safe = jnp.where(f_ok, fractions, 1.0)
+    ok = positive & f_ok
+    m1 = jnp.where(ok, s_col * d_phi / f_safe, 0.0)
+    V = jnp.where(
+        ok,
+        (s_col * s_col) * (1.0 + (z_lo * phi_lo - z_hi * phi_hi) / f_safe - (d_phi / f_safe) ** 2),
+        0.0,
     )
-    return jnp.zeros_like(cell_nu).at[idx].add(density)
+    xbar = jnp.log1p((lam0 - lam_i) / lam_i) + m1
+    delta = xbar - 0.5 * V
+    up = jnp.where(idx + 1 < node_wave.size, idx + 1, idx)
+    down = jnp.where(idx > 0, idx - 1, idx)
+    j = jnp.where(delta > 0.0, up, down)
+    end = j == idx
+    lam_j = node_wave[j]
+    Delta = jnp.log1p((lam_j - lam_i) / lam_i)
+    den = jnp.where(Delta != 0.0, jnp.expm1(-Delta), 1.0)
+    w_j = jnp.expm1(-delta) / den
+    w_j = jnp.maximum(0.0, jnp.minimum(1.0, w_j))
+    dep_nb = jnp.where(end | ~f_ok, 0.0, fractions * w_j)
+    dep_self = fractions - dep_nb
+    return idx, dep_self, j, dep_nb, usable
+
+
+def _render_cells(idx, valid, centers, luminosities, width, edges, cell_nu, node_wave):
+    """Render Gaussian cell shares across their moment-conserving node pair."""
+    self_idx, own, nb_idx, nb, usable = _line_deposits(
+        idx, valid, centers, width, edges, cell_nu, node_wave
+    )
+    own = jnp.where(usable, own * luminosities[:, None] / cell_nu[self_idx], 0.0)
+    nb = jnp.where(usable, nb * luminosities[:, None] / cell_nu[nb_idx], 0.0)
+    return jnp.zeros_like(cell_nu).at[self_idx].add(own).at[nb_idx].add(nb)
 
 
 def _line_cell_indices(centers, width, edges, n_wave, *, window):
@@ -126,16 +205,16 @@ def _line_cell_indices(centers, width, edges, n_wave, *, window):
     return jnp.minimum(raw, n_wave - 1), raw < n_wave
 
 
-def _render_window(centers, luminosities, width, edges, cell_nu):
+def _render_window(centers, luminosities, width, edges, cell_nu, node_wave):
     """Each line on its own window of :data:`LINE_WINDOW_NODES` cells."""
     idx, valid = _line_cell_indices(centers, width, edges, cell_nu.size, window=True)
-    return _render_cells(idx, valid, centers, luminosities, width, edges, cell_nu)
+    return _render_cells(idx, valid, centers, luminosities, width, edges, cell_nu, node_wave)
 
 
-def _render_dense(centers, luminosities, width, edges, cell_nu):
+def _render_dense(centers, luminosities, width, edges, cell_nu, node_wave):
     """Each line on every cell of the grid."""
     idx, valid = _line_cell_indices(centers, width, edges, cell_nu.size, window=False)
-    return _render_cells(idx, valid, centers, luminosities, width, edges, cell_nu)
+    return _render_cells(idx, valid, centers, luminosities, width, edges, cell_nu, node_wave)
 
 
 def _line_windows_fit(centers, width, edges):
@@ -157,16 +236,20 @@ class _FixedLineCells(NamedTuple):
 
 def _fixed_line_cells(wave, rest_waves, sigma_kms, delta_v_kms):
     """Build the sparse geometry of the exact renderer for fixed line kinematics."""
-    centers = jnp.asarray(rest_waves) * (1.0 + delta_v_kms / _C_KM_S)
+    centers = jnp.asarray(rest_waves, dtype=jnp.result_type(float)) * (1.0 + delta_v_kms / _C_KM_S)
     width = jnp.broadcast_to(jnp.asarray(sigma_kms), centers.shape) / _C_KM_S
     edges, cell_nu = _cell_edges(wave), _nu_quadrature_weights(wave)
     window = wave.size > LINE_WINDOW_NODES and bool(_line_windows_fit(centers, width, edges))
     idx, valid = _line_cell_indices(centers, width, edges, wave.size, window=window)
-    fractions, nu_w, usable = _line_cell_fractions(idx, valid, centers, width, edges, cell_nu)
-    line, cell = np.nonzero(np.asarray(usable & (fractions != 0.0)))
-    return _FixedLineCells(
-        jnp.asarray(line), idx[line, cell], fractions[line, cell], nu_w[line, cell]
+    self_idx, own, nb_idx, nb, usable = _line_deposits(
+        idx, valid, centers, width, edges, cell_nu, wave
     )
+    line_a, cell_a = np.nonzero(np.asarray(usable & (own != 0.0)))
+    line_b, cell_b = np.nonzero(np.asarray(usable & (nb != 0.0)))
+    line = np.concatenate([line_a, line_b])
+    wave_idx = jnp.concatenate([self_idx[line_a, cell_a], nb_idx[line_b, cell_b]])
+    fraction = jnp.concatenate([own[line_a, cell_a], nb[line_b, cell_b]])
+    return _FixedLineCells(jnp.asarray(line), wave_idx, fraction, cell_nu[wave_idx])
 
 
 def line_kinematics_for(params, observation, catalog):
@@ -291,12 +374,14 @@ def render_nebular_lines(
     if callable(line_sigma_kms):
         line_sigma_kms, delta_v_kms = line_sigma_kms(line_wavelengths)
         line_wavelengths = line_wavelengths * (1.0 + delta_v_kms / _C_KM_S)
-    centers = jnp.asarray(line_wavelengths)
+    # Centers in the working dtype; the deposit rule never forms an s^2-shifted center, so
+    # float32 centers are well conditioned (#3694).
+    centers = jnp.asarray(line_wavelengths, dtype=jnp.result_type(float))
     width = jnp.broadcast_to(jnp.asarray(line_sigma_kms), centers.shape) / _C_KM_S
     luminosities = jnp.asarray(line_luminosities)
     edges = _cell_edges(obs_wavelengths)
     cell_nu = _nu_quadrature_weights(obs_wavelengths)
-    args = (centers, luminosities, width, edges, cell_nu)
+    args = (centers, luminosities, width, edges, cell_nu, obs_wavelengths)
     n_wave = obs_wavelengths.shape[0]
     if n_wave <= LINE_WINDOW_NODES:
         return _render_dense(*args)

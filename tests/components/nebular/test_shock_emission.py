@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from tengri._data_setup import find_data
+from tengri.components.nebular._shared import render_nebular_lines
 from tengri.components.nebular.shock import (
     _FALLBACK_LINE_NAMES,
     _load_mappings_grids,
@@ -204,10 +205,45 @@ class TestShockEmissionSed:
         assert jnp.max(sed[ha_region]) > jnp.median(sed[sed > 0]) * 10
 
     def test_delta_function_mode(self, wavelength):
-        """Delta-function mode should produce at most N_lines non-zero pixels."""
-        sed = compute_shock_sed(wavelength, 300.0, 1e6, line_sigma_kms=0)
+        """Delta mode: at most two lit pixels per line (#3694), and the lines carry their flux.
+
+        A width-floor line now splits its cell share between the cell's node and one
+        neighbor so the split conserves the share's first moment in nu: a line exactly on
+        a node lights one pixel, an off-node line lights at most the two pixels that
+        bracket it, never more.
+        """
+        from tengri.components.nebular._shared import _nu_quadrature_weights
+        from tengri.components.nebular.shock import _shock_line_arrays
+
+        l_ha = 1e6
+        sed = compute_shock_sed(wavelength, 300.0, l_ha, line_sigma_kms=0)
+        line_waves, line_lums = _shock_line_arrays(300.0, l_ha)
+        assert line_waves.size == _n_lines()
+        # Per-line deposit (#3694): each line lights at most the two nodes bracketing it,
+        # exactly one when it sits on a node, and nothing at all off the grid (Ly alpha is at
+        # 1216 A, below this 3000-8000 A window).
+        for w in np.asarray(line_waves):
+            single = np.asarray(
+                render_nebular_lines(jnp.array([float(w)]), jnp.array([1e40]), wavelength, 0.0)
+            )
+            n_lit = int(np.sum(single > 0))
+            on_node = bool(np.min(np.abs(np.asarray(wavelength) - float(w))) == 0.0)
+            in_grid = bool(wavelength[0] <= w <= wavelength[-1])
+            if in_grid:
+                assert 1 <= n_lit <= 2, float(w)
+                if on_node:
+                    assert n_lit == 1, float(w)
+            else:
+                assert n_lit == 0, float(w)
         n_nonzero = int(jnp.sum(sed > 0))
-        assert n_nonzero <= _n_lines()
+        assert n_nonzero <= 2 * _n_lines()
+        # Flux conserved on the quadrature: the lines inside the grid return their luminosities.
+        cell_nu = np.asarray(_nu_quadrature_weights(jnp.asarray(wavelength)))
+        inside = (np.asarray(line_waves) >= wavelength[0]) & (
+            np.asarray(line_waves) <= wavelength[-1]
+        )
+        total = float((np.asarray(sed) * cell_nu).sum())
+        assert total == pytest.approx(float(np.asarray(line_lums)[inside].sum()), rel=1e-6)
 
     def test_gaussian_mode_broader(self, wavelength):
         """Gaussian mode should spread flux over more pixels than narrow mode."""

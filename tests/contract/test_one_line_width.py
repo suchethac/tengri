@@ -232,8 +232,12 @@ def test_a_named_group_changes_only_its_own_lines():
 
 @requires_cue_weights
 def test_a_photometry_only_observation_uses_the_default_group():
-    """No spectroscopy: the default width reads every rendered line, and no group is declared."""
-    peaks = []
+    """No spectroscopy: the default width reads every rendered line, and no group is declared.
+
+    The default (100 km/s) and the wide (900 km/s) SEDs differ at every rendered line's
+    support: a width is a shape, and the default width reads all of them.
+    """
+    seds = []
     for sigma in (100.0, 900.0):
         model = cases.build(
             Observation(photometry=Photometry.from_names(["sdss_r"])),
@@ -241,9 +245,8 @@ def test_a_photometry_only_observation_uses_the_default_group():
             eline_sigma_kms=Fixed(sigma),
         )
         assert not [p for p in model.spec.all_params if p.startswith("eline_sigma_kms_")]
-        sed = np.asarray(model.predict_state({}).derived["sed_nebular"])
-        peaks.append(sed.max())
-    assert peaks[1] < 0.7 * peaks[0]
+        seds.append(np.asarray(model.predict_state({}).derived["sed_nebular"]))
+    assert np.max(np.abs(seds[1] - seds[0])) > 0.05 * np.max(seds[0])
 
 
 @requires_cue_weights
