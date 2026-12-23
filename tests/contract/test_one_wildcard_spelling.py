@@ -26,7 +26,14 @@ _REMOVED_KEY = {
         "dust_attenuation": {"type": "two_component", "law": "calzetti", "other_params": FREE}
     },
     "dust_attenuation age_binned": {
-        "dust_attenuation": {"type": "age_binned", "other_params": FREE}
+        "dust_attenuation": {
+            "type": "age_binned",
+            "screens": [
+                {"law": "calzetti", "window_log_yr": (None, 7.0)},
+                {"law": "cardelli", "window_log_yr": (None, None)},
+            ],
+            "other_params": FREE,
+        }
     },
     "dust_emission": {"dust_emission": {"type": "astrodust", "other_params": FREE}},
     "neb": {"neb": {"type": "cue", "other_params": FREE}},
