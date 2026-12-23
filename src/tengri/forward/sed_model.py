@@ -14544,6 +14544,8 @@ class SEDModel(_ModelRuntime):
         filters=None,
         observation=None,
         sigma_v_kms=None,
+        lsf_scale=None,
+        line_flux_scaling=None,
         **model_kwargs,
     ) -> SEDModel:
         """Build an SEDModel from the nested-dict grammar.
@@ -14655,6 +14657,22 @@ class SEDModel(_ModelRuntime):
         observation : Observation, optional
             Observation object (photometry, spectroscopy); forwarded to
             ``__init__``.
+        sigma_v_kms : scalar, Distribution, or None, optional
+            Stellar velocity dispersion sigma_v [km/s], added in quadrature
+            to the instrumental LSF when computing spectra. **REQUIRED** by
+            the grammar when spectroscopy is present; default ``Fixed(0.0)``.
+            Specify as ``Fixed(v)`` for a known value, a ``Distribution`` for
+            a fit, or a bare scalar (auto-converts to ``Fixed``). Bounds:
+            ``[0, 2000]`` km/s.
+        lsf_scale : scalar, Distribution, or None, optional
+            Multiplicative scale on the instrument LSF sigma_inst(lambda),
+            applied before quadrature combination with sigma_v and sigma_lib
+            in the spectroscopy projection. Default ``Fixed(1.0)``. Bounds:
+            strictly positive.
+        line_flux_scaling : scalar, Distribution, or None, optional
+            Multiplicative calibration nuisance on the integrated line-flux
+            data channel (Observation.line_fluxes), absorbing an aperture /
+            absolute-flux-calibration mismatch. Default ``Fixed(1.0)``.
         **model_kwargs
             Additional keywords forwarded to :meth:`__init__` (e.g.,
             ``approx``, ``precompute``, ``forward_dtype``).
@@ -14801,6 +14819,9 @@ class SEDModel(_ModelRuntime):
                 xray=xray,
                 foreground=foreground,
                 redshift=redshift,
+                sigma_v_kms=sigma_v_kms,
+                lsf_scale=lsf_scale,
+                line_flux_scaling=line_flux_scaling,
             ).items()
             if v is not None
         }
@@ -14857,8 +14878,6 @@ class SEDModel(_ModelRuntime):
 
         ssp_data = resolve_nebular_grid(ssp_data, groups.get("neb"))
         spec = parse_groups(ssp_data=ssp_data, **groups)
-        if sigma_v_kms is not None:
-            spec = spec.merge_observation_params(sigma_v_kms=sigma_v_kms)
         _validate_dust_emission_is_energy_balanced(spec)
         _validate_torus_frac_fracagn_conflict(spec)
         _validate_fracagn_norm_policy(spec)

@@ -1046,6 +1046,9 @@ _TOP_LEVEL_SETTINGS = {
     # Line aperture factor of the model-centered emission-line prior; registered with
     # ``eline_mode`` and freed or pinned here (``FREE``, ``Fixed(...)``, a prior).
     "eline_aperture_frac",
+    "sigma_v_kms",
+    "lsf_scale",
+    "line_flux_scaling",
 }
 
 #: Name stems of the emission-line kinematic parameters: the default group's pair and,
@@ -9654,9 +9657,14 @@ def _partition_by_group(
     partition = {}
 
     for name in all_param_names:
-        if name in ("redshift", "apply_igm", "eline_aperture_frac") or name.startswith(
-            _ELINE_KINEMATIC_STEMS
-        ):
+        if name in (
+            "redshift",
+            "apply_igm",
+            "eline_aperture_frac",
+            "sigma_v_kms",
+            "lsf_scale",
+            "line_flux_scaling",
+        ) or name.startswith(_ELINE_KINEMATIC_STEMS):
             partition[name] = "_toplevel"
         elif name.startswith("agn_"):
             if agn_flat:
@@ -10565,6 +10573,21 @@ def parameters_to_groups(spec: Parameters) -> dict:
         aperture = spec.get_distribution("eline_aperture_frac")
         if not (aperture.is_fixed and aperture.value == 1.0):
             result["eline_aperture_frac"] = aperture
+
+    if "sigma_v_kms" in spec.all_params:
+        sv = spec.get_distribution("sigma_v_kms")
+        if not (sv.is_fixed and sv.value == 0.0):
+            result["sigma_v_kms"] = sv
+
+    if "lsf_scale" in spec.all_params:
+        lsf = spec.get_distribution("lsf_scale")
+        if not (lsf.is_fixed and lsf.value == 1.0):
+            result["lsf_scale"] = lsf
+
+    if "line_flux_scaling" in spec.all_params:
+        lfs = spec.get_distribution("line_flux_scaling")
+        if not (lfs.is_fixed and lfs.value == 1.0):
+            result["line_flux_scaling"] = lfs
 
     # Emission-line widths and offsets, default group and named kinematic groups
     # (#3332). They default to Fixed(0.0); anything else is the user's choice and
