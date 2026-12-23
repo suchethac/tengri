@@ -9,6 +9,7 @@ used as given, and the latents map forward only when the physical pair is absent
 from __future__ import annotations
 
 import warnings
+from types import SimpleNamespace
 
 import jax
 import jax.numpy as jnp
@@ -239,3 +240,26 @@ def test_published_pair_is_redshift_independent_per_draw():
     )
     assert jnp.allclose(out[_FRAC], float(frac_ref), rtol=1e-12)
     assert jnp.allclose(out[_TAU], float(tau_ref), rtol=1e-12)
+
+
+def test_batched_spectroscopy_publishes_the_physical_pair(latent_model):
+    """The batched spectroscopy draws carry the physical pair, not only the latents (#3871)."""
+    from tengri.inference.batched_spectro import _to_physical as batched_to_physical
+
+    uw = jnp.asarray([0.3, 0.9])
+    ua = jnp.asarray([0.8, 0.1])
+    batch = {}
+    for name, value in ((_U_W, uw), (_U_AGE, ua)):
+        batch[name] = latent_model.spec.get_distribution(name).standardize(value)
+    stub = SimpleNamespace(
+        spec=latent_model.spec,
+        observation=SimpleNamespace(
+            spectroscopy=SimpleNamespace(cal_scale_prior=None),
+            line_treatment=SimpleNamespace(mode="off"),
+        ),
+    )
+    out = batched_to_physical(stub, batch)
+    for i in range(2):
+        tau, frac = _physical_from(float(uw[i]), float(ua[i]))
+        assert float(out[_TAU][i]) == pytest.approx(tau, rel=1e-10)
+        assert float(out[_FRAC][i]) == pytest.approx(frac, rel=1e-10)

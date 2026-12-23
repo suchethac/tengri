@@ -81,6 +81,10 @@ import numpy as np
 from jax.flatten_util import ravel_pytree
 
 from tengri.analysis.diagnostics.autocorrelation import nested_rhat
+from tengri.components.stellar.sfh._latent_declining_exp import (
+    LATENT_DECLINING_EXP_NAMES as _DECLINING_LATENTS,
+    publish_physical_from_latents,
+)
 from tengri.components.stellar.sfh.young_fraction import young_fraction_prior_for_spec
 from tengri.config.exceptions import ConfigError
 from tengri.cosmology import luminosity_distance
@@ -772,7 +776,12 @@ def _to_physical(model, params_unbounded_batch: dict) -> dict:
         physical = _unstandardize_parameters(
             p, latent_spec, free_names, fixed_values, stochastic=False, data_args={}
         )
-        return {n: physical[n] for n in free_names}
+        out = {n: physical[n] for n in free_names}
+        if all(n in out for n in _DECLINING_LATENTS):
+            # Publish the physical declining_exp pair at this galaxy's redshift (#3871).
+            z = out["redshift"] if "redshift" in out else fixed_values["redshift"]
+            out.update(publish_physical_from_latents(out, z))
+        return out
 
     return jax.vmap(one)(params_unbounded_batch)
 
