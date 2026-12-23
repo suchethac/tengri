@@ -719,7 +719,18 @@ def log10_magnitude(value):
     return jnp.where(finite, zero_or_log, jnp.inf)
 
 
-def apply_log10_scale(arr, log10_scale):
+#: Stand-in peak of an all-zero ``arr`` in :func:`apply_log10_scale` [units of ``arr``],
+#: for scales that raise a luminosity to erg/s (+30 to +45 dex).
+ZERO_PEAK_LUMINOSITY = 1e-8
+
+#: The same stand-in for scales that dim a luminosity to a flux (about -40 to -60 dex).
+ZERO_PEAK_DIMMING = 1e25
+
+#: The same stand-in for the inverse, flux to luminosity (about +40 to +60 dex).
+ZERO_PEAK_UNDIMMING = 1e-25
+
+
+def apply_log10_scale(arr, log10_scale, *, zero_peak=ZERO_PEAK_LUMINOSITY):
     """Return ``arr * 10**log10_scale`` without out-of-range intermediates.
 
     Parameters
@@ -730,6 +741,10 @@ def apply_log10_scale(arr, log10_scale):
         Base-10 log of the multiplicative factor [dimensionless]. May be far
         outside the dtype range (e.g. -58); only the *net* result must be
         representable.
+    zero_peak : float, optional
+        Stand-in for the peak of an all-zero ``arr`` [units of ``arr``]. It does
+        not enter a non-zero ``arr``. Default :data:`ZERO_PEAK_LUMINOSITY`;
+        pass :data:`ZERO_PEAK_DIMMING` for a luminosity-to-flux scale.
 
     Returns
     -------
@@ -742,8 +757,10 @@ def apply_log10_scale(arr, log10_scale):
     -----
     JIT/grad/vmap-safe. Factors ``arr`` by its peak so the exponentiated scale
     is applied to an O(1) array; the peak's decades are folded into the exponent.
-    An all-zero ``arr`` has no peak to fold in: the value is 0 and the derivative
-    with respect to ``arr`` is still ``10**log10_scale``, applied in two halves.
+    An all-zero ``arr`` has value 0 and derivative ``10**log10_scale``.
+    ``zero_peak`` stands in for its peak, so in float32 that derivative is exact
+    for ``log10_scale + log10(zero_peak)`` within about [-37, 38], and the value
+    stays 0 rather than NaN while the sum is below 38 (#1206).
 
     The peak is held under ``stop_gradient`` (#1415). It is a pure factorization
     constant; ``(arr/p) * 10**(s + log10 p)`` equals ``arr * 10**s`` for *any*
@@ -787,15 +804,9 @@ def apply_log10_scale(arr, log10_scale):
     # arr passes through as an empty result instead of a trace-time error.
     peak = jax.lax.stop_gradient(jnp.max(jnp.abs(arr), initial=0.0))
     usable = peak > 0
-    safe_peak = jnp.where(usable, peak, jnp.ones_like(peak))
-    # With no peak to fold in (an all-zero arr) the value is 0 at any scale, but
-    # the derivative is still 10**log10_scale (an emission amplitude of exactly
-    # zero, #4255). Apply that scale in two halves, so a dimming past the float32
-    # range keeps a forward-mode tangent; a scale whose 10** overflows (a
-    # ~43 dex luminosity in float32) drops to 0, since 0 * inf is NaN (#1206).
-    half = 0.5 * jnp.where(jnp.isfinite(pow10(log10_scale)), log10_scale, 0.0)
-    net = jnp.where(usable, log10_scale + jnp.log10(safe_peak), half)
-    return (arr / safe_peak) * pow10(net) * pow10(jnp.where(usable, 0.0, half))
+    safe_peak = jnp.where(usable, peak, jnp.full_like(peak, zero_peak))
+    net = log10_scale + jnp.log10(safe_peak)
+    return (arr / safe_peak) * pow10(net)
 
 
 #: Default cotangent boost for :func:`loss_scaled_grad` [dimensionless].

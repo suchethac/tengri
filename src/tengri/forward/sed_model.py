@@ -142,7 +142,7 @@ from tengri.utils.grid import (
 )
 from tengri.utils.host_array import device_table
 from tengri.utils.physics_constants import C_KM_S, GAUSSIAN_FWHM_PER_SIGMA
-from tengri.utils.scale import apply_log10_scale, log10_four_pi_dl2
+from tengri.utils.scale import ZERO_PEAK_DIMMING, apply_log10_scale, log10_four_pi_dl2
 
 #: Gaussian-stencil quadrature for :meth:`SEDModel._line_igm_transmission`
 #: (#2520): a line is not a delta function in observed wavelength, so the
@@ -9554,7 +9554,7 @@ class SEDModel(_ModelRuntime):
             from tengri.utils.scale import pow10
 
             return self._in_forward_dtype(pow10(selected_log_lums + log10_scale))
-        flux = apply_log10_scale(selected_lums, log10_scale)
+        flux = apply_log10_scale(selected_lums, log10_scale, zero_peak=ZERO_PEAK_DIMMING)
         return self._in_forward_dtype(flux)
 
     def enable_fast_nebular(self, target_wavelengths, *, n_grid=16, ranges=None):

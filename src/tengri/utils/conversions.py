@@ -35,7 +35,13 @@ from tengri.utils.physics_constants import (
     L_SUN,
     MAGGIES_ZP_CGS,
 )
-from tengri.utils.scale import apply_log10_scale, log10_flux_scale, log10_four_pi_dl2
+from tengri.utils.scale import (
+    ZERO_PEAK_DIMMING,
+    ZERO_PEAK_UNDIMMING,
+    apply_log10_scale,
+    log10_flux_scale,
+    log10_four_pi_dl2,
+)
 
 __all__ = [
     "air_to_vacuum",
@@ -446,7 +452,7 @@ def lnu_to_fnu(
     redshift = jnp.asarray(redshift)
     dl_cm = jnp.asarray(dl_cm)
     log10_factor = log10_flux_scale(redshift, dl_cm)
-    return apply_log10_scale(lnu, log10_factor)
+    return apply_log10_scale(lnu, log10_factor, zero_peak=ZERO_PEAK_DIMMING)
 
 
 @jit
@@ -481,7 +487,7 @@ def fnu_to_lnu(
     redshift = jnp.asarray(redshift)
     dl_cm = jnp.asarray(dl_cm)
     log10_inv = log10_four_pi_dl2(dl_cm) - jnp.log10(1.0 + redshift)
-    return apply_log10_scale(fnu, log10_inv)
+    return apply_log10_scale(fnu, log10_inv, zero_peak=ZERO_PEAK_UNDIMMING)
 
 
 # ── Optical Depth & Attenuation ───────────────────────────────────

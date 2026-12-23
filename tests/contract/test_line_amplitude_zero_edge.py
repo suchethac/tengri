@@ -145,17 +145,32 @@ def test_float32_tangent_at_zero_shock_frac_matches_float64(dust):
 @pytest.mark.gradient
 def test_apply_log10_scale_keeps_the_slope_of_an_all_zero_array():
     """A zero array scaled by 10**s has value 0 and derivative 10**s."""
-    from tengri.utils.scale import apply_log10_scale
+    from tengri.utils.scale import (
+        ZERO_PEAK_DIMMING,
+        ZERO_PEAK_UNDIMMING,
+        apply_log10_scale,
+    )
 
     zeros = jnp.zeros(3)
     out, tangent = jax.jvp(lambda a: apply_log10_scale(a, -55.0), (zeros,), (jnp.ones(3),))
     np.testing.assert_array_equal(np.asarray(out), 0.0)
     np.testing.assert_allclose(np.asarray(tangent), 1e-55, rtol=1e-12)
-    # A scale whose 10** overflows the dtype keeps the value and derivative finite.
     with jax.enable_x64(False):
-        out, tangent = jax.jvp(
-            lambda a: apply_log10_scale(a, 43.0),
-            (jnp.zeros(3, jnp.float32),),
-            (jnp.ones(3, jnp.float32),),
+        zeros, ones = jnp.zeros(3, jnp.float32), jnp.ones(3, jnp.float32)
+        # Luminosity scale (30 dex): exact slope.
+        out, tangent = jax.jvp(lambda a: apply_log10_scale(a, 30.0), (zeros,), (ones,))
+        np.testing.assert_array_equal(np.asarray(out), 0.0)
+        np.testing.assert_allclose(np.asarray(tangent), 1e30, rtol=1e-5)
+        # A 10**43 past float32 keeps the value at 0, not NaN (#1206).
+        out = apply_log10_scale(zeros, 43.0)
+        np.testing.assert_array_equal(np.asarray(out), 0.0)
+        # Flux dimming: the tangent of a 1e30 luminosity survives the -55 dex scale.
+        _, tangent = jax.jvp(
+            lambda a: apply_log10_scale(a, -55.0, zero_peak=ZERO_PEAK_DIMMING),
+            (zeros,),
+            (1e30 * ones,),
         )
-    assert np.all(np.isfinite(np.asarray(out))) and np.all(np.isfinite(np.asarray(tangent)))
+        np.testing.assert_allclose(np.asarray(tangent), 1e-25, rtol=1e-5)
+        # Flux back to luminosity (+55 dex): value 0, not NaN.
+        out = apply_log10_scale(zeros, 55.0, zero_peak=ZERO_PEAK_UNDIMMING)
+        np.testing.assert_array_equal(np.asarray(out), 0.0)

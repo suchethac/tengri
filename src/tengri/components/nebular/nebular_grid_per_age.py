@@ -971,8 +971,15 @@ def build_per_age_table(
         else PER_AGE_RANK
     )
 
+    # The line list is the same at every node: keep the first traced row's, so the build
+    # runs no eager forward (#2914).
+    line_rows: list = []
+
     def chunk_fn(rows):
-        return _chunk_factors(setup, jax.tree.map(np.asarray, core(rows)), rank_cap)
+        out = jax.tree.map(np.asarray, core(rows))
+        if not line_rows and "line_waves" in out:
+            line_rows.append((out["line_waves"][0], out["line_sigma_kms"][0]))
+        return _chunk_factors(setup, out, rank_cap)
 
     lg, us, vs, errs, cols = chunk_runner(chunk_fn, pts, 5, PER_AGE_CHUNK_NODES)
     by_rank = np.asarray(errs)  # (node, rank, label): the row and probe bounds
@@ -1009,11 +1016,11 @@ def build_per_age_table(
     sub_obs, sub_rest = _subband_fallbacks(setup, n_uv)
     uv_waves = uv_sigma = None
     if n_uv and setup.filters is not None and setup.n_subbands is not None:
-        first = _core_row(setup, pts[0])  # one eager node: the line list is the same at every node
-        waves = np.asarray(first["line_waves"], dtype=np.float64)
+        first_waves, first_sigma = line_rows[0]
+        waves = np.asarray(first_waves, dtype=np.float64)
         order = np.argsort(waves, kind="stable")[:n_uv]
         uv_waves = jnp.asarray(waves[order])
-        uv_sigma = jnp.asarray(np.asarray(first["line_sigma_kms"], dtype=np.float64)[order])
+        uv_sigma = jnp.asarray(np.asarray(first_sigma, dtype=np.float64)[order])
     has_eb = dust_component is not None and eb_tau_grids is not None
     return NebularGridTable(
         axis_names=axis_names,
