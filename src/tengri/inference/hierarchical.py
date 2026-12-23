@@ -29,6 +29,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from tengri.components.stellar.sfh._latent_declining_exp import with_physical_declining_exp
 from tengri.inference._batching import AUTO, resolve_forward_chunk_size
 from tengri.inference._hierarchical_flat import run_flat_sampler
 from tengri.inference.fitter import _resolve_batch_fit_approx, resolve_method
@@ -1329,6 +1330,9 @@ class PopulationFitter:
                 gal_samples[name] = to_bounded(combined, lo, hi)
             if stochastic:
                 gal_samples["psd_xi"] = converged_p["gal_xi"][g] + all_res_p["gal_xi"][:, g]
+            gal_samples = with_physical_declining_exp(
+                gal_samples, self._template.spec.fixed_value("redshift")
+            )
             individual_samples.append(gal_samples)
 
         if verbose:
@@ -1718,6 +1722,9 @@ class PopulationFitter:
                 gal_samples[name] = to_bounded(combined, lo, hi)
             if stochastic:
                 gal_samples["psd_xi"] = converged_p["gal_xi"][g] + all_res_p["gal_xi"][:, g]
+            gal_samples = with_physical_declining_exp(
+                gal_samples, self._template.spec.fixed_value("redshift")
+            )
             individual_samples.append(gal_samples)
 
         if verbose:

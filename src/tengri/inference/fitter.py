@@ -4273,17 +4273,11 @@ class Fitter:
             # SMOOTH model -- chi2/N 0.34 read back as 9.00 (#1271).
             params["psd_xi"] = params_unbounded["psd_xi"]
             params["sfh_field_xi"] = params_unbounded["psd_xi"]
-        from tengri.components.stellar.sfh.registry import LATENT_DECLINING_EXP_NAMES
+        from tengri.components.stellar.sfh._latent_declining_exp import (
+            with_physical_declining_exp,
+        )
 
-        if all(n in params for n in LATENT_DECLINING_EXP_NAMES):
-            # Publish the physical pair the latents stand for, per draw, at this draw's
-            # redshift (fixed or free), so Posterior.params predicts as the fit did (#3871).
-            from tengri.components.stellar.sfh._latent_declining_exp import (
-                publish_physical_from_latents,
-            )
-
-            z = params["redshift"] if "redshift" in params else self.spec.fixed_value("redshift")
-            params.update(publish_physical_from_latents(params, z))
+        params = with_physical_declining_exp(params, self.spec.fixed_value("redshift"))
         return params
 
     # ── AOT pre-warm and adaptation persistence ──────────────────────

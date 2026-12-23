@@ -263,3 +263,40 @@ def test_batched_spectroscopy_publishes_the_physical_pair(latent_model):
         tau, frac = _physical_from(float(uw[i]), float(ua[i]))
         assert float(out[_TAU][i]) == pytest.approx(tau, rel=1e-10)
         assert float(out[_FRAC][i]) == pytest.approx(frac, rel=1e-10)
+
+
+def test_population_style_per_galaxy_draws_carry_the_pair():
+    """Per-galaxy draws (population and hierarchical) get the pair from the one helper (#3871)."""
+    from tengri.components.stellar.sfh._latent_declining_exp import (
+        with_physical_declining_exp,
+    )
+
+    uw = jnp.asarray([0.2, 0.7, 0.9])
+    ua = jnp.asarray([0.4, 0.5, 0.1])
+    out = with_physical_declining_exp({_U_W: uw, _U_AGE: ua}, fixed_redshift=0.05)
+    for i in range(3):
+        tau, frac = _physical_from(float(uw[i]), float(ua[i]))
+        assert float(out[_TAU][i]) == pytest.approx(tau, rel=1e-10)
+        assert float(out[_FRAC][i]) == pytest.approx(frac, rel=1e-10)
+    assert with_physical_declining_exp({_MASS: 10.0}) == {_MASS: 10.0}
+
+
+def test_every_physical_publish_site_uses_the_shared_helper():
+    """Enumerate the publish sites: each per-draw and per-galaxy builder calls the helper.
+
+    Structural: it reads the source of the publish sites and asserts the helper is called
+    where a per-galaxy or per-draw dict of physical values is built. A new site that builds
+    ``individual_samples`` or ``_to_physical`` without the helper fails here.
+    """
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[2] / "src" / "tengri"
+    helper = "with_physical_declining_exp("
+    hier = (root / "inference" / "hierarchical.py").read_text()
+    assert hier.count("individual_samples.append(gal_samples)") == hier.count(helper), (
+        "a per-galaxy publish site in hierarchical.py skips the shared helper"
+    )
+    fitter = (root / "inference" / "fitter.py").read_text()
+    assert helper in fitter, "Fitter._to_physical does not use the shared helper"
+    batched = (root / "inference" / "batched_spectro.py").read_text()
+    assert helper in batched, "batched _to_physical does not use the shared helper"

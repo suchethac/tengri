@@ -361,3 +361,29 @@ def publish_physical_from_latents(params, redshift):
     )
     tau_name, frac_name = PHYSICAL_DECLINING_EXP_NAMES
     return {tau_name: tau_gyr, frac_name: age_frac}
+
+
+def with_physical_declining_exp(samples, fixed_redshift=None):
+    """Return ``samples`` with the physical pair added when the latents are present (#3871).
+
+    The single publish helper for every fit entry point: single-galaxy, batched,
+    population and hierarchical draws all pass through here. A dict without both latents
+    is returned unchanged. The redshift is the draw's own ``redshift`` when it is sampled,
+    else ``fixed_redshift``.
+
+    Parameters
+    ----------
+    samples : Mapping
+        Physical-space draws, one entry per parameter name; arrays broadcast per draw.
+    fixed_redshift : float or None
+        The Fixed redshift of the model, used when ``redshift`` is not in ``samples``.
+
+    Returns
+    -------
+    dict
+        ``samples`` plus ``tau_gyr`` and ``age_frac`` when the latents are present.
+    """
+    if not all(name in samples for name in LATENT_DECLINING_EXP_NAMES):
+        return dict(samples)
+    z = samples.get("redshift", fixed_redshift)
+    return {**samples, **publish_physical_from_latents(samples, z)}
