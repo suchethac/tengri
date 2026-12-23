@@ -12614,28 +12614,9 @@ class SEDModel(_ModelRuntime):
             if not isinstance(component, AGNSEDComponent):
                 continue
             agn_templates = {}
-            skirtor = component._state.skirtor_templates if component._state is not None else None
-            # The exact path does not run AGN precompute, so ``_state`` carries
-            # no template. Load the SKIRTOR grid arrays here so the data always
-            # threads through jit (small compile) rather than baking into the
-            # trace as a constant (#1198). Guarded to the monolithic SKIRTOR
-            # model; composable blocks are handled by the recipe walk below.
-            if skirtor is None and getattr(component.config, "model", None) == "skirtor":
-                try:
-                    from tengri.components.agn.skirtor import _load_skirtor_default_grid
-
-                    skirtor = _load_skirtor_default_grid()
-                except FileNotFoundError:
-                    skirtor = None
-            if skirtor is not None:
-                agn_templates["skirtor"] = skirtor
-
             # Composable-block template libraries, keyed "<category>/<name>".
             # Driven by the *resolved recipe*, so any block that declares a
-            # ``template_loader`` threads, including ones added later. This
-            # replaces a gate on ``config.model == "skirtor"``, which published
-            # nothing for ``composable`` (the build-grammar default) and so let
-            # every torus library bake into the graph (#1383).
+            # ``template_loader`` threads, including ones added later (#1383).
             loaded = component._state.block_templates if component._state is not None else None
             if loaded is None:
                 loaded = collect_block_templates(component.block_recipe())
