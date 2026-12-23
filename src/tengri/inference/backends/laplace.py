@@ -644,12 +644,10 @@ def run_laplace(
             importance_df=importance_df,
         )
         importance_diagnostics["log_evidence_is"] += log_evidence_normalization
-        importance_diagnostics["importance_check"] = "on"
     else:
         # Draw samples from N(theta_MAP, H^{-1}); the importance check is off
         # (importance_draws == 0, the default), so the widths are unchecked.
         samples_flat = jax.random.multivariate_normal(key, theta_flat, cov, shape=(n_samples,))
-        importance_diagnostics["importance_check"] = "off"
 
     # Laplace log-evidence estimate. The loss is -log L + 0.5*sum(xi^2), i.e. the
     # prior enters UNNORMALIZED (standardized_neg_log_prior omits -(D/2) log 2pi).
@@ -706,6 +704,7 @@ def run_laplace(
             "grad_norm_at_expansion": grad_norm,
             "curvature_dtype": str(hessian.dtype),
             "expansion_point": expansion_point,
+            "importance_check": "on" if importance_draws > 0 else "off",
             **importance_diagnostics,
         },
         loss_history=None,
