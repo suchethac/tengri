@@ -612,6 +612,75 @@ def delta_line_matrix(
     return np.asarray(weights, dtype=np.float64)
 
 
+def line_subband_weights(
+    line_waves_rest: np.ndarray,
+    filters: tuple[list[np.ndarray], list[np.ndarray]],
+    convention: FilterConvention,
+    z: float,
+    wave_rest: np.ndarray,
+    n_subbands: int,
+    sigma_kms: np.ndarray | None = None,
+    delta_v_kms: np.ndarray | None = None,
+) -> np.ndarray:
+    r"""Sub-band response of emission lines for build-time tables.
+
+    Returns the band response [1/Hz] of a unit-luminosity Gaussian line restricted to
+    each of the K equal-filter-mass sub-bands. The sum over K equals the whole-band
+    response :func:`delta_line_matrix`.
+    """
+    from tengri.utils.grid_interp import _filter_weight_np, filter_support_slice, subband_edges
+
+    line_waves_rest = np.asarray(line_waves_rest, dtype=np.float64)
+    wave_rest = np.asarray(wave_rest, dtype=np.float64)
+    fw_all, ft_all = filters
+    n_filters = len(fw_all)
+    n_lines = len(line_waves_rest)
+
+    res = np.zeros((n_lines, n_filters, n_subbands), dtype=np.float64)
+
+    for f_idx in range(n_filters):
+        fw = np.asarray(fw_all[f_idx], dtype=np.float64)
+        ft = np.asarray(ft_all[f_idx], dtype=np.float64)
+
+        grid = np.sort(np.concatenate([wave_rest * (1.0 + z), fw]))
+        lo, hi = filter_support_slice(grid, fw)
+        grid = grid[lo:hi]
+
+        trans_on_grid = np.interp(grid, fw, ft, left=0.0, right=0.0)
+        tw_grid = trans_on_grid * _filter_weight_np(grid, convention)
+        # Use the filter's own nodes for normalization to match delta_line_matrix
+        whole_norm = np.trapezoid(ft * _filter_weight_np(fw, convention), fw)
+
+        edges = subband_edges(grid, tw_grid, n_subbands)
+
+        for k in range(n_subbands):
+            e_lo, e_hi = edges[k], edges[k+1]
+            mask = (fw > e_lo) & (fw < e_hi)
+            sub_fw = fw[mask]
+            sub_ft = ft[mask]
+
+            t_lo = np.interp(e_lo, fw, ft, left=0.0, right=0.0)
+            t_hi = np.interp(e_hi, fw, ft, left=0.0, right=0.0)
+
+            sub_fw = np.concatenate([[e_lo], sub_fw, [e_hi]])
+            sub_ft = np.concatenate([[t_lo], sub_ft, [t_hi]])
+
+            sub_res = delta_line_matrix(
+                line_waves_rest,
+                [sub_fw],
+                [sub_ft],
+                z,
+                convention,
+                sigma_kms=sigma_kms,
+                delta_v_kms=delta_v_kms,
+            )
+
+            sub_norm = np.trapezoid(sub_ft * _filter_weight_np(sub_fw, convention), sub_fw)
+            res[:, f_idx, k] = sub_res[:, 0] * (sub_norm / whole_norm)
+
+    return res
+
+
 def _flatten_spec(spec: BandSpec):
     return (), spec
 
