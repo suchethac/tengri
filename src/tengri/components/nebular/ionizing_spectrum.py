@@ -41,10 +41,10 @@ import numpy as np
 from tengri.components.lyc import LYMAN_LIMIT_AA, edge_trapezoid
 from tengri.components.nebular._constants import _C_AA, _H_PLANCK
 from tengri.config.exceptions import ConfigError
-from tengri.utils.atomic_io import atomic_path
 from tengri.utils.blas_threads import single_thread_blas
 from tengri.utils.host_array import host_array
 from tengri.utils.physics_constants import L_SUN as _LSUN
+from tengri.utils.precomp_cache import write_cache_file
 
 #: Version constant for ionizing-spectrum precomputation table.
 #: Bump when the curve-fit algorithm, the table layout, or field set changes.
@@ -183,9 +183,7 @@ def _ionspec_disk_cache_dir() -> _Path:
     else:
         xdg = _os.environ.get("XDG_CACHE_HOME", "").strip()
         base = (_Path(xdg).expanduser() if xdg else _Path.home() / ".cache") / "tengri_jax_cache"
-    out = base / "ionspec_tables"
-    out.mkdir(parents=True, exist_ok=True)
-    return out
+    return base / "ionspec_tables"
 
 
 def _load_ionspec_disk(key: tuple) -> dict | None:
@@ -218,19 +216,18 @@ def _load_ionspec_disk(key: tuple) -> dict | None:
 
 
 def _store_ionspec_disk(key: tuple, result: dict) -> None:
-    """Persist an ionspec table to disk. Failures are silently swallowed."""
-    try:
-        path = _ionspec_disk_cache_dir() / f"{_fingerprint_hash(key)}.npz"
-        with atomic_path(path) as tmp:
-            np.savez(
-                tmp,
-                ionspec_table=result["ionspec_table"],
-                logqion_table=result["logqion_table"],
-                n_met=np.asarray(result["n_met"]),
-                n_age=np.asarray(result["n_age"]),
-            )
-    except OSError:
-        pass
+    """Persist an ionspec table to disk; a failed write warns once and never raises."""
+    write_cache_file(
+        _ionspec_disk_cache_dir(),
+        f"{_fingerprint_hash(key)}.npz",
+        lambda tmp: np.savez(
+            tmp,
+            ionspec_table=result["ionspec_table"],
+            logqion_table=result["logqion_table"],
+            n_met=np.asarray(result["n_met"]),
+            n_age=np.asarray(result["n_age"]),
+        ),
+    )
 
 
 # Ionization edges (Angstrom): from cue/constants.py
