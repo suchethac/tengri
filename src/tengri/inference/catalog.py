@@ -320,8 +320,16 @@ class Catalog:
         rather than the table::
 
             # observation bands ("sdss_g", "sdss_r")
-            Catalog(model, table, flux_cols=["FLUX_G", "FLUX_R"],
-                    err_cols=["ERR_G", "ERR_R"], flux_unit="cgs_fnu")
+            Catalog(
+                model,
+                table,
+                flux_cols=["FLUX_G", "FLUX_R"],
+                err_cols=["ERR_G", "ERR_R"],
+                flux_unit="cgs_fnu",
+            )
+
+        A list that gives one position another position's default name (the
+        observation's own names in a different order) raises ``ParameterError``.
     err_cols : list[str], optional
         Error column names in your table, bound positionally the same way. If
         None, use ``"{name}_err"`` for each band.
