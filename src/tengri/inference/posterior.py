@@ -1083,12 +1083,19 @@ class Posterior:
         -------
         tuple
             ``(median, lo_68, hi_68)`` of Hα/Hβ (dimensionless ratio).
-            For MAP results, all three values are equal.
+            For MAP results, all three values are equal. NaN when no draw has
+            both lines detected.
 
         Raises
         ------
         ValueError
             If Hα or Hβ fluxes are not available.
+
+        Warns
+        -----
+        UserWarning
+            If any draw has a non-positive Hα or Hβ flux. The ratio is undefined
+            for such a draw, so the percentiles describe the remaining draws only.
 
         Notes
         -----
@@ -1119,12 +1126,22 @@ class Posterior:
                 return self.eline_fluxes[idx]
             return self.eline_fluxes[:, idx]
 
-        eps = 1e-30
-        ratio = jnp.maximum(_get("Halpha"), eps) / jnp.maximum(_get("Hbeta"), eps)
+        ha, hb = _get("Halpha"), _get("Hbeta")
+        # Same non-detection rule as bpt_nii: a clamped ratio would read as a measurement (#1404).
+        ok = (ha > 0) & (hb > 0)
+        ratio = jnp.where(ok, ha / jnp.where(ok, hb, 1.0), jnp.nan)
         if ratio.ndim == 0:
             v = float(ratio)
             return (v, v, v)
-        lo, med, hi = jnp.percentile(ratio, jnp.array([16.0, 50.0, 84.0]))
+        n_undefined = int(jnp.sum(~ok))
+        if n_undefined:
+            warnings.warn(
+                f"Hα/Hβ is undefined in {n_undefined} of {ratio.shape[0]} draws (non-positive "
+                "Hα or Hβ flux); the percentiles describe the remaining draws only.",
+                UserWarning,
+                stacklevel=2,
+            )
+        lo, med, hi = jnp.nanpercentile(ratio, jnp.array([16.0, 50.0, 84.0]))
         return (float(med), float(lo), float(hi))
 
     # ── Component decomposition (AGN + host) ─────────────────────

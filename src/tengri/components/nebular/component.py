@@ -1443,13 +1443,11 @@ class NebularSEDComponent(TemplateThreading):
 
 
 def _line_ratio_floor() -> float:
-    """The guard floor these line ratios divide by, made representable (#1568).
+    """The luminosity at or below which a line counts as not emitted (#1404, #1568).
 
-    ``1e-300`` is far below float32's smallest subnormal (1.4e-45), so in
-    float32 every ``jnp.maximum(x, _line_ratio_floor())`` below was
-    ``jnp.maximum(x, 0.0)``: the floor did not clamp, and a dark line divided
-    by another dark line gave ``0/0 = NaN`` rather than the finite ratio the
-    clamp exists to produce.
+    ``1e-300`` is far below float32's smallest subnormal (1.4e-45), so it is
+    made representable: a floor that rounds to 0 in float32 would put the
+    threshold at a different place there than in float64.
 
     Evaluated at trace time, not import time: ``representable_floor`` resolves
     against the *working* dtype, so a module-level constant computed once at
@@ -1493,10 +1491,8 @@ def _line_lums_for_ratios(derived):
     Notes
     -----
     Ratios in the live regime are unchanged in float64 (a common factor,
-    divided out). The only values that move are the degenerate ones where a
-    line is *exactly* zero and the floor clamps: those become less extreme,
-    since the floor is absolute while the luminosities are now relative. Both
-    before and after, that number means "no emission", not a measurement.
+    divided out). A line at or below :func:`_line_ratio_floor` is not emitted,
+    and a ratio that needs it is NaN (#1404).
 
     This deliberately does not serve :func:`_line_luminosity_helper`, which
     returns *absolute* line luminosities in Lsun (#1206 §A) via its own
