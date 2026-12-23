@@ -51,7 +51,7 @@ N_SAMPLES = 1000
 N_CHAINS = 4
 
 # Fixed design constants.
-SEED = 7  # truth: field realization; the seed is pinned for reproducibility
+SEED = 3  # truth: field amplitude, timescale and realization
 MOCK_KEY = 0  # noise draw for the mock observation
 FIT_KEY_A = 1  # NUTS key for the delayed-tau fit
 FIT_KEY_B = 2  # NUTS key for the stochastic fit
@@ -59,7 +59,6 @@ CAL_FLOOR = 0.01  # calibration floor of the noise model, as a fraction of the m
 SNR = 30.0  # per-band photometric signal-to-noise of the mock
 Z = 0.05  # fixed redshift of the mock galaxy
 N_GRID = 16  # field latents of the stochastic SFH
-PRESENT_SFR = 20.0  # Msun/yr: injected present-day SFR after mass rescaling
 
 BANDS = [
     "galex_fuv",
@@ -79,9 +78,11 @@ BANDS = [
 #
 # The truth is a double-power-law backbone modulated by a stochastic field,
 # SFR(t) = SFR_DPL(t) x exp(GP(t) - 1/2 K0), with a damped-random-walk power
-# spectrum. The field amplitude, timescale, and realization are one prior draw at a pinned
-# seed, chosen because it has a recent burst: the SFR averaged over the last 10 Myr is at
-# least twice the average over the last 100 Myr.
+# spectrum. The backbone is a star-forming galaxy that has formed 10^10.5 Msun. The field
+# amplitude, timescale, and realization are one prior draw, the first seed whose history has
+# a recent burst: an SFR over the last 10 Myr at least twice the average over the last
+# 100 Myr. About one prior draw in ten passes that cut, so the galaxy is a selected case, and
+# the selection uses the injected history only.
 #
 # The observation is photometry only: GALEX FUV and NUV, SDSS ugriz, and 2MASS JHKs,
 # at a per-band signal-to-noise of 30, with Gaussian noise drawn from a fixed key.
@@ -140,26 +141,16 @@ spec = model_stoch.spec
 # Draw one field realization and pin the dpl backbone.
 draw = spec.sample(jax.random.PRNGKey(SEED))
 dpl = {
-    "sfh_dpl_alpha": 3.0,
-    "sfh_dpl_beta": 2.0,
+    "sfh_dpl_alpha": 1.0,
+    "sfh_dpl_beta": 1.0,
     "sfh_dpl_age_frac": 12.0 / float(age_at_z(Z)),
-    "sfh_dpl_tau_gyr": 2.0,
+    "sfh_dpl_tau_gyr": 6.0,
     "sfh_dpl_log_total_mass": 10.5,
 }
 truth = {**draw, **{k: jnp.array(v) for k, v in dpl.items()}}
 
-# Rescale the total mass so the injected present-day SFR is PRESENT_SFR.
-_sfh = model_stoch.predict_sfh(truth, grid="native")
-_t = np.asarray(_sfh["t_gyr"])
-_sfr = np.asarray(_sfh["sfr_full"])
-_now = int(np.argmin(_t))
-present_sfr = float(_sfr[_now])
-truth["sfh_dpl_log_total_mass"] = jnp.array(
-    float(truth["sfh_dpl_log_total_mass"]) + np.log10(PRESENT_SFR / present_sfr)
-)
-
 QUANTITIES = {
-    "stellar_mass": "stellar mass [Msun]",
+    "stellar_mass": "stellar mass formed [Msun]",
     "sfr_10myr": "SFR, last 10 Myr [Msun/yr]",
     "sfr_100myr": "SFR, last 100 Myr [Msun/yr]",
     "mass_weighted_age_gyr": "mass-weighted age [Gyr]",
@@ -322,7 +313,7 @@ for ax, column, ylabel in zip(
         ax.bar(x + (i - 0.5) * width, [rows[k][column] for k in QUANTITIES], width, label=name)
     ax.axhline(0, color="0.4", lw=0.6)
     ax.set_xticks(x)
-    ax.set_xticklabels(["stellar mass", "SFR 10 Myr", "SFR 100 Myr", "mass-wtd age"], fontsize=8)
+    ax.set_xticklabels(["mass formed", "SFR 10 Myr", "SFR 100 Myr", "mass-wtd age"], fontsize=8)
     ax.set_ylabel(ylabel)
 axes[0].legend(fontsize=8, framealpha=0.92)
 fig.tight_layout()
