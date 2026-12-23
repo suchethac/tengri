@@ -4821,8 +4821,8 @@ class Fitter:
            Setting Path Lengths in Hamiltonian Monte Carlo," JMLR, 15, 1593 (2014).
            https://arxiv.org/abs/1111.4246
 
-        .. [2] P. Behroozi, "The Ray Tracing Sampler," arXiv:2504.20029 (2025).
-           https://arxiv.org/abs/2504.20029
+        .. [2] P. Behroozi, "The Ray Tracing Sampler," arXiv:2510.25824 (2025).
+           https://arxiv.org/abs/2510.25824
 
         .. [3] L. Zhang et al., "Pathfinder: Parallel quasi-Newton variational
            inference," JMLR, 23, 306 (2022).

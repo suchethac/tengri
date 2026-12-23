@@ -2422,7 +2422,7 @@ def _default_nonparametric_bin_edges_from_z(resolved: dict) -> None:
     shape toward ages the ladder happens to offer a bin for. This builds the
     default ladder from the source redshift instead, via
     :func:`~tengri.components.stellar.sfh.nonparametric.make_agebins_from_zred`
-    (the Prospector-beta scheme, Wang et al. 2024): for a source redshift
+    (the Prospector-beta scheme, Wang et al. 2023): for a source redshift
     ``<= 3`` the two youngest edges stay fixed (30 Myr, 100 Myr) and the
     remaining interior edges are log-spaced up to 90% of the universe age;
     for ``> 3`` the universe is too young to hold a 100 Myr bin and still
