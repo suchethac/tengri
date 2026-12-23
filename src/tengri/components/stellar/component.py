@@ -708,7 +708,7 @@ def _cic_integrand(ssp_ages_yr, sfh_fn, sfh_kwargs, sfh_spec_fn, tab_lbt_yr, t_o
     )
     # #765: inject the SFH's exact bin edges as knots so the step transitions of
     # binned SFHs are represented sharply. A tabulated SFH's own nodes ARE its
-    # exact knots. Parametric families have no bin edges (None).
+    # exact knots. Of the parametric families, ``dpl`` gets onset knots (#4366), the rest None.
     edges_yr = tab_lbt_yr if tab_lbt_yr is not None else _sfh_bin_edges_yr(sfh_spec_fn, sfh_kwargs)
     if tab_lbt_yr is not None:
         # Table nodes younger than the youngest SSP age keep their place: clamped up to
