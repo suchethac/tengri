@@ -706,7 +706,7 @@ def _band_columns():
 
 @pytest.mark.limit
 def test_reads_are_scipy_exact_inside_the_gate_bands():
-    """Values are SciPy's PCHIP to round-off even where the smooth gates are partly open (#3434)."""
+    """Values are SciPy's PCHIP to round-off inside the smooth gates' bands (#3434)."""
     from scipy.interpolate import PchipInterpolator
 
     x, y = _band_columns()

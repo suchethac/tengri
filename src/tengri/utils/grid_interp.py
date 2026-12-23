@@ -1689,8 +1689,9 @@ def _smooth_edge_slope(
     over a relative width (``_PCHIP_GATE_WIDTH_EDGE`` in units of the boundary
     secant; ``_PCHIP_GATE_WIDTH_ANGLE`` smooths the extremum/cap switch through
     m0 = 0 and is the same gate in float32 and float64). The slope is then
-    C1 in the data, and agrees with SciPy's ``PchipInterpolator`` ``_edge_case``
-    away from the switches. ``h0, h1`` are the two boundary interval widths
+    C1 in the data, and differs from SciPy's ``PchipInterpolator`` ``_edge_case``
+    only inside the gate bands (it supplies the derivative alone, see
+    :func:`_with_smooth_gradient`). ``h0, h1`` are the two boundary interval widths
     (scalars); ``m0, m1`` are the corresponding secant slopes (arrays).
     ``fence=True`` keeps the two products apart under jit, so a jitted program
     returns the eager bits (XLA otherwise contracts the canceling difference
@@ -1727,6 +1728,9 @@ def _smooth_edge_slope(
     return jnp.where(live, m0 * g_hi * w, 0.0)
 
 
+# The smooth gates above never set a value: the public tangents below return the hard
+# SciPy limiter and borrow only the derivative of the smooth one (#3434 keeps reads
+# SciPy-exact; #4154 keeps the gradient continuous).
 def _hard_interior_slope(w1, w2, d_left, d_right):
     """SciPy's interior tangent (weighted harmonic mean, zero unless the secants share a sign).
 
@@ -1800,12 +1804,17 @@ def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray, *, fence: bool = False) -> jnp
     -------
     jnp.ndarray, shape (n, *rest)
         Per-node tangents that make the piecewise cubic monotone (no overshoot)
-        on monotone data, C¹ in the query coordinate, and C¹ in the data: the
-        original Fritsch & Carlson (1980) limiter is approximated with smooth
-        gates so the derivative does not jump when the data cross a switch.
-        The interior gate is a smoothstep in the dimensionless secant ratio
-        ``small / big`` over relative width ``_PCHIP_GATE_WIDTH_INTERIOR``; the
-        endpoints use :func:`_pchip_edge_slope`.
+        on monotone data and C¹ in the query coordinate. The **values** are
+        SciPy's ``PchipInterpolator`` tangents (the hard Fritsch & Carlson (1980)
+        limiter). The **derivative with respect to the data** is that of a smoothed
+        limiter, so it does not jump when the data cross a switch: each hard switch
+        is replaced by a smoothstep and the tangent of the read is the jvp of the
+        smoothed version (:func:`_with_smooth_gradient`). The two differ only inside
+        the gate bands: interior secant ratio ``small / big`` below
+        ``_PCHIP_GATE_WIDTH_INTERIOR``, edge slope within ``_PCHIP_GATE_WIDTH_EDGE``
+        (in units of the boundary secant) of zero or of the 3x cap, and the angle
+        gate ``_PCHIP_GATE_WIDTH_ANGLE``. There the gradient is that of the smooth
+        surrogate, not of the hard value.
     """
     h = jnp.diff(x)  # (n-1,)
     delta = jnp.diff(y, axis=0) / _bcast_axis0(h, y.ndim)  # (n-1, *rest)
