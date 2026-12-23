@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Integration tests for stellar mass and derived quantities.
 
-Verifies that SEDModel.predict_sfh_quantities() and SEDModel.predict_derived()
+Verifies that SEDModel.predict_sfh_quantities() and SEDModel._predict_derived()
 return physically reasonable values using real SSP data.
 """
 
@@ -145,14 +145,14 @@ class TestStellarMass:
         )
 
 
-# ── 2. Derived Quantities (via predict_derived) ───────────────────
+# ── 2. Derived Quantities (via _predict_derived) ───────────────────
 
 
 class TestDerivedQuantities:
-    """Verify predict_derived returns physical values."""
+    """Verify _predict_derived returns physical values."""
 
     def test_all_keys_present(self, model, fiducial_params):
-        derived = model.predict_derived(fiducial_params)
+        derived = model._predict_derived(fiducial_params)
         expected_keys = {
             "stellar_mass",
             "stellar_mass_surviving",
@@ -170,7 +170,7 @@ class TestDerivedQuantities:
         but a skip-everything run would report as a pass having checked nothing.
         The count is asserted so that cannot happen silently.
         """
-        derived = model.predict_derived(fiducial_params)
+        derived = model._predict_derived(fiducial_params)
         checked = 0
         for key, val in derived.items():
             if val is None:  # stellar_mass_surviving can legitimately be None
@@ -187,19 +187,19 @@ class TestDerivedQuantities:
         )
 
     def test_sfr_positive_for_star_forming(self, model, fiducial_params):
-        derived = model.predict_derived(fiducial_params)
+        derived = model._predict_derived(fiducial_params)
         assert float(derived["sfr_100myr"]) > 0.0, "SFR_100Myr must be > 0"
         assert float(derived["sfr_10myr"]) > 0.0, "SFR_10Myr must be > 0"
 
     def test_ssfr_reasonable_range(self, model, fiducial_params):
         """sSFR for a star-forming galaxy should be ~1e-14 to 1e-7 yr^-1."""
-        derived = model.predict_derived(fiducial_params)
+        derived = model._predict_derived(fiducial_params)
         ssfr = float(derived["ssfr"])
         assert 1e-16 < ssfr < 1e-6, f"sSFR = {ssfr:.2e} yr^-1 outside plausible range"
 
     def test_mstar_consistent_between_methods(self, model, fiducial_params):
-        """predict_derived and predict_sfh_quantities should agree on mass."""
-        derived = model.predict_derived(fiducial_params)
+        """_predict_derived and predict_sfh_quantities should agree on mass."""
+        derived = model._predict_derived(fiducial_params)
         sfh = model.predict_sfh_quantities(fiducial_params)
 
         np.testing.assert_allclose(
@@ -214,7 +214,7 @@ class TestDerivedQuantities:
 
         dust_slope=-0.7 and redshift=0.1 are Fixed on ``spec`` (#2296: the
         free-only params dict below legitimately omits them), so both
-        predict_derived and predict_sfh_quantities must resolve them from the
+        _predict_derived and predict_sfh_quantities must resolve them from the
         spec identically and return the same stellar_mass to within 1e-6
         relative tolerance. Regression test for the refactor from
         parameters.is_fixed(name) → parameters.get_fixed_values().
@@ -233,7 +233,7 @@ class TestDerivedQuantities:
             "dust_tau_diff": 0.3,
         }
 
-        derived = model.predict_derived(params_with_fixed)
+        derived = model._predict_derived(params_with_fixed)
         sfh = model.predict_sfh_quantities(params_with_fixed)
 
         m_derived = float(derived["stellar_mass"])
@@ -246,7 +246,7 @@ class TestDerivedQuantities:
             rtol=1e-6,
             err_msg=(
                 f"Fixed params handled inconsistently: "
-                f"predict_derived={m_derived:.4e}, "
+                f"_predict_derived={m_derived:.4e}, "
                 f"predict_sfh_quantities={m_sfh:.4e}"
             ),
         )

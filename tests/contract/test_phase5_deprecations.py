@@ -10,7 +10,6 @@ deprecated                 replacement
 =========================  ==========================================
 ``predict_rest_sed``       ``pred.rest_sed()``
 ``predict_obs_sed``        ``pred.obs_sed()``
-``predict_derived``        ``pred.properties``
 ``predict_magnitudes``     ``pred.magnitudes()``
 ``predict_sfh_quantities`` ``predict_properties(names=...)``
 ``predict_sed_quantities`` ``predict_properties(names=...)``
@@ -39,7 +38,6 @@ pytestmark = pytest.mark.contract
 DEPRECATED = [
     "predict_rest_sed",
     "predict_obs_sed",
-    "predict_derived",
     "predict_magnitudes",
     "predict_sfh_quantities",
     "predict_sed_quantities",

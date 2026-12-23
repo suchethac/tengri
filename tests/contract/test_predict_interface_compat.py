@@ -51,11 +51,6 @@ def _no_dep_warnings():
 class TestTwinShims:
     """Migration-era ``*_components`` twins: warn + bit-exact pass-through."""
 
-    def test_photometry_twin_warns_and_matches(self, model):
-        with pytest.warns(DeprecationWarning, match="predict_photometry"):
-            via_shim = model.predict_photometry_components({})
-        chex.assert_trees_all_close(via_shim, model._photometry_via_state({}), rtol=0)
-
     def test_sfh_quantities_twin_warns_and_matches(self, model):
         from tengri.forward import state_to_sfh_quantities
 

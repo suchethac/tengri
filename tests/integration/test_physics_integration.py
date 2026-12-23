@@ -77,7 +77,7 @@ class TestStellarMassConsistency:
     def test_surviving_less_than_formed(self, ssp_data, filters):
         """Surviving mass < formed mass (stellar evolution returns mass)."""
         model, params = _make_model(ssp_data, filters)
-        d = model.predict_derived(params)
+        d = model._predict_derived(params)
         mass_formed = float(d["stellar_mass"])
         mass_surv = d["stellar_mass_surviving"]
 
@@ -97,7 +97,7 @@ class TestStellarMassConsistency:
     def test_return_fraction_physical(self, ssp_data, filters):
         """Surviving/formed mass ratio in [0.3, 0.9] for Chabrier IMF."""
         model, params = _make_model(ssp_data, filters)
-        d = model.predict_derived(params)
+        d = model._predict_derived(params)
         mass_formed = float(d["stellar_mass"])
         mass_surv = d["stellar_mass_surviving"]
 
@@ -110,8 +110,8 @@ class TestStellarMassConsistency:
         model1, params1 = _make_model(ssp_data, filters, sfh_tsnorm_log_total_mass=1.0)
         model2, params2 = _make_model(ssp_data, filters, sfh_tsnorm_log_total_mass=1.301)
 
-        d1 = model1.predict_derived(params1)
-        d2 = model2.predict_derived(params2)
+        d1 = model1._predict_derived(params1)
+        d2 = model2._predict_derived(params2)
         ratio = float(d2["stellar_mass"]) / float(d1["stellar_mass"])
         np.testing.assert_allclose(ratio, 2.0, rtol=0.1, err_msg=f"Mass ratio = {ratio:.3f}")
 

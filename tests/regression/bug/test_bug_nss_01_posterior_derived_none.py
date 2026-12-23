@@ -14,7 +14,7 @@ pytestmark = pytest.mark.regression_bug
 class TestBugNSS01PosteriorDerivedNone:
     """posterior.py:252-255 — derived must handle None-valued fields gracefully.
 
-    Root cause: predict_derived() returns stellar_mass_surviving=None when
+    Root cause: _predict_derived() returns stellar_mass_surviving=None when
     ssp_data.ssp_mass_remaining is absent. posterior.derived then tries
     jnp.stack([None, None, ...]) which fails with TypeError.
 

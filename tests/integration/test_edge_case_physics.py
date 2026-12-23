@@ -224,7 +224,7 @@ class TestHighBurstiness:
         model = SEDModel(spec, ssp_data, filters=filters)
         params = spec.sample(jax.random.PRNGKey(42))
 
-        d = model.predict_derived(params)
+        d = model._predict_derived(params)
         assert float(d["stellar_mass"]) > 0, "Negative stellar mass"
         assert np.isfinite(float(d["sfr_100myr"])), "Non-finite SFR"
 

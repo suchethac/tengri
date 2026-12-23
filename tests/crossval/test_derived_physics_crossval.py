@@ -324,7 +324,7 @@ class TestRandomParameterPhysics:
             assert jnp.all(sed >= 0), f"Negative SED for draw {i}"
 
             # Derived quantities must be physical
-            d = model.predict_derived(params)
+            d = model._predict_derived(params)
             mass = float(d["stellar_mass"])
             assert mass > 0, f"Negative mass for draw {i}"
             assert mass < 1e15, f"Unreasonable mass {mass:.3e} for draw {i}"

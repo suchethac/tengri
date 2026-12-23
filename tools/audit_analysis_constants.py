@@ -203,12 +203,12 @@ def probe_posterior_derived(
 ) -> dict[str, Any]:
     """Probe Posterior.derived property for closure-captured constants.
 
-    The derived property loops over samples and calls predict_derived
+    The derived property loops over samples and calls _predict_derived
     (non-JIT). This test checks if we can efficiently vmap it.
     """
     print(f"  Testing Posterior.derived loop simulation (batch_size={batch_size})...", flush=True)
 
-    # Simulate what Posterior.derived does: loop over samples and call predict_derived
+    # Simulate what Posterior.derived does: loop over samples and call _predict_derived
     batch_params = {
         k: jnp.tile(v[None], (batch_size,) + ((1,) * v.ndim if hasattr(v, "ndim") else ()))
         if hasattr(v, "ndim")

@@ -147,7 +147,6 @@ def test_fixed_key_refused_by_entry_points(
 DEPRECATED_ALIASES = [
     "predict_rest_sed",
     "predict_obs_sed",
-    "predict_derived",
     "predict_magnitudes",
 ]
 
