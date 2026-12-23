@@ -69,9 +69,9 @@ tengri = "tengri.cli:main"
 [project.optional-dependencies]
 nuts = ["blackjax>=1.6"]
 optax = ["optax>=0.2"]
-# Grain-model attenuation laws (wd01_*, d03_*, hd23_*) wrap the
-# dust-extinction package rather than reimplementing the profiles.
-grain-dust = ["dust-extinction>=1.0"]
+# Grain-model attenuation laws (wd01_*, d03_*, hd23_*, j13_mwrv31, y24_mwrv31)
+# wrap the dust-extinction package rather than reimplementing the profiles.
+grain-dust = ["dust-extinction>=1.5"]
 # Downloading filter curves from the SVO Filter Profile Service. Optional
 # because `_fetch_from_svo` was already written as an optional import --
 # `try: from astroquery.svo_fps import SvoFps / except ImportError: raise
@@ -97,9 +97,10 @@ mps = ["jax-mps>=0.11.0; sys_platform == 'darwin'"]
 all = [
     "blackjax>=1.6",
     "optax>=0.2",
-    # Grain-model attenuation laws (wd01_*, d03_*, hd23_*) need this; without
-    # it those laws raise ImportError at predict time, so "[all]" must ship it.
-    "dust-extinction>=1.0",
+    # Grain-model attenuation laws (wd01_*, d03_*, hd23_*, j13_mwrv31, y24_mwrv31)
+    # need this; without it those laws raise ImportError at predict time, so
+    # "[all]" must ship it.
+    "dust-extinction>=1.5",
     # SVO filter downloads; see the `filters` extra above.
     "astroquery>=0.4",
 ]

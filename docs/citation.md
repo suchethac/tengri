@@ -345,6 +345,20 @@ the forward model, and listed oldest first within each group.
   [doi:10.1093/mnras/264.1.161](https://doi.org/10.1093/mnras/264.1.161).
 - Interstellar dust grain attenuation properties. Draine (2003),
   [doi:10.1146/annurev.astro.41.011802.094840](https://doi.org/10.1146/annurev.astro.41.011802.094840).
+- Three-component DustEm grain model (DBP90). Désert et al. (1990),
+  [1990A&A...237..215D](https://ui.adsabs.harvard.edu/abs/1990A%26A...237..215D).
+- Dust grain model consistent with extinction, emission, and abundance
+  constraints (BARE-GR-S). Zubko et al. (2004),
+  [doi:10.1086/382351](https://doi.org/10.1086/382351).
+- Dust SED from the ultraviolet to the millimeter with DustEM (C11).
+  Compiègne et al. (2011),
+  [doi:10.1051/0004-6361/201015292](https://doi.org/10.1051/0004-6361/201015292).
+- Hidden reservoir of Fe/FeS in interstellar silicates, the silicate update
+  behind the J13 curve. Köhler et al. (2014),
+  [doi:10.1051/0004-6361/201423985](https://doi.org/10.1051/0004-6361/201423985).
+- THEMIS 2.0 grain model, self-consistent across extinction, emission and
+  polarization. Ysard et al. (2024),
+  [doi:10.1051/0004-6361/202348391](https://doi.org/10.1051/0004-6361/202348391).
 
 ### Dust emission
 
