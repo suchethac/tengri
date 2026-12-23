@@ -10918,7 +10918,7 @@ def _analyze_wildcard_intent(
 #: cannot drift into three different answers to "was this name requested?"
 #: again -- a bare ``("user_prior", "user_fixed")`` tuple in the first two
 #: once omitted ``user_free``, so `slope_bc: FREE` built and resolved
-#: correctly but vanished on the very next ``to_groups()``/``from_config()``
+#: correctly but vanished on the very next ``to_groups()`` call
 #: round-trip: reparsing the emitted dict gave a model with no free dust
 #: parameter at all, and `predict_photometry` silently accepted (and
 #: ignored) an explicit ``dust_slope_bc`` value for it.
