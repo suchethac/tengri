@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Composite dense_basis SFH: tx_frac never reaches the forward model (#1031).
 
-``mean_sfh_type=["dense_basis", "field"]`` registers ``sfh_dbp_tx_frac_*``
+``mean_sfh_type=["dense_basis", "field"]`` registers ``sfh_dbp_tx_z_*``
 correctly in the spec and moves them through ``predict_sfh`` — but the forward
 model never sees them. Photometry is **bit-identical** across the whole
-``tx_frac`` range:
+``tx_z`` range:
 
 ===================  ===================  ==========================
 SFH                  tx_frac moves SFH?   tx_frac moves photometry?
@@ -15,7 +15,7 @@ SFH                  tx_frac moves SFH?   tx_frac moves photometry?
 ===================  ===================  ==========================
 
 The composed SFH function dispatches per-component on **public** names
-(``sfh_dbp_tx_frac_0``) — deliberately, so two additive SFH components that
+(``sfh_dbp_tx_z_0``) — deliberately, so two additive SFH components that
 share an internal kwarg (both carry a ``log_total_mass``) cannot collide. The
 kwargs handed to it are keyed by *internal* name, so the composer matches
 nothing and dense_basis is evaluated with no parameters at all. In some
@@ -70,9 +70,9 @@ def _build(ssp_data, observation, sfh_type):
 
 
 def _sweep_tx(model, key=0):
-    """Photometry across the tx_frac range, holding every other param fixed."""
+    """Photometry across the tx_z range, holding every other param fixed."""
     params = dict(model.spec.sample(jax.random.PRNGKey(key)))
-    tx = next(p for p in model.spec.free_params if "tx_frac" in p)
+    tx = next(p for p in model.spec.free_params if "tx_z" in p)
     return tx, [model.predict_photometry({**params, tx: jnp.asarray(v)}) for v in _TX_SWEEP]
 
 

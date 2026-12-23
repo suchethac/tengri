@@ -53,6 +53,14 @@ event may not choose is refused by :func:`scope_problems` (a push, the nightly a
 manual runs and a ``full-tests`` pull request owe scope ``all``; a draft owes
 ``none``). A failure to list the jobs is a problem, never an approval.
 
+A nightly on a commit an earlier nightly already finished
+---------------------------------------------------------
+When ``main`` has not moved since the last finished nightly, the gate chooses scope
+``repeat``: no shard, gallery, slow, coverage or crossval job runs, and the verdict of
+the earlier run stands (:func:`repeat_problems`). A repeat of a red run is red, and a
+repeat that names no earlier run, or one without a verdict, is red too. Only
+``schedule`` may repeat; a manual run and a re-run always test everything.
+
 ``labeled``, ``unlabeled`` and ``edited`` are pull-request triggers so that adding
 the ``full-tests`` label starts the full run and a base retarget re-runs the gate.
 Every such event re-derives the same scope from the pull request's current labels
@@ -117,7 +125,7 @@ FULL_TESTS_LABEL = "full-tests"
 #: should not). ``pull_request`` is narrowed further by :func:`scope_problems`.
 ALLOWED_SCOPES = {
     "push": ("all",),
-    "schedule": ("all",),
+    "schedule": ("all", "repeat"),
     "workflow_dispatch": ("all",),
     "pull_request": ("all", "docs", "cheap", "cheap-docs", "none"),
 }
@@ -155,7 +163,11 @@ SCOPE_SHARDS: dict[str, frozenset[str] | None] = {
     "cheap": CHEAP_SHARDS,
     "cheap-docs": CHEAP_SHARDS | DOCS_SHARDS,
     "none": frozenset(),
+    "repeat": frozenset(),
 }
+
+#: The scope of a nightly whose commit an earlier nightly already finished.
+REPEAT_SCOPE = "repeat"
 
 #: How GitHub names a matrix job of ``test``: ``test (<shard>)``.
 _SHARD_JOB = re.compile(r"^test \((?P<shard>[^()]+)\)$")
@@ -317,6 +329,45 @@ def scope_problems(
     return []
 
 
+class PriorRun(NamedTuple):
+    """The earlier nightly a ``repeat`` run takes its verdict from.
+
+    Attributes
+    ----------
+    run_id : str
+        The run id the gate published; empty when it named none.
+    conclusion : str
+        That run's conclusion as GitHub reports it.
+    """
+
+    run_id: str
+    conclusion: str
+
+
+def repeat_problems(prior: PriorRun | None) -> list[str]:
+    """Carry an earlier nightly's verdict over to a run that repeats its commit.
+
+    Parameters
+    ----------
+    prior : PriorRun or None
+        The run the gate named.
+
+    Returns
+    -------
+    list of str
+        Empty only when the earlier run is named and concluded ``success``.
+    """
+    if prior is None or not prior.run_id:
+        return [f"scope `{REPEAT_SCOPE}` names no earlier run, so nothing tested this commit"]
+    if prior.conclusion != "success":
+        return [
+            f"this commit was already tested by run {prior.run_id}, which concluded "
+            f"`{prior.conclusion or '<none>'}`; that verdict stands. Fix `main`, or start the "
+            f"workflow manually to test the same commit again"
+        ]
+    return []
+
+
 def shard_problems(scope: str, evidence: ShardEvidence) -> list[str]:
     """Check that the shards which ran are exactly the shards the scope requires.
 
@@ -461,6 +512,7 @@ def decide(
     action: str = "",
     event_label: str = "",
     shards: ShardEvidence | None = None,
+    prior: PriorRun | None = None,
 ) -> list[str]:
     """Apply the tier policy to one run's job results.
 
@@ -487,6 +539,8 @@ def decide(
     shards : ShardEvidence or None, optional
         The run's shard evidence; ``None`` skips the which-shards-ran check (the
         job-result rules still apply).
+    prior : PriorRun or None, optional
+        The earlier nightly a scope ``repeat`` run takes its verdict from.
 
     Returns
     -------
@@ -497,6 +551,11 @@ def decide(
     """
     problems: list[str] = []
     owed = full_tier_owed(event, base_ref)
+    # Only a scheduled run may repeat; elsewhere the scope is refused by
+    # scope_problems and excuses no skipped job.
+    repeats = event == "schedule" and scope == REPEAT_SCOPE
+    if repeats:
+        problems.extend(repeat_problems(prior))
     if scope is not None:
         problems.extend(scope_problems(event, scope, labels, draft))
         if shards is not None:
@@ -515,8 +574,9 @@ def decide(
     for job in FULL_TIER:
         got = results.get(job)
         # A draft (scope `none`) owes no shard, so `test` builds no matrix and is
-        # skipped. scope_problems makes that scope legal only for a draft.
-        owes_nothing = job == "test" and scope == "none"
+        # skipped. scope_problems makes that scope legal only for a draft. A repeat
+        # owes none either: its shards ran in the earlier nightly.
+        owes_nothing = job == "test" and (scope == "none" or repeats)
         if got is None:
             problems.append(f"`{job}` reported no result")
         elif got == "success" or (got == "skipped" and (not owed or owes_nothing)):
@@ -536,7 +596,7 @@ def decide(
         if got not in (None, "success", "skipped"):
             problems.append(f"`{job}` is `{got}`")
 
-    owed_scheduled = scheduled_tier_owed(event)
+    owed_scheduled = scheduled_tier_owed(event) and not repeats
     for job in SCHEDULED_TIER:
         got = results.get(job)
         if got is None:
@@ -670,7 +730,14 @@ def main() -> int:
     action = os.environ.get("CI_OK_ACTION", "")
     event_label = os.environ.get("CI_OK_EVENT_LABEL", "")
 
-    problems = decide(results, event, base_ref, labels, scope, draft, action, event_label, shards)
+    prior = PriorRun(
+        run_id=os.environ.get("CI_OK_PRIOR_RUN", "").strip(),
+        conclusion=os.environ.get("CI_OK_PRIOR_CONCLUSION", "").strip(),
+    )
+
+    problems = decide(
+        results, event, base_ref, labels, scope, draft, action, event_label, shards, prior
+    )
     width = max((len(j) for j in results), default=0)
     print("Job results this run:")
     for job in sorted(results):
@@ -691,6 +758,10 @@ def main() -> int:
         for problem in problems:
             print(f"  - {problem}", file=sys.stderr)
         return 1
+
+    if scope == REPEAT_SCOPE:
+        print(f"\nOK: run {prior.run_id} already tested this commit in full and came back green.")
+        return 0
 
     tier = "full tier" if full_tier_owed(event, base_ref) else "reduced tier (base is not main)"
     print(f"\nOK: every job this run owed came back green ({tier}).")

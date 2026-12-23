@@ -19,18 +19,21 @@ from tengri.parameters.groups import _agn_block_selection, _reject_inert_agn_sub
 pytestmark = pytest.mark.contract
 
 PARTITION = {name: _agn_param_group(name) for name in _AGN_PARTITION}
-DISC_LOG_LEDD = {"type": "multicolor", "log_ledd": -1.0}
+DISC_LOG_LEDD = {"type": "powerlaw", "log_ledd": -1.0}
 
 
 def test_key_read_by_another_selected_block_is_accepted():
-    """The Synthesizer NLR reads agn_log_ledd (#2634), so disc log_ledd is live."""
-    selection = {"disc": "multicolor", "nlr": "synthesizer"}
+    """The Synthesizer NLR reads agn_log_ledd (#2634), so disc log_ledd is live.
+
+    On a disc that does not derive the ratio; kubota_done and multicolor refuse it (#3750).
+    """
+    selection = {"disc": "powerlaw", "nlr": "synthesizer"}
     _reject_inert_agn_subblock_keys("disc", dict(DISC_LOG_LEDD), selection, PARTITION)
 
 
 @pytest.mark.parametrize("nlr", ["analytic", "grahsp"])
 def test_key_read_by_no_selected_block_is_refused_and_names_its_readers(nlr):
-    selection = {"disc": "multicolor", "nlr": nlr}
+    selection = {"disc": "powerlaw", "nlr": nlr}
     with pytest.raises(ParameterError, match=r"does not read the key 'log_ledd'") as info:
         _reject_inert_agn_subblock_keys("disc", dict(DISC_LOG_LEDD), selection, PARTITION)
     assert "read by 'kd18_agnfitter'" in str(info.value)
@@ -38,7 +41,7 @@ def test_key_read_by_no_selected_block_is_refused_and_names_its_readers(nlr):
 
 def test_selection_without_a_nlr_or_blr_refuses_the_key():
     """Omitting the NLR and BLR leaves no other reader, so the key is refused."""
-    selection = {"disc": "multicolor"}
+    selection = {"disc": "powerlaw"}
     with pytest.raises(ParameterError, match=r"does not read the key 'log_ledd'"):
         _reject_inert_agn_subblock_keys("disc", dict(DISC_LOG_LEDD), selection, PARTITION)
 
@@ -46,11 +49,11 @@ def test_selection_without_a_nlr_or_blr_refuses_the_key():
 def test_lines_alias_expands_to_the_synthesizer_nlr_and_blr():
     """The deprecated lines slot maps through the grammar's expand_lines_alias."""
     agn_top = {
-        "disc": {"type": "multicolor"},
+        "disc": {"type": "powerlaw"},
         "lines": {"type": "nlr_blr_synthesizer"},
     }
     assert _agn_block_selection(agn_top) == {
-        "disc": "multicolor",
+        "disc": "powerlaw",
         "nlr": "synthesizer",
         "blr": "synthesizer",
     }
@@ -80,5 +83,5 @@ def test_explicit_nlr_takes_precedence_over_a_lines_alias():
 
 def test_unknown_lines_alias_leaves_the_selection_to_the_grammar():
     """An unknown alias is not expanded here; the grammar raises its own error."""
-    agn_top = {"disc": {"type": "multicolor"}, "lines": {"type": "no_such_alias"}}
-    assert _agn_block_selection(agn_top) == {"disc": "multicolor"}
+    agn_top = {"disc": {"type": "powerlaw"}, "lines": {"type": "no_such_alias"}}
+    assert _agn_block_selection(agn_top) == {"disc": "powerlaw"}

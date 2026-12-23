@@ -110,7 +110,6 @@ from tengri.forward.sed_model_types import (
     PriorPredictive,
 )
 from tengri.forward.ssp_guard import check_ssp_flux_not_splat
-from tengri.inference._backend_registry import DEFAULT_METHOD
 from tengri.observation.line_aliasing import point_resampling_alias_warning
 from tengri.observation.photometry import (
     FILTER_COVERAGE_TOLERANCE,
@@ -361,6 +360,43 @@ __all__ = [
 ]
 
 
+# Redshift-table sizing for ``WavePrecomp`` (#3153).
+# When the user does not choose ``n_z`` and a ``catalog_z_range`` is set, the
+# table has one node per _LN1PZ_NODE_SPACING in ln(1+z): about the largest spacing
+# that keeps the redshift interpolation error <= 25 percent of the lookup
+# table's own error against exact (4e-4 against 1.56e-3). Measured against a
+# 250-node table on the 13-band reference model (#3153), range (0.5, 0.7): 1.7e-3
+# at a spacing of 3.9e-3, 5.5e-4 at 2.2e-3, 3.4e-4 at 1.8e-3.
+_N_Z_DEFAULT = 250
+_N_Z_FLOOR = 25
+_LN1PZ_NODE_SPACING = 1.8e-3
+
+
+def resolve_n_z(cfg, z_min: float, z_max: float) -> int:
+    """Resolve the number of redshift-table nodes for one ``WavePrecomp``.
+
+    Returns ``cfg.n_z`` when it was chosen explicitly. Otherwise
+    ``_N_Z_DEFAULT`` (250), or, when ``cfg.catalog_z_range`` is set, the
+    width-based count: one node per _LN1PZ_NODE_SPACING in ln(1+z), floored at
+    _N_Z_FLOOR and capped at _N_Z_DEFAULT.
+
+    Notes
+    -----
+    The width-based count keeps the interpolation error at or below 25 percent
+    of the LUT's own error against exact (4e-4 against 1.56e-3): measured against a
+    250-node table, 3.4e-4 at the 1.8e-3 spacing used here, against 5.5e-4 at 2.2e-3
+    and 1.7e-3 at 3.9e-3. A range wider than 0.45 in ln(1+z) is capped at 250 nodes
+    (spacing above the criterion; 9e-4 against a 400-node table on (0.2, 1.6)), as it
+    was before this rule.
+    """
+    if cfg.n_z is not None:
+        return int(cfg.n_z)
+    if cfg.catalog_z_range is None:
+        return _N_Z_DEFAULT
+    span = math.log1p(float(z_max)) - math.log1p(float(z_min))
+    return min(_N_Z_DEFAULT, max(_N_Z_FLOOR, math.ceil(span / _LN1PZ_NODE_SPACING) + 1))
+
+
 @dataclasses.dataclass(frozen=True)
 class WavePrecomp:
     """Configuration for the ``wave_precomp`` approximation method.
@@ -373,10 +409,15 @@ class WavePrecomp:
 
     Parameters
     ----------
-    n_z : int, default 250
-        Number of grid points in the ztable. Higher → finer redshift
-        interpolation. Default 250 holds the ztable's *own* contribution
-        below 1 % across all bands over z ∈ [0, 1.5].
+    n_z : int or None, default None
+        Number of grid points in the ztable. ``None`` (the default) means 250,
+        or, when ``catalog_z_range`` is set and no explicit ``n_z`` is given,
+        the width-based count from :func:`resolve_n_z`: one node per 1.8e-3 in
+        ln(1+z), floored at 25 and capped at 250, so a narrow range builds a
+        smaller photometry table while keeping the interpolation error at or below 25
+        percent of the lookup table's own error against exact. Higher → finer
+        redshift interpolation. Default 250 holds the ztable's *own*
+        contribution below 1 % across all bands over z ∈ [0, 1.5].
 
         That is a bound on the redshift interpolation alone, **not** on the
         LUT's total error, and the two are not close. Measured on a 12-band
@@ -463,7 +504,7 @@ class WavePrecomp:
     ~1-sigma posterior shift on a 50-pixel, 5 %-noise fixture.
     """
 
-    n_z: int = 250
+    n_z: int | None = None
     z_min: float | None = None
     z_max: float | None = None
     catalog_z_range: tuple[float, float] | None = None
@@ -7322,6 +7363,12 @@ class SEDModel(_ModelRuntime):
                     "with_runtime_redshift on a WavePrecomp model needs z_range=(z_lo, z_hi)"
                 )
             wave_cfg = dataclasses.replace(self._approx_config_wave, catalog_z_range=cz)
+            if self._approx_config_wave.catalog_z_range is None:
+                # The span is ours, not a catalog range the user declared, so it must not
+                # shrink the table: the copy has to match a direct build at each redshift.
+                wave_cfg = dataclasses.replace(
+                    wave_cfg, n_z=resolve_n_z(self._approx_config_wave, *cz)
+                )
             approx = tuple(
                 wave_cfg if cfg is self._approx_config_wave else cfg for cfg in self.approx_configs
             )
@@ -13400,7 +13447,7 @@ class SEDModel(_ModelRuntime):
         cfg = self._approx_config_wave or WavePrecomp()
         bounds = getattr(dist, "bounds", None)
         z_min, z_max = _z_table_range(cfg, bounds, self._catalog_z_range)
-        nodes = ln1pz_nodes(z_min, z_max, cfg.n_z, dtype)
+        nodes = ln1pz_nodes(z_min, z_max, resolve_n_z(cfg, z_min, z_max), dtype)
         prior = self._catalog_z_range if self._catalog_z_range is not None else bounds
         if prior is not None and len(prior) >= 2:
             from tengri.components._z_response import warn_if_z_table_narrower_than_prior
@@ -13832,7 +13879,7 @@ class SEDModel(_ModelRuntime):
         # public parameters ``sfh_db_*`` → ``sfh_dbp_*``; handing the component
         # the pre-swap name made it resolve the wrong spec, miss every
         # ``sfh_dbp_*`` the user set, and silently fall back to registry
-        # defaults, so tx_frac_* moved predict_sfh but never the photometry.
+        # defaults, so tx_z_* moved predict_sfh but never the photometry.
         mean_types = apply_compositor_swap(list(getattr(self.spec, "mean_sfh_type", ["tsnorm"])))
         # A composite SFH (more than one non-field type, e.g. ["const", "norm"]
         # or ["tsnorm", "burst"]) reaches the component as the full list so
@@ -14117,7 +14164,7 @@ class SEDModel(_ModelRuntime):
                         "mode": "free",
                         "z_min": z_min,
                         "z_max": z_max,
-                        "n_z": cfg.n_z,
+                        "n_z": resolve_n_z(cfg, z_min, z_max),
                     }
                     prior = (
                         self._catalog_z_range if self._catalog_z_range is not None else z_bounds
@@ -14129,7 +14176,7 @@ class SEDModel(_ModelRuntime):
                         )
 
                         warn_if_z_table_narrower_than_prior(
-                            ln1pz_nodes(z_min, z_max, cfg.n_z),
+                            ln1pz_nodes(z_min, z_max, resolve_n_z(cfg, z_min, z_max)),
                             (float(prior[0]), float(prior[1])),
                         )
 
@@ -14140,11 +14187,16 @@ class SEDModel(_ModelRuntime):
                 z_min, z_max = self._spectrum_table_z_range()
                 if runtime_z:
                     cfg = self._approx_config or SpectrumPrecomp()
+                    # An unset WavePrecomp ``n_z`` keeps the full default here: the node
+                    # spacing of ``resolve_n_z`` was measured on photometry only (#3153).
+                    spec_n_z = getattr(cfg, "n_z", 100)
+                    if spec_n_z is None:
+                        spec_n_z = _N_Z_DEFAULT
                     spec_redshift_spec = {
                         "mode": "free",
                         "z_min": z_min,
                         "z_max": z_max,
-                        "n_z": getattr(cfg, "n_z", 100),
+                        "n_z": spec_n_z,
                     }
                 else:
                     spec_redshift_spec = {"mode": "fixed", "value": z_min}
@@ -15034,95 +15086,20 @@ class SEDModel(_ModelRuntime):
 
         return _fn(self, n=n, seed=seed, chunk_size=chunk_size)
 
-    def fit(
-        self,
-        data=None,
-        noise=None,
-        method: str = DEFAULT_METHOD,
-        data_type: str | None = None,
-        *,
-        photometry: tuple | None = None,
-        spectrum: tuple | None = None,
-        init: str | None = None,
-        **kwargs,
-    ):
-        """Fit observed data with a convenient one-liner.
+    def fit(self, *args, **kwargs):
+        """Removed: use :meth:`tengri.ForwardModel.fit` (#3547 D2). Always raises ``ConfigError``.
 
-        A Bagpipes-style sugar over :class:`ForwardModel.fit`; equivalent to::
-
-            forward = ForwardModel.build(sed=self, observation=...)
-            result = forward.fit(data, noise, method=method, ...)
-
-        For full control, a custom likelihood, per-fit parameter overrides,
-        iterative refinement, or anything with a non-trivial output shape,
-        build the :class:`ForwardModel` yourself and call
-        :meth:`ForwardModel.fit`, the canonical inference surface. For many
-        independent galaxies, use :class:`~tengri.Catalog`.
-
-        Parameters
-        ----------
-        data : array, optional
-            Observed flux array (photometry or spectroscopy). For joint fitting,
-            leave as ``None`` and use ``photometry=`` / ``spectrum=`` instead.
-        noise : array, optional
-            1-sigma uncertainties matching ``data``.
-        method : str
-            Inference method. Default ``"mcmc_nuts"`` (four NUTS chains).
-            Any canonical name accepted by ``Fitter.run()`` works here:
-            ``"vi"``, ``"vi_linear"``, ``"mcmc"``, ``"mcmc_raytrace"``,
-            ``"mcmc_nuts"``, ``"map"``, ``"laplace"``, ``"auto"``, etc.
-        data_type : str or None
-            ``"photometry"``, ``"spectroscopy"``, or ``"joint"``.
-            When ``None`` (default), inferred from the model's ``observation``
-            or from whether ``photometry=`` / ``spectrum=`` kwargs are used.
-        photometry : tuple of (flux, noise), optional
-            Photometric data for joint fitting. Pass alongside ``spectrum=``.
-        spectrum : tuple of (flux, noise), optional
-            Spectroscopic data for joint fitting. Pass alongside ``photometry=``.
-        init : str or None
-            Initialization strategy. ``"map"`` runs MAP optimization first, then
-            uses the result to warm-start the requested method. ``None`` (default)
-            uses the method's own default initialization.
-        **kwargs
-            Forwarded to the inference method (e.g. ``n_warmup``,
-            ``n_samples`` for MCMC).
-
-        Returns
-        -------
-        Posterior
-            Inference results. ``.refine()`` continues or refines the fit.
-
-        Notes
-        -----
-        Sugar over :meth:`ForwardModel.fit`, which stays the canonical
-        inference surface. The engine underneath is an internal detail: all
-        of its expensive caches are model-keyed, so it holds no state a
-        fresh instance lacks and there is never a reason to reach for it
-        directly.
-
-        Examples
-        --------
-        >>> result = model.fit(flux_obs, noise)
-        >>> result = model.fit(flux_obs, noise, method="mcmc")
-        >>> result = model.fit(photometry=(flux_p, noise_p), spectrum=(flux_s, noise_s))
-        >>> result = model.fit(flux_obs, noise, init="map")
-        >>> result = model.fit(flux_obs, noise).refine("mcmc_raytrace")
+        There is one way to fit. ``ForwardModel.build(sed=model, observation=obs).fit(data, noise,
+        method=...)`` takes every option this sugar did (``photometry=``, ``spectrum=``,
+        ``init="map"``, ``data_type=``, a ``Data`` record) and returns the same ``Posterior``.
         """
-        from tengri.forward.forward_model import ForwardModel
+        from tengri.config.exceptions import ConfigError
 
-        # One implementation: sugar for ``ForwardModel.build(sed=self).fit(...)``.
-        result = ForwardModel.build(sed=self).fit(
-            data,
-            noise,
-            method=method,
-            data_type=data_type,
-            photometry=photometry,
-            spectrum=spectrum,
-            init=init,
-            **kwargs,
+        raise ConfigError(
+            "SEDModel.fit() was removed (#3547 D2): there is one way to fit. Use\n"
+            "    forward = tengri.ForwardModel.build(sed=model, observation=obs)\n"
+            "    result = forward.fit(flux, noise, method='map')   # a Posterior"
         )
-        self.fitter_ = result._fitter
-        return result
 
     def fit_batch(
         self,
@@ -15376,7 +15353,7 @@ class SEDModel(_ModelRuntime):
 
         Examples
         --------
-        >>> result = model.fit(flux, noise)
+        >>> result = ForwardModel.build(sed=model).fit(flux, noise)
         >>> ax = model.plot_sfh_posterior(result)
         >>> ax.set_yscale("log")
         """
@@ -15488,17 +15465,17 @@ class SEDModel(_ModelRuntime):
         Returns
         -------
         str
-            Canonical method name for ``Fitter.run()`` or ``model.fit()``.
+            Canonical method name for ``Fitter.run()`` or ``ForwardModel.fit()``.
 
         Notes
         -----
         Based on model dimensionality, complexity, and available precomputation.
-        Use as input to ``model.fit(method=model.recommend_method())``.
+        Use as input to ``ForwardModel.build(sed=model).fit(method=model.recommend_method())``.
 
         Examples
         --------
         >>> method = model.recommend_method()
-        >>> result = model.fit(flux, noise, method=method)
+        >>> result = ForwardModel.build(sed=model).fit(flux, noise, method=method)
         """
         method, _ = self._method_recommendation()
         return method

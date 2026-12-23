@@ -31,7 +31,7 @@ from tengri.components.nebular.cue import CueBackend
 from tengri.components.nebular.gutkin16 import Gutkin16Backend
 from tengri.components.nebular.mappings_photo import MappingsPhotoStellarBackend
 
-pytestmark = pytest.mark.contract
+pytestmark = [pytest.mark.contract, pytest.mark.usefixtures("lift_withheld_nebular")]
 
 _BACKEND_CLASS_BY_CONFIG = {
     "baked_in": BakedInBackend,

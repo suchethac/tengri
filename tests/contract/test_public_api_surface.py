@@ -32,7 +32,6 @@ ALLOWED_TOP_LEVEL: frozenset[str] = frozenset(
     {
         # ── Core classes ────────────────────────────────────────────
         "ForwardModel",
-        "Galaxy",
         "Parameters",
         "parse_groups",
         "Population",

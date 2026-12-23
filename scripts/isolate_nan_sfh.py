@@ -173,9 +173,9 @@ ok_dpl = run_sfh_test("dpl (double power-law)", spec_dpl, true_dpl)
 spec_db = Parameters(
     sfh_db_log_total_mass=Uniform(8, 12),
     sfh_db_log_sfr_inst=Uniform(-2, 3),
-    sfh_db_tx_frac_0=Uniform(0.05, 0.95),
-    sfh_db_tx_frac_1=Uniform(0.05, 0.95),
-    sfh_db_tx_frac_2=Uniform(0.05, 0.95),
+    sfh_db_tx_z_0=Uniform(0.0, 1.0),
+    sfh_db_tx_z_1=Uniform(0.0, 1.0),
+    sfh_db_tx_z_2=Uniform(0.0, 1.0),
     met_logzsol=Uniform(-2.0, 0.2),
     dust_tau_bc=Uniform(0.0, 2.0),
     dust_tau_diff=Uniform(0.0, 1.5),
@@ -186,9 +186,9 @@ spec_db = Parameters(
 true_db = {
     "sfh_db_log_total_mass": jnp.array(10.5),
     "sfh_db_log_sfr_inst": jnp.array(0.8),
-    "sfh_db_tx_frac_0": jnp.array(0.25),
-    "sfh_db_tx_frac_1": jnp.array(0.35),
-    "sfh_db_tx_frac_2": jnp.array(0.4),
+    "sfh_db_tx_z_0": jnp.array(0.548002),  # physical tx = (0.25, 0.35, 0.4)
+    "sfh_db_tx_z_1": jnp.array(0.227732),  # physical tx = (0.25, 0.35, 0.4)
+    "sfh_db_tx_z_2": jnp.array(0.051724),  # physical tx = (0.25, 0.35, 0.4)
     "met_logzsol": jnp.array(-0.3),
     "dust_tau_bc": jnp.array(0.5),
     "dust_tau_diff": jnp.array(0.2),

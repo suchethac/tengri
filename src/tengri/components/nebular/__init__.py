@@ -183,8 +183,14 @@ register_nebular_model(
     "mappings",
     citation="Flury et al. 2024 (MAPPINGS V stellar grids, Zenodo 14140949)",
     status="experimental",
-    short_doc="Stellar: refuses until #2082 (grid 51% NaN)",
+    short_doc="Withheld in v0.1.0 (grid being rebuilt, #2082)",
     config_backend="mappings",
+    withheld=(
+        "the MAPPINGS stellar nebular backend is withheld in v0.1.0: its shipped grid "
+        "(data/flury2024_grids.h5) is 51% NaN in logHB_per_logq and is being rebuilt "
+        "(tracked in issue #2082). Use neb={'type': 'cue'} (or 'cloudy', 'cb19', 'ssp') "
+        "instead."
+    ),
 )(MappingsPhotoStellarBackend)
 register_nebular_model(
     "mappings_agn",

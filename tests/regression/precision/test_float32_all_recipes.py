@@ -82,16 +82,7 @@ DEX_ATOL = 1e-4
 GRAD_RTOL = 1e-3
 
 #: (recipe, point, check) -> reason with the measured value. Everything else must pass.
-_REVERSE = (
-    "#1388: reverse mode d log F / d log M is {f32} in float32 vs {f64} in float64 (jvp exact)"
-)
-XFAIL = {
-    # A float32 VALUE error, not a Jacobian: #4162 (polar-dust attenuation block).
-    ("composable_agn", "draw", "values"): (
-        "#4162: composable_agn band fluxes are 2.13e-3 dex low in float32 at this draw "
-        "(log_L_6um 2.2e-3 dex), gate 1e-4 dex"
-    ),
-}
+XFAIL = {}
 
 
 def _run_probe(recipe, point, x64, params_path):

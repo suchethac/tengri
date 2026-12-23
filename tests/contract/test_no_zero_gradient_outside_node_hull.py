@@ -132,7 +132,8 @@ def _skirtor_cos_inc_case() -> Callable:
     ax_oa = jnp.asarray([10.0, 20.0, 30.0, 40.0])
     ax_cos = jnp.asarray([6.1e-17, 0.25, 0.5, 0.75, 1.0])
     rng = np.random.default_rng(3)
-    grid = jnp.asarray(1.0 + 0.2 * rng.standard_normal((4, 5)))
+    # At a node that is a local extremum the PCHIP slope is exactly 0.
+    grid = jnp.asarray(1.0 + 0.2 * np.cumsum(np.abs(rng.standard_normal((4, 5))), axis=1))
     extrap = _cos_inc_extrapolate((ax_oa, ax_cos))
 
     def f(cos_inc):
