@@ -233,7 +233,7 @@ without breaking working notebooks.
 | Old name | Canonical path | Resolves at top level? | Warns? |
 |---|---|---|---|
 | `tengri.FitResult` | `tengri.results.FitResult` | yes (direct import) | no |
-| `tengri.Provenance` | `tengri.results.Provenance` | yes (direct import) | no |
+| `tengri.FitRecord` | `tengri.results.FitRecord` | yes (direct import) | no |
 | `tengri.MockData` | `tengri.results.MockData` | yes (direct import) | no |
 | `tengri.Posterior` | `tengri.results.Posterior` | yes (direct import) | no |
 | `tengri.CatalogPosterior` | `tengri.results.CatalogPosterior` | yes (direct import) | no |

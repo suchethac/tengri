@@ -3,7 +3,7 @@
 
 Until 2026-08 the runtime flag was ``fast=`` while the object it selects is
 installed as ``SEDModel.build(..., approx=WavePrecomp(...))`` — one mechanism
-under two names. The old spelling was removed in v1.0; every surface now
+under two names. The old spelling was removed before v0.1.0; every surface now
 rejects it with a plain ``TypeError`` from Python's keyword binding.
 """
 

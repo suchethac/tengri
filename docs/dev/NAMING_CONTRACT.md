@@ -256,7 +256,7 @@ model = SEDModel.build(..., approx=WavePrecomp(...))   # configure it
 pred.photometry(approx=True)                            # use it
 ```
 
-It was spelled `fast=` at call time until 2026-08. That was the same mechanism under a second name, and it named the *benefit* while hiding the *cost* — which is what let `pred.photometry(fast=True)`'s own docstring ship a `rtol=1e-12` agreement claim that measurement puts at `8.5e-4` (z = 0.05) to `1.4e-2` (sdss_g, z = 3). `fast=` still works, emits `DeprecationWarning`, and is removed in v1.0. Passing both with contradictory values raises `TypeError` (§4b.3a).
+It was spelled `fast=` at call time until 2026-08. That was the same mechanism under a second name, and it named the *benefit* while hiding the *cost* — which is what let `pred.photometry(fast=True)`'s own docstring ship a `rtol=1e-12` agreement claim that measurement puts at `8.5e-4` (z = 0.05) to `1.4e-2` (sdss_g, z = 3). `fast=` is removed: passing it raises `TypeError`.
 
 **Contract:**
 - Default `model.predict_photometry(params)` uses exact wave-grid integration

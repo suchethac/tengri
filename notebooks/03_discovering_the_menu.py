@@ -496,7 +496,7 @@ print(bibtex[:600], "…")
 # - **`tengri.plot`**: Plotting functions `plot_sed_fit`, `plot_sfh`, `plot_corner_comparison`, `setup_style`, `diagnostics_table` re-exported from `tengri.analysis.plotting`.
 # - **`tengri.observation`**: Data types `Photometry`, `Spectroscopy`, `Observation`, `NoiseModel`, `LineList` and filter loaders.
 # - **`tengri.inference`**: `Catalog` (fit many galaxies in one call), `VIConfig`, `InferenceContext`. Single-galaxy fits go through `ForwardModel.fit`. `Fitter` is an internal engine, not a surface to call directly.
-# - **`tengri.results`**: `Posterior`, `CatalogPosterior`, `PopulationPosterior`, `FitResult`, `MockData`, `Provenance`, `generate_mock`.
+# - **`tengri.results`**: `Posterior`, `CatalogPosterior`, `PopulationPosterior`, `FitResult`, `MockData`, `FitRecord`, `generate_mock`.
 # - **`tengri.config`**: `SEDModelConfig`, `SFHConfig`, `DustConfig`, `NebularConfig`, `AGNConfig`.
 # - **`tengri.protocols`**: Protocol shapes: `SEDComponent`, `Likelihood`, `ObservationModel`, `DerivedKey`, `ForwardState`.
 # - **`tengri.builders`**: Config-dictionary factories with introspectable signatures (`builders.sfh.*`, `builders.dust.*`, `builders.neb.*`, `builders.agn.*`, `builders.igm.*`).
