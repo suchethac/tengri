@@ -34,8 +34,13 @@ from tests._jit_parity import assert_jit_matches_eager
 
 
 def fd_grad(f, x: float, eps: float = 1e-5) -> float:
-    """Central finite-difference gradient. O(eps^2) accurate."""
-    return float((f(x + eps) - f(x - eps)) / (2.0 * eps))
+    """Central finite-difference gradient with step ``eps * |x|``, O(eps^2) accurate.
+
+    The step is relative because the arguments run from 0.5 to 5e9 [yr]: an absolute
+    1e-5 yr step changes a 2e9 yr timescale by 5e-15, which is lost in rounding.
+    """
+    step = eps * abs(x)
+    return float((f(x + step) - f(x - step)) / (2.0 * step))
 
 
 # ── Tests for delayed_bq ──────────────────────────────────────────
@@ -170,14 +175,7 @@ class TestDelayedBq:
         chex.assert_trees_all_close(sfr_eager, sfr_jit, rtol=1e-6)
 
     def test_has_gradients_tau(self):
-        """Gradient w.r.t. tau_main_yr via jax.grad.
-
-        At this parameter point the burst saturates the SFH and the
-        tau-gradient is ~1e-18 (effectively zero). Add an absolute
-        tolerance so the comparison succeeds when both gradients are
-        below the float64 noise floor, where the 1% relative bound is
-        meaningless.
-        """
+        """Gradient w.r.t. tau_main_yr via jax.grad."""
         t = jnp.logspace(7, 10, 100)
 
         def f_tau(tau):
@@ -185,7 +183,7 @@ class TestDelayedBq:
 
         g_auto = float(jax.grad(f_tau)(2e9))
         g_fd = fd_grad(lambda tau: float(f_tau(tau)), 2e9)
-        assert_allclose(g_auto, g_fd, rtol=1e-1, atol=1e-14)
+        assert_allclose(g_auto, g_fd, rtol=1e-6)
 
     def test_has_gradients_r_sfr(self):
         """Gradient w.r.t. r_sfr via jax.grad."""
