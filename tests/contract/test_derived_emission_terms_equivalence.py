@@ -39,7 +39,7 @@ def _model_with_radio_and_xray(ssp, obs):
             "law": "calzetti",
             "tau_bc": Fixed(0.5),
             "tau_diff": Fixed(0.3),
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         # No dust_emission: #1970 refuses Dale+2014 beside SF synchrotron,
         # because the template carries its own embedded radio tail and the two

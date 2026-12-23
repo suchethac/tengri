@@ -749,7 +749,7 @@ NOTEBOOKS = {
             anchor="00now",
             superseded_by="#2044 (36d7189cf, 2026-08-23)",
             differs_in=(
-                "dust_attenuation.other_params",
+                "dust_attenuation.all_params",
                 "dust_attenuation.f_obscuration",
                 "dust_attenuation.tau_bc",
                 "dust_attenuation.tau_v",
@@ -758,7 +758,7 @@ NOTEBOOKS = {
                 "neb.type",
                 "sfh.age_frac",
                 "sfh.all_params",
-                "sfh.other_params",
+                "sfh.all_params",
                 "sfh.type",
                 "ssp.file",
                 "ssp.nebular",

@@ -35,7 +35,7 @@ DUST = {
             "law": "calzetti",
             "tau_bc": Uniform(0.0, 2.0),
             "tau_diff": Uniform(0.0, 2.0),
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
     },

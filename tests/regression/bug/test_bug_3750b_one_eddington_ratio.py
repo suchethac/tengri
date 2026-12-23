@@ -312,7 +312,7 @@ def test_a_wildcard_does_not_trip_the_refusal(disc):
         redshift=Fixed(0.1),
         agn={
             "type": "composable",
-            "other_params": FREE,
+            "all_params": FREE,
             "disc": {"type": disc},
             "nlr": {"type": "synthesizer_spectra"},
             "blr": {"type": "synthesizer_spectra"},

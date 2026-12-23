@@ -30,7 +30,7 @@ Pick the spelling that reads best for the shape of the dict. Use `'all_params'` 
 dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'all_params': Fixed(DEFAULT)}
 
 # Mixed: explicit overrides first, 'other_params' last
-dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'tau_bc': 0.5, 'other_params': Fixed(DEFAULT)}
+dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'tau_bc': 0.5, 'all_params': Fixed(DEFAULT)}
 # NOT (legal, but not the taught style): {..., 'all_params': Fixed(DEFAULT), 'tau_bc': 0.5}
 ```
 
@@ -56,8 +56,8 @@ Every parameter is either **free** (sampled during inference) or **fixed** (pinn
 
 ```python
 sfh={'type': 'dpl', 'all_params': FREE}                               # everything free
-sfh={'type': 'dpl', 'beta': Uniform(1, 3), 'other_params': Fixed(DEFAULT)}  # beta free, rest pinned
-dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'tau_bc': 0.4, 'other_params': Fixed(DEFAULT)}  # tau_bc overridden, rest at defaults
+sfh={'type': 'dpl', 'beta': Uniform(1, 3), 'all_params': Fixed(DEFAULT)}  # beta free, rest pinned
+dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'tau_bc': 0.4, 'all_params': Fixed(DEFAULT)}  # tau_bc overridden, rest at defaults
 ```
 
 ### Prefixing and name resolution
@@ -121,7 +121,7 @@ model = SEDModel.build(
     redshift=Fixed(0.1),
 )
 # Raises ParameterError:
-# "'all_params'/'other_params': FREE in group 'radio' covers no parameters --
+# "'all_params': FREE in group 'radio' covers no parameters --
 #  this group declares none to free under the selected configuration.
 #  FREE resolves each parameter's registry default; with nothing declared
 #  here there is nothing for it to resolve, so the fit would silently not
@@ -358,16 +358,16 @@ the same rule the plain-number spelling of these keys already enforces.
 **Minimal example:**
 ```python
 # Single component
-dust_attenuation={'type': 'single_component', 'law': 'calzetti', 'tau': 0.5, 'other_params': Fixed(DEFAULT)}
+dust_attenuation={'type': 'single_component', 'law': 'calzetti', 'tau': 0.5, 'all_params': Fixed(DEFAULT)}
 
 # Two component (one law)
-dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'tau_bc': 0.4, 'tau_diff': 0.2, 'other_params': Fixed(DEFAULT)}
+dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'tau_bc': 0.4, 'tau_diff': 0.2, 'all_params': Fixed(DEFAULT)}
 
 # Two component (per-screen laws)
 dust_attenuation={'type': 'two_component', 'law_bc': 'ccm89', 'law_diff': 'calzetti', 'tau_bc': 0.4, 'tau_diff': 0.2}
 
 # Total V-band depth and diffuse fraction (Charlot & Fall 2000), chevallard13 as the diffuse-ISM law
-dust_attenuation={'type': 'two_component', 'parameterization': 'tauv_mu', 'law_bc': 'power_law', 'law_diff': 'chevallard13', 'tau_v': FREE, 'mu': Fixed(0.4), 'other_params': Fixed(DEFAULT)}
+dust_attenuation={'type': 'two_component', 'parameterization': 'tauv_mu', 'law_bc': 'power_law', 'law_diff': 'chevallard13', 'tau_v': FREE, 'mu': Fixed(0.4), 'all_params': Fixed(DEFAULT)}
 
 # WG00 screen with structural selectors
 dust_attenuation={'type': 'wg00', 'dust_curve': 'mw_rv31', 'geometry': 'slab', 'structure': 'clumpy'}
@@ -381,7 +381,7 @@ dust_attenuation={
         {'law': 'power_law', 'window_log_yr': (None, 8.5)},
         {'law': 'cardelli', 'window_log_yr': (None, None)},
     ],
-    'tau_0': 0.5, 'tau_1': 0.3, 'tau_2': 0.2, 'other_params': Fixed(DEFAULT),
+    'tau_0': 0.5, 'tau_1': 0.3, 'tau_2': 0.2, 'all_params': Fixed(DEFAULT),
 }
 
 # Age-binned, tiling windows: each age sees one screen; each tau_i is that bin's total depth
@@ -392,7 +392,7 @@ dust_attenuation={
         {'law': 'power_law', 'window_log_yr': (7.0, 8.5)},
         {'law': 'cardelli', 'window_log_yr': (8.5, None)},
     ],
-    'tau_0': 1.0, 'tau_1': 0.5, 'tau_2': 0.2, 'other_params': Fixed(DEFAULT),
+    'tau_0': 1.0, 'tau_1': 0.5, 'tau_2': 0.2, 'all_params': Fixed(DEFAULT),
 }
 ```
 
@@ -424,7 +424,7 @@ dust_attenuation={
 
 **Minimal example:**
 ```python
-dust_emission={'type': 'dale2014', 'eta_balance': Fixed(1.0), 'other_params': Fixed(DEFAULT)}
+dust_emission={'type': 'dale2014', 'eta_balance': Fixed(1.0), 'all_params': Fixed(DEFAULT)}
 ```
 
 **Gotchas:**
@@ -453,7 +453,7 @@ dust_emission={'type': 'dale2014', 'eta_balance': Fixed(1.0), 'other_params': Fi
 
 **Minimal example:**
 ```python
-neb={'type': 'cue', 'logZ_gas': -0.3, 'other_params': Fixed(DEFAULT)}
+neb={'type': 'cue', 'logZ_gas': -0.3, 'all_params': Fixed(DEFAULT)}
 neb={'type': 'cloudy', 'grid': {'logz': [-2, -1, 0], 'logU': [-3, -2, -1]}}
 ```
 
@@ -472,7 +472,7 @@ neb={'type': 'cloudy', 'grid': {'logz': [-2, -1, 0], 'logU': [-3, -2, -1]}}
 ```python
 model = SEDModel.build(
     ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, redshift=Fixed(0.1),
-    neb={'type': 'gutkin16', 'mup': 300, 'logU': Uniform(-4.0, -1.0), 'other_params': Fixed(DEFAULT)},
+    neb={'type': 'gutkin16', 'mup': 300, 'logU': Uniform(-4.0, -1.0), 'all_params': Fixed(DEFAULT)},
 )
 ```
 
@@ -769,7 +769,7 @@ model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl', 'all_p
     'sfh': {
         'type': 'dpl',
         'beta': Uniform(1.0, 3.0),  # user override, kept explicit
-        'other_params': FREE,       # everything else in the group, collapsed
+        'all_params': FREE,       # everything else in the group, collapsed
     },
     # ... other groups ...
 }
@@ -820,8 +820,8 @@ Free everything except a few things:
 ```python
 model = SEDModel.build(
     ssp_data=ssp, observation=obs,
-    sfh={'type': 'dpl', 'beta': Fixed(2.0), 'other_params': FREE},  # beta pinned, the rest free
-    dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'tau_bc': Uniform(0, 1), 'other_params': Fixed(DEFAULT)},  # only tau_bc free
+    sfh={'type': 'dpl', 'beta': Fixed(2.0), 'all_params': FREE},  # beta pinned, the rest free
+    dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'tau_bc': Uniform(0, 1), 'all_params': Fixed(DEFAULT)},  # only tau_bc free
     redshift=Fixed(0.1),
 )
 ```

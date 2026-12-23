@@ -101,7 +101,7 @@ def without_correction(monkeypatch):
                     "law": "calzetti",
                     "tau_bc": Fixed(0.7),
                     "tau_diff": Fixed(0.3),
-                    "other_params": Fixed(DEFAULT),
+                    "all_params": Fixed(DEFAULT),
                 }
             },
             id="two-component",
@@ -161,7 +161,7 @@ def test_a_dusty_nebular_grid_takes_the_igm_at_its_sub_band_nodes(ssp):
             "law": "calzetti",
             "tau_bc": Fixed(0.7),
             "tau_diff": Fixed(0.3),
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
     }

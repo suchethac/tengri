@@ -93,7 +93,7 @@ def _build_cue(ssp, obs):
                 "law": "calzetti",
                 "all_params": Fixed(DEFAULT),
             },
-            neb={"type": "cue", "logU": Uniform(-4.0, -2.0), "other_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "logU": Uniform(-4.0, -2.0), "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.1),
         )
 

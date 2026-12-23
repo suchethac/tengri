@@ -511,7 +511,7 @@ def test_igm_inoue14_wildcard_free_raises_no_op_other_params_spelling():
     with pytest.raises(ParameterError, match=r"group 'igm' covers no parameters"):
         tengri.parse_groups(
             sfh={"type": "dpl"},
-            igm={"type": "inoue14", "other_params": FREE},
+            igm={"type": "inoue14", "all_params": FREE},
             redshift=Fixed(2.0),
         )
 

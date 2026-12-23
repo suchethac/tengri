@@ -126,7 +126,7 @@ def star_forming_photometry() -> dict:
             tau_bc=FREE,
             tau_diff=FREE,
             law="calzetti",
-            other_params=Fixed(DEFAULT),
+            all_params=Fixed(DEFAULT),
         ),
         dust_emission=builders.dust.emission.dale2014(all_params=Fixed(DEFAULT)),
         met={"logzsol": FREE},
@@ -184,7 +184,7 @@ def quiescent_z0() -> dict:
     """
     return dict(
         sfh=builders.sfh.dexp(all_params=FREE),
-        # ``other_params=Fixed(DEFAULT)``: only tau_bc / tau_diff are fitted
+        # ``all_params=Fixed(DEFAULT)``: only tau_bc / tau_diff are fitted
         # here. The remaining attenuation params (slope, Rv, delta,
         # bump_strength, f_obscuration) carry Fixed registry defaults, so the
         # FREE this previously requested never freed any of them: the recipe
@@ -193,7 +193,7 @@ def quiescent_z0() -> dict:
             law="calzetti",
             tau_bc=Uniform(0, 0.5),
             tau_diff=Uniform(0, 0.3),
-            other_params=Fixed(DEFAULT),
+            all_params=Fixed(DEFAULT),
         ),
         met={"logzsol": FREE},
         neb=builders.neb.cue(all_params=Fixed(DEFAULT)),
@@ -255,7 +255,7 @@ def high_z() -> dict:
             "skew": Uniform(-1.0, 1.0),
             "trunc": Uniform(1.0, 10.0),
             "met_logzsol": Uniform(-1.0, 0.2),
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         dust_attenuation={
             "type": "two_component",
@@ -264,7 +264,7 @@ def high_z() -> dict:
             "tau_bc": Uniform(0.1, 1.5),
             "tau_diff": Uniform(0.0, 0.8),
             "slope": Fixed(-0.7),
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         neb={"type": "ssp"},
         redshift=Uniform(3.5, 10.0),
@@ -330,7 +330,7 @@ def photoz() -> dict:
             "tau_gyr": Uniform(0.5, 13.0),
             "log_total_mass": Uniform(8.0, LOG_TOTAL_MASS_PRIOR_RANGE[1]),
             "met_logzsol": Uniform(-1.0, 0.5),
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         dust_attenuation={
             "type": "two_component",
@@ -339,7 +339,7 @@ def photoz() -> dict:
             "tau_bc": Uniform(0.0, 3.0),
             "tau_diff": Uniform(0.0, 2.0),
             "slope": Fixed(-0.7),
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         neb={"type": "none"},
         redshift=Uniform(0.01, 12.0),
@@ -403,7 +403,7 @@ def agn_panchromatic() -> dict:
             tau_bc=FREE,
             tau_diff=FREE,
             law="calzetti",
-            other_params=Fixed(DEFAULT),
+            all_params=Fixed(DEFAULT),
         ),
         # ``all_params=Fixed(DEFAULT)``: the Dale+2014 knobs are a
         # template-family choice, not something a wildcard should open by
@@ -512,7 +512,7 @@ def composable_agn() -> dict:
             tau_bc=FREE,
             tau_diff=FREE,
             law="calzetti",
-            other_params=Fixed(DEFAULT),
+            all_params=Fixed(DEFAULT),
         ),
         # ``all_params=Fixed(DEFAULT)``: the Dale+2014 knobs are a
         # template-family choice, not something a wildcard should open by
@@ -534,7 +534,7 @@ def composable_agn() -> dict:
             "norm": "cigale_joint",
             # agn_ir_frac constraint is [0, 1): keep the upper bound strictly < 1.
             "ir_frac": Uniform(0.01, 0.99),
-            "other_params": FREE,
+            "all_params": FREE,
         },
         # ``all_params``: Fixed(DEFAULT) restates the default. It is written
         # out because omitting it warns, and the warning would be about a
@@ -605,7 +605,7 @@ def stochastic_sfh_jwst() -> dict:
             tau_bc=FREE,
             tau_diff=FREE,
             law="calzetti",
-            other_params=Fixed(DEFAULT),
+            all_params=Fixed(DEFAULT),
         ),
         dust_emission=builders.dust.emission.dale2014(all_params=Fixed(DEFAULT)),
         met={"logzsol": FREE},
@@ -659,9 +659,9 @@ def mock_recovery_minimal() -> dict:
         dust_attenuation=builders.dust.two_component(
             law="calzetti",
             tau_bc=Uniform(0, 1),
-            other_params=Fixed(DEFAULT),
+            all_params=Fixed(DEFAULT),
         ),
-        met={"logzsol": FREE, "other_params": Fixed(DEFAULT)},
+        met={"logzsol": FREE, "all_params": Fixed(DEFAULT)},
         neb=builders.neb.none(),
         redshift=Fixed(0.05),
         approx=WavePrecomp(),
@@ -724,13 +724,13 @@ def dust_demo() -> dict:
             width_gyr=1.5,
             skew=0.2,
             trunc=3.0,
-            other_params=Fixed(DEFAULT),
+            all_params=Fixed(DEFAULT),
         ),
         dust_attenuation=builders.dust.two_component(
             law="calzetti",
             tau_bc=0.5,
             tau_diff=0.3,
-            other_params=Fixed(DEFAULT),
+            all_params=Fixed(DEFAULT),
         ),
         # Explicit: the wNE default grid bakes nebular emission in (BakedIn),
         # so state the backend instead of relying on the silent default.
@@ -787,7 +787,7 @@ def unified_agn() -> dict:
             "law": "power_law",
             "tau_diff": 0.0,
             "tau_bc": 0.0,
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         agn={
             "type": "composable",
@@ -800,7 +800,7 @@ def unified_agn() -> dict:
             # (freeing them would add no-op nuisance dimensions in this mode).
             "lum_ratio": Fixed(1.0),
             "ir_frac": Fixed(0.0),
-            "other_params": FREE,
+            "all_params": FREE,
         },
         redshift=Fixed(0.0),
     )

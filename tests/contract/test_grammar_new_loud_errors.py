@@ -100,6 +100,6 @@ class TestConcreteFixedCannotSmearAcrossTheWildcard:
         """The synonym spelling hits the identical check -- not a second path."""
         with pytest.raises(ValueError, match=r"one literal value cannot apply"):
             parse_groups(
-                sfh={"type": "dpl", "other_params": Fixed(0.5)},
+                sfh={"type": "dpl", "all_params": Fixed(0.5)},
                 redshift=Fixed(0.1),
             )

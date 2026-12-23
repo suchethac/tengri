@@ -95,7 +95,7 @@ molecular = {
         'all_params': FREE,           # or Fixed(DEFAULT)
         'log_mass': Uniform(5, 10),   # per-parameter overrides
         'log_density': Uniform(2, 8),
-        'other_params': Fixed(DEFAULT),
+        'all_params': Fixed(DEFAULT),
     }
 }
 ```

@@ -164,7 +164,7 @@ def build_mock_model(ssp, observation, z=REDSHIFT):
         dust_emission={
             "type": "draine_li2014",
             "eta_balance": Gaussian(1.0, 0.3, lo=0.0),
-            "other_params": FREE,
+            "all_params": FREE,
         },
         # Nebular emission is ~38% of the optical photometry at this truth, so
         # most of this block is measurable: neb_logU scores 5e4 on the Delta

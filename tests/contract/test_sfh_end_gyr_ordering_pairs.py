@@ -36,7 +36,7 @@ def _build(sfh_type: str, age_gyr: float, end_gyr: float) -> Parameters:
             "type": sfh_type,
             "age_gyr": Fixed(age_gyr),
             "end_gyr": Fixed(end_gyr),
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         dust_attenuation={"type": "none"},
         neb={"type": "none"},

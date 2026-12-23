@@ -1935,7 +1935,7 @@ for _group, _rows in (("upstream behavior tengri does not reproduce", _UPSTREAM)
 # %%
 _CAT3D_NODE = dict(incl=0.0, a=-2.0, fwd=1.75)
 _LOG_LBOL_CAP = 11.0
-_AGN_RADIO = builders.radio.agn.dpl(other_params=Fixed(DEFAULT))
+_AGN_RADIO = builders.radio.agn.dpl(all_params=Fixed(DEFAULT))
 
 
 def winning_model(radio):

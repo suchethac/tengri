@@ -149,7 +149,7 @@ def test_top_level_wildcard_frees_them(ssp_data, disc_type):
             dust_attenuation={
                 "type": "two_component",
                 "law": "calzetti",
-                "other_params": Fixed(DEFAULT),
+                "all_params": Fixed(DEFAULT),
             },
             agn={
                 "type": "composable",

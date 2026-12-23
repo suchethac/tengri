@@ -69,7 +69,7 @@ def _build(ssp, *, eta_balance, dust_emission_type: str = "schreiber2018") -> SE
             dust_emission={
                 "type": dust_emission_type,
                 "eta_balance": eta_balance,
-                "other_params": Fixed(DEFAULT),
+                "all_params": Fixed(DEFAULT),
             },
             neb={"type": "none"},
             redshift=Fixed(0.5),

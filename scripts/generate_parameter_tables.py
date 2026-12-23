@@ -53,7 +53,6 @@ def structural_key_reference() -> str:
         "all_params": (
             "Wildcard: set all parameters to FREE or FIXED. Only user-facing wildcard (not '*')."
         ),
-        "other_params": "Exact synonym of 'all_params'; reads best written last.",
         # SFH
         "age_kernel": (
             "Age integration: 'cic' (default) or 'dsps'; both names select the same integration."

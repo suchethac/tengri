@@ -52,7 +52,7 @@ def _dust_atten_group(kind, law="calzetti", tau_v=0.5, tau_bc=0.5, tau_diff=0.3)
             "type": "single_component",
             "law": law,
             "tau_v": Fixed(tau_v),
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         }
     if kind == "two_component":
         return {
@@ -60,7 +60,7 @@ def _dust_atten_group(kind, law="calzetti", tau_v=0.5, tau_bc=0.5, tau_diff=0.3)
             "law": law,
             "tau_bc": Fixed(tau_bc),
             "tau_diff": Fixed(tau_diff),
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         }
     raise ValueError(f"unknown dust_kind {kind!r}")
 
@@ -86,7 +86,7 @@ def build_model(neb_backend="cloudy", neb_fesc=None, neb_fdust_frac=None, dust_k
             "log_total_mass": Fixed(9.0),
             "start_gyr": Fixed(0.05),
             "end_gyr": Fixed(0.0),
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         met={"type": "delta", "all_params": Fixed(DEFAULT)},
         neb=_neb_group(neb_backend, neb_fesc, neb_fdust_frac, grid_path=grid_path),

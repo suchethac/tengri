@@ -42,7 +42,7 @@ def _build(ssp, obs, approx, *, dust):
             "law": "calzetti",
             "tau_bc": Fixed(1.0),
             "tau_diff": Fixed(4.0),
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         }
         if dust
         else {"type": "none"}
@@ -141,7 +141,7 @@ def _build_broad(ssp, band, z, tau_bc, tau_diff, sfh, logU, logZ, approx):
             "law": "calzetti",
             "tau_bc": Fixed(tau_bc),
             "tau_diff": Fixed(tau_diff),
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         approx=approx,
     )

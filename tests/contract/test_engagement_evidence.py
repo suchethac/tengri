@@ -206,7 +206,7 @@ def _age_binned_model(ssp, obs):
             "type": "age_binned",
             "screens": [{"law": "calzetti", "window_log_yr": (None, None)}],
             "tau_0": 0.5,
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         neb={"type": "none"},
         redshift=Fixed(0.0),

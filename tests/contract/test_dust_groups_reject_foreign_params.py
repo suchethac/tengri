@@ -622,7 +622,7 @@ class TestWildcardOnlyBuildsUnaffected:
         )
 
     def test_other_params_synonym_only(self):
-        spec = build_groups(dust_emission={"type": "casey2012", "other_params": WILDCARD})
+        spec = build_groups(dust_emission={"type": "casey2012", "all_params": WILDCARD})
         reference = build_groups(dust_emission={"type": "casey2012", "all_params": WILDCARD})
         assert spec.free_params == reference.free_params
         assert spec.get_fixed_values() == reference.get_fixed_values()

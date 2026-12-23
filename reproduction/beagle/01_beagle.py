@@ -169,7 +169,7 @@ def sfh_dict(tau_gyr):
         "log_total_mass": Fixed(float(np.log10(M_FORMED))),
         "log_sfr": Fixed(RECENT_LOG_SFR),
         "timescale_myr": Fixed(RECENT_MYR),
-        "other_params": Fixed(DEFAULT),
+        "all_params": Fixed(DEFAULT),
     }
 
 
@@ -184,7 +184,7 @@ def cf00_dict(tau_v, *, law_diff="power_law"):
         "law_diff": law_diff,
         "slope_bc": Fixed(-1.3),
         "t_birth_yr": 1e7,
-        "other_params": Fixed(DEFAULT),
+        "all_params": Fixed(DEFAULT),
     }
     if law_diff == "power_law":
         out["slope_diff"] = Fixed(-0.7)
@@ -629,7 +629,7 @@ def neb_model(z_abs, *, continuum="analytic", onset_gyr=1.0):
             "log_total_mass": Fixed(LOG_MASS),
             "start_gyr": Fixed(onset_gyr),  # onset at lookback onset_gyr
             "end_gyr": Fixed(1e-4),  # cessation at lookback 0.1 Myr, so the rate runs to the present
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         dust_attenuation={"type": "none"},
         neb={
@@ -641,7 +641,7 @@ def neb_model(z_abs, *, continuum="analytic", onset_gyr=1.0):
             "co_ratio": Fixed(1.0),
             "mup": 100,
             "continuum": continuum,
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         redshift=Fixed(0.001),
     )
@@ -704,10 +704,10 @@ RB, RT, RR = (a / a[:, [HB]] for a in (B_LINES, T_LINES, RAW_LINES))
 _fixed = SEDModel.build(
     ssp_data=ssp,
     met={"logzsol": Fixed(float(np.log10(0.014 / Z_SUN))), "logzsol_scatter": Fixed(0.001), "all_params": Fixed(DEFAULT)},
-    sfh={"type": "const", "log_total_mass": Fixed(LOG_MASS), "start_gyr": Fixed(1.0), "end_gyr": Fixed(1e-4), "other_params": Fixed(DEFAULT)},
+    sfh={"type": "const", "log_total_mass": Fixed(LOG_MASS), "start_gyr": Fixed(1.0), "end_gyr": Fixed(1e-4), "all_params": Fixed(DEFAULT)},
     dust_attenuation={"type": "none"},
     neb={"type": "gutkin16", "logU": Fixed(-3.0), "logZ_gas": Fixed(float(np.log10(0.014 / Z_SUN))),
-         "xi_d": Fixed(0.3), "log_nH": Fixed(2.0), "co_ratio": Fixed(1.0), "mup": 100, "other_params": Fixed(DEFAULT)},
+         "xi_d": Fixed(0.3), "log_nH": Fixed(2.0), "co_ratio": Fixed(1.0), "mup": 100, "all_params": Fixed(DEFAULT)},
     redshift=Fixed(0.001),
 )
 _hb_fixed = float(_fixed.predict({}).lines.all_lums[HB])
@@ -962,7 +962,7 @@ HA_I, HB_I, O3_I = GK_LABELS.index("Ha"), GK_LABELS.index("Hb"), GK_LABELS.index
 def episode_model(*, log_sfr, timescale_myr, dust=None, fesc=None):
     """tengri gutkin16 build: 1 Gyr delayed history plus a current episode, at BEAGLE's Z, log U and xi_d."""
     neb = {"type": "gutkin16", "logU": Fixed(-2.5), "logZ_gas": Fixed(TENGRI_LOG_ZSOL_NEB),
-           "xi_d": Fixed(0.3), "log_nH": Fixed(2.0), "co_ratio": Fixed(1.0), "other_params": Fixed(DEFAULT)}
+           "xi_d": Fixed(0.3), "log_nH": Fixed(2.0), "co_ratio": Fixed(1.0), "all_params": Fixed(DEFAULT)}
     if fesc is not None:
         neb["fesc"] = Fixed(fesc)  # the grammar short key of neb_fesc
     return SEDModel.build(
@@ -970,7 +970,7 @@ def episode_model(*, log_sfr, timescale_myr, dust=None, fesc=None):
         met={"logzsol": Fixed(TENGRI_LOG_ZSOL_NEB), "logzsol_scatter": Fixed(0.001), "all_params": Fixed(DEFAULT)},
         sfh={"type": ["delayed", "recent"], "tau_gyr": Fixed(EPISODE_AGE_GYR), "age_gyr": Fixed(EPISODE_AGE_GYR),
              "log_total_mass": Fixed(LOG_MASS), "log_sfr": Fixed(log_sfr), "timescale_myr": Fixed(timescale_myr),
-             "other_params": Fixed(DEFAULT)},
+             "all_params": Fixed(DEFAULT)},
         dust_attenuation=dust or {"type": "none"},
         neb=neb,
         redshift=Fixed(0.001),
@@ -1576,17 +1576,17 @@ def agn_mix_model(*, lacc=None, log_u=-2.5, zrel=0.0):
                "nlr": {"type": "feltre", "agn_nlr_cf": Fixed(1.0), "agn_nlr_alpha_pl": Fixed(AGN_ALPHA),
                        "agn_nlr_logn": Fixed(AGN_LOG_N), "agn_nlr_logU": Fixed(log_u),
                        "agn_nlr_logZ": Fixed(float(np.log10(z_abs_of(zrel)))), "agn_nlr_xi_d": Fixed(AGN_XI),
-                       "agn_nlr_fwhm_kms": Fixed(500.0), "other_params": Fixed(DEFAULT)}}
+                       "agn_nlr_fwhm_kms": Fixed(500.0), "all_params": Fixed(DEFAULT)}}
     kwargs = {"agn": agn} if agn is not None else {}
     return SEDModel.build(
         ssp_data=ssp,
         met={"logzsol": Fixed(TENGRI_LOG_ZSOL_NEB), "logzsol_scatter": Fixed(0.001), "all_params": Fixed(DEFAULT)},
         sfh={"type": ["delayed", "recent"], "tau_gyr": Fixed(EPISODE_AGE_GYR), "age_gyr": Fixed(EPISODE_AGE_GYR),
              "log_total_mass": Fixed(LOG_MASS), "log_sfr": Fixed(RECENT_LOG_SFR),
-             "timescale_myr": Fixed(RECENT_MYR), "other_params": Fixed(DEFAULT)},
+             "timescale_myr": Fixed(RECENT_MYR), "all_params": Fixed(DEFAULT)},
         dust_attenuation={"type": "none"},
         neb={"type": "gutkin16", "logU": Fixed(-2.5), "logZ_gas": Fixed(TENGRI_LOG_ZSOL_NEB),
-             "xi_d": Fixed(0.3), "log_nH": Fixed(2.0), "co_ratio": Fixed(1.0), "other_params": Fixed(DEFAULT)},
+             "xi_d": Fixed(0.3), "log_nH": Fixed(2.0), "co_ratio": Fixed(1.0), "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.001),
         **kwargs,
     )
@@ -2092,7 +2092,7 @@ def beagle_like_model(p, tengri_bands, *, dust=True):
     dust_block = (
         {"type": "two_component", "parameterization": "tauv_mu", "law_bc": "power_law",
          "slope_bc": Fixed(-1.3), "law_diff": "power_law", "slope_diff": Fixed(-0.7),
-         "tau_v": Fixed(p["tau_v"]), "mu": Fixed(0.4), "other_params": Fixed(DEFAULT)}
+         "tau_v": Fixed(p["tau_v"]), "mu": Fixed(0.4), "all_params": Fixed(DEFAULT)}
         if dust else {"type": "none"}
     )
     return SEDModel.build(

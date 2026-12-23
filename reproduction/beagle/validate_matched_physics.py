@@ -104,7 +104,7 @@ def _dust(row: dict, section: str) -> dict:
         "slope_bc": Fixed(-1.3),
         "slope_diff": Fixed(-0.7),
         "t_birth_yr": 1e7,
-        "other_params": Fixed(DEFAULT),
+        "all_params": Fixed(DEFAULT),
     }
 
 

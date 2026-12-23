@@ -124,7 +124,7 @@ def _build_common_kwargs(ssp_data, obs, neb_dict):
             "law": "calzetti",
             "tau_bc": Fixed(0.5),
             "tau_diff": Fixed(0.3),
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         neb=neb_dict,
         redshift=Fixed(0.1),
@@ -137,7 +137,7 @@ def _build_via_key(ssp_data, obs, grid_path):
     No ``_DEFAULT_PATH`` monkeypatch anywhere in this helper -- the whole
     point of #2220 is that this route exists at all.
     """
-    neb_dict = {"type": "cb19", "grid": str(grid_path), "other_params": Fixed(DEFAULT)}
+    neb_dict = {"type": "cb19", "grid": str(grid_path), "all_params": Fixed(DEFAULT)}
     neb_dict.update(_NEB_AXIS_PARAMS)
     return SEDModel.build(**_build_common_kwargs(ssp_data, obs, neb_dict))
 
@@ -150,7 +150,7 @@ def _build_via_monkeypatch(ssp_data, obs, grid_path, monkeypatch):
     the (b) comparison baseline, never as a substitute for the key route.
     """
     monkeypatch.setattr("tengri.components.nebular.cloudy_cb19._DEFAULT_PATH", Path(grid_path))
-    neb_dict = {"type": "cb19", "other_params": Fixed(DEFAULT)}
+    neb_dict = {"type": "cb19", "all_params": Fixed(DEFAULT)}
     neb_dict.update(_NEB_AXIS_PARAMS)
     return SEDModel.build(**_build_common_kwargs(ssp_data, obs, neb_dict))
 

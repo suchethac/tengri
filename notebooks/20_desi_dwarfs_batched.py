@@ -255,7 +255,7 @@ def build_template():
             "law": "calzetti",
             "tau_bc": Uniform(0.0, 2.0),
             "tau_diff": Uniform(0.0, 1.5),
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         met={"logzsol": Uniform(-1.5, 0.2), "all_params": Fixed(DEFAULT)},
         neb={"type": "cue", "all_params": Fixed(DEFAULT)},

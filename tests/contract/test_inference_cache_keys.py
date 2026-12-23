@@ -185,7 +185,7 @@ def fitter_after_a_map_multistart_run() -> Fitter:
             "type": "dpl",
             "alpha": Uniform(0.5, 4.0),
             "beta": Uniform(0.3, 3.0),
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         dust_attenuation={
             "type": "two_component",

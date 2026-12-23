@@ -132,7 +132,7 @@ def _spectroscopy_model(ssp):
             "law": "calzetti",
             "tau_bc": 0.5,
             "tau_diff": 0.3,
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         neb={"type": "none"},
         redshift=Fixed(_Z),

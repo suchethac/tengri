@@ -57,7 +57,7 @@ obs = tengri.Observation(photometry=tengri.Photometry.from_names(["sdss_u", "sds
 sed = SEDModel.build(
     ssp_data=ssp,
     observation=obs,
-    sfh={"type": "dpl", "log_total_mass": 10.0, "other_params": Fixed(DEFAULT)},
+    sfh={"type": "dpl", "log_total_mass": 10.0, "all_params": Fixed(DEFAULT)},
     dust_attenuation={"type": "two_component", "law": "calzetti", "all_params": Fixed(DEFAULT)},
     neb={"type": "none"},
     redshift=tengri.Fixed(0.05),

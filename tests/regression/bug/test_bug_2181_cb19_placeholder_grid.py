@@ -123,7 +123,7 @@ def _build(ssp_data, obs, grid_path, monkeypatch):
             "law": "calzetti",
             "tau_bc": Fixed(0.5),
             "tau_diff": Fixed(0.3),
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         neb={
             "type": "cb19",
@@ -133,7 +133,7 @@ def _build(ssp_data, obs, grid_path, monkeypatch):
             "co": Uniform(-1.0, 0.15),
             "dno": Uniform(-0.25, 0.25),
             "fesc": Uniform(0.0, 0.5),
-            "other_params": Fixed(DEFAULT),
+            "all_params": Fixed(DEFAULT),
         },
         redshift=Fixed(0.1),
     )

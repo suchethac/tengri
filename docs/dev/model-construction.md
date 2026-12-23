@@ -40,7 +40,7 @@ model = SEDModel.build(
     ssp_data=ssp, observation=obs,
     sfh={'type': 'dpl', 'all_params': FREE, 'beta': Uniform(1, 3)},
     dust_attenuation={'type': 'two_component', 'law': 'calzetti',
-                      'tau_bc': 0.5, 'other_params': Fixed(DEFAULT)},
+                      'tau_bc': 0.5, 'all_params': Fixed(DEFAULT)},
     dust_emission={'type': 'dale2014', 'all_params': Fixed(DEFAULT)},
     neb={'type': 'cue', 'all_params': Fixed(DEFAULT)},
     shock={'norm': 'frac', 'frac': Uniform(0, 0.9)},   # composes with neb
@@ -139,7 +139,7 @@ groups = model.spec.to_groups()   # round-trip back to the grammar for editing
           {'law': 'cardelli', 'window_log_yr': (None, None)},   # diffuse: every age
       ],
       'tau_0': Uniform(0, 2), 'tau_1': Uniform(0, 2), 'tau_2': Uniform(0, 2),
-      'other_params': Fixed(DEFAULT),
+      'all_params': Fixed(DEFAULT),
   }
   ```
 

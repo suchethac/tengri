@@ -641,7 +641,7 @@ class TestWildcardSpellingConvention:
         """``builders.sfh.dpl(beta=...)``: the per-param entry comes first,
         'other_params' last."""
         result = builders.sfh.dpl(beta=Uniform(1, 3))
-        assert result == {"type": "dpl", "beta": Uniform(1, 3), "other_params": Fixed(DEFAULT)}
+        assert result == {"type": "dpl", "beta": Uniform(1, 3), "all_params": Fixed(DEFAULT)}
         assert list(result.keys()) == ["type", "beta", "other_params"]
 
 

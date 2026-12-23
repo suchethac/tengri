@@ -64,7 +64,7 @@ class TestPerScreenDustShapePriors:
                     "type": "dpl",
                     "age_gyr": Fixed(0.015),
                     "tau_gyr": Fixed(0.005),
-                    "other_params": Fixed(DEFAULT),
+                    "all_params": Fixed(DEFAULT),
                 },
                 dust_attenuation={
                     "type": "two_component",
@@ -73,7 +73,7 @@ class TestPerScreenDustShapePriors:
                     "slope_bc": slope_bc,
                     "slope_diff": slope_diff,
                     "tau_bc": Fixed(4.0),
-                    "other_params": Fixed(DEFAULT),
+                    "all_params": Fixed(DEFAULT),
                 },
                 redshift=Fixed(0.1),
             )
@@ -220,7 +220,7 @@ class TestPerScreenDustShapePriors:
                     "law_bc": "power_law",
                     "law_diff": "calzetti",
                     "slope_bc": slope_bc,
-                    "other_params": Fixed(DEFAULT),
+                    "all_params": Fixed(DEFAULT),
                 },
                 dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
                 redshift=Fixed(0.1),
@@ -300,7 +300,7 @@ class TestPerScreenFreeRoundTrip:
                 "law_diff": "power_law",
                 "slope_bc": FREE,
                 "slope_diff": Fixed(-0.7),
-                "other_params": Fixed(DEFAULT),
+                "all_params": Fixed(DEFAULT),
             },
             redshift=Fixed(0.1),
         )
@@ -326,7 +326,7 @@ class TestPerScreenFreeRoundTrip:
                 "law_diff": "power_law",
                 "slope_bc": FREE,
                 "slope_diff": FREE,
-                "other_params": Fixed(DEFAULT),
+                "all_params": Fixed(DEFAULT),
             },
             redshift=Fixed(0.1),
         )
@@ -352,7 +352,7 @@ class TestPerScreenFreeRoundTrip:
                 "law_diff": "calzetti",
                 "law_neb": "cardelli",
                 "Rv_neb": FREE,
-                "other_params": Fixed(DEFAULT),
+                "all_params": Fixed(DEFAULT),
             },
             redshift=Fixed(0.1),
         )
@@ -479,7 +479,7 @@ class TestPerScreenFreeAndFixedDefault:
                 "type": "dpl",
                 "age_gyr": Fixed(0.3),
                 "tau_gyr": Fixed(0.1),
-                "other_params": Fixed(DEFAULT),
+                "all_params": Fixed(DEFAULT),
             },
             dust_attenuation={
                 "type": "two_component",
@@ -488,7 +488,7 @@ class TestPerScreenFreeAndFixedDefault:
                 "slope_bc": FREE,
                 "slope_diff": Fixed(-0.7),
                 "tau_bc": Fixed(4.0),
-                "other_params": Fixed(DEFAULT),
+                "all_params": Fixed(DEFAULT),
             },
             redshift=Fixed(0.1),
         )
@@ -518,7 +518,7 @@ class TestPerScreenFreeAndFixedDefault:
                 "law_diff": "power_law",
                 "slope_bc": Fixed(DEFAULT),
                 "slope_diff": -0.7,
-                "other_params": Fixed(DEFAULT),
+                "all_params": Fixed(DEFAULT),
             },
             redshift=Fixed(0.1),
         )

@@ -44,14 +44,14 @@ Always name the `'type'` of a block you configure, for example `neb={'type': 'cu
 
 ```text
 radio={'sf': {'type': 'none'}, 'agn': {'type': 'none'}, 'all_params': FREE}
-# ParameterError: 'all_params'/'other_params': FREE in group 'radio' covers no parameters.
+# ParameterError: 'all_params': FREE in group 'radio' covers no parameters.
 ```
 
 `'all_params'` and `'other_params'` are the same wildcard, and you cannot give both in one dict. Write `'other_params'` last, after the explicit entries:
 
 ```python
 sfh={'type': 'dpl', 'all_params': FREE}                                          # sole directive
-sfh={'type': 'dpl', 'alpha': Uniform(0.5, 3.0), 'other_params': Fixed(DEFAULT)}   # mixed, wildcard last
+sfh={'type': 'dpl', 'alpha': Uniform(0.5, 3.0), 'all_params': Fixed(DEFAULT)}   # mixed, wildcard last
 ```
 
 The wildcard takes only `FREE` (each parameter gets its registered prior) or `Fixed(DEFAULT)` (each parameter gets its registered default). A concrete value such as `'all_params': Fixed(1.5)` raises. A per-parameter entry always overrides the wildcard.

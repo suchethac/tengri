@@ -162,7 +162,7 @@ def test_agn_torus_coupling_reads_absorbed_not_ir(ssp):
                 # a user-given agn_log_lbol beside it is refused at build
                 # (#2069/#2210) because it would be computed over and discarded.
                 "ir_frac": Fixed(0.3),
-                "other_params": Fixed(DEFAULT),
+                "all_params": Fixed(DEFAULT),
             },
             redshift=Fixed(0.0),
         )

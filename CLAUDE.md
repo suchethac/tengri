@@ -201,7 +201,7 @@ model = SEDModel.build(
     ssp_data=ssp, observation=obs,
     sfh={'type': 'dpl', 'all_params': FREE, 'beta': Uniform(1, 3)},
     dust_attenuation={'type': 'two_component', 'law': 'calzetti',
-                      'tau_bc': 0.5, 'tau_diff': 0.3, 'other_params': Fixed(DEFAULT)},
+                      'tau_bc': 0.5, 'tau_diff': 0.3, 'all_params': Fixed(DEFAULT)},
     dust_emission={'type': 'dale2014', 'all_params': Fixed(DEFAULT)},
     neb={'type': 'cue', 'all_params': Fixed(DEFAULT)},
     redshift=Fixed(0.05),

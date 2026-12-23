@@ -367,7 +367,7 @@ fig.savefig(FIG_DIR / "02_anatomy_fractions.png", dpi=300, bbox_inches="tight")
 # %%
 base = recipes.star_forming_photometry()
 base["sfh"]["all_params"] = Fixed(DEFAULT)
-base["dust_attenuation"]["other_params"] = Fixed(DEFAULT)
+base["dust_attenuation"]["all_params"] = Fixed(DEFAULT)
 base["dust_emission"]["all_params"] = Fixed(DEFAULT)
 base["redshift"] = Fixed(0.5)
 
