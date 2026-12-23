@@ -191,23 +191,28 @@ class _ParamsShim:
         self.params = params
 
 
-#: Slack on a prior edge, relative to the larger finite edge: a fit that ended on a bound
-#: comes back a few float32 ulps of the prior's range outside it (``Uniform(0, 2)`` returns
-#: -1.2e-7 at its lower edge).
+#: Slack on a prior edge, relative to the larger finite edge (to the edge itself for a
+#: logarithmic prior): a fit that ended on a bound comes back a few float32 ulps outside it
+#: (``Uniform(0, 2)`` returns -1.2e-7 at its lower edge).
 _START_BOUND_RTOL = 1e-5
 
 
 def _check_start_values(spec: Any, params: Mapping, names: Iterable[str]) -> None:
     """Refuse a non-finite or out-of-prior starting value for any of ``names``."""
     from tengri.config.exceptions import ParameterError
+    from tengri.parameters.priors import LogNormal, LogUniform
 
     for name in names:
         value = np.asarray(params[name], dtype=float)
-        lo, hi = (float(edge) for edge in spec.get_distribution(name).bounds)
-        slack = _START_BOUND_RTOL * max(abs(edge) for edge in (lo, hi, 0.0) if np.isfinite(edge))
-        # A positive prior may be logarithmic, where a start at or below zero is NaN.
-        below = np.any(value < lo - slack) or (lo > 0 and np.any(value <= 0))
-        above = np.any(value > hi + slack)
+        prior = spec.get_distribution(name)
+        lo, hi = (float(edge) for edge in prior.bounds)
+        span = max(abs(edge) for edge in (lo, hi, 0.0) if np.isfinite(edge))
+        # Rounding scales with the range, but in a logarithmic prior with each edge itself.
+        is_log = isinstance(prior, (LogNormal, LogUniform))
+        slack_lo, slack_hi = (_START_BOUND_RTOL * (abs(e) if is_log else span) for e in (lo, hi))
+        # A start at or below zero is NaN wherever the prior is positive and logarithmic.
+        below = np.any(value < lo - slack_lo) or (lo > 0 and np.any(value <= 0))
+        above = np.any(value > hi + slack_hi)
         if below or above or not np.all(np.isfinite(value)):
             raise ParameterError(
                 f"init_from starts {name!r} at {params[name]}, but the prior allows finite "

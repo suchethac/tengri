@@ -22,6 +22,7 @@ from tengri import (
     FREE,
     Fixed,
     ForwardModel,
+    LogNormal,
     LogUniform,
     Observation,
     Photometry,
@@ -127,6 +128,11 @@ def test_result_and_prior_edges_are_accepted(fitter):
         (LogUniform(1e-6, 10.0), 1e-6 - 1e-12, True),
         (LogUniform(1e-6, 10.0), 0.0, False),
         (LogUniform(1e-6, 10.0), -1e-5, False),
+        # A logarithmic prior's slack is a fraction of the edge, not of the range.
+        (LogUniform(1e-6, 10.0), 1e-30, False),
+        (LogUniform(1e-6, 10.0), 5e-7, False),
+        (LogUniform(1e-3, 1e3), 1e-5, False),
+        (LogNormal(0.0, 1.0, lo=1e-6, hi=10.0), 5e-7, False),
     ],
 )
 def test_edge_slack_covers_float32_rounding_only(prior, start, accepted):
