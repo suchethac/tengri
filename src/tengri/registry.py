@@ -1287,11 +1287,17 @@ def list_nebular_backends(*, status: str | None = None) -> _RegistryTable:
     """List all registered nebular emission backends.
 
     The names match the keys consumed by ``SEDModel.build(..., neb={'type': ...})``:
-    ``'none'`` / ``'ssp'`` / ``'cue'`` / ``'cloudy'`` / ``'cb19'``.
+    ``'none'`` / ``'ssp'`` / ``'cue'`` / ``'cloudy'`` / ``'cb19'``. Backends registered
+    with a non-empty ``withheld`` are omitted from this menu; the grammar refuses them
+    with the stated reason.
     """
     from tengri.components.nebular import NEBULAR_MODELS
 
-    out = [_entry_to_dict(n, e, kind="nebular_backend") for n, e in NEBULAR_MODELS.items()]
+    out = [
+        _entry_to_dict(n, e, kind="nebular_backend")
+        for n, e in NEBULAR_MODELS.items()
+        if not e.withheld
+    ]
     for m in out:
         # The generic CLOUDY backend needs a user-supplied grid file:
         # ``neb={'type': 'cloudy'}`` raises "The CLOUDY nebular backend needs a

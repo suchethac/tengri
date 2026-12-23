@@ -157,6 +157,22 @@ def _forbid_network(request, monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", guarded_connect)
 
 
+@pytest.fixture
+def lift_withheld_nebular(monkeypatch):
+    """Build the withheld MAPPINGS component to test the class's own declarations.
+
+    The refusal at ``NebularSEDComponentConfig`` guards the build path; tests that
+    inspect the backend class itself need the registry entry replaced with a copy
+    that has no ``withheld`` reason for the duration of the test.
+    """
+    import dataclasses
+
+    from tengri.components.nebular import NEBULAR_MODELS
+
+    entry = NEBULAR_MODELS["mappings"]
+    monkeypatch.setitem(NEBULAR_MODELS, "mappings", dataclasses.replace(entry, withheld=""))
+
+
 # ─────────────────────────────────────────────────────────────────────
 # Skip-tally hook: surface how many parity-sweep tests actually ran
 # vs. skipped due to missing data. Without this, the test report says

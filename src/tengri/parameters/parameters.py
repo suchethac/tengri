@@ -1078,6 +1078,8 @@ class Parameters:
 
     def _init_nebular_config(self, kwargs, *, defer_resource_paths=False):
         """Resolve nebular emission backend from kwargs."""
+        from tengri.components.nebular._models import refuse_withheld_nebular
+
         # R49: presence, not value, of any of the three neb-group kwargs
         # means the caller explicitly stated a nebular disposition -- via
         # ``SEDModel.build(neb={'type': ...})`` -> ``parse_groups``
@@ -1091,11 +1093,13 @@ class Parameters:
         # :class:`~tengri.components.nebular.baked_in.BakedInBackend`'s
         # advisory should fire (see ``SEDModel._init_nebular``'s ``else``
         # branch).
+        nebular_present = "nebular" in kwargs
         self._nebular_explicit = (
-            "nebular_ssp" in kwargs or "nebular" in kwargs or "nebular_cue" in kwargs
+            nebular_present or "nebular_ssp" in kwargs or "nebular_cue" in kwargs
         )
         nebular_ssp = kwargs.pop("nebular_ssp", False)
         nebular = kwargs.pop("nebular", False)
+        refuse_withheld_nebular(nebular)
         nebular_cue = kwargs.pop("nebular_cue", False)
         self.cloudy_grid_path = kwargs.pop("cloudy_grid_path", None)
         # Isochrone tag read off the build's SSP (#2426), threaded in by

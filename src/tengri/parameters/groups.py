@@ -619,7 +619,7 @@ def _valid_nebular_types() -> frozenset[str]:
     """
     from tengri.components.nebular import NEBULAR_MODELS
 
-    return frozenset(NEBULAR_MODELS.keys())
+    return frozenset(name for name, entry in NEBULAR_MODELS.items() if not entry.withheld)
 
 
 def _valid_igm_types() -> frozenset[str]:
@@ -5771,6 +5771,9 @@ def _require_type(group: str, group_dict: dict, valid: Iterable[str]) -> None:
 
 def _translate_neb(neb_dict: dict, result: dict) -> None:
     """Translate neb group to nebular settings."""
+    from tengri.components.nebular._models import refuse_withheld_nebular
+
+    refuse_withheld_nebular(neb_dict.get("type"))
     _require_type("neb", neb_dict, _valid_nebular_types())
     neb_type = _normalize_off_switch(neb_dict.get("type", "none"))
 
