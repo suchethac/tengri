@@ -4,9 +4,9 @@
 In float32 the SED arrays travel through the component chain as ``hat = L_nu / U`` with
 ``U = 2**100`` (:attr:`~tengri.protocols.ForwardState.sed_unit_log10`), so reverse-mode
 cotangents stay O(1). Every surface a user, a test or a downstream reader sees must be in the
-physical unit the key declares, so the unit is undone in exactly one place, here, and
-:meth:`SEDModel.predict_state` calls it on the way out. The fit kernels, which differentiate the
-state, call :meth:`SEDModel._predict_state_scaled` and keep the unit.
+physical unit the key declares. :meth:`SEDModel.predict_state` runs the chain without the unit.
+The fit kernels, which differentiate the state, call :meth:`SEDModel._predict_state_scaled` and
+keep it. A reader that may be handed such a state undoes the unit here, and only here.
 
 Which keys carry the unit is explicit metadata beside the units table,
 ``orchestrator._SED_UNIT_CARRIED``. ``test_sed_unit_published_state`` checks it against

@@ -11450,7 +11450,8 @@ class SEDModel(_ModelRuntime):
                 "model with ``filters=`` or pass an Observation that "
                 "carries a Photometry instance."
             )
-        state = self.predict_state(params)
+        # Differentiated by the component fit path: keep the float32 SED unit (#1388).
+        state = self._predict_state_scaled(params)
         # Refuse any Fixed key in params (#2296)
         full = merge_fixed_params(self.spec, params, self._runtime_keys)
         return self.observation.predict(state, full, resample_z_ref=self._resample_z_ref())[
@@ -11516,7 +11517,8 @@ class SEDModel(_ModelRuntime):
                 "Observation(spectroscopy=Spectroscopy(wave_obs=...)))."
             )
 
-        state = self.predict_state(params)
+        # Differentiated by the component fit path: keep the float32 SED unit (#1388).
+        state = self._predict_state_scaled(params)
         # Refuse any Fixed key in params (#2296)
         full = merge_fixed_params(self.spec, params, self._runtime_keys)
         return self.observation.predict(
@@ -11798,16 +11800,16 @@ class SEDModel(_ModelRuntime):
         ztable_data=None,
         *,
         observables_only=False,
-        physical_sed=False,
     ):
         """Forward pass via the SEDComponent orchestrator, in physical units.
 
-        The state of :meth:`_predict_state_scaled` with the float32 SED unit undone (#1388):
-        every SED array and every derived key that carries the unit is back in the physical
-        erg/s/Hz (erg/s) that ``DerivedKey`` declares, and ``sed_unit_log10`` is 0.0, whatever the
-        precision. Parameters and the returned state are those documented on
-        :meth:`_predict_state_scaled`. Callers that differentiate the state (the fit objectives and
-        the projected-observables kernel) call that method instead and keep the unit.
+        Every SED array and derived key is in the physical erg/s/Hz (erg/s) that ``DerivedKey``
+        declares, and ``sed_unit_log10`` is 0.0, whatever the precision: the chain runs without
+        the float32 SED unit (#1388). Undoing the unit afterwards would give the same values but
+        not the same gradient. The reverse pass would start from ``2**100``, and times a stellar
+        mass that overflows float32. Parameters and the returned state are those documented on
+        :meth:`_predict_state_scaled`, which the fit objectives and the projected-observables
+        kernel call instead, because their cotangents need the unit.
 
         **Not a public prediction surface**; see :meth:`predict`. Returns the published
         :class:`~tengri.protocols.ForwardState`.
@@ -11825,18 +11827,14 @@ class SEDModel(_ModelRuntime):
         arrays. The ``derived`` dict of the :class:`~tengri.protocols.ForwardState`
         returned here is internal.
         """
-        from tengri.forward._physical_state import publish_physical_state
-
-        return publish_physical_state(
-            self._predict_state_scaled(
-                params,
-                fixed_values,
-                ssp_data,
-                template_data,
-                ztable_data,
-                observables_only=observables_only,
-                physical_sed=physical_sed,
-            )
+        return self._predict_state_scaled(
+            params,
+            fixed_values,
+            ssp_data,
+            template_data,
+            ztable_data,
+            observables_only=observables_only,
+            physical_sed=True,
         )
 
     def _predict_state_scaled(

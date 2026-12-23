@@ -338,14 +338,15 @@ class TestLBolFlatDirectionRefusal:
         # (see the comment above ``params_lo``/``params_hi`` in
         # ``_check_agn_lbol_flat_direction``). Monkeypatching
         # ``_predict_rest_sed`` therefore no longer reaches this probe at
-        # all; patch ``predict_state`` instead, gated on the ``fixed_values``
-        # kwarg (unique to this one call site -- every other internal
+        # all; patch ``_predict_state_scaled``, the method ``predict_state``
+        # and the fit kernels both run, gated on the ``fixed_values`` kwarg
+        # (unique to this one call site -- every other internal
         # ``predict_state(params)`` call in ``sed_model.py`` omits it) so
         # only the flat-direction probe's two evaluations see the injected
         # NaN and nothing else in ``__init__`` is disturbed.
         import dataclasses
 
-        real_predict_state = SEDModel.predict_state
+        real_predict_state = SEDModel._predict_state_scaled
 
         def _predict_state_or_nan(self, params, fixed_values=None, **kwargs):
             state = real_predict_state(self, params, fixed_values=fixed_values, **kwargs)
@@ -356,7 +357,7 @@ class TestLBolFlatDirectionRefusal:
             return state
 
         with (
-            mock.patch.object(SEDModel, "predict_state", _predict_state_or_nan),
+            mock.patch.object(SEDModel, "_predict_state_scaled", _predict_state_or_nan),
             pytest.raises(ConfigError) as exc_info,
             warnings.catch_warnings(),
         ):
@@ -423,7 +424,7 @@ def test_with_approx_clone_inherits_the_probe_verdict(
         agn_polar_oa=Fixed(60.0),
         agn_ir_frac=Fixed(0.2),
     )
-    real_predict_state = SEDModel.predict_state
+    real_predict_state = SEDModel._predict_state_scaled
     probe_calls = []
 
     def _recording_predict_state(self, params, fixed_values=None, **kwargs):
@@ -432,7 +433,7 @@ def test_with_approx_clone_inherits_the_probe_verdict(
         return real_predict_state(self, params, fixed_values=fixed_values, **kwargs)
 
     with (
-        mock.patch.object(SEDModel, "predict_state", _recording_predict_state),
+        mock.patch.object(SEDModel, "_predict_state_scaled", _recording_predict_state),
         warnings.catch_warnings(),
     ):
         warnings.simplefilter("ignore")
@@ -510,7 +511,7 @@ def test_the_probe_verdict_is_shared_by_content_and_not_beyond(
     from tengri.forward import sed_model as sed_model_mod
 
     monkeypatch.setattr(sed_model_mod, "_AGN_LBOL_PROBE_MEMO", OrderedDict())
-    real_predict_state = SEDModel.predict_state
+    real_predict_state = SEDModel._predict_state_scaled
     probe_calls = []
 
     def _recording_predict_state(self, params, fixed_values=None, **kwargs):
@@ -520,7 +521,7 @@ def test_the_probe_verdict_is_shared_by_content_and_not_beyond(
 
     counts = {}
     with (
-        mock.patch.object(SEDModel, "predict_state", _recording_predict_state),
+        mock.patch.object(SEDModel, "_predict_state_scaled", _recording_predict_state),
         warnings.catch_warnings(),
     ):
         warnings.simplefilter("ignore")

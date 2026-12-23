@@ -21,7 +21,7 @@ import numpy as np
 import pytest
 
 from tengri import recipes
-from tengri.forward._physical_state import carries_sed_unit
+from tengri.forward._physical_state import carries_sed_unit, publish_physical_state
 from tengri.forward.orchestrator import _CANONICAL_UNITS
 from tengri.protocols.derived_state import DerivedState
 from tengri.utils.scale import SED_UNIT_LOG10_F32, force_sed_unit_log10
@@ -63,7 +63,9 @@ def _evaluate(recipe, forced):
             params = {
                 k: jnp.asarray(float(v)) for k, v in sample.items() if k in model.spec.free_params
             }
-            return model._predict_state_scaled(params), model.predict_state(params)
+            assert model.predict_state(params).sed_unit_log10 == 0.0
+            scaled = model._predict_state_scaled(params)
+            return scaled, publish_physical_state(scaled)
 
         if forced:
             with force_sed_unit_log10(SED_UNIT_LOG10_F32):

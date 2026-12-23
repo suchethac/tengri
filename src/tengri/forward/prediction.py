@@ -2278,7 +2278,7 @@ class Prediction:
             return
         # Free-only: both calls self-merge Fixed values from the spec (#2296).
         p = self._model._get_internal_params(self._free_params)
-        state = self._model.predict_state(self._free_params, physical_sed=True)
+        state = self._model.predict_state(self._free_params)
         derived = state.derived
         # The stellar block integrates the SFH on
         # ``spec.n_grid`` (default 64) regardless of whether the model
