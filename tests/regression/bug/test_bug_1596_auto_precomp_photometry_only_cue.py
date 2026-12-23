@@ -45,11 +45,12 @@ Assertions are **structural, not timed**: a shared runner cannot measure this
 #1353).
 """
 
+import jax
 import numpy as np
 import pytest
 
 from tengri import DEFAULT, FREE, Fixed, ForwardModel, Observation, SEDModel
-from tengri.forward.sed_model import WavePrecomp
+from tengri.forward.sed_model import FeaturePrecomp, WavePrecomp
 from tengri.inference.fitter import Fitter, _resolve_batch_fit_approx
 from tengri.observation import LineRatioData
 
@@ -144,18 +145,11 @@ class TestAutoPrecompForPhotometryOnlyCue:
         assert not fitter.model.approx.feature_precomp
         assert fitter.model.approx.wave_precomp, "the failed top-up must not cost the wave LUT"
 
-    def test_a_line_ratio_channel_is_excluded_from_the_widening(
-        self, ssp_data_fsps, synthetic_tophat_obs
-    ):
-        """Ratios read the backend's DISCRETE catalog, which the grid replaces.
+    def test_a_line_ratio_channel_keeps_the_pair(self, ssp_data_fsps, synthetic_tophat_obs):
+        """A Cue ratio fit takes the pair, and the ratios still have their line catalog.
 
-        The first version of this top-up turned FeaturePrecomp on for any Cue
-        model, and a ratio fit that used to work started raising "Configured
-        nebular backend did not publish a discrete line catalog" from
-        ``predict_line_ratios`` (tests/contract/test_line_ratio_data.py).
-
-        Neuter: drop ``_has_line_adjacent_channel`` from the photometry-only
-        top-up conditions and that contract test fails again.
+        The ratios read the backend's discrete catalog, so attaching the grid is only
+        right while ``predict_line_ratios`` agrees with the exact path under it (#1947).
         """
         obs = Observation(
             photometry=synthetic_tophat_obs.photometry,
@@ -163,12 +157,15 @@ class TestAutoPrecompForPhotometryOnlyCue:
         )
         flux, err = _dummy_data(obs)
         model = _cue_model(ssp_data_fsps, obs)
-        fwd = ForwardModel.build(sed=model)
-        fitter = Fitter(fwd, flux, err)
-        assert not fitter.model.approx.feature_precomp, (
-            "a line-ratio fit must not be given FeaturePrecomp by default: the "
-            "per-Q_H grid does not publish the discrete line catalog that "
-            "predict_line_ratios reads."
+        fitter = Fitter(ForwardModel.build(sed=model), flux, err)
+        assert fitter.model.approx.feature_precomp
+
+        params = model.spec.sample(jax.random.PRNGKey(0))
+        pair = model.with_approx((WavePrecomp(), FeaturePrecomp()))
+        np.testing.assert_allclose(
+            pair.predict_line_ratios(params, obs.line_ratios),
+            model.predict_line_ratios(params, obs.line_ratios),
+            rtol=1e-10,
         )
 
 
@@ -202,10 +199,10 @@ class TestBuildTimeApproxStillGetsTheFeatureTopUp:
         assert fitter.model.approx.wave_precomp
         assert _n_wave_precomp(fitter.model) == 1, "the top-up must not re-append WavePrecomp"
 
-    def test_single_galaxy_build_time_approx_with_a_ratio_channel_stays_wave_only(
+    def test_single_galaxy_build_time_approx_with_a_ratio_channel_takes_the_pair(
         self, ssp_data_fsps, synthetic_tophat_obs
     ):
-        """The ratio exclusion must hold on this branch too, not only the other."""
+        """The build-time spelling resolves like the one without ``approx=`` (#1947)."""
         obs = Observation(
             photometry=synthetic_tophat_obs.photometry,
             line_ratios=LineRatioData.from_dict({("Halpha", "Hbeta"): (4.0, 0.3)}),
@@ -214,7 +211,7 @@ class TestBuildTimeApproxStillGetsTheFeatureTopUp:
         model = _cue_model(ssp_data_fsps, obs, approx=WavePrecomp())
         fwd = ForwardModel.build(sed=model)
         fitter = Fitter(fwd, flux, err)
-        assert not fitter.model.approx.feature_precomp
+        assert fitter.model.approx.feature_precomp
         assert fitter.model.approx.wave_precomp
 
     def test_batch_surface_build_time_wave_precomp_is_topped_up(

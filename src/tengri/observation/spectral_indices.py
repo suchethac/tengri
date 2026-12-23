@@ -401,6 +401,22 @@ STANDARD_COMPOSITE_INDICES: dict[str, CompositeIndexDef] = {
 # ── JAX-compatible index measurement ──────────────────────────────
 
 
+def _required_windows(index_def: SpectralIndexDef) -> tuple[tuple[float, float], ...]:
+    """Windows [Angstrom] a break or EW index averages over."""
+    if index_def.index_type == "break" or index_def.feature is None:
+        return tuple(index_def.continuum)
+    return (*index_def.continuum, index_def.feature)
+
+
+def _windows_covered(wave: jnp.ndarray, windows: tuple[tuple[float, float], ...]) -> jnp.ndarray:
+    """True when every window [Angstrom] lies inside ``[wave[0], wave[-1]]``, edges inclusive.
+
+    An empty window averages to 0, so an uncovered break or EW would otherwise read as a number.
+    """
+    edges = jnp.asarray(windows)
+    return jnp.all((edges[:, 0] >= wave[0]) & (edges[:, 1] <= wave[-1]))
+
+
 def measure_index_jax(
     wave_rest: jnp.ndarray,
     flux: jnp.ndarray,
@@ -439,6 +455,9 @@ def measure_index_jax(
     ndarray, shape ()
         Measured index value (scalar). Units per ``index_def.units``:
         [Angstrom] for EW; [dimensionless] for break and slope (beta) indices.
+        NaN when the grid does not fully cover every window of a break or EW
+        index (edges inclusive); slope indices are unchanged, and NaN propagates
+        from a component into a composite.
 
     Notes
     -----
@@ -455,6 +474,10 @@ def measure_index_jax(
     window (node weights :math:`w_p`, :math:`\sum_p w_p = W` the window width):
     ``W (1 - <F/F_C>_w)``.
 
+    For break and EW indices, if any continuum or feature window falls outside
+    ``[wave_rest[0], wave_rest[-1]]`` the result is NaN, and its gradient with
+    respect to flux is zero.
+
     """
     if isinstance(index_def, CompositeIndexDef):
         atomic_values = tuple(
@@ -462,11 +485,15 @@ def measure_index_jax(
         )
         return index_def.combiner(*atomic_values)
     if index_def.index_type == "break":
-        return _measure_break(wave_rest, flux, index_def, edge_width)
+        value = _measure_break(wave_rest, flux, index_def, edge_width)
+        covered = _windows_covered(wave_rest, _required_windows(index_def))
+        return jnp.where(covered, value, jnp.nan)
     elif index_def.index_type == "slope":
         return _measure_slope(wave_rest, flux, index_def, edge_width)
     else:
-        return _measure_ew(wave_rest, flux, index_def, edge_width)
+        value = _measure_ew(wave_rest, flux, index_def, edge_width)
+        covered = _windows_covered(wave_rest, _required_windows(index_def))
+        return jnp.where(covered, value, jnp.nan)
 
 
 def _trapezoid_node_weights(wave: jnp.ndarray) -> jnp.ndarray:
@@ -1050,14 +1077,21 @@ def precompute_index_windows(
     IndexWindowPrecomputation
         Window integrals, norms, centers, and per-index window-slot recipe.
 
+    Raises
+    ------
+    ValueError
+        If a break or EW window reaches outside the SSP grid.
+
     Notes
     -----
-    **JIT-compatible**: yes (built once at construction; pure ``jnp``). Windows
+    **JIT-compatible**: no; built once at construction from a concrete grid. Windows
     shared across indices (e.g. two indices sharing a continuum band) are
     deduplicated so each unique window is integrated once.
     """
     ssp_wave = jnp.asarray(ssp_wave)
     ssp_flux = jnp.asarray(ssp_flux)
+    grid_lo = float(ssp_wave[0])
+    grid_hi = float(ssp_wave[-1])
 
     unique: dict[tuple[float, float], int] = {}
     integrals: list[jnp.ndarray] = []
@@ -1084,6 +1118,13 @@ def precompute_index_windows(
     names = []
     for idx in index_defs:
         names.append(idx.name)
+        if idx.index_type in ("break", "EW"):
+            for lo, hi in _required_windows(idx):
+                if lo < grid_lo or hi > grid_hi:
+                    raise ValueError(
+                        f"index {idx.name!r} needs the window ({lo}, {hi}) Angstrom, outside the "
+                        f"SSP grid range [{grid_lo}, {grid_hi}] Angstrom."
+                    )
         if idx.index_type == "break":
             b = _slot(*idx.continuum[0])
             r = _slot(*idx.continuum[1])

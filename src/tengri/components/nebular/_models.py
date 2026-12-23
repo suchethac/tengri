@@ -41,6 +41,10 @@ class NebularRegistryEntry:
         The ``config.backend`` string this grammar name lowers to, or ``None``
         when no component config selects the backend (``'none'``, and
         ``'mappings_agn'``, whose build refuses before a component exists).
+    withheld : str
+        Non-empty when the backend is withheld from the public menus and
+        refused by the grammar; the value is the reason shown to the user.
+        The backend class and its tests stay.
     """
 
     callable: Callable | None
@@ -48,6 +52,7 @@ class NebularRegistryEntry:
     status: str = "production"
     short_doc: str = ""
     config_backend: str | None = None
+    withheld: str = ""
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         fn = object.__getattribute__(self, "callable")
@@ -158,6 +163,24 @@ def nebular_backend_class_for_mode(mode: str) -> type[Any]:
     return entry.callable
 
 
+def refuse_withheld_nebular(name: Any) -> None:
+    """Raise ``ConfigError`` when ``name`` selects a withheld nebular backend (#2082).
+
+    The one place the withheld refusal lives: every route that resolves a nebular
+    name (grammar, flat ``Parameters``, component config, backend construction)
+    calls it before anything is read. ``name`` may be a grammar name, a config
+    backend name or a mode string; anything that names no entry is ignored.
+    """
+    if not isinstance(name, str):
+        return
+    key = _MODE_ENTRY_NAME.get(name.lower(), name.lower())
+    for entry_name, entry in NEBULAR_MODELS.items():
+        if entry.withheld and key in (entry_name, (entry.config_backend or "").lower()):
+            from tengri.config.exceptions import ConfigError
+
+            raise ConfigError(entry.withheld)
+
+
 def build_nebular_backend(spec: Any, ssp_data: Any) -> Any:
     """Build the nebular backend instance that a model spec selects.
 
@@ -174,6 +197,7 @@ def build_nebular_backend(spec: Any, ssp_data: Any) -> Any:
     object
         The backend instance.
     """
+    refuse_withheld_nebular(spec.nebular_mode)
     return nebular_backend_class_for_mode(spec.nebular_mode).from_spec(spec, ssp_data)
 
 
@@ -317,6 +341,7 @@ def register_nebular_model(
     status: str = "production",
     short_doc: str = "",
     config_backend: str | None = None,
+    withheld: str = "",
 ) -> Callable[[Callable | None], Callable | None]:
     """Register a nebular emission backend in :data:`NEBULAR_MODELS`."""
 
@@ -327,6 +352,7 @@ def register_nebular_model(
             status=status,
             short_doc=short_doc,
             config_backend=config_backend,
+            withheld=withheld,
         )
         return fn
 
