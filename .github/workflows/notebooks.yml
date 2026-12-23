@@ -200,6 +200,33 @@ jobs:
           restore-keys: |
             tengri-jax-notebooks-${{ hashFiles('pyproject.toml') }}-
             tengri-jax-notebooks-
+      # The MIST CLOUDY grid `12_simulation_populations` reads (#2011). It is not hosted:
+      # it is built from FSPS's own tables at the v4.0 release, the first whose line
+      # tables carry the correct metallicity and age labels (fsps#84, tengri#3368).
+      # Same cache policy as the SSP grids: a miss builds, and only a `main` run saves.
+      # Same key as tests.yml, so either workflow can reuse the entry. Skipped for other slugs.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cloudy_cache
+        if: matrix.slug == '12_simulation_populations'
+        with:
+          path: data/cloudy_grid_mist.h5
+          key: cloudy-grid-mist-fsps-v4.0-v1
+      - name: Build the MIST CLOUDY grid from FSPS v4.0 (cache miss only)
+        id: cloudy_build
+        if: matrix.slug == '12_simulation_populations' && steps.cloudy_cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/fsps_nebular"
+          for ext in lines cont; do
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/fsps_nebular/ZAU_ND_mist.$ext" \
+              "https://raw.githubusercontent.com/cconroy20/fsps/05b5e550ddd7ffb1e71102b75cfbfdf057c211fd/nebular/ZAU_ND_mist.$ext"
+          done
+          python scripts/convert_fsps_cloudy_grid.py --input-dir "$RUNNER_TEMP/fsps_nebular" \
+            --output-dir data --isoc mist
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.slug == '12_simulation_populations' && steps.cloudy_build.outcome == 'success' && github.ref == 'refs/heads/main'
+        with:
+          path: data/cloudy_grid_mist.h5
+          key: cloudy-grid-mist-fsps-v4.0-v1
       - name: Execute ${{ matrix.slug }}
         env:
           JAX_PLATFORMS: cpu

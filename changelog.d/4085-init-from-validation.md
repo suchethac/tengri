@@ -1,0 +1,2 @@
+Fixed
+- **`init_from` is checked the same way by every method.** `map`, `laplace`, `pathfinder` and the variational methods used to accept a misspelled parameter name, a non-finite value or a value outside the prior without a word. They now raise `ParameterError`, as the MCMC methods did for names in a dict, and a result object is checked like a dict. Native variational inference also accepts a dict of starting values, which it used to ignore, and `nss` warns that a starting point has no effect.

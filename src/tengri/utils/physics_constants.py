@@ -277,7 +277,7 @@ This is the proto-solar value of Asplund et al. (2009) (the photospheric value
 there is 0.0134), and matches the MIST/DSPS convention. ``met_logzsol`` is
 log10(Z_total / Z_SUN) with this value on every SSP grid (#3411). Other libraries
 quote their nodes against a different solar scale (BC03/Padova 0.0190, PARSEC
-0.0152, BASTI 0.0200; listed in ``LOG10_ZSUN_BY_LIBRARY``,
+0.0152, BPASS 0.0200, BASTI 0.0200; listed in ``LOG10_ZSUN_BY_LIBRARY``,
 :mod:`tengri.parameters.translate`): those label the nodes and never enter the
 interpolation. To reproduce another code bit-exactly,
 convert its metallicity to absolute Z and pin ``met_logzsol = log10(Z / Z_SUN)``.

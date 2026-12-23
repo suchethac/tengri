@@ -77,11 +77,11 @@ class TestGradientCompatibility:
 
         grad_fn = jax.grad(loss)
         g_jax = float(grad_fn(1e10))
-        g_fd = fd_grad(loss, 1e10)
+        g_fd = fd_grad(loss, 1e10, eps=1e6)
         np.testing.assert_allclose(
             g_jax,
             g_fd,
-            rtol=2e-2,  # MBB integral over tabulated dust templates; 2% FD agreement is typical
+            rtol=1e-6,
             err_msg=f"autodiff={g_jax:.4e}, FD={g_fd:.4e}",
         )
         assert g_jax > 0.0
