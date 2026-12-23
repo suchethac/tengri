@@ -653,7 +653,7 @@ def test_the_ratio_clip_in_the_edge_slope_changes_no_tangent(dtype):
 
     The edge slope is homogeneous of degree one in ``(m0, m1)``, so its tangent along
     ``(m0, m1)`` itself is the smoothed slope (Euler). r = d / m0 is clipped to +-1e6 inside
-    the smooth gates only to keep an overflow to inf out of the arithmetic; for r above 3.05
+    the smooth gates only to keep an overflow to inf out of the arithmetic; for r above 3
     the cap gate is exactly 3 and for r below 0 the extremum gate is exactly 0, and the angle
     gate acts on the unclipped normalized d and m0. That tangent is compared with the same
     gates evaluated in numpy WITHOUT any clip, from just past the cap to far beyond the
@@ -688,23 +688,49 @@ def test_the_ratio_clip_in_the_edge_slope_changes_no_tangent(dtype):
 
 
 def _band_columns():
-    """Columns whose limiter inputs sit inside every smoothing band (the hard switch's side).
+    """Columns whose limiter inputs sit inside the smoothing bands (the hard switch's side).
 
-    Each row of the returned ``(n, 7)`` array is a column of node values: tiny interior
-    secant ratios (1e-3, 1e-5), edge slopes within 5e-2 of zero and of the 3x cap, an exact
-    flat segment, and a sign change.
+    Returns the nodes ``x`` (unit spacing), the ``(6, n)`` array of columns and one label per
+    column. Labels: ``interior`` (a secant ratio below the interior width at some node),
+    ``edge0`` / ``edge3`` (the first-end edge ratio r = d / m0 = (3 - m1 / m0) / 2 within the
+    edge width of 0 / of the 3x cap), ``flat`` and ``sign`` (a flat segment, a sign change).
+    ``test_band_columns_sit_inside_their_bands`` measures each label, so a column cannot
+    drift out of its band unseen.
     """
     base = np.array([0.0, 1.0, 2.0, 3.0, 4.0, 5.0])
-    cols = [
-        np.cumsum([0.0, 1.0, 1e-3, 1.0, 1.0, 1.0]),
-        np.cumsum([0.0, 1.0, 1e-5, 1.0, 2.0, 1.0]),
-        np.cumsum([0.0, 1.0, 4.0 + 0.02, 1.0, 1.0, 1.0]),  # d/m0 near 0 at the first edge
-        np.cumsum([0.0, 1.0, -(3.0 - 0.1) * 2.0 - 1.0, 1.0, 1.0, 1.0]),  # near the 3x cap
-        np.cumsum([0.0, 1.0, 0.0, 0.0, 1.0, 2.0]),
-        np.cumsum([0.0, 1.0, -1e-4, 1.0, 1.0, 1.0]),
-        np.cumsum([0.0, 3.0, -2.0, 1.0, 1e-3, 1.0]),
-    ]
-    return base, np.stack(cols, axis=1)
+    cols = {
+        "interior": np.cumsum([0.0, 1.0, 1e-5, 1.0, 2.0, 1.0]),
+        "interior ": np.cumsum([0.0, 1.0, -1e-6, 1.0, 1.0, 1.0]),
+        "edge0": np.cumsum([0.0, 1.0, 2.9996, 1.0, 1.0, 1.0]),  # r = 2e-4
+        "edge3": np.cumsum([0.0, 1.0, -2.9996, 1.0, 1.0, 1.0]),  # r = 2.9998
+        "flat": np.cumsum([0.0, 1.0, 0.0, 0.0, 1.0, 2.0]),
+        "sign": np.cumsum([0.0, 3.0, -2.0, 1.0, 1e-3, 1.0]),
+    }
+    return base, np.stack(list(cols.values()), axis=1), [k.strip() for k in cols]
+
+
+def _first_edge_ratio(col):
+    """r = d / m0 at the first end of a unit-spaced column."""
+    m0, m1 = col[1] - col[0], col[2] - col[1]
+    return (3.0 - m1 / m0) / 2.0
+
+
+def test_band_columns_sit_inside_their_bands():
+    """Every column meant for a band lands inside it, measured, not assumed."""
+    from tengri.utils.grid_interp import _PCHIP_GATE_WIDTH_EDGE, _PCHIP_GATE_WIDTH_INTERIOR
+
+    _, y, labels = _band_columns()
+    for label, col in zip(labels, y.T, strict=True):
+        delta = np.diff(col)
+        a, b = np.abs(delta[:-1]), np.abs(delta[1:])
+        interior = np.minimum(a, b) / np.maximum(np.maximum(a, b), 1e-300)
+        r = _first_edge_ratio(col)
+        if label == "interior":
+            assert interior.min() < _PCHIP_GATE_WIDTH_INTERIOR
+        elif label == "edge0":
+            assert 0.0 < r < _PCHIP_GATE_WIDTH_EDGE
+        elif label == "edge3":
+            assert 0.0 < 3.0 - r < _PCHIP_GATE_WIDTH_EDGE
 
 
 @pytest.mark.limit
@@ -712,7 +738,7 @@ def test_reads_are_scipy_exact_inside_the_gate_bands():
     """Values are SciPy's PCHIP to round-off inside the smooth gates' bands (#3434)."""
     from scipy.interpolate import PchipInterpolator
 
-    x, y = _band_columns()
+    x, y, _ = _band_columns()
     xq = np.linspace(x[0], x[-1], 401)
     ref = PchipInterpolator(x, y, axis=0)(xq)
     got = np.stack(
@@ -730,7 +756,7 @@ def test_reads_are_scipy_exact_inside_the_gate_bands():
 @pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
 def test_second_order_through_the_gate_bands_is_finite(dtype):
     """Hessian (jvp of grad) of a read is finite for data inside the bands, in both dtypes."""
-    x, y = _band_columns()
+    x, y, _ = _band_columns()
     with jax.enable_x64(dtype == jnp.float64):
         xj = jnp.asarray(x, dtype)
         for j in range(y.shape[1]):

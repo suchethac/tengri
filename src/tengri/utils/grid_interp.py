@@ -1713,7 +1713,7 @@ def _smooth_edge_slope(
     dn = d * inv
     mn = m0 * inv
     live = mn != 0.0  # a zero boundary secant is the only dead case
-    # d in units of m0. Beyond +-1e6 every gate below is saturated (r <= 0 gives 0, r >= 3.05
+    # d in units of m0. Beyond +-1e6 every gate below is saturated (r <= 0 gives 0, r >= 3
     # gives the 3x cap), so the clip changes no result; it only keeps an overflow to inf out
     # of the arithmetic.
     r = jnp.clip(dn / jnp.where(live, mn, 1.0), -1e6, 1e6)

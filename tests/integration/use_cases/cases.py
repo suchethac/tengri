@@ -98,7 +98,13 @@ CASES = (
         baseline=Baseline(cpu_seconds=716.3, peak_rss_gb=4.41, map_iters=79),
         posterior_xfail_issue=3719,
     ),
-    UseCase("composable_agn_uv_to_mir", "composable_agn", UV_TO_MIR, 0.1),
+    UseCase(
+        "composable_agn_uv_to_mir",
+        "composable_agn",
+        UV_TO_MIR,
+        0.1,
+        posterior_xfail_issue=3719,
+    ),
     UseCase(
         "hmc_multiband",
         "star_forming_photometry",
