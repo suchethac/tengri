@@ -8,7 +8,6 @@ Tests verify that the PRODUCTION `run_fit_cells_concurrent()` function:
 - Doesn't abort on cell failures
 """
 
-import json
 import subprocess
 import sys
 import tempfile
@@ -22,23 +21,28 @@ from analysis.paper1.run_candels_fits import run_fit_cells_concurrent
 pytestmark = pytest.mark.unit
 
 
-def make_stub_worker_script(max_concurrent_file: Path, cell_marker_dir: Path) -> str:
+def max_concurrent(marker_dir: Path, n_cells: int) -> int:
+    """Largest number of running cells any worker saw; every worker must have reported."""
+    counts = [int(f.read_text()) for f in marker_dir.glob("*_count.txt")]
+    assert len(counts) == n_cells, f"{len(counts)} of {n_cells} workers reported a count"
+    return max(counts)
+
+
+def make_stub_worker_script(cell_marker_dir: Path) -> str:
     """Create a stub worker script that records concurrent execution.
 
     The script:
-    1. Atomically tracks concurrent count by writing start/end marker files
+    1. Writes start/end marker files and the number of cells it saw running
     2. Simulates work with a short sleep
     3. Can optionally exit non-zero for failure testing
 
     Args:
-        max_concurrent_file: Shared file tracking max observed concurrent count
         cell_marker_dir: Directory where we write start/end marker files
 
     Returns:
         Python code as a string
     """
     marker_dir_str = str(cell_marker_dir)
-    max_concurrent_str = str(max_concurrent_file)
 
     return f'''
 import sys
@@ -56,7 +60,6 @@ pid = os.getpid()
 
 marker_dir = Path("{marker_dir_str}")
 marker_dir.mkdir(parents=True, exist_ok=True)
-max_concurrent_file = Path("{max_concurrent_str}")
 
 # Write start marker with process ID to detect duplicate launches
 start_file = marker_dir / f"{{gal_id}}_{{config_key}}_{{pid}}_start.json"
@@ -71,14 +74,8 @@ running_cells = {{Path(f).stem.rsplit("_", 1)[0] for f in starts}}  # drops the 
 ended_cells = {{Path(f).stem.rsplit("_", 1)[0] for f in ends}}      # drops the pid_end suffix
 concurrent = len(running_cells - ended_cells)
 
-# Update max concurrent seen
-if max_concurrent_file.exists():
-    data = json.loads(max_concurrent_file.read_text())
-    data["max_concurrent"] = max(data.get("max_concurrent", 0), concurrent)
-    data["all_concurrent_counts"].append(concurrent)
-else:
-    data = {{"max_concurrent": concurrent, "all_concurrent_counts": [concurrent]}}
-max_concurrent_file.write_text(json.dumps(data))
+# One file per worker: a shared file rewritten without a lock can be read half-written.
+(marker_dir / f"{{gal_id}}_{{config_key}}_{{pid}}_count.txt").write_text(str(concurrent))
 
 # Simulate work
 time.sleep(work_duration)
@@ -113,13 +110,12 @@ def test_concurrency_limit_production_scheduler(max_jobs: int, n_cells: int) -> 
         tmpdir_path = Path(tmpdir)
 
         # Create tracking infrastructure
-        max_concurrent_file = tmpdir_path / "max_concurrent.json"
         cell_marker_dir = tmpdir_path / "markers"
         results_dir = tmpdir_path / "results"
         results_dir.mkdir()
 
         # Write stub worker
-        worker_script = make_stub_worker_script(max_concurrent_file, cell_marker_dir)
+        worker_script = make_stub_worker_script(cell_marker_dir)
         worker_file = tmpdir_path / "stub_worker.py"
         worker_file.write_text(worker_script)
 
@@ -152,10 +148,7 @@ def test_concurrency_limit_production_scheduler(max_jobs: int, n_cells: int) -> 
             cell_command=stub_cmd,
         )
 
-        # VERIFY: read concurrency tracking file
-        assert max_concurrent_file.exists(), "Concurrency tracking file not created"
-        data = json.loads(max_concurrent_file.read_text())
-        max_observed = data.get("max_concurrent", 0)
+        max_observed = max_concurrent(cell_marker_dir, len(cells))
 
         # CENTRAL ASSERTION
         assert (
@@ -168,12 +161,11 @@ def test_jobs_1_strictly_sequential_production() -> None:
     with tempfile.TemporaryDirectory() as tmpdir:
         tmpdir_path = Path(tmpdir)
 
-        max_concurrent_file = tmpdir_path / "max_concurrent.json"
         cell_marker_dir = tmpdir_path / "markers"
         results_dir = tmpdir_path / "results"
         results_dir.mkdir()
 
-        worker_script = make_stub_worker_script(max_concurrent_file, cell_marker_dir)
+        worker_script = make_stub_worker_script(cell_marker_dir)
         worker_file = tmpdir_path / "stub_worker.py"
         worker_file.write_text(worker_script)
 
@@ -204,8 +196,7 @@ def test_jobs_1_strictly_sequential_production() -> None:
         )
 
         # Verify strictly sequential
-        data = json.loads(max_concurrent_file.read_text())
-        max_observed = data.get("max_concurrent", 0)
+        max_observed = max_concurrent(cell_marker_dir, len(cells))
 
         assert max_observed == 1, f"max_jobs=1 should be sequential, but observed {max_observed}"
 
@@ -215,12 +206,11 @@ def test_all_cells_run_exactly_once_production() -> None:
     with tempfile.TemporaryDirectory() as tmpdir:
         tmpdir_path = Path(tmpdir)
 
-        max_concurrent_file = tmpdir_path / "max_concurrent.json"
         cell_marker_dir = tmpdir_path / "markers"
         results_dir = tmpdir_path / "results"
         results_dir.mkdir()
 
-        worker_script = make_stub_worker_script(max_concurrent_file, cell_marker_dir)
+        worker_script = make_stub_worker_script(cell_marker_dir)
         worker_file = tmpdir_path / "stub_worker.py"
         worker_file.write_text(worker_script)
 
@@ -292,12 +282,11 @@ def test_failed_cell_no_abort_production() -> None:
     with tempfile.TemporaryDirectory() as tmpdir:
         tmpdir_path = Path(tmpdir)
 
-        max_concurrent_file = tmpdir_path / "max_concurrent.json"
         cell_marker_dir = tmpdir_path / "markers"
         results_dir = tmpdir_path / "results"
         results_dir.mkdir()
 
-        worker_script = make_stub_worker_script(max_concurrent_file, cell_marker_dir)
+        worker_script = make_stub_worker_script(cell_marker_dir)
         worker_file = tmpdir_path / "stub_worker.py"
         worker_file.write_text(worker_script)
 
