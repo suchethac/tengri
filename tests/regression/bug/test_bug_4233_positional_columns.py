@@ -3,16 +3,19 @@
 
 ``flux_cols``, ``err_cols`` and ``line_err_cols`` are bound by position, so the Observation's
 own names in another order stored every flux in the wrong band without a message.
+
+``line_cols`` is bound by position too; the observation's line names live outside
+``ingest_catalog``, so its refusal is issued by ``Catalog`` itself (#4347).
 """
 
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, FREE, Fixed, ForwardModel, SEDModel
+from tengri import DEFAULT, FREE, Fixed, ForwardModel, Observation, SEDModel
 from tengri.config.exceptions import ParameterError
 from tengri.inference.catalog import Catalog
 from tengri.inference.catalog_ingest import ingest_catalog
-from tengri.observation import Photometry
+from tengri.observation import LineFluxData, Photometry
 
 pytestmark = pytest.mark.regression_bug
 
@@ -57,6 +60,106 @@ def _ingest(phot, table, **kw):
     )
     base.update(kw)
     return ingest_catalog(table, photometry=phot, flux_unit="uJy", **base)
+
+
+# ---- line_cols through Catalog(...): the observation's line names are not ----
+# ---- visible to ingest_catalog, so Catalog carries the refusal (#4347)  ----
+
+
+@pytest.fixture
+def fwd_lines(synthetic_ssp_wide, simple_observation):
+    """3-band forward model whose Observation carries two line fluxes."""
+    line_data = LineFluxData(
+        names=("halpha_f", "hbeta_f"),
+        fluxes=np.array([1e-15, 4e-16]),
+        errors=np.array([1e-16, 4e-17]),
+        wavelengths=np.array([6564.61, 4862.68]),
+    )
+    obs = Observation(photometry=simple_observation.photometry, line_fluxes=line_data)
+    model = SEDModel.build(
+        ssp_data=synthetic_ssp_wide,
+        observation=obs,
+        sfh={"type": "dpl", "all_params": FREE},
+        dust_attenuation={
+            "law": "power_law",
+            "type": "two_component",
+            "all_params": Fixed(DEFAULT),
+            "tau_bc": 0.5,
+        },
+        neb={"type": "none"},
+        redshift=Fixed(DEFAULT),
+    )
+    return ForwardModel.build(sed=model, observation=obs)
+
+
+@pytest.fixture
+def line_catalog_table():
+    """A two-galaxy table for ``fwd_lines``: band columns in the observation's
+    names, line columns in the observation's line names, and free-form ones."""
+    return {
+        "band_0": np.array([1.0, 2.0]),
+        "band_1": np.array([4.0, 5.0]),
+        "band_2": np.array([7.0, 8.0]),
+        "band_0_err": np.full(2, 0.1),
+        "band_1_err": np.full(2, 0.1),
+        "band_2_err": np.full(2, 0.1),
+        "halpha_f": np.array([11.0, 12.0]),
+        "hbeta_f": np.array([21.0, 22.0]),
+        "halpha_f_err": np.full(2, 0.1),
+        "hbeta_f_err": np.full(2, 0.1),
+        "MY_LINE_1": np.array([11.0, 12.0]),
+        "MY_LINE_2": np.array([21.0, 22.0]),
+        "MY_LINE_1_err": np.full(2, 0.1),
+        "MY_LINE_2_err": np.full(2, 0.1),
+    }
+
+
+def _catalog(fwd_lines, table, **kw):
+    base = dict(
+        flux_cols=["band_0", "band_1", "band_2"],
+        err_cols=["band_0_err", "band_1_err", "band_2_err"],
+    )
+    base.update(kw)
+    return Catalog(fwd_lines, table, flux_unit="cgs_fnu", **base)
+
+
+def test_catalog_refuses_permuted_line_cols(fwd_lines, line_catalog_table):
+    """``Catalog(...)`` refuses line_cols that give one line position another
+    position's default name (the observation's own line names swapped), and the
+    message does not suggest omitting line_cols: that raises."""
+    with pytest.raises(ParameterError) as excinfo:
+        _catalog(fwd_lines, line_catalog_table, line_cols=["hbeta_f", "halpha_f"])
+    message = str(excinfo.value)
+    assert "line_cols is bound by position" in message, message
+    assert "position 0 reads 'hbeta_f' instead of 'halpha_f'" in message, message
+    assert "observation order" in message.lower(), message
+    assert "omit" not in message, message
+
+
+def test_catalog_line_cols_observation_order_accepted(fwd_lines, line_catalog_table):
+    """Line columns in observation order are accepted and stored per line."""
+    cat = _catalog(fwd_lines, line_catalog_table, line_cols=["halpha_f", "hbeta_f"])
+    line_flux = np.asarray(cat._catalog_arrays.line_flux_obs)[0]
+    assert dict(zip(fwd_lines.observation.line_fluxes.names, line_flux)) == {
+        "halpha_f": 11.0,
+        "hbeta_f": 21.0,
+    }
+
+
+def test_catalog_free_form_line_cols_any_order_accepted(fwd_lines, line_catalog_table):
+    """Free-form line column names bind by position in any order; the guard
+    refuses only a name that is another position's default."""
+    cat = _catalog(
+        fwd_lines,
+        line_catalog_table,
+        line_cols=["MY_LINE_2", "MY_LINE_1"],
+        line_err_cols=["MY_LINE_2_err", "MY_LINE_1_err"],
+    )
+    line_flux = np.asarray(cat._catalog_arrays.line_flux_obs)[0]
+    assert dict(zip(fwd_lines.observation.line_fluxes.names, line_flux)) == {
+        "halpha_f": 21.0,
+        "hbeta_f": 11.0,
+    }
 
 
 # ---- Sweep: every positional sibling refuses a permuted list ----
