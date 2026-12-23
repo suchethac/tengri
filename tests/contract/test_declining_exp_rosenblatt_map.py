@@ -293,3 +293,14 @@ def test_clamps_only_catch_rounding(x64):
         grad = jax.vmap(jax.grad(lambda uu: w_from_u(uu, a0, a1, t0, t1)))(u)
         assert bool(jnp.all(jnp.isfinite(grad)))
         assert float(jnp.max(jnp.abs(grad))) > 0.0
+
+
+def test_latent_tau_bounds_equal_the_registry_prior():
+    """The latent map's tau bounds are the declining_exp registry prior, not a copy (#3871)."""
+    from tengri.components.stellar.sfh._latent_declining_exp import (
+        LATENT_DECLINING_EXP_TAU_BOUNDS,
+    )
+    from tengri.components.stellar.sfh.registry import SFH_REGISTRY
+
+    prior = SFH_REGISTRY["declining_exp"].params["sfh_declining_exp_tau_gyr"].default
+    assert (float(prior.lo), float(prior.hi)) == LATENT_DECLINING_EXP_TAU_BOUNDS

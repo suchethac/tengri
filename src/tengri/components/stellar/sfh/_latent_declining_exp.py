@@ -36,7 +36,7 @@ import jax.numpy as jnp
 # Top-level import is safe: nothing in the sfh package imports this module.
 # Should registry ever grow a latent-sampling hook that imports this module,
 # move this import into a function (lazy) to break the cycle.
-from tengri.components.stellar.sfh.registry import _AGE_FRAC_PRIORS
+from tengri.components.stellar.sfh.registry import _AGE_FRAC_PRIORS, _DECLINING_EXP_TAU_PRIOR
 
 __all__ = [
     "LATENT_DECLINING_EXP_FRAC_BOUNDS",
@@ -56,12 +56,12 @@ LATENT_DECLINING_EXP_FRAC_BOUNDS = (
     float(_AGE_FRAC_PRIORS["sfh_declining_exp_age_frac"].hi),
 )
 
-#: Declared Uniform bounds ``(t0, t1)`` of ``sfh_declining_exp_tau_gyr`` [Gyr].
-#: The prior lives inline in the ``declining_exp`` spec in
-#: ``tengri/components/stellar/sfh/registry.py``
-#: (``Uniform(0.1, 10.0, default=2.0)``), not in a shared constant, so it is
-#: restated here with that file as the source of truth.
-LATENT_DECLINING_EXP_TAU_BOUNDS = (0.1, 10.0)
+#: Declared Uniform bounds ``(t0, t1)`` of ``sfh_declining_exp_tau_gyr`` [Gyr], read from
+#: the registry prior so a change there cannot leave the latent map stale.
+LATENT_DECLINING_EXP_TAU_BOUNDS = (
+    float(_DECLINING_EXP_TAU_PRIOR.lo),
+    float(_DECLINING_EXP_TAU_PRIOR.hi),
+)
 
 
 def ratio_cdf_regimes(a0, a1, t0, t1):

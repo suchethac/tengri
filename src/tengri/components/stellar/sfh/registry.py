@@ -151,6 +151,9 @@ def _age_frac_prior(lo_gyr, hi_gyr, default_gyr=None):
 #: the absolute-Gyr prior of its ``*_gyr`` twin divided by the unrounded age of
 #: the universe and capped at 1. ``all_params: FREE`` does not free these; a
 #: fraction is freed by an explicit Uniform on it.
+#: Prior of ``sfh_declining_exp_tau_gyr`` [Gyr]; the latent map reads its bounds (#3871).
+_DECLINING_EXP_TAU_PRIOR = Uniform(0.1, 10.0, default=2.0)
+
 _AGE_FRAC_PRIORS = {
     "sfh_dpl_age_frac": _age_frac_prior(0.5, _AGE_UNIV_GYR, _AGE_UNIV_GYR),
     "sfh_dpl_lookback_age_frac": _age_frac_prior(0.5, _AGE_UNIV_GYR, _AGE_UNIV_GYR),
@@ -1155,7 +1158,7 @@ _register(
                 "e-folding decline timescale (Gyr): larger τ declines slower",
                 _lo_positive,
                 "must have lo > 0",
-                Uniform(0.1, 10.0, default=2.0),
+                _DECLINING_EXP_TAU_PRIOR,
             ),
             "sfh_declining_exp_age_gyr": ParamDef(
                 "Galaxy age / lookback time of formation (Gyr)",
