@@ -575,6 +575,27 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "SEDModel.predict_sfh"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward._model_runtime",
+   "module_short": "tengri.forward._model_runtime",
+   "name": "_ModelRuntime.predict_sfh"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward",
+   "module_short": "tengri.forward",
+   "name": "_ModelRuntime.predict_sfh"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "_ModelRuntime.predict_sfh"
   }
  ],
  "model.spec.sample": [
@@ -742,6 +763,27 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "SEDModel.predict_sfh"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward._model_runtime",
+   "module_short": "tengri.forward._model_runtime",
+   "name": "_ModelRuntime.predict_sfh"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward",
+   "module_short": "tengri.forward",
+   "name": "_ModelRuntime.predict_sfh"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "_ModelRuntime.predict_sfh"
   }
  ],
  "ref.spec.sample": [
@@ -1022,6 +1064,27 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "SEDModel.build"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "tengri.forward._model_runtime",
+   "module_short": "tengri.forward._model_runtime",
+   "name": "_ModelRuntime.build"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "tengri.forward",
+   "module_short": "tengri.forward",
+   "name": "_ModelRuntime.build"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "_ModelRuntime.build"
   },
   {
    "is_class": false,

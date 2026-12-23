@@ -1044,34 +1044,15 @@ class Parameters:
         ):
             self._settle_screened_ir_frac()
 
-        # E fix (#846): the physical disc blocks (multicolor, kubota_done) now
-        # DERIVE the Eddington ratio from agn_log_lbol + agn_log_mbh, so
-        # agn_log_ledd has no effect on them. Warn at construction (Python-side,
-        # jit-safe) if a user explicitly sets or frees it, so it is never a
-        # silent no-op. Gated on _user_provided; agn_log_ledd is no longer in
-        # those blocks' AGN_BLOCK_CONSUMES, so a scoped '*': FREE will not free
-        # it: only an explicit override triggers this.
-        if (
-            self.agn_model == "composable"
-            and getattr(self, "agn_disc_block", "none") in ("multicolor", "kubota_done")
-            and "agn_log_ledd" in self._user_provided
-        ):
-            _ledd_dist = self._distributions.get("agn_log_ledd")
-            _ledd_active = _ledd_dist is not None and (
-                not _ledd_dist.is_fixed or abs(float(_ledd_dist.value) - (-1.0)) > 1e-9
-            )
-            if _ledd_active:
-                import warnings
+        # One Eddington ratio per model (#3750, #846): a flat call that names agn_log_ledd on
+        # a disc that derives the ratio is refused. The grammar path checks provenance in
+        # parse_groups instead, because it resolves every AGN parameter into the kwargs.
+        if not grammar_validated and "agn_log_ledd" in self._user_provided:
+            from tengri.parameters.agn_ownership import refuse_eddington_ratio_override
 
-                warnings.warn(
-                    f"agn_log_ledd has no effect on the "
-                    f"'{self.agn_disc_block}' disc: the Eddington ratio is now "
-                    "derived from agn_log_lbol and agn_log_mbh "
-                    "(lambda_Edd = L_bol / L_Edd, #846). Set the AGN luminosity "
-                    "via agn_log_lbol and remove agn_log_ledd.",
-                    UserWarning,
-                    stacklevel=2,
-                )
+            refuse_eddington_ratio_override(
+                self.agn_model, getattr(self, "agn_disc_block", "none")
+            )
 
         # --- Validate physical bounds ---
         self._validate_bounds()
