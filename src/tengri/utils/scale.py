@@ -558,32 +558,6 @@ def pow10(x):
     return jnp.exp(x * LN10)
 
 
-def exp_floor(log_y):
-    """``exp(log_y)`` that never flushes a positive value to zero.
-
-    Parameters
-    ----------
-    log_y : array_like
-        Logarithm of the result [dimensionless]. ``-inf`` marks a genuine
-        cutoff and stays exactly 0.
-
-    Returns
-    -------
-    ndarray
-        ``exp(log_y)``, floored at the smallest normal number of its dtype
-        (1.2e-38 in float32, 2.2e-308 in float64) where the formula is positive.
-
-    Notes
-    -----
-    JIT/grad/vmap-safe. ``log_y = -inf`` stays exactly 0 (callers pass -inf for
-    masked entries); a NaN stays NaN. The gradient at a floored entry is 0, as
-    for a flushed value.
-    """
-    y = jnp.exp(log_y)
-    # ``log_y == -inf`` is the only cutoff; a NaN fails the test and rides through ``maximum``.
-    return jnp.where(log_y == -jnp.inf, 0.0, jnp.maximum(y, float(jnp.finfo(y.dtype).tiny)))
-
-
 def log10_four_pi_dl2(dl_cm):
     r"""``log10(4 pi d_L^2)`` [dex]; the luminosity-to-flux divisor, in log space.
 

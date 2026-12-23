@@ -5,8 +5,8 @@ r"""#4162: the multicolor disc's Wien tail must survive float32.
 Wien exponent ``exp(-h nu / kT)`` underflows in the far UV and the linear products flush to
 zero over most of the grid (443 of 800 nodes at the reference luminosity, 55 nodes at
 log L_bol = 9), so a float32 zero sat next to positive float64 values and a float32 zero next
-to a positive neighbor sends ``loglog_integral`` to its trapezoid branch. Both dtypes now sum
-the rings through ``logsumexp`` and floor the exponential with ``exp_floor``.
+to a positive neighbor sends ``loglog_integral`` to its trapezoid branch. Both dtypes now factor
+the slowest exponential out of the ring sum and floor the result at the smallest normal.
 """
 
 import jax
@@ -79,26 +79,6 @@ def test_float32_tail_gradient_finite_and_nonzero(lbol):
 
 
 @pytest.mark.parametrize("x64", [False, True])
-def test_exp_floor_is_exp_above_the_smallest_normal_and_positive_below(x64):
-    """One rule for both dtypes: ``exp`` where it is a normal number, the smallest normal below."""
-    from tengri.utils.scale import exp_floor
-
-    dtype = jnp.float64 if x64 else jnp.float32
-    with jax.enable_x64(x64):
-        tiny = float(jnp.finfo(dtype).tiny)
-        edge = np.log(tiny)
-        normal = jnp.asarray(np.linspace(edge + 1.0, 80.0, 4000), dtype)
-        below = jnp.asarray(edge - np.array([1.0, 50.0, 1e4]), dtype)
-        y_normal = np.asarray(exp_floor(normal))
-        exact = np.asarray(jnp.exp(normal))
-        y_below = np.asarray(exp_floor(below))
-        y_zero = float(exp_floor(jnp.asarray(-jnp.inf, dtype)))
-    assert np.array_equal(y_normal, exact)
-    assert np.all(y_below == tiny)
-    assert y_zero == 0.0
-
-
-@pytest.mark.parametrize("x64", [False, True])
 def test_inclination_gradient_survives_the_edge_on_limit(x64):
     """No NaN at ``agn_cos_inc = 0`` (a ``log(cos_inc)`` gives one) and the linear slope beside it.
 
@@ -125,13 +105,15 @@ def test_inclination_gradient_survives_the_edge_on_limit(x64):
 
 
 @pytest.mark.parametrize("x64", [False, True])
-def test_exp_floor_propagates_nan(x64):
-    """A NaN log stays NaN (it is not a cutoff); only ``-inf`` is 0."""
-    from tengri.utils.scale import exp_floor
+def test_nan_input_is_not_floored_to_a_number(x64):
+    """The tail floor must not turn a NaN parameter into a finite spectrum."""
+    from tengri.components.agn import disc as D
 
     dtype = jnp.float64 if x64 else jnp.float32
     with jax.enable_x64(x64):
-        out = np.asarray(exp_floor(jnp.asarray([np.nan, -np.inf, 0.0], dtype)))
-    assert np.isnan(out[0])
-    assert out[1] == 0.0
-    assert out[2] == 1.0
+        out = np.asarray(
+            D.multicolor_disc(
+                jnp.asarray(_WAVE, dtype), 9.0, agn_log_mbh=jnp.asarray(np.nan, dtype)
+            )
+        )
+    assert np.isnan(out).all()

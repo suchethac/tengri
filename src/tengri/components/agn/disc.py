@@ -107,7 +107,6 @@ from tengri.utils.physics_constants import (
 )
 from tengri.utils.scale import (
     apply_log10_scale,
-    exp_floor,
     is_float32_arithmetic,
     pow10 as _pow10,
     representable_denominator as _representable_denominator,
@@ -989,31 +988,34 @@ def multicolor_disc(
     d_log_r = log_r_grid[1] - log_r_grid[0]
     dr = r_grid * jnp.log(10.0) * d_log_r  # [cm]
 
-    # Ring sum of B_nu(T_i) * area_i in log space, for both dtypes (#4162). Summed linearly the
-    # Wien tail flushes to zero in float32 (exp(-h nu / kT) and the products underflow), while
-    # the log-domain sum stays representable until ``exp_floor`` restores the tiny value.
-    # Spelled exactly like ``tengri.utils.blackbody.planck_bnu_nu`` (same constant names, same
-    # (h/k) nu / T grouping, same clamps), then logged before anything underflows.
+    # Ring sum of B_nu(T_i) * area_i with the slowest exponential factored out, for both dtypes
+    # (#4162). Summed directly, exp(-h nu / kT) flushes the Wien tail to zero in float32. With
+    # x0 = min_i x_i, the sum over exp(-(x_i - x0)) is O(1) and exp(-x0) is applied in two halves,
+    # each next to a large factor, so the tail survives to the dtype's smallest normal. A log-space
+    # sum reaches as far but carries log(2h/c^2) ~ -108, which costs float64 ~1e-14 relative.
+    # Same clamps and (h/k) nu / T grouping as ``tengri.utils.blackbody.planck_bnu_nu``.
     x = jnp.clip(
         (_H_PLANCK / _K_BOLTZ) * nu[None, :] / jnp.maximum(t_profile, _BB_T_MIN)[:, None],
         _BB_X_MIN,
         _BB_X_MAX,
     )  # (n_radii, n_wave)
-    # Double-where so neither branch's ``inf`` can reach the reverse pass.
-    _log_xm1 = jnp.where(
-        x < 1.0,
-        jnp.log(jnp.expm1(jnp.where(x < 1.0, x, 1.0))),
-        jnp.where(x < 1.0, 1.0, x) + jnp.log1p(-jnp.exp(-jnp.where(x < 1.0, 1.0, x))),
-    )
-    # log(2h/c^2) ~ -107.8, but 2h/c^2 itself is ~2.9e-47, subnormal in float32: take the
-    # log of the factors in Python instead of in the trace.
-    _log_2h_over_c2 = math.log(2.0 * _H_PLANCK) - 2.0 * math.log(_C_LIGHT)
-    _log_b_nu = _log_2h_over_c2 + 3.0 * jnp.log(nu)[None, :] - _log_xm1
-    # _ring_area(r, dr, cos_inc) = _ring_area(1, 1, 1) * r * dr * cos_inc. The cosine multiplies
-    # the sum outside the log, so an edge-on disc (cos_inc = 0) keeps a finite gradient.
-    _log_area = (math.log(_ring_area(1.0, 1.0, 1.0)) + jnp.log(r_grid) + jnp.log(dr))[:, None]
-    _log_l_wien = jax.scipy.special.logsumexp(_log_b_nu + _log_area, axis=0)
-    l_nu_wien = exp_floor(_log_l_wien) * agn_cos_inc  # (n_wave,) [erg s^-1 Hz^-1]
+    # stop_gradient: factorization constant, it cancels between the sum and the two halves.
+    _x0 = jax.lax.stop_gradient(jnp.min(x, axis=0))
+    _half = jnp.exp(-0.5 * _x0)
+    # Ratios to the hottest ring; dividing by its ~1e31 cm^2 area flushes float32 cotangents.
+    _i_ref = jnp.argmax(t_profile)
+    _r_ref, _dr_ref = jax.lax.stop_gradient((r_grid[_i_ref], dr[_i_ref]))
+    _area_ref = _ring_area(_r_ref, _dr_ref, 1.0)  # [cm^2]
+    _area_rel = _ring_area_relative(r_grid, dr, 1.0, _r_ref, _dr_ref)
+    _ring_sum = jnp.sum(
+        _area_rel[:, None] * (jnp.exp(_x0 - x) / -jnp.expm1(-x)), axis=0
+    )  # (n_wave,) [dimensionless]
+    _two_h_nu3_c2 = 2.0 * _H_PLANCK * nu * (nu / _C_LIGHT) ** 2
+    _l_face_on = (_two_h_nu3_c2 * _ring_sum * _half) * (_area_ref * _half)
+    # Positive by construction: keep the smallest normal where the product still underflows.
+    _l_face_on = jnp.maximum(_l_face_on, float(jnp.finfo(_l_face_on.dtype).tiny))
+    # The cosine multiplies outside, so an edge-on disc (cos_inc = 0) keeps a finite gradient.
+    l_nu_wien = _l_face_on * agn_cos_inc  # (n_wave,) [erg s^-1 Hz^-1]
 
     # Bolometric content of the Wien disc, closed form: each ring radiates
     # int B_nu dnu * area = (sigma_Planck T^4 / pi) * area. Folded in L_sun so the ~1e44 erg/s
@@ -1137,7 +1139,7 @@ def multicolor_disc(
         # The tail the ring sum kept positive can still flush in the peak and L1 normalization
         # and the scale above (the array is at the reference luminosity, ~1e-18 at its largest
         # tail nodes): keep the dtype's smallest normal where the formula is positive (#4162).
-        _positive = jnp.isfinite(_log_l_wien) & (agn_cos_inc > 0.0) & (agn_lum_ratio > 0.0)
+        _positive = (_l_face_on > 0.0) & (agn_cos_inc > 0.0) & (agn_lum_ratio > 0.0)
         return jnp.where((_out == 0.0) & _positive, float(jnp.finfo(_out.dtype).tiny), _out)
 
     # Unit-ratio normalization, then the ratio multiplies linearly (same design as kubota_done).
