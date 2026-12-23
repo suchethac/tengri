@@ -17,7 +17,6 @@ library, inlined, every time. A pytree passed as an argument becomes a
 from __future__ import annotations
 
 import functools
-import inspect
 from collections.abc import Callable
 from typing import NamedTuple
 
@@ -30,7 +29,7 @@ from tengri.components.agn._phys import (
     wavelength_to_nu as _wavelength_to_nu,
 )
 from tengri.utils.grid_interp import interp_nd_pchip, loglog_integral, resample_template
-from tengri.utils.host_array import device_table
+from tengri.utils.host_array import cache_per_float_dtype, device_table, process_float_dtype
 from tengri.utils.physics_constants import C_AA as _C_AA, L_SUN as _LSUN_ERG
 from tengri.utils.scale import apply_log10_scale
 
@@ -84,22 +83,6 @@ class TorusTemplateGrid(NamedTuple):
     axes: tuple[jnp.ndarray, ...]
     wave_grid: jnp.ndarray
     anisotropy: jnp.ndarray | None = None
-
-
-def process_float_dtype() -> np.dtype:
-    """The process's floating dtype: float64 under x64, float32 otherwise.
-
-    The one spelling of "which precision mode is JAX in" for the torus loaders and the
-    host-side tables they build (:func:`loaded_template`, :func:`cache_per_float_dtype`,
-    ``_torus_inclination.anisotropy_values``). A kernel reads the dtype of its own
-    wavelength array instead, which is what it evaluates in.
-
-    Returns
-    -------
-    numpy.dtype
-        ``float64`` or ``float32``.
-    """
-    return np.dtype(jax.dtypes.canonicalize_dtype(float))
 
 
 def float32_safe_template(template, dtype):
@@ -167,47 +150,6 @@ def loaded_template(template) -> np.ndarray:
         float32.
     """
     return float32_safe_template(np.asarray(template), process_float_dtype())
-
-
-def cache_per_float_dtype(loader: Callable) -> Callable:
-    """Cache a grid loader once per process float dtype (float64 under x64, else float32).
-
-    A loader that stores its template float32-safe (:func:`float32_safe_template` at the
-    process dtype) builds a different table in each precision mode, so a cache keyed on the
-    path alone hands one mode's table to the other: the raw table to a float32 forward
-    that threads it through ``jit`` (where the cast flushes it to zero), or the rescaled
-    table to a float64 forward. The key carries the dtype, as the SKIRTOR loaders do
-    (#2275).
-
-    Parameters
-    ----------
-    loader : callable
-        The loader, with hashable arguments.
-
-    Returns
-    -------
-    callable
-        The cached loader, with ``cache_clear``, ``cache_info`` and ``__wrapped__`` (the
-        uncached loader). Arguments may be passed by position or keyword: they are bound to
-        the loader's signature first, so ``load(path)`` and ``load(grid_path=path)`` share
-        one entry.
-    """
-    signature = inspect.signature(loader)
-
-    @functools.cache
-    def _for_dtype(float_dtype_name: str, args: tuple, kwargs: tuple):
-        return loader(*args, **dict(kwargs))
-
-    @functools.wraps(loader)
-    def cached(*args, **kwargs):
-        bound = signature.bind(*args, **kwargs)
-        bound.apply_defaults()
-        key = tuple(sorted(bound.kwargs.items()))
-        return _for_dtype(process_float_dtype().name, bound.args, key)
-
-    cached.cache_clear = _for_dtype.cache_clear
-    cached.cache_info = _for_dtype.cache_info
-    return cached
 
 
 def native_bolometric_nu(
