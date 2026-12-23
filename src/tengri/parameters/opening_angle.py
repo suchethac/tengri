@@ -19,7 +19,7 @@ from typing import NamedTuple
 PUBLIC_OPENING_ANGLE = "agn_oa_deg"
 
 #: The generic gray Type-1/2 mask default [deg] for tori that read no opening axis of
-#: their own. Used as the internal mask angle of the SKIRTOR-AGNfitter and NK08 tori too
+#: their own. ``nenkova_agnfitter`` and ``skirtor_agnfitter_1p`` use it too
 #: (``agn_theta_torus``), which keep it hidden: no public spelling sets it.
 HIDDEN_MASK_THETA_DEFAULT = 30.0
 
@@ -85,6 +85,11 @@ SELF_CONTAINED_OPENING_ANGLE: dict[str, OpeningAngle] = {"skirtor_stalevski": _S
 #: angle is given (:func:`disc_keeps_own_opening`).
 DISC_OPENING_ANGLE: dict[str, OpeningAngle] = {"schartmann2005_skirtor_atten": _SKIRTOR_OA}
 
+_GRAY_ADVICE = (
+    "(the same degrees; gray Type-1/2 tori). The tori 'nenkova_agnfitter' and "
+    "'skirtor_agnfitter_1p' have a fixed 30 deg mask angle and no public setting for it"
+)
+
 #: Retired public spellings -> the conversion the error names. Retired in every group.
 RETIRED_OPENING_ANGLE: dict[str, str] = {
     "agn_oa_skirtor": "agn_oa_deg = agn_oa_skirtor (the same degrees; SKIRTOR family)",
@@ -93,8 +98,8 @@ RETIRED_OPENING_ANGLE: dict[str, str] = {
     "oa_nenkova": "agn_oa_deg = oa_nenkova (the same degrees; NK08 AGNfitter tori)",
     "agn_fritz_oa": "agn_oa_deg = 90 - agn_fritz_oa (Fritz tabulates from the pole)",
     "fritz_oa": "agn_oa_deg = 90 - fritz_oa (Fritz tabulates from the pole)",
-    "agn_theta_torus": "agn_oa_deg = agn_theta_torus (the same degrees; gray Type-1/2 tori)",
-    "theta_torus": "agn_oa_deg = theta_torus (the same degrees; gray Type-1/2 tori)",
+    "agn_theta_torus": f"agn_oa_deg = agn_theta_torus {_GRAY_ADVICE}",
+    "theta_torus": f"agn_oa_deg = theta_torus {_GRAY_ADVICE}",
 }
 
 

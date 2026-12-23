@@ -52,13 +52,9 @@ pytestmark = [pytest.mark.regression_bug, pytest.mark.contract]
 _TORUS_TYPES = ("fritz", "cat3d_wind", "nenkova", "nenkova_agnfitter", "simple", "skirtor")
 
 
-def _declares_only_torus_frac(torus_type: str) -> bool:
-    """True for a torus whose only declared parameter is the one fracAGN overrides."""
-    from tengri.parameters.groups import _agn_subblock_declared_params
-
-    return (_agn_subblock_declared_params("torus", torus_type) or frozenset()) == {
-        "agn_torus_frac"
-    }
+#: Tori whose only declared parameter is ``agn_torus_frac``, the one fracAGN overrides. A
+#: literal, so that a torus losing its other parameters fails a test instead of moving here.
+_ONLY_TORUS_FRAC = frozenset({"nenkova_agnfitter", "skirtor_agnfitter_1p"})
 
 
 #: Measured (this branch) max relative photometry diff for agn_torus_frac
@@ -174,9 +170,7 @@ def test_explicit_torus_frac_is_live_when_fracagn_inactive(ssp, obs, torus_type)
     )
 
 
-@pytest.mark.parametrize(
-    "torus_type", [t for t in _TORUS_TYPES if not _declares_only_torus_frac(t)]
-)
+@pytest.mark.parametrize("torus_type", [t for t in _TORUS_TYPES if t not in _ONLY_TORUS_FRAC])
 def test_wildcard_never_frees_torus_frac_when_fracagn_active(ssp, obs, torus_type):
     """Guard 2: agn.torus={'all_params': FREE} must NOT free agn_torus_frac
     when fracAGN is explicitly active -- it silently narrows (no error,
@@ -366,11 +360,15 @@ def test_an_emptied_torus_scope_is_refused_naming_fracagn():
     """
     from tengri.components.agn.blocks._protocol import AGN_BLOCKS
     from tengri.config.exceptions import ParameterError
-    from tengri.parameters.groups import parse_groups
+    from tengri.parameters.groups import _agn_subblock_declared_params, parse_groups
 
-    emptied = [t for t in sorted(AGN_BLOCKS["torus"]) if _declares_only_torus_frac(t)]
-    assert emptied, "no torus declares agn_torus_frac alone: this guard measures nothing"
-    for torus_type in emptied:
+    emptied = {
+        t
+        for t in AGN_BLOCKS["torus"]
+        if set(_agn_subblock_declared_params("torus", t) or ()) == {"agn_torus_frac"}
+    }
+    assert emptied == _ONLY_TORUS_FRAC
+    for torus_type in sorted(emptied):
         with pytest.raises(ParameterError, match=r"(?s)covers no parameters.*active fracAGN"):
             parse_groups(
                 sfh={"type": "const", "all_params": Fixed(DEFAULT)},
