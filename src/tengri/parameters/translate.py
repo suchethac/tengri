@@ -20,6 +20,7 @@ Metallicity:
     PARSEC     0.0152   -1.8181
     Padova     0.0190   -1.7212   ← BC03, default in CIGALE
     BASTI      0.0200   -1.6990
+    BPASS      0.0200   -1.6990
     =========  =======  =======================================
 
     Practical note: when working entirely in solar-normalized
@@ -112,8 +113,8 @@ def add_internal_fn_params(params):
 
 # Solar metallicity convention: tengri uses **Asplund 2009 Zsun = 0.0142**,
 # i.e. LOG10_ZSUN = log10(0.0142) = -1.8477. This matches the MIST isochrone
-# family. SSP libraries built on Padova (BC03, default CIGALE), PARSEC, or
-# BASTI use different Zsun: see module docstring for the table. Reason in
+# family. SSP libraries built on Padova (BC03, default CIGALE), PARSEC,
+# BASTI, or BPASS use different Zsun: see module docstring for the table. Reason in
 # absolute ``log_z_abs`` (not solar-normalized) for cross-code comparisons.
 # ``LOG10_ZSUN`` is imported from physics_constants above and re-exported
 # here: this remains the canonical import path for the rest of the tree.
@@ -129,7 +130,7 @@ LOG10_ZSUN_BY_LIBRARY: dict[str, float] = {
     "basti": -1.6990,  # Pietrinferni+ 2004, Zsun = 0.0200
     "bpass": -1.6990,  # BPASS uses Zsun=0.020 by convention (Eldridge et al. 2017,
     # PASA 34, e058); same source as cloudy_grid "bpss": 0.020;
-    # differs from BC03/MIST (0.0142)
+    # differs from MIST (0.0142)
 }
 
 # ── Parameter maps: public → (internal, unit_scale, offset) ───────
