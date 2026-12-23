@@ -1,17 +1,17 @@
 # Literature Census — 36 SED-fitting Use Cases
 
-*Based on issue #3556: 36 use cases from 113 papers mapped onto #3535 axes and origin/main (4d5a435a0).*
+*Based on issue #3556: 36 use cases from 112 papers mapped onto #3535 axes and origin/main (4d5a435a0).*
 
 | ID | Use case | Typical data | Inferred | Model needs | Papers | Tengri today |
 |---|---|---|---|---|---|---|
-| **U1** | z>9 dropouts, UV LF | NIRCam broad + medium, HST limits | z, M_UV, β, M*, SFRD | Harikane+23, Bouwens+23, Morales+23 | **joint z works**; injection–recovery N6; completeness → **#3553** | **Use case: high-z dropout selection** |
+| **U1** | z>9 dropouts, UV LF | NIRCam broad + medium, HST limits | z, M_UV, β, M*, SFRD | joint z; IGM; interloper injection tests; completeness | Harikane+23, Bouwens+23, Morales+23 | **joint z works**; injection–recovery N6; completeness → **#3553** |
 | **U2** | EELGs from medium-band excess | NIRCam medium bands | EW([OIII]+Hβ), ξ_ion, logU | photometric EW, nebular | Llerena+24 | **photometric EW absent → #3144** |
 | **U3** | ξ_ion and f_esc from prism spectra | NIRSpec prism + phot | ξ_ion, f_esc, logU, Z | f_esc as nebular scaling; picket-fence and density-bounded geometry; per-galaxy Bayes factor | Papovich+25, Giovinazzo+25, Komarova+25 | **clear-channel `neb_fesc` exists** (prior Fixed(0.0)); **geometries absent → #3551**; **Bayes factor → #3552** |
 | **U4** | Nebular-continuum-dominated galaxies, Balmer jump | prism | nebular fraction, T_e | free T_e in the nebular continuum | Katz+24, Welch+24 | **T_e absent → #3551** |
 | **U5** | Z_gas, N/O, C/O with the SED | gratings + prism | Z_gas vs Z_*, N/O, C/O, logU | decoupled Z_gas, abundance patterns, line limits | Umeda+26, Welch+24, Tacchella+22 | **works (CB19/Gutkin)** |
 | **U6** | Little red dots | prism + NIRCam + MIRI + FIR limits | AGN vs stars, dense gas, M_BH | dense-gas absorber, separate AGN attenuation, model comparison | Ronayne+25, Wang+24a, Inayoshi & Maiolino 25 | **absorber absent (#3535 S7)** |
 | **U7** | Balmer breaks and "too massive" candidates | prism + phot | M*, SFH, f_AGN | runs with alternative priors (max/min stellar) | Wang+24b, Xiao+23 | **prior-variant runner absent → #3552** |
-| **U8** | Massive quiescent z 3–5 | merged gratings + phot | t_form, z_quench, τ_10–90, Z_*, σ_* | multi-grating, GP noise (SHO), Chebyshev, σ_* | Leung+26, Nanayakkara+24, Carnall+23 | **σ_v available as observation parameter**; **Chebyshev calibration via `cal_coeffs`**; **SHO kernel exists**; **timescales available** |
+| **U8** | Massive quiescent z 3–5 | merged gratings + phot | t_form, z_quench, τ_10–90, Z_*, σ_* | multi-grating, GP noise (SHO), Chebyshev, σ_* | Leung+26, Nanayakkara+24, Carnall+23 | **σ_v available as observation parameter**; **Chebyshev calibration via `cal_coeffs`**; **GP noise exists (`exp_squared`, `matern32`); no SHO kernel**; **timescales available** |
 | **U9** | Quiescent selection, number densities | NIRCam + HST | P(sSFR<thr), UVJ | posterior selection probability, UVJ on the posterior | Stevenson+25, Weaver+23 | **UVJ #3535 Q9**; **P(quiescent) → #3144** |
 | **U10** | Quenching timescales z~1 | LEGA-C R~3500 + phot | τ_q, z_form | SFH-derived timescales | Nersesian+25, Pacifici+16 | **→ #3144** |
 | **U11** | IMF and element abundances in ETGs | MUSE, SDSS stacks, MOSFIRE | IMF slopes, [X/Fe] for up to 19 elements | element response functions, continuous IMF | den Brok+24, Pernet+24, Kriek+16 | **single α/Fe only → #3555**; **IMF #2664, #3535 S5** |
@@ -47,7 +47,7 @@
 
 - **What the conclusions rest on** is often a prior or a fixed choice: the SFH prior (Leja+19: 0.8 dex in SFR100), the A_V prior (Pacifici+23, de la Vega+25), fixed logU, a fixed FIR template (Burgarella+22/25), or z fixed at a point estimate before the mass fit (COSMOS2025, Euclid Q1). Papers report this as a caveat. In tengri these should be posterior quantities or explicit prior runs.
 
-- **Likelihood extras in actual use:** per-band floors (5% UNCOVER; 0.01–0.05 mag GSWLC; 10–20% Stripe 82), a noise-scale factor (0.5–5 or 0.1–10), Chebyshev/polynomial calibration up to order 15, SHO GP noise, an outlier fraction, line-flux scaling, LSF scale (1–6.6), and censored X-ray/radio/FIR limits. Missing from this list are the SHO kernel, jitter and outliers (M4).
+- **Likelihood extras in actual use:** per-band floors (5% UNCOVER; 0.01–0.05 mag GSWLC; 10–20% Stripe 82), a noise-scale factor (0.5–5 or 0.1–10), Chebyshev/polynomial calibration up to order 15, SHO GP noise, an outlier fraction, line-flux scaling, LSF scale (1–6.6), and censored X-ray/radio/FIR limits. Of these, tengri lacks an SHO kernel (GP noise offers `exp_squared` and `matern32` only), a free jitter term and an outlier-mixture fraction; Student-t tails (`noise_dof`) are its robust option (M4).
 
 - **Outputs papers actually publish:** SFR over 10/30/50/100 Myr, t25/t50/t75/t90, τ_q, z_quench, burstiness ratios (SFR10/SFR90), surviving vs formed mass, β with a stated window, Balmer break with stated windows, UVJ/NUVrJ, photometric EWs, IRX, A_FUV, attenuation slope S and bump B, L_IR, M_dust, R_O, L_X, 16/50/84 percentiles plus full posteriors, and flags.
 
