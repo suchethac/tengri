@@ -222,14 +222,11 @@ class TestAstrodust:
             return jnp.sum(fn(wavelength, l_abs, dust_umin=1.0))
 
         grad_jax = float(jax.grad(loss)(1e10))
-        grad_fd = fd_grad(loss, 1e10)
-        # For very small gradients (<1e-10), use atol; otherwise use rtol
-        atol = 1e-12 if abs(grad_jax) < 1e-10 else 0
+        grad_fd = fd_grad(loss, 1e10, eps=1e6)
         assert_allclose(
             grad_jax,
             grad_fd,
-            rtol=1e-2,
-            atol=atol,
+            rtol=1e-6,
             err_msg=f"autodiff={grad_jax:.4e}, FD={grad_fd:.4e}",
         )
         assert grad_jax > 0.0  # more absorbed -> more emission
@@ -377,14 +374,11 @@ class TestTHEMIS:
             return jnp.sum(fn(wavelength, l_abs, dust_umin=1.0, dust_qhac=0.17))
 
         grad_jax = float(jax.grad(loss)(1e10))
-        grad_fd = fd_grad(loss, 1e10)
-        # For very small gradients (<1e-10), use atol; otherwise use rtol
-        atol = 1e-12 if abs(grad_jax) < 1e-10 else 0
+        grad_fd = fd_grad(loss, 1e10, eps=1e6)
         assert_allclose(
             grad_jax,
             grad_fd,
-            rtol=1e-2,
-            atol=atol,
+            rtol=1e-6,
             err_msg=f"autodiff={grad_jax:.4e}, FD={grad_fd:.4e}",
         )
         assert grad_jax > 0.0

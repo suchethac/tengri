@@ -269,11 +269,14 @@ def build_flat_problem(fitter, *, key, memory_mode="low", verbose=False, map_ste
 
     per_galaxy = _per_galaxy_channels(fitter.galaxies)
     _template_channels = {k: v[0] for k, v in per_galaxy.items() if k in _RECORD_NEUTRAL}
+    # Decline leaves the table deferred: stay exact until the per-age gate builds.
+    _template_approx = None if fitter._per_age_defer else fitter.approx
     _template_fitter = Fitter(
         model,
         per_galaxy["data"][0],
         per_galaxy["noise"][0],
         data_type=data_type,
+        approx=_template_approx,
         **_template_channels,
     )
     map_solve_one = build_vectorized_map_solver(

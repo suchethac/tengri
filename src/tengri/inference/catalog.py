@@ -20,6 +20,7 @@ from tengri.inference.catalog_fitter import (
 )
 from tengri.inference.catalog_ingest import (
     _REMOVED_OBSERVED_RELATIVE_ERROR,
+    _refuse_misplaced_columns,
     ingest_catalog,
     observed_relative_error_removed_message,
 )
@@ -320,8 +321,16 @@ class Catalog:
         rather than the table::
 
             # observation bands ("sdss_g", "sdss_r")
-            Catalog(model, table, flux_cols=["FLUX_G", "FLUX_R"],
-                    err_cols=["ERR_G", "ERR_R"], flux_unit="cgs_fnu")
+            Catalog(
+                model,
+                table,
+                flux_cols=["FLUX_G", "FLUX_R"],
+                err_cols=["ERR_G", "ERR_R"],
+                flux_unit="cgs_fnu",
+            )
+
+        A list that gives one position another position's default name (the
+        observation's own names in a different order) raises ``ParameterError``.
     err_cols : list[str], optional
         Error column names in your table, bound positionally the same way. If
         None, use ``"{name}_err"`` for each band.
@@ -331,6 +340,8 @@ class Catalog:
     line_cols : list[str], optional
         Emission-line flux column names in your table, bound positionally to the
         observation's line order (from ``observation.line_fluxes.names``).
+        A list that gives one position another position's default name (the
+        observation's own line names in a different order) raises ``ParameterError``.
         If None and the model carries line fluxes, raises ValueError.
         If None and the model has no line fluxes, this parameter is ignored.
     line_err_cols : list[str], optional
@@ -412,6 +423,16 @@ class Catalog:
                 f"table was read in."
             )
         if table is not None:
+            # Refuse a permuted line_cols list (#4347), the same misplaced-name
+            # refusal flux_cols/err_cols/line_err_cols get inside ingest_catalog.
+            # Here rather than there because ingest_catalog never sees the line
+            # names (it receives only the photometry). A length mismatch is left
+            # to the count checks below, and a model without line fluxes ignores
+            # the parameter, so neither reaches this refusal.
+            if line_cols is not None and fwd.observation.has_line_fluxes:
+                line_names = list(fwd.observation.line_fluxes.names)
+                if len(list(line_cols)) == len(line_names):
+                    _refuse_misplaced_columns("line_cols", list(line_cols), line_names)
             ca = ingest_catalog(
                 table,
                 photometry=fwd.observation.photometry,

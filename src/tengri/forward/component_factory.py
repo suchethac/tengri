@@ -1170,14 +1170,15 @@ def state_to_sfh_quantities(state: Any):
     # Mass per SFH bin (∫ SFR dt locally), the weight for the mass-weighted metallicity.
     bin_widths = jnp.gradient(sfh_lbt)
     bin_mass = jnp.maximum(sfr_history * bin_widths, 0.0)
-    bin_mass_total = jnp.maximum(jnp.sum(bin_mass), _TINY)
     # ``log_metallicity_history`` is absolute log10(Z), the SSP grid's
     # convention, and every user-facing metallicity is log10(Z/Zsun), so the
     # weighted mean is converted before it leaves. This publish point and
     # ``_mass_weighted_metallicity_fn`` are separate implementations of the
     # same average, pinned bit-equal by test_property_catalog, so they have to
     # convert together.
-    mw_z = log_z_abs_to_logzsol(jnp.sum(log_z_history * bin_mass) / bin_mass_total)
+    from tengri.utils.sed_quantities import weighted_mean_or_nan
+
+    mw_z = log_z_abs_to_logzsol(weighted_mean_or_nan(log_z_history, bin_mass))
 
     sfr_100myr = jnp.asarray(derived["sfr_100myr"])
     sfr_10myr = jnp.asarray(derived["sfr_10myr"])
@@ -1246,6 +1247,7 @@ def state_to_sed_quantities(state: Any):
         compute_uv_slope_beta,
         derived_luminosity_lsun,
         derived_weights_peak_relative,
+        weighted_mean_or_nan,
     )
 
     sed = state.sed_intrinsic
@@ -1324,8 +1326,7 @@ def state_to_sed_quantities(state: Any):
     if "L_age" in derived and "ssp_ages_yr" in derived:
         ssp_ages_yr = jnp.asarray(derived["ssp_ages_yr"])
         L_age = derived_weights_peak_relative(derived, "L_age", "log_L_age")
-        L_total = jnp.maximum(jnp.sum(L_age), _TINY)
-        lw_age_yr = jnp.sum(ssp_ages_yr * L_age) / L_total
+        lw_age_yr = weighted_mean_or_nan(ssp_ages_yr, L_age)
         lw_age_gyr = lw_age_yr / 1e9
         if "log_metallicity_history" in derived and "sfh_grid_lbt_yr" in derived:
             lz_per_ssp = jnp.interp(
@@ -1335,7 +1336,7 @@ def state_to_sed_quantities(state: Any):
             )
             # Absolute log10(Z) on the grid → log10(Z/Zsun) on the way out;
             # mirrors ``_luminosity_weighted_metallicity_fn``.
-            lw_z = _log_z_abs_to_logzsol(jnp.sum(lz_per_ssp * L_age) / L_total)
+            lw_z = _log_z_abs_to_logzsol(weighted_mean_or_nan(lz_per_ssp, L_age))
         else:
             lw_z = nan_scalar
     else:

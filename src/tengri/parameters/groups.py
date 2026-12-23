@@ -1676,9 +1676,18 @@ def parse_groups(**kwargs) -> Parameters:
             structural_params=structural_params,
         )
 
+    # One Eddington ratio per model (#3750): naming agn_log_ledd where the disc derives it.
+    if provenance.get("agn_log_ledd") in ("user_fixed", "user_prior", "user_free"):
+        from tengri.parameters.agn_ownership import refuse_eddington_ratio_override
+
+        refuse_eddington_ratio_override(
+            structural_kwargs.get("agn_model"), structural_kwargs.get("agn_disc_block")
+        )
+
     # ── Construct final Parameters ────────────────────────────────────
 
     timing_dropped = _settle_timing_pairs_for_build(resolved_kwargs, provenance)
+    timing_dropped = _settle_declining_exp_latent(resolved_kwargs, provenance, timing_dropped)
     _validate_sfh_quench_ordering(
         (kwargs.get("sfh") or {}).get("type") if isinstance(kwargs.get("sfh"), dict) else None,
         resolved_kwargs,
@@ -2183,6 +2192,80 @@ def _settle_timing_pairs_for_build(resolved: dict, provenance: dict[str, str]) -
     redshift = resolved.get("redshift")
     fixed_z = redshift.value if isinstance(redshift, Fixed) else None
     return settle_timing_pairs(resolved, provenance, redshift_fixed=fixed_z)
+
+
+_USER_TAGS = frozenset({"user_free", "user_prior", "user_fixed"})
+
+
+def _settle_declining_exp_latent(
+    resolved: dict, provenance: dict[str, str], excluded: frozenset[str]
+) -> frozenset[str]:
+    """Decide whether ``declining_exp`` samples the Rosenblatt latents (#3871).
+
+    Latent mode is ON iff the SFH is the plain family ``declining_exp`` and BOTH
+    ``tau_gyr`` and ``age_frac`` are free with the library default prior, read from the
+    provenance tag (``wildcard_free`` or ``user_free``), never from the prior's value: an
+    explicit ``Uniform(0.1, 10)`` is ``user_prior`` and stays OFF. ON replaces the two
+    distributions by ``sfh_declining_exp_u_w`` and ``sfh_declining_exp_u_age``, Uniform(0, 1);
+    the physical names stay valid keys (derived outputs, authoritative when a params dict
+    carries them) but have no distribution. OFF makes the latent names invalid.
+
+    Parameters
+    ----------
+    resolved : dict
+        Resolved ``{name: Distribution}`` kwargs, edited in place when the mode is ON.
+    provenance : dict
+        Provenance tags, edited in place when the mode is ON.
+    excluded : frozenset of str
+        Names already dropped from the spec.
+
+    Returns
+    -------
+    frozenset of str
+        ``excluded`` plus the latent names when the mode is OFF.
+    """
+    from tengri.components.stellar.sfh.registry import (
+        LATENT_DECLINING_EXP_NAMES,
+        PHYSICAL_DECLINING_EXP_NAMES,
+    )
+
+    u_w, u_age = LATENT_DECLINING_EXP_NAMES
+    tau, age = PHYSICAL_DECLINING_EXP_NAMES
+    free_tags = {"wildcard_free", "user_free"}
+    sfh_type = resolved.get("mean_sfh_type")
+    plain = sfh_type == "declining_exp" or (
+        isinstance(sfh_type, (list, tuple)) and list(sfh_type) == ["declining_exp"]
+    )
+    is_on = (
+        plain
+        and tau in resolved
+        and age in resolved
+        and not resolved[tau].is_fixed
+        and not resolved[age].is_fixed
+        and provenance.get(tau) in free_tags
+        and provenance.get(age) in free_tags
+    )
+    if not is_on:
+        for name in (u_w, u_age):
+            if provenance.get(name) in _USER_TAGS:
+                raise ValueError(
+                    f"Unknown parameter '{name}': the declining_exp latents exist only in "
+                    "latent mode, which needs tau_gyr and age_frac both free with the "
+                    "library default prior (all_params FREE, or named FREE)"
+                )
+            resolved.pop(name, None)
+            provenance.pop(name, None)
+        return excluded | {u_w, u_age}
+    for name in (tau, age):
+        resolved.pop(name)
+        provenance.pop(name, None)
+    for name in (u_w, u_age):
+        # A default fill (registry_default, wildcard_fixed) is replaced: the latent is the
+        # prior. Only an explicit user prior on a latent is kept.
+        if provenance.get(name) not in _USER_TAGS:
+            resolved[name] = Uniform(0.0, 1.0, default=0.5)
+            provenance[name] = "latent_free"
+    return excluded | {tau, age}
 
 
 def _warn_redshift_law_support(resolved: dict, structural) -> None:
@@ -7647,14 +7730,14 @@ def _agn_names_read_by_other_blocks(selection: Mapping[str, str], *, skip: str) 
     frozenset of str
         Full parameter names read by the other selected blocks.
     """
-    from tengri.components.agn.blocks._consumes import AGN_BLOCK_CONSUMES
+    from tengri.components.agn.blocks._consumes import block_consumes
 
     names: set[str] = set()
     for cat, block_type in selection.items():
         if cat == skip or block_type in (None, "none"):
             continue
         consumes_cat = _AGN_CONSUMES_CATEGORY.get(cat, cat)
-        names |= AGN_BLOCK_CONSUMES.get((consumes_cat, block_type), frozenset())
+        names |= block_consumes(consumes_cat, block_type, selection.get("disc")) or frozenset()
     return frozenset(names)
 
 
@@ -7708,6 +7791,12 @@ def _reject_inert_agn_subblock_keys(
         for spelling in _name_spellings([name]):
             if spelling in registered:
                 spelling_to_full.setdefault(spelling, name)
+    # A disc that derives the Eddington ratio has no agn_log_ledd to set (#3750): refuse it by
+    # name rather than as an inert key, so the message says what to set instead.
+    if category == "disc" and any(spelling_to_full.get(key) == "agn_log_ledd" for key in sub):
+        from tengri.parameters.agn_ownership import refuse_eddington_ratio_override
+
+        refuse_eddington_ratio_override("composable", block_type)
     declared = _agn_subblock_declared_params(category, block_type, selection=selection)
     if declared is None:
         return

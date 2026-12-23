@@ -33,7 +33,7 @@ class TestCIUnexecutableDict:
 
     def test_all_exclusions_documented(self):
         """All CI_UNEXECUTABLE entries have non-empty reasons."""
-        assert len(CI_UNEXECUTABLE) == 4, "Expected 4 excluded notebooks"
+        assert len(CI_UNEXECUTABLE) == 3, "Expected 3 excluded notebooks"
         for slug, reason in CI_UNEXECUTABLE.items():
             assert reason, f"{slug!r} has empty reason"
             assert isinstance(reason, str), f"{slug!r} reason is not a string"
@@ -105,7 +105,7 @@ class TestListWithCI:
         assert "apple_mps" not in slugs
         assert "nvidia_cuda" not in slugs
         assert "multimodel_bma_candels" not in slugs
-        assert "12_simulation_populations" not in slugs
+        assert "12_simulation_populations" in slugs
 
 
 class TestListCIJSON:
@@ -154,12 +154,12 @@ class TestListCIJSON:
         assert json_slugs == list_slugs
 
     def test_json_excludes_both(self):
-        """JSON array excludes all four CI_UNEXECUTABLE notebooks."""
+        """JSON array excludes every CI_UNEXECUTABLE notebook."""
         slugs = self._run_list_ci_json()
         assert "apple_mps" not in slugs
         assert "nvidia_cuda" not in slugs
         assert "multimodel_bma_candels" not in slugs
-        assert "12_simulation_populations" not in slugs
+        assert "12_simulation_populations" in slugs
         assert len(slugs) == len(ALL_SLUGS) - len(CI_UNEXECUTABLE)
 
 

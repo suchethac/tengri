@@ -81,6 +81,7 @@ import numpy as np
 from jax.flatten_util import ravel_pytree
 
 from tengri.analysis.diagnostics.autocorrelation import nested_rhat
+from tengri.components.stellar.sfh._latent_declining_exp import with_physical_declining_exp
 from tengri.components.stellar.sfh.young_fraction import young_fraction_prior_for_spec
 from tengri.config.exceptions import ConfigError
 from tengri.cosmology import luminosity_distance
@@ -772,7 +773,8 @@ def _to_physical(model, params_unbounded_batch: dict) -> dict:
         physical = _unstandardize_parameters(
             p, latent_spec, free_names, fixed_values, stochastic=False, data_args={}
         )
-        return {n: physical[n] for n in free_names}
+        out = {n: physical[n] for n in free_names}
+        return with_physical_declining_exp(out, model.spec)
 
     return jax.vmap(one)(params_unbounded_batch)
 
