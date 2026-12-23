@@ -1638,6 +1638,7 @@ def parse_groups(**kwargs) -> Parameters:
             # these knobs carry no registry default to resolve it against, so
             # it must hit the "needs an explicit prior or value" error below
             # rather than being accepted as a plain user-supplied Fixed.
+            _refuse_string_value(pname, pname, val)
             if val is DEFAULT:
                 raise _bare_default_error(pname)
             elif val is FREE or _is_default_fixed(val):
@@ -1687,6 +1688,7 @@ def parse_groups(**kwargs) -> Parameters:
     # ── Construct final Parameters ────────────────────────────────────
 
     timing_dropped = _settle_timing_pairs_for_build(resolved_kwargs, provenance)
+    timing_dropped = _settle_group_latents(resolved_kwargs, provenance, timing_dropped)
     _validate_sfh_quench_ordering(
         (kwargs.get("sfh") or {}).get("type") if isinstance(kwargs.get("sfh"), dict) else None,
         resolved_kwargs,
@@ -2079,6 +2081,7 @@ def _refuse_explicit_grid_overhang(resolved: dict, provenance: dict[str, str], s
     """
     from tengri.components.grid_support import (
         EXTRAPOLATING_SUPPORT,
+        WARN_ONLY_SUPPORT,
         describe_clipping,
         grid_refusal_message,
         support_shift,
@@ -2087,7 +2090,7 @@ def _refuse_explicit_grid_overhang(resolved: dict, provenance: dict[str, str], s
 
     cue_nitrogen = getattr(structural, "cue_nitrogen", "absolute")
     for selector, name, support in _selected_grid_supports(structural):
-        if (selector, name) in EXTRAPOLATING_SUPPORT:
+        if (selector, name) in EXTRAPOLATING_SUPPORT | WARN_ONLY_SUPPORT:
             continue
         for pname, extent in support.items():
             if _base_provenance(provenance.get(pname, "")) not in _EXPLICIT_TAGS:
@@ -2191,6 +2194,74 @@ def _settle_timing_pairs_for_build(resolved: dict, provenance: dict[str, str]) -
     redshift = resolved.get("redshift")
     fixed_z = redshift.value if isinstance(redshift, Fixed) else None
     return settle_timing_pairs(resolved, provenance, redshift_fixed=fixed_z)
+
+
+_USER_TAGS = frozenset({"user_free", "user_prior", "user_fixed"})
+
+
+def _settle_group_latents(
+    resolved: dict, provenance: dict[str, str], excluded: frozenset[str]
+) -> frozenset[str]:
+    """Decide, per registered group transform, whether the model samples its latents (#4299).
+
+    Latent mode of a transform is ON iff the SFH is the plain family the transform belongs to
+    and ALL its physical names are free with the library default prior, read from the
+    provenance tag (``wildcard_free`` or ``user_free``), never from the prior's value: an
+    explicit ``Uniform(0.1, 10)`` is ``user_prior`` and stays OFF. ON replaces the physical
+    distributions by the latents, Uniform(0, 1); the physical names stay valid keys (derived
+    outputs, authoritative when a params dict carries them) but have no distribution. OFF
+    makes the latent names invalid.
+
+    Parameters
+    ----------
+    resolved : dict
+        Resolved ``{name: Distribution}`` kwargs, edited in place.
+    provenance : dict
+        Provenance tags, edited in place.
+    excluded : frozenset of str
+        Names already dropped from the spec.
+
+    Returns
+    -------
+    frozenset of str
+        ``excluded`` plus the names the decision drops.
+    """
+    from tengri.parameters.group_transforms import _REGISTRY
+
+    sfh_type = resolved.get("mean_sfh_type")
+    free_tags = {"wildcard_free", "user_free"}
+    dropped = set(excluded)
+    for transform in _REGISTRY.values():
+        plain = sfh_type == transform.family or (
+            isinstance(sfh_type, (list, tuple)) and list(sfh_type) == [transform.family]
+        )
+        is_on = plain and all(
+            n in resolved and not resolved[n].is_fixed and provenance.get(n) in free_tags
+            for n in transform.physical_names
+        )
+        if not is_on:
+            for name in transform.latent_names:
+                if provenance.get(name) in _USER_TAGS:
+                    raise ValueError(
+                        f"Unknown parameter '{name}': the {transform.family} latents exist only "
+                        f"in latent mode, which needs {list(transform.physical_names)} all free "
+                        "with the library default prior (all_params FREE, or named FREE)"
+                    )
+                resolved.pop(name, None)
+                provenance.pop(name, None)
+            dropped |= set(transform.latent_names)
+            continue
+        for name in transform.physical_names:
+            resolved.pop(name)
+            provenance.pop(name, None)
+        for name in transform.latent_names:
+            # A default fill (registry_default, wildcard_fixed) is replaced: the latent is the
+            # prior. Only an explicit user prior on a latent is kept.
+            if provenance.get(name) not in _USER_TAGS:
+                resolved[name] = Uniform(0.0, 1.0, default=0.5)
+                provenance[name] = "latent_free"
+        dropped |= set(transform.physical_names)
+    return frozenset(dropped)
 
 
 def _warn_redshift_law_support(resolved: dict, structural) -> None:
@@ -2347,7 +2418,7 @@ def _default_nonparametric_bin_edges_from_z(resolved: dict) -> None:
     shape toward ages the ladder happens to offer a bin for. This builds the
     default ladder from the source redshift instead, via
     :func:`~tengri.components.stellar.sfh.nonparametric.make_agebins_from_zred`
-    (the Prospector-beta scheme, Wang et al. 2024): for a source redshift
+    (the Prospector-beta scheme, Wang et al. 2023): for a source redshift
     ``<= 3`` the two youngest edges stay fixed (30 Myr, 100 Myr) and the
     remaining interior edges are log-spaced up to 90% of the universe age;
     for ``> 3`` the universe is too young to hold a 100 Myr bin and still
@@ -9759,6 +9830,18 @@ def _age_binned_param_names(
     return frozenset(names)
 
 
+def _refuse_string_value(param_name: str, key: str, val: object) -> None:
+    """Raise when a group gives a string to a registry parameter, all of which are numbers."""
+    value = val._value if isinstance(val, Fixed) else val
+    if not isinstance(value, str):
+        return
+    raise ParameterError(
+        f"{key!r}: {param_name!r} takes a number or a prior, got the string {value!r}. "
+        f"A group cannot tie one parameter to another; only the flat form "
+        f"Parameters({param_name}='<other parameter>') can."
+    )
+
+
 def _resolve_value(
     param_name: str,
     group_dict: dict,
@@ -9865,6 +9948,7 @@ def _resolve_value(
                 return registry_default, "user_fixed"
             return registry_default, "registry_default"
 
+        _refuse_string_value(param_name, override_key, val)
         if val is DEFAULT:
             raise _bare_default_error(param_name)
         if val is FREE:

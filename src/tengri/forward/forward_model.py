@@ -498,6 +498,10 @@ class ForwardModel(_ModelRuntime):
             observables_only=observables_only,
         )
 
+    def _predict_state_scaled(self, params, *args, **kwargs):
+        """Delegate to :meth:`SEDModel._predict_state_scaled` on the inner SED."""
+        return self._inner_sed_for_delegation()._predict_state_scaled(params, *args, **kwargs)
+
     def predict_derived(self, params):
         """Delegate to :meth:`SEDModel.predict_derived` on the inner SED."""
         return self._inner_sed_for_delegation()._predict_derived(params)

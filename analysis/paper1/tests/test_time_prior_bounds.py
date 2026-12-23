@@ -14,7 +14,9 @@ from __future__ import annotations
 import pytest
 
 from analysis.paper1 import configs
+from tengri.config.exceptions import TengriIOError
 from tengri.cosmology import age_at_z
+from tengri.parameters.timing import timing_frac_params
 
 pytestmark = pytest.mark.unit
 
@@ -59,7 +61,8 @@ def _extract_time_bounds(config_builder, z: float) -> dict[str, tuple[float, flo
     """Extract all time-like prior bounds from a configuration.
 
     Iterates over the SEDModel build arguments to find parameters with 'gyr'
-    in their name (excluding 'bin_edges_gyr', which is handled separately).
+    in their name (excluding 'bin_edges_gyr', which is handled separately). An
+    age sampled as a fraction of the cosmic age is reported in Gyr under its Gyr name.
 
     Parameters
     ----------
@@ -94,9 +97,9 @@ def _extract_time_bounds(config_builder, z: float) -> dict[str, tuple[float, flo
     # Build model to inspect the spec
     try:
         model = config_builder(ssp, obs, z)
-    except Exception:
-        # Configuration may fail if required grids are missing (e.g., Cloudy grid).
-        # Skip extraction if we cannot build it.
+    except (FileNotFoundError, TengriIOError):
+        # A required grid (e.g. Cloudy) is missing. Any other failure is a broken
+        # configuration and must not read as "no time-like priors".
         return {}
 
     time_bounds = {}
@@ -123,6 +126,12 @@ def _extract_time_bounds(config_builder, z: float) -> dict[str, tuple[float, flo
         # Extract bounds for Uniform priors (the common case)
         if hasattr(param_dist, "lo") and hasattr(param_dist, "hi"):
             time_bounds[param_name] = (float(param_dist.lo), float(param_dist.hi))
+
+    age = age_at_z(z)
+    for frac_name, gyr_name in timing_frac_params().items():
+        if frac_name in spec.free_params:
+            dist = spec.get_distribution(frac_name)
+            time_bounds[gyr_name] = (float(dist.lo) * age, float(dist.hi) * age)
 
     return time_bounds
 
@@ -223,3 +232,14 @@ def test_extractor_actually_finds_the_known_time_priors():
         "the time-prior extractor found nothing where it should have:\n"
         + "\n".join(f"  {m}" for m in missing)
     )
+
+
+@pytest.mark.parametrize("z", [0.05, Z_SAMPLE_MAX, 2.5])
+@pytest.mark.parametrize(
+    ("config_key", "gyr_name"),
+    [("II", "sfh_dpl_age_gyr"), ("III", "sfh_delayed_age_gyr"), ("V", "sfh_lnorm_age_gyr")],
+)
+def test_age_prior_runs_from_one_gyr_to_the_cosmic_age(config_key, gyr_name, z):
+    """The galaxy age is free from 1 Gyr to the age of the universe at ``z``."""
+    found = _extract_time_bounds(getattr(configs, f"config_{config_key}"), z)
+    assert found[gyr_name] == pytest.approx((1.0, age_at_z(z)), rel=1e-6)

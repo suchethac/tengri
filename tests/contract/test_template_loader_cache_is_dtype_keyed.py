@@ -114,7 +114,6 @@ _TIERED = [
 _HOST_ONLY_CACHES = {
     ("_nthcomp", "_load_nthcomp_templates_impl"): "NumPy host arrays (np.asarray), by design",
     ("richards2006_disc", "_richards2006_tables"): "NumPy host arrays; integral uncached",
-    ("_template_grid", "_for_dtype"): "the inner cache of cache_per_float_dtype; keyed on dtype",
     ("blr", "_fe2_spectral_tables"): "NumPy float64 host constants of the FeII path",
     ("disc", "_load_relagn_disc_grid"): "host_array tables; device conversion at the use",
     ("fritz", "_warn_legacy_unit_tag"): "warns once per path; returns None",
@@ -258,7 +257,7 @@ def test_no_template_loader_is_left_on_a_path_only_cache():
     assert not unrecorded, (
         f"path-only caches not recorded as host-only: {unrecorded}. A cache that holds a jnp "
         "array hands one precision mode's arrays to the other; key it with "
-        "_template_grid.cache_per_float_dtype, or add it to _HOST_ONLY_CACHES with the reason."
+        "host_array.cache_per_float_dtype, or add it to _HOST_ONLY_CACHES with the reason."
     )
     stale = sorted(set(_HOST_ONLY_CACHES) - set(caches))
     assert not stale, f"_HOST_ONLY_CACHES names caches that no longer exist: {stale}"

@@ -427,6 +427,30 @@ def _mappings_shock_support() -> dict[str, tuple[float, float]]:
     return _h5_axis_support("mappings_templates.h5", "mappings5/velocities_kms", "shock_velocity")
 
 
+def _synthesizer_agn_support(region: str) -> GridSupportFn:
+    """Build an accessor for the metallicity axis of one Synthesizer AGN grid.
+
+    ``region`` is ``"nlr"`` or ``"blr"``. The stored axis is linear Z and the
+    parameter is absolute ``log10(Z)``. Lookups hold it at the grid edge (#4307).
+    """
+
+    def _accessor() -> dict[str, tuple[float, float]]:
+        import h5py
+
+        from tengri.components.agn.blocks.nlr import _resolve_synthesizer_grid
+        from tengri.config.exceptions import TengriIOError
+
+        try:
+            with h5py.File(_resolve_synthesizer_grid(region), "r") as f:
+                axis = np.log10(np.asarray(f["axes/metallicities"][:], dtype=np.float64))
+        except (TengriIOError, OSError):
+            # Missing or unreadable: the first prediction names the file (#1462).
+            return {}
+        return {f"agn_{region}_logZ": (float(axis.min()), float(axis.max()))}
+
+    return _accessor
+
+
 GRID_SUPPORT: dict[tuple[str, str], GridSupportFn] = {
     ("agn.torus", "nenkova_agnfitter"): _nenkova_agnfitter_support,
     ("agn.disc", "relagn"): _relagn_support,
@@ -436,6 +460,10 @@ GRID_SUPPORT: dict[tuple[str, str], GridSupportFn] = {
     ("agn.disc", "kd18_agnfitter_warmindex"): _kd18_agnfitter_warmindex_support,
     ("agn.disc", "kubota_done"): _kubota_done_support,
     ("agn.disc", "grahsp_netzer"): _grahsp_netzer_support,
+    ("agn.nlr", "synthesizer"): _synthesizer_agn_support("nlr"),
+    ("agn.nlr", "synthesizer_spectra"): _synthesizer_agn_support("nlr"),
+    ("agn.blr", "synthesizer"): _synthesizer_agn_support("blr"),
+    ("agn.blr", "synthesizer_spectra"): _synthesizer_agn_support("blr"),
     ("neb", "cloudy"): _cloudy_grid_support,
     ("neb", "cb19"): _cb19_grid_support,
     ("neb", "gutkin16"): _gutkin16_grid_support,
@@ -628,6 +656,15 @@ def live_fraction(active: tuple[float, float], grid: tuple[float, float]) -> flo
 #: flagging -- but the failure mode past the edge is untrustworthy
 #: extrapolation, not inertness.
 EXTRAPOLATING_SUPPORT: frozenset[tuple[str, str]] = frozenset({("neb", "cue")})
+
+#: ``(selector, name)`` pairs whose explicit value outside the grid is held at the
+#: edge with a warning instead of refused. The Synthesizer AGN test grids stop at
+#: log Z = -2, below the solar default of the shared declaration (#4307).
+WARN_ONLY_SUPPORT: frozenset[tuple[str, str]] = frozenset(
+    (f"agn.{region}", name)
+    for region in ("nlr", "blr")
+    for name in ("synthesizer", "synthesizer_spectra")
+)
 
 
 def describe_clipping(
@@ -876,6 +913,7 @@ __all__ = [
     "EXTRAPOLATING_SUPPORT",
     "GRID_SUPPORT",
     "SUPPORT_SHIFT",
+    "WARN_ONLY_SUPPORT",
     "GridSupportFn",
     "check_grid_support",
     "describe_clipping",

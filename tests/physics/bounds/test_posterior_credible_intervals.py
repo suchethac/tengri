@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Tests for Posterior bounds: line fluxes, BPT, Balmer, EW, and credible intervals."""
 
+from types import SimpleNamespace
+
 import chex
 import jax
 import jax.numpy as jnp
@@ -208,6 +210,30 @@ class TestBalmerDecrement:
         with pytest.raises(ValueError, match="Halpha"):
             p.balmer_decrement()
 
+    @pytest.mark.parametrize("flux", [0.0, -1.0])
+    @pytest.mark.parametrize("dark", [(0,), (1,), (0, 1)], ids=["ha", "hb", "both"])
+    def test_map_non_detection_is_nan(self, map_eline_posterior, dark, flux):
+        """An undetected line leaves the ratio and A(V) undefined, not a clamped number (#1404)."""
+        map_eline_posterior.eline_fluxes = _BPT_FLUX_1D.at[jnp.array(dark)].set(flux)
+        assert np.isnan(map_eline_posterior.balmer_decrement()).all()
+        assert np.isnan(map_eline_posterior.balmer_av()).all()
+
+    def test_percentiles_use_the_defined_draws_and_say_so(self, sampling_eline_posterior):
+        """Draws with a non-positive line are left out, and the warning counts them (#1404)."""
+        fluxes = sampling_eline_posterior.eline_fluxes
+        undefined = fluxes.at[:20, 1].set(-1.0).at[20:30, 0].set(0.0)
+        sampling_eline_posterior.eline_fluxes = undefined
+        with pytest.warns(UserWarning, match="undefined in 30 of 100 draws"):
+            med, lo, hi = sampling_eline_posterior.balmer_decrement()
+        kept = np.asarray(fluxes[30:, 0] / fluxes[30:, 1])
+        np.testing.assert_allclose([lo, med, hi], np.percentile(kept, [16, 50, 84]), rtol=1e-10)
+
+    def test_no_defined_draw_is_nan(self, sampling_eline_posterior):
+        """With no detected draw there is no percentile to report (#1404)."""
+        sampling_eline_posterior.eline_fluxes = -sampling_eline_posterior.eline_fluxes
+        with pytest.warns(UserWarning, match="undefined in 100 of 100 draws"):
+            assert np.isnan(sampling_eline_posterior.balmer_decrement()).all()
+
 
 # ── TestEquivalentWidths ──────────────────────────────────────────────────────
 
@@ -362,6 +388,39 @@ class TestEquivalentWidths:
             # but lo ≤ med ≤ hi must still hold.
             assert lo <= med <= hi
             assert med > 0.0
+
+    @pytest.mark.parametrize("n_undefined", [3, 30])
+    def test_draws_without_continuum_are_left_out(self, sampling_ew_posterior, n_undefined):
+        """A draw with no continuum has no width; it must not hide the other draws."""
+        p = sampling_ew_posterior
+        expected = p.equivalent_widths()
+        alpha = p.samples["sfh_dpl_alpha"]
+        cut = jnp.sort(alpha)[n_undefined - 1]
+        predict = p._model._predict_rest_sed
+
+        def dark_below_cut(params):
+            sed = predict(params)
+            return SimpleNamespace(
+                wavelength=sed.wavelength,
+                sed=jnp.where(params["sfh_dpl_alpha"] <= cut, 0.0, sed.sed),
+            )
+
+        dark = Posterior(
+            samples=p.samples,
+            params=p.params,
+            method=p.method,
+            wall_time_s=p.wall_time_s,
+            diagnostics={},
+            eline_fluxes=p.eline_fluxes,
+            eline_names=p.eline_names,
+            eline_wavelengths=p.eline_wavelengths,
+        )
+        dark._model = SimpleNamespace(_predict_rest_sed=dark_below_cut)
+        with pytest.warns(UserWarning, match=rf"undefined in {n_undefined} of 30 draws"):
+            ew = dark.equivalent_widths()
+        for name in _BPT_NAMES:
+            want = expected[name] if n_undefined < 30 else (np.nan,) * 3
+            np.testing.assert_allclose(ew[name], want, rtol=1e-12)
 
 
 # ── TestBalmerAv ──────────────────────────────────────────────────────────────

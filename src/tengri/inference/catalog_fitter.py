@@ -811,6 +811,15 @@ class _CatalogFitterOriginal:
         have the same ``n_data``.
     data_type : str
         ``"photometry"`` (default), ``"spectroscopy"``, or ``"joint"``.
+    approx : "auto" or None or precompute config, optional
+        Fit-time precompute policy, mirroring :class:`~tengri.inference.fitter.Fitter`.
+        ``"auto"`` (default) routes every galaxy through the precompute LUT.
+        For a per-age Cue model, the per-age table is deferred from construction
+        to :meth:`run`, which builds it only when the catalog's total likelihood
+        evaluations (per-galaxy evaluations times the number of galaxies) repay
+        the table's build cost; otherwise the exact path serves the fit and the
+        decline is recorded with its count. ``None`` forces the exact
+        wave-grid path; an explicit config is used verbatim.
 
     Raises
     ------
@@ -1005,45 +1014,59 @@ class _CatalogFitterOriginal:
         return dataclasses.replace(template, **replacements)
 
     def __init__(self, model, galaxies, data_type="photometry", *, approx="auto"):
-        from tengri.inference.fitter import _resolve_batch_fit_approx
+        from tengri.inference.fitter import _is_per_age_cue
         from tengri.inference.jit_engine import CompileCache
 
         # Same default as Fitter and PopulationFitter: a catalog fit pays the
         # per-evaluation cost times the catalog size, so it routes through the
         # precompute LUT unless the caller says approx=None (exact) or hands an
-        # explicit config.
-        self.model = _resolve_batch_fit_approx(model, approx, data_type)
+        # explicit config. A per-age Cue model defers its table to run(), which
+        # knows the evaluation count (see _per_age_gate) and re-resolves this source.
+        self._per_age_source = model
         self.approx = approx
+        self.data_type = data_type
+        self._per_age_deferred = approx == "auto" and _is_per_age_cue(model)
         self.galaxies = list(galaxies)
         self.n_galaxies = len(self.galaxies)
-        # Per-galaxy redshifts run as a runtime input of ONE promoted model: an exact
-        # model gets no table, a tabulated one a table over this catalog's span, and a
-        # declared catalog_z_range is used as it is (#3505). The caller's model is kept.
         per_galaxy_z = [g["redshift"] for g in self.galaxies if "redshift" in g]
+        self._per_galaxy_z = per_galaxy_z
         if per_galaxy_z and len(per_galaxy_z) != self.n_galaxies:
             missing = [i for i, g in enumerate(self.galaxies) if "redshift" not in g]
             raise ValueError(
                 f"only some galaxies carry a 'redshift': row(s) {missing} have none. Give "
                 "every galaxy a redshift, or none (all are then fit at the model's own)."
             )
-        if per_galaxy_z:
-            from tengri.inference.fitter import promote_to_runtime_redshift
-
-            self.model = promote_to_runtime_redshift(self.model, per_galaxy_z)
-        # For the #1671 bias advisory in run(): the exact reference when
-        # resolution produced a LUT clone. Deferred to run() so construction
-        # stays cheap; priced once for the whole catalog (the probe caches on
-        # the clone, one exact forward, not one per galaxy).
-        self._pre_approx_model = model if self.model is not model else None
-        self._lut_bias_checked = False
-        self.data_type = data_type
-        self._dummy_fitters: dict[bool, object] = {}
-        self._catalog_linear_engine = None
-        self._catalog_nonlinear_engine = None
+        self._resolve_model(defer_per_age=True)
         # Create a single CompileCache for all per-galaxy Fitter instances.
         # This prevents cross-galaxy cache evictions: each galaxy's compile
         # stays in the same bounded cache, not in competing global singletons.
         self.cache = CompileCache()
+
+    def _resolve_model(self, *, defer_per_age: bool) -> None:
+        """Set ``self.model`` from the caller's model, and reset what is memoized on it."""
+        from tengri.inference.fitter import (
+            _resolve_batch_fit_approx,
+            promote_to_runtime_redshift,
+        )
+
+        source = self._per_age_source
+        self.model = _resolve_batch_fit_approx(
+            source, self.approx, self.data_type, defer_per_age=defer_per_age
+        )
+        # Per-galaxy redshifts run as a runtime input of ONE promoted model: an exact
+        # model gets no table, a tabulated one a table over this catalog's span, and a
+        # declared catalog_z_range is used as it is (#3505). The caller's model is kept.
+        if self._per_galaxy_z:
+            self.model = promote_to_runtime_redshift(self.model, self._per_galaxy_z)
+        # For the #1671 bias advisory in run(): the exact reference when
+        # resolution produced a LUT clone. Deferred to run() so construction
+        # stays cheap; priced once for the whole catalog (the probe caches on
+        # the clone, one exact forward, not one per galaxy).
+        self._pre_approx_model = source if self.model is not source else None
+        self._lut_bias_checked = False
+        self._dummy_fitters: dict[bool, object] = {}
+        self._catalog_linear_engine = None
+        self._catalog_nonlinear_engine = None
 
     # ------------------------------------------------------------------
     # Public API
@@ -1214,38 +1237,6 @@ class _CatalogFitterOriginal:
                 **kwargs,
             )
 
-        # #1671 made operational: this catalog fit runs on a resolved
-        # precompute LUT, so price the LUT's forward bias against the whole
-        # catalog's SNR once and warn with the number when the amplified
-        # estimate is material. Once per catalog fitter instance.
-        if not self._lut_bias_checked and self._pre_approx_model is not None:
-            self._lut_bias_checked = True
-            from tengri.inference.fitter import _warn_if_lut_bias_amplified
-
-            try:
-                all_flux = np.concatenate(
-                    [np.asarray(g["flux_obs"]).reshape(-1) for g in self.galaxies]
-                )
-                all_noise = np.concatenate(
-                    [np.asarray(g["noise"]).reshape(-1) for g in self.galaxies]
-                )
-            except TengriError:
-                logging.getLogger(__name__).warning(
-                    "LUT-bias advisory skipped: galaxy flux/noise arrays could not be "
-                    "concatenated.",
-                    exc_info=True,
-                )
-                all_flux = all_noise = None
-            if all_flux is not None:
-                _warn_if_lut_bias_amplified(
-                    self._pre_approx_model,
-                    self.model,
-                    all_flux,
-                    all_noise,
-                    self.data_type,
-                    surface="CatalogFitter",
-                )
-
         # Auto-select store mode based on catalog size if not specified
         if store is None:
             if self.n_galaxies <= 1000:
@@ -1288,6 +1279,64 @@ class _CatalogFitterOriginal:
         # dropped in silence -- that is how per-galaxy line fluxes reached the
         # objective on mcmc_nuts and not on map (#1599).
         self._refuse_unsupported_channels(resolved)
+
+        # Per-age auto table (deferred at construction): gate on evaluations x galaxies.
+        # Below break-even the exact path serves the catalog and the decline is recorded.
+        if self._per_age_deferred:
+            from tengri.inference.fitter import _per_age_evaluations, _per_age_gate
+
+            try:
+                from tengri.parameters.defaults import get_inference_defaults
+
+                count_kwargs = {**get_inference_defaults(method), **kwargs}
+            except (ImportError, FileNotFoundError, OSError):
+                count_kwargs = dict(kwargs)
+
+            evals = _per_age_evaluations(method, count_kwargs) * self.n_galaxies
+            build, message = _per_age_gate(self._per_age_source, evals)
+            if build:
+                self._per_age_deferred = False
+                self._resolve_model(defer_per_age=False)
+            else:
+                self.model.record_decline(
+                    "approx",
+                    "feature_precomp",
+                    message + f" (catalog of {self.n_galaxies} galaxies;"
+                    f" {evals} galaxy-evaluations total).",
+                )
+
+        # #1671 made operational: price the LUT's forward bias against the whole
+        # catalog's SNR once per fitter instance. Runs after the per-age gate so a
+        # table the gate just built is priced against the resolved model, not the
+        # pre-gate (exact) one.
+        if not self._lut_bias_checked and self._pre_approx_model is not None:
+            self._lut_bias_checked = True
+            from tengri.inference.fitter import _warn_if_lut_bias_amplified
+
+            try:
+                all_flux = np.concatenate(
+                    [np.asarray(g["flux_obs"]).reshape(-1) for g in self.galaxies]
+                )
+                all_noise = np.concatenate(
+                    [np.asarray(g["noise"]).reshape(-1) for g in self.galaxies]
+                )
+            except TengriError:
+                logging.getLogger(__name__).warning(
+                    "LUT-bias advisory skipped: galaxy flux/noise arrays could not be "
+                    "concatenated.",
+                    exc_info=True,
+                )
+                all_flux = all_noise = None
+            if all_flux is not None:
+                _warn_if_lut_bias_amplified(
+                    self._pre_approx_model,
+                    self.model,
+                    all_flux,
+                    all_noise,
+                    self.data_type,
+                    surface="CatalogFitter",
+                )
+
         if resolved in self._NATIVE_VMAPPABLE:
             return self._run_native(
                 resolved,
@@ -1561,7 +1610,10 @@ class _CatalogFitterOriginal:
                 presence=g.get("presence", None),
                 cache=self.cache,
                 profile_mass=profile_mass,
-                approx=self.approx,
+                # A declined per-age gate leaves the table deferred: wrapping the
+                # exact model in an inner Fitter on approx="auto" would rebuild the
+                # table on the first .model read, so stay exact until the gate builds.
+                approx=None if self._per_age_deferred else self.approx,
             )
             self._dummy_fitters[key] = cached
         return cached

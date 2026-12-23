@@ -6,7 +6,7 @@ default, when no explicit ``bin_edges_gyr`` is given, to a ladder whose
 oldest edge is the age of the universe at the source redshift
 (:func:`~tengri.parameters.groups._default_nonparametric_bin_edges_from_z`,
 :func:`~tengri.components.stellar.sfh.nonparametric.make_agebins_from_zred`
--- the Prospector-beta scheme, Wang et al. 2024, arXiv:2401.12198): the two
+-- the Prospector-beta scheme, Wang et al. 2023, arXiv:2302.08486): the two
 youngest edges are fixed at 30 Myr and 100 Myr, the remainder are
 log-spaced, and the oldest edge is ``age_at_z`` of the source redshift, so
 no default bin can lie beyond cosmic time at any redshift.

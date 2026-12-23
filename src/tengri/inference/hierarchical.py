@@ -34,6 +34,7 @@ from tengri.inference._hierarchical_flat import run_flat_sampler
 from tengri.inference.fitter import _resolve_batch_fit_approx, resolve_method
 from tengri.inference.likelihoods.gaussian import diag_noise_operators
 from tengri.inference.sampling.driver import method_map as flat_method_map
+from tengri.parameters.group_transforms import publish_physical
 from tengri.utils.transforms import to_bounded, to_unbounded
 
 #: Acceptance below which a Ray Tracing chain is treated as not having sampled.
@@ -518,6 +519,11 @@ class PopulationFitter:
         ``None`` forces the exact
         wave-grid path; an explicit config is used verbatim. A factory whose
         models already carry the LUT is respected untouched.
+        For a per-age Cue model, the per-age table is deferred from construction
+        to :meth:`run`, which builds it only when the population's total likelihood
+        evaluations (per-galaxy evaluations times the number of galaxies) repay
+        the table's build cost; otherwise the exact path serves the fit and the
+        decline is recorded with its count.
 
     Notes
     -----
@@ -546,6 +552,11 @@ class PopulationFitter:
     >>> # pop = PopulationFitter(model_factory, galaxies)
     >>> # result = pop.run('vi', key=jax.random.PRNGKey(0))
     """
+
+    # Class-level default: a stub built with object.__new__ (no __init__ state)
+    # must not raise AttributeError when the per-age gate reads this attribute.
+    # __init__ overrides it for real instances.
+    _per_age_defer = False
 
     def __init__(
         self,
@@ -587,11 +598,16 @@ class PopulationFitter:
         self.psd_tau_bounds = psd_tau_prior
         self.data_type = data_type
         self.approx = approx
-
         # Create a template model to get spec info. Built from the RAW factory:
         # it exists to read the spec, and must not pay the LUT build.
         self._template = model_factory(psd_sigma=1.0, psd_tau_myr=50.0)
         self._spec = self._template.spec
+        # Per-age Cue table: deferred from construction to run(), which knows
+        # the evaluation count. Run() decides via _per_age_gate and flips this
+        # flag so _fit_factory stops deferring when the table pays for itself.
+        from tengri.inference.fitter import _is_per_age_cue
+
+        self._per_age_defer = approx == "auto" and _is_per_age_cue(self._template)
 
         # Every runner (the flat seam, signal_response/_predict_cfm/
         # _predict_single) varies the two shared PSD names by writing them
@@ -619,8 +635,15 @@ class PopulationFitter:
         # Fit-time factory: every runner (per-galaxy MAP init, the flat seam,
         # geoVI, raytrace) builds its models through this, so the precompute
         # default applies to the whole hierarchical surface at one seam.
+        # ``defer_per_age=self._per_age_defer`` is read at call time, so run()
+        # can flip it after the break-even gate decides.
         def _fit_factory(*args, **kwargs):
-            return _resolve_batch_fit_approx(model_factory(*args, **kwargs), approx, data_type)
+            return _resolve_batch_fit_approx(
+                model_factory(*args, **kwargs),
+                approx,
+                data_type,
+                defer_per_age=self._per_age_defer,
+            )
 
         self.model_factory = _fit_factory
         # Kept for the #1671 bias advisory at fit time: the exact-path
@@ -861,6 +884,35 @@ class PopulationFitter:
             self._refuse_unknown_kwargs(method, _method_map[method][0], kwargs)
         if method not in flat_method_map():
             self._refuse_flat_only_channels(method)
+
+        # Per-age auto table (deferred at construction): gate on evaluations x galaxies.
+        # Below break-even the exact path serves the population and the decline is recorded.
+        # Runs after the kwargs refusals so an uninitialized stub (object.__new__)
+        # never reads instance state before a bad kwarg is refused (#3702).
+        if self._per_age_defer:
+            from tengri.inference.fitter import (
+                _per_age_evaluations,
+                _per_age_gate,
+            )
+
+            try:
+                from tengri.parameters.defaults import get_inference_defaults
+
+                count_kwargs = {**get_inference_defaults(method), **kwargs}
+            except (ImportError, FileNotFoundError, OSError):
+                count_kwargs = dict(kwargs)
+
+            _evals = _per_age_evaluations(method, count_kwargs) * self.n_galaxies
+            _build, _message = _per_age_gate(self._template, _evals)
+            if _build:
+                self._per_age_defer = False
+            else:
+                self._template.record_decline(
+                    "approx",
+                    "feature_precomp",
+                    _message + f" (population of {self.n_galaxies} galaxies;"
+                    f" {_evals} galaxy-evaluations total).",
+                )
 
         if method not in _method_map:
             # Unreachable since 60418bd7f (2026-04-10): resolve_method refuses the name (#4058).
@@ -1198,12 +1250,15 @@ class PopulationFitter:
         if verbose:
             print("  Initializing per-galaxy params via vectorized MAP...")
 
+        # Decline leaves the table deferred: stay exact until the per-age gate builds.
+        _template_approx = None if self._per_age_defer else self.approx
         _template_gal = self.galaxies[0]
         _template_fitter = Fitter(
             model,
             _template_gal["flux_obs"],
             _template_gal["noise"],
             data_type=self.data_type,
+            approx=_template_approx,
         )
         map_solve_one = build_vectorized_map_solver(
             _template_fitter,
@@ -1329,6 +1384,7 @@ class PopulationFitter:
                 gal_samples[name] = to_bounded(combined, lo, hi)
             if stochastic:
                 gal_samples["psd_xi"] = converged_p["gal_xi"][g] + all_res_p["gal_xi"][:, g]
+            gal_samples = publish_physical(gal_samples, self._template.spec)
             individual_samples.append(gal_samples)
 
         if verbose:
@@ -1582,12 +1638,15 @@ class PopulationFitter:
 
         # Template fitter: any galaxy's flux/noise will do, its model,
         # observation, and _data_args layout are reused inside map_solve_one.
+        # Decline leaves the table deferred: stay exact until the per-age gate builds.
+        _template_approx = None if self._per_age_defer else self.approx
         _template_gal = self.galaxies[0]
         _template_fitter = Fitter(
             model,
             _template_gal["flux_obs"],
             _template_gal["noise"],
             data_type=self.data_type,
+            approx=_template_approx,
         )
         map_solve_one = build_vectorized_map_solver(
             _template_fitter,
@@ -1718,6 +1777,7 @@ class PopulationFitter:
                 gal_samples[name] = to_bounded(combined, lo, hi)
             if stochastic:
                 gal_samples["psd_xi"] = converged_p["gal_xi"][g] + all_res_p["gal_xi"][:, g]
+            gal_samples = publish_physical(gal_samples, self._template.spec)
             individual_samples.append(gal_samples)
 
         if verbose:
@@ -1935,12 +1995,15 @@ class PopulationFitter:
         if verbose:
             print("  Initializing per-galaxy params via vectorized MAP...")
 
+        # Decline leaves the table deferred: stay exact until the per-age gate builds.
+        _template_approx = None if self._per_age_defer else self.approx
         _template_gal = self.galaxies[0]
         _template_fitter = Fitter(
             model,
             _template_gal["flux_obs"],
             _template_gal["noise"],
             data_type=self.data_type,
+            approx=_template_approx,
         )
         map_solve_one = build_vectorized_map_solver(
             _template_fitter,

@@ -8,8 +8,8 @@ the filter integral is linear, so
 
 R_f is therefore a build-time constant and the projection is EXACT -- the true filter
 transmission is still integrated, just once instead of on every call. This is a
-different thing from the two *approximations* nearby: ``fast_emission`` (samples at the
-effective wavelength) and the stellar WavePrecomp dust-attenuation Taylor projection.
+different thing from the stellar WavePrecomp dust-attenuation Taylor projection, which is
+an *approximation*.
 
 ``_emission_band_response`` used to be gated on ``modified_blackbody`` only, so
 every other model fell through to a per-call dense filter integral over the full 5994-

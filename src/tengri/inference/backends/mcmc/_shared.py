@@ -2487,19 +2487,27 @@ def _resolve_chain_parallel(chain_parallel: str, n_chains: int) -> str:
     )
 
 
-def _chain_inputs(init_flat, chain_key, n_chains, n_iter, jitter_scale):
+def _chain_inputs(init_flat, chain_key, n_chains, n_iter, jitter_scale, settle_fn=None):
     """Split ``chain_key`` into the jittered starts, the init keys and the per-chain step keys.
 
     The vmap, pmap and sequential routes all call this, so they draw the same keys in the
     same order and every layout sees the same per-chain draws.
+    ``jitter_scale`` may be an isotropic scalar, a per-coordinate vector, or a lower triangular
+    factor of the jitter covariance (applied as ``z @ factor.T``, as ``chains.jittered_starts``
+    does for a factor). ``settle_fn(starts, key)``, when given, replaces the jittered starts;
+    its key is folded off the jitter key, so every other draw is the same with or without it.
     """
     keys = jax.random.split(chain_key, n_chains + 2)
     new_chain_key, jitter_key, init_key_seed = keys[0], keys[1], keys[2]
     per_chain_init_keys = jax.random.split(init_key_seed, n_chains)
-    jitter = jitter_scale * jax.random.normal(jitter_key, shape=(n_chains, init_flat.shape[0]))
+    z = jax.random.normal(jitter_key, shape=(n_chains, init_flat.shape[0]))
+    scale = jnp.asarray(jitter_scale)
+    starts = init_flat[None, :] + (z @ scale.T if scale.ndim == 2 else scale * z)
+    if settle_fn is not None:
+        starts = settle_fn(starts, jax.random.fold_in(jitter_key, 1))
     per_chain_keys = jax.random.split(new_chain_key, n_chains * n_iter)
     return (
-        init_flat[None, :] + jitter,
+        starts,
         per_chain_init_keys,
         per_chain_keys.reshape(n_chains, n_iter, 2),
     )
@@ -2649,12 +2657,13 @@ def _vmap_chains(
     n_chains,
     n_iter,
     n_burnin,
-    jitter_scale=1e-3,
+    jitter_scale: float | jax.Array = 1e-3,
     chain_parallel="vmap",
     chain_block_fn=None,
     chain_full_block_fn=None,
     block_args=(),
     on_first_block=None,
+    settle_fn=None,
 ) -> Any:
     """Run ``n_chains`` independent MCMC chains via ``jax.vmap``, ``jax.pmap`` or sequentially.
 
@@ -2698,8 +2707,9 @@ def _vmap_chains(
         Iterations per chain (caller passes ``n_burnin + n_samples``).
     n_burnin : int
         Per-chain burn-in to discard before flatten.
-    jitter_scale : float, default 1e-3
-        Gaussian jitter scale applied to ``init_flat`` for each chain.
+    jitter_scale : float or ndarray, shape (D,) or (D, D), default 1e-3
+        Gaussian jitter scale applied to ``init_flat`` for each chain, isotropic or
+        per-coordinate (the shared start policy, ``chains.start_scale``).
     chain_parallel : {"auto", "vmap", "pmap", "sequential"}, default "vmap"
         Executor choice, resolved via :func:`_resolve_chain_parallel`.
         ``"pmap"`` raises ``ValueError`` when fewer than ``n_chains`` JAX
@@ -2718,6 +2728,9 @@ def _vmap_chains(
     on_first_block : callable(outputs), optional
         Called once with the first block's outputs, before the later blocks run. Only the
         block form (``chain_block_fn``) has blocks to hand over.
+    settle_fn : callable(starts, key) -> starts, optional
+        Applied to the jittered starts before the chains are initialized
+        (``chains.settle_starts``). ``None`` keeps the jittered starts.
 
     Returns
     -------
@@ -2740,10 +2753,11 @@ def _vmap_chains(
             chain_full_block_fn=chain_full_block_fn,
             block_args=block_args,
             on_first_block=on_first_block,
+            settle_fn=settle_fn,
         )
 
     init_flat_batch, per_chain_init_keys, per_chain_keys = _chain_inputs(
-        init_flat, chain_key, n_chains, n_iter, jitter_scale
+        init_flat, chain_key, n_chains, n_iter, jitter_scale, settle_fn
     )
     mapper = _sequential_map if layout == "sequential" else jax.vmap
     states = _init_chains(init_state_fn, mapper, init_flat_batch, per_chain_init_keys)
@@ -2772,11 +2786,12 @@ def _parallel_chains(
     n_chains,
     n_iter,
     n_burnin,
-    jitter_scale=1e-3,
+    jitter_scale: float | jax.Array = 1e-3,
     chain_block_fn=None,
     chain_full_block_fn=None,
     block_args=(),
     on_first_block=None,
+    settle_fn=None,
 ):
     """Run ``n_chains`` MCMC chains on separate devices via ``jax.pmap``.
 
@@ -2818,7 +2833,7 @@ def _parallel_chains(
     devices = jax.devices()[:n_chains]
 
     init_flat_batch, per_chain_init_keys, per_chain_keys = _chain_inputs(
-        init_flat, chain_key, n_chains, n_iter, jitter_scale
+        init_flat, chain_key, n_chains, n_iter, jitter_scale, settle_fn
     )
     states = _init_chains(
         init_state_fn, lambda f: jax.pmap(f, devices=devices), init_flat_batch, per_chain_init_keys
@@ -2859,7 +2874,7 @@ def _sequential_chains(
     n_chains,
     n_iter,
     n_burnin,
-    jitter_scale=1e-3,
+    jitter_scale: float | jax.Array = 1e-3,
 ):
     """Run ``n_chains`` MCMC chains one at a time, the memory-frugal executor.
 
@@ -2887,7 +2902,9 @@ def _sequential_chains(
     keys = jax.random.split(chain_key, n_chains + 2)
     new_chain_key, jitter_key, init_key_seed = keys[0], keys[1], keys[2]
     per_chain_init_keys = jax.random.split(init_key_seed, n_chains)
-    jitter = jitter_scale * jax.random.normal(jitter_key, shape=(n_chains, init_flat.shape[0]))
+    z = jax.random.normal(jitter_key, shape=(n_chains, init_flat.shape[0]))
+    scale = jnp.asarray(jitter_scale)
+    jitter = z @ scale.T if scale.ndim == 2 else scale * z
     init_flat_batch = init_flat[None, :] + jitter
     per_chain_keys = jax.random.split(new_chain_key, n_chains * n_iter)
     per_chain_keys = per_chain_keys.reshape(n_chains, n_iter, 2)

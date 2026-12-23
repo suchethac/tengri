@@ -20,6 +20,7 @@ Metallicity:
     PARSEC     0.0152   -1.8181
     Padova     0.0190   -1.7212   ← BC03, default in CIGALE
     BASTI      0.0200   -1.6990
+    BPASS      0.0200   -1.6990
     =========  =======  =======================================
 
     Practical note: when working entirely in solar-normalized
@@ -112,8 +113,8 @@ def add_internal_fn_params(params):
 
 # Solar metallicity convention: tengri uses **Asplund 2009 Zsun = 0.0142**,
 # i.e. LOG10_ZSUN = log10(0.0142) = -1.8477. This matches the MIST isochrone
-# family. SSP libraries built on Padova (BC03, default CIGALE), PARSEC, or
-# BASTI use different Zsun: see module docstring for the table. Reason in
+# family. SSP libraries built on Padova (BC03, default CIGALE), PARSEC,
+# BASTI, or BPASS use different Zsun: see module docstring for the table. Reason in
 # absolute ``log_z_abs`` (not solar-normalized) for cross-code comparisons.
 # ``LOG10_ZSUN`` is imported from physics_constants above and re-exported
 # here: this remains the canonical import path for the rest of the tree.
@@ -127,6 +128,9 @@ LOG10_ZSUN_BY_LIBRARY: dict[str, float] = {
     "parsec": -1.8181,  # Bressan+ 2012, Zsun = 0.0152
     "padova": -1.7212,  # BC03 / CIGALE default, Zsun = 0.0190
     "basti": -1.6990,  # Pietrinferni+ 2004, Zsun = 0.0200
+    "bpass": -1.6990,  # BPASS uses Zsun=0.020 by convention (Eldridge et al. 2017,
+    # PASA 34, e058); same source as cloudy_grid "bpss": 0.020;
+    # differs from MIST (0.0142)
 }
 
 # ── Parameter maps: public → (internal, unit_scale, offset) ───────
@@ -503,6 +507,40 @@ def _spec_fixed_value(spec, name):
     return value if isinstance(value, (int, float)) else None
 
 
+def _refuse_latents_outside_latent_mode(params, spec):
+    """Raise when a group-transform latent is passed to a spec that has none (#4299).
+
+    The latents are registry names, so the parameter map accepts them; without this check
+    the translation would drop them silently and the model would use its default values,
+    which is the wrong physics for a latent-fit posterior.
+    """
+    from tengri.config.exceptions import UnknownParameterError
+    from tengri.parameters.group_transforms import _REGISTRY
+
+    for transform in _REGISTRY.values():
+        for name in transform.latent_names:
+            if name not in params:
+                continue
+            try:
+                spec.get_distribution(name)
+            except KeyError:
+                raise UnknownParameterError(
+                    f"Parameter '{name}' is a {transform.family} latent, valid only in latent "
+                    f"mode ({list(transform.physical_names)} all free with the library default "
+                    "prior). This model is not in latent mode; pass the physical names instead."
+                ) from None
+
+
+def _physical_given_for_latent(name, params):
+    """True when ``name`` is a transform latent whose physical names are all in ``params``."""
+    from tengri.parameters.group_transforms import _REGISTRY
+
+    return any(
+        name in t.latent_names and all(p in params for p in t.physical_names)
+        for t in _REGISTRY.values()
+    )
+
+
 def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_params: bool = True):
     """Translate a public parameter dict to internal names with unit conversion.
 
@@ -546,6 +584,7 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
         that isn't active in this spec).
     """
     params = alias_gyr_timings(params, param_map, spec)
+    _refuse_latents_outside_latent_mode(params, spec)
     internal = {}
     # Per-spec SFH params (sfh_X_*) are *also* preserved under their public name so
     # the composer in resolve_sfh can dispatch per-component without collisions
@@ -620,7 +659,7 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
                         internal[int_name] = translated
                         if is_sfh:
                             internal[pub_name] = translated
-                else:
+                elif not _physical_given_for_latent(pub_name, params):
                     raise KeyError(f"Free parameter '{pub_name}' not found in params dict")
 
     # Handle field latent vector (both full and short names)
@@ -818,6 +857,8 @@ def check_missing_free_params(params, spec, param_map=None):
         if legacy_flat_spec and pub_name.startswith(("agn_", "radio_", "xray_", "igm_")):
             continue
         if pub_name == "sfh_field_xi" and "psd_xi" in params:
+            continue
+        if _physical_given_for_latent(pub_name, params):
             continue
         if gyr_supplies_fraction(pub_name, params):
             continue
