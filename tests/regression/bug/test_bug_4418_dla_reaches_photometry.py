@@ -78,7 +78,7 @@ def test_free_column_density_has_a_gradient(synthetic_ssp_wide, synthetic_tophat
     slope = float(jax.grad(flux)(21.0))
     step = float(flux(21.01) - flux(20.99)) / 0.02
     assert slope < 0
-    np.testing.assert_allclose(slope, step, rtol=1e-2)
+    np.testing.assert_allclose(slope, step, rtol=1e-3)
 
 
 @pytest.mark.parametrize(
