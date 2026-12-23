@@ -32,7 +32,9 @@ class TestNebularRegistry:
     def test_validator_derived_from_registry(self):
         from tengri.components.nebular import NEBULAR_MODELS
 
-        assert _valid_nebular_types() == frozenset(NEBULAR_MODELS.keys())
+        assert _valid_nebular_types() == frozenset(
+            name for name, entry in NEBULAR_MODELS.items() if not entry.withheld
+        )
 
     def test_list_nebular_backends_shape(self):
         rows = tengri.list_nebular_backends()

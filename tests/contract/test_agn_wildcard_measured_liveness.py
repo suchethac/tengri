@@ -284,7 +284,9 @@ def _assert_owned_and_live_are_freed(ssp, obs, category, block_type):
             )
             break
         except ParameterError as exc:
-            refused = _refused_names(exc)
+            # A disc that derives the Eddington ratio refuses agn_log_ledd by name (#3750).
+            derived = "disc-derived" in str(exc)
+            refused = {"agn_log_ledd"} if derived else _refused_names(exc)
             if not refused or not refused <= set(offered):
                 raise
             unread |= refused

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import pytest
 
-pytestmark = pytest.mark.contract
+pytestmark = [pytest.mark.contract, pytest.mark.usefixtures("lift_withheld_nebular")]
 
 _BACKENDS = ("baked_in", "cloudy_grid", "cb19", "gutkin16", "mappings", "cue")
 
