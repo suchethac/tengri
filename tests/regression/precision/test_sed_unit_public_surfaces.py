@@ -19,17 +19,16 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import tengri
-from tengri import Observation, Photometry, SEDModel, recipes
+from tengri import SEDModel, recipes
 from tengri.inference.posterior import Posterior
 from tengri.observation import LineRatioData
 from tengri.observation.spectral_indices import STANDARD_INDICES
 from tengri.utils.scale import SED_UNIT_LOG10_F32, force_sed_unit_log10
 
+from .test_sed_unit_forced_consistency import build_or_skip
+
 pytestmark = [pytest.mark.regression_bug, pytest.mark.slow]
 
-BANDS = ["sdss_g", "sdss_r", "sdss_i", "wise_w1", "wise_w2"]
-BARE_SSP = "fsps_prsc_miles_chabrier"
 RTOL = 1e-12
 _MODELS: dict = {}
 
@@ -37,11 +36,7 @@ _MODELS: dict = {}
 def _entry(recipe):
     """One built model and one parameter draw per recipe, shared by the tests of this module."""
     if recipe not in _MODELS:
-        model = SEDModel.build(
-            ssp_data=tengri.load_ssp(BARE_SSP),
-            observation=Observation(photometry=Photometry.from_names(BANDS)),
-            **getattr(recipes, recipe)(),
-        )
+        model = build_or_skip(getattr(recipes, recipe)())
         sample = dict(model.spec.sample(jax.random.PRNGKey(0)))
         params = {
             k: jnp.asarray(float(v)) for k, v in sample.items() if k in model.spec.free_params
@@ -258,6 +253,7 @@ POSTERIOR_SKIPPED = {
     "information": "needs a fit context the test posterior does not carry",
     "line_fluxes": "needs emission-line fluxes",
     "load": "I/O classmethod",
+    "plot": "plotting: plot_sed and plot_sfh side by side",
     "plot_corner": "plotting",
     "plot_sed": "plotting",
     "plot_sfh": "plotting",

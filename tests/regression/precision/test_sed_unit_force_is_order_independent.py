@@ -13,21 +13,16 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import tengri
-from tengri import Observation, Photometry, SEDModel, recipes
+from tengri import recipes
 from tengri.utils.scale import SED_UNIT_LOG10_F32, force_sed_unit_log10
+
+from .test_sed_unit_forced_consistency import build_or_skip
 
 pytestmark = [pytest.mark.regression_bug, pytest.mark.slow]
 
-BANDS = ["sdss_g", "sdss_r", "sdss_i", "wise_w1", "wise_w2"]
-
 
 def _model_and_params():
-    model = SEDModel.build(
-        ssp_data=tengri.load_ssp("fsps_prsc_miles_chabrier"),
-        observation=Observation(photometry=Photometry.from_names(BANDS)),
-        **recipes.star_forming_photometry(),
-    )
+    model = build_or_skip(recipes.star_forming_photometry())
     sample = dict(model.spec.sample(jax.random.PRNGKey(0)))
     params = {k: jnp.asarray(float(v)) for k, v in sample.items() if k in model.spec.free_params}
     return model, params

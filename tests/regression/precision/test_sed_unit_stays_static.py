@@ -13,8 +13,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import tengri
-from tengri import Observation, Photometry, SEDModel, recipes
+from tengri import recipes
 from tengri.protocols.component import ForwardState
 from tengri.utils.scale import (
     SED_UNIT_LOG10_F32,
@@ -24,9 +23,10 @@ from tengri.utils.scale import (
     sub_sed_unit,
 )
 
+from .test_sed_unit_forced_consistency import build_or_skip
+
 pytestmark = [pytest.mark.regression_bug, pytest.mark.slow]
 
-BANDS = ["sdss_g", "sdss_r", "sdss_i", "wise_w1", "wise_w2"]
 LINES = np.array([6562.8, 5006.8])
 
 
@@ -35,11 +35,7 @@ def _build(grid):
     if grid:
         recipe["redshift"] = 0.1  # the per-age nebular grid refuses a free redshift
         recipe["approx"] = None
-    model = SEDModel.build(
-        ssp_data=tengri.load_ssp("fsps_prsc_miles_chabrier"),
-        observation=Observation(photometry=Photometry.from_names(BANDS)),
-        **recipe,
-    )
+    model = build_or_skip(recipe)
     if grid:
         model.enable_fast_nebular(LINES, n_grid=4)
     params = {

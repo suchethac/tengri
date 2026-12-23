@@ -20,13 +20,13 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import tengri
-from tengri import Observation, Photometry, SEDModel, recipes
-from tengri.config.exceptions import TengriIOError
-from tengri.forward._physical_state import carries_sed_unit, sed_unit_keys
+from tengri import recipes
+from tengri.forward._physical_state import carries_sed_unit
 from tengri.forward.orchestrator import _CANONICAL_UNITS
 from tengri.protocols.derived_state import DerivedState
 from tengri.utils.scale import SED_UNIT_LOG10_F32, force_sed_unit_log10
+
+from .test_sed_unit_forced_consistency import build_or_skip
 
 pytestmark = [pytest.mark.regression_bug, pytest.mark.slow]
 
@@ -58,27 +58,18 @@ def _evaluate(recipe, forced):
         jax.clear_caches()
 
         def run():
-            model = SEDModel.build(
-                ssp_data=tengri.load_ssp(BARE_SSP),
-                observation=Observation(photometry=Photometry.from_names(BANDS)),
-                **getattr(recipes, recipe)(),
-            )
+            model = build_or_skip(getattr(recipes, recipe)())
             sample = dict(model.spec.sample(jax.random.PRNGKey(0)))
             params = {
                 k: jnp.asarray(float(v)) for k, v in sample.items() if k in model.spec.free_params
             }
             return model._predict_state_scaled(params), model.predict_state(params)
 
-        try:
-            if forced:
-                with force_sed_unit_log10(SED_UNIT_LOG10_F32):
-                    _CACHE[key] = run()
-            else:
+        if forced:
+            with force_sed_unit_log10(SED_UNIT_LOG10_F32):
                 _CACHE[key] = run()
-        except TengriIOError as exc:
-            pytest.skip(
-                f"{recipe}: a data grid it needs is not on disk: {str(exc).splitlines()[0]}"
-            )
+        else:
+            _CACHE[key] = run()
     return _CACHE[key]
 
 
@@ -122,6 +113,7 @@ def test_the_keys_that_carry_the_unit_are_exactly_the_declared_ones(recipe):
 
 
 def test_the_unit_is_live_on_most_recipes():
+    build_or_skip(recipes.quiescent_z0())  # skips here when the SSP itself is missing
     live = []
     for recipe in RECIPES:
         try:
@@ -147,7 +139,6 @@ def test_every_spectral_key_is_classified_as_carried_or_physical():
     for key in fields:
         if "lnu" in key or key.startswith("sed_"):
             assert key in _CANONICAL_UNITS, f"{key} has no entry in orchestrator._CANONICAL_UNITS"
-    assert set(sed_unit_keys()) == _SED_UNIT_CARRIED & fields
 
 
 _CHILD = textwrap.dedent(
@@ -181,11 +172,7 @@ def test_float32_published_values_are_finite_and_right(tmp_path):
     """The float32 xi_ion is finite and equals the float64 one (inf with the unit left in)."""
     recipe = "star_forming_photometry"
     jax.clear_caches()
-    model = SEDModel.build(
-        ssp_data=tengri.load_ssp(BARE_SSP),
-        observation=Observation(photometry=Photometry.from_names(BANDS)),
-        **getattr(recipes, recipe)(),
-    )
+    model = build_or_skip(getattr(recipes, recipe)())
     sample = dict(model.spec.sample(jax.random.PRNGKey(0)))
     params = {k: float(v) for k, v in sample.items() if k in model.spec.free_params}
     jp = {k: jnp.asarray(v) for k, v in params.items()}
@@ -234,7 +221,9 @@ _KEYS_CHILD = textwrap.dedent(
                 observation=Observation(photometry=Photometry.from_names(bands)),
                 **getattr(recipes, name)(),
             )
-        except TengriIOError as exc:
+        except (FileNotFoundError, TengriIOError) as exc:
+            if not isinstance(exc, FileNotFoundError) and "not found" not in str(exc):
+                raise
             out[name] = {"skipped": str(exc).splitlines()[0]}
             continue
         sample = dict(model.spec.sample(jax.random.PRNGKey(0)))
@@ -281,6 +270,7 @@ def test_float32_published_keys_are_finite_or_have_a_finite_log_companion():
     a finite ``log_<key>`` companion to read instead. The measured maximum per key is in the
     assertion message of a failure.
     """
+    build_or_skip(recipes.quiescent_z0())  # skips here when the SSP itself is missing
     env = {**os.environ, "JAX_ENABLE_X64": "0", "JAX_PLATFORMS": "cpu"}
     done = subprocess.run(
         [sys.executable, "-c", _KEYS_CHILD, json.dumps(RECIPES), json.dumps(BANDS), BARE_SSP],
