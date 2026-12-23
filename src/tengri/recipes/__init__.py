@@ -43,7 +43,6 @@ __all__ = [
     "mock_recovery_minimal",
     "photoz",
     "quiescent_z0",
-    "recipe",
     "star_forming_photometry",
     "stochastic_sfh_jwst",
     "unified_agn",

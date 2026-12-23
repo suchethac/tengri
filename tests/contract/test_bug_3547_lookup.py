@@ -26,10 +26,6 @@ def fetched(monkeypatch):
     return ids
 
 
-def test_recipe_is_public():
-    assert "recipe" in recipes.__all__
-
-
 def test_registering_a_recipe_name_twice_is_refused(monkeypatch):
     first = recipes.RECIPES["photoz"]
     monkeypatch.setattr(recipes, "RECIPES", dict(recipes.RECIPES))
