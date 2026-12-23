@@ -1108,7 +1108,7 @@ class Observation:
         obs = Observation(
             photometry=Photometry.from_names(["jwst_f200w", "jwst_f356w"]),
             spectroscopy=Spectroscopy(wave_obs=wave_obs, instrument="jwst_nirspec_prism"),
-            noise=NoiseModel(calibration_floor=Uniform(0.01, 0.15)),
+            noise=NoiseModel(noise_frac_cal=Uniform(0.01, 0.15)),
         )
 
     """
