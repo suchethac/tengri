@@ -2413,8 +2413,9 @@ def _default_nonparametric_bin_edges_from_z(resolved: dict) -> None:
     """Scale the default nonparametric age-bin ladder to the source redshift.
 
     ``continuity``, ``dirichlet``, ``bursty_continuity`` and
-    ``prospector_beta`` share a bin ladder (``DEFAULT_BIN_EDGES_GYR``) fixed
-    at 0-13.7 Gyr when no explicit ``bin_edges_gyr`` is given, regardless of
+    ``prospector_beta`` share a bin ladder (``DEFAULT_BIN_EDGES_GYR``: edges
+    0, 0.03, 0.1, 0.3, 1, 3, 6 and 13.7 Gyr, i.e. 0 to 13.7 Gyr) fixed
+    when no explicit ``bin_edges_gyr`` is given, regardless of
     redshift: at z=6 (age 0.93 Gyr) 3 of 7 default bins lie entirely beyond
     the age of the universe, taking no likelihood while
     ``_mass_conserving_total`` (#2521) still redistributes their nominal
@@ -2524,7 +2525,9 @@ def _check_met_bins_fit_cosmic_age(resolved: dict, kwargs: dict) -> None:
     """Refuse metallicity bins with edges older than the cosmic age at redshift.
 
     The ``met={'type': 'bins'}`` mode assigns metallicity in fixed lookback-time
-    bins. The hard-coded z=0 ladder has edges spanning 1 Myr to 13.8 Gyr. At
+    bins. The default ladder, ``_DEFAULT_MET_BIN_EDGES_LOG_YR``, has edges
+    log10(age/yr) = 6.0, 7.5, 8.5, 9.0, 9.5, 9.9 and 10.14, spanning 1 Myr to
+    13.8 Gyr. At
     high redshifts where ``age_at_z(z) < max_edge``, bins beyond cosmic time
     become unreachable (they lie before the Big Bang), making those bins'
     parameters identically inert with zero gradient. This check refuses the
