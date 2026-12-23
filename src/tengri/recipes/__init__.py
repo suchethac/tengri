@@ -43,6 +43,7 @@ __all__ = [
     "mock_recovery_minimal",
     "photoz",
     "quiescent_z0",
+    "recipe",
     "star_forming_photometry",
     "stochastic_sfh_jwst",
     "unified_agn",
@@ -56,6 +57,8 @@ def _register(name: str) -> Callable[[Callable[[], dict]], Callable[[], dict]]:
     """Register a recipe builder under ``name``; the function itself is returned unchanged."""
 
     def decorator(func: Callable[[], dict]) -> Callable[[], dict]:
+        if name in RECIPES:
+            raise ValueError(f"recipe {name!r} is already registered")
         RECIPES[name] = func
         return func
 
