@@ -88,8 +88,8 @@ def _model(scatter_dist):
 
 def _sed(model, scatter):
     p = dict(model.spec.sample(jax.random.PRNGKey(0)))
-    out = model.predict_rest_sed({**p, "met_logzsol_scatter": jnp.asarray(scatter)})
-    return np.asarray(out.sed)
+    out = model.predict({**p, "met_logzsol_scatter": jnp.asarray(scatter)})
+    return np.asarray(out.rest_sed())
 
 
 def test_scatter_is_a_free_parameter():
@@ -151,7 +151,7 @@ def test_declared_fixed_0p1_is_byte_identical_to_historical():
     """
     m_declared = _fixed_met_model(0.1)
     p = dict(m_declared.spec.sample(jax.random.PRNGKey(0)))
-    declared_sed = np.asarray(m_declared.predict_rest_sed(p).sed)
+    declared_sed = np.asarray(m_declared.predict(p).rest_sed())
     at_0p1 = _sed(_model(Uniform(0.0, 0.6)), 0.1)
     band = declared_sed > declared_sed.max() * 1e-6
     assert np.allclose(declared_sed[band], at_0p1[band], rtol=1e-6)
@@ -173,7 +173,7 @@ def test_undeclared_default_is_node_exact():
     expected[2] = 1.0  # the solar node sits at index 2
     np.testing.assert_allclose(w, expected, rtol=0.0, atol=1e-12)
     p = dict(m_default.spec.sample(jax.random.PRNGKey(0)))
-    assert np.all(np.isfinite(np.asarray(m_default.predict_rest_sed(p).sed)))
+    assert np.all(np.isfinite(np.asarray(m_default.predict(p).rest_sed())))
 
 
 def test_sed_is_differentiable_wrt_scatter():
@@ -182,7 +182,7 @@ def test_sed_is_differentiable_wrt_scatter():
     p = dict(m.spec.sample(jax.random.PRNGKey(0)))
 
     def total(s):
-        return jnp.sum(m.predict_rest_sed({**p, "met_logzsol_scatter": s}).sed)
+        return jnp.sum(m._predict_rest_sed({**p, "met_logzsol_scatter": s}).sed)
 
     g = float(jax.grad(total)(jnp.asarray(0.2)))
     assert np.isfinite(g) and g != 0.0

@@ -327,7 +327,7 @@ def _line_outputs(dtype: str):
         halpha = jnp.asarray([6564.61])
         return {
             "predict_spectrum": model.predict_spectrum(params).dtype,
-            "predict_magnitudes": model.predict_magnitudes(params).dtype,
+            "magnitudes": model.predict(params).magnitudes().dtype,
             "predict_line_fluxes": model.predict_line_fluxes(
                 params, target_wavelengths=halpha
             ).dtype,
@@ -343,7 +343,7 @@ def _line_outputs(dtype: str):
 @pytest.mark.parametrize("dtype", ["float32", "float64"])
 def test_forward_dtype_sets_every_output_path(dtype):
     out = _line_outputs(dtype)
-    for name in ("predict_spectrum", "predict_magnitudes", "predict_line_fluxes"):
+    for name in ("predict_spectrum", "magnitudes", "predict_line_fluxes"):
         assert out[name] == jnp.dtype(dtype), name
     assert out["fitter_observables"] == {dtype}
 

@@ -4,13 +4,13 @@
 PR #315 added :func:`tengri.parameters.translate.check_unknown_params` to
 :meth:`SEDModel.predict_observables_jit`. The dict-merge code path (any
 caller that does ``{**baseline, 'maybe-typo': v}`` and passes the result to
-:meth:`SEDModel.predict_rest_sed` or any other ``predict_state``-routed
+:meth:`SEDModel.predict` or any other ``predict_state``-routed
 method) was still silently dropping unknown keys, producing
 plausible-looking but wrong physics — the worst class of bug because it
 bypasses unit tests.
 
 This fix validates at :meth:`SEDModel.predict_state` so the entire
-orchestrator-path predict family (``predict_rest_sed``,
+orchestrator-path predict family (``predict``,
 ``predict_emission_lines``, ``predict_photometry``, …) gets the same
 :class:`UnknownParameterError`.
 """
@@ -40,7 +40,7 @@ def ssp():
 
 @pytest.fixture(scope="module")
 def small_model(ssp):
-    """Minimal SEDModel suitable for fast predict_rest_sed exercises."""
+    """Minimal SEDModel suitable for fast predict exercises."""
     import warnings
 
     with warnings.catch_warnings():
@@ -62,21 +62,21 @@ def baseline_params(small_model):
     return dict(small_model.spec.sample(jax.random.PRNGKey(0)))
 
 
-class TestBug314UnknownKeyOnPredictRestSed:
-    """The original #314 repro: predict_rest_sed must reject typos."""
+class TestBug314UnknownKeyOnPredict:
+    """The original #314 repro: predict must reject typos."""
 
     def test_typo_dust_key_raises(self, small_model, baseline_params):
         """``dust_two_component_tau_diff`` is a plausible-looking typo
         (real key is ``dust_tau_diff``) and used to silently drop."""
         params = {**baseline_params, "dust_two_component_tau_diff": 1.5}
         with pytest.raises(UnknownParameterError, match="dust_two_component_tau_diff"):
-            small_model.predict_rest_sed(params)
+            small_model.predict(params).rest_sed()
 
     def test_did_you_mean_hint_in_message(self, small_model, baseline_params):
         """The error message points to the closest valid name."""
         params = {**baseline_params, "dust_two_component_tau_diff": 1.5}
         try:
-            small_model.predict_rest_sed(params)
+            small_model.predict(params).rest_sed()
         except UnknownParameterError as exc:
             assert "did you mean" in str(exc) or "no close match" in str(exc)
         else:
@@ -84,15 +84,15 @@ class TestBug314UnknownKeyOnPredictRestSed:
 
     def test_clean_call_still_works(self, small_model, baseline_params):
         """Don't false-positive on the legitimate call path."""
-        out = small_model.predict_rest_sed(baseline_params)
-        assert out.sed.shape == out.wavelength.shape
+        pred = small_model.predict(baseline_params)
+        assert pred.rest_sed().shape == pred.wave_rest.shape
 
     def test_completely_made_up_key_raises(self, small_model, baseline_params):
         """A name with no close match still raises (with the
         ``no close match`` hint)."""
         params = {**baseline_params, "frob_nicate_quux": 1.5}
         with pytest.raises(UnknownParameterError, match="frob_nicate_quux"):
-            small_model.predict_rest_sed(params)
+            small_model.predict(params).rest_sed()
 
 
 class TestBug314CoversOtherPredictPaths:
@@ -120,8 +120,8 @@ class TestBug314DoesNotBreakLegitimateOverrides:
         # Swap to a different value — sweep should produce different SEDs.
         p_low = {**baseline_params, "dust_tau_diff": 0.0}
         p_high = {**baseline_params, "dust_tau_diff": 3.0}
-        sed_low = small_model.predict_rest_sed(p_low).sed
-        sed_high = small_model.predict_rest_sed(p_high).sed
+        sed_low = small_model.predict(p_low).rest_sed()
+        sed_high = small_model.predict(p_high).rest_sed()
         # Heavy dust at 3.0 must depress at least some wavelengths
         # relative to no dust.
         assert float(sed_high.sum()) < float(sed_low.sum()), (

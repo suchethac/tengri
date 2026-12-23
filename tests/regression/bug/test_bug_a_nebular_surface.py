@@ -205,9 +205,9 @@ def test_stellar_lyc_attenuated_by_fesc(ssp_bare):
             redshift=Fixed(0.05),
         )
         p = dict(m.spec.sample(jax.random.PRNGKey(0)))
-        out = m.predict_rest_sed(p)
-        w = np.asarray(out.wavelength)
-        L = np.asarray(out.sed)
+        out = m.predict(p)
+        w = np.asarray(out.wave_rest)
+        L = np.asarray(out.rest_sed())
         # Stellar-only band (just below 912 Å): nebular cont is small there
         # vs the stellar LyC. After fix, fesc=0 should knock out the stellar
         # continuum here, fesc=1 leaves it alone.
