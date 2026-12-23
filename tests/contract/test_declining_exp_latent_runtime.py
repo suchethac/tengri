@@ -300,3 +300,25 @@ def test_every_physical_publish_site_uses_the_shared_helper():
     assert helper in fitter, "Fitter._to_physical does not use the shared helper"
     batched = (root / "inference" / "batched_spectro.py").read_text()
     assert helper in batched, "batched _to_physical does not use the shared helper"
+
+
+def test_off_model_refuses_latent_keys_at_predict_time():
+    """An OFF model given a latent-fit dict must refuse, not use the default tau and age."""
+    from tengri.config.exceptions import TengriError
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        off = parse_groups(sfh={"type": "declining_exp"}, redshift=_Z)
+    assert _U_W not in off.free_params and _U_W not in off._distributions
+    from tengri.parameters.translate import get_internal_params
+
+    param_map = {
+        "sfh_declining_exp_tau_gyr": ("tau", 1e9, 0.0),
+        "sfh_declining_exp_age_frac": ("sfh_declining_exp_age_frac", 1.0, 0.0),
+        _U_W: (_U_W, 1.0, 0.0),
+        _U_AGE: (_U_AGE, 1.0, 0.0),
+    }
+    with pytest.raises(TengriError, match="latent"):
+        get_internal_params(
+            {_U_W: 0.3, _U_AGE: 0.8}, param_map, off, False, strict_unknown_params=True
+        )

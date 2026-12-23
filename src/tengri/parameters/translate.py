@@ -503,6 +503,29 @@ def _spec_fixed_value(spec, name):
     return value if isinstance(value, (int, float)) else None
 
 
+def _refuse_latents_outside_latent_mode(params, spec):
+    """Raise when a declining_exp latent is passed to a spec that has no latent (#3871).
+
+    The latents are registry names, so the parameter map accepts them; without this check
+    the translation would drop them silently and the model would use its default tau and
+    age, which is the wrong physics for a latent-fit posterior.
+    """
+    from tengri.config.exceptions import UnknownParameterError
+
+    for name in _declining_exp_latent_names():
+        if name not in params:
+            continue
+        try:
+            spec.get_distribution(name)
+        except KeyError:
+            raise UnknownParameterError(
+                f"Parameter '{name}' is a declining_exp latent, valid only in latent mode "
+                "(tau_gyr and age_frac both free with the library default prior). This model "
+                "is not in latent mode; pass 'sfh_declining_exp_tau_gyr' and "
+                "'sfh_declining_exp_age_frac' instead."
+            ) from None
+
+
 def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_params: bool = True):
     """Translate a public parameter dict to internal names with unit conversion.
 
@@ -546,6 +569,7 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
         that isn't active in this spec).
     """
     params = alias_gyr_timings(params, param_map, spec)
+    _refuse_latents_outside_latent_mode(params, spec)
     internal = {}
     # Per-spec SFH params (sfh_X_*) are *also* preserved under their public name so
     # the composer in resolve_sfh can dispatch per-component without collisions
