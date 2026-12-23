@@ -618,3 +618,62 @@ def test_interior_gradient_is_continuous_through_a_sign_change(dtype):
             f"{dtype} {t_sign}: derivative jump {diff} >= 1e-2 "
             f"(shared={g_shared:.6f}, masked={g_masked:.6f})"
         )
+
+
+@pytest.mark.limit
+@pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
+def test_smoothstep_clip_is_the_definition(dtype):
+    """The clip in ``_smoothstep`` saturates by design and hides no out-of-range value.
+
+    The argument is a ratio over a gate width, out of [0, 1] by construction: the
+    result is exactly 0 below 0 and exactly 1 above 1, and the value and the derivative
+    are continuous at both ends (a cubic smoothstep has zero slope there).
+    """
+    from tengri.utils.grid_interp import _smoothstep
+
+    with jax.enable_x64(dtype == jnp.float64):
+        u = jnp.asarray([-1e30, -3.0, -1e-3, 0.0, 1.0, 1.0 + 1e-3, 3.0, 1e30], dtype=dtype)
+        out = np.asarray(_smoothstep(u))
+        assert np.array_equal(out[:4], np.zeros(4)) and np.array_equal(out[4:], np.ones(4))
+        eps = 1e-3 if dtype == jnp.float32 else 1e-6
+        d = jax.vmap(jax.grad(_smoothstep))(
+            jnp.asarray([-eps, eps, 1.0 - eps, 1.0 + eps], dtype=dtype)
+        )
+        assert np.all(np.abs(np.asarray(d)[[0, 3]]) == 0.0)  # zero slope outside the gate
+        assert np.all(np.abs(np.asarray(d)[[1, 2]]) <= 6.1 * eps)  # and ~6 eps just inside it
+
+
+@pytest.mark.limit
+@pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
+def test_the_ratio_clip_in_the_edge_slope_changes_no_result(dtype):
+    """Beyond |r| = 1e6 the edge slope is already saturated, so the clip hides nothing.
+
+    r = d / m0 is clipped to +-1e6 only to keep an overflow to inf out of the
+    arithmetic. For r above 3.05 the cap gate is exactly 3 and for r below 0 the
+    extremum gate is exactly 0; the angle gate acts on the unclipped normalized d and
+    m0. The slope is compared with the same gates evaluated in numpy WITHOUT any clip,
+    across contrasts from just past the cap to far beyond the clip bound, so the bound
+    cannot be what sets the result.
+    """
+    from tengri.utils.grid_interp import _PCHIP_GATE_WIDTH_ANGLE as angle
+
+    def smooth(u):
+        c = min(max(u, 0.0), 1.0)
+        return c * c * (3.0 - 2.0 * c)
+
+    contrasts = [3.5, 1e3, 1e6, 1e9, 1e20] if dtype == jnp.float32 else [3.5, 1e6, 1e9, 1e100]
+    with jax.enable_x64(dtype == jnp.float64):
+        h0, h1 = jnp.asarray(1.0, dtype), jnp.asarray(1.0, dtype)
+        m0 = 1.0
+        for sign in (+1.0, -1.0):
+            for c in contrasts:
+                d = sign * c  # h0 = h1: d = (3 m0 - m1) / 2
+                m1 = 3.0 * m0 - 2.0 * d
+                got = float(
+                    _pchip_edge_slope(h0, h1, jnp.asarray(m0, dtype), jnp.asarray(m1, dtype))
+                )
+                cosine = d * m0 / (d * d + m0 * m0)
+                want = 3.0 * smooth(cosine / angle) * m0 if sign > 0 else 0.0
+                np.testing.assert_allclose(
+                    got, want, rtol=1e-4, atol=1e-30, err_msg=f"{dtype} r={sign * c}"
+                )

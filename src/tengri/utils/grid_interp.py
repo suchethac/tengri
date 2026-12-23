@@ -1615,6 +1615,8 @@ def _inverse_scale(*arrays: jnp.ndarray) -> jnp.ndarray:
 
 def _smoothstep(u: jnp.ndarray) -> jnp.ndarray:
     """Cubic smoothstep on ``[0, 1]``; zero derivative at both ends."""
+    # The clip is the definition of a smoothstep (0 below the gate, 1 above it), not a
+    # guard: ``u`` is a ratio over a gate width and is out of [0, 1] by design.
     c = jnp.clip(u, 0.0, 1.0)
     return c * c * (3.0 - 2.0 * c)
 
@@ -1710,7 +1712,10 @@ def _pchip_edge_slope(
     dn = d * inv
     mn = m0 * inv
     live = mn != 0.0  # a zero boundary secant is the only dead case
-    r = jnp.clip(dn / jnp.where(live, mn, 1.0), -1e6, 1e6)  # d in units of m0
+    # d in units of m0. Beyond +-1e6 every gate below is saturated (r <= 0 gives 0, r >= 3.05
+    # gives the 3x cap), so the clip changes no result; it only keeps an overflow to inf out
+    # of the arithmetic.
+    r = jnp.clip(dn / jnp.where(live, mn, 1.0), -1e6, 1e6)
     g_lo = r * _smoothstep(r / _PCHIP_GATE_WIDTH_EDGE)
     g_hi = 3.0 - (3.0 - g_lo) * _smoothstep((3.0 - g_lo) / _PCHIP_GATE_WIDTH_EDGE)
     den = dn * dn + mn * mn
