@@ -9,6 +9,7 @@ never chose; only the MCMC methods checked, and only the names in a dict.
 from __future__ import annotations
 
 import warnings
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import numpy as np
@@ -21,6 +22,7 @@ from tengri import (
     FREE,
     Fixed,
     ForwardModel,
+    LogUniform,
     Observation,
     Photometry,
     SEDModel,
@@ -30,6 +32,7 @@ from tengri import (
 from tengri.config.exceptions import ParameterError
 from tengri.inference import Fitter
 from tengri.inference._backend_registry import all_backends
+from tengri.inference._sample_utils import _check_start_values
 from tengri.inference.context import InferenceContext
 
 pytestmark = pytest.mark.regression_bug
@@ -111,6 +114,25 @@ def test_result_and_prior_edges_are_accepted(fitter):
         warnings.filterwarnings("error", message=".*init_from.*")
         for start in (result, dict(result.params), edges):
             fitter.run("map", key=KEY, init_from=start, n_steps=5, verbose=False)
+
+
+@pytest.mark.parametrize(
+    ("prior", "start", "accepted"),
+    [
+        # What Uniform(0, 2) itself returns at its lower edge in float32.
+        (Uniform(0.0, 2.0), -1.1920929e-07, True),
+        (Uniform(0.0, 2.0), 2.0 + 2e-7, True),
+        (Uniform(0.0, 2.0), -1e-3, False),
+        (Uniform(0.0, 2.0), 2.001, False),
+        (LogUniform(1e-6, 10.0), 1e-6 - 1e-12, True),
+        (LogUniform(1e-6, 10.0), 0.0, False),
+        (LogUniform(1e-6, 10.0), -1e-5, False),
+    ],
+)
+def test_edge_slack_covers_float32_rounding_only(prior, start, accepted):
+    spec = SimpleNamespace(get_distribution=lambda name: prior)
+    with nullcontext() if accepted else pytest.raises(ParameterError, match="prior allows"):
+        _check_start_values(spec, {"x": start}, ["x"])
 
 
 def test_stochastic_result_is_accepted(ssp_data_fsps):

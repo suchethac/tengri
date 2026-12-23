@@ -191,8 +191,9 @@ class _ParamsShim:
         self.params = params
 
 
-#: Relative slack on a prior edge: a fit that ended on a bound comes back up to a
-#: few float32 ulps outside it.
+#: Slack on a prior edge, relative to the larger finite edge: a fit that ended on a bound
+#: comes back a few float32 ulps of the prior's range outside it (``Uniform(0, 2)`` returns
+#: -1.2e-7 at its lower edge).
 _START_BOUND_RTOL = 1e-5
 
 
@@ -203,11 +204,10 @@ def _check_start_values(spec: Any, params: Mapping, names: Iterable[str]) -> Non
     for name in names:
         value = np.asarray(params[name], dtype=float)
         lo, hi = (float(edge) for edge in spec.get_distribution(name).bounds)
-        # An infinite edge gives infinite slack, and inf - inf is NaN.
-        below = np.isfinite(lo) and np.any(value < lo - _START_BOUND_RTOL * abs(lo))
-        above = np.isfinite(hi) and np.any(
-            value > hi + _START_BOUND_RTOL * max(abs(hi), abs(lo) if np.isfinite(lo) else 0.0)
-        )
+        slack = _START_BOUND_RTOL * max(abs(edge) for edge in (lo, hi, 0.0) if np.isfinite(edge))
+        # A positive prior may be logarithmic, where a start at or below zero is NaN.
+        below = np.any(value < lo - slack) or (lo > 0 and np.any(value <= 0))
+        above = np.any(value > hi + slack)
         if below or above or not np.all(np.isfinite(value)):
             raise ParameterError(
                 f"init_from starts {name!r} at {params[name]}, but the prior allows finite "
