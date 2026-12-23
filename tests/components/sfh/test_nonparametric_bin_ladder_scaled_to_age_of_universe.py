@@ -17,12 +17,12 @@ level, not on the low-level ``continuity`` / ``dirichlet`` functions or on
 to those functions or to ``sfh_bin_edges_yr(fn, {})`` defaults to): building
 through the grammar is what tests here.
 
-``bursty_continuity`` and ``prospector_beta`` are registered but not yet
-validated against the DSPS forward path (``UNVALIDATED_SFH_TYPES``), so
-``SEDModel.build`` refuses them; they are exercised directly against
-:func:`~tengri.parameters.groups._default_nonparametric_bin_edges_from_z`
-instead, which is the one place the mechanism lives and does not care
-whether the family is forward-buildable yet.
+``prospector_beta`` is registered but not yet validated against the DSPS
+forward path (``UNVALIDATED_SFH_TYPES``), so ``SEDModel.build`` refuses it.
+It is exercised directly against
+:func:`~tengri.parameters.groups._default_nonparametric_bin_edges_from_z`,
+the one place the mechanism lives, which does not care whether a family is
+forward-buildable.
 """
 
 from __future__ import annotations
