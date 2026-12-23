@@ -224,7 +224,7 @@ This is the single easiest thing to get wrong, and the docstring got it wrong fo
 
 Integrating `obs_sed()` as if it were a flux is wrong by ~57 orders of magnitude. If you want a flux, use `photometry()` or `spectrum()`.
 
-**The wavelength argument is in the accessor's own frame.** `rest_sed(wave)` takes rest-frame Angstrom; `obs_sed(wave_obs)` takes **observed**-frame Angstrom. (The deprecated `model.predict_obs_sed(params, wave=...)` took a *rest*-frame grid and redshifted it — an observed-frame result with a rest-frame argument. That asymmetry was a footgun and is deliberately **not** reproduced.)
+**The wavelength argument is in the accessor's own frame.** `rest_sed(wave)` takes rest-frame Angstrom; `obs_sed(wave_obs)` takes **observed**-frame Angstrom. (The removed `SEDModel` observed-SED method took a *rest*-frame grid and redshifted it — an observed-frame result with a rest-frame argument. That asymmetry was a footgun and is deliberately **not** reproduced.)
 
 **The SED arrays do not carry their axis.** The axis is a separate property:
 
@@ -235,7 +235,7 @@ Integrating `obs_sed()` as if it were a flux is wrong by ~57 orders of magnitude
 
 Never reconstruct the observed axis by hand as `wave * (1 + params["redshift"])` — see §4b.6.
 
-**Resampling is `jnp.interp` onto the requested grid**, bit-exact with the wavelength argument of the deprecated `predict_rest_sed`. Migrating a call site changes no number.
+**Resampling is `jnp.interp` onto the requested grid**, bit-exact with the wavelength argument of the removed `SEDModel` rest-SED method. Migrating a call site changes no number.
 
 ### 4b.3a Misuse must fail loudly, never silently
 

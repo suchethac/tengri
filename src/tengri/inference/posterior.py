@@ -3298,7 +3298,7 @@ class Posterior:
                     sed = np.array(model._predict_rest_sed(p).sed)
                     seds.append(sed)
                 except (AttributeError, TypeError, ValueError):
-                    # AttributeError: predict_rest_sed doesn't exist or .sed attribute missing
+                    # AttributeError: _predict_rest_sed doesn't exist or .sed attribute missing
                     # TypeError: wrong arguments or np.array() conversion failed
                     # ValueError: invalid parameter dict
                     pass

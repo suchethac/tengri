@@ -49,6 +49,22 @@ def test_model_method_precompute_spectroscopy_is_flagged(tmp_path):
     assert "approx=SpectrumPrecomp()" in found[0]
 
 
+@pytest.mark.parametrize(
+    "method",
+    ["predict_rest_sed", "predict_obs_sed", "predict_magnitudes", "predict_luminosity"],
+)
+def test_removed_sed_model_method_is_flagged(tmp_path, method):
+    found = _reasons(tmp_path, "s.py", f"model.{method}(params)\n")
+    assert len(found) == 1
+    assert f"SEDModel.{method}" in found[0]
+    assert "#3547" in found[0]
+
+
+def test_private_sed_model_method_is_not_flagged(tmp_path):
+    src = "model._predict_rest_sed(params)\nmodel._predict_obs_sed(params)\n"
+    assert _reasons(tmp_path, "s.py", src) == []
+
+
 def test_module_level_precompute_spectroscopy_is_not_flagged(tmp_path):
     src = (
         "from tengri.components.stellar.sps import precompute\n"

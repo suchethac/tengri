@@ -49,7 +49,7 @@ gradients flow; no regressions):
   pre-existing `predict_spectral_indices` bug (it passed a custom 2000-pt
   grid to `predict_spectrum`, which ignores it → shape mismatch). Indices
   are rest-frame quantities, so they now measure on the **attenuated
-  rest-frame SED** (`predict_rest_sed`) — correct on both exact and
+  rest-frame SED** (`pred.rest_sed()`) — correct on both exact and
   precomp paths (dust sets `sed_intrinsic` to the attenuated SED in all
   cases). D4000 / Dn4000 / Balmer break / Lick EW (12+ standard) work as
   data; **multiple indices** compose into the cohort together. Added a new

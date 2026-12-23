@@ -2829,7 +2829,7 @@ class Prediction:
         sed = state.sed_intrinsic
         if wave is None:
             return sed
-        # Same interpolation the deprecated predict_rest_sed(wave=...) used, so
+        # Same interpolation the removed SEDModel rest-SED method used, so
         # migrating a call site changes no number.
         return jnp.interp(jnp.asarray(wave), state.wave, sed)
 
@@ -2912,8 +2912,8 @@ class Prediction:
         costs one forward pass total, not one per call.
 
         ``wave_obs`` is OBSERVED-frame, matching this SED's own axis
-        (:attr:`wave_obs`) and :meth:`spectrum`. The deprecated
-        ``model.predict_obs_sed(params, wave=...)`` took a *rest*-frame grid
+        (:attr:`wave_obs`) and :meth:`spectrum`. The removed ``SEDModel``
+        observed-SED method took a *rest*-frame grid
         and redshifted it, an observed-frame result with a rest-frame
         argument. That asymmetry was a footgun; it is not reproduced here.
         """

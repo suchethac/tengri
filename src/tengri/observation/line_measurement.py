@@ -165,7 +165,7 @@ def measure_line_flux_jax(wave, sed_lnu, line_def, log10_four_pi_dl2):
         Rest-frame wavelength grid [Å].
     sed_lnu : ndarray, shape (n_wave,)
         Rest-frame spectral luminosity :math:`L_\nu` [erg/s/Hz] (dust-attenuated
-        total SED, e.g. ``predict_rest_sed(...).sed``).
+        total SED, e.g. ``model.predict(params).rest_sed()``).
     line_def : LineDef
         The line + continuum window definition.
     log10_four_pi_dl2 : ndarray, shape ()

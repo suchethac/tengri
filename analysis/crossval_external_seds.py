@@ -149,9 +149,9 @@ def _tengri_const(
     )
     model = SEDModel(spec, ssp_data)
     params = spec.sample(jax.random.PRNGKey(0))
-    result = model.predict_rest_sed(params)
-    wave = np.asarray(result.wavelength)
-    sed = np.asarray(result.sed)
+    pred = model.predict(params)
+    wave = np.asarray(pred.wave_rest)
+    sed = np.asarray(pred.rest_sed())
     m_formed = (end_gyr - start_gyr) * 1.0e9  # SFR=1 Msun/yr
     return wave, sed / m_formed
 
@@ -187,9 +187,9 @@ def _tengri_dexp(
     )
     model = SEDModel(spec, ssp_data)
     params = spec.sample(jax.random.PRNGKey(0))
-    result = model.predict_rest_sed(params)
-    wave = np.asarray(result.wavelength)
-    sed = np.asarray(result.sed)
+    pred = model.predict(params)
+    wave = np.asarray(pred.wave_rest)
+    sed = np.asarray(pred.rest_sed())
     # dexp is normalized to exactly 10**log_total_mass
     m_formed = 10.0**log_total_mass
     return wave, sed / m_formed
@@ -226,9 +226,9 @@ def _tengri_dpl(
     )
     model = SEDModel(spec, ssp_data)
     params = spec.sample(jax.random.PRNGKey(0))
-    result = model.predict_rest_sed(params)
-    wave = np.asarray(result.wavelength)
-    sed = np.asarray(result.sed)
+    pred = model.predict(params)
+    wave = np.asarray(pred.wave_rest)
+    sed = np.asarray(pred.rest_sed())
     # Numerical M_formed: integrate DPL from 0.001*tau to 100*tau Gyr
     t_yr = np.linspace(0.001 * tau_gyr, 100.0 * tau_gyr, 10000) * 1e9
     tau_yr = tau_gyr * 1e9
