@@ -137,7 +137,7 @@ def test_shock_sed_and_catalog_take_the_configured_screen():
         transmission = (
             1.0
             if screen == "none"
-            else float(comp_s._shock_transmission(params, line_wave, fractions)[0])
+            else float(comp_s._shock_transmission(params, line_wave, d["ssp_ages_yr"])[0])
         )
         total = 10.0 ** float(d["log_line_lums_attenuated"][i])
         neb = 10.0 ** float(d["log_line_lums_nebular"][i])
@@ -157,9 +157,7 @@ def test_shock_absorption_contributes_to_energy_budget():
 
     comp = next(c for c in model._build_component_chain() if isinstance(c, AgeBinnedDustComponent))
     params = model.spec.get_fixed_values()
-    younger = diffuse.derived["age_boundary_younger_fraction"]
-    fractions = comp._interval_fractions(younger, diffuse.derived["lnu_age"].shape[0])
-    transmission = comp._shock_transmission(params, diffuse.wave, fractions)
+    transmission = comp._shock_transmission(params, diffuse.wave, diffuse.derived["ssp_ages_yr"])
     wave = np.asarray(diffuse.wave)
     nu = C_AA / wave
     expected = -np.trapezoid(
@@ -222,3 +220,104 @@ def test_float32_photometry_matches_float64():
     assert np.all(np.isfinite(p32))
     assert np.all(p32 > 0)
     np.testing.assert_allclose(p32, p64, rtol=5e-3)
+
+
+# One Calzetti screen whose window covers every SSP age (oldest node: log age ~10.1).
+_COVERING_WINDOWS = [(None, None), (0.0, 11.0), (0.0, 10.5)]
+
+
+def _model_window(windows, screen, sfh=None):
+    """A bright absolute-luminosity shock behind Calzetti screens on ``windows``."""
+    from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, load_ssp
+
+    return SEDModel.build(
+        ssp_data=load_ssp("fsps_prsc_miles_chabrier"),
+        observation=Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"])),
+        sfh=sfh
+        or {
+            "type": "delayed",
+            "all_params": Fixed(DEFAULT),
+            "tau_gyr": 1.0,
+            "log_total_mass": 10.0,
+        },
+        dust_attenuation={
+            "type": "age_binned",
+            "shock_screen": screen,
+            "screens": [{"law": "calzetti", "window_log_yr": w} for w in windows],
+            "all_params": Fixed(DEFAULT),
+        },
+        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        shock={"norm": "lhalpha", "log_lhalpha": Fixed(43.0), "all_params": Fixed(DEFAULT)},
+        redshift=Fixed(0.1),
+    )
+
+
+def _shock_transmissions(windows, screen, sfh=None):
+    """Continuum and line shock transmission, read off the predicted state.
+
+    The unscreened run of the same model removes everything but the shock:
+    ``T = 1 + (screened - unscreened) / shock``.
+    """
+    on = _model_window(windows, screen, sfh).predict_state({})
+    off = _model_window(windows, "none", sfh).predict_state({})
+    shock = np.asarray(on.derived["sed_shock"], dtype=np.float64)
+    bright = shock > 1e-3 * shock.max()
+    delta = np.asarray(on.sed_intrinsic, np.float64) - np.asarray(off.sed_intrinsic, np.float64)
+    continuum = 1.0 + delta[bright] / shock[bright]
+
+    line = np.asarray(on.derived["log_shock_line_lums"], np.float64)
+    strong = np.isfinite(line) & (line > line[np.isfinite(line)].max() - 2.0)
+    lum = [
+        10.0 ** (np.asarray(s.derived["log_line_lums_attenuated"], np.float64)[strong] - 40.0)
+        for s in (on, off)
+    ]
+    lines = 1.0 + (lum[0] - lum[1]) / 10.0 ** (line[strong] - 40.0)
+    assert bright.any() and strong.any()
+    return continuum, lines
+
+
+@pytest.mark.regression_bug
+@pytest.mark.parametrize("x64", [True, False], ids=["float64", "float32"])
+@pytest.mark.parametrize("screen", ["diffuse", "birth_cloud"])
+def test_window_covering_every_age_screens_the_shock_like_an_open_one(screen, x64):
+    """A finite upper edge beyond the oldest SSP age changes nothing (#4494).
+
+    At z = 0.1 the oldest SSP nodes are older than the galaxy and hold no stars.
+    """
+    import jax
+
+    rtol = 1e-9 if x64 else 1e-3
+    with jax.enable_x64(x64):
+        reference = _shock_transmissions([_COVERING_WINDOWS[0]], screen)
+        assert all(np.all(t < 0.95) for t in reference)
+        for window in _COVERING_WINDOWS[1:]:
+            for got, want in zip(_shock_transmissions([window], screen), reference):
+                np.testing.assert_allclose(got, want, rtol=rtol)
+
+
+@pytest.mark.regression_bug
+def test_birth_cloud_shock_screen_survives_quenching():
+    """The young window screens the shock when no young stars exist (#4494)."""
+    from tengri import DEFAULT, Fixed
+
+    quenched = {
+        "type": "trunc_exp",
+        "all_params": Fixed(DEFAULT),
+        "end_gyr": 1.0,
+        "age_gyr": 8.0,
+        "log_total_mass": 10.0,
+    }
+    windows = [(None, 7.0), (None, None)]
+    got = _shock_transmissions(windows, "birth_cloud", quenched)
+    want = _shock_transmissions(windows, "birth_cloud")
+    for g, w in zip(got, want):
+        np.testing.assert_allclose(g, w, rtol=1e-9)
+
+
+@pytest.mark.regression_bug
+def test_shock_is_unscreened_at_an_age_no_window_covers():
+    """A screen that ends at 1 Gyr is no diffuse screen, and still a birth-cloud one."""
+    for t in _shock_transmissions([(0.0, 9.0)], "diffuse"):
+        np.testing.assert_allclose(t, 1.0, rtol=1e-9)
+    for t in _shock_transmissions([(0.0, 9.0)], "birth_cloud"):
+        assert np.all(t < 0.95)

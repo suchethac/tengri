@@ -390,8 +390,10 @@ class AgeBinnedDustComponent(TemplateThreading):
 
     **Scope** (narrower than ``two_component``): ``shock_screen`` selects the
     age-binned transmission at the oldest SSP age (``'diffuse'``, default), the
-    youngest SSP age (``'birth_cloud'``), or unity (``'none'``); shock continuum,
-    lines, and absorbed power use that choice. AGN light remains unattenuated;
+    youngest SSP age (``'birth_cloud'``), or unity (``'none'``), whether or not
+    stars of that age exist; an age that no window covers has no screen
+    (transmission 1). Shock continuum, lines, and absorbed power use that choice.
+    AGN light remains unattenuated;
     ``nebular_screen`` takes only the default mixture or ``'own'``. No
     clumpy-geometry ``dust_f_obscuration`` floor; no Lyman-limit clip; no
     decoupled nebular law except through the dedicated ``nebular_screen='own'``
@@ -774,13 +776,8 @@ class AgeBinnedDustComponent(TemplateThreading):
         tau_int, tau_k = self._interval_tau(params, wave)
         t_int = interval_transmission(tau_int, 0.0)  # (n_interval, n_wave)
         sed_intrinsic_stellar = jnp.sum(lnu_age, axis=0)
-        transmission_age = mix_intervals(fractions, t_int)
-        if self.config.shock_screen == "none":
-            transmission_shock = jnp.ones_like(wave)
-        elif self.config.shock_screen == "birth_cloud":
-            transmission_shock = transmission_age[0]
-        else:
-            transmission_shock = transmission_age[-1]
+        ssp_ages_yr = state.derived["ssp_ages_yr"]
+        transmission_shock = self._shock_transmission(params, wave, ssp_ages_yr)
         _sed_shock = state.derived.get("sed_shock")
         sed_shock = jnp.zeros_like(wave) if _sed_shock is None else jnp.asarray(_sed_shock)
         sed_shock_attenuated = sed_shock * transmission_shock
@@ -858,7 +855,9 @@ class AgeBinnedDustComponent(TemplateThreading):
             if _log_shock is not None and _log_neb_only is not None:
                 _log_shock = jnp.asarray(_log_shock)
                 has_shock = jnp.isfinite(_log_shock)
-                shock_lines = self._shock_transmission(params, jnp.asarray(_line_waves), fractions)
+                shock_lines = self._shock_transmission(
+                    params, jnp.asarray(_line_waves), ssp_ages_yr
+                )
                 neb_part = jnp.asarray(_log_neb_only) + log10_magnitude(transmission_lines)
                 shock_part = jnp.where(has_shock, _log_shock, 0.0) + log10_magnitude(shock_lines)
                 ln10 = jnp.log(10.0)
@@ -949,13 +948,48 @@ class AgeBinnedDustComponent(TemplateThreading):
             derived=state.derived.with_(**derived_overrides),
         )
 
-    def _shock_transmission(self, params, wavelength, fractions):
-        """Transmission for shock emission at the configured age endpoint."""
+    def _shock_transmission(
+        self,
+        params: Mapping[str, jnp.ndarray],
+        wavelength: jnp.ndarray,
+        ssp_ages_yr: jnp.ndarray,
+    ) -> jnp.ndarray:
+        r"""Transmission of the shock continuum / lines at one end of the SSP age grid.
+
+        The windows are evaluated at the oldest (``'diffuse'``) or youngest
+        (``'birth_cloud'``) SSP age :math:`a`, :math:`T(\lambda) = \sum_j
+        F_j(a)\,T_j(\lambda)`, with :math:`F_j` from the survival function of the
+        window edges at :math:`a`. The published younger-than fractions are not
+        used: they are 0 at an age where no stars formed, which reads as "older
+        than every edge" whatever the age is. An age that no window covers has no
+        screen, so the transmission is 1.
+
+        Parameters
+        ----------
+        params : mapping
+            Receives the per-screen ``dust_tau_i`` and law parameters.
+        wavelength : ndarray, shape (n_wave,)
+            Rest-frame wavelengths [Å].
+        ssp_ages_yr : ndarray, shape (n_age,)
+            Ascending SSP ages [yr].
+
+        Returns
+        -------
+        ndarray, shape (n_wave,)
+            Transmission in ``[0, 1]``.
+        """
+        from tengri.components.stellar.age_boundary import survival_cell_mean
+
         if self.config.shock_screen == "none":
             return jnp.ones_like(jnp.asarray(wavelength))
-        tau_int, _ = self._interval_tau(params, wavelength)
-        rows = mix_intervals(fractions, interval_transmission(tau_int, 0.0))
-        return rows[0] if self.config.shock_screen == "birth_cloud" else rows[-1]
+        ages = jnp.asarray(ssp_ages_yr)
+        age = ages[:1] if self.config.shock_screen == "birth_cloud" else ages[-1:]
+        edges = self.config.age_boundaries_yr
+        width = self.config.age_boundary_width_dex
+        younger = (
+            jnp.stack([survival_cell_mean(age, age, b, width) for b in edges]) if edges else None
+        )
+        return self.compute_transmission(params, wavelength, younger)[0]
 
     def _nebular_transmission(
         self,
