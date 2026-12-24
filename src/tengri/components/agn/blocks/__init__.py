@@ -26,6 +26,7 @@ Public API
 from tengri.components.agn.blocks import (
     alternates,
     atten,
+    bernhard21_blocks,
     blr,
     composable_precompute,
     disc,

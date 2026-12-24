@@ -682,6 +682,12 @@ modules:
     - label: GRAHSP torus
       src:
       - list_agn_blocks:torus/grahsp
+    - label: Bernhard+21 AGN_A
+      src:
+      - list_agn_blocks:torus/bernhard21_a
+    - label: Bernhard+21 AGN_B
+      src:
+      - list_agn_blocks:torus/bernhard21_b
     - label: QSOgen hot dust
       src:
       - list_agn_blocks:torus/qsogen
