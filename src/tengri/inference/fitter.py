@@ -688,6 +688,12 @@ def _forget_memoized_approx_clone(model, cfg) -> None:
 # promotion and its compile. An exact model has no table: its key is None.
 _RUNTIME_REDSHIFT_PROMOTIONS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
+#: Models rebuilt at ``params_override`` values, per source model and values (#4373).
+_FIXED_VALUE_REBUILDS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+#: Rebuilt models kept per source model, oldest dropped first: each holds its own tables.
+_MAX_FIXED_VALUE_REBUILDS = 4
+
 #: Grid [dimensionless] the promoted table span is quantized outward to.
 _SPAN_STEP = 0.05
 #: Padding of a catalog's redshift span, as a fraction of the span, and its floor.
@@ -863,6 +869,77 @@ def _model_at_override_redshift(model, params_override):
     if not params_override or "redshift" not in params_override:
         return model
     return promote_to_runtime_redshift(model, [float(params_override["redshift"])])
+
+
+def _override_is_spec_static(spec, name, new, old) -> bool:
+    """Whether an override of ``name`` changes something the build decided from ``spec``."""
+    # The model was built with the disc at its own opening angle.
+    if name == "agn_oa_deg" and getattr(spec, "agn_disc_oa_at_default", False):
+        return True
+    static = _SPEC_STATIC_FORWARD_PARAMS.get(name, False)
+    return static is None or bool(static and static(new) != static(old))
+
+
+def _model_at_override_values(model, params_override, approx):
+    """``model`` rebuilt with the ``params_override`` values pinned in its spec (#4373).
+
+    A precomputed table is built from the spec's Fixed values, so an override that reached
+    only the fixed-values dict would pair a table at the old value with every other term at
+    the new one. Runs before ``approx`` resolution, so each table is built once, at the new
+    value. ``redshift`` has its own route (:func:`_model_at_override_redshift`).
+
+    Parameters
+    ----------
+    model : SEDModel or ForwardModel
+        The caller's model. Never mutated.
+    params_override : dict or None
+        The fit's per-fit overrides. Names the later validation refuses are left to it.
+    approx : object
+        The fit's ``approx`` argument.
+
+    Returns
+    -------
+    SEDModel or ForwardModel
+        ``model`` itself when no value changes or no table can be involved; otherwise the
+        rebuilt model, one object per (model, values), so a repeated fit reuses its compile.
+    """
+    if not params_override:
+        return model
+    fixed = model.spec.get_fixed_values()
+    values = {
+        name: float(value)
+        for name, value in params_override.items()
+        if name in fixed
+        and name != "redshift"
+        and not is_noise_parameter(name)
+        and not _override_is_spec_static(model.spec, name, value, fixed[name])
+        and value != fixed[name]
+    }
+    seds = [p.sed for p in model.populations] if hasattr(model, "populations") else [model]
+    has_tables = any(getattr(getattr(s, "sed", s), "approx_configs", ()) for s in seds)
+    # ``with_approx`` leaves a multi-population model as it is, so "auto" gives it no table;
+    # nor does it give one to a model or an SED that has no ``with_approx``.
+    gets_tables = (
+        approx is not None
+        and len(seds) == 1
+        and hasattr(model, "with_approx")
+        and hasattr(getattr(seds[0], "sed", seds[0]), "with_approx")
+    )
+    if not values or not (has_tables or gets_tables):
+        return model
+    if not hasattr(model, "with_fixed_values"):
+        raise NotImplementedError(
+            f"params_override cannot rebuild the precomputed tables of a {type(model).__name__} "
+            f"at {sorted(values)}; wrap it with ForwardModel.build(...) or build it at the "
+            "new values."
+        )
+    bucket = _FIXED_VALUE_REBUILDS.setdefault(model, {})
+    key = tuple(sorted(values.items()))
+    if key not in bucket:
+        while len(bucket) >= _MAX_FIXED_VALUE_REBUILDS:
+            del bucket[next(iter(bucket))]
+        bucket[key] = model.with_fixed_values(values)
+    return bucket[key]
 
 
 def _component_chains(model) -> tuple:
@@ -2552,6 +2629,13 @@ class Fitter:
             self._cal_prior_sigma,
         ) = marginal_calibration_options(model if self._has_spectroscopy else None)
 
+        # ── Per-fit override of Fixed values (#4373) ───────────────
+        # Before anything below builds a table from the spec. The caller's own
+        # Fixed values stay the reference of the override validation.
+        caller_spec = model.spec
+        caller_fixed = caller_spec.get_fixed_values() if params_override else {}
+        self.model = model = _model_at_override_values(model, params_override, approx)
+
         # ── Emission lines ─────────────────────────────────────────
         # Resolved before the approx policy below: the "auto" precompute
         # config appends FeaturePrecomp when emission lines are fit.
@@ -2640,24 +2724,20 @@ class Fitter:
                         f"A params= key that names a free parameter (being fit) would "
                         f"corrupt inference. Free parameters: {sorted(self._free_names)}"
                     )
+                if key in (getattr(self.spec, "mirrors", None) or {}):
+                    # Refuses a tied name.
+                    self.spec.with_fixed_value(key, float(self._params_override[key]))
                 if key not in self._fixed_values and key not in self._free_names:
                     all_params = sorted(set(self._free_names) | set(self._fixed_values.keys()))
                     raise ValueError(
                         f"Parameter {key!r} is not a valid parameter name. "
                         f"Valid parameters: {all_params}"
                     )
-                static = _SPEC_STATIC_FORWARD_PARAMS.get(key, False)
-                # The model was built with the disc at its own opening angle.
-                disc_angle = key == "agn_oa_deg" and getattr(
-                    self.spec, "agn_disc_oa_at_default", False
-                )
-                if (
-                    static is None
-                    or disc_angle
-                    or (
-                        static
-                        and static(self._params_override[key]) != static(self._fixed_values[key])
-                    )
+                if _override_is_spec_static(
+                    caller_spec,
+                    key,
+                    self._params_override[key],
+                    caller_fixed.get(key, self._fixed_values[key]),
                 ):
                     raise ValueError(
                         f"params_override cannot change {key!r}: the forward model reads this "

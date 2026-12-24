@@ -1,0 +1,2 @@
+Fixed
+- `Fitter(params_override={...})` and `fit(params={...})` now rebuild the precomputed band tables at the overridden value. Before, on the default `approx="auto"`, a table built at the old value was combined with the new value everywhere else and the fit was wrong without a warning (#4373). `approx=None` fits were right. Overriding a parameter that is tied to another one now raises an error that names the other parameter; it was ignored.

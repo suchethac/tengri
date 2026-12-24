@@ -28,6 +28,8 @@ Checked by parsing, not by pattern-matching the string: a snippet that merely
 from __future__ import annotations
 
 import ast
+import importlib
+import pkgutil
 import re
 import warnings
 
@@ -126,15 +128,22 @@ def test_the_hint_a_user_would_copy_is_accepted(menu, name, hint):
 def test_every_built_in_component_says_how_to_turn_it_on():
     """The rows once read ``tengri.themis``, an attribute that does not exist (#4517).
 
-    A row that is a build call is then checked against the grammar by the census above;
-    ``pah_drude`` is a building block and names its own function instead.
+    A component registers when its module is imported, and ``import tengri`` does not import
+    all of them, so every component module is imported first: the answer must not depend on
+    what ran earlier. ``pah_drude`` is a building block and names its own function instead.
     """
+    import tengri.components
     from tengri.registry import list_components
 
+    for module in pkgutil.walk_packages(tengri.components.__path__, "tengri.components."):
+        importlib.import_module(module.name)
     rows = {r["name"]: r["use"] for r in list_components() if r["family"] != "external"}
     not_a_build_call = {n for n, use in rows.items() if not use.startswith("SEDModel.build(")}
     assert not_a_build_call == {"pah_drude"}
     assert rows["pah_drude"].startswith("tengri.components.dust.dust_analytic_precompute.")
+    for use in rows.values():
+        for group, body in _kwargs_in(use):
+            parse_groups(**{group: ast.literal_eval(body)}, redshift=Fixed(0.1))
 
 
 def test_the_cloudy_hint_names_the_key_the_grammar_takes():
