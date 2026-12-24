@@ -69,6 +69,21 @@ The total XRB luminosity (Grimm et al. 2003; Gilfanov 2004) is: $$L_X^{\rm XRB} 
 $$ (eq-xrb)
  with logarithmic offset parameters $\delta_{\rm HMXB}$ and $\delta_{\rm LMXB}$ (in dex) to absorb population-level scatter (Fragos et al. 2013).
 
+### X-ray band filters
+
+`xray_soft` covers 0.5--2 keV and `xray_hard` covers 2--10 keV. Both are synthetic top-hat bandpasses (`tengri.observation.filters.synthetic`): transmission is 1 inside the range and 0 outside. Their energy ranges are observed-frame, like every other filter, so for a source at redshift $z$ they sample rest-frame $0.5(1+z)$--$2(1+z)$ keV and $2(1+z)$--$10(1+z)$ keV.
+
+They behave like any other filter: `predict_photometry` returns one mean flux density per band, in erg/s/cm$^2$/Hz. There is no band-integrated flux in erg/s/cm$^2$.
+
+```python
+from tengri import load_filter
+
+soft = load_filter("xray_soft")
+print(float(soft.wave[0]), float(soft.wave[-1]))  # band edges, Angstrom
+```
+
+`tengri.list_synthetic_bands()` lists every synthetic band, X-ray included, with its edges in keV.
+
 (app-radio-module)=
 
 ## Radio Emission

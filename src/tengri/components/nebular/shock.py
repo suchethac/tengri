@@ -66,7 +66,7 @@ from tengri.components.nebular._shared import (
 
 # Physical constants
 from tengri.utils.grid_interp import library_lookup as _library_lookup
-from tengri.utils.host_array import device_table, host_array
+from tengri.utils.host_array import cache_per_float_dtype, device_table, host_array
 
 #: The 3MdB template labels are integer names, some set by hand up to 1.4 Angstrom
 #: from the air wavelength (Hg 4341, [Ar III] 7135, [S III] 9532); its 7320 and
@@ -292,7 +292,7 @@ def _grids_for(shock_abundance: str) -> dict | None:
     return grids
 
 
-@functools.cache
+@cache_per_float_dtype
 def _load_flury2025_shock_grid() -> dict:
     """Load the Flury et al. (2025) shock grid from ``data/flury2025_shock_grids.h5``.
 

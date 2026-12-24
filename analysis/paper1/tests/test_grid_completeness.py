@@ -204,13 +204,13 @@ def _cell_with(results_dir: Path, gal_id: int, config: str, meta: dict) -> None:
 
 
 def test_fig09_judges_with_the_shared_rule_not_the_raw_flag(tmp_path):
-    """A Configuration III cell the relaxed bar accepts must be drawn adopted.
+    """A Configuration I cell the relaxed bar accepts must be drawn adopted.
 
     fig09 read meta["adoption_pass"] directly while fig05 and fig06 judged
     through _adoption.is_adopted. That made the sample-level figure -- the one
     an adoption rate is read off -- the only consumer with its own copy of the
     criterion. This cell separates the two: the raw flag says no, the relaxed
-    bar for III says yes.
+    bar for I says yes.
     """
     import fig09_sample_level as fig09
 
@@ -218,7 +218,7 @@ def test_fig09_judges_with_the_shared_rule_not_the_raw_flag(tmp_path):
     _cell_with(
         results,
         13097,
-        "III",
+        "I",
         {
             "adoption_pass": False,
             "rhat_max": 1.004,

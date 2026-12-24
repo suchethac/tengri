@@ -71,7 +71,7 @@ class TestABMagnitudes:
         fnu_input = jnp.array(1.5e-19)
         mag = fnu_to_ab_mag(fnu_input)
         fnu_output = ab_mag_to_fnu(mag)
-        assert jnp.allclose(fnu_output, fnu_input, rtol=1e-12)
+        assert jnp.allclose(fnu_output, fnu_input, rtol=1e-12, atol=0.0)
 
     def test_fnu_zero_flux_is_plus_inf(self):
         """Zero flux has no magnitude: +inf, the limit of -2.5 log10(F_nu) (#3433)."""

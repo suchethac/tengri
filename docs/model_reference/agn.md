@@ -380,7 +380,7 @@ Kubota, Aya, and Chris Done. 2018. "A physical model of the broad-band continuum
 
 Kubota, Aya, and Chris Done. 2019. "A physical interpretation of the optical-UV variability in changing-look AGN." 489: 524--33. <https://doi.org/10.1093/mnras/stz2140>.
 
-Li, Yongda, Joel Leja, Benjamin D. Johnson, and Sandro Tacchella. 2025. "Cue: A Fast, Flexible, and Accurate Neural Emulator for Nebular Emission." <https://arxiv.org/abs/2312.12345>.
+Li, Yijia, Joel Leja, Benjamin D. Johnson, Sandro Tacchella, Rebecca Davies, Sirio Belli, Minjung Park, and Razieh Emami. 2025. "Cue: A Fast and Flexible Photoionization Emulator for Modeling Nebular Emission Powered By Almost Any Ionizing Source." <https://arxiv.org/abs/2405.04598>.
 
 Lovell, Christopher C., William J. Roper, Aswin P. Vijayan, Scott Hagen, and Stephen M. Wilkins. 2025. "Synthesizer: a flexible code for generating synthetic astrophysical observations." *arXiv e-Prints*. <https://arxiv.org/abs/2508.03888>.
 

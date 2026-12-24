@@ -4,7 +4,7 @@
 The censored branch of :func:`~tengri.inference.data_term._noise_of` builds its
 :class:`~tengri.inference.channels.NoiseSpec` without ``floor_scale`` and
 ``f_cal_array``, so a model carrying ``NoiseModel(scale='observed')`` or a per-band
-``calibration_floor`` array was silently scored with a model-scaled scalar floor.
+``noise_frac_cal`` array was silently scored with a model-scaled scalar floor.
 
 The expected values are the closed-form density written from the formula alone:
 detected bands use ``sigma_eff^2 = sigma^2 + (f S)^2`` (with the log-sigma term kept)
@@ -94,7 +94,7 @@ def _term_value(model, data, err, mask):
 
 def test_observed_scale_honored_on_detected_bands():
     """scale='observed' floors detected bands by the observed flux, not the model flux."""
-    model = _model(NoiseModel(calibration_floor=0.1, scale="observed"))
+    model = _model(NoiseModel(noise_frac_cal=0.1, scale="observed"))
     free = _free_params(model)
     pred = jnp.asarray(model.predict_photometry(free))
     err = 0.1 * jnp.abs(pred)
@@ -108,9 +108,9 @@ def test_observed_scale_honored_on_detected_bands():
 
 
 def test_per_band_array_used_not_the_scalar_parameter():
-    """A per-band calibration_floor array is applied band by band in the censored term."""
+    """A per-band noise_frac_cal array is applied band by band in the censored term."""
     floor = jnp.asarray([0.02, 0.05, 0.10])
-    model = _model(NoiseModel(calibration_floor=floor, scale="observed"))
+    model = _model(NoiseModel(noise_frac_cal=floor, scale="observed"))
     free = _free_params(model)
     pred = jnp.asarray(model.predict_photometry(free))
     err = 0.1 * jnp.abs(pred)

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Tests for Posterior bounds: line fluxes, BPT, Balmer, EW, and credible intervals."""
 
+from types import SimpleNamespace
+
 import chex
 import jax
 import jax.numpy as jnp
@@ -386,6 +388,39 @@ class TestEquivalentWidths:
             # but lo ≤ med ≤ hi must still hold.
             assert lo <= med <= hi
             assert med > 0.0
+
+    @pytest.mark.parametrize("n_undefined", [3, 30])
+    def test_draws_without_continuum_are_left_out(self, sampling_ew_posterior, n_undefined):
+        """A draw with no continuum has no width; it must not hide the other draws."""
+        p = sampling_ew_posterior
+        expected = p.equivalent_widths()
+        alpha = p.samples["sfh_dpl_alpha"]
+        cut = jnp.sort(alpha)[n_undefined - 1]
+        predict = p._model._predict_rest_sed
+
+        def dark_below_cut(params):
+            sed = predict(params)
+            return SimpleNamespace(
+                wavelength=sed.wavelength,
+                sed=jnp.where(params["sfh_dpl_alpha"] <= cut, 0.0, sed.sed),
+            )
+
+        dark = Posterior(
+            samples=p.samples,
+            params=p.params,
+            method=p.method,
+            wall_time_s=p.wall_time_s,
+            diagnostics={},
+            eline_fluxes=p.eline_fluxes,
+            eline_names=p.eline_names,
+            eline_wavelengths=p.eline_wavelengths,
+        )
+        dark._model = SimpleNamespace(_predict_rest_sed=dark_below_cut)
+        with pytest.warns(UserWarning, match=rf"undefined in {n_undefined} of 30 draws"):
+            ew = dark.equivalent_widths()
+        for name in _BPT_NAMES:
+            want = expected[name] if n_undefined < 30 else (np.nan,) * 3
+            np.testing.assert_allclose(ew[name], want, rtol=1e-12)
 
 
 # ── TestBalmerAv ──────────────────────────────────────────────────────────────

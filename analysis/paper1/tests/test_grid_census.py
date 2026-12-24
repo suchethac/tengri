@@ -138,15 +138,15 @@ def test_a_missing_field_is_reported_absent_rather_than_zero():
 def test_a_cell_with_no_ess_min_is_disqualified_not_summarized(tmp_path):
     """End to end, the rule turns out to be stronger than "reported absent".
 
-    Configuration III is judged on the relaxed bar, which refuses a cell that
+    Configuration I is judged on the relaxed bar, which refuses a cell that
     records no ``ess_min`` outright -- absent means unverified, so the cell
     never reaches the adopted set and cannot pull its minimum anywhere. This
     pins that, not the weaker property that the value is merely excluded from
     the average.
     """
     results = tmp_path / "fits"
-    cells = {"79_III": _cell(79, ess_min=300.0), "4171_III": _cell(4171, ess_min=450.0)}
-    cells["13097_III"] = _cell(13097, ess_min=None)
+    cells = {"79_I": _cell(79, "I", ess_min=300.0), "4171_I": _cell(4171, "I", ess_min=450.0)}
+    cells["13097_I"] = _cell(13097, "I", ess_min=None)
     _write(results, cells)
 
     result = _run(results, "--allow-partial")
@@ -161,7 +161,7 @@ def test_a_cell_with_no_ess_min_is_disqualified_not_summarized(tmp_path):
         "anything lower means the cell that records no ess_min was counted as one "
         f"that recorded zero.\nstdout:\n{result.stdout[-1200:]}"
     )
-    assert "13097_III" in result.stdout.split("not adopted")[-1].splitlines()[0], (
+    assert "13097_I" in result.stdout.split("not adopted")[-1].splitlines()[0], (
         "the cell recording no ess_min was not named among the refusals; a "
         "missing diagnostic has to disqualify a cell, not be summarized over.\n"
         f"stdout:\n{result.stdout[-1200:]}"

@@ -20,6 +20,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from tengri.parameters.group_transforms import active_physical_names, latents_from_physical
+
 if TYPE_CHECKING:
     from jax import Array
 
@@ -277,6 +279,12 @@ def _as_posterior_like(fitter: Any, init_from: Any) -> Any:
 
     params = init_from if isinstance(init_from, Mapping) else getattr(init_from, "params", None)
     if isinstance(params, Mapping):
+        # A latent-mode group (#4299) starts from its physical names: derive the latents first.
+        converted = latents_from_physical(params, fitter.spec)
+        derived = converted is not params
+        if derived:
+            params = converted
+            init_from = _ParamsShim(dict(converted))
         free = list(getattr(fitter.spec, "free_params", ()))
         try:
             fixed = set(fitter.spec.get_fixed_values())
@@ -284,6 +292,7 @@ def _as_posterior_like(fitter: Any, init_from: Any) -> Any:
             fixed = set()
         # ``Fitter._to_physical`` publishes the stochastic field under both names.
         known = {*fitter.spec.all_params, *fixed, "psd_xi", "sfh_field_xi"}
+        known.update(active_physical_names(fitter.spec))
         known.update(getattr(fitter, "_eline_amplitude_names", None) or ())
 
         unknown = sorted(name for name in params if name not in known)

@@ -24,7 +24,10 @@ SFH_FAMILIES = ["dpl", "tsnorm"]
 
 
 class _NoDistSpec:
-    """Parameters stub with no declared distributions (every entry is absent)."""
+    """Parameters stub with no declared distributions (every entry is absent) and no ties."""
+
+    def __init__(self):
+        self.mirrors = {}
 
     def get_distribution(self, name):
         raise KeyError(name)

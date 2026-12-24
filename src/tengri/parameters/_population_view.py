@@ -186,6 +186,10 @@ class PopulationSpecView:
         """
         return self._template.mirrors
 
+    def untied(self):
+        """The template with its ties resolved, for build-time reads of what is free."""
+        return self._template.untied()
+
     def param_init_shape(self, name: str) -> tuple[int, ...]:
         """Initial-xi shape for one free parameter.
 

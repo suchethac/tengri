@@ -816,10 +816,10 @@ def _floor_kwargs(context: FloorQuery) -> dict:
     array = noise.per_band_floor
     if array is None and noise.scale == "model":
         return {}
-    what = "the per-band calibration_floor array" if array is not None else "scale='observed'"
+    what = "the per-band noise_frac_cal array" if array is not None else "scale='observed'"
     if array is not None and has_noise_model(context.spec):
         msg = (
-            "a per-band calibration_floor array cannot be combined with a free or fitted "
+            "a per-band noise_frac_cal array cannot be combined with a free or fitted "
             "noise_frac_cal parameter; a fit has one calibration floor"
         )
         raise ParameterError(msg)
@@ -842,7 +842,7 @@ def _floor_kwargs(context: FloorQuery) -> dict:
     if array is None:
         return {"floor_scale": noise.scale}
     if context.data_type == "spectroscopy":
-        raise ParameterError("a per-band calibration_floor array needs photometric bands")
+        raise ParameterError("a per-band noise_frac_cal array needs photometric bands")
     n_bands = (
         _n_phot_of_model(context.model) if context.data_type == "joint" else len(context.data)
     )

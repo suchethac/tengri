@@ -104,12 +104,12 @@ class FitResultManager:
 
         Acceptance criteria:
         - Every configuration: adoption_pass must be True (zero-divergence bar).
-        - Config III is the one exception. Its nonparametric continuity SFH does
-          not clear a zero-divergence bar at this dimensionality -- measured 0 of
-          17 cells passing, against 15 of 17, 14 of 18, 16 of 18, 15 of 16 and 15
-          of 15 for the others -- so it is accepted on rhat_max < 1.01 and a
-          divergence rate <= 1.5% instead. The relaxation is stated in the
-          caption; it is not applied to any other configuration.
+        - Configs I and VI are the exceptions. Their nonparametric continuity SFH
+          does not clear a zero-divergence bar at this dimensionality, so they are
+          accepted on rhat_max < 1.01, a divergence rate <= 1.5% and
+          ess_min >= 100 instead (``_adoption.RELAXED_CONFIGS``). A caption of a
+          figure drawing either must state the relaxation; it is not applied to
+          any other configuration.
         """
         json_path = self.results_dir / f"{gal_id}_{config_key}.json"
         npz_path = self.results_dir / f"{gal_id}_{config_key}.npz"

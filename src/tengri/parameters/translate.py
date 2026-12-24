@@ -508,26 +508,37 @@ def _spec_fixed_value(spec, name):
 
 
 def _refuse_latents_outside_latent_mode(params, spec):
-    """Raise when a declining_exp latent is passed to a spec that has no latent (#3871).
+    """Raise when a group-transform latent is passed to a spec that has none (#4299).
 
     The latents are registry names, so the parameter map accepts them; without this check
-    the translation would drop them silently and the model would use its default tau and
-    age, which is the wrong physics for a latent-fit posterior.
+    the translation would drop them silently and the model would use its default values,
+    which is the wrong physics for a latent-fit posterior.
     """
     from tengri.config.exceptions import UnknownParameterError
+    from tengri.parameters.group_transforms import _REGISTRY
 
-    for name in _declining_exp_latent_names():
-        if name not in params:
-            continue
-        try:
-            spec.get_distribution(name)
-        except KeyError:
-            raise UnknownParameterError(
-                f"Parameter '{name}' is a declining_exp latent, valid only in latent mode "
-                "(tau_gyr and age_frac both free with the library default prior). This model "
-                "is not in latent mode; pass 'sfh_declining_exp_tau_gyr' and "
-                "'sfh_declining_exp_age_frac' instead."
-            ) from None
+    for transform in _REGISTRY.values():
+        for name in transform.latent_names:
+            if name not in params:
+                continue
+            try:
+                spec.get_distribution(name)
+            except KeyError:
+                raise UnknownParameterError(
+                    f"Parameter '{name}' is a {transform.family} latent, valid only in latent "
+                    f"mode ({list(transform.physical_names)} all free with the library default "
+                    "prior). This model is not in latent mode; pass the physical names instead."
+                ) from None
+
+
+def _physical_given_for_latent(name, params):
+    """True when ``name`` is a transform latent whose physical names are all in ``params``."""
+    from tengri.parameters.group_transforms import _REGISTRY
+
+    return any(
+        name in t.latent_names and all(p in params for p in t.physical_names)
+        for t in _REGISTRY.values()
+    )
 
 
 def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_params: bool = True):
@@ -572,6 +583,9 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
         unrecognized keys (typos, deleted params, or params from a component
         that isn't active in this spec).
     """
+    # A tie to a free source has no value of its own: fill it from the source (#4392).
+    ties = {t: params[s] for t, s in spec.mirrors.items() if t not in params and s in params}
+    params = {**params, **ties} if ties else params
     params = alias_gyr_timings(params, param_map, spec)
     _refuse_latents_outside_latent_mode(params, spec)
     internal = {}
@@ -648,10 +662,7 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
                         internal[int_name] = translated
                         if is_sfh:
                             internal[pub_name] = translated
-                elif not (
-                    pub_name in _declining_exp_latent_names()
-                    and _physical_declining_exp_given(params)
-                ):
+                elif not _physical_given_for_latent(pub_name, params):
                     raise KeyError(f"Free parameter '{pub_name}' not found in params dict")
 
     # Handle field latent vector (both full and short names)
@@ -800,25 +811,6 @@ def check_unknown_params(params, param_map):
         raise UnknownParameterError(_unknown_param_msg(unrecognized, param_map))
 
 
-def _declining_exp_latent_names():
-    """The latent names of ``declining_exp`` (#3871), imported lazily.
-
-    The registry imports the parameter package, so a module-level import here would be
-    circular.
-    """
-    from tengri.components.stellar.sfh.registry import LATENT_DECLINING_EXP_NAMES
-
-    return LATENT_DECLINING_EXP_NAMES
-
-
-def _physical_declining_exp_given(params):
-    """True when both physical ``declining_exp`` names stand in for the latents (#3871)."""
-    from tengri.components.stellar.sfh.registry import PHYSICAL_DECLINING_EXP_NAMES
-
-    tau_name, frac_name = PHYSICAL_DECLINING_EXP_NAMES
-    return tau_name in params and frac_name in params
-
-
 def check_missing_free_params(params, spec, param_map=None):
     """Raise when a free (non-Fixed) parameter has no value in ``params``.
 
@@ -869,7 +861,7 @@ def check_missing_free_params(params, spec, param_map=None):
             continue
         if pub_name == "sfh_field_xi" and "psd_xi" in params:
             continue
-        if pub_name in _declining_exp_latent_names() and _physical_declining_exp_given(params):
+        if _physical_given_for_latent(pub_name, params):
             continue
         if gyr_supplies_fraction(pub_name, params):
             continue

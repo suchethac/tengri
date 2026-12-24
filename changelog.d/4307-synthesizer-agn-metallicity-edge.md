@@ -1,0 +1,2 @@
+Changed
+- The Synthesizer narrow- and broad-line region blocks hold a gas metallicity outside the grid at the nearest grid edge instead of extrapolating, and `SEDModel.build` warns when that happens. The Synthesizer test grids stop at log Z = -2, below the solar default, so line strengths at the default change. The default `log_metallicity` of the grid's line and ionizing-luminosity lookups is now solar in the grid's own unit, absolute log10(Z) = -1.8477; it was 0.0, which is Z = 1.

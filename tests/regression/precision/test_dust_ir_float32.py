@@ -24,10 +24,6 @@ from tests._data_skip import PAHSPEC_EMISSION_TYPES, requires_pahspec
 
 pytestmark = pytest.mark.regression_bug
 
-#: Rescales the fixture's per-Msun flux to a real grid's regime. See
-#: ``test_float32_boundary_inventory`` for why the raw fixture cannot be used.
-_SSP_FLUX_SCALE = 1.0e-17
-
 #: Template-based emission models, all of which normalize a tabulated shape to
 #: ``L_ir``. Factoring the luminosity out of that normalization makes every one
 #: of them float32-clean (measured max relative error 1.9e-6 to 1.6e-2).
@@ -157,17 +153,6 @@ TEMPLATE_MODEL_PARAMS = _params(TEMPLATE_MODELS)
 ENERGY_BALANCED_MODEL_PARAMS = _params(ENERGY_BALANCED_MODELS)
 
 
-def _physical_ssp(ssp):
-    from tengri.components.stellar.sps.dsps_wrapper import SSPData
-
-    return SSPData(
-        ssp_wave=ssp.ssp_wave,
-        ssp_flux=ssp.ssp_flux * _SSP_FLUX_SCALE,
-        ssp_lg_age_gyr=ssp.ssp_lg_age_gyr,
-        ssp_lgmet=ssp.ssp_lgmet,
-    )
-
-
 def _model(ssp, emission_type):
     return SEDModel.build(
         ssp_data=ssp,
@@ -226,7 +211,7 @@ def test_dust_ir_sed_is_finite_in_pure_float32(synthetic_ssp_wide, emission_type
     inside float32 range to begin with, or a finite float32 result would prove
     nothing about the ``L_ir`` seam.
     """
-    ssp = _physical_ssp(synthetic_ssp_wide)
+    ssp = synthetic_ssp_wide
     ref = np.asarray(_model(ssp, emission_type).predict_state({}).derived["sed_dust_ir"])
     ref = ref.astype(np.float64)
     peak = float(np.abs(ref).max())
@@ -288,7 +273,7 @@ def test_dust_ir_reradiates_the_absorbed_luminosity(synthetic_ssp_wide, emission
     Energy conservation is not self-referential: it ties the emitted SED to a
     luminosity computed by an entirely different part of the pipeline.
     """
-    ssp = _physical_ssp(synthetic_ssp_wide)
+    ssp = synthetic_ssp_wide
     state = _model(ssp, emission_type).predict_state({})
 
     wave = np.asarray(state.wave, dtype=np.float64)
@@ -327,7 +312,7 @@ def test_known_non_float32_models_stay_documented(synthetic_ssp_wide):
     :func:`test_emission_inventory_is_complete` exists and is the load-bearing
     guard: it is the one that cannot go quiet.
     """
-    ssp = _physical_ssp(synthetic_ssp_wide)
+    ssp = synthetic_ssp_wide
     for emission_type, reason in sorted(NOT_YET_FLOAT32.items()):
         with jax.enable_x64(False):
             got = np.asarray(_model(ssp, emission_type).predict_state({}).derived["sed_dust_ir"])
@@ -422,7 +407,7 @@ def test_building_blocks_are_float32_clean_and_refuse_standalone_selection(
     """
     from tengri.config.exceptions import ParameterError
 
-    ssp = _physical_ssp(synthetic_ssp_wide)
+    ssp = synthetic_ssp_wide
 
     with pytest.raises(ParameterError, match="building block"):
         _model(ssp, emission_type)
@@ -464,7 +449,7 @@ def test_building_blocks_are_float32_clean_and_refuse_standalone_selection(
 
 def test_photometry_is_finite_in_pure_float32(synthetic_ssp_wide):
     """The end-to-end goal: a float32 forward pass must yield finite fluxes."""
-    ssp = _physical_ssp(synthetic_ssp_wide)
+    ssp = synthetic_ssp_wide
     model = _model(ssp, "dale2014")
     sed64 = np.asarray(model.predict_state({}).sed_intrinsic, dtype=np.float64)
     assert np.all(np.isfinite(sed64)), "setup: float64 SED is not finite"
@@ -502,7 +487,7 @@ def test_dust_ir_is_actually_added_to_the_sed(synthetic_ssp_wide, emission_type)
     on the shared grid (measured residual 0.0), so any scale applied to one and
     not the other shows up immediately.
     """
-    ssp = _physical_ssp(synthetic_ssp_wide)
+    ssp = synthetic_ssp_wide
     state = _model(ssp, emission_type).predict_state({})
     total = np.asarray(state.sed_intrinsic, dtype=np.float64)
 

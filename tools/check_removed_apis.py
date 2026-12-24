@@ -153,6 +153,12 @@ _DB_TX_FRAC_REASON = (
 )
 
 
+_FIT_BATCH_MAP_VMAP_REASON = (
+    '`fit_batch_map_vmap` was removed -- fit a catalog with `Catalog.fit(method="map")`, '
+    "which fits one galaxy at a time"
+)
+
+
 def scan_tree(tree: ast.AST):
     """Yield (lineno, reason) for each removed spelling used as real syntax."""
     yield from _scan_removed_names(tree)
@@ -192,6 +198,13 @@ def scan_tree(tree: ast.AST):
             called = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", None)
             if called == "precompute_for_model":
                 yield node.lineno, _PRECOMPUTE_FOR_MODEL_REASON
+        # `fit_batch_map_vmap` was removed; Catalog.fit(method="map") is the catalog MAP route.
+        if (
+            isinstance(node, ast.ImportFrom)
+            and (node.module or "") == "tengri.forward.convenience"
+            and any(alias.name == "fit_batch_map_vmap" for alias in node.names)
+        ):
+            yield node.lineno, _FIT_BATCH_MAP_VMAP_REASON
 
         # #3364 -- the nebular shock backend route is gone; the shock group is `shock={...}`.
         if isinstance(node, ast.ImportFrom) and any(
@@ -258,6 +271,11 @@ _REMOVED_TENGRI_NAMES = {
         "metallicity on every grid; alpha enhancement needs a 4-D `_afe` grid"
     ),
 }
+
+_BURSTY_LOGP_REASON = (
+    "`bursty_continuity_prior_logp` was removed -- build "
+    "`sfh={'type': 'bursty_continuity', ...}`; its ratios carry the Student-t prior"
+)
 
 _GALAXY_CONSTRUCTORS = frozenset({"from_arrays", "from_observation", "load_result"})
 
@@ -361,6 +379,10 @@ def _scan_removed_names(tree: ast.AST):
             for alias in node.names:
                 if alias.name in _REMOVED_TENGRI_NAMES:
                     yield node.lineno, _REMOVED_TENGRI_NAMES[alias.name]
+        if isinstance(node, ast.ImportFrom) and any(
+            alias.name == "bursty_continuity_prior_logp" for alias in node.names
+        ):
+            yield node.lineno, _BURSTY_LOGP_REASON
         if isinstance(node, ast.Call):
             fn = node.func
             if _is_galaxy_ref(fn):
