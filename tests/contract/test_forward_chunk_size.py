@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Unit tests for forward_chunk_size chunked signal_response logic.
+"""Unit tests for the chunk_size chunked signal_response logic.
 
 Tests the lax.map(vmap_K) chunked path in isolation, without spinning up a full
 PopulationFitter (which requires SSP data). We build a toy signal_response closure
