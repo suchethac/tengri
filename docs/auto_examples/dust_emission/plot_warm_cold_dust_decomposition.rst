@@ -36,24 +36,24 @@ fixed, we show the dust temperature decomposition:
 
 The peak wavelengths are printed in the legend from the computed spectra.
 
-The radiation field intensity (U_min) directly sets the hardness of the
-incident stellar radiation and thus the equilibrium temperature of dust
-grains. Higher U_min produces a harder radiation field, heating smaller
-grains to higher temperatures. The mid-infrared PAH contrast also increases
-with U_min due to enhanced UV/optical heating of PAH molecules.
+U_min is the minimum starlight intensity that heats the dust, relative to
+the solar neighborhood; the shape of the starlight spectrum is held fixed.
+Higher U_min raises the equilibrium temperature of the large grains and
+moves the far-infrared peak to shorter wavelengths. The PAH mass fraction
+is a separate parameter (q_PAH), which is held fixed here.
 
 References
 ----------
 .. [1] Draine, B. T., & Li, A. (2007).
-   "Infrared Emission from Interstellar Dust. IV. The Silicate-Graphite
-   Grain Model and Infrared Dust Emission from Galaxies".
+   "Infrared Emission from Interstellar Dust. IV. The Silicate-Graphite-PAH
+   Model in the Post-Spitzer Era".
    *The Astrophysical Journal*, 657(2), 810.
    https://doi.org/10.1086/511055
 .. [2] Dale, D. A., et al. (2014).
-   "Decomposing Dust Attenuation and Emission from Dust and Stellar
-   Emission Models".
-   *The Astrophysical Journal*, 787(1), 35.
-   https://doi.org/10.1088/0004–637X/787/1/35
+   "A Two-Parameter Model for the Infrared/Submillimeter/Radio Spectral
+   Energy Distributions of Galaxies and Active Galactic Nuclei".
+   *The Astrophysical Journal*, 784(1), 83.
+   https://doi.org/10.1088/0004-637X/784/1/83
 
 .. GENERATED FROM PYTHON SOURCE LINES 39-229
 
