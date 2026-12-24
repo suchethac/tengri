@@ -2465,6 +2465,7 @@ class Posterior:
         from tengri.inference.fitter import _one_galaxy_model
 
         population = _population_sed(self._model)
+        assert population is not None  # callers check _n_galaxies() first
         if any(np.ndim(value) for value in self.runtime_values.values()):
             raise NotImplementedError(
                 "This population fit holds a different redshift for each galaxy, which "
@@ -2496,6 +2497,7 @@ class Posterior:
 
     def _draw_batch(self, *, n_draws=None, key=None) -> dict:
         """The samples, or ``n_draws`` of them, always with a leading draw axis."""
+        assert self.samples is not None  # callers handle a point estimate themselves
         if n_draws is None:
             return self.samples
         draws = self.resample(jax.random.PRNGKey(0) if key is None else key, n=n_draws)
