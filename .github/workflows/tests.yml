@@ -2153,7 +2153,8 @@ jobs:
           # two nebular-grid contract files added 2026-10-02 (~1300 s serial,
           # measured under load on a Mac); 60 min keeps headroom for growth.
           # As of this change, test_agn_wildcard_measured_liveness.py (#2291)
-          # is excluded and runs in its own entry below.
+          # is excluded and runs in its own entry below, and so is
+          # test_log10_scale_zero_standin.py.
           # tests/contract has its own entry: in one entry these five trees were cut at
           # the 60-minute limit at about 79% (runs 50473273410 and 50610508590).
           # The other four trees alone were still cut at 60 minutes (runs 50792249593 and
@@ -2163,7 +2164,9 @@ jobs:
             timeout: 120
           - suite: contract
             paths: tests/contract
-            ignore: --ignore=tests/contract/test_agn_wildcard_measured_liveness.py
+            ignore: >-
+              --ignore=tests/contract/test_agn_wildcard_measured_liveness.py
+              --ignore=tests/contract/test_log10_scale_zero_standin.py
             timeout: 60
           # The exhaustive AGN wildcard liveness sweep (#2291): 130 (category,
           # type) pairs plus the polar atten x torus sweep, each paying a full
@@ -2173,6 +2176,13 @@ jobs:
           - suite: agn-wildcard-liveness
             paths: tests/contract/test_agn_wildcard_measured_liveness.py
             timeout: 90
+          # One SEDModel.build and float32 predict per menu entry of the dust, nebular,
+          # shock and AGN groups, checking that every log10 scale fits its zero stand-in.
+          # About 13 min serial locally. Its own entry so its budget is its own; the
+          # `contract` entry ignores the file.
+          - suite: log10-scale-standin
+            paths: tests/contract/test_log10_scale_zero_standin.py
+            timeout: 40
     # Own concurrency group per suite: do NOT inherit the workflow-level
     # `cancel-in-progress: true` (which kills slow whenever main moves).
     # `cancel-in-progress: false` means newer slow triggers queue behind
@@ -2197,7 +2207,7 @@ jobs:
     # as before) are provisional: they follow the ledger split (leg 1 is test_profile_mass.py
     # alone) and are to be re-measured from the next nightly's warm cache.
     env:
-      TENGRI_JAX_CACHE_MAX_GB: ${{ fromJSON('{"inference-1":"0.4","inference-2":"0.4","inference-3":"0.25","integration-all":"0.5","components-unit-regression-physics-all":"0.06","contract-all":"0.06","agn-wildcard-liveness-all":"0.15"}')[format('{0}-{1}', matrix.suite, matrix.part || 'all')] }}
+      TENGRI_JAX_CACHE_MAX_GB: ${{ fromJSON('{"inference-1":"0.4","inference-2":"0.4","inference-3":"0.25","integration-all":"0.5","components-unit-regression-physics-all":"0.06","contract-all":"0.06","agn-wildcard-liveness-all":"0.15","log10-scale-standin-all":"0.15"}')[format('{0}-{1}', matrix.suite, matrix.part || 'all')] }}
     timeout-minutes: 185
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2334,8 +2344,8 @@ jobs:
         timeout-minutes: ${{ matrix.timeout }}
       # The slow contract tests are NOT run here. They run in the
       # `contract` entry (paths include tests/contract, `-m slow`), except
-      # test_agn_wildcard_measured_liveness.py,
-      # which has its own `agn-wildcard-liveness` entry. A step here once ran the
+      # test_agn_wildcard_measured_liveness.py and test_log10_scale_zero_standin.py,
+      # which have their own `agn-wildcard-liveness` and `log10-scale-standin` entries. A step here once ran the
       # same tests a second time on inference leg 1 under a 30-minute limit and
       # timed out on every scheduled run (2026-12-18: 62% at 30 min); it was a
       # duplicate, so it was removed rather than given more time.
