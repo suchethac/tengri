@@ -463,10 +463,11 @@ class TestModelFitIntegration:
                 "err_r": float(mock.noise[2]),
             }
         ]
+        from tengri import ForwardModel
         from tengri.inference.catalog import Catalog
 
         cat = Catalog(
-            model,
+            ForwardModel.build(sed=model),
             catalog_table,
             flux_unit="cgs_fnu",
             flux_cols=["flux_u", "flux_g", "flux_r"],

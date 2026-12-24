@@ -42,7 +42,7 @@ def test_no_recompile_warning_and_no_per_row_rebuild(
     synthetic_ssp, simple_observation, monkeypatch
 ):
     """Per-row redshift is a runtime override: ``with_fixed_redshift`` is never called."""
-    from tengri import SEDModel
+    from tengri import ForwardModel, SEDModel
     from tengri.inference.catalog import Catalog
 
     model = _model(synthetic_ssp, simple_observation)
@@ -54,7 +54,7 @@ def test_no_recompile_warning_and_no_per_row_rebuild(
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         cat = Catalog(
-            model,
+            ForwardModel.build(sed=model),
             _catalog(),
             flux_unit="cgs_fnu",
             flux_cols=["flux_0", "flux_1", "flux_2"],

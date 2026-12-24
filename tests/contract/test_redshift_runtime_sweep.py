@@ -561,7 +561,11 @@ def _run_catalog(entry, representation, rows, base, tmp_path):
 @pytest.mark.parametrize("entry", ("catalog", "catalog_fitter", "catalog_checkpoint"))
 def test_catalog_promotes_once_and_a_rerun_adds_no_lowering(entry, representation, tmp_path):
     """One promotion for the whole catalog; a second run compiles nothing new."""
+    from tengri import ForwardModel
+
     base = _mass_model(representation, Z_PLACEHOLDER)
+    if entry != "catalog_fitter":
+        base = ForwardModel.build(sed=base)
     rows = _catalog_rows(representation)
     promotions = []
     real = _SEDModel._promote_to_runtime_redshift

@@ -437,7 +437,7 @@ def _catalog_rows(ssp, obs, approx, zs, **variant):
 
 def _fit_catalog(base, rows, nb, *, n_steps=200, **fit_kwargs):
     catalog = Catalog(
-        base,
+        ForwardModel.build(sed=base),
         rows,
         flux_unit="cgs_fnu",
         flux_cols=[f"f{j}" for j in range(nb)],
@@ -507,8 +507,6 @@ def test_catalog_promotes_once_for_all_redshifts(synthetic_ssp_wide):
     rows, nb = _catalog_rows(synthetic_ssp_wide, obs, approx, zs)
     base = _mass_only(synthetic_ssp_wide, obs, Z_BASE, approx)
 
-    from tengri.forward.forward_model import ForwardModel
-
     real = ForwardModel.with_runtime_redshift
     with (
         mock.patch.object(
@@ -518,7 +516,7 @@ def test_catalog_promotes_once_for_all_redshifts(synthetic_ssp_wide):
     ):
         warnings.simplefilter("always")
         catalog = Catalog(
-            base,
+            ForwardModel.build(sed=base),
             rows,
             flux_unit="cgs_fnu",
             flux_cols=[f"f{j}" for j in range(nb)],

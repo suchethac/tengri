@@ -252,7 +252,7 @@ def test_caches_do_not_keep_the_model_alive(synthetic_ssp, simple_observation, m
 
     monkeypatch.setattr(Catalog, "fit", lambda self, *a, **k: _Stub())
     Catalog(
-        model, rows, flux_unit="cgs_fnu", flux_cols=names, err_cols=errs, redshift_col="z"
+        forward, rows, flux_unit="cgs_fnu", flux_cols=names, err_cols=errs, redshift_col="z"
     ).fit(method="map", n_steps=1)
     refs = [weakref.ref(x) for x in (model, forward, promoted, promoted_forward)]
     del model, forward, promoted, promoted_forward

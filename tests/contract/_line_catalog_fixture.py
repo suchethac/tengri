@@ -15,7 +15,7 @@ from __future__ import annotations
 import jax
 import numpy as np
 
-from tengri import DEFAULT, FREE, Fixed, Observation, SEDModel
+from tengri import DEFAULT, FREE, Fixed, ForwardModel, Observation, SEDModel
 from tengri.inference.catalog import Catalog
 from tengri.observation.line_flux_data import LineFluxData
 from tengri.observation.line_measurement import default_line_defs
@@ -208,7 +208,7 @@ def build_two_galaxy_catalog(
         catalog_kwargs["line_censor_cols"] = line_censor_cols
 
     cat = Catalog(
-        model,
+        ForwardModel.build(sed=model),
         table,
         flux_unit="cgs_fnu",
         flux_cols=["flux_1", "flux_2", "flux_3", "flux_4", "flux_5"],

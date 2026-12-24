@@ -1610,11 +1610,12 @@ Catalog fitting is now unified under the `Catalog` class.
 
 | Old argument / usage | New place | Notes |
 |---|---|---|
-| `catalog` (data) | `Catalog(model, table, ...)` | First arg of `Catalog` |
+| `model` | `Catalog(ForwardModel.build(sed=model), table, ...)` | A bare `SEDModel` is refused |
+| `catalog` (data) | `Catalog(fwd, table, ...)` | Second argument of `Catalog` |
 | `flux_cols` | `Catalog(..., flux_cols=...)` | `Catalog` constructor |
 | `err_cols` | `Catalog(..., err_cols=...)` | `Catalog` constructor |
 | `redshift_col` | `Catalog(..., redshift_col=...)` | `Catalog` constructor |
-| `id_col` | `Catalog(..., id_col=...)` | `Catalog` constructor |
+| `id_col` | (gone) | Posteriors and saved files follow the row order of the table |
 | `method` | `.fit(method=...)` | `.fit()` method |
 | `output_dir` | `.fit(output_dir=...)` | `.fit()` method; enables save/resume |
 | `n_workers` | (gone) | Now handled by the backend / `lax.map` |
