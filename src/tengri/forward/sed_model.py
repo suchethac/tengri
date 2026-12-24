@@ -4108,14 +4108,10 @@ class SEDModel(_ModelRuntime):
             # quadrature above went missing.
             cz = self._approx_config_wave.catalog_z_range if self._approx_config_wave else None
             if cz is not None:
-                if redshift_dist.is_fixed:
-                    self._approx = self._approx.replace(ztable=True)
-                    self._catalog_z_range = (float(cz[0]), float(cz[1]))
                 # Free-redshift case: catalog_z_range is harmless (ztable already on)
                 # but record it so the compile_signature still distinguishes ranges.
-                else:
-                    self._approx = self._approx.replace(ztable=True)
-                    self._catalog_z_range = (float(cz[0]), float(cz[1]))
+                self._approx = self._approx.replace(ztable=True)
+                self._catalog_z_range = (float(cz[0]), float(cz[1]))
             elif not redshift_dist.is_fixed:
                 self._approx = self._approx.replace(ztable=True)
         if self._catalog_z_range is not None:
@@ -4929,11 +4925,7 @@ class SEDModel(_ModelRuntime):
         _, _, met_param_map, _ = resolve_met(self._met_mode)
         delta = {}
 
-        # If not delta mode, exclude met_logzsol and use met_param_map instead
-        if self._met_mode != "delta":
-            delta.update(met_param_map)
-        else:
-            delta.update(met_param_map)
+        delta.update(met_param_map)
 
         # #1767 / #2250: a per-age [alpha/Fe] ramp is carried by the stellar component
         # (alpha bracket per SSP age, see StellarSEDComponent._alpha_fe_at_ages).
@@ -7478,7 +7470,38 @@ class SEDModel(_ModelRuntime):
                 "with_fixed_redshift is for fixed-z models; a catalog_z_range model "
                 "takes the redshift as a runtime input."
             )
-        new_spec = self.spec.with_fixed_value("redshift", float(redshift))
+        return self.with_fixed_values({"redshift": redshift})
+
+    def with_fixed_values(self, values):
+        """Return a copy of this model built with Fixed parameters at other values.
+
+        Every table the model precomputes is rebuilt at the new values.
+
+        Parameters
+        ----------
+        values : dict of str to float
+            New constants, keyed by the name of a parameter that is Fixed in this
+            model's spec, each in that parameter's own units.
+
+        Returns
+        -------
+        SEDModel
+            A new model sharing ``ssp_data``, ``observation`` and build
+            settings, on the same ``approx`` policy. ``self`` when every value
+            already equals this model's.
+
+        Raises
+        ------
+        tengri.config.exceptions.ParameterError
+            If a name is unknown, tied to another parameter, or free.
+
+        Notes
+        -----
+        **JIT-compatible**: build-time only.
+        """
+        new_spec = self.spec
+        for name, value in values.items():
+            new_spec = new_spec.with_fixed_value(name, float(value))
         if new_spec is self.spec:
             return self
         return SEDModel(
@@ -7491,6 +7514,7 @@ class SEDModel(_ModelRuntime):
             agn_config=self._agn_config,
             compile=str(self._compile_mode),
             approx=self.approx_configs or None,
+            z_runtime=self._z_runtime,
         )
 
     # ── Predictions (public API) ──────────────────────────────────────
