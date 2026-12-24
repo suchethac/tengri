@@ -24,7 +24,7 @@ Shapes
 ``B``  gradient of ``sum(predict_photometry)``, one galaxy
 ``C``  batch sweep over ``predict_photometry_batch`` (a ``vmap``)
 ``D``  MAP fit, adam
-``E``  catalog NUTS, sweeping ``forward_chunk_size``
+``E``  catalog NUTS, sweeping ``chunk_size``
 ``G``  dump raw outputs for the cross-precision accuracy comparison
 ``H``  a converged catalog fit: ESS, split R-hat, ESS/second
 ``I``  forward throughput at scale, 1e3 to 1e6 galaxies, chunked
@@ -447,7 +447,7 @@ def cell_map(model, args) -> dict:
 
 
 def cell_catalog(model, args) -> dict:
-    """Shape E — vectorized per-galaxy sampling, sweeping ``forward_chunk_size``.
+    """Shape E — vectorized per-galaxy sampling, sweeping ``chunk_size``.
 
     ``mcmc_nuts`` and ``mcmc_hmc`` are the only backends the catalog path maps
     over galaxies; every other name falls back to a sequential per-galaxy
@@ -478,7 +478,7 @@ def cell_catalog(model, args) -> dict:
                     cp = cat.run(
                         args.method,
                         key=key,
-                        forward_chunk_size=chunk,
+                        chunk_size=chunk,
                         verbose=False,
                         dense_mass_matrix=False,
                         **run_kw,
@@ -591,7 +591,7 @@ def cell_posterior(model, args) -> dict:
     cp = cat.run(
         args.method,
         key=key,
-        forward_chunk_size=chunk,
+        chunk_size=chunk,
         verbose=False,
         **run_kw,
     )
