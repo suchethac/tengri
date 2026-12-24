@@ -14,7 +14,7 @@ Forward model
 .. autoclass:: tengri.ForwardModel
    :members:
    :show-inheritance:
-   :exclude-members: predict_rest_sed, predict_magnitudes, predict_derived,
+   :exclude-members: predict_derived,
       predict_sfh_quantities, predict_photometry_components,
       predict_spectrum_components
 
@@ -34,8 +34,7 @@ Individual observables are read from the single cached
 .. autoclass:: tengri.SEDModel
    :members:
    :show-inheritance:
-   :exclude-members: predict_rest_sed, predict_obs_sed, predict_magnitudes,
-      predict_luminosity, predict_hbeta, predict_derived,
+   :exclude-members: predict_hbeta, predict_derived,
       predict_sfh_quantities, predict_sed_quantities,
       predict_sfh_quantities_components, predict_sed_quantities_components,
       predict_radio_quantities, predict_xray_quantities,

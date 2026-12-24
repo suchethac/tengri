@@ -343,8 +343,8 @@ false. Measure, do not trust the prose.)
    that can be misused must fail loudly, never fail open.
 
 Deprecated (warn + delegate; do not use, do not teach):
-`predict_rest_sed`, `predict_obs_sed`, `predict_derived`, `predict_magnitudes`,
-`predict_sfh_quantities`, `predict_sed_quantities`, `Posterior.derived`.
+`predict_derived`, `predict_sfh_quantities`, `predict_sed_quantities`,
+`Posterior.derived`.
 
 ## Key conventions
 

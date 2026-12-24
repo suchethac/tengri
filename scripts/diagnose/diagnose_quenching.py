@@ -39,7 +39,7 @@ model1 = tengri.SEDModel.build(
     redshift=tengri.Fixed(0.1),
 )
 baseline1 = dict(model1.spec.sample(jax.random.PRNGKey(0)))
-out1 = model1.predict_rest_sed(baseline1)
+out1 = model1.predict(baseline1)
 models.append(("Nearly constant", model1))
 baselines.append(baseline1)
 outputs.append(out1)
@@ -65,7 +65,7 @@ model2 = tengri.SEDModel.build(
     redshift=tengri.Fixed(0.1),
 )
 baseline2 = dict(model2.spec.sample(jax.random.PRNGKey(1)))
-out2 = model2.predict_rest_sed(baseline2)
+out2 = model2.predict(baseline2)
 models.append(("Exponential decline", model2))
 baselines.append(baseline2)
 outputs.append(out2)
@@ -91,7 +91,7 @@ model3 = tengri.SEDModel.build(
     redshift=tengri.Fixed(0.1),
 )
 baseline3 = dict(model3.spec.sample(jax.random.PRNGKey(2)))
-out3 = model3.predict_rest_sed(baseline3)
+out3 = model3.predict(baseline3)
 models.append(("Sharp truncation", model3))
 baselines.append(baseline3)
 outputs.append(out3)
@@ -118,14 +118,14 @@ model4 = tengri.SEDModel.build(
     redshift=tengri.Fixed(0.1),
 )
 baseline4 = dict(model4.spec.sample(jax.random.PRNGKey(3)))
-out4 = model4.predict_rest_sed(baseline4)
+out4 = model4.predict(baseline4)
 models.append(("Recent burst", model4))
 baselines.append(baseline4)
 outputs.append(out4)
 
 for name, out in zip([m[0] for m in models], outputs):
-    wave = np.asarray(out.wavelength)
-    sed = np.asarray(out.sed)
+    wave = np.asarray(out.wave_rest)
+    sed = np.asarray(out.rest_sed())
     print(f"\n{name}:")
     print(f"  SED min/max: {sed.min():.4e} / {sed.max():.4e}")
     print(f"  NaN count: {np.isnan(sed).sum()}")

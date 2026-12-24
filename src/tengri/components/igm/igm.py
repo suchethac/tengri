@@ -1089,7 +1089,7 @@ def igm_absorption(
 
     Composes the observed-frame transmission from a *mean-IGM model* and
     optional *modifiers*, and is the ONE call every observed-frame consumer
-    uses (the exact ``predict_obs_sed`` path and the :class:`IGMSEDComponent`
+    uses (the exact ``pred.obs_sed()`` path and the :class:`IGMSEDComponent`
     photometry/spectroscopy projection), so all paths stay consistent (#932):
 
     * **mean IGM**: resolved once from the registry
@@ -1098,7 +1098,7 @@ def igm_absorption(
       replaced by the patchy-reionization model when ``igm_patchy`` is set.
     * **DLA**: an optional multiplicative damped-Lyman-α absorber layered on
       top of the mean IGM (``use_dla``), so photometry and spectroscopy both
-      see it rather than only ``predict_obs_sed``.
+      see it rather than only ``pred.obs_sed()``.
 
     New CGM prescriptions are added as new *registry models* (like
     ``asada25``), not flags: keeping the per-model dispatch flat.

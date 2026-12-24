@@ -70,8 +70,7 @@ print(f"Intrinsic model free params: {model_intrinsic.spec.free_params}")
 params_intrinsic = model_intrinsic.spec.sample(key)
 print(f"Sampled params keys: {list(params_intrinsic.keys())}")
 
-result_intrinsic = model_intrinsic.predict_rest_sed(params_intrinsic, wave=wave_rest)
-sed_intrinsic_np = np.array(result_intrinsic.sed)
+sed_intrinsic_np = np.array(model_intrinsic.predict(params_intrinsic).rest_sed(wave_rest))
 
 print(f"Intrinsic SED shape: {sed_intrinsic_np.shape}")
 print(f"Intrinsic SED min/max: {sed_intrinsic_np.min():.4e} / {sed_intrinsic_np.max():.4e}")
@@ -110,8 +109,7 @@ print(f"Dust model free params: {model_dust.spec.free_params}")
 params_dust = model_dust.spec.sample(key)
 print(f"Sampled params keys: {list(params_dust.keys())}")
 
-result_dust = model_dust.predict_rest_sed(params_dust, wave=wave_rest)
-sed_dust_np = np.array(result_dust.sed)
+sed_dust_np = np.array(model_dust.predict(params_dust).rest_sed(wave_rest))
 
 print(f"Dust SED shape: {sed_dust_np.shape}")
 print(f"Dust SED min/max: {sed_dust_np.min():.4e} / {sed_dust_np.max():.4e}")

@@ -26,7 +26,7 @@ Key differences vs v1
   matching v1 (spin-dependent radiative efficiency η).
 - All components computed in erg/s/Hz consistently (CGS standardization).
   Conversion to νL_ν [Lsun] happens only at the plotting stage.
-- Total SED = explicit sum of components (not from predict_rest_sed,
+- Total SED = explicit sum of components (not from model.predict(p).rest_sed(),
   which inherits the wNE Q_H ≈ 0 bug).
 
 Usage

@@ -95,7 +95,7 @@ class IGMSEDComponentConfig(SEDComponentConfig):
     use_dla : bool
         Multiply by a damped-Lyman-α absorber (params read at apply time),
         so photometry/spectroscopy see the DLA: not only
-        ``predict_obs_sed``. Default ``False``.
+        ``pred.obs_sed()``. Default ``False``.
     """
 
     name: str = "igm"

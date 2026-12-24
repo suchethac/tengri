@@ -322,6 +322,28 @@ _PRECOMPUTE_METHOD_REASON = (
     "built at build time: pass `approx=SpectrumPrecomp()` to `SEDModel.build`"
 )
 
+#: The four SEDModel methods removed in #3547. Each replacement is the
+#: ``Prediction`` accessor of the single ``model.predict(params)`` pass.
+_REMOVED_SED_MODEL_METHODS = {
+    "predict_rest_sed": (
+        "`SEDModel.predict_rest_sed` was removed in #3547 -- "
+        "use `model.predict(params).rest_sed()` and `pred.wave_rest`"
+    ),
+    "predict_obs_sed": (
+        "`SEDModel.predict_obs_sed` was removed in #3547 -- "
+        "use `model.predict(params).obs_sed()` and `pred.wave_obs`"
+    ),
+    "predict_magnitudes": (
+        "`SEDModel.predict_magnitudes` was removed in #3547 -- "
+        "use `model.predict(params).magnitudes()`"
+    ),
+    "predict_luminosity": (
+        "`SEDModel.predict_luminosity` was removed in #3547 -- "
+        "use `model.predict(params).rest_sed() / L_SUN` from "
+        "`tengri.utils.physics_constants`"
+    ),
+}
+
 #: The Gyr timing prior is a Fixed-only alias since #2748; the wording mirrors
 #: ``check_free_gyr_alias`` in src/tengri/parameters/timing.py.
 #: Spellings of the Gyr timing prior: the flat name, and the ``sfh`` group short name.
@@ -408,6 +430,8 @@ def _scan_removed_names(tree: ast.AST):
                 and not (isinstance(fn.value, ast.Name) and fn.value.id in module_names)
             ):
                 yield node.lineno, _PRECOMPUTE_METHOD_REASON
+            if isinstance(fn, ast.Attribute) and fn.attr in _REMOVED_SED_MODEL_METHODS:
+                yield node.lineno, _REMOVED_SED_MODEL_METHODS[fn.attr]
             for kw in node.keywords:
                 # The Gyr spelling as a keyword of any call (Parameters, build, dict).
                 if kw.arg in _GYR_PRIOR_KEYS and _is_free_gyr_prior(kw.value):
