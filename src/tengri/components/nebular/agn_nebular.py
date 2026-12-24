@@ -608,6 +608,10 @@ def _synthesizer_line_ids_by_wavelength(ids, wavelengths) -> tuple[str, ...]:
     return tuple(names[k] for k in order)
 
 
+#: Solar mass of the Synthesizer grids [kg]: their ``mass[0]`` is exactly 1e8 Msun with it.
+SYNTHESIZER_M_SUN_KG = 1.98841586e30
+
+
 def _load_synthesizer_nlr_grid(filepath: str | Path) -> SynthesizerGridData:
     """Load Synthesizer CLOUDY c23.01 AGN NLR grid from HDF5.
 
@@ -644,40 +648,43 @@ def _load_synthesizer_nlr_grid(filepath: str | Path) -> SynthesizerGridData:
             "Download or generate the grid with Synthesizer Box credentials."
         )
 
+    # Every conversion runs in float64 NumPy and only the converted tables become device
+    # arrays: the masses [kg] and the 1e-99 line floor do not fit in float32.
     with h5py.File(filepath, "r") as f:
         # Load axes: order from root attributes is preserved in the grid
-        mass_kg = jnp.array(f["axes"]["mass"][:])
-        eddington = jnp.array(f["axes"]["accretion_rate_eddington"][:])
-        cosine_inc = jnp.array(f["axes"]["cosine_inclination"][:])
-        metallicities = jnp.array(f["axes"]["metallicities"][:])
-        ionU = jnp.array(f["axes"]["ionisation_parameter"][:])
-        nH = jnp.array(f["axes"]["hydrogen_density"][:])
+        mass_kg = np.asarray(f["axes"]["mass"][:], dtype=np.float64)
+        eddington = np.asarray(f["axes"]["accretion_rate_eddington"][:], dtype=np.float64)
+        cosine_inc = np.asarray(f["axes"]["cosine_inclination"][:], dtype=np.float64)
+        metallicities = np.asarray(f["axes"]["metallicities"][:], dtype=np.float64)
+        ionU = np.asarray(f["axes"]["ionisation_parameter"][:], dtype=np.float64)
+        nH = np.asarray(f["axes"]["hydrogen_density"][:], dtype=np.float64)
 
         # Convert to log10 where appropriate. The grid stores BH mass in kg; the
         # backend's API uses log10(M_sun) (and its defaults assume it), so convert
         # here: otherwise the mass coordinate sits ~30 dex off the grid and is
         # silently clamped to an edge. M_sun = 1.98841586e30 kg (the grid's own
         # convention: its mass[0] = 1.988e38 kg is exactly 1e8 M_sun).
-        _M_SUN_KG = 1.98841586e30
-        mass_axis = jnp.log10(mass_kg / _M_SUN_KG)
-        eddington_axis = jnp.log10(eddington)
+        mass_axis = np.log10(mass_kg / SYNTHESIZER_M_SUN_KG)
+        eddington_axis = np.log10(eddington)
         cosine_axis = cosine_inc  # Linear
-        metallicity_axis = jnp.log10(metallicities)
-        logU_axis = jnp.log10(ionU)
-        logn_axis = jnp.log10(nH)
+        metallicity_axis = np.log10(metallicities)
+        logU_axis = np.log10(ionU)
+        logn_axis = np.log10(nH)
 
         # Load emission lines
         # ``lines/wavelength`` holds Cloudy c23.01's line labels: AIR above 2000
         # Angstrom (H-alpha 6562.80, [O III] 5006.84, Pa-alpha 18751.0). Convert
         # them once, here; everything downstream is vacuum.
-        line_wav = jnp.array(cloudy_labels_to_vacuum(f["lines"]["wavelength"][:]))
-        line_lum = jnp.array(f["lines"]["luminosity"][:])  # (2,2,2,2,2,2,215)
+        line_wav = cloudy_labels_to_vacuum(f["lines"]["wavelength"][:])
+        line_lum = np.asarray(f["lines"]["luminosity"][:], dtype=np.float64)  # (2,2,2,2,2,2,215)
         line_ids = _synthesizer_line_ids_by_wavelength(
             f["lines"]["id"][:], f["lines"]["wavelength"][:]
         )
 
         # Load log10(specific ionizing luminosity for HI)
-        log10_qh_specific = jnp.array(f["log10_specific_ionising_luminosity"]["HI"][:])
+        log10_qh_specific = np.asarray(
+            f["log10_specific_ionising_luminosity"]["HI"][:], dtype=np.float64
+        )
 
         # Load the reprocessed nebular spectrum (continuum + lines) on the grid's
         # native wavelength axis: the array UnifiedAGN extracts for NLR/BLR.
@@ -706,23 +713,22 @@ def _load_synthesizer_nlr_grid(filepath: str | Path) -> SynthesizerGridData:
     # Convert from W·s/photons to L_sun·s/photons:
     # L_sun = 3.828e33 erg/s = 3.828e26 W
     # L_sun·s/photon = 3.828e26 W·s/photon
-    log_line_lum_per_qh_w = (
-        jnp.log10(jnp.maximum(line_lum, 1e-99)) - log10_qh_specific[:, :, :, :, :, :, None]
-    )
-    log_L_sun = jnp.log10(L_SUN / 1e7)  # Convert erg/s to W
+    log_line_lum = np.log10(np.maximum(line_lum, 1e-99))
+    log_line_lum_per_qh_w = log_line_lum - log10_qh_specific[:, :, :, :, :, :, None]
+    log_L_sun = np.log10(L_SUN / 1e7)  # Convert erg/s to W
     log_line_per_qh = log_line_lum_per_qh_w - log_L_sun
 
     return SynthesizerGridData(
-        mass_axis=mass_axis,
-        eddington_axis=eddington_axis,
-        cosine_axis=cosine_axis,
-        metallicity_axis=metallicity_axis,
-        logU_axis=logU_axis,
-        logn_axis=logn_axis,
-        line_wavelengths_aa=line_wav,
-        log_line_per_qh=log_line_per_qh,
-        log_qh_specific=log10_qh_specific,
-        log_line_per_lbol=jnp.log10(jnp.maximum(line_lum, 1e-99)),
+        mass_axis=jnp.asarray(mass_axis),
+        eddington_axis=jnp.asarray(eddington_axis),
+        cosine_axis=jnp.asarray(cosine_axis),
+        metallicity_axis=jnp.asarray(metallicity_axis),
+        logU_axis=jnp.asarray(logU_axis),
+        logn_axis=jnp.asarray(logn_axis),
+        line_wavelengths_aa=jnp.asarray(line_wav),
+        log_line_per_qh=jnp.asarray(log_line_per_qh),
+        log_qh_specific=jnp.asarray(log10_qh_specific),
+        log_line_per_lbol=jnp.asarray(log_line_lum),
         line_ids=line_ids,
         spectra_wavelengths_aa=spectra_wav,
         nebular_per_lbol=nebular_per_lbol,
@@ -788,8 +794,6 @@ class SynthesizerNLRBackend:
     has_continuum = False
 
     def __init__(self, grid_path: str | Path) -> None:
-        # Stored so the lazy singleton accessors can detect a grid-path change
-        # on repeat calls (without it, the second call AttributeErrors).
         self.grid_path = str(grid_path)
         self.grid = _load_synthesizer_nlr_grid(grid_path)
 
@@ -989,6 +993,7 @@ class SynthesizerNLRBackend:
         log_metallicity: float = -2.0,
         log_ionU: float = -2.0,
         log_nH: float = 4.0,
+        _template: jnp.ndarray | None = None,
     ) -> jnp.ndarray:
         r"""Reprocessed nebular :math:`L_\nu` reproducing Synthesizer's UnifiedAGN.
 
@@ -1008,6 +1013,9 @@ class SynthesizerNLRBackend:
             Line-region covering fraction. Default 0.1.
         log_bh_mass, log_eddington, log_metallicity, log_ionU, log_nH : float
             Grid coordinates (``cosine_inclination`` is held at 0.5 internally).
+        _template : ndarray or None, optional
+            This grid's ``nebular_per_lbol`` passed as a traced argument, so a compiled
+            model does not hold it as a constant. ``None`` reads it from the backend.
 
         Returns
         -------
@@ -1033,8 +1041,9 @@ class SynthesizerNLRBackend:
                 "with the current loader or supply a grid that stores /spectra."
             )
 
-        # Reverse leading (six parameter) axes to ascending, matching the line path.
-        sl = grid.nebular_per_lbol  # (n_mass, n_edd, n_cos, n_met, n_ionU, n_nH, n_wave)
+        # Reverse leading (six parameter) axes to ascending, matching the line path. The
+        # table has the axis order of ``SynthesizerGridData``, then wavelength.
+        sl = grid.nebular_per_lbol if _template is None else _template
         if self._mass_descending:
             sl = sl[::-1]
         if self._edd_descending:

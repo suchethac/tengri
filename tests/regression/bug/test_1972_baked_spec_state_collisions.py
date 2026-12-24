@@ -125,9 +125,9 @@ def test_mirror_map_keys_the_engine_cache(ssp, obs):
     Before the fix both specs got ``{'dust_tau_bc': 'dust_tau_diff'}``, so the
     second silently tied ``dust_tau_bc`` to the wrong parameter.
     """
-    common = dict(dust_tau_diff=Uniform(0.0, 0.6), dust_slope=Uniform(-1.2, -0.9))
+    common = dict(dust_tau_diff=Uniform(0.0, 0.6))
     fa = _spec_fitter(ssp, obs, **common, dust_tau_bc="dust_tau_diff")
-    fb = _spec_fitter(ssp, obs, **common, dust_tau_bc="dust_slope")
+    fb = _spec_fitter(ssp, obs, **common, dust_tau_bc="sfh_dpl_alpha")
 
     assert fa.spec.mirrors != fb.spec.mirrors, "fixture must differ in the mirror map"
     assert fa._engine_cache_key() != fb._engine_cache_key(), "mirror map must key the cache"

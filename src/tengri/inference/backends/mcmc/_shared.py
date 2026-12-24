@@ -2527,6 +2527,34 @@ def _sequential_map(f):
     return mapped
 
 
+@functools.lru_cache(maxsize=32)
+def _start_fn(sampler_init, log_posterior_2arg):
+    """Per-chain start ``(position, data_args) -> state``, memoized like the chain blocks.
+
+    The log density is cached per model on everything it bakes in (``_get_flat_logdensity``),
+    so one start function serves every fit whose only change is the data.
+    """
+
+    def start(position, data_args):
+        return sampler_init(position, lambda p: log_posterior_2arg(p, data_args))
+
+    return start
+
+
+@functools.lru_cache(maxsize=32)
+def _mapped_start(start_fn, mode, devices):
+    """Return ``start_fn`` mapped over the chains, the data unmapped, memoized across fits."""
+    if mode == "pmap":
+        return jax.pmap(start_fn, devices=devices, in_axes=(0, None))
+    if mode == "sequential":
+
+        def run(positions, data_args):
+            return jax.lax.map(lambda p: start_fn(p, data_args), positions)
+
+        return jax.jit(run)
+    return jax.vmap(start_fn, in_axes=(0, None))
+
+
 def _init_chains(init_state_fn, mapper, init_flat_batch, per_chain_init_keys):
     """Build every chain's initial state through ``mapper`` (vmap, pmap or sequential)."""
     import inspect as _inspect
@@ -2664,6 +2692,7 @@ def _vmap_chains(
     block_args=(),
     on_first_block=None,
     settle_fn=None,
+    start_data=None,
 ) -> Any:
     """Run ``n_chains`` independent MCMC chains via ``jax.vmap``, ``jax.pmap`` or sequentially.
 
@@ -2731,6 +2760,11 @@ def _vmap_chains(
     settle_fn : callable(starts, key) -> starts, optional
         Applied to the jittered starts before the chains are initialized
         (``chains.settle_starts``). ``None`` keeps the jittered starts.
+    start_data : pytree, optional
+        Data handed to ``init_state_fn(init_pos_for_chain, start_data)`` as an argument.
+        ``init_state_fn`` must then be a stable object across fits (:func:`_start_fn`), and
+        its mapped program is reused when only the data change. ``None`` (default) calls
+        ``init_state_fn`` without it and compiles it for each fit.
 
     Returns
     -------
@@ -2754,13 +2788,17 @@ def _vmap_chains(
             block_args=block_args,
             on_first_block=on_first_block,
             settle_fn=settle_fn,
+            start_data=start_data,
         )
 
     init_flat_batch, per_chain_init_keys, per_chain_keys = _chain_inputs(
         init_flat, chain_key, n_chains, n_iter, jitter_scale, settle_fn
     )
     mapper = _sequential_map if layout == "sequential" else jax.vmap
-    states = _init_chains(init_state_fn, mapper, init_flat_batch, per_chain_init_keys)
+    if start_data is not None:
+        states = _mapped_start(init_state_fn, layout, ())(init_flat_batch, start_data)
+    else:
+        states = _init_chains(init_state_fn, mapper, init_flat_batch, per_chain_init_keys)
     if chain_block_fn is not None:
         return _sample_block_chains(
             chain_block_fn,
@@ -2792,6 +2830,7 @@ def _parallel_chains(
     block_args=(),
     on_first_block=None,
     settle_fn=None,
+    start_data=None,
 ):
     """Run ``n_chains`` MCMC chains on separate devices via ``jax.pmap``.
 
@@ -2810,7 +2849,7 @@ def _parallel_chains(
     Parameters
     ----------
     init_state_fn, chain_scan_fn, init_flat, chain_key, n_chains, n_iter, \
-    n_burnin, jitter_scale, chain_block_fn, block_args
+    n_burnin, jitter_scale, chain_block_fn, block_args, start_data
         Identical to :func:`_vmap_chains`.
 
     Returns
@@ -2835,9 +2874,16 @@ def _parallel_chains(
     init_flat_batch, per_chain_init_keys, per_chain_keys = _chain_inputs(
         init_flat, chain_key, n_chains, n_iter, jitter_scale, settle_fn
     )
-    states = _init_chains(
-        init_state_fn, lambda f: jax.pmap(f, devices=devices), init_flat_batch, per_chain_init_keys
-    )
+    if start_data is not None:
+        start = _mapped_start(init_state_fn, "pmap", tuple(devices))
+        states = start(init_flat_batch, start_data)
+    else:
+        states = _init_chains(
+            init_state_fn,
+            lambda f: jax.pmap(f, devices=devices),
+            init_flat_batch,
+            per_chain_init_keys,
+        )
     if chain_block_fn is not None:
         return _sample_block_chains(
             chain_block_fn,

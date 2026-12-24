@@ -522,8 +522,9 @@ def _run_map_scipy(
 
     # ``losses`` always has at least the seeded initial-point value (above),
     # even when scipy converges in zero iterations and ``callback`` never
-    # fires, so no ``if losses else`` fallback is needed here.
-    loss_hist = jnp.asarray(losses)
+    # fires, so no ``if losses else`` fallback is needed here. ``device_put``
+    # compiles nothing; ``jnp.asarray`` compiles a copy for each new length.
+    loss_hist = jax.device_put(np.asarray(losses))
 
     return Posterior(
         samples=None,

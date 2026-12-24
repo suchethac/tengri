@@ -1,0 +1,3 @@
+Fixed
+- In float32, the AGN types `multicolor_agn`, `unified_nlr_blr`, `kubota_done`, `kubota_done_full`, `adaf` and `qsogen` predicted wrong or non-finite values: the spectral shape was taken at a very faint reference luminosity instead of the model's own `agn_log_lbol`. Photometry was off by up to 99 % for the first four, 260 % for `adaf` and 10 % for `qsogen`. All AGN types now agree with float64 to about 2e-5 in the bands (#4449). Float64, the default, was correct.
+- `qsogen` with a radio component no longer gives NaN at radio wavelengths in float32, which also dropped the AGN light from the photometry (#4449). Float64 values change only at rounding level.

@@ -40,6 +40,9 @@ class TestIdentityMapPropagation:
         free-param fallback isn't exercised; we only test recognized pass-through."""
 
         class _Stub:
+            def __init__(self):
+                self.mirrors = {}
+
             def get_distribution(self, name):
                 raise KeyError(name)
 

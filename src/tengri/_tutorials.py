@@ -799,15 +799,17 @@ _JOINT_PHOT_SPEC = _Tutorial(
         )
 
         # 3. Bundle into one Observation
-        obs = tengri.Observation(photometry=photometry,
-                                 spectroscopy=spectroscopy)
+        obs = tengri.Observation(
+            photometry=photometry,
+            spectroscopy=spectroscopy,
+            line_treatment=tengri.LineTreatment(mode="marginalized"),  # closed form
+        )
 
-        # 4. Build the spec: emission lines marginalized analytically
+        # 4. Build the spec
         spec = tengri.Parameters(
             mean_sfh_type="dpl",
             redshift=tengri.Fixed(z_observed),
             nebular_backend="cue",        # ionization-parameter free
-            eline_marginalize=True,       # closed-form line marginalization
         )
         model = tengri.SEDModel(spec, ssp_data, observation=obs)
 

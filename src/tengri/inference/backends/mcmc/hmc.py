@@ -20,6 +20,7 @@ from tengri.inference.backends.mcmc._shared import (
     _get_hmc_kernel,
     _set_cached_adaptation,
     _stabilize_dense_mass_step,
+    _start_fn,
     _vmap_chains,
     adaptation_method_key,
     final_window_divergence_frac,
@@ -361,14 +362,10 @@ def run_hmc(
     key, chain_key = jax.random.split(key)
     sample_params = (parameters["step_size"], parameters["inverse_mass_matrix"])
     if n_chains > 1:
-
-        def _init(p):
-            return blackjax.mcmc.hmc.init(p, ld_1arg)
-
         with compile_timer("hmc_chain_scan_vmap", fitter.compile_signature(), method="mcmc_hmc"):
             # Block form, as NUTS: the mapped block is memoized, so draw counts reuse it.
             (positions, divergent), _ = _vmap_chains(
-                _init,
+                _start_fn(blackjax.mcmc.hmc.init, log_posterior_flat_2arg),
                 None,
                 init_flat=init_flat,
                 chain_key=chain_key,
@@ -379,6 +376,7 @@ def run_hmc(
                 chain_block_fn=_hmc_block_fn(log_posterior_flat_2arg, hmc_cfg),
                 chain_full_block_fn=_hmc_full_block_fn(log_posterior_flat_2arg, hmc_cfg),
                 block_args=(data_args, sample_params),
+                start_data=data_args,
             )
             jax.block_until_ready(positions)
         _multichain_burnin_done = True

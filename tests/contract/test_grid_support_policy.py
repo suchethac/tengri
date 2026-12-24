@@ -16,6 +16,10 @@ the edge and has a zero gradient. The policy for every component registered in
 
 :data:`~tengri.components.grid_support.EXTRAPOLATING_SUPPORT` (Cue, a neural
 emulator) keeps the warning and never raises.
+:data:`~tengri.components.grid_support.WARN_ONLY_SUPPORT` (the Synthesizer AGN line
+grids) also warns, and shares two axes with the disc. Those rows have their own contract
+on synthetic grids, which run on every machine:
+``tests/contract/test_synthesizer_agn_metallicity_edge.py``.
 
 The parametrization runs over every ``(selector, name, parameter)`` the build
 grammar accepts. Two exclusions are documented in :data:`_NOT_IN_GRAMMAR`.
@@ -33,7 +37,12 @@ import tengri
 from tengri import DEFAULT, FREE, Fixed, Observation, Photometry
 from tengri._data_setup import find_data_str
 from tengri.components.agn.blocks.runner import RecipeWarning
-from tengri.components.grid_support import EXTRAPOLATING_SUPPORT, GRID_SUPPORT, grid_support
+from tengri.components.grid_support import (
+    EXTRAPOLATING_SUPPORT,
+    GRID_SUPPORT,
+    WARN_ONLY_SUPPORT,
+    grid_support,
+)
 from tengri.components.stellar.sps.dsps_wrapper import SSPData
 from tengri.config.exceptions import GridSupportWarning, ParameterError
 from tengri.parameters import parse_groups
@@ -100,6 +109,8 @@ def _cases():
     visible in the report rather than silently absent from collection.
     """
     for selector, name in GRID_SUPPORT:
+        if (selector, name) in WARN_ONLY_SUPPORT:
+            continue
         support = grid_support(selector, name)
         if not support:
             reason = f"{selector}={name}: grid not installed (grid_support returns {{}})"
