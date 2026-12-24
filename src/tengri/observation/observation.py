@@ -2728,7 +2728,7 @@ class Observation:
                 line_t = state.derived.get("nebular_line_phot_igm_transmission")
                 cont_nodes = state.derived.get("nebular_cont_subband_waves_rest_precomp")
                 if line_t is not None and cont_nodes is not None and neb_chunks is not None:
-                    # The chunks are 5 rendered node columns per SED line, then the continuum.
+                    # The chunks are 5 node columns per SED line, then the continuum.
                     # Where the lines' profile-averaged transmission is published the lines
                     # leave the chunks (summed over their node columns, so a dust screen is
                     # kept) and take it directly; the chunks keep the continuum only.

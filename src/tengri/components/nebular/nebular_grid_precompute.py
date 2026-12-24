@@ -59,7 +59,7 @@ from tengri.components.nebular._params import (
     DEFAULT_NEB_FESC,
     PARAMS as _NEB_PARAM_DECLARATIONS,
 )
-from tengri.components.nebular._shared import _FixedLineCells, render_nebular_lines
+from tengri.components.nebular._shared import _FixedLineCells
 from tengri.components.nebular.component import NebularSEDComponent
 from tengri.components.nebular.ionizing_spectrum import straight_through_clip
 from tengri.components.nebular.nebular_band_z import (
@@ -2274,7 +2274,6 @@ def _split_band_fields(
     wave_np = np.asarray(wave, dtype=np.float64)
     n_lines = int(np.asarray(sed_line_waves).shape[0])
     sigma, delta_v = line_kinematics_at(params0, {}, observation, np.asarray(sed_line_waves))
-    shifted_waves = jnp.asarray(sed_line_waves) * (1.0 + delta_v / C_KM_S)
     if request is None:
         lnz = ln1pz_grid(ref_z, ref_z, 1)
         kernel = delta_line_band_kernel(
@@ -2326,19 +2325,17 @@ def _split_band_fields(
             "cont_subband_frac": jnp.asarray(frac),
             "cont_subband_waves_rest": jnp.asarray(lam),
         }
-    unit = jax.vmap(lambda e: render_nebular_lines(shifted_waves, e, jnp.asarray(wave_np), sigma))(
-        jnp.eye(n_lines)
-    )  # (n_lines, n_wave): each line's rendered profile [1/Hz]
-    unit = np.asarray(unit)
-    dlam = np.gradient(wave_np)
-    # The nodes sit around the line as drawn, so the velocity offset moves them too (#4255).
+    # The exact path reads a dust screen at the line as drawn, linear between the two nodes
+    # around it, so those nodes carry the same weights (the velocity offset moves them, #4255).
     stretch = 1.0 + np.asarray(delta_v, np.float64) / C_KM_S
     drawn = np.asarray(sed_line_waves, np.float64) * stretch
-    center = np.clip(np.searchsorted(wave_np, drawn), 2, wave_np.size - 3)
+    above = np.clip(np.searchsorted(wave_np, drawn), 1, wave_np.size - 1)
+    step = wave_np[above] - wave_np[above - 1]
+    frac_above = np.clip((drawn - wave_np[above - 1]) / step, 0.0, 1.0)
+    center = np.clip(above, 2, wave_np.size - 3)
     idx = center[:, None] + np.arange(-2, 3)[None, :]
-    mass = np.take_along_axis(unit, idx, axis=1) * dlam[idx]
-    tot = mass.sum(axis=1, keepdims=True)
-    weights = np.where(tot > 0.0, mass / np.where(tot > 0.0, tot, 1.0), 0.2)
+    weights = np.where(idx == above[:, None], frac_above[:, None], 0.0)
+    weights = weights + np.where(idx == above[:, None] - 1, 1.0 - frac_above[:, None], 0.0)
     return {
         **sub,
         "sed_line_node_waves": jnp.asarray(wave_np[idx]),
@@ -2683,9 +2680,8 @@ def nebular_subband_decomposition(packed, redshift, table):
         frac = jnp.where(beyond, floored / jnp.where(total > 0.0, total, 1.0), linear)
         lam_c = (1.0 - w) * l2[0] + w * l2[1]
     n_filt = cont.shape[0]
-    # Each line is spread over its rendered profile: a few points weighted by the
-    # rendered Gaussian, so a screen that steps across the line (IGM at Lyman-alpha)
-    # is averaged over the profile rather than sampled at its center.
+    # Each line sits on the two grid nodes around it, weighted linearly, so a dust screen
+    # evaluated at the nodes is the screen the exact path reads at the line.
     line_lam = jnp.asarray(table.sed_line_node_waves).reshape(-1)  # (n_lines*m,)
     w_u = jnp.asarray(table.sed_line_node_weights)  # (n_lines, m)
     phi_lines = (lines[:, None, :] * w_u[:, :, None]).reshape(-1, n_filt)

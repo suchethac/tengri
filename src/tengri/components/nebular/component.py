@@ -1110,13 +1110,13 @@ class NebularSEDComponent(TemplateThreading):
                 ) * (1.0 + jnp.asarray(grid.line_delta_v_kms) / C_KM_S)
                 if grid.cont_subband_frac is not None:
                     # The observed sub-bands at the EVALUATION redshift: each SED
-                    # line spread over its rendered profile, plus the continuum's
+                    # line on the grid nodes around it, plus the continuum's
                     # chunks. A dust screen reads them, and so does the IGM, which
                     # steps across Ly-alpha inside a band.
                     phi_sub, lam_sub = nebular_subband_decomposition(packed, z, grid)
                     derived_overrides["nebular_phot_lnu_subband_precomp"] = phi_sub
                     derived_overrides["nebular_subband_waves_rest_precomp"] = lam_sub
-                    # The decomposition packs 5 rendered line columns per SED line
+                    # The decomposition packs 5 line node columns per SED line
                     # first; the trailing K columns are the continuum chunks, which
                     # the dust-free grid branch screens at their nodes without the
                     # line columns. K is static on the table; slicing keeps one

@@ -92,6 +92,19 @@ def test_grid_matches_the_exact_path_with_dust_and_igm(ssp_data_fsps, kind, z):
     _assert_agree(ratio, z)
 
 
+@pytest.mark.parametrize("delta_v", [0.0, 300.0])
+@pytest.mark.parametrize("kind", ["cloudy", "composite"])
+def test_grid_screens_a_line_as_the_exact_path_does(ssp_data_fsps, kind, delta_v):
+    """A dust screen is read at the line, not at the node below it (10 A spacing at Lya)."""
+    ssp = _Hashable(ssp_data_fsps)
+    ratio = _flux(ssp, kind, 6.0, delta_v, "inoue14", True, "two_component") / _flux(
+        ssp, kind, 6.0, delta_v, "inoue14", False, "two_component"
+    )
+    band = _BANDS[6.0].index("hsc_i")
+    print(f"grid/exact hsc_i: {ratio[band]}")
+    assert abs(ratio[band] - 1.0) <= _RTOL
+
+
 def test_grid_builds_under_a_screen_that_republishes_the_light(ssp_data_fsps):
     """WG00 republishes ``sed_nebular`` reddened; the grid must tabulate the unscreened light."""
     model = SEDModel.build(
