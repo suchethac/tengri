@@ -1356,7 +1356,7 @@ class _CatalogFitterOriginal:
             if not record_refusals and fallback is None:
                 self._refuse_all_absent_rows()
             run_args = {
-                "forward_chunk_size": forward_chunk_size,
+                "chunk_size": chunk_size,
                 "n_pad": n_pad,
                 "devices": devices,
                 **{name: kwargs.pop(name) for name in ("verbose",) if name in kwargs},
