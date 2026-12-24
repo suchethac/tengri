@@ -51,13 +51,13 @@ def test_shock_waveprecomp_sed_unit():
     # Plain run (unit 0.0)
     jax.clear_caches()
     phot_plain = model.predict_photometry(params)
-    state_plain = model.predict_state(params)
+    state_plain = model._predict_state_scaled(params)
     shock_phot_plain = state_plain.derived["shock_phot_lnu_precomp"]
 
     # Forced unit run (float32 hat unit)
     jax.clear_caches()
     with force_sed_unit_log10(SED_UNIT_LOG10_F32):
-        state_forced = model.predict_state(params)
+        state_forced = model._predict_state_scaled(params)
         phot_forced = model.predict_photometry(params)
         shock_phot_forced = state_forced.derived["shock_phot_lnu_precomp"]
 

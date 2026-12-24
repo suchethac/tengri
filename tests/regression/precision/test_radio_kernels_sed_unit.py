@@ -24,7 +24,7 @@ from tengri.utils.scale import SED_UNIT_LOG10_F32
 
 pytestmark = pytest.mark.regression_bug
 
-_WAVE = jnp.geomspace(1.0e5, 1.0e11, 64)  # [Angstrom], 3 MHz to 30 THz
+_WAVE = np.geomspace(1.0e5, 1.0e11, 64)  # [Angstrom], 3 MHz to 30 THz
 _U = 2.0**100
 
 

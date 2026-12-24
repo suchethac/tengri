@@ -113,7 +113,7 @@ def _evaluate(recipe, extra=None):
     state = model._predict_state_scaled(params)
     out = {
         "photometry": np.asarray(model.predict_photometry(params), dtype=float),
-        "rest_sed": np.asarray(model.predict_rest_sed(params).sed, dtype=float),
+        "rest_sed": np.asarray(state.sed_intrinsic, dtype=float) * 10.0**state.sed_unit_log10,
     }
     for key, value in state.derived.items():
         if key.startswith("log_") and np.ndim(value) == 0 and np.isfinite(float(value)):
