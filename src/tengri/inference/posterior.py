@@ -28,6 +28,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri._mapping import ReadOnlyPropertyMapping
+from tengri.config.exceptions import ParameterError
 from tengri.utils.atomic_io import atomic_path
 
 # Draws per compiled kernel when lifting properties over a posterior. Peak
@@ -2870,6 +2871,16 @@ class Posterior:
 
             params = {name: _read_ds(ds) for name, ds in f["params"].items()}
 
+            from tengri.parameters.translate import _RETIRED_PARAM_HINTS
+
+            for name in {*params, *(samples or ()), *(free_names or ())}:
+                if name in _RETIRED_PARAM_HINTS:
+                    raise ParameterError(
+                        f"{path} stores the parameter {name!r}, "
+                        f"{_RETIRED_PARAM_HINTS[name]} Rename it in the file, or load "
+                        "the file with the tengri version that wrote it."
+                    )
+
             # Absent in files written before runtime values were saved; those load
             # with none, exactly as they did before.
             runtime_values = None
@@ -3087,11 +3098,11 @@ class Posterior:
 
         # Labels
         label_map = {
-            "sfh_alpha": r"$\alpha$",
-            "sfh_beta": r"$\beta$",
-            "sfh_tau_peak_gyr": r"$\tau_{\rm peak}$ (Gyr)",
-            "psd_sigma": r"$\sigma_{\rm burst}$",
-            "psd_tau_myr": r"$\tau_{\rm burst}$ (Myr)",
+            "sfh_dpl_alpha": r"$\alpha$",
+            "sfh_dpl_beta": r"$\beta$",
+            "sfh_dpl_tau_gyr": r"$\tau_{\rm peak}$ (Gyr)",
+            "sfh_field_psd_sigma": r"$\sigma_{\rm burst}$",
+            "sfh_field_psd_tau_myr": r"$\tau_{\rm burst}$ (Myr)",
             "met_logzsol": r"log Z",
             "dust_tau_bc": r"$\tau_{\rm bc}$",
             "dust_tau_diff": r"$\tau_{\rm diff}$",

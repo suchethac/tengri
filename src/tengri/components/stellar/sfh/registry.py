@@ -3406,6 +3406,10 @@ def age_universe_setting_error(key: str) -> ConfigError:
     )
 
 
+#: Removed SFH type names and what to write instead. Only refusals read this.
+RETIRED_SFH_TYPES: dict[str, str] = {"double_powerlaw": "dpl"}
+
+
 def resolve_sfh(
     mean_sfh_type: str | list[str],
     bin_edges_gyr: object = None,
@@ -3517,7 +3521,8 @@ def resolve_sfh(
     for name in mean_sfh_type:
         if name not in SFH_REGISTRY:
             valid = sorted(SFH_REGISTRY.keys())
-            raise KeyError(f"Unknown SFH model '{name}'. Valid models: {valid}")
+            hint = f" Write {RETIRED_SFH_TYPES[name]!r}." if name in RETIRED_SFH_TYPES else ""
+            raise KeyError(f"Unknown SFH model '{name}'.{hint} Valid models: {valid}")
         occurrences[name] = occurrences.get(name, 0) + 1
         specs.append(_instance_repeated_spec(SFH_REGISTRY[name], occurrences[name]))
 

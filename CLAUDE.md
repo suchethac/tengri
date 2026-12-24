@@ -264,7 +264,7 @@ model = SEDModel.build(
 - AGN cross-block normalisation policy: `agn={'type': 'composable', ...,
   'norm': 'cigale_joint' | 'independent'}` (#556). `'cigale_joint'` (default)
   ties disc/torus/polar to CIGALE's single `agn_power` reference (energy-
-  conserving; active only for `torus='skirtor'` + `agn_fracAGN>0`).
+  conserving; active only for `torus='skirtor'` + `agn_ir_frac>0`).
   `'independent'` keeps each component on its own luminosity scale (disc on
   `agn_log_lbol`, torus on `agn_power`, polar via the legacy face-on proxy) —
   the GRAHSP/AGNfitter-style bookkeeping. See `AGNSEDComponentConfig.agn_norm`.

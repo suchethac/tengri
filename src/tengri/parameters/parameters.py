@@ -66,10 +66,6 @@ from tengri._cache_keys import KeyPolicy, content, derive_key, exclude
 from tengri._display import _display
 from tengri.config.exceptions import AdvisoryWarning, ConfigError, ParameterError
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
-from tengri.parameters._aliases import (
-    resolve_param_name,
-    resolve_sfh_type,
-)
 from tengri.parameters._builders import (
     SETTINGS_KEYS,
     _build_param_registry,
@@ -792,32 +788,30 @@ class Parameters:
             raise ValueError(ELINE_BROAD_RETIRED)
         self.eline_groups = tuple(kwargs.pop("eline_groups", ()))
 
-        # --- Resolve short-form parameter aliases ---
         resolved_kwargs = {}
         detected_models = set()
         for name, val in kwargs.items():
-            new_name = resolve_param_name(name)
-            resolved_kwargs[new_name] = val
+            resolved_kwargs[name] = val
             # Auto-detect model from param name prefixes
-            if new_name.startswith("sfh_dpl_"):
+            if name.startswith("sfh_dpl_"):
                 detected_models.add("dpl")
-            elif new_name.startswith("sfh_tsnorm_"):
+            elif name.startswith("sfh_tsnorm_"):
                 detected_models.add("tsnorm")
-            elif new_name.startswith("sfh_snorm_"):
+            elif name.startswith("sfh_snorm_"):
                 detected_models.add("snorm")
-            elif new_name.startswith("sfh_norm_"):
+            elif name.startswith("sfh_norm_"):
                 detected_models.add("norm")
-            elif new_name.startswith("sfh_lnorm_"):
+            elif name.startswith("sfh_lnorm_"):
                 detected_models.add("lnorm")
-            elif new_name.startswith("sfh_const_"):
+            elif name.startswith("sfh_const_"):
                 detected_models.add("const")
-            elif new_name.startswith("sfh_exp_"):
+            elif name.startswith("sfh_exp_"):
                 detected_models.add("exp")
-            elif new_name.startswith("sfh_dexp_"):
+            elif name.startswith("sfh_dexp_"):
                 detected_models.add("dexp")
-            elif new_name.startswith("sfh_burst_"):
+            elif name.startswith("sfh_burst_"):
                 detected_models.add("burst")
-            elif new_name.startswith("sfh_field_"):
+            elif name.startswith("sfh_field_"):
                 detected_models.add("field")
 
         # --- Resolve mean_sfh_type ---
@@ -912,7 +906,7 @@ class Parameters:
 
         # --- Validate parameter names ---
         # Drop field params if field was removed (e.g., stochastic=False
-        # with short-form psd_sigma/psd_tau_myr that are Fixed)
+        # with Fixed sfh_field_* entries)
         import warnings
 
         dropped_field_priors = [
@@ -937,6 +931,10 @@ class Parameters:
         }
         for name in resolved_kwargs:
             if name not in self._valid_param_names:
+                from tengri.parameters.translate import _RETIRED_PARAM_HINTS
+
+                if name in _RETIRED_PARAM_HINTS:
+                    raise ValueError(f"Unknown parameter {name!r}: {_RETIRED_PARAM_HINTS[name]}")
                 valid_sorted = sorted(self._valid_param_names)
                 raise ValueError(
                     f"Unknown parameter '{name}' for mean_sfh_type={mean_sfh_type}. "
@@ -1998,7 +1996,7 @@ class Parameters:
             detected_models = set()
 
         if raw_sfh_type is not None:
-            result = resolve_sfh_type(raw_sfh_type)
+            result = [raw_sfh_type] if isinstance(raw_sfh_type, str) else list(raw_sfh_type)
 
             # Honor stochastic kwarg
             if explicit_stochastic is True and "field" not in result:

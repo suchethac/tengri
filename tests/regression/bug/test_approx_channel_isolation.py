@@ -92,7 +92,7 @@ _AGN = {
     "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
     "norm": "cigale_joint",
     "log_lbol": Fixed(10.5),  # #2069: pinned to break flat direction
-    "fracAGN": 0.1,
+    "ir_frac": 0.1,
 }
 
 #: herschel_250 is load-bearing: the nebular light reaches 250 um only by being

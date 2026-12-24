@@ -60,10 +60,6 @@ import functools
 import math
 import warnings
 
-from tengri.parameters._aliases import (
-    _REVERSE_ALIASES,
-    find_short_param,
-)
 from tengri.parameters._builders import _resolve_lazy_bucket
 from tengri.parameters.timing import alias_gyr_timings, gyr_supplies_fraction
 from tengri.utils.physics_constants import LOG10_ZSUN
@@ -234,8 +230,6 @@ def __getattr__(name: str):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-# (Reverse alias map now managed in _aliases.py: imported at top)
-
 # ── Factory ────────────────────────────────────────────────────────
 
 
@@ -361,9 +355,6 @@ def _build_param_map(
 
 
 # ── Translation functions ──────────────────────────────────────────
-
-
-# (find_short_param moved to _aliases.py: imported at top)
 
 
 def _apply_timing_frac(internal, params, param_map, spec):
@@ -510,57 +501,44 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
                 if is_sfh:
                     internal[pub_name] = translated
         else:
-            # Check short-form alias: find short name that maps to pub_name
-            alias_val = find_short_param(params, pub_name)
-            if alias_val is not None:
-                if isinstance(alias_val, str):
-                    internal[int_name] = alias_val
+            # Fall back to fixed value from spec, or skip if absent.
+            #
+            # ``param_map`` is built from a registry that may include
+            # auto-derived entries from SEDComponents (AGN, Radio,
+            # IGM, X-ray) regardless of whether the active
+            # spec actually uses them. When a spec doesn't use a
+            # given component, its parameters are absent from both
+            # ``params`` and ``spec``: silently skipping the entry
+            # is correct (the param has no internal use either, since
+            # the SEDModel doesn't dispatch to that component). Free
+            # params that ARE in spec but missing from params still
+            # fail loudly.
+            try:
+                dist = spec.get_distribution(pub_name)
+            except KeyError:
+                # Param isn't in spec at all → treat as inactive,
+                # skip silently. Auto-derived AGN/Radio/IGM/X-ray
+                # entries fall here when the user opts out of those
+                # components by simply not setting their params.
+                continue
+            if dist.is_fixed:
+                fixed_val = dist.bounds[0]
+                if isinstance(fixed_val, str) or fixed_val is None:
+                    # String-typed Fixed config (e.g. shock_abundance="solar"):
+                    # bounds[0] is the literal value, not a numeric range. Pass
+                    # through verbatim: downstream code branches on the string.
+                    # None handles enum-typed Fixed where bounds isn't populated.
+                    resolved = fixed_val if fixed_val is not None else dist.value
+                    internal[int_name] = resolved
                     if is_sfh:
-                        internal[pub_name] = alias_val
+                        internal[pub_name] = resolved
                 else:
-                    translated = _to_internal(pub_name, alias_val, scale, offset)
+                    translated = _to_internal(pub_name, fixed_val, scale, offset)
                     internal[int_name] = translated
                     if is_sfh:
                         internal[pub_name] = translated
-            else:
-                # Fall back to fixed value from spec, or skip if absent.
-                #
-                # ``param_map`` is built from a registry that may include
-                # auto-derived entries from SEDComponents (AGN, Radio,
-                # IGM, X-ray) regardless of whether the active
-                # spec actually uses them. When a spec doesn't use a
-                # given component, its parameters are absent from both
-                # ``params`` and ``spec``: silently skipping the entry
-                # is correct (the param has no internal use either, since
-                # the SEDModel doesn't dispatch to that component). Free
-                # params that ARE in spec but missing from params still
-                # fail loudly.
-                try:
-                    dist = spec.get_distribution(pub_name)
-                except KeyError:
-                    # Param isn't in spec at all → treat as inactive,
-                    # skip silently. Auto-derived AGN/Radio/IGM/X-ray
-                    # entries fall here when the user opts out of those
-                    # components by simply not setting their params.
-                    continue
-                if dist.is_fixed:
-                    fixed_val = dist.bounds[0]
-                    if isinstance(fixed_val, str) or fixed_val is None:
-                        # String-typed Fixed config (e.g. shock_abundance="solar"):
-                        # bounds[0] is the literal value, not a numeric range. Pass
-                        # through verbatim: downstream code branches on the string.
-                        # None handles enum-typed Fixed where bounds isn't populated.
-                        resolved = fixed_val if fixed_val is not None else dist.value
-                        internal[int_name] = resolved
-                        if is_sfh:
-                            internal[pub_name] = resolved
-                    else:
-                        translated = _to_internal(pub_name, fixed_val, scale, offset)
-                        internal[int_name] = translated
-                        if is_sfh:
-                            internal[pub_name] = translated
-                elif not _physical_given_for_latent(pub_name, params):
-                    raise KeyError(f"Free parameter '{pub_name}' not found in params dict")
+            elif not _physical_given_for_latent(pub_name, params):
+                raise KeyError(f"Free parameter '{pub_name}' not found in params dict")
 
     # Handle field latent vector (both full and short names)
     if has_field:
@@ -586,13 +564,12 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
 def _recognized_param_keys(param_map):
     """Set of keys ``params`` may legally contain for a given param_map.
 
-    Combines public names, short-form aliases, latent-vector slots and array-data
+    Combines public names, latent-vector slots and array-data
     inputs (tabulated SFH, metallicity history). Internal names are not
     recognized: the translation reads only public names, so an internal name
     would be silently ignored. Pure-Python; cheap enough to call per predict.
     """
     recognized = set(param_map.keys())
-    recognized.update(_REVERSE_ALIASES.values())
     recognized.update({"sfh_field_xi", "psd_xi"})
     recognized.update({"sfh_t_gyr", "sfh_sfr", "met_history"})
     # Optional runtime scalars for the tabulated SFH (#2621): an age cut and
@@ -654,6 +631,22 @@ _RETIRED_PARAM_HINTS: dict[str, str] = {
         "retired: the TEA law (Faucher & Blanton 2024, Eq. 3) reads 'dust_tea_slope' "
         "(the power-law slope p) and 'dust_tea_bump' (b_UV / A_V); set both."
     ),
+    **{
+        old: f"removed: write {new!r}."
+        for old, new in (
+            ("sfh_alpha", "sfh_dpl_alpha"),
+            ("sfh_beta", "sfh_dpl_beta"),
+            ("sfh_tau_peak_gyr", "sfh_dpl_tau_gyr"),
+            ("psd_sigma", "sfh_field_psd_sigma"),
+            ("psd_tau_myr", "sfh_field_psd_tau_myr"),
+            ("agn_polar_temperature", "agn_polar_T"),
+            ("dust_tdust", "dust_T"),
+            ("dust_fpah", "dust_f_pah"),
+            ("agn_fracAGN", "agn_ir_frac"),
+            ("agn_frac_agn", "agn_torus_frac"),
+            ("agn_frac", "agn_lum_ratio"),
+        )
+    },
 }
 
 #: The retired opening-angle spellings (one public ``agn_oa_deg``, per-torus default).
@@ -711,8 +704,8 @@ def check_unknown_params(params, param_map):
     Raises
     ------
     UnknownParameterError
-        If any key in ``params`` is not a recognized public, alias, latent,
-        array-data, or internal name.
+        If any key in ``params`` is not a recognized public, latent or
+        array-data name.
     """
     unrecognized = _unknown_param_keys(params, param_map)
     if unrecognized:
@@ -749,7 +742,7 @@ def check_missing_free_params(params, spec, param_map=None):
     ------
     MissingParameterError
         If any free parameter of ``spec`` is absent from ``params`` under
-        its public name, short-form alias, and internal name.
+        its public name and internal name.
 
     Notes
     -----
@@ -774,8 +767,6 @@ def check_missing_free_params(params, spec, param_map=None):
         if _physical_given_for_latent(pub_name, params):
             continue
         if gyr_supplies_fraction(pub_name, params):
-            continue
-        if find_short_param(params, pub_name) is not None:
             continue
         if param_map is not None and pub_name in param_map and param_map[pub_name][0] in params:
             continue

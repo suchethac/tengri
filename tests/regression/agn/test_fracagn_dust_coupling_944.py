@@ -51,7 +51,7 @@ class TestFracAGNDustCoupling944:
                     "type": "composable",
                     "norm": "cigale_joint",
                     "torus": {"type": "skirtor"},
-                    "fracAGN": Fixed(0.3),
+                    "ir_frac": Fixed(0.3),
                 },
                 redshift=Fixed(0.1),
             )
@@ -79,7 +79,7 @@ class TestFracAGNDustCoupling944:
                     "type": "composable",
                     "norm": "cigale_joint",
                     "torus": {"type": "skirtor"},
-                    "fracAGN": FREE,
+                    "ir_frac": FREE,
                 },
                 redshift=Fixed(0.1),
             )
@@ -159,7 +159,7 @@ class TestFracAGNDustCoupling944:
                 "type": "composable",
                 "norm": "cigale_joint",
                 "torus": {"type": "skirtor"},
-                "fracAGN": Fixed(0.3),
+                "ir_frac": Fixed(0.3),
             },
             redshift=Fixed(0.1),
         )
@@ -200,7 +200,7 @@ class TestFracAGNDustCoupling944:
                 "blr": {"type": "none"},
                 "feii": {"type": "none"},
                 "atten": {"type": "none"},
-                "fracAGN": Fixed(0.3),
+                "ir_frac": Fixed(0.3),
             },
             redshift=Fixed(0.1),
         )
@@ -252,7 +252,7 @@ class TestFracAGNDustCoupling944:
                 "type": "composable",
                 "norm": norm_mode,
                 "torus": {"type": "skirtor"},
-                "fracAGN": Fixed(0.3),
+                "ir_frac": Fixed(0.3),
             },
             redshift=Fixed(0.1),
         )

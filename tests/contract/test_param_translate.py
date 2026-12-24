@@ -5,11 +5,11 @@ import warnings
 
 import pytest
 
+from tengri.config.exceptions import UnknownParameterError
 from tengri.parameters.translate import (
     _NON_SFH_PARAM_MAP,
     LOG10_ZSUN,
     _build_param_map,
-    find_short_param,
     get_internal_params,
 )
 
@@ -63,47 +63,6 @@ class TestBuildParamMap:
         assert int_name == "log_z_abs"
         assert scale == 1.0
         assert offset == LOG10_ZSUN
-
-
-# ── Tests for find_short_param ───────────────────────────────────
-
-
-class TestFindLegacyParam:
-    """Tests for the legacy alias lookup."""
-
-    def test_finds_psd_sigma(self):
-        params = {"psd_sigma": 0.5}
-        result = find_short_param(params, "sfh_field_psd_sigma")
-        assert result == 0.5
-
-    def test_finds_psd_tau_myr(self):
-        params = {"psd_tau_myr": 200.0}
-        result = find_short_param(params, "sfh_field_psd_tau_myr")
-        assert result == 200.0
-
-    def test_finds_sfh_alpha(self):
-        params = {"sfh_alpha": 1.5}
-        result = find_short_param(params, "sfh_dpl_alpha")
-        assert result == 1.5
-
-    def test_returns_none_for_unknown(self):
-        params = {"some_other": 1.0}
-        result = find_short_param(params, "sfh_field_psd_sigma")
-        assert result is None
-
-    def test_returns_none_when_alias_absent(self):
-        params = {}
-        result = find_short_param(params, "sfh_dpl_beta")
-        assert result is None
-
-    def test_does_not_mutate_params(self):
-        params = {"psd_sigma": 0.5}
-        original = dict(params)
-        find_short_param(params, "sfh_field_psd_sigma")
-        assert params == original
-
-
-# ── Tests for get_internal_params ─────────────────────────────────
 
 
 class _DummyDist:
@@ -167,13 +126,11 @@ class TestGetInternalParams:
         result = get_internal_params(params, param_map, spec, has_field=False)
         assert abs(result["tau_bc"] - 0.5) < 1e-12
 
-    def test_legacy_alias_fallback(self):
-        """psd_sigma in params should be accepted for sfh_field_psd_sigma."""
+    def test_removed_name_is_refused(self):
+        """The removed ``psd_sigma`` spelling raises and names the replacement."""
         param_map = {"sfh_field_psd_sigma": ("psd_sigma", 1.0, 0.0)}
-        spec = _DummySpec()
-        params = {"psd_sigma": 0.7}
-        result = get_internal_params(params, param_map, spec, has_field=False)
-        assert abs(result["psd_sigma"] - 0.7) < 1e-12
+        with pytest.raises(UnknownParameterError, match="sfh_field_psd_sigma"):
+            get_internal_params({"psd_sigma": 0.7}, param_map, _DummySpec(), has_field=False)
 
     def test_has_field_passes_xi(self):
         param_map = {}

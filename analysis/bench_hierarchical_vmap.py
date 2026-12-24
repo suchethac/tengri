@@ -65,13 +65,12 @@ model = SEDModel.build(
     approx=WavePrecomp(),
     # stochastic D~137: 9 scalar parameters + 128 GP modes
     sfh={
-        "type": ["dpl", "field"],
+        "type": "dpl",
         "alpha": Uniform(0.5, 3.0),
         "beta": Uniform(0.5, 3.0),
         "tau_gyr": Uniform(0.5, 13.0),
         "log_total_mass": Uniform(8.0, 12.0),
-        "psd_sigma": Uniform(0.01, 1.0),
-        "psd_tau_myr": Uniform(10, 500),
+        "field": {"psd_sigma": Uniform(0.01, 1.0), "psd_tau_myr": Uniform(10, 500)},
     },
     met={"logzsol": Uniform(-2.0, 0.5)},
     dust_attenuation=builders.dust.two_component(

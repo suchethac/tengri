@@ -920,7 +920,7 @@ class TestComposableAGNRuntimeWiring:
             agn={
                 "type": "composable",
                 "all_params": Fixed(DEFAULT),
-                "frac": 1.0,
+                "lum_ratio": 1.0,
                 "log_lbol": 12.5,
                 "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT)},
                 "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
@@ -987,7 +987,7 @@ class TestComposableAGNRuntimeWiring:
                 agn={
                     "type": "composable",
                     "all_params": Fixed(DEFAULT),
-                    "frac": 1.0,
+                    "lum_ratio": 1.0,
                     "log_lbol": 9.0,
                     "disc": {
                         "type": "adaf",

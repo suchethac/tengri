@@ -140,7 +140,6 @@ from tengri.parameters._dust_keys import (
 from tengri.parameters.agn_ownership import (  # noqa: F401
     _AGN_CATEGORY_WIDE_COMPANION_PARAMS,
     _AGN_CONSUMES_CATEGORY,
-    _AGN_IR_FRAC_LEGACY_SPELLINGS,
     _AGN_IR_FRAC_SPELLINGS,
     _AGN_PARTITION,
     _AGN_SUBBLOCK_COMPANION_KEY,
@@ -3475,8 +3474,7 @@ def _agn_ir_frac_explicit_and_active(agn_dict: object) -> bool:
 
     Checked on the RAW dict, before alias/short-key resolution runs (this is
     consulted while computing wildcard scopes, upstream of per-parameter
-    resolution) -- every spelling in :data:`_AGN_IR_FRAC_SPELLINGS` is tried,
-    since a user may write any of the full/short, canonical/legacy forms.
+    resolution), in its short and full spelling.
 
     Parameters
     ----------
@@ -3506,15 +3504,6 @@ def _agn_ir_frac_explicit_and_active(agn_dict: object) -> bool:
     short_name = _extract_short_name("agn_ir_frac", {})
     if short_name in view:
         written.append(view[short_name])
-    # The legacy spellings the view does not resolve, at the top level ONLY.
-    # fracAGN is a top-level key (R38): every sub-block placement of any of its
-    # four spellings is refused by _translate_agn, so scanning sub-dicts here
-    # could only ever disagree with what the builder honors -- which is exactly
-    # what it did, silently narrowing agn_torus_frac out of the torus wildcard
-    # on the strength of a sub-block key the builder dropped.
-    for key in _AGN_IR_FRAC_LEGACY_SPELLINGS:
-        if key in agn_dict:
-            written.append(agn_dict[key])
     # Any active write makes it active: an answer that depended on which
     # spelling was reached first would depend on set iteration order.
     return any(_fracagn_value_is_active(value) for value in written)
@@ -4362,6 +4351,8 @@ def _translate_sfh(sfh_dict: dict, result: dict) -> None:
         result["mean_sfh_type"] = ["dpl", "field"]
         return
 
+    from tengri.components.stellar.sfh.registry import RETIRED_SFH_TYPES, UNVALIDATED_SFH_TYPES
+
     valid = _valid_sfh_types()
     if not isinstance(sfh_type, (str, list)):
         raise TypeError(
@@ -4383,6 +4374,7 @@ def _translate_sfh(sfh_dict: dict, result: dict) -> None:
                     valid,
                     keyword=None,
                     n_suggestions=3,
+                    alias_hint=RETIRED_SFH_TYPES.get(type_name),
                     extra=(
                         " This name is in composition. Replace it inside the "
                         "sfh 'type' list, not with a scalar 'type='."
@@ -4390,8 +4382,6 @@ def _translate_sfh(sfh_dict: dict, result: dict) -> None:
                 )
         result["mean_sfh_type"] = sfh_type
         return
-
-    from tengri.components.stellar.sfh.registry import UNVALIDATED_SFH_TYPES
 
     if sfh_type in UNVALIDATED_SFH_TYPES:
         raise ValueError(
@@ -4401,7 +4391,14 @@ def _translate_sfh(sfh_dict: dict, result: dict) -> None:
         )
 
     if sfh_type not in valid:
-        raise _unknown_name_error("SFH type", sfh_type, valid, keyword="type", n_suggestions=3)
+        raise _unknown_name_error(
+            "SFH type",
+            sfh_type,
+            valid,
+            keyword="type",
+            n_suggestions=3,
+            alias_hint=RETIRED_SFH_TYPES.get(sfh_type),
+        )
 
     result["mean_sfh_type"] = sfh_type
 
@@ -7390,8 +7387,7 @@ def _name_spellings(full_names: Iterable[str]) -> set[str]:
     Returns
     -------
     set of str
-        Both the full and short spelling of each name, plus both spellings of
-        every legacy alias it carries.
+        Both the full and short spelling of each name.
 
     Notes
     -----
@@ -7400,19 +7396,10 @@ def _name_spellings(full_names: Iterable[str]) -> set[str]:
     the unnarrowed one. Expanding a narrowed set by hand is how a guard starts
     rejecting the full-name spelling of a key it accepts in short form.
     """
-    from tengri.parameters._aliases import legacy_names_for
-
     out: set[str] = set()
     for full_name in full_names:
         out.add(full_name)
         out.add(_extract_short_name(full_name, {}))
-        # Legacy spellings stay accepted so a rename does not turn a working
-        # group dict into "Unknown key" (#1296). The override lookup warns
-        # when one is actually used; admitting them here only stops the
-        # validator rejecting them first.
-        for legacy_full in legacy_names_for(full_name):
-            out.add(legacy_full)
-            out.add(_extract_short_name(legacy_full, {}))
     return out
 
 
@@ -9798,7 +9785,7 @@ def _partition_by_group(
     return partition
 
 
-def _override_key_for(param_name: str, group_dict: dict, *, warn: bool = True) -> str | None:
+def _override_key_for(param_name: str, group_dict: dict) -> str | None:
     """The key in ``group_dict`` that overrides ``param_name``, or None.
 
     Parameters
@@ -9807,25 +9794,18 @@ def _override_key_for(param_name: str, group_dict: dict, *, warn: bool = True) -
         Full parameter name (``sfh_dpl_alpha``).
     group_dict : dict
         The user's group dict.
-    warn : bool, optional
-        Emit the once-per-name deprecation warning when the match is a legacy
-        spelling. Default True. Pass False from a *validator* that only reads
-        the dict, so a build does not warn twice for one key.
 
     Returns
     -------
     str or None
         The matching key, in the grammar's own order of precedence: the short
-        form (``logU``), then the full-prefixed form (``neb_logU``), then each
-        legacy alias in both spellings.
+        form (``logU``), then the full-prefixed form (``neb_logU``).
 
     Notes
     -----
     Both spellings are accepted because :func:`_short_names_for_group` admits
     both, so silently dropping the full-prefixed form here would be a footgun
-    (#424). A renamed parameter also invalidates its *short* key: after
-    ``agn_frac`` became ``agn_lum_ratio``, ``agn={'frac': 0.5}`` read as
-    "Unknown key" (#1296), so legacy spellings resolve too.
+    (#424).
 
     Factored out so that every reader of a group dict resolves the same key.
     A guard that reads only one spelling is a guard with a documented bypass:
@@ -9838,15 +9818,6 @@ def _override_key_for(param_name: str, group_dict: dict, *, warn: bool = True) -
     if param_name != short_name and param_name in group_dict:
         return param_name
 
-    from tengri.parameters._aliases import _warn_once_if_legacy, legacy_names_for
-
-    for legacy_full in legacy_names_for(param_name):
-        legacy_short = _extract_short_name(legacy_full, group_dict)
-        for candidate in (legacy_short, legacy_full):
-            if candidate in group_dict:
-                if warn:
-                    _warn_once_if_legacy(candidate, short_name)
-                return candidate
     return None
 
 

@@ -629,7 +629,7 @@ Internal-only (not public API; renamed without alias):
 | `gaussian` | `norm` | Normal (Gaussian) |
 | `double_powerlaw` | `dpl` | Double power-law |
 
-**Clarification:** The canonical names are the actual Python function names. The short aliases are string keys in `SFH_REGISTRY`, retained for backward compatibility and config-file brevity. `resolve_sfh("tsnorm")` and `resolve_sfh("truncated_skewnormal_sfh")` both resolve to the same function. New code and documentation should use the canonical names; the registry resolves both.
+**Clarification:** The canonical names are the actual Python function names. The short aliases are string keys in `SFH_REGISTRY`, the names a config writes. `resolve_sfh("tsnorm")` and `resolve_sfh("truncated_skewnormal_sfh")` both resolve to the same function. A model's `sfh={'type': ...}` takes the registry key only.
 
 ---
 

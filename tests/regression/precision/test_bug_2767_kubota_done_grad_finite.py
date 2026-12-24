@@ -60,7 +60,7 @@ def _groups():
                 "log_mbh": Uniform(7.0, 9.5),
             },
             "log_lbol": Uniform(9.0, 12.0),
-            "fracAGN": 0.1,
+            "ir_frac": 0.1,
         },
     )
 

@@ -203,7 +203,7 @@ def fiducial_kwargs(
             "disc": {"type": "schartmann2005", "all_params": Fixed(DEFAULT)},
             "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
             "agn_log_lbol": Fixed(-0.42),
-            "agn_fracAGN": Fixed(0.3),
+            "agn_ir_frac": Fixed(0.3),
             "all_params": Fixed(DEFAULT),
         }
     return kw

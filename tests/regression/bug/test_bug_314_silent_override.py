@@ -78,14 +78,13 @@ def test_did_you_mean_suggestion(model_with_filters):
         m.predict_photometry(p)
 
 
-def test_short_form_alias_still_recognized(model_with_filters):
-    """Short-form aliases (alpha for sfh_dpl_alpha) must not be flagged."""
+def test_removed_name_is_refused_with_its_replacement(model_with_filters):
+    """A removed spelling (sfh_alpha) raises and names sfh_dpl_alpha."""
     m = model_with_filters
     p = dict(m.spec.sample(jax.random.PRNGKey(0)))
-    p.pop("sfh_dpl_alpha", None)
     p["sfh_alpha"] = 0.5
-    out = m.predict_photometry(p)  # no raise
-    assert jnp.all(jnp.isfinite(out))
+    with pytest.raises(ValueError, match="'sfh_alpha' → removed: write 'sfh_dpl_alpha'"):
+        m.predict_photometry(p)
 
 
 def test_clean_params_pass_through(model_with_filters):
