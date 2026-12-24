@@ -20,6 +20,7 @@ The eager row and the vmapped node are reached through the build's own closures 
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import warnings
 from unittest import mock
@@ -40,7 +41,10 @@ from tengri import (
     Uniform,
     WavePrecomp,
 )
-from tengri.components.nebular.nebular_grid_precompute import precompute_nebular_grid
+from tengri.components.nebular.nebular_grid_precompute import (
+    build_reference_params,
+    precompute_nebular_grid,
+)
 from tengri.observation.line_flux_data import LineFluxData
 from tests._data_skip import CUE_WEIGHTS, DATA_DIR, requires_cue_weights
 
@@ -60,8 +64,11 @@ def _require_data():
         pytest.skip(f"needs {_SSP_PATH} and {CUE_WEIGHTS}")
 
 
-def _cue_model(*, photometry: bool, combine: str = "per_age"):
-    """A Cue model with one free ionization axis; ``photometry`` adds the WavePrecomp channel."""
+def _cue_model(*, photometry: bool, combine: str = "per_age", neb: dict | None = None):
+    """A Cue model with one free ionization axis; ``photometry`` adds the WavePrecomp channel.
+
+    ``neb`` replaces the Cue selection by another backend's.
+    """
     from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 
     _require_data()
@@ -75,10 +82,9 @@ def _cue_model(*, photometry: bool, combine: str = "per_age"):
         sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
         dust_attenuation={"type": "none"},
         neb={
-            "type": "cue",
+            **(neb or {"type": "cue", "ionizing_combine": combine}),
             "all_params": Fixed(DEFAULT),
             "logU": Uniform(-3.5, -1.5),
-            "ionizing_combine": combine,
         },
         redshift=Fixed(0.1),
     )
@@ -201,6 +207,53 @@ def test_half_grid_refused_at_build(_cue_fixture_available):
         precompute_nebular_grid(model, _LW, n_grid=_N_GRID)
 
 
+@contextlib.contextmanager
+def _recorded_forwards():
+    """Record the forwards run in the block as ``{"traced": n, "eager": [parameter names]}``."""
+    real_predict_state = SEDModel._predict_state_scaled
+    calls: dict = {"traced": 0, "eager": []}
+
+    def _recording_predict_state(self, params, *args, **kwargs):
+        if "neb_logU" in params:
+            if any(isinstance(v, jax.core.Tracer) for v in params.values()):
+                calls["traced"] += 1
+            else:
+                calls["eager"].append(sorted(params))
+        return real_predict_state(self, params, *args, **kwargs)
+
+    with mock.patch.object(SEDModel, "_predict_state_scaled", _recording_predict_state):
+        yield calls
+
+
+@requires_cue_weights
+@pytest.mark.parametrize(
+    "neb",
+    [
+        pytest.param({"type": "cue", "ionizing_combine": "composite"}, id="cue-composite"),
+        pytest.param({"type": "gutkin16"}, id="gutkin16"),
+    ],
+)
+def test_node_grid_build_runs_no_eager_forward(_cue_fixture_available, neb):
+    """The builds that tabulate one spectrum per node trace every forward too (#4426).
+
+    The per-age build of the test below returns before the reference share is read.
+    """
+    model = _cue_model(photometry=True, neb=neb)
+    with _recorded_forwards() as calls:
+        table = precompute_nebular_grid(model, _LW, n_grid=_N_GRID)
+    assert calls["traced"] > 0, "the spy saw no traced grid forward; the guard would be vacuous"
+    assert not calls["eager"], f"{len(calls['eager'])} eager forward(s) in the grid build"
+
+    ref_params, _ = build_reference_params(model)
+    share = model.predict_state(ref_params, fixed_values={}).derived.get("cue_clamped_qh_share")
+    if neb["type"] == "cue":
+        np.testing.assert_allclose(
+            table.cue_clamped_qh_share, float(share), rtol=1e-10, atol=1e-14
+        )
+    else:
+        assert share is None and table.cue_clamped_qh_share is None
+
+
 @requires_cue_weights
 def test_fast_nebular_grid_build_runs_no_eager_forward(_cue_fixture_available):
     """Every ``predict_state`` of the grid build runs under a JAX trace, none eagerly.
@@ -209,23 +262,10 @@ def test_fast_nebular_grid_build_runs_no_eager_forward(_cue_fixture_available):
     channel probe via ``jax.eval_shape``). A call whose axis values are concrete is an
     eager forward, which is what the owner ruling of 2026-10-15 removed from the build.
     """
-    real_predict_state = SEDModel._predict_state_scaled
-    traced_calls = 0
-    eager_calls: list[int] = []
-
-    def _recording_predict_state(self, params, *args, **kwargs):
-        nonlocal traced_calls
-        if "neb_logU" in params:
-            if any(isinstance(v, jax.core.Tracer) for v in params.values()):
-                traced_calls += 1
-            else:
-                eager_calls.append(sorted(params))
-        return real_predict_state(self, params, *args, **kwargs)
-
     from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 
     _require_data()
-    with mock.patch.object(SEDModel, "_predict_state_scaled", _recording_predict_state):
+    with _recorded_forwards() as calls:
         model = SEDModel.build(
             ssp_data=load_ssp_data(str(_SSP_PATH)),
             observation=Observation(photometry=Photometry.from_names(_BANDS)),
@@ -238,9 +278,9 @@ def test_fast_nebular_grid_build_runs_no_eager_forward(_cue_fixture_available):
         assert getattr(model, "_nebular_grid_table", None) is not None, (
             "the fixture did not build a fast nebular grid"
         )
-    assert traced_calls > 0, "the spy saw no traced grid forward; the guard would be vacuous"
-    assert not eager_calls, (
-        f"{len(eager_calls)} predict_state call(s) of the fast nebular grid build ran "
+    assert calls["traced"] > 0, "the spy saw no traced grid forward; the guard would be vacuous"
+    assert not calls["eager"], (
+        f"{len(calls['eager'])} predict_state call(s) of the fast nebular grid build ran "
         "eagerly; the grid's rows must be traced, not dispatched eagerly (#2914)"
     )
 
