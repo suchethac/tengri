@@ -68,14 +68,25 @@ from tengri.parameters._builders import _resolve_lazy_bucket
 from tengri.parameters.timing import alias_gyr_timings, gyr_supplies_fraction
 from tengri.utils.physics_constants import LOG10_ZSUN
 
+#: Smallest ``cos i`` handed to the AGN blocks; 90 deg is read as 0.0006 deg short of edge-on.
+_MIN_COS_INC = 1e-5
+
 
 def _cos_of_deg(deg):
-    """Internal ``agn_cos_inc`` from the public viewing angle [deg]; traced values stay traced."""
+    """Internal ``agn_cos_inc`` from the public viewing angle [deg]; traced values stay traced.
+
+    The value is held at ``_MIN_COS_INC`` or above and keeps the slope of the cosine. In float32
+    ``cos(90 deg)`` rounds to -4e-8, a negative disc luminosity whose log is NaN; in float64 it
+    is 6e-17, where the log-log template integrals have a slope far too steep to be the model's.
+    """
     if isinstance(deg, (int, float)):
-        return math.cos(math.radians(deg))
+        return max(math.cos(math.radians(deg)), _MIN_COS_INC)
+    import jax
     import jax.numpy as jnp
 
-    return jnp.cos(jnp.deg2rad(deg))
+    cos_inc = jnp.cos(jnp.deg2rad(deg))
+    floored = jnp.maximum(cos_inc, _MIN_COS_INC)
+    return cos_inc + jax.lax.stop_gradient(floored - cos_inc)
 
 
 #: Public names whose internal value is a function of the public value, not the affine

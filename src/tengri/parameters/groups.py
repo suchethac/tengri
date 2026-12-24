@@ -9656,14 +9656,7 @@ def _partition_by_group(
     partition = {}
 
     for name in all_param_names:
-        if name in (
-            "redshift",
-            "apply_igm",
-            "eline_aperture_frac",
-            "sigma_v_kms",
-            "lsf_scale",
-            "line_flux_scaling",
-        ) or name.startswith(_ELINE_KINEMATIC_STEMS):
+        if _is_top_level_setting(name):
             partition[name] = "_toplevel"
         elif name.startswith("agn_"):
             if agn_flat:
@@ -9697,7 +9690,7 @@ def _partition_by_group(
             partition[name] = "dust_emission"
         elif name.startswith("dust_"):
             partition[name] = "dust_attenuation"
-        elif name.startswith("met_"):
+        elif name.startswith(("met_", "chem_")):
             partition[name] = met_group
         elif name.startswith("sfh_"):
             partition[name] = "sfh"
@@ -10220,7 +10213,7 @@ def _extract_short_name(full_param_name: str, group_dict: dict) -> str:
         return short
     elif full_param_name.startswith("met_"):
         return full_param_name[4:]
-    elif full_param_name.startswith("dust_"):
+    elif full_param_name.startswith(("chem_", "dust_")):
         return full_param_name[5:]
     elif full_param_name.startswith("neb_"):
         return full_param_name[4:]

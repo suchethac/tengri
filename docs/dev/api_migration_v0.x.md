@@ -260,6 +260,11 @@ schema objects you build them from was a discoverability asymmetry; the family
 is the natural top-level surface for constructing an `Observation` /
 `ForwardModel` / `Catalog`, so it is advertised, not demoted.
 
+**Re-promoted in #3547:** `Posterior`, the object every fit returns, is back in
+`tengri.__all__` because the published docs write `tengri.Posterior`. The
+sub-namespace paths `tengri.results.Posterior` and `tengri.inference.Posterior`
+name the same class and still work.
+
 The three names that still warn — `LineFluxData`, `SpectralIndexDef`,
 `SpectralIndexData` — are rarely-used (line-flux measurements and Lick
 spectral indices). The warning encourages new code to use the
@@ -1606,3 +1611,15 @@ Measured limits (mock recovery, plain `ForwardModel.fit`, default budget 4 x (50
 | Old spelling | New spelling |
 | --- | --- |
 | `SEDModel.from_config(..., dust_attenuation_law="calzetti")` | `SEDModel.build(..., dust_attenuation={"type": "two_component", "law": "calzetti", "all_params": Fixed(DEFAULT)})` |
+
+## Emission-line marginalization moves to `Observation` (#3547)
+
+**Breaking.** The `eline_marginalize` and `eline_prior_type` arguments are removed from `Fitter`. These choices now live exclusively on the `Observation` via `LineTreatment`.
+
+| Old `Fitter` argument | New `Observation` configuration |
+| --- | --- |
+| `eline_marginalize=True` | `Observation(line_treatment=LineTreatment(mode="marginalized"))` |
+| `eline_marginalize=False` | `Observation(line_treatment=LineTreatment(mode="off"))` |
+| `eline_prior_type="flat"` | `Observation(line_treatment=LineTreatment(prior_type="flat"))` |
+| `eline_prior_type="cloudy"` | `Observation(line_treatment=LineTreatment(prior_type="cloudy"))` |
+| `eline_prior_type="model"` | `Observation(line_treatment=LineTreatment(prior_type="model"))` |
