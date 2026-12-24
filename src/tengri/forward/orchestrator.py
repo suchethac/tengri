@@ -53,35 +53,29 @@ __all__ = [
 # validate_pipeline and topological_sort can reuse them.
 
 
-def _outputs(c: SEDComponent) -> tuple[DerivedKey, ...]:
-    fn = getattr(c, "outputs", None)
+def _declared_keys(c: SEDComponent, name: str, removed: str) -> tuple[DerivedKey, ...]:
+    """Keys from contract method ``name``; raise if only its removed spelling is defined."""
+    fn = getattr(c, name, None)
     if callable(fn):
         return tuple(fn())
-    if callable(getattr(c, "publishes", None)):
+    if callable(getattr(c, removed, None)):
         raise ComponentIOError(
-            f"Component {type(c).__name__!r} declares publishes(), which was "
-            f"renamed to outputs(). Rename the method to outputs()."
+            f"Component {type(c).__name__!r} declares {removed}(), which was "
+            f"renamed to {name}(). Rename the method to {name}()."
         )
     return ()
+
+
+def _outputs(c: SEDComponent) -> tuple[DerivedKey, ...]:
+    return _declared_keys(c, "outputs", "publishes")
 
 
 def _inputs(c: SEDComponent) -> tuple[DerivedKey, ...]:
-    fn = getattr(c, "inputs", None)
-    if callable(fn):
-        return tuple(fn())
-    if callable(getattr(c, "requires", None)):
-        raise ComponentIOError(
-            f"Component {type(c).__name__!r} declares requires(), which was "
-            f"renamed to inputs(). Rename the method to inputs()."
-        )
-    return ()
+    return _declared_keys(c, "inputs", "requires")
 
 
 def _optional_inputs(c: SEDComponent) -> tuple[DerivedKey, ...]:
-    fn = getattr(c, "optional_inputs", None)
-    if callable(fn):
-        return tuple(fn())
-    return ()
+    return _declared_keys(c, "optional_inputs", "requires_optional")
 
 
 def components_consuming(

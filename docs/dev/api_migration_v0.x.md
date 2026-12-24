@@ -671,9 +671,9 @@ a `DeprecationWarning`; they are removed in v1.0.
 | --------------------------------------- | ------------------------------------------------ | -------------------- |
 | `SEDModel.from_groups(...)`             | `SEDModel.build(...)`                            | Removed 2026-05-23   |
 | `Parameters.from_groups(...)`           | `tengri.parse_groups(...)` or `SEDModel.build(...)` | Removed 2026-05-24   |
-| `SEDComponent.publishes()`              | `SEDComponent.outputs()`                         | Both work; old warns |
-| `SEDComponent.requires()`               | `SEDComponent.inputs()`                          | Both work; old warns |
-| `SEDComponent.requires_optional()`      | `SEDComponent.optional_inputs()`                 | Both work; old warns |
+| `SEDComponent.publishes()`              | `SEDComponent.outputs()`                         | Old name removed |
+| `SEDComponent.requires()`               | `SEDComponent.inputs()`                          | Old name removed |
+| `SEDComponent.requires_optional()`      | `SEDComponent.optional_inputs()`                 | Old name removed |
 | `tengri.protocols.PipelineState`        | `tengri.protocols.ForwardState`                  | Old name removed |
 | `InferenceContext.loss_fn`              | `InferenceContext.neg_log_posterior_fn`          | Both work; old warns |
 
