@@ -2,7 +2,7 @@
 """Contract: ``SEDModel.build()`` forwards top-level settings such as ``n_grid``.
 
 Protects the build() public-API surface: top-level parameter settings
-(``_TOP_LEVEL_SETTINGS`` — ``n_grid``, ``redshift``, ``apply_igm``) must reach
+(``_TOP_LEVEL_SETTINGS``, such as ``n_grid`` and ``redshift``) must reach
 ``parse_groups`` / the ``Parameters`` spec, not ``SEDModel.__init__``.
 
 Regression for the bug (fixed in PR #518) where ``build()`` forwarded unknown

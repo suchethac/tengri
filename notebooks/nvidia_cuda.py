@@ -485,8 +485,10 @@ plt.show()
 # and `mcmc_hmc` are the two backends `Catalog.fit` maps over galaxies, so a catalog
 # fit has the width that a single fit does not.
 #
-# Note what `forward.fit` does to `approx`: it resolves `"auto"` and tops up to the LUT
-# even when the model was built without one. Print it out, because an arm that silently gained or
+# `forward.approx` reports the precompute the model was built with, here `WavePrecomp()`.
+# `forward.fit` resolves its own `approx="auto"` at fit time and adds the LUT even to a model
+# built without one, so a fit on an exact model still runs the LUT. Pass `approx=None` to
+# `fit` to time the exact path. Print the built state, because an arm that silently gained or
 # lost its precompute is the classic way to benchmark the wrong thing.
 
 # %%

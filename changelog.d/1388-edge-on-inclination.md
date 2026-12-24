@@ -1,0 +1,2 @@
+Fixed
+- **AGN models at exactly edge-on (#1388).** At `agn_inc_deg = 90`, the upper edge of its prior, a float32 model could return NaN photometry and gradients or a wrong likelihood, because `cos(90 deg)` rounds to -4e-8 there. The conversion now keeps `cos i` at 1e-5 or above (0.0006 deg from edge-on) with its slope unchanged. In float64 the photometry at exactly 90 deg moves by about 1e-8 relative and the inclination gradient there no longer spikes; every other angle below 89.9994 deg is bit-identical.
