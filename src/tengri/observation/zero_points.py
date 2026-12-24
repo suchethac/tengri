@@ -123,14 +123,16 @@ class ZeroPoints:
         ParameterError
             If ``prior_sigma`` lists a different number of bands.
         """
-        if not isinstance(self.prior_sigma, tuple):
-            return (self.prior_sigma,) * n_filters
-        if len(self.prior_sigma) != n_filters:
+        widths = self.prior_sigma
+        assert widths is not None  # refused at construction
+        if not isinstance(widths, tuple):
+            return (widths,) * n_filters
+        if len(widths) != n_filters:
             raise ParameterError(
-                f"ZeroPoints prior_sigma has {len(self.prior_sigma)} widths but the photometry "
+                f"ZeroPoints prior_sigma has {len(widths)} widths but the photometry "
                 f"has {n_filters} filters; give one number, or one width per filter"
             )
-        return self.prior_sigma
+        return widths
 
 
 def check_zero_points(photometry: Photometry) -> None:
@@ -153,9 +155,9 @@ def check_zero_points(photometry: Photometry) -> None:
 
 def zero_point_params(photometry: Photometry | None) -> dict[str, Distribution]:
     """Priors of the sampled zero-point errors, by parameter name; empty if none is sampled."""
-    calibration = None if photometry is None else photometry.calibration
-    if calibration is None or calibration.marginalize:
+    if photometry is None or photometry.calibration is None or photometry.calibration.marginalize:
         return {}
+    calibration = photometry.calibration
     sigmas = calibration.band_sigmas(photometry.n_filters)
     return {
         f"{ZERO_POINT_PREFIX}{name}": Gaussian(0.0, sigma)
@@ -164,7 +166,7 @@ def zero_point_params(photometry: Photometry | None) -> dict[str, Distribution]:
 
 
 def apply_zero_points(
-    phot_fnu: jnp.ndarray, photometry: Photometry, params: Mapping[str, jnp.ndarray]
+    phot_fnu: jnp.ndarray, photometry: Photometry | None, params: Mapping[str, jnp.ndarray]
 ) -> jnp.ndarray:
     r"""Multiply each band flux by :math:`1 + e_b`, the sampled zero-point error.
 
@@ -172,7 +174,7 @@ def apply_zero_points(
     ----------
     phot_fnu : ndarray, shape (n_filters,)
         Model band fluxes [erg/s/cm^2/Hz].
-    photometry : Photometry
+    photometry : Photometry or None
         Band set. Without sampled zero points the fluxes are returned unchanged.
     params : Mapping
         Parameter values, holding ``phot_zp_offset_<filter>`` (dimensionless).
@@ -186,8 +188,7 @@ def apply_zero_points(
     -----
     **JIT-compatible**: yes; differentiable in the offsets.
     """
-    calibration = photometry.calibration
-    if calibration is None or calibration.marginalize:
+    if photometry is None or photometry.calibration is None or photometry.calibration.marginalize:
         return phot_fnu
     offsets = jnp.stack(
         [

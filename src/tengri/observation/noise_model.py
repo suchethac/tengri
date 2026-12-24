@@ -249,6 +249,8 @@ def observation_noise(model) -> NoiseModel | None:
     noise = getattr(observation, "noise", None)
     noise = noise if isinstance(noise, NoiseModel) else None
     photometry = getattr(observation, "photometry", None)
+    if photometry is None:
+        return noise
     zero_points = getattr(photometry, "calibration", None)
     if zero_points is None or not zero_points.marginalize:
         return noise
