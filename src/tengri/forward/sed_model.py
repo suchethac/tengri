@@ -1181,6 +1181,11 @@ def _warn_agn_dust_double_count(spec) -> None:
 #: line light, not the light in the spectrum.
 _DUST_MODELS_REPUBLISHING_SED_NEBULAR = ("two_component", "age_binned", "off")
 
+#: Dust models that publish no transmission at the bands or pixels, so
+#: ``WavePrecomp``/``SpectrumPrecomp`` cannot redden the light: a build with either is
+#: refused and a fit's ``approx="auto"`` stays on the exact path (#2528, #4470).
+DUST_MODELS_WITHOUT_TABLES = ("age_binned", "wg00")
+
 
 #: Smallest resolving power that resolves the Mg b / Fe region (#3487).
 _ALPHA_FE_MIN_RESOLVING_POWER = 1000.0
@@ -3935,23 +3940,19 @@ class SEDModel(_ModelRuntime):
             wave_cfgs = [c for c in configs if isinstance(c, WavePrecomp)]
             spec_cfgs = [c for c in configs if isinstance(c, SpectrumPrecomp)]
             feat_cfgs = [c for c in configs if isinstance(c, FeaturePrecomp)]
-            # age_binned (#2528): no WavePrecomp/SpectrumPrecomp LUT support --
-            # the per-screen age-window weights are not published to the
-            # precompute path. Refuse loudly here rather than silently
-            # mis-attenuating (or crashing deep inside predict_photometry on a
-            # missing LUT key). FeaturePrecomp alone is unaffected: dust
-            # attenuation never branches on filter_eff/spec_eff presence, so
-            # the dense SED is always computed the same way either way.
-            if (wave_cfgs or spec_cfgs) and getattr(spec, "dust_model", None) == "age_binned":
+            # These dust models publish nothing for the table path, which would leave
+            # the light unreddened. FeaturePrecomp alone is unaffected: the dense SED
+            # and the line screen are the exact path's.
+            dust_model = getattr(spec, "dust_model", None)
+            if (wave_cfgs or spec_cfgs) and dust_model in DUST_MODELS_WITHOUT_TABLES:
                 raise PrecomputeRefusal(
-                    "dust_attenuation={'type': 'age_binned'} has no WavePrecomp/"
-                    "SpectrumPrecomp LUT support (#2528): the per-screen age-window "
-                    "weights are not published to the precompute path. Use the "
-                    "exact wave-grid path instead -- approx=None (the default), or "
-                    "drop WavePrecomp()/SpectrumPrecomp() from a composite approx=. "
-                    "A Fitter's approx='auto' policy already resolves to the exact "
-                    "path for this dust type, so a fit still runs without naming "
-                    "approx= explicitly."
+                    f"dust_attenuation={{'type': {dust_model!r}}} has no WavePrecomp/"
+                    "SpectrumPrecomp support: its transmission is not published at the "
+                    "bands or pixels. Use the exact wave-grid path instead -- "
+                    "approx=None (the default), or drop WavePrecomp()/SpectrumPrecomp() "
+                    "from a composite approx=. A Fitter's approx='auto' policy already "
+                    "resolves to the exact path for this dust type, so a fit still runs "
+                    "without naming approx= explicitly."
                 )
             # molecular_h2 (#4000 B2c): supported on FeaturePrecomp when it has line
             # targets to tabulate -- the nebular lines go on the per-Q_H grid and the

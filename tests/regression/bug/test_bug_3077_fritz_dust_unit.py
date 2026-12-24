@@ -3,11 +3,10 @@ r"""The shipped Fritz torus grid declares the unit its records are stored in (#3
 
 ``data/fritz2006_torus_grid.h5`` holds CIGALE's ``model.dust`` and ``model.disk``
 [1]_: :math:`L_\lambda` [W/nm], the dust normalized to unit integral over
-wavelength in nm. The file's ``dust_unit`` and ``disk_unit`` attributes said
-``erg/s/Hz``, the wrong quantity by a factor :math:`\lambda^2/c` in every spectral
-point. The loader reads the records as :math:`L_\lambda`, so the tags must say so,
-the exact legacy tag ``erg/s/Hz`` (the hosted copy) is read as W/nm with a warning,
-and a file tagged otherwise is refused.
+wavelength in nm. The file's ``dust_unit`` and ``disk_unit`` attributes must start
+with ``W/nm``. A grid tagged ``erg/s/Hz`` (a copy downloaded before the unit tags
+were corrected) is now refused with an error that tells how to download the
+current file.
 
 References
 ----------
@@ -71,33 +70,26 @@ def _retagged(tmp_path: Path, key: str, tag: str) -> Path:
 
 def test_shipped_file_loads_without_warning() -> None:
     _require_grid()
-    FR._warn_legacy_unit_tag.cache_clear()
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         FR._load_grid_arrays(str(_GRID))
 
 
 @pytest.mark.parametrize("key", ["dust_unit", "disk_unit"])
-def test_legacy_tag_loads_with_warning_and_identical_arrays(key: str, tmp_path: Path) -> None:
-    """The hosted copy still says erg/s/Hz over the same W/nm data: read it, say so once."""
-    _require_grid()
-    legacy = _retagged(tmp_path, key, "erg/s/Hz (accretion-disk normalized, pre-interpolation)")
-    ref = FR._load_grid_arrays(str(_GRID))
-    FR._warn_legacy_unit_tag.cache_clear()
-    with pytest.warns(UserWarning, match=rf"{key}.*download_fritz2006_templates") as rec:
-        got = FR._load_grid_arrays(str(legacy))
-        FR._load_grid_arrays(str(legacy))
-    assert len([w for w in rec if key in str(w.message)]) == 1
-    for name in ("wave", "dust", "disk", "norm"):
-        np.testing.assert_array_equal(got[name], ref[name])
-
-
-@pytest.mark.parametrize("key", ["dust_unit", "disk_unit"])
-@pytest.mark.parametrize("tag", ["erg/s/A", "Lsun", ""])
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "erg/s/Hz (accretion-disk normalized, pre-interpolation)",
+        "erg/s/Hz",
+        "erg/s/A",
+        "Lsun",
+        "",
+    ],
+)
 def test_loader_refuses_any_other_unit_tag(key: str, tag: str, tmp_path: Path) -> None:
     _require_grid()
     bad = _retagged(tmp_path, key, tag)
-    with pytest.raises(TengriIOError, match=key):
+    with pytest.raises(TengriIOError, match=f"{key}.*force"):
         FR._load_grid_arrays(str(bad))
 
 
