@@ -472,7 +472,6 @@ def test_nebular_grid_line_fluxes_follow_runtime_z():
 
 import jax.monitoring as _jax_monitoring
 
-from tengri.forward import convenience
 from tengri.forward.sed_model import SEDModel as _SEDModel
 
 CATALOG_ZS = (0.12, 0.31, 0.58, 0.77)
@@ -538,23 +537,28 @@ def _run_catalog(entry, representation, rows, base, tmp_path):
             .posteriors
         )
     n_b = len(_obs().photometry.filters)
-    kw = {"output_dir": str(tmp_path)} if entry == "fit_batch_checkpoint" else {}
-    return convenience.fit_batch(
+    from tengri.inference.catalog import Catalog
+
+    cat = Catalog(
         base,
         rows,
+        flux_unit="cgs_fnu",
         flux_cols=[f"f{j}" for j in range(n_b)],
         err_cols=[f"e{j}" for j in range(n_b)],
         redshift_col="z",
+    )
+    checkpoint = {"output_dir": str(tmp_path)} if entry == "catalog_checkpoint" else {}
+    return cat.fit(
         method="map",
+        key=jax.random.PRNGKey(0),
         n_steps=20,
-        verbose=False,
         approx=approx,
-        **kw,
+        **checkpoint,
     )
 
 
 @pytest.mark.parametrize("representation", REPRESENTATIONS)
-@pytest.mark.parametrize("entry", ("catalog", "catalog_fitter", "fit_batch_checkpoint"))
+@pytest.mark.parametrize("entry", ("catalog", "catalog_fitter", "catalog_checkpoint"))
 def test_catalog_promotes_once_and_a_rerun_adds_no_lowering(entry, representation, tmp_path):
     """One promotion for the whole catalog; a second run compiles nothing new."""
     base = _mass_model(representation, Z_PLACEHOLDER)

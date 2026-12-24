@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""#1316: fit_batch(redshift_col=...) serves per-galaxy redshift through one tabulated model.
+"""#1316: Catalog.fit serves per-galaxy redshift through one tabulated model.
 
 The old behavior rebuilt the model at every row's redshift (one compile per galaxy) and
 warned about it. The row's redshift is now a runtime input of one model whose
@@ -10,6 +10,7 @@ to rebuild; these tests pin that it no longer does.
 
 import warnings
 
+import jax
 import pytest
 
 pytestmark = pytest.mark.regression_bug
@@ -38,11 +39,11 @@ def _model(synthetic_ssp, simple_observation):
 
 
 def test_no_recompile_warning_and_no_per_row_rebuild(
-    synthetic_ssp, simple_observation, tmp_path, monkeypatch
+    synthetic_ssp, simple_observation, monkeypatch
 ):
     """Per-row redshift is a runtime override: ``with_fixed_redshift`` is never called."""
     from tengri import SEDModel
-    from tengri.forward import convenience
+    from tengri.inference.catalog import Catalog
 
     model = _model(synthetic_ssp, simple_observation)
 
@@ -52,18 +53,20 @@ def test_no_recompile_warning_and_no_per_row_rebuild(
     monkeypatch.setattr(SEDModel, "with_fixed_redshift", _refuse_rebuild)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        posts = convenience.fit_batch(
+        cat = Catalog(
             model,
             _catalog(),
+            flux_unit="cgs_fnu",
             flux_cols=["flux_0", "flux_1", "flux_2"],
             err_cols=["err_0", "err_1", "err_2"],
             redshift_col="z",
+        )
+        posts = cat.fit(
             method="map",
+            key=jax.random.PRNGKey(0),
             n_steps=2,
-            verbose=False,
-            output_dir=str(tmp_path),
         )
     recompile = [w for w in caught if "recompiles" in str(w.message)]
     assert recompile == [], [str(w.message) for w in recompile]
-    assert len(posts) == 3
+    assert posts.n_galaxies == 3
     assert model._catalog_z_range is None, "the caller's model was mutated"

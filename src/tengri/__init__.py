@@ -65,7 +65,7 @@ seven distributions (``Uniform``, ``Gaussian``, ``Fixed``, ``LogUniform``,
 
 **Toolkit:** precompute configs (``WavePrecomp``, ``FeaturePrecomp``,
 ``SpectrumPrecomp``), population and spatial models, SSP loading, instruments,
-line lists, spectral indices, ``fit_batch``, ``generate_mock``.
+line lists, spectral indices, ``generate_mock``.
 
 **Introspection:** ``help``, ``summary``, ``describe``, ``search``, ``explain``,
 ``examples``, ``tutorial``, ``doctor``, every ``list_*`` and ``describe_*``,
@@ -524,7 +524,7 @@ KernelStrategy = _KernelsRemoved("KernelStrategy")
 NoCompatibleKernelError = _KernelsRemoved("NoCompatibleKernelError")
 from tengri.components.sed_model_component import SEDModelComponent
 from tengri.components.spatial import Exponential, FlatSlab, Sersic
-from tengri.forward.convenience import catalog_summary, fit_batch
+from tengri.forward.convenience import catalog_summary
 from tengri.forward.forward_model import ForwardModel
 from tengri.forward.population import Population
 from tengri.forward.population_sed_model import PopulationSEDModel
@@ -866,7 +866,6 @@ __all__ = [  # noqa: RUF022
     "exp_squared_kernel",
     "gp_noise_covariance",
     "matern32_kernel",
-    "fit_batch",
     # Catalog fitting: the astronomer-facing noun (#1317)
     "Catalog",
     "compute_mass_remaining_fraction",
@@ -1071,7 +1070,6 @@ _CURATED_DIR = (
     # is removed: it just must not be what tab-completion suggests first. The
     # canonical multi-galaxy entry point is ``Catalog``, below (#1455).
     "Catalog",
-    "fit_batch",
     "Observation",
     "Photometry",
     "LineTreatment",

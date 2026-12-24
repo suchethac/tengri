@@ -40,7 +40,6 @@ pytestmark = pytest.mark.contract
 SHARED_DEFAULT = {
     "ForwardModel.fit": lambda: tengri.ForwardModel.fit,
     "Fitter.run": lambda: tengri.Fitter.run,
-    "fit_batch": lambda: tengri.fit_batch,
 }
 
 

@@ -497,7 +497,7 @@ class Catalog:
                 # Condition 2: no redshift_col. A free redshift is fit per galaxy;
                 # a Fixed redshift is legitimate too, every galaxy is fit at the
                 # model's shared redshift (e.g. a cluster at known z, or the
-                # fit_batch shared-redshift case). Nothing to validate here.
+                # shared-redshift case). Nothing to validate here.
                 pass
 
             # Fail loud on line flux mismatch (#1480): prevent silent substitution.

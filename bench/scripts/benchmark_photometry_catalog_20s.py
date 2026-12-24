@@ -23,17 +23,6 @@ questions and one of them is only valid conditionally:
     window adaptation inside the ``lax.map``. Statistically the correct choice:
     a galaxy's posterior does not depend on which other galaxies were in the
     batch.
-``fit_batch``
-    :meth:`Fitter._fit_batch_vmap_mcmc` -- **one** adaptation, on the first
-    galaxy, whose step size and mass matrix are then reused for every other
-    galaxy (``fitter.py``). This is the convention that makes a 20 s/galaxy
-    budget plausible, because warmup is 71.6 % of a zero-compile NUTS fit
-    (``bench/reports/2026-08-31_fast_nuts.md`` Finding 2) and this arm pays it
-    once for the whole batch instead of N times.
-
-    It is **only valid if one galaxy's adapted metric actually serves the
-    others**, which is a measurement, not an assumption. The ``solo`` arm below
-    is the reference that decides it.
 ``solo``
     ``ForwardModel.fit`` on one galaxy at a time, same budget, same MAP seed
     policy. Two jobs: it is the ground truth each batched galaxy's R-hat and ESS
@@ -60,7 +49,7 @@ Usage::
 
     XLA_PYTHON_CLIENT_PREALLOCATE=false JAX_PLATFORMS=cuda \\
       .venv/bin/python bench/scripts/benchmark_photometry_catalog_20s.py \\
-      --notebook ctl-dpl --n-gal 32 128 --arms catalog fit_batch \\
+      --notebook ctl-dpl --n-gal 32 128 --arms catalog solo \\
       --warmup 600 --samples 600 --json bench/results/2026-09-06_photometry_catalog.jsonl
 """
 
@@ -239,8 +228,8 @@ def main() -> None:
     ap.add_argument(
         "--arms",
         nargs="+",
-        default=["catalog", "fit_batch"],
-        choices=["catalog", "fit_batch", "solo"],
+        default=["catalog"],
+        choices=["catalog", "solo"],
     )
     ap.add_argument("--n-solo", type=int, default=8, help="galaxies fitted one at a time")
     ap.add_argument("--seed", type=int, default=1234)
@@ -315,27 +304,6 @@ def main() -> None:
             gal_rows, report = per_galaxy(list(cp.posteriors))
             row = _summarize(gal_rows, report, warm, n_gal, args.warmup, args.samples)
             row.update(arm="catalog", adaptation="per-galaxy", cold_s=round(cold, 2), **meta)
-            row["per_galaxy"] = gal_rows
-            rows.append(row)
-            print(_fmt(row), flush=True)
-
-        if "fit_batch" in args.arms:
-            from tengri.inference.fitter import Fitter
-
-            fitter = Fitter(model, subset[0]["flux_obs"], subset[0]["noise"])
-            t0 = time.perf_counter()
-            res = fitter.fit_batch(subset, method="mcmc_nuts", key=key, verbose=False, **run_kw)
-            jax.block_until_ready(res[0].samples)
-            cold = time.perf_counter() - t0
-            t0 = time.perf_counter()
-            res = fitter.fit_batch(subset, method="mcmc_nuts", key=key, verbose=False, **run_kw)
-            jax.block_until_ready(res[0].samples)
-            warm = time.perf_counter() - t0
-            gal_rows, report = per_galaxy(list(res))
-            row = _summarize(gal_rows, report, warm, n_gal, args.warmup, args.samples)
-            row.update(
-                arm="fit_batch", adaptation="shared-first-galaxy", cold_s=round(cold, 2), **meta
-            )
             row["per_galaxy"] = gal_rows
             rows.append(row)
             print(_fmt(row), flush=True)
