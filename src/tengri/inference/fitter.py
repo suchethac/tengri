@@ -66,6 +66,7 @@ logger = logging.getLogger(__name__)
 import jax.numpy as jnp
 
 from tengri._cache_keys import derive_key
+from tengri.components.nebular.nebular_grid_precompute import _is_per_age_cue
 from tengri.config.exceptions import (
     BackendError,
     ParameterError,
@@ -2068,14 +2069,6 @@ _PER_AGE_SAVED_S_PER_EVAL = 8.5e-3
 _NUTS_EVALS_PER_DRAW = 8
 #: Shortcut: value-and-gradient evaluations per L-BFGS iteration, including line search.
 _MAP_EVALS_PER_STEP = 2
-
-
-def _is_per_age_cue(model) -> bool:
-    """Whether the model's nebular component is Cue in ``per_age`` mode."""
-    from tengri.components.nebular.nebular_grid_precompute import _nebular_component
-
-    backend = getattr(_nebular_component(model), "backend", None)
-    return getattr(backend, "ionizing_combine", None) == "per_age"
 
 
 def _per_age_build_seconds(model) -> float:
