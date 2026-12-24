@@ -292,6 +292,11 @@ _REMOVED_TENGRI_NAMES = {
     ),
 }
 
+_BURSTY_LOGP_REASON = (
+    "`bursty_continuity_prior_logp` was removed -- build "
+    "`sfh={'type': 'bursty_continuity', ...}`; its ratios carry the Student-t prior"
+)
+
 _GALAXY_CONSTRUCTORS = frozenset({"from_arrays", "from_observation", "load_result"})
 
 _SED_FIT_REASON = (
@@ -414,6 +419,10 @@ def _scan_removed_names(tree: ast.AST):
             modules += [alias.name for alias in node.names] if isinstance(node, ast.Import) else []
             if any(f"{m}.".startswith("tengri.presets.") for m in modules):
                 yield node.lineno, _REMOVED_TENGRI_NAMES["presets"]
+        if isinstance(node, ast.ImportFrom) and any(
+            alias.name == "bursty_continuity_prior_logp" for alias in node.names
+        ):
+            yield node.lineno, _BURSTY_LOGP_REASON
         if isinstance(node, ast.Call):
             fn = node.func
             if _is_galaxy_ref(fn):
