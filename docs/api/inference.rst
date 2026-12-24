@@ -45,7 +45,7 @@ mechanism at construction — before any compile — then exposes ``.fit()`` and
 
     cat = Catalog(forward, table, flux_unit="cgs_fnu", redshift_col="z")
     result = cat.fit(method="mcmc_hmc", key=jax.random.PRNGKey(0),
-                     forward_chunk_size=32)
+                     chunk_size=32)
 
 ``key`` is required, not optional — every catalog fit is explicitly seeded.
 
