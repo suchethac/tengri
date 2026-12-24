@@ -1,0 +1,2 @@
+Fixed
+- **Cue ionizing-shape gradient in float32 (#1388).** With `ionizing_combine` `per_age` or `young_old`, a float32 spectroscopic fit at log mass 9.5 or more had a NaN gradient, because the log of a per-Msun ionizing cell near 1e-38 was differentiated as `cotangent / cell`. The stellar component now publishes that log (`log_lnu_age_ion`) with its derivative taken on a rescaled table; values are bit-identical in both precisions. `log10_weighted_sum` of only zero terms has a zero derivative instead of NaN.
