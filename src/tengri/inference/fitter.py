@@ -432,8 +432,8 @@ def split_fitter_kwargs(kwargs):
 
     The convenience surfaces (``ForwardModel.fit``, ``SEDModel.fit``) accept one
     ``**kwargs``; parameters declared by ``Fitter.__init__``, e.g.
-    ``calibration_marginalize``, ``cal_n_poly``, ``eline_marginalize``,
-    ``likelihood``, belong to construction (spec #1320 §7 teaches them at the
+    ``calibration_marginalize``, ``cal_n_poly``, ``likelihood``,
+    belong to construction (spec #1320 §7 teaches them at the
     fit call), everything else to :meth:`Fitter.run`. The allowlist is derived
     from the live constructor signature so it cannot drift when the
     constructor gains parameters. Parameters the surfaces manage themselves
@@ -2214,15 +2214,6 @@ class Fitter:
     cal_prior_sigma : float, optional
         Standard deviation of Gaussian prior on each calibration coefficient.
         Default ``1.0``.
-    eline_marginalize : bool or None, optional
-        Whether to analytically marginalize emission line amplitudes.
-        ``None`` (default) auto-detects from the model's ``Spectroscopy``
-        config (checks ``eline_mode == "marginalized"``).
-    eline_prior_type : str or None, optional
-        Prior type for emission line marginalization: ``"flat"`` (uniform) or
-        ``"cloudy"`` (grid-interpolated from Cloudy models).
-        ``None`` auto-detects from ``LineTreatment.prior_type``.
-        Default ``None``.
     compile_modes : tuple[str, ...] or str or None, optional
         Control background JIT compilation during ``__init__``. Accepted values:
 
@@ -2388,8 +2379,6 @@ class Fitter:
         calibration_marginalize=False,
         cal_n_poly=3,
         cal_prior_sigma=1.0,
-        eline_marginalize=None,
-        eline_prior_type=None,
         likelihood=None,
         auto_protocol_likelihood=True,
         use_components=False,
@@ -2554,7 +2543,7 @@ class Fitter:
         # ── Emission lines ─────────────────────────────────────────
         # Resolved before the approx policy below: the "auto" precompute
         # config appends FeaturePrecomp when emission lines are fit.
-        self._init_emission_lines(model, eline_marginalize, eline_prior_type)
+        self._init_emission_lines(model)
 
         # ── Fit-time approximation policy (2026-07) ─────────────────
         # Fits default to the fast precompute LUT (approx="auto"); model
@@ -3327,15 +3316,11 @@ class Fitter:
             stacklevel=4,
         )
 
-    def _init_emission_lines(self, model, eline_marginalize, eline_prior_type):
+    def _init_emission_lines(self, model):
         """Configure emission line marginalization and fitted-amplitude modes."""
         resolved = resolve_data_term_options(
             model,
-            DataTermOptions(
-                data_type=self.data_type,
-                eline_marginalize=eline_marginalize,
-                eline_prior_type=eline_prior_type,
-            ),
+            DataTermOptions(data_type=self.data_type),
         )
         reason = self._line_columns_decline(resolved)
         if reason is not None:
