@@ -277,7 +277,6 @@ def _per_galaxy_mass_draws(ssp, galaxy, n_draws: int) -> np.ndarray:
         data_type="spectroscopy",
         calibration_marginalize=True,
         cal_n_poly=2,
-        eline_marginalize=True,
         approx=None,
     )
     post = fitter.run(

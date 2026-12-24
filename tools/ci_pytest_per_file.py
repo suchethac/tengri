@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Run each test file in its own pytest process; print its time and peak memory.
+r"""Run each test file in its own pytest process; print its time and peak memory.
 
 A slow suite in one process keeps the memory of every file it has run, and when the
 runner kills it the log does not say where. Here the files are collected once, then run
 one after another in separate processes. A failing or killed file does not stop the rest.
 
-    python tools/ci_pytest_per_file.py PATH... -m MARKEXPR [--ignore=PATH ...] [--each-test]
+    python tools/ci_pytest_per_file.py PATH... -m MARKEXPR [-k EXPR] [--ignore=PATH ...] \
+        [--each-test]
 
 --each-test runs each collected TEST (node id) in its own process instead of each file,
 for a file whose every test grows the process for its whole lifetime.
@@ -27,9 +28,9 @@ import time
 _RSS_PER_GB = 1024**3 if sys.platform == "darwin" else 1024**2
 
 
-def collect_tests(paths: list[str], markexpr: str, ignore: list[str]) -> list[str]:
+def collect_tests(paths: list[str], select: list[str], ignore: list[str]) -> list[str]:
     """Return the selected test node ids, in collection order; exit if there are none."""
-    cmd = [sys.executable, "-m", "pytest", *paths, "--collect-only", "-m", markexpr, "-n", "0"]
+    cmd = [sys.executable, "-m", "pytest", *paths, "--collect-only", *select, "-n", "0"]
     # Verbosity -1 prints one node id per line, whatever addopts holds.
     cmd += ["--verbosity=-1", *(f"--ignore={path}" for path in ignore)]
     done = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, check=False)
@@ -41,11 +42,11 @@ def collect_tests(paths: list[str], markexpr: str, ignore: list[str]) -> list[st
     return ids
 
 
-def run_one(node: str, markexpr: str) -> tuple[int, float, float]:
+def run_one(node: str, select: list[str]) -> tuple[int, float, float]:
     """Run one node id (a file or a single test); return its exit code (negative signal
     if killed), seconds and peak GB."""
     # One argv item: node ids carry brackets and spaces.
-    cmd = [sys.executable, "-X", "faulthandler", "-m", "pytest", node, "-m", markexpr, "-n", "0"]
+    cmd = [sys.executable, "-X", "faulthandler", "-m", "pytest", node, *select, "-n", "0"]
     start = time.monotonic()
     child = subprocess.Popen([*cmd, "--verbosity=1", "--durations=5"])
     _, status, usage = os.wait4(child.pid, 0)
@@ -58,18 +59,21 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("paths", nargs="+")
     parser.add_argument("-m", dest="markexpr", required=True)
+    parser.add_argument("-k", dest="keyword", default="")
     parser.add_argument("--ignore", action="append", default=[])
     parser.add_argument("--each-test", action="store_true")
     args = parser.parse_args()
 
-    ids = collect_tests(args.paths, args.markexpr, args.ignore)
+    # The same selection collects and runs, so no started job can select nothing.
+    select = ["-m", args.markexpr, "-k", args.keyword]
+    ids = collect_tests(args.paths, select, args.ignore)
     # Per test the job is the node id; per file it is the file holding a selected test.
     jobs = list(ids) if args.each_test else list(dict.fromkeys(i.split("::")[0] for i in ids))
     noun = "tests" if args.each_test else "files"
     results = []
     for i, job in enumerate(jobs, start=1):
         print(f"[{i}/{len(jobs)}] {job}", flush=True)
-        code, seconds, peak = run_one(job, args.markexpr)
+        code, seconds, peak = run_one(job, select)
         line = f"{job}: exit {code}, {seconds:.0f} s, peak {peak:.2f} GB"
         print(f"[{i}/{len(jobs)}] {line}", flush=True)
         results.append((peak, code, line))

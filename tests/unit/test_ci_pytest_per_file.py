@@ -13,8 +13,9 @@ import yaml
 
 pytestmark = pytest.mark.unit
 
-_SCRIPT = Path(__file__).resolve().parents[2] / "tools/ci_pytest_per_file.py"
-_WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/tests.yml"
+_ROOT = Path(__file__).resolve().parents[2]
+_SCRIPT = _ROOT / "tools/ci_pytest_per_file.py"
+_WORKFLOW = _ROOT / ".github/workflows/tests.yml"
 _PASS = "def test_ok():\n    pass\n"
 _FAIL = "def test_bad():\n    assert False\n"
 _KILL = "import os, signal\ndef test_die():\n    os.kill(os.getpid(), signal.SIGKILL)\n"
@@ -110,6 +111,30 @@ def test_deselected_and_ignored_files_are_not_started(tmp_path: Path) -> None:
     done = _run(tmp_path, files, "--ignore=test_c.py")
     assert done.returncode == 0, done.stdout + done.stderr
     assert "[1/1] test_a.py: exit 0," in done.stdout
+
+
+def test_a_keyword_selects_tests_and_skips_files_without_one(tmp_path: Path) -> None:
+    files = {"test_a.py": _PASS + _FAIL, "test_b.py": _FAIL}
+    done = _run(tmp_path, files, "-k", "not bad")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "[1/1] test_a.py: exit 0," in done.stdout
+
+
+def test_each_test_honors_a_keyword(tmp_path: Path) -> None:
+    done = _run(tmp_path, {"test_a.py": _PID}, "--each-test", "-k", "not bad")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert len((tmp_path / "pids.txt").read_text().splitlines()) == 2
+    assert "0 of 2 tests failed" in done.stdout
+
+
+def test_a_folder_split_by_keyword_loses_no_test() -> None:
+    """The slow entries that share a folder select a keyword and exactly its negation."""
+    workflow = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))
+    entries = workflow["jobs"]["slow"]["strategy"]["matrix"]["include"]
+    first, second = (e for e in entries if e.get("select"))
+    assert first["paths"] == second["paths"]
+    keyword = first["select"].removeprefix('-k "').removesuffix('"')
+    assert second["select"] == f'-k "not ({keyword})"'
 
 
 def test_a_warning_that_names_a_test_is_not_a_file(tmp_path: Path) -> None:
