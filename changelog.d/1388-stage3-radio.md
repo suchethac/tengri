@@ -1,0 +1,2 @@
+Changed
+- **The radio component carries the float32 SED unit.** In float32 the radio luminosity is formed directly in the unit the rest of the SED uses, L_nu / 2**100, so a chain whose other components are converted no longer falls back to the unconverted arithmetic because of radio. The unit is applied where each kernel forms a luminosity from its log. The physical inputs (`L_ir`, `L_agn_bol` and the 4400 A anchor) are read as given. The infrared luminosity radio integrates over its window is returned in physical units. Float64 results are unchanged to the bit.

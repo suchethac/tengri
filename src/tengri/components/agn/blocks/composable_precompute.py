@@ -805,8 +805,8 @@ def _build_agn_band_table(ctx: BandTableContext) -> tuple[dict | None, str | Non
         axis_grids[name] = axis
 
     agn_fixed = {k: v for k, v in fixed.items() if k.startswith("agn_") and np.ndim(v) == 0}
-    call_fixed = numeric_agn_kwargs(
-        agn_fixed, agn_fixed.get("agn_torus_frac", DEFAULT_AGN_TORUS_FRAC)
+    call_fixed = agn.disc_opening_kwargs(
+        numeric_agn_kwargs(agn_fixed, agn_fixed.get("agn_torus_frac", DEFAULT_AGN_TORUS_FRAC))
     )
     fixed_values = {
         k: float(v) for k, v in call_fixed.items() if k not in axis_grids and k != "agn_lum_ratio"
