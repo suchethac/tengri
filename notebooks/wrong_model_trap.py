@@ -20,9 +20,9 @@
 #
 # A galaxy whose true star-formation history is bursty is fitted twice: once with a
 # smooth delayed-tau prior and once with the matched stochastic (dpl + field) prior.
-# The data, noise, redshift, dust, metallicity, and SSP library are identical in the
-# two fits; only the SFH prior differs. Any difference in the recovered stellar mass,
-# recent SFR, or mass-weighted age comes from the prior.
+# The data, noise, redshift, dust, metallicity, SSP library, and the time at which star
+# formation began are identical in the two fits; only the SFH prior differs. Any difference
+# in the recovered stellar mass, recent SFR, or mass-weighted age comes from the prior.
 
 # %%
 # _setup silences the XLA log, which only takes effect if it is imported before jax.
@@ -59,6 +59,7 @@ FIT_KEY_B = 2  # NUTS key for the stochastic fit
 CAL_FLOOR = 0.01  # calibration floor of the noise model, as a fraction of the model flux
 SNR = 30.0  # per-band photometric signal-to-noise of the mock
 Z = 0.05  # fixed redshift of the mock galaxy
+ONSET_GYR = 12.0  # lookback time at which star formation began [Gyr], fixed in both fits
 N_GRID = 16  # field latents of the stochastic SFH
 
 BANDS = [
@@ -87,8 +88,10 @@ BANDS = [
 #
 # The observation is photometry only: GALEX FUV and NUV, SDSS ugriz, and 2MASS JHKs,
 # at a per-band signal-to-noise of 30, with Gaussian noise drawn from a fixed key.
-# Dust (two-component Calzetti), metallicity, and redshift are fixed at the injected
-# values in both fits, so the only difference between Fit A and Fit B is the SFH prior.
+# Dust (two-component Calzetti), metallicity, redshift, and the onset of star formation
+# are fixed at the injected values in both fits, so the only difference between Fit A and
+# Fit B is the SFH prior. In a real fit the onset is unknown and has to be fitted, so the
+# uncertainties below leave out that contribution.
 
 # %%
 ssp = tengri.load_ssp()
@@ -104,6 +107,7 @@ DUST = {
     "all_params": Fixed(DEFAULT),
 }
 MET = {"logzsol": Fixed(-0.3), "all_params": Fixed(DEFAULT)}
+ONSET_FRAC = ONSET_GYR / float(age_at_z(Z))  # onset as a fraction of the age of the universe
 
 
 def build_stochastic(observation):
@@ -111,7 +115,7 @@ def build_stochastic(observation):
     return tengri.SEDModel.build(
         ssp_data=ssp,
         observation=observation,
-        sfh={"type": ["dpl", "field"], "all_params": FREE},
+        sfh={"type": ["dpl", "field"], "age_frac": Fixed(ONSET_FRAC), "all_params": FREE},
         met=MET,
         dust_attenuation=DUST,
         neb=builders.neb.ssp(),
@@ -126,7 +130,7 @@ def build_delayed_tau(observation):
     return tengri.SEDModel.build(
         ssp_data=ssp,
         observation=observation,
-        sfh={"type": "dexp", "all_params": FREE},
+        sfh={"type": "dexp", "start_frac": Fixed(ONSET_FRAC), "all_params": FREE},
         met=MET,
         dust_attenuation=DUST,
         neb=builders.neb.ssp(),
@@ -144,7 +148,7 @@ draw = spec.sample(jax.random.PRNGKey(SEED))
 dpl = {
     "sfh_dpl_alpha": 1.0,
     "sfh_dpl_beta": 1.0,
-    "sfh_dpl_age_frac": 12.0 / float(age_at_z(Z)),
+    "sfh_dpl_age_frac": ONSET_FRAC,
     "sfh_dpl_tau_gyr": 6.0,
     "sfh_dpl_log_total_mass": 10.5,
 }
@@ -174,7 +178,7 @@ noise = np.asarray(mock.noise)
 # Fit B: the matched stochastic prior (dpl + field).
 #
 # Both fits run NUTS with four chains and the same budget. The mock data, noise, dust,
-# metallicity, redshift, and SSP library are identical; only the SFH prior differs.
+# metallicity, redshift, onset, and SSP library are identical; only the SFH prior differs.
 
 # %%
 fits = {}
