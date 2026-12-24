@@ -162,6 +162,7 @@ from tengri.utils.scale import (
     log10_magnitude,
     pow10,
     representable_denominator,
+    with_tangent_of,
 )
 
 # Default time bins for ``metallicity_model="bins"`` /
@@ -1522,6 +1523,42 @@ def _keep_table(table, age_axis=1):
     if isinstance(table, tuple):
         return table[0]
     return table
+
+
+def _log10_ion_cube(cube, table, contract):
+    r"""``log10`` of the per-age ionizing cube, with a derivative float32 can hold (#1388).
+
+    A cell of the cube can be 1e-38 per Msun in float32, so differentiating
+    ``log10(cube)`` forms ``cotangent / cell`` and overflows. The contraction is linear in
+    the table, so with :math:`c_{ai} = \max_m T_{mai}`
+
+    .. math::
+
+        \log_{10} s_{ai} = \log_{10} c_{ai}
+            + \log_{10} \sum_m w_{ma} \, T_{mai} / c_{ai}
+
+    and the last term, whose factors are of order one, carries the whole derivative.
+
+    Parameters
+    ----------
+    cube : ndarray, shape (n_age, n_ion)
+        ``contract(table)``, per formed Msun.
+    table : ndarray or tuple of ndarray, shape (n_met, ..., n_age, n_ion)
+        Stored SSP table, or its ``(values, slopes)`` pair along metallicity. Data only:
+        a parameter that changes the table must do so inside ``contract``.
+    contract : callable
+        The contraction that gave ``cube``, linear in the table.
+
+    Returns
+    -------
+    ndarray, shape (n_age, n_ion)
+        ``log10_magnitude(cube)`` [dex], bit for bit; ``-inf`` where the cube is zero.
+    """
+    values = table[0] if isinstance(table, tuple) else table
+    peak = jnp.max(jnp.abs(values), axis=tuple(range(values.ndim - 2)), keepdims=True)
+    peak = jax.lax.stop_gradient(jnp.where(peak > 0, peak, 1.0))
+    scaled = jax.tree.map(lambda t: t / peak, table)
+    return with_tangent_of(log10_magnitude(cube), log10_magnitude(contract(scaled)))
 
 
 def _met_read_ops(joint_weights, *, declared, ssp_lgmet, met_z):
@@ -4746,6 +4783,7 @@ class StellarSEDComponent:
         # Stored native slopes: plain SSP cube only (not AGB-scaled, 4D or scatter).
         _stored_slopes = (
             not self.config.lgmet_scatter_declared
+            and not _csp_cube_is_4d
             and ssp_flux_for_csp is ssp.ssp_flux
             and ssp.ssp_flux_slopes is not None
         )
@@ -4941,23 +4979,33 @@ class StellarSEDComponent:
             # nebular/dust components can use log10_age_sum_lyc to combine
             # ages without dragging the full stellar SED into the
             # FeaturePrecomp graph.
-            if _csp_cube_is_4d:
-                from tengri.components.stellar.sps.dsps_wrapper import collapse_alpha_axis
+            # The table is the stored one: whatever a parameter does to it (the free AGB
+            # weight, the alpha read) happens inside the contraction, so the scaled
+            # derivative in _log10_ion_cube never forms cotangent / cell.
+            _ion_table = ssp.ssp_flux[..., :_n_ion]
+            if _stored_slopes:
+                _ion_table = (_ion_table, ssp.ssp_flux_slopes[:, :, :_n_ion])
 
-                _lnu_age_ion = collapse_alpha_axis(
-                    jnp.einsum(
-                        "ma,mkai->kai", _mj, _mc(ssp_flux_for_csp[:, :, :, :_n_ion], age_axis=2)
-                    ),
-                    _alpha_ia,
-                    _alpha_fa,
-                )  # shape (n_age, n_ion), per-Msun
-            else:
-                _ion_table = ssp_flux_for_csp[:, :, :_n_ion]
-                if _stored_slopes:
-                    _ion_table = (_ion_table, ssp.ssp_flux_slopes[:, :, :_n_ion])
-                _lnu_age_ion = jnp.einsum(
-                    "ma,mai->ai", _mj, _mc(_ion_table)
-                )  # shape (n_age, n_ion), per-Msun
+            def _contract_ion(table):
+                if _agb_dust_cube is not None:
+                    if _alpha_collapse_active and not _csp_cube_is_4d:
+                        from tengri.components.stellar.sps.dsps_wrapper import (
+                            interpolate_alpha_only,
+                        )
+
+                        table = interpolate_alpha_only(table, ssp.ssp_alpha_fe, _alpha_fe_value)
+                    table = table * _agb_dust_cube[..., :_n_ion]
+                if _csp_cube_is_4d:
+                    from tengri.components.stellar.sps.dsps_wrapper import collapse_alpha_axis
+
+                    return collapse_alpha_axis(
+                        jnp.einsum("ma,mkai->kai", _mj, _mc(table, age_axis=2)),
+                        _alpha_ia,
+                        _alpha_fa,
+                    )
+                return jnp.einsum("ma,mai->ai", _mj, _mc(table))
+
+            _lnu_age_ion = _contract_ion(_ion_table)  # shape (n_age, n_ion), per-Msun
             # Q_H's age+met-marginalized ionizing SED is the age-sum of the
             # per-age slice above (both reduce the SAME joint_weights over the
             # SAME met axis; summing the age axis afterward is the met-AND-age
@@ -4985,6 +5033,7 @@ class StellarSEDComponent:
             # and integrate once, instead of reducing log_L_lyc_age per age
             # then re-combining in log space (G1/G2 FLOP guard).
             lnu_age_ion_pub = _lnu_age_ion
+            log_lnu_age_ion_pub = _log10_ion_cube(_lnu_age_ion, _ion_table, _contract_ion)
             ssp_wave_ion_pub = wave[:_n_ion]
         elif _n_ion is not None:
             # n_ion_bins == 0 (static): no grid bins below the Lyman limit
@@ -4994,6 +5043,7 @@ class StellarSEDComponent:
             log_nion = jnp.full((), -jnp.inf)
             log_L_lyc_age = jnp.full((age_weights.shape[0],), -jnp.inf)
             lnu_age_ion_pub = None
+            log_lnu_age_ion_pub = None
             ssp_wave_ion_pub = None
         else:
             log_nion = _integrate_nion_log10(sed_intrinsic, wave, log10_scale=state.sed_unit_log10)
@@ -5017,6 +5067,7 @@ class StellarSEDComponent:
             # This branch runs only when no concrete SSP grid exists (self.ssp_data is
             # None), so the ionizing slice cannot be published.
             lnu_age_ion_pub = None
+            log_lnu_age_ion_pub = None
             ssp_wave_ion_pub = None
         nion = pow10(log_nion)  # linear transition surface; exp(-inf) == 0.0
 
@@ -5078,6 +5129,7 @@ class StellarSEDComponent:
             # log_L_lyc_age's docstring for the cheap weighted-combine
             # identity these two exist to enable.
             lnu_age_ion=lnu_age_ion_pub,
+            log_lnu_age_ion=log_lnu_age_ion_pub,
             ssp_wave_ion=ssp_wave_ion_pub,
             # Per-(met, age) DSPS weights and the total_mass x L_sun scaling,
             # published so DustSEDComponent can evaluate the energy-balance
