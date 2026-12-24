@@ -121,11 +121,7 @@ def igm_weighted_parts(derived, dust_mode: str, line_splits: tuple, wave) -> lis
         elif neb is not None:
             parts.append((screen * neb, sed_neb, None))
         if shock is not None:
-            # The attenuated spectrum when the screen ran over the shock, else the intrinsic one.
-            dense = get("sed_shock_attenuated")
-            dense = sed_shock if dense is None else dense
-            split = shock_line_split(derived, dense, wave, intrinsic=sed_shock)
-            parts.append((screen * shock, dense, split))
+            parts.append((screen * shock, sed_shock, None))
     else:
         # The nebular grid serves its band flux as sub-band chunks instead, which
         # :func:`subband_igm_correction` weights.
