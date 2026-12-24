@@ -27,7 +27,7 @@ POINT = {
     "agn_lum_ratio": 2.027,
     "agn_nlr_cf": 0.256,
     "agn_nlr_line_efficiency": 0.1547,
-    "agn_oa_skirtor": 16.03,
+    "agn_oa_deg": 16.03,
     "agn_p_skirtor": 0.3612,
     "agn_q_skirtor": 0.331,
     "agn_radius_ratio": 21.78,
