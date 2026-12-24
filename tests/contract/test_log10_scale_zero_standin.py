@@ -33,6 +33,7 @@ from tengri.components.stellar.sfh.registry import LOG_TOTAL_MASS_PRIOR_RANGE
 from tengri.config.exceptions import TengriIOError
 from tengri.parameters.parameters import Parameters
 from tengri.utils import scale
+from tests._data_skip import PAHSPEC_EMISSION_TYPES, has_pahspec
 
 pytestmark = [pytest.mark.contract, pytest.mark.slow]
 
@@ -129,6 +130,9 @@ def calls(monkeypatch):
 def test_every_call_has_a_safe_stand_in(menu, entry, kwargs, calls):
     if not (Path(__file__).resolve().parents[2] / "data" / f"{SSP_NAME}.h5").is_file():
         pytest.skip("bare-stellar SSP grid not available")
+    # PAHspec is read at the first prediction, past the guard around the build below.
+    if entry in PAHSPEC_EMISSION_TYPES and not has_pahspec():
+        pytest.skip(f"{menu} {entry} needs the PAHspec grid, which is not installed")
     if menu.startswith("agn.") and menu != "agn.disc":
         disc = {"type": "multicolor", "all_params": Fixed(DEFAULT)}
         kwargs = {"agn": {**kwargs["agn"], "disc": disc}}
