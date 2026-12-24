@@ -1572,17 +1572,21 @@ class TestAgnLogLbolFracAgnConflict:
     5%/95% quantiles of its declared ``Uniform(8, 14)`` prior -- 8.3 to 13.7,
     a 5.4-dex range -- and reading ``max|d sed_agn| / max sed_agn``:
 
-    ==========================================  ==========  ======
+    ==========================================  ==========  =========
     configuration (``agn_ir_frac=0.3``)         rel change  verdict
-    ==========================================  ==========  ======
-    cigale_joint + skirtor, no line block         6.44e-15  inert
-    cigale_joint + skirtor, ``nlr='analytic'``    2.51e+05  live
-    cigale_joint + skirtor, ``blr='analytic'``    2.51e+05  live
+    ==========================================  ==========  =========
+    cigale_joint + skirtor, no line block         2.62e-14  inert
+    cigale_joint + skirtor, ``nlr='analytic'``    2.62e-14  inert (a)
+    cigale_joint + skirtor, ``blr='analytic'``    2.62e-14  inert (a)
     cigale_joint + ``torus='fritz'``              2.51e+05  live
     cigale_joint + no torus                       2.51e+05  live
     ``norm='independent'`` + skirtor              2.51e+05  live
     cigale_joint + skirtor, ``agn_ir_frac=0.0``   2.51e+05  live
-    ==========================================  ==========  ======
+    ==========================================  ==========  =========
+
+    (a) Re-measured with the table's measure after the lines were put on the tie's
+    accretion power (``test_agn_tie_accretion_power.py``); they were 2.51e+05, live, while
+    they read the unused ``agn_log_lbol``.
 
     The ``norm='independent'`` row stays live and R55 still does not refuse
     it -- but that build is refused one guard over, by R65
@@ -1590,8 +1594,8 @@ class TestAgnLogLbolFracAgnConflict:
     then sit on unrelated luminosity scales. R55's message no longer offers it
     as a way out.
 
-    Exactly one row is inert, so the refusal must be that narrow. It is, and
-    not by restating those five carve-outs as a condition list that can go
+    Only the tied rows with a shape-invariant disc are inert, so the refusal must be
+    that narrow. It is, and not by restating the live rows as a condition list that can go
     stale: #2069's guard *measures* the SED at the prior bounds and refuses
     only a flat direction. R55's addition is that a **user-provided Fixed**
     value gets the same measurement a FREE one already got -- the value being
@@ -1750,45 +1754,48 @@ class TestAgnLogLbolFracAgnConflict:
                 synthetic_ssp_wide, log_lbol=Fixed(12.0), ir_frac=Fixed(0.3), torus="fritz"
             )
 
-    def test_active_nlr_block_does_not_raise(self, synthetic_ssp_wide):
-        """An NLR block reads the disc luminosity, so the direction is live.
+    @pytest.mark.parametrize("lines", ["nlr", "blr"])
+    def test_active_line_block_raises_like_no_line_block(self, synthetic_ssp_wide, lines):
+        """Under the tie a line block is illuminated by the tie's accretion power.
 
-        Measured live: 2.51e5 relative across the prior. This is the carve-out
-        a static condition list would have to remember and the measurement
-        gets for free.
+        Not by ``agn_log_lbol`` (``test_agn_tie_accretion_power.py``), so it no
+        longer keeps the direction live. Measured inert (the table above). Until
+        that fix the lines read the unused ``agn_log_lbol`` and this build was
+        accepted. The measurement gets the change for free.
         """
         import tengri
+        from tengri.config.exceptions import ConfigError
 
-        model = tengri.SEDModel.build(
-            synthetic_ssp_wide,
-            sfh={
-                "type": "delayed",
-                "tau_gyr": Fixed(1.0),
-                "age_gyr": Fixed(5.0),
-                "log_total_mass": Fixed(0.0),
-                "all_params": Fixed(DEFAULT),
-            },
-            dust_attenuation={
-                "law": "calzetti",
-                "type": "two_component",
-                "tau_bc": Fixed(0.0),
-                "tau_diff": Fixed(0.5),
-                "all_params": Fixed(DEFAULT),
-            },
-            dust_emission={"type": "dale2014_cigale", "all_params": Fixed(DEFAULT)},
-            agn={
-                "type": "composable",
-                "norm": "cigale_joint",
-                "disc": {"type": "schartmann2005", "all_params": Fixed(DEFAULT)},
-                "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
-                "nlr": {"type": "analytic", "all_params": Fixed(DEFAULT)},
-                "agn_log_lbol": Fixed(12.0),
-                "agn_ir_frac": Fixed(0.3),
-                "all_params": Fixed(DEFAULT),
-            },
-            redshift=Fixed(0.05),
-        )
-        assert model.spec.agn_model == "composable"
+        with pytest.raises(ConfigError, match="computed over and discarded"):
+            tengri.SEDModel.build(
+                synthetic_ssp_wide,
+                sfh={
+                    "type": "delayed",
+                    "tau_gyr": Fixed(1.0),
+                    "age_gyr": Fixed(5.0),
+                    "log_total_mass": Fixed(0.0),
+                    "all_params": Fixed(DEFAULT),
+                },
+                dust_attenuation={
+                    "law": "calzetti",
+                    "type": "two_component",
+                    "tau_bc": Fixed(0.0),
+                    "tau_diff": Fixed(0.5),
+                    "all_params": Fixed(DEFAULT),
+                },
+                dust_emission={"type": "dale2014_cigale", "all_params": Fixed(DEFAULT)},
+                agn={
+                    "type": "composable",
+                    "norm": "cigale_joint",
+                    "disc": {"type": "schartmann2005", "all_params": Fixed(DEFAULT)},
+                    "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
+                    lines: {"type": "analytic", "all_params": Fixed(DEFAULT)},
+                    "agn_log_lbol": Fixed(12.0),
+                    "agn_ir_frac": Fixed(0.3),
+                    "all_params": Fixed(DEFAULT),
+                },
+                redshift=Fixed(0.05),
+            )
 
     # ── the guard gates on user-provided, never on the default ─────
 
