@@ -34,7 +34,6 @@ from tengri.components.stellar.sfh.registry import (
 from tengri.config.exceptions import ConfigError, ParameterError
 from tengri.cosmology import age_at_z
 from tengri.parameters import parse_groups
-from tengri.parameters.timing import _split_instance
 
 pytestmark = pytest.mark.regression_bug
 
@@ -353,6 +352,8 @@ def _public_names():
 
 def test_no_registered_name_reads_as_a_repeat():
     """A single member keeps its name; numbering any registered name is read back exactly."""
+    from tengri.parameters.timing import _split_instance
+
     names = _public_names()
     for name in names:
         assert _split_instance(name, names) is None, name
