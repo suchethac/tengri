@@ -505,6 +505,64 @@ ax.legend(frameon=False, fontsize=8, loc="lower left")
 fig.savefig(FIG_DIR / "02_anatomy_sweeps.png", dpi=300, bbox_inches="tight")
 
 # %% [markdown]
+# ## Warm molecular hydrogen and the dust mass
+#
+# The optional `molecular` group adds the eight pure rotational lines of H₂, S(0) at 28.2 μm to S(7) at 5.5 μm. Here it is switched on for the same galaxy with $10^8\,M_\odot$ of H₂ between 100 and 2000 K, which is the warm gas only, not the total molecular mass. The lines have their own silicate screen, set by the optical depth at 9.7 μm, and the lower panel shows them with and without it.
+#
+# This section also uses the Draine & Li (2007) dust templates in place of Dale 2014. They give the infrared emission per unit dust mass, so the model can report `log_dust_mass`; the Dale 2014 templates have no mass normalization, and asking them for a dust mass raises an error.
+
+# %%
+with_h2 = deepcopy(anatomy)
+with_h2["dust_emission"] = {"type": "draine_li2007", "all_params": Fixed(DEFAULT)}
+with_h2["molecular"] = {
+    "h2": {
+        "type": "powerlaw",
+        "all_params": Fixed(DEFAULT),
+        "log_mass": 8.0,
+        "tau_si": Uniform(0.0, 5.0),  # varied below
+    }
+}
+model_h2 = SEDModel.build(ssp_data=ssp, observation=obs, **with_h2)
+p_h2 = model_h2.spec.sample(jax.random.PRNGKey(0))
+
+H2_LINES = tengri.LineList.from_names([f"H2_S{i}" for i in range(8)])
+MIR_UM = (4.8, 32.0)
+
+fig, (ax, ax_h2) = plt.subplots(
+    2, 1, figsize=(FIG_W_WIDE, 7.0), sharex=True, gridspec_kw=dict(hspace=0.07)
+)
+for tau, color, ls in [(0.0, "#b5523b", "-"), (2.0, "#3b6fb5", "--")]:
+    pred_h2 = model_h2.predict({**p_h2, "mol_h2_tau_si": tau})
+    w_um = np.asarray(pred_h2.wave_rest) / 1e4
+    mir = (w_um >= MIR_UM[0]) & (w_um <= MIR_UM[1])
+    w_aa = np.asarray(pred_h2.wave_rest)
+    lines = erg_per_s_to_lsun(
+        nu_lnu(w_aa, np.asarray(pred_h2.sed.components["sed_molecular"]))
+    )
+    if tau == 0.0:
+        total = erg_per_s_to_lsun(nu_lnu(w_aa, np.asarray(pred_h2.rest_sed())))
+        ax.plot(w_um[mir], total[mir], color="k", lw=1.4, label="Total model")
+        ax.plot(w_um[mir], (total - lines)[mir], color="0.6", lw=1.4, label=r"Total without H$_2$")
+        peak = lines[mir].max()
+    ax_h2.plot(w_um[mir], lines[mir], color=color, ls=ls, lw=1.3, label=rf"$\tau_{{9.7}}={tau:g}$")
+ax_h2.set_ylim(peak * 1e-3, peak * 6)
+for name, wave_line in zip(H2_LINES.names, np.asarray(H2_LINES.wavelengths) / 1e4):
+    ax_h2.text(wave_line, peak * 2.5, f"S({name[-1]})", ha="center", fontsize=9, color="0.3")
+for a in (ax, ax_h2):
+    a.set_xscale("log")
+    a.set_yscale("log")
+    a.set_ylabel(r"$\nu L_\nu$  [$L_\odot$]")
+    a.legend(frameon=False, fontsize=9, loc="lower right")
+ax_h2.set_xlim(*MIR_UM)
+ax_h2.set_xticks([5, 7, 10, 15, 20, 30], labels=["5", "7", "10", "15", "20", "30"])
+ax_h2.xaxis.set_minor_formatter(plt.NullFormatter())
+ax_h2.set_xlabel(r"rest-frame wavelength $\lambda$  [$\mu$m]")
+fig.savefig(FIG_DIR / "02_anatomy_h2.png", dpi=300, bbox_inches="tight")
+
+log_mdust = float(model_h2.predict_properties(p_h2, names=("log_dust_mass",))["log_dust_mass"])
+print(f"log10 dust mass = {log_mdust:.2f} [Msun] (Draine & Li 2007)")
+
+# %% [markdown]
 # ## Editing a built model: `spec.to_groups()`
 #
 # Extract the model's configuration, edit a parameter, and rebuild it.
@@ -522,6 +580,7 @@ print(model_edited.summary())
 # - **Dust attenuation.** Birth-cloud (Calzetti) and diffuse interstellar medium optical depths reshape the ultraviolet to near-infrared. Absorbed energy is tracked as L_ir. The two-component group also routes each emission source through specified screens: nebular_screen (default birth cloud), shock_screen (default diffuse), and agn_screen (default none).
 # - **Dust emission.** Dale 2014, Draine–Li, or THEMIS templates re-radiate L_ir from 8 to 1000 micrometers.
 # - **Nebular.** Cue, a neural emulator trained on Cloudy 22.00, yields photoionized continuum and emission lines from ionization parameter and conditions.
+# - **Molecular gas.** Optional, and off in the anatomy model: H₂ rotational lines S(0) to S(7) from gas with a power-law temperature distribution and non-LTE level populations, behind a silicate screen of their own.
 # - **AGN.** Disc (multicolor, Kubota–Done, ADAF, or power-law), torus (SKIRTOR, Nenkova, CAT3D, Silva04, or toy), narrow-line region (Cue), and broad-line region (qsogen).
 # - **Radio.** Free-free and synchrotron emission from the infrared to radio correlation, plus an optional AGN power-law.
 # - **X-ray.** Lusso & Risaliti 2017 L_2500 to L_2keV conversion with optional ADAF or Comptonization refinements.
