@@ -95,11 +95,9 @@ def test_no_unknown_keyword_reaches_init_as_typeerror(synthetic_ssp, simple_obse
     "kwargs",
     [
         {"precompute": False},
-        {"csp_integration": "trapz"},
         {"wave_chunk_size": None},
         {"agn_config": None},
         {"compile": None},
-        {"precompute": False, "csp_integration": "trapz"},
     ],
 )
 def test_real_init_keywords_are_not_misrouted(synthetic_ssp, simple_observation, kwargs):

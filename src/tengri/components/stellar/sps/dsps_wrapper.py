@@ -1776,8 +1776,8 @@ def compute_dsps_native_weights(
 ) -> tuple:
     """Compute CSP age weights and metallicity-marginalized SSP flux via DSPS.
 
-    **This is tengri's primary (recommended) CSP integration mode**,
-    selected via ``SEDModel(..., csp_integration="dsps_native")``.
+    For direct calls and comparison with DSPS: ``SEDModel`` does not call it and
+    integrates with its own cloud-in-cell age weights.
 
     Uses DSPS's triweight metallicity kernel (Hearin et al. 2023, Eq. 10)
     to convolve the stellar metallicity distribution with SSP templates,
@@ -1850,7 +1850,7 @@ def compute_dsps_native_weights(
             from dsps.sed.stellar_sed import calc_rest_sed_sfh_table_lognormal_mdf
     except ImportError:
         raise ImportError(
-            "dsps is required for csp_integration='dsps_native'. Install with: pip install dsps"
+            "dsps is required for compute_dsps_native_weights. Install with: pip install dsps"
         ) from None
 
     # SSP ages are lookback times (young→old, ascending).
@@ -2037,12 +2037,11 @@ def compute_dsps_met_table_weights(
 
     Uses a per-age metallicity table (time-evolving Z(t)).
 
-    Selected via ``SEDModel(..., csp_integration="dsps_met_table")``.  Unlike
+    For direct calls: ``SEDModel`` does not call it.  Unlike
     :func:`compute_dsps_native_weights` which uses a single scalar ``lgmet``
     with a lognormal MDF, this function accepts a per-SSP-age metallicity
     array so each age bin can have its own metallicity and lognormal scatter
-    (Hearin et al. 2023, Eq. 11).  This is the natural mode for models with
-    an evolving chemical history (``_met_mode="ramp"``).
+    (Hearin et al. 2023, Eq. 11).
 
     For a constant-metallicity model, pass a uniform array
     ``jnp.full_like(ssp_ages_yr, log_z_abs)``; the result is numerically
@@ -2097,7 +2096,7 @@ def compute_dsps_met_table_weights(
             from dsps.sed.stellar_sed import calc_rest_sed_sfh_table_met_table
     except ImportError:
         raise ImportError(
-            "dsps is required for csp_integration='dsps_met_table'. Install with: pip install dsps"
+            "dsps is required for compute_dsps_met_table_weights. Install with: pip install dsps"
         ) from None
 
     # SSP ages are lookback times (young→old, ascending).

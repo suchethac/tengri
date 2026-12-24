@@ -291,12 +291,6 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_index_window_lut_cache": exclude("memo cache computed from keyed structure"),
     "_line_window_lut_cache": exclude("memo cache computed from keyed structure"),
     "_property_catalog": exclude("memo cache computed from keyed structure"),
-    "_csp_integration": exclude(
-        "deliberately NOT part of the signature. Every value produces an "
-        "identical program (#1500); including it split the compile cache five "
-        "ways and recompiled the whole model to compute the same numbers. "
-        "Measured: 5 distinct signatures, 0 differing outputs."
-    ),
     "_ssp_data_as_given": exclude("the SSP grid before the forward_dtype cast; ssp_data is keyed"),
     "_forward_dtype": content("the two precisions compile different kernels"),
 }

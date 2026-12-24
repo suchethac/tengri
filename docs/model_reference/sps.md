@@ -20,78 +20,26 @@ Each file also carries a surviving mass fraction array $f_{\rm surv}(Z, t_{\rm a
 
 (app-sps-csp)=
 
-## CSP Integration Schemes
+## CSP Integration
 
 The composite stellar population (CSP) flux is the convolution of the SFH with the SSP template library: $$F_\nu(\lambda) = \int_0^{t_{\rm obs}} \mathrm{SFR}(t)\,
 S_\nu(\lambda,\,t,\,Z)\,dt,
 
 $$ (eq-csp-integral)
- where $S_\nu$ is the SSP spectrum (in $L_\odot\,\mathrm{Hz}^{-1}\,M_\odot^{-1}$), $t$ is lookback time, and $Z$ is the stellar metallicity interpolated as described in {ref}`app-sps-metallicity`. Both $\mathrm{SFR}(t)$ and $S_\nu(t)$ are only known at the discrete age grid $\{t_j\}_{j=0}^{N-1}$ (spaced logarithmically from ${\sim}1\,\mathrm{Myr}$ to $t_{\rm Hubble}$), so the integral must be approximated numerically. tengri provides five integration modes; the recommended default is described below, followed by four alternatives for specialized use cases.
+ where $S_\nu$ is the SSP spectrum (in $L_\odot\,\mathrm{Hz}^{-1}\,M_\odot^{-1}$), $t$ is lookback time, and $Z$ is the stellar metallicity interpolated as described in {ref}`app-sps-metallicity`. $S_\nu(t)$ is only known at the discrete age grid $\{t_j\}_{j=0}^{N-1}$ (spaced logarithmically from ${\sim}1\,\mathrm{Myr}$ to $t_{\rm Hubble}$), so the integral must be approximated numerically.
 
-#### DSPS native (`dsps_native`).
+#### Age weights.
 
-This is the recommended integration mode. It delegates both age integration and metallicity marginalization to the dsps library (Hearin et al. 2023), using a single call to `calc_rest_sed_sfh_table_lognormal_mdf`.
-
-The SFH is integrated on *cosmic* time $t_{\rm cosmic}$ (not lookback time), which avoids the endpoint half-width ambiguity that affects the trapezoidal lookback-time schemes. The metallicity distribution at each age is a lognormal (Gaussian in $\log_{10}Z$) with scatter $\sigma_{\log Z}$ (default 0.2 dex), following the Prospector convention (Johnson 2021): $$P(\log_{10}Z) \propto
-  \exp\!\left[-\frac{(\log_{10}Z - \mu_Z)^2}{2\sigma_{\log Z}^2}\right],
-
-$$ (eq-lognormal-mdf)
- where $\mu_Z = \log_{10}Z_{\rm gal}$ is the mean galaxy metallicity. DSPS evaluates this integral with the triweight kernel ({ref}`app-sps-metallicity`; (Hearin et al. 2023, Eq. 10)), which computes the metallicity-weighted SSP flux $\bar{S}_\nu(\lambda, t)$ at each age simultaneously with the age weights. The age weights are normalized (sum $= 1$) and then scaled to absolute mass by $M_{\star} = \int \mathrm{SFR}\,dt$.
-
-The tengri wrapper (`compute_dsps_native_weights`) handles the lookback-to-cosmic time conversion internally and returns results in tengri's ascending-age convention; the outputs drop directly into the existing dust and AGN pipeline.
-
-#### Alternative integration modes.
-
-Four additional modes are available for comparison and specialized use cases. All modes share the same external interface, the choice is a model initialization flag (`csp_integration`).
-
-#### DSPS met-table (`dsps_met_table`).
-
-This mode extends `dsps_native` to support a *time-evolving* metallicity $Z(t)$, replacing the single-$\mu_Z$ lognormal with a per-age metallicity table. It delegates to `calc_rest_sed_sfh_table_met_table` in dsps, which accepts a vector $\{\log_{10}Z(t_j)\}_{j=0}^{N-1}$ of the same length as the SFH table and returns a two-dimensional weight tensor of shape $(n_{\rm met}, n_{\rm age})$: $$w_{mj} = P\!\left(\log_{10}Z_m \mid \log_{10}Z(t_j),\,\sigma_{\log Z}\right)
-          \cdot w_j^{\rm age},
-
-$$ (eq-dsps-met-table)
- where $P(\cdot|\mu,\sigma)$ is the lognormal kernel evaluated at SSP metallicity grid point $m$, $w_j^{\rm age}$ is the normalized age weight from the SFH integration, and $\sigma_{\log Z}$ (default 0.2 dex) is the intrinsic scatter applied at each age independently. The metallicity-marginalized SSP flux at each age is then $$\bar{S}_\nu(\lambda, t_j)
-  = \sum_m \tilde{w}_{mj}\, S_\nu(\lambda, Z_m, t_j),
-
-$$ (eq-dsps-met-table-flux)
- where $\tilde{w}_{mj} = w_{mj} / \sum_m w_{mj}$ are the column-normalized weights.
-
-The primary use case is chemical evolution: the per-age metallicity array $\{\log_{10}Z(t_j)\}$ is produced by `compute_log_z_evolving`, which implements a closed-box or leaky-box model (Bellstedt et al. 2021) parametrized by an initial and final metallicity. When the metallicity is constant across all ages, `dsps_met_table` reduces exactly to `dsps_native` up to floating-point rounding.
-
-#### Trapezoidal (`trapz`).
-
-The integrand is held constant within each bin at its grid-point value, yielding mass weights $$w_j = \mathrm{SFR}(t_j)\,\Delta t_j,
-
-$$ (eq-csp-trapz)
- where the bin half-widths are $\Delta t_0 = (t_1 - t_0)/2$, $\Delta t_j = (t_{j+1} - t_{j-1})/2$ for $0 < j < N-1$, and $\Delta t_{N-1} = (t_{N-1} - t_{N-2})/2$. This is standard trapezoidal quadrature of the SFH evaluated at the SSP age nodes.
-
-#### Log-spaced trapezoidal (`log_trapz`).
-
-Substituting $u = \log_{10}(t)$ transforms the Jacobian as $dt = t\ln(10)\,du$, giving $$w_j = \mathrm{SFR}(t_j)\,t_j\,\ln(10)\,\Delta(\log_{10} t_j),
-
-$$ (eq-csp-logtrapz)
- where $\Delta(\log_{10} t_j)$ are half-widths in log-age. The extra $t_j$ factor upweights older populations, which occupy wider linear-time intervals per log-age bin. For the exponentially sampled grids used by FSPS and DSPS (where adjacent bins span factors of $2$--$10$ in $t$), this scheme reduces quadrature error relative to `trapz` without any additional cost.
-
-#### Log-linear interpolation (`log_interp`).
-
-Following Johnson (2021) Appendix B, the SSP spectrum $S_\nu(t)$ is assumed to vary linearly in $u = \log_{10}(t)$ between adjacent grid points. In each interval $[t_j, t_{j+1}]$, two piecewise-linear hat functions define the interpolation: $$\begin{aligned}
-a_j(t) &= \frac{\log_{10} t_{j+1} - \log_{10} t}%
-               {\log_{10} t_{j+1} - \log_{10} t_j}, \\
-b_{j+1}(t) &= 1 - a_j(t),
+The SFH is evaluated on a dense lookback-time table with 16 times as many points as the SSP age grid. The bin edges of a binned SFH and the nodes of a tabulated or stochastic SFH are added as exact points, so an onset, step or burst is not smeared over a table interval. Each mass parcel $\Delta m = \mathrm{SFR}(t)\,\Delta t$ is then shared between the two SSP ages that bracket it, linearly in log age: $$\begin{aligned}
+\Delta w_j &= (1 - x)\,\Delta m, \\
+\Delta w_{j+1} &= x\,\Delta m, \qquad
+x = \frac{\log_{10} t - \log_{10} t_j}{\log_{10} t_{j+1} - \log_{10} t_j},
 \end{aligned}
 
-$$ (eq-hat-a)
- so that $S_\nu(t) \approx a_j(t)\,S_\nu(t_j) + b_{j+1}(t)\,S_\nu(t_{j+1})$. Substituting into Equation {eq}`eq-csp-integral` and collecting terms by SSP index, the CSP flux becomes $F_\nu(\lambda) = \sum_j m_j\,S_\nu(\lambda,t_j)$, where the effective mass weight assigned to SSP $j$ is $$\begin{aligned}
+$$ (eq-csp-cic)
+ and the CSP flux is $F_\nu(\lambda) = \sum_j w_j\,S_\nu(\lambda, t_j, Z)$. The two shares add up to the parcel, so the weights $w_j$ [$M_\odot$] conserve the formed mass, and they change continuously when an onset or burst moves in time. The reported stellar mass is computed from the same weights as the spectrum.
 
-m_j = {} & \int_{t_{j-1}}^{t_j} \mathrm{SFR}(t)\,b_j(t)\,dt \nonumber \\
-    & + \int_{t_j}^{t_{j+1}} \mathrm{SFR}(t)\,a_j(t)\,dt.
-\end{aligned}
-
-$$ (eq-csp-loginterp-weights)
- The SFR within each interval is further approximated by linear interpolation between adjacent grid values, $\mathrm{SFR}(t)\approx s_j(1-p)+s_{j+1}p$ with $p=(t-t_j)/(t_{j+1}-t_j)$, so the integrand in each interval is a product of two piecewise-linear functions. Both integrals are evaluated with 5-point Gauss--Legendre quadrature per interval, which is exact for polynomial integrands of degree $\leq 9$. The overall weight computation then reduces to a single matrix--vector product, $$\mathbf{m} = \mathbf{A}\,\mathbf{s},
-
-$$ (eq-csp-matrix)
- where $s_j = \mathrm{SFR}(t_j)$, and the weight matrix $\mathbf{A}\in\mathbb{R}^{N\times N}$ is tridiagonal, non-negative, and precomputed once at model initialization from the SSP age grid alone.
+This is the only integration. The `sfh` group accepts `'age_kernel': 'cic'` (the default) and `'age_kernel': 'dsps'`; both names give the same weights, and `tengri.list_age_kernels()` lists them.
 
 (app-sps-precompute)=
 
