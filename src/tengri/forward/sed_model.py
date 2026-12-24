@@ -12003,7 +12003,7 @@ class SEDModel(_ModelRuntime):
         wave = self._rest_wavelength
         # #1388: the SED arrays are carried in the float32 unit U = 2**100 (0.0 in float64).
         # It stays 0.0 while any component of the chain creates a physical L_nu (its
-        # ``supports_sed_unit`` is False: the shock model, a user's own component), so those
+        # ``supports_sed_unit`` is False, such as a user's own component), so those
         # models keep the exact pre-#1388 arithmetic.
         _hat = not physical_sed and all(getattr(c, "supports_sed_unit", False) for c in chain)
         state0 = ForwardState(

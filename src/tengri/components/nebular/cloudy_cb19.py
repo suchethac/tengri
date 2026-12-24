@@ -1518,7 +1518,7 @@ class CB19Backend(NebularBackendDefaults):
         sed_unit_log10 : float
             log10 of the SED unit [dex]. When non-zero, the returned SED is
             scaled by 2**-100 (hat = L_nu / U, U = 2**100). Default 0.0
-            returns physical L_nu in erg/s/Hz, identical to today.
+            returns physical L_nu [erg/s/Hz].
 
         Returns
         -------
