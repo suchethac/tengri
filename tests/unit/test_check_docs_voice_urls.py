@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
 """Regression tests for URL handling in the documentation voice guard."""
 
 import importlib.util
