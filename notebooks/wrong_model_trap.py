@@ -332,4 +332,28 @@ plt.show()
 # %% [markdown]
 # ## 5. What to check in your own fits
 #
-# RESULT-TBD
+# Neither fit finds the burst. The injected SFR over the last 10 Myr is 3.0 times the average
+# over the last 100 Myr; the ratio of the posterior medians is 1.0 for the delayed-tau fit and
+# 1.2 for the stochastic fit. In dex, the two fits miss the truth by similar amounts: about 0.1
+# too low in mass and age, 0.14 to 0.22 too low in the 10 Myr SFR, and 0.26 to 0.27 too high in the
+# 100 Myr SFR.
+#
+# What the prior changes most is the stated uncertainty. The delayed-tau medians are 14 to 49
+# times their own half 68% range from the truth; the stochastic medians are 1.3 to 2.8 times
+# theirs. The stochastic ranges are still too narrow for this galaxy, which was selected for a
+# recent burst that is uncommon under the prior.
+#
+# The usual checks do not show the problem. The delayed-tau fit has a maximum R-hat of 1.000,
+# no divergent transitions, chi2 / N_bands of 1.18, and no band more than 2 sigma from the data.
+#
+# For your own fits:
+#
+# - Do not read a good chi2 or R-hat as evidence that the SFH prior is right. They test the
+#   match to the data and the sampling, not the shape of the history.
+# - Refit with a more flexible SFH prior. If the uncertainties grow by a large factor, as they
+#   do here, the smooth prior was setting them, not the data.
+# - Do not expect a flexible prior to recover a recent burst from broadband photometry alone.
+#   Ten bands at a signal-to-noise of 30 did not recover this one.
+#
+# This is one galaxy and one noise realization, so it shows that the failure can happen, not how
+# often it does.
