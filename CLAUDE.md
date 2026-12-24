@@ -245,8 +245,8 @@ model = SEDModel.build(
   emission group: `dust_eta_balance` (default `Fixed(1.0)` = strict balance,
   `L_IR = eta * L_absorbed`).
 - Sub-blocks: the six AGN composable selectors —
-  `agn.disc`, `agn.torus`, `agn.nlr`, `agn.blr`, `agn.feii`, `agn.atten`
-  (the deprecated `agn.lines` alias expands to an nlr/blr pair). Each nests
+  `agn.disc`, `agn.torus`, `agn.nlr`, `agn.blr`, `agn.feii`, `agn.atten`.
+  Each nests
   as a dict with its own `'type'`, `'all_params'`, and per-param keys.
 - Composable shock (#851): the top-level `shock={...}` group adds MAPPINGS V
   shock emission as a **separate additive** component that composes with any
