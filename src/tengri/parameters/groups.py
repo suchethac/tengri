@@ -1678,6 +1678,7 @@ def parse_groups(**kwargs) -> Parameters:
                 kwargs,
             ),
             structural_params=structural_params,
+            agn_ir_frac_active=agn_ir_frac_active,
         )
 
     # One Eddington ratio per model (#3750): naming agn_log_ledd where the disc derives it.
@@ -2925,14 +2926,29 @@ def _without_twinned_gyr_aliases(entries: list[tuple[str, bool]]) -> list[tuple[
     return [(name, freed) for name, freed in entries if name not in twinned]
 
 
-def _empty_scope_reason(group: str, structural_params: Parameters | None) -> str:
+def _empty_scope_reason(
+    group: str, structural_params: Parameters | None, *, agn_ir_frac_active: bool = False
+) -> str:
     """Why a group's wildcard covers nothing under the selected variant, or ``""``.
 
     Only the groups whose empty scope has a specific cause say so; the generic
-    "declares none" wording stands for the rest.
+    "declares none" wording stands for the rest. ``agn_ir_frac_active`` is whether
+    the build sets fracAGN explicitly and active, which narrows ``agn_torus_frac``
+    out of the ``agn.torus`` scope (#2189).
     """
     if structural_params is None:
         return ""
+    if group == "agn.torus" and agn_ir_frac_active:
+        block = getattr(structural_params, "agn_torus_block", None)
+        declared = _agn_subblock_declared_params("torus", block) or frozenset()
+        if declared == {"agn_torus_frac"}:
+            return (
+                f"The selected torus block {block!r} declares only agn_torus_frac, and "
+                "the active fracAGN overrides that parameter (the torus power is set "
+                "from the dust-absorbed stellar luminosity), so there is nothing for "
+                "FREE to free. To fit the torus fraction instead, leave fracAGN unset "
+                "or set it to 0."
+            )
     agn_present = _agn_in_build(getattr(structural_params, "agn_model", None))
     if group == "radio":
         mode = structural_params.radio_sfr_mode
@@ -2966,6 +2982,7 @@ def _check_wildcard_freed_something(
     outcome: dict[str, list[tuple[str, bool]]],
     *,
     structural_params: Parameters | None = None,
+    agn_ir_frac_active: bool = False,
 ) -> None:
     """Adjudicate what an ``all_params: FREE`` wildcard actually freed.
 
@@ -3006,6 +3023,11 @@ def _check_wildcard_freed_something(
         (see :func:`_seed_zero_declaration_wildcards`); a group absent
         entirely never had a FREE wildcard worth adjudicating and is not
         reachable here.
+    structural_params : Parameters or None
+        The build's structural parameters, read to explain an empty scope.
+    agn_ir_frac_active : bool
+        Whether fracAGN is explicitly active, which narrows ``agn_torus_frac``
+        out of the ``agn.torus`` scope (#2189).
 
     Raises
     ------
@@ -3021,7 +3043,9 @@ def _check_wildcard_freed_something(
     """
     for group, entries in sorted(outcome.items()):
         if not entries:
-            reason = _empty_scope_reason(group, structural_params)
+            reason = _empty_scope_reason(
+                group, structural_params, agn_ir_frac_active=agn_ir_frac_active
+            )
             raise ParameterError(
                 f"'all_params'/'other_params': FREE in group {group!r} "
                 f"covers no parameters -- this group declares none to free "

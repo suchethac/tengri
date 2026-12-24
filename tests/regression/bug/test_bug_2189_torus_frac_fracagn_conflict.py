@@ -44,7 +44,7 @@ import pytest
 
 import tengri
 from tengri import DEFAULT, FREE, Fixed, Observation, Photometry, SEDModel
-from tengri.config.exceptions import ConfigError
+from tengri.config.exceptions import ConfigError, ParameterError
 
 pytestmark = [pytest.mark.regression_bug, pytest.mark.contract]
 
@@ -344,22 +344,8 @@ def test_wildcard_narrows_for_every_fracagn_placement(ssp, obs, location, key):
     )
 
 
-def test_the_narrowing_never_manufactures_an_empty_scope():
-    """R32, re-measured: no registered torus type is left with nothing.
-
-    The review found ``torus='nenkova_agnfitter'`` emptied by this narrowing
-    -- its declared set was ``{'agn_torus_frac'}`` alone -- which would make
-    the post-#2207 refusal read *"covers no parameters"* to a user whose real
-    problem is fracAGN. That premise no longer holds: R34's partition gave
-    ``agn_theta_torus`` (the gray Type-1/2 mask's own opening angle, which this
-    block reads) its torus owner, so the scope narrows to ``{agn_theta_torus}``
-    rather than to nothing.
-
-    This is the guard rather than the message, because a message for a
-    configuration nothing can reach is dead code. If a torus type ever does
-    declare ``agn_torus_frac`` and nothing else, this fires and the question
-    of what to say comes back with it.
-    """
+def _torus_types_emptied_by_the_narrowing():
+    """Torus types whose declared parameters are ``agn_torus_frac`` alone."""
     from tengri.components.agn.blocks._protocol import AGN_BLOCKS
     from tengri.parameters.groups import _agn_subblock_declared_params
 
@@ -370,11 +356,39 @@ def test_the_narrowing_never_manufactures_an_empty_scope():
         declared = _agn_subblock_declared_params("torus", torus_type) or frozenset()
         if declared and not (declared - {"agn_torus_frac"}):
             emptied.append(torus_type)
-    assert not emptied, (
-        f"the #2189 narrowing empties the whole agn.torus wildcard scope for "
-        f"{emptied}: those builds need a message naming fracAGN as the cause, "
-        f"not a bare 'covers no parameters'"
+    return emptied
+
+
+def test_the_narrowing_census_is_not_vacuous():
+    """The end-to-end check below must have at least one torus type to build."""
+    assert _torus_types_emptied_by_the_narrowing(), (
+        "no torus type declares agn_torus_frac alone; the message test below "
+        "now checks nothing, so give it a type to build or delete both tests"
     )
+
+
+@pytest.mark.parametrize("torus_type", _torus_types_emptied_by_the_narrowing())
+def test_an_emptied_torus_scope_names_fracagn_as_the_cause(ssp, obs, torus_type):
+    """R32, re-measured: a torus type the narrowing empties is refused by cause.
+
+    A torus block that declares ``agn_torus_frac`` and nothing else has an
+    empty ``agn.torus`` wildcard scope once fracAGN is active, because the
+    narrowing removes the one parameter the CIGALE coupling overrides. A bare
+    *"covers no parameters"* would send the user looking at the torus block;
+    the refusal must name fracAGN and say how to fit the torus fraction.
+    """
+    with pytest.raises(ParameterError, match="covers no parameters") as excinfo:
+        _build_with_placement(
+            ssp,
+            obs,
+            location="<top>",
+            key="ir_frac",
+            torus_wildcard=FREE,
+            torus_type=torus_type,
+        )
+    message = str(excinfo.value)
+    assert "fracAGN overrides" in message, message
+    assert "leave fracAGN unset" in message, message
 
 
 def test_nenkova_agnfitter_keeps_a_nonempty_scope_under_active_fracagn(ssp, obs):

@@ -223,6 +223,8 @@ _GRIDLESS_DISC = frozenset(
 # covers IR/submm (#2564).
 _ANALYTIC_TORUS = frozenset(
     {
+        "bernhard21_a",  # Bernhard+21 AGN_A template, interpolated on any grid, 1 - 997.7 um
+        "bernhard21_b",  # Bernhard+21 AGN_B template, interpolated on any grid, 1 - 997.7 um
         "grahsp",  # GRAHSP log-Gaussian + Si feature (analytic dust continua)
         "qsogen",  # QSOgen single-T hot-dust blackbody (analytic)
         "simple",  # Single-temperature graybody torus
