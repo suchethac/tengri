@@ -319,7 +319,7 @@ def test_joint_marginal_batched_nuts_matches_per_galaxy_nuts(synthetic_ssp):
         assert gap < 0.05 * width, (row, gap, width)
 
 
-_LINE_PRIOR = 1.0e-14
+_LINE_PRIOR_OVER_AMPLITUDE = 0.076  # prior width over the brightest injected line of galaxy 0
 _MATCHED_WARMUP = 300
 _MATCHED_N_SAMPLES = 6000  # raised once from 600 for Monte Carlo error
 _MATCHED_MASSES = (10.0, 10.3, 9.7)
@@ -339,7 +339,7 @@ def _assert_chain_moved(post, names, n_samples, galaxy):
             raise AssertionError(f"galaxy {galaxy} chain froze for {name}")
 
 
-def _matched_mock(ssp, template, wave, z, mass, rng):
+def _matched_mock(ssp, template, wave, z, mass, rng, prior):
     """Template-generated mock at redshift ``z`` with lines at matched-filter S/N 20.
 
     The continuum comes from the free-redshift template, the model the batched path
@@ -358,7 +358,7 @@ def _matched_mock(ssp, template, wave, z, mass, rng):
     level : float
         Continuum flux at 5000 A.
     """
-    fixed = _template(ssp, wave, banded=True, prior=_LINE_PRIOR, redshift=Fixed(z))
+    fixed = _template(ssp, wave, banded=True, prior=prior, redshift=Fixed(z))
     continuum = np.asarray(template.predict_spectrum({_MASS: mass, "redshift": z}))
     design = np.asarray(_line_design(fixed, wave, z))
     level = float(continuum[np.argmin(np.abs(wave - 5000.0))])
@@ -398,7 +398,14 @@ def _matched_fitted_lines(ssp, n_gal, n_warmup, n_samples, seed=0):
         acceptance and divergence entries the Fitter run reports.
     """
     wave = _grid(600, 4000.0, 7500.0)
-    template = _template(ssp, wave, banded=True, prior=_LINE_PRIOR)
+    # The amplitudes do not depend on the prior, so a unit-width build measures them.
+    unit = _template(ssp, wave, banded=True, prior=1.0)
+    _, _, amps, _, _ = _matched_mock(
+        ssp, unit, wave, 0.10, _MATCHED_MASSES[0], np.random.default_rng(seed), prior=1.0
+    )
+    prior = _LINE_PRIOR_OVER_AMPLITUDE * float(amps.max())
+    print(f"line prior width {prior:.3e}")
+    template = _template(ssp, wave, banded=True, prior=prior)
     line_names = eline_amplitude_names(template.observation.line_treatment.effective_catalog)
     rng = np.random.default_rng(seed)
     bands = gaussian_resolution_bands(jnp.asarray(wave), _R, 21)
@@ -406,7 +413,7 @@ def _matched_fitted_lines(ssp, n_gal, n_warmup, n_samples, seed=0):
     for i in range(n_gal):
         z = 0.10 + 0.01 * i
         mass = _MATCHED_MASSES[i % len(_MATCHED_MASSES)]
-        flux, sigma, amps, level, model_i = _matched_mock(ssp, template, wave, z, mass, rng)
+        flux, sigma, amps, level, model_i = _matched_mock(ssp, template, wave, z, mass, rng, prior)
         print(
             f"galaxy {i} z={z:.4f} mass={mass} continuum(5000 A)={level:.6e} "
             f"sigma={sigma:.6e} (S/N {_MATCHED_CONTINUUM_SNR:g} per pixel)"
