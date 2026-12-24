@@ -32,14 +32,14 @@ from tengri.forward.precompute_report import precompute_engagement_report
 pytestmark = pytest.mark.regression_bug
 
 BANDS = ("sdss_r", "WISE_WISE_W3", "Herschel_SPIRE_PSW")
-TWO_SCREENS = {"type": "two_component", "law": "calzetti", "other_params": Fixed(DEFAULT)}
+TWO_SCREENS = {"type": "two_component", "law": "calzetti", "all_params": Fixed(DEFAULT)}
 TAUV_MU = {
     "type": "two_component",
     "parameterization": "tauv_mu",
     "law": "calzetti",
-    "other_params": Fixed(DEFAULT),
+    "all_params": Fixed(DEFAULT),
 }
-ONE_SCREEN = {"type": "single_component", "law": "calzetti", "other_params": Fixed(DEFAULT)}
+ONE_SCREEN = {"type": "single_component", "law": "calzetti", "all_params": Fixed(DEFAULT)}
 HALF_BOUNDED = Gaussian(0.5, 0.2, lo=0.0)
 UNBOUNDED = LogNormal(-1.0, 0.5)
 
