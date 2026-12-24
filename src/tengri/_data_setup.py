@@ -860,22 +860,8 @@ def list_available_ssps() -> "_RegistryTable":
 
 
 def _ssp_file_present(filename: str) -> bool:
-    """True iff ``filename`` is found under a ``data/`` dir walked
-    upward from the current working directory.
-
-    Mirrors :func:`tengri.load_ssp`'s ancestor-walk discovery so the
-    ``downloaded`` flag on :func:`list_available_ssps` matches the
-    actual ``load_ssp`` outcome users will see.
-    """
-    cur = Path.cwd().resolve()
-    for _ in range(6):
-        candidate = cur / "data" / filename
-        if candidate.is_file():
-            return True
-        if cur.parent == cur:
-            break
-        cur = cur.parent
-    return False
+    """True iff ``filename`` is present in any directory :func:`data_dirs` searches."""
+    return any((d / filename).is_file() for d in data_dirs())
 
 
 def catalog_short_name(filename: str) -> str | None:
