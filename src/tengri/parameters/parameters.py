@@ -352,10 +352,11 @@ class Parameters:
     dust_emission : str or None
         IR emission model.  Default: ``None`` (disabled).
         Options: ``"modified_blackbody"``, ``"casey2012"``, ``"dale2014"``,
-        ``"draine_li2007"``, ``"draine_li2014"``, ``"dl07_tabulated"``,
+        ``"draine_li2007"``, ``"draine_li2014"``,
         ``"astrodust"``, ``"bosa"``, ``"themis"``, ``"draine2021_pah"``.
+
     dl07_grid_path : str
-        Path to DL07 HDF5 template grid (for ``"dl07_tabulated"``).
+        Path to DL07 HDF5 template grid (for ``"draine_li2007"``).
 
     **Nebular Emission Settings**
 
@@ -524,7 +525,7 @@ class Parameters:
             dust_f_obscuration=Uniform(0.0, 0.5),
             dust_bump_strength=Uniform(0.0, 5.0),
             # Dust emission (DL07 tabulated templates)
-            dust_emission="dl07_tabulated",
+            dust_emission="draine_li2007",
             dl07_grid_path="data/dl07_templates.h5",
             dust_umin=Uniform(0.1, 25.0),
             # Nebular (Cue neural emulator)
@@ -1660,6 +1661,14 @@ class Parameters:
         self.dust_ir_md_over_mh = str(kwargs.pop("dust_ir_md_over_mh", "jones2017"))
 
         self.dust_emission = kwargs.pop("dust_emission", None)
+        if self.dust_emission is not None:
+            from tengri.parameters.groups import RETIRED_DUST_EMISSION_TYPES
+
+            if self.dust_emission in RETIRED_DUST_EMISSION_TYPES:
+                raise ValueError(
+                    f"'{self.dust_emission}' is removed: "
+                    f"write '{RETIRED_DUST_EMISSION_TYPES[self.dust_emission]}'."
+                )
         self.dl07_grid_path = kwargs.pop("dl07_grid_path", None)
 
         # Astrodust+PAH (HD23) optional configuration: spinning dust (AME) enable flag

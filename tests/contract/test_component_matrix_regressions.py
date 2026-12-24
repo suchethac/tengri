@@ -3,7 +3,7 @@
 
 - Lazy dust-emission templates used to resolve INSIDE the first model's jit
   trace and cache trace-staged arrays in the module registry: the second
-  model sharing the slot (e.g. dl07 → dl07_tabulated) died with
+  model sharing the slot (e.g. dl07 → draine_li2007) died with
   UnexpectedTracerError.
 - Three SFH types (constant_then_exponential, db, dbp) built fine and died
   at the first predict with NotImplementedError — the build-time gate and
@@ -49,9 +49,9 @@ def test_lazy_dust_templates_survive_cross_model_use(synthetic_ssp_wide, synthet
             params = model.spec.sample(jax.random.PRNGKey(1))
             return np.asarray(model.predict_photometry(params))
 
-    reference = build_and_predict("dl07_tabulated")  # before any dl07 model exists
-    first = build_and_predict("dl07")
-    second = build_and_predict("dl07_tabulated")  # shares the lazily resolved slot
+    reference = build_and_predict("dl07")  # before any draine_li2007 model exists
+    first = build_and_predict("draine_li2007")
+    second = build_and_predict("dl07")  # shares the lazily resolved slot
     assert np.isfinite(first).all() and np.isfinite(second).all()
     np.testing.assert_allclose(second, reference)
 

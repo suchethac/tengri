@@ -98,7 +98,6 @@ DUST_EMISSION_TYPES = frozenset(
         "dale2014_cigale",
         "dh02_ce01",
         "dl07",
-        "dl07_tabulated",
         "dl14",
         "draine2021_pah",
         "draine_li2007",

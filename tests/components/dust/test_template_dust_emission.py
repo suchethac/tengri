@@ -57,8 +57,9 @@ class TestDL07Tabulated:
         wave = jnp.linspace(1e4, 1e6, 100)
         fn = DUST_EMISSION_MODELS["draine_li2007"]
         result = fn(wave, 1e10, dust_umin=1.0, dust_gamma_dl=0.01, dust_qpah=2.5)
-        # After first call, the registry should contain the tabulated version
-        assert "dl07_tabulated" in DUST_EMISSION_MODELS or "draine_li2007" in DUST_EMISSION_MODELS
+        # After first call, the registry should contain the canonical version
+        assert "draine_li2007" in DUST_EMISSION_MODELS
+        assert "dl07_tabulated" not in DUST_EMISSION_MODELS
         chex.assert_tree_all_finite(result)
 
     def test_energy_conservation(self, ir_wave):
@@ -416,8 +417,8 @@ class TestRegistryAndLazyLoading:
         with pytest.raises(KeyError):
             DUST_EMISSION_MODELS["nonexistent_model_xyz"]
 
-    def test_dl07_tabulated_alias(self):
-        """After DL07 loads, 'dl07_tabulated' should also be available."""
+    def test_dl07_tabulated_removed(self):
+        """'dl07_tabulated' is retired: only 'draine_li2007' is available."""
         from tengri.components.dust.emission import DUST_EMISSION_MODELS
 
         # Trigger loading
@@ -425,7 +426,8 @@ class TestRegistryAndLazyLoading:
         DUST_EMISSION_MODELS["draine_li2007"](
             wave, 1e10, dust_umin=1.0, dust_gamma_dl=0.01, dust_qpah=2.5
         )
-        assert "dl07_tabulated" in DUST_EMISSION_MODELS
+        assert "draine_li2007" in DUST_EMISSION_MODELS
+        assert "dl07_tabulated" not in DUST_EMISSION_MODELS
 
     def test_backward_compat_imports(self):
         """Module-level names should still be importable."""

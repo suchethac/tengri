@@ -491,14 +491,13 @@ GRID_SUPPORT: dict[tuple[str, str], GridSupportFn] = {
     **{
         ("dust.emission", _name): _dust_emission_support(_name)
         # Every selectable spelling, aliases included: the menu exposes
-        # 'draine_li2007' and 'dl07_tabulated' alongside 'dl07', and a census
-        # that covers only the canonical name leaves the others unchecked.
+        # 'draine_li2007' alongside 'dl07', and a census that covers only the
+        # canonical name leaves the others unchecked.
         # tests/regression/dust/test_issue_1586_dust_grid_support.py fails if a
         # template-backed menu entry is missing from this table.
         for _name in (
             "themis",
             "dl07",
-            "dl07_tabulated",
             "draine_li2007",
             "dl14",
             "draine_li2014",

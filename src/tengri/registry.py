@@ -1087,11 +1087,6 @@ _DUST_EMISSION_METADATA: dict[str, dict[str, str]] = {
         "citation": "Draine & Li 2007 (ApJ 657, 810)",
         "short_doc": "Diffuse + PAH grain mixture, Umin/Umax/qpah (alias of draine_li2007)",
     },
-    "dl07_tabulated": {
-        "status": "deprecated",
-        "citation": "Draine & Li 2007 (ApJ 657, 810)",
-        "short_doc": "Deprecated spelling of draine_li2007: use that name instead",
-    },
     "dh02_ce01": {
         "status": "production",
         "citation": "Dale & Helou 2002 (ApJ 576, 159); Chary & Elbaz 2001 (ApJ 556, 562)",
@@ -1862,7 +1857,7 @@ def cite_components(obj=None) -> _RegistryTable:
     Examples
     --------
     >>> spec = tengri.Parameters(
-    ...     mean_sfh_type="dpl", agn_model="skirtor", dust_emission="dl07_tabulated"
+    ...     mean_sfh_type="dpl", agn_model="skirtor", dust_emission="draine_li2007"
     ... )
     >>> tengri.cite_components(spec)
     >>>
@@ -1875,8 +1870,9 @@ def cite_components(obj=None) -> _RegistryTable:
     def _add(component: str, name: str | None, table_fn) -> None:
         if not name:
             return
-        # Strip the suffix Parameters internally adds (e.g. "dl07_tabulated"
-        # vs the registered "dl07"): fall back to the raw name if exact.
+        # Strip a retired spelling Parameters once accepted (e.g. a retired
+        # "_tabulated" form vs the registered name): fall back to the raw name
+        # if exact.
         candidates = [name]
         if name.endswith("_tabulated"):
             candidates.append(name[: -len("_tabulated")])
@@ -2077,7 +2073,7 @@ def print_components_bibtex(obj=None) -> None:
     Examples
     --------
     >>> spec = tengri.Parameters(
-    ...     mean_sfh_type="dpl", agn_model="skirtor", dust_emission="dl07_tabulated"
+    ...     mean_sfh_type="dpl", agn_model="skirtor", dust_emission="draine_li2007"
     ... )
     >>> tengri.print_components_bibtex(spec)
     @article{Stalevski_2016, ...}
@@ -3166,7 +3162,7 @@ def suggest_parameters(
     Examples
     --------
     >>> tengri.suggest_parameters(
-    ...     mean_sfh_type="dpl", agn_model="skirtor", dust_emission="dl07_tabulated"
+    ...     mean_sfh_type="dpl", agn_model="skirtor", dust_emission="draine_li2007"
     ... )
 
     >>> # Stochastic SFH with the IFT field

@@ -42,7 +42,6 @@ marker lines to jump. In order:
 
   - ``SubModel Protocol surface``
   - ``Construction``: ``__init__``, the ``_init_*`` chain, ``build()``
-  - ``Deprecated filter/noise attributes → Observation delegation``
   - ``Core physics (SFH → SED pipeline)``
   - ``Predictions (public API)``: the ``predict_*`` surface
   - ``Component orchestrator path``: ``predict_state`` and the JIT
@@ -4532,30 +4531,6 @@ class SEDModel(_ModelRuntime):
             f"n_filters={n_filt}, n_free={n_free})"
         )
 
-    def __setattr__(self, name: str, value) -> None:
-        """Warn on direct assignment to deprecated filter attributes.
-
-        The attributes ``filter_waves`` and ``filter_trans`` are now read-only
-        properties that delegate to ``self.observation.photometry``. Direct
-        assignment triggers a deprecation warning.
-        """
-        if name in ("filter_waves", "filter_trans"):
-            warnings.warn(
-                f"Direct assignment to SEDModel.{name} is deprecated. "
-                f"Access filters through self.observation.photometry instead. "
-                f"The attribute will become read-only in a future version.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            # Don't actually set the attribute, it's a property now
-            return
-        object.__setattr__(self, name, value)
-
-    # ── Deprecated filter/noise attributes → Observation delegation ──────
-    # Step E: Make Observation the sole owner of filters and noise config.
-    # These properties delegate to self.observation; direct assignment issues
-    # a deprecation warning (not yet removed for backwards compatibility).
-
     @property
     def filter_waves(self):
         """Read-only view of photometric filter wavelengths.
@@ -4565,8 +4540,7 @@ class SEDModel(_ModelRuntime):
 
         Notes
         -----
-        **Deprecated**: Access filters through ``self.observation.photometry``
-        directly. Direct assignment is discouraged.
+        The curves live on ``self.observation.photometry``.
         """
         if self.observation is not None and self.observation.can_do_photometry:
             return list(self.observation.photometry.filter_waves)
@@ -4581,8 +4555,7 @@ class SEDModel(_ModelRuntime):
 
         Notes
         -----
-        **Deprecated**: Access filters through ``self.observation.photometry``
-        directly. Direct assignment is discouraged.
+        The curves live on ``self.observation.photometry``.
         """
         if self.observation is not None and self.observation.can_do_photometry:
             return list(self.observation.photometry.filter_trans)
@@ -5469,13 +5442,6 @@ class SEDModel(_ModelRuntime):
         # Astrodust+PAH configuration: now always exists as a structural setting.
         self._astrodust_spinning_dust = bool(spec.astrodust_spinning_dust)
         self._astrodust_f_cnm = float(spec.astrodust_f_cnm)
-        if self._dust_emission_model == "dl07_tabulated":
-            warnings.warn(
-                "'dl07_tabulated' is deprecated. Use 'draine_li2007' instead.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            self._dust_emission_model = "draine_li2007"
 
         # Template-based dust emission models lazy-load HDF5 grids on first
         # call. If the first call happens inside a `@jax.jit` scope (the

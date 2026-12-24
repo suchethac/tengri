@@ -34,7 +34,6 @@ _GRAMMAR_TYPES = [
     "energy_balance_split",
     # aliases (resolved by _EMISSION_TYPE_ALIASES)
     "dl07",
-    "dl07_tabulated",
     "dl14",
     "mbb",
     "draine2021_pah",

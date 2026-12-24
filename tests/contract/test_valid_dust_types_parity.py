@@ -35,10 +35,9 @@ def test_valid_dust_laws_mirrors_registry_keys() -> None:
 def test_valid_dust_emission_types_covers_registry_and_lazy_names() -> None:
     """Accepted set = live ``DUST_EMISSION_MODELS`` keys ∪ lazy-registered names.
 
-    ``dl07_tabulated`` and ``draine2021_pah`` register lazily via
-    ``register_dl07_tabulated`` / ``register_draine2021_pah_tabulated``
-    helpers and won't appear in the live dict until those run. The
-    validator must still accept them as legal type values.
+    ``draine2021_pah`` registers lazily via
+    ``register_draine2021_pah_tabulated`` and won't appear in the live dict
+    until that runs. The validator must still accept it as a legal type value.
     """
     from tengri.components.dust.emission import DUST_EMISSION_MODELS
     from tengri.parameters.groups import _LAZY_DUST_EMISSION_TYPES, _valid_dust_emission_types
