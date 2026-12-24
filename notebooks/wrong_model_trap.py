@@ -148,7 +148,6 @@ draw = spec.sample(jax.random.PRNGKey(SEED))
 dpl = {
     "sfh_dpl_alpha": 1.0,
     "sfh_dpl_beta": 1.0,
-    "sfh_dpl_age_frac": ONSET_FRAC,
     "sfh_dpl_tau_gyr": 6.0,
     "sfh_dpl_log_total_mass": 10.5,
 }
