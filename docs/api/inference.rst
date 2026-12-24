@@ -53,9 +53,10 @@ mechanism at construction — before any compile — then exposes ``.fit()`` and
    :members:
    :show-inheritance:
 
-``fit_batch`` is the lower-level alternative: it walks the rows one at a time
-without :class:`~tengri.Catalog`'s column validation, which is useful when the
-input is already in memory as arrays rather than a table.
+``fit_batch`` is deprecated: it warns ``"fit_batch is deprecated; use Catalog
+instead."`` Use :class:`~tengri.Catalog` for new code; it validates the
+columns and requires an explicit ``flux_unit``, where ``fit_batch`` always
+assumed cgs :math:`f_\nu`.
 
 .. autofunction:: tengri.fit_batch
 

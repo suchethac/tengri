@@ -691,7 +691,7 @@ def _check_guards(fitter: Fitter, params_override: dict | None) -> tuple[str | N
     if getattr(fitter, "_eline_marginalize", False):
         return (
             "an emission-line channel with marginalized amplitudes is configured "
-            "(eline_marginalize=True): those amplitudes are already analytically "
+            '(LineTreatment(mode="marginalized")): those amplitudes are already analytically '
             "marginalized, and two interacting marginals need their own analysis (#2354)"
         ), {}
     if getattr(fitter, "_eline_fitted", False):

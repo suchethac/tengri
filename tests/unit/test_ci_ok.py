@@ -440,6 +440,7 @@ _ALL_SHARDS = [
     "contract-heavy",
     "contract-redshift",
     "components",
+    "nebular-agn",
     "regression-a1",
     "regression-a2",
     "regression-a3",

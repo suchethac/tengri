@@ -148,7 +148,7 @@ def test_cloudy_prior_refuses_when_model_lacks_metallicity_or_logU(all_params, h
 @pytest.mark.unit
 def test_refusal_message_names_the_alternative():
     proxy = _proxy(all_params=["redshift"], fixed_values={})
-    with pytest.raises(ValueError, match='eline_prior_type="flat"'):
+    with pytest.raises(ValueError, match=r'LineTreatment\(prior_type="flat"\)'):
         _build(proxy)
 
 
