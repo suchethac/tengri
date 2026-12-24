@@ -101,7 +101,7 @@ def test_meiksin06_builds_through_grammar(ssp):
     )
     assert m.spec.igm_model == "meiksin06"
     p = dict(m.spec.sample(jax.random.PRNGKey(0)))
-    sed = np.asarray(m.predict_rest_sed(p).sed)
+    sed = np.asarray(m.predict(p).rest_sed())
     assert np.isfinite(sed).all() and sed.max() > 0.0
 
 

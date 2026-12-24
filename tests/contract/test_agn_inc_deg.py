@@ -56,7 +56,7 @@ def _build(ssp, agn):
 
 
 def _rest_sed(model, params):
-    return np.asarray(model.predict_rest_sed(params)[1])
+    return np.asarray(model.predict(params).rest_sed())
 
 
 @pytest.fixture
@@ -98,7 +98,9 @@ def test_gradient_wrt_free_viewing_angle_is_finite_at_both_ends(ssp_data_wne):
     base = dict(model.spec.sample(jax.random.PRNGKey(0)))
 
     def total(deg):
-        return jnp.sum(model.predict_rest_sed({**base, "agn_inc_deg": deg})[1])
+        # Traced by jax.grad, so the private forward route (no Prediction
+        # wrapper) carries the gradient.
+        return jnp.sum(model._predict_rest_sed({**base, "agn_inc_deg": deg}).sed)
 
     for deg in (0.0, 90.0):
         assert np.isfinite(float(jax.grad(total)(deg))), deg
@@ -126,7 +128,7 @@ def test_retired_name_in_predict_params_raises(ssp_data_wne):
     """A retired name passed at predict time is refused, not silently ignored."""
     model = _build(ssp_data_wne, _agn("skirtor", inc_deg=tengri.FREE))
     with pytest.raises(ValueError, match="agn_inc_deg"):
-        model.predict_rest_sed({"agn_cos_inc": 0.5})
+        model.predict({"agn_cos_inc": 0.5}).rest_sed()
 
 
 def test_declared_prior_is_isotropic_inclination():

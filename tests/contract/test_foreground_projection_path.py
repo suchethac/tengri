@@ -2,7 +2,7 @@
 """Contract tests: the Milky Way foreground screen on the observed-frame projection path (#3140).
 
 The screen multiplies the observed SED by ``10**(-0.4 R_V E(B-V) k(lambda))``. It is
-applied in three places that must agree: the observed-frame SED (``predict_obs_sed``),
+applied in three places that must agree: the observed-frame SED (``pred.obs_sed()``),
 the photometric projection (``project_photometry``, which covers the photometric block
 of ``Observation.predict``), and the spectroscopic projection (through the observed
 transmission passed to ``project_spectrum_kernel_split``).
@@ -122,20 +122,22 @@ class TestObservedSedPath:
     def test_cardelli_observed_sed_is_baseline_times_reference_transmission(
         self, cardelli_model, baseline, sample
     ):
-        base = baseline.predict_obs_sed(sample)
-        fg = cardelli_model.predict_obs_sed(sample)
-        expected = np.asarray(base.sed) * np.asarray(
-            _reference_transmission(base.wavelength, _EBMV, 3.1)
+        base = baseline.predict(sample)
+        fg = cardelli_model.predict(sample)
+        expected = np.asarray(base.obs_sed()) * np.asarray(
+            _reference_transmission(base.wave_obs, _EBMV, 3.1)
         )
-        np.testing.assert_allclose(np.asarray(fg.sed), expected, rtol=1e-12, atol=0.0)
+        np.testing.assert_allclose(np.asarray(fg.obs_sed()), expected, rtol=1e-12, atol=0.0)
 
     def test_fitzpatrick99_observed_sed_is_baseline_times_transmission(
         self, fitz_model, baseline, sample
     ):
-        base = baseline.predict_obs_sed(sample)
-        fg = fitz_model.predict_obs_sed(sample)
-        t = np.asarray(foreground_transmission(base.wavelength, _EBMV, 3.1, "fitzpatrick99"))
-        np.testing.assert_allclose(np.asarray(fg.sed), np.asarray(base.sed) * t, rtol=1e-12)
+        base = baseline.predict(sample)
+        fg = fitz_model.predict(sample)
+        t = np.asarray(foreground_transmission(base.wave_obs, _EBMV, 3.1, "fitzpatrick99"))
+        np.testing.assert_allclose(
+            np.asarray(fg.obs_sed()), np.asarray(base.obs_sed()) * t, rtol=1e-12
+        )
 
 
 class TestPhotometricPath:

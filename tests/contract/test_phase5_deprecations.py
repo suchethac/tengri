@@ -1,17 +1,15 @@
 # SPDX-License-Identifier: BSD-3-Clause
 r"""Contract §6: a deprecated method warns, and returns *exactly* what it always did.
 
-Phase 5 of #1043 (#1049). Six ``SEDModel`` methods are superseded by the property
-catalog and the ``Prediction`` surface. Each keeps its body untouched behind a
-private twin, so migrating a user changes no number:
+Phase 5 of #1043 (#1049). The SED/magnitude aliases of that phase are deleted
+outright (no deprecated name ships); the three methods below remain superseded
+by the property catalog and the ``Prediction`` surface. Each keeps its body
+untouched behind a private twin, so migrating a user changes no number:
 
 =========================  ==========================================
 deprecated                 replacement
 =========================  ==========================================
-``predict_rest_sed``       ``pred.rest_sed()``
-``predict_obs_sed``        ``pred.obs_sed()``
 ``predict_derived``        ``pred.properties``
-``predict_magnitudes``     ``pred.magnitudes()``
 ``predict_sfh_quantities`` ``predict_properties(names=...)``
 ``predict_sed_quantities`` ``predict_properties(names=...)``
 =========================  ==========================================
@@ -37,10 +35,7 @@ from tengri import DEFAULT, Fixed, SEDModel, Uniform
 pytestmark = pytest.mark.contract
 
 DEPRECATED = [
-    "predict_rest_sed",
-    "predict_obs_sed",
     "predict_derived",
-    "predict_magnitudes",
     "predict_sfh_quantities",
     "predict_sed_quantities",
 ]
