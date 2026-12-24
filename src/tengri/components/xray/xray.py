@@ -905,6 +905,11 @@ def xray_xrb_terms(
         Departure from mean SFR relation (dex). Default: 0.0. [dex]
     log_L_lmxb_offset : float, optional
         Departure from mean stellar-mass relation (dex). Default: 0.0. [dex]
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed components are returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
@@ -913,6 +918,8 @@ def xray_xrb_terms(
             High-mass X-ray binary spectral luminosity density. [erg/s/Hz]
         "lmxb" : ndarray, shape (n_wave,)
             Low-mass X-ray binary spectral luminosity density. [erg/s/Hz]
+
+        Each value in erg/s/Hz, or ``L_nu / 10**sed_unit_log10`` when the unit is on.
 
     Notes
     -----
@@ -1110,12 +1117,17 @@ def xray_xrb(
         Default: 0.0. [dex]
     log_L_lmxb_offset : float, optional
         Departure from mean stellar-mass relation (dex). Default: 0.0. [dex]
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     ndarray, shape (n_wave,)
         Spectral luminosity density of X-ray binary populations.
-        [erg/s/Hz]
+        [erg/s/Hz], or ``L_nu / 10**sed_unit_log10`` when the unit is on.
 
     Notes
     -----
@@ -1364,12 +1376,17 @@ def xray_hotgas(
         Photon index (Γ, where F_ν ∝ ν^{−Γ}). Default: 1.0 (thermal).
     E_cut : float, optional
         Exponential cutoff energy. Default: 1.0 keV (hot gas characteristic). [keV]
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     array, shape (n_wave,)
         Spectral luminosity density of hot gas X-ray emission.
-        [erg/s/Hz]
+        [erg/s/Hz], or ``L_nu / 10**sed_unit_log10`` when the unit is on.
 
     Notes
     -----
@@ -1554,11 +1571,17 @@ def xray_agn_corona_from_disc(
         Linear anisotropy coefficient. Default 0.5.
     a2 : float
         Quadratic anisotropy coefficient. Default 0.0.
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     ndarray, shape (n_wave,)
-        Spectral luminosity density [erg/s/Hz].
+        Spectral luminosity density [erg/s/Hz], or ``L_nu / 10**sed_unit_log10``
+        when the unit is on.
 
     Notes
     -----
@@ -1664,11 +1687,17 @@ def xray_agn_corona(
         Linear anisotropy coefficient. Default: 0.5. []
     a2 : float, optional
         Quadratic anisotropy coefficient. Default: 0.0. []
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     ndarray, shape (n_wave,)
-        Spectral luminosity density [erg/s/Hz].
+        Spectral luminosity density [erg/s/Hz], or ``L_nu / 10**sed_unit_log10``
+        when the unit is on.
 
     Notes
     -----
@@ -1792,11 +1821,17 @@ def _xray_agn_corona_bolometric(
         warm-electron scattering on scales beyond the obscurer. [dimensionless]
         Default 0.01 (Ricci+2017, typical for type-2 AGN). Range 0.0 – 0.1.
         Set to 0 to disable.
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     ndarray, shape (n_wave,)
-        Spectral luminosity density [erg/s/Hz].
+        Spectral luminosity density [erg/s/Hz], or ``L_nu / 10**sed_unit_log10``
+        when the unit is on.
     """
     nu = _C_AA / wavelength
     E_keV = _H_PLANCK * nu / _KEV_TO_ERG
@@ -1922,11 +1957,17 @@ def xray_total_terms(
         Departure from expected HMXB log L_X [dex]. Default: 0.0. [dex]
     log_L_lmxb_offset : float
         Departure from expected LMXB log L_X [dex]. Default: 0.0. [dex]
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed components are returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     dict with keys {"hmxb", "lmxb", "hotgas", "agn"}
-        Each value is ndarray, shape (n_wave,), units [erg/s/Hz].
+        Each value is ndarray, shape (n_wave,), units [erg/s/Hz], or
+        ``L_nu / 10**sed_unit_log10`` when the unit is on.
 
     Notes
     -----
@@ -2074,11 +2115,17 @@ def xray_total(
         Departure from expected HMXB log L_X [dex]. Default: 0.0. [dex]
     log_L_lmxb_offset : float
         Departure from expected LMXB log L_X [dex]. Default: 0.0. [dex]
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     ndarray, shape (n_wave,)
-        Spectral luminosity density [erg/s/Hz].
+        Spectral luminosity density [erg/s/Hz], or ``L_nu / 10**sed_unit_log10``
+        when the unit is on.
 
     Notes
     -----
@@ -2180,11 +2227,17 @@ def xray_agn_corona_lopez24(
     a2 : float
         Quadratic anisotropy coefficient. [dimensionless]
         Default: 0.0.
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     ndarray, shape (n_wave,)
-        Spectral luminosity density. [erg/s/Hz]
+        Spectral luminosity density. [erg/s/Hz], or ``L_nu / 10**sed_unit_log10``
+        when the unit is on.
 
     Notes
     -----
@@ -2328,11 +2381,17 @@ def xray_total_lopez24_terms(
     log_nh : float
         Line-of-sight hydrogen column density [log10(cm⁻²)].
         Default: 20.0.
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed components are returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     dict with keys {"hmxb", "lmxb", "hotgas", "agn"}
-        Each value is ndarray, shape (n_wave,), units [erg/s/Hz].
+        Each value is ndarray, shape (n_wave,), units [erg/s/Hz], or
+        ``L_nu / 10**sed_unit_log10`` when the unit is on.
 
     Notes
     -----
@@ -2439,11 +2498,17 @@ def xray_total_lopez24(
     log_nh : float
         Line-of-sight hydrogen column density [log10(cm⁻²)].
         Default: 20.0.
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     ndarray, shape (n_wave,)
-        Spectral luminosity density. [erg/s/Hz]
+        Spectral luminosity density. [erg/s/Hz], or ``L_nu / 10**sed_unit_log10``
+        when the unit is on.
 
     Notes
     -----

@@ -1231,6 +1231,23 @@ def _redshift_ends(spec, catalog_z_range=None) -> list[float]:
     return [float(bound) for bound in (getattr(dist, "bounds", None) or ()) if bound is not None]
 
 
+def _warn_cgm_wing_has_no_effect(spec, catalog_z_range=None) -> None:
+    """Warn when the asada25 column-density keys are set but every redshift is z <= 5 (#3547).
+
+    The damping wing is zero there, so a prior on the keys would come back unchanged.
+    """
+    from tengri.components.igm.igm import CGM_WING_MIN_Z
+
+    if spec.igm_cgm_logistic and max(_redshift_ends(spec, catalog_z_range)) <= CGM_WING_MIN_Z:
+        warnings.warn(
+            "igm={'type': 'asada25'}: the CGM damping wing is zero at z <= "
+            f"{CGM_WING_MIN_Z:g}, so 'log_nhi', 'z_mid' and 'dz' have no effect on this "
+            "model, and a free one returns its prior.",
+            UserWarning,
+            stacklevel=3,
+        )
+
+
 def _alpha_fe_observation_findings(
     spec, observation, catalog_z_range=None
 ) -> tuple[list[str], dict[str, float]]:
@@ -4148,6 +4165,7 @@ class SEDModel(_ModelRuntime):
         self._validate_shock_coverage(spec.untied())
         self._warn_filter_coverage()
         self._warn_dust_template_coverage(spec.untied())
+        _warn_cgm_wing_has_no_effect(spec.untied(), self._catalog_z_range)
 
         # ── The polar reference's integration range (R66) ─────────
         # Runs here and not beside the ``spec``-only guards in ``build``
@@ -5601,7 +5619,11 @@ class SEDModel(_ModelRuntime):
         self._uses_igm = spec.apply_igm
         self._uses_dla = getattr(spec, "dla", False)
         self._igm_patchy = getattr(spec, "igm_patchy", False)
-        self._igm_model = getattr(spec, "igm_model", "inoue")
+        self._igm_cgm_logistic = getattr(spec, "igm_cgm_logistic", False)
+        # The logistic wing replaces asada25's own, so the mean IGM under it is Inoue+2014's.
+        self._igm_model = (
+            "inoue" if self._igm_cgm_logistic else getattr(spec, "igm_model", "inoue")
+        )
         self._igm_fn = resolve_igm_model(self._igm_model)
 
     def _init_nebular(self, spec, ssp_data):
@@ -7900,6 +7922,12 @@ class SEDModel(_ModelRuntime):
                 if igm_patchy
                 else {}
             )
+            igm_cgm_logistic = getattr(self, "_igm_cgm_logistic", False)
+            cgm_kwargs = (
+                {k: params[k] for k in ("igm_z_mid", "igm_dz", "igm_log_nhi")}
+                if igm_cgm_logistic
+                else {}
+            )
             # One flat dispatch: mean-IGM model (or 'none' when only a DLA is
             # requested) plus the optional DLA absorber. This is the same call
             # the IGMSEDComponent projection makes, so predict_obs_sed and
@@ -7910,8 +7938,10 @@ class SEDModel(_ModelRuntime):
                 z,
                 igm_patchy=igm_patchy,
                 igm_model=self._igm_model if self._uses_igm else "none",
+                igm_cgm_logistic=igm_cgm_logistic,
                 use_dla=self._uses_dla,
                 **patchy_kwargs,
+                **cgm_kwargs,
                 **dla_kwargs,
             )
             sed_obs = sed_obs * transmission
@@ -8089,6 +8119,8 @@ class SEDModel(_ModelRuntime):
             tail = (*tail, ("dust_ir_md_over_mh", self._dust_ir_md_over_mh))
         if getattr(self, "_uses_molecular", False):
             tail = (*tail, ("uses_molecular", True))
+        if self._igm_cgm_logistic:
+            tail = (*tail, ("igm_cgm_logistic", True))
         if self._agn_disc_oa_at_default:
             tail = (*tail, ("agn_disc_oa_at_default", True))
         tail = (*tail, ("param_map", self._signature_param_map()))
@@ -14073,6 +14105,7 @@ class SEDModel(_ModelRuntime):
             use_igm=bool(getattr(self, "_uses_igm", False)),
             igm_model=getattr(self, "_igm_model", "inoue"),
             igm_patchy=bool(getattr(self, "_igm_patchy", False)),
+            igm_cgm_logistic=bool(getattr(self, "_igm_cgm_logistic", False)),
             use_dla=bool(getattr(self, "_uses_dla", False)),
             use_shock=bool(getattr(self, "_uses_shock", False)),
             shock_norm=getattr(self, "_shock_norm", "frac"),

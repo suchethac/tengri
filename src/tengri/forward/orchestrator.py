@@ -210,6 +210,7 @@ _CANONICAL_UNITS: dict[str, str] = {
     "log_nion": "dex",
     "log_L_lyc_age": "dex",
     "lnu_age_ion": "erg/s/Hz/Msun",
+    "log_lnu_age_ion": "dex",
     "ssp_wave_ion": "Angstrom",
     "sfh_grid_lbt_yr": "yr",
     "sfh_timing_gyr": "Gyr",
