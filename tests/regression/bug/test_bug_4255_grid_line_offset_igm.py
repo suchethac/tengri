@@ -114,6 +114,6 @@ def test_grid_builds_under_a_screen_that_republishes_the_light(ssp_data_fsps):
         neb={"type": "cloudy", "all_params": Fixed(DEFAULT)},
         dust_attenuation={"type": "wg00", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(1.0),
-        approx=(WavePrecomp(), FeaturePrecomp(n_grid=4)),
+        approx=FeaturePrecomp(n_grid=4),  # WavePrecomp refuses WG00 (#4470)
     )
     assert np.all(np.isfinite(np.asarray(model.predict_photometry({}))))
