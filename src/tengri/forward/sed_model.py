@@ -2787,10 +2787,6 @@ def _fold_igm_into_subbands(
     return _replace(stellar_state, igm_fold_resolved=None)
 
 
-#: Accepted ``csp_integration`` values. All are equivalent (#1500): the stellar
-#: component integrates the CSP with cloud-in-cell age weights for every
-#: configuration, so none of these reaches the SED. Kept so existing calls keep
-#: working; non-default values warn and are slated for removal in v1.0.
 # Largest admissible log10(age / Gyr) on an SSP age axis (#3337). The age of the
 # universe is 13.8 Gyr (log10 = 1.14); 1.2 (15.8 Gyr) leaves a margin. An axis
 # that also starts above 1 Gyr (log10 > 0) is log10(yr) read as log10(Gyr). The
@@ -2830,10 +2826,6 @@ def _validate_ssp_age_axis_units(ssp_lg_age_gyr) -> None:
         f"looks like log10(yr), not log10(Gyr): ssp_lg_age_gyr must be log10(age / Gyr) "
         f"(SEDModel adds 9.0 to get log10(yr)). Subtract 9 from log10(yr) ages."
     )
-
-
-_VALID_CSP_INTEGRATION = ("trapz", "log_trapz", "log_interp", "dsps_native", "dsps_met_table")
-_DEFAULT_CSP_INTEGRATION = "trapz"
 
 
 def _snap_to_nebular_catalog(model, target_wavelengths):
@@ -2930,7 +2922,7 @@ def _cast_floats(tree, dtype):
     )
 
 
-def _agn_lbol_probe_key(spec, ssp_data, *, forward_dtype, csp_integration, agn_config) -> tuple:
+def _agn_lbol_probe_key(spec, ssp_data, *, forward_dtype, agn_config) -> tuple:
     """Everything the #2069 probe's verdict depends on, as ``(content, dtype)``.
 
     The spec enters three ways because ``Parameters.cache_key()`` keys structure
@@ -2954,7 +2946,6 @@ def _agn_lbol_probe_key(spec, ssp_data, *, forward_dtype, csp_integration, agn_c
         priors,
         baked(getattr(spec, "mirrors", None) or {}),
         baked(ssp_data),
-        str(csp_integration),
         baked(agn_config),
     )
     return content, str(jax.dtypes.canonicalize_dtype(jnp.dtype(forward_dtype)))
@@ -3160,26 +3151,6 @@ class SEDModel(_ModelRuntime):
 
         **Legal values:** ``"per_component"`` (default), ``"fused"``, ``"auto"``.
         Invalid values raise ``ValueError``.
-
-    csp_integration : str, optional
-        **Deprecated and inert**; accepted so existing calls keep
-        working, and slated for removal in v1.0. Any non-default value raises a
-        :class:`DeprecationWarning`. Accepted: ``"trapz"`` (default),
-        ``"log_trapz"``, ``"log_interp"``, ``"dsps_native"``,
-        ``"dsps_met_table"``.
-
-        .. warning::
-
-           **No value changes any output.** The stellar component integrates the
-           CSP with the age-weight kernel named by ``sfh={'age_kernel': ...}``,
-           which this argument does not feed. ``predict_photometry`` is identical
-           across all five values.
-
-           Derived quantities are computed from the SED's own age weights, so every value agrees to
-           machine precision. The age-weight kernel that does reach the CSP is
-           ``sfh={'age_kernel': 'cic' | 'dsps'}``; both names
-           select the same integration, so it moves no output either.
-           ``tengri.list_age_kernels()`` is the live menu.
 
     Attributes
     ----------
@@ -3815,7 +3786,6 @@ class SEDModel(_ModelRuntime):
         precompute=UNSET,
         forward_dtype="float64",
         approx=None,
-        csp_integration="trapz",
         wave_chunk_size=None,
         agn_config=None,
         strategy=UNSET,
@@ -4121,7 +4091,7 @@ class SEDModel(_ModelRuntime):
             )
 
         # ── Stellar populations ───────────────────────────────────
-        self._init_ssp(spec, ssp_data, csp_integration)
+        self._init_ssp(spec, ssp_data)
 
         # ── Collect parameter map deltas from each _init_* method ──
         param_map_deltas = []
@@ -4304,7 +4274,6 @@ class SEDModel(_ModelRuntime):
                 self.spec,
                 self._ssp_data_as_given,
                 forward_dtype=self._forward_dtype,
-                csp_integration=csp_integration,
                 agn_config=self._agn_config,
             )
             if not _agn_lbol_probe_passed(probe_key) and not _AGN_LBOL_PROBE_SUSPENDED[0]:
@@ -4793,7 +4762,7 @@ class SEDModel(_ModelRuntime):
             f"filters=[...] for a photometry-only model."
         )
 
-    def _init_ssp(self, spec, ssp_data, csp_integration):
+    def _init_ssp(self, spec, ssp_data):
         """Set up SSP grid, CSP integration, and log-age grid."""
         self._met_interp = spec.met_interp
         self._lgmet_scatter = float(getattr(spec, "lgmet_scatter", 0.1))
@@ -4801,33 +4770,6 @@ class SEDModel(_ModelRuntime):
         _validate_ssp_age_axis_units(ssp_data.ssp_lg_age_gyr)
         self.ssp_log_ages_yr = ssp_data.ssp_lg_age_gyr + 9.0
         self.ssp_ages_yr = 10.0**self.ssp_log_ages_yr
-
-        if csp_integration not in _VALID_CSP_INTEGRATION:
-            raise ValueError(
-                f"csp_integration must be one of {_VALID_CSP_INTEGRATION}, got {csp_integration!r}"
-            )
-        if csp_integration != _DEFAULT_CSP_INTEGRATION:
-            # Say it at construction, where the user can act on it. The stellar
-            # component builds age weights with cloud-in-cell for every
-            # configuration (cloud-in-cell is the only integration), so this
-            # cannot reach the SED -- photometry is bit-identical across all five
-            # values. It used to change _predict_sfh_quantities alone, which meant
-            # the reported stellar mass came from a different integration than the
-            # spectrum it was fitted to (#1500).
-            warnings.warn(
-                f"csp_integration={csp_integration!r} has no effect and is deprecated. "
-                "The stellar component integrates the CSP with the kernel named by "
-                "sfh={'age_kernel': ...} (cloud-in-cell by default), which this "
-                "argument does not feed, so the predicted SED, "
-                "photometry and derived quantities are identical to "
-                f"{_DEFAULT_CSP_INTEGRATION!r}. It previously changed the reported "
-                "stellar mass without changing the SED (0.32% for 'log_interp' / "
-                "'dsps_native', NaN for 'dsps_met_table'); that inconsistency is "
-                "fixed, and the argument will be removed in tengri v1.0.",
-                DeprecationWarning,
-                stacklevel=3,
-            )
-        self._csp_integration = csp_integration
 
         # Honor the user-set ``n_grid`` for every SFH type, not just
         # stochastic. ``spec.n_grid`` defaults to 256, so the parametric default
@@ -7292,7 +7234,6 @@ class SEDModel(_ModelRuntime):
             self.ssp_data,
             observation=self.observation if observation is None else observation,
             forward_dtype=str(self._forward_dtype),
-            csp_integration=str(self._csp_integration),
             wave_chunk_size=self._wave_chunk_size,
             agn_config=self._agn_config,
             compile=str(self._compile_mode),
@@ -7373,7 +7314,6 @@ class SEDModel(_ModelRuntime):
                 self.ssp_data,
                 observation=self.observation,
                 forward_dtype=str(self._forward_dtype),
-                csp_integration=str(self._csp_integration),
                 wave_chunk_size=self._wave_chunk_size,
                 agn_config=self._agn_config,
                 compile=str(self._compile_mode),
@@ -7438,7 +7378,6 @@ class SEDModel(_ModelRuntime):
             self.ssp_data,
             observation=self.observation,
             forward_dtype=str(self._forward_dtype),
-            csp_integration=str(self._csp_integration),
             wave_chunk_size=self._wave_chunk_size,
             agn_config=self._agn_config,
             compile=str(self._compile_mode),
@@ -10844,19 +10783,9 @@ class SEDModel(_ModelRuntime):
 
         # ONE definition of the age weights: the ones the SED was built from.
         #
-        # This used to branch on ``csp_integration`` and compute its own weights
-        # for 'log_interp' / 'dsps_native' / 'dsps_met_table'. Since the stellar
-        # component always integrates with cloud-in-cell (it is the only
-        # integration), those branches changed the reported mass without
-        # changing the spectrum it was fitted to: 0.32% for 'log_interp' and
-        # 'dsps_native', and NaN for 'dsps_met_table' -- which ``Posterior`` then
-        # vmapped over every sample. Measured in #1500.
-        #
-        # The default already routed here "so the quantities route returns the
-        # same stellar_mass / weights as predict(params).properties ... was 4.1% apart with
-        # the legacy rectangle rule". That consistency fix was applied to the
-        # values someone happened to test; the rest kept the divergent path. Now
-        # there is no path to diverge.
+        # The stellar component always integrates with cloud-in-cell (it is the
+        # only integration); a removed knob used to branch here and change the
+        # reported mass without changing the spectrum it was fitted to.
         state_orch = self.predict_state(params)
         t_pub, sfr = self._publish_history(sfr, params, state_orch)
         weights = jnp.asarray(state_orch.derived["age_weights"])
@@ -11020,16 +10949,13 @@ class SEDModel(_ModelRuntime):
         # Dispatch to the orchestrator-backed bridge. Same semantics shift
         # PR 5a applied to the rest-frame SED: the orchestrator's
         # stellar adapter uses DSPS-canonical (lognormal-MDF) CSP
-        # integration unconditionally. For ``csp_integration='dsps_native'``
-        # the legacy path produces identical results (sub-0.1% drift on
-        # every published field). For the legacy default
-        # ``csp_integration='trapz'``, the only field that drifts
-        # noticeably (~12%) is ``luminosity_weighted_age_gyr``, the
-        # orchestrator integrates the actual ``lnu_age`` cube whose
-        # sum-over-age IS ``sed_intrinsic``, while legacy's per-bin
-        # luminosity reconstruction has a hidden DSPS-joint-weight discrepancy
-        # under trapz. The orchestrator value is the physically correct
-        # one (energy-conserving by construction).
+        # integration unconditionally. The only field that drifts
+        # noticeably (~12%) against the legacy per-bin luminosity
+        # reconstruction is ``luminosity_weighted_age_gyr``: the orchestrator
+        # integrates the actual ``lnu_age`` cube whose sum-over-age IS
+        # ``sed_intrinsic``, while the legacy reconstruction has a hidden
+        # DSPS-joint-weight discrepancy. The orchestrator value is the
+        # physically correct one (energy-conserving by construction).
         from tengri.forward import state_to_sed_quantities
 
         return state_to_sed_quantities(self.predict_state(params))
@@ -14446,6 +14372,8 @@ class SEDModel(_ModelRuntime):
         # Every other keyword kept the old behavior, which is how ``stellar=``
         # came to die this way in five reproduction notebooks after #1720
         # removed it (#1776-#1781).
+        if "csp_integration" in model_kwargs:
+            raise TypeError("'csp_integration' is removed: write sfh={'age_kernel': ...}")
         _init_kw = _init_keywords(cls)
         for _key in [k for k in model_kwargs if k not in _init_kw]:
             groups[_key] = model_kwargs.pop(_key)

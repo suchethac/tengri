@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Tests for DSPS CSP integration modes: 'dsps_native' and 'dsps_met_table'.
 
-Tests :func:`compute_dsps_native_weights`, :func:`compute_dsps_met_table_weights`,
-and the SEDModel-level ``csp_integration='dsps_native'`` / ``'dsps_met_table'`` options.
+Tests :func:`compute_dsps_native_weights` and :func:`compute_dsps_met_table_weights`.
 
 All tests are CPU-only (no SSP file required).
 """
@@ -243,60 +242,6 @@ def test_grad_wrt_lgmet():
     )
 
 
-# ── SEDModel-level: csp_integration='dsps_native' accepted ───────────
-
-
-def _make_minimal_spec():
-    """Minimal Parameters with fixed params (no SSP file needed)."""
-    from tengri import Fixed, Parameters, Uniform
-
-    return Parameters(
-        mean_sfh_type="dpl",
-        sfh_dpl_alpha=Fixed(1.5),
-        sfh_dpl_beta=Fixed(2.0),
-        sfh_dpl_tau_gyr=Fixed(3.0),
-        sfh_dpl_log_total_mass=Fixed(1.0),
-        met_logzsol=Uniform(-1.5, 0.0),
-        dust_tau_bc=Fixed(0.3),
-        dust_tau_diff=Fixed(0.2),
-        dust_slope=Fixed(-0.7),
-        redshift=Fixed(0.1),
-    )
-
-
-def _make_minimal_ssp_data():
-    from tengri.components.stellar.sps.dsps_wrapper import SSPData
-
-    return SSPData(
-        ssp_wave=jnp.array(np.linspace(3000.0, 10000.0, N_WAVE)),
-        ssp_flux=jnp.array(SSP_FLUX),
-        ssp_lg_age_gyr=jnp.array(SSP_LG_AGE_GYR),
-        ssp_lgmet=jnp.array(SSP_LGMET),
-    )
-
-
-def test_model_accepts_dsps_native():
-    """SEDModel.__init__ should not raise for csp_integration='dsps_native'."""
-    from tengri.forward.sed_model import SEDModel
-
-    ssp_data = _make_minimal_ssp_data()
-    spec = _make_minimal_spec()
-
-    model = SEDModel(spec, ssp_data, csp_integration="dsps_native")
-    assert model._csp_integration == "dsps_native"
-
-
-def test_model_rejects_unknown_csp_mode():
-    """SEDModel.__init__ raises ValueError for unknown csp_integration."""
-    from tengri.forward.sed_model import SEDModel
-
-    ssp_data = _make_minimal_ssp_data()
-    spec = _make_minimal_spec()
-
-    with pytest.raises(ValueError, match="csp_integration must be one of"):
-        SEDModel(spec, ssp_data, csp_integration="bogus_mode")
-
-
 # ── compute_dsps_met_table_weights: unit tests ────────────────────
 
 LGMET_TABLE = np.linspace(-2.0, -1.0, N_AGE)  # per-age log10(Z), youngest first
@@ -469,20 +414,6 @@ def test_met_table_grad_wrt_lgmet():
         f"the metallicity weights do not respond to lgmet_table at all: {mgrad} — "
         f"finite is not enough, a dead gradient here means the table is inert (#2100)"
     )
-
-
-# ── SEDModel-level: csp_integration='dsps_met_table' accepted ────────
-
-
-def test_model_accepts_dsps_met_table():
-    """SEDModel.__init__ should not raise for csp_integration='dsps_met_table'."""
-    from tengri.forward.sed_model import SEDModel
-
-    ssp_data = _make_minimal_ssp_data()
-    spec = _make_minimal_spec()
-
-    model = SEDModel(spec, ssp_data, csp_integration="dsps_met_table")
-    assert model._csp_integration == "dsps_met_table"
 
 
 # ── csp_age_dt "trapz": numpy build-time path must equal the jnp formula ──
