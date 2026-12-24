@@ -11,12 +11,15 @@ Model: each galaxy has a scalar param 'x' in p["gal"]["x"].
        This mirrors the real case: ub_scalars["param"] is a scalar, A is 1D.
 """
 
+import inspect
 import math
 
 import chex
 import jax
 import jax.numpy as jnp
 import pytest
+
+from tengri.inference.population import fit_interim
 
 pytestmark = pytest.mark.bounds
 
@@ -108,3 +111,14 @@ def test_k1_is_identity_for_divisible_n_gal():
     assert n_padded == n_gal
     p = _make_params(n_gal, n_gal)
     assert jnp.allclose(sr_k1(p), sr_kn(p), atol=1e-12)
+
+
+def test_fit_interim_no_chunk_size():
+    """fit_interim must not accept chunk_size or forward_chunk_size.
+
+    The HMC backend it uses fits one galaxy at a time, so chunking is not
+    applicable. This prevents misleading API surface.
+    """
+    params = inspect.signature(fit_interim).parameters
+    assert "chunk_size" not in params
+    assert "forward_chunk_size" not in params
