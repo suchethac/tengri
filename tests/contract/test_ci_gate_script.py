@@ -168,6 +168,7 @@ DOCS = [
     "contract-heavy",
     "contract-redshift",
     "components",
+    "nebular-agn",
     "regression-a1",
     "regression-a2",
     "regression-a3",
@@ -182,6 +183,7 @@ EVERY = [
     "contract-heavy",
     "contract-redshift",
     "components",
+    "nebular-agn",
     "regression-a1",
     "regression-a2",
     "regression-a3",
@@ -696,3 +698,18 @@ def test_the_earlier_verdict_reaches_ci_ok():
         assert gate["outputs"][name] == f"${{{{ steps.decide.outputs.{name} }}}}"
         wanted = f"${{{{ needs.gallery-changes.outputs.{name} }}}}"
         assert any(env.get(f"CI_OK_{name.upper()}") == wanted for env in given)
+
+
+def test_the_coverage_job_runs_the_shards_of_the_table():
+    """A split made in the shard table alone leaves the nightly coverage job on the old shard."""
+    # The contract shards are left out: the coverage job runs them as one shard, not five.
+    rows = _workflow()["jobs"]["coverage"]["strategy"]["matrix"]["include"]
+    coverage, table = (
+        {
+            r["shard"]: r["paths"]
+            for r in part
+            if not re.fullmatch(r"contract(-[b-e])?", r["shard"])
+        }
+        for part in (rows, _shard_table())
+    )
+    assert coverage == table
