@@ -8,7 +8,7 @@ tengri implements a single H₂ component (`molecular={'h2': {'type': 'powerlaw'
 
 - **Level populations.** Against the non-LTE grid of Neufeld (2026), run with the same H₂-H₂ collision rates and without helium, the departure coefficients above 0.1 agree to 0.07 % in the median and 11.8 % at worst, and the S(0)–S(7) luminosities for a power law of slope 4.5 agree within 0.06 dex. Both sides use the Flower & Roueff rates, so this does not test the rates themselves.
 - **Published line fluxes.** A fit to the S(0)–S(3) fluxes of one galaxy, NGC 5033 (Togi & Smith 2016), gives a slope of 4.93 ± 0.10 (published: 4.65) and a log₁₀ warm mass of 7.34 ± 0.04 (published: 7.21). Both differences are within the scatter quoted in that paper, though larger than this fit's own errors.
-- **Mock recovery.** From S(0)–S(7) at a signal-to-noise ratio of 10 per line, all six parameters are recovered at log₁₀ n(H₂) = 3 and 4. At 5 and 6 the levels approach LTE and the density has only a lower limit; at 6 the H/H₂ ratio also stays close to its prior.
+- **Mock recovery.** From S(0)–S(7) at a signal-to-noise ratio of 10 per line, all six parameters are recovered at log₁₀ n(H₂) = 3 and 4, although one of the eight mocks at 4 has two solutions that trade density against the H/H₂ ratio. At 5 and 6 the levels approach LTE and the density has only a lower limit; at 6 the H/H₂ ratio also stays close to its prior.
 
 Not yet checked: a sample of galaxies, or spatially resolved line fluxes such as those of M82. Treat fitted H₂ masses and temperature slopes as provisional until then.
 
