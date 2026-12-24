@@ -320,6 +320,24 @@ def _eline_group_free_prior(param_name: str) -> Distribution | None:
     return None
 
 
+def _torus_has_opening_angle(structural_params) -> bool:
+    """Whether the build's torus, or its self-contained AGN model, takes ``agn_oa_deg``."""
+    from tengri.parameters.opening_angle import opening_default
+
+    return opening_default(_opening_owner_of(structural_params)) is not None
+
+
+def _opening_owner_of(structural_params) -> str | None:
+    """The torus block, or the self-contained AGN model, whose opening angle the build reads."""
+    from tengri.parameters.opening_angle import opening_owner
+
+    return opening_owner(
+        getattr(structural_params, "agn_model", None),
+        getattr(structural_params, "agn_torus_block", "none"),
+        getattr(structural_params, "agn_disc_block", "none"),
+    )
+
+
 def _default_fixed_value(param_name: str, registry_default: Distribution) -> float:
     """Pick the fixed value used when wildcard-Fixed(DEFAULT) collapses a free param.
 
@@ -1619,9 +1637,29 @@ def parse_groups(**kwargs) -> Parameters:
         # via its registry-default branch, so applying it here pins them fixed
         # unless explicitly/wildcard-freed. (Non-AGN params keep Fixed scalar
         # registry defaults, so the original ``group_dict`` guard is correct.)
-        if group_dict or group == "_toplevel" or is_agn:
+        if param_name == "agn_oa_deg" and not _torus_has_opening_angle(structural_params):
+            # Only a torus with an opening angle carries agn_oa_deg; the default and
+            # wildcard fill of the others is dropped, an explicit value is refused.
+            if tag.startswith("user_"):
+                from tengri.parameters.opening_angle import no_opening_angle_message
+
+                raise ParameterError(
+                    no_opening_angle_message(_opening_owner_of(structural_params))
+                )
+        elif group_dict or group == "_toplevel" or is_agn:
             resolved_kwargs[param_name] = final_dist
             provenance[param_name] = tag
+            # Fixed(DEFAULT) names no angle: each block keeps its own default, as when omitted.
+            not_given = param_name == "agn_oa_deg" and (
+                not tag.startswith("user_")
+                or _is_default_fixed(group_dict.get(_override_key_for(param_name, group_dict)))
+            )
+            if not_given and final_dist.is_fixed:
+                from tengri.parameters.opening_angle import disc_keeps_own_opening
+
+                resolved_kwargs["agn_disc_oa_at_default"] = disc_keeps_own_opening(
+                    _opening_owner_of(structural_params), structural_params.agn_disc_block
+                )
 
     # ── Optional Cue knobs (density / abundances / ionizing spectrum) ──
     # These carry None priors so they never appear on ``structural_params``
@@ -2959,6 +2997,19 @@ def _empty_scope_reason(group: str, structural_params: Parameters | None) -> str
             f"With no AGN in the model, the X-ray model {structural_params.xray_model!r} "
             "reads none of its parameters, because its only term is the AGN corona."
         )
+    if group == "agn.torus":
+        torus = getattr(structural_params, "agn_torus_block", None)
+        declared = _agn_subblock_declared_params("torus", torus) or frozenset()
+        if declared == {"agn_torus_frac"}:
+            # The scope was emptied by the #2189 narrowing: the only declared parameter is
+            # the torus fraction, which an active fracAGN overrides.
+            return (
+                f"The {torus!r} torus declares only agn_torus_frac, and the active fracAGN "
+                f"(agn_ir_frac > 0) overrides it with the value it derives from the "
+                f"dust-absorbed stellar luminosity, so the torus has nothing left to free. "
+                f"Free agn_ir_frac at the agn level instead, or fix agn_ir_frac to 0 to fit "
+                f"agn_torus_frac."
+            )
     return ""
 
 
@@ -7415,9 +7466,21 @@ def _short_names_for_registered_type(type_name: str | None) -> set[str]:
         out.add(f"{prefix}{short}")
     # A retired viewing-angle spelling is never accepted, even when a registered class
     # declares it (the standalone torus's own cos_inc): it must reach the retired check.
-    return out - _RETIRED_VIEWING_ANGLE_SPELLINGS
+    return out - _RETIRED_VIEWING_ANGLE_SPELLINGS - _RETIRED_OPENING_SPELLINGS
 
 
+_RETIRED_OPENING_SPELLINGS: frozenset[str] = frozenset(
+    {
+        "agn_oa_skirtor",
+        "oa_skirtor",
+        "agn_oa_nenkova",
+        "oa_nenkova",
+        "agn_fritz_oa",
+        "fritz_oa",
+        "agn_theta_torus",
+        "theta_torus",
+    }
+)
 _RETIRED_VIEWING_ANGLE_SPELLINGS: frozenset[str] = frozenset(
     {"cos_inc", "agn_cos_inc", "agn_incl_skirtor", "incl_skirtor", "agn_fritz_psy", "fritz_psy"}
 )
@@ -8567,6 +8630,32 @@ _AGN_INC_RETIRED_CONVERSION: dict[str, str] = {
 }
 
 
+def _agn_oa_retired_error(group: str, key: str) -> ParameterError:
+    """The one message every retired opening-angle spelling gets, wherever written.
+
+    Parameters
+    ----------
+    group : str
+        The group the key was found in (``'agn'``, ``'agn.torus'``, ...).
+    key : str
+        The spelling the caller wrote.
+
+    Returns
+    -------
+    ParameterError
+        Naming ``agn_oa_deg``, the short key ``oa_deg`` to write, and the conversion.
+    """
+    from tengri.parameters.opening_angle import RETIRED_OPENING_ANGLE
+
+    return ParameterError(
+        f"{key!r} (found in group {group!r}) is retired: the torus opening angle is "
+        f"'agn_oa_deg' (degrees from the equatorial plane, the SKIRTOR/CIGALE oa), one name "
+        f"for every torus with its own default. Write it as 'oa_deg' in the agn or torus "
+        f"group, with {RETIRED_OPENING_ANGLE[key]}:\n"
+        "  agn={'type': 'composable', ..., 'torus': {'type': 'skirtor', 'oa_deg': Fixed(40.0)}}"
+    )
+
+
 def _agn_inc_retired_error(group: str, key: str) -> ParameterError:
     """The one message every retired viewing-angle spelling gets, wherever written.
 
@@ -8765,6 +8854,8 @@ def _check_dict_keys(
             key == "psy" and str(group).endswith("torus")
         ):
             raise _agn_inc_retired_error(group, str(key))
+        if key in _RETIRED_OPENING_SPELLINGS:
+            raise _agn_oa_retired_error(group, str(key))
         # #2436 (owner ruling): the retired absolute neb_fdust is intercepted
         # before the generic resolver reaches it -- it was always written
         # under the 'neb' group, so no cross-group form is needed here.
@@ -10433,6 +10524,12 @@ def parameters_to_groups(spec: Parameters) -> dict:
         group = partition.get(param_name, "_structural")
 
         if group == "_structural" or group == "_toplevel":
+            continue
+        # The parser refuses an opening angle on a build that reads none, and reads a written one
+        # as given: a disc at its own default needs it left out.
+        if param_name == "agn_oa_deg" and (
+            spec.agn_disc_oa_at_default or not _torus_has_opening_angle(spec)
+        ):
             continue
 
         if group not in groups_dict:

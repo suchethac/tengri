@@ -2180,15 +2180,26 @@ jobs:
           # measured under load on a Mac); 60 min keeps headroom for growth.
           # As of this change, test_agn_wildcard_measured_liveness.py (#2291)
           # is excluded and runs in its own entry below.
-          # tests/contract has its own entry: in one entry these five trees were cut at
-          # the 60-minute limit at about 79% (runs 50473273410 and 50610508590).
-          # The other four trees alone were still cut at 60 minutes (runs 50792249593 and
-          # 51042848462). At 120 they end before the 180-minute integration entry.
+          # The four trees run as three entries so each fits its 120-minute
+          # budget with every file in its own process: the components/unit/
+          # regression/physics files here, the rest of tests/regression/
+          # precision in `regression-precision`, and that directory's two
+          # longest files (the float32 recipes sweep and the model-families
+          # x64 sweep) in `regression-precision-recipes`. tests/contract has
+          # its own entry below.
           - suite: components-unit-regression-physics
             paths: tests/components tests/unit tests/regression tests/physics
-            ignore: --ignore=tests/regression/test_h2_mock_recovery.py
+            ignore: --ignore=tests/regression/test_h2_mock_recovery.py --ignore=tests/regression/precision
             timeout: 120
-          # Three of its four cases took 43 minutes of the entry above, which was cut at 120.
+          - suite: regression-precision
+            paths: tests/regression/precision
+            ignore: --ignore=tests/regression/precision/test_float32_all_recipes.py --ignore=tests/regression/precision/test_model_families_across_x64_states.py
+            timeout: 120
+          - suite: regression-precision-recipes
+            paths: tests/regression/precision/test_float32_all_recipes.py tests/regression/precision/test_model_families_across_x64_states.py
+            timeout: 120
+          # tests/regression/test_h2_mock_recovery.py has its own entry; the
+          # four-tree entry above ignores it.
           - suite: h2-mock-recovery
             paths: tests/regression/test_h2_mock_recovery.py
             timeout: 120
@@ -2228,7 +2239,7 @@ jobs:
     # as before) are provisional: they follow the ledger split (leg 1 is test_profile_mass.py
     # alone) and are to be re-measured from the next nightly's warm cache.
     env:
-      TENGRI_JAX_CACHE_MAX_GB: ${{ fromJSON('{"inference-1":"0.4","inference-2":"0.4","inference-3":"0.25","integration-all":"0.25","integration-use-cases-1-all":"0.12","integration-use-cases-2-all":"0.13","components-unit-regression-physics-all":"0.06","h2-mock-recovery-all":"0.06","contract-all":"0.06","agn-wildcard-liveness-all":"0.15"}')[format('{0}-{1}', matrix.suite, matrix.part || 'all')] }}
+      TENGRI_JAX_CACHE_MAX_GB: ${{ fromJSON('{"inference-1":"0.4","inference-2":"0.4","inference-3":"0.25","integration-all":"0.25","integration-use-cases-1-all":"0.12","integration-use-cases-2-all":"0.13","components-unit-regression-physics-all":"0.06","regression-precision-all":"0.06","regression-precision-recipes-all":"0.06","h2-mock-recovery-all":"0.06","contract-all":"0.06","agn-wildcard-liveness-all":"0.15"}')[format('{0}-{1}', matrix.suite, matrix.part || 'all')] }}
     timeout-minutes: 185
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

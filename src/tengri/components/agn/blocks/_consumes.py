@@ -46,6 +46,11 @@ rationale -- also stale (measured, this checkout).
 from __future__ import annotations
 
 from tengri.components.agn._params import PARAMS
+from tengri.parameters.opening_angle import (
+    OPENING_ANGLE,
+    PUBLIC_OPENING_ANGLE,
+    SELF_CONTAINED_OPENING_ANGLE,
+)
 
 #: All declared AGN parameter names (the full superset).
 ALL_AGN_PARAMS: frozenset[str] = frozenset(pd.name for pd in PARAMS)
@@ -108,7 +113,7 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
         {
             "agn_cigale_disk_delta",
             "agn_inc_deg",
-            "agn_oa_skirtor",
+            "agn_oa_deg",
             "agn_p_skirtor",
             "agn_q_skirtor",
             "agn_tau_skirtor",
@@ -502,6 +507,60 @@ AGN_MODEL_CONSUMES: dict[str, frozenset[str]] = {
     ),
 }
 
+
+def _public_opening_angle(owner_spec, names: frozenset[str]) -> frozenset[str]:
+    """``names`` with each internal opening angle replaced by the public ``agn_oa_deg``.
+
+    A block with an opening axis (``owner_spec`` not None) reads the one public angle under
+    its own internal name; a block without one keeps a hidden internal value (the gray
+    mask's 30 deg), which is no parameter at all, so the name is dropped.
+    """
+    from tengri.parameters.opening_angle import (
+        DISC_OPENING_ANGLE,
+        OPENING_ANGLE,
+        SELF_CONTAINED_OPENING_ANGLE,
+    )
+
+    internal = {
+        spec.internal
+        for table in (OPENING_ANGLE, SELF_CONTAINED_OPENING_ANGLE, DISC_OPENING_ANGLE)
+        for spec in table.values()
+    }
+    if not names & internal:
+        return names
+    kept = names - internal
+    return kept | {"agn_oa_deg"} if owner_spec is not None else kept
+
+
+def _opening_spec_of_block(category: str, block: str):
+    """The opening-angle entry a composable block reads, or None."""
+    from tengri.parameters.opening_angle import DISC_OPENING_ANGLE, OPENING_ANGLE
+
+    return {"torus": OPENING_ANGLE, "disc": DISC_OPENING_ANGLE}.get(category, {}).get(block)
+
+
+def _opening_spec_of_model(model: str):
+    """The opening-angle entry a monolithic AGN model reads, or None."""
+    from tengri.parameters.opening_angle import (
+        SELF_CONTAINED_OPENING_ANGLE,
+        _spec_of,
+        opening_owner,
+    )
+
+    return SELF_CONTAINED_OPENING_ANGLE.get(model) or _spec_of(opening_owner(model, "none"))
+
+
+# The tables above name what each block's kernel reads; the public surface has one opening
+# angle (D16-b), so the internal names are mapped to it here, in one place.
+AGN_BLOCK_CONSUMES = {
+    key: _public_opening_angle(_opening_spec_of_block(*key), names)
+    for key, names in AGN_BLOCK_CONSUMES.items()
+}
+AGN_MODEL_CONSUMES = {
+    model: _public_opening_angle(_opening_spec_of_model(model), names)
+    for model, names in AGN_MODEL_CONSUMES.items()
+}
+
 #: Disc blocks that DERIVE the Eddington ratio from ``agn_log_lbol`` and ``agn_log_mbh``
 #: (#846, #3750). On these discs ``agn_log_ledd`` is not a parameter: the runner hands every
 #: line block the derived ratio, and setting ``agn_log_ledd`` is a ``ParameterError``.
@@ -526,6 +585,15 @@ __all__ = [
     "block_consumes",
     "monolithic_agn_declared_params",
 ]
+
+
+# The one public opening angle is what a torus with an opening axis consumes (its internal
+# name is written by the runner from it, _opening_angle.py). Added to the block sets here so a
+# group-level FREE frees it for those tori only.
+for _torus in list(OPENING_ANGLE):
+    _key = ("torus", _torus)
+    if _key in AGN_BLOCK_CONSUMES:
+        AGN_BLOCK_CONSUMES[_key] = AGN_BLOCK_CONSUMES[_key] | {PUBLIC_OPENING_ANGLE}
 
 
 def block_consumes(
@@ -667,6 +735,9 @@ def monolithic_agn_declared_params(model: str) -> frozenset[str]:
         signature_names = {
             name for name in inspect.signature(fn).parameters if name.startswith("agn_")
         } & ALL_AGN_PARAMS
+        # A model that reads its own opening angle declares it by its public name.
+        if model in SELF_CONTAINED_OPENING_ANGLE:
+            signature_names.add(PUBLIC_OPENING_ANGLE)
         return frozenset(AGN_SHARED_PARAMS | signature_names)
 
     preset = _AGN_PRESETS.get(model)

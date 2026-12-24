@@ -39,11 +39,19 @@ from tengri.utils.physics_constants import (
     Z_SUN as _Z_SUN,
 )
 from tengri.utils.scale import (
+    apply_log10_scale as _apply_log10_scale,
     is_float32_arithmetic,
     log10_magnitude as _log10_magnitude,
     pow10 as _pow10,
     representable_floor,
+    sub_sed_unit as _sub_sed_unit,
 )
+
+
+def _in_sed_unit(l_nu, sed_unit_log10: float):
+    """``l_nu / 10**sed_unit_log10`` (#1388); ``l_nu`` itself, op-free, at unit 0.0."""
+    return l_nu if sed_unit_log10 == 0.0 else _apply_log10_scale(l_nu, -sed_unit_log10)
+
 
 #: Exponential cutoff of the HMXB and LMXB spectra [keV]. Yang et al. 2020
 #: (MNRAS 491, 740, Sect. 2.2.2) fix ``E_cut`` = 100 keV for both X-ray-binary
@@ -861,6 +869,7 @@ def xray_xrb_terms(
     E_cut: float = XRB_E_CUT_KEV,
     log_L_hmxb_offset: float = 0.0,
     log_L_lmxb_offset: float = 0.0,
+    sed_unit_log10: float = 0.0,
 ) -> dict[str, jnp.ndarray]:
     r"""Predict unsummed X-ray SED terms from accretion-powered binaries.
 
@@ -1027,20 +1036,30 @@ def xray_xrb_terms(
     # out-of-range intermediate forms. Float64 keeps the literal expressions.
     if is_float32_arithmetic(wavelength):
         L_nu_hmxb = (
-            _pow10(log_l_hmxb_per_sfr + log_L_hmxb_offset - jnp.log10(band_int_hmxb))
+            _pow10(
+                _sub_sed_unit(
+                    log_l_hmxb_per_sfr + log_L_hmxb_offset - jnp.log10(band_int_hmxb),
+                    sed_unit_log10,
+                )
+            )
             * sfr
             * spec_hmxb
         )
         L_nu_lmxb = (
-            _pow10(log_l_lmxb_per_1e10 + log_L_lmxb_offset - jnp.log10(band_int_lmxb))
+            _pow10(
+                _sub_sed_unit(
+                    log_l_lmxb_per_1e10 + log_L_lmxb_offset - jnp.log10(band_int_lmxb),
+                    sed_unit_log10,
+                )
+            )
             * (stellar_mass / 1.0e10)
             * spec_lmxb
         )
     else:
         L_hmxb_ref = 10.0**log_l_hmxb_per_sfr * sfr * 10.0**log_L_hmxb_offset
         L_lmxb_ref = 10.0**log_l_lmxb_per_1e10 * (stellar_mass / 1.0e10) * 10.0**log_L_lmxb_offset
-        L_nu_hmxb = L_hmxb_ref / band_int_hmxb * spec_hmxb
-        L_nu_lmxb = L_lmxb_ref / band_int_lmxb * spec_lmxb
+        L_nu_hmxb = _in_sed_unit(L_hmxb_ref / band_int_hmxb * spec_hmxb, sed_unit_log10)
+        L_nu_lmxb = _in_sed_unit(L_lmxb_ref / band_int_lmxb * spec_lmxb, sed_unit_log10)
 
     # X-ray only (E > 0.1 keV = lambda < 124 A); mask each term independently
     xray_mask = wavelength < 124.0
@@ -1061,6 +1080,7 @@ def xray_xrb(
     E_cut: float = XRB_E_CUT_KEV,
     log_L_hmxb_offset: float = 0.0,
     log_L_lmxb_offset: float = 0.0,
+    sed_unit_log10: float = 0.0,
 ) -> jnp.ndarray:
     r"""Predict X-ray SED from accretion-powered binaries.
 
@@ -1203,6 +1223,7 @@ def xray_xrb(
         E_cut=E_cut,
         log_L_hmxb_offset=log_L_hmxb_offset,
         log_L_lmxb_offset=log_L_lmxb_offset,
+        sed_unit_log10=sed_unit_log10,
     )
     return t["hmxb"] + t["lmxb"]
 
@@ -1334,6 +1355,7 @@ def xray_hotgas(
     sfr: float,
     gamma: float = 1.0,
     E_cut: float = 1.0,
+    sed_unit_log10: float = 0.0,
 ) -> jnp.ndarray:
     r"""Predict X-ray SED from hot gas (diffuse ISM/CGM).
 
@@ -1426,10 +1448,14 @@ def xray_hotgas(
     # representable. Divide the constant by the band integral in log space so no
     # out-of-range intermediate forms. Float64 keeps the literal expression.
     if is_float32_arithmetic(wavelength):
-        L_nu = _pow10(log_l_hotgas_per_sfr - jnp.log10(band_int)) * sfr * spec
+        L_nu = (
+            _pow10(_sub_sed_unit(log_l_hotgas_per_sfr - jnp.log10(band_int), sed_unit_log10))
+            * sfr
+            * spec
+        )
     else:
         L_hotgas_ref = 10.0**log_l_hotgas_per_sfr * sfr
-        L_nu = L_hotgas_ref / band_int * spec
+        L_nu = _in_sed_unit(L_hotgas_ref / band_int * spec, sed_unit_log10)
 
     # Emitted for E > 0.1 keV (lambda < 124 A); the normalization fixes 0.5-2 keV only
     xray_mask = wavelength < 124.0
@@ -1513,6 +1539,7 @@ def xray_agn_corona_from_disc(
     log_nh: float = 20.0,
     alpha_ox_relation: str = "just2007",
     pexrav_R: float = 0.0,
+    sed_unit_log10: float = 0.0,
 ) -> jnp.ndarray:
     """Self-consistent AGN corona emission derived from disc UV luminosity.
 
@@ -1566,7 +1593,8 @@ def xray_agn_corona_from_disc(
     #   => L_2keV = L_2500 * 10^(alpha_ox / 0.3838)
     # The divisor 0.3838 = 1 / log10(nu_2keV / nu_2500A) is the exact
     # frequency ratio between 2 keV (λ ≈ 6.2 Å) and 2500 Å.
-    l_2kev_erg_hz = safe_l_2500 * 10.0 ** (alpha_ox / 0.3838)
+    # #1388: the 2500 A anchor is a physical input; the corona is formed in the SED unit.
+    l_2kev_erg_hz = _in_sed_unit(safe_l_2500 * 10.0 ** (alpha_ox / 0.3838), sed_unit_log10)
 
     # Build power-law spectrum with exponential cutoff
     nu = _C_AA / wavelength
@@ -1622,6 +1650,7 @@ def xray_agn_corona(
     log_nh: float = 20.0,
     alpha_ox_relation: str = "just2007",
     pexrav_R: float = 0.0,
+    sed_unit_log10: float = 0.0,
 ) -> jnp.ndarray:
     r"""X-ray emission from AGN corona (CIGALE / Yang+2020 canonical path).
 
@@ -1717,6 +1746,7 @@ def xray_agn_corona(
         log_nh=log_nh,
         alpha_ox_relation=alpha_ox_relation,
         pexrav_R=pexrav_R,
+        sed_unit_log10=sed_unit_log10,
     )
 
 
@@ -1729,6 +1759,7 @@ def _xray_agn_corona_bolometric(
     log_nh: float = 20.0,
     scattered_frac: float = 0.01,
     log_L_agn_bol: float | None = None,
+    sed_unit_log10: float = 0.0,
 ) -> jnp.ndarray:
     r"""**DEPRECATED**: AGN corona from bolometric luminosity (with N_H absorption).
 
@@ -1790,9 +1821,11 @@ def _xray_agn_corona_bolometric(
     # L_bol = BC_2500 * nu_2500 * L_nu(2500) => L_nu = L_bol / (BC * nu)
     # BC_2500 ~ 5.15 (Shen+2008 at 3000 A, applied at 2500 A), nu_2500 = c / 2500 A = 1.199e15 Hz
     if log_L_agn_bol is None:
-        L_2500 = L_agn_bol / (_BC_2500 * _NU_2500_HZ)
+        L_2500 = _in_sed_unit(L_agn_bol / (_BC_2500 * _NU_2500_HZ), sed_unit_log10)
     else:
-        L_2500 = _pow10(log_L_agn_bol - jnp.log10(_BC_2500 * _NU_2500_HZ))
+        L_2500 = _pow10(
+            _sub_sed_unit(log_L_agn_bol - jnp.log10(_BC_2500 * _NU_2500_HZ), sed_unit_log10)
+        )
 
     # alpha_ox = 0.3838 * log10(L_2keV / L_2500A)
     # => L_2keV = L_2500 * 10^(alpha_ox / 0.3838)
@@ -1842,6 +1875,7 @@ def xray_total_terms(
     pexrav_R: float = 0.0,
     log_L_hmxb_offset: float = 0.0,
     log_L_lmxb_offset: float = 0.0,
+    sed_unit_log10: float = 0.0,
     **_kwargs,
 ) -> dict[str, jnp.ndarray]:
     """Unsummed X-ray SED terms: HMXB, LMXB, hot gas, AGN.
@@ -1944,8 +1978,9 @@ def xray_total_terms(
         gamma_lmxb=gamma_lmxb,
         log_L_hmxb_offset=log_L_hmxb_offset,
         log_L_lmxb_offset=log_L_lmxb_offset,
+        sed_unit_log10=sed_unit_log10,
     )
-    hotgas = xray_hotgas(wavelength, sfr, gamma=1.0, E_cut=1.0)
+    hotgas = xray_hotgas(wavelength, sfr, gamma=1.0, E_cut=1.0, sed_unit_log10=sed_unit_log10)
     # AGN corona path uses the X-CIGALE driver (L_2500_30deg) with the
     # PR #325 line-of-sight absorber (log_nh -> tbabs × cabs + scattered floor).
     agn = xray_agn_corona(
@@ -1961,6 +1996,7 @@ def xray_total_terms(
         log_nh=log_nh,
         alpha_ox_relation=alpha_ox_relation,
         pexrav_R=pexrav_R,
+        sed_unit_log10=sed_unit_log10,
     )
     return {
         "hmxb": xrb_terms["hmxb"],
@@ -1991,6 +2027,7 @@ def xray_total(
     pexrav_R: float = 0.0,
     log_L_hmxb_offset: float = 0.0,
     log_L_lmxb_offset: float = 0.0,
+    sed_unit_log10: float = 0.0,
     **_kwargs,
 ) -> jnp.ndarray:
     """Total X-ray emission (HMXB + LMXB + hot gas + AGN corona).
@@ -2100,6 +2137,7 @@ def xray_total(
         pexrav_R=pexrav_R,
         log_L_hmxb_offset=log_L_hmxb_offset,
         log_L_lmxb_offset=log_L_lmxb_offset,
+        sed_unit_log10=sed_unit_log10,
     )
     return t["hmxb"] + t["lmxb"] + t["hotgas"] + t["agn"]
 
@@ -2118,6 +2156,7 @@ def xray_agn_corona_lopez24(
     a1: float = 0.5,
     a2: float = 0.0,
     log_nh: float = 20.0,
+    sed_unit_log10: float = 0.0,
 ) -> jnp.ndarray:
     r"""AGN corona X-ray emission from 12μm luminosity (Lopez et al. 2024).
 
@@ -2226,7 +2265,7 @@ def xray_agn_corona_lopez24(
     spec = (E_keV / E_ref) ** (-gamma + 1) * jnp.exp(-E_keV / E_cut)
     log_band_integral = _log10_cutoff_powerlaw_band_norm(gamma, E_cut, E_ref, 2.0, 10.0)
 
-    l_nu = _pow10(log_l_x_2_10 - log_band_integral) * spec
+    l_nu = _pow10(_sub_sed_unit(log_l_x_2_10 - log_band_integral, sed_unit_log10)) * spec
 
     # Ricci+2017 / Matsumoto+2026 Eq. B6: photoelectric + Compton
     # scattering + 1 % scattered.
@@ -2261,6 +2300,7 @@ def xray_total_lopez24_terms(
     log_nh: float = 20.0,
     log_L_hmxb_offset: float = 0.0,
     log_L_lmxb_offset: float = 0.0,
+    sed_unit_log10: float = 0.0,
     **_kwargs,
 ) -> dict[str, jnp.ndarray]:
     r"""Unsummed X-ray SED terms using IRX-based AGN (Lopez+2024) + XRBs.
@@ -2338,9 +2378,10 @@ def xray_total_lopez24_terms(
         gamma_lmxb=gamma_lmxb,
         log_L_hmxb_offset=log_L_hmxb_offset,
         log_L_lmxb_offset=log_L_lmxb_offset,
+        sed_unit_log10=sed_unit_log10,
     )
     # Hot gas (CIGALE lopez24: 8.3e31 × SFR), shared with the yang20 path.
-    hotgas = xray_hotgas(wavelength, sfr, gamma=1.0, E_cut=1.0)
+    hotgas = xray_hotgas(wavelength, sfr, gamma=1.0, E_cut=1.0, sed_unit_log10=sed_unit_log10)
     agn = xray_agn_corona_lopez24(
         wavelength,
         log_l_12um_erg,
@@ -2349,6 +2390,7 @@ def xray_total_lopez24_terms(
         E_cut,
         apply_anisotropy=False,
         log_nh=log_nh,
+        sed_unit_log10=sed_unit_log10,
     )
     return {
         "hmxb": xrb_terms["hmxb"],
@@ -2371,6 +2413,7 @@ def xray_total_lopez24(
     gamma_agn: float = 1.8,
     E_cut: float = 300.0,
     log_nh: float = 20.0,
+    sed_unit_log10: float = 0.0,
     **_kwargs,
 ) -> jnp.ndarray:
     r"""Total X-ray emission using IRX-based AGN (Lopez+2024) + XRBs.
@@ -2442,6 +2485,7 @@ def xray_total_lopez24(
         gamma_agn=gamma_agn,
         E_cut=E_cut,
         log_nh=log_nh,
+        sed_unit_log10=sed_unit_log10,
     )
     return t["hmxb"] + t["lmxb"] + t["hotgas"] + t["agn"]
 
