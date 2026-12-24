@@ -1096,6 +1096,39 @@ class ForwardModel(_ModelRuntime):
             return self
         return dataclasses.replace(self, populations=new_pops)
 
+    def with_fixed_values(self, values):
+        """Return a copy of this single-population model with Fixed parameters at other values.
+
+        Parameters
+        ----------
+        values : dict of str to float
+            New constants, as in :meth:`SEDModel.with_fixed_values`.
+
+        Returns
+        -------
+        ForwardModel
+            The rebuilt forward model, or ``self`` when every value already
+            equals this model's.
+
+        Raises
+        ------
+        NotImplementedError
+            If the model has several populations: a bare parameter name does not
+            say which population it belongs to.
+        tengri.config.exceptions.ParameterError
+            If a name is unknown or is a free parameter.
+        """
+        import dataclasses
+
+        if len(self.populations) != 1:
+            raise NotImplementedError(
+                f"with_fixed_values({sorted(values)}) needs a single-population model; "
+                "rebuild the populations with the new Fixed values instead."
+            )
+        (old,) = self.populations
+        new = self._population_rebuilt(old, "with_fixed_values", values)
+        return self if new is old else dataclasses.replace(self, populations=(new,))
+
     def with_runtime_redshift(self, z_range=None):
         """Return a copy whose populations all read redshift at call time.
 
@@ -1152,7 +1185,7 @@ class ForwardModel(_ModelRuntime):
         if not hasattr(inner, method):
             raise NotImplementedError(
                 f"population {pop.name!r}: {type(inner).__name__} has no {method}, "
-                "so a redshift override cannot rebuild its redshift-dependent tables."
+                "so a parameter override cannot rebuild its precomputed tables."
             )
         new_inner = getattr(inner, method)(arg(inner) if callable(arg) else arg)
         if new_inner is inner:
