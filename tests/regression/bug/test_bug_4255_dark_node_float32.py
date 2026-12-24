@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
 """A grid node with no ionizing photons stores zero line light, not NaN (#4255)."""
 
 import jax

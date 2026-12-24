@@ -56,7 +56,6 @@ from tengri.config.exceptions import BackendError
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
 from tengri.forward.energy_balance import log10_fdust_lyc_credit
 from tengri.observation.line_projection import (
-    lines_are_analytic,
     nebular_lines_band_rows,
     split_amplitude,
 )
@@ -1255,10 +1254,8 @@ class NebularSEDComponent(TemplateThreading):
             else:
                 # The rendered lines leave the node grid and enter analytically, as in the
                 # exact projection (#4255): the grid integral sees the continuum only.
-                split_rows = (
-                    nebular_lines_band_rows(state.derived, nebular_sed, self._state.band_spec, z)
-                    if lines_are_analytic()
-                    else None
+                split_rows = nebular_lines_band_rows(
+                    state.derived, nebular_sed, self._state.band_spec, z
                 )
                 if split_rows is None:
                     band_sed, lines_obs, lines_rest = nebular_sed, 0.0, 0.0

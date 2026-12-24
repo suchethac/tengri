@@ -68,7 +68,6 @@ from tengri.components.nebular.nebular_band_z import (
     continuum_ztable,
     delta_line_band_kernel,
     ln1pz_grid,
-    rendered_line_band_kernel,
     z_bracket,
 )
 from tengri.components.nebular.nebular_grid_dust_build import (
@@ -80,7 +79,6 @@ from tengri.components.nebular.nebular_grid_dust_build import (
 from tengri.components.stellar.reference_history import reference_history_params
 from tengri.config.exceptions import PrecomputeRefusal, TengriError
 from tengri.observation.eline_marginalization import line_kinematics_at
-from tengri.observation.line_projection import lines_are_analytic
 from tengri.parameters.resolve import merge_fixed_params
 from tengri.parameters.timing import reference_timing_fracs
 from tengri.parameters.translate import LOG10_ZSUN
@@ -494,7 +492,7 @@ class NebularGridTable:
     def redshift_is_tabulated(self) -> bool:
         """Whether the band photometry depends on the evaluation redshift.
 
-        ``False`` for a table built for one fixed redshift (its exact rendered line
+        ``False`` for a table built for one fixed redshift (its line
         responses and single-redshift continuum are the answer at that redshift).
         """
         return self.serves_split_bands and self.line_band_kernel_fixed is None
@@ -1576,30 +1574,6 @@ def build_reference_params(model, ref_params: dict | None = None) -> tuple[dict,
     return ref_params, ref_z
 
 
-def _reading_lines_as_node_spikes(fn):
-    """Run ``fn`` with lines read through their node spikes (#4255).
-
-    The grid's dust sub-band channels factor the whole nebular SED, spikes included, and must
-    sum to the whole-band channel it captures from the per-call projection.
-    """
-    from functools import wraps
-
-    from tengri.observation.line_projection import lines_as_node_spikes
-
-    @wraps(fn)
-    def wrapper(*args, **kwargs):
-        # Without dust sub-band channels there is nothing that must sum to the whole band, and
-        # a per-age table builds its sub-band channels with the lines analytic: both keep the
-        # exact path's reading of a line.
-        if kwargs.get("n_subbands") is None or _is_per_age_cue(args[0]):
-            return fn(*args, **kwargs)
-        with lines_as_node_spikes():
-            return fn(*args, **kwargs)
-
-    return wrapper
-
-
-@_reading_lines_as_node_spikes
 def precompute_nebular_grid(
     model,
     wavelengths,
@@ -1953,7 +1927,7 @@ def precompute_nebular_grid(
             jnp.maximum(log_lum + neg_log_qh, _LOG_DARK_LINE),
         )
 
-    def _row_traced(row, *, want_phot, want_split=False):
+    def _row_traced(row, *, want_phot, want_split=False, want_lines=False):
         """Per-Q_H line (and optionally phot) vector at one grid point, tracer-safe.
 
         ``row`` is a ``(n_axes,)`` array so this vmaps: ``predict_state`` compiles
@@ -2020,12 +1994,32 @@ def precompute_nebular_grid(
         )
         # The materialized nebular continuum, only when a dust channel is built
         # from it: per-node SEDs are the memory cost of the dust channels.
+        # Before any screen: an attenuator republishes ``sed_nebular`` reddened.
+        sed_key = (
+            "sed_nebular_intrinsic"
+            if state.derived.get("sed_nebular_intrinsic") is not None
+            else "sed_nebular"
+        )
         sed_neb = (
-            jnp.asarray(state.derived["sed_nebular"])
-            if collect_sed and "sed_nebular" in state.derived
+            jnp.asarray(state.derived[sed_key])
+            if collect_sed and sed_key in state.derived
             else None
         )
         base = (line_per_qh, phot_per_qh, rest_per_qh, sed_neb, neg_log_qh)
+        if want_lines and sed_neb is not None:
+            # The rendered lines, apart from the node SED, for the sub-band channels (#4255).
+            from tengri.components.nebular.nebular_grid_per_age import _line_pieces
+
+            one = jnp.ones((1,), dtype=bool)
+            pieces = _line_pieces(state.derived, sed_neb[None], one, neg_log_qh[None])
+            empty = jnp.zeros((0,))
+            base = (
+                *base,
+                pieces["dep_pp"][0] if pieces else jnp.zeros_like(sed_neb),
+                pieces["lum_pp"][0] if pieces else empty,
+                pieces.get("line_waves", empty),
+                pieces.get("line_sigma_kms", empty),
+            )
         if not want_split:
             return base
         return (*base, *_split_row(p, state, neg_log_qh))
@@ -2102,14 +2096,15 @@ def precompute_nebular_grid(
         )
 
     want_split = has_phot and can_split
-    split_all = None
+    want_lines = has_phot and n_subbands is not None
+    split_all = lines_all = None
     if has_phot:
 
         @jax.jit
         @jax.vmap
         def _eval_all(row):
-            line, phot, rest, sed_neb, neg_log_qh, *split = _row_traced(
-                row, want_phot=True, want_split=want_split
+            line, phot, rest, sed_neb, neg_log_qh, *extra = _row_traced(
+                row, want_phot=True, want_split=want_split, want_lines=want_lines
             )
             outs = [line, phot, rest]
             if collect_sed:
@@ -2120,17 +2115,27 @@ def precompute_nebular_grid(
                         "has no continuum to tabulate)."
                     )
                 outs += [sed_neb, neg_log_qh]
-            return (*outs, *split)
+            return (*outs, *extra)
 
         # (n_points, n_line), 2 x (n_points, n_phot); when a dust channel is built
         # (n_points, n_wave), (n_points,); when split: (n_points, n_wave) continuum,
-        # (n_points, n_sed_lines) waves and (n_points, n_sed_lines) log luminosities.
-        n_out = 3 + (2 if collect_sed else 0) + (3 if want_split else 0)
+        # (n_points, n_sed_lines) waves and (n_points, n_sed_lines) log luminosities; with
+        # sub-bands, the line deposit, luminosities, waves and widths come before the split.
+        n_lines_out = 4 if want_lines else 0
+        n_out = 3 + (2 if collect_sed else 0) + n_lines_out + (3 if want_split else 0)
         outs = list(_in_chunks(_eval_all, pts_arr, n_out))
         line_all, phot_all, rest_all = outs[:3]
         rest_outs = outs[3:]
         sed_all, neg_log_qh_all = rest_outs[:2] if collect_sed else (None, None)
-        split_all = rest_outs[2 if collect_sed else 0 :] if want_split else None
+        if want_lines:
+            dep, lum, waves, sigma = (np.asarray(a) for a in rest_outs[2:6])
+            lines_all = {
+                "dep_pp": dep,
+                "lum_pp": lum,
+                "line_waves": waves[0],
+                "line_sigma_kms": sigma[0],
+            }
+        split_all = rest_outs[(2 if collect_sed else 0) + n_lines_out :] if want_split else None
     else:
 
         @jax.jit
@@ -2187,6 +2192,7 @@ def precompute_nebular_grid(
         eb_tau_grids=eb_tau_grids,
         n_subbands=n_subbands,
         convention=convention,
+        lines=lines_all,
     )
 
     # Traced, like the grid's rows: the build runs no eager forward (#2914).
@@ -2271,23 +2277,15 @@ def _split_band_fields(
     shifted_waves = jnp.asarray(sed_line_waves) * (1.0 + delta_v / C_KM_S)
     if request is None:
         lnz = ln1pz_grid(ref_z, ref_z, 1)
-        profiles = jax.vmap(
-            lambda unit: render_nebular_lines(shifted_waves, unit, jnp.asarray(wave_np), sigma)
-        )(jnp.eye(n_lines))
-        if lines_are_analytic():
-            kernel = delta_line_band_kernel(
-                ref_z,
-                sed_line_waves,
-                filter_waves,
-                filter_trans,
-                convention,
-                sigma_kms=sigma,
-                delta_v_kms=delta_v,
-            )
-        else:
-            kernel = rendered_line_band_kernel(
-                profiles, wave_np, filter_waves, filter_trans, ref_z, convention=convention
-            )
+        kernel = delta_line_band_kernel(
+            ref_z,
+            sed_line_waves,
+            filter_waves,
+            filter_trans,
+            convention,
+            sigma_kms=sigma,
+            delta_v_kms=delta_v,
+        )
     else:
         z_lo, z_hi, n_default = request
         if z_hi <= z_lo:

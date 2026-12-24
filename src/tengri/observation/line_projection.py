@@ -35,8 +35,6 @@ zero and no erg/s value is formed (float32).
 
 from __future__ import annotations
 
-import contextlib
-import contextvars
 from typing import NamedTuple
 
 import jax.numpy as jnp
@@ -50,37 +48,12 @@ __all__ = [
     "LineSplit",
     "exact_line_splits",
     "line_band_lnu",
-    "lines_are_analytic",
-    "lines_as_node_spikes",
     "lines_band_lnu",
     "nebular_line_split",
     "shock_line_split",
     "spec_line_response",
     "split_amplitude",
 ]
-
-
-_ANALYTIC = contextvars.ContextVar("tengri_analytic_band_lines", default=True)
-
-
-@contextlib.contextmanager
-def lines_as_node_spikes():
-    """Read lines through their rendered node spikes inside this block.
-
-    The per-Q_H nebular grid builder factors the whole nebular SED, spikes included, into
-    dust sub-band chunks that must sum to the whole band; it captures its whole-band
-    channel inside this block so the two agree. The flag is read at trace time.
-    """
-    token = _ANALYTIC.set(False)
-    try:
-        yield
-    finally:
-        _ANALYTIC.reset(token)
-
-
-def lines_are_analytic() -> bool:
-    """Whether per-call band projections add lines analytically (the default)."""
-    return _ANALYTIC.get()
 
 
 def split_amplitude(lums, log_scale=0.0):

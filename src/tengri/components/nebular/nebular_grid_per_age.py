@@ -601,6 +601,74 @@ def _uv_count(n_lines: int) -> int:
     return min(_UV_LINES, int(n_lines))
 
 
+def add_lines_to_subbands(
+    phi, prod, lines: Mapping, filters, convention, z, wave_rest, n_subbands, *, n_uv: int
+) -> tuple:
+    """Add each line's analytic Gaussian response to continuum sub-band chunks (#4255).
+
+    Parameters
+    ----------
+    phi, prod : ndarray, shape (n_row, n_filter, K)
+        Continuum band ``L_nu`` of each chunk [erg/s/Hz] and its product with the chunk's
+        rest wavelength [erg/s/Hz Angstrom].
+    lines : Mapping
+        ``lum_pp`` (n_row, n_line) [erg/s], ``line_waves`` (n_line,) [Angstrom] and
+        ``line_sigma_kms`` (n_line,) [km/s]; the waves are where the lines are drawn.
+    filters : sequence of (wave, trans)
+        Observed-frame filter tables [Angstrom, dimensionless].
+    convention : FilterConvention
+        Bandpass weight.
+    z : float
+        Redshift of the projection (0 for the rest-band twin).
+    wave_rest : ndarray, shape (n_wave,)
+        Rest-frame grid the chunks are cut on [Angstrom].
+    n_subbands : int
+        K.
+    n_uv : int
+        How many of the shortest-wavelength lines get trailing columns of their own
+        instead of joining the chunks (0: every line joins its chunks).
+
+    Returns
+    -------
+    phi, prod : ndarray, shape (n_row, n_filter, K + n_uv)
+        The chunks with the lines in them; each row's sum is the analytic whole band.
+
+    Notes
+    -----
+    **JIT-compatible**: no; build-time numpy precompute.
+    """
+    from tengri.utils.band_projection import line_subband_weights
+
+    waves = lines["line_waves"]
+    weights = line_subband_weights(
+        waves,
+        (
+            [np.asarray(fw, dtype=np.float64) for fw, _ in filters],
+            [np.asarray(ft, dtype=np.float64) for _, ft in filters],
+        ),
+        convention,
+        z,
+        wave_rest,
+        n_subbands,
+        sigma_kms=lines["line_sigma_kms"],
+    )  # (n_lines, n_filter, K)
+    lum = lines["lum_pp"]  # (n_row, n_lines)
+    uv = np.argsort(waves, kind="stable")[: int(n_uv)]
+    chunk_lum = lum.copy()
+    chunk_lum[:, uv] = 0.0  # the UV lines are columns of their own, below
+    phi = phi + np.einsum("aj,jbk->abk", chunk_lum, weights)
+    prod = prod + np.einsum("aj,jbk,j->abk", chunk_lum, weights, waves)
+    phi_uv = lum[:, None, uv] * weights[uv].sum(axis=-1).T[None]  # (a, b, n_uv)
+    # A line far outside a band reaches it only through the Gaussian's far tail. The table
+    # stores float32 factors, which hold nothing below ``tiny``: a column that small is stored
+    # as zero, so it is zero here too, and the row bound compares like with like.
+    phi_uv = np.where(np.abs(phi_uv) < _STORED_TINY, 0.0, phi_uv)
+    return (
+        np.concatenate([phi, phi_uv], axis=-1),
+        np.concatenate([prod, phi_uv * waves[uv]], axis=-1),
+    )
+
+
 def _sed_channels(setup: PerAgeSetup, sed_pp: np.ndarray, lines: Mapping | None = None) -> dict:
     """Sub-band, product and energy-balance channels of one node's per-photon age SEDs.
 
@@ -611,8 +679,6 @@ def _sed_channels(setup: PerAgeSetup, sed_pp: np.ndarray, lines: Mapping | None 
     """
     out: dict = {}
     if setup.filters is not None and setup.n_subbands is not None:
-        from tengri.utils.band_projection import line_subband_weights
-
         k = int(setup.n_subbands)
         split = bool(lines) and "dep_pp" in lines
         for tag, z in (("obs", setup.ref_z), ("rest", 0.0)):
@@ -622,33 +688,17 @@ def _sed_channels(setup: PerAgeSetup, sed_pp: np.ndarray, lines: Mapping | None 
             )
             prod = phi * lam
             if split:
-                weights = line_subband_weights(
-                    lines["line_waves"],
-                    (
-                        [np.asarray(fw, dtype=np.float64) for fw, _ in setup.filters],
-                        [np.asarray(ft, dtype=np.float64) for _, ft in setup.filters],
-                    ),
+                phi, prod = add_lines_to_subbands(
+                    phi,
+                    prod,
+                    lines,
+                    setup.filters,
                     setup.convention,
                     z,
                     setup.wave_rest,
                     k,
-                    sigma_kms=lines["line_sigma_kms"],
-                )  # (n_lines, n_filter, K)
-                lum = lines["lum_pp"]  # (n_age, n_lines)
-                waves = lines["line_waves"]
-                uv = np.argsort(waves, kind="stable")[: _uv_count(waves.shape[0])]
-                chunk_lum = lum.copy()
-                chunk_lum[:, uv] = 0.0  # the UV lines are columns of their own, below
-                phi = phi + np.einsum("aj,jbk->abk", chunk_lum, weights)
-                prod = prod + np.einsum("aj,jbk,j->abk", chunk_lum, weights, waves)
-                phi_uv = lum[:, None, uv] * weights[uv].sum(axis=-1).T[None]  # (a, b, n_uv)
-                # A line far outside a band reaches it only through the Gaussian's far tail. The
-                # table stores float32 factors, which hold nothing below ``tiny``: a column that
-                # small is stored as zero, so it is zero here too, and the row bound compares like
-                # with like.
-                phi_uv = np.where(np.abs(phi_uv) < _STORED_TINY, 0.0, phi_uv)
-                phi = np.concatenate([phi, phi_uv], axis=-1)
-                prod = np.concatenate([prod, phi_uv * waves[uv]], axis=-1)
+                    n_uv=_uv_count(lines["line_waves"].shape[0]),
+                )
             out[f"sub_{tag}"] = phi.reshape(phi.shape[0], -1)
             out[f"prod_{tag}"] = prod.reshape(phi.shape[0], -1)
     if setup.eb_weights is not None:

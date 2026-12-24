@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
 """WavePrecomp puts the Milky Way foreground on emission lines as the exact path does (#4255).
 
 The lines leave the node grid, so the foreground that multiplies the continuum has to be

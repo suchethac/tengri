@@ -1,14 +1,11 @@
-"""The IGM reads grid-served nebular light at its own wavelengths, offset included (#4255).
+# SPDX-License-Identifier: BSD-3-Clause
+"""The nebular grid reads lines as the exact path does, velocity offset and IGM included (#4255).
 
 ``eline_delta_v_kms`` moves every line off the systemic redshift, and Lyman alpha sits on
 the step of the mean-IGM curve, where a few hundred km/s decide whether the line is absorbed
-at all.
-
-On the composite grid the fast path still reads the line *flux* as node spikes, which do not
-resolve a filter edge and do not respond to the offset. That difference from the exact path
-exists without any IGM, so the composite case asks that the IGM adds nothing to it: a
-transmission averaged at the drawn centers is at most 1 and scales the difference down. A
-per-age grid (the default) integrates its lines analytically and is held to the exact path.
+at all. A line read as its node spike differed from the exact path by up to 10% next to the
+break and did not follow the offset across a filter edge. Both kinds of grid (per Q_H, used
+by CLOUDY and composite Cue, and per age, the default Cue one) are held to the exact path.
 """
 
 from __future__ import annotations
@@ -24,28 +21,37 @@ from tengri.observation import Observation, Photometry
 
 pytestmark = pytest.mark.regression_bug
 
-#: Lyman alpha is observed at 8510 A, inside all three bands.
-_Z = 6.0
-_BANDS = ("hsc_i", "sdss_z", "hsc_z")
+#: Bands that hold Lyman alpha, observed at 8510 A at z = 6 and 10940 A at z = 8.
+_BANDS = {6.0: ("hsc_i", "sdss_z", "hsc_z"), 8.0: ("hsc_y", "jwst_f115w")}
 _PARAMS = {"sfh_delayed_log_total_mass": jnp.asarray(10.0)}
-#: Continuum quadrature of the fast path next to the break: the composite grid with its
-#: lines forced analytic agrees with the exact path to 2.3e-3 in these bands.
-_QUADRATURE = 4e-3
+#: Largest grid/exact departure in a band.
+_RTOL = 1e-3
+#: hsc_i at z = 6 holds little more than the break: there the sub-band quadrature of the
+#: nebular continuum under the IGM leaves about 2e-3, with or without the lines.
+_RTOL_AT_BREAK = 3e-3
+
+
+def _assert_agree(ratio, z):
+    tol = np.array([_RTOL_AT_BREAK if band == "hsc_i" else _RTOL for band in _BANDS[z]])
+    print(f"grid/exact in {_BANDS[z]}: {ratio}")
+    assert np.all(np.abs(ratio - 1.0) <= tol), f"grid/exact in {_BANDS[z]}: {ratio}"
 
 
 @cache
-def _flux(ssp, combine, delta_v, igm, grid):
-    neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
-    if combine == "composite":
+def _flux(ssp, kind, z, delta_v, igm, grid, dust="none"):
+    neb = {"type": "cloudy" if kind == "cloudy" else "cue", "all_params": Fixed(DEFAULT)}
+    if kind == "composite":
         neb["ionizing_combine"] = "composite"
     model = SEDModel.build(
         ssp_data=ssp.value,
-        observation=Observation(photometry=Photometry.from_names(list(_BANDS))),
+        observation=Observation(photometry=Photometry.from_names(list(_BANDS[z]))),
         sfh={"type": "delayed", "all_params": Fixed(DEFAULT), "log_total_mass": FREE},
         neb=neb,
-        dust_attenuation={"type": "none"},
+        dust_attenuation={"type": "none"}
+        if dust == "none"
+        else {"type": dust, "law": "calzetti", "all_params": Fixed(DEFAULT)},
         igm={"type": igm},
-        redshift=Fixed(_Z),
+        redshift=Fixed(z),
         eline_delta_v_kms=Fixed(delta_v),
         approx=(WavePrecomp(), FeaturePrecomp(n_grid=4)) if grid else None,
     )
@@ -66,24 +72,35 @@ class _Hashable:
 
 
 @pytest.mark.parametrize("delta_v", [0.0, 500.0, -500.0])
-def test_igm_adds_nothing_to_the_composite_grid_difference(ssp_data_fsps, delta_v):
+@pytest.mark.parametrize("z", [6.0, 8.0])
+@pytest.mark.parametrize("kind", ["cloudy", "composite", "per_age"])
+def test_grid_matches_the_exact_path_next_to_lyman_alpha(ssp_data_fsps, kind, z, delta_v):
     ssp = _Hashable(ssp_data_fsps)
-    exact = _flux(ssp, "composite", delta_v, "inoue14", False)
-    with_igm = np.abs(_flux(ssp, "composite", delta_v, "inoue14", True) - exact)
-    without = np.abs(
-        _flux(ssp, "composite", delta_v, "none", True)
-        - _flux(ssp, "composite", delta_v, "none", False)
+    ratio = _flux(ssp, kind, z, delta_v, "inoue14", True) / _flux(
+        ssp, kind, z, delta_v, "inoue14", False
     )
-    excess = (with_igm - without) / exact
-    print(f"excess over the IGM-off difference in {_BANDS}: {excess}")
-    assert np.all(excess <= _QUADRATURE), excess
+    _assert_agree(ratio, z)
 
 
-@pytest.mark.parametrize("delta_v", [0.0, 500.0, -500.0])
-def test_dust_free_per_age_grid_matches_the_exact_path(ssp_data_fsps, delta_v):
+@pytest.mark.parametrize("z", [6.0, 8.0])
+@pytest.mark.parametrize("kind", ["cloudy", "composite", "per_age"])
+def test_grid_matches_the_exact_path_with_dust_and_igm(ssp_data_fsps, kind, z):
     ssp = _Hashable(ssp_data_fsps)
-    ratio = _flux(ssp, "per_age", delta_v, "inoue14", True) / _flux(
-        ssp, "per_age", delta_v, "inoue14", False
+    ratio = _flux(ssp, kind, z, 0.0, "inoue14", True, "two_component") / _flux(
+        ssp, kind, z, 0.0, "inoue14", False, "two_component"
     )
-    print(f"grid/exact in {_BANDS}: {ratio}")
-    np.testing.assert_allclose(ratio, 1.0, rtol=_QUADRATURE, err_msg=f"grid/exact: {ratio}")
+    _assert_agree(ratio, z)
+
+
+def test_grid_builds_under_a_screen_that_republishes_the_light(ssp_data_fsps):
+    """WG00 republishes ``sed_nebular`` reddened; the grid must tabulate the unscreened light."""
+    model = SEDModel.build(
+        ssp_data=ssp_data_fsps,
+        observation=Observation(photometry=Photometry.from_names(["hsc_i"])),
+        sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cloudy", "all_params": Fixed(DEFAULT)},
+        dust_attenuation={"type": "wg00", "all_params": Fixed(DEFAULT)},
+        redshift=Fixed(1.0),
+        approx=(WavePrecomp(), FeaturePrecomp(n_grid=4)),
+    )
+    assert np.all(np.isfinite(np.asarray(model.predict_photometry({}))))
