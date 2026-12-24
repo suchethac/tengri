@@ -162,7 +162,7 @@ def _line_power(line_wave_nm: Array, line_lumin_unit: Array, linewidth_kms: floa
     ``x_i = (91.1753 - lam_i) / (sqrt(2) sigma_i)``, exact for any grid.
     """
     width_nm = line_wave_nm * (linewidth_kms / C_KM_S)
-    sigma = width_nm * _FWHM_TO_SIGMA
+    sigma = width_nm * device_table(_FWHM_TO_SIGMA)
     x = (BBB_BOL_CUT_NM - line_wave_nm) / (jnp.sqrt(2.0) * sigma)
     return jnp.sum(line_lumin_unit * LAMBDA_5100_NM * 0.5 * jsp_special.erfc(x))
 

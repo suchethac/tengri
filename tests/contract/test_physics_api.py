@@ -294,18 +294,29 @@ class TestModelTree:
     def smooth_model(self):
         import tengri
 
-        return tengri.SEDModel.from_config(
-            ssp=str(_SSP_FILE),
-            sfh="dpl",
-            filters=["sdss_u", "sdss_g", "sdss_r"],
-            redshift=0.1,
-            priors=dict(
-                alpha=tengri.Uniform(0.5, 3.0),
-                beta=tengri.Uniform(0.3, 2.0),
-                tau_gyr=tengri.Uniform(0.5, 10.0),
-                log_total_mass=tengri.Uniform(-1, 2.5),
-                logzsol=tengri.Uniform(-1.5, 0.2),
-                tau_bc=tengri.Uniform(0, 3.0),
+        return tengri.SEDModel.build(
+            ssp_data=tengri.load_ssp_data(str(_SSP_FILE)),
+            sfh={
+                "type": "dpl",
+                "alpha": tengri.Uniform(0.5, 3.0),
+                "beta": tengri.Uniform(0.3, 2.0),
+                "tau_gyr": tengri.Uniform(0.5, 10.0),
+                "log_total_mass": tengri.Uniform(-1, 2.5),
+                "all_params": tengri.FREE,
+            },
+            met={"logzsol": tengri.Uniform(-1.5, 0.2)},
+            neb={"type": "none"},
+            dust_attenuation={
+                "type": "two_component",
+                "law": "power_law",
+                "tau_bc": tengri.Uniform(0, 3.0),
+                "tau_diff": tengri.Uniform(0, 3.0),
+            },
+            redshift=tengri.Fixed(0.1),
+            observation=tengri.Observation(
+                photometry=tengri.Photometry.from_names(
+                    ["sdss_u", "sdss_g", "sdss_r"], convention=tengri.FilterConvention.BESSELL
+                )
             ),
         )
 

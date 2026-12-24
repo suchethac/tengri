@@ -10,10 +10,10 @@ source .venv/bin/activate
 JAX_PLATFORMS=cpu python analysis/bench_speed_all_modes.py  # if it exists
 # Or inline:
 JAX_PLATFORMS=cpu python -c "
-from tengri import SEDModel
+from tengri import FREE, Fixed, Observation, Photometry, SEDModel
 import jax, jax.numpy as jnp, time
-m = SEDModel.from_config(ssp='data/pgny_mist_c3k_chabrier.h5', sfh='dpl',
-    filters=['sdss_u','sdss_g','sdss_r','sdss_i','sdss_z'], redshift=0.1)
+m = SEDModel.build(ssp='data/pgny_mist_c3k_chabrier.h5', sfh={'type': 'dpl', 'all_params': FREE}, redshift=Fixed(0.1),
+    observation=Observation(photometry=Photometry.from_names(['sdss_u','sdss_g','sdss_r','sdss_i','sdss_z'])))
 p = m.spec.sample(jax.random.PRNGKey(42))
 for mode in ['exact','compositional','hybrid']:
     _ = m.predict_photometry(p, mode=mode)  # warmup
@@ -90,7 +90,7 @@ to verify IGM handling and high-z stability.
 ```python
 import time
 
-m = SEDModel.from_config(...)
+m = SEDModel.build(...)
 p = m.spec.sample(key)
 
 # Profile each stage
