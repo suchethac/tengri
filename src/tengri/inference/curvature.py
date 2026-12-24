@@ -50,6 +50,12 @@ def derivatives(fn: Callable, x, *args, tangent_batch: int | None = None):
     and ``jacfwd`` of it gives the Hessian and returns the value and gradient as
     auxiliary outputs. A non-finite entry is returned as it is; the eager caller
     applies :func:`require_finite_derivatives`.
+
+    With ``tangent_batch`` set, ``fn`` is compiled once: one ``value_and_grad`` of
+    ``fn`` is reused under ``vmap`` and ``lax.map`` for every tangent batch. The
+    tangent matrix is padded to a multiple of ``tangent_batch`` so every batch has
+    the same shape; the added rows are zero tangents and are cut away before the
+    Hessian is built.
     """
 
     if tangent_batch is None:
@@ -62,19 +68,18 @@ def derivatives(fn: Callable, x, *args, tangent_batch: int | None = None):
         return value, grad, 0.5 * (hess + hess.T)
 
     x_arr = jnp.asarray(x)
-    value, grad = jax.value_and_grad(fn)(x_arr, *args)
-
-    def grad_f(v):
-        return jax.grad(fn)(v, *args)
-
-    eye = jnp.eye(x_arr.shape[0], dtype=x_arr.dtype)
-    cols = jax.lax.map(
-        lambda t: jax.jvp(grad_f, (x_arr,), (t,))[1],
-        eye,
-        batch_size=tangent_batch,
+    n_dim = x_arr.shape[0]
+    n_padded = -(-n_dim // tangent_batch) * tangent_batch
+    tangents = jnp.eye(n_padded, n_dim, dtype=x_arr.dtype).reshape(
+        n_padded // tangent_batch, tangent_batch, n_dim
     )
-    hess = cols.T
-    return value, grad, 0.5 * (hess + hess.T)
+
+    def push(tangent):
+        return jax.jvp(jax.value_and_grad(lambda v: fn(v, *args)), (x_arr,), (tangent,))
+
+    (values, grads), (_, hess_cols) = jax.lax.map(jax.vmap(push), tangents)
+    hess = hess_cols.reshape(n_padded, n_dim)[:n_dim].T
+    return values[0, 0], grads[0, 0], 0.5 * (hess + hess.T)
 
 
 def _by_index(flat):
