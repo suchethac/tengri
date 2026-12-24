@@ -432,8 +432,8 @@ def split_fitter_kwargs(kwargs):
 
     The convenience surfaces (``ForwardModel.fit``, ``SEDModel.fit``) accept one
     ``**kwargs``; parameters declared by ``Fitter.__init__``, e.g.
-    ``calibration_marginalize``, ``cal_n_poly``, ``eline_marginalize``,
-    ``likelihood``, belong to construction (spec #1320 §7 teaches them at the
+    ``calibration_marginalize``, ``cal_n_poly``, ``likelihood``,
+    belong to construction (spec #1320 §7 teaches them at the
     fit call), everything else to :meth:`Fitter.run`. The allowlist is derived
     from the live constructor signature so it cannot drift when the
     constructor gains parameters. Parameters the surfaces manage themselves
@@ -552,6 +552,21 @@ def _try_feature_top_up(model, configs, *, stacklevel=4, on_refusal=None):
         if on_refusal is not None:
             on_refusal(reason)
         return None
+
+
+def _warn_line_table_unavailable(reason: str) -> None:
+    """Say that a line fit runs the slower exact path because the table refused ``reason``."""
+    import warnings
+
+    warnings.warn(
+        f"Fitting an emission-line channel, but the line look-up table "
+        f"could not be enabled for this model ({reason}). Every likelihood "
+        f"evaluation will reconstruct the full-wavelength SED to obtain "
+        f"the line fluxes, measured at ~21x the per-gradient cost. The "
+        f"fit is correct, only slow.",
+        UserWarning,
+        stacklevel=6,
+    )
 
 
 def _carry_approx_declines(model, resolved):
@@ -1076,6 +1091,10 @@ def _photometry_grid_engages(model) -> bool:
         model.record_decline("approx", "feature_precomp", str(exc))
         _warn_shape_fallback(exc, stacklevel=4)
         return False
+    except PrecomputeRefusal:
+        # Any other refusal (a free redshift on the per-age table) goes to the caller's
+        # top-up, which records the reason and keeps the wave LUT (#4505).
+        return True
     if not engages:
         _forget_memoized_approx_clone(model, pair)
     return engages
@@ -1231,6 +1250,16 @@ _LUT_BIAS_GRAD_WARN = 0.05
 #: stating the max forward bias and that its posterior impact scales with
 #: the user's likelihood SNR.
 _LUT_FORWARD_BIAS_NOTE = 1e-3
+
+
+def _one_galaxy_model(model):
+    """The forward model of one galaxy: a population's shared template, else ``model``."""
+    from tengri.forward.forward_model import ForwardModel
+
+    population = _population_sed(model)
+    if population is None:
+        return model
+    return ForwardModel.build(sed=population.sed, observation=model.observation)
 
 
 def _central_params(spec):
@@ -1407,6 +1436,7 @@ def _warn_if_lut_bias_amplified(
     """
     if data_type not in ("photometry", "spectroscopy", "joint"):
         return
+    exact_model, lut_model = _one_galaxy_model(exact_model), _one_galaxy_model(lut_model)
     try:
         spec = exact_model.spec
         z_peak = None
@@ -1577,13 +1607,15 @@ def _has_free_agb_dust_weight(model) -> bool:
     table can represent, so ``approx="auto"`` must resolve to the exact path
     for such a model rather than build a table that would raise. Checked
     structurally on ``model.spec``, so it costs nothing on every other fit.
+    The untied spec is read: a tied weight is sampled as its source, so the
+    table question is about the source's status, not the placeholder.
     """
     spec = getattr(model, "spec", None)
-    return (
-        spec is not None
-        and bool(getattr(spec, "agb_dust", False))
-        and "agb_dust_weight" in getattr(spec, "free_params", ())
-    )
+    if spec is None or not getattr(spec, "agb_dust", False):
+        return False
+    if not getattr(spec, "mirrors", None):
+        return "agb_dust_weight" in spec.free_params
+    return "agb_dust_weight" in spec.untied().free_params
 
 
 def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = False):
@@ -2203,15 +2235,6 @@ class Fitter:
     cal_prior_sigma : float, optional
         Standard deviation of Gaussian prior on each calibration coefficient.
         Default ``1.0``.
-    eline_marginalize : bool or None, optional
-        Whether to analytically marginalize emission line amplitudes.
-        ``None`` (default) auto-detects from the model's ``Spectroscopy``
-        config (checks ``eline_mode == "marginalized"``).
-    eline_prior_type : str or None, optional
-        Prior type for emission line marginalization: ``"flat"`` (uniform) or
-        ``"cloudy"`` (grid-interpolated from Cloudy models).
-        ``None`` auto-detects from ``LineTreatment.prior_type``.
-        Default ``None``.
     compile_modes : tuple[str, ...] or str or None, optional
         Control background JIT compilation during ``__init__``. Accepted values:
 
@@ -2377,8 +2400,6 @@ class Fitter:
         calibration_marginalize=False,
         cal_n_poly=3,
         cal_prior_sigma=1.0,
-        eline_marginalize=None,
-        eline_prior_type=None,
         likelihood=None,
         auto_protocol_likelihood=True,
         use_components=False,
@@ -2543,7 +2564,7 @@ class Fitter:
         # ── Emission lines ─────────────────────────────────────────
         # Resolved before the approx policy below: the "auto" precompute
         # config appends FeaturePrecomp when emission lines are fit.
-        self._init_emission_lines(model, eline_marginalize, eline_prior_type)
+        self._init_emission_lines(model)
 
         # ── Fit-time approximation policy (2026-07) ─────────────────
         # Fits default to the fast precompute LUT (approx="auto"); model
@@ -2635,15 +2656,26 @@ class Fitter:
                         f"Valid parameters: {all_params}"
                     )
                 static = _SPEC_STATIC_FORWARD_PARAMS.get(key, False)
-                if static is None or (
-                    static
-                    and static(self._params_override[key]) != static(self._fixed_values[key])
+                # The model was built with the disc at its own opening angle.
+                disc_angle = key == "agn_oa_deg" and getattr(
+                    self.spec, "agn_disc_oa_at_default", False
+                )
+                if (
+                    static is None
+                    or disc_angle
+                    or (
+                        static
+                        and static(self._params_override[key]) != static(self._fixed_values[key])
+                    )
                 ):
                     raise ValueError(
                         f"params_override cannot change {key!r}: the forward model reads this "
                         f"Fixed parameter from its spec at construction; rebuild the model with "
                         f"{key}={self._params_override[key]!r}."
                     )
+                if key == "agn_oa_deg":
+                    # Refuses an angle outside the range of the libraries that read it.
+                    self.spec.with_fixed_value(key, float(self._params_override[key]))
                 # Check if the built likelihood can read this parameter.
                 # Noise parameters are only wired into the likelihood when
                 # has_noise_model(spec) is True. If not, a noise_* override is
@@ -3089,24 +3121,11 @@ class Fitter:
             return model
         existing = tuple(getattr(model, "approx_configs", ()))
 
-        def _warn_unavailable(reason: str) -> None:
-            import warnings
-
-            warnings.warn(
-                f"Fitting an emission-line channel, but the line look-up table "
-                f"could not be enabled for this model ({reason}). Every likelihood "
-                f"evaluation will reconstruct the full-wavelength SED to obtain "
-                f"the line fluxes, measured at ~21x the per-gradient cost. The "
-                f"fit is correct, only slow.",
-                UserWarning,
-                stacklevel=6,
-            )
-
         topped_up = _try_feature_top_up(
             model,
             (*existing, FeaturePrecomp()),
             stacklevel=4,
-            on_refusal=_warn_unavailable if warn_on_failure else None,
+            on_refusal=_warn_line_table_unavailable if warn_on_failure else None,
         )
         return model if topped_up is None else topped_up
 
@@ -3232,6 +3251,8 @@ class Fitter:
                         model, warn_on_failure=False, serves_line_channel=False
                     )
                 return model
+            from tengri.forward.sed_model import FeaturePrecomp
+
             cfg = self._auto_approx_config(model)
             if cfg is None:
                 return model
@@ -3261,12 +3282,22 @@ class Fitter:
                 # to tabulate raises, and that raise IS the detection, fall
                 # back to the wave LUT, never to the raw model. Mirrors the
                 # batch surfaces' _resolve_batch_fit_approx.
-                from tengri.forward.sed_model import FeaturePrecomp
-
                 base = cfg if isinstance(cfg, tuple) else (cfg,)
                 topped_up = _try_feature_top_up(model, (*base, FeaturePrecomp()), stacklevel=4)
                 if topped_up is not None:
                     return topped_up
+            configs = cfg if isinstance(cfg, tuple) else (cfg,)
+            if isinstance(configs[-1], FeaturePrecomp):
+                # A line fit takes (*base, FeaturePrecomp()). A table that refuses the
+                # model leaves the base, never an error (#4505).
+                topped_up = _try_feature_top_up(
+                    model, configs, stacklevel=4, on_refusal=_warn_line_table_unavailable
+                )
+                if topped_up is not None:
+                    return topped_up
+                if len(configs) == 1:
+                    return model
+                cfg = configs[0]
             return _carry_approx_declines(model, _memoized_approx_clone(model, cfg))
 
         resolved = _memoized_approx_clone(model, approx)
@@ -3316,15 +3347,11 @@ class Fitter:
             stacklevel=4,
         )
 
-    def _init_emission_lines(self, model, eline_marginalize, eline_prior_type):
+    def _init_emission_lines(self, model):
         """Configure emission line marginalization and fitted-amplitude modes."""
         resolved = resolve_data_term_options(
             model,
-            DataTermOptions(
-                data_type=self.data_type,
-                eline_marginalize=eline_marginalize,
-                eline_prior_type=eline_prior_type,
-            ),
+            DataTermOptions(data_type=self.data_type),
         )
         reason = self._line_columns_decline(resolved)
         if reason is not None:

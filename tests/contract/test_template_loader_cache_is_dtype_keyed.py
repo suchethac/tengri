@@ -137,6 +137,18 @@ _HOST_ONLY_CACHES = {
 }
 
 
+#: Dtype-keyed loaders that are not torus/disc templates, so the evaluator below does not
+#: fit them. Each names the test that loads it in both precisions.
+_PROCESS_TEST = "regression/precision/test_synthesizer_agn_float32_process.py"
+_COVERED_ELSEWHERE = {
+    ("nlr_cloudy", "get_synthesizer_nlr_backend"): _PROCESS_TEST,
+    ("nlr_cloudy", "get_synthesizer_blr_backend"): _PROCESS_TEST,
+    ("nlr_cloudy", "get_feltre_backend"): (
+        "contract/test_line_grid_cache_is_precision_independent.py"
+    ),
+}
+
+
 def _decorator_names(node):
     """Names of a function's decorators: ``x``, ``a.x`` and ``x(...)`` all give ``x``."""
     names = set()
@@ -246,8 +258,14 @@ def _clear_caches(mod):
 
 def test_case_table_covers_every_dtype_keyed_loader():
     """A new ``cache_per_float_dtype`` loader, anywhere under ``agn``, is a case here."""
-    missing = _decorated_loaders() - set(_CASES)
+    loaders = _decorated_loaders()
+    missing = loaders - set(_CASES) - set(_COVERED_ELSEWHERE)
     assert not missing, f"add these loaders to _LIBRARIES / _DEFAULTS / _BOUND: {sorted(missing)}"
+    stale = sorted(set(_COVERED_ELSEWHERE) - loaders)
+    assert not stale, f"_COVERED_ELSEWHERE names loaders that no longer exist: {stale}"
+    tests = Path(__file__).resolve().parents[1]
+    for (_, loader), test_file in _COVERED_ELSEWHERE.items():
+        assert loader in (tests / test_file).read_text()
 
 
 def test_no_template_loader_is_left_on_a_path_only_cache():

@@ -255,6 +255,9 @@ def scan_tree(tree: ast.AST):
 #: docs/dev/NAMING_CONTRACT.md.
 _REMOVED_TENGRI_NAMES = {
     "Model": "`tengri.Model` was removed -- build with `SEDModel.build(...)`",
+    "build_model_from_config": (
+        "`build_model_from_config` was removed (#3547) -- use `SEDModel.build(...)`"
+    ),
     "ParamSpec": "`tengri.ParamSpec` was removed -- use `tengri.Parameters`",
     "HierarchicalFitter": (
         "`tengri.HierarchicalFitter` was removed -- use `tengri.PopulationFitter`"
@@ -281,6 +284,9 @@ _GALAXY_CONSTRUCTORS = frozenset({"from_arrays", "from_observation", "load_resul
 _SED_FIT_REASON = (
     "`SEDModel.fit` was removed (#3547 D2) -- use `ForwardModel.build(sed=model, "
     "observation=obs).fit(data, noise, method=...)`"
+)
+_SED_FROM_CONFIG_REASON = (
+    "`SEDModel.from_config` was removed (#3547) -- build a model with `SEDModel.build(...)`"
 )
 
 
@@ -403,6 +409,15 @@ def _scan_removed_names(tree: ast.AST):
                 yield node.lineno, _SED_FIT_REASON
             if isinstance(fn, ast.Attribute) and fn.attr == "fit_batch":
                 yield node.lineno, _FIT_BATCH_REASON
+            if (
+                isinstance(fn, ast.Attribute)
+                and fn.attr == "from_config"
+                and (
+                    (isinstance(fn.value, ast.Name) and fn.value.id == "SEDModel")
+                    or (isinstance(fn.value, ast.Attribute) and fn.value.attr == "SEDModel")
+                )
+            ):
+                yield node.lineno, _SED_FROM_CONFIG_REASON
             if (
                 isinstance(fn, ast.Attribute)
                 and fn.attr == "precompute_spectroscopy"

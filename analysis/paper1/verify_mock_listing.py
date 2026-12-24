@@ -194,7 +194,7 @@ def build_mock_model(ssp, observation, z=REDSHIFT):
             # opening angle (3.29e3) and the covering factor (2.36e3) survive.
             "torus": {
                 "type": "skirtor",
-                "oa_skirtor": FREE,
+                "oa_deg": FREE,
                 "torus_frac": FREE,
                 "all_params": Fixed(DEFAULT),
             },
