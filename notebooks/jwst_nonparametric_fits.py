@@ -262,7 +262,7 @@ print(
 # We fit eight galaxies at the same redshift, spread over a dex in mass, with their
 # own dust, metallicity, and SFH shape (two rising, two declining, two constant, and
 # two with a burst in the youngest bin). `Catalog.fit` runs one vectorized program over
-# all of them. The `forward_chunk_size` is left at its `"auto"` default, which sizes
+# all of them. The `chunk_size` is left at its `"auto"` default, which sizes
 # the batch from a memory budget; forcing `K = N` on a model this heavy can exceed available RAM.
 #
 # The catalog runs fixed-length HMC instead of NUTS, because an adaptive trajectory
