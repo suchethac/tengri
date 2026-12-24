@@ -20,8 +20,10 @@ from tengri.citations.associations import (
     DUST_LAW_CITATIONS,
     DUST_MODEL_CITATIONS,
     FUNCTION_CITATIONS,
+    H2_RATE_SET_CITATIONS,
     IGM_CITATIONS,
     IMF_CITATIONS,
+    MOLECULAR_H2_CITATIONS,
     NEBULAR_BACKEND_CITATIONS,
     PHOTOMETRY_CONVENTION_CITATIONS,
     RADIO_CITATIONS,
@@ -476,6 +478,14 @@ def _keys_from_live_registry(obj: Any) -> list[str]:
 
     if getattr(obj, "_uses_shock", False):
         out.extend(SHOCK_CITATIONS[getattr(spec, "shock_model", "mappings")])
+
+    # Molecular H2: the live model gates on ``_uses_molecular`` the way it does
+    # on ``_uses_shock``, and the selected H2-H2 rate set rides on the spec.
+    # ``h2_rates`` keeps its default ("wan2018") while the component is off,
+    # so an ungated read would cite Togi & Smith for a stellar-only fit.
+    if getattr(obj, "_uses_molecular", False):
+        out.extend(MOLECULAR_H2_CITATIONS)
+        out.extend(H2_RATE_SET_CITATIONS[getattr(spec, "h2_rates", "wan2018")])
 
     # Inference method (Posterior exposes .method)
     method = getattr(obj, "method", None)

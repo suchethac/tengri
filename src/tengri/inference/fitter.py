@@ -1695,7 +1695,11 @@ def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = Fa
                 "(exact), or a precompute config (WavePrecomp/SpectrumPrecomp, "
                 "or a tuple)."
             )
-        from tengri.forward.sed_model import FeaturePrecomp, WavePrecomp
+        from tengri.forward.sed_model import (
+            DUST_MODELS_WITHOUT_TABLES,
+            FeaturePrecomp,
+            WavePrecomp,
+        )
 
         if _has_free_agb_dust_weight(model):
             return model
@@ -1705,11 +1709,11 @@ def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = Fa
             # Nothing is attached here -- not even WavePrecomp -- so the model
             # stays exactly as the caller built it.
             return model
-        # age_binned (#2528) and molecular have no WavePrecomp/SpectrumPrecomp LUT, mirroring
+        # age_binned, wg00 and molecular have no WavePrecomp/SpectrumPrecomp LUT, mirroring
         # Fitter._auto_approx_config's same-named guard -- "auto" stays exact
         # rather than attempting a clone that raises at construction.
         spec = getattr(model, "spec", None)
-        if getattr(spec, "dust_model", None) == "age_binned" or getattr(
+        if getattr(spec, "dust_model", None) in DUST_MODELS_WITHOUT_TABLES or getattr(
             spec, "molecular_h2", False
         ):
             return model
@@ -3015,16 +3019,17 @@ class Fitter:
         path at ~21x the per-gradient cost.
         """
         from tengri.forward.sed_model import (
+            DUST_MODELS_WITHOUT_TABLES,
             FeaturePrecomp,
             WavePrecomp,
         )
 
-        # age_binned (#2528) and molecular have no WavePrecomp/SpectrumPrecomp LUT (a build
+        # age_binned, wg00 and molecular have no WavePrecomp/SpectrumPrecomp LUT (a build
         # with either explicit raises at construction, see SEDModel.__init__);
         # "auto" must still resolve to a model that fits, so it stays exact
         # here rather than attempting a clone that would raise.
         spec = getattr(model, "spec", None)
-        if getattr(spec, "dust_model", None) == "age_binned" or getattr(
+        if getattr(spec, "dust_model", None) in DUST_MODELS_WITHOUT_TABLES or getattr(
             spec, "molecular_h2", False
         ):
             return None
