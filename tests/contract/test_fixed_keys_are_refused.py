@@ -19,7 +19,6 @@ https://github.com/suchethac/tengri/issues/2296
 
 from __future__ import annotations
 
-
 import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
