@@ -68,16 +68,12 @@ def test_public_prediction_methods_accept_renamed_parameter(agn_model):
             continue
         successful.add(name)
     assert len(successful) >= 8
-    assert "predict_obs_sed" in successful
 
 
-def test_deprecated_prediction_rejects_retired_inclination(agn_model):
+def test_prediction_rejects_retired_inclination(agn_model):
     params = _free_params(agn_model)
-    with (
-        pytest.warns(DeprecationWarning),
-        pytest.raises(UnknownParameterError, match="agn_inc_deg"),
-    ):
-        agn_model.predict_obs_sed({**params, "agn_cos_inc": 0.5})
+    with pytest.raises(UnknownParameterError, match="agn_inc_deg"):
+        agn_model.predict({**params, "agn_cos_inc": 0.5}).obs_sed()
 
 
 def test_fixed_inclination_recipe_predicts_finite():

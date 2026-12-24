@@ -281,7 +281,7 @@ def test_rest_and_obs_sed_are_the_panchromatic_arrays(exact):
     obs = np.asarray(pred.obs_sed())
     assert rest.shape == obs.shape
     assert np.all(np.isfinite(rest)) and np.all(np.isfinite(obs))
-    np.testing.assert_allclose(obs, np.asarray(model.predict_obs_sed(params).sed), rtol=0.0)
+    np.testing.assert_allclose(obs, np.asarray(model._predict_obs_sed(params).sed), rtol=0.0)
     # obs_sed is F_nu at z=3; rest_sed is L_nu. They are not the same quantity.
     assert not np.allclose(rest, obs)
 
