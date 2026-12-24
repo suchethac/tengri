@@ -195,11 +195,11 @@ def citation_keys_for(name: str | None) -> list[str]:
 
 
 #: Association tables whose keys are true registry namespaces: values a
-#: :func:`tengri.SEDModel.build` group's ``type=``/``law=`` selector actually
-#: accepts, and so the ones :mod:`tengri.parameters.groups` validates unknown
-#: names against. Paired with the human-readable label used when an orphaned
-#: citation key's name is reported (:func:`citation_key_hint`'s "not valid
-#: here" branch).
+#: :func:`tengri.SEDModel.build` group's ``type=``/``law=``/``rates=`` selector
+#: actually accepts, and so the ones :mod:`tengri.parameters.groups` validates
+#: unknown names against. Paired with the human-readable label used when an
+#: orphaned citation key's name is reported (:func:`citation_key_hint`'s "not
+#: valid here" branch).
 #:
 #: Deliberately excludes:
 #:
@@ -235,6 +235,10 @@ _REGISTRY_NAMESPACE_TABLES: tuple[tuple[str, str], ...] = (
     ("IGM_CITATIONS", "IGM type"),
     ("XRAY_CITATIONS", "X-ray type"),
     ("SHOCK_CITATIONS", "shock type"),
+    # The molecular.h2 sub-block's structural ``rates=`` selector; validated
+    # against ``H2_RATE_SETS`` by the same ``_unknown_name_error`` path as the
+    # type= selectors above.
+    ("H2_RATE_SET_CITATIONS", "H2 rate set"),
 )
 
 #: Every dict-shaped ``*_CITATIONS`` table in
