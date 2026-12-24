@@ -224,7 +224,7 @@ Variable resolution R ~ 30--330 across 0.6--5.3 microns (Jakobsen et al. 2022):
 ```python
 spec_config = Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=
     wave_obs,                    # observed wavelength grid (Angstrom)
-    calibration_order=3,         # optional: Chebyshev calibration
+    calibration=PolynomialCalibration(order=3, prior_sigma=0.1),         # optional: Chebyshev calibration
     eline_marginalize=True,      # optional: emission line marginalization
 )
 # resolution is a per-pixel array computed from the PRISM dispersion model
@@ -423,15 +423,15 @@ Use a calibration polynomial when:
 
 Typical orders: 2--5 for PRISM data, 1--3 for grating spectroscopy.
 
-### How calibration_order maps to free params
+### How the calibration maps to free params
 
-`calibration_order=N` creates N free parameters named `cal_c1` through
-`cal_cN`, each with a `Gaussian(0, 0.1)` prior:
+`calibration=PolynomialCalibration(order=N, prior_sigma=s)` creates N free parameters
+named `cal_c1` through `cal_cN`, each with a `Gaussian(0, s)` prior:
 
 ```python
 spec_config = Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=
     wave_obs,
-    calibration_order=3,
+    calibration=PolynomialCalibration(order=3, prior_sigma=0.1),
 )
 
 # This auto-generates:
@@ -443,8 +443,9 @@ print(spec_config.get_calibration_params())
 # {'cal_c1': Gaussian(0.0, 0.1), 'cal_c2': Gaussian(0.0, 0.1), 'cal_c3': Gaussian(0.0, 0.1)}
 ```
 
-Setting `calibration_order=0` (the default) disables the calibration
-polynomial entirely -- no extra parameters are created.
+`calibration=None` (the default) means no calibration polynomial and no extra parameters.
+With `marginalize=True` the coefficients are integrated out analytically instead of
+sampled, and no `cal_c*` parameter is created.
 
 ---
 
@@ -581,7 +582,7 @@ obs = Observation(
     ]),
     spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=
         wave_obs,
-        calibration_order=3,
+        calibration=PolynomialCalibration(order=3, prior_sigma=0.1),
     ),
     noise=NoiseModel(calibration_floor=0.02),
 )
@@ -640,7 +641,7 @@ are automatically merged into `Parameters`.
 ### What gets auto-merged
 
 1. **Calibration coefficients** from `Spectroscopy`:
-   `cal_c1`, `cal_c2`, ..., `cal_cN` (one per `calibration_order`)
+   `cal_c1`, `cal_c2`, ..., `cal_cN` (one per order of a sampled `PolynomialCalibration`)
 2. **Noise parameters** from `NoiseModel`:
    `noise_frac_cal` (calibration floor), `noise_dof` (Student-t dof)
 
@@ -648,7 +649,7 @@ are automatically merged into `Parameters`.
 
 ```python
 obs = Observation(
-    spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=wave_obs, calibration_order=3),
+    spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=wave_obs, calibration=PolynomialCalibration(order=3, prior_sigma=0.1)),
     noise=NoiseModel(calibration_floor=Uniform(0.01, 0.15)),
 )
 
@@ -713,7 +714,7 @@ Every observation has a `.summary()` method following the same convention as
 ```python
 obs = Observation(
     photometry=Photometry.from_names(["jwst_f200w", "jwst_f356w", "jwst_f444w"]),
-    spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=wave_obs, calibration_order=3),
+    spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=wave_obs, calibration=PolynomialCalibration(order=3, prior_sigma=0.1)),
     noise=NoiseModel(calibration_floor=Uniform(0.01, 0.15)),
 )
 
@@ -792,7 +793,7 @@ fitter = Fitter(model, spec_flux, spec_noise, data_type="spectroscopy")
 
 # NEW -- observation declares everything, auto-merge handles params
 obs = Observation(
-    spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=wave_obs, calibration_order=2),
+    spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=wave_obs, calibration=PolynomialCalibration(order=2, prior_sigma=0.1)),
     noise=NoiseModel(calibration_floor=Uniform(0.01, 0.15)),
 )
 model = SEDModel(spec, ssp, observation=obs)  # auto-precomputes, auto-merges
@@ -866,7 +867,7 @@ ssp = load_ssp_data("data/ssp_fsps_v3.2.h5")
 obs = Observation(
     spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=
         wave_obs,                    # observed wavelength grid (Angstrom)
-        calibration_order=3,         # 3rd-order Chebyshev calibration
+        calibration=PolynomialCalibration(order=3, prior_sigma=0.1),         # 3rd-order Chebyshev calibration
         eline_marginalize=True,      # marginalize emission line amplitudes
     ),
     noise=NoiseModel(
@@ -912,7 +913,7 @@ obs = Observation(
     ]),
     spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=
         wave_obs,
-        calibration_order=3,
+        calibration=PolynomialCalibration(order=3, prior_sigma=0.1),
     ),
     noise=NoiseModel(calibration_floor=0.02),  # fixed 2% floor
 )
@@ -1034,7 +1035,7 @@ obs = Observation(
         wave_obs=wave_obs,
         resolution=5000,
         sigma_lib_kms=70.0,      # MILES library resolution
-        calibration_order=5,      # 5th-order calibration for ground-based data
+        calibration=PolynomialCalibration(order=5, prior_sigma=0.1),      # 5th-order calibration for ground-based data
         eline_marginalize=True,
         lsf_n_bins=32,            # more bins for high-R data
     ),
@@ -1143,7 +1144,7 @@ Frozen dataclass. Declares the spectroscopic instrument.
 | `resolution`        | `float`, `jnp.ndarray`, or `None` | `None`   | Spectral resolution R. Scalar, per-pixel array, or None |
 | `sigma_lib_kms`     | `float`                           | `70.0`   | SSP library velocity dispersion (km/s)                  |
 | `lsf_n_bins`        | `int`                             | `16`     | Bins for piecewise LSF approximation                    |
-| `calibration_order` | `int`                             | `0`      | Chebyshev calibration polynomial order (0 = disabled)   |
+| `calibration`       | `PolynomialCalibration` or `None` | `None`   | Chebyshev calibration polynomial, sampled or marginalized |
 | `eline_marginalize` | `bool`                            | `False`  | Analytically marginalize emission line amplitudes       |
 | `eline_wavelengths` | `jnp.ndarray` or `None`           | `None`   | Custom emission line wavelengths (rest-frame Angstrom)  |
 | `LineTreatment.prior_sigma` | `float`                   | `100.0`  | Prior width on emission line amplitudes                 |
@@ -1154,7 +1155,7 @@ Frozen dataclass. Declares the spectroscopic instrument.
 |-------------------|--------|-------------------------------------------|
 | `n_pixels`        | `int`  | Number of spectral pixels                 |
 | `has_lsf`         | `bool` | Whether LSF convolution is configured     |
-| `has_calibration`  | `bool` | Whether calibration polynomial is active  |
+| `has_calibration`  | `bool` | Whether calibration coefficients are sampled |
 
 **Factory methods:**
 
@@ -1164,7 +1165,7 @@ Frozen dataclass. Declares the spectroscopic instrument.
 | `Spectroscopy(instrument="jwst_nirspec_g140m", wave_obs=wave_obs, **kw)` | JWST NIRSpec G140M (R ~ 1000)              |
 | `Spectroscopy(wave_obs, resolution=R)`       | Constant-R spectrograph                        |
 
-All factory methods accept `sigma_lib_kms`, `calibration_order`,
+All factory methods accept `sigma_lib_kms`, `calibration`,
 `eline_marginalize`, and additional `**kwargs` passed through to the constructor.
 
 **Other methods:**

@@ -786,6 +786,7 @@ __all__ = [  # noqa: RUF022
     "Observation",
     "Photometry",
     "LineTreatment",
+    "PolynomialCalibration",
     "Spectroscopy",
     "NoiseModel",
     "LineList",
@@ -989,6 +990,7 @@ from tengri.observation.line_treatment import LineTreatment
 from tengri.observation.noise_model import NoiseModel
 from tengri.observation.observation import Observation
 from tengri.observation.photometry_config import Photometry
+from tengri.observation.polynomial_calibration import PolynomialCalibration
 from tengri.observation.spectroscopy import Spectroscopy
 from tengri.presets import list_presets
 from tengri.results import (
@@ -1075,6 +1077,7 @@ _CURATED_DIR = (
     "Observation",
     "Photometry",
     "LineTreatment",
+    "PolynomialCalibration",
     "Spectroscopy",
     "NoiseModel",
     "LineList",

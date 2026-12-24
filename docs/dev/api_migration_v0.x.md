@@ -1588,6 +1588,7 @@ rest-mass rate `Mdot c^2` is 10 times larger.
 | New top-level name | Lives in                              | Purpose                                                                                  |
 | ------------------ | ------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `LineTreatment`    | `tengri.observation.line_treatment`   | Emission-line treatment option object, passed as `Observation(line_treatment=...)`.      |
+| `PolynomialCalibration` | `tengri.observation.polynomial_calibration` | Calibration polynomial for a spectrum, passed as `Spectroscopy(calibration=...)`. |
 
 ## declining_exp latent reparametrization (#3871)
 
@@ -1598,3 +1599,22 @@ An explicit `Uniform` on either timing (for example `tau_gyr=Uniform(0.1, 10.0)`
 The latent `w` is dimensionless: `age / tau_gyr` with both in Gyr, and `age = age_frac * age(z)`. The latent-to-pair map does not depend on redshift (the age of the universe cancels in `age_frac`), so the latent geometry is the same at every redshift. What is not tested is the sampler's convergence with a free redshift.
 
 Measured limits (mock recovery, plain `ForwardModel.fit`, default budget 4 x (500 + 1000)): delayed passes the full bar on about 9 of 16 seeds; declining_exp passes it on 7 of 16 (3 of 16 before the latent map) and diverges on 2 of 16 seeds (9 of 16 before); tsnorm, lnorm and continuity are not improved by this change (#4299). The remaining age-dust-metallicity ridge is tracked in #4299.
+
+---
+
+## Spectrum calibration becomes `PolynomialCalibration` (#3547)
+
+The calibration polynomial is one object on the spectroscopy,
+`Spectroscopy(calibration=PolynomialCalibration(...))`, read by the per-galaxy and the batched fits.
+
+| Old | New |
+|---|---|
+| `Spectroscopy(calibration_order=N)` | `PolynomialCalibration(order=N, prior_sigma=0.1)` |
+| `Fitter(calibration_marginalize=True, cal_n_poly=N, cal_prior_sigma=S)` | `PolynomialCalibration(order=N, prior_sigma=S, marginalize=True)` |
+| the same three arguments of `batched_log_likelihood`, `batched_neg_log_posterior`, `fit_spectra_map_vmap`, `fit_spectra_catalog_mcmc` | the same object on the template model's `Spectroscopy` |
+| `Spectroscopy(calibration_segments=G)` | `PolynomialCalibration(..., segments=G)` |
+| `Spectroscopy(cal_prior="scale_free")` | `PolynomialCalibration(..., prior="scale_free")`, without `prior_sigma` |
+| `Spectroscopy(cal_scale_prior=P, cal_scale_window=W)` | `PolynomialCalibration(..., scale_prior=P, scale_window=W)` |
+
+`prior_sigma` has no default. The old widths were 0.1 for sampled coefficients and 1.0 for marginalized
+ones, and the old `cal_n_poly` default was 3: pass those values to keep a fit unchanged.

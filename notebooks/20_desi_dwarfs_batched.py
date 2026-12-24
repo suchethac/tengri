@@ -66,6 +66,7 @@ from tengri.observation.banded import BandedMatrix, gaussian_resolution_bands
 from tengri.observation.batched import GalaxySpectrum, build_spectro_batches
 from tengri.observation.line_list import LineList
 from tengri.observation.line_treatment import LineTreatment
+from tengri.observation.polynomial_calibration import PolynomialCalibration
 
 warnings.filterwarnings("ignore", message=".*SFHBeyondOldest.*")
 plot.setup_style()
@@ -227,9 +228,13 @@ def build_template():
         resolution=resolution_curve(WAVE),
         resolution_matrix=gaussian_resolution_bands(jnp.asarray(WAVE), resolution_curve(WAVE), 11),
         resample="conserving",
-        calibration_segments=camera_ids(WAVE),
-        cal_prior="scale_free",
-        cal_scale_prior=(0.0, 0.1),
+        calibration=PolynomialCalibration(
+            order=3,
+            marginalize=True,
+            prior="scale_free",
+            segments=camera_ids(WAVE),
+            scale_prior=(0.0, 0.1),
+        ),
     )
     line_treatment = LineTreatment(
         mode="marginalized",
@@ -414,17 +419,13 @@ print(f"padding over fitted pixels: {100 * (padded_total / fitted_total - 1):.1f
 MAP_STEPS = 120
 
 t0 = time.perf_counter()
-map_fit = fit_spectra_map_vmap(
-    template, buckets, n_steps=MAP_STEPS, calibration_marginalize=True, cal_n_poly=3
-)
+map_fit = fit_spectra_map_vmap(template, buckets, n_steps=MAP_STEPS)
 t_first = time.perf_counter() - t0
 print(f"first call (compile + fit): {t_first:.1f} s")
 
 # %%
 t0 = time.perf_counter()
-map_fit = fit_spectra_map_vmap(
-    template, buckets, n_steps=MAP_STEPS, calibration_marginalize=True, cal_n_poly=3
-)
+map_fit = fit_spectra_map_vmap(template, buckets, n_steps=MAP_STEPS)
 t_second = time.perf_counter() - t0
 print(f"second call (fit only):     {t_second:.1f} s")
 
@@ -480,8 +481,6 @@ post = fit_spectra_catalog_mcmc(
     n_ensemble=4,
     batch_size=1,
     map_steps=MAP_STEPS,
-    calibration_marginalize=True,
-    cal_n_poly=3,
 )
 t_mcmc = time.perf_counter() - t0
 print(f"sampling wall time for {N_GAL} galaxies: {t_mcmc:.1f} s")

@@ -3,10 +3,10 @@
 
 Spec #1320 §7 teaches, marked ✓:
 
-    fwd.fit(data, calibration_marginalize=True, cal_n_poly=3, ...)
+    fwd.fit(data, profile_mass=True, data_mask=mask, ...)
     fwd.fit(..., likelihood=MyLikelihood())
 
-but ``calibration_marginalize`` / ``cal_n_poly`` / ``likelihood`` (and friends) are
+but ``profile_mass`` / ``data_mask`` / ``likelihood`` (and friends) are
 **Fitter constructor** parameters, while every convenience surface routed its whole
 ``**kwargs`` to ``Fitter.run()`` — the taught calls died with a ``TypeError`` inside
 the backend. Same class on the sed surface: the WavePrecomp docstring teaches
@@ -76,17 +76,17 @@ def ctor_spy(monkeypatch):
     return seen
 
 
-def test_fwd_fit_routes_calibration_flags_to_the_constructor(model, mock_data, ctor_spy):
+def test_fwd_fit_routes_fitter_options_to_the_constructor(model, mock_data, ctor_spy):
     """The spec §7 headline call must run, with the flags landing at construction."""
     flux, err = mock_data
     fwd = ForwardModel.build(sed=model)
 
-    fwd.fit(flux, err, method="map", n_steps=3, calibration_marginalize=True, cal_n_poly=4)
+    fwd.fit(flux, err, method="map", n_steps=3, profile_mass=False, approx=None)
 
     assert ctor_spy, "Fitter was never constructed"
     received = ctor_spy[-1]
-    assert received.get("calibration_marginalize") is True
-    assert received.get("cal_n_poly") == 4
+    assert received["profile_mass"] is False
+    assert received["approx"] is None
 
 
 def test_forward_model_fit_routes_ctor_kwargs(model, mock_data, ctor_spy):
@@ -94,10 +94,10 @@ def test_forward_model_fit_routes_ctor_kwargs(model, mock_data, ctor_spy):
     flux, err = mock_data
 
     fwd = ForwardModel.build(sed=model)
-    fwd.fit(flux, err, method="map", n_steps=3, calibration_marginalize=True)
+    fwd.fit(flux, err, method="map", n_steps=3, profile_mass=False)
 
     assert ctor_spy, "Fitter was never constructed"
-    assert ctor_spy[-1].get("calibration_marginalize") is True
+    assert ctor_spy[-1]["profile_mass"] is False
 
 
 def test_forward_model_fit_params_reaches_params_override(model, mock_data):

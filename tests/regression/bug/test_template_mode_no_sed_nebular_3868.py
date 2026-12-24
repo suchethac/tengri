@@ -96,9 +96,7 @@ def _recipe():
 
 def _spectroscopy_obs():
     wave_obs = jnp.logspace(2.0, 5.0, 200)
-    return Observation(
-        spectroscopy=Spectroscopy(wave_obs=wave_obs, resolution=3000.0, calibration_order=0)
-    )
+    return Observation(spectroscopy=Spectroscopy(wave_obs=wave_obs, resolution=3000.0))
 
 
 @pytest.fixture(scope="module")

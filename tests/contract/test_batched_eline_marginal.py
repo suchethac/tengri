@@ -8,6 +8,7 @@ import pytest
 
 from tengri import LineTreatment
 from tengri.observation.eline_marginalization import marginalize_emission_lines
+from tests.contract._channel_fixtures import with_marginal_calibration
 
 pytestmark = pytest.mark.contract
 
@@ -247,9 +248,7 @@ def test_batched_marginalized_joint_matches_per_galaxy_calibration_class(synthet
     gal = GalaxySpectrum(wave=_MARG_WAVE, flux=flux, ivar=1.0 / sigma**2, z=z, resolution=_MARG_R)
     spec, batch, _ = build_spectro_batches([gal], model=template)[0]
     params = {"sfh_dpl_log_total_mass": 10.0}
-    loglik = batched_log_likelihood(
-        template, spec, calibration_marginalize=True, cal_n_poly=2, cal_prior_sigma=1.0
-    )
+    loglik = batched_log_likelihood(with_marginal_calibration(template, 2), spec)
     got = float(loglik(params, batch.galaxy(0)))
 
     m_single = template.predict_spectrum({**params, "redshift": z})
@@ -521,7 +520,7 @@ def test_fitted_lines_with_calibration_marginal_are_refused(synthetic_ssp):
     model = _marg_template(synthetic_ssp, eline_mode="fitted")
     spec, _, _ = build_spectro_batches([_marg_galaxy(0.1)], model=model)[0]
     with pytest.raises(NotImplementedError, match="fitted"):
-        batched_log_likelihood(model, spec, calibration_marginalize=True)
+        batched_log_likelihood(with_marginal_calibration(model), spec)
 
 
 # Per-galaxy marginalized classes in float32 at the batched test's point (#3117, #3149).
@@ -772,12 +771,10 @@ def test_calibration_alone_equals_calibration_with_every_line_masked_batched(on_
     assert np.all(np.asarray(batch_on.line_mask) == 0.0)
     params = {"sfh_dpl_log_total_mass": 10.0}
     got = float(
-        batched_log_likelihood(on, spec_on, calibration_marginalize=True)(
-            params, batch_on.galaxy(0)
-        )
+        batched_log_likelihood(with_marginal_calibration(on), spec_on)(params, batch_on.galaxy(0))
     )
     ref = float(
-        batched_log_likelihood(off, spec_off, calibration_marginalize=True)(
+        batched_log_likelihood(with_marginal_calibration(off), spec_off)(
             params, batch_off.galaxy(0)
         )
     )

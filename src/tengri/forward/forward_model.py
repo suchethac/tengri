@@ -1237,7 +1237,7 @@ class ForwardModel(_ModelRuntime):
         from tengri.inference.fitter import Fitter, split_fitter_kwargs
         from tengri.observation.data import Data as _Data
 
-        # Constructor-owned kwargs (calibration_marginalize, likelihood, ...)
+        # Constructor-owned kwargs (likelihood, auto_protocol_likelihood, ...)
         # go to Fitter(...); the rest to run(), spec §7's fit-time flags (#1378).
         ctor_kwargs, kwargs = split_fitter_kwargs(kwargs)
 

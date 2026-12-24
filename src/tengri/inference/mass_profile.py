@@ -748,7 +748,7 @@ def _check_guards(fitter: Fitter, params_override: dict | None) -> tuple[str | N
     if _has_line_adjacent_channel(fitter.model):
         return "a line-ratio or spectral-index channel is configured", {}
     if fitter._calibration_marginalize:
-        return "calibration_marginalize=True", {}
+        return "the spectrum calibration is marginalized", {}
     if uses_student_t(spec):
         return "the likelihood is Student-t (noise_dof != 0), not Gaussian", {}
     if has_noise_model(spec):

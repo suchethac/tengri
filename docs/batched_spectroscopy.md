@@ -191,23 +191,23 @@ beside the lower-order lines. With `neb={"type": "cue", "balmer_series_n_max": 5
 Cue's emission appends H11 to H50 at the Case-B ratios of Storey and Hummer (1995) to H-beta.
 `balmer_series_n_max=None` leaves the series at Cue's own last line.
 
-**Calibration.** `calibration_marginalize=True` with `cal_n_poly=3` integrates a Chebyshev
-calibration polynomial out of the spectral term, with the prior width `cal_prior_sigma`. The
+**Calibration.** Give the template
+`Spectroscopy(calibration=PolynomialCalibration(order=3, prior_sigma=1.0, marginalize=True))`
+to integrate a Chebyshev calibration polynomial out of the spectral term. The
 joint marginal of calibration and lines is exact, so the two marginals are not applied one after
-the other. The calibration marginal requires `calibration_order=0` in the template, and the
-combination with fitted lines (`mode="fitted"`) is refused. Use `"marginalized"` lines
-with it.
+the other. The combination with fitted lines (`mode="fitted"`) is refused: use
+`"marginalized"` lines with it.
 
-**Per-segment calibration scales.** For a spectrum made of several camera segments, give the
-template `Spectroscopy(calibration_segments=...)`, either the pixel count of each segment or one
+**Per-segment calibration scales.** For a spectrum made of several camera segments, set
+`PolynomialCalibration(..., segments=...)`: either the pixel count of each segment or one
 integer id per pixel, and each segment gets its own free scale in the calibration marginal. A
 galaxy supplies its own ids with `GalaxySpectrum(segment_ids=...)`. Galaxies with different segment
-counts form separate buckets. `cal_prior="scale_free"` replaces the Gaussian prior on the
+counts form separate buckets. `prior="scale_free"` replaces the Gaussian prior on the
 coefficients with a prior flat in data-flux units; the default is `"gaussian"`.
 
-**Fiber-fraction prior.** `Spectroscopy(cal_scale_prior=(log10_center, sigma_dex))` puts a
+**Fiber-fraction prior.** `PolynomialCalibration(scale_prior=(log10_center, sigma_dex))` puts a
 log-normal prior on the mean calibration multiplier q over a window, and q enters the fit as one
-sampled latent, `cal_log_q`. `cal_scale_window=(lo, hi)` [Angstrom] sets the window; the default
+sampled latent, `cal_log_q`. `scale_window=(lo, hi)` [Angstrom] sets the window; the default
 is the segment that holds the r band's effective wavelength. `GalaxySpectrum(cal_scale_prior=...)`
 sets the prior galaxy by galaxy.
 
@@ -259,7 +259,7 @@ The numbers come from 12 mock spectra fit two ways on one machine: the per-galax
 have 560, 600 or 640 pixels over 4000 to 7500 angstrom, banded resolution R = 300, a 5 percent
 calibration tilt and three injected emission lines (H beta, [O III] 5007 and H alpha). The model is
 a DPL star formation history with the mass free, `mode="marginalized"`, and
-`calibration_marginalize=True` with `cal_n_poly=3`. The batched path used `quantum=64`, which gives
+`PolynomialCalibration(order=3, prior_sigma=1.0, marginalize=True)`. The batched path used `quantum=64`, which gives
 two buckets: 4 galaxies at 576 padded pixels and 8 at 640.
 
 

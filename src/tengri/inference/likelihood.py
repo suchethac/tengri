@@ -17,21 +17,14 @@ that wants to build a likelihood without a full Fitter only needs an
 Spectroscopic Calibration Modes
 ================================
 
-Tengri supports two mutually-exclusive strategies for handling wavelength-
-dependent spectroscopic flux calibration (a multiplicative Chebyshev polynomial):
+``Spectroscopy(calibration=PolynomialCalibration(...))`` multiplies the model spectrum
+by a Chebyshev polynomial, handled in one of two ways:
 
-1. **Explicit**: ``calibration_order=N`` (N > 0), ``calibration_marginalize=False``
-   (default). Fit calibration coefficients ``cal_c1, ..., cal_cN`` as explicit
-   free parameters in the sampler/optimizer. Each coefficient has a weak Gaussian
-   prior. Use for: fitting and understanding calibration drift.
+1. ``marginalize=False`` (default): the coefficients ``cal_c1, ..., cal_cN`` are free
+   parameters of the sampler or optimizer. Use it to study the calibration drift.
 
-2. **Analytic**: ``calibration_order=0``, ``calibration_marginalize=True``. Integrate
-   calibration coefficients out of the likelihood at each iteration, treating them as
-   nuisance parameters. Reduces dimension and computational cost. Use for: focusing
-   inference on astrophysics when calibration drift is a nuisance.
-
-Never enable both simultaneously; raises
-:class:`~tengri.config.exceptions.ConfigError`.
+2. ``marginalize=True``: the coefficients are integrated out of the likelihood at each
+   evaluation. Use it when the calibration is a nuisance.
 """
 
 from __future__ import annotations
@@ -74,7 +67,6 @@ def build_base_likelihood(context: InferenceContext):
         expressed via the protocol (currently: Cloudy-prior e-line
         marginalization or e-line fitted amplitudes).
     """
-    from tengri.config.exceptions import ConfigError
     from tengri.inference.channels import line_channel
     from tengri.inference.composite_likelihood import CompositeLikelihood
     from tengri.inference.likelihoods import (
@@ -262,31 +254,9 @@ def build_base_likelihood(context: InferenceContext):
             "Combined calibration marginalization + fitted (non-marginalized) "
             "emission-line amplitudes is not currently supported. "
             "Use eline_marginalize=True (with optional eline_prior_type) for "
-            "the standard Prospector-style configuration, or disable "
-            "calibration_marginalize."
+            "the standard Prospector-style configuration, or set "
+            "PolynomialCalibration(marginalize=False)."
         )
-
-    # ── Mutual exclusivity: explicit calibration coefficients vs. analytic marginalization ──
-    # Two modes for spectroscopic calibration (see docstring below for guidance):
-    # 1. Explicit: calibration_order > 0 → fit cal_c1, cal_c2, ... as free parameters
-    # 2. Analytic:  calibration_marginalize=True → integrate coefficients out analytically
-    # Enabling both double-counts calibration; the sampler and likelihood would
-    # both explore the same degrees of freedom.
-    if context.calibration_marginalize:
-        spectroscopy = getattr(context.model.observation, "spectroscopy", None)
-        if spectroscopy is not None and spectroscopy.calibration_order > 0:
-            raise ConfigError(
-                "Cannot enable both explicit calibration fitting (calibration_order > 0) "
-                "and analytic calibration marginalization (calibration_marginalize=True). "
-                "This would double-count the calibration polynomial degrees of freedom.\n\n"
-                "Choose one:\n"
-                "  • To fit calibration coefficients as free parameters:\n"
-                "    Set calibration_marginalize=False (default) and keep "
-                "calibration_order > 0.\n"
-                "  • To marginalize calibration analytically:\n"
-                "    Set calibration_order=0 on your spectroscopy and "
-                "enable calibration_marginalize=True."
-            )
 
     if context.has_spectroscopy and context.calibration_marginalize and context.eline_marginalize:
         if context.eline_prior_type == "cloudy":
@@ -735,9 +705,7 @@ def _student_t_fitted_lines(context, dof):
 def _calibration_segment_kwargs(context: InferenceContext, wavelength) -> dict:
     """Return the segment, prior and fiber-fraction fields of the calibration likelihoods.
 
-    Reads ``calibration_segments``, ``cal_prior``, ``cal_scale_prior`` and
-    ``cal_scale_window`` off the model's spectroscopy; all defaults give the
-    unsegmented Gaussian form, so a model without them is unchanged.
+    Reads the spectroscopy's :class:`~tengri.PolynomialCalibration`.
     """
     import jax.numpy as jnp
     import numpy as np
@@ -745,18 +713,18 @@ def _calibration_segment_kwargs(context: InferenceContext, wavelength) -> dict:
     from tengri.observation.calibration_segments import window_mask
 
     spectroscopy = getattr(context.model.observation, "spectroscopy", None)
-    if spectroscopy is None:
+    cal = None if spectroscopy is None else spectroscopy.marginal_calibration
+    if cal is None:
         return {}
     ids = spectroscopy.segment_ids
-    has_q = spectroscopy.cal_scale_prior is not None
+    has_q = cal.scale_prior is not None
     q_window = None
     if has_q:
-        mask = window_mask(np.asarray(wavelength), ids, spectroscopy.cal_scale_window)
-        q_window = jnp.asarray(mask)
+        q_window = jnp.asarray(window_mask(np.asarray(wavelength), ids, cal.scale_window))
     return {
         "segments": None if ids is None else jnp.asarray(ids),
         "n_segments": spectroscopy.n_cal_segments,
-        "cal_prior": spectroscopy.cal_prior,
+        "cal_prior": cal.prior,
         "q_window": q_window,
         "has_q": has_q,
     }

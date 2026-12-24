@@ -80,6 +80,7 @@ from tengri.inference.data_term import (
     DataTermOptions,
     build_data_args,
     line_column_decline,
+    marginal_calibration_options,
     resolve_data_term_options,
     without_lines,
 )
@@ -431,7 +432,7 @@ def split_fitter_kwargs(kwargs):
 
     The convenience surfaces (``ForwardModel.fit``, ``SEDModel.fit``) accept one
     ``**kwargs``; parameters declared by ``Fitter.__init__``, e.g.
-    ``calibration_marginalize``, ``cal_n_poly``, ``eline_marginalize``,
+    ``eline_marginalize``,
     ``likelihood``, belong to construction (spec #1320 §7 teaches them at the
     fit call), everything else to :meth:`Fitter.run`. The allowlist is derived
     from the live constructor signature so it cannot drift when the
@@ -2198,18 +2199,6 @@ class Fitter:
         per-pixel presence here. Store an absent band as zero flux and zero error, or as
         any finite placeholder. A length that does not match raises ``ValueError`` stating
         the expected length. Default ``None`` (all bands present).
-    calibration_marginalize : bool, optional
-        If ``True``, analytically marginalize over spectroscopic calibration
-        polynomial coefficients (Chebyshev order 1--``cal_n_poly``) when
-        computing spectroscopic log-likelihood. Only applies when
-        ``data_type`` ∈ {``"spectroscopy"``, ``"joint"``}. Follows Prospector
-        (Johnson et al. 2021). Default ``False``.
-    cal_n_poly : int, optional
-        Number of Chebyshev polynomial coefficients for calibration
-        marginalization (order 1 through ``cal_n_poly``). Default ``3``.
-    cal_prior_sigma : float, optional
-        Standard deviation of Gaussian prior on each calibration coefficient.
-        Default ``1.0``.
     eline_marginalize : bool or None, optional
         Whether to analytically marginalize emission line amplitudes.
         ``None`` (default) auto-detects from the model's ``Spectroscopy``
@@ -2381,9 +2370,6 @@ class Fitter:
         data_mask=None,
         presence=None,
         line_flux_data=None,
-        calibration_marginalize=False,
-        cal_n_poly=3,
-        cal_prior_sigma=1.0,
         eline_marginalize=None,
         eline_prior_type=None,
         likelihood=None,
@@ -2542,10 +2528,12 @@ class Fitter:
             )
 
         # ── Calibration ────────────────────────────────────────────
-        self._calibration_marginalize = calibration_marginalize
-        self._cal_n_poly = cal_n_poly
-        self._cal_prior_sigma = cal_prior_sigma
         self._has_spectroscopy = self.data_type in ("spectroscopy", "joint")
+        (
+            self._calibration_marginalize,
+            self._cal_n_poly,
+            self._cal_prior_sigma,
+        ) = marginal_calibration_options(model if self._has_spectroscopy else None)
 
         # ── Emission lines ─────────────────────────────────────────
         # Resolved before the approx policy below: the "auto" precompute

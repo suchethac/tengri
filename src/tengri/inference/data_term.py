@@ -50,6 +50,27 @@ __all__ = [
 ]
 
 
+def marginal_calibration_options(model) -> tuple[bool, int, float]:
+    """``(marginalize, order, prior_sigma)`` of the model's marginalized calibration.
+
+    Parameters
+    ----------
+    model : SEDModel or None
+        Model whose ``Spectroscopy.calibration`` is read; None means no spectrum is fit.
+
+    Returns
+    -------
+    tuple
+        ``(False, 0, 1.0)`` without a marginalized calibration. The width is unread
+        under a scale-free prior, where it is 1.0 (dimensionless).
+    """
+    spectroscopy = getattr(getattr(model, "observation", None), "spectroscopy", None)
+    cal = None if spectroscopy is None else spectroscopy.marginal_calibration
+    if cal is None:
+        return False, 0, 1.0
+    return True, cal.order, 1.0 if cal.prior_sigma is None else cal.prior_sigma
+
+
 @dataclass(frozen=True)
 class DataTermOptions:
     """Structural choices that fix which data term is built.

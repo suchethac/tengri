@@ -916,10 +916,11 @@ def _refuse_unscorable(noise: NoiseSpec) -> None:
     lines = noise.lines
     if noise.calibration is not None and lines is not None and lines.mode == "fitted":
         raise NotImplementedError(
-            "calibration_marginalize=True cannot be combined with LineTreatment(mode='fitted'): "
+            "PolynomialCalibration(marginalize=True) cannot be combined with "
+            "LineTreatment(mode='fitted'): "
             "the two cannot share one marginal. Use LineTreatment(mode='marginalized') (with "
             "optional prior_type) for the standard Prospector-style configuration, or set "
-            "calibration_marginalize=False."
+            "marginalize=False on the calibration."
         )
 
 

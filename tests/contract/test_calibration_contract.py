@@ -5,7 +5,7 @@ Three seams around the spectroscopic Chebyshev calibration, each of which failed
 silently at some point:
 
 1. **Kernel-cache color-leak.** ``SEDModel.compile_signature()`` did not carry
-   ``calibration_order``, so two models differing only in that order shared a
+   the calibration order, so two models differing only in that order shared a
    compiled kernel. The compiled closure captures an ``Observation`` whose
    projector reads ``cal_c1..cN`` out of the param dict, so the second model
    inherited the first's coefficient lookup — raising ``KeyError: 'cal_c1'`` on a
@@ -29,7 +29,7 @@ import pytest
 
 import tengri
 from tengri import DEFAULT, Fixed, Observation, SEDModel, Spectroscopy
-from tengri.config.exceptions import ConfigError
+from tengri.observation.polynomial_calibration import PolynomialCalibration
 
 pytestmark = pytest.mark.contract
 
@@ -46,12 +46,17 @@ def ssp():
         pytest.skip(f"SSP data not on disk (CI runner): {exc}")
 
 
-def _model(ssp, calibration_order: int, **spec_kw) -> SEDModel:
+def _sampled(order: int) -> PolynomialCalibration | None:
+    """A sampled calibration of ``order``; none for order 0."""
+    return PolynomialCalibration(order=order, prior_sigma=0.1) if order else None
+
+
+def _model(ssp, calibration: PolynomialCalibration | None, **spec_kw) -> SEDModel:
     spectroscopy = Spectroscopy(
         resample="point",
         wave_obs=_WAVE_OBS,
         resolution=1000.0,
-        calibration_order=calibration_order,
+        calibration=calibration,
         **spec_kw,
     )
     return SEDModel.build(
@@ -69,9 +74,9 @@ def _params(model: SEDModel, **cal) -> dict:
 
 
 def test_compile_signature_separates_calibration_order(ssp):
-    """Two models differing only in calibration_order must not share a cache slot."""
-    cal2 = _model(ssp, calibration_order=2)
-    cal0 = _model(ssp, calibration_order=0)
+    """Two models differing only in the calibration order must not share a cache slot."""
+    cal2 = _model(ssp, _sampled(2))
+    cal0 = _model(ssp, None)
     assert cal2.compile_signature() != cal0.compile_signature()
 
 
@@ -82,11 +87,11 @@ def test_calibration_order_zero_model_survives_a_warm_kernel_cache(ssp):
     first. Pre-fix, the second ``predict_spectrum`` raised ``KeyError: 'cal_c1'``
     because it reused the first model's compiled kernel.
     """
-    cal2 = _model(ssp, calibration_order=2)
+    cal2 = _model(ssp, _sampled(2))
     warmed = np.asarray(cal2.predict_spectrum(_params(cal2, cal_c1=0.3, cal_c2=0.0)))
     assert np.all(np.isfinite(warmed))
 
-    cal0 = _model(ssp, calibration_order=0)
+    cal0 = _model(ssp, None)
     plain = np.asarray(cal0.predict_spectrum(_params(cal0)))
     assert np.all(np.isfinite(plain))
 
@@ -98,7 +103,7 @@ def test_calibration_order_zero_model_survives_a_warm_kernel_cache(ssp):
 @pytest.mark.parametrize("order", [0, 1, 2, 3, 4])
 def test_calibration_coeffs_reads_exactly_the_declared_keys(order):
     """The assembler consumes precisely the names the declaration registers."""
-    spectroscopy = Spectroscopy(resample="point", wave_obs=_WAVE_OBS, calibration_order=order)
+    spectroscopy = Spectroscopy(resample="point", wave_obs=_WAVE_OBS, calibration=_sampled(order))
     declared = list(spectroscopy.get_calibration_params())
 
     assert declared == [f"cal_c{i + 1}" for i in range(order)]
@@ -117,43 +122,20 @@ def test_calibration_coeffs_reads_exactly_the_declared_keys(order):
 
 def test_calibration_wave_range_is_the_configured_instrument_grid():
     """The polynomial is anchored to wave_obs, so a coefficient keeps its meaning."""
-    spectroscopy = Spectroscopy(resample="point", wave_obs=_WAVE_OBS, calibration_order=2)
+    spectroscopy = Spectroscopy(resample="point", wave_obs=_WAVE_OBS, calibration=_sampled(2))
     lo, hi = spectroscopy.calibration_wave_range
     assert float(lo) == pytest.approx(4000.0)
     assert float(hi) == pytest.approx(9000.0)
 
 
-def test_marginalize_plus_explicit_calibration_raises_config_error(ssp):
-    """calibration_marginalize XOR calibration_order>0 — both would double-count.
-
-    The Fitter builds its likelihood eagerly, so the conflict surfaces at fit
-    setup rather than at the first likelihood evaluation. That is the point: the
-    user learns before burning a sampling run.
-    """
-    model = _model(ssp, calibration_order=3)
-    flux = model.predict_spectrum(_params(model, cal_c1=0.0, cal_c2=0.0, cal_c3=0.0))
-    noise = 0.05 * jnp.abs(flux).mean() * jnp.ones_like(flux)
-
-    with pytest.raises(ConfigError, match="calibration"):
-        tengri.Fitter(
-            model,
-            data=flux,
-            noise=noise,
-            data_type="spectroscopy",
-            calibration_marginalize=True,
-        )
-
-
-def test_marginalize_alone_is_still_allowed(ssp):
-    """The analytic path must stay usable: order=0 + marginalize is the valid pairing."""
-    model = _model(ssp, calibration_order=0)
+def test_marginalized_calibration_adds_no_free_coefficient(ssp):
+    """The polynomial is sampled or marginalized, never both: a marginal one frees nothing."""
+    calibration = PolynomialCalibration(order=3, prior_sigma=1.0, marginalize=True)
+    model = _model(ssp, calibration)
+    assert not [name for name in model.spec.free_params if name.startswith("cal_c")]
     flux = model.predict_spectrum(_params(model))
     noise = 0.05 * jnp.abs(flux).mean() * jnp.ones_like(flux)
 
-    tengri.Fitter(
-        model,
-        data=flux,
-        noise=noise,
-        data_type="spectroscopy",
-        calibration_marginalize=True,
-    )
+    fitter = tengri.Fitter(model, data=flux, noise=noise, data_type="spectroscopy")
+    assert fitter._calibration_marginalize is True
+    assert fitter._cal_n_poly == 3

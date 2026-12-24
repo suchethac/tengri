@@ -41,11 +41,11 @@ The floor is scaled by the model before any nuisance term: the noise covariance 
 ``N = diag(sigma^2 + (noise_frac_cal * m0)^2)`` (``C + diag((noise_frac_cal * m0)^2)`` with a
 pixel covariance ``C``), where ``m0`` is the model that the calibration polynomial multiplies
 or the line amplitudes are added to, not the calibrated or line-added spectrum. With
-``calibration_marginalize`` or marginalized emission lines the nuisance coefficients are then
+a marginalized calibration or marginalized emission lines the nuisance coefficients are then
 integrated out exactly given ``N`` for Gaussian noise; ``ln det N`` depends on the model and
 enters the value and the gradient. The batched catalog path does not take a floor.
 
-A Student-t ``noise_dof`` with ``calibration_marginalize`` or marginalized emission lines
+A Student-t ``noise_dof`` with a marginalized calibration or marginalized emission lines
 has no closed-form marginal. The marginal is then a Laplace approximation of the integral over
 the coefficients at the mode found by iteratively reweighted least squares (the Gaussian
 scale-mixture form of the Student-t), with the expected information as its curvature (the

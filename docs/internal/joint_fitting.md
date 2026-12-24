@@ -44,8 +44,6 @@ posterior = forward.fit(
     data, noise,
     method="mcmc_hmc",
     data_type="joint",
-    calibration_marginalize=True,   # analytic flux-calibration marginalization
-    cal_n_poly=2,
     n_warmup=300, n_samples=600,
     dense_mass_matrix=False
 )
@@ -53,7 +51,8 @@ posterior = forward.fit(
 
 **Prerequisites:** `phot_flux`, `spec_flux`, `phot_noise`, `spec_noise` are your joint photometry and spectroscopy observations. See [notebook 07 (joint_photo_spec)](spine/07_joint_photo_spec.ipynb) for a complete runnable example.
 
-`calibration_marginalize=True` analytically integrates out a low-order
+`Spectroscopy(calibration=PolynomialCalibration(order=2, prior_sigma=1.0, marginalize=True))`
+in the `Observation` analytically integrates out a low-order
 Chebyshev flux-calibration polynomial on the spectroscopy channel at every
 likelihood call (Prospector's optimal-calibration trick, Johnson et al. 2021),
 so the calibration nuisance never enters the sampled space. It leaves the

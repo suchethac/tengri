@@ -28,6 +28,7 @@ from tengri.observation.filters.custom import (
     register_filter_from_file,
     unregister_filter,
 )
+from tengri.observation.polynomial_calibration import PolynomialCalibration
 from tengri.observation.spectroscopy import Spectroscopy
 from tengri.parameters.priors import Fixed, Uniform
 from tengri.parameters.registry import registry
@@ -212,10 +213,13 @@ def test_constant_r_nm_matches_angstrom():
 
 
 def test_desi_like_nm_matches_angstrom():
+    calibration = PolynomialCalibration(order=3, prior_sigma=0.1)
     nm = Spectroscopy(
-        wave_obs=jnp.asarray(WAVE_NM), resolution=2500.0, calibration_order=3, wave_unit="nm"
+        wave_obs=jnp.asarray(WAVE_NM), resolution=2500.0, calibration=calibration, wave_unit="nm"
     )
-    aa = Spectroscopy(wave_obs=jnp.asarray(WAVE_NM * 10.0), resolution=2500.0, calibration_order=3)
+    aa = Spectroscopy(
+        wave_obs=jnp.asarray(WAVE_NM * 10.0), resolution=2500.0, calibration=calibration
+    )
     chex.assert_trees_all_equal(nm.wave_obs, aa.wave_obs)
 
 

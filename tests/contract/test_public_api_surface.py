@@ -55,6 +55,7 @@ ALLOWED_TOP_LEVEL: frozenset[str] = frozenset(
         "LineList",
         # ── Emission-line treatment on Observation (#3606) ──────────
         "LineTreatment",
+        "PolynomialCalibration",
         # ── Catalog fitting — the astronomer-facing noun (#1317) ────
         "Catalog",
         # ── Spatial profile components ──────────────────────────────

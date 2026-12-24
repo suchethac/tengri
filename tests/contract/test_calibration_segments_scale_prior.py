@@ -18,10 +18,12 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tengri import Spectroscopy
 from tengri.observation.calibration import (
     calibration_basis,
     marginalize_calibration_segments,
 )
+from tengri.observation.polynomial_calibration import PolynomialCalibration
 
 pytestmark = pytest.mark.contract
 
@@ -174,37 +176,40 @@ def test_float32_value_and_gradient_are_finite_and_nonzero():
 # ── Configuration and batch leaves ──────────────────────────────────────────
 
 
-def test_spectroscopy_accepts_sizes_or_ids_and_validates_layout():
-    from tengri import Spectroscopy
+def _segmented(wave, *, prior_sigma=1.0, **options) -> Spectroscopy:
+    """Spectroscopy with an order-2 marginalized calibration and the given options."""
+    calibration = PolynomialCalibration(
+        order=2, prior_sigma=prior_sigma, marginalize=True, **options
+    )
+    return Spectroscopy(wave_obs=wave, calibration=calibration)
 
+
+def test_spectroscopy_accepts_sizes_or_ids_and_validates_layout():
     wave = np.linspace(4000.0, 7000.0, 200)
-    by_sizes = Spectroscopy(wave_obs=wave, calibration_segments=(120, 80))
-    ids = np.repeat([0, 1], [120, 80])
-    by_ids = Spectroscopy(wave_obs=wave, calibration_segments=ids)
+    by_sizes = _segmented(wave, segments=(120, 80))
+    by_ids = _segmented(wave, segments=np.repeat([0, 1], [120, 80]))
     np.testing.assert_array_equal(by_sizes.segment_ids, by_ids.segment_ids)
     assert by_sizes.n_cal_segments == 2
     assert Spectroscopy(wave_obs=wave).n_cal_segments == 0
 
     with pytest.raises(ValueError, match="sum"):
-        Spectroscopy(wave_obs=wave, calibration_segments=(120, 70))
+        _segmented(wave, segments=(120, 70))
     with pytest.raises(ValueError, match="contiguous"):
-        Spectroscopy(wave_obs=wave, calibration_segments=np.repeat([0, 2], [120, 80]))
-    with pytest.raises(ValueError, match="cal_prior"):
-        Spectroscopy(wave_obs=wave, cal_prior="flat")
+        _segmented(wave, segments=np.repeat([0, 2], [120, 80]))
+    with pytest.raises(ValueError, match="prior must be one of"):
+        _segmented(wave, prior="flat")
     with pytest.raises(ValueError, match="leaves the wavelength grid"):
-        Spectroscopy(wave_obs=wave, cal_scale_prior=(0.0, 0.3), cal_scale_window=(3000.0, 5000.0))
-    with pytest.raises(ValueError, match="needs cal_scale_prior"):
-        Spectroscopy(wave_obs=wave, cal_scale_window=(4500.0, 5000.0))
+        _segmented(wave, scale_prior=(0.0, 0.3), scale_window=(3000.0, 5000.0))
+    with pytest.raises(ValueError, match="needs scale_prior"):
+        _segmented(wave, scale_window=(4500.0, 5000.0))
 
 
 def test_spectroscopy_cache_key_tracks_calibration_options():
-    from tengri import Spectroscopy
-
     wave = np.linspace(4000.0, 7000.0, 200)
-    base = Spectroscopy(wave_obs=wave, calibration_segments=(120, 80))
-    same = Spectroscopy(wave_obs=wave, calibration_segments=(120, 80))
-    other = Spectroscopy(wave_obs=wave, calibration_segments=(100, 100))
-    free = Spectroscopy(wave_obs=wave, calibration_segments=(120, 80), cal_prior="scale_free")
+    base = _segmented(wave, segments=(120, 80))
+    same = _segmented(wave, segments=(120, 80))
+    other = _segmented(wave, segments=(100, 100))
+    free = _segmented(wave, segments=(120, 80), prior="scale_free", prior_sigma=None)
     assert base.cache_key() == same.cache_key()
     assert base.cache_key() != other.cache_key()
     assert base.cache_key() != free.cache_key()

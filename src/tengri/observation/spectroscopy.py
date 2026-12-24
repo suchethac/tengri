@@ -2,9 +2,8 @@
 """Spectroscopic observation configuration.
 
 Declarative specification of the spectroscopic instrument: wavelength grid,
-resolution profile, LSF settings, calibration polynomial, and emission-line
-marginalization. An instrument definition from :mod:`tengri.io` supplies the
-resolution through ``instrument=``.
+resolution profile, LSF settings and calibration polynomial. An instrument
+definition from :mod:`tengri.io` supplies the resolution through ``instrument=``.
 """
 
 from __future__ import annotations
@@ -30,11 +29,10 @@ from tengri.observation.banded import (
     dense_to_banded,
 )
 from tengri.observation.calibration_segments import (
-    CAL_PRIORS,
-    check_cal_scale_prior,
     segment_ids,
     window_mask,
 )
+from tengri.observation.polynomial_calibration import PolynomialCalibration
 from tengri.observation.spectrum import first_invalid_wavelength
 from tengri.parameters.priors import Distribution, Gaussian
 from tengri.utils.wave_unit import (
@@ -109,31 +107,10 @@ class Spectroscopy:
         made in the model's rest frame at the fixed
         redshift (the lowest redshift of the prior when redshift is free).
         Default: ``"auto"``.
-    calibration_order : int
-        Order of multiplicative Chebyshev calibration polynomial.
-        0 = no calibration (default). Order N adds N free params
-        (``cal_c1``, ..., ``cal_cN``) with ``Gaussian(0, 0.1)`` priors.
-    calibration_segments : tuple[int, ...], ndarray or None
-        Camera segments of the calibration multiplier: the pixel count of each
-        segment (for example ``wave_obs_segment_sizes``) or one integer id per
-        pixel, the ids being ``0 .. n_seg - 1``. Each segment gets its own free
-        scale in the analytic calibration marginal. Default: None (the multiplier
-        is ``1 + sum_j a_j T_j``).
-    cal_prior : {"gaussian", "scale_free"}
-        Prior on the calibration coefficients in the analytic marginal.
-        ``"gaussian"`` is ``N(0, sigma^2)`` on the tilt and ``N(1, sigma^2)`` on each
-        segment scale; ``"scale_free"`` is flat in data-flux units. Default:
-        ``"gaussian"``.
-    cal_scale_prior : tuple[float, float] or None
-        ``(log10_center, sigma_dex)`` of a log-normal prior on the mean calibration
-        multiplier ``q`` over the window. ``q`` becomes one extra sampled latent,
-        ``cal_log_q = ln q``. A Gaussian in ``q`` itself at 0.3 dex would put 7 % of
-        its mass at ``q < 0`` and much more on the high side, which is why the
-        log-normal is the form. Default: None.
-    cal_scale_window : tuple[float, float] or None
-        ``(lo, hi)`` [Angstrom] inside the grid over which ``q`` is averaged.
-        Default: None, every fitted pixel of the segment that contains the r band's
-        effective wavelength (6231 Angstrom). Needs ``cal_scale_prior``.
+    calibration : PolynomialCalibration or None
+        Multiplicative Chebyshev polynomial between model and data, sampled or
+        marginalized (:class:`~tengri.PolynomialCalibration`). Default: None, no
+        calibration.
     nebular_lines : bool
         Whether the predicted spectrum carries the nebular emission lines.
         ``True`` (default) projects the full ``sed_nebular``. ``False`` drops
@@ -168,8 +145,8 @@ class Spectroscopy:
         SSP library velocity dispersion [km/s].
     lsf_n_bins : int
         Number of LSF approximation bins.
-    calibration_order : int
-        Chebyshev polynomial order.
+    calibration : PolynomialCalibration or None
+        Calibration polynomial, or None.
     nebular_lines : bool
         Whether ``spec_fnu`` carries the nebular emission lines.
     covariance : ndarray, shape (n_pix, n_pix), BandedMatrix or None
@@ -223,16 +200,12 @@ class Spectroscopy:
     resolution: float | jnp.ndarray | None = dataclasses.field(default=None, hash=False)
     sigma_lib_kms: float = 70.0
     lsf_n_bins: int = 16
-    calibration_order: int = 0
     resample: str = "auto"
     nebular_lines: bool = True
     covariance: jnp.ndarray | BandedMatrix | None = dataclasses.field(default=None, hash=False)
     resolution_matrix: object | None = dataclasses.field(default=None, hash=False)
     wave_obs_segment_sizes: tuple[int, ...] | None = dataclasses.field(default=None, hash=False)
-    calibration_segments: object | None = dataclasses.field(default=None, hash=False)
-    cal_prior: str = "gaussian"
-    cal_scale_prior: tuple[float, float] | None = None
-    cal_scale_window: tuple[float, float] | None = None
+    calibration: PolynomialCalibration | None = None
     #: Unit of ``wave_obs`` at construction [AA | angstrom | nm | um | micron].
     #: Init-only: ``wave_obs`` is converted to Angstrom here and stored in Angstrom.
     wave_unit: dataclasses.InitVar[str] = "AA"
@@ -285,13 +258,7 @@ class Spectroscopy:
             w, "spectrum", source="Spectroscopy wave_obs", wave_unit=wave_unit
         )
 
-        # Validate other fields
-        if self.calibration_order < 0:
-            raise ValueError(
-                f"calibration_order must be non-negative, got {self.calibration_order}"
-            )
-
-        self._validate_calibration_options(w)
+        self._validate_calibration(w)
 
         _valid_resample = ("point", "conserving", "auto")
         if self.resample not in _valid_resample:
@@ -356,25 +323,22 @@ class Spectroscopy:
                 "resolution)."
             )
 
-    def _validate_calibration_options(self, w: np.ndarray) -> None:
-        """Validate the segment layout, prior kind, fiber-fraction prior and window."""
-        if self.cal_prior not in CAL_PRIORS:
-            raise ValueError(f"cal_prior must be one of {CAL_PRIORS}, got {self.cal_prior!r}")
-        prior = check_cal_scale_prior(self.cal_scale_prior)
-        object.__setattr__(self, "cal_scale_prior", prior)
-        ids = (
-            None
-            if self.calibration_segments is None
-            else segment_ids(self.calibration_segments, int(w.shape[0]))
-        )
-        if self.cal_scale_window is not None and prior is None:
-            raise ValueError("cal_scale_window needs cal_scale_prior")
-        if prior is not None:
-            window_mask(w, ids, self.cal_scale_window)
+    def _validate_calibration(self, w: np.ndarray) -> None:
+        """Check the calibration's segments and window against the wavelength grid."""
+        cal = self.calibration
+        if cal is None:
+            return
+        if not isinstance(cal, PolynomialCalibration):
+            raise ValueError(
+                f"calibration must be a PolynomialCalibration or None, got {type(cal).__name__}"
+            )
+        ids = self.segment_ids
+        if cal.scale_prior is not None:
+            window_mask(w, ids, cal.scale_window)
 
     @property
     def segment_ids(self) -> np.ndarray | None:
-        """Per-pixel calibration segment id, or None without ``calibration_segments``.
+        """Per-pixel calibration segment id, or None without ``calibration.segments``.
 
         Returns
         -------
@@ -383,17 +347,17 @@ class Spectroscopy:
 
         Notes
         -----
-        ``calibration_segments`` takes the per-segment pixel counts (for example
+        ``PolynomialCalibration.segments`` takes the per-segment pixel counts (for example
         ``wave_obs_segment_sizes``) or one integer id per pixel. Build-time NumPy
         property, not JIT-compatible.
         """
-        if self.calibration_segments is None:
+        if self.calibration is None or self.calibration.segments is None:
             return None
-        return segment_ids(self.calibration_segments, int(self.wave_obs.shape[0]))
+        return segment_ids(self.calibration.segments, int(self.wave_obs.shape[0]))
 
     @property
     def n_cal_segments(self) -> int:
-        """Number of calibration segments; 0 without ``calibration_segments``."""
+        """Number of calibration segments; 0 without ``calibration.segments``."""
         ids = self.segment_ids
         return 0 if ids is None else int(ids.max()) + 1
 
@@ -691,12 +655,13 @@ class Spectroscopy:
 
     @property
     def has_calibration(self) -> bool:
-        """Whether a calibration polynomial is configured.
+        """Whether the calibration coefficients are free parameters.
 
         Returns
         -------
         bool
-            True if calibration order is > 0.
+            True for a calibration with ``marginalize=False``. A marginalized one acts in
+            the likelihood only and leaves the predicted spectrum uncalibrated.
 
         Notes
         -----
@@ -704,7 +669,13 @@ class Spectroscopy:
         are registered as free parameters.
 
         """
-        return self.calibration_order > 0
+        return self.calibration is not None and not self.calibration.marginalize
+
+    @property
+    def marginal_calibration(self) -> PolynomialCalibration | None:
+        """The calibration when its coefficients are integrated out, else None."""
+        cal = self.calibration
+        return cal if cal is not None and cal.marginalize else None
 
     # ── Parameter helpers ─────────────────────────────────────────
 
@@ -714,21 +685,25 @@ class Spectroscopy:
         Returns
         -------
         dict[str, Distribution]
-            Mapping of calibration coefficient names (``cal_c1``, ..., ``cal_cN``)
-            to ``Gaussian(0, 0.1)`` priors, plus ``cal_log_q`` (the log of the mean
-            multiplier, a Gaussian from ``cal_scale_prior``) when that is set. Empty
-            dict if ``calibration_order == 0`` and ``cal_scale_prior`` is None.
+            ``cal_c1`` ... ``cal_cN`` with ``Gaussian(0, prior_sigma)`` priors when the
+            coefficients are sampled, and ``cal_log_q`` (the log of the mean
+            multiplier) when the calibration has a ``scale_prior``. Empty without a
+            calibration.
 
         Notes
         -----
         Called by ``Observation.get_all_params()`` to register observation-level
-        parameters with the inference engine. Each coefficient has a weak
-        Gaussian prior centered at 0 in log space (unity in linear space).
+        parameters with the inference engine.
 
         """
-        params = {f"cal_c{i + 1}": Gaussian(0.0, 0.1) for i in range(self.calibration_order)}
-        if self.cal_scale_prior is not None:
-            center, sigma_dex = self.cal_scale_prior
+        cal = self.calibration
+        if cal is None:
+            return {}
+        params = {}
+        if not cal.marginalize:
+            params = {f"cal_c{i + 1}": Gaussian(0.0, cal.prior_sigma) for i in range(cal.order)}
+        if cal.scale_prior is not None:
+            center, sigma_dex = cal.scale_prior
             params["cal_log_q"] = Gaussian(math.log(10.0) * center, math.log(10.0) * sigma_dex)
         return params
 
@@ -737,15 +712,15 @@ class Spectroscopy:
 
         Returns
         -------
-        ndarray, shape (calibration_order,), or None
+        ndarray, shape (calibration.order,), or None
             Chebyshev polynomial coefficients ``[c_1, c_2, ..., c_N]``,
             extracted from ``params["cal_c1"]``, ..., ``params["cal_cN"]``.
-            Returns ``None`` when ``calibration_order == 0``.
+            Returns ``None`` unless the coefficients are sampled.
 
         """
-        if self.calibration_order == 0:
+        if not self.has_calibration:
             return None
-        return jnp.asarray([params[f"cal_c{i + 1}"] for i in range(self.calibration_order)])
+        return jnp.asarray([params[f"cal_c{i + 1}"] for i in range(self.calibration.order)])
 
     @property
     def calibration_wave_range(self):
@@ -805,7 +780,9 @@ class Spectroscopy:
                 r_arr = jnp.asarray(self.resolution)
                 parts.append(f"R={float(r_arr.min()):.0f}-{float(r_arr.max()):.0f}")
         if self.has_calibration:
-            parts.append(f"cal order={self.calibration_order}")
+            parts.append(f"cal order={self.calibration.order}")
+        elif self.calibration is not None:
+            parts.append(f"cal order={self.calibration.order} (marginalized)")
         if self.has_covariance:
             parts.append("cov_matrix")
         return ", ".join(parts)
@@ -949,7 +926,7 @@ _SPECTROSCOPY_CACHE_KEY_POLICY: KeyPolicy = {
     "resolution": content("spectral resolution affects LSF convolution"),
     "sigma_lib_kms": content("SSP library dispersion affects LSF deconvolution"),
     "lsf_n_bins": content("number of bins in LSF approximation affects accuracy"),
-    "calibration_order": content("calibration polynomial order adds free parameters"),
+    "calibration": content("sampled coefficients are parameters; the rest shapes the marginal"),
     "resample": content("resample mode (point vs conserving) changes the integral"),
     "nebular_lines": content("dropping the nebular lines changes the predicted spectrum"),
     "covariance": exclude(
@@ -959,10 +936,6 @@ _SPECTROSCOPY_CACHE_KEY_POLICY: KeyPolicy = {
     "_chol": exclude("banded Cholesky factor, derived in __post_init__"),
     "resolution_matrix": exclude("keyed through the tail with full data content"),
     "_cov_inv": exclude("precomputed inverse of covariance, derived in __post_init__"),
-    "calibration_segments": content("segment scales add calibration columns to the marginal"),
-    "cal_prior": content("scale-free vs Gaussian coefficient prior changes the likelihood"),
-    "cal_scale_prior": content("the fiber-fraction prior adds a latent and conditions the block"),
-    "cal_scale_window": content("the window sets which pixels define the mean multiplier"),
     "wave_obs_segment_sizes": exclude(
         "per-camera segment validation; does not change predictions"
     ),

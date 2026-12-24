@@ -17,6 +17,7 @@ from tengri.observation.noise_model import NoiseModel
 from tengri.observation.observation import Observation
 from tengri.observation.photometry import FilterCurve
 from tengri.observation.photometry_config import Photometry
+from tengri.observation.polynomial_calibration import PolynomialCalibration
 from tengri.observation.spectroscopy import Spectroscopy
 from tengri.parameters.priors import Fixed, Gaussian, Uniform
 
@@ -30,6 +31,11 @@ def _make_filter(name="test_r", center=6200.0, width=500.0, n=50):
     wave = jnp.linspace(center - 2 * width, center + 2 * width, n)
     trans = jnp.exp(-0.5 * ((wave - center) / width) ** 2)
     return FilterCurve(wave=wave, trans=trans, name=name)
+
+
+def _sampled(order: int) -> PolynomialCalibration:
+    """A sampled calibration polynomial of ``order``."""
+    return PolynomialCalibration(order=order, prior_sigma=0.1)
 
 
 def _make_wave_obs(n=100, lo=10000.0, hi=50000.0):
@@ -190,14 +196,14 @@ class TestSpectroscopy:
         assert sc.has_lsf
         chex.assert_shape(sc.resolution, (50,))
 
-    def test_calibration_params_order_0(self):
-        """calibration_order=0 → no params."""
-        sc = Spectroscopy(wave_obs=_make_wave_obs(), calibration_order=0)
+    def test_calibration_params_without_calibration(self):
+        """No calibration → no params."""
+        sc = Spectroscopy(wave_obs=_make_wave_obs())
         assert sc.get_calibration_params() == {}
 
     def test_calibration_params_order_3(self):
-        """calibration_order=3 → {cal_c1, cal_c2, cal_c3} Gaussian priors."""
-        sc = Spectroscopy(wave_obs=_make_wave_obs(), calibration_order=3)
+        """Sampled order 3 → {cal_c1, cal_c2, cal_c3} Gaussian priors."""
+        sc = Spectroscopy(wave_obs=_make_wave_obs(), calibration=_sampled(3))
         params = sc.get_calibration_params()
         assert len(params) == 3
         assert "cal_c1" in params
@@ -230,22 +236,22 @@ class TestSpectroscopy:
         assert sc.resolution == 5000.0
 
     def test_instrument_with_calibration(self):
-        """An instrument passes through calibration_order."""
+        """An instrument passes through the calibration."""
         wave = _make_wave_obs()
-        sc = Spectroscopy(wave_obs=wave, instrument="jwst_nirspec_prism", calibration_order=2)
-        assert sc.calibration_order == 2
+        sc = Spectroscopy(wave_obs=wave, instrument="jwst_nirspec_prism", calibration=_sampled(2))
+        assert sc.calibration == _sampled(2)
         assert len(sc.get_calibration_params()) == 2
 
     def test_frozen_immutable(self):
         """Cannot mutate fields after creation."""
         sc = Spectroscopy(wave_obs=_make_wave_obs())
         with pytest.raises(dataclasses.FrozenInstanceError):
-            sc.calibration_order = 5
+            sc.calibration = _sampled(5)
 
     def test_summary(self):
         """summary() returns useful info."""
         wave = _make_wave_obs(200)
-        sc = Spectroscopy(wave_obs=wave, resolution=1000.0, calibration_order=2)
+        sc = Spectroscopy(wave_obs=wave, resolution=1000.0, calibration=_sampled(2))
         s = sc.summary()
         assert "200 pixels" in s
         assert "R=1000" in s
@@ -421,7 +427,7 @@ class TestObservation:
 
     def test_get_all_params_merges(self, phot):
         """Collects from spectroscopy + noise configs."""
-        sc = Spectroscopy(wave_obs=_make_wave_obs(), calibration_order=2)
+        sc = Spectroscopy(wave_obs=_make_wave_obs(), calibration=_sampled(2))
         nc = NoiseModel(calibration_floor=Uniform(0.01, 0.1))
         obs = Observation(photometry=phot, spectroscopy=sc, noise=nc)
         params = obs.get_all_params()

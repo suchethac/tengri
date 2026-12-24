@@ -17,7 +17,7 @@ Fix: validate ``wave_obs`` in ``Spectroscopy.__post_init__``:
 - all finite (no NaN/inf);
 - all strictly positive;
 - strictly increasing (descending grids are REFUSED with a "reverse it" hint);
-- ``calibration_order`` ≥ 0.
+- the calibration order is ≥ 1.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from __future__ import annotations
 import jax.numpy as jnp
 import pytest
 
+from tengri.observation.polynomial_calibration import PolynomialCalibration
 from tengri.observation.spectroscopy import Spectroscopy
 from tengri.observation.spectrum import _is_log_uniform, _require_log_uniform_grid
 
@@ -76,11 +77,9 @@ def test_wave_obs_descending():
 
 
 def test_calibration_order_negative():
-    """calibration_order < 0 raises ValueError."""
-    wave_obs = jnp.linspace(4000.0, 7000.0, 50)
-
-    with pytest.raises(ValueError, match=r"(calibration_order|non-negative)"):
-        Spectroscopy(wave_obs=wave_obs, calibration_order=-1)
+    """A negative calibration order raises ValueError."""
+    with pytest.raises(ValueError, match="order must be at least 1"):
+        PolynomialCalibration(order=-1, prior_sigma=0.1)
 
 
 def test_clean_wave_obs():

@@ -42,14 +42,14 @@ A banded pixel covariance is covered through
 the residual by the galaxy's banded Cholesky factor (``SpectroBatch.chol_data``) in
 place of ``sigma``, in the Gaussian term and in the marginals alike.
 
-Calibration marginalization is covered: with ``calibration_marginalize=True``
+Calibration marginalization is covered: with ``PolynomialCalibration(marginalize=True)``
 the spectral term is the closed-form marginal over a Chebyshev calibration
 polynomial, the same :func:`~tengri.observation.linear_marginal.marginalize_linear_nuisance`
 primitive that the per-galaxy calibration-marginalized likelihood evaluates.
 
 Emission lines marginalized analytically (``mode="marginalized"`` with a flat
 prior, or with the model-centered prior ``prior_type="model"``) are covered,
-jointly with the calibration polynomial when ``calibration_marginalize=True``. Emission
+jointly with a marginalized calibration polynomial. Emission
 lines fitted as free amplitudes (``mode="fitted"``) are covered too. Not covered:
 Cloudy-prior line marginalization (``prior_type="cloudy"``), Student-t and
 calibration-floor noise, spectral indices, and stochastic (GP-field) SFH. A
@@ -82,7 +82,6 @@ from jax.flatten_util import ravel_pytree
 
 from tengri.analysis.diagnostics.autocorrelation import nested_rhat
 from tengri.components.stellar.sfh.young_fraction import young_fraction_prior_for_spec
-from tengri.config.exceptions import ConfigError
 from tengri.cosmology import luminosity_distance
 from tengri.forward.batched_spectrum import (
     batched_eline_design,
@@ -103,7 +102,11 @@ from tengri.inference.backends.mcmc.catalog import (
     ghmc_default_chains,
     map_with_shared,
 )
-from tengri.inference.data_term import DataTermOptions, resolve_data_term_options
+from tengri.inference.data_term import (
+    DataTermOptions,
+    marginal_calibration_options,
+    resolve_data_term_options,
+)
 from tengri.inference.lbfgs_driver import lbfgs_to_gtol
 from tengri.inference.likelihoods.gaussian import (
     diag_gaussian_log_prob,
@@ -152,12 +155,8 @@ _LN10 = math.log(10.0)
 
 def _segment_route(model, spec: SpectroBatchSpec) -> bool:
     """Whether the calibration marginal needs the segment/scale-free/fiber-fraction form."""
-    spectroscopy = model.observation.spectroscopy
-    return (
-        spec.n_segments > 0
-        or spectroscopy.cal_prior != "gaussian"
-        or spectroscopy.cal_scale_prior is not None
-    )
+    cal = model.observation.spectroscopy.marginal_calibration
+    return spec.n_segments > 0 or cal.prior != "gaussian" or cal.scale_prior is not None
 
 
 def _q_window(obs: SpectroBatch, window, dtype) -> jax.Array:
@@ -182,10 +181,10 @@ def _segment_marginal(
     chol=None,
 ):
     """Marginal over segment scales, tilt and (when given) lines: one function, both paths."""
-    spectroscopy = model.observation.spectroscopy
+    cal = model.observation.spectroscopy.marginal_calibration
     window = None
     if log_q is not None:
-        window = _q_window(obs, spectroscopy.cal_scale_window, obs.flux.dtype)
+        window = _q_window(obs, cal.scale_window, obs.flux.dtype)
     return marginalize_calibration_segments(
         model_flux,
         obs.flux,
@@ -195,7 +194,7 @@ def _segment_marginal(
         n_segments=spec.n_segments,
         n_poly=n_poly,
         prior_sigma=prior_sigma,
-        cal_prior=spectroscopy.cal_prior,
+        cal_prior=cal.prior,
         pix_mask=obs.pix_mask,
         wave_range=(obs.cal_lo, obs.cal_hi),
         lines=lines,
@@ -214,24 +213,6 @@ def _refuse_stochastic(model) -> None:
         raise NotImplementedError(
             "batched spectroscopic fitting does not support stochastic (GP-field) SFH yet; "
             "use a parametric SFH"
-        )
-
-
-def _refuse_calibration_order(model) -> None:
-    """Raise :class:`ConfigError` if the template also fits an explicit calibration polynomial."""
-    spectroscopy = getattr(model.observation, "spectroscopy", None)
-    if spectroscopy is not None and spectroscopy.calibration_order > 0:
-        raise ConfigError(
-            "Cannot enable both explicit calibration fitting (calibration_order > 0) "
-            "and analytic calibration marginalization (calibration_marginalize=True). "
-            "This would double-count the calibration polynomial degrees of freedom.\n\n"
-            "Choose one:\n"
-            "  • To fit calibration coefficients as free parameters:\n"
-            "    Set calibration_marginalize=False (default) and keep "
-            "calibration_order > 0.\n"
-            "  • To marginalize calibration analytically:\n"
-            "    Set calibration_order=0 on your spectroscopy and "
-            "enable calibration_marginalize=True."
         )
 
 
@@ -297,9 +278,10 @@ def _latent_spec(model):
     ``b = 10 * eline_prior_sigma``, the same prior as ``Fitter._init_eline_arrays``.
     """
     spectroscopy = model.observation.spectroscopy
+    cal = spectroscopy.calibration
     line_treatment = model.observation.line_treatment
     extra = {}
-    if spectroscopy.cal_scale_prior is not None:
+    if cal is not None and cal.scale_prior is not None:
         extra[CAL_LOG_Q] = Gaussian(0.0, 1.0)
     if line_treatment.mode not in ("off", "marginalized"):
         names = eline_amplitude_names(line_treatment.effective_catalog)
@@ -449,9 +431,6 @@ def batched_log_likelihood(
     model,
     spec: SpectroBatchSpec,
     *,
-    calibration_marginalize: bool = False,
-    cal_n_poly: int = 3,
-    cal_prior_sigma: float = 1.0,
     threaded: tuple | None = None,
 ) -> Callable[..., jax.Array]:
     """Return the one-galaxy Gaussian log-likelihood as a pure JAX function.
@@ -464,16 +443,6 @@ def batched_log_likelihood(
     spec : SpectroBatchSpec
         Static bucket key of the batch the function will receive. Its
         ``conserving`` flag selects the pixel integral.
-    calibration_marginalize : bool, optional
-        Replace the spectral Gaussian term by the marginal over a Chebyshev
-        calibration polynomial of order ``cal_n_poly``, integrated out under a
-        Gaussian prior. The template must carry ``calibration_order=0``. Default False.
-    cal_n_poly : int, optional
-        Number of calibration coefficients, T_1 through T_``cal_n_poly``. Used only
-        with ``calibration_marginalize``. Default 3.
-    cal_prior_sigma : float, optional
-        Standard deviation of the Gaussian prior on each calibration coefficient.
-        Used only with ``calibration_marginalize``. Default 1.0.
     threaded : tuple, optional
         The template tables ``(ssp_data, template_data, ztable_data)`` from
         :meth:`~tengri.forward.sed_model.SEDModel.threaded_template_inputs`. None
@@ -497,9 +466,6 @@ def batched_log_likelihood(
     ValueError
         If the template fails :func:`check_template_model`, or ``spec`` is not a
         :class:`SpectroBatchSpec`.
-    ConfigError
-        If ``calibration_marginalize`` is set and the template's
-        ``calibration_order`` is above zero (the calibration would be counted twice).
 
     Notes
     -----
@@ -508,22 +474,22 @@ def batched_log_likelihood(
     exactly zero to the value and to every gradient. The template's component
     chain is built here, outside the trace.
 
-    With ``calibration_marginalize=False`` the spectral term drops the normalization
+    Without a marginalized calibration the spectral term drops the normalization
     constant :math:`-\\tfrac12 N \\ln 2\\pi - \\sum_i \\ln\\sigma_i` over the real pixels,
     as :func:`~tengri.inference.likelihoods.gaussian.diag_gaussian_log_prob` does. With
-    ``calibration_marginalize=True`` the spectral term is a marginal likelihood and
+    one the spectral term is a marginal likelihood and
     keeps that constant, as the per-galaxy ``CalibrationMarginalizedLikelihood`` does,
-    so the two settings differ by that constant and by nothing else. The photometric
+    so the two differ by that constant. The photometric
     term is unchanged in both. The photometry is projected through the template's
     ``WavePrecomp`` LUT when it has one (see :mod:`tengri.forward.batched_spectrum`). With
     ``mode="marginalized"`` the spectral term is
-    the marginal over the line amplitudes, and over the calibration polynomial too when
-    ``calibration_marginalize=True``, with the normalization constant dropped.
+    the marginal over the line amplitudes, and over a marginalized calibration
+    polynomial too, with the normalization constant dropped.
     """
     model = batched_template(model, spec)
     threaded_default = _prepare_template(model) if threaded is None else threaded
     require_model_spec(model, spec)
-    spectroscopy = model.observation.spectroscopy
+    calibration_marginalize, cal_n_poly, cal_prior_sigma = marginal_calibration_options(model)
     resolved = resolve_data_term_options(
         model,
         DataTermOptions(
@@ -547,27 +513,20 @@ def batched_log_likelihood(
             "photometric block scores the model's own lines; the Fitter gives the bands the "
             "same amplitudes, so the two likelihoods differ for this galaxy",
         )
-    if calibration_marginalize:
-        _refuse_calibration_order(model)
-        if resolved.eline_fitted:
-            raise NotImplementedError(
-                "Combined calibration marginalization + fitted (non-marginalized) "
-                "emission-line amplitudes is not currently supported. Use "
-                "mode='marginalized' for the joint marginal, or disable "
-                "calibration_marginalize."
-            )
+    if calibration_marginalize and resolved.eline_fitted:
+        raise NotImplementedError(
+            "Combined calibration marginalization + fitted (non-marginalized) "
+            "emission-line amplitudes is not currently supported. Use "
+            "mode='marginalized' for the joint marginal, or "
+            "PolynomialCalibration(marginalize=False)."
+        )
     line_set = batched_line_set(model)
     match = (
         model_line_match(model, line_set.independent_wavelengths)
         if marginal_lines and resolved.options.eline_prior_type == "model"
         else None
     )
-    has_q = spectroscopy.cal_scale_prior is not None
-    if has_q and not calibration_marginalize:
-        raise ConfigError(
-            "cal_scale_prior needs calibration_marginalize=True: the fiber-fraction prior "
-            "conditions the analytic calibration marginal."
-        )
+    has_q = CAL_LOG_Q in model.observation.spectroscopy.get_calibration_params()
     segment_route = calibration_marginalize and _segment_route(model, spec)
 
     def loglik(params: dict, obs: SpectroBatch, tables: tuple = threaded_default) -> jax.Array:
@@ -629,9 +588,6 @@ def batched_neg_log_posterior(
     model,
     spec: SpectroBatchSpec,
     *,
-    calibration_marginalize: bool = False,
-    cal_n_poly: int = 3,
-    cal_prior_sigma: float = 1.0,
     threaded: tuple | None = None,
 ) -> Callable[..., jax.Array]:
     """Return the one-galaxy negative log-posterior in standardized space.
@@ -642,7 +598,7 @@ def batched_neg_log_posterior(
         Template model (see :func:`batched_log_likelihood`).
     spec : SpectroBatchSpec
         Static bucket key of the batch the function will receive.
-    calibration_marginalize, cal_n_poly, cal_prior_sigma, threaded
+    threaded
         Forwarded to :func:`batched_log_likelihood`.
 
     Returns
@@ -671,16 +627,13 @@ def batched_neg_log_posterior(
     loglik = batched_log_likelihood(
         model,
         spec,
-        calibration_marginalize=calibration_marginalize,
-        cal_n_poly=cal_n_poly,
-        cal_prior_sigma=cal_prior_sigma,
         threaded=threaded_default,
     )
     free_names = _free_latent_names(model)
     fixed_values = dict(model.spec.get_fixed_values())
     young_fraction = young_fraction_prior_for_spec(model.spec)
     latent_spec = _latent_spec(model)
-    has_q = model.observation.spectroscopy.cal_scale_prior is not None
+    has_q = CAL_LOG_Q in model.observation.spectroscopy.get_calibration_params()
 
     def nlp(
         params_unbounded: dict, obs: SpectroBatch, tables: tuple = threaded_default
@@ -854,9 +807,6 @@ def _chunk_runner(model_ref, spec, options: dict):
             nlp = batched_neg_log_posterior(
                 model,
                 spec,
-                calibration_marginalize=options["calibration_marginalize"],
-                cal_n_poly=options["cal_n_poly"],
-                cal_prior_sigma=options["cal_prior_sigma"],
                 threaded=tables,
             )
         return _run_chunk(
@@ -881,9 +831,6 @@ def _chunk_program(model, spec, options: dict):
     """
     key = (
         spec,
-        options["calibration_marginalize"],
-        options["cal_n_poly"],
-        options["cal_prior_sigma"],
         options["optimizer"],
         options["n_steps"],
         options["learning_rate"],
@@ -906,9 +853,6 @@ def _fit_bucket(
     learning_rate,
     key,
     chunk_size,
-    calibration_marginalize=False,
-    cal_n_poly=3,
-    cal_prior_sigma=1.0,
     optimizer="lbfgs",
     gtol=1e-5,
     threaded,
@@ -923,9 +867,6 @@ def _fit_bucket(
     arguments.
     """
     options = {
-        "calibration_marginalize": calibration_marginalize,
-        "cal_n_poly": cal_n_poly,
-        "cal_prior_sigma": cal_prior_sigma,
         "optimizer": optimizer,
         "n_steps": n_steps,
         "learning_rate": learning_rate,
@@ -955,9 +896,6 @@ def fit_spectra_map_vmap(
     learning_rate: float = 0.05,
     seed: int = 0,
     chunk_size: int | None = GALAXY_CHUNK_SIZE,
-    calibration_marginalize: bool = False,
-    cal_n_poly: int = 3,
-    cal_prior_sigma: float = 1.0,
     optimizer: str = "lbfgs",
     gtol: float = 1e-5,
 ) -> dict[str, Any]:
@@ -983,13 +921,6 @@ def fit_spectra_map_vmap(
         scales with the chunk: each galaxy holds one ``(n_age, n_wave)`` per-age
         cube, about ``n_age * n_wave * 8`` bytes. ``None`` maps the whole bucket at
         once. The result does not depend on this value beyond round-off.
-    calibration_marginalize : bool, optional
-        Marginalize a Chebyshev calibration polynomial out of the spectral term, as
-        :func:`batched_log_likelihood` does. Default False.
-    cal_n_poly : int, optional
-        Calibration coefficients when ``calibration_marginalize``. Default 3.
-    cal_prior_sigma : float, optional
-        Prior standard deviation of each calibration coefficient. Default 1.0.
     optimizer : {"lbfgs", "adam"}, optional
         ``"lbfgs"`` (default) runs ``optax.lbfgs`` with a zoom line search on each
         galaxy until its gradient infinity-norm, in standardized space, is below
@@ -1020,9 +951,6 @@ def fit_spectra_map_vmap(
     ValueError
         If the template fails :func:`check_template_model`, ``batches`` is empty,
         or ``chunk_size`` is not a positive integer.
-    ConfigError
-        If ``calibration_marginalize`` is set and the template's
-        ``calibration_order`` is above zero.
 
     Notes
     -----
@@ -1035,8 +963,6 @@ def fit_spectra_map_vmap(
     """
     model = batched_template_for_batches(model, batches)
     threaded = _prepare_template(model)
-    if calibration_marginalize:
-        _refuse_calibration_order(model)
     if not batches:
         raise ValueError("batches is empty; build it with build_spectro_batches")
     if chunk_size is not None and (not isinstance(chunk_size, int) or chunk_size < 1):
@@ -1056,9 +982,6 @@ def fit_spectra_map_vmap(
             learning_rate=learning_rate,
             key=key,
             chunk_size=chunk_size,
-            calibration_marginalize=calibration_marginalize,
-            cal_n_poly=cal_n_poly,
-            cal_prior_sigma=cal_prior_sigma,
             optimizer=optimizer,
             gtol=gtol,
             threaded=threaded,
@@ -1089,9 +1012,6 @@ def _bucket_catalog_inputs(
     spec,
     batch,
     *,
-    calibration_marginalize=False,
-    cal_n_poly=3,
-    cal_prior_sigma=1.0,
     threaded=None,
 ):
     """Flat log-density and per-galaxy substitution for one bucket's catalog sampler.
@@ -1131,9 +1051,6 @@ def _bucket_catalog_inputs(
     nlp = batched_neg_log_posterior(
         model,
         spec,
-        calibration_marginalize=calibration_marginalize,
-        cal_n_poly=cal_n_poly,
-        cal_prior_sigma=cal_prior_sigma,
         threaded=tables,
     )
     init_one = {n: v[0] for n, v in init_unbounded_batch(model, 1, jax.random.PRNGKey(0)).items()}
@@ -1227,7 +1144,7 @@ _CATALOG_MODEL: dict = {"model": None}
 
 
 def _catalog_one_galaxy(
-    model, spec, flat, substitute, *, calibration, sampler, n_warmup, n_burnin, n_samples, options
+    model, spec, flat, substitute, *, sampler, n_warmup, n_burnin, n_samples, options
 ):
     """Return one bucket's per-galaxy sampler, built once per (spec, options) (#3252).
 
@@ -1258,7 +1175,7 @@ def _catalog_one_galaxy(
         _CATALOG_PROGRAMS.clear()
         _CATALOG_MODEL["model"] = model
     run_key = (sampler, n_warmup, n_burnin, n_samples, tuple(sorted(options.items())))
-    key = (spec, calibration, run_key)
+    key = (spec, run_key)
     try:
         hash(key)
     except TypeError:
@@ -1280,9 +1197,6 @@ def fit_spectra_catalog_mcmc(
     init: str = "map",
     map_steps: int = 200,
     batch_size: int | str | None = AUTO,
-    calibration_marginalize: bool = False,
-    cal_n_poly: int = 3,
-    cal_prior_sigma: float = 1.0,
     **engine_kwargs,
 ) -> dict[str, Any]:
     """Sample every galaxy's spectrum posterior with the catalog MCMC engine.
@@ -1332,14 +1246,6 @@ def fit_spectra_catalog_mcmc(
         tree and costs memory. On a GPU a large value is what buys parallel
         throughput. The draws do not depend on this value, up to floating-point
         reduction order.
-    calibration_marginalize : bool, optional
-        Marginalize a Chebyshev calibration polynomial out of the spectral term, as
-        :func:`batched_log_likelihood` does. Also applies to the MAP warm start.
-        Default False.
-    cal_n_poly : int, optional
-        Calibration coefficients when ``calibration_marginalize``. Default 3.
-    cal_prior_sigma : float, optional
-        Prior standard deviation of each calibration coefficient. Default 1.0.
     **engine_kwargs
         Further keyword arguments of ``build_catalog_mcmc_engine``, such as
         ``target_accept_rate`` or ``use_dense``. With ``sampler="ghmc"`` the defaults are
@@ -1400,9 +1306,6 @@ def fit_spectra_catalog_mcmc(
             batches,
             n_steps=map_steps,
             seed=seed,
-            calibration_marginalize=calibration_marginalize,
-            cal_n_poly=cal_n_poly,
-            cal_prior_sigma=cal_prior_sigma,
         )["params"]
 
     options = dict(engine_kwargs)
@@ -1417,9 +1320,6 @@ def fit_spectra_catalog_mcmc(
             model,
             spec,
             batch,
-            calibration_marginalize=calibration_marginalize,
-            cal_n_poly=cal_n_poly,
-            cal_prior_sigma=cal_prior_sigma,
             threaded=threaded,
         )
         unravel_fn = flat[1]
@@ -1445,7 +1345,6 @@ def fit_spectra_catalog_mcmc(
             spec,
             flat,
             substitute,
-            calibration=(calibration_marginalize, cal_n_poly, cal_prior_sigma),
             sampler=sampler,
             n_warmup=n_warmup,
             n_burnin=n_burnin,

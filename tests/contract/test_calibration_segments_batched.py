@@ -32,6 +32,7 @@ from tengri.inference.likelihoods.marginalized import (
 )
 from tengri.observation.batched import GalaxySpectrum, build_spectro_batches
 from tengri.observation.calibration import calibration_basis, marginalize_calibration_segments
+from tengri.observation.polynomial_calibration import PolynomialCalibration
 from tests.contract.test_batched_banded_covariance import _band_covariance, _to_banded
 from tests.contract.test_batched_cal_marginal import (
     _F32_TRUE_MASS,
@@ -61,9 +62,14 @@ def template(synthetic_ssp):
     spectroscopy = Spectroscopy(
         wave_obs=jnp.asarray(wave),
         resample="conserving",
-        calibration_segments=(135, 165),
-        cal_scale_prior=(0.0, 0.3),
-        cal_scale_window=_WINDOW,
+        calibration=PolynomialCalibration(
+            order=2,
+            prior_sigma=1.0,
+            marginalize=True,
+            segments=(135, 165),
+            scale_prior=(0.0, 0.3),
+            scale_window=_WINDOW,
+        ),
         **_banded(wave),
     )
     return SEDModel.build(
@@ -108,7 +114,7 @@ def _per_galaxy_log_prob(g, ids, log_q, mass):
 
 
 def _loglik(template, spec):
-    return batched_log_likelihood(template, spec, calibration_marginalize=True, cal_n_poly=2)
+    return batched_log_likelihood(template, spec)
 
 
 def test_batched_equals_per_galaxy_with_different_layouts_and_prior_centers(template, mock):
@@ -131,11 +137,7 @@ def test_batched_equals_per_galaxy_with_different_layouts_and_prior_centers(temp
 
 def test_one_compile_per_spec_and_per_galaxy_prior_enters_the_posterior(template, mock):
     [(spec, batch, _)] = build_spectro_batches(_records(mock), quantum=420, model=template)
-    nlp = jax.jit(
-        jax.vmap(
-            batched_neg_log_posterior(template, spec, calibration_marginalize=True, cal_n_poly=2)
-        )
-    )
+    nlp = jax.jit(jax.vmap(batched_neg_log_posterior(template, spec)))
     latent = _latent_spec(template)
     q_dist, mass_dist = latent.get_distribution(CAL_LOG_Q), latent.get_distribution(_MASS)
 
@@ -195,8 +197,6 @@ def test_per_galaxy_fitter_declares_log_q_and_scores_the_same_marginal(template,
         data=jnp.asarray(g["flux"]),
         noise=jnp.asarray(g["sigma"]),
         data_type="spectroscopy",
-        calibration_marginalize=True,
-        cal_n_poly=2,
     )
     context = InferenceContext.from_target(fitter)
     assert CAL_LOG_Q in context.free_names
@@ -229,18 +229,28 @@ _J_LOG_Q = (0.05, -0.1)
 _J_LINES = ("Hbeta", "Halpha")
 
 
+def _joint_calibration(cal_prior, center=0.0):
+    """Order-2 marginalized calibration with two segments and a fiber-fraction prior."""
+    cut = int(_J_CUTS[0] * _J_WAVE.size)
+    return PolynomialCalibration(
+        order=2,
+        prior_sigma=1.0 if cal_prior == "gaussian" else None,
+        marginalize=True,
+        prior=cal_prior,
+        segments=(cut, _J_WAVE.size - cut),
+        scale_prior=(center, _J_SIGMA_DEX),
+        scale_window=_J_WINDOW,
+    )
+
+
 def _joint_template(ssp, cal_prior):
     from tengri.observation.line_list import LineList
 
-    n = _J_WAVE.size
     spectroscopy = Spectroscopy(
         wave_obs=jnp.asarray(_J_WAVE),
         resolution=_J_R,
         resample="conserving",
-        calibration_segments=(int(_J_CUTS[0] * n), n - int(_J_CUTS[0] * n)),
-        cal_prior=cal_prior,
-        cal_scale_prior=(0.0, _J_SIGMA_DEX),
-        cal_scale_window=_J_WINDOW,
+        calibration=_joint_calibration(cal_prior),
     )
     model = SEDModel.build(
         ssp_data=ssp,
@@ -305,9 +315,7 @@ def test_batched_joint_with_segments_lines_and_log_q_equals_per_galaxy(synthetic
 
     masses = jnp.asarray([10.0, 10.1])
     log_q = jnp.asarray(_J_LOG_Q)
-    loglik = batched_log_likelihood(
-        model, spec, calibration_marginalize=True, cal_n_poly=2, cal_prior_sigma=1.0
-    )
+    loglik = batched_log_likelihood(model, spec)
     values = np.asarray(jax.vmap(loglik)({_MASS: masses, CAL_LOG_Q: log_q}, batch))
     window = ((_J_WINDOW[0] <= _J_WAVE) & (_J_WINDOW[1] >= _J_WAVE)).astype(float)
     for i, (z, cut) in enumerate(zip(_J_Z, cuts)):
@@ -334,8 +342,7 @@ def test_batched_joint_with_segments_lines_and_log_q_equals_per_galaxy(synthetic
 
         per_galaxy = Spectroscopy(
             wave_obs=jnp.asarray(_J_WAVE),
-            cal_scale_prior=(_J_CENTERS[i], _J_SIGMA_DEX),
-            cal_scale_window=_J_WINDOW,
+            calibration=_joint_calibration(cal_prior, _J_CENTERS[i]),
         ).get_calibration_params()[CAL_LOG_Q]
         np.testing.assert_allclose(
             float(_log_q_log_normal(batch.galaxy(i), log_q[i])),
@@ -350,16 +357,11 @@ _COV_SCALE = 0.1e-15
 
 
 def _plain_template(ssp, cal_prior):
-    n = _J_WAVE.size
-    cut = int(_J_CUTS[0] * n)
     spectroscopy = Spectroscopy(
         wave_obs=jnp.asarray(_J_WAVE),
         resample="conserving",
-        calibration_segments=(cut, n - cut),
+        calibration=_joint_calibration(cal_prior),
         **_banded(_J_WAVE),
-        cal_prior=cal_prior,
-        cal_scale_prior=(0.0, _J_SIGMA_DEX),
-        cal_scale_window=_J_WINDOW,
     )
     return SEDModel.build(
         ssp_data=ssp,
@@ -442,17 +444,13 @@ def test_banded_covariance_segments_batched_equals_per_galaxy(synthetic_ssp, cal
     masses = jnp.asarray([10.0, 10.1])
     log_q = jnp.asarray(_J_LOG_Q)
     params = {_MASS: masses, CAL_LOG_Q: log_q}
-    loglik = batched_log_likelihood(
-        model, spec, calibration_marginalize=True, cal_n_poly=2, cal_prior_sigma=1.0
-    )
+    loglik = batched_log_likelihood(model, spec)
     values = np.asarray(jax.vmap(loglik)(params, batch))
 
     # The factor changes the value: the same galaxies with diagonal noise differ.
     diagonal = [record._replace(covariance=None) for record in records]
     [(spec_d, batch_d, _)] = build_spectro_batches(diagonal, model=model)
-    diagonal_loglik = batched_log_likelihood(
-        model, spec_d, calibration_marginalize=True, cal_n_poly=2, cal_prior_sigma=1.0
-    )
+    diagonal_loglik = batched_log_likelihood(model, spec_d)
     diagonal_values = np.asarray(jax.vmap(diagonal_loglik)(params, batch_d))
     assert np.all(np.abs(values - diagonal_values) > 1e-3 * np.abs(diagonal_values))
 
@@ -516,9 +514,7 @@ def test_segments_with_banded_covariance_equal_dense_hand_computation():
 def _values_by_index(records, model, quantum, params):
     values = {}
     for spec, batch, index in build_spectro_batches(records, quantum=quantum, model=model):
-        loglik = batched_log_likelihood(
-            model, spec, calibration_marginalize=True, cal_n_poly=2, cal_prior_sigma=1.0
-        )
+        loglik = batched_log_likelihood(model, spec)
         sel = np.asarray(index)
         out = jax.vmap(loglik)(
             {_MASS: params[_MASS][sel], CAL_LOG_Q: params[CAL_LOG_Q][sel]}, batch

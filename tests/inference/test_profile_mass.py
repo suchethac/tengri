@@ -31,6 +31,7 @@ from tengri.inference.context import InferenceContext
 from tengri.inference.fitter import Fitter
 from tengri.inference.mass_profile import _log_mass_integral, _profile_stats
 from tengri.observation import Observation, Photometry
+from tengri.observation.polynomial_calibration import PolynomialCalibration
 
 pytestmark = pytest.mark.contract
 
@@ -102,9 +103,9 @@ def _minimal_model(ssp_data):
     return SEDModel.build(ssp_data=ssp_data, observation=obs, **recipes.mock_recovery_minimal())
 
 
-def _spectroscopy_model(ssp_data):
+def _spectroscopy_model(ssp_data, calibration=None):
     """``recipes.mock_recovery_minimal()`` over ``_SPEC_WAVE`` (spectroscopy only)."""
-    obs = Observation(spectroscopy=Spectroscopy(wave_obs=_SPEC_WAVE))
+    obs = Observation(spectroscopy=Spectroscopy(wave_obs=_SPEC_WAVE, calibration=calibration))
     return SEDModel.build(ssp_data=ssp_data, observation=obs, **recipes.mock_recovery_minimal())
 
 
@@ -271,21 +272,21 @@ class TestGuards:
         """Calibration marginalization is its own linear block, not this module's math.
 
         Spectroscopy is otherwise fair game for profiling (the guard relaxed in
-        this change) -- this pins that ``calibration_marginalize=True`` still
+        this change) -- this pins that a marginalized calibration still
         refuses it, on a spectroscopy fixture that would engage profiling
-        without that flag (see ``TestAutoDefault.test_auto_resolves_true_on_spectroscopy``).
+        without it (see ``TestAutoDefault.test_auto_resolves_true_on_spectroscopy``).
         """
-        model = _spectroscopy_model(ssp_data_fsps)
+        calibration = PolynomialCalibration(order=3, prior_sigma=1.0, marginalize=True)
+        model = _spectroscopy_model(ssp_data_fsps, calibration)
         forward = ForwardModel.build(sed=model)
         _, flux, noise = _spectroscopy_mock(model, seed=0)
 
-        with pytest.raises(ValueError, match="calibration_marginalize"):
+        with pytest.raises(ValueError, match="the spectrum calibration is marginalized"):
             Fitter(
                 forward,
                 data=flux,
                 noise=noise,
                 data_type="spectroscopy",
-                calibration_marginalize=True,
                 profile_mass=True,
             )
 
@@ -294,11 +295,10 @@ class TestGuards:
             data=flux,
             noise=noise,
             data_type="spectroscopy",
-            calibration_marginalize=True,
             profile_mass="auto",
         )
         assert fitter._profile_mass is False
-        assert "calibration_marginalize" in fitter._profile_mass_reason
+        assert "the spectrum calibration is marginalized" in fitter._profile_mass_reason
 
     def test_eline_channel_raises(self, ssp_data_fsps):
         """A marginalized emission-line channel refuses profiling (own likelihood plumbing).

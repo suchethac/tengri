@@ -31,6 +31,7 @@ from tengri.inference.fitter import Fitter
 from tengri.observation.banded import gaussian_resolution_bands
 from tengri.observation.batched import GalaxySpectrum, build_spectro_batches
 from tengri.observation.eline_marginalization import eline_amplitude_names
+from tests.contract._channel_fixtures import with_marginal_calibration
 from tests.contract.test_batched_elines import _R, _grid, _line_design, _template
 from tests.contract.test_batched_spectro_loglik import (
     _MASS,
@@ -257,8 +258,6 @@ def _batched_mass_draws(template, galaxies, n_draws: int) -> np.ndarray:
         n_samples=n_draws,
         init="map",
         map_steps=100,
-        calibration_marginalize=True,
-        cal_n_poly=2,
     )
     return np.asarray(result["draws"][_MASS])
 
@@ -269,14 +268,12 @@ def _per_galaxy_mass_draws(ssp, galaxy, n_draws: int) -> np.ndarray:
     from tengri.inference.fitter import Fitter
     from tests.contract.test_batched_eline_marginal import _marg_template
 
-    model = _marg_template(ssp, banded=True, fixed_z=galaxy.z)
+    model = with_marginal_calibration(_marg_template(ssp, banded=True, fixed_z=galaxy.z), 2)
     fitter = Fitter(
         model,
         data=galaxy.flux,
         noise=1.0 / np.sqrt(np.asarray(galaxy.ivar)),
         data_type="spectroscopy",
-        calibration_marginalize=True,
-        cal_n_poly=2,
         eline_marginalize=True,
         approx=None,
     )
@@ -303,7 +300,7 @@ def test_joint_marginal_batched_nuts_matches_per_galaxy_nuts(synthetic_ssp):
     from tests.contract.test_batched_eline_marginal import _marg_template
 
     n_draws = _JOINT_SLOW_DRAWS
-    template = _marg_template(synthetic_ssp, banded=True)
+    template = with_marginal_calibration(_marg_template(synthetic_ssp, banded=True), 2)
     galaxies = _joint_galaxies(template)
     batched = _batched_mass_draws(template, galaxies, n_draws)
     assert batched.shape == (len(galaxies), n_draws)

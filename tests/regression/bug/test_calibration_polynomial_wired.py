@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Regression: the Chebyshev flux calibration is applied, not merely registered.
 
-``Spectroscopy(calibration_order=N)`` registers ``cal_c1..cN`` as free parameters
+A sampled ``PolynomialCalibration`` of order N registers ``cal_c1..cN`` as free parameters
 (via ``Spectroscopy.get_calibration_params`` -> ``Observation.get_params``), but
 ``apply_calibration`` was called nowhere in the forward path. The coefficients
 multiplied nothing, so the spectroscopic likelihood was *exactly* flat in them:
@@ -34,6 +34,7 @@ import pytest
 
 import tengri
 from tengri import DEFAULT, Fixed, Observation, SEDModel, Spectroscopy
+from tengri.observation.polynomial_calibration import PolynomialCalibration
 
 pytestmark = pytest.mark.regression_bug
 
@@ -51,9 +52,12 @@ def ssp():
 
 
 def _model(ssp, calibration_order: int) -> SEDModel:
-    spectroscopy = Spectroscopy(
-        wave_obs=_WAVE_OBS, resolution=1000.0, calibration_order=calibration_order
+    calibration = (
+        PolynomialCalibration(order=calibration_order, prior_sigma=0.1)
+        if calibration_order
+        else None
     )
+    spectroscopy = Spectroscopy(wave_obs=_WAVE_OBS, resolution=1000.0, calibration=calibration)
     return SEDModel.build(
         ssp_data=ssp,
         observation=Observation(spectroscopy=spectroscopy),
@@ -108,7 +112,7 @@ def test_cal_c2_applies_the_second_order_chebyshev(ssp):
 
 
 def test_calibration_order_zero_is_bit_identical(ssp):
-    """A calibration_order=0 model is untouched by this change.
+    """A model without calibration is untouched by this change.
 
     ``cal_coeffs=None`` is a Python-level structural branch, so the uncalibrated
     forward model must be bit-for-bit what it was: rtol=0, not "close".

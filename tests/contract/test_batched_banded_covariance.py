@@ -23,7 +23,8 @@ from tengri.inference.likelihoods.marginalized import CalibrationMarginalizedLik
 from tengri.observation.banded import BandedMatrix, gaussian_resolution_bands
 from tengri.observation.batched import GalaxySpectrum, build_spectro_batches
 from tengri.observation.spectroscopy import Spectroscopy
-from tests.contract.test_batched_cal_marginal import _calibrated_template
+from tests.contract._channel_fixtures import with_marginal_calibration
+from tests.contract.test_batched_cal_marginal import _spectral_template
 from tests.contract.test_batched_spectrum_forward import (
     _N_DIAG,
     _R_BANDED,
@@ -113,9 +114,7 @@ def mock(synthetic_ssp):
 
 @pytest.fixture(scope="module")
 def template(synthetic_ssp, mock):
-    return _calibrated_template(
-        synthetic_ssp, mock[0]["wave"], _banded(mock[0]["wave"]), calibration_order=0
-    )
+    return _spectral_template(synthetic_ssp, mock[0]["wave"], _banded(mock[0]["wave"]))
 
 
 def _batched_values(template, mock, quantum, *, marginalize):
@@ -123,7 +122,9 @@ def _batched_values(template, mock, quantum, *, marginalize):
     for spec, batch, index in build_spectro_batches(
         [_record(g) for g in mock], quantum=quantum, model=template
     ):
-        loglik = batched_log_likelihood(template, spec, calibration_marginalize=marginalize)
+        loglik = batched_log_likelihood(
+            with_marginal_calibration(template) if marginalize else template, spec
+        )
         mass = jnp.asarray([mock[int(i)]["mass"] + 0.05 for i in index])
         for pos, v in zip(index, np.asarray(jax.vmap(loglik)({_MASS: mass}, batch))):
             values[int(pos)] = float(v)
@@ -236,11 +237,10 @@ def test_float32_value_and_gradient_are_finite_and_nonzero(synthetic_ssp_physica
     forward is in range at a realistic mass (#3149).
     """
     galaxies = _mock_catalog(synthetic_ssp_physical, masses=_F32_MASS)
-    template32 = _calibrated_template(
+    template32 = _spectral_template(
         synthetic_ssp_physical,
         galaxies[0]["wave"],
         _banded(galaxies[0]["wave"]),
-        calibration_order=0,
     )
     [(spec, batch, _)] = build_spectro_batches(
         [_record(g) for g in galaxies], quantum=420, model=template32
@@ -254,7 +254,9 @@ def test_float32_value_and_gradient_are_finite_and_nonzero(synthetic_ssp_physica
         )
         mass = jnp.asarray([m + 0.05 for m in _F32_MASS], dtype=jnp.float32)
         for marginalize in (False, True):
-            loglik = batched_log_likelihood(template32, spec, calibration_marginalize=marginalize)
+            loglik = batched_log_likelihood(
+                with_marginal_calibration(template32) if marginalize else template32, spec
+            )
             values, grads = jax.vmap(jax.value_and_grad(loglik))({_MASS: mass}, batch32)
             assert values.dtype == jnp.float32
             # grad-assert: finite-only — the value is a log-likelihood, not a gradient
@@ -297,7 +299,7 @@ def test_batched_line_marginals_equal_per_galaxy_classes_with_the_factor(
     spec, batch, _ = build_spectro_batches([galaxy], model=template)[0]
     params = {_MASS: 10.0}
     loglik = batched_log_likelihood(
-        template, spec, calibration_marginalize=calibrated, cal_n_poly=2, cal_prior_sigma=1.0
+        with_marginal_calibration(template, 2) if calibrated else template, spec
     )
     value = float(loglik(params, batch.galaxy(0)))
 

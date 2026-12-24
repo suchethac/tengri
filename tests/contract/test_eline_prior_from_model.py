@@ -18,6 +18,7 @@ from tengri.observation.eline_marginalization import (
 from tengri.observation.linear_marginal import marginalize_linear_nuisance
 from tengri.utils.cosmology import luminosity_distance
 from tests._line_columns import line_columns
+from tests.contract._channel_fixtures import with_marginal_calibration
 
 pytestmark = pytest.mark.contract
 
@@ -564,10 +565,8 @@ def _batched_vs_per_galaxy(template, joint, params_list):
 
     data = [_galaxy_data(template, z, p, seed=i) for i, (z, p) in enumerate(zip(_BZ, params_list))]
     spec, batch = _batch(template, data)
-    kwargs = (
-        {"calibration_marginalize": True, "cal_n_poly": 2, "cal_prior_sigma": 1.0} if joint else {}
-    )
-    loglik = jax.vmap(batched_log_likelihood(template, spec, **kwargs), in_axes=(0, 0))
+    fitted = with_marginal_calibration(template, 2) if joint else template
+    loglik = jax.vmap(batched_log_likelihood(fitted, spec), in_axes=(0, 0))
     stacked = {k: jnp.asarray([p[k] for p in params_list]) for k in params_list[0]}
     got = np.asarray(loglik(stacked, batch))
     build = _joint_class if joint else _lines_only_class
@@ -607,10 +606,8 @@ def _foreground_batched_vs_per_galaxy(ssp, joint, ebmvs):
     ]
     batch_template = _btemplate(ssp, foreground=_screen(0.0))
     spec, batch = _batch(batch_template, data, ebmvs=ebmvs)
-    kwargs = (
-        {"calibration_marginalize": True, "cal_n_poly": 2, "cal_prior_sigma": 1.0} if joint else {}
-    )
-    loglik = jax.vmap(batched_log_likelihood(batch_template, spec, **kwargs), in_axes=(0, 0))
+    fitted = with_marginal_calibration(batch_template, 2) if joint else batch_template
+    loglik = jax.vmap(batched_log_likelihood(fitted, spec), in_axes=(0, 0))
     stacked = {k: jnp.asarray([p[k] for p in _BPARAMS]) for k in _BPARAMS[0]}
     got = np.asarray(loglik(stacked, batch))
     build = _joint_class if joint else _lines_only_class

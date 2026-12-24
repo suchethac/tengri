@@ -344,9 +344,9 @@ def _fitted_line_sibling(fitter):
             "redrawn from their conditional posterior, which has no closed form under "
             "the model- or Cloudy-centered prior"
         )
-    if getattr(fitter, "_cal_marginalize", False) or getattr(spectroscopy, "calibration_order", 0):
+    if getattr(spectroscopy, "calibration", None) is not None:
         raise ValueError(
-            "pointwise log-likelihood does not support a marginalized calibration "
+            "pointwise log-likelihood does not support a calibration "
             "polynomial together with marginalized emission lines"
         )
     observation = dataclasses.replace(

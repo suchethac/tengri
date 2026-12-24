@@ -321,7 +321,7 @@ def measure_configuration(
                     guard_reason = "guard_8_emission_lines"
                 elif "line-ratio or spectral-index" in reason:
                     guard_reason = "guard_9_line_features"
-                elif "calibration_marginalize" in reason:
+                elif "calibration" in reason:
                     guard_reason = "guard_10_calib_marginalize"
                 elif "Student-t" in reason:
                     guard_reason = "guard_11_student_t"

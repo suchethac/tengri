@@ -2005,8 +2005,8 @@ print(f"L_sun: BEAGLE {beagle_driver.L_SUN_BEAGLE:.4e} erg/s, tengri {L_SUN:.4e}
 # parameters (`tau`, `mass`, `max_stellar_age`; §2 and §3 pass `tau_gyr`, `age_gyr` and `log_total_mass`
 # by name), `metallicity` (§2 and §3 pass `logzsol`), `LyC_f_esc` (`neb_fesc` is named only in the
 # `lyc_reprocessed_by` context), the AGN keys `agn_*` (no `'feltre'` entry on the page), the `lsf_*` and
-# `continuum_coeff` keys (`Spectroscopy(resolution=...)` and `calibration_order` are not on the page; its
-# `Spectroscopy` options are the calibration marginal ones), `min_rel_err` (`noise_frac_cal` is not on the
+# `continuum_coeff` keys (`Spectroscopy(resolution=...)` is not on the page; its
+# `Spectroscopy` option is `calibration`), `min_rel_err` (`noise_frac_cal` is not on the
 # page), and `cosmology` (§13 prints the Planck difference instead). The `lmc` and `smc` attenuation laws
 # are also left out, because the page does not list either as an attenuation law name.
 

@@ -789,6 +789,10 @@ _JOINT_PHOT_SPEC = _Tutorial(
         spectroscopy = tengri.Spectroscopy(
             wave_obs=spec_wavelengths,     # observed-frame [Angstrom]
             resolution=2000.0,             # resolving power R
+            # Chebyshev nuisance, integrated out analytically
+            calibration=tengri.PolynomialCalibration(
+                order=3, prior_sigma=1.0, marginalize=True
+            ),
         )
 
         # Masking is done on the *noise*, not declared on Spectroscopy:
@@ -818,8 +822,6 @@ _JOINT_PHOT_SPEC = _Tutorial(
         fitter = tengri.Fitter(
             model, data=joint_flux, noise=joint_noise,
             data_type="joint",
-            calibration_marginalize=True,  # Chebyshev nuisance, Prospector-style
-            cal_n_poly=3,
         )
         posterior = fitter.run("nuts")
         posterior.summary()

@@ -8,6 +8,7 @@ import pytest
 
 from tengri.observation.line_list import LineList
 from tengri.observation.line_treatment import LineTreatment
+from tengri.observation.polynomial_calibration import PolynomialCalibration
 from tengri.observation.spectroscopy import Spectroscopy
 
 
@@ -38,10 +39,14 @@ class TestSpectroscopy:
 
     def test_desi_like_factory(self):
         wave_obs = jnp.linspace(3600, 9800, 1000)
-        cfg = Spectroscopy(wave_obs=wave_obs, resolution=2500.0, calibration_order=3)
+        cfg = Spectroscopy(
+            wave_obs=wave_obs,
+            resolution=2500.0,
+            calibration=PolynomialCalibration(order=3, prior_sigma=0.1),
+        )
         line = LineTreatment.desi_like()
         assert line.mode == "marginalized"
         assert line.prior_type == "cloudy"
-        assert cfg.calibration_order == 3
+        assert cfg.calibration.order == 3
         assert line.fix_doublets is True
         assert line.effective_catalog.n_lines >= 35
