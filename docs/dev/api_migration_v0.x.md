@@ -1624,6 +1624,14 @@ The calibration polynomial is one object on the spectroscopy,
 `prior_sigma` has no default. The old widths were 0.1 for sampled coefficients and 1.0 for marginalized
 ones, and the old `cal_n_poly` default was 3: pass those values to keep a fit unchanged.
 
+## `SEDModel.from_config` is removed (2026-12-24, #3547)
+
+`SEDModel.from_config`, `build_model_from_config`, the `[from_config]` table of `defaults.toml` and `resolve_short_names` are gone, with no alias. This also ends the 2026-09-09 entry above. `SEDModel.build` is the one way to build a model:
+
+| Old spelling | New spelling |
+| --- | --- |
+| `SEDModel.from_config(..., dust_attenuation_law="calzetti")` | `SEDModel.build(..., dust_attenuation={"type": "two_component", "law": "calzetti", "all_params": Fixed(DEFAULT)})` |
+
 ## Emission-line marginalization moves to `Observation` (#3547)
 
 **Breaking.** The `eline_marginalize` and `eline_prior_type` arguments are removed from `Fitter`. These choices now live exclusively on the `Observation` via `LineTreatment`.

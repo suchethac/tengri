@@ -427,26 +427,42 @@ def _mappings_shock_support() -> dict[str, tuple[float, float]]:
     return _h5_axis_support("mappings_templates.h5", "mappings5/velocities_kms", "shock_velocity")
 
 
-def _synthesizer_agn_support(region: str) -> GridSupportFn:
-    """Build an accessor for the metallicity axis of one Synthesizer AGN grid.
+def _synthesizer_agn_support(region: str, *, density: bool) -> GridSupportFn:
+    """Build an accessor for the axes one Synthesizer AGN block reads.
 
-    ``region`` is ``"nlr"`` or ``"blr"``. The stored axis is linear Z and the
-    parameter is absolute ``log10(Z)``. Lookups hold it at the grid edge (#4307).
+    ``region`` is ``"nlr"`` or ``"blr"``; ``density`` is ``True`` for the
+    ``synthesizer_spectra`` blocks, the only ones that read ``agn_{region}_logn``.
+    Every stored axis is linear and every parameter its ``log10``: absolute Z,
+    ionization parameter, hydrogen density [cm^-3], black hole mass [kg in the file,
+    Msun in the parameter] and Eddington ratio. The sixth axis, the cosine of the
+    inclination, is driven by no parameter: the blocks pass a constant.
     """
 
     def _accessor() -> dict[str, tuple[float, float]]:
         import h5py
 
         from tengri.components.agn.blocks.nlr import _resolve_synthesizer_grid
+        from tengri.components.nebular.agn_nebular import SYNTHESIZER_M_SUN_KG
         from tengri.config.exceptions import TengriIOError
 
+        axes = {
+            f"agn_{region}_logZ": ("metallicities", 1.0),
+            f"agn_{region}_logU": ("ionisation_parameter", 1.0),
+            "agn_log_mbh": ("mass", SYNTHESIZER_M_SUN_KG),
+            "agn_log_ledd": ("accretion_rate_eddington", 1.0),
+        }
+        if density:
+            axes[f"agn_{region}_logn"] = ("hydrogen_density", 1.0)
         try:
             with h5py.File(_resolve_synthesizer_grid(region), "r") as f:
-                axis = np.log10(np.asarray(f["axes/metallicities"][:], dtype=np.float64))
+                stored = {
+                    pname: np.log10(np.asarray(f[f"axes/{axis}"][:], dtype=np.float64) / unit)
+                    for pname, (axis, unit) in axes.items()
+                }
         except (TengriIOError, OSError):
             # Missing or unreadable: the first prediction names the file (#1462).
             return {}
-        return {f"agn_{region}_logZ": (float(axis.min()), float(axis.max()))}
+        return {p: (float(axis.min()), float(axis.max())) for p, axis in stored.items()}
 
     return _accessor
 
@@ -460,10 +476,10 @@ GRID_SUPPORT: dict[tuple[str, str], GridSupportFn] = {
     ("agn.disc", "kd18_agnfitter_warmindex"): _kd18_agnfitter_warmindex_support,
     ("agn.disc", "kubota_done"): _kubota_done_support,
     ("agn.disc", "grahsp_netzer"): _grahsp_netzer_support,
-    ("agn.nlr", "synthesizer"): _synthesizer_agn_support("nlr"),
-    ("agn.nlr", "synthesizer_spectra"): _synthesizer_agn_support("nlr"),
-    ("agn.blr", "synthesizer"): _synthesizer_agn_support("blr"),
-    ("agn.blr", "synthesizer_spectra"): _synthesizer_agn_support("blr"),
+    ("agn.nlr", "synthesizer"): _synthesizer_agn_support("nlr", density=False),
+    ("agn.nlr", "synthesizer_spectra"): _synthesizer_agn_support("nlr", density=True),
+    ("agn.blr", "synthesizer"): _synthesizer_agn_support("blr", density=False),
+    ("agn.blr", "synthesizer_spectra"): _synthesizer_agn_support("blr", density=True),
     ("neb", "cloudy"): _cloudy_grid_support,
     ("neb", "cb19"): _cb19_grid_support,
     ("neb", "gutkin16"): _gutkin16_grid_support,
@@ -665,6 +681,11 @@ WARN_ONLY_SUPPORT: frozenset[tuple[str, str]] = frozenset(
     for region in ("nlr", "blr")
     for name in ("synthesizer", "synthesizer_spectra")
 )
+
+#: Parameters a :data:`WARN_ONLY_SUPPORT` component shares with the AGN disc. A free one
+#: keeps its declared prior: past the line grid it still moves the disc, so resolving it
+#: to the line grid's extent would cut a range the model responds to.
+SHARED_WITH_DISC: frozenset[str] = frozenset({"agn_log_mbh", "agn_log_ledd"})
 
 
 def describe_clipping(
@@ -912,6 +933,7 @@ def check_grid_support(
 __all__ = [
     "EXTRAPOLATING_SUPPORT",
     "GRID_SUPPORT",
+    "SHARED_WITH_DISC",
     "SUPPORT_SHIFT",
     "WARN_ONLY_SUPPORT",
     "GridSupportFn",

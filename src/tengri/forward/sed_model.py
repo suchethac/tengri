@@ -3560,9 +3560,8 @@ class SEDModel(_ModelRuntime):
         The single source of truth for the ``approx="auto"`` routing of a
         spectroscopy or joint fit and for the joint promotion gate. True when the
         table can serve the channel (:meth:`_spectrum_table_decline_reason`),
-        ``sigma_v_kms`` is Fixed (a free one is convolved on the lattice every draw, and
-        once per age row with two-component dust, where it is slower than the exact
-        path), no dust law has a step inside the spectrum's rest range
+        ``sigma_v_kms`` is Fixed (a free one is convolved on the lattice every draw, which
+        is slower than the exact path), no dust law has a step inside the spectrum's rest range
         (:meth:`_dust_law_step_in_spectrum`), and no IGM acts on the pixels
         (:meth:`_igm_edge_in_spectrum`). The table applies dust after the velocity
         kernel and the exact path before it, so at a step the two differ by the step's
@@ -3690,9 +3689,7 @@ class SEDModel(_ModelRuntime):
 
             warnings.warn(
                 "approx=SpectrumPrecomp() with a free sigma_v_kms convolves the stellar "
-                "spectrum on the lattice every draw, and once per age row with "
-                "two-component dust, where approx=None is faster; fixing sigma_v_kms "
-                "keeps the lookup table cheap.",
+                "spectrum on the lattice every draw; approx=None is faster.",
                 stacklevel=3,
             )
         step = self._dust_law_step_in_spectrum(observation)
@@ -3742,7 +3739,7 @@ class SEDModel(_ModelRuntime):
         promotion is skipped when the table cannot serve the channel
         (:meth:`_spectrum_table_decline_reason`) or when ``sigma_v_kms`` is free. The
         free-sigma_v case is slower on the LUT (the stellar sum is convolved on the
-        lattice per draw, once per age row), so the spectrum channel stays exact and
+        lattice per draw), so the spectrum channel stays exact and
         says so once. The
         decision is :meth:`_spectrum_lut_serves_exactly`, shared with ``approx="auto"``.
         An explicit ``SpectrumPrecomp()`` is never asked here; it is resolved earlier,
@@ -3768,7 +3765,7 @@ class SEDModel(_ModelRuntime):
             warnings.warn(
                 "The spectrum channel of this joint observation stays on the exact path "
                 "because sigma_v_kms is free: the lookup table would convolve the stellar "
-                "spectrum on its lattice every draw, once per age row, which is slower "
+                "spectrum on its lattice every draw, which is slower "
                 "than the exact path. Photometry keeps WavePrecomp. Pass "
                 "approx=(WavePrecomp(), SpectrumPrecomp()) to put the spectrum on the "
                 "lookup table anyway.",
@@ -5664,6 +5661,7 @@ class SEDModel(_ModelRuntime):
         self._agn_norm = getattr(spec, "agn_norm", "cigale_joint")
         self._agn_polar_law = getattr(spec, "agn_polar_law", "smc")
         self._agn_ir_frac_window = tuple(getattr(spec, "agn_ir_frac_window", (0.0, 0.0)))
+        self._agn_disc_oa_at_default = getattr(spec, "agn_disc_oa_at_default", False)
         self._agn_luminosity_mode = False
 
         delta = {}
@@ -8072,6 +8070,8 @@ class SEDModel(_ModelRuntime):
             tail = (*tail, ("dust_ir_md_over_mh", self._dust_ir_md_over_mh))
         if getattr(self, "_uses_molecular", False):
             tail = (*tail, ("uses_molecular", True))
+        if self._agn_disc_oa_at_default:
+            tail = (*tail, ("agn_disc_oa_at_default", True))
         tail = (*tail, ("param_map", self._signature_param_map()))
         signature = derive_key(
             self,
@@ -12002,8 +12002,8 @@ class SEDModel(_ModelRuntime):
         # the multiwavelength contributions are confined to that range.
         wave = self._rest_wavelength
         # #1388: the SED arrays are carried in the float32 unit U = 2**100 (0.0 in float64).
-        # It stays 0.0 while any component of the chain still creates a physical L_nu (AGN, radio,
-        # X-ray, shock: stage 3 of #1388 flips each one's ``supports_sed_unit``), so those
+        # It stays 0.0 while any component of the chain creates a physical L_nu (its
+        # ``supports_sed_unit`` is False: the shock model, a user's own component), so those
         # models keep the exact pre-#1388 arithmetic.
         _hat = not physical_sed and all(getattr(c, "supports_sed_unit", False) for c in chain)
         state0 = ForwardState(
@@ -14004,6 +14004,7 @@ class SEDModel(_ModelRuntime):
             agn_norm=getattr(self, "_agn_norm", "cigale_joint"),
             agn_polar_law=getattr(self, "_agn_polar_law", "smc"),
             agn_ir_frac_window=getattr(self, "_agn_ir_frac_window", (0.0, 0.0)),
+            agn_disc_oa_at_default=getattr(self, "_agn_disc_oa_at_default", False),
             dust_law_bc=getattr(self, "_dust_law_bc", "power_law"),
             dust_law_diff=getattr(self, "_dust_law_diff", "power_law"),
             dust_law_neb=getattr(self, "_dust_law_neb", None),
@@ -14468,105 +14469,6 @@ class SEDModel(_ModelRuntime):
             ssp_data=ssp_data,
             template_data=template_data,
             chunk_size=chunk_size,
-        )
-
-    @classmethod
-    def from_config(
-        cls,
-        ssp,
-        sfh=...,
-        dust_attenuation_law=...,
-        nebular=...,
-        agn=...,
-        redshift=...,
-        filters: list[str] | None = None,
-        wave_obs=None,
-        priors: dict | None = None,
-        **model_kwargs,
-    ) -> SEDModel:
-        """Build a SEDModel from a grouped configuration dict.
-
-        For the common case: instead of constructing
-        ``Parameters``, ``SSPData``, ``Observation``, and ``SEDModel`` separately,
-        provide a single grouped config and receive a fully configured ``SEDModel``.
-
-        Parameters
-        ----------
-        ssp : str or SSPData
-            Path to SSP HDF5 file, or a pre-loaded ``SSPData`` instance.
-        sfh : str
-            SFH family name, e.g. ``"tsnorm"``, ``"dpl"``, ``"dpl+field"``.
-        dust_attenuation_law : str
-            Dust attenuation law applied to BOTH screens (birth cloud +
-            diffuse ISM) of the default two-component model, e.g.
-            ``"calzetti"``, ``"kl04"``. ``"charlot_fall"`` (the default) is
-            an alias for ``"power_law"`` on both screens -- the classic
-            Charlot & Fall (2000) model -- not a law-registry name. ``dust=``
-            is a deprecated alias for this parameter.
-        nebular : str or None
-            Nebular emission backend. ``"baked_in"``, ``"cloudy_grid"``, ``"cb19"``,
-            ``"gutkin16"``, ``"mappings"``, ``"cue"``, ``"shock"``, or None.
-        agn : str or None
-            AGN model. None (disabled) or any AGN model name.
-        redshift : float or str
-            Fixed redshift (float), or ``"free"`` to add a free redshift parameter.
-        filters : list of str, optional
-            Filter names for photometry, e.g. ``["sdss_u", "sdss_g", "sdss_r"]``.
-        wave_obs : array, optional
-            Observed-frame wavelength array for spectroscopy.
-        priors : dict, optional
-            Parameter priors. Keys may be short names (``"log_total_mass"``),
-            universal short names (``"logzsol"``), or full prefixed names.
-            Short names are expanded automatically.
-        **model_kwargs
-            Forwarded to ``SEDModel.__init__()``.
-
-        Returns
-        -------
-        SEDModel
-            Fully initialized model ready for prediction or fitting.
-
-        Notes
-        -----
-        Ellipsis (``...``) placeholders in optional parameters map to
-        the package defaults. For example,
-        ``dust_attenuation_law=...`` uses the default dust attenuation law.
-
-        Examples
-        --------
-        >>> model = tengri.SEDModel.from_config(
-        ...     ssp="data/ssp.h5",
-        ...     sfh="dense_basis",
-        ...     filters=["sdss_u", "sdss_g", "sdss_r"],
-        ...     redshift=0.1,
-        ...     priors=dict(
-        ...         log_total_mass=tengri.Uniform(8, 12),
-        ...         log_sfr_inst=tengri.Uniform(-2, 3),
-        ...         logzsol=tengri.Uniform(-2, 0.2),
-        ...     ),
-        ... )
-        """
-        from tengri.forward.convenience import build_model_from_config
-        from tengri.parameters.defaults import UNSET
-
-        # Map Ellipsis (signature placeholder) → UNSET so build_model_from_config
-        # knows to fall back to defaults.toml instead of hard-coded values.
-        def _r(v):
-            """Convert ellipsis to UNSET sentinel for optional config parameters."""
-            return UNSET if v is ... else v
-
-        return build_model_from_config(
-            cls,
-            ssp,
-            sfh=_r(sfh),
-            dust_attenuation_law=_r(dust_attenuation_law),
-            nebular=_r(nebular),
-            agn=_r(agn),
-            redshift=_r(redshift),
-            filters=filters,
-            wave_obs=wave_obs,
-            priors=priors,
-            **model_kwargs,
         )
 
     @classmethod
