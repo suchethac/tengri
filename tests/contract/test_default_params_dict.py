@@ -89,7 +89,7 @@ def test_overrides_pin_values(chain):
     out = default_params_dict(chain, overrides={"radio_q_ir": 2.11, "dust_tau_v": 0.3})
     assert float(out["radio_q_ir"]) == pytest.approx(2.11)
     assert float(out["dust_tau_v"]) == pytest.approx(0.3)
-    assert "radio_alpha_sf" in out
+    assert "igm_log_nhi" in out
 
 
 @pytest.mark.unit

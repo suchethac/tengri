@@ -35,6 +35,7 @@ POPULATED_MODULES = frozenset(
         "tengri.components.xray._params",
         "tengri.components.agn._params",
         "tengri.components.nebular._params",
+        "tengri.components.igm._params",
         "tengri.components.dust._params",
     }
 )
@@ -241,11 +242,13 @@ def test_evolving_alpha_legacy_bucket_matches_canonical_tuple() -> None:
     _assert_bucket_matches_canonical(bucket, canonical)
 
 
-def test_igm_component_declares_no_parameter_it_does_not_read() -> None:
-    # igm_z_mid, igm_dz and igm_log_nhi were declared here and read by nothing (#4515).
-    from tengri.components.igm.component import IGMSEDComponent
+def test_igm_canonical_tuple_unaffected_by_registry() -> None:
+    # IGM is special: its declared params (igm_z_mid, igm_dz, igm_log_nhi)
+    # are NOT in _param_defs.py and never have been. The canonical tuple
+    # is the only registry-side source.
+    from tengri.components.igm._params import PARAMS
 
-    assert IGMSEDComponent().declared_parameters() == []
+    assert {d.name for d in PARAMS} == {"igm_z_mid", "igm_dz", "igm_log_nhi"}
 
 
 def test_nebular_legacy_bucket_matches_canonical_tuple() -> None:

@@ -106,7 +106,7 @@ def test_four_adapter_chain_runs_end_to_end():
 
     Asserts the four-component chain produces a finite final state with
     every published-derived key present and IGM-modulated sed_observed
-    visibly attenuated at z=8.
+    visibly attenuated at z=8 (above igm_z_mid=7).
     """
     from tengri.components.igm.component import IGMSEDComponent
     from tengri.components.radio.component import RadioSEDComponent
