@@ -728,6 +728,9 @@ ZERO_PEAK_DIMMING = 1e25
 
 #: The same stand-in for the inverse, flux to luminosity (about +40 to +60 dex).
 ZERO_PEAK_UNDIMMING = 1e-25
+#: The same stand-in for a quantity computed per unit luminosity and scaled by
+#: ``log10(L)`` [erg/s], up to about +55 dex (dust infrared luminosities pass 48 dex).
+ZERO_PEAK_PER_LUMINOSITY = 1e-18
 
 
 def apply_log10_scale(arr, log10_scale, *, zero_peak=ZERO_PEAK_LUMINOSITY):

@@ -147,6 +147,7 @@ def test_apply_log10_scale_keeps_the_slope_of_an_all_zero_array():
     """A zero array scaled by 10**s has value 0 and derivative 10**s."""
     from tengri.utils.scale import (
         ZERO_PEAK_DIMMING,
+        ZERO_PEAK_PER_LUMINOSITY,
         ZERO_PEAK_UNDIMMING,
         apply_log10_scale,
     )
@@ -174,3 +175,64 @@ def test_apply_log10_scale_keeps_the_slope_of_an_all_zero_array():
         # Flux back to luminosity (+55 dex): value 0, not NaN.
         out = apply_log10_scale(zeros, 55.0, zero_peak=ZERO_PEAK_UNDIMMING)
         np.testing.assert_array_equal(np.asarray(out), 0.0)
+        # A per-unit-luminosity quantity at a 50 dex dust luminosity: value 0, and the
+        # tangent of a 1e-13 /Hz shape is its product with 10**50.
+        out, tangent = jax.jvp(
+            lambda a: apply_log10_scale(a, 50.0, zero_peak=ZERO_PEAK_PER_LUMINOSITY),
+            (zeros,),
+            (1e-13 * ones,),
+        )
+        np.testing.assert_array_equal(np.asarray(out), 0.0)
+        np.testing.assert_allclose(np.asarray(tangent), 1e37, rtol=1e-5)
+        # A non-zero array whose product overflows stays inf, never a finite number.
+        assert np.all(np.isposinf(np.asarray(apply_log10_scale(ones, 45.0))))
+
+
+def test_bright_dust_band_below_the_template_stays_zero_in_float32():
+    """A dark dust band scaled by a 48 dex luminosity is 0, not NaN (z = 10, FUV)."""
+    from tengri import (
+        DEFAULT,
+        Fixed,
+        Observation,
+        Photometry,
+        SEDModel,
+        WavePrecomp,
+        load_ssp,
+    )
+
+    with jax.enable_x64(False):
+        model = SEDModel.build(
+            ssp_data=load_ssp("fsps_prsc_miles_chabrier"),
+            observation=Observation(photometry=Photometry.from_names(FILTERS)),
+            sfh={"type": "delayed", "all_params": Fixed(DEFAULT), "log_total_mass": 13.0},
+            dust_attenuation={
+                "type": "two_component",
+                "law": "calzetti",
+                "all_params": Fixed(DEFAULT),
+            },
+            dust_emission={"type": "mbb", "all_params": Fixed(DEFAULT)},
+            redshift=Fixed(10.0),
+            approx=WavePrecomp(),
+        )
+        flux = np.asarray(model.predict_photometry({}))
+    assert np.all(np.isfinite(flux))
+    assert np.any(flux > 0.0)
+
+
+def test_dark_two_temperature_shape_stays_zero_in_float32():
+    """An all-zero two-temperature shape (UV-only grid) at 48 dex is 0, not NaN."""
+    from tengri.components.dust.emission.analytic.energy_balance_split import (
+        EnergyBalanceSplitIRSEDComponent,
+    )
+
+    with jax.enable_x64(False):
+        params = {"T_warm": 60.0, "T_cold": 20.0, "f_cold": 0.5, "beta_warm": 1.5}
+        params.update(beta_cold=2.0, L_agn_ir=0.0, redshift=0.1)
+        wave = jnp.linspace(900.0, 1200.0, 8, dtype=jnp.float32)
+        sed, _ = EnergyBalanceSplitIRSEDComponent().predict(
+            {k: jnp.float32(v) for k, v in params.items()},
+            jnp.zeros_like(wave),
+            wave,
+            log_L_ir=jnp.float32(48.4),
+        )
+    np.testing.assert_array_equal(np.asarray(sed), 0.0)

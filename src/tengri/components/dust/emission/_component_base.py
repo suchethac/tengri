@@ -393,7 +393,7 @@ class EmissionComponent(SEDModelComponent):
         """
         if offset is None:
             return dict(published)
-        from tengri.utils.scale import apply_log10_scale
+        from tengri.utils.scale import ZERO_PEAK_PER_LUMINOSITY, apply_log10_scale
 
         units = self._published_units()
         missing = sorted(set(published) - set(units))
@@ -405,7 +405,11 @@ class EmissionComponent(SEDModelComponent):
                 "(LUT families) in components/dust/emission/_component_base.py."
             )
         return {
-            name: (apply_log10_scale(value, offset) if "erg/s" in units[name] else value)
+            name: (
+                apply_log10_scale(value, offset, zero_peak=ZERO_PEAK_PER_LUMINOSITY)
+                if "erg/s" in units[name]
+                else value
+            )
             for name, value in published.items()
         }
 
@@ -419,9 +423,9 @@ class EmissionComponent(SEDModelComponent):
         rescaled = self._rescale_published(published, offset)
         if offset is None:
             return sed, rescaled
-        from tengri.utils.scale import apply_log10_scale
+        from tengri.utils.scale import ZERO_PEAK_PER_LUMINOSITY, apply_log10_scale
 
-        return apply_log10_scale(sed, offset), rescaled
+        return apply_log10_scale(sed, offset, zero_peak=ZERO_PEAK_PER_LUMINOSITY), rescaled
 
     def apply(
         self,
