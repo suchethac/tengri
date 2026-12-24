@@ -166,7 +166,7 @@ def create_dl07_from_grid(grid_path: str | dict) -> Callable:
     Example
     -------
     >>> dl07 = create_dl07_from_grid("data/dl07_templates.h5")
-    >>> emission.DUST_EMISSION_MODELS["dl07_tabulated"] = dl07  # optional: register
+    >>> emission.DUST_EMISSION_MODELS["draine_li2007"] = dl07  # optional: register
     >>> sed_ir = dl07(wavelength, L_absorbed, dust_umin=1.0, dust_gamma_dl=0.01, dust_qpah=2.5)
     """
     # A dict means the caller already loaded the grid: typically the component,
@@ -1519,11 +1519,11 @@ def register_dale2014_tabulated(grid_path: str, name: str = "dale2014_tabulated"
     emission.DUST_EMISSION_MODELS[name] = model_fn
 
 
-def register_dl07_tabulated(grid_path: str, name: str = "dl07_tabulated") -> None:
+def register_dl07_tabulated(grid_path: str, name: str = "draine_li2007") -> None:
     r"""Load and register the tabulated DL07 model in the emission registry.
 
     After calling this, the model is available via
-    ``emission.DUST_EMISSION_MODELS["dl07_tabulated"]`` and can be used as the
+    ``emission.DUST_EMISSION_MODELS["draine_li2007"]`` and can be used as the
     ``dust_emission_model`` in ``SEDModel()``.
 
     Parameters
@@ -1531,7 +1531,7 @@ def register_dl07_tabulated(grid_path: str, name: str = "dl07_tabulated") -> Non
     grid_path : str
         Path to ``dl07_templates_v2.h5`` or ``dl07_templates.h5``.
     name : str
-        Registry name. Default: "dl07_tabulated".
+        Registry name. Default: "draine_li2007".
 
     Returns
     -------
@@ -2653,12 +2653,11 @@ _DUST_EMISSION_GRID_AXES: dict[str, tuple[str, dict[str, str]]] = {
 #: Selectable menu names that are the same model under another name.
 #:
 #: The builder menu exposes several spellings per model (``draine_li2007`` and
-#: ``dl07_tabulated`` are both ``dl07``). Resolving them here rather than by
-#: stripping a suffix is what keeps the census complete: a suffix rule silently
-#: missed ``draine_li2007``, leaving that spelling unchecked -- the same
-#: census hole this whole registry exists to close.
+#: ``dl07`` are both DL07). Resolving them here rather than by stripping a
+#: suffix is what keeps the census complete: a suffix rule silently missed
+#: ``draine_li2007``, leaving that spelling unchecked -- the same census hole
+#: this whole registry exists to close.
 _DUST_EMISSION_ALIASES: dict[str, str] = {
-    "dl07_tabulated": "dl07",
     "draine_li2007": "dl07",
     "draine_li2014": "dl14",
 }
@@ -3523,7 +3522,6 @@ def _dl07_lazy_wrapper(*args, **kwargs):
         if path is not None:
             tabulated = create_dl07_from_grid(path)
             emission.DUST_EMISSION_MODELS["draine_li2007"] = tabulated
-            emission.DUST_EMISSION_MODELS["dl07_tabulated"] = tabulated
             return tabulated(*args, **kwargs)
         else:
             raise FileNotFoundError(

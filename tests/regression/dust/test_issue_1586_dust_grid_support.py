@@ -150,7 +150,7 @@ def test_every_registered_selector_resolves_to_a_structural_attribute():
     )
 
 
-@pytest.mark.parametrize("alias", ["dl07_tabulated", "draine_li2007", "draine_li2014"])
+@pytest.mark.parametrize("alias", ["draine_li2007", "draine_li2014"])
 def test_menu_aliases_resolve_to_the_same_support(alias):
     """An alias must be checked as thoroughly as the canonical spelling."""
     support = grid_support("dust.emission", alias)

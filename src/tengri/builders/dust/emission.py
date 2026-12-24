@@ -12,9 +12,9 @@ top-level groups:
 Each emission variant returned by
 ``tengri.parameters.groups._valid_dust_emission_types`` gets a
 factory in this module. That helper derives directly from the live
-``DUST_EMISSION_MODELS`` registry (plus a closed set of lazy-loadable
-names like ``dl07_tabulated``) so the validator path and the factory
-namespace share a single source of truth (ADR-0005 / ADR-0008). The
+``DUST_EMISSION_MODELS`` registry (plus the closed set of lazy-loadable
+names) so the validator path and the factory namespace share a single
+source of truth (ADR-0005 / ADR-0008). The
 parser activates a single superset of dust-emission params regardless
 of which model is chosen, so all factories share an identical
 signature; the variant string selects the physics.

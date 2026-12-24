@@ -563,7 +563,6 @@ modules:
       src:
       - list_dust_emission_models:draine_li2007
       - list_dust_emission_models:dl07
-      - list_dust_emission_models:dl07_tabulated
     - label: Draine+14
       src:
       - list_dust_emission_models:draine_li2014

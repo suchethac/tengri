@@ -81,10 +81,9 @@ def test_dl07_slots_agree_after_first_call():
     """
     first = np.asarray(DUST_EMISSION_MODELS["dl07"](_WAVE_AA, 1.0))
     via_function = np.asarray(draine_li2007(_WAVE_AA, 1.0))
-    via_tabulated_slot = np.asarray(DUST_EMISSION_MODELS["dl07_tabulated"](_WAVE_AA, 1.0))
     via_canonical_slot = np.asarray(DUST_EMISSION_MODELS["draine_li2007"](_WAVE_AA, 1.0))
     assert np.all(np.isfinite(first)) and np.any(first > 0.0)
-    for other in (via_function, via_tabulated_slot, via_canonical_slot):
+    for other in (via_function, via_canonical_slot):
         np.testing.assert_allclose(other, first, rtol=1e-6, atol=0.0)
 
 
@@ -96,7 +95,7 @@ def test_dl07_names_are_one_callable_after_either_name_resolves_first():
     the ``dl07`` alias must be swapped with it, not left on the wrapper.
     """
     draine_li2007(_WAVE_AA, 1.0)
-    for name in ("dl07", "dl07_tabulated", "draine_li2007"):
+    for name in ("dl07", "draine_li2007"):
         assert DUST_EMISSION_MODELS[name] is DUST_EMISSION_MODELS["draine_li2007"], name
 
 

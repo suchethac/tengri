@@ -499,7 +499,6 @@ _WG00_STRUCTURES = ("homogeneous", "clumpy")
 #: a pure function of static state.
 _LAZY_DUST_EMISSION_TYPES = frozenset(
     {
-        "dl07_tabulated",
         # AGNfitter-rX DH02_CE01 legacy cold-dust library: an engine-only
         # tabulated model registered lazily in DUST_EMISSION_MODELS (no
         # SEDModelComponent), so it is not discovered via the _REGISTRY
@@ -507,6 +506,11 @@ _LAZY_DUST_EMISSION_TYPES = frozenset(
         "dh02_ce01",
     }
 )
+
+#: Retired dust emission spellings: retired name -> current spelling.
+#: Refused outright (no alias, no warning): :func:`_translate_dust_emission`
+#: and :class:`tengri.parameters.Parameters` raise before the unknown-name refusal.
+RETIRED_DUST_EMISSION_TYPES: dict[str, str] = {"dl07_tabulated": "draine_li2007"}
 
 
 def _valid_dust_emission_types() -> frozenset[str]:
@@ -569,7 +573,7 @@ def _dust_emission_component_class(emission_type: str):
     -------
     type or None
         The registered class, or ``None`` for a name that resolves only through
-        the lazy loader cache (``dl07_tabulated``) and has no component.
+        the lazy loader cache (``dh02_ce01``) and has no component.
     """
     from tengri.components.sed_model_component import _REGISTRY
     from tengri.forward.component_factory import _EMISSION_TYPE_ALIASES
@@ -5746,6 +5750,11 @@ def _translate_dust_emission(dust_emis_dict: dict, result: dict) -> None:
         # off switch. Leave result['dust_emission'] unset (its off default).
         emission_type = None
     if emission_type is not None:
+        if emission_type in RETIRED_DUST_EMISSION_TYPES:
+            raise ValueError(
+                f"'{emission_type}' is removed: "
+                f"write '{RETIRED_DUST_EMISSION_TYPES[emission_type]}'."
+            )
         # Dust IR emission types are engine names (modified_blackbody, dale2014,
         # dl07, dl14, astrodust, etc.) resolved by the DUST_EMISSION_MODELS loader cache.
         valid_emission_types = _valid_dust_emission_types()
