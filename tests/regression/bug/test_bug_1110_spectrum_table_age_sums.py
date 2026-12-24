@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
 """#1110: the spectrum table keeps two sums over age, not one spectrum per age.
 
 Two-component dust screens age row ``F[a]`` by ``t_diff * (y[a] * t_bc + 1 - y[a])``, with
