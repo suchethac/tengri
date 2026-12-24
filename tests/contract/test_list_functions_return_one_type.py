@@ -308,13 +308,11 @@ def test_list_filter_aliases_names_are_the_short_loader_spelling():
     assert names == ["sdss_g", "sdss_i", "sdss_r", "sdss_u", "sdss_z"]
 
 
-def test_the_old_list_filters_name_still_works_but_warns():
-    """#1574's deprecation, not a removal — pasted code must keep running."""
+def test_list_filters_is_removed():
+    """The deprecated list_filters alias is gone from the filters module."""
     from tengri.observation import filters as filters_mod
 
-    with pytest.warns(DeprecationWarning, match="list_filter_aliases"):
-        result = filters_mod.list_filters(instrument="sdss")
-    assert result.names() == ["sdss_g", "sdss_i", "sdss_r", "sdss_u", "sdss_z"]
+    assert not hasattr(filters_mod, "list_filters")
 
 
 def test_the_two_list_filters_no_longer_disagree():

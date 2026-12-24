@@ -159,11 +159,7 @@ DICT_ALLOWLIST: dict[str, str] = {}
 # or alternative spellings. Each needs a written reason and an expiration date.
 #
 # Format: "<relpath>::<callee>::<keyword>" -> reason
-SPELLING_ALLOWLIST: dict[str, str] = {
-    "tests/contract/test_dust_slope_kwarg_alias.py::power_law::n_slope": (
-        "the alias test calls the deprecated spelling on purpose; expires with the alias in v1.0"
-    ),
-}
+SPELLING_ALLOWLIST: dict[str, str] = {}
 
 
 def relpath(path: Path) -> str:

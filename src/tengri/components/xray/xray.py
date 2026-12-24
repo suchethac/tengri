@@ -29,7 +29,6 @@ import jax.numpy as jnp
 import numpy as np
 from jax.scipy.special import gammainc, gammaincc, gammaln
 
-from tengri._deprecated import deprecated_alias
 from tengri.utils.host_array import device_table, host_array
 from tengri.utils.physics_constants import (
     C_AA as _C_AA,
@@ -289,29 +288,6 @@ def _wabs_sigma_1e22(E_keV: jnp.ndarray) -> jnp.ndarray:
     # 1e-24 cm^2 / (1e-22 cm^2) = 1e-2.
     sigma_1e22 = sigma_e3 / E_safe**3 * 1e-2
     return jnp.where(in_range, sigma_1e22, 0.0)
-
-
-# Deprecated alias for backward compatibility
-def tbabs_transmission(E_keV: jnp.ndarray, log_nh: float) -> jnp.ndarray:
-    r"""Deprecated alias for :func:`wabs_transmission`.
-
-    The photoelectric screen is the Morrison & McCammon (1983) wabs cross-section,
-    not the Wilms+2000 tbabs. Will be removed in tengri v1.0.
-    For differences, see :func:`wabs_transmission`.
-
-    Emits Python's standard DeprecationWarning on invocation.
-    """
-    import warnings
-
-    warnings.warn(
-        "`tbabs_transmission` is deprecated and will be removed in tengri v1.0; "
-        "use `wabs_transmission` instead. The implementation uses the wabs convention "
-        "(Morrison & McCammon 1983), not Wilms et al. (2000) tbabs, which differs by "
-        "10–30% at soft energies.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    return wabs_transmission(E_keV, log_nh)
 
 
 # Thomson scattering cross-section per hydrogen atom (one free electron).
@@ -2809,16 +2785,3 @@ def xray_total_lopez24_log_band_luminosities(
         # 2 keV anchor to report, so the key is -inf under this corona.
         "lnu_2kev_30deg": jnp.full_like(log_amplitude, -jnp.inf),
     }
-
-
-# ── Deprecation shims ──
-
-
-# Deprecated: old bolometric-normalization path for xray_agn_corona
-# Use xray_agn_corona_from_disc (which takes l_2500_30deg) instead
-xray_agn_corona_bolometric = deprecated_alias(
-    _xray_agn_corona_bolometric,
-    old_name="xray_agn_corona_bolometric",
-    new_name="xray_agn_corona_from_disc",
-    drop_version="1.0",
-)
