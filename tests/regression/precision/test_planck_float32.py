@@ -209,17 +209,25 @@ def test_planck_still_supports_forward_mode():
 def test_planck_float64_gradient_is_unchanged_by_the_custom_rule():
     """The explicit rule must not move float64: value bit-identical, grad <= 1 ulp.
 
-    Compared against autodiff of the *unmodified* expression, written out here
-    so the comparison cannot drift with the implementation.
+    Compared against autodiff of the same log-space expression without the
+    custom rule, written out here so the comparison cannot drift with the
+    implementation.
     """
-    from tengri.utils.blackbody import _T_MIN, _X_MAX, _X_MIN
+    from tengri.utils.blackbody import (
+        _LOG_PREFACTOR_AT_NU_REF,
+        _NU_REF,
+        _T_MIN,
+        _X_MAX,
+        _X_MIN,
+    )
     from tengri.utils.physics_constants import C_CGS, H_PLANCK, K_BOLTZ
 
     def plain(nu, temperature):
         nu_w = jnp.asarray(nu, dtype=jnp.result_type(float))
         t_safe = jnp.maximum(jnp.asarray(temperature, dtype=jnp.result_type(float)), _T_MIN)
         x = jnp.clip((H_PLANCK / K_BOLTZ) * nu_w / t_safe, _X_MIN, _X_MAX)
-        return 2.0 * H_PLANCK * nu_w * (nu_w / C_CGS) ** 2 * jnp.exp(-x) / -jnp.expm1(-x)
+        log_pre = _LOG_PREFACTOR_AT_NU_REF + 3.0 * jnp.log(nu_w / _NU_REF)
+        return jnp.exp(log_pre - x) / -jnp.expm1(-x)
 
     nu = jnp.asarray(C_CGS / (_WAVE_AA * 1e-8))
     with jax.enable_x64(True):
