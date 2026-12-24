@@ -26,7 +26,7 @@ class NoiseModel:
 
     Parameters
     ----------
-    calibration_floor : float, Distribution, or array
+    noise_frac_cal : float, Distribution, or array
         Fractional calibration floor [dimensionless] added in quadrature with the
         observational noise [flux units]. A float becomes ``Fixed(value)``; a
         ``Distribution`` (e.g. ``Uniform(0.01, 0.15)``) makes it a free parameter during
@@ -69,7 +69,7 @@ class NoiseModel:
 
     Attributes
     ----------
-    calibration_floor : float, Distribution, or array
+    noise_frac_cal : float, Distribution, or array
         Fractional calibration uncertainty floor.
     student_t_dof : float or None
         Student-t degrees of freedom (or None for Gaussian).
@@ -86,13 +86,13 @@ class NoiseModel:
     Examples
     --------
     >>> from tengri import NoiseModel, Uniform
-    >>> nm = NoiseModel(calibration_floor=Uniform(0.01, 0.1))
+    >>> nm = NoiseModel(noise_frac_cal=Uniform(0.01, 0.1))
     >>> list(nm.get_params().keys())
     ['noise_frac_cal']
 
     """
 
-    calibration_floor: float | Distribution | jnp.ndarray = 0.0
+    noise_frac_cal: float | Distribution | jnp.ndarray = 0.0
     student_t_dof: float | None = None
     scale: Literal["model", "observed"] = "model"
 
@@ -103,10 +103,10 @@ class NoiseModel:
         ------
         ValueError
             If ``student_t_dof`` is not None and not positive and finite, or a numeric
-            ``calibration_floor`` holds a negative or non-finite value. NaN fails the
+            ``noise_frac_cal`` holds a negative or non-finite value. NaN fails the
             negated comparisons, so it is rejected as well.
         TypeError
-            If an array ``calibration_floor`` holds Distributions.
+            If an array ``noise_frac_cal`` holds Distributions.
         """
         if self.scale not in ("model", "observed"):
             raise ParameterError(f"scale must be 'model' or 'observed', got {self.scale!r}")
@@ -114,26 +114,20 @@ class NoiseModel:
         if dof is not None and not (math.isfinite(float(dof)) and float(dof) > 0):
             msg = f"student_t_dof must be None or positive and finite, got {dof}"
             raise ValueError(msg)
-        # Check if calibration_floor is an array with object dtype
-        if (
-            isinstance(self.calibration_floor, jnp.ndarray)
-            and self.calibration_floor.dtype == object
-        ):
+        # Check if noise_frac_cal is an array with object dtype
+        if isinstance(self.noise_frac_cal, jnp.ndarray) and self.noise_frac_cal.dtype == object:
             # Check if any element is a Distribution
-            for elem in self.calibration_floor.flat:
+            for elem in self.noise_frac_cal.flat:
                 if isinstance(elem, Distribution):
                     msg = (
                         "per-band free floor (array of Distributions) is out of scope "
                         "only scalar or array of numeric values are supported"
                     )
                     raise TypeError(msg)
-        if not isinstance(self.calibration_floor, Distribution):
-            floor_values = np.asarray(self.calibration_floor, dtype=float)
+        if not isinstance(self.noise_frac_cal, Distribution):
+            floor_values = np.asarray(self.noise_frac_cal, dtype=float)
             if not np.all(np.isfinite(floor_values) & (floor_values >= 0.0)):
-                msg = (
-                    "calibration_floor must be finite and non-negative, "
-                    f"got {self.calibration_floor}"
-                )
+                msg = f"noise_frac_cal must be finite and non-negative, got {self.noise_frac_cal}"
                 raise ValueError(msg)
 
     def cache_key(self) -> tuple:
@@ -151,7 +145,7 @@ class NoiseModel:
         return derive_key(self, _NOISE_MODEL_CACHE_KEY_POLICY)
 
     def validate_array_length(self, n_filters: int) -> None:
-        """Validate that array calibration_floor matches the number of filters.
+        """Validate that array noise_frac_cal matches the number of filters.
 
         Parameters
         ----------
@@ -161,12 +155,12 @@ class NoiseModel:
         Raises
         ------
         ParameterError
-            If calibration_floor is an array whose length is not ``n_bands``.
+            If noise_frac_cal is an array whose length is not ``n_bands``.
         """
         floor = self.per_band_floor
         if floor is not None and floor.shape[0] != n_filters:
             msg = (
-                f"calibration_floor per-band array has length {floor.shape[0]} but the "
+                f"noise_frac_cal per-band array has length {floor.shape[0]} but the "
                 f"observation has n_bands={n_filters}: got {floor.shape[0]}, expected {n_filters}"
             )
             raise ParameterError(msg)
@@ -174,10 +168,10 @@ class NoiseModel:
     @property
     def per_band_floor(self) -> jnp.ndarray | None:
         """The per-band floor array [dimensionless], or ``None`` for a scalar or free floor."""
-        floor = self.calibration_floor
+        floor = self.noise_frac_cal
         if isinstance(floor, Distribution) or np.ndim(floor) == 0:
             return None
-        return jnp.asarray(self.calibration_floor, dtype=float)
+        return jnp.asarray(self.noise_frac_cal, dtype=float)
 
     def get_params(self) -> dict[str, object]:
         """Return Parameters entries for the noise model.
@@ -198,13 +192,13 @@ class NoiseModel:
         """
         params: dict[str, object] = {}
 
-        if isinstance(self.calibration_floor, Distribution):
-            params["noise_frac_cal"] = self.calibration_floor
-        elif isinstance(self.calibration_floor, jnp.ndarray):
+        if isinstance(self.noise_frac_cal, Distribution):
+            params["noise_frac_cal"] = self.noise_frac_cal
+        elif isinstance(self.noise_frac_cal, jnp.ndarray):
             # Array floors are fixed, not added as parameters
             pass
-        elif self.calibration_floor > 0:
-            params["noise_frac_cal"] = Fixed(self.calibration_floor)
+        elif self.noise_frac_cal > 0:
+            params["noise_frac_cal"] = Fixed(self.noise_frac_cal)
 
         if self.student_t_dof is not None:
             params["noise_dof"] = Fixed(self.student_t_dof)
@@ -227,12 +221,12 @@ class NoiseModel:
 
         """
         parts = []
-        if isinstance(self.calibration_floor, Distribution):
-            parts.append(f"cal floor={self.calibration_floor!r} (free)")
-        elif isinstance(self.calibration_floor, jnp.ndarray):
-            parts.append(f"cal floor=per-band array len={len(self.calibration_floor)} (fixed)")
-        elif self.calibration_floor > 0:
-            parts.append(f"cal floor={self.calibration_floor:.3f} (fixed)")
+        if isinstance(self.noise_frac_cal, Distribution):
+            parts.append(f"cal floor={self.noise_frac_cal!r} (free)")
+        elif isinstance(self.noise_frac_cal, jnp.ndarray):
+            parts.append(f"cal floor=per-band array len={len(self.noise_frac_cal)} (fixed)")
+        elif self.noise_frac_cal > 0:
+            parts.append(f"cal floor={self.noise_frac_cal:.3f} (fixed)")
         if self.student_t_dof is not None:
             parts.append(f"Student-t dof={self.student_t_dof}")
         return ", ".join(parts) if parts else "Gaussian (default)"
@@ -256,8 +250,8 @@ def refuse_unwired_floor(model, path: str) -> None:
         return
     if noise.per_band_floor is not None:
         msg = (
-            f"{path} does not score a per-band calibration_floor array (NoiseModel "
-            "calibration_floor=array, parameter-free); use a scalar floor or the scorer path"
+            f"{path} does not score a per-band noise_frac_cal array (NoiseModel "
+            "noise_frac_cal=array, parameter-free); use a scalar floor or the scorer path"
         )
         raise ParameterError(msg)
     if noise.scale != "model":
@@ -266,7 +260,7 @@ def refuse_unwired_floor(model, path: str) -> None:
 
 
 _NOISE_MODEL_CACHE_KEY_POLICY: KeyPolicy = {
-    "calibration_floor": content("calibration floor affects likelihood normalization"),
+    "noise_frac_cal": content("calibration floor affects likelihood normalization"),
     "student_t_dof": content("Student-t degrees of freedom changes the likelihood function"),
     "scale": content("calibration floor scale changes the likelihood function"),
 }

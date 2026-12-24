@@ -2664,7 +2664,7 @@ class Fitter:
                         f"params_override names {key!r}, but this model's likelihood does not "
                         f"read it: noise parameters are only consumed when declared in the spec "
                         f"(free, or Fixed at a nonzero value). Declare it via "
-                        f"Observation(noise=NoiseModel(calibration_floor=...)) instead of "
+                        f"Observation(noise=NoiseModel(noise_frac_cal=...)) instead of "
                         f"overriding it at fit time."
                     )
             # Merge the override INTO the fixed-values dict; this is the single

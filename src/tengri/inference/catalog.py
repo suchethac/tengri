@@ -374,7 +374,7 @@ class Catalog:
     TypeError
         If ``flux_unit`` is not provided, or the removed
         ``observed_relative_error`` is passed: the observed-flux calibration
-        floor is ``NoiseModel(calibration_floor=f, scale='observed')`` on the
+        floor is ``NoiseModel(noise_frac_cal=f, scale='observed')`` on the
         model's ``Observation``.
 
     Examples
