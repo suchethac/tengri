@@ -91,13 +91,18 @@ def igm_weighted_parts(derived, dust_mode: str, line_splits: tuple, wave) -> lis
     get = derived.get
     parts = []
     neb, shock = get("nebular_phot_lnu_precomp"), get("shock_phot_lnu_precomp")
+    # A nebular band served as screened sub-band chunks is weighted chunk by chunk (and line
+    # by line) by the caller: listing it here too would apply its IGM correction twice.
+    neb_chunked = get("nebular_phot_lnu_subband_screened_precomp") is not None
     sed_neb, sed_shock = get("sed_nebular"), get("sed_shock")
 
     if dust_mode == "two_component":
         neb_att = get("nebular_phot_lnu_attenuated_precomp")
         sed_neb_att = get("sed_nebular_attenuated_precomp")
         sed_neb_int = get("sed_nebular_intrinsic")
-        if neb_att is not None and sed_neb_att is not None and sed_neb_int is not None:
+        if neb_chunked:
+            pass
+        elif neb_att is not None and sed_neb_att is not None and sed_neb_int is not None:
             split = nebular_line_split(derived, sed_neb_att, wave, intrinsic=sed_neb_int)
             parts.append((neb_att, sed_neb_att, split))
         elif neb is not None:
@@ -115,7 +120,9 @@ def igm_weighted_parts(derived, dust_mode: str, line_splits: tuple, wave) -> lis
         screen = get("dust_attenuation_precomp")
         neb_att = get("nebular_phot_lnu_attenuated_precomp")
         sed_neb_int = get("sed_nebular_intrinsic")
-        if neb_att is not None and sed_neb is not None and sed_neb_int is not None:
+        if neb_chunked:
+            pass
+        elif neb_att is not None and sed_neb is not None and sed_neb_int is not None:
             split = nebular_line_split(derived, sed_neb, wave, intrinsic=sed_neb_int)
             parts.append((neb_att, sed_neb, split))
         elif neb is not None:
