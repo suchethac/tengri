@@ -1277,6 +1277,7 @@ def parse_groups(**kwargs) -> Parameters:
     # missing. Presence has neither failure mode. Introspection callers pass
     # ``_allow_empty_wildcard`` and legitimately have no redshift.
     redshift_was_given = "redshift" in kwargs
+    _refuse_string_value("redshift", "redshift", kwargs.get("redshift"))
 
     # ── Pass 0a: Normalize the preferred ``all_params`` wildcard alias ──
     # Rewrite ``all_params`` -> ``'*'`` in every group dict (and nested
@@ -10408,6 +10409,11 @@ def parameters_to_groups(spec: Parameters) -> dict:
     dict
         Nested-dict suitable for re-passing to parse_groups(**result).
 
+    Raises
+    ------
+    ParameterError
+        If ``spec`` ties one parameter to another, which a group cannot express.
+
     Notes
     -----
     **Provenance-aware collapsing**: If spec has _group_provenance metadata,
@@ -10479,6 +10485,12 @@ def parameters_to_groups(spec: Parameters) -> dict:
     >>> spec.free_params == roundtripped.free_params
     True
     """
+    if spec.mirrors:
+        ties = ", ".join(f"{target}={source!r}" for target, source in spec.mirrors.items())
+        raise ParameterError(
+            f"to_groups() cannot express a parameter tied to another: {ties}. "
+            f"Keep the flat form Parameters({ties}, ...)."
+        )
     result = {}
     # ``met`` is the only group that owns metallicity parameters, including
     # when the mode is the default delta mode.

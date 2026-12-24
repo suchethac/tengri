@@ -1180,6 +1180,11 @@ def _warn_agn_dust_double_count(spec) -> None:
 #: removal has not been checked with them.
 _DUST_MODELS_FOR_NEBULAR_LINES_OFF = ("two_component", "age_binned", "off")
 
+#: Dust models that publish no transmission at the bands or pixels, so
+#: ``WavePrecomp``/``SpectrumPrecomp`` cannot redden the light: a build with either is
+#: refused and a fit's ``approx="auto"`` stays on the exact path (#2528, #4470).
+DUST_MODELS_WITHOUT_TABLES = ("age_binned", "wg00")
+
 
 #: Smallest resolving power that resolves the Mg b / Fe region (#3487).
 _ALPHA_FE_MIN_RESOLVING_POWER = 1000.0
@@ -3840,8 +3845,8 @@ class SEDModel(_ModelRuntime):
         self._agn_config = agn_config
         # ── Observation ────────────────────────────────────────────
         observation, spec = self._init_observation(spec, filters, observation)
-        _validate_fracagn_requires_dust(spec)
-        _validate_ir_frac_window_has_fraction(spec)
+        _validate_fracagn_requires_dust(spec.untied())
+        _validate_ir_frac_window_has_fraction(spec.untied())
         _validate_nebular_lines_in_spectrum(spec, observation)
         self.observation = observation
         from tengri.forward.properties import observation_line_wavelengths, pdr_lines_in
@@ -3871,7 +3876,7 @@ class SEDModel(_ModelRuntime):
         # instead (see components/stellar/agb_dust_shell.py module docstring).
         if (
             getattr(self.spec, "agb_dust", False)
-            and "agb_dust_weight" not in self.spec.free_params
+            and "agb_dust_weight" not in self.spec.untied().free_params
         ):
             from tengri.components.stellar.agb_dust_shell import bake_agb_dust_shell
 
@@ -3933,23 +3938,19 @@ class SEDModel(_ModelRuntime):
             wave_cfgs = [c for c in configs if isinstance(c, WavePrecomp)]
             spec_cfgs = [c for c in configs if isinstance(c, SpectrumPrecomp)]
             feat_cfgs = [c for c in configs if isinstance(c, FeaturePrecomp)]
-            # age_binned (#2528): no WavePrecomp/SpectrumPrecomp LUT support --
-            # the per-screen age-window weights are not published to the
-            # precompute path. Refuse loudly here rather than silently
-            # mis-attenuating (or crashing deep inside predict_photometry on a
-            # missing LUT key). FeaturePrecomp alone is unaffected: dust
-            # attenuation never branches on filter_eff/spec_eff presence, so
-            # the dense SED is always computed the same way either way.
-            if (wave_cfgs or spec_cfgs) and getattr(spec, "dust_model", None) == "age_binned":
+            # These dust models publish nothing for the table path, which would leave
+            # the light unreddened. FeaturePrecomp alone is unaffected: the dense SED
+            # and the line screen are the exact path's.
+            dust_model = getattr(spec, "dust_model", None)
+            if (wave_cfgs or spec_cfgs) and dust_model in DUST_MODELS_WITHOUT_TABLES:
                 raise PrecomputeRefusal(
-                    "dust_attenuation={'type': 'age_binned'} has no WavePrecomp/"
-                    "SpectrumPrecomp LUT support (#2528): the per-screen age-window "
-                    "weights are not published to the precompute path. Use the "
-                    "exact wave-grid path instead -- approx=None (the default), or "
-                    "drop WavePrecomp()/SpectrumPrecomp() from a composite approx=. "
-                    "A Fitter's approx='auto' policy already resolves to the exact "
-                    "path for this dust type, so a fit still runs without naming "
-                    "approx= explicitly."
+                    f"dust_attenuation={{'type': {dust_model!r}}} has no WavePrecomp/"
+                    "SpectrumPrecomp support: its transmission is not published at the "
+                    "bands or pixels. Use the exact wave-grid path instead -- "
+                    "approx=None (the default), or drop WavePrecomp()/SpectrumPrecomp() "
+                    "from a composite approx=. A Fitter's approx='auto' policy already "
+                    "resolves to the exact path for this dust type, so a fit still runs "
+                    "without naming approx= explicitly."
                 )
             # molecular_h2 (#4000 B2c): supported on FeaturePrecomp when it has line
             # targets to tabulate -- the nebular lines go on the per-Q_H grid and the
@@ -4126,10 +4127,10 @@ class SEDModel(_ModelRuntime):
 
         # ── Metallicity ───────────────────────────────────────────
         param_map_deltas.append(self._init_metallicity(spec))
-        self._validate_metallicity_bounds(spec, ssp_data)
-        self._warn_young_top_metallicity(spec, ssp_data)
-        self._refuse_alpha_fe_without_alpha_axis(spec, ssp_data)
-        self._warn_alpha_fe_unconstrained(spec, ssp_data)
+        self._validate_metallicity_bounds(spec.untied(), ssp_data)
+        self._warn_young_top_metallicity(spec.untied(), ssp_data)
+        self._refuse_alpha_fe_without_alpha_axis(spec.untied(), ssp_data)
+        self._warn_alpha_fe_unconstrained(spec.untied(), ssp_data)
         self._warn_sfh_weakly_constrained(spec)
         self._warn_sfh_beyond_oldest_template(spec, ssp_data)
 
@@ -4138,7 +4139,7 @@ class SEDModel(_ModelRuntime):
 
         # ── Dust (attenuation + emission) ─────────────────────────
         param_map_deltas.append(self._init_dust(spec))
-        self._validate_dust_log_l_ir_override(spec)
+        self._validate_dust_log_l_ir_override(spec.untied())
 
         # ── IGM + DLA ─────────────────────────────────────────────
         self._init_igm(spec)
@@ -4152,9 +4153,9 @@ class SEDModel(_ModelRuntime):
 
         # ── Multiwavelength (radio, X-ray, shock) ─────────────────
         param_map_deltas.append(self._init_multiwavelength(spec, ssp_data))
-        self._validate_shock_coverage(spec)
+        self._validate_shock_coverage(spec.untied())
         self._warn_filter_coverage()
-        self._warn_dust_template_coverage(spec)
+        self._warn_dust_template_coverage(spec.untied())
 
         # ── The polar reference's integration range (R66) ─────────
         # Runs here and not beside the ``spec``-only guards in ``build``
@@ -4880,7 +4881,7 @@ class SEDModel(_ModelRuntime):
             maybe_warn_burst_aliasing,
         )
 
-        maybe_warn_burst_aliasing(spec, self.ssp_ages_yr)
+        maybe_warn_burst_aliasing(spec.untied(), self.ssp_ages_yr)
 
         # Return the base param_map delta (built param_map + dust-model selection)
         return _build_param_map(
@@ -5037,6 +5038,34 @@ class SEDModel(_ModelRuntime):
                         grid_hi_zsol=grid_hi_zsol,
                         stacklevel=3,
                     )
+
+        if spec.met_mode == "chem_evol":
+            self._warn_chem_evol_off_grid(spec, grid_lo_zsol, grid_hi_zsol)
+
+    @staticmethod
+    def _warn_chem_evol_off_grid(spec, grid_lo_zsol, grid_hi_zsol):
+        """Warn when the present-day ``chem_evol`` metallicity can leave the SSP grid (#4407)."""
+        from tengri.components.stellar.sfh.chemical_evolution import present_day_logzsol
+
+        names = ("chem_yield", "chem_eta_outflow", "chem_f_gas_init", "chem_return_frac")
+        yields, *others = (spec.get_distribution(n).bounds for n in names)
+        # The end point rises with the yield and falls with the other three.
+        lo = present_day_logzsol(min(yields), *(max(b) for b in others))
+        hi = present_day_logzsol(max(yields), *(min(b) for b in others))
+        if lo < grid_lo_zsol or hi > grid_hi_zsol:
+            warn_measured(
+                f"met type 'chem_evol': the present-day metallicity can be anywhere in "
+                f"[{lo:.2f}, {hi:.2f}] log10(Z/Zsun), beyond the SSP grid "
+                f"[{grid_lo_zsol:.2f}, {grid_hi_zsol:.2f}]. Outside the grid the spectrum "
+                f"stays at the grid edge and the gradient is zero, so a fit that starts there "
+                f"cannot move. Narrow {', '.join(names)}, or load an SSP with broader coverage.",
+                UserWarning,
+                logzsol_lo=lo,
+                logzsol_hi=hi,
+                grid_lo_zsol=grid_lo_zsol,
+                grid_hi_zsol=grid_hi_zsol,
+                stacklevel=4,
+            )
 
     def _warn_alpha_fe_unconstrained(self, spec, ssp_data):
         """Warn once per build when a free [alpha/Fe] has no observation to constrain it (#3487).
@@ -5664,7 +5693,7 @@ class SEDModel(_ModelRuntime):
 
         delta = {}
         if self._agn_model:
-            agn_dists = getattr(spec, "_distributions", {})
+            agn_dists = getattr(spec.untied(), "_distributions", {})
             agn_lbol_dist = agn_dists.get("agn_log_lbol")
             agn_frac_dist = agn_dists.get("agn_lum_ratio")
             lbol_is_free = agn_lbol_dist is not None and not agn_lbol_dist.is_fixed
@@ -8552,7 +8581,7 @@ class SEDModel(_ModelRuntime):
 
             # Merged view, as in predict_observables_jit. Fixed values enter here through the
             # runtime fixed_values input; the inference objectives close over theirs as constants.
-            full = {**fixed_values, **params}
+            full = self.spec.resolve_mirrors({**fixed_values, **params})
             state = self._predict_state_scaled(
                 params,
                 fixed_values=fixed_values,
@@ -8803,8 +8832,8 @@ class SEDModel(_ModelRuntime):
         sigma_kms, delta_v_kms : array, shape (n_lines,)
             Intrinsic velocity dispersion and offset of each line [km/s].
         fixed_values : dict, optional
-            The Fixed values to use in place of the spec's, for a caller that carries runtime
-            values (a fit's redshift) beside its free parameters.
+            Fixed values that replace the spec's, for a caller that carries runtime values
+            (a fit's redshift) beside its free parameters. A name left out keeps the spec's.
 
         Raises
         ------
@@ -8817,7 +8846,8 @@ class SEDModel(_ModelRuntime):
             params = merge_fixed_params(self.spec, params, self._runtime_keys)
         else:
             refuse_fixed_overrides(self.spec, params, self._runtime_keys)
-            params = {**fixed_values, **params}
+            merged = {**self.spec.get_fixed_values(), **fixed_values, **params}
+            params = self.spec.resolve_mirrors(merged)
         z = self._get_redshift(params)
         wave_rest = self._rest_wavelength
         wave_obs, kernel = self.observation.spectrum_kernel_kwargs(
@@ -12068,7 +12098,7 @@ class SEDModel(_ModelRuntime):
             from tengri.parameters.translate import add_internal_fn_params
 
             full_params = add_internal_fn_params(
-                route_timing_fracs({**fixed_values, **params}, params)
+                route_timing_fracs(self.spec.resolve_mirrors({**fixed_values, **params}), params)
             )
 
         if self._spectrum_lut_active():
@@ -12326,7 +12356,7 @@ class SEDModel(_ModelRuntime):
                 ztable_data=ztable_data,
                 observables_only=not with_state,
             )
-            full = {**fixed_values, **params}
+            full = self.spec.resolve_mirrors({**fixed_values, **params})
             # Part B: spectrum LUT (and, for a joint model, photometry LUT)
             # projected inside the fused kernel. Each projector sums its own
             # ``*_spec_lnu_precomp`` / ``*_phot_lnu_precomp`` family; collect
@@ -13084,7 +13114,7 @@ class SEDModel(_ModelRuntime):
         """
         return frozenset(
             p
-            for p in self.spec.free_params
+            for p in self.spec.untied().free_params
             if p.startswith("dust_")
             and p not in self._EB_ATTEN_FREE_OK
             and p not in self._EB_EMISSION_PARAMS
@@ -13154,7 +13184,7 @@ class SEDModel(_ModelRuntime):
             None,
         )
 
-        free = set(self.spec.free_params)
+        free = set(self.spec.untied().free_params)
         unsafe_free = self._unsafe_free_dust_params()
         # Detect dust emission: check if dust emission is configured.
         # After the component migration, dust_emission_model is set from the spec
@@ -13612,12 +13642,14 @@ class SEDModel(_ModelRuntime):
         ``padded_filters`` are the stellar block's padded curves (None without a stellar
         block). ``z_nodes`` is the response redshift axis, None at one Fixed redshift and
         without WavePrecomp. ``ask`` builds another slot of the model on first ask.
+        ``spec`` is the untied spec: a table bakes free/fixed structure and values, so it
+        must not read a tied parameter's Fixed(0.0) placeholder.
         """
         stellar = next((c for c in chain if getattr(c, "name", "") == "stellar"), None)
         state = getattr(stellar, "_state", None)
         wave_precomp = self._approx.get("wave_precomp")
         return BandTableContext(
-            spec=self.spec,
+            spec=self.spec.untied(),
             wave=self._rest_wavelength,
             bands=self._band_spec(),
             padded_filters=(
@@ -13822,10 +13854,11 @@ class SEDModel(_ModelRuntime):
         Python ``if`` -- never a runtime ``where`` on the traced value of
         ``f_dust``.
         """
-        free = set(self.spec.free_params)
+        spec = self.spec.untied()
+        free = set(spec.free_params)
         if "neb_fdust_frac" in free:
             return True
-        fixed = self.spec.get_fixed_values()
+        fixed = spec.get_fixed_values()
         return float(fixed.get("neb_fdust_frac", 0.0)) != 0.0
 
     def _requested_dust_log_L_ir(self) -> bool:
@@ -13963,7 +13996,10 @@ class SEDModel(_ModelRuntime):
         # live application in its apply(). A Fixed weight was already baked
         # into self.ssp_data in __init__, so this stays None there.
         _agb_dust_ratio = None
-        if getattr(self.spec, "agb_dust", False) and "agb_dust_weight" in self.spec.free_params:
+        if (
+            getattr(self.spec, "agb_dust", False)
+            and "agb_dust_weight" in self.spec.untied().free_params
+        ):
             from tengri.components.stellar.agb_dust_shell import prepare_free_agb_dust_shell
 
             _agb_dust_ratio = prepare_free_agb_dust_shell(self.ssp_data)
@@ -14127,7 +14163,7 @@ class SEDModel(_ModelRuntime):
             for c in chain
         )
         if _live_neb:
-            free_names = self.spec.free_params
+            free_names = self.spec.untied().free_params
             if "neb_fesc" in free_names:
                 lyc_mask_live = True
             else:
@@ -14825,14 +14861,14 @@ class SEDModel(_ModelRuntime):
         ssp_data = resolve_nebular_grid(ssp_data, groups.get("neb"))
         spec = parse_groups(ssp_data=ssp_data, **groups)
         _validate_dust_emission_is_energy_balanced(spec)
-        _validate_torus_frac_fracagn_conflict(spec)
-        _validate_fracagn_norm_policy(spec)
+        _validate_torus_frac_fracagn_conflict(spec.untied())
+        _validate_fracagn_norm_policy(spec.untied())
         _validate_firrc_requires_dust(spec)
-        _validate_radio_q_total_support(spec)
-        _validate_radio_firrc_domain(spec)
+        _validate_radio_q_total_support(spec.untied())
+        _validate_radio_firrc_domain(spec.untied())
         _validate_dale2014_requires_no_sf_radio(spec)
-        _warn_agn_dust_double_count(spec)
-        _warn_dead_gradient_params(spec)
+        _warn_agn_dust_double_count(spec.untied())
+        _warn_dead_gradient_params(spec.untied())
         model = cls(
             spec,
             ssp_data,
