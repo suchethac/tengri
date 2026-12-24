@@ -588,6 +588,11 @@ class DustSEDComponent(TemplateThreading):
     #: Optical-depth nodes ``(tau_a, tau_b)`` of the grid's energy-balance channel,
     #: as tuples of floats; set with ``nebular_from_grid``.
     nebular_eb_tau_grids: tuple | None = None
+    #: Logarithmic offset of the geometric node layout the grids above are in (#3199):
+    #: the stellar energy-balance LUT's own ``tau_log_offset``, carried next to the
+    #: grids so the channel read uses the same interpolation rule. ``None`` is the
+    #: linear layout.
+    nebular_eb_tau_log_offset: float | None = None
     #: Age-interval weight vectors the nebular grid's energy-balance table keeps one
     #: channel for: the absorbed energy is linear in the nebular screen, which is the
     #: ionizing-luminosity mixture of the young and old screens, so the table bakes the
@@ -608,6 +613,7 @@ class DustSEDComponent(TemplateThreading):
                 self,
                 nebular_from_grid=False,
                 nebular_eb_tau_grids=None,
+                nebular_eb_tau_log_offset=None,
                 exact_nebular_energy_balance=False,
             )
             if self.nebular_from_grid
@@ -1362,6 +1368,7 @@ class DustSEDComponent(TemplateThreading):
             tau_a,
             tau_b,
             weights=neb_weights,
+            tau_log_offset=self.nebular_eb_tau_log_offset,
         )
 
     def apply(

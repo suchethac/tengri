@@ -37,9 +37,12 @@ combined at runtime through :math:`y_a`. They are precomputed once on a small
 interpolated and contracted with the weights: no full-wavelength cube.
 
 The spectral integral is held at full SSP resolution (so #622's far-IR exactness
-is preserved); the only approximation is the smooth bilinear interpolation in
+is preserved); the only approximation is the smooth interpolation in
 the two optical-depth axes, where :math:`\int \mathrm{SSP}\, e^{-\tau k}\, d\nu`
-is monotone and well behaved.
+is monotone and well behaved. The node layout is either the default one
+(nodes uniform in :math:`\tau`, a two-node linear read) or, under the
+``eb_tau_nodes="geometric"`` opt-in, nodes uniform in :math:`\ln(\tau + c)`
+with a four-node cubic read (:data:`EB_TAU_LOG_OFFSET`).
 
 This LUT is the precomputed factorization of the canonical energy-balance
 integral :func:`tengri.forward.energy_balance.bolometric_absorbed`: same
@@ -67,7 +70,18 @@ from tengri.components.lyc import LYMAN_LIMIT_AA, edge_trapezoid, ionizing_mask
 from tengri.utils.grid_interp import _clamp_to_hull
 from tengri.utils.resident_bytes import resident_nbytes
 
+#: Offset added to an optical depth before the geometric node axis takes its
+#: logarithm (``u = ln(tau + c)``) [#3199]. Every node of a geometric axis is
+#: uniform in ``u``, and the runtime maps a query the same way. The offset also
+#: covers a prior whose lower bound is 0: with ``c = 0`` the first interval of
+#: such an axis is ``ln(0)``, which is undefined. A read under this axis is
+#: cubic through the bracketing four nodes, so its error is O(h^4) (~1e-4 at
+#: h = ln(400)/23); its derivative with respect to tau jumps between windows by
+#: O(h^3), which is acceptable for HMC.
+EB_TAU_LOG_OFFSET = 0.01
+
 __all__ = [
+    "EB_TAU_LOG_OFFSET",
     "EnergyBalanceLUT",
     "build_energy_balance_lut",
     "build_energy_balance_lut_over_z",
@@ -138,6 +152,15 @@ class EnergyBalanceLUT(NamedTuple):
     #: whole table of this type: its families are the slope siblings of ``B``/``G`` and
     #: the rest. ``None`` on a table built without them; the metallicity read refuses that.
     slopes: EnergyBalanceLUT | None = None
+    #: Logarithmic offset ``c`` of the optical-depth node axis, ``None`` (default)
+    #: for the linear axis: the nodes are uniform in ``tau`` and the read is the
+    #: two-node linear bracket. An array is the geometric layout of #3199: the
+    #: nodes are uniform in ``ln(tau + c)`` and the read is a 4-node Lagrange
+    #: window in that coordinate. ``None`` versus array is pytree structure, so
+    #: it is static under ``jit`` the same way ``ln1pz`` is; a ``bool`` leaf
+    #: would turn into a tracer across a ``jit`` boundary and could not select
+    #: the read.
+    tau_log_offset: jnp.ndarray | None = None
 
     @property
     def nbytes(self) -> int:
@@ -175,6 +198,7 @@ def build_energy_balance_lut(
     lyc_reprocessed_by: str = "young",
     lyc_escape_geometry: str = "screened",
     single_population: bool = False,
+    tau_log_offset: jnp.ndarray | None = None,
 ) -> EnergyBalanceLUT:
     r"""Precompute the young and old population families of the energy balance.
 
@@ -220,6 +244,13 @@ def build_energy_balance_lut(
     single_population : bool, optional
         Build the young family only (single-screen dust: no birth cloud, so
         young and old transmissions coincide at ``tau_bc = 0``).
+    tau_log_offset : ndarray or None, optional
+        Offset ``c`` recorded on the table for the geometric node layout
+        (#3199): ``tau_bc_grid`` / ``tau_diff_grid`` are then uniform in
+        ``ln(tau + c)`` and the contraction reads the table with a four-node
+        window in that coordinate. ``None`` (default) is the linear layout.
+        The nodes above are evaluated as they stand, in physical ``tau``:
+        the builders do not see the logarithm.
 
     Returns
     -------
@@ -344,6 +375,7 @@ def build_energy_balance_lut(
         G_old=G_old,
         B_fesc_old=B_fesc_old,
         G_fesc_old=G_fesc_old,
+        tau_log_offset=None if tau_log_offset is None else jnp.asarray(tau_log_offset),
     )
 
 
@@ -410,41 +442,56 @@ def build_energy_balance_lut_over_z(
     )
 
 
-def _interp_bracket(grid: jnp.ndarray, x: jnp.ndarray) -> tuple[jnp.ndarray, jnp.ndarray]:
-    """Lower bracketing node index and the two linear weights for ``x``.
+def _interp_bracket(
+    grid: jnp.ndarray, x: jnp.ndarray, log_offset: jnp.ndarray | None = None
+) -> tuple[jnp.ndarray, jnp.ndarray]:
+    """Bracketing node index and interpolation weights for ``x``.
 
-    Linear interpolation on a uniform grid touches exactly two nodes, so the
-    dense ``(n_nodes,)`` weight vector this replaces was zero everywhere except
-    at ``i0`` and ``i0 + 1``. Returning just the bracket lets the caller contract
-    a two-node slice of ``G`` instead of all ``n_nodes`` of it.
+    With ``log_offset`` ``None`` the read is the two-node linear bracket on a
+    uniform grid: the dense ``(n_nodes,)`` weight vector it replaces was zero
+    everywhere except at ``i0`` and ``i0 + 1``, so returning just the bracket
+    lets the caller contract a two-node slice of ``G`` instead of all ``n_nodes``
+    of it. With an offset the nodes are uniform in ``ln(tau + c)`` and the read
+    is the 4-point Lagrange window around the query's cell, whose error is
+    O(h^4) in the window spacing.
 
-    The node wavelengths are reconstructed arithmetically (``grid`` is a uniform
-    linspace) rather than gathered, so no indexing op touches ``grid`` itself.
+    The node coordinates are reconstructed arithmetically from the two end
+    nodes (the grid is a uniform linspace in its own coordinate) rather than
+    gathered, so no indexing op touches ``grid`` itself.
 
     Parameters
     ----------
     grid : ndarray, shape (n_nodes,)
-        Uniform ascending grid.
+        Uniform ascending grid, in ``tau`` (optical depth) under either layout.
     x : ndarray, shape ()
         Query point. May lie outside ``grid``; it is held at the nearest end.
+    log_offset : ndarray or None, optional
+        Offset ``c`` of the geometric layout ``ln(tau + c)`` (#3199), or ``None``
+        for the linear layout. ``None`` versus array is pytree structure and is
+        resolved at trace time, never by a conditional on a traced value.
 
     Returns
     -------
     i0 : ndarray, shape (), int32
-        Lower node index, clipped to ``[0, n_nodes - 2]``.
-    weights : ndarray, shape (2,)
-        Weights on nodes ``i0`` and ``i0 + 1``, for ``x`` clamped to the grid
-        hull: a point outside the grid takes the edge node's value.
+        Index of the window's first node: clipped to ``[0, n_nodes - 2]`` for
+        the linear read and ``[0, n_nodes - 4]`` for the geometric one.
+    weights : ndarray, shape (2,) or (4,)
+        Weights on nodes ``i0 ... i0 + len(weights) - 1`` at ``x`` clamped to
+        the grid hull: a point outside the grid takes the edge nodes.
 
     Notes
     -----
     JIT/grad/vmap safe. ``i0`` is piecewise constant, so it carries no gradient;
     the derivative with respect to ``x`` flows entirely through ``weights``,
-    which is the correct derivative of a piecewise-linear interpolant.
+    which is the correct derivative of the piecewise interpolant. The geometric
+    window's derivative jumps by O(h^3) between windows, which HMC tolerates.
     """
     n = grid.shape[0]
     if n == 1:
         return jnp.zeros((), dtype=jnp.int32), jnp.ones((1,), dtype=grid.dtype)
+
+    if log_offset is not None:
+        return _interp_bracket_log(grid, x, log_offset)
 
     dx = grid[1] - grid[0]  # uniform linspace spacing
     x = _clamp_to_hull(x, grid[0], grid[-1])  # hold the edge value (#3611)
@@ -452,6 +499,64 @@ def _interp_bracket(grid: jnp.ndarray, x: jnp.ndarray) -> tuple[jnp.ndarray, jnp
     nodes = grid[0] + dx * (i0.astype(grid.dtype) + jnp.arange(2, dtype=grid.dtype))
     weights = jnp.clip(1.0 - jnp.abs(x - nodes) / dx, 0.0, 1.0)
     return i0, weights
+
+
+def _interp_bracket_log(
+    grid: jnp.ndarray, x: jnp.ndarray, log_offset: jnp.ndarray
+) -> tuple[jnp.ndarray, jnp.ndarray]:
+    """Four-node Lagrange window in ``ln(tau + c)`` on a geometric node axis (#3199).
+
+    The absorbed luminosity is close to linear in ``tau`` at small depth, so a
+    linear read of the node values has a relative error of about ``h_u^2 / 8``
+    in the node spacing ``h_u`` of the ``u = ln(tau + c)`` coordinate, no matter
+    how the nodes are placed. The four-node window of this function carries the
+    read to O(h_u^4).
+
+    Parameters
+    ----------
+    grid : ndarray, shape (n_nodes,), n_nodes >= 4
+        Ascending optical-depth nodes, uniform in ``ln(tau + c)``.
+    x : ndarray, shape ()
+        Query optical depth. May lie outside ``grid``; it is held at the hull.
+    log_offset : ndarray, shape ()
+        Offset ``c`` of the coordinate; a prior with a zero lower bound keeps
+        ``ln(tau + c)`` defined at tau = 0.
+
+    Returns
+    -------
+    i0 : ndarray, shape (), int32
+        Window start, clipped to ``[0, n_nodes - 4]``.
+    weights : ndarray, shape (4,)
+        4-point Lagrange weights at ``t = (u - u_start) / du`` on the window's
+        four nodes ``t = 0, 1, 2, 3``.
+
+    Notes
+    -----
+    JIT/grad/vmap safe, same contract as :func:`_interp_bracket`. Outside the
+    hull the query is clamped, so the window and its weights are exact at the
+    edge nodes.
+    """
+    n = grid.shape[0]
+    c = jnp.asarray(log_offset, grid.dtype)
+    u0 = jnp.log(grid[0] + c)
+    du = jnp.log(grid[1] + c) - u0  # uniform node spacing in u, no gather
+    # Map the query through ln(tau + c) and clamp its CELL into the last three
+    # nodes, so a point outside the hull takes the edge nodes' span: t lands
+    # exactly on t = 0 or t = 3, where the Lagrange window reproduces the edge
+    # node value with a zero derivative, as the linear read does.
+    u = jnp.log(_clamp_to_hull(x, grid[0], grid[-1]) + c)
+    i0 = jnp.clip(jnp.floor((u - u0) / du).astype(jnp.int32) - 1, 0, n - 4)
+    start = u0 + du * i0.astype(grid.dtype)
+    t = jnp.clip((u - start) / du, 0.0, 3.0)
+    # 4-point Lagrange basis on the window's nodes t = 0, 1, 2, 3: each weight is
+    # 1 at its own node and 0 at the other three, and the four sum to 1.
+    w = (
+        -(t - 1.0) * (t - 2.0) * (t - 3.0) / 6.0,
+        t * (t - 2.0) * (t - 3.0) / 2.0,
+        -t * (t - 1.0) * (t - 3.0) / 2.0,
+        t * (t - 1.0) * (t - 2.0) / 6.0,
+    )
+    return i0, jnp.stack(w)
 
 
 def _contract_bg(
@@ -464,6 +569,7 @@ def _contract_bg(
     tau_diff: jnp.ndarray,
     ln1pz: jnp.ndarray | None = None,
     redshift: jnp.ndarray | None = None,
+    tau_log_offset: jnp.ndarray | None = None,
 ) -> jnp.ndarray:
     r"""Per-unit-mass signed absorbed luminosity, :math:`\sum_{m,a} w(B - G)`.
 
@@ -477,8 +583,9 @@ def _contract_bg(
     ``B_fesc``/``G_fesc`` family (#2539 item 1) through the SAME bilinear
     interpolation, instead of duplicating it.
     """
-    i0, w_bc = _interp_bracket(tau_bc_grid, tau_bc)  # (), (2,)
-    j0, w_diff = _interp_bracket(tau_diff_grid, tau_diff)  # (), (2,)
+    # The linear read touches two nodes per axis; the geometric one, four.
+    i0, w_bc = _interp_bracket(tau_bc_grid, tau_bc, tau_log_offset)
+    j0, w_diff = _interp_bracket(tau_diff_grid, tau_diff, tau_log_offset)
 
     # Bilinear interpolation touches four nodes of ``G``, so slice those four
     # out before contracting. Contracting the whole optical-depth grid instead
@@ -537,9 +644,13 @@ def _population_contract(
     """
     grids = (lut.tau_bc_grid, lut.tau_diff_grid)
     if G_old is None or younger_fraction is None:
-        return _contract_bg(B, G, *grids, joint_weights, tau_bc, tau_diff, lut.ln1pz, redshift)
+        return _contract_bg(
+            B, G, *grids, joint_weights, tau_bc, tau_diff, lut.ln1pz, redshift, lut.tau_log_offset
+        )
     y = jnp.asarray(younger_fraction)[None, :]
-    young = _contract_bg(B, G, *grids, joint_weights * y, tau_bc, tau_diff, lut.ln1pz, redshift)
+    young = _contract_bg(
+        B, G, *grids, joint_weights * y, tau_bc, tau_diff, lut.ln1pz, redshift, lut.tau_log_offset
+    )
     old = _contract_bg(
         B_old,
         G_old,
@@ -549,6 +660,7 @@ def _population_contract(
         tau_diff,
         lut.ln1pz,
         redshift,
+        lut.tau_log_offset,
     )
     return young + old
 
@@ -844,6 +956,7 @@ def nebular_grid_absorbed_log10(
     tau_a: jnp.ndarray,
     tau_b: jnp.ndarray,
     weights: jnp.ndarray | None = None,
+    tau_log_offset: jnp.ndarray | None = None,
 ) -> tuple[jnp.ndarray, jnp.ndarray]:
     r"""Absorbed nebular luminosity from the per-Q_H grid: log10 magnitude and sign.
 
@@ -873,6 +986,10 @@ def nebular_grid_absorbed_log10(
     weights : ndarray, shape (K,), optional
         Interval weights mixing the channels (the nebular screen's
         ionizing-luminosity shares); required when ``grid_abs`` has channels.
+    tau_log_offset : ndarray or None, optional
+        Offset ``c`` of the geometric node layout the channels were tabulated
+        on (#3199); ``None`` reads the linear layout. Must be the stellar
+        energy-balance LUT's own offset: the two channels share one axis.
 
     Returns
     -------
@@ -891,8 +1008,8 @@ def nebular_grid_absorbed_log10(
     """
     grid_a = jnp.asarray(tau_grids[0], dtype=grid_abs.dtype)
     grid_b = jnp.asarray(tau_grids[1], dtype=grid_abs.dtype)
-    ia, wa = _interp_bracket(grid_a, tau_a)
-    ib, wb = _interp_bracket(grid_b, tau_b)
+    ia, wa = _interp_bracket(grid_a, tau_a, tau_log_offset)
+    ib, wb = _interp_bracket(grid_b, tau_b, tau_log_offset)
     if grid_abs.ndim == 3:
         if weights is None:
             raise ValueError("nebular_grid_absorbed_log10: a channelled grid needs `weights`.")
