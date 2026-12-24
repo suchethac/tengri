@@ -18,6 +18,7 @@ from tengri import (
     DEFAULT,
     Fixed,
     Observation,
+    Parameters,
     Photometry,
     SEDModel,
     Uniform,
@@ -157,3 +158,52 @@ def test_full_parameter_names_count_as_given(full):
     assert {k: spec.get_distribution(f"igm_{k}").value for k in LOGISTIC} == {
         k: v.value for k, v in LOGISTIC.items()
     }
+
+
+def _flat(approx=None, **overrides):
+    """The flat form, the only one that can tie a parameter to another."""
+    keys = {f"igm_{k}": v for k, v in LOGISTIC.items()}
+    spec = Parameters(
+        mean_sfh_type="const",
+        apply_igm=True,
+        igm_model="asada25",
+        igm_cgm_logistic=True,
+        **{"redshift": Fixed(Z), **keys, **overrides},
+    )
+    bands = Photometry.from_names(["jwst_f090w", "jwst_f115w"])
+    model = SEDModel(spec, _SSP, observation=Observation(photometry=bands), approx=approx)
+    free = model.spec.free_params
+    return model, {n: float(model.spec.get_distribution(n).unstandardize(0.0)) for n in free}
+
+
+_MASS = {"sfh_const_log_total_mass": Fixed(21.5)}
+
+
+@pytest.mark.parametrize("approx", [None, WavePrecomp()])
+@pytest.mark.parametrize(
+    "target, source, value, other, extra",
+    [
+        ("igm_z_mid", "redshift", Z, 8.0, {}),
+        ("igm_dz", "igm_z_mid", 7.2, 0.4, {}),
+        ("redshift", "igm_z_mid", 7.2, Z, {}),
+        ("igm_log_nhi", "sfh_const_log_total_mass", 21.5, 20.0, _MASS),
+    ],
+)
+def test_a_tied_key_takes_its_source_value(target, source, value, other, extra, approx):
+    """A tie is stored as Fixed(0.0); the model pinned at another value is the control."""
+    tied, at = _flat(approx, **extra, **{target: source})
+    pinned, _ = _flat(approx, **extra, **{target: Fixed(value)})
+    control, _ = _flat(approx, **extra, **{target: Fixed(other)})
+    got, want, moved = (np.asarray(m.predict_photometry(at)) for m in (tied, pinned, control))
+    np.testing.assert_allclose(got, want, rtol=1e-12)
+    assert abs(moved[0] / want[0] - 1.0) > 1e-3
+    seen, expected = (m.predict(at).obs_sed() for m in (tied, pinned))
+    np.testing.assert_allclose(seen, expected, rtol=1e-12)
+
+
+@pytest.mark.parametrize("z_mid, warns", [(7.2, False), (4.5, True)])
+def test_the_warning_reads_the_source_of_a_tied_redshift(z_mid, warns):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _flat(redshift="igm_z_mid", igm_z_mid=Fixed(z_mid))
+    assert any("damping wing is zero" in str(w.message) for w in caught) is warns

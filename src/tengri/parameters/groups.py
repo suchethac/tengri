@@ -1277,6 +1277,7 @@ def parse_groups(**kwargs) -> Parameters:
     # missing. Presence has neither failure mode. Introspection callers pass
     # ``_allow_empty_wildcard`` and legitimately have no redshift.
     redshift_was_given = "redshift" in kwargs
+    _refuse_string_value("redshift", "redshift", kwargs.get("redshift"))
 
     # ── Pass 0a: Normalize the preferred ``all_params`` wildcard alias ──
     # Rewrite ``all_params`` -> ``'*'`` in every group dict (and nested
@@ -2039,7 +2040,11 @@ def _narrow_free_priors_to_grid(
     - An explicit user prior is never resolved here; see
       :func:`_refuse_explicit_grid_overhang`.
     """
-    from tengri.components.grid_support import support_shift
+    from tengri.components.grid_support import (
+        SHARED_WITH_DISC,
+        WARN_ONLY_SUPPORT,
+        support_shift,
+    )
     from tengri.config.exceptions import ParameterError
 
     labels: dict[str, str] = {}
@@ -2047,6 +2052,8 @@ def _narrow_free_priors_to_grid(
     for selector, name, support in _selected_grid_supports(structural):
         for pname, (g_lo, g_hi) in support.items():
             if provenance.get(pname) not in _DECLARATION_SOURCED_FREE:
+                continue
+            if (selector, name) in WARN_ONLY_SUPPORT and pname in SHARED_WITH_DISC:
                 continue
             dist = resolved.get(pname)
             if not isinstance(dist, (Uniform, IsotropicInclination)):
@@ -2616,7 +2623,7 @@ def _check_met_bins_fit_cosmic_age(resolved: dict, kwargs: dict) -> None:
         return  # No lookback-time bins to check
 
     # Use configured bin edges if provided, otherwise the default (see #2433).
-    bin_edges_log_yr = met_block.get("met_bin_edges_log_yr", _DEFAULT_MET_BIN_EDGES_LOG_YR)
+    bin_edges_log_yr = met_block.get("met_bin_edges_log_yr", tuple(_DEFAULT_MET_BIN_EDGES_LOG_YR))
 
     # Convert log10(yr) to Gyr: 10^x yr = 10^(x-9) Gyr
     bin_edges_gyr = [10.0 ** (log_yr - 9.0) for log_yr in bin_edges_log_yr]
@@ -10416,6 +10423,11 @@ def parameters_to_groups(spec: Parameters) -> dict:
     dict
         Nested-dict suitable for re-passing to parse_groups(**result).
 
+    Raises
+    ------
+    ParameterError
+        If ``spec`` ties one parameter to another, which a group cannot express.
+
     Notes
     -----
     **Provenance-aware collapsing**: If spec has _group_provenance metadata,
@@ -10487,6 +10499,12 @@ def parameters_to_groups(spec: Parameters) -> dict:
     >>> spec.free_params == roundtripped.free_params
     True
     """
+    if spec.mirrors:
+        ties = ", ".join(f"{target}={source!r}" for target, source in spec.mirrors.items())
+        raise ParameterError(
+            f"to_groups() cannot express a parameter tied to another: {ties}. "
+            f"Keep the flat form Parameters({ties}, ...)."
+        )
     result = {}
     # ``met`` is the only group that owns metallicity parameters, including
     # when the mode is the default delta mode.
@@ -11056,7 +11074,7 @@ def _analyze_wildcard_intent(
 #: cannot drift into three different answers to "was this name requested?"
 #: again -- a bare ``("user_prior", "user_fixed")`` tuple in the first two
 #: once omitted ``user_free``, so `slope_bc: FREE` built and resolved
-#: correctly but vanished on the very next ``to_groups()``/``from_config()``
+#: correctly but vanished on the very next ``to_groups()`` call
 #: round-trip: reparsing the emitted dict gave a model with no free dust
 #: parameter at all, and `predict_photometry` silently accepted (and
 #: ignored) an explicit ``dust_slope_bc`` value for it.
