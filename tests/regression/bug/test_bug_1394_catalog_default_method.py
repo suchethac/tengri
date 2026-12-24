@@ -174,7 +174,7 @@ def test_population_default_is_not_nuts_even_though_nuts_now_runs():
 def test_the_default_supports_the_features_the_native_path_rejects():
     """NUTS must be on the chunkable path, or the default loses functionality.
 
-    ``forward_chunk_size`` / ``n_pad`` / ``devices`` are routed by membership in
+    ``chunk_size`` / ``n_pad`` / ``devices`` are routed by membership in
     these frozensets; a default outside both would silently fall through to the
     sequential path and warn on every one of those kwargs.
     """
@@ -231,19 +231,19 @@ def test_chunk_size_warning_names_every_chunkable_method():
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        # `map` is in neither dispatch set, so forward_chunk_size is ignored and
+        # `map` is in neither dispatch set, so chunk_size is ignored and
         # the advisory fires. The call then proceeds into real work and dies on
         # the None model — irrelevant, the warning is already recorded.
         with contextlib.suppress(Exception):
-            CatalogFitter(None, [{}]).run("map", key=None, forward_chunk_size=2)
+            CatalogFitter(None, [{}]).run("map", key=None, chunk_size=2)
 
-    messages = [str(w.message) for w in caught if "forward_chunk_size" in str(w.message)]
-    assert messages, "no forward_chunk_size advisory was emitted for a non-batched method"
+    messages = [str(w.message) for w in caught if "chunk_size" in str(w.message)]
+    assert messages, "no chunk_size advisory was emitted for a non-batched method"
     message = messages[0]
 
     missing = sorted(name for name in chunkable if name not in message)
     assert not missing, (
-        f"the forward_chunk_size advisory omits chunkable method(s) {missing}. "
+        f"the chunk_size advisory omits chunkable method(s) {missing}. "
         f"It must derive its list from the dispatch sets so it cannot go stale "
         f"again. Got: {message}"
     )
