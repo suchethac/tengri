@@ -497,7 +497,7 @@ class Posterior:
 
     Notes
     -----
-    **Derived quantities**: The ``derived`` property computes stellar mass, SFR,
+    **Derived quantities**: The ``properties`` property computes stellar mass, SFR,
     sSFR, etc. by re-running the forward model on all samples. For MAP results,
     returns scalars; for MCMC/VI results, returns arrays (one per sample).
 
@@ -2837,7 +2837,7 @@ class Posterior:
             Path to HDF5 file saved by :meth:`save`.
         model : SEDModel, optional
             Model reference for derived quantity computation.
-            If provided, enables ``derived``, ``plot_sed()``, ``plot_sfh()``.
+            If provided, enables ``properties``, ``plot_sed()``, ``plot_sfh()``.
 
         Returns
         -------
@@ -3474,9 +3474,8 @@ class Posterior:
         "summary_str",
         "samples",
         "params",
-        "derived",
+        "properties",
         "method",
-        "n_samples",
         "wall_time_s",
         # 2.  Diagnose the fit
         "diagnostics_summary",

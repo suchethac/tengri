@@ -15,12 +15,14 @@ These tests pin the rule rather than only the three symbols that were wrong,
 because a hand-patched list drifts again.
 """
 
+import dataclasses
 import warnings
 
 import pytest
 
 import tengri
 from tengri import _CURATED_DIR
+from tengri.inference.posterior import Posterior
 
 pytestmark = pytest.mark.contract
 
@@ -179,3 +181,10 @@ def test_no_dunder_is_star_exported():
     """
     dunders = sorted(n for n in tengri.__all__ if n.startswith("_"))
     assert dunders == [], f"__all__ exports underscore names: {dunders}"
+
+
+def test_every_name_the_posterior_menu_offers_exists():
+    """``dir(posterior)`` once offered a removed accessor and an attribute that never existed."""
+    fields = {f.name for f in dataclasses.fields(Posterior)}
+    missing = [n for n in Posterior._CURATED_DIR if n not in fields and not hasattr(Posterior, n)]
+    assert missing == []

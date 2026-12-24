@@ -108,7 +108,7 @@ The Fitter builds the loss function from the Model's predictions and the ParamSp
 **`Posterior`** — Results with resampling and diagnostics:
 ```python
 posterior.summary()             # median ± 68% CI
-posterior.derived["stellar_mass"]  # derived quantities per sample
+posterior.properties["stellar_mass"]  # derived quantities per sample
 posterior.resample(key, n=50)   # draw from posterior
 posterior.to_param_spec()       # convert to ParamSpec for mock generation
 posterior.to_arviz()            # ArviZ InferenceData for diagnostics

@@ -306,7 +306,7 @@ Do **not** reach for `_get_dl_cm` as "the obvious helper": it short-circuits to 
 | expression | what it is | status |
 |---|---|---|
 | `state.derived["sed_agn"]`, `state.derived["L_absorbed"]`, … | `ForwardState.derived` — the internal cross-component pipeline dict (ADR-0009) | **not deprecated.** Leave it alone. |
-| `posterior.derived["stellar_mass"]` | the old `Posterior` accessor | **deprecated** → `posterior.properties[...]` |
+| `posterior.derived["stellar_mass"]` | the old `Posterior` accessor | **removed** → `posterior.properties[...]` |
 
 An audit that greps for `.derived` and "migrates" every hit will rewrite the physics accessors in the reproduction notebooks. Grep for `posterior.derived` / `\.derived\[` on a `Posterior`, never bare `.derived`.
 
