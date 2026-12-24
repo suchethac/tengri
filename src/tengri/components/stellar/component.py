@@ -2033,6 +2033,10 @@ def tabulated_history_met_read(
     return joint_met, total_met, lgmet_on_ssp_ages
 
 
+# Jitted so an eager call reuses one program: the loop bodies are new closures each call,
+# and a bare ``fori_loop`` would compile them again every time. ``inline`` leaves traced
+# callers with the same program as before.
+@functools.partial(jax.jit, inline=True)
 def _first_edge_within_eps(fine_age_yr, edges_yr, eps):
     """Lowest-index edge within ``eps * edge`` of each node, in O((n + m) log n) (#2869).
 
@@ -4779,6 +4783,7 @@ class StellarSEDComponent:
         # Stored native slopes: plain SSP cube only (not AGB-scaled, 4D or scatter).
         _stored_slopes = (
             not self.config.lgmet_scatter_declared
+            and not _csp_cube_is_4d
             and ssp_flux_for_csp is ssp.ssp_flux
             and ssp.ssp_flux_slopes is not None
         )

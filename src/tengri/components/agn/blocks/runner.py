@@ -84,6 +84,7 @@ from tengri.components.agn.blocks._grahsp_recipe import (
     grahsp_unbudgeted_lines,
 )
 from tengri.components.agn.blocks._grid_support import (
+    WARN_ONLY_SUPPORT,
     block_grid_support,
     describe_clipping,
 )
@@ -142,7 +143,7 @@ from tengri.components.agn.skirtor import (
     skirtor_disc_dust_wave,
 )
 from tengri.config.exceptions import AdvisoryWarning
-from tengri.parameters.opening_angle import internal_opening
+from tengri.parameters.opening_angle import LIBRARY_GEOMETRY_TORI, internal_opening
 from tengri.utils.grid_interp import loglog_integral, resample_template
 from tengri.utils.scale import (
     log10_add,
@@ -157,7 +158,8 @@ from tengri.utils.scale import (
 #: (``qsogen``, ``grahsp``, ``grahsp_mn12``), which already encode an
 #: inclination-averaged SED; masking them would be double-counting. The
 #: dusty-screen tori (skirtor/fritz) are handled by their own
-#: wavelength-dependent screen above.
+#: wavelength-dependent screen above. The AGNfitter-rX library tori
+#: (``LIBRARY_GEOMETRY_TORI``) take no mask either.
 _SELF_CONTAINED_TORI: frozenset[str] = frozenset({"none", "qsogen", "grahsp", "grahsp_mn12"})
 
 #: Fixed wavelength grids [A] on which the runner measures the bolometric integrals
@@ -381,6 +383,24 @@ DEFAULT_BLOCK_SELECTORS: dict[str, str] = {
     "agn_torus_block": "none",
     "agn_attenuation_block": "none",
 }
+
+
+def _with_derived_eddington_range(
+    param_support: dict[str, tuple[float, float]],
+) -> dict[str, tuple[float, float]]:
+    """``param_support`` with ``agn_log_ledd`` spanning the ratios a deriving disc can reach.
+
+    Such a disc replaces the declared ``agn_log_ledd`` in every line block (#3750), so the
+    declared value says nothing about where on the grid the model sits.
+    """
+    if not {"agn_log_lbol", "agn_log_mbh"} <= param_support.keys():
+        return {k: v for k, v in param_support.items() if k != "agn_log_ledd"}
+    (l_lo, l_hi), (m_lo, m_hi) = param_support["agn_log_lbol"], param_support["agn_log_mbh"]
+    derived = (
+        float(derived_log_eddington_ratio(l_lo, m_hi)),
+        float(derived_log_eddington_ratio(l_hi, m_lo)),
+    )
+    return {**param_support, "agn_log_ledd": derived}
 
 
 def validate_block_recipe(
@@ -607,6 +627,8 @@ agn_torus_block, agn_attenuation_block : str
     # Checked per (block, param) because the same parameters are shared with
     # grid-free analytic discs that legitimately want the wider support.
     if param_support:
+        if selectors["disc"] in EDDINGTON_DERIVING_DISCS:
+            param_support = _with_derived_eddington_range(param_support)
         for category, name in selectors.items():
             for pname, (g_lo, g_hi) in block_grid_support(category, name).items():
                 active = param_support.get(pname)
@@ -618,6 +640,21 @@ agn_torus_block, agn_attenuation_block : str
                 if detail is None:
                     continue  # no reachable value can be clipped
                 extent = f"[{g_lo:g}, {g_hi:g}]"
+                if (f"agn.{category}", name) in WARN_ONLY_SUPPORT:
+                    _emit(
+                        f"Composable AGN: {pname} reaches [{active[0]:g}, {active[1]:g}], but the "
+                        f"{name!r} {category} grid covers {extent}. Outside it the lines are "
+                        "extrapolated for at most half a grid spacing (metallicity: not at all) "
+                        "and then held at that value, where they no longer respond to "
+                        f"{pname}. Keep {pname} within {extent} to stay on the grid."
+                        + (
+                            " This disc sets it from agn_log_lbol and agn_log_mbh."
+                            if pname == "agn_log_ledd"
+                            and selectors["disc"] in EDDINGTON_DERIVING_DISCS
+                            else ""
+                        )
+                    )
+                    continue
                 _emit(
                     f"Composable AGN: {pname} with the {name!r} {category} "
                     f"block: {detail}. The SED there is bit-identical to the "
@@ -1859,11 +1896,11 @@ agn_torus_block, agn_attenuation_block : str
                     if _disc_R is None
                     else jnp.where(_agn_fracAGN > 0.0, 1.0, _sight.transmission)
                 )
-    elif agn_torus_block not in _SELF_CONTAINED_TORI:
+    elif agn_torus_block not in _SELF_CONTAINED_TORI | LIBRARY_GEOMETRY_TORI:
         # The generic tori read the same Type-1/2 weight, one width in cos i, as the dusty-
-        # screen tori and the polar mask: Type 1 iff i < 90 - agn_theta_torus. For
-        # skirtor_agnfitter{,_1p,_2p} and nenkova_agnfitter_{2p,3p} this angle stays an
-        # internal mask default (HIDDEN_MASK_THETA_DEFAULT) that no public name reaches.
+        # screen tori and the polar mask: Type 1 iff i < 90 - agn_theta_torus. The
+        # AGNfitter-rX library tori take no mask: their library already carries the
+        # sightline, and their disc is obscured by agn_ebv_disc alone (#4129).
         _lines_mask = type1_weight(
             params.get("agn_cos_inc", DEFAULT_AGN_COS_INC),
             params.get("agn_theta_torus", DEFAULT_AGN_THETA_TORUS),

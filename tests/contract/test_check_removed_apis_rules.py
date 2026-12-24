@@ -38,9 +38,44 @@ def test_removed_top_level_import_is_flagged(tmp_path, name):
     assert f"`tengri.{name}` was removed" in found[0]
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import tengri\ntengri.list_presets()\n",
+        "import tengri as tg\ntg.presets.describe_preset('x')\n",
+        "from tengri.presets import describe_preset\n",
+        "import tengri.presets\n",
+    ],
+)
+def test_every_spelling_of_the_presets_package_is_flagged(tmp_path, source):
+    found = _reasons(tmp_path, "s.py", source)
+    assert len(found) == 1
+    assert "was removed (#3547)" in found[0]
+
+
+def test_an_attribute_of_another_module_is_not_flagged(tmp_path):
+    assert _reasons(tmp_path, "s.py", "import other\nother.presets\nother.Model\n") == []
+
+
 def test_canonical_top_level_import_is_not_flagged(tmp_path):
     src = "from tengri import SEDModel, Parameters, Spectroscopy, PopulationFitter\n"
     assert _reasons(tmp_path, "s.py", src) == []
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        "from tengri import SEDModel\nm = SEDModel.from_config('ssp.h5')\n",
+        "import tengri\nm = tengri.SEDModel.from_config('ssp.h5')\n",
+    ],
+)
+def test_sedmodel_from_config_is_flagged(tmp_path, src):
+    found = _reasons(tmp_path, "s.py", src)
+    assert len(found) == 1 and "SEDModel.from_config" in found[0]
+
+
+def test_other_from_config_is_not_flagged(tmp_path):
+    assert not _reasons(tmp_path, "s.py", "b = Bibliography.from_config(None)\n")
 
 
 def test_model_method_precompute_spectroscopy_is_flagged(tmp_path):

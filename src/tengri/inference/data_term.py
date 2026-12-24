@@ -818,7 +818,9 @@ def build_data_term(
             if shift is None:
                 return score(predictions(params, call_data_args), call_data_args, noise_spec)
             scaled = scale_flux_data(call_data_args, unit)
-            return score(predictions(params, scaled, unit), scaled, noise_spec) + shift
+            return (
+                jnp.asarray(score(predictions(params, scaled, unit), scaled, noise_spec)) + shift
+            )
         if likelihood is None:
             raise AssertionError(
                 "Legacy χ² fall-through reached for an unexpected configuration. "

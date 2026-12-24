@@ -15,6 +15,7 @@ Nothing here duplicates the general logic; it only translates the key.
 from __future__ import annotations
 
 from tengri.components.grid_support import (
+    WARN_ONLY_SUPPORT,
     GridSupportFn,
     describe_clipping,
     grid_support,
@@ -55,6 +56,7 @@ def block_grid_support(category: str, name: str) -> dict[str, tuple[float, float
 
 
 __all__ = [
+    "WARN_ONLY_SUPPORT",
     "GridSupportFn",
     "block_grid_support",
     "describe_clipping",

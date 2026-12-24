@@ -634,6 +634,12 @@ class Parameters:
 
         # ── Component flags ───────────────────────────────────────
         self.igm_patchy = kwargs.pop("igm_patchy", False)
+        self.igm_cgm_logistic = kwargs.pop("igm_cgm_logistic", False)
+        if self.igm_cgm_logistic and self.igm_model != "asada25":
+            raise ParameterError(
+                "igm_cgm_logistic replaces the column density of igm_model='asada25'; "
+                f"igm_model={self.igm_model!r} has no CGM damping wing"
+            )
         self.dla = kwargs.pop("dla", False)
         self.agn_model = kwargs.pop("agn_model", None)
         # AGN block-recipe selectors (consumed when agn_model="composable").
@@ -700,8 +706,6 @@ class Parameters:
             and self.agn_norm == "cigale_joint"
             and self.dust_agn_screen != "none"
         ):
-            from tengri.config.exceptions import ParameterError
-
             raise ParameterError(
                 f"dust_agn_screen={self.dust_agn_screen!r} is incompatible with "
                 f"agn_norm='cigale_joint'. Both read the dust budget (L_ir, L_absorbed) "
@@ -851,6 +855,7 @@ class Parameters:
             shock=self.shock,
             agb_dust=self.agb_dust,
             igm_patchy=self.igm_patchy,
+            igm_cgm_logistic=self.igm_cgm_logistic,
             dla=self.dla,
             met_mode=self.met_mode,
             alpha_fe_evolving=self.alpha_fe_evolving,
@@ -952,6 +957,13 @@ class Parameters:
             self._valid_param_names = self._valid_param_names - timing_names_to_exclude(
                 resolved_kwargs, self._valid_param_names
             )
+        # A grammar spec arrives with the latent decision made; a flat one makes it here.
+        if not (grammar_validated or timing_keep_all):
+            from tengri.parameters.group_transforms import flat_latent_exclusions
+
+            self._valid_param_names = self._valid_param_names - flat_latent_exclusions(
+                mean_sfh_type, resolved_kwargs, self._valid_param_names, self._defaults
+            )
         self._distributions: dict[str, Distribution] = {}
         self._user_provided: frozenset[str] = frozenset()
         from tengri.parameters.opening_angle import opening_owner
@@ -980,7 +992,8 @@ class Parameters:
                 self._opening_owner, self._distributions["agn_oa_deg"], self.agn_disc_block
             )
         # Timescale bounds are checked once, here, on the declared bounds (#2162).
-        check_timescales(self._distributions)
+        effective = self._effective_distributions()
+        check_timescales(effective)
 
         # Flat-form provenance (#2231). A bare ``Parameters(...)`` call never
         # sees ``parse_groups``'s richer ``_group_provenance`` map: that
@@ -1034,7 +1047,7 @@ class Parameters:
         # itself fail silently. A string-valued Fixed (a categorical choice)
         # reports (None, None) and is skipped.
         param_support: dict[str, tuple[float, float]] = {}
-        for _name, _dist in self._distributions.items():
+        for _name, _dist in effective.items():
             _lo, _hi = _dist.bounds
             if _lo is None or _hi is None:
                 continue
@@ -1047,7 +1060,7 @@ class Parameters:
 
             recipe_params: dict | None = None
             if self.agn_attenuation_block == "polar_dust":
-                _ebv_dist = self._distributions.get("agn_polar_ebv")
+                _ebv_dist = effective.get("agn_polar_ebv")
                 if _ebv_dist is not None and _ebv_dist.is_fixed:
                     recipe_params = {"agn_polar_ebv": float(_ebv_dist.value)}
             validate_block_recipe(
@@ -2166,9 +2179,22 @@ class Parameters:
                 stacklevel=3,
             )
 
+    def _effective_distributions(self) -> dict[str, Distribution]:
+        """The distributions with every tied target carrying its source's."""
+        ties: dict[str, Distribution] = {}
+        for target, source in self._mirrors.items():
+            if source not in self._distributions:
+                raise ParameterError(
+                    f"Parameter '{target}' is tied to '{source}', "
+                    f"but '{source}' is not a parameter of this model. "
+                    f"Tie to another parameter or give it a prior."
+                )
+            ties[target] = self._distributions[source]
+        return {**self._distributions, **ties}
+
     def _validate_bounds(self):
         """Check that distribution bounds respect physical constraints."""
-        for name, dist in self._distributions.items():
+        for name, dist in self._effective_distributions().items():
             if dist.is_fixed:
                 lo = hi = dist.bounds[0]
             else:
@@ -2227,19 +2253,18 @@ class Parameters:
         overlap means the sampler can reach the dead region: measured at 21.8 % of
         prior draws for ``start_frac=Uniform(0.0362663, 0.725327)``, ``end_gyr=Uniform(0, 5)``.
         """
+        dists = self._effective_distributions()
         for greater, lesser, reason in self._ORDERED_PAIRS:
-            if greater not in self._distributions or lesser not in self._distributions:
+            if greater not in dists or lesser not in dists:
                 continue
             # Lowest value ``greater`` can reach vs highest ``lesser`` can reach:
             # the only pair that can violate the ordering. ``bounds`` is a 1-tuple
             # for Fixed and (lo, hi) for a prior, so [0]/[-1] covers both.
-            g_lo = self._distributions[greater].bounds[0]
-            l_hi = self._distributions[lesser].bounds[-1]
+            g_lo = dists[greater].bounds[0]
+            l_hi = dists[lesser].bounds[-1]
             if g_lo > l_hi:
                 continue  # every reachable pair is correctly ordered
-            both_fixed = (
-                self._distributions[greater].is_fixed and self._distributions[lesser].is_fixed
-            )
+            both_fixed = dists[greater].is_fixed and dists[lesser].is_fixed
             if both_fixed:
                 raise ValueError(
                     f"'{greater}' ({g_lo}) must be greater than '{lesser}' ({l_hi}): {reason}."
@@ -2270,11 +2295,12 @@ class Parameters:
         """
         from tengri.components.stellar.sfh import check_specific_sfr_pole
 
+        dists = self._effective_distributions()
         ssfr_name, dt_name = self._SSFR_POLE_PARAMS
-        if ssfr_name not in self._distributions or dt_name not in self._distributions:
+        if ssfr_name not in dists or dt_name not in dists:
             return
-        log_hi = self._distributions[ssfr_name].bounds[-1]
-        dt_hi_yr = self._distributions[dt_name].bounds[-1] * 1e6
+        log_hi = dists[ssfr_name].bounds[-1]
+        dt_hi_yr = dists[dt_name].bounds[-1] * 1e6
         try:
             check_specific_sfr_pole(log_hi, dt_hi_yr)
         except ValueError as exc:
@@ -2354,7 +2380,7 @@ class Parameters:
             it (a flat spec that leaves it out, an ``all_params: FREE`` wildcard); it is fixed
             at 0.0.
         """
-        dist = self._distributions.get("agn_ir_frac")
+        dist = self._effective_distributions().get("agn_ir_frac")
         if dist is None:
             return
         if dist.is_fixed:
@@ -2470,6 +2496,31 @@ class Parameters:
             When resolved, the target takes the value of the source.
         """
         return dict(self._mirrors)
+
+    def untied(self) -> Parameters:
+        """A copy in which every tied parameter carries its source's distribution.
+
+        A tie ``target="source"`` is stored as a ``Fixed(0.0)`` placeholder plus an
+        entry in :attr:`mirrors`, so a build-time read of the spec (fixed values,
+        free sets, table axes) sees the placeholder, not the tied value. This
+        returns a shallow copy whose ``_distributions`` maps every tie target to
+        the source's distribution and whose ``_mirrors`` is empty; the original
+        is unchanged. A target whose source is free is free with the source's
+        prior; a target whose source is Fixed is Fixed at that value. Ties are
+        direct only (chains are refused at construction), so one lookup per
+        target suffices.
+
+        Returns
+        -------
+        Parameters
+            ``self`` when there are no ties; otherwise the untied copy.
+        """
+        if not self._mirrors:
+            return self
+        new_spec = copy.copy(self)
+        object.__setattr__(new_spec, "_distributions", self._effective_distributions())
+        object.__setattr__(new_spec, "_mirrors", {})
+        return new_spec
 
     # ── Public API ────────────────────────────────────────────────────
 
@@ -2701,6 +2752,7 @@ class Parameters:
         Notes
         -----
         For fixed parameters, the returned Distribution has ``is_fixed=True``.
+        A tied parameter (:attr:`mirrors`) returns its source's distribution.
         For free parameters, the returned Distribution is one of Uniform,
         Gaussian, LogUniform, LogNormal, StudentT, or other prior types.
 
@@ -2717,7 +2769,7 @@ class Parameters:
         """
         if name not in self._distributions:
             raise KeyError(f"Unknown parameter '{name}'")
-        return self._distributions[name]
+        return self._distributions[self._mirrors.get(name, name)]
 
     def get_fixed_values(self) -> dict[str, float]:
         """Extract all numeric fixed parameter values as a dict.
@@ -2739,6 +2791,9 @@ class Parameters:
 
         Notes
         -----
+        A parameter tied to a Fixed source has the source's value; one tied to a
+        free source is left out, because its value is sampled (:meth:`resolve_mirrors`).
+
         This is useful for freezing parameters before optimization, or for
         passing to upstream code that requires a flat parameter vector.
 
@@ -2754,7 +2809,8 @@ class Parameters:
         0.1
         """
         result: dict[str, float] = {}
-        for name, dist in self._distributions.items():
+        for name in self._distributions:
+            dist = self.get_distribution(name)
             if dist.is_fixed:
                 v = dist.bounds[0]
                 if v is not None:
@@ -2793,7 +2849,7 @@ class Parameters:
         """
         if name not in self._distributions:
             raise KeyError(f"Unknown parameter '{name}'")
-        return self._distributions[name].is_fixed
+        return self.get_distribution(name).is_fixed
 
     def fixed_value(self, name: str) -> float | str | None:
         """Get the fixed value of a parameter.
@@ -2826,7 +2882,7 @@ class Parameters:
         """
         if name not in self._distributions:
             raise KeyError(f"Unknown parameter '{name}'")
-        dist = self._distributions[name]
+        dist = self.get_distribution(name)
         if not dist.is_fixed:
             raise ValueError(f"Parameter '{name}' is not fixed")
         v = dist.bounds[0]
@@ -3047,7 +3103,8 @@ class Parameters:
             xi_key = jax.random.fold_in(key, _stable_param_seed("sfh_field_xi"))
             params["sfh_field_xi"] = jax.random.normal(xi_key, shape=(self._n_grid,))
 
-        return self.resolve_mirrors(params)
+        # A target tied to a Fixed parameter is itself fixed, so it is omitted too.
+        return {**params, **{t: params[s] for t, s in self._mirrors.items() if s in params}}
 
     def sample_batch(self, key: jax.Array, n: int) -> dict[str, jnp.ndarray]:
         """Draw n random samples from all parameter prior distributions.
@@ -3291,6 +3348,9 @@ class Parameters:
             # wildcard_active=False branch in parameters/groups.py.
             "wildcard_fixed_inactive": f"[{WILDCARD_ALIAS} Fixed(DEFAULT) -> inactive]",
             "registry_default": "[default]",
+            # A default the selected component frees (#4129: an AGNfitter-rX library
+            # torus leaves the disc's own reddening free, as AGNfitter-rX does).
+            "registry_default_library_free": "[default FREE for this torus]",
             # The "_grid" suffix marks a declared free prior that was
             # intersected with the selected component's template grid, whose
             # axes it overhung. Shown, never silent: the printed range is then
@@ -3530,6 +3590,10 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     "foreground_ebmv_mw": content("foreground dust affects model"),
     "foreground_law": content("foreground extinction law determines parameters"),
     "foreground_rv": content("foreground RV affects model"),
+    "igm_cgm_logistic": exclude(
+        "True exactly when igm_z_mid, igm_dz and igm_log_nhi are registered, and the "
+        "fixed_names/free_names tail of cache_key carries those"
+    ),
     "igm_model": content("IGM model selection determines parameters"),
     "igm_patchy": content("patchy IGM affects model"),
     "lgmet_scatter": content("metallicity scatter determines model behavior"),

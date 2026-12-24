@@ -147,7 +147,7 @@ accessors (`_get_internal_params`) → prediction
 methods (`predict_sfh` / `predict_rest_sed` / `predict_obs_sed` /
 `predict_photometry` / `predict_spectrum`) → the JIT kernel builder
 (`predict_observables_jit`, `_template_data_for_jit`) → component-chain
-assembly (`_build_component_chain`) → `SEDModel.build()` / `from_config()`
+assembly (`_build_component_chain`) → `SEDModel.build()`
 → thin `fit*`/`mock*` delegates into `forward/convenience.py`.
 
 **`inference/fitter.py`** (~3k lines): `Fitter.__init__` → method resolution
@@ -167,7 +167,4 @@ ADR-0010) → posterior-sample drawing helpers.
   packages (benchmarks, profiling helpers, data hygiene). The actual physics
   and inference are in `components/`, `observation/`, `inference/`,
   `forward/`.
-- **Not in `presets/`** — that's a small library of canned model + observation
-  pairs for tests and demos, not the recipes you'd use day-to-day. For those,
-  use `tengri.recipes`.
 

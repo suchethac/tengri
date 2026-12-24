@@ -257,6 +257,9 @@ def scan_tree(tree: ast.AST):
 #: docs/dev/NAMING_CONTRACT.md.
 _REMOVED_TENGRI_NAMES = {
     "Model": "`tengri.Model` was removed -- build with `SEDModel.build(...)`",
+    "build_model_from_config": (
+        "`build_model_from_config` was removed (#3547) -- use `SEDModel.build(...)`"
+    ),
     "ParamSpec": "`tengri.ParamSpec` was removed -- use `tengri.Parameters`",
     "HierarchicalFitter": (
         "`tengri.HierarchicalFitter` was removed -- use `tengri.PopulationFitter`"
@@ -270,6 +273,26 @@ _REMOVED_TENGRI_NAMES = {
         "`tengri.effective_metallicity` was removed in #3411 -- met_logzsol is the total "
         "metallicity on every grid; alpha enhancement needs a 4-D `_afe` grid"
     ),
+    "presets": (
+        "`tengri.presets` was removed (#3547) -- curated starting points live in "
+        "`tengri.recipes`; list them with `tengri.list_recipes()`"
+    ),
+    "list_presets": "`tengri.list_presets` was removed (#3547) -- use `tengri.list_recipes()`",
+    "describe_preset": (
+        "`tengri.presets.describe_preset` was removed (#3547) -- use "
+        "`tengri.registry.describe_recipe(name)`"
+    ),
+    "register_preset": (
+        "`tengri.presets.register_preset` was removed (#3547) -- write a plain function "
+        "that calls `SEDModel.build(...)`"
+    ),
+    "resolve_preset": (
+        "`tengri.presets.resolve_preset` was removed (#3547) -- call the function in "
+        "`tengri.recipes`"
+    ),
+    "synthesizer_default": (
+        "`tengri.presets.synthesizer_default` was removed (#3547) -- use `tengri.recipes`"
+    ),
 }
 
 _BURSTY_LOGP_REASON = (
@@ -282,6 +305,9 @@ _GALAXY_CONSTRUCTORS = frozenset({"from_arrays", "from_observation", "load_resul
 _SED_FIT_REASON = (
     "`SEDModel.fit` was removed (#3547 D2) -- use `ForwardModel.build(sed=model, "
     "observation=obs).fit(data, noise, method=...)`"
+)
+_SED_FROM_CONFIG_REASON = (
+    "`SEDModel.from_config` was removed (#3547) -- build a model with `SEDModel.build(...)`"
 )
 
 
@@ -374,11 +400,31 @@ def _scan_removed_names(tree: ast.AST):
     """Yield (lineno, reason) for the names removed in #3358."""
     module_names = _sps_precompute_names(tree)
     sed_models = _sed_model_names(tree)
+    tengri_names = {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+        if alias.name == "tengri"
+    }
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module == "tengri" and node.level == 0:
             for alias in node.names:
                 if alias.name in _REMOVED_TENGRI_NAMES:
                     yield node.lineno, _REMOVED_TENGRI_NAMES[alias.name]
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in tengri_names
+            and node.attr in _REMOVED_TENGRI_NAMES
+            and node.attr != "Galaxy"  # its calls have their own rule below
+        ):
+            yield node.lineno, _REMOVED_TENGRI_NAMES[node.attr]
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            modules = [node.module or ""] if isinstance(node, ast.ImportFrom) else []
+            modules += [alias.name for alias in node.names] if isinstance(node, ast.Import) else []
+            if any(f"{m}.".startswith("tengri.presets.") for m in modules):
+                yield node.lineno, _REMOVED_TENGRI_NAMES["presets"]
         if isinstance(node, ast.ImportFrom) and any(
             alias.name == "bursty_continuity_prior_logp" for alias in node.names
         ):
@@ -402,6 +448,15 @@ def _scan_removed_names(tree: ast.AST):
                 )
             ):
                 yield node.lineno, _SED_FIT_REASON
+            if (
+                isinstance(fn, ast.Attribute)
+                and fn.attr == "from_config"
+                and (
+                    (isinstance(fn.value, ast.Name) and fn.value.id == "SEDModel")
+                    or (isinstance(fn.value, ast.Attribute) and fn.value.attr == "SEDModel")
+                )
+            ):
+                yield node.lineno, _SED_FROM_CONFIG_REASON
             if (
                 isinstance(fn, ast.Attribute)
                 and fn.attr == "precompute_spectroscopy"

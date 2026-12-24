@@ -1059,6 +1059,20 @@ def project_spectrum_kernel_split(
     return flux
 
 
+def _require_dust_tables(state, *tables) -> None:
+    """Refuse a table projection whose dust published a screen but no band or pixel table."""
+    if state.derived.get("dust_diff_transmission") is None:
+        return
+    if all(table is None for table in tables):
+        from tengri.config.exceptions import PrecomputeRefusal
+
+        raise PrecomputeRefusal(
+            "This model's dust attenuation publishes no transmission at the bands or "
+            "pixels, so the precomputed tables would return unreddened light. Use the "
+            "exact path: approx=None."
+        )
+
+
 @dataclasses.dataclass(frozen=True)
 class Observation:
     """Unified observation configuration.
@@ -2226,6 +2240,7 @@ class Observation:
         # on a model built without WavePrecomp.
         a_lut = state.derived.get("dust_attenuation_precomp")
         a_bc_lut = state.derived.get("dust_bc_attenuation_precomp")
+        _require_dust_tables(state, a_lut, a_bc_lut)
         # Dust attenuation applies to STELLAR + nebular (both arise from the
         # photosphere + birth cloud / diffuse ISM). AGN has its own attenuation
         # parameters (``agn_ebv_*``) and is not attenuated by the stellar dust
@@ -2847,6 +2862,7 @@ class Observation:
         t_bc = state.derived.get("dust_spec_bc_transmission_precomp")
         t_diff = state.derived.get("dust_spec_diff_transmission_precomp")
         t_single = state.derived.get("dust_spec_transmission_precomp")
+        _require_dust_tables(state, t_single, t_bc)
         stellar_young = state.derived.get("stellar_spec_lnu_young_precomp")
         # The instrument-only bucket (nebular emission after dust), mirroring the exact
         # path's ``sed_nebular`` group; the stellar bucket is the remainder.
@@ -2868,7 +2884,7 @@ class Observation:
             # Single-component: uniform screen T(λ_pix) on the attenuable bucket.
             total_spec_lnu = dust_attenuable * t_single + unattenuated
             nebular_dust = nebular_phi * t_single
-        # else: no dust LUT published, leave total_spec_lnu unattenuated.
+        # else: no dust component, leave total_spec_lnu unattenuated.
 
         # A line contributor's light has its own screen (inside its table) and takes the
         # instrument kernel alone, like the nebular emission.

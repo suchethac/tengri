@@ -256,3 +256,73 @@ def test_published_log_cube_is_the_log_of_the_published_cube(met, groups):
         np.testing.assert_allclose(got[name], want[name], rtol=1e-10, atol=1e-12, err_msg=name)
     if groups:
         assert "agb_dust_weight" in moving
+
+
+_ALPHA_NODES = (-0.2, 0.0, 0.4)
+_FIXED_AGB = {"agb_dust_weight": 1.3}
+_AT = {"sfh_const_log_total_mass": 10.0, "met_logzsol": -0.4}
+
+
+def _ionizing_output(flux, *, alpha_nodes=None, slopes=None, met=None, groups=None, at=None):
+    """``(lnu_age_ion, nion)`` of a small model on a synthetic SSP cube."""
+    n_age, n_wave = flux.shape[-2:]
+    ssp = SSPData(
+        ssp_wave=jnp.linspace(300.0, 9000.0, n_wave),
+        ssp_flux=jnp.asarray(flux),
+        ssp_lg_age_gyr=jnp.linspace(-3.0, 1.0, n_age),
+        ssp_lgmet=jnp.asarray([-3.0, -2.2, -1.5]),
+        ssp_alpha_fe=None if alpha_nodes is None else jnp.asarray(alpha_nodes),
+        ssp_flux_slopes=None if slopes is None else jnp.asarray(slopes),
+        source="fsps_mist_synthetic",
+    )
+    curve = FilterCurve(
+        wave=jnp.linspace(4000.0, 5000.0, 20), trans=jnp.full(20, 0.5), name="flat"
+    )
+    model = SEDModel.build(
+        ssp_data=ssp,
+        observation=Observation(photometry=Photometry(filters=(curve,))),
+        sfh={"type": "const", "log_total_mass": Uniform(8.0, 12.0)},
+        met={**_MET, **(met or {})},
+        redshift=Fixed(0.05),
+        **(groups or {}),
+    )
+    params = {**model.spec.sample(jax.random.PRNGKey(1)), **_AT, **(at or {})}
+    derived = model.predict_state(params).derived
+    return np.asarray(derived["lnu_age_ion"]), 10.0 ** float(derived["log_nion"])
+
+
+@pytest.mark.parametrize("slopes", ["3d", "4d"])
+@pytest.mark.parametrize("path", ["scalar", "scalar-agb", "ramp", "ramp-agb"])
+def test_alpha_grid_ionizing_output_ignores_stored_slopes(path, slopes):
+    """On an [alpha/Fe] grid the ionizing cube and photon rate are the alpha mix of 3-D models.
+
+    Stored metallicity slopes belong to a plain 3-D cube. Attached to a 4-D cube they broke
+    the contraction, so the grid carries slopes here and must give what it gives without them.
+    The reference never enters the 4-D code: 3-D models without slopes, one per alpha node,
+    mixed linearly. With a free AGB weight and one alpha value the cube is mixed first.
+    """
+    rng = np.random.default_rng(7)
+    flux = rng.uniform(0.5, 1.5, (3, 3, 6, 80)) * 1e-3
+    shape = flux.shape if slopes == "4d" else flux[:, 0].shape
+    stored = rng.uniform(-1.0, 1.0, shape) * 1e-3
+    agb = path.endswith("agb")
+    groups, at = (_AGB, _FIXED_AGB) if agb else ({}, {})
+    if path.startswith("ramp"):
+        met = {"alpha_fe_evolving": True, "alpha_fe_old": Fixed(0.1), "alpha_fe_young": Fixed(0.1)}
+    else:
+        met = {"alpha_fe": Fixed(0.1)}
+    cube, nion = _ionizing_output(
+        flux, alpha_nodes=_ALPHA_NODES, slopes=stored, met=met, groups=groups, at=at
+    )
+
+    # alpha = 0.1 lies a quarter of the way from node 0.0 to node 0.4
+    if path == "scalar-agb":
+        want_cube, want_nion = _ionizing_output(
+            0.75 * flux[:, 1] + 0.25 * flux[:, 2], groups=groups, at=at
+        )
+    else:
+        low, high = (_ionizing_output(flux[:, k], groups=groups, at=at) for k in (1, 2))
+        want_cube, want_nion = (0.75 * a + 0.25 * b for a, b in zip(low, high, strict=True))
+    assert np.max(want_cube) > 0
+    np.testing.assert_allclose(cube, want_cube, rtol=1e-12)
+    np.testing.assert_allclose(nion, want_nion, rtol=1e-12)
