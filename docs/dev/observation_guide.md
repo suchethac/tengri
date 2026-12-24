@@ -522,7 +522,7 @@ sigma_eff = sqrt(sigma_obs^2 + (f_cal * model)^2)
 ```python
 from tengri import NoiseModel
 
-noise = NoiseModel(calibration_floor=0.02)  # fixed 2% floor
+noise = NoiseModel(noise_frac_cal=0.02)  # fixed 2% floor
 ```
 
 This creates a `Fixed(0.02)` parameter named `noise_frac_cal` in the model.
@@ -534,7 +534,7 @@ Make the calibration floor a free parameter by passing a `Distribution`:
 ```python
 from tengri import NoiseModel, Uniform
 
-noise = NoiseModel(calibration_floor=Uniform(0.01, 0.15))
+noise = NoiseModel(noise_frac_cal=Uniform(0.01, 0.15))
 ```
 
 This creates a free parameter `noise_frac_cal ~ Uniform(0.01, 0.15)` that
@@ -546,7 +546,7 @@ For outlier-robust fitting, use a Student-t likelihood instead of Gaussian:
 
 ```python
 noise = NoiseModel(
-    calibration_floor=Uniform(0.01, 0.10),
+    noise_frac_cal=Uniform(0.01, 0.10),
     student_t_dof=5.0,   # degrees of freedom; lower = heavier tails
 )
 ```
@@ -584,7 +584,7 @@ obs = Observation(
         wave_obs,
         calibration=PolynomialCalibration(order=3, prior_sigma=0.1),
     ),
-    noise=NoiseModel(calibration_floor=0.02),
+    noise=NoiseModel(noise_frac_cal=0.02),
 )
 
 print(obs.is_joint)      # True
@@ -650,7 +650,7 @@ are automatically merged into `Parameters`.
 ```python
 obs = Observation(
     spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=wave_obs, calibration=PolynomialCalibration(order=3, prior_sigma=0.1)),
-    noise=NoiseModel(calibration_floor=Uniform(0.01, 0.15)),
+    noise=NoiseModel(noise_frac_cal=Uniform(0.01, 0.15)),
 )
 
 # obs.get_all_params() returns:
@@ -715,7 +715,7 @@ Every observation has a `.summary()` method following the same convention as
 obs = Observation(
     photometry=Photometry.from_names(["jwst_f200w", "jwst_f356w", "jwst_f444w"]),
     spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=wave_obs, calibration=PolynomialCalibration(order=3, prior_sigma=0.1)),
-    noise=NoiseModel(calibration_floor=Uniform(0.01, 0.15)),
+    noise=NoiseModel(noise_frac_cal=Uniform(0.01, 0.15)),
 )
 
 print(obs.summary())
@@ -794,7 +794,7 @@ fitter = Fitter(model, spec_flux, spec_noise, data_type="spectroscopy")
 # NEW -- observation declares everything, auto-merge handles params
 obs = Observation(
     spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=wave_obs, calibration=PolynomialCalibration(order=2, prior_sigma=0.1)),
-    noise=NoiseModel(calibration_floor=Uniform(0.01, 0.15)),
+    noise=NoiseModel(noise_frac_cal=Uniform(0.01, 0.15)),
 )
 model = SEDModel(spec, ssp, observation=obs)  # auto-precomputes, auto-merges
 fitter = Fitter(model, spec_flux, spec_noise)
@@ -871,7 +871,7 @@ obs = Observation(
         eline_marginalize=True,      # marginalize emission line amplitudes
     ),
     noise=NoiseModel(
-        calibration_floor=Uniform(0.01, 0.15),  # free calibration floor
+        noise_frac_cal=Uniform(0.01, 0.15),  # free calibration floor
     ),
 )
 
@@ -915,7 +915,7 @@ obs = Observation(
         wave_obs,
         calibration=PolynomialCalibration(order=3, prior_sigma=0.1),
     ),
-    noise=NoiseModel(calibration_floor=0.02),  # fixed 2% floor
+    noise=NoiseModel(noise_frac_cal=0.02),  # fixed 2% floor
 )
 
 spec = Parameters(
@@ -1040,7 +1040,7 @@ obs = Observation(
         lsf_n_bins=32,            # more bins for high-R data
     ),
     noise=NoiseModel(
-        calibration_floor=Uniform(0.01, 0.10),
+        noise_frac_cal=Uniform(0.01, 0.10),
         student_t_dof=5.0,        # robust to outliers (cosmic rays, sky residuals)
     ),
 )
@@ -1183,7 +1183,7 @@ Frozen dataclass. Configures the noise model.
 
 | Parameter           | Type                      | Default | Description                                         |
 |--------------------|---------------------------|---------|-----------------------------------------------------|
-| `calibration_floor` | `float` or `Distribution` | `0.0`   | Fractional calibration floor. Float = fixed, Distribution = free param |
+| `noise_frac_cal` | `float` or `Distribution` | `0.0`   | Fractional calibration floor. Float = fixed, Distribution = free param |
 | `student_t_dof`     | `float` or `None`         | `None`  | Student-t degrees of freedom. None = Gaussian likelihood |
 
 **Methods:**
@@ -1196,8 +1196,8 @@ Frozen dataclass. Configures the noise model.
 
 | Input                                      | Generated parameter                     |
 |-------------------------------------------|-----------------------------------------|
-| `calibration_floor=0.0`                   | (none)                                  |
-| `calibration_floor=0.02`                  | `noise_frac_cal = Fixed(0.02)`          |
-| `calibration_floor=Uniform(0.01, 0.15)`  | `noise_frac_cal = Uniform(0.01, 0.15)` |
+| `noise_frac_cal=0.0`                   | (none)                                  |
+| `noise_frac_cal=0.02`                  | `noise_frac_cal = Fixed(0.02)`          |
+| `noise_frac_cal=Uniform(0.01, 0.15)`  | `noise_frac_cal = Uniform(0.01, 0.15)` |
 | `student_t_dof=5.0`                       | `noise_dof = Fixed(5.0)`               |
 | `student_t_dof=None`                      | (none)                                  |

@@ -2,7 +2,7 @@
   {
     "n_gal": 4,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 20.33,
     "wall_s_warm": 14.64,
     "compile_s_approx": 5.69,
@@ -45,7 +45,7 @@
   {
     "n_gal": 8,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 20.52,
     "wall_s_warm": 14.22,
     "compile_s_approx": 6.3,
@@ -88,7 +88,7 @@
   {
     "n_gal": 16,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 21.2,
     "wall_s_warm": 14.12,
     "compile_s_approx": 7.07,
@@ -131,7 +131,7 @@
   {
     "n_gal": 32,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 22.1,
     "wall_s_warm": 14.82,
     "compile_s_approx": 7.27,
@@ -174,7 +174,7 @@
   {
     "n_gal": 64,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 23.26,
     "wall_s_warm": 16.78,
     "compile_s_approx": 6.48,
@@ -217,7 +217,7 @@
   {
     "n_gal": 128,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 24.46,
     "wall_s_warm": 19.37,
     "compile_s_approx": 5.09,
@@ -260,7 +260,7 @@
   {
     "n_gal": 256,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 32.84,
     "wall_s_warm": 24.93,
     "compile_s_approx": 7.91,
@@ -303,7 +303,7 @@
   {
     "n_gal": 512,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 43.99,
     "wall_s_warm": 33.99,
     "compile_s_approx": 10.0,
@@ -346,7 +346,7 @@
   {
     "n_gal": 1024,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 62.76,
     "wall_s_warm": 53.24,
     "compile_s_approx": 9.52,
@@ -389,7 +389,7 @@
   {
     "n_gal": 2048,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 106.53,
     "wall_s_warm": 97.39,
     "compile_s_approx": 9.14,
@@ -432,7 +432,7 @@
   {
     "n_gal": 4096,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 211.41,
     "wall_s_warm": 203.18,
     "compile_s_approx": 8.23,
@@ -475,7 +475,7 @@
   {
     "n_gal": 8192,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 394.17,
     "wall_s_warm": 388.02,
     "compile_s_approx": 6.15,
@@ -518,7 +518,7 @@
   {
     "n_gal": 16384,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 780.58,
     "wall_s_warm": 780.86,
     "compile_s_approx": 0.0,
@@ -561,7 +561,7 @@
   {
     "n_gal": 32768,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 1552.97,
     "wall_s_warm": 1554.77,
     "compile_s_approx": 0.0,
@@ -604,7 +604,7 @@
   {
     "n_gal": 65536,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": -1,
     "rss_delta_gb": -1,
     "error": "TIMEOUT after 5400s (likely XLA compile hang)"
@@ -612,7 +612,7 @@
   {
     "n_gal": 4,
     "method": "native_vi_linear",
-    "forward_chunk_size": 2,
+    "chunk_size": 2,
     "wall_s": 18.24,
     "wall_s_warm": 13.34,
     "compile_s_approx": 4.9,
@@ -655,7 +655,7 @@
   {
     "n_gal": 8,
     "method": "native_vi_linear",
-    "forward_chunk_size": 2,
+    "chunk_size": 2,
     "wall_s": 18.45,
     "wall_s_warm": 13.95,
     "compile_s_approx": 4.5,
@@ -698,7 +698,7 @@
   {
     "n_gal": 16,
     "method": "native_vi_linear",
-    "forward_chunk_size": 2,
+    "chunk_size": 2,
     "wall_s": 20.03,
     "wall_s_warm": 13.36,
     "compile_s_approx": 6.67,
@@ -741,7 +741,7 @@
   {
     "n_gal": 32,
     "method": "native_vi_linear",
-    "forward_chunk_size": 2,
+    "chunk_size": 2,
     "wall_s": 18.81,
     "wall_s_warm": 14.71,
     "compile_s_approx": 4.09,
@@ -784,7 +784,7 @@
   {
     "n_gal": 64,
     "method": "native_vi_linear",
-    "forward_chunk_size": 2,
+    "chunk_size": 2,
     "wall_s": 19.95,
     "wall_s_warm": 16.11,
     "compile_s_approx": 3.84,
@@ -827,7 +827,7 @@
   {
     "n_gal": 128,
     "method": "native_vi_linear",
-    "forward_chunk_size": 2,
+    "chunk_size": 2,
     "wall_s": 23.25,
     "wall_s_warm": 18.19,
     "compile_s_approx": 5.06,
@@ -870,7 +870,7 @@
   {
     "n_gal": 256,
     "method": "native_vi_linear",
-    "forward_chunk_size": 2,
+    "chunk_size": 2,
     "wall_s": 29.19,
     "wall_s_warm": 22.95,
     "compile_s_approx": 6.24,
@@ -913,7 +913,7 @@
   {
     "n_gal": 512,
     "method": "native_vi_linear",
-    "forward_chunk_size": 2,
+    "chunk_size": 2,
     "wall_s": 38.19,
     "wall_s_warm": 32.17,
     "compile_s_approx": 6.02,
@@ -956,7 +956,7 @@
   {
     "n_gal": 1024,
     "method": "native_vi_linear",
-    "forward_chunk_size": 2,
+    "chunk_size": 2,
     "wall_s": 58.34,
     "wall_s_warm": 50.56,
     "compile_s_approx": 7.78,
@@ -999,7 +999,7 @@
   {
     "n_gal": 2048,
     "method": "native_vi_linear",
-    "forward_chunk_size": 2,
+    "chunk_size": 2,
     "wall_s": 98.43,
     "wall_s_warm": 92.06,
     "compile_s_approx": 6.37,
@@ -1042,7 +1042,7 @@
   {
     "n_gal": 4096,
     "method": "native_vi_linear",
-    "forward_chunk_size": 2,
+    "chunk_size": 2,
     "wall_s": 191.91,
     "wall_s_warm": 187.51,
     "compile_s_approx": 4.41,
@@ -1085,7 +1085,7 @@
   {
     "n_gal": 8192,
     "method": "native_vi_linear",
-    "forward_chunk_size": 2,
+    "chunk_size": 2,
     "wall_s": 374.87,
     "wall_s_warm": 371.44,
     "compile_s_approx": 3.43,
@@ -1128,7 +1128,7 @@
   {
     "n_gal": 16384,
     "method": "native_vi_linear",
-    "forward_chunk_size": 2,
+    "chunk_size": 2,
     "wall_s": 742.04,
     "wall_s_warm": 740.99,
     "compile_s_approx": 1.05,
@@ -1171,7 +1171,7 @@
   {
     "n_gal": 32768,
     "method": "native_vi_linear",
-    "forward_chunk_size": 2,
+    "chunk_size": 2,
     "wall_s": 1476.67,
     "wall_s_warm": 1476.72,
     "compile_s_approx": 0.0,
@@ -1214,7 +1214,7 @@
   {
     "n_gal": 65536,
     "method": "native_vi_linear",
-    "forward_chunk_size": 2,
+    "chunk_size": 2,
     "wall_s": -1,
     "rss_delta_gb": -1,
     "error": "TIMEOUT after 5400s (likely XLA compile hang)"
@@ -1222,7 +1222,7 @@
   {
     "n_gal": 4,
     "method": "native_vi_linear",
-    "forward_chunk_size": 4,
+    "chunk_size": 4,
     "wall_s": 18.17,
     "wall_s_warm": 12.73,
     "compile_s_approx": 5.44,
@@ -1265,7 +1265,7 @@
   {
     "n_gal": 8,
     "method": "native_vi_linear",
-    "forward_chunk_size": 4,
+    "chunk_size": 4,
     "wall_s": 18.55,
     "wall_s_warm": 13.48,
     "compile_s_approx": 5.07,
@@ -1308,7 +1308,7 @@
   {
     "n_gal": 16,
     "method": "native_vi_linear",
-    "forward_chunk_size": 4,
+    "chunk_size": 4,
     "wall_s": 19.31,
     "wall_s_warm": 14.08,
     "compile_s_approx": 5.23,
@@ -1351,7 +1351,7 @@
   {
     "n_gal": 32,
     "method": "native_vi_linear",
-    "forward_chunk_size": 4,
+    "chunk_size": 4,
     "wall_s": 18.93,
     "wall_s_warm": 14.7,
     "compile_s_approx": 4.23,
@@ -1394,7 +1394,7 @@
   {
     "n_gal": 64,
     "method": "native_vi_linear",
-    "forward_chunk_size": 4,
+    "chunk_size": 4,
     "wall_s": 20.7,
     "wall_s_warm": 16.0,
     "compile_s_approx": 4.69,
@@ -1437,7 +1437,7 @@
   {
     "n_gal": 128,
     "method": "native_vi_linear",
-    "forward_chunk_size": 4,
+    "chunk_size": 4,
     "wall_s": 21.79,
     "wall_s_warm": 17.95,
     "compile_s_approx": 3.83,
@@ -1480,7 +1480,7 @@
   {
     "n_gal": 256,
     "method": "native_vi_linear",
-    "forward_chunk_size": 4,
+    "chunk_size": 4,
     "wall_s": 28.51,
     "wall_s_warm": 21.89,
     "compile_s_approx": 6.63,
@@ -1523,7 +1523,7 @@
   {
     "n_gal": 512,
     "method": "native_vi_linear",
-    "forward_chunk_size": 4,
+    "chunk_size": 4,
     "wall_s": 34.85,
     "wall_s_warm": 29.74,
     "compile_s_approx": 5.11,
@@ -1566,7 +1566,7 @@
   {
     "n_gal": 1024,
     "method": "native_vi_linear",
-    "forward_chunk_size": 4,
+    "chunk_size": 4,
     "wall_s": 52.85,
     "wall_s_warm": 45.97,
     "compile_s_approx": 6.87,
@@ -1609,7 +1609,7 @@
   {
     "n_gal": 2048,
     "method": "native_vi_linear",
-    "forward_chunk_size": 4,
+    "chunk_size": 4,
     "wall_s": 85.86,
     "wall_s_warm": 80.83,
     "compile_s_approx": 5.03,
@@ -1652,7 +1652,7 @@
   {
     "n_gal": 4096,
     "method": "native_vi_linear",
-    "forward_chunk_size": 4,
+    "chunk_size": 4,
     "wall_s": 168.35,
     "wall_s_warm": 161.48,
     "compile_s_approx": 6.87,
@@ -1695,7 +1695,7 @@
   {
     "n_gal": 8192,
     "method": "native_vi_linear",
-    "forward_chunk_size": 4,
+    "chunk_size": 4,
     "wall_s": 323.07,
     "wall_s_warm": 319.66,
     "compile_s_approx": 3.41,
@@ -1738,7 +1738,7 @@
   {
     "n_gal": 16384,
     "method": "native_vi_linear",
-    "forward_chunk_size": 4,
+    "chunk_size": 4,
     "wall_s": 653.26,
     "wall_s_warm": 649.29,
     "compile_s_approx": 3.97,
@@ -1781,7 +1781,7 @@
   {
     "n_gal": 32768,
     "method": "native_vi_linear",
-    "forward_chunk_size": 4,
+    "chunk_size": 4,
     "wall_s": 1286.84,
     "wall_s_warm": 1292.53,
     "compile_s_approx": 0.0,
@@ -1824,7 +1824,7 @@
   {
     "n_gal": 65536,
     "method": "native_vi_linear",
-    "forward_chunk_size": 4,
+    "chunk_size": 4,
     "wall_s": -1,
     "rss_delta_gb": -1,
     "error": "TIMEOUT after 5400s (likely XLA compile hang)"
@@ -1832,7 +1832,7 @@
   {
     "n_gal": 8,
     "method": "native_vi_linear",
-    "forward_chunk_size": 8,
+    "chunk_size": 8,
     "wall_s": 19.8,
     "wall_s_warm": 14.34,
     "compile_s_approx": 5.46,
@@ -1875,7 +1875,7 @@
   {
     "n_gal": 16,
     "method": "native_vi_linear",
-    "forward_chunk_size": 8,
+    "chunk_size": 8,
     "wall_s": 22.32,
     "wall_s_warm": 15.04,
     "compile_s_approx": 7.28,
@@ -1918,7 +1918,7 @@
   {
     "n_gal": 32,
     "method": "native_vi_linear",
-    "forward_chunk_size": 8,
+    "chunk_size": 8,
     "wall_s": 21.32,
     "wall_s_warm": 16.26,
     "compile_s_approx": 5.05,
@@ -1961,7 +1961,7 @@
   {
     "n_gal": 64,
     "method": "native_vi_linear",
-    "forward_chunk_size": 8,
+    "chunk_size": 8,
     "wall_s": 24.62,
     "wall_s_warm": 14.62,
     "compile_s_approx": 10.0,
@@ -2004,7 +2004,7 @@
   {
     "n_gal": 128,
     "method": "native_vi_linear",
-    "forward_chunk_size": 8,
+    "chunk_size": 8,
     "wall_s": 22.14,
     "wall_s_warm": 18.0,
     "compile_s_approx": 4.14,
@@ -2047,7 +2047,7 @@
   {
     "n_gal": 256,
     "method": "native_vi_linear",
-    "forward_chunk_size": 8,
+    "chunk_size": 8,
     "wall_s": 28.91,
     "wall_s_warm": 21.96,
     "compile_s_approx": 6.95,
@@ -2090,7 +2090,7 @@
   {
     "n_gal": 512,
     "method": "native_vi_linear",
-    "forward_chunk_size": 8,
+    "chunk_size": 8,
     "wall_s": 34.81,
     "wall_s_warm": 26.75,
     "compile_s_approx": 8.06,
@@ -2133,7 +2133,7 @@
   {
     "n_gal": 1024,
     "method": "native_vi_linear",
-    "forward_chunk_size": 8,
+    "chunk_size": 8,
     "wall_s": 43.4,
     "wall_s_warm": 39.1,
     "compile_s_approx": 4.29,
@@ -2176,7 +2176,7 @@
   {
     "n_gal": 2048,
     "method": "native_vi_linear",
-    "forward_chunk_size": 8,
+    "chunk_size": 8,
     "wall_s": 70.45,
     "wall_s_warm": 63.77,
     "compile_s_approx": 6.68,
@@ -2219,7 +2219,7 @@
   {
     "n_gal": 4096,
     "method": "native_vi_linear",
-    "forward_chunk_size": 8,
+    "chunk_size": 8,
     "wall_s": -1,
     "rss_delta_gb": -1,
     "error": "elf._build_compositional_kernels()\n                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tengri/src/tengri/forward/sed_model.py\", line 885, in _build_compositional_kernels\n    exact_sed = build_exact_sed(self)\n                ^^^^^^^^^^^^^^^^^^^^^\n  File \"/tengri/src/tengri/forward/_kernels/exact.py\", line 63, in build_exact_sed\n    dt = model._forward_dtype\n         ^^^^^\nNameError: name 'model' is not defined\n"
@@ -2227,7 +2227,7 @@
   {
     "n_gal": 16,
     "method": "native_vi_linear",
-    "forward_chunk_size": 16,
+    "chunk_size": 16,
     "wall_s": -1,
     "rss_delta_gb": -1,
     "error": "elf._build_compositional_kernels()\n                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tengri/src/tengri/forward/sed_model.py\", line 885, in _build_compositional_kernels\n    exact_sed = build_exact_sed(self)\n                ^^^^^^^^^^^^^^^^^^^^^\n  File \"/tengri/src/tengri/forward/_kernels/exact.py\", line 63, in build_exact_sed\n    dt = model._forward_dtype\n         ^^^^^\nNameError: name 'model' is not defined\n"
@@ -2235,7 +2235,7 @@
   {
     "n_gal": 32,
     "method": "native_vi_linear",
-    "forward_chunk_size": 32,
+    "chunk_size": 32,
     "wall_s": -1,
     "rss_delta_gb": -1,
     "error": "elf._build_compositional_kernels()\n                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tengri/src/tengri/forward/sed_model.py\", line 885, in _build_compositional_kernels\n    exact_sed = build_exact_sed(self)\n                ^^^^^^^^^^^^^^^^^^^^^\n  File \"/tengri/src/tengri/forward/_kernels/exact.py\", line 63, in build_exact_sed\n    dt = model._forward_dtype\n         ^^^^^\nNameError: name 'model' is not defined\n"
@@ -2243,7 +2243,7 @@
   {
     "n_gal": 64,
     "method": "native_vi_linear",
-    "forward_chunk_size": 64,
+    "chunk_size": 64,
     "wall_s": -1,
     "rss_delta_gb": -1,
     "error": "^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tengri/src/tengri/forward/sed_model.py\", line 885, in _build_compositional_kernels\n    exact_sed = build_exact_sed(self)\n                ^^^^^^^^^^^^^^^^^^^^^\n  File \"/tengri/src/tengri/forward/_kernels/exact.py\", line 63, in build_exact_sed\n    dt = state.forward_dtype\n         ^^^^^^^^^^^^^^^^^^^\nAttributeError: 'SEDModel' object has no attribute 'forward_dtype'. Did you mean: '_forward_dtype'?\n"
@@ -2251,7 +2251,7 @@
   {
     "n_gal": 128,
     "method": "native_vi_linear",
-    "forward_chunk_size": 128,
+    "chunk_size": 128,
     "wall_s": -1,
     "rss_delta_gb": -1,
     "error": "^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tengri/src/tengri/forward/sed_model.py\", line 885, in _build_compositional_kernels\n    exact_sed = build_exact_sed(self)\n                ^^^^^^^^^^^^^^^^^^^^^\n  File \"/tengri/src/tengri/forward/_kernels/exact.py\", line 63, in build_exact_sed\n    dt = state.forward_dtype\n         ^^^^^^^^^^^^^^^^^^^\nAttributeError: 'SEDModel' object has no attribute 'forward_dtype'. Did you mean: '_forward_dtype'?\n"
@@ -2259,7 +2259,7 @@
   {
     "n_gal": 256,
     "method": "native_vi_linear",
-    "forward_chunk_size": 256,
+    "chunk_size": 256,
     "wall_s": -1,
     "rss_delta_gb": -1,
     "error": "^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tengri/src/tengri/forward/sed_model.py\", line 885, in _build_compositional_kernels\n    exact_sed = build_exact_sed(self)\n                ^^^^^^^^^^^^^^^^^^^^^\n  File \"/tengri/src/tengri/forward/_kernels/exact.py\", line 63, in build_exact_sed\n    dt = state.forward_dtype\n         ^^^^^^^^^^^^^^^^^^^\nAttributeError: 'SEDModel' object has no attribute 'forward_dtype'. Did you mean: '_forward_dtype'?\n"

@@ -515,13 +515,13 @@ shock={'type': 'mappings', 'norm': 'lhalpha', 'lhalpha': 10**42}  # erg/s
 - `'type'`: IGM model: `'inoue'` (Inoue+2014, default), `'madau'` (Madau+1995), `'meiksin06'` (Meiksin 2006), `'none'` (off).
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
 - `'patchy'`: Patchy reionization: bool, default `False`. Adds the damping wing and Gunn-Peterson absorption of a partly neutral IGM outside an ionized bubble on top of the Inoue+2014 mean IGM, with parameters `x_HI` (volume-averaged neutral fraction) and `bubble_mpc` (bubble radius [proper Mpc]). At `x_HI = 0` it equals the mean IGM.
-- `'dla'`: Damped Lyman alpha: omit for no DLA, or provide `{'type': ...}` for DLA models (e.g., `{'type': 'dla_lookback'}` to evolve DLA properties with redshift).
+- `'dla'`: Damped Lyman alpha: omit for no DLA, or give a dict of its parameters: `log_n_hi` (log10 column density [cm^-2]), `z` (absorber redshift; the source redshift when omitted), `b_turb` (turbulent broadening [km/s]) and `temp` (gas temperature [K]).
 
 **Minimal example:**
 ```python
 igm={'type': 'inoue'}  # Smooth IGM
 igm={'type': 'inoue', 'patchy': True, 'x_HI': Uniform(0, 1)}  # Patchy reionization
-igm={'type': 'inoue', 'dla': {'type': 'dla_lookback'}}  # With evolving DLA
+igm={'type': 'inoue', 'dla': {'log_n_hi': Uniform(19, 22)}}  # With a DLA of free column density
 ```
 
 **Gotchas:**
@@ -681,6 +681,8 @@ redshift=0.05                         # Auto-converts to Fixed(0.05)
 - **Redshift is REQUIRED**. Omitting it raises `ParameterError` listing the three allowed forms.
 - A free redshift (Uniform or Distribution) is **expensive** with precompute (`approx=WavePrecomp(...)`). See the [performance guide](performance/compilation.md) for details.
 - IGM models apply **only** to observed-frame wavelengths, so redshift **must** be known for IGM to work.
+
+**Cosmology:** luminosities, masses and ages assume one fixed cosmology, Planck 2018 as in `astropy.cosmology.Planck18` (H0 = 67.66 km/s/Mpc, Om0 = 0.30966, radiation and one 0.06 eV neutrino included). Its age of the universe is 13.787 Gyr at z = 0 and 3.277 Gyr at z = 2. `SEDModel.build` has no cosmology setting: passing `cosmology=` raises `ValueError` ("Unknown group key"). To convert a fitted stellar mass or luminosity to another cosmology at fixed redshift, multiply by (D_L,other / D_L,Planck18)^2, where `tengri.cosmology.luminosity_distance` gives tengri's own D_L in cm. Ages are not rescaled by this, because the SFH time limit uses the age of the universe at that redshift.
 
 ---
 

@@ -132,7 +132,8 @@ def test_lines_only_prior_width_is_the_eline_prior_sigma(prior_sigma):
 _MARG_LINES = ("Hbeta", "OIII_5007", "Halpha")
 _MARG_R = 300.0
 _MARG_SIGMA_KMS = 120.0
-_MARG_PRIOR_SIGMA = 1.0e-15
+_MARG_FLUX = 4.3e-27  # level of the 10^10 Msun template spectrum [erg/s/cm2/Hz]
+_MARG_PRIOR_SIGMA = 0.8 * _MARG_FLUX
 _MARG_WAVE = np.linspace(4000.0, 7500.0, 160)
 
 
@@ -188,8 +189,8 @@ def _marg_template(
 
 def _marg_data(seed: int = 0):
     rng = np.random.default_rng(seed)
-    flux = rng.normal(1.3e-15, 0.1e-15, _MARG_WAVE.size)
-    sigma = np.full(_MARG_WAVE.size, 0.1e-15)
+    flux = _MARG_FLUX * rng.normal(1.0, 0.08, _MARG_WAVE.size)
+    sigma = np.full(_MARG_WAVE.size, 0.08 * _MARG_FLUX)
     return flux, sigma
 
 
@@ -452,7 +453,7 @@ def _model_matched_data(ssp, z):
     The truth is the float64 spectrum of the same template at log10 M = 10. The data is
     the truth plus noise at the level of sigma, and sigma is 10% of the truth plus a floor of
     1e-2 of its peak, so sigma stays representable in float32. The line prior width is the peak,
-    the same ratio to the continuum as the 1e-15 width had to the 1.3e-15 flux.
+    about the ratio to the continuum that ``_MARG_PRIOR_SIGMA`` has to ``_MARG_FLUX``.
     """
     truth = np.asarray(
         _marg_template(ssp).predict_spectrum({"sfh_dpl_log_total_mass": 10.0, "redshift": z})

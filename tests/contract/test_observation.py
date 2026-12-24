@@ -53,20 +53,20 @@ class TestNoiseModel:
         assert nc.get_params() == {}
 
     def test_fixed_calibration_floor(self):
-        """Float calibration_floor > 0 → Fixed distribution in get_params()."""
-        nc = NoiseModel(calibration_floor=0.05)
+        """Float noise_frac_cal > 0 → Fixed distribution in get_params()."""
+        nc = NoiseModel(noise_frac_cal=0.05)
         params = nc.get_params()
         assert "noise_frac_cal" in params
         assert isinstance(params["noise_frac_cal"], Fixed)
 
     def test_zero_calibration_floor(self):
-        """Float calibration_floor == 0 → no param."""
-        nc = NoiseModel(calibration_floor=0.0)
+        """Float noise_frac_cal == 0 → no param."""
+        nc = NoiseModel(noise_frac_cal=0.0)
         assert nc.get_params() == {}
 
     def test_free_calibration_floor(self):
-        """Distribution calibration_floor → free param in get_params()."""
-        nc = NoiseModel(calibration_floor=Uniform(0.01, 0.15))
+        """Distribution noise_frac_cal → free param in get_params()."""
+        nc = NoiseModel(noise_frac_cal=Uniform(0.01, 0.15))
         params = nc.get_params()
         assert "noise_frac_cal" in params
         assert isinstance(params["noise_frac_cal"], Uniform)
@@ -79,8 +79,8 @@ class TestNoiseModel:
         assert isinstance(params["noise_dof"], Fixed)
 
     def test_both_params(self):
-        """Both calibration_floor and student_t together."""
-        nc = NoiseModel(calibration_floor=Uniform(0.01, 0.1), student_t_dof=10.0)
+        """Both noise_frac_cal and student_t together."""
+        nc = NoiseModel(noise_frac_cal=Uniform(0.01, 0.1), student_t_dof=10.0)
         params = nc.get_params()
         assert len(params) == 2
         assert "noise_frac_cal" in params
@@ -90,7 +90,7 @@ class TestNoiseModel:
         """Cannot mutate fields after creation."""
         nc = NoiseModel()
         with pytest.raises(dataclasses.FrozenInstanceError):
-            nc.calibration_floor = 0.1
+            nc.noise_frac_cal = 0.1
 
 
 # ── Photometry ────────────────────────────────────────────────────
@@ -428,7 +428,7 @@ class TestObservation:
     def test_get_all_params_merges(self, phot):
         """Collects from spectroscopy + noise configs."""
         sc = Spectroscopy(wave_obs=_make_wave_obs(), calibration=_sampled(2))
-        nc = NoiseModel(calibration_floor=Uniform(0.01, 0.1))
+        nc = NoiseModel(noise_frac_cal=Uniform(0.01, 0.1))
         obs = Observation(photometry=phot, spectroscopy=sc, noise=nc)
         params = obs.get_all_params()
         assert "cal_c1" in params
@@ -445,7 +445,7 @@ class TestObservation:
 
     def test_with_noise_only(self, phot):
         """NoiseModel without spectroscopy → noise params only."""
-        nc = NoiseModel(calibration_floor=0.03)
+        nc = NoiseModel(noise_frac_cal=0.03)
         obs = Observation(photometry=phot, noise=nc)
         params = obs.get_all_params()
         assert "noise_frac_cal" in params
