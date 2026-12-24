@@ -143,7 +143,7 @@ from tengri.components.agn.skirtor import (
     skirtor_disc_dust_wave,
 )
 from tengri.config.exceptions import AdvisoryWarning
-from tengri.parameters.opening_angle import internal_opening
+from tengri.parameters.opening_angle import LIBRARY_GEOMETRY_TORI, internal_opening
 from tengri.utils.grid_interp import loglog_integral, resample_template
 from tengri.utils.scale import (
     log10_add,
@@ -158,7 +158,8 @@ from tengri.utils.scale import (
 #: (``qsogen``, ``grahsp``, ``grahsp_mn12``), which already encode an
 #: inclination-averaged SED; masking them would be double-counting. The
 #: dusty-screen tori (skirtor/fritz) are handled by their own
-#: wavelength-dependent screen above.
+#: wavelength-dependent screen above. The AGNfitter-rX library tori
+#: (``LIBRARY_GEOMETRY_TORI``) take no mask either.
 _SELF_CONTAINED_TORI: frozenset[str] = frozenset({"none", "qsogen", "grahsp", "grahsp_mn12"})
 
 #: Fixed wavelength grids [A] on which the runner measures the bolometric integrals
@@ -1894,11 +1895,11 @@ agn_torus_block, agn_attenuation_block : str
                     if _disc_R is None
                     else jnp.where(_agn_fracAGN > 0.0, 1.0, _sight.transmission)
                 )
-    elif agn_torus_block not in _SELF_CONTAINED_TORI:
+    elif agn_torus_block not in _SELF_CONTAINED_TORI | LIBRARY_GEOMETRY_TORI:
         # The generic tori read the same Type-1/2 weight, one width in cos i, as the dusty-
-        # screen tori and the polar mask: Type 1 iff i < 90 - agn_theta_torus. For
-        # skirtor_agnfitter{,_1p,_2p} and nenkova_agnfitter_{2p,3p} this angle stays an
-        # internal mask default (HIDDEN_MASK_THETA_DEFAULT) that no public name reaches.
+        # screen tori and the polar mask: Type 1 iff i < 90 - agn_theta_torus. The
+        # AGNfitter-rX library tori take no mask: their library already carries the
+        # sightline, and their disc is obscured by agn_ebv_disc alone (#4129).
         _lines_mask = type1_weight(
             params.get("agn_cos_inc", DEFAULT_AGN_COS_INC),
             params.get("agn_theta_torus", DEFAULT_AGN_THETA_TORUS),

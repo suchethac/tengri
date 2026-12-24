@@ -61,6 +61,7 @@ import math
 import warnings
 
 from tengri.parameters._builders import _resolve_lazy_bucket
+from tengri.parameters.group_transforms import physical_given_for_latent
 from tengri.parameters.timing import alias_gyr_timings, gyr_supplies_fraction
 from tengri.utils.physics_constants import LOG10_ZSUN
 
@@ -422,16 +423,6 @@ def _refuse_latents_outside_latent_mode(params, spec):
                 ) from None
 
 
-def _physical_given_for_latent(name, params):
-    """True when ``name`` is a transform latent whose physical names are all in ``params``."""
-    from tengri.parameters.group_transforms import _REGISTRY
-
-    return any(
-        name in t.latent_names and all(p in params for p in t.physical_names)
-        for t in _REGISTRY.values()
-    )
-
-
 def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_params: bool = True):
     """Translate a public parameter dict to internal names with unit conversion.
 
@@ -540,7 +531,7 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
                     internal[int_name] = translated
                     if is_sfh:
                         internal[pub_name] = translated
-            elif not _physical_given_for_latent(pub_name, params):
+            elif not physical_given_for_latent(pub_name, params):
                 raise KeyError(f"Free parameter '{pub_name}' not found in params dict")
 
     # Handle field latent vector (both full and short names)
@@ -767,7 +758,7 @@ def check_missing_free_params(params, spec, param_map=None):
             continue
         if pub_name == "sfh_field_xi" and "psd_xi" in params:
             continue
-        if _physical_given_for_latent(pub_name, params):
+        if physical_given_for_latent(pub_name, params):
             continue
         if gyr_supplies_fraction(pub_name, params):
             continue

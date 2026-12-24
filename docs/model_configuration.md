@@ -619,7 +619,6 @@ molecular={'h2': {'type': 'powerlaw', 'tau_si': Fixed(0.0), 'rates': 'flower_rou
 - `'blr'`: Broad-line region sub-block (with `'type'`, `'all_params'`, parameters).
 - `'feii'`: Iron emission sub-block (with `'type'`, `'all_params'`, parameters).
 - `'atten'`: AGN-specific attenuation sub-block (with `'type'`, `'all_params'`, parameters, and `'law'` for dust law selection).
-- `'lines'`: Deprecated: expands to `'nlr'` + `'blr'`.
 
 **Minimal example:**
 ```python
