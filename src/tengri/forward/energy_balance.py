@@ -288,6 +288,7 @@ def bolometric_absorbed_log10(
     *,
     wave: jnp.ndarray,
     lyman_cutoff_aa: float | None = LYMAN_LIMIT_AA,
+    sed_unit_log10: float = 0.0,
 ) -> tuple[jnp.ndarray, jnp.ndarray]:
     r"""log10 of the absorbed bolometric luminosity, the float32-safe contract.
 
@@ -331,6 +332,8 @@ def bolometric_absorbed_log10(
         (integrates ``side="all"``); a value excludes the ionizing side
         (``side="nonionizing"``) with the step placed exactly at that value.
         Default :data:`tengri.components.lyc.LYMAN_LIMIT_AA` (911.76 Å).
+    sed_unit_log10 : float, optional
+        Log10 of the unit the SEDs are carried in; added back so the result is log10 erg/s.
 
     Returns
     -------
@@ -363,7 +366,8 @@ def bolometric_absorbed_log10(
     integrand = absorbed_integrand(sed_intrinsic, sed_attenuated, wave, lyman_cutoff_aa)
     side = "all" if lyman_cutoff_aa is None else "nonionizing"
     edge_aa = LYMAN_LIMIT_AA if lyman_cutoff_aa is None else lyman_cutoff_aa
-    return _log10_signed_edge_integral(integrand, wave, side=side, edge_aa=edge_aa)
+    log_mag, sign = _log10_signed_edge_integral(integrand, wave, side=side, edge_aa=edge_aa)
+    return (log_mag + sed_unit_log10, sign) if sed_unit_log10 != 0.0 else (log_mag, sign)
 
 
 def log10_fdust_lyc_credit(log_l_lyc: jnp.ndarray, f_dust: jnp.ndarray) -> jnp.ndarray:

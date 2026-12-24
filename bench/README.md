@@ -28,7 +28,7 @@ conventions.
 | `scripts/benchmark_vi_native_vs_nifty.py` | geoVI: pure-JAX `native_vi_nonlinear` vs the NIFTy.re reference path |
 | `scripts/benchmark_vi_xlarge.py` | VI scaling on stochastic-SFH problems with D >> 100 |
 | `scripts/benchmark_population_native.py` | Hierarchical PopulationFitter: per-iteration cost vs N galaxies |
-| `scripts/benchmark_catalog_throughput.py` | Catalog MCMC: galaxies/s vs `forward_chunk_size`, sampler, precision and devices — with R-hat / ESS on every row |
+| `scripts/benchmark_catalog_throughput.py` | Catalog MCMC: galaxies/s vs `chunk_size`, sampler, precision and devices — with R-hat / ESS on every row |
 | `scripts/benchmark_adam_vs_lbfgs.py` | MAP optimizers head-to-head |
 | `scripts/benchmark_cue.py` | Cue (Li+2025) nebular emulator timing in isolation |
 | `scripts/benchmark_loss_timing.py` | Per-call loss / negative-log-posterior timing |

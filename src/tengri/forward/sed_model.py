@@ -142,7 +142,7 @@ from tengri.utils.grid import (
 )
 from tengri.utils.host_array import device_table
 from tengri.utils.physics_constants import C_KM_S, GAUSSIAN_FWHM_PER_SIGMA
-from tengri.utils.scale import apply_log10_scale, log10_four_pi_dl2
+from tengri.utils.scale import apply_log10_scale, log10_four_pi_dl2, sed_unit_log10
 
 #: Gaussian-stencil quadrature for :meth:`SEDModel._line_igm_transmission`
 #: (#2520): a line is not a delta function in observed wavelength, so the
@@ -605,21 +605,6 @@ class WavePrecomp:
         Use ``band_integration="taylor"``. This flag selected the scheme only in
         combination with ``n_subbands=0``; on its own it was silently inert,
         which meant asking for Taylor returned quadrature."""
-
-    fast_dust_emission: bool = False
-    """Approximate the dust IR re-emission *band projection* when its exact, fast
-    form is unavailable. For a ``modified_blackbody`` with fixed shape (``dust_T``,
-    ``dust_beta_ir``, ``dust_epsilon_mbb``) and fixed ``redshift``, the template is
-    linear in ``L_ir`` and its per-band integral ``R`` is precomputed once
-    (CIGALE ``dl2014`` style): the exact ``L_ir × R`` projection is then used
-    automatically, fastest *and* exact, no flag needed. This flag only bites when
-    that constant ``R`` cannot be formed (free emission shape / redshift, or
-    structured templates): ``True`` then samples the self-normalizing template at
-    the filter effective wavelength instead of integrating it through each
-    bandpass, much cheaper than the exact per-band integral (#622), at a
-    band-shape approximation (smooth on a modified blackbody; up to a few percent
-    on a band crossing a steep IR rise or a PAH complex). The energy balance is
-    unaffected either way."""
 
     _VALID_BAND_INTEGRATION: ClassVar[tuple[str, ...]] = (
         "quadrature",
@@ -3084,6 +3069,14 @@ def feature_lut_serves_line_channel(model) -> bool:
         return False
     has_catalog = getattr(model, "_has_line_catalog", None)
     return not (callable(has_catalog) and has_catalog())
+
+
+def _physical_rest_sed(state, sed):
+    """``sed`` in erg/s/Hz: undo the float32 hat unit U = 2**100 at a public surface (#1388).
+
+    A no-op (the same array) when the state carries no unit or 0.0, so float64 is untouched.
+    """
+    return sed * 2.0**100 if getattr(state, "sed_unit_log10", 0.0) != 0.0 else sed
 
 
 #: With a radio block on, a band past a dust template's red end is checked only out to this
@@ -5892,8 +5885,12 @@ class SEDModel(_ModelRuntime):
         # AGN config inherits the verdict.
         state_lo = self.predict_state(params_lo, fixed_values=fixed_values)
         state_hi = self.predict_state(params_hi, fixed_values=fixed_values)
-        sed_lo = SEDResult(wavelength=state_lo.wave, sed=state_lo.sed_intrinsic)
-        sed_hi = SEDResult(wavelength=state_hi.wave, sed=state_hi.sed_intrinsic)
+        sed_lo = SEDResult(
+            wavelength=state_lo.wave, sed=_physical_rest_sed(state_lo, state_lo.sed_intrinsic)
+        )
+        sed_hi = SEDResult(
+            wavelength=state_hi.wave, sed=_physical_rest_sed(state_hi, state_hi.sed_intrinsic)
+        )
 
         # F1: Check for non-finite values (NaN, Inf). If either SED contains non-finite
         # values, the measurement cannot be made and the model must be fixed.
@@ -7694,14 +7691,18 @@ class SEDModel(_ModelRuntime):
             # but the orchestrator hasn't been wired to that extension
             # yet). Mismatched shapes would otherwise break boolean
             # masking on (wavelength, sed) pairs in test_panchromatic_*.
-            return SEDResult(wavelength=state.wave, sed=state.sed_intrinsic)
+            return SEDResult(
+                wavelength=state.wave, sed=_physical_rest_sed(state, state.sed_intrinsic)
+            )
         # Custom rest-frame wavelength grid: interpolate the orchestrator's
         # SED onto it. Pure post-processing, keeps the orchestrator's
         # internal grid contract (state.wave / state.derived[...]) clean,
         # at the same accuracy a user gets from
         # ``np.interp(custom_wave, ssp_wave, sed)``.
         wave_target = jnp.asarray(wave)
-        sed_interp = jnp.interp(wave_target, state.wave, state.sed_intrinsic)
+        sed_interp = jnp.interp(
+            wave_target, state.wave, _physical_rest_sed(state, state.sed_intrinsic)
+        )
         return SEDResult(wavelength=wave_target, sed=sed_interp)
 
     def predict_obs_sed(self, params, wave=None):
@@ -8554,7 +8555,7 @@ class SEDModel(_ModelRuntime):
             # Merged view, as in predict_observables_jit. Fixed values enter here through the
             # runtime fixed_values input; the inference objectives close over theirs as constants.
             full = {**fixed_values, **params}
-            state = self.predict_state(
+            state = self._predict_state_scaled(
                 params,
                 fixed_values=fixed_values,
                 ssp_data=ssp_data,
@@ -10051,7 +10052,9 @@ class SEDModel(_ModelRuntime):
         if state is None:
             rest = self._predict_rest_sed(params, fixed_values=fixed_values)
         else:
-            rest = SEDResult(wavelength=state.wave, sed=state.sed_intrinsic)
+            rest = SEDResult(
+                wavelength=state.wave, sed=_physical_rest_sed(state, state.sed_intrinsic)
+            )
         wave_rest, flux_rest = rest.wavelength, rest.sed
         if broaden:
             flux_rest = broaden_index_sed(wave_rest, flux_rest, sigma_v_kms)
@@ -10625,7 +10628,9 @@ class SEDModel(_ModelRuntime):
             # as the ``_feature_fast_indices`` slope-index gap).
             rest = self._predict_rest_sed(params, fixed_values=fixed_values)
         else:
-            rest = SEDResult(wavelength=state.wave, sed=state.sed_intrinsic)
+            rest = SEDResult(
+                wavelength=state.wave, sed=_physical_rest_sed(state, state.sed_intrinsic)
+            )
         fluxes = jnp.stack(
             [
                 measure_line_flux_jax(rest.wavelength, rest.sed, ld, log10_4pi_dl2)
@@ -11471,7 +11476,8 @@ class SEDModel(_ModelRuntime):
                 "model with ``filters=`` or pass an Observation that "
                 "carries a Photometry instance."
             )
-        state = self.predict_state(params)
+        # Differentiated by the component fit path: keep the float32 SED unit (#1388).
+        state = self._predict_state_scaled(params)
         # Refuse any Fixed key in params (#2296)
         full = merge_fixed_params(self.spec, params, self._runtime_keys)
         return self.observation.predict(state, full, resample_z_ref=self._resample_z_ref())[
@@ -11537,7 +11543,8 @@ class SEDModel(_ModelRuntime):
                 "Observation(spectroscopy=Spectroscopy(wave_obs=...)))."
             )
 
-        state = self.predict_state(params)
+        # Differentiated by the component fit path: keep the float32 SED unit (#1388).
+        state = self._predict_state_scaled(params)
         # Refuse any Fixed key in params (#2296)
         full = merge_fixed_params(self.spec, params, self._runtime_keys)
         return self.observation.predict(
@@ -11820,7 +11827,58 @@ class SEDModel(_ModelRuntime):
         *,
         observables_only=False,
     ):
-        """Forward pass via the SEDComponent orchestrator.
+        """Forward pass via the SEDComponent orchestrator, in physical units.
+
+        Every SED array and derived key is in the physical erg/s/Hz (erg/s) that ``DerivedKey``
+        declares, and ``sed_unit_log10`` is 0.0, whatever the precision: the chain runs without
+        the float32 SED unit (#1388). Undoing the unit afterwards would give the same values but
+        not the same gradient. The reverse pass would start from ``2**100``, and times a stellar
+        mass that overflows float32. Parameters and the returned state are those documented on
+        :meth:`_predict_state_scaled`, which the fit objectives and the projected-observables
+        kernel call instead, because their cotangents need the unit.
+
+        **Not a public prediction surface**; see :meth:`predict`. Returns the published
+        :class:`~tengri.protocols.ForwardState`.
+
+        **If you reached for this to get per-component SEDs, use**
+        :attr:`pred.sed.components
+        <tengri.forward.prediction.SEDProperties.components>` **instead**::
+
+            comp = model.predict(params).sed.components
+            comp["sed_intrinsic"]  # stellar, pre-dust  [erg/s/Hz]
+            comp["sed_dust_ir"]  # and sed_nebular, sed_agn, sed_total, ...
+
+        That is the supported decomposition. It reuses the prediction's cached
+        forward state (no second forward pass) and returns a plain dict of named
+        arrays. The ``derived`` dict of the :class:`~tengri.protocols.ForwardState`
+        returned here is internal.
+        """
+        return self._predict_state_scaled(
+            params,
+            fixed_values,
+            ssp_data,
+            template_data,
+            ztable_data,
+            observables_only=observables_only,
+            physical_sed=True,
+        )
+
+    def _predict_state_scaled(
+        self,
+        params,
+        fixed_values=None,
+        ssp_data=None,
+        template_data=None,
+        ztable_data=None,
+        *,
+        observables_only=False,
+        physical_sed=False,
+    ):
+        """Forward pass via the SEDComponent orchestrator; SED arrays in the float32 unit.
+
+        Internal entry point for code that differentiates the state: when every component of
+        the chain carries it, the SED arrays are ``hat = L_nu / U`` (``state.sed_unit_log10``,
+        #1388). Anything that hands a state to a user goes through :meth:`predict_state`.
 
         Builds a component chain from this model's structural settings
         (``self.spec`` + ``self.ssp_data`` + dust / nebular / AGN / radio
@@ -11836,19 +11894,6 @@ class SEDModel(_ModelRuntime):
         from this model's configuration surface to the orchestrator; its
         return type and the keys on it carry no stability guarantee and may
         change without notice.
-
-        **If you reached for this to get per-component SEDs, use**
-        :attr:`pred.sed.components
-        <tengri.forward.prediction.SEDProperties.components>` **instead**::
-
-            comp = model.predict(params).sed.components
-            comp["sed_intrinsic"]  # stellar, pre-dust  [erg/s/Hz]
-            comp["sed_dust_ir"]  # and sed_nebular, sed_agn, sed_total, ...
-
-        That is the supported decomposition. It reuses the prediction's cached
-        forward state (no second forward pass) and returns a plain dict of named
-        arrays. The ``derived`` dict of the :class:`~tengri.protocols.ForwardState`
-        returned here is internal.
 
         Parameters
         ----------
@@ -11874,6 +11919,10 @@ class SEDModel(_ModelRuntime):
             components as JIT runtime inputs instead of closure capture.
             Defaults to ``None``, which causes components to use their
             internal z-table.
+        physical_sed : bool, keyword-only, optional
+            Keep every SED array in physical erg/s/Hz even in float32 (#1388): the build-time
+            probes that tabulate arrays for later reuse (the nebular fast grid) need this.
+            Default False: the float32 hat unit applies when the whole chain supports it.
         observables_only : bool, keyword-only, optional
             Declare that the caller reads only the *projected observables*
             (photometry and spectra off the LUT) and never the SED arrays or
@@ -11952,7 +12001,16 @@ class SEDModel(_ModelRuntime):
         # chain runs on the SSP grid only (typically 91–100000 Å) and
         # the multiwavelength contributions are confined to that range.
         wave = self._rest_wavelength
-        state0 = ForwardState(wave=wave, sed_observed=jnp.ones_like(wave))
+        # #1388: the SED arrays are carried in the float32 unit U = 2**100 (0.0 in float64).
+        # It stays 0.0 while any component of the chain still creates a physical L_nu (AGN, radio,
+        # X-ray, shock: stage 3 of #1388 flips each one's ``supports_sed_unit``), so those
+        # models keep the exact pre-#1388 arithmetic.
+        _hat = not physical_sed and all(getattr(c, "supports_sed_unit", False) for c in chain)
+        state0 = ForwardState(
+            wave=wave,
+            sed_observed=jnp.ones_like(wave),
+            sed_unit_log10=sed_unit_log10(wave) if _hat else 0.0,
+        )
         del build_components  # silence unused-import warning; used in helper
 
         # Inject Fixed values from spec for parameters absent from
@@ -12262,7 +12320,7 @@ class SEDModel(_ModelRuntime):
             # Without ``with_state`` this kernel returns projected observables and never
             # exposes the state, so the publication shortcuts (a zeroed sed_nebular) are
             # invisible to it. With it the state is returned, so the full chain runs.
-            state = self.predict_state(
+            state = self._predict_state_scaled(
                 params,
                 fixed_values=fixed_values,
                 ssp_data=ssp_data,
@@ -14317,18 +14375,6 @@ class SEDModel(_ModelRuntime):
                 if new_has_content or not old_has_content:
                     chain[idx] = replace(comp, _state=state)
 
-        # Bake the fast-dust-emission routing flag onto the dust component so
-        # ``apply`` can branch on it statically (structural, not a runtime arg).
-        if self._approx.get("fast_dust_emission"):
-            from dataclasses import replace as _replace
-
-            from tengri.components.dust.two_component import DustSEDComponent
-
-            for _i, _c in enumerate(chain):
-                if isinstance(_c, DustSEDComponent):
-                    chain[_i] = _replace(_c, fast_emission=True)
-                    break
-
         return chain
 
     # ── Batch operations ──────────────────────────────────────────────
@@ -14544,6 +14590,8 @@ class SEDModel(_ModelRuntime):
         filters=None,
         observation=None,
         sigma_v_kms=None,
+        lsf_scale=None,
+        line_flux_scaling=None,
         **model_kwargs,
     ) -> SEDModel:
         """Build an SEDModel from the nested-dict grammar.
@@ -14655,6 +14703,22 @@ class SEDModel(_ModelRuntime):
         observation : Observation, optional
             Observation object (photometry, spectroscopy); forwarded to
             ``__init__``.
+        sigma_v_kms : scalar, Distribution, or None, optional
+            Stellar velocity dispersion sigma_v [km/s], added in quadrature
+            to the instrumental LSF when computing spectra. **REQUIRED** by
+            the grammar when spectroscopy is present; default ``Fixed(0.0)``.
+            Specify as ``Fixed(v)`` for a known value, a ``Distribution`` for
+            a fit, or a bare scalar (auto-converts to ``Fixed``). Bounds:
+            ``[0, 2000]`` km/s.
+        lsf_scale : scalar, Distribution, or None, optional
+            Multiplicative scale on the instrument LSF sigma_inst(lambda),
+            applied before quadrature combination with sigma_v and sigma_lib
+            in the spectroscopy projection. Default ``Fixed(1.0)``. Bounds:
+            strictly positive.
+        line_flux_scaling : scalar, Distribution, or None, optional
+            Multiplicative calibration nuisance on the integrated line-flux
+            data channel (Observation.line_fluxes), absorbing an aperture /
+            absolute-flux-calibration mismatch. Default ``Fixed(1.0)``.
         **model_kwargs
             Additional keywords forwarded to :meth:`__init__` (e.g.,
             ``approx``, ``precompute``, ``forward_dtype``).
@@ -14801,6 +14865,9 @@ class SEDModel(_ModelRuntime):
                 xray=xray,
                 foreground=foreground,
                 redshift=redshift,
+                sigma_v_kms=sigma_v_kms,
+                lsf_scale=lsf_scale,
+                line_flux_scaling=line_flux_scaling,
             ).items()
             if v is not None
         }
@@ -14857,8 +14924,6 @@ class SEDModel(_ModelRuntime):
 
         ssp_data = resolve_nebular_grid(ssp_data, groups.get("neb"))
         spec = parse_groups(ssp_data=ssp_data, **groups)
-        if sigma_v_kms is not None:
-            spec = spec.merge_observation_params(sigma_v_kms=sigma_v_kms)
         _validate_dust_emission_is_energy_balanced(spec)
         _validate_torus_frac_fracagn_conflict(spec)
         _validate_fracagn_norm_policy(spec)

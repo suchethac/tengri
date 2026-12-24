@@ -590,24 +590,22 @@ def _additive_component_names(model) -> tuple[str, ...]:
             chain = builder()
         for component in chain or ():
             name = str(getattr(component, "name", ""))
-            if name in _ADDITIVE_COMPONENT_NAMES:
+            if name in _ADDITIVE_COMPONENT_PHRASES:
                 found.append(name)
     return tuple(found)
 
 
 #: Chain components that contribute ADDITIVELY to the SED and are not
 #: themselves scaled by the stellar mass, so their presence is what makes a
-#: mass-independent offset physically plausible. Used only to phrase the
+#: mass-independent offset physically plausible, with the prose
+#: :func:`_linearity_refusal_reason` uses for each. Used only to phrase the
 #: refusal message: naming "an AGN continuum" on a model with no AGN sends the
-#: reader hunting for a contaminant they do not have.
-_ADDITIVE_COMPONENT_NAMES = frozenset({"agn", "radio", "xray", "shock", "molecular"})
-
-#: How :func:`_linearity_refusal_reason` spells each of those in prose. "an AGN
-#: continuum" is the established wording (#2359) and several tests read it, so
-#: it is kept verbatim -- the fix there was never to stop saying it, only to
-#: stop saying it about models that have no AGN.
+#: reader hunting for a contaminant they do not have. One table, so a component
+#: cannot be listed as additive without its phrase. "an AGN continuum" is the
+#: established wording (#2359) and several tests read it, so it is kept verbatim.
 _ADDITIVE_COMPONENT_PHRASES = {
     "agn": "an AGN continuum",
+    "molecular": "molecular hydrogen (H2) lines",
     "radio": "a radio component",
     "xray": "an X-ray component",
     "shock": "a shock component",
@@ -828,8 +826,8 @@ def _linearity_refusal_reason(
         )
     else:
         why = (
-            ". This model carries no additive non-stellar component (no AGN, radio, X-ray or "
-            "shock block), so the mass is most likely entering the SFH SHAPE rather than "
+            ". This model carries no additive non-stellar component (no AGN, H2, radio, X-ray "
+            "or shock block), so the mass is most likely entering the SFH SHAPE rather than "
             "acting as an amplitude -- dense_basis does exactly this, building its GP knots "
             "from sfr_inst*age/M, and is refused here for that reason and not for any "
             "contaminant."
