@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from tengri import DEFAULT, Fixed, SEDModel, Uniform, WavePrecomp
+from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tests._hidden_params import recorded_hidden_reads
 
 pytestmark = pytest.mark.regression_bug
@@ -110,7 +111,7 @@ def line_ssp(synthetic_ssp_wide):
     wave = np.asarray(synthetic_ssp_wide.ssp_wave)
     flux = np.array(synthetic_ssp_wide.ssp_flux)
     flux[:, :10, np.argmin(np.abs(wave - 1216.5))] *= 30.0
-    return synthetic_ssp_wide._replace(ssp_flux=jnp.asarray(flux))
+    return with_flux(synthetic_ssp_wide, jnp.asarray(flux))
 
 
 @pytest.mark.parametrize("dust", [False, True], ids=["dust_free", "dusty"])
