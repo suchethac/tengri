@@ -292,3 +292,113 @@ def test_removed_predict_methods_are_flagged(tmp_path, method, replacement):
     reasons = [reason for _where, reason in guard.scan_file(path)]
     assert len(reasons) == 1, f"expected 1 reason, got {reasons}"
     assert replacement in reasons[0], f"unexpected reason: {reasons[0]}"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "get_model_cache",
+        "clear_model_cache",
+        "get_structural_kernel_cache",
+        "clear_structural_kernel_cache",
+    ],
+)
+def test_removed_model_cache_wrapper_is_flagged(tmp_path, name):
+    """The #3547 cache wrappers are flagged on import and on attribute access."""
+    found = _reasons(tmp_path, "s.py", f"from tengri.inference._model_cache import {name}\n")
+    assert len(found) == 1
+    assert name in found[0] and "ModelCacheOwner" in found[0] and "#3547" in found[0]
+    found = _reasons(tmp_path, "s.py", f"owner.{name}()\n")
+    assert len(found) == 1 and "ModelCacheOwner" in found[0]
+
+
+def test_live_model_cache_owner_methods_are_not_flagged(tmp_path):
+    src = (
+        "owner.get_structural_kernel(sig)\n"
+        "owner.get_or_compile_model(model)\n"
+        "owner.retire_structural_kernel(sig)\n"
+        "owner.clear()\n"
+    )
+    assert _reasons(tmp_path, "s.py", src) == []
+
+
+@pytest.mark.parametrize(
+    "name,replacement",
+    [
+        ("tbabs_transmission", "wabs_transmission"),
+        ("xray_agn_corona_bolometric", "xray_agn_corona_from_disc"),
+    ],
+)
+def test_removed_xray_name_is_flagged_on_import_and_attribute(tmp_path, name, replacement):
+    found = _reasons(tmp_path, "s.py", f"from tengri.components.xray.xray import {name}\n")
+    assert len(found) == 1 and replacement in found[0] and "#3547" in found[0]
+    found = _reasons(tmp_path, "s.py", f"xray.{name}(grid)\n")
+    assert len(found) == 1 and replacement in found[0]
+
+
+def test_the_private_xray_corona_name_is_not_flagged(tmp_path):
+    src = (
+        "from tengri.components.xray.xray import _xray_agn_corona_bolometric\n"
+        "_xray_agn_corona_bolometric(wave)\n"
+    )
+    assert _reasons(tmp_path, "s.py", src) == []
+
+
+def test_filters_module_list_filters_is_flagged(tmp_path):
+    found = _reasons(tmp_path, "s.py", "from tengri.observation.filters import list_filters\n")
+    assert len(found) == 1 and "list_filter_aliases" in found[0] and "#3547" in found[0]
+    found = _reasons(tmp_path, "s.py", "tengri.observation.filters.list_filters()\n")
+    assert len(found) == 1 and "list_filter_aliases" in found[0]
+
+
+def test_the_top_level_list_filters_is_not_flagged(tmp_path):
+    src = (
+        "import tengri\n"
+        "tengri.list_filters()\n"
+        "from tengri import list_filters\n"
+        "n = len(tengri.list_filters())\n"
+    )
+    assert _reasons(tmp_path, "s.py", src) == []
+
+
+def test_csp_integration_build_keyword_is_flagged(tmp_path):
+    found = _reasons(tmp_path, "s.py", 'SEDModel.build(csp_integration="trapz")\n')
+    assert len(found) == 1
+    assert "sfh={'age_kernel': ...}" in found[0] and "#3547" in found[0]
+
+
+@pytest.mark.parametrize(
+    "old,new",
+    [
+        ("sfh_alpha", "sfh_dpl_alpha"),
+        ("sfh_beta", "sfh_dpl_beta"),
+        ("sfh_tau_peak_gyr", "sfh_dpl_tau_gyr"),
+        ("agn_polar_temperature", "agn_polar_T"),
+        ("agn_fracAGN", "agn_ir_frac"),
+        ("agn_frac_agn", "agn_torus_frac"),
+        ("dust_tdust", "dust_T"),
+        ("dust_fpah", "dust_f_pah"),
+    ],
+)
+def test_removed_param_spelling_is_flagged_at_the_parser_entries(tmp_path, old, new):
+    """A keyword or a dict-literal key at Parameters / SEDModel.build / parse_groups."""
+    for src in (
+        f"Parameters({old}=0.3)\n",
+        f'SEDModel.build(sfh={{"{old}": 0.3}})\n',
+        f'parse_groups(**{{"{old}": 0.3}})\n',
+        f'parse_groups({{"{old}": 0.3}})\n',
+    ):
+        found = _reasons(tmp_path, "s.py", src)
+        assert len(found) == 1, f"expected 1 reason for {src!r}, got {found}"
+        assert new in found[0] and "#3547" in found[0]
+
+
+def test_live_short_keys_and_other_calls_are_not_flagged(tmp_path):
+    """The field sub-dict keeps its short keys, and a name on an unrelated call stays."""
+    src = (
+        "parse_groups(sfh={'type': 'dpl', 'field': {'psd_sigma': 0.3, 'psd_tau_myr': 50.0}})\n"
+        "Parameters(sfh={'type': 'dpl', 'field': {'psd_sigma': 0.3}})\n"
+        "plot(sfh_alpha=1.0)\n"
+        "model.predict({'sfh_dpl_alpha': 1.0})\n"
+    )
+    assert _reasons(tmp_path, "s.py", src) == []

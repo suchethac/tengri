@@ -454,14 +454,13 @@ for gal_idx in SELECTED_IDX:
     fit_wall_s = time.time() - t_wall
     print(f"  12 fits (threaded) wall-clock: {fit_wall_s:.1f}s")
 
-    # Clear this galaxy's compiled backend state. Each galaxy builds fresh models
+    # Clear the compiled backend state. Each galaxy builds fresh models
     # (per-z), so nothing is shared with the next; resident XLA executables (3 backends x 4
     # configs) would otherwise accumulate and exhaust memory. Later predictions re-JIT
     # from the persistent disk cache in seconds.
-    from tengri.inference._model_cache import clear_model_cache
+    from tengri.inference._model_cache import _default_owner
 
-    for cfg in CONFIG_ORDER:
-        clear_model_cache(models[cfg])
+    _default_owner.clear()
     gc.collect()
 
     galaxies[gal_id] = dict(

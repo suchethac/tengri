@@ -101,6 +101,11 @@ EXCLUDE_FILES = frozenset(
         "tests/regression/bug/test_catalog_met_table_advice.py",
         "tests/components/sfh/test_dense_basis_ordered_latents.py",
         "tests/contract/test_facade.py",
+        # Refusal test: it passes `csp_integration=` on purpose to assert it raises.
+        "tests/contract/test_csp_integration_consistency.py",
+        # Jupytext render of notebooks/multimodel_bma_candels.py; the source is fixed,
+        # and scripts/sync_spine_notebooks_for_docs.py regenerates this render from it.
+        "docs/spine/experimental/multimodel_bma_candels.ipynb",
     }
 )
 
@@ -158,6 +163,68 @@ _FIT_BATCH_MAP_VMAP_REASON = (
     "which fits one galaxy at a time"
 )
 
+# Names removed in #3547, each with the replacement its refusal message names.
+
+_CSP_INTEGRATION_REASON = (
+    "`csp_integration=` was removed (#3547) -- write `sfh={'age_kernel': ...}`"
+)
+
+_MODEL_CACHE_MODULE = "tengri.inference._model_cache"
+_REMOVED_MODEL_CACHE_FUNCTIONS = frozenset(
+    {
+        "get_model_cache",
+        "clear_model_cache",
+        "get_structural_kernel_cache",
+        "clear_structural_kernel_cache",
+    }
+)
+
+
+def _model_cache_reason(name: str) -> str:
+    return f"`{name}` was removed (#3547) -- use the methods of `ModelCacheOwner`"
+
+
+_REMOVED_XRAY_NAMES = {
+    "tbabs_transmission": ("`tbabs_transmission` was removed (#3547) -- use `wabs_transmission`"),
+    "xray_agn_corona_bolometric": (
+        "`xray_agn_corona_bolometric` was removed (#3547) -- use "
+        "`xray_agn_corona_from_disc`, which takes the 2500 A luminosity of the disc"
+    ),
+}
+
+_FILTERS_MODULE = "tengri.observation.filters"
+_LIST_FILTERS_REASON = (
+    "`tengri.observation.filters.list_filters` was removed (#3547) -- use "
+    "`tengri.observation.filters.list_filter_aliases`"
+)
+
+#: Parameter spellings removed in #3547, with their replacements. Reported only where a
+#: name reaches the parser: as a keyword or a dict-literal key inside a call to
+#: `Parameters`, `SEDModel.build` or `parse_groups`. The short `psd_*` keys inside
+#: `sfh={'field': ...}` and the `agn_frac` parameter are live elsewhere and stay out.
+_REMOVED_GROUP_PARAM_KEYS = {
+    "sfh_alpha": "sfh_dpl_alpha",
+    "sfh_beta": "sfh_dpl_beta",
+    "sfh_tau_peak_gyr": "sfh_dpl_tau_gyr",
+    "agn_polar_temperature": "agn_polar_T",
+    "agn_fracAGN": "agn_ir_frac",
+    "agn_frac_agn": "agn_torus_frac",
+    "dust_tdust": "dust_T",
+    "dust_fpah": "dust_f_pah",
+}
+_GROUP_PARAM_CALLS = frozenset({"Parameters", "parse_groups"})
+
+
+def _removed_param_reason(name: str) -> str:
+    return f"`{name}` was removed (#3547) -- use `{_REMOVED_GROUP_PARAM_KEYS[name]}`"
+
+
+def _is_group_param_call(node: ast.Call) -> bool:
+    """``Parameters(...)``, ``parse_groups(...)`` or ``SEDModel.build(...)``."""
+    fn = node.func
+    name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", None)
+    return name in _GROUP_PARAM_CALLS or _is_sed_ctor(node)
+
 
 def scan_tree(tree: ast.AST):
     """Yield (lineno, reason) for each removed spelling used as real syntax."""
@@ -212,6 +279,59 @@ def scan_tree(tree: ast.AST):
             called = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", None)
             if called in _REMOVED_PREDICT_METHODS:
                 yield node.lineno, _REMOVED_PREDICT_METHODS[called]
+
+        # #3547 -- `csp_integration=` had no effect; the age kernel lives in the sfh group.
+        if isinstance(node, ast.Call):
+            for kw in node.keywords:
+                if kw.arg == "csp_integration":
+                    yield node.lineno, _CSP_INTEGRATION_REASON
+
+        # #3547 -- removed parameter spellings, only where a name reaches the parser: a
+        # keyword, or a dict-literal key, inside Parameters / SEDModel.build / parse_groups.
+        if isinstance(node, ast.Call) and _is_group_param_call(node):
+            for kw in node.keywords:
+                if kw.arg in _REMOVED_GROUP_PARAM_KEYS:
+                    yield node.lineno, _removed_param_reason(kw.arg)
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Dict):
+                    for key in sub.keys:
+                        if (
+                            isinstance(key, ast.Constant)
+                            and key.value in _REMOVED_GROUP_PARAM_KEYS
+                        ):
+                            yield node.lineno, _removed_param_reason(key.value)
+
+        # #3547 -- the module-level cache wrappers are gone; ModelCacheOwner owns the caches.
+        if isinstance(node, ast.ImportFrom) and (node.module or "") == _MODEL_CACHE_MODULE:
+            for alias in node.names:
+                if alias.name in _REMOVED_MODEL_CACHE_FUNCTIONS:
+                    yield node.lineno, _model_cache_reason(alias.name)
+        if isinstance(node, ast.Attribute) and node.attr in _REMOVED_MODEL_CACHE_FUNCTIONS:
+            yield node.lineno, _model_cache_reason(node.attr)
+
+        # #3547 -- the xray spellings: wabs replaced tbabs, and the corona replacement
+        # takes the disc's 2500 A luminosity, so the arguments differ.
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name in _REMOVED_XRAY_NAMES:
+                    yield node.lineno, _REMOVED_XRAY_NAMES[alias.name]
+        if isinstance(node, ast.Attribute) and node.attr in _REMOVED_XRAY_NAMES:
+            yield node.lineno, _REMOVED_XRAY_NAMES[node.attr]
+
+        # #3547 -- the filters module's deprecated alias is gone. The top-level
+        # `tengri.list_filters` is alive, so only the filters-module path is reported.
+        if (
+            isinstance(node, ast.ImportFrom)
+            and (node.module or "") == _FILTERS_MODULE
+            and any(alias.name == "list_filters" for alias in node.names)
+        ):
+            yield node.lineno, _LIST_FILTERS_REASON
+        if (
+            isinstance(node, ast.Attribute)
+            and node.attr == "list_filters"
+            and ast.unparse(node.value) == _FILTERS_MODULE
+        ):
+            yield node.lineno, _LIST_FILTERS_REASON
 
         # #3364 -- the nebular shock backend route is gone; the shock group is `shock={...}`.
         if isinstance(node, ast.ImportFrom) and any(
