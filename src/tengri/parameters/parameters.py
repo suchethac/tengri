@@ -3348,6 +3348,9 @@ class Parameters:
             # wildcard_active=False branch in parameters/groups.py.
             "wildcard_fixed_inactive": f"[{WILDCARD_ALIAS} Fixed(DEFAULT) -> inactive]",
             "registry_default": "[default]",
+            # A default the selected component frees (#4129: an AGNfitter-rX library
+            # torus leaves the disc's own reddening free, as AGNfitter-rX does).
+            "registry_default_library_free": "[default FREE for this torus]",
             # The "_grid" suffix marks a declared free prior that was
             # intersected with the selected component's template grid, whose
             # axes it overhung. Shown, never silent: the printed range is then

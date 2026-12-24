@@ -1737,6 +1737,7 @@ def parse_groups(**kwargs) -> Parameters:
         provenance,
     )
     grid_labels = _narrow_free_priors_to_grid(resolved_kwargs, provenance, structural_params)
+    _free_disc_reddening_for_library_tori(resolved_kwargs, provenance, structural_params)
     _check_alpha_fe_explicit_prior(resolved_kwargs, provenance, ssp_data)
     _refuse_explicit_grid_overhang(resolved_kwargs, provenance, structural_params)
     _check_dig_logu_reach(resolved_kwargs, provenance, structural_params)
@@ -1816,6 +1817,10 @@ _GRID_NARROWED_SUFFIX = "_grid"
 #: Fixed. Both suffixes annotate the *outcome* of a resolution whose *intent*
 #: is carried by the base tag, so :func:`_base_provenance` strips either.
 _WILDCARD_PINNED_SUFFIX = "_pinned"
+#: Outcome marker of a parameter the selected component frees when the caller left it
+#: untouched: ``registry_default_library_free`` is still a default, so it round-trips
+#: through :func:`parameters_to_groups` as one (#4129).
+_LIBRARY_FREE_SUFFIX = "_library_free"
 
 
 def _base_provenance(tag: str) -> str:
@@ -1845,7 +1850,7 @@ def _base_provenance(tag: str) -> str:
     str
         The tag without its outcome marker.
     """
-    for suffix in (_GRID_NARROWED_SUFFIX, _WILDCARD_PINNED_SUFFIX):
+    for suffix in (_GRID_NARROWED_SUFFIX, _WILDCARD_PINNED_SUFFIX, _LIBRARY_FREE_SUFFIX):
         if tag.endswith(suffix):
             return tag[: -len(suffix)]
     return tag
@@ -1859,6 +1864,26 @@ def _base_provenance(tag: str) -> str:
 #: overriding that would be silently substituting a different model for the one
 #: they asked for, so it is left alone and merely warned about.
 _DECLARATION_SOURCED_FREE = frozenset({"user_free", "wildcard_free"})
+
+
+def _free_disc_reddening_for_library_tori(resolved_kwargs, provenance, structural_params):
+    """Free ``agn_ebv_disc`` at its declared prior when an AGNfitter-rX torus leaves it unset.
+
+    The library tori take no gray Type-1/2 mask, so the disc's own reddening is its only
+    obscuration, as in AGNfitter-rX, which samples ``EBVbbb`` (#4129).
+    Only an untouched parameter (``registry_default``) is freed: a value, a prior or an
+    ``all_params`` wildcard the caller wrote is kept as given. Mutates both dicts.
+    """
+    from tengri.parameters.opening_angle import LIBRARY_GEOMETRY_TORI
+
+    name = "agn_ebv_disc"
+    torus = getattr(structural_params, "agn_torus_block", None)
+    if torus not in LIBRARY_GEOMETRY_TORI or provenance.get(name) != "registry_default":
+        return
+    if name not in resolved_kwargs:
+        return
+    resolved_kwargs[name] = _expand_free(name, structural_params.get_distribution(name))
+    provenance[name] = "registry_default" + _LIBRARY_FREE_SUFFIX
 
 
 def _selected_component(selector: str, structural) -> str | None:
