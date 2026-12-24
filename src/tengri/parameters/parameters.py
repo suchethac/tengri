@@ -634,6 +634,12 @@ class Parameters:
 
         # ── Component flags ───────────────────────────────────────
         self.igm_patchy = kwargs.pop("igm_patchy", False)
+        self.igm_cgm_logistic = kwargs.pop("igm_cgm_logistic", False)
+        if self.igm_cgm_logistic and self.igm_model != "asada25":
+            raise ParameterError(
+                "igm_cgm_logistic replaces the column density of igm_model='asada25'; "
+                f"igm_model={self.igm_model!r} has no CGM damping wing"
+            )
         self.dla = kwargs.pop("dla", False)
         self.agn_model = kwargs.pop("agn_model", None)
         # AGN block-recipe selectors (consumed when agn_model="composable").
@@ -700,8 +706,6 @@ class Parameters:
             and self.agn_norm == "cigale_joint"
             and self.dust_agn_screen != "none"
         ):
-            from tengri.config.exceptions import ParameterError
-
             raise ParameterError(
                 f"dust_agn_screen={self.dust_agn_screen!r} is incompatible with "
                 f"agn_norm='cigale_joint'. Both read the dust budget (L_ir, L_absorbed) "
@@ -851,6 +855,7 @@ class Parameters:
             shock=self.shock,
             agb_dust=self.agb_dust,
             igm_patchy=self.igm_patchy,
+            igm_cgm_logistic=self.igm_cgm_logistic,
             dla=self.dla,
             met_mode=self.met_mode,
             alpha_fe_evolving=self.alpha_fe_evolving,
@@ -3575,6 +3580,10 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     "foreground_ebmv_mw": content("foreground dust affects model"),
     "foreground_law": content("foreground extinction law determines parameters"),
     "foreground_rv": content("foreground RV affects model"),
+    "igm_cgm_logistic": exclude(
+        "True exactly when igm_z_mid, igm_dz and igm_log_nhi are registered, and the "
+        "fixed_names/free_names tail of cache_key carries those"
+    ),
     "igm_model": content("IGM model selection determines parameters"),
     "igm_patchy": content("patchy IGM affects model"),
     "lgmet_scatter": content("metallicity scatter determines model behavior"),

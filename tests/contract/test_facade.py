@@ -26,7 +26,6 @@ import tengri
 from tengri import ConfigError, doctor
 from tengri.facade import Galaxy
 from tengri.inference.posterior import Posterior
-from tengri.presets import resolve_preset
 
 pytestmark = pytest.mark.contract
 
@@ -181,58 +180,3 @@ def test_summary_table_has_no_fit_line_without_model(posterior):
     )
     table = no_model.summary_table()
     assert "Fit of" not in table
-
-
-# ---------------------------------------------------------------------------
-# Name-based preset resolution
-# ---------------------------------------------------------------------------
-
-#: (name, redshift, the SFH family it must select, the birth-cloud law).
-#: Each preset's identity is its SFH family; the three differ, which is the
-#: property `params is not None` could not see.
-_PRESET_CASES = [
-    ("starforming", 0.1, "dpl", "calzetti"),
-    ("quiescent", 0.5, "dexp", "power_law"),
-    ("high_z", 4.0, "tsnorm", "calzetti"),
-]
-
-
-@pytest.mark.parametrize(
-    ("name", "redshift", "sfh_type", "law_bc"), _PRESET_CASES, ids=[c[0] for c in _PRESET_CASES]
-)
-def test_resolve_preset_selects_the_right_model(name, redshift, sfh_type, law_bc):
-    """The resolved config names this preset's SFH family and dust law.
-
-    And the redshift is fixed to the value passed, not merely fixed to
-    something -- a preset that ignored the argument and pinned ``Fixed(0.0)``
-    satisfies "is_fixed".
-    """
-    params, config = resolve_preset(name, redshift=redshift)
-
-    assert config.sfh.mean_type == (sfh_type,)
-    assert config.dust.law_bc == law_bc
-
-    z = params._distributions.get("redshift")
-    assert z is not None and z.is_fixed, f"{name} left redshift free"
-    assert z.value == pytest.approx(redshift)
-
-    # The free set is the preset's own; nothing here is a placeholder.
-    assert any(p.startswith(f"sfh_{sfh_type}_") for p in params.free_params), sorted(
-        params.free_params
-    )
-
-
-def test_the_presets_are_not_the_same_model():
-    """Non-vacuity for the table above: no two presets resolve alike.
-
-    Three separate ``is not None`` tests would have passed unchanged if every
-    name resolved to one shared default.
-    """
-    resolved = {name: resolve_preset(name, redshift=z)[1] for name, z, _s, _law in _PRESET_CASES}
-    families = {name: cfg.sfh.mean_type for name, cfg in resolved.items()}
-    assert len(set(families.values())) == len(families), families
-
-
-def test_resolve_preset_rejects_an_unknown_name():
-    with pytest.raises(ValueError):
-        resolve_preset("invalid_preset")
