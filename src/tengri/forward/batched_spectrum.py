@@ -597,7 +597,7 @@ def predict_batched_observables(
     fixed = {**dict(model.spec.get_fixed_values()), "redshift": obs.z}
     if spec.n_sfh_edges:
         fixed[RUNTIME_SFH_BIN_EDGES_KEY] = obs.sfh_bin_edges_gyr
-    state = model.predict_state(
+    state = model._predict_state_scaled(
         free,
         fixed_values=fixed,
         ssp_data=ssp_data,

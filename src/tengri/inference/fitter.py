@@ -52,6 +52,7 @@ from typing import TYPE_CHECKING, Any
 
 from tengri.inference._backend_registry import DEFAULT_METHOD
 from tengri.inference._dimension_guard import warn_if_nuts_high_dim as _warn_if_nuts_high_dim
+from tengri.parameters.group_transforms import latents_from_physical, publish_physical
 
 __all__ = ["Fitter", "resolve_method"]
 
@@ -65,6 +66,7 @@ logger = logging.getLogger(__name__)
 import jax.numpy as jnp
 
 from tengri._cache_keys import derive_key
+from tengri.components.nebular.nebular_grid_precompute import _is_per_age_cue
 from tengri.config.exceptions import (
     BackendError,
     ParameterError,
@@ -2067,14 +2069,6 @@ _PER_AGE_SAVED_S_PER_EVAL = 8.5e-3
 _NUTS_EVALS_PER_DRAW = 8
 #: Shortcut: value-and-gradient evaluations per L-BFGS iteration, including line search.
 _MAP_EVALS_PER_STEP = 2
-
-
-def _is_per_age_cue(model) -> bool:
-    """Whether the model's nebular component is Cue in ``per_age`` mode."""
-    from tengri.components.nebular.nebular_grid_precompute import _nebular_component
-
-    backend = getattr(_nebular_component(model), "backend", None)
-    return getattr(backend, "ionizing_combine", None) == "per_age"
 
 
 def _per_age_build_seconds(model) -> float:
@@ -4302,10 +4296,11 @@ class Fitter:
     def _unbounded_from_posterior(self, posterior: Posterior) -> dict:
         """Convert a Posterior's params to unbounded space for init."""
         params = {}
+        given = latents_from_physical(posterior.params, self.spec)
         for name in self._free_names:
-            if name in posterior.params:
+            if name in given:
                 dist = self.spec.get_distribution(name)
-                params[name] = dist.standardize(jnp.array(posterior.params[name]))
+                params[name] = dist.standardize(jnp.array(given[name]))
             else:
                 params[name] = jnp.array(0.0)
 
@@ -4339,12 +4334,7 @@ class Fitter:
             # SMOOTH model -- chi2/N 0.34 read back as 9.00 (#1271).
             params["psd_xi"] = params_unbounded["psd_xi"]
             params["sfh_field_xi"] = params_unbounded["psd_xi"]
-        from tengri.components.stellar.sfh._latent_declining_exp import (
-            with_physical_declining_exp,
-        )
-
-        params = with_physical_declining_exp(params, self.spec)
-        return params
+        return publish_physical(params, self.spec)
 
     # ── AOT pre-warm and adaptation persistence ──────────────────────
 
