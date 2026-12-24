@@ -77,8 +77,8 @@ def test_no_default_bin_lies_entirely_before_the_big_bang(ssp_data_fsps, family,
 @pytest.mark.parametrize("family", _UNBUILDABLE_FAMILIES)
 @pytest.mark.parametrize("z", _REDSHIFTS)
 def test_no_default_bin_lies_entirely_before_the_big_bang_mechanism_only(family, z):
-    """Same claim for the two not-yet-forward-validated families, against the
-    mechanism directly (``SEDModel.build`` refuses these by name today).
+    """Same claim for the family that is not yet forward-validated, against the
+    mechanism directly (``SEDModel.build`` refuses it by name today).
     """
     edges_gyr = _edges_via_mechanism(family, z)
     assert _n_bins_beyond_age(edges_gyr, z) == 0
