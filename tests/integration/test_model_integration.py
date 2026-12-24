@@ -199,17 +199,17 @@ class TestPredictSfh:
 
 class TestPredictDerived:
     def test_keys(self, parametric_model, typical_params):
-        d = parametric_model.predict_derived(typical_params)
+        d = parametric_model._predict_derived(typical_params)
         assert "stellar_mass" in d
         assert "sfr_100myr" in d
         assert "ssfr" in d
 
     def test_mass_positive(self, parametric_model, typical_params):
-        d = parametric_model.predict_derived(typical_params)
+        d = parametric_model._predict_derived(typical_params)
         assert float(d["stellar_mass"]) > 0
 
     def test_mass_reasonable(self, parametric_model, typical_params):
-        d = parametric_model.predict_derived(typical_params)
+        d = parametric_model._predict_derived(typical_params)
         mass = float(d["stellar_mass"])
         assert 1e7 < mass < 1e13
 
@@ -245,7 +245,7 @@ class TestDPL:
 
     def test_predict_derived(self, dpl_model, dpl_spec):
         params = dpl_spec.sample(jax.random.PRNGKey(42))
-        d = dpl_model.predict_derived(params)
+        d = dpl_model._predict_derived(params)
         assert float(d["stellar_mass"]) > 0
 
 
@@ -299,14 +299,14 @@ class TestGradients:
 
     def test_derived_gradient(self, parametric_model, typical_params):
         def loss(p):
-            return parametric_model.predict_derived(p)["stellar_mass"]
+            return parametric_model._predict_derived(p)["stellar_mass"]
 
         grad_jax = float(jax.grad(loss)(typical_params)["sfh_tsnorm_log_total_mass"])
 
         def loss_scalar(x):
             p = dict(typical_params)
             p["sfh_tsnorm_log_total_mass"] = x
-            return float(parametric_model.predict_derived(p)["stellar_mass"])
+            return float(parametric_model._predict_derived(p)["stellar_mass"])
 
         grad_fd = fd_grad(loss_scalar, float(typical_params["sfh_tsnorm_log_total_mass"]))
         np.testing.assert_allclose(
@@ -516,8 +516,8 @@ class TestPrediction:
     # --- Backward compatibility ---
 
     def test_predict_derived_backward_compat(self, parametric_model, typical_params):
-        """predict_derived() still returns a dict with old keys."""
-        d = parametric_model.predict_derived(typical_params)
+        """_predict_derived() still returns a dict with old keys."""
+        d = parametric_model._predict_derived(typical_params)
         assert isinstance(d, dict)
         assert "stellar_mass" in d
         assert "stellar_mass_surviving" in d
@@ -526,8 +526,8 @@ class TestPrediction:
         assert "ssfr" in d
 
     def test_predict_derived_values_match(self, parametric_model, typical_params):
-        """predict_derived() values match predict() values."""
-        d = parametric_model.predict_derived(typical_params)
+        """_predict_derived() values match predict() values."""
+        d = parametric_model._predict_derived(typical_params)
         pred = parametric_model.predict(typical_params)
         np.testing.assert_allclose(
             float(d["stellar_mass"]), float(pred.sfh.stellar_mass), rtol=1e-8

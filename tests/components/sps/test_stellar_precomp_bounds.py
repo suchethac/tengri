@@ -90,7 +90,7 @@ def test_observation_predict_bit_exact_with_wave_precomp_on(stellar_only_model):
     """
     m = stellar_only_model
     o = m.predict_observables(_PARAMS)
-    legacy = m.predict_photometry_components(_PARAMS)
+    legacy = m._photometry_via_state(_PARAMS)
     diff = float(jnp.max(jnp.abs(o.phot_fnu - legacy)))
     assert diff < 1e-10, f"predict_observables drifted when wave_precomp=True: max diff = {diff}"
 

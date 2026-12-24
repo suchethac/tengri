@@ -21,9 +21,9 @@ different integration than the spectrum it was fitted to:
 ``dsps_met_table``   **NaN**                         --
 ===================  ==============================  ==============
 
-The ``else`` branch already routed the default through the orchestrator "so
-``predict_sfh_quantities`` returns the same stellar_mass / weights as
-``predict_derived`` ... was 4.1% apart with the legacy rectangle rule". That fix
+The ``else`` branch already routed the default through the orchestrator so the
+SFH-quantity path returned the same stellar_mass / weights as the
+derived-quantity path (``... was 4.1% apart with the legacy rectangle rule``). That fix
 was applied to the values someone happened to test; the other three kept the
 divergent path. These tests pin the *invariant* over every accepted value, so a
 future branch cannot reintroduce it for the untested ones.

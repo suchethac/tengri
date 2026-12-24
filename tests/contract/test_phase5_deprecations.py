@@ -9,7 +9,6 @@ untouched behind a private twin, so migrating a user changes no number:
 =========================  ==========================================
 deprecated                 replacement
 =========================  ==========================================
-``predict_derived``        ``pred.properties``
 ``predict_sfh_quantities`` ``predict_properties(names=...)``
 ``predict_sed_quantities`` ``predict_properties(names=...)``
 =========================  ==========================================
@@ -35,7 +34,6 @@ from tengri import DEFAULT, Fixed, SEDModel, Uniform
 pytestmark = pytest.mark.contract
 
 DEPRECATED = [
-    "predict_derived",
     "predict_sfh_quantities",
     "predict_sed_quantities",
 ]

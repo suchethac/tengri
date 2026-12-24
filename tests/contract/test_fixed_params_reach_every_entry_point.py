@@ -140,7 +140,6 @@ RAISES_ON_BARE_PARAMS = {
     "predict_line_fluxes": ValueError,
     "predict_spectral_indices": TypeError,
     "predict_spectrum": ValueError,
-    "predict_spectrum_components": ValueError,
 }
 
 

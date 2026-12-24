@@ -5,9 +5,6 @@ Each test pins one site where a missing or mis-merged input fell back to a
 default instead of failing. The shared symptom is a plausible float out of a
 path that should have refused:
 
-* ``predict_hbeta`` returned a fake 1 Lsun on any ``AttributeError``,
-  ``TypeError`` or ``ValueError``, not only on the invalid-params case it was
-  written for.
 * The private ``_predict_obs_sed(free_params)``, the raw route behind
   ``predict().obs_sed()``, does not merge Fixed values, so a Fixed DLA
   redshift silently became 0 and the absorber sat at the source redshift.
@@ -51,24 +48,6 @@ def _build(ssp, obs, *, redshift, approx=None, igm=None):
     if igm is not None:
         kwargs["igm"] = igm
     return SEDModel.build(**kwargs)
-
-
-def test_predict_hbeta_propagates_internal_type_error(
-    synthetic_ssp_wide, synthetic_tophat_obs, monkeypatch
-):
-    """A TypeError from the SFH path must reach the caller, not become 1 Lsun.
-
-    The safe fallback exists for invalid params. A broken internal call is a
-    programming error, and returning a constant hides it.
-    """
-    model = _build(synthetic_ssp_wide, synthetic_tophat_obs, redshift=Fixed(0.1))
-
-    def _broken(_params):
-        raise TypeError("simulated internal type error")
-
-    monkeypatch.setattr(model, "_predict_sfh_quantities", _broken)
-    with pytest.warns(DeprecationWarning), pytest.raises(TypeError, match="simulated"):
-        model.predict_hbeta({})
 
 
 def test_predict_obs_sed_honors_fixed_dla_redshift(synthetic_ssp_wide, synthetic_tophat_obs):
