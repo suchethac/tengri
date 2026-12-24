@@ -526,28 +526,52 @@ def _usage_hint(name: str, kind: str) -> str:
     if kind == "igm_model":
         return f"SEDModel.build(..., igm={{'type': '{name}'}})"
     if kind == "component":
-        menus = _COMPONENT_MENUS.get(name)
-        return f"tengri.{name}  (see {menus} for alternatives)" if menus else f"tengri.{name}"
+        if name in _COMPONENT_USE:
+            return _COMPONENT_USE[name]
+        # A component that is one model of a group carries that model's own hint.
+        menus = (
+            list_dust_models,
+            list_dust_emission_models,
+            list_agn_models,
+            list_radio_models,
+            list_xray_models,
+        )
+        return next((row["use"] for menu in menus for row in menu() if row["name"] == name), "")
     return ""
 
 
-# Each SEDComponent maps to its real discovery menu(s). The menu names are
-# irregular (``list_sfh_models`` vs ``list_dust_laws`` vs
-# ``list_nebular_backends``), so this must be a lookup, not an
-# ``f"list_{name}_models"`` formula: the formula advertised
-# ``list_stellar_models`` / ``list_agn_laws`` and other functions that do not
-# exist, sending a fresh user into an ``AttributeError``. (``list_dust_models``
-# was another of that formula's phantoms; it is real now, but it names the
-# structural axis only: the formula still guesses wrong for every other group.)
-_COMPONENT_MENUS: dict[str, str] = {
-    "met": "list_metallicity_modes()",
-    "dust": "list_dust_models() / list_dust_laws() / list_dust_emission_models()",
-    "agn": "list_agn_models() / list_agn_blocks()",
-    "nebular": "list_nebular_backends()",
-    "radio": "list_radio_models() / list_radio_blocks()",
-    "igm": "list_igm_models()",
-    "xray": "list_xray_models()",
-    "shock": "list_shock_models()",
+# Components whose registry name is not the ``type`` a build call takes: the
+# adapters for a whole group, shown with one working type and the menus that list
+# the others, and the classes registered under a different name than their type.
+_COMPONENT_USE: dict[str, str] = {
+    "stellar": "SEDModel.build(..., sfh={'type': 'delayed'})  (always on; see list_sfh_models())",
+    "agn": (
+        "SEDModel.build(..., agn={'type': 'skirtor'})  "
+        "(see list_agn_models() / list_agn_blocks() for alternatives)"
+    ),
+    "nebular": (
+        "SEDModel.build(..., neb={'type': 'cue'})  (see list_nebular_backends() for alternatives)"
+    ),
+    "radio": (
+        "SEDModel.build(..., radio={'sf': {'type': 'bell2003'}, 'agn': {'type': 'powerlaw'}})  "
+        "(see list_radio_models() / list_radio_blocks() for alternatives)"
+    ),
+    "igm": "SEDModel.build(..., igm={'type': 'inoue'})  (see list_igm_models() for alternatives)",
+    "xray": (
+        "SEDModel.build(..., xray={'type': 'yang20'})  (see list_xray_models() for alternatives)"
+    ),
+    "shock": (
+        "SEDModel.build(..., shock={'type': 'mappings'})  "
+        "(see list_shock_models() for alternatives)"
+    ),
+    "molecular": "SEDModel.build(..., molecular={'h2': {'type': 'powerlaw'}})",
+    "fsps_shell": "SEDModel.build(..., agb_dust={'type': 'fsps_shell'})",
+    "draine2021_pah_ir": (
+        "SEDModel.build(..., dust_attenuation={'law': 'calzetti'}, "
+        "dust_emission={'type': 'draine2021_pah'})"
+    ),
+    "kd18_disc": "SEDModel.build(..., agn={'disc': {'type': 'kubota_done'}})",
+    "powerlaw_disc": "SEDModel.build(..., agn={'disc': {'type': 'powerlaw'}})",
 }
 
 
@@ -2692,17 +2716,10 @@ def describe(name: str, *, group: str | None = None) -> _DescribeRecord | _Descr
             return _DescribeRecord({"name": name, "kind": "filter", "description": filter_desc})
         except (KeyError, ValueError, AttributeError):
             pass
-        try:
-            from tengri.presets import param_presets as _presets_module
-
-            preset_desc = _presets_module.describe(name)
-            return _DescribeRecord({"name": name, "kind": "preset", "description": preset_desc})
-        except (ValueError, AttributeError):
-            pass
         raise KeyError(
             f"Unknown name '{name}'.  Try tengri.summary() for a menu of every "
             "core class, AGN model, dust law, SFH variant, nebular backend, "
-            "component, filter, preset, or inference method that exists."
+            "component, filter, or inference method that exists."
         )
 
     # Optional group filtering. A build group names one or more registry kinds:

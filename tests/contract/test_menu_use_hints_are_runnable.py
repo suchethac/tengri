@@ -123,6 +123,20 @@ def test_the_hint_a_user_would_copy_is_accepted(menu, name, hint):
                 )
 
 
+def test_every_built_in_component_says_how_to_turn_it_on():
+    """The rows once read ``tengri.themis``, an attribute that does not exist (#4517).
+
+    A row that is a build call is then checked against the grammar by the census above;
+    ``pah_drude`` is a building block and names its own function instead.
+    """
+    from tengri.registry import list_components
+
+    rows = {r["name"]: r["use"] for r in list_components() if r["family"] != "external"}
+    not_a_build_call = {n for n, use in rows.items() if not use.startswith("SEDModel.build(")}
+    assert not_a_build_call == {"pah_drude"}
+    assert rows["pah_drude"].startswith("tengri.components.dust.dust_analytic_precompute.")
+
+
 def test_the_cloudy_hint_names_the_key_the_grammar_takes():
     """The one that shipped wrong, pinned by behavior rather than by string."""
     row = next(r for r in tengri.list_nebular_backends() if r["name"] == "cloudy")
