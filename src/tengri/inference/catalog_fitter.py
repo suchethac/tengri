@@ -764,6 +764,15 @@ _ALL_ABSENT_REASON = (
 )
 
 
+def _shift_refusals(refusals, start) -> dict:
+    """Refusals of a sub-catalog that starts at row ``start``, by row of the whole catalog."""
+    absent = _ALL_ABSENT_REASON
+    return {
+        start + i: absent.format(i=start + i) if why == absent.format(i=i) else why
+        for i, why in refusals.items()
+    }
+
+
 def _all_absent(presence) -> bool:
     """True when a galaxy's presence mask marks every band absent."""
     return presence is not None and not np.any(np.asarray(presence) != 0)
@@ -1087,6 +1096,7 @@ class _CatalogFitterOriginal:
         allow_unvalidated: bool = False,
         fallback=None,
         record_refusals: bool = False,
+        output_dir: str | None = None,
         **kwargs,
     ):
         """Fit all galaxies independently.
@@ -1140,6 +1150,9 @@ class _CatalogFitterOriginal:
             Both ``native_vi_*`` backends now refuse to run at all without
             ``allow_unvalidated=True``, changing the default alone left them
             one keystroke away, since this path never consulted the tier.
+        output_dir : str or None, default None
+            Save finished galaxies there and resume from them, as documented in
+            :meth:`tengri.Catalog.fit`.
         key : jax.random.PRNGKey
             Base random key; per-galaxy keys are derived via ``jax.random.split``.
         chunk_size : int
@@ -1220,7 +1233,7 @@ class _CatalogFitterOriginal:
         from tengri.inference._backend_registry import refuse_if_broken
         from tengri.inference.fitter import resolve_method
 
-        if fallback is not None:
+        if fallback is not None and output_dir is None:
             return self._run_with_fallback(
                 method,
                 fallback,
@@ -1336,6 +1349,35 @@ class _CatalogFitterOriginal:
                     self.data_type,
                     surface="CatalogFitter",
                 )
+
+        if output_dir is not None:
+            from tengri.inference.catalog_checkpoint import run_checkpointed
+
+            if not record_refusals and fallback is None:
+                self._refuse_all_absent_rows()
+            run_args = {
+                "chunk_size": chunk_size,
+                "n_pad": n_pad,
+                "devices": devices,
+                **{name: kwargs.pop(name) for name in ("verbose",) if name in kwargs},
+            }
+            return run_checkpointed(
+                self,
+                method,
+                output_dir,
+                key=key,
+                store=store,
+                percentiles=percentiles,
+                reducers=reducers,
+                properties=properties,
+                run_args=run_args,
+                options={
+                    "allow_unvalidated": allow_unvalidated,
+                    "fallback": fallback,
+                    "record_refusals": record_refusals,
+                    **kwargs,
+                },
+            )
 
         if resolved in self._NATIVE_VMAPPABLE:
             return self._run_native(
