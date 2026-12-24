@@ -1589,9 +1589,9 @@ rest-mass rate `Mdot c^2` is 10 times larger.
 | ------------------ | ------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `LineTreatment`    | `tengri.observation.line_treatment`   | Emission-line treatment option object, passed as `Observation(line_treatment=...)`.      |
 
-## declining_exp latent reparametrization (#3871)
+## delayed and declining_exp latent reparametrization (#3871, #4299)
 
-When `tau_gyr` and `age_frac` are both free with the library default prior (`all_params: FREE`, or named `FREE`), `declining_exp` samples `sfh_declining_exp_u_w` and `sfh_declining_exp_u_age` instead. Both are Uniform(0, 1) and map exactly to the same independent prior. Physical `tau_gyr` and `age_frac` are accepted as runtime keys and published on `posterior.params`; a dict with both physical names is used as given. Passing one physical name next to the latents raises.
+When `tau_gyr` and `age_frac` are both free with the library default prior (`all_params: FREE`, or named `FREE`), `delayed` and `declining_exp` sample `sfh_<type>_u_w` and `sfh_<type>_u_age` instead. A flat `Parameters(...)` that names neither `tau_gyr` nor the age does the same (#4454), so the free names of a flat-default `delayed` model are `sfh_delayed_u_w` and `sfh_delayed_u_age`; one that names either keeps both physical. Both are Uniform(0, 1) and map exactly to the same independent prior. Physical `tau_gyr` and `age_frac` (or `age_gyr` in place of `age_frac`) are accepted as runtime keys and published on `posterior.params`; a dict with both physical names is used as given. Passing one physical name next to the latents raises.
 
 An explicit `Uniform` on either timing (for example `tau_gyr=Uniform(0.1, 10.0)`) is a user prior and keeps the previous geometry. Passing a latent name while latent mode is off raises.
 

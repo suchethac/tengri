@@ -936,6 +936,13 @@ class Parameters:
             self._valid_param_names = self._valid_param_names - timing_names_to_exclude(
                 resolved_kwargs, self._valid_param_names
             )
+        # A grammar spec arrives with the latent decision made; a flat one makes it here.
+        if not (grammar_validated or timing_keep_all):
+            from tengri.parameters.group_transforms import flat_latent_exclusions
+
+            self._valid_param_names = self._valid_param_names - flat_latent_exclusions(
+                mean_sfh_type, resolved_kwargs, self._valid_param_names, self._defaults
+            )
         self._distributions: dict[str, Distribution] = {}
         self._user_provided: frozenset[str] = frozenset()
         user_names = set()

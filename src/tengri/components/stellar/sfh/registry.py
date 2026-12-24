@@ -95,7 +95,7 @@ from tengri.components.stellar.sfh.young_fraction import (
     flat_young_fractions,
 )
 from tengri.config.exceptions import ConfigError
-from tengri.parameters.group_transforms import register_group_transform
+from tengri.parameters.group_transforms import all_latent_names, register_group_transform
 from tengri.parameters.priors import Distribution, Fixed, StudentT, Uniform
 from tengri.utils.cosmology import age_at_z0_host
 
@@ -3311,9 +3311,14 @@ def _instance_repeated_spec(spec, ordinal: int):
     def _numbered(name: str) -> str:
         return f"{prefix}{ordinal}_{name[cut:]}"
 
+    # Group-transform latents belong to the plain family alone, never to a composite: a
+    # numbered copy would be a free parameter nothing maps back to its physical names.
+    latents = all_latent_names()
     return spec._replace(
-        params={_numbered(k): v for k, v in spec.params.items()},
-        internal_param_map={_numbered(k): v for k, v in spec.internal_param_map.items()},
+        params={_numbered(k): v for k, v in spec.params.items() if k not in latents},
+        internal_param_map={
+            _numbered(k): v for k, v in spec.internal_param_map.items() if k not in latents
+        },
     )
 
 
