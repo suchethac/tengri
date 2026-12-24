@@ -42,6 +42,7 @@ Output
 
 from __future__ import annotations
 
+import math
 import sys
 import warnings
 from pathlib import Path
@@ -151,7 +152,7 @@ DUST_QPAH = 1.0  # low PAH fraction — starburst UV destroys small grains
 AGN_LOG_LBOL = 10.5  # log10(L_bol/Lsun) — moderate Seyfert 1 (~1e43.5 erg/s)
 AGN_LOG_MBH = 8.5  # log10(M_BH/Msun)
 AGN_LOG_LEDD = -0.5  # log10(L/L_Edd) — moderate accretion rate
-# V2 uses agn_a_spin=0.7 and agn_cos_inc=0.7 (matching v1) — now forwarded by pipeline.
+# V2 uses agn_a_spin=0.7 and cos(inclination)=0.7 (matching v1) — now forwarded by pipeline.
 AGN_COS_INC = 0.7  # forwarded to kubota_done_full_agn + polar_dust_total
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -195,7 +196,7 @@ spec = Parameters(
     agn_log_ledd=Fixed(AGN_LOG_LEDD),
     agn_torus_frac=Fixed(0.5),
     agn_tau_torus=Fixed(5.0),
-    agn_cos_inc=Fixed(AGN_COS_INC),
+    agn_inc_deg=Fixed(math.degrees(math.acos(AGN_COS_INC))),
     # BH spin (K&D disc radiative efficiency is spin-dependent)
     agn_a_spin=Fixed(0.7),
     # Polar dust reddening of AGN Type 1 disc (SMC law)

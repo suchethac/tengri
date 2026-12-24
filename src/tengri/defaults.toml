@@ -1,37 +1,12 @@
 # tengri default model configuration
 # ─────────────────────────────────────────────────────────────────────────────
-# Packaged defaults read by tengri.parameters.defaults ([from_config] and
-# [inference]).
+# Packaged defaults read by tengri.parameters.defaults ([inference]).
 #
 # To customise without editing the package, create ~/.tengri/defaults.toml
 # with only the keys you change. Every other value comes from this file.
 #
 # Empty string ("") represents None / disabled.
 # ─────────────────────────────────────────────────────────────────────────────
-
-[from_config]
-# SFH family: "dense_basis" | "dense_basis+field" | "tsnorm" | "dpl" | ...
-# dense_basis (Iyer+2017, 2019): GP-SFH via mass-time quantiles.
-# Stellar mass is a direct parameter. When composed with "+field",
-# auto-swaps to dense_basis_pure (no SFR constraint points).
-sfh = "dense_basis"
-
-# Dust attenuation law, applied to BOTH attenuation screens (birth cloud +
-# diffuse ISM) of the default two-component model:
-# "charlot_fall" | "calzetti" | "smc" | ...
-# "charlot_fall" is an alias for "power_law" on both screens -- the classic
-# Charlot & Fall (2000) model -- not a law-registry name in its own right.
-dust_attenuation_law = "charlot_fall"
-
-# Nebular emission backend: "" (off) | "baked_in" | "cloudy" | "cue"
-nebular = ""
-
-# AGN model: "" (disabled) | any AGN model name
-agn = ""
-
-# Default redshift when none is specified
-redshift = 0.1
-
 
 [inference]
 # Fitter.run(), ForwardModel.fit() and SEDModel.fit() default to
