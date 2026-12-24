@@ -349,7 +349,7 @@ def build_flat_problem(fitter, *, key, memory_mode="low", verbose=False, map_ste
         raise ParameterError(
             "PopulationFitter(data_mask=...) flags upper or lower limits, and the hierarchical "
             "flat seam cannot score them with a free noise model (NoiseModel "
-            "calibration_floor / student_t_dof, parameters noise_frac_cal / noise_dof): "
+            "noise_frac_cal / student_t_dof, parameters noise_frac_cal / noise_dof): "
             "the band's sigma would depend on the parameters while the censored term assumes a "
             "fixed one. Fix the noise parameters, or drop the limits."
         )
