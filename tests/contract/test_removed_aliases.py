@@ -5,7 +5,7 @@ Each removed name is parametrized; the test asserts that importing it
 raises AttributeError (or the appropriate error) with a helpful message.
 
 This test lives under tests/contract/ and carries the contract marker
-like its neighbours.
+like its neighbors.
 """
 
 import pytest

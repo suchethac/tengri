@@ -2,8 +2,8 @@
 """SED result container.
 
 Provides the :class:`SEDResult` NamedTuple returned by
-:meth:`~tengri.forward.sed_model.SEDModel._predict_rest_sed` and
-:meth:`~tengri.forward.sed_model.SEDModel._predict_obs_sed`.
+``SEDModel._predict_rest_sed`` and
+``SEDModel._predict_obs_sed``.
 """
 
 from __future__ import annotations
@@ -17,8 +17,8 @@ class SEDResult(NamedTuple):
     """Rest-frame or observed-frame SED with its wavelength grid.
 
     Container for SED predictions returned by
-    :meth:`~tengri.forward.sed_model.SEDModel._predict_rest_sed` and
-    :meth:`~tengri.forward.sed_model.SEDModel._predict_obs_sed`.
+    ``SEDModel._predict_rest_sed`` and
+    ``SEDModel._predict_obs_sed``.
 
     Parameters
     ----------

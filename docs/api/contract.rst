@@ -4,7 +4,7 @@ Cross-component contract
 Tengri's forward model is built from a list of :class:`SEDComponent`
 adapters. Each component declares — at construction time, in pure
 metadata — the named cross-component quantities it *publishes* into
-:attr:`ForwardState.derived` and the keys it *requires* from upstream
+``state.derived`` and the keys it *requires* from upstream
 producers. The orchestrator validates this contract once at
 :func:`tengri.forward.build_components` time, before any JIT trace,
 catching renames, units drift, missing publishers, duplicate
