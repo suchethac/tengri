@@ -378,16 +378,18 @@ def check_chain_length(
     -------
     dict
         Keys: 'all_converged' (bool), 'params' (per-parameter info),
-        'warnings' (list of str).
+        'warnings' (list of str). 'all_converged' is False when no parameter
+        could be checked.
     """
     ess_info = effective_sample_size_by_chain(chains, exclude_prefixes)
 
-    if not ess_info:
-        return {"all_converged": True, "params": {}, "warnings": []}
-
-    n = int(np.asarray(next(iter(chains.values()))).size)
+    n = int(np.asarray(next(iter(chains.values()), ())).size)
     warnings = []
     all_converged = True
+
+    if not ess_info:
+        all_converged = False
+        warnings.append("no parameter could be checked (no moving scalar chain).")
 
     for name, info in ess_info.items():
         if not info["chain_converged"]:
