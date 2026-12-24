@@ -202,7 +202,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--notebook", default="ctl-dpl")
     ap.add_argument("--n-gal", type=int, nargs="+", default=[32])
-    ap.add_argument("--chunk", type=int, default=32, help="forward_chunk_size K (memory knob)")
+    ap.add_argument("--chunk", type=int, default=32, help="chunk_size K (memory knob)")
     ap.add_argument("--warmup", type=int, default=600)
     ap.add_argument("--burnin", type=int, default=0)
     ap.add_argument("--samples", type=int, default=600)
@@ -290,15 +290,11 @@ def main() -> None:
             # and a compile amortized over N galaxies is a different number for
             # every N. The cold wall is recorded separately.
             t0 = time.perf_counter()
-            cp = cat.run(
-                "mcmc_nuts", key=key, forward_chunk_size=args.chunk, verbose=False, **run_kw
-            )
+            cp = cat.run("mcmc_nuts", key=key, chunk_size=args.chunk, verbose=False, **run_kw)
             jax.block_until_ready(cp[0].samples)
             cold = time.perf_counter() - t0
             t0 = time.perf_counter()
-            cp = cat.run(
-                "mcmc_nuts", key=key, forward_chunk_size=args.chunk, verbose=False, **run_kw
-            )
+            cp = cat.run("mcmc_nuts", key=key, chunk_size=args.chunk, verbose=False, **run_kw)
             jax.block_until_ready(cp[0].samples)
             warm = time.perf_counter() - t0
             gal_rows, report = per_galaxy(list(cp.posteriors))

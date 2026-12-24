@@ -121,7 +121,7 @@ class TestTheAdaptationConvention:
         """Smaller than the single-fit 32 for VRAM, still above the floor.
 
         The ensemble is an inner axis under the galaxy vmap, so a cell at
-        ``forward_chunk_size=K`` carries ``K * n_ensemble`` live chains. Below
+        ``chunk_size=K`` carries ``K * n_ensemble`` live chains. Below
         ``_CHEES_MIN_ENSEMBLE`` the cross-chain centered positions ChEES
         differentiates collapse toward zero and the trajectory length stops
         adapting -- silently, which is why the floor is enforced rather than

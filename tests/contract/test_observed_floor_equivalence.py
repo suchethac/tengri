@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""D8 B2 equivalence: ``NoiseModel(calibration_floor=f, scale='observed')`` is the
+"""D8 B2 equivalence: ``NoiseModel(noise_frac_cal=f, scale='observed')`` is the
 pre-inflated error, on the per-galaxy path AND on the batched Catalog path.
 
 The reference below is the plain Gaussian log-density (up to the 2*pi constant,
@@ -81,7 +81,7 @@ def test_per_galaxy_path_observed_floor_equals_pre_inflated_error(
     fwd_nm = _model(
         synthetic_ssp_wide,
         simple_observation,
-        NoiseModel(calibration_floor=F, scale="observed"),
+        NoiseModel(noise_frac_cal=F, scale="observed"),
         sfh,
     )
     fitter = Fitter(fwd_nm, jnp.asarray(data), jnp.asarray(err), approx=None)
@@ -109,7 +109,7 @@ def test_batched_catalog_observed_floor_equals_pre_inflated_error(
     fwd_nm = _model(
         synthetic_ssp_wide,
         simple_observation,
-        NoiseModel(calibration_floor=F, scale="observed"),
+        NoiseModel(noise_frac_cal=F, scale="observed"),
         sfh,
     )
     fwd_plain = _model(synthetic_ssp_wide, simple_observation, None, sfh)
@@ -168,7 +168,7 @@ def test_retired_names_raise_naming_the_replacement():
     """The sweep: every retired entry point raises, naming the NoiseModel spelling."""
     from tengri import observation, preprocessing
 
-    replacement = "NoiseModel(calibration_floor=f, scale='observed')"
+    replacement = "NoiseModel(noise_frac_cal=f, scale='observed')"
     for getter in (
         lambda: preprocessing.add_systematic_floor,
         lambda: observation.apply_zp_floor,

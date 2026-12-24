@@ -102,7 +102,7 @@ _PRECOND_LOGDENSITY_CACHE: dict = {}
 #: ``_shared._CHEES_DEFAULT_ENSEMBLE`` of 32,
 #: and the reason is arithmetic rather than taste. The ensemble is
 #: chains-within-galaxy, so it is an *inner* axis under the galaxy vmap: a
-#: catalog cell at ``forward_chunk_size=K`` carries ``K * n_ensemble`` live
+#: catalog cell at ``chunk_size=K`` carries ``K * n_ensemble`` live
 #: chains through every adaptation step. At K = 128 an ensemble of 32 is 4096
 #: concurrent chains for adaptation alone, which is a VRAM question before it is
 #: a statistics one. 8 is the smallest power of two comfortably above
@@ -830,7 +830,7 @@ def build_catalog_mcmc_engine(
             f"({PRECONDITION_MAX_DIM}), above which the O(D^3) factorization has no "
             f"measured cost profile. On the catalog path the metric is dense and "
             f"per galaxy, so a chunk of K galaxies holds O(K * D^2) on top of that; "
-            f"lower forward_chunk_size if memory binds. Honoring the request.",
+            f"lower chunk_size if memory binds. Honoring the request.",
             UserWarning,
             stacklevel=2,
         )
