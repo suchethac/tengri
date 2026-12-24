@@ -20,8 +20,21 @@ import numpy as np
 
 from tengri.config.exceptions import NonFiniteGradientError
 
+#: Hessian columns evaluated at once [columns]. More at once raises the memory needed to
+#: compile and run the program; the values do not depend on it (#3884).
+HESSIAN_MIN_BATCH = 4
 
-def derivatives(fn: Callable, x, *args, tangent_batch: int | None = None):
+#: Most sequential batches per Hessian. Above ``HESSIAN_MIN_BATCH * HESSIAN_MAX_PASSES``
+#: parameters the batch grows instead, so a field-level fit stays vectorized.
+HESSIAN_MAX_PASSES = 16
+
+
+def _hessian_batch(n_dim: int) -> int:
+    """Number of Hessian columns evaluated at once for ``n_dim`` parameters."""
+    return min(n_dim, max(HESSIAN_MIN_BATCH, -(-n_dim // HESSIAN_MAX_PASSES)))
+
+
+def derivatives(fn: Callable, x, *args):
     """Value, gradient and symmetrized Hessian of ``fn(x, *args)`` at ``x``.
 
     Parameters
@@ -29,13 +42,9 @@ def derivatives(fn: Callable, x, *args, tangent_batch: int | None = None):
     fn : callable
         ``fn(x, *args) -> scalar``, JAX-traceable. Only ``x`` is differentiated.
     x : array_like, shape (n_dim,)
-        Point at which to evaluate.
+        Point at which to evaluate, ``n_dim >= 1``.
     *args : pytree
         Passed through to ``fn``; not differentiated.
-    tangent_batch : int | None, optional
-        Number of Hessian columns evaluated at once; ``None`` (default) is the full
-        vmap of ``jax.jacfwd``. A smaller number lowers the peak memory of the compiled
-        program and leaves the values unchanged.
 
     Returns
     -------
@@ -46,39 +55,27 @@ def derivatives(fn: Callable, x, *args, tangent_batch: int | None = None):
 
     Notes
     -----
-    JIT/vmap-safe. One forward-over-reverse pass: the reverse pass gives the gradient,
-    and ``jacfwd`` of it gives the Hessian and returns the value and gradient as
-    auxiliary outputs. A non-finite entry is returned as it is; the eager caller
-    applies :func:`require_finite_derivatives`.
+    JIT/vmap-safe. Forward over reverse: the tangent of one ``value_and_grad`` of ``fn``
+    along each parameter is a Hessian column, and its primal outputs are the value and
+    gradient. A non-finite entry is returned as it is; the eager caller applies
+    :func:`require_finite_derivatives`.
 
-    With ``tangent_batch`` set, ``fn`` is compiled once: one ``value_and_grad`` of
-    ``fn`` is reused under ``vmap`` and ``lax.map`` for every tangent batch. The
-    tangent matrix is padded to a multiple of ``tangent_batch`` so every batch has
-    the same shape; the added rows are zero tangents and are cut away before the
-    Hessian is built.
+    The columns are evaluated a few at a time (:data:`HESSIAN_MIN_BATCH`,
+    :data:`HESSIAN_MAX_PASSES`) under ``lax.map``, which bounds the memory. The tangents
+    are padded with zero rows to whole batches, so ``fn`` is compiled once; the padding is
+    cut away before the Hessian is built.
     """
-
-    if tangent_batch is None:
-
-        def grad_with_aux(v):
-            value, grad = jax.value_and_grad(fn)(v, *args)
-            return grad, (value, grad)
-
-        hess, (value, grad) = jax.jacfwd(grad_with_aux, has_aux=True)(jnp.asarray(x))
-        return value, grad, 0.5 * (hess + hess.T)
-
-    x_arr = jnp.asarray(x)
-    n_dim = x_arr.shape[0]
-    n_padded = -(-n_dim // tangent_batch) * tangent_batch
-    tangents = jnp.eye(n_padded, n_dim, dtype=x_arr.dtype).reshape(
-        n_padded // tangent_batch, tangent_batch, n_dim
-    )
+    x = jnp.asarray(x)
+    n_dim = x.shape[0]
+    batch = _hessian_batch(n_dim)
+    n_passes = -(-n_dim // batch)
+    tangents = jnp.eye(n_passes * batch, n_dim, dtype=x.dtype).reshape(n_passes, batch, n_dim)
 
     def push(tangent):
-        return jax.jvp(jax.value_and_grad(lambda v: fn(v, *args)), (x_arr,), (tangent,))
+        return jax.jvp(jax.value_and_grad(lambda v: fn(v, *args)), (x,), (tangent,))
 
-    (values, grads), (_, hess_cols) = jax.lax.map(jax.vmap(push), tangents)
-    hess = hess_cols.reshape(n_padded, n_dim)[:n_dim].T
+    (values, grads), (_, columns) = jax.lax.map(jax.vmap(push), tangents)
+    hess = columns.reshape(n_passes * batch, n_dim)[:n_dim].T
     return values[0, 0], grads[0, 0], 0.5 * (hess + hess.T)
 
 
