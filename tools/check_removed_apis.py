@@ -375,13 +375,9 @@ _PRECOMPUTE_METHOD_REASON = (
     "built at build time: pass `approx=SpectrumPrecomp()` to `SEDModel.build`"
 )
 
-_PREDICT_QUANTITIES_REASON = (
-    "removed in #3547 -- use `model.predict(params).properties`, or "
-    "`model.predict_properties(params, ...)` inside jit and vmap"
-)
-
 #: SEDModel methods removed in #3547, with no alias. Any attribute call to one is dead
-#: code; each entry names the replacement.
+#: code; each entry names the replacement. The seven derived-quantity methods are in
+#: ``_REMOVED_PREDICT_METHODS``.
 _REMOVED_SED_MODEL_METHODS = {
     "predict_rest_sed": (
         "`SEDModel.predict_rest_sed` was removed in #3547 -- "
@@ -418,13 +414,6 @@ _REMOVED_SED_MODEL_METHODS = {
         "`SEDModel.predict_spectrum_components` was removed (#3547) -- "
         "use `SEDModel.predict_spectrum(params, wave_obs=...)`"
     ),
-    "predict_sfh_quantities": _PREDICT_QUANTITIES_REASON,
-    "predict_sed_quantities": _PREDICT_QUANTITIES_REASON,
-    "predict_sfh_quantities_components": _PREDICT_QUANTITIES_REASON,
-    "predict_sed_quantities_components": _PREDICT_QUANTITIES_REASON,
-    "predict_radio_quantities": "removed in #3547 -- use `model.predict(params).radio`",
-    "predict_xray_quantities": "removed in #3547 -- use `model.predict(params).xray`",
-    "predict_ionizing_quantities": "removed in #3547 -- use `model.predict(params).ionizing`",
 }
 
 #: The Gyr timing prior is a Fixed-only alias since #2748; the wording mirrors
