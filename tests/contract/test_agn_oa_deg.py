@@ -82,7 +82,7 @@ def _build(ssp, agn):
 
 
 def _rest_sed(model, params):
-    return np.asarray(model.predict_rest_sed(params)[1])
+    return np.asarray(model.predict(params).rest_sed())
 
 
 @pytest.mark.parametrize("torus", sorted(_OWNER_DEFAULT))
@@ -156,7 +156,7 @@ def test_retired_opening_name_in_predict_params_raises(ssp_data_wne):
     """A retired opening name passed at predict time is refused, not silently ignored."""
     model = _build(ssp_data_wne, _agn("skirtor", oa_deg=tengri.FREE))
     with pytest.raises(ValueError, match="agn_oa_deg"):
-        model.predict_rest_sed({"agn_oa_skirtor": 25.0})
+        model.predict({"agn_oa_skirtor": 25.0}).rest_sed()
 
 
 @pytest.mark.parametrize("torus", ["skirtor", "fritz"])
@@ -166,7 +166,7 @@ def test_free_opening_angle_gradient_is_finite_and_nonzero(ssp_data_wne, torus):
     base = dict(model.spec.sample(jax.random.PRNGKey(0)))
 
     def total(deg):
-        return jnp.sum(model.predict_rest_sed({**base, "agn_oa_deg": deg})[1])
+        return jnp.sum(model.predict({**base, "agn_oa_deg": deg}).rest_sed())
 
     grad = float(jax.grad(total)(35.0))
     assert np.isfinite(grad)
