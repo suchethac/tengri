@@ -5,7 +5,7 @@ Uses a stub SEDModel and stub Fitter so SSP data is not required.  The tests
 verify:
   - CatalogPosterior container behavior (index, iter, len, repr)
   - CatalogFitter.run() routes native vs sequential methods correctly
-  - forward_chunk_size warning for non-native methods
+  - chunk_size warning for non-native methods
   - _validate_uniform_data raises on mismatched galaxy sizes
   - Sequential fallback runs all galaxies and returns correct n_galaxies
 """
@@ -95,13 +95,13 @@ class TestValidateUniformData:
 
 
 # ---------------------------------------------------------------------------
-# Sequential fallback: forward_chunk_size warning
+# Sequential fallback: chunk_size warning
 # ---------------------------------------------------------------------------
 
 
 class TestChunkSizeWarning:
     def test_warns_for_non_native_with_chunk_size(self, monkeypatch):
-        """forward_chunk_size > 1 with a non-native method should emit UserWarning."""
+        """chunk_size > 1 with a non-native method should emit UserWarning."""
         galaxies = [{"flux_obs": jnp.ones(4), "noise": jnp.ones(4)} for _ in range(2)]
         cf = CatalogFitter(None, galaxies)
 
@@ -116,9 +116,9 @@ class TestChunkSizeWarning:
 
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            cf.run("map", key=jax.random.PRNGKey(0), forward_chunk_size=4)
+            cf.run("map", key=jax.random.PRNGKey(0), chunk_size=4)
 
-        assert any("forward_chunk_size" in str(w.message) for w in caught)
+        assert any("chunk_size" in str(w.message) for w in caught)
         assert calls == ["map"]
 
     def test_no_warning_when_chunk_size_1(self, monkeypatch):
@@ -132,10 +132,15 @@ class TestChunkSizeWarning:
 
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            cf.run("map", key=jax.random.PRNGKey(0), forward_chunk_size=1)
+            cf.run("map", key=jax.random.PRNGKey(0), chunk_size=1)
 
-        chunk_warns = [w for w in caught if "forward_chunk_size" in str(w.message)]
+        chunk_warns = [w for w in caught if "chunk_size" in str(w.message)]
         assert chunk_warns == []
+
+    def test_the_old_name_is_refused(self):
+        cf = CatalogFitter(None, [{"flux_obs": jnp.ones(4), "noise": jnp.ones(4)}])
+        with pytest.raises(TypeError, match="forward_chunk_size"):
+            cf.run("mcmc_nuts", key=jax.random.PRNGKey(0), forward_chunk_size=4)
 
 
 # ---------------------------------------------------------------------------

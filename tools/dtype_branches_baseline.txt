@@ -1,0 +1,28 @@
+# Dtype-branch ratchet (tools/check_dtype_branches.py): precision branches, one
+# path<TAB>qualname<TAB>count line each. This list may only shrink: unify a path,
+# rerun with --write-baseline, commit. Ledger lines below the header survive.
+src/tengri/components/agn/_lbol_reference.py	reference_evaluation	1
+src/tengri/components/agn/_template_grid.py	float32_safe_template	1
+src/tengri/components/agn/_template_grid.py	scale_by_torus_power	1
+src/tengri/components/agn/_template_grid.py	scale_to_lbol_native	1
+src/tengri/components/agn/_template_grid.py	scale_to_torus_power_native	1
+src/tengri/components/agn/_torus_inclination.py	anisotropy_values	1
+src/tengri/components/agn/_torus_inclination.py	node_power_scale	1
+src/tengri/components/agn/adaf.py	adaf_accretion_diagnostics	1
+src/tengri/components/agn/adaf.py	adaf_scalar_state	1
+src/tengri/components/agn/blocks/_ledger.py	_closes_on	1
+src/tengri/components/agn/disc.py	_apply_euv_tail	1
+src/tengri/components/agn/disc.py	kubota_done_disc	1
+src/tengri/components/agn/disc.py	multicolor_disc	2
+src/tengri/components/agn/disc.py	multicolor_disc._disc_bol_lsun	1
+src/tengri/components/agn/grahsp/component.py	GRAHSPSEDComponent._at_evaluation_scale	1
+src/tengri/components/agn/skirtor_model.py	_native_publication_wave	1
+src/tengri/components/nebular/cue.py	_load_cue_weights_eager	1
+src/tengri/components/nebular/shock_model.py	ShockNebular._halpha_anchor	1
+src/tengri/components/radio/radio_dpl_model.py	RadioDPL.predict	1
+src/tengri/components/stellar/component.py	_power_of_two_scale	1
+src/tengri/forward/sed_model.py	SEDModel.__init__	2
+src/tengri/forward/sed_model.py	SEDModel._in_forward_dtype	1
+src/tengri/inference/backends/laplace.py	run_laplace	1
+src/tengri/utils/interpolation.py	concrete_canonical_numpy	1
+src/tengri/utils/scale.py	sed_unit_log10	1

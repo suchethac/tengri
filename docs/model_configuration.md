@@ -312,7 +312,7 @@ agb_dust={'type': 'fsps_shell', 'weight': Fixed(2.0)}  # fixed at a non-default 
 - `'law'`: Attenuation law: `'calzetti'`, `'ccm89'`, `'mw_rv31'`, `'kext00'`, etc. Menu: `tengri.list_dust_laws()`.
   - On `'single_component'`: one law for the entire dust.
   - On `'two_component'`: `'law'` applies to both screens. Override per-screen with `'law_bc'` and `'law_diff'`.
-  - On `'wg00'` (Willis & Graves 2000 screen): use structural keys like `'dust_curve'`, `'geometry'`, `'structure'` instead of a law name.
+  - On `'wg00'` (Witt & Gordon 2000 radiative-transfer curves): use structural keys like `'dust_curve'`, `'geometry'`, `'structure'` instead of a law name. Not supported under `approx=WavePrecomp()`/`SpectrumPrecomp()` (raises at construction; a fit's `approx="auto"` resolves to the exact path instead).
 - `'law_bc'`: Birth-cloud attenuation law (two-component only). Required with `'law_diff'` when not using shared `'law'`.
 - `'law_diff'`: Diffuse dust attenuation law (two-component only). Required with `'law_bc'` when not using shared `'law'`.
   - `'chevallard13'` (Chevallard et al. 2013, optical-depth-dependent curve) is accepted as `'law_diff'` only. Its slope flattens as the diffuse depth grows, and it is fitted over 0.1 to 2.5 μm, with the index held at its edge values outside that range.
@@ -320,9 +320,9 @@ agb_dust={'type': 'fsps_shell', 'weight': Fixed(2.0)}  # fixed at a non-default 
 - `'nebular_screen'`: Which dust screen the nebular continuum, the line catalog and the fast-nebular fallback pass through. On `'two_component'`: `'birth_cloud'` (default: the young-star screen, birth cloud + diffuse, mixed by where the ionizing photons come from), `'diffuse'` (the old-star screen), `'none'` (`'off'` is a synonym), or `'own'`: one dedicated screen `T_neb(λ) = exp(−tau_neb · k_neb(λ))`, with `k_neb` the `'law_neb'` curve (default `'law_bc'`, normalized to k(5500 Å) = 1) and `tau_neb` the declared parameter `dust_tau_neb` (Fixed at 1 unless set or freed; `Uniform(0, 4)` when freed). `'own'` is the TOTAL nebular attenuation: no cascade through the diffuse screen, no young/old mixture, no `dust_f_obscuration` floor; the absorbed nebular energy joins the dust budget as for the other choices. On `'age_binned'`: `'birth_cloud'` (default, the ionizing-weighted interval mixture) or `'own'` (`law_neb` defaults to the first screen's law, with that screen's shape parameters; an explicit `law_neb` declares its own `<shape>_neb` parameters). `'tau_neb'` (and, on `'age_binned'`, `'law_neb'` and the `<shape>_neb` keys) is refused with any choice but `'own'`, naming `nebular_screen='own'`. `'single_component'` accepts only `'none'`. Cross-code: CIGALE's `E(B−V)_lines = f_att⁻¹ · E(B−V)_stars` is this screen with `tau_neb = f_att⁻¹ · tau_stars`; Prospector/FSPS (`dust1` + `dust2` on the lines) and BAGPIPES (`η · A_V` on the birth cloud) have no separate nebular depth, which is what the default reproduces.
 - `'shock_screen'`: Which screen the shock SED and the shock part of the line catalog pass through; `'birth_cloud'`, `'diffuse'` or `'none'`; default `'diffuse'` (AGN-outflow shocks sit outside the birth clouds). On `'age_binned'`, `'diffuse'` is the transmission an SSP of the grid's oldest age sees, `'birth_cloud'` the one its youngest age sees, and `'none'` leaves the shock unattenuated; the absorbed shock power joins the dust budget.
 - `'agn_screen'`: Screen choice for AGN continuum attenuation: `'birth_cloud'`, `'diffuse'`, or `'none'` (default). Two-component only. Incompatible with `agn_norm='cigale_joint'` (both read the dust budget); use `agn_norm='independent'` or `'conserving'` instead.
-- `'dust_curve'`: WG00 dust curve selector (only for `type='wg00'`).
-- `'geometry'`: WG00 geometry ('slab', 'sphere', etc.) (only for `type='wg00'`).
-- `'structure'`: WG00 structure ('clumpy', 'homogeneous', etc.) (only for `type='wg00'`).
+- `'dust_curve'`: WG00 dust curve: `'mw'` (default) or `'smc'` (only for `type='wg00'`).
+- `'geometry'`: WG00 geometry: `'shell'` (default), `'cloudy'` or `'dusty'` (only for `type='wg00'`).
+- `'structure'`: WG00 structure: `'homogeneous'` or `'clumpy'` (only for `type='wg00'`).
 - `'slope_bc'`, `'slope_diff'`, `'slope_neb'`: Per-screen law-parameter overrides (two-component only). Accepted only when *that screen's* law reads a slope.
 - `'bump_strength_bc'`, `'bump_strength_diff'`, `'bump_strength_neb'`: Per-screen bump-strength overrides (two-component only). Accepted only when that screen's law reads a bump strength.
 - `'Rv_bc'`, `'Rv_diff'`, `'Rv_neb'`: Per-screen RV overrides (two-component only). Accepted only when that screen's law reads R_V.
@@ -370,7 +370,7 @@ dust_attenuation={'type': 'two_component', 'law_bc': 'ccm89', 'law_diff': 'calze
 dust_attenuation={'type': 'two_component', 'parameterization': 'tauv_mu', 'law_bc': 'power_law', 'law_diff': 'chevallard13', 'tau_v': FREE, 'mu': Fixed(0.4), 'other_params': Fixed(DEFAULT)}
 
 # WG00 screen with structural selectors
-dust_attenuation={'type': 'wg00', 'dust_curve': 'mw_rv31', 'geometry': 'slab', 'structure': 'clumpy'}
+dust_attenuation={'type': 'wg00', 'dust_curve': 'mw', 'geometry': 'cloudy', 'structure': 'clumpy'}
 
 # Age-binned, nested windows: a cascade; young stars see all three screens,
 # and each tau_i is the depth that screen adds
@@ -515,13 +515,13 @@ shock={'type': 'mappings', 'norm': 'lhalpha', 'lhalpha': 10**42}  # erg/s
 - `'type'`: IGM model: `'inoue'` (Inoue+2014, default), `'madau'` (Madau+1995), `'meiksin06'` (Meiksin 2006), `'none'` (off).
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
 - `'patchy'`: Patchy reionization: bool, default `False`. Adds the damping wing and Gunn-Peterson absorption of a partly neutral IGM outside an ionized bubble on top of the Inoue+2014 mean IGM, with parameters `x_HI` (volume-averaged neutral fraction) and `bubble_mpc` (bubble radius [proper Mpc]). At `x_HI = 0` it equals the mean IGM.
-- `'dla'`: Damped Lyman alpha: omit for no DLA, or provide `{'type': ...}` for DLA models (e.g., `{'type': 'dla_lookback'}` to evolve DLA properties with redshift).
+- `'dla'`: Damped Lyman alpha: omit for no DLA, or give a dict of its parameters: `log_n_hi` (log10 column density [cm^-2]), `z` (absorber redshift; the source redshift when omitted), `b_turb` (turbulent broadening [km/s]) and `temp` (gas temperature [K]).
 
 **Minimal example:**
 ```python
 igm={'type': 'inoue'}  # Smooth IGM
 igm={'type': 'inoue', 'patchy': True, 'x_HI': Uniform(0, 1)}  # Patchy reionization
-igm={'type': 'inoue', 'dla': {'type': 'dla_lookback'}}  # With evolving DLA
+igm={'type': 'inoue', 'dla': {'log_n_hi': Uniform(19, 22)}}  # With a DLA of free column density
 ```
 
 **Gotchas:**
@@ -681,6 +681,8 @@ redshift=0.05                         # Auto-converts to Fixed(0.05)
 - **Redshift is REQUIRED**. Omitting it raises `ParameterError` listing the three allowed forms.
 - A free redshift (Uniform or Distribution) is **expensive** with precompute (`approx=WavePrecomp(...)`). See the [performance guide](performance/compilation.md) for details.
 - IGM models apply **only** to observed-frame wavelengths, so redshift **must** be known for IGM to work.
+
+**Cosmology:** luminosities, masses and ages assume one fixed cosmology, Planck 2018 as in `astropy.cosmology.Planck18` (H0 = 67.66 km/s/Mpc, Om0 = 0.30966, radiation and one 0.06 eV neutrino included). Its age of the universe is 13.787 Gyr at z = 0 and 3.277 Gyr at z = 2. `SEDModel.build` has no cosmology setting: passing `cosmology=` raises `ValueError` ("Unknown group key"). To convert a fitted stellar mass or luminosity to another cosmology at fixed redshift, multiply by (D_L,other / D_L,Planck18)^2, where `tengri.cosmology.luminosity_distance` gives tengri's own D_L in cm. Ages are not rescaled by this, because the SFH time limit uses the age of the universe at that redshift.
 
 ---
 

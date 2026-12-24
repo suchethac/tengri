@@ -590,24 +590,22 @@ def _additive_component_names(model) -> tuple[str, ...]:
             chain = builder()
         for component in chain or ():
             name = str(getattr(component, "name", ""))
-            if name in _ADDITIVE_COMPONENT_NAMES:
+            if name in _ADDITIVE_COMPONENT_PHRASES:
                 found.append(name)
     return tuple(found)
 
 
 #: Chain components that contribute ADDITIVELY to the SED and are not
 #: themselves scaled by the stellar mass, so their presence is what makes a
-#: mass-independent offset physically plausible. Used only to phrase the
+#: mass-independent offset physically plausible, with the prose
+#: :func:`_linearity_refusal_reason` uses for each. Used only to phrase the
 #: refusal message: naming "an AGN continuum" on a model with no AGN sends the
-#: reader hunting for a contaminant they do not have.
-_ADDITIVE_COMPONENT_NAMES = frozenset({"agn", "radio", "xray", "shock", "molecular"})
-
-#: How :func:`_linearity_refusal_reason` spells each of those in prose. "an AGN
-#: continuum" is the established wording (#2359) and several tests read it, so
-#: it is kept verbatim -- the fix there was never to stop saying it, only to
-#: stop saying it about models that have no AGN.
+#: reader hunting for a contaminant they do not have. One table, so a component
+#: cannot be listed as additive without its phrase. "an AGN continuum" is the
+#: established wording (#2359) and several tests read it, so it is kept verbatim.
 _ADDITIVE_COMPONENT_PHRASES = {
     "agn": "an AGN continuum",
+    "molecular": "molecular hydrogen (H2) lines",
     "radio": "a radio component",
     "xray": "an X-ray component",
     "shock": "a shock component",
@@ -693,7 +691,7 @@ def _check_guards(fitter: Fitter, params_override: dict | None) -> tuple[str | N
     if getattr(fitter, "_eline_marginalize", False):
         return (
             "an emission-line channel with marginalized amplitudes is configured "
-            "(eline_marginalize=True): those amplitudes are already analytically "
+            '(LineTreatment(mode="marginalized")): those amplitudes are already analytically '
             "marginalized, and two interacting marginals need their own analysis (#2354)"
         ), {}
     if getattr(fitter, "_eline_fitted", False):
@@ -828,8 +826,8 @@ def _linearity_refusal_reason(
         )
     else:
         why = (
-            ". This model carries no additive non-stellar component (no AGN, radio, X-ray or "
-            "shock block), so the mass is most likely entering the SFH SHAPE rather than "
+            ". This model carries no additive non-stellar component (no AGN, H2, radio, X-ray "
+            "or shock block), so the mass is most likely entering the SFH SHAPE rather than "
             "acting as an amplitude -- dense_basis does exactly this, building its GP knots "
             "from sfr_inst*age/M, and is refused here for that reason and not for any "
             "contaminant."
@@ -1875,9 +1873,10 @@ def build_profiled_loglikelihood_fn(fitter: Fitter):
         params = dict(free_params)
         for name, val in fixed_values.items():
             params[name] = val
-        params = spec.resolve_mirrors(params)
         if "redshift" in data_args:
-            params = {**params, "redshift": data_args["redshift"]}
+            params["redshift"] = data_args["redshift"]
+        # after the redshift: a parameter may be tied to it
+        params = spec.resolve_mirrors(params)
         A_ref, a_star, chi2_min, ell_ref = _profile_stats(
             model,
             mass_name,
@@ -2070,7 +2069,7 @@ def _compute_reinsertion_chunk_size(fitter: Fitter) -> int:
             with the same threaded route and ``jit_inputs`` passed as an argument."""
 
             def _stats_one(sample_dict):
-                phys = {**fixed_values, **sample_dict}
+                phys = model.spec.resolve_mirrors({**fixed_values, **sample_dict})
                 return _profile_stats(
                     model,
                     mass_name,
@@ -2201,7 +2200,9 @@ def _reinsert_mass_fn(fitter: Fitter):
 
         def one_draw(draw):
             sample_dict, key = draw
-            phys = assemble_eval_params(model, {**fixed_values, **sample_dict}, runtime_values)
+            phys = model.spec.resolve_mirrors(
+                assemble_eval_params(model, {**fixed_values, **sample_dict}, runtime_values)
+            )
             # same forward route as the training loss (#4226)
             A_ref, a_star, _, ell_ref = _profile_stats(
                 model,
@@ -2372,10 +2373,9 @@ def reinsert_profiled_mass(
         posterior.samples = {**posterior.samples, mass_name: ell_samples}
         posterior.params = {**posterior.params, mass_name: jnp.mean(ell_samples)}
     else:
-        phys = assemble_eval_params(
-            model,
-            {**fixed_values, **{k: v for k, v in posterior.params.items() if k != mass_name}},
-            runtime_values,
+        held = {k: v for k, v in posterior.params.items() if k != mass_name}
+        phys = model.spec.resolve_mirrors(
+            assemble_eval_params(model, {**fixed_values, **held}, runtime_values)
         )
         # Same channel set as the objective and the draw path: a point estimate
         # taken against a different set of channels would disagree with the

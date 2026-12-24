@@ -120,7 +120,9 @@ def _loop_sed_components(model, samples: dict) -> dict:
         state_to_sed_components(model.predict_state(_one_draw(samples, i))) for i in range(N_DRAWS)
     ]
     return {
-        key: np.stack([np.asarray(c[key]) for c in per_draw]) for key in Posterior._COMPONENT_KEYS
+        key: np.stack([np.asarray(c[key]) for c in per_draw])
+        for key in per_draw[0]
+        if key != "wavelength"
     }
 
 
@@ -158,7 +160,8 @@ def test_sed_components_match_the_per_draw_loop(model):
     assert _no_eager_fallback(record)
 
     ref = _loop_sed_components(model, post.samples)
-    for key in Posterior._COMPONENT_KEYS:
+    assert set(out) == {"wavelength", *ref}
+    for key in ref:
         _assert_close(out[key], ref[key])
     wave = model._predict_rest_sed(_one_draw(post.samples, 0)).wavelength
     _assert_close(out["wavelength"], wave)
@@ -255,7 +258,8 @@ def test_sed_components_float32_are_finite_nonzero_and_match_float64(model):
 
     assert np.asarray(out["sed_total"]).dtype == np.float32
     assert np.all(np.asarray(out["sed_total"]) != 0.0)
-    for key in Posterior._COMPONENT_KEYS:
+    assert set(out) == set(ref)
+    for key in ref:
         if np.any(np.asarray(ref[key]) != 0.0):
             assert np.any(np.asarray(out[key]) != 0.0), f"{key} flushed to zero in float32"
         _assert_close_f32(out[key], ref[key])

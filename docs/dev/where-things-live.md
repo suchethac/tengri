@@ -77,6 +77,12 @@ Each component owns its own `_params.py` (see the list above and the
    the next process start.
 3. Cross-check with `tools/check_param_prefixes.py` (CI guard).
 
+A reparametrization of a parameter group (sampled latents standing for physical names) is a
+`GroupTransform` in `src/tengri/parameters/group_transforms.py`, declared once on the SFH
+family's registry entry (see `_DECLINING_EXP_AGE_TAU_TRANSFORM` in
+`components/stellar/sfh/registry.py`). Consumers call `physical_params`, `publish_physical` and
+`latents_from_physical`; do not write a private map at a call site.
+
 ## Observation, fitting, inference
 
 | Layer | Where |
@@ -141,7 +147,7 @@ accessors (`_get_internal_params`) → prediction
 methods (`predict_sfh` / `predict_rest_sed` / `predict_obs_sed` /
 `predict_photometry` / `predict_spectrum`) → the JIT kernel builder
 (`predict_observables_jit`, `_template_data_for_jit`) → component-chain
-assembly (`_build_component_chain`) → `SEDModel.build()` / `from_config()`
+assembly (`_build_component_chain`) → `SEDModel.build()`
 → thin `fit*`/`mock*` delegates into `forward/convenience.py`.
 
 **`inference/fitter.py`** (~3k lines): `Fitter.__init__` → method resolution
@@ -161,7 +167,4 @@ ADR-0010) → posterior-sample drawing helpers.
   packages (benchmarks, profiling helpers, data hygiene). The actual physics
   and inference are in `components/`, `observation/`, `inference/`,
   `forward/`.
-- **Not in `presets/`** — that's a small library of canned model + observation
-  pairs for tests and demos, not the recipes you'd use day-to-day. For those,
-  use `tengri.recipes`.
 

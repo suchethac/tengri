@@ -196,8 +196,10 @@ def compute_line_moments(
     -------
     v_centroid : ndarray, shape ()
         Flux-weighted velocity centroid relative to ``line_obs_wave`` [km/s].
+        NaN if the line position lies outside the wavelength grid.
     sigma_int : ndarray, shape ()
         Flux-weighted velocity dispersion [km/s].
+        NaN if the line position lies outside the wavelength grid.
 
     Notes
     -----
@@ -264,4 +266,8 @@ def compute_line_moments(
     variance = jnp.sum(combined_weight * (v_pix - v_centroid) ** 2) / weight_sum
     sigma_int = jnp.sqrt(jnp.clip(variance, 0.0, None))
 
-    return v_centroid, sigma_int
+    covered = (wave_obs[0] <= line_obs_wave) & (wave_obs[-1] >= line_obs_wave)
+    return (
+        jnp.where(covered, v_centroid, jnp.nan),
+        jnp.where(covered, sigma_int, jnp.nan),
+    )

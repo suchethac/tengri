@@ -259,6 +259,7 @@ class TestTabularSFHRouting:
         """
         from tengri.components.stellar.sfh.registry import SFH_REGISTRY
         from tengri.cosmology import age_at_z
+        from tengri.parameters.group_transforms import kernel_param_map
 
         common = dict(
             met_logzsol=-0.3,
@@ -283,7 +284,9 @@ class TestTabularSFHRouting:
         lbt_yr = (t_obs_gyr - t_gyr) * 1e9
         delayed = SFH_REGISTRY["delayed"]
         kw = {}
-        for public, (internal, scale, offset) in delayed.internal_param_map.items():
+        for public, (internal, scale, offset) in kernel_param_map(
+            delayed.internal_param_map
+        ).items():
             if public.endswith("_frac"):
                 continue  # the Gyr twin carries this onset into the registry fn
             val = {

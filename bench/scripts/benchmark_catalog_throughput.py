@@ -2,12 +2,12 @@
 """Catalog throughput: vectorized per-galaxy MCMC, galaxies/s vs K, method and precision.
 
 Measures the Track-A catalog sampling path — ``CatalogFitter.run(method,
-forward_chunk_size=K, devices=...)`` — which fits many independent galaxies in
+chunk_size=K, devices=...)`` — which fits many independent galaxies in
 parallel and returns a posterior per galaxy.
 
 Reports, for a mock photometric catalog:
 
-* the **forward_chunk_size (K) sweep**: warm galaxies/second as K grows, so you
+* the **chunk_size (K) sweep**: warm galaxies/second as K grows, so you
   can find the K that saturates the accelerator (cold compile is reported
   separately — it is paid once and cached), together with the device memory
   high-water mark after each K so the saturation point is visible in bytes and
@@ -396,9 +396,7 @@ def _run_and_time(cat, method, K, devices, key, run_kw):
         warnings.simplefilter("always")
         t0 = time.perf_counter()
         try:
-            cp = cat.run(
-                method, key=key, forward_chunk_size=K, devices=devices, verbose=False, **run_kw
-            )
+            cp = cat.run(method, key=key, chunk_size=K, devices=devices, verbose=False, **run_kw)
             jax.block_until_ready(cp[0].samples)
         except DeadFitError as exc:
             return (
@@ -833,7 +831,7 @@ def main(argv=None):
     meta["n_chains"] = args.n_chains
     meta["max_leapfrog_steps"] = args.max_leapfrog_steps
 
-    print(f"\n  forward_chunk_size (K) sweep  [warmup={args.warmup}, samples={args.samples}]")
+    print(f"\n  chunk_size (K) sweep  [warmup={args.warmup}, samples={args.samples}]")
     print(
         f"  {'method':<10} {'N':>6} {'K':>5} {'cold_s':>9} {'warm_s':>9} {'compile_s':>10} "
         f"{'gal/GPUmin':>11} {'conv/min':>9} {'conv/N':>10} {'maxRhat':>9} {'minESS':>8} "

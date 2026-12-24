@@ -522,8 +522,9 @@ def _run_map_scipy(
 
     # ``losses`` always has at least the seeded initial-point value (above),
     # even when scipy converges in zero iterations and ``callback`` never
-    # fires, so no ``if losses else`` fallback is needed here.
-    loss_hist = jnp.asarray(losses)
+    # fires, so no ``if losses else`` fallback is needed here. ``device_put``
+    # compiles nothing; ``jnp.asarray`` compiles a copy for each new length.
+    loss_hist = jax.device_put(np.asarray(losses))
 
     return Posterior(
         samples=None,
@@ -1466,19 +1467,16 @@ def run_laplace(context, *, key, init_from=None, n_map_steps=1000, **kwargs):
             "fully fixed model, call model.predict(params) instead of fitting."
         )
 
-    if init_from is not None:
-        map_params_posterior = init_from
-    else:
+    if init_from is None:
         map_result = run_map(
             context,
             key=key,
             n_steps=n_map_steps,
             verbose=kwargs.get("verbose", True),
         )
-        map_params_posterior = map_result
-
-    map_params = context.unbounded_from_posterior(map_params_posterior)
-    if init_from is not None:
+        map_params = context.unbounded_from_posterior(map_result)
+    else:
+        map_params = context.initial_params(key, init_from=init_from)
         # An explicit start skips run_map and its non-finite check (#1397); check the
         # unbounded point the Hessian is evaluated at, the same space the runners use.
         _reject_nonfinite_map(map_params)

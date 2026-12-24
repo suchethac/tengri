@@ -46,6 +46,11 @@ rationale -- also stale (measured, this checkout).
 from __future__ import annotations
 
 from tengri.components.agn._params import PARAMS
+from tengri.parameters.opening_angle import (
+    OPENING_ANGLE,
+    PUBLIC_OPENING_ANGLE,
+    SELF_CONTAINED_OPENING_ANGLE,
+)
 
 #: All declared AGN parameter names (the full superset).
 ALL_AGN_PARAMS: frozenset[str] = frozenset(pd.name for pd in PARAMS)
@@ -108,7 +113,7 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
         {
             "agn_cigale_disk_delta",
             "agn_inc_deg",
-            "agn_oa_skirtor",
+            "agn_oa_deg",
             "agn_p_skirtor",
             "agn_q_skirtor",
             "agn_tau_skirtor",
@@ -163,13 +168,9 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
     ("torus", "nenkova"): frozenset(
         {"agn_ir_frac", "agn_tau", "agn_torus_frac", "agn_inc_deg", "agn_theta_torus"}
     ),
-    # Task 16 (item 3): agn_torus_frac was missing -- nenkova_agnfitter_torus_
-    # block's own signature has always read it (its own covering fraction,
-    # like every other composable torus block); this entry previously listed
-    # only the generic gray Type-1/2 mask reads (agn_cos_inc/agn_theta_torus).
-    ("torus", "nenkova_agnfitter"): frozenset(
-        {"agn_inc_deg", "agn_theta_torus", "agn_torus_frac"}
-    ),
+    # nenkova_agnfitter reads its own covering fraction, like every composable
+    # torus; as an AGNfitter-rX library torus it takes no gray mask (#4129).
+    ("torus", "nenkova_agnfitter"): frozenset({"agn_inc_deg", "agn_torus_frac"}),
     # CAT3D-Wind (Hönig & Kishimoto 2017): neither in TORUS_SCREEN_PARAMS
     # (torus_screen.py) nor _SELF_CONTAINED_TORI (runner.py), so both receive
     # the same generic gray mask as nenkova/silva04/two_temperature above
@@ -194,12 +195,11 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
         }
     ),
     ("torus", "nenkova_agnfitter_2p"): frozenset(
-        {"agn_inc_deg", "agn_theta_torus", "agn_oa_nenkova", "agn_torus_frac"}
+        {"agn_inc_deg", "agn_oa_nenkova", "agn_torus_frac"}
     ),
     ("torus", "nenkova_agnfitter_3p"): frozenset(
         {
             "agn_inc_deg",
-            "agn_theta_torus",
             "agn_oa_nenkova",
             "agn_tv_nenkova",
             "agn_torus_frac",
@@ -259,24 +259,19 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
             "agn_radius_ratio",
         }
     ),
-    # R34: agn_theta_torus (the runner's gray Type-1/2 visibility mask, the
-    # same read the nenkova/silva04/cat3d entries already record) was missing
-    # from all three AGNfitter-rX SKIRTOR variants -- measured live on
-    # predict_photometry for each once the partition gave it a torus owner.
+    # The AGNfitter-rX library tori (SKIRTOR and NK08 variants) take no gray
+    # Type-1/2 mask (#4129), so agn_theta_torus is not among their reads.
     ("torus", "skirtor_agnfitter"): frozenset(
         {
             "agn_oa_skirtor",
             "agn_inc_deg",
             "agn_tv_skirtor",
             "agn_torus_frac",
-            "agn_theta_torus",
         }
     ),
-    ("torus", "skirtor_agnfitter_1p"): frozenset(
-        {"agn_inc_deg", "agn_torus_frac", "agn_theta_torus"}
-    ),
+    ("torus", "skirtor_agnfitter_1p"): frozenset({"agn_inc_deg", "agn_torus_frac"}),
     ("torus", "skirtor_agnfitter_2p"): frozenset(
-        {"agn_oa_skirtor", "agn_inc_deg", "agn_torus_frac", "agn_theta_torus"}
+        {"agn_oa_skirtor", "agn_inc_deg", "agn_torus_frac"}
     ),
     ("torus", "two_temperature"): frozenset(
         {
@@ -302,9 +297,22 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
     ("nlr", "analytic"): frozenset({"agn_nlr_cf", "agn_nlr_line_efficiency"}),
     # The Synthesizer NLR forwards the driver-disc mass and Eddington ratio to
     # its backend as log_bh_mass / log_eddington (#2634), so both are live here
-    # although they are owned by agn.disc.
-    ("nlr", "synthesizer"): frozenset({"agn_nlr_cf", "agn_log_mbh", "agn_log_ledd"}),
-    ("nlr", "synthesizer_spectra"): frozenset({"agn_nlr_cf", "agn_log_mbh", "agn_log_ledd"}),
+    # although they are owned by agn.disc. The ionization, metallicity
+    # and (``_spectra``) density axes are grid coordinates. agn_nlr_fwhm_kms is not
+    # listed: the profile conserves the line integral.
+    ("nlr", "synthesizer"): frozenset(
+        {"agn_nlr_cf", "agn_nlr_logU", "agn_nlr_logZ", "agn_log_mbh", "agn_log_ledd"}
+    ),
+    ("nlr", "synthesizer_spectra"): frozenset(
+        {
+            "agn_nlr_cf",
+            "agn_nlr_logU",
+            "agn_nlr_logn",
+            "agn_nlr_logZ",
+            "agn_log_mbh",
+            "agn_log_ledd",
+        }
+    ),
     ("nlr", "grahsp"): frozenset({"agn_grahsp_a_lines", "agn_grahsp_linewidth_kms"}),
     # Cue's five photoionization axes plus the covering fraction, all measured
     # live (agn_nlr_cf 8.5e-15, agn_nlr_alpha_pl 2.9e-15, agn_nlr_logZ
@@ -356,8 +364,20 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
         }
     ),
     # Forwards agn_log_mbh / agn_log_ledd to its backend, as the NLR does (#2634).
-    ("blr", "synthesizer"): frozenset({"agn_blr_cf", "agn_log_mbh", "agn_log_ledd"}),
-    ("blr", "synthesizer_spectra"): frozenset({"agn_blr_cf", "agn_log_mbh", "agn_log_ledd"}),
+    # agn_blr_fwhm_kms and agn_blr_f_bol have no declared parameter.
+    ("blr", "synthesizer"): frozenset(
+        {"agn_blr_cf", "agn_blr_logU", "agn_blr_logZ", "agn_log_mbh", "agn_log_ledd"}
+    ),
+    ("blr", "synthesizer_spectra"): frozenset(
+        {
+            "agn_blr_cf",
+            "agn_blr_logU",
+            "agn_blr_logn",
+            "agn_blr_logZ",
+            "agn_log_mbh",
+            "agn_log_ledd",
+        }
+    ),
     ("blr", "grahsp"): frozenset(
         {"agn_grahsp_a_lines", "agn_grahsp_linewidth_kms", "agn_grahsp_a_bc"}
     ),
@@ -477,6 +497,60 @@ AGN_MODEL_CONSUMES: dict[str, frozenset[str]] = {
     ),
 }
 
+
+def _public_opening_angle(owner_spec, names: frozenset[str]) -> frozenset[str]:
+    """``names`` with each internal opening angle replaced by the public ``agn_oa_deg``.
+
+    A block with an opening axis (``owner_spec`` not None) reads the one public angle under
+    its own internal name; a block without one keeps a hidden internal value (the gray
+    mask's 30 deg), which is no parameter at all, so the name is dropped.
+    """
+    from tengri.parameters.opening_angle import (
+        DISC_OPENING_ANGLE,
+        OPENING_ANGLE,
+        SELF_CONTAINED_OPENING_ANGLE,
+    )
+
+    internal = {
+        spec.internal
+        for table in (OPENING_ANGLE, SELF_CONTAINED_OPENING_ANGLE, DISC_OPENING_ANGLE)
+        for spec in table.values()
+    }
+    if not names & internal:
+        return names
+    kept = names - internal
+    return kept | {"agn_oa_deg"} if owner_spec is not None else kept
+
+
+def _opening_spec_of_block(category: str, block: str):
+    """The opening-angle entry a composable block reads, or None."""
+    from tengri.parameters.opening_angle import DISC_OPENING_ANGLE, OPENING_ANGLE
+
+    return {"torus": OPENING_ANGLE, "disc": DISC_OPENING_ANGLE}.get(category, {}).get(block)
+
+
+def _opening_spec_of_model(model: str):
+    """The opening-angle entry a monolithic AGN model reads, or None."""
+    from tengri.parameters.opening_angle import (
+        SELF_CONTAINED_OPENING_ANGLE,
+        _spec_of,
+        opening_owner,
+    )
+
+    return SELF_CONTAINED_OPENING_ANGLE.get(model) or _spec_of(opening_owner(model, "none"))
+
+
+# The tables above name what each block's kernel reads; the public surface has one opening
+# angle (D16-b), so the internal names are mapped to it here, in one place.
+AGN_BLOCK_CONSUMES = {
+    key: _public_opening_angle(_opening_spec_of_block(*key), names)
+    for key, names in AGN_BLOCK_CONSUMES.items()
+}
+AGN_MODEL_CONSUMES = {
+    model: _public_opening_angle(_opening_spec_of_model(model), names)
+    for model, names in AGN_MODEL_CONSUMES.items()
+}
+
 #: Disc blocks that DERIVE the Eddington ratio from ``agn_log_lbol`` and ``agn_log_mbh``
 #: (#846, #3750). On these discs ``agn_log_ledd`` is not a parameter: the runner hands every
 #: line block the derived ratio, and setting ``agn_log_ledd`` is a ``ParameterError``.
@@ -501,6 +575,15 @@ __all__ = [
     "block_consumes",
     "monolithic_agn_declared_params",
 ]
+
+
+# The one public opening angle is what a torus with an opening axis consumes (its internal
+# name is written by the runner from it, _opening_angle.py). Added to the block sets here so a
+# group-level FREE frees it for those tori only.
+for _torus in list(OPENING_ANGLE):
+    _key = ("torus", _torus)
+    if _key in AGN_BLOCK_CONSUMES:
+        AGN_BLOCK_CONSUMES[_key] = AGN_BLOCK_CONSUMES[_key] | {PUBLIC_OPENING_ANGLE}
 
 
 def block_consumes(
@@ -642,6 +725,9 @@ def monolithic_agn_declared_params(model: str) -> frozenset[str]:
         signature_names = {
             name for name in inspect.signature(fn).parameters if name.startswith("agn_")
         } & ALL_AGN_PARAMS
+        # A model that reads its own opening angle declares it by its public name.
+        if model in SELF_CONTAINED_OPENING_ANGLE:
+            signature_names.add(PUBLIC_OPENING_ANGLE)
         return frozenset(AGN_SHARED_PARAMS | signature_names)
 
     preset = _AGN_PRESETS.get(model)

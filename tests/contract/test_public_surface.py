@@ -72,7 +72,6 @@ EXPECTED_ALL = frozenset(
         "pipeline",
         "plot",
         "preprocessing",
-        "presets",
         "recipes",
         "results",
         "units",
@@ -106,7 +105,6 @@ EXPECTED_ALL = frozenset(
         "list_foreground_laws",
         "list_imfs",
         "list_instruments",
-        "list_presets",
         "list_registered_filters",
         "list_remote_ssps",
         "list_spatial_models",
@@ -217,6 +215,8 @@ EXPECTED_ALL = frozenset(
         "LineList",
         # Emission-line treatment on Observation (#3606)
         "LineTreatment",
+        "Posterior",
+        "load_filter",
     }
 )
 

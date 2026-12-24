@@ -40,11 +40,6 @@ keep the whitening transform positive definite, and it clips away exactly the
 prior-carried modes this module is counting. The clip to non-negative shrinkage
 therefore happens here instead, eigenvalues below 1 are the residual curvature
 term Gauss-Newton drops, not evidence.
-
-References
-----------
-.. [1] Wang, B., et al. (2025). "Quantifying the Information Content of
-       Star Formation Histories." arXiv:2503.06229
 """
 
 from __future__ import annotations

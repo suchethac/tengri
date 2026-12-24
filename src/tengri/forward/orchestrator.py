@@ -391,6 +391,26 @@ _CANONICAL_UNITS: dict[str, str] = {
     "nebular_spec_lnu_precomp": "erg/s/Hz",
     "dust_spec_lnu_precomp": "erg/s/Hz",
     "agn_spec_lnu_precomp": "erg/s/Hz",
+    # Band / spectrum L_nu arrays the precompute routes read. Each is a spectral L_nu, so each
+    # carries the float32 SED unit (#1388) and is un-scaled by ``publish_physical_state``.
+    "agn_restband_lnu_precomp": "erg/s/Hz",
+    "dust_emission_phot_lnu_precomp": "erg/s/Hz",
+    "dust_emission_restband_lnu_precomp": "erg/s/Hz",
+    "dust_emission_spec_lnu_precomp": "erg/s/Hz",
+    "nebular_restband_lnu_precomp": "erg/s/Hz",
+    "radio_phot_lnu_precomp": "erg/s/Hz",
+    "radio_restband_lnu_precomp": "erg/s/Hz",
+    "radio_spec_lnu_precomp": "erg/s/Hz",
+    "shock_phot_lnu_attenuated_precomp": "erg/s/Hz",
+    "shock_restband_lnu_precomp": "erg/s/Hz",
+    "stellar_phot_lnu_per_age_subband_igm_precomp": "erg/s/Hz",
+    "stellar_phot_lnu_per_age_subband_precomp": "erg/s/Hz",
+    "stellar_restband_lnu_per_age_subband_precomp": "erg/s/Hz",
+    "stellar_restband_lnu_precomp": "erg/s/Hz",
+    "stellar_spec_lnu_young_precomp": "erg/s/Hz",
+    "xray_phot_lnu_precomp": "erg/s/Hz",
+    "xray_restband_lnu_precomp": "erg/s/Hz",
+    "xray_spec_lnu_precomp": "erg/s/Hz",
     "igm_spec_transmission_precomp": "",
     # Radio / X-ray / IGM
     "sed_radio": "erg/s/Hz",
@@ -418,6 +438,85 @@ _CANONICAL_UNITS: dict[str, str] = {
     "spatial_profile_2d": "",
     "spatial_grid_xy_kpc": "",
 }
+
+# Derived keys carried in the float32 SED unit (#1388): ``hat = value / 2**100`` whenever a
+# state's ``sed_unit_log10`` is not zero. Explicit, next to the units: ``publish_physical_state``
+# multiplies exactly these back, and ``test_sed_unit_published_state`` checks the set against
+# measurement on every recipe and against the spectral units above, so an unclassified new key
+# fails there.
+_SED_UNIT_CARRIED: frozenset[str] = frozenset(
+    {
+        "L_age",
+        "agn_phot_lnu_attenuated_precomp",
+        "agn_phot_lnu_precomp",
+        "agn_restband_lnu_precomp",
+        "agn_spec_lnu_precomp",
+        "dust_emission_phot_lnu_precomp",
+        "dust_emission_restband_lnu_precomp",
+        "dust_emission_spec_lnu_precomp",
+        "dust_spec_lnu_precomp",
+        "line_contrib_phot_lnu_precomp",
+        "line_contrib_restband_lnu_precomp",
+        "line_contrib_spec_lnu_precomp",
+        "lnu_age",
+        "lnu_interval",
+        "nebular_phot_lnu_attenuated_precomp",
+        "nebular_phot_lnu_cont_precomp",
+        "nebular_phot_lnu_lines_precomp",
+        "nebular_phot_lnu_precomp",
+        "nebular_phot_lnu_subband_precomp",
+        "nebular_phot_lnu_subband_screened_precomp",
+        "nebular_restband_lnu_attenuated_precomp",
+        "nebular_restband_lnu_precomp",
+        "nebular_restband_lnu_subband_precomp",
+        "nebular_spec_lnu_precomp",
+        "radio_phot_lnu_precomp",
+        "radio_restband_lnu_precomp",
+        "radio_spec_lnu_precomp",
+        "sed_agn",
+        "sed_agn_attenuated_precomp",
+        "sed_agn_disc",
+        "sed_agn_lines",
+        "sed_agn_lines_attenuated",
+        "sed_agn_polar",
+        "sed_agn_torus",
+        "sed_dust_attenuated",
+        "sed_dust_ir",
+        "sed_grahsp",
+        "sed_line_contrib",
+        "sed_molecular",
+        "sed_nebular",
+        "sed_nebular_attenuated_precomp",
+        "sed_radio",
+        "sed_shock",
+        "sed_shock_attenuated_precomp",
+        "sed_xray",
+        "shock_phot_lnu_attenuated_precomp",
+        "shock_phot_lnu_precomp",
+        "shock_restband_lnu_precomp",
+        "stellar_phot_lnu_per_age_precomp",
+        "stellar_phot_lnu_per_age_precomp_lyc",
+        "stellar_phot_lnu_per_age_precomp_nolyc",
+        "stellar_phot_lnu_per_age_subband_igm_precomp",
+        "stellar_phot_lnu_per_age_subband_precomp",
+        "stellar_phot_lnu_precomp",
+        "stellar_phot_lnu_precomp_lyc",
+        "stellar_phot_lnu_precomp_nolyc",
+        "stellar_phot_moment_per_age_precomp",
+        "stellar_phot_moment_precomp",
+        "stellar_restband_lnu_per_age_subband_precomp",
+        "stellar_restband_lnu_precomp",
+        "stellar_spec_lnu_young_precomp",
+        "stellar_spec_lnu_precomp",
+        "xray_phot_lnu_precomp",
+        "xray_restband_lnu_precomp",
+        "xray_spec_lnu_precomp",
+    }
+)
+
+# ``erg/s/Hz`` keys published in physical units even inside a hat state (single-wavelength AGN
+# luminosities the radio component reads as physical thresholds). Explicit for the same reason.
+_SED_UNIT_PHYSICAL_SPECTRAL: frozenset[str] = frozenset({"L_2500_intrinsic", "L_4400_intrinsic"})
 
 
 # Pairs of components that legitimately publish the same key as alternate

@@ -1,0 +1,2 @@
+Fixed
+- The BPT, O3Hb, R23, O32 and Balmer-decrement properties return NaN when a line they need is not emitted (for example `neb_fesc=1`), instead of a number made from a clamped line, such as 0 for two absent lines. `Posterior.balmer_decrement()` (and `balmer_av()`, which reads it) does the same for draws with a non-positive Hα or Hβ flux: it takes its percentiles over the remaining draws and warns with the number left out. (#1404)

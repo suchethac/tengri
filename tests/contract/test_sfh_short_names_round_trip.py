@@ -37,6 +37,7 @@ import pytest
 
 from tengri import DEFAULT, FREE, Fixed, SEDModel, Uniform, builders
 from tengri.components.stellar.sfh.registry import SFH_REGISTRY
+from tengri.parameters.group_transforms import all_latent_names
 from tengri.parameters.groups import (
     _extract_short_name,
     _valid_sfh_types,
@@ -155,6 +156,14 @@ def _sampled_params(sfh_type):
     return tuple(p for p in SFH_REGISTRY[sfh_type].params if p not in _GYR_ALIASES)
 
 
+# Group-transform latents are valid only in latent mode (#4299); this file tests the OFF
+# grammar, where a user-given latent is refused. Latent mode is covered by
+# tests/contract/test_declining_exp_latent_mode.py and _latent_runtime.py.
+def _without_latents(params):
+    """The sampled names minus the latent-only ones, for the OFF grammar."""
+    return tuple(p for p in params if p not in all_latent_names())
+
+
 def _gyr_alias_cases():
     return [
         (sfh_type, gyr)
@@ -173,7 +182,7 @@ def test_every_short_key_resolves_back_to_its_full_parameter(sfh_type):
     spelling. Provenance records which lookups hit, so an unresolved short
     key shows up as ``registry_default`` rather than ``user_*``.
     """
-    params = _sampled_params(sfh_type)
+    params = _without_latents(_sampled_params(sfh_type))
     group = {"type": _sfh_type_value(sfh_type), "all_params": Fixed(DEFAULT)}
     for full in params:
         group[_extract_short_name(full, {})] = Fixed(DEFAULT)
@@ -234,7 +243,7 @@ def test_builder_factory_kwargs_are_the_keys_the_parser_accepts(sfh_type):
     key" ``ValueError`` one step later.
     """
     factory = getattr(builders.sfh, sfh_type)
-    params = _sampled_params(sfh_type)
+    params = _without_latents(_sampled_params(sfh_type))
     kwargs = {_extract_short_name(full, {}): Fixed(DEFAULT) for full in params}
     group = factory(all_params=Fixed(DEFAULT), **kwargs)
     if sfh_type in _COMPOSE_WITH_DPL:

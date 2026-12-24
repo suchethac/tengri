@@ -47,6 +47,7 @@ from tengri.components.stellar.sfh.registry import (
     resolve_sfh,
 )
 from tengri.cosmology import age_at_z
+from tengri.parameters.group_transforms import kernel_param_map
 from tengri.parameters.resolve import merge_fixed_params
 from tengri.parameters.timing import resolve_timing_fracs
 from tengri.protocols.component import ForwardState
@@ -281,7 +282,9 @@ def test_prior_curves_equal_the_registry_sfr(sfh, field):
             param_map: dict = {}
             for name in family:
                 spec = SFH_REGISTRY[name]
-                for public, (internal, scale, offset) in spec.internal_param_map.items():
+                for public, (internal, scale, offset) in kernel_param_map(
+                    spec.internal_param_map
+                ).items():
                     param_map[public] = (internal, scale, offset)
                     if public not in row:
                         continue

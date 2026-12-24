@@ -258,21 +258,11 @@ _DATA = (1.9e-28, 2.4e-28, 3.1e-28, 2.0e-28, 1.5e-28)
 def _build_engine(ssp_wide, obs):
     """Return ``(engine, data_args, flat_position)`` for a real Fitter."""
     from tengri import DEFAULT, FREE, Fixed, SEDModel
-    from tengri.components.stellar.sps.dsps_wrapper import SSPData
     from tengri.inference.fitter import Fitter
     from tengri.inference.jit_engine import build_jit_engine
 
-    # Rescale so predicted photometry lands at real AB magnitudes. The bare
-    # synthetic SSP predicts ~1e-9, for which 1/sigma**2 ~ 1e20 is comfortably
-    # representable — a test on it would pass on a build that still has the bug.
-    ssp = SSPData(
-        ssp_wave=ssp_wide.ssp_wave,
-        ssp_flux=ssp_wide.ssp_flux * 1e-19,
-        ssp_lg_age_gyr=ssp_wide.ssp_lg_age_gyr,
-        ssp_lgmet=ssp_wide.ssp_lgmet,
-    )
     model = SEDModel.build(
-        ssp_data=ssp,
+        ssp_data=ssp_wide,
         observation=obs,
         sfh={"type": "dpl", "all_params": FREE},
         dust_attenuation={
@@ -320,7 +310,7 @@ def test_real_geovi_closures_are_finite_in_float32(synthetic_ssp_wide, synthetic
     sigma = float(np.min(np.asarray(data_args["noise"], dtype=np.float64)))
     assert 1.0 / sigma**2 > np.finfo(np.float32).max, (
         f"sigma={sigma:.3e} gives a representable 1/sigma**2 — this fixture cannot "
-        "exercise the defect; rescale the SSP"
+        "exercise the defect"
     )
     assert not any(broken.values()), (
         f"non-finite entries in the shipped geoVI primitives: "

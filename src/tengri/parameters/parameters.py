@@ -212,6 +212,19 @@ _CUE_LYC_SUPPORTED: str = (
 )
 
 
+def _torus_default(name, registry_default, torus, disc):
+    """The registry distribution of ``name``, narrowed to the selected torus's own range.
+
+    ``agn_oa_deg`` is one public name with a per-torus library range and default (the table
+    in ``parameters/opening_angle.py``); every other name is returned unchanged.
+    """
+    from tengri.parameters.opening_angle import PUBLIC_OPENING_ANGLE, opening_prior
+
+    if name != PUBLIC_OPENING_ANGLE or not isinstance(torus, str):
+        return registry_default
+    return opening_prior(torus, registry_default, disc)
+
+
 class Parameters:
     """Parameter specification defining all model parameters and their priors.
 
@@ -462,7 +475,7 @@ class Parameters:
     agn_tau_skirtor            Fixed(7.0)        SKIRTOR 9.7 um optical depth
     agn_p_skirtor              Fixed(1.0)        SKIRTOR radial density gradient
     agn_q_skirtor              Fixed(1.0)        SKIRTOR polar density gradient
-    agn_oa_skirtor             Fixed(40)         SKIRTOR opening angle (degrees)
+    agn_oa_deg                 Uniform(0, 90)    Torus half-opening angle [deg] (per-torus default)
     agn_inc_deg                Fixed(30.0)       Viewing angle [deg] (0=face-on, 90=edge-on)
     ========================== ================= =======================================
 
@@ -621,6 +634,12 @@ class Parameters:
 
         # ── Component flags ───────────────────────────────────────
         self.igm_patchy = kwargs.pop("igm_patchy", False)
+        self.igm_cgm_logistic = kwargs.pop("igm_cgm_logistic", False)
+        if self.igm_cgm_logistic and self.igm_model != "asada25":
+            raise ParameterError(
+                "igm_cgm_logistic replaces the column density of igm_model='asada25'; "
+                f"igm_model={self.igm_model!r} has no CGM damping wing"
+            )
         self.dla = kwargs.pop("dla", False)
         self.agn_model = kwargs.pop("agn_model", None)
         # AGN block-recipe selectors (consumed when agn_model="composable").
@@ -668,6 +687,9 @@ class Parameters:
         # CIGALE lambda_fracAGN window for agn_ir_frac (#2662): (lambda_min_um, lambda_max_um),
         # a build-time config value; (0, 0) is the total-dust case.
         self.agn_ir_frac_window = tuple(kwargs.pop("agn_ir_frac_window", (0.0, 0.0)))
+        # Set by the grammar when nobody gave agn_oa_deg and the disc's own default differs
+        # from the torus's (see the property of this name).
+        disc_oa_at_default = bool(kwargs.pop("agn_disc_oa_at_default", False))
         from tengri.components.agn.polar_dust import POLAR_LAWS
 
         if self.agn_polar_law not in POLAR_LAWS:
@@ -684,8 +706,6 @@ class Parameters:
             and self.agn_norm == "cigale_joint"
             and self.dust_agn_screen != "none"
         ):
-            from tengri.config.exceptions import ParameterError
-
             raise ParameterError(
                 f"dust_agn_screen={self.dust_agn_screen!r} is incompatible with "
                 f"agn_norm='cigale_joint'. Both read the dust budget (L_ir, L_absorbed) "
@@ -835,6 +855,7 @@ class Parameters:
             shock=self.shock,
             agb_dust=self.agb_dust,
             igm_patchy=self.igm_patchy,
+            igm_cgm_logistic=self.igm_cgm_logistic,
             dla=self.dla,
             met_mode=self.met_mode,
             alpha_fe_evolving=self.alpha_fe_evolving,
@@ -936,18 +957,43 @@ class Parameters:
             self._valid_param_names = self._valid_param_names - timing_names_to_exclude(
                 resolved_kwargs, self._valid_param_names
             )
+        # A grammar spec arrives with the latent decision made; a flat one makes it here.
+        if not (grammar_validated or timing_keep_all):
+            from tengri.parameters.group_transforms import flat_latent_exclusions
+
+            self._valid_param_names = self._valid_param_names - flat_latent_exclusions(
+                mean_sfh_type, resolved_kwargs, self._valid_param_names, self._defaults
+            )
         self._distributions: dict[str, Distribution] = {}
         self._user_provided: frozenset[str] = frozenset()
+        from tengri.parameters.opening_angle import opening_owner
+
+        # The self-contained AGN model, the torus block, or a disc reading a torus library.
+        self._opening_owner = opening_owner(
+            self.agn_model, self.agn_torus_block, self.agn_disc_block
+        )
         user_names = set()
         for name in sorted(self._valid_param_names):
             if name in resolved_kwargs:
                 self._distributions[name] = resolve_shorthand(resolved_kwargs[name])
                 user_names.add(name)
             else:
-                self._distributions[name] = self._defaults[name]
+                self._distributions[name] = _torus_default(
+                    name, self._defaults[name], self._opening_owner, self.agn_disc_block
+                )
         self._user_provided = frozenset(user_names)
+        self._agn_oa_not_given = (
+            self._distributions.get("agn_oa_deg") if disc_oa_at_default else None
+        )
+        if "agn_oa_deg" in user_names:
+            from tengri.parameters.opening_angle import check_opening_prior
+
+            check_opening_prior(
+                self._opening_owner, self._distributions["agn_oa_deg"], self.agn_disc_block
+            )
         # Timescale bounds are checked once, here, on the declared bounds (#2162).
-        check_timescales(self._distributions)
+        effective = self._effective_distributions()
+        check_timescales(effective)
 
         # Flat-form provenance (#2231). A bare ``Parameters(...)`` call never
         # sees ``parse_groups``'s richer ``_group_provenance`` map: that
@@ -1001,7 +1047,7 @@ class Parameters:
         # itself fail silently. A string-valued Fixed (a categorical choice)
         # reports (None, None) and is skipped.
         param_support: dict[str, tuple[float, float]] = {}
-        for _name, _dist in self._distributions.items():
+        for _name, _dist in effective.items():
             _lo, _hi = _dist.bounds
             if _lo is None or _hi is None:
                 continue
@@ -1014,7 +1060,7 @@ class Parameters:
 
             recipe_params: dict | None = None
             if self.agn_attenuation_block == "polar_dust":
-                _ebv_dist = self._distributions.get("agn_polar_ebv")
+                _ebv_dist = effective.get("agn_polar_ebv")
                 if _ebv_dist is not None and _ebv_dist.is_fixed:
                     recipe_params = {"agn_polar_ebv": float(_ebv_dist.value)}
             validate_block_recipe(
@@ -1133,7 +1179,8 @@ class Parameters:
         # in years; 1e8 restores the former 100 Myr cut.
         from tengri.components.nebular.ionizing_spectrum import validate_lyc_max_age_yr
 
-        self.cue_lyc_max_age_yr = validate_lyc_max_age_yr(kwargs.pop("cue_lyc_max_age_yr", "all"))
+        # Set only on Cue specs (below, with nebular_mode), so non-Cue keys stay unchanged (#3667).
+        cue_lyc_max_age_yr = validate_lyc_max_age_yr(kwargs.pop("cue_lyc_max_age_yr", "all"))
         from tengri.components.nebular.ionizing_spectrum import (
             IONIZING_COMBINE_DEFAULT,
             validate_ionizing_combine,
@@ -1148,7 +1195,7 @@ class Parameters:
             validate_balmer_series_n_max,
         )
 
-        self.cue_balmer_series_n_max = validate_balmer_series_n_max(
+        cue_balmer_series_n_max = validate_balmer_series_n_max(
             kwargs.pop("cue_balmer_series_n_max", BALMER_SERIES_N_MAX_DEFAULT)
         )
         # Opt-in publish of the Cue line share (``nebular_line_frac``), read by
@@ -1220,6 +1267,8 @@ class Parameters:
         if nebular_cue:
             self.nebular_mode = "cue"
             self.cue_ionizing_combine = cue_ionizing_combine
+            self.cue_lyc_max_age_yr = cue_lyc_max_age_yr
+            self.cue_balmer_series_n_max = cue_balmer_series_n_max
             if self.cue_weights_path is None:
                 from tengri.components.nebular import _DEFAULT_CUE_WEIGHTS_PATH
 
@@ -2130,9 +2179,22 @@ class Parameters:
                 stacklevel=3,
             )
 
+    def _effective_distributions(self) -> dict[str, Distribution]:
+        """The distributions with every tied target carrying its source's."""
+        ties: dict[str, Distribution] = {}
+        for target, source in self._mirrors.items():
+            if source not in self._distributions:
+                raise ParameterError(
+                    f"Parameter '{target}' is tied to '{source}', "
+                    f"but '{source}' is not a parameter of this model. "
+                    f"Tie to another parameter or give it a prior."
+                )
+            ties[target] = self._distributions[source]
+        return {**self._distributions, **ties}
+
     def _validate_bounds(self):
         """Check that distribution bounds respect physical constraints."""
-        for name, dist in self._distributions.items():
+        for name, dist in self._effective_distributions().items():
             if dist.is_fixed:
                 lo = hi = dist.bounds[0]
             else:
@@ -2191,19 +2253,18 @@ class Parameters:
         overlap means the sampler can reach the dead region: measured at 21.8 % of
         prior draws for ``start_frac=Uniform(0.0362663, 0.725327)``, ``end_gyr=Uniform(0, 5)``.
         """
+        dists = self._effective_distributions()
         for greater, lesser, reason in self._ORDERED_PAIRS:
-            if greater not in self._distributions or lesser not in self._distributions:
+            if greater not in dists or lesser not in dists:
                 continue
             # Lowest value ``greater`` can reach vs highest ``lesser`` can reach:
             # the only pair that can violate the ordering. ``bounds`` is a 1-tuple
             # for Fixed and (lo, hi) for a prior, so [0]/[-1] covers both.
-            g_lo = self._distributions[greater].bounds[0]
-            l_hi = self._distributions[lesser].bounds[-1]
+            g_lo = dists[greater].bounds[0]
+            l_hi = dists[lesser].bounds[-1]
             if g_lo > l_hi:
                 continue  # every reachable pair is correctly ordered
-            both_fixed = (
-                self._distributions[greater].is_fixed and self._distributions[lesser].is_fixed
-            )
+            both_fixed = dists[greater].is_fixed and dists[lesser].is_fixed
             if both_fixed:
                 raise ValueError(
                     f"'{greater}' ({g_lo}) must be greater than '{lesser}' ({l_hi}): {reason}."
@@ -2234,11 +2295,12 @@ class Parameters:
         """
         from tengri.components.stellar.sfh import check_specific_sfr_pole
 
+        dists = self._effective_distributions()
         ssfr_name, dt_name = self._SSFR_POLE_PARAMS
-        if ssfr_name not in self._distributions or dt_name not in self._distributions:
+        if ssfr_name not in dists or dt_name not in dists:
             return
-        log_hi = self._distributions[ssfr_name].bounds[-1]
-        dt_hi_yr = self._distributions[dt_name].bounds[-1] * 1e6
+        log_hi = dists[ssfr_name].bounds[-1]
+        dt_hi_yr = dists[dt_name].bounds[-1] * 1e6
         try:
             check_specific_sfr_pole(log_hi, dt_hi_yr)
         except ValueError as exc:
@@ -2318,7 +2380,7 @@ class Parameters:
             it (a flat spec that leaves it out, an ``all_params: FREE`` wildcard); it is fixed
             at 0.0.
         """
-        dist = self._distributions.get("agn_ir_frac")
+        dist = self._effective_distributions().get("agn_ir_frac")
         if dist is None:
             return
         if dist.is_fixed:
@@ -2435,6 +2497,31 @@ class Parameters:
         """
         return dict(self._mirrors)
 
+    def untied(self) -> Parameters:
+        """A copy in which every tied parameter carries its source's distribution.
+
+        A tie ``target="source"`` is stored as a ``Fixed(0.0)`` placeholder plus an
+        entry in :attr:`mirrors`, so a build-time read of the spec (fixed values,
+        free sets, table axes) sees the placeholder, not the tied value. This
+        returns a shallow copy whose ``_distributions`` maps every tie target to
+        the source's distribution and whose ``_mirrors`` is empty; the original
+        is unchanged. A target whose source is free is free with the source's
+        prior; a target whose source is Fixed is Fixed at that value. Ties are
+        direct only (chains are refused at construction), so one lookup per
+        target suffices.
+
+        Returns
+        -------
+        Parameters
+            ``self`` when there are no ties; otherwise the untied copy.
+        """
+        if not self._mirrors:
+            return self
+        new_spec = copy.copy(self)
+        object.__setattr__(new_spec, "_distributions", self._effective_distributions())
+        object.__setattr__(new_spec, "_mirrors", {})
+        return new_spec
+
     # ── Public API ────────────────────────────────────────────────────
 
     def to_groups(self) -> dict:
@@ -2502,6 +2589,17 @@ class Parameters:
         from tengri.parameters.groups import parameters_to_groups
 
         return parameters_to_groups(self)
+
+    @property
+    def agn_disc_oa_at_default(self) -> bool:
+        """Whether the AGN disc stays at its own default opening angle.
+
+        True when nobody gave ``agn_oa_deg`` and the disc's default differs from the torus's.
+        A copy of this spec that carries another ``agn_oa_deg`` gives the angle, so it is
+        False there.
+        """
+        kept = self._agn_oa_not_given
+        return kept is not None and self._distributions.get("agn_oa_deg") is kept
 
     def with_params(self, **kwargs) -> Parameters:
         """Return a new Parameters with additional parameters merged in.
@@ -2654,6 +2752,7 @@ class Parameters:
         Notes
         -----
         For fixed parameters, the returned Distribution has ``is_fixed=True``.
+        A tied parameter (:attr:`mirrors`) returns its source's distribution.
         For free parameters, the returned Distribution is one of Uniform,
         Gaussian, LogUniform, LogNormal, StudentT, or other prior types.
 
@@ -2670,7 +2769,7 @@ class Parameters:
         """
         if name not in self._distributions:
             raise KeyError(f"Unknown parameter '{name}'")
-        return self._distributions[name]
+        return self._distributions[self._mirrors.get(name, name)]
 
     def get_fixed_values(self) -> dict[str, float]:
         """Extract all numeric fixed parameter values as a dict.
@@ -2692,6 +2791,9 @@ class Parameters:
 
         Notes
         -----
+        A parameter tied to a Fixed source has the source's value; one tied to a
+        free source is left out, because its value is sampled (:meth:`resolve_mirrors`).
+
         This is useful for freezing parameters before optimization, or for
         passing to upstream code that requires a flat parameter vector.
 
@@ -2707,7 +2809,8 @@ class Parameters:
         0.1
         """
         result: dict[str, float] = {}
-        for name, dist in self._distributions.items():
+        for name in self._distributions:
+            dist = self.get_distribution(name)
             if dist.is_fixed:
                 v = dist.bounds[0]
                 if v is not None:
@@ -2746,7 +2849,7 @@ class Parameters:
         """
         if name not in self._distributions:
             raise KeyError(f"Unknown parameter '{name}'")
-        return self._distributions[name].is_fixed
+        return self.get_distribution(name).is_fixed
 
     def fixed_value(self, name: str) -> float | str | None:
         """Get the fixed value of a parameter.
@@ -2779,7 +2882,7 @@ class Parameters:
         """
         if name not in self._distributions:
             raise KeyError(f"Unknown parameter '{name}'")
-        dist = self._distributions[name]
+        dist = self.get_distribution(name)
         if not dist.is_fixed:
             raise ValueError(f"Parameter '{name}' is not fixed")
         v = dist.bounds[0]
@@ -2849,13 +2952,15 @@ class Parameters:
         -------
         Parameters
             New instance; the original is not modified. Unchanged (``self``)
-            when ``value`` already equals the current constant.
+            when ``value`` already equals the current constant, unless ``name`` is an
+            ``agn_oa_deg`` nobody gave: pinning it gives it, so the disc leaves its own default.
 
         Raises
         ------
         ParameterError
             If ``name`` is unknown or is a free parameter (a free parameter
-            has a prior, not a constant, so there is nothing to re-pin).
+            has a prior, not a constant, so there is nothing to re-pin), or if an
+            ``agn_oa_deg`` lies outside the library range of the blocks that read it.
 
         Notes
         -----
@@ -2870,7 +2975,17 @@ class Parameters:
             raise ParameterError(
                 f"Parameter {name!r} is free; with_fixed_value re-pins a Fixed parameter only."
             )
-        if current.bounds[0] is not None and float(current.bounds[0]) == float(value):
+        if name == "agn_oa_deg":
+            from tengri.parameters.opening_angle import check_opening_prior
+
+            check_opening_prior(self._opening_owner, Fixed(float(value)), self.agn_disc_block)
+        # An angle nobody gave is not the same constant: the disc sits at its own default.
+        not_given = name == "agn_oa_deg" and self.agn_disc_oa_at_default
+        if (
+            not not_given
+            and current.bounds[0] is not None
+            and float(current.bounds[0]) == float(value)
+        ):
             return self
         if name == "redshift" and getattr(self, "_parse_inputs", None) is not None:
             return self._reparsed_at_fixed_redshift(float(value))
@@ -2903,11 +3018,18 @@ class Parameters:
             warnings.simplefilter("ignore")
             at_cur = parse_groups(**{**inputs, "redshift": Fixed(float(cur))})
             fresh = parse_groups(**{**inputs, "redshift": Fixed(value)})
+        # An angle given after the parse can equal the torus's default, which repr cannot tell
+        # from an angle nobody gave.
+        angle_given = at_cur.agn_disc_oa_at_default and not self.agn_disc_oa_at_default
         carried = {
             n: d
             for n, d in self._distributions.items()
             if n != "redshift"
-            and (n not in at_cur._distributions or repr(at_cur._distributions[n]) != repr(d))
+            and (
+                n not in at_cur._distributions
+                or repr(at_cur._distributions[n]) != repr(d)
+                or (n == "agn_oa_deg" and angle_given)
+            )
         }
         return fresh.merge_observation_params(**carried) if carried else fresh
 
@@ -2981,7 +3103,8 @@ class Parameters:
             xi_key = jax.random.fold_in(key, _stable_param_seed("sfh_field_xi"))
             params["sfh_field_xi"] = jax.random.normal(xi_key, shape=(self._n_grid,))
 
-        return self.resolve_mirrors(params)
+        # A target tied to a Fixed parameter is itself fixed, so it is omitted too.
+        return {**params, **{t: params[s] for t, s in self._mirrors.items() if s in params}}
 
     def sample_batch(self, key: jax.Array, n: int) -> dict[str, jnp.ndarray]:
         """Draw n random samples from all parameter prior distributions.
@@ -3225,6 +3348,9 @@ class Parameters:
             # wildcard_active=False branch in parameters/groups.py.
             "wildcard_fixed_inactive": f"[{WILDCARD_ALIAS} Fixed(DEFAULT) -> inactive]",
             "registry_default": "[default]",
+            # A default the selected component frees (#4129: an AGNfitter-rX library
+            # torus leaves the disc's own reddening free, as AGNfitter-rX does).
+            "registry_default_library_free": "[default FREE for this torus]",
             # The "_grid" suffix marks a declared free prior that was
             # intersected with the selected component's template grid, whose
             # axes it overhung. Shown, never silent: the printed range is then
@@ -3269,15 +3395,18 @@ class Parameters:
                     tag = self._provenance_label(name, provenance, _TAGS)
                     val_str = f"{val:.4g}"
                     if name == "agn_polar_oa" and val == 0.0:
-                        from tengri.components.agn.blocks.torus_screen import (
-                            polar_follow_parameter,
+                        from tengri.parameters.opening_angle import (
+                            HIDDEN_MASK_THETA_DEFAULT,
+                            OPENING_ANGLE,
                         )
 
                         val_str = "follows torus"
-                        tag = (
-                            f"{tag} polar cone = torus opening angle, "
-                            f"{polar_follow_parameter(self.agn_torus_block)}"
+                        cone = (
+                            "torus opening angle, agn_oa_deg"
+                            if self.agn_torus_block in OPENING_ANGLE
+                            else f"{HIDDEN_MASK_THETA_DEFAULT:g} deg, torus has no opening angle"
                         )
+                        tag = f"{tag} polar cone = {cone}"
                     lines.append(f"  {name:<32s} {'Fixed':<26s} {val_str:<22s} {tag}")
                 else:
                     lines.append(f"  {name:<32s} {'Fixed':<26s} {val:.4g}")
@@ -3326,6 +3455,9 @@ class Parameters:
         # The molecular H2 settings change only a model that has the component (#4243).
         if self.molecular_h2:
             tail = (*tail, *((k, getattr(self, k)) for k in _H2_KEYED))
+        # The disc's own opening angle changes the emitted SED.
+        if self.agn_disc_oa_at_default:
+            tail = (*tail, ("agn_disc_oa_at_default", True))
         return derive_key(self, _PARAMETERS_CACHE_KEY_POLICY, tail=tail)
 
     def __repr__(self) -> str:
@@ -3373,6 +3505,13 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     "agn_polar_law": content("polar-dust extinction law changes the emitted SED"),
     "agn_ir_frac_window": content("CIGALE lambda_fracAGN window changes the AGN dust power"),
     "agn_torus_block": content("AGN torus type determines parameters"),
+    "_agn_oa_not_given": exclude(
+        "cache_key adds agn_disc_oa_at_default, read from it, to the tail"
+    ),
+    "_opening_owner": exclude(
+        "derived: the opening-angle table entry chosen from agn_model, agn_torus_block and "
+        "agn_disc_block, each already content in the key"
+    ),
     "alpha_fe_evolving": content("metallicity evolution choice determines parameters"),
     "apply_igm": content("IGM application affects forward model"),
     "astrodust_f_cnm": content("astrodust model variant determines parameters"),
@@ -3451,6 +3590,10 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     "foreground_ebmv_mw": content("foreground dust affects model"),
     "foreground_law": content("foreground extinction law determines parameters"),
     "foreground_rv": content("foreground RV affects model"),
+    "igm_cgm_logistic": exclude(
+        "True exactly when igm_z_mid, igm_dz and igm_log_nhi are registered, and the "
+        "fixed_names/free_names tail of cache_key carries those"
+    ),
     "igm_model": content("IGM model selection determines parameters"),
     "igm_patchy": content("patchy IGM affects model"),
     "lgmet_scatter": content("metallicity scatter determines model behavior"),

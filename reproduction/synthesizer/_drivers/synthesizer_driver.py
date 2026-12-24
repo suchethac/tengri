@@ -36,6 +36,7 @@ from typing import Any
 import numpy as np
 
 from . import units as U
+from .hash_seed import require_fixed_hash_seed
 
 # Grid names shipped by ``synthesizer-download``.
 _STELLAR_GRID = "test_grid"
@@ -699,6 +700,7 @@ def agn_unified(
     dict
         ``{label: (wave_aa [Å], L_nu [erg/s/Hz])}`` for each requested component.
     """
+    require_fixed_hash_seed()
     from synthesizer.parametric import BlackHole
     from unyt import Msun, degree
 

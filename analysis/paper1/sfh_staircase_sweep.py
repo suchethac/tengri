@@ -42,7 +42,8 @@ import numpy as np
 STAIRCASE = 4.0
 #: Between this and STAIRCASE, worth a look but not a verdict.
 WATCH = 2.0
-#: Teeth fall roughly 20 Myr apart near this age on a log-spaced grid.
+REDSHIFT = 1.0
+#: Ages swept [Gyr]. Teeth fall roughly 20 Myr apart near this age on a log-spaced grid.
 AGES = np.linspace(1.30, 1.50, 201)
 PROBE_BANDS = ["sdss_g", "sdss_r", "sdss_i", "2mass_j"]
 DEFAULT_SSP = "fsps_mist_c3k_a_chabrier"
@@ -84,18 +85,26 @@ def main(argv: list[str] | None = None) -> int:
     findings = []
     for name in names:
         params = list(getattr(specs[name], "params", {}) or {})
-        age_param = next((p for p in params if p.endswith("_age_gyr")), None)
+        # A form with a fractional age samples that; its Gyr name is Fixed-only.
+        age_param = next(
+            (p for suffix in ("_age_frac", "_age_gyr") for p in params if p.endswith(suffix)), None
+        )
         if age_param is None:
             print(f"{name:<26}{'-':>18}  no age parameter: no moving onset")
             continue
         short = age_param.split(f"sfh_{name}_")[-1]
+        gyr_per_unit = tengri.cosmology.age_at_z(REDSHIFT) if short.endswith("_frac") else 1.0
         try:
             model = SEDModel.build(
                 ssp_data=ssp,
                 observation=observation,
                 neb={"type": "none"},
-                sfh={"type": name, "all_params": Fixed(DEFAULT), short: Uniform(0.5, 3.0)},
-                redshift=Fixed(1.0),
+                sfh={
+                    "type": name,
+                    "all_params": Fixed(DEFAULT),
+                    short: Uniform(0.5 / gyr_per_unit, 3.0 / gyr_per_unit),
+                },
+                redshift=Fixed(REDSHIFT),
                 approx=None,
             )
             # Bound as defaults, not captured: a closure over the loop
@@ -105,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
             predict = jax.jit(
                 lambda a, _m=model, _p=age_param: sum(_m.predict_photometry({_p: a}))
             )
-            values = np.array([float(predict(float(a))) for a in AGES])
+            values = np.array([float(predict(float(a))) for a in AGES / gyr_per_unit])
         except Exception as exc:
             detail = f": {type(exc).__name__}" + (f" {exc}"[:60] if args.verbose else "")
             print(f"{name:<26}{'-':>18}  could not build{detail}")

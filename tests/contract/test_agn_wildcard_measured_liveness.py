@@ -42,7 +42,6 @@ pytestmark = pytest.mark.contract
 
 from tengri import DEFAULT, FREE, Fixed, SEDModel
 from tengri.components.agn._params import PARAMS
-from tengri.components.stellar.sps.dsps_wrapper import SSPData
 from tengri.config.exceptions import ParameterError, TengriIOError
 from tengri.parameters.groups import _AGN_PARTITION
 
@@ -57,15 +56,6 @@ from .test_agn_subblock_wildcard_scoping import (
     _registered_types,
     skip_if_empty_scope,
 )
-
-#: The synthetic SSP's flux is not physically normalized. At 1e10 Msun the host
-#: has L_nu near 5000 A of about 1e44 erg/s/Hz, against about 1e30 for a
-#: 1e12 Lsun AGN, so the AGN was 3e-6 of summed photometry (2e-15 of the SED
-#: sum) and every AGN gradient here was a 1e-17 round-off number. Scaling the
-#: SSP flux by this factor brings the host near 1e29 erg/s/Hz, the order of a
-#: real population of that mass, and the AGN then supplies about 60 % of the
-#: summed photometry (pinned by ``test_agn_contributes_to_summed_photometry``).
-_SSP_FLUX_SCALE = 1e-15
 
 
 def _refused_names(exc: ParameterError) -> set[str]:
@@ -85,19 +75,9 @@ def _declared_prior(decl):
     return None if decl.prior.is_fixed else decl.prior
 
 
-def _make_ssp_for_agn() -> SSPData:
-    base = _make_ssp()
-    return SSPData(
-        ssp_wave=base.ssp_wave,
-        ssp_flux=base.ssp_flux * _SSP_FLUX_SCALE,
-        ssp_lg_age_gyr=base.ssp_lg_age_gyr,
-        ssp_lgmet=base.ssp_lgmet,
-    )
-
-
 @pytest.fixture(scope="module")
 def ssp():
-    return _make_ssp_for_agn()
+    return _make_ssp()
 
 
 @pytest.fixture(scope="module")
@@ -699,7 +679,7 @@ def test_previously_unfreeable_live_names_are_freed_by_their_owner(
 
 #: SKIRTOR geometry the schartmann2005_skirtor_atten DISC block applies to its
 #: own continuum (`skirtor_disc_attenuation`), all owned by `agn.torus`.
-_SKIRTOR_GEOMETRY = ("agn_oa_skirtor", "agn_p_skirtor", "agn_q_skirtor", "agn_tau_skirtor")
+_SKIRTOR_GEOMETRY = ("agn_oa_deg", "agn_p_skirtor", "agn_q_skirtor", "agn_tau_skirtor")
 
 
 def _build_skirtor_atten_disc(ssp_data, observation, torus_type: str):
@@ -809,8 +789,8 @@ def test_agn_contributes_to_summed_photometry(ssp, obs):
     """The AGN is at least a tenth of the summed photometry of the fixture build.
 
     Otherwise every AGN gradient in this file is a round-off number and the
-    liveness checks measure nothing. Measured at seed 0: 0.60 (per band 0.44 to
-    0.94 across the nine filters), so 0.10 is a floor, not a target.
+    liveness checks measure nothing. Measured at seed 0: 0.99996 of the sum, so
+    0.10 is a floor, not a target.
     """
     agn = _build_feii_with_blr(ssp, obs, "boroson_green", "analytic")
     star = _build_star_only(ssp, obs)

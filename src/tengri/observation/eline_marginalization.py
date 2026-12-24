@@ -505,7 +505,7 @@ def model_line_match(model, catalog_wavelengths: np.ndarray) -> tuple[np.ndarray
     backend = getattr(model, "_nebular_backend", None)
     if backend is None or not hasattr(backend, "published_line_wavelengths"):
         raise ValueError(
-            'eline_prior_type="model" needs a nebular backend that publishes a line '
+            'LineTreatment(prior_type="model") needs a nebular backend that publishes a line '
             "catalog (cue); the model's line wavelengths are read from the backend."
         )
     return match_model_lines(backend.published_line_wavelengths(), catalog_wavelengths)
