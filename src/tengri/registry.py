@@ -3660,7 +3660,7 @@ tengri; differentiable galaxy SED fitting in JAX
     tengri.tutorial("diagnostics")        ESS / R-hat / convergence checking
     tengri.tutorial("properties")         derived quantities catalog (M*, SFR, …)
     tengri.tutorial("mock_catalog")       batch mock catalogs via vmap (no fit)
-    tengri.tutorial("fast_vs_exact")      exact vs fast photometry paths
+    tengri.tutorial("approx_vs_exact")    exact vs fast photometry paths
 
     tengri.explain(tengri.SEDModel)       architectural role of any class
     tengri.examples()                     list every runnable example script

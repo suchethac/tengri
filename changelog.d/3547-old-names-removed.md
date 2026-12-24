@@ -33,6 +33,9 @@ Breaking
   | `tengri.observation.filters.list_filters` | `tengri.observation.filters.list_filter_aliases` |
   | `tbabs_transmission` | `wabs_transmission` |
   | environment variable `TENGRI_DATA` | `TENGRI_DATA_DIR` |
+  | `tutorial("fast_vs_exact")` | `tutorial("approx_vs_exact")` |
+  | `FitResult.provenance` | `FitResult.record` |
+  | `SEDModel(precompute=...)`, `SEDModel(strategy=...)` | no replacement: neither changed the model |
 
   The short keys `psd_sigma` and `psd_tau_myr` inside `sfh={'field': {...}}` are unchanged,
   and so is the function `double_powerlaw`. `CompileCache(mode=...)`, accepted before without any effect,

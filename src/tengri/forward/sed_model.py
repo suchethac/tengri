@@ -114,7 +114,6 @@ from tengri.observation.photometry import (
     ab_mag_from_flux,
     filter_coverage_fraction,
 )
-from tengri.parameters.defaults import UNSET
 from tengri.parameters.resolve import (
     merge_fixed_internal,
     merge_fixed_params,
@@ -3112,15 +3111,6 @@ class SEDModel(_ModelRuntime):
     observation : Observation, optional
         Unified observation config (photometry + spectroscopy + emission lines).
         Mutually exclusive with ``filters``.
-    precompute : bool, optional
-        **Legacy.** Builds the ``PrecomputedData`` container (fixed-z SSP
-        photometry/spectroscopy grid defaults). This is NOT the fast LUT path: the
-        Zacharegkas+2025 fast-photometry / spectroscopy speedup is selected at
-        build time via ``approx=WavePrecomp()`` / ``approx=SpectrumPrecomp()``
-        (see ``approx`` below), which does not consume ``PrecomputedData``.
-        ``precompute`` only supplies a couple of grid fallbacks for the exact
-        path. Default True; leave it unless you know you need the legacy
-        container. Set False to skip building it.
     forward_dtype : str or jnp.dtype, optional
         ``"float64"`` (default) or ``"float32"``. This is float32 SSP tables plus a
         float32 cast of the outputs, **not float32 arithmetic end to end**. The SSP
@@ -3784,35 +3774,13 @@ class SEDModel(_ModelRuntime):
         ssp_data,
         filters=None,
         observation=None,
-        precompute=UNSET,
         forward_dtype="float64",
         approx=None,
         wave_chunk_size=None,
         agn_config=None,
-        strategy=UNSET,
         compile=None,
         z_runtime=False,
     ):
-        # Retired kwargs. Both are still accepted so old call sites keep
-        # running, but neither changes the model: warn when a caller passes one.
-        if precompute is not UNSET:
-            warnings.warn(
-                f"SEDModel(precompute={precompute!r}) has no effect and is "
-                "deprecated: the model is identical either way. For the fast "
-                "photometry path pass approx=WavePrecomp(); for spectroscopy "
-                "pass approx=SpectrumPrecomp(). Omit the argument.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-        if strategy is not UNSET:
-            warnings.warn(
-                f"SEDModel(strategy={strategy!r}) has no effect and is "
-                "deprecated: the kernel-selection strategy machinery was removed "
-                "in 2026-05, and predict_observables_jit is the only forward path. "
-                "Omit the argument.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
         self._agn_config = agn_config
         # ── Observation ────────────────────────────────────────────
         observation, spec = self._init_observation(spec, filters, observation)

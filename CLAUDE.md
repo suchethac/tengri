@@ -180,7 +180,6 @@ Key directories:
 - `cosmology/` — re-exports from `utils/cosmology` (canonical user-facing path; added 2026-05)
 - `units/` — re-exports F_nu/L_nu/AB-magnitude conversions (canonical user-facing path; added 2026-05)
 - `plot/` — re-exports plotting helpers from `analysis/plotting` (canonical user-facing path; added 2026-05)
-- `_deprecated.py` — `deprecated_alias()` / `deprecated_attribute()` shims (added 2026-05)
 
 ## Model construction API (CURRENT)
 

@@ -144,3 +144,11 @@ def test_the_sweep_is_not_vacuous(surfaces):
     assert not hasattr(surfaces["posterior"], "plot_spectrum_fit")
     # ...and genuinely ACCEPT an instance attribute a class-level check would miss.
     assert hasattr(surfaces["model"], "observation")
+
+
+def test_tutorial_old_name_raises():
+    """Old tutorial name ``fast_vs_exact`` raises KeyError with new name hint."""
+    from tengri._tutorials import tutorial
+
+    with pytest.raises(KeyError, match="approx_vs_exact"):
+        tutorial("fast_vs_exact")

@@ -133,15 +133,15 @@ def synthetic_ssp():
     return SSPData(ssp_wave=wave, ssp_flux=flux, ssp_lg_age_gyr=ages_gyr, ssp_lgmet=lgmet)
 
 
-class TestDeprecatedConstructorKwargs:
-    """C1: ``precompute`` and ``strategy`` warn when passed and do nothing."""
+class TestRemovedConstructorKwargs:
+    """C1: ``precompute`` and ``strategy`` are now rejected (TypeError)."""
 
-    def test_passing_precompute_warns(self, minimal_spec, synthetic_ssp):
-        with pytest.warns(DeprecationWarning, match="precompute"):
+    def test_passing_precompute_raises(self, minimal_spec, synthetic_ssp):
+        with pytest.raises(TypeError, match="precompute"):
             SEDModel(minimal_spec, synthetic_ssp, precompute=False)
 
-    def test_passing_strategy_warns(self, minimal_spec, synthetic_ssp):
-        with pytest.warns(DeprecationWarning, match="strategy"):
+    def test_passing_strategy_raises(self, minimal_spec, synthetic_ssp):
+        with pytest.raises(TypeError, match="strategy"):
             SEDModel(minimal_spec, synthetic_ssp, strategy="fast")
 
     def test_omitting_both_does_not_warn(self, minimal_spec, synthetic_ssp):

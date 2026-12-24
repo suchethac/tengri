@@ -3,16 +3,13 @@
 This document tracks every public-API rename, move, and removal scheduled
 between v0.x and v1.0. It is the **canonical source** consumed by:
 
-- `src/tengri/_deprecated.py` (provides the runtime `DeprecationWarning`
-  shims).
 - `tests/contract/test_public_api_surface.py` (guards `tengri.__all__`).
 - CI checks (Phase 5+) that grep for `get_*` / `*_emission` / bare
   parameter names and fail builds.
 
-**Backwards compatibility policy.** Every rename or move below ships
-with a deprecation shim that keeps the old name working through the
-v0.x line. Old names are removed in v1.0. If you depend on a name listed
-here, update before v1.0 — pin to v0.x if you cannot.
+**Backwards compatibility policy.** tengri v0.x ships no deprecated aliases.
+A renamed or removed name stops working in the release that lists it below,
+and using it raises an error that names the replacement.
 
 The plan that drives this migration lives at
 `~/.claude/plans/i-want-you-to-soft-torvalds.md` (Part I).
@@ -88,7 +85,7 @@ The 10 names below were renamed to comply with NAMING_CONTRACT §4
 | `radio_components` | `compute_radio_components` | `components.radio.radio` |
 
 **Status (2026-05).** The renames landed in `6cb9e90 refactor: implement
-naming contract (Phases 0-6)` with `deprecated_alias` shims forwarding
+naming contract (Phases 0-6)` with compatibility shims forwarding
 the old names to the new. Those shims were subsequently audited and
 removed in two commits — `2059c72 refactor(api): Phase B — delete 5
 zero-internal-use deprecated aliases` and `73aa6a2 refactor(api): Phase
@@ -96,15 +93,9 @@ B — delete remaining 5 deprecated aliases + dead tests` (2026-05) —
 because none of the old names had any remaining internal callers and
 external usage was assumed minimal at this pre-v1.0 stage.
 
-**Caveat.** The standard backwards-compatibility policy stated above is
-"every rename ships with a shim through the v0.x line." Phase 2 is the
-one explicit exception — the shims existed briefly, then were deleted
-ahead of v1.0 because the cost of carrying them outweighed the
-near-zero external usage. Anyone still pinned to a `v0.x` release that
-contained the old names should update before upgrading. The
-`docstring` example in `src/tengri/_deprecated.py` (`get_dust_law =
-deprecated_alias(resolve_dust_law, ...)`) is illustrative only — the
-actual binding does not exist at runtime.
+**Caveat.** Shims for the Phase 2 names existed briefly and were then deleted.
+If you are pinned to a `v0.x` release that contained the old names, update your
+code before upgrading.
 
 ## Phase 3 — Drop `_sfh` suffix inside `tengri.components.sfh`
 
@@ -1069,10 +1060,8 @@ so `met={'type': 'table'}` — the spelling both conventions imply — was the o
 form the grammar rejected. #1677 was filed by someone writing what the grammar
 should have accepted.
 
-**Why no `deprecated_alias` shim**, against the usual rule below: the shims in
-`_deprecated.py` rename a *symbol*, where old and new denote the same object. A
-build-group key is parsed, not imported, and accepting both spellings would mean
-carrying two grammars through `parse_groups`, `to_groups()`, the provenance
+**Why the old key is not accepted**: a build-group key is parsed, not imported, and
+accepting both spellings would mean carrying two grammars through `parse_groups`, `to_groups()`, the provenance
 tags, and every wildcard sweep — the duplication the change exists to remove.
 `stellar=` raises instead, carrying the translation, because `difflib` will not
 suggest `met` for `stellar`: they share no prefix, so the generic unknown-group
@@ -1181,7 +1170,7 @@ value (`'all_params': Fixed(1.5)` — one literal value cannot apply across
 every parameter in the group) and a dict carrying both `'all_params'` and
 `'other_params'` at once.
 
-**Why no `deprecated_alias` shim**, and why this isn't the dual-grammar
+**Why no compatibility shim**, and why this isn't the dual-grammar
 problem the metallicity migration above warned against. That precedent's
 objection to accepting two spellings was specific: a build-group key is
 parsed, not imported, so accepting both the old and the new spelling would
@@ -1207,7 +1196,7 @@ convenience inside this branch, never exposed on a released surface — by the
 time this lands, the shipped grammar accepts exactly one spelling for "pinned
 at the registry default" (`Fixed(DEFAULT)`) and exactly one sentinel for
 "deferred to the registry's default prior" (`FREE`). There is no
-`deprecated_alias` for `FIXED` because there was never a released alias to
+compatibility alias for `FIXED` because there was never a released name to
 deprecate.
 
 ---
@@ -1533,15 +1522,11 @@ pre-existing, and repointing either is a physics change with a moved number.
 
 ## How to update this document
 
-1. Land the rename or move with a `deprecated_alias` shim in
-   `src/tengri/_deprecated.py` (or an equivalent module-level
-   `__getattr__` in the affected package).
+1. Land the rename or removal so that the old name raises an error naming the new one,
+   and register it in `tools/check_removed_apis.py`.
 2. Add one row to the relevant Phase table above.
-3. Update `tests/unit/test_public_api_surface.py::ALLOWED_TOP_LEVEL` if
-   the change touches `tengri.__all__`.
+3. Update `tests/contract/test_public_api_surface.py` if the change touches `tengri.__all__`.
 4. Add a `changelog.d/<slug>.md` fragment (see `changelog.d/README.md`); never edit `CHANGELOG.md` directly.
-5. CI (added in Phase 5) verifies that every entry in `_deprecated.py`
-   has a row here, and vice-versa.
 
 ---
 
@@ -1623,3 +1608,6 @@ Measured limits (mock recovery, plain `ForwardModel.fit`, default budget 4 x (50
 | `eline_prior_type="flat"` | `Observation(line_treatment=LineTreatment(prior_type="flat"))` |
 | `eline_prior_type="cloudy"` | `Observation(line_treatment=LineTreatment(prior_type="cloudy"))` |
 | `eline_prior_type="model"` | `Observation(line_treatment=LineTreatment(prior_type="model"))` |
+| `tutorial("fast_vs_exact")` | `tutorial("approx_vs_exact")` |
+| `FitResult.provenance` | `FitResult.record` |
+| `SEDModel(precompute=...)`, `SEDModel(strategy=...)` | no replacement: neither changed the model |
