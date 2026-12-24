@@ -17,6 +17,7 @@ import pytest
 
 from tengri.components.nebular._shared import render_nebular_lines
 from tengri.utils.physics_constants import C_CGS, C_KM_S
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.contract
 
@@ -75,9 +76,11 @@ def test_compact_support_zero_far_from_lines():
 def test_velocity_profile_jit_and_grad_safe():
     """The width may be a *traced* (fittable) parameter under jax.jit / jax.grad."""
     wave = jnp.linspace(4800.0, 5100.0, 4000)
-    out = jax.jit(lambda s: render_nebular_lines(_LW, _LL, wave, s))(100.0)
+    out = assert_jit_matches_eager(lambda s: render_nebular_lines(_LW, _LL, wave, s), 100.0)
     assert np.all(np.isfinite(np.asarray(out)))
-    g = jax.jit(jax.grad(lambda s: jnp.sum(render_nebular_lines(_LW, _LL, wave, s))))(100.0)
+    g = assert_jit_matches_eager(
+        jax.grad(lambda s: jnp.sum(render_nebular_lines(_LW, _LL, wave, s))), 100.0
+    )
     assert np.isfinite(g)
     assert np.any(g != 0.0), (
         "`g` is identically zero — finite is not enough, "

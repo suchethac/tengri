@@ -132,17 +132,16 @@ def test_publishes_l_agn_absorbed():
 
 
 def test_jit_apply():
-    import jax
+    from tests._jit_parity import assert_jit_matches_eager
 
     component = GRAHSPSEDComponent()
     state = ForwardState(wave=jnp.logspace(3, 5, 100))
     templates_state = component.precompute()
 
     # agn_type / toggles are static via the closure; params are dynamic.
-    @jax.jit
     def fwd(p):
         return component.apply(state, p, templates_state).sed_intrinsic
 
-    out = fwd(_default_params())
+    out = assert_jit_matches_eager(fwd, _default_params())
     chex.assert_shape(out, (100,))
     chex.assert_tree_all_finite(out)

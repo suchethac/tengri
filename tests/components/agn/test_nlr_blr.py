@@ -4,11 +4,11 @@
 from __future__ import annotations
 
 import chex
-import jax
 import jax.numpy as jnp
 import pytest
 
 from tests._bounds import assert_non_negative
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.bounds
 
@@ -129,8 +129,5 @@ class TestUnifiedNlrBlr:
         """unified_nlr_blr is JIT-compilable."""
         from tengri.components.agn.unified import unified_nlr_blr
 
-        @jax.jit
-        def _run(wave):
-            return unified_nlr_blr(wave, agn_log_lbol=44.0)
-
-        chex.assert_tree_all_finite(_run(wavelength))
+        result = assert_jit_matches_eager(unified_nlr_blr, wavelength, agn_log_lbol=44.0)
+        chex.assert_tree_all_finite(result)

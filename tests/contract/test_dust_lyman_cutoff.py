@@ -29,6 +29,7 @@ from tengri.components.dust.attenuation import (
     calzetti,
     two_component_dust,
 )
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = [pytest.mark.contract, pytest.mark.regression_bug]
 
@@ -82,7 +83,7 @@ class TestHelper:
             k = apply_lyman_cutoff(k, wave, LYMAN_LIMIT_AA)
             return jnp.sum(jnp.exp(-tau * k))
 
-        g = jax.jit(jax.grad(loss))(jnp.asarray(0.5))
+        g = assert_jit_matches_eager(jax.grad(loss), jnp.asarray(0.5))
         assert jnp.isfinite(g), "grad through the clip must be finite under jit"
         assert jnp.any(g != 0.0), (
             "`g` is identically zero — finite is not enough, "

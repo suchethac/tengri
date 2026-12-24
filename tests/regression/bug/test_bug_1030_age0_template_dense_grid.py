@@ -31,6 +31,7 @@ import pytest
 from tengri import DEFAULT, Fixed, SEDModel
 from tengri.components.stellar.component import _refine_sfh_table_ages
 from tengri.components.stellar.sps.dsps_wrapper import SSPData
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.regression_bug
 
@@ -99,7 +100,7 @@ class TestRefinedGrid:
     def test_jit_safe_on_traced_ages(self):
         """The guard must trace (SSP-as-JIT-parameter path): no host branching."""
         ages_yr = jnp.concatenate([jnp.zeros(1), 10.0 ** jnp.linspace(5.5, 10.1, 20)])
-        grid = jax.jit(_refine_sfh_table_ages)(ages_yr)
+        grid = assert_jit_matches_eager(_refine_sfh_table_ages, ages_yr)
         assert np.all(np.isfinite(np.asarray(grid)))
         assert np.all(np.diff(np.asarray(grid)) > 0.0)
 

@@ -23,6 +23,7 @@ from tengri.observation.spectral_indices import (
 )
 from tengri.utils.air_vacuum import air_to_vac
 from tests._grad_parity import assert_grad_matches_fd
+from tests._jit_parity import assert_jit_matches_eager
 
 # ── Helpers ───────────────────────────────────────────────────────
 
@@ -313,11 +314,10 @@ class TestMeasureIndex:
         flux = jnp.ones(500)
         dn4000 = STANDARD_INDICES["Dn4000"]
 
-        @jax.jit
         def fn(f):
             return measure_index_jax(wave, f, dn4000)
 
-        val = fn(flux)
+        val = assert_jit_matches_eager(fn, flux)
         np.testing.assert_allclose(float(val), 1.0, atol=0.01)
 
     def test_soft_sigmoid_smooth_gradient(self):

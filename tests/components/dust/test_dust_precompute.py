@@ -21,6 +21,7 @@ from tengri.components.dust.attenuation import (
     two_component_dust,
     two_component_dust_fast,
 )
+from tests._jit_parity import assert_jit_matches_eager
 
 
 def fd_grad(f, x: float, eps: float = 1e-4) -> float:
@@ -221,7 +222,6 @@ class TestFastDustGradients:
     def test_jit_compatible(self, filter_wavelengths, dust_age_weights):
         """Fast dust function works inside jax.jit."""
 
-        @jax.jit
         def fn(tau_v1, tau_v2):
             return two_component_dust_fast(
                 filter_wavelengths,
@@ -231,5 +231,5 @@ class TestFastDustGradients:
                 **_CF_KWARGS,
             )
 
-        result = fn(0.5, 0.3)
+        result = assert_jit_matches_eager(fn, 0.5, 0.3)
         chex.assert_tree_all_finite(result)

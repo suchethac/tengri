@@ -22,6 +22,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tests._jit_parity import assert_jit_matches_eager
+
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "pahspec_smoke.h5"
 
 
@@ -99,12 +101,11 @@ def test_energy_balance(component, loaded):
 def test_predict_jit_compiles(component, loaded):
     _data, wave_aa = loaded
 
-    @jax.jit
     def _run(L_ir, lgU):
         sed_out, _ = component.predict({"lgU": lgU}, jnp.zeros_like(wave_aa), wave_aa, L_ir=L_ir)
         return jnp.sum(sed_out)
 
-    val = float(_run(jnp.asarray(1.0e44), jnp.asarray(1.0)))
+    val = float(assert_jit_matches_eager(_run, jnp.asarray(1.0e44), jnp.asarray(1.0)))
     assert np.isfinite(val) and val > 0
 
 

@@ -16,6 +16,7 @@ from tengri.components.agn.polar_dust import (
     polar_dust_total,
 )
 from tengri.utils.physics_constants import C_AA as _C_AA
+from tests._jit_parity import assert_jit_matches_eager_static
 
 
 def fd_grad(f, x: float, eps: float = 1e-4) -> float:
@@ -158,10 +159,11 @@ class TestPolarDustTotal:
 
     def test_jit_compatible(self):
         """polar_dust_total should work under jax.jit."""
-        jitted = jax.jit(polar_dust_total, static_argnames=("law",))
-        l_atten, l_reemit = jitted(
+        l_atten, l_reemit = assert_jit_matches_eager_static(
+            polar_dust_total,
             L_NU_DISC,
             WAVELENGTH,
+            static_argnames=("law",),
             cos_inc=1.0,
             opening_angle_deg=40.0,
             ebv=0.2,

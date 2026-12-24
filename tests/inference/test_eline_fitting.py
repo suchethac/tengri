@@ -8,6 +8,7 @@ import types
 import chex
 import pytest
 
+from tests._jit_parity import assert_jit_matches_eager
 from tests._line_columns import line_columns
 
 pytestmark = pytest.mark.bounds
@@ -202,7 +203,6 @@ class TestMarginalization:
         wave = jnp.linspace(4000, 7000, 500)
         lines = jnp.array([4862.68, 5008.24, 6564.61])  # vacuum Hβ, [OIII]5007, Hα
 
-        @jax.jit
         def run(data, noise_arr):
             G = line_columns(wave, lines, 2000.0, 0.0)
             prior_var = jnp.full(3, 100.0**2)
@@ -212,7 +212,7 @@ class TestMarginalization:
 
         data = jnp.ones(500) * 10.0
         noise_arr = jnp.ones(500) * 0.1
-        ln_l, a_hat, _a_cov = run(data, noise_arr)
+        ln_l, a_hat, _a_cov = assert_jit_matches_eager(run, data, noise_arr)
         assert jnp.isfinite(ln_l)
         chex.assert_shape(a_hat, (3,))
 

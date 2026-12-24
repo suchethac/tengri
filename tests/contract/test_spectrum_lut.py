@@ -8,13 +8,13 @@ gradient flow through the LUT projection.
 
 from pathlib import Path
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
 from tengri import SpectrumPrecomp, WavePrecomp
 from tests._grad_parity import assert_grad_matches_fd
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.regression_paper
 
@@ -215,10 +215,12 @@ class TestSpectrumLUTAccuracy:
         assert m._approx.get("spectrum_precomp") is True
         assert m_free._approx.get("spectrum_precomp") is True
 
-        f_fixed = jax.jit(lambda: m.predict_observables({}).spec_fnu)
-        assert bool(jnp.all(jnp.isfinite(f_fixed())))  # fixed-z LUT under jit
-        f_free = jax.jit(lambda z: m_free.predict_observables({"redshift": z}).spec_fnu)
-        assert bool(jnp.all(jnp.isfinite(f_free(jnp.asarray(0.1)))))  # free-z under jit
+        out_fixed = assert_jit_matches_eager(lambda: m.predict_observables({}).spec_fnu)
+        assert bool(jnp.all(jnp.isfinite(out_fixed)))  # fixed-z LUT under jit
+        out_free = assert_jit_matches_eager(
+            lambda z: m_free.predict_observables({"redshift": z}).spec_fnu, jnp.asarray(0.1)
+        )
+        assert bool(jnp.all(jnp.isfinite(out_free)))  # free-z under jit
 
 
 class TestSpectrumLUTGuards:

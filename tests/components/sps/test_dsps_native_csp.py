@@ -24,6 +24,7 @@ from tengri.components.stellar.sps.dsps_wrapper import (
 )
 from tests._bounds import assert_non_negative
 from tests._grad_parity import assert_grad_matches_fd
+from tests._jit_parity import assert_jit_matches_eager
 
 
 def fd_grad(f, x: float, eps: float = 1e-4) -> float:
@@ -193,7 +194,6 @@ def test_jit_compatible():
     """compute_dsps_native_weights is JIT-traceable."""
     sfr = _flat_sfr()
 
-    @jax.jit
     def _call(sfr):
         aw, fz = compute_dsps_native_weights(
             sfr,
@@ -207,7 +207,7 @@ def test_jit_compatible():
         )
         return aw, fz
 
-    aw, _fz = _call(sfr)
+    aw, _fz = assert_jit_matches_eager(_call, sfr)
     chex.assert_shape(aw, (N_AGE,))
 
 
@@ -417,13 +417,12 @@ def test_met_table_jit_compatible():
     sfr = _flat_sfr()
     lgmet = jnp.array(LGMET_TABLE)
 
-    @jax.jit
     def _call(sfr, lgmet):
         return compute_dsps_met_table_weights(
             sfr, lgmet, SSP_AGES_YR, SSP_LGMET, SSP_LG_AGE_GYR, SSP_FLUX, T_OBS_GYR, LGMET_SCATTER
         )
 
-    aw, fz = _call(sfr, lgmet)
+    aw, fz = assert_jit_matches_eager(_call, sfr, lgmet)
     chex.assert_shape(aw, (N_AGE,))
     chex.assert_shape(fz, (N_AGE, N_WAVE))
 

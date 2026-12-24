@@ -51,22 +51,20 @@ def test_higher_extinction_lowers_bbb():
 
 def test_jit_full_pipeline():
     """End-to-end JIT compatibility (agn_type as static)."""
-    import jax
-
     from tengri.components.agn.grahsp import (
         GRAHSPParams,
         evaluate_grahsp_agn,
         load_grahsp_templates,
     )
+    from tests._jit_parity import assert_jit_matches_eager
 
     templates = load_grahsp_templates()
 
-    @jax.jit
     def fwd(lum, ebv):
         p = GRAHSPParams(l5100=lum, ebv=ebv)
         return evaluate_grahsp_agn(jnp.logspace(2, 5, 100), p, templates).bbb_attenuated
 
-    out = fwd(1.0e44, 0.2)
+    out = assert_jit_matches_eager(fwd, 1.0e44, 0.2)
     chex.assert_shape(out, (100,))
     chex.assert_tree_all_finite(out)
 

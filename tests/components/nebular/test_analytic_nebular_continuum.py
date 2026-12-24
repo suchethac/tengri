@@ -12,6 +12,7 @@ import numpy as np
 
 from tengri.components.nebular._shared import compute_analytic_nebular_continuum
 from tests._bounds import assert_non_negative
+from tests._jit_parity import assert_jit_matches_eager
 
 
 def fd_grad(f, x: float, eps: float = 1e-4) -> float:
@@ -228,11 +229,10 @@ class TestAnalyticNebularContinuumDifferentiability:
         """Function must be JIT-compilable."""
         wave = jnp.linspace(3000.0, 8000.0, 200)
 
-        @jax.jit
         def _compute(q_h):
             return compute_analytic_nebular_continuum(wave, q_h, log_z_abs=-1.848)
 
-        sed = _compute(_Q_H_REF)
+        sed = assert_jit_matches_eager(_compute, _Q_H_REF)
         chex.assert_equal_shape([sed, wave])
         chex.assert_tree_all_finite(sed)
 

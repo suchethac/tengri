@@ -154,20 +154,25 @@ def test_netzer_disc_interpolation():
 
 def test_jit_compatible():
     """Test that netzer_disc is JIT-compatible."""
-    import jax
     import jax.numpy as jnp
 
     from tengri.components.agn.grahsp.disc import netzer_disc
     from tengri.components.agn.grahsp.templates import load_grahsp_templates
+    from tests._jit_parity import assert_jit_matches_eager
 
     templates = load_grahsp_templates()
     wave_nm = jnp.linspace(100.0, 100000.0, 50)
     l5100 = 1e43
     disc_lumin_model = templates.disc_lumin[2, :]
 
-    # JIT compile
-    jitted = jax.jit(netzer_disc)
-    out = np.asarray(jitted(wave_nm, l5100, templates.disc_wave_nm, disc_lumin_model))
+    # JIT compile and compare with eager
+    out = assert_jit_matches_eager(
+        netzer_disc,
+        wave_nm,
+        l5100,
+        templates.disc_wave_nm,
+        disc_lumin_model,
+    )
 
     assert out.shape == wave_nm.shape
     chex.assert_tree_all_finite(out)

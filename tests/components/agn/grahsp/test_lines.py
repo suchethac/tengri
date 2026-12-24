@@ -106,15 +106,17 @@ def test_feii_forest_matches_upstream(fixture):
 
 
 def test_jit_compatible(line_table):
-    import jax
+    """Test that gaussian_lines is JIT-compatible with parity check."""
     import jax.numpy as jnp
 
     from tengri.components.agn.grahsp.lines import gaussian_lines
+    from tests._jit_parity import assert_jit_matches_eager_static
 
     wave_nm, broad, narrow_sy2, narrow_liner = line_table
-    fn = jax.jit(gaussian_lines, static_argnames=("agn_type",))
-    bl, nl = fn(
-        wave_nm=jnp.linspace(100.0, 25000.0, 1000),
+    fn = gaussian_lines
+    bl, nl = assert_jit_matches_eager_static(
+        fn,
+        jnp.linspace(100.0, 25000.0, 1000),
         line_wave_nm=jnp.asarray(wave_nm),
         line_broad=jnp.asarray(broad),
         line_narrow_sy2=jnp.asarray(narrow_sy2),
@@ -123,6 +125,7 @@ def test_jit_compatible(line_table):
         a_lines=1.0,
         linewidth_kms=5000.0,
         agn_type=1,
+        static_argnames=("agn_type",),
     )
     chex.assert_shape(bl, (1000,))
     chex.assert_tree_all_finite(bl)

@@ -17,6 +17,7 @@ pytestmark = pytest.mark.regression_paper
 from tengri.components.agn.unified import unified_nlr_blr
 from tengri.utils.physics_constants import L_SUN as L_SUN_ERG
 from tests._bounds import assert_non_negative
+from tests._jit_parity import assert_jit_matches_eager
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -276,7 +277,6 @@ def test_both_xray_and_radio_on_spans_full_multiwavelength(wave_uv_to_radio, agn
 def test_xray_radio_jit_compatible(wave_uv_to_radio, agn_lbol_physical):
     """Function must be JIT-compilable with new parameters."""
 
-    @jax.jit
     def call_with_xray_radio(wave, lbol):
         return unified_nlr_blr(
             wave,
@@ -293,7 +293,7 @@ def test_xray_radio_jit_compatible(wave_uv_to_radio, agn_lbol_physical):
         )
 
     # Should JIT without error
-    sed = call_with_xray_radio(wave_uv_to_radio, agn_lbol_physical)
+    sed = assert_jit_matches_eager(call_with_xray_radio, wave_uv_to_radio, agn_lbol_physical)
     chex.assert_tree_all_finite(sed)
 
 

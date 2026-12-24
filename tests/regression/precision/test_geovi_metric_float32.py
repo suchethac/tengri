@@ -43,6 +43,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tests._jit_parity import assert_jit_matches_eager
+
 pytestmark = pytest.mark.regression_bug
 
 #: A photometric uncertainty at the magnitude a real fit sees [erg/s/cm^2/Hz].
@@ -231,7 +233,11 @@ def test_metric_vec_survives_jit_constant_folding():
     def run():
         # noise as a compile-time constant is what enables the folding
         noise = jnp.full((12,), _SIGMA)
-        return jax.jit(lambda vv: _metric_new(a, vv, noise))(v)
+
+        def run_vv(vv):
+            return _metric_new(a, vv, noise)
+
+        return assert_jit_matches_eager(run_vv, v)
 
     got = np.asarray(_f32(run), dtype=np.float64)
     assert np.all(np.isfinite(got)), (

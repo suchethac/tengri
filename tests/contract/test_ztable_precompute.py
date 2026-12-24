@@ -25,6 +25,7 @@ from tengri.components.stellar.sps.precompute import (
 from tengri.utils.cosmology import luminosity_distance
 from tengri.utils.filter_convention import FilterConvention
 from tests._grad_parity import assert_grad_matches_fd
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.bounds
 
@@ -278,7 +279,6 @@ class TestZTableGradients:
             ssp_data, fw, ft, n_z=10, convention=FilterConvention.BESSELL
         )
 
-        @jax.jit
         def fn(z):
             return interpolate_ztable(
                 zt.ssp_phot_table,
@@ -288,7 +288,7 @@ class TestZTableGradients:
                 z,
             )
 
-        ssp_phot, _eff_rest, _flux_scale = fn(0.5)
+        ssp_phot, _eff_rest, _flux_scale = assert_jit_matches_eager(fn, 0.5)
         chex.assert_tree_all_finite(ssp_phot)
 
 
@@ -457,7 +457,6 @@ class TestZTableSmoothInterpolation:
         )
         scatter = self._scatter(zt)
 
-        @jax.jit
         def fn(z):
             return interpolate_ztable_smooth(
                 zt.ssp_phot_table,
@@ -468,5 +467,5 @@ class TestZTableSmoothInterpolation:
                 scatter,
             )
 
-        ssp_phot, _eff_rest, _flux_scale = fn(0.5)
+        ssp_phot, _eff_rest, _flux_scale = assert_jit_matches_eager(fn, 0.5)
         chex.assert_tree_all_finite(ssp_phot)
