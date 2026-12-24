@@ -124,19 +124,6 @@ def test_clear_shared_caches_invalid_scope():
 
 
 @pytest.mark.unit
-def test_lean_context_manager():
-    """lean context manager sets lean mode flag."""
-    import tengri.inference.jit_engine as jit_engine
-
-    assert not jit_engine._LEAN_MODE, "Lean mode should start false"
-
-    with tengri.lean():
-        assert jit_engine._LEAN_MODE, "Lean mode should be true inside context"
-
-    assert not jit_engine._LEAN_MODE, "Lean mode should be restored after context"
-
-
-@pytest.mark.unit
 def test_clear_shared_caches_keep_sig_drops_only_stale():
     """keep_sig preserves the matching entry, drops others (smart lean)."""
     sig_a = (("model_sig_a",), "mcmc_hmc")

@@ -759,6 +759,8 @@ class Posterior:
         shadows a real field. Guards against recursion during ``__init__`` and
         unpickling, when ``_model`` may not be set yet.
         """
+        if name == "derived":
+            raise AttributeError("'derived' is removed: use 'properties'")
         if name.startswith("_") or name in ("samples", "params", "method"):
             raise AttributeError(name)
 
@@ -777,97 +779,6 @@ class Posterior:
             f"{type(self).__name__!r} has no attribute {name!r}. "
             f"Available properties: {sorted(available)}"
         )
-
-    @functools.cached_property
-    def derived(self) -> dict:
-        """Derived physical quantities (stellar mass, SFR, sSFR).
-
-        .. deprecated:: 2026-07
-           Use :attr:`properties` instead, it exposes **every** property the
-           model provides (not a hardcoded five), under the same names as the
-           model side, and evaluates them in memory-bounded chunks.
-           ``posterior.derived["stellar_mass"]`` becomes
-           ``posterior.properties["stellar_mass"]`` (or ``posterior.stellar_mass``).
-
-        For MAP: computed on the single best-fit → dict of scalars.
-        For NUTS/geoVI: computed on all samples → dict of arrays.
-
-        Returns
-        -------
-        dict
-            Keys: derived quantity names (``"stellar_mass"``, ``"sfr_100myr"``, etc.).
-            For MAP: values are scalars.
-            For sampling: values are arrays of shape (n_samples,).
-            Units match the forward model convention (stellar mass in [Msun],
-            SFR in [Msun/yr]).
-
-        Notes
-        -----
-        This is a cached property, computed on first access and cached thereafter.
-        Requires ``_model`` to be set (populated automatically by ``Fitter.run()``).
-        For stochastic SFH, unresolved bursts are included in ``sfr_10myr`` and
-        ``sfr_100myr`` outputs.
-
-        Examples
-        --------
-        Prefer :attr:`properties`, the same names, every property the model
-        publishes rather than a hardcoded five, and credible intervals
-        without a manual percentile call:
-
-        >>> stellar_masses = result.properties["stellar_mass"]  # (n_samples,)
-        >>> lo, med, hi = result.properties.ci("stellar_mass")
-        """
-        warnings.warn(
-            "Posterior.derived is deprecated; use Posterior.properties instead. "
-            "It carries every property the model provides (not this hardcoded five) "
-            "under the same names the model side uses, and evaluates them in "
-            "memory-bounded chunks. Replace posterior.derived['stellar_mass'] with "
-            "posterior.properties['stellar_mass'] (or posterior.stellar_mass); "
-            "posterior.properties.ci('stellar_mass') gives (lo, med, hi) directly.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-
-        # The body below is UNCHANGED on purpose. `derived` routes through
-        # `_predict_sfh_quantities`, a separate internal recompute path from the
-        # orchestrator `state_to_*` functions the property catalog is pinned to,
-        # so the two agree to ~1e-10 but are not bit-identical (the Phase 1
-        # finding). Contract §7 requires a *bit-exact* shim for one cycle, so we
-        # keep the old numbers rather than silently re-routing every existing
-        # user's results through the new path.
-        if self._model is None:
-            raise RuntimeError("No model reference, cannot compute derived quantities")
-
-        if self.samples is None:
-            # MAP: single point
-            return self._model._predict_derived(self.params)
-
-        # vmap materializes the whole batch at once, so very large posteriors
-        # can exhaust memory here with no obvious culprit, warn before it hurts.
-        n_samples = next(iter(self.samples.values())).shape[0]
-        if n_samples > 20_000:
-            warnings.warn(
-                f"Computing derived quantities vmaps the SFH forward pass over "
-                f"all {n_samples} posterior samples at once, which can use "
-                "significant memory. Consider thinning first, e.g. "
-                "posterior.properties on result.resample(key, n=2000).",
-                UserWarning,
-                stacklevel=2,
-            )
-
-        # The PRIVATE twin: the deprecated public shim is gone (#1049 lineage),
-        # and a deprecated shim must not warn about a *second* method the user
-        # never called, `derived` already tells them what to do.
-        sfh_batch = jax.vmap(self._model._predict_sfh_quantities)(self.samples)
-
-        # Extract and convert NamedTuple fields to dict
-        return {
-            "stellar_mass": sfh_batch.stellar_mass,
-            "stellar_mass_surviving": sfh_batch.stellar_mass_surviving,
-            "sfr_100myr": sfh_batch.sfr_100myr,
-            "sfr_10myr": sfh_batch.sfr_10myr,
-            "ssfr": sfh_batch.ssfr,
-        }
 
     def line_fluxes(self) -> dict[str, tuple[float, float, float]]:
         """Emission line flux posterior summaries.

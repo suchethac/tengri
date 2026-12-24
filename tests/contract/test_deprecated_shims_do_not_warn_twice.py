@@ -1,21 +1,19 @@
 # SPDX-License-Identifier: BSD-3-Clause
-r"""Contract: a deprecated shim warns about **itself**, and nothing else.
+r"""Contract: the recommended surfaces emit no deprecation warnings.
 
 #1049's acceptance criterion is *"``git grep`` shows no ``src/tengri`` caller of
 any deprecated name."* That check has a hole, and this test exists because the
 hole was live on main.
 
-``Posterior.derived`` (deprecated) drove its batch with a ``jax.vmap`` over a
-then-public deprecated quantities method, passed as a **reference**, not called,
-so a grep for the call syntax never saw it. The user then got two warnings: the
-one they earned, and one naming a method they never touched.
+A deprecated method can be driven through ``jax.vmap`` as a **reference**, not
+called, so a grep for the call syntax never sees it. The user then gets a warning
+naming a method they never touched.
 
 A syntactic check cannot see a semantic property. So this test does not grep —
-it **runs** the surfaces with ``DeprecationWarning`` recorded, and asserts:
+it **runs** the surfaces with ``DeprecationWarning`` recorded, and asserts that
 
-* every **recommended** surface warns **zero** times (the library must never warn
-  at its own users);
-* every **deprecated** surface warns **exactly once** — about itself.
+every **recommended** surface warns **zero** times (the library must never warn
+at its own users).
 """
 
 from __future__ import annotations
@@ -96,28 +94,6 @@ def test_the_recommended_surfaces_never_warn(model, posterior):
     assert got == [], f"a recommended surface emitted DeprecationWarnings: {got}"
 
 
-def test_posterior_derived_warns_about_itself_and_nothing_else(posterior):
-    """The regression: ``derived`` leaked a SECOND warning naming an internal method.
-
-    A shim must warn about the thing the user called. Naming the private twin
-    ``_predict_sfh_quantities`` — which they never touched — sends them chasing
-    a method that is not in their code.
-    """
-    got = _deprecations(lambda: posterior.derived)
-
-    assert len(got) == 1, (
-        f"Posterior.derived emitted {len(got)} DeprecationWarnings, expected 1 "
-        f"(its own). It is driving its batch with a deprecated method: {got}"
-    )
-    assert "Posterior.derived" in got[0]
-    assert "_predict_sfh_quantities" not in got[0], (
-        "the warning names an internal method the user never called"
-    )
-
-
-def test_the_check_is_not_vacuous(posterior):
-    """If ``derived`` stopped warning at all, the test above would pass for the wrong reason."""
-    assert len(_deprecations(lambda: posterior.derived)) >= 1, (
-        "Posterior.derived emits NO DeprecationWarning — it is supposed to be "
-        "deprecated, so the assertions above would be vacuously satisfied"
-    )
+def test_the_check_is_not_vacuous():
+    """The recorder sees a DeprecationWarning when one is raised."""
+    assert _deprecations(lambda: warnings.warn("old", DeprecationWarning, stacklevel=1)) == ["old"]

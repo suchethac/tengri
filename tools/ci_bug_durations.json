@@ -499,7 +499,6 @@
 "tests/regression/bug/test_bug_mass_reinsert_gpu_cumsum.py": 4.4,
 "tests/regression/bug/test_bug_nebular_grid_eval_redshift.py": 453.2,
 "tests/regression/bug/test_bug_nonparametric_jit.py": 0.7,
-"tests/regression/bug/test_bug_nss_01_posterior_derived_none.py": 0.1,
 "tests/regression/bug/test_bug_nss_02_evolving_metallicity.py": 3.8,
 "tests/regression/bug/test_bug_nss_03_qsogen_jit.py": 3.4,
 "tests/regression/bug/test_bug_nss_04_ztable_igm.py": 0.5,

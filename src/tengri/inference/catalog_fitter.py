@@ -2715,7 +2715,7 @@ class _CatalogFitterOriginal:
         # (compile_signature, method) across runs and drops only stale
         # entries. For a same-shape catalog every galaxy hits the cache;
         # for a mixed-shape catalog the prior entry is dropped before
-        # the next compile, bounding peak RAM. No persistent() wrap
+        # the next compile, bounding peak RAM. No persistent cache mode
         # needed, the wrap was strictly worse for mixed-shape loops.
         for i, galaxy in enumerate(self.galaxies):
             if verbose:

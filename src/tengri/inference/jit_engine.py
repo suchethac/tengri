@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import os
 import threading
-import warnings
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -37,8 +36,6 @@ __all__ = [
     "get_or_build_signal_response",
     "is_lean_mode",
     "is_persistent_mode",
-    "lean",
-    "persistent",
 ]
 
 
@@ -58,9 +55,10 @@ class CompileCache:
     mode : {'normal', 'lean', 'persistent'}, optional
         Cache behavior mode. Default 'normal'.
 
-        - 'normal': keep all cached entries (existing behavior).
-        - 'lean': call clear_shared_caches(..., scope='inference_body')
-          before each inference to drop stale entries.
+        - 'normal': before each fit, drop the compiled inference bodies that
+          do not match it. ``TENGRI_LEAN=1`` or ``TENGRI_PERSISTENT=1`` select
+          the other two modes for every cache left at 'normal'.
+        - 'lean': before each fit, drop every compiled inference body.
         - 'persistent': never clear automatically; user calls clear() manually.
 
     _store : OrderedDict
@@ -176,15 +174,15 @@ _SHARED_CACHES_DISABLED = os.environ.get("TENGRI_DISABLE_SHARED_CACHES", "") == 
 # HMC + posterior-predictive each compiles GB-scale JIT graphs that
 # don't share executable memory).  Off by default (preserves
 # cross-galaxy reuse for PopulationFitter / CatalogFitter).  Toggle via
-# the ``tengri.lean()`` context manager or env var.
+# ``TENGRI_LEAN=1``, or per fitter with ``CompileCache(mode='lean')``.
 _LEAN_MODE: bool = os.environ.get("TENGRI_LEAN", "") == "1"
 _LEAN_MODE_LOCK = threading.Lock()
 
 # Persistent mode: opt-out from the lean default. When True, ``Fitter.run()``
 # skips the auto-clear entirely and keeps every prior compile in RAM.
 # After smart lean (2026-05) was wired to keep the matching ``(sig, method)``
-# entry across runs, ``persistent()`` is rarely needed, smart lean already
-# preserves what catalog and same-method loops want. ``persistent()`` is now
+# entry across runs, this is rarely needed, smart lean already
+# preserves what catalog and same-method loops want. It is
 # only useful for keeping *non-matching* entries (e.g. an MAP and HMC
 # compile alive simultaneously, swapping back and forth).
 _PERSISTENT_MODE: bool = os.environ.get("TENGRI_PERSISTENT", "") == "1"
@@ -210,104 +208,6 @@ def is_lean_mode() -> bool:
 def is_persistent_mode() -> bool:
     """Return True if persistent (cache-reuse) mode is currently active."""
     return _PERSISTENT_MODE
-
-
-def persistent(enabled: bool = True):
-    """Context manager: keep ALL cached compiled artefacts across ``Fitter.run()``.
-
-    .. deprecated:: 2026-05
-        Use ``CompileCache(mode='persistent')`` passed to ``Fitter(..., cache=...)``
-        instead. The module-level context manager is maintained for backwards
-        compatibility but will emit a DeprecationWarning.
-
-    After smart lean (2026-05), this is rarely needed. Smart lean already
-    keeps the entry that matches the upcoming run's
-    ``(compile_signature, method)``, so a CatalogFitter loop or repeated
-    identical fit hits the cache without any wrapping context.
-
-    Use ``persistent()`` only when you genuinely want to keep *non-matching*
-    L3 entries alive, e.g. swapping back and forth between MAP and HMC
-    on the same fitter and wanting both compiles in RAM simultaneously.
-
-    Equivalent ``TENGRI_PERSISTENT=1`` env var sets it process-wide.
-    """
-    import contextlib
-
-    @contextlib.contextmanager
-    def _ctx():
-        global _PERSISTENT_MODE
-        warnings.warn(
-            "tengri.persistent() context manager is deprecated. "
-            "Use CompileCache(mode='persistent') passed to Fitter(..., cache=...) instead. "
-            "This deprecation shim will be removed in a future release.",
-            DeprecationWarning,
-            stacklevel=3,
-        )
-        with _PERSISTENT_MODE_LOCK:
-            prev = _PERSISTENT_MODE
-            _PERSISTENT_MODE = bool(enabled)
-        try:
-            yield
-        finally:
-            with _PERSISTENT_MODE_LOCK:
-                _PERSISTENT_MODE = prev
-
-    return _ctx()
-
-
-def lean(enabled: bool = True):
-    """Context manager: clear inference-body caches before each ``Fitter.run()``.
-
-    .. deprecated:: 2026-05
-        Use ``CompileCache(mode='lean')`` passed to ``Fitter(..., cache=...)``
-        instead. The module-level context manager is maintained for backwards
-        compatibility but will emit a DeprecationWarning.
-
-    Usage::
-
-        with tengri.lean():
-            fitter.run("map", ...)  # caches cleared (surgical)
-            fitter.run("mcmc_hmc", ...)  # caches cleared (surgical)
-            # posterior-predictive plotting
-
-    Each ``run()`` call inside the block clears only the heavy inference
-    scan body (``_SHARED_ENGINE_CACHE``), preserving shareable forward
-    compiles (loss, gradient, logdensity, structural kernels). This keeps
-    peak RSS bounded while avoiding recompile of the smaller forward graphs.
-
-    Lean is now *surgical*, it drops the 5–6 GB inference loop body but
-    reuses the 0.5–1.5 GB forward compiles across phases, a significant
-    improvement over clearing everything (see Phase B in the compilation
-    cache architecture).
-
-    Safe inside ``CatalogFitter`` / ``PopulationFitter``, smart lean
-    keeps the matching entry across the loop, so you get reuse without
-    needing ``persistent()``.
-
-    Equivalent ``TENGRI_LEAN=1`` env var sets it process-wide.
-    """
-    import contextlib
-
-    @contextlib.contextmanager
-    def _ctx():
-        global _LEAN_MODE
-        warnings.warn(
-            "tengri.lean() context manager is deprecated. "
-            "Use CompileCache(mode='lean') passed to Fitter(..., cache=...) instead. "
-            "This deprecation shim will be removed in a future release.",
-            DeprecationWarning,
-            stacklevel=3,
-        )
-        with _LEAN_MODE_LOCK:
-            prev = _LEAN_MODE
-            _LEAN_MODE = bool(enabled)
-        try:
-            yield
-        finally:
-            with _LEAN_MODE_LOCK:
-                _LEAN_MODE = prev
-
-    return _ctx()
 
 
 _SHARED_ENGINE_CACHE: OrderedDict = OrderedDict()
@@ -407,7 +307,7 @@ def clear_shared_caches(
           ``_SHARED_LOSS_FN_CACHE``, ``_SHARED_GRAD_FN_CACHE``,
           ``_SHARED_LOGDENSITY_FN_CACHE``, ``_SHARED_LOGLIK_FN_CACHE``,
           structural kernels) and per-model caches.
-          Suitable for ``lean()`` context manager, keeps shareable forward
+          Used by ``CompileCache(mode='lean')``, keeps shareable forward
           compiles across phases.
 
     drop_xla : bool, default True
