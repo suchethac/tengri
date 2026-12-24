@@ -228,14 +228,14 @@ def _build_prediction(
             # Thread the SSP grid + template arrays so the feature forward
             # (line fluxes / ratios / indices) does not bake them into the outer
             # inference trace either.
-            feature_state = model.predict_state(
+            feature_state = model._predict_state_scaled(
                 params,
                 fixed_values=jit_inputs["fixed_values"],
                 ssp_data=jit_inputs["ssp_data"],
                 template_data=jit_inputs["template_data"],
             )
         else:
-            feature_state = model.predict_state(eager_params)
+            feature_state = model._predict_state_scaled(eager_params)
     if needs_line_lums and _threaded_lums is not None:
         prediction["log_line_lums_attenuated"] = _threaded_lums
     elif needs_line_lums:

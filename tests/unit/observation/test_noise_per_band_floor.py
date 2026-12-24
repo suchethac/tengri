@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""#919: calibration_floor accepts a per-band array — sigma_eff must
+"""#919: noise_frac_cal accepts a per-band array — sigma_eff must
 apply each band's own floor: sqrt(sigma^2 + (f_b * model_b)^2)."""
 
 import jax.numpy as jnp
@@ -25,12 +25,12 @@ def test_per_band_floor_shapes_and_values():
 
 
 def test_noise_model_accepts_array_floor():
-    """NoiseModel.calibration_floor accepts per-band array."""
+    """NoiseModel.noise_frac_cal accepts per-band array."""
     from tengri.observation import NoiseModel
 
     floor_array = jnp.array([0.02, 0.10, 0.05])
-    nm = NoiseModel(calibration_floor=floor_array)
-    assert jnp.array_equal(nm.calibration_floor, floor_array)
+    nm = NoiseModel(noise_frac_cal=floor_array)
+    assert jnp.array_equal(nm.noise_frac_cal, floor_array)
 
 
 def test_noise_model_validates_array_length(simple_observation):
@@ -39,7 +39,7 @@ def test_noise_model_validates_array_length(simple_observation):
 
     # Wrong length should raise ValueError
     floor_array = jnp.array([0.02, 0.10])  # 2 elements, but simple_observation has 3 bands
-    nm = NoiseModel(calibration_floor=floor_array)
+    nm = NoiseModel(noise_frac_cal=floor_array)
 
     # Validation happens when checking length
     with pytest.raises(ValueError, match="got 2, expected 3"):
@@ -47,29 +47,29 @@ def test_noise_model_validates_array_length(simple_observation):
 
 
 def test_noise_model_get_params_with_scalar_floor():
-    """Scalar calibration_floor produces single noise_frac_cal parameter."""
+    """Scalar noise_frac_cal produces single noise_frac_cal parameter."""
     from tengri.observation import NoiseModel
     from tengri.parameters.priors import Fixed, Uniform
 
     # Scalar float
-    nm_float = NoiseModel(calibration_floor=0.05)
+    nm_float = NoiseModel(noise_frac_cal=0.05)
     params = nm_float.get_params()
     assert "noise_frac_cal" in params
     assert isinstance(params["noise_frac_cal"], Fixed)
 
     # Scalar Distribution
-    nm_dist = NoiseModel(calibration_floor=Uniform(0.01, 0.15))
+    nm_dist = NoiseModel(noise_frac_cal=Uniform(0.01, 0.15))
     params = nm_dist.get_params()
     assert "noise_frac_cal" in params
     assert isinstance(params["noise_frac_cal"], Uniform)
 
 
 def test_noise_model_get_params_with_array_floor():
-    """Array calibration_floor is fixed, not added as free parameter."""
+    """Array noise_frac_cal is fixed, not added as free parameter."""
     from tengri.observation import NoiseModel
 
     floor_array = jnp.array([0.02, 0.10, 0.05])
-    nm = NoiseModel(calibration_floor=floor_array)
+    nm = NoiseModel(noise_frac_cal=floor_array)
     params = nm.get_params()
 
     # Array floors are fixed, so no noise_frac_cal parameter entry

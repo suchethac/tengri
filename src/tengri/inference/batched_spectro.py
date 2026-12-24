@@ -81,7 +81,6 @@ import numpy as np
 from jax.flatten_util import ravel_pytree
 
 from tengri.analysis.diagnostics.autocorrelation import nested_rhat
-from tengri.components.stellar.sfh._latent_declining_exp import with_physical_declining_exp
 from tengri.components.stellar.sfh.young_fraction import young_fraction_prior_for_spec
 from tengri.config.exceptions import ConfigError
 from tengri.cosmology import luminosity_distance
@@ -137,6 +136,7 @@ from tengri.observation.eline_marginalization import (
     unit_model_line_prior,
 )
 from tengri.observation.linear_marginal import marginalize_linear_nuisance
+from tengri.parameters.group_transforms import publish_physical
 from tengri.parameters.priors import Gaussian, Uniform
 from tengri.parameters.resolve import merge_fixed_internal
 from tengri.utils.batching import GALAXY_CHUNK_SIZE
@@ -774,7 +774,7 @@ def _to_physical(model, params_unbounded_batch: dict) -> dict:
             p, latent_spec, free_names, fixed_values, stochastic=False, data_args={}
         )
         out = {n: physical[n] for n in free_names}
-        return with_physical_declining_exp(out, model.spec)
+        return publish_physical(out, model.spec)
 
     return jax.vmap(one)(params_unbounded_batch)
 

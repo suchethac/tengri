@@ -109,7 +109,7 @@ def test_observed_scale_skips_censored_bands():
 
 def test_wrong_length_array_raises_naming_n_bands():
     """(e) An array whose length is not n_bands is refused and names n_bands."""
-    noise = NoiseModel(calibration_floor=jnp.asarray([0.02, 0.10]))
+    noise = NoiseModel(noise_frac_cal=jnp.asarray([0.02, 0.10]))
     with pytest.raises(ParameterError, match="n_bands=3"):
         noise.validate_array_length(3)
     ctx = FloorQuery(
@@ -130,7 +130,7 @@ def test_wrong_length_array_raises_naming_n_bands():
 
 def test_array_refused_with_free_floor_parameter():
     """Q3: a per-band array cannot be combined with a free noise_frac_cal parameter."""
-    noise = NoiseModel(calibration_floor=jnp.asarray(F))
+    noise = NoiseModel(noise_frac_cal=jnp.asarray(F))
     ctx = FloorQuery(
         model=SimpleNamespace(observation=SimpleNamespace(noise=noise)),
         spec=Parameters(noise_frac_cal=Uniform(0.01, 0.2)),
@@ -151,7 +151,7 @@ def test_legacy_vi_engine_refuses_array_by_name():
     """(f) The NIFTy VI likelihood refuses a per-band array instead of scoring a Gaussian."""
     from tengri.inference.backends.vi.nifty import _build_nifty_likelihood
 
-    noise = NoiseModel(calibration_floor=jnp.asarray(F))
+    noise = NoiseModel(noise_frac_cal=jnp.asarray(F))
     fitter = SimpleNamespace(model=SimpleNamespace(observation=SimpleNamespace(noise=noise)))
     with pytest.raises(ParameterError, match="legacy VI engine"):
         _build_nifty_likelihood(fitter)
@@ -161,7 +161,7 @@ def test_legacy_jit_engine_refuses_array_by_name():
     """(f) The jit (EVI) engine refuses a per-band array by name."""
     from tengri.inference.jit_engine import build_jit_engine
 
-    noise = NoiseModel(calibration_floor=jnp.asarray(F))
+    noise = NoiseModel(noise_frac_cal=jnp.asarray(F))
     fitter = SimpleNamespace(model=SimpleNamespace(observation=SimpleNamespace(noise=noise)))
     with pytest.raises(ParameterError, match="legacy jit engine"):
         build_jit_engine(fitter, {})
