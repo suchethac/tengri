@@ -76,7 +76,8 @@ class ZeroPoints:
     not described by this setting: the fit treats it as independent scatter.
 
     Upper and lower limits are widened in the same way as measurements when the errors are
-    marginalized, by the model flux of the band.
+    marginalized, by the model flux of the band. The variational methods and the population
+    fit refuse limits together with marginalized zero points.
 
     Examples
     --------
