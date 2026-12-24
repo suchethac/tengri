@@ -1112,7 +1112,7 @@ class Observation:
         obs = Observation(
             photometry=Photometry.from_names(["jwst_f200w", "jwst_f356w"]),
             spectroscopy=Spectroscopy(wave_obs=wave_obs, instrument="jwst_nirspec_prism"),
-            noise=NoiseModel(calibration_floor=Uniform(0.01, 0.15)),
+            noise=NoiseModel(noise_frac_cal=Uniform(0.01, 0.15)),
         )
 
     """
@@ -2820,20 +2820,17 @@ class Observation:
         t_bc = state.derived.get("dust_spec_bc_transmission_precomp")
         t_diff = state.derived.get("dust_spec_diff_transmission_precomp")
         t_single = state.derived.get("dust_spec_transmission_precomp")
-        per_age = state.derived.get("stellar_spec_lnu_per_age_precomp")
+        stellar_young = state.derived.get("stellar_spec_lnu_young_precomp")
         # The instrument-only bucket (nebular emission after dust), mirroring the exact
         # path's ``sed_nebular`` group; the stellar bucket is the remainder.
         nebular_dust = nebular_phi
 
-        if t_bc is not None and t_diff is not None and per_age is not None:
+        if t_bc is not None and t_diff is not None and stellar_young is not None:
             # Two-component (Charlot & Fall): each node mixes the young population
             # (birth cloud + diffuse) and the old one (diffuse only) by the node's
             # young mass fraction: T(a, λ) = y·T_diff·T_bc + (1 − y)·T_diff.
-            y_age = state.derived["dust_young_indicator"]
-            atten_per_age = t_diff[None, :] * (
-                y_age[:, None] * t_bc[None, :] + (1.0 - y_age[:, None])
-            )  # (n_age, n_pix)
-            stellar_attenuated = jnp.sum(per_age * atten_per_age, axis=0)
+            # Summed over age, that is the y-weighted family and the rest.
+            stellar_attenuated = t_diff * (t_bc * stellar_young + (stellar_phi - stellar_young))
             # Nebular emission is lit by stars of every age: the dust component
             # publishes its screen at the pixels, the interval mixture weighted by
             # each interval's share of the ionizing luminosity.

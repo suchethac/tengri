@@ -710,9 +710,9 @@ class TestAGNScience:
 
     @pytest.mark.slow
     def test_b1_agn_disc_torus(self, mist_ssp, mock_obs_z1, rng_key):
-        """B1. AGN disc + torus (D=12-15).
+        """B1. AGN disc + torus.
 
-        SEDModel: tsnorm + Kubota & Done disc + SKIRTOR torus
+        SEDModel: tsnorm + Kubota & Done disc + its paired silva04 torus
         Inference: map
         Expected: <15s JIT, converges to reasonable agn_log_lbol, agn_torus_frac
         Failure modes: Degeneracies (dust emission vs torus); slow mixing
@@ -730,9 +730,7 @@ class TestAGNScience:
             agn_model="kubota_done",  # Kubota & Done disc
             agn_log_lbol=Uniform(9.42, 13.42),
             agn_lum_ratio=Uniform(0.01, 0.3),  # Fraction of L_bol in disc
-            agn_torus_frac=Uniform(0.0, 1.0),  # Fraction seen by torus (enables SKIRTOR)
-            agn_tau_skirtor=Uniform(3.0, 11.0),  # SKIRTOR optical depth
-            agn_oa_skirtor=Uniform(20.0, 70.0),  # Opening angle (deg)
+            agn_torus_frac=Uniform(0.0, 1.0),  # Fraction seen by torus
             nebular_ssp=True,
             apply_igm=True,
             redshift=Fixed(1.0),
@@ -749,8 +747,6 @@ class TestAGNScience:
             "agn_log_lbol": 11.0,
             "agn_lum_ratio": 0.1,
             "agn_torus_frac": 0.5,
-            "agn_tau_skirtor": 7.0,
-            "agn_oa_skirtor": 45.0,
         }
 
         result = run_scenario(

@@ -124,7 +124,7 @@ N_GRID = 16  # field latents; Section 1 prints the total dimension they add up t
 PHOT_SNR, LINE_SNR, SPEC_SNR = 20.0, 10.0, 30.0
 
 phot = Photometry.from_names(BANDS)
-noise_model = NoiseModel(calibration_floor=0.01, student_t_dof=None)
+noise_model = NoiseModel(noise_frac_cal=0.01, student_t_dof=None)
 
 # A template LineFluxData fixes *which* lines the model is built to fit; the
 # observed values are filled in per galaxy below.

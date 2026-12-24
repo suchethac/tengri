@@ -14,7 +14,7 @@ width 1 and width 65536 (**170x relative**), and a gather/interp kernel
 ``vmap``, the same source runs on CPU, Metal, CUDA and ROCm with no custom
 kernels and no per-backend branches.
 
-Five entry points defaulted to ``forward_chunk_size=1``, both
+Five entry points defaulted to ``chunk_size=1``, both
 ``PopulationFitter`` VI paths, ``CatalogFitter.run``, ``catalog.py``, and
 ``n_chains`` on the MCMC side. This module is the single place that decides,
 so a sixth cannot quietly re-introduce the default.
@@ -55,7 +55,7 @@ __all__ = [
     "AUTO",
     "DEFAULT_MEMORY_BUDGET_GB",
     "chunking_was_requested",
-    "resolve_forward_chunk_size",
+    "resolve_chunk_size",
 ]
 
 #: Sentinel: derive K from the memory budget rather than taking it literally.
@@ -99,7 +99,7 @@ def _budget_gb(explicit: float | None) -> float:
     return DEFAULT_MEMORY_BUDGET_GB
 
 
-def resolve_forward_chunk_size(
+def resolve_chunk_size(
     requested: int | str | None,
     *,
     n_gal: int,
@@ -145,11 +145,11 @@ def resolve_forward_chunk_size(
     """
     if isinstance(requested, str):
         if requested != AUTO:
-            raise ValueError(f"forward_chunk_size must be an int or {AUTO!r}, got {requested!r}")
+            raise ValueError(f"chunk_size must be an int or {AUTO!r}, got {requested!r}")
     elif requested is not None:
         k = int(requested)
         if k < 1:
-            raise ValueError(f"forward_chunk_size must be >= 1, got {k}")
+            raise ValueError(f"chunk_size must be >= 1, got {k}")
         return min(k, max(1, int(n_gal)))
 
     n_gal = max(1, int(n_gal))
@@ -163,7 +163,7 @@ def resolve_forward_chunk_size(
     return max(1, min(k, n_gal))
 
 
-def chunking_was_requested(forward_chunk_size) -> bool:
+def chunking_was_requested(chunk_size) -> bool:
     """True only when the caller explicitly asked for more than one galaxy per dispatch.
 
     A method that cannot chunk needs to tell a caller their request is being
@@ -171,7 +171,7 @@ def chunking_was_requested(forward_chunk_size) -> bool:
     the **unresolved** argument, which is why it is a predicate here rather than
     a comparison at the call site.
 
-    The obvious spelling, ``forward_chunk_size != 1``, was correct only while 1
+    The obvious spelling, ``chunk_size != 1``, was correct only while 1
     was the default. When #1189 changed the default to :data:`AUTO` every caller
     who passed nothing began satisfying it, so a plain ``run("map")`` warned that
     a setting the user never set was being ignored. A literal that encodes a
@@ -179,9 +179,9 @@ def chunking_was_requested(forward_chunk_size) -> bool:
 
     Parameters
     ----------
-    forward_chunk_size : int, ``"auto"``, or None
+    chunk_size : int, ``"auto"``, or None
         The argument exactly as the caller supplied it, before
-        :func:`resolve_forward_chunk_size`.
+        :func:`resolve_chunk_size`.
 
     Returns
     -------
@@ -193,9 +193,9 @@ def chunking_was_requested(forward_chunk_size) -> bool:
     Notes
     -----
     Pure Python, no JAX. Validation belongs to
-    :func:`resolve_forward_chunk_size`: an unrecognized string returns ``False``
+    :func:`resolve_chunk_size`: an unrecognized string returns ``False``
     here and raises there, with the better message.
     """
-    if forward_chunk_size is None or isinstance(forward_chunk_size, str):
+    if chunk_size is None or isinstance(chunk_size, str):
         return False
-    return int(forward_chunk_size) > 1
+    return int(chunk_size) > 1

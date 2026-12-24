@@ -784,7 +784,15 @@ def nebular_z_request(model) -> tuple[float, float, int] | None:
 
 
 def _nebular_component(model):
-    """The model's (exact-path) nebular component, or ``None`` if it has no chain."""
+    """The model's (exact-path) nebular component, or ``None`` if it has no chain.
+
+    A ``ForwardModel`` holds no chain itself, so a single-population one answers for its inner
+    ``SEDModel`` (#4395). Other topologies have no one nebular component and give ``None``.
+    """
+    if hasattr(model, "_inner_sed_for_delegation"):
+        if not model._supports_jit_threading():
+            return None
+        model = model._inner_sed_for_delegation()
     chain = getattr(model, "_cached_component_chain", None)
     if chain is None and hasattr(model, "_build_component_chain"):
         chain = model._cached_component_chain = model._build_component_chain()
@@ -2142,9 +2150,10 @@ def precompute_nebular_grid(
         convention=convention,
     )
 
-    ref_share = model.predict_state(ref_params, fixed_values={}).derived.get(
-        "cue_clamped_qh_share"
-    )
+    # Traced, like the grid's rows: the build runs no eager forward (#2914).
+    ref_share = jax.jit(
+        lambda p: model.predict_state(p, fixed_values={}).derived.get("cue_clamped_qh_share")
+    )(ref_params)
     return NebularGridTable(
         cue_clamped_qh_share=None if ref_share is None else float(ref_share),
         axis_names=axis_names,

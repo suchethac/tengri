@@ -3,7 +3,7 @@
 
 Reads a catalog of observed fluxes + noise, selects the ``--slice`` of
 ``--n-slices`` slices, builds the shared model from a user-supplied builder, runs
-vectorized per-galaxy MCMC (NUTS by default — ``forward_chunk_size`` galaxies
+vectorized per-galaxy MCMC (NUTS by default — ``chunk_size`` galaxies
 sample in parallel per step), and writes a per-galaxy posterior-summary shard.
 Launched by ``fit_catalog.sbatch`` (one GPU, whole catalog) or
 ``fit_catalog_array.sbatch`` (one slice per GPU, scaled across nodes).
@@ -78,7 +78,7 @@ def main(argv=None) -> int:
         "--chunk",
         type=int,
         default=64,
-        help="forward_chunk_size (galaxies fit in parallel per step)",
+        help="chunk_size (galaxies fit in parallel per step)",
     )
     ap.add_argument("--n-warmup", type=int, default=300)
     ap.add_argument("--n-samples", type=int, default=1000)
@@ -125,7 +125,7 @@ def main(argv=None) -> int:
     cp = cat.run(
         args.method,
         key=key,
-        forward_chunk_size=args.chunk,
+        chunk_size=args.chunk,
         n_warmup=args.n_warmup,
         n_samples=args.n_samples,
         verbose=True,

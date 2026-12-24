@@ -50,12 +50,12 @@ def _two_galaxies(model):
 class TestPureFormula:
     def test_ensemble_width_divides_the_budget(self):
         """With the 2 GB default budget, 8 live chains per galaxy shrink K from 63 to 7."""
-        from tengri.inference._batching import resolve_forward_chunk_size
+        from tengri.inference._batching import resolve_chunk_size
 
-        one_chain = resolve_forward_chunk_size(
+        one_chain = resolve_chunk_size(
             "auto", n_gal=1000, n_data_per_gal=100, n_chains=1, memory_budget_gb=2.0
         )
-        eight_chains = resolve_forward_chunk_size(
+        eight_chains = resolve_chunk_size(
             "auto", n_gal=1000, n_data_per_gal=100, n_chains=8, memory_budget_gb=2.0
         )
         assert one_chain == 63
@@ -81,7 +81,7 @@ class TestCatalogChEESCallSite:
             seen.update(kwargs)
             raise _Reached
 
-        monkeypatch.setattr(catalog_fitter, "resolve_forward_chunk_size", record)
+        monkeypatch.setattr(catalog_fitter, "resolve_chunk_size", record)
         model = _small_model(synthetic_ssp, simple_observation)
         cat = CatalogFitter(model, _two_galaxies(model), data_type="photometry")
         run_kwargs = {} if n_ensemble is None else {"n_ensemble": n_ensemble}
@@ -110,7 +110,7 @@ class TestSpectroscopyBucketBatchSize:
             seen.update(kwargs)
             return 3
 
-        monkeypatch.setattr(batched_spectro, "resolve_forward_chunk_size", record)
+        monkeypatch.setattr(batched_spectro, "resolve_chunk_size", record)
         out = _resolve_bucket_batch_size(
             "auto", n_gal=40, n_data_per_gal=12, sampler="chees", n_chains=1, n_ensemble=8
         )
@@ -124,7 +124,7 @@ class TestSpectroscopyBucketBatchSize:
         def forbid(*args, **kwargs):
             raise AssertionError("an explicit integer must not consult the budget")
 
-        monkeypatch.setattr(batched_spectro, "resolve_forward_chunk_size", forbid)
+        monkeypatch.setattr(batched_spectro, "resolve_chunk_size", forbid)
         out = _resolve_bucket_batch_size(
             5, n_gal=40, n_data_per_gal=12, sampler="nuts", n_chains=1, n_ensemble=8
         )
@@ -137,7 +137,7 @@ class TestSpectroscopyBucketBatchSize:
         def forbid(*args, **kwargs):
             raise AssertionError("None must not consult the budget")
 
-        monkeypatch.setattr(batched_spectro, "resolve_forward_chunk_size", forbid)
+        monkeypatch.setattr(batched_spectro, "resolve_chunk_size", forbid)
         out = _resolve_bucket_batch_size(
             None, n_gal=40, n_data_per_gal=12, sampler="nuts", n_chains=1, n_ensemble=8
         )
