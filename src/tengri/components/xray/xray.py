@@ -2720,6 +2720,16 @@ def xray_total_log_band_luminosities(
             ),
             -jnp.inf,
         ),
+        # Corona band luminosity integrated over 14-150 keV, tied to the AGN corona model.
+        "agn_14_150": jnp.where(
+            has_agn,
+            log_l_2kev
+            + jnp.log10(
+                xray_anisotropy(1.0, cos_inc, a1=a1, a2=a2)
+                * _intrinsic_corona_band_integral(14.0, 150.0, gamma_agn, E_cut)
+            ),
+            -jnp.inf,
+        ),
         # The 30-degree anchor: the intrinsic L_nu(2 keV) that alpha_ox sets, before
         # absorption and before the anisotropy factor (which is 1 at 30 degrees).
         "lnu_2kev_30deg": jnp.where(has_agn, log_l_2kev, -jnp.inf),
@@ -2801,6 +2811,17 @@ def xray_total_lopez24_log_band_luminosities(
             - alpha_irx
             + jnp.log10(
                 _intrinsic_corona_band_integral(*CORONA_TOTAL_BAND_KEV, gamma_agn, E_cut)
+                / _intrinsic_corona_band_integral(2.0, 10.0, gamma_agn, E_cut)
+            ),
+            -jnp.inf,
+        ),
+        # Corona band luminosity integrated over 14-150 keV (lopez24 corona).
+        "agn_14_150": jnp.where(
+            has_agn,
+            safe_log_l_12um
+            - alpha_irx
+            + jnp.log10(
+                _intrinsic_corona_band_integral(14.0, 150.0, gamma_agn, E_cut)
                 / _intrinsic_corona_band_integral(2.0, 10.0, gamma_agn, E_cut)
             ),
             -jnp.inf,

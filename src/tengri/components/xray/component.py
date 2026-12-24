@@ -208,6 +208,13 @@ class XRaySEDComponent(TemplateThreading):
                 "log_l_x_agn_total property",
             ),
             DerivedKey(
+                "log_L_x_agn_14_150",
+                "dex",
+                "log10 of the unabsorbed AGN corona integrated over 14-150 keV [dex re erg/s]; "
+                "-inf without an AGN; read by the log_l_x_agn_14_150 property and by the "
+                "Kawamuro+2022 mm-core anchor",
+            ),
+            DerivedKey(
                 "log_Lnu_2keV_30deg",
                 "dex",
                 "log10 of the intrinsic 2 keV monochromatic L_nu at an inclination of 30 "
@@ -380,6 +387,7 @@ class XRaySEDComponent(TemplateThreading):
             "log_L_x_lmxb_2_10": band_logs["lmxb"],
             "log_L_x_hotgas_0p5_2": band_logs["hotgas"],
             "log_L_x_agn_total": band_logs["agn_total"],
+            "log_L_x_agn_14_150": band_logs["agn_14_150"],
             "log_Lnu_2keV_30deg": band_logs["lnu_2kev_30deg"],
         }
 
@@ -900,6 +908,11 @@ def _log_l_x_agn_total_fn(state, params):
     return jnp.asarray(state.derived["log_L_x_agn_total"])
 
 
+def _log_l_x_agn_14_150_fn(state, params):
+    """log10 luminosity of the unabsorbed AGN corona over 14-150 keV [dex re erg/s]."""
+    return jnp.asarray(state.derived["log_L_x_agn_14_150"])
+
+
 def _log_lnu_2kev_30deg_fn(state, params):
     """log10 intrinsic L_nu(2 keV) at an inclination of 30 deg (cos i = 0.866) [dex re "
     "erg/s/Hz]."""
@@ -992,6 +1005,13 @@ _XRAY_PROPERTIES = {
         doc="log10 luminosity of the unabsorbed AGN corona integrated over 0.25-1240 keV, "
         "the pcigale yang20 grid [dex re erg/s]; -inf without an AGN",
         fn=_log_l_x_agn_total_fn,
+    ),
+    "log_l_x_agn_14_150": Property(
+        units="dex",
+        group="xray",
+        doc="log10 luminosity of the unabsorbed AGN corona integrated over 14-150 keV "
+        "[dex re erg/s]; -inf without an AGN",
+        fn=_log_l_x_agn_14_150_fn,
     ),
     "log_lnu_2kev_30deg": Property(
         units="dex",
