@@ -4779,6 +4779,7 @@ class StellarSEDComponent:
         # Stored native slopes: plain SSP cube only (not AGB-scaled, 4D or scatter).
         _stored_slopes = (
             not self.config.lgmet_scatter_declared
+            and not _csp_cube_is_4d
             and ssp_flux_for_csp is ssp.ssp_flux
             and ssp.ssp_flux_slopes is not None
         )
