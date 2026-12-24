@@ -1,0 +1,2 @@
+Changed
+- **The X-ray component carries the float32 SED unit.** In float32 the X-ray binary, hot-gas and AGN-corona luminosities are formed directly in the unit the rest of the SED uses, L_nu / 2**100. The AGN corona covers the disc-anchored, bolometric and Lopez+24 forms. The physical inputs (the 2500 A anchors, `L_agn_bol`, `log_L_12um`) are read as given, and the published `log_L_x_*` band luminosities stay physical. Float64 results are unchanged to the bit.

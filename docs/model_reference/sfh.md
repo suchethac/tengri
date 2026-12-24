@@ -19,6 +19,7 @@ tengri provides a registry of parametric mean SFH models $\bar{\dot{M}}_{\star}(
 | `dpl` | 4 | Carnall et al. (2018) | $\dot{M}^{\rm pk} / [(t/\tau)^\alpha + (t/\tau)^{-\beta}]$ | Rising/declining slopes |
 | `dexp` | 3 | --- | $\dot{M}^{\rm pk} (\Delta t/\tau)\,e^{-\Delta t/\tau + 1}$, $\Delta t = t_{\rm start} - t$ | Forms in $[0, t_{\rm start}]$; peaks at lookback $t_{\rm start} - \tau$ |
 | `exp` | 3 | --- | $\dot{M}^{\rm pk} \exp[{-(t_{\rm start}{-}t)/\tau}]$ | Declining exponential in $[0, t_{\rm start}]$; $t_{\rm start}$ is the onset lookback |
+| `declining_exp` | 3 | Conroy et al. (2009); Carnall et al. (2018) | $\propto \exp[-(t_{\rm age}-t)/\tau]$ for $t \le t_{\rm age}$, scaled to $10^{\log M_{\rm formed}}$ | Declining-$\tau$ (FSPS `sfh=1`, Bagpipes `exponential`); amplitude is total mass formed, not peak SFR |
 | `const` | 3 | --- | $10^{\log{\rm SFR}}$ for $t_{\rm start} \le t \le t_{\rm end}$ | Top-hat |
 | `table` | 0 | --- | Interpolated from input array | Simulation-derived SFHs |
 |  |  |  |  |  |
@@ -32,6 +33,8 @@ tengri provides a registry of parametric mean SFH models $\bar{\dot{M}}_{\star}(
 | `recent_ssfr` | 2 | Chevallard & Charlot (2016) | As `recent`, with $\psi$ set by $\psi_{\rm S}=10^{\texttt{log\_ssfr}}$ (Eq. {eq}`eq-recent-ssfr`) | Pole at $\psi_{\rm S}\Delta t=1$, refused at build |
 
 : Parametric mean SFH models available in tengri. $N_p$ denotes the number of free parameters per model. All amplitudes are specified as $\log_{10}(\dot{M}_\star^{\rm peak} / M_\odot\,{\rm yr}^{-1})$.
+
+`declining_exp` is the declining-$\tau$ history, maximal at formation ($t=t_{\rm age}$) and declining to the present, rescaled so the mass formed is $10^{x}\,M_\odot$ with $x$ = `sfh_declining_exp_log_total_mass`. Its timescale `sfh_declining_exp_tau_gyr` has a uniform prior on $[0.1, 10]$ Gyr (default 2.0), and its onset `sfh_declining_exp_age_gyr` is fixed at 5.0 Gyr unless freed through the `sfh_declining_exp_age_frac` twin. With both free, the sampler moves in latent coordinates mapped to `(age_frac, tau)` by a Rosenblatt transform of their joint prior (#3871, #4387), and `tau_gyr` and `age_frac` are published as posterior outputs.
 
 **Onset, age and peak-time parameters are fractions of the age of the universe.** Every lookback-time parameter that marks a star-formation onset, an age or a peak time has a `*_frac` twin: `sfh_dpl_age_frac`, `sfh_exp_start_frac`, `sfh_const_start_frac`, `sfh_tsnorm_peak_lbt_frac` and so on, 23 in all. The absolute time is $t = f \, t_{\rm univ}(z)$, with $t_{\rm univ}(z)$ the age of the universe at the galaxy's redshift, so a free fraction cannot place star formation before the Big Bang at any redshift. The default and the free prior are the Gyr values divided by the age of the universe at $z = 0$, with values at or above it mapping to exactly 1.
 

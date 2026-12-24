@@ -144,7 +144,7 @@ def grid_baked_free_params(spec) -> tuple[str, ...]:
     return tuple(
         sorted(
             name
-            for name in spec.free_params
+            for name in spec.untied().free_params
             if (name.startswith(_NEBULAR_PREFIXES + _METALLICITY_PREFIXES) and name not in handled)
             or name.startswith(_LINE_KINEMATIC_STEMS)
         )
@@ -725,7 +725,7 @@ def reference_redshift(model) -> float:
     if catalog is not None:
         return max(float(catalog[0]), _REF_Z_FLOOR)
     if dist.is_fixed:
-        return float(merge_fixed_params(spec, {})["redshift"])
+        return float(merge_fixed_params(spec.untied(), {})["redshift"])
     bounds = _finite_prior_bounds(dist)
     return max(bounds[0], _REF_Z_FLOOR) if bounds is not None else _REF_Z_FLOOR
 
@@ -1094,7 +1094,8 @@ def _tabulated_sfh_twin(model):
     The probe needs to run a quenched history through the same nebular and SSP, which
     a parametric SFH cannot take at runtime. The twin is the exact build with the SFH
     group swapped for ``{'type': 'table'}``; the rest of the grammar is round-tripped
-    through ``to_dict``.
+    through ``to_groups``. A tied parameter becomes one of its own there, because the grid
+    sets every axis value itself and the grammar has no spelling for a tie.
 
     Raises
     ------
@@ -1104,7 +1105,7 @@ def _tabulated_sfh_twin(model):
     """
     from tengri.forward.sed_model import SEDModel, agn_lbol_probe_suspended
 
-    groups = dict(model.to_dict())
+    groups = dict(model.spec.untied().to_groups())
     groups["sfh"] = {"type": "table"}
     with warnings.catch_warnings(), agn_lbol_probe_suspended():
         warnings.simplefilter("ignore")
@@ -1263,6 +1264,7 @@ def _dig_may_be_active(spec) -> bool:
     """
     if "neb_dig_frac" not in spec.all_params:
         return False
+    spec = spec.untied()
     if "neb_dig_frac" in spec.free_params:
         return True
     value = spec.fixed_value("neb_dig_frac")
@@ -1727,7 +1729,7 @@ def precompute_nebular_grid(
     """
     validate_n_grid(n_grid)
 
-    spec = model.spec
+    spec = model.spec.untied()
     free = set(spec.free_params)
     ranges = ranges or {}
     # neb_logU joins the axes whenever DIG mixing could be active (#2222) AND
@@ -2150,9 +2152,10 @@ def precompute_nebular_grid(
         convention=convention,
     )
 
-    ref_share = model.predict_state(ref_params, fixed_values={}).derived.get(
-        "cue_clamped_qh_share"
-    )
+    # Traced, like the grid's rows: the build runs no eager forward (#2914).
+    ref_share = jax.jit(
+        lambda p: model.predict_state(p, fixed_values={}).derived.get("cue_clamped_qh_share")
+    )(ref_params)
     return NebularGridTable(
         cue_clamped_qh_share=None if ref_share is None else float(ref_share),
         axis_names=axis_names,

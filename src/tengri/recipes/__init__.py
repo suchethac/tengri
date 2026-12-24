@@ -56,6 +56,8 @@ def _register(name: str) -> Callable[[Callable[[], dict]], Callable[[], dict]]:
     """Register a recipe builder under ``name``; the function itself is returned unchanged."""
 
     def decorator(func: Callable[[], dict]) -> Callable[[], dict]:
+        if name in RECIPES:
+            raise ValueError(f"recipe {name!r} is already registered")
         RECIPES[name] = func
         return func
 
@@ -747,7 +749,7 @@ def unified_agn() -> dict:
     SKIRTOR simple torus, and narrow + broad line region photoionization grids
     from the Cloudy+AGNfitter framework. The runner applies the Type-1/2
     visibility mask to the anisotropic central engine (disc + BLR), driven by
-    ``agn_cos_inc`` / ``agn_theta_torus``, while the isotropic NLR stays
+    ``agn_inc_deg`` / ``agn_oa_deg``, while the isotropic NLR stays
     unmasked.
 
     **SSP requirement:** bare-stellar (Cue nebular backend; see

@@ -19,7 +19,7 @@ Sub-blocks nest the same structure one level deeper:
 
 ```python
 agn={'type': 'composable', 'torus': {'type': 'skirtor', 'all_params': FREE}}
-igm={'type': 'inoue', 'dla': {'type': 'dla_lookback'}}
+igm={'type': 'inoue', 'dla': {'log_n_hi': Uniform(19, 22)}}
 ```
 
 The six AGN sub-blocks are independent. Omitting `'disc'` turns the disc off, and including it with a `'type'` turns it on.

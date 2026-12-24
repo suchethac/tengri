@@ -691,7 +691,7 @@ def _check_guards(fitter: Fitter, params_override: dict | None) -> tuple[str | N
     if getattr(fitter, "_eline_marginalize", False):
         return (
             "an emission-line channel with marginalized amplitudes is configured "
-            "(eline_marginalize=True): those amplitudes are already analytically "
+            '(LineTreatment(mode="marginalized")): those amplitudes are already analytically '
             "marginalized, and two interacting marginals need their own analysis (#2354)"
         ), {}
     if getattr(fitter, "_eline_fitted", False):
@@ -1873,9 +1873,10 @@ def build_profiled_loglikelihood_fn(fitter: Fitter):
         params = dict(free_params)
         for name, val in fixed_values.items():
             params[name] = val
-        params = spec.resolve_mirrors(params)
         if "redshift" in data_args:
-            params = {**params, "redshift": data_args["redshift"]}
+            params["redshift"] = data_args["redshift"]
+        # after the redshift: a parameter may be tied to it
+        params = spec.resolve_mirrors(params)
         A_ref, a_star, chi2_min, ell_ref = _profile_stats(
             model,
             mass_name,
@@ -2068,7 +2069,7 @@ def _compute_reinsertion_chunk_size(fitter: Fitter) -> int:
             with the same threaded route and ``jit_inputs`` passed as an argument."""
 
             def _stats_one(sample_dict):
-                phys = {**fixed_values, **sample_dict}
+                phys = model.spec.resolve_mirrors({**fixed_values, **sample_dict})
                 return _profile_stats(
                     model,
                     mass_name,
@@ -2199,7 +2200,9 @@ def _reinsert_mass_fn(fitter: Fitter):
 
         def one_draw(draw):
             sample_dict, key = draw
-            phys = assemble_eval_params(model, {**fixed_values, **sample_dict}, runtime_values)
+            phys = model.spec.resolve_mirrors(
+                assemble_eval_params(model, {**fixed_values, **sample_dict}, runtime_values)
+            )
             # same forward route as the training loss (#4226)
             A_ref, a_star, _, ell_ref = _profile_stats(
                 model,
@@ -2370,10 +2373,9 @@ def reinsert_profiled_mass(
         posterior.samples = {**posterior.samples, mass_name: ell_samples}
         posterior.params = {**posterior.params, mass_name: jnp.mean(ell_samples)}
     else:
-        phys = assemble_eval_params(
-            model,
-            {**fixed_values, **{k: v for k, v in posterior.params.items() if k != mass_name}},
-            runtime_values,
+        held = {k: v for k, v in posterior.params.items() if k != mass_name}
+        phys = model.spec.resolve_mirrors(
+            assemble_eval_params(model, {**fixed_values, **held}, runtime_values)
         )
         # Same channel set as the objective and the draw path: a point estimate
         # taken against a different set of channels would disagree with the
