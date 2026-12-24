@@ -4108,14 +4108,10 @@ class SEDModel(_ModelRuntime):
             # quadrature above went missing.
             cz = self._approx_config_wave.catalog_z_range if self._approx_config_wave else None
             if cz is not None:
-                if redshift_dist.is_fixed:
-                    self._approx = self._approx.replace(ztable=True)
-                    self._catalog_z_range = (float(cz[0]), float(cz[1]))
                 # Free-redshift case: catalog_z_range is harmless (ztable already on)
                 # but record it so the compile_signature still distinguishes ranges.
-                else:
-                    self._approx = self._approx.replace(ztable=True)
-                    self._catalog_z_range = (float(cz[0]), float(cz[1]))
+                self._approx = self._approx.replace(ztable=True)
+                self._catalog_z_range = (float(cz[0]), float(cz[1]))
             elif not redshift_dist.is_fixed:
                 self._approx = self._approx.replace(ztable=True)
         if self._catalog_z_range is not None:
@@ -4929,11 +4925,7 @@ class SEDModel(_ModelRuntime):
         _, _, met_param_map, _ = resolve_met(self._met_mode)
         delta = {}
 
-        # If not delta mode, exclude met_logzsol and use met_param_map instead
-        if self._met_mode != "delta":
-            delta.update(met_param_map)
-        else:
-            delta.update(met_param_map)
+        delta.update(met_param_map)
 
         # #1767 / #2250: a per-age [alpha/Fe] ramp is carried by the stellar component
         # (alpha bracket per SSP age, see StellarSEDComponent._alpha_fe_at_ages).
@@ -7478,7 +7470,38 @@ class SEDModel(_ModelRuntime):
                 "with_fixed_redshift is for fixed-z models; a catalog_z_range model "
                 "takes the redshift as a runtime input."
             )
-        new_spec = self.spec.with_fixed_value("redshift", float(redshift))
+        return self.with_fixed_values({"redshift": redshift})
+
+    def with_fixed_values(self, values):
+        """Return a copy of this model built with Fixed parameters at other values.
+
+        Every table the model precomputes is rebuilt at the new values.
+
+        Parameters
+        ----------
+        values : dict of str to float
+            New constants, keyed by the name of a parameter that is Fixed in this
+            model's spec, each in that parameter's own units.
+
+        Returns
+        -------
+        SEDModel
+            A new model sharing ``ssp_data``, ``observation`` and build
+            settings, on the same ``approx`` policy. ``self`` when every value
+            already equals this model's.
+
+        Raises
+        ------
+        tengri.config.exceptions.ParameterError
+            If a name is unknown, tied to another parameter, or free.
+
+        Notes
+        -----
+        **JIT-compatible**: build-time only.
+        """
+        new_spec = self.spec
+        for name, value in values.items():
+            new_spec = new_spec.with_fixed_value(name, float(value))
         if new_spec is self.spec:
             return self
         return SEDModel(
@@ -7491,6 +7514,7 @@ class SEDModel(_ModelRuntime):
             agn_config=self._agn_config,
             compile=str(self._compile_mode),
             approx=self.approx_configs or None,
+            z_runtime=self._z_runtime,
         )
 
     # ── Predictions (public API) ──────────────────────────────────────
@@ -13154,12 +13178,33 @@ class SEDModel(_ModelRuntime):
             and p not in self._EB_EMISSION_PARAMS
         )
 
+    def _unbounded_free_dust_depths(self) -> frozenset:
+        """Free depth parameters whose prior has no finite bounds.
+
+        The energy-balance LUT spans the prior's bounds, so it cannot be laid out for
+        these (a ``Gaussian`` or ``LogNormal`` without ``lo`` / ``hi``), and the model
+        keeps the exact absorbed-luminosity integral.
+
+        Returns
+        -------
+        frozenset of str
+            The offending parameter names; empty when every free depth is bounded.
+        """
+        spec = self.spec.untied()
+        return frozenset(
+            name
+            for name in ("dust_tau_v", "dust_tau_bc", "dust_tau_diff")
+            if name in spec.free_params
+            and not np.all(np.isfinite(spec.get_distribution(name).bounds))
+        )
+
     def _spec_rules_out_energy_balance_lut(self) -> bool:
         """Whether the spec alone rules out the stellar energy-balance LUT.
 
         A pure read of the spec, so it costs no clone and no table build. True for
-        WG00 dust (no two-component energy balance) and for a free attenuation-curve
-        shape (:meth:`_unsafe_free_dust_params`). Either one makes
+        WG00 dust (no two-component energy balance), for a free attenuation-curve
+        shape (:meth:`_unsafe_free_dust_params`) and for a free optical depth without
+        finite bounds (:meth:`_unbounded_free_dust_depths`). Any of them makes
         :meth:`_energy_balance_lut` return ``None``, so the nebular grid cannot serve
         the dust's photometry; the converse does not hold, so False means "not ruled
         out", not "served".
@@ -13172,7 +13217,7 @@ class SEDModel(_ModelRuntime):
         """
         if getattr(self.spec, "dust_model", None) == "wg00":
             return True
-        return bool(self._unsafe_free_dust_params())
+        return bool(self._unsafe_free_dust_params() or self._unbounded_free_dust_depths())
 
     def _energy_balance_lut(self, chain):
         """Build (and memoize) the two-component energy-balance LUT, or ``None``.
@@ -13181,7 +13226,8 @@ class SEDModel(_ModelRuntime):
         two-component :class:`DustSEDComponent` that re-emits IR, the SSP needs
         no per-call alpha interpolation, and nothing the attenuation *curve*
         depends on is free among the ``dust_*`` parameters: every free ``dust_*``
-        parameter is an optical depth / eta scaling or an emission-shape knob.
+        parameter is an optical depth / eta scaling or an emission-shape knob, and
+        every free depth has finite prior bounds, which the table spans (#4523).
         Only then is the absorbed luminosity a smooth function of
         ``(tau_bc, tau_diff)`` at a given redshift.
 
@@ -13220,6 +13266,7 @@ class SEDModel(_ModelRuntime):
 
         free = set(self.spec.untied().free_params)
         unsafe_free = self._unsafe_free_dust_params()
+        unbounded = self._unbounded_free_dust_depths()
         # Detect dust emission: check if dust emission is configured.
         # After the component migration, dust_emission_model is set from the spec
         # and is the source of truth for whether dust emission is active.
@@ -13243,6 +13290,8 @@ class SEDModel(_ModelRuntime):
             decline = "approx=WavePrecomp() not enabled"
         elif unsafe_free:
             decline = f"free dust parameters outside allowlist: {sorted(unsafe_free)}"
+        elif unbounded:
+            decline = f"free optical depths without finite prior bounds: {sorted(unbounded)}"
         elif self.ssp_data is None:
             decline = "ssp_data is None"
         else:
@@ -13252,6 +13301,7 @@ class SEDModel(_ModelRuntime):
             and dust is not None
             and self._approx.get("wave_precomp")
             and not unsafe_free
+            and not unbounded
             and self.ssp_data is not None
         ):
             fixed = self.spec.get_fixed_values()
