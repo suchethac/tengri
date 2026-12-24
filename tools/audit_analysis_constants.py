@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Audit analysis paths for closure-captured large constants in XLA HLO.
 
-Probes predict_sfh_quantities, predict_sed_quantities, Posterior.derived,
+Probe predict_properties (SFH and SED), Posterior.derived,
 and other analysis paths to find closure-captured arrays > 1 MB that might
 bloat the XLA intermediate representation.
 
@@ -133,8 +133,12 @@ def _build_model(dust_emission: str | None) -> tuple[SEDModel, dict]:
 def probe_predict_sfh_quantities(
     model: SEDModel, sample_params: dict, batch_size: int = 10
 ) -> dict[str, Any]:
-    """Probe predict_sfh_quantities for closure-captured constants."""
-    print(f"\n  Testing predict_sfh_quantities (batch_size={batch_size})...", flush=True)
+    """Probe predict_properties (SFH) for closure-captured constants.
+
+    Replacement for the removed ``predict_sfh_quantities`` — uses
+    ``model.predict_properties(p, names=("stellar_mass",))``.
+    """
+    print(f"\n  Testing predict_properties (SFH) (batch_size={batch_size})...", flush=True)
 
     # Create batch
     batch_params = {
@@ -145,14 +149,14 @@ def probe_predict_sfh_quantities(
     }
 
     t0 = time.perf_counter()
-    sfh_fn = jax.vmap(model.predict_sfh_quantities)
+    sfh_fn = jax.vmap(lambda p: model.predict_properties(p, names=("stellar_mass",)))
     lowered = jax.jit(sfh_fn).lower(batch_params)
     hlo = lowered.as_text()
     elapsed = time.perf_counter() - t0
 
     constants = _scan_large_constants(hlo)
     return {
-        "function": "predict_sfh_quantities",
+        "function": "predict_properties (SFH)",
         "batch_size": batch_size,
         "hlo_bytes": len(hlo),
         "lower_time_ms": elapsed * 1000,
@@ -167,8 +171,12 @@ def probe_predict_sfh_quantities(
 def probe_predict_sed_quantities(
     model: SEDModel, sample_params: dict, batch_size: int = 10
 ) -> dict[str, Any]:
-    """Probe predict_sed_quantities for closure-captured constants."""
-    print(f"  Testing predict_sed_quantities (batch_size={batch_size})...", flush=True)
+    """Probe predict_properties (SED) for closure-captured constants.
+
+    Replacement for the removed ``predict_sed_quantities`` — uses
+    ``model.predict_properties(p, names=("l_bol",))``.
+    """
+    print(f"  Testing predict_properties (SED) (batch_size={batch_size})...", flush=True)
 
     # Create batch
     batch_params = {
@@ -179,14 +187,14 @@ def probe_predict_sed_quantities(
     }
 
     t0 = time.perf_counter()
-    sed_fn = jax.vmap(model.predict_sed_quantities)
+    sed_fn = jax.vmap(lambda p: model.predict_properties(p, names=("l_bol",)))
     lowered = jax.jit(sed_fn).lower(batch_params)
     hlo = lowered.as_text()
     elapsed = time.perf_counter() - t0
 
     constants = _scan_large_constants(hlo)
     return {
-        "function": "predict_sed_quantities",
+        "function": "predict_properties (SED)",
         "batch_size": batch_size,
         "hlo_bytes": len(hlo),
         "lower_time_ms": elapsed * 1000,
@@ -216,9 +224,9 @@ def probe_posterior_derived(
         for k, v in sample_params.items()
     }
 
-    # Wrap predict_sfh_quantities in a vmap (the optimized path)
+    # Wrap predict_properties (SFH) in a vmap (the optimized path)
     t0 = time.perf_counter()
-    sfh_fn = jax.vmap(model.predict_sfh_quantities)
+    sfh_fn = jax.vmap(lambda p: model.predict_properties(p, names=("stellar_mass",)))
     lowered = jax.jit(sfh_fn).lower(batch_params)
     hlo = lowered.as_text()
     elapsed = time.perf_counter() - t0

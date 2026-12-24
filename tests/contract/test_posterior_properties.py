@@ -385,7 +385,7 @@ def test_derived_is_a_bit_exact_shim(model, posterior, samples):
         "ssfr",
     }
 
-    ref = jax.vmap(model.predict_sfh_quantities)(samples)
+    ref = jax.vmap(model._predict_sfh_quantities)(samples)
     np.testing.assert_array_equal(np.asarray(got["stellar_mass"]), np.asarray(ref.stellar_mass))
     np.testing.assert_array_equal(np.asarray(got["sfr_100myr"]), np.asarray(ref.sfr_100myr))
 

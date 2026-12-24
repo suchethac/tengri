@@ -242,3 +242,37 @@ def test_main_exit_code_follows_hits(tmp_path, monkeypatch, capsys):
     assert "bad.py" in capsys.readouterr().out
     (tmp_path / "scripts" / "bad.py").write_text("from tengri import SEDModel\n")
     assert guard.main(["--root", "scripts"]) == 0
+
+
+@pytest.mark.parametrize(
+    "method, replacement",
+    [
+        (
+            "predict_sfh_quantities",
+            'predict_properties(params, names=("stellar_mass", "sfr_100myr"))',
+        ),
+        (
+            "predict_sed_quantities",
+            'predict_properties(params, names=("l_bol", "m_uv"))',
+        ),
+        (
+            "predict_sfh_quantities_components",
+            'predict_properties(params, names=("stellar_mass", "sfr_100myr"))',
+        ),
+        (
+            "predict_sed_quantities_components",
+            'predict_properties(params, names=("l_bol", "m_uv"))',
+        ),
+        ("predict_radio_quantities", "model.predict(params).radio"),
+        ("predict_xray_quantities", "model.predict(params).xray"),
+        ("predict_ionizing_quantities", "model.predict(params).ionizing"),
+    ],
+)
+def test_removed_predict_methods_are_flagged(tmp_path, method, replacement):
+    """Each of the seven predict_* methods removed in #3547 is flagged with its replacement."""
+    src = f"model = SEDModel.build()\nmodel.{method}({{}})\n"
+    path = tmp_path / "test.py"
+    path.write_text(src)
+    reasons = [reason for _where, reason in guard.scan_file(path)]
+    assert len(reasons) == 1, f"expected 1 reason, got {reasons}"
+    assert replacement in reasons[0], f"unexpected reason: {reasons[0]}"

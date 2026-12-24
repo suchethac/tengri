@@ -193,6 +193,13 @@ def scan_tree(tree: ast.AST):
             if called == "precompute_for_model":
                 yield node.lineno, _PRECOMPUTE_FOR_MODEL_REASON
 
+        # Check for calls to the seven SEDModel predict_* methods removed in #3547
+        if isinstance(node, ast.Call):
+            fn = node.func
+            called = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", None)
+            if called in _REMOVED_PREDICT_METHODS:
+                yield node.lineno, _REMOVED_PREDICT_METHODS[called]
+
         # #3364 -- the nebular shock backend route is gone; the shock group is `shock={...}`.
         if isinstance(node, ast.ImportFrom) and any(
             alias.name in _REMOVED_SHOCK_NAMES for alias in node.names
@@ -299,6 +306,28 @@ def _is_sed_ctor(node: ast.AST) -> bool:
     return (isinstance(fn, ast.Name) and fn.id == "SEDModel") or (
         isinstance(fn, ast.Attribute) and fn.attr == "SEDModel"
     )
+
+
+#: The seven SEDModel predict_* methods removed in #3547, each with its one replacement.
+_REMOVED_PREDICT_METHODS = {
+    "predict_sfh_quantities": (
+        "removed (#3547): use model.predict_properties(params, "
+        'names=("stellar_mass", "sfr_100myr"))'
+    ),
+    "predict_sed_quantities": (
+        'removed (#3547): use model.predict_properties(params, names=("l_bol", "m_uv"))'
+    ),
+    "predict_sfh_quantities_components": (
+        "removed (#3547): use model.predict_properties(params, "
+        'names=("stellar_mass", "sfr_100myr"))'
+    ),
+    "predict_sed_quantities_components": (
+        'removed (#3547): use model.predict_properties(params, names=("l_bol", "m_uv"))'
+    ),
+    "predict_radio_quantities": "removed (#3547): use model.predict(params).radio",
+    "predict_xray_quantities": "removed (#3547): use model.predict(params).xray",
+    "predict_ionizing_quantities": "removed (#3547): use model.predict(params).ionizing",
+}
 
 
 def _is_galaxy_ref(node: ast.AST) -> bool:

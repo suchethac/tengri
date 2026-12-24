@@ -44,19 +44,21 @@ chains, mock catalogs), use the JIT-compatible group methods instead:
     # Batch of 10,000 parameter sets
     params_batch = spec.sample_batch(jax.random.PRNGKey(0), n=10_000)
 
-    # vmap over SFH quantities, returns SFHQuantities with shape (10000,)
-    sfh_fn = jax.vmap(model.predict_sfh_quantities)
+    # vmap over a derived property, returns JAX scalars of shape (10000,)
+    sfh_fn = jax.vmap(lambda p: model.predict_properties(p, names=("stellar_mass",)))
     sfh_batch = sfh_fn(params_batch)
-    sfh_batch.stellar_mass  # shape (10000,)
+    sfh_batch["stellar_mass"]  # shape (10000,)
 
-    # vmap over SED quantities, returns SEDQuantities
-    sed_fn = jax.vmap(model.predict_sed_quantities)
+    # vmap over several SED quantities at once
+    sed_fn = jax.vmap(
+        lambda p: model.predict_properties(p, names=("m_uv", "dn4000", "uv_slope_beta"))
+    )
     sed_batch = sed_fn(params_batch)
-    sed_batch.m_uv  # shape (10000,)
+    sed_batch["m_uv"]  # shape (10000,)
 
 The lazy :class:`Prediction` object is NOT JIT-compatible (it uses
 Python-level caching). For inference loops and batches, always use
-the JIT-compatible methods (``predict_sfh_quantities``, etc.).
+the JIT-compatible :meth:`SEDModel.predict_properties` (``names=``).
 
 Caching hierarchy
 -----------------
@@ -203,14 +205,15 @@ class SFHQuantities(NamedTuple):
 
     Returns
     -------
-    This is a NamedTuple (JAX pytree) returned by
-    :meth:`SEDModel.predict_sfh_quantities`.
+    This is a NamedTuple (JAX pytree) built by
+    :func:`tengri.forward.state_to_sfh_quantities`.
 
     Notes
     -----
     JAX-compatible array container. All fields are JAX arrays compatible with
-    ``jax.jit`` and ``jax.vmap``. Returned by :meth:`SEDModel.predict_sfh_quantities`
-    and :attr:`Prediction.sfh` when accessed.
+    ``jax.jit`` and ``jax.vmap``. The lazy user-facing equivalent is
+    :attr:`Prediction.sfh`; the JIT/batch surface is
+    :meth:`SEDModel.predict_properties`.
 
     Examples
     --------
@@ -280,14 +283,15 @@ class SEDQuantities(NamedTuple):
 
     Returns
     -------
-    This is a NamedTuple (JAX pytree) returned by
-    :meth:`SEDModel.predict_sed_quantities`.
+    This is a NamedTuple (JAX pytree) built by
+    :func:`tengri.forward.state_to_sed_quantities`.
 
     Notes
     -----
     JAX-compatible array container. All fields are JAX arrays compatible with
-    ``jax.jit`` and ``jax.vmap``. Returned by :meth:`SEDModel.predict_sed_quantities`
-    and :attr:`Prediction.sed` when accessed.
+    ``jax.jit`` and ``jax.vmap``. The lazy user-facing equivalent is
+    :attr:`Prediction.sed`; the JIT/batch surface is
+    :meth:`SEDModel.predict_properties`.
 
     Examples
     --------
@@ -606,7 +610,7 @@ class SFHProperties(_CachedBase):
     JAX-compatible array container. Properties are lazy-cached within a
     :class:`Prediction` object. Returned by :attr:`Prediction.sfh`.
     Not JIT-compatible (uses Python caching). For batch computation, use
-    JIT-compatible methods :meth:`SEDModel.predict_sfh_quantities` instead.
+    :meth:`SEDModel.predict_properties` with ``names=`` instead.
 
     Examples
     --------
@@ -821,7 +825,7 @@ class SEDProperties(_CachedBase):
     JAX-compatible array container. Properties are lazy-cached within a
     :class:`Prediction` object. Returned by :attr:`Prediction.sed`.
     Not JIT-compatible (uses Python caching). For batch computation,
-    use JIT-compatible methods :meth:`SEDModel.predict_sed_quantities`.
+    use :meth:`SEDModel.predict_properties` with ``names=``.
 
     Examples
     --------

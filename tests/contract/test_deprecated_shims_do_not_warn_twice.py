@@ -5,14 +5,10 @@ r"""Contract: a deprecated shim warns about **itself**, and nothing else.
 any deprecated name."* That check has a hole, and this test exists because the
 hole was live on main.
 
-``Posterior.derived`` (deprecated) drove its batch with::
-
-    jax.vmap(self._model.predict_sfh_quantities)(self.samples)
-
-``predict_sfh_quantities`` is itself deprecated — but the method is passed as a
-**reference**, not called, so ``grep 'predict_sfh_quantities('`` never sees it.
-The user then got two warnings: the one they earned, and one naming a method
-they never touched.
+``Posterior.derived`` (deprecated) drove its batch with a ``jax.vmap`` over a
+then-public deprecated quantities method, passed as a **reference**, not called,
+so a grep for the call syntax never saw it. The user then got two warnings: the
+one they earned, and one naming a method they never touched.
 
 A syntactic check cannot see a semantic property. So this test does not grep —
 it **runs** the surfaces with ``DeprecationWarning`` recorded, and asserts:
@@ -103,9 +99,9 @@ def test_the_recommended_surfaces_never_warn(model, posterior):
 def test_posterior_derived_warns_about_itself_and_nothing_else(posterior):
     """The regression: ``derived`` leaked a SECOND warning naming an internal method.
 
-    A shim must warn about the thing the user called. Naming
-    ``predict_sfh_quantities`` — which they never touched — sends them chasing a
-    method that is not in their code.
+    A shim must warn about the thing the user called. Naming the private twin
+    ``_predict_sfh_quantities`` — which they never touched — sends them chasing
+    a method that is not in their code.
     """
     got = _deprecations(lambda: posterior.derived)
 
@@ -114,7 +110,7 @@ def test_posterior_derived_warns_about_itself_and_nothing_else(posterior):
         f"(its own). It is driving its batch with a deprecated method: {got}"
     )
     assert "Posterior.derived" in got[0]
-    assert "predict_sfh_quantities" not in got[0], (
+    assert "_predict_sfh_quantities" not in got[0], (
         "the warning names an internal method the user never called"
     )
 

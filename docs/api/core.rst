@@ -14,7 +14,6 @@ Forward model
 .. autoclass:: tengri.ForwardModel
    :members:
    :show-inheritance:
-   :exclude-members: predict_sfh_quantities
 
 Population
 ----------
@@ -32,10 +31,7 @@ Individual observables are read from the single cached
 .. autoclass:: tengri.SEDModel
    :members:
    :show-inheritance:
-   :exclude-members: predict_sfh_quantities, predict_sed_quantities,
-      predict_sfh_quantities_components, predict_sed_quantities_components,
-      predict_radio_quantities, predict_xray_quantities,
-      predict_ionizing_quantities, fit
+   :exclude-members: fit
 
 Approximation policies
 ----------------------

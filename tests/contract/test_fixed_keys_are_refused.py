@@ -144,8 +144,7 @@ def test_fixed_key_refused_by_entry_points(
 
 # ── Deprecated aliases: same refusal, plus their own DeprecationWarning ──
 
-DEPRECATED_ALIASES = [
-]
+DEPRECATED_ALIASES = []
 
 
 @pytest.mark.parametrize("method_name", DEPRECATED_ALIASES)

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Integration tests for stellar mass and derived quantities.
 
-Verifies that SEDModel.predict_sfh_quantities() and SEDModel._predict_derived()
+Verifies that SEDModel._predict_sfh_quantities() and SEDModel._predict_derived()
 return physically reasonable values using real SSP data.
 """
 
@@ -104,37 +104,37 @@ def smooth_params(spec):
     }
 
 
-# ── 1. Stellar Mass (via predict_sfh_quantities) ──────────────────
+# ── 1. Stellar Mass (via _predict_sfh_quantities) ──────────────────
 
 
 class TestStellarMass:
-    """Verify predict_sfh_quantities returns physical mass values."""
+    """Verify _predict_sfh_quantities returns physical mass values."""
 
     def test_mass_positive_and_finite(self, model, fiducial_params):
-        sfh = model.predict_sfh_quantities(fiducial_params)
+        sfh = model._predict_sfh_quantities(fiducial_params)
         assert jnp.isfinite(sfh.stellar_mass), "stellar_mass must be finite"
         assert float(sfh.stellar_mass) > 0.0, "stellar_mass must be positive"
 
     def test_mass_in_reasonable_range(self, model, fiducial_params):
-        sfh = model.predict_sfh_quantities(fiducial_params)
+        sfh = model._predict_sfh_quantities(fiducial_params)
         mstar = float(sfh.stellar_mass)
         assert 1e6 < mstar < 1e14, f"M* = {mstar:.2e} Msun outside plausible range [1e6, 1e14]"
 
     def test_smooth_gp_mass_consistent(self, model, smooth_params):
         """With psd_sigma ~ 0, GP is negligible so mass should be stable."""
-        sfh = model.predict_sfh_quantities(smooth_params)
+        sfh = model._predict_sfh_quantities(smooth_params)
         assert jnp.isfinite(sfh.stellar_mass)
         assert float(sfh.stellar_mass) > 0.0
 
     def test_mass_scales_with_peak_sfr(self, model, fiducial_params):
         """Doubling peak SFR should roughly double M*."""
-        sfh_1x = model.predict_sfh_quantities(fiducial_params)
+        sfh_1x = model._predict_sfh_quantities(fiducial_params)
 
         params_2x = {
             **fiducial_params,
             "sfh_dpl_log_total_mass": (fiducial_params["sfh_dpl_log_total_mass"] + np.log10(2.0)),
         }
-        sfh_2x = model.predict_sfh_quantities(params_2x)
+        sfh_2x = model._predict_sfh_quantities(params_2x)
 
         ratio = float(sfh_2x.stellar_mass) / float(sfh_1x.stellar_mass)
         np.testing.assert_allclose(
@@ -198,9 +198,9 @@ class TestDerivedQuantities:
         assert 1e-16 < ssfr < 1e-6, f"sSFR = {ssfr:.2e} yr^-1 outside plausible range"
 
     def test_mstar_consistent_between_methods(self, model, fiducial_params):
-        """_predict_derived and predict_sfh_quantities should agree on mass."""
+        """_predict_derived and _predict_sfh_quantities should agree on mass."""
         derived = model._predict_derived(fiducial_params)
-        sfh = model.predict_sfh_quantities(fiducial_params)
+        sfh = model._predict_sfh_quantities(fiducial_params)
 
         np.testing.assert_allclose(
             float(derived["stellar_mass"]),
@@ -214,7 +214,7 @@ class TestDerivedQuantities:
 
         dust_slope=-0.7 and redshift=0.1 are Fixed on ``spec`` (#2296: the
         free-only params dict below legitimately omits them), so both
-        _predict_derived and predict_sfh_quantities must resolve them from the
+        _predict_derived and _predict_sfh_quantities must resolve them from the
         spec identically and return the same stellar_mass to within 1e-6
         relative tolerance. Regression test for the refactor from
         parameters.is_fixed(name) → parameters.get_fixed_values().
@@ -234,7 +234,7 @@ class TestDerivedQuantities:
         }
 
         derived = model._predict_derived(params_with_fixed)
-        sfh = model.predict_sfh_quantities(params_with_fixed)
+        sfh = model._predict_sfh_quantities(params_with_fixed)
 
         m_derived = float(derived["stellar_mass"])
         m_sfh = float(sfh.stellar_mass)
@@ -247,7 +247,7 @@ class TestDerivedQuantities:
             err_msg=(
                 f"Fixed params handled inconsistently: "
                 f"_predict_derived={m_derived:.4e}, "
-                f"predict_sfh_quantities={m_sfh:.4e}"
+                f"_predict_sfh_quantities={m_sfh:.4e}"
             ),
         )
         # Also assert the per-value difference
@@ -318,8 +318,8 @@ class TestDerivedQuantities:
         }
 
         params_zero = {**params, "sfh_field_xi": jnp.zeros(n_grid)}
-        sfh_xi = model.predict_sfh_quantities(params)
-        sfh_zero = model.predict_sfh_quantities(params_zero)
+        sfh_xi = model._predict_sfh_quantities(params)
+        sfh_zero = model._predict_sfh_quantities(params_zero)
 
         ratio = float(sfh_xi.stellar_mass) / float(sfh_zero.stellar_mass)
         assert 0.5 < ratio < 2.0, f"Smooth GP: mass ratio = {ratio:.2f}, expected close to 1"
@@ -371,7 +371,7 @@ class TestDerivedQuantities:
             "sfh_field_psd_sigma": 1e-3,
             "sfh_field_xi": jnp.zeros(n_grid),
         }
-        mstar_base = float(model.predict_sfh_quantities(params_mean_sfh).stellar_mass)
+        mstar_base = float(model._predict_sfh_quantities(params_mean_sfh).stellar_mass)
 
         # Compute mass for many GP realizations
         n_draws = 200
@@ -379,7 +379,7 @@ class TestDerivedQuantities:
         for i in range(n_draws):
             xi = jax.random.normal(jax.random.PRNGKey(i), shape=(n_grid,))
             p = {**base, "sfh_field_xi": xi}
-            m = float(model.predict_sfh_quantities(p).stellar_mass)
+            m = float(model._predict_sfh_quantities(p).stellar_mass)
             masses.append(m)
 
         ensemble_mean = sum(masses) / len(masses)
@@ -399,7 +399,7 @@ class TestDerivedGradients:
 
     def test_mstar_gradient_wrt_log_total_mass(self, model, fiducial_params):
         def loss(p):
-            return model.predict_sfh_quantities(p).stellar_mass
+            return model._predict_sfh_quantities(p).stellar_mass
 
         grad = jax.grad(loss)(fiducial_params)
         g = grad["sfh_dpl_log_total_mass"]
@@ -408,7 +408,7 @@ class TestDerivedGradients:
         def loss_scalar(log_total_mass):
             params = dict(fiducial_params)
             params["sfh_dpl_log_total_mass"] = log_total_mass
-            return float(model.predict_sfh_quantities(params).stellar_mass)
+            return float(model._predict_sfh_quantities(params).stellar_mass)
 
         grad_jax = float(g)
         x0 = float(fiducial_params["sfh_dpl_log_total_mass"])
@@ -424,7 +424,7 @@ class TestDerivedGradients:
 
     def test_sfr_gradient_wrt_log_total_mass(self, model, fiducial_params):
         def loss(p):
-            sfh = model.predict_sfh_quantities(p)
+            sfh = model._predict_sfh_quantities(p)
             return sfh.stellar_mass + sfh.sfr_100myr
 
         grad = jax.grad(loss)(fiducial_params)
@@ -434,7 +434,7 @@ class TestDerivedGradients:
         def loss_scalar(log_total_mass):
             params = dict(fiducial_params)
             params["sfh_dpl_log_total_mass"] = log_total_mass
-            sfh = model.predict_sfh_quantities(params)
+            sfh = model._predict_sfh_quantities(params)
             return float(sfh.stellar_mass + sfh.sfr_100myr)
 
         grad_jax = float(g)

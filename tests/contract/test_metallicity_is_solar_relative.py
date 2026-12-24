@@ -98,7 +98,7 @@ _SURFACES = {
         m.predict(p).sfh.luminosity_weighted_metallicity
     ),
     "predict_sfh_quantities().mass_weighted_metallicity": lambda m, p: (
-        m.predict_sfh_quantities(p).mass_weighted_metallicity
+        m._predict_sfh_quantities(p).mass_weighted_metallicity
     ),
 }
 
