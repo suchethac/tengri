@@ -7,8 +7,9 @@ empirical median SEDs of 100 Swift-BAT X-ray-selected local AGN at z < 0.3.
 
 References
 ----------
-.. [1] Bernhard, E. et al. 2021, MNRAS, 503, 2598, "X-ray-selected intrinsic
-   AGN IR templates and their FIR deficit with Herschel constraints",
+.. [1] Bernhard, E. et al. 2021, MNRAS, 503, 2598, "The post-Herschel view of
+   intrinsic AGN emission: constructing templates for galaxy and AGN emission
+   at IR wavelengths",
    DOI: 10.1093/mnras/stab419, arXiv: 2102.05663.
 """
 
@@ -165,8 +166,8 @@ def bernhard21_agn_lnu(wave_aa, log_l_ir, log_si_ratio, *, template):
     References
     ----------
     .. [1] Bernhard, E. et al. 2021, MNRAS, 503, 2598,
-       "X-ray-selected intrinsic AGN IR templates and their FIR deficit with
-       Herschel constraints", DOI: 10.1093/mnras/stab419,
+       "The post-Herschel view of intrinsic AGN emission: constructing
+       templates for galaxy and AGN emission at IR wavelengths", DOI: 10.1093/mnras/stab419,
        arXiv: 2102.05663.
     """
     # ── validate template name ──────────────────────────────────────
