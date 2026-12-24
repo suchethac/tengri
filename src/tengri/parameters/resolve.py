@@ -188,9 +188,8 @@ def merge_fixed_params(spec, params, runtime_keys=()):
     -----
     A mirror target (``neb_logZ_gas="met_logzsol"``) is internally stored
     ``Fixed(0.0)`` -- a placeholder never meant to be read on its own -- so
-    the fixed-value fill loop below fills it in at that placeholder like any
-    other omitted Fixed name. :meth:`Parameters.resolve_mirrors` runs last,
-    overwriting every mirror target with its tied source's actual value
+    the fixed-value fill loop below skips it. :meth:`Parameters.resolve_mirrors`
+    runs last, setting every mirror target to its tied source's actual value
     (already present in ``merged``, either from ``params`` if the source is
     free or from the fill loop above if the source is itself Fixed), so a
     caller of this function never sees the placeholder -- the same guarantee
@@ -200,7 +199,7 @@ def merge_fixed_params(spec, params, runtime_keys=()):
 
     merged = dict(params)
     for name in spec.fixed_params:
-        if name in merged:
+        if name in merged or name in spec.mirrors:  # resolve_mirrors fills a tie below
             continue
         value = spec.fixed_value(name)
         if value is None or isinstance(value, (str, bool)):
@@ -236,11 +235,12 @@ def merge_fixed_internal(spec, params):
     Returns
     -------
     dict
-        The merged parameters.
+        The merged parameters, each tied parameter at its source's value.
     """
     from tengri.parameters.translate import add_internal_fn_params
 
-    return add_internal_fn_params({**dict(spec.get_fixed_values()), **dict(params)})
+    merged = {**dict(spec.get_fixed_values()), **dict(params)}
+    return add_internal_fn_params(spec.resolve_mirrors(merged))
 
 
 def resolve_fixed_params(model, params):

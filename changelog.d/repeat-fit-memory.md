@@ -1,0 +1,2 @@
+Performance
+- Fitting one model to many galaxies in turn with NUTS or HMC no longer recompiles the start of the chains or the MAP loss history on every fit, so memory no longer grows with each one. Draws from the one-chain-per-device layout (`chain_parallel="pmap"` for NUTS, `chain_method="parallel"` for HMC) differ from earlier versions for the same seed, by rounding only; the posterior is the same within sampling error.
