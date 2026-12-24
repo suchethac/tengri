@@ -73,7 +73,7 @@ from tengri.components.agn._params import (
 )
 from tengri.components.agn._phys import COS_INC_ISOTROPIC_REFERENCE
 from tengri.components.agn._publication import log10_emitted_bolometric
-from tengri.components.agn._skirtor_agnfitter_sightline import resolve_retired_incl_skirtor
+from tengri.components.agn._skirtor_agnfitter_sightline import refuse_retired_incl_skirtor
 from tengri.components.agn.blocks._consumes import EDDINGTON_DERIVING_DISCS
 from tengri.components.agn.blocks._grahsp_recipe import (
     GRAHSP_DISC_BLOCKS,
@@ -862,9 +862,8 @@ agn_torus_block, agn_attenuation_block : str
         "agn_torus_block": agn_torus_block,
         "agn_attenuation_block": agn_attenuation_block,
     }
-    # One inclination for every block (#2605): a retired SKIRTOR-AGNfitter angle becomes
-    # agn_cos_inc here, before the disc mask and the torus read it (#3085).
-    params = resolve_retired_incl_skirtor(params, caller="compose_l_nu()")
+    # One inclination for every block (#2605): refuse the removed torus-only angle.
+    refuse_retired_incl_skirtor(params, caller="compose_l_nu()")
     if strict_keys:
         refuse_unread_keys(_selectors, params)
     # The model's own parameters, before the runner adds its internal hand-offs; the ledger

@@ -62,7 +62,7 @@ from tengri.components.agn._params import (
     DEFAULT_AGN_TORUS_FRAC,
 )
 from tengri.components.agn._skirtor_agnfitter_sightline import (
-    accepts_retired_incl_skirtor,
+    refuses_retired_incl_skirtor,
     skirtor_incl_from_cos_inc,
 )
 from tengri.components.agn._template_grid import (
@@ -154,7 +154,7 @@ def load_skirtor_agnfitter_1p_grid(grid_path: str) -> TorusTemplateGrid:
     )
 
 
-@accepts_retired_incl_skirtor
+@refuses_retired_incl_skirtor
 def skirtor_agnfitter_1p_sed_from_grid(
     grid: TorusTemplateGrid,
     wavelength: jnp.ndarray,
@@ -175,8 +175,6 @@ def skirtor_agnfitter_1p_sed_from_grid(
         :math:`\cos i`, the model's one inclination, :math:`i` from the polar axis
         (1 = face-on) [dimensionless]. Defaults to the declared ``agn_cos_inc`` default,
         ``cos(30 deg)``. The library is keyed at :math:`i = \arccos(\cos i)` [deg].
-        The retired ``agn_incl_skirtor`` [deg] is translated with a
-        ``DeprecationWarning``.
     agn_torus_frac : float, optional
         Fraction of L_bol reprocessed by the torus. Default 0.5.
 

@@ -93,7 +93,7 @@ __all__ = [
 ]
 
 from tengri.components.agn._params import DEFAULT_AGN_COS_INC
-from tengri.components.agn._skirtor_agnfitter_sightline import accepts_retired_incl_skirtor
+from tengri.components.agn._skirtor_agnfitter_sightline import refuses_retired_incl_skirtor
 from tengri.utils.physics_constants import C_AA as _C_AA_PER_S
 
 
@@ -514,7 +514,7 @@ def silva04_torus_block(
     short_doc="Stalevski et al. 2016 SKIRTOR_mean_3p AGNfitter-rX torus",
     template_loader=load_skirtor_agnfitter_default_grid,
 )
-@accepts_retired_incl_skirtor
+@refuses_retired_incl_skirtor
 def skirtor_agnfitter_torus_block(
     wavelength: Array,
     agn_log_lbol: float,
@@ -538,8 +538,7 @@ def skirtor_agnfitter_torus_block(
     The sightline is the model's one inclination, ``agn_cos_inc``: the library's
     inclination from the polar axis is :math:`i = \arccos(\cos i)` [deg]
     (``_skirtor_agnfitter_sightline.skirtor_incl_from_cos_inc``),
-    so the torus SED, the disc screen and the X-ray corona see one sightline. The
-    retired ``agn_incl_skirtor`` [deg] is translated with a ``DeprecationWarning``.
+    so the torus SED, the disc screen and the X-ray corona see one sightline.
 
     References
     ----------
@@ -568,7 +567,7 @@ def skirtor_agnfitter_torus_block(
     short_doc="Stalevski et al. 2016 SKIRTOR_mean_1p AGNfitter-rX torus",
     template_loader=load_skirtor_agnfitter_1p_default_grid,
 )
-@accepts_retired_incl_skirtor
+@refuses_retired_incl_skirtor
 def skirtor_agnfitter_1p_torus_block(
     wavelength: Array,
     agn_log_lbol: float,
@@ -589,8 +588,7 @@ def skirtor_agnfitter_1p_torus_block(
     The sightline is the model's one inclination, ``agn_cos_inc``: the library's
     inclination from the polar axis is :math:`i = \arccos(\cos i)` [deg]
     (``_skirtor_agnfitter_sightline.skirtor_incl_from_cos_inc``),
-    so the torus SED, the disc screen and the X-ray corona see one sightline. The
-    retired ``agn_incl_skirtor`` [deg] is translated with a ``DeprecationWarning``.
+    so the torus SED, the disc screen and the X-ray corona see one sightline.
 
     References
     ----------
@@ -617,7 +615,7 @@ def skirtor_agnfitter_1p_torus_block(
     short_doc="Stalevski et al. 2016 SKIRTOR_mean_2p AGNfitter-rX torus",
     template_loader=load_skirtor_agnfitter_2p_default_grid,
 )
-@accepts_retired_incl_skirtor
+@refuses_retired_incl_skirtor
 def skirtor_agnfitter_2p_torus_block(
     wavelength: Array,
     agn_log_lbol: float,
@@ -639,8 +637,7 @@ def skirtor_agnfitter_2p_torus_block(
     The sightline is the model's one inclination, ``agn_cos_inc``: the library's
     inclination from the polar axis is :math:`i = \arccos(\cos i)` [deg]
     (``_skirtor_agnfitter_sightline.skirtor_incl_from_cos_inc``),
-    so the torus SED, the disc screen and the X-ray corona see one sightline. The
-    retired ``agn_incl_skirtor`` [deg] is translated with a ``DeprecationWarning``.
+    so the torus SED, the disc screen and the X-ray corona see one sightline.
 
     References
     ----------

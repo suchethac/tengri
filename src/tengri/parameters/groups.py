@@ -1483,8 +1483,8 @@ def parse_groups(**kwargs) -> Parameters:
             group_dict = dla_val if isinstance(dla_val, dict) else igm_dict
         elif group == "agn" or group.startswith("agn."):
             # AGN params live in a two-level nest: shared (`agn` itself) and
-            # five sub-blocks (`agn.disc`, `agn.torus`, `agn.lines`, `agn.feii`,
-            # `agn.atten`). Users naturally place a shared parameter inside
+            # six sub-blocks (`agn.disc`, `agn.torus`, `agn.nlr`, `agn.blr`,
+            # `agn.feii`, `agn.atten`). Users naturally place a shared parameter inside
             # a sub-block (`agn={'disc': {'agn_log_lbol': Uniform(...)}}`)
             # or (less commonly) a sub-block parameter at the top level.
             # Both should work. Build a merged search view across the
@@ -6795,10 +6795,9 @@ def _translate_xray(xray_dict: dict, result: dict) -> None:
 
 #: AGN sub-block keys recognized by the nested-dict grammar. Used when
 #: walking a user's top-level ``agn`` dict to tell sub-block dicts apart
-#: from per-parameter overrides. The new split includes independent ``nlr``
-#: and ``blr`` categories; ``lines`` is deprecated (expanded to an (nlr, blr)
-#: pair via expand_lines_alias).
-_AGN_SUBBLOCK_KEYS = frozenset({"disc", "torus", "nlr", "blr", "feii", "atten", "lines"})
+#: from per-parameter overrides. The categories are ``disc``, ``torus``,
+#: independent ``nlr`` and ``blr``, ``feii`` and ``atten``.
+_AGN_SUBBLOCK_KEYS = frozenset({"disc", "torus", "nlr", "blr", "feii", "atten"})
 
 #: Per-group structural keys the grammar accepts on top of declared params.
 #: Keys nested in a sub-block (e.g. ``dust.emission``) appear separately.
@@ -6954,8 +6953,6 @@ _GROUP_STRUCTURAL_KEYS: dict[str, frozenset[str]] = {
     "agn.blr": frozenset({"type", "*", "all_params"}),
     "agn.feii": frozenset({"type", "*", "all_params"}),
     "agn.atten": frozenset({"type", "*", "all_params", "law", "polar_law"}),
-    # Deprecated: agn.lines is expanded to (agn.nlr, agn.blr) via expand_lines_alias
-    "agn.lines": frozenset({"type", "*", "all_params"}),
     "foreground": frozenset({"ebmv_mw", "law", "rv"}),
 }
 
@@ -7689,27 +7686,13 @@ def _agn_block_selection(agn_top: dict) -> dict[str, str]:
     dict of str to str
         The selected block type of every sub-block that names one: a string ``'type'``,
         or the ``atten`` law form (:func:`_agn_sub_block_type`).
-        A deprecated ``lines`` sub-block contributes its ``nlr`` and ``blr`` types,
-        expanded by the grammar's own :func:`expand_lines_alias`. An explicit
-        ``nlr`` / ``blr`` takes precedence; the grammar refuses the two together.
     """
-    from tengri.components.agn.blocks._aliases import expand_lines_alias
-
     selection: dict[str, str] = {}
     for cat in _AGN_SELECTABLE_CATEGORIES:
         sub = agn_top.get(cat)
         block_type = _agn_sub_block_type(cat, sub) if isinstance(sub, dict) else "none"
         if block_type != "none":
             selection[cat] = block_type
-    lines = agn_top.get("lines")
-    if isinstance(lines, dict) and isinstance(lines.get("type"), str):
-        try:
-            nlr_type, blr_type = expand_lines_alias(lines["type"])
-        except ValueError:
-            # An unknown alias is refused by the grammar with its own message.
-            return selection
-        selection.setdefault("nlr", nlr_type)
-        selection.setdefault("blr", blr_type)
     return selection
 
 
@@ -9165,9 +9148,8 @@ def _translate_agn(agn_dict: dict, result: dict) -> None:
     ``type='composable'`` (or absent), the sub-block selectors are honored.
     Mixing a non-composable ``type`` with sub-blocks is an error.
 
-    The deprecated ``lines`` sub-block (which combined NLR and BLR) is
-    expanded to independent ``nlr`` and ``blr`` sub-blocks via
-    ``expand_lines_alias``, with a ``DeprecationWarning`` emitted.
+    A ``lines`` sub-block raises: the narrow and broad lines are the independent
+    ``nlr`` and ``blr`` sub-blocks.
 
     Parameters
     ----------
@@ -9180,9 +9162,13 @@ def _translate_agn(agn_dict: dict, result: dict) -> None:
     ------
     ValueError
         If unknown block type, unknown model type, or invalid block
-        specification. Also raised if both ``lines`` and ``nlr``/``blr``
-        are provided.
+        specification, or if the removed ``lines`` sub-block is given.
     """
+    if "lines" in agn_dict:
+        raise ValueError(
+            "The AGN 'lines' sub-block is removed: write independent 'nlr' and 'blr' "
+            "sub-blocks, agn={'nlr': {'type': ...}, 'blr': {'type': ...}}."
+        )
     # R17 (Task 16): the retired agn_band_frac reaches its replacement from
     # wherever a pre-rename config wrote it, which is overwhelmingly the agn
     # top level (reproduction/prospect_r/01_prospect_r.py wrote it there), not
@@ -9199,7 +9185,7 @@ def _translate_agn(agn_dict: dict, result: dict) -> None:
     # detector saw all four -- so a dropped key still narrowed agn_torus_frac
     # out of the torus wildcard, and the conflict guard, which reads
     # provenance, did not fire.
-    for sub_name in (*_AGN_SUBBLOCK_KEYS, "lines"):
+    for sub_name in _AGN_SUBBLOCK_KEYS:
         sub_spec = agn_dict.get(sub_name)
         if not isinstance(sub_spec, dict):
             continue
@@ -9286,66 +9272,7 @@ def _translate_agn(agn_dict: dict, result: dict) -> None:
     # Activate composable model
     result["agn_model"] = "composable"
 
-    # Handle deprecated `lines` sub-block: expand to independent nlr/blr
-    # and emit a DeprecationWarning.
     agn_dict = dict(agn_dict)  # Shallow copy to avoid modifying the original
-    if "lines" in agn_dict:
-        lines_spec = agn_dict.pop("lines")
-        # Check for conflicting specification: both lines and nlr/blr
-        if isinstance(lines_spec, dict) and ("nlr" in agn_dict or "blr" in agn_dict):
-            raise ValueError(
-                "Cannot specify both deprecated 'lines' sub-block and "
-                "the new 'nlr' and/or 'blr' sub-blocks. Use only 'nlr' "
-                "and 'blr', or update your code to use the new grammar."
-            )
-        # Expand the deprecated lines type to (nlr_type, blr_type)
-        if isinstance(lines_spec, dict):
-            lines_type = lines_spec.get("type", "none")
-            from tengri.components.agn.blocks._aliases import expand_lines_alias
-
-            try:
-                nlr_type, blr_type = expand_lines_alias(lines_type)
-            except ValueError as e:
-                raise ValueError(f"Invalid 'lines' type in agn dict: {e}") from e
-
-            # Emit the deprecation warning
-            warnings.warn(
-                f"The AGN 'lines' slot is deprecated; use independent 'nlr' "
-                f"and 'blr' slots. 'lines' type '{lines_type}' maps to "
-                f"nlr='{nlr_type}', blr='{blr_type}'.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-
-            # Construct nlr and blr sub-blocks from the expanded types.
-            # Carry over any wildcard and per-param overrides from lines.
-            nlr_spec = {"type": nlr_type}
-            blr_spec = {"type": blr_type}
-
-            # Copy over wildcard and per-param overrides from lines_spec.
-            # Heuristic: parameters with "blr" in the name go to blr only;
-            # those with "nlr" go to nlr only; wildcard and other params
-            # replicate to both.
-            for key, val in lines_spec.items():
-                if key == "type":
-                    continue
-                if key == "*":
-                    # Wildcard applies to both sub-blocks
-                    nlr_spec["*"] = val
-                    blr_spec["*"] = val
-                elif isinstance(key, str) and "blr" in key:
-                    # BLR-specific parameter
-                    blr_spec[key] = val
-                elif isinstance(key, str) and "nlr" in key:
-                    # NLR-specific parameter
-                    nlr_spec[key] = val
-                else:
-                    # Ambiguous or shared: replicate to both
-                    nlr_spec[key] = val
-                    blr_spec[key] = val
-
-            agn_dict["nlr"] = nlr_spec
-            agn_dict["blr"] = blr_spec
 
     # Define the six canonical sub-blocks and their type validator sets
     block_specs = {
