@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""tools/ci_pytest_per_file.py runs every file, and no failure mode comes out green."""
+"""tools/ci_pytest_per_file.py runs every file — or every test with --each-test —
+and no failure mode comes out green."""
 
 from __future__ import annotations
 
@@ -8,15 +9,35 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 pytestmark = pytest.mark.unit
 
 _SCRIPT = Path(__file__).resolve().parents[2] / "tools/ci_pytest_per_file.py"
+_WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/tests.yml"
 _PASS = "def test_ok():\n    pass\n"
 _FAIL = "def test_bad():\n    assert False\n"
 _KILL = "import os, signal\ndef test_die():\n    os.kill(os.getpid(), signal.SIGKILL)\n"
 _WARN = "import warnings\nwarnings.warn('x\\n  Test: test_b.py::test_ok')\n" + _PASS
 _SLOW = "import pytest\n@pytest.mark.slow\ndef test_slow():\n    pass\n"
+# Two cases (one id with a space) plus a failing test, each writing its pid.
+_PID = """\
+import os
+import pytest
+
+
+@pytest.mark.parametrize("case", ["a b", "c"])
+def test_case(case):
+    with open("pids.txt", "a") as f:
+        f.write(f"{os.getpid()} {case}\\n")
+
+
+def test_bad():
+    with open("pids.txt", "a") as f:
+        f.write(f"{os.getpid()} bad\\n")
+    assert False
+"""
+_NODES = {"test_a.py::test_case[a b]", "test_a.py::test_case[c]", "test_a.py::test_bad"}
 
 
 def _run(tmp_path: Path, files: dict[str, str], *extra: str) -> subprocess.CompletedProcess[str]:
@@ -49,6 +70,39 @@ def test_bad_file_fails_the_run_and_later_files_still_run(
     assert f"[1/2] test_a.py: exit {code}," in done.stdout
     assert "[2/2] test_b.py: exit 0," in done.stdout
     assert "1 of 2 files failed\n  test_a.py" in done.stdout
+
+
+def test_each_test_runs_one_process_per_test_and_reports_every_node(tmp_path: Path) -> None:
+    done = _run(tmp_path, {"test_a.py": _PID}, "--each-test")
+    assert done.returncode == 1, done.stdout + done.stderr
+    pids = (tmp_path / "pids.txt").read_text().splitlines()
+    assert len(pids) == 3
+    assert len({line.split()[0] for line in pids}) == 3  # a process of its own per test
+    assert {line.split(" ", 1)[1] for line in pids} == {"a b", "c", "bad"}
+    summary = [x for x in done.stdout.splitlines() if x.startswith("[") and ": exit " in x]
+    assert {x.split(": exit")[0].split("] ", 1)[1] for x in summary} == _NODES
+    assert "Tests by peak memory:" in done.stdout
+    assert "1 of 3 tests failed" in done.stdout
+
+
+def test_default_mode_still_runs_one_process_per_file(tmp_path: Path) -> None:
+    done = _run(tmp_path, {"test_a.py": _PID})
+    assert done.returncode == 1, done.stdout + done.stderr
+    pids = (tmp_path / "pids.txt").read_text().splitlines()
+    assert len(pids) == 3
+    assert len({line.split()[0] for line in pids}) == 1  # the whole file in one process
+    assert "1 of 1 files failed" in done.stdout
+
+
+def test_only_h2_mock_recovery_uses_each_test() -> None:
+    workflow = yaml.safe_load(_WORKFLOW.read_text())
+    job = workflow["jobs"]["slow"]
+    entries = job["strategy"]["matrix"]["include"]
+    assert [e["suite"] for e in entries if e.get("each_test")] == ["h2-mock-recovery"]
+    (entry,) = [e for e in entries if e["suite"] == "h2-mock-recovery"]
+    assert entry["each_test"] == "--each-test"
+    (step,) = [s for s in job["steps"] if "ci_pytest_per_file" in s.get("run", "")]
+    assert "${{ matrix.each_test }}" in step["run"]
 
 
 def test_deselected_and_ignored_files_are_not_started(tmp_path: Path) -> None:
