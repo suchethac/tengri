@@ -29,6 +29,9 @@ from typing import Any
 ADAPTED_STEPS_PER_DRAW = 32
 #: Value-and-gradient evaluations per L-BFGS iteration, including the line search.
 MAP_EVALS_PER_STEP = 2
+#: L-BFGS iterations a MAP search takes before it converges. Its ``n_steps`` is a limit it rarely
+#: reaches: photometry fits converged in 5 to 200 iterations and 7 to 244 evaluations.
+LBFGS_TYPICAL_STEPS = 100
 #: Time a value-only call saves with the table, as a share of what a value-and-gradient call saves:
 #: 0.77 to 0.97 measured on three photometry fits.
 VALUE_ONLY_WEIGHT = 0.8
@@ -93,14 +96,25 @@ def _ensemble(s: Mapping) -> int:
 def _map(s, d):
     if "map_steps" in s:  # the population engine: Adam, one gradient per step
         return int(s["map_steps"])
-    return int(s["n_restarts"] or 1) * int(s["n_steps"]) * MAP_EVALS_PER_STEP
+    from tengri.inference.backends.map_dispatch import _OPTAX_OPTIMIZERS
+
+    restarts = int(s["n_restarts"] or 1)
+    optimizer = s["optimizer"]
+    if not isinstance(optimizer, str) or optimizer in _OPTAX_OPTIMIZERS:
+        return restarts * int(s["n_steps"])  # one gradient per step; may stop early
+    return restarts * _lbfgs(s["n_steps"])
+
+
+def _lbfgs(n_steps) -> int:
+    """Evaluations of one L-BFGS search, which stops at convergence and not at its limit."""
+    return min(int(n_steps), LBFGS_TYPICAL_STEPS) * MAP_EVALS_PER_STEP
 
 
 def _laplace(s, d):
     """The MAP search (skipped when a start is given) and the value-only importance draws."""
     if "map_steps" in s:
         return int(s["map_steps"])
-    search = 0 if s["init_from"] is not None else int(s["n_map_steps"]) * MAP_EVALS_PER_STEP
+    search = 0 if s["init_from"] is not None else _lbfgs(s["n_map_steps"])
     return search + BATCHED_VALUE_WEIGHT * int(s["importance_draws"])
 
 

@@ -40,6 +40,7 @@ from tengri.inference.catalog_fitter import CatalogFitter, _vmapped_mcmc_tags
 from tengri.inference.evaluation_count import (
     ADAPTED_STEPS_PER_DRAW,
     BATCHED_VALUE_WEIGHT,
+    LBFGS_TYPICAL_STEPS,
     MAP_EVALS_PER_STEP,
     likelihood_evaluations,
     signature_defaults,
@@ -97,8 +98,11 @@ def test_evaluation_counts_by_method():
     kw = {"n_chains": 4, "n_warmup": 1000, "n_burnin": 0, "n_samples": 1000}
     assert _count("mcmc_nuts", **kw) == 4 * 2000 * ADAPTED_STEPS_PER_DRAW
     assert _count("mcmc_hmc", **kw, n_leapfrog_steps=20) == 4 * 2000 * 20
-    assert _count("map", n_steps=500) == 1000
-    assert _count("laplace", n_map_steps=1000) == 2000
+    assert _count("map", n_steps=500) == LBFGS_TYPICAL_STEPS * MAP_EVALS_PER_STEP
+    assert _count("map", n_steps=20) == 20 * MAP_EVALS_PER_STEP
+    assert _count("map", n_steps=500, n_restarts=3) == 3 * _count("map", n_steps=500)
+    assert _count("map", n_steps=500, optimizer="adam") == 500
+    assert _count("laplace", n_map_steps=1000) == LBFGS_TYPICAL_STEPS * MAP_EVALS_PER_STEP
 
 
 def _one_axis_model(ssp):
@@ -130,10 +134,11 @@ def test_grid_axes_are_the_axes_of_the_built_table(ssp):
     assert [len(a) for a in axes] == [len(a) for a in table.axes]
 
 
-def test_map_repays_a_one_axis_table_but_not_a_three_axis_one(ssp):
-    """A default MAP saves under a minute; the three-axis table takes a quarter of an hour."""
+def test_a_default_map_repays_neither_table(ssp):
+    """A MAP converges in 7 to 244 evaluations; hmc_multiband's took 74 and ran slower
+    with the build (190 s) than without (133 s)."""
     map_evals = _count("map")
-    assert map_evals >= fitter_module._per_age_break_even(_one_axis_model(ssp))
+    assert map_evals < fitter_module._per_age_break_even(_one_axis_model(ssp))
     assert map_evals < fitter_module._per_age_break_even(_per_age_model(ssp, _UGRIZ))
 
 
@@ -144,9 +149,9 @@ def test_nested_sampling_counts_the_live_points_of_its_preset():
 
 def test_gate_pays_at_the_break_even_and_declines_one_step_below(ssp):
     need = fitter_module._per_age_break_even(_per_age_model(ssp, _UGRIZ))
-    steps_pay = math.ceil(need / MAP_EVALS_PER_STEP)
-    assert _count("map", n_steps=steps_pay) >= need
-    assert _count("map", n_steps=steps_pay - 1) < need
+    steps_pay = math.ceil(need)
+    assert _count("map", n_steps=steps_pay, optimizer="adam") >= need
+    assert _count("map", n_steps=steps_pay - 1, optimizer="adam") < need
 
 
 def test_auto_table_is_deferred_at_construction_and_declined_below_break_even(ssp):
@@ -195,7 +200,7 @@ def ugriz_fitter(ugriz_fit_input, small_table):
     return fitter
 
 
-def test_plain_map_run_builds_a_one_axis_table(ssp, small_table, monkeypatch):
+def test_plain_map_run_leaves_a_one_axis_table_unbuilt(ssp, small_table, monkeypatch):
     """fitter.run("map") with no settings, on a model with fixed gas parameters."""
     model = _one_axis_model(ssp)
     pred = np.asarray(model.predict_photometry(dict(model.spec.sample(jax.random.PRNGKey(0)))))
@@ -211,9 +216,9 @@ def test_plain_map_run_builds_a_one_axis_table(ssp, small_table, monkeypatch):
 
     monkeypatch.setattr(fitter, "_decide_per_age_table", record_decision)
     fitter.run("map")
-    assert decisions == [("map", True, True)]
-    assert not fitter._per_age_deferred
-    assert getattr(fitter.model, "_nebular_grid_table", None) is not None
+    assert decisions == [("map", False, False)]
+    assert fitter._per_age_deferred
+    assert getattr(fitter._model_store, "_nebular_grid_table", None) is None
 
 
 def test_plain_mcmc_defaults_are_the_sampler_defaults_and_build_the_photometry_table(ugriz_fitter):
@@ -331,7 +336,7 @@ def test_long_fit_through_forward_model_builds_the_table(ssp, small_table):
     fitter = Fitter(forward, pred * 1.1, np.abs(pred) * 0.1, data_type="photometry")
     assert fitter._per_age_deferred
     need = fitter_module._per_age_break_even(model)
-    fitter.run("map", n_steps=math.ceil(need / MAP_EVALS_PER_STEP))
+    fitter.run("map", n_steps=math.ceil(need), optimizer="adam")
     # The stored model, not the property: reading fitter.model would settle an open deferral.
     inner = fitter._model_store._inner_sed_for_delegation()
     assert getattr(inner, "_nebular_grid_table", None) is not None
@@ -466,12 +471,13 @@ def test_single_fit_count_follows_the_runner_default(monkeypatch, method):
     from tengri.inference.backends.mcmc import hmc
     from tengri.inference.backends.vi import gaussian
 
-    runner, name, new = {
-        "mcmc_hmc": (hmc.run_hmc, "n_leapfrog_steps", 40),
-        "laplace": (_BACKENDS["laplace"].runner, "n_map_steps", 2000),
-        "nss": (evidence.run_nss, "n_live", 1000),
-        "vi_fullrank": (gaussian.run_gaussian_vi, "n_steps", 4000),
+    runner, name, old, new = {
+        "mcmc_hmc": (hmc.run_hmc, "n_leapfrog_steps", 10, 40),
+        "laplace": (_BACKENDS["laplace"].runner, "n_map_steps", 10, 20),
+        "nss": (evidence.run_nss, "n_live", 100, 1000),
+        "vi_fullrank": (gaussian.run_gaussian_vi, "n_steps", 1000, 4000),
     }[method]
+    monkeypatch.setitem(runner.__kwdefaults__, name, old)
     before = _count(method)
     monkeypatch.setitem(runner.__kwdefaults__, name, new)
     assert _count(method) > before
