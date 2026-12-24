@@ -1408,14 +1408,9 @@ def _lattice_edge_readout(g, origin, n_cells, edges):
     slope = jnp.concatenate([g[:1], 0.5 * (g[1:] + g[:-1]), g[-1:]])
     kb = jnp.clip(jnp.floor(x).astype(jnp.int32), 0, n_cells - 1)
     t = x - kb
-    t2 = t * t
-    t3 = t2 * t
-    cum_edge = (
-        (2.0 * t3 - 3.0 * t2 + 1.0) * cum[kb]
-        + (t3 - 2.0 * t2 + t) * h * slope[kb]
-        + (3.0 * t2 - 2.0 * t3) * cum[kb + 1]
-        + (t3 - t2) * h * slope[kb + 1]
-    )
+    # A derivative of weights times cum cancels in float32 (#3182).
+    lo, hi, step = h * slope[kb], h * slope[kb + 1], h * g[kb]
+    cum_edge = cum[kb] + t * (lo + t * ((3.0 * step - 2.0 * lo - hi) + t * (lo + hi - 2.0 * step)))
     return (cum_edge[1:] - cum_edge[:-1]) / (edges[1:] - edges[:-1])
 
 
@@ -2285,7 +2280,7 @@ def lattice_pixel_read(
         Dispersion [km/s] of the cell-mean box still to be taken out of the kernel in
         quadrature for the center readout. The whole box by default; less when an earlier
         kernel on ``on_lattice`` already had part of it removed
-        (:func:`lattice_box_remainder_kms`).
+        (the second value of :func:`lattice_box_split_kms`).
 
     Returns
     -------

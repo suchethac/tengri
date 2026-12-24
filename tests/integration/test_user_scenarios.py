@@ -181,6 +181,10 @@ def map_chi2_per_band(result: dict) -> float:
     """
     posterior = result["posterior"]
     free = {name: posterior.params[name] for name in result["truth"]}
+    # A stochastic-SFH fit also fits the field realization: without it the prediction is the
+    # smooth SFH alone, which is not the model the optimizer fitted (d1: 9.7 vs 0.7 per band).
+    if "psd_xi" in posterior.params:
+        free["sfh_field_xi"] = posterior.params["psd_xi"]
     pred = np.asarray(result["model"].predict_photometry(free))
     resid = (pred - np.asarray(result["data"])) / np.asarray(result["noise"])
     return float(np.sum(resid**2) / resid.size)
@@ -593,9 +597,10 @@ class TestKnownBugReproduction:
             mean_sfh_type="dense_basis",
             sfh_db_log_total_mass=Uniform(9.0, 12.0),
             sfh_db_log_sfr_inst=Uniform(-2.0, 3.0),
-            sfh_db_tx_frac_0=Uniform(0.0, 1.0),
-            sfh_db_tx_frac_1=Uniform(0.0, 1.0),
-            sfh_db_tx_frac_2=Uniform(0.0, 1.0),
+            # unit latents mapped to ordered times by ordered_tx_from_latents
+            sfh_db_tx_z_0=Uniform(0.0, 1.0),
+            sfh_db_tx_z_1=Uniform(0.0, 1.0),
+            sfh_db_tx_z_2=Uniform(0.0, 1.0),
             evolving_metallicity=True,
             met_logzsol_0=Uniform(-2.0, 0.2),
             met_logzsol_final=Uniform(-2.0, 0.2),
@@ -606,9 +611,10 @@ class TestKnownBugReproduction:
         truth = {
             "sfh_db_log_total_mass": 10.5,
             "sfh_db_log_sfr_inst": 0.5,
-            "sfh_db_tx_frac_0": 0.3,
-            "sfh_db_tx_frac_1": 0.5,
-            "sfh_db_tx_frac_2": 0.7,
+            # physical tx = (0.3, 0.5, 0.7)
+            "sfh_db_tx_z_0": 0.643143,
+            "sfh_db_tx_z_1": 0.503091,
+            "sfh_db_tx_z_2": 0.418605,
             "met_logzsol_0": -0.5,
             "met_logzsol_final": -1.0,
             "dust_tau_bc": 0.5,
@@ -704,9 +710,9 @@ class TestAGNScience:
 
     @pytest.mark.slow
     def test_b1_agn_disc_torus(self, mist_ssp, mock_obs_z1, rng_key):
-        """B1. AGN disc + torus (D=12-15).
+        """B1. AGN disc + torus.
 
-        SEDModel: tsnorm + Kubota & Done disc + SKIRTOR torus
+        SEDModel: tsnorm + Kubota & Done disc + its paired silva04 torus
         Inference: map
         Expected: <15s JIT, converges to reasonable agn_log_lbol, agn_torus_frac
         Failure modes: Degeneracies (dust emission vs torus); slow mixing
@@ -724,9 +730,7 @@ class TestAGNScience:
             agn_model="kubota_done",  # Kubota & Done disc
             agn_log_lbol=Uniform(9.42, 13.42),
             agn_lum_ratio=Uniform(0.01, 0.3),  # Fraction of L_bol in disc
-            agn_torus_frac=Uniform(0.0, 1.0),  # Fraction seen by torus (enables SKIRTOR)
-            agn_tau_skirtor=Uniform(3.0, 11.0),  # SKIRTOR optical depth
-            agn_oa_skirtor=Uniform(20.0, 70.0),  # Opening angle (deg)
+            agn_torus_frac=Uniform(0.0, 1.0),  # Fraction seen by torus
             nebular_ssp=True,
             apply_igm=True,
             redshift=Fixed(1.0),
@@ -743,8 +747,6 @@ class TestAGNScience:
             "agn_log_lbol": 11.0,
             "agn_lum_ratio": 0.1,
             "agn_torus_frac": 0.5,
-            "agn_tau_skirtor": 7.0,
-            "agn_oa_skirtor": 45.0,
         }
 
         result = run_scenario(
@@ -856,9 +858,10 @@ class TestInferenceStressTests:
         params = Parameters(
             mean_sfh_type=["dense_basis_pure", "field"],
             sfh_dbp_log_total_mass=Uniform(9.0, 12.0),
-            sfh_dbp_tx_frac_0=Uniform(0.05, 0.95),
-            sfh_dbp_tx_frac_1=Uniform(0.05, 0.95),
-            sfh_dbp_tx_frac_2=Uniform(0.05, 0.95),
+            # unit latents mapped to ordered times by ordered_tx_from_latents
+            sfh_dbp_tx_z_0=Uniform(0.0, 1.0),
+            sfh_dbp_tx_z_1=Uniform(0.0, 1.0),
+            sfh_dbp_tx_z_2=Uniform(0.0, 1.0),
             sfh_field_psd_sigma=Uniform(0.1, 3.0),
             sfh_field_psd_tau_myr=Uniform(1.0, 300.0),
             met_logzsol=Uniform(-2.0, 0.2),
@@ -877,9 +880,10 @@ class TestInferenceStressTests:
         )
         truth = {
             "sfh_dbp_log_total_mass": 10.5,
-            "sfh_dbp_tx_frac_0": 0.3,
-            "sfh_dbp_tx_frac_1": 0.5,
-            "sfh_dbp_tx_frac_2": 0.7,
+            # physical tx = (0.3, 0.5, 0.7)
+            "sfh_dbp_tx_z_0": 0.643143,
+            "sfh_dbp_tx_z_1": 0.503091,
+            "sfh_dbp_tx_z_2": 0.418605,
             "sfh_field_psd_sigma": 1.0,
             "sfh_field_psd_tau_myr": 50.0,
             "met_logzsol": -0.6,

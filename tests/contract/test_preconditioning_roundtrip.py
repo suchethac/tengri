@@ -82,7 +82,7 @@ OVERRIDES = {
 def _model(ssp):
     obs = Observation(
         photometry=Photometry.from_names(BANDS),
-        noise=NoiseModel(calibration_floor=0.02, student_t_dof=None),
+        noise=NoiseModel(noise_frac_cal=0.02, student_t_dof=None),
     )
     return SEDModel.build(
         ssp_data=ssp,

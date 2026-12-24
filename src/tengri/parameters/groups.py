@@ -637,7 +637,7 @@ def _valid_nebular_types() -> frozenset[str]:
     """
     from tengri.components.nebular import NEBULAR_MODELS
 
-    return frozenset(NEBULAR_MODELS.keys())
+    return frozenset(name for name, entry in NEBULAR_MODELS.items() if not entry.withheld)
 
 
 def _valid_igm_types() -> frozenset[str]:
@@ -1064,6 +1064,9 @@ _TOP_LEVEL_SETTINGS = {
     # Line aperture factor of the model-centered emission-line prior; registered with
     # ``eline_mode`` and freed or pinned here (``FREE``, ``Fixed(...)``, a prior).
     "eline_aperture_frac",
+    "sigma_v_kms",
+    "lsf_scale",
+    "line_flux_scaling",
 }
 
 #: Name stems of the emission-line kinematic parameters: the default group's pair and,
@@ -1377,10 +1380,13 @@ def parse_groups(**kwargs) -> Parameters:
     # ``met`` owns met_* when present (#1720), else ``sfh``; the pre-#311
     # default, kept so a legacy ``sfh={'*': Fixed(DEFAULT)}`` wildcard still cascades
     # over met_* for fixtures and recipes that pass no metallicity block.
+    agn_model = structural_kwargs.get("agn_model")
+    agn_flat = agn_model is not None and agn_model != "composable"
     param_partition = _partition_by_group(
         structural_params.all_params,
         dust_emission_active,
         met_group="met" if has_met_block else "sfh",
+        agn_flat=agn_flat,
     )
 
     # Resolve each parameter's final distribution
@@ -1515,6 +1521,15 @@ def parse_groups(**kwargs) -> Parameters:
             subkey = "sf" if group == "radio.sf" else "agn"
             sub = radio_top.get(subkey, {})
             group_dict = sub if isinstance(sub, dict) else {}
+        elif group == "molecular.h2":
+            # Molecular H2 sub-block: descend into molecular={'h2': {...}}
+            molecular_top = kwargs.get("molecular")
+            molecular_top = molecular_top if isinstance(molecular_top, dict) else {}
+            sub = molecular_top.get("h2", {})
+            group_dict = sub if isinstance(sub, dict) else {}
+            # Every H2 parameter is free unless the sub-block says otherwise (owner, ADR-0025).
+            if "*" not in group_dict:
+                group_dict = {"*": FREE, **group_dict}
         else:
             group_dict = kwargs.get(group, {})
 
@@ -1634,6 +1649,17 @@ def parse_groups(**kwargs) -> Parameters:
         elif group_dict or group == "_toplevel" or is_agn:
             resolved_kwargs[param_name] = final_dist
             provenance[param_name] = tag
+            # Fixed(DEFAULT) names no angle: each block keeps its own default, as when omitted.
+            not_given = param_name == "agn_oa_deg" and (
+                not tag.startswith("user_")
+                or _is_default_fixed(group_dict.get(_override_key_for(param_name, group_dict)))
+            )
+            if not_given and final_dist.is_fixed:
+                from tengri.parameters.opening_angle import disc_keeps_own_opening
+
+                resolved_kwargs["agn_disc_oa_at_default"] = disc_keeps_own_opening(
+                    _opening_owner_of(structural_params), structural_params.agn_disc_block
+                )
 
     # ── Optional Cue knobs (density / abundances / ionizing spectrum) ──
     # These carry None priors so they never appear on ``structural_params``
@@ -1653,6 +1679,7 @@ def parse_groups(**kwargs) -> Parameters:
             # these knobs carry no registry default to resolve it against, so
             # it must hit the "needs an explicit prior or value" error below
             # rather than being accepted as a plain user-supplied Fixed.
+            _refuse_string_value(pname, pname, val)
             if val is DEFAULT:
                 raise _bare_default_error(pname)
             elif val is FREE or _is_default_fixed(val):
@@ -1691,9 +1718,18 @@ def parse_groups(**kwargs) -> Parameters:
             structural_params=structural_params,
         )
 
+    # One Eddington ratio per model (#3750): naming agn_log_ledd where the disc derives it.
+    if provenance.get("agn_log_ledd") in ("user_fixed", "user_prior", "user_free"):
+        from tengri.parameters.agn_ownership import refuse_eddington_ratio_override
+
+        refuse_eddington_ratio_override(
+            structural_kwargs.get("agn_model"), structural_kwargs.get("agn_disc_block")
+        )
+
     # ── Construct final Parameters ────────────────────────────────────
 
     timing_dropped = _settle_timing_pairs_for_build(resolved_kwargs, provenance)
+    timing_dropped = _settle_group_latents(resolved_kwargs, provenance, timing_dropped)
     _validate_sfh_quench_ordering(
         (kwargs.get("sfh") or {}).get("type") if isinstance(kwargs.get("sfh"), dict) else None,
         resolved_kwargs,
@@ -1703,8 +1739,10 @@ def parse_groups(**kwargs) -> Parameters:
     _free_disc_reddening_for_library_tori(resolved_kwargs, provenance, structural_params)
     _check_alpha_fe_explicit_prior(resolved_kwargs, provenance, ssp_data)
     _refuse_explicit_grid_overhang(resolved_kwargs, provenance, structural_params)
+    _check_dig_logu_reach(resolved_kwargs, provenance, structural_params)
     _approx = kwargs.get("approx")
     _warn_free_redshift_onset_ceiling(resolved_kwargs)
+    _warn_redshift_law_support(resolved_kwargs, structural_params)
     _default_nonparametric_bin_edges_from_z(resolved_kwargs)
     _check_met_bins_fit_cosmic_age(resolved_kwargs, kwargs)
 
@@ -1831,7 +1869,7 @@ def _free_disc_reddening_for_library_tori(resolved_kwargs, provenance, structura
     """Free ``agn_ebv_disc`` at its declared prior when an AGNfitter-rX torus leaves it unset.
 
     The library tori take no gray Type-1/2 mask, so the disc's own reddening is its only
-    obscuration, as in AGNfitter-rX, which samples ``EBVbbb`` (owner ruling on #4129).
+    obscuration, as in AGNfitter-rX, which samples ``EBVbbb`` (#4129).
     Only an untouched parameter (``registry_default``) is freed: a value, a prior or an
     ``all_params`` wildcard the caller wrote is kept as given. Mutates both dicts.
     """
@@ -2109,6 +2147,7 @@ def _refuse_explicit_grid_overhang(resolved: dict, provenance: dict[str, str], s
     """
     from tengri.components.grid_support import (
         EXTRAPOLATING_SUPPORT,
+        WARN_ONLY_SUPPORT,
         describe_clipping,
         grid_refusal_message,
         support_shift,
@@ -2117,7 +2156,7 @@ def _refuse_explicit_grid_overhang(resolved: dict, provenance: dict[str, str], s
 
     cue_nitrogen = getattr(structural, "cue_nitrogen", "absolute")
     for selector, name, support in _selected_grid_supports(structural):
-        if (selector, name) in EXTRAPOLATING_SUPPORT:
+        if (selector, name) in EXTRAPOLATING_SUPPORT | WARN_ONLY_SUPPORT:
             continue
         for pname, extent in support.items():
             if _base_provenance(provenance.get(pname, "")) not in _EXPLICIT_TAGS:
@@ -2134,6 +2173,81 @@ def _refuse_explicit_grid_overhang(resolved: dict, provenance: dict[str, str], s
                 raise ParameterError(grid_refusal_message(selector, name, pname, detail, extent))
 
 
+def _check_dig_logu_reach(resolved: dict, provenance: dict[str, str], structural) -> None:
+    """Refuse or warn when the DIG ionization parameter can leave the backend's table (#3470).
+
+    The DIG component is evaluated at ``neb_logU + neb_dig_delta_logU``. Each parameter is
+    inside its own support, so the one-parameter checks pass while the sum reaches below the
+    table's ``neb_logU`` axis, where the lookup clips and the gradient is exactly zero. An
+    explicit value or prior on either parameter is refused, because the user stated a
+    configuration the table cannot evaluate; the declared free defaults warn with the share of
+    the joint prior that falls below the table. Backends in
+    :data:`~tengri.components.grid_support.EXTRAPOLATING_SUPPORT` (Cue, which holds and flags
+    the query itself) are exempt.
+
+    Parameters
+    ----------
+    resolved : dict
+        Resolved ``{param_name: Distribution}`` kwargs.
+    provenance : dict of str to str
+        Resolution tag per parameter.
+    structural : Parameters
+        Structural-only spec carrying the component selections.
+
+    Raises
+    ------
+    ParameterError
+        For an explicit value or prior whose ``logU + delta`` range reaches below the table.
+
+    Notes
+    -----
+    **JIT-compatible**: not applicable; composition-time only.
+    """
+    from tengri.components.grid_support import EXTRAPOLATING_SUPPORT, dig_logu_below_fraction
+    from tengri.config.exceptions import GridSupportWarning, ParameterError, warn_measured
+
+    frac, delta = resolved.get("neb_dig_frac"), resolved.get("neb_dig_delta_logU")
+    logu = resolved.get("neb_logU")
+    if frac is None or delta is None or logu is None:
+        return
+    if frac.is_fixed and float(frac.value) == 0.0:
+        return
+    bounds = (logu.bounds, delta.bounds)
+    if any(b[0] is None or b[1] is None for b in bounds):
+        return
+    explicit = any(
+        _base_provenance(provenance.get(n, "")) in _EXPLICIT_TAGS
+        for n in ("neb_logU", "neb_dig_delta_logU")
+    )
+    for selector, name, support in _selected_grid_supports(structural):
+        extent = support.get("neb_logU")
+        if selector != "neb" or extent is None or (selector, name) in EXTRAPOLATING_SUPPORT:
+            continue
+        reach_lo = logu.bounds[0] + delta.bounds[0]
+        if reach_lo >= extent[0] - 1e-9:
+            continue
+        what = (
+            f"neb_logU in [{logu.bounds[0]:g}, {logu.bounds[1]:g}] plus neb_dig_delta_logU in "
+            f"[{delta.bounds[0]:g}, {delta.bounds[1]:g}] reaches {reach_lo:g}, below the "
+            f"neb_logU axis [{extent[0]:g}, {extent[1]:g}] of neb={name!r}"
+        )
+        if explicit:
+            raise ParameterError(
+                f"{what}: the DIG query would be clipped onto the edge node (bit-identical, "
+                f"zero gradient). Narrow neb_dig_delta_logU or neb_logU so their sum stays "
+                f"at or above {extent[0]:g}, or set neb_dig_frac to Fixed(0)."
+            )
+        share = dig_logu_below_fraction(logu.bounds, delta.bounds, extent[0])
+        warn_measured(
+            f"{what}; {share:.0%} of the joint prior falls below it, where the DIG component "
+            f"does not respond (clipped, zero gradient).",
+            GridSupportWarning,
+            stacklevel=2,
+            share_below_table=share,
+            reach_lo=float(reach_lo),
+        )
+
+
 def _settle_timing_pairs_for_build(resolved: dict, provenance: dict[str, str]) -> frozenset[str]:
     """Keep one of each ``*_frac`` / ``*_gyr`` timing pair (#2748).
 
@@ -2146,6 +2260,128 @@ def _settle_timing_pairs_for_build(resolved: dict, provenance: dict[str, str]) -
     redshift = resolved.get("redshift")
     fixed_z = redshift.value if isinstance(redshift, Fixed) else None
     return settle_timing_pairs(resolved, provenance, redshift_fixed=fixed_z)
+
+
+_USER_TAGS = frozenset({"user_free", "user_prior", "user_fixed"})
+
+
+def _settle_group_latents(
+    resolved: dict, provenance: dict[str, str], excluded: frozenset[str]
+) -> frozenset[str]:
+    """Decide, per registered group transform, whether the model samples its latents (#4299).
+
+    Latent mode of a transform is ON iff the SFH is the plain family the transform belongs to
+    and ALL its physical names are free with the library default prior, read from the
+    provenance tag (``wildcard_free`` or ``user_free``), never from the prior's value: an
+    explicit ``Uniform(0.1, 10)`` is ``user_prior`` and stays OFF. ON replaces the physical
+    distributions by the latents, Uniform(0, 1); the physical names stay valid keys (derived
+    outputs, authoritative when a params dict carries them) but have no distribution. OFF
+    makes the latent names invalid.
+
+    Parameters
+    ----------
+    resolved : dict
+        Resolved ``{name: Distribution}`` kwargs, edited in place.
+    provenance : dict
+        Provenance tags, edited in place.
+    excluded : frozenset of str
+        Names already dropped from the spec.
+
+    Returns
+    -------
+    frozenset of str
+        ``excluded`` plus the names the decision drops.
+    """
+    from tengri.parameters.group_transforms import _REGISTRY
+
+    sfh_type = resolved.get("mean_sfh_type")
+    free_tags = {"wildcard_free", "user_free"}
+    dropped = set(excluded)
+    for transform in _REGISTRY.values():
+        plain = sfh_type == transform.family or (
+            isinstance(sfh_type, (list, tuple)) and list(sfh_type) == [transform.family]
+        )
+        is_on = plain and all(
+            n in resolved and not resolved[n].is_fixed and provenance.get(n) in free_tags
+            for n in transform.physical_names
+        )
+        if not is_on:
+            for name in transform.latent_names:
+                if provenance.get(name) in _USER_TAGS:
+                    raise ValueError(
+                        f"Unknown parameter '{name}': the {transform.family} latents exist only "
+                        f"in latent mode, which needs {list(transform.physical_names)} all free "
+                        "with the library default prior (all_params FREE, or named FREE)"
+                    )
+                resolved.pop(name, None)
+                provenance.pop(name, None)
+            dropped |= set(transform.latent_names)
+            continue
+        for name in transform.physical_names:
+            resolved.pop(name)
+            provenance.pop(name, None)
+        for name in transform.latent_names:
+            # A default fill (registry_default, wildcard_fixed) is replaced: the latent is the
+            # prior. Only an explicit user prior on a latent is kept.
+            if provenance.get(name) not in _USER_TAGS:
+                resolved[name] = Uniform(0.0, 1.0, default=0.5)
+                provenance[name] = "latent_free"
+        dropped |= set(transform.physical_names)
+    return frozenset(dropped)
+
+
+def _warn_redshift_law_support(resolved: dict, structural) -> None:
+    """Warn when the redshift prior reaches beyond the table of a redshift-reading law (#3470).
+
+    A law that reads the model redshift from a table (``narayanan_z``, nodes z = 0 to 6) holds
+    the end node outside it, so the curve is constant and its gradient in z exactly zero there.
+    Nothing else says so at build.
+
+    Parameters
+    ----------
+    resolved : dict
+        Resolved ``{param_name: Distribution}`` kwargs.
+    structural : Parameters
+        Structural-only spec carrying the dust-law selections.
+
+    Notes
+    -----
+    **JIT-compatible**: not applicable; composition-time only. Warns once per law with a
+    :class:`~tengri.config.exceptions.GridSupportWarning` carrying ``redshift_lo``,
+    ``redshift_hi``, ``support_lo`` and ``support_hi``.
+    """
+    from tengri.components.dust.laws._registry import law_kwarg_names, law_redshift_breakpoints
+    from tengri.config.exceptions import GridSupportWarning, warn_measured
+
+    dist = resolved.get("redshift")
+    if dist is None:
+        return
+    z_lo, z_hi = (float(b) for b in dist.bounds)
+    laws = {
+        law
+        for law in (getattr(structural, a, None) for a in ("dust_law_bc", "dust_law_diff"))
+        if isinstance(law, str)
+    }
+    for law in sorted(laws):
+        if "redshift" not in law_kwarg_names(law):
+            continue
+        nodes = law_redshift_breakpoints(law)
+        if not nodes:
+            continue
+        s_lo, s_hi = min(nodes), max(nodes)
+        if z_lo >= s_lo - 1e-9 and z_hi <= s_hi + 1e-9:
+            continue
+        warn_measured(
+            f"dust law {law!r} reads the redshift from a table that spans z = {s_lo:g} to "
+            f"{s_hi:g}; the redshift prior [{z_lo:g}, {z_hi:g}] reaches beyond it, where the "
+            f"end node is held, so the curve is constant and has no redshift gradient there.",
+            GridSupportWarning,
+            stacklevel=2,
+            redshift_lo=z_lo,
+            redshift_hi=z_hi,
+            support_lo=float(s_lo),
+            support_hi=float(s_hi),
+        )
 
 
 def _warn_free_redshift_onset_ceiling(resolved: dict) -> None:
@@ -2239,8 +2475,9 @@ def _default_nonparametric_bin_edges_from_z(resolved: dict) -> None:
     """Scale the default nonparametric age-bin ladder to the source redshift.
 
     ``continuity``, ``dirichlet``, ``bursty_continuity`` and
-    ``prospector_beta`` share a bin ladder (``DEFAULT_BIN_EDGES_GYR``) fixed
-    at 0-13.7 Gyr when no explicit ``bin_edges_gyr`` is given, regardless of
+    ``prospector_beta`` share a bin ladder (``DEFAULT_BIN_EDGES_GYR``: edges
+    0, 0.03, 0.1, 0.3, 1, 3, 6 and 13.7 Gyr, i.e. 0 to 13.7 Gyr) fixed
+    when no explicit ``bin_edges_gyr`` is given, regardless of
     redshift: at z=6 (age 0.93 Gyr) 3 of 7 default bins lie entirely beyond
     the age of the universe, taking no likelihood while
     ``_mass_conserving_total`` (#2521) still redistributes their nominal
@@ -2248,7 +2485,7 @@ def _default_nonparametric_bin_edges_from_z(resolved: dict) -> None:
     shape toward ages the ladder happens to offer a bin for. This builds the
     default ladder from the source redshift instead, via
     :func:`~tengri.components.stellar.sfh.nonparametric.make_agebins_from_zred`
-    (the Prospector-beta scheme, Wang et al. 2024): for a source redshift
+    (the Prospector-beta scheme, Wang et al. 2023): for a source redshift
     ``<= 3`` the two youngest edges stay fixed (30 Myr, 100 Myr) and the
     remaining interior edges are log-spaced up to 90% of the universe age;
     for ``> 3`` the universe is too young to hold a 100 Myr bin and still
@@ -2350,7 +2587,9 @@ def _check_met_bins_fit_cosmic_age(resolved: dict, kwargs: dict) -> None:
     """Refuse metallicity bins with edges older than the cosmic age at redshift.
 
     The ``met={'type': 'bins'}`` mode assigns metallicity in fixed lookback-time
-    bins. The hard-coded z=0 ladder has edges spanning 1 Myr to 13.8 Gyr. At
+    bins. The default ladder, ``_DEFAULT_MET_BIN_EDGES_LOG_YR``, has edges
+    log10(age/yr) = 6.0, 7.5, 8.5, 9.0, 9.5, 9.9 and 10.14, spanning 1 Myr to
+    13.8 Gyr. At
     high redshifts where ``age_at_z(z) < max_edge``, bins beyond cosmic time
     become unreachable (they lie before the Big Bang), making those bins'
     parameters identically inert with zero gradient. This check refuses the
@@ -3646,6 +3885,16 @@ def _wildcard_scopes(
             unused.add("shock_logZ_gas")
         scopes["shock"] = frozenset(shock_group_params - unused)
 
+    # ── molecular: the selected H2 type ──
+    # Only 'powerlaw' is implemented; 'none' disables.
+    molecular_h2_params = {name for name, grp in param_partition.items() if grp == "molecular.h2"}
+    mol_h2_active = structural_kwargs.get("molecular_h2", False)
+    if molecular_h2_params and mol_h2_active:
+        scopes["molecular.h2"] = frozenset(molecular_h2_params)
+    elif molecular_h2_params:
+        # H2 disabled: empty scope
+        scopes["molecular.h2"] = frozenset()
+
     # Note: sfh scoping is handled differently in parse_groups();
     # met_* parameters in sfh (when no met block) skip the group dict to avoid
     # forcing them through wildcard scoping (see line ~850 for the check).
@@ -3821,6 +4070,8 @@ def _translate_structural(groups: dict) -> dict:
             _translate_foreground(group_dict, result)
         elif group_name == "agn":
             _translate_agn(group_dict, result)
+        elif group_name == "molecular":
+            _translate_molecular(group_dict, result)
 
     # Top-level settings win over group-derived ones; sentinels (FREE,
     # Fixed(DEFAULT), and bare DEFAULT) are resolved (or, for bare DEFAULT,
@@ -5681,6 +5932,9 @@ def _require_type(group: str, group_dict: dict, valid: Iterable[str]) -> None:
 
 def _translate_neb(neb_dict: dict, result: dict) -> None:
     """Translate neb group to nebular settings."""
+    from tengri.components.nebular._models import refuse_withheld_nebular
+
+    refuse_withheld_nebular(neb_dict.get("type"))
     _require_type("neb", neb_dict, _valid_nebular_types())
     neb_type = _normalize_off_switch(neb_dict.get("type", "none"))
 
@@ -5866,6 +6120,98 @@ def _translate_shock(shock_dict: dict, result: dict) -> None:
     result["shock_model"] = shock_type
     result["shock_abundance"] = shock_dict.get("abundance", "solar")
     result["shock_component"] = shock_dict.get("component", "combined")
+
+
+def _translate_molecular(molecular_dict: dict, result: dict) -> None:
+    """Translate the top-level ``molecular`` group with composable sub-blocks.
+
+    Each tracer is a sub-block with its own ``type``:
+
+    .. code-block:: python
+
+        molecular = {"h2": {"type": "powerlaw", "all_params": FREE}}
+
+    H2 parameters use the prefix ``mol_h2_``. Structural keys in the ``h2``
+    sub-block:
+
+    - ``t_low``, ``t_eq``, ``t_high``: temperature limits [K]
+    - ``geometry``: ``'screen'`` or ``'mixed'`` (silicate screen geometry)
+    - ``rates``: ``'wan2018'`` or ``'flower_roueff1998'`` (H2-H2 collision rates)
+
+    ``molecular={'h2': {'type': 'none'}}`` or omitting the group disables it.
+    A flat ``molecular={'type': ...}`` raises with the sub-block form.
+    """
+    # Check for flat form (retired/unsupported)
+    if "type" in molecular_dict:
+        raise ValueError(
+            "molecular: the flat 'type' form is not supported. Use the sub-block form: "
+            "molecular={'h2': {'type': 'powerlaw', ...}} "
+            "or molecular={'h2': {'type': 'none'}} to disable."
+        )
+
+    h2_dict = molecular_dict.get("h2")
+    if h2_dict is None:
+        if molecular_dict:
+            raise ValueError(
+                f"molecular: no tracer sub-block (got keys {sorted(molecular_dict)}). "
+                "Use molecular={'h2': {'type': 'powerlaw', ...}}, or leave the group out."
+            )
+        result["molecular_h2"] = False
+        return
+
+    if not isinstance(h2_dict, dict):
+        raise TypeError(f"molecular['h2'] must be a dict, got {type(h2_dict).__name__}.")
+
+    h2_type = _normalize_off_switch(h2_dict.get("type", "powerlaw"))
+
+    # Validate H2 type
+    valid_h2_types = _H2_TYPES
+    if h2_type not in valid_h2_types:
+        raise _unknown_name_error(
+            "H2 type",
+            h2_type,
+            valid_h2_types,
+            keyword="type",
+            extra=f" Available: {', '.join(valid_h2_types)}.",
+        )
+
+    if h2_type == "none":
+        result["molecular_h2"] = False
+        return
+
+    result["molecular_h2"] = True
+
+    # Structural keys from the h2 sub-block
+    from tengri.components.molecular.h2_levels import H2_RATE_SETS
+    from tengri.components.molecular.silicate import GEOMETRIES
+
+    geometry = h2_dict.get("geometry", "screen")
+    if geometry not in GEOMETRIES:
+        raise _unknown_name_error(
+            "H2 silicate geometry",
+            geometry,
+            GEOMETRIES,
+            keyword="geometry",
+            extra=f" Available: {', '.join(GEOMETRIES)}.",
+        )
+    rates = h2_dict.get("rates", H2_RATE_SETS[0])
+    if rates not in H2_RATE_SETS:
+        raise _unknown_name_error(
+            "H2-H2 rate set",
+            rates,
+            H2_RATE_SETS,
+            keyword="rates",
+            extra=f" Available: {', '.join(H2_RATE_SETS)}.",
+        )
+    result["h2_t_low"] = h2_dict.get("t_low", 100.0)
+    result["h2_t_eq"] = h2_dict.get("t_eq", 1000.0)
+    result["h2_t_high"] = h2_dict.get("t_high", 2000.0)
+    result["h2_geometry"] = geometry
+    result["h2_rates"] = rates
+
+
+#: Selectable H2 model types: the one model, and the off switch.
+_H2_TYPES = ("powerlaw", "none")
 
 
 def _translate_igm(igm_dict: dict, result: dict) -> None:
@@ -6663,6 +7009,11 @@ _GROUP_STRUCTURAL_KEYS: dict[str, frozenset[str]] = {
     # AGB circumstellar dust-shell weighting (#2534): a one-parameter group,
     # no structural sub-keys beyond the universal 'type'/'*'/'all_params'.
     "agb_dust": frozenset({"type", "*", "all_params"}),
+    # Molecular gas emission (H2, CO, etc.) -- sub-blocks with their own 'type'.
+    "molecular": frozenset({"type", "*", "all_params", "h2"}),
+    "molecular.h2": frozenset(
+        {"type", "*", "all_params", "t_low", "t_eq", "t_high", "geometry", "rates"}
+    ),
     "igm": frozenset({"type", "*", "all_params", "patchy", "dla"}),
     "igm.dla": frozenset({"type", "*", "all_params"}),
     "radio": frozenset({"type", "*", "all_params", "sf", "agn"}),
@@ -6948,6 +7299,13 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
         _Structural("ir_frac_window", "agn_ir_frac_window", (0.0, 0.0)),
     ),
     "radio.agn": (_Structural("loudness_ref", "radio_agn_loudness_ref", "4400"),),
+    "molecular.h2": (
+        _Structural("t_low", "h2_t_low", 100.0),
+        _Structural("t_eq", "h2_t_eq", 1000.0),
+        _Structural("t_high", "h2_t_high", 2000.0),
+        _Structural("geometry", "h2_geometry", "screen"),
+        _Structural("rates", "h2_rates", "wan2018"),
+    ),
     "radio.sf": (
         _Structural("freefree", "radio_include_freefree", None),
         _Structural("ir_window", "radio_ir_window", None),
@@ -7462,14 +7820,14 @@ def _agn_names_read_by_other_blocks(selection: Mapping[str, str], *, skip: str) 
     frozenset of str
         Full parameter names read by the other selected blocks.
     """
-    from tengri.components.agn.blocks._consumes import AGN_BLOCK_CONSUMES
+    from tengri.components.agn.blocks._consumes import block_consumes
 
     names: set[str] = set()
     for cat, block_type in selection.items():
         if cat == skip or block_type in (None, "none"):
             continue
         consumes_cat = _AGN_CONSUMES_CATEGORY.get(cat, cat)
-        names |= AGN_BLOCK_CONSUMES.get((consumes_cat, block_type), frozenset())
+        names |= block_consumes(consumes_cat, block_type, selection.get("disc")) or frozenset()
     return frozenset(names)
 
 
@@ -7523,6 +7881,12 @@ def _reject_inert_agn_subblock_keys(
         for spelling in _name_spellings([name]):
             if spelling in registered:
                 spelling_to_full.setdefault(spelling, name)
+    # A disc that derives the Eddington ratio has no agn_log_ledd to set (#3750): refuse it by
+    # name rather than as an inert key, so the message says what to set instead.
+    if category == "disc" and any(spelling_to_full.get(key) == "agn_log_ledd" for key in sub):
+        from tengri.parameters.agn_ownership import refuse_eddington_ratio_override
+
+        refuse_eddington_ratio_override("composable", block_type)
     declared = _agn_subblock_declared_params(category, block_type, selection=selection)
     if declared is None:
         return
@@ -7721,9 +8085,16 @@ def _validate_user_keys(
         "xray",
         "agn",
         "foreground",
+        "molecular",
     }
 
     # Build the AGN cross-level acceptance set (shared params land in any sub-block).
+    # Validate against each agn_* name's owning sub-block. A monolithic build
+    # partitions every agn_* name flat to "agn" for resolution (#4124); read here,
+    # that would make every one "shared" and admit names the model does not declare.
+    param_partition = {
+        n: _agn_param_group(n) if n.startswith("agn_") else g for n, g in param_partition.items()
+    }
     agn_shared_names = _short_names_for_group("agn", param_partition)
 
     for top_key, top_val in kwargs.items():
@@ -8005,6 +8376,16 @@ def _validate_user_keys(
                             structural_params,
                         )
                 _check_dict_keys(sub_group, sub, sub_allowed | sub_params, param_partition)
+        elif top_key == "molecular":
+            sub = top_val.get("h2")
+            if isinstance(sub, dict):
+                _check_dict_keys(
+                    "molecular.h2",
+                    sub,
+                    _GROUP_STRUCTURAL_KEYS["molecular.h2"]
+                    | _short_names_for_group("molecular.h2", param_partition),
+                    param_partition,
+                )
 
 
 #: Both spellings of the retired covering-fraction key (R17): the short sub-block
@@ -9391,9 +9772,7 @@ def _partition_by_group(
     partition = {}
 
     for name in all_param_names:
-        if name in ("redshift", "apply_igm", "eline_aperture_frac") or name.startswith(
-            _ELINE_KINEMATIC_STEMS
-        ):
+        if _is_top_level_setting(name):
             partition[name] = "_toplevel"
         elif name.startswith("agn_"):
             if agn_flat:
@@ -9421,11 +9800,13 @@ def _partition_by_group(
             partition[name] = "shock"
         elif name.startswith("agb_dust_"):
             partition[name] = "agb_dust"
+        elif name.startswith("mol_h2_"):
+            partition[name] = "molecular.h2"
         elif dust_emission_active and name in _DUST_EMISSION_PARAM_NAMES:
             partition[name] = "dust_emission"
         elif name.startswith("dust_"):
             partition[name] = "dust_attenuation"
-        elif name.startswith("met_"):
+        elif name.startswith(("met_", "chem_")):
             partition[name] = met_group
         elif name.startswith("sfh_"):
             partition[name] = "sfh"
@@ -9569,6 +9950,18 @@ def _age_binned_param_names(
     return frozenset(names)
 
 
+def _refuse_string_value(param_name: str, key: str, val: object) -> None:
+    """Raise when a group gives a string to a registry parameter, all of which are numbers."""
+    value = val._value if isinstance(val, Fixed) else val
+    if not isinstance(value, str):
+        return
+    raise ParameterError(
+        f"{key!r}: {param_name!r} takes a number or a prior, got the string {value!r}. "
+        f"A group cannot tie one parameter to another; only the flat form "
+        f"Parameters({param_name}='<other parameter>') can."
+    )
+
+
 def _resolve_value(
     param_name: str,
     group_dict: dict,
@@ -9675,6 +10068,7 @@ def _resolve_value(
                 return registry_default, "user_fixed"
             return registry_default, "registry_default"
 
+        _refuse_string_value(param_name, override_key, val)
         if val is DEFAULT:
             raise _bare_default_error(param_name)
         if val is FREE:
@@ -9935,12 +10329,14 @@ def _extract_short_name(full_param_name: str, group_dict: dict) -> str:
         return short
     elif full_param_name.startswith("met_"):
         return full_param_name[4:]
-    elif full_param_name.startswith("dust_"):
+    elif full_param_name.startswith(("chem_", "dust_")):
         return full_param_name[5:]
     elif full_param_name.startswith("neb_"):
         return full_param_name[4:]
     elif full_param_name.startswith("shock_"):
         return full_param_name[6:]
+    elif full_param_name.startswith("mol_h2_"):
+        return full_param_name[7:]
     elif full_param_name.startswith("agb_dust_"):
         return full_param_name[9:]
     elif full_param_name.startswith("ionspec_"):
@@ -10140,6 +10536,12 @@ def parameters_to_groups(spec: Parameters) -> dict:
 
         if group == "_structural" or group == "_toplevel":
             continue
+        # The parser refuses an opening angle on a build that reads none, and reads a written one
+        # as given: a disc at its own default needs it left out.
+        if param_name == "agn_oa_deg" and (
+            spec.agn_disc_oa_at_default or not _torus_has_opening_angle(spec)
+        ):
+            continue
 
         if group not in groups_dict:
             groups_dict[group] = []
@@ -10298,6 +10700,21 @@ def parameters_to_groups(spec: Parameters) -> dict:
         aperture = spec.get_distribution("eline_aperture_frac")
         if not (aperture.is_fixed and aperture.value == 1.0):
             result["eline_aperture_frac"] = aperture
+
+    if "sigma_v_kms" in spec.all_params:
+        sv = spec.get_distribution("sigma_v_kms")
+        if not (sv.is_fixed and sv.value == 0.0):
+            result["sigma_v_kms"] = sv
+
+    if "lsf_scale" in spec.all_params:
+        lsf = spec.get_distribution("lsf_scale")
+        if not (lsf.is_fixed and lsf.value == 1.0):
+            result["lsf_scale"] = lsf
+
+    if "line_flux_scaling" in spec.all_params:
+        lfs = spec.get_distribution("line_flux_scaling")
+        if not (lfs.is_fixed and lfs.value == 1.0):
+            result["line_flux_scaling"] = lfs
 
     # Emission-line widths and offsets, default group and named kinematic groups
     # (#3332). They default to Fixed(0.0); anything else is the user's choice and
@@ -10467,6 +10884,8 @@ def _extract_group_type(group_name: str, spec: Parameters) -> str | list[str] | 
         return spec.radio_sfr_mode if getattr(spec, "radio", False) else None
     elif group_name == "radio.agn":
         return spec.radio_agn_model if getattr(spec, "radio", False) else None
+    elif group_name == "molecular.h2":
+        return "powerlaw" if getattr(spec, "molecular_h2", False) else None
     elif group_name == "met":
         return getattr(spec, "met_mode", "delta")
     elif group_name == "xray":

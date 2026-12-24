@@ -59,7 +59,7 @@ from tengri._cache_keys import KeyPolicy, content, exclude
 
 #: Bump whenever the derivation changes, or an existing row's MODE changes.
 #: See the module docstring for the full rule.
-SIGNATURE_VERSION = 1
+SIGNATURE_VERSION = 2
 
 SIGNATURE_POLICY: KeyPolicy = {
     # ── Nested objects with their own cache_key() ledger (#2163 E.2) ──
@@ -85,20 +85,6 @@ SIGNATURE_POLICY: KeyPolicy = {
     "d_log_age": content("log-age grid spacing"),
     "ssp_ages_yr": content("SSP age nodes in years"),
     "ssp_log_ages_yr": content("SSP log10(age/yr) nodes"),
-    "_csp_age_dt": exclude(
-        "deterministic function of ssp_ages_yr (content-keyed above) AND the "
-        "deprecated, no-effect csp_integration knob (#1500, excluded below): "
-        "csp_age_dt(ssp_ages_yr, csp_integration) reads the knob directly, so "
-        "keying this row transitively re-admits csp_integration's dead variation "
-        "and reopens exactly the bug _csp_integration's own exclusion closed --"
-        "measured: four of the five csp_integration values produced four distinct "
-        "signatures via this row alone before it was excluded here"
-    ),
-    "_csp_matrix": exclude(
-        "same hazard as _csp_age_dt immediately above: None for four of the five "
-        "deprecated csp_integration values and, on the fifth ('log_interp'), a "
-        "deterministic function of the already-keyed ssp_ages_yr"
-    ),
     "_dl_cm_fixed": content("fixed luminosity distance, derived from _z_fixed"),
     # ── SSP-derived scalars ──────────────────────────────────────────
     "_n_grid": content("stochastic-SFH grid resolution changes the graph shape"),
@@ -158,7 +144,10 @@ SIGNATURE_POLICY: KeyPolicy = {
     ),
     "_dust_ir_diffuse_screen": content("diffuse-screen pass changes the emitted IR SED"),
     "_dust_ir_cmb": content("CMB heating/contrast changes the emitted IR SED"),
-    "_dust_ir_md_over_mh": content("THEMIS dust-to-H ratio changes the published dust mass"),
+    "_dust_ir_md_over_mh": exclude(
+        "keyed in compile_signature's tail only when the dust emission reads it (THEMIS), so a "
+        "model without THEMIS keeps its signature and its persisted compile cache (#4243)"
+    ),
     "_astrodust_spinning_dust": content("astrodust AME enable flag changes the emitted SED"),
     "_astrodust_f_cnm": content("astrodust cold-neutral-medium filling fraction"),
     "_wg00_dust_curve": content("WG00 dust curve selector (dust_type=3 only)"),
@@ -194,6 +183,10 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_agn_attenuation_block": content("AGN attenuation block selector (#1462)"),
     "_agn_polar_law": content("AGN polar-dust extinction law changes the emitted SED"),
     "_agn_ir_frac_window": content("AGN CIGALE lambda_fracAGN window changes the AGN dust power"),
+    "_agn_disc_oa_at_default": exclude(
+        "keyed in compile_signature's tail only when True, so a model whose disc reads the given "
+        "or shared angle keeps its signature (the rule of #4243)"
+    ),
     "_agn_norm": content("AGN cross-block normalization policy changes the emitted SED"),
     "_agn_config": content("frozen AGNConfig, keyed field by field"),
     "_agn_ir_frac_dist": content("AGN IR-fraction Distribution, keyed via jit_cache_key"),
@@ -238,6 +231,10 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_shock_model": content("shock grid library changes the emitted SED"),
     "_shock_abundance": content("shock abundance set changes the emitted SED"),
     "_shock_component": content("shock component selector changes the emitted SED"),
+    "_uses_molecular": exclude(
+        "keyed in compile_signature's tail only when True, so a model without the molecular "
+        "component keeps its signature (#4243, the rule of #4118's dust-to-H ratio)"
+    ),
     # ── Instrument / spectroscopy-adjacent scalars ─────────────────────
     "_sigma_lib_kms": content("SSP library velocity dispersion affects LSF deconvolution"),
     "_lsf_resolution": content("spectral resolution affects LSF convolution"),
@@ -251,7 +248,10 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_catalog_z_range": content("catalog-fit redshift range; the ztable shape can differ"),
     "_z_runtime": content("runtime redshift (#3505): z is traced, no distance is baked"),
     # ── Param map (build-time, frozen) ─────────────────────────────────
-    "_param_map": content("owner-flagged: the frozen name map decides which runtime inputs exist"),
+    "_param_map": exclude(
+        "keyed in compile_signature's tail without the identity entries of parameters the spec "
+        "does not have, so a parameter of an absent component keeps the signature (#4244)"
+    ),
     # ── Compile-time knobs ──────────────────────────────────────────────
     "_compile_mode": content("compile mode changes the JIT strategy"),
     "_wave_chunk_size": content("wavelength chunking changes the graph shape"),
@@ -291,7 +291,6 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_index_window_lut_cache": exclude("memo cache computed from keyed structure"),
     "_line_window_lut_cache": exclude("memo cache computed from keyed structure"),
     "_property_catalog": exclude("memo cache computed from keyed structure"),
-    "_state": exclude("runtime state container rebuilt from keyed structure"),
     "_csp_integration": exclude(
         "deliberately NOT part of the signature. Every value produces an "
         "identical program (#1500); including it split the compile cache five "

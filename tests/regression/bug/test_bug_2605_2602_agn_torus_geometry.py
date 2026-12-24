@@ -1081,7 +1081,7 @@ def test_polar_oa_default_and_explicit_angles_build(_model_inputs):
 def test_summary_says_the_cone_follows_the_torus(_model_inputs, capsys):
     _agn_builder_model(_model_inputs).spec.summary()
     row = next(ln for ln in capsys.readouterr().out.splitlines() if "agn_polar_oa" in ln)
-    assert "follows torus" in row and "agn_oa_skirtor" in row
+    assert "follows torus" in row and "agn_oa_deg" in row and "agn_oa_skirtor" not in row
     _agn_builder_model(_model_inputs, atten_extra={"polar_oa": Fixed(40.0)}).spec.summary()
     row = next(ln for ln in capsys.readouterr().out.splitlines() if "agn_polar_oa" in ln)
     assert "follows torus" not in row

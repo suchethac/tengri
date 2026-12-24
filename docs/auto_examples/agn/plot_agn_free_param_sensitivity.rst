@@ -191,7 +191,7 @@ a time in the prediction dict — a clean, deterministic parameter sweep.
 
  .. code-block:: none
 
-    /tengri/src/tengri/components/stellar/component.py:4659: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+    /tengri/src/tengri/components/stellar/component.py:4672: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
       w = self._csp_weights(b, params, ssp)
 
 
@@ -200,7 +200,7 @@ a time in the prediction dict — a clean, deterministic parameter sweep.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 11.113 seconds)
+   **Total running time of the script:** (0 minutes 23.979 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_agn_free_param_sensitivity.py:

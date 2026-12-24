@@ -219,7 +219,7 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         "agn_oa_deg",
         # Half-opening angle of the torus from the equatorial plane [deg] (SKIRTOR/CIGALE oa).
         # One public name for every torus; its default is per block (the table in
-        # _opening_angle.py), so the declared default here is the SKIRTOR value.
+        # parameters/opening_angle.py), so the declared default here is the SKIRTOR value.
         Uniform(0.0, 90.0, default=40.0),
         "Torus half-opening angle [deg] from the equatorial plane; one name for every torus, "
         "default per torus (SKIRTOR 40, NK08 40, Fritz 30, gray Type-1/2 30)",

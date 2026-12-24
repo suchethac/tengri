@@ -56,7 +56,7 @@ NIFTy is the computational library implementing geoVI; the `vi` method uses its 
 
 | Problem | D | Recommended | Fallback |
 |---------|--:|-------------|----------|
-| Photometry, parametric SFH (the default) | 7-12 | `mcmc_nuts` (4 chains x 150 + 300, mass profiled, dense metric; 15-20 s on 8 cores) | `mcmc_nuts` |
+| Photometry, parametric SFH (the default) | 7-12 | `mcmc_nuts` (4 chains x 500 + 1000, mass profiled, dense metric) | `mcmc_nuts` |
 | Smooth SFH, few bands | ~7 | `vi` (15 iter) | `mcmc_raytrace` |
 | Stochastic SFH, photometry | ~137 | `vi` (15 iter) | `vi_linear` (20 iter) |
 | Stochastic SFH, spectrum | ~200 | `vi_linear` (20 iter) | `vi` (25 iter) |
@@ -64,6 +64,22 @@ NIFTy is the computational library implementing geoVI; the `vi` method uses its 
 | Catalog, 100+ galaxies | ~7/gal | `vi` via `Catalog(...).fit()` | `vi_linear` |
 | Validation (low-D) | <20 | `mcmc_nuts` | `mcmc_raytrace` |
 | Validation (high-D) | >20 | `mcmc_raytrace` | `vi` + `.refine("mcmc_nuts")` |
+
+The default budget does not guarantee convergence: check `result.rhat()` and
+`result.effective_sample_size()` before quoting intervals. The bar used below is R-hat < 1.01,
+minimum ESS > 400 and divergences <= 1% (#3871). A plain `fit()` with nothing overridden, on a
+12-band photometry mock (GALEX to WISE, signal-to-noise 30), passes:
+
+| SFH | Seeds passing | Lowest min ESS | Seeds |
+|-----|--------------:|---------------:|-------|
+| Double power law | 2 of 4 | 165 | one mock galaxy, four chain seeds |
+| `delayed` | 1 of 4 | 157 | a new mock galaxy per seed |
+| `declining_exp` | 0 of 4 | 145 | a new mock galaxy per seed |
+
+The budget was chosen on two other double-power-law photometry fits whose chains started from a
+full `run("map")` (`init_from=`), which a plain `fit()` does not do. There it passes three seeds
+of three on both: minimum ESS 941, 1200 and 1400 on five SDSS bands, and 902, 996 and 518 on 12
+bands from the UV to the mid-infrared.
 
 ### Usage
 
@@ -75,9 +91,9 @@ from tengri import SEDModel, Parameters, Fitter, Catalog
 model = SEDModel(spec, ssp)
 fitter = Fitter(model, data, noise)
 
-# Simple: the default is mcmc_nuts -- four NUTS chains, 150 warmup steps,
-# no separate burn-in, 300 draws, on the mass-profiled posterior with a dense
-# metric (bench/reports/2026-09-11_profile_mass_20s.md). Export
+# Simple: the default is mcmc_nuts -- four NUTS chains, 500 warmup steps,
+# no separate burn-in, 1000 draws, on the mass-profiled posterior with a dense
+# metric. Export
 # TENGRI_HOST_DEVICES=4 before importing tengri to pmap the chains.
 result = fitter.run()
 result = fitter.run("vi", n_iterations=15)     # geoVI, the previous default
@@ -1689,7 +1705,7 @@ and a `(n_draws, n_pixels)` memory spike on spectroscopy models
 - `data_type` one of `"photometry"`, `"spectroscopy"`, or `"joint"` (any concatenation
   of these fitter data types, scored via `loss_functions._build_prediction`);
 - no emission-line channel whose *amplitudes* are nuisance parameters -- either already
-  marginalized (`eline_marginalize`) or free (`mode="fitted"`). A **measured**
+  marginalized (`LineTreatment(mode="marginalized")`) or free (`mode="fitted"`). A **measured**
   line-flux channel is admitted (#2360): its prediction is proportional to `M` by the same
   structure photometry is, since the nebular grid tabulates luminosity per ionizing photon
   and multiplies by `Q_H` afterwards with `neb_logU` an independent grid axis, so
@@ -1773,16 +1789,13 @@ behavior and both measured, recorded here so they are not rediscovered as bugs.
 **Channel coupling makes the objective sensitive to the line block.** The
 profiled quadratic fits one amplitude `a_star = B/A` across the concatenated
 photometry and line vectors, so a perturbation confined to the line entries
-moves the residuals of every entry. One consequence is that the
-`FeaturePrecomp` line LUT becomes observable in the objective for the first
-time: measured on the wNE grid, the LUT's line fluxes differ from the exact
-ones by **4.8e-05 to 1.0e-03** relative, and the profiled objective moves
-4.3e-05 where the unprofiled objective moved 4.7e-08. The unprofiled figure was
-not evidence that the LUT is accurate -- it was evidence that the objective
-barely depended on the quantity the LUT approximates. This is not a fidelity
-problem for inference (1e-4 against 5% line errors is 0.002 sigma), but a
-LUT-versus-exact comparison must now say which objective it is measuring
-through.
+moves the residuals of every entry. An error in the `FeaturePrecomp` line LUT
+is therefore visible in the profiled objective and nearly invisible in the
+unprofiled one: a LUT with 4.8e-05 to 1.0e-03 relative line errors moved the
+first by 4.3e-05 and the second by 4.7e-08. The LUT now applies the dust screen
+inside each window (#2677) and agrees with the exact line fluxes on the wNE
+grid to better than 1e-9, but a LUT-versus-exact comparison must still say
+which objective it is measuring through.
 
 **Marginalizing the mass removes discrimination that came from the amplitude.**
 Comparing two galaxies' log-posteriors at one fixed theta, the between-galaxy

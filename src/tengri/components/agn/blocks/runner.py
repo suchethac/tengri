@@ -57,6 +57,7 @@ import numpy as np
 from jax import Array
 
 from tengri.components.agn._lbol_reference import (
+    needs_rescale,
     reference_evaluation,
     rescale,
 )
@@ -74,6 +75,7 @@ from tengri.components.agn._params import (
 from tengri.components.agn._phys import COS_INC_ISOTROPIC_REFERENCE
 from tengri.components.agn._publication import log10_emitted_bolometric
 from tengri.components.agn._skirtor_agnfitter_sightline import resolve_retired_incl_skirtor
+from tengri.components.agn.blocks._consumes import EDDINGTON_DERIVING_DISCS
 from tengri.components.agn.blocks._grahsp_recipe import (
     GRAHSP_DISC_BLOCKS,
     grahsp_disc_share,
@@ -121,7 +123,10 @@ from tengri.components.agn.blocks.torus_screen import (
     torus_screen_geometry,
     torus_screen_transmission,
 )
-from tengri.components.agn.disc import kubota_done_unemitted_fraction
+from tengri.components.agn.disc import (
+    derived_log_eddington_ratio,
+    kubota_done_unemitted_fraction,
+)
 from tengri.components.agn.fritz import (
     FritzGrid,
     fritz_disc_dust_ratio,
@@ -152,7 +157,8 @@ from tengri.utils.scale import (
 #: (``qsogen``, ``grahsp``, ``grahsp_mn12``), which already encode an
 #: inclination-averaged SED; masking them would be double-counting. The
 #: dusty-screen tori (skirtor/fritz) are handled by their own
-#: wavelength-dependent screen above.
+#: wavelength-dependent screen above. The AGNfitter-rX library tori
+#: (``LIBRARY_GEOMETRY_TORI``) take no mask either.
 _SELF_CONTAINED_TORI: frozenset[str] = frozenset({"none", "qsogen", "grahsp", "grahsp_mn12"})
 
 #: Fixed wavelength grids [A] on which the runner measures the bolometric integrals
@@ -742,6 +748,7 @@ def compose_l_nu(
     strict_keys: bool = True,
     _ledger_row: bool = False,
     _l5100_disc: Array | None = None,
+    sed_unit_log10: float = 0.0,
     **params,
 ) -> Array | tuple[Array, float]:
     r"""Compose AGN-side :math:`L_\nu` from per-stage block implementations.
@@ -798,6 +805,9 @@ agn_torus_block, agn_attenuation_block : str
         runner"). It re-evaluates the chain on a fixed grid at the sightline and at the
         quadrature sightlines, so only the component's final evaluation asks for it.
         Default: False.
+    sed_unit_log10 : float, optional
+        Log10 of the SED unit; returned SED and sub-block SEDs are L_nu / 10**sed_unit_log10.
+        L_2500/L_4400 scalars and every log10 entry stay physical. Default: 0.0.
     strict_keys : bool, optional
         Refuse a keyword no selected block and not the runner reads
         (``_unread_keys.refuse_unread_keys``). The AGN component and the presets call through
@@ -882,6 +892,18 @@ agn_torus_block, agn_attenuation_block : str
     # blocks (power-law, template-based tori) ignore the kwarg.
     if _use_ref:
         params = {**params, "agn_log_lbol_shape": agn_log_lbol}
+
+    # One Eddington ratio per model (#3750): a disc that derives its ratio from the luminosity
+    # and the mass hands the same value to every line block. agn_log_ledd is not a parameter
+    # of these configurations (Parameters refuses it), so this replaces the declared default
+    # the line grids would otherwise read. The TRUE luminosity, not the float32 reference one.
+    if agn_disc_block in EDDINGTON_DERIVING_DISCS:
+        params = {
+            **params,
+            "agn_log_ledd": derived_log_eddington_ratio(
+                agn_log_lbol, params.get("agn_log_mbh", DEFAULT_AGN_LOG_MBH)
+            ),
+        }
 
     # Pre-loaded template libraries are forwarded to each stage under a stable
     # kwarg name blocks recognize (``templates``). The lookup is PER STAGE:
@@ -2133,18 +2155,20 @@ agn_torus_block, agn_attenuation_block : str
     # Blocks were evaluated at ``_AGN_LBOL_REF``; we rescale the magnitude now
     # in log10 space so the true ``agn_log_lbol`` luminosity is recovered
     # without overflow.
-    if _use_ref:
-        L_nu_final = rescale(L_nu_result, _log_scale_offset)
-        L_2500_final = rescale(L_2500_intrinsic, _log_scale_offset)
-        L_4400_final = rescale(L_4400_intrinsic, _log_scale_offset)
-        components_final = (
-            rescale(components, _log_scale_offset) if components is not None else None
-        )
+    if needs_rescale(_use_ref, sed_unit_log10):
+        if _use_ref:
+            _hat_offset = (
+                _log_scale_offset - sed_unit_log10 if sed_unit_log10 != 0.0 else _log_scale_offset
+            )
+        else:
+            _hat_offset = -sed_unit_log10
+        L_nu_final = rescale(L_nu_result, _hat_offset)
+        components_final = rescale(components, _hat_offset) if components is not None else None
     else:
         L_nu_final = L_nu_result
-        L_2500_final = L_2500_intrinsic
-        L_4400_final = L_4400_intrinsic
         components_final = components
+    L_2500_final = rescale(L_2500_intrinsic, _log_scale_offset) if _use_ref else L_2500_intrinsic
+    L_4400_final = rescale(L_4400_intrinsic, _log_scale_offset) if _use_ref else L_4400_intrinsic
 
     # Line-of-sight isotropic-equivalent bolometric luminosity of the direct emission
     # (``log_L_agn_direct_los``): the disc block's own spectrum at the viewing angle, integrated
@@ -2175,6 +2199,7 @@ agn_torus_block, agn_attenuation_block : str
         _w_l = ledger_wave(wave.dtype, block_edges(_selectors))
 
         def _ledger_eval(mu):
+            # Ledger integrations require physical outputs, so leave sed_unit_log10 at zero.
             return compose_l_nu(
                 _w_l,
                 agn_log_lbol,
@@ -2366,9 +2391,10 @@ def composable_agn_l_nu(
     torus_below_index: BelowLibraryIndex | None = None,
     return_ledger: bool = False,
     strict_keys: bool = True,
+    sed_unit_log10: float = 0.0,
     **params,
 ) -> Array | tuple[Array, float]:
-    r"""AGN_MODELS["composable"] entry point: :data:`L_ν` in erg/s/Hz.
+    r"""AGN_MODELS["composable"] entry point: ``L_ν`` in erg/s/Hz.
 
     Thin wrapper around :func:`compose_l_nu` matching the AGN_MODELS
     registry signature::
@@ -2461,6 +2487,7 @@ agn_torus_block, agn_attenuation_block : str, optional
         torus_below_index=torus_below_index,
         return_ledger=return_ledger,
         strict_keys=strict_keys,
+        sed_unit_log10=sed_unit_log10,
         **params,
     )
     if return_l2500 and return_components:

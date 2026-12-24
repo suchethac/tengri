@@ -57,9 +57,10 @@ def _sfh_dict(family) -> dict:
     sfh = {
         "type": family,
         "log_total_mass": Fixed(10.0),
-        "tx_frac_0": Fixed(0.3),
-        "tx_frac_1": Fixed(0.5),
-        "tx_frac_2": Fixed(0.8),
+        # physical tx = (0.3, 0.5, 0.8); unit latents mapped to ordered times
+        "tx_z_0": Fixed(0.643143),
+        "tx_z_1": Fixed(0.503091),
+        "tx_z_2": Fixed(0.651163),
         "all_params": Fixed(DEFAULT),
     }
     if family == "dense_basis":
@@ -100,7 +101,7 @@ def test_mass_formed_inside_age_at_z(family, z, synthetic_ssp_wide):
     # drop that half-cell and read 5e-4 of the mass as missing.
     tengri_age_yr = assert_grid_ends_at_age_of_universe(lbt_yr, sfr, z)
     assert abs(tengri_age_yr / age_yr - 1.0) < 1e-6
-    mass_all = float(np.trapezoid(sfr, lbt_yr))
+    mass_all = float(np.trapezoid(sfr, lbt_yr) + sfr[0] * lbt_yr[0])  # first cell, #3228
     assert mass_all == pytest.approx(formed, rel=1e-9), (
         f"{family} z={z}: integral over [0, age(z)] {mass_all:.6e} vs formed {formed:.6e}"
     )

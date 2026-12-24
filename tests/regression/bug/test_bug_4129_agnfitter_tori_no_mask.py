@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """The AGNfitter-rX library tori take no gray Type-1/2 mask; their disc reddening is free (#4129).
 
-Owner ruling 2026-12-21. AGNfitter-rX models the total as SB + BB + GA + TO and obscures the
+AGNfitter-rX models the total as SB + BB + GA + TO and obscures the
 disc (BBB) only through its own EBVbbb; the torus inclination and opening angle select the
 torus template and never multiply the disc or the lines. tengri applied a hidden 30 deg gray
 mask to these six tori, which removed 99.8 % of the disc and broad lines at i = 70 deg (measured

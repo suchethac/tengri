@@ -13,7 +13,7 @@ The reference is the stellar component's own history,
 ``predict_state(p).derived["sfr_history"]`` on ``derived["sfh_grid_lbt_yr"]``.
 Both come from one SFH function with one set of kwargs, so they agree to
 rounding: the tolerance is ``rtol=1e-9``. An injection of the z = 0 age
-(13.47 Gyr) in place of age(z = 2) = 3.28 Gyr moves the history by order
+(13.79 Gyr) in place of age(z = 2) = 3.28 Gyr moves the history by order
 unity, so it fails every comparison by many orders of magnitude.
 
 References
@@ -42,7 +42,7 @@ from tests._cosmic_time import assert_grid_ends_at_age_of_universe
 
 pytestmark = pytest.mark.contract
 
-#: Redshift at which age(z) = 3.28 Gyr, far from the z = 0 age of 13.47 Gyr.
+#: Redshift at which age(z) = 3.28 Gyr, far from the z = 0 age of 13.79 Gyr.
 _Z = 2.0
 _Z_OTHER = 0.5
 
@@ -112,10 +112,11 @@ def _component_history(model, params):
 
 
 def _window_mean(age_yr, sfr, window_yr):
-    """Mean SFR over lookback <= window, with the weights of ``predict_sfh_quantities``."""
-    dt = np.gradient(age_yr)
-    mask = age_yr <= window_yr
-    return float(np.sum(np.where(mask, sfr * dt, 0.0)) / max(np.sum(np.where(mask, dt, 0.0)), 1.0))
+    """Formed mass over lookback [0, window] divided by window (first cell held flat, #3228)."""
+    inside = age_yr <= window_yr
+    t = np.append(age_yr[inside], window_yr)
+    s = np.append(sfr[inside], np.interp(window_yr, age_yr, sfr))
+    return float((np.trapezoid(s, t) + s[0] * t[0]) / window_yr)
 
 
 @pytest.mark.parametrize("family", _BUILDABLE)

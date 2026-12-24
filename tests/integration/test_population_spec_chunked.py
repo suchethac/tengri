@@ -32,9 +32,10 @@ def spec():
         mean_sfh_type="dense_basis",
         sfh_db_log_total_mass=Uniform(8, 12),
         sfh_db_log_sfr_inst=Uniform(-3, 3),
-        sfh_db_tx_frac_0=Uniform(0.05, 0.95),
-        sfh_db_tx_frac_1=Uniform(0.05, 0.95),
-        sfh_db_tx_frac_2=Uniform(0.05, 0.95),
+        # unit latents mapped to ordered times by ordered_tx_from_latents
+        sfh_db_tx_z_0=Uniform(0.0, 1.0),
+        sfh_db_tx_z_1=Uniform(0.0, 1.0),
+        sfh_db_tx_z_2=Uniform(0.0, 1.0),
         met_logzsol=Fixed(0.0),
         dust_tau_bc=Fixed(0.0),
         dust_tau_diff=Uniform(0.0, 2.0),
@@ -92,7 +93,7 @@ def test_spectrum_chunked_consistency_multiple_calls(ssp, spec, wave_obs):
         np.testing.assert_array_equal(fluxes_chunked[i], fluxes_chunked[0])
 
     # Chunked should match unchunked (bitwise)
-    np.testing.assert_allclose(fluxes_chunked[0], fluxes_unchunked[0], rtol=1e-12, atol=1e-15)
+    np.testing.assert_allclose(fluxes_chunked[0], fluxes_unchunked[0], rtol=1e-12, atol=0.0)
 
 
 def test_spectrum_chunked_across_wavelengths(ssp, spec):
@@ -127,6 +128,6 @@ def test_spectrum_chunked_across_wavelengths(ssp, spec):
             flux_c,
             flux_u,
             rtol=1e-12,
-            atol=1e-15,
+            atol=0.0,
             err_msg=f"Mismatch for wave_rest_range={wave_rest_range}",
         )

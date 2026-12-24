@@ -28,7 +28,7 @@ from tengri.observation.spectral_indices import SpectralIndexData
 from tengri.observation.spectroscopy import Spectroscopy, static_redshift
 from tengri.parameters.priors import Distribution
 from tengri.parameters.resolve import require_redshift
-from tengri.utils.scale import apply_log10_scale, log10_flux_scale
+from tengri.utils.scale import add_sed_unit, apply_log10_scale, log10_flux_scale
 
 _OBSERVATION_DEPRECATION_WARNED = False
 
@@ -211,13 +211,16 @@ def _nebular_lines_rest_sed(state) -> jnp.ndarray:
     Raises
     ------
     ValueError
-        If ``nebular_line_frac`` was not published.
+        If ``nebular_line_frac`` or ``sed_nebular`` was not published: the
+        baked-in (template-mode) backend publishes neither, and its lines are
+        baked into the SSP, so there is nothing to drop.
     """
     derived = getattr(state, "derived", None)
     frac = None if derived is None else derived.get("nebular_line_frac")
-    if frac is None:
+    sed_neb = None if derived is None else derived.get("sed_nebular")
+    if frac is None or sed_neb is None:
         raise ValueError(NEBULAR_LINES_OFF_NEEDS_FRACTION + ".")
-    return jnp.asarray(derived["sed_nebular"]) * jnp.asarray(frac)
+    return jnp.asarray(sed_neb) * jnp.asarray(frac)
 
 
 def _split_stellar_and_instrument_only_sed(
@@ -693,6 +696,10 @@ def project_spectrum_kernel_split(
            Redshift z ~ 3: Survey Description and Full Data Set."
            ApJ, 592, 728. arXiv:astro-ph/0305378.
     """
+    if getattr(state, "sed_unit_log10", 0.0) != 0.0:
+        # #1388: ``sed_rest`` is hat = L_nu / U, so the 1/(4 pi d_L^2) flux scale needs U more,
+        # which is d_L / 2**50 (a power of two, exact) in the shared kernels below.
+        dl_cm = dl_cm / 2.0**50
     from tengri.observation.spectrum import (
         _serves_on_lattice,
         broaden_velocity_only,
@@ -710,6 +717,12 @@ def project_spectrum_kernel_split(
     has_lyc_edge = derived is not None and derived.get("lyc_transmission") is not None
     # Rest-frame line light to drop from the instrument-only group (None keeps the lines).
     lines_rest = None if nebular_lines else _nebular_lines_rest_sed(state)
+    # Whether any instrument-only light exists at all, decided structurally (#3868):
+    # a template-mode (baked-in) nebular publishes no ``sed_nebular``, and a model
+    # without shock / AGN lines / line contribution then has nothing for the
+    # instrument-only projection to act on, so that projection is skipped entirely
+    # instead of integrating a zero array through the LSF lattice.
+    has_instrument_only = _has_instrument_only_group(state)
 
     if z_window is None and window_z is not None:
         z_window = (float(window_z), float(window_z))
@@ -762,25 +775,28 @@ def project_spectrum_kernel_split(
                 z_window=z_window,
                 lattice_window=lattice_window,
             )
-            flux_instrument_only = project_spectrum(
-                sed_instrument_only,
-                wave_rest,
-                wave_obs,
-                redshift,
-                dl_cm,
-                resolution=resolution,
-                sigma_lib_kms=sigma_lib_kms,
-                n_bins=n_bins,
-                lsf_pad_pixels=lsf_pad_pixels,
-                sigma_v_kms=0.0,
-                cal_coeffs=None,
-                conserving=conserving,
-                has_lyc_edge=has_lyc_edge,
-                resolution_matrix=resolution_matrix,
-                z_window=z_window,
-                lattice_window=lattice_window,
-            )
-            flux = flux_stellar + flux_instrument_only
+            if has_instrument_only:
+                flux_instrument_only = project_spectrum(
+                    sed_instrument_only,
+                    wave_rest,
+                    wave_obs,
+                    redshift,
+                    dl_cm,
+                    resolution=resolution,
+                    sigma_lib_kms=sigma_lib_kms,
+                    n_bins=n_bins,
+                    lsf_pad_pixels=lsf_pad_pixels,
+                    sigma_v_kms=0.0,
+                    cal_coeffs=None,
+                    conserving=conserving,
+                    has_lyc_edge=has_lyc_edge,
+                    resolution_matrix=resolution_matrix,
+                    z_window=z_window,
+                    lattice_window=lattice_window,
+                )
+                flux = flux_stellar + flux_instrument_only
+            else:
+                flux = flux_stellar
         elif resolution is None:
             flux = project_spectrum(
                 sed_atten if lines_rest is None else sed_atten - lines_rest,
@@ -823,24 +839,27 @@ def project_spectrum_kernel_split(
                 z_window=z_window,
                 lattice_window=lattice_window,
             )
-            flux_instrument_only = project_spectrum(
-                sed_instrument_only,
-                wave_rest,
-                wave_obs,
-                redshift,
-                dl_cm,
-                resolution=resolution_scaled,
-                sigma_lib_kms=0.0,
-                n_bins=n_bins,
-                lsf_pad_pixels=lsf_pad_pixels,
-                sigma_v_kms=0.0,
-                cal_coeffs=None,
-                conserving=conserving,
-                has_lyc_edge=has_lyc_edge,
-                z_window=z_window,
-                lattice_window=lattice_window,
-            )
-            flux = flux_stellar + flux_instrument_only
+            if has_instrument_only:
+                flux_instrument_only = project_spectrum(
+                    sed_instrument_only,
+                    wave_rest,
+                    wave_obs,
+                    redshift,
+                    dl_cm,
+                    resolution=resolution_scaled,
+                    sigma_lib_kms=0.0,
+                    n_bins=n_bins,
+                    lsf_pad_pixels=lsf_pad_pixels,
+                    sigma_v_kms=0.0,
+                    cal_coeffs=None,
+                    conserving=conserving,
+                    has_lyc_edge=has_lyc_edge,
+                    z_window=z_window,
+                    lattice_window=lattice_window,
+                )
+                flux = flux_stellar + flux_instrument_only
+            else:
+                flux = flux_stellar
     else:
         # IGM present: #2589 three-stage split. sigma_v broadens the
         # stellar piece first (rest grid, pre-IGM); igm_trans then
@@ -940,25 +959,28 @@ def project_spectrum_kernel_split(
                     z_window=z_window,
                     lattice_window=lattice_window,
                 )
-                flux_instrument_only = project_spectrum(
-                    sed_instrument_only,
-                    wave_rest,
-                    wave_obs,
-                    redshift,
-                    dl_cm,
-                    resolution=resolution,
-                    sigma_lib_kms=sigma_lib_kms,
-                    n_bins=n_bins,
-                    lsf_pad_pixels=lsf_pad_pixels,
-                    sigma_v_kms=0.0,
-                    cal_coeffs=None,
-                    conserving=conserving,
-                    has_lyc_edge=has_lyc_edge,
-                    resolution_matrix=resolution_matrix,
-                    z_window=z_window,
-                    lattice_window=lattice_window,
-                )
-                flux = flux_stellar + flux_instrument_only
+                if has_instrument_only:
+                    flux_instrument_only = project_spectrum(
+                        sed_instrument_only,
+                        wave_rest,
+                        wave_obs,
+                        redshift,
+                        dl_cm,
+                        resolution=resolution,
+                        sigma_lib_kms=sigma_lib_kms,
+                        n_bins=n_bins,
+                        lsf_pad_pixels=lsf_pad_pixels,
+                        sigma_v_kms=0.0,
+                        cal_coeffs=None,
+                        conserving=conserving,
+                        has_lyc_edge=has_lyc_edge,
+                        resolution_matrix=resolution_matrix,
+                        z_window=z_window,
+                        lattice_window=lattice_window,
+                    )
+                    flux = flux_stellar + flux_instrument_only
+                else:
+                    flux = flux_stellar
             elif resolution is None:
                 flux = project_spectrum(
                     sed_stellar + sed_instrument_only,
@@ -996,24 +1018,27 @@ def project_spectrum_kernel_split(
                     z_window=z_window,
                     lattice_window=lattice_window,
                 )
-                flux_instrument_only = project_spectrum(
-                    sed_instrument_only,
-                    wave_rest,
-                    wave_obs,
-                    redshift,
-                    dl_cm,
-                    resolution=resolution_scaled,
-                    sigma_lib_kms=0.0,
-                    n_bins=n_bins,
-                    lsf_pad_pixels=lsf_pad_pixels,
-                    sigma_v_kms=0.0,
-                    cal_coeffs=None,
-                    conserving=conserving,
-                    has_lyc_edge=has_lyc_edge,
-                    z_window=z_window,
-                    lattice_window=lattice_window,
-                )
-                flux = flux_stellar + flux_instrument_only
+                if has_instrument_only:
+                    flux_instrument_only = project_spectrum(
+                        sed_instrument_only,
+                        wave_rest,
+                        wave_obs,
+                        redshift,
+                        dl_cm,
+                        resolution=resolution_scaled,
+                        sigma_lib_kms=0.0,
+                        n_bins=n_bins,
+                        lsf_pad_pixels=lsf_pad_pixels,
+                        sigma_v_kms=0.0,
+                        cal_coeffs=None,
+                        conserving=conserving,
+                        has_lyc_edge=has_lyc_edge,
+                        z_window=z_window,
+                        lattice_window=lattice_window,
+                    )
+                    flux = flux_stellar + flux_instrument_only
+                else:
+                    flux = flux_stellar
 
     if cal_coeffs is not None:
         from tengri.observation.calibration import apply_calibration
@@ -1087,7 +1112,7 @@ class Observation:
         obs = Observation(
             photometry=Photometry.from_names(["jwst_f200w", "jwst_f356w"]),
             spectroscopy=Spectroscopy(wave_obs=wave_obs, instrument="jwst_nirspec_prism"),
-            noise=NoiseModel(calibration_floor=Uniform(0.01, 0.15)),
+            noise=NoiseModel(noise_frac_cal=Uniform(0.01, 0.15)),
         )
 
     """
@@ -1955,6 +1980,9 @@ class Observation:
                 from tengri.utils.physics_constants import TEN_PC_CM
 
                 dl_rest = TEN_PC_CM  # 10 pc in cm
+                if getattr(state, "sed_unit_log10", 0.0) != 0.0:
+                    # #1388: ``sed_rest`` is hat = L_nu / U; d_L / 2**50 (exact) carries the U.
+                    dl_rest = dl_rest / 2.0**50
                 n_real = self.photometry.n_filters
                 # ``sed_rest``, NOT ``sed_atten`` (#1115). ``phot_rest_fnu`` is the
                 # SED reprojected at z=0, d_L=10 pc, the galaxy as it is. The IGM is
@@ -2551,14 +2579,19 @@ class Observation:
         z = jnp.asarray(require_redshift(params, "observation.observation.predict_via_precomp"))
         dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
         log10_cos = log10_flux_scale(z, dl_cm)
-        phot_fnu = apply_log10_scale(total_lnu, log10_cos)
+        phot_fnu = apply_log10_scale(
+            total_lnu, add_sed_unit(log10_cos, getattr(state, "sed_unit_log10", 0.0))
+        )
 
         # phot_rest_fnu: the SED reprojected at z=0, d_L=10 pc, the galaxy as it is.
         from tengri.utils.physics_constants import TEN_PC_CM
 
         # 1/(4 pi (10 pc)^2) ~ 8e-41 is subnormal in float32, so it is applied as a
         # log10 offset (#3361), never as a standalone linear factor.
-        phot_rest_fnu = apply_log10_scale(_restband_lnu(state), log10_flux_scale(0.0, TEN_PC_CM))
+        phot_rest_fnu = apply_log10_scale(
+            _restband_lnu(state),
+            add_sed_unit(log10_flux_scale(0.0, TEN_PC_CM), getattr(state, "sed_unit_log10", 0.0)),
+        )
 
         # IGM / DLA attenuation. The IGM component publishes its full
         # transmission curve on the dense rest grid even under WavePrecomp, so
@@ -2667,12 +2700,15 @@ class Observation:
                 # the IGM twice.
                 other_lnu = total_lnu - stellar_attenuated
                 phot_fnu = apply_log10_scale(
-                    other_lnu * igm_factor + correction + stellar_attenuated_igm, log10_cos
+                    other_lnu * igm_factor + correction + stellar_attenuated_igm,
+                    add_sed_unit(log10_cos, getattr(state, "sed_unit_log10", 0.0)),
                 )
             else:
                 phot_fnu = phot_fnu * igm_factor
                 if rest_t is not None and reach is not None:
-                    phot_fnu = phot_fnu + apply_log10_scale(correction, log10_cos)
+                    phot_fnu = phot_fnu + apply_log10_scale(
+                        correction, add_sed_unit(log10_cos, getattr(state, "sed_unit_log10", 0.0))
+                    )
 
         out = {"phot_fnu": phot_fnu, "phot_rest_fnu": phot_rest_fnu}
 
@@ -2784,20 +2820,17 @@ class Observation:
         t_bc = state.derived.get("dust_spec_bc_transmission_precomp")
         t_diff = state.derived.get("dust_spec_diff_transmission_precomp")
         t_single = state.derived.get("dust_spec_transmission_precomp")
-        per_age = state.derived.get("stellar_spec_lnu_per_age_precomp")
+        stellar_young = state.derived.get("stellar_spec_lnu_young_precomp")
         # The instrument-only bucket (nebular emission after dust), mirroring the exact
         # path's ``sed_nebular`` group; the stellar bucket is the remainder.
         nebular_dust = nebular_phi
 
-        if t_bc is not None and t_diff is not None and per_age is not None:
+        if t_bc is not None and t_diff is not None and stellar_young is not None:
             # Two-component (Charlot & Fall): each node mixes the young population
             # (birth cloud + diffuse) and the old one (diffuse only) by the node's
             # young mass fraction: T(a, λ) = y·T_diff·T_bc + (1 − y)·T_diff.
-            y_age = state.derived["dust_young_indicator"]
-            atten_per_age = t_diff[None, :] * (
-                y_age[:, None] * t_bc[None, :] + (1.0 - y_age[:, None])
-            )  # (n_age, n_pix)
-            stellar_attenuated = jnp.sum(per_age * atten_per_age, axis=0)
+            # Summed over age, that is the y-weighted family and the rest.
+            stellar_attenuated = t_diff * (t_bc * stellar_young + (stellar_phi - stellar_young))
             # Nebular emission is lit by stars of every age: the dust component
             # publishes its screen at the pixels, the interval mixture weighted by
             # each interval's share of the ionizing luminosity.
@@ -2858,7 +2891,8 @@ class Observation:
         # spec_rest_fnu: the same sum at z = 0 and 10 pc, with no IGM and no instrument.
         # Log10 offset for the same reason as phot_rest_fnu (#3361).
         spec_rest_fnu = apply_log10_scale(
-            _at_pixels(total_spec_lnu), log10_flux_scale(0.0, TEN_PC_CM)
+            _at_pixels(total_spec_lnu),
+            add_sed_unit(log10_flux_scale(0.0, TEN_PC_CM), getattr(state, "sed_unit_log10", 0.0)),
         )
 
         # IGM / DLA attenuation of the observed-frame flux, as the mean over each cell.
@@ -2893,7 +2927,9 @@ class Observation:
                 or contrib_phi is not None
             ):
                 pixel_lnu = pixel_lnu + _at_pixels(nebular_dust, resolution=resolution)
-        spec_fnu = lnu_to_fnu(pixel_lnu, dl_cm, z)
+        # #1388: the cell SEDs are hat = L_nu / U; d_L / 2**50 (exact) carries the extra U.
+        dl_cm_eff = dl_cm / 2.0**50 if getattr(state, "sed_unit_log10", 0.0) != 0.0 else dl_cm
+        spec_fnu = lnu_to_fnu(pixel_lnu, dl_cm_eff, z)
 
         # Flux calibration, the same Chebyshev polynomial the exact path applies
         # inside ``project_spectrum`` (#1046).

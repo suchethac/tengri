@@ -73,7 +73,6 @@ from tengri import (
 )
 from tengri.analysis.plotting import plot_filter_curves
 from tengri.units import erg_per_s_to_lsun, lnu_to_llambda
-from tengri.xray import xray_total
 
 setup_style()
 
@@ -171,19 +170,14 @@ citations.print_citations(model)
 # %% [markdown]
 # ## Panchromatic anatomy
 #
-# Every component is drawn on one rest-frame wavelength grid. The stellar components share the stellar color, and each physical component has one color throughout this notebook. The dashed curve is the stellar continuum before dust, and the dash-dot and dotted curves are the X-ray component at two column densities. The title gives the stellar mass as a power of ten, the star formation rate and the AGN bolometric luminosity, all read from the assembled model.
+# Every component is drawn on one rest-frame wavelength grid. The stellar components share the stellar color, and each physical component has one color throughout this notebook. The dashed curve is the stellar continuum before dust, and the dash-dot and dotted curves are the X-ray component at two column densities. The title gives the surviving stellar mass as a power of ten, the star formation rate averaged over the last 100 Myr and the AGN bolometric luminosity, all read from the prediction.
 
 # %%
 params = model.spec.sample(jax.random.PRNGKey(0))
-state = model.predict_state(params)
-
-wave_aa = np.asarray(state.wave)  # Å
+pred = model.predict(params)
+comp = {key: np.asarray(val) for key, val in pred.sed.components.items()}
+wave_aa = np.asarray(pred.wave_rest)  # Å
 wave_um = wave_aa / 1e4
-
-
-def _comp(key):
-    arr = state.derived.get(key)
-    return None if arr is None else np.asarray(arr)
 
 
 def nu_lnu(wave, lnu):
@@ -192,37 +186,31 @@ def nu_lnu(wave, lnu):
     nu*L_nu and lambda*L_lambda are the same quantity, so the public unit conversion
     gives it without hand-rolling a speed-of-light literal.
     """
-    return None if lnu is None else wave * lnu_to_llambda(lnu, wave)
+    return wave * lnu_to_llambda(lnu, wave)
 
 
 def nu_lnu_lsun(lnu):
-    return None if lnu is None else erg_per_s_to_lsun(nu_lnu(wave_aa, lnu))
+    return erg_per_s_to_lsun(nu_lnu(wave_aa, lnu))
 
 
-lnu_age = _comp("lnu_age")
-sed_stars = lnu_age.sum(axis=0) if lnu_age is not None else None
-sed_total = np.asarray(state.sed_intrinsic)
+sed_stars = np.asarray(comp["sed_intrinsic"])
+sed_total = np.asarray(pred.rest_sed())
 
-# The X-ray component from the build is the XRB plus hot gas plus AGN corona at the
-# default column N_H = 1e20. The obscured variant is computed with the public
-# tengri.xray API at N_H = 1e23 from the same 2500 Å luminosity.
-_sfr = float(state.derived["sfr"])
-_mstar = 10.0 ** float(state.derived["log_mstar"])
-_l2500 = float(state.derived.get("L_2500_intrinsic", 0.0))
-if _l2500 <= 0.0:
-    _l2500 = float(state.derived["L_agn_bol"]) / (5.15 * 1.199e15)
-sed_xray_unobs = _comp("sed_xray")
-sed_xray_obsc = np.asarray(
-    xray_total(wave_aa, sfr=_sfr, stellar_mass=_mstar, l_2500_30deg=_l2500, log_nh=23.0)
-)
+# The X-ray component is X-ray binaries plus hot gas plus the AGN corona at the
+# default column N_H = 1e20; the obscured curve is the same model at N_H = 1e23.
+sed_xray_unobs = comp["sed_xray"]
+obscured = deepcopy(anatomy)
+obscured["xray"]["log_nh"] = 23.0
+pred_obscured = SEDModel.build(ssp_data=ssp, observation=obs, **obscured).predict(params)
+sed_xray_obsc = np.asarray(pred_obscured.sed.components["sed_xray"])
 
 CURVES = [
     (sed_stars, "Stars, intrinsic (no dust)", COMPONENT_COLORS["stellar"], "--", 1.1),
-    (_comp("sed_dust_attenuated"), "Stars, attenuated", COMPONENT_COLORS["stellar"], "-", 1.6),
-    (_comp("sed_nebular"), "Nebular (Cue: continuum + lines)", COMPONENT_COLORS["nebular"], "-", 1.0),
-    (_comp("sed_dust_ir"), "Dust emission (Dale 2014)", COMPONENT_COLORS["dust_emission"], "-", 1.4),
-    (_comp("sed_agn"), "AGN (disc + SKIRTOR torus + NLR)", COMPONENT_COLORS["agn"], "-", 1.4),
-    (_comp("sed_radio"), "Radio (SF + AGN)", COMPONENT_COLORS["radio"], "-", 1.4),
+    (comp["sed_attenuated"], "Stars, attenuated", COMPONENT_COLORS["stellar"], "-", 1.6),
+    (comp["sed_nebular"], "Nebular (Cue: continuum + lines)", COMPONENT_COLORS["nebular"], "-", 1.0),
+    (comp["sed_dust_ir"], "Dust emission (Dale 2014)", COMPONENT_COLORS["dust_emission"], "-", 1.4),
+    (comp["sed_agn"], "AGN (disc + SKIRTOR torus + NLR)", COMPONENT_COLORS["agn"], "-", 1.4),
+    (comp["sed_radio"], "Radio (SF + AGN)", COMPONENT_COLORS["radio"], "-", 1.4),
     (sed_xray_unobs, r"X-ray, $N_{\rm H}=10^{20}\,$cm$^{-2}$", COMPONENT_COLORS["xray"], "-.", 1.4),
     (sed_xray_obsc, r"X-ray, $N_{\rm H}=10^{23}\,$cm$^{-2}$ (obscured)", COMPONENT_COLORS["xray"], ":", 1.8),
 ]
@@ -273,9 +261,9 @@ ax.set_ylabel(r"$\nu L_\nu$  [$L_\odot$]")
 secax = ax.secondary_xaxis("top", functions=(lambda w: 2.998e14 / w, lambda f: 2.998e14 / f))
 secax.set_xlabel(r"rest-frame frequency $\nu$  [Hz]")
 
-m_star_log = float(state.derived["log_mstar"])
-sfr = float(state.derived["sfr"])
-log_lagn = np.log10(erg_per_s_to_lsun(float(state.derived["L_agn_bol"])))
+m_star_log = float(np.log10(pred.stellar_mass_surviving))
+sfr = float(pred.sfr_100myr)
+log_lagn = float(np.log10(pred.properties["L_agn_bol_lsun"]))
 ax.set_title(
     rf"$M_\star = 10^{{{m_star_log:.1f}}}\,M_\odot$, "
     rf"SFR $= {sfr:.0f}\,M_\odot\,$yr$^{{-1}}$, "
@@ -292,8 +280,6 @@ fig.savefig(FIG_DIR / "02_anatomy_moneyshot.png", dpi=300, bbox_inches="tight")
 # The stacked areas give each component's share of the summed rest-frame $L_\nu$ at every wavelength in the range that carries flux. The strip above shows the observed-frame transmission of six filters, for orientation. The cell prints the wavelengths at which the dominant component changes, and the largest mismatch between the component sum and the total model.
 
 # %%
-pred = model.predict(params)
-comp = pred.sed.components
 wave_um_ms = np.asarray(comp["wavelength"]) / 1e4
 
 STACK = [
@@ -381,7 +367,7 @@ fig.savefig(FIG_DIR / "02_anatomy_fractions.png", dpi=300, bbox_inches="tight")
 # %%
 base = recipes.star_forming_photometry()
 base["sfh"]["all_params"] = Fixed(DEFAULT)
-base["dust_attenuation"]["all_params"] = Fixed(DEFAULT)
+base["dust_attenuation"]["other_params"] = Fixed(DEFAULT)
 base["dust_emission"]["all_params"] = Fixed(DEFAULT)
 base["redshift"] = Fixed(0.5)
 
@@ -426,17 +412,16 @@ for label, make in sfh_builders.items():
     cfg["sfh"] = make(all_params=Fixed(DEFAULT))
     m = SEDModel.build(ssp_data=ssp, observation=obs, **cfg)
     p = m.spec.sample(jax.random.PRNGKey(0))
-    s = m.predict_state(p)
-    w = np.asarray(s.wave)
-    sed_nu = nu_lnu(w, np.asarray(s.sed_intrinsic))
+    pred_m = m.predict(p)
+    w = np.asarray(pred_m.wave_rest)
+    sed_nu = nu_lnu(w, np.asarray(pred_m.rest_sed()))
     ax.plot(w / 1e4, sed_nu, label=label, color=sfh_colors[label], lw=1.3)
     sfh_pairs.append((w, sed_nu))
     hist = m.predict_sfh(p)
     t_gyr = np.asarray(hist["t_gyr"])
     sfr_t = np.asarray(hist["sfr_mean"])
-    order = np.argsort(t_gyr)
-    formed = np.trapezoid(sfr_t[order], t_gyr[order] * 1e9)
-    print(f"{label}: integrated SFR = {formed:.3e} Msun")
+    formed = float(m.predict_properties(p, names=("stellar_mass",))["stellar_mass"])
+    print(f"{label}: mass formed = {formed:.3e} Msun")
     ax_in.plot(t_gyr, sfr_t, color=sfh_colors[label], lw=1.2)
 ax_in.invert_xaxis()
 ax_in.set_xlabel("lookback time [Gyr]", fontsize=7)
@@ -458,9 +443,9 @@ p = m.spec.sample(jax.random.PRNGKey(0))
 w_ref, sed_ref = None, None
 ratio_pairs = []
 for tau, col in zip(tau_grid, cmap(np.linspace(0.15, 0.85, len(tau_grid)))):
-    s = m.predict_state({**p, "dust_tau_bc": tau})
-    w = np.asarray(s.wave)
-    sed = np.asarray(s.sed_intrinsic)
+    pred_m = m.predict({**p, "dust_tau_bc": tau})
+    w = np.asarray(pred_m.wave_rest)
+    sed = np.asarray(pred_m.rest_sed())
     if sed_ref is None:
         w_ref, sed_ref = w, sed
     ratio = sed / sed_ref
@@ -484,10 +469,10 @@ m = SEDModel.build(ssp_data=ssp, observation=obs, **cfg)
 p = m.spec.sample(jax.random.PRNGKey(0))
 agn_pairs = []
 for log_lbol, col in zip(log_lbol_grid, cmap(np.linspace(0.15, 0.85, len(log_lbol_grid)))):
-    s = m.predict_state({**p, "agn_log_lbol": log_lbol})
-    w = np.asarray(s.wave)
-    sed_agn = np.asarray(s.derived["sed_agn"])
-    l_bol = float(np.log10(erg_per_s_to_lsun(float(s.derived["L_agn_bol"]))))
+    pred_m = m.predict({**p, "agn_log_lbol": log_lbol})
+    w = np.asarray(pred_m.wave_rest)
+    sed_agn = np.asarray(pred_m.sed.components["sed_agn"])
+    l_bol = float(np.log10(pred_m.properties["L_agn_bol_lsun"]))
     print(f"input log L_AGN = {log_lbol:g}: total log L_bol = {l_bol:.2f} Lsun")
     nu_sed = nu_lnu(w, sed_agn)
     ax.plot(w / 1e4, nu_sed, color=col, lw=1.3, label=rf"$\log L_{{\rm AGN}}={log_lbol:g}$")

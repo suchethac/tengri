@@ -41,14 +41,13 @@ from __future__ import annotations
 
 import dataclasses
 import os
-import warnings
 from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
 
 from tengri._cache_keys import array_key, frozen_dataclass_key, stable_digest
-from tengri.utils.atomic_io import atomic_path
+from tengri.utils.precomp_cache import write_cache_file
 
 __all__ = [
     "EXACT_FOLD_PREFIX",
@@ -71,12 +70,14 @@ _CACHE_VERSION = 5
 #: Version of the exact-fold ratio table (:class:`ExactFoldRequest`), separate
 #: from :data:`_CACHE_VERSION` because the two tables change for different
 #: reasons. Bump when :mod:`tengri.components.igm.exact_fold` changes what it stores.
-_EXACT_FOLD_CACHE_VERSION = 5
+_EXACT_FOLD_CACHE_VERSION = 6
 #: 1 -> 2: the entry stores (ratio, with-IGM nodes) stacked, not the ratio alone.
 #: 2 -> 3: the cached with-IGM stellar nodes are weighted by the exact young/old split.
 #: 3 -> 4: sub-band integrals are read off node weights, not as differences of one
 #: running total (#2769); faint-chunk ratios and nodes move by up to 2.5e-7 relative.
 #: 4 -> 5: the entry stores (ratio, nodes, folded integral, folded numerator) stacked (#3541).
+#: 5 -> 6: the entry stores (folded integral, folded numerator) only; the ratio and
+#: with-IGM nodes are not read from the table.
 
 #: File prefix of the exact-fold ratio tables; the node tables use the default.
 EXACT_FOLD_PREFIX = "igm_exact_fold"
@@ -88,9 +89,6 @@ _MEMO: OrderedDict[str, np.ndarray] = OrderedDict()
 #: Tables kept in the memo. The largest is ~0.7 GB and the disk copy serves repeats,
 #: so an unbounded memo holds every model built in the process (#3612).
 _MEMO_MAX_ENTRIES = 2
-
-#: Whether the unwritable-cache warning has been emitted in this process (#3609).
-_STORE_WARNED = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -421,21 +419,11 @@ def store(key: str, table, *, prefix: str = "igm_subband") -> None:
     interrupted mid-write cannot leave a truncated entry that a later run would
     read as valid, and a failed write leaves no temporary file behind.
     """
-    global _STORE_WARNED
     directory = cache_dir()
     if directory is None:
         return
-    path = directory / f"{prefix}_{key}.npz"
-    try:
-        directory.mkdir(parents=True, exist_ok=True)
-        # atomic_path keeps the ``.npz`` suffix, which savez_compressed needs.
-        with atomic_path(path) as tmp:
-            np.savez_compressed(tmp, table=np.asarray(table))
-    except OSError as exc:
-        if not _STORE_WARNED:
-            _STORE_WARNED = True
-            warnings.warn(
-                f"IGM cache directory {directory} is not writable ({exc}); "
-                "tables are recomputed instead of cached.",
-                stacklevel=2,
-            )
+    write_cache_file(
+        directory,
+        f"{prefix}_{key}.npz",
+        lambda tmp: np.savez_compressed(tmp, table=np.asarray(table)),
+    )

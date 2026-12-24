@@ -15,6 +15,9 @@ PROVENANCE = (
     "loaded. "
     "Identical runs varied by up to 1.6x in peak RSS on this machine; baselines are the maximum "
     "of the measured runs. "
+    "cpu_seconds of quickstart_sdss, nonparametric_continuity and metallicity_history are the "
+    "larger of two GitHub Linux runner measurements on origin/main 027b0e4ec (runs 50792249593 "
+    "and 51042848462: 476/490, 353/352 and 358/374 s). "
     "photoz_hst_irac not baselined: child killed by the machine memory guard at 6.2-6.7 GB on "
     "main 4946e158a (free-redshift model)."
 )
@@ -84,7 +87,7 @@ CASES = (
         SDSS,
         0.05,
         posterior="mcmc_hmc",
-        baseline=Baseline(cpu_seconds=1876.2, peak_rss_gb=3.73, map_iters=37),
+        baseline=Baseline(cpu_seconds=490.0, peak_rss_gb=3.73, map_iters=37),
     ),
     UseCase(
         "uv_to_mir",
@@ -94,6 +97,14 @@ CASES = (
         seeds=(0, 1),
         baseline=Baseline(cpu_seconds=716.3, peak_rss_gb=4.41, map_iters=79),
         posterior_xfail_issue=3719,
+    ),
+    UseCase(
+        "hmc_multiband",
+        "star_forming_photometry",
+        UV_TO_MIR,
+        0.05,
+        posterior="mcmc_hmc",
+        posterior_xfail_issue=4164,
     ),
     UseCase(
         "quiescent",
@@ -117,7 +128,7 @@ CASES = (
         UV_TO_MIR,
         0.1,
         overrides={"sfh": {"type": "continuity", "all_params": FREE}},
-        baseline=Baseline(cpu_seconds=1373.1, peak_rss_gb=4.60, map_iters=122),
+        baseline=Baseline(cpu_seconds=353.0, peak_rss_gb=4.60, map_iters=122),
         posterior_xfail_issue=3719,
     ),
     UseCase(
@@ -168,7 +179,7 @@ CASES = (
         UV_TO_MIR,
         0.1,
         extra=("inert:met_",),
-        baseline=Baseline(cpu_seconds=1287.9, peak_rss_gb=3.90, map_iters=55),
+        baseline=Baseline(cpu_seconds=374.0, peak_rss_gb=3.90, map_iters=55),
         posterior_xfail_issue=3719,
     ),
     UseCase(

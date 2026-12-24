@@ -20,6 +20,7 @@ Metallicity:
     PARSEC     0.0152   -1.8181
     Padova     0.0190   -1.7212   ← BC03, default in CIGALE
     BASTI      0.0200   -1.6990
+    BPASS      0.0200   -1.6990
     =========  =======  =======================================
 
     Practical note: when working entirely in solar-normalized
@@ -67,14 +68,25 @@ from tengri.parameters._builders import _resolve_lazy_bucket
 from tengri.parameters.timing import alias_gyr_timings, gyr_supplies_fraction
 from tengri.utils.physics_constants import LOG10_ZSUN
 
+#: Smallest ``cos i`` handed to the AGN blocks; 90 deg is read as 0.0006 deg short of edge-on.
+_MIN_COS_INC = 1e-5
+
 
 def _cos_of_deg(deg):
-    """Internal ``agn_cos_inc`` from the public viewing angle [deg]; traced values stay traced."""
+    """Internal ``agn_cos_inc`` from the public viewing angle [deg]; traced values stay traced.
+
+    The value is held at ``_MIN_COS_INC`` or above and keeps the slope of the cosine. In float32
+    ``cos(90 deg)`` rounds to -4e-8, a negative disc luminosity whose log is NaN; in float64 it
+    is 6e-17, where the log-log template integrals have a slope far too steep to be the model's.
+    """
     if isinstance(deg, (int, float)):
-        return math.cos(math.radians(deg))
+        return max(math.cos(math.radians(deg)), _MIN_COS_INC)
+    import jax
     import jax.numpy as jnp
 
-    return jnp.cos(jnp.deg2rad(deg))
+    cos_inc = jnp.cos(jnp.deg2rad(deg))
+    floored = jnp.maximum(cos_inc, _MIN_COS_INC)
+    return cos_inc + jax.lax.stop_gradient(floored - cos_inc)
 
 
 #: Public names whose internal value is a function of the public value, not the affine
@@ -112,8 +124,8 @@ def add_internal_fn_params(params):
 
 # Solar metallicity convention: tengri uses **Asplund 2009 Zsun = 0.0142**,
 # i.e. LOG10_ZSUN = log10(0.0142) = -1.8477. This matches the MIST isochrone
-# family. SSP libraries built on Padova (BC03, default CIGALE), PARSEC, or
-# BASTI use different Zsun: see module docstring for the table. Reason in
+# family. SSP libraries built on Padova (BC03, default CIGALE), PARSEC,
+# BASTI, or BPASS use different Zsun: see module docstring for the table. Reason in
 # absolute ``log_z_abs`` (not solar-normalized) for cross-code comparisons.
 # ``LOG10_ZSUN`` is imported from physics_constants above and re-exported
 # here: this remains the canonical import path for the rest of the tree.
@@ -127,6 +139,9 @@ LOG10_ZSUN_BY_LIBRARY: dict[str, float] = {
     "parsec": -1.8181,  # Bressan+ 2012, Zsun = 0.0152
     "padova": -1.7212,  # BC03 / CIGALE default, Zsun = 0.0190
     "basti": -1.6990,  # Pietrinferni+ 2004, Zsun = 0.0200
+    "bpass": -1.6990,  # BPASS uses Zsun=0.020 by convention (Eldridge et al. 2017,
+    # PASA 34, e058); same source as cloudy_grid "bpss": 0.020;
+    # differs from MIST (0.0142)
 }
 
 # ── Parameter maps: public → (internal, unit_scale, offset) ───────
@@ -264,16 +279,16 @@ _SFH_SHORT_NAMES: dict[str, dict[str, str]] = {
     "dense_basis": {
         "log_total_mass": "sfh_db_log_total_mass",
         "log_sfr_inst": "sfh_db_log_sfr_inst",
-        "tx_frac_0": "sfh_db_tx_frac_0",
-        "tx_frac_1": "sfh_db_tx_frac_1",
-        "tx_frac_2": "sfh_db_tx_frac_2",
+        "tx_z_0": "sfh_db_tx_z_0",
+        "tx_z_1": "sfh_db_tx_z_1",
+        "tx_z_2": "sfh_db_tx_z_2",
     },
     "db": {
         "log_total_mass": "sfh_db_log_total_mass",
         "log_sfr_inst": "sfh_db_log_sfr_inst",
-        "tx_frac_0": "sfh_db_tx_frac_0",
-        "tx_frac_1": "sfh_db_tx_frac_1",
-        "tx_frac_2": "sfh_db_tx_frac_2",
+        "tx_z_0": "sfh_db_tx_z_0",
+        "tx_z_1": "sfh_db_tx_z_1",
+        "tx_z_2": "sfh_db_tx_z_2",
     },
 }
 
@@ -503,6 +518,40 @@ def _spec_fixed_value(spec, name):
     return value if isinstance(value, (int, float)) else None
 
 
+def _refuse_latents_outside_latent_mode(params, spec):
+    """Raise when a group-transform latent is passed to a spec that has none (#4299).
+
+    The latents are registry names, so the parameter map accepts them; without this check
+    the translation would drop them silently and the model would use its default values,
+    which is the wrong physics for a latent-fit posterior.
+    """
+    from tengri.config.exceptions import UnknownParameterError
+    from tengri.parameters.group_transforms import _REGISTRY
+
+    for transform in _REGISTRY.values():
+        for name in transform.latent_names:
+            if name not in params:
+                continue
+            try:
+                spec.get_distribution(name)
+            except KeyError:
+                raise UnknownParameterError(
+                    f"Parameter '{name}' is a {transform.family} latent, valid only in latent "
+                    f"mode ({list(transform.physical_names)} all free with the library default "
+                    "prior). This model is not in latent mode; pass the physical names instead."
+                ) from None
+
+
+def _physical_given_for_latent(name, params):
+    """True when ``name`` is a transform latent whose physical names are all in ``params``."""
+    from tengri.parameters.group_transforms import _REGISTRY
+
+    return any(
+        name in t.latent_names and all(p in params for p in t.physical_names)
+        for t in _REGISTRY.values()
+    )
+
+
 def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_params: bool = True):
     """Translate a public parameter dict to internal names with unit conversion.
 
@@ -546,6 +595,7 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
         that isn't active in this spec).
     """
     params = alias_gyr_timings(params, param_map, spec)
+    _refuse_latents_outside_latent_mode(params, spec)
     internal = {}
     # Per-spec SFH params (sfh_X_*) are *also* preserved under their public name so
     # the composer in resolve_sfh can dispatch per-component without collisions
@@ -620,7 +670,7 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
                         internal[int_name] = translated
                         if is_sfh:
                             internal[pub_name] = translated
-                else:
+                elif not _physical_given_for_latent(pub_name, params):
                     raise KeyError(f"Free parameter '{pub_name}' not found in params dict")
 
     # Handle field latent vector (both full and short names)
@@ -698,6 +748,18 @@ _RETIRED_PARAM_HINTS: dict[str, str] = {
             ("agn_fritz_psy", "agn_inc_deg = 90 - agn_fritz_psy"),
             ("fritz_psy", "agn_inc_deg = 90 - fritz_psy"),
         )
+    },
+    # #3871: dense_basis timing quantiles became ordered unit latents (breaking rename).
+    **{
+        name: (
+            f"retired (#3871): the dense_basis timing quantiles are sampled as unit latents "
+            f"'{prefix}tx_z_{i}' in [0, 1], mapped by ordered_tx_from_latents to ordered "
+            f"cosmic-time fractions with a minimum gap of 0.02. To keep a physical value, "
+            f"convert it with tengri.components.stellar.sfh.dense_basis.latents_from_ordered_tx."
+        )
+        for prefix in ("", "sfh_db_", "sfh_dbp_")
+        for i in range(3)
+        for name in (f"{prefix}tx_frac_{i}",)
     },
     "dust_tea_scatter": (
         "retired: the TEA law (Faucher & Blanton 2024, Eq. 3) reads 'dust_tea_slope' "
@@ -819,6 +881,8 @@ def check_missing_free_params(params, spec, param_map=None):
         if legacy_flat_spec and pub_name.startswith(("agn_", "radio_", "xray_", "igm_")):
             continue
         if pub_name == "sfh_field_xi" and "psd_xi" in params:
+            continue
+        if _physical_given_for_latent(pub_name, params):
             continue
         if gyr_supplies_fraction(pub_name, params):
             continue

@@ -12,6 +12,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from tengri.config.exceptions import ParameterError
 from tengri.utils.catalog_status import (
     LIM_FLAGS,
     assign_cell_status,
@@ -26,6 +27,28 @@ class _RemovedObservedRelativeError:
 
 
 _REMOVED_OBSERVED_RELATIVE_ERROR = _RemovedObservedRelativeError()
+
+
+def _refuse_misplaced_columns(arg_name: str, columns: list[str], defaults: list[str]) -> None:
+    """Refuse a column list that gives one position the default name of another (#4233)."""
+    misplaced = [
+        f"position {i} reads {column!r} instead of {default!r}"
+        for i, (column, default) in enumerate(zip(columns, defaults, strict=True))
+        if column != default and column in defaults
+    ]
+    if misplaced:
+        # line_cols cannot be omitted when the model carries line fluxes (that
+        # raises), so the "or omit" remedy would point into another refusal (#4347).
+        remedy = (
+            f"Pass the columns in Observation order {defaults}."
+            if arg_name == "line_cols"
+            else f"Pass the columns in Observation order {defaults}, or omit "
+            f"{arg_name} to read those names."
+        )
+        raise ParameterError(
+            f"{arg_name} is bound by position, and it names the column of another position: "
+            f"{'; '.join(misplaced)}. {remedy}"
+        )
 
 
 def observed_relative_error_removed_message(surface: str) -> TypeError:
@@ -46,8 +69,8 @@ def observed_relative_error_removed_message(surface: str) -> TypeError:
     return TypeError(
         f"observed_relative_error= was removed from {surface}. The observed-flux "
         f"calibration floor (CIGALE 'additionalerror') is one declaration on the "
-        f"model's Observation: NoiseModel(calibration_floor=f, scale='observed'), "
-        f"passed as Observation(noise=NoiseModel(calibration_floor=f, "
+        f"model's Observation: NoiseModel(noise_frac_cal=f, scale='observed'), "
+        f"passed as Observation(noise=NoiseModel(noise_frac_cal=f, "
         f"scale='observed')) when the model is built. It folds "
         f"sigma_eff = hypot(err, f * |obs|) into the detected bands inside the "
         f"likelihood, which leaves the posterior unchanged, except that a detected "
@@ -137,6 +160,11 @@ def ingest_catalog(
             # bands are ("sdss_g", "sdss_r")
             flux_cols = ["FLUX_G", "FLUX_R"]  # g -> FLUX_G, r -> FLUX_R
             flux_cols = ["FLUX_R", "FLUX_G"]  # silently swaps the two bands
+            flux_cols = ["sdss_r", "sdss_g"]  # raises: each names the other band
+
+        An entry that is the default name of a different position is refused,
+        here and in ``err_cols`` and ``line_err_cols``. Any other name is
+        accepted as given.
 
         A name absent from the table raises, listing the table's actual
         columns.
@@ -147,7 +175,9 @@ def ingest_catalog(
         Column name for redshifts. If None, redshift field is None.
     censor_cols : dict[str, str], optional
         Mapping from band name to censoring flag column. Flag values: 0
-        (detected), 1 (upper limit), -1 (lower limit).
+        (detected), 1 (upper limit), -1 (lower limit). Every band of the
+        observation needs an entry; give a band that is never censored a column of
+        zeros.
     line_cols : list[str], optional
         Emission-line flux column names in your table, bound positionally to the
         observation's line order. If None and the observation carries line fluxes,
@@ -211,7 +241,7 @@ def ingest_catalog(
     ------
     TypeError
         If flux_unit is not provided, or the removed ``observed_relative_error``
-        is passed (use ``NoiseModel(calibration_floor=f, scale='observed')`` on the
+        is passed (use ``NoiseModel(noise_frac_cal=f, scale='observed')`` on the
         model's Observation).
     ValueError
         If a required column is missing, flux/error counts mismatch,
@@ -260,6 +290,8 @@ def ingest_catalog(
         raise ValueError(f"flux_cols count ({len(flux_cols)}) != n_bands ({n_bands})")
     if len(err_cols) != n_bands:
         raise ValueError(f"err_cols count ({len(err_cols)}) != n_bands ({n_bands})")
+    _refuse_misplaced_columns("flux_cols", flux_cols, list(band_names))
+    _refuse_misplaced_columns("err_cols", err_cols, [f"{name}_err" for name in band_names])
 
     # Step 2: Extract arrays from table
     flux_arrays = []
@@ -383,7 +415,10 @@ def ingest_catalog(
         flag_names, flag_columns = [], []
         for band_name in band_names:
             if band_name not in censor_cols:
-                raise ValueError(f"Band '{band_name}' not in censor_cols mapping")
+                raise ValueError(
+                    f"Band '{band_name}' not in censor_cols mapping: censor_cols needs a flag "
+                    "column for every band; point a band without limits at a column of zeros."
+                )
             flag_names.append(censor_cols[band_name])
             flag_columns.append(np.asarray(table[censor_cols[band_name]]))
         censor = assign_cell_status(
@@ -442,6 +477,9 @@ def ingest_catalog(
             raise ValueError(
                 f"line_cols count ({len(line_cols)}) != line_err_cols count ({len(line_err_cols)})"
             )
+        _refuse_misplaced_columns(
+            "line_err_cols", line_err_cols, [f"{col}_err" for col in line_cols]
+        )
 
         # Extract line flux arrays
         line_flux_arrays = []

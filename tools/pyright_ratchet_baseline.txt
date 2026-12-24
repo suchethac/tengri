@@ -1,7 +1,7 @@
 # Pyright ratchet baseline (tools/check_lint_ratchet.py pyright): error counts
 # per file under [tool.pyright] include, one pyright<TAB>path<TAB>count line each.
 # This list may only shrink: fix a file's errors, then rerun with --write-baseline.
-pyright	src/tengri/inference/_hierarchical_flat.py	10
+pyright	src/tengri/inference/_hierarchical_flat.py	9
 pyright	src/tengri/inference/_registration.py	2
 pyright	src/tengri/inference/backends/_psis.py	1
 pyright	src/tengri/inference/backends/evidence.py	2
@@ -20,13 +20,13 @@ pyright	src/tengri/inference/backends/nested/slice_sampling.py	2
 pyright	src/tengri/inference/backends/nested/utils.py	1
 pyright	src/tengri/inference/backends/sbi.py	3
 pyright	src/tengri/inference/backends/vi/native.py	5
-pyright	src/tengri/inference/backends/vi/nifty.py	15
+pyright	src/tengri/inference/backends/vi/nifty.py	8
 pyright	src/tengri/inference/batched_spectro.py	5
 pyright	src/tengri/inference/bma.py	3
 pyright	src/tengri/inference/catalog.py	3
 pyright	src/tengri/inference/catalog_fitter.py	32
 pyright	src/tengri/inference/data_term.py	2
-pyright	src/tengri/inference/fitter.py	18
+pyright	src/tengri/inference/fitter.py	16
 pyright	src/tengri/inference/hierarchical.py	7
 pyright	src/tengri/inference/jit_engine.py	4
 pyright	src/tengri/inference/lbfgs_driver.py	5
@@ -49,7 +49,7 @@ pyright	src/tengri/observation/linear_marginal.py	3
 pyright	src/tengri/observation/noise.py	2
 pyright	src/tengri/observation/noise_model.py	1
 pyright	src/tengri/observation/observables.py	1
-pyright	src/tengri/observation/observation.py	20
+pyright	src/tengri/observation/observation.py	19
 pyright	src/tengri/observation/photometry.py	3
 pyright	src/tengri/observation/photometry_config.py	6
 pyright	src/tengri/observation/photometry_model.py	1

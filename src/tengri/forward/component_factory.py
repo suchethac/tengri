@@ -131,6 +131,7 @@ def _build_domain_membership_map() -> dict[str, set[str]]:
     domain_membership: dict[str, set[str]] = {
         "dust_emission": set(),
         "dust_attenuation": {"single_component", "two_component", "wg00", "age_binned"},
+        "molecular": {"molecular"},
         "nebular": {"nebular", "shock"},
         "agn": {
             "agn",
@@ -406,6 +407,7 @@ def build_components(
     agn_norm: str = "cigale_joint",
     agn_polar_law: str = "smc",
     agn_ir_frac_window: tuple = (0.0, 0.0),
+    agn_disc_oa_at_default: bool = False,
     # Dust two-component
     dust_law_bc: str = "power_law",
     dust_law_diff: str = "power_law",
@@ -479,6 +481,13 @@ def build_components(
     wg00_dust_curve: str = "mw",
     wg00_geometry: str = "shell",
     wg00_structure: str = "homogeneous",
+    # Molecular gas
+    molecular_h2: bool = False,
+    h2_t_low: float = 100.0,
+    h2_t_eq: float = 1000.0,
+    h2_t_high: float = 2000.0,
+    h2_geometry: str = "screen",
+    h2_rates: str = "wan2018",
     # Multiwavelength
     use_radio: bool = False,
     radio_sfr_mode: str = "bell2003",
@@ -797,7 +806,26 @@ def build_components(
                 emission_component.md_over_mh = dust_ir_md_over_mh
             components.append(emission_component)
 
-    # 3. Nebular (optional)
+    # 3b. Molecular (optional), H2 rotational line emission.
+    # Added after dust emission so its lines are not attenuated by the
+    # stellar dust screen (the screen is applied by the dust attenuation
+    # component which runs before this). Like radio and X-ray, it adds
+    # to sed_intrinsic after the screen has been applied.
+    if molecular_h2:
+        from tengri.components.molecular.h2_model import H2SEDComponent, H2SEDComponentConfig
+
+        molecular_component = H2SEDComponent()
+        molecular_component.observation = observation
+        molecular_component.config = H2SEDComponentConfig(
+            t_low=h2_t_low,
+            t_eq=h2_t_eq,
+            t_high=h2_t_high,
+            geometry=h2_geometry,
+            rates=h2_rates,
+        )
+        components.append(molecular_component)
+
+    # 3c. Nebular (optional)
     if nebular_backend is not None:
         components.append(
             _resolve_registry_component(
@@ -873,6 +901,7 @@ def build_components(
                     agn_norm=agn_norm,
                     agn_polar_law=agn_polar_law,
                     agn_ir_frac_window=agn_ir_frac_window,
+                    agn_disc_oa_at_default=agn_disc_oa_at_default,
                     agn_screened=dust_agn_screen != "none",
                 ),
             )
@@ -1143,14 +1172,15 @@ def state_to_sfh_quantities(state: Any):
     # Mass per SFH bin (∫ SFR dt locally), the weight for the mass-weighted metallicity.
     bin_widths = jnp.gradient(sfh_lbt)
     bin_mass = jnp.maximum(sfr_history * bin_widths, 0.0)
-    bin_mass_total = jnp.maximum(jnp.sum(bin_mass), _TINY)
     # ``log_metallicity_history`` is absolute log10(Z), the SSP grid's
     # convention, and every user-facing metallicity is log10(Z/Zsun), so the
     # weighted mean is converted before it leaves. This publish point and
     # ``_mass_weighted_metallicity_fn`` are separate implementations of the
     # same average, pinned bit-equal by test_property_catalog, so they have to
     # convert together.
-    mw_z = log_z_abs_to_logzsol(jnp.sum(log_z_history * bin_mass) / bin_mass_total)
+    from tengri.utils.sed_quantities import weighted_mean_or_nan
+
+    mw_z = log_z_abs_to_logzsol(weighted_mean_or_nan(log_z_history, bin_mass))
 
     sfr_100myr = jnp.asarray(derived["sfr_100myr"])
     sfr_10myr = jnp.asarray(derived["sfr_10myr"])
@@ -1219,9 +1249,12 @@ def state_to_sed_quantities(state: Any):
         compute_uv_slope_beta,
         derived_luminosity_lsun,
         derived_weights_peak_relative,
+        weighted_mean_or_nan,
     )
 
     sed = state.sed_intrinsic
+    if getattr(state, "sed_unit_log10", 0.0) != 0.0:
+        sed = sed * 2.0**100
     wave = state.wave
 
     # Bolometric luminosity in Lsun. Wave is ascending, so nu is descending and
@@ -1276,6 +1309,8 @@ def state_to_sed_quantities(state: Any):
     nan_scalar = jnp.asarray(jnp.nan)
     if "lnu_age" in derived:
         sed_stellar_intrinsic = jnp.sum(jnp.asarray(derived["lnu_age"]), axis=0)
+        if getattr(state, "sed_unit_log10", 0.0) != 0.0:
+            sed_stellar_intrinsic = sed_stellar_intrinsic * 2.0**100
         fuv_intrinsic = compute_fuv_flux(sed_stellar_intrinsic, wave)
         nuv_intrinsic = compute_nuv_flux(sed_stellar_intrinsic, wave)
     else:
@@ -1297,8 +1332,7 @@ def state_to_sed_quantities(state: Any):
     if "L_age" in derived and "ssp_ages_yr" in derived:
         ssp_ages_yr = jnp.asarray(derived["ssp_ages_yr"])
         L_age = derived_weights_peak_relative(derived, "L_age", "log_L_age")
-        L_total = jnp.maximum(jnp.sum(L_age), _TINY)
-        lw_age_yr = jnp.sum(ssp_ages_yr * L_age) / L_total
+        lw_age_yr = weighted_mean_or_nan(ssp_ages_yr, L_age)
         lw_age_gyr = lw_age_yr / 1e9
         if "log_metallicity_history" in derived and "sfh_grid_lbt_yr" in derived:
             lz_per_ssp = jnp.interp(
@@ -1308,7 +1342,7 @@ def state_to_sed_quantities(state: Any):
             )
             # Absolute log10(Z) on the grid → log10(Z/Zsun) on the way out;
             # mirrors ``_luminosity_weighted_metallicity_fn``.
-            lw_z = _log_z_abs_to_logzsol(jnp.sum(lz_per_ssp * L_age) / L_total)
+            lw_z = _log_z_abs_to_logzsol(weighted_mean_or_nan(lz_per_ssp, L_age))
         else:
             lw_z = nan_scalar
     else:
@@ -1353,12 +1387,15 @@ def state_to_radio_quantities(state: Any) -> RadioQuantities:
     Returns ``NaN`` fields when the chain did not include
     :class:`RadioSEDComponent` (no ``L_radio`` published).
     """
+    from tengri.forward._physical_state import publish_physical_state
     from tengri.utils.sed_quantities import (
         compute_l_radio_thermal_from_log_qh,
         compute_q_ir,
         derived_luminosity_lsun,
     )
 
+    # A state still in the float32 SED unit would read L_1.4GHz 2**100 too small (#1388).
+    state = publish_physical_state(state)
     derived = state.derived
     nan_scalar = jnp.asarray(jnp.nan)
     if "sed_radio" not in derived:
@@ -1447,8 +1484,12 @@ def state_to_ionizing_quantities(state: Any) -> IonizingQuantities:
     IonizingQuantities
         ``xi_ion``.
     """
+    from tengri.forward._physical_state import publish_physical_state
     from tengri.utils.sed_quantities import compute_xi_ion_from_log_qh
 
+    # xi_ion is a log-domain ratio of ``log_nion`` (physical) to the FUV L_nu: it needs the
+    # physical SED, not the float32 hat (#1388).
+    state = publish_physical_state(state)
     derived = state.derived
     nan_scalar = jnp.asarray(jnp.nan)
 
@@ -1527,7 +1568,7 @@ def state_to_sed_components(state: Any) -> dict:
     # dust adapter ran.
     sed_attenuated_stellar = jnp.asarray(derived.get("sed_dust_attenuated", sed_intrinsic_stellar))
 
-    return {
+    result = {
         "wavelength": wave,
         "sed_total": jnp.asarray(state.sed_intrinsic)
         if state.sed_intrinsic is not None
@@ -1546,6 +1587,12 @@ def state_to_sed_components(state: Any) -> dict:
         "sed_radio": jnp.asarray(derived.get("sed_radio", zeros)),
         "sed_xray": jnp.asarray(derived.get("sed_xray", zeros)),
     }
+    if getattr(state, "sed_unit_log10", 0.0) != 0.0:
+        result = {
+            key: value if key == "wavelength" else value * 2.0**100
+            for key, value in result.items()
+        }
+    return result
 
 
 def state_to_emission_lines(state: Any):
@@ -1587,8 +1634,20 @@ def state_to_emission_lines(state: Any):
         were written against, which is how they came to publish [Lsun] into an
         [erg/s] key and emit line fluxes a factor 3.839e33 too faint.
 
+    Raises
+    ------
+    ValueError
+        If ``log_line_lums`` is not published and a line luminosity is +inf
+        (float32 overflow in erg/s); rerun in float64 (JAX_ENABLE_X64=1).
+        When ``log_line_lums`` is published this stays finite and no error
+        is raised.
+
     Notes
     -----
+    The overflow check runs only on concrete values: under
+    ``jax.jit`` or ``jax.vmap`` tracing nothing is raised and the overflow
+    comes back as inf.
+
     Returns all-NaN headlines and empty ``all_*`` arrays when the
     chain's nebular backend did not publish a line catalog (BakedIn:
     emission baked into SSP grid; shock: publishes a continuous line
@@ -1596,7 +1655,7 @@ def state_to_emission_lines(state: Any):
     ``state.derived["sed_nebular"]`` and perform their own narrow-band
     integration.
     """
-    from tengri.forward.prediction import EmissionLines
+    from tengri.forward.prediction import EmissionLines, _refuse_line_overflow
     from tengri.utils.sed_quantities import KEY_LINES, extract_line_luminosity
 
     derived = state.derived
@@ -1604,11 +1663,21 @@ def state_to_emission_lines(state: Any):
     empty = jnp.asarray([], dtype=jnp.float64)
     if "line_waves" not in derived or "line_lums" not in derived:
         # No discrete catalog published. Return all-NaN + empty all_*.
-        kw = {k: nan_scalar for k in EmissionLines._fields if k not in ("all_waves", "all_lums")}
-        return EmissionLines(all_waves=empty, all_lums=empty, **kw)
+        kw = {
+            k: nan_scalar
+            for k in EmissionLines._fields
+            if k not in ("all_waves", "all_lums", "all_log_lums")
+        }
+        return EmissionLines(all_waves=empty, all_lums=empty, all_log_lums=empty, **kw)
 
     line_waves = jnp.asarray(derived["line_waves"])
     line_lums = jnp.asarray(derived["line_lums"])
+    log_lums = derived.get("log_line_lums")
+    if log_lums is None:
+        _refuse_line_overflow(line_lums, advice="run in float64 (JAX_ENABLE_X64=1)")
+        log_lums = jnp.log10(line_lums)
+    else:
+        log_lums = jnp.asarray(log_lums)
 
     return EmissionLines(
         lya=extract_line_luminosity(line_waves, line_lums, KEY_LINES["lya"]),
@@ -1624,6 +1693,7 @@ def state_to_emission_lines(state: Any):
         sii_6731=extract_line_luminosity(line_waves, line_lums, KEY_LINES["sii_6731"]),
         all_waves=line_waves,
         all_lums=line_lums,
+        all_log_lums=log_lums,
     )
 
 

@@ -50,6 +50,10 @@ objects, which collapses a separation the framework maintains deliberately:
 one ``Observation`` can be reused across many galaxies, each with its own
 ``Data``. That is what makes the catalog path possible, so the example teaching
 joint fitting inverts the thing the section is demonstrating.
+
+Defect 9 (drift after the listing was written): ``neb={"eline_sigma_kms": FREE}``
+was removed from the neb group by #3604; the line width is the top-level
+``eline_sigma_kms=FREE``. The free-parameter count is unchanged.
 """
 
 from __future__ import annotations
@@ -172,7 +176,6 @@ def build_mock_model(ssp, observation, z=REDSHIFT):
             "type": "cue",
             "logU": FREE,
             "logZ_gas": FREE,
-            "eline_sigma_kms": FREE,
             "dig_frac": FREE,
             "dig_delta_logU": FREE,
             "fesc": FREE,
@@ -191,7 +194,7 @@ def build_mock_model(ssp, observation, z=REDSHIFT):
             # opening angle (3.29e3) and the covering factor (2.36e3) survive.
             "torus": {
                 "type": "skirtor",
-                "oa_skirtor": FREE,
+                "oa_deg": FREE,
                 "torus_frac": FREE,
                 "all_params": Fixed(DEFAULT),
             },
@@ -267,6 +270,9 @@ def build_mock_model(ssp, observation, z=REDSHIFT):
             "all_params": Fixed(DEFAULT),
         },
         redshift=Fixed(z),
+        # The intrinsic emission-line width is a top-level kinematic parameter of
+        # the line fit, not a neb key (#3604); it is freed here as before.
+        eline_sigma_kms=FREE,
         igm={"type": "inoue"},
         approx=WavePrecomp(),
     )

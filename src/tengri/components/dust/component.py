@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, ClassVar
 
 import jax.numpy as jnp
 
@@ -167,6 +167,9 @@ class DustAttenuationSEDComponent(TemplateThreading):
     adapter once the stellar component publishes per-age luminosities.
     """
 
+    #: The component carries its SED as hat = L_nu / U in float32 (#1388).
+    supports_sed_unit: ClassVar[bool] = True
+
     config: DustAttenuationSEDComponentConfig = field(
         default_factory=DustAttenuationSEDComponentConfig
     )
@@ -280,8 +283,9 @@ class DustAttenuationSEDComponent(TemplateThreading):
         sort kept dust *before* nebular, leaving the continuum unattenuated
         (the single-screen analog of the two-component bug fixed in #668).
 
-        BakedIn backends publish ``sed_nebular`` as zeros (emission is
-        already in the SSP grid), so this is a no-op there. The screen acts on
+        BakedIn (template-mode) backends publish no ``sed_nebular`` at all
+        (#3868; the emission is already in the SSP grid), so this is a no-op
+        there. The screen acts on
         the already-summed ``sed_intrinsic``; it also reads ``sed_nebular``
         together with ``nebular_phot_lnu_precomp`` to publish the reddened
         nebular continuum integrated through each observed and rest-frame band
@@ -672,8 +676,8 @@ class DustAttenuationSEDComponent(TemplateThreading):
             # needed. ``log10_add`` carries each integral's own sign rather
             # than inventing one for a partial sum.
             #
-            # BakedIn publishes ``sed_nebular`` as zeros, so this costs a
-            # zero-valued integral there and changes nothing.
+            # BakedIn (template mode) publishes no ``sed_nebular`` at all
+            # (#3868), so the absent-key branch below skips the integral.
             _sed_neb = state.derived.get("sed_nebular")
             if self.nebular_from_grid and not self.exact_nebular_energy_balance:
                 log_neb, sign_neb = self._nebular_grid_absorbed(
@@ -692,6 +696,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
                     nu,
                     wave=state.wave,
                     lyman_cutoff_aa=_eb_cutoff,
+                    sed_unit_log10=state.sed_unit_log10,
                 )
                 log_l_absorbed = log10_add(
                     log_stellar, log_neb, sign_a=sign_stellar, sign_b=sign_neb
@@ -706,6 +711,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
                 nu,
                 wave=state.wave,
                 lyman_cutoff_aa=_eb_cutoff,
+                sed_unit_log10=state.sed_unit_log10,
             )
             if self.nebular_from_grid and not self.exact_nebular_energy_balance:
                 # ``sed_nebular`` is all zeros here; its absorbed share comes from the grid.
@@ -806,6 +812,11 @@ class DustAttenuationSEDComponent(TemplateThreading):
         )
         if sed_agn_lines_unatt is not None:
             derived_overrides["sed_agn_lines_attenuated"] = sed_agn_lines_unatt * attenuation
+        _sed_neb_unatt = state.derived.get("sed_nebular")
+        if _sed_neb_unatt is not None:
+            # Republished reddened, as two-component dust does, so the spectrum split gives the
+            # attenuated lines to the instrument-only kernel (#3438).
+            derived_overrides["sed_nebular"] = jnp.asarray(_sed_neb_unatt) * attenuation
 
         # Discrete emission-line catalog, reddened with this component's single
         # screen (#1867, #2223). The two-component component does the same in

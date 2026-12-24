@@ -269,11 +269,14 @@ def build_flat_problem(fitter, *, key, memory_mode="low", verbose=False, map_ste
 
     per_galaxy = _per_galaxy_channels(fitter.galaxies)
     _template_channels = {k: v[0] for k, v in per_galaxy.items() if k in _RECORD_NEUTRAL}
+    # Decline leaves the table deferred: stay exact until the per-age gate builds.
+    _template_approx = None if fitter._per_age_defer else fitter.approx
     _template_fitter = Fitter(
         model,
         per_galaxy["data"][0],
         per_galaxy["noise"][0],
         data_type=data_type,
+        approx=_template_approx,
         **_template_channels,
     )
     map_solve_one = build_vectorized_map_solver(
@@ -346,7 +349,7 @@ def build_flat_problem(fitter, *, key, memory_mode="low", verbose=False, map_ste
         raise ParameterError(
             "PopulationFitter(data_mask=...) flags upper or lower limits, and the hierarchical "
             "flat seam cannot score them with a free noise model (NoiseModel "
-            "calibration_floor / student_t_dof, parameters noise_frac_cal / noise_dof): "
+            "noise_frac_cal / student_t_dof, parameters noise_frac_cal / noise_dof): "
             "the band's sigma would depend on the parameters while the censored term assumes a "
             "fixed one. Fix the noise parameters, or drop the limits."
         )

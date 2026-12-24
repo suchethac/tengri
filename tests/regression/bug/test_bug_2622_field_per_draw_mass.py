@@ -89,7 +89,7 @@ def test_sfr_history_integral_matches_declared_mass_per_draw(model, seed):
     formed_mass = 10 ** float(st.derived["log_mstar_formed"])
     age_z_yr = float(age_at_z(0.0)) * 1e9
 
-    trapz_support = np.trapezoid(sfr, lbt)
+    trapz_support = np.trapezoid(sfr, lbt) + sfr[0] * lbt[0]  # first cell, #3228
 
     np.testing.assert_allclose(trapz_support, formed_mass, rtol=1e-5)
     np.testing.assert_allclose(formed_mass, 1.0, rtol=1e-6)

@@ -572,6 +572,9 @@ class DustSEDComponent(TemplateThreading):
     attenuated stellar SED plus the IR re-emission.
     """
 
+    #: The component carries its SED as hat = L_nu / U in float32 (#1388).
+    supports_sed_unit: ClassVar[bool] = True
+
     config: DustSEDComponentConfig = field(default_factory=DustSEDComponentConfig)
     #: The nebular screen is the ionizing-luminosity mixture of the age intervals,
     #: so a stateless caller (no ForwardState) must supply the interval weights
@@ -579,10 +582,6 @@ class DustSEDComponent(TemplateThreading):
     needs_nebular_interval_weights: ClassVar[bool] = True
     name: str = "dust"
     parameter_prefix: str = "dust_"
-    #: When set (via ``approx=WavePrecomp(fast_dust_emission=True)``), project IR
-    #: re-emission at the filter effective wavelength rather than integrating the
-    #: dense template through each bandpass: much cheaper, slightly approximate.
-    fast_emission: bool = False
     #: Whether the per-Q_H grid supplies the nebular bands and, unless heating is exact,
     #: the absorbed energy.
     nebular_from_grid: bool = False
@@ -1593,7 +1592,8 @@ class DustSEDComponent(TemplateThreading):
         # reddened here with the young-limit transmission (sigmoid weight -> 1,
         # i.e. both screens), matching the emission-LINE treatment in §2c
         # (``_line_transmission``, both screens). BakedIn nebular is already
-        # inside ``lnu_age`` (attenuated above) and publishes zeros here -> no-op.
+        # inside ``lnu_age`` (attenuated above) and publishes nothing here (#3868)
+        # -> no-op.
         from tengri.components.dust.attenuation import (
             apply_lyman_cutoff as _lyman_clip,
             resolve_dust_law as _resolve_law,
@@ -1905,6 +1905,7 @@ class DustSEDComponent(TemplateThreading):
                     nu,
                     wave=wave,
                     lyman_cutoff_aa=_eb_cutoff,
+                    sed_unit_log10=state.sed_unit_log10,
                 )
                 log_neb, sign_neb = log10_add_signed(
                     log_neb_grid, log_other, sign_a=sign_neb_grid, sign_b=sign_other
@@ -1916,6 +1917,7 @@ class DustSEDComponent(TemplateThreading):
                     nu,
                     wave=wave,
                     lyman_cutoff_aa=_eb_cutoff,
+                    sed_unit_log10=state.sed_unit_log10,
                 )
             # Signed log-space sum: reproduces abs(stellar + neb + shock + agn)
             # exactly, including the case where the terms carry opposite signs.
@@ -1935,6 +1937,7 @@ class DustSEDComponent(TemplateThreading):
                 nu,
                 wave=wave,
                 lyman_cutoff_aa=_eb_cutoff,
+                sed_unit_log10=state.sed_unit_log10,
             )
             if self.nebular_from_grid and not self.exact_nebular_energy_balance:
                 # ``sed_nebular`` is all zeros here; its absorbed share comes from the grid.
@@ -2118,14 +2121,18 @@ class DustSEDComponent(TemplateThreading):
             log_L_ir=log_L_ir,
             log_L_absorbed=log_L_absorbed,
             sed_dust_attenuated=sed_attenuated,
-            # Re-publish the nebular continuum as its dust-reddened (observed)
-            # form, consistent with ``sed_dust_attenuated`` being the observed
-            # stellar SED. Consumers that sum the published per-component SEDs
-            # (e.g. the reproduction notebooks:
-            # ``sed_dust_attenuated + sed_dust_ir + sed_nebular``) then recover
-            # the true observed total. Unattenuated when dust is off / zero-τ.
-            sed_nebular=sed_neb_attenuated,
         )
+        # Re-publish the nebular continuum as its dust-reddened (observed)
+        # form, consistent with ``sed_dust_attenuated`` being the observed
+        # stellar SED. Consumers that sum the published per-component SEDs
+        # (e.g. the reproduction notebooks:
+        # ``sed_dust_attenuated + sed_dust_ir + sed_nebular``) then recover
+        # the true observed total. Unattenuated when dust is off / zero-τ.
+        # Skipped when the nebular component published nothing at all (the
+        # template-mode baked-in backend, #3868): re-publishing zeros here
+        # would resurrect the key every reader then projects.
+        if _sed_neb is not None:
+            derived_overrides["sed_nebular"] = sed_neb_attenuated
         if sed_agn_lines_attenuated is not None:
             derived_overrides["sed_agn_lines_attenuated"] = sed_agn_lines_attenuated
         # Discrete emission-line catalog, reddened in 2c with the same screen
@@ -2213,9 +2220,10 @@ class DustSEDComponent(TemplateThreading):
             # screen, hence nothing to correct. A dust component flagged to take the
             # nebular from the grid declares the grid channels as inputs instead
             # (``inputs()`` reads ``nebular_from_grid``). Guarded on the
-            # bucket this term REPLACES, not on the continuum it reads. A
-            # ``neb={'type': 'none'}`` model still publishes ``sed_nebular``: as zeros:
-            # so keying off the continuum does not discriminate, and the projection
+            # bucket this term REPLACES, not on the continuum it reads:
+            # keying off the continuum does not discriminate -- a
+            # ``neb={'type': 'none'}``/``'ssp'`` model publishes no
+            # ``sed_nebular`` at all (#3868) -- and the projection
             # READS the dense grid: on a dust-only model it resurrects the
             # full-resolution chain XLA had eliminated, measured at 197,365 ->
             # 1,285,037 gradient FLOPs (6.5x). That elimination is the entire point of
@@ -2500,8 +2508,8 @@ class DustSEDComponent(TemplateThreading):
 
         # SpectrumPrecomp: BC + diffuse transmission at the centers of the spectrum
         # lattice cells (15 km/s wide, so one wavelength each and no Taylor slope).
-        # The young indicator y(a) is reused to weight the per-age BC layer in
-        # ``predict_spectrum_via_precomp``.
+        # ``predict_spectrum_via_precomp`` applies the BC layer to the young sum that stellar
+        # publishes with the same y(a).
         spec_eff = state.derived.get("spec_eff_waves")
         if spec_eff is not None:
             from tengri.components.dust.attenuation import resolve_dust_law

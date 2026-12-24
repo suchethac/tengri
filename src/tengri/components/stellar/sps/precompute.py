@@ -30,7 +30,6 @@ Usage:
     flux = fast_photometry_ztable(weights, ztable, z, dust_params)
 """
 
-import contextlib
 import dataclasses
 import math
 from typing import NamedTuple
@@ -42,7 +41,6 @@ import numpy as np
 from tengri._cache_keys import array_key, baked, frozen_dataclass_key, stable_digest
 from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tengri.components.stellar.sps.ztable_grid import build_edge_aware_z_grid
-from tengri.utils.atomic_io import atomic_path
 from tengri.utils.band_projection import BandSpec, project_bands
 from tengri.utils.cosmology import DEFAULT_COSMO
 from tengri.utils.filter_convention import FilterConvention
@@ -51,6 +49,7 @@ from tengri.utils.grid_interp import (
     transpose_templates,
 )
 from tengri.utils.physics_constants import TEN_PC_CM
+from tengri.utils.precomp_cache import write_cache_file
 from tengri.utils.resident_bytes import resident_nbytes
 from tengri.utils.scale import (
     apply_log10_scale,
@@ -915,7 +914,6 @@ def precompute_photometry_ztable(
     )
 
     if cache_path is not None:
-        cache_dir.mkdir(parents=True, exist_ok=True)
         payload = {
             "ssp_phot_table": np.asarray(table.ssp_phot_table),
             "eff_waves_rest_table": np.asarray(table.eff_waves_rest_table),
@@ -933,8 +931,7 @@ def precompute_photometry_ztable(
             payload["ssp_phot_lyc_table"] = np.asarray(table.ssp_phot_lyc_table)
             payload["ssp_phot_nolyc_table"] = np.asarray(table.ssp_phot_nolyc_table)
         # Atomic publish: concurrent builds of the same key race benignly.
-        with contextlib.suppress(OSError), atomic_path(cache_path) as tmp:
-            np.savez(tmp, **payload)
+        write_cache_file(cache_dir, cache_path.name, lambda tmp: np.savez(tmp, **payload))
 
     return table
 
@@ -1032,8 +1029,8 @@ def _compute_photometry_ztable(
     Returns
     -------
     PhotometricZTable
-        Pre-computed table for :func:`fast_photometry_ztable` and
-        :func:`interpolate_ztable`.
+        Pre-computed table for :func:`interpolate_ztable` and
+        :func:`interpolate_ztable_smooth`.
 
     Notes
     -----

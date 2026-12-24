@@ -40,11 +40,6 @@ keep the whitening transform positive definite, and it clips away exactly the
 prior-carried modes this module is counting. The clip to non-negative shrinkage
 therefore happens here instead, eigenvalues below 1 are the residual curvature
 term Gauss-Newton drops, not evidence.
-
-References
-----------
-.. [1] Wang, B., et al. (2025). "Quantifying the Information Content of
-       Star Formation Histories." arXiv:2503.06229
 """
 
 from __future__ import annotations
@@ -375,7 +370,7 @@ def parameter_information(target, params=None, *, key=None) -> ParameterInformat
 
     Examples
     --------
-    >>> post = model.fit(data, noise, method="map")  # doctest: +SKIP
+    >>> post = ForwardModel.build(sed=model).fit(data, noise, method="map")  # doctest: +SKIP
     >>> info = parameter_information(post)  # doctest: +SKIP
     >>> print(info.summary())  # doctest: +SKIP
     >>> info.n_eff  # doctest: +SKIP
@@ -396,7 +391,7 @@ def parameter_information(target, params=None, *, key=None) -> ParameterInformat
                 "This Posterior carries no fit context, so the log-posterior it came "
                 "from cannot be re-evaluated. Information content needs the data and "
                 "the noise model, not just the samples, pass the object returned "
-                "directly by model.fit(...)."
+                "directly by ForwardModel.fit(...)."
             )
 
     if not hasattr(target, "_engine_cache_key"):
@@ -408,7 +403,7 @@ def parameter_information(target, params=None, *, key=None) -> ParameterInformat
             f"parameter_information() needs a fit, not a {type(target).__name__}. "
             "Information content is a property of a posterior, how much the data "
             "moved the prior, so there is nothing to measure before fitting. "
-            "Pass the Posterior from model.fit(data, noise, ...)."
+            "Pass the Posterior from ForwardModel.fit(data, noise, ...)."
         )
 
     context = InferenceContext.from_target(target)

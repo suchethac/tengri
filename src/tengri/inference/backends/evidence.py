@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import time
+import warnings
 
 import jax
 import jax.numpy as jnp
@@ -16,6 +17,7 @@ from scipy.special import logsumexp
 
 from tengri.config.exceptions import DeadFitError, warn_measured
 from tengri.inference._model_cache import _default_owner as _model_cache_owner
+from tengri.inference._sample_utils import _as_posterior_like
 from tengri.inference._walls import _wall_value
 
 _N_VOLUME_REALIZATIONS = 100  # simulated prior-volume sequences for H and log Z scatter
@@ -371,6 +373,9 @@ def run_nss(
 
     Parameters
     ----------
+    init_from : Posterior or dict, optional
+        Not used: live points are drawn from the prior. A start is still
+        validated, and a warning says it has no effect.
     preset : str or None
         Preset configuration for evidence accuracy vs. speed. Options:
 
@@ -453,6 +458,15 @@ def run_nss(
     context = InferenceContext.from_target(context)
     # ``_get_nss_fns`` and the spec/fixed-values dict still live on the Fitter.
     fitter = context.fitter
+
+    if init_from is not None:
+        _as_posterior_like(fitter, init_from)
+        warnings.warn(
+            "init_from has no effect for method='nss': nested sampling draws its live "
+            "points from the prior.",
+            UserWarning,
+            stacklevel=2,
+        )
 
     if context.spec.stochastic:
         raise ValueError(

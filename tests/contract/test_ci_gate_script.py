@@ -43,7 +43,14 @@ args = sys.argv[1:]
 endpoint = next(a for a in args if a.startswith("repos/"))
 expr = args[args.index("--jq") + 1]
 d = os.environ["FAKE_GH_DIR"]
-name = "pr_files.json" if "/pulls/" in endpoint else "compare.json"
+if "/actions/workflows/" in endpoint:
+    if "event=schedule" not in endpoint or "head_sha=abc" not in endpoint:
+        sys.exit("the run listing must name the event and the commit: " + endpoint)
+    name = "runs.json"
+elif "/actions/runs/" in endpoint:
+    name = "jobs_" + endpoint.split("/actions/runs/")[1].split("/")[0] + ".json"
+else:
+    name = "pr_files.json" if "/pulls/" in endpoint else "compare.json"
 path = os.path.join(d, name)
 if not os.path.exists(path):
     sys.exit(1)
@@ -51,6 +58,9 @@ out = subprocess.run(["jq", "-r", expr, path], capture_output=True, text=True)
 sys.stdout.write(out.stdout)
 sys.exit(out.returncode)
 """
+
+#: Id of the run whose gate is executed; the fake listings may name it too.
+_THIS_RUN = 100
 
 needs_tools = pytest.mark.skipif(
     shutil.which("bash") is None or shutil.which("jq") is None,
@@ -86,6 +96,9 @@ def _run_gate(
     draft: bool = False,
     action: str = "synchronize",
     base_changed: bool = False,
+    runs: list[dict] | None = None,
+    jobs: dict[int, list[dict]] | None = None,
+    run_attempt: int = 1,
 ) -> dict[str, str]:
     """Run the extracted gate script and return what it wrote to GITHUB_OUTPUT."""
     fake = tmp_path / "bin"
@@ -99,6 +112,10 @@ def _run_gate(
         (data / "pr_files.json").write_text(json.dumps(files), encoding="utf-8")
     if compare is not None:
         (data / "compare.json").write_text(json.dumps(compare), encoding="utf-8")
+    if runs is not None:
+        (data / "runs.json").write_text(json.dumps({"workflow_runs": runs}), encoding="utf-8")
+    for run_id, listed in (jobs or {}).items():
+        (data / f"jobs_{run_id}.json").write_text(json.dumps({"jobs": listed}), encoding="utf-8")
     script = tmp_path / "gate.sh"
     script.write_text(_gate_step()["run"], encoding="utf-8")
     out = tmp_path / "github_output"
@@ -117,6 +134,9 @@ def _run_gate(
         "BASE_REF": "main",
         "BASE_CHANGED": "true" if base_changed else "false",
         "LABELS_JSON": json.dumps(labels or []),
+        "SHA": "abc",
+        "RUN_ID": str(_THIS_RUN),
+        "RUN_ATTEMPT": str(run_attempt),
     }
     done = subprocess.run(
         ["bash", str(script)], env=env, capture_output=True, text=True, timeout=120, check=False
@@ -148,6 +168,7 @@ DOCS = [
     "contract-heavy",
     "contract-redshift",
     "components",
+    "nebular-agn",
     "regression-a1",
     "regression-a2",
     "regression-a3",
@@ -162,12 +183,16 @@ EVERY = [
     "contract-heavy",
     "contract-redshift",
     "components",
+    "nebular-agn",
     "regression-a1",
     "regression-a2",
     "regression-a3",
     "regression-b1",
     "regression-b2",
     "regression-b3",
+    "regression-b4",
+    "regression-b5",
+    "regression-b6",
     "regression-c",
     "regression-d",
     "physics",
@@ -389,13 +414,14 @@ def test_the_gate_pipes_nothing_into_grep():
 
 
 @needs_tools
-@pytest.mark.parametrize("scope", ["all", "docs", "cheap", "cheap-docs", "none"])
+@pytest.mark.parametrize("scope", ["all", "docs", "cheap", "cheap-docs", "none", "repeat"])
 def test_the_gate_table_matches_the_policy_in_ci_ok(tmp_path, scope):
     """The table's `scopes` field and `tools/ci_ok.py: SCOPE_SHARDS` say the same."""
     ci_ok = _ci_ok()
     kwargs: dict = {
         "all": {"event": "schedule"},
         "none": {"draft": True, "files": [_f("src/tengri/a.py")]},
+        "repeat": {"event": "schedule", **_GREEN},
         "cheap": {"files": [_f("src/tengri/a.py")]},
         "docs": {"files": [_f("docs/a.md")]},
         "cheap-docs": {"files": [_f("src/tengri/a.py"), _f("docs/a.md")]},
@@ -457,6 +483,64 @@ def test_the_cache_key_rotates_weekly():
     for name in ("test", "slow", "crossval"):
         text = json.dumps(jobs[name])
         assert "steps.week.outputs.w" in text, f"{name} cache key has no week term"
+
+
+# The three slow-matrix entries that split the four non-auto-marked trees.
+_SPLIT_SUITES = (
+    "components-unit-regression-physics",
+    "regression-precision",
+    "regression-precision-recipes",
+)
+
+
+def _slow_entry_selects(entry: dict, rel: str) -> bool:
+    """``_selects`` for a slow-matrix entry: its ``ignore`` is a separate key."""
+    return _selects(f"{entry['paths']} {entry.get('ignore', '')}", _ROOT / rel)
+
+
+def test_the_slow_four_tree_entries_run_every_file_once():
+    """The three four-tree slow entries must partition their trees.
+
+    Every ``test_*.py`` file under tests/components, tests/unit,
+    tests/regression and tests/physics is selected by exactly one of the
+    entries -- tests/regression/precision minus its two longest files in the
+    directory entry, those two files in the recipes entry -- and
+    tests/regression/test_h2_mock_recovery.py by none of them (its own entry
+    runs it). Paths the entries name or ignore join the on-disk walk, so an
+    ``--ignore`` in one entry without a matching path in another fails here
+    even when the file is absent from the tree. Each slow matrix entry must
+    also have its key in the job's TENGRI_JAX_CACHE_MAX_GB table: the
+    expression selects by ``suite-part``, so a missing key silently leaves
+    that entry's JAX cache uncapped.
+    """
+    include = _workflow()["jobs"]["slow"]["strategy"]["matrix"]["include"]
+    split = [e for e in include if e["suite"] in _SPLIT_SUITES]
+    assert len(split) == 3, sorted(e["suite"] for e in include)
+    universe = {
+        p.relative_to(_ROOT).as_posix()
+        for tree in ("tests/components", "tests/unit", "tests/regression", "tests/physics")
+        for p in (_ROOT / tree).rglob("test_*.py")
+    } | {
+        w.removeprefix("--ignore=")
+        for e in split
+        for w in f"{e['paths']} {e.get('ignore', '')}".split()
+        if w.removeprefix("--ignore=").endswith(".py")
+    }
+    h2 = "tests/regression/test_h2_mock_recovery.py"
+    assert h2 in universe
+    for rel in sorted(universe - {h2}):
+        owners = [e["suite"] for e in split if _slow_entry_selects(e, rel)]
+        assert len(owners) == 1, f"{rel} is run by {owners}"
+    assert not any(_slow_entry_selects(e, h2) for e in split), f"{h2} must keep its own entry"
+    caps = json.loads(
+        re.search(
+            r"fromJSON\('(.+?)'",
+            _workflow()["jobs"]["slow"]["env"]["TENGRI_JAX_CACHE_MAX_GB"],
+        ).group(1)
+    )
+    for entry in include:
+        key = f"{entry['suite']}-{entry.get('part', 'all')}"
+        assert key in caps, f"slow entry {entry['suite']} has no JAX cache cap"
 
 
 @needs_tools
@@ -543,3 +627,147 @@ def test_main_pushes_share_one_uncancelled_concurrency_group():
     assert "tests-main-push" in group
     assert "run_id" not in group
     assert "github.event_name != 'push'" in cancel
+
+
+# -- A nightly on a commit an earlier nightly already finished ------------------
+
+
+#: GitHub's own word for a stopped job, taken from the policy's list of results.
+_CANCELED = next(r for r in _ci_ok().GITHUB_RESULTS if r.startswith("cancel"))
+
+
+def _run(run_id: int, conclusion: str = "success") -> dict:
+    return {"id": run_id, "conclusion": conclusion}
+
+
+def _suite(conclusions: dict[str, str] | None = None, *, without: str | None = None) -> list[dict]:
+    """The jobs of a full run: lint plus every shard, green unless named otherwise."""
+    named = conclusions or {}
+    shards = [
+        {"name": f"test ({s})", "conclusion": named.get(s, "success")}
+        for s in EVERY
+        if s != without
+    ]
+    return [{"name": "lint", "conclusion": "success"}, *shards]
+
+
+#: What a run that was itself a repeat lists: its shard matrix stood down.
+_REPEAT_JOBS = [
+    {"name": "lint", "conclusion": "success"},
+    {"name": "test (${{ matrix.shard }})", "conclusion": "skipped"},
+]
+
+
+@needs_tools
+@pytest.mark.parametrize(
+    ("runs", "jobs", "prior", "conclusion"),
+    [
+        pytest.param([_run(99)], {99: _suite()}, "99", "success", id="earlier-green"),
+        pytest.param(
+            [_run(99, "failure")],
+            {99: _suite({EVERY[0]: "failure"})},
+            "99",
+            "failure",
+            id="earlier-red",
+        ),
+        pytest.param(
+            [_run(99, "failure")],
+            {99: _suite({EVERY[0]: "timed_out"})},
+            "99",
+            "failure",
+            id="earlier-red-by-timeout",
+        ),
+        pytest.param(
+            [_run(_THIS_RUN), _run(99), _run(98, "failure")],
+            {_THIS_RUN: _suite(), 99: _REPEAT_JOBS, 98: _suite({EVERY[-1]: "failure"})},
+            "98",
+            "failure",
+            id="own-id-and-a-repeat-are-passed-over",
+        ),
+    ],
+)
+def test_a_nightly_on_a_finished_commit_repeats_that_verdict(
+    tmp_path, runs, jobs, prior, conclusion
+):
+    result = _run_gate(tmp_path, event="schedule", runs=runs, jobs=jobs)
+    assert result["scope"] == "repeat", result["_log"]
+    assert result["needed"] == "false"
+    assert _shards(result) == []
+    assert json.loads(result["shards"]) == {"include": []}
+    assert result["prior_run"] == prior
+    assert result["prior_conclusion"] == conclusion
+
+
+_GREEN = {"runs": [_run(99)], "jobs": {99: _suite()}}
+
+
+@needs_tools
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        pytest.param({"runs": []}, id="no-earlier-run"),
+        pytest.param(
+            {"runs": [_run(_THIS_RUN)], "jobs": {_THIS_RUN: _suite()}}, id="only-this-run"
+        ),
+        pytest.param({"runs": [_run(99, _CANCELED)], "jobs": {99: _suite()}}, id="run-canceled"),
+        pytest.param(
+            {"runs": [_run(99, "failure")], "jobs": {99: _suite({EVERY[0]: _CANCELED})}},
+            id="one-shard-canceled",
+        ),
+        pytest.param(
+            {
+                "runs": [_run(99, "failure")],
+                "jobs": {99: [*_suite(), {"name": "slow", "conclusion": _CANCELED}]},
+            },
+            id="every-shard-ran-but-another-job-was-canceled",
+        ),
+        pytest.param(
+            {"runs": [_run(99)], "jobs": {99: _suite(without=EVERY[-1])}}, id="one-shard-missing"
+        ),
+        pytest.param({"jobs": {99: _suite()}}, id="run-listing-fails"),
+        pytest.param({"runs": [_run(99)]}, id="job-listing-fails"),
+        pytest.param({**_GREEN, "run_attempt": 2}, id="re-run"),
+        pytest.param({**_GREEN, "event": "workflow_dispatch"}, id="manual-run"),
+    ],
+)
+def test_a_nightly_without_a_finished_twin_runs_everything(tmp_path, kwargs):
+    result = _run_gate(tmp_path, **{"event": "schedule", **kwargs})
+    assert result["scope"] == "all", result["_log"]
+    assert result["needed"] == "true"
+    assert set(_shards(result)) == set(EVERY)
+    assert "prior_run" not in result
+    assert "prior_conclusion" not in result
+
+
+@pytest.mark.parametrize("job", ["slow", "coverage", "crossval"])
+def test_the_long_jobs_stand_down_on_a_repeat(job):
+    spec = _workflow()["jobs"][job]
+    assert "gallery-changes" in spec["needs"]
+    assert "needs.gallery-changes.outputs.scope != 'repeat'" in spec["if"]
+    assert "!cancelled()" in spec["if"]
+
+
+def test_the_earlier_verdict_reaches_ci_ok():
+    jobs = _workflow()["jobs"]
+    gate = jobs["gallery-changes"]
+    assert gate["permissions"]["actions"] == "read"
+    given = [step.get("env", {}) for step in jobs["ci-ok"]["steps"]]
+    for name in ("prior_run", "prior_conclusion"):
+        assert gate["outputs"][name] == f"${{{{ steps.decide.outputs.{name} }}}}"
+        wanted = f"${{{{ needs.gallery-changes.outputs.{name} }}}}"
+        assert any(env.get(f"CI_OK_{name.upper()}") == wanted for env in given)
+
+
+def test_the_coverage_job_runs_the_shards_of_the_table():
+    """A split made in the shard table alone leaves the nightly coverage job on the old shard."""
+    # The contract shards are left out: the coverage job runs them as one shard, not five.
+    rows = _workflow()["jobs"]["coverage"]["strategy"]["matrix"]["include"]
+    coverage, table = (
+        {
+            r["shard"]: r["paths"]
+            for r in part
+            if not re.fullmatch(r"contract(-[b-e])?", r["shard"])
+        }
+        for part in (rows, _shard_table())
+    )
+    assert coverage == table

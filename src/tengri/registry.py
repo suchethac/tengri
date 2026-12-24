@@ -459,11 +459,16 @@ def _usage_hint(name: str, kind: str) -> str:
                 f"SEDModel.build(..., dust_attenuation={{'type': 'two_component', "
                 f"'law_bc': 'calzetti', 'law_diff': '{name}'}})"
             )
+        from tengri.components.dust._params import ATTENUATION_PARAMS
         from tengri.components.dust.laws._registry import law_required_kwargs
 
-        # A law with no default curve (tea) builds only with its parameters set.
+        # A law with no default curve (tea) builds only with its parameters set. The
+        # hint pins each at the start value its declared free prior names, so the line
+        # builds as copied; a fit frees them with FREE or a prior.
+        declared = {d.name: d for d in ATTENUATION_PARAMS}
         required = "".join(
-            f", '{kw.removeprefix('dust_')}': FREE" for kw in sorted(law_required_kwargs(name))
+            f", '{kw.removeprefix('dust_')}': {float(declared[kw].free_prior.default)!r}"
+            for kw in sorted(law_required_kwargs(name))
         )
         return (
             f"SEDModel.build(..., dust_attenuation={{'type': 'single_component', "
@@ -1282,11 +1287,17 @@ def list_nebular_backends(*, status: str | None = None) -> _RegistryTable:
     """List all registered nebular emission backends.
 
     The names match the keys consumed by ``SEDModel.build(..., neb={'type': ...})``:
-    ``'none'`` / ``'ssp'`` / ``'cue'`` / ``'cloudy'`` / ``'cb19'``.
+    ``'none'`` / ``'ssp'`` / ``'cue'`` / ``'cloudy'`` / ``'cb19'``. Backends registered
+    with a non-empty ``withheld`` are omitted from this menu; the grammar refuses them
+    with the stated reason.
     """
     from tengri.components.nebular import NEBULAR_MODELS
 
-    out = [_entry_to_dict(n, e, kind="nebular_backend") for n, e in NEBULAR_MODELS.items()]
+    out = [
+        _entry_to_dict(n, e, kind="nebular_backend")
+        for n, e in NEBULAR_MODELS.items()
+        if not e.withheld
+    ]
     for m in out:
         # The generic CLOUDY backend needs a user-supplied grid file:
         # ``neb={'type': 'cloudy'}`` raises "The CLOUDY nebular backend needs a
@@ -3333,7 +3344,7 @@ def search(query: str) -> _RegistryTable:
             haystack = " ".join(
                 str(v) for k, v in entry.items() if k not in _SKIP_FIELDS and isinstance(v, str)
             ).lower()
-            if q in haystack:
+            if all(word in haystack for word in q.split()):
                 hits.append(entry)
     return _RegistryTable(hits)
 

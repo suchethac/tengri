@@ -17,7 +17,6 @@ library, inlined, every time. A pytree passed as an argument becomes a
 from __future__ import annotations
 
 import functools
-import inspect
 from collections.abc import Callable
 from typing import NamedTuple
 
@@ -30,7 +29,7 @@ from tengri.components.agn._phys import (
     wavelength_to_nu as _wavelength_to_nu,
 )
 from tengri.utils.grid_interp import interp_nd_pchip, loglog_integral, resample_template
-from tengri.utils.host_array import device_table
+from tengri.utils.host_array import cache_per_float_dtype, device_table, process_float_dtype
 from tengri.utils.physics_constants import C_AA as _C_AA, L_SUN as _LSUN_ERG
 from tengri.utils.scale import apply_log10_scale
 
@@ -47,6 +46,7 @@ __all__ = [
     "scale_by_torus_power",
     "scale_to_lbol_native",
     "scale_to_torus_power_native",
+    "skirtor_bolometric_nu",
     "torus_lnu_from_grid",
 ]
 
@@ -83,22 +83,6 @@ class TorusTemplateGrid(NamedTuple):
     axes: tuple[jnp.ndarray, ...]
     wave_grid: jnp.ndarray
     anisotropy: jnp.ndarray | None = None
-
-
-def process_float_dtype() -> np.dtype:
-    """The process's floating dtype: float64 under x64, float32 otherwise.
-
-    The one spelling of "which precision mode is JAX in" for the torus loaders and the
-    host-side tables they build (:func:`loaded_template`, :func:`cache_per_float_dtype`,
-    ``_torus_inclination.anisotropy_values``). A kernel reads the dtype of its own
-    wavelength array instead, which is what it evaluates in.
-
-    Returns
-    -------
-    numpy.dtype
-        ``float64`` or ``float32``.
-    """
-    return np.dtype(jax.dtypes.canonicalize_dtype(float))
 
 
 def float32_safe_template(template, dtype):
@@ -168,49 +152,12 @@ def loaded_template(template) -> np.ndarray:
     return float32_safe_template(np.asarray(template), process_float_dtype())
 
 
-def cache_per_float_dtype(loader: Callable) -> Callable:
-    """Cache a grid loader once per process float dtype (float64 under x64, else float32).
-
-    A loader that stores its template float32-safe (:func:`float32_safe_template` at the
-    process dtype) builds a different table in each precision mode, so a cache keyed on the
-    path alone hands one mode's table to the other: the raw table to a float32 forward
-    that threads it through ``jit`` (where the cast flushes it to zero), or the rescaled
-    table to a float64 forward. The key carries the dtype, as the SKIRTOR loaders do
-    (#2275).
-
-    Parameters
-    ----------
-    loader : callable
-        The loader, with hashable arguments.
-
-    Returns
-    -------
-    callable
-        The cached loader, with ``cache_clear``, ``cache_info`` and ``__wrapped__`` (the
-        uncached loader). Arguments may be passed by position or keyword: they are bound to
-        the loader's signature first, so ``load(path)`` and ``load(grid_path=path)`` share
-        one entry.
-    """
-    signature = inspect.signature(loader)
-
-    @functools.cache
-    def _for_dtype(float_dtype_name: str, args: tuple, kwargs: tuple):
-        return loader(*args, **dict(kwargs))
-
-    @functools.wraps(loader)
-    def cached(*args, **kwargs):
-        bound = signature.bind(*args, **kwargs)
-        bound.apply_defaults()
-        key = tuple(sorted(bound.kwargs.items()))
-        return _for_dtype(process_float_dtype().name, bound.args, key)
-
-    cached.cache_clear = _for_dtype.cache_clear
-    cached.cache_info = _for_dtype.cache_info
-    return cached
-
-
 def native_bolometric_nu(
-    lnu_native: jnp.ndarray, wave_native: jnp.ndarray, *, floor: float = 1e-100
+    lnu_native: jnp.ndarray,
+    wave_native: jnp.ndarray,
+    *,
+    floor: float = 1e-100,
+    nonpositive: str = "interpolant",
 ) -> jnp.ndarray:
     r"""Frequency integral of a template on its OWN wavelength grid.
 
@@ -238,6 +185,12 @@ def native_bolometric_nu(
         Template wavelength grid [Angstrom], ascending.
     floor : float, optional
         Lower bound on the returned magnitude, so the division cannot hit zero.
+    nonpositive : {"interpolant", "trapezoid"}, optional
+        Rule across a segment with a zero or negative end, forwarded to
+        :func:`~tengri.utils.grid_interp.loglog_integral`. The default is the
+        interpolant ``resample_template`` builds. SKIRTOR passes ``"trapezoid"``,
+        the convention of the upstream library's own normalization records, which
+        its published powers are pinned to at 1e-12.
 
     Returns
     -------
@@ -263,7 +216,17 @@ def native_bolometric_nu(
     """
     wave = jnp.asarray(wave_native)
     integrand = jnp.asarray(lnu_native) * (_C_AA / wave**2)
-    return jnp.maximum(jnp.abs(loglog_integral(wave, integrand)), floor)
+    return jnp.maximum(
+        jnp.abs(loglog_integral(wave, integrand, weight_power=-2.0, nonpositive=nonpositive)),
+        floor,
+    )
+
+
+#: :func:`native_bolometric_nu` with the SKIRTOR rule: a trapezoid across a segment with a
+#: zero end, the convention of the upstream library's own normalization records, which the
+#: SKIRTOR published powers are pinned to at 1e-12
+#: (``test_bug_2851_skirtor_published_angle_convention``).
+skirtor_bolometric_nu = functools.partial(native_bolometric_nu, nonpositive="trapezoid")
 
 
 def native_bolometric_nu_np(
@@ -300,8 +263,30 @@ def native_bolometric_nu_np(
     small = np.abs(u) < 1e-7
     ratio = np.where(small, 1.0 + 0.5 * u, np.expm1(u) / np.where(small, 1.0, u))
     power_law = x0 * y0_safe * a * ratio
-    chord = 0.5 * (y0 + y1) * (x1 - x0)
-    return max(abs(float(np.sum(np.where(positive, power_law, chord)))), floor)
+
+    # Non-positive segments: y = F * x**-2 (p = -2, q = -1), F = y * x**2 linear
+    # in t = ln x, exactly the interpolant resample_template builds there.
+    # I = x0**-1 * (F0 * E0 + m * E1), m = (F1 - F0) / a,
+    # E0 = 1 - exp(-a), E1 = E0 - a * exp(-a).
+    F0 = y0 * x0**2
+    F1 = y1 * x1**2
+    F0_safe = np.where(positive, 1.0, F0)
+    F1_safe = np.where(positive, 1.0, F1)
+    a_safe = np.where(positive, 1.0, a)
+    z = -a_safe
+    small_z = np.abs(z) < 0.05
+    E0_series = a_safe * (1.0 + z * (0.5 + z * (1.0 / 6.0 + z * (1.0 / 24.0 + z / 120.0))))
+    E1_series = (
+        a_safe * a_safe * (0.5 + z * (1.0 / 3.0 + z * (1.0 / 8.0 + z * (1.0 / 30.0 + z / 144.0))))
+    )
+    E0_formula = 1.0 - np.exp(z)  # (exp(z) - 1) / q with q = -1
+    E1_formula = E0_formula - a_safe * np.exp(z)  # (a * exp(z) - E0) / q with q = -1
+    E0 = np.where(small_z, E0_series, E0_formula)
+    E1 = np.where(small_z, E1_series, E1_formula)
+    m = (F1_safe - F0_safe) / a_safe
+    segment = x0**-1 * (F0_safe * E0 + m * E1)
+
+    return max(abs(float(np.sum(np.where(positive, power_law, segment)))), floor)
 
 
 def scale_to_lbol_native(
@@ -397,7 +382,14 @@ def _float32_torus_power(linear, sed, integral, agn_log_lbol, agn_torus_frac):
     low = jnp.where(use_offset, switch, log_lbol)
     high = jnp.where(use_offset, log_lbol, switch)
     below = linear(10.0**low * _LSUN_ERG * agn_torus_frac)
-    above = apply_log10_scale(agn_torus_frac * sed, high - jnp.log10(integral)) * _LSUN_ERG
+    # f and L_sun go into the log10 offset, not a multiply after the scale: a product after
+    # the scale puts L_sun * 10**s (3.8e38 at lbol 6) in the reverse pass, past float32's
+    # max, where the single offset stays 1.1e38 (#3182).
+    frac_positive = agn_torus_frac > 0.0
+    log_frac = jnp.where(
+        frac_positive, jnp.log10(jnp.where(frac_positive, agn_torus_frac, 1.0)), -jnp.inf
+    )
+    above = apply_log10_scale(sed, high - jnp.log10(integral) + jnp.log10(_LSUN_ERG) + log_frac)
     return jnp.where(use_offset, above, below)
 
 

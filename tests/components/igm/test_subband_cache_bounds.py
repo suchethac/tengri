@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 
 from tengri.components.igm import _subband_cache as sc
+from tengri.utils import precomp_cache
 
 pytestmark = pytest.mark.bounds
 
@@ -53,7 +54,7 @@ def test_failed_store_leaves_no_temp_file_and_warns_once(cache_on, key, monkeypa
             fh.write(b"partial table bytes")
         raise OSError(errno.ENOSPC, "No space left on device")
 
-    monkeypatch.setattr(sc, "_STORE_WARNED", False, raising=False)
+    monkeypatch.setattr(precomp_cache, "_WARNED_DIRS", set())
     monkeypatch.setattr(np, "savez_compressed", write_partial_then_fail)
 
     with warnings.catch_warnings(record=True) as caught:

@@ -31,7 +31,6 @@ RTOL = 1e-6
 #: types splice over a smooth member and cannot be built alone (they need a list SFH
 #: with a partner and a per-member mass, which this one-family sweep does not model).
 REFUSED = {
-    "bursty_continuity": "not yet validated",
     "gaussian_burst": "not yet validated",
     "prospector_beta": "not yet validated",
     "top_hat": "not yet validated",
@@ -94,7 +93,8 @@ def test_sfr_history_integrates_to_requested_mass(family, z, log_mass, built):
     st = model.predict_state({mass_key: log_mass})
     lookback_yr = np.asarray(st.derived["sfh_grid_lbt_yr"])
     sfr = np.asarray(st.derived["sfr_history"])
-    integral = float(np.trapezoid(sfr, lookback_yr))
+    # The first cell back to lookback 0 is formed mass too (#3228).
+    integral = float(np.trapezoid(sfr, lookback_yr) + sfr[0] * lookback_yr[0])
     assert integral == pytest.approx(10.0**log_mass, rel=RTOL)
 
 

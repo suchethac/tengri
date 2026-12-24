@@ -403,9 +403,18 @@ class ForwardState:
     # at construction or via ``with_(derived={...})`` are auto-coerced
     # for backward compatibility (see ``__post_init__`` and ``with_``).
     derived: DerivedState = field(default_factory=lambda: DerivedState())
+    #: log10 of the unit the SED arrays are carried in [dex] (#1388). ``0.0`` (the default) means
+    #: the arrays are physical erg/s/Hz. In float32 the orchestrator sets
+    #: :func:`tengri.utils.scale.sed_unit_log10` (``100 log10 2``): each SED array is then
+    #: ``L_nu / U`` and a luminosity read from it in log10 erg/s needs this added back. Static
+    #: pytree metadata, not a traced leaf, so every component can branch on it at trace time.
+    sed_unit_log10: float = 0.0
 
     def __post_init__(self) -> None:
-        """Coerce dict-shaped ``derived`` input to a :class:`DerivedState`."""
+        """Coerce a dict-shaped ``derived`` to a :class:`DerivedState`; require a static unit."""
+        from tengri.utils.scale import require_static_sed_unit
+
+        require_static_sed_unit(self.sed_unit_log10)
         if not isinstance(self.derived, DerivedState):
             # Frozen dataclass: bypass the guard with object.__setattr__.
             object.__setattr__(self, "derived", DerivedState.from_dict(dict(self.derived)))
@@ -486,7 +495,7 @@ from jax import tree_util as _tree_util
 _tree_util.register_dataclass(
     ForwardState,
     data_fields=("wave", "sed_intrinsic", "sed_attenuated", "sed_observed", "lines", "derived"),
-    meta_fields=(),
+    meta_fields=("sed_unit_log10",),
 )
 _tree_util.register_dataclass(
     SEDComponentState,

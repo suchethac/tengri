@@ -11,8 +11,6 @@ Model selection (see :class:`StellarSEDComponentConfig`):
   ``bins``, ``table``, …); validated at construction.
 - ``field=True`` adds the stochastic GP-field parameters on top of the
   chosen mean SFH.
-- ``sps_backend="dsps"`` (DSPS native CSP integration) is the only
-  backend.
 
 The component publishes derived quantities (stellar mass, SFR history, etc.)
 in ``state.derived`` that downstream components (dust, nebular, radio, X-ray)
@@ -25,11 +23,11 @@ not an output of a separate precompute step.
 
 from __future__ import annotations
 
+import functools
 import logging
-import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, NamedTuple
+from typing import Any, ClassVar, NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -40,7 +38,7 @@ from tengri.components.stellar.age_boundary import (
     age_boundary_younger_fraction_cic,
     validate_age_boundaries,
 )
-from tengri.config.exceptions import warn_measured
+from tengri.config.exceptions import reject_removed_kwargs, warn_measured
 from tengri.parameters.resolve import require_redshift
 from tengri.parameters.timing import (
     published_timing_gyr,
@@ -158,7 +156,13 @@ from tengri.components.stellar.sps.met_pchip import (
 )
 from tengri.parameters.translate import LOG10_ZSUN
 from tengri.protocols.component import declared_default
-from tengri.utils.scale import _not_computable, log10_magnitude, pow10, representable_denominator
+from tengri.utils.scale import (
+    _not_computable,
+    add_sed_unit,
+    log10_magnitude,
+    pow10,
+    representable_denominator,
+)
 
 # Default time bins for ``metallicity_model="bins"`` /
 # ``"bins_continuity"``: log-spaced from 1 Myr to 13.7 Gyr,
@@ -210,18 +214,19 @@ _AGE_FAMILIES = (
 
 
 def _is_age_anchored(member: str) -> bool:
-    """Whether one registry name is an age-anchored family, by name or by function.
+    """Whether one registry name is an age-anchored family, by name or by canonical name.
 
-    An alias (``db`` and ``dbp``) shares its implementation with its family, so the
-    registry function's name is checked as well as the name itself. Without this an
-    alias silently loses its ``age_universe_yr`` and fails at evaluation.
+    An alias (``db`` and ``dbp``) is the same registry entry as its family, so the entry's
+    canonical ``name`` is checked as well as the spelling used. Without this an alias
+    silently loses its ``age_universe_yr`` and fails at evaluation. The implementing
+    function's ``__name__`` is not used: a family may be registered under a wrapper.
     """
     from tengri.components.stellar.sfh.registry import SFH_REGISTRY
 
     if member in _AGE_FAMILIES:
         return True
     entry = SFH_REGISTRY.get(member)
-    return entry is not None and getattr(entry.fn, "__name__", None) in _AGE_FAMILIES
+    return entry is not None and entry.name in _AGE_FAMILIES
 
 
 def age_universe_kwargs(sfh_model, redshift) -> dict:
@@ -815,8 +820,12 @@ def _youngest_bin_lookback_multiplier(ssp_lg_age_gyr):
     return jnp.where(is_youngest, boost, 1.0)
 
 
-@jax.custom_jvp
-def _mass_scale_lnu(per_msun_lsun, total_mass):
+#: ``L_sun / U`` for the float32 SED unit U = 2**100 (#1388); exact, a power-of-two division.
+_LSUN_OVER_UNIT = LSUN_ERG_PER_S / 2.0**100
+
+
+@functools.partial(jax.custom_jvp, nondiff_argnums=(2,))
+def _mass_scale_lnu(per_msun_lsun, total_mass, sed_unit_log10=0.0):
     r"""``total_mass * per_msun_lsun * L_sun`` with a float32-safe reverse pass (#1206).
 
     Scales a per-solar-mass SSP luminosity [Lsun/(Hz*Msun)] to the physical
@@ -888,11 +897,14 @@ def _mass_scale_lnu(per_msun_lsun, total_mass):
     # ``SpectrumPrecomp`` seam: byte-identical optimized HLO, finite under
     # jaxlib 0.11.0 and ``nan`` under 0.11.1. So the grouping has to be stated
     # in the graph rather than left to whichever kernel the backend emits.
+    if sed_unit_log10 != 0.0:
+        # #1388: hat = L_nu / U; the constant is an exact power of two below L_sun.
+        return jax.lax.optimization_barrier(total_mass * per_msun_lsun) * _LSUN_OVER_UNIT
     return jax.lax.optimization_barrier(total_mass * per_msun_lsun) * LSUN_ERG_PER_S
 
 
 @_mass_scale_lnu.defjvp
-def _mass_scale_lnu_jvp(primals, tangents):
+def _mass_scale_lnu_jvp(sed_unit_log10, primals, tangents):
     """Grouped so neither mode forms ``total_mass * L_sun`` (~3.8e43, inf in float32).
 
     Transposing these two terms gives ``d/d(per_msun) = (g*total_mass)*L_sun``
@@ -905,7 +917,12 @@ def _mass_scale_lnu_jvp(primals, tangents):
     """
     per_msun_lsun, total_mass = primals
     d_per_msun, d_total_mass = tangents
-    primal_out = jax.lax.optimization_barrier(total_mass * per_msun_lsun) * LSUN_ERG_PER_S
+    if sed_unit_log10 != 0.0:
+        lsun = _LSUN_OVER_UNIT
+        primal_out = jax.lax.optimization_barrier(total_mass * per_msun_lsun) * lsun
+    else:
+        primal_out = jax.lax.optimization_barrier(total_mass * per_msun_lsun) * LSUN_ERG_PER_S
+        lsun = LSUN_ERG_PER_S
     # ``optimization_barrier`` is what keeps the grouping: a ``custom_jvp``'s
     # transpose is inlined into the backward jaxpr and XLA is then free to
     # re-associate it back into ``total_mass * L_sun`` (3.8e43, inf in float32)
@@ -913,8 +930,8 @@ def _mass_scale_lnu_jvp(primals, tangents):
     # Unlike ``custom_vjp``, a barrier blocks reassociation WITHOUT making the
     # function opaque to forward mode, so geoVI can still differentiate it.
     barrier = jax.lax.optimization_barrier
-    tangent_out = barrier(d_per_msun * total_mass) * LSUN_ERG_PER_S + d_total_mass * barrier(
-        per_msun_lsun * LSUN_ERG_PER_S
+    tangent_out = barrier(d_per_msun * total_mass) * lsun + d_total_mass * barrier(
+        per_msun_lsun * lsun
     )
     return primal_out, tangent_out
 
@@ -928,7 +945,8 @@ def _publish_igm_nodes(derived_overrides, phi, num):
     the sub-band, and a dusty model at z = 7 read sdss_z 8.7 % off the exact
     path with the bare node. Where the IGM leaves no weight the bare node is
     kept, finite for the same reason as there (#1397). No-op without the exact
-    fold's nodes (node fold). The patchy and DLA factors read this node too (#4051).
+    fold's nodes (node fold). The patchy and DLA factors fall back to this node
+    where no per-age spectrum is published (#4051).
 
     Parameters
     ----------
@@ -1133,14 +1151,44 @@ def collapse_to_support(sfr, lbt_grid_yr, t_obs_gyr):
     return jnp.where(inside, t, age_yr), jnp.where(inside, sfr, s_age)
 
 
+def support_mass(sfr_pub, t_pub):
+    r"""Mass formed on ``[0, age(z)]`` by a published history [Msun].
+
+    The trapezoid over the published grid plus the first cell held flat back to
+    lookback 0: the grid starts at its first node (1 Myr on the default grid), and
+    the mass formed since then is real (#3228).
+
+    .. math::
+
+        M = \int_{t_0}^{t_{\rm end}} \mathrm{SFR}\,dt + \mathrm{SFR}(t_0)\,t_0
+
+    with :math:`t_0` the first lookback node [yr] and SFR in [Msun/yr].
+
+    Parameters
+    ----------
+    sfr_pub : array_like, shape (n_grid,)
+        SFR on the published grid [Msun/yr].
+    t_pub : array_like, shape (n_grid,)
+        Published lookback grid, non-decreasing [yr].
+
+    Returns
+    -------
+    jnp.ndarray
+        Formed mass [Msun].
+    """
+    from tengri.components.stellar.sfh.mean_sfh import formed_mass
+
+    return formed_mass(sfr_pub, t_pub)
+
+
 def history_rescale_factor(sfr, lbt_grid_yr, t_obs_gyr, target_mass):
     """The one uniform factor that makes the published history carry ``target_mass``.
 
-    Measured by the plain trapezoid on the :func:`collapse_to_support` grid;
+    Measured by :func:`support_mass` on the :func:`collapse_to_support` grid;
     ``1`` when that integral is zero.
     """
     t_pub, s_pub = collapse_to_support(sfr, lbt_grid_yr, t_obs_gyr)
-    mass = jnp.trapezoid(s_pub, t_pub)
+    mass = support_mass(s_pub, t_pub)
     ok = mass > representable_denominator(1e-30)
     return jnp.where(ok, target_mass / jnp.where(ok, mass, 1.0), 1.0)
 
@@ -1167,7 +1215,7 @@ def bounded_rescaled_history(sfr, lbt_grid_yr, t_obs_gyr, target_mass):
     Returns
     -------
     t_pub, sfr_pub : ndarray, shape (n_grid,)
-        ``trapezoid(sfr_pub, t_pub) == target_mass`` to round-off, no node and
+        ``support_mass(sfr_pub, t_pub) == target_mass`` to round-off, no node and
         no trapezoid area beyond ``age(z)``.
 
     Notes
@@ -1195,6 +1243,7 @@ def _pin_table_mass(total_mass, params, sfh_fn, tab_lbt_yr, t_obs_gyr):
         target = 10.0 ** jnp.asarray(params["sfh_table_log_total_mass"])
     else:
         t_pub, s_pub = collapse_to_support(sfh_fn(tab_lbt_yr), tab_lbt_yr, t_obs_gyr)
+        # A table is zero below its youngest row, so no first cell: the plain trapezoid.
         target = jnp.trapezoid(s_pub, t_pub)
     return jnp.where(total_mass > representable_denominator(1e-30), target, total_mass)
 
@@ -2347,6 +2396,15 @@ METALLICITY_TABLE_SOURCE_MESSAGE = (
 RUNTIME_SFH_BIN_EDGES_KEY = "sfh_bin_edges_gyr"
 
 
+@reject_removed_kwargs(
+    {
+        "sps_backend": "the stellar component integrates with age_kernel ('cic' or 'dsps'); "
+        "set age_kernel instead",
+        "use_alpha_grid": "set alpha_fe_evolving (per-age alpha/Fe ramp) or the met_alpha_fe "
+        "parameter",
+        "met_n_bins": "the bin count is len(met_bin_edges_log_yr) - 1; set met_bin_edges_log_yr",
+    }
+)
 @dataclass(frozen=True)
 class StellarSEDComponentConfig(SEDComponentConfig):
     """Frozen knobs for :class:`StellarSEDComponent`.
@@ -2373,10 +2431,6 @@ class StellarSEDComponentConfig(SEDComponentConfig):
         ``"ramp"`` (linear Z(t)), ``"two_step"`` (step function), ``"bins"``
         (piecewise-constant per age bin), ``"table"`` (user-provided), and
         ``"chem_evol"`` (closed-box chemical evolution).
-    sps_backend : str
-        **Deprecated** (issue #1470). This field is inert and has no effect on
-        the code path. Use ``age_kernel`` to select between ``"cic"`` and ``"dsps"``
-        integration kernels (see below). Will be removed in tengri v1.0.
     age_kernel : str or None
         How the SFH is integrated onto the SSP age grid: ``"cic"``, ``"dsps"``,
         or ``None`` (default) to auto-select: :data:`DEFAULT_AGE_KERNEL` on the
@@ -2414,8 +2468,6 @@ class StellarSEDComponentConfig(SEDComponentConfig):
         quadrature the age-weight total-variation error is 0.001 (delayed
         field) to 0.03 (dpl field). The integrand resolves structure down to
         ~30 Myr; a 10 Myr burst is not converged (TV 0.015).
-    use_alpha_grid : bool
-        Whether the SSP grid carries an α/Fe axis. Currently ``False``.
     lgmet_scatter : float
         Gaussian scatter in log10(Z) (dex) for the lognormal metallicity kernel.
         Used only when ``lgmet_scatter_declared`` is True; the default is 0.1 dex,
@@ -2447,24 +2499,16 @@ class StellarSEDComponentConfig(SEDComponentConfig):
     field: bool = False
     n_grid: int = 256
     metallicity_model: str = "delta"
-    sps_backend: str = "dsps"
     age_kernel: str | None = None
     field_centering: float = 1.0
     #: GP-field kernel name (``sfh_field_model``); the same kernel ``predict_sfh`` uses (#3790).
     field_model: str = "drw"
-    use_alpha_grid: bool = False
     #: True when [alpha/Fe] is a per-age ramp (``met_alpha_fe_old`` to ``met_alpha_fe_young``,
     #: #2250, #1767) instead of the scalar ``met_alpha_fe``. Set by the model; on a 4D grid it
     #: makes every alpha bracket per-age.
     alpha_fe_evolving: bool = False
     lgmet_scatter: float = 0.1
     lgmet_scatter_declared: bool = False
-    # Maximum number of declared ``met_bin_<i>`` parameters (the
-    # largest ladder the grammar accepts). The physics derives the
-    # bin count from ``met_bin_edges_log_yr`` (n_bins = len(edges) − 1),
-    # not from this field. Defaults to 6 to match ``MET_REGISTRY``'s
-    # ``_N_MET_BINS_DEFAULT``.
-    met_n_bins: int = 6
     # Bin edges in ``log10(age/yr)``, sorted ascending. Used by the
     # ``"bins"`` and ``"bins_continuity"`` metallicity modes.
     # ``None`` falls back to :data:`_DEFAULT_MET_BIN_EDGES_LOG_YR`
@@ -2512,7 +2556,7 @@ class StellarSEDComponentConfig(SEDComponentConfig):
         return qualname, items
 
     def __post_init__(self):
-        """Emit deprecation warning for sps_backend and advisory for field=True."""
+        """Validate bin edges, age boundaries and the table metallicity source."""
         self._validate_bin_edges()
         object.__setattr__(
             self,
@@ -2526,16 +2570,6 @@ class StellarSEDComponentConfig(SEDComponentConfig):
             )
 
         self._validate_table_metallicity_source()
-
-        if self.sps_backend != "dsps":
-            warnings.warn(
-                f"StellarSEDComponentConfig.sps_backend={self.sps_backend!r} is "
-                "deprecated and will be removed in tengri v1.0. This field has no "
-                "effect on the code path; use age_kernel to select between 'cic' and "
-                "'dsps' integration kernels instead.",
-                DeprecationWarning,
-                stacklevel=3,
-            )
 
     def bin_edges_sfh_kwarg(self, params: Mapping | None = None) -> dict:
         """``{'bin_edges_gyr': ...}`` when the SFH takes it, else ``{}``.
@@ -2808,6 +2842,10 @@ def evaluate_sfh(
 
     z = jnp.asarray(require_redshift(params, "components.stellar.component.apply"))
     t_obs_gyr = jnp.asarray(_age_at_z(z)).reshape(())
+    # Group-transform latents (#4299) become their physical names before the kernel reads them.
+    from tengri.parameters.group_transforms import kernel_param_map, physical_params
+
+    params = physical_params(params, t_obs_gyr)
 
     # ── 2. Evaluate mean SFH on grid (registry-driven) ──────────────
     # Translate user-facing public params → SFH-function kwargs via
@@ -2840,7 +2878,9 @@ def evaluate_sfh(
         internal_param_map = sfh_spec.internal_param_map
 
     sfh_kwargs = {}
-    for public_name, (internal_name, scale, offset) in internal_param_map.items():
+    for public_name, (internal_name, scale, offset) in kernel_param_map(
+        internal_param_map
+    ).items():
         if public_name in params:
             raw = params[public_name]
         else:
@@ -3023,6 +3063,9 @@ class StellarSEDComponent:
       ``approx=WavePrecomp()`` is set at model construction.
 
     """
+
+    #: The component carries its SED as hat = L_nu / U in float32 (#1388).
+    supports_sed_unit: ClassVar[bool] = True
 
     config: StellarSEDComponentConfig = field(default_factory=StellarSEDComponentConfig)
     ssp_data: SSPData | None = None
@@ -3586,6 +3629,7 @@ class StellarSEDComponent:
             "psb_flex",
             "continuity",
             "continuity_young_fraction",
+            "bursty_continuity",
             "dirichlet",
             "dense_basis",
             "lnorm",
@@ -3680,6 +3724,7 @@ class StellarSEDComponent:
                 template_data=template_data,
                 ztable_data=ztable_data,
                 met_read=met_read,
+                younger_fraction=derived_overrides.get("age_boundary_younger_fraction"),
             )
         )
 
@@ -3704,6 +3749,7 @@ class StellarSEDComponent:
         template_data,
         ztable_data,
         met_read=None,
+        younger_fraction=None,
     ) -> dict:
         """Publish the precomputed photometry, spectrum and sub-band tables (phase F)."""
         derived_overrides: dict = {}
@@ -3738,6 +3784,7 @@ class StellarSEDComponent:
             stellar_phot_lnu_precomp_rest = _mass_scale_lnu(
                 jnp.einsum("ma,maf->f", joint_x, read(_read_pair(ssp_phot, sl.ssp_phot))),
                 total_mass,
+                state.sed_unit_log10,
             )
             derived_overrides["stellar_phot_lnu_precomp"] = stellar_phot_lnu_precomp_rest
             # Lyman continuum photometry: rest λ < 912 Å. Used by the nebular
@@ -3749,6 +3796,7 @@ class StellarSEDComponent:
                         "ma,maf->f", joint_x, read(_read_pair(ssp_phot_lyc, sl.ssp_phot_lyc))
                     ),
                     total_mass,
+                    state.sed_unit_log10,
                 )
                 derived_overrides["stellar_phot_lnu_precomp_lyc"] = stellar_phot_lnu_precomp_lyc
                 # The other half of the split, built from the same cumulative
@@ -3761,6 +3809,7 @@ class StellarSEDComponent:
                         read(_read_pair(phot_lut.ssp_phot_nolyc, sl.ssp_phot_nolyc)),
                     ),
                     total_mass,
+                    state.sed_unit_log10,
                 )
             # Age-resolved per-filter LUT for two-component
             # dust attenuation. Marginalize over metallicity only; preserve
@@ -3769,6 +3818,7 @@ class StellarSEDComponent:
             stellar_phot_lnu_per_age = _mass_scale_lnu(
                 jnp.einsum("ma,maf->af", joint_x, read(_read_pair(ssp_phot, sl.ssp_phot))),
                 total_mass,
+                state.sed_unit_log10,
             )
             derived_overrides["stellar_phot_lnu_per_age_precomp"] = stellar_phot_lnu_per_age
             # Per-age twin of stellar_phot_lnu_precomp_lyc above (R3d, #2439,
@@ -3786,6 +3836,7 @@ class StellarSEDComponent:
                         "ma,maf->af", joint_x, read(_read_pair(ssp_phot_lyc, sl.ssp_phot_lyc))
                     ),
                     total_mass,
+                    state.sed_unit_log10,
                 )
                 derived_overrides["stellar_phot_lnu_per_age_precomp_lyc"] = (
                     stellar_phot_lnu_per_age_lyc
@@ -3797,6 +3848,7 @@ class StellarSEDComponent:
                         read(_read_pair(phot_lut.ssp_phot_nolyc, sl.ssp_phot_nolyc)),
                     ),
                     total_mass,
+                    state.sed_unit_log10,
                 )
             # Taylor moment Ψ: same einsum, units erg/s/Hz × Å.
             ssp_phot_moment = phot_lut.ssp_phot_moment
@@ -3806,6 +3858,7 @@ class StellarSEDComponent:
                         "ma,maf->f", joint_x, read(_read_pair(ssp_phot_moment, sl.ssp_phot_moment))
                     ),
                     total_mass,
+                    state.sed_unit_log10,
                 )
                 derived_overrides["stellar_phot_moment_precomp"] = stellar_phot_moment_precomp
                 stellar_phot_moment_per_age = _mass_scale_lnu(
@@ -3815,6 +3868,7 @@ class StellarSEDComponent:
                         read(_read_pair(ssp_phot_moment, sl.ssp_phot_moment)),
                     ),
                     total_mass,
+                    state.sed_unit_log10,
                 )
                 derived_overrides["stellar_phot_moment_per_age_precomp"] = (
                     stellar_phot_moment_per_age
@@ -3839,7 +3893,7 @@ class StellarSEDComponent:
                     ),
                 )
                 derived_overrides["stellar_phot_lnu_per_age_subband_precomp"] = _mass_scale_lnu(
-                    sub_phi, total_mass
+                    sub_phi, total_mass, state.sed_unit_log10
                 )
                 # Sub-bands with no usable weight contribute nothing, but their
                 # node still goes through the 1/λ dust law: keep it finite and
@@ -3884,7 +3938,7 @@ class StellarSEDComponent:
                             read(_read_pair(num_igm, sl.ssp_subband_num_igm)),
                         )
                     derived_overrides["stellar_phot_lnu_per_age_subband_igm_precomp"] = (
-                        _mass_scale_lnu(phi_igm_at, total_mass)
+                        _mass_scale_lnu(phi_igm_at, total_mass, state.sed_unit_log10)
                     )
                     _publish_igm_nodes(derived_overrides, phi_igm_at, num_igm_at)
             # Publish filter pivot wavelengths so the dust LUT
@@ -3991,37 +4045,39 @@ class StellarSEDComponent:
             phot_per_age = _interp(_zt("ssp_phot_table"), per_age_rows)
             # Marginalized + age-resolved LUTs (parity with the fixed-z path).
             stellar_phot_lnu_precomp_rest = _mass_scale_lnu(
-                jnp.sum(phot_per_age, axis=0), total_mass
+                jnp.sum(phot_per_age, axis=0), total_mass, state.sed_unit_log10
             )
-            stellar_phot_lnu_per_age = _mass_scale_lnu(phot_per_age, total_mass)
+            stellar_phot_lnu_per_age = _mass_scale_lnu(
+                phot_per_age, total_mass, state.sed_unit_log10
+            )
             derived_overrides["stellar_phot_lnu_precomp"] = stellar_phot_lnu_precomp_rest
             derived_overrides["stellar_phot_lnu_per_age_precomp"] = stellar_phot_lnu_per_age
             # Lyman continuum photometry at runtime z (#2439, #2427).
             if ztable.ssp_phot_lyc_table is not None:
                 lyc_per_age = _interp(_zt("ssp_phot_lyc_table"), per_age_rows)
                 derived_overrides["stellar_phot_lnu_precomp_lyc"] = _mass_scale_lnu(
-                    jnp.sum(lyc_per_age, axis=0), total_mass
+                    jnp.sum(lyc_per_age, axis=0), total_mass, state.sed_unit_log10
                 )
                 # Per-age twin (R3d): see the fixed-z path for why.
                 derived_overrides["stellar_phot_lnu_per_age_precomp_lyc"] = _mass_scale_lnu(
-                    lyc_per_age, total_mass
+                    lyc_per_age, total_mass, state.sed_unit_log10
                 )
                 nolyc_per_age = _interp(_zt("ssp_phot_nolyc_table"), per_age_rows)
                 derived_overrides["stellar_phot_lnu_precomp_nolyc"] = _mass_scale_lnu(
-                    jnp.sum(nolyc_per_age, axis=0), total_mass
+                    jnp.sum(nolyc_per_age, axis=0), total_mass, state.sed_unit_log10
                 )
                 derived_overrides["stellar_phot_lnu_per_age_precomp_nolyc"] = _mass_scale_lnu(
-                    nolyc_per_age, total_mass
+                    nolyc_per_age, total_mass, state.sed_unit_log10
                 )
             # Taylor moment Ψ at runtime z. Interpolate the
             # moment table the same way and publish marginalized + per-age.
             if ztable.ssp_phot_moment_table is not None:
                 moment_per_age = _interp(_zt("ssp_phot_moment_table"), per_age_rows)
                 derived_overrides["stellar_phot_moment_precomp"] = _mass_scale_lnu(
-                    jnp.sum(moment_per_age, axis=0), total_mass
+                    jnp.sum(moment_per_age, axis=0), total_mass, state.sed_unit_log10
                 )
                 derived_overrides["stellar_phot_moment_per_age_precomp"] = _mass_scale_lnu(
-                    moment_per_age, total_mass
+                    moment_per_age, total_mass, state.sed_unit_log10
                 )
             # Interpolate effective rest-frame wavelengths and publish for
             # downstream consumers (dust LUT, AGN, IGM).
@@ -4040,7 +4096,7 @@ class StellarSEDComponent:
                     product=True,
                 )
                 derived_overrides["stellar_phot_lnu_per_age_subband_precomp"] = _mass_scale_lnu(
-                    sub_phi, total_mass
+                    sub_phi, total_mass, state.sed_unit_log10
                 )
                 # Sub-bands with no usable weight cannot change the result, but
                 # their node still goes through the 1/λ dust law: keep it finite
@@ -4078,7 +4134,7 @@ class StellarSEDComponent:
                         )
                         num_igm = None
                     derived_overrides["stellar_phot_lnu_per_age_subband_igm_precomp"] = (
-                        _mass_scale_lnu(phi_igm, total_mass)
+                        _mass_scale_lnu(phi_igm, total_mass, state.sed_unit_log10)
                     )
                     _publish_igm_nodes(derived_overrides, phi_igm, num_igm)
             if self._state.phot_fw_padded is not None:
@@ -4121,6 +4177,7 @@ class StellarSEDComponent:
                     read(_read_pair(rb.ssp_restband_phot, rbs.ssp_restband_phot)),
                 ),
                 total_mass,
+                state.sed_unit_log10,
             )
             derived_overrides["filter_restband_eff_waves"] = jnp.asarray(rb.restband_eff_waves)
             if rb.ssp_restband_subband_phot is not None:
@@ -4142,7 +4199,7 @@ class StellarSEDComponent:
                     ),
                 )
                 derived_overrides["stellar_restband_lnu_per_age_subband_precomp"] = (
-                    _mass_scale_lnu(rb_phi, total_mass)
+                    _mass_scale_lnu(rb_phi, total_mass, state.sed_unit_log10)
                 )
                 # The node is a RATIO, so mass and L_sun cancel: take it from the
                 # unscaled sums. Sub-bands with no usable weight keep a finite,
@@ -4160,7 +4217,8 @@ class StellarSEDComponent:
         # The stellar continuum on the cells of the ln-lambda lattice the exact
         # spectrum projection uses. Publishes:
         #   - ``stellar_spec_lnu_precomp`` (n_cells,): rest-frame Lν [erg/s/Hz]
-        #   - ``stellar_spec_lnu_per_age_precomp`` (n_age, n_cells): the per-age split
+        #   - ``stellar_spec_lnu_young_precomp`` (n_cells,): the part younger than the
+        #     birth-cloud lifetime, when the dust asks for that boundary
         #   - ``spec_eff_waves`` (n_cells,): rest wavelengths of the cell centers [Å]
         # The last routes the downstream components (dust, AGN, nebular, dust
         # emission) through their spectrum-table branch, as ``filter_eff_waves``
@@ -4174,6 +4232,7 @@ class StellarSEDComponent:
                     template_data=template_data,
                     alpha_bracket=alpha_bracket,
                     met_read=met_read,
+                    younger_fraction=younger_fraction,
                 )
             )
 
@@ -4556,8 +4615,8 @@ class StellarSEDComponent:
                 )
         # Published history (#2640): a node is put exactly at age(z) (nodes
         # beyond collapse onto it, SFR from the same interpolant the
-        # trapezoid assumes) and one uniform factor, measured by the plain
-        # trapezoid on that grid, makes its integral equal the formed mass.
+        # trapezoid assumes) and one uniform factor, measured by support_mass
+        # on that grid, makes its integral equal the formed mass.
         # The factor is measured on the history's own grid because the
         # kernel's ``measured_total_mass`` comes from a different quadrature
         # (the dense integrand).
@@ -4686,6 +4745,9 @@ class StellarSEDComponent:
             and ssp_flux_for_csp is ssp.ssp_flux
             and ssp.ssp_flux_slopes is not None
         )
+        # #1388: in float32 the SED is carried as hat = L_nu / U (U = 2**100); the exact power of
+        # two keeps float64 (unit 0.0) bit-identical.
+        _lsun_fold = LSUN_ERG_PER_S / 2.0**100 if state.sed_unit_log10 != 0.0 else LSUN_ERG_PER_S
         if _csp_cube_is_4d:
             from tengri.components.stellar.sps.dsps_wrapper import collapse_alpha_axis
 
@@ -4695,13 +4757,13 @@ class StellarSEDComponent:
                     _alpha_ia,
                     _alpha_fa,
                 )
-                * LSUN_ERG_PER_S
+                * _lsun_fold
             )
         else:
             # Raw 3-D cube: Hermite read by the stored native slopes. A scaled operand has none.
-            csp_table = ssp_flux_for_csp * LSUN_ERG_PER_S
+            csp_table = ssp_flux_for_csp * _lsun_fold
             if _stored_slopes:
-                csp_table = (csp_table, ssp.ssp_flux_slopes * LSUN_ERG_PER_S)
+                csp_table = (csp_table, ssp.ssp_flux_slopes * _lsun_fold)
             ssp_flux_at_age = jnp.einsum("ma,maw->aw", _mj, _mc(csp_table))
         # Per-age "mass" for downstream per-age operations (dust BC mask).
         # This is the marginalized age distribution × total_mass.
@@ -4826,7 +4888,10 @@ class StellarSEDComponent:
         log_L_age = jnp.where(
             _not_computable(_log_per_msun),
             jnp.inf,
-            _log_per_msun + jnp.log10(total_mass.astype(jnp.result_type(float))),
+            add_sed_unit(
+                _log_per_msun + jnp.log10(total_mass.astype(jnp.result_type(float))),
+                state.sed_unit_log10,
+            ),
         )
 
         # ── 11. Ionizing photon production rate (λ < 911.76 Å) ──────────
@@ -4927,14 +4992,16 @@ class StellarSEDComponent:
             lnu_age_ion_pub = None
             ssp_wave_ion_pub = None
         else:
-            log_nion = _integrate_nion_log10(sed_intrinsic, wave)
+            log_nion = _integrate_nion_log10(sed_intrinsic, wave, log10_scale=state.sed_unit_log10)
             # Fallback (full grid) per-age ionizing luminosity: integrate over
             # the full wavelength range. ``lnu_age`` is already mass-scaled
             # (``lnu_age = total_mass * ssp_flux_at_age`` above), so
             # log10_scale stays at its 0.0 default -- the same absolute
             # normalization as the sliced branch above, just applied linearly
             # upstream instead of as a log10 offset.
-            log_L_lyc_age = log10_lyc_luminosity(lnu_age, wave, axis=-1)
+            log_L_lyc_age = log10_lyc_luminosity(
+                lnu_age, wave, log10_scale=state.sed_unit_log10, axis=-1
+            )
             # Per-Msun form (ssp_flux_at_age, not lnu_age) to keep the SAME
             # "needs log10_mass_scale added" contract as the sliced branch
             # above -- a consumer must not need to know which branch ran.
@@ -5069,6 +5136,7 @@ class StellarSEDComponent:
         template_data=None,
         alpha_bracket=None,
         met_read=None,
+        younger_fraction=None,
     ):
         r"""Stellar families on the spectrum lattice, with the velocity dispersion applied.
 
@@ -5093,12 +5161,16 @@ class StellarSEDComponent:
             None on a 3D grid.
         met_read : tuple or None
             ``(joint, collapse)`` of the exact metallicity read (#3434).
+        younger_fraction : ndarray, shape (n_boundary, n_age), or None
+            Mass fraction of each age node younger than each boundary; row 0 is the
+            birth-cloud split the two-component dust mixes with.
 
         Returns
         -------
         dict
-            ``stellar_spec_lnu_precomp`` (n_cells,), ``stellar_spec_lnu_per_age_precomp``
-            (n_age, n_cells) [erg/s/Hz] and ``spec_eff_waves`` (n_cells,) [Angstrom].
+            ``stellar_spec_lnu_precomp`` (n_cells,) [erg/s/Hz], ``spec_eff_waves``
+            (n_cells,) [Angstrom] and, given ``younger_fraction``,
+            ``stellar_spec_lnu_young_precomp`` (n_cells,) [erg/s/Hz].
 
         Raises
         ------
@@ -5110,7 +5182,7 @@ class StellarSEDComponent:
         -----
         **JIT-compatible**: yes. **Gradient-safe**: yes, in ``sigma_v`` and the weights.
         A fixed dispersion costs one weighted sum over the table. A free one adds one
-        convolution on the lattice for the total and one per age row.
+        convolution on the lattice for the total and one for the young part.
         """
         joint_x, collapse = met_read if met_read is not None else (joint_weights, _keep_table)
         table = self._threaded_lut(template_data, "ssp_spec_lut")
@@ -5129,7 +5201,13 @@ class StellarSEDComponent:
             _read_pair(table.ssp_on_lattice, table.ssp_on_lattice_slope), collapse, alpha_bracket
         )
         total = jnp.einsum("ma,mac->c", joint_x, on_cells)
-        per_age = jnp.einsum("ma,mac->ac", joint_x, on_cells)
+        # The two-component screen depends on age only through the young fraction y(a), so
+        # the y-weighted sum is all it needs of the age axis (#1110).
+        young = (
+            None
+            if younger_fraction is None
+            else jnp.einsum("ma,mac->c", joint_x * younger_fraction[0], on_cells)
+        )
         if table.sigma_v_kms is None:
             if seeded is None:
                 raise ValueError(
@@ -5149,12 +5227,16 @@ class StellarSEDComponent:
                 )
 
             total = _broaden(total)
-            per_age = jax.vmap(_broaden)(per_age)
-        return {
-            "stellar_spec_lnu_precomp": _mass_scale_lnu(total, total_mass),
-            "stellar_spec_lnu_per_age_precomp": _mass_scale_lnu(per_age, total_mass),
+            young = None if young is None else _broaden(young)
+        families = {
+            "stellar_spec_lnu_precomp": _mass_scale_lnu(total, total_mass, state.sed_unit_log10),
             "spec_eff_waves": jnp.asarray(table.cell_centers),
         }
+        if young is not None:
+            families["stellar_spec_lnu_young_precomp"] = _mass_scale_lnu(
+                young, total_mass, state.sed_unit_log10
+            )
+        return families
 
     def _boundary_fraction_cic(self, fine_age_yr, fine_sfr, ssp_ages_yr, t_obs_gyr):
         """Per-node younger-than-boundary mass fraction, cloud-in-cell kernel."""

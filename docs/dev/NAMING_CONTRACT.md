@@ -372,7 +372,7 @@ out-of-range final value representable. The rule these fixes converged on:
 - **An anisotropic emitter publishes the angle-integrated power under the plain name and the
   line-of-sight value under `_los`** (#2678, #2851): `log_L_agn_disc` is
   `(1/2) int L(theta) sin(theta) dtheta = int_0^1 L(mu) dmu`, `mu = cos i`, and does not depend
-  on the inclination; `log_L_agn_disc_los` is the power of the SED emitted along `cos_inc`.
+  on the inclination; `log_L_agn_disc_los` is the power of the SED emitted along `inc_deg`.
   Kubota & Done 2018 and SKIRTOR (disc, torus, polar dust, unemitted disc) follow it. For
   SKIRTOR the luminosity parameter is the accretion power: the sphere mean of everything the
   radiative transfer carries (the escaping disc over the template's whole native range of
@@ -385,7 +385,7 @@ out-of-range final value representable. The rule these fixes converged on:
   emitted along `mu` and `w` the Type-1 weight of the SED (the logistic in `cos i` of width
   0.025 about `sin(oa)`), whatever the sightline; it is re-emitted isotropically, so
   `log_L_agn_polar_dust` and `log_L_agn_polar_dust_los` are equal and do not depend on
-  `cos_inc`. The escaping disc is published net of that power. The analytic disc the
+  `inc_deg`. The escaping disc is published net of that power. The analytic disc the
   component emits is zero below 80 A (the CIGALE `skirtor2016` piecewise disc starts at 8 nm),
   so the template disc outside 80 A to 1e7 A is not in the SED; it is published as
   `log_L_agn_disc_unemitted`, and the four sphere powers
@@ -451,7 +451,7 @@ publishes the same ledger for the pieces of the SED it emits. For each piece `<p
   (`register_torus_anisotropy`: `fritz`, `nenkova_agnfitter`, `_2p`, `_3p`,
   `skirtor_agnfitter_1p`), and its angle-integrated power is the sightline power minus that,
   exact to the library interpolant;
-- `log_L_agn_<p>_los`: the frequency integral of the piece as emitted along `agn_cos_inc`, the
+- `log_L_agn_<p>_los`: the frequency integral of the piece as emitted along `agn_inc_deg`, the
   integral of that piece of the SED (C3);
 - `log_L_agn_disc_unemitted`, `log_L_agn_lines_unemitted`, `log_L_agn_torus_unemitted`: the
   angle-integrated power the piece carries before any obscuration but does not emit. For the
@@ -471,7 +471,7 @@ publishes the same ledger for the pieces of the SED it emits. For each piece `<p
   are normalized on (`f L_bol` under a debit; `L_absorbed fracAGN / (1 - fracAGN)` under an
   active tie, where it is the ledger's anchor), and `-inf` without a torus.
 
-`log_L_agn_los` is the emitted line-of-sight sum, the integral of `sed_agn` along `agn_cos_inc`.
+`log_L_agn_los` is the emitted line-of-sight sum, the integral of `sed_agn` along `agn_inc_deg`.
 Every power is scaled by `agn_lum_ratio` with the SED.
 
 **Computed on request.** The ledger re-evaluates the runner at its sightlines on its own grid,
@@ -549,14 +549,15 @@ name travels as a plain mapping key that cannot be intercepted at a call signatu
 reaches the SKIRTOR-AGNfitter kernels and blocks inside the composable runner's `params`
 mapping (see "One inclination" below).
 
-**One inclination (#2605, #3085).** Every torus reads the AGN's one inclination, `agn_cos_inc`
-(`cos i`, `i` from the polar axis, 1 = face-on), as the disc screen and the X-ray corona do.
+**One inclination (#2605, #3085).** Every torus reads the AGN's one inclination, `agn_inc_deg`
+(`i` in degrees from the polar axis, 0 = face-on), as the disc screen and the X-ray corona do.
+The kernel and block functions take its cosine, `agn_cos_inc`.
 A library tabulated in another angle derives it: Fritz et al. 2006 at the elevation
 `psi = 90 deg - i`, and the AGNfitter-rX SKIRTOR reductions (`skirtor_agnfitter`, `_1p`,
-`_2p`) at `i = arccos(agn_cos_inc)` on their 0-90 deg axis. No torus declares an angle of
+`_2p`) at `i = agn_inc_deg` on their 0-90 deg axis. No torus declares an angle of
 its own. The retired `agn_incl_skirtor` [deg] is refused by the grammar (in any group, as
-`incl_skirtor` or `agn_incl_skirtor`) and by `model.predict`, each naming the `agn_cos_inc`
-translation; the kernel and block functions accept it through v0.x as a `DeprecationWarning`
+`incl_skirtor` or `agn_incl_skirtor`) and by `model.predict`, each naming
+`agn_inc_deg`; the kernel and block functions accept it through v0.x as a `DeprecationWarning`
 alias for `agn_cos_inc = cos(radians(agn_incl_skirtor))` and refuse a call that passes both
 with different sightlines.
 

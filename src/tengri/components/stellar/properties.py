@@ -162,8 +162,9 @@ def _mass_weighted_metallicity_fn(state, params):
     log_z_history = jnp.asarray(state.derived["log_metallicity_history"])
     bin_widths = jnp.gradient(sfh_lbt)
     bin_mass = jnp.maximum(sfr_history * bin_widths, 0.0)
-    bin_mass_total = jnp.maximum(jnp.sum(bin_mass), _TINY)
-    return log_z_abs_to_logzsol(jnp.sum(log_z_history * bin_mass) / bin_mass_total)
+    from tengri.utils.sed_quantities import weighted_mean_or_nan
+
+    return log_z_abs_to_logzsol(weighted_mean_or_nan(log_z_history, bin_mass))
 
 
 # ─ Phase 1B: SED group ─
@@ -381,14 +382,16 @@ def _luminosity_weighted_age_gyr_fn(state, params):
     nan_scalar = jnp.asarray(jnp.nan)
 
     if "L_age" in derived and "ssp_ages_yr" in derived:
-        from tengri.utils.sed_quantities import derived_weights_peak_relative
+        from tengri.utils.sed_quantities import (
+            derived_weights_peak_relative,
+            weighted_mean_or_nan,
+        )
 
         # Peak-relative weights: the common factor cancels in the mean, and raw
         # ``L_age`` is ~3.3e42 erg/s, 85 of 93 bins ``inf`` in float32 (#1837).
         L_age = derived_weights_peak_relative(derived, "L_age", "log_L_age")
         ssp_ages_yr = jnp.asarray(derived["ssp_ages_yr"])
-        L_total = jnp.maximum(jnp.sum(L_age), _TINY)
-        lw_age_yr = jnp.sum(ssp_ages_yr * L_age) / L_total
+        lw_age_yr = weighted_mean_or_nan(ssp_ages_yr, L_age)
         return lw_age_yr / 1e9
     else:
         return nan_scalar
@@ -411,12 +414,14 @@ def _luminosity_weighted_metallicity_fn(state, params):
     nan_scalar = jnp.asarray(jnp.nan)
 
     if "L_age" in derived and "ssp_ages_yr" in derived:
-        from tengri.utils.sed_quantities import derived_weights_peak_relative
+        from tengri.utils.sed_quantities import (
+            derived_weights_peak_relative,
+            weighted_mean_or_nan,
+        )
 
         # See _luminosity_weighted_age_gyr_fn: scale-free weights (#1837).
         L_age = derived_weights_peak_relative(derived, "L_age", "log_L_age")
         ssp_ages_yr = jnp.asarray(derived["ssp_ages_yr"])
-        L_total = jnp.maximum(jnp.sum(L_age), _TINY)
 
         if "log_metallicity_history" in derived and "sfh_grid_lbt_yr" in derived:
             lz_per_ssp = jnp.interp(
@@ -424,7 +429,7 @@ def _luminosity_weighted_metallicity_fn(state, params):
                 jnp.asarray(derived["sfh_grid_lbt_yr"]),
                 jnp.asarray(derived["log_metallicity_history"]),
             )
-            return log_z_abs_to_logzsol(jnp.sum(lz_per_ssp * L_age) / L_total)
+            return log_z_abs_to_logzsol(weighted_mean_or_nan(lz_per_ssp, L_age))
         else:
             return nan_scalar
     else:

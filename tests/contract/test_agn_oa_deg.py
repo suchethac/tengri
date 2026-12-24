@@ -17,9 +17,10 @@ import tengri
 from tengri.components.agn._params import PARAMS
 from tengri.components.agn.blocks.torus_screen import (
     polar_follow_opening_angle,
-    polar_follow_parameter,
 )
 from tengri.config.exceptions import ParameterError
+from tengri.inference.fitter import Fitter
+from tengri.observation import Observation, Photometry
 from tengri.parameters.opening_angle import (
     OPENING_ANGLE,
     RETIRED_OPENING_ANGLE,
@@ -178,7 +179,24 @@ def test_polar_cone_follows_the_torus_own_opening_angle(torus):
     for deg in (OPENING_ANGLE[torus].default, 55.0):
         params = internal_opening({"agn_oa_deg": deg}, torus)
         assert polar_follow_opening_angle(torus, params) == pytest.approx(deg, rel=1e-15)
-    assert "agn_oa_skirtor" not in polar_follow_parameter("fritz")
+
+
+@pytest.mark.parametrize(
+    ("torus", "cone"),
+    [
+        *((torus, "torus opening angle, agn_oa_deg") for torus in sorted(OPENING_ANGLE)),
+        ("silva04", "30 deg, torus has no opening angle"),
+    ],
+)
+def test_summary_names_only_the_public_opening_angle(torus, cone):
+    """The polar cone's row of ``summary()`` names a parameter the user can write."""
+    agn = {**_agn(torus), "atten": {"type": "polar_dust", "all_params": Fixed(tengri.DEFAULT)}}
+    if torus == "silva04":
+        agn["torus"].pop("torus_frac")
+    spec = tengri.parse_groups(sfh=_SFH, dust_attenuation=_DUST, agn=agn, redshift=Fixed(0.0))
+    (row,) = (line for line in spec.summary_str().splitlines() if "polar cone = " in line)
+    assert row.endswith(cone)
+    assert not any(name in row for name in RETIRED_OPENING_ANGLE)
 
 
 def test_spec_carries_the_per_torus_default(ssp_data_wne):
@@ -234,14 +252,14 @@ def test_free_group_leaves_opening_angle_out_of_a_torus_without_one():
 )
 def test_fixed_opening_angle_outside_the_library_range_raises(torus, value, lo, hi):
     """A Fixed agn_oa_deg outside the torus's library range raises, naming the range."""
-    with pytest.raises(ValueError, match=rf"\[{lo}, {hi}\]") as info:
+    with pytest.raises(ParameterError, match=rf"\[{lo}, {hi}\]") as info:
         _agn_spec(torus, oa_deg=Fixed(value))
     assert "agn_oa_deg" in str(info.value)
 
 
 def test_prior_outside_the_library_range_raises():
     """A prior whose support leaves the SKIRTOR library range [10, 80] deg raises."""
-    with pytest.raises(ValueError, match="library range"):
+    with pytest.raises(ParameterError, match="library range"):
         _agn_spec("skirtor", oa_deg=Uniform(0.0, 50.0))
 
 
@@ -310,7 +328,7 @@ def test_self_contained_skirtor_takes_the_skirtor_default_and_range(ssp_data_wne
     """``skirtor_stalevski`` pins agn_oa_deg at SKIRTOR's 40 deg and refuses a prior off 10-80."""
     model = _stalevski(ssp_data_wne)
     assert float(model.spec.get_distribution("agn_oa_deg").value) == 40.0
-    with pytest.raises(ValueError, match="library range"):
+    with pytest.raises(ParameterError, match="library range"):
         _stalevski(ssp_data_wne, agn_oa_deg=Uniform(0.0, 50.0))
 
 
@@ -373,3 +391,192 @@ def test_a_disc_reading_the_skirtor_library_sees_the_one_opening_angle(torus, to
         assert out["agn_fritz_oa"] == 90.0 - 55.0
     expected_owner = torus if torus_internal else disc
     assert opening_owner("composable", torus, disc) == expected_owner
+
+
+_ATTEN_DISC = "schartmann2005_skirtor_atten"
+
+
+def _disc_opening_factor(ssp, torus, **torus_keys):
+    """The disc's SKIRTOR attenuation in a full build, read off the ratio to the bare disc."""
+    discs = []
+    for disc in (_ATTEN_DISC, "schartmann2005"):
+        agn = {
+            **_agn(torus, **torus_keys),
+            "inc_deg": Fixed(50.0),
+            "disc": {"type": disc, "all_params": Fixed(tengri.DEFAULT)},
+        }
+        model = _build(ssp, agn)
+        state = model.predict_state({})
+        discs.append(np.asarray(state.derived["sed_agn_disc"]))
+    wave = np.asarray(state.wave)
+    keep = (wave > 1.2e3) & (wave < 2.0e4)
+    return wave[keep], discs[0][keep] / discs[1][keep]
+
+
+def _library_factor(wave, oa):
+    from tengri.components.agn.skirtor import skirtor_disc_attenuation
+
+    defaults = {k: declared_default(PARAMS, k) for k in ("agn_tau_skirtor", "agn_p_skirtor")}
+    return np.asarray(
+        skirtor_disc_attenuation(
+            jnp.asarray(wave),
+            **defaults,
+            agn_q_skirtor=declared_default(PARAMS, "agn_q_skirtor"),
+            agn_oa_skirtor=oa,
+            agn_cos_inc=np.cos(np.radians(50.0)),
+        )
+    )
+
+
+@pytest.mark.parametrize("torus", sorted(OPENING_ANGLE))
+def test_a_disc_reading_the_skirtor_library_keeps_its_own_default(ssp_data_wne, torus):
+    """With no angle given the disc is at 40 deg beside every torus; a given one reaches it."""
+    wave, factor = _disc_opening_factor(ssp_data_wne, torus)
+    np.testing.assert_allclose(factor, _library_factor(wave, 40.0), rtol=1e-6)
+    _, given = _disc_opening_factor(ssp_data_wne, torus, oa_deg=Fixed(30.0))
+    np.testing.assert_allclose(given, _library_factor(wave, 30.0), rtol=1e-6)
+
+
+@pytest.mark.parametrize("torus", ["cat3d_wind", "fritz"])
+def test_the_disc_default_survives_the_round_trip(torus):
+    """``to_groups`` leaves an angle nobody gave out, so the disc is at its default again."""
+    agn = {**_agn(torus), "disc": {"type": _ATTEN_DISC, "all_params": Fixed(tengri.DEFAULT)}}
+    spec = tengri.parse_groups(sfh=_SFH, dust_attenuation=_DUST, agn=agn, redshift=Fixed(0.0))
+    assert spec.agn_disc_oa_at_default
+    assert tengri.parse_groups(**spec.to_groups()).agn_disc_oa_at_default
+    agn["torus"]["oa_deg"] = Fixed(30.0)
+    given = tengri.parse_groups(sfh=_SFH, dust_attenuation=_DUST, agn=agn, redshift=Fixed(0.0))
+    assert not given.agn_disc_oa_at_default
+    assert not tengri.parse_groups(**given.to_groups()).agn_disc_oa_at_default
+
+
+def test_an_angle_put_on_a_built_spec_reaches_the_disc():
+    """Re-pinning the angle on a spec gives it, so the disc leaves its own default."""
+    agn = {**_agn("fritz"), "disc": {"type": _ATTEN_DISC, "all_params": Fixed(tengri.DEFAULT)}}
+    spec = tengri.parse_groups(sfh=_SFH, dust_attenuation=_DUST, agn=agn, redshift=Fixed(0.0))
+    assert spec.with_fixed_value("redshift", 0.5).agn_disc_oa_at_default
+    moved = spec.with_fixed_value("agn_oa_deg", 60.0)
+    assert not moved.agn_disc_oa_at_default
+    assert spec.agn_disc_oa_at_default
+    # A constant's value is not in the key, so this difference is the disc's.
+    assert moved.cache_key() != spec.cache_key()
+
+
+@pytest.mark.parametrize("oa", [30.0, 60.0])
+def test_a_repinned_angle_reaches_the_disc_and_survives_a_redshift_change(ssp_data_wne, oa):
+    """Re-pinning gives the angle, also at the torus's default and also across re-parses."""
+    agn = {
+        **_agn("fritz"),
+        "inc_deg": Fixed(50.0),
+        "disc": {"type": _ATTEN_DISC, "all_params": Fixed(tengri.DEFAULT)},
+    }
+    keys = {"sfh": _SFH, "dust_attenuation": _DUST, "redshift": Fixed(0.0)}
+    spec = tengri.parse_groups(agn=agn, **keys)
+    agn["torus"]["oa_deg"] = Fixed(oa)
+    given = _rest_sed(tengri.SEDModel(tengri.parse_groups(agn=agn, **keys), ssp_data_wne), {})
+    default = _rest_sed(tengri.SEDModel(spec, ssp_data_wne), {})
+    assert np.max(np.abs(given - default)) > 0.01 * np.max(default)
+    direct = spec.with_fixed_value("agn_oa_deg", oa)
+    chain = spec.with_fixed_value("agn_oa_deg", 100.0 - oa).with_fixed_value("agn_oa_deg", oa)
+    moved = chain.with_fixed_value("redshift", 0.5).with_fixed_value("redshift", 0.0)
+    for pinned in (direct, chain, moved):
+        assert not pinned.agn_disc_oa_at_default
+        sed = _rest_sed(tengri.SEDModel(pinned, ssp_data_wne), {})
+        np.testing.assert_allclose(sed, given, rtol=1e-12, atol=0.0)
+
+
+def test_fixed_default_is_the_angle_nobody_gave(ssp_data_wne):
+    """``oa_deg: Fixed(DEFAULT)`` asks for each block's own default, as the wildcard does."""
+    _, omitted = _disc_opening_factor(ssp_data_wne, "fritz")
+    _, default = _disc_opening_factor(ssp_data_wne, "fritz", oa_deg=Fixed(tengri.DEFAULT))
+    np.testing.assert_array_equal(default, omitted)
+
+
+@pytest.mark.parametrize("torus_keys", [{}, {"oa_deg": Fixed(30.0)}], ids=["default", "given"])
+@pytest.mark.parametrize("torus", ["cat3d_wind", "fritz"])
+def test_the_fast_photometry_table_puts_the_disc_where_the_exact_model_does(
+    ssp_data_wne, torus, torus_keys
+):
+    """At 51-54 deg a 40 deg disc is behind the torus and a 30 deg one is not."""
+    models = [
+        tengri.SEDModel.build(
+            ssp_data_wne,
+            observation=Observation(photometry=Photometry.from_names(("sdss_g", "sdss_z"))),
+            sfh=_SFH,
+            dust_attenuation=_DUST,
+            agn={
+                **_agn(torus, **torus_keys),
+                "ir_frac": Fixed(0.0),
+                "inc_deg": Uniform(51.0, 54.0),
+                "disc": {"type": _ATTEN_DISC, "all_params": Fixed(tengri.DEFAULT)},
+            },
+            redshift=Fixed(0.1),
+            approx=approx,
+        )
+        for approx in (None, tengri.WavePrecomp())
+    ]
+    declined = models[1].band_table_decline("agn", "band_table")
+    assert declined is None, declined.reason
+    exact, fast = (np.asarray(m.predict_photometry({"agn_inc_deg": 52.3})) for m in models)
+    np.testing.assert_allclose(fast, exact, rtol=1e-3)
+
+
+@pytest.mark.parametrize("oa", [5.0, 85.0])
+def test_a_repinned_angle_outside_the_library_range_is_refused(oa):
+    """A built spec takes no angle that the same build would refuse."""
+    agn = {
+        **_agn("cat3d_wind", oa_deg=Fixed(50.0)),
+        "disc": {"type": _ATTEN_DISC, "all_params": Fixed(tengri.DEFAULT)},
+    }
+    spec = tengri.parse_groups(sfh=_SFH, dust_attenuation=_DUST, agn=agn, redshift=Fixed(0.0))
+    with pytest.raises(ParameterError, match=r"\[10, 80\] deg of torus 'cat3d_wind' with disc"):
+        spec.with_fixed_value("agn_oa_deg", oa)
+
+
+def test_a_fit_override_of_an_angle_the_disc_would_not_read_is_refused(ssp_data_wne):
+    """A disc built at its own default cannot follow ``params_override``; a given angle can."""
+
+    def fitter(override=60.0, **torus):
+        agn = {
+            **_agn("cat3d_wind", **torus),
+            "disc": {"type": _ATTEN_DISC, "all_params": Fixed(tengri.DEFAULT)},
+        }
+        model = tengri.SEDModel.build(
+            ssp_data_wne,
+            observation=Observation(photometry=Photometry.from_names(("sdss_g", "sdss_r"))),
+            sfh={**_SFH, "log_total_mass": Uniform(9.0, 11.0)},
+            dust_attenuation=_DUST,
+            agn=agn,
+            redshift=Fixed(0.1),
+        )
+        flux = np.full(2, 1e-28)
+        return Fitter(model, flux, 0.1 * flux, params_override={"agn_oa_deg": override})
+
+    with pytest.raises(ValueError, match=r"agn_oa_deg.*rebuild the model"):
+        fitter()
+    assert fitter(oa_deg=Fixed(50.0))._fixed_values["agn_oa_deg"] == 60.0
+    with pytest.raises(ParameterError, match="library range"):
+        fitter(85.0, oa_deg=Fixed(50.0))
+
+
+@pytest.mark.parametrize("oa", [Fixed(5.0), Fixed(85.0), Uniform(0.0, 90.0)])
+def test_an_angle_outside_the_disc_library_is_refused_beside_a_gray_torus(oa):
+    """The gray torus takes 0-90 deg, the disc's SKIRTOR library 10-80: the overlap is allowed."""
+    agn = {
+        **_agn("cat3d_wind", oa_deg=oa),
+        "disc": {"type": _ATTEN_DISC, "all_params": Fixed(tengri.DEFAULT)},
+    }
+    with pytest.raises(ParameterError, match=r"\[10, 80\] deg of torus 'cat3d_wind' with disc"):
+        tengri.parse_groups(sfh=_SFH, dust_attenuation=_DUST, agn=agn, redshift=Fixed(0.0))
+
+
+def test_a_freed_angle_samples_the_range_both_libraries_cover():
+    """A wildcard-free angle beside the gray torus and the SKIRTOR-reading disc spans 10-80 deg."""
+    agn = {
+        **_agn("cat3d_wind"),
+        "disc": {"type": _ATTEN_DISC, "all_params": Fixed(tengri.DEFAULT)},
+        "torus": {"type": "cat3d_wind", "all_params": tengri.FREE},
+    }
+    spec = tengri.parse_groups(sfh=_SFH, dust_attenuation=_DUST, agn=agn, redshift=Fixed(0.0))
+    assert tuple(spec.get_distribution("agn_oa_deg").bounds) == (10.0, 80.0)
+    assert not spec.agn_disc_oa_at_default

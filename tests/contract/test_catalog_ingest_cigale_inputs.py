@@ -268,7 +268,7 @@ def test_default_relative_error_zero_is_refused_alone():
     """default_relative_error=0.0 gives error=0 on present bands: refused alone.
 
     (The observed-flux floor that used to rescue it is retired: it is
-    NoiseModel(calibration_floor=f, scale='observed') on the model's Observation.)
+    NoiseModel(noise_frac_cal=f, scale='observed') on the model's Observation.)
     """
     t = _table(
         sdss_g=np.array([1.0, 2.0, 3.0, 4.0]),
@@ -353,3 +353,14 @@ def test_load_catalog_does_not_warn_for_a_non_mapped_column(tmp_path):
         warnings.simplefilter("error")
         cat = load_catalog(path, flux_unit="mJy", filter_mapping={"sdss_g": "sdss_g"})
     assert tuple(_bands(cat)) == ("sdss_g",)
+
+
+def test_censor_cols_missing_a_band_names_the_requirement():
+    """``censor_cols`` needs a flag column for every band; the refusal says so (#3744)."""
+    table = _table(
+        sdss_g=np.array([1.0, 2.0, 3.0, 4.0]),
+        sdss_g_err=np.array([0.1, 0.5, 0.2, 0.2]),
+        c=np.zeros(4),
+    )
+    with pytest.raises(ValueError, match=r"sdss_i.*every band.*column of zeros"):
+        _ingest(table, censor_cols={"sdss_g": "c", "sdss_r": "c"})

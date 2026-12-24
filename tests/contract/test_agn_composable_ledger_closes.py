@@ -301,10 +301,9 @@ _CONSERVING_DISCS = sorted(set(AGN_BLOCKS["disc"]) - NON_CONSERVING_DISCS)
 #: excess (the dense integral of the block alone over its nominal power, minus one). Every other
 #: block must integrate to its nominal power to 1e-6, so C2's closure on the measured power
 #: cannot hide a normalization bug.
-_PINNED_NORMALIZATION = {
-    # #3107: the toy Nenkova torus.
-    ("torus", "nenkova"): 2.091e-4,
-}
+#: #3107 emptied this: the Nenkova torus now integrates to its nominal power, so no
+#: block misses its normalization and the dict is kept (empty) so the structure stays.
+_PINNED_NORMALIZATION = {}
 
 _NORMALIZATION_CASES = [("disc", d) for d in _CONSERVING_DISCS] + [
     ("torus", t) for t in _CONSERVING_TORI
@@ -494,12 +493,23 @@ def test_lines_brighter_than_the_disc_open_the_ledger(torus_frac):
     assert float(comps["agn_ledger_closed"]) == 0.0
 
 
-def test_flag_is_zero_where_the_pieces_do_not_close():
+def test_flag_is_zero_where_the_pieces_do_not_close(monkeypatch):
     """The flag measures the closure: a block whose own spectrum misses its nominal power by
-    more than the flag's tolerance publishes 0 even under a closing policy (the Nenkova torus,
-    2.1e-4 of its power, 8.4e-5 of the budget at agn_torus_frac = 0.4)."""
+    more than the flag's tolerance publishes 0 even under a closing policy.
+
+    No shipped block misses its power any more (the Nenkova torus did, by 2.1e-4, until #3107
+    made its normalization the integral of the interpolant it emits), so the test owns its
+    premise: the Nenkova block is wrapped to emit 0.05 % too much power, 2e-4 of the budget at
+    agn_torus_frac = 0.4.
+    """
     sel = _selectors("multicolor", "nenkova")
     _skip_without_library(sel)
+    real = AGN_BLOCKS["torus"]["nenkova"]
+
+    def too_bright(*args, **kwargs):
+        return 1.0005 * real(*args, **kwargs)
+
+    monkeypatch.setitem(AGN_BLOCKS["torus"], "nenkova", too_bright)
     _, comps = _evaluate(_WAVE, sel, _BASE, ledger=True)
     assert ledger_policy_closes(**sel, agn_norm="conserving")
     assert float(comps["agn_ledger_closed"]) == 0.0

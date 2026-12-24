@@ -297,9 +297,22 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
     ("nlr", "analytic"): frozenset({"agn_nlr_cf", "agn_nlr_line_efficiency"}),
     # The Synthesizer NLR forwards the driver-disc mass and Eddington ratio to
     # its backend as log_bh_mass / log_eddington (#2634), so both are live here
-    # although they are owned by agn.disc.
-    ("nlr", "synthesizer"): frozenset({"agn_nlr_cf", "agn_log_mbh", "agn_log_ledd"}),
-    ("nlr", "synthesizer_spectra"): frozenset({"agn_nlr_cf", "agn_log_mbh", "agn_log_ledd"}),
+    # although they are owned by agn.disc. The ionization, metallicity
+    # and (``_spectra``) density axes are grid coordinates. agn_nlr_fwhm_kms is not
+    # listed: the profile conserves the line integral.
+    ("nlr", "synthesizer"): frozenset(
+        {"agn_nlr_cf", "agn_nlr_logU", "agn_nlr_logZ", "agn_log_mbh", "agn_log_ledd"}
+    ),
+    ("nlr", "synthesizer_spectra"): frozenset(
+        {
+            "agn_nlr_cf",
+            "agn_nlr_logU",
+            "agn_nlr_logn",
+            "agn_nlr_logZ",
+            "agn_log_mbh",
+            "agn_log_ledd",
+        }
+    ),
     ("nlr", "grahsp"): frozenset({"agn_grahsp_a_lines", "agn_grahsp_linewidth_kms"}),
     # Cue's five photoionization axes plus the covering fraction, all measured
     # live (agn_nlr_cf 8.5e-15, agn_nlr_alpha_pl 2.9e-15, agn_nlr_logZ
@@ -351,8 +364,20 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
         }
     ),
     # Forwards agn_log_mbh / agn_log_ledd to its backend, as the NLR does (#2634).
-    ("blr", "synthesizer"): frozenset({"agn_blr_cf", "agn_log_mbh", "agn_log_ledd"}),
-    ("blr", "synthesizer_spectra"): frozenset({"agn_blr_cf", "agn_log_mbh", "agn_log_ledd"}),
+    # agn_blr_fwhm_kms and agn_blr_f_bol have no declared parameter.
+    ("blr", "synthesizer"): frozenset(
+        {"agn_blr_cf", "agn_blr_logU", "agn_blr_logZ", "agn_log_mbh", "agn_log_ledd"}
+    ),
+    ("blr", "synthesizer_spectra"): frozenset(
+        {
+            "agn_blr_cf",
+            "agn_blr_logU",
+            "agn_blr_logn",
+            "agn_blr_logZ",
+            "agn_log_mbh",
+            "agn_log_ledd",
+        }
+    ),
     ("blr", "grahsp"): frozenset(
         {"agn_grahsp_a_lines", "agn_grahsp_linewidth_kms", "agn_grahsp_a_bc"}
     ),
@@ -526,6 +551,11 @@ AGN_MODEL_CONSUMES = {
     for model, names in AGN_MODEL_CONSUMES.items()
 }
 
+#: Disc blocks that DERIVE the Eddington ratio from ``agn_log_lbol`` and ``agn_log_mbh``
+#: (#846, #3750). On these discs ``agn_log_ledd`` is not a parameter: the runner hands every
+#: line block the derived ratio, and setting ``agn_log_ledd`` is a ``ParameterError``.
+EDDINGTON_DERIVING_DISCS: frozenset[str] = frozenset({"multicolor", "kubota_done"})
+
 _BLOCK_SELECTOR_KWARGS: tuple[tuple[str, str], ...] = (
     ("disc", "agn_disc_block"),
     ("nlr", "agn_nlr_block"),
@@ -540,7 +570,9 @@ __all__ = [
     "AGN_MODEL_CONSUMES",
     "AGN_SHARED_PARAMS",
     "ALL_AGN_PARAMS",
+    "EDDINGTON_DERIVING_DISCS",
     "agn_active_param_set",
+    "block_consumes",
     "monolithic_agn_declared_params",
 ]
 
@@ -552,6 +584,40 @@ for _torus in list(OPENING_ANGLE):
     _key = ("torus", _torus)
     if _key in AGN_BLOCK_CONSUMES:
         AGN_BLOCK_CONSUMES[_key] = AGN_BLOCK_CONSUMES[_key] | {PUBLIC_OPENING_ANGLE}
+
+
+def block_consumes(
+    category: str, block_type: str, disc_block: str | None = None
+) -> frozenset[str] | None:
+    """Declared reads of one ``(category, block_type)`` on a build whose disc is ``disc_block``.
+
+    The table entry, less ``agn_log_ledd`` when the selected disc derives the Eddington ratio
+    (:data:`EDDINGTON_DERIVING_DISCS`): the runner then hands the line blocks the derived
+    value, so on that build the declared name is read by nothing (#3750). Every grammar-side
+    reader of the table goes through this one function.
+
+    Parameters
+    ----------
+    category : str
+        Consumes category (``"disc"``, ``"nlr"``, ``"blr"``, ...).
+    block_type : str
+        Registered type within the category.
+    disc_block : str, optional
+        The build's selected disc type; ``None`` or ``"none"`` when unknown or absent.
+
+    Returns
+    -------
+    frozenset of str or None
+        The parameters read, or ``None`` when the table has no entry.
+
+    Notes
+    -----
+    **JIT-compatible**: no, pure-Python builder-time helper.
+    """
+    consumed = AGN_BLOCK_CONSUMES.get((category, block_type))
+    if consumed is not None and disc_block in EDDINGTON_DERIVING_DISCS:
+        return consumed - {"agn_log_ledd"}
+    return consumed
 
 
 def agn_active_param_set(structural_kwargs: dict) -> frozenset[str]:
@@ -569,9 +635,9 @@ def agn_active_param_set(structural_kwargs: dict) -> frozenset[str]:
     frozenset of str
         Parameter names a group-level wildcard should free. Empty if no AGN
         model is active. Falls back to the full superset
-        (:data:`ALL_AGN_PARAMS`) for any model/block missing from the tables
-        (grid-gated blocks), so the wildcard over-frees rather than silently
-        excluding a consumed parameter.
+        (:data:`ALL_AGN_PARAMS`) for unknown models and unmapped blocks
+        (grid-gated blocks); recognized monolithic models use their declared
+        forward parameters.
 
     Notes
     -----
@@ -584,7 +650,8 @@ def agn_active_param_set(structural_kwargs: dict) -> frozenset[str]:
     if model != "composable":
         consumed = AGN_MODEL_CONSUMES.get(model)
         if consumed is None:
-            return ALL_AGN_PARAMS  # unknown monolithic model: safe over-free
+            declared = monolithic_agn_declared_params(model)
+            return declared if declared else ALL_AGN_PARAMS
         return AGN_SHARED_PARAMS | consumed
 
     active: set[str] = set(AGN_SHARED_PARAMS)
@@ -592,7 +659,7 @@ def agn_active_param_set(structural_kwargs: dict) -> frozenset[str]:
         block_type = structural_kwargs.get(kwarg, "none")
         if not block_type or block_type == "none":
             continue
-        consumed = AGN_BLOCK_CONSUMES.get((category, block_type))
+        consumed = block_consumes(category, block_type, structural_kwargs.get("agn_disc_block"))
         if consumed is None:
             return ALL_AGN_PARAMS  # unknown/grid-gated block: safe over-free
         active |= consumed

@@ -51,6 +51,7 @@ from tengri.components.dust._params import (
     SCHREIBER_T_K_DEFAULT,
 )
 from tengri.utils.grid_interp import loglog_integral, resample_template
+from tengri.utils.host_array import model_per_precision
 from tengri.utils.physics_constants import (
     AA_TO_CM as _AA_TO_CM,
     C_CGS as _C_CGS,
@@ -139,6 +140,7 @@ def _pdr_luminosity_weight(umin, umax, alpha):
 # Template-based DL07: create from grid file
 
 
+@model_per_precision
 def create_dl07_from_grid(grid_path: str | dict) -> Callable:
     r"""Create a DL07 emission model function backed by tabulated templates.
 
@@ -507,6 +509,7 @@ def dl14_sed_from_grid(
     return norm * sed
 
 
+@model_per_precision
 def create_dl14_from_grid(grid_path: str) -> Callable:
     r"""Create a DL14 emission model function backed by tabulated templates.
 
@@ -1018,6 +1021,7 @@ def load_dale2014_lnu_grid(grid_path: str) -> dict:
     }
 
 
+@model_per_precision
 def create_dale2014_from_grid(grid_path: str) -> Callable:
     r"""Create a Dale+2014 emission model backed by tabulated templates.
 
@@ -1157,6 +1161,7 @@ def _unit_fraction(fraction):
     return jnp.clip(fraction, 0.0, 1.0)
 
 
+@model_per_precision
 def create_schreiber2018_from_grid(grid_path: str | dict) -> Callable:
     r"""Create a Schreiber+2018 (S17) cold-dust model backed by tabulated templates.
 
@@ -1372,6 +1377,7 @@ def load_schreiber2016_templates(filepath: str) -> dict:
     }
 
 
+@model_per_precision
 def create_schreiber2016_from_grid(grid_path: str | dict) -> Callable:
     r"""Create the Schreiber et al. (2018) dust-library model from the tabulated templates.
 
@@ -1754,6 +1760,7 @@ def _normalize_dl07_like_grid(raw: dict, q_key: str = "qpah_grid") -> dict:
 # DH02_CE01 (Dale & Helou 2002 + Chary & Elbaz 2001) cold-dust model
 
 
+@model_per_precision
 def create_dh02_ce01_from_grid(grid_path: str | dict) -> Callable:
     r"""Create a DH02_CE01 cold-dust emission model from tabulated templates.
 
@@ -1985,6 +1992,7 @@ def _normalize_bosa_grid(raw: dict) -> dict:
 
 
 # Create Astrodust and register
+@model_per_precision
 def create_astrodust_from_grid(
     template_data: dict | str,
 ) -> Callable:
@@ -2245,6 +2253,7 @@ def load_bosa_templates(filepath: str) -> dict:
 
 
 # Create BOSA and register
+@model_per_precision
 def create_bosa_from_grid(template_data: dict | str) -> Callable:
     r"""Create BOSA emission function from pre-loaded template grid.
 
@@ -2788,6 +2797,7 @@ _WAVELENGTH_KEY_TO_AA: dict[str, float] = {
     "wavelength_aa": 1.0,
     "wavelength": 1.0,
     "wavelength_um": 1.0e4,
+    "dh02_ce01/wavelength": 1.0,
 }
 
 
@@ -2799,6 +2809,11 @@ _CANONICAL_WAVELENGTH_UNIT: dict[float, str] = {
     1.0e4: "micron",
     1.0e10: "meter",
 }
+
+
+#: Template grids absent from :data:`_DUST_EMISSION_GRID_AXES` because no prior can overhang
+#: them, whose red end is still measured (for the band-coverage warning).
+_RED_END_ONLY_GRIDS: dict[str, str] = {"dh02_ce01": "dh02_ce01_grid.h5"}
 
 
 class GridRedEnd(NamedTuple):
@@ -2942,6 +2957,8 @@ def _red_end_from_grid_file(path: str) -> GridRedEnd | None:
         found = False
         for key in (
             "templates_sf",
+            "dh02_ce01/template",
+            "single_u",
             "spectra/templates",
             "spectra",
             "continuum",
@@ -3070,7 +3087,11 @@ def _dust_emission_red_end(name: str) -> GridRedEnd | None:
 
     entry = _DUST_EMISSION_GRID_AXES.get(_DUST_EMISSION_ALIASES.get(name, name))
     if entry is None:
-        return None
+        # A grid with no user-facing axis (``dh02_ce01``: its only axis is derived from
+        # energy balance) has no row in the axis table but still ends at a finite wavelength.
+        only = _RED_END_ONLY_GRIDS.get(_DUST_EMISSION_ALIASES.get(name, name))
+        path = None if only is None else find_data(only)
+        return None if path is None else _red_end_from_grid_file(str(path))
     stem = entry[0].rsplit(".", 1)[0]
     path = find_data(stem + "_v2.h5", entry[0])
     if path is None:
@@ -3203,6 +3224,7 @@ def _qhac_axis_to_cigale(qhac_grid: jnp.ndarray) -> jnp.ndarray:
     return jnp.where(needs_conversion, qhac_grid * _QHAC_FSPS_TO_CIGALE, qhac_grid)
 
 
+@model_per_precision
 def create_themis_from_grid(template_data: dict | str) -> Callable:
     """Create THEMIS emission function from pre-loaded DustEM template grid.
 

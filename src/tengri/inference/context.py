@@ -416,10 +416,15 @@ class InferenceContext:
         """Build a starting point in unbounded parameter space.
 
         Delegates to ``Fitter._unbounded_from_posterior`` when warm-starting
-        from a previous result, otherwise to ``Fitter._initialize_unbounded``.
+        from a previous result or a mapping, otherwise to
+        ``Fitter._initialize_unbounded``. The start is validated first.
         """
         if init_from is not None:
-            return self.fitter._unbounded_from_posterior(init_from)
+            from tengri.inference._sample_utils import _as_posterior_like
+
+            return self.fitter._unbounded_from_posterior(
+                _as_posterior_like(self.fitter, init_from)
+            )
         return self.fitter._initialize_unbounded(key)
 
     def to_physical(self, params: dict) -> dict:

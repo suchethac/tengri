@@ -53,7 +53,6 @@ from tengri.components.lyc import (
     LYMAN_LIMIT_AA,
     edge_trapezoid,
     ionizing_mask,
-    log10_lyc_luminosity,
 )
 
 
@@ -258,9 +257,8 @@ def _log10_signed_edge_integral(
     """Shared log10-magnitude/sign wrapper around :func:`_peak_factored_trapezoid`.
 
     Factored out so :func:`bolometric_absorbed_log10` (``side="all"`` or
-    ``"nonionizing"``) and :func:`bolometric_lyc_log10` (``side="ionizing"``)
-    share one corrupt/zero-sentinel bookkeeping instead of each re-deriving
-    it (#1527's split, see :func:`_peak_factored_trapezoid`).
+    ``"nonionizing"``) keeps one corrupt/zero-sentinel bookkeeping instead of
+    re-deriving it (#1527's split, see :func:`_peak_factored_trapezoid`).
 
     Returns
     -------
@@ -283,67 +281,6 @@ def _log10_signed_edge_integral(
     return log_magnitude, jnp.where(corrupt, jnp.nan, sign)
 
 
-def bolometric_lyc_log10(
-    sed_lnu: jnp.ndarray,
-    wave: jnp.ndarray,
-    *,
-    edge_aa: float = LYMAN_LIMIT_AA,
-) -> tuple[jnp.ndarray, jnp.ndarray]:
-    r"""log10 of the raw (pre-fesc/fdust) Lyman-continuum luminosity, ionizing side only.
-
-    .. math::
-
-        L_{\rm LyC} = \int_{\lambda < \lambda_{\rm edge}} L_\nu(\lambda)\, d\nu
-
-    the credited-population LyC luminosity #2539's dust-heating credit
-    (:func:`log10_fdust_lyc_credit`, :func:`log10_add_fdust_credit`) is built
-    from. Computed via :func:`tengri.components.lyc.edge_trapezoid` with
-    ``side="ionizing"``, so the bracket cell straddling ``edge_aa`` is held at
-    the step model's last-ionizing-node rectangle rather than ramped -- the
-    same primitive :func:`bolometric_absorbed_log10` uses for the
-    complementary ``"nonionizing"`` side, so the credit and the dust-heating
-    exclusion can never drift onto different bracket-cell conventions.
-
-    Parameters
-    ----------
-    sed_lnu : array_like, shape (n_wave,)
-        SED of the credited population [erg/s/Hz]. Typically the raw
-        (un-fesc-masked) stellar or per-age-weighted SED; the caller decides
-        which population is "credited" (#2539 item 2).
-    wave : array_like, shape (n_wave,)
-        Wavelength grid, ascending [Angstrom].
-    edge_aa : float, optional
-        Lyman edge [Angstrom]. Default :data:`tengri.components.lyc.LYMAN_LIMIT_AA`.
-
-    Returns
-    -------
-    log_magnitude, sign : ndarray, shape ()
-        Same sentinel contract as :func:`bolometric_absorbed_log10`: ``-inf``
-        when the population has no LyC luminosity, ``+inf`` for a corrupt
-        (non-finite) input, ``sign`` is ``NaN`` in that corrupt case.
-
-    Notes
-    -----
-    **JIT-compatible**: yes. **Gradient-safe**: yes, linear in ``sed_lnu``.
-
-    Absorbed/credited luminosities are ~1e43 erg/s, six decades past the
-    float32 ceiling (#1206); this log form is peak-factored the same way as
-    :func:`bolometric_absorbed_log10`.
-
-    A thin wrapper around :func:`tengri.components.lyc.log10_lyc_luminosity`
-    (the ONE LyC-luminosity implementation, G1/G2) that also reports the
-    integral's sign: ``sed_lnu`` is a physical :math:`L_\nu` (non-negative
-    pointwise), so the sign is always 0.0 (exactly zero luminosity) or 1.0
-    (some), never -1.0, unless the input is corrupt (``NaN``).
-    """
-    from tengri.utils.scale import _not_computable
-
-    log_magnitude = log10_lyc_luminosity(sed_lnu, wave, edge_aa=edge_aa, axis=-1)
-    corrupt = _not_computable(log_magnitude)
-    sign = jnp.where(corrupt, jnp.nan, jnp.where(jnp.isneginf(log_magnitude), 0.0, 1.0))
-    return log_magnitude, sign
-
-
 def bolometric_absorbed_log10(
     sed_intrinsic: jnp.ndarray,
     sed_attenuated: jnp.ndarray,
@@ -351,6 +288,7 @@ def bolometric_absorbed_log10(
     *,
     wave: jnp.ndarray,
     lyman_cutoff_aa: float | None = LYMAN_LIMIT_AA,
+    sed_unit_log10: float = 0.0,
 ) -> tuple[jnp.ndarray, jnp.ndarray]:
     r"""log10 of the absorbed bolometric luminosity, the float32-safe contract.
 
@@ -394,6 +332,8 @@ def bolometric_absorbed_log10(
         (integrates ``side="all"``); a value excludes the ionizing side
         (``side="nonionizing"``) with the step placed exactly at that value.
         Default :data:`tengri.components.lyc.LYMAN_LIMIT_AA` (911.76 Å).
+    sed_unit_log10 : float, optional
+        Log10 of the unit the SEDs are carried in; added back so the result is log10 erg/s.
 
     Returns
     -------
@@ -426,7 +366,8 @@ def bolometric_absorbed_log10(
     integrand = absorbed_integrand(sed_intrinsic, sed_attenuated, wave, lyman_cutoff_aa)
     side = "all" if lyman_cutoff_aa is None else "nonionizing"
     edge_aa = LYMAN_LIMIT_AA if lyman_cutoff_aa is None else lyman_cutoff_aa
-    return _log10_signed_edge_integral(integrand, wave, side=side, edge_aa=edge_aa)
+    log_mag, sign = _log10_signed_edge_integral(integrand, wave, side=side, edge_aa=edge_aa)
+    return (log_mag + sed_unit_log10, sign) if sed_unit_log10 != 0.0 else (log_mag, sign)
 
 
 def log10_fdust_lyc_credit(log_l_lyc: jnp.ndarray, f_dust: jnp.ndarray) -> jnp.ndarray:

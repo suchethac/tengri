@@ -14,6 +14,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri.forward.precompute.band_table import BandTable, Decline
+from tengri.parameters.translate import add_internal_fn_params
 
 #: Relative tolerance for the rank-1 check in
 #: :func:`additive_term_band_response`. Two probe draws must reproduce
@@ -87,8 +88,7 @@ def additive_term_band_response(ctx, name):
     approximation: the true filter transmission is still integrated on the full
     wavelength grid with the identical quadrature the dense path uses
     (:func:`~tengri.observation.photometry.lnu_filter_integral_batch`), just once
-    instead of on every call. Contrast ``fast_emission``, which samples the emitter
-    at one effective wavelength, and the stellar WavePrecomp Taylor projection (#617).
+    instead of on every call.
 
     Dust IR happens to be the :math:`k=1` case (``sed = L_ir * S_unit``). X-ray is
     :math:`k=4` (HMXB, LMXB, hot gas, corona) and radio :math:`k=3` (SF synchrotron,
@@ -204,7 +204,10 @@ def _build_term_response_table(ctx, comp, fw_pad, ft_pad, *, amplitudes=False):
     from tengri.components._z_response import build_z_table, single_node
     from tengri.observation.photometry import lnu_filter_integral_batch
 
-    fixed = {k: jnp.asarray(v) for k, v in ctx.spec.get_fixed_values().items()}
+    # The emitters read internal names (``agn_cos_inc``), as they do on every call.
+    fixed = add_internal_fn_params(
+        {k: jnp.asarray(v) for k, v in ctx.spec.get_fixed_values().items()}
+    )
     wave = ctx.wave
     nodes = ctx.z_nodes
     single = nodes is None

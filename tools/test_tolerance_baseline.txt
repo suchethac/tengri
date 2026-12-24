@@ -26,16 +26,16 @@ tests/components/dust/test_dust_attenuation_laws.py	1
 tests/components/dust/test_fitzpatrick99.py	1
 tests/components/dust/test_gordon03_smcbar.py	1
 tests/components/dust/test_template_dust_emission.py	3
-tests/components/dust/test_template_dust_models.py	5
+tests/components/dust/test_template_dust_models.py	3
 tests/components/dust/test_themis_qhac_convention.py	1
 tests/components/dust/test_wg00_geometry.py	4
 tests/components/igm/test_ztable_igm.py	1
 tests/components/nebular/test_cue_all_ages_lyc.py	2
 tests/components/nebular/test_cue_lyc_energy_closure.py	1
 tests/components/nebular/test_emission_line_blending.py	3
-tests/components/nebular/test_shock_emission.py	2
+tests/components/nebular/test_shock_emission.py	1
 tests/components/observation/test_filter_metadata.py	2
-tests/components/sfh/test_cigale_sfh.py	3
+tests/components/sfh/test_cigale_sfh.py	2
 tests/components/sfh/test_const_exp_sfh.py	2
 tests/components/sfh/test_dense_basis_sfh.py	1
 tests/components/sfh/test_gp_sfh.py	5
@@ -63,7 +63,7 @@ tests/contract/test_fused_kernels.py	1
 tests/contract/test_line_model_sigma_cue_e2e.py	1
 tests/contract/test_neb_eline_broadening.py	3
 tests/contract/test_nebular_shared.py	1
-tests/contract/test_physics_constraints.py	4
+tests/contract/test_physics_constraints.py	3
 tests/contract/test_radio_grammar.py	1
 tests/contract/test_redshift_kernel_dsps_parity.py	2
 tests/contract/test_restframe_diagnostics.py	1
@@ -125,7 +125,7 @@ tests/physics/conservation/test_energy_balance_diagnostic.py	4
 tests/physics/conservation/test_mass_remaining.py	4
 tests/physics/conservation/test_sfh_mass_conservation.py	1
 tests/physics/conservation/test_sfh_normalization_contract.py	1
-tests/physics/gradients/test_dust_emission_gradients.py	3
+tests/physics/gradients/test_dust_emission_gradients.py	2
 tests/physics/limit/test_student_t_limit.py	1
 tests/physics/test_igm_lyc_inoue_transcription.py	2
 tests/regression/agn/test_disc_lbol_normalization.py	1

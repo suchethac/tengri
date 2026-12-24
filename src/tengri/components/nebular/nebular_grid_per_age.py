@@ -456,7 +456,17 @@ def _core_row(setup: PerAgeSetup, row) -> dict:
         out["phot_pp"] = _per_photon(state.derived["nebular_phot_lnu_precomp"], valid, neg)
         out["rest_pp"] = _per_photon(state.derived["nebular_restband_lnu_precomp"], valid, neg)
     if setup.needs_sed:
-        out["sed_pp"] = _per_photon(state.derived["sed_nebular"], valid, neg)
+        sed_neb = state.derived.get("sed_nebular")
+        if sed_neb is None:
+            # Unreachable by construction: a per-Q_H grid attaches only to a
+            # Q_H-linear (photoionized) backend, which publishes the continuum.
+            # Loud rather than a zero channel (#3868: a template-mode nebular
+            # leaves the key absent on purpose).
+            raise ValueError(
+                "per-age nebular grid: sed_nebular is absent; a per-Q_H grid needs "
+                "a photoionized backend, which publishes the nebular continuum."
+            )
+        out["sed_pp"] = _per_photon(sed_neb, valid, neg)
     return out
 
 
@@ -927,9 +937,9 @@ def build_per_age_table(
         lyc_in_energy_balance=has_eb and _lyc_cutoff_for(dust_component) is None,
         per_age_subband_fallback_obs=sub_obs,
         per_age_subband_fallback_rest=sub_rest,
-        per_age_log_line_per_qh=lg.reshape(*grid, n_age, n_line),
-        per_age_u=us.reshape(*grid, n_age, rank) if n_ch else None,
-        per_age_v=vs.reshape(*grid, rank, n_ch) if n_ch else None,
+        per_age_log_line_per_qh=jnp.asarray(lg.reshape(*grid, n_age, n_line)),
+        per_age_u=jnp.asarray(us.reshape(*grid, n_age, rank)) if n_ch else None,
+        per_age_v=jnp.asarray(vs.reshape(*grid, rank, n_ch)) if n_ch else None,
         per_age_columns=layout or None,
         per_age_bytes=stored,
         per_age_worst_error=worst_error,

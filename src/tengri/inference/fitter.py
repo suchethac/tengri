@@ -52,6 +52,7 @@ from typing import TYPE_CHECKING, Any
 
 from tengri.inference._backend_registry import DEFAULT_METHOD
 from tengri.inference._dimension_guard import warn_if_nuts_high_dim as _warn_if_nuts_high_dim
+from tengri.parameters.group_transforms import latents_from_physical, publish_physical
 
 __all__ = ["Fitter", "resolve_method"]
 
@@ -65,6 +66,7 @@ logger = logging.getLogger(__name__)
 import jax.numpy as jnp
 
 from tengri._cache_keys import derive_key
+from tengri.components.nebular.nebular_grid_precompute import _is_per_age_cue
 from tengri.config.exceptions import (
     BackendError,
     ParameterError,
@@ -116,6 +118,11 @@ _SPEC_STATIC_FORWARD_PARAMS = {
     "neb_fesc": lambda v: abs(float(v) - 1.0) > 1e-12,
     "neb_fdust_frac": lambda v: float(v) != 0.0,
 }
+
+#: Bytes of live draw arrays allowed per chunk of posterior samples.
+POSTERIOR_DRAW_BUDGET_BYTES = 1_000_000_000
+#: Measured live ``(n_samples, n_age, n_wave)`` float64 copies in the vmapped draw program.
+POSTERIOR_DRAW_LIVE_COPIES = 8
 
 
 def _many_eval_samplers() -> frozenset[str]:
@@ -425,8 +432,8 @@ def split_fitter_kwargs(kwargs):
 
     The convenience surfaces (``ForwardModel.fit``, ``SEDModel.fit``) accept one
     ``**kwargs``; parameters declared by ``Fitter.__init__``, e.g.
-    ``calibration_marginalize``, ``cal_n_poly``, ``eline_marginalize``,
-    ``likelihood``, belong to construction (spec #1320 §7 teaches them at the
+    ``calibration_marginalize``, ``cal_n_poly``, ``likelihood``,
+    belong to construction (spec #1320 §7 teaches them at the
     fit call), everything else to :meth:`Fitter.run`. The allowlist is derived
     from the live constructor signature so it cannot drift when the
     constructor gains parameters. Parameters the surfaces manage themselves
@@ -545,11 +552,6 @@ def _try_feature_top_up(model, configs, *, stacklevel=4, on_refusal=None):
         if on_refusal is not None:
             on_refusal(reason)
         return None
-
-
-def _recorded_feature_decline(model) -> str:
-    """The reason ``_try_feature_top_up`` just recorded on ``model`` for its refusal."""
-    return model.band_table_decline("approx", "feature_precomp").reason
 
 
 def _carry_approx_declines(model, resolved):
@@ -1002,6 +1004,20 @@ def fast_nebular_can_engage(model) -> bool:
 _PAIR_NEBULAR_MODE = "cue"
 
 
+def _population_seds(model) -> list:
+    """The SED model of every population of a wrapper, or ``[model]`` for a plain model."""
+    populations = getattr(model, "populations", None) or ()
+    return [getattr(pop, "sed", None) for pop in populations] or [model]
+
+
+def _uses_pair_backend(seds) -> bool:
+    """Whether every SED model in ``seds`` uses the nebular backend the pair serves."""
+    return all(
+        getattr(getattr(sed, "spec", None), "nebular_mode", None) == _PAIR_NEBULAR_MODE
+        for sed in seds
+    )
+
+
 def _photometry_grid_engages(model) -> bool:
     """Whether the per-Q_H photometry grid engages for ``model`` or its WavePrecomp clone.
 
@@ -1035,12 +1051,8 @@ def _photometry_grid_engages(model) -> bool:
         return False
     if not callable(getattr(model, "with_approx", None)):
         return False
-    populations = getattr(model, "populations", None) or ()
-    seds = [getattr(pop, "sed", None) for pop in populations] or [model]
-    if not all(
-        getattr(getattr(sed, "spec", None), "nebular_mode", None) == _PAIR_NEBULAR_MODE
-        for sed in seds
-    ):
+    seds = _population_seds(model)
+    if not _uses_pair_backend(seds):
         return False
     if any(grid_baked_free_params(sed.spec) for sed in seds):
         return False
@@ -1140,21 +1152,11 @@ def _observation_serves_line_channel(model) -> bool:
 def _has_line_adjacent_channel(model) -> bool:
     """Whether the observation carries a channel that reads line internals.
 
-    Both members are now **measured**, not precautionary (#1665).
-
     ``line_ratios`` needs the nebular backend's DISCRETE line catalog
-    (``line_waves``/``line_lums``). The precise mechanism is narrower than
-    594a60552 recorded: ``FeaturePrecomp`` *alone* publishes that catalog
-    fine; it is the ``WavePrecomp`` + ``FeaturePrecomp`` **pair** that drops
-    it, because the per-Q_H photometry channel only exists when WavePrecomp
-    supplied filters, and that is what arms the fast grid branch.
-
-    ``spectral_indices`` was included as "unverified rather than known-broken".
-    It is now known-broken and quantified: under the pair, all 13 indices move
-    off the exact path, ``HgA`` by **+1733%**, ``Hbeta`` +734%, the Balmer
-    family 29–1733%, because the fast grid zeroes ``nebular_sed`` and indices
-    are measured on the rest-frame SED. So this gate is load-bearing; do not
-    relax it for speed.
+    (``line_waves``/``line_lums``), and ``spectral_indices`` is measured on the
+    rest-frame SED. Both therefore run a forward state in the likelihood, whatever
+    table serves the photometry. Whether ``FeaturePrecomp`` may still be attached for
+    the photometry channel of such a fit is :func:`_withholds_feature_lut`.
 
     ``line_fluxes`` is deliberately NOT here, that channel is the one
     ``FeaturePrecomp`` exists to serve. But a fit may carry line fluxes *and*
@@ -1179,6 +1181,43 @@ def _has_line_adjacent_channel(model) -> bool:
     )
 
 
+def _withholds_feature_lut(model) -> bool:
+    """Whether a line-adjacent channel keeps ``FeaturePrecomp`` off a photometry fit.
+
+    Parameters
+    ----------
+    model : SEDModel or ForwardModel
+        The fit's model. Never mutated.
+
+    Returns
+    -------
+    bool
+        ``False`` without a line-adjacent channel, and for a Cue model whose only such
+        channel is ``line_ratios`` and whose photometry the per-Q_H grid serves.
+        ``True`` otherwise.
+
+    Notes
+    -----
+    Measured on Cue with photometry and two line ratios, gradient FLOPs of the fit
+    objective, ``WavePrecomp`` alone against the pair with ``FeaturePrecomp``: 1.78e9
+    against 1.31e7 without dust (135x), 2.17e9 against 2.78e7 with two-component dust
+    and dust emission (78x). The predicted ratios equal the exact path's, and the
+    objective's gradient agrees with it to 3.3e-4.
+
+    A ``spectral_indices`` channel gains nothing from the pair (1.86e9 against 1.87e9),
+    because it needs the full-grid SED. Ratios beside ``line_fluxes``, and ratios on any
+    other nebular backend, are not measured and stay withheld.
+    """
+    if not _has_line_adjacent_channel(model):
+        return False
+    obs = model.observation
+    if getattr(obs, "spectral_indices", None) is not None or _observation_serves_line_channel(
+        model
+    ):
+        return True
+    return not (_uses_pair_backend(_population_seds(model)) and _photometry_grid_engages(model))
+
+
 #: Estimated relative posterior-gradient error above which the LUT bias warns.
 #: 0.05 is #1671's own headline: the measured 0.13 % photometry bias crosses
 #: it near SNR 30-40, i.e. exactly where the measurement showed the gradient
@@ -1192,6 +1231,16 @@ _LUT_BIAS_GRAD_WARN = 0.05
 #: stating the max forward bias and that its posterior impact scales with
 #: the user's likelihood SNR.
 _LUT_FORWARD_BIAS_NOTE = 1e-3
+
+
+def _one_galaxy_model(model):
+    """The forward model of one galaxy: a population's shared template, else ``model``."""
+    from tengri.forward.forward_model import ForwardModel
+
+    population = _population_sed(model)
+    if population is None:
+        return model
+    return ForwardModel.build(sed=population.sed, observation=model.observation)
 
 
 def _central_params(spec):
@@ -1209,6 +1258,39 @@ def _central_params(spec):
     if getattr(spec, "stochastic", False):
         params["sfh_field_xi"] = jnp.zeros(spec.n_grid)
     return params
+
+
+def _corner_estimate(exact_model, lut_model, flat_noise, n_channels, data_type):
+    """The LUT's photometry error at the steepest attenuation corner, in noise units (#4140).
+
+    Returns ``(estimate, channel, forward_bias, model_snr, corner_text)`` for the worst
+    photometry band, or None when the model has no free depth, no ``WavePrecomp`` LUT
+    or no photometry channel. ``model_snr`` is the corner model's flux over the noise,
+    so ``estimate = forward_bias * model_snr = |lut - exact| / sigma``.
+    """
+    from tengri.inference._precomp_steep_attenuation import corner_clause, corner_lut_error
+
+    if data_type not in ("photometry", "joint"):
+        return None
+    hit = corner_lut_error(exact_model, lut_model, _central_params(exact_model.spec))
+    if hit is None:
+        return None
+    err, exact, corner = hit
+    n_phot = int(err.shape[0])
+    if n_phot == 0 or n_phot > n_channels:
+        return None
+    sigma = flat_noise.reshape(-1, n_channels)[:, :n_phot]
+    valid_estimate = np.isfinite(sigma) & (sigma > 0.0) & np.isfinite(err)[None, :]
+    if not np.any(valid_estimate):
+        return None
+    est_all = np.full(sigma.shape, np.nan, dtype=float)
+    np.divide(err[None, :], sigma, out=est_all, where=valid_estimate)
+    i_flat = int(np.nanargmax(est_all))
+    band = i_flat % n_phot
+    flux = max(abs(float(exact[band])), np.finfo(float).tiny)
+    bias = float(err[band]) / flux
+    model_snr = flux / float(sigma.reshape(-1)[i_flat])
+    return float(est_all.reshape(-1)[i_flat]), band, bias, model_snr, corner_clause(corner)
 
 
 def _lut_forward_bias(exact_model, lut_model, data_type, *, redshift=None):
@@ -1335,6 +1417,7 @@ def _warn_if_lut_bias_amplified(
     """
     if data_type not in ("photometry", "spectroscopy", "joint"):
         return
+    exact_model, lut_model = _one_galaxy_model(exact_model), _one_galaxy_model(lut_model)
     try:
         spec = exact_model.spec
         z_peak = None
@@ -1448,16 +1531,29 @@ def _warn_if_lut_bias_amplified(
             channel = i_flat % n
             snr_at = float(snr[i_flat])
             bias_at = float(bias[channel])
-            if not np.isfinite(est) or est <= _LUT_BIAS_GRAD_WARN:
-                return
-            channel_str = _format_channel_name(channel, data_type)
-            from tengri.config.exceptions import PrecompBiasWarning, warn_measured
-
             z_clause = (
                 f", peaking at z={z_peak:.3f} (redshift is free; the LUT interpolates in z)"
                 if z_peak is not None
                 else ""
             )
+            # #4140: the same estimate at the prior's steepest attenuation, where the
+            # LUT's dust-screen quadrature is least accurate in UV bands. There the
+            # model need not resemble the data, so the error is priced in noise units
+            # against the corner model itself, |lut - exact| / sigma, rather than as a
+            # relative bias times the data's SNR.
+            corner = _corner_estimate(exact_model, lut_model, flat_noise, n, data_type)
+            if corner is not None and corner[0] > est:
+                est, channel, bias_at, snr_at, corner_at = corner
+                z_clause = (
+                    f" at the steepest attenuation the prior allows ({corner_at}); the LUT "
+                    f"samples the dust screen too coarsely there, so "
+                    f"approx=WavePrecomp(n_subbands=32) is the cheaper remedy"
+                )
+            if not np.isfinite(est) or est <= _LUT_BIAS_GRAD_WARN:
+                return
+            channel_str = _format_channel_name(channel, data_type)
+            from tengri.config.exceptions import PrecompBiasWarning, warn_measured
+
             warn_measured(
                 f"{surface}: the precompute LUT's forward bias, amplified by this "
                 f"fit's SNR, gives an estimated relative posterior-gradient error "
@@ -1501,7 +1597,7 @@ def _has_free_agb_dust_weight(model) -> bool:
     )
 
 
-def _resolve_batch_fit_approx(model, approx, data_type):
+def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = False):
     """Route a batch-fit model through the fit-time precompute policy.
 
     The batch surfaces' mirror of :meth:`Fitter._resolve_fit_approx`.
@@ -1527,6 +1623,10 @@ def _resolve_batch_fit_approx(model, approx, data_type):
         ``with_approx`` verbatim.
     data_type : str
         The fit's data type; selects the LUT under ``"auto"``.
+    defer_per_age : bool
+        When True, ``approx="auto"`` on a per-age Cue model defers the per-age
+        table (no ``FeaturePrecomp`` top-up) so the batch surface can decide at
+        run time, mirroring ``Fitter._resolve_fit_approx(defer_per_age=True)``.
 
     Returns
     -------
@@ -1578,10 +1678,19 @@ def _resolve_batch_fit_approx(model, approx, data_type):
 
         if _has_free_agb_dust_weight(model):
             return model
-        # age_binned (#2528): no WavePrecomp/SpectrumPrecomp LUT, mirroring
+        if defer_per_age and _is_per_age_cue(model):
+            # Mirror Fitter._resolve_fit_approx(defer_per_age=True): the per-age
+            # table is deferred to run(), which knows the evaluation count.
+            # Nothing is attached here -- not even WavePrecomp -- so the model
+            # stays exactly as the caller built it.
+            return model
+        # age_binned (#2528) and molecular have no WavePrecomp/SpectrumPrecomp LUT, mirroring
         # Fitter._auto_approx_config's same-named guard -- "auto" stays exact
         # rather than attempting a clone that raises at construction.
-        if getattr(getattr(model, "spec", None), "dust_model", None) == "age_binned":
+        spec = getattr(model, "spec", None)
+        if getattr(spec, "dust_model", None) == "age_binned" or getattr(
+            spec, "molecular_h2", False
+        ):
             return model
 
         state = getattr(model, "approx", None)
@@ -1709,38 +1818,6 @@ def _approx_decline_slot(resolved) -> str:
     if isinstance(cfg, WavePrecomp):
         return "wave_precomp"
     raise TypeError(f"no approx decline slot for {type(cfg).__name__}")
-
-
-# Jitted predict wrappers, memoized per (model, method name).
-#
-# ``jax.jit`` caches on the callable's identity, and ``model.predict_photometry``
-# constructs a fresh bound method on every attribute access, so
-# ``jax.jit(model.predict_photometry)`` is a different function each time and
-# recompiles. Holding the wrapper keeps the identity stable across fits.
-
-
-def _memoized_predict_jit(model, name: str):
-    """``jax.jit(getattr(model, name))`` with a stable identity across calls.
-
-    Parameters
-    ----------
-    model : SEDModel or ForwardModel
-        Fit model that owns the wrapper.
-    name : str
-        Attribute name of the accessor to wrap, e.g. ``"predict_photometry"``.
-
-    Returns
-    -------
-    callable
-        The jitted accessor, the same object on every call for a given
-        ``(model, name)``, so JAX reuses its compiled executable.
-    """
-    bucket = _model_cache_owner.get_or_compile_model(model).setdefault("predict_jit", {})
-    fn = bucket.get(name)
-    if fn is None:
-        fn = jax.jit(getattr(model, name))
-        bucket[name] = fn
-    return fn
 
 
 def _reject_non_finite_data(data, noise, presence) -> None:
@@ -2005,14 +2082,6 @@ _NUTS_EVALS_PER_DRAW = 8
 _MAP_EVALS_PER_STEP = 2
 
 
-def _is_per_age_cue(model) -> bool:
-    """Whether the model's nebular component is Cue in ``per_age`` mode."""
-    from tengri.components.nebular.nebular_grid_precompute import _nebular_component
-
-    backend = getattr(_nebular_component(model), "backend", None)
-    return getattr(backend, "ionizing_combine", None) == "per_age"
-
-
 def _per_age_build_seconds(model) -> float:
     """Estimated wall time of the per-age table on this model, from its cells and channels.
 
@@ -2064,6 +2133,30 @@ def _per_age_evaluations(method: str, kwargs: Mapping) -> int:
     chains = int(kwargs.get("n_chains") or 1)
     draws = int(kwargs.get("n_warmup", 0)) + int(kwargs.get("n_samples", 0))
     return chains * draws * _NUTS_EVALS_PER_DRAW
+
+
+def _per_age_gate(model, evaluations: int) -> tuple[bool, str]:
+    """Decide whether to build the deferred per-age table.
+
+    ONE implementation, used by ``Fitter._decide_per_age_table`` and by the
+    batch surfaces (CatalogFitter, PopulationFitter). Returns ``(build, message)``
+    where ``message`` is non-empty only when declining.
+
+    The break-even is table-build seconds divided by seconds saved per
+    evaluation. Below it, the exact path serves the fit and the caller should
+    record the decline.
+    """
+    need = _per_age_break_even(model)
+    if evaluations >= need:
+        return True, ""
+    message = (
+        f"per-age table not built: this fit makes {evaluations} likelihood evaluations, "
+        f"below the {need:.0f} break-even (table build "
+        f"{_per_age_build_seconds(model):.1f} s at "
+        f"{_PER_AGE_SAVED_S_PER_EVAL * 1e3:.1f} ms saved per evaluation); the exact "
+        "path serves it"
+    )
+    return False, message
 
 
 class Fitter:
@@ -2121,15 +2214,6 @@ class Fitter:
     cal_prior_sigma : float, optional
         Standard deviation of Gaussian prior on each calibration coefficient.
         Default ``1.0``.
-    eline_marginalize : bool or None, optional
-        Whether to analytically marginalize emission line amplitudes.
-        ``None`` (default) auto-detects from the model's ``Spectroscopy``
-        config (checks ``eline_mode == "marginalized"``).
-    eline_prior_type : str or None, optional
-        Prior type for emission line marginalization: ``"flat"`` (uniform) or
-        ``"cloudy"`` (grid-interpolated from Cloudy models).
-        ``None`` auto-detects from ``LineTreatment.prior_type``.
-        Default ``None``.
     compile_modes : tuple[str, ...] or str or None, optional
         Control background JIT compilation during ``__init__``. Accepted values:
 
@@ -2295,14 +2379,12 @@ class Fitter:
         calibration_marginalize=False,
         cal_n_poly=3,
         cal_prior_sigma=1.0,
-        eline_marginalize=None,
-        eline_prior_type=None,
         likelihood=None,
         auto_protocol_likelihood=True,
         use_components=False,
         compile_modes=None,
         cache=None,
-        approx="auto",
+        approx: object = "auto",
         params_override=None,
         profile_mass: bool | str = "auto",
         extra_log_prior: Callable | None = None,
@@ -2461,7 +2543,7 @@ class Fitter:
         # ── Emission lines ─────────────────────────────────────────
         # Resolved before the approx policy below: the "auto" precompute
         # config appends FeaturePrecomp when emission lines are fit.
-        self._init_emission_lines(model, eline_marginalize, eline_prior_type)
+        self._init_emission_lines(model)
 
         # ── Fit-time approximation policy (2026-07) ─────────────────
         # Fits default to the fast precompute LUT (approx="auto"); model
@@ -2553,15 +2635,26 @@ class Fitter:
                         f"Valid parameters: {all_params}"
                     )
                 static = _SPEC_STATIC_FORWARD_PARAMS.get(key, False)
-                if static is None or (
-                    static
-                    and static(self._params_override[key]) != static(self._fixed_values[key])
+                # The model was built with the disc at its own opening angle.
+                disc_angle = key == "agn_oa_deg" and getattr(
+                    self.spec, "agn_disc_oa_at_default", False
+                )
+                if (
+                    static is None
+                    or disc_angle
+                    or (
+                        static
+                        and static(self._params_override[key]) != static(self._fixed_values[key])
+                    )
                 ):
                     raise ValueError(
                         f"params_override cannot change {key!r}: the forward model reads this "
                         f"Fixed parameter from its spec at construction; rebuild the model with "
                         f"{key}={self._params_override[key]!r}."
                     )
+                if key == "agn_oa_deg":
+                    # Refuses an angle outside the range of the libraries that read it.
+                    self.spec.with_fixed_value(key, float(self._params_override[key]))
                 # Check if the built likelihood can read this parameter.
                 # Noise parameters are only wired into the likelihood when
                 # has_noise_model(spec) is True. If not, a noise_* override is
@@ -2571,7 +2664,7 @@ class Fitter:
                         f"params_override names {key!r}, but this model's likelihood does not "
                         f"read it: noise parameters are only consumed when declared in the spec "
                         f"(free, or Fixed at a nonzero value). Declare it via "
-                        f"Observation(noise=NoiseModel(calibration_floor=...)) instead of "
+                        f"Observation(noise=NoiseModel(noise_frac_cal=...)) instead of "
                         f"overriding it at fit time."
                     )
             # Merge the override INTO the fixed-values dict; this is the single
@@ -2858,11 +2951,14 @@ class Fitter:
             WavePrecomp,
         )
 
-        # age_binned (#2528) has no WavePrecomp/SpectrumPrecomp LUT (a build
+        # age_binned (#2528) and molecular have no WavePrecomp/SpectrumPrecomp LUT (a build
         # with either explicit raises at construction, see SEDModel.__init__);
         # "auto" must still resolve to a model that fits, so it stays exact
         # here rather than attempting a clone that would raise.
-        if getattr(getattr(model, "spec", None), "dust_model", None) == "age_binned":
+        spec = getattr(model, "spec", None)
+        if getattr(spec, "dust_model", None) == "age_binned" or getattr(
+            spec, "molecular_h2", False
+        ):
             return None
         # AGB dust-shell (#2534): "auto" resolves to the exact path for a
         # model with a free agb_dust_weight (see _has_free_agb_dust_weight).
@@ -2968,13 +3064,16 @@ class Fitter:
             return model
         # One seam for every caller of this top-up (#1665): a model whose
         # observation also carries an index or ratio channel must stay off the
-        # feature LUT, whatever route asked for it.
-        if _has_line_adjacent_channel(model):
+        # feature LUT, whatever route asked for it. The one exception is a
+        # photometry fit with ratios, see ``_withholds_feature_lut``.
+        if _has_line_adjacent_channel(model) and (
+            serves_line_channel or _withholds_feature_lut(model)
+        ):
             model.record_decline(
                 "approx",
                 "feature_precomp",
                 "FeaturePrecomp is not added: the observation carries a line-internal channel "
-                "(line ratios or spectral indices), which the LUT cannot serve",
+                "(line ratios or spectral indices) that the LUT cannot serve for this fit",
             )
             return model
         # Nor top up a model the LUT cannot help, but "cannot help" is channel
@@ -3061,21 +3160,13 @@ class Fitter:
         same mapping the sampler reads, so the count and the run agree on every default.
         """
         evals = _per_age_evaluations(method, kwargs)
-        need = _per_age_break_even(self._model_store)
-        if evals >= need:
+        build, message = _per_age_gate(self._model_store, evals)
+        if build:
             self._per_age_declined = False
             self._settle_per_age_table()
             return True
         self._per_age_declined = True
-        self._model_store.record_decline(
-            "approx",
-            "feature_precomp",
-            f"per-age table not built: this fit makes {evals} likelihood evaluations, "
-            f"below the {need:.0f} break-even (table build "
-            f"{_per_age_build_seconds(self._model_store):.1f} s at "
-            f"{_PER_AGE_SAVED_S_PER_EVAL * 1e3:.1f} ms saved per evaluation); the exact "
-            "path serves it",
-        )
+        self._model_store.record_decline("approx", "feature_precomp", message)
         return False
 
     def _resolve_fit_approx(self, model: Any, approx, *, defer_per_age: bool = False):
@@ -3147,7 +3238,7 @@ class Fitter:
                 # per-gradient FLOPs on a 10-parameter Cue model. Silent on
                 # failure: a backend with nothing to tabulate is the common
                 # case here, not an anomaly worth warning about.
-                if self.data_type == "photometry" and not _has_line_adjacent_channel(model):
+                if self.data_type == "photometry" and not _withholds_feature_lut(model):
                     return self._add_feature_precomp(
                         model, warn_on_failure=False, serves_line_channel=False
                     )
@@ -3158,7 +3249,7 @@ class Fitter:
             if (
                 self.data_type == "photometry"
                 and not self._fits_lines(model)
-                and not _has_line_adjacent_channel(model)
+                and not _withholds_feature_lut(model)
                 # #1748: and only when the grid can actually serve photometry. A
                 # dust component that cannot take the nebular from the grid (no
                 # stellar energy-balance LUT) sets ``must_materialize_sed`` and
@@ -3236,15 +3327,11 @@ class Fitter:
             stacklevel=4,
         )
 
-    def _init_emission_lines(self, model, eline_marginalize, eline_prior_type):
+    def _init_emission_lines(self, model):
         """Configure emission line marginalization and fitted-amplitude modes."""
         resolved = resolve_data_term_options(
             model,
-            DataTermOptions(
-                data_type=self.data_type,
-                eline_marginalize=eline_marginalize,
-                eline_prior_type=eline_prior_type,
-            ),
+            DataTermOptions(data_type=self.data_type),
         )
         reason = self._line_columns_decline(resolved)
         if reason is not None:
@@ -4216,10 +4303,11 @@ class Fitter:
     def _unbounded_from_posterior(self, posterior: Posterior) -> dict:
         """Convert a Posterior's params to unbounded space for init."""
         params = {}
+        given = latents_from_physical(posterior.params, self.spec)
         for name in self._free_names:
-            if name in posterior.params:
+            if name in given:
                 dist = self.spec.get_distribution(name)
-                params[name] = dist.standardize(jnp.array(posterior.params[name]))
+                params[name] = dist.standardize(jnp.array(given[name]))
             else:
                 params[name] = jnp.array(0.0)
 
@@ -4253,7 +4341,7 @@ class Fitter:
             # SMOOTH model -- chi2/N 0.34 read back as 9.00 (#1271).
             params["psd_xi"] = params_unbounded["psd_xi"]
             params["sfh_field_xi"] = params_unbounded["psd_xi"]
-        return params
+        return publish_physical(params, self.spec)
 
     # ── AOT pre-warm and adaptation persistence ──────────────────────
 
@@ -4590,14 +4678,17 @@ class Fitter:
 
             - ``"auto"``: NUTS (D≤20) or geoVI (D>20) based on dimensionality
 
-        init_from : Posterior, optional
-            Previous inference result to use as warm-start initialization.
-            The posterior mean is extracted and converted to unbounded space.
-            Useful for refining results across different methods. Default ``None``.
+        init_from : Posterior or dict, optional
+            Starting point: a previous result (its ``params`` are used) or a dict
+            of parameter values. Every method checks it the same way: an unknown
+            name, no free parameter at all, or a free value that is not finite or
+            lies outside its prior raises ``ParameterError``. Free parameters left
+            out start at the prior center, with a warning. Default ``None``.
 
         key : PRNGKey, optional
             JAX random key. Default ``PRNGKey(42)`` for reproducibility.
-            Ignored for deterministic methods (``"map"``, ``"laplace"``).
+            Point estimates use it too: ``"map"`` draws its random starting
+            points from it, including every restart when ``n_restarts > 1``.
 
         allow_unvalidated : bool, optional
             Run a backend registered at ``tier="broken"``, one that reports
@@ -4727,8 +4818,8 @@ class Fitter:
            Setting Path Lengths in Hamiltonian Monte Carlo," JMLR, 15, 1593 (2014).
            https://arxiv.org/abs/1111.4246
 
-        .. [2] P. Behroozi, "The Ray Tracing Sampler," arXiv:2504.20029 (2025).
-           https://arxiv.org/abs/2504.20029
+        .. [2] P. Behroozi, "The Ray Tracing Sampler," arXiv:2510.25824 (2025).
+           https://arxiv.org/abs/2510.25824
 
         .. [3] L. Zhang et al., "Pathfinder: Parallel quasi-Newton variational
            inference," JMLR, 23, 306 (2022).
@@ -5190,6 +5281,22 @@ class Fitter:
             likelihood, pos_dict, key, n_samples, existing_samples, verbose=verbose
         )
 
+    def _auto_posterior_chunk(self, n_samples: int) -> int:
+        """Return the draw chunk size that fits the posterior-draw memory budget.
+
+        Notes
+        -----
+        For 200 samples on a 500-pixel spectrum the vmapped draw held about
+        6.47 GB of temporaries (9.5 GB peak RSS); chunking to 20 samples peaked
+        at 3.3 GB. The program keeps :data:`POSTERIOR_DRAW_LIVE_COPIES` live
+        ``(n_samples, n_age, n_wave)`` float64 copies, so the budget bounds
+        the chunk to :data:`POSTERIOR_DRAW_BUDGET_BYTES` bytes.
+        """
+        n_age = len(self.model.ssp_data.ssp_lg_age_gyr)
+        n_wave = len(self.model.ssp_data.ssp_wave)
+        budget = POSTERIOR_DRAW_BUDGET_BYTES // (POSTERIOR_DRAW_LIVE_COPIES * 8 * n_age * n_wave)
+        return max(1, min(n_samples, budget))
+
     def _draw_jit_samples(
         self,
         pos_dict,
@@ -5234,11 +5341,13 @@ class Fitter:
         #      recomputed forwards simultaneously, negating most
         #      of the memory saving. Chunking keeps that to
         #      O(64 · activations) regardless of n_samples.)
-        #   4. otherwise unchunked (preserves prior behavior)
+        #   4. otherwise the memory-budget chunk from _auto_posterior_chunk
         if posterior_chunk_size is None:
             posterior_chunk_size = getattr(self, "_posterior_chunk_size", None)
         if posterior_chunk_size is None and getattr(self, "_memory_mode", "fast") == "low":
             posterior_chunk_size = 64
+        if posterior_chunk_size is None:
+            posterior_chunk_size = self._auto_posterior_chunk(n_samples)
         chunk = posterior_chunk_size if posterior_chunk_size else n_samples
         chunk = min(int(chunk), int(n_samples))
         if chunk >= n_samples:
@@ -5304,7 +5413,11 @@ class Fitter:
             posterior_chunk_size = getattr(self, "_posterior_chunk_size", None)
         if posterior_chunk_size is None and getattr(self, "_memory_mode", "fast") == "low":
             posterior_chunk_size = 64
-        batch_size = int(posterior_chunk_size) if posterior_chunk_size else 50
+        batch_size = (
+            int(posterior_chunk_size)
+            if posterior_chunk_size
+            else min(50, self._auto_posterior_chunk(n_samples))
+        )
         batch_size = min(n_samples, batch_size)
         draw_keys = jax.random.split(key, n_samples)
 

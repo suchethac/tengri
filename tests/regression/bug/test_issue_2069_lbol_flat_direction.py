@@ -9,6 +9,7 @@ likelihood direction. Blocks that consume agn_log_lbol (polar, NLR, BLR, FeII)
 keep the direction live even under cigale_joint + skirtor.
 """
 
+import math
 import warnings
 from unittest import mock
 
@@ -20,6 +21,8 @@ from tengri import Fixed, Parameters, SEDModel, Uniform
 from tengri.config.exceptions import ConfigError
 
 pytestmark = pytest.mark.regression_bug
+
+_INC_DEG = math.degrees(math.acos(0.7))  # cos i = 0.7
 
 
 @pytest.fixture(scope="module")
@@ -57,8 +60,8 @@ def issue_spec():
         agn_tau_skirtor=Fixed(3.0),
         agn_p_skirtor=Fixed(1.0),
         agn_q_skirtor=Fixed(1.0),
-        agn_oa_skirtor=Fixed(40.0),
-        agn_cos_inc=Fixed(0.7),
+        agn_oa_deg=Fixed(40.0),
+        agn_inc_deg=Fixed(_INC_DEG),
         agn_torus_frac=Fixed(0.5),
         agn_alpha=Fixed(-1.0),
         agn_polar_ebv=Fixed(0.0),  # Polar block inert (key!)
@@ -119,8 +122,8 @@ class TestLBolFlatDirectionRefusal:
             agn_tau_skirtor=Fixed(3.0),
             agn_p_skirtor=Fixed(1.0),
             agn_q_skirtor=Fixed(1.0),
-            agn_oa_skirtor=Fixed(40.0),
-            agn_cos_inc=Fixed(0.7),
+            agn_oa_deg=Fixed(40.0),
+            agn_inc_deg=Fixed(_INC_DEG),
             agn_torus_frac=Fixed(0.5),
             agn_alpha=Fixed(-1.0),
             agn_polar_ebv=Fixed(0.0),  # Polar block inactive
@@ -169,8 +172,8 @@ class TestLBolFlatDirectionRefusal:
             agn_tau_skirtor=Fixed(3.0),
             agn_p_skirtor=Fixed(1.0),
             agn_q_skirtor=Fixed(1.0),
-            agn_oa_skirtor=Fixed(40.0),
-            agn_cos_inc=Fixed(0.7),
+            agn_oa_deg=Fixed(40.0),
+            agn_inc_deg=Fixed(_INC_DEG),
             agn_torus_frac=Fixed(0.5),
             agn_alpha=Fixed(-1.0),
             agn_polar_ebv=Fixed(0.0),
@@ -213,8 +216,8 @@ class TestLBolFlatDirectionRefusal:
             agn_tau_skirtor=Fixed(3.0),
             agn_p_skirtor=Fixed(1.0),
             agn_q_skirtor=Fixed(1.0),
-            agn_oa_skirtor=Fixed(40.0),
-            agn_cos_inc=Fixed(0.7),
+            agn_oa_deg=Fixed(40.0),
+            agn_inc_deg=Fixed(_INC_DEG),
             agn_torus_frac=Fixed(0.5),
             agn_alpha=Fixed(-1.0),
             agn_polar_ebv=Fixed(0.0),
@@ -249,8 +252,8 @@ class TestLBolFlatDirectionRefusal:
             agn_tau_skirtor=Fixed(3.0),
             agn_p_skirtor=Fixed(1.0),
             agn_q_skirtor=Fixed(1.0),
-            agn_oa_skirtor=Fixed(40.0),
-            agn_cos_inc=Fixed(0.7),
+            agn_oa_deg=Fixed(40.0),
+            agn_inc_deg=Fixed(_INC_DEG),
             agn_torus_frac=Fixed(0.5),
             agn_alpha=Fixed(-1.0),
             agn_polar_ebv=Fixed(0.0),
@@ -304,8 +307,8 @@ class TestLBolFlatDirectionRefusal:
             agn_tau_skirtor=Fixed(3.0),
             agn_p_skirtor=Fixed(1.0),
             agn_q_skirtor=Fixed(1.0),
-            agn_oa_skirtor=Fixed(40.0),
-            agn_cos_inc=Fixed(0.7),
+            agn_oa_deg=Fixed(40.0),
+            agn_inc_deg=Fixed(_INC_DEG),
             agn_torus_frac=Fixed(0.5),
             agn_alpha=Fixed(-1.0),
             agn_polar_ebv=Fixed(0.0),
@@ -335,17 +338,18 @@ class TestLBolFlatDirectionRefusal:
         # (see the comment above ``params_lo``/``params_hi`` in
         # ``_check_agn_lbol_flat_direction``). Monkeypatching
         # ``_predict_rest_sed`` therefore no longer reaches this probe at
-        # all; patch ``predict_state`` instead, gated on the ``fixed_values``
-        # kwarg (unique to this one call site -- every other internal
+        # all; patch ``_predict_state_scaled``, the method ``predict_state``
+        # and the fit kernels both run, gated on the ``fixed_values`` kwarg
+        # (unique to this one call site -- every other internal
         # ``predict_state(params)`` call in ``sed_model.py`` omits it) so
         # only the flat-direction probe's two evaluations see the injected
         # NaN and nothing else in ``__init__`` is disturbed.
         import dataclasses
 
-        real_predict_state = SEDModel.predict_state
+        real_predict_state = SEDModel._predict_state_scaled
 
-        def _predict_state_or_nan(self, params, fixed_values=None, **kwargs):
-            state = real_predict_state(self, params, fixed_values=fixed_values, **kwargs)
+        def _predict_state_or_nan(self, params, fixed_values=None, *args, **kwargs):
+            state = real_predict_state(self, params, fixed_values, *args, **kwargs)
             if fixed_values is not None:
                 state = dataclasses.replace(
                     state, sed_intrinsic=jnp.broadcast_to(jnp.nan, state.sed_intrinsic.shape)
@@ -353,7 +357,7 @@ class TestLBolFlatDirectionRefusal:
             return state
 
         with (
-            mock.patch.object(SEDModel, "predict_state", _predict_state_or_nan),
+            mock.patch.object(SEDModel, "_predict_state_scaled", _predict_state_or_nan),
             pytest.raises(ConfigError) as exc_info,
             warnings.catch_warnings(),
         ):
@@ -412,24 +416,24 @@ def test_with_approx_clone_inherits_the_probe_verdict(
         agn_tau_skirtor=Fixed(3.0),
         agn_p_skirtor=Fixed(1.0),
         agn_q_skirtor=Fixed(1.0),
-        agn_oa_skirtor=Fixed(40.0),
-        agn_cos_inc=Fixed(0.7),
+        agn_oa_deg=Fixed(40.0),
+        agn_inc_deg=Fixed(_INC_DEG),
         agn_torus_frac=Fixed(0.5),
         agn_alpha=Fixed(-1.0),
         agn_polar_ebv=Fixed(0.0),
         agn_polar_oa=Fixed(60.0),
         agn_ir_frac=Fixed(0.2),
     )
-    real_predict_state = SEDModel.predict_state
+    real_predict_state = SEDModel._predict_state_scaled
     probe_calls = []
 
-    def _recording_predict_state(self, params, fixed_values=None, **kwargs):
+    def _recording_predict_state(self, params, fixed_values=None, *args, **kwargs):
         if fixed_values is not None and "agn_log_lbol" in params:
             probe_calls.append(id(self))
-        return real_predict_state(self, params, fixed_values=fixed_values, **kwargs)
+        return real_predict_state(self, params, fixed_values, *args, **kwargs)
 
     with (
-        mock.patch.object(SEDModel, "predict_state", _recording_predict_state),
+        mock.patch.object(SEDModel, "_predict_state_scaled", _recording_predict_state),
         warnings.catch_warnings(),
     ):
         warnings.simplefilter("ignore")
@@ -475,8 +479,8 @@ def _skirtor_nlr_spec(**overrides):
         agn_tau_skirtor=Fixed(3.0),
         agn_p_skirtor=Fixed(1.0),
         agn_q_skirtor=Fixed(1.0),
-        agn_oa_skirtor=Fixed(40.0),
-        agn_cos_inc=Fixed(0.7),
+        agn_oa_deg=Fixed(40.0),
+        agn_inc_deg=Fixed(_INC_DEG),
         agn_torus_frac=Fixed(0.5),
         agn_alpha=Fixed(-1.0),
         agn_polar_ebv=Fixed(0.0),
@@ -507,17 +511,17 @@ def test_the_probe_verdict_is_shared_by_content_and_not_beyond(
     from tengri.forward import sed_model as sed_model_mod
 
     monkeypatch.setattr(sed_model_mod, "_AGN_LBOL_PROBE_MEMO", OrderedDict())
-    real_predict_state = SEDModel.predict_state
+    real_predict_state = SEDModel._predict_state_scaled
     probe_calls = []
 
-    def _recording_predict_state(self, params, fixed_values=None, **kwargs):
+    def _recording_predict_state(self, params, fixed_values=None, *args, **kwargs):
         if fixed_values is not None and "agn_log_lbol" in params:
             probe_calls.append(id(self))
-        return real_predict_state(self, params, fixed_values=fixed_values, **kwargs)
+        return real_predict_state(self, params, fixed_values, *args, **kwargs)
 
     counts = {}
     with (
-        mock.patch.object(SEDModel, "predict_state", _recording_predict_state),
+        mock.patch.object(SEDModel, "_predict_state_scaled", _recording_predict_state),
         warnings.catch_warnings(),
     ):
         warnings.simplefilter("ignore")

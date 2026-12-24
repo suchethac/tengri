@@ -217,11 +217,12 @@ def interp_z_table(
 ) -> jnp.ndarray:
     """Read a tabulated response at the evaluation redshift ``z``.
 
-    With ``extrapolate=True`` the continuation past the table is linear in the
-    response, so a response that falls steeply across the edge cell can go
-    negative there. The nebular band path uses a positive exponential
-    continuation instead (``blend_z_nonneg``, #3042); aligning this reader is
-    tracked in #3078.
+    With ``extrapolate=True`` the edge cell's line continues past the table for half an
+    end spacing, then holds flat. Half a cell past the end the line reads
+    ``1.5 * v_end - 0.5 * v_next``, which is negative when the end node is below a third
+    of its neighbor. Where both end nodes are non-negative (a band response) the result is
+    held at zero instead; a table with a negative end node is continued as is. The nebular
+    continuum bands use ``blend_z_nonneg``, which continues the line in log flux.
 
     Parameters
     ----------
@@ -242,4 +243,7 @@ def interp_z_table(
         return values[0]
     i0, w = z_bracket(nodes, z, extrapolate=extrapolate)
     rows = jax.lax.dynamic_slice_in_dim(values, i0, 2, axis=0)
-    return jnp.tensordot(w.astype(values.dtype), rows, axes=1)
+    out = jnp.tensordot(w.astype(values.dtype), rows, axes=1)
+    if not extrapolate:
+        return out
+    return jnp.where((out < 0.0) & jnp.all(rows >= 0.0, axis=0), 0.0, out)

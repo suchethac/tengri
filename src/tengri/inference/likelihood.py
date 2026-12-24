@@ -261,7 +261,7 @@ def build_base_likelihood(context: InferenceContext):
         raise NotImplementedError(
             "Combined calibration marginalization + fitted (non-marginalized) "
             "emission-line amplitudes is not currently supported. "
-            "Use eline_marginalize=True (with optional eline_prior_type) for "
+            'Use LineTreatment(mode="marginalized") (with optional prior_type) for '
             "the standard Prospector-style configuration, or disable "
             "calibration_marginalize."
         )
@@ -816,10 +816,10 @@ def _floor_kwargs(context: FloorQuery) -> dict:
     array = noise.per_band_floor
     if array is None and noise.scale == "model":
         return {}
-    what = "the per-band calibration_floor array" if array is not None else "scale='observed'"
+    what = "the per-band noise_frac_cal array" if array is not None else "scale='observed'"
     if array is not None and has_noise_model(context.spec):
         msg = (
-            "a per-band calibration_floor array cannot be combined with a free or fitted "
+            "a per-band noise_frac_cal array cannot be combined with a free or fitted "
             "noise_frac_cal parameter; a fit has one calibration floor"
         )
         raise ParameterError(msg)
@@ -842,7 +842,7 @@ def _floor_kwargs(context: FloorQuery) -> dict:
     if array is None:
         return {"floor_scale": noise.scale}
     if context.data_type == "spectroscopy":
-        raise ParameterError("a per-band calibration_floor array needs photometric bands")
+        raise ParameterError("a per-band noise_frac_cal array needs photometric bands")
     n_bands = (
         _n_phot_of_model(context.model) if context.data_type == "joint" else len(context.data)
     )
@@ -935,11 +935,13 @@ def _require_cloudy_prior_params(context: InferenceContext) -> None:
     missing = [name for name in _CLOUDY_PRIOR_PARAMS if name not in declared]
     if missing:
         raise ValueError(
-            'eline_prior_type="cloudy" evaluates the line ratios at met_logzsol and neb_logU, '
+            'LineTreatment(prior_type="cloudy") evaluates the line ratios at '
+            "met_logzsol and neb_logU, "
             f"and this model declares no {' or '.join(missing)}. A metallicity mode that "
             "derives or splits Z (ramp, two_step, chem_evol) declares no met_logzsol, and a "
             "nebular backend without an ionization parameter declares no neb_logU. Use "
-            'eline_prior_type="flat" for this model, or declare the parameter (a Fixed value '
+            'LineTreatment(prior_type="flat") for this model, or declare the '
+            "parameter (a Fixed value "
             "is enough)."
         )
 

@@ -182,6 +182,8 @@ Table {ref}`1 <tab-shock-params>` lists the registered parameters.
 
 ## MAPPINGS V Photoionization Backend (Flury+2024)
 
+This backend is withheld in v0.1.0 (the shipped grid is being rebuilt, #2082); the description below documents the implementation that returns after the rebuild.
+
 The `MappingsPhotoStellar` and `MappingsPhotoAGN` backends implement the MAPPINGS V v5.2.1 photoionization grids from Flury et al. (2024), providing stellar and AGN-ionized nebular emission with homogeneous treatment of abundance patterns and dust depletion. Unlike traditional Cloudy grids (which use scaled-solar abundances), these grids leverage empirical stellar abundance patterns (Nicholls et al. 2017) with Jenkins dust depletion ($F_\star = 0.43$) and CHIANTI v10 atomic data, making them directly comparable to the shock grids ({ref}`app-shock-details`).
 
 The stellar grids are 5D ($\zeta_{\rm O}$, $\log U$, $\log t_{\rm age}$, $\log n_{\rm H}$, SFH mode) with Starburst99 and BPASS v2.2 populations. The AGN grids add $\log M_{\rm BH}$ and $\log(L/L_{\rm Edd})$ axes, normalized by ionizing luminosity rather than $Q_H$. Both include 140 emission lines from UV to far-infrared.
@@ -221,9 +223,10 @@ The installed extents, read from the grid files by `grid_support('neb', <backend
 |---|---|---|---|
 | `cloudy` | `cloudy_grid_{mist,prsc,pdva,bpss}.h5` | [-4, -1] | [-1.98, 0.2] |
 | `cb19` | `cb19_templates.h5` | [-4, -1.5] | [-3.84, -1.36] |
-| `mappings` | `flury2024_grids.h5` (`sb99/cpr`) | [-4, -0.5] | not registered (see below) |
 | `mappings_agn` | `flury2024_grids.h5` (`agn_oxaf/cpr`) | [-3.5, -0.5] | not registered (see below) |
 | `cue` | `cue_weights.npz` (trained range, Li et al. 2025, Table 1) | [-4, -1] (extrapolating) | [-2.2, 0.5] (extrapolating) |
+
+The MAPPINGS V stellar backend is withheld in v0.1.0 while its grid is rebuilt (#2082).
 
 `neb_logZ_gas` is log10(Z/Zsun). The `cb19` extent is its 12+log(O/H) axis converted with the backend's solar oxygen abundance. The CB19 nebular grid ships without data, so a `cb19` build refuses before any lookup (see the known limitations page); the extents above are its axes. The MAPPINGS backends take no gas-metallicity key, so `neb_logZ_gas` has no knob there.
 
@@ -261,7 +264,7 @@ Kewley, L. J., M. A. Dopita, R. S. Sutherland, C. A. Heisler, and J. Trevena. 20
 
 Kewley, Lisa J., David C. Nicholls, and Ralph S. Sutherland. 2019. "Understanding Galaxy Evolution Through Emission Lines." 57: 511--70. <https://doi.org/10.1146/annurev-astro-081817-051832>.
 
-Li, Yongda, Joel Leja, Benjamin D. Johnson, and Sandro Tacchella. 2025. "Cue: A Fast, Flexible, and Accurate Neural Emulator for Nebular Emission." <https://arxiv.org/abs/2312.12345>.
+Li, Yijia, Joel Leja, Benjamin D. Johnson, Sandro Tacchella, Rebecca Davies, Sirio Belli, Minjung Park, and Razieh Emami. 2025. "Cue: A Fast and Flexible Photoionization Emulator for Modeling Nebular Emission Powered By Almost Any Ionizing Source." <https://arxiv.org/abs/2405.04598>.
 
 Nicholls, David C., Ralph S. Sutherland, Michael A. Dopita, Lisa J. Kewley, and Brent A. Groves. 2017. "Abundance scaling in stars, nebulae and galaxies." 466: 4403--22. <https://doi.org/10.1093/mnras/stw3235>.
 

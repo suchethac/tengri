@@ -357,171 +357,6 @@ def prior_predictive(
     )
 
 
-# ── Catalog fitting ───────────────────────────────────────────────
-
-
-def fit_batch_map_vmap(
-    model: SEDModel,
-    fluxes,
-    noises,
-    *,
-    n_steps: int = 500,
-    learning_rate: float = 0.02,
-    seed: int = 0,
-    verbose: bool = True,
-    chunk_size: int = GALAXY_CHUNK_SIZE,
-):
-    """Batched MAP inference via vmap across galaxies (photometry-only).
-
-    One XLA program compiles once per chunk; Adam runs in parallel over each chunk
-    of galaxies. Galaxies are independent, so the chunking changes memory, not the
-    answer, beyond round-off.
-    Typical speedup on catalogs is 10-50x vs sequential MAP fitting.
-    Photometry-only: same model (redshift, filters, parameters) for every galaxy.
-
-    Parameters
-    ----------
-    model : SEDModel
-        Forward model with ``Observation(photometry=...)``.
-    fluxes : array_like, shape (N, n_filters)
-        Per-galaxy observed fluxes [erg/s/cm²/Hz].
-    noises : array_like, shape (N, n_filters)
-        Per-galaxy 1-sigma noise [erg/s/cm²/Hz].
-    n_steps : int, optional
-        Adam iterations per galaxy. Default 500.
-    learning_rate : float, optional
-        Adam learning rate for optimization. Default 0.02.
-    seed : int, optional
-        PRNG seed for Adam initialization. Default 0.
-    verbose : bool, optional
-        Print batch statistics and wall time. Default True.
-    chunk_size : int, optional
-        Galaxies optimized together per compiled chunk. Default 32. Peak memory
-        scales with the chunk: each galaxy holds one ``(n_age, n_wave)`` per-age
-        cube, about ``n_age * n_wave * 8`` bytes.
-
-    Returns
-    -------
-    dict[str, ndarray]
-        Physical-space MAP point estimates. Each value has shape (N,)
-        (or (N, n_grid) for stochastic xi). Keys match ``model.spec.free_params``.
-
-    Notes
-    -----
-    **JIT-compatible**: no, uses Python-level vmap setup and optax integration.
-    """
-    import time
-
-    try:
-        import optax
-    except ImportError as err:  # pragma: no cover - optional dep
-        raise ImportError("fit_batch_map_vmap requires optax") from err
-
-    from tengri.inference.fitter import Fitter
-    from tengri.inference.loss_functions import build_loss_fn
-
-    fluxes = jnp.asarray(fluxes)
-    noises = jnp.asarray(noises)
-    if fluxes.shape != noises.shape:
-        raise ValueError(f"fluxes.shape {fluxes.shape} != noises.shape {noises.shape}")
-    if fluxes.ndim != 2:
-        raise ValueError(f"fluxes must be 2-D (N, n_filters); got shape {fluxes.shape}")
-    n_gal = int(fluxes.shape[0])
-
-    # Build a template Fitter on the first galaxy to derive the loss fn.
-    # Data baked into this fitter is ignored, loss_fn takes data_args explicitly.
-    template = Fitter(model, fluxes[0], noises[0])
-    if template.data_type != "photometry":
-        raise ValueError(
-            f"fit_batch_map_vmap is photometry-only; got data_type={template.data_type!r}"
-        )
-
-    loss_fn = build_loss_fn(template)
-    # template._initialize_unbounded gives one galaxy's init dict; replicate it.
-    init_unbounded = template._initialize_unbounded(jax.random.PRNGKey(seed))
-
-    if chunk_size < 1:
-        raise ValueError(f"chunk_size must be >= 1, got {chunk_size}")
-    optimizer = optax.adam(learning_rate)
-    t0 = time.time()
-    results = [
-        _fit_map_chunk(
-            template,
-            loss_fn,
-            init_unbounded,
-            optimizer,
-            fluxes[lo : lo + chunk_size],
-            noises[lo : lo + chunk_size],
-            n_steps=n_steps,
-        )
-        for lo in range(0, n_gal, chunk_size)
-    ]
-    physical = {name: jnp.concatenate([r[0][name] for r in results]) for name in results[0][0]}
-    if verbose:
-        last_loss = jnp.concatenate([r[1] for r in results])
-        print(
-            f"fit_batch_map_vmap: N={n_gal}, n_steps={n_steps}, "
-            f"chunks={len(results)} of <= {chunk_size}, wall={time.time() - t0:.2f}s, "
-            f"mean final loss={float(last_loss.mean()):.3f}"
-        )
-    return physical
-
-
-def _fit_map_chunk(template, loss_fn, init_unbounded, optimizer, fluxes, noises, *, n_steps):
-    """Adam MAP for one chunk of galaxies.
-
-    Returns the physical-space values, each shape ``(n_chunk,)``, and the final loss
-    of each galaxy, shape ``(n_chunk,)``.
-    """
-    import optax
-
-    from tengri.utils.transforms import to_bounded
-
-    n_gal = int(fluxes.shape[0])
-
-    def _replicate(x):
-        """Replicate scalar across batch dimension."""
-        return jnp.broadcast_to(x, (n_gal, *jnp.shape(x)))
-
-    params_batch = jax.tree.map(_replicate, init_unbounded)
-    data_args_batch = {"data": fluxes, "noise": noises}
-
-    def _single_step(carry, _):
-        """Execute one Adam iteration across batch via vmap."""
-        params, opt_state = carry
-
-        # vmap loss over leading axis of params and data_args
-        def _loss_one(p, da):
-            """Compute loss for one galaxy."""
-            return loss_fn(p, da)
-
-        losses, grads = jax.vmap(jax.value_and_grad(_loss_one))(params, data_args_batch)
-        updates, opt_state = jax.vmap(optimizer.update)(grads, opt_state, params)
-        params = jax.vmap(optax.apply_updates)(params, updates)
-        return (params, opt_state), losses
-
-    opt_state_single = optimizer.init(init_unbounded)
-    opt_state_batch = jax.tree.map(_replicate, opt_state_single)
-
-    (params_final, _), loss_trace = jax.lax.scan(
-        _single_step, (params_batch, opt_state_batch), None, length=n_steps
-    )
-    loss_trace.block_until_ready()
-
-    # Transform to physical space
-    bounds = template._bounds
-    fixed_values = template._fixed_values
-    physical: dict[str, jnp.ndarray] = {}
-    for name in template._free_names:
-        lo, hi = bounds[name]
-        physical[name] = to_bounded(params_final[name], lo, hi)
-    if template.spec.stochastic and "psd_xi" in params_final:
-        physical["psd_xi"] = params_final["psd_xi"]
-    for name, val in fixed_values.items():
-        physical[name] = jnp.broadcast_to(jnp.asarray(val), (n_gal,))
-    return physical, jnp.asarray(loss_trace[-1])
-
-
 _RESUME_KEY = "fit_batch_input_key"
 
 
@@ -654,6 +489,19 @@ def fit_batch(
             f"Got {type(catalog)}"
         )
 
+    # Both branches below bind the columns by position and drop their names, so the
+    # check Catalog makes on them has to happen here (#4233).
+    from tengri.inference.catalog_ingest import _refuse_misplaced_columns
+
+    band_names = list(model.observation.photometry.names)
+    if len(flux_cols) != len(band_names) or len(err_cols) != len(band_names):
+        raise ValueError(
+            f"flux_cols/err_cols must have one entry per observation band "
+            f"({len(band_names)}); got {len(flux_cols)} flux, {len(err_cols)} err."
+        )
+    _refuse_misplaced_columns("flux_cols", flux_cols, band_names)
+    _refuse_misplaced_columns("err_cols", err_cols, [f"{name}_err" for name in band_names])
+
     # ── Consolidation (#1336): unless per-galaxy checkpointing is requested,
     # route the whole batch through Catalog, the one fitting code path. Catalog
     # owns ingestion, unit conversion, and per-galaxy redshift; we unwrap its
@@ -671,12 +519,6 @@ def fit_batch(
         if fwd is None:
             fwd = ForwardModel.build(sed=model)
             model.__dict__["_fit_batch_forward"] = fwd
-        band_names = list(fwd.observation.photometry.names)
-        if len(flux_cols) != len(band_names) or len(err_cols) != len(band_names):
-            raise ValueError(
-                f"flux_cols/err_cols must have one entry per observation band "
-                f"({len(band_names)}); got {len(flux_cols)} flux, {len(err_cols)} err."
-            )
         # fit_batch's flux_cols/err_cols are POSITIONAL (catalog column names,
         # mapped to the model's bands in order), the catalog columns need not be
         # named after the bands. Rename them to the observation band names so
@@ -1162,6 +1004,9 @@ def build_model_from_config(
         _defs["dust_attenuation_law"] if dust_attenuation_law is _UNSET else dust_attenuation_law
     )
     nebular = _defs["nebular"] if nebular is _UNSET else nebular
+    from tengri.components.nebular._models import refuse_withheld_nebular
+
+    refuse_withheld_nebular(nebular)  # before the SSP below is loaded
     agn = _defs["agn"] if agn is _UNSET else agn
     redshift = _defs["redshift"] if redshift is _UNSET else redshift
     from tengri.components.agn._params import PARAMS as _AGN_PARAMS
@@ -1281,153 +1126,16 @@ def fit_model(
     approx="auto",
     **kwargs,
 ):
-    """Fit observed data using specified inference method.
+    """Removed: use :meth:`tengri.ForwardModel.fit` (#3547 D2).
 
-    Convenience wrapper for single-galaxy inference via Fitter.
-
-    Parameters
-    ----------
-    model : SEDModel
-        Forward model instance.
-    data : array_like, optional
-        Observed flux [erg/s/cm²/Hz]. Required unless photometry or spectrum given.
-    noise : array_like, optional
-        1-sigma uncertainty [erg/s/cm²/Hz]. Required unless photometry or spectrum given.
-    method : str, optional
-        Inference method (e.g. "vi", "mcmc"). Uses default if unset.
-    data_type : str, optional
-        Data type ("photometry", "spectroscopy", "joint"). Auto-detected if None.
-    photometry : tuple, optional
-        Shorthand for (flux, noise) tuple from photometry [erg/s/cm²/Hz].
-    spectrum : tuple, optional
-        Shorthand for (flux, noise) tuple from spectroscopy [erg/s/cm²/Hz].
-    init : str, optional
-        Initialization method ("map" runs MAP first for warm start).
-    **kwargs
-        Forwarded to ``Fitter.run()``.
-
-    Returns
-    -------
-    Posterior
-        Fitted posterior with posterior samples or MAP point estimate.
-
-    Notes
-    -----
-    **JIT-compatible**: no, uses Fitter with inference internals.
+    ``ForwardModel.fit`` takes every option this function did (``photometry=``,
+    ``spectrum=``, ``init="map"``, ``data_type=``, a ``Data`` record, and the Fitter
+    options) and is the one implementation behind ``SEDModel.fit``.
     """
-    from tengri.inference.fitter import Fitter
-    from tengri.parameters.defaults import get_inference_defaults
+    from tengri.config.exceptions import ConfigError
 
-    if method is None:
-        from tengri.config.exceptions import ParameterError
-
-        raise ParameterError(
-            "method=None is not allowed. Pass an explicit method string "
-            "(e.g. 'vi_nifty', 'mcmc_nuts', 'auto') or omit the argument to use "
-            "the default from defaults.toml."
-        )
-    if method is _UNSET:
-        method = get_inference_defaults().get("method", "vi")
-
-    # --- A Data record goes to the canonical surface, not through here (#1366) ---
-    #
-    # ``SEDModel.fit`` is documented as sugar for
-    # ``ForwardModel.build(sed=self).fit(...)``, but only ``ForwardModel.fit``
-    # knew how to unpack a ``Data``. A record therefore fell through to the
-    # positional-argument check below and the user got a message about
-    # ``(flux, noise)`` tuples that never mentioned ``Data`` -- implying the call
-    # shape was wrong rather than that this surface did not support the type.
-    # Everything ``Data`` carries (censoring, line fluxes, joint
-    # photometry+spectrum) was unreachable from the one-liner we teach.
-    #
-    # Forwarding rather than re-implementing is deliberate: ``Data`` unpacking is
-    # ~70 lines that ends by rebuilding the Observation for line fluxes, and a
-    # second copy would drift. One record type, one validation seam
-    # (``Data.validate_against``), reached from both verbs.
-    from tengri.observation.data import Data as _Data
-
-    if isinstance(data, _Data):
-        from tengri.forward.forward_model import ForwardModel
-
-        if photometry is not None or spectrum is not None:
-            raise TypeError(
-                "fit(Data, photometry=... / spectrum=...) is ambiguous: the Data "
-                "record already carries every channel. Pass the record alone."
-            )
-        if data_type is not None:
-            # ForwardModel.fit has no data_type parameter, so forwarding it would
-            # drop it silently. It is redundant anyway -- which channels exist is
-            # already determined by which fields the record carries.
-            raise TypeError(
-                "fit(Data, data_type=...) is redundant: the Data record already "
-                "declares its channels (photometry=, spectrum=, lines=). Drop "
-                "data_type."
-            )
-        forward = ForwardModel.build(sed=model)
-        return forward.fit(data, noise, method=method, approx=approx, **kwargs)
-
-    # --- Resolve data arrays ---
-    if photometry is not None or spectrum is not None:
-        if photometry is not None and spectrum is not None:
-            flux_p, noise_p = photometry
-            flux_s, noise_s = spectrum
-            data = jnp.concatenate([jnp.asarray(flux_p), jnp.asarray(flux_s)])
-            noise = jnp.concatenate([jnp.asarray(noise_p), jnp.asarray(noise_s)])
-            data_type = data_type or "joint"
-        elif photometry is not None:
-            data, noise = photometry
-            data_type = data_type or "photometry"
-        else:
-            data, noise = spectrum
-            data_type = data_type or "spectroscopy"
-    else:
-        if data is None or noise is None:
-            raise ValueError(
-                "Provide either positional (data, noise) or keyword "
-                "photometry=(flux, noise) / spectrum=(flux, noise)."
-            )
-
-    # --- Infer data_type if still None ---
-    if data_type is None:
-        obs = getattr(model, "observation", None)
-        if obs is not None:
-            data_type = obs.data_type
-        else:
-            data_type = "photometry"
-
-    # --- Build fitter ---
-    # When SEDModel.fit() delegates to fit_model(), silence the Fitter(sed_model)
-    # deprecation warning since SEDModel.fit is now un-deprecated sugar (#1322).
-    import warnings
-
-    from tengri.inference.fitter import split_fitter_kwargs
-
-    # ``params`` is the per-fit Fixed-value override (#1329); constructor-owned
-    # kwargs (calibration_marginalize, likelihood, ...) go to Fitter(...) and
-    # the rest to run(), spec §7's fit-time flags (#1378).
-    params_override = kwargs.pop("params", None)
-    ctor_kwargs, kwargs = split_fitter_kwargs(kwargs)
-
-    with warnings.catch_warnings():
-        warnings.filterwarnings(
-            "ignore",
-            message="Fitter\\(sed_model.*",
-            category=DeprecationWarning,
-        )
-        fitter = Fitter(
-            model,
-            data,
-            noise,
-            data_type=data_type,
-            approx=approx,
-            params_override=params_override,
-            **ctor_kwargs,
-        )
-    model.fitter_ = fitter
-
-    # --- Optional MAP warm start ---
-    init_from = None
-    if init == "map":
-        init_from = fitter.run("map")
-
-    return fitter.run(method, init_from=init_from, **kwargs)
+    raise ConfigError(
+        "tengri.forward.convenience.fit_model() was removed; use "
+        "ForwardModel.build(sed=model, observation=obs).fit(data, noise, method=..., "
+        "photometry=..., spectrum=..., init=...)."
+    )

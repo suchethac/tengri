@@ -60,7 +60,7 @@ warnings.filterwarnings("ignore")
 
 import tengri
 from _setup import FIG_DIR, REPO_ROOT
-from tengri import DEFAULT, Fixed, FREE, Observation, Photometry, SEDModel, Uniform, WavePrecomp
+from tengri import DEFAULT, Fixed, FREE, ForwardModel, Observation, Photometry, SEDModel, Uniform, WavePrecomp
 from tengri.units import ab_mag_to_fnu
 
 
@@ -378,7 +378,8 @@ def fit_one(model, fnu, sigma, *, gal_id, cfg, method, **fit_kwargs):
     """Run one fit (any method); return ``(cfg, posterior, seconds)``."""
     key = jax.random.PRNGKey(stable_seed(gal_id, cfg, method))
     t = time.time()
-    post = model.fit(
+    forward = ForwardModel.build(sed=model)
+    post = forward.fit(
         fnu,
         sigma,
         method=method,

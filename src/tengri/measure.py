@@ -258,7 +258,8 @@ def line_flux(wave_rest, lnu, line_def, *, redshift, dl_cm=None):
     Returns
     -------
     ndarray, shape ()
-        Observed line flux [erg/s/cm^2]; positive for emission.
+        Observed line flux [erg/s/cm^2]; positive for emission. NaN if ``wave_rest``
+        does not cover every feature and side-band window of the line.
 
     Raises
     ------

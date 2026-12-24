@@ -272,6 +272,10 @@ def test_emission_lines_published_by_cue(state_with_cue):
     assert state_with_cue.derived["line_waves"].shape[0] > 50
 
 
+#: Catalog arrays of EmissionLines; every other field is a headline scalar.
+_ARRAY_FIELDS = ("all_waves", "all_lums", "all_log_lums")
+
+
 def test_state_to_emission_lines_headlines_finite_except_civ_on_legacy_subset(state_with_cue):
     """10 of 11 headline lines are finite on Cue's default 128-line subset.
 
@@ -287,13 +291,13 @@ def test_state_to_emission_lines_headlines_finite_except_civ_on_legacy_subset(st
     to HeII 1640 (~90-92 A away) and summed it twice, finite but wrong.
     ``tests/regression/bug/test_bug_1889_lineproperties_parity.py`` already
     pins the corrected NaN answer for this same default-config case (#2236).
-    ``all_waves``/``all_lums`` are arrays (skipped here; see
+    The ``all_*`` catalog arrays are skipped here (see
     ``test_state_to_emission_lines_publishes_full_catalog``).
     """
     from tengri.forward import state_to_emission_lines
 
     lines = state_to_emission_lines(state_with_cue)
-    scalar_fields = [f for f in lines._fields if f not in ("all_waves", "all_lums")]
+    scalar_fields = [f for f in lines._fields if f not in _ARRAY_FIELDS]
     nans = [f for f in scalar_fields if not bool(jnp.isfinite(getattr(lines, f)))]
     assert nans == ["civ_1549"], (
         f"Expected only civ_1549 NaN on Cue's default 128-line subset, got: {nans}"
@@ -314,7 +318,7 @@ def test_state_to_emission_lines_all_headlines_finite_on_full_catalog(
     from tengri.forward import state_to_emission_lines
 
     lines = state_to_emission_lines(state_with_cue_full_catalog)
-    scalar_fields = [f for f in lines._fields if f not in ("all_waves", "all_lums")]
+    scalar_fields = [f for f in lines._fields if f not in _ARRAY_FIELDS]
     nans = [f for f in scalar_fields if not bool(jnp.isfinite(getattr(lines, f)))]
     assert nans == [], f"Lines with NaN: {nans}"
 
@@ -351,10 +355,11 @@ def test_state_to_emission_lines_no_catalog_returns_nan(state):
     # The ``state`` fixture has no nebular component → no line_waves.
     assert "line_waves" not in state.derived
     lines = state_to_emission_lines(state)
-    scalar_fields = [f for f in lines._fields if f not in ("all_waves", "all_lums")]
+    scalar_fields = [f for f in lines._fields if f not in _ARRAY_FIELDS]
     for f in scalar_fields:
         assert not bool(jnp.isfinite(getattr(lines, f))), (
             f"Lines.{f} should be NaN when no catalog published"
         )
     assert lines.all_waves.size == 0
     assert lines.all_lums.size == 0
+    assert lines.all_log_lums.size == 0
