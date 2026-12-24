@@ -2605,7 +2605,7 @@ for _blk, _sec, _n, _w, _met in _SUMMARY:
 # The per-block worst deviations are in the table printed above. The entries below say what matched
 # and what did not, section by section; use them as the page to check before trusting anything else.
 #
-# - **§1 Host galaxy.** Stellar populations agree in shape at the matched node (0.0125 dex), and the
+# - **§1 Host galaxy.** Stellar populations agree in shape at the matched node (0.013 dex), and the
 #   light per unit mass agrees to 3%. The surviving mass fractions agree to 0.1% (0.546 in both);
 #   the GA amplitude is a present mass and tengri's a formed mass, so convert a GA prior with the
 #   formed-to-present ratio of §1.3. Calzetti attenuation agrees inside its calibrated range;
