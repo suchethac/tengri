@@ -286,8 +286,6 @@ DEMOTED_BUT_IMPORTABLE: frozenset[str] = frozenset(
         "enable_persistent_cache",
         "gc",
         "is_cache_enabled",
-        "lean",
-        "persistent",
         # SEDComponent extension surface — demoted to `tengri.protocols.*`
         "ComponentIOError",
         "DerivedKey",

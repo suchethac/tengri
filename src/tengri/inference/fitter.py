@@ -4796,8 +4796,9 @@ class Fitter:
 
         **Compile-cache behavior:**
 
-        ``run`` accepts a ``lean`` kwarg (default inferred from
-        ``tengri.lean()`` / ``tengri.persistent()`` context). With
+        ``run`` accepts a ``lean`` kwarg. Its default follows the mode of the
+        fitter's cache, set by ``Fitter(..., cache=CompileCache(mode='lean'))``
+        or ``mode='persistent'``. With
         ``lean=True`` (the default), compiled inference bodies for other
         models or methods are dropped before the run, while the one that
         matches the current call is kept. Implications:
@@ -4806,7 +4807,7 @@ class Fitter:
           peak at one inference scan body in RAM, not several.
         - Catalog loops calling ``fitter.run(method)`` repeatedly with
           the same model and method pay one compile, not N, without
-          needing ``tengri.persistent()``.
+          needing ``CompileCache(mode='persistent')``.
 
         ``tengri.gc()`` drops everything including structural caches;
         use it between loops that build many *different* model
@@ -4897,7 +4898,7 @@ class Fitter:
         # Default: lean=True. The smart-lean path (below) preserves the
         # entry whose key matches this fitter's compile_signature, so
         # CatalogFitter loops and repeated identical fits hit the cache
-        # without any opt-in. ``tengri.persistent()`` is rarely needed,
+        # without any opt-in. `CompileCache(mode='persistent')` is rarely needed,
         # it only matters if you want to keep *non-matching* entries
         # alive (e.g. swapping back and forth between MAP and HMC and
         # wanting both compiles in RAM). Override per-call via
@@ -4936,27 +4937,30 @@ class Fitter:
         # one inference-body compile; 'sweep' passes ``keep_sig=None`` and drops
         # that entry too, which would recompile per galaxy, the #1316 cliff the
         # catalog path exists to avoid. 'sweep' remains reachable through
-        # ``tengri.lean()`` for memory-constrained runs that would rather pay
+        # `CompileCache(mode='lean')` for memory-constrained runs that would rather pay
         # the recompile. If not present,
         # derive based on the deprecated lean= kwarg (for back-compat) or the
-        # context (persistent() vs lean()). Default: 'iterate' (keep-matching).
+        # cache mode (CompileCache.mode, TENGRI_PERSISTENT, TENGRI_LEAN). Default:
+        # 'iterate' (keep-matching).
         _cache_policy = kwargs.pop("_cache_policy", None)
         if _cache_policy is None:
             # Back-compat: if lean= was passed, honor it
             if _user_lean is not None:
                 _cache_policy = "sweep" if _user_lean else "iterate"
             else:
-                # Derive from context (persistent/lean/default)
-                if _is_persistent_mode():
-                    # persistent() promises to keep ALL cached artifacts, including
-                    # non-matching L3 entries, a distinct policy, NOT "iterate"
-                    # (which drops stale non-matching entries). Mapping it to
-                    # "iterate" made persistent() a silent no-op.
-                    _cache_policy = "persistent"
-                elif _is_lean_mode():
-                    _cache_policy = "sweep"  # Drop all stale entries
-                else:
-                    _cache_policy = "iterate"  # Default: keep-matching
+                # The cache's own mode wins; the environment sets it process-wide.
+                _mode = self.cache.mode
+                if _mode == "normal":
+                    if _is_persistent_mode():
+                        _mode = "persistent"
+                    elif _is_lean_mode():
+                        _mode = "lean"
+                # "persistent" is not "iterate": it keeps non-matching entries too.
+                _cache_policy = {
+                    "persistent": "persistent",
+                    "lean": "sweep",
+                    "normal": "iterate",
+                }[_mode]
 
         # Apply cache policy. The policy semantic:
         # - "iterate": drop only L3 entries that do NOT match this fitter's
@@ -4990,9 +4994,9 @@ class Fitter:
                 scope="inference_body", keep_sig=self._lean_keep_sig, drop_xla=False
             )
         elif _cache_policy == "persistent":
-            # persistent(): keep EVERYTHING, no L3 clear at all, even
-            # non-matching stale entries. This is what the context manager /
-            # TENGRI_PERSISTENT promise, and it is distinct from "iterate".
+            # Keep EVERYTHING, no L3 clear at all, even non-matching stale
+            # entries: what CompileCache(mode='persistent') / TENGRI_PERSISTENT
+            # promise, and distinct from "iterate".
             pass
 
         # --- Merge TOML method-specific defaults (caller kwargs win) ---

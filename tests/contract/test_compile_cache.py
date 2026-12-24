@@ -10,7 +10,7 @@ import threading
 
 import pytest
 
-from tengri.inference.jit_engine import CompileCache, lean, persistent
+from tengri.inference.jit_engine import CompileCache
 
 pytestmark = pytest.mark.contract
 
@@ -165,30 +165,6 @@ class TestCompileCacheThreading:
         assert len(errors) == 0
         assert len(results) == 15  # 3 workers × 5 iterations
         assert sorted(results) == sorted(f"value_{i}" for i in range(3) for _ in range(5))
-
-
-class TestDeprecationWarnings:
-    """Test that module-level lean() and persistent() emit DeprecationWarning."""
-
-    def test_lean_context_manager_deprecation(self):
-        """Test lean() emits DeprecationWarning."""
-        with (
-            pytest.warns(
-                DeprecationWarning, match="tengri.lean\\(\\) context manager is deprecated"
-            ),
-            lean(),
-        ):
-            pass
-
-    def test_persistent_context_manager_deprecation(self):
-        """Test persistent() emits DeprecationWarning."""
-        with (
-            pytest.warns(
-                DeprecationWarning, match="tengri.persistent\\(\\) context manager is deprecated"
-            ),
-            persistent(),
-        ):
-            pass
 
 
 class TestCompileCacheWithFitter:

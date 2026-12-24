@@ -16,7 +16,7 @@ That second case is the #1316 cliff the catalog path exists to remove, so the
 promise was withdrawn rather than implemented. These tests pin the two facts the
 decision rests on, because the decision is only correct while they hold.
 
-``sweep`` itself is *not* dead and is not removed: ``tengri.lean()`` and the
+``sweep`` itself is *not* dead and is not removed: ``CompileCache(mode='lean')`` and the
 deprecated ``lean=True`` both still select it, for runs that would rather pay the
 recompile than hold the scan body in RAM.
 """
@@ -121,5 +121,5 @@ def test_sweep_remains_selectable_and_is_not_dead_code():
 
     src = inspect.getsource(fitter_mod.Fitter.run)
     assert '"sweep"' in src or "'sweep'" in src, (
-        "the sweep policy branch was removed; tengri.lean() still selects it"
+        "the sweep policy branch was removed; CompileCache(mode='lean') still selects it"
     )

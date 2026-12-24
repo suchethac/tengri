@@ -123,20 +123,25 @@ class TestForwardPrewarm:
             f"lean=True should derive 'sweep' (keep_sig=None), got {keep_sigs[-1]!r}"
         )
 
-    def test_persistent_mode_keeps_everything_no_clear(
-        self, monkeypatch, synthetic_ssp_wide, synthetic_tophat_obs
+    @pytest.mark.parametrize(
+        "mode, env, expected",
+        [
+            ("persistent", None, []),
+            ("lean", None, [None]),
+            ("normal", "_PERSISTENT_MODE", []),
+            ("normal", "_LEAN_MODE", [None]),
+            ("persistent", "_LEAN_MODE", []),
+        ],
+    )
+    def test_the_cache_mode_selects_what_a_fit_clears(
+        self, monkeypatch, synthetic_ssp_wide, synthetic_tophat_obs, mode, env, expected
     ):
-        """persistent() must derive the 'persistent' policy — NO cache clear at all.
+        """``Fitter(cache=CompileCache(mode=...))`` decides what ``run`` clears.
 
-        Regression: it was silently remapped to 'iterate' (identical to the
-        default), making the context manager a no-op despite the docstring's claim to keep
-        every cached artifact. Under persistent(), clear_shared_caches must not
-        be called.
+        'persistent' clears nothing, 'lean' drops every inference body
+        (``keep_sig=None``). The environment switches act on a 'normal' cache only.
         """
-        import warnings
-
         import tengri.inference.jit_engine as je
-        from tengri import persistent
         from tengri.inference.fitter import Fitter
 
         sed = SEDModel.build(
@@ -146,16 +151,17 @@ class TestForwardPrewarm:
         )
         fwd = ForwardModel.build(sed=sed)
         data, noise = mock_photometry(fwd, 5)
-        calls = []
+        if env is not None:
+            monkeypatch.setattr(je, env, True)
+        keep_sigs = []
         orig = je.clear_shared_caches
         monkeypatch.setattr(
-            je, "clear_shared_caches", lambda *a, **k: (calls.append(1), orig(*a, **k))[1]
+            je,
+            "clear_shared_caches",
+            lambda *a, **k: (keep_sigs.append(k.get("keep_sig", "MISSING")), orig(*a, **k))[1],
         )
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", DeprecationWarning)
-            with persistent():
-                Fitter(fwd, data=data, noise=noise).run("map", n_steps=3)
-        assert calls == [], "persistent() must not clear the cache (it was a no-op before)"
+        Fitter(fwd, data=data, noise=noise, cache=je.CompileCache(mode=mode)).run("map", n_steps=3)
+        assert keep_sigs == expected
 
     @pytest.mark.slow
     def test_prewarm_does_not_poison_adaptation_cache(
