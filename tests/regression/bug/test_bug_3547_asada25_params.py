@@ -15,6 +15,8 @@ import pytest
 from tengri import (
     DEFAULT,
     Fixed,
+    Observation,
+    Photometry,
     SEDModel,
     Uniform,
     WavePrecomp,
@@ -38,17 +40,19 @@ def _build(igm, *, redshift=Z, approx=None):
         neb={"type": "none"},
         igm=igm,
         redshift=redshift,
-        filters=["jwst_f090w", "jwst_f115w", "jwst_f150w"],
+        observation=Observation(
+            photometry=Photometry.from_names(["jwst_f090w", "jwst_f115w", "jwst_f150w"])
+        ),
         approx=approx,
     )
 
 
 def _transmission(igm):
     """Model transmission: the observed SED over the same model's without an IGM."""
-    seen, bare = (_build(i).predict_obs_sed({}) for i in (igm, {"type": "none"}))
-    wave = np.asarray(seen.wavelength)
+    seen, bare = (_build(i).predict({}) for i in (igm, {"type": "none"}))
+    wave = np.asarray(seen.wave_obs)
     use = (wave > 1218.0 * (1 + Z)) & (wave < 1500.0 * (1 + Z))
-    return wave[use], np.asarray(seen.sed)[use] / np.asarray(bare.sed)[use]
+    return wave[use], np.asarray(seen.obs_sed())[use] / np.asarray(bare.obs_sed())[use]
 
 
 @pytest.mark.parametrize("extra", [{}, {"all_params": Fixed(DEFAULT)}])
@@ -89,7 +93,7 @@ def test_free_column_density_moves_photometry_the_same_exact_and_precomputed(red
 
     def band(model, approx, value):
         params = {**at, "igm_log_nhi": value}
-        return model.predict_photometry(params, approx=approx)[0]
+        return model.predict(params).photometry(approx=approx)[0]
 
     for value in (19.0, 21.8):
         np.testing.assert_allclose(band(fast, True, value), band(exact, False, value), rtol=3e-3)
