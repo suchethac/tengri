@@ -45,13 +45,13 @@ Trager+2000 [1]_.
 
 References
 ----------
-.. [1] Trager et al. 2000, "Stellar Population Models from 0.3 to 10 Microns
-   Based on the Revised Padova Tracks," ApJ 535, 775.
-   https://doi.org/10.1086/308859
+.. [1] Trager et al. 2000, "The Stellar Population Histories of Local
+   Early-Type Galaxies. I. Population Parameters," AJ 119, 1645.
+   https://doi.org/10.1086/301299
 
-.. [2] Worthey et al. 1994, "Old Stellar Populations. I. Empirical Models
-   and Population Diagnostics," ApJS 94, 687.
-   https://doi.org/10.1086/192220
+.. [2] Worthey et al. 1994, "Old Stellar Populations. V. Absorption Feature
+   Indices for the Complete Lick/IDS Sample of Stars," ApJS 94, 687.
+   https://doi.org/10.1086/192087
 
 .. GENERATED FROM PYTHON SOURCE LINES 37-295
 
