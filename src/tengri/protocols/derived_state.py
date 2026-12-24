@@ -869,10 +869,10 @@ class DerivedState:
     xray_spec_lnu_precomp: jnp.ndarray | None = None
     agn_spec_lnu_precomp: jnp.ndarray | None = None
     igm_spec_transmission_precomp: jnp.ndarray | None = None
-    # Age-resolved per-pixel stellar LUT, shape ``(n_age, n_spec_pixel)``,
-    # erg/s/Hz: needed for two-component (Charlot & Fall) dust on the
-    # spectrum LUT path (sum over age == stellar_spec_lnu_precomp).
-    stellar_spec_lnu_per_age_precomp: jnp.ndarray | None = None
+    # The part of stellar_spec_lnu_precomp younger than the birth-cloud lifetime,
+    # shape ``(n_cells,)``, erg/s/Hz: the only age split two-component
+    # (Charlot & Fall) dust needs on the spectrum LUT path.
+    stellar_spec_lnu_young_precomp: jnp.ndarray | None = None
     # Dust transmission at spectrum pixel centers (dimensionless, in [0, 1]).
     # Unlike photometry, no Taylor moment is needed: a pixel is a single
     # wavelength, so A(λ_pix) is exact. ``dust_spec_transmission_precomp`` is

@@ -33,6 +33,7 @@ from tengri.components.agn.blr import _blr_log10_l_hbeta, _fe2_total_power, comp
 from tengri.components.agn.nlr_cloudy import (
     compute_blr_sed_synthesizer,
     compute_nlr_sed_synthesizer_spectra,
+    load_synthesizer_nebular_spectra,
 )
 
 __all__ = [
@@ -272,12 +273,18 @@ def blr_synthesizer_block(
     return L_nu * (_C_AA_PER_S / wave_aa**2)
 
 
+def _load_blr_spectra():
+    """Spectra table of the installed BLR grid, threaded as the block's ``templates``."""
+    return load_synthesizer_nebular_spectra(_resolve_synthesizer_grid("blr"), "blr")
+
+
 @register_agn_block(
     "blr",
     "synthesizer_spectra",
     citation="Lovell et al. 2025 (Open J. Astrophys.); Roper et al. 2026 (JOSS): Synthesizer",
     status="production",
     short_doc="Synthesizer UnifiedAGN BLR reprocessed nebular spectrum",
+    template_loader=_load_blr_spectra,
 )
 def blr_synthesizer_spectra_block(
     wavelength: Array,
@@ -290,6 +297,7 @@ def blr_synthesizer_spectra_block(
     agn_blr_logZ: float = DEFAULT_AGN_BLR_LOGZ,
     agn_log_mbh: float = DEFAULT_AGN_LOG_MBH,
     agn_log_ledd: float = DEFAULT_AGN_LOG_LEDD,
+    templates=None,
     **_params,
 ) -> Array:
     r"""BLR reprocessed nebular spectrum reproducing Synthesizer's UnifiedAGN.
@@ -341,6 +349,7 @@ def blr_synthesizer_spectra_block(
         neb_logn=agn_blr_logn,
         neb_logZ_gas=agn_blr_logZ,
         region="blr",
+        _template=templates,
     )
     L_lambda = L_nu * (_C_AA_PER_S / wave_aa**2)
     return jnp.zeros_like(L_lambda), L_lambda
