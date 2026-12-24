@@ -554,6 +554,21 @@ def _try_feature_top_up(model, configs, *, stacklevel=4, on_refusal=None):
         return None
 
 
+def _warn_line_table_unavailable(reason: str) -> None:
+    """Say that a line fit runs the slower exact path because the table refused ``reason``."""
+    import warnings
+
+    warnings.warn(
+        f"Fitting an emission-line channel, but the line look-up table "
+        f"could not be enabled for this model ({reason}). Every likelihood "
+        f"evaluation will reconstruct the full-wavelength SED to obtain "
+        f"the line fluxes, measured at ~21x the per-gradient cost. The "
+        f"fit is correct, only slow.",
+        UserWarning,
+        stacklevel=6,
+    )
+
+
 def _carry_approx_declines(model, resolved):
     """Copy the approx declines recorded on ``model`` onto the ``resolved`` fallback."""
     if resolved is not model:
@@ -1076,6 +1091,10 @@ def _photometry_grid_engages(model) -> bool:
         model.record_decline("approx", "feature_precomp", str(exc))
         _warn_shape_fallback(exc, stacklevel=4)
         return False
+    except PrecomputeRefusal:
+        # Any other refusal (a free redshift on the per-age table) goes to the caller's
+        # top-up, which records the reason and keeps the wave LUT (#4505).
+        return True
     if not engages:
         _forget_memoized_approx_clone(model, pair)
     return engages
@@ -1588,13 +1607,15 @@ def _has_free_agb_dust_weight(model) -> bool:
     table can represent, so ``approx="auto"`` must resolve to the exact path
     for such a model rather than build a table that would raise. Checked
     structurally on ``model.spec``, so it costs nothing on every other fit.
+    The untied spec is read: a tied weight is sampled as its source, so the
+    table question is about the source's status, not the placeholder.
     """
     spec = getattr(model, "spec", None)
-    return (
-        spec is not None
-        and bool(getattr(spec, "agb_dust", False))
-        and "agb_dust_weight" in getattr(spec, "free_params", ())
-    )
+    if spec is None or not getattr(spec, "agb_dust", False):
+        return False
+    if not getattr(spec, "mirrors", None):
+        return "agb_dust_weight" in spec.free_params
+    return "agb_dust_weight" in spec.untied().free_params
 
 
 def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = False):
@@ -3100,24 +3121,11 @@ class Fitter:
             return model
         existing = tuple(getattr(model, "approx_configs", ()))
 
-        def _warn_unavailable(reason: str) -> None:
-            import warnings
-
-            warnings.warn(
-                f"Fitting an emission-line channel, but the line look-up table "
-                f"could not be enabled for this model ({reason}). Every likelihood "
-                f"evaluation will reconstruct the full-wavelength SED to obtain "
-                f"the line fluxes, measured at ~21x the per-gradient cost. The "
-                f"fit is correct, only slow.",
-                UserWarning,
-                stacklevel=6,
-            )
-
         topped_up = _try_feature_top_up(
             model,
             (*existing, FeaturePrecomp()),
             stacklevel=4,
-            on_refusal=_warn_unavailable if warn_on_failure else None,
+            on_refusal=_warn_line_table_unavailable if warn_on_failure else None,
         )
         return model if topped_up is None else topped_up
 
@@ -3243,6 +3251,8 @@ class Fitter:
                         model, warn_on_failure=False, serves_line_channel=False
                     )
                 return model
+            from tengri.forward.sed_model import FeaturePrecomp
+
             cfg = self._auto_approx_config(model)
             if cfg is None:
                 return model
@@ -3272,12 +3282,22 @@ class Fitter:
                 # to tabulate raises, and that raise IS the detection, fall
                 # back to the wave LUT, never to the raw model. Mirrors the
                 # batch surfaces' _resolve_batch_fit_approx.
-                from tengri.forward.sed_model import FeaturePrecomp
-
                 base = cfg if isinstance(cfg, tuple) else (cfg,)
                 topped_up = _try_feature_top_up(model, (*base, FeaturePrecomp()), stacklevel=4)
                 if topped_up is not None:
                     return topped_up
+            configs = cfg if isinstance(cfg, tuple) else (cfg,)
+            if isinstance(configs[-1], FeaturePrecomp):
+                # A line fit takes (*base, FeaturePrecomp()). A table that refuses the
+                # model leaves the base, never an error (#4505).
+                topped_up = _try_feature_top_up(
+                    model, configs, stacklevel=4, on_refusal=_warn_line_table_unavailable
+                )
+                if topped_up is not None:
+                    return topped_up
+                if len(configs) == 1:
+                    return model
+                cfg = configs[0]
             return _carry_approx_declines(model, _memoized_approx_clone(model, cfg))
 
         resolved = _memoized_approx_clone(model, approx)

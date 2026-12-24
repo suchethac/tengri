@@ -605,6 +605,17 @@ class Gutkin16Backend(NebularBackendDefaults):
             log10_q_h=sub_sed_unit(log_qh + log_k, sed_unit_log10),
         )
 
+    def split_nebular(self, call: dict, template_data):
+        """Return ``(continuum, line_wave, line_lum)`` for ``split_sed``, all in Lsun units.
+
+        The continuum is :meth:`predict_nebular_continuum` in [Lsun/Hz], zero under
+        ``continuum="none"``; the inherited split has no continuum.
+        """
+        line_wave, line_lum = self.predict_nebular_line_luminosities(
+            **call, template_data=template_data
+        )
+        return self.predict_nebular_continuum(**call) / _LSUN_ERG, line_wave, line_lum
+
     def predict_nebular_sed(
         self,
         ssp_weights: jnp.ndarray,

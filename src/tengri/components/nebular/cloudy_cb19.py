@@ -897,7 +897,9 @@ class CB19Backend(NebularBackendDefaults):
         backend = cls(**kwargs)
         # The grid's own axes decide which nebular parameters can move the prediction.
         # Refuse at construction rather than at the end of a fit (#2181).
-        check_cb19_free_params(backend.grid, spec.free_params, grid_path=backend.grid_path)
+        check_cb19_free_params(
+            backend.grid, spec.untied().free_params, grid_path=backend.grid_path
+        )
         return backend
 
     def __init__(
