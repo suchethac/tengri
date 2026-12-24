@@ -1535,7 +1535,9 @@ def state_to_sed_components(state: Any) -> dict:
           dust adapter ran);
         - ``sed_nebular``, ``sed_shock``, ``sed_dust_ir``, ``sed_agn``,
           ``sed_radio``, ``sed_xray``, each component's own published
-          contribution (zeros when the component is absent).
+          contribution (zeros when the component is absent). Nebular and
+          shock light are given as they enter the SED, behind the dust
+          screen where one applies.
         - ``sed_agn_disc``, ``sed_agn_torus``, ``sed_agn_lines``
           (nlr + blr + feii), ``sed_agn_polar``: the composable AGN
           runner's own per-sub-block rest-frame SEDs (task13,
@@ -1576,7 +1578,9 @@ def state_to_sed_components(state: Any) -> dict:
         "sed_attenuated": sed_attenuated_stellar,
         "sed_intrinsic": sed_intrinsic_stellar,
         "sed_nebular": jnp.asarray(derived.get("sed_nebular", zeros)),
-        "sed_shock": jnp.asarray(derived.get("sed_shock", zeros)),
+        "sed_shock": jnp.asarray(
+            derived.get("sed_shock_attenuated", derived.get("sed_shock", zeros))
+        ),
         "sed_dust_ir": jnp.asarray(derived.get("sed_dust_ir", zeros)),
         "sed_agn": jnp.asarray(derived.get("sed_agn", zeros)),
         "sed_agn_disc": jnp.asarray(derived.get("sed_agn_disc", zeros)),

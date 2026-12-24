@@ -138,3 +138,14 @@ def test_gas_light_in_a_spectrum_is_the_reddened_light(dust, gas, sigma_v):
 def test_spectrum_table_with_shock_matches_the_exact_spectrum(dust, sigma_v):
     exact, table = (_spectrum(dust, "shock", sigma_v, table=t) for t in (False, True))
     np.testing.assert_allclose(table, exact, rtol=0, atol=5e-3 * exact.max())
+
+
+@pytest.mark.parametrize("gas", sorted(GAS))
+@pytest.mark.parametrize("dust", ["two_component", "age_binned"])
+def test_the_component_breakdown_sums_to_the_total(dust, gas):
+    parts = _model(dust, gas, 0.0).predict({}).sed.components
+    names = ("sed_attenuated", "sed_nebular", "sed_shock")
+    assert np.asarray(parts[f"sed_{gas}"]).max() > 0.0
+    np.testing.assert_allclose(
+        sum(np.asarray(parts[name]) for name in names), parts["sed_total"], rtol=1e-10
+    )
