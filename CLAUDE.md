@@ -299,7 +299,7 @@ notebooks, examples and agents. Violations are bugs, not style.
 ```python
 pred = model.predict(params)          # rich + cached; ONE forward pass. Exploration.
 model.predict_photometry(params)      # lean, JIT/vmap-safe. The inference hot path.
-model.predict_properties(params, names=(...))   # the ONE jit/vmap surface for derived quantities
+model.predict_properties(params, properties=(...))   # the ONE jit/vmap surface for derived quantities
 ```
 
 **Observables are uniform callables with defaults** (no `_at`/`_for`/`_on` coinages):
