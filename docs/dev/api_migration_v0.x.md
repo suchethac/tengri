@@ -1604,6 +1604,14 @@ The latent `w` is dimensionless: `age / tau_gyr` with both in Gyr, and `age = ag
 
 Measured limits (mock recovery, plain `ForwardModel.fit`, default budget 4 x (500 + 1000)): delayed passes the full bar on about 9 of 16 seeds; declining_exp passes it on 7 of 16 (3 of 16 before the latent map) and diverges on 2 of 16 seeds (9 of 16 before); tsnorm, lnorm and continuity are not improved by this change (#4299). The remaining age-dust-metallicity ridge is tracked in #4299.
 
+## `SEDModel.from_config` is removed (2026-12-24, #3547)
+
+`SEDModel.from_config`, `build_model_from_config`, the `[from_config]` table of `defaults.toml` and `resolve_short_names` are gone, with no alias. This also ends the 2026-09-09 entry above. `SEDModel.build` is the one way to build a model:
+
+| Old spelling | New spelling |
+| --- | --- |
+| `SEDModel.from_config(..., dust_attenuation_law="calzetti")` | `SEDModel.build(..., dust_attenuation={"type": "two_component", "law": "calzetti", "all_params": Fixed(DEFAULT)})` |
+
 ## Emission-line marginalization moves to `Observation` (#3547)
 
 **Breaking.** The `eline_marginalize` and `eline_prior_type` arguments are removed from `Fitter`. These choices now live exclusively on the `Observation` via `LineTreatment`.
