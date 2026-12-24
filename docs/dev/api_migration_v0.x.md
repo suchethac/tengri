@@ -645,7 +645,7 @@ def my_sampler(fitter, *, key, n_steps=1000, **kw):
 def my_sampler(context, *, key, n_steps=1000, **kw):
     from tengri.inference.context import InferenceContext
     context = InferenceContext.from_target(context)
-    loss_fn = context.loss_fn
+    loss_fn = context.neg_log_posterior_fn
     ...
 ```
 
@@ -665,18 +665,18 @@ treat them as private.
 
 Three user-facing names that read as software jargon are renamed to
 match how astronomers describe the same concepts in SED-fitting
-papers (Bagpipes / Prospector / CIGALE). Old names keep working with
-a `DeprecationWarning`; they are removed in v1.0.
+papers (Bagpipes / Prospector / CIGALE). The old names are
+removed.
 
 | Old                                     | New                                              | Status (v0.x)        |
 | --------------------------------------- | ------------------------------------------------ | -------------------- |
 | `SEDModel.from_groups(...)`             | `SEDModel.build(...)`                            | Removed 2026-05-23   |
 | `Parameters.from_groups(...)`           | `tengri.parse_groups(...)` or `SEDModel.build(...)` | Removed 2026-05-24   |
-| `SEDComponent.publishes()`              | `SEDComponent.outputs()`                         | Both work; old warns |
-| `SEDComponent.requires()`               | `SEDComponent.inputs()`                          | Both work; old warns |
-| `SEDComponent.requires_optional()`      | `SEDComponent.optional_inputs()`                 | Both work; old warns |
+| `SEDComponent.publishes()`              | `SEDComponent.outputs()`                         | Old name removed |
+| `SEDComponent.requires()`               | `SEDComponent.inputs()`                          | Old name removed |
+| `SEDComponent.requires_optional()`      | `SEDComponent.optional_inputs()`                 | Old name removed |
 | `tengri.protocols.PipelineState`        | `tengri.protocols.ForwardState`                  | Old name removed |
-| `InferenceContext.loss_fn`              | `InferenceContext.neg_log_posterior_fn`          | Both work; old warns |
+| `InferenceContext.loss_fn`              | `InferenceContext.neg_log_posterior_fn`          | Old name removed |
 
 Rationale and out-of-scope items are documented in the plan at
 `~/.claude/plans/i-want-to-undertsnad-cuddly-hearth.md`. The `from_*`

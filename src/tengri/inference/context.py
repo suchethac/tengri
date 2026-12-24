@@ -148,30 +148,8 @@ class InferenceContext:
         Notes
         -----
         Renamed from ``loss_fn`` (2026-05-18) for astronomer-friendly
-        naming. ``loss_fn`` remains as a deprecated
-        property; both return the same callable. ``loss_fn`` is removed
-        in tengri v1.0.
+        naming.
         """
-        return self.fitter._get_or_build_loss_fn()
-
-    @property
-    def loss_fn(self) -> Callable:
-        """Deprecated alias for :attr:`neg_log_posterior_fn`.
-
-        .. deprecated:: 0.x
-            ``loss_fn`` is ML-jargon for the negative log posterior;
-            use :attr:`neg_log_posterior_fn` instead. The old name is
-            removed in tengri v1.0.
-        """
-        import warnings
-
-        warnings.warn(
-            "`InferenceContext.loss_fn` is deprecated and will be removed "
-            "in tengri v1.0; use `InferenceContext.neg_log_posterior_fn` "
-            "instead (same callable, astronomer-friendly name).",
-            DeprecationWarning,
-            stacklevel=2,
-        )
         return self.fitter._get_or_build_loss_fn()
 
     @property
