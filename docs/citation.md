@@ -502,6 +502,9 @@ the forward model, and listed oldest first within each group.
 - Non-thermal (synchrotron) spectral index adopted by
   ``radio_sfr_bell2003_split``. Baan (2006),
   [doi:10.1051/0004-6361:20053936](https://doi.org/10.1051/0004-6361:20053936).
+- Jaffe-Perola spectral-aging kernel (``jp_kernel``), with the original model of Jaffe &
+  Perola (1973, A&A 26, 423). Harwood et al. (2013),
+  [doi:10.1093/mnras/stt1526](https://doi.org/10.1093/mnras/stt1526).
 - Observational benchmark for the XRB scalings: redshift-dependent L_X-M*-SFR
   relation from the 6 Ms CDF-S. Lehmer et al. (2016),
   [arXiv:1604.06461](https://arxiv.org/abs/1604.06461).
