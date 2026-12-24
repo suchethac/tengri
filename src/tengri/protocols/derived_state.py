@@ -638,7 +638,8 @@ class DerivedState:
     #: reads the wrong ``T`` there; the profile average is the right factor.
     nebular_line_phot_igm_transmission: jnp.ndarray | None = None
     #: The lines a per-age grid carries as the trailing sub-band columns: rendered rest-frame
-    #: centers (velocity offset applied) [Angstrom], widths [km/s] and their profile-averaged IGM transmission [dimensionless],
+    #: centers (velocity offset applied) [Angstrom], widths [km/s] and their
+    #: profile-averaged IGM transmission [dimensionless],
     #: shape (n_uv_lines,). The trailing ``n_uv_lines`` columns of
     #: ``nebular_phot_lnu_subband_precomp`` are these lines, one column each.
     nebular_uv_line_waves: jnp.ndarray | None = None

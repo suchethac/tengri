@@ -296,7 +296,8 @@ ELINE_PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
         "eline_delta_v_kms",
         Fixed(0.0),  # Default: no velocity offset
-        "Emission line velocity offset from systemic redshift in km/s",
+        "Emission line velocity offset from systemic redshift in km/s. The composite nebular "
+        "grid (ionizing_combine='composite') under WavePrecomp does not apply it to band fluxes",
         units="km/s",
         # Symmetric about zero because the offset is signed: blueshifted for
         # outflows, redshifted for inflows. +/-1000 km/s spans the velocity

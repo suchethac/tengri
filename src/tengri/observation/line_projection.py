@@ -126,7 +126,8 @@ class LineSplit(NamedTuple):
         log10 of the attenuated line luminosities [dex, erg/s], per unit ``amp``.
     igm : ndarray, shape (n_lines,) or None
         IGM transmission averaged over each line's profile, when the IGM component
-        published it; None reads the node-grid curve at the line center.
+        published it. None: the exact path reads its node-grid curve at the line
+        center, and the fast path applies no IGM factor to the line.
     amp : ndarray, shape (n_lines,) or None
         Linear amplitude [dimensionless] multiplying ``10**log_lums``
         (:func:`split_amplitude`); None is 1.
@@ -165,6 +166,35 @@ def _grid_share(wave, line_waves, sigma_kms):
     """
     width = jnp.asarray(sigma_kms) / C_KM_S
     return gaussian_cell_fractions(wave[0], wave[-1], line_waves, width)
+
+
+def line_screen(igm_at_lines, line_waves, wave, foreground):
+    """Observed-frame screen of lines that have left the node grid: IGM times foreground.
+
+    Parameters
+    ----------
+    igm_at_lines : ndarray, shape (n_lines,) or None
+        IGM transmission averaged over each line's profile; None is 1.
+    line_waves : ndarray, shape (n_lines,)
+        Rendered rest-frame line centers [Angstrom].
+    wave : ndarray, shape (n_wave,)
+        Rest wavelength grid [Angstrom].
+    foreground : ndarray, shape (n_wave,) or None
+        Foreground (Milky Way) transmission on ``wave``; None when not configured.
+
+    Returns
+    -------
+    ndarray, shape (n_lines,), or None
+        None when neither screen applies.
+
+    Notes
+    -----
+    **JIT-compatible**: yes.
+    """
+    if foreground is None:
+        return igm_at_lines
+    at_lines = jnp.interp(line_waves, wave, foreground)
+    return at_lines if igm_at_lines is None else igm_at_lines * at_lines
 
 
 def _log_with_transmission(log_lums, transmission):

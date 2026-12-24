@@ -37,7 +37,12 @@ from __future__ import annotations
 
 import jax.numpy as jnp
 
-from tengri.observation.line_projection import line_band_lnu, nebular_line_split, shock_line_split
+from tengri.observation.line_projection import (
+    line_band_lnu,
+    line_screen,
+    nebular_line_split,
+    shock_line_split,
+)
 from tengri.utils.band_projection import project_bands
 
 __all__ = [
@@ -116,7 +121,12 @@ def igm_weighted_parts(derived, dust_mode: str, line_splits: tuple, wave) -> lis
         elif neb is not None:
             parts.append((screen * neb, sed_neb, None))
         if shock is not None:
-            parts.append((screen * shock, sed_shock, None))
+            sed_shock_att = get("sed_shock_attenuated")
+            if sed_shock_att is not None:
+                split = shock_line_split(derived, sed_shock_att, wave, intrinsic=sed_shock)
+                parts.append((screen * shock, sed_shock_att, split))
+            else:
+                parts.append((screen * shock, sed_shock, None))
     else:
         # The nebular grid serves its band flux as sub-band chunks instead, which
         # :func:`subband_igm_correction` weights.
@@ -135,7 +145,9 @@ def igm_weighted_parts(derived, dust_mode: str, line_splits: tuple, wave) -> lis
     return parts
 
 
-def spectral_igm_correction(parts, transmission, reach, wave, bands, z, band_factor):
+def spectral_igm_correction(
+    parts, transmission, reach, wave, bands, z, band_factor, foreground=None
+):
     r"""Correction from the band-averaged transmission to each spectrum's own :math:`T_{c,b}`.
 
     Parameters
@@ -154,6 +166,8 @@ def spectral_igm_correction(parts, transmission, reach, wave, bands, z, band_fac
         Redshift.
     band_factor : ndarray, shape (n_filters,)
         :math:`\langle T\rangle_b`, which the caller has already applied.
+    foreground : ndarray, shape (n_wave,), optional
+        Foreground transmission on ``wave``, for the lines that left the node grid.
 
     Returns
     -------
@@ -181,7 +195,7 @@ def spectral_igm_correction(parts, transmission, reach, wave, bands, z, band_fac
                     bands.padded()[1],
                     z,
                     bands.convention,
-                    transmission_at_lines=split.igm,
+                    transmission_at_lines=line_screen(split.igm, split.waves, wave, foreground),
                 )[reach]
             )
             den = (

@@ -495,6 +495,11 @@ class WavePrecomp:
     ``Catalog`` is the recommended surface for a table of galaxies with a
     redshift column.
 
+    **One case ignores the line velocity offset.** With the composite nebular grid
+    (``neb={"ionizing_combine": "composite"}``) the band fluxes read the grid's lines
+    from the node grid, so ``eline_delta_v_kms`` does not change them. The default
+    per-age grid and the exact path (``approx=None``) do respond to it.
+
     **Accuracy has an SNR ceiling, not just a percentage.** The
     LUT's forward photometry bias (measured 0.13-0.26 % on a 4-band
     reference model) is constant in SNR (so no forward check can see it)

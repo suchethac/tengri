@@ -2697,6 +2697,7 @@ class Observation:
                 else:
                     dust_mode = "none"
                 from tengri.observation.line_projection import (
+                    line_screen,
                     nebular_line_split,
                     shock_line_split,
                 )
@@ -2715,6 +2716,7 @@ class Observation:
                     state.derived.get("phot_band_spec"),
                     z,
                     igm_factor,
+                    foreground_trans,
                 )
                 neb_chunks = state.derived.get("nebular_phot_lnu_subband_screened_precomp")
                 if neb_chunks is not None:
@@ -2732,6 +2734,12 @@ class Observation:
                     # kept) and take it directly; the chunks keep the continuum only.
                     n_cont = cont_nodes.shape[-1]
                     n_line = line_t.shape[0]
+                    line_t = line_screen(
+                        line_t,
+                        state.derived["nebular_line_phot_band_waves"],
+                        state.wave,
+                        foreground_trans,
+                    )
                     line_flux = neb_chunks[:, : 5 * n_line].reshape(neb_chunks.shape[0], n_line, 5)
                     correction = correction + line_igm_correction(
                         line_flux.sum(axis=-1).T, line_t, reach, igm_factor
@@ -2744,6 +2752,12 @@ class Observation:
                         # The trailing columns are single lines (a per-age grid): each reads its
                         # profile-averaged transmission, the chunks read the curve at their nodes.
                         t_nodes = jnp.interp(neb_nodes, state.wave, rest_t)
+                        uv_t = line_screen(
+                            uv_t,
+                            state.derived["nebular_uv_line_waves"],
+                            state.wave,
+                            foreground_trans,
+                        )
                         t_nodes = t_nodes.at[:, -uv_t.shape[0] :].set(uv_t[None, :])
                     correction = correction + subband_igm_correction(
                         neb_chunks,

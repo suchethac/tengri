@@ -838,6 +838,15 @@ def _log_nion_of_state(state) -> jnp.ndarray:
     return logsumexp(log_nion * ln10) / ln10
 
 
+def _scale_line_flux(flux, log10_scale):
+    """``flux * 10**log10_scale``, with a dark line staying 0 whatever the scale.
+
+    Where Q_H or the flux is 0 the offsets reach ~+87 dex, and ``0 * inf`` is NaN in float32.
+    """
+    flux = jnp.asarray(flux)
+    return jnp.where(flux != 0.0, apply_log10_scale(flux, log10_scale), 0.0)
+
+
 def _refuse_tabulated_metallicity(model):
     """Refuse a tabulated metallicity, whose LUT axis cannot exist (#1718).
 
@@ -1989,7 +1998,7 @@ def precompute_nebular_grid(
         # recovering it from the flux and *then* dividing by Q_H was ``inf * 0``.
         # Both offsets are ~+55 and ~-53 dex and cancel to an O(1e-13) answer;
         # applying them together is what keeps every intermediate in range.
-        line_per_qh = apply_log10_scale(jnp.asarray(flux), log10_ref_divisor + neg_log_qh)
+        line_per_qh = _scale_line_flux(flux, log10_ref_divisor + neg_log_qh)
         if not want_phot:
             return line_per_qh, None, None, None, None
         # intrinsic nebular filter-integrated rest-frame L_nu per Q_H (the exact
@@ -2324,7 +2333,8 @@ def _split_band_fields(
     unit = np.asarray(unit)
     dlam = np.gradient(wave_np)
     # The nodes sit around the line as drawn, so the velocity offset moves them too (#4255).
-    drawn = np.asarray(sed_line_waves, np.float64) * (1.0 + np.asarray(delta_v, np.float64) / C_KM_S)
+    stretch = 1.0 + np.asarray(delta_v, np.float64) / C_KM_S
+    drawn = np.asarray(sed_line_waves, np.float64) * stretch
     center = np.clip(np.searchsorted(wave_np, drawn), 2, wave_np.size - 3)
     idx = center[:, None] + np.arange(-2, 3)[None, :]
     mass = np.take_along_axis(unit, idx, axis=1) * dlam[idx]
