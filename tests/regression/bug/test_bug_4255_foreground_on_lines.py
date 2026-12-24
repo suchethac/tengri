@@ -1,9 +1,10 @@
 """WavePrecomp puts the Milky Way foreground on emission lines as the exact path does (#4255).
 
 The lines leave the node grid, so the foreground that multiplies the continuum has to be
-applied to them at their own centers. The measure is the fast/exact ratio with the screen
-over the same ratio without it, which removes the approximations the two paths differ by
-anyway.
+applied to them at their own centers. The measure is the fast/exact ratio of the nebular
+light (the band minus the same model without nebular emission) with the screen over the same
+ratio without it, which removes the approximations the two paths differ by anyway. The
+stellar continuum under an IGM is a separate matter (#4462) and is subtracted out.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ _CASES = {
 
 @functools.cache
 def _flux(nebular, case, approx_on, screened, ssp):
-    neb, approx = _NEBULAR[nebular]
+    neb, approx = ({"type": "none"}, WavePrecomp()) if nebular is None else _NEBULAR[nebular]
     igm, redshift, bands = _CASES[case]
     groups = {"foreground": _FOREGROUND} if screened else {}
     if igm is not None:
@@ -71,14 +72,17 @@ def ssp(ssp_data_fsps):
 @pytest.mark.parametrize("case", _CASES)
 @pytest.mark.parametrize("nebular", _NEBULAR)
 def test_fast_path_keeps_the_foreground_on_the_lines(ssp, nebular, case):
+    def nebular_light(approx_on, screened):
+        stellar = _flux(None, case, approx_on, screened, ssp)
+        return _flux(nebular, case, approx_on, screened, ssp) - stellar
+
     ratio = {
-        screened: _flux(nebular, case, True, screened, ssp)
-        / _flux(nebular, case, False, screened, ssp)
+        screened: nebular_light(True, screened) / nebular_light(False, screened)
         for screened in (False, True)
     }
     np.testing.assert_allclose(
         ratio[True] / ratio[False],
         1.0,
         rtol=2e-3,
-        err_msg=f"fast/exact with foreground {ratio[True]}, without {ratio[False]}",
+        err_msg=f"nebular fast/exact with foreground {ratio[True]}, without {ratio[False]}",
     )
