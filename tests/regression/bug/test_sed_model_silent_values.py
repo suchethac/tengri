@@ -8,9 +8,9 @@ path that should have refused:
 * ``predict_hbeta`` returned a fake 1 Lsun on any ``AttributeError``,
   ``TypeError`` or ``ValueError``, not only on the invalid-params case it was
   written for.
-* The deprecated ``predict_obs_sed(free_params)`` did not merge Fixed values,
-  so a Fixed DLA redshift silently became 0 and the absorber sat at the source
-  redshift.
+* The private ``_predict_obs_sed(free_params)``, the raw route behind
+  ``predict().obs_sed()``, does not merge Fixed values, so a Fixed DLA
+  redshift silently became 0 and the absorber sat at the source redshift.
 * ``_representative_redshift`` returned the placeholder redshift in catalog
   mode, where the real redshift is per galaxy and the catalog range is the
   honest summary.
@@ -71,10 +71,8 @@ def test_predict_hbeta_propagates_internal_type_error(
         model.predict_hbeta({})
 
 
-def test_deprecated_predict_obs_sed_honors_fixed_dla_redshift(
-    synthetic_ssp_wide, synthetic_tophat_obs
-):
-    """A Fixed dla_z must reach the absorber through the deprecated shim.
+def test_predict_obs_sed_honors_fixed_dla_redshift(synthetic_ssp_wide, synthetic_tophat_obs):
+    """A Fixed dla_z must reach the absorber through ``predict().obs_sed()``.
 
     With dla_z=2.0 and a source at z=3.0, the absorber sits at 2.0. Dropping the
     Fixed value puts it at the source redshift, a different SED with no error.
@@ -88,9 +86,8 @@ def test_deprecated_predict_obs_sed_honors_fixed_dla_redshift(
     full = dict(model.spec.sample(jax.random.PRNGKey(1)))
     free = {k: full[k] for k in model.spec.free_params}
 
-    with pytest.warns(DeprecationWarning):
-        legacy = np.asarray(model.predict_obs_sed(free).sed)
-    current = np.asarray(model.predict(full).obs_sed())
+    legacy = np.asarray(model._predict_obs_sed(full).sed)
+    current = np.asarray(model.predict(free).obs_sed())
     np.testing.assert_allclose(legacy, current, rtol=1e-10)
 
 

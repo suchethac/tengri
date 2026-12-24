@@ -117,10 +117,10 @@ def test_dust_emission_extends_master_wavelength_grid(ssp):
 def test_dust_emission_has_nonzero_flux_past_ssp_edge(ssp):
     """The FIR/submm/mm tail must carry real flux, not be zero-filled."""
     model = _build_model(ssp, with_dust_emission=True)
-    result = model.predict_rest_sed({})
+    result = model.predict({})
 
-    wave = np.asarray(result.wavelength)
-    sed = np.asarray(result.sed)
+    wave = np.asarray(result.wave_rest)
+    sed = np.asarray(result.rest_sed())
 
     ssp_wave_max_aa = float(np.asarray(ssp.ssp_wave).max())
     past_ssp = wave > ssp_wave_max_aa

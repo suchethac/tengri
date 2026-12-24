@@ -79,9 +79,9 @@ def _model(ssp_path, neb, tau=0.0):
 
 def _trapz_line_flux(m, p, line_def):
     """Independent continuum-subtracted line flux by trapezoidal integration."""
-    rest = m.predict_rest_sed(p)
-    wave = np.asarray(rest.wavelength)
-    llam = np.asarray(rest.sed) * 2.99792458e18 / wave**2  # erg/s/Angstrom
+    pred = m.predict(p)
+    wave = np.asarray(pred.wave_rest)
+    llam = np.asarray(pred.rest_sed()) * 2.99792458e18 / wave**2  # erg/s/Angstrom
     (blo, bhi), (rlo, rhi) = line_def.continuum
     flo, fhi = line_def.feature
     xb, xr = 0.5 * (blo + bhi), 0.5 * (rlo + rhi)

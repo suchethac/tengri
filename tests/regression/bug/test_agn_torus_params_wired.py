@@ -64,7 +64,7 @@ def _sed(ssp, torus: dict) -> np.ndarray:
         redshift=tengri.Fixed(0.05),
     )
     p = dict(model.spec.sample(jax.random.PRNGKey(0)))
-    return np.asarray(model.predict_rest_sed(p).sed)
+    return np.asarray(model.predict(p).rest_sed())
 
 
 @pytest.mark.parametrize(
@@ -146,7 +146,7 @@ def test_skirtor_agnfitter_emits_physical_magnitude(ssp):
         redshift=tengri.Fixed(0.05),
     )
     p = dict(base.spec.sample(jax.random.PRNGKey(0)))
-    disc = np.asarray(base.predict_rest_sed(p).sed)
+    disc = np.asarray(base.predict(p).rest_sed())
     total = _sed(ssp, {"type": "skirtor_agnfitter", "all_params": tengri.Fixed(tengri.DEFAULT)})
     # Interpolate disc onto total's grid if needed, then require the torus adds
     # a contribution of order the disc luminosity (not ~1e-18).

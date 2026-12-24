@@ -357,7 +357,7 @@ class TestAGNPredictSED:
             model = SEDModel(parametric_agn_spec, synthetic_ssp, filters=simple_filters)
         key = jax.random.PRNGKey(42)
         params = parametric_agn_spec.sample(key)
-        sed = model.predict_rest_sed(params).sed
+        sed = model.predict(params).rest_sed()
         chex.assert_tree_all_finite(sed)
         assert sed.shape == (len(synthetic_ssp.ssp_wave),)
 

@@ -184,9 +184,9 @@ def test_model_index_depends_on_sigma_v_and_broaden_false_is_the_old_value(ssp):
 def test_model_index_is_the_broadened_rest_sed_measurement(ssp):
     model = _index_model(ssp)
     p = _params(model, 300.0)
-    rest = model.predict_rest_sed({k: v for k, v in p.items()})
-    wave = np.asarray(rest.wavelength, float)
-    lnu = np.asarray(rest.sed, float)
+    pred = model.predict({k: v for k, v in p.items()})
+    wave = np.asarray(pred.wave_rest, float)
+    lnu = np.asarray(pred.rest_sed(), float)
     # The rest grid is not uniform in ln(lambda) everywhere, so the numpy reference
     # runs on a uniform ln(lambda) resampling of the same SED.
     lnl = np.arange(np.log(wave[0]), np.log(wave[-1]), np.median(np.diff(np.log(wave))))

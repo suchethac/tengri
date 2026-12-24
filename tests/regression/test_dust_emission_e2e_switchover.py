@@ -251,17 +251,17 @@ def test_emission_depends_on_redshift_cmb(synthetic_ssp_wide):
 def test_emission_adds_ir_to_rest_sed(synthetic_ssp_wide):
     """The rest-frame SED differs (only in the IR) with vs without emission.
 
-    Catches the total no-op: predict_rest_sed was byte-identical with/without
+    Catches the total no-op: the rest-frame SED was byte-identical with/without
     emission when the component was mis-ordered.
     """
     ssp = synthetic_ssp_wide
-    pe = _model(True, ssp).predict_rest_sed({})
-    pn = _model(False, ssp).predict_rest_sed({})
+    pe = _model(True, ssp).predict({})
+    pn = _model(False, ssp).predict({})
     # The emission model's master grid extends into the submm (#1005) while
     # the no-emission model stays on the SSP grid — compare on the latter.
-    we, wn = np.asarray(pe.wavelength), np.asarray(pn.wavelength)
-    se = np.interp(wn, we, np.asarray(pe.sed))
-    sn = np.asarray(pn.sed)
+    we, wn = np.asarray(pe.wave_rest), np.asarray(pn.wave_rest)
+    se = np.interp(wn, we, np.asarray(pe.rest_sed()))
+    sn = np.asarray(pn.rest_sed())
     assert not np.allclose(se, sn), "emission must change the rest-frame SED"
     diff = np.abs(se - sn)
     assert float(diff.max()) > 0.0

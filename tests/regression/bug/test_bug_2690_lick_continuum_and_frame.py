@@ -612,8 +612,8 @@ def test_model_ew_is_the_lick_definition_on_the_model_spectrum(dusty_model):
     """predict_spectral_indices measures the Lick EW of the model's own L_ν spectrum."""
     params = dict(dusty_model.spec.sample(jax.random.PRNGKey(5)))
     defs = tuple(STANDARD_INDICES[n] for n in EW_NAMES)
-    rest = dusty_model.predict_rest_sed(params)
-    wave, lnu = np.asarray(rest.wavelength, float), np.asarray(rest.sed, float)
+    pred = dusty_model.predict(params)
+    wave, lnu = np.asarray(pred.wave_rest, float), np.asarray(pred.rest_sed(), float)
     got = np.asarray(dusty_model.predict_spectral_indices(params, defs))
     ref = np.array([lick_hard_reference(wave, _flam(wave, lnu), d) for d in defs])
     np.testing.assert_allclose(got, ref, rtol=1e-8, atol=HARD_TOL_AA)

@@ -57,7 +57,7 @@ def test_cue_predict_paths_with_observation_attached():
     params = dict(model.spec.sample(jax.random.PRNGKey(0)))
 
     # Pre-fix: each of these raised AttributeError inside cue.predict_all_lines.
-    sed = model.predict_rest_sed(params)
-    assert sed.sed.shape[0] > 0
+    pred = model.predict(params)
+    assert pred.rest_sed().shape[0] > 0
     fluxes = model.predict_photometry(params)
     assert fluxes.shape == (2,)
