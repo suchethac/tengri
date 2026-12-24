@@ -72,7 +72,10 @@ def test_stellar_mass_and_its_interval_are_each_galaxys_own(population):
     template, posterior, own = population
     names = ("stellar_mass",)
     expected = np.array(
-        [[template.predict_properties(p, properties=names)["stellar_mass"] for p in row] for row in own]
+        [
+            [template.predict_properties(p, properties=names)["stellar_mass"] for p in row]
+            for row in own
+        ]
     )
     np.testing.assert_allclose(posterior.properties["stellar_mass"], expected, rtol=1e-10)
     interval = posterior.properties.ci("stellar_mass", level=0.68)
