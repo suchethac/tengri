@@ -786,7 +786,7 @@ class TestTheResidualPolarShareConstantIsTheSmcCurve:
         raw = _load_raw_disk_dust_grid()
         if raw is None:
             pytest.skip("raw SKIRTOR disk/dust grid not available")
-        _disk, _dust, wave_grid, _axes, _norm = _as_disc_dust_grid(raw)
+        wave_grid = _as_disc_dust_grid(raw).wave_grid
         wl = np.asarray(wave_grid)
         shape = np.asarray(
             resolve_agn_block("disc", "schartmann2005")(

@@ -66,6 +66,71 @@ from tengri.utils.interpolation import edges_for_grid
 from tengri.utils.physics_constants import C_AA as _C_AA_PER_S
 from tengri.utils.scale import representable_denominator
 
+#: Tolerance on cos i for the dust-free edge: float cos/sin of the same angle differ by
+#: round-off, so a node stored exactly at cos i = sin(oa) counts as obscured, not dust-free.
+_EDGE_TOL = 1e-6
+
+
+def _disc_anisotropy(mu):
+    """Disc anisotropy law ``mu * (1 + 2 mu) / 3``; equals 1 at face-on (mu = 1)."""
+    return mu * (1.0 + 2.0 * mu) / 3.0
+
+
+def _disc_transmission_cubes(disk, norm, axes):
+    """Return the dust-free (``clear``) and obscured (``blocked``) disc transmission cubes.
+
+    The SKIRTOR disc is dimmed between the library's last dust-free inclination node and the
+    torus edge: one PCHIP in cos i would blend a dust-free record with an obscured one. The disc
+    is therefore interpolated separately on dust-free sightlines (as a transmission relative to
+    the anisotropy law) and on obscured ones, so it steps at i = 90 deg - oa, that is
+    cos_inc = sin(oa). Values at library nodes are unchanged; the record at the edge node
+    (cos_inc == sin(oa)) is obscured and stays obscured.
+
+    Parameters
+    ----------
+    disk : ndarray, shape (*axes_shape, n_wave)
+        Disc template cube (direct + scattered) on the native wavelength grid. cos_inc is the
+        last axis and ascends; ``axes[3]`` is the opening angle in degrees (a legacy grid has
+        no R axis).
+    norm : ndarray, shape (*axes_shape), or None
+        Physical scale factored out of ``disk``; None means unit norm.
+    axes : tuple of ndarray
+        Parameter axes ``(tau, p, q, oa, [R], cos_inc)``.
+
+    Returns
+    -------
+    clear : ndarray, shape (*axes_shape, n_wave)
+        ``disk(i)/disk(0) / law(mu)`` on dust-free nodes; on obscured nodes the value of the
+        dust-free node with the smallest mu, same oa.
+    blocked : ndarray, shape (*axes_shape, n_wave)
+        ``disk(i)/disk(0)`` (not divided by law) on obscured nodes; on dust-free nodes the
+        value of the obscured node with the largest mu, same oa.
+    """
+    mu, oa = axes[-1], axes[3]
+    phys = disk if norm is None else disk * norm[..., None]
+    face_on = phys[..., -1:, :]
+
+    # Where the face-on template is cut to zero (1e7 A), continue the ratio of the last
+    # wavelength that has one.
+    positive = face_on > 0
+    ratio = phys / jnp.where(positive, face_on, 1.0)
+    last = jnp.max(jnp.where(positive, jnp.arange(phys.shape[-1]), 0), axis=-1, keepdims=True)
+    ratio = jnp.where(positive, ratio, jnp.take_along_axis(ratio, last, axis=-1))
+
+    # One row of cos_inc per opening angle, aligned with axis 3 of the cube; a grid with an R
+    # axis has it between the two.
+    dust_free = mu > jnp.sin(jnp.radians(oa))[:, None] + _EDGE_TOL
+    first = jnp.argmax(dust_free, axis=-1)
+    lead, middle = (1, 1, 1, oa.shape[0]), (1,) * (phys.ndim - 6)
+    dust_free = dust_free.reshape(*lead, *middle, mu.shape[0], 1)
+    first = first.reshape(*lead, *middle, 1, 1)
+
+    clear = ratio / _disc_anisotropy(mu)[:, None]
+    clear = jnp.where(dust_free, clear, jnp.take_along_axis(clear, first, axis=-2))
+    edge = jnp.take_along_axis(ratio, jnp.maximum(first - 1, 0), axis=-2)
+    blocked = jnp.where(dust_free, edge, ratio)
+    return clear, blocked
+
 
 class SKIRTORComponents(NamedTuple):
     """Separate SKIRTOR spectral components.
@@ -127,6 +192,16 @@ class SkirtorDiscDustGrid(NamedTuple):
         component split without it, in which case
         :func:`skirtor_disc_dust_ratio` leaves the inclination
         normalization at 1.0 and says so.
+    disc_clear : jnp.ndarray, shape (\*axes_shape, n_native), or None
+        Dust-free disc transmission cube: ``disk(i)/disk(0) / law(mu)`` on dust-free
+        sightlines (cos_inc > sin(oa)), the value of the dust-free node with the smallest mu
+        on obscured ones. The disc follows the dust-free anisotropy trend up to the torus edge
+        and steps there. Filled by :func:`_load_raw_disk_dust_grid_for` and by
+        :func:`_as_disc_dust_grid` when absent.
+    disc_blocked : jnp.ndarray, shape (\*axes_shape, n_native), or None
+        Obscured disc transmission cube: ``disk(i)/disk(0)`` (not divided by the anisotropy
+        law) on obscured sightlines, the value of the obscured node with the largest mu on
+        dust-free ones. Steps at the torus edge opposite ``disc_clear``.
     """
 
     disk: jnp.ndarray
@@ -134,6 +209,8 @@ class SkirtorDiscDustGrid(NamedTuple):
     wave_grid: jnp.ndarray
     axes: tuple
     norm: jnp.ndarray | None
+    disc_clear: jnp.ndarray | None = None
+    disc_blocked: jnp.ndarray | None = None
 
 
 def _as_disc_dust_grid(raw) -> SkirtorDiscDustGrid:
@@ -158,10 +235,22 @@ def _as_disc_dust_grid(raw) -> SkirtorDiscDustGrid:
         instead of unpacking into the wrong fields.
     """
     if isinstance(raw, SkirtorDiscDustGrid):
+        if raw.disc_clear is None or raw.disc_blocked is None:
+            disc_clear, disc_blocked = _disc_transmission_cubes(raw.disk, raw.norm, raw.axes)
+            return raw._replace(disc_clear=disc_clear, disc_blocked=disc_blocked)
         return raw
     if isinstance(raw, tuple) and len(raw) == 4:
         disk, dust, wave_grid, axes = raw
-        return SkirtorDiscDustGrid(disk=disk, dust=dust, wave_grid=wave_grid, axes=axes, norm=None)
+        disc_clear, disc_blocked = _disc_transmission_cubes(disk, None, axes)
+        return SkirtorDiscDustGrid(
+            disk=disk,
+            dust=dust,
+            wave_grid=wave_grid,
+            axes=axes,
+            norm=None,
+            disc_clear=disc_clear,
+            disc_blocked=disc_blocked,
+        )
     raise TypeError(
         "SKIRTOR disk/dust library must be a SkirtorDiscDustGrid (or the "
         "4-field (disk, dust, wave_grid, axes) tuple it replaced); got "
@@ -1237,6 +1326,18 @@ def skirtor_disc_dust_ratio(
     -----
     **JIT-compatible**: yes, grid interpolation is pure JAX.
 
+    The accretion disc is interpolated separately on dust-free sightlines
+    (cos_inc > sin(oa), i.e. i < 90 deg - oa) and on obscured ones. On dust-free
+    nodes the disc follows the anisotropy trend ``law(mu) = mu * (1 + 2 mu) / 3``
+    as a transmission close to one; on obscured nodes it carries the torus
+    extinction directly. The two transmissions are joined at the torus edge
+    cos_inc = sin(oa), so the disc steps there rather than one PCHIP in cos i
+    blending a dust-free record with an obscured one. The step has zero gradient
+    contribution in inclination and opening angle. Values at library nodes are
+    unchanged; values between nodes are an interpolation of the library
+    transmissions, not SKIRTOR output. The record at the edge node
+    (cos_inc == sin(oa)) is obscured and stays obscured.
+
     ``R_faceon`` carries the CIGALE-lineage grid's stored inclination
     normalization ``norm(0)/norm(i)`` (R64): the face-on disc integral and the
     observer-inclination dust integral are read from records stored on
@@ -1319,7 +1420,9 @@ def skirtor_disc_dust_ratio(
             wave_native=jnp.asarray(wave),
             incl_native=jnp.ones_like(wave),
         )
-    disk_jax, dust_jax, wave_grid, axes, norm_jax = _as_disc_dust_grid(raw)
+    disk_jax, dust_jax, wave_grid, axes, norm_jax, disc_clear_jax, disc_blocked_jax = (
+        _as_disc_dust_grid(raw)
+    )
 
     def _native_point(cos_inc):
         return _match_point_to_axes(
@@ -1340,12 +1443,18 @@ def skirtor_disc_dust_ratio(
     # distorts the integrals → R ~10% off). PCHIP (node-EXACT) not triweight (a smoother):
     # the triweight kernel does not pass through grid nodes, distorting the disk/dust
     # *integral ratio* by ~10% even at exact-node params (R 2.45 vs CIGALE 2.22).
-    # #3884: the disk, dust and norm cubes share the parameter axes, so one traced PCHIP
-    # read serves all of them at both queries (the inclination and face-on). The cubes are
-    # stacked on the wavelength axis; norm has none, so it gets a unit axis and is sliced
-    # back out below. Each column is interpolated on its own, so the values are unchanged.
+    # #3884: the disk, dust, disc_clear, disc_blocked and norm cubes share the parameter
+    # axes, so one traced PCHIP read serves all of them at both queries (the inclination
+    # and face-on). The cubes are stacked on the wavelength axis; norm has none, so it gets
+    # a unit axis and is sliced back out below. Each column is interpolated on its own, so
+    # the values are unchanged.
     n_native = disk_jax.shape[-1]
-    _cubes = [disk_jax, dust_jax] + ([norm_jax[..., None]] if norm_jax is not None else [])
+    _cubes = [
+        disk_jax,
+        dust_jax,
+        disc_clear_jax,
+        disc_blocked_jax,
+    ] + ([norm_jax[..., None]] if norm_jax is not None else [])
     _native = interp_nd_pchip_points(
         jnp.concatenate(_cubes, axis=-1),
         axes,
@@ -1353,8 +1462,9 @@ def skirtor_disc_dust_ratio(
         extrapolate=_cos_inc_extrapolate(axes),
     )
 
-    disk_i_n = _native[0, :n_native]
     dust_i_n = _native[0, n_native : 2 * n_native]
+    clear_i_n = _native[0, 2 * n_native : 3 * n_native]
+    blocked_i_n = _native[0, 3 * n_native : 4 * n_native]
     disk_0_n = _native[1, :n_native]  # face-on
 
     # --- R on the native template grid (CIGALE convention) ---
@@ -1374,28 +1484,31 @@ def skirtor_disc_dust_ratio(
         representable_denominator(1e-30),
     )
     disk_analytic = shape_n * int_disk0
-    # CIGALE nan_to_num: continue the inclination ratio smoothly where the
-    # face-on disc vanishes. The SKIRTOR disk template is truncated (zeros out
-    # at 1e7 A = node 131/136), but the inclination ratio disk(i)/disk(0)
-    # should continue smoothly, not drop to zero (#1512). Compute the last
-    # finite ratio at the template edge and use it as the fill value beyond
-    # the template boundary. The inclination ratio is wavelength-independent
-    # inside the template (SKIRTOR scales one disc shape by an
-    # inclination-dependent factor), so this edge value carries smoothly beyond.
-    # Carry the last finite ratio outward: find the last wavelength node where
-    # the face-on disc is non-zero and use that ratio as the boundary fill.
-    # If the grid structure ever changes, this automatically adapts.
-    finite_mask = disk_0_n > 0
-    idx_array = jnp.arange(disk_0_n.shape[0])
-    last_finite_idx = jnp.max(jnp.where(finite_mask, idx_array, -1))
-    last_finite_ratio = jnp.where(
-        disk_0_n[last_finite_idx] > 0,
-        disk_i_n[last_finite_idx] / disk_0_n[last_finite_idx],
-        1.0,  # Fallback if all template nodes are zero (should not happen)
-    )
-    incl_n = jnp.where(
-        finite_mask, disk_i_n / jnp.where(finite_mask, disk_0_n, 1.0), last_finite_ratio
-    )
+    open_ = agn_cos_inc > jnp.sin(jnp.radians(agn_oa_skirtor)) + _EDGE_TOL
+    mu = jnp.asarray(agn_cos_inc)
+    # Physical disc ratio disc(i)/disc(0). It follows the dust-free trend up to the torus edge
+    # and drops only there. Beyond the template's 1e7 A cut the cubes carry the last ratio (#1512).
+    phys_i = jnp.where(open_, _disc_anisotropy(mu) * clear_i_n, blocked_i_n)
+
+    # Inclination normalization ``norm(0)/norm(i)``: the two records sit on different stored
+    # scales (R64). Computed once and reused for incl_n and R_faceon below; 1.0 when norm is
+    # absent.
+    if norm_jax is None:
+        incl_norm_ratio = jnp.asarray(1.0)
+    else:
+        # A non-positive interpolated norm can only come from an incompletely covered
+        # regenerated grid (``norm = 0`` marks a cell with no template); degrade to 1.0
+        # there rather than push an inf through every AGN component.
+        norm_i = _native[0, 4 * n_native]
+        norm_0 = _native[1, 4 * n_native]
+        incl_norm_ratio = jnp.where(
+            norm_i > 0.0,
+            norm_0 / jnp.where(norm_i > 0.0, norm_i, 1.0),
+            1.0,
+        )
+    # The inclination ratio is defined on the stored scale of each record, so convert the
+    # physical ratio with the norm factor.
+    incl_n = phys_i * incl_norm_ratio
     sk_disk_reddened = disk_analytic * incl_n * ext_n
 
     int_dust = jnp.maximum(loglog_integral(wave_grid, dust_i_n), 1e-30)
@@ -1428,25 +1541,8 @@ def skirtor_disc_dust_ratio(
     # and invisible at the i=30 fiducial everything else is measured at.
     #
     # ``norm`` is parameter-shaped with no trailing wavelength axis, so the
-    # same node-exact PCHIP interpolant returns it as a scalar.
-    if norm_jax is None:
-        # A component-split grid that carries no ``norm`` (the legacy 4-field
-        # tuple, or a regenerated file that dropped it). Leaving the factor at
-        # 1.0 reproduces the pre-R64 face-on reference rather than inventing a
-        # scale; ``SkirtorDiscDustGrid.norm`` documents it as absent.
-        incl_norm_ratio = jnp.asarray(1.0)
-    else:
-        norm_i = _native[0, 2 * n_native]
-        norm_0 = _native[1, 2 * n_native]
-        # A non-positive interpolated norm can only come from an incompletely
-        # covered regenerated grid, where ``norm = 0`` marks a cell carrying no
-        # template at all and the 1e-99 filler spectra already make R
-        # meaningless; degrade to 1.0 there rather than push an inf through
-        # every AGN component. The shipped v3 grid is fully covered (19200/19200
-        # cells with norm > 0), which is asserted by the test suite.
-        incl_norm_ratio = jnp.where(
-            norm_i > 0.0, norm_0 / jnp.where(norm_i > 0.0, norm_i, 1.0), 1.0
-        )
+    # same node-exact PCHIP interpolant returns it as a scalar. The factor was
+    # computed above (before incl_n) and is reused here.
     R_faceon = int_disk0 * incl_norm_ratio / int_dust
     # ``incl_ratio`` on the *user* grid for the disc-shape reweighting.
     # Carry the last finite ratio outward so the inclination ratio
@@ -1457,14 +1553,14 @@ def skirtor_disc_dust_ratio(
     # at exactly the 1e7 A node and caused sed_agn_disc to collapse catastrophically
     # while sed_agn_torus remained smooth (#1512). The inclination ratio is
     # wavelength-independent inside the template (SKIRTOR scales one disc shape
-    # by an inclination-dependent factor), so the last_finite_ratio carries
+    # by an inclination-dependent factor), so the last native value carries
     # smoothly beyond the boundary.
     incl_ratio = resample_template(
         wave if incl_wave is None else jnp.asarray(incl_wave),
         wave_grid,
         incl_n,
         left=0.0,
-        right=last_finite_ratio,
+        right=incl_n[-1],
     )
     # ``incl_ratio`` = disk(i)/disk(0) is the wavelength-dependent SKIRTOR
     # inclination attenuation of the disc continuum (CIGALE
@@ -1531,8 +1627,15 @@ def _load_raw_disk_dust_grid_for(float_dtype_name: str) -> SkirtorDiscDustGrid |
         wave_grid = jnp.array(raw["wave"])
         axes = tuple(jnp.array(ax) for ax in raw["axes"])
         norm_jax = jnp.array(raw["norm"]) if "norm" in raw else None
+        disc_clear, disc_blocked = _disc_transmission_cubes(disk_jax, norm_jax, axes)
     return SkirtorDiscDustGrid(
-        disk=disk_jax, dust=dust_jax, wave_grid=wave_grid, axes=axes, norm=norm_jax
+        disk=disk_jax,
+        dust=dust_jax,
+        wave_grid=wave_grid,
+        axes=axes,
+        norm=norm_jax,
+        disc_clear=disc_clear,
+        disc_blocked=disc_blocked,
     )
 
 
