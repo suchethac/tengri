@@ -47,6 +47,19 @@ _REMOVED_KEY = {
     "agn.torus": {
         "agn": {"type": "composable", "torus": {"type": "skirtor", "other_params": FREE}}
     },
+    "agn.disc": {"agn": {"disc": {"type": "skirtor", "other_params": FREE}}},
+    "agn.nlr": {"agn": {"nlr": {"type": "cue", "other_params": FREE}}},
+    "agn.atten": {"agn": {"atten": {"type": "polar_dust", "other_params": FREE}}},
+    "radio.agn": {
+        "radio": {"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw", "other_params": FREE}}
+    },
+    "molecular.h2": {"molecular": {"h2": {"type": "powerlaw", "other_params": FREE}}},
+    "one screen": {
+        "dust_attenuation": {
+            "type": "age_binned",
+            "screens": [{"law": "calzetti", "other_params": FREE}],
+        }
+    },
 }
 
 
