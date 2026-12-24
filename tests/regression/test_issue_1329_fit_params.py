@@ -141,7 +141,7 @@ class TestUnknownKwargValidation:
     Half B — validating unknown kwargs against the union of the resolved backend
     runner + Fitter.run + fit signatures — is intentionally NOT built here: a
     naive version would reject legitimate backend options (n_warmup, n_samples,
-    forward_chunk_size, ...). These tests pin only what is TRUE today, so the
+    chunk_size, ...). These tests pin only what is TRUE today, so the
     deferral is honest and a future Half B cannot silently break real kwargs.
     """
 

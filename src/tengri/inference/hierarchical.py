@@ -29,12 +29,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.components.stellar.sfh._latent_declining_exp import with_physical_declining_exp
-from tengri.inference._batching import AUTO, resolve_forward_chunk_size
+from tengri.inference._batching import AUTO, resolve_chunk_size
 from tengri.inference._hierarchical_flat import run_flat_sampler
 from tengri.inference.fitter import _resolve_batch_fit_approx, resolve_method
 from tengri.inference.likelihoods.gaussian import diag_noise_operators
 from tengri.inference.sampling.driver import method_map as flat_method_map
+from tengri.parameters.group_transforms import publish_physical
 from tengri.utils.transforms import to_bounded, to_unbounded
 
 #: Acceptance below which a Ray Tracing chain is treated as not having sampled.
@@ -1036,7 +1036,7 @@ class PopulationFitter:
         n_samples=3,
         n_posterior_samples=500,
         posterior_chunk_size=None,
-        forward_chunk_size=AUTO,
+        chunk_size=AUTO,
         memory_mode="low",
         kl_rtol=1e-2,
         n_seeds=3,
@@ -1057,7 +1057,7 @@ class PopulationFitter:
             Samples per iteration (doubled by mirror_samples).
         n_posterior_samples : int
             Posterior samples drawn after convergence.
-        forward_chunk_size : int
+        chunk_size : int
             Number of galaxies to evaluate in parallel per ``lax.map`` step (K).
             ``K=1`` (default) gives pure sequential lax.map, O(1) peak memory.
             ``K>1`` vmaps K galaxies per iteration for K-way parallelism.
@@ -1096,8 +1096,8 @@ class PopulationFitter:
         _sizes = {len(g["flux_obs"]) for g in self.galaxies}
         _homogeneous = len(_sizes) == 1
         n_data_per_gal = next(iter(_sizes)) if _homogeneous else None
-        K = resolve_forward_chunk_size(
-            forward_chunk_size,
+        K = resolve_chunk_size(
+            chunk_size,
             n_gal=n_gal,
             n_data_per_gal=n_data_per_gal,
             homogeneous=_homogeneous,
@@ -1108,7 +1108,7 @@ class PopulationFitter:
         # an error.
         if K > 1 and not _homogeneous:
             raise ValueError(
-                "forward_chunk_size > 1 requires all galaxies to have the same "
+                "chunk_size > 1 requires all galaxies to have the same "
                 f"number of data points; got sizes {sorted(_sizes)}."
             )
         if K == 1:
@@ -1384,7 +1384,7 @@ class PopulationFitter:
                 gal_samples[name] = to_bounded(combined, lo, hi)
             if stochastic:
                 gal_samples["psd_xi"] = converged_p["gal_xi"][g] + all_res_p["gal_xi"][:, g]
-            gal_samples = with_physical_declining_exp(gal_samples, self._template.spec)
+            gal_samples = publish_physical(gal_samples, self._template.spec)
             individual_samples.append(gal_samples)
 
         if verbose:
@@ -1422,7 +1422,7 @@ class PopulationFitter:
         n_samples=3,
         n_posterior_samples=500,
         posterior_chunk_size=None,
-        forward_chunk_size=AUTO,
+        chunk_size=AUTO,
         memory_mode="low",
         kl_rtol=1e-2,
         n_seeds=3,
@@ -1445,7 +1445,7 @@ class PopulationFitter:
             Samples per iteration (doubled by mirror_samples).
         n_posterior_samples : int
             Posterior samples drawn after convergence.
-        forward_chunk_size : int
+        chunk_size : int
             Number of galaxies to evaluate in parallel per ``lax.map`` step (K).
             ``K=1`` (default) gives pure sequential lax.map, O(1) peak memory.
             ``K>1`` vmaps K galaxies per iteration for K-way parallelism.
@@ -1467,8 +1467,8 @@ class PopulationFitter:
         _sizes = {len(g["flux_obs"]) for g in self.galaxies}
         _homogeneous = len(_sizes) == 1
         n_data_per_gal = next(iter(_sizes)) if _homogeneous else None
-        K = resolve_forward_chunk_size(
-            forward_chunk_size,
+        K = resolve_chunk_size(
+            chunk_size,
             n_gal=n_gal,
             n_data_per_gal=n_data_per_gal,
             homogeneous=_homogeneous,
@@ -1479,7 +1479,7 @@ class PopulationFitter:
         # an error.
         if K > 1 and not _homogeneous:
             raise ValueError(
-                "forward_chunk_size > 1 requires all galaxies to have the same "
+                "chunk_size > 1 requires all galaxies to have the same "
                 f"number of data points; got sizes {sorted(_sizes)}."
             )
         if K == 1:
@@ -1777,7 +1777,7 @@ class PopulationFitter:
                 gal_samples[name] = to_bounded(combined, lo, hi)
             if stochastic:
                 gal_samples["psd_xi"] = converged_p["gal_xi"][g] + all_res_p["gal_xi"][:, g]
-            gal_samples = with_physical_declining_exp(gal_samples, self._template.spec)
+            gal_samples = publish_physical(gal_samples, self._template.spec)
             individual_samples.append(gal_samples)
 
         if verbose:

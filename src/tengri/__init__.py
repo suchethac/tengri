@@ -24,8 +24,10 @@ canonical. See ``docs/dev/api_migration_v0.x.md``.
 
 **2. ``__all__`` is the star-import surface**, kept deliberately narrower than
 "everything public" so that ``from tengri import *`` does not dump the whole
-package into a namespace. Names above are excluded on purpose: their absence
-from ``import *`` is the design, not a defect.
+package into a namespace. Of the names above, ``Photometry``, ``Spectroscopy``,
+``NoiseModel``, ``Observation`` and ``Posterior`` are in it; ``Fitter`` and
+``VIConfig`` are excluded on purpose, so their absence from ``import *`` is the
+design, not a defect.
 
 **3. ``dir(tengri)`` is the discovery surface**, a curated subset sized for
 tab-completion rather than completeness.
@@ -791,11 +793,14 @@ __all__ = [  # noqa: RUF022
     "LineList",
     # Inference
     # Results
+    "Posterior",
     # High-level facade
     "doctor",
     # Core utilities
     "load_ssp",
     "SSPData",
+    # Filters
+    "load_filter",
     # ========== Tier 2: PHYSICS SUBMODULES (namespaces) ==========
     "agn",
     "dust",

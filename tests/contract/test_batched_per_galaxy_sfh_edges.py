@@ -205,8 +205,12 @@ def test_vmapped_posterior_matches_per_galaxy_models(synthetic_ssp, galaxies, te
     Each galaxy's batched negative log-posterior and its gradient equal those of a
     one-galaxy bucket evaluated with a template built on that galaxy's own ladder.
     """
+    level = 3e-26  # the template's own flux level, so the residuals see both terms
     records = [
-        r._replace(flux=1e-15 * (1.0 + 0.1 * np.sin(g["wave"] / 50.0)))
+        r._replace(
+            flux=level * (1.0 + 0.1 * np.sin(g["wave"] / 50.0)),
+            ivar=np.full(g["wave"].size, (0.1 * level) ** -2),
+        )
         for r, g in zip(_records(galaxies), galaxies)
     ]
     spec, batch, _ = build_spectro_batches(records, quantum=420, model=template)[0]
