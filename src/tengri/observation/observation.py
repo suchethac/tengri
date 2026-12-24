@@ -1981,14 +1981,15 @@ class Observation:
         if observables_type is not None:
             # Compute phot_rest_fnu: rest-frame photometry at z=0, d_L=10pc
             phot_rest = None
-            if self.can_do_photometry:
+            photometry = self.photometry
+            if self.can_do_photometry and photometry is not None:
                 from tengri.utils.physics_constants import TEN_PC_CM
 
                 dl_rest = TEN_PC_CM  # 10 pc in cm
                 if getattr(state, "sed_unit_log10", 0.0) != 0.0:
                     # #1388: ``sed_rest`` is hat = L_nu / U; d_L / 2**50 (exact) carries the U.
                     dl_rest = dl_rest / 2.0**50
-                n_real = self.photometry.n_filters
+                n_real = photometry.n_filters
                 # ``sed_rest``, NOT ``sed_atten`` (#1115). ``phot_rest_fnu`` is the
                 # SED reprojected at z=0, d_L=10 pc, the galaxy as it is. The IGM is
                 # a line-of-sight absorber *between us and the source*; it is not part
@@ -2019,8 +2020,11 @@ class Observation:
                 sed_rest_cont = sed_rest
                 for part in splits:
                     sed_rest_cont = sed_rest_cont - part.nodes
-                phot = self.photometry
-                fw_pad, ft_pad, convention = phot._fw_padded, phot._ft_padded, phot.convention
+                fw_pad, ft_pad, convention = (
+                    photometry._fw_padded,
+                    photometry._ft_padded,
+                    photometry.convention,
+                )
                 phot_rest = compute_flux_density_batch(
                     sed_rest_cont,
                     wave_rest,
