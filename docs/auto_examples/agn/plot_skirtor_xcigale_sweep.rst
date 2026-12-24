@@ -24,7 +24,7 @@ SKIRTOR torus (full X-CIGALE grid): optical depth and inclination
 This is tengri's full-grid SKIRTOR torus (Stalevski+2012, 2016), following the
 X-CIGALE ``skirtor2016`` conventions: a 5-D clumpy two-phase library indexed by
 equatorial optical depth ``tau``, radial and polar density gradients ``p`` / ``q``,
-half-opening angle ``oa``, and inclination ``cos i`` (plus an optional Casey-2012
+half-opening angle ``agn_oa_deg``, and inclination ``agn_inc_deg`` (plus an optional Casey-2012
 polar-dust graybody). It is the science-grade counterpart to the
 parameter-*averaged* ``skirtor_agnfitter`` library — and, having the full grid,
 it responds strongly to its parameters.
@@ -34,7 +34,7 @@ The panels sweep the two most consequential axes:
 - **Equatorial optical depth** ``tau`` (left): a thicker torus deepens the
   9.7 μm silicate absorption and redistributes the reprocessed power.
 
-- **Inclination** (right): edge-on lines of sight (low ``cos i``) graze the
+- **Inclination** (right): edge-on lines of sight (high ``agn_inc_deg``) graze the
   optically-thick equatorial dust (Type-2-like, deep silicate absorption);
   face-on sight lines look down the polar funnel (Type-1-like).
 
@@ -192,7 +192,7 @@ References
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (2 minutes 59.217 seconds)
+   **Total running time of the script:** (0 minutes 49.305 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_skirtor_xcigale_sweep.py:
