@@ -4108,14 +4108,10 @@ class SEDModel(_ModelRuntime):
             # quadrature above went missing.
             cz = self._approx_config_wave.catalog_z_range if self._approx_config_wave else None
             if cz is not None:
-                if redshift_dist.is_fixed:
-                    self._approx = self._approx.replace(ztable=True)
-                    self._catalog_z_range = (float(cz[0]), float(cz[1]))
                 # Free-redshift case: catalog_z_range is harmless (ztable already on)
                 # but record it so the compile_signature still distinguishes ranges.
-                else:
-                    self._approx = self._approx.replace(ztable=True)
-                    self._catalog_z_range = (float(cz[0]), float(cz[1]))
+                self._approx = self._approx.replace(ztable=True)
+                self._catalog_z_range = (float(cz[0]), float(cz[1]))
             elif not redshift_dist.is_fixed:
                 self._approx = self._approx.replace(ztable=True)
         if self._catalog_z_range is not None:
@@ -4929,11 +4925,7 @@ class SEDModel(_ModelRuntime):
         _, _, met_param_map, _ = resolve_met(self._met_mode)
         delta = {}
 
-        # If not delta mode, exclude met_logzsol and use met_param_map instead
-        if self._met_mode != "delta":
-            delta.update(met_param_map)
-        else:
-            delta.update(met_param_map)
+        delta.update(met_param_map)
 
         # #1767 / #2250: a per-age [alpha/Fe] ramp is carried by the stellar component
         # (alpha bracket per SSP age, see StellarSEDComponent._alpha_fe_at_ages).
