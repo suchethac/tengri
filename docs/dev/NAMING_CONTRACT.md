@@ -12,7 +12,7 @@
 ## 0. Versioning & Deprecation Policy
 
 - **Current release:** pre-v1.0 (development).
-- **Deprecation horizon:** No deprecated aliases ship in v0.x (owner ruling, 2026-12-24). A rename removes the old name in the same change, registers it in `tools/check_removed_apis.py` and adds a changelog entry under `changelog.d/`.
+- **Deprecation horizon:** No deprecated aliases ship in v0.x. A rename removes the old name in the same change, registers it in `tools/check_removed_apis.py` and adds a changelog entry under `changelog.d/`.
 - **Changelog:** See `changelog.d/` for fragments; never edit `CHANGELOG.md` directly.
 
 ---
