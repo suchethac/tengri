@@ -477,7 +477,7 @@ def _keys_from_live_registry(obj: Any) -> list[str]:
         out.extend(RADIO_CITATIONS)
 
     if getattr(obj, "_uses_shock", False):
-        out.extend(SHOCK_CITATIONS.get(getattr(spec, "shock_model", "mappings"), []))
+        out.extend(SHOCK_CITATIONS[getattr(spec, "shock_model", "mappings")])
 
     # Molecular H2: the live model gates on ``_uses_molecular`` the way it does
     # on ``_uses_shock``, and the selected H2-H2 rate set rides on the spec.

@@ -3,20 +3,46 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
-from tengri import FREE, Fixed, Observation, Photometry, SEDModel
-from tengri.citations import Bibliography, collect_citations
+from tengri import (
+    FREE,
+    Fixed,
+    Observation,
+    Photometry,
+    SEDModel,
+    list_agn_blocks,
+    list_shock_models,
+)
+from tengri.citations import Bibliography, cite, collect_citations
 from tengri.citations.associations import (
     AGN_DISC_CITATIONS,
     AGN_TORUS_CITATIONS,
     IGM_CITATIONS,
+    SHOCK_CITATIONS,
 )
-from tengri.citations.collect import _keys_from_live_registry
 
 pytestmark = pytest.mark.contract
+
+
+def _menu(category):
+    if category == "shock":
+        return list_shock_models()
+    return [row for row in list_agn_blocks() if row["category"] == category]
+
+
+@pytest.mark.parametrize(
+    ("category", "table"),
+    [("disc", AGN_DISC_CITATIONS), ("torus", AGN_TORUS_CITATIONS), ("shock", SHOCK_CITATIONS)],
+)
+def test_every_menu_entry_with_a_paper_has_citation_keys(category, table):
+    rows = [row for row in _menu(category) if row["name"] != "none"]
+    assert rows
+    for row in rows:
+        keys = table[row["name"]]
+        assert bool(keys) == bool(row["citation"]), (row["name"], keys, row["citation"])
+        for key in keys:
+            cite(key)
 
 
 def test_both_entry_points_cite_the_agn_and_igm_of_one_model(ssp_data_fsps):
@@ -46,10 +72,3 @@ def test_both_entry_points_cite_the_agn_and_igm_of_one_model(ssp_data_fsps):
     assert all(isinstance(key, str) for key in from_bibliography)
     assert set(from_bibliography) == {c.key for c in collect_citations(model)}
     assert expected <= set(from_bibliography)
-
-
-def test_an_unlisted_shock_model_cites_nothing():
-    model = SimpleNamespace(_uses_shock=True, spec=SimpleNamespace(shock_model="not_a_grid"))
-    with_shock = _keys_from_live_registry(model)
-    model._uses_shock = False
-    assert with_shock == _keys_from_live_registry(model)
