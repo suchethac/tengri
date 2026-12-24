@@ -512,6 +512,7 @@ class TestPrediction:
         sed = pred.sed_array
         chex.assert_equal_shape([sed, parametric_model.ssp_data.ssp_wave])
         chex.assert_tree_all_finite(sed)
+        np.testing.assert_allclose(sed, pred.rest_sed(), rtol=1e-12, atol=0.0)
 
     # --- Backward compatibility ---
 
