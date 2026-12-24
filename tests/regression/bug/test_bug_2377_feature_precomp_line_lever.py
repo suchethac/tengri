@@ -21,15 +21,14 @@ model                       ``WavePrecomp``       ``+FeaturePrecomp``   ratio
 ==========================  ====================  ====================  ========
 dust-free                   54,103,816            2,241,922             **24.13x**
 two-component, no IR        61,318,708            12,859,558            **4.77x**
-WG00, shape free (control)  54,128,280            54,128,280            **1.00x**
 ==========================  ====================  ====================  ========
 
 The explicit pair is what the grid buys. Since #4396 ``auto`` attaches the
 ``(WavePrecomp, FeaturePrecomp)`` pair to a dusty per-age Cue photometry-plus-lines fit,
 asked of the clone (``_line_fit_grid_engages``); the two-component, no-IR row now measures
 its 4.77x under auto too (``test_auto_attaches_the_table_on_a_dusty_cue_line_fit``). The
-WG00 row is the control: where the grid cannot engage the two objectives are equal to the
-digit. Other Cue modes (``ionizing_combine="composite"``), spectroscopy and joint fits
+control is a two-component screen with a free ``Rv``: the grid cannot engage there, and
+the two objectives must cost the same to the digit. Other Cue modes (``ionizing_combine="composite"``), spectroscopy and joint fits
 keep the raw answer.
 
 Before #3267 the two-component row measured 1.00x (58,497,272 both arms), and the grid's
@@ -59,7 +58,6 @@ import pytest
 
 from tengri import (
     DEFAULT,
-    FREE,
     FeaturePrecomp,
     Fitter,
     Fixed,
@@ -85,14 +83,14 @@ def _model(
     approx,
     *,
     dust_attenuation: bool,
-    wg00: bool = False,
+    free_curve: bool = False,
     ionizing_combine: str = "per_age",
 ):
     """Build a Cue SED model with optional dust.
 
-    ``wg00=True`` swaps the two-component screen for WG00 with its shape free: a
-    dust that has no stellar energy-balance LUT, so the per-Q_H grid cannot take its
-    nebular and stays disarmed (the control arm of the compiled-graph test).
+    ``free_curve=True`` frees the R_V of the two-component curve: dust without a stellar
+    energy-balance LUT, so the per-Q_H grid cannot take its nebular and stays disarmed
+    (the control arm of the compiled-graph test).
     ``ionizing_combine`` selects the Cue ionizing-combining mode passed in the neb
     dict (``"per_age"`` is the default; ``"composite"`` is not per-age).
     """
@@ -109,8 +107,8 @@ def _model(
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        if wg00:
-            dust_block = {"type": "wg00", "all_params": FREE}
+        if free_curve:
+            dust_block = {**dust_block, "law": "cardelli", "Rv": Uniform(2.0, 5.0)}
         return SEDModel.build(
             ssp_data=ssp,
             observation=obs,
@@ -189,7 +187,7 @@ def _photometry_flops(fitter) -> int:
     return int(compiled_flops(grad, p0))
 
 
-def _arm(ssp, obs, phot, policy, *, dust_attenuation: bool, wg00: bool = False, flops=None):
+def _arm(ssp, obs, phot, policy, *, dust_attenuation: bool, free_curve: bool = False, flops=None):
     """One benchmark arm, set at the surface it is measured on.
 
     The ``approx=`` that governs a FIT is the fit-time one: ``Fitter`` defaults to
@@ -202,7 +200,7 @@ def _arm(ssp, obs, phot, policy, *, dust_attenuation: bool, wg00: bool = False, 
     Returns ``(flops, feature_precomp_resolved, fits_lines)`` so a caller can prove
     the arms differ before it compares their cost.
     """
-    model = _model(ssp, obs, None, dust_attenuation=dust_attenuation, wg00=wg00)
+    model = _model(ssp, obs, None, dust_attenuation=dust_attenuation, free_curve=free_curve)
     fitter = _fitter(model, phot, approx=policy)
     state = getattr(fitter.model, "approx", None)
     measure = _objective_flops if flops is None else flops
@@ -320,9 +318,9 @@ def test_the_grid_pays_on_dusty_no_ir_cue_and_equality_holds_where_disarmed(dust
     """The ENGAGEMENT half, measured on the objective (not the photometry alone).
 
     Dusty no-IR two-component Cue: the explicit pair pays in gradient FLOPs of the fit
-    objective. Control: WG00 with a free shape, on the photometry-only objective. The
+    objective. Control: a free R_V, on the photometry-only objective. The
     control is scoped to photometry because dust disarms only the photometry half of
-    FeaturePrecomp, and WG00 still serves the line channel, so the full objective
+    FeaturePrecomp, and a free curve still serves the line channel, so the full objective
     legitimately differs there.
     """
     ssp_data_fsps, obs, phot = dusty_setup
@@ -349,31 +347,31 @@ def test_the_grid_pays_on_dusty_no_ir_cue_and_equality_holds_where_disarmed(dust
     )
     print(f"Dusty no-IR Cue line-flux fit: {auto:,} -> {explicit:,} FLOPs")
 
-    # Control: WG00 (free shape, no stellar LUT) disarms the grid, so the pair and the
+    # Control: a free curve (no stellar LUT) disarms the grid, so the pair and the
     # build-time WavePrecomp must compile to the same objective.
-    wg_wave, wg_feat_w, wg_lines_w = _arm(
+    fc_wave, fc_feat_w, fc_lines_w = _arm(
         ssp_data_fsps,
         obs,
         phot,
         WavePrecomp(),
         dust_attenuation=True,
-        wg00=True,
+        free_curve=True,
         flops=_photometry_flops,
     )
-    wg_pair, wg_feat_p, wg_lines_p = _arm(
+    fc_pair, fc_feat_p, fc_lines_p = _arm(
         ssp_data_fsps,
         obs,
         phot,
         (WavePrecomp(), FeaturePrecomp()),
         dust_attenuation=True,
-        wg00=True,
+        free_curve=True,
         flops=_photometry_flops,
     )
-    assert wg_lines_w and wg_lines_p, "the line-flux channel never reached the objective"
-    assert wg_feat_p and not wg_feat_w, "the WG00 arms did not resolve as two configurations"
-    assert wg_pair == wg_wave, (
-        f"on WG00 (photometry grid disarmed) FeaturePrecomp changed the photometry "
-        f"objective's gradient FLOPs: {wg_wave:,} vs {wg_pair:,}. The photometry half "
+    assert fc_lines_w and fc_lines_p, "the line-flux channel never reached the objective"
+    assert fc_feat_p and not fc_feat_w, "the free-curve arms did not resolve as two configurations"
+    assert fc_pair == fc_wave, (
+        f"with a free curve (photometry grid disarmed) FeaturePrecomp changed the photometry "
+        f"objective's gradient FLOPs: {fc_wave:,} vs {fc_pair:,}. The photometry half "
         "engaged where it cannot serve (#3267)."
     )
 
@@ -397,19 +395,19 @@ def test_the_batch_surface_attaches_it_too(dusty_setup):
 
 
 def test_auto_still_refuses_where_the_table_cannot_serve(dusty_setup):
-    """WG00 dust (no stellar energy-balance LUT) still keeps the auto pair off.
+    """A free curve shape (no stellar energy-balance LUT) still keeps the auto pair off.
 
-    ``_line_fit_grid_engages`` asks the pair clone; on WG00 the clone answers False,
+    ``_line_fit_grid_engages`` declines a free R_V before any clone is built,
     so the fit stays on the exact line path, exactly as before #4396.
     """
     ssp_data_fsps, obs, phot = dusty_setup
 
     resolved = _fitter(
-        _model(ssp_data_fsps, obs, None, dust_attenuation=True, wg00=True), phot
+        _model(ssp_data_fsps, obs, None, dust_attenuation=True, free_curve=True), phot
     ).model
 
     assert not _feature_attached(resolved), (
-        "auto attached FeaturePrecomp to a WG00 (free curve shape) Cue line-flux "
+        "auto attached FeaturePrecomp to a free-curve-shape Cue line-flux "
         "fit, where the per-Q_H grid cannot serve the photometry and the table "
         "cannot pay"
     )
