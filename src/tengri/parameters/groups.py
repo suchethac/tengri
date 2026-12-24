@@ -1045,6 +1045,9 @@ _TOP_LEVEL_SETTINGS = {
     # Line aperture factor of the model-centered emission-line prior; registered with
     # ``eline_mode`` and freed or pinned here (``FREE``, ``Fixed(...)``, a prior).
     "eline_aperture_frac",
+    "sigma_v_kms",
+    "lsf_scale",
+    "line_flux_scaling",
 }
 
 #: Name stems of the emission-line kinematic parameters: the default group's pair and,
@@ -2395,8 +2398,9 @@ def _default_nonparametric_bin_edges_from_z(resolved: dict) -> None:
     """Scale the default nonparametric age-bin ladder to the source redshift.
 
     ``continuity``, ``dirichlet``, ``bursty_continuity`` and
-    ``prospector_beta`` share a bin ladder (``DEFAULT_BIN_EDGES_GYR``) fixed
-    at 0-13.7 Gyr when no explicit ``bin_edges_gyr`` is given, regardless of
+    ``prospector_beta`` share a bin ladder (``DEFAULT_BIN_EDGES_GYR``: edges
+    0, 0.03, 0.1, 0.3, 1, 3, 6 and 13.7 Gyr, i.e. 0 to 13.7 Gyr) fixed
+    when no explicit ``bin_edges_gyr`` is given, regardless of
     redshift: at z=6 (age 0.93 Gyr) 3 of 7 default bins lie entirely beyond
     the age of the universe, taking no likelihood while
     ``_mass_conserving_total`` (#2521) still redistributes their nominal
@@ -2506,7 +2510,9 @@ def _check_met_bins_fit_cosmic_age(resolved: dict, kwargs: dict) -> None:
     """Refuse metallicity bins with edges older than the cosmic age at redshift.
 
     The ``met={'type': 'bins'}`` mode assigns metallicity in fixed lookback-time
-    bins. The hard-coded z=0 ladder has edges spanning 1 Myr to 13.8 Gyr. At
+    bins. The default ladder, ``_DEFAULT_MET_BIN_EDGES_LOG_YR``, has edges
+    log10(age/yr) = 6.0, 7.5, 8.5, 9.0, 9.5, 9.9 and 10.14, spanning 1 Myr to
+    13.8 Gyr. At
     high redshifts where ``age_at_z(z) < max_edge``, bins beyond cosmic time
     become unreachable (they lie before the Big Bang), making those bins'
     parameters identically inert with zero gradient. This check refuses the
@@ -9615,9 +9621,14 @@ def _partition_by_group(
     partition = {}
 
     for name in all_param_names:
-        if name in ("redshift", "apply_igm", "eline_aperture_frac") or name.startswith(
-            _ELINE_KINEMATIC_STEMS
-        ):
+        if name in (
+            "redshift",
+            "apply_igm",
+            "eline_aperture_frac",
+            "sigma_v_kms",
+            "lsf_scale",
+            "line_flux_scaling",
+        ) or name.startswith(_ELINE_KINEMATIC_STEMS):
             partition[name] = "_toplevel"
         elif name.startswith("agn_"):
             if agn_flat:
@@ -10528,6 +10539,21 @@ def parameters_to_groups(spec: Parameters) -> dict:
         aperture = spec.get_distribution("eline_aperture_frac")
         if not (aperture.is_fixed and aperture.value == 1.0):
             result["eline_aperture_frac"] = aperture
+
+    if "sigma_v_kms" in spec.all_params:
+        sv = spec.get_distribution("sigma_v_kms")
+        if not (sv.is_fixed and sv.value == 0.0):
+            result["sigma_v_kms"] = sv
+
+    if "lsf_scale" in spec.all_params:
+        lsf = spec.get_distribution("lsf_scale")
+        if not (lsf.is_fixed and lsf.value == 1.0):
+            result["lsf_scale"] = lsf
+
+    if "line_flux_scaling" in spec.all_params:
+        lfs = spec.get_distribution("line_flux_scaling")
+        if not (lfs.is_fixed and lfs.value == 1.0):
+            result["line_flux_scaling"] = lfs
 
     # Emission-line widths and offsets, default group and named kinematic groups
     # (#3332). They default to Fixed(0.0); anything else is the user's choice and

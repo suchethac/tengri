@@ -31,8 +31,8 @@ def __getattr__(name: str):
     if name == "add_systematic_floor":
         raise AttributeError(
             f"{name!r} was removed. The observed-flux calibration floor is one "
-            "declaration on the model's Observation: NoiseModel(calibration_floor=f, "
-            "scale='observed') passed as Observation(noise=NoiseModel(calibration_floor=f, "
+            "declaration on the model's Observation: NoiseModel(noise_frac_cal=f, "
+            "scale='observed') passed as Observation(noise=NoiseModel(noise_frac_cal=f, "
             "scale='observed')) when the model is built."
         )
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

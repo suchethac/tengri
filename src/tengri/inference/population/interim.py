@@ -239,7 +239,7 @@ def fit_interim(
     interim_bounds,
     n_leapfrog_steps=100,
     dense_mass_matrix=True,
-    forward_chunk_size=None,
+    chunk_size=None,
     n_warmup=None,
     n_samples=None,
     n_chains=None,
@@ -269,7 +269,7 @@ def fit_interim(
         (This parameter controls trajectory length and honest interval coverage.)
     dense_mass_matrix : bool, optional
         Whether to use a dense mass matrix [dimensionless]. Default True.
-    forward_chunk_size : int, optional
+    chunk_size : int, optional
         Chunk size for the forward model vmap [count]. If None, not passed
         to the fit backend (uses default).
     n_warmup : int, optional
@@ -399,8 +399,8 @@ def fit_interim(
             "n_leapfrog_steps": n_leapfrog_steps,
             "dense_mass_matrix": dense_mass_matrix,
         }
-        if forward_chunk_size is not None:
-            hmc_kwargs["forward_chunk_size"] = forward_chunk_size
+        if chunk_size is not None:
+            hmc_kwargs["chunk_size"] = chunk_size
         if n_warmup is not None:
             hmc_kwargs["n_warmup"] = n_warmup
         if n_chains is not None:

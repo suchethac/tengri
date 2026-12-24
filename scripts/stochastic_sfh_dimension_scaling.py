@@ -248,7 +248,7 @@ def main():
 
     ssp_data = load_ssp_data(args.ssp)
     phot = Photometry.from_names(PHOT_BANDS)
-    noise_model = NoiseModel(calibration_floor=0.01, student_t_dof=None)
+    noise_model = NoiseModel(noise_frac_cal=0.01, student_t_dof=None)
     line_template = LineFluxData.from_dict({nm: (1e-16, 1e-17) for nm in LINE_NAMES})
     line_defs = default_line_defs(
         np.asarray(line_template.wavelengths), tuple(line_template.names)
