@@ -81,6 +81,38 @@ def test_bare_imported_precompute_spectroscopy_is_not_flagged(tmp_path):
     assert _reasons(tmp_path, "s.py", src) == []
 
 
+@pytest.mark.parametrize(
+    "name,replacement",
+    [
+        ("predict_hbeta", "model.predict(params).lines.hbeta"),
+        ("predict_derived", "model.predict(params).properties"),
+        ("predict_emission_lines", "model.predict(params).lines"),
+        ("predict_photometry_components", "SEDModel.predict_photometry(params)"),
+        (
+            "predict_spectrum_components",
+            "SEDModel.predict_spectrum(params, wave_obs=...)",
+        ),
+    ],
+)
+def test_removed_sed_model_method_call_is_flagged(tmp_path, name, replacement):
+    found = _reasons(tmp_path, "s.py", f"model.{name}({{}})\n")
+    assert len(found) == 1
+    assert replacement in found[0]
+
+
+def test_private_routes_and_predict_surface_are_not_flagged(tmp_path):
+    src = (
+        "model._predict_derived(params)\n"
+        "model._predict_emission_lines(params)\n"
+        "model._photometry_via_state(params)\n"
+        "model._spectrum_via_state(params, wave_obs=wave_obs)\n"
+        "model.predict_photometry(params)\n"
+        "model.predict_spectrum(params, wave_obs=wave_obs)\n"
+        "model.predict(params).lines.hbeta\n"
+    )
+    assert _reasons(tmp_path, "s.py", src) == []
+
+
 def test_free_gyr_prior_is_flagged(tmp_path):
     src = "build(sfh_tsnorm_peak_lbt_gyr=Uniform(0.5, 12.0))\n"
     found = _reasons(tmp_path, "s.py", src)

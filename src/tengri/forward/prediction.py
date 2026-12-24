@@ -322,8 +322,7 @@ class SEDQuantities(NamedTuple):
 class EmissionLines(NamedTuple):
     """Emission line luminosities, headline survey lines plus the full backend catalog.
 
-    **Units: every field is in erg/s.** This is the NamedTuple returned by
-    :meth:`SEDModel.predict_emission_lines` and built by
+    **Units: every field is in erg/s.** This is the NamedTuple built by
     :func:`tengri.forward.state_to_emission_lines`. It is not the
     :attr:`Prediction.lines` accessor, whose headline fields are in L_sun
     (:class:`LineProperties`).
@@ -377,8 +376,8 @@ class EmissionLines(NamedTuple):
 
     Returns
     -------
-    This is a NamedTuple (JAX pytree) returned by
-    :meth:`SEDModel.predict_emission_lines`.
+    This is a NamedTuple (JAX pytree) built by
+    :func:`tengri.forward.state_to_emission_lines`.
 
     Notes
     -----
@@ -390,9 +389,9 @@ class EmissionLines(NamedTuple):
     --------
     .. code-block:: python
 
-        lines = model.predict_emission_lines(params)  # EmissionLines, erg/s
-        print(float(lines.halpha))  # H-alpha luminosity [erg/s]
-        print(float(lines.oiii_5007))  # [OIII] 5007 Å luminosity [erg/s]
+        lines = model.predict(params).lines  # LineProperties, headline [Lsun]
+        print(float(lines.halpha))  # H-alpha luminosity [Lsun]
+        print(float(lines.oiii_5007))  # [OIII] 5007 Å luminosity [Lsun]
         # BPT diagram
         bpt_x = float(lines.nii_6584 / lines.halpha)
         bpt_y = float(lines.oiii_5007 / lines.hbeta)
@@ -529,14 +528,14 @@ class DerivedQuantities(NamedTuple):
 
     Returns
     -------
-    This is a NamedTuple (JAX pytree) returned by
-    :meth:`SEDModel.predict_derived`.
+    This is a NamedTuple (JAX pytree) of derived quantities, accessed via
+    ``model.predict(params).properties``.
 
     Notes
     -----
     JAX-compatible array container combining :class:`SFHQuantities` and
     :class:`SEDQuantities`. Compatible with ``jax.jit`` and ``jax.vmap``.
-    Returned by :meth:`SEDModel.predict_derived`.
+    Accessed via ``model.predict(params).properties``.
 
     Examples
     --------
@@ -1205,7 +1204,7 @@ class LineProperties(_CachedBase):
     JAX-compatible array container. Properties are lazy-cached within a
     :class:`Prediction` object. Returned by :attr:`Prediction.lines`.
     Not JIT-compatible (uses Python caching). For batch computation,
-    use JIT-compatible methods :meth:`SEDModel.predict_emission_lines`.
+    use JIT-compatible methods :meth:`SEDModel.predict_properties`.
 
     Examples
     --------

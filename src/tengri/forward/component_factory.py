@@ -1592,12 +1592,12 @@ def state_to_emission_lines(state: Any):
     [O III] 4363, ...).
 
     Dust attenuation: this helper returns the *intrinsic* line luminosities;
-    it does not attenuate them. ``SEDModel.predict_emission_lines`` applies
+    it does not attenuate them. ``model.predict(params).lines`` applies
     the dust screen afterward, via ``SEDModel._attenuate_line_catalog`` (which
     dispatches to the configured dust component's own
     ``attenuate_line_catalog``, #2223) when the chain published no
     already-attenuated catalog. Direct callers of this helper wanting
-    observed values should go through ``model.predict_emission_lines``
+    observed values should go through ``model.predict(params).lines``
     rather than reddening ``all_lums`` by hand.
 
     Returns

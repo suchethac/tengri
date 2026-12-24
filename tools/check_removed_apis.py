@@ -322,8 +322,13 @@ _PRECOMPUTE_METHOD_REASON = (
     "built at build time: pass `approx=SpectrumPrecomp()` to `SEDModel.build`"
 )
 
-#: The four SEDModel methods removed in #3547. Each replacement is the
-#: ``Prediction`` accessor of the single ``model.predict(params)`` pass.
+_PREDICT_QUANTITIES_REASON = (
+    "removed in #3547 -- use `model.predict(params).properties`, or "
+    "`model.predict_properties(params, ...)` inside jit and vmap"
+)
+
+#: SEDModel methods removed in #3547, with no alias. Any attribute call to one is dead
+#: code; each entry names the replacement.
 _REMOVED_SED_MODEL_METHODS = {
     "predict_rest_sed": (
         "`SEDModel.predict_rest_sed` was removed in #3547 -- "
@@ -342,6 +347,31 @@ _REMOVED_SED_MODEL_METHODS = {
         "use `model.predict(params).rest_sed() / L_SUN` from "
         "`tengri.utils.physics_constants`"
     ),
+    "predict_hbeta": (
+        "`SEDModel.predict_hbeta` was removed (#3547) -- use `model.predict(params).lines.hbeta`"
+    ),
+    "predict_derived": (
+        "`SEDModel.predict_derived` was removed (#3547) -- use `model.predict(params).properties`"
+    ),
+    "predict_emission_lines": (
+        "`SEDModel.predict_emission_lines` was removed (#3547) -- "
+        "use `model.predict(params).lines`"
+    ),
+    "predict_photometry_components": (
+        "`SEDModel.predict_photometry_components` was removed (#3547) -- "
+        "use `SEDModel.predict_photometry(params)`"
+    ),
+    "predict_spectrum_components": (
+        "`SEDModel.predict_spectrum_components` was removed (#3547) -- "
+        "use `SEDModel.predict_spectrum(params, wave_obs=...)`"
+    ),
+    "predict_sfh_quantities": _PREDICT_QUANTITIES_REASON,
+    "predict_sed_quantities": _PREDICT_QUANTITIES_REASON,
+    "predict_sfh_quantities_components": _PREDICT_QUANTITIES_REASON,
+    "predict_sed_quantities_components": _PREDICT_QUANTITIES_REASON,
+    "predict_radio_quantities": "removed in #3547 -- use `model.predict(params).radio`",
+    "predict_xray_quantities": "removed in #3547 -- use `model.predict(params).xray`",
+    "predict_ionizing_quantities": "removed in #3547 -- use `model.predict(params).ionizing`",
 }
 
 #: The Gyr timing prior is a Fixed-only alias since #2748; the wording mirrors

@@ -8613,8 +8613,7 @@ class SEDModel(_ModelRuntime):
         """Dust-redden a line catalog with no :class:`ForwardState` (#2223).
 
         THE no-state fallback for :meth:`predict_line_fluxes` (dust off or the
-        #950 ``enable_fast_nebular()`` grid path) and the deprecated
-        :meth:`predict_emission_lines`. Dispatches to
+        #950 ``enable_fast_nebular()`` grid path). Dispatches to
         :meth:`_line_dust_component`'s own ``attenuate_line_catalog`` -- the
         SAME method the live forward pass calls for its continuum -- so this
         path cannot thread a different ``dust_delta``/``dust_Rv``/``redshift``/
@@ -9147,7 +9146,7 @@ class SEDModel(_ModelRuntime):
             # Merge the spec's Fixed values in exactly the way the exact path
             # does (``predict_state``'s ``full_params = {**fixed_values,
             # **params}``; the same one-line idiom is used verbatim elsewhere
-            # in this file, e.g. ``predict_photometry_components``). A
+            # in this file, e.g. ``predict_photometry``). A
             # registry-default fallback for an omitted key is NOT equivalent:
             # a dict missing a Fixed key is correct on the exact path (it
             # merges the spec's own value) and was silently wrong here for
@@ -10502,116 +10501,6 @@ class SEDModel(_ModelRuntime):
         )
         return fluxes * igm_T
 
-    def predict_hbeta(self, params: dict) -> float:
-        """Predict Hβ luminosity for use with CLOUDY-informed emission line priors.
-
-        Required by ``marginalize_emission_lines_cloudy()`` as the ``l_hbeta``
-        argument, which scales CLOUDY's ratio-relative-to-Hβ priors to physical
-        units.
-
-        **Raw forward-pass output** (single scalar). For interactive access
-        to Balmer lines and ratios, see ``model.predict(params).lines.hbeta``
-        / ``.lines.balmer_decrement``.
-
-        Hβ luminosity is computed via the Case B recombination approximation
-        (Leitherer et al. 1999):
-
-        .. math::
-
-            L_{H\\beta} \\approx 5.22 \\times 10^7 \\times \\text{SFR}_{10} \\; [L_\\odot]
-
-        where :math:`\\text{SFR}_{10}` is the SFR averaged over the last 10 Myr
-        (the ionizing-photon relevant timescale), derived from
-        Q_H ≈ 4.2 × 10⁵³ × SFR [photons/s] and
-        L_Hβ = 4.76 × 10⁻¹³ × Q_H erg/s converted to L_sun.
-
-        Parameters
-        ----------
-        params : dict
-            Model parameters (from ``spec.sample()`` or a ``Posterior``).
-
-        Returns
-        -------
-        float
-            Hβ luminosity [Lsun].
-
-        Examples
-        --------
-        >>> l_hbeta = model.predict_hbeta(params)
-        >>> ln_L = marginalize_emission_lines_cloudy(
-        ...     residual,
-        ...     noise,
-        ...     A,
-        ...     log_z=params["met_logzsol"],
-        ...     neb_logU=-3.0,
-        ...     l_hbeta=l_hbeta,
-        ... )
-
-        Notes
-        -----
-        **JIT-compatible**: no, wraps :meth:`predict_sfh_quantities`.
-
-        Uses Case B recombination coefficients (Leitherer et al. 1999 [1]_).
-        Errors from the SFH computation propagate to the caller; there is no
-        fallback value, since a constant 1 Lsun would hide the failure.
-
-        See Also
-        --------
-        predict_sfh_quantities : JIT-compatible SFH quantities including sfr_10myr.
-
-        References
-        ----------
-        .. [1] C. Leitherer et al., "Starburst99: Synthesis Models for Galaxies
-           with Active Star Formation," ApJS, 123, 3 (1999).
-           arXiv:astro-ph/9807340.
-
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            Interactive getter moved to the lazy Prediction wrapper:
-            ``model.predict(params).lines.hbeta`` (one cached forward pass shared across
-            all derived quantities). Removed in tengri v1.0.
-        """
-        warnings.warn(
-            "predict_hbeta() is deprecated, use "
-            "model.predict(params).lines.hbeta instead "
-            "(cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        # Case B: L_Hbeta [Lsun] = 4.76e-13 * Q_H, Q_H = 4.2e53 * SFR [Msun/yr]
-        # => L_Hbeta = 4.76e-13 * 4.2e53 / 3.828e33 * SFR ≈ 5.22e7 * SFR
-        _L_HBETA_PER_SFR = 5.22e7  # Lsun per Msun/yr (Leitherer+1999)
-        try:
-            sfh_q = self._predict_sfh_quantities(params)
-            sfr_10 = float(sfh_q.sfr_10myr)
-            sfr_10 = max(sfr_10, 1e-10)
-            return float(_L_HBETA_PER_SFR * sfr_10)
-        except ParameterError:
-            # A Fixed-key override (#2296) or an unknown/missing free
-            # parameter is a caller mistake; it is re-raised unchanged so the
-            # message names what the caller did wrong.
-            raise
-
-    def predict_derived(self, params):
-        """Deprecated. Use ``model.predict(params).properties``.
-
-        .. deprecated:: 2026-07
-           Superseded by the property catalog and the ``Prediction`` surface
-           (#1043 contract §2). The body is unchanged, this shim is bit-exact
-           with the method it replaces, so migrating changes no number.
-           Will be removed in tengri v1.0.
-
-        Returns
-        -------
-        Same as :meth:`_predict_derived`.
-        """
-        warnings.warn(
-            "predict_derived() is deprecated, use model.predict(params).properties "
-            "instead (cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self._predict_derived(params)
-
     def _predict_derived(self, params):
         """Compute derived physical quantities as a flat dict.
 
@@ -10980,7 +10869,7 @@ class SEDModel(_ModelRuntime):
         # vmapped over every sample. Measured in #1500.
         #
         # The default already routed here "so predict_sfh_quantities returns the
-        # same stellar_mass / weights as predict_derived ... was 4.1% apart with
+        # same stellar_mass / weights as predict(params).properties ... was 4.1% apart with
         # the legacy rectangle rule". That consistency fix was applied to the
         # values someone happened to test; the rest kept the divergent path. Now
         # there is no path to diverge.
@@ -11415,43 +11304,7 @@ class SEDModel(_ModelRuntime):
             **self._observation_predict_kwargs(params),
         )["spec_fnu"]
 
-    def predict_photometry_components(self, params):
-        """Deprecated alias of the orchestrator photometry path.
-
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            The legacy-vs-orchestrator A/B split is gone, every public
-            predict method routes through the component chain now. Call
-            :meth:`predict_photometry` instead. Removed in tengri v1.0.
-        """
-        warnings.warn(
-            "predict_photometry_components() is deprecated, the orchestrator "
-            "is the only forward path now; use predict_photometry(params). "
-            "Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self._photometry_via_state(params)
-
-    def predict_spectrum_components(self, params, wave_obs=None):
-        """Deprecated alias of the orchestrator spectrum path.
-
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            The legacy-vs-orchestrator A/B split is gone, every public
-            predict method routes through the component chain now. Call
-            :meth:`predict_spectrum` instead. Removed in tengri v1.0.
-        """
-        warnings.warn(
-            "predict_spectrum_components() is deprecated, the orchestrator "
-            "is the only forward path now; use predict_spectrum(params). "
-            "Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        # Deprecated, but it reaches the rest SED by its own route rather than
-        # through predict_spectrum, so it needs the census guard too (#1665).
-        return self._spectrum_via_state(params, wave_obs=wave_obs)
-
-    def predict_emission_lines(self, params):
+    def _predict_emission_lines(self, params):
         """Orchestrator-path emission-line luminosities.
 
         Returns
@@ -11495,23 +11348,12 @@ class SEDModel(_ModelRuntime):
         .. [1] S. Charlot & S. Fall, "A Simple Model for the Absorption of
            Starlight by Dust in Galaxies," ApJ 539, 718 (2000).
 
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            Interactive getter moved to the lazy Prediction wrapper:
-            ``model.predict(params).lines`` (one cached forward pass shared across
-            all derived quantities). Removed in tengri v1.0.
         """
-        warnings.warn(
-            "predict_emission_lines() is deprecated, use "
-            "model.predict(params).lines instead "
-            "(cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
         from tengri.components.nebular import BakedInBackend
 
         if isinstance(self._nebular_backend, BakedInBackend):
             raise NotImplementedError(
-                "predict_emission_lines is not supported for the BakedIn "
+                "Emission lines are not available for the BakedIn "
                 "nebular backend: emission is baked into the SSP grid and "
                 "no discrete line catalog is published. To predict line "
                 "luminosities, build the model with a photoionization "
