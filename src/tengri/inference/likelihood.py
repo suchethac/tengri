@@ -713,9 +713,9 @@ def _calibration_segment_kwargs(context: InferenceContext, wavelength) -> dict:
     from tengri.observation.calibration_segments import window_mask
 
     spectroscopy = getattr(context.model.observation, "spectroscopy", None)
-    cal = None if spectroscopy is None else spectroscopy.marginal_calibration
-    if cal is None:
+    if spectroscopy is None or spectroscopy.marginal_calibration is None:
         return {}
+    cal = spectroscopy.marginal_calibration
     ids = spectroscopy.segment_ids
     has_q = cal.scale_prior is not None
     q_window = None

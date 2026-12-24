@@ -1,7 +1,7 @@
 # Pyright ratchet baseline (tools/check_lint_ratchet.py pyright): error counts
 # per file under [tool.pyright] include, one pyright<TAB>path<TAB>count line each.
 # This list may only shrink: fix a file's errors, then rerun with --write-baseline.
-pyright	src/tengri/inference/_hierarchical_flat.py	9
+pyright	src/tengri/inference/_hierarchical_flat.py	6
 pyright	src/tengri/inference/_registration.py	2
 pyright	src/tengri/inference/backends/_psis.py	1
 pyright	src/tengri/inference/backends/evidence.py	2
@@ -55,5 +55,5 @@ pyright	src/tengri/observation/photometry_config.py	6
 pyright	src/tengri/observation/photometry_model.py	1
 pyright	src/tengri/observation/redshift_kernel.py	1
 pyright	src/tengri/observation/spectral_indices.py	7
-pyright	src/tengri/observation/spectroscopy.py	17
+pyright	src/tengri/observation/spectroscopy.py	16
 pyright	src/tengri/observation/spectrum.py	7
