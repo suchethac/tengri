@@ -2635,15 +2635,26 @@ class Fitter:
                         f"Valid parameters: {all_params}"
                     )
                 static = _SPEC_STATIC_FORWARD_PARAMS.get(key, False)
-                if static is None or (
-                    static
-                    and static(self._params_override[key]) != static(self._fixed_values[key])
+                # The model was built with the disc at its own opening angle.
+                disc_angle = key == "agn_oa_deg" and getattr(
+                    self.spec, "agn_disc_oa_at_default", False
+                )
+                if (
+                    static is None
+                    or disc_angle
+                    or (
+                        static
+                        and static(self._params_override[key]) != static(self._fixed_values[key])
+                    )
                 ):
                     raise ValueError(
                         f"params_override cannot change {key!r}: the forward model reads this "
                         f"Fixed parameter from its spec at construction; rebuild the model with "
                         f"{key}={self._params_override[key]!r}."
                     )
+                if key == "agn_oa_deg":
+                    # Refuses an angle outside the range of the libraries that read it.
+                    self.spec.with_fixed_value(key, float(self._params_override[key]))
                 # Check if the built likelihood can read this parameter.
                 # Noise parameters are only wired into the likelihood when
                 # has_noise_model(spec) is True. If not, a noise_* override is

@@ -172,6 +172,8 @@ class RadioPowerLawSEDComponent(SEDModelComponent):
     name: str = "radio_powerlaw"
     parameter_prefix: str = "radio_"
     requires_template_data: ClassVar[bool] = False
+    #: Forms its luminosity in the state's SED unit (#1388): reads ``sed_unit_log10``.
+    supports_sed_unit: ClassVar[bool] = True
 
     # Free parameters
     q_ir = _declared_free_prior(_RADIO_PARAMS, "radio_q_ir")
@@ -227,6 +229,8 @@ class RadioPowerLawSEDComponent(SEDModelComponent):
         p: Mapping[str, jnp.ndarray],
         sed_in: jnp.ndarray,
         wave: jnp.ndarray,
+        *,
+        sed_unit_log10: float = 0.0,
         **inputs: Any,
     ) -> tuple[jnp.ndarray, Mapping[str, jnp.ndarray]]:
         """Predict radio SED via power-law model.
@@ -240,6 +244,9 @@ class RadioPowerLawSEDComponent(SEDModelComponent):
             Input SED (stellar + nebular + AGN continuum).
         wave : ndarray
             Rest-frame wavelength grid in Angstrom.
+        sed_unit_log10 : float, optional
+            log10 of the SED unit to return the L_nu in [dex] (#1388): supplied by the
+            base only when the unit is on. Default 0.0, physical [erg/s/Hz].
         **inputs : ndarray
             Opportunistic cross-component reads: L_ir, L_agn_bol, log_mstar
             (with defaults if not present).
@@ -281,6 +288,7 @@ class RadioPowerLawSEDComponent(SEDModelComponent):
             include_freefree=self.config.include_freefree,
             T_e=jnp.asarray(p["T_e"]),
             alpha_ff=jnp.asarray(p["alpha_ff"]),
+            sed_unit_log10=sed_unit_log10,
         )
 
         return sed_in + L_radio, {

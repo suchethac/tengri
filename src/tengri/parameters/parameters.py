@@ -212,6 +212,19 @@ _CUE_LYC_SUPPORTED: str = (
 )
 
 
+def _torus_default(name, registry_default, torus, disc):
+    """The registry distribution of ``name``, narrowed to the selected torus's own range.
+
+    ``agn_oa_deg`` is one public name with a per-torus library range and default (the table
+    in ``parameters/opening_angle.py``); every other name is returned unchanged.
+    """
+    from tengri.parameters.opening_angle import PUBLIC_OPENING_ANGLE, opening_prior
+
+    if name != PUBLIC_OPENING_ANGLE or not isinstance(torus, str):
+        return registry_default
+    return opening_prior(torus, registry_default, disc)
+
+
 class Parameters:
     """Parameter specification defining all model parameters and their priors.
 
@@ -462,7 +475,7 @@ class Parameters:
     agn_tau_skirtor            Fixed(7.0)        SKIRTOR 9.7 um optical depth
     agn_p_skirtor              Fixed(1.0)        SKIRTOR radial density gradient
     agn_q_skirtor              Fixed(1.0)        SKIRTOR polar density gradient
-    agn_oa_skirtor             Fixed(40)         SKIRTOR opening angle (degrees)
+    agn_oa_deg                 Uniform(0, 90)    Torus half-opening angle [deg] (per-torus default)
     agn_inc_deg                Fixed(30.0)       Viewing angle [deg] (0=face-on, 90=edge-on)
     ========================== ================= =======================================
 
@@ -668,6 +681,9 @@ class Parameters:
         # CIGALE lambda_fracAGN window for agn_ir_frac (#2662): (lambda_min_um, lambda_max_um),
         # a build-time config value; (0, 0) is the total-dust case.
         self.agn_ir_frac_window = tuple(kwargs.pop("agn_ir_frac_window", (0.0, 0.0)))
+        # Set by the grammar when nobody gave agn_oa_deg and the disc's own default differs
+        # from the torus's (see the property of this name).
+        disc_oa_at_default = bool(kwargs.pop("agn_disc_oa_at_default", False))
         from tengri.components.agn.polar_dust import POLAR_LAWS
 
         if self.agn_polar_law not in POLAR_LAWS:
@@ -938,14 +954,31 @@ class Parameters:
             )
         self._distributions: dict[str, Distribution] = {}
         self._user_provided: frozenset[str] = frozenset()
+        from tengri.parameters.opening_angle import opening_owner
+
+        # The self-contained AGN model, the torus block, or a disc reading a torus library.
+        self._opening_owner = opening_owner(
+            self.agn_model, self.agn_torus_block, self.agn_disc_block
+        )
         user_names = set()
         for name in sorted(self._valid_param_names):
             if name in resolved_kwargs:
                 self._distributions[name] = resolve_shorthand(resolved_kwargs[name])
                 user_names.add(name)
             else:
-                self._distributions[name] = self._defaults[name]
+                self._distributions[name] = _torus_default(
+                    name, self._defaults[name], self._opening_owner, self.agn_disc_block
+                )
         self._user_provided = frozenset(user_names)
+        self._agn_oa_not_given = (
+            self._distributions.get("agn_oa_deg") if disc_oa_at_default else None
+        )
+        if "agn_oa_deg" in user_names:
+            from tengri.parameters.opening_angle import check_opening_prior
+
+            check_opening_prior(
+                self._opening_owner, self._distributions["agn_oa_deg"], self.agn_disc_block
+            )
         # Timescale bounds are checked once, here, on the declared bounds (#2162).
         check_timescales(self._distributions)
 
@@ -2506,6 +2539,17 @@ class Parameters:
 
         return parameters_to_groups(self)
 
+    @property
+    def agn_disc_oa_at_default(self) -> bool:
+        """Whether the AGN disc stays at its own default opening angle.
+
+        True when nobody gave ``agn_oa_deg`` and the disc's default differs from the torus's.
+        A copy of this spec that carries another ``agn_oa_deg`` gives the angle, so it is
+        False there.
+        """
+        kept = self._agn_oa_not_given
+        return kept is not None and self._distributions.get("agn_oa_deg") is kept
+
     def with_params(self, **kwargs) -> Parameters:
         """Return a new Parameters with additional parameters merged in.
 
@@ -2852,13 +2896,15 @@ class Parameters:
         -------
         Parameters
             New instance; the original is not modified. Unchanged (``self``)
-            when ``value`` already equals the current constant.
+            when ``value`` already equals the current constant, unless ``name`` is an
+            ``agn_oa_deg`` nobody gave: pinning it gives it, so the disc leaves its own default.
 
         Raises
         ------
         ParameterError
             If ``name`` is unknown or is a free parameter (a free parameter
-            has a prior, not a constant, so there is nothing to re-pin).
+            has a prior, not a constant, so there is nothing to re-pin), or if an
+            ``agn_oa_deg`` lies outside the library range of the blocks that read it.
 
         Notes
         -----
@@ -2873,7 +2919,17 @@ class Parameters:
             raise ParameterError(
                 f"Parameter {name!r} is free; with_fixed_value re-pins a Fixed parameter only."
             )
-        if current.bounds[0] is not None and float(current.bounds[0]) == float(value):
+        if name == "agn_oa_deg":
+            from tengri.parameters.opening_angle import check_opening_prior
+
+            check_opening_prior(self._opening_owner, Fixed(float(value)), self.agn_disc_block)
+        # An angle nobody gave is not the same constant: the disc sits at its own default.
+        not_given = name == "agn_oa_deg" and self.agn_disc_oa_at_default
+        if (
+            not not_given
+            and current.bounds[0] is not None
+            and float(current.bounds[0]) == float(value)
+        ):
             return self
         if name == "redshift" and getattr(self, "_parse_inputs", None) is not None:
             return self._reparsed_at_fixed_redshift(float(value))
@@ -2906,11 +2962,18 @@ class Parameters:
             warnings.simplefilter("ignore")
             at_cur = parse_groups(**{**inputs, "redshift": Fixed(float(cur))})
             fresh = parse_groups(**{**inputs, "redshift": Fixed(value)})
+        # An angle given after the parse can equal the torus's default, which repr cannot tell
+        # from an angle nobody gave.
+        angle_given = at_cur.agn_disc_oa_at_default and not self.agn_disc_oa_at_default
         carried = {
             n: d
             for n, d in self._distributions.items()
             if n != "redshift"
-            and (n not in at_cur._distributions or repr(at_cur._distributions[n]) != repr(d))
+            and (
+                n not in at_cur._distributions
+                or repr(at_cur._distributions[n]) != repr(d)
+                or (n == "agn_oa_deg" and angle_given)
+            )
         }
         return fresh.merge_observation_params(**carried) if carried else fresh
 
@@ -3272,15 +3335,18 @@ class Parameters:
                     tag = self._provenance_label(name, provenance, _TAGS)
                     val_str = f"{val:.4g}"
                     if name == "agn_polar_oa" and val == 0.0:
-                        from tengri.components.agn.blocks.torus_screen import (
-                            polar_follow_parameter,
+                        from tengri.parameters.opening_angle import (
+                            HIDDEN_MASK_THETA_DEFAULT,
+                            OPENING_ANGLE,
                         )
 
                         val_str = "follows torus"
-                        tag = (
-                            f"{tag} polar cone = torus opening angle, "
-                            f"{polar_follow_parameter(self.agn_torus_block)}"
+                        cone = (
+                            "torus opening angle, agn_oa_deg"
+                            if self.agn_torus_block in OPENING_ANGLE
+                            else f"{HIDDEN_MASK_THETA_DEFAULT:g} deg, torus has no opening angle"
                         )
+                        tag = f"{tag} polar cone = {cone}"
                     lines.append(f"  {name:<32s} {'Fixed':<26s} {val_str:<22s} {tag}")
                 else:
                     lines.append(f"  {name:<32s} {'Fixed':<26s} {val:.4g}")
@@ -3329,6 +3395,9 @@ class Parameters:
         # The molecular H2 settings change only a model that has the component (#4243).
         if self.molecular_h2:
             tail = (*tail, *((k, getattr(self, k)) for k in _H2_KEYED))
+        # The disc's own opening angle changes the emitted SED.
+        if self.agn_disc_oa_at_default:
+            tail = (*tail, ("agn_disc_oa_at_default", True))
         return derive_key(self, _PARAMETERS_CACHE_KEY_POLICY, tail=tail)
 
     def __repr__(self) -> str:
@@ -3376,6 +3445,13 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     "agn_polar_law": content("polar-dust extinction law changes the emitted SED"),
     "agn_ir_frac_window": content("CIGALE lambda_fracAGN window changes the AGN dust power"),
     "agn_torus_block": content("AGN torus type determines parameters"),
+    "_agn_oa_not_given": exclude(
+        "cache_key adds agn_disc_oa_at_default, read from it, to the tail"
+    ),
+    "_opening_owner": exclude(
+        "derived: the opening-angle table entry chosen from agn_model, agn_torus_block and "
+        "agn_disc_block, each already content in the key"
+    ),
     "alpha_fe_evolving": content("metallicity evolution choice determines parameters"),
     "apply_igm": content("IGM application affects forward model"),
     "astrodust_f_cnm": content("astrodust model variant determines parameters"),

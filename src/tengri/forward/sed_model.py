@@ -5661,6 +5661,7 @@ class SEDModel(_ModelRuntime):
         self._agn_norm = getattr(spec, "agn_norm", "cigale_joint")
         self._agn_polar_law = getattr(spec, "agn_polar_law", "smc")
         self._agn_ir_frac_window = tuple(getattr(spec, "agn_ir_frac_window", (0.0, 0.0)))
+        self._agn_disc_oa_at_default = getattr(spec, "agn_disc_oa_at_default", False)
         self._agn_luminosity_mode = False
 
         delta = {}
@@ -8069,6 +8070,8 @@ class SEDModel(_ModelRuntime):
             tail = (*tail, ("dust_ir_md_over_mh", self._dust_ir_md_over_mh))
         if getattr(self, "_uses_molecular", False):
             tail = (*tail, ("uses_molecular", True))
+        if self._agn_disc_oa_at_default:
+            tail = (*tail, ("agn_disc_oa_at_default", True))
         tail = (*tail, ("param_map", self._signature_param_map()))
         signature = derive_key(
             self,
@@ -11999,8 +12002,8 @@ class SEDModel(_ModelRuntime):
         # the multiwavelength contributions are confined to that range.
         wave = self._rest_wavelength
         # #1388: the SED arrays are carried in the float32 unit U = 2**100 (0.0 in float64).
-        # It stays 0.0 while any component of the chain still creates a physical L_nu (AGN, radio,
-        # X-ray, shock: stage 3 of #1388 flips each one's ``supports_sed_unit``), so those
+        # It stays 0.0 while any component of the chain creates a physical L_nu (its
+        # ``supports_sed_unit`` is False: the shock model, a user's own component), so those
         # models keep the exact pre-#1388 arithmetic.
         _hat = not physical_sed and all(getattr(c, "supports_sed_unit", False) for c in chain)
         state0 = ForwardState(
@@ -14001,6 +14004,7 @@ class SEDModel(_ModelRuntime):
             agn_norm=getattr(self, "_agn_norm", "cigale_joint"),
             agn_polar_law=getattr(self, "_agn_polar_law", "smc"),
             agn_ir_frac_window=getattr(self, "_agn_ir_frac_window", (0.0, 0.0)),
+            agn_disc_oa_at_default=getattr(self, "_agn_disc_oa_at_default", False),
             dust_law_bc=getattr(self, "_dust_law_bc", "power_law"),
             dust_law_diff=getattr(self, "_dust_law_diff", "power_law"),
             dust_law_neb=getattr(self, "_dust_law_neb", None),
