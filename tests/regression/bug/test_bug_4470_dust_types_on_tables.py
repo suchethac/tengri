@@ -58,7 +58,7 @@ def _build(ssp, dust, approx=None):
 
 
 def _dust(name, **override):
-    return {"type": name, **_BLOCKS[name], **override, "other_params": Fixed(DEFAULT)}
+    return {"type": name, **_BLOCKS[name], **override, "all_params": Fixed(DEFAULT)}
 
 
 _ROUTES = {
