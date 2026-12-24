@@ -560,7 +560,7 @@ ax_h2.xaxis.set_minor_formatter(plt.NullFormatter())
 ax_h2.set_xlabel(r"rest-frame wavelength $\lambda$  [$\mu$m]")
 fig.savefig(FIG_DIR / "02_anatomy_h2.png", dpi=300, bbox_inches="tight")
 
-log_mdust = float(model_h2.predict_properties(p_h2, names=("log_dust_mass",))["log_dust_mass"])
+log_mdust = float(model_h2.predict_properties(p_h2, properties=("log_dust_mass",))["log_dust_mass"])
 print(f"log10 dust mass = {log_mdust:.2f} [Msun] (Draine & Li 2007)")
 
 # %% [markdown]
