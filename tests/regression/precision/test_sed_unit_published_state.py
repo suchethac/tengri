@@ -3,8 +3,8 @@
 
 In float32 the SED arrays travel the component chain as ``hat = L_nu / 2**100``. Forcing the unit
 on in float64 must change no published number (the scaling is exact), and the keys that carry it
-are read from the units each key declares (``orchestrator._CANONICAL_UNITS``), so a new SED key is
-covered the day it is registered. Without that, ``state_to_ionizing_quantities`` read ``xi_ion``
+are listed in ``orchestrator._SED_UNIT_CARRIED``; a new spectral key fails here until it is listed
+there or as physical. Without that, ``state_to_ionizing_quantities`` read ``xi_ion``
 as ``inf`` and ``state_to_radio_quantities`` read ``L_1.4GHz`` 2**100 too small in float32.
 """
 

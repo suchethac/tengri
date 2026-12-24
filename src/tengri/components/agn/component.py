@@ -83,6 +83,7 @@ from tengri.components.agn._ir_frac_window import (
 )
 from tengri.components.agn._lbol_reference import (
     _LOG10_L_SUN,
+    needs_rescale,
     reference_evaluation,
     rescale,
 )
@@ -117,12 +118,14 @@ from tengri.components.agn.blocks.runner import (
 )
 from tengri.components.agn.blocks.torus_library_transmission import below_library_index
 from tengri.components.agn.unified import (
+    is_composable_recipe,
     monolithic_models_with_line_components,
     preset_overrides,
     resolve_agn_model,
 )
 from tengri.components.template_threading import TemplateThreading
 from tengri.components.xray.xray import COS_INC_REF_30DEG as _XRAY_COS_INC_REF_30DEG
+from tengri.parameters.opening_angle import internal_opening, opening_owner
 from tengri.parameters.resolve import merge_fixed_internal, require_redshift
 from tengri.protocols.component import (
     DerivedKey,
@@ -133,7 +136,7 @@ from tengri.protocols.component import (
     declared_default,
 )
 from tengri.utils.band_projection import BandSpec
-from tengri.utils.scale import log10_add, log10_magnitude
+from tengri.utils.scale import add_sed_unit, apply_log10_scale, log10_add, log10_magnitude
 
 __all__ = [
     "AGNSEDComponent",
@@ -202,6 +205,9 @@ class AGNSEDComponentConfig(SEDComponentConfig):
         luminosity. A window makes ``agn_ir_frac`` the fraction of the light in
         ``[lambda_min, lambda_max]``; ``lambda_min == lambda_max != 0`` is monochromatic.
         A static build-time value, not a parameter.
+    agn_disc_oa_at_default : bool
+        Nobody gave ``agn_oa_deg`` and the disc's own default differs from the torus's, so the
+        disc stays at its default (``schartmann2005_skirtor_atten``, 40 deg).
     agn_polar_law : str
         Polar-dust extinction curve: ``"smc"`` (default), ``"calzetti"``,
         ``"gaskell"`` or ``"bongiorno"``. A static string read by the runner.
@@ -235,6 +241,7 @@ class AGNSEDComponentConfig(SEDComponentConfig):
     agn_norm: str = "cigale_joint"
     agn_polar_law: str = "smc"
     agn_ir_frac_window: tuple[float, float] = (0.0, 0.0)
+    agn_disc_oa_at_default: bool = False
     agn_screened: bool = False
 
 
@@ -313,6 +320,9 @@ class AGNSEDComponent(TemplateThreading):
         names.
         """
         return list(_AGN_PARAMS)
+
+    #: Forms its SED in the state's SED unit (#1388 stage 3): hat arrays in float32.
+    supports_sed_unit: ClassVar[bool] = True
 
     #: Parameters that set a sub-block's amplitude and never its spectral shape. Freeing
     #: one scales every term together, so the build-time band response stays valid (#1118).
@@ -450,7 +460,34 @@ class AGNSEDComponent(TemplateThreading):
         kwargs["agn_attenuation_block"] = self.config.agn_attenuation_block
         kwargs["agn_norm"] = self.config.agn_norm
         kwargs["agn_polar_law"] = self.config.agn_polar_law
-        return kwargs
+        return self.disc_opening_kwargs(kwargs)
+
+    def disc_opening_kwargs(self, kwargs: dict[str, Any]) -> dict[str, Any]:
+        """``kwargs`` with the disc at its own opening angle when nobody gave one.
+
+        Every caller of the composable runner that starts from the spec's values goes
+        through here: the dense path, the term response and the band table.
+
+        Parameters
+        ----------
+        kwargs : dict
+            Runner keyword arguments holding the public ``agn_oa_deg``.
+
+        Returns
+        -------
+        dict
+            ``kwargs`` unchanged when the angle was given or the defaults agree; otherwise
+            both internal angles in place of ``agn_oa_deg``, which the runner keeps.
+        """
+        if not self.config.agn_disc_oa_at_default:
+            return kwargs
+        kwargs = internal_opening(
+            kwargs,
+            self.config.agn_torus_block,
+            self.config.agn_disc_block,
+            disc_at_default=True,
+        )
+        return {k: v for k, v in kwargs.items() if k != "agn_oa_deg"}
 
     def _term_band_photometry(
         self,
@@ -862,7 +899,9 @@ class AGNSEDComponent(TemplateThreading):
         master_wave = getattr(self._state, "torus_master_wave", None)
         if self.config.model == "composable" and below_index is not None and wave is master_wave:
             agn_kwargs["torus_below_index"] = below_index
-        return agn_kwargs
+        # A self-contained model reads its opening angle by its internal name; the composable
+        # runner converts its torus's angle itself.
+        return internal_opening(agn_kwargs, opening_owner(self.config.model, "none"))
 
     def energy_ledger(self, state, params, template_data=None) -> dict:
         """The composable runner's energy ledger, evaluated on request.
@@ -1031,6 +1070,12 @@ class AGNSEDComponent(TemplateThreading):
             _log_L_absorbed = jnp.log10(
                 jnp.maximum(jnp.asarray(state.derived["L_absorbed"]), 1e-30)
             )
+        _unit = state.sed_unit_log10
+        if is_composable_recipe(self.config.model) and _unit != 0.0:
+            # #1388 stage 3: every evaluation of the block runner (a preset name routes there
+            # too), the fracAGN window's provisional passes included, forms its SED in the chain
+            # unit (the host light it is compared with is hat).
+            agn_kwargs = {**agn_kwargs, "sed_unit_log10": _unit}
         _log_window_host = None
         if _log_L_absorbed is None:
             # No dust screen published an absorbed luminosity. Construction
@@ -1072,7 +1117,7 @@ class AGNSEDComponent(TemplateThreading):
 
             _lam_min, _lam_max = ir_frac_window[0] * 1.0e4, ir_frac_window[1] * 1.0e4
             # The host light in the window, for the realized fraction served on request.
-            _log_window_host = _log10_window(wave, _host, _lam_min, _lam_max)
+            _log_window_host = add_sed_unit(_log10_window(wave, _host, _lam_min, _lam_max), _unit)
             if _conserving:
                 # Under 'conserving' the disc keeps (1 - t) of the accretion power, so the AGN
                 # window light is affine in t, not proportional to it: two passes fix the line.
@@ -1187,33 +1232,19 @@ class AGNSEDComponent(TemplateThreading):
             mir_lnu = jnp.take(
                 comps_ext["disc"] + comps_ext["torus"] + comps_ext["polar"], to_diag, axis=-1
             )
-            mir_logs = _mir_logs(jnp.asarray(_MIR_DIAGNOSTIC_AA, dtype=wave.dtype), mir_lnu, 0.0)
+            mir_logs = _mir_logs(
+                jnp.asarray(_MIR_DIAGNOSTIC_AA, dtype=wave.dtype), mir_lnu, _unit
+            )  # #1388 stage 3
             agn_lines_for_kernel = agn_components["lines"]
             # nu L_nu at 12 and 6 um of the AGN's own emission: disc + torus +
             # polar dust of the runner's rescaled components (erg/s/Hz ~1e30,
             # representable in float32); the nu multiply is added in log space.
         else:
-            lbol_eval, use_ref, offset = reference_evaluation(agn_log_lbol, wave)
-            if use_ref:
-                # Disc shape can depend on L_bol (temperature), so evaluating a
-                # monolithic model wholly at the reference L_bol would give the
-                # WRONG shape. Hand the block its TRUE L_bol for shape
-                # (``agn_log_lbol_shape``) while the output MAGNITUDE stays on
-                # the reference so the L_lambda arithmetic stays in float32
-                # range; shape-invariant blocks ignore the kwarg. (#1206)
-                agn_kwargs = {**agn_kwargs, "agn_log_lbol_shape": jnp.asarray(agn_log_lbol)}
-            if self.config.model in monolithic_models_with_line_components():
-                # Line-only light for the instrument-only kernel (#2565); the
-                # total ``L_agn`` is unchanged.
-                L_agn_unit, line_components = agn_fn(
-                    wave, agn_log_lbol=lbol_eval, return_components=True, **agn_kwargs
-                )
-                lines_unit = line_components["lines"]
-            else:
-                L_agn_unit = agn_fn(wave, agn_log_lbol=lbol_eval, **agn_kwargs)
-                lines_unit = jnp.zeros_like(L_agn_unit)
-            L_agn = rescale(L_agn_unit, offset) if use_ref else L_agn_unit
-            agn_lines_monolithic = rescale(lines_unit, offset) if use_ref else lines_unit
+            # Line-only light for the instrument-only kernel (#2565); the total ``L_agn`` is
+            # unchanged.
+            L_agn, agn_lines_monolithic = _evaluate_named_model(
+                self.config.model, agn_fn, agn_kwargs, agn_log_lbol, wave, _unit
+            )
             L_2500_intrinsic = jnp.asarray(0.0)
             L_4400_intrinsic = jnp.asarray(0.0)
             agn_components = None
@@ -1244,7 +1275,7 @@ class AGNSEDComponent(TemplateThreading):
             log_L_6um, log_L_12um = mir_logs
         else:
             log_L_6um, log_L_12um = _mir_point_logs(
-                self.config.model, agn_fn, agn_kwargs, agn_log_lbol, wave.dtype
+                self.config.model, agn_fn, agn_kwargs, agn_log_lbol, wave.dtype, _unit
             )
 
         # Filter-integrate L_agn through the cached filter
@@ -1370,11 +1401,18 @@ class AGNSEDComponent(TemplateThreading):
                 agn_phot_lnu_precomp, agn_restband_lnu_precomp = self._band_table_phot(
                     params, band_table
                 )
+                # #1388 stage 3: table fluxes are physical; publish in hat units.
+                if _unit != 0.0:
+                    agn_phot_lnu_precomp = apply_log10_scale(agn_phot_lnu_precomp, -_unit)
+                    agn_restband_lnu_precomp = apply_log10_scale(agn_restband_lnu_precomp, -_unit)
             else:
                 if term_phot is not None:
                     # Rank-1 fast path (#1118): every sub-block is a fixed shape times its
                     # amplitude, so the filter integral is sum_k A_k R_kf with R_kf built once.
                     agn_phot_lnu_precomp = term_phot[0]
+                    # #1388 stage 3: rank-1 fluxes are physical; publish in hat units.
+                    if _unit != 0.0:
+                        agn_phot_lnu_precomp = apply_log10_scale(agn_phot_lnu_precomp, -_unit)
                 else:
                     agn_phot_lnu_precomp = jnp.asarray(
                         [
@@ -1525,6 +1563,7 @@ def _ir_frac_bundle(state, params, model, template_data) -> dict:
         log_agn = _log10_window(
             state.wave, state.derived["sed_agn"], window[0] * 1.0e4, window[1] * 1.0e4
         )
+        log_agn = add_sed_unit(log_agn, state.sed_unit_log10)
         log_rest = state.derived["log_agn_ir_frac_window_host"]
     else:
         log_rest = state.derived.get("log_L_absorbed")
@@ -1773,7 +1812,68 @@ def _mir_logs(diag_wave, lnu, scale):
     )
 
 
-def _mir_point_logs(model, agn_fn, agn_kwargs, agn_log_lbol, dtype):
+def _reference_split(model, agn_kwargs, agn_log_lbol, wave, unit):
+    """Luminosity, keywords and leftover log10 scale to evaluate a named AGN model with.
+
+    The float32 reference evaluation (``reference_evaluation``) must be applied exactly once.
+    A preset name routes through the block runner, which applies it itself and returns the SED
+    in ``sed_unit_log10``; it gets the true luminosity and nothing is left to rescale. A
+    self-contained model (``grahsp``, ``skirtor_stalevski``) is evaluated at the reference
+    luminosity here, with the true one handed over as ``agn_log_lbol_shape`` for any
+    luminosity-dependent shape, and the caller applies the leftover scale (#1206, #4449).
+
+    Parameters
+    ----------
+    model : str
+        AGN model name.
+    agn_kwargs : Mapping
+        Keyword arguments of the AGN function (for a preset, with ``sed_unit_log10`` when the
+        chain unit is not 1).
+    agn_log_lbol : float or array
+        Input AGN ``log10(L_bol / L_sun)``.
+    wave : ndarray, shape (n_wave,)
+        Wavelength grid [Angstrom]; its dtype decides whether the reference is used.
+    unit : float
+        Log10 of the SED unit.
+
+    Returns
+    -------
+    tuple
+        ``(agn_log_lbol_eval, kwargs, offset)``; ``offset`` is ``None`` when the output is
+        already in the SED unit.
+    """
+    if is_composable_recipe(model):
+        return agn_log_lbol, agn_kwargs, None
+    lbol_eval, use_ref, offset = reference_evaluation(agn_log_lbol, wave, unit=unit)
+    if use_ref:
+        agn_kwargs = {**agn_kwargs, "agn_log_lbol_shape": jnp.asarray(agn_log_lbol)}
+    return lbol_eval, agn_kwargs, offset if needs_rescale(use_ref, unit) else None
+
+
+def _evaluate_named_model(model, agn_fn, agn_kwargs, agn_log_lbol, wave, unit):
+    """SED and line-only SED of a named (not ``'composable'``) AGN model, in the SED unit.
+
+    Parameters are those of :func:`_reference_split`; ``agn_fn`` is the registered function.
+
+    Returns
+    -------
+    tuple of ndarray, shape (n_wave,)
+        ``(L_nu, L_nu_lines)`` [erg/s/Hz / 10**unit]; the lines are zero for a model that does
+        not separate them.
+    """
+    lbol_eval, kwargs, offset = _reference_split(model, agn_kwargs, agn_log_lbol, wave, unit)
+    if model in monolithic_models_with_line_components():
+        lnu, components = agn_fn(wave, agn_log_lbol=lbol_eval, return_components=True, **kwargs)
+        lines = components["lines"]
+    else:
+        lnu = agn_fn(wave, agn_log_lbol=lbol_eval, **kwargs)
+        lines = jnp.zeros_like(lnu)
+    if offset is None:
+        return lnu, lines
+    return rescale(lnu, offset), rescale(lines, offset)
+
+
+def _mir_point_logs(model, agn_fn, agn_kwargs, agn_log_lbol, dtype, unit):
     """``log10(nu L_nu)`` of a monolithic AGN's emitted SED at 6 and 12 um.
 
     The model is evaluated exactly at the two diagnostic wavelengths, so each value is the
@@ -1792,6 +1892,8 @@ def _mir_point_logs(model, agn_fn, agn_kwargs, agn_log_lbol, dtype):
         Input AGN ``log10(L_bol / L_sun)``.
     dtype : dtype
         Floating dtype of the wavelength grid.
+    unit : float
+        Log10 of the SED unit ``agn_kwargs`` was built for.
 
     Returns
     -------
@@ -1799,15 +1901,8 @@ def _mir_point_logs(model, agn_fn, agn_kwargs, agn_log_lbol, dtype):
         ``(log_L_6um, log_L_12um)`` [dex, log10(erg/s/Hz) + log10(Hz)].
     """
     diag_wave = jnp.asarray(_MIR_DIAGNOSTIC_AA, dtype=dtype)
-    lbol_eval, use_ref, offset = reference_evaluation(agn_log_lbol, diag_wave)
-    kwargs = dict(agn_kwargs)
-    if use_ref:
-        kwargs["agn_log_lbol_shape"] = jnp.asarray(agn_log_lbol)
-    if model in monolithic_models_with_line_components():
-        lnu = agn_fn(diag_wave, agn_log_lbol=lbol_eval, return_components=True, **kwargs)[0]
-    else:
-        lnu = agn_fn(diag_wave, agn_log_lbol=lbol_eval, **kwargs)
-    return _mir_logs(diag_wave, lnu, offset)
+    lnu, _ = _evaluate_named_model(model, agn_fn, agn_kwargs, agn_log_lbol, diag_wave, unit)
+    return _mir_logs(diag_wave, lnu, unit)
 
 
 _REGISTRY["agn"] = AGNSEDComponent

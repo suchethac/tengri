@@ -1606,3 +1606,23 @@ Measured limits (mock recovery, plain `ForwardModel.fit`, default budget 4 x (50
 ## `tengri.presets` is removed (2026-12-24, #3547)
 
 The package and its top-level names (`list_presets` and the preset factories) are gone, with no alias. Curated starting points live in `tengri.recipes`: a recipe returns the group dicts for `SEDModel.build`, so `SEDModel.build(ssp_data=ssp, observation=obs, **recipes.star_forming_photometry())` replaces a preset call. `tengri.list_recipes()` lists them.
+
+## `SEDModel.from_config` is removed (2026-12-24, #3547)
+
+`SEDModel.from_config`, `build_model_from_config`, the `[from_config]` table of `defaults.toml` and `resolve_short_names` are gone, with no alias. This also ends the 2026-09-09 entry above. `SEDModel.build` is the one way to build a model:
+
+| Old spelling | New spelling |
+| --- | --- |
+| `SEDModel.from_config(..., dust_attenuation_law="calzetti")` | `SEDModel.build(..., dust_attenuation={"type": "two_component", "law": "calzetti", "all_params": Fixed(DEFAULT)})` |
+
+## Emission-line marginalization moves to `Observation` (#3547)
+
+**Breaking.** The `eline_marginalize` and `eline_prior_type` arguments are removed from `Fitter`. These choices now live exclusively on the `Observation` via `LineTreatment`.
+
+| Old `Fitter` argument | New `Observation` configuration |
+| --- | --- |
+| `eline_marginalize=True` | `Observation(line_treatment=LineTreatment(mode="marginalized"))` |
+| `eline_marginalize=False` | `Observation(line_treatment=LineTreatment(mode="off"))` |
+| `eline_prior_type="flat"` | `Observation(line_treatment=LineTreatment(prior_type="flat"))` |
+| `eline_prior_type="cloudy"` | `Observation(line_treatment=LineTreatment(prior_type="cloudy"))` |
+| `eline_prior_type="model"` | `Observation(line_treatment=LineTreatment(prior_type="model"))` |

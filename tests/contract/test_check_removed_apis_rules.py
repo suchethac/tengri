@@ -62,6 +62,22 @@ def test_canonical_top_level_import_is_not_flagged(tmp_path):
     assert _reasons(tmp_path, "s.py", src) == []
 
 
+@pytest.mark.parametrize(
+    "src",
+    [
+        "from tengri import SEDModel\nm = SEDModel.from_config('ssp.h5')\n",
+        "import tengri\nm = tengri.SEDModel.from_config('ssp.h5')\n",
+    ],
+)
+def test_sedmodel_from_config_is_flagged(tmp_path, src):
+    found = _reasons(tmp_path, "s.py", src)
+    assert len(found) == 1 and "SEDModel.from_config" in found[0]
+
+
+def test_other_from_config_is_not_flagged(tmp_path):
+    assert not _reasons(tmp_path, "s.py", "b = Bibliography.from_config(None)\n")
+
+
 def test_model_method_precompute_spectroscopy_is_flagged(tmp_path):
     found = _reasons(tmp_path, "s.py", "model.precompute_spectroscopy(wave)\n")
     assert len(found) == 1

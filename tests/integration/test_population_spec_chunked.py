@@ -93,7 +93,7 @@ def test_spectrum_chunked_consistency_multiple_calls(ssp, spec, wave_obs):
         np.testing.assert_array_equal(fluxes_chunked[i], fluxes_chunked[0])
 
     # Chunked should match unchunked (bitwise)
-    np.testing.assert_allclose(fluxes_chunked[0], fluxes_unchunked[0], rtol=1e-12, atol=1e-15)
+    np.testing.assert_allclose(fluxes_chunked[0], fluxes_unchunked[0], rtol=1e-12, atol=0.0)
 
 
 def test_spectrum_chunked_across_wavelengths(ssp, spec):
@@ -128,6 +128,6 @@ def test_spectrum_chunked_across_wavelengths(ssp, spec):
             flux_c,
             flux_u,
             rtol=1e-12,
-            atol=1e-15,
+            atol=0.0,
             err_msg=f"Mismatch for wave_rest_range={wave_rest_range}",
         )

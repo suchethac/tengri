@@ -51,6 +51,7 @@ from tengri.components.agn.nlr_cloudy import (
     compute_nlr_sed_synthesizer,
     compute_nlr_sed_synthesizer_spectra,
     load_cue_agn_weights,
+    load_synthesizer_nebular_spectra,
 )
 from tengri.utils.physics_constants import L_SUN as _L_SUN_ERG
 
@@ -373,12 +374,18 @@ def nlr_synthesizer_block(
 NLR_SYNTHESIZER_LOGN = 4.0
 
 
+def _load_nlr_spectra():
+    """Spectra table of the installed NLR grid, threaded as the block's ``templates``."""
+    return load_synthesizer_nebular_spectra(_resolve_synthesizer_grid("nlr"), "nlr")
+
+
 @register_agn_block(
     "nlr",
     "synthesizer_spectra",
     citation="Lovell et al. 2025 (Open J. Astrophys.); Roper et al. 2026 (JOSS): Synthesizer",
     status="production",
     short_doc="Synthesizer UnifiedAGN NLR reprocessed nebular spectrum",
+    template_loader=_load_nlr_spectra,
 )
 def nlr_synthesizer_spectra_block(
     wavelength: Array,
@@ -395,6 +402,7 @@ def nlr_synthesizer_spectra_block(
     agn_nlr_logZ: float = DEFAULT_AGN_NLR_LOGZ,
     agn_log_mbh: float = DEFAULT_AGN_LOG_MBH,
     agn_log_ledd: float = DEFAULT_AGN_LOG_LEDD,
+    templates=None,
     **_params,
 ) -> tuple[Array, Array]:
     r"""NLR reprocessed nebular spectrum reproducing Synthesizer's UnifiedAGN.
@@ -430,6 +438,7 @@ def nlr_synthesizer_spectra_block(
         neb_logn=agn_nlr_logn,
         neb_logZ_gas=agn_nlr_logZ,
         region="nlr",
+        _template=templates,
     )
     L_lambda = L_nu * (_C_AA_PER_S / wave_aa**2)
     return jnp.zeros_like(L_lambda), L_lambda
