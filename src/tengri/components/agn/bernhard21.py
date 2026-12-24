@@ -3,7 +3,7 @@
 
 Implements the Bernhard+2021 empirical AGN IR templates (AGN_A, AGN_B, AGN_Siem)
 repackaged from the iragnsep package v7.3.2 (MIT license). The templates are
-empirical median SEDs of 100 Swift-BAT X-ray-selected local AGN at z < 0.3.
+empirical average SEDs of 100 Swift-BAT X-ray-selected local AGN at z < 0.3.
 
 References
 ----------
@@ -160,7 +160,7 @@ def bernhard21_agn_lnu(wave_aa, log_l_ir, log_si_ratio, *, template):
     **Template AGN_A** carries an intrinsic UV-optical power law below 1 micron,
     which overlaps any accretion-disc block.
 
-    **Approximation**: these are empirical median templates; they are not
+    **Approximation**: these are empirical average templates; they are not
     physically motivated radiative-transfer models.
 
     References
