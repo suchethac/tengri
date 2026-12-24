@@ -1123,8 +1123,8 @@ def _b_band_fallback_l_nu(
     Notes
     -----
     **JIT-compatible**: yes. The log path forms ``BC_B`` as a log-sum-exp of the two power
-    terms, so no linear luminosity is materialized. The linear path replaces ``L = 0`` by a
-    safe value before the power law (``BC_B`` diverges there because ``k1 < 0``), so the
+    terms, so no linear luminosity is materialized. Both paths replace ``L = 0`` by a safe
+    value before the power law (``BC_B`` diverges there because ``k1 < 0``), so the
     gradient stays finite.
     """
     c1, k1, c2, k2 = _HOPKINS07_BC_B_COEFFS
@@ -1135,13 +1135,15 @@ def _b_band_fallback_l_nu(
         bc_b = c1 * x**k1 + c2 * x**k2
         return jnp.where(positive, L_bol / (bc_b * _NU_B_HZ), 0.0)
     log_L = jnp.asarray(log_L_agn_bol)
+    nonzero = log_L != -jnp.inf
+    log_L = jnp.where(nonzero, log_L, _LOG10_HOPKINS07_LREF)
     lx = log_L - _LOG10_HOPKINS07_LREF
     # log10(BC_B) = log10(c1 x^k1 + c2 x^k2), evaluated as a log-sum-exp.
     log_bc_b = (
         jnp.logaddexp((math.log10(c1) + k1 * lx) * _LN10, (math.log10(c2) + k2 * lx) * _LN10)
         / _LN10
     )
-    return _pow10(log_L - log_bc_b - math.log10(_NU_B_HZ))
+    return jnp.where(nonzero, _pow10(log_L - log_bc_b - math.log10(_NU_B_HZ)), 0.0)
 
 
 def radio_agn(
