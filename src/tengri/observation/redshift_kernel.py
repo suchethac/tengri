@@ -4,7 +4,8 @@
 One function. Single source of truth for the rest→observer-frame SED
 transform across the forward model. Built on top of DSPS's photometry
 primitive at ``dsps.photometry.photometry_kernels._obs_flux_ssp`` and
-tengri's own ``luminosity_distance`` wrapper around DSPS's cosmology.
+tengri's own ``luminosity_distance`` (in ``tengri.utils.cosmology``, which
+integrates E(z) itself rather than calling DSPS).
 
 Convention:
 
@@ -76,8 +77,8 @@ def shift_to_obs_frame(
     :func:`dsps.photometry.photometry_kernels._obs_flux_ssp` plus a
     range-safe ``(1+z) / (4π d_L²)`` F_ν conversion applied as a log10 offset
     via :func:`tengri.utils.scale.apply_log10_scale`. ``d_L`` comes from
-    :func:`tengri.cosmology.luminosity_distance` (which delegates to
-    DSPS and applies the standard 10-pc convention at z=0).
+    :func:`tengri.cosmology.luminosity_distance` (which integrates E(z) in
+    ``tengri.utils.cosmology`` and applies the standard 10-pc convention at z=0).
 
     References
     ----------
