@@ -6,26 +6,30 @@ history using the closed-box / leaky-box analytic framework. This couples
 metallicity to the SFH self-consistently, reducing the free parameter count
 by eliminating the need for a separate metallicity parameter.
 
-The model follows the gas regulator framework of Bellstedt et al. (2020,
-2021; ProSpect) and Leja et al. (2019; Prospector):
+The closed box is the one Bellstedt et al. (2020, Sec. 3.1.2 and 5.2) use in ProSpect,
+f_gas = exp(-(Z - Z_initial) / y), with Z_initial = 0. That paper has no outflow; the
+leaky box here is the solution of the gas and metal balance given in
+:func:`closed_box_metallicity`:
 
-    Closed box:  Z(t) = y * ln(1 / f_gas(t))
-    Leaky box:   Z(t) = y / (1 + eta) * ln(1 / f_gas(t))
+    Closed box:  Z(t) = y * ln(M_gas,0 / M_gas(t))
+    Leaky box:   Z(t) = y * (1 - R) / (1 - R + eta) * ln(M_gas,0 / M_gas(t))
 
-where y is the nucleosynthetic yield, eta is the mass-loading factor
-(outflow rate / SFR), and f_gas is the gas fraction.
+where y is the nucleosynthetic yield per unit mass locked in long-lived stars, R the
+return fraction, eta the mass-loading factor (outflow rate / SFR), and M_gas,0 the
+initial gas mass.
 
 References
 ----------
 
 - Bellstedt et al. 2020 (MNRAS 498, 5581): ProSpect chemical evolution
-- Bellstedt et al. 2021 (MNRAS 503, 3309): Shark + ProSpect validation
-- Leja et al. 2019 (ApJ 876, 3): Prospector continuity SFH
+- Bellstedt et al. 2021 (MNRAS 503, 3309): the mass-metallicity relation inferred with it
 - Tinsley 1980 (Fundamentals of Cosmic Physics 5, 287): closed-box model
 
 """
 
 from __future__ import annotations
+
+import math
 
 import jax.numpy as jnp
 
@@ -65,9 +69,9 @@ def closed_box_metallicity(
         Typical range: 0.5-3 for dwarf galaxies, 0-0.5 for massive galaxies.
         [dimensionless]
     f_gas_init : float, optional
-        Initial gas fraction :math:`M_{\rm gas} / (M_{\rm gas} + M_{\star})` at
-        earliest cosmic time. Default: 0.9 (galaxy starts gas-dominated).
-        [dimensionless, in (0,1)]
+        Initial gas mass as a fraction of the reservoir :math:`M_{\rm tot}` defined in
+        Notes. Default: 0.9. At 0.5 or below the gas runs out before the last step and the
+        result is a floor value. [dimensionless, in (0.5, 1)]
     return_frac : float, optional
         Instantaneous recycling fraction: fraction of formed stellar mass
         returned to the ISM via winds/SNe. Default: 0.4 (Chabrier IMF;
@@ -82,25 +86,36 @@ def closed_box_metallicity(
     -----
     **JIT-compatible**: yes, all operations use ``jnp`` primitives.
 
-    The closed-box and leaky-box chemical evolution models compute metallicity
-    from the integrated SFR history:
+    Instantaneous recycling with an outflow at the metallicity of the gas and no inflow:
 
     .. math::
 
-        Z(t) = \frac{y_{\rm eff}}{1} \ln\left( \frac{1}{f_{\rm gas}(t)} \right)
+        \frac{dM_{\rm gas}}{dt} = -(1 - R + \eta)\,\psi, \qquad
+        \frac{d(Z M_{\rm gas})}{dt} = y (1 - R)\,\psi - (1 - R + \eta)\,Z \psi
 
-    where :math:`y_{\rm eff} = y / (1 + \eta)` is the effective yield and
-    :math:`f_{\rm gas}(t)` is the gas fraction at time t.
-
-    Gas mass evolution:
+    where :math:`\psi` is the star formation rate [Msun/yr], :math:`R` the return fraction,
+    :math:`\eta` the mass-loading factor and :math:`y` the yield per unit mass locked in
+    long-lived stars. For metal-free initial gas the solution is
 
     .. math::
 
-        M_{\rm gas}(t) = M_{\rm gas,0} - (1 - R) M_{\star,{\rm formed}}(t)
-        - \eta M_{\star,{\rm formed}}(t)
+        Z(t) = y\,\frac{1 - R}{1 - R + \eta}\,
+        \ln\frac{M_{\rm gas,0}}{M_{\rm gas}(t)}, \qquad
+        M_{\rm gas}(t) = M_{\rm gas,0} - (1 - R + \eta)\,M_{\rm formed}(t)
 
-    where :math:`M_{\star,{\rm formed}}` is the cumulative integral of SFR,
-    :math:`R` is the return fraction, and :math:`\eta` is the mass loading factor.
+    with :math:`M_{\rm formed}(t)` [Msun] the integral of the star formation rate.
+
+    **Mass scale**: :math:`M_{\rm gas,0} = f_{\rm gas,init} M_{\rm tot}` and
+    :math:`M_{\rm tot} = (1 - R + \eta) M_{\rm formed}({\rm today}) / (1 - f_{\rm gas,init})`.
+    The reservoir therefore grows with the mass formed, and the present-day metallicity
+
+    .. math::
+
+        Z({\rm today}) = y\,\frac{1 - R}{1 - R + \eta}\,
+        \ln\frac{f_{\rm gas,init}}{2 f_{\rm gas,init} - 1}
+
+    depends on the four parameters only. The star formation history sets the path to it,
+    not the end point.
 
     **Computation order**: The input grid is in lookback time (youngest first).
     Internally, the code reverses to cosmic time order (oldest first) to integrate
@@ -116,9 +131,6 @@ def closed_box_metallicity(
        reconstruction of the cosmic star formation history and metallicity evolution
        by galaxy type," MNRAS, 498, 5581 (2020). arXiv:2005.11917.
        https://doi.org/10.1093/mnras/staa2620
-    .. [3] J. Leja et al., "How to Measure Galaxy Star Formation Histories.
-       II. Nonparametric Models," ApJ, 876, 3 (2019). arXiv:1811.03637.
-       https://doi.org/10.3847/1538-4357/ab133c
     """
     # Reverse to cosmic time order (oldest first)
     sfr_cosmic = sfr[::-1]
@@ -161,14 +173,9 @@ def closed_box_metallicity(
     m_gas = m_gas_init - net_lock_frac * mass_formed_cumulative
     m_gas = jnp.maximum(m_gas, 1e-10 * m_total)  # floor to prevent log(0)
 
-    # Gas fraction
-    m_star_net = (1.0 - return_frac) * mass_formed_cumulative
-    f_gas = m_gas / (m_gas + m_star_net)
-    f_gas = jnp.clip(f_gas, 1e-6, 1.0)
-
-    # Metallicity: leaky-box formula
-    y_eff = yield_y / (1.0 + eta_outflow)
-    z_metal = y_eff * jnp.log(1.0 / f_gas)
+    # Solution of the gas and metal balance (see Notes)
+    y_eff = yield_y * (1.0 - return_frac) / net_lock_frac
+    z_metal = y_eff * jnp.log(m_gas_init / m_gas)
     z_metal = jnp.maximum(z_metal, 1e-8)  # floor at ~10^-8
 
     # Convert to log10(Z/Zsun)
@@ -177,6 +184,32 @@ def closed_box_metallicity(
 
     # Reverse back to lookback time order (youngest first)
     return log_z_solar[::-1]
+
+
+def present_day_logzsol(
+    yield_y: float, eta_outflow: float, f_gas_init: float, return_frac: float
+) -> float:
+    r"""Present-day metallicity of :func:`closed_box_metallicity` from its four parameters.
+
+    Parameters
+    ----------
+    yield_y, eta_outflow, f_gas_init, return_frac : float
+        As in :func:`closed_box_metallicity`. [dimensionless]
+
+    Returns
+    -------
+    float
+        log10(Z/Zsun) at the last step, not clipped. [dex]
+
+    Notes
+    -----
+    The end-point equation in :func:`closed_box_metallicity`. It rises with the yield and
+    falls with the other three. Plain Python floats, for build-time checks; not JIT-traced.
+    """
+    prefactor = yield_y * (1.0 - return_frac) / (1.0 - return_frac + eta_outflow)
+    # Present-day over initial gas mass, with the 0.01 floor of the mass scale.
+    gas_left = 1.0 - max(1.0 - f_gas_init, 0.01) / f_gas_init
+    return math.log10(prefactor * math.log(1.0 / gas_left) / Z_SUN)
 
 
 def closed_box_metallicity_anchored(

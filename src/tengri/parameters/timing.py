@@ -437,7 +437,7 @@ def reference_timing_fracs(spec, params, ref_z):
     from tengri.parameters.resolve import merge_fixed_params
 
     scale = float(age_at_z(0.0)) / float(age_at_z(ref_z))
-    fixed = merge_fixed_params(spec, {})
+    fixed = merge_fixed_params(spec.untied(), {})
     frac_names = timing_frac_params({*params, *fixed})
     out = dict(params)
     for name in frac_names:

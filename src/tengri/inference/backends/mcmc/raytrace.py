@@ -282,7 +282,7 @@ def UpdateV(momentum, grad, D, step_size):
     # Matches C code: if (!mnorm || !gnorm) return 0;
     # Without this, unit_g = grad/0 → NaN, poisoning the entire chain.
     # This matters for KDK at stationary points (e.g. mode of a Gaussian).
-    zero = jnp.float64(0.0) if momentum.dtype == jnp.float64 else jnp.float32(0.0)
+    zero = jnp.zeros((), momentum.dtype)
     zero_result = (momentum, zero, norm_v, norm_g, zero, zero, jnp.ones_like(zero), zero)
 
     def _refract(_):
