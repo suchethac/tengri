@@ -13,7 +13,9 @@ from typing import Any
 
 from tengri.citations.associations import (
     AGN_BLR_CITATIONS,
+    AGN_DISC_CITATIONS,
     AGN_NLR_CITATIONS,
+    AGN_TORUS_CITATIONS,
     BACKEND_CITATIONS,
     CORE_CITATIONS,
     DLA_CITATIONS,
@@ -87,13 +89,9 @@ def _citations_from_components(obj: Any) -> list[str]:
             # Call citations() on each component if it exists.
             citations_fn = getattr(component, "citations", None)
             if citations_fn is not None and callable(citations_fn):
-                try:
-                    keys = citations_fn()
-                    if keys:
-                        out.extend(keys)
-                except Exception:
-                    # Silently skip components with broken citations() methods.
-                    continue
+                keys = citations_fn()
+                if keys:
+                    out.extend(keys)
     except TypeError:
         # components is not iterable; silently skip.
         return out
@@ -432,9 +430,11 @@ def _keys_from_live_registry(obj: Any) -> list[str]:
 
     _push(getattr(spec, "agn_model", None))
 
-    # Composable AGN NLR/BLR blocks map to a LIST of keys (the Synthesizer
+    # Composable AGN blocks map to a LIST of keys (the Synthesizer
     # variants cite BOTH Synthesizer papers: Lovell 2025 + Roper 2026).
     for attr, table in (
+        ("agn_disc_block", AGN_DISC_CITATIONS),
+        ("agn_torus_block", AGN_TORUS_CITATIONS),
         ("agn_nlr_block", AGN_NLR_CITATIONS),
         ("agn_blr_block", AGN_BLR_CITATIONS),
     ):
@@ -477,7 +477,7 @@ def _keys_from_live_registry(obj: Any) -> list[str]:
         out.extend(RADIO_CITATIONS)
 
     if getattr(obj, "_uses_shock", False):
-        out.extend(SHOCK_CITATIONS[getattr(spec, "shock_model", "mappings")])
+        out.extend(SHOCK_CITATIONS.get(getattr(spec, "shock_model", "mappings"), []))
 
     # Molecular H2: the live model gates on ``_uses_molecular`` the way it does
     # on ``_uses_shock``, and the selected H2-H2 rate set rides on the spec.
