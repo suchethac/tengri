@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
 """A component that still uses a removed contract-method name is refused, never ignored."""
 
 import pytest
