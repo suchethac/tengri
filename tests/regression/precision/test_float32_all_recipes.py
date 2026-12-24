@@ -82,13 +82,7 @@ DEX_ATOL = 1e-4
 GRAD_RTOL = 1e-3
 
 #: (recipe, point, check) -> reason with the measured value. Everything else must pass.
-_REVERSE = (
-    "#1388: reverse mode d log F / d log M is {f32} in float32 vs {f64} in float64 (jvp exact)"
-)
-XFAIL = {
-    ("agn_panchromatic", "draw", "grad"): _REVERSE.format(f32="0.71487", f64="2.30259"),
-    ("composable_agn", "draw", "grad"): _REVERSE.format(f32="1.05471", f64="2.30258"),
-}
+XFAIL = {}
 
 
 def _run_probe(recipe, point, x64, params_path):
