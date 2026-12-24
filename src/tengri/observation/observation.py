@@ -2716,7 +2716,7 @@ class Observation:
                     state.derived.get("phot_band_spec"),
                     z,
                     igm_factor,
-                    foreground_trans,
+                    foreground=foreground_trans,
                 )
                 neb_chunks = state.derived.get("nebular_phot_lnu_subband_screened_precomp")
                 if neb_chunks is not None:
