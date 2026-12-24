@@ -68,6 +68,7 @@ from tengri.components.nebular.agn_nebular import (
     _log_qh_from_lacc,
     agn_nlr_cue,
 )
+from tengri.utils.host_array import cache_per_float_dtype
 from tengri.utils.physics_constants import L_SUN as _L_SUN_ERG_S
 from tengri.utils.scale import apply_log10_scale, log10_magnitude
 
@@ -81,14 +82,12 @@ __all__ = [
     "get_synthesizer_blr_backend",
     "get_synthesizer_nlr_backend",
     "load_cue_agn_weights",
+    "load_synthesizer_nebular_spectra",
 ]
 
 #: Default location of the Cue emulator weights (built by the user; data-gated).
 _DEFAULT_CUE_WEIGHTS_PATH = "data/cue_weights.npz"
 
-_FELTRE_BACKEND: FeltreNLRBackend | None = None
-_SYNTHESIZER_BACKEND: SynthesizerNLRBackend | None = None
-_SYNTHESIZER_BLR_BACKEND: SynthesizerBLRBackend | None = None
 _CUE_AGN_BACKEND = None  # lazy CueBackend for the AGN-ionized NLR block
 
 
@@ -121,12 +120,13 @@ def _eager_construction():
     return jax.ensure_compile_time_eval()
 
 
+@cache_per_float_dtype
 def get_feltre_backend(grid_path: str | None = None) -> FeltreNLRBackend:
-    """Lazy singleton accessor for :class:`FeltreNLRBackend`.
+    """Cached accessor for :class:`FeltreNLRBackend`, one per path and float dtype.
 
-    Subsequent calls return the same instance unless a fresh ``grid_path``
-    is supplied. Loading the HDF5 grid is the slow step (~1 s) and we
-    cache it for the duration of the Python process.
+    Loading the HDF5 grid is the slow step (~1 s), so repeat calls with the same path
+    and the same process precision reuse the instance. A call with another
+    ``grid_path`` does not change what the default returns.
 
     Parameters
     ----------
@@ -144,23 +144,18 @@ def get_feltre_backend(grid_path: str | None = None) -> FeltreNLRBackend:
     FileNotFoundError
         If the grid file does not exist at the resolved path.
     """
-    global _FELTRE_BACKEND
-    if grid_path is not None or _FELTRE_BACKEND is None:
-        with _eager_construction():
-            _FELTRE_BACKEND = (
-                FeltreNLRBackend() if grid_path is None else FeltreNLRBackend(grid_path)
-            )
-    return _FELTRE_BACKEND
+    with _eager_construction():
+        return FeltreNLRBackend() if grid_path is None else FeltreNLRBackend(grid_path)
 
 
+@cache_per_float_dtype
 def get_synthesizer_nlr_backend(grid_path: str) -> SynthesizerNLRBackend:
-    """Lazy singleton accessor for :class:`SynthesizerNLRBackend`.
+    """Cached accessor for :class:`SynthesizerNLRBackend`, one per path and float dtype.
 
     Synthesizer AGN NLR grids are not packaged with tengri (they are
     generated via the `grid-generation` companion repo and can be many
-    GB), so a path must be supplied explicitly on first call. Subsequent
-    calls reuse the cached instance unless a different ``grid_path`` is
-    provided.
+    GB), so a path must be supplied explicitly. Repeat calls with the same
+    path and the same process precision reuse the cached instance.
 
     Parameters
     ----------
@@ -172,20 +167,16 @@ def get_synthesizer_nlr_backend(grid_path: str) -> SynthesizerNLRBackend:
     SynthesizerNLRBackend
         Initialized backend.
     """
-    global _SYNTHESIZER_BACKEND
-    if _SYNTHESIZER_BACKEND is None or _SYNTHESIZER_BACKEND.grid_path != grid_path:
-        with _eager_construction():
-            _SYNTHESIZER_BACKEND = SynthesizerNLRBackend(grid_path)
-    return _SYNTHESIZER_BACKEND
+    with _eager_construction():
+        return SynthesizerNLRBackend(grid_path)
 
 
+@cache_per_float_dtype
 def get_synthesizer_blr_backend(grid_path: str) -> SynthesizerBLRBackend:
-    """Lazy singleton accessor for :class:`SynthesizerBLRBackend`.
+    """Cached accessor for :class:`SynthesizerBLRBackend`, one per path and float dtype.
 
     Mirrors :func:`get_synthesizer_nlr_backend` for the broad-line-region grid.
-    A path must be supplied on first call (Synthesizer AGN grids are not packaged
-    with tengri); subsequent calls reuse the cached instance unless a different
-    ``grid_path`` is given.
+    A path must be supplied (Synthesizer AGN grids are not packaged with tengri).
 
     Parameters
     ----------
@@ -197,11 +188,8 @@ def get_synthesizer_blr_backend(grid_path: str) -> SynthesizerBLRBackend:
     SynthesizerBLRBackend
         Initialized backend.
     """
-    global _SYNTHESIZER_BLR_BACKEND
-    if _SYNTHESIZER_BLR_BACKEND is None or _SYNTHESIZER_BLR_BACKEND.grid_path != grid_path:
-        with _eager_construction():
-            _SYNTHESIZER_BLR_BACKEND = SynthesizerBLRBackend(grid_path)
-    return _SYNTHESIZER_BLR_BACKEND
+    with _eager_construction():
+        return SynthesizerBLRBackend(grid_path)
 
 
 _LOG10_L_SUN_ERG_S = math.log10(_L_SUN_ERG_S)
@@ -734,6 +722,34 @@ def compute_blr_sed_synthesizer(
     )
 
 
+def load_synthesizer_nebular_spectra(grid_path: str, region: str) -> jnp.ndarray | None:
+    r"""Load the ``/spectra/nebular`` table of a Synthesizer AGN grid.
+
+    The ``synthesizer_spectra`` blocks register it as their ``template_loader``: the
+    table is most of the grid (4.7 MB for the test grids) and would otherwise be a
+    constant in every compiled function.
+
+    Parameters
+    ----------
+    grid_path : str
+        Path to a Synthesizer AGN HDF5 grid.
+    region : {"nlr", "blr"}
+        Which cached backend holds it.
+
+    Returns
+    -------
+    ndarray or None
+        Nebular :math:`L_\nu` per unit bolometric luminosity [1/Hz], six grid axes then
+        wavelength; ``None`` if the file has no spectra.
+
+    Notes
+    -----
+    **JIT-compatible**: no, deliberately; it must run before tracing.
+    """
+    get = get_synthesizer_blr_backend if region == "blr" else get_synthesizer_nlr_backend
+    return get(grid_path).grid.nebular_per_lbol
+
+
 def compute_nlr_sed_synthesizer_spectra(
     wavelength: jnp.ndarray,
     log10_l_disc_bol_erg: float | jnp.ndarray,
@@ -745,6 +761,7 @@ def compute_nlr_sed_synthesizer_spectra(
     neb_logn: float = 4.0,
     neb_logZ_gas: float = -2.0,
     region: str = "nlr",
+    _template: jnp.ndarray | None = None,
     **_kwargs,
 ) -> jnp.ndarray:
     r"""Reprocessed NLR/BLR :math:`L_\nu` reproducing Synthesizer's UnifiedAGN.
@@ -773,6 +790,9 @@ def compute_nlr_sed_synthesizer_spectra(
         Photoionization knobs (log U, log n_H, log Z absolute).
     region : {"nlr", "blr"}, optional
         Which grid (and backend) to read. Default ``"nlr"``.
+    _template : ndarray or None, optional
+        The grid's spectra (:func:`load_synthesizer_nebular_spectra`) as a traced
+        argument. ``None`` reads them from the cached backend.
 
     Returns
     -------
@@ -807,4 +827,5 @@ def compute_nlr_sed_synthesizer_spectra(
         log_metallicity=neb_logZ_gas,
         log_ionU=neb_logU,
         log_nH=neb_logn,
+        _template=_template,
     )

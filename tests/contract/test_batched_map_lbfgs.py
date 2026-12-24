@@ -3,8 +3,8 @@
 
 The batched MAP must agree with the per-galaxy :class:`Fitter` MAP in every
 standardized parameter, and both must be stationary by the same Newton-decrement
-measure. The Adam driver is kept as ``optimizer="adam"`` and must reproduce the
-previous driver at a fixed step count.
+measure. The Adam driver is kept as ``optimizer="adam"`` and must reproduce a
+plain per-galaxy Adam loop at a fixed step count.
 
 Runs on the synthetic narrow SSP (no ``data/ssp_*.h5`` needed).
 """
@@ -22,6 +22,7 @@ from tengri.inference.batched_spectro import batched_neg_log_posterior, fit_spec
 from tengri.inference.context import InferenceContext
 from tengri.inference.fitter import Fitter
 from tengri.observation.batched import build_spectro_batches
+from tests.contract._batched_map_reference import per_galaxy_map
 from tests.contract.test_batched_spectro_loglik import _MASS, _mock_catalog, _record
 from tests.contract.test_batched_spectrum_forward import _banded
 
@@ -34,11 +35,6 @@ _DECREMENT_BAR = 1e-8
 _STANDARDIZED_TOL = 1e-4
 #: Slack in nats on the objective comparison at a non-stationary Fitter point.
 _OBJECTIVE_SLACK = 1e-9
-
-#: Adam driver on the three mocks, seed 0, 25 steps, recorded on the previous driver.
-#: Masses re-recorded for the dpl onset knots (#4366): moves of at most 1.1e-4 dex.
-_ADAM25_MASS = np.array([9.991844134168893, 10.307592946974864, 9.473216872195026])
-_ADAM25_NLP = np.array([311651.6955499946, 2650388.9314064053, 19696851.196080387])
 
 
 def _dpl_template(ssp, wave, resolution, *, redshift):
@@ -156,7 +152,12 @@ def test_batched_map_matches_fitter_map_and_is_stationary(synthetic_ssp, templat
             )
 
 
-def test_adam_option_reproduces_the_previous_driver(template, batches):
+def test_adam_option_matches_a_per_galaxy_loop(template, batches):
+    ref, ref_nlp = per_galaxy_map(template, batches, optimizer="adam", n_steps=25)
     result = fit_spectra_map_vmap(template, batches, optimizer="adam", n_steps=25)
-    np.testing.assert_allclose(np.asarray(result["params"][_MASS]), _ADAM25_MASS, rtol=1e-12)
-    np.testing.assert_allclose(np.asarray(result["nlp"]), _ADAM25_NLP, rtol=1e-12)
+    assert set(result["params"]) == set(ref)
+    for name, values in ref.items():
+        np.testing.assert_allclose(
+            np.asarray(result["params"][name]), values, rtol=1e-12, atol=0.0, err_msg=name
+        )
+    np.testing.assert_allclose(np.asarray(result["nlp"]), ref_nlp, rtol=1e-12, atol=0.0)

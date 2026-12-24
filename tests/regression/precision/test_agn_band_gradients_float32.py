@@ -19,14 +19,14 @@ pytestmark = [pytest.mark.regression_bug, pytest.mark.slow]
 
 PROBE = Path(__file__).with_name("_float32_agn_grad_probe.py")
 REPO = Path(__file__).resolve().parents[3]
-#: Relative agreement required of float32 against float64 (measured 1e-4 or better).
+#: Relative agreement required of float32 against float64 (measured 5e-4 or better).
 RTOL = 2e-3
 
 
-def _run(x64, params_path):
+def _run(x64):
     env = {**os.environ, "JAX_ENABLE_X64": "1" if x64 else "0", "JAX_PLATFORMS": "cpu"}
     done = subprocess.run(
-        [sys.executable, str(PROBE), str(params_path)],
+        [sys.executable, str(PROBE)],
         env=env,
         cwd=REPO,
         capture_output=True,
@@ -38,10 +38,9 @@ def _run(x64, params_path):
     return json.loads(lines[-1][len("GRAD_JSON ") :])
 
 
-def test_agn_band_flux_gradients_agree_in_float32(tmp_path):
-    params = tmp_path / "params.json"
-    f64 = _run(True, params)
-    f32 = _run(False, params)
+def test_agn_band_flux_gradients_agree_in_float32():
+    f64 = _run(True)
+    f32 = _run(False)
     for name, want in f64.items():
         assert np.isfinite(want) and np.isfinite(f32[name]), name
         assert want != 0.0 and f32[name] != 0.0, name
