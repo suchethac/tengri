@@ -76,8 +76,8 @@ class TestExtremeDust:
             dust_tau_bc=3.0,
         )
 
-        fuv_clean = float(model_clean.predict_sed_quantities(params_clean).fuv_flux)
-        fuv_dusty = float(model_dusty.predict_sed_quantities(params_dusty).fuv_flux)
+        fuv_clean = float(model_clean._predict_sed_quantities(params_clean).fuv_flux)
+        fuv_dusty = float(model_dusty._predict_sed_quantities(params_dusty).fuv_flux)
 
         assert fuv_dusty < fuv_clean * 0.01, (
             f"Extreme dust UV suppression: {fuv_dusty / fuv_clean:.4f}, expected < 0.01"
@@ -122,7 +122,7 @@ class TestZeroDust:
             dust_tau_bc=0.0,
             dust_tau_diff=0.0,
         )
-        sed_q = model.predict_sed_quantities(params)
+        sed_q = model._predict_sed_quantities(params)
 
         # Intrinsic FUV should equal observed FUV at zero dust
         fuv = float(sed_q.fuv_flux)
@@ -240,8 +240,8 @@ class TestMetallicityExtremes:
         model_lo, params_lo = _make_model(ssp_data, filters, met_logzsol=-1.5)
         model_sol, params_sol = _make_model(ssp_data, filters, met_logzsol=0.0)
 
-        uv_lo = float(model_lo.predict_sed_quantities(params_lo).rest_uv_color)
-        uv_sol = float(model_sol.predict_sed_quantities(params_sol).rest_uv_color)
+        uv_lo = float(model_lo._predict_sed_quantities(params_lo).rest_uv_color)
+        uv_sol = float(model_sol._predict_sed_quantities(params_sol).rest_uv_color)
 
         assert uv_lo < uv_sol, f"Low-Z U-V={uv_lo:.2f} should be bluer than solar U-V={uv_sol:.2f}"
 
@@ -250,8 +250,8 @@ class TestMetallicityExtremes:
         model_sol, params_sol = _make_model(ssp_data, filters, met_logzsol=0.0)
         model_hi, params_hi = _make_model(ssp_data, filters, met_logzsol=0.2)
 
-        uv_sol = float(model_sol.predict_sed_quantities(params_sol).rest_uv_color)
-        uv_hi = float(model_hi.predict_sed_quantities(params_hi).rest_uv_color)
+        uv_sol = float(model_sol._predict_sed_quantities(params_sol).rest_uv_color)
+        uv_hi = float(model_hi._predict_sed_quantities(params_hi).rest_uv_color)
 
         assert uv_hi > uv_sol, (
             f"High-Z U-V={uv_hi:.2f} should be redder than solar U-V={uv_sol:.2f}"

@@ -207,7 +207,7 @@ def test_no_call_site_uses_the_bare_property_form():
             if rel in _ALLOWED or "archive" in path.parts or "auto_examples" in path.parts:
                 continue
             for i, line in _code_lines(path):
-                if _NO_PARENS.search(line) and "predict_rest_sed" not in line:
+                if _NO_PARENS.search(line):
                     offenders.append(f"{rel}:{i}: {line.strip()}")
     assert not offenders, "bare .rest_sed / .obs_sed (missing call parens):\n" + "\n".join(
         offenders[:20]

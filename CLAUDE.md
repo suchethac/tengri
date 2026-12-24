@@ -342,9 +342,7 @@ false. Measure, do not trust the prose.)
    to a `dtype=object` array and would otherwise plot garbage. A public accessor
    that can be misused must fail loudly, never fail open.
 
-Deprecated (warn + delegate; do not use, do not teach):
-`predict_derived`, `predict_sfh_quantities`, `predict_sed_quantities`,
-`Posterior.derived`.
+Deprecated (warns + delegates; do not use, do not teach): `Posterior.derived`.
 
 ## Key conventions
 

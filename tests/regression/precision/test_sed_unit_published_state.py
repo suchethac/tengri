@@ -162,7 +162,7 @@ _CHILD = textwrap.dedent(
     assert state.sed_unit_log10 == 0.0
     sed = np.asarray(state.sed_intrinsic)
     print(json.dumps({
-        "xi_ion": float(model.predict_ionizing_quantities(p).xi_ion),
+        "xi_ion": float(model.predict(p).ionizing.xi_ion),
         "sed_sum": float(np.sum(sed.astype(np.float64))),
         "finite": bool(np.all(np.isfinite(sed))),
     }))
@@ -178,7 +178,7 @@ def test_float32_published_values_are_finite_and_right(tmp_path):
     sample = dict(model.spec.sample(jax.random.PRNGKey(0)))
     params = {k: float(v) for k, v in sample.items() if k in model.spec.free_params}
     jp = {k: jnp.asarray(v) for k, v in params.items()}
-    xi64 = float(model.predict_ionizing_quantities(jp).xi_ion)
+    xi64 = float(model.predict(jp).ionizing.xi_ion)
     sed64 = float(np.sum(np.asarray(model.predict_state(jp).sed_intrinsic, dtype=float)))
     spec_file = tmp_path / "spec.json"
     spec_file.write_text(

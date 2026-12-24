@@ -367,7 +367,7 @@ def test_derived_warns_and_points_at_properties(posterior):
 def test_derived_is_a_bit_exact_shim(model, posterior, samples):
     """Contract §7: a deprecated method keeps its EXACT old numbers for one cycle.
 
-    ``derived`` routes through ``predict_sfh_quantities`` — a separate internal
+    ``derived`` routes through ``_predict_sfh_quantities`` — a separate internal
     recompute path from the orchestrator ``state_to_*`` functions the property
     catalog is pinned to (the Phase 1 finding). So this asserts bit-equality
     against the OLD path, deliberately NOT against ``.properties``: re-routing

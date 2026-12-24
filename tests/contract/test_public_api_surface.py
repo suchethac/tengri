@@ -452,29 +452,7 @@ UNSANCTIONED_PREDICT_METHODS = frozenset(
     }
 )
 
-#: Deprecated shims: emit DeprecationWarning, removal at v1.0. Every one of
-#: these must also appear in the ``:exclude-members:`` list of the SEDModel
-#: autoclass directive — a test below binds the two together, because the
-#: correspondence is hand-maintained and was previously unguarded.
-DEPRECATED_PREDICT_METHODS = frozenset(
-    {
-        "predict_rest_sed",
-        "predict_obs_sed",
-        "predict_magnitudes",
-        "predict_sfh_quantities",
-        "predict_sed_quantities",
-        "predict_sfh_quantities_components",
-        "predict_sed_quantities_components",
-        "predict_luminosity",
-        "predict_ionizing_quantities",
-        "predict_radio_quantities",
-        "predict_xray_quantities",
-    }
-)
-
-ALLOWED_PREDICT_METHODS = (
-    CONTRACT_PREDICT_METHODS | UNSANCTIONED_PREDICT_METHODS | DEPRECATED_PREDICT_METHODS
-)
+ALLOWED_PREDICT_METHODS = CONTRACT_PREDICT_METHODS | UNSANCTIONED_PREDICT_METHODS
 
 
 @pytest.mark.contract

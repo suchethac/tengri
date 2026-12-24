@@ -19,7 +19,6 @@ https://github.com/suchethac/tengri/issues/2296
 
 from __future__ import annotations
 
-import warnings
 
 import jax.numpy as jnp
 import jax.random as jr
@@ -138,31 +137,6 @@ def test_fixed_key_refused_by_entry_points(
 
     with pytest.raises(ParameterError) as exc_info:
         _call(model, method_name, params_with_fixed_override)
-
-    _assert_is_a_fixed_key_refusal(exc_info.value, "redshift", 0.05)
-
-
-# ── Deprecated aliases: same refusal, plus their own DeprecationWarning ──
-
-DEPRECATED_ALIASES = []
-
-
-@pytest.mark.parametrize("method_name", DEPRECATED_ALIASES)
-def test_deprecated_alias_refuses_fixed_key(
-    model_with_fixed_redshift, free_params_dict, params_with_fixed_override, method_name
-):
-    """Deprecated predict_* aliases still refuse a Fixed key (#2296), under
-    their own DeprecationWarning."""
-    model = model_with_fixed_redshift
-    method = getattr(model, method_name)
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        result = method(free_params_dict)
-        assert result is not None, f"{method_name} with free-only params should succeed"
-
-        with pytest.raises(ParameterError) as exc_info:
-            method(params_with_fixed_override)
 
     _assert_is_a_fixed_key_refusal(exc_info.value, "redshift", 0.05)
 

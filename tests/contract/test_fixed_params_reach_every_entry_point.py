@@ -80,16 +80,10 @@ def spectroscopy_model(synthetic_ssp_wide):
     return _build_model(synthetic_ssp_wide, obs, Z_FIXED)
 
 
-@pytest.fixture(scope="module")
-def xray_model(synthetic_ssp_wide, synthetic_tophat_obs):
-    """The fixture model plus an X-ray block, for the entry point that needs one."""
-    return _build_model(synthetic_ssp_wide, synthetic_tophat_obs, Z_FIXED, xray={"type": "yang20"})
-
-
 #: Entry points defined only for a model that carries the named component: a model
 #: without it has no such quantities and the method refuses. Each is swept on a
 #: model that has the component instead of being exempted.
-NEEDS_COMPONENT = {"predict_xray_quantities": "xray_model", "line_design": "spectroscopy_model"}
+NEEDS_COMPONENT = {"line_design": "spectroscopy_model"}
 
 
 #: Entry points that take arguments beyond ``params`` and are still swept: the extra arguments

@@ -1491,7 +1491,7 @@ pre-existing bug this change fixes as a side effect of giving the override
 somewhere unambiguous to land. Every dust-attenuation publisher now also
 publishes a `log_L_absorbed` / `L_absorbed` companion pair that never moves
 with `dust_eta_balance` or a declared `dust_log_L_ir`, and the three readers
-— `pred.l_dust_absorbed`, the legacy `predict_sed_quantities` bridge in
+— `pred.l_dust_absorbed`, the `_predict_sed_quantities` bridge in
 `component_factory.py`, and the AGN CIGALE fracAGN torus coupling
 (`agn_ir_frac > 0`) — were repointed to it.
 

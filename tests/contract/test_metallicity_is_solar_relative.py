@@ -3,7 +3,7 @@
 
 ``met_logzsol`` is ``log10(Z/Zsun)``. Every summary of it — the property
 catalog, ``predict_properties``, ``pred.sfh.*``, the deprecated
-``predict_sfh_quantities`` — returned **absolute** ``log10(Z)``, 1.85 dex
+``_predict_sfh_quantities`` — returned **absolute** ``log10(Z)``, 1.85 dex
 lower, a factor of 70 in Z. Three separate docstrings, the registry entry and
 ``docs/api/_property_table.md`` all said ``log10(Z/Zsun)``.
 
@@ -97,7 +97,7 @@ _SURFACES = {
     "pred.sfh.luminosity_weighted_metallicity": lambda m, p: (
         m.predict(p).sfh.luminosity_weighted_metallicity
     ),
-    "predict_sfh_quantities().mass_weighted_metallicity": lambda m, p: (
+    "_predict_sfh_quantities().mass_weighted_metallicity": lambda m, p: (
         m._predict_sfh_quantities(p).mass_weighted_metallicity
     ),
 }

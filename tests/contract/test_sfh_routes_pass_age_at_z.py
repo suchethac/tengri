@@ -5,7 +5,7 @@
 age of the universe at the galaxy's redshift (Iyer et al. 2019; Wild et al.
 2020, eq. 5), so the SFH function requires ``age_universe_yr``. The stellar
 component supplies it for the forward model; the SED model's own history
-routes (``predict_sfh``, ``predict_sfh_quantities``) call the same function and
+routes (``predict_sfh``, ``_predict_sfh_quantities``) call the same function and
 must supply the same value through the same rule
 (:func:`tengri.components.stellar.component.age_universe_kwargs`).
 
@@ -182,7 +182,7 @@ def test_predict_sfh_vanishes_beyond_age_at_z(family, synthetic_ssp_wide):
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
 @pytest.mark.parametrize("family", _BUILDABLE)
 def test_predict_sfh_quantities_sfr_windows_equal_component_history(family, synthetic_ssp_wide):
-    """``predict_sfh_quantities`` averages the component's history over 10 and 100 Myr."""
+    """``_predict_sfh_quantities`` averages the component's history over 10 and 100 Myr."""
     model = _build(synthetic_ssp_wide, family, Fixed(_Z))
     quantities = model._predict_sfh_quantities({})
     ref = _component_history(model, {})

@@ -3,7 +3,7 @@
 
 These tests establish the correctness contract for Phase 1A:
 - Bit-equality against state_to_sfh_quantities (same code path)
-- Documented tolerance vs legacy predict_sfh_quantities (different path)
+- Documented tolerance vs legacy _predict_sfh_quantities (different path)
 - JIT/vmap/grad compatibility
 - Collision detection
 - PropertyCatalog dict-like interface
@@ -148,10 +148,10 @@ class TestBitEquality:
 
 
 class TestLegacyPathAgreement:
-    """Test 2: Documented tolerance vs predict_sfh_quantities (different path)."""
+    """Test 2: Documented tolerance vs _predict_sfh_quantities (different path)."""
 
     def test_stellar_mass_legacy(self, base_model):
-        """stellar_mass vs predict_sfh_quantities.stellar_mass (legacy recompute)."""
+        """stellar_mass vs _predict_sfh_quantities.stellar_mass (legacy recompute)."""
         params = base_model.spec.sample(jax.random.PRNGKey(50))
 
         # New path via predict_properties
