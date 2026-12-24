@@ -413,8 +413,8 @@ def test_grouped_batched_loglik_matches_per_node(name, ssp_wide):
         galaxies.append(
             GalaxySpectrum(
                 wave=wave,
-                flux=np.full(wave.shape, 1.0e-12),
-                ivar=np.full(wave.shape, 1.0e24),
+                flux=np.full(wave.shape, 1.0e-30),  # the level of the drawn models
+                ivar=np.full(wave.shape, 1.0e60),
                 resolution=bm,
                 z=z,
             )

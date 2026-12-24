@@ -120,7 +120,7 @@ class TestObservationWithModel:
         """model.spec.free_params includes noise_frac_cal from noise config."""
         obs = Observation(
             photometry=Photometry(filters=tuple(_make_synthetic_filters())),
-            noise=NoiseModel(calibration_floor=Uniform(0.01, 0.1)),
+            noise=NoiseModel(noise_frac_cal=Uniform(0.01, 0.1)),
         )
         model = SEDModel(base_spec, ssp, observation=obs)
         assert "noise_frac_cal" in model.spec.free_params
@@ -142,7 +142,7 @@ class TestObservationWithModel:
         obs = Observation(
             photometry=Photometry(filters=tuple(_make_synthetic_filters())),
             # NoiseModel tries to auto-merge a different distribution
-            noise=NoiseModel(calibration_floor=Uniform(0.01, 0.1)),
+            noise=NoiseModel(noise_frac_cal=Uniform(0.01, 0.1)),
         )
         model = SEDModel(spec, ssp, observation=obs)
         # User's Uniform(0.0, 0.5) should win over NoiseModel's Uniform(0.01, 0.1)

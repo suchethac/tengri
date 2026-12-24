@@ -2,7 +2,7 @@
   {
     "n_gal": 4,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 23.68,
     "wall_s_warm": 14.84,
     "compile_s_approx": 8.84,
@@ -40,7 +40,7 @@
   {
     "n_gal": 8,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 19.09,
     "wall_s_warm": 15.02,
     "compile_s_approx": 4.07,
@@ -78,7 +78,7 @@
   {
     "n_gal": 16,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 22.96,
     "wall_s_warm": 16.47,
     "compile_s_approx": 6.49,
@@ -116,7 +116,7 @@
   {
     "n_gal": 32,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 21.8,
     "wall_s_warm": 15.77,
     "compile_s_approx": 6.03,
@@ -154,7 +154,7 @@
   {
     "n_gal": 64,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 27.05,
     "wall_s_warm": 18.51,
     "compile_s_approx": 8.54,
@@ -192,7 +192,7 @@
   {
     "n_gal": 128,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 31.42,
     "wall_s_warm": 22.86,
     "compile_s_approx": 8.55,
@@ -230,7 +230,7 @@
   {
     "n_gal": 256,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 39.4,
     "wall_s_warm": 29.56,
     "compile_s_approx": 9.84,
@@ -268,7 +268,7 @@
   {
     "n_gal": 512,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 54.46,
     "wall_s_warm": 45.54,
     "compile_s_approx": 8.92,
@@ -306,7 +306,7 @@
   {
     "n_gal": 1024,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 85.01,
     "wall_s_warm": 74.97,
     "compile_s_approx": 10.04,
@@ -344,7 +344,7 @@
   {
     "n_gal": 2048,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 142.36,
     "wall_s_warm": 135.0,
     "compile_s_approx": 7.36,
@@ -382,7 +382,7 @@
   {
     "n_gal": 4096,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 275.5,
     "wall_s_warm": 277.96,
     "compile_s_approx": 0.0,
@@ -420,7 +420,7 @@
   {
     "n_gal": 8192,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 520.22,
     "wall_s_warm": 532.05,
     "compile_s_approx": 0.0,
@@ -458,7 +458,7 @@
   {
     "n_gal": 4,
     "method": "native_vi_nonlinear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 90.3,
     "wall_s_warm": 26.93,
     "compile_s_approx": 63.37,
@@ -496,7 +496,7 @@
   {
     "n_gal": 8,
     "method": "native_vi_nonlinear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 90.92,
     "wall_s_warm": 27.92,
     "compile_s_approx": 63.0,
@@ -534,7 +534,7 @@
   {
     "n_gal": 16,
     "method": "native_vi_nonlinear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 92.23,
     "wall_s_warm": 29.17,
     "compile_s_approx": 63.06,
@@ -572,7 +572,7 @@
   {
     "n_gal": 32,
     "method": "native_vi_nonlinear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 95.82,
     "wall_s_warm": 31.42,
     "compile_s_approx": 64.39,
@@ -610,7 +610,7 @@
   {
     "n_gal": 64,
     "method": "native_vi_nonlinear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 100.44,
     "wall_s_warm": 35.8,
     "compile_s_approx": 64.64,
@@ -648,7 +648,7 @@
   {
     "n_gal": 128,
     "method": "native_vi_nonlinear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 114.34,
     "wall_s_warm": 49.15,
     "compile_s_approx": 65.19,
@@ -686,7 +686,7 @@
   {
     "n_gal": 256,
     "method": "native_vi_nonlinear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 141.55,
     "wall_s_warm": 76.7,
     "compile_s_approx": 64.86,
@@ -724,7 +724,7 @@
   {
     "n_gal": 512,
     "method": "native_vi_nonlinear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 198.91,
     "wall_s_warm": 136.96,
     "compile_s_approx": 61.95,
@@ -762,7 +762,7 @@
   {
     "n_gal": 1024,
     "method": "native_vi_nonlinear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 332.01,
     "wall_s_warm": 258.17,
     "compile_s_approx": 73.84,
@@ -800,7 +800,7 @@
   {
     "n_gal": 2048,
     "method": "native_vi_nonlinear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 775.58,
     "wall_s_warm": 637.41,
     "compile_s_approx": 138.16,
@@ -838,7 +838,7 @@
   {
     "n_gal": 4096,
     "method": "native_vi_nonlinear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": -1,
     "rss_delta_gb": -1,
     "error": "TIMEOUT after 2400s (likely XLA compile hang)"
