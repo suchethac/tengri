@@ -146,7 +146,7 @@ DOCS_SHARDS = frozenset(
         "contract-heavy",
         "contract-redshift",
         "components",
-        "components-nebular-agn",
+        "nebular-agn",
         "regression-a1",
         "regression-a2",
         "regression-a3",
