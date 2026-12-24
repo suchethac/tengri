@@ -86,7 +86,7 @@ def test_n_pad_does_not_change_posteriors():
         n_iterations=8,
         n_samples=3,
         n_posterior_samples=24,
-        forward_chunk_size=4,
+        chunk_size=4,
         kl_rtol=1e-2,
         verbose=False,
         allow_unvalidated=True,
@@ -123,7 +123,7 @@ def test_n_pad_auto_safe_for_small_catalog():
     cp = cat.run(
         "native_vi_linear",
         key=jax.random.PRNGKey(0),
-        forward_chunk_size=2,
+        chunk_size=2,
         n_pad="auto",
         n_iterations=6,
         n_samples=3,

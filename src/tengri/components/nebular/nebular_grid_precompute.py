@@ -1264,6 +1264,7 @@ def _dig_may_be_active(spec) -> bool:
     """
     if "neb_dig_frac" not in spec.all_params:
         return False
+    spec = spec.untied()
     if "neb_dig_frac" in spec.free_params:
         return True
     value = spec.fixed_value("neb_dig_frac")
@@ -2151,9 +2152,10 @@ def precompute_nebular_grid(
         convention=convention,
     )
 
-    ref_share = model.predict_state(ref_params, fixed_values={}).derived.get(
-        "cue_clamped_qh_share"
-    )
+    # Traced, like the grid's rows: the build runs no eager forward (#2914).
+    ref_share = jax.jit(
+        lambda p: model.predict_state(p, fixed_values={}).derived.get("cue_clamped_qh_share")
+    )(ref_params)
     return NebularGridTable(
         cue_clamped_qh_share=None if ref_share is None else float(ref_share),
         axis_names=axis_names,

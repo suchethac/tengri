@@ -20,7 +20,10 @@ from tengri import Fixed, Observation, Parameters, Photometry, SEDModel, Spectro
 from tengri.config.exceptions import ParameterError
 from tengri.forward.batched_spectrum import make_batched_predict, predict_batched_observables
 from tengri.inference.fitter import Fitter
-from tengri.inference.mass_profile import reinsert_profiled_mass
+from tengri.inference.mass_profile import (
+    build_profiled_loglikelihood_fn,
+    reinsert_profiled_mass,
+)
 from tengri.inference.posterior import Posterior
 from tengri.observation.batched import GalaxySpectrum, build_spectro_batches
 from tengri.observation.photometry import FilterCurve
@@ -154,3 +157,74 @@ def test_to_groups_refuses_a_tie_by_name(models):
 def test_a_string_redshift_is_refused_with_a_reason():
     with pytest.raises(ParameterError, match="redshift"):
         parse_groups(sfh={"type": "const"}, redshift="dust_tau_bc")
+
+
+_RUN_Z = 0.8
+
+
+@pytest.fixture(scope="module")
+def runtime_fitters(synthetic_ssp_wide):
+    """Mass-profiled fits of one galaxy at z=0.5, with the depth tied to the redshift or pinned.
+
+    The model declares z=0.1 and reads the redshift at run time, so a call for another galaxy
+    at ``_RUN_Z`` must give a tied depth of ``_RUN_Z``. The controls pin it at the other two.
+    """
+    fitters = []
+    for depth in ("redshift", Fixed(_RUN_Z), Fixed(0.5), Fixed(0.1)):
+        model = _model(synthetic_ssp_wide, depth)
+        data = jnp.asarray(model.predict_photometry(_point(model)))
+        fitters.append(
+            Fitter(
+                model,
+                data if not fitters else fitters[0].data,
+                0.05 * data if not fitters else fitters[0].noise,
+                data_type="photometry",
+                profile_mass=True,
+                approx=None,
+                params_override={"redshift": 0.5},
+            )
+        )
+    return fitters
+
+
+def _without_mass(fitter):
+    point = _point(fitter.model)
+    return {k: jnp.asarray(v) for k, v in point.items() if k != fitter._profile_mass_name}
+
+
+@pytest.mark.parametrize("draws", [False, True], ids=["point", "draws"])
+def test_the_profiled_mass_follows_a_tie_to_the_run_time_redshift(runtime_fitters, draws):
+    masses = []
+    for fitter in runtime_fitters:
+        name, params = fitter._profile_mass_name, _without_mass(fitter)
+        samples = {k: jnp.repeat(v[None], 3, axis=0) for k, v in params.items()}
+        out = reinsert_profiled_mass(
+            fitter,
+            Posterior(samples if draws else None, params, "map", 0.0, {}, _model=fitter.model),
+            data=fitter.data,
+            noise=fitter.noise,
+            presence=None,
+            line_obs=None,
+            line_err=None,
+            key=jax.random.PRNGKey(0),
+            runtime_values={"redshift": _RUN_Z},
+        )
+        masses.append(np.asarray(out.samples[name] if draws else out.params[name]))
+    got, want, *controls = masses
+    assert all(np.max(np.abs(c - want)) > 1e-2 for c in controls)
+    np.testing.assert_allclose(got, want, rtol=1e-12, atol=0.0)
+
+
+def test_the_profiled_likelihood_follows_a_tie_to_the_run_time_redshift(runtime_fitters):
+    values = [
+        float(
+            build_profiled_loglikelihood_fn(fitter)(
+                _without_mass(fitter), {**fitter._data_args, "redshift": _RUN_Z}
+            )
+        )
+        for fitter in runtime_fitters
+    ]
+    got, want, *controls = values
+    assert np.isfinite(want)
+    assert all(abs(c - want) > 1e-2 * abs(want) for c in controls)
+    assert got == pytest.approx(want, rel=1e-10)

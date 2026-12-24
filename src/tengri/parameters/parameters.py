@@ -2136,7 +2136,15 @@ class Parameters:
 
     def _effective_distributions(self) -> dict[str, Distribution]:
         """The distributions with every tied target carrying its source's."""
-        ties = {t: self._distributions[s] for t, s in self._mirrors.items()}
+        ties: dict[str, Distribution] = {}
+        for target, source in self._mirrors.items():
+            if source not in self._distributions:
+                raise ParameterError(
+                    f"Parameter '{target}' is tied to '{source}', "
+                    f"but '{source}' is not a parameter of this model. "
+                    f"Tie to another parameter or give it a prior."
+                )
+            ties[target] = self._distributions[source]
         return {**self._distributions, **ties}
 
     def _validate_bounds(self):
@@ -3020,7 +3028,8 @@ class Parameters:
             xi_key = jax.random.fold_in(key, _stable_param_seed("sfh_field_xi"))
             params["sfh_field_xi"] = jax.random.normal(xi_key, shape=(self._n_grid,))
 
-        return self.resolve_mirrors(params)
+        # A target tied to a Fixed parameter is itself fixed, so it is omitted too.
+        return {**params, **{t: params[s] for t, s in self._mirrors.items() if s in params}}
 
     def sample_batch(self, key: jax.Array, n: int) -> dict[str, jnp.ndarray]:
         """Draw n random samples from all parameter prior distributions.

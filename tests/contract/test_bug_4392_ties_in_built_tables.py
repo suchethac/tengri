@@ -27,8 +27,10 @@ from tengri import (
     load_ssp_data,
 )
 from tengri.components.nebular.nebular_grid_precompute import grid_baked_free_params
+from tengri.config.exceptions import ParameterError
 from tengri.inference._precomp_steep_attenuation import steepest_attenuation_corner
 from tengri.observation.noise import has_noise_model, uses_student_t
+from tengri.parameters._population_view import PopulationSpecView
 
 pytestmark = pytest.mark.contract
 
@@ -185,6 +187,9 @@ def test_the_accessors_never_return_the_placeholder():
     assert "dust_tau_diff" not in fixed
     assert fixed["dust_slope"] == spec.fixed_value("dust_slope") == -0.4
     assert "dust_tau_diff" not in spec.free_params
+    sample = spec.sample(jax.random.PRNGKey(0))
+    assert sample["dust_tau_diff"] == sample["dust_tau_bc"]
+    assert "dust_slope" not in sample
     untied = spec.untied()
     assert set(untied.free_params) == {*spec.free_params, "dust_tau_diff"}
     assert spec.mirrors and not untied.mirrors
@@ -222,3 +227,52 @@ def test_the_steepest_corner_moves_the_source_of_a_tied_depth():
         dust_tau_diff="redshift",
     )
     assert steepest_attenuation_corner(spec, {"redshift": 1.0}) == {"redshift": 2.0}
+
+
+@pytest.mark.parametrize("approx", [None, (WavePrecomp(), FeaturePrecomp())], ids=["exact", "lut"])
+def test_the_diffuse_gas_fraction_follows_its_source(ssp, approx):
+    """A tied fraction read as 0 turns the diffuse-gas evaluation off for the whole model."""
+    params = dict(
+        nebular="cue",
+        neb_fesc=Uniform(0.0, 0.5),
+        dust_tau_bc=Fixed(0.0),
+        dust_tau_diff=Fixed(0.0),
+    )
+    lines = []
+    for frac in ("neb_fesc", Fixed(0.4), Fixed(0.0)):
+        model = _model(ssp, approx, neb_dig_frac=frac, **params)
+        fluxes = model.predict_line_fluxes(_point(model, neb_fesc=0.4))
+        lines.append(np.concatenate([np.ravel(x) for x in jax.tree.leaves(fluxes)]))
+    tied, pinned, zero = lines
+    bright = pinned > 1e-3 * pinned.max()
+    assert np.max(np.abs(zero[bright] / pinned[bright] - 1.0)) > 0.05
+    np.testing.assert_allclose(tied, pinned, rtol=1e-10, atol=0.0)
+
+
+def test_a_tie_to_a_parameter_the_model_dropped_names_both():
+    spec = Parameters(
+        mean_sfh_type="const",
+        redshift=Fixed(0.1),
+        dust_tau_bc=Uniform(0.5, 2.0),
+        dust_tau_diff="dust_tau_bc",
+    )
+    del spec._distributions["dust_tau_bc"]
+    with pytest.raises(ParameterError, match=r"dust_tau_diff.*dust_tau_bc"):
+        spec._effective_distributions()
+
+
+def test_a_population_sample_follows_an_overridden_source():
+    """The population prior replaces the source's draw; a tie to a Fixed value is omitted."""
+    template = Parameters(
+        mean_sfh_type="const",
+        redshift=Fixed(0.1),
+        dust_tau_bc=Uniform(0.0, 0.5),
+        dust_tau_diff="dust_tau_bc",
+        dust_slope="met_logzsol",
+        met_logzsol=Fixed(-0.4),
+    )
+    view = PopulationSpecView(template, 3, ("dust_tau_bc",), priors={"dust_tau_bc": (1.0, 2.0)})
+    sample = view.sample(jax.random.PRNGKey(0))
+    assert 1.0 <= float(sample["dust_tau_bc"]) <= 2.0
+    np.testing.assert_array_equal(sample["dust_tau_diff"], sample["dust_tau_bc"])
+    assert "dust_slope" not in sample
