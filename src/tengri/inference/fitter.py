@@ -1599,6 +1599,17 @@ def _has_free_agb_dust_weight(model) -> bool:
     return "agb_dust_weight" in spec.untied().free_params
 
 
+def _igm_f_scale_needs_exact(model) -> bool:
+    """Whether ``model`` has a free or non-unit ``igm_f_scale`` (#3551).
+
+    The precompute tables fold the mean IGM in at the unit scale, so
+    ``approx="auto"`` resolves to the exact path for such a model rather than
+    build a table that would raise.
+    """
+    needs_exact = getattr(model, "_igm_f_scale_needs_exact", None)
+    return bool(needs_exact()) if callable(needs_exact) else False
+
+
 def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = False):
     """Route a batch-fit model through the fit-time precompute policy.
 
@@ -1678,7 +1689,7 @@ def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = Fa
             )
         from tengri.forward.sed_model import FeaturePrecomp, WavePrecomp
 
-        if _has_free_agb_dust_weight(model):
+        if _has_free_agb_dust_weight(model) or _igm_f_scale_needs_exact(model):
             return model
         if defer_per_age and _is_per_age_cue(model):
             # Mirror Fitter._resolve_fit_approx(defer_per_age=True): the per-age
@@ -2965,6 +2976,9 @@ class Fitter:
         # AGB dust-shell (#2534): "auto" resolves to the exact path for a
         # model with a free agb_dust_weight (see _has_free_agb_dust_weight).
         if _has_free_agb_dust_weight(model):
+            return None
+        # A free or non-unit mean-IGM scale (#3551): likewise exact.
+        if _igm_f_scale_needs_exact(model):
             return None
 
         # #1688 / #2958: SpectrumPrecomp samples the model at pixel centers, which

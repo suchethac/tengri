@@ -8,6 +8,9 @@ parameter family:
   ``igm_log_nhi``) declared by :class:`IGMSEDComponent`. Not registered
   by the flat ``Parameters(...)`` builder: these always traveled the
   SEDComponent path.
+- :data:`MEAN_PARAMS`: mean-IGM opacity scale ``igm_f_scale``. Registered
+  when a mean IGM model is active (see ``_build_param_registry`` in
+  ``parameters/_builders.py``). Backs ``_IGM_MEAN_PARAMS`` in ``_param_defs``.
 - :data:`PATCHY_PARAMS`: patchy reionization extras (``igm_x_HI``,
   ``igm_bubble_mpc``). Registered when ``igm_patchy=True``. Backs
   ``_IGM_PATCHY_PARAMS`` in ``_param_defs``.
@@ -21,7 +24,7 @@ parameter family:
 
 from __future__ import annotations
 
-from tengri.parameters.priors import Fixed, Uniform
+from tengri.parameters.priors import Fixed, Gaussian, Uniform
 from tengri.protocols.component import ParamDeclaration, declared_default
 
 PARAMS: tuple[ParamDeclaration, ...] = (
@@ -56,6 +59,24 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         # optically thick at the Lyman edge) through the damped Lyman-alpha
         # threshold at 20.3 and a little beyond.
         free_prior=Uniform(17.0, 21.0, "CGM plateau column", units="log10(cm^-2)", default=20.0),
+    ),
+)
+
+MEAN_PARAMS: tuple[ParamDeclaration, ...] = (
+    # The mean-IGM opacity scale is declared exactly when a mean IGM model is active
+    # (has_mean_igm in igm.py); without one (IGM off, or a DLA-only build) nothing
+    # reads it and the spec does not carry it.
+    ParamDeclaration(
+        "igm_f_scale",
+        Fixed(1.0),
+        "Mean-IGM opacity scale f_IGM (Tacchella+2022): multiplies the mean-IGM "
+        "optical depth, T_mean -> exp(-f_IGM * tau_mean), for the Lyman-series "
+        "forest and Lyman-continuum of the mean-IGM models only.",
+        # Clipped normal, min=0 max=2, mu=1, sigma=0.3 (Tacchella+2022,
+        # arXiv:2111.05351, Table of priors). 1.0 leaves the mean IGM unchanged.
+        free_prior=Gaussian(
+            1.0, 0.3, lo=0.0, hi=2.0, description="Mean-IGM opacity scale", default=1.0
+        ),
     ),
 )
 
@@ -147,14 +168,19 @@ DEFAULT_DLA_Z = declared_default(DLA_PARAMS, "dla_z")
 DEFAULT_DLA_TEMP = declared_default(DLA_PARAMS, "dla_temp")
 DEFAULT_DLA_B_TURB = declared_default(DLA_PARAMS, "dla_b_turb")
 
+#: Default mean-IGM opacity scale (ADR-0011), read from the declaration above.
+DEFAULT_IGM_F_SCALE = declared_default(MEAN_PARAMS, "igm_f_scale")
+
 __all__ = [
     "DEFAULT_DLA_B_TURB",
     "DEFAULT_DLA_LOG_N_HI",
     "DEFAULT_DLA_TEMP",
     "DEFAULT_DLA_Z",
     "DEFAULT_IGM_BUBBLE_MPC",
+    "DEFAULT_IGM_F_SCALE",
     "DEFAULT_IGM_X_HI",
     "DLA_PARAMS",
+    "MEAN_PARAMS",
     "PARAMS",
     "PATCHY_PARAMS",
 ]

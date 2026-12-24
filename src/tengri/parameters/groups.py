@@ -3198,6 +3198,12 @@ def _warn_silently_fixed_parameters(
         if param_name in _per_screen_full_names():
             continue
 
+        # ``igm_f_scale`` is outside the ``igm`` wildcard's scope (it is freed
+        # only by naming it), so the remedy this warning gives would not free
+        # it either; a default IGM build keeps it at 1.0 without comment.
+        if param_name in _IGM_NAMED_ONLY:
+            continue
+
         # Collect this parameter as silently-fixed
         value = dist.default
         default_fixed_by_group.setdefault(group, []).append((param_name, value))
@@ -3721,6 +3727,10 @@ def _spec_variant_scopes(
     return scopes
 
 
+#: IGM parameters that only a named entry frees; the ``igm`` wildcard skips them.
+_IGM_NAMED_ONLY = frozenset({"igm_f_scale"})
+
+
 def _wildcard_scopes(
     structural_kwargs: dict,
     structural_params: Parameters,
@@ -3876,6 +3886,15 @@ def _wildcard_scopes(
     elif molecular_h2_params:
         # H2 disabled: empty scope
         scopes["molecular.h2"] = frozenset()
+
+    # ── igm: igm_f_scale is opt-in by name ──
+    # The mean-IGM opacity scale (#3551) is declared for every mean IGM so a
+    # caller can free it by naming it (``igm={'igm_f_scale': FREE}``). The
+    # group wildcard never frees it: ``all_params: FREE`` on ``igm`` frees the
+    # same parameters it freed before the scale existed.
+    igm_group_params = {name for name, grp in param_partition.items() if grp == "igm"}
+    if _IGM_NAMED_ONLY & igm_group_params:
+        scopes["igm"] = frozenset(igm_group_params - _IGM_NAMED_ONLY)
 
     # Note: sfh scoping is handled differently in parse_groups();
     # met_* parameters in sfh (when no met block) skip the group dict to avoid
