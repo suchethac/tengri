@@ -28,8 +28,8 @@ The explicit pair is what the grid buys. Since #4396 ``auto`` attaches the
 asked of the clone (``_line_fit_grid_engages``); the two-component, no-IR row now measures
 its 4.77x under auto too (``test_auto_attaches_the_table_on_a_dusty_cue_line_fit``). The
 control is a two-component screen with a free ``Rv``: the grid cannot engage there, and
-the two objectives must cost the same to the digit. Other Cue modes (``ionizing_combine="composite"``), spectroscopy and joint fits
-keep the raw answer.
+the two objectives must cost the same to the digit. Other Cue modes
+(``ionizing_combine="composite"``), spectroscopy and joint fits keep the raw answer.
 
 Before #3267 the two-component row measured 1.00x (58,497,272 both arms), and the grid's
 build cost (7.2 s ``enable_fast_nebular``, an in-process re-trace) bought nothing. That
