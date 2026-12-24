@@ -8,7 +8,7 @@ Flat spectra (α ≈ 0) signal strong free-free contribution; steep spectra
 (α > 1) indicate cosmic-ray electron aging. We vary α_sf ∈ [0.3, 1.2] at
 fixed L_IR = 10^11 L_sun and show normalized spectra (reference 1.4 GHz).
 
-Reference: Condon 1992, ApJ 388, 113.
+Reference: Condon 1992, ARA&A 30, 575.
 """
 
 import os

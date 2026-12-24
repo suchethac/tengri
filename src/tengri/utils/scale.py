@@ -205,6 +205,38 @@ def _centroid_ratio_jvp(primals, tangents):
     return lam, dlam
 
 
+@jax.custom_jvp
+def with_tangent_of(value, carrier):
+    """Return ``value`` unchanged, differentiated as ``carrier``.
+
+    For two spellings of one quantity where ``value`` is the number to publish and
+    ``carrier`` is the one whose derivative the dtype can hold.
+
+    Parameters
+    ----------
+    value : array_like
+        Forward value. Its own tangent is dropped.
+    carrier : array_like
+        The same quantity up to an additive constant, same shape and dtype. Only its
+        tangent is used, so the compiler drops it from a forward-only program.
+
+    Returns
+    -------
+    ndarray
+        ``value``.
+
+    Notes
+    -----
+    **JIT/grad/vmap-safe**: yes, to any order.
+    """
+    return value
+
+
+@with_tangent_of.defjvp
+def _with_tangent_of_jvp(primals, tangents):
+    return with_tangent_of(*primals), tangents[1]
+
+
 def representable_exponent(value: float, *, base: float = 10.0) -> float:
     r"""Lower an exponent bound to the largest ``base**x`` the dtype can hold.
 
@@ -1120,7 +1152,7 @@ def log10_weighted_sum(log_values, weights, axis=-1):
     -------
     ndarray
         ``log10`` of the weighted sum [dex]; ``-inf`` when every contributing
-        term is zero.
+        term is zero, with a zero derivative there.
 
     Notes
     -----
@@ -1149,7 +1181,13 @@ def log10_weighted_sum(log_values, weights, axis=-1):
 
     log_values = jnp.asarray(log_values)
     weights = jnp.asarray(weights)
-    return logsumexp(log_values * LN10, b=weights, axis=axis) / LN10
+    # A sum with no nonzero term is -inf, but logsumexp differentiates it as 0/0: hand it a
+    # dummy term there and select -inf after, so the derivative is zero (#1388).
+    live = jnp.any((log_values != -jnp.inf) & (weights != 0), axis=axis, keepdims=True)
+    total = logsumexp(
+        jnp.where(live, log_values, 0.0) * LN10, b=jnp.where(live, weights, 1.0), axis=axis
+    )
+    return jnp.where(jnp.squeeze(live, axis=axis), total / LN10, -jnp.inf)
 
 
 # ``max_finite_exponent()`` lived here until 2026-07. It capped x at the
