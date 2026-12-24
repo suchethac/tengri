@@ -1,0 +1,2 @@
+Fixed
+- **Photometry fits with `neb={'type': 'gutkin16'}` keep the nebular continuum (#4493).** The fast nebular table that a default photometry fit uses stored only the emission lines of this backend, so broadband fluxes came out up to 5% too faint (u band at z = 0.8, no dust). The table now holds the free-free and two-photon continuum as well and agrees with the exact path to about 1e-4. `model.predict_photometry` on a model built without `approx` was already right, and `continuum='none'` still gives lines only.

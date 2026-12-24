@@ -78,6 +78,7 @@ class _DummySpec:
 
     def __init__(self, fixed_params=None):
         self._fixed = fixed_params or {}
+        self.mirrors = {}
 
     def get_distribution(self, name):
         if name in self._fixed:
@@ -182,6 +183,9 @@ class TestGetInternalParams:
         param_map = {"dust_tau_bc": ("tau_bc", 1.0, 0.0)}
 
         class _FreeSpec:
+            def __init__(self):
+                self.mirrors = {}
+
             def get_distribution(self, name):
                 return _DummyDist(0.0, is_fixed=False)
 
