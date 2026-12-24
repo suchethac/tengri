@@ -2225,7 +2225,11 @@ class _CatalogFitterOriginal:
                 for g in self.galaxies
             ]
         )
-        from tengri.inference.fitter import _refuse_uncovered_bands, _reject_non_finite_data
+        from tengri.inference.fitter import (
+            _neutralize_absent,
+            _refuse_uncovered_bands,
+            _reject_non_finite_data,
+        )
 
         _reject_non_finite_data(all_data_orig, all_noise_orig, all_presence_orig)
         _refuse_uncovered_bands(
@@ -2235,6 +2239,10 @@ class _CatalogFitterOriginal:
             all_presence_orig,
             self.data_type,
             redshifts=[g["redshift"] for g in self.galaxies] if per_galaxy_z else None,
+        )
+        # A NaN at an absent band survives the presence weighting (0 * NaN is NaN).
+        all_data_orig, all_noise_orig = _neutralize_absent(
+            all_data_orig, all_noise_orig, all_presence_orig
         )
         # Per-galaxy redshift (#1337 phase 2); dummy zeros when not threaded.
         if per_galaxy_z:

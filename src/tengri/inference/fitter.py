@@ -1965,7 +1965,7 @@ def _split_presence(presence, data_type, model, n_data):
     if presence is None:
         return None, None, None
     given = np.asarray(presence, dtype=float)
-    n_phot = {"photometry": n_data, "spectroscopy": 0}.get(data_type)
+    n_phot = 0 if data_type == "spectroscopy" else n_data
     if data_type == "joint":
         n_phot = getattr(getattr(model, "observation", None), "n_data_phot", None)
         if n_phot is None:

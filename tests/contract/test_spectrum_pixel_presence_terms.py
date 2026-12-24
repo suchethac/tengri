@@ -288,7 +288,7 @@ def test_an_absent_pixel_is_scored_exactly_as_a_deleted_pixel(name, variant):
     np.testing.assert_allclose(float(value_full), float(value_cut), rtol=RTOL)
     grad_full, grad_cut = _scale_gradient(full), _scale_gradient(cut)
     assert np.isfinite(float(grad_full)) and float(grad_full) != 0.0
-    assert np.isfinite(float(grad_cut))
+    assert np.isfinite(float(grad_cut)) and float(grad_cut) != 0.0
     np.testing.assert_allclose(float(grad_full), float(grad_cut), rtol=RTOL)
 
 

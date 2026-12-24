@@ -51,7 +51,9 @@ def _presence_mask(flags, n: int, name: str, entry: str) -> np.ndarray:
     return flags.astype(bool)
 
 
-def _reject_nonfinite(values, channel: str, names=None, present=True, remedy: str = "") -> None:
+def _reject_nonfinite(
+    values, channel: str, names=None, present: np.ndarray | bool = True, remedy: str = ""
+) -> None:
     """Raise if any measured value is NaN or inf, naming the offending channel."""
     bad = _bad_indices(values, lambda a: ~np.isfinite(a) & present)
     if bad.size:
@@ -62,7 +64,9 @@ def _reject_nonfinite(values, channel: str, names=None, present=True, remedy: st
         )
 
 
-def _reject_nonpositive_sigma(values, channel: str, names=None, present=True) -> None:
+def _reject_nonpositive_sigma(
+    values, channel: str, names=None, present: np.ndarray | bool = True
+) -> None:
     """Raise if any measured uncertainty is <= 0.
 
     A zero sigma divides by zero; a *negative* one is worse, because ``chi^2``
@@ -187,7 +191,7 @@ class Data:
                     "-1=lower); boolean arrays are rejected because True "
                     "would silently mean 'upper limit'."
                 )
-            if flux is None or c.shape != flux.shape:
+            if flux is None or present is None or c.shape != flux.shape:
                 raise ValueError(f"censor must align with photometry, got shape {c.shape}.")
             # Reject garbage flags (-99, 2, 0.5, NaN, ...) here, at the seam.
             # ``censored_neg_log_likelihood`` dispatches with
