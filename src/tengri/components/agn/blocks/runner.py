@@ -57,6 +57,7 @@ import numpy as np
 from jax import Array
 
 from tengri.components.agn._lbol_reference import (
+    needs_rescale,
     reference_evaluation,
     rescale,
 )
@@ -141,6 +142,7 @@ from tengri.components.agn.skirtor import (
     skirtor_disc_dust_wave,
 )
 from tengri.config.exceptions import AdvisoryWarning
+from tengri.parameters.opening_angle import internal_opening
 from tengri.utils.grid_interp import loglog_integral, resample_template
 from tengri.utils.scale import (
     log10_add,
@@ -745,6 +747,7 @@ def compose_l_nu(
     strict_keys: bool = True,
     _ledger_row: bool = False,
     _l5100_disc: Array | None = None,
+    sed_unit_log10: float = 0.0,
     **params,
 ) -> Array | tuple[Array, float]:
     r"""Compose AGN-side :math:`L_\nu` from per-stage block implementations.
@@ -801,6 +804,9 @@ agn_torus_block, agn_attenuation_block : str
         runner"). It re-evaluates the chain on a fixed grid at the sightline and at the
         quadrature sightlines, so only the component's final evaluation asks for it.
         Default: False.
+    sed_unit_log10 : float, optional
+        Log10 of the SED unit; returned SED and sub-block SEDs are L_nu / 10**sed_unit_log10.
+        L_2500/L_4400 scalars and every log10 entry stay physical. Default: 0.0.
     strict_keys : bool, optional
         Refuse a keyword no selected block and not the runner reads
         (``_unread_keys.refuse_unread_keys``). The AGN component and the presets call through
@@ -865,6 +871,8 @@ agn_torus_block, agn_attenuation_block : str
     # One inclination for every block (#2605): a retired SKIRTOR-AGNfitter angle becomes
     # agn_cos_inc here, before the disc mask and the torus read it (#3085).
     params = resolve_retired_incl_skirtor(params, caller="compose_l_nu()")
+    # The one public opening angle becomes each reading block's own internal name.
+    params = internal_opening(params, agn_torus_block, agn_disc_block)
     if strict_keys:
         refuse_unread_keys(_selectors, params)
     # The model's own parameters, before the runner adds its internal hand-offs; the ledger
@@ -1853,7 +1861,9 @@ agn_torus_block, agn_attenuation_block : str
                 )
     elif agn_torus_block not in _SELF_CONTAINED_TORI:
         # The generic tori read the same Type-1/2 weight, one width in cos i, as the dusty-
-        # screen tori and the polar mask: Type 1 iff i < 90 - agn_theta_torus.
+        # screen tori and the polar mask: Type 1 iff i < 90 - agn_theta_torus. For
+        # skirtor_agnfitter{,_1p,_2p} and nenkova_agnfitter_{2p,3p} this angle stays an
+        # internal mask default (HIDDEN_MASK_THETA_DEFAULT) that no public name reaches.
         _lines_mask = type1_weight(
             params.get("agn_cos_inc", DEFAULT_AGN_COS_INC),
             params.get("agn_theta_torus", DEFAULT_AGN_THETA_TORUS),
@@ -2144,18 +2154,20 @@ agn_torus_block, agn_attenuation_block : str
     # Blocks were evaluated at ``_AGN_LBOL_REF``; we rescale the magnitude now
     # in log10 space so the true ``agn_log_lbol`` luminosity is recovered
     # without overflow.
-    if _use_ref:
-        L_nu_final = rescale(L_nu_result, _log_scale_offset)
-        L_2500_final = rescale(L_2500_intrinsic, _log_scale_offset)
-        L_4400_final = rescale(L_4400_intrinsic, _log_scale_offset)
-        components_final = (
-            rescale(components, _log_scale_offset) if components is not None else None
-        )
+    if needs_rescale(_use_ref, sed_unit_log10):
+        if _use_ref:
+            _hat_offset = (
+                _log_scale_offset - sed_unit_log10 if sed_unit_log10 != 0.0 else _log_scale_offset
+            )
+        else:
+            _hat_offset = -sed_unit_log10
+        L_nu_final = rescale(L_nu_result, _hat_offset)
+        components_final = rescale(components, _hat_offset) if components is not None else None
     else:
         L_nu_final = L_nu_result
-        L_2500_final = L_2500_intrinsic
-        L_4400_final = L_4400_intrinsic
         components_final = components
+    L_2500_final = rescale(L_2500_intrinsic, _log_scale_offset) if _use_ref else L_2500_intrinsic
+    L_4400_final = rescale(L_4400_intrinsic, _log_scale_offset) if _use_ref else L_4400_intrinsic
 
     # Line-of-sight isotropic-equivalent bolometric luminosity of the direct emission
     # (``log_L_agn_direct_los``): the disc block's own spectrum at the viewing angle, integrated
@@ -2186,6 +2198,7 @@ agn_torus_block, agn_attenuation_block : str
         _w_l = ledger_wave(wave.dtype, block_edges(_selectors))
 
         def _ledger_eval(mu):
+            # Ledger integrations require physical outputs, so leave sed_unit_log10 at zero.
             return compose_l_nu(
                 _w_l,
                 agn_log_lbol,
@@ -2377,6 +2390,7 @@ def composable_agn_l_nu(
     torus_below_index: BelowLibraryIndex | None = None,
     return_ledger: bool = False,
     strict_keys: bool = True,
+    sed_unit_log10: float = 0.0,
     **params,
 ) -> Array | tuple[Array, float]:
     r"""AGN_MODELS["composable"] entry point: ``L_ν`` in erg/s/Hz.
@@ -2472,6 +2486,7 @@ agn_torus_block, agn_attenuation_block : str, optional
         torus_below_index=torus_below_index,
         return_ledger=return_ledger,
         strict_keys=strict_keys,
+        sed_unit_log10=sed_unit_log10,
         **params,
     )
     if return_l2500 and return_components:
