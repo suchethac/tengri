@@ -1534,8 +1534,9 @@ def state_to_sed_components(state: Any) -> dict:
           (``sed_dust_attenuated``; falls back to intrinsic when no
           dust adapter ran);
         - ``sed_nebular``, ``sed_shock``, ``sed_dust_ir``, ``sed_agn``,
-          ``sed_radio``, ``sed_xray``, each component's own published
-          contribution (zeros when the component is absent).
+          ``sed_molecular`` (H2 lines), ``sed_radio``, ``sed_xray``, each
+          component's own published contribution (zeros when the component
+          is absent).
         - ``sed_agn_disc``, ``sed_agn_torus``, ``sed_agn_lines``
           (nlr + blr + feii), ``sed_agn_polar``: the composable AGN
           runner's own per-sub-block rest-frame SEDs (task13,
@@ -1584,6 +1585,7 @@ def state_to_sed_components(state: Any) -> dict:
         "sed_agn_lines": jnp.asarray(derived.get("sed_agn_lines", zeros)),
         "sed_agn_lines_attenuated": jnp.asarray(derived.get("sed_agn_lines_attenuated", zeros)),
         "sed_agn_polar": jnp.asarray(derived.get("sed_agn_polar", zeros)),
+        "sed_molecular": jnp.asarray(derived.get("sed_molecular", zeros)),
         "sed_radio": jnp.asarray(derived.get("sed_radio", zeros)),
         "sed_xray": jnp.asarray(derived.get("sed_xray", zeros)),
     }
