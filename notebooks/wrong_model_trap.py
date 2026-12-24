@@ -96,7 +96,7 @@ BANDS = [
 # %%
 ssp = tengri.load_ssp()
 phot = tengri.Photometry.from_names(BANDS)
-noise_model = tengri.NoiseModel(calibration_floor=CAL_FLOOR, student_t_dof=None)
+noise_model = tengri.NoiseModel(noise_frac_cal=CAL_FLOOR, student_t_dof=None)
 observation = tengri.Observation(photometry=phot, noise=noise_model)
 
 DUST = {
