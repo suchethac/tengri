@@ -57,7 +57,7 @@ def run_worker(
     method: str,
     n_iterations: int,
     n_samples: int,
-    forward_chunk_size: int,
+    chunk_size: int,
     rich_obs: bool = False,
     noise_frac: float = 0.10,
     spec_obs: bool = False,
@@ -252,7 +252,7 @@ def run_worker(
         n_iterations=n_iterations,
         n_samples=n_samples,
         n_posterior_samples=50,
-        forward_chunk_size=forward_chunk_size,
+        chunk_size=chunk_size,
         verbose=False,
     )
     if method in ("native_vi_linear", "native_vi_nonlinear"):
@@ -308,7 +308,7 @@ def run_worker(
             {
                 "n_gal": n_gal,
                 "method": method,
-                "forward_chunk_size": forward_chunk_size,
+                "chunk_size": chunk_size,
                 "wall_s": round(t_first, 2),
                 "wall_s_warm": round(t_second, 2),
                 "compile_s_approx": round(compile_s, 2),
@@ -349,7 +349,7 @@ def spawn(
     method: str,
     n_iterations: int,
     n_samples: int,
-    forward_chunk_size: int = 1,
+    chunk_size: int = 1,
     compile_timeout: int | None = 600,
     rich_obs: bool = False,
     noise_frac: float = 0.10,
@@ -373,7 +373,7 @@ def spawn(
         method,
         str(n_iterations),
         str(n_samples),
-        str(forward_chunk_size),
+        str(chunk_size),
         str(int(bool(rich_obs))),
         f"{noise_frac:.4f}",
         str(int(bool(spec_obs))),
@@ -446,7 +446,7 @@ def spawn(
         return {
             "n_gal": n_gal,
             "method": method,
-            "forward_chunk_size": forward_chunk_size,
+            "chunk_size": chunk_size,
             "wall_s": -1,
             "rss_delta_gb": -1,
             "error": f"TIMEOUT after {compile_timeout}s (likely XLA compile hang)",
@@ -458,7 +458,7 @@ def spawn(
         return {
             "n_gal": n_gal,
             "method": method,
-            "forward_chunk_size": forward_chunk_size,
+            "chunk_size": chunk_size,
             "wall_s": -1,
             "rss_delta_gb": round(oom_killed["rss_gb"], 2),
             "error": (
@@ -483,7 +483,7 @@ def spawn(
     return {
         "n_gal": n_gal,
         "method": method,
-        "forward_chunk_size": forward_chunk_size,
+        "chunk_size": chunk_size,
         "wall_s": -1,
         "rss_delta_gb": -1,
         "error": proc.stderr[-500:] if proc.stderr else "no output",
@@ -491,9 +491,9 @@ def spawn(
 
 
 def _run_chunk_sweep(chunk_ns: list[int], chunk_ks: list[int], n_iter: int, n_samp: int) -> None:
-    """Section 3: forward_chunk_size sweep for both native methods."""
+    """Section 3: chunk_size sweep for both native methods."""
     for sect, method in (("3a", "native_vi_linear"), ("3b", "native_vi_nonlinear")):
-        print(f"\n{sect}. forward_chunk_size sweep: {method} K={chunk_ks} at N={chunk_ns}\n")
+        print(f"\n{sect}. chunk_size sweep: {method} K={chunk_ks} at N={chunk_ns}\n")
         chunk_hdr = (
             f"  {'N':>4}  {'K':>2}  {'cold (s)':>9}  {'warm (s)':>9}"
             f"  {'compile~(s)':>12}  {'ΔRSS (GB)':>10}  {'warm vs K=1':>11}"
@@ -509,7 +509,7 @@ def _run_chunk_sweep(chunk_ns: list[int], chunk_ks: list[int], n_iter: int, n_sa
                     print(f"  {n:>4}  {k:>2}  (skipped: {n} % {k} != 0)")
                     continue
                 print(f"  Running N={n}/K={k} {method}...", flush=True)
-                row = spawn(n, method, n_iter, n_samp, forward_chunk_size=k)
+                row = spawn(n, method, n_iter, n_samp, chunk_size=k)
                 err = row.get("error", "")
                 if err:
                     print(f"  {n:>4}  {k:>2}  ERROR: {err[:60]}")
@@ -553,9 +553,7 @@ def _run_large() -> None:
 
     for n in large_ns:
         print(f"  Running N={n}...", flush=True)
-        row = spawn(
-            n, "native_vi_linear", n_iter, n_samp, forward_chunk_size=1, compile_timeout=timeout
-        )
+        row = spawn(n, "native_vi_linear", n_iter, n_samp, chunk_size=1, compile_timeout=timeout)
         err = row.get("error", "")
         if err:
             print(f"  {n:>5}  ERROR: {err[:70]}")

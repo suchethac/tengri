@@ -93,7 +93,7 @@ from tengri.forward.batched_spectrum import (
     predict_batched_observables,
     require_model_spec,
 )
-from tengri.inference._batching import AUTO, resolve_forward_chunk_size
+from tengri.inference._batching import AUTO, resolve_chunk_size
 from tengri.inference.backends.mcmc.catalog import (
     CATALOG_CHEES_ENSEMBLE,
     GHMC_DEFAULT_FOLDS,
@@ -1211,7 +1211,7 @@ def _resolve_bucket_batch_size(
         return batch_size
     if batch_size != AUTO:
         raise ValueError(f"batch_size must be an int, None or {AUTO!r}, got {batch_size!r}")
-    return resolve_forward_chunk_size(
+    return resolve_chunk_size(
         AUTO,
         n_gal=n_gal,
         n_data_per_gal=n_data_per_gal,
