@@ -79,6 +79,72 @@ def test_component_triggers_citation(ssp_data_fsps, extra, expected):
     assert expected in keys, f"{expected!r} not triggered on live SEDModel; got {sorted(keys)}"
 
 
+# ── Molecular H2 ──────────────────────────────────────────────────────────
+
+#: The keys ``molecular={'h2': {'type': 'powerlaw'}}`` owes regardless of the
+#: rate set: the Togi & Smith (2016) power-law model, the always-loaded level
+#: data (energies, Einstein A, H2-He and H2-H rates) and the Gordon+2023
+#: silicate screen curve.
+H2_ALWAYS = {
+    "togi2016",
+    "flower1998",
+    "lique2015",
+    "dabrowski1984",
+    "wolniewicz1998",
+    "gordon2023_g23",
+}
+
+#: Both rate-set key groups, so a test can assert the *other* set is absent.
+H2_RATE_KEYS = {"wan2018", "flower_roueff1998", "flower_roueff1999"}
+
+
+@pytest.mark.parametrize(
+    "rates, expected_rate_keys",
+    [
+        (None, {"wan2018"}),
+        ("wan2018", {"wan2018"}),
+        ("flower_roueff1998", {"flower_roueff1998", "flower_roueff1999"}),
+    ],
+    ids=["rates_default", "rates_wan2018", "rates_flower_roueff1998"],
+)
+def test_h2_on_cites_its_papers(ssp_data_fsps, rates, expected_rate_keys):
+    """H2 on: the always-on keys plus exactly the selected rate set's papers.
+
+    ``rates`` defaults to ``wan2018`` in the grammar, so the typeless-rates
+    case and the explicit one must agree. The rate set not selected must stay
+    out: citing the Flower & Roueff pair for a Wan+2018 build mis-attributes
+    the collision rates the level file actually read.
+    """
+    h2_block = {"type": "powerlaw"}
+    if rates is not None:
+        h2_block["rates"] = rates
+    keys = _citation_keys(_build(ssp_data_fsps, molecular={"h2": h2_block}))
+    missing = (H2_ALWAYS | expected_rate_keys) - keys
+    assert not missing, f"H2 on with rates={rates!r} did not cite {sorted(missing)}"
+    unwanted = H2_RATE_KEYS - expected_rate_keys
+    assert not (unwanted & keys), (
+        f"H2 on with rates={rates!r} cited the other rate set {sorted(unwanted & keys)}"
+    )
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{}, {"molecular": {"h2": {"type": "none"}}}],
+    ids=["group_omitted", "h2_type_none"],
+)
+def test_h2_off_cites_no_h2_paper(ssp_data_fsps, extra):
+    """H2 off (group omitted or ``type: 'none'``): not one H2 key may appear.
+
+    ``spec.h2_rates`` keeps its ``'wan2018'`` default while the component is
+    off, so a gate-blind read would credit Togi & Smith to a stellar-only fit
+    -- the same trap ``radio_sfr_mode``/``xray_model`` defaults set elsewhere
+    in this file.
+    """
+    keys = _citation_keys(_build(ssp_data_fsps, **extra))
+    leaked = (H2_ALWAYS | H2_RATE_KEYS) & keys
+    assert not leaked, f"H2 is off but these keys were cited anyway: {sorted(leaked)}"
+
+
 def test_igm_and_ssp_baseline_citations(ssp_data_fsps):
     """A requested IGM plus a real SSP cites the IGM model and the SSP provenance.
 

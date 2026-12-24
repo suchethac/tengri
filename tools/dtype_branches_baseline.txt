@@ -26,7 +26,5 @@ src/tengri/components/xray/xray.py	xray_xrb_terms	1
 src/tengri/forward/sed_model.py	SEDModel.__init__	2
 src/tengri/forward/sed_model.py	SEDModel._in_forward_dtype	1
 src/tengri/inference/backends/laplace.py	run_laplace	1
-src/tengri/inference/backends/mcmc/raytrace.py	UpdateV	1
-src/tengri/utils/blackbody.py	_planck_core	1
 src/tengri/utils/interpolation.py	concrete_canonical_numpy	1
 src/tengri/utils/scale.py	sed_unit_log10	1
