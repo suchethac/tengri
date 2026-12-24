@@ -347,7 +347,9 @@ def _photometry_fitter(model, data):
 def test_spec_ruled_out_photometry_builds_no_pair_clone(ssp, data, clone_spy, label, build):
     fitter = _photometry_fitter(build(ssp), data)
     assert clone_spy.pair_calls() == [], label
-    assert fitter.model.approx.wave_precomp and not fitter.model.approx.feature_precomp
+    # WG00 has no band table, so the fit stays exact; a free curve keeps WavePrecomp.
+    assert fitter.model.approx.wave_precomp is (label != "wg00")
+    assert not fitter.model.approx.feature_precomp
 
 
 @pytest.mark.parametrize(("label", "build"), _EXIT_CASES)
@@ -362,12 +364,18 @@ def test_spec_ruled_out_photometry_retains_no_pair_clone(ssp, data, clone_spy, l
 
 @pytest.mark.parametrize(("label", "build"), _EXIT_CASES)
 def test_cheap_exit_agrees_with_the_clone_answer(ssp, label, build):
+    from tengri.config.exceptions import PrecomputeRefusal
     from tengri.forward.sed_model import FeaturePrecomp, WavePrecomp
     from tengri.inference.fitter import _photometry_grid_engages, fast_nebular_can_engage
 
     model = build(ssp)
-    clone = model.with_approx((WavePrecomp(), FeaturePrecomp()))
     assert _photometry_grid_engages(model) is False, label
+    pair = (WavePrecomp(), FeaturePrecomp())
+    if label == "wg00":
+        with pytest.raises(PrecomputeRefusal, match="wg00"):
+            model.with_approx(pair)
+        return
+    clone = model.with_approx(pair)
     assert fast_nebular_can_engage(clone) is False, label
 
 
