@@ -2138,8 +2138,8 @@ jobs:
         # whole test_profile_mass* cluster on leg 3, which was cut at 45 min on
         # every nightly 2026-10-23..31 (legs 1 and 2 took 20-25 and 4-9 min).
         # Each leg runs `-v --timeout=600` so a cut leg still shows per-test
-        # progress and a hang is named. integration is two entries:
-        # tests/integration/use_cases and the rest of the tree.
+        # progress and a hang is named. integration is three entries:
+        # two halves of tests/integration/use_cases and the rest of the tree.
         include:
           - suite: inference
             part: 1
@@ -2157,8 +2157,16 @@ jobs:
             paths: tests/integration
             ignore: --ignore=tests/integration/use_cases
             timeout: 120
-          - suite: integration-use-cases
+          # The use cases take about 110 minutes in one entry. The second entry is the exact
+          # negation of the first, so a new case or file runs there. Select by case name:
+          # a case's fit and posterior tests share one run and must stay together.
+          - suite: integration-use-cases-1
             paths: tests/integration/use_cases
+            select: -k "nebular_lines or hmc_multiband or quiescent"
+            timeout: 120
+          - suite: integration-use-cases-2
+            paths: tests/integration/use_cases
+            select: -k "not (nebular_lines or hmc_multiband or quiescent)"
             timeout: 120
           # Every other @pytest.mark.slow test outside the two trees above.
           # tools/check_slow_marks_reachable.py fails the build if this list
@@ -2231,7 +2239,7 @@ jobs:
     # as before) are provisional: they follow the ledger split (leg 1 is test_profile_mass.py
     # alone) and are to be re-measured from the next nightly's warm cache.
     env:
-      TENGRI_JAX_CACHE_MAX_GB: ${{ fromJSON('{"inference-1":"0.4","inference-2":"0.4","inference-3":"0.25","integration-all":"0.25","integration-use-cases-all":"0.25","components-unit-regression-physics-all":"0.06","regression-precision-all":"0.06","regression-precision-recipes-all":"0.06","h2-mock-recovery-all":"0.06","contract-all":"0.06","agn-wildcard-liveness-all":"0.15"}')[format('{0}-{1}', matrix.suite, matrix.part || 'all')] }}
+      TENGRI_JAX_CACHE_MAX_GB: ${{ fromJSON('{"inference-1":"0.4","inference-2":"0.4","inference-3":"0.25","integration-all":"0.25","integration-use-cases-1-all":"0.12","integration-use-cases-2-all":"0.13","components-unit-regression-physics-all":"0.06","regression-precision-all":"0.06","regression-precision-recipes-all":"0.06","h2-mock-recovery-all":"0.06","contract-all":"0.06","agn-wildcard-liveness-all":"0.15"}')[format('{0}-{1}', matrix.suite, matrix.part || 'all')] }}
     timeout-minutes: 185
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2364,7 +2372,7 @@ jobs:
           if [ -n "${{ matrix.of }}" ]; then
             python -X faulthandler -m pytest $(python tools/ci_split_paths.py --root tests/inference --part ${{ matrix.part }} --of ${{ matrix.of }} --join --durations tools/ci_inference_durations.json) -v --ignore=tests/crossval -m 'not crossval and not population_fit and not vi and not weekly' -n 0 --timeout=600 --timeout-method=signal --durations=30
           else
-            python tools/ci_pytest_per_file.py ${{ matrix.paths }} -m 'slow and not population_fit and not vi and not weekly' ${{ matrix.ignore }}
+            python tools/ci_pytest_per_file.py ${{ matrix.paths }} -m 'slow and not population_fit and not vi and not weekly' ${{ matrix.ignore }} ${{ matrix.select }}
           fi
         timeout-minutes: ${{ matrix.timeout }}
       # The slow contract tests are NOT run here. They run in the

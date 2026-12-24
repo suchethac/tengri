@@ -225,8 +225,9 @@ Variable resolution R ~ 30--330 across 0.6--5.3 microns (Jakobsen et al. 2022):
 spec_config = Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=
     wave_obs,                    # observed wavelength grid (Angstrom)
     calibration_order=3,         # optional: Chebyshev calibration
-    eline_marginalize=True,      # optional: emission line marginalization
 )
+# Emission line marginalization is now set on the Observation:
+# Observation(spectroscopy=spec_config, line_treatment=LineTreatment(mode="marginalized"))
 # resolution is a per-pixel array computed from the PRISM dispersion model
 ```
 
@@ -497,7 +498,6 @@ custom_lines = jnp.array([4861.33, 5006.84, 6562.80])  # H-beta, [OIII], H-alpha
 
 spec_config = Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=
     wave_obs,
-    eline_marginalize=True,
     eline_wavelengths=custom_lines,
     # prior width on line amplitudes (default: 100.0) lives on the line treatment:
     # Observation(spectroscopy=spec_config, line_treatment=LineTreatment(prior_sigma=50.0))
@@ -867,8 +867,8 @@ obs = Observation(
     spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=
         wave_obs,                    # observed wavelength grid (Angstrom)
         calibration_order=3,         # 3rd-order Chebyshev calibration
-        eline_marginalize=True,      # marginalize emission line amplitudes
     ),
+    line_treatment=LineTreatment(mode="marginalized"),
     noise=NoiseModel(
         noise_frac_cal=Uniform(0.01, 0.15),  # free calibration floor
     ),
@@ -1035,9 +1035,9 @@ obs = Observation(
         resolution=5000,
         sigma_lib_kms=70.0,      # MILES library resolution
         calibration_order=5,      # 5th-order calibration for ground-based data
-        eline_marginalize=True,
         lsf_n_bins=32,            # more bins for high-R data
     ),
+    line_treatment=LineTreatment(mode="marginalized"),
     noise=NoiseModel(
         noise_frac_cal=Uniform(0.01, 0.10),
         student_t_dof=5.0,        # robust to outliers (cosmic rays, sky residuals)
@@ -1144,7 +1144,6 @@ Frozen dataclass. Declares the spectroscopic instrument.
 | `sigma_lib_kms`     | `float`                           | `70.0`   | SSP library velocity dispersion (km/s)                  |
 | `lsf_n_bins`        | `int`                             | `16`     | Bins for piecewise LSF approximation                    |
 | `calibration_order` | `int`                             | `0`      | Chebyshev calibration polynomial order (0 = disabled)   |
-| `eline_marginalize` | `bool`                            | `False`  | Analytically marginalize emission line amplitudes       |
 | `eline_wavelengths` | `jnp.ndarray` or `None`           | `None`   | Custom emission line wavelengths (rest-frame Angstrom)  |
 | `LineTreatment.prior_sigma` | `float`                   | `100.0`  | Prior width on emission line amplitudes                 |
 
@@ -1165,7 +1164,7 @@ Frozen dataclass. Declares the spectroscopic instrument.
 | `Spectroscopy(wave_obs, resolution=R)`       | Constant-R spectrograph                        |
 
 All factory methods accept `sigma_lib_kms`, `calibration_order`,
-`eline_marginalize`, and additional `**kwargs` passed through to the constructor.
+and additional `**kwargs` passed through to the constructor.
 
 **Other methods:**
 
