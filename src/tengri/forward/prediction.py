@@ -2150,8 +2150,9 @@ class Prediction:
         # this Prediction's lifetime, run once here on exactly what the
         # caller supplied. ``self._params`` (fixed+free) is what the exact
         # projectors below need -- ``project_photometry``/``project_spectrum``
-        # and ``_predict_obs_sed`` read values like ``redshift``/``igm_x_HI``
-        # straight out of the dict with no fallback of their own.
+        # and ``_obs_sed_from_rest`` (behind ``obs_sed``) read values like
+        # ``redshift``/``igm_x_HI`` straight out of the dict with no fallback
+        # of their own.
         self._params = resolve_fixed_params(model, params)
         # The free-only dict exactly as the caller supplied it (already
         # refused above). Use THIS, not ``self._params``, for any call into a
@@ -2323,7 +2324,11 @@ class Prediction:
             return
         self._ensure_sfh()
         state = self._cache["_state"]
-        self._cache["sed_total"] = state.sed_intrinsic
+        self._cache["sed_total"] = (
+            state.sed_intrinsic * 2.0**100
+            if getattr(state, "sed_unit_log10", 0.0) != 0.0
+            else state.sed_intrinsic
+        )
 
     def _append_line_contributors(self):
         """Append the line contributors' lines [erg/s] to the cached catalog.
@@ -2865,6 +2870,8 @@ class Prediction:
         # Same census as predict_spectrum / predict_spectral_indices.
         state = self._ensure_state()
         sed = state.sed_intrinsic
+        if getattr(state, "sed_unit_log10", 0.0) != 0.0:
+            sed = sed * 2.0**100
         if wave is None:
             return sed
         # Same interpolation the deprecated predict_rest_sed(wave=...) used, so
@@ -2941,10 +2948,13 @@ class Prediction:
         return _SEDCallable(self._obs_sed_on, "obs_sed")
 
     def _obs_sed_on(self, wave_obs):
-        """Observed-frame F_nu, optionally resampled onto ``wave_obs`` [Angstrom].
+        """Observed-frame L_nu, optionally resampled onto ``wave_obs`` [Angstrom].
 
         Refuses on a fast-nebular model for the same reason as
         :meth:`_rest_sed_on`; this is the same SED, on a different axis (#1665).
+
+        Reuses the cached forward state: ``rest_sed()`` then ``obs_sed()``
+        costs one forward pass total, not one per call.
 
         ``wave_obs`` is OBSERVED-frame, matching this SED's own axis
         (:attr:`wave_obs`) and :meth:`spectrum`. The deprecated
@@ -2952,7 +2962,8 @@ class Prediction:
         and redshifted it, an observed-frame result with a rest-frame
         argument. That asymmetry was a footgun; it is not reproduced here.
         """
-        result = self._model._predict_obs_sed(self._params)
+        state = self._ensure_state()
+        result = self._model._obs_sed_from_rest(state.wave, state.sed_intrinsic, self._params)
         if wave_obs is None:
             return result.sed
         return jnp.interp(jnp.asarray(wave_obs), result.wavelength, result.sed)

@@ -225,8 +225,9 @@ Variable resolution R ~ 30--330 across 0.6--5.3 microns (Jakobsen et al. 2022):
 spec_config = Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=
     wave_obs,                    # observed wavelength grid (Angstrom)
     calibration_order=3,         # optional: Chebyshev calibration
-    eline_marginalize=True,      # optional: emission line marginalization
 )
+# Emission line marginalization is now set on the Observation:
+# Observation(spectroscopy=spec_config, line_treatment=LineTreatment(mode="marginalized"))
 # resolution is a per-pixel array computed from the PRISM dispersion model
 ```
 
@@ -497,7 +498,6 @@ custom_lines = jnp.array([4861.33, 5006.84, 6562.80])  # H-beta, [OIII], H-alpha
 
 spec_config = Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=
     wave_obs,
-    eline_marginalize=True,
     eline_wavelengths=custom_lines,
     # prior width on line amplitudes (default: 100.0) lives on the line treatment:
     # Observation(spectroscopy=spec_config, line_treatment=LineTreatment(prior_sigma=50.0))
@@ -521,7 +521,7 @@ sigma_eff = sqrt(sigma_obs^2 + (f_cal * model)^2)
 ```python
 from tengri import NoiseModel
 
-noise = NoiseModel(calibration_floor=0.02)  # fixed 2% floor
+noise = NoiseModel(noise_frac_cal=0.02)  # fixed 2% floor
 ```
 
 This creates a `Fixed(0.02)` parameter named `noise_frac_cal` in the model.
@@ -533,7 +533,7 @@ Make the calibration floor a free parameter by passing a `Distribution`:
 ```python
 from tengri import NoiseModel, Uniform
 
-noise = NoiseModel(calibration_floor=Uniform(0.01, 0.15))
+noise = NoiseModel(noise_frac_cal=Uniform(0.01, 0.15))
 ```
 
 This creates a free parameter `noise_frac_cal ~ Uniform(0.01, 0.15)` that
@@ -545,7 +545,7 @@ For outlier-robust fitting, use a Student-t likelihood instead of Gaussian:
 
 ```python
 noise = NoiseModel(
-    calibration_floor=Uniform(0.01, 0.10),
+    noise_frac_cal=Uniform(0.01, 0.10),
     student_t_dof=5.0,   # degrees of freedom; lower = heavier tails
 )
 ```
@@ -583,7 +583,7 @@ obs = Observation(
         wave_obs,
         calibration_order=3,
     ),
-    noise=NoiseModel(calibration_floor=0.02),
+    noise=NoiseModel(noise_frac_cal=0.02),
 )
 
 print(obs.is_joint)      # True
@@ -649,7 +649,7 @@ are automatically merged into `Parameters`.
 ```python
 obs = Observation(
     spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=wave_obs, calibration_order=3),
-    noise=NoiseModel(calibration_floor=Uniform(0.01, 0.15)),
+    noise=NoiseModel(noise_frac_cal=Uniform(0.01, 0.15)),
 )
 
 # obs.get_all_params() returns:
@@ -714,7 +714,7 @@ Every observation has a `.summary()` method following the same convention as
 obs = Observation(
     photometry=Photometry.from_names(["jwst_f200w", "jwst_f356w", "jwst_f444w"]),
     spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=wave_obs, calibration_order=3),
-    noise=NoiseModel(calibration_floor=Uniform(0.01, 0.15)),
+    noise=NoiseModel(noise_frac_cal=Uniform(0.01, 0.15)),
 )
 
 print(obs.summary())
@@ -793,7 +793,7 @@ fitter = Fitter(model, spec_flux, spec_noise, data_type="spectroscopy")
 # NEW -- observation declares everything, auto-merge handles params
 obs = Observation(
     spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=wave_obs, calibration_order=2),
-    noise=NoiseModel(calibration_floor=Uniform(0.01, 0.15)),
+    noise=NoiseModel(noise_frac_cal=Uniform(0.01, 0.15)),
 )
 model = SEDModel(spec, ssp, observation=obs)  # auto-precomputes, auto-merges
 fitter = Fitter(model, spec_flux, spec_noise)
@@ -867,10 +867,10 @@ obs = Observation(
     spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=
         wave_obs,                    # observed wavelength grid (Angstrom)
         calibration_order=3,         # 3rd-order Chebyshev calibration
-        eline_marginalize=True,      # marginalize emission line amplitudes
     ),
+    line_treatment=LineTreatment(mode="marginalized"),
     noise=NoiseModel(
-        calibration_floor=Uniform(0.01, 0.15),  # free calibration floor
+        noise_frac_cal=Uniform(0.01, 0.15),  # free calibration floor
     ),
 )
 
@@ -914,7 +914,7 @@ obs = Observation(
         wave_obs,
         calibration_order=3,
     ),
-    noise=NoiseModel(calibration_floor=0.02),  # fixed 2% floor
+    noise=NoiseModel(noise_frac_cal=0.02),  # fixed 2% floor
 )
 
 spec = Parameters(
@@ -1035,11 +1035,11 @@ obs = Observation(
         resolution=5000,
         sigma_lib_kms=70.0,      # MILES library resolution
         calibration_order=5,      # 5th-order calibration for ground-based data
-        eline_marginalize=True,
         lsf_n_bins=32,            # more bins for high-R data
     ),
+    line_treatment=LineTreatment(mode="marginalized"),
     noise=NoiseModel(
-        calibration_floor=Uniform(0.01, 0.10),
+        noise_frac_cal=Uniform(0.01, 0.10),
         student_t_dof=5.0,        # robust to outliers (cosmic rays, sky residuals)
     ),
 )
@@ -1144,7 +1144,6 @@ Frozen dataclass. Declares the spectroscopic instrument.
 | `sigma_lib_kms`     | `float`                           | `70.0`   | SSP library velocity dispersion (km/s)                  |
 | `lsf_n_bins`        | `int`                             | `16`     | Bins for piecewise LSF approximation                    |
 | `calibration_order` | `int`                             | `0`      | Chebyshev calibration polynomial order (0 = disabled)   |
-| `eline_marginalize` | `bool`                            | `False`  | Analytically marginalize emission line amplitudes       |
 | `eline_wavelengths` | `jnp.ndarray` or `None`           | `None`   | Custom emission line wavelengths (rest-frame Angstrom)  |
 | `LineTreatment.prior_sigma` | `float`                   | `100.0`  | Prior width on emission line amplitudes                 |
 
@@ -1165,7 +1164,7 @@ Frozen dataclass. Declares the spectroscopic instrument.
 | `Spectroscopy(wave_obs, resolution=R)`       | Constant-R spectrograph                        |
 
 All factory methods accept `sigma_lib_kms`, `calibration_order`,
-`eline_marginalize`, and additional `**kwargs` passed through to the constructor.
+and additional `**kwargs` passed through to the constructor.
 
 **Other methods:**
 
@@ -1182,7 +1181,7 @@ Frozen dataclass. Configures the noise model.
 
 | Parameter           | Type                      | Default | Description                                         |
 |--------------------|---------------------------|---------|-----------------------------------------------------|
-| `calibration_floor` | `float` or `Distribution` | `0.0`   | Fractional calibration floor. Float = fixed, Distribution = free param |
+| `noise_frac_cal` | `float` or `Distribution` | `0.0`   | Fractional calibration floor. Float = fixed, Distribution = free param |
 | `student_t_dof`     | `float` or `None`         | `None`  | Student-t degrees of freedom. None = Gaussian likelihood |
 
 **Methods:**
@@ -1195,8 +1194,8 @@ Frozen dataclass. Configures the noise model.
 
 | Input                                      | Generated parameter                     |
 |-------------------------------------------|-----------------------------------------|
-| `calibration_floor=0.0`                   | (none)                                  |
-| `calibration_floor=0.02`                  | `noise_frac_cal = Fixed(0.02)`          |
-| `calibration_floor=Uniform(0.01, 0.15)`  | `noise_frac_cal = Uniform(0.01, 0.15)` |
+| `noise_frac_cal=0.0`                   | (none)                                  |
+| `noise_frac_cal=0.02`                  | `noise_frac_cal = Fixed(0.02)`          |
+| `noise_frac_cal=Uniform(0.01, 0.15)`  | `noise_frac_cal = Uniform(0.01, 0.15)` |
 | `student_t_dof=5.0`                       | `noise_dof = Fixed(5.0)`               |
 | `student_t_dof=None`                      | (none)                                  |

@@ -114,6 +114,9 @@ def test_break_indices_gradients_are_finite_in_float32(flat):
             assert np.all(np.isfinite(np.asarray(g))), (
                 f"{fn.__name__} gradient non-finite in float32 (flat={flat})"
             )
+            if flat:  # no flux in either band: the ratio is undefined (#4353)
+                assert np.isnan(fn(sed, wave))
+                continue
             assert np.any(np.asarray(g) != 0.0), (
                 "`np.asarray(g)` is identically zero — finite is not enough, "
                 "a value that has collapsed to zero is as unusable as a NaN one (#2100)"

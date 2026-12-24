@@ -264,7 +264,7 @@ Kewley, L. J., M. A. Dopita, R. S. Sutherland, C. A. Heisler, and J. Trevena. 20
 
 Kewley, Lisa J., David C. Nicholls, and Ralph S. Sutherland. 2019. "Understanding Galaxy Evolution Through Emission Lines." 57: 511--70. <https://doi.org/10.1146/annurev-astro-081817-051832>.
 
-Li, Yongda, Joel Leja, Benjamin D. Johnson, and Sandro Tacchella. 2025. "Cue: A Fast, Flexible, and Accurate Neural Emulator for Nebular Emission." <https://arxiv.org/abs/2312.12345>.
+Li, Yijia, Joel Leja, Benjamin D. Johnson, Sandro Tacchella, Rebecca Davies, Sirio Belli, Minjung Park, and Razieh Emami. 2025. "Cue: A Fast and Flexible Photoionization Emulator for Modeling Nebular Emission Powered By Almost Any Ionizing Source." <https://arxiv.org/abs/2405.04598>.
 
 Nicholls, David C., Ralph S. Sutherland, Michael A. Dopita, Lisa J. Kewley, and Brent A. Groves. 2017. "Abundance scaling in stars, nebulae and galaxies." 466: 4403--22. <https://doi.org/10.1093/mnras/stw3235>.
 

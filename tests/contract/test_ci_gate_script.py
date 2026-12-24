@@ -168,6 +168,7 @@ DOCS = [
     "contract-heavy",
     "contract-redshift",
     "components",
+    "nebular-agn",
     "regression-a1",
     "regression-a2",
     "regression-a3",
@@ -182,6 +183,7 @@ EVERY = [
     "contract-heavy",
     "contract-redshift",
     "components",
+    "nebular-agn",
     "regression-a1",
     "regression-a2",
     "regression-a3",
@@ -483,6 +485,64 @@ def test_the_cache_key_rotates_weekly():
         assert "steps.week.outputs.w" in text, f"{name} cache key has no week term"
 
 
+# The three slow-matrix entries that split the four non-auto-marked trees.
+_SPLIT_SUITES = (
+    "components-unit-regression-physics",
+    "regression-precision",
+    "regression-precision-recipes",
+)
+
+
+def _slow_entry_selects(entry: dict, rel: str) -> bool:
+    """``_selects`` for a slow-matrix entry: its ``ignore`` is a separate key."""
+    return _selects(f"{entry['paths']} {entry.get('ignore', '')}", _ROOT / rel)
+
+
+def test_the_slow_four_tree_entries_run_every_file_once():
+    """The three four-tree slow entries must partition their trees.
+
+    Every ``test_*.py`` file under tests/components, tests/unit,
+    tests/regression and tests/physics is selected by exactly one of the
+    entries -- tests/regression/precision minus its two longest files in the
+    directory entry, those two files in the recipes entry -- and
+    tests/regression/test_h2_mock_recovery.py by none of them (its own entry
+    runs it). Paths the entries name or ignore join the on-disk walk, so an
+    ``--ignore`` in one entry without a matching path in another fails here
+    even when the file is absent from the tree. Each slow matrix entry must
+    also have its key in the job's TENGRI_JAX_CACHE_MAX_GB table: the
+    expression selects by ``suite-part``, so a missing key silently leaves
+    that entry's JAX cache uncapped.
+    """
+    include = _workflow()["jobs"]["slow"]["strategy"]["matrix"]["include"]
+    split = [e for e in include if e["suite"] in _SPLIT_SUITES]
+    assert len(split) == 3, sorted(e["suite"] for e in include)
+    universe = {
+        p.relative_to(_ROOT).as_posix()
+        for tree in ("tests/components", "tests/unit", "tests/regression", "tests/physics")
+        for p in (_ROOT / tree).rglob("test_*.py")
+    } | {
+        w.removeprefix("--ignore=")
+        for e in split
+        for w in f"{e['paths']} {e.get('ignore', '')}".split()
+        if w.removeprefix("--ignore=").endswith(".py")
+    }
+    h2 = "tests/regression/test_h2_mock_recovery.py"
+    assert h2 in universe
+    for rel in sorted(universe - {h2}):
+        owners = [e["suite"] for e in split if _slow_entry_selects(e, rel)]
+        assert len(owners) == 1, f"{rel} is run by {owners}"
+    assert not any(_slow_entry_selects(e, h2) for e in split), f"{h2} must keep its own entry"
+    caps = json.loads(
+        re.search(
+            r"fromJSON\('(.+?)'",
+            _workflow()["jobs"]["slow"]["env"]["TENGRI_JAX_CACHE_MAX_GB"],
+        ).group(1)
+    )
+    for entry in include:
+        key = f"{entry['suite']}-{entry.get('part', 'all')}"
+        assert key in caps, f"slow entry {entry['suite']} has no JAX cache cap"
+
+
 @needs_tools
 def test_a_bug_duration_ledger_change_runs_everything(tmp_path):
     """The ledger moves tests between the bug/ shards, so its edit forces the full run."""
@@ -696,3 +756,18 @@ def test_the_earlier_verdict_reaches_ci_ok():
         assert gate["outputs"][name] == f"${{{{ steps.decide.outputs.{name} }}}}"
         wanted = f"${{{{ needs.gallery-changes.outputs.{name} }}}}"
         assert any(env.get(f"CI_OK_{name.upper()}") == wanted for env in given)
+
+
+def test_the_coverage_job_runs_the_shards_of_the_table():
+    """A split made in the shard table alone leaves the nightly coverage job on the old shard."""
+    # The contract shards are left out: the coverage job runs them as one shard, not five.
+    rows = _workflow()["jobs"]["coverage"]["strategy"]["matrix"]["include"]
+    coverage, table = (
+        {
+            r["shard"]: r["paths"]
+            for r in part
+            if not re.fullmatch(r"contract(-[b-e])?", r["shard"])
+        }
+        for part in (rows, _shard_table())
+    )
+    assert coverage == table

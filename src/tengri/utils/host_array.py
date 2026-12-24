@@ -11,14 +11,14 @@ allocated while the module imports, so its dtype is fixed by the x64 state at
   process, and every float64 reference computed later (the whole pytest suite,
   which forces x64 back on) is silently contaminated by them.
 
-A plain numpy table at module scope fixes the allocation but not the dtype:
-JAX 0.11 memoizes a numpy object's device conversion by object identity, with
-the dtype of its first conversion. The same module-level array reused across
-traces under a different x64 state comes back with the old dtype: loudly (an
-MLIR verifier error at ``broadcast_in_dim``) when it meets a tracer in an
-operator, and silently from ``jnp.take`` / indexing. An explicit dtype at the
-conversion is what breaks the memo, and ``__jax_array__`` cannot do it
-implicitly: JAX refuses the protocol for jit arguments.
+A plain numpy table at module scope fixes the allocation but not the dtype: JAX
+(measured on 0.11 and 0.12.1) memoizes a numpy object's device conversion by
+object identity, with the dtype of its first conversion. The same module-level
+array reused across traces under a different x64 state comes back with the old
+dtype: loudly (an MLIR verifier error at ``broadcast_in_dim``) when it meets a
+tracer in an operator, and silently from ``jnp.take`` / indexing. An explicit
+dtype at the conversion is what breaks the memo, and ``__jax_array__`` cannot
+do it implicitly: JAX refuses the protocol for jit arguments.
 
 So the contract has two halves, both mechanical:
 
@@ -36,13 +36,22 @@ So the contract has two halves, both mechanical:
 
 from __future__ import annotations
 
+import functools
+import inspect
 import weakref
+from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 
-__all__ = ["device_table", "host_array"]
+__all__ = [
+    "cache_per_float_dtype",
+    "device_table",
+    "host_array",
+    "model_per_precision",
+    "process_float_dtype",
+]
 
 
 def host_array(values, dtype=np.float64) -> np.ndarray:
@@ -131,3 +140,107 @@ def _memoized_device_copy(table: np.ndarray, dtype) -> jax.Array:
         with jax.ensure_compile_time_eval():
             per_dtype[dtype] = jnp.asarray(table, dtype=dtype)
     return per_dtype[dtype]
+
+
+def process_float_dtype() -> np.dtype:
+    """The process's floating dtype: float64 under x64, float32 otherwise.
+
+    The one spelling of "which precision mode is JAX in" for the template loaders and
+    the host-side tables they build (:func:`cache_per_float_dtype`, the torus library's
+    ``loaded_template`` and ``_torus_inclination.anisotropy_values``). A kernel reads the
+    dtype of its own wavelength array instead, which is what it evaluates in.
+
+    Returns
+    -------
+    numpy.dtype
+        ``float64`` or ``float32``.
+    """
+    return np.dtype(jax.dtypes.canonicalize_dtype(float))
+
+
+def cache_per_float_dtype(loader: Callable) -> Callable:
+    """Cache a grid loader once per process float dtype (float64 under x64, else float32).
+
+    A loader that stores its template float32-safe (``float32_safe_template`` at the
+    process dtype) builds a different table in each precision mode, so a cache keyed on the
+    path alone hands one mode's table to the other: the raw table to a float32 forward
+    that threads it through ``jit`` (where the cast flushes it to zero), or the rescaled
+    table to a float64 forward. The key carries the dtype, as the SKIRTOR loaders do
+    (#2275).
+
+    Parameters
+    ----------
+    loader : callable
+        The loader, with hashable arguments.
+
+    Returns
+    -------
+    callable
+        The cached loader, with ``cache_clear``, ``cache_info`` and ``__wrapped__`` (the
+        uncached loader). Arguments may be passed by position or keyword: they are bound to
+        the loader's signature first, so ``load(path)`` and ``load(grid_path=path)`` share
+        one entry.
+    """
+    signature = inspect.signature(loader)
+
+    @functools.cache
+    def _for_dtype(float_dtype_name: str, args: tuple, kwargs: tuple):
+        return loader(*args, **dict(kwargs))
+
+    @functools.wraps(loader)
+    def cached(*args, **kwargs):
+        bound = signature.bind(*args, **kwargs)
+        bound.apply_defaults()
+        key = tuple(sorted(bound.kwargs.items()))
+        return _for_dtype(process_float_dtype().name, bound.args, key)
+
+    cached.cache_clear = _for_dtype.cache_clear
+    cached.cache_info = _for_dtype.cache_info
+    return cached
+
+
+def model_per_precision(factory: Callable) -> Callable:
+    """Decorate a template factory so its model holds one set of arrays per precision.
+
+    A factory reads a grid and returns a model function that closes over the device
+    arrays. A registry keeps that function for the life of the process, so without
+    this decorator every later model evaluates arrays of the precision that was active
+    at the first call (#3095).
+
+    Parameters
+    ----------
+    factory : callable
+        ``factory(*args, **kwargs) -> model``. It must return the same model for the
+        same arguments, because it runs once more for each further precision.
+
+    Returns
+    -------
+    callable
+        A factory with the same signature. Its model calls the one built under the
+        current x64 state, and keeps the name, the docstring and the attributes of
+        the first one.
+
+    Notes
+    -----
+    **JIT-compatible**: yes. The build for a further precision runs under
+    :func:`jax.ensure_compile_time_eval`, so no tracer is kept. The first build runs in
+    the caller's context.
+    """
+
+    @functools.wraps(factory)
+    def build(*factory_args, **factory_kwargs):
+        # Not under ensure_compile_time_eval: a caller may pass traced templates.
+        first = factory(*factory_args, **factory_kwargs)
+        models = {process_float_dtype(): first}
+
+        @functools.wraps(first)
+        def model(*args, **kwargs):
+            dtype = process_float_dtype()
+            if dtype not in models:
+                with jax.ensure_compile_time_eval():
+                    models[dtype] = factory(*factory_args, **factory_kwargs)
+            return models[dtype](*args, **kwargs)
+
+        return model
+
+    return build

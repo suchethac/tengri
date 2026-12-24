@@ -280,11 +280,11 @@ class TestShockDifferentiable:
             return jnp.sum(compute_shock_sed(wave, 300.0, lum, line_sigma_kms=120))
 
         grad_jax = float(jax.grad(_total_flux)(1e6))
-        grad_fd = fd_grad(_total_flux, 1e6)
+        grad_fd = fd_grad(_total_flux, 1e6, eps=1e2)
         np.testing.assert_allclose(
             grad_jax,
             grad_fd,
-            rtol=2e-1,
+            rtol=1e-6,
             err_msg="compute_shock_sed: FD check ∂/∂luminosity",
         )
         assert grad_jax != 0.0

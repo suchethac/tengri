@@ -235,7 +235,7 @@ def load_pahspec_draine2021(template_path: str | None = None) -> Draine2021PAHTe
     References
     ----------
     .. [1] Draine, B. T., et al. 2021, ApJ, 917, 3. Excitation of Polycyclic
-       Aromatic Hydrocarbon Emission. arXiv:2106.07415.
+       Aromatic Hydrocarbon Emission. arXiv:2011.07046.
     """
     return load_pahspec_or_raise(template_path)
 
