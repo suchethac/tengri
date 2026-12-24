@@ -8,15 +8,13 @@ program per (model, bucket spec, options) and passes the batch, the initial late
 and the template tables as arguments, so a second call with new data of the same
 spec compiles nothing.
 
-The reference values below were recorded from the unfixed (eager) driver before the
-cache existed, at 10 L-BFGS iterations, seed 0, the second batch shifted by 0.3 sigma.
-The jitted driver must reproduce them to rtol 1e-10.
+The reference is a plain loop over the galaxies, one L-BFGS fit at a time, run in the
+same process (``_batched_map_reference.per_galaxy_map``). The driver must reproduce it
+to rtol 1e-10 at 6 iterations.
 
-Why 10 iterations: on this fixture the L-BFGS path is rounding-sensitive. The jitted
-and unfixed drivers agree to 3e-13 (params) at 10 iterations, 1e-10 at 20, and drift
-to 4e-3 at 60 because the MAP is not converged there. A reference at 60 iterations
-would test XLA rounding, not the cache, so the comparison is taken where the
-trajectory is still determined by the data.
+Why 6 iterations: on this fixture the L-BFGS path is rounding-sensitive, and the
+last-digit difference between a batched and a single-galaxy evaluation grows with every
+step. The comparison is taken where the trajectory is still determined by the data.
 
 Runs on the synthetic narrow SSP (no ``data/ssp_*.h5`` needed).
 """
@@ -31,35 +29,17 @@ from jax._src import test_util as jtu
 from tengri import FREE, Observation, SEDModel, Spectroscopy, Uniform
 from tengri.inference.batched_spectro import fit_spectra_map_vmap
 from tengri.observation.batched import GalaxySpectrum, build_spectro_batches
+from tests.contract._batched_map_reference import per_galaxy_map
 from tests.contract.test_batched_spectro_loglik import _MASS, _mock_catalog, _record
 from tests.contract.test_batched_spectrum_forward import _banded
 
 pytestmark = pytest.mark.contract
 
-_N_STEPS = 10
+_N_STEPS = 6
 #: Flux offset of the second batch, in units of each galaxy's sigma.
 _SHIFT = 0.3
 _RTOL = 1e-10
 _NLP_RTOL = 1e-9
-
-#: Unfixed-driver reference at ``_N_STEPS``. Parameter order is the sorted free-latent
-#: names; galaxies in catalog order.
-_REF_A = {
-    "sfh_dpl_age_frac": [0.9999920820333308, 0.7818258945229104, 0.9890415897512036],
-    "sfh_dpl_alpha": [2.4675103886223506, 2.6020610661197763, 2.0690456920384737],
-    "sfh_dpl_beta": [0.542637414241908, 1.1354911814638868, 0.9762608875366862],
-    "sfh_dpl_log_total_mass": [9.997169713959169, 10.34422785132267, 9.699241596512879],
-    "sfh_dpl_tau_gyr": [6.3202291942147975, 6.684015758691703, 7.225914426166645],
-}
-_REF_A_NLP = [114929.575122513, 3561470.721298251, 419817.24683666026]
-_REF_B = {
-    "sfh_dpl_age_frac": [0.9999993463934964, 0.7818875595766621, 0.9678902613283535],
-    "sfh_dpl_alpha": [2.4314512669279753, 2.6020474239792493, 2.075660882211281],
-    "sfh_dpl_beta": [0.46598835613596823, 1.1354784071406558, 1.1091483575717056],
-    "sfh_dpl_log_total_mass": [9.995911815852713, 10.344304219308853, 9.697440951798354],
-    "sfh_dpl_tau_gyr": [6.394946433682135, 6.684668546959996, 7.108188169842826],
-}
-_REF_B_NLP = [88812.85935235007, 3557303.36903124, 580734.1419278648]
 
 
 def _dpl_template(ssp, wave, resolution):
@@ -119,18 +99,16 @@ def test_second_call_with_same_spec_compiles_nothing(template, batch_a, batch_b)
     assert misses() == 0, f"second call recompiled {misses()} programs"
 
 
-def test_map_values_match_the_eager_driver(template, batch_a, batch_b):
-    """The jitted driver reproduces the eager driver's MAP and final objective."""
-    for batch, ref, ref_nlp in ((batch_a, _REF_A, _REF_A_NLP), (batch_b, _REF_B, _REF_B_NLP)):
+def test_map_values_match_a_per_galaxy_loop(template, batch_a, batch_b):
+    """The batched driver reproduces a per-galaxy loop's MAP and final objective."""
+    for batch in (batch_a, batch_b):
+        ref, ref_nlp = per_galaxy_map(template, batch, optimizer="lbfgs", n_steps=_N_STEPS)
         result = fit_spectra_map_vmap(template, batch, n_steps=_N_STEPS)
         assert set(result["params"]) == set(ref)
         for name, values in ref.items():
             np.testing.assert_allclose(
-                np.asarray(result["params"][name]), np.asarray(values), rtol=_RTOL, atol=0.0
+                np.asarray(result["params"][name]), values, rtol=_RTOL, atol=0.0, err_msg=name
             )
-        # The objective is a sum of order 1e5 to 1e6 nats accumulated along the same
-        # trajectory; the largest measured gap at 10 steps is 2.8e-10 relative
-        # (galaxy 2 of the second batch), so its bar is 1e-9, not the parameters' 1e-10.
-        np.testing.assert_allclose(
-            np.asarray(result["nlp"]), np.asarray(ref_nlp), rtol=_NLP_RTOL, atol=0.0
-        )
+        # The objective is a sum of order 1e5 to 1e6 nats, so its rounding is larger than
+        # the parameters' and its bar is 1e-9, not 1e-10.
+        np.testing.assert_allclose(np.asarray(result["nlp"]), ref_nlp, rtol=_NLP_RTOL, atol=0.0)

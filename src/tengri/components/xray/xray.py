@@ -40,7 +40,6 @@ from tengri.utils.physics_constants import (
 )
 from tengri.utils.scale import (
     apply_log10_scale as _apply_log10_scale,
-    is_float32_arithmetic,
     log10_magnitude as _log10_magnitude,
     pow10 as _pow10,
     representable_floor,
@@ -1028,38 +1027,30 @@ def xray_xrb_terms(
     band_int_hmxb = _cutoff_powerlaw_band_norm(gamma_hmxb, E_cut, E_ref, 2.0, 10.0)
     band_int_lmxb = _cutoff_powerlaw_band_norm(gamma_lmxb, E_cut, E_ref, 2.0, 10.0)
 
-    # Float32 (#1206): the XRB normalizations ``10**40.28`` (HMXB) and
-    # ``10**40.276`` (LMXB) already exceed the float32 maximum (3.4e38) before
-    # SFR / M_star are applied, so ``L_*_ref`` is ``inf`` and ``inf * spec`` is
-    # ``nan`` wherever the spectrum underflows: although the result ~1e22
-    # erg/s/Hz is representable. Fold the band integral into the exponent so no
-    # out-of-range intermediate forms. Float64 keeps the literal expressions.
-    if is_float32_arithmetic(wavelength):
-        L_nu_hmxb = (
-            _pow10(
-                _sub_sed_unit(
-                    log_l_hmxb_per_sfr + log_L_hmxb_offset - jnp.log10(band_int_hmxb),
-                    sed_unit_log10,
-                )
+    # The XRB normalizations ``10**40.28`` (HMXB) and ``10**40.276`` (LMXB) are above the float32
+    # maximum (3.4e38) before SFR / M_star are applied, although the result ~1e22 erg/s/Hz is
+    # representable. The band integral and the SED unit are folded into the exponent, so no
+    # out-of-range intermediate forms (#1206).
+    L_nu_hmxb = (
+        _pow10(
+            _sub_sed_unit(
+                log_l_hmxb_per_sfr + log_L_hmxb_offset - jnp.log10(band_int_hmxb),
+                sed_unit_log10,
             )
-            * sfr
-            * spec_hmxb
         )
-        L_nu_lmxb = (
-            _pow10(
-                _sub_sed_unit(
-                    log_l_lmxb_per_1e10 + log_L_lmxb_offset - jnp.log10(band_int_lmxb),
-                    sed_unit_log10,
-                )
+        * sfr
+        * spec_hmxb
+    )
+    L_nu_lmxb = (
+        _pow10(
+            _sub_sed_unit(
+                log_l_lmxb_per_1e10 + log_L_lmxb_offset - jnp.log10(band_int_lmxb),
+                sed_unit_log10,
             )
-            * (stellar_mass / 1.0e10)
-            * spec_lmxb
         )
-    else:
-        L_hmxb_ref = 10.0**log_l_hmxb_per_sfr * sfr * 10.0**log_L_hmxb_offset
-        L_lmxb_ref = 10.0**log_l_lmxb_per_1e10 * (stellar_mass / 1.0e10) * 10.0**log_L_lmxb_offset
-        L_nu_hmxb = _in_sed_unit(L_hmxb_ref / band_int_hmxb * spec_hmxb, sed_unit_log10)
-        L_nu_lmxb = _in_sed_unit(L_lmxb_ref / band_int_lmxb * spec_lmxb, sed_unit_log10)
+        * (stellar_mass / 1.0e10)
+        * spec_lmxb
+    )
 
     # X-ray only (E > 0.1 keV = lambda < 124 A); mask each term independently
     xray_mask = wavelength < 124.0
@@ -1441,21 +1432,14 @@ def xray_hotgas(
     # convention).
     band_int = _cutoff_powerlaw_band_norm(gamma, E_cut, E_ref, 0.5, 2.0)
 
-    # Float32 (#1206): ``10**38.919 = 8.3e38`` already exceeds the float32
-    # maximum (3.4e38) BEFORE ``sfr`` is applied, so ``L_hotgas_ref`` is ``inf``
-    # and ``inf * spec`` is ``nan`` wherever the spectrum underflows to zero,
-    # even though the result ``L_nu`` (~1e26 erg/s/Hz) is perfectly
-    # representable. Divide the constant by the band integral in log space so no
-    # out-of-range intermediate forms. Float64 keeps the literal expression.
-    if is_float32_arithmetic(wavelength):
-        L_nu = (
-            _pow10(_sub_sed_unit(log_l_hotgas_per_sfr - jnp.log10(band_int), sed_unit_log10))
-            * sfr
-            * spec
-        )
-    else:
-        L_hotgas_ref = 10.0**log_l_hotgas_per_sfr * sfr
-        L_nu = _in_sed_unit(L_hotgas_ref / band_int * spec, sed_unit_log10)
+    # ``10**38.919 = 8.3e38`` is above the float32 maximum (3.4e38) before ``sfr`` is applied,
+    # although the result ~1e26 erg/s/Hz is representable. The band integral and the SED unit
+    # are folded into the exponent, so no out-of-range intermediate forms (#1206).
+    L_nu = (
+        _pow10(_sub_sed_unit(log_l_hotgas_per_sfr - jnp.log10(band_int), sed_unit_log10))
+        * sfr
+        * spec
+    )
 
     # Emitted for E > 0.1 keV (lambda < 124 A); the normalization fixes 0.5-2 keV only
     xray_mask = wavelength < 124.0

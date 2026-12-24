@@ -36,7 +36,7 @@ pyright	src/tengri/inference/likelihoods/protocol.py	1
 pyright	src/tengri/inference/loss_functions.py	1
 pyright	src/tengri/inference/mass_profile.py	47
 pyright	src/tengri/inference/population/interim.py	4
-pyright	src/tengri/inference/posterior.py	62
+pyright	src/tengri/inference/posterior.py	61
 pyright	src/tengri/observation/batched.py	1
 pyright	src/tengri/observation/calibration.py	9
 pyright	src/tengri/observation/eline_marginalization.py	2

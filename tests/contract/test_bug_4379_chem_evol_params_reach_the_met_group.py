@@ -32,12 +32,12 @@ from tengri.parameters.priors import Uniform
 pytestmark = pytest.mark.contract
 
 # Declared chem_evol ranges in components/stellar/sfh/met_registry.py:
-# yield (0.005, 0.1), eta_outflow (0.0, 10.0), f_gas_init (0.01, 1.0),
+# yield (0.005, 0.1), eta_outflow (0.0, 10.0), f_gas_init (0.55, 0.99),
 # return_frac (0.2, 0.6). Each prior sits strictly inside its declared range.
 CHEM_PRIORS = {
     "chem_yield": Uniform(0.02, 0.08),
     "chem_eta_outflow": Uniform(1.0, 5.0),
-    "chem_f_gas_init": Uniform(0.2, 0.8),
+    "chem_f_gas_init": Uniform(0.6, 0.8),
     "chem_return_frac": Uniform(0.3, 0.5),
 }
 # The met group reads short names; _extract_short_name strips the prefix.

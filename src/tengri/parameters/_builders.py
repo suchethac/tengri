@@ -61,6 +61,7 @@ _LAZY_DECL_SOURCES: dict[str, tuple[str, str]] = {
         "tengri.components.dust._params",
         "SINGLE_COMPONENT_PARAMS",
     ),
+    "_IGM_CGM_PARAMS": ("tengri.components.igm._params", "PARAMS"),
     "_IGM_PATCHY_PARAMS": ("tengri.components.igm._params", "PATCHY_PARAMS"),
     "_DLA_PARAMS": ("tengri.components.igm._params", "DLA_PARAMS"),
     # PR5: nebular sub-buckets + shock + stellar α/Fe
@@ -214,6 +215,7 @@ def _build_param_registry(
     shock=False,
     agb_dust=False,
     igm_patchy=False,
+    igm_cgm_logistic=False,
     dla=False,
     evolving_metallicity=False,
     alpha_fe_evolving=False,
@@ -428,6 +430,12 @@ def _build_param_registry(
     if igm_patchy:
         igm_patchy_bucket = _resolve_lazy_bucket("_IGM_PATCHY_PARAMS")
         for pname, (desc, check, err, default) in igm_patchy_bucket.items():
+            registry[pname] = (desc, check, err)
+            defaults[pname] = default
+
+    if igm_cgm_logistic:
+        igm_cgm_bucket = _resolve_lazy_bucket("_IGM_CGM_PARAMS")
+        for pname, (desc, check, err, default) in igm_cgm_bucket.items():
             registry[pname] = (desc, check, err)
             defaults[pname] = default
 

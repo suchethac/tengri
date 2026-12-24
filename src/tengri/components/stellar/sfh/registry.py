@@ -95,7 +95,7 @@ from tengri.components.stellar.sfh.young_fraction import (
     flat_young_fractions,
 )
 from tengri.config.exceptions import ConfigError
-from tengri.parameters.group_transforms import register_group_transform
+from tengri.parameters.group_transforms import all_latent_names, register_group_transform
 from tengri.parameters.priors import Distribution, Fixed, StudentT, Uniform
 from tengri.utils.cosmology import age_at_z0_host
 
@@ -1294,6 +1294,21 @@ _register(
 # peaks at cosmic-time τ-after-formation (lookback age − τ), declines to
 # present. Distinct from ``tau`` above: see #406 for the audit that
 # surfaced the convention mismatch.
+# Prior of ``sfh_delayed_tau_gyr`` [Gyr]; the group transform below reads its bounds (#4299).
+_DELAYED_TAU_PRIOR = Uniform(0.1, 10.0, default=2.0)
+_DELAYED_AGE_TAU_TRANSFORM = register_group_transform(
+    age_tau_group_transform(
+        "delayed_age_tau",
+        "delayed",
+        ("sfh_delayed_u_w", "sfh_delayed_u_age"),
+        ("sfh_delayed_tau_gyr", "sfh_delayed_age_frac"),
+        (
+            float(_AGE_FRAC_PRIORS["sfh_delayed_age_frac"].lo),
+            float(_AGE_FRAC_PRIORS["sfh_delayed_age_frac"].hi),
+        ),
+        (float(_DELAYED_TAU_PRIOR.lo), float(_DELAYED_TAU_PRIOR.hi)),
+    )
+)
 _register(
     SFHModelSpec(
         name="delayed",
@@ -1309,7 +1324,7 @@ _register(
                 "Timescale (Gyr): cosmic-time location of SFR peak",
                 _lo_positive,
                 "must have lo > 0",
-                Uniform(0.1, 10.0, default=2.0),
+                _DELAYED_TAU_PRIOR,
             ),
             "sfh_delayed_age_gyr": ParamDef(
                 "Galaxy age / lookback time of formation (Gyr); must be > τ",
@@ -1324,6 +1339,7 @@ _register(
                 _AGE_FRAC_PRIORS["sfh_delayed_age_frac"],
                 gyr_twin="sfh_delayed_age_gyr",
             ),
+            **_latent_param_defs(_DELAYED_AGE_TAU_TRANSFORM),
         },
         settings={},
         internal_param_map={
@@ -1331,6 +1347,7 @@ _register(
             "sfh_delayed_tau_gyr": ("tau", 1e9, 0.0),
             "sfh_delayed_age_gyr": ("age", 1e9, 0.0),
             "sfh_delayed_age_frac": ("sfh_delayed_age_frac", 1.0, 0.0),
+            **_latent_map_entries(_DELAYED_AGE_TAU_TRANSFORM),
         },
         composition_type="additive",
     ),
@@ -3293,9 +3310,14 @@ def _instance_repeated_spec(spec, ordinal: int):
     def _numbered(name: str) -> str:
         return f"{prefix}{ordinal}_{name[cut:]}"
 
+    # Group-transform latents belong to the plain family alone, never to a composite: a
+    # numbered copy would be a free parameter nothing maps back to its physical names.
+    latents = all_latent_names()
     return spec._replace(
-        params={_numbered(k): v for k, v in spec.params.items()},
-        internal_param_map={_numbered(k): v for k, v in spec.internal_param_map.items()},
+        params={_numbered(k): v for k, v in spec.params.items() if k not in latents},
+        internal_param_map={
+            _numbered(k): v for k, v in spec.internal_param_map.items() if k not in latents
+        },
     )
 
 

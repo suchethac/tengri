@@ -554,6 +554,21 @@ def _try_feature_top_up(model, configs, *, stacklevel=4, on_refusal=None):
         return None
 
 
+def _warn_line_table_unavailable(reason: str) -> None:
+    """Say that a line fit runs the slower exact path because the table refused ``reason``."""
+    import warnings
+
+    warnings.warn(
+        f"Fitting an emission-line channel, but the line look-up table "
+        f"could not be enabled for this model ({reason}). Every likelihood "
+        f"evaluation will reconstruct the full-wavelength SED to obtain "
+        f"the line fluxes, measured at ~21x the per-gradient cost. The "
+        f"fit is correct, only slow.",
+        UserWarning,
+        stacklevel=6,
+    )
+
+
 def _carry_approx_declines(model, resolved):
     """Copy the approx declines recorded on ``model`` onto the ``resolved`` fallback."""
     if resolved is not model:
@@ -1076,6 +1091,10 @@ def _photometry_grid_engages(model) -> bool:
         model.record_decline("approx", "feature_precomp", str(exc))
         _warn_shape_fallback(exc, stacklevel=4)
         return False
+    except PrecomputeRefusal:
+        # Any other refusal (a free redshift on the per-age table) goes to the caller's
+        # top-up, which records the reason and keeps the wave LUT (#4505).
+        return True
     if not engages:
         _forget_memoized_approx_clone(model, pair)
     return engages
@@ -1676,7 +1695,11 @@ def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = Fa
                 "(exact), or a precompute config (WavePrecomp/SpectrumPrecomp, "
                 "or a tuple)."
             )
-        from tengri.forward.sed_model import FeaturePrecomp, WavePrecomp
+        from tengri.forward.sed_model import (
+            DUST_MODELS_WITHOUT_TABLES,
+            FeaturePrecomp,
+            WavePrecomp,
+        )
 
         if _has_free_agb_dust_weight(model):
             return model
@@ -1686,11 +1709,11 @@ def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = Fa
             # Nothing is attached here -- not even WavePrecomp -- so the model
             # stays exactly as the caller built it.
             return model
-        # age_binned (#2528) and molecular have no WavePrecomp/SpectrumPrecomp LUT, mirroring
+        # age_binned, wg00 and molecular have no WavePrecomp/SpectrumPrecomp LUT, mirroring
         # Fitter._auto_approx_config's same-named guard -- "auto" stays exact
         # rather than attempting a clone that raises at construction.
         spec = getattr(model, "spec", None)
-        if getattr(spec, "dust_model", None) == "age_binned" or getattr(
+        if getattr(spec, "dust_model", None) in DUST_MODELS_WITHOUT_TABLES or getattr(
             spec, "molecular_h2", False
         ):
             return model
@@ -2949,16 +2972,17 @@ class Fitter:
         path at ~21x the per-gradient cost.
         """
         from tengri.forward.sed_model import (
+            DUST_MODELS_WITHOUT_TABLES,
             FeaturePrecomp,
             WavePrecomp,
         )
 
-        # age_binned (#2528) and molecular have no WavePrecomp/SpectrumPrecomp LUT (a build
+        # age_binned, wg00 and molecular have no WavePrecomp/SpectrumPrecomp LUT (a build
         # with either explicit raises at construction, see SEDModel.__init__);
         # "auto" must still resolve to a model that fits, so it stays exact
         # here rather than attempting a clone that would raise.
         spec = getattr(model, "spec", None)
-        if getattr(spec, "dust_model", None) == "age_binned" or getattr(
+        if getattr(spec, "dust_model", None) in DUST_MODELS_WITHOUT_TABLES or getattr(
             spec, "molecular_h2", False
         ):
             return None
@@ -3102,24 +3126,11 @@ class Fitter:
             return model
         existing = tuple(getattr(model, "approx_configs", ()))
 
-        def _warn_unavailable(reason: str) -> None:
-            import warnings
-
-            warnings.warn(
-                f"Fitting an emission-line channel, but the line look-up table "
-                f"could not be enabled for this model ({reason}). Every likelihood "
-                f"evaluation will reconstruct the full-wavelength SED to obtain "
-                f"the line fluxes, measured at ~21x the per-gradient cost. The "
-                f"fit is correct, only slow.",
-                UserWarning,
-                stacklevel=6,
-            )
-
         topped_up = _try_feature_top_up(
             model,
             (*existing, FeaturePrecomp()),
             stacklevel=4,
-            on_refusal=_warn_unavailable if warn_on_failure else None,
+            on_refusal=_warn_line_table_unavailable if warn_on_failure else None,
         )
         return model if topped_up is None else topped_up
 
@@ -3245,6 +3256,8 @@ class Fitter:
                         model, warn_on_failure=False, serves_line_channel=False
                     )
                 return model
+            from tengri.forward.sed_model import FeaturePrecomp
+
             cfg = self._auto_approx_config(model)
             if cfg is None:
                 return model
@@ -3274,12 +3287,22 @@ class Fitter:
                 # to tabulate raises, and that raise IS the detection, fall
                 # back to the wave LUT, never to the raw model. Mirrors the
                 # batch surfaces' _resolve_batch_fit_approx.
-                from tengri.forward.sed_model import FeaturePrecomp
-
                 base = cfg if isinstance(cfg, tuple) else (cfg,)
                 topped_up = _try_feature_top_up(model, (*base, FeaturePrecomp()), stacklevel=4)
                 if topped_up is not None:
                     return topped_up
+            configs = cfg if isinstance(cfg, tuple) else (cfg,)
+            if isinstance(configs[-1], FeaturePrecomp):
+                # A line fit takes (*base, FeaturePrecomp()). A table that refuses the
+                # model leaves the base, never an error (#4505).
+                topped_up = _try_feature_top_up(
+                    model, configs, stacklevel=4, on_refusal=_warn_line_table_unavailable
+                )
+                if topped_up is not None:
+                    return topped_up
+                if len(configs) == 1:
+                    return model
+                cfg = configs[0]
             return _carry_approx_declines(model, _memoized_approx_clone(model, cfg))
 
         resolved = _memoized_approx_clone(model, approx)

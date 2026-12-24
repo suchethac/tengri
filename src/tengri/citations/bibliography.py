@@ -43,7 +43,7 @@ class Bibliography:
         duplicates.
     source : str
         Human-readable label describing what the bibliography is tied to
-        (e.g. ``"SEDModel(preset=starforming)"``); used in ``report()``.
+        (e.g. ``"star-forming model"``); used in ``report()``.
     """
 
     keys: list[str] = field(default_factory=list)

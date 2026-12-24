@@ -1996,6 +1996,10 @@ def tabulated_history_met_read(
     return joint_met, total_met, lgmet_on_ssp_ages
 
 
+# Jitted so an eager call reuses one program: the loop bodies are new closures each call,
+# and a bare ``fori_loop`` would compile them again every time. ``inline`` leaves traced
+# callers with the same program as before.
+@functools.partial(jax.jit, inline=True)
 def _first_edge_within_eps(fine_age_yr, edges_yr, eps):
     """Lowest-index edge within ``eps * edge`` of each node, in O((n + m) log n) (#2869).
 
