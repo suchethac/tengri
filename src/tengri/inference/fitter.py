@@ -554,6 +554,21 @@ def _try_feature_top_up(model, configs, *, stacklevel=4, on_refusal=None):
         return None
 
 
+def _warn_line_table_unavailable(reason: str) -> None:
+    """Say that a line fit runs the slower exact path because the table refused ``reason``."""
+    import warnings
+
+    warnings.warn(
+        f"Fitting an emission-line channel, but the line look-up table "
+        f"could not be enabled for this model ({reason}). Every likelihood "
+        f"evaluation will reconstruct the full-wavelength SED to obtain "
+        f"the line fluxes, measured at ~21x the per-gradient cost. The "
+        f"fit is correct, only slow.",
+        UserWarning,
+        stacklevel=6,
+    )
+
+
 def _carry_approx_declines(model, resolved):
     """Copy the approx declines recorded on ``model`` onto the ``resolved`` fallback."""
     if resolved is not model:
@@ -672,6 +687,12 @@ def _forget_memoized_approx_clone(model, cfg) -> None:
 # quantized outward to ``_SPAN_STEP``, so a repeated or similar catalog reuses the
 # promotion and its compile. An exact model has no table: its key is None.
 _RUNTIME_REDSHIFT_PROMOTIONS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+#: Models rebuilt at ``params_override`` values, per source model and values (#4373).
+_FIXED_VALUE_REBUILDS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+#: Rebuilt models kept per source model, oldest dropped first: each holds its own tables.
+_MAX_FIXED_VALUE_REBUILDS = 4
 
 #: Grid [dimensionless] the promoted table span is quantized outward to.
 _SPAN_STEP = 0.05
@@ -848,6 +869,77 @@ def _model_at_override_redshift(model, params_override):
     if not params_override or "redshift" not in params_override:
         return model
     return promote_to_runtime_redshift(model, [float(params_override["redshift"])])
+
+
+def _override_is_spec_static(spec, name, new, old) -> bool:
+    """Whether an override of ``name`` changes something the build decided from ``spec``."""
+    # The model was built with the disc at its own opening angle.
+    if name == "agn_oa_deg" and getattr(spec, "agn_disc_oa_at_default", False):
+        return True
+    static = _SPEC_STATIC_FORWARD_PARAMS.get(name, False)
+    return static is None or bool(static and static(new) != static(old))
+
+
+def _model_at_override_values(model, params_override, approx):
+    """``model`` rebuilt with the ``params_override`` values pinned in its spec (#4373).
+
+    A precomputed table is built from the spec's Fixed values, so an override that reached
+    only the fixed-values dict would pair a table at the old value with every other term at
+    the new one. Runs before ``approx`` resolution, so each table is built once, at the new
+    value. ``redshift`` has its own route (:func:`_model_at_override_redshift`).
+
+    Parameters
+    ----------
+    model : SEDModel or ForwardModel
+        The caller's model. Never mutated.
+    params_override : dict or None
+        The fit's per-fit overrides. Names the later validation refuses are left to it.
+    approx : object
+        The fit's ``approx`` argument.
+
+    Returns
+    -------
+    SEDModel or ForwardModel
+        ``model`` itself when no value changes or no table can be involved; otherwise the
+        rebuilt model, one object per (model, values), so a repeated fit reuses its compile.
+    """
+    if not params_override:
+        return model
+    fixed = model.spec.get_fixed_values()
+    values = {
+        name: float(value)
+        for name, value in params_override.items()
+        if name in fixed
+        and name != "redshift"
+        and not is_noise_parameter(name)
+        and not _override_is_spec_static(model.spec, name, value, fixed[name])
+        and value != fixed[name]
+    }
+    seds = [p.sed for p in model.populations] if hasattr(model, "populations") else [model]
+    has_tables = any(getattr(getattr(s, "sed", s), "approx_configs", ()) for s in seds)
+    # ``with_approx`` leaves a multi-population model as it is, so "auto" gives it no table;
+    # nor does it give one to a model or an SED that has no ``with_approx``.
+    gets_tables = (
+        approx is not None
+        and len(seds) == 1
+        and hasattr(model, "with_approx")
+        and hasattr(getattr(seds[0], "sed", seds[0]), "with_approx")
+    )
+    if not values or not (has_tables or gets_tables):
+        return model
+    if not hasattr(model, "with_fixed_values"):
+        raise NotImplementedError(
+            f"params_override cannot rebuild the precomputed tables of a {type(model).__name__} "
+            f"at {sorted(values)}; wrap it with ForwardModel.build(...) or build it at the "
+            "new values."
+        )
+    bucket = _FIXED_VALUE_REBUILDS.setdefault(model, {})
+    key = tuple(sorted(values.items()))
+    if key not in bucket:
+        while len(bucket) >= _MAX_FIXED_VALUE_REBUILDS:
+            del bucket[next(iter(bucket))]
+        bucket[key] = model.with_fixed_values(values)
+    return bucket[key]
 
 
 def _component_chains(model) -> tuple:
@@ -1076,6 +1168,10 @@ def _photometry_grid_engages(model) -> bool:
         model.record_decline("approx", "feature_precomp", str(exc))
         _warn_shape_fallback(exc, stacklevel=4)
         return False
+    except PrecomputeRefusal:
+        # Any other refusal (a free redshift on the per-age table) goes to the caller's
+        # top-up, which records the reason and keeps the wave LUT (#4505).
+        return True
     if not engages:
         _forget_memoized_approx_clone(model, pair)
     return engages
@@ -1687,7 +1783,11 @@ def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = Fa
                 "(exact), or a precompute config (WavePrecomp/SpectrumPrecomp, "
                 "or a tuple)."
             )
-        from tengri.forward.sed_model import FeaturePrecomp, WavePrecomp
+        from tengri.forward.sed_model import (
+            DUST_MODELS_WITHOUT_TABLES,
+            FeaturePrecomp,
+            WavePrecomp,
+        )
 
         if _has_free_agb_dust_weight(model) or _igm_f_scale_needs_exact(model):
             return model
@@ -1697,11 +1797,11 @@ def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = Fa
             # Nothing is attached here -- not even WavePrecomp -- so the model
             # stays exactly as the caller built it.
             return model
-        # age_binned (#2528) and molecular have no WavePrecomp/SpectrumPrecomp LUT, mirroring
+        # age_binned, wg00 and molecular have no WavePrecomp/SpectrumPrecomp LUT, mirroring
         # Fitter._auto_approx_config's same-named guard -- "auto" stays exact
         # rather than attempting a clone that raises at construction.
         spec = getattr(model, "spec", None)
-        if getattr(spec, "dust_model", None) == "age_binned" or getattr(
+        if getattr(spec, "dust_model", None) in DUST_MODELS_WITHOUT_TABLES or getattr(
             spec, "molecular_h2", False
         ):
             return model
@@ -2553,6 +2653,13 @@ class Fitter:
         self._cal_prior_sigma = cal_prior_sigma
         self._has_spectroscopy = self.data_type in ("spectroscopy", "joint")
 
+        # ── Per-fit override of Fixed values (#4373) ───────────────
+        # Before anything below builds a table from the spec. The caller's own
+        # Fixed values stay the reference of the override validation.
+        caller_spec = model.spec
+        caller_fixed = caller_spec.get_fixed_values() if params_override else {}
+        self.model = model = _model_at_override_values(model, params_override, approx)
+
         # ── Emission lines ─────────────────────────────────────────
         # Resolved before the approx policy below: the "auto" precompute
         # config appends FeaturePrecomp when emission lines are fit.
@@ -2641,24 +2748,20 @@ class Fitter:
                         f"A params= key that names a free parameter (being fit) would "
                         f"corrupt inference. Free parameters: {sorted(self._free_names)}"
                     )
+                if key in (getattr(self.spec, "mirrors", None) or {}):
+                    # Refuses a tied name.
+                    self.spec.with_fixed_value(key, float(self._params_override[key]))
                 if key not in self._fixed_values and key not in self._free_names:
                     all_params = sorted(set(self._free_names) | set(self._fixed_values.keys()))
                     raise ValueError(
                         f"Parameter {key!r} is not a valid parameter name. "
                         f"Valid parameters: {all_params}"
                     )
-                static = _SPEC_STATIC_FORWARD_PARAMS.get(key, False)
-                # The model was built with the disc at its own opening angle.
-                disc_angle = key == "agn_oa_deg" and getattr(
-                    self.spec, "agn_disc_oa_at_default", False
-                )
-                if (
-                    static is None
-                    or disc_angle
-                    or (
-                        static
-                        and static(self._params_override[key]) != static(self._fixed_values[key])
-                    )
+                if _override_is_spec_static(
+                    caller_spec,
+                    key,
+                    self._params_override[key],
+                    caller_fixed.get(key, self._fixed_values[key]),
                 ):
                     raise ValueError(
                         f"params_override cannot change {key!r}: the forward model reads this "
@@ -2960,16 +3063,17 @@ class Fitter:
         path at ~21x the per-gradient cost.
         """
         from tengri.forward.sed_model import (
+            DUST_MODELS_WITHOUT_TABLES,
             FeaturePrecomp,
             WavePrecomp,
         )
 
-        # age_binned (#2528) and molecular have no WavePrecomp/SpectrumPrecomp LUT (a build
+        # age_binned, wg00 and molecular have no WavePrecomp/SpectrumPrecomp LUT (a build
         # with either explicit raises at construction, see SEDModel.__init__);
         # "auto" must still resolve to a model that fits, so it stays exact
         # here rather than attempting a clone that would raise.
         spec = getattr(model, "spec", None)
-        if getattr(spec, "dust_model", None) == "age_binned" or getattr(
+        if getattr(spec, "dust_model", None) in DUST_MODELS_WITHOUT_TABLES or getattr(
             spec, "molecular_h2", False
         ):
             return None
@@ -3116,24 +3220,11 @@ class Fitter:
             return model
         existing = tuple(getattr(model, "approx_configs", ()))
 
-        def _warn_unavailable(reason: str) -> None:
-            import warnings
-
-            warnings.warn(
-                f"Fitting an emission-line channel, but the line look-up table "
-                f"could not be enabled for this model ({reason}). Every likelihood "
-                f"evaluation will reconstruct the full-wavelength SED to obtain "
-                f"the line fluxes, measured at ~21x the per-gradient cost. The "
-                f"fit is correct, only slow.",
-                UserWarning,
-                stacklevel=6,
-            )
-
         topped_up = _try_feature_top_up(
             model,
             (*existing, FeaturePrecomp()),
             stacklevel=4,
-            on_refusal=_warn_unavailable if warn_on_failure else None,
+            on_refusal=_warn_line_table_unavailable if warn_on_failure else None,
         )
         return model if topped_up is None else topped_up
 
@@ -3259,6 +3350,8 @@ class Fitter:
                         model, warn_on_failure=False, serves_line_channel=False
                     )
                 return model
+            from tengri.forward.sed_model import FeaturePrecomp
+
             cfg = self._auto_approx_config(model)
             if cfg is None:
                 return model
@@ -3288,12 +3381,22 @@ class Fitter:
                 # to tabulate raises, and that raise IS the detection, fall
                 # back to the wave LUT, never to the raw model. Mirrors the
                 # batch surfaces' _resolve_batch_fit_approx.
-                from tengri.forward.sed_model import FeaturePrecomp
-
                 base = cfg if isinstance(cfg, tuple) else (cfg,)
                 topped_up = _try_feature_top_up(model, (*base, FeaturePrecomp()), stacklevel=4)
                 if topped_up is not None:
                     return topped_up
+            configs = cfg if isinstance(cfg, tuple) else (cfg,)
+            if isinstance(configs[-1], FeaturePrecomp):
+                # A line fit takes (*base, FeaturePrecomp()). A table that refuses the
+                # model leaves the base, never an error (#4505).
+                topped_up = _try_feature_top_up(
+                    model, configs, stacklevel=4, on_refusal=_warn_line_table_unavailable
+                )
+                if topped_up is not None:
+                    return topped_up
+                if len(configs) == 1:
+                    return model
+                cfg = configs[0]
             return _carry_approx_declines(model, _memoized_approx_clone(model, cfg))
 
         resolved = _memoized_approx_clone(model, approx)

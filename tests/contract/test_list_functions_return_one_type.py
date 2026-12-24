@@ -68,7 +68,6 @@ FORMER_SUBMODULE_OUTLIERS = [
     "tengri.list_instruments",  # top level, but via _CURATED_DIR not __all__
     "tengri.observation.filters.list_available_filters",
     "tengri.observation.filters.list_filter_aliases",
-    "tengri.list_presets",  # exported top level (#3505 D15); was tengri.presets.list_presets
 ]
 
 #: A mass import failure would empty the census and pass everything.
@@ -343,15 +342,14 @@ def test_every_filter_row_carries_its_alias():
 
 #: Every discovery menu that must be reachable as ``tengri.list_*``: the six
 #: that resolved only through a module ``__getattr__`` (absent from ``dir``),
-#: ``list_instruments`` (curated but not exported), ``list_presets`` (exported
-#: from ``tengri.presets`` only) and the families added for D15.
+#: ``list_instruments`` (curated but not exported) and the families added for
+#: D15.
 TOP_LEVEL_LISTERS = [
     "list_available_ssps",
     "list_filter_conventions",
     "list_instruments",
     "list_known_ssps",
     "list_parameters",
-    "list_presets",
     "list_properties",
     "list_registered_filters",
     "list_synthetic_bands",
@@ -381,13 +379,6 @@ def test_top_level_lister_is_a_menu_in_list_all(name):
         pytest.skip(f"{name}() is empty in this build")
     menus = tengri.list_all()
     assert name.removeprefix("list_") in menus, f"{name} is not a menu in list_all()"
-
-
-def test_list_presets_is_the_presets_module_function():
-    """Export the existing function, never a copy of it."""
-    from tengri.presets import list_presets as presets_list
-
-    assert tengri.list_presets is presets_list
 
 
 def test_list_components_lists_every_class_a_built_model_chains(

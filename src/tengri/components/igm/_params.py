@@ -1,13 +1,12 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Free-parameter declarations owned by the IGM component.
 
-Three tuples, each the canonical source for the corresponding IGM
+Four tuples, each the canonical source for the corresponding IGM
 parameter family:
 
 - :data:`PARAMS`: CGM damping-wing knobs (``igm_z_mid``, ``igm_dz``,
-  ``igm_log_nhi``) declared by :class:`IGMSEDComponent`. Not registered
-  by the flat ``Parameters(...)`` builder: these always traveled the
-  SEDComponent path.
+  ``igm_log_nhi``) of the logistic column density. Registered when
+  ``igm_cgm_logistic=True``. Backs ``_IGM_CGM_PARAMS`` in ``_param_defs``.
 - :data:`MEAN_PARAMS`: mean-IGM opacity scale ``igm_f_scale``. Registered
   when a mean IGM model is active (see ``_build_param_registry`` in
   ``parameters/_builders.py``). Backs ``_IGM_MEAN_PARAMS`` in ``_param_defs``.
@@ -35,7 +34,7 @@ PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
         "igm_z_mid",
         Fixed(7.0),
-        "CGM damping-wing sigmoid midpoint redshift [dimensionless]",
+        "CGM damping-wing sigmoid midpoint redshift (no effect at z <= 5) [dimensionless]",
         # Brackets the reionization epoch: transmission in the Lyman-alpha
         # forest shows it is essentially complete by z ~ 5.5, and it is well
         # underway by z ~ 12. A midpoint outside that is not a midpoint.
@@ -44,7 +43,9 @@ PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
         "igm_dz",
         Fixed(0.5),
-        "CGM damping-wing sigmoid width [dimensionless]",
+        "CGM damping-wing sigmoid width (no effect at z <= 5) [dimensionless]",
+        lambda lo, hi: lo > 0,
+        "must be positive",
         # Below ~0.1 the sigmoid is a step at any redshift sampling the model
         # uses; above ~3 it is broader than the epoch it is meant to describe
         # and stops being a transition at all.
@@ -53,7 +54,7 @@ PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
         "igm_log_nhi",
         Fixed(20.0),
-        "CGM plateau log10(N_HI / cm^-2) [dimensionless]",
+        "CGM plateau log10(N_HI / cm^-2) (no effect at z <= 5) [dimensionless]",
         units="log10(cm^-2)",
         # Spans Lyman-limit systems (log N_HI ~ 17.2, where the gas first turns
         # optically thick at the Lyman edge) through the damped Lyman-alpha
@@ -160,6 +161,9 @@ DEFAULT_DLA_LOG_N_HI = declared_default(DLA_PARAMS, "dla_log_n_hi")
 
 #: Default patchy reionization parameters (ADR-0011), read from declarations
 #: to prevent independent drift in call sites.
+DEFAULT_IGM_Z_MID = declared_default(PARAMS, "igm_z_mid")
+DEFAULT_IGM_DZ = declared_default(PARAMS, "igm_dz")
+DEFAULT_IGM_LOG_NHI = declared_default(PARAMS, "igm_log_nhi")
 DEFAULT_IGM_X_HI = declared_default(PATCHY_PARAMS, "igm_x_HI")
 DEFAULT_IGM_BUBBLE_MPC = declared_default(PATCHY_PARAMS, "igm_bubble_mpc")
 

@@ -634,6 +634,12 @@ class Parameters:
 
         # ── Component flags ───────────────────────────────────────
         self.igm_patchy = kwargs.pop("igm_patchy", False)
+        self.igm_cgm_logistic = kwargs.pop("igm_cgm_logistic", False)
+        if self.igm_cgm_logistic and self.igm_model != "asada25":
+            raise ParameterError(
+                "igm_cgm_logistic replaces the column density of igm_model='asada25'; "
+                f"igm_model={self.igm_model!r} has no CGM damping wing"
+            )
         self.dla = kwargs.pop("dla", False)
         self.agn_model = kwargs.pop("agn_model", None)
         # AGN block-recipe selectors (consumed when agn_model="composable").
@@ -700,8 +706,6 @@ class Parameters:
             and self.agn_norm == "cigale_joint"
             and self.dust_agn_screen != "none"
         ):
-            from tengri.config.exceptions import ParameterError
-
             raise ParameterError(
                 f"dust_agn_screen={self.dust_agn_screen!r} is incompatible with "
                 f"agn_norm='cigale_joint'. Both read the dust budget (L_ir, L_absorbed) "
@@ -854,6 +858,7 @@ class Parameters:
             agb_dust=self.agb_dust,
             igm_patchy=self.igm_patchy,
             igm_mean=self.apply_igm and has_mean_igm(self.igm_patchy, self.igm_model),
+            igm_cgm_logistic=self.igm_cgm_logistic,
             dla=self.dla,
             met_mode=self.met_mode,
             alpha_fe_evolving=self.alpha_fe_evolving,
@@ -954,6 +959,13 @@ class Parameters:
         if not timing_keep_all:
             self._valid_param_names = self._valid_param_names - timing_names_to_exclude(
                 resolved_kwargs, self._valid_param_names
+            )
+        # A grammar spec arrives with the latent decision made; a flat one makes it here.
+        if not (grammar_validated or timing_keep_all):
+            from tengri.parameters.group_transforms import flat_latent_exclusions
+
+            self._valid_param_names = self._valid_param_names - flat_latent_exclusions(
+                mean_sfh_type, resolved_kwargs, self._valid_param_names, self._defaults
             )
         self._distributions: dict[str, Distribution] = {}
         self._user_provided: frozenset[str] = frozenset()
@@ -2949,8 +2961,9 @@ class Parameters:
         Raises
         ------
         ParameterError
-            If ``name`` is unknown or is a free parameter (a free parameter
-            has a prior, not a constant, so there is nothing to re-pin), or if an
+            If ``name`` is unknown, is tied to another parameter, or is a free
+            parameter (a free parameter has a prior, not a constant, so there is
+            nothing to re-pin), or if an
             ``agn_oa_deg`` lies outside the library range of the blocks that read it.
 
         Notes
@@ -2961,6 +2974,12 @@ class Parameters:
         """
         if name not in self._distributions:
             raise ParameterError(f"Unknown parameter {name!r}.")
+        if name in self.mirrors:
+            source = self.mirrors[name]
+            raise ParameterError(
+                f"Parameter {name!r} is tied to {source!r} and always takes that value. Set "
+                f"{source!r}, or build the model without the tie."
+            )
         current = self._distributions[name]
         if not current.is_fixed:
             raise ParameterError(
@@ -3339,6 +3358,9 @@ class Parameters:
             # wildcard_active=False branch in parameters/groups.py.
             "wildcard_fixed_inactive": f"[{WILDCARD_ALIAS} Fixed(DEFAULT) -> inactive]",
             "registry_default": "[default]",
+            # A default the selected component frees (#4129: an AGNfitter-rX library
+            # torus leaves the disc's own reddening free, as AGNfitter-rX does).
+            "registry_default_library_free": "[default FREE for this torus]",
             # The "_grid" suffix marks a declared free prior that was
             # intersected with the selected component's template grid, whose
             # axes it overhung. Shown, never silent: the printed range is then
@@ -3578,6 +3600,10 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     "foreground_ebmv_mw": content("foreground dust affects model"),
     "foreground_law": content("foreground extinction law determines parameters"),
     "foreground_rv": content("foreground RV affects model"),
+    "igm_cgm_logistic": exclude(
+        "True exactly when igm_z_mid, igm_dz and igm_log_nhi are registered, and the "
+        "fixed_names/free_names tail of cache_key carries those"
+    ),
     "igm_model": content("IGM model selection determines parameters"),
     "igm_patchy": content("patchy IGM affects model"),
     "lgmet_scatter": content("metallicity scatter determines model behavior"),

@@ -21,8 +21,6 @@ src/tengri/components/nebular/cue.py	_load_cue_weights_eager	1
 src/tengri/components/nebular/shock_model.py	ShockNebular._halpha_anchor	1
 src/tengri/components/radio/radio_dpl_model.py	RadioDPL.predict	1
 src/tengri/components/stellar/component.py	_power_of_two_scale	1
-src/tengri/components/xray/xray.py	xray_hotgas	1
-src/tengri/components/xray/xray.py	xray_xrb_terms	1
 src/tengri/forward/sed_model.py	SEDModel.__init__	2
 src/tengri/forward/sed_model.py	SEDModel._in_forward_dtype	1
 src/tengri/inference/backends/laplace.py	run_laplace	1

@@ -1181,6 +1181,11 @@ def _warn_agn_dust_double_count(spec) -> None:
 #: line light, not the light in the spectrum.
 _DUST_MODELS_REPUBLISHING_SED_NEBULAR = ("two_component", "age_binned", "off")
 
+#: Dust models that publish no transmission at the bands or pixels, so
+#: ``WavePrecomp``/``SpectrumPrecomp`` cannot redden the light: a build with either is
+#: refused and a fit's ``approx="auto"`` stays on the exact path (#2528, #4470).
+DUST_MODELS_WITHOUT_TABLES = ("age_binned", "wg00")
+
 
 #: Smallest resolving power that resolves the Mg b / Fe region (#3487).
 _ALPHA_FE_MIN_RESOLVING_POWER = 1000.0
@@ -1226,6 +1231,23 @@ def _redshift_ends(spec, catalog_z_range=None) -> list[float]:
     if dist.is_fixed:
         return [float(dist.bounds[0])]
     return [float(bound) for bound in (getattr(dist, "bounds", None) or ()) if bound is not None]
+
+
+def _warn_cgm_wing_has_no_effect(spec, catalog_z_range=None) -> None:
+    """Warn when the asada25 column-density keys are set but every redshift is z <= 5 (#3547).
+
+    The damping wing is zero there, so a prior on the keys would come back unchanged.
+    """
+    from tengri.components.igm.igm import CGM_WING_MIN_Z
+
+    if spec.igm_cgm_logistic and max(_redshift_ends(spec, catalog_z_range)) <= CGM_WING_MIN_Z:
+        warnings.warn(
+            "igm={'type': 'asada25'}: the CGM damping wing is zero at z <= "
+            f"{CGM_WING_MIN_Z:g}, so 'log_nhi', 'z_mid' and 'dz' have no effect on this "
+            "model, and a free one returns its prior.",
+            UserWarning,
+            stacklevel=3,
+        )
 
 
 def _alpha_fe_observation_findings(
@@ -3935,23 +3957,19 @@ class SEDModel(_ModelRuntime):
             wave_cfgs = [c for c in configs if isinstance(c, WavePrecomp)]
             spec_cfgs = [c for c in configs if isinstance(c, SpectrumPrecomp)]
             feat_cfgs = [c for c in configs if isinstance(c, FeaturePrecomp)]
-            # age_binned (#2528): no WavePrecomp/SpectrumPrecomp LUT support --
-            # the per-screen age-window weights are not published to the
-            # precompute path. Refuse loudly here rather than silently
-            # mis-attenuating (or crashing deep inside predict_photometry on a
-            # missing LUT key). FeaturePrecomp alone is unaffected: dust
-            # attenuation never branches on filter_eff/spec_eff presence, so
-            # the dense SED is always computed the same way either way.
-            if (wave_cfgs or spec_cfgs) and getattr(spec, "dust_model", None) == "age_binned":
+            # These dust models publish nothing for the table path, which would leave
+            # the light unreddened. FeaturePrecomp alone is unaffected: the dense SED
+            # and the line screen are the exact path's.
+            dust_model = getattr(spec, "dust_model", None)
+            if (wave_cfgs or spec_cfgs) and dust_model in DUST_MODELS_WITHOUT_TABLES:
                 raise PrecomputeRefusal(
-                    "dust_attenuation={'type': 'age_binned'} has no WavePrecomp/"
-                    "SpectrumPrecomp LUT support (#2528): the per-screen age-window "
-                    "weights are not published to the precompute path. Use the "
-                    "exact wave-grid path instead -- approx=None (the default), or "
-                    "drop WavePrecomp()/SpectrumPrecomp() from a composite approx=. "
-                    "A Fitter's approx='auto' policy already resolves to the exact "
-                    "path for this dust type, so a fit still runs without naming "
-                    "approx= explicitly."
+                    f"dust_attenuation={{'type': {dust_model!r}}} has no WavePrecomp/"
+                    "SpectrumPrecomp support: its transmission is not published at the "
+                    "bands or pixels. Use the exact wave-grid path instead -- "
+                    "approx=None (the default), or drop WavePrecomp()/SpectrumPrecomp() "
+                    "from a composite approx=. A Fitter's approx='auto' policy already "
+                    "resolves to the exact path for this dust type, so a fit still runs "
+                    "without naming approx= explicitly."
                 )
             # molecular_h2 (#4000 B2c): supported on FeaturePrecomp when it has line
             # targets to tabulate -- the nebular lines go on the per-Q_H grid and the
@@ -4090,14 +4108,10 @@ class SEDModel(_ModelRuntime):
             # quadrature above went missing.
             cz = self._approx_config_wave.catalog_z_range if self._approx_config_wave else None
             if cz is not None:
-                if redshift_dist.is_fixed:
-                    self._approx = self._approx.replace(ztable=True)
-                    self._catalog_z_range = (float(cz[0]), float(cz[1]))
                 # Free-redshift case: catalog_z_range is harmless (ztable already on)
                 # but record it so the compile_signature still distinguishes ranges.
-                else:
-                    self._approx = self._approx.replace(ztable=True)
-                    self._catalog_z_range = (float(cz[0]), float(cz[1]))
+                self._approx = self._approx.replace(ztable=True)
+                self._catalog_z_range = (float(cz[0]), float(cz[1]))
             elif not redshift_dist.is_fixed:
                 self._approx = self._approx.replace(ztable=True)
         if self._catalog_z_range is not None:
@@ -4157,6 +4171,7 @@ class SEDModel(_ModelRuntime):
         self._validate_shock_coverage(spec.untied())
         self._warn_filter_coverage()
         self._warn_dust_template_coverage(spec.untied())
+        _warn_cgm_wing_has_no_effect(spec.untied(), self._catalog_z_range)
 
         # ── The polar reference's integration range (R66) ─────────
         # Runs here and not beside the ``spec``-only guards in ``build``
@@ -4920,11 +4935,7 @@ class SEDModel(_ModelRuntime):
         _, _, met_param_map, _ = resolve_met(self._met_mode)
         delta = {}
 
-        # If not delta mode, exclude met_logzsol and use met_param_map instead
-        if self._met_mode != "delta":
-            delta.update(met_param_map)
-        else:
-            delta.update(met_param_map)
+        delta.update(met_param_map)
 
         # #1767 / #2250: a per-age [alpha/Fe] ramp is carried by the stellar component
         # (alpha bracket per SSP age, see StellarSEDComponent._alpha_fe_at_ages).
@@ -5620,7 +5631,11 @@ class SEDModel(_ModelRuntime):
         self._uses_igm = spec.apply_igm
         self._uses_dla = getattr(spec, "dla", False)
         self._igm_patchy = getattr(spec, "igm_patchy", False)
-        self._igm_model = getattr(spec, "igm_model", "inoue")
+        self._igm_cgm_logistic = getattr(spec, "igm_cgm_logistic", False)
+        # The logistic wing replaces asada25's own, so the mean IGM under it is Inoue+2014's.
+        self._igm_model = (
+            "inoue" if self._igm_cgm_logistic else getattr(spec, "igm_model", "inoue")
+        )
         self._igm_fn = resolve_igm_model(self._igm_model)
 
     def _init_nebular(self, spec, ssp_data):
@@ -7465,7 +7480,38 @@ class SEDModel(_ModelRuntime):
                 "with_fixed_redshift is for fixed-z models; a catalog_z_range model "
                 "takes the redshift as a runtime input."
             )
-        new_spec = self.spec.with_fixed_value("redshift", float(redshift))
+        return self.with_fixed_values({"redshift": redshift})
+
+    def with_fixed_values(self, values):
+        """Return a copy of this model built with Fixed parameters at other values.
+
+        Every table the model precomputes is rebuilt at the new values.
+
+        Parameters
+        ----------
+        values : dict of str to float
+            New constants, keyed by the name of a parameter that is Fixed in this
+            model's spec, each in that parameter's own units.
+
+        Returns
+        -------
+        SEDModel
+            A new model sharing ``ssp_data``, ``observation`` and build
+            settings, on the same ``approx`` policy. ``self`` when every value
+            already equals this model's.
+
+        Raises
+        ------
+        tengri.config.exceptions.ParameterError
+            If a name is unknown, tied to another parameter, or free.
+
+        Notes
+        -----
+        **JIT-compatible**: build-time only.
+        """
+        new_spec = self.spec
+        for name, value in values.items():
+            new_spec = new_spec.with_fixed_value(name, float(value))
         if new_spec is self.spec:
             return self
         return SEDModel(
@@ -7478,6 +7524,7 @@ class SEDModel(_ModelRuntime):
             agn_config=self._agn_config,
             compile=str(self._compile_mode),
             approx=self.approx_configs or None,
+            z_runtime=self._z_runtime,
         )
 
     # ── Predictions (public API) ──────────────────────────────────────
@@ -7919,6 +7966,12 @@ class SEDModel(_ModelRuntime):
                 if igm_patchy
                 else {}
             )
+            igm_cgm_logistic = getattr(self, "_igm_cgm_logistic", False)
+            cgm_kwargs = (
+                {k: params[k] for k in ("igm_z_mid", "igm_dz", "igm_log_nhi")}
+                if igm_cgm_logistic
+                else {}
+            )
             # One flat dispatch: mean-IGM model (or 'none' when only a DLA is
             # requested) plus the optional DLA absorber. This is the same call
             # the IGMSEDComponent projection makes, so predict_obs_sed and
@@ -7929,8 +7982,10 @@ class SEDModel(_ModelRuntime):
                 z,
                 igm_patchy=igm_patchy,
                 igm_model=self._igm_model if self._uses_igm else "none",
+                igm_cgm_logistic=igm_cgm_logistic,
                 use_dla=self._uses_dla,
                 **patchy_kwargs,
+                **cgm_kwargs,
                 **dla_kwargs,
             )
             sed_obs = sed_obs * transmission
@@ -8108,6 +8163,8 @@ class SEDModel(_ModelRuntime):
             tail = (*tail, ("dust_ir_md_over_mh", self._dust_ir_md_over_mh))
         if getattr(self, "_uses_molecular", False):
             tail = (*tail, ("uses_molecular", True))
+        if self._igm_cgm_logistic:
+            tail = (*tail, ("igm_cgm_logistic", True))
         if self._agn_disc_oa_at_default:
             tail = (*tail, ("agn_disc_oa_at_default", True))
         tail = (*tail, ("param_map", self._signature_param_map()))
@@ -13164,12 +13221,33 @@ class SEDModel(_ModelRuntime):
             and p not in self._EB_EMISSION_PARAMS
         )
 
+    def _unbounded_free_dust_depths(self) -> frozenset:
+        """Free depth parameters whose prior has no finite bounds.
+
+        The energy-balance LUT spans the prior's bounds, so it cannot be laid out for
+        these (a ``Gaussian`` or ``LogNormal`` without ``lo`` / ``hi``), and the model
+        keeps the exact absorbed-luminosity integral.
+
+        Returns
+        -------
+        frozenset of str
+            The offending parameter names; empty when every free depth is bounded.
+        """
+        spec = self.spec.untied()
+        return frozenset(
+            name
+            for name in ("dust_tau_v", "dust_tau_bc", "dust_tau_diff")
+            if name in spec.free_params
+            and not np.all(np.isfinite(spec.get_distribution(name).bounds))
+        )
+
     def _spec_rules_out_energy_balance_lut(self) -> bool:
         """Whether the spec alone rules out the stellar energy-balance LUT.
 
         A pure read of the spec, so it costs no clone and no table build. True for
-        WG00 dust (no two-component energy balance) and for a free attenuation-curve
-        shape (:meth:`_unsafe_free_dust_params`). Either one makes
+        WG00 dust (no two-component energy balance), for a free attenuation-curve
+        shape (:meth:`_unsafe_free_dust_params`) and for a free optical depth without
+        finite bounds (:meth:`_unbounded_free_dust_depths`). Any of them makes
         :meth:`_energy_balance_lut` return ``None``, so the nebular grid cannot serve
         the dust's photometry; the converse does not hold, so False means "not ruled
         out", not "served".
@@ -13182,7 +13260,7 @@ class SEDModel(_ModelRuntime):
         """
         if getattr(self.spec, "dust_model", None) == "wg00":
             return True
-        return bool(self._unsafe_free_dust_params())
+        return bool(self._unsafe_free_dust_params() or self._unbounded_free_dust_depths())
 
     def _energy_balance_lut(self, chain):
         """Build (and memoize) the two-component energy-balance LUT, or ``None``.
@@ -13191,7 +13269,8 @@ class SEDModel(_ModelRuntime):
         two-component :class:`DustSEDComponent` that re-emits IR, the SSP needs
         no per-call alpha interpolation, and nothing the attenuation *curve*
         depends on is free among the ``dust_*`` parameters: every free ``dust_*``
-        parameter is an optical depth / eta scaling or an emission-shape knob.
+        parameter is an optical depth / eta scaling or an emission-shape knob, and
+        every free depth has finite prior bounds, which the table spans (#4523).
         Only then is the absorbed luminosity a smooth function of
         ``(tau_bc, tau_diff)`` at a given redshift.
 
@@ -13230,6 +13309,7 @@ class SEDModel(_ModelRuntime):
 
         free = set(self.spec.untied().free_params)
         unsafe_free = self._unsafe_free_dust_params()
+        unbounded = self._unbounded_free_dust_depths()
         # Detect dust emission: check if dust emission is configured.
         # After the component migration, dust_emission_model is set from the spec
         # and is the source of truth for whether dust emission is active.
@@ -13253,6 +13333,8 @@ class SEDModel(_ModelRuntime):
             decline = "approx=WavePrecomp() not enabled"
         elif unsafe_free:
             decline = f"free dust parameters outside allowlist: {sorted(unsafe_free)}"
+        elif unbounded:
+            decline = f"free optical depths without finite prior bounds: {sorted(unbounded)}"
         elif self.ssp_data is None:
             decline = "ssp_data is None"
         else:
@@ -13262,6 +13344,7 @@ class SEDModel(_ModelRuntime):
             and dust is not None
             and self._approx.get("wave_precomp")
             and not unsafe_free
+            and not unbounded
             and self.ssp_data is not None
         ):
             fixed = self.spec.get_fixed_values()
@@ -14125,6 +14208,7 @@ class SEDModel(_ModelRuntime):
             use_igm=bool(getattr(self, "_uses_igm", False)),
             igm_model=getattr(self, "_igm_model", "inoue"),
             igm_patchy=bool(getattr(self, "_igm_patchy", False)),
+            igm_cgm_logistic=bool(getattr(self, "_igm_cgm_logistic", False)),
             use_dla=bool(getattr(self, "_uses_dla", False)),
             use_shock=bool(getattr(self, "_uses_shock", False)),
             shock_norm=getattr(self, "_shock_norm", "frac"),
