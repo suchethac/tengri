@@ -31,6 +31,7 @@ def _proxy(*, all_params, fixed_values, has_cal=False):
         all_params=list(all_params),
         free_params=[],
         get_fixed_values=lambda: dict(fixed_values),
+        untied=lambda: spec,
     )
     model = SimpleNamespace(
         observation=SimpleNamespace(n_data_phot=None),

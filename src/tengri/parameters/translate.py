@@ -483,6 +483,9 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
         unrecognized keys (typos, deleted params, or params from a component
         that isn't active in this spec).
     """
+    # A tie to a free source has no value of its own: fill it from the source (#4392).
+    ties = {t: params[s] for t, s in spec.mirrors.items() if t not in params and s in params}
+    params = {**params, **ties} if ties else params
     params = alias_gyr_timings(params, param_map, spec)
     _refuse_latents_outside_latent_mode(params, spec)
     internal = {}
