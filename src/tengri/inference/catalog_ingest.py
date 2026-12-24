@@ -37,10 +37,17 @@ def _refuse_misplaced_columns(arg_name: str, columns: list[str], defaults: list[
         if column != default and column in defaults
     ]
     if misplaced:
+        # line_cols cannot be omitted when the model carries line fluxes (that
+        # raises), so the "or omit" remedy would point into another refusal (#4347).
+        remedy = (
+            f"Pass the columns in Observation order {defaults}."
+            if arg_name == "line_cols"
+            else f"Pass the columns in Observation order {defaults}, or omit "
+            f"{arg_name} to read those names."
+        )
         raise ParameterError(
             f"{arg_name} is bound by position, and it names the column of another position: "
-            f"{'; '.join(misplaced)}. Pass the columns in Observation order {defaults}, or omit "
-            f"{arg_name} to read those names."
+            f"{'; '.join(misplaced)}. {remedy}"
         )
 
 
@@ -62,8 +69,8 @@ def observed_relative_error_removed_message(surface: str) -> TypeError:
     return TypeError(
         f"observed_relative_error= was removed from {surface}. The observed-flux "
         f"calibration floor (CIGALE 'additionalerror') is one declaration on the "
-        f"model's Observation: NoiseModel(calibration_floor=f, scale='observed'), "
-        f"passed as Observation(noise=NoiseModel(calibration_floor=f, "
+        f"model's Observation: NoiseModel(noise_frac_cal=f, scale='observed'), "
+        f"passed as Observation(noise=NoiseModel(noise_frac_cal=f, "
         f"scale='observed')) when the model is built. It folds "
         f"sigma_eff = hypot(err, f * |obs|) into the detected bands inside the "
         f"likelihood, which leaves the posterior unchanged, except that a detected "
@@ -234,7 +241,7 @@ def ingest_catalog(
     ------
     TypeError
         If flux_unit is not provided, or the removed ``observed_relative_error``
-        is passed (use ``NoiseModel(calibration_floor=f, scale='observed')`` on the
+        is passed (use ``NoiseModel(noise_frac_cal=f, scale='observed')`` on the
         model's Observation).
     ValueError
         If a required column is missing, flux/error counts mismatch,

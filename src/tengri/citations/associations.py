@@ -44,6 +44,7 @@ SFH_CITATIONS: dict[str, list[str]] = {
     # (MNRAS 480, 4379) for the Bagpipes one: the menu row names both.
     "delayed": ["cigale", "bagpipes"],
     "continuity": ["leja2019"],
+    "bursty_continuity": ["tacchella2022_highz"],
     "continuity_young_fraction": ["leja2019"],
     "continuity_flex": ["leja2019"],
     "dirichlet": ["leja2019"],
@@ -51,7 +52,7 @@ SFH_CITATIONS: dict[str, list[str]] = {
     # Current-episode types (#3177): the BEAGLE parameterization of the episode.
     "recent": ["chevallard2016"],
     "recent_ssfr": ["chevallard2016"],
-    # The SFH shape is Leja+2019; the Wang+2024 prior paper has no bundled
+    # The SFH shape is Leja+2019; the Wang+2023 prior paper has no bundled
     # BibTeX entry yet, so only the half that exists is claimed.
     "prospector_beta": ["leja2019"],
     None: [],

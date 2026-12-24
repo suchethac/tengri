@@ -50,6 +50,7 @@ import jax.numpy as jnp
 from tengri.observation.spectral_indices import (
     WindowPoints,
     _window_mean_flux,
+    _windows_covered,
     stack_window_points,
     window_means_with_dust,
     window_ssp_integral,
@@ -175,7 +176,8 @@ def measure_line_flux_jax(wave, sed_lnu, line_def, log10_four_pi_dl2):
     Returns
     -------
     ndarray, shape ()
-        Observed line flux [erg/s/cm^2].
+        Observed line flux [erg/s/cm^2]; NaN if the grid does not fully cover
+        every continuum and feature window (edges inclusive).
 
     Notes
     -----
@@ -188,7 +190,9 @@ def measure_line_flux_jax(wave, sed_lnu, line_def, log10_four_pi_dl2):
     f_feat = _window_mean_flux(wave, sed_lnu, flo, fhi, LINE_WINDOW_EDGE_WIDTH)
     lam_c = 0.5 * (flo + fhi)
     cont = _continuum_at(lam_c, 0.5 * (blo + bhi), 0.5 * (rlo + rhi), f_blue, f_red)
-    return _line_flux_from_means(f_feat, cont, lam_c, fhi - flo, log10_four_pi_dl2)
+    value = _line_flux_from_means(f_feat, cont, lam_c, fhi - flo, log10_four_pi_dl2)
+    covered = _windows_covered(wave, (*line_def.continuum, line_def.feature))
+    return jnp.where(covered, value, jnp.nan)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -246,13 +250,22 @@ def precompute_line_windows(
     -------
     LineWindowPrecomputation
 
+    Raises
+    ------
+    ValueError
+        If a line window reaches outside the SSP grid.
+
     Notes
     -----
-    **JIT-compatible**: yes (built once at construction). Windows shared across
-    lines (e.g. a common continuum band) are integrated once.
+    **JIT-compatible**: no; built once at construction from a concrete grid.
+    Windows shared across lines (e.g. a common continuum band) are integrated
+    once.
     """
     ssp_wave = jnp.asarray(ssp_wave)
     ssp_flux = jnp.asarray(ssp_flux)
+
+    grid_lo = float(ssp_wave[0])
+    grid_hi = float(ssp_wave[-1])
 
     unique: dict[tuple[float, float], int] = {}
     integrals: list[jnp.ndarray] = []
@@ -280,6 +293,12 @@ def precompute_line_windows(
     for ld in line_defs:
         (blo, bhi), (rlo, rhi) = ld.continuum
         flo, fhi = ld.feature
+        for lo, hi in (*ld.continuum, (flo, fhi)):
+            if lo < grid_lo or hi > grid_hi:
+                raise ValueError(
+                    f"line {ld.name!r} needs the window ({lo}, {hi}) Angstrom, "
+                    f"outside the SSP grid range [{grid_lo}, {grid_hi}] Angstrom."
+                )
         b = _slot(blo, bhi)
         r = _slot(rlo, rhi)
         f = _slot(flo, fhi)

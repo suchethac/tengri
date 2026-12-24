@@ -235,7 +235,6 @@ without breaking working notebooks.
 | `tengri.FitResult` | `tengri.results.FitResult` | yes (direct import) | no |
 | `tengri.Provenance` | `tengri.results.Provenance` | yes (direct import) | no |
 | `tengri.MockData` | `tengri.results.MockData` | yes (direct import) | no |
-| `tengri.Posterior` | `tengri.results.Posterior` | yes (direct import) | no |
 | `tengri.CatalogPosterior` | `tengri.results.CatalogPosterior` | yes (direct import) | no |
 | `tengri.PopulationPosterior` | `tengri.results.PopulationPosterior` | yes (direct import) | no |
 | `tengri.generate_mock` | `tengri.results.generate_mock` | yes (direct import) | no |
@@ -260,6 +259,11 @@ without breaking working notebooks.
 schema objects you build them from was a discoverability asymmetry; the family
 is the natural top-level surface for constructing an `Observation` /
 `ForwardModel` / `Catalog`, so it is advertised, not demoted.
+
+**Re-promoted in #3547:** `Posterior`, the object every fit returns, is back in
+`tengri.__all__` because the published docs write `tengri.Posterior`. The
+sub-namespace paths `tengri.results.Posterior` and `tengri.inference.Posterior`
+name the same class and still work.
 
 The three names that still warn — `LineFluxData`, `SpectralIndexDef`,
 `SpectralIndexData` — are rarely-used (line-flux measurements and Lick
@@ -838,7 +842,7 @@ filter curve, so gallery examples no longer reach into `data_path(...)` + raw
 | `data_path("astrodust_templates.h5")` + `h5py` / `astrodust_hd23.load_astrodust_hd23_or_raise` | `tengri.load_astrodust_hd23()`      | New (advertised in `__all__`)                          |
 | `data_path("pahspec_draine2021.h5")` + `draine2021_pah.load_pahspec_or_raise`                  | `tengri.load_pahspec_draine2021()`  | New (advertised in `__all__`)                          |
 | `tengri.components.dust.draine2021_pah.select_pahspec_axes`                                     | `tengri.select_pahspec_axes`        | Importable, not advertised                             |
-| `tengri.observation.filters.load_filter`                                                       | `tengri.load_filter`                | Importable, not advertised (mirrors `load_filter_set`) |
+| `tengri.observation.filters.load_filter`                                                       | `tengri.load_filter`                | Advertised in `__all__`                                |
 
 The two grid loaders take an optional `template_path=` override; with the
 default they walk parent dirs for `data/<grid>.h5` (via `tengri.data_path`), so
@@ -1589,3 +1593,25 @@ rest-mass rate `Mdot c^2` is 10 times larger.
 | New top-level name | Lives in                              | Purpose                                                                                  |
 | ------------------ | ------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `LineTreatment`    | `tengri.observation.line_treatment`   | Emission-line treatment option object, passed as `Observation(line_treatment=...)`.      |
+
+## declining_exp latent reparametrization (#3871)
+
+When `tau_gyr` and `age_frac` are both free with the library default prior (`all_params: FREE`, or named `FREE`), `declining_exp` samples `sfh_declining_exp_u_w` and `sfh_declining_exp_u_age` instead. Both are Uniform(0, 1) and map exactly to the same independent prior. Physical `tau_gyr` and `age_frac` are accepted as runtime keys and published on `posterior.params`; a dict with both physical names is used as given. Passing one physical name next to the latents raises.
+
+An explicit `Uniform` on either timing (for example `tau_gyr=Uniform(0.1, 10.0)`) is a user prior and keeps the previous geometry. Passing a latent name while latent mode is off raises.
+
+The latent `w` is dimensionless: `age / tau_gyr` with both in Gyr, and `age = age_frac * age(z)`. The latent-to-pair map does not depend on redshift (the age of the universe cancels in `age_frac`), so the latent geometry is the same at every redshift. What is not tested is the sampler's convergence with a free redshift.
+
+Measured limits (mock recovery, plain `ForwardModel.fit`, default budget 4 x (500 + 1000)): delayed passes the full bar on about 9 of 16 seeds; declining_exp passes it on 7 of 16 (3 of 16 before the latent map) and diverges on 2 of 16 seeds (9 of 16 before); tsnorm, lnorm and continuity are not improved by this change (#4299). The remaining age-dust-metallicity ridge is tracked in #4299.
+
+## Emission-line marginalization moves to `Observation` (#3547)
+
+**Breaking.** The `eline_marginalize` and `eline_prior_type` arguments are removed from `Fitter`. These choices now live exclusively on the `Observation` via `LineTreatment`.
+
+| Old `Fitter` argument | New `Observation` configuration |
+| --- | --- |
+| `eline_marginalize=True` | `Observation(line_treatment=LineTreatment(mode="marginalized"))` |
+| `eline_marginalize=False` | `Observation(line_treatment=LineTreatment(mode="off"))` |
+| `eline_prior_type="flat"` | `Observation(line_treatment=LineTreatment(prior_type="flat"))` |
+| `eline_prior_type="cloudy"` | `Observation(line_treatment=LineTreatment(prior_type="cloudy"))` |
+| `eline_prior_type="model"` | `Observation(line_treatment=LineTreatment(prior_type="model"))` |

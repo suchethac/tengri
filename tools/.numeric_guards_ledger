@@ -3,7 +3,7 @@
 # Keyed on (file path, pattern description) for drift-proofness (#2050).
 # Blind spot: same-bucket swap (remove + add in one commit) ships unadjudicated; code review catches it.
 src/tengri/analysis/diagnostics/lines.py | jnp.clip with floor 0.0 < 1e-20 -> 2
-src/tengri/analysis/diagnostics/spectral.py | jnp.maximum with floor 1e-40 < 1e-20 -> 4
+src/tengri/analysis/diagnostics/spectral.py | jnp.maximum with floor 1e-40 < 1e-20 -> 2
 src/tengri/components/_z_response.py | jnp.clip with floor 0.0 < 1e-20 -> 1
 src/tengri/components/agn/_ir_frac_window.py | jnp.clip with floor 0.0 < 1e-20 -> 2
 src/tengri/components/agn/_nthcomp.py | jnp.clip with floor 0.0 < 1e-20 -> 2
@@ -42,6 +42,7 @@ src/tengri/components/dust/emission_templates.py | jnp.clip with floor 1e-30 < 1
 src/tengri/components/dust/energy_balance_precompute.py | jnp.clip with floor 0.0 < 1e-20 -> 2
 src/tengri/components/igm/igm.py | jnp.clip with floor 0.0 < 1e-20 -> 1
 src/tengri/components/igm/meiksin06.py | jnp.maximum with floor 1e-30 < 1e-20 -> 1
+src/tengri/components/igm/parametric_fold.py | jnp.maximum with floor 0.0 < 1e-20 -> 1
 src/tengri/components/nebular/_recombination_coeffs.py | jnp.clip with floor 0.0 < 1e-20 -> 1
 src/tengri/components/nebular/_shared.py | jnp.clip with floor 0.0 < 1e-20 -> 1
 src/tengri/components/nebular/_shared.py | jnp.maximum with floor 0.0 < 1e-20 -> 1
@@ -61,6 +62,7 @@ src/tengri/components/stellar/component.py | jnp.clip with floor 0.0 < 1e-20 -> 
 src/tengri/components/stellar/component.py | jnp.maximum with floor 0.0 < 1e-20 -> 4
 src/tengri/components/stellar/component.py | jnp.maximum with floor 1e-30 < 1e-20 -> 6
 src/tengri/components/stellar/properties.py | jnp.maximum with floor 0.0 < 1e-20 -> 1
+src/tengri/components/stellar/sfh/_age_tau_rosenblatt.py | jnp.clip with floor 0.0 < 1e-20 -> 2
 src/tengri/components/stellar/sfh/chemical_evolution.py | jnp.clip with floor -4.0 < 1e-20 -> 2
 src/tengri/components/stellar/sfh/dense_basis.py | jnp.clip with floor 0.0 < 1e-20 -> 2
 src/tengri/components/stellar/sfh/dense_basis.py | jnp.maximum with floor 0.0 < 1e-20 -> 4
