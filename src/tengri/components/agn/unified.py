@@ -406,6 +406,25 @@ def monolithic_models_with_line_components() -> frozenset[str]:
     return frozenset(_AGN_PRESETS) | frozenset({"grahsp"})
 
 
+def is_composable_recipe(name: str) -> bool:
+    """Whether ``agn={'type': name}`` runs through the composable block runner.
+
+    ``"composable"`` and every deprecated preset name qualify: a preset is a fixed choice of
+    block selectors and normalization over that runner (see :func:`resolve_agn_model`). The
+    self-contained models (``grahsp``, ``skirtor_stalevski``) do not.
+
+    Parameters
+    ----------
+    name : str
+        AGN model name (the component's ``config.model``).
+
+    Returns
+    -------
+    bool
+    """
+    return name == "composable" or name in _AGN_PRESETS
+
+
 def preset_recipe(name: str | None) -> dict[str, str] | None:
     """The composable recipe a deprecated preset name stands for.
 
