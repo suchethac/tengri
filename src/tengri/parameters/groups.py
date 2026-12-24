@@ -6186,7 +6186,7 @@ def _translate_igm(igm_dict: dict, result: dict) -> None:
         # The three keys replace the published N_HI(z) relation by a logistic one. A
         # subset would leave the others at defaults that are not the published curve.
         cgm_keys = ("log_nhi", "z_mid", "dz")
-        missing = [k for k in cgm_keys if k not in igm_dict]
+        missing = [k for k in cgm_keys if not {k, f"igm_{k}"} & set(igm_dict)]
         if len(missing) < len(cgm_keys):
             if missing:
                 raise ParameterError(

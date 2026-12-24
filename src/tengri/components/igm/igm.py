@@ -367,6 +367,10 @@ def _tau_lc_dla(
 # ── CGM damping wing absorption (Asada et al. 2025 / Totani et al. 2006) ──
 
 
+#: Redshift below which the CGM is treated as ionized and has no damping wing.
+CGM_WING_MIN_Z = 5.0
+
+
 def _cgm_damping_wing_tau(
     wave_obs: jnp.ndarray,
     z_source: float,
@@ -392,6 +396,8 @@ def _cgm_damping_wing_tau(
         :math:`N_{\rm HI}(z) = 10^{\rm log\_nhi} / (1 + e^{-(z-z_{\rm mid})/dz})`.
         If any of the three is supplied the legacy form is used; otherwise the
         Asada+2025 paper sigmoid is applied with the published coefficients.
+        ``dz`` must be positive. The optical depth is zero at ``z_source`` ≤ 5 in
+        both forms, so the three have no effect there.
 
     Returns
     -------
@@ -450,7 +456,8 @@ def _cgm_damping_wing_tau(
         z_mid_eff = 7.0 if z_mid is None else z_mid
         dz_eff = 0.5 if dz is None else dz
         log_nhi_eff = 21.0 if log_nhi is None else log_nhi
-        n_hi = (10.0**log_nhi_eff) / (1.0 + jnp.exp(-(z_source - z_mid_eff) / dz_eff))
+        # ``sigmoid`` keeps the gradient finite far below ``z_mid``, where exp(-x) overflows.
+        n_hi = 10.0**log_nhi_eff * jax.nn.sigmoid((z_source - z_mid_eff) / dz_eff)
     else:
         # Asada+2025 Eq. 2 coefficients (paper sigmoid).
         log_nhi_z = 3.592 / (1.0 + jnp.exp(-1.841 * (z_source - 6.0))) + 18.001
@@ -481,7 +488,7 @@ def _cgm_damping_wing_tau(
     # (below this the CGM is essentially ionized).
     tau = n_hi * sigma_dw
     tau = jnp.where(wave_obs > lya_obs, tau, 0.0)
-    tau = jnp.where(z_source > 5.0, tau, 0.0)
+    tau = jnp.where(z_source > CGM_WING_MIN_Z, tau, 0.0)
     return jnp.clip(tau, min=0.0)
 
 

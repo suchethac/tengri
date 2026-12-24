@@ -7,6 +7,8 @@ returned itself. Given together they replace the published N_HI(z) by a logistic
 
 from __future__ import annotations
 
+import warnings
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -20,6 +22,7 @@ from tengri import (
     SEDModel,
     Uniform,
     WavePrecomp,
+    builders,
     load_ssp_data,
 )
 from tengri.components.igm.igm import _cgm_damping_wing_tau, igm_transmission
@@ -108,3 +111,49 @@ def test_round_trip_through_groups_keeps_the_keys():
     spec = _build({"type": "asada25", **LOGISTIC}).spec
     igm = parameters_to_groups(spec)["igm"]
     assert {k: igm[k].value for k in LOGISTIC} == {k: v.value for k, v in LOGISTIC.items()}
+
+
+def test_gradient_is_finite_in_float32_far_below_the_midpoint():
+    """There exp(-(z - z_mid)/dz) overflows float32, and its gradient was NaN."""
+    with jax.enable_x64(False):
+        wave = jnp.asarray([1217.0, 1250.0], dtype=jnp.float32)
+
+        def total(z, z_mid, dz):
+            return _cgm_damping_wing_tau(wave * (1.0 + z), z, z_mid, dz, 21.0).sum()
+
+        for point in ((3.0, 12.0, 0.1), (5.5, 12.0, 0.05), (7.0, 8.0, 0.5)):
+            args = [jnp.float32(v) for v in point]
+            value, slopes = jax.value_and_grad(total, argnums=(0, 1, 2))(*args)
+            assert value.dtype == jnp.float32
+            # grad-assert: finite-only — 90 widths below the midpoint the column is zero
+            assert np.isfinite(slopes).all(), (point, slopes)
+        assert np.all(np.asarray(slopes) != 0.0) and float(value) > 0
+
+
+@pytest.mark.parametrize("dz", [Fixed(0.0), Uniform(-0.5, 0.5)])
+def test_a_width_that_is_not_positive_is_refused(dz):
+    with pytest.raises(ValueError, match=r"igm_dz.*must be positive"):
+        _build({"type": "asada25", **LOGISTIC, "dz": dz})
+
+
+@pytest.mark.parametrize("redshift, warns", [(4.5, True), (Uniform(3.0, 5.0), True), (Z, False)])
+def test_keys_that_cannot_act_warn_at_build(redshift, warns):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _build({"type": "asada25", **LOGISTIC}, redshift=redshift)
+    assert any("damping wing is zero" in str(w.message) for w in caught) is warns
+
+
+def test_builder_factory_takes_the_three_keys():
+    group = builders.igm.asada25(**LOGISTIC)
+    assert {k: group[k] for k in ("type", *LOGISTIC)} == {"type": "asada25", **LOGISTIC}
+    assert _build(group).spec.igm_cgm_logistic
+
+
+@pytest.mark.parametrize("full", [("log_nhi",), ("log_nhi", "z_mid", "dz")])
+def test_full_parameter_names_count_as_given(full):
+    igm = {(f"igm_{k}" if k in full else k): v for k, v in LOGISTIC.items()}
+    spec = _build({"type": "asada25", **igm}).spec
+    assert {k: spec.get_distribution(f"igm_{k}").value for k in LOGISTIC} == {
+        k: v.value for k, v in LOGISTIC.items()
+    }

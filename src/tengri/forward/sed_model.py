@@ -1228,6 +1228,23 @@ def _redshift_ends(spec, catalog_z_range=None) -> list[float]:
     return [float(bound) for bound in (getattr(dist, "bounds", None) or ()) if bound is not None]
 
 
+def _warn_cgm_wing_has_no_effect(spec, catalog_z_range=None) -> None:
+    """Warn when the asada25 column-density keys are set but every redshift is z <= 5 (#3547).
+
+    The damping wing is zero there, so a prior on the keys would come back unchanged.
+    """
+    from tengri.components.igm.igm import CGM_WING_MIN_Z
+
+    if spec.igm_cgm_logistic and max(_redshift_ends(spec, catalog_z_range)) <= CGM_WING_MIN_Z:
+        warnings.warn(
+            "igm={'type': 'asada25'}: the CGM damping wing is zero at z <= "
+            f"{CGM_WING_MIN_Z:g}, so 'log_nhi', 'z_mid' and 'dz' have no effect on this "
+            "model, and a free one returns its prior.",
+            UserWarning,
+            stacklevel=3,
+        )
+
+
 def _alpha_fe_observation_findings(
     spec, observation, catalog_z_range=None
 ) -> tuple[list[str], dict[str, float]]:
@@ -4160,6 +4177,7 @@ class SEDModel(_ModelRuntime):
         self._validate_shock_coverage(spec)
         self._warn_filter_coverage()
         self._warn_dust_template_coverage(spec)
+        _warn_cgm_wing_has_no_effect(spec, self._catalog_z_range)
 
         # ── The polar reference's integration range (R66) ─────────
         # Runs here and not beside the ``spec``-only guards in ``build``

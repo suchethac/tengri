@@ -31,7 +31,7 @@ PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
         "igm_z_mid",
         Fixed(7.0),
-        "CGM damping-wing sigmoid midpoint redshift [dimensionless]",
+        "CGM damping-wing sigmoid midpoint redshift (no effect at z <= 5) [dimensionless]",
         # Brackets the reionization epoch: transmission in the Lyman-alpha
         # forest shows it is essentially complete by z ~ 5.5, and it is well
         # underway by z ~ 12. A midpoint outside that is not a midpoint.
@@ -40,7 +40,9 @@ PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
         "igm_dz",
         Fixed(0.5),
-        "CGM damping-wing sigmoid width [dimensionless]",
+        "CGM damping-wing sigmoid width (no effect at z <= 5) [dimensionless]",
+        lambda lo, hi: lo > 0,
+        "must be positive",
         # Below ~0.1 the sigmoid is a step at any redshift sampling the model
         # uses; above ~3 it is broader than the epoch it is meant to describe
         # and stops being a transition at all.
@@ -49,7 +51,7 @@ PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
         "igm_log_nhi",
         Fixed(20.0),
-        "CGM plateau log10(N_HI / cm^-2) [dimensionless]",
+        "CGM plateau log10(N_HI / cm^-2) (no effect at z <= 5) [dimensionless]",
         units="log10(cm^-2)",
         # Spans Lyman-limit systems (log N_HI ~ 17.2, where the gas first turns
         # optically thick at the Lyman edge) through the damped Lyman-alpha
