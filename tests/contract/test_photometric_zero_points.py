@@ -190,10 +190,10 @@ def test_wrong_number_of_widths_is_refused():
         Photometry.from_names(list(BANDS), calibration=ZeroPoints(prior_sigma=(0.1, 0.2)))
 
 
-def test_marginal_beside_a_calibration_floor_is_refused():
+def test_marginal_beside_a_noise_frac_cal_is_refused():
     """Both describe a fractional flux error, so together they would count it twice."""
-    with pytest.raises(ParameterError, match="calibration_floor"):
-        _marginal_model(noise=NoiseModel(calibration_floor=0.05))
+    with pytest.raises(ParameterError, match="noise_frac_cal"):
+        _marginal_model(noise=NoiseModel(noise_frac_cal=0.05))
 
 
 def test_marginal_beside_a_line_treatment_is_refused():

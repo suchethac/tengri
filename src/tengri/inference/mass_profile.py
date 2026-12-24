@@ -754,7 +754,7 @@ def _check_guards(fitter: Fitter, params_override: dict | None) -> tuple[str | N
         return "the likelihood is Student-t (noise_dof != 0), not Gaussian", {}
     if has_variable_noise(fitter.model, spec):
         return (
-            "a variable-noise model (noise_frac_cal, a per-band calibration_floor or "
+            "a variable-noise model (noise_frac_cal, a per-band noise_frac_cal or "
             "marginalized zero points) is configured"
         ), {}
     if fitter.data_mask is not None and bool(jnp.any(jnp.asarray(fitter.data_mask) != 0)):

@@ -204,7 +204,7 @@ _CUSTOM_LIKELIHOOD = _Tutorial(
 
         gauss      = NoiseModel()                               # default
         student_t  = NoiseModel(student_t_dof=4.0)                 # heavy-tail
-        with_floor = NoiseModel(calibration_floor=0.05)             # 5% calibration floor
+        with_floor = NoiseModel(noise_frac_cal=0.05)            # 5% calibration floor
 
         fitter = tengri.Fitter(model, data=fluxes, noise=student_t)
 

@@ -3,16 +3,16 @@
 
 Track A of the GPU catalog/hierarchical plan: catalog fits want *sampled*
 per-galaxy posteriors, not VI. Before this feature, ``CatalogFitter.run(
-"mcmc_nuts", forward_chunk_size=K)`` warned and fell back to a Python
+"mcmc_nuts", chunk_size=K)`` warned and fell back to a Python
 for-loop (one NUTS warmup per galaxy). This suite pins the vectorized
 behavior:
 
-- ``forward_chunk_size`` is *honored* for ``mcmc_nuts`` / ``mcmc_hmc`` — no
+- ``chunk_size`` is *honored* for ``mcmc_nuts`` / ``mcmc_hmc`` — no
   "ignored" warning — and the run reports a vectorized diagnostic marker.
 - **Different galaxies stay distinct.** Galaxies with well-separated injected
   parameters are recovered in the right slot (order preserved, each near its
   own truth) — a mis-routed batch axis would scramble this.
-- **Chunk-invariance.** ``forward_chunk_size=1`` and ``=N`` with the same key
+- **Chunk-invariance.** ``chunk_size=1`` and ``=N`` with the same key
   give the same samples up to float round-off (~1e-8) — the
   ``lax.map(batch_size=K)`` chunk width is a performance detail, not a
   numerical one.
@@ -123,8 +123,8 @@ _DISTINCT_TRUTHS = [{"sfh_dpl_log_total_mass": jnp.array(m)} for m in _DISTINCT_
 _FIXTURE_BIAS_DEX = 0.005
 
 
-def test_forward_chunk_size_honored_for_nuts(synthetic_ssp, simple_observation):
-    """mcmc_nuts + forward_chunk_size must NOT warn, and must take the vectorized path."""
+def test_chunk_size_honored_for_nuts(synthetic_ssp, simple_observation):
+    """mcmc_nuts + chunk_size must NOT warn, and must take the vectorized path."""
     from tengri import CatalogFitter
 
     model = _build_model(synthetic_ssp, simple_observation)
@@ -136,17 +136,17 @@ def test_forward_chunk_size_honored_for_nuts(synthetic_ssp, simple_observation):
         cp = cat.run(
             "mcmc_nuts",
             key=jax.random.PRNGKey(1),
-            forward_chunk_size=3,
+            chunk_size=3,
             n_warmup=15,
             n_burnin=5,
             n_samples=15,
             verbose=False,
         )
 
-    chunk_warns = [w for w in caught if "forward_chunk_size" in str(w.message)]
-    assert chunk_warns == [], f"forward_chunk_size should be honored, got: {chunk_warns}"
+    chunk_warns = [w for w in caught if "chunk_size" in str(w.message)]
+    assert chunk_warns == [], f"chunk_size should be honored, got: {chunk_warns}"
     assert cp.diagnostics.get("vectorized") is True
-    assert cp.diagnostics.get("forward_chunk_size") == 3
+    assert cp.diagnostics.get("chunk_size") == 3
     assert cp.n_galaxies == 3
     for i in range(3):
         arr = np.asarray(cp[i].samples["sfh_dpl_log_total_mass"])
@@ -172,7 +172,7 @@ def test_distinct_galaxies_recovered_in_order(synthetic_ssp, simple_observation)
     cp = cat.run(
         "mcmc_nuts",
         key=jax.random.PRNGKey(3),
-        forward_chunk_size=3,
+        chunk_size=3,
         n_warmup=120,
         n_burnin=40,
         n_samples=300,
@@ -199,7 +199,7 @@ def test_distinct_galaxies_recovered_in_order(synthetic_ssp, simple_observation)
 def test_chunk_invariance(synthetic_ssp, simple_observation):
     """K=1 and K=N with the same key give the same samples up to float round-off.
 
-    ``forward_chunk_size`` (the ``lax.map(batch_size=K)`` chunk width) is a
+    ``chunk_size`` (the ``lax.map(batch_size=K)`` chunk width) is a
     performance knob, not a numerical one: changing it must not change the
     science. It is not bit-exact — XLA vectorizes reductions differently for
     K=1 vs K=3 — but agreement to ~1e-8 (far tighter than the VI ``n_pad``
@@ -218,8 +218,8 @@ def test_chunk_invariance(synthetic_ssp, simple_observation):
         n_samples=12,
         verbose=False,
     )
-    cp_k1 = cat.run("mcmc_nuts", forward_chunk_size=1, **common)
-    cp_kN = cat.run("mcmc_nuts", forward_chunk_size=3, **common)
+    cp_k1 = cat.run("mcmc_nuts", chunk_size=1, **common)
+    cp_kN = cat.run("mcmc_nuts", chunk_size=3, **common)
 
     for i in range(3):
         for name in cp_k1[i].samples:
@@ -245,7 +245,7 @@ def test_mcmc_hmc_vectorizes_too(synthetic_ssp, simple_observation):
         cp = cat.run(
             "mcmc_hmc",
             key=jax.random.PRNGKey(9),
-            forward_chunk_size=3,
+            chunk_size=3,
             n_warmup=15,
             n_burnin=5,
             n_samples=15,
@@ -253,7 +253,7 @@ def test_mcmc_hmc_vectorizes_too(synthetic_ssp, simple_observation):
             verbose=False,
         )
 
-    assert [w for w in caught if "forward_chunk_size" in str(w.message)] == []
+    assert [w for w in caught if "chunk_size" in str(w.message)] == []
     assert cp.diagnostics.get("vectorized") is True
     assert cp.diagnostics.get("sampler") == "hmc"
     for i in range(3):
@@ -318,7 +318,7 @@ def test_catalog_hmc_draws_actually_move(synthetic_ssp, simple_observation):
     cp = CatalogFitter(model, galaxies, data_type="photometry").run(
         "mcmc_hmc",
         key=jax.random.PRNGKey(1),
-        forward_chunk_size=2,
+        chunk_size=2,
         n_warmup=60,
         n_burnin=0,
         n_samples=60,
@@ -367,7 +367,7 @@ def test_catalog_init_from_accepts_user_starting_points(synthetic_ssp, simple_ob
     fitter = CatalogFitter(model, galaxies, data_type="photometry")
     kw = {
         "key": jax.random.PRNGKey(1),
-        "forward_chunk_size": 2,
+        "chunk_size": 2,
         "n_warmup": 20,
         "n_burnin": 0,
         "n_samples": 20,
@@ -397,7 +397,7 @@ def test_catalog_init_from_rejects_mismatched_counts(synthetic_ssp, simple_obser
     fitter = CatalogFitter(model, galaxies, data_type="photometry")
     kw = {
         "key": jax.random.PRNGKey(1),
-        "forward_chunk_size": 2,
+        "chunk_size": 2,
         "n_warmup": 10,
         "n_samples": 10,
         "verbose": False,
@@ -442,7 +442,7 @@ def test_profile_mass_reinserts_each_galaxys_own_mass(synthetic_ssp, simple_obse
     cp = cat.run(
         "mcmc_nuts",
         key=jax.random.PRNGKey(12),
-        forward_chunk_size=3,
+        chunk_size=3,
         n_warmup=120,
         n_burnin=40,
         n_samples=300,
@@ -501,7 +501,7 @@ def test_chees_dense_mass_matrix_runs_quietly_and_agrees_with_diagonal(
     galaxies = _catalog_from_truths(model, _MULTI_D_TRUTHS, jax.random.PRNGKey(0))
     run_kwargs = dict(
         key=jax.random.PRNGKey(1),
-        forward_chunk_size=2,
+        chunk_size=2,
         n_chains=4,
         n_warmup=80,
         n_burnin=20,
@@ -553,7 +553,7 @@ def test_per_galaxy_redshift_without_a_declared_range_runs_batched(
     cp = cat.run(
         "mcmc_nuts",
         key=jax.random.PRNGKey(1),
-        forward_chunk_size=3,
+        chunk_size=3,
         n_warmup=15,
         n_burnin=5,
         n_samples=15,

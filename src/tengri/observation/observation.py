@@ -1114,7 +1114,7 @@ class Observation:
         obs = Observation(
             photometry=Photometry.from_names(["jwst_f200w", "jwst_f356w"]),
             spectroscopy=Spectroscopy(wave_obs=wave_obs, instrument="jwst_nirspec_prism"),
-            noise=NoiseModel(calibration_floor=Uniform(0.01, 0.15)),
+            noise=NoiseModel(noise_frac_cal=Uniform(0.01, 0.15)),
         )
 
     """
@@ -1186,10 +1186,10 @@ class Observation:
                 "added to the bands without the zero-point factor. Use mode='off', or leave "
                 "the zero points out."
             )
-        floor = 0.0 if self.noise is None else self.noise.calibration_floor
+        floor = 0.0 if self.noise is None else self.noise.noise_frac_cal
         if zero_points.marginalize and (isinstance(floor, Distribution) or np.any(floor)):
             raise ParameterError(
-                "ZeroPoints(marginalize=True) and NoiseModel(calibration_floor=...) both add a "
+                "ZeroPoints(marginalize=True) and NoiseModel(noise_frac_cal=...) both add a "
                 "fraction of the model flux to the band errors, so together they count it "
                 "twice. Keep one of them."
             )

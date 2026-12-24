@@ -219,7 +219,8 @@ def test_per_galaxy_fitter_declares_log_q_and_scores_the_same_marginal(template,
 _J_WAVE = np.linspace(4000.0, 7500.0, 160)
 _J_R = 300.0
 _J_SIGMA_KMS = 120.0
-_J_PRIOR_SIGMA = 1.0e-15
+_J_FLUX = 4.3e-27  # level of the 10^10 Msun template spectrum [erg/s/cm2/Hz]
+_J_PRIOR_SIGMA = 0.8 * _J_FLUX
 _J_Z = (0.1, 0.145)
 _J_CUTS = (0.4, 0.65)
 _J_CENTERS = (0.0, 0.08)
@@ -295,8 +296,8 @@ def test_batched_joint_with_segments_lines_and_log_q_equals_per_galaxy(synthetic
     model = _joint_template(synthetic_ssp, cal_prior)
     n = _J_WAVE.size
     rng = np.random.default_rng(3)
-    flux = rng.normal(1.3e-15, 0.1e-15, n)
-    sigma = np.full(n, 0.1e-15)
+    flux = _J_FLUX * rng.normal(1.0, 0.08, n)
+    sigma = np.full(n, 0.08 * _J_FLUX)
     cuts = [int(c * n) for c in _J_CUTS]
     records = [
         GalaxySpectrum(
@@ -353,7 +354,7 @@ def test_batched_joint_with_segments_lines_and_log_q_equals_per_galaxy(synthetic
 
 # ── (f) Segments with a banded pixel covariance: the factor enters the segment marginal ──
 
-_COV_SCALE = 0.1e-15
+_COV_SCALE = 0.08 * _J_FLUX
 
 
 def _plain_template(ssp, cal_prior):
@@ -373,7 +374,7 @@ def _plain_template(ssp, cal_prior):
 
 
 def _joint_flux():
-    return np.random.default_rng(3).normal(1.3e-15, 0.1e-15, _J_WAVE.size)
+    return _J_FLUX * np.random.default_rng(3).normal(1.0, 0.08, _J_WAVE.size)
 
 
 def _covariance_records(resolution):
@@ -474,7 +475,7 @@ def test_segments_with_banded_covariance_equal_dense_hand_computation():
     cut = int(_J_CUTS[0] * n)
     segments = np.repeat([0, 1], [cut, n - cut])
     cov = _band_covariance(21, n, _COV_SCALE)
-    model = 1.2e-15 * (1.0 + 0.3 * np.sin(_J_WAVE / 400.0))
+    model = 0.9 * _J_FLUX * (1.0 + 0.3 * np.sin(_J_WAVE / 400.0))
     noise = np.random.default_rng(5).multivariate_normal(np.zeros(n), cov)
     flux = model * (1.0 + 0.1 * segments) + noise
     spectroscopy = Spectroscopy(wave_obs=wave, covariance=cov)

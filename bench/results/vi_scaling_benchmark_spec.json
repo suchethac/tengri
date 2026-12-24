@@ -2,7 +2,7 @@
   {
     "n_gal": 4,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 368.39,
     "wall_s_warm": 440.3,
     "compile_s_approx": 0.0,
@@ -42,7 +42,7 @@
   {
     "n_gal": 8,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 728.32,
     "wall_s_warm": 340.84,
     "compile_s_approx": 387.48,
@@ -82,7 +82,7 @@
   {
     "n_gal": 16,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 1081.95,
     "wall_s_warm": 881.14,
     "compile_s_approx": 200.81,
@@ -122,7 +122,7 @@
   {
     "n_gal": 32,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": -1,
     "rss_delta_gb": -1,
     "error": "rt_executable.cc:638] Assume version compatibility. PjRt-IFRT does not track XLA executable versions.\nE0428 06:39:05.474696 6663055 message_lite.cc:592] xla.cpu.CompilationResultProto exceeded maximum protobuf size of 2GB: 2254773992\nE0428 06:39:17.004175 6728569 message_lite.cc:592] xla.cpu.CompilationResultProto exceeded maximum protobuf size of 2GB: 2846718087\nW0428 06:39:28.199757 6728569 pjrt_executable.cc:638] Assume version compatibility. PjRt-IFRT does not track XLA executable versions.\n"
@@ -130,7 +130,7 @@
   {
     "n_gal": 4,
     "method": "native_vi_nonlinear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 458.05,
     "wall_s_warm": 797.65,
     "compile_s_approx": 0.0,
@@ -170,7 +170,7 @@
   {
     "n_gal": 8,
     "method": "native_vi_nonlinear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 857.43,
     "wall_s_warm": 1075.07,
     "compile_s_approx": 0.0,
