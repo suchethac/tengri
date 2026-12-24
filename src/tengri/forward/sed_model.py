@@ -3560,9 +3560,8 @@ class SEDModel(_ModelRuntime):
         The single source of truth for the ``approx="auto"`` routing of a
         spectroscopy or joint fit and for the joint promotion gate. True when the
         table can serve the channel (:meth:`_spectrum_table_decline_reason`),
-        ``sigma_v_kms`` is Fixed (a free one is convolved on the lattice every draw, and
-        once per age row with two-component dust, where it is slower than the exact
-        path), no dust law has a step inside the spectrum's rest range
+        ``sigma_v_kms`` is Fixed (a free one is convolved on the lattice every draw, which
+        is slower than the exact path), no dust law has a step inside the spectrum's rest range
         (:meth:`_dust_law_step_in_spectrum`), and no IGM acts on the pixels
         (:meth:`_igm_edge_in_spectrum`). The table applies dust after the velocity
         kernel and the exact path before it, so at a step the two differ by the step's
@@ -3690,9 +3689,7 @@ class SEDModel(_ModelRuntime):
 
             warnings.warn(
                 "approx=SpectrumPrecomp() with a free sigma_v_kms convolves the stellar "
-                "spectrum on the lattice every draw, and once per age row with "
-                "two-component dust, where approx=None is faster; fixing sigma_v_kms "
-                "keeps the lookup table cheap.",
+                "spectrum on the lattice every draw; approx=None is faster.",
                 stacklevel=3,
             )
         step = self._dust_law_step_in_spectrum(observation)
@@ -3742,7 +3739,7 @@ class SEDModel(_ModelRuntime):
         promotion is skipped when the table cannot serve the channel
         (:meth:`_spectrum_table_decline_reason`) or when ``sigma_v_kms`` is free. The
         free-sigma_v case is slower on the LUT (the stellar sum is convolved on the
-        lattice per draw, once per age row), so the spectrum channel stays exact and
+        lattice per draw), so the spectrum channel stays exact and
         says so once. The
         decision is :meth:`_spectrum_lut_serves_exactly`, shared with ``approx="auto"``.
         An explicit ``SpectrumPrecomp()`` is never asked here; it is resolved earlier,
@@ -3768,7 +3765,7 @@ class SEDModel(_ModelRuntime):
             warnings.warn(
                 "The spectrum channel of this joint observation stays on the exact path "
                 "because sigma_v_kms is free: the lookup table would convolve the stellar "
-                "spectrum on its lattice every draw, once per age row, which is slower "
+                "spectrum on its lattice every draw, which is slower "
                 "than the exact path. Photometry keeps WavePrecomp. Pass "
                 "approx=(WavePrecomp(), SpectrumPrecomp()) to put the spectrum on the "
                 "lookup table anyway.",
