@@ -239,9 +239,35 @@ class NoiseModel:
 
 
 def observation_noise(model) -> NoiseModel | None:
-    """The ``NoiseModel`` an ``SEDModel``'s observation carries, or ``None``."""
-    noise = getattr(getattr(model, "observation", None), "noise", None)
-    return noise if isinstance(noise, NoiseModel) else None
+    """The ``NoiseModel`` an ``SEDModel``'s observation is scored with, or ``None``.
+
+    Marginalized photometric zero points (:class:`~tengri.ZeroPoints`) are a per-band floor
+    of the model flux, so they are returned as one, beside the observation's own Student-t
+    degrees of freedom.
+    """
+    observation = getattr(model, "observation", None)
+    noise = getattr(observation, "noise", None)
+    noise = noise if isinstance(noise, NoiseModel) else None
+    photometry = getattr(observation, "photometry", None)
+    zero_points = getattr(photometry, "calibration", None)
+    if zero_points is None or not zero_points.marginalize:
+        return noise
+    return NoiseModel(
+        calibration_floor=jnp.asarray(zero_points.band_sigmas(photometry.n_filters)),
+        student_t_dof=None if noise is None else noise.student_t_dof,
+    )
+
+
+def has_variable_noise(model, spec) -> bool:
+    """Whether the band errors depend on the model flux or on a noise parameter.
+
+    True for a noise parameter in ``spec`` and for a per-band floor, which is
+    parameter-free and therefore absent from ``spec``.
+    """
+    from tengri.observation.noise import has_noise_model
+
+    noise = observation_noise(model)
+    return has_noise_model(spec) or (noise is not None and noise.per_band_floor is not None)
 
 
 def refuse_unwired_floor(model, path: str) -> None:
@@ -257,7 +283,8 @@ def refuse_unwired_floor(model, path: str) -> None:
     if noise.per_band_floor is not None:
         msg = (
             f"{path} does not score a per-band calibration_floor array (NoiseModel "
-            "calibration_floor=array, parameter-free); use a scalar floor or the scorer path"
+            "calibration_floor=array, parameter-free) or ZeroPoints(marginalize=True); use a "
+            "scalar floor, sampled zero points or the scorer path"
         )
         raise ParameterError(msg)
     if noise.scale != "model":

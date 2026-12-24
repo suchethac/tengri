@@ -1618,3 +1618,9 @@ The calibration polynomial is one object on the spectroscopy,
 
 `prior_sigma` has no default. The old widths were 0.1 for sampled coefficients and 1.0 for marginalized
 ones, and the old `cal_n_poly` default was 3: pass those values to keep a fit unchanged.
+
+---
+
+## Photometry accepts `calibration=ZeroPoints(...)` (#3547)
+
+- `Photometry.from_names([...], calibration=tengri.ZeroPoints(prior_sigma=0.02))` fits per-band photometric zero-point errors, multiplying each band's model flux by `1 + e_b` with `e_b ~ Gaussian(0, prior_sigma)`; `prior_sigma` has no default (one number or one per band), `marginalize=False` samples `phot_zp_offset_<filter>` per band, and `marginalize=True` integrates them out without adding a parameter.

@@ -784,11 +784,16 @@ def _floor_kwargs(context: FloorQuery) -> dict:
     array = noise.per_band_floor
     if array is None and noise.scale == "model":
         return {}
-    what = "the per-band calibration_floor array" if array is not None else "scale='observed'"
+    what = (
+        "the per-band calibration_floor array (or ZeroPoints(marginalize=True))"
+        if array is not None
+        else "scale='observed'"
+    )
     if array is not None and has_noise_model(context.spec):
         msg = (
-            "a per-band calibration_floor array cannot be combined with a free or fitted "
-            "noise_frac_cal parameter; a fit has one calibration floor"
+            "a per-band calibration_floor array (or ZeroPoints(marginalize=True)) cannot be "
+            "combined with a free or fitted noise_frac_cal parameter; a fit has one "
+            "calibration floor"
         )
         raise ParameterError(msg)
     correlated = context.has_spectroscopy and any(

@@ -189,6 +189,13 @@ Polynomial calibration
    :members:
    :show-inheritance:
 
+Photometric zero points
+-----------------------
+
+.. autoclass:: tengri.ZeroPoints
+   :members:
+   :show-inheritance:
+
 Line treatment
 --------------
 

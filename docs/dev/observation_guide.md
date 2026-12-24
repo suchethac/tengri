@@ -566,6 +566,29 @@ print(noise.get_params())  # {}
 
 ---
 
+## Photometric zero points
+
+Photometric calibration is uncertain per band: `ZeroPoints(prior_sigma=...)` multiplies the model flux of each band by `1 + e_b`, with `e_b` drawn from `Gaussian(0, prior_sigma)`, and is passed to `Photometry.from_names(..., calibration=...)`.
+
+```python
+from tengri import Observation, Photometry, ZeroPoints
+
+obs = Observation(
+    photometry=Photometry.from_names(
+        ["sdss_g", "sdss_r", "sdss_i"],
+        calibration=ZeroPoints(prior_sigma=0.02),
+    ),
+)
+```
+
+- `prior_sigma` has no default; give one number or one per band.
+- `marginalize=False` (default) samples `phot_zp_offset_<filter>` per band; `marginalize=True` integrates them out exactly for Gaussian errors (an approximation for Student-t noise) and adds no parameter.
+- Each fitted object gets its own errors; a zero-point error shared across every galaxy of a survey is not described.
+- Refused with an error: `marginalize=True` together with `NoiseModel(calibration_floor=...)`, any `LineTreatment` on the same `Observation`, and sampled offsets with repeated filter names.
+- `predict_photometry` includes the sampled factor; filters passed at prediction time, `pred.photometry(filters=[...])`, carry none.
+
+---
+
 ## Joint Fitting
 
 ### Creating a joint Observation

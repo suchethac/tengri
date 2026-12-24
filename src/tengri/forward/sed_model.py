@@ -6342,17 +6342,21 @@ class SEDModel(_ModelRuntime):
 
     @staticmethod
     def _calibration_param_map(observation):
-        """Identity param-map entries for spectroscopic calibration coefficients.
+        """Identity param-map entries for the sampled calibration of the observation.
 
-        Returns ``{cal_cN: (cal_cN, 1.0, 0.0)}`` for each coefficient the
-        spectroscopy config samples (``PolynomialCalibration.order`` of them); empty when
-        there is no spectroscopy or no sampled calibration. The polynomial consumes the
-        coefficients directly, so the mapping is a pure identity.
+        Returns ``{name: (name, 1.0, 0.0)}`` for each coefficient the spectroscopy config
+        samples (``cal_cN``, ``PolynomialCalibration.order`` of them) and each sampled
+        photometric zero point (``phot_zp_offset_<filter>``); empty when nothing is sampled.
+        The projection consumes the values directly, so the mapping is a pure identity.
         """
-        if observation is None or not observation.can_do_spectroscopy:
+        if observation is None:
             return {}
-        cal_params = observation.spectroscopy.get_calibration_params()
-        return {name: (name, 1.0, 0.0) for name in cal_params}
+        from tengri.observation.zero_points import zero_point_params
+
+        names = list(zero_point_params(observation.photometry))
+        if observation.can_do_spectroscopy:
+            names += observation.spectroscopy.get_calibration_params()
+        return {name: (name, 1.0, 0.0) for name in names}
 
     @staticmethod
     def _eline_group_param_map(spec):
