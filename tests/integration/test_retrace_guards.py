@@ -10,7 +10,7 @@ warmup ≈ 75s; tier-1 photometry ≈ 30s), and are the failure mode behind
 the project memory entry on long compiles / OOMs.
 
 The guards here protect the most user-facing entry points
-(`SEDModel.predict_photometry`, `SEDModel.predict_rest_sed`, and a
+(`SEDModel.predict_photometry`, `SEDModel._predict_rest_sed`, and a
 JIT-grad composition over `predict_photometry`). They are tight by design
 — `n=1` — and use the session-scoped synthetic SSP + simple observation
 fixtures, so they run in the default suite and don't depend on real data.
@@ -77,7 +77,7 @@ def test_predict_rest_sed_traces_once(model_pair):
     @jax.jit
     @chex.assert_max_traces(n=1)
     def pred(p):
-        return model.predict_rest_sed(p)
+        return model._predict_rest_sed(p)
 
     pred(params)
     pred(params)

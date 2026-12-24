@@ -145,12 +145,12 @@ class TestFlatEquivalence:
             "sfh_dpl_tau_gyr": 2.0,
         }
 
-        sed_grouped = grouped.predict_rest_sed(truth)
-        sed_flat = flat.predict_rest_sed(truth)
+        sed_grouped = grouped.predict(truth).rest_sed()
+        sed_flat = flat.predict(truth).rest_sed()
 
         np.testing.assert_allclose(
-            np.asarray(sed_grouped.sed),
-            np.asarray(sed_flat.sed),
+            np.asarray(sed_grouped),
+            np.asarray(sed_flat),
             rtol=0.0,
             atol=0.0,
             err_msg="Grouped and flat forms must produce bit-identical rest SEDs",
