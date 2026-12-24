@@ -3,8 +3,6 @@
 
 from __future__ import annotations
 
-import warnings
-
 import jax
 import jax.numpy as jnp
 import pytest
@@ -94,7 +92,7 @@ def test_intrinsic_log10_fallback_when_log_line_lums_missing(ssp_data_fsps):
 
 
 def test_predict_emission_lines_falls_back_to_log10_attenuated(ssp_data_fsps):
-    """predict_emission_lines falls back to ``log10(atten_lums)`` when the attenuated
+    """_predict_emission_lines falls back to ``log10(atten_lums)`` when the attenuated
     catalog is absent.
 
     A dusty two-component Calzetti model publishes ``log_line_lums_attenuated``.
@@ -119,9 +117,7 @@ def test_predict_emission_lines_falls_back_to_log10_attenuated(ssp_data_fsps):
 
     sed_model_module.SEDModel.predict_state = _predict_state_without_attenuated
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", DeprecationWarning)
-            result = model.predict_emission_lines(params)
+        result = model._predict_emission_lines(params)
     finally:
         sed_model_module.SEDModel.predict_state = orig_predict_state
 

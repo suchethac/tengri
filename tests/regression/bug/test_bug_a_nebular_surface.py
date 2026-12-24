@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Regression: nebular output surface cleanup (#301, #303, #313).
 
-Three related fixes on the predict_emission_lines + nebular pipeline:
+Three related fixes on the _predict_emission_lines + nebular pipeline:
 
-- **#313**: predict_emission_lines did not apply dust attenuation —
+- **#313**: _predict_emission_lines did not apply dust attenuation —
   Balmer decrement stayed at intrinsic ~2.85 across an A_V sweep.
   Fix: attenuate line luminosities through the active dust model
   (Charlot & Fall 2000 BC + diffuse, by default).
@@ -23,7 +23,7 @@ named ``data/ssp_prsc_miles_chabrier_noNE.h5``, a file that does not
 exist, so the #313 Balmer-decrement assertion had not executed on any
 checkout since the grid was renamed. It now resolves through
 ``tengri.load_ssp()``, which is cwd-independent and cannot decay into a
-silent skip. The BakedIn assertions verify the predict_emission_lines
+silent skip. The BakedIn assertions verify the _predict_emission_lines
 NotImplementedError path is intact.
 """
 
@@ -139,7 +139,7 @@ def test_balmer_decrement_rises_under_dust_sweep(ssp_bare):
             redshift=Fixed(0.05),
         )
         p = dict(m.spec.sample(jax.random.PRNGKey(0)))
-        lines = m.predict_emission_lines(p)
+        lines = m._predict_emission_lines(p)
         ratios.append(float(lines.halpha) / float(lines.hbeta))
 
     # Intrinsic ratio is ~2.85 (case-B). Calzetti pushes higher with A_V.
@@ -172,7 +172,7 @@ def test_cue_exposes_more_than_thirteen_species(ssp_bare):
         redshift=Fixed(0.05),
     )
     p = dict(m.spec.sample(jax.random.PRNGKey(0)))
-    lines = m.predict_emission_lines(p)
+    lines = m._predict_emission_lines(p)
     assert lines.all_waves.size > 50, f"Expected >50 species, got {lines.all_waves.size}"
     # HeII 1640 — the issue's canonical example
     heii = float(lines.get(1640.4, tol_aa=5.0))
@@ -242,4 +242,4 @@ def test_bakedin_predict_lines_still_raises(ssp_bare):
     )
     p = dict(m.spec.sample(jax.random.PRNGKey(0)))
     with pytest.raises(NotImplementedError, match="BakedIn"):
-        m.predict_emission_lines(p)
+        m._predict_emission_lines(p)

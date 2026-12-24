@@ -468,7 +468,6 @@ DEPRECATED_PREDICT_METHODS = frozenset(
         "predict_sfh_quantities_components",
         "predict_sed_quantities_components",
         "predict_hbeta",
-        "predict_emission_lines",
         "predict_luminosity",
         "predict_ionizing_quantities",
         "predict_radio_quantities",

@@ -39,7 +39,7 @@ Individual observables are read from the single cached
       predict_sfh_quantities_components, predict_sed_quantities_components,
       predict_radio_quantities, predict_xray_quantities,
       predict_ionizing_quantities, predict_photometry_components,
-      predict_spectrum_components, predict_emission_lines, fit
+      predict_spectrum_components, fit
 
 Approximation policies
 ----------------------
