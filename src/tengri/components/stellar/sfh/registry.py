@@ -2922,8 +2922,7 @@ def runtime_bin_edges_count(sfh_type, configured_edges) -> int:
             f"per-evaluation sfh_bin_edges_gyr applies only to the SFH types "
             f"{sorted(RUNTIME_BIN_EDGE_TYPES)}, not {sfh_type!r}."
         )
-    edges = DEFAULT_BIN_EDGES_GYR if configured_edges is None else configured_edges
-    return len(edges)
+    return len(DEFAULT_BIN_EDGES_GYR) if configured_edges is None else len(configured_edges)
 
 
 #: SFH families whose flexible zone spans ``[tlast_gyr, tflex_gyr]`` and which

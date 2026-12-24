@@ -33,6 +33,7 @@ _AGN_LBOL_REF: float = 10.0 - _LOG10_L_SUN
 def reference_evaluation(
     agn_log_lbol: Array,
     wave: Array,
+    unit: float = 0.0,
 ) -> tuple[Array, bool, Array]:
     r"""Apply float32 reference evaluation guard to AGN bolometric luminosity.
 
@@ -58,6 +59,9 @@ def reference_evaluation(
         Input AGN bolometric luminosity :math:`\log_{10}(L_{\rm bol}/L_\odot)`.
     wave : array
         Wavelength array. Its dtype is inspected to detect float32 mode.
+    unit : float, default 0.0
+        Log10 of the SED unit (``2**100`` in float32 mode). The returned offset
+        includes ``-unit`` so the physical scale is recovered when added back.
 
     Returns
     -------
@@ -69,7 +73,8 @@ def reference_evaluation(
         Whether reference evaluation is active (True in float32 mode).
     log_scale_offset : float
         The log10-space offset to apply to block outputs: ``agn_log_lbol -
-        _AGN_LBOL_REF`` when ``use_ref`` is True, else 0.0.
+        _AGN_LBOL_REF - unit`` when ``use_ref`` is True, else ``0.0 if unit == 0.0
+        else -unit``.
     """
     use_ref = is_float32_arithmetic(wave)
     if use_ref:
@@ -77,10 +82,34 @@ def reference_evaluation(
             jnp.asarray(agn_log_lbol, dtype=wave.dtype), _AGN_LBOL_REF
         )
         log_scale_offset = agn_log_lbol - _AGN_LBOL_REF
+        if unit != 0.0:
+            log_scale_offset = log_scale_offset - unit
     else:
         agn_log_lbol_eval = agn_log_lbol
-        log_scale_offset = 0.0
+        log_scale_offset = 0.0 if unit == 0.0 else -unit
     return agn_log_lbol_eval, use_ref, log_scale_offset
+
+
+def needs_rescale(use_ref: bool, unit: float) -> bool:
+    r"""Whether the AGN SED needs rescaling for the given unit setting.
+
+    Returns ``True`` when either reference evaluation is active or a non-zero
+    SED unit is in force, meaning the hat-scale output must be rescaled to
+    recover physical units.
+
+    Parameters
+    ----------
+    use_ref : bool
+        Whether reference evaluation is active.
+    unit : float
+        Log10 of the SED unit.
+
+    Returns
+    -------
+    needs_rescale : bool
+        ``True`` if the output must be rescaled.
+    """
+    return bool(use_ref) or unit != 0.0
 
 
 def rescale(value: Array | dict, offset: Array) -> Array | dict:

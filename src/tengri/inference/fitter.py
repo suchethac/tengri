@@ -1588,13 +1588,15 @@ def _has_free_agb_dust_weight(model) -> bool:
     table can represent, so ``approx="auto"`` must resolve to the exact path
     for such a model rather than build a table that would raise. Checked
     structurally on ``model.spec``, so it costs nothing on every other fit.
+    The untied spec is read: a tied weight is sampled as its source, so the
+    table question is about the source's status, not the placeholder.
     """
     spec = getattr(model, "spec", None)
-    return (
-        spec is not None
-        and bool(getattr(spec, "agb_dust", False))
-        and "agb_dust_weight" in getattr(spec, "free_params", ())
-    )
+    if spec is None or not getattr(spec, "agb_dust", False):
+        return False
+    if not getattr(spec, "mirrors", None):
+        return "agb_dust_weight" in spec.free_params
+    return "agb_dust_weight" in spec.untied().free_params
 
 
 def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = False):
@@ -2635,15 +2637,26 @@ class Fitter:
                         f"Valid parameters: {all_params}"
                     )
                 static = _SPEC_STATIC_FORWARD_PARAMS.get(key, False)
-                if static is None or (
-                    static
-                    and static(self._params_override[key]) != static(self._fixed_values[key])
+                # The model was built with the disc at its own opening angle.
+                disc_angle = key == "agn_oa_deg" and getattr(
+                    self.spec, "agn_disc_oa_at_default", False
+                )
+                if (
+                    static is None
+                    or disc_angle
+                    or (
+                        static
+                        and static(self._params_override[key]) != static(self._fixed_values[key])
+                    )
                 ):
                     raise ValueError(
                         f"params_override cannot change {key!r}: the forward model reads this "
                         f"Fixed parameter from its spec at construction; rebuild the model with "
                         f"{key}={self._params_override[key]!r}."
                     )
+                if key == "agn_oa_deg":
+                    # Refuses an angle outside the range of the libraries that read it.
+                    self.spec.with_fixed_value(key, float(self._params_override[key]))
                 # Check if the built likelihood can read this parameter.
                 # Noise parameters are only wired into the likelihood when
                 # has_noise_model(spec) is True. If not, a noise_* override is
