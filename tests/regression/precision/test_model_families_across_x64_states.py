@@ -11,7 +11,7 @@ only tables built with ``host_array`` and loaders called in the same function. T
 stale table wherever it travels.
 
 Neither the loader caches nor ``jax.clear_caches()`` may be cleared between the two passes: the
-stale conversion is what the test looks for. GRAHSP has its own file,
+stale conversion is what the test looks for. The GRAHSP kernels have their own file,
 ``tests/regression/bug/test_bug_3086_grahsp_templates_across_x64_states.py``.
 """
 
@@ -56,7 +56,11 @@ DUST_TEMPLATES = (
 #: underflow in float32 (#3773). The trace check does not apply; the others do.
 FLOAT64_BY_DESIGN = {"astrodust"}
 OTHER_GRIDS = {
-    "wg00": {"dust_attenuation": {"type": "wg00", "all_params": Fixed(DEFAULT), "tau_v": 0.5}},
+    # WG00 has no band tables: the exact path replaces the recipe's WavePrecomp.
+    "wg00": {
+        "dust_attenuation": {"type": "wg00", "all_params": Fixed(DEFAULT), "tau_v": 0.5},
+        "approx": None,
+    },
     "shock_mappings": {"shock": {"type": "mappings", "all_params": Fixed(DEFAULT), "frac": 0.5}},
     "shock_flury2025": {
         "shock": {"type": "flury2025", "all_params": Fixed(DEFAULT), "frac": 0.5},
@@ -66,6 +70,8 @@ OTHER_GRIDS = {
     },
 }
 AGN_DISCS = ("powerlaw", "adaf", "kubota_done", "multicolor")
+#: An AGN model selected as one block, with its own normalization constants (#4481).
+AGN_TYPES = ("grahsp",)
 
 
 def _groups(family, name):
@@ -81,6 +87,9 @@ def _groups(family, name):
         }
     if family == "grid":
         return {**recipes.star_forming_photometry(), **OTHER_GRIDS[name], "redshift": Fixed(0.1)}
+    if family == "agn_type":
+        agn = {"type": name, "all_params": Fixed(DEFAULT)}
+        return {**groups, "neb": {"type": "none"}, "agn": agn}
     return {
         **groups,
         "neb": {"type": "none"},
@@ -140,6 +149,7 @@ def _evaluate(groups, x64, values=None):
         *(("recipe", n) for n in RECIPES),
         *(("dust", n) for n in DUST_TEMPLATES),
         *(("agn_disc", n) for n in AGN_DISCS),
+        *(("agn_type", n) for n in AGN_TYPES),
         *(("grid", n) for n in OTHER_GRIDS),
     ],
 )

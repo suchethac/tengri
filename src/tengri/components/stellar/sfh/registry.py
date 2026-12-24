@@ -348,7 +348,6 @@ SFH_REGISTRY: dict[str, Any] = {}
 #: this set once it is added to ``_SUPPORTED_SFH`` and crossvalidated.
 UNVALIDATED_SFH_TYPES: frozenset[str] = frozenset(
     {
-        "bursty_continuity",
         "gaussian_burst",
         "prospector_beta",
         "psb_wild2020",
@@ -2011,22 +2010,8 @@ _register(
 )
 
 
-# --- bursty_continuity (Tacchella+2022): bin-edge-dependent Student-t scale ---
-# Same shape function as `continuity`, but per-ratio sigma toggles between
-# scale_young = 1.0 dex (when the younger edge bin_edges_gyr[i+1] < t_split_gyr)
-# and scale_old = 0.3 dex otherwise. For the default 7-bin grid
-# DEFAULT_BIN_EDGES_GYR = [0, 0.03, 0.1, 0.3, 1.0, 3.0, 6.0, 13.7] Gyr and
-# t_split = 1.0 Gyr, this gives sigma = [1.0, 1.0, 1.0, 0.3, 0.3, 0.3] for
-# ratios 0..5. See bursty_continuity_prior_logp in nonparametric.py.
-_BURSTY_T_SPLIT_GYR = 1.0
-_BURSTY_SCALE_YOUNG = 1.0
-_BURSTY_SCALE_OLD = 0.3
-_BURSTY_DEFAULT_SIGMAS = [
-    _BURSTY_SCALE_YOUNG
-    if float(DEFAULT_BIN_EDGES_GYR[i + 1]) < _BURSTY_T_SPLIT_GYR
-    else _BURSTY_SCALE_OLD
-    for i in range(6)
-]
+# --- bursty_continuity (Tacchella+2022, arXiv:2111.05351): the `continuity` shape
+# with Student-t(sigma=1.0 dex, df=2) on every ratio instead of sigma=0.3 dex ---
 _register(
     SFHModelSpec(
         name="bursty_continuity",
@@ -2040,29 +2025,25 @@ _register(
             ),
             **{
                 f"sfh_burstcont_ratio_{i}": ParamDef(
-                    f"log10 SFR ratio bin {i}/{i + 1} (Tacchella+22 piecewise scale)",
+                    f"log10 SFR ratio bin {i}/{i + 1} (Tacchella+22 continuity prior)",
                     _always_true,
                     "",
-                    StudentT(mu=0.0, sigma=_BURSTY_DEFAULT_SIGMAS[i], df=2.0, default=0.0),
+                    StudentT(mu=0.0, sigma=1.0, df=2.0, default=0.0),
                 )
                 for i in range(6)
             },
         },
-        settings={
-            "sfh_burstcont_t_split_gyr": _BURSTY_T_SPLIT_GYR,
-            "sfh_burstcont_scale_young": _BURSTY_SCALE_YOUNG,
-            "sfh_burstcont_scale_old": _BURSTY_SCALE_OLD,
-        },
+        settings={},
         internal_param_map={
             "sfh_burstcont_log_total_mass": ("log_total_mass", 1.0, 0.0),
             **{f"sfh_burstcont_ratio_{i}": (f"ratio_{i}", 1.0, 0.0) for i in range(6)},
         },
         composition_type="additive",
     ),
-    citation="Tacchella et al. 2022 (ApJ 926, 134); arXiv:2102.11954",
+    citation="Tacchella et al. 2022 (ApJ 927, 170); arXiv:2111.05351",
     short_doc=(
-        "Bursty continuity SFH (Tacchella+22); StudentT df=2 with sigma=1.0 dex on "
-        "ratios whose younger edge < 1 Gyr and sigma=0.3 dex otherwise"
+        "Bursty continuity SFH (Tacchella+22); StudentT(df=2, sigma=1.0) on "
+        "every ratio between adjacent bins"
     ),
 )
 
@@ -2906,10 +2887,11 @@ def validate_bin_edges_gyr(sfh_type, edges) -> None:
 #: ``sfh_bin_edges_gyr`` array instead of the build-time ladder (the batched
 #: spectroscopic stack gives each galaxy its own). Their shape function reads the
 #: whole ladder (:func:`continuity`, :func:`dirichlet`) and no declared prior
-#: depends on where the edges sit. ``bursty_continuity`` is excluded because its
-#: per-ratio prior scales are set from the default ladder; the post-starburst and
-#: ``continuity_flex`` families derive their edges from other parameters.
-RUNTIME_BIN_EDGE_TYPES = frozenset({"continuity", "prospector_beta", "dirichlet"})
+#: depends on where the edges sit; neither does bursty_continuity's declared
+#: Student-t(sigma=1.0) prior, so its edges may also move per evaluation.
+RUNTIME_BIN_EDGE_TYPES = frozenset(
+    {"continuity", "prospector_beta", "dirichlet", "bursty_continuity"}
+)
 
 
 def runtime_bin_edges_count(sfh_type, configured_edges) -> int:
@@ -2940,8 +2922,7 @@ def runtime_bin_edges_count(sfh_type, configured_edges) -> int:
             f"per-evaluation sfh_bin_edges_gyr applies only to the SFH types "
             f"{sorted(RUNTIME_BIN_EDGE_TYPES)}, not {sfh_type!r}."
         )
-    edges = DEFAULT_BIN_EDGES_GYR if configured_edges is None else configured_edges
-    return len(edges)
+    return len(DEFAULT_BIN_EDGES_GYR) if configured_edges is None else len(configured_edges)
 
 
 #: SFH families whose flexible zone spans ``[tlast_gyr, tflex_gyr]`` and which

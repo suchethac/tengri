@@ -17,12 +17,12 @@ level, not on the low-level ``continuity`` / ``dirichlet`` functions or on
 to those functions or to ``sfh_bin_edges_yr(fn, {})`` defaults to): building
 through the grammar is what tests here.
 
-``bursty_continuity`` and ``prospector_beta`` are registered but not yet
-validated against the DSPS forward path (``UNVALIDATED_SFH_TYPES``), so
-``SEDModel.build`` refuses them; they are exercised directly against
-:func:`~tengri.parameters.groups._default_nonparametric_bin_edges_from_z`
-instead, which is the one place the mechanism lives and does not care
-whether the family is forward-buildable yet.
+``prospector_beta`` is registered but not yet validated against the DSPS
+forward path (``UNVALIDATED_SFH_TYPES``), so ``SEDModel.build`` refuses it.
+It is exercised directly against
+:func:`~tengri.parameters.groups._default_nonparametric_bin_edges_from_z`,
+the one place the mechanism lives, which does not care whether a family is
+forward-buildable.
 """
 
 from __future__ import annotations
@@ -43,10 +43,10 @@ from tengri.utils.cosmology import age_at_z
 pytestmark = pytest.mark.bounds
 
 #: Buildable directly through SEDModel.build.
-_BUILDABLE_FAMILIES = ("continuity", "dirichlet")
+_BUILDABLE_FAMILIES = ("continuity", "dirichlet", "bursty_continuity")
 #: Registered but not yet forward-validated (UNVALIDATED_SFH_TYPES); exercised
 #: against the mechanism function directly instead.
-_UNBUILDABLE_FAMILIES = ("bursty_continuity", "prospector_beta")
+_UNBUILDABLE_FAMILIES = ("prospector_beta",)
 _REDSHIFTS = (0.5, 2.5, 6.0, 10.0)
 
 
@@ -77,8 +77,8 @@ def test_no_default_bin_lies_entirely_before_the_big_bang(ssp_data_fsps, family,
 @pytest.mark.parametrize("family", _UNBUILDABLE_FAMILIES)
 @pytest.mark.parametrize("z", _REDSHIFTS)
 def test_no_default_bin_lies_entirely_before_the_big_bang_mechanism_only(family, z):
-    """Same claim for the two not-yet-forward-validated families, against the
-    mechanism directly (``SEDModel.build`` refuses these by name today).
+    """Same claim for the family that is not yet forward-validated, against the
+    mechanism directly (``SEDModel.build`` refuses it by name today).
     """
     edges_gyr = _edges_via_mechanism(family, z)
     assert _n_bins_beyond_age(edges_gyr, z) == 0

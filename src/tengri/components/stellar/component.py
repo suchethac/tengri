@@ -945,7 +945,8 @@ def _publish_igm_nodes(derived_overrides, phi, num):
     the sub-band, and a dusty model at z = 7 read sdss_z 8.7 % off the exact
     path with the bare node. Where the IGM leaves no weight the bare node is
     kept, finite for the same reason as there (#1397). No-op without the exact
-    fold's nodes (node fold). The patchy and DLA factors read this node too (#4051).
+    fold's nodes (node fold). The patchy and DLA factors fall back to this node
+    where no per-age spectrum is published (#4051).
 
     Parameters
     ----------
@@ -3628,6 +3629,7 @@ class StellarSEDComponent:
             "psb_flex",
             "continuity",
             "continuity_young_fraction",
+            "bursty_continuity",
             "dirichlet",
             "dense_basis",
             "lnorm",
@@ -3722,6 +3724,7 @@ class StellarSEDComponent:
                 template_data=template_data,
                 ztable_data=ztable_data,
                 met_read=met_read,
+                younger_fraction=derived_overrides.get("age_boundary_younger_fraction"),
             )
         )
 
@@ -3746,6 +3749,7 @@ class StellarSEDComponent:
         template_data,
         ztable_data,
         met_read=None,
+        younger_fraction=None,
     ) -> dict:
         """Publish the precomputed photometry, spectrum and sub-band tables (phase F)."""
         derived_overrides: dict = {}
@@ -4213,7 +4217,8 @@ class StellarSEDComponent:
         # The stellar continuum on the cells of the ln-lambda lattice the exact
         # spectrum projection uses. Publishes:
         #   - ``stellar_spec_lnu_precomp`` (n_cells,): rest-frame Lν [erg/s/Hz]
-        #   - ``stellar_spec_lnu_per_age_precomp`` (n_age, n_cells): the per-age split
+        #   - ``stellar_spec_lnu_young_precomp`` (n_cells,): the part younger than the
+        #     birth-cloud lifetime, when the dust asks for that boundary
         #   - ``spec_eff_waves`` (n_cells,): rest wavelengths of the cell centers [Å]
         # The last routes the downstream components (dust, AGN, nebular, dust
         # emission) through their spectrum-table branch, as ``filter_eff_waves``
@@ -4227,6 +4232,7 @@ class StellarSEDComponent:
                     template_data=template_data,
                     alpha_bracket=alpha_bracket,
                     met_read=met_read,
+                    younger_fraction=younger_fraction,
                 )
             )
 
@@ -5130,6 +5136,7 @@ class StellarSEDComponent:
         template_data=None,
         alpha_bracket=None,
         met_read=None,
+        younger_fraction=None,
     ):
         r"""Stellar families on the spectrum lattice, with the velocity dispersion applied.
 
@@ -5154,12 +5161,16 @@ class StellarSEDComponent:
             None on a 3D grid.
         met_read : tuple or None
             ``(joint, collapse)`` of the exact metallicity read (#3434).
+        younger_fraction : ndarray, shape (n_boundary, n_age), or None
+            Mass fraction of each age node younger than each boundary; row 0 is the
+            birth-cloud split the two-component dust mixes with.
 
         Returns
         -------
         dict
-            ``stellar_spec_lnu_precomp`` (n_cells,), ``stellar_spec_lnu_per_age_precomp``
-            (n_age, n_cells) [erg/s/Hz] and ``spec_eff_waves`` (n_cells,) [Angstrom].
+            ``stellar_spec_lnu_precomp`` (n_cells,) [erg/s/Hz], ``spec_eff_waves``
+            (n_cells,) [Angstrom] and, given ``younger_fraction``,
+            ``stellar_spec_lnu_young_precomp`` (n_cells,) [erg/s/Hz].
 
         Raises
         ------
@@ -5171,7 +5182,7 @@ class StellarSEDComponent:
         -----
         **JIT-compatible**: yes. **Gradient-safe**: yes, in ``sigma_v`` and the weights.
         A fixed dispersion costs one weighted sum over the table. A free one adds one
-        convolution on the lattice for the total and one per age row.
+        convolution on the lattice for the total and one for the young part.
         """
         joint_x, collapse = met_read if met_read is not None else (joint_weights, _keep_table)
         table = self._threaded_lut(template_data, "ssp_spec_lut")
@@ -5190,7 +5201,13 @@ class StellarSEDComponent:
             _read_pair(table.ssp_on_lattice, table.ssp_on_lattice_slope), collapse, alpha_bracket
         )
         total = jnp.einsum("ma,mac->c", joint_x, on_cells)
-        per_age = jnp.einsum("ma,mac->ac", joint_x, on_cells)
+        # The two-component screen depends on age only through the young fraction y(a), so
+        # the y-weighted sum is all it needs of the age axis (#1110).
+        young = (
+            None
+            if younger_fraction is None
+            else jnp.einsum("ma,mac->c", joint_x * younger_fraction[0], on_cells)
+        )
         if table.sigma_v_kms is None:
             if seeded is None:
                 raise ValueError(
@@ -5210,14 +5227,16 @@ class StellarSEDComponent:
                 )
 
             total = _broaden(total)
-            per_age = jax.vmap(_broaden)(per_age)
-        return {
+            young = None if young is None else _broaden(young)
+        families = {
             "stellar_spec_lnu_precomp": _mass_scale_lnu(total, total_mass, state.sed_unit_log10),
-            "stellar_spec_lnu_per_age_precomp": _mass_scale_lnu(
-                per_age, total_mass, state.sed_unit_log10
-            ),
             "spec_eff_waves": jnp.asarray(table.cell_centers),
         }
+        if young is not None:
+            families["stellar_spec_lnu_young_precomp"] = _mass_scale_lnu(
+                young, total_mass, state.sed_unit_log10
+            )
+        return families
 
     def _boundary_fraction_cic(self, fine_age_yr, fine_sfr, ssp_ages_yr, t_obs_gyr):
         """Per-node younger-than-boundary mass fraction, cloud-in-cell kernel."""

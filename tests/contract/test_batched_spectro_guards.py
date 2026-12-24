@@ -216,8 +216,8 @@ def _refusal_cases(ssp):
         "student_t_noise": lambda: _model(
             ssp, wave, obs_kw={"noise": NoiseModel(student_t_dof=4.0)}
         ),
-        "calibration_floor": lambda: _model(
-            ssp, wave, obs_kw={"noise": NoiseModel(calibration_floor=0.05)}
+        "noise_frac_cal": lambda: _model(
+            ssp, wave, obs_kw={"noise": NoiseModel(noise_frac_cal=0.05)}
         ),
         "line_fluxes": lambda: _model(ssp, wave, obs_kw={"line_fluxes": lines}),
     }
@@ -230,7 +230,7 @@ _REFUSAL_MATCH = {
         r"template model carries a spectral covariance.*give every record its BandedMatrix"
     ),
     "student_t_noise": r"template model has a Student-t or calibration-floor noise model",
-    "calibration_floor": r"template model has a Student-t or calibration-floor noise model",
+    "noise_frac_cal": r"template model has a Student-t or calibration-floor noise model",
     "line_fluxes": r"template model configures observation\.line_fluxes, which the batched",
 }
 

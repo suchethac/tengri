@@ -2,7 +2,7 @@
 
 Runs MGVI (native_vi_linear) and geoVI (native_vi_nonlinear) on a 2D grid:
   N ∈ {4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192}
-  K ∈ {1, 2, 4, 8}   (forward_chunk_size)
+  K ∈ {1, 2, 4, 8}   (chunk_size)
 
 Each (method, N, K) runs in a fresh subprocess for clean ΔRSS. Convergence
 is verified via PopulationPosterior.diagnostics["n_iterations"]:
@@ -102,7 +102,7 @@ def _run_with_convergence(
         method,
         N_ITER_CAP,
         N_SAMP,
-        forward_chunk_size=k,
+        chunk_size=k,
         compile_timeout=TIMEOUT,
         rich_obs=rich_obs,
         noise_frac=noise_frac,
@@ -122,7 +122,7 @@ def _run_with_convergence(
             method,
             N_ITER_RETRY_CAP,
             N_SAMP,
-            forward_chunk_size=k,
+            chunk_size=k,
             compile_timeout=TIMEOUT * 2,
             rich_obs=rich_obs,
             noise_frac=noise_frac,
@@ -163,7 +163,7 @@ def _have_cell(rows: list[dict], method: str, n: int, k: int) -> dict | None:
         if (
             r.get("method") == method
             and r.get("n_gal") == n
-            and r.get("forward_chunk_size") == k
+            and r.get("chunk_size") == k
             and not r.get("error")
             and r.get("converged", False)
         ):
@@ -176,9 +176,7 @@ def _drop_cell(rows: list[dict], method: str, n: int, k: int) -> None:
     keep = [
         r
         for r in rows
-        if not (
-            r.get("method") == method and r.get("n_gal") == n and r.get("forward_chunk_size") == k
-        )
+        if not (r.get("method") == method and r.get("n_gal") == n and r.get("chunk_size") == k)
     ]
     rows.clear()
     rows.extend(keep)

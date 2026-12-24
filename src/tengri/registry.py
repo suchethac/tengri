@@ -3344,7 +3344,7 @@ def search(query: str) -> _RegistryTable:
             haystack = " ".join(
                 str(v) for k, v in entry.items() if k not in _SKIP_FIELDS and isinstance(v, str)
             ).lower()
-            if q in haystack:
+            if all(word in haystack for word in q.split()):
                 hits.append(entry)
     return _RegistryTable(hits)
 

@@ -44,6 +44,7 @@ SFH_CITATIONS: dict[str, list[str]] = {
     # (MNRAS 480, 4379) for the Bagpipes one: the menu row names both.
     "delayed": ["cigale", "bagpipes"],
     "continuity": ["leja2019"],
+    "bursty_continuity": ["tacchella2022_highz"],
     "continuity_young_fraction": ["leja2019"],
     "continuity_flex": ["leja2019"],
     "dirichlet": ["leja2019"],
@@ -313,6 +314,36 @@ SHOCK_CITATIONS: dict[str, list[str]] = {
     None: [],
 }
 
+#: Molecular H2 (``molecular={'h2': {'type': 'powerlaw'}}``): cited whenever the
+#: component is on, independent of the rate set. Every entry is read by the
+#: running code on every build: the power-law temperature distribution of
+#: Togi & Smith (2016) *is* the emission model (``h2.py``); ``load_h2_levels``
+#: always reads the level energies (Dabrowski 1984), the quadrupole Einstein A
+#: values (Wolniewicz+1998), the H2-He rates (Flower+1998) and the H2-H rates
+#: (Lique 2015) from the level file (``h2_levels.py``); and every line passes
+#: through the component's own silicate screen, whose k(lambda)/k(9.7 um)
+#: ratios are repackaged from the Gordon+2023 curve (``silicate.py``). A model
+#: without the group (or with ``molecular={'h2': {'type': 'none'}}``) cites
+#: none of them.
+MOLECULAR_H2_CITATIONS: list[str] = [
+    "togi2016",
+    "flower1998",
+    "lique2015",
+    "dabrowski1984",
+    "wolniewicz1998",
+    "gordon2023_g23",
+]
+
+#: H2-H2 collision-rate set (the ``rates`` key of the ``molecular.h2``
+#: sub-block) → citation keys. ``load_h2_levels`` reads the chosen set from the
+#: ``k_H2/<rates>`` table of the level file: Wan+2018 (the default) or the
+#: Flower & Roueff pair (para-H2 and ortho-H2 colliders, papers I and II).
+H2_RATE_SET_CITATIONS: dict[str, list[str]] = {
+    "wan2018": ["wan2018"],
+    "flower_roueff1998": ["flower_roueff1998", "flower_roueff1999"],
+    None: [],
+}
+
 # Photometric filter-convolution convention (FilterConvention; ADR-0017).
 # The AB-system foundations apply to any broadband flux; the per-convention
 # entries cite the code each convention reproduces. See docs/units.md.
@@ -413,8 +444,10 @@ __all__ = [
     "DUST_LAW_CITATIONS",
     "DUST_MODEL_CITATIONS",
     "FUNCTION_CITATIONS",
+    "H2_RATE_SET_CITATIONS",
     "IGM_CITATIONS",
     "IMF_CITATIONS",
+    "MOLECULAR_H2_CITATIONS",
     "NEBULAR_BACKEND_CITATIONS",
     "PHOTOMETRY_CONVENTION_CITATIONS",
     "RADIO_CITATIONS",

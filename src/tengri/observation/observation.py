@@ -1050,6 +1050,20 @@ def project_spectrum_kernel_split(
     return flux
 
 
+def _require_dust_tables(state, *tables) -> None:
+    """Refuse a table projection whose dust published a screen but no band or pixel table."""
+    if state.derived.get("dust_diff_transmission") is None:
+        return
+    if all(table is None for table in tables):
+        from tengri.config.exceptions import PrecomputeRefusal
+
+        raise PrecomputeRefusal(
+            "This model's dust attenuation publishes no transmission at the bands or "
+            "pixels, so the precomputed tables would return unreddened light. Use the "
+            "exact path: approx=None."
+        )
+
+
 @dataclasses.dataclass(frozen=True)
 class Observation:
     """Unified observation configuration.
@@ -1112,7 +1126,7 @@ class Observation:
         obs = Observation(
             photometry=Photometry.from_names(["jwst_f200w", "jwst_f356w"]),
             spectroscopy=Spectroscopy(wave_obs=wave_obs, instrument="jwst_nirspec_prism"),
-            noise=NoiseModel(calibration_floor=Uniform(0.01, 0.15)),
+            noise=NoiseModel(noise_frac_cal=Uniform(0.01, 0.15)),
         )
 
     """
@@ -2204,6 +2218,7 @@ class Observation:
         # on a model built without WavePrecomp.
         a_lut = state.derived.get("dust_attenuation_precomp")
         a_bc_lut = state.derived.get("dust_bc_attenuation_precomp")
+        _require_dust_tables(state, a_lut, a_bc_lut)
         # Dust attenuation applies to STELLAR + nebular (both arise from the
         # photosphere + birth cloud / diffuse ISM). AGN has its own attenuation
         # parameters (``agn_ebv_*``) and is not attenuated by the stellar dust
@@ -2820,20 +2835,18 @@ class Observation:
         t_bc = state.derived.get("dust_spec_bc_transmission_precomp")
         t_diff = state.derived.get("dust_spec_diff_transmission_precomp")
         t_single = state.derived.get("dust_spec_transmission_precomp")
-        per_age = state.derived.get("stellar_spec_lnu_per_age_precomp")
+        _require_dust_tables(state, t_single, t_bc)
+        stellar_young = state.derived.get("stellar_spec_lnu_young_precomp")
         # The instrument-only bucket (nebular emission after dust), mirroring the exact
         # path's ``sed_nebular`` group; the stellar bucket is the remainder.
         nebular_dust = nebular_phi
 
-        if t_bc is not None and t_diff is not None and per_age is not None:
+        if t_bc is not None and t_diff is not None and stellar_young is not None:
             # Two-component (Charlot & Fall): each node mixes the young population
             # (birth cloud + diffuse) and the old one (diffuse only) by the node's
             # young mass fraction: T(a, λ) = y·T_diff·T_bc + (1 − y)·T_diff.
-            y_age = state.derived["dust_young_indicator"]
-            atten_per_age = t_diff[None, :] * (
-                y_age[:, None] * t_bc[None, :] + (1.0 - y_age[:, None])
-            )  # (n_age, n_pix)
-            stellar_attenuated = jnp.sum(per_age * atten_per_age, axis=0)
+            # Summed over age, that is the y-weighted family and the rest.
+            stellar_attenuated = t_diff * (t_bc * stellar_young + (stellar_phi - stellar_young))
             # Nebular emission is lit by stars of every age: the dust component
             # publishes its screen at the pixels, the interval mixture weighted by
             # each interval's share of the ionizing luminosity.
@@ -2844,7 +2857,7 @@ class Observation:
             # Single-component: uniform screen T(λ_pix) on the attenuable bucket.
             total_spec_lnu = dust_attenuable * t_single + unattenuated
             nebular_dust = nebular_phi * t_single
-        # else: no dust LUT published, leave total_spec_lnu unattenuated.
+        # else: no dust component, leave total_spec_lnu unattenuated.
 
         # A line contributor's light has its own screen (inside its table) and takes the
         # instrument kernel alone, like the nebular emission.
