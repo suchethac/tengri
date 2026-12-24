@@ -1738,6 +1738,7 @@ def parse_groups(**kwargs) -> Parameters:
         provenance,
     )
     grid_labels = _narrow_free_priors_to_grid(resolved_kwargs, provenance, structural_params)
+    _free_disc_reddening_for_library_tori(resolved_kwargs, provenance, structural_params)
     _check_alpha_fe_explicit_prior(resolved_kwargs, provenance, ssp_data)
     _refuse_explicit_grid_overhang(resolved_kwargs, provenance, structural_params)
     _check_dig_logu_reach(resolved_kwargs, provenance, structural_params)
@@ -1817,6 +1818,10 @@ _GRID_NARROWED_SUFFIX = "_grid"
 #: Fixed. Both suffixes annotate the *outcome* of a resolution whose *intent*
 #: is carried by the base tag, so :func:`_base_provenance` strips either.
 _WILDCARD_PINNED_SUFFIX = "_pinned"
+#: Outcome marker of a parameter the selected component frees when the caller left it
+#: untouched: ``registry_default_library_free`` is still a default, so it round-trips
+#: through :func:`parameters_to_groups` as one (#4129).
+_LIBRARY_FREE_SUFFIX = "_library_free"
 
 
 def _base_provenance(tag: str) -> str:
@@ -1846,7 +1851,7 @@ def _base_provenance(tag: str) -> str:
     str
         The tag without its outcome marker.
     """
-    for suffix in (_GRID_NARROWED_SUFFIX, _WILDCARD_PINNED_SUFFIX):
+    for suffix in (_GRID_NARROWED_SUFFIX, _WILDCARD_PINNED_SUFFIX, _LIBRARY_FREE_SUFFIX):
         if tag.endswith(suffix):
             return tag[: -len(suffix)]
     return tag
@@ -1860,6 +1865,26 @@ def _base_provenance(tag: str) -> str:
 #: overriding that would be silently substituting a different model for the one
 #: they asked for, so it is left alone and merely warned about.
 _DECLARATION_SOURCED_FREE = frozenset({"user_free", "wildcard_free"})
+
+
+def _free_disc_reddening_for_library_tori(resolved_kwargs, provenance, structural_params):
+    """Free ``agn_ebv_disc`` at its declared prior when an AGNfitter-rX torus leaves it unset.
+
+    The library tori take no gray Type-1/2 mask, so the disc's own reddening is its only
+    obscuration, as in AGNfitter-rX, which samples ``EBVbbb`` (#4129).
+    Only an untouched parameter (``registry_default``) is freed: a value, a prior or an
+    ``all_params`` wildcard the caller wrote is kept as given. Mutates both dicts.
+    """
+    from tengri.parameters.opening_angle import LIBRARY_GEOMETRY_TORI
+
+    name = "agn_ebv_disc"
+    torus = getattr(structural_params, "agn_torus_block", None)
+    if torus not in LIBRARY_GEOMETRY_TORI or provenance.get(name) != "registry_default":
+        return
+    if name not in resolved_kwargs:
+        return
+    resolved_kwargs[name] = _expand_free(name, structural_params.get_distribution(name))
+    provenance[name] = "registry_default" + _LIBRARY_FREE_SUFFIX
 
 
 def _selected_component(selector: str, structural) -> str | None:
@@ -2253,13 +2278,12 @@ def _settle_group_latents(
 ) -> frozenset[str]:
     """Decide, per registered group transform, whether the model samples its latents (#4299).
 
-    Latent mode of a transform is ON iff the SFH is the plain family the transform belongs to
-    and ALL its physical names are free with the library default prior, read from the
-    provenance tag (``wildcard_free`` or ``user_free``), never from the prior's value: an
-    explicit ``Uniform(0.1, 10)`` is ``user_prior`` and stays OFF. ON replaces the physical
-    distributions by the latents, Uniform(0, 1); the physical names stay valid keys (derived
-    outputs, authoritative when a params dict carries them) but have no distribution. OFF
-    makes the latent names invalid.
+    The rule is :func:`~tengri.parameters.group_transforms.latent_mode_on`; here the library
+    default is read from the provenance tag (``wildcard_free`` or ``user_free``), never from
+    the prior's value: an explicit ``Uniform(0.1, 10)`` is ``user_prior`` and stays OFF. ON
+    replaces the physical distributions by the latents, Uniform(0, 1); the physical names stay
+    valid keys (derived outputs, authoritative when a params dict carries them) but have no
+    distribution. OFF makes the latent names invalid.
 
     Parameters
     ----------
@@ -2275,27 +2299,22 @@ def _settle_group_latents(
     frozenset of str
         ``excluded`` plus the names the decision drops.
     """
-    from tengri.parameters.group_transforms import _REGISTRY
+    from tengri.parameters.group_transforms import _REGISTRY, latent_mode_on
 
     sfh_type = resolved.get("mean_sfh_type")
     free_tags = {"wildcard_free", "user_free"}
     dropped = set(excluded)
     for transform in _REGISTRY.values():
-        plain = sfh_type == transform.family or (
-            isinstance(sfh_type, (list, tuple)) and list(sfh_type) == [transform.family]
-        )
-        is_on = plain and all(
-            n in resolved and not resolved[n].is_fixed and provenance.get(n) in free_tags
-            for n in transform.physical_names
+        is_on = latent_mode_on(
+            transform,
+            sfh_type,
+            library_free=lambda n: (
+                n in resolved and not resolved[n].is_fixed and provenance.get(n) in free_tags
+            ),
+            user_named=lambda n: provenance.get(n) in _USER_TAGS,
         )
         if not is_on:
             for name in transform.latent_names:
-                if provenance.get(name) in _USER_TAGS:
-                    raise ValueError(
-                        f"Unknown parameter '{name}': the {transform.family} latents exist only "
-                        f"in latent mode, which needs {list(transform.physical_names)} all free "
-                        "with the library default prior (all_params FREE, or named FREE)"
-                    )
                 resolved.pop(name, None)
                 provenance.pop(name, None)
             dropped |= set(transform.latent_names)
@@ -6240,6 +6259,20 @@ def _translate_igm(igm_dict: dict, result: dict) -> None:
     # Handle optional IGM subkeys
     if igm_dict.get("patchy", False):
         result["igm_patchy"] = True
+
+    if igm_type == "asada25":
+        # The three keys replace the published N_HI(z) relation by a logistic one. A
+        # subset would leave the others at defaults that are not the published curve.
+        cgm_keys = ("log_nhi", "z_mid", "dz")
+        missing = [k for k in cgm_keys if not {k, f"igm_{k}"} & set(igm_dict)]
+        if len(missing) < len(cgm_keys):
+            if missing:
+                raise ParameterError(
+                    f"igm={{'type': 'asada25'}} is missing {', '.join(missing)}. 'log_nhi', "
+                    "'z_mid' and 'dz' together replace the published N_HI(z) relation by a "
+                    "logistic one: give all three, or none for the published relation."
+                )
+            result["igm_cgm_logistic"] = True
 
     # ``dla`` accepts either the legacy boolean form (``dla=True``) or the
     # nested-dict form ``dla={'log_n_hi': Uniform(...), '*': FREE, ...}``;
@@ -10590,6 +10623,10 @@ def parameters_to_groups(spec: Parameters) -> dict:
         # Add other structural settings
         _add_structural_settings(group_name, group_output, spec)
 
+        # A latent-mode group (#4299) is spelled with its physical names FREE, which is what
+        # turns the latents on again; a latent is emitted only when it carries its own prior.
+        param_names, latent_entries = _latent_mode_entries(param_names, spec)
+
         # Determine if we can use a wildcard
         wildcard_intent = _analyze_wildcard_intent(param_names, spec, provenance)
 
@@ -10617,6 +10654,7 @@ def parameters_to_groups(spec: Parameters) -> dict:
             }
 
         # Add explicit per-param entries to the group dict FIRST.
+        explicit_params = {**explicit_params, **latent_entries}
         for full_name, distribution in explicit_params.items():
             short_name = _extract_short_name(full_name, {})
             group_output[short_name] = distribution
@@ -10718,6 +10756,41 @@ def parameters_to_groups(spec: Parameters) -> dict:
             del agn_out[category]
 
     return _without_undeclared_met_scatter(result, spec)
+
+
+def _latent_mode_entries(param_names: list[str], spec: Parameters) -> tuple[list[str], dict]:
+    """The to-groups spelling of the latents among ``param_names``.
+
+    Parameters
+    ----------
+    param_names : list of str
+        Full parameter names of one group.
+    spec : Parameters
+        The spec being emitted.
+
+    Returns
+    -------
+    remaining : list of str
+        ``param_names`` without the latent names.
+    entries : dict
+        ``{physical_name: FREE}`` for each transform in latent mode, plus any latent whose
+        prior is not the default ``Uniform(0, 1)``.
+    """
+    from tengri.parameters.group_transforms import _REGISTRY
+
+    remaining = list(param_names)
+    entries: dict = {}
+    default_latent = Uniform(0.0, 1.0)
+    for transform in _REGISTRY.values():
+        if not set(transform.latent_names) <= set(remaining):
+            continue
+        entries.update(dict.fromkeys(transform.physical_names, FREE))
+        for name in transform.latent_names:
+            remaining.remove(name)
+            dist = spec.get_distribution(name)
+            if repr(dist) != repr(default_latent):
+                entries[name] = dist
+    return remaining, entries
 
 
 def _without_undeclared_met_scatter(result: dict, spec: Parameters) -> dict:

@@ -19,9 +19,24 @@ from typing import NamedTuple
 PUBLIC_OPENING_ANGLE = "agn_oa_deg"
 
 #: The generic gray Type-1/2 mask default [deg] for tori that read no opening axis of
-#: their own. ``nenkova_agnfitter`` and ``skirtor_agnfitter_1p`` use it too
-#: (``agn_theta_torus``), which keep it hidden: no public spelling sets it.
+#: their own (``agn_theta_torus``).
 HIDDEN_MASK_THETA_DEFAULT = 30.0
+
+#: Torus blocks that read an AGNfitter-rX torus library. The library is already evaluated
+#: along the sightline, so these tori take no gray Type-1/2 visibility mask; as in
+#: AGNfitter-rX, which applies none, the disc is obscured only by its own reddening,
+#: ``agn_ebv_disc`` (the EBVbbb analog), which a build leaves free unless the caller sets
+#: it (#4129).
+LIBRARY_GEOMETRY_TORI: frozenset[str] = frozenset(
+    {
+        "skirtor_agnfitter",
+        "skirtor_agnfitter_1p",
+        "skirtor_agnfitter_2p",
+        "nenkova_agnfitter",
+        "nenkova_agnfitter_2p",
+        "nenkova_agnfitter_3p",
+    }
+)
 
 
 def _identity(oa):
@@ -87,7 +102,7 @@ DISC_OPENING_ANGLE: dict[str, OpeningAngle] = {"schartmann2005_skirtor_atten": _
 
 _GRAY_ADVICE = (
     "(the same degrees; gray Type-1/2 tori). The tori 'nenkova_agnfitter' and "
-    "'skirtor_agnfitter_1p' have a fixed 30 deg mask angle and no public setting for it"
+    "'skirtor_agnfitter_1p' have no opening angle"
 )
 
 #: Retired public spellings -> the conversion the error names. Retired in every group.
