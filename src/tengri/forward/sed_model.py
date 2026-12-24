@@ -5043,6 +5043,34 @@ class SEDModel(_ModelRuntime):
                         stacklevel=3,
                     )
 
+        if spec.met_mode == "chem_evol":
+            self._warn_chem_evol_off_grid(spec, grid_lo_zsol, grid_hi_zsol)
+
+    @staticmethod
+    def _warn_chem_evol_off_grid(spec, grid_lo_zsol, grid_hi_zsol):
+        """Warn when the present-day ``chem_evol`` metallicity can leave the SSP grid (#4407)."""
+        from tengri.components.stellar.sfh.chemical_evolution import present_day_logzsol
+
+        names = ("chem_yield", "chem_eta_outflow", "chem_f_gas_init", "chem_return_frac")
+        yields, *others = (spec.get_distribution(n).bounds for n in names)
+        # The end point rises with the yield and falls with the other three.
+        lo = present_day_logzsol(min(yields), *(max(b) for b in others))
+        hi = present_day_logzsol(max(yields), *(min(b) for b in others))
+        if lo < grid_lo_zsol or hi > grid_hi_zsol:
+            warn_measured(
+                f"met type 'chem_evol': the present-day metallicity can be anywhere in "
+                f"[{lo:.2f}, {hi:.2f}] log10(Z/Zsun), beyond the SSP grid "
+                f"[{grid_lo_zsol:.2f}, {grid_hi_zsol:.2f}]. Outside the grid the spectrum "
+                f"stays at the grid edge and the gradient is zero, so a fit that starts there "
+                f"cannot move. Narrow {', '.join(names)}, or load an SSP with broader coverage.",
+                UserWarning,
+                logzsol_lo=lo,
+                logzsol_hi=hi,
+                grid_lo_zsol=grid_lo_zsol,
+                grid_hi_zsol=grid_hi_zsol,
+                stacklevel=4,
+            )
+
     def _warn_alpha_fe_unconstrained(self, spec, ssp_data):
         """Warn once per build when a free [alpha/Fe] has no observation to constrain it (#3487).
 
