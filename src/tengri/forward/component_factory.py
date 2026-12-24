@@ -502,6 +502,7 @@ def build_components(
     use_igm: bool = False,
     igm_model: str = "inoue",
     igm_patchy: bool = False,
+    igm_cgm_logistic: bool = False,
     use_dla: bool = False,
 ) -> list[SEDComponent]:
     r"""Construct an ordered :class:`SEDComponent` list for the orchestrator.
@@ -1029,6 +1030,7 @@ def build_components(
                     # 'none' disables the mean IGM when only a DLA is requested.
                     igm_model=igm_model if use_igm else "none",
                     igm_patchy=igm_patchy,
+                    igm_cgm_logistic=igm_cgm_logistic,
                     use_dla=use_dla,
                 ),
             )
