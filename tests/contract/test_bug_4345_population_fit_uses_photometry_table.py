@@ -124,3 +124,28 @@ def test_names_with_the_population_prefix_reach_the_table(
     for name, value in plain.items():
         if value is not None:
             np.testing.assert_array_equal(value, prefixed[name], err_msg=name)
+
+
+def test_a_default_population_fit_runs_and_its_bias_note_reads_one_galaxy(
+    synthetic_ssp_wide, synthetic_tophat_obs, monkeypatch
+):
+    """The table's bias is that of the shared template, priced against every galaxy's S/N."""
+    from tengri.inference import fitter as fitter_module
+
+    template = _template(synthetic_ssp_wide, synthetic_tophat_obs)
+    forward = _forward(template, synthetic_tophat_obs)
+    seen = []
+    original = fitter_module._lut_forward_bias
+
+    def spy(*args, **kwargs):
+        seen.append(original(*args, **kwargs))
+        return seen[-1]
+
+    monkeypatch.setattr(fitter_module, "_lut_forward_bias", spy)
+    Fitter(forward).run("map", key=jax.random.PRNGKey(0), n_steps=2)
+    table = template.with_approx(WavePrecomp())
+    central = fitter_module._central_params(template.spec)
+    exact = np.asarray(template.predict_photometry(central))
+    expected = np.abs(np.asarray(table.predict_photometry(central)) / exact - 1.0)
+    (bias,) = seen
+    np.testing.assert_allclose(bias, expected, rtol=1e-6)

@@ -1233,6 +1233,16 @@ _LUT_BIAS_GRAD_WARN = 0.05
 _LUT_FORWARD_BIAS_NOTE = 1e-3
 
 
+def _one_galaxy_model(model):
+    """The forward model of one galaxy: a population's shared template, else ``model``."""
+    from tengri.forward.forward_model import ForwardModel
+
+    population = _population_sed(model)
+    if population is None:
+        return model
+    return ForwardModel.build(sed=population.sed, observation=model.observation)
+
+
 def _central_params(spec):
     """Free parameters at their declared prior medians, via ``unstandardize(0)``.
 
@@ -1407,6 +1417,7 @@ def _warn_if_lut_bias_amplified(
     """
     if data_type not in ("photometry", "spectroscopy", "joint"):
         return
+    exact_model, lut_model = _one_galaxy_model(exact_model), _one_galaxy_model(lut_model)
     try:
         spec = exact_model.spec
         z_peak = None
