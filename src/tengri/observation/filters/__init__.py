@@ -85,7 +85,6 @@ try:
 except ImportError:  # numpy < 1.26
     from numpy import trapz as _np_trapezoid  # type: ignore[no-redef]
 
-from tengri._deprecated import deprecated_alias
 from tengri.observation.filters.bundled import (
     BUNDLED_FILTER_REGISTRY,
     list_bundled_filters,
@@ -1089,7 +1088,7 @@ def list_filter_aliases(instrument: str | None = None) -> _RegistryTable:
     Both functions were once named ``list_filters``, one name, two
     parameters (``survey`` vs ``instrument``), two return types and two
     value spaces, so a reader could not tell which one they held
-    (#1574). The old name survives here as a deprecated alias.
+    (#1574).
 
     Matching is permissive: the substring may appear anywhere in the
     alias, not only at the start.
@@ -1114,16 +1113,6 @@ def list_filter_aliases(instrument: str | None = None) -> _RegistryTable:
             for name in names
         ]
     )
-
-
-#: Deprecated since #1574: this and the top-level ``tengri.list_filters``
-#: answered different questions under one name. Use
-#: :func:`list_filter_aliases`.
-list_filters = deprecated_alias(
-    list_filter_aliases,
-    old_name="tengri.observation.filters.list_filters",
-    new_name="tengri.observation.filters.list_filter_aliases",
-)
 
 
 def load(names: list[str]):
