@@ -8,12 +8,12 @@ a *converted* grid (``fritz2006_torus_grid.h5``, ~28 MB, triweight-ready).
 
 This script obtains that grid into ``data/`` via two routes, in order:
 
-1. **Hosted download** — fetch the pre-converted grid from the public host
-   (the SSP catalog's host), needing no CIGALE install.
-2. **CIGALE fallback** — if the hosted file is unavailable, build the grid
+1. **GitHub download** — fetch the pre-converted grid from the project's
+   GitHub repository at a fixed commit, with SHA-256 verification, needing
+   no CIGALE install.
+2. **CIGALE fallback** — if the GitHub download fails, build the grid
    locally from a ``pcigale`` install (the build is bit-identical to the
-   hosted file). This is the interim path until the converted grid is
-   consolidated onto the public host.
+   GitHub file).
 
 It is the user-facing counterpart to ``scripts/build_fritz2006_grid.py`` (the
 developer tool that regenerates the grid from a local CIGALE install).
