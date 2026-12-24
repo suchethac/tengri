@@ -572,6 +572,7 @@ _COMPONENT_USE: dict[str, str] = {
     ),
     "kd18_disc": "SEDModel.build(..., agn={'disc': {'type': 'kubota_done'}})",
     "powerlaw_disc": "SEDModel.build(..., agn={'disc': {'type': 'powerlaw'}})",
+    "skirtor_agnfitter": "SEDModel.build(..., agn={'torus': {'type': 'skirtor_agnfitter'}})",
 }
 
 
