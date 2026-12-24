@@ -44,11 +44,14 @@ def _env_data_dir() -> Path | None:
     """The user's configured data directory, or ``None`` if unset.
 
     ``$TENGRI_DATA_DIR`` governs both where downloads are written and where the
-    loaders look.
+    loaders look. The removed ``$TENGRI_DATA`` raises when it is the only one set:
+    ignoring it would read whatever data the default search finds.
     """
     value = os.environ.get(TENGRI_DATA_ENV)
     if value:
         return Path(value).expanduser()
+    if os.environ.get("TENGRI_DATA"):
+        raise RuntimeError(f"$TENGRI_DATA is removed: set ${TENGRI_DATA_ENV} instead.")
     return None
 
 

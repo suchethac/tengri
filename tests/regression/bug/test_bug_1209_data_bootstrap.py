@@ -76,12 +76,19 @@ def test_default_download_dir_is_searched(clean_env, tmp_path, monkeypatch):
     )
 
 
-def test_the_removed_env_var_has_no_effect(clean_env, monkeypatch, tmp_path):
-    """Setting only the removed ``$TENGRI_DATA`` moves neither writes nor reads."""
-    default = download_dir()
+def test_the_removed_env_var_raises_and_names_the_new_one(clean_env, monkeypatch, tmp_path):
+    """Only the removed ``$TENGRI_DATA`` set: neither reads nor writes fall back silently."""
     monkeypatch.setenv("TENGRI_DATA", str(tmp_path))
-    assert download_dir() == default != tmp_path
-    assert tmp_path not in data_dirs()
+    for locate in (download_dir, data_dirs):
+        with pytest.raises(RuntimeError, match=r"TENGRI_DATA_DIR"):
+            locate()
+
+
+def test_the_new_env_var_wins_over_the_removed_one(clean_env, monkeypatch, tmp_path):
+    """A leftover ``$TENGRI_DATA`` beside the new variable is harmless."""
+    monkeypatch.setenv(TENGRI_DATA_ENV, str(tmp_path / "new"))
+    monkeypatch.setenv("TENGRI_DATA", str(tmp_path / "old"))
+    assert download_dir() == tmp_path / "new"
 
 
 # ── one SSP finder, and it can see what download_ssp writes ──────────────
