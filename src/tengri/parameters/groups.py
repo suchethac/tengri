@@ -9650,14 +9650,7 @@ def _partition_by_group(
     partition = {}
 
     for name in all_param_names:
-        if name in (
-            "redshift",
-            "apply_igm",
-            "eline_aperture_frac",
-            "sigma_v_kms",
-            "lsf_scale",
-            "line_flux_scaling",
-        ) or name.startswith(_ELINE_KINEMATIC_STEMS):
+        if _is_top_level_setting(name):
             partition[name] = "_toplevel"
         elif name.startswith("agn_"):
             if agn_flat:
