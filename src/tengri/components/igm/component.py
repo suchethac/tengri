@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, ClassVar
 
 import jax
 import jax.numpy as jnp
@@ -155,6 +155,9 @@ class IGMSEDComponent(TemplateThreading):
     **Transmissive**: writes ``sed_observed = sed_observed * T(λ)``.
     Components are no-ops when ``sed_observed is None``.
     """
+
+    #: The component carries its SED as hat = L_nu / U in float32 (#1388).
+    supports_sed_unit: ClassVar[bool] = True
 
     config: IGMSEDComponentConfig = field(default_factory=IGMSEDComponentConfig)
     name: str = "igm"

@@ -54,8 +54,11 @@ the forward model, and listed oldest first within each group.
   [doi:10.1214/ss/1009212519](https://doi.org/10.1214/ss/1009212519).
 - Elliptical Slice Sampling: MCMC for Gaussian-prior models. Murray, Adams
   & MacKay (2010), [arXiv:1001.0175](https://arxiv.org/abs/1001.0175).
+- Adaptive tempering schedule for sequential Monte Carlo. Del Moral, Doucet &
+  Jasra (2012),
+  [doi:10.1007/s11222-011-9271-y](https://doi.org/10.1007/s11222-011-9271-y).
 - Importance-sampling evidence estimation. Perrakis, Ntzoufras &
-  Tsamardinos (2014), [arXiv:1106.5578](https://arxiv.org/abs/1106.5578).
+  Tsionas (2014), [arXiv:1311.0674](https://arxiv.org/abs/1311.0674).
 - Generalized Pareto fit by profile likelihood, used for the Pareto-smoothed
   importance-sampling tail. Zhang and Stephens (2009),
   [doi:10.1198/tech.2009.08017](https://doi.org/10.1198/tech.2009.08017).
@@ -110,7 +113,7 @@ the forward model, and listed oldest first within each group.
 - Starburst99: ionizing-spectrum synthesis. Leitherer et al. (1999),
   [arXiv:astro-ph/9902334](https://arxiv.org/abs/astro-ph/9902334).
 - BaSeL: theoretical stellar spectral library. Westera et al. (2002),
-  [arXiv:astro-ph/0111175](https://arxiv.org/abs/astro-ph/0111175).
+  [arXiv:astro-ph/0110559](https://arxiv.org/abs/astro-ph/0110559).
 - BC03: stellar population synthesis, used as a grid generator. Bruzual
   & Charlot (2003),
   [arXiv:astro-ph/0309134](https://arxiv.org/abs/astro-ph/0309134).
@@ -183,8 +186,8 @@ the forward model, and listed oldest first within each group.
 - Non-parametric SFH priors: Dirichlet, continuity, and bursty continuity.
   Leja et al. (2019), [arXiv:1811.03637](https://arxiv.org/abs/1811.03637).
 - Redshift-dependent nonparametric SFH bin edges (the Prospector-beta scheme,
-  `make_agebins_from_zred`). Wang et al. (2024),
-  [doi:10.3847/1538-4365/ad0846](https://doi.org/10.3847/1538-4365/ad0846).
+  `make_agebins_from_zred`). Wang et al. (2023),
+  [arXiv:2302.08486](https://arxiv.org/abs/2302.08486).
 - Stochastic SFH power-spectral-density model for main-sequence scatter.
   Caplar & Tacchella (2019),
   [arXiv:1901.07556](https://arxiv.org/abs/1901.07556).
@@ -414,7 +417,7 @@ the forward model, and listed oldest first within each group.
 - CLUMPY: clumpy-medium AGN torus model. Nenkova et al. (2008),
   [arXiv:0806.0511](https://arxiv.org/abs/0806.0511).
 - [SKIRTOR](https://sites.google.com/site/skirtorus/): 3D AGN torus
-  radiative transfer, isotropic case. Stalevski et al. (2012),
+  radiative transfer, clumpy two-phase medium. Stalevski et al. (2012),
   [arXiv:1109.1286](https://arxiv.org/abs/1109.1286); and the dust covering
   factor treatment, Stalevski et al. (2016),
   [arXiv:1602.06954](https://arxiv.org/abs/1602.06954).

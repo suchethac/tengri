@@ -1,0 +1,2 @@
+Fixed
+- **`WavePrecomp` photometry of an AGN whose shape parameters are all Fixed now uses the model's own `agn_inc_deg`.** The precomputed band response was built at 30 deg whatever the inclination, so the fast photometry, which fits use by default, was wrong by up to a factor of about 50 away from 30 deg. Fits made with a Fixed `agn_inc_deg` other than 30 since `agn_inc_deg` was introduced should be rerun.

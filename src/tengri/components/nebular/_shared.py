@@ -24,6 +24,7 @@ from tengri.components.nebular._constants import (
     NEBULAR_FREEFREE_TAIL_ALPHA_NU,
 )
 from tengri.utils.gaussian_segments import gaussian_cell_fractions
+from tengri.utils.host_array import device_table
 from tengri.utils.physics_constants import (
     C_KM_S as _C_KM_S,
     CASE_B_ALPHA_B_T4,
@@ -291,7 +292,7 @@ def render_nebular_lines(
     if callable(line_sigma_kms):
         line_sigma_kms, delta_v_kms = line_sigma_kms(line_wavelengths)
         line_wavelengths = line_wavelengths * (1.0 + delta_v_kms / _C_KM_S)
-    centers = jnp.asarray(line_wavelengths)
+    centers = device_table(line_wavelengths)
     width = jnp.broadcast_to(jnp.asarray(line_sigma_kms), centers.shape) / _C_KM_S
     luminosities = jnp.asarray(line_luminosities)
     edges = _cell_edges(obs_wavelengths)
@@ -1167,7 +1168,7 @@ def compute_analytic_nebular_continuum(
     .. [4] B. T. Draine, "Physics of the Interstellar and Intergalactic Medium"
        (Princeton University Press, 2011). Section 10.4: Gaunt factors.
     .. [5] V. Luridiana, C. Morisset, and R. A. Shaw, "PyNeb: a new tool for analyzing emission
-       lines," A&A, 573, A42 (2015). arXiv:1412.6345. https://doi.org/10.1051/0004-6361/201323152
+       lines," A&A, 573, A42 (2015). arXiv:1410.6662. https://doi.org/10.1051/0004-6361/201323152
 
     """
     if q_h is None and log10_q_h is None:

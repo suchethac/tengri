@@ -51,6 +51,7 @@ from tengri.components.dust._params import (
     SCHREIBER_T_K_DEFAULT,
 )
 from tengri.utils.grid_interp import loglog_integral, resample_template
+from tengri.utils.host_array import model_per_precision
 from tengri.utils.physics_constants import (
     AA_TO_CM as _AA_TO_CM,
     C_CGS as _C_CGS,
@@ -139,6 +140,7 @@ def _pdr_luminosity_weight(umin, umax, alpha):
 # Template-based DL07: create from grid file
 
 
+@model_per_precision
 def create_dl07_from_grid(grid_path: str | dict) -> Callable:
     r"""Create a DL07 emission model function backed by tabulated templates.
 
@@ -507,6 +509,7 @@ def dl14_sed_from_grid(
     return norm * sed
 
 
+@model_per_precision
 def create_dl14_from_grid(grid_path: str) -> Callable:
     r"""Create a DL14 emission model function backed by tabulated templates.
 
@@ -1018,6 +1021,7 @@ def load_dale2014_lnu_grid(grid_path: str) -> dict:
     }
 
 
+@model_per_precision
 def create_dale2014_from_grid(grid_path: str) -> Callable:
     r"""Create a Dale+2014 emission model backed by tabulated templates.
 
@@ -1157,6 +1161,7 @@ def _unit_fraction(fraction):
     return jnp.clip(fraction, 0.0, 1.0)
 
 
+@model_per_precision
 def create_schreiber2018_from_grid(grid_path: str | dict) -> Callable:
     r"""Create a Schreiber+2018 (S17) cold-dust model backed by tabulated templates.
 
@@ -1372,6 +1377,7 @@ def load_schreiber2016_templates(filepath: str) -> dict:
     }
 
 
+@model_per_precision
 def create_schreiber2016_from_grid(grid_path: str | dict) -> Callable:
     r"""Create the Schreiber et al. (2018) dust-library model from the tabulated templates.
 
@@ -1754,6 +1760,7 @@ def _normalize_dl07_like_grid(raw: dict, q_key: str = "qpah_grid") -> dict:
 # DH02_CE01 (Dale & Helou 2002 + Chary & Elbaz 2001) cold-dust model
 
 
+@model_per_precision
 def create_dh02_ce01_from_grid(grid_path: str | dict) -> Callable:
     r"""Create a DH02_CE01 cold-dust emission model from tabulated templates.
 
@@ -1989,6 +1996,7 @@ def _normalize_bosa_grid(raw: dict) -> dict:
 
 
 # Create Astrodust and register
+@model_per_precision
 def create_astrodust_from_grid(
     template_data: dict | str,
 ) -> Callable:
@@ -2249,6 +2257,7 @@ def load_bosa_templates(filepath: str) -> dict:
 
 
 # Create BOSA and register
+@model_per_precision
 def create_bosa_from_grid(template_data: dict | str) -> Callable:
     r"""Create BOSA emission function from pre-loaded template grid.
 
@@ -3223,6 +3232,7 @@ def _qhac_axis_to_cigale(qhac_grid: jnp.ndarray) -> jnp.ndarray:
     return jnp.where(needs_conversion, qhac_grid * _QHAC_FSPS_TO_CIGALE, qhac_grid)
 
 
+@model_per_precision
 def create_themis_from_grid(template_data: dict | str) -> Callable:
     """Create THEMIS emission function from pre-loaded DustEM template grid.
 

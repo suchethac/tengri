@@ -152,7 +152,8 @@ def test_every_call_has_a_safe_stand_in(menu, entry, kwargs, calls):
                         pytest.skip(f"{menu} {entry} does not build: {exc}")
                     assert "no WavePrecomp" in str(exc), str(exc)
                     continue
-                model.predict_photometry({})
+                model.predict_photometry({})  # float32 SED unit where the chain carries it
+                model.predict_state({})  # the same chain without the unit
                 jax.effects_barrier()
     assert calls, "no apply_log10_scale call was recorded"
     unsafe = sorted({(site, round(net, 2)) for site, net in calls if not net < LIMIT_DEX})

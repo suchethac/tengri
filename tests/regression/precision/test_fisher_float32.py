@@ -65,21 +65,9 @@ def _model(ssp):
     )
 
 
-def _physical(ssp):
-    """Bring the synthetic per-Msun flux down to a real grid's regime."""
-    from tengri.components.stellar.sps.dsps_wrapper import SSPData
-
-    return SSPData(
-        ssp_wave=ssp.ssp_wave,
-        ssp_flux=ssp.ssp_flux * 1.0e-17,
-        ssp_lg_age_gyr=ssp.ssp_lg_age_gyr,
-        ssp_lgmet=ssp.ssp_lgmet,
-    )
-
-
 def _fim(ssp, *, x64):
     with jax.enable_x64(x64):
-        model = _model(_physical(ssp))
+        model = _model(ssp)
         pred = model.predict_photometry(_PARAMS)
         noise = jnp.abs(pred) * 0.05
         fim, names = compute_fisher_matrix(model, _PARAMS, noise, param_names=_NAMES)
@@ -89,7 +77,7 @@ def _fim(ssp, *, x64):
 def test_setup_the_noise_reciprocal_really_overflows_float32(synthetic_ssp_wide):
     """Guard the guard: if 1/sigma**2 fitted in float32 this file proves nothing."""
     with jax.enable_x64(False):
-        model = _model(_physical(synthetic_ssp_wide))
+        model = _model(synthetic_ssp_wide)
         noise = jnp.abs(model.predict_photometry(_PARAMS)) * 0.05
         reciprocal = 1.0 / np.asarray(noise, dtype=np.float64) ** 2
     assert reciprocal.min() > 3.4e38, (
@@ -154,7 +142,7 @@ def test_reverse_mode_really_is_dead_here(synthetic_ssp_wide):
     ``jacfwd`` choice would look like an arbitrary preference.
     """
     with jax.enable_x64(False):
-        model = _model(_physical(synthetic_ssp_wide))
+        model = _model(synthetic_ssp_wide)
         flat = jnp.array([_PARAMS[n] for n in _NAMES])
 
         def predict(v):

@@ -93,6 +93,9 @@ class DerivedState:
     #: float32-safe companion to ``L_age`` (#1534). ``L_age`` is ~1e42-1e46
     #: erg/s and reads as ``inf`` in pure float32; ``-inf`` here means a bin
     #: genuinely emits nothing, ``+inf`` that the input was corrupt (#1527).
+    #: Linear erg/s (or photons/s) value: ~1e42 to 1e49, above the float32
+    #: maximum 3.4e38, so it reads inf when the model runs in float32 (JAX
+    #: x64 off), exactly as before #1388. Read log_L_age in float32; it is finite.
     log_L_age: jnp.ndarray | None = None
     lnu_age: jnp.ndarray | None = None
     #: Per-age-interval L_nu [erg/s/Hz], shape (n_interval, n_wave):
@@ -130,6 +133,9 @@ class DerivedState:
     #: ``10**log_mstar``. Fragos+2013's LMXB age is the mass-weighted age of the
     #: population's current stars, so the X-ray component weights by this.
     age_weights_surviving: jnp.ndarray | None = None
+    #: Linear erg/s (or photons/s) value: ~1e42 to 1e49, above the float32
+    #: maximum 3.4e38, so it reads inf when the model runs in float32 (JAX
+    #: x64 off), exactly as before #1388. Read log_nion in float32; it is finite.
     nion: jnp.ndarray | None = None
     log_nion: jnp.ndarray | None = None
     #: Per-age ionizing luminosity [erg/s], shape (n_age,). Computed from
@@ -329,7 +335,13 @@ class DerivedState:
     dust_diff_restband_attenuation_subband_precomp: jnp.ndarray | None = None
 
     # Dust attenuation / emission
+    #: Linear erg/s (or photons/s) value: ~1e42 to 1e49, above the float32
+    #: maximum 3.4e38, so it reads inf when the model runs in float32 (JAX
+    #: x64 off), exactly as before #1388. Read log_L_ir in float32; it is finite.
     L_ir: jnp.ndarray | None = None
+    #: Linear erg/s (or photons/s) value: ~1e42 to 1e49, above the float32
+    #: maximum 3.4e38, so it reads inf when the model runs in float32 (JAX
+    #: x64 off), exactly as before #1388. Read log_L_absorbed in float32; it is finite.
     L_absorbed: jnp.ndarray | None = None
     #: log10(L_ir / (erg/s)) [dex]: the float32-safe form of ``L_ir``, which
     #: is ~1e43 and therefore outside the float32 range entirely (#1206).
@@ -488,6 +500,9 @@ class DerivedState:
     spec_sigma_v_kms: jnp.ndarray | None = None
 
     # AGN (incl. GRAHSP alternates)
+    # Linear erg/s (or photons/s) value: ~1e42 to 1e49, above the float32
+    # maximum 3.4e38, so it reads inf when the model runs in float32 (JAX
+    # x64 off), exactly as before #1388. Read log_L_agn_bol in float32; it is finite.
     L_agn_bol: jnp.ndarray | None = None
     # log10(L_agn_bol / (erg/s)): float32-safe companion to ``L_agn_bol``
     # (~1e46 erg/s overflows float32 max 3.4e38). Consumed by the radio jet
@@ -649,6 +664,9 @@ class DerivedState:
     sed_shock_attenuated: jnp.ndarray | None = None
     sed_shock: jnp.ndarray | None = None
     line_waves: jnp.ndarray | None = None
+    #: Linear erg/s (or photons/s) value: ~1e42 to 1e49, above the float32
+    #: maximum 3.4e38, so it reads inf when the model runs in float32 (JAX
+    #: x64 off), exactly as before #1388. Read log_line_lums in float32; it is finite.
     line_lums: jnp.ndarray | None = None
     #: float32-safe companion to ``line_lums`` (#1534); ~1e41 erg/s is ``inf``
     #: in pure float32. Same sentinel convention as ``log_L_age``.

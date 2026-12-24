@@ -185,7 +185,7 @@ def test_half_grid_refused_at_build(_cue_fixture_available):
     """A reference that publishes the observed band without its rest-frame twin is refused."""
     from tengri.protocols.component import ForwardState
 
-    real_predict_state = SEDModel.predict_state
+    real_predict_state = SEDModel._predict_state_scaled
 
     def _drop_rest_twin(self, params, *args, **kwargs):
         state = real_predict_state(self, params, *args, **kwargs)
@@ -195,7 +195,7 @@ def test_half_grid_refused_at_build(_cue_fixture_available):
 
     model = _cue_model(photometry=True)
     with (
-        mock.patch.object(SEDModel, "predict_state", _drop_rest_twin),
+        mock.patch.object(SEDModel, "_predict_state_scaled", _drop_rest_twin),
         pytest.raises(RuntimeError, match="not 'nebular_restband_lnu_precomp'"),
     ):
         precompute_nebular_grid(model, _LW, n_grid=_N_GRID)
@@ -209,7 +209,7 @@ def test_fast_nebular_grid_build_runs_no_eager_forward(_cue_fixture_available):
     channel probe via ``jax.eval_shape``). A call whose axis values are concrete is an
     eager forward, which is what the owner ruling of 2026-10-15 removed from the build.
     """
-    real_predict_state = SEDModel.predict_state
+    real_predict_state = SEDModel._predict_state_scaled
     traced_calls = 0
     eager_calls: list[int] = []
 
@@ -225,7 +225,7 @@ def test_fast_nebular_grid_build_runs_no_eager_forward(_cue_fixture_available):
     from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 
     _require_data()
-    with mock.patch.object(SEDModel, "predict_state", _recording_predict_state):
+    with mock.patch.object(SEDModel, "_predict_state_scaled", _recording_predict_state):
         model = SEDModel.build(
             ssp_data=load_ssp_data(str(_SSP_PATH)),
             observation=Observation(photometry=Photometry.from_names(_BANDS)),

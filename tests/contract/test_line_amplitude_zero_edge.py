@@ -215,8 +215,12 @@ def test_bright_dust_band_below_the_template_stays_zero_in_float32():
             approx=WavePrecomp(),
         )
         flux = np.asarray(model.predict_photometry({}))
+        # predict_photometry carries the SED in the float32 unit; predict_state does not,
+        # so it is the chain that reaches the full 48 dex.
+        state = model.predict_state({})
     assert np.all(np.isfinite(flux))
     assert np.any(flux > 0.0)
+    assert np.all(np.isfinite(np.asarray(state.derived["dust_emission_phot_lnu_precomp"])))
 
 
 def test_dark_two_temperature_shape_stays_zero_in_float32():

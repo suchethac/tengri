@@ -119,13 +119,16 @@ _RECONSTRUCTION_MIXED = ("neb_dig_frac", "neb_dig_delta_logU")
 _LINE_KINEMATIC_STEMS = ("eline_sigma_kms", "eline_delta_v_kms")
 #: Prefixes of the parameters the nebular component owns.
 _NEBULAR_PREFIXES = ("neb_", "ionspec_", "gas_")
+#: Prefixes of the stellar-metallicity parameters. They set the ionizing spectrum, and only
+#: ``met_logzsol`` is an axis: a history (ramp, bins, ...) or a scatter is baked (#4412).
+_METALLICITY_PREFIXES = ("met_", "chem_")
 
 
 def grid_baked_free_params(spec) -> tuple[str, ...]:
-    """Free nebular parameters the per-Q_H grid holds at their build value.
+    """Free parameters the per-Q_H grid holds at their build value.
 
-    A nebular parameter is either a grid axis, applied at reconstruction, or
-    baked into every node. Derived from the parameter namespace, so a
+    A nebular or stellar-metallicity parameter is either a grid axis, applied at
+    reconstruction, or baked into every node. Derived from the parameter namespace, so a
     parameter the grid does not handle is reported without being listed here.
 
     Parameters
@@ -136,14 +139,14 @@ def grid_baked_free_params(spec) -> tuple[str, ...]:
     Returns
     -------
     tuple of str
-        Sorted names; empty when the grid represents every free nebular parameter.
+        Sorted names; empty when the grid represents every free parameter it depends on.
     """
     handled = set(_CANDIDATE_AXES) | set(_RECONSTRUCTION_SCALED) | set(_RECONSTRUCTION_MIXED)
     return tuple(
         sorted(
             name
             for name in spec.free_params
-            if (name.startswith(_NEBULAR_PREFIXES) and name not in handled)
+            if (name.startswith(_NEBULAR_PREFIXES + _METALLICITY_PREFIXES) and name not in handled)
             or name.startswith(_LINE_KINEMATIC_STEMS)
         )
     )
@@ -787,7 +790,15 @@ def nebular_z_request(model) -> tuple[float, float, int] | None:
 
 
 def _nebular_component(model):
-    """The model's (exact-path) nebular component, or ``None`` if it has no chain."""
+    """The model's (exact-path) nebular component, or ``None`` if it has no chain.
+
+    A ``ForwardModel`` holds no chain itself, so a single-population one answers for its inner
+    ``SEDModel`` (#4395). Other topologies have no one nebular component and give ``None``.
+    """
+    if hasattr(model, "_inner_sed_for_delegation"):
+        if not model._supports_jit_threading():
+            return None
+        model = model._inner_sed_for_delegation()
     chain = getattr(model, "_cached_component_chain", None)
     if chain is None and hasattr(model, "_build_component_chain"):
         chain = model._cached_component_chain = model._build_component_chain()
@@ -1181,8 +1192,8 @@ def _refuse_ionizing_shape_drift(model, ref_params, *, axes, axis_names, wavelen
 def _refuse_freed_optional_axes(spec):
     """Refuse parameters freed but baked into the per-Q_H grid (#2307).
 
-    Nebular parameters that are neither grid axes nor applied at reconstruction
-    are baked in at reference values. A fit that frees one silently samples a
+    Nebular and stellar-metallicity parameters that are neither grid axes nor
+    applied at reconstruction are baked in at reference values. A fit that frees one samples a
     parameter the likelihood cannot see: the fast grid holds it at its reference
     value while the sampler explores it freely. This guard refuses the mismatch.
 
@@ -1202,11 +1213,12 @@ def _refuse_freed_optional_axes(spec):
 
     detail = ", ".join(offenders)
     first = offenders[0]
-    pin = (
-        f"{first}=Fixed(value) (a build keyword of the model)"
-        if first.startswith(_LINE_KINEMATIC_STEMS)
-        else f"neb={{..., '{first.removeprefix('neb_')}': Fixed(value)}}"
-    )
+    if first.startswith(_LINE_KINEMATIC_STEMS):
+        pin = f"{first}=Fixed(value) (a build keyword of the model)"
+    elif first.startswith(_METALLICITY_PREFIXES):
+        pin = f"met={{..., '{first.split('_', 1)[1]}': Fixed(value)}}"
+    else:
+        pin = f"neb={{..., '{first.removeprefix('neb_')}': Fixed(value)}}"
 
     raise PrecomputeRefusal(
         f"enable_fast_nebular refuses to proceed with free parameters the grid bakes in: "

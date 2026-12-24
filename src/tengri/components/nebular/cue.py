@@ -1406,6 +1406,8 @@ class CueBackend(NebularBackendDefaults):
     config_name: ClassVar[str] = "cue"
     trained_log_u = CUE_TRAINED_LOG_U
     supports_split_sed: ClassVar[bool] = True
+    #: ``predict_nebular_sed`` takes ``sed_unit_log10`` and returns hat = L_nu / U (#1388).
+    hat_native_sed: ClassVar[bool] = True
     line_fraction_policy: ClassVar[bool] = True
     reads: ClassVar[tuple[str, ...]] = ("lnu_age", "ssp_ages_yr")
     carries_freefree: ClassVar[bool] = True
@@ -2686,6 +2688,7 @@ class CueBackend(NebularBackendDefaults):
         *,
         _fixed_line_cells=None,
         _lines_sink: list | None = None,
+        sed_unit_log10: float = 0.0,
         **neb_params,
     ) -> jnp.ndarray:
         """Predict total nebular emission on an arbitrary wavelength grid.
@@ -2786,8 +2789,9 @@ class CueBackend(NebularBackendDefaults):
             _lines_sink.append((line_wav, line_lum, lines_lsun))
         neb_sed = cont_lsun + lines_lsun
 
-        # Convert from internal Lsun/Hz to erg/s/Hz
-        return neb_sed * _LSUN_ERG
+        # Convert from internal Lsun/Hz to erg/s/Hz (to erg/s/Hz / U when the float32 SED unit
+        # is active, #1388: an exact power of two, so float64 with unit 0.0 is unchanged).
+        return neb_sed * (_LSUN_ERG / 2.0**100 if sed_unit_log10 != 0.0 else _LSUN_ERG)
 
     def predict_nebular_split(
         self,

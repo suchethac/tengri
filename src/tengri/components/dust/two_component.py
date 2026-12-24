@@ -572,6 +572,9 @@ class DustSEDComponent(TemplateThreading):
     attenuated stellar SED plus the IR re-emission.
     """
 
+    #: The component carries its SED as hat = L_nu / U in float32 (#1388).
+    supports_sed_unit: ClassVar[bool] = True
+
     config: DustSEDComponentConfig = field(default_factory=DustSEDComponentConfig)
     #: The nebular screen is the ionizing-luminosity mixture of the age intervals,
     #: so a stateless caller (no ForwardState) must supply the interval weights
@@ -579,10 +582,6 @@ class DustSEDComponent(TemplateThreading):
     needs_nebular_interval_weights: ClassVar[bool] = True
     name: str = "dust"
     parameter_prefix: str = "dust_"
-    #: When set (via ``approx=WavePrecomp(fast_dust_emission=True)``), project IR
-    #: re-emission at the filter effective wavelength rather than integrating the
-    #: dense template through each bandpass: much cheaper, slightly approximate.
-    fast_emission: bool = False
     #: Whether the per-Q_H grid supplies the nebular bands and, unless heating is exact,
     #: the absorbed energy.
     nebular_from_grid: bool = False
@@ -1908,6 +1907,7 @@ class DustSEDComponent(TemplateThreading):
                     nu,
                     wave=wave,
                     lyman_cutoff_aa=_eb_cutoff,
+                    sed_unit_log10=state.sed_unit_log10,
                 )
                 log_neb, sign_neb = log10_add_signed(
                     log_neb_grid, log_other, sign_a=sign_neb_grid, sign_b=sign_other
@@ -1919,6 +1919,7 @@ class DustSEDComponent(TemplateThreading):
                     nu,
                     wave=wave,
                     lyman_cutoff_aa=_eb_cutoff,
+                    sed_unit_log10=state.sed_unit_log10,
                 )
             # Signed log-space sum: reproduces abs(stellar + neb + shock + agn)
             # exactly, including the case where the terms carry opposite signs.
@@ -1938,6 +1939,7 @@ class DustSEDComponent(TemplateThreading):
                 nu,
                 wave=wave,
                 lyman_cutoff_aa=_eb_cutoff,
+                sed_unit_log10=state.sed_unit_log10,
             )
             if self.nebular_from_grid and not self.exact_nebular_energy_balance:
                 # ``sed_nebular`` is all zeros here; its absorbed share comes from the grid.
