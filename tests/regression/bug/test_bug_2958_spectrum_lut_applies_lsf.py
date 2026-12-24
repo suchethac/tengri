@@ -418,13 +418,17 @@ def test_d_sigma_v_lut_matches_brute_force_without_resolution(ssp_data_wne):
 
 _PINNED_EXACT = {
     "synth_B": [
-        2.5081139118082243e-12,
-        1.8381297451705434e-12,
-        1.4118156511701318e-12,
-        1.1214557967824752e-12,
-        9.130938870797045e-13,
-        7.593586524698117e-13,
-        6.414925459336969e-13,
+        # Old pinned values recorded on the unnormalized synthetic_ssp_wide grid;
+        # physical_ssp divides every pixel by the constant factor raw/normalized =
+        # 1.799108014956428e+19 (verified constant across the grid), so new =
+        # old / factor, matching the normalized-grid output to 1e-12 on all 7 pixels.
+        1.3940874538702822e-31,
+        1.0216894871734872e-31,
+        7.847308996643673e-32,
+        6.233398925798434e-32,
+        5.075258847656339e-32,
+        4.220750761805718e-32,
+        3.565614407811045e-32,
     ],
     # Re-pinned 2026-11-15: monotone PCHIP metallicity read (#3434, owner ruling 'True PCHIP on
     # the spectra'). Main's wne_B pins moved by up to 7.8e-5 relative (index 0); synth_B unchanged

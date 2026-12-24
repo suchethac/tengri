@@ -537,7 +537,7 @@ class SynthesizerGridData:
     cosine_axis : ndarray, shape (n_inc,)
         Inclination angle cosine, linear not log [dimensionless].
     metallicity_axis : ndarray, shape (n_met,)
-        Metallicity in log10 space [log10(Z_sun)].
+        Absolute metallicity log10(Z), not relative to solar [dimensionless].
     logU_axis : ndarray, shape (n_ionU,)
         Ionization parameter in log10 space [log10(U)].
     logn_axis : ndarray, shape (n_nH,)
@@ -729,6 +729,11 @@ def _load_synthesizer_nlr_grid(filepath: str | Path) -> SynthesizerGridData:
     )
 
 
+#: ``extrapolate`` flags of the Synthesizer lookups, in axis order (mass, Eddington ratio,
+#: cos(inclination), metallicity, U, n_H). The metallicity is held at the grid edge (#4307).
+_HOLD_METALLICITY = (True, True, True, False, True, True)
+
+
 class SynthesizerNLRBackend:
     """Synthesizer CLOUDY c23.01 AGN NLR photoionization backend.
 
@@ -749,6 +754,8 @@ class SynthesizerNLRBackend:
 
     - Internal storage in log10 (except cosine_inclination, which is linear)
     - All axes interpolated independently
+    - A metallicity outside the grid is held at the nearest grid edge, where its
+      gradient is zero (#4307); ``SEDModel.build`` warns when that can happen
 
     This backend has ``has_continuum = False``.
 
@@ -764,7 +771,7 @@ class SynthesizerNLRBackend:
     ...     log_bh_mass=8.0,  # [log10(M_sun)]
     ...     log_eddington=-0.3,  # [log10(Eddington ratio)]
     ...     cosine_inclination=0.2,  # [linear, 0=edge-on]
-    ...     log_metallicity=0.0,  # [log10(Z_sun)]
+    ...     log_metallicity=-1.8477,  # absolute log10(Z); solar
     ...     log_ionU=-1.5,  # [log10(U)]
     ...     log_nH=4.0,  # [log10(n_H [cm^-3])]
     ...     log_qh=53.0,  # [log10(Q_H [photons/s])]
@@ -822,7 +829,7 @@ class SynthesizerNLRBackend:
         log_bh_mass: float = 8.0,
         log_eddington: float = -0.3,
         cosine_inclination: float = 0.2,
-        log_metallicity: float = 0.0,
+        log_metallicity: float = _LOG10_ZSUN,
         log_ionU: float = -1.5,
         log_nH: float = 4.0,
         log_qh: float | jnp.ndarray = 53.0,
@@ -840,7 +847,8 @@ class SynthesizerNLRBackend:
         cosine_inclination : float
             cos(inclination angle).  Linear, not log.  Default 0.2.
         log_metallicity : float
-            log10(metallicity [Z_sun]).  Default 0.0 (solar).
+            Absolute log10(Z), not relative to solar [dimensionless].  Default -1.8477
+            (solar, Z = 0.0142).
         log_ionU : float
             log10(ionization parameter U).  Default -1.5.
         log_nH : float
@@ -900,7 +908,9 @@ class SynthesizerNLRBackend:
         )
         point = (log_bh_mass, log_eddington, cosine_inclination, log_metallicity, log_ionU, log_nH)
 
-        log_line_per_qh_interp = library_lookup(log_line_slice, axes, point)
+        log_line_per_qh_interp = library_lookup(
+            log_line_slice, axes, point, extrapolate=_HOLD_METALLICITY
+        )
 
         # log10(L_line) = log_line_per_qh + log Q_H + log10(1 - fesc)  [L_sun]
         # Returned as log10 (#3626): a luminous AGN line (> 9e4 L_sun * L_sun in erg/s)
@@ -914,7 +924,7 @@ class SynthesizerNLRBackend:
         log_bh_mass: float = 8.0,
         log_eddington: float = -0.3,
         cosine_inclination: float = 0.2,
-        log_metallicity: float = 0.0,
+        log_metallicity: float = _LOG10_ZSUN,
         log_ionU: float = -1.5,
         log_nH: float = 4.0,
     ) -> jnp.ndarray:
@@ -967,7 +977,7 @@ class SynthesizerNLRBackend:
             self._nH_sorted,
         )
         point = (log_bh_mass, log_eddington, cosine_inclination, log_metallicity, log_ionU, log_nH)
-        return library_lookup(sl, axes, point)
+        return library_lookup(sl, axes, point, extrapolate=_HOLD_METALLICITY)
 
     def predict_agn_nebular_spectrum(
         self,
@@ -1049,7 +1059,9 @@ class SynthesizerNLRBackend:
         # cosine_inclination is held at 0.5 (Synthesizer's isotropic line-region
         # convention) so the line regions are inclination-independent.
         point = (log_bh_mass, log_eddington, 0.5, log_metallicity, log_ionU, log_nH)
-        nebular_per_lbol = library_lookup(sl, axes, point)  # (n_wave_grid,)
+        nebular_per_lbol = library_lookup(
+            sl, axes, point, extrapolate=_HOLD_METALLICITY
+        )  # (n_wave_grid,)
 
         # 10**20 L_bol would overflow float32 on its own: scale the grid by 1e20
         # and the luminosity by 1e-20 so the product stays finite (#3761).
