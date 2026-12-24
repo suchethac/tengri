@@ -397,7 +397,10 @@ class ForwardState:
     sed_unit_log10: float = 0.0
 
     def __post_init__(self) -> None:
-        """Coerce dict-shaped ``derived`` input to a :class:`DerivedState`."""
+        """Coerce a dict-shaped ``derived`` to a :class:`DerivedState`; require a static unit."""
+        from tengri.utils.scale import require_static_sed_unit
+
+        require_static_sed_unit(self.sed_unit_log10)
         if not isinstance(self.derived, DerivedState):
             # Frozen dataclass: bypass the guard with object.__setattr__.
             object.__setattr__(self, "derived", DerivedState.from_dict(dict(self.derived)))

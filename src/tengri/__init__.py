@@ -791,11 +791,14 @@ __all__ = [  # noqa: RUF022
     "LineList",
     # Inference
     # Results
+    "Posterior",
     # High-level facade
     "doctor",
     # Core utilities
     "load_ssp",
     "SSPData",
+    # Filters
+    "load_filter",
     # ========== Tier 2: PHYSICS SUBMODULES (namespaces) ==========
     "agn",
     "dust",

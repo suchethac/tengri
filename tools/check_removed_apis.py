@@ -153,6 +153,12 @@ _DB_TX_FRAC_REASON = (
 )
 
 
+_FIT_BATCH_MAP_VMAP_REASON = (
+    '`fit_batch_map_vmap` was removed -- fit a catalog with `Catalog.fit(method="map")`, '
+    "which fits one galaxy at a time"
+)
+
+
 def scan_tree(tree: ast.AST):
     """Yield (lineno, reason) for each removed spelling used as real syntax."""
     yield from _scan_removed_names(tree)
@@ -192,6 +198,13 @@ def scan_tree(tree: ast.AST):
             called = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", None)
             if called == "precompute_for_model":
                 yield node.lineno, _PRECOMPUTE_FOR_MODEL_REASON
+        # `fit_batch_map_vmap` was removed; Catalog.fit(method="map") is the catalog MAP route.
+        if (
+            isinstance(node, ast.ImportFrom)
+            and (node.module or "") == "tengri.forward.convenience"
+            and any(alias.name == "fit_batch_map_vmap" for alias in node.names)
+        ):
+            yield node.lineno, _FIT_BATCH_MAP_VMAP_REASON
 
         # Check for calls to the seven SEDModel predict_* methods removed in #3547
         if isinstance(node, ast.Call):

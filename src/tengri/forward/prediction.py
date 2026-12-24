@@ -2326,7 +2326,11 @@ class Prediction:
             return
         self._ensure_sfh()
         state = self._cache["_state"]
-        self._cache["sed_total"] = state.sed_intrinsic
+        self._cache["sed_total"] = (
+            state.sed_intrinsic * 2.0**100
+            if getattr(state, "sed_unit_log10", 0.0) != 0.0
+            else state.sed_intrinsic
+        )
 
     def _append_line_contributors(self):
         """Append the line contributors' lines [erg/s] to the cached catalog.
@@ -2830,6 +2834,8 @@ class Prediction:
         # Same census as predict_spectrum / predict_spectral_indices.
         state = self._ensure_state()
         sed = state.sed_intrinsic
+        if getattr(state, "sed_unit_log10", 0.0) != 0.0:
+            sed = sed * 2.0**100
         if wave is None:
             return sed
         # Same interpolation the removed SEDModel rest-SED method used, so

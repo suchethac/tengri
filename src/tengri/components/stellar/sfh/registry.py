@@ -43,6 +43,7 @@ from typing import Any, NamedTuple
 import jax.numpy as jnp
 import numpy as np
 
+from tengri.components.stellar.sfh._age_tau_rosenblatt import age_tau_group_transform
 from tengri.components.stellar.sfh.dense_basis import dense_basis_latent, dense_basis_pure_latent
 from tengri.components.stellar.sfh.gp_sfh import (
     compute_sqrt_power_drw,
@@ -94,6 +95,7 @@ from tengri.components.stellar.sfh.young_fraction import (
     flat_young_fractions,
 )
 from tengri.config.exceptions import ConfigError
+from tengri.parameters.group_transforms import register_group_transform
 from tengri.parameters.priors import Distribution, Fixed, StudentT, Uniform
 from tengri.utils.cosmology import age_at_z0_host
 
@@ -147,20 +149,22 @@ def _age_frac_prior(lo_gyr, hi_gyr, default_gyr=None):
     return Uniform(_age_frac(lo_gyr), _age_frac(hi_gyr), default=default)
 
 
-# Names of the declining_exp latent reparametrization and the physical pair they stand for
-# (#3871). One definition: the map, the mode decision and the publish path import these.
-LATENT_DECLINING_EXP_NAMES = ("sfh_declining_exp_u_w", "sfh_declining_exp_u_age")
-PHYSICAL_DECLINING_EXP_NAMES = ("sfh_declining_exp_tau_gyr", "sfh_declining_exp_age_frac")
+def _latent_param_defs(transform):
+    """Registry ``ParamDef`` entries of a group transform's latents (Uniform(0, 1), #4299)."""
+    return {
+        name: ParamDef(
+            f"latent of the {transform.name} group transform",
+            _always_true,
+            "",
+            Uniform(0.0, 1.0, default=0.5),
+        )
+        for name in transform.latent_names
+    }
 
 
-def kernel_param_map(param_map):
-    """The part of an SFH ``internal_param_map`` that becomes SFR-function kwargs (#3871).
-
-    The declining_exp latents are map entries so the parameter map validates them, but
-    they never reach the SFR function: the physical pair replaces them first. Every
-    consumer that turns the map into kernel kwargs goes through this.
-    """
-    return {k: v for k, v in param_map.items() if k not in LATENT_DECLINING_EXP_NAMES}
+def _latent_map_entries(transform):
+    """``internal_param_map`` entries of a transform's latents; kernels never read them."""
+    return {name: (name, 1.0, 0.0) for name in transform.latent_names}
 
 
 # Prior of ``sfh_declining_exp_tau_gyr`` [Gyr]; the latent map reads its bounds (#3871).
@@ -1159,6 +1163,19 @@ _register(
 # ``declining_exp`` states the shape, matches the ``const_exp`` / ``sfh2exp``
 # naming already in this file, and gives ``sfh_declining_exp_tau_gyr`` rather
 # than the ``sfh_tau_tau_gyr`` that spelling ``tau`` would have forced.
+_DECLINING_EXP_AGE_TAU_TRANSFORM = register_group_transform(
+    age_tau_group_transform(
+        "declining_exp_age_tau",
+        "declining_exp",
+        ("sfh_declining_exp_u_w", "sfh_declining_exp_u_age"),
+        ("sfh_declining_exp_tau_gyr", "sfh_declining_exp_age_frac"),
+        (
+            float(_AGE_FRAC_PRIORS["sfh_declining_exp_age_frac"].lo),
+            float(_AGE_FRAC_PRIORS["sfh_declining_exp_age_frac"].hi),
+        ),
+        (float(_DECLINING_EXP_TAU_PRIOR.lo), float(_DECLINING_EXP_TAU_PRIOR.hi)),
+    )
+)
 _register(
     SFHModelSpec(
         name="declining_exp",
@@ -1189,18 +1206,7 @@ _register(
                 _AGE_FRAC_PRIORS["sfh_declining_exp_age_frac"],
                 gyr_twin="sfh_declining_exp_age_gyr",
             ),
-            "sfh_declining_exp_u_w": ParamDef(
-                "latent rank of the age/tau ratio (Rosenblatt map)",
-                _always_true,
-                "",
-                Uniform(0.0, 1.0, default=0.5),
-            ),
-            "sfh_declining_exp_u_age": ParamDef(
-                "latent rank of age given the ratio",
-                _always_true,
-                "",
-                Uniform(0.0, 1.0, default=0.5),
-            ),
+            **_latent_param_defs(_DECLINING_EXP_AGE_TAU_TRANSFORM),
         },
         settings={},
         internal_param_map={
@@ -1208,9 +1214,7 @@ _register(
             "sfh_declining_exp_tau_gyr": ("tau", 1e9, 0.0),
             "sfh_declining_exp_age_gyr": ("age", 1e9, 0.0),
             "sfh_declining_exp_age_frac": ("sfh_declining_exp_age_frac", 1.0, 0.0),
-            # Latents: mapped to tau_gyr / age_frac before the kernel reads them (#3871).
-            "sfh_declining_exp_u_w": ("sfh_declining_exp_u_w", 1.0, 0.0),
-            "sfh_declining_exp_u_age": ("sfh_declining_exp_u_age", 1.0, 0.0),
+            **_latent_map_entries(_DECLINING_EXP_AGE_TAU_TRANSFORM),
         },
         composition_type="additive",
     ),
@@ -2327,7 +2331,7 @@ _register(
 )
 
 
-# --- prospector_beta (Wang+2024): redshift-aware continuity SFH ---
+# --- prospector_beta (Wang+2023): redshift-aware continuity SFH ---
 # Same shape and ratio prior as `continuity`; differs by using
 # redshift-dependent bin edges produced by `make_agebins_from_zred(zred)`.
 # Edges are passed via the composer's `bin_edges_gyr` argument at build
@@ -2361,7 +2365,7 @@ _register(
         },
         composition_type="additive",
     ),
-    citation="Wang et al. 2024 (arXiv:2401.12198); SFH shape from Leja+2019",
+    citation="Wang et al. 2023 (arXiv:2302.08486); SFH shape from Leja+2019",
     short_doc=(
         "Prospector-beta: continuity SFH with redshift-aware bin edges from "
         "make_agebins_from_zred(zred); StudentT(0, 0.3, df=2) on log-SFR ratios"

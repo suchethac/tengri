@@ -33,19 +33,7 @@ from tengri import Fitter, Fixed, Observation, Parameters, Photometry, SEDModel,
 
 pytestmark = pytest.mark.regression_bug
 
-_SSP_FLUX_SCALE = 1.0e-17
 _FREE = ("sfh_delayed_log_total_mass", "met_logzsol", "dust_tau_diff")
-
-
-def _physical_ssp(ssp):
-    from tengri.components.stellar.sps.dsps_wrapper import SSPData
-
-    return SSPData(
-        ssp_wave=ssp.ssp_wave,
-        ssp_flux=ssp.ssp_flux * _SSP_FLUX_SCALE,
-        ssp_lg_age_gyr=ssp.ssp_lg_age_gyr,
-        ssp_lgmet=ssp.ssp_lgmet,
-    )
 
 
 def _model(ssp):
@@ -87,7 +75,7 @@ def _context(ssp, flux, noise):
 
 def test_neg_log_posterior_gradient_is_finite_in_pure_float32(synthetic_ssp_wide):
     """``grad(nlp)`` must be finite in pure float32 through the threaded objective."""
-    ssp = _physical_ssp(synthetic_ssp_wide)
+    ssp = synthetic_ssp_wide
     flux, noise = _mock_data(ssp)
     with jax.enable_x64(False):
         ctx = _context(ssp, flux, noise)
@@ -115,10 +103,10 @@ def test_float32_inference_gradient_is_grad_finite_where_it_was_nan(synthetic_ss
     ratio) are neutralized, so a revert of either ``custom_vjp`` re-introduces a
     NaN here. (Forward-value and float64-gradient parity are covered by the wider
     stellar / photometry regression suite; the ``synthetic_ssp_wide`` fixture is
-    not a valid bed for a float32-vs-float64 *value* comparison — its rescaled
-    grid is numerically degenerate in float32, unrelated to these fixes.)
+    not a valid bed for a float32-vs-float64 *value* comparison — its grid
+    is numerically degenerate in float32, unrelated to these fixes.)
     """
-    ssp = _physical_ssp(synthetic_ssp_wide)
+    ssp = synthetic_ssp_wide
     flux, noise = _mock_data(ssp)
     with jax.enable_x64(False):
         ctx = _context(ssp, flux, noise)

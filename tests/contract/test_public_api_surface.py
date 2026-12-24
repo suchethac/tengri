@@ -80,8 +80,12 @@ ALLOWED_TOP_LEVEL: frozenset[str] = frozenset(
         # ── Forward-model outputs and helpers ────────────────────────
         "PriorPredictive",
         "SEDResult",
+        # ── Results ─────────────────────────────────────────────────
+        "Posterior",
         # ── Top-level convenience verbs (additional) ─────────────────
         "fit_batch",
+        # ── Filter loaders ──────────────────────────────────────────
+        "load_filter",
         # ── Data discovery helpers ───────────────────────────────────
         "data_path",
         # ── Exceptions ──────────────────────────────────────────────
@@ -268,11 +272,9 @@ DEMOTED_BUT_IMPORTABLE: frozenset[str] = frozenset(
         # (exp_squared_kernel / matern32_kernel / gp_noise_covariance were
         # re-promoted to top-level as of #511 — they're the standard noise-model
         # kernels and every spectroscopy fit needs them.)
-        # Single-purpose filter loaders — importable but not advertised; the
-        # gallery uses `from tengri import load_filter` / `load_filter_set` (#802).
+        # Filter-set loader — importable but not advertised (#802).
         # (load_ssp_data is RE-PROMOTED to top-level as of #496 — every reproduction
         # notebook needs it, so back into ALLOWED_TOP_LEVEL it goes.)
-        "load_filter",
         "load_filter_set",
         # PAHspec axis-selection helper — importable but not advertised; paired
         # with the advertised `load_pahspec_draine2021` loader (#803).
@@ -297,7 +299,6 @@ DEMOTED_BUT_IMPORTABLE: frozenset[str] = frozenset(
         "FitRecord",
         "FitResult",
         "MockData",
-        "Posterior",
         "CatalogPosterior",
         "PopulationPosterior",
         "generate_mock",

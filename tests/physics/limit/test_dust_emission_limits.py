@@ -31,7 +31,7 @@ _DUST_TYPES = [
 _SHAPE_DEPENDS_ON_L_IR = frozenset({"bosa", "dh02_ce01"})
 
 # Deviation of the per-wavelength ratio from 2 that proves the shape changes.
-# Observed: about 0.09 for bosa and about 44 for dh02_ce01.
+# Observed: about 0.09 for bosa and about 0.39 for dh02_ce01 at log mass 11.5.
 _MIN_SHAPE_DEVIATION = 1e-3
 
 _BASE_FREE = dict(
@@ -40,7 +40,7 @@ _BASE_FREE = dict(
     sfh_dpl_beta=Fixed(1.0),
     sfh_dpl_tau_gyr=Fixed(5.0),
     sfh_dpl_age_gyr=Fixed(13.0),
-    sfh_dpl_log_total_mass=Uniform(9.0, 11.0),
+    sfh_dpl_log_total_mass=Uniform(9.0, 12.0),
     met_logzsol=Fixed(-0.5),
     dust_tau_bc=Uniform(0.0, 2.0),
     dust_tau_diff=Uniform(0.0, 2.0),
@@ -76,9 +76,13 @@ def test_ir_luminosity_and_sed_double_with_absorbed_luminosity(dust_model, reque
     """
     model, spec = dust_model
     dust_type = request.node.callspec.params["dust_model"]
+    # Shared stellar mass (log10 Msun) for every dust type: 11.5 puts single and
+    # doubled L_ir inside both the bosa (8.5-12.5) and dh02_ce01 (8.3091-14.3404)
+    # template ranges so the L_IR-dependent shape interpolates rather than clamps.
+    log_mass = 11.5
     base = {**spec.sample(jax.random.PRNGKey(0)), "dust_tau_bc": 0.5, "dust_tau_diff": 0.3}
-    single = model.predict_state({**base, "sfh_dpl_log_total_mass": 10.0})
-    double = model.predict_state({**base, "sfh_dpl_log_total_mass": 10.0 + np.log10(2.0)})
+    single = model.predict_state({**base, "sfh_dpl_log_total_mass": log_mass})
+    double = model.predict_state({**base, "sfh_dpl_log_total_mass": log_mass + np.log10(2.0)})
     np.testing.assert_allclose(
         float(np.asarray(double.derived["L_ir"])),
         2.0 * float(np.asarray(single.derived["L_ir"])),

@@ -13,7 +13,7 @@ The reference is the stellar component's own history,
 ``predict_state(p).derived["sfr_history"]`` on ``derived["sfh_grid_lbt_yr"]``.
 Both come from one SFH function with one set of kwargs, so they agree to
 rounding: the tolerance is ``rtol=1e-9``. An injection of the z = 0 age
-(13.47 Gyr) in place of age(z = 2) = 3.28 Gyr moves the history by order
+(13.79 Gyr) in place of age(z = 2) = 3.28 Gyr moves the history by order
 unity, so it fails every comparison by many orders of magnitude.
 
 References
@@ -42,7 +42,7 @@ from tests._cosmic_time import assert_grid_ends_at_age_of_universe
 
 pytestmark = pytest.mark.contract
 
-#: Redshift at which age(z) = 3.28 Gyr, far from the z = 0 age of 13.47 Gyr.
+#: Redshift at which age(z) = 3.28 Gyr, far from the z = 0 age of 13.79 Gyr.
 _Z = 2.0
 _Z_OTHER = 0.5
 

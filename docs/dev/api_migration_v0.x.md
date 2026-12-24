@@ -235,7 +235,6 @@ without breaking working notebooks.
 | `tengri.FitResult` | `tengri.results.FitResult` | yes (direct import) | no |
 | `tengri.FitRecord` | `tengri.results.FitRecord` | yes (direct import) | no |
 | `tengri.MockData` | `tengri.results.MockData` | yes (direct import) | no |
-| `tengri.Posterior` | `tengri.results.Posterior` | yes (direct import) | no |
 | `tengri.CatalogPosterior` | `tengri.results.CatalogPosterior` | yes (direct import) | no |
 | `tengri.PopulationPosterior` | `tengri.results.PopulationPosterior` | yes (direct import) | no |
 | `tengri.generate_mock` | `tengri.results.generate_mock` | yes (direct import) | no |
@@ -838,7 +837,7 @@ filter curve, so gallery examples no longer reach into `data_path(...)` + raw
 | `data_path("astrodust_templates.h5")` + `h5py` / `astrodust_hd23.load_astrodust_hd23_or_raise` | `tengri.load_astrodust_hd23()`      | New (advertised in `__all__`)                          |
 | `data_path("pahspec_draine2021.h5")` + `draine2021_pah.load_pahspec_or_raise`                  | `tengri.load_pahspec_draine2021()`  | New (advertised in `__all__`)                          |
 | `tengri.components.dust.draine2021_pah.select_pahspec_axes`                                     | `tengri.select_pahspec_axes`        | Importable, not advertised                             |
-| `tengri.observation.filters.load_filter`                                                       | `tengri.load_filter`                | Importable, not advertised (mirrors `load_filter_set`) |
+| `tengri.observation.filters.load_filter`                                                       | `tengri.load_filter`                | Advertised in `__all__`                                |
 
 The two grid loaders take an optional `template_path=` override; with the
 default they walk parent dirs for `data/<grid>.h5` (via `tengri.data_path`), so

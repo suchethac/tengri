@@ -107,7 +107,7 @@ def test_predict_emission_lines_falls_back_to_log10_attenuated(ssp_data_fsps):
     intrinsic_state = model.predict_state(params)
     intrinsic_log = jnp.log10(state_to_emission_lines(intrinsic_state).all_lums)
 
-    orig_predict_state = sed_model_module.SEDModel.predict_state
+    orig_predict_state = sed_model_module.SEDModel._predict_state_scaled
 
     def _predict_state_without_attenuated(self, p, *a, **k):
         state = orig_predict_state(self, p, *a, **k)
@@ -115,11 +115,11 @@ def test_predict_emission_lines_falls_back_to_log10_attenuated(ssp_data_fsps):
         derived.pop("log_line_lums_attenuated", None)
         return state.with_(derived=derived)
 
-    sed_model_module.SEDModel.predict_state = _predict_state_without_attenuated
+    sed_model_module.SEDModel._predict_state_scaled = _predict_state_without_attenuated
     try:
         result = model._predict_emission_lines(params)
     finally:
-        sed_model_module.SEDModel.predict_state = orig_predict_state
+        sed_model_module.SEDModel._predict_state_scaled = orig_predict_state
 
     assert result.all_lums.size > 0
     assert jnp.all(jnp.isfinite(result.all_lums))

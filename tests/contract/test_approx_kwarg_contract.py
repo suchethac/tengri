@@ -180,7 +180,7 @@ def test_wave_precomp_n_z_changes_free_z_interpolation(free_z_spec, ssp, obs):
     chex.assert_tree_all_finite(phot_coarse)
     chex.assert_tree_all_finite(phot_fine)
     # Close, but not bit-identical — proves the grids differ.
-    assert jnp.allclose(phot_coarse, phot_fine, rtol=0.05)
+    assert jnp.allclose(phot_coarse, phot_fine, rtol=0.05, atol=0.0)
     assert not jnp.array_equal(phot_coarse, phot_fine), (
         "n_z appears to be silently ignored — coarse and fine ztables give "
         "identical photometry, which means the user override didn't flow "
@@ -201,7 +201,7 @@ def test_wave_precomp_z_bounds_clip_the_grid(free_z_spec, ssp, obs):
     params_inside = {"redshift": jnp.asarray(1.0)}
     phot_narrow_inside = narrow.predict_photometry(params_inside)
     phot_wide_inside = wide.predict_photometry(params_inside)
-    assert jnp.allclose(phot_narrow_inside, phot_wide_inside, rtol=0.02)
+    assert jnp.allclose(phot_narrow_inside, phot_wide_inside, rtol=0.02, atol=0.0)
 
     # Outside the narrow grid but inside the wide one — outputs differ
     # measurably, proving z_min/z_max actually constrain the LUT.
@@ -377,5 +377,5 @@ def test_cross_galaxy_predict_observables_jit_uses_per_galaxy_values(ssp, obs):
     # Cross-check: each result agrees with the non-JIT path on the same
     # model, confirming the per-galaxy fixed value flowed through both
     # the orchestrator chain and the observation projection.
-    assert jnp.allclose(phot1, m1.predict_observables({}).phot_fnu, rtol=1e-12)
-    assert jnp.allclose(phot2, m2.predict_observables({}).phot_fnu, rtol=1e-12)
+    assert jnp.allclose(phot1, m1.predict_observables({}).phot_fnu, rtol=1e-12, atol=0.0)
+    assert jnp.allclose(phot2, m2.predict_observables({}).phot_fnu, rtol=1e-12, atol=0.0)

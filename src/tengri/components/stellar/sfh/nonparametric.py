@@ -40,7 +40,7 @@ References
 - Leja+2019 (arXiv:1811.03637): Continuity and ContinuityFlex SFH priors.
 - Johnson+2021: Prospector implementation.
 - Tacchella et al. 2022, ApJ, 926, 134 (arXiv:2102.11954): Bursty continuity.
-- Wang et al. 2024 (arXiv:2401.12198): Prospector-β agebins scheme.
+- Wang et al. 2023 (arXiv:2302.08486): Prospector-β agebins scheme.
 - Suess et al. 2022 (ApJ 935, 146; arXiv:2207.02883): PSB flexible-zone SFH.
 
 """
@@ -596,7 +596,7 @@ def make_agebins_from_zred(
     n_bins: int = 7,
     cosmo=None,
 ) -> np.ndarray:
-    """Redshift-dependent SFH bin edges (Prospector-β scheme, Wang+2024).
+    """Redshift-dependent SFH bin edges (Prospector-β scheme, Wang+2023).
 
     Constructs bin edges capped at the age of the universe at ``zred`` so
     that no bin extends into the future. For ``zred <= 3`` the youngest two
@@ -648,7 +648,8 @@ def make_agebins_from_zred(
     ----------
     .. [1] B. D. Johnson et al., "Stellar Population Inference," ApJS, 254,
        22 (2021). arXiv:2012.01426. https://doi.org/10.3847/1538-4365/abef67
-    .. [2] S. Wang et al., "Prospector-β," arXiv:2401.12198 (2024).
+    .. [2] B. Wang et al., "Inferring More from Less: Prospector as a Photometric
+       Redshift Engine in the Era of JWST," arXiv:2302.08486 (2023).
 
     Examples
     --------
