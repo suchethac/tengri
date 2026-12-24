@@ -6240,6 +6240,20 @@ def _translate_igm(igm_dict: dict, result: dict) -> None:
     if igm_dict.get("patchy", False):
         result["igm_patchy"] = True
 
+    if igm_type == "asada25":
+        # The three keys replace the published N_HI(z) relation by a logistic one. A
+        # subset would leave the others at defaults that are not the published curve.
+        cgm_keys = ("log_nhi", "z_mid", "dz")
+        missing = [k for k in cgm_keys if not {k, f"igm_{k}"} & set(igm_dict)]
+        if len(missing) < len(cgm_keys):
+            if missing:
+                raise ParameterError(
+                    f"igm={{'type': 'asada25'}} is missing {', '.join(missing)}. 'log_nhi', "
+                    "'z_mid' and 'dz' together replace the published N_HI(z) relation by a "
+                    "logistic one: give all three, or none for the published relation."
+                )
+            result["igm_cgm_logistic"] = True
+
     # ``dla`` accepts either the legacy boolean form (``dla=True``) or the
     # nested-dict form ``dla={'log_n_hi': Uniform(...), '*': FREE, ...}``;
     # both activate the DLA absorber (closes #507). The per-parameter
