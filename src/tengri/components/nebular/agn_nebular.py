@@ -794,8 +794,6 @@ class SynthesizerNLRBackend:
     has_continuum = False
 
     def __init__(self, grid_path: str | Path) -> None:
-        # Stored so the lazy singleton accessors can detect a grid-path change
-        # on repeat calls (without it, the second call AttributeErrors).
         self.grid_path = str(grid_path)
         self.grid = _load_synthesizer_nlr_grid(grid_path)
 

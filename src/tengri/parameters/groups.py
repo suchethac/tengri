@@ -2584,7 +2584,7 @@ def _check_met_bins_fit_cosmic_age(resolved: dict, kwargs: dict) -> None:
         return  # No lookback-time bins to check
 
     # Use configured bin edges if provided, otherwise the default (see #2433).
-    bin_edges_log_yr = met_block.get("met_bin_edges_log_yr", _DEFAULT_MET_BIN_EDGES_LOG_YR)
+    bin_edges_log_yr = met_block.get("met_bin_edges_log_yr", tuple(_DEFAULT_MET_BIN_EDGES_LOG_YR))
 
     # Convert log10(yr) to Gyr: 10^x yr = 10^(x-9) Gyr
     bin_edges_gyr = [10.0 ** (log_yr - 9.0) for log_yr in bin_edges_log_yr]
