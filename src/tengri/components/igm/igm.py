@@ -1257,7 +1257,8 @@ def igm_parametric_factor(
     where :math:`\tau_{\rm DW}` is the patchy-reionization damping wing and
     Gunn-Peterson term (:func:`igm_transmission_patchy`), :math:`\tau_{\rm CGM}` the
     logistic-column CGM damping wing and :math:`T_{\rm DLA}` the damped Lyman-alpha
-    absorber; each factor is 1 when its flag is off. :func:`igm_absorption` is :func:`igm_mean_transmission` times this factor.
+    absorber; each factor is 1 when its flag is off. :func:`igm_absorption` is
+    :func:`igm_mean_transmission` times this factor.
 
     Parameters
     ----------
