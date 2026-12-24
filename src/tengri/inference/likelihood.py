@@ -253,7 +253,7 @@ def build_base_likelihood(context: InferenceContext):
         raise NotImplementedError(
             "Combined calibration marginalization + fitted (non-marginalized) "
             "emission-line amplitudes is not currently supported. "
-            "Use eline_marginalize=True (with optional eline_prior_type) for "
+            'Use LineTreatment(mode="marginalized") (with optional prior_type) for '
             "the standard Prospector-style configuration, or set "
             "PolynomialCalibration(marginalize=False)."
         )
@@ -908,11 +908,13 @@ def _require_cloudy_prior_params(context: InferenceContext) -> None:
     missing = [name for name in _CLOUDY_PRIOR_PARAMS if name not in declared]
     if missing:
         raise ValueError(
-            'eline_prior_type="cloudy" evaluates the line ratios at met_logzsol and neb_logU, '
+            'LineTreatment(prior_type="cloudy") evaluates the line ratios at '
+            "met_logzsol and neb_logU, "
             f"and this model declares no {' or '.join(missing)}. A metallicity mode that "
             "derives or splits Z (ramp, two_step, chem_evol) declares no met_logzsol, and a "
             "nebular backend without an ionization parameter declares no neb_logU. Use "
-            'eline_prior_type="flat" for this model, or declare the parameter (a Fixed value '
+            'LineTreatment(prior_type="flat") for this model, or declare the '
+            "parameter (a Fixed value "
             "is enough)."
         )
 

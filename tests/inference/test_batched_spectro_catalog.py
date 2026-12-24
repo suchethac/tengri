@@ -274,7 +274,6 @@ def _per_galaxy_mass_draws(ssp, galaxy, n_draws: int) -> np.ndarray:
         data=galaxy.flux,
         noise=1.0 / np.sqrt(np.asarray(galaxy.ivar)),
         data_type="spectroscopy",
-        eline_marginalize=True,
         approx=None,
     )
     post = fitter.run(

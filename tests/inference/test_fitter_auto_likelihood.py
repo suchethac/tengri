@@ -58,7 +58,7 @@ def _make_helper_only_fitter(
     are invoked via the likelihood module so we don't need a real :class:`Fitter`
     instance (which spawns a background compile thread we don't want for unit tests).
     """
-    spec = SimpleNamespace(all_params=[], free_params=[])
+    spec = SimpleNamespace(all_params=[], free_params=[], untied=lambda: spec)
     obs = SimpleNamespace(n_data_phot=n_data_phot)
     model = SimpleNamespace(observation=obs)
     return SimpleNamespace(
@@ -216,6 +216,7 @@ def test_eline_cloudy_prior_auto_builds_cloudy_likelihood():
     )
     fitter._eline_prior_type = "cloudy"
     fitter.spec = SimpleNamespace(all_params=["met_logzsol", "neb_logU"], free_params=[])
+    fitter.spec.untied = lambda: fitter.spec
     fitter._eline_wavelengths = jnp.array([6564.6, 4861.3])
     fitter._eline_independent_wavelengths = jnp.array([6564.6, 4861.3])
     fitter._eline_constraint_matrix = jnp.eye(2)
@@ -411,6 +412,7 @@ def test_cal_marg_plus_eline_cloudy_auto_builds_combined_adapter_cloudy():
     )
     fitter._eline_prior_type = "cloudy"
     fitter.spec = SimpleNamespace(all_params=["met_logzsol", "neb_logU"], free_params=[])
+    fitter.spec.untied = lambda: fitter.spec
     fitter._eline_prior_sigma = 1e10
     fitter._eline_wavelengths = jnp.array([6564.6, 4861.3])
     fitter._eline_independent_wavelengths = jnp.array([6564.6, 4861.3])

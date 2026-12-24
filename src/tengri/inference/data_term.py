@@ -86,9 +86,10 @@ class DataTermOptions:
     cal_prior_sigma : float, optional
         Gaussian prior width on the calibration coefficients.
     eline_marginalize : bool or None, optional
-        Emission-line marginalization. ``None`` takes the spectroscopy ``eline_mode``.
+        Whether the line amplitudes are marginalized. Filled from the observation's
+        ``LineTreatment`` by :func:`resolve_data_term_options`; None until then.
     eline_prior_type : str or None, optional
-        Line-amplitude prior, ``"flat"`` or ``"model"``. ``None`` takes the config's value.
+        Line-amplitude prior, filled from the same place; None until then.
     use_components : bool, optional
         Route the forward model through its component-split path.
     eline_band_columns : bool, optional
@@ -539,8 +540,7 @@ def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedD
         The forward model whose ``observation.line_treatment`` carries the mode, the prior
         type and the line catalog.
     options : DataTermOptions
-        The requested options. ``eline_marginalize`` and ``eline_prior_type`` may be
-        ``None`` to take the config's value.
+        The requested options.
 
     Returns
     -------
@@ -558,22 +558,13 @@ def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedD
     has_lines_data = options.data_type in ("spectroscopy", "joint", "photometry")
     eline_mode = treatment.mode
 
-    eline_marginalize = options.eline_marginalize
-    if eline_marginalize is None:
-        eline_marginalize = eline_mode == "marginalized"
-    eline_marginalize = bool(eline_marginalize) and has_lines_data
-
+    eline_marginalize = eline_mode == "marginalized" and has_lines_data
     eline_fitted = eline_mode == "fitted" and has_lines_data
-
-    eline_prior_type = options.eline_prior_type
-    if eline_prior_type is None:
-        eline_prior_type = treatment.prior_type
-
     resolved = ResolvedDataTerm(
         options=replace(
             options,
             eline_marginalize=eline_marginalize,
-            eline_prior_type=eline_prior_type,
+            eline_prior_type=treatment.prior_type,
         ),
         eline_fitted=eline_fitted,
         eline_wavelengths=None,

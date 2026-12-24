@@ -1629,3 +1629,23 @@ ones, and the old `cal_n_poly` default was 3: pass those values to keep a fit un
 ## Photometry accepts `calibration=ZeroPoints(...)` (#3547)
 
 - `Photometry.from_names([...], calibration=tengri.ZeroPoints(prior_sigma=0.02))` fits per-band photometric zero-point errors, multiplying each band's model flux by `1 + e_b` with `e_b ~ Gaussian(0, prior_sigma)`; `prior_sigma` has no default (one number or one per band), `marginalize=False` samples `phot_zp_offset_<filter>` per band, and `marginalize=True` integrates them out without adding a parameter.
+
+## `SEDModel.from_config` is removed (2026-12-24, #3547)
+
+`SEDModel.from_config`, `build_model_from_config`, the `[from_config]` table of `defaults.toml` and `resolve_short_names` are gone, with no alias. This also ends the 2026-09-09 entry above. `SEDModel.build` is the one way to build a model:
+
+| Old spelling | New spelling |
+| --- | --- |
+| `SEDModel.from_config(..., dust_attenuation_law="calzetti")` | `SEDModel.build(..., dust_attenuation={"type": "two_component", "law": "calzetti", "all_params": Fixed(DEFAULT)})` |
+
+## Emission-line marginalization moves to `Observation` (#3547)
+
+**Breaking.** The `eline_marginalize` and `eline_prior_type` arguments are removed from `Fitter`. These choices now live exclusively on the `Observation` via `LineTreatment`.
+
+| Old `Fitter` argument | New `Observation` configuration |
+| --- | --- |
+| `eline_marginalize=True` | `Observation(line_treatment=LineTreatment(mode="marginalized"))` |
+| `eline_marginalize=False` | `Observation(line_treatment=LineTreatment(mode="off"))` |
+| `eline_prior_type="flat"` | `Observation(line_treatment=LineTreatment(prior_type="flat"))` |
+| `eline_prior_type="cloudy"` | `Observation(line_treatment=LineTreatment(prior_type="cloudy"))` |
+| `eline_prior_type="model"` | `Observation(line_treatment=LineTreatment(prior_type="model"))` |

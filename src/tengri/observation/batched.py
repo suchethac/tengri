@@ -774,7 +774,7 @@ def template_policy(model) -> TemplatePolicy:
     spectroscopy = getattr(observation, "spectroscopy", None) if observation else None
     if spectroscopy is None:
         raise ValueError("template model has no spectroscopy configured")
-    free = set(model.spec.free_params)
+    free = set(model.spec.untied().free_params)
     sigma_v_zero = "sigma_v_kms" not in free and float(model._get_sigma_v_kms({})) == 0.0
     photometry = getattr(observation, "photometry", None)
     return TemplatePolicy(
@@ -1072,7 +1072,7 @@ def _bucket_lsf_pad(model, spec: SpectroBatchSpec, rows: list[dict]) -> int:
     """
     sigma_v = (
         _LSF_MAX_SIGMA_KMS
-        if "sigma_v_kms" in model.spec.free_params
+        if "sigma_v_kms" in model.spec.untied().free_params
         else float(model._get_sigma_v_kms({}))
     )
     n_bins = None if spec.grid_kind == "log_uniform" else spec.lsf_n_bins
