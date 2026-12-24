@@ -259,6 +259,11 @@ schema objects you build them from was a discoverability asymmetry; the family
 is the natural top-level surface for constructing an `Observation` /
 `ForwardModel` / `Catalog`, so it is advertised, not demoted.
 
+**Re-promoted in #3547:** `Posterior`, the object every fit returns, is back in
+`tengri.__all__` because the published docs write `tengri.Posterior`. The
+sub-namespace paths `tengri.results.Posterior` and `tengri.inference.Posterior`
+name the same class and still work.
+
 The three names that still warn — `LineFluxData`, `SpectralIndexDef`,
 `SpectralIndexData` — are rarely-used (line-flux measurements and Lick
 spectral indices). The warning encourages new code to use the
