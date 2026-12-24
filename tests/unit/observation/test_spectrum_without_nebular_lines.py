@@ -6,7 +6,7 @@ the likelihood) needs the model spectrum without the model's own lines, while th
 photometry keeps them. The Cue component publishes the line share of its SED,
 ``nebular_line_frac = lines / (continuum + lines)``, when built with
 ``neb={"type": "cue", "publish_line_fraction": True}``. The dust components that
-republish ``sed_nebular`` reddened (``two_component``, ``age_binned``) multiply it
+support the flag (``two_component``, ``age_binned``) multiply ``sed_nebular``
 by one transmission T(lambda), so ``frac * sed_nebular`` is the attenuated line
 SED for any law, and the spectrum drops it from the instrument-only group.
 """
@@ -206,9 +206,8 @@ def test_flag_requires_cue_without_dig(ssp):
         _cue_model(ssp, nebular_lines=False, publish_line_fraction=False)
 
 
-def test_flag_refuses_dust_that_keeps_sed_nebular_intrinsic(ssp):
-    """single_component leaves ``derived['sed_nebular']`` unattenuated, so the
-    fraction times it would not be the line light in the spectrum."""
+def test_flag_refuses_single_component_dust(ssp):
+    """``nebular_lines=False`` is supported for two_component, age_binned and no dust only."""
     with pytest.raises(ValueError, match="two_component"):
         _cue_model(ssp, nebular_lines=False, publish_line_fraction=True, dust="single_component")
 

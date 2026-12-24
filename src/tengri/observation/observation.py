@@ -166,12 +166,19 @@ def _has_instrument_only_group(state) -> bool:
     return any(key in state.derived for key in _INSTRUMENT_ONLY_KEYS)
 
 
+def _screened_shock_lnu(derived) -> jnp.ndarray | None:
+    """Shock light [erg/s/Hz] behind the dust, or as emitted when no dust screens it."""
+    screened = derived.get("sed_shock_attenuated")
+    return derived.get("sed_shock") if screened is None else screened
+
+
 def _instrument_only_rest_sed(state) -> jnp.ndarray:
     """Rest-frame light that receives the instrument kernel alone (#2519, #2565).
 
     ``sed_nebular + sed_shock + sed_agn_lines_attenuated + sed_line_contrib``, each zeros
-    when its component is absent. The one definition both kernel splits read, so the
-    two cannot disagree on the group.
+    when its component is absent, all behind the dust screen like the total they are
+    subtracted from (:func:`_screened_shock_lnu`). The one definition both kernel splits
+    read, so the two cannot disagree on the group.
 
     Parameters
     ----------
@@ -183,7 +190,11 @@ def _instrument_only_rest_sed(state) -> jnp.ndarray:
     ndarray, shape (n_wave,)
         Instrument-only light [erg/s/Hz], pre-IGM.
     """
-    return sum(jnp.asarray(state.derived.get(key, 0.0)) for key in _INSTRUMENT_ONLY_KEYS)
+    published = {
+        **{key: state.derived.get(key) for key in _INSTRUMENT_ONLY_KEYS},
+        "sed_shock": _screened_shock_lnu(state.derived),
+    }
+    return sum(jnp.asarray(0.0 if lnu is None else lnu) for lnu in published.values())
 
 
 #: The one wording of the refusal, raised at build time (``SEDModel``) and at
@@ -2846,6 +2857,16 @@ class Observation:
             nebular_dust = nebular_phi * t_single
         # else: no dust LUT published, leave total_spec_lnu unattenuated.
 
+        # The shock has no pixel table: its screened SED is averaged over the lattice cells
+        # and, like the nebular light, takes the instrument kernel alone.
+        sed_shock = _screened_shock_lnu(state.derived)
+        if sed_shock is not None:
+            from tengri.observation.spectrum import lattice_cell_lnu
+
+            shock_cells = lattice_cell_lnu(state.derived["spec_eff_waves"], state.wave, sed_shock)
+            total_spec_lnu = total_spec_lnu + shock_cells
+            nebular_dust = nebular_dust + shock_cells
+
         # A line contributor's light has its own screen (inside its table) and takes the
         # instrument kernel alone, like the nebular emission.
         contrib_phi = state.derived.get("line_contrib_spec_lnu_precomp")
@@ -2928,6 +2949,7 @@ class Observation:
             if (
                 state.derived.get("nebular_spec_lnu_precomp") is not None
                 or contrib_phi is not None
+                or state.derived.get("sed_shock") is not None
             ):
                 pixel_lnu = pixel_lnu + _at_pixels(nebular_dust, resolution=resolution)
         # #1388: the cell SEDs are hat = L_nu / U; d_L / 2**50 (exact) carries the extra U.

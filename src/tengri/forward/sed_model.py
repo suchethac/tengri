@@ -1174,12 +1174,11 @@ def _warn_agn_dust_double_count(spec) -> None:
         )
 
 
-#: Dust models that republish ``sed_nebular`` multiplied by their nebular
-#: transmission, plus the dust-free model. ``single_component`` and ``wg00``
-#: attenuate ``sed_intrinsic`` as a whole and leave ``derived["sed_nebular"]``
-#: intrinsic, so ``nebular_line_frac * sed_nebular`` would be the unattenuated
-#: line light, not the light in the spectrum.
-_DUST_MODELS_REPUBLISHING_SED_NEBULAR = ("two_component", "age_binned", "off")
+#: Dust models ``Spectroscopy(nebular_lines=False)`` accepts: the line light it removes,
+#: ``nebular_line_frac * sed_nebular``, was checked against these, and against no dust.
+#: ``single_component`` and ``wg00`` also republish ``sed_nebular`` reddened, but the
+#: removal has not been checked with them.
+_DUST_MODELS_FOR_NEBULAR_LINES_OFF = ("two_component", "age_binned", "off")
 
 
 #: Smallest resolving power that resolves the Mg b / Fe region (#3487).
@@ -1299,7 +1298,7 @@ def _validate_nebular_lines_in_spectrum(spec, observation) -> None:
     ValueError
         If ``publish_line_fraction`` is set with DIG active, or
         ``nebular_lines=False`` is requested without the Cue fraction or with a
-        dust model that leaves ``sed_nebular`` unattenuated.
+        dust model outside ``_DUST_MODELS_FOR_NEBULAR_LINES_OFF``.
     """
     from tengri.components.nebular.nebular_grid_precompute import _dig_may_be_active
     from tengri.observation.observation import NEBULAR_LINES_OFF_NEEDS_FRACTION
@@ -1322,12 +1321,11 @@ def _validate_nebular_lines_in_spectrum(spec, observation) -> None:
             f"publish_line_fraction={publishes})."
         )
     dust_model = getattr(spec, "dust_model", None)
-    if dust_model not in _DUST_MODELS_REPUBLISHING_SED_NEBULAR:
+    if dust_model not in _DUST_MODELS_FOR_NEBULAR_LINES_OFF:
         raise ValueError(
             f"Spectroscopy(nebular_lines=False) needs dust_attenuation type 'two_component' "
-            f"or 'age_binned', or no dust (got {dust_model!r}): those republish "
-            "derived['sed_nebular'] attenuated, while the others leave it unattenuated, so "
-            "the line light removed from the spectrum would not match the light in it."
+            f"or 'age_binned', or no dust (got {dust_model!r}): removing the line light "
+            "from the spectrum is not supported with the other dust models."
         )
 
 

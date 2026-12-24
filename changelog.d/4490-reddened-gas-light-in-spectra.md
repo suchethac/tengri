@@ -1,0 +1,3 @@
+Fixed
+- Spectra of models with dust broaden the reddened shock light. The projection separates gas light, which takes the instrument kernel alone, from starlight, which also takes the velocity kernel, and it subtracted the unreddened shock light from the reddened total. Around strong lines this gave wrong and, at a velocity dispersion of 300 km/s, negative flux. `two_component` and `age_binned` dust were affected for shocks, and `wg00` for nebular light. Photometry, infrared luminosity and line fluxes were right and are unchanged. (#4490)
+- `approx=SpectrumPrecomp()` works for models with a shock, with or without dust. It raised an error before. (#4491)

@@ -2135,6 +2135,8 @@ class DustSEDComponent(TemplateThreading):
             derived_overrides["sed_nebular"] = sed_neb_attenuated
         if sed_agn_lines_attenuated is not None:
             derived_overrides["sed_agn_lines_attenuated"] = sed_agn_lines_attenuated
+        if sed_shock_unatt is not None:
+            derived_overrides["sed_shock_attenuated"] = sed_shock_attenuated
         # Discrete emission-line catalog, reddened in 2c with the same screen
         # as the nebular continuum above (#1867). Absent when no photoionized
         # backend published a catalog; consumers then fall back to the

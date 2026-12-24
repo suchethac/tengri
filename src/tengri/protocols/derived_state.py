@@ -611,6 +611,9 @@ class DerivedState:
     #: component when built with ``publish_line_fraction=True``; read by
     #: ``Spectroscopy(nebular_lines=False)`` to drop the lines from the spectrum.
     nebular_line_frac: jnp.ndarray | None = None
+    #: ``sed_shock`` after the dust screen, published by the dust component that ran; absent
+    #: when no dust screens the shock (then ``sed_shock`` is the observed light).
+    sed_shock_attenuated: jnp.ndarray | None = None
     sed_shock: jnp.ndarray | None = None
     line_waves: jnp.ndarray | None = None
     #: Linear erg/s (or photons/s) value: ~1e42 to 1e49, above the float32

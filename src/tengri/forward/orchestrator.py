@@ -324,6 +324,7 @@ _CANONICAL_UNITS: dict[str, str] = {
     # 2026-05-17 convention).
     "sed_nebular": "erg/s/Hz",
     "nebular_line_frac": "",
+    "sed_shock_attenuated": "erg/s/Hz",
     "sed_shock": "erg/s/Hz",
     "line_waves": "Angstrom",
     "line_lums": "erg/s",
@@ -489,6 +490,7 @@ _SED_UNIT_CARRIED: frozenset[str] = frozenset(
         "sed_nebular_attenuated_precomp",
         "sed_radio",
         "sed_shock",
+        "sed_shock_attenuated",
         "sed_shock_attenuated_precomp",
         "sed_xray",
         "shock_phot_lnu_attenuated_precomp",

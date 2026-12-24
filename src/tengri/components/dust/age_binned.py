@@ -939,6 +939,8 @@ class AgeBinnedDustComponent(TemplateThreading):
             derived_overrides["sed_nebular"] = sed_neb_attenuated
         if log_line_lums_attenuated is not None:
             derived_overrides["log_line_lums_attenuated"] = log_line_lums_attenuated
+        if _sed_shock is not None:
+            derived_overrides["sed_shock_attenuated"] = sed_shock_attenuated
 
         return state.with_(
             sed_intrinsic=sed_total,

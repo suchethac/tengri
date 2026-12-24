@@ -426,6 +426,11 @@ class WG00AttenuationSEDComponent(TemplateThreading):
             log_L_absorbed=log_l_absorbed,
             sed_dust_attenuated=attenuated,
         )
+        # The nebular light is republished through the same screen as the total: the
+        # spectrum projection subtracts it from the reddened total.
+        _sed_neb = state.derived.get("sed_nebular")
+        if _sed_neb is not None:
+            derived_overrides["sed_nebular"] = jnp.asarray(_sed_neb) * attenuation
         # Attenuate line catalog if present in state (#2541).
         _line_waves = state.derived.get("line_waves")
         _log_line_lums = state.derived.get("log_line_lums")
