@@ -2199,9 +2199,14 @@ jobs:
             paths: tests/regression/precision/test_float32_all_recipes.py tests/regression/precision/test_model_families_across_x64_states.py
             timeout: 120
           # tests/regression/test_h2_mock_recovery.py has its own entry; the
-          # four-tree entry above ignores it.
+          # four-tree entry above ignores it. --each-test gives every test its
+          # own process: JAX never frees a compiled program, so the file's 4
+          # parametrized cases of 8 fits each grew to 6.7 GB after case 1 and
+          # 11.2 GB partway through case 2, and the 16 GB runner was killed in
+          # the fourth.
           - suite: h2-mock-recovery
             paths: tests/regression/test_h2_mock_recovery.py
+            each_test: --each-test
             timeout: 120
           - suite: contract
             paths: tests/contract
@@ -2372,7 +2377,7 @@ jobs:
           if [ -n "${{ matrix.of }}" ]; then
             python -X faulthandler -m pytest $(python tools/ci_split_paths.py --root tests/inference --part ${{ matrix.part }} --of ${{ matrix.of }} --join --durations tools/ci_inference_durations.json) -v --ignore=tests/crossval -m 'not crossval and not population_fit and not vi and not weekly' -n 0 --timeout=600 --timeout-method=signal --durations=30
           else
-            python tools/ci_pytest_per_file.py ${{ matrix.paths }} -m 'slow and not population_fit and not vi and not weekly' ${{ matrix.ignore }} ${{ matrix.select }}
+            python tools/ci_pytest_per_file.py ${{ matrix.paths }} -m 'slow and not population_fit and not vi and not weekly' ${{ matrix.ignore }} ${{ matrix.select }} ${{ matrix.each_test }}
           fi
         timeout-minutes: ${{ matrix.timeout }}
       # The slow contract tests are NOT run here. They run in the

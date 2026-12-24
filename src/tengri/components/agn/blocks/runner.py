@@ -84,6 +84,7 @@ from tengri.components.agn.blocks._grahsp_recipe import (
     grahsp_unbudgeted_lines,
 )
 from tengri.components.agn.blocks._grid_support import (
+    WARN_ONLY_SUPPORT,
     block_grid_support,
     describe_clipping,
 )
@@ -383,6 +384,24 @@ DEFAULT_BLOCK_SELECTORS: dict[str, str] = {
 }
 
 
+def _with_derived_eddington_range(
+    param_support: dict[str, tuple[float, float]],
+) -> dict[str, tuple[float, float]]:
+    """``param_support`` with ``agn_log_ledd`` spanning the ratios a deriving disc can reach.
+
+    Such a disc replaces the declared ``agn_log_ledd`` in every line block (#3750), so the
+    declared value says nothing about where on the grid the model sits.
+    """
+    if not {"agn_log_lbol", "agn_log_mbh"} <= param_support.keys():
+        return {k: v for k, v in param_support.items() if k != "agn_log_ledd"}
+    (l_lo, l_hi), (m_lo, m_hi) = param_support["agn_log_lbol"], param_support["agn_log_mbh"]
+    derived = (
+        float(derived_log_eddington_ratio(l_lo, m_hi)),
+        float(derived_log_eddington_ratio(l_hi, m_lo)),
+    )
+    return {**param_support, "agn_log_ledd": derived}
+
+
 def validate_block_recipe(
     *,
     agn_disc_block: str,
@@ -607,6 +626,8 @@ agn_torus_block, agn_attenuation_block : str
     # Checked per (block, param) because the same parameters are shared with
     # grid-free analytic discs that legitimately want the wider support.
     if param_support:
+        if selectors["disc"] in EDDINGTON_DERIVING_DISCS:
+            param_support = _with_derived_eddington_range(param_support)
         for category, name in selectors.items():
             for pname, (g_lo, g_hi) in block_grid_support(category, name).items():
                 active = param_support.get(pname)
@@ -618,6 +639,21 @@ agn_torus_block, agn_attenuation_block : str
                 if detail is None:
                     continue  # no reachable value can be clipped
                 extent = f"[{g_lo:g}, {g_hi:g}]"
+                if (f"agn.{category}", name) in WARN_ONLY_SUPPORT:
+                    _emit(
+                        f"Composable AGN: {pname} reaches [{active[0]:g}, {active[1]:g}], but the "
+                        f"{name!r} {category} grid covers {extent}. Outside it the lines are "
+                        "extrapolated for at most half a grid spacing (metallicity: not at all) "
+                        "and then held at that value, where they no longer respond to "
+                        f"{pname}. Keep {pname} within {extent} to stay on the grid."
+                        + (
+                            " This disc sets it from agn_log_lbol and agn_log_mbh."
+                            if pname == "agn_log_ledd"
+                            and selectors["disc"] in EDDINGTON_DERIVING_DISCS
+                            else ""
+                        )
+                    )
+                    continue
                 _emit(
                     f"Composable AGN: {pname} with the {name!r} {category} "
                     f"block: {detail}. The SED there is bit-identical to the "
