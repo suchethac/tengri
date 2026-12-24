@@ -118,16 +118,16 @@ def test_dir_returns_the_curated_list():
 #: each with the reason it is absent from ``__all__``.
 #:
 #: This gap is **by design**, and it looks exactly like a bug: two published
-#: lists over one namespace, differing by ten names, one of them
-#: ``Posterior``. It has been diagnosed as "missing exports" three times and
-#: measurement refuted it every time (#1692 is the third). The rule is in
+#: lists over one namespace, differing by nine names. It has been diagnosed
+#: as "missing exports" three times and measurement refuted it
+#: every time (#1692 is the third). The rule is in
 #: ``docs/dev/api_migration_v0.x.md``: where a symbol's canonical home is a
 #: sub-namespace, that is the import path we teach, so the name stays out of
 #: the star-import contract while remaining reachable — and worth completing —
 #: as ``tengri.<name>``.
 #:
 #: ``DELIBERATELY_NOT_IN_ALL`` in ``test_module_docstring_is_honest.py`` pins
-#: the same intent for four names, but it is a hand-picked list over a
+#: the same intent for three names, but it is a hand-picked list over a
 #: different (larger) set — importable-but-not-exported, which includes names
 #: the menu deliberately hides, like ``Fitter``. It never covered this gap,
 #: which is why diffing the two *published* lists kept looking novel.
@@ -135,7 +135,6 @@ CURATED_NOT_STAR_EXPORTED = {
     "Instrument": "canonical home tengri.observation",
     "ParameterInformation": "canonical home tengri.inference",
     "PopulationPosterior": "canonical home tengri.inference",
-    "Posterior": "canonical home tengri.inference (also in DELIBERATELY_NOT_IN_ALL)",
     "__version__": "a dunder: in __all__ it would shadow the importer's own __version__",
     "cite": "canonical home tengri.citations",
     "generate_mock": "canonical home tengri.analysis",

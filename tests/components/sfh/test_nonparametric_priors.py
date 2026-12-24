@@ -10,8 +10,6 @@ functions themselves are tested elsewhere.
 
 from __future__ import annotations
 
-from typing import ClassVar
-
 import numpy as np
 import pytest
 
@@ -69,30 +67,12 @@ class TestContinuityFlexPrior:
 
 
 class TestBurstyContinuityPrior:
-    """Tacchella+2022 ApJ 926, 134: piecewise sigma = 1.0 (young) / 0.3 (old).
+    """Tacchella+2022 ApJ 927, 170: every log-SFR ratio ~ Student-t(0, 1.0, df=2)."""
 
-    For DEFAULT_BIN_EDGES_GYR = [0, 0.03, 0.1, 0.3, 1.0, 3.0, 6.0, 13.7] and
-    t_split = 1.0 Gyr, ratio i has younger-edge bin_edges_gyr[i+1]:
-        i=0 -> 0.03 Gyr < 1.0 -> sigma=1.0
-        i=1 -> 0.10 Gyr < 1.0 -> sigma=1.0
-        i=2 -> 0.30 Gyr < 1.0 -> sigma=1.0
-        i=3 -> 1.00 Gyr (not strictly less) -> sigma=0.3
-        i=4 -> 3.00 Gyr -> sigma=0.3
-        i=5 -> 6.00 Gyr -> sigma=0.3
-    """
-
-    EXPECTED_SIGMAS: ClassVar = [1.0, 1.0, 1.0, 0.3, 0.3, 0.3]
-
-    def test_sigma_schedule_matches_tacchella2022(self):
+    def test_six_ratios_use_studentt_1p0_df2(self):
         spec = SFH_REGISTRY["bursty_continuity"]
-        for i, expected in enumerate(self.EXPECTED_SIGMAS):
-            _assert_studentt(spec.params[f"sfh_burstcont_ratio_{i}"].default, sigma=expected)
-
-    def test_t_split_setting_is_1_gyr(self):
-        spec = SFH_REGISTRY["bursty_continuity"]
-        assert spec.settings["sfh_burstcont_t_split_gyr"] == 1.0
-        assert spec.settings["sfh_burstcont_scale_young"] == 1.0
-        assert spec.settings["sfh_burstcont_scale_old"] == 0.3
+        for i in range(6):
+            _assert_studentt(spec.params[f"sfh_burstcont_ratio_{i}"].default, sigma=1.0)
 
 
 class TestDirichletPrior:

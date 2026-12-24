@@ -77,7 +77,7 @@ def test_snap_to_nebular_catalog_runs_no_forward(_cue_fixture_available, full_ca
     published = np.asarray(model.predict_state({}).derived["line_waves"])
     expected = _snap_against(published, _TARGETS)
 
-    with mock.patch.object(SEDModel, "predict_state", _forward_raises):
+    with mock.patch.object(SEDModel, "_predict_state_scaled", _forward_raises):
         snapped = np.asarray(_snap_to_nebular_catalog(model, _TARGETS))
 
     np.testing.assert_array_equal(snapped, expected)
