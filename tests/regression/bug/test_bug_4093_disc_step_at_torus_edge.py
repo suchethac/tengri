@@ -82,7 +82,7 @@ def test_dust_free_sightlines_follow_anisotropy_law():
     """Between nodes, on dust-free sightlines the disc follows law(mu) up to the edge.
 
     For oa = 40 (edge at 50 deg) the physical disc ratio disc(i)/disc(0) at 5000 A,
-    normalized by its value at i = 40 deg, equals law(i)/law(40) within 2 % for
+    normalized by its value at i = 40 deg, equals law(i)/law(40) within 0.9 % for
     i = 42.5, 45, 47.5, 49.9 deg (all dust-free). The stored ``incl_native`` is converted
     to the physical scale with the stored inclination norm read off the grid, so the
     norm(0)/norm(i) factor does not masquerade as an anisotropy trend.
@@ -134,7 +134,7 @@ def test_dust_free_sightlines_follow_anisotropy_law():
         mu = float(np.cos(np.radians(i_deg)))
         measured = phys[i_deg] / phys_40
         expected = float(_disc_anisotropy(jnp.asarray(mu))) / law_40
-        assert measured == pytest.approx(expected, rel=2e-2), (
+        assert measured == pytest.approx(expected, rel=9e-3), (
             "dust-free disc must follow the anisotropy law up to the torus edge: "
             f"i={i_deg} deg, oa=40 deg: {measured:.4f} vs law ratio {expected:.4f}"
         )
@@ -249,7 +249,7 @@ def test_opening_angle_between_nodes():
     """oa = 45 deg (edge at 45 deg): i = 44 deg follows the law, i = 46 deg is obscured.
 
     i = 44 deg is dust-free: physical disc ratio relative to face-on equals law(mu)
-    within 2 %. i = 46 deg is obscured and lies below half the law value.
+    within 0.9 %. i = 46 deg is obscured and lies below half the law value.
     """
     from tengri.components.agn.blocks import resolve_agn_block
     from tengri.components.agn.skirtor import (
@@ -286,7 +286,7 @@ def test_opening_angle_between_nodes():
 
     measured_44 = physical(44.0)
     expected_44 = float(_disc_anisotropy(jnp.asarray(float(np.cos(np.radians(44.0))))))
-    assert measured_44 == pytest.approx(expected_44, rel=2e-2), (
+    assert measured_44 == pytest.approx(expected_44, rel=9e-3), (
         "dust-free disc just below the edge follows the anisotropy law: "
         f"i=44 deg, oa=45 deg: {measured_44:.4f} vs law {expected_44:.4f}"
     )
@@ -337,3 +337,50 @@ def test_grad_wrt_cos_inc_finite_and_nonzero():
     g = float(jax.grad(loss)(jnp.asarray(float(np.cos(np.radians(45.0))))))
     assert np.isfinite(g), f"gradient of R w.r.t. agn_cos_inc must be finite, got {g}"
     assert g != 0.0, f"gradient of R w.r.t. agn_cos_inc must be non-zero, got {g}"
+
+
+def _component_disc(grid_path, i_deg, oa_deg, wave):
+    from tengri.components.agn.skirtor import create_skirtor_components_from_grid
+
+    fn = create_skirtor_components_from_grid(grid_path)
+    comp = fn(
+        wave,
+        agn_log_lbol=12.0,
+        agn_tau_skirtor=7.0,
+        agn_p_skirtor=1.0,
+        agn_q_skirtor=1.0,
+        agn_oa_skirtor=oa_deg,
+        agn_radius_ratio=20.0,
+        agn_cos_inc=float(np.cos(np.radians(i_deg))),
+        frac_agn=1.0,
+    )
+    return float(comp.disk[0]), float(comp.dust[0])
+
+
+@pytest.mark.usefixtures("_skirtor_grid")
+@pytest.mark.parametrize(("oa_deg", "rtol"), [(40.0, 1e-6), (45.0, 1e-3)])
+def test_component_reader_steps_at_the_torus_edge(oa_deg, rtol):
+    """The separate disc and dust components: the disc steps at the edge, the dust does not.
+
+    From the library's last dust-free node (i = 40 deg for both opening angles) to the edge the
+    disc scales as the anisotropy law, and it drops more than threefold across the edge. Between
+    library opening angles the 30 deg row takes part, whose dust-free nodes reach past i = 40 deg
+    and differ from the law by about 1e-4, hence the wider bound at 45 deg. The
+    torus emission at 10 um changes by less than 1 % over the same 0.02 deg, the control that the
+    step belongs to the disc.
+    """
+    from tengri.components.agn.skirtor import _disc_anisotropy, _find_skirtor_grid
+
+    path, wave = _find_skirtor_grid(), jnp.array([5000.0])
+    edge = 90.0 - oa_deg
+    node = _component_disc(path, 40.0, oa_deg, wave)[0]
+    below = _component_disc(path, edge - 0.01, oa_deg, wave)[0]
+    above = _component_disc(path, edge + 0.01, oa_deg, wave)[0]
+    law = _disc_anisotropy(jnp.cos(jnp.radians(jnp.array([edge - 0.01, 40.0]))))
+    assert below / node == pytest.approx(float(law[0] / law[1]), rel=rtol)
+    assert below > 3.0 * above
+
+    ir = jnp.array([1.0e5])
+    dust_below = _component_disc(path, edge - 0.01, oa_deg, ir)[1]
+    dust_above = _component_disc(path, edge + 0.01, oa_deg, ir)[1]
+    assert dust_below == pytest.approx(dust_above, rel=9e-3)

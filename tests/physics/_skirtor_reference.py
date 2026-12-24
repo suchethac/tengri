@@ -6,7 +6,7 @@ Two kinds of reference live here.
 * ``emitted_pieces`` and ``cone_absorbed`` rebuild the pieces of the SED the component emits
   along a sightline on a wide dense grid from the raw library records (``RawSkirtor``), the one
   normalization scale written out from the native sphere mean, the CIGALE piecewise power-law
-  disc shapes written out again, and the polar dust's closed forms (the Type-1 logistic, the
+  disc shapes written out again, and the polar dust's closed forms (the Type-1 step, the
   absorbed fraction ``1 - exp(-tau)``). The only pieces taken from the implementation are the
   SMC extinction curve ``k(lambda)`` (a tabulated law, Pei 1992) and, for the ADAF disc
   (``disk_type`` 2), its shape.
@@ -14,7 +14,9 @@ Two kinds of reference live here.
   tengri interpolation. It multiplies the stored spectra by their ``norm`` records (the stored
   spectra are divided by their model's dust integral), interpolates them with SciPy's
   ``PchipInterpolator`` one axis at a time in the order of the file (tau, p, q, opening angle,
-  radius ratio, then cos i), and integrates the resulting power laws analytically. It checks the
+  radius ratio, then cos i), and integrates the resulting power laws analytically. The disc is
+  interpolated separately on the dust-free and on the obscured sightlines of each opening angle,
+  because the torus edge ``cos i = sin(oa)`` is a step no cubic can follow. It checks the
   relative flux between inclinations that the component publishes, and the energy the sphere
   carries.
 """
@@ -124,6 +126,29 @@ def pchip_axis0(x, y, xq):
     return PchipInterpolator(x, y, axis=0)(xq)
 
 
+#: The step sits this far [cos i] above ``sin(oa)``: the record at the edge itself is obscured.
+_EDGE = 1.0e-6
+
+
+def direct_light_law(mu):
+    """Disc flux along ``mu`` over face-on without dust (Stalevski et al. 2012, Eq. 1)."""
+    return mu * (1.0 + 2.0 * mu) / 3.0
+
+
+def edge_cos_inc(oa_deg):
+    """``cos i`` above which the sightline misses the torus of opening angle ``oa_deg``."""
+    return np.sin(np.radians(oa_deg)) + _EDGE
+
+
+def is_type1(cos_inc, oa_deg):
+    """Whether polar dust covers the sightline: ``i <= 90 deg - oa``, the edge included.
+
+    The library record at the edge itself is already obscured, so the disc's own switch
+    (``edge_cos_inc``) lies just above the edge and this one just below it.
+    """
+    return cos_inc >= np.sin(np.radians(oa_deg)) - _EDGE
+
+
 class RawSkirtor:
     """The SKIRTOR v3 library read from the file, on the radiative-transfer run's own scale."""
 
@@ -149,8 +174,25 @@ class RawSkirtor:
         self.axes = axes
         self.norm = norm
         self.cubes = {k: v[..., ::-1, :] * norm[..., None] for k, v in cubes.items()}
+        self.cubes.update(self._split_disc())
         self._mean_cache = {}
         self._record_cache = {}
+
+    def _split_disc(self):
+        """Disc over the direct-light law on dust-free nodes, and the disc on obscured nodes.
+
+        Each opening angle's sightlines are sorted node by node; the rows that do not belong to
+        a cube hold the value of the nearest sightline that does.
+        """
+        mu, disk = self.axes[-1], self.cubes["disk"]
+        clear, blocked = np.empty_like(disk), np.empty_like(disk)
+        for j, oa in enumerate(self.axes[3]):
+            first = int(np.count_nonzero(mu <= edge_cos_inc(oa)))
+            for k in range(mu.size):
+                c, b = max(k, first), min(k, first - 1)
+                clear[:, :, :, j, :, k] = disk[:, :, :, j, :, c] / direct_light_law(mu[c])
+                blocked[:, :, :, j, :, k] = disk[:, :, :, j, :, b]
+        return {"disk_clear": clear, "disk_blocked": blocked}
 
     def record(self, key, tau, p, q, oa, radius, *, per_inclination_norm=False):
         """``(n_inc, n_wave)``: the library interpolated over the five parameter axes.
@@ -168,7 +210,17 @@ class RawSkirtor:
         return self._record_cache[cache_key]
 
     def l_lambda(self, key, params, cos_inc, *, per_inclination_norm=False):
-        """``L_lambda`` [library units] along ``cos_inc``: PCHIP in cos i of the record."""
+        """``L_lambda`` [library units] along ``cos_inc``: PCHIP in cos i of the record.
+
+        The disc comes from the dust-free sightlines above the torus edge and from the obscured
+        ones at and below it.
+        """
+        if key == "disk":
+            assert not per_inclination_norm, "the split disc is stored on the common scale"
+            if cos_inc > edge_cos_inc(params[3]):
+                clear = pchip_axis0(self.axes[-1], self.record("disk_clear", *params), cos_inc)
+                return direct_light_law(cos_inc) * clear
+            key = "disk_blocked"
         by_inc = self.record(key, *params, per_inclination_norm=per_inclination_norm)
         return pchip_axis0(self.axes[-1], by_inc, cos_inc)
 
@@ -204,29 +256,17 @@ class RawSkirtor:
         """
         point = tuple(float(params[k]) for k in _POINT_KEYS)
         if point not in self._mean_cache:
-            by_inc = {k: self.record(k, *point) for k in ("disk", "dust")}
-
-            def native_power(mu):
-                return sum(
-                    power_law_integral(self.wave, pchip_axis0(self.axes[-1], rec, mu))
-                    for rec in by_inc.values()
-                )
-
-            self._mean_cache[point] = self.sphere_mean(native_power)
+            self._mean_cache[point] = self.sphere_mean(
+                lambda mu: self.native_total_power(point, mu), point[3]
+            )
         return (
             float(params["torus_frac"]) * 10.0 ** float(params["log_lbol"]) * L_SUN_CGS
         ) / self._mean_cache[point]
 
-    def sphere_mean(self, power_fn, order=48):
-        """``int_0^1 power_fn(mu) d(mu)``: Gauss-Legendre of ``order`` on each node interval."""
-        nodes = self.axes[-1]
-        edges = np.concatenate([[0.0], nodes[1:]]) if nodes[0] < 1e-9 else nodes
-        x, w = np.polynomial.legendre.leggauss(order)
-        total = 0.0
-        for a, b in itertools.pairwise(edges):
-            for xi, wi in zip(x, w, strict=True):
-                total += 0.5 * (b - a) * wi * power_fn(0.5 * (b - a) * xi + 0.5 * (a + b))
-        return total
+    def sphere_mean(self, power_fn, oa_deg, order=48):
+        """``int_0^1 power_fn(mu) d(mu)``: Gauss-Legendre of ``order`` on each panel."""
+        mu, weight = interval_quadrature(self.axes[-1], oa_deg, order)
+        return sum(w * power_fn(m) for m, w in zip(mu, weight, strict=True))
 
 
 def _loglog_resample(xq, x, y):
@@ -317,10 +357,9 @@ def emitted_pieces(raw, params, wave, disk_type=0):
     )
     disc = template_disc * retilt * k
     # Polar dust: tau = 0.921 E(B-V) R_V k(lambda), Pei's SMC curve (the implementation's
-    # tabulated law) with R_V = 2.93; the Type-1 weight is the logistic of width 0.025 in cos i
-    # about sin(oa).
+    # tabulated law) with R_V = 2.93, on sightlines that miss the torus.
     tau = 0.921 * p["polar_ebv"] * 2.93 * np.asarray(smc_curve(jnp.asarray(wave)))
-    weight = type1_logistic(p["cos_inc"], p["oa_skirtor"])
+    weight = float(is_type1(p["cos_inc"], p["oa_skirtor"]))
     absorbed = disc * (-np.expm1(-tau))
     return {
         "disc": disc,
@@ -331,10 +370,14 @@ def emitted_pieces(raw, params, wave, disk_type=0):
     }
 
 
-def interval_quadrature(cos_inc_nodes, order):
-    """Gauss-Legendre ``(mu, weight)`` for ``int_0^1 d(mu)``, a panel per node interval."""
+def interval_quadrature(cos_inc_nodes, oa_deg, order):
+    """Gauss-Legendre ``(mu, weight)`` for ``int_0^1 d(mu)``.
+
+    One panel per interval between the inclination nodes, cut once more at the torus edge.
+    """
     nodes = np.asarray(cos_inc_nodes, dtype=float)
     edges = np.concatenate([[0.0], nodes[1:]]) if nodes[0] < 1e-9 else nodes
+    edges = np.union1d(edges, [edge_cos_inc(oa_deg)])
     x, w = np.polynomial.legendre.leggauss(order)
     mu, weight = [], []
     for a, b in itertools.pairwise(edges):
@@ -343,23 +386,19 @@ def interval_quadrature(cos_inc_nodes, order):
     return np.array(mu), np.array(weight)
 
 
-def type1_logistic(mu, oa_deg, width=0.025):
-    """The Type-1 weight: the logistic in cos i of ``width`` about ``sin(oa)``."""
-    return 1.0 / (1.0 + np.exp(-(mu - np.sin(np.radians(oa_deg))) / width))
-
-
 def cone_absorbed(raw, params, wave, disk_type=0, order=20):
     """Power [erg/s] the polar dust absorbs from the disc light emitted into the polar cone.
 
-    ``int_0^1 w(mu) A(mu) d(mu)`` with ``A(mu)`` the absorbed power of the disc emitted along
-    ``mu`` and ``w`` the Type-1 logistic of the SED (``type1_logistic``): the share of the
-    sphere mean that falls inside the polar cone (both lobes), by Gauss-Legendre of ``order``
-    points on every interval between the template's inclination nodes.
+    ``int A(mu) d(mu)`` over the sightlines that miss the torus, with ``A(mu)`` the absorbed
+    power of the disc emitted along ``mu``: the share of the sphere mean that falls inside the
+    polar cone (both lobes), by Gauss-Legendre of ``order`` points on every panel of
+    ``interval_quadrature``.
     """
-    mu, weight = interval_quadrature(raw.axes[-1], order)
     oa = float(params["oa_skirtor"])
+    mu, weight = interval_quadrature(raw.axes[-1], oa, order)
     total = 0.0
     for m, wgt in zip(mu, weight, strict=True):
-        piece = emitted_pieces(raw, {**params, "cos_inc": m}, wave, disk_type)
-        total += wgt * type1_logistic(m, oa) * piece["absorbed_power"]
+        if is_type1(m, oa):
+            piece = emitted_pieces(raw, {**params, "cos_inc": m}, wave, disk_type)
+            total += wgt * piece["absorbed_power"]
     return total

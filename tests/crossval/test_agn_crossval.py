@@ -407,30 +407,30 @@ class TestGeometricMasking:
     """Verify sigmoid masking: face-on = Type 1, edge-on = Type 2."""
 
     def test_face_on_mask(self):
-        """cos_inc=1.0 (face-on): disc fully visible (mask ~ 1)."""
-        from tengri.components.agn.unified import _sigmoid_mask
+        """cos_inc=1.0 (face-on): disc fully visible (mask == 1)."""
+        from tengri.components.agn.polar_dust import type1_weight
 
-        mask = float(_sigmoid_mask(cos_inc=1.0, theta_torus=30.0))
-        assert mask > 0.95, f"Face-on mask = {mask:.3f}, expected > 0.95 (Type 1)"
+        mask = float(type1_weight(1.0, 30.0))
+        assert mask == 1.0, f"Face-on mask = {mask:.3f}, expected 1 (Type 1)"
 
     def test_edge_on_mask(self):
-        """cos_inc=0.0 (edge-on): disc fully obscured (mask ~ 0)."""
-        from tengri.components.agn.unified import _sigmoid_mask
+        """cos_inc=0.0 (edge-on): disc fully obscured (mask == 0)."""
+        from tengri.components.agn.polar_dust import type1_weight
 
-        mask = float(_sigmoid_mask(cos_inc=0.0, theta_torus=30.0))
-        assert mask < 0.05, f"Edge-on mask = {mask:.3f}, expected < 0.05 (Type 2)"
+        mask = float(type1_weight(0.0, 30.0))
+        assert mask == 0.0, f"Edge-on mask = {mask:.3f}, expected 0 (Type 2)"
 
     def test_transition_at_critical_angle(self):
-        """Mask should transition near inc = 90 - theta_torus."""
-        from tengri.components.agn.unified import _sigmoid_mask
+        """Mask steps at inc = 90 - theta_torus: exactly 1 at the critical angle."""
+        from tengri.components.agn.polar_dust import type1_weight
 
         theta_torus = 40.0
         # Critical angle: 90 - 40 = 50 degrees -> cos(50) ~ 0.643
         cos_crit = float(np.cos(np.radians(90.0 - theta_torus)))
-        mask_at_crit = float(_sigmoid_mask(cos_inc=cos_crit, theta_torus=theta_torus))
-        # At the critical angle, the sigmoid should be ~0.5
-        assert 0.2 < mask_at_crit < 0.8, (
-            f"Mask at critical angle = {mask_at_crit:.3f}, expected ~0.5"
+        mask_at_crit = float(type1_weight(cos_crit, theta_torus))
+        # At the critical angle the hard step is on the Type-1 side (weight 1)
+        assert mask_at_crit == 1.0, (
+            f"Mask at critical angle = {mask_at_crit:.3f}, expected 1 (Type 1)"
         )
 
     def test_type1_brighter_than_type2(self):
@@ -1047,7 +1047,7 @@ class TestPolarDustCrossval:
         here means the next person meets the design instead of rediscovering it
         from a 6.9% discrepancy.
         """
-        from tengri.components.agn.polar_dust import _type1_mask, polar_dust_extinction
+        from tengri.components.agn.polar_dust import polar_dust_extinction, type1_weight
 
         wavelength = jnp.geomspace(500.0, 5e6, 2000)
         l_nu_flat = jnp.ones_like(wavelength) * 1e-10
@@ -1060,7 +1060,7 @@ class TestPolarDustCrossval:
                 opening_angle_deg=opening_angle_deg,
                 ebv=0.3,
             )
-            mask = float(_type1_mask(1.0, opening_angle_deg))
+            mask = float(type1_weight(1.0, opening_angle_deg))
             np.testing.assert_allclose(
                 np.asarray(l_nu_flat - l_att),
                 mask * np.asarray(l_absorbed),

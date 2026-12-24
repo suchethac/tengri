@@ -1,0 +1,3 @@
+Fixed
+
+- Polar dust and the torus mask of the AGN models: the Type-1/2 switch is now a hard step at the torus edge (inclination 90° minus the opening angle), as in CIGALE, instead of a logistic in `cos i` of width 0.025. The logistic let 1.32e-4 of the disc light past the polar dust at an inclination of 30° and an opening angle of 40°; at 1260 Å with E(B-V) = 1 that unreddened trace was 640 times the light CIGALE gives. Predictions within about 10° of the edge change for every torus that masks the disc or has polar dust. The position of the step gives no gradient with respect to inclination or opening angle. (#4092)

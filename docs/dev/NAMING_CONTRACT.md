@@ -382,8 +382,8 @@ out-of-range final value representable. The rule these fixes converged on:
   back, and ONE scale factor per parameter point normalizes the sphere mean. The torus dust
   and the line-of-sight disc power then follow the radiative transfer. The polar dust power is
   `int_0^1 w(mu) A(mu) dmu`, with `A(mu)` the power the polar dust absorbs from the disc light
-  emitted along `mu` and `w` the Type-1 weight of the SED (the logistic in `cos i` of width
-  0.025 about `sin(oa)`), whatever the sightline; it is re-emitted isotropically, so
+  emitted along `mu` and `w` the Type-1 weight of the SED (the hard step in `cos i` at
+  `sin(oa)`), whatever the sightline; it is re-emitted isotropically, so
   `log_L_agn_polar_dust` and `log_L_agn_polar_dust_los` are equal and do not depend on
   `inc_deg`. The escaping disc is published net of that power. The analytic disc the
   component emits is zero below 80 A (the CIGALE `skirtor2016` piecewise disc starts at 8 nm),
@@ -498,7 +498,7 @@ order (measured: the reference's change quarters with each doubling of its densi
 sphere means are Gauss-Legendre of 4 points per panel in `cos i`
 (`_torus_inclination.inclination_quadrature_in`) on 8 uniform panels, the torus library's
 inclination nodes (where its interpolated sightline factors break) and panels laid about each
-Type-1/2 sigmoid, at 0, 1, 2, 4 and 8 widths on either side of its center.
+Type-1/2 step, one panel edge at each step center.
 
 **Accuracy** (`tests/contract/test_agn_composable_ledger_closes.py`, one tolerance for every
 block): every `_los` key and `log_L_agn_los` equal the integral of their piece of the SED on an

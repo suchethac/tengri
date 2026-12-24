@@ -188,10 +188,6 @@ NON_CONSERVING_DISCS: frozenset[str] = frozenset(
 _SPHERE_BASE_PANELS: int = 8
 SPHERE_ORDER: int = 4
 
-#: Offsets [units of the transition width] of the panel edges laid about each Type-1/2 sigmoid
-#: (``polar_dust.type1_weight``), whose width in ``cos i`` is ``TYPE_TRANSITION_WIDTH``.
-_SIGMOID_PANEL_OFFSETS: tuple[float, ...] = (-8.0, -4.0, -2.0, -1.0, 0.0, 1.0, 2.0, 4.0, 8.0)
-
 #: Log-uniform node count of the ledger grid over the publication range (its spacing outside
 #: the fine window), and the fine window [Angstrom] (1.2e-4 in ln lambda, 35 km/s).
 _LEDGER_NODES: int = 32000
@@ -234,7 +230,7 @@ def ledger_wave(dtype, edges_aa=()) -> jnp.ndarray:
     )
 
 
-def ledger_sightlines(library_cos_nodes, sigmoid_centers, dtype):
+def ledger_sightlines(library_cos_nodes, step_centers, dtype):
     r"""Sightlines and weights for the sphere means :math:`\int_0^1 f(\mu)\,d\mu`.
 
     Parameters
@@ -242,8 +238,8 @@ def ledger_sightlines(library_cos_nodes, sigmoid_centers, dtype):
     library_cos_nodes : array_like, shape (n_lib,)
         The torus library's inclination nodes in :math:`\cos i` (host values; empty without a
         library), where its interpolated sightline factors have their panel breaks.
-    sigmoid_centers : sequence of array_like
-        :math:`\cos i` at the center of each active Type-1/2 sigmoid (may be traced).
+    step_centers : sequence of array_like
+        :math:`\cos i` at the center of each active Type-1/2 step (may be traced).
     dtype : dtype
         Evaluation dtype.
 
@@ -258,11 +254,11 @@ def ledger_sightlines(library_cos_nodes, sigmoid_centers, dtype):
     -----
     ``_torus_inclination.inclination_quadrature_in`` (Gauss-Legendre of ``SPHERE_ORDER`` points
     on each panel) on the union of uniform panels, the library's nodes and edges laid about each
-    sigmoid, so every panel is a smooth stretch of the integrand. **JIT/vmap-safe**: yes; the
-    panel count is static and the sigmoid edges may be traced.
+    step, so every panel is a smooth stretch of the integrand. **JIT/vmap-safe**: yes; the
+    panel count is static and the step edges may be traced.
     """
     from tengri.components.agn._torus_inclination import inclination_quadrature_in
-    from tengri.components.agn.polar_dust import TYPE_TRANSITION_WIDTH
+    from tengri.components.agn.polar_dust import _TOL
 
     host = np.unique(
         np.concatenate(
@@ -274,10 +270,10 @@ def ledger_sightlines(library_cos_nodes, sigmoid_centers, dtype):
     )
     host = host[(host > 0.0) & (host < 1.0)]
     nodes = jnp.asarray(host, dtype=dtype)
-    if sigmoid_centers:
-        offsets = jnp.asarray(_SIGMOID_PANEL_OFFSETS, dtype=dtype) * TYPE_TRANSITION_WIDTH
-        # Edges laid past an end are clipped onto it by the quadrature (an empty panel).
-        laid = [jnp.asarray(c, dtype=dtype) + offsets for c in sigmoid_centers]
+    if step_centers:
+        # The weight steps at center - _TOL: a panel edge there leaves the integrand smooth
+        # on both sides.
+        laid = [jnp.atleast_1d(jnp.asarray(c, dtype=dtype) - _TOL) for c in step_centers]
         nodes = jnp.sort(jnp.concatenate([nodes, *laid]))
     if not isinstance(nodes, jax.core.Tracer):
         # Coinciding edges (the polar dust follows the torus angle, a laid edge clipped onto an

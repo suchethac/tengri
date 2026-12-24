@@ -161,7 +161,7 @@ def test_unemitted_disc_equals_the_raw_records_outside_the_support(
     params = {**mid, **extra, "polar_ebv": 0.2, "cos_inc": cos_inc}
     point = tuple(params[k] for k in _POINT_KEYS)
     scale = raw_library.scale(params)
-    mean = raw_library.sphere_mean(lambda m: raw_library.unemitted_power(point, m))
+    mean = raw_library.sphere_mean(lambda m: raw_library.unemitted_power(point, m), point[3])
     pub = _published(comp, params)
     got = 10.0 ** pub["log_L_agn_disc_unemitted"]
     assert abs(got / (scale * mean) - 1.0) < 1.0e-6

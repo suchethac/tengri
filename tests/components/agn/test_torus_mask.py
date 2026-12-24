@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Tests for _sigmoid_mask: smooth geometric visibility function."""
+"""Tests for tengri.components.agn.polar_dust.type1_weight: the hard Type-1/Type-2 step."""
 
 from __future__ import annotations
 
@@ -7,77 +7,65 @@ import jax
 import jax.numpy as jnp
 import pytest
 
+from tengri.components.agn.polar_dust import type1_weight
+
 pytestmark = pytest.mark.bounds
 
 
-class TestSigmoidMask:
-    """Tests for the _sigmoid_mask visibility function."""
+class TestType1Weight:
+    """Tests for the hard Type-1/2 step mask.
 
-    def test_face_on_high_visibility(self):
-        """Face-on (cos_inc=1) gives visibility close to 1."""
-        from tengri.components.agn.unified import _sigmoid_mask
+    The sightline is Type 1 (weight 1) when i <= 90 deg - theta_torus, i.e.
+    cos_inc >= sin(theta_torus); Type 2 (weight 0) otherwise.
+    """
 
-        mask = _sigmoid_mask(cos_inc=1.0, theta_torus=30.0)
-        assert float(mask) > 0.9
+    def test_face_on_is_one(self):
+        """Face-on (cos_inc=1) is exactly Type 1 (weight 1)."""
+        assert type1_weight(1.0, 30.0) == 1.0
 
-    def test_edge_on_low_visibility(self):
-        """Edge-on (cos_inc=0) gives visibility close to 0 for a wide torus."""
-        from tengri.components.agn.unified import _sigmoid_mask
+    def test_edge_on_is_zero(self):
+        """Edge-on (cos_inc=0) is exactly Type 2 (weight 0)."""
+        assert type1_weight(0.0, 30.0) == 0.0
 
-        mask = _sigmoid_mask(cos_inc=0.0, theta_torus=30.0)
-        assert float(mask) < 0.1
-
-    def test_output_in_unit_interval(self):
-        """Mask value is always in [0, 1]."""
-        from tengri.components.agn.unified import _sigmoid_mask
-
+    def test_output_is_zero_or_one(self):
+        """Mask value is always exactly 0.0 or 1.0."""
         for cos_inc in [0.0, 0.25, 0.5, 0.75, 1.0]:
-            val = float(_sigmoid_mask(cos_inc=cos_inc, theta_torus=30.0))
-            assert 0.0 <= val <= 1.0, f"Mask out of [0,1] at cos_inc={cos_inc}: {val}"
+            val = float(type1_weight(cos_inc, 30.0))
+            assert val in (0.0, 1.0), f"Mask not 0/1 at cos_inc={cos_inc}: {val}"
 
-    def test_monotone_increasing_with_cos_inc(self):
-        """Larger cos_inc (more face-on) → larger visibility."""
-        from tengri.components.agn.unified import _sigmoid_mask
+    def test_half_opening_angle_sense(self):
+        """cos_inc=0.707 (i~45 deg): narrow torus (20 deg) visible, wide torus (60 deg) obscured.
 
-        mask_edge = float(_sigmoid_mask(cos_inc=0.0, theta_torus=30.0))
-        mask_mid = float(_sigmoid_mask(cos_inc=0.5, theta_torus=30.0))
-        mask_face = float(_sigmoid_mask(cos_inc=1.0, theta_torus=30.0))
-        assert mask_edge < mask_mid < mask_face
-
-    def test_narrower_torus_increases_visibility(self):
-        """Narrower torus (theta_torus = torus half-angle) → disc more visible.
-
-        `theta_torus` is the torus HALF-ANGLE (dusty region), so
-        inc_crit = 90 - theta_torus.  A narrow torus (theta=20°) has
-        inc_crit=70°; a wide torus (theta=60°) has inc_crit=30°.
-
-        At 45° inclination (cos_inc≈0.707):
-          - narrow torus: 45° < 70° → disc visible (mask ≈ 1)
-          - wide torus:   45° > 30° → disc blocked (mask ≈ 0)
+        theta_torus is the torus half-angle; inc_crit = 90 - theta_torus.
+        Narrow torus (20 deg): inc_crit = 70 deg, 45 deg < 70 deg -> visible.
+        Wide torus (60 deg):   inc_crit = 30 deg, 45 deg > 30 deg -> obscured.
         """
-        from tengri.components.agn.unified import _sigmoid_mask
+        # cos(45 deg) ~ 0.707
+        mask_narrow = float(type1_weight(0.707, 20.0))
+        mask_wide = float(type1_weight(0.707, 60.0))
+        assert mask_narrow == 1.0, f"narrow torus should be visible, got {mask_narrow}"
+        assert mask_wide == 0.0, f"wide torus should be obscured, got {mask_wide}"
 
-        # cos(45 deg) ≈ 0.707
-        mask_narrow = float(_sigmoid_mask(cos_inc=0.707, theta_torus=20.0))
-        mask_wide = float(_sigmoid_mask(cos_inc=0.707, theta_torus=60.0))
-        assert mask_narrow > mask_wide
+    def test_monotone_in_cos_inc(self):
+        """More face-on (larger cos_inc) never hides the disc (hard step is non-decreasing)."""
+        theta_torus = 60.0  # critical inclination 30 deg
+        vals = [float(type1_weight(c, theta_torus)) for c in (0.0, 0.5, 0.9, 1.0)]
+        assert vals == sorted(vals), vals
+        assert vals[0] == 0.0 and vals[-1] == 1.0, vals
 
     def test_jit_compatible(self):
-        """_sigmoid_mask is JIT-compilable."""
-        from tengri.components.agn.unified import _sigmoid_mask
+        """type1_weight is JIT-compilable."""
 
         @jax.jit
         def _run(cos_inc):
-            return _sigmoid_mask(cos_inc, theta_torus=30.0)
+            return type1_weight(cos_inc, 30.0)
 
         result = _run(jnp.array(0.5))
         assert jnp.isfinite(result)
 
     def test_gradient_wrt_cos_inc(self):
-        """_sigmoid_mask has a finite, non-zero gradient w.r.t. cos_inc near transition."""
-        from tengri.components.agn.unified import _sigmoid_mask
-
-        # Near the transition (inc ~ 90 - theta_torus = 60 deg, cos ~ 0.5)
-        g = float(jax.grad(_sigmoid_mask)(0.5, theta_torus=30.0))
+        """type1_weight has a finite, exactly-zero gradient w.r.t. cos_inc."""
+        g = float(jax.grad(type1_weight)(0.5, 30.0))
         assert jnp.isfinite(jnp.array(g))
-        assert g != 0.0, "Gradient of sigmoid mask should be non-zero near transition"
+        # grad-assert: finite-only — the Type-1/2 edge is a hard step
+        assert g == 0.0, "Gradient of the hard-step mask must be exactly zero"

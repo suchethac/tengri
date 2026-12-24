@@ -50,6 +50,7 @@ from tengri.components.agn._params import (
 from tengri.components.agn._phys import (
     L_SUN as _L_SUN,
 )
+from tengri.components.agn._torus_inclination import inclination_quadrature_in
 from tengri.utils.grid_interp import (
     interp_nd_pchip,
     interp_nd_pchip_points,
@@ -74,6 +75,40 @@ _EDGE_TOL = 1e-6
 def _disc_anisotropy(mu):
     """Disc anisotropy law ``mu * (1 + 2 mu) / 3``; equals 1 at face-on (mu = 1)."""
     return mu * (1.0 + 2.0 * mu) / 3.0
+
+
+def _split_at_torus_edge(cube, axes):
+    """Split a disc cube into its dust-free and its obscured sightlines.
+
+    Parameters
+    ----------
+    cube : ndarray, shape (*axes_shape, n_wave)
+        Disc records, or records relative to face-on; ``cos_inc`` ascends.
+    axes : tuple of ndarray
+        Parameter axes ``(tau, p, q, oa, [R], cos_inc)``.
+
+    Returns
+    -------
+    clear : ndarray, shape (*axes_shape, n_wave)
+        ``cube / law(mu)`` on dust-free nodes; on obscured nodes the value of the dust-free
+        node nearest the edge, same opening angle.
+    blocked : ndarray, shape (*axes_shape, n_wave)
+        ``cube`` on obscured nodes; on dust-free nodes the value of the obscured node nearest
+        the edge, same opening angle.
+    """
+    mu, oa = axes[-1], axes[3]
+    # One row of cos_inc per opening angle, aligned with axis 3 of the cube; a grid with an R
+    # axis has it between the two.
+    dust_free = mu > jnp.sin(jnp.radians(oa))[:, None] + _EDGE_TOL
+    first = jnp.argmax(dust_free, axis=-1)
+    lead, middle = (1, 1, 1, oa.shape[0]), (1,) * (cube.ndim - 6)
+    dust_free = dust_free.reshape(*lead, *middle, mu.shape[0], 1)
+    first = first.reshape(*lead, *middle, 1, 1)
+
+    clear = cube / _disc_anisotropy(mu)[:, None]
+    clear = jnp.where(dust_free, clear, jnp.take_along_axis(clear, first, axis=-2))
+    edge = jnp.take_along_axis(cube, jnp.maximum(first - 1, 0), axis=-2)
+    return clear, jnp.where(dust_free, edge, cube)
 
 
 def _disc_transmission_cubes(disk, norm, axes):
@@ -106,7 +141,6 @@ def _disc_transmission_cubes(disk, norm, axes):
         ``disk(i)/disk(0)`` (not divided by law) on obscured nodes; on dust-free nodes the
         value of the obscured node with the largest mu, same oa.
     """
-    mu, oa = axes[-1], axes[3]
     phys = disk if norm is None else disk * norm[..., None]
     face_on = phys[..., -1:, :]
 
@@ -117,19 +151,38 @@ def _disc_transmission_cubes(disk, norm, axes):
     last = jnp.max(jnp.where(positive, jnp.arange(phys.shape[-1]), 0), axis=-1, keepdims=True)
     ratio = jnp.where(positive, ratio, jnp.take_along_axis(ratio, last, axis=-1))
 
-    # One row of cos_inc per opening angle, aligned with axis 3 of the cube; a grid with an R
-    # axis has it between the two.
-    dust_free = mu > jnp.sin(jnp.radians(oa))[:, None] + _EDGE_TOL
-    first = jnp.argmax(dust_free, axis=-1)
-    lead, middle = (1, 1, 1, oa.shape[0]), (1,) * (phys.ndim - 6)
-    dust_free = dust_free.reshape(*lead, *middle, mu.shape[0], 1)
-    first = first.reshape(*lead, *middle, 1, 1)
+    return _split_at_torus_edge(ratio, axes)
 
-    clear = ratio / _disc_anisotropy(mu)[:, None]
-    clear = jnp.where(dust_free, clear, jnp.take_along_axis(clear, first, axis=-2))
-    edge = jnp.take_along_axis(ratio, jnp.maximum(first - 1, 0), axis=-2)
-    blocked = jnp.where(dust_free, edge, ratio)
-    return clear, blocked
+
+def disc_inclination_quadrature(cos_inc_nodes, opening_angle_deg, order: int):
+    r"""Points and weights for :math:`\int_0^1 f(\mu)\,d\mu` across the disc's torus edge.
+
+    Parameters
+    ----------
+    cos_inc_nodes : array_like, shape (n_inc,)
+        The library's :math:`\cos i` nodes [dimensionless], ascending.
+    opening_angle_deg : float
+        Torus half-opening angle from the equator [deg]. May be traced.
+    order : int
+        Gauss-Legendre points per interval.
+
+    Returns
+    -------
+    mu : ndarray, shape ((n_inc + 2) * order,)
+        Quadrature points in :math:`\cos i` [dimensionless].
+    weight : ndarray, shape ((n_inc + 2) * order,)
+        Weights [dimensionless], summing to 1.
+
+    Notes
+    -----
+    The disc steps at :math:`\cos i = \sin({\rm oa})`, so that angle is a panel edge beside
+    the library's nodes and every panel is a smooth stretch of the integrand.
+    **JIT/grad/vmap-safe**: yes; the panel count is static.
+    """
+    nodes = jnp.asarray(cos_inc_nodes)
+    edge = jnp.sin(jnp.radians(jnp.asarray(opening_angle_deg, dtype=nodes.dtype))) + _EDGE_TOL
+    edges = jnp.sort(jnp.append(nodes, edge))
+    return inclination_quadrature_in(edges, "cos_inc", order)
 
 
 class SKIRTORComponents(NamedTuple):
@@ -1013,7 +1066,8 @@ def create_skirtor_components_from_grid(grid_path: str) -> Callable:
     **JIT-compatible**: yes, the returned function is pure JAX.
     Grid loading is cached via ``@functools.cache``.
 
-    **Gradient-safe**: yes, node-exact PCHIP interpolation is C1 in every coordinate.
+    **Gradient-safe**: yes, node-exact PCHIP interpolation is C1 in every coordinate on either
+    side of the torus edge.
 
     **Interpolation.** Every parameter axis (tau, p, q, opening angle, radius ratio) and the
     inclination axis (:math:`\cos i`) is interpolated with the monotone piecewise cubic of
@@ -1025,6 +1079,12 @@ def create_skirtor_components_from_grid(grid_path: str) -> Callable:
     prior's ``cos_inc = 0`` (the stored axis starts at 6e-17) keeps a nonzero gradient. That
     extension is a numerical gap of a few 1e-17, not physics; the normalization below does not
     depend on the sightline, so it cannot change that gradient.
+
+    The disc is the exception on the inclination axis: it steps at the torus edge,
+    :math:`i = 90^\circ - \mathrm{oa}`. Dust-free sightlines interpolate the disc relative to
+    its anisotropy law :math:`\mu(1+2\mu)/3`, obscured ones interpolate the obscured records,
+    and no sightline blends the two. The gradient of the disc with respect to the inclination
+    is that of its own side.
 
     **Normalization.** The library stores every record divided by its own dust integral
     (``spectra/norm`` holds the divisor), which erases the flux ratio between inclinations.
@@ -1054,19 +1114,15 @@ def create_skirtor_components_from_grid(grid_path: str) -> Callable:
     SKIRTOR's own flux relative to the others: the same :math:`s` multiplies the disc and the
     torus dust, so their power ratio at each inclination is the radiative-transfer one. The
     integral over :math:`\mu` is Gauss-Legendre of order ``INCLINATION_GL_ORDER`` on each
-    interval between the library's inclination nodes (each panel is one cubic of the
-    interpolant; the power is a smooth function of that cubic). ``disk`` is the template disc
-    over its whole native range (the emitting component cuts it at 8 nm), and ``total`` is
-    ``disk + dust``.
+    interval between the library's inclination nodes and the torus edge, so each panel is one
+    smooth stretch of the interpolant. ``disk`` is the template disc over its whole native
+    range (the emitting component cuts it at 8 nm), and ``total`` is ``disk + dust``.
 
-    Measured on the v3 library, the records conserve energy to 2.5 % rms over the 1920
-    parameter cells (the sphere-mean disc plus dust differs from cell to cell by -21 % to
-    +11 %, with no trend in the opening angle or tau, correlations +0.11 and -0.10; counting
-    the disc only above 8 nm gave 5.1 % rms and a correlation of +0.88 with the opening
-    angle). Most of the
-    remainder is the sampling of the disc's step at the edge of the torus by the ten
-    inclination nodes: resolving the polar cone leaves 1.6 % rms, the library's own residual.
-    The per-point scale absorbs that residual and nothing else.
+    Measured on the v3 library, the records conserve energy to 1.7 % rms over the 1920
+    parameter cells: the sphere-mean disc plus dust differs from cell to cell by -23 % to
+    +10 %, and its mean at each opening angle stays within 1.7 % of the overall mean. Counting
+    the disc only above 8 nm gives 4.7 % rms and a trend from -7 % to +6 % with the opening
+    angle. The per-point scale absorbs the library's residual and nothing else.
 
     A grid without ``spectra/norm`` is normalized the same way from the stored records, each
     on its own scale, so its power carries no inclination dependence.
@@ -1112,19 +1168,14 @@ def create_skirtor_components_from_grid(grid_path: str) -> Callable:
     # interpolated: it is the sum of the two interpolated components (the stored one equals
     # disk + dust to 1e-7, and a nonlinear interpolant would not keep the sum).
     with jax.ensure_compile_time_eval():
-        disk_jax = jnp.array(cubes["disk"])
         dust_jax = jnp.array(cubes["dust"])
         wave_grid = jnp.array(raw["wave"])
         axes = tuple(jnp.array(ax) for ax in raw["axes"])
+        disc_clear, disc_blocked = _split_at_torus_edge(jnp.array(cubes["disk"]), axes)
     param_axes, inc_axis = axes[:-1], axes[-1]
     # Node-exact PCHIP on every axis; an axis of two nodes is linear (the PCHIP of two nodes).
     param_kinds = tuple("pchip" if ax.shape[0] >= 3 else "linear" for ax in param_axes)
     inc_kinds = ("pchip" if inc_axis.shape[0] >= 3 else "linear",)
-
-    # Inclination quadrature nodes and weights (static host constants, float64).
-    mu_q, w_q = _publication.inclination_quadrature(
-        np.asarray(axes[-1], dtype=np.float64), _publication.INCLINATION_GL_ORDER
-    )
 
     def _at_inclination(by_inc, cos_inc):
         """PCHIP in cos i of an ``(n_inc, n_native)`` record."""
@@ -1135,6 +1186,15 @@ def create_skirtor_components_from_grid(grid_path: str) -> Callable:
             kinds=inc_kinds,
             extrapolate=_cos_inc_extrapolate((inc_axis,)) if inc_kinds[0] == "pchip" else None,
         )
+
+    def _rows_at(by_inc, cos_inc, open_edge):
+        """Disc and dust along ``cos_inc``; the disc steps where the torus covers it."""
+        disk = jnp.where(
+            cos_inc > open_edge,
+            _disc_anisotropy(cos_inc) * _at_inclination(by_inc["clear"], cos_inc),
+            _at_inclination(by_inc["blocked"], cos_inc),
+        )
+        return {"disk": disk, "dust": _at_inclination(by_inc["dust"], cos_inc)}
 
     def skirtor_components(
         wavelength: jnp.ndarray,
@@ -1200,18 +1260,25 @@ def create_skirtor_components_from_grid(grid_path: str) -> Callable:
         # (n_inc, n_native): each cube interpolated over the five parameter axes, inclination
         # axis kept, so the sphere mean and the sightline value share one interpolation.
         by_inc = {
-            "disk": interp_nd_pchip(disk_jax, param_axes, point[:-1], kinds=param_kinds),
-            "dust": interp_nd_pchip(dust_jax, param_axes, point[:-1], kinds=param_kinds),
+            key: interp_nd_pchip(cube, param_axes, point[:-1], kinds=param_kinds)
+            for key, cube in (
+                ("clear", disc_clear),
+                ("blocked", disc_blocked),
+                ("dust", dust_jax),
+            )
         }
+        open_edge = jnp.sin(jnp.radians(agn_oa_skirtor)) + _EDGE_TOL
 
         # Sphere-mean power of the escaping disc plus the dust, in the cube's own units: the
         # quadrature of the powers at the Gauss-Legendre points of every inclination interval.
-        weight = jnp.asarray(w_q, dtype=by_inc["disk"].dtype)
-        mu_nodes = jnp.asarray(mu_q, dtype=by_inc["disk"].dtype)
+        mu_nodes, weight = disc_inclination_quadrature(
+            inc_axis, agn_oa_skirtor, _publication.INCLINATION_GL_ORDER
+        )
 
         def _power_at(mu):
             rows = {
-                k: _at_inclination(v, mu) * wave_grid**2 / _C_AA_PER_S for k, v in by_inc.items()
+                k: lam * wave_grid**2 / _C_AA_PER_S
+                for k, lam in _rows_at(by_inc, mu, open_edge).items()
             }
             return skirtor_bolometric_nu(
                 rows["disk"], wave_grid, floor=0.0
@@ -1221,8 +1288,8 @@ def create_skirtor_components_from_grid(grid_path: str) -> Callable:
         scale = l_scale / jnp.where(mean_power > 0.0, mean_power, 1.0)
 
         out = []
-        for key in ("disk", "dust"):
-            lam = _at_inclination(by_inc[key], point[-1])  # L_lambda-like, cube units
+        # L_lambda-like, cube units.
+        for lam in _rows_at(by_inc, point[-1], open_edge).values():
             sed_lam = resample_template(wavelength, wave_grid, lam, left=0.0, right=0.0)
             out.append(sed_lam * wavelength**2 / _C_AA_PER_S * scale)
         return SKIRTORComponents(disk=out[0], dust=out[1], total=out[0] + out[1])

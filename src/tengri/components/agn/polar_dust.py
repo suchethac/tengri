@@ -7,7 +7,9 @@ energy-conserving graybody FIR reemission. SMC extinction curve applied
 to observer-frame disc attenuation (Type 1 sightlines only); absorption
 is geometry-independent (Yang+2020 §2.2.2).
 
-The Type 1/2 boundary uses a smooth sigmoid transition for differentiability.
+The Type 1/2 boundary uses a hard step mask: sightlines with
+i <= 90 deg - oa (i.e. cos i >= sin(oa)) are Type 1 (weight 1.0),
+otherwise Type 2 (weight 0.0). This matches CIGALE's hard mask.
 
 References
 ----------
@@ -20,7 +22,6 @@ References
 
 from __future__ import annotations
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -40,17 +41,11 @@ _GRAYBODY_NORM_WAVE = np.geomspace(1.0e3, 1.0e9, 6001)
 # SMC R_V from Pei (1992)
 _RV_SMC = 2.93
 
-#: The one width of the Type-1/2 transition, in :math:`\cos i` units, shared by
-#: the polar-dust mask and the torus screen: both weights are the same logistic
-#: in :math:`\cos i` about the same midpoint, so they sum to one at every
-#: inclination. Narrow enough that a clearly face-on sightline is unscreened
-#: even at a large torus optical depth, wide enough that the weight stays
-#: differentiable across the boundary.
-TYPE_TRANSITION_WIDTH = 0.025
-
-#: Sigmoid steepness in :math:`\cos i`, the reciprocal of
-#: :data:`TYPE_TRANSITION_WIDTH`.
-_SIGMOID_SHARPNESS = 1.0 / TYPE_TRANSITION_WIDTH
+#: Tolerance for the hard Type-1/2 step in :math:`\cos i` units. Absorbs
+#: float-round-off of cos/sin in both float32 and float64. 1e-6 in cos i is
+#: about ten float32 epsilons and under 4e-4 deg in inclination for torus
+#: angles from 10 to 80 deg. [dimensionless]
+_TOL = 1e-6
 
 #: Polar-cone geometries. ``"skirtor"``: the cone share is the integral of the
 #: anisotropic disc law over the escape cone (Stalevski et al. 2012). ``"fritz"``:
@@ -62,14 +57,17 @@ _POLAR_GEOMETRIES = ("skirtor", "fritz")
 def type1_weight(
     cos_inc: float,
     opening_angle_deg: float,
-    sharpness: float = _SIGMOID_SHARPNESS,
 ) -> jnp.ndarray:
-    r"""Smooth sigmoid mask: 1 for Type 1 (face-on), 0 for Type 2 (edge-on).
+    r"""Hard step mask: 1 for Type 1 (face-on), 0 for Type 2 (edge-on).
 
     The sightline is Type 1 when it lies inside the dust-free polar cone, the
     cone of half-angle :math:`90^\circ - \Phi` about the axis, that is
-    :math:`i < 90^\circ - \Phi`, :math:`\cos i > \sin\Phi`, with
+    :math:`i \le 90^\circ - \Phi`, i.e. :math:`\cos i \ge \sin\Phi`, with
     :math:`\Phi` the torus half-opening angle from the equatorial plane.
+
+    This is a hard step in :math:`\cos i` with a tolerance :data:`_TOL` to
+    absorb float round-off of cos/sin. The weight is 1.0 where
+    :math:`\cos i \ge \sin\Phi - \text{TOL}` and 0.0 otherwise.
 
     Parameters
     ----------
@@ -77,21 +75,16 @@ def type1_weight(
         Cosine of inclination angle. 1 = face-on, 0 = edge-on.
     opening_angle_deg : float
         Torus half-opening angle in degrees (measured from equator).
-    sharpness : float
-        Sigmoid steepness in :math:`\cos i`. Default is the reciprocal of
-        :data:`TYPE_TRANSITION_WIDTH`, the width the torus screen uses.
 
     Returns
     -------
-    mask : scalar
-        Value in [0, 1]. ~1 for Type 1, ~0 for Type 2, ~0.5 at boundary.
+    mask : ndarray
+        1.0 for Type 1, 0.0 for Type 2 [dimensionless], weakly typed so it takes
+        the dtype of the array it multiplies. The gradient with respect to the inclination and
+        opening angle through this weight is zero.
     """
     cos_threshold = jnp.cos(jnp.radians(90.0 - opening_angle_deg))
-    return jax.nn.sigmoid((cos_inc - cos_threshold) * sharpness)
-
-
-#: Name the polar mask has carried; the screens and the generic tori call :func:`type1_weight`.
-_type1_mask = type1_weight
+    return jnp.where(cos_inc >= cos_threshold - _TOL, 1.0, 0.0)
 
 
 def resolve_polar_opening_angle(agn_polar_oa: float, torus_opening_angle: float) -> jnp.ndarray:
@@ -577,12 +570,11 @@ def polar_dust_extinction(
     opening_angle_deg: float,
     ebv: float,
     law: str = "smc",
-    sharpness: float = _SIGMOID_SHARPNESS,
 ) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Apply polar dust extinction to AGN luminosity.
 
     Extinction is applied only to Type 1 sightlines (face-on), with a
-    smooth sigmoid transition at the Type 1/2 boundary.
+    hard step at the Type 1/2 boundary.
 
     Parameters
     ----------
@@ -603,8 +595,6 @@ def polar_dust_extinction(
         et al. 2000), ``"gaskell"`` (Gaskell et al. 2004) or ``"bongiorno"``
         (Bongiorno et al. 2012). Default: ``"smc"``. Any other name raises
         :class:`ValueError`.
-    sharpness : float
-        Sigmoid steepness at the Type 1/2 boundary. [dimensionless]
 
     Returns
     -------
@@ -628,7 +618,7 @@ def polar_dust_extinction(
       attenuation; edge-on sightlines (Type 2) have the disc already screened
       by the equatorial torus (handled upstream), so ``l_nu_attenuated = l_nu``.
 
-    **JIT-compatible**: yes, uses ``jnp`` primitives and smooth sigmoid.
+    **JIT-compatible**: yes, uses ``jnp`` primitives and a hard step.
     """
     k_lambda, r_v = _polar_law_curve(law, wavelength)
 
@@ -648,7 +638,7 @@ def polar_dust_extinction(
     l_absorbed = l_nu * (-jnp.expm1(-tau_lambda))
 
     # Type 1 mask: 1 for face-on (extinct), 0 for edge-on (no effect)
-    mask = _type1_mask(cos_inc, opening_angle_deg, sharpness)
+    mask = type1_weight(cos_inc, opening_angle_deg)
 
     # Observed disc attenuation is gated by Type-1 mask: only face-on sight-lines
     # look through the near polar cone. Type-2 sightlines have the disc already
@@ -829,7 +819,6 @@ def polar_dust_total(
     beta: float = 1.6,
     lambda_0: float = 2e6,
     law: str = "smc",
-    sharpness: float = _SIGMOID_SHARPNESS,
 ) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Apply polar dust extinction and compute graybody reemission.
 
@@ -857,8 +846,6 @@ def polar_dust_total(
         Reference wavelength for optical depth in Angstrom.
     law : str
         Extinction law name.
-    sharpness : float
-        Sigmoid steepness at the Type 1/2 boundary.
 
     Returns
     -------
@@ -868,7 +855,7 @@ def polar_dust_total(
         Graybody reemission from polar dust (same units as input).
     """
     l_nu_attenuated, l_absorbed = polar_dust_extinction(
-        l_nu_disc, wavelength, cos_inc, opening_angle_deg, ebv, law, sharpness
+        l_nu_disc, wavelength, cos_inc, opening_angle_deg, ebv, law
     )
 
     # Total absorbed luminosity: integrate l_absorbed over frequency
