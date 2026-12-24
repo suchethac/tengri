@@ -242,7 +242,6 @@ SIGNATURE_POLICY: KeyPolicy = {
         "LSF approximation bin count affects accuracy (#2163: one of the four "
         "attributes the hand-written list never keyed)"
     ),
-    "_has_sigma_v": content("whether a velocity-dispersion free parameter is registered"),
     # ── Redshift / cosmology ────────────────────────────────────────────
     "_z_fixed": content("fixed-redshift VALUE; compiled kernels close over derived tables"),
     "_catalog_z_range": content("catalog-fit redshift range; the ztable shape can differ"),
