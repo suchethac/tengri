@@ -36,7 +36,8 @@ from collections.abc import Callable
 
 from tengri._completion import curated_dir
 from tengri.builders._factory import make_factory, short_form
-from tengri.parameters.groups import _valid_igm_types
+from tengri.parameters.groups import DEFAULT, _valid_igm_types
+from tengri.parameters.priors import Fixed
 from tengri.parameters.registry import recipe_parameters
 
 _PREFIXES = ("igm_", "dla_")  # The igm group dict carries both prefixes.
@@ -62,6 +63,8 @@ def _discover_params(variant: str) -> tuple[list[str], dict[str, str]]:
         "sfh": {"type": "dpl"},  # any additive SFH so the parser doesn't error
         "igm": {"type": variant, "patchy": True, "dla": True},
     }
+    if variant == "asada25":  # registered only when given, all three together
+        recipe["igm"].update(dict.fromkeys(("log_nhi", "z_mid", "dz"), Fixed(DEFAULT)))
     records = recipe_parameters(recipe, free_only=False)
     short_params: list[str] = []
     flag_map: dict[str, str] = {}
