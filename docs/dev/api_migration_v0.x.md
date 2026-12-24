@@ -1623,3 +1623,15 @@ The calibration polynomial is one object on the spectroscopy,
 
 `prior_sigma` has no default. The old widths were 0.1 for sampled coefficients and 1.0 for marginalized
 ones, and the old `cal_n_poly` default was 3: pass those values to keep a fit unchanged.
+
+## Emission-line marginalization moves to `Observation` (#3547)
+
+**Breaking.** The `eline_marginalize` and `eline_prior_type` arguments are removed from `Fitter`. These choices now live exclusively on the `Observation` via `LineTreatment`.
+
+| Old `Fitter` argument | New `Observation` configuration |
+| --- | --- |
+| `eline_marginalize=True` | `Observation(line_treatment=LineTreatment(mode="marginalized"))` |
+| `eline_marginalize=False` | `Observation(line_treatment=LineTreatment(mode="off"))` |
+| `eline_prior_type="flat"` | `Observation(line_treatment=LineTreatment(prior_type="flat"))` |
+| `eline_prior_type="cloudy"` | `Observation(line_treatment=LineTreatment(prior_type="cloudy"))` |
+| `eline_prior_type="model"` | `Observation(line_treatment=LineTreatment(prior_type="model"))` |
