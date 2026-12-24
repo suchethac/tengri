@@ -52,6 +52,7 @@ from typing import TYPE_CHECKING, Any
 
 from tengri.inference._backend_registry import DEFAULT_METHOD
 from tengri.inference._dimension_guard import warn_if_nuts_high_dim as _warn_if_nuts_high_dim
+from tengri.parameters.group_transforms import latents_from_physical, publish_physical
 
 __all__ = ["Fitter", "resolve_method"]
 
@@ -65,6 +66,7 @@ logger = logging.getLogger(__name__)
 import jax.numpy as jnp
 
 from tengri._cache_keys import derive_key
+from tengri.components.nebular.nebular_grid_precompute import _is_per_age_cue
 from tengri.config.exceptions import (
     BackendError,
     ParameterError,
@@ -430,8 +432,8 @@ def split_fitter_kwargs(kwargs):
 
     The convenience surfaces (``ForwardModel.fit``, ``SEDModel.fit``) accept one
     ``**kwargs``; parameters declared by ``Fitter.__init__``, e.g.
-    ``calibration_marginalize``, ``cal_n_poly``, ``eline_marginalize``,
-    ``likelihood``, belong to construction (spec #1320 §7 teaches them at the
+    ``calibration_marginalize``, ``cal_n_poly``, ``likelihood``,
+    belong to construction (spec #1320 §7 teaches them at the
     fit call), everything else to :meth:`Fitter.run`. The allowlist is derived
     from the live constructor signature so it cannot drift when the
     constructor gains parameters. Parameters the surfaces manage themselves
@@ -1231,6 +1233,16 @@ _LUT_BIAS_GRAD_WARN = 0.05
 _LUT_FORWARD_BIAS_NOTE = 1e-3
 
 
+def _one_galaxy_model(model):
+    """The forward model of one galaxy: a population's shared template, else ``model``."""
+    from tengri.forward.forward_model import ForwardModel
+
+    population = _population_sed(model)
+    if population is None:
+        return model
+    return ForwardModel.build(sed=population.sed, observation=model.observation)
+
+
 def _central_params(spec):
     """Free parameters at their declared prior medians, via ``unstandardize(0)``.
 
@@ -1405,6 +1417,7 @@ def _warn_if_lut_bias_amplified(
     """
     if data_type not in ("photometry", "spectroscopy", "joint"):
         return
+    exact_model, lut_model = _one_galaxy_model(exact_model), _one_galaxy_model(lut_model)
     try:
         spec = exact_model.spec
         z_peak = None
@@ -1575,13 +1588,15 @@ def _has_free_agb_dust_weight(model) -> bool:
     table can represent, so ``approx="auto"`` must resolve to the exact path
     for such a model rather than build a table that would raise. Checked
     structurally on ``model.spec``, so it costs nothing on every other fit.
+    The untied spec is read: a tied weight is sampled as its source, so the
+    table question is about the source's status, not the placeholder.
     """
     spec = getattr(model, "spec", None)
-    return (
-        spec is not None
-        and bool(getattr(spec, "agb_dust", False))
-        and "agb_dust_weight" in getattr(spec, "free_params", ())
-    )
+    if spec is None or not getattr(spec, "agb_dust", False):
+        return False
+    if not getattr(spec, "mirrors", None):
+        return "agb_dust_weight" in spec.free_params
+    return "agb_dust_weight" in spec.untied().free_params
 
 
 def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = False):
@@ -2069,14 +2084,6 @@ _NUTS_EVALS_PER_DRAW = 8
 _MAP_EVALS_PER_STEP = 2
 
 
-def _is_per_age_cue(model) -> bool:
-    """Whether the model's nebular component is Cue in ``per_age`` mode."""
-    from tengri.components.nebular.nebular_grid_precompute import _nebular_component
-
-    backend = getattr(_nebular_component(model), "backend", None)
-    return getattr(backend, "ionizing_combine", None) == "per_age"
-
-
 def _per_age_build_seconds(model) -> float:
     """Estimated wall time of the per-age table on this model, from its cells and channels.
 
@@ -2209,15 +2216,6 @@ class Fitter:
     cal_prior_sigma : float, optional
         Standard deviation of Gaussian prior on each calibration coefficient.
         Default ``1.0``.
-    eline_marginalize : bool or None, optional
-        Whether to analytically marginalize emission line amplitudes.
-        ``None`` (default) auto-detects from the model's ``Spectroscopy``
-        config (checks ``eline_mode == "marginalized"``).
-    eline_prior_type : str or None, optional
-        Prior type for emission line marginalization: ``"flat"`` (uniform) or
-        ``"cloudy"`` (grid-interpolated from Cloudy models).
-        ``None`` auto-detects from ``LineTreatment.prior_type``.
-        Default ``None``.
     compile_modes : tuple[str, ...] or str or None, optional
         Control background JIT compilation during ``__init__``. Accepted values:
 
@@ -2383,8 +2381,6 @@ class Fitter:
         calibration_marginalize=False,
         cal_n_poly=3,
         cal_prior_sigma=1.0,
-        eline_marginalize=None,
-        eline_prior_type=None,
         likelihood=None,
         auto_protocol_likelihood=True,
         use_components=False,
@@ -2549,7 +2545,7 @@ class Fitter:
         # ── Emission lines ─────────────────────────────────────────
         # Resolved before the approx policy below: the "auto" precompute
         # config appends FeaturePrecomp when emission lines are fit.
-        self._init_emission_lines(model, eline_marginalize, eline_prior_type)
+        self._init_emission_lines(model)
 
         # ── Fit-time approximation policy (2026-07) ─────────────────
         # Fits default to the fast precompute LUT (approx="auto"); model
@@ -2641,15 +2637,26 @@ class Fitter:
                         f"Valid parameters: {all_params}"
                     )
                 static = _SPEC_STATIC_FORWARD_PARAMS.get(key, False)
-                if static is None or (
-                    static
-                    and static(self._params_override[key]) != static(self._fixed_values[key])
+                # The model was built with the disc at its own opening angle.
+                disc_angle = key == "agn_oa_deg" and getattr(
+                    self.spec, "agn_disc_oa_at_default", False
+                )
+                if (
+                    static is None
+                    or disc_angle
+                    or (
+                        static
+                        and static(self._params_override[key]) != static(self._fixed_values[key])
+                    )
                 ):
                     raise ValueError(
                         f"params_override cannot change {key!r}: the forward model reads this "
                         f"Fixed parameter from its spec at construction; rebuild the model with "
                         f"{key}={self._params_override[key]!r}."
                     )
+                if key == "agn_oa_deg":
+                    # Refuses an angle outside the range of the libraries that read it.
+                    self.spec.with_fixed_value(key, float(self._params_override[key]))
                 # Check if the built likelihood can read this parameter.
                 # Noise parameters are only wired into the likelihood when
                 # has_noise_model(spec) is True. If not, a noise_* override is
@@ -2659,7 +2666,7 @@ class Fitter:
                         f"params_override names {key!r}, but this model's likelihood does not "
                         f"read it: noise parameters are only consumed when declared in the spec "
                         f"(free, or Fixed at a nonzero value). Declare it via "
-                        f"Observation(noise=NoiseModel(calibration_floor=...)) instead of "
+                        f"Observation(noise=NoiseModel(noise_frac_cal=...)) instead of "
                         f"overriding it at fit time."
                     )
             # Merge the override INTO the fixed-values dict; this is the single
@@ -3322,15 +3329,11 @@ class Fitter:
             stacklevel=4,
         )
 
-    def _init_emission_lines(self, model, eline_marginalize, eline_prior_type):
+    def _init_emission_lines(self, model):
         """Configure emission line marginalization and fitted-amplitude modes."""
         resolved = resolve_data_term_options(
             model,
-            DataTermOptions(
-                data_type=self.data_type,
-                eline_marginalize=eline_marginalize,
-                eline_prior_type=eline_prior_type,
-            ),
+            DataTermOptions(data_type=self.data_type),
         )
         reason = self._line_columns_decline(resolved)
         if reason is not None:
@@ -4302,10 +4305,11 @@ class Fitter:
     def _unbounded_from_posterior(self, posterior: Posterior) -> dict:
         """Convert a Posterior's params to unbounded space for init."""
         params = {}
+        given = latents_from_physical(posterior.params, self.spec)
         for name in self._free_names:
-            if name in posterior.params:
+            if name in given:
                 dist = self.spec.get_distribution(name)
-                params[name] = dist.standardize(jnp.array(posterior.params[name]))
+                params[name] = dist.standardize(jnp.array(given[name]))
             else:
                 params[name] = jnp.array(0.0)
 
@@ -4339,7 +4343,7 @@ class Fitter:
             # SMOOTH model -- chi2/N 0.34 read back as 9.00 (#1271).
             params["psd_xi"] = params_unbounded["psd_xi"]
             params["sfh_field_xi"] = params_unbounded["psd_xi"]
-        return params
+        return publish_physical(params, self.spec)
 
     # ── AOT pre-warm and adaptation persistence ──────────────────────
 
@@ -4676,14 +4680,17 @@ class Fitter:
 
             - ``"auto"``: NUTS (D≤20) or geoVI (D>20) based on dimensionality
 
-        init_from : Posterior, optional
-            Previous inference result to use as warm-start initialization.
-            The posterior mean is extracted and converted to unbounded space.
-            Useful for refining results across different methods. Default ``None``.
+        init_from : Posterior or dict, optional
+            Starting point: a previous result (its ``params`` are used) or a dict
+            of parameter values. Every method checks it the same way: an unknown
+            name, no free parameter at all, or a free value that is not finite or
+            lies outside its prior raises ``ParameterError``. Free parameters left
+            out start at the prior center, with a warning. Default ``None``.
 
         key : PRNGKey, optional
             JAX random key. Default ``PRNGKey(42)`` for reproducibility.
-            Ignored for deterministic methods (``"map"``, ``"laplace"``).
+            Point estimates use it too: ``"map"`` draws its random starting
+            points from it, including every restart when ``n_restarts > 1``.
 
         allow_unvalidated : bool, optional
             Run a backend registered at ``tier="broken"``, one that reports
@@ -4813,8 +4820,8 @@ class Fitter:
            Setting Path Lengths in Hamiltonian Monte Carlo," JMLR, 15, 1593 (2014).
            https://arxiv.org/abs/1111.4246
 
-        .. [2] P. Behroozi, "The Ray Tracing Sampler," arXiv:2504.20029 (2025).
-           https://arxiv.org/abs/2504.20029
+        .. [2] P. Behroozi, "The Ray Tracing Sampler," arXiv:2510.25824 (2025).
+           https://arxiv.org/abs/2510.25824
 
         .. [3] L. Zhang et al., "Pathfinder: Parallel quasi-Newton variational
            inference," JMLR, 23, 306 (2022).

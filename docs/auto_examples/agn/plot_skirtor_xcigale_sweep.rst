@@ -141,7 +141,7 @@ References
             {
                 "type": "skirtor",
                 "all_params": tengri.Fixed(tengri.DEFAULT),
-                "oa_skirtor": oa,
+                "oa_deg": oa,
                 "tau_skirtor": tau,
             },
             inc_deg=inc_deg,
@@ -192,7 +192,7 @@ References
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (1 minutes 2.641 seconds)
+   **Total running time of the script:** (2 minutes 59.217 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_skirtor_xcigale_sweep.py:

@@ -96,6 +96,7 @@ EXPERIMENTAL_SLUGS = [
     # running scripts/execute_notebooks.py on a CUDA box.
     "nvidia_cuda",
     "custom_filters_7dt",
+    "wrong_model_trap",
 ]
 EXPERIMENTAL_SUBDIR = "experimental"
 

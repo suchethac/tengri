@@ -51,7 +51,7 @@ to match the driver and CUDA versions on the host.
 
 **Apple Silicon:** Apple's own `jax-metal` (0.1.1, 2024-10) is not viable with this JAX version. The supported path is the community `jax-mps` plugin (MLX-backed, float32 only). See `notebooks/apple_mps.py` for setup and `bench/scripts/benchmark_float32_mps_parity.py` for the float32 accuracy check. Set `JAX_PLATFORMS=cpu` for any fit you intend to trust without it.
 
-On every backend, `import tengri` enables 64-bit precision globally (`jax_enable_x64`), with float64 as the reference. Pure float32 is available: set `JAX_ENABLE_X64=0` before Python starts (not after `import tengri`). It gives 2x the galaxies per GiB, and forward values agree with float64 (photometry and SED to about 1e-5 relative), with one known exception: the polar-dust block of `composable_agn` has a float32 value bias of 2.1e-3 dex, which is being fixed. **Reverse-mode gradients through the dust energy balance are biased in float32, so fits and samplers that differentiate through it do not reproduce the float64 optimum.** Measured on the default `star_forming_photometry`: `d log(sum F) / d log M` is 2.283 against 2.303 in float64 (0.85% low) and `d log_L_absorbed / d log M` is 0.896 against 1.000; on `agn_panchromatic` the photometry gradient is 0.715 against 2.303. The cause is that the reverse pass through the mass-scaled stellar SED flushes cotangents that fall below float32's range, and gradients through a log10 scale `s` carry a factor `10**s`, which float32 cannot represent above about 38.5 dex ([#1388](https://github.com/suchethac/tengri/issues/1388), [#3432](https://github.com/suchethac/tengri/issues/3432)). **Use float64 (the default) for any fit you intend to trust.** Apple MPS is float32 only, so Mac users on the MPS backend are affected: run those fits with `JAX_PLATFORMS=cpu`. Quantities that overflow float32 (e.g., `4 pi d_L^2` at ~1e57 cm^2 at any redshift, erg/s luminosities) are carried as log10 offsets internally. This is why linear line and X-ray luminosity properties are in `Lsun` and the ionizing rate is `log_q_h` only. `import tengri` also raises the default matmul precision to `"highest"`, ensuring float32 matmuls never lower to TF32 on Ampere+ GPUs.
+On every backend, `import tengri` enables 64-bit precision globally (`jax_enable_x64`), with float64 as the reference. Pure float32 is available: set `JAX_ENABLE_X64=0` before Python starts (not after `import tengri`). It gives 2x the galaxies per GiB, and forward values agree with float64 (photometry and SED to about 1e-5 relative). Reverse-mode gradients of the photometry likelihood agree with float64 to 0.7% for every parameter that carries gradient, measured at the declared defaults of `star_forming_photometry`, `quiescent_z0`, `mock_recovery_minimal`, `agn_panchromatic` and `composable_agn` ([#1415](https://github.com/suchethac/tengri/issues/1415)). The SED is carried in a fixed internal unit, 2^100 erg/s/Hz, so the cotangents stay in float32's range ([#1388](https://github.com/suchethac/tengri/issues/1388)). Two limits remain. The gradient of a raw, unweighted flux with respect to `log_total_mass` is exactly zero in float32, because its terms are near 1e-40: differentiate a weighted loss instead. A model with shock emission, or with a component of your own that does not declare `supports_sed_unit`, runs without the unit, and its gradients can be biased. **Use float64 (the default) for any fit you intend to trust.** Whole fits have not been compared between the two precisions. Apple MPS is float32 only: run those fits with `JAX_PLATFORMS=cpu`. Quantities that overflow float32 (e.g., `4 pi d_L^2` at ~1e57 cm^2 at any redshift, erg/s luminosities) are carried as log10 offsets internally. This is why linear line and X-ray luminosity properties are in `Lsun` and the ionizing rate is `log_q_h` only. `import tengri` also raises the default matmul precision to `"highest"`, ensuring float32 matmuls never lower to TF32 on Ampere+ GPUs.
 
 ## SSP grids
 
@@ -75,6 +75,9 @@ The full catalog of pre-formatted grids (BC03, BPASS, FSPS,
 ProGeny) lives at the
 [public mirror](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/).
 Use `tengri.list_known_ssps()` to list the hosted SSP grids.
+The binary-population (BPASS) grid is ``bpss_stars_c3k_a_chabrier``: BPASS
+binary isochrones with C3K atmospheres and a Chabrier IMF, 13 metallicities
+from Z = 1e-5 to 0.04.
 
 ## Verify your install
 
@@ -99,7 +102,21 @@ tengri.doctor()        # install + JAX backend + SSP files
 import tengri; tengri.clear_cache()
 ```
 
-A sibling cache at `~/.cache/tengri_precomp` persists the photometry redshift table that free-redshift models precompute at build time, so the first `SEDModel.build` of a given SSP plus filter set pays the cost once, and subsequent builds (in any session) take seconds.
+A sibling cache at `~/.cache/tengri_precomp` persists the photometry redshift table that models with a free or per-galaxy redshift precompute at build time. The cost is paid once per SSP, filter set and redshift range; later builds with the same three, in any session, take seconds. When you fit a catalog in chunks, each chunk covers a different range and builds its own table unless you declare the range of the whole catalog, so that all chunks share one:
+
+```python
+import tengri
+from tengri import Fixed, Observation, Photometry, SEDModel, WavePrecomp, load_ssp_data
+
+model = SEDModel.build(
+    ssp_data=load_ssp_data(tengri.download_ssp()),
+    observation=Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"])),
+    redshift=Fixed(0.1),
+    approx=WavePrecomp(catalog_z_range=(0.05, 1.5)),
+)
+```
+
+With a declared range the table has one node per 0.0018 in ln(1+z), up to 250 nodes, so a range wider than about 0.45 in ln(1+z) is sampled more coarsely; set `n_z` in `WavePrecomp` to choose the number yourself.
 
 Override the location or disable via env:
 
@@ -108,4 +125,5 @@ export TENGRI_JAX_CACHE_DIR=/scratch/$USER/jax_cache
 export TENGRI_DISABLE_JAX_CACHE=1
 export TENGRI_PRECOMP_CACHE_DIR=/scratch/$USER/tengri_precomp
 export TENGRI_DISABLE_PRECOMP_CACHE=1
+export TENGRI_PRECOMP_CACHE_MAX_GB=8  # Default is 8 GiB; 0 is unbounded
 ```

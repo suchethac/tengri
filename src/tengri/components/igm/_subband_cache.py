@@ -41,14 +41,13 @@ from __future__ import annotations
 
 import dataclasses
 import os
-import warnings
 from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
 
 from tengri._cache_keys import array_key, frozen_dataclass_key, stable_digest
-from tengri.utils.atomic_io import atomic_path
+from tengri.utils.precomp_cache import write_cache_file
 
 __all__ = [
     "EXACT_FOLD_PREFIX",
@@ -90,9 +89,6 @@ _MEMO: OrderedDict[str, np.ndarray] = OrderedDict()
 #: Tables kept in the memo. The largest is ~0.7 GB and the disk copy serves repeats,
 #: so an unbounded memo holds every model built in the process (#3612).
 _MEMO_MAX_ENTRIES = 2
-
-#: Whether the unwritable-cache warning has been emitted in this process (#3609).
-_STORE_WARNED = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -423,21 +419,11 @@ def store(key: str, table, *, prefix: str = "igm_subband") -> None:
     interrupted mid-write cannot leave a truncated entry that a later run would
     read as valid, and a failed write leaves no temporary file behind.
     """
-    global _STORE_WARNED
     directory = cache_dir()
     if directory is None:
         return
-    path = directory / f"{prefix}_{key}.npz"
-    try:
-        directory.mkdir(parents=True, exist_ok=True)
-        # atomic_path keeps the ``.npz`` suffix, which savez_compressed needs.
-        with atomic_path(path) as tmp:
-            np.savez_compressed(tmp, table=np.asarray(table))
-    except OSError as exc:
-        if not _STORE_WARNED:
-            _STORE_WARNED = True
-            warnings.warn(
-                f"IGM cache directory {directory} is not writable ({exc}); "
-                "tables are recomputed instead of cached.",
-                stacklevel=2,
-            )
+    write_cache_file(
+        directory,
+        f"{prefix}_{key}.npz",
+        lambda tmp: np.savez_compressed(tmp, table=np.asarray(table)),
+    )

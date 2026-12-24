@@ -1209,7 +1209,7 @@
    "is_class": true,
    "is_explicit": false,
    "module": "tengri.parameters.priors",
-   "module_short": "tengri.parameters.priors",
+   "module_short": "tengri.parameters",
    "name": "Distribution"
   },
   {

@@ -53,7 +53,7 @@ def sed_and_mock(ssp_data_fsps):
     """A minimal fixed-parameter model plus one mock photometric observation."""
     obs = Observation(
         photometry=Photometry.from_names(_BANDS),
-        noise=NoiseModel(calibration_floor=0.01, student_t_dof=None),
+        noise=NoiseModel(noise_frac_cal=0.01, student_t_dof=None),
     )
     sed = SEDModel.build(
         ssp_data=ssp_data_fsps,
@@ -175,7 +175,7 @@ class TestValidateAgainstCoversBothChannels:
 
         return Observation(
             spectroscopy=Spectroscopy(wave_obs=np.linspace(4000.0, 7000.0, npix)),
-            noise=NoiseModel(calibration_floor=0.01, student_t_dof=None),
+            noise=NoiseModel(noise_frac_cal=0.01, student_t_dof=None),
         )
 
     def test_a_valid_spectrum_is_still_accepted(self):
@@ -223,7 +223,7 @@ class TestValidateAgainstCoversBothChannels:
 
         obs = Observation(
             photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"]),
-            noise=NoiseModel(calibration_floor=0.01, student_t_dof=None),
+            noise=NoiseModel(noise_frac_cal=0.01, student_t_dof=None),
         )
         with pytest.raises(ValueError, match=match) as err:
             Data(photometry=(np.ones(3), noise)).validate_against(obs)

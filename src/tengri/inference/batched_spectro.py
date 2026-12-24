@@ -93,7 +93,7 @@ from tengri.forward.batched_spectrum import (
     predict_batched_observables,
     require_model_spec,
 )
-from tengri.inference._batching import AUTO, resolve_forward_chunk_size
+from tengri.inference._batching import AUTO, resolve_chunk_size
 from tengri.inference.backends.mcmc.catalog import (
     CATALOG_CHEES_ENSEMBLE,
     GHMC_DEFAULT_FOLDS,
@@ -136,6 +136,7 @@ from tengri.observation.eline_marginalization import (
     unit_model_line_prior,
 )
 from tengri.observation.linear_marginal import marginalize_linear_nuisance
+from tengri.parameters.group_transforms import publish_physical
 from tengri.parameters.priors import Gaussian, Uniform
 from tengri.parameters.resolve import merge_fixed_internal
 from tengri.utils.batching import GALAXY_CHUNK_SIZE
@@ -772,7 +773,8 @@ def _to_physical(model, params_unbounded_batch: dict) -> dict:
         physical = _unstandardize_parameters(
             p, latent_spec, free_names, fixed_values, stochastic=False, data_args={}
         )
-        return {n: physical[n] for n in free_names}
+        out = {n: physical[n] for n in free_names}
+        return publish_physical(out, model.spec)
 
     return jax.vmap(one)(params_unbounded_batch)
 
@@ -1209,7 +1211,7 @@ def _resolve_bucket_batch_size(
         return batch_size
     if batch_size != AUTO:
         raise ValueError(f"batch_size must be an int, None or {AUTO!r}, got {batch_size!r}")
-    return resolve_forward_chunk_size(
+    return resolve_chunk_size(
         AUTO,
         n_gal=n_gal,
         n_data_per_gal=n_data_per_gal,

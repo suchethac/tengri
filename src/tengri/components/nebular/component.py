@@ -21,7 +21,7 @@ import inspect
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from functools import cache, partial
-from typing import Any
+from typing import Any, ClassVar
 
 import jax.numpy as jnp
 import numpy as np
@@ -269,6 +269,9 @@ class NebularSEDComponent(TemplateThreading):
     cleanly: an empty list contributes nothing to the merged prior
     dict.
     """
+
+    #: The component carries its SED as hat = L_nu / U in float32 (#1388).
+    supports_sed_unit: ClassVar[bool] = True
 
     config: NebularSEDComponentConfig = field(default_factory=NebularSEDComponentConfig)
     backend: Any | None = None
@@ -812,6 +815,14 @@ class NebularSEDComponent(TemplateThreading):
         if use_grid and self.exact_nebular_energy_balance:
             call["_fixed_line_cells"] = self.grid_table._heating_line_cells
         line_frac = None
+        # #1388: a backend that returns hat = L_nu / U itself (Cue) needs no publish shim below
+        # while its SED comes from the backend rather than a precomputed grid.
+        sed_native = (
+            state.sed_unit_log10 != 0.0
+            and getattr(self.backend, "hat_native_sed", False)
+            and not use_grid
+        )
+        _unit_kw = {"sed_unit_log10": state.sed_unit_log10} if sed_native else {}
         if not need_sed:
             nebular_sed = zeros
         elif self._backend_cls.line_fraction_policy and self.config.publish_line_fraction:
@@ -835,7 +846,9 @@ class NebularSEDComponent(TemplateThreading):
                 )
             # CueBackend.lsun_erg: the L_sun the network was trained on, the
             # constant predict_nebular_sed converts with.
-            nebular_sed = total_lsun * self.backend.lsun_erg
+            nebular_sed = total_lsun * (
+                self.backend.lsun_erg / 2.0**100 if sed_native else self.backend.lsun_erg
+            )
             line_frac = jnp.where(
                 total_lsun > 0, lines_lsun / jnp.where(total_lsun > 0, total_lsun, 1.0), 0.0
             )
@@ -847,6 +860,7 @@ class NebularSEDComponent(TemplateThreading):
                 dig_active=self.config.dig_active,
                 template_data=template_data,
                 **call,
+                **_unit_kw,
             )
         # Publish the discrete line catalog (``line_waves`` /
         # ``line_lums``) when the backend supports it. This is what the
@@ -1431,10 +1445,32 @@ class NebularSEDComponent(TemplateThreading):
             # bracket-cell conventions.
             derived_overrides["log_L_lyc"] = log_L_lyc
 
+        # #1388 stage 3: the nebular producers (lsun_erg at ~648 and ~822, the grid
+        # reconstructions) create physical L_nu and convert at source later. Until then every
+        # L_nu-valued key this component publishes is divided by U once, here, so the state
+        # carries only hat arrays (dimensionless keys and physical log10 values are not touched).
+        if state.sed_unit_log10 != 0.0 and not sed_native:
+            neb_total = neb_total / 2.0**100
+            for key in _NEBULAR_LNU_KEYS:
+                if key in derived_overrides:
+                    derived_overrides[key] = derived_overrides[key] / 2.0**100
         return state.with_(
-            sed_intrinsic=(sed_intrinsic + neb_total) if sed_intrinsic is not None else neb_total,
+            sed_intrinsic=(sed_intrinsic + neb_total if sed_intrinsic is not None else neb_total),
             derived=state.derived.with_(**derived_overrides),
         )
+
+
+#: Derived keys of the nebular component that hold an L_nu array [erg/s/Hz] (#1388 stage 3 shim).
+_NEBULAR_LNU_KEYS = (
+    "sed_nebular",
+    "nebular_phot_lnu_precomp",
+    "nebular_phot_lnu_lines_precomp",
+    "nebular_phot_lnu_cont_precomp",
+    "nebular_phot_lnu_subband_precomp",
+    "nebular_restband_lnu_precomp",
+    "nebular_restband_lnu_subband_precomp",
+    "nebular_spec_lnu_precomp",
+)
 
 
 # ─────────────────────────────────────────────────────────────────────
@@ -1443,13 +1479,11 @@ class NebularSEDComponent(TemplateThreading):
 
 
 def _line_ratio_floor() -> float:
-    """The guard floor these line ratios divide by, made representable (#1568).
+    """The luminosity at or below which a line counts as not emitted (#1404, #1568).
 
-    ``1e-300`` is far below float32's smallest subnormal (1.4e-45), so in
-    float32 every ``jnp.maximum(x, _line_ratio_floor())`` below was
-    ``jnp.maximum(x, 0.0)``: the floor did not clamp, and a dark line divided
-    by another dark line gave ``0/0 = NaN`` rather than the finite ratio the
-    clamp exists to produce.
+    ``1e-300`` is far below float32's smallest subnormal (1.4e-45), so it is
+    made representable: a floor that rounds to 0 in float32 would put the
+    threshold at a different place there than in float64.
 
     Evaluated at trace time, not import time: ``representable_floor`` resolves
     against the *working* dtype, so a module-level constant computed once at
@@ -1459,6 +1493,21 @@ def _line_ratio_floor() -> float:
     from tengri.utils.scale import representable_floor
 
     return representable_floor(1e-300)
+
+
+def _defined_ratio(num, den):
+    """``num / den`` where both lines are emitted, NaN where either is absent (#1404)."""
+    floor = _line_ratio_floor()
+    ok = (num > floor) & (den > floor)
+    return jnp.where(ok, num / jnp.where(ok, den, 1.0), jnp.nan)
+
+
+def _defined_log_ratio(num, den):
+    """``log10(num / den)`` where both lines are emitted, NaN where either is absent (#1404)."""
+    floor = _line_ratio_floor()
+    ok = (num > floor) & (den > floor)
+    safe_num, safe_den = jnp.where(ok, num, 1.0), jnp.where(ok, den, 1.0)
+    return jnp.where(ok, jnp.log10(safe_num / safe_den), jnp.nan)
 
 
 def _line_lums_for_ratios(derived):
@@ -1478,10 +1527,8 @@ def _line_lums_for_ratios(derived):
     Notes
     -----
     Ratios in the live regime are unchanged in float64 (a common factor,
-    divided out). The only values that move are the degenerate ones where a
-    line is *exactly* zero and the floor clamps: those become less extreme,
-    since the floor is absolute while the luminosities are now relative. Both
-    before and after, that number means "no emission", not a measurement.
+    divided out). A line at or below :func:`_line_ratio_floor` is not emitted,
+    and a ratio that needs it is NaN (#1404).
 
     This deliberately does not serve :func:`_line_luminosity_helper`, which
     returns *absolute* line luminosities in Lsun (#1206 §A) via its own
@@ -1602,9 +1649,7 @@ def _bpt_nii_fn(state, params):
     line_waves, line_lums = _line_lums_for_ratios(derived)
     nii_6584 = extract_line_luminosity(line_waves, line_lums, KEY_LINES["nii_6584"])
     halpha = extract_line_luminosity(line_waves, line_lums, KEY_LINES["halpha"])
-    return jnp.log10(
-        jnp.maximum(nii_6584, _line_ratio_floor()) / jnp.maximum(halpha, _line_ratio_floor())
-    )
+    return _defined_log_ratio(nii_6584, halpha)
 
 
 def _bpt_sii_fn(state, params):
@@ -1622,9 +1667,7 @@ def _bpt_sii_fn(state, params):
     sii_6731 = extract_line_luminosity(line_waves, line_lums, KEY_LINES["sii_6731"])
     halpha = extract_line_luminosity(line_waves, line_lums, KEY_LINES["halpha"])
     sii_total = sii_6717 + sii_6731
-    return jnp.log10(
-        jnp.maximum(sii_total, _line_ratio_floor()) / jnp.maximum(halpha, _line_ratio_floor())
-    )
+    return _defined_log_ratio(sii_total, halpha)
 
 
 def _o3hb_fn(state, params):
@@ -1640,9 +1683,7 @@ def _o3hb_fn(state, params):
     line_waves, line_lums = _line_lums_for_ratios(derived)
     oiii_5007 = extract_line_luminosity(line_waves, line_lums, KEY_LINES["oiii_5007"])
     hbeta = extract_line_luminosity(line_waves, line_lums, KEY_LINES["hbeta"])
-    return jnp.log10(
-        jnp.maximum(oiii_5007, _line_ratio_floor()) / jnp.maximum(hbeta, _line_ratio_floor())
-    )
+    return _defined_log_ratio(oiii_5007, hbeta)
 
 
 def _r23_fn(state, params):
@@ -1661,9 +1702,7 @@ def _r23_fn(state, params):
     oiii_5007 = extract_line_luminosity(line_waves, line_lums, KEY_LINES["oiii_5007"])
     hbeta = extract_line_luminosity(line_waves, line_lums, KEY_LINES["hbeta"])
     numerator = oii + oiii_4959 + oiii_5007
-    return jnp.log10(
-        jnp.maximum(numerator, _line_ratio_floor()) / jnp.maximum(hbeta, _line_ratio_floor())
-    )
+    return _defined_log_ratio(numerator, hbeta)
 
 
 def _o32_fn(state, params):
@@ -1679,9 +1718,7 @@ def _o32_fn(state, params):
     line_waves, line_lums = _line_lums_for_ratios(derived)
     oiii_5007 = extract_line_luminosity(line_waves, line_lums, KEY_LINES["oiii_5007"])
     oii = extract_line_luminosity(line_waves, line_lums, KEY_LINES["oii"])
-    return jnp.log10(
-        jnp.maximum(oiii_5007, _line_ratio_floor()) / jnp.maximum(oii, _line_ratio_floor())
-    )
+    return _defined_log_ratio(oiii_5007, oii)
 
 
 def _balmer_decrement_fn(state, params):
@@ -1697,7 +1734,7 @@ def _balmer_decrement_fn(state, params):
     line_waves, line_lums = _line_lums_for_ratios(derived)
     halpha = extract_line_luminosity(line_waves, line_lums, KEY_LINES["halpha"])
     hbeta = extract_line_luminosity(line_waves, line_lums, KEY_LINES["hbeta"])
-    return halpha / jnp.maximum(hbeta, _line_ratio_floor())
+    return _defined_ratio(halpha, hbeta)
 
 
 from tengri.forward.properties import Property, register_properties

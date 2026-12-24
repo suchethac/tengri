@@ -57,7 +57,7 @@ def _catalog_from_truths(model, truths, key, noise_frac=0.02):
 def test_mcmc_nuts_no_line_cols_with_padding(synthetic_ssp, simple_observation):
     """MCMC NUTS on photometry-only catalog with n_gal not divisible by chunk size.
 
-    n_gal=3 with forward_chunk_size=4 forces n_pad_extra=1, triggering the
+    n_gal=3 with chunk_size=4 forces n_pad_extra=1, triggering the
     n_line_cols==0 branch. Before the fix, shape mismatch in jax.lax.map.
     """
     from tengri import CatalogFitter
@@ -79,7 +79,7 @@ def test_mcmc_nuts_no_line_cols_with_padding(synthetic_ssp, simple_observation):
     cp = cat.run(
         "mcmc_nuts",
         key=key,
-        forward_chunk_size=4,  # > 3, forces padding
+        chunk_size=4,  # > 3, forces padding
         n_warmup=50,
         n_samples=50,
         verbose=False,

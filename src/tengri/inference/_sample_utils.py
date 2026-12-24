@@ -12,12 +12,15 @@ from __future__ import annotations
 import logging
 import warnings
 from collections import OrderedDict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 import jax
 import jax.numpy as jnp
+import numpy as np
+
+from tengri.parameters.group_transforms import active_physical_names, latents_from_physical
 
 if TYPE_CHECKING:
     from jax import Array
@@ -190,6 +193,35 @@ class _ParamsShim:
         self.params = params
 
 
+#: Slack on a prior edge, relative to the larger finite edge (to the edge itself for a
+#: logarithmic prior): a fit that ended on a bound comes back a few float32 ulps outside it
+#: (``Uniform(0, 2)`` returns -1.2e-7 at its lower edge).
+_START_BOUND_RTOL = 1e-5
+
+
+def _check_start_values(spec: Any, params: Mapping, names: Iterable[str]) -> None:
+    """Refuse a non-finite or out-of-prior starting value for any of ``names``."""
+    from tengri.config.exceptions import ParameterError
+    from tengri.parameters.priors import LogNormal, LogUniform
+
+    for name in names:
+        value = np.asarray(params[name], dtype=float)
+        prior = spec.get_distribution(name)
+        lo, hi = (float(edge) for edge in prior.bounds)
+        span = max(abs(edge) for edge in (lo, hi, 0.0) if np.isfinite(edge))
+        # Rounding scales with the range, but in a logarithmic prior with each edge itself.
+        is_log = isinstance(prior, (LogNormal, LogUniform))
+        slack_lo, slack_hi = (_START_BOUND_RTOL * (abs(e) if is_log else span) for e in (lo, hi))
+        # A start at or below zero is NaN wherever the prior is positive and logarithmic.
+        below = np.any(value < lo - slack_lo) or (lo > 0 and np.any(value <= 0))
+        above = np.any(value > hi + slack_hi)
+        if below or above or not np.all(np.isfinite(value)):
+            raise ParameterError(
+                f"init_from starts {name!r} at {params[name]}, but the prior allows finite "
+                f"values in [{lo:g}, {hi:g}]. Choose a starting value inside the prior."
+            )
+
+
 def _as_posterior_like(fitter: Any, init_from: Any) -> Any:
     """Accept a starting point as either a posterior-like object or a mapping.
 
@@ -201,7 +233,8 @@ def _as_posterior_like(fitter: Any, init_from: Any) -> Any:
     (``predict``, ``predict_photometry``, ``spec.get_fixed_values``) takes a
     plain ``dict[str, float]``; this one is now no exception (issue #1854).
 
-    Validation matches what the conversion actually consumes.
+    Every method validates its start here, and a result object follows the same
+    rules as a mapping (issue #4085). They match what the conversion consumes.
     ``Fitter._unbounded_from_posterior`` reads only the *free* names and starts
     any it does not find at the standardized ``0.0`` -- the prior center -- so:
 
@@ -216,8 +249,10 @@ def _as_posterior_like(fitter: Any, init_from: Any) -> Any:
       would start that axis somewhere the caller did not choose while the fit
       looked perfectly healthy -- the failure mode
       ``approx.get("n_subbnads", 0)`` already cost this codebase once.
-    * **A mapping naming no free parameter at all is refused**, because it
+    * **A start naming no free parameter at all is refused**, because it
       cannot move the starting point and is therefore always a mistake.
+    * **A non-finite value, or one outside the prior, is refused** for a free
+      parameter. Standardizing it gives NaN or silently clips it to the edge.
 
     Parameters
     ----------
@@ -226,7 +261,7 @@ def _as_posterior_like(fitter: Any, init_from: Any) -> Any:
     init_from : Mapping or posterior-like
         Starting point. A mapping is wrapped; anything exposing ``.params``
         (a :class:`~tengri.inference.posterior.Posterior`, a MAP result) is
-        returned unchanged.
+        returned unchanged once its ``.params`` pass the same checks.
 
     Returns
     -------
@@ -236,23 +271,31 @@ def _as_posterior_like(fitter: Any, init_from: Any) -> Any:
     Raises
     ------
     ParameterError
-        If a mapping names an unrecognized parameter, names no free parameter,
-        or if ``init_from`` is neither a mapping nor posterior-like.
+        If the start names an unrecognized parameter, names no free parameter,
+        gives a free parameter a non-finite or out-of-prior value, or if
+        ``init_from`` is neither a mapping nor posterior-like.
     """
-    if hasattr(init_from, "params"):
-        return init_from
-
     from tengri.config.exceptions import ParameterError
 
-    if isinstance(init_from, Mapping):
+    params = init_from if isinstance(init_from, Mapping) else getattr(init_from, "params", None)
+    if isinstance(params, Mapping):
+        # A latent-mode group (#4299) starts from its physical names: derive the latents first.
+        converted = latents_from_physical(params, fitter.spec)
+        derived = converted is not params
+        if derived:
+            params = converted
+            init_from = _ParamsShim(dict(converted))
         free = list(getattr(fitter.spec, "free_params", ()))
         try:
             fixed = set(fitter.spec.get_fixed_values())
         except (AttributeError, TypeError, ValueError):
             fixed = set()
-        known = set(free) | fixed | {"psd_xi"}
+        # ``Fitter._to_physical`` publishes the stochastic field under both names.
+        known = {*fitter.spec.all_params, *fixed, "psd_xi", "sfh_field_xi"}
+        known.update(active_physical_names(fitter.spec))
+        known.update(getattr(fitter, "_eline_amplitude_names", None) or ())
 
-        unknown = sorted(name for name in init_from if name not in known)
+        unknown = sorted(name for name in params if name not in known)
         if unknown:
             raise ParameterError(
                 f"init_from names {len(unknown)} parameter(s) this model does not "
@@ -260,13 +303,13 @@ def _as_posterior_like(fitter: Any, init_from: Any) -> Any:
                 "for a name the model never reads would be silently ignored, so "
                 "it is refused here instead."
             )
-        supplied = [name for name in free if name in init_from]
+        supplied = [name for name in free if name in params]
         if not supplied:
             raise ParameterError(
                 "init_from names no free parameter, so it cannot move the "
                 f"starting point. Free parameters are: {free}."
             )
-        missing = [name for name in free if name not in init_from]
+        missing = [name for name in free if name not in params]
         if missing:
             # Legal, but weak, and invisible otherwise: those axes start at the
             # prior center while the fit reports nothing unusual. A two-of-seven
@@ -279,7 +322,8 @@ def _as_posterior_like(fitter: Any, init_from: Any) -> Any:
                 UserWarning,
                 stacklevel=3,
             )
-        return _ParamsShim(dict(init_from))
+        _check_start_values(fitter.spec, params, supplied)
+        return _ParamsShim(dict(params)) if params is init_from else init_from
 
     raise ParameterError(
         f"init_from must be a mapping of parameter values or a result with a "

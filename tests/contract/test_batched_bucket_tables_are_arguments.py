@@ -42,6 +42,8 @@ pytestmark = pytest.mark.contract
 # on macOS arm64 (jax 0.11.1, CPU): 0, 9, 6 ulp across the three galaxies. Measured on
 # an emulated linux/amd64 container: 55, 1, 13 ulp. Measured on the native GitHub runner
 # (run 41568044832): at most 297 ulp. The tolerance is the next power of two above 297.
+# All of these are for `synthetic_ssp_raw`: round-off depends on the grid values, so this
+# module keeps that grid.
 _MAX_ULP = 512
 
 
@@ -88,13 +90,13 @@ def _big_constants(closed, threshold: int) -> list[int]:
 
 
 @pytest.fixture(scope="module")
-def mock(synthetic_ssp):
-    return _mock_catalog(synthetic_ssp)
+def mock(synthetic_ssp_raw):
+    return _mock_catalog(synthetic_ssp_raw)
 
 
 @pytest.fixture(scope="module")
-def template(synthetic_ssp, mock):
-    return _free_z_model(synthetic_ssp, mock[0]["wave"], _banded(mock[0]["wave"]))
+def template(synthetic_ssp_raw, mock):
+    return _free_z_model(synthetic_ssp_raw, mock[0]["wave"], _banded(mock[0]["wave"]))
 
 
 @pytest.fixture(scope="module")
@@ -107,7 +109,7 @@ def bucket(mock, template):
 
 
 def test_catalog_bucket_program_holds_no_table_as_a_constant(
-    synthetic_ssp, template, bucket, monkeypatch
+    synthetic_ssp_raw, template, bucket, monkeypatch
 ):
     """The program the bucket path hands to the sampler embeds no SSP-sized table.
 
@@ -142,12 +144,14 @@ def test_catalog_bucket_program_holds_no_table_as_a_constant(
         recorded["batch_size"],
     )
     program = jax.make_jaxpr(lambda x, s: real_map(fn, x, s, batch_size=batch_size))(xs, shared)
-    ssp_nbytes = _ssp_nbytes(synthetic_ssp)
+    ssp_nbytes = _ssp_nbytes(synthetic_ssp_raw)
     big = _big_constants(program, ssp_nbytes)
     assert big == [], f"constants at or above the SSP cube size ({ssp_nbytes} B): {big}"
 
 
-def test_map_program_holds_no_table_as_a_constant(synthetic_ssp, template, bucket, monkeypatch):
+def test_map_program_holds_no_table_as_a_constant(
+    synthetic_ssp_raw, template, bucket, monkeypatch
+):
     """The program of the MAP driver's chunk embeds no SSP-sized table.
 
     ``_run_chunk`` is recorded with its nlp (the first argument) and its array
@@ -166,13 +170,13 @@ def test_map_program_holds_no_table_as_a_constant(synthetic_ssp, template, bucke
     batched_spectro.fit_spectra_map_vmap(template, [(spec, batch, np.arange(3))], n_steps=2)
     nlp, arrays, kwargs = recorded["nlp"], recorded["arrays"], recorded["kwargs"]
     program = jax.make_jaxpr(lambda *a: real_chunk(nlp, *a, **kwargs))(*arrays)
-    ssp_nbytes = _ssp_nbytes(synthetic_ssp)
+    ssp_nbytes = _ssp_nbytes(synthetic_ssp_raw)
     big = _big_constants(program, ssp_nbytes)
     assert big == [], f"constants at or above the SSP cube size ({ssp_nbytes} B): {big}"
 
 
 def test_batched_log_likelihood_traced_program_takes_tables_as_arguments(
-    synthetic_ssp, template, bucket
+    synthetic_ssp_raw, template, bucket
 ):
     """The traced batched log-likelihood takes the tables as inputs, not constants.
 
@@ -183,7 +187,7 @@ def test_batched_log_likelihood_traced_program_takes_tables_as_arguments(
     """
     spec, batch = bucket
     tables = template.threaded_template_inputs()
-    threaded = _threaded_tables(tables, synthetic_ssp)
+    threaded = _threaded_tables(tables, synthetic_ssp_raw)
     params = {_MASS: jnp.asarray([m + 0.05 for m in _TRUE_MASS])}
     argument_fn = jax.vmap(
         batched_spectro.batched_log_likelihood(template, spec), in_axes=(0, 0, None)

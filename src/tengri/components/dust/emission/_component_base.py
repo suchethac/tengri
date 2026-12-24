@@ -37,7 +37,7 @@ from tengri.components.sed_model_component import SEDModelComponent
 from tengri.parameters.resolve import require_redshift
 from tengri.protocols.component import BARE_NAME_ALLOWLIST, ForwardState
 from tengri.utils.band_projection import project_bands
-from tengri.utils.scale import representable_floor
+from tengri.utils.scale import representable_floor, sub_sed_unit
 
 __all__ = ["EmissionComponent"]
 
@@ -194,6 +194,9 @@ class EmissionComponent(SEDModelComponent):
 
     **JIT-compatible**: yes, all orchestration is pure JAX.
     """
+
+    #: The component carries its SED as hat = L_nu / U in float32 (#1388).
+    supports_sed_unit: ClassVar[bool] = True
 
     # Shared class attributes for all emission components
     parameter_prefix: str = "dust_"
@@ -381,7 +384,7 @@ class EmissionComponent(SEDModelComponent):
         return {key.name: key.units for key in self.outputs()} | _PRECOMP_UNITS
 
     def _rescale_published(
-        self, published: Mapping[str, Any], offset: jnp.ndarray | None
+        self, published: Mapping[str, Any], offset: jnp.ndarray | None, unit: float = 0.0
     ) -> dict[str, Any]:
         """Re-apply the factored-out luminosity scale to published quantities.
 
@@ -404,24 +407,49 @@ class EmissionComponent(SEDModelComponent):
                 "Add them to `outputs()` (full-grid families) or to `_PRECOMP_UNITS` "
                 "(LUT families) in components/dust/emission/_component_base.py."
             )
+        # #1388: an L_nu-valued family ("erg/s/Hz") is carried as hat = L_nu / U, so its offset
+        # drops the unit; a luminosity ("erg/s") stays physical.
         return {
-            name: (apply_log10_scale(value, offset) if "erg/s" in units[name] else value)
+            name: (
+                apply_log10_scale(
+                    value, sub_sed_unit(offset, unit) if "/Hz" in units[name] else offset
+                )
+                if "erg/s" in units[name]
+                else value
+            )
+            for name, value in published.items()
+        }
+
+    def _hat_published(self, published: Mapping[str, Any]) -> dict[str, Any]:
+        """Convert the L_nu-valued published families of a physical result to hat units (#1388).
+
+        # #1388 stage 3: the non-factored emission models (bosa, energy_balance_split) create a
+        physical L_nu; they convert here, once, until each is rewritten to produce hat directly.
+        """
+        units = self._published_units()
+        return {
+            name: (value / 2.0**100 if "/Hz" in units.get(name, "") else value)
             for name, value in published.items()
         }
 
     def _restore_l_ir_scale(
-        self, sed: jnp.ndarray, published: Mapping[str, Any], offset: jnp.ndarray | None
+        self,
+        sed: jnp.ndarray,
+        published: Mapping[str, Any],
+        offset: jnp.ndarray | None,
+        unit: float = 0.0,
     ) -> tuple[jnp.ndarray, dict[str, Any]]:
         """Re-apply the factored-out luminosity scale to a unit-``L_ir`` result.
 
         ``offset`` of ``-inf`` (nothing absorbed) maps to exactly zero emission.
         """
-        rescaled = self._rescale_published(published, offset)
+        rescaled = self._rescale_published(published, offset, unit)
         if offset is None:
             return sed, rescaled
         from tengri.utils.scale import apply_log10_scale
 
-        return apply_log10_scale(sed, offset), rescaled
+        # ``unit`` is log10 of the float32 SED unit (#1388): the restored SED is carried as hat.
+        return apply_log10_scale(sed, sub_sed_unit(offset, unit)), rescaled
 
     def apply(
         self,
@@ -569,10 +597,16 @@ class EmissionComponent(SEDModelComponent):
             # keys happen to be L_nu-valued today, but nothing said so, and an
             # unconditional rescale would silently corrupt the first
             # dimensionless precomp family anyone adds.
-            published = self._rescale_published(published, log_l_ir_offset)
+            published = self._rescale_published(published, log_l_ir_offset, state.sed_unit_log10)
             sed_ir, published_full = self._restore_l_ir_scale(
-                sed_ir, published_full, log_l_ir_offset
+                sed_ir, published_full, log_l_ir_offset, state.sed_unit_log10
             )
+            if log_l_ir_offset is None and state.sed_unit_log10 != 0.0:
+                # #1388 stage 3: this model is not L_ir-factored and creates a physical L_nu;
+                # it converts at source once its template is rewritten.
+                sed_ir = sed_ir / 2.0**100
+                published = self._hat_published(published)
+                published_full = self._hat_published(published_full)
 
             # ...and STILL add to sed_intrinsic. This used to return without touching it,
             # which left the panchromatic model SED of every WavePrecomp model with NO
@@ -606,7 +640,7 @@ class EmissionComponent(SEDModelComponent):
             # (sed_in would otherwise be scaled with it), so pass zeros and add
             # the upstream SED back after rescaling. When diffuse_screen is True,
             # always evaluate with zeros so the screen applies only to the emission.
-            if self.diffuse_screen or log_l_ir_offset is not None:
+            if self.diffuse_screen or log_l_ir_offset is not None or state.sed_unit_log10 != 0.0:
                 sed_ir, published = self.predict(
                     p_sliced, jnp.zeros_like(state.wave), state.wave, **predict_kwargs
                 )
@@ -620,7 +654,13 @@ class EmissionComponent(SEDModelComponent):
                         state.wave,
                         state.derived.get("log_L_ir"),
                     )
-                sed_ir, published = self._restore_l_ir_scale(sed_ir, published, log_l_ir_offset)
+                sed_ir, published = self._restore_l_ir_scale(
+                    sed_ir, published, log_l_ir_offset, state.sed_unit_log10
+                )
+                if log_l_ir_offset is None and state.sed_unit_log10 != 0.0:
+                    # #1388 stage 3: not L_ir-factored, creates a physical L_nu; converts here.
+                    sed_ir = sed_ir / 2.0**100
+                    published = self._hat_published(published)
                 sed_out = sed_in + sed_ir
             else:
                 sed_out, published = self.predict(p_sliced, sed_in, state.wave, **predict_kwargs)
@@ -641,7 +681,7 @@ class EmissionComponent(SEDModelComponent):
         Recovers pre-slim DustSEDComponent.apply() photometry-LUT logic with
         four branches:
         1. band_response (linear models like Dale2014): exact, fast
-        2. fast_emission: effective-wavelength sample (approximate)
+        2. shape_table (free shape, one redshift): adapter lookup, or filter weights (exact)
         3. padded_curves: full filter integral (exact)
         4. fallback: effective-wavelength sample (default)
 
@@ -696,13 +736,11 @@ class EmissionComponent(SEDModelComponent):
                     extrapolate=True,
                 )
             phot_lnu = L_ir * response
-        elif shape_table is not None and self.precompute_key is not None:
+        elif shape_table is not None:
             # Free shape parameters: the registry adapter tabulated the band fluxes over the
-            # shape axes at build, so the per-call filter integral is replaced by a lookup.
-            phot_lnu = self._shape_table_phot(p, shape_table, L_ir)
-        elif getattr(self, "fast_emission", False):
-            # Approximate path: sample at effective wavelength
-            phot_lnu = jnp.interp(filter_eff_waves, state.wave, sed_ir)
+            # shape axes at build, or the filter integral was stored as weights, so no filter
+            # is integrated per call.
+            phot_lnu = self._shape_table_phot(p, shape_table, L_ir, sed_ir)
         else:
             # Exact path: full filter integral (when padded curves are available)
             bands = state.derived.get("phot_band_spec")
@@ -720,10 +758,10 @@ class EmissionComponent(SEDModelComponent):
                 # Fallback: effective wavelength sample (no padded curves)
                 phot_lnu = jnp.interp(filter_eff_waves, state.wave, sed_ir)
 
-        if band_response is None and shape_table is not None and self.precompute_key is not None:
-            # Free shape: the rest band is read from the same adapter table at z = 0, so no
+        if band_response is None and shape_table is not None:
+            # Free shape: the rest band is read from the same table at z = 0, so no
             # per-call filter integral remains (#2559 publishes it beside the photometry).
-            restband_lnu = self._shape_table_phot(p, shape_table, L_ir, rest=True)
+            restband_lnu = self._shape_table_phot(p, shape_table, L_ir, sed_ir, rest=True)
         else:
             restband_lnu = self._restband_phot_lnu(
                 sed_ir,
@@ -792,19 +830,25 @@ class EmissionComponent(SEDModelComponent):
         p: Mapping[str, jnp.ndarray],
         table: Mapping[str, Any],
         L_ir: jnp.ndarray,
+        sed_ir: jnp.ndarray,
         *,
         rest: bool = False,
     ) -> jnp.ndarray:
-        """Band fluxes from the registry adapter's table at the current shape parameters.
+        """Band fluxes at the current shape parameters, from the free-shape table.
+
+        The table is either the registry adapter's, read at the shape parameters, or filter
+        weights applied to the emission template of this call.
 
         Parameters
         ----------
         p : mapping[str, ndarray]
             Parameters with prefix stripped.
         table : mapping
-            The adapter's table arrays (``dust_ir["emission_shape_table"]``).
+            The table arrays (``dust_ir["emission_shape_table"]``).
         L_ir : ndarray
             Amplitude the exact band-response branch multiplies [erg/s, or 1 when factored].
+        sed_ir : ndarray, shape (n_wave,)
+            Emission on the full grid, already scaled by ``L_ir`` [erg/s/Hz].
         rest : bool, optional
             Read the z = 0 rest-band table (``table["rest"]``) instead of the observed-frame one.
 
@@ -813,13 +857,16 @@ class EmissionComponent(SEDModelComponent):
         ndarray, shape (n_filter,)
             Photometric L_nu [erg/s/Hz].
         """
+        band = table["rest"] if rest else table
+        if "weights" in band:
+            return band["weights"].astype(sed_ir.dtype) @ sed_ir
+
         from tengri.forward.precompute import registry
 
         module = registry.resolve(self.precompute_key)
         prefix_len = len(self.parameter_prefix)
         names = [n for n in module.AXIS_PARAMS[self.precompute_key] if n in table["axes"]]
         values = [p[n[prefix_len:]] for n in names]
-        band = table["rest"] if rest else table
         return module.lookup_from_table(
             band, self.precompute_key, L_ir * self.lookup_amplitude(p), *values
         )

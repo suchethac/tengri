@@ -46,7 +46,7 @@ References
 ----------
 .. [1] P. Del Moral, A. Doucet and A. Jasra, "An adaptive sequential Monte Carlo
    method for approximate Bayesian computation", *Statistics and Computing*,
-   22:1009-1020, 2012. arXiv:1210.6811
+   22:1009-1020, 2012. doi:10.1007/s11222-011-9271-y
 .. [2] C. Dai, J. Heng, P. E. Jacob and N. Whiteley, "An Invitation to Sequential
    Monte Carlo Samplers", *Journal of the American Statistical Association*,
    117:1587-1600, 2022. arXiv:2007.11936

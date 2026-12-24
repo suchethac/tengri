@@ -1,0 +1,2 @@
+Added
+- **Laplace says whether its importance check ran (#4133).** `Posterior.diagnostics["importance_check"]` is `"off"` for the default `importance_draws=0` and `"on"` when the check ran, and `diagnostics["expansion_point"]` holds the polished MAP, the center of the Gaussian, in physical units. The default and all returned samples are unchanged. The docs no longer imply that the draws are importance-reweighted by default, and say that `Posterior.params` is the mean of the draws.

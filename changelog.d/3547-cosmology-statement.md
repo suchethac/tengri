@@ -1,0 +1,2 @@
+Changed
+- **The model configuration page states which fixed cosmology the models assume (#3547).** It lists Planck 2018 as in `astropy.cosmology.Planck18`, says `SEDModel.build` has no cosmology setting, and gives the distance-ratio conversion for a fitted stellar mass or luminosity; the age of the universe is not rescaled. Two test comments now quote the correct z = 0 age (13.79 Gyr), and the `redshift_kernel` and bin-ladder comments describe the real code.

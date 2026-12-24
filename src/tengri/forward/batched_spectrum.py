@@ -176,7 +176,7 @@ def check_template_model(model) -> None:
             )
     noise = observation.noise
     if noise is not None and (
-        noise.student_t_dof is not None or not _is_zero_floor(noise.calibration_floor)
+        noise.student_t_dof is not None or not _is_zero_floor(noise.noise_frac_cal)
     ):
         raise ValueError(
             "template model has a Student-t or calibration-floor noise model, which the "
@@ -597,7 +597,7 @@ def predict_batched_observables(
     fixed = {**dict(model.spec.get_fixed_values()), "redshift": obs.z}
     if spec.n_sfh_edges:
         fixed[RUNTIME_SFH_BIN_EDGES_KEY] = obs.sfh_bin_edges_gyr
-    state = model.predict_state(
+    state = model._predict_state_scaled(
         free,
         fixed_values=fixed,
         ssp_data=ssp_data,
@@ -605,7 +605,7 @@ def predict_batched_observables(
         ztable_data=ztable_data,
         observables_only=True,
     )
-    full = {**fixed, **free}
+    full = model.spec.resolve_mirrors({**fixed, **free})
 
     z = obs.z
     if spec.has_foreground:

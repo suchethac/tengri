@@ -59,7 +59,7 @@ from tengri._cache_keys import KeyPolicy, content, exclude
 
 #: Bump whenever the derivation changes, or an existing row's MODE changes.
 #: See the module docstring for the full rule.
-SIGNATURE_VERSION = 1
+SIGNATURE_VERSION = 2
 
 SIGNATURE_POLICY: KeyPolicy = {
     # ── Nested objects with their own cache_key() ledger (#2163 E.2) ──
@@ -183,6 +183,10 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_agn_attenuation_block": content("AGN attenuation block selector (#1462)"),
     "_agn_polar_law": content("AGN polar-dust extinction law changes the emitted SED"),
     "_agn_ir_frac_window": content("AGN CIGALE lambda_fracAGN window changes the AGN dust power"),
+    "_agn_disc_oa_at_default": exclude(
+        "keyed in compile_signature's tail only when True, so a model whose disc reads the given "
+        "or shared angle keeps its signature (the rule of #4243)"
+    ),
     "_agn_norm": content("AGN cross-block normalization policy changes the emitted SED"),
     "_agn_config": content("frozen AGNConfig, keyed field by field"),
     "_agn_ir_frac_dist": content("AGN IR-fraction Distribution, keyed via jit_cache_key"),
@@ -244,7 +248,10 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_catalog_z_range": content("catalog-fit redshift range; the ztable shape can differ"),
     "_z_runtime": content("runtime redshift (#3505): z is traced, no distance is baked"),
     # ── Param map (build-time, frozen) ─────────────────────────────────
-    "_param_map": content("owner-flagged: the frozen name map decides which runtime inputs exist"),
+    "_param_map": exclude(
+        "keyed in compile_signature's tail without the identity entries of parameters the spec "
+        "does not have, so a parameter of an absent component keeps the signature (#4244)"
+    ),
     # ── Compile-time knobs ──────────────────────────────────────────────
     "_compile_mode": content("compile mode changes the JIT strategy"),
     "_wave_chunk_size": content("wavelength chunking changes the graph shape"),
