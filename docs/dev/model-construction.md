@@ -109,8 +109,7 @@ groups = model.spec.to_groups()   # round-trip back to the grammar for editing
 [#964]: https://github.com/suchethac/tengri/issues/964
 - **Sub-blocks** nest a dict with its own `'type'`/`'all_params'`/per-param keys:
   `dust.emission`, and the six composable AGN selectors `agn.disc`,
-  `agn.torus`, `agn.nlr`, `agn.blr`, `agn.feii`, `agn.atten` (the deprecated
-  `agn.lines` alias expands to an `nlr`/`blr` pair)
+  `agn.torus`, `agn.nlr`, `agn.blr`, `agn.feii`, `agn.atten`
   ([ADR-0018](../adr/0018-composable-agn-grammar.md)).
   - Some `agn.disc` blocks already carry their own hot corona in the template
     itself (`kubota_done`, `kd18_agnfitter`, `kd18_agnfitter_warmindex`).

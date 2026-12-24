@@ -109,7 +109,7 @@ L_nu = composable_agn_l_nu(
 import jax
 
 fast = jax.jit(composable_agn_l_nu, static_argnames=(
-    "agn_disc_block", "agn_lines_block", "agn_feii_block",
+    "agn_disc_block", "agn_nlr_block", "agn_blr_block", "agn_feii_block",
     "agn_torus_block", "agn_attenuation_block",
 ))
 L_nu = fast(wave_aa, ...)  # one-off compile, then ~µs per call

@@ -871,12 +871,6 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         "UV cutoff temperature",
         units="K",
     ),
-    # agn_polar_temperature retired (Task 16, item 10): grep-verified no
-    # consumer remains in src/ (Task 13/14 renamed the composable
-    # polar-dust reemission block and SKIRTORTorus's own attribute to the
-    # canonical agn_polar_T; this was the ORIGINAL, now-orphaned
-    # declaration the rename left behind). Writing the old name raises and
-    # names agn_polar_T.
     ParamDeclaration(
         "agn_delta",
         Uniform(

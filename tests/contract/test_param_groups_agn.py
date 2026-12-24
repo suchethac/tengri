@@ -3,7 +3,7 @@
 
 Tests the nested-dict AGN specification via parse_groups(), including:
 - Automatic agn_model='composable' activation
-- Per-block type selection (disc, torus, lines, feii, atten)
+- Per-block type selection (disc, torus, nlr, blr, feii, atten)
 - Shared agn-* parameters
 - Sub-block parameter routing and short-name resolution
 - Wildcard semantics at agn and sub-block levels
@@ -313,12 +313,12 @@ class TestAGNValidation:
                 redshift=Fixed(0.1),
             )
 
-    def test_agn_unknown_lines_type_raises(self):
-        """Unknown lines block type raises ValueError."""
-        with pytest.raises(ValueError, match=r"Unknown.*lines.*block.*type"):
+    def test_agn_unknown_nlr_type_raises(self):
+        """Unknown nlr block type raises ValueError."""
+        with pytest.raises(ValueError, match=r"Unknown.*nlr.*block.*type"):
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                agn={"lines": {"type": "squiggly"}},
+                agn={"nlr": {"type": "squiggly"}},
                 redshift=Fixed(0.1),
             )
 
@@ -716,7 +716,8 @@ class TestAGNCrossLevelPlacement:
             agn={
                 "disc": {"type": "qsogen", "all_params": Fixed(DEFAULT), "agn_log_lbol": supplied},
                 "torus": {"type": "none"},
-                "lines": {"type": "none"},
+                "nlr": {"type": "none"},
+                "blr": {"type": "none"},
                 "feii": {"type": "none"},
                 "atten": {"type": "none"},
             },
@@ -741,7 +742,8 @@ class TestAGNCrossLevelPlacement:
                     "tau_skirtor": 7.5,  # Wrong level! Should be in torus={...}
                     "disc": {"type": "qsogen", "all_params": Fixed(DEFAULT)},
                     "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
-                    "lines": {"type": "none"},
+                    "nlr": {"type": "none"},
+                    "blr": {"type": "none"},
                     "feii": {"type": "none"},
                     "atten": {"type": "none"},
                 },
@@ -761,7 +763,8 @@ class TestAGNCrossLevelPlacement:
                         "agn_log_lbol": Uniform(10.42, 12.42),
                     },
                     "torus": {"type": "none"},
-                    "lines": {"type": "none"},
+                    "nlr": {"type": "none"},
+                    "blr": {"type": "none"},
                     "feii": {"type": "none"},
                     "atten": {"type": "none"},
                 },
@@ -781,7 +784,8 @@ class TestAGNCrossLevelPlacement:
                     "log_lbol": Uniform(9.42, 13.42),
                 },
                 "torus": {"type": "none"},
-                "lines": {"type": "none"},
+                "nlr": {"type": "none"},
+                "blr": {"type": "none"},
                 "feii": {"type": "none"},
                 "atten": {"type": "none"},
             },
@@ -854,7 +858,8 @@ class TestUniversalKeyValidator:
                         "totally_made_up_key": 99,
                     },
                     "torus": {"type": "none"},
-                    "lines": {"type": "none"},
+                    "nlr": {"type": "none"},
+                    "blr": {"type": "none"},
                     "feii": {"type": "none"},
                     "atten": {"type": "none"},
                 },
@@ -870,7 +875,8 @@ class TestUniversalKeyValidator:
                 agn={
                     "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT), "tau_skirto": 5.0},
                     "disc": {"type": "qsogen", "all_params": Fixed(DEFAULT)},
-                    "lines": {"type": "none"},
+                    "nlr": {"type": "none"},
+                    "blr": {"type": "none"},
                     "feii": {"type": "none"},
                     "atten": {"type": "none"},
                 },
@@ -924,7 +930,8 @@ class TestComposableAGNRuntimeWiring:
                 "log_lbol": 12.5,
                 "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT)},
                 "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
-                "lines": {"type": "nlr", "all_params": Fixed(DEFAULT)},
+                "nlr": {"type": "analytic", "all_params": Fixed(DEFAULT)},
+                "blr": {"type": "none", "all_params": Fixed(DEFAULT)},
             },
             redshift=Fixed(0.05),
         )
@@ -1211,70 +1218,6 @@ class TestComposableAGNRuntimeWiring:
             )
 
 
-class TestAGNLinesDeprecation:
-    """The retired ``lines`` slot maps to ``nlr``/``blr`` via a deprecated alias.
-
-    PR-A back-compat contract: external code using the old single ``lines`` slot
-    keeps working, expands to the independent ``nlr``/``blr`` selectors, and emits
-    a ``DeprecationWarning`` naming the mapping. Specifying both surfaces is an error.
-    """
-
-    def test_nested_lines_alias_warns_and_maps(self):
-        """``agn={'lines': {'type': 'nlr_blr'}}`` -> nlr='analytic', blr='analytic'."""
-        with pytest.warns(DeprecationWarning, match="lines"):
-            params = parse_groups(
-                sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                agn={
-                    "disc": {"type": "multicolor"},
-                    "lines": {"type": "nlr_blr"},
-                    "all_params": Fixed(DEFAULT),
-                },
-                redshift=Fixed(0.1),
-            )
-        assert params.agn_nlr_block == "analytic"
-        assert params.agn_blr_block == "analytic"
-
-    def test_nested_lines_single_region_alias(self):
-        """A single-region legacy name maps to one slot only (other stays 'none')."""
-        with pytest.warns(DeprecationWarning):
-            params = parse_groups(
-                sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                agn={
-                    "disc": {"type": "multicolor"},
-                    "lines": {"type": "blr"},
-                    "all_params": Fixed(DEFAULT),
-                },
-                redshift=Fixed(0.1),
-            )
-        assert params.agn_nlr_block == "none"
-        assert params.agn_blr_block == "analytic"
-
-    def test_flat_lines_kwarg_alias_warns_and_maps(self):
-        """Flat ``Parameters(agn_lines_block='nlr_blr_synthesizer_spectra')`` expands."""
-        with pytest.warns(DeprecationWarning, match="lines"):
-            p = Parameters(
-                agn_model="composable",
-                agn_lines_block="nlr_blr_synthesizer_spectra",
-            )
-        assert p.agn_nlr_block == "synthesizer_spectra"
-        assert p.agn_blr_block == "synthesizer_spectra"
-
-    def test_specifying_both_lines_and_nlr_blr_raises(self):
-        """Mixing the deprecated ``lines`` with new ``nlr``/``blr`` is an error."""
-        with pytest.raises(ValueError, match="both"):
-            parse_groups(
-                sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                agn={
-                    "disc": {"type": "multicolor"},
-                    "lines": {"type": "nlr_blr"},
-                    "nlr": {"type": "analytic"},
-                    "all_params": Fixed(DEFAULT),
-                },
-                redshift=Fixed(0.1),
-            )
-
-
-@pytest.mark.contract
 class TestAGNSubblockStrictness:
     """Sub-block-owned parameters must be nested, not written flat at agn level.
 

@@ -1056,7 +1056,6 @@ def create_skirtor_components_from_grid(grid_path: str) -> Callable:
         agn_radius_ratio: float = DEFAULT_AGN_RADIUS_RATIO,
         agn_cos_inc: float = DEFAULT_AGN_COS_INC,
         frac_agn: float = 0.5,
-        agn_torus_frac: float | None = None,  # deprecated; falls back to frac_agn
         **_kwargs,
     ) -> SKIRTORComponents:
         """SKIRTOR torus with separate disk and dust components.
@@ -1080,8 +1079,6 @@ def create_skirtor_components_from_grid(grid_path: str) -> Callable:
         frac_agn : float
             CIGALE-style AGN fraction (L_AGN / L_total) in a configurable band.
             [dimensionless, 0–1]
-        agn_torus_frac : float, optional
-            **Deprecated**: use frac_agn instead.
 
         Returns
         -------
@@ -1089,13 +1086,10 @@ def create_skirtor_components_from_grid(grid_path: str) -> Callable:
             Named tuple with ``disk``, ``dust``, ``total`` arrays,
             each shape (n_wave,) in [erg s⁻¹ Hz⁻¹].
         """
-        # Handle deprecated parameter
-        if agn_torus_frac is not None:
-            luminosity_frac = agn_torus_frac
-        else:
-            luminosity_frac = frac_agn
+        if "agn_torus_frac" in _kwargs:
+            raise TypeError("'agn_torus_frac' is removed here: write 'frac_agn'.")
 
-        l_scale = 10.0**agn_log_lbol * _L_SUN * luminosity_frac
+        l_scale = 10.0**agn_log_lbol * _L_SUN * frac_agn
         point = _match_point_to_axes(
             (
                 agn_tau_skirtor,
@@ -2145,9 +2139,6 @@ def skirtor_components(*args, **kwargs) -> SKIRTORComponents:
         Default: 0.5 (60°).
     frac_agn : float, optional
         AGN fraction (CIGALE-style). Preferred parameter. Default: 0.5.
-    agn_torus_frac : float, optional
-        **Deprecated**: use frac_agn instead. Falls back to this if
-        frac_agn is not provided.
     _template : callable, optional
         Pre-loaded template function (for JIT threading). When provided,
         uses this instead of the module-level cached loader. Internal use.
@@ -2162,6 +2153,8 @@ def skirtor_components(*args, **kwargs) -> SKIRTORComponents:
 
     Raises
     ------
+    TypeError
+        If the removed ``agn_torus_frac=`` keyword is passed; write ``frac_agn=``.
     RuntimeError
         If no v3 grid with separate components is available.
 
@@ -2172,10 +2165,6 @@ def skirtor_components(*args, **kwargs) -> SKIRTORComponents:
     """
     # Allow the template to be threaded as a JIT runtime input
     _template = kwargs.pop("_template", None)
-
-    # Handle deprecated agn_torus_frac → frac_agn migration
-    if "frac_agn" not in kwargs and "agn_torus_frac" in kwargs:
-        kwargs["frac_agn"] = kwargs.pop("agn_torus_frac")
 
     if _template is not None:
         fn = _template

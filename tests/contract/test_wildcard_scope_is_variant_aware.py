@@ -475,11 +475,6 @@ _EXCUSED: dict[str, str] = {
     "agn.blr": "owned by tests/contract/test_agn_block_consumes.py (block-scoped wildcard).",
     "agn.feii": "owned by tests/contract/test_agn_block_consumes.py (block-scoped wildcard).",
     "agn.atten": "owned by tests/contract/test_agn_block_consumes.py (block-scoped wildcard).",
-    "agn.lines": (
-        "deprecated alias, expanded to an (agn.nlr, agn.blr) pair by "
-        "expand_lines_alias before any wildcard is resolved, so it never "
-        "reaches the resolver as a group of its own."
-    ),
     "neb": (
         "no usable fixture — see _neb_cases for the measurement. Both CB19 "
         "grids reachable from this checkout are constant along all seven "
