@@ -699,8 +699,9 @@ class Spectroscopy:
         cal = self.calibration
         if cal is None:
             return {}
-        params = {}
+        params: dict[str, Distribution] = {}
         if not cal.marginalize:
+            assert cal.prior_sigma is not None  # PolynomialCalibration requires it when sampled
             params = {f"cal_c{i + 1}": Gaussian(0.0, cal.prior_sigma) for i in range(cal.order)}
         if cal.scale_prior is not None:
             center, sigma_dex = cal.scale_prior
@@ -718,9 +719,10 @@ class Spectroscopy:
             Returns ``None`` unless the coefficients are sampled.
 
         """
-        if not self.has_calibration:
+        cal = self.calibration
+        if cal is None or cal.marginalize:
             return None
-        return jnp.asarray([params[f"cal_c{i + 1}"] for i in range(self.calibration.order)])
+        return jnp.asarray([params[f"cal_c{i + 1}"] for i in range(cal.order)])
 
     @property
     def calibration_wave_range(self):
@@ -779,10 +781,9 @@ class Spectroscopy:
             else:
                 r_arr = jnp.asarray(self.resolution)
                 parts.append(f"R={float(r_arr.min()):.0f}-{float(r_arr.max()):.0f}")
-        if self.has_calibration:
-            parts.append(f"cal order={self.calibration.order}")
-        elif self.calibration is not None:
-            parts.append(f"cal order={self.calibration.order} (marginalized)")
+        if self.calibration is not None:
+            suffix = " (marginalized)" if self.calibration.marginalize else ""
+            parts.append(f"cal order={self.calibration.order}{suffix}")
         if self.has_covariance:
             parts.append("cov_matrix")
         return ", ".join(parts)
