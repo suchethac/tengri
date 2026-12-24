@@ -82,12 +82,12 @@ def without_correction(monkeypatch):
     the patched build would otherwise reuse the unpatched one, and a patched
     kernel left behind would serve every later test of that signature.
     """
-    from tengri.inference._model_cache import clear_structural_kernel_cache
+    from tengri.inference._model_cache import _default_owner
 
-    clear_structural_kernel_cache()
+    _default_owner.clear()
     monkeypatch.setattr(_igm_weighting, "spectral_igm_correction", _zeroed)
     yield
-    clear_structural_kernel_cache()
+    _default_owner.clear()
 
 
 @pytest.mark.parametrize(
@@ -224,12 +224,12 @@ def test_a_dust_free_nebular_grid_without_its_correction_is_wrong(free_z_grid, m
     The correction is resolved at trace time, so clearing the kernel cache makes the
     same model recompile with the patched function.
     """
-    from tengri.inference._model_cache import clear_structural_kernel_cache
+    from tengri.inference._model_cache import _default_owner
 
-    clear_structural_kernel_cache()
+    _default_owner.clear()
     monkeypatch.setattr(_igm_weighting, "subband_igm_correction", _zeroed)
     try:
         worst = _grid_worst(free_z_grid)
     finally:
-        clear_structural_kernel_cache()
+        _default_owner.clear()
     assert worst > _WITHOUT_FLOOR, f"<T>_b alone is off by only {worst:.3%}"

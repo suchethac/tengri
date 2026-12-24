@@ -58,7 +58,7 @@ class InferenceContext:
     fitter: Fitter   # source of truth for caches that outlive a run
 
     @property
-    def loss_fn(self):  return self.fitter._get_or_build_loss_fn()
+    def neg_log_posterior_fn(self):  return self.fitter._get_or_build_loss_fn()
     @property
     def grad_fn(self):  return self.fitter._get_or_build_grad_fn()
     @property

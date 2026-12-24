@@ -12,7 +12,6 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
-import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -40,32 +39,16 @@ __all__ = [
 #: filesystem moves the whole data story at once.
 TENGRI_DATA_ENV = "TENGRI_DATA_DIR"
 
-#: Deprecated spelling. Honored with a warning so existing setups keep working.
-_TENGRI_DATA_ENV_LEGACY = "TENGRI_DATA"
-
 
 def _env_data_dir() -> Path | None:
     """The user's configured data directory, or ``None`` if unset.
 
-    Prefers ``$TENGRI_DATA_DIR``; falls back to the deprecated ``$TENGRI_DATA``
-    with a warning. The two spellings previously governed *different* halves of
-    the data story: ``TENGRI_DATA_DIR`` where downloads were written,
-    ``TENGRI_DATA`` where ``doctor()`` looked, so setting either one alone left
-    the other half pointed somewhere else.
+    ``$TENGRI_DATA_DIR`` governs both where downloads are written and where the
+    loaders look.
     """
     value = os.environ.get(TENGRI_DATA_ENV)
     if value:
         return Path(value).expanduser()
-    legacy = os.environ.get(_TENGRI_DATA_ENV_LEGACY)
-    if legacy:
-        warnings.warn(
-            f"${_TENGRI_DATA_ENV_LEGACY} is deprecated and will stop being read; "
-            f"use ${TENGRI_DATA_ENV} instead. It is now honored for both reads "
-            f"and writes, so the single variable is enough.",
-            DeprecationWarning,
-            stacklevel=3,
-        )
-        return Path(legacy).expanduser()
     return None
 
 
@@ -129,7 +112,7 @@ def data_dirs() -> list[Path]:
     Returns
     -------
     list of pathlib.Path
-        In order: ``$TENGRI_DATA_DIR`` (or the deprecated ``$TENGRI_DATA``) if
+        In order: ``$TENGRI_DATA_DIR`` if
         set; each ancestor of the working directory with a ``data/``
         subdirectory; ``~/tengri/data``; the working directory itself; and the
         source tree beside the installed package. Directories are returned
@@ -252,7 +235,7 @@ def download_dir() -> Path:
     Returns
     -------
     pathlib.Path
-        ``$TENGRI_DATA_DIR`` (or the deprecated ``$TENGRI_DATA``) if set, else
+        ``$TENGRI_DATA_DIR`` if set, else
         ``<cwd>/data``. Always identical to ``data_dirs()[0]``, so a downloaded
         file is always found by the loaders afterwards.
 

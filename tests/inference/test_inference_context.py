@@ -229,16 +229,12 @@ class TestObjectiveIsJitCached:
         ctx = InferenceContext(fitter=fitter)
         assert hasattr(ctx.grad_fn, "lower"), "grad_fn must stay jax.jit-wrapped"
 
-    def test_deprecated_loss_fn_alias_is_also_jit_compiled(self):
-        """The deprecated ``loss_fn`` alias returns the same jit'd callable."""
-        import warnings
-
+    def test_the_removed_loss_fn_name_raises(self):
+        """Accessing the removed ``loss_fn`` attribute raises ``AttributeError``."""
         fitter = _build_fitter()
         ctx = InferenceContext(fitter=fitter)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", DeprecationWarning)
-            fn = ctx.loss_fn
-        assert hasattr(fn, "lower") and hasattr(fn, "trace")
+        with pytest.raises(AttributeError, match="loss_fn"):
+            _ = ctx.loss_fn
 
 
 class TestContextFrozenness:

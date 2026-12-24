@@ -12,10 +12,7 @@ from __future__ import annotations
 import pytest
 
 import tengri
-from tengri.inference._model_cache import (
-    _default_owner,
-    get_structural_kernel_cache,
-)
+from tengri.inference._model_cache import _default_owner
 
 # Reach the real structural cache via the singleton ``ModelCacheOwner``
 # (all cache state lives on the owner since #958 removed the stale
@@ -59,7 +56,7 @@ def test_clear_shared_caches_inference_body_scope():
     _SHARED_LOGDENSITY_FN_CACHE[("logdensity_key",)] = "logdensity_value"
 
     sig = ("test_struct_sig",)
-    struct_cache = get_structural_kernel_cache(sig)
+    struct_cache = _default_owner.get_structural_kernel(sig)
     struct_cache["kernel"] = "kernel_value"
 
     # Clear with inference_body scope
@@ -101,7 +98,7 @@ def test_clear_shared_caches_all_scope():
     _SHARED_LOGDENSITY_FN_CACHE[("logdensity_key",)] = "logdensity_value"
 
     sig = ("test_struct_sig",)
-    struct_cache = get_structural_kernel_cache(sig)
+    struct_cache = _default_owner.get_structural_kernel(sig)
     struct_cache["kernel"] = "kernel_value"
 
     # Clear with all scope
@@ -217,7 +214,7 @@ def test_gc_calls_clear_all():
     _SHARED_ENGINE_CACHE[("key",)] = "value"
     _SHARED_LOSS_FN_CACHE[("key",)] = "value"
     sig = ("sig",)
-    get_structural_kernel_cache(sig)["key"] = "value"
+    _default_owner.get_structural_kernel(sig)["key"] = "value"
 
     # Call gc
     tengri.gc()
