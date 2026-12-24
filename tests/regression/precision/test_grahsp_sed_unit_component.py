@@ -19,7 +19,7 @@ from tengri.utils.scale import SED_UNIT_LOG10_F32
 pytestmark = [pytest.mark.regression_bug, pytest.mark.slow]
 
 #: Rest-frame Angstrom grid, log-spaced, float64.
-_WAVE = jnp.geomspace(500.0, 1.0e6, 400, dtype=jnp.float64)
+_WAVE = np.geomspace(500.0, 1.0e6, 400)
 
 
 def _params():
