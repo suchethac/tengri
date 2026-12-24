@@ -451,7 +451,7 @@ plt.show()
 #
 # The card saturates near 100,000 (the last doubling buys 12% for twice the memory)
 # and fails at 200,000 with `RESOURCE_EXHAUSTED` while trying to allocate 4.51 GiB.
-# Note that `forward_chunk_size` defaults to a 2 GB budget in `inference/_batching.py`,
+# Note that `chunk_size` defaults to a 2 GB budget in `inference/_batching.py`,
 # which on this 12 GB card lands around chunk 25,000 (about 30% off the best available).
 # On a GPU, raise `TENGRI_FORWARD_MEMORY_BUDGET_GB`.
 
@@ -469,7 +469,7 @@ ax.bar(x + 0.2, cpu_aligned, width=0.4, label="CPU float32", color="#7fb3d5")
 ax.set_yscale("log")
 ax.set_xticks(x)
 ax.set_xticklabels([f"{c:,}" for c in CHUNKS], rotation=30, ha="right")
-ax.set_xlabel("forward_chunk_size (galaxies per vmap)")
+ax.set_xlabel("chunk_size (galaxies per vmap)")
 ax.set_ylabel("wall clock for 10$^6$ galaxies [s]")
 ax.set_title("One integer is worth 107x on the GPU, and nothing on the CPU")
 ax.legend(frameon=False)
@@ -527,7 +527,7 @@ print("moved off the initial point:", {k: round(post.params[k] - params[k], 4) f
 #
 # ### A catalog, vectorized NUTS
 #
-# `CatalogFitter.run("mcmc_nuts", forward_chunk_size=K)` with `K = n_gal`, 10 warmup
+# `CatalogFitter.run("mcmc_nuts", chunk_size=K)` with `K = n_gal`, 10 warmup
 # plus 10 burnin plus 20 samples, and `dense_mass_matrix=False`. This shape has a
 # real batch axis, so it is where the card can win.
 #
@@ -718,7 +718,7 @@ print("grad(sum photometry):", {k: float(v) for k, v in grad.items()})
 #
 # | | knob | gain | note |
 # |---|---|---:|---|
-# | 1 | `forward_chunk_size` as large as fits | 107x | 72.8 s to 0.68 s per million. GPU wants 100,000 here, the CPU wants ~1,000, and 200,000 is `RESOURCE_EXHAUSTED` |
+# | 1 | `chunk_size` as large as fits | 107x | 72.8 s to 0.68 s per million. GPU wants 100,000 here, the CPU wants ~1,000, and 200,000 is `RESOURCE_EXHAUSTED` |
 # | 2 | the batched surface, never a Python loop | ~50x | `predict_photometry_batch`, `Catalog.simulate(chunk_size=...)`. 2048 sequential dispatches cost more than the fit they feed |
 # | 3 | float32 | 2.5x | forward at batch 2048 (with the matmul flag from section 2, and never `jax.grad` of an observable from section 6) |
 # | 4 | `TENGRI_FORWARD_MEMORY_BUDGET_GB` | feeds 1 | the 2 GB default lands near chunk 25,000, about 30% off best |

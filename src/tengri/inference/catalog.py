@@ -527,13 +527,14 @@ class Catalog:
         method="map",
         *,
         key,
-        forward_chunk_size=AUTO,
+        chunk_size=AUTO,
         n_pad=None,
         store=None,
         percentiles=None,
         reducers=None,
         properties=None,
         approx="auto",
+        output_dir=None,
         **kwargs,
     ) -> CatalogPosterior:
         """Fit all galaxies independently.
@@ -545,7 +546,7 @@ class Catalog:
             ``"mcmc_nuts"`` for posteriors. Never defaults to VI.
         key : jax.random.PRNGKey
             Base random key; per-galaxy keys are derived via ``jax.random.split``.
-        forward_chunk_size : int or "auto", default "auto"
+        chunk_size : int or "auto", default "auto"
             K galaxies evaluated in parallel (native methods only).
             ``"auto"`` derives K from the memory budget; an explicit int is honored.
         n_pad : int, "auto", or None
@@ -578,6 +579,17 @@ class Catalog:
             model provides, so ``post.percentiles["stellar_mass"]`` works;
             ``()`` includes none (parameters only); an explicit
             tuple narrows it.
+        output_dir : str or None, default None
+            Save each galaxy there as ``{row:06d}.h5`` (readable with
+            :meth:`tengri.Posterior.load`) and, on a repeated call, load the galaxies
+            already done instead of fitting them. Galaxies are fitted and saved in
+            blocks of 64, each with its own key derived from ``key``, so a resumed run
+            gives the numbers of an uninterrupted run with ``output_dir``, not those of
+            a run without it. A file made from other inputs (data, redshift, method,
+            options of the method, key, model or tengri version) raises ``ValueError``.
+            Files hold the full samples, so ``store``, ``percentiles``,
+            ``reducers`` and ``properties`` may differ on the repeated call, and
+            ``result.diagnostics["checkpoint"]`` counts the galaxies loaded and fitted.
         **kwargs
             Forwarded to the inference method (e.g., ``n_warmup``, ``n_samples``
             for MCMC). ``fallback="mcmc_chees"``, the opt-in second sampler for
@@ -593,7 +605,8 @@ class Catalog:
         Raises
         ------
         ValueError
-            If no table was provided at construction (use `.predict()` instead).
+            If no table was provided at construction (use `.predict()` instead), or a
+            file in ``output_dir`` was made from other inputs.
         TypeError
             If ``**kwargs`` carries a name the chosen method does not accept.
         """
@@ -642,12 +655,13 @@ class Catalog:
         result = fitter.run(
             method=method,
             key=key,
-            forward_chunk_size=forward_chunk_size,
+            chunk_size=chunk_size,
             n_pad=n_pad,
             store=store,
             percentiles=percentiles,
             reducers=reducers,
             properties=properties,
+            output_dir=output_dir,
             **kwargs,
         )
 

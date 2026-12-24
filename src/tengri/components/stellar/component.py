@@ -945,7 +945,8 @@ def _publish_igm_nodes(derived_overrides, phi, num):
     the sub-band, and a dusty model at z = 7 read sdss_z 8.7 % off the exact
     path with the bare node. Where the IGM leaves no weight the bare node is
     kept, finite for the same reason as there (#1397). No-op without the exact
-    fold's nodes (node fold). The patchy and DLA factors read this node too (#4051).
+    fold's nodes (node fold). The patchy and DLA factors fall back to this node
+    where no per-age spectrum is published (#4051).
 
     Parameters
     ----------
