@@ -543,26 +543,27 @@ def _usage_hint(name: str, kind: str) -> str:
 # Components whose registry name is not the ``type`` a build call takes: the
 # adapters for a whole group, shown with one working type and the menus that list
 # the others, and the classes registered under a different name than their type.
+# A note after the call is a Python comment, so the whole string can be pasted.
 _COMPONENT_USE: dict[str, str] = {
-    "stellar": "SEDModel.build(..., sfh={'type': 'delayed'})  (always on; see list_sfh_models())",
+    "stellar": "SEDModel.build(..., sfh={'type': 'delayed'})  # always on; see list_sfh_models()",
     "agn": (
         "SEDModel.build(..., agn={'type': 'skirtor'})  "
-        "(see list_agn_models() / list_agn_blocks() for alternatives)"
+        "# see list_agn_models() / list_agn_blocks() for alternatives"
     ),
     "nebular": (
-        "SEDModel.build(..., neb={'type': 'cue'})  (see list_nebular_backends() for alternatives)"
+        "SEDModel.build(..., neb={'type': 'cue'})  # see list_nebular_backends() for alternatives"
     ),
     "radio": (
         "SEDModel.build(..., radio={'sf': {'type': 'bell2003'}, 'agn': {'type': 'powerlaw'}})  "
-        "(see list_radio_models() / list_radio_blocks() for alternatives)"
+        "# see list_radio_models() / list_radio_blocks() for alternatives"
     ),
-    "igm": "SEDModel.build(..., igm={'type': 'inoue'})  (see list_igm_models() for alternatives)",
+    "igm": "SEDModel.build(..., igm={'type': 'inoue'})  # see list_igm_models() for alternatives",
     "xray": (
-        "SEDModel.build(..., xray={'type': 'yang20'})  (see list_xray_models() for alternatives)"
+        "SEDModel.build(..., xray={'type': 'yang20'})  # see list_xray_models() for alternatives"
     ),
     "shock": (
         "SEDModel.build(..., shock={'type': 'mappings'})  "
-        "(see list_shock_models() for alternatives)"
+        "# see list_shock_models() for alternatives"
     ),
     "molecular": "SEDModel.build(..., molecular={'h2': {'type': 'powerlaw'}})",
     "fsps_shell": "SEDModel.build(..., agb_dust={'type': 'fsps_shell'})",
