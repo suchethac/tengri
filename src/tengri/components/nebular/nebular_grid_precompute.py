@@ -2323,7 +2323,9 @@ def _split_band_fields(
     )  # (n_lines, n_wave): each line's rendered profile [1/Hz]
     unit = np.asarray(unit)
     dlam = np.gradient(wave_np)
-    center = np.clip(np.searchsorted(wave_np, np.asarray(sed_line_waves)), 2, wave_np.size - 3)
+    # The nodes sit around the line as drawn, so the velocity offset moves them too (#4255).
+    drawn = np.asarray(sed_line_waves, np.float64) * (1.0 + np.asarray(delta_v, np.float64) / C_KM_S)
+    center = np.clip(np.searchsorted(wave_np, drawn), 2, wave_np.size - 3)
     idx = center[:, None] + np.arange(-2, 3)[None, :]
     mass = np.take_along_axis(unit, idx, axis=1) * dlam[idx]
     tot = mass.sum(axis=1, keepdims=True)

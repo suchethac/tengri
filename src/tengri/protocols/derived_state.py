@@ -613,7 +613,7 @@ class DerivedState:
     nebular_line_frac: jnp.ndarray | None = None
     #: Rendered rest-frame centers of the discrete lines, shape (n_lines,) [Angstrom]: the
     #: catalog's waves shifted by the kinematic offset, as the renderer placed them. With
-    #: ``line_sigma_kms`` and the (attenuated) ``log_line_band_lums`` they let the exact photometry
+    #: ``line_sigma_kms`` and the intrinsic ``log_line_band_lums`` they let the exact photometry
     #: take the lines off the node grid (#4255).
     line_band_waves: jnp.ndarray | None = None
     #: Velocity dispersion of each rendered line, shape (n_lines,) [km/s].
@@ -632,13 +632,13 @@ class DerivedState:
     line_igm_transmission: jnp.ndarray | None = None
     #: The same for each of ``shock_line_band_waves``, shape (n_shock_lines,) [dimensionless].
     shock_line_igm_transmission: jnp.ndarray | None = None
-    #: Profile-averaged IGM transmission at each of ``nebular_line_phot_waves_rest``,
+    #: Profile-averaged IGM transmission at each of ``nebular_line_phot_band_waves``,
     #: shape (n_sed_lines,) [dimensionless]: the per-Q_H grid serves its line rows as
     #: sub-band chunks, and a line on the Lyman-alpha step of the coarse rest-grid curve
     #: reads the wrong ``T`` there; the profile average is the right factor.
     nebular_line_phot_igm_transmission: jnp.ndarray | None = None
-    #: The lines a per-age grid carries as the trailing sub-band columns: rest centers
-    #: [Angstrom], widths [km/s] and their profile-averaged IGM transmission [dimensionless],
+    #: The lines a per-age grid carries as the trailing sub-band columns: rendered rest-frame
+    #: centers (velocity offset applied) [Angstrom], widths [km/s] and their profile-averaged IGM transmission [dimensionless],
     #: shape (n_uv_lines,). The trailing ``n_uv_lines`` columns of
     #: ``nebular_phot_lnu_subband_precomp`` are these lines, one column each.
     nebular_uv_line_waves: jnp.ndarray | None = None
@@ -729,7 +729,7 @@ class DerivedState:
     # nebular_phot_lnu_cont_precomp``. Rest-frame Lν, erg/s/Hz, intrinsic (no dust, no
     # cosmology, no IGM), exactly like the total. The lines are one row per SED line
     # (``nebular_line_phot_waves_rest`` [Angstrom] gives the rest wavelength each row
-    # sits at, the wavelength the SED renders it at); the continuum is one value per
+    # sits at, before the velocity offset); the continuum is one value per
     # filter.
     #
     # THE INFIX IS LOAD-BEARING. ``predict_via_precomp`` sums every key ending
@@ -740,6 +740,9 @@ class DerivedState:
     nebular_phot_lnu_lines_precomp: jnp.ndarray | None = None
     nebular_phot_lnu_cont_precomp: jnp.ndarray | None = None
     nebular_line_phot_waves_rest: jnp.ndarray | None = None
+    #: The center each of those rows is drawn at [Angstrom]: the rest wavelength moved by the
+    #: line's velocity offset. The IGM averages its transmission around it.
+    nebular_line_phot_band_waves: jnp.ndarray | None = None
     #: Velocity width of each of those line rows [km/s]: the rendered Gaussian
     #: ``nebular_line_phot_igm_transmission`` is averaged over.
     nebular_line_phot_sigma_kms: jnp.ndarray | None = None

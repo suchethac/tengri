@@ -88,7 +88,8 @@ def calls(monkeypatch):
 
         def record(value):
             finite = np.asarray(value, dtype=float)
-            finite = finite[np.isfinite(finite)]
+            # -inf is a scale of exactly zero. +inf and NaN stay: they fail the bound below.
+            finite = finite[~np.isneginf(finite)]
             if finite.size:
                 seen.append((site, float(finite.max()) + float(np.log10(zero_peak))))
 

@@ -69,6 +69,7 @@ from tengri.protocols.component import (
     SEDComponentState,
 )
 from tengri.utils.band_projection import BandSpec
+from tengri.utils.physics_constants import C_KM_S
 from tengri.utils.scale import log10_magnitude
 
 __all__ = ["NebularSEDComponent", "NebularSEDComponentConfig"]
@@ -1104,6 +1105,10 @@ class NebularSEDComponent(TemplateThreading):
                     grid.sed_line_waves
                 )
                 derived_overrides["nebular_line_phot_sigma_kms"] = jnp.asarray(grid.line_sigma_kms)
+                # Where the lines are drawn (offset applied): what the IGM averages around.
+                derived_overrides["nebular_line_phot_band_waves"] = jnp.asarray(
+                    grid.sed_line_waves
+                ) * (1.0 + jnp.asarray(grid.line_delta_v_kms) / C_KM_S)
                 if grid.cont_subband_frac is not None:
                     # The observed sub-bands at the EVALUATION redshift: each SED
                     # line spread over its rendered profile, plus the continuum's
@@ -1149,7 +1154,10 @@ class NebularSEDComponent(TemplateThreading):
                 dig_active=self.config.dig_active,
             )
             grid_serves_dust = grid.serves_dust
-            if grid_serves_dust or self.exact_nebular_energy_balance:
+            # A per-age table has sub-bands with or without dust: the IGM reads them too, so a
+            # dust-free model takes its lines and continuum at their own wavelengths (#4255).
+            per_age_bands = grid.per_age_columns is not None and grid.serves_dust_bands
+            if grid_serves_dust or self.exact_nebular_energy_balance or per_age_bands:
                 # Per-subband nebular photometry (observed and rest frames). A split
                 # table published the observed chunks above at the evaluation
                 # redshift; its ``log_phot_subband_per_qh`` channel is the reference

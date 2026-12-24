@@ -366,6 +366,7 @@ _CANONICAL_UNITS: dict[str, str] = {
     "nebular_phot_lnu_lines_precomp": "erg/s/Hz",
     "nebular_phot_lnu_cont_precomp": "erg/s/Hz",
     "nebular_line_phot_waves_rest": "Angstrom",
+    "nebular_line_phot_band_waves": "Angstrom",
     "nebular_line_phot_sigma_kms": "km/s",
     # The same bucket with the young-limit screen integrated THROUGH each band,
     # published by the dust component from the reddened continuum (#1738). Replaces
