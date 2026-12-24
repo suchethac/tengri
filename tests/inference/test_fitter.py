@@ -34,7 +34,7 @@ class TestFitterConstruction:
     def test_free_names(self, dpl_model_and_mock):
         model, mock, _ = dpl_model_and_mock
         fitter = Fitter(model, mock.flux_obs, mock.noise)
-        assert "sfh_dpl_alpha" in fitter._free_names or "sfh_alpha" in fitter._free_names
+        assert "sfh_dpl_alpha" in fitter._free_names
         assert "dust_slope" not in fitter._free_names  # fixed
 
 

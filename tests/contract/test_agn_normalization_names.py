@@ -12,7 +12,7 @@ near-identical names, two of them distinguishable only by capitalization:
 A user reaching for "the AGN fraction" had four wrong answers available and no
 error to tell them apart.
 
-The renames, each via ``_LEGACY_PARAM_ALIASES`` + ``DeprecationWarning``:
+The renames (an old name raises and names the new one):
 
     agn_fracAGN  -> agn_ir_frac      the AGN share of the dust IR
     agn_frac_agn -> agn_torus_frac   the AGN share in a band
@@ -33,9 +33,8 @@ found ``agn_band_frac`` had exactly one consumer (that class) while SEVEN
 composable torus blocks (and, since R17, SKIRTORTorus itself) call the
 identical quantity ``agn_torus_frac`` -- one canonical name, not two that
 happened to mean the same thing. ``agn_band_frac`` is retired (a loud-error
-legacy key in the ``agn.torus`` sub-block grammar, not a soft alias here --
-see ``groups.py``), and this module's ``RENAMES``/assertions were repointed
-at ``agn_torus_frac``.
+legacy key in the ``agn.torus`` sub-block grammar, see ``groups.py``), and this
+module's ``RENAMES``/assertions were repointed at ``agn_torus_frac``.
 """
 
 from __future__ import annotations
@@ -45,7 +44,7 @@ import warnings
 import pytest
 
 import tengri
-from tengri.parameters._aliases import _LEGACY_PARAM_ALIASES, resolve_param_name
+from tengri.parameters.translate import _RETIRED_PARAM_HINTS
 
 pytestmark = pytest.mark.contract
 
@@ -68,32 +67,14 @@ def test_the_new_name_is_registered(old, new):
 
 @pytest.mark.parametrize("old", sorted(RENAMES))
 def test_the_old_name_is_gone_from_the_registry(old):
-    """Deprecated, not dual-registered: one canonical name per quantity."""
-    assert old not in REGISTERED, (
-        f"{old} is still registered. The alias should resolve it, not "
-        "duplicate it — two live names for one quantity is the defect."
-    )
-
-
-@pytest.mark.parametrize("old,new", sorted(RENAMES.items()))
-def test_the_old_name_still_resolves_with_one_warning(old, new):
-    """Breaking silently is worse than breaking loudly; do neither."""
-    from tengri.parameters import _aliases
-
-    _aliases._WARNED_ALIASES.discard(old)  # the warning is once-per-process
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        got = resolve_param_name(old)
-    assert got == new, f"{old} resolved to {got!r}, expected {new!r}"
-    deps = [w for w in caught if issubclass(w.category, DeprecationWarning)]
-    assert len(deps) == 1, f"{old} emitted {len(deps)} DeprecationWarnings, expected 1"
-    assert new in str(deps[0].message), "the warning must name the replacement"
+    """One canonical name per quantity."""
+    assert old not in REGISTERED, f"{old} is still registered: two live names for one quantity"
 
 
 @pytest.mark.parametrize("name", UNTOUCHED)
 def test_the_unambiguous_siblings_did_not_move(name):
     assert name in REGISTERED, f"{name} was renamed; it should not have been"
-    assert name not in _LEGACY_PARAM_ALIASES, f"{name} gained a spurious alias"
+    assert name not in _RETIRED_PARAM_HINTS, f"{name} is live but listed as removed"
 
 
 def test_no_rename_collided():
@@ -143,38 +124,15 @@ SHORT_FORMS = {"frac": "lum_ratio", "fracAGN": "ir_frac"}
 
 
 @pytest.mark.parametrize("legacy,current", sorted(SHORT_FORMS.items()))
-def test_the_legacy_short_form_key_still_works(legacy, current):
-    """Renaming a parameter also invalidates its short key — it must not.
-
-    ``agn={'frac': 0.5}`` is the nested-dict grammar's short form, derived by
-    stripping the ``agn_`` prefix. The rename turned it into
-    ``ValueError: Unknown key 'frac' in group 'agn'`` in 34 places before the
-    alias covered short keys too.
-    """
+def test_the_old_short_form_key_is_refused(legacy, current):
+    """``agn={'frac': 0.5}`` is the short form of a removed name: refused, new name given."""
     from tengri import Fixed
-    from tengri.parameters import _aliases
     from tengri.parameters.groups import parse_groups
 
-    _aliases._WARNED_ALIASES.discard(legacy)
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        legacy_spec = parse_groups(
-            agn={"type": "composable", legacy: Fixed(0.37)}, redshift=Fixed(0.1)
-        )
-    assert any(issubclass(w.category, DeprecationWarning) for w in caught), (
-        f"agn={{'{legacy}': ...}} must warn, not be silently accepted"
-    )
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", DeprecationWarning)
-        current_spec = parse_groups(
-            agn={"type": "composable", current: Fixed(0.37)}, redshift=Fixed(0.1)
-        )
-
-    assert legacy_spec.get_fixed_values() == current_spec.get_fixed_values(), (
-        f"agn={{'{legacy}'}} and agn={{'{current}'}} resolve differently — the "
-        "alias accepted the key but did not carry its value through."
-    )
+    with pytest.raises(ValueError, match=f"agn_{current}"):
+        parse_groups(agn={"type": "composable", legacy: Fixed(0.37)}, redshift=Fixed(0.1))
+    spec = parse_groups(agn={"type": "composable", current: Fixed(0.37)}, redshift=Fixed(0.1))
+    assert spec.get_fixed_values()[f"agn_{current}"] == pytest.approx(0.37)
 
 
 def test_the_short_form_probe_can_detect_a_difference():
@@ -198,30 +156,23 @@ DOCUMENTED_MENTIONS = {
         "agn_lum_ratio's description explains that it is a ratio, not a "
         "fraction, which is why it is no longer called agn_frac"
     ),
-    ("parameters/groups.py", "agn_frac"): (
-        "the short-form alias comment cites agn_frac -> agn_lum_ratio as the "
-        "rename that invalidated the grammar's short key `agn={'frac': ...}`"
-    ),
+    ("parameters/groups.py", "agn_frac"): ("a comment cites agn_frac -> agn_lum_ratio"),
     ("parameters/agn_ownership.py", "agn_fracAGN"): (
-        "Task 16 (item 5, #2189): _AGN_IR_FRAC_SPELLINGS must recognize the "
-        "OLD spelling too, so _agn_ir_frac_explicit_and_active still detects "
-        "a user who wrote agn_fracAGN explicitly (it resolves through the "
-        "alias to agn_ir_frac, but the guard needs to see the raw dict key "
-        "before that resolution runs) -- deliberately checking for the "
-        "legacy name, not a stale reference to it"
+        "_AGN_IR_FRAC_SPELLINGS lists the removed spelling so that writing it "
+        "inside an AGN sub-block is refused with the placement advice"
     ),
 }
 
 
 def test_no_old_name_survives_in_the_shipped_package():
-    """A stale *use* in src/ would resolve via alias and warn at runtime."""
+    """A stale *use* in src/ would raise when that code runs."""
     import pathlib
     import re
 
     src = pathlib.Path(tengri.__file__).parent
     offenders = []
     for path in src.rglob("*.py"):
-        if path.name == "_aliases.py":  # owns the legacy keys
+        if path.name == "translate.py":  # its refusal table names the removed keys
             continue
         rel = str(path.relative_to(src))
         text = path.read_text()
@@ -232,10 +183,9 @@ def test_no_old_name_survives_in_the_shipped_package():
                 continue
             offenders.append(f"{rel}:{old}")
     assert not offenders, (
-        f"old parameter names still used in src/: {offenders}. They would "
-        "resolve through the alias and emit a DeprecationWarning from inside "
-        "the package. If the mention is deliberate prose explaining the "
-        "rename, add it to DOCUMENTED_MENTIONS with the reason."
+        f"old parameter names still used in src/: {offenders}. They "
+        "are refused at build and at predict time. If the mention is deliberate "
+        "prose explaining the rename, add it to DOCUMENTED_MENTIONS with the reason."
     )
 
 

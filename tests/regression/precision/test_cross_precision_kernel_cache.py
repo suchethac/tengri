@@ -83,7 +83,7 @@ def _build(ssp, obs):
             "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
             "norm": "cigale_joint",
             "log_lbol": Fixed(10.5),  # #2069: pinned to break flat direction
-            "fracAGN": 0.1,
+            "ir_frac": 0.1,
         },
         redshift=Fixed(0.1),
     )

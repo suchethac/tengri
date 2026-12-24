@@ -96,7 +96,7 @@ def test_composable_torus_no_collapse_at_1mm_vs_monolithic(ssp_data):
             "disc": {"type": "powerlaw"},
             "torus": {"type": "skirtor"},
             "norm": "cigale_joint",
-            "fracAGN": 0.1,
+            "ir_frac": 0.1,
             "all_params": Fixed(DEFAULT),
         },
     )
@@ -227,7 +227,7 @@ def test_composable_torus_with_qsogen_disc(ssp_data):
             "disc": {"type": "qsogen"},
             "torus": {"type": "skirtor"},
             "norm": "cigale_joint",
-            "fracAGN": 0.1,
+            "ir_frac": 0.1,
             "all_params": Fixed(DEFAULT),
         },
     )

@@ -71,7 +71,7 @@ MODELS = {
             "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
             "norm": "cigale_joint",
             "log_lbol": Fixed(10.5),
-            "fracAGN": 0.1,
+            "ir_frac": 0.1,
         },
     ),
     "panchromatic": dict(
@@ -85,7 +85,7 @@ MODELS = {
             "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
             "norm": "cigale_joint",
             "log_lbol": Fixed(10.5),
-            "fracAGN": 0.1,
+            "ir_frac": 0.1,
         },
         radio={"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw"}},
         xray={"type": "simple"},

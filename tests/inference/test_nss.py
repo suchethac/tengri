@@ -384,7 +384,7 @@ class TestFitterNSSGuards:
         mock_model = MagicMock()
         mock_spec = MagicMock()
         mock_spec.stochastic = True
-        mock_spec.free_params = ["sfh_alpha"]
+        mock_spec.free_params = ["sfh_dpl_alpha"]
         mock_spec.get_fixed_values.return_value = {"redshift": 0.1}
         mock_spec.get_distribution.return_value = MagicMock(bounds=(0.0, 5.0))
         mock_model.spec = mock_spec

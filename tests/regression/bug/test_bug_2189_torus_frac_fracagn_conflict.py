@@ -232,7 +232,7 @@ def test_wildcard_never_frees_torus_frac_when_fracagn_active(ssp, obs, torus_typ
 #: Every (location, key) a caller can legally write fracAGN under. The
 #: grammar accepts a shared parameter inside a sub-block as well as at the
 #: agn top level (``_build_agn_search_view``'s documented cross-level
-#: acceptance), and both the canonical and the legacy spelling. The guard
+#: acceptance), in its short and its prefixed form. The guard
 #: read only the top-level dict, so the sub-block placements slipped past it:
 #: measured with ``torus={'type': 'fritz', 'all_params': FREE,
 #: 'ir_frac': Fixed(0.5)}``, ``agn_torus_frac`` was freed, its gradient was
@@ -242,11 +242,9 @@ def test_wildcard_never_frees_torus_frac_when_fracagn_active(ssp, obs, torus_typ
 _FRACAGN_PLACEMENTS = (
     ("<top>", "ir_frac"),
     ("<top>", "agn_ir_frac"),
-    ("<top>", "fracAGN"),
-    ("<top>", "agn_fracAGN"),
 )
 
-#: The same four spellings written inside a sub-block. fracAGN is a top-level
+#: The two spellings, and the two removed ones, written inside a sub-block. fracAGN is a top-level
 #: key: it drives the cross-block normalization stage, not one block's physics.
 #: Every one of these is now refused (R38) rather than half-honored -- see
 #: ``test_a_sub_block_fracagn_key_is_refused``.
@@ -411,7 +409,7 @@ def test_a_sub_block_fracagn_key_is_refused_with_placement_advice(ssp, obs, loca
 
     * the builder silently ignored the key -- ``agn_ir_frac`` stayed 0.0, i.e.
       fracAGN INACTIVE;
-    * the #2189 detector's legacy scan saw it anyway and narrowed
+    * the #2189 detector saw it anyway and narrowed
       ``agn_torus_frac`` out of the torus wildcard -- a live dimension
       (measured 8.74 relative photometry change for ``fritz`` with fracAGN
       inactive) lost to a key with no effect;
@@ -429,26 +427,6 @@ def test_a_sub_block_fracagn_key_is_refused_with_placement_advice(ssp, obs, loca
     assert key in message, message
     assert location in message, message
     assert "agn_ir_frac" in message or "fracAGN" in message, message
-
-
-def test_the_legacy_scan_reads_only_the_top_level(ssp, obs):
-    """The detector sees exactly what the builder honors.
-
-    Unit-level, because the build now raises: a legacy spelling that appears
-    only inside a sub-block must not make the detector call fracAGN active,
-    which is what silently narrowed ``agn_torus_frac`` away.
-    """
-    from tengri.parameters.groups import _agn_ir_frac_explicit_and_active
-
-    assert not _agn_ir_frac_explicit_and_active(
-        {"type": "composable", "torus": {"type": "fritz", "fracAGN": Fixed(0.5)}}
-    )
-    assert not _agn_ir_frac_explicit_and_active(
-        {"type": "composable", "disc": {"type": "skirtor", "agn_fracAGN": Fixed(0.5)}}
-    )
-    # The top level still activates it, by either spelling.
-    assert _agn_ir_frac_explicit_and_active({"type": "composable", "fracAGN": Fixed(0.5)})
-    assert _agn_ir_frac_explicit_and_active({"type": "composable", "agn_ir_frac": Fixed(0.5)})
 
 
 def test_the_torus_wildcard_keeps_torus_frac_when_no_top_level_fracagn(ssp, obs):

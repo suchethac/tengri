@@ -211,7 +211,7 @@ def _agn_bolometric(ssp, dtype):
                 "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
                 "norm": "cigale_joint",
                 "log_lbol": Uniform(lo, hi),
-                "fracAGN": 0.1,
+                "ir_frac": 0.1,
             },
         )
         base = _reference_point(sed)
@@ -566,7 +566,7 @@ def _agn_black_hole_mass_model(ssp):
             "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
             "norm": "cigale_joint",
             "log_lbol": Fixed(11.0),
-            "fracAGN": 0.1,
+            "ir_frac": 0.1,
         },
         redshift=Fixed(0.1),
     )
@@ -606,7 +606,7 @@ model = SEDModel.build(
          "disc": {"type": "kubota_done", "all_params": Fixed(DEFAULT),
                   "log_mbh": Uniform(6.0, 10.0)},
          "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
-         "norm": "cigale_joint", "log_lbol": Fixed(11.0), "fracAGN": 0.1},
+         "norm": "cigale_joint", "log_lbol": Fixed(11.0), "ir_frac": 0.1},
     redshift=Fixed(0.1),
 )
 by_mass = {}

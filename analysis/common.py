@@ -138,7 +138,7 @@ def make_model(
     redshift : float
         Galaxy redshift, fixed.
     stochastic : bool
-        Whether to use the correlated-field SFH (``type=["dpl", "field"]``).
+        Whether to use the correlated-field SFH (a ``field`` sub-dict on the ``dpl`` mean).
         If False, the SFH is a plain double power law and the PSD is unused.
     n_grid : int
         Number of GP grid points (``n_grid`` of ``SEDModel.build``).
@@ -155,7 +155,7 @@ def make_model(
         psd_priors = dict(psd_sigma=Fixed(psd["psd_sigma"]), psd_tau_myr=Fixed(psd["psd_tau_myr"]))
 
     if stochastic:
-        sfh = {"type": ["dpl", "field"], **DEFAULT_SFH, **psd_priors}
+        sfh = {"type": "dpl", **DEFAULT_SFH, "field": psd_priors}
     else:
         sfh = builders.sfh.dpl(**DEFAULT_SFH)
 

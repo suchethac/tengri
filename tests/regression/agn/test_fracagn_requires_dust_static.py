@@ -45,7 +45,7 @@ def _agn(frac):
         "type": "composable",
         "norm": "cigale_joint",
         "torus": {"type": "skirtor"},
-        "fracAGN": frac,
+        "ir_frac": frac,
     }
 
 
@@ -113,7 +113,9 @@ class TestFracAGNRequiresDustStatic:
                 },
                 redshift=Fixed(0.1),
             )
-        assert not [w for w in caught if "fracAGN" in str(w.message)]
+        # The wildcard notice lists every defaulted name; only a coupling warning is a defect.
+        messages = [str(w.message) for w in caught if "all_params" not in str(w.message)]
+        assert not [m for m in messages if "agn_ir_frac" in m]
 
         params = model.spec.sample(jax.random.PRNGKey(0))
         phot = np.asarray(model.predict_photometry(params))

@@ -132,7 +132,7 @@ and `tengri.list_sfh_models()` is the live menu.
 | `Dirichlet` | `dirichlet` | Leja+2017 stick-breaking; tengri's auxiliary variables carry Beta(1,1). |
 | `ContinuityPSB` | `psb_suess2022` | Suess+2021/2022: youngest bin, flexible zone, fixed old bins. |
 | `CombinedSFH(sfhs, weights)` | `sfh={'type': ['a', 'b']}` | **Different normalization.** Synthesizer weights raw shapes, and the sum is normalized to the `Stars` object's `initial_mass`; each member of tengri's list carries its own `log_total_mass`, so the relative weighting is the mass difference and there is no separate weights vector. |
-| `Stochastic(kernel=DampedRandomWalk(σ, τ))` | `sfh={'type': ['<mean>', 'field'], 'psd_sigma': σ, 'psd_tau_myr': 1000·τ_Gyr}` | Same kernel; see below. |
+| `Stochastic(kernel=DampedRandomWalk(σ, τ))` | `sfh={'type': '<mean>', 'field': {'psd_sigma': σ, 'psd_tau_myr': 1000·τ_Gyr}}` | Same kernel; see below. |
 
 ### Stochastic SFH ↔ the `field` compositor
 

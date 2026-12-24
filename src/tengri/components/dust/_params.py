@@ -358,13 +358,12 @@ PARAMS: tuple[ParamDeclaration, ...] = (
     ),
     # dust_tdust (#849): retired; the Schreiber tabulated components now share the
     # canonical ``dust_T`` (used by modified_blackbody / casey2012 / the
-    # schreiber2016 closure). ``dust_tdust`` resolves to ``dust_T`` via
-    # _LEGACY_PARAM_ALIASES.
+    # schreiber2016 closure). Writing ``dust_tdust`` raises and names ``dust_T``.
     ParamDeclaration(
         "dust_f_pah",
         Fixed(0.05),
         "Schreiber 2016/2018 PAH mass fraction (CIGALE schreiber, 0-1). "
-        "Canonical name (#849); the old spelling ``dust_fpah`` is an alias.",
+        "Canonical name (#849); the old spelling ``dust_fpah`` raises and names it.",
         lambda lo, hi: lo >= 0.0 and hi <= 1.0,
         "must be in [0, 1]",
         free_prior=Uniform(0.0, 1.0, "PAH mass fraction", default=0.05),

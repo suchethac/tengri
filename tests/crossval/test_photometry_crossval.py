@@ -159,9 +159,9 @@ class TestDiffsedPhotometry:
         from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 
         spec = Parameters(
-            sfh_alpha=Uniform(0.5, 3.0),
-            sfh_beta=Uniform(0.3, 2.0),
-            sfh_tau_peak_gyr=Uniform(0.5, 10.0),
+            sfh_dpl_alpha=Uniform(0.5, 3.0),
+            sfh_dpl_beta=Uniform(0.3, 2.0),
+            sfh_dpl_tau_gyr=Uniform(0.5, 10.0),
             psd_sigma=Uniform(0.01, 3.0),
             psd_tau_myr=Uniform(10, 500),
             met_logzsol=Uniform(-2.0, 0.2),

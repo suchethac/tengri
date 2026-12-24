@@ -818,15 +818,10 @@ def check_agn_torus_registry_agreement() -> None:
         )
 
 
-#: Every spelling that resolves to ``agn_ir_frac`` (fracAGN) in the raw,
-#: pre-resolution ``agn={...}`` dict: the canonical full name, its bare short
-#: form, and both spellings of the pre-#1296 legacy name.
+#: Every spelling of ``agn_ir_frac`` (fracAGN) that is refused inside an AGN
+#: sub-block: the canonical full name, its short form, and CIGALE's own spelling
+#: with and without the prefix.
 _AGN_IR_FRAC_SPELLINGS = frozenset({"agn_ir_frac", "ir_frac", "agn_fracAGN", "fracAGN"})
-
-#: The pre-#1296 legacy half of the set above. ``_build_agn_search_view``
-#: resolves the canonical name's own two spellings; these two it does not, so
-#: they are scanned separately across the same locations.
-_AGN_IR_FRAC_LEGACY_SPELLINGS: tuple[str, ...] = ("agn_fracAGN", "fracAGN")
 
 #: CIGALE (pcigale) AGN key -> one-line tengri hint. A refused key found here
 #: gets ``"CIGALE's <key>: <hint>"`` appended to its refusal, so a CIGALE user is

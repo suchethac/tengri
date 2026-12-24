@@ -11,11 +11,9 @@ import pytest
 from tengri.observation.batched import GalaxySpectrum, TemplatePolicy, _prepare_galaxy
 from tengri.observation.line_flux_data import LineFluxData
 from tengri.observation.line_ratio_data import LineRatioData
-from tengri.parameters._aliases import _REVERSE_ALIASES
 from tengri.parameters.translate import (
     _build_param_map,
     _unknown_param_keys,
-    get_internal_params,
 )
 
 pytestmark = pytest.mark.contract
@@ -30,29 +28,24 @@ class _NoDistSpec:
         raise KeyError(name)
 
 
-# ── #3645 item 2: alias table read from the wrong side ────────────────────────
+# ── #3645 item 2: another model's parameter name ──────────────────────────────
 
-
-@pytest.mark.parametrize("family", SFH_FAMILIES)
-def test_legacy_alias_is_recognized_for_its_own_model(family):
-    param_map = _build_param_map([family])
-    for canonical, legacy in _REVERSE_ALIASES.items():
-        if canonical not in param_map:
-            continue
-        params = {legacy: 1.0, "redshift": 0.1}
-        assert _unknown_param_keys(params, param_map) == [], (family, legacy)
-        out = get_internal_params(params, param_map, _NoDistSpec(), has_field=False)
-        int_name, scale, offset = param_map[canonical]
-        assert out[int_name] == pytest.approx(1.0 * scale + offset), (family, legacy)
+SFH_NAMES = [
+    "sfh_dpl_alpha",
+    "sfh_dpl_beta",
+    "sfh_dpl_tau_gyr",
+    "sfh_field_psd_sigma",
+    "sfh_field_psd_tau_myr",
+]
 
 
 @pytest.mark.parametrize("family", SFH_FAMILIES)
 def test_canonical_name_of_another_model_is_rejected(family):
     param_map = _build_param_map([family])
-    foreign = [c for c in _REVERSE_ALIASES if c not in param_map]
+    foreign = [name for name in SFH_NAMES if name not in param_map]
     assert foreign, "need a canonical SFH name that this model does not declare"
-    for canonical in foreign:
-        assert _unknown_param_keys({canonical: 1.0}, param_map) == [canonical], (family, canonical)
+    for name in foreign:
+        assert _unknown_param_keys({name: 1.0}, param_map) == [name], (family, name)
 
 
 # ── #3646 item 1: photometry width against the template's filters ─────────────

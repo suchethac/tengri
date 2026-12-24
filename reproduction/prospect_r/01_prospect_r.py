@@ -1380,7 +1380,7 @@ save_fig("prospect_r_08cont_nebular_params.png")
 # ProSpect models AGN with Fritz et al. (2006) and SKIRTOR (Stalevski et al. 2012, 2016). ProSpect's
 # `SKIRTOR_interp` is compared against tengri's SKIRTOR at matched bolometric luminosity, pinned to ProSpect's
 # defaults (inclination 30°, opening angle 40°, optical depth 1, p=q=1) with the full bolometric routed to the
-# template (`agn_frac_agn=1`). The line-of-sight luminosities agree to 2% (tengri 1.02× ProSpect's lum).
+# template (`agn_torus_frac=1`). The line-of-sight luminosities agree to 2% (tengri 1.02× ProSpect's lum).
 #
 # The panels show `νL_ν`, where the thermal bump is a true maximum. (In `L_ν`, a torus rises into the far-IR simply
 # because `L_ν = νL_ν · λ/c`, which is easy to misread.) Both the torus (peak 9.3 μm with 10 μm silicate) and the disc

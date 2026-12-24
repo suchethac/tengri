@@ -70,8 +70,8 @@ The high-level API provides four classes:
 **`ParamSpec`** — Defines all model parameters in one place:
 ```python
 spec = ParamSpec(
-    sfh_alpha        = Uniform(0.5, 3.0),      # free, uniform prior
-    sfh_tau_peak_gyr = Gaussian(4.0, 1.0, lo=0.5, hi=10.0),  # Gaussian prior
+    sfh_dpl_alpha    = Uniform(0.5, 3.0),      # free, uniform prior
+    sfh_dpl_tau_gyr = Gaussian(4.0, 1.0, lo=0.5, hi=10.0),  # Gaussian prior
     dust_slope       = -0.7,                    # fixed
     redshift         = 0.1,                     # fixed (or free if given a distribution)
     stochastic       = True,                    # enable GP burstiness
@@ -94,7 +94,7 @@ sfh = model.predict_sfh(params)
 derived = model.predict(params).properties  # stellar mass, SFR, sSFR
 ```
 
-The Model translates between user-facing names (`sfh_tau_peak_gyr` in Gyr) and internal names (`tau_sfh` in yr) automatically. It supports both parametric-only SFHs (no GP) and stochastic SFHs (with GP).
+The Model translates between user-facing names (`sfh_dpl_tau_gyr` in Gyr) and internal names (`tau_sfh` in yr) automatically. It supports both parametric-only SFHs (no GP) and stochastic SFHs (with GP).
 
 **`Fitter`** — Separates inference from the model:
 ```python
@@ -209,9 +209,9 @@ All parameters use descriptive, prefixed names with explicit units:
 
 | Parameter | Description | Units |
 |-----------|-------------|-------|
-| `sfh_alpha` | DPL falling slope (cosmic time) | dimensionless |
-| `sfh_beta` | DPL rising slope (cosmic time) | dimensionless |
-| `sfh_tau_peak_gyr` | DPL turnover time | Gyr |
+| `sfh_dpl_alpha` | DPL falling slope (cosmic time) | dimensionless |
+| `sfh_dpl_beta` | DPL rising slope (cosmic time) | dimensionless |
+| `sfh_dpl_tau_gyr` | DPL turnover time | Gyr |
 | `sfh_peak_sfr` | Peak SFR | M☉/yr |
 | `psd_sigma` | GP PSD amplitude | dex |
 | `psd_tau_myr` | GP damping timescale | Myr |

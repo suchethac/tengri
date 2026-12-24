@@ -49,13 +49,12 @@ def make_sed_template(ssp, obs):
         ssp_data=ssp,
         observation=obs,
         sfh={
-            "type": ["dpl", "field"],
+            "type": "dpl",
             "alpha": Uniform(0.5, 3.0),
             "beta": Uniform(0.3, 2.0),
             "tau_gyr": Uniform(1.0, 8.0),
             "log_total_mass": Uniform(10.0, 11.5),
-            "psd_sigma": Uniform(0.1, 4.0),
-            "psd_tau_myr": Uniform(1.0, 300.0),
+            "field": {"psd_sigma": Uniform(0.1, 4.0), "psd_tau_myr": Uniform(1.0, 300.0)},
         },
         met={"logzsol": Fixed(-0.3)},
         dust_attenuation=builders.dust.two_component(
