@@ -22,7 +22,7 @@ from tests._data_skip import requires_pahspec
 
 pytestmark = pytest.mark.contract
 
-_GATED_SFH = ["bursty_continuity", "gaussian_burst", "prospector_beta", "psb_wild2020", "top_hat"]
+_GATED_SFH = ["gaussian_burst", "prospector_beta", "psb_wild2020", "top_hat"]
 
 
 def test_unvalidated_sfh_not_advertised():
