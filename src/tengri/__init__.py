@@ -63,7 +63,7 @@ seven distributions (``Uniform``, ``Gaussian``, ``Fixed``, ``LogUniform``,
 
 **Layer modules:** ``observation``, ``filters``, ``inference``, ``cosmology``,
 ``units``, ``plot``, ``citations``, ``config``, ``io``, ``pipeline``,
-``presets``, ``preprocessing``, ``results``.
+``preprocessing``, ``results``.
 
 **Toolkit:** precompute configs (``WavePrecomp``, ``FeaturePrecomp``,
 ``SpectrumPrecomp``), population and spatial models, SSP loading, instruments,
@@ -386,7 +386,7 @@ except PackageNotFoundError:
 # Or:    from tengri.agn import unified_nlr_blr
 import sys
 
-from tengri import builders, components as _components, preprocessing, presets, recipes
+from tengri import builders, components as _components, preprocessing, recipes
 from tengri._completion import curated_dir
 from tengri._data_setup import data_path, download_ssp, list_available_ssps, list_known_ssps
 from tengri._logo import LOGO, LOGO_BANNER, print_logo
@@ -749,7 +749,7 @@ from tengri.registry import (
 #   Core classes:    Parameters, SEDModel
 #   Physics modules: agn, dust, igm, nebular, radio, sfh, sps, stellar, xray
 #   Layer modules:   citations, config, cosmology, filters, inference, io,
-#                    observation, pipeline, plot, preprocessing, presets,
+#                    observation, pipeline, plot, preprocessing,
 #                    results, units
 #   Registry verbs:  describe, help, list_*, summary
 #   Runtime verbs:   clear_cache, doctor
@@ -890,7 +890,6 @@ __all__ = [  # noqa: RUF022
     "list_foreground_laws",
     "list_imfs",
     "list_instruments",
-    "list_presets",
     "list_spatial_models",
     "list_dust_emission_models",
     "list_dust_laws",
@@ -952,7 +951,6 @@ __all__ = [  # noqa: RUF022
     "pipeline",
     "plot",
     "preprocessing",
-    "presets",
     "results",
     "units",
     # ========== Utilities (advanced / cache management) ==========
@@ -991,7 +989,6 @@ from tengri.observation.noise_model import NoiseModel
 from tengri.observation.observation import Observation
 from tengri.observation.photometry_config import Photometry
 from tengri.observation.spectroscopy import Spectroscopy
-from tengri.presets import list_presets
 from tengri.results import (
     CatalogPosterior,
     FitRecord,
@@ -1041,7 +1038,6 @@ _CURATED_DIR = (
     "list_foreground_laws",
     "list_imfs",
     "list_spatial_models",
-    "list_presets",
     "search",
     "suggest_parameters",
     "cite_components",

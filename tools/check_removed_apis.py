@@ -272,6 +272,26 @@ _REMOVED_TENGRI_NAMES = {
         "metallicity on every grid; alpha enhancement needs a 4-D `_afe` grid"
     ),
     "fit_batch": _FIT_BATCH_REASON,
+    "presets": (
+        "`tengri.presets` was removed (#3547) -- curated starting points live in "
+        "`tengri.recipes`; list them with `tengri.list_recipes()`"
+    ),
+    "list_presets": "`tengri.list_presets` was removed (#3547) -- use `tengri.list_recipes()`",
+    "describe_preset": (
+        "`tengri.presets.describe_preset` was removed (#3547) -- use "
+        "`tengri.registry.describe_recipe(name)`"
+    ),
+    "register_preset": (
+        "`tengri.presets.register_preset` was removed (#3547) -- write a plain function "
+        "that calls `SEDModel.build(...)`"
+    ),
+    "resolve_preset": (
+        "`tengri.presets.resolve_preset` was removed (#3547) -- call the function in "
+        "`tengri.recipes`"
+    ),
+    "synthesizer_default": (
+        "`tengri.presets.synthesizer_default` was removed (#3547) -- use `tengri.recipes`"
+    ),
 }
 
 _BURSTY_LOGP_REASON = (
@@ -379,11 +399,31 @@ def _scan_removed_names(tree: ast.AST):
     """Yield (lineno, reason) for the names removed in #3358."""
     module_names = _sps_precompute_names(tree)
     sed_models = _sed_model_names(tree)
+    tengri_names = {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+        if alias.name == "tengri"
+    }
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module == "tengri" and node.level == 0:
             for alias in node.names:
                 if alias.name in _REMOVED_TENGRI_NAMES:
                     yield node.lineno, _REMOVED_TENGRI_NAMES[alias.name]
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in tengri_names
+            and node.attr in _REMOVED_TENGRI_NAMES
+            and node.attr != "Galaxy"  # its calls have their own rule below
+        ):
+            yield node.lineno, _REMOVED_TENGRI_NAMES[node.attr]
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            modules = [node.module or ""] if isinstance(node, ast.ImportFrom) else []
+            modules += [alias.name for alias in node.names] if isinstance(node, ast.Import) else []
+            if any(f"{m}.".startswith("tengri.presets.") for m in modules):
+                yield node.lineno, _REMOVED_TENGRI_NAMES["presets"]
         if isinstance(node, ast.ImportFrom) and any(
             alias.name == "bursty_continuity_prior_logp" for alias in node.names
         ):
