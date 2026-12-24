@@ -345,6 +345,7 @@ plt.show()
 #
 # The usual checks do not show the problem. The delayed-tau fit has a maximum R-hat of 1.000,
 # no divergent transitions, chi2 / N_bands of 1.18, and no band more than 2 sigma from the data.
+# The stochastic fit has 8 divergent transitions out of 4000 and the same maximum R-hat.
 #
 # For your own fits:
 #
