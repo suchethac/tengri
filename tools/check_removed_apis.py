@@ -103,9 +103,6 @@ EXCLUDE_FILES = frozenset(
         "tests/contract/test_facade.py",
         # Refusal test: it passes `csp_integration=` on purpose to assert it raises.
         "tests/contract/test_csp_integration_consistency.py",
-        # Jupytext render of notebooks/multimodel_bma_candels.py; the source is fixed,
-        # and scripts/sync_spine_notebooks_for_docs.py regenerates this render from it.
-        "docs/spine/experimental/multimodel_bma_candels.ipynb",
     }
 )
 
