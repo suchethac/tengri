@@ -328,3 +328,31 @@ def test_empty_grid_returns_empty():
     got = np.asarray(_inject_edge_knots(fine, edges, 1.0e6, 1.0e10))
     want = np.asarray(_dense_reference(fine, edges, 1.0e6, 1.0e10))
     np.testing.assert_array_equal(got, want)
+
+
+def test_repeat_eager_call_compiles_nothing():
+    """An eager call on new values reuses the first call's programs.
+
+    The loop bodies are closures created per call, so a bare ``fori_loop`` missed JAX's
+    cache every time and a repeat catalog fit with a binned history recompiled them.
+    """
+    from jax import monitoring
+
+    lowered = []
+
+    def listener(name, _duration, **kw):
+        if name == "/jax/core/compile/jaxpr_to_mlir_module_duration":
+            lowered.append(kw.get("fun_name"))
+
+    fine = jnp.geomspace(1.0e6, 1.0e10, 211)
+    edges = jnp.asarray([3.0e7, 1.0e8, 1.0e9])
+    moved = jnp.asarray([3.1e7, 1.1e8, 1.1e9])
+    monitoring.register_event_duration_secs_listener(listener)
+    try:
+        _inject_edge_knots(fine, edges, 1.0e6, 1.0e10)
+        n_first = len(lowered)
+        _inject_edge_knots(fine, moved, 1.0e6, 1.0e10)
+    finally:
+        monitoring.unregister_event_duration_listener(listener)
+    assert n_first > 0, "the listener saw no compile, so the check below is empty"
+    assert lowered[n_first:] == []
