@@ -20,7 +20,11 @@ def _flux(ssp, shock_on, igm, approx_on):
         sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
         neb={"type": "none"},
         shock=shock,
-        dust_attenuation={"type": "calzetti", "all_params": Fixed(DEFAULT)},
+        dust_attenuation={
+            "type": "single_component",
+            "law": "calzetti",
+            "all_params": Fixed(DEFAULT),
+        },
         igm={"type": igm},
         redshift=Fixed(3.0),
         approx=WavePrecomp() if approx_on else None,
