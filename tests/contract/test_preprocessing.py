@@ -232,7 +232,7 @@ class TestAddSystematicFloorRemoved:
         with pytest.raises(AttributeError) as excinfo:
             _ = preprocessing.add_systematic_floor
         msg = str(excinfo.value)
-        assert "NoiseModel(calibration_floor=f, scale='observed')" in msg
+        assert "NoiseModel(noise_frac_cal=f, scale='observed')" in msg
 
     def test_error_floor_module_is_gone(self):
         """The old import path no longer resolves."""

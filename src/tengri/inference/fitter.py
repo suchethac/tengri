@@ -66,6 +66,7 @@ logger = logging.getLogger(__name__)
 import jax.numpy as jnp
 
 from tengri._cache_keys import derive_key
+from tengri.components.nebular.nebular_grid_precompute import _is_per_age_cue
 from tengri.config.exceptions import (
     BackendError,
     ParameterError,
@@ -2070,14 +2071,6 @@ _NUTS_EVALS_PER_DRAW = 8
 _MAP_EVALS_PER_STEP = 2
 
 
-def _is_per_age_cue(model) -> bool:
-    """Whether the model's nebular component is Cue in ``per_age`` mode."""
-    from tengri.components.nebular.nebular_grid_precompute import _nebular_component
-
-    backend = getattr(_nebular_component(model), "backend", None)
-    return getattr(backend, "ionizing_combine", None) == "per_age"
-
-
 def _per_age_build_seconds(model) -> float:
     """Estimated wall time of the per-age table on this model, from its cells and channels.
 
@@ -2660,7 +2653,7 @@ class Fitter:
                         f"params_override names {key!r}, but this model's likelihood does not "
                         f"read it: noise parameters are only consumed when declared in the spec "
                         f"(free, or Fixed at a nonzero value). Declare it via "
-                        f"Observation(noise=NoiseModel(calibration_floor=...)) instead of "
+                        f"Observation(noise=NoiseModel(noise_frac_cal=...)) instead of "
                         f"overriding it at fit time."
                     )
             # Merge the override INTO the fixed-values dict; this is the single

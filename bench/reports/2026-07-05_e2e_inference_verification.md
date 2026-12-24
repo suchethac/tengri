@@ -85,7 +85,7 @@ exact≡precomp control (§3). Not a transform or approximation defect.
 - `Fitter(data_mask=…)` now rejects boolean masks (True would silently mean
   "upper limit", the opposite of include/exclude) and documents the trinary
   convention (0 detected / +1 upper / −1 lower).
-- Free calibration floor (`NoiseModel(calibration_floor=Uniform(...))`) is live
+- Free calibration floor (`NoiseModel(noise_frac_cal=Uniform(...))`) is live
   in the objective and threaded per galaxy.
 
 ## 6. Bugs fixed (this branch)
