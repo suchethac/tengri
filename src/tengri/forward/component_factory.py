@@ -431,6 +431,9 @@ def build_components(
     # [dex] of every age edge (two_component and age_binned); 0 is the hard step.
     dust_t_birth_yr: float = 1e7,
     dust_transition_width_dex: float = 0.0,
+    # Declare the two_component split as parameters dust_log_t_birth /
+    # dust_t_birth_width_dex (#2904).
+    dust_infer_t_birth: bool = False,
     # Screen-depth parameterization of the two-component screens (#3176).
     dust_parameterization: str = "tau_bc_diff",
     dust_ir_diffuse_screen: bool = False,
@@ -702,6 +705,7 @@ def build_components(
                 t_birth_yr=dust_t_birth_yr,
                 parameterization=dust_parameterization,
                 transition_width_dex=dust_transition_width_dex,
+                infer_t_birth=dust_infer_t_birth,
                 log_l_ir_requested=dust_log_l_ir_requested,
                 fdust_credit_active=dust_fdust_credit_active,
                 age_mixture=dust_age_mixture,
@@ -726,6 +730,7 @@ def build_components(
                 met_bin_edges_log_yr=met_bin_edges_log_yr,
                 age_boundaries_yr=tuple(getattr(atten_config, "age_boundaries_yr", ())),
                 age_boundary_width_dex=float(getattr(atten_config, "age_boundary_width_dex", 0.0)),
+                age_boundary_traced=bool(getattr(atten_config, "age_boundary_traced", False)),
                 publish_interval_spectra=(
                     getattr(atten_config, "age_mixture", "per_node") == "grouped"
                 ),

@@ -40,6 +40,8 @@ disagreement is a live discrepancy, not a typo.
 
 from __future__ import annotations
 
+import math
+
 from tengri.parameters._dust_keys import OVERRIDE_STEMS, SCREENS, short_to_full
 from tengri.parameters.priors import Fixed, Gaussian, Uniform
 from tengri.protocols.component import ParamDeclaration, declared_default
@@ -849,6 +851,44 @@ DEFAULT_DUST_BUMP_GAMMA = declared_default(ATTENUATION_PARAMS, "dust_bump_gamma"
 ATTENUATION_TWO_COMPONENT_ONLY: frozenset[str] = frozenset(
     {"dust_tau_bc", "dust_tau_diff", "dust_tau_neb"}
 ) | frozenset(short_to_full(f"{stem}_{screen}") for stem in OVERRIDE_STEMS for screen in SCREENS)
+
+#: Bounds of an inferred birth-cloud dispersal age [log10 yr] (#2904): 0.1 Myr to 3 Gyr.
+T_BIRTH_LOG_BOUNDS: tuple[float, float] = (5.0, 9.5)
+#: Smallest free dispersal width [dex]: below it the survival function is a step
+#: and its gradient in the width is not usable (#2904).
+T_BIRTH_MIN_FREE_WIDTH_DEX: float = 0.01
+
+
+def t_birth_declarations(t_birth_yr: float, width_dex: float) -> tuple[ParamDeclaration, ...]:
+    """The opt-in inferred age split (``infer_t_birth``, #2904), Fixed at the static settings.
+
+    Fixed at ``(log10 t_birth_yr, width_dex)`` the model equals the one built
+    without the flag; freeing either makes the split a fitted quantity.
+    """
+    lo_b, hi_b = T_BIRTH_LOG_BOUNDS
+    return (
+        ParamDeclaration(
+            "dust_log_t_birth",
+            Fixed(math.log10(float(t_birth_yr))),
+            "log10 birth-cloud dispersal age [log10 yr]",
+            # Fixed passes whatever the static t_birth_yr is, as the static path does.
+            bound_check=lambda lo, hi: lo == hi or (lo_b <= lo and hi <= hi_b),
+            bound_error=f"a free dust_log_t_birth must lie in [{lo_b}, {hi_b}] (0.1 Myr to 3 Gyr)",
+        ),
+        ParamDeclaration(
+            "dust_t_birth_width_dex",
+            Fixed(float(width_dex)),
+            "dispersal width of the birth-cloud age split [dex] (0 = step)",
+            bound_check=lambda lo, hi: (
+                (lo == hi and lo >= 0.0) or lo >= T_BIRTH_MIN_FREE_WIDTH_DEX
+            ),
+            bound_error=(
+                f"a free dust_t_birth_width_dex needs a prior lower bound >= "
+                f"{T_BIRTH_MIN_FREE_WIDTH_DEX} dex; a Fixed width must be >= 0"
+            ),
+        ),
+    )
+
 
 #: The native birth-cloud / diffuse depth pair. Not declared under
 #: ``parameterization="tauv_mu"``, where :data:`TAUV_MU_PARAMS` and ``dust_tau_v``

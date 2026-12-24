@@ -92,6 +92,20 @@ CASES = [
         "chem_evol",
     ),
     (
+        "dust_attenuation.infer_t_birth",
+        dict(
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            dust_attenuation={
+                "type": "two_component",
+                "law": "calzetti",
+                "all_params": Fixed(DEFAULT),
+                "infer_t_birth": True,
+            },
+        ),
+        "dust_infer_t_birth",
+        True,
+    ),
+    (
         "dust_attenuation.dust_curve",
         dict(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
@@ -347,6 +361,7 @@ def test_every_structural_key_has_a_roundtrip_rule():
         # young/old split: static settings emitted back by the dust round-trip rule
         "t_birth_yr",
         "transition_width_dex",
+        "infer_t_birth",  # opt-in inferred split (#2904), same dust rule
         # age_binned screens: stored as (law, lo, hi) tuples, emitted back as the
         # {'law', 'window_log_yr'} dicts the grammar takes.
         "screens",

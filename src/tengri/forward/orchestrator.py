@@ -1126,7 +1126,11 @@ def wire_age_boundaries(components: Iterable[SEDComponent]) -> list[SEDComponent
 
     components = list(components)
     requests = {
-        (tuple(c.config.age_boundaries_yr), float(c.config.age_boundary_width_dex))
+        (
+            tuple(c.config.age_boundaries_yr),
+            float(c.config.age_boundary_width_dex),
+            bool(getattr(c.config, "age_boundary_traced", False)),
+        )
         for c in components
         if not isinstance(c, StellarSEDComponent)
         and hasattr(getattr(c, "config", None), "age_boundaries_yr")
@@ -1137,7 +1141,7 @@ def wire_age_boundaries(components: Iterable[SEDComponent]) -> list[SEDComponent
         raise ValueError(
             f"attenuators in one chain request different age boundaries: {sorted(requests)}"
         )
-    ((boundaries, width),) = requests
+    ((boundaries, width, traced),) = requests
     # An attenuator evaluating its age mixture as interval sums
     # (``age_mixture='grouped'``) reads the stellar component's per-interval
     # spectra instead of the per-age cube.
@@ -1152,6 +1156,7 @@ def wire_age_boundaries(components: Iterable[SEDComponent]) -> list[SEDComponent
             tuple(c.config.age_boundaries_yr) != boundaries
             or float(c.config.age_boundary_width_dex) != width
             or bool(c.config.publish_interval_spectra) != grouped
+            or bool(c.config.age_boundary_traced) != traced
         ):
             c = replace(
                 c,
@@ -1160,6 +1165,7 @@ def wire_age_boundaries(components: Iterable[SEDComponent]) -> list[SEDComponent
                     age_boundaries_yr=boundaries,
                     age_boundary_width_dex=width,
                     publish_interval_spectra=grouped,
+                    age_boundary_traced=traced,
                 ),
             )
         wired.append(c)
