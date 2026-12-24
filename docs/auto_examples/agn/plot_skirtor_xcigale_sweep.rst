@@ -38,8 +38,8 @@ The panels sweep the two most consequential axes:
   optically-thick equatorial dust (Type-2-like, deep silicate absorption);
   face-on sight lines look down the polar funnel (Type-1-like).
 
-The torus contribution is isolated by
-subtracting the disc-only SED.
+The curves show the torus alone, the ``sed_agn_torus`` component of the
+prediction.
 
 References
 ----------
@@ -50,7 +50,7 @@ References
 .. [3] M. Boquien et al., "CIGALE: a python Code Investigating GALaxy Emission,"
    A&A 622, A103 (2019). arXiv:1811.03094.
 
-.. GENERATED FROM PYTHON SOURCE LINES 34-152
+.. GENERATED FROM PYTHON SOURCE LINES 34-146
 
 
 
@@ -124,36 +124,30 @@ References
     }
 
 
-    def _build_sed(torus: dict | None, inc_deg: float | None = None) -> tuple[np.ndarray, np.ndarray]:
+    def _build_sed(torus: dict, inc_deg: float | None = None):
         agn = dict(BASE_AGN)
-        if torus is not None:
-            agn["torus"] = torus
+        agn["torus"] = torus
         if inc_deg is not None:
             agn["inc_deg"] = inc_deg
         model = tengri.SEDModel.build(
             ssp, sfh=SFH, dust_attenuation=DUST, agn=agn, redshift=tengri.Fixed(0.05)
         )
-        p = dict(model.spec.sample(jax.random.PRNGKey(0)))
-        out = model.predict(p)
-        return np.asarray(model.wavelengths), np.asarray(out.rest_sed())
-
-
-    WAVE, DISC_ONLY = _build_sed(None)
+        return model.predict(dict(model.spec.sample(jax.random.PRNGKey(0))))
 
 
     def torus_sed(oa: float, inc_deg: float, tau: float) -> tuple[np.ndarray, np.ndarray]:
-        """Return (wavelength [AA], nu*L_nu [erg/s]) for the SKIRTOR torus alone."""
-        wave, total = _build_sed(
+        """Return (wavelength [AA], nu*L_nu [erg/s]) of the SKIRTOR torus alone."""
+        comp = _build_sed(
             {
                 "type": "skirtor",
                 "all_params": tengri.Fixed(tengri.DEFAULT),
-                "oa_skirtor": oa,
+                "oa_deg": oa,
                 "tau_skirtor": tau,
             },
             inc_deg=inc_deg,
-        )
-        disc = np.interp(wave, WAVE, DISC_ONLY)
-        return wave, C_AA / wave * np.clip(total - disc, 0.0, None)
+        ).sed.components
+        wave = np.asarray(comp["wavelength"])
+        return wave, C_AA / wave * np.asarray(comp["sed_agn_torus"])
 
 
     fig, axes = plt.subplots(1, 2, figsize=(11.0, 4.6), sharey=True)
@@ -179,7 +173,7 @@ References
         ax.loglog(wave, nu_l_nu, color=cmap_i(norm_i(inc_deg)), lw=1.6)
     ax.set_title(rf"Inclination sweep  ($\tau = {TAU_REF:.0f}$)", fontsize=10)
     sm_i = mpl.cm.ScalarMappable(norm=norm_i, cmap=cmap_i)
-    fig.colorbar(sm_i, ax=ax, pad=0.01).set_label(r"$\cos i$  (1 = face-on)", fontsize=9)
+    fig.colorbar(sm_i, ax=ax, pad=0.01).set_label(r"inclination $i$ [deg]  (0 = face-on)", fontsize=9)
 
     for ax in axes:
         ax.set_xlim(3e3, 3e6)
@@ -198,7 +192,7 @@ References
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 27.486 seconds)
+   **Total running time of the script:** (2 minutes 59.217 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_skirtor_xcigale_sweep.py:

@@ -100,6 +100,8 @@ class AGNXRayCoronaSEDComponent(SEDModelComponent):
 
     name: str = "agn_xray_corona"
     requires_template_data: ClassVar[bool] = False
+    #: Forms its luminosity in the state's SED unit (#1388): reads ``sed_unit_log10``.
+    supports_sed_unit: ClassVar[bool] = True
 
     #: The ``xray`` group's prefix, not a private one.
     #:
@@ -170,6 +172,8 @@ class AGNXRayCoronaSEDComponent(SEDModelComponent):
         p: Mapping[str, jnp.ndarray],
         sed_in: jnp.ndarray,
         wave: jnp.ndarray,
+        *,
+        sed_unit_log10: float = 0.0,
         **inputs: Any,
     ) -> tuple[jnp.ndarray, Mapping[str, jnp.ndarray]]:
         """Predict AGN X-ray SED via corona model.
@@ -183,6 +187,9 @@ class AGNXRayCoronaSEDComponent(SEDModelComponent):
             Input SED (stellar + nebular + radio).
         wave : ndarray
             Rest-frame wavelength grid in Angstrom.
+        sed_unit_log10 : float, optional
+            log10 of the SED unit to return the L_nu in [dex] (#1388): supplied by the
+            base only when the unit is on. Default 0.0, physical [erg/s/Hz].
         **inputs : ndarray
             Opportunistic cross-component reads: L_agn_bol (with fallback
             to 0.0 if not present from AGN component).
@@ -225,6 +232,7 @@ class AGNXRayCoronaSEDComponent(SEDModelComponent):
             gamma=jnp.asarray(p["gamma_agn"]),
             E_cut=jnp.asarray(p["E_cut"]),
             delta_alpha_ox=jnp.asarray(p["delta_alpha_ox"]),
+            sed_unit_log10=sed_unit_log10,
         )
 
         return sed_in + L_xray, {
