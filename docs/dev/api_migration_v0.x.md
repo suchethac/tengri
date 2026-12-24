@@ -260,6 +260,11 @@ schema objects you build them from was a discoverability asymmetry; the family
 is the natural top-level surface for constructing an `Observation` /
 `ForwardModel` / `Catalog`, so it is advertised, not demoted.
 
+**Re-promoted in #3547:** `Posterior`, the object every fit returns, is back in
+`tengri.__all__` because the published docs write `tengri.Posterior`. The
+sub-namespace paths `tengri.results.Posterior` and `tengri.inference.Posterior`
+name the same class and still work.
+
 The three names that still warn — `LineFluxData`, `SpectralIndexDef`,
 `SpectralIndexData` — are rarely-used (line-flux measurements and Lick
 spectral indices). The warning encourages new code to use the
@@ -1598,3 +1603,15 @@ An explicit `Uniform` on either timing (for example `tau_gyr=Uniform(0.1, 10.0)`
 The latent `w` is dimensionless: `age / tau_gyr` with both in Gyr, and `age = age_frac * age(z)`. The latent-to-pair map does not depend on redshift (the age of the universe cancels in `age_frac`), so the latent geometry is the same at every redshift. What is not tested is the sampler's convergence with a free redshift.
 
 Measured limits (mock recovery, plain `ForwardModel.fit`, default budget 4 x (500 + 1000)): delayed passes the full bar on about 9 of 16 seeds; declining_exp passes it on 7 of 16 (3 of 16 before the latent map) and diverges on 2 of 16 seeds (9 of 16 before); tsnorm, lnorm and continuity are not improved by this change (#4299). The remaining age-dust-metallicity ridge is tracked in #4299.
+
+## Emission-line marginalization moves to `Observation` (#3547)
+
+**Breaking.** The `eline_marginalize` and `eline_prior_type` arguments are removed from `Fitter`. These choices now live exclusively on the `Observation` via `LineTreatment`.
+
+| Old `Fitter` argument | New `Observation` configuration |
+| --- | --- |
+| `eline_marginalize=True` | `Observation(line_treatment=LineTreatment(mode="marginalized"))` |
+| `eline_marginalize=False` | `Observation(line_treatment=LineTreatment(mode="off"))` |
+| `eline_prior_type="flat"` | `Observation(line_treatment=LineTreatment(prior_type="flat"))` |
+| `eline_prior_type="cloudy"` | `Observation(line_treatment=LineTreatment(prior_type="cloudy"))` |
+| `eline_prior_type="model"` | `Observation(line_treatment=LineTreatment(prior_type="model"))` |

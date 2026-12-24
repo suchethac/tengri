@@ -15,7 +15,6 @@ import numpy as np
 import pytest
 
 from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Uniform
-from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tengri.inference.context import InferenceContext
 from tengri.inference.fitter import Fitter
 from tengri.observation.spectroscopy import Spectroscopy
@@ -23,8 +22,6 @@ from tengri.utils.scale import SED_UNIT_LOG10_F32
 
 pytestmark = pytest.mark.regression_bug
 
-#: Brings the synthetic fixture's per-Msun flux down to a real grid's regime.
-_SSP_FLUX_SCALE = 1.0e-17
 _WAVE_OBS = np.linspace(4000.0, 9000.0, 64)
 _TRUTH = {"sfh_delayed_log_total_mass": 10.0, "met_logzsol": -0.3, "dust_tau_diff": 0.5}
 
@@ -36,7 +33,7 @@ def _model(ssp, channel):
         else Observation(spectroscopy=Spectroscopy(wave_obs=jnp.asarray(_WAVE_OBS)))
     )
     return SEDModel.build(
-        ssp_data=with_flux(ssp, ssp.ssp_flux * _SSP_FLUX_SCALE),
+        ssp_data=ssp,
         observation=observation,
         met={"logzsol": Uniform(-1.0, 0.2), "all_params": Fixed(DEFAULT)},
         sfh={

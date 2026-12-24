@@ -249,7 +249,7 @@ class TestAGNParameterRouting:
         )
         expected = _agn_subblock_declared_params("torus", "skirtor")
         assert expected == {
-            "agn_oa_skirtor",
+            "agn_oa_deg",
             "agn_p_skirtor",
             "agn_q_skirtor",
             "agn_radius_ratio",
@@ -288,7 +288,7 @@ class TestAGNParameterRouting:
         assert "agn_tau_skirtor" not in params.free_params
         # The wildcard still frees every OTHER declared torus param: the
         # override did not collapse the whole sub-block to Fixed.
-        for name in ("agn_torus_frac", "agn_p_skirtor", "agn_q_skirtor", "agn_oa_skirtor"):
+        for name in ("agn_torus_frac", "agn_p_skirtor", "agn_q_skirtor", "agn_oa_deg"):
             assert name in params.free_params, f"{name} should stay free under the wildcard"
 
 
