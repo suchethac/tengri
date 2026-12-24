@@ -24,6 +24,7 @@ from tengri import (
     DEFAULT,
     Fitter,
     Fixed,
+    ForwardModel,
     Observation,
     Photometry,
     SEDModel,
@@ -31,6 +32,7 @@ from tengri import (
     WavePrecomp,
     load_ssp_data,
 )
+from tengri.forward.population import Population
 from tengri.inference import fitter as fitter_module
 from tengri.observation.line_flux_data import LineFluxData
 
@@ -140,8 +142,8 @@ def ugriz_fit_input(ssp):
 
 
 @pytest.fixture
-def ugriz_fitter(ugriz_fit_input, monkeypatch):
-    """Pay for a small real table once; its node values are not the gate's oracle."""
+def small_table(monkeypatch):
+    """Pay for a small real table; its node values are not the gate's oracle."""
     from tengri.components.nebular import nebular_grid_precompute
 
     build_grid = nebular_grid_precompute.precompute_nebular_grid
@@ -150,6 +152,11 @@ def ugriz_fitter(ugriz_fit_input, monkeypatch):
         return build_grid(*args, **{**kwargs, "n_grid": 2})
 
     monkeypatch.setattr(nebular_grid_precompute, "precompute_nebular_grid", small_grid)
+
+
+@pytest.fixture
+def ugriz_fitter(ugriz_fit_input, small_table):
+    """A deferred fitter on the ``SEDModel``."""
     fitter = Fitter(*ugriz_fit_input, data_type="photometry")
     assert fitter._per_age_deferred
     assert getattr(fitter._model_store, "_nebular_grid_table", None) is None
@@ -244,3 +251,54 @@ def test_auto_keeps_a_nebular_grid_the_user_attached(ssp):
     m.enable_fast_nebular(_line_waves(), n_grid=3)
     fitter = Fitter(m, np.ones(len(BANDS)), np.ones(len(BANDS)), approx="auto")
     assert [len(a) for a in fitter.model._nebular_grid_table.axes] == [10, 3, 3]
+
+
+def test_forward_model_answers_the_per_age_question_like_its_sed_model(ssp):
+    """The gate's lookup reads the chain through a ``ForwardModel`` (#4395)."""
+    model = _per_age_model(ssp, _UGRIZ)
+    forward = ForwardModel.build(sed=model)
+    assert fitter_module._is_per_age_cue(model) is True
+    assert fitter_module._is_per_age_cue(forward) is True
+
+
+def test_forward_model_with_two_populations_is_not_a_per_age_cue_model(ssp):
+    """No single nebular component to answer for: False, and no raise."""
+    model = _per_age_model(ssp, _UGRIZ)
+    forward = ForwardModel.build(
+        populations=[Population(name="a", sed=model), Population(name="b", sed=model)],
+        observation=model.observation,
+    )
+    assert len(forward.populations) == 2
+    assert fitter_module._is_per_age_cue(forward) is False
+
+
+def test_short_fit_through_forward_model_declines_the_table_with_a_reason(ssp, small_table):
+    """``Fitter(ForwardModel)`` defers like ``Fitter(SEDModel)`` instead of paying up front."""
+    model = _per_age_model(ssp, _UGRIZ)
+    ref = dict(model.spec.sample(jax.random.PRNGKey(0)))
+    pred = np.asarray(model.predict_photometry(ref))
+    forward = ForwardModel.build(sed=model)
+    fitter = Fitter(forward, pred * 1.1, np.abs(pred) * 0.1, data_type="photometry")
+    assert fitter._per_age_deferred
+    assert (
+        getattr(fitter._model_store._inner_sed_for_delegation(), "_nebular_grid_table", None)
+        is None
+    )
+    fitter.run("map", n_steps=1)
+    assert fitter._per_age_deferred
+    assert getattr(fitter.model._inner_sed_for_delegation(), "_nebular_grid_table", None) is None
+    reasons = [str(getattr(d, "reason", "")) for d in fitter.model._band_tables["approx"].values()]
+    assert any("below the" in r and "break-even" in r for r in reasons), reasons
+
+
+def test_long_fit_through_forward_model_builds_the_table(ugriz_fit_input, small_table):
+    """At the break-even, ``run`` attaches the deferred table to the wrapped ``SEDModel``."""
+    model, data, noise = ugriz_fit_input
+    fitter = Fitter(ForwardModel.build(sed=model), data, noise, data_type="photometry")
+    assert fitter._per_age_deferred
+    need = fitter_module._per_age_break_even(model)
+    fitter.run("map", n_steps=math.ceil(need / fitter_module._MAP_EVALS_PER_STEP))
+    # The stored model, not the property: reading fitter.model would settle an open deferral.
+    inner = fitter._model_store._inner_sed_for_delegation()
+    assert getattr(inner, "_nebular_grid_table", None) is not None
+    assert not fitter._per_age_deferred

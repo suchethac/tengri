@@ -75,20 +75,9 @@ def test_sed_from_sfh_traced_scalar_log_z_under_jit(synthetic_ssp_wide_physical)
 # -- analysis/diagnostics/fisher.py::compute_fisher_matrix -----------------------------
 
 
-def _physical_ssp(ssp):
-    from tengri.components.stellar.sps.dsps_wrapper import SSPData
-
-    return SSPData(
-        ssp_wave=ssp.ssp_wave,
-        ssp_flux=ssp.ssp_flux * 1.0e-17,
-        ssp_lg_age_gyr=ssp.ssp_lg_age_gyr,
-        ssp_lgmet=ssp.ssp_lgmet,
-    )
-
-
 def _fisher_model(ssp):
     return SEDModel.build(
-        ssp_data=_physical_ssp(ssp),
+        ssp_data=ssp,
         observation=Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"])),
         redshift=Fixed(0.1),
         sfh={

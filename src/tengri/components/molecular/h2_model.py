@@ -33,6 +33,7 @@ from tengri.forward.line_catalog import LineContributor
 from tengri.observation.photometry import lnu_filter_integral_batch
 from tengri.parameters.priors import Uniform
 from tengri.protocols.component import SEDComponentConfig
+from tengri.utils.host_array import device_table
 from tengri.utils.physics_constants import L_SUN
 from tengri.utils.scale import pow10
 
@@ -235,7 +236,9 @@ class H2SEDComponent(LineContributor, SEDModelComponent):
             p["opr_frac"],
             self._static(),
         )
-        transmission = silicate_log_transmission(p["tau_si"], H2_K_RATIO, self.config.geometry)
+        transmission = silicate_log_transmission(
+            p["tau_si"], device_table(H2_K_RATIO), self.config.geometry
+        )
         return intrinsic, intrinsic + transmission
 
     def line_catalog_log_lums(self, params, state=None, *, redden=True):
@@ -283,7 +286,7 @@ class H2SEDComponent(LineContributor, SEDModelComponent):
         waves = self.line_catalog_waves()
         return (
             render_nebular_lines(
-                jnp.asarray(waves),
+                device_table(waves),
                 pow10(attenuated - jnp.log10(L_SUN)),  # in Lsun: erg/s overflows float32
                 wave,
                 line_kinematics_for(p, self.observation, waves),

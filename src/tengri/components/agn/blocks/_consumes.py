@@ -307,9 +307,22 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
     ("nlr", "analytic"): frozenset({"agn_nlr_cf", "agn_nlr_line_efficiency"}),
     # The Synthesizer NLR forwards the driver-disc mass and Eddington ratio to
     # its backend as log_bh_mass / log_eddington (#2634), so both are live here
-    # although they are owned by agn.disc.
-    ("nlr", "synthesizer"): frozenset({"agn_nlr_cf", "agn_log_mbh", "agn_log_ledd"}),
-    ("nlr", "synthesizer_spectra"): frozenset({"agn_nlr_cf", "agn_log_mbh", "agn_log_ledd"}),
+    # although they are owned by agn.disc. The ionization, metallicity
+    # and (``_spectra``) density axes are grid coordinates. agn_nlr_fwhm_kms is not
+    # listed: the profile conserves the line integral.
+    ("nlr", "synthesizer"): frozenset(
+        {"agn_nlr_cf", "agn_nlr_logU", "agn_nlr_logZ", "agn_log_mbh", "agn_log_ledd"}
+    ),
+    ("nlr", "synthesizer_spectra"): frozenset(
+        {
+            "agn_nlr_cf",
+            "agn_nlr_logU",
+            "agn_nlr_logn",
+            "agn_nlr_logZ",
+            "agn_log_mbh",
+            "agn_log_ledd",
+        }
+    ),
     ("nlr", "grahsp"): frozenset({"agn_grahsp_a_lines", "agn_grahsp_linewidth_kms"}),
     # Cue's five photoionization axes plus the covering fraction, all measured
     # live (agn_nlr_cf 8.5e-15, agn_nlr_alpha_pl 2.9e-15, agn_nlr_logZ
@@ -361,8 +374,20 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
         }
     ),
     # Forwards agn_log_mbh / agn_log_ledd to its backend, as the NLR does (#2634).
-    ("blr", "synthesizer"): frozenset({"agn_blr_cf", "agn_log_mbh", "agn_log_ledd"}),
-    ("blr", "synthesizer_spectra"): frozenset({"agn_blr_cf", "agn_log_mbh", "agn_log_ledd"}),
+    # agn_blr_fwhm_kms and agn_blr_f_bol have no declared parameter.
+    ("blr", "synthesizer"): frozenset(
+        {"agn_blr_cf", "agn_blr_logU", "agn_blr_logZ", "agn_log_mbh", "agn_log_ledd"}
+    ),
+    ("blr", "synthesizer_spectra"): frozenset(
+        {
+            "agn_blr_cf",
+            "agn_blr_logU",
+            "agn_blr_logn",
+            "agn_blr_logZ",
+            "agn_log_mbh",
+            "agn_log_ledd",
+        }
+    ),
     ("blr", "grahsp"): frozenset(
         {"agn_grahsp_a_lines", "agn_grahsp_linewidth_kms", "agn_grahsp_a_bc"}
     ),

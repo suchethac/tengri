@@ -6,7 +6,7 @@ default, when no explicit ``bin_edges_gyr`` is given, to a ladder whose
 oldest edge is the age of the universe at the source redshift
 (:func:`~tengri.parameters.groups._default_nonparametric_bin_edges_from_z`,
 :func:`~tengri.components.stellar.sfh.nonparametric.make_agebins_from_zred`
--- the Prospector-beta scheme, Wang et al. 2024, arXiv:2401.12198): the two
+-- the Prospector-beta scheme, Wang et al. 2023, arXiv:2302.08486): the two
 youngest edges are fixed at 30 Myr and 100 Myr, the remainder are
 log-spaced, and the oldest edge is ``age_at_z`` of the source redshift, so
 no default bin can lie beyond cosmic time at any redshift.
@@ -17,12 +17,12 @@ level, not on the low-level ``continuity`` / ``dirichlet`` functions or on
 to those functions or to ``sfh_bin_edges_yr(fn, {})`` defaults to): building
 through the grammar is what tests here.
 
-``bursty_continuity`` and ``prospector_beta`` are registered but not yet
-validated against the DSPS forward path (``UNVALIDATED_SFH_TYPES``), so
-``SEDModel.build`` refuses them; they are exercised directly against
-:func:`~tengri.parameters.groups._default_nonparametric_bin_edges_from_z`
-instead, which is the one place the mechanism lives and does not care
-whether the family is forward-buildable yet.
+``prospector_beta`` is registered but not yet validated against the DSPS
+forward path (``UNVALIDATED_SFH_TYPES``), so ``SEDModel.build`` refuses it.
+It is exercised directly against
+:func:`~tengri.parameters.groups._default_nonparametric_bin_edges_from_z`,
+the one place the mechanism lives, which does not care whether a family is
+forward-buildable.
 """
 
 from __future__ import annotations
@@ -43,10 +43,10 @@ from tengri.utils.cosmology import age_at_z
 pytestmark = pytest.mark.bounds
 
 #: Buildable directly through SEDModel.build.
-_BUILDABLE_FAMILIES = ("continuity", "dirichlet")
+_BUILDABLE_FAMILIES = ("continuity", "dirichlet", "bursty_continuity")
 #: Registered but not yet forward-validated (UNVALIDATED_SFH_TYPES); exercised
 #: against the mechanism function directly instead.
-_UNBUILDABLE_FAMILIES = ("bursty_continuity", "prospector_beta")
+_UNBUILDABLE_FAMILIES = ("prospector_beta",)
 _REDSHIFTS = (0.5, 2.5, 6.0, 10.0)
 
 
