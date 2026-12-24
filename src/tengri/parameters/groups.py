@@ -2001,7 +2001,11 @@ def _narrow_free_priors_to_grid(
     - An explicit user prior is never resolved here; see
       :func:`_refuse_explicit_grid_overhang`.
     """
-    from tengri.components.grid_support import support_shift
+    from tengri.components.grid_support import (
+        SHARED_WITH_DISC,
+        WARN_ONLY_SUPPORT,
+        support_shift,
+    )
     from tengri.config.exceptions import ParameterError
 
     labels: dict[str, str] = {}
@@ -2009,6 +2013,8 @@ def _narrow_free_priors_to_grid(
     for selector, name, support in _selected_grid_supports(structural):
         for pname, (g_lo, g_hi) in support.items():
             if provenance.get(pname) not in _DECLARATION_SOURCED_FREE:
+                continue
+            if (selector, name) in WARN_ONLY_SUPPORT and pname in SHARED_WITH_DISC:
                 continue
             dist = resolved.get(pname)
             if not isinstance(dist, (Uniform, IsotropicInclination)):
