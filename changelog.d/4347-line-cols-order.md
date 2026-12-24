@@ -1,0 +1,2 @@
+Fixed
+- **`Catalog(line_cols=...)` bound the emission-line columns by position without checking the order (#4347).** A list that gives one line position another position's default name (the observation's own line names in a different order) was accepted silently and stored every line flux in the wrong line; it now raises `ParameterError`, like `flux_cols`, `err_cols` and `line_err_cols` already did. Its message no longer suggests omitting `line_cols`, which raises whenever the model carries line fluxes.

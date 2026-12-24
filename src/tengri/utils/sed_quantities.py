@@ -52,6 +52,7 @@ from tengri.utils.scale import (
     LN10,
     log10_magnitude,
     pow10,
+    ratio_or_nan,
     representable_denominator,
     representable_floor,
 )
@@ -619,9 +620,8 @@ def compute_dn4000(sed: jnp.ndarray, wave: jnp.ndarray) -> jnp.ndarray:
     """
     red = _mean_flux_in_band(sed, wave, *DN4000_RED_AA)
     blue = _mean_flux_in_band(sed, wave, *DN4000_BLUE_AA)
-    # Denominator floor sized for its derivative, not its value: 1e-30 squares
-    # to exactly 0.0 in float32 so the quotient's VJP divides by zero (#1860).
-    return red / jnp.maximum(blue, representable_denominator(1e-30))
+    # NaN for a blue band without flux; the divide is reverse-safe in float32 (#1860, #4353).
+    return ratio_or_nan(red, blue)
 
 
 def compute_balmer_break(sed: jnp.ndarray, wave: jnp.ndarray) -> jnp.ndarray:
@@ -650,8 +650,7 @@ def compute_balmer_break(sed: jnp.ndarray, wave: jnp.ndarray) -> jnp.ndarray:
     """
     red = _mean_flux_in_band(sed, wave, 4000.0, 4100.0)
     blue = _mean_flux_in_band(sed, wave, 3620.0, 3720.0)
-    # Derivative-sized denominator floor: see compute_dn4000 (#1860).
-    return red / jnp.maximum(blue, representable_denominator(1e-30))
+    return ratio_or_nan(red, blue)
 
 
 def compute_uv_slope_beta(sed: jnp.ndarray, wave: jnp.ndarray) -> jnp.ndarray:
@@ -700,7 +699,8 @@ def compute_uv_slope_beta(sed: jnp.ndarray, wave: jnp.ndarray) -> jnp.ndarray:
     safe_sw = jnp.where(ok, sw, 1.0)
     denom = sxx - sx**2 / safe_sw
     slope_fnu = (sxy - sx * sy / safe_sw) / jnp.maximum(denom, representable_denominator(1e-30))
-    # Return NaN if no wavelength points in the 1250-2600 Å window
+    # NaN if no wavelength points in the 1250-2600 Å window, or no flux in it (#4353)
+    ok = ok & jnp.any(mask & (sed > 0.0))
     return jnp.where(ok, slope_fnu - 2.0, jnp.nan)
 
 

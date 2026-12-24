@@ -327,6 +327,31 @@ class ForwardModel(_ModelRuntime):
         return bool(fn()) if callable(fn) else False
 
     @property
+    def _fast_line_measurement(self) -> bool:
+        """Whether the inner SED measures lines off its line table (``measure_line_fluxes``)."""
+        return self._supports_jit_threading() and bool(
+            getattr(self._inner_sed_for_delegation(), "_fast_line_measurement", False)
+        )
+
+    def _lines_served_state_free(self) -> bool:
+        """Whether the line fluxes come from a table, so a fit needs no full forward for them.
+
+        ``False`` for a topology the threaded forward does not support: there is no single
+        SED to answer for, and the full forward is always correct.
+        """
+        return (
+            self._supports_jit_threading()
+            and self._inner_sed_for_delegation()._lines_served_state_free()
+        )
+
+    def _observables_chain_is_full_state(self) -> bool:
+        """Whether one full-state pass gives the exact observables; ``False`` as above."""
+        return (
+            self._supports_jit_threading()
+            and self._inner_sed_for_delegation()._observables_chain_is_full_state()
+        )
+
+    @property
     def available_properties(self):
         """Derived-property catalog of the inner SED."""
         return self._single_inner_sed("available_properties").available_properties
@@ -497,6 +522,10 @@ class ForwardModel(_ModelRuntime):
             template_data=template_data,
             observables_only=observables_only,
         )
+
+    def _predict_state_scaled(self, params, *args, **kwargs):
+        """Delegate to :meth:`SEDModel._predict_state_scaled` on the inner SED."""
+        return self._inner_sed_for_delegation()._predict_state_scaled(params, *args, **kwargs)
 
     def predict_derived(self, params):
         """Delegate to :meth:`SEDModel.predict_derived` on the inner SED."""

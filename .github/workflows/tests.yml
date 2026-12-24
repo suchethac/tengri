@@ -287,6 +287,10 @@ jobs:
       # Broad `except` in src/tengri that falls through without keeping the exception.
       # Shrink-only baseline (tools/src_silent_fallback_baseline.txt); stdlib-only.
       - run: python tools/check_src_silent_fallback.py
+      # Precision branches in src/tengri that read a dtype or the x64 flag and take a
+      # different path in float32 than in float64. Shrink-only baseline
+      # (tools/dtype_branches_baseline.txt); stdlib-only.
+      - run: python tools/check_dtype_branches.py
       # A test gated on a data file that is neither tracked in git nor named by a workflow
       # download skips on every runner and never says so. Shrink-only baseline
       # (tools/untracked_data_gates_baseline.txt); stdlib-only.
@@ -2152,9 +2156,11 @@ jobs:
           # is excluded and runs in its own entry below.
           # tests/contract has its own entry: in one entry these five trees were cut at
           # the 60-minute limit at about 79% (runs 50473273410 and 50610508590).
+          # The other four trees alone were still cut at 60 minutes (runs 50792249593 and
+          # 51042848462). At 120 they end before the 180-minute integration entry.
           - suite: components-unit-regression-physics
             paths: tests/components tests/unit tests/regression tests/physics
-            timeout: 60
+            timeout: 120
           - suite: contract
             paths: tests/contract
             ignore: --ignore=tests/contract/test_agn_wildcard_measured_liveness.py

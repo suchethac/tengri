@@ -42,6 +42,7 @@ from tengri.components.stellar.sfh.registry import (
     UNVALIDATED_SFH_TYPES,
 )
 from tengri.cosmology import age_at_z
+from tengri.parameters.group_transforms import kernel_param_map
 
 pytestmark = pytest.mark.regression_bug
 
@@ -80,7 +81,7 @@ def _kwargs(name, publics, age_gyr, edges):
     """Internal kwargs of the family callable, built here from the declared parameters."""
     spec = SFH_REGISTRY[name]
     kw = {}
-    for public, (internal, scale, offset) in spec.internal_param_map.items():
+    for public, (internal, scale, offset) in kernel_param_map(spec.internal_param_map).items():
         if public not in publics:
             continue
         twin = spec.params[public].gyr_twin

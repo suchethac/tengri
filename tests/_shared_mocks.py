@@ -7,6 +7,7 @@ be imported directly here for use in test class definitions.
 """
 
 import jax.numpy as jnp
+import numpy as np
 
 
 class _IdentityDist:
@@ -72,3 +73,19 @@ class MockSpec:
         a default value (1.0) for each free parameter.
         """
         return {name: jnp.asarray(1.0) for name in self._free_names}
+
+
+def mock_photometry(model, shape):
+    """Flux and noise the model can produce: its prior-midpoint photometry with 10% scatter.
+
+    ``shape`` ends in the number of bands. A flux of order 1 lies ~1e27 above any galaxy the
+    model predicts, and its gradient overflows.
+    """
+    truth = {}
+    for name in model.spec.free_params:
+        dist = model.spec.get_distribution(name)
+        bounded = hasattr(dist, "lo") and hasattr(dist, "hi")
+        truth[name] = float((dist.lo + dist.hi) / 2.0) if bounded else 0.5
+    scatter = np.random.default_rng(0).normal(1.0, 0.1, size=shape)
+    flux = np.asarray(model.predict_photometry(truth)) * scatter
+    return flux, 0.1 * flux

@@ -52,6 +52,7 @@ from typing import TYPE_CHECKING, Any
 
 from tengri.inference._backend_registry import DEFAULT_METHOD
 from tengri.inference._dimension_guard import warn_if_nuts_high_dim as _warn_if_nuts_high_dim
+from tengri.parameters.group_transforms import latents_from_physical, publish_physical
 
 __all__ = ["Fitter", "resolve_method"]
 
@@ -65,6 +66,7 @@ logger = logging.getLogger(__name__)
 import jax.numpy as jnp
 
 from tengri._cache_keys import derive_key
+from tengri.components.nebular.nebular_grid_precompute import _is_per_age_cue
 from tengri.config.exceptions import (
     BackendError,
     ParameterError,
@@ -2067,14 +2069,6 @@ _PER_AGE_SAVED_S_PER_EVAL = 8.5e-3
 _NUTS_EVALS_PER_DRAW = 8
 #: Shortcut: value-and-gradient evaluations per L-BFGS iteration, including line search.
 _MAP_EVALS_PER_STEP = 2
-
-
-def _is_per_age_cue(model) -> bool:
-    """Whether the model's nebular component is Cue in ``per_age`` mode."""
-    from tengri.components.nebular.nebular_grid_precompute import _nebular_component
-
-    backend = getattr(_nebular_component(model), "backend", None)
-    return getattr(backend, "ionizing_combine", None) == "per_age"
 
 
 def _per_age_build_seconds(model) -> float:
@@ -4302,10 +4296,11 @@ class Fitter:
     def _unbounded_from_posterior(self, posterior: Posterior) -> dict:
         """Convert a Posterior's params to unbounded space for init."""
         params = {}
+        given = latents_from_physical(posterior.params, self.spec)
         for name in self._free_names:
-            if name in posterior.params:
+            if name in given:
                 dist = self.spec.get_distribution(name)
-                params[name] = dist.standardize(jnp.array(posterior.params[name]))
+                params[name] = dist.standardize(jnp.array(given[name]))
             else:
                 params[name] = jnp.array(0.0)
 
@@ -4339,7 +4334,7 @@ class Fitter:
             # SMOOTH model -- chi2/N 0.34 read back as 9.00 (#1271).
             params["psd_xi"] = params_unbounded["psd_xi"]
             params["sfh_field_xi"] = params_unbounded["psd_xi"]
-        return params
+        return publish_physical(params, self.spec)
 
     # ── AOT pre-warm and adaptation persistence ──────────────────────
 
@@ -4676,14 +4671,17 @@ class Fitter:
 
             - ``"auto"``: NUTS (D≤20) or geoVI (D>20) based on dimensionality
 
-        init_from : Posterior, optional
-            Previous inference result to use as warm-start initialization.
-            The posterior mean is extracted and converted to unbounded space.
-            Useful for refining results across different methods. Default ``None``.
+        init_from : Posterior or dict, optional
+            Starting point: a previous result (its ``params`` are used) or a dict
+            of parameter values. Every method checks it the same way: an unknown
+            name, no free parameter at all, or a free value that is not finite or
+            lies outside its prior raises ``ParameterError``. Free parameters left
+            out start at the prior center, with a warning. Default ``None``.
 
         key : PRNGKey, optional
             JAX random key. Default ``PRNGKey(42)`` for reproducibility.
-            Ignored for deterministic methods (``"map"``, ``"laplace"``).
+            Point estimates use it too: ``"map"`` draws its random starting
+            points from it, including every restart when ``n_restarts > 1``.
 
         allow_unvalidated : bool, optional
             Run a backend registered at ``tier="broken"``, one that reports
@@ -4813,8 +4811,8 @@ class Fitter:
            Setting Path Lengths in Hamiltonian Monte Carlo," JMLR, 15, 1593 (2014).
            https://arxiv.org/abs/1111.4246
 
-        .. [2] P. Behroozi, "The Ray Tracing Sampler," arXiv:2504.20029 (2025).
-           https://arxiv.org/abs/2504.20029
+        .. [2] P. Behroozi, "The Ray Tracing Sampler," arXiv:2510.25824 (2025).
+           https://arxiv.org/abs/2510.25824
 
         .. [3] L. Zhang et al., "Pathfinder: Parallel quasi-Newton variational
            inference," JMLR, 23, 306 (2022).

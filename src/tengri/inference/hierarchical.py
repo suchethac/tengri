@@ -34,6 +34,7 @@ from tengri.inference._hierarchical_flat import run_flat_sampler
 from tengri.inference.fitter import _resolve_batch_fit_approx, resolve_method
 from tengri.inference.likelihoods.gaussian import diag_noise_operators
 from tengri.inference.sampling.driver import method_map as flat_method_map
+from tengri.parameters.group_transforms import publish_physical
 from tengri.utils.transforms import to_bounded, to_unbounded
 
 #: Acceptance below which a Ray Tracing chain is treated as not having sampled.
@@ -1383,6 +1384,7 @@ class PopulationFitter:
                 gal_samples[name] = to_bounded(combined, lo, hi)
             if stochastic:
                 gal_samples["psd_xi"] = converged_p["gal_xi"][g] + all_res_p["gal_xi"][:, g]
+            gal_samples = publish_physical(gal_samples, self._template.spec)
             individual_samples.append(gal_samples)
 
         if verbose:
@@ -1775,6 +1777,7 @@ class PopulationFitter:
                 gal_samples[name] = to_bounded(combined, lo, hi)
             if stochastic:
                 gal_samples["psd_xi"] = converged_p["gal_xi"][g] + all_res_p["gal_xi"][:, g]
+            gal_samples = publish_physical(gal_samples, self._template.spec)
             individual_samples.append(gal_samples)
 
         if verbose:
