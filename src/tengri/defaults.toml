@@ -80,9 +80,9 @@ refresh_rate = 0.0        # Partial momentum refresh rate (0 = pure ray tracing)
 [inference.mcmc_nuts]
 # The photometry budget; warmup is burn-in, four chains give split R-hat its teeth.
 n_chains           = 4
-n_warmup           = 500
+n_warmup           = 1000
 n_burnin           = 0
-n_samples          = 1000
+n_samples          = 2000
 target_accept_rate = 0.9
 
 
