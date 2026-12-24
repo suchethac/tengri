@@ -24,11 +24,6 @@ pytestmark = pytest.mark.contract
 
 from tengri.parameters.parameters import Parameters
 from tengri.parameters.priors import Fixed, Uniform
-from tengri.parameters.translate import (
-    _SFH_SHORT_NAMES,
-    _UNIVERSAL_SHORT_NAMES,
-    resolve_short_names,
-)
 
 # ── Fixtures ──────────────────────────────────────────────────────
 
@@ -211,78 +206,3 @@ class TestMergeObservationParams:
         merged = dpl_spec.merge_observation_params(eline_ha_amp=Uniform(0.0, 1.0))
         for name in dpl_spec.all_params:
             assert name in merged.all_params, f"Original param {name!r} lost after merge"
-
-
-# ── resolve_short_names — SFH-specific expansion ──────────────────
-
-
-class TestResolveShortNamesDPL:
-    def test_alpha_expands_to_sfh_dpl_alpha(self) -> None:
-        result = resolve_short_names("dpl", {"alpha": Uniform(0.5, 5.0)})
-        assert "sfh_dpl_alpha" in result
-        assert "alpha" not in result
-
-    def test_log_total_mass_expands_for_dpl(self) -> None:
-        result = resolve_short_names("dpl", {"log_total_mass": Uniform(-1.0, 3.0)})
-        assert "sfh_dpl_log_total_mass" in result
-        assert "log_total_mass" not in result
-
-    def test_all_dpl_short_names_expand(self) -> None:
-        short_map = _SFH_SHORT_NAMES["dpl"]
-        priors = {k: Uniform(0.0, 1.0) for k in short_map}
-        result = resolve_short_names("dpl", priors)
-        for short, full in short_map.items():
-            assert full in result, f"Short name {short!r} → {full!r} not in result"
-            assert short not in result, f"Short name {short!r} still in result (not expanded)"
-
-
-class TestResolveShortNamesDenseBasis:
-    def test_log_total_mass_expands(self) -> None:
-        result = resolve_short_names("dense_basis", {"log_total_mass": Uniform(8.0, 12.0)})
-        assert "sfh_db_log_total_mass" in result
-        assert "log_total_mass" not in result
-
-    def test_db_alias_works_same_as_dense_basis(self) -> None:
-        # short names are now unit latents; prior bounds are immaterial here
-        priors = {"tx_z_0": Uniform(0.0, 1.0)}
-        result_full = resolve_short_names("dense_basis", priors)
-        result_short = resolve_short_names("db", priors)
-        assert result_full == result_short
-
-
-class TestResolveShortNamesField:
-    def test_psd_sigma_expands_for_field(self) -> None:
-        result = resolve_short_names("field", {"psd_sigma": Uniform(0.1, 5.0)})
-        assert "sfh_field_psd_sigma" in result
-        assert "psd_sigma" not in result
-
-    def test_field_expands_in_combined_sfh_list(self) -> None:
-        result = resolve_short_names(["dpl", "field"], {"psd_tau_myr": Uniform(10.0, 500.0)})
-        assert "sfh_field_psd_tau_myr" in result
-
-
-class TestResolveShortNamesUniversal:
-    @pytest.mark.parametrize("short,full", list(_UNIVERSAL_SHORT_NAMES.items()))
-    def test_universal_short_name_expands(self, short: str, full: str) -> None:
-        """Every universal short name must expand correctly for any SFH type."""
-        result = resolve_short_names("dpl", {short: Uniform(0.0, 1.0)})
-        assert full in result, f"Universal short {short!r} → {full!r} not in result"
-        assert short not in result, f"Universal short {short!r} not removed from result"
-
-    @pytest.mark.parametrize("sfh_type", ["dpl", "dense_basis", "tsnorm", "delayed"])
-    def test_logzsol_expands_for_all_sfh_types(self, sfh_type: str) -> None:
-        result = resolve_short_names(sfh_type, {"logzsol": Uniform(-2.0, 0.5)})
-        assert "met_logzsol" in result
-        assert "logzsol" not in result
-
-
-class TestResolveShortNamesFullNamesPassThrough:
-    def test_full_name_not_mangled(self) -> None:
-        """Full parameter names must pass through resolve_short_names unchanged."""
-        result = resolve_short_names("dpl", {"sfh_dpl_alpha": Uniform(0.5, 5.0)})
-        assert "sfh_dpl_alpha" in result
-
-    def test_unknown_key_passes_through(self) -> None:
-        """Unknown keys that are not short or full names pass through unchanged."""
-        result = resolve_short_names("dpl", {"custom_param": Uniform(0.0, 1.0)})
-        assert "custom_param" in result

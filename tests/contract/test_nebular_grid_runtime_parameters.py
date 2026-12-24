@@ -407,6 +407,13 @@ def test_a_baked_free_parameter_is_refused(ssp, name):
         m.with_approx((WavePrecomp(), FeaturePrecomp(n_grid=4)))
 
 
+def _spec_with_free(name):
+    """Stand-in for a spec whose only free parameter is ``name`` and that ties nothing."""
+    spec = types.SimpleNamespace(free_params=[name])
+    spec.untied = lambda: spec
+    return spec
+
+
 def test_every_nebular_parameter_has_exactly_one_disposition(ssp):
     from tengri.components.nebular.nebular_grid_precompute import (
         _CANDIDATE_AXES,
@@ -428,13 +435,12 @@ def test_every_nebular_parameter_has_exactly_one_disposition(ssp):
     assert "neb_dig_frac" in nebular_params
 
     for param_name in nebular_params:
-        stand_in = types.SimpleNamespace(free_params=[param_name])
         count = sum(
             [
                 param_name in _CANDIDATE_AXES,
                 param_name in _RECONSTRUCTION_SCALED,
                 param_name in _RECONSTRUCTION_MIXED,
-                grid_baked_free_params(stand_in) == (param_name,),
+                grid_baked_free_params(_spec_with_free(param_name)) == (param_name,),
             ]
         )
         assert count == 1, f"Parameter {param_name} has disposition count {count}, expected 1"
@@ -443,9 +449,7 @@ def test_every_nebular_parameter_has_exactly_one_disposition(ssp):
     scaled_count = sum(1 for p in nebular_params if p in _RECONSTRUCTION_SCALED)
     mixed_count = sum(1 for p in nebular_params if p in _RECONSTRUCTION_MIXED)
     baked_count = sum(
-        1
-        for p in nebular_params
-        if grid_baked_free_params(types.SimpleNamespace(free_params=[p])) == (p,)
+        1 for p in nebular_params if grid_baked_free_params(_spec_with_free(p)) == (p,)
     )
 
     assert axes_count > 0

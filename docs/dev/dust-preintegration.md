@@ -332,12 +332,7 @@ model._precomputed.dust_ir_lookup = None
 ```python
 def test_dl07_preint_vs_exact():
     """DL07 preintegrated photometry matches full-wavelength within error tolerance."""
-    model = Model.from_config(
-        ssp="data/ssp.h5",
-        dust_emission="draine_li2007",
-        filters=["sdss_u", "sdss_g", "sdss_r"],
-        redshift=0.1,
-    )
+    model = SEDModel.build(...)  # with a Draine & Li (2007) dust_emission group
     
     # Forward with dust IR enabled
     params = model.spec.sample(jax.random.PRNGKey(0))

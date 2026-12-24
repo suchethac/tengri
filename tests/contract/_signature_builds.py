@@ -222,30 +222,6 @@ def build_per_screen_laws_themis():
     )
 
 
-def build_from_config():
-    """Build F: from_config (deprecated config path)."""
-    import warnings
-
-    # Use synthetic SSP with unknown nebular status to avoid bare-stellar error
-    ssp_data = SSPData(
-        ssp_wave=jnp.logspace(2.0, 7.0, 1600),
-        ssp_flux=nonsplat_flux((3, 25, 1600)) * 1e-20,
-        ssp_lg_age_gyr=jnp.linspace(-3.0, 1.14, 25),
-        ssp_lgmet=jnp.array([-4.0, -2.65, -1.3]),
-    )
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        return SEDModel.from_config(
-            ssp_data,
-            sfh="dpl",
-            dust_attenuation_law="calzetti",
-            nebular=None,
-            filters=["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"],
-            redshift=0.1,
-            approx=WavePrecomp(),
-        )
-
-
 # ── G: new representative (#2163) ──────────────────────────────────────────
 
 
@@ -293,7 +269,6 @@ ALL_BUILDS = (
     ("C", build_agn_dust_emission),
     ("D", build_nebular_shock),
     ("E", build_per_screen_laws_themis),
-    ("F", build_from_config),
     ("G", build_spectroscopy_resolution_matrix_covariance),
 )
 

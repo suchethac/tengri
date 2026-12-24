@@ -32,6 +32,7 @@ class MockSpec:
     - get_distribution(name): returns a prior Distribution
     - get_fixed_values(): returns dict of fixed parameter values
     - resolve_mirrors(params): identity transformation
+    - mirrors, untied(): no ties, so empty and the stub itself
     - sample(key): draws samples from the prior
     """
 
@@ -48,6 +49,11 @@ class MockSpec:
         self._free_names = free_names
         self.all_params = []
         self.stochastic = stochastic
+        self.mirrors = {}
+
+    def untied(self):
+        """Return the stub itself: it has no tied parameters."""
+        return self
 
     @property
     def free_params(self):

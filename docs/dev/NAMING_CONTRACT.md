@@ -64,7 +64,7 @@ These are the **canonical** names. The old names were removed; the alias tables 
 
 | Layer | Purpose | Example |
 |-------|---------|---------|
-| **User-facing (prefixed)** | What users write in `Parameters` / `from_config()` | `sfh_dpl_alpha`, `dust_tau_bc`, `met_logzsol` |
+| **User-facing (prefixed)** | What users write in `Parameters` / `SEDModel.build()` | `sfh_dpl_alpha`, `dust_tau_bc`, `met_logzsol` |
 | **Internal** | What physics functions receive after translation | `alpha`, `tau_bc`, `log_z_abs` |
 
 ### Prefix table
@@ -92,7 +92,7 @@ This regex validates that every user-facing parameter name begins with a recogni
 
 ### What is forbidden
 
-- **Short names in public API** (e.g., bare `psd_sigma` instead of `sfh_field_psd_sigma`). Short names exist ONLY inside `resolve_short_names()` for `from_config()` convenience. One exception: `logzsol` → `met_logzsol`.
+- **Short names in public API** (e.g., bare `psd_sigma` instead of `sfh_field_psd_sigma`). `SEDModel.build` groups take the short names of their own family. One exception: `logzsol` → `met_logzsol`.
 - **`_u` suffix params** (e.g., `psd_sigma_u`) leaking outside optimizer internals in `hierarchical.py`.
 - **Internal names shadowing public names** (e.g., `log_total_mass` meaning different things at different layers).
 

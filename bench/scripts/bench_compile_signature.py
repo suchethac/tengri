@@ -311,30 +311,6 @@ def build_per_screen_laws_themis():
     )
 
 
-def build_from_config():
-    """Build F: from_config (deprecated config path)."""
-    # Use the deprecated SEDModel.from_config() constructor
-    # from_config expects a file path string, not SSPData
-    ssp_path = BARE_SSP_PATH if BARE_SSP_PATH else find_ssp_file(SSP_PATH)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        try:
-            # Try with approx=WavePrecomp()
-            return SEDModel.from_config(
-                ssp_path,
-                filters=["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"],
-                redshift=0.1,
-                approx=WavePrecomp(),
-            )
-        except TypeError:
-            # If approx is not accepted, call without it
-            return SEDModel.from_config(
-                ssp_path,
-                filters=["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"],
-                redshift=0.1,
-            )
-
-
 def print_results_table(results: list[dict], args) -> str:
     """Format results as markdown table."""
     lines = []
@@ -409,7 +385,6 @@ def main():
         ("C. AGN + dust emission", build_agn_dust_emission),
         ("D. Nebular + shock", build_nebular_shock),
         ("E. Per-screen laws + THEMIS (build)", build_per_screen_laws_themis),
-        ("F. from_config", build_from_config),
     ]
 
     # Run benchmarks

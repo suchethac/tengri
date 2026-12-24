@@ -605,7 +605,7 @@ def predict_batched_observables(
         ztable_data=ztable_data,
         observables_only=True,
     )
-    full = {**fixed, **free}
+    full = model.spec.resolve_mirrors({**fixed, **free})
 
     z = obs.z
     if spec.has_foreground:

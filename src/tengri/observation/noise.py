@@ -240,7 +240,7 @@ def has_noise_model(spec) -> bool:
     """
     from tengri.parameters.priors import Fixed
 
-    for name in spec.free_params:
+    for name in spec.untied().free_params:
         if is_noise_parameter(name):
             return True
     # Also check if noise_frac_cal is Fixed but nonzero

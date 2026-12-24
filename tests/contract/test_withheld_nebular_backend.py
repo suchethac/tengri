@@ -77,8 +77,8 @@ def test_withheld_names_absent_from_menus_and_valid_types():
 # (e) forward.component_factory.build_components(nebular_backend="mappings"):
 #     ssp_data is required and the stellar chain is built before the nebular
 #     block, so the refusal is not reachable with few arguments.
-_ENTRY_POINTS = ("a", "b", "c", "d", "f", "g", "h", "i")
-_MUTATION_ENTRY_POINTS = ("a", "b", "c", "d", "f", "g", "i")
+_ENTRY_POINTS = ("a", "b", "c", "d", "f", "g", "h")
+_MUTATION_ENTRY_POINTS = ("a", "b", "c", "d", "f", "g")
 
 
 def _entry_fn(entry: str, ssp_data):
@@ -114,9 +114,6 @@ def _entry_fn(entry: str, ssp_data):
         return lambda: resolve_nebular_grid(_IncludedSSP(), {"type": "mappings"})
     if entry == "h":
         return lambda: refuse_withheld_nebular("mappings")
-    if entry == "i":
-        # The SSP path does not exist: the refusal must come before it is loaded.
-        return lambda: SEDModel.from_config("/nonexistent/ssp.h5", nebular="mappings")
     raise ValueError(f"unknown entry point {entry!r}")
 
 
