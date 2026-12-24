@@ -544,6 +544,60 @@ def sed_unit_log10(grid) -> float:
     return SED_UNIT_LOG10_F32 if is_float32_arithmetic(grid) else 0.0
 
 
+#: log2 of the flux unit a float32 fit scores in (#1388): fluxes are multiplied by 2**100.
+FLUX_UNIT_LOG2_F32 = 100
+
+
+def flux_unit_log2(grid) -> int:
+    """log2 of the factor a fit multiplies its fluxes by: 100 in float32 arithmetic, else 0.
+
+    Parameters
+    ----------
+    grid : array_like
+        Wavelength grid whose dtype is inspected, as in :func:`sed_unit_log10` [Angstrom].
+
+    Returns
+    -------
+    int
+        ``FLUX_UNIT_LOG2_F32`` when the forward arithmetic is float32, ``0`` otherwise. Static
+        under tracing.
+
+    Notes
+    -----
+    The gradient of a chi-squared with respect to a model flux is ``residual / sigma**2``. For
+    ``sigma ~ 1e-33`` erg/s/cm2/Hz it passes the float32 ceiling as soon as the model is some
+    1e5 sigma away, although the gradient with respect to the parameters is representable. In
+    units of 2**-100 erg/s/cm2/Hz both are. A public flux is never in this unit: only the
+    prediction a fit scores, with its data and errors.
+    """
+    return FLUX_UNIT_LOG2_F32 if sed_unit_log10(grid) != 0.0 else 0
+
+
+def unit_distance(dl_cm, sed_unit, flux_unit_log2=0):
+    """The luminosity distance that carries the SED unit and the flux unit into a projection.
+
+    ``1/(4 pi d_L^2)`` is multiplied by ``2**k`` when ``d_L`` is divided by ``2**(k/2)``, which is
+    exact, so the unit enters the log10 offset of the flux scale and no array is ever formed at
+    the unscaled flux (#1388).
+
+    Parameters
+    ----------
+    dl_cm : array_like
+        Luminosity distance [cm].
+    sed_unit : float
+        log10 of the SED unit, the static ``ForwardState.sed_unit_log10`` [dex].
+    flux_unit_log2 : int, optional
+        log2 of the factor the projected flux is multiplied by; even, static. Default 0.
+
+    Returns
+    -------
+    array_like
+        ``dl_cm`` itself when both units are trivial.
+    """
+    log2_unit = (SED_UNIT_LOG2 if require_static_sed_unit(sed_unit) != 0.0 else 0) + flux_unit_log2
+    return dl_cm if log2_unit == 0 else dl_cm / 2.0 ** (log2_unit // 2)
+
+
 def require_static_sed_unit(unit):
     """Return ``unit`` after checking it is a Python number, never an array or tracer (#1388).
 

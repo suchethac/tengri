@@ -27,7 +27,7 @@ from tengri.utils.filter_convention import (
     filter_weight_np,
     list_filter_conventions,
 )
-from tengri.utils.scale import representable_denominator
+from tengri.utils.scale import representable_denominator, unit_distance
 
 __all__ = [
     "FilterConvention",
@@ -830,7 +830,7 @@ def compute_flux_density_batch(
     )(sed_rest, wave_rest, fw_padded, ft_padded, redshift, dl_cm)
 
 
-def project_photometry(state, params, photometry, *, dl_cm=None) -> jnp.ndarray:
+def project_photometry(state, params, photometry, *, dl_cm=None, flux_unit_log2=0) -> jnp.ndarray:
     r"""Project a panchromatic model SED onto photometric filter bands.
 
     Consolidates the photometric projection pipeline: extract rest-frame SED
@@ -862,6 +862,10 @@ def project_photometry(state, params, photometry, *, dl_cm=None) -> jnp.ndarray:
     dl_cm : float or jnp.ndarray, optional
         Luminosity distance [cm]. If ``None``, derived from
         ``params["redshift"]`` via :func:`tengri.cosmology.luminosity_distance`.
+    flux_unit_log2 : int, optional
+        log2 of a static factor on the returned observed-frame flux (#1388). A fit passes
+        :func:`~tengri.utils.scale.flux_unit_log2`; 0, the default, returns
+        erg/s/cm²/Hz.
 
     Returns
     -------
@@ -894,10 +898,8 @@ def project_photometry(state, params, photometry, *, dl_cm=None) -> jnp.ndarray:
         dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
     else:
         dl_cm = jnp.asarray(dl_cm)
-    if getattr(state, "sed_unit_log10", 0.0) != 0.0:
-        # #1388: the SED is hat = L_nu / U, so the 1/(4 pi d_L^2) flux scale needs U more, which is
-        # d_L / 2**50 (a power of two, exact) in the shared kernel.
-        dl_cm = dl_cm / 2.0**50
+    # #1388: the SED is hat = L_nu / U, so the 1/(4 pi d_L^2) flux scale needs U more.
+    dl_cm = unit_distance(dl_cm, getattr(state, "sed_unit_log10", 0.0), flux_unit_log2)
 
     sed_rest = state.sed_intrinsic
     wave_rest = state.wave
