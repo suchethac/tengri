@@ -25,6 +25,7 @@ from tengri.inference.backends.mcmc._shared import (
     _sequential_chains,
     _set_cached_adaptation,
     _stabilize_dense_mass_step,
+    _start_fn,
     _vmap_chains,
     adaptation_method_key,
     final_window_divergence_frac,
@@ -421,11 +422,12 @@ def run_hmc(
             else:
                 # Block form, as NUTS: the mapped block is memoized, so draw counts reuse it.
                 (positions, divergent), _ = chain_runner(
-                    _init,
+                    _start_fn(blackjax.mcmc.hmc.init, log_posterior_flat_2arg),
                     None,
                     chain_block_fn=_hmc_block_fn(log_posterior_flat_2arg, hmc_cfg),
                     chain_full_block_fn=_hmc_full_block_fn(log_posterior_flat_2arg, hmc_cfg),
                     block_args=(data_args, sample_params),
+                    start_data=data_args,
                     **chain_kw,
                 )
             jax.block_until_ready(positions)

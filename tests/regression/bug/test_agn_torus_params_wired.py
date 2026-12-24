@@ -80,7 +80,7 @@ def _sed(ssp, torus: dict) -> np.ndarray:
         # corrected by Task 1: the prior declared [22, 25] for a long time
         # while the grid never did.
         ("silva04", "log_nh_silva", 21.5, 24.45),
-        ("skirtor_agnfitter", "oa_skirtor", 20.0, 70.0),
+        ("skirtor_agnfitter", "oa_deg", 20.0, 70.0),
         # The inclination is the AGN's one agn_inc_deg, written at the agn level:
         # test_skirtor_agnfitter_inclination_is_not_a_noop below.
         ("skirtor_agnfitter", "tv_skirtor", 3.0, 11.0),

@@ -8,16 +8,6 @@ Two layers, merged key by key (the user value wins):
 
 A user file need only name the keys it changes; every other packaged value
 still applies. Nested tables merge recursively.
-
-Usage
------
-::
-
-    from tengri.parameters.defaults import get_from_config_defaults
-
-    # High-level API defaults (the [from_config] section)
-    fc = get_from_config_defaults()
-    sfh_type = fc["sfh"]  # "dense_basis" unless overridden
 """
 
 from __future__ import annotations
@@ -52,7 +42,7 @@ and you still need to detect "not provided"::
 
     def foo(x=UNSET):
         if x is UNSET:
-            x = get_from_config_defaults()["x"]
+            x = "some default"
 """
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
@@ -62,21 +52,8 @@ _USER_DEFAULTS: Path = Path.home() / ".tengri" / "defaults.toml"
 
 # Fields whose empty-string TOML value should become Python None
 _NULLABLE: dict[str, tuple[str, ...]] = {
-    "from_config": ("nebular", "agn"),
     "dust": ("law_diff", "emission"),
 }
-
-# Used only when tomllib cannot be imported or the packaged TOML cannot be
-# read. Must equal the packaged ``[from_config]`` values;
-# ``tests/contract/test_silent_fallbacks_surfaced.py`` pins that agreement.
-_FALLBACK_FROM_CONFIG: dict[str, Any] = {
-    "sfh": "dense_basis",
-    "dust_attenuation_law": "charlot_fall",
-    "nebular": None,
-    "agn": None,
-    "redshift": 0.1,
-}
-
 
 # ── Internal helpers ──────────────────────────────────────────────────────────
 
@@ -123,7 +100,7 @@ def load_defaults() -> dict[str, Any]:
     it, so a user file with only some keys keeps the other packaged values.
 
     Resolves ``""`` sentinel values to ``None`` for optional string fields
-    (e.g. ``dust.emission``, ``from_config.nebular``).
+    (e.g. ``dust.emission``).
 
     Returns
     -------
@@ -157,32 +134,6 @@ def load_defaults() -> dict[str, Any]:
             )
 
     return _resolve_nulls(raw)
-
-
-def get_from_config_defaults() -> dict[str, Any]:
-    """Return the ``[from_config]`` section with safe hardcoded fallbacks.
-
-    Never raises. A malformed user file falls back to the packaged defaults
-    (see :func:`load_defaults`). If the packaged file itself cannot be read,
-    a ``UserWarning`` is emitted and the hardcoded copy is returned.
-
-    Returns
-    -------
-    dict with keys: sfh, dust_attenuation_law, nebular, agn, redshift
-    """
-    try:
-        data = load_defaults()
-    except ImportError:
-        return dict(_FALLBACK_FROM_CONFIG)
-    except (OSError, tomllib.TOMLDecodeError) as exc:  # type: ignore[attr-defined]
-        warnings.warn(
-            f"Packaged defaults.toml is unreadable ({exc}); using the hardcoded "
-            "[from_config] fallback.",
-            UserWarning,
-            stacklevel=2,
-        )
-        return dict(_FALLBACK_FROM_CONFIG)
-    return dict(data.get("from_config", _FALLBACK_FROM_CONFIG))
 
 
 def get_inference_defaults(method: str | None = None) -> dict[str, Any]:

@@ -9,6 +9,7 @@ Research demonstrations rather than tutorials. They explore features that are st
 - **{doc}`nvidia_cuda`**: the same question for an NVIDIA card, where both precisions are available and nothing needs a JAX version tengri does not pin. The GPU turns out to be a width instrument rather than a fast one: measured on an RTX 3060 against a Ryzen 9 5900X, the CPU wins a single galaxy by 33x and a single MAP fit by 8.8x; the crossover sits between 128 and 512 galaxies, and a batch of 2048 photometry gradients runs 14.7x faster on the card. Two float32 results matter more than the timings: on Ampere and later, float32 matmuls silently become TF32 unless asked otherwise, which costs 4.5% on parameter error bars, and `jax.grad` of a raw observable returns identically zero in float32 on any device (a result confirmed by finite-difference checks that find the likelihood-path gradient wrong by about a factor of two). So float32 fitting is not safe either. The sampler section measures a fixture that is hard to sample; single-galaxy posteriors are a CPU job.
 
 - **{doc}`custom_filters_7dt`**: an instrument tengri does not carry, taken from delivered transmission curves through prediction to a fit. Three registration routes all resolve through `load_filter`, so a user curve works anywhere a built-in one does and can shadow it. Counts in ADU with per-band zeropoints reach an ingestible unit through AB magnitudes. Wavelength units are the part that does not announce itself: a curve tabulated in nanometers registers as a valid description of the extreme UV, lands where the SED has no flux, and the fit converges and says nothing. The range check covers that gap and cannot see microns, which is what `wave_unit=` settles. Worked through the 7DT set: 20 medium bands on a 25 nm grid plus g, r, i, which ship built in.
+- **{doc}`wrong_model_trap`**: what a smooth star formation history does to a galaxy with a recent burst. One mock galaxy with a bursty history is fitted twice to the same ten bands, once with a delayed-tau history and once with the stochastic prior that generated it, and the recovered mass, recent star formation rates, and age are compared with the injected values.
 
 ```{toctree}
 :maxdepth: 1
@@ -19,4 +20,5 @@ jwst_nonparametric_fits
 apple_mps
 nvidia_cuda
 custom_filters_7dt
+wrong_model_trap
 ```

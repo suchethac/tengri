@@ -3,14 +3,14 @@
 
 Verifies:
 1. String-valued kwargs are detected as mirrors
-2. Mirrored params become Fixed(0.0) internally
+2. A mirrored param is not free, and reads as its source's distribution
 3. resolve_mirrors() copies source → target
 4. Chained mirrors are rejected
 5. sample() returns mirrored values
 6. summary() displays mirrors correctly
 7. Mirror targets excluded from free_params
 8. A mirrored spec's sample() reaches every predict surface (#2296): a
-   mirror target is internally Fixed(0.0) (item 2 above), so it is a member
+   mirror target is stored as a Fixed(0.0) placeholder, so it is a member
    of ``spec.fixed_params`` -- ``refuse_fixed_overrides`` must exempt
    ``spec.mirrors`` targets specifically, or every mirrored model's own
    ``sample()`` output would be refused by the very refusal #2296 added.
@@ -44,9 +44,11 @@ class TestMirrorDetection:
     def test_string_kwarg_creates_mirror(self, mirrored_spec):
         assert mirrored_spec.mirrors == {"dust_slope": "dust_delta"}
 
-    def test_mirrored_param_becomes_fixed(self, mirrored_spec):
+    def test_mirrored_param_reads_as_its_source(self, mirrored_spec):
+        assert "dust_slope" in mirrored_spec.fixed_params
         dist = mirrored_spec.get_distribution("dust_slope")
-        assert isinstance(dist, Fixed)
+        assert dist is mirrored_spec.get_distribution("dust_delta")
+        assert dist.bounds == (-1.0, 0.5)
 
     def test_mirrored_param_not_in_free_params(self, mirrored_spec):
         assert "dust_slope" not in mirrored_spec.free_params
@@ -158,7 +160,7 @@ class TestMirroredSampleReachesEveryPredictSurface:
     """A mirrored spec's own sample() must not be refused by #2296.
 
     ``dust_slope`` (the target) is internally ``Fixed(0.0)`` -- a
-    placeholder, per ``TestMirrorDetection.test_mirrored_param_becomes_fixed``
+    placeholder, per ``TestMirrorDetection.test_mirrored_param_reads_as_its_source``
     -- so it is a member of ``spec.fixed_params``. #2296's refusal is a
     presence check on ``spec.fixed_params``, so without an explicit
     exemption for mirror targets, ``sample()``'s own output (which legally

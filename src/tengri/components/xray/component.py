@@ -137,6 +137,9 @@ class XRaySEDComponent(TemplateThreading):
     XRB-only X-rays automatically.
     """
 
+    #: Forms every X-ray luminosity in the state's SED unit (#1388): hat arrays in float32.
+    supports_sed_unit: ClassVar[bool] = True
+
     config: XRaySEDComponentConfig = field(default_factory=XRaySEDComponentConfig)
     name: str = "xray"
     parameter_prefix: str = "xray_"
@@ -366,8 +369,11 @@ class XRaySEDComponent(TemplateThreading):
         wave = state.wave
         inputs = self.emitter_inputs(state.derived)
 
+        # #1388: every X-ray luminosity is formed in the state's SED unit (hat units when on).
+        unit = state.sed_unit_log10
+
         def _emit(w):
-            t = self.emission_terms(params, w, **inputs)
+            t = self.emission_terms(params, w, **inputs, sed_unit_log10=unit)
             return t["hmxb"] + t["lmxb"] + t["hotgas"] + t["agn"]
 
         L_xray = _emit(wave)
@@ -401,7 +407,7 @@ class XRaySEDComponent(TemplateThreading):
                 # table at the current shape, times the term at its own reference wavelength.
                 shape = _term_shape_response(template_data, "xray", params, self.TERM_NAMES)
             if shape is not None:
-                ref = self.emission_terms(params, shape["lam_ref"], **inputs)
+                ref = self.emission_terms(params, shape["lam_ref"], **inputs, sed_unit_log10=unit)
                 amps = jnp.stack([t[i] for i, t in enumerate(ref.values())])
                 precomputed = amps @ shape["R"]
             if band is not None:
@@ -413,7 +419,7 @@ class XRaySEDComponent(TemplateThreading):
                 # separately at build time is therefore exact where integrating the
                 # total would not be. See
                 # tengri.components._term_response_table.additive_term_band_response.
-                ref = self.emission_terms(params, band["lam_ref"], **inputs)
+                ref = self.emission_terms(params, band["lam_ref"], **inputs, sed_unit_log10=unit)
                 amps = jnp.stack([t[i] for i, t in enumerate(ref.values())]) / band["S_ref"]
                 precomputed = amps @ band["R"]
 
@@ -610,6 +616,7 @@ class XRaySEDComponent(TemplateThreading):
         l_2500: jnp.ndarray,
         cos_inc: jnp.ndarray,
         log_l_12um: jnp.ndarray,
+        sed_unit_log10: float = 0.0,
     ) -> dict[str, jnp.ndarray]:
         r"""The additive terms of the X-ray SED, unsummed.
 
@@ -642,6 +649,9 @@ class XRaySEDComponent(TemplateThreading):
         log_l_12um : array_like, scalar
             ``log10`` of the AGN nu L_nu at 12 micron [dex re erg/s]; drives the
             corona through alpha_IRX (``lopez24``). ``-inf``: no AGN.
+        sed_unit_log10 : float, optional
+            log10 of the SED unit the terms are returned in [dex] (#1388): each term is
+            ``L_nu / 10**sed_unit_log10``. Default 0.0, physical [erg/s/Hz].
 
         Returns
         -------
@@ -681,6 +691,7 @@ class XRaySEDComponent(TemplateThreading):
                 log_nh=jnp.asarray(params["xray_log_nh"]),
                 log_L_hmxb_offset=jnp.asarray(params["xray_det_hmxb"]),
                 log_L_lmxb_offset=jnp.asarray(params["xray_det_lmxb"]),
+                sed_unit_log10=sed_unit_log10,
             )
         # ``alpha_ox`` is derived from ``l_2500_30deg`` via the Just+2007
         # relation inside ``xray_total`` (#722, the disc 2500 A now drives
@@ -709,6 +720,7 @@ class XRaySEDComponent(TemplateThreading):
             # so both were free parameters that nothing read.
             log_L_hmxb_offset=jnp.asarray(params["xray_det_hmxb"]),
             log_L_lmxb_offset=jnp.asarray(params["xray_det_lmxb"]),
+            sed_unit_log10=sed_unit_log10,
         )
 
     def log_band_luminosities(

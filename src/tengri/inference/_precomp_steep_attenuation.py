@@ -39,15 +39,18 @@ def steepest_attenuation_corner(spec, central: dict) -> dict | None:
     parameter to its steep edge. None when no depth is free: a fixed screen is the same
     at every point of the prior, so the central probe already sees it.
     """
-    depths = [n for n in spec.free_params if n.startswith(_DEPTH_PREFIX)]
+    # A tied parameter moves with its source, so the corner is set on the source.
+    free = {n: n for n in spec.free_params}
+    ties = {t: s for t, s in getattr(spec, "mirrors", {}).items() if s in free}
+    steep = {n: s for n, s in {**free, **ties}.items() if n.startswith(_STEEP_AT_LOWER)}
+    depths = {n: s for n, s in {**free, **ties}.items() if n.startswith(_DEPTH_PREFIX)}
     if not depths:
         return None
     corner = dict(central)
-    for name in spec.free_params:
-        if name.startswith(_DEPTH_PREFIX):
-            corner[name] = _edge(spec.get_distribution(name), upper=True)
-        elif name.startswith(_STEEP_AT_LOWER):
-            corner[name] = _edge(spec.get_distribution(name), upper=False)
+    for name in steep.values():
+        corner[name] = _edge(spec.get_distribution(name), upper=False)
+    for name in depths.values():
+        corner[name] = _edge(spec.get_distribution(name), upper=True)
     return corner
 
 

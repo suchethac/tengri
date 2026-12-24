@@ -147,6 +147,8 @@ class XRayAirdSEDComponent(SEDModelComponent):
     name: str = "xray_aird"
     parameter_prefix: str = "xray_"
     requires_template_data: ClassVar[bool] = False
+    #: Forms its luminosity in the state's SED unit (#1388): reads ``sed_unit_log10``.
+    supports_sed_unit: ClassVar[bool] = True
 
     #: Cross-component reads with documented fallbacks. These are declared so
     #: the base ``apply`` can wire them from upstream publishers when present
@@ -256,6 +258,8 @@ class XRayAirdSEDComponent(SEDModelComponent):
         p: Mapping[str, jnp.ndarray],
         sed_in: jnp.ndarray,
         wave: jnp.ndarray,
+        *,
+        sed_unit_log10: float = 0.0,
         **inputs: Any,
     ) -> tuple[jnp.ndarray, Mapping[str, jnp.ndarray]]:
         """Predict X-ray SED via Fragos+Yang canonical path.
@@ -269,6 +273,9 @@ class XRayAirdSEDComponent(SEDModelComponent):
             Input SED (stellar + nebular + AGN + radio).
         wave : ndarray
             Rest-frame wavelength grid in Angstrom.
+        sed_unit_log10 : float, optional
+            log10 of the SED unit to return the L_nu in [dex] (#1388): supplied by the
+            base only when the unit is on. Default 0.0, physical [erg/s/Hz].
         **inputs : ndarray
             Declared cross-component reads with documented fallback behavior:
 
@@ -362,6 +369,7 @@ class XRayAirdSEDComponent(SEDModelComponent):
             # predate the det_hmxb/det_lmxb XRB offsets (CIGALE parity 2026-06).
             log_L_hmxb_offset=jnp.asarray(p.get("det_hmxb", 0.0)),
             log_L_lmxb_offset=jnp.asarray(p.get("det_lmxb", 0.0)),
+            sed_unit_log10=sed_unit_log10,
         )
 
         return sed_in + L_xray, {

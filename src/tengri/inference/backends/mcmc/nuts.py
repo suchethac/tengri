@@ -24,6 +24,7 @@ from tengri.inference.backends.mcmc._shared import (
     _resolve_chain_parallel,
     _set_cached_adaptation,
     _stabilize_dense_mass_step,
+    _start_fn,
     _vmap_chains,
     adaptation_method_key,
     final_window_divergence_frac,
@@ -988,9 +989,6 @@ def run_nuts(
         # dict below.
         chain_parallel_effective = _resolve_chain_parallel(chain_parallel, n_chains)
 
-        def _init(p):
-            return blackjax.mcmc.nuts.init(p, ld_1arg)
-
         # The shared multi-chain start policy (#3616): OVERDISPERSION adapted
         # posterior widths plus the prior-scale cap, not the 1e-3 decorrelation
         # default, so a second mode inside the prior is not invisible to the
@@ -1004,7 +1002,7 @@ def run_nuts(
 
         with compile_timer("nuts_chain_scan_vmap", fitter.compile_signature(), method="mcmc_nuts"):
             (positions, divergent, expansions, n_leapfrog, energy), burnin_outputs = _vmap_chains(
-                _init,
+                _start_fn(blackjax.mcmc.nuts.init, log_posterior_flat_2arg),
                 None,
                 init_flat=init_flat,
                 chain_key=chain_key,
@@ -1020,6 +1018,7 @@ def run_nuts(
                     float(parameters["step_size"]), n_chains, n_samples, max_num_doublings
                 ),
                 settle_fn=_settle,
+                start_data=data_args,
             )
             jax.block_until_ready(positions)
         # Burn-in gradients are paid in wall time, so count them before the trim drops them.

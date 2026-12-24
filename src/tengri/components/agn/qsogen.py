@@ -382,15 +382,15 @@ def _hot_dust_blackbody(
     #   bb(T, wav) = wav^{-3} / (exp(hc/kT*wav) - 1)
     hc_over_k = 1.43877735e8  # h*c/k_B in Kelvin*Angstrom
     x = hc_over_k / (tbb * jnp.maximum(wavelength, 1.0))
-    bb_fnu = wavelength ** (-3.0) / (
-        jnp.exp(jnp.clip(x, 0.0, representable_exponent(500.0, base=math.e))) - 1.0
+    bb_fnu = wavelength ** (-3.0) / jnp.expm1(
+        jnp.clip(x, 0.0, representable_exponent(500.0, base=math.e))
     )
 
     # Normalize: bbnorm is the ratio f_bb(2μm) / f_cont(2μm) (Temple+2021).
     # Evaluate the BB and continuum at the 2μm anchor to get the relative scale.
     x_anchor = hc_over_k / (tbb * _LAMBDA_BB_ANCHOR)
-    bb_anchor = _LAMBDA_BB_ANCHOR ** (-3.0) / (
-        jnp.exp(jnp.clip(x_anchor, 0.0, representable_exponent(500.0, base=math.e))) - 1.0
+    bb_anchor = _LAMBDA_BB_ANCHOR ** (-3.0) / jnp.expm1(
+        jnp.clip(x_anchor, 0.0, representable_exponent(500.0, base=math.e))
     )
     if cont_at_anchor is None:
         cont_at_anchor = jnp.interp(
@@ -460,7 +460,8 @@ def _balmer_continuum(
     hc_over_k = 1.43877735e8  # h*c/k_B in Kelvin * Angstrom
     x = hc_over_k / (tbc * jnp.maximum(wavelength, 1.0))
     x_clip = jnp.clip(x, 0.0, representable_exponent(500.0, base=math.e))
-    b_nu_wav = wavelength ** (-3.0) / (jnp.exp(x_clip) - 1.0)
+    # expm1, not exp - 1: at radio wavelengths x ~ 1e-8, and float32 exp(x) - 1 is exactly 0.
+    b_nu_wav = wavelength ** (-3.0) / jnp.expm1(x_clip)
 
     # Optical depth: sigma_bf(nu) ~ nu^{-3} (Grandi 1982; Osterbrock & Ferland, AGN^2
     # Eq. 2.4), so tau(nu) = tau_BE * (nu_BE / nu)^3 = tau_BE * (lambda / lambda_BE)^3
@@ -483,8 +484,8 @@ def _balmer_continuum(
 
     # BC value at wnorm for normalization
     x_norm = hc_over_k / (tbc * wnorm)
-    b_norm = wnorm ** (-3.0) / (
-        jnp.exp(jnp.clip(x_norm, 0.0, representable_exponent(500.0, base=math.e))) - 1.0
+    b_norm = wnorm ** (-3.0) / jnp.expm1(
+        jnp.clip(x_norm, 0.0, representable_exponent(500.0, base=math.e))
     )
     tau_norm = taube * (wnorm / wavbe) ** 3
     bc_at_3000 = b_norm * (1.0 - jnp.exp(-jnp.clip(tau_norm, 0.0, 50.0)))

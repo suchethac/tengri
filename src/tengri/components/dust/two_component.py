@@ -2508,8 +2508,8 @@ class DustSEDComponent(TemplateThreading):
 
         # SpectrumPrecomp: BC + diffuse transmission at the centers of the spectrum
         # lattice cells (15 km/s wide, so one wavelength each and no Taylor slope).
-        # The young indicator y(a) is reused to weight the per-age BC layer in
-        # ``predict_spectrum_via_precomp``.
+        # ``predict_spectrum_via_precomp`` applies the BC layer to the young sum that stellar
+        # publishes with the same y(a).
         spec_eff = state.derived.get("spec_eff_waves")
         if spec_eff is not None:
             from tengri.components.dust.attenuation import resolve_dust_law

@@ -143,7 +143,7 @@ RECIPE_FREE_PARAMS = {
         "agn_lum_ratio",
         "agn_nlr_cf",
         "agn_nlr_line_efficiency",
-        "agn_oa_skirtor",
+        "agn_oa_deg",
         "agn_p_skirtor",
         # agn_polar_T/beta/ebv removed (task13 fix-round-1, R22): this
         # recipe never selects atten='polar_dust' (nor did it before), it
@@ -185,7 +185,7 @@ RECIPE_FREE_PARAMS = {
         "agn_lum_ratio",
         "agn_nlr_cf",
         "agn_nlr_line_efficiency",
-        "agn_oa_skirtor",
+        "agn_oa_deg",
         "agn_p_skirtor",
         "agn_polar_T",
         "agn_polar_beta",

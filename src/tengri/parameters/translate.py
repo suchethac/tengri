@@ -236,117 +236,6 @@ def __getattr__(name: str):
 
 # (Reverse alias map now managed in _aliases.py: imported at top)
 
-# ── High-level API: short name → full prefixed name ──────────────
-
-# sfh_type token → {short_name: full_prefixed_name}
-# Used by Model.from_config() to expand user-supplied short priors.
-_SFH_SHORT_NAMES: dict[str, dict[str, str]] = {
-    "tsnorm": {
-        "log_total_mass": "sfh_tsnorm_log_total_mass",
-        "peak_lbt_gyr": "sfh_tsnorm_peak_lbt_gyr",
-        "width_gyr": "sfh_tsnorm_width_gyr",
-        "skew": "sfh_tsnorm_skew",
-        "trunc": "sfh_tsnorm_trunc",
-    },
-    "snorm": {
-        "log_total_mass": "sfh_snorm_log_total_mass",
-        "peak_lbt_gyr": "sfh_snorm_peak_lbt_gyr",
-        "width_gyr": "sfh_snorm_width_gyr",
-        "skew": "sfh_snorm_skew",
-    },
-    "lnorm": {
-        "log_total_mass": "sfh_lnorm_log_total_mass",
-        "peak_gyr": "sfh_lnorm_peak_gyr",
-        "width_gyr": "sfh_lnorm_width_gyr",
-        "age_gyr": "sfh_lnorm_age_gyr",
-    },
-    "dpl": {
-        "alpha": "sfh_dpl_alpha",
-        "beta": "sfh_dpl_beta",
-        "log_total_mass": "sfh_dpl_log_total_mass",
-        "tau_gyr": "sfh_dpl_tau_gyr",
-        "age_gyr": "sfh_dpl_age_gyr",
-    },
-    "delayed": {
-        "tau_gyr": "sfh_delayed_tau_gyr",
-        "log_total_mass": "sfh_delayed_log_total_mass",
-    },
-    # "field" additions apply to any sfh that includes "+field"
-    "field": {
-        "psd_sigma": "sfh_field_psd_sigma",
-        "psd_tau_myr": "sfh_field_psd_tau_myr",
-    },
-    "dense_basis": {
-        "log_total_mass": "sfh_db_log_total_mass",
-        "log_sfr_inst": "sfh_db_log_sfr_inst",
-        "tx_z_0": "sfh_db_tx_z_0",
-        "tx_z_1": "sfh_db_tx_z_1",
-        "tx_z_2": "sfh_db_tx_z_2",
-    },
-    "db": {
-        "log_total_mass": "sfh_db_log_total_mass",
-        "log_sfr_inst": "sfh_db_log_sfr_inst",
-        "tx_z_0": "sfh_db_tx_z_0",
-        "tx_z_1": "sfh_db_tx_z_1",
-        "tx_z_2": "sfh_db_tx_z_2",
-    },
-}
-
-# Universal short names valid for any SFH type
-_UNIVERSAL_SHORT_NAMES: dict[str, str] = {
-    "logzsol": "met_logzsol",
-    "tau_bc": "dust_tau_bc",
-    "tau_diff": "dust_tau_diff",
-}
-
-
-def resolve_short_names(sfh_type: str | list[str], priors: dict) -> dict:
-    """Expand short parameter names to full prefixed names.
-
-    Parameters
-    ----------
-    sfh_type : str or list of str
-        SFH type tokens, e.g. ``"tsnorm"`` or ``["dpl", "field"]``.
-        Determines which short names are valid.
-    priors : dict
-        User-supplied prior dict, may contain short names like ``"log_total_mass"``
-        or full names like ``"sfh_tsnorm_log_total_mass"``. Full names pass through
-        unchanged.
-
-    Returns
-    -------
-    dict
-        New dict with all short names expanded to full prefixed names.
-        Unknown keys that are neither short nor full names pass through unchanged.
-
-    Examples
-    --------
-    >>> resolve_short_names("tsnorm", {"log_total_mass": Uniform(8, 12)})
-    {"sfh_tsnorm_log_total_mass": Uniform(8, 12)}
-    """
-    if isinstance(sfh_type, str):
-        tokens = [t.strip() for t in sfh_type.replace("+", " ").split()]
-    else:
-        tokens = list(sfh_type)
-
-    # Build combined short→full map for this sfh_type
-    short_map: dict[str, str] = {}
-    for token in tokens:
-        if token in _SFH_SHORT_NAMES:
-            short_map.update(_SFH_SHORT_NAMES[token])
-    short_map.update(_UNIVERSAL_SHORT_NAMES)
-
-    expanded: dict = {}
-    for key, val in priors.items():
-        if key in short_map:
-            expanded[short_map[key]] = val
-        else:
-            # Assume it's already a full name (pass through)
-            expanded[key] = val
-
-    return expanded
-
-
 # ── Factory ────────────────────────────────────────────────────────
 
 
@@ -594,6 +483,9 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
         unrecognized keys (typos, deleted params, or params from a component
         that isn't active in this spec).
     """
+    # A tie to a free source has no value of its own: fill it from the source (#4392).
+    ties = {t: params[s] for t, s in spec.mirrors.items() if t not in params and s in params}
+    params = {**params, **ties} if ties else params
     params = alias_gyr_timings(params, param_map, spec)
     _refuse_latents_outside_latent_mode(params, spec)
     internal = {}
@@ -766,6 +658,19 @@ _RETIRED_PARAM_HINTS: dict[str, str] = {
         "(the power-law slope p) and 'dust_tea_bump' (b_UV / A_V); set both."
     ),
 }
+
+#: The retired opening-angle spellings (one public ``agn_oa_deg``, per-torus default).
+from tengri.parameters.opening_angle import RETIRED_OPENING_ANGLE as _RETIRED_OA
+
+_RETIRED_PARAM_HINTS.update(
+    {
+        name: (
+            f"retired: the torus opening angle is 'agn_oa_deg' (degrees from the equatorial "
+            f"plane), one name for every torus with its own default; {conversion}."
+        )
+        for name, conversion in _RETIRED_OA.items()
+    }
+)
 
 
 def _unknown_param_msg(unrecognized, param_map):

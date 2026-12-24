@@ -434,7 +434,7 @@ class TestSKIRTORPreintegration:
             agn_tau_skirtor=Fixed(3.0),
             agn_p_skirtor=Fixed(1.0),
             agn_q_skirtor=Fixed(1.0),
-            agn_oa_skirtor=Fixed(40.0),
+            agn_oa_deg=Fixed(40.0),
             agn_inc_deg=Fixed(float(np.degrees(np.arccos(0.7)))),
             agn_torus_frac=Fixed(0.5),
             agn_alpha=Fixed(-1.0),

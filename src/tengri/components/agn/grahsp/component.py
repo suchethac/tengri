@@ -61,7 +61,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, ClassVar
 
 import jax
 import jax.numpy as jnp
@@ -99,7 +99,7 @@ from tengri.protocols.component import (
     SEDComponentState,
 )
 from tengri.utils.physics_constants import C_NM_PER_S as _C_NM_PER_S
-from tengri.utils.scale import apply_log10_scale, log10_magnitude, pow10
+from tengri.utils.scale import apply_log10_scale, log10_magnitude, pow10, sub_sed_unit
 
 __all__ = [
     "L5100_REFERENCE_ERG_S",
@@ -221,6 +221,9 @@ class GRAHSPSEDComponent(PublishedLuminosities):
     [erg/s/Hz]; GRAHSP returns :math:`L_\lambda` [erg/s/nm]. Conversion:
     :math:`L_\nu = L_\lambda \, \lambda^2 / c`.
     """
+
+    #: Forms its SED in the state's SED unit (#1388 stage 3): hat arrays in float32.
+    supports_sed_unit: ClassVar[bool] = True
 
     config: GRAHSPSEDComponentConfig = field(default_factory=GRAHSPSEDComponentConfig)
     name: str = "agn_grahsp"
@@ -511,6 +514,7 @@ class GRAHSPSEDComponent(PublishedLuminosities):
 
         wave_nm = state.wave * 0.1
         eval_params, offset, use_ref = self._at_evaluation_scale(params, state.wave.dtype)
+        _unit = state.sed_unit_log10
         bbb_intrinsic, torus_intrinsic = self._pieces(wave_nm, eval_params, templates_state)
         factor_agn = self._attenuation(wave_nm, params)
         if factor_agn is None:
@@ -521,8 +525,9 @@ class GRAHSPSEDComponent(PublishedLuminosities):
 
         # L_lambda [erg/s/nm] -> L_nu [erg/s/Hz]: L_nu = L_lambda * lambda^2 / c
         L_nu = (bbb_total + torus_total) * wave_nm**2 / _C_NM_PER_S
-        if use_ref:
-            L_nu = apply_log10_scale(L_nu, offset)
+        if use_ref or _unit != 0.0:
+            # #1388 stage 3: GRAHSP converts at source (hat = L_nu / U); log10 powers stay physical
+            L_nu = apply_log10_scale(L_nu, sub_sed_unit(offset, _unit))
         powers = self._published_luminosities(eval_params, templates_state)
         log_bol = log10_magnitude(powers["L_agn_bol"]) + offset
         published = {

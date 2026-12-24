@@ -1177,7 +1177,7 @@ for ebv, c in [(0.1, "C2"), (0.3, "C1"), (0.5, "C3")]:
 torus_pairs = [
     ("S04", "S04", lambda: B.torus("silva04", log_nh_silva=23.0), "silva04 (log N_H = 23)", dict(log_nh=23.0)),
     ("NK08", "NK08", lambda: B.torus("nenkova_agnfitter", inc_deg=30.0), "nenkova_agnfitter (incl 30°)", dict(incl=30.0)),
-    ("SKIRTOR", "SKIRTOR", lambda: B.torus("skirtor", inc_deg=30.0, oa_skirtor=40.0, tau_skirtor=7.0), "skirtor (oa 40°, incl 30°, τ 7)", dict(oa=40.0, incl=30.0, tau=7.0)),
+    ("SKIRTOR", "SKIRTOR", lambda: B.torus("skirtor", inc_deg=30.0, agn_oa_deg=40.0, tau_skirtor=7.0), "skirtor (oa 40°, incl 30°, τ 7)", dict(oa=40.0, incl=30.0, tau=7.0)),
     ("CAT3D", "CAT3D-Wind", lambda: B.torus("cat3d_wind", inc_deg=0.0, a_cat3d=-2.0, fwd_cat3d=1.75), "cat3d_wind (incl 0°, a −2, f_wd 1.75)", dict(incl=0.0, a=-2.0, fwd=1.75)),
 ]
 fig, axes = plt.subplots(2, 2, figsize=(12, 8), sharex=True, sharey=True)
@@ -1280,10 +1280,10 @@ for _name in ("NK08_2P", "NK08_3P", "SKIRTOR_MEAN1P", "SKIRTOR_MEAN2P", "CAT3D_L
     print(f"    {_name:16s} axes={_sizes}  upstream rows = product = {int(np.prod(list(_sizes.values())))}")
 
 _reduction_pairs = [
-    ("NK08_2P", lambda incl, oa: B.torus("nenkova_agnfitter_2p", inc_deg=incl, agn_oa_nenkova=oa), dict(incl=30.0, oa=40.0)),
-    ("NK08_3P", lambda incl, oa, tau: B.torus("nenkova_agnfitter_3p", inc_deg=incl, agn_oa_nenkova=oa, agn_tv_nenkova=tau), dict(incl=30.0, oa=40.0, tau=60.0)),
+    ("NK08_2P", lambda incl, oa: B.torus("nenkova_agnfitter_2p", inc_deg=incl, agn_oa_deg=oa), dict(incl=30.0, oa=40.0)),
+    ("NK08_3P", lambda incl, oa, tau: B.torus("nenkova_agnfitter_3p", inc_deg=incl, agn_oa_deg=oa, agn_tv_nenkova=tau), dict(incl=30.0, oa=40.0, tau=60.0)),
     ("SKIRTOR_MEAN1P", lambda incl: B.torus("skirtor_agnfitter_1p", inc_deg=incl), dict(incl=30.0)),
-    ("SKIRTOR_MEAN2P", lambda oa, incl: B.torus("skirtor_agnfitter_2p", agn_oa_skirtor=oa, inc_deg=incl), dict(oa=40.0, incl=30.0)),
+    ("SKIRTOR_MEAN2P", lambda oa, incl: B.torus("skirtor_agnfitter_2p", agn_oa_deg=oa, inc_deg=incl), dict(oa=40.0, incl=30.0)),
     ("CAT3D_LOWFWD", lambda incl, a, fwd: B.torus("cat3d_wind_lowfwd", inc_deg=incl, agn_a_cat3d_lowfwd=a, agn_fwd_cat3d_lowfwd=fwd), dict(incl=0.0, a=-2.0, fwd=0.3)),
 ]
 _reduction_rows, _reduction_curves = [], {}
@@ -1343,14 +1343,14 @@ for oi, ii, ti in sk_triples:
     incl = float(sk_axes["incl"][ii])
     tau = float(sk_axes["tau"][ti])
     w_a, L_a = A.torus_template("SKIRTOR", oa=oa, incl=incl, tau=tau)
-    w_t, L_t = B.torus("skirtor_agnfitter", oa_skirtor=oa, inc_deg=incl, tv_skirtor=tau)
+    w_t, L_t = B.torus("skirtor_agnfitter", agn_oa_deg=oa, inc_deg=incl, tv_skirtor=tau)
     label = f"SKIRTOR ({oi},{ii},{ti})"
     a_n, t_n = norm_peak(L_a), norm_peak(L_t)
     assert_comparable(a_n, t_n, name=f"§3 {label}")
     cases_9c5.append((label, w_a, a_n, w_t, t_n))
     if (oi, ii, ti) == (3, 3, 2):
         w_ref, L_ref, w_af, L_af = w_a, a_n, w_t, t_n  # fiducial node
-w_xc, L_xc_raw = B.torus("skirtor", inc_deg=30.0, oa_skirtor=40.0, tau_skirtor=7.0)
+w_xc, L_xc_raw = B.torus("skirtor", inc_deg=30.0, agn_oa_deg=40.0, tau_skirtor=7.0)
 L_xc = norm_peak(L_xc_raw)
 assert_comparable(L_ref, L_xc, name="§3 SKIRTOR full grid @ fiducial")
 cases_9c5.append(("SKIRTOR full grid @ fiducial", w_ref, L_ref, w_xc, L_xc))

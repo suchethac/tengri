@@ -127,7 +127,9 @@ def test_free_scatter_drops_the_grid(ssp):
 
 
 def test_chem_evol_parameters_count_as_baked():
-    spec = types.SimpleNamespace(free_params=["chem_yield", "met_logzsol", "neb_logU"])
+    spec = types.SimpleNamespace(
+        free_params=["chem_yield", "met_logzsol", "neb_logU"], untied=lambda: spec
+    )
     assert grid_baked_free_params(spec) == ("chem_yield",)
 
 

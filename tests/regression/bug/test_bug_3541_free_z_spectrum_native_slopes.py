@@ -72,11 +72,11 @@ def _max_rel_to_median(a, b):
 
 
 def _stellar_spectrum(model, params):
-    """The stellar component's pixel-sampled spectrum and its per-age split (#3541)."""
+    """The stellar component's pixel-sampled spectrum and its young part (#3541)."""
     derived = model.predict_state(params).derived
     return (
         np.asarray(derived["stellar_spec_lnu_precomp"]),
-        np.asarray(derived["stellar_spec_lnu_per_age_precomp"]),
+        np.asarray(derived["stellar_spec_lnu_young_precomp"]),
     )
 
 
@@ -96,7 +96,7 @@ def test_free_z_table_broadened_at_build_matches_the_per_draw_route_off_node_z(s
     chain = cube._cached_component_chain or cube._build_component_chain()
     assert chain[0]._state.ssp_spec_lut is not None
     assert cube._approx.get("spectrum_precomp") and summed._approx.get("spectrum_precomp")
-    tot_c, age_c = _stellar_spectrum(cube, {"redshift": z})
-    tot_s, age_s = _stellar_spectrum(summed, {"redshift": z, "sigma_v_kms": 300.0})
+    tot_c, young_c = _stellar_spectrum(cube, {"redshift": z})
+    tot_s, young_s = _stellar_spectrum(summed, {"redshift": z, "sigma_v_kms": 300.0})
     assert _max_rel_to_median(tot_c, tot_s) <= RTOL
-    assert _max_rel_to_median(age_c, age_s) <= RTOL
+    assert _max_rel_to_median(young_c, young_s) <= RTOL

@@ -102,7 +102,7 @@ def torus_sed(oa: float, inc_deg: float, tau: float) -> tuple[np.ndarray, np.nda
         {
             "type": "skirtor",
             "all_params": tengri.Fixed(tengri.DEFAULT),
-            "oa_skirtor": oa,
+            "oa_deg": oa,
             "tau_skirtor": tau,
         },
         inc_deg=inc_deg,

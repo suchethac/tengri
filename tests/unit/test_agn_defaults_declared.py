@@ -15,14 +15,15 @@ import pytest
 
 from tengri.components.agn import _params
 from tengri.components.agn.blocks import runner, torus_screen
+from tengri.parameters.opening_angle import HIDDEN_MASK_THETA_DEFAULT, OPENING_ANGLE
 from tengri.protocols.component import declared_default
 
 pytestmark = pytest.mark.unit
 
 
 def test_runner_defaults_come_from_declarations():
-    assert declared_default(_params.PARAMS, "agn_theta_torus") == runner.DEFAULT_AGN_THETA_TORUS
-    assert declared_default(_params.PARAMS, "agn_oa_skirtor") == runner.DEFAULT_AGN_OA_SKIRTOR
+    assert runner.DEFAULT_AGN_THETA_TORUS == HIDDEN_MASK_THETA_DEFAULT
+    assert OPENING_ANGLE["skirtor"].default == runner.DEFAULT_AGN_OA_SKIRTOR
     # The internal cosine default is the seam conversion of the declared viewing angle.
     inc_deg = declared_default(_params.PARAMS, "agn_inc_deg")
     assert math.cos(math.radians(inc_deg)) == runner.DEFAULT_AGN_COS_INC
@@ -53,10 +54,8 @@ def test_torus_screen_fallback_angles_match_declarations(torus_block, expected):
 
 def test_torus_screen_fallback_angles_come_from_declarations():
     key_default = {
-        "agn_oa_skirtor": declared_default(_params.PARAMS, "agn_oa_skirtor"),
-        "agn_oa_nenkova": declared_default(_params.PARAMS, "agn_oa_nenkova"),
+        "agn_oa_skirtor": OPENING_ANGLE["skirtor"].default,
+        "agn_oa_nenkova": OPENING_ANGLE["nenkova_agnfitter_2p"].default,
     }
     assert key_default == torus_screen._OPENING_ANGLE_DEFAULT
-    assert (
-        declared_default(_params.PARAMS, "agn_theta_torus") == torus_screen.DEFAULT_AGN_THETA_TORUS
-    )
+    assert HIDDEN_MASK_THETA_DEFAULT == torus_screen.DEFAULT_AGN_THETA_TORUS

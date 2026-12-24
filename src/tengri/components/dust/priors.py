@@ -111,12 +111,14 @@ def narayanan_prior(z: float) -> dict:
         _NARAYANAN_Z_NODES,
     )
     from tengri.parameters.priors import Gaussian
+    from tengri.utils.host_array import device_table
 
     # ONE source for the medians: the table narayanan_z interpolates, fitted by
     # scripts/fit_narayanan2018_medians.py to the paper's published curves.
     # Recomputing them here would be a second copy free to drift from the first.
-    delta_mean = float(jnp.interp(jnp.asarray(z), _NARAYANAN_Z_NODES, _NARAYANAN_DELTA))
-    bump_mean = float(jnp.interp(jnp.asarray(z), _NARAYANAN_Z_NODES, _NARAYANAN_BUMP_STRENGTH))
+    z_nodes = device_table(_NARAYANAN_Z_NODES)
+    delta_mean = float(jnp.interp(jnp.asarray(z), z_nodes, device_table(_NARAYANAN_DELTA)))
+    bump_mean = float(jnp.interp(jnp.asarray(z), z_nodes, device_table(_NARAYANAN_BUMP_STRENGTH)))
     delta_sigma = 0.15
     bump_sigma = 0.3
 
