@@ -9711,7 +9711,7 @@ def _partition_by_group(
             partition[name] = "dust_emission"
         elif name.startswith("dust_"):
             partition[name] = "dust_attenuation"
-        elif name.startswith("met_"):
+        elif name.startswith(("met_", "chem_")):
             partition[name] = met_group
         elif name.startswith("sfh_"):
             partition[name] = "sfh"
@@ -10234,7 +10234,7 @@ def _extract_short_name(full_param_name: str, group_dict: dict) -> str:
         return short
     elif full_param_name.startswith("met_"):
         return full_param_name[4:]
-    elif full_param_name.startswith("dust_"):
+    elif full_param_name.startswith(("chem_", "dust_")):
         return full_param_name[5:]
     elif full_param_name.startswith("neb_"):
         return full_param_name[4:]
