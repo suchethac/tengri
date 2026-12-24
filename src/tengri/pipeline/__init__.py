@@ -31,9 +31,6 @@ Example
 ...     "radio_log_nu_cut": 13.0,
 ...     "radio_T_e": 1e4,
 ...     "radio_alpha_ff": -0.1,
-...     "igm_z_mid": 7.0,
-...     "igm_dz": 0.5,
-...     "igm_log_nhi": 20.0,
 ... }
 >>> final = run_components(chain, state, params)
 

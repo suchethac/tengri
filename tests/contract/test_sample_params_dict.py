@@ -55,7 +55,7 @@ def test_overrides_pin_values_without_resampling(chain):
     assert float(out["radio_q_ir"]) == pytest.approx(2.64)
     assert float(out["dust_tau_v"]) == pytest.approx(0.3)
     # Untouched key still gets a draw.
-    assert "igm_log_nhi" in out
+    assert "radio_alpha_sf" in out
 
 
 @pytest.mark.unit

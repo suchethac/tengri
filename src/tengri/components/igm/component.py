@@ -8,8 +8,7 @@ A thin wrapper around :func:`tengri.components.igm.igm.igm_transmission`
 Design choices (mirrored in :mod:`tengri.components.radio.component`):
 
 - ``parameter_prefix = "igm_"`` for the patchy-reionization extras
-  (``igm_x_HI``, ``igm_bubble_mpc``, ``igm_z_mid``, ``igm_dz``,
-  ``igm_log_nhi``). The bare ``redshift`` is read via
+  (``igm_x_HI``, ``igm_bubble_mpc``). The bare ``redshift`` is read via
   :data:`tengri.protocols.component.BARE_NAME_ALLOWLIST`; IGM is the
   canonical reason that allowlist exists.
 - IGM is *transmissive*: it multiplies :attr:`ForwardState.sed_observed`
@@ -30,9 +29,6 @@ from typing import Any, ClassVar
 import jax
 import jax.numpy as jnp
 
-from tengri.components.igm._params import (
-    PARAMS as _IGM_PARAMS,
-)
 from tengri.components.igm.igm import (
     igm_absorption,
     igm_mean_transmission,
@@ -176,13 +172,11 @@ class IGMSEDComponent(TemplateThreading):
     def declared_parameters(self) -> list[ParamDeclaration]:
         r"""Free parameters this component owns.
 
-        Returns the canonical :data:`PARAMS` tuple from
-        ``tengri.components.igm._params``: the CGM damping-wing
-        knobs read by :func:`igm_transmission`. The bare ``redshift``
-        parameter is read via :data:`BARE_NAME_ALLOWLIST` and not
-        declared here.
+        None: the patchy and DLA parameters are registered by the parameter
+        builder when their option is on, and the bare ``redshift`` is read via
+        :data:`BARE_NAME_ALLOWLIST`.
         """
-        return list(_IGM_PARAMS)
+        return []
 
     def outputs(self) -> tuple[DerivedKey, ...]:
         """Cross-component derived keys this IGM component publishes.

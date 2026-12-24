@@ -55,9 +55,6 @@ def test_orchestrator_matches_direct_calls(z, L_ir, L_agn_bol, log_mstar):
         "radio_log_nu_cut": 13.0,
         "radio_T_e": 1e4,
         "radio_alpha_ff": -0.1,
-        "igm_z_mid": 7.0,
-        "igm_dz": 0.5,
-        "igm_log_nhi": 20.0,
     }
 
     final = run_components(
@@ -112,9 +109,6 @@ def test_pipeline_preserves_input_state_immutability():
             "radio_log_nu_cut": 13.0,
             "radio_T_e": 1e4,
             "radio_alpha_ff": -0.1,
-            "igm_z_mid": 7.0,
-            "igm_dz": 0.5,
-            "igm_log_nhi": 20.0,
         },
     )
 
@@ -166,5 +160,5 @@ def test_igm_noop_when_sed_observed_is_none():
     wave = jnp.linspace(1e3, 1e9, 64)
     state = ForwardState(wave=wave)
     igm = IGMSEDComponent()
-    out = igm.apply(state, {"redshift": 1.0, "igm_z_mid": 7.0, "igm_dz": 0.5, "igm_log_nhi": 20.0})
+    out = igm.apply(state, {"redshift": 1.0})
     assert out.sed_observed is None

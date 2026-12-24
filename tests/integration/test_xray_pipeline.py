@@ -169,19 +169,15 @@ def test_three_adapter_chain_runs_end_to_end():
     )
 
     # Use z high enough that IGM produces non-trivial attenuation
-    # (reionization midpoint igm_z_mid=7.0 → galaxies AT z=8 see real
-    # transmission < 1).
+    # (transmission < 1).
     chain = [RadioSEDComponent(), XRaySEDComponent(), IGMSEDComponent()]
 
-    # Everything at its declared default except the four the test chose
-    # deliberately: z=8 above the reionization midpoint, and the IGM knobs the
-    # comment above pins.
+    # Everything at its declared default except the two the test chose
+    # deliberately: z=8 and the X-ray slope offset.
     params = default_params_dict(
         chain,
         overrides={
             "redshift": 8.0,
-            "igm_z_mid": 7.0,
-            "igm_dz": 0.5,
             "xray_delta_alpha_ox": -1.4,
         },
     )
