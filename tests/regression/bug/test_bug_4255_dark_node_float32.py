@@ -8,6 +8,8 @@ import pytest
 
 from tengri.components.nebular.nebular_grid_precompute import _scale_line_flux
 
+pytestmark = pytest.mark.regression_bug
+
 
 @pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
 def test_dark_line_stays_zero_at_the_clamped_ionizing_rate(dtype):
