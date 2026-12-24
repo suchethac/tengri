@@ -106,8 +106,6 @@ and a one-line description.
 
 .. autofunction:: tengri.list_spatial_models
 
-.. autofunction:: tengri.list_presets
-
 .. autofunction:: tengri.list_plots
 
 .. autofunction:: tengri.list_properties

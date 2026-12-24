@@ -164,8 +164,8 @@ from tengri.components.dust import drude_profile
 
 ## Phase 5 — Free-parameter prefix guard
 
-Added `tools/check_param_prefixes.py`. Walks every preset and verifies
-every free-parameter name matches:
+Added `tools/check_param_prefixes.py`. It walks every registered
+parameter name and verifies that it matches:
 
 ```
 ^(sfh_|met_|dust_|neb_|agn_|eline_|noise_|radio_|xray_|shock_|chem_|igm_|dla_)
@@ -176,8 +176,7 @@ every free-parameter name matches:
 to compliant `sfh_field_*` public names in `parameters/translate.py`,
 so the public API is already compliant.
 
-`tests/unit/test_param_prefix_guard.py` covers the guard plus a
-parameterized compliance test for all 6 presets. To run manually:
+`tests/contract/test_param_prefix_guard.py` covers the guard. To run manually:
 
 ```bash
 .venv/bin/python tools/check_param_prefixes.py
@@ -1595,9 +1594,9 @@ rest-mass rate `Mdot c^2` is 10 times larger.
 | `LineTreatment`    | `tengri.observation.line_treatment`   | Emission-line treatment option object, passed as `Observation(line_treatment=...)`.      |
 | `PolynomialCalibration` | `tengri.observation.polynomial_calibration` | Calibration polynomial for a spectrum, passed as `Spectroscopy(calibration=...)`. |
 
-## declining_exp latent reparametrization (#3871)
+## delayed and declining_exp latent reparametrization (#3871, #4299)
 
-When `tau_gyr` and `age_frac` are both free with the library default prior (`all_params: FREE`, or named `FREE`), `declining_exp` samples `sfh_declining_exp_u_w` and `sfh_declining_exp_u_age` instead. Both are Uniform(0, 1) and map exactly to the same independent prior. Physical `tau_gyr` and `age_frac` are accepted as runtime keys and published on `posterior.params`; a dict with both physical names is used as given. Passing one physical name next to the latents raises.
+When `tau_gyr` and `age_frac` are both free with the library default prior (`all_params: FREE`, or named `FREE`), `delayed` and `declining_exp` sample `sfh_<type>_u_w` and `sfh_<type>_u_age` instead. A flat `Parameters(...)` that names neither `tau_gyr` nor the age does the same (#4454), so the free names of a flat-default `delayed` model are `sfh_delayed_u_w` and `sfh_delayed_u_age`; one that names either keeps both physical. Both are Uniform(0, 1) and map exactly to the same independent prior. Physical `tau_gyr` and `age_frac` (or `age_gyr` in place of `age_frac`) are accepted as runtime keys and published on `posterior.params`; a dict with both physical names is used as given. Passing one physical name next to the latents raises.
 
 An explicit `Uniform` on either timing (for example `tau_gyr=Uniform(0.1, 10.0)`) is a user prior and keeps the previous geometry. Passing a latent name while latent mode is off raises.
 
@@ -1623,6 +1622,10 @@ The calibration polynomial is one object on the spectroscopy,
 
 `prior_sigma` has no default. The old widths were 0.1 for sampled coefficients and 1.0 for marginalized
 ones, and the old `cal_n_poly` default was 3: pass those values to keep a fit unchanged.
+
+## `tengri.presets` is removed (2026-12-24, #3547)
+
+The package and its top-level names (`list_presets` and the preset factories) are gone, with no alias. Curated starting points live in `tengri.recipes`: a recipe returns the group dicts for `SEDModel.build`, so `SEDModel.build(ssp_data=ssp, observation=obs, **recipes.star_forming_photometry())` replaces a preset call. `tengri.list_recipes()` lists them.
 
 ## `SEDModel.from_config` is removed (2026-12-24, #3547)
 
