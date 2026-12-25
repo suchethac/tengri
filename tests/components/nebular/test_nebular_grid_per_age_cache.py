@@ -213,17 +213,17 @@ def test_another_star_formation_history_shares_the_table(built, ssp, cache_at, n
     assert _leaves(_table(ssp, age=0.7)) == _leaves(built[0])
 
 
-@pytest.mark.parametrize("damage", ["truncated", "empty", "text", "short_array"])
+@pytest.mark.parametrize("damage", ["truncated", "empty", "text", "u", "line_waves"])
 def test_a_damaged_file_is_rebuilt_with_a_warning(
     built, ssp, cache_at, no_build, tmp_path, caplog, damage
 ):
     source = _files(built[1])[0]
     target = tmp_path / source.name
     raw = source.read_bytes()
-    if damage == "short_array":
+    if damage in ("u", "line_waves"):  # one array too short
         with np.load(source) as data:
             arrays = dict(data)
-        arrays["u"] = arrays["u"][:-1]
+        arrays[damage] = arrays[damage][:-1]
         np.savez(target, **arrays)
     else:
         target.write_bytes(
@@ -359,6 +359,30 @@ def test_each_code_version_changes_the_key(key_cache, monkeypatch, owner, name, 
     before = _key()
     monkeypatch.setattr(owner, name, value)
     assert _key() != before
+
+
+def test_the_key_covers_every_module_the_numpy_half_calls(ssp, monkeypatch, tmp_path, cache_at):
+    """Source outside the key could change a stored value and still find the old table."""
+    called = set()
+    chunk_factors = build_module._chunk_factors
+
+    def record(frame, event, arg):
+        if event == "call":
+            called.add(frame.f_globals.get("__name__", ""))
+
+    def profiled(*args):
+        sys.setprofile(record)
+        try:
+            return chunk_factors(*args)
+        finally:
+            sys.setprofile(None)
+
+    monkeypatch.setattr(build_module, "_chunk_factors", profiled)
+    cache_at(tmp_path)
+    _table(ssp)
+    called = {name for name in called if name.startswith("tengri.")}
+    assert "tengri.utils.grid_interp" in called  # the profile saw the band integrals
+    assert called <= {m.__name__ for m in cache._host_modules()}
 
 
 def test_the_precision_changes_the_key(key_cache, monkeypatch):

@@ -28,8 +28,16 @@ import jaxlib
 import numpy as np
 
 from tengri._cache_keys import array_key, baked, stable_digest
-from tengri.components.nebular import nebular_grid_dust_build
-from tengri.utils import band_projection, filter_convention, physics_constants
+from tengri.components.nebular import nebular_grid_dust_build, nebular_grid_per_age_read
+from tengri.utils import (
+    band_projection,
+    blas_threads,
+    filter_convention,
+    gaussian_segments,
+    grid_interp,
+    physics_constants,
+    scale,
+)
 from tengri.utils.precomp_cache import cache_dir, write_cache_file
 
 logger = logging.getLogger(__name__)
@@ -92,18 +100,27 @@ def _program_digest(lowered) -> str | None:
     return digest.hexdigest()
 
 
-def _host_code_digest() -> str:
-    """Digest of the source of the modules that hold the NumPy half of the build."""
+def _host_modules() -> tuple:
+    """Modules whose code or constants the NumPy half of the build uses."""
     from tengri.components.nebular import nebular_grid_per_age
 
-    modules = (
+    return (
         nebular_grid_per_age,
+        nebular_grid_per_age_read,
         nebular_grid_dust_build,
         band_projection,
+        blas_threads,
         filter_convention,
+        gaussian_segments,
+        grid_interp,
         physics_constants,
+        scale,
     )
-    return stable_digest("".join(inspect.getsource(m) for m in modules).encode())
+
+
+def _host_code_digest() -> str:
+    """Digest of the source of :func:`_host_modules`."""
+    return stable_digest("".join(inspect.getsource(m) for m in _host_modules()).encode())
 
 
 def factors_key(core, setup, pts, chunk: int, **build) -> str | None:
@@ -179,7 +196,10 @@ def load_factors(key: str | None, *, n_node: int, n_age: int, n_line: int, n_ch:
         return None
     rank = factors.u.shape[-1]
     expected = ((n_node, n_age, n_line), (n_node, n_age, rank), (n_node, rank, n_ch))
-    if (factors.log_lines.shape, factors.u.shape, factors.v.shape) != expected:
+    line_shape = factors.line_waves.shape
+    if (factors.log_lines.shape, factors.u.shape, factors.v.shape) != expected or (
+        len(line_shape) != 1 or factors.line_sigma_kms.shape != line_shape
+    ):
         logger.warning("The saved nebular table %s has another shape; rebuilding.", path)
         return None
     # The trim deletes the least recently used files, and access times are not kept everywhere.
