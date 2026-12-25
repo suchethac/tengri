@@ -60,20 +60,9 @@ FILTERS = [
 #: Lyman-continuum cutoff than the runtime used, was wrong by 2e-2 to 1e-1.
 NODE_RTOL = 1e-8
 
-#: **Between nodes** the LUT interpolates, and that error is real and much
-#: larger. Measured at the first five midpoints of the 24-node linear grid over
-#: [0, 3]: 6.4e-2, 1.7e-2, 8.4e-3, 4.9e-3, 3.1e-3 -- worst at small tau_v,
-#: where the absorbed integral is most strongly curved in tau.
-#:
-#: **This is not specific to the single screen.** The shipped two-component
-#: path, on the same grid, measures 6.0e-2, 1.4e-2 and 3.4e-3 at its first
-#: three midpoints. So this bound documents a pre-existing property of the
-#: energy-balance LUT rather than anything this change introduced, and it is
-#: tracked separately. Asserting it here keeps it from growing unnoticed.
-#:
-#: The bound is 1.5 x the measured maximum (6.4e-2) = 0.096, rounded up to one
-#: significant digit: 0.10.
-INTERP_RTOL = 0.10
+#: **Between nodes** the LUT interpolates. The worst of all 23 midpoints of the grid
+#: over [0, 3] measures 9.3e-5, at tau_v = 1.2; the bound is about twice that.
+INTERP_RTOL = 2e-4
 
 
 def _obs():
@@ -150,19 +139,13 @@ def test_the_lut_agrees_with_the_exact_integral_at_its_nodes(single_screen_pair)
 
 
 def test_the_interpolation_error_between_nodes_stays_bounded(single_screen_pair):
-    """Bounds a pre-existing LUT property so it cannot grow unnoticed.
-
-    Between nodes the LUT interpolates and the error is real -- up to ~6% at
-    small tau_v on the 24-node linear grid. The shipped two-component path has
-    the same behavior on the same grid, so this is not a defect of the single
-    screen; it is the resolution of the grid both share.
-    """
+    """Halfway between every pair of nodes the infrared bands stay within ``INTERP_RTOL``."""
     lut_model, exact_model = single_screen_pair
     nodes = np.asarray(lut_model._energy_balance_lut_cache.tau_diff_grid)
 
     base = dict(lut_model.spec.sample(jax.random.PRNGKey(0)))
     worst, worst_tau = 0.0, None
-    for i in range(min(8, nodes.shape[0] - 1)):
+    for i in range(nodes.shape[0] - 1):
         tau_v = 0.5 * (nodes[i] + nodes[i + 1])
         p = dict(base)
         p["dust_tau_v"] = np.float64(tau_v)
@@ -174,7 +157,7 @@ def test_the_interpolation_error_between_nodes_stays_bounded(single_screen_pair)
 
     assert worst < INTERP_RTOL, (
         f"interpolation error grew to {worst:.3e} at tau_v={worst_tau}, above "
-        f"the {INTERP_RTOL:.2f} bound measured when this was written"
+        f"the {INTERP_RTOL:.0e} bound measured when this was written"
     )
 
 

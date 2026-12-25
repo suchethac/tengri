@@ -13293,6 +13293,7 @@ class SEDModel(_ModelRuntime):
             build_energy_balance_lut,
             build_energy_balance_lut_over_z,
             build_energy_balance_lut_with_slopes,
+            optical_depth_nodes,
         )
         from tengri.components.dust.two_component import DustSEDComponent
         from tengri.components.nebular.component import NebularSEDComponent
@@ -13358,7 +13359,7 @@ class SEDModel(_ModelRuntime):
                     if name == "dust_tau_v" and "dust_tau_v" in free:
                         dist = self.spec.get_distribution("dust_tau_v")
                         lo, hi = float(dist.bounds[0]), float(dist.bounds[1])
-                        return jnp.linspace(lo, hi, 24)
+                        return optical_depth_nodes(lo, hi, dust.config.law)
                     return jnp.asarray([_required_fixed_value(fixed, name)])
 
                 tau_v_grid = _grid_single("dust_tau_v")
@@ -13460,21 +13461,21 @@ class SEDModel(_ModelRuntime):
                 )
                 _fesc_exact = lyc_in_energy_balance and _live_neb
 
-                def _grid(name):
+                def _grid(name, law):
                     if name in free:
                         dist = self.spec.get_distribution(name)
                         lo, hi = float(dist.bounds[0]), float(dist.bounds[1])
-                        return jnp.linspace(lo, hi, 24)
+                        return optical_depth_nodes(lo, hi, law)
                     return jnp.asarray([_required_fixed_value(fixed, name)])
 
                 if dust.config.parameterization == "tauv_mu":
                     # The native pair is not declared under tauv_mu: the axes are the
                     # hull of the (tau_V, mu) box, the image of which both screens
                     # take (#3176). A degenerate span is one node, as in _grid.
-                    def _hull(lo, hi):
+                    def _hull(lo, hi, law):
                         if hi - lo <= 0.0:
                             return jnp.asarray([lo])
-                        return jnp.linspace(lo, hi, 24)
+                        return optical_depth_nodes(lo, hi, law)
 
                     def _span(name):
                         if name in free:
@@ -13485,11 +13486,11 @@ class SEDModel(_ModelRuntime):
 
                     v_lo, v_hi = _span("dust_tau_v")
                     m_lo, m_hi = _span("dust_mu")
-                    tau_bc_grid = _hull((1.0 - m_hi) * v_lo, (1.0 - m_lo) * v_hi)
-                    tau_diff_grid = _hull(m_lo * v_lo, m_hi * v_hi)
+                    tau_bc_grid = _hull((1.0 - m_hi) * v_lo, (1.0 - m_lo) * v_hi, law_bc)
+                    tau_diff_grid = _hull(m_lo * v_lo, m_hi * v_hi, law_diff)
                 else:
-                    tau_bc_grid = _grid("dust_tau_bc")
-                    tau_diff_grid = _grid("dust_tau_diff")
+                    tau_bc_grid = _grid("dust_tau_bc", law_bc)
+                    tau_diff_grid = _grid("dust_tau_diff", law_diff)
                 z_nodes = self._energy_balance_z_nodes(
                     (law_bc, law_diff), tau_bc_grid.shape[0], tau_diff_grid.shape[0]
                 )
