@@ -184,6 +184,34 @@ def test_apply_log10_scale_of_zeros_is_zero_not_nan():
     assert np.all(got == 0.0), f"zeros must scale to zeros, got {got}"
 
 
+@pytest.mark.parametrize("x64", [True, False])
+@pytest.mark.parametrize("scale", [-28.0, -20.0, 0.0, 20.0, 30.0])
+def test_slope_at_an_all_zero_array_carries_the_scale(scale, x64):
+    """``arr * 10**s`` is linear in ``arr``: its slope at zero is ``10**s`` too (#4509)."""
+    with jax.enable_x64(x64):
+        zeros = jnp.zeros(3)
+        weights = jnp.asarray([1.0, 2.0, 3.0])
+        reverse = jax.grad(lambda a: jnp.sum(weights * apply_log10_scale(a, scale)))(zeros)
+        _, forward = jax.jvp(lambda a: apply_log10_scale(a, scale), (zeros,), (weights,))
+    want = np.asarray([1.0, 2.0, 3.0]) * 10.0**scale
+    rtol = 1e-12 if x64 else 1e-5
+    assert_allclose(np.asarray(reverse, np.float64), want, rtol=rtol)
+    assert_allclose(np.asarray(forward, np.float64), want, rtol=rtol)
+
+
+@pytest.mark.parametrize("x64", [True, False])
+@pytest.mark.parametrize("log_l", [-np.inf, -58.0, 38.0])
+def test_gradients_at_an_all_zero_array_stay_finite(log_l, x64):
+    """No NaN from a scale outside the dtype or from ``log10_scale = log10(0)``."""
+    with jax.enable_x64(x64):
+        args = (jnp.zeros(3), jnp.asarray(log_l))
+        out = apply_log10_scale(*args)
+        by_arr, by_scale = jax.grad(lambda a, s: jnp.sum(apply_log10_scale(a, s)), (0, 1))(*args)
+    assert np.all(np.asarray(out) == 0.0)
+    assert np.all(np.isfinite(np.asarray(by_arr)))
+    assert float(by_scale) == 0.0
+
+
 def test_apply_log10_scale_partially_zero_array_in_float32():
     """A mostly-underflowed array must keep its finite entries finite.
 
