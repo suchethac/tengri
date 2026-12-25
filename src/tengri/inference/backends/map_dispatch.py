@@ -26,7 +26,6 @@ from tengri.inference.lbfgs_driver import BoundLoss, lbfgs_to_gtol
 from tengri.inference.likelihoods.gaussian import inv_noise_std
 from tengri.inference.map_stationarity import (
     MAP_DECREMENT_BAR,
-    compiled_value_and_grad,
     stationarity,
 )
 
@@ -475,7 +474,6 @@ def _run_map_scipy(
             _certify_map_point(
                 certify_loss,
                 x_scipy,
-                scipy_success=bool(result.success),
                 n_steps=n_steps,
                 gtol=tol,
                 data=data_args,
@@ -622,7 +620,7 @@ def _scipy_stop_accepted(value, grad, *, scipy_success, gtol):
     return None
 
 
-def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol, data=None):
+def _certify_map_point(flat_loss, x, *, n_steps, gtol, data=None):
     """Return the point to report after scipy's stop, continuing with the shared driver if needed.
 
     Parameters
@@ -634,8 +632,6 @@ def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol, data=None)
         The dataset, passed to ``flat_loss`` as a traced argument.
     x : jax.Array, shape (D,)
         scipy's stopping point.
-    scipy_success : bool
-        Whether scipy reported success at ``x``.
     n_steps : int
         Iteration cap of each continuation run.
     gtol : float
@@ -649,8 +645,8 @@ def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol, data=None)
         Negative log-posterior at ``x`` [nats].
     grad_norm : float
         Euclidean norm of the gradient at ``x`` in standardized coordinates.
-    decrement : float or None
-        Newton decrement at ``x`` [nats], ``None`` when the certificate was not needed.
+    decrement : float
+        Newton decrement at ``x`` [nats], NaN when the Hessian is not finite.
     stationary : bool
         Whether ``x`` is accepted as a MAP point. False whenever the Hessian is not
         finite: curvature is then unknown, so no point is certified.
@@ -666,11 +662,9 @@ def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol, data=None)
 
     Notes
     -----
-    The Hessian certificate runs only when it can change the answer. When scipy reports
-    success and the re-evaluated max |grad| at ``x`` is below ``gtol``, the point is
-    accepted without the Hessian (``stat`` is ``None``, one attempt). Otherwise the
-    Newton decrement is measured, and a point that is not stationary is continued with
-    the shared optax driver, at most ``_MAP_CONTINUATION_ROUNDS`` runs. A non-finite
+    The caller accepts a converged scipy stop before calling this function. The Newton
+    decrement is always measured here, and a point that is not stationary is continued
+    with the shared optax driver, at most ``_MAP_CONTINUATION_ROUNDS`` runs. A non-finite
     Hessian is never read as a zero decrement: it yields ``stationary=False`` with a NaN
     decrement and ``reason="hessian_not_finite"``.
 
@@ -680,13 +674,6 @@ def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol, data=None)
     is returned, converged when it is genuinely stationary, otherwise with
     ``reason="precision_limit"``. Float64 keeps its continuation rounds.
     """
-    value_and_grad = compiled_value_and_grad(flat_loss)
-    accepted = _scipy_stop_accepted(
-        *value_and_grad(x, data), scipy_success=scipy_success, gtol=gtol
-    )
-    if accepted is not None:
-        nlp, grad_norm = accepted
-        return x, nlp, grad_norm, None, True, 1, None
     stat = stationarity(flat_loss, x, data)
     attempts = 1
     if stat.stationary:

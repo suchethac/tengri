@@ -78,7 +78,7 @@ def test_second_stationarity_on_the_same_loss_compiles_nothing():
 def test_continuation_rounds_compile_nothing_after_the_first(round_compiles):
     loss = _loss_for(jnp.zeros(4, dtype=jnp.float64))
     x0 = jnp.full((4,), 3.0, dtype=jnp.float64)
-    map_dispatch._certify_map_point(loss, x0, scipy_success=False, n_steps=3, gtol=1e-14)
+    map_dispatch._certify_map_point(loss, x0, n_steps=3, gtol=1e-14)
     assert len(round_compiles) == 2, "the certificate should run both continuation rounds"
     second_entry, second_exit = round_compiles[1]
     assert second_exit - second_entry == 0, "the second round recompiled"
@@ -87,9 +87,9 @@ def test_continuation_rounds_compile_nothing_after_the_first(round_compiles):
 def test_second_certificate_with_continuation_compiles_nothing(round_compiles):
     loss = _loss_for(jnp.zeros(4, dtype=jnp.float64))
     x0 = jnp.full((4,), 3.0, dtype=jnp.float64)
-    map_dispatch._certify_map_point(loss, x0, scipy_success=False, n_steps=3, gtol=1e-14)
+    map_dispatch._certify_map_point(loss, x0, n_steps=3, gtol=1e-14)
     before = _compiles()
-    map_dispatch._certify_map_point(loss, x0, scipy_success=False, n_steps=3, gtol=1e-14)
+    map_dispatch._certify_map_point(loss, x0, n_steps=3, gtol=1e-14)
     assert _compiles() - before == 0
 
 
@@ -98,12 +98,10 @@ def test_new_data_of_the_same_shape_reuses_the_continuation_programs(round_compi
     x0 = jnp.full((4,), 3.0, dtype=jnp.float64)
     data_a = jnp.ones(4, dtype=jnp.float64)
     data_b = jnp.full((4,), -2.0, dtype=jnp.float64)
-    map_dispatch._certify_map_point(
-        _quadratic_loss, x0, scipy_success=False, n_steps=3, gtol=1e-14, data=data_a
-    )
+    map_dispatch._certify_map_point(_quadratic_loss, x0, n_steps=3, gtol=1e-14, data=data_a)
     before = _compiles()
     x_b, nlp_b, *_ = map_dispatch._certify_map_point(
-        _quadratic_loss, x0, scipy_success=False, n_steps=3, gtol=1e-14, data=data_b
+        _quadratic_loss, x0, n_steps=3, gtol=1e-14, data=data_b
     )
     assert _compiles() - before == 0, "a new dataset of the same shape recompiled"
     np_expected = float(_quadratic_loss(jnp.asarray(x_b), data_b))
