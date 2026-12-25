@@ -422,6 +422,7 @@ _CANONICAL_UNITS: dict[str, str] = {
     "log_L_x_lmxb_2_10": "dex",
     "log_L_x_hotgas_0p5_2": "dex",
     "log_L_x_agn_total": "dex",
+    "log_L_x_agn_14_150": "dex",
     "log_Lnu_2keV_30deg": "dex",
     "igm_transmission": "",
     "igm_rest_transmission_precomp": "",

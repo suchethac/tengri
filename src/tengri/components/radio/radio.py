@@ -1933,6 +1933,122 @@ def radio_total_dpl_terms(
     return {"sf": sf, "ff": ff, "agn": agn}
 
 
+#: Anchor-branch coefficients of the Kawamuro+2022 Table 6 mm-core relation,
+#: keyed by X-ray anchor band: ``(slope, intercept, sigma_scat)`` in dex. The
+#: ``sigma_scat`` entry is the intrinsic scatter the ``radio_core_mm_offset``
+#: prior draws from.
+_MM_CORE_ANCHORS: dict[str, tuple[float, float, float]] = {
+    "14_150": (1.19, -12.74, 0.36),
+    "2_10": (1.08, -7.41, 0.48),
+}
+
+#: Reference frequency of the mm-core normalization, :math:`\nu L_\nu(230
+#: \,\mathrm{GHz})`, and its :math:`\log_{10}`.
+_NU_230_HZ: float = 230.0e9
+_LOG10_NU_230: float = math.log10(_NU_230_HZ)
+
+#: Frequency scale of the exponential cutoff above 230 GHz that suppresses the
+#: core's leakage into the dust/IR regime.
+_NU_CUT_HZ: float = 1.0e12
+
+
+def radio_agn_core_mm(
+    nu_rest_hz: jnp.ndarray,
+    log_l_anchor: float,
+    offset_dex: float,
+    alpha_mm: float,
+    *,
+    anchor: str = "14_150",
+) -> jnp.ndarray:
+    r"""Corona-anchored nuclear mm-wave core emission.
+
+    Predicts :math:`L_\nu` [erg/s/Hz] at rest-frame frequencies, anchored to the
+    model's own hard X-ray corona luminosity via the Kawamuro et al. 2022 empirical
+    relation.
+
+    The relation ties :math:`\nu L_\nu(230\,\mathrm{GHz})` to the X-ray corona
+    luminosity :math:`L_{\text{anchor}}` (either 14--150 keV or 2--10 keV):
+
+    .. math::
+
+        \log_{10}(\nu L_\nu(230\,\mathrm{GHz}))
+            = \alpha \cdot \log_{10}(L_{\text{anchor}}) + \beta + \text{offset}_\text{dex}
+
+    where :math:`\alpha, \beta` are anchor-dependent coefficients from Table 6 of
+    Kawamuro et al. 2022, ApJ, 938, 87. The optional :math:`\text{offset}_\text{dex}`
+    term absorbs the intrinsic scatter (:math:`\sigma_{\text{scat}} = 0.36` dex for the
+    14--150 keV anchor, :math:`0.48` dex for 2--10 keV), allowing it to be inferred
+    rather than fixed.
+
+    Spectrum shape: power law :math:`L_\nu \propto \nu^{-\alpha_{\mathrm{mm}}}`
+    about the 230 GHz anchor, times an exponential cutoff
+    :math:`\exp[-(\nu - 230\,\mathrm{GHz}) / 10^{12}\,\mathrm{Hz}]` above
+    230 GHz that suppresses the core's leakage into the dust/IR regime.
+
+    Parameters
+    ----------
+    nu_rest_hz : array_like
+        Rest-frame observation frequencies [Hz]. Must be positive.
+    log_l_anchor : float or array_like
+        :math:`\log_{10}(L_{\text{anchor}} / \mathrm{erg\,s})` of the X-ray
+        corona anchor band, broadcastable against ``nu_rest_hz``. ``-inf`` means
+        no AGN and returns exactly 0 with finite gradients.
+    offset_dex : float or array_like
+        Offset in dex to add to the empirical relation (e.g. a Gaussian prior draw
+        with sigma 0.36 for the 14--150 keV anchor).
+    alpha_mm : float or array_like
+        Synchrotron spectral index, :math:`L_\nu \propto \nu^{-\alpha_{\mathrm{mm}}}`.
+        The declared default is 0.5 (``radio_core_alpha_mm``).
+    anchor : str, optional
+        X-ray anchor band, from :data:`_MM_CORE_ANCHORS`: ``"14_150"`` (slope
+        1.19, intercept -12.74) or ``"2_10"`` (slope 1.08, intercept -7.41).
+
+    Returns
+    -------
+    ndarray, shape broadcast over ``nu_rest_hz``, ``log_l_anchor``, ``offset_dex``
+        and ``alpha_mm``
+        Specific luminosity :math:`L_\nu` [erg/s/Hz].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, pure ``jnp`` primitives.
+    **Grad-safe**: the derivatives with respect to ``offset_dex`` and
+    ``alpha_mm`` are finite everywhere, including at the ``-inf`` anchor: the
+    anchor is swapped to a finite safe value before the arithmetic and the result
+    is ``where``-masked to exactly 0, so the gradients vanish instead of
+    propagating the ``-inf``.
+    **Float32-safe**: uses ``tengri.utils.scale.pow10`` (``exp(x \cdot \ln 10)``);
+    only :math:`L_\nu` is ever formed, never :math:`\nu L_\nu`.
+
+    References
+    ----------
+    .. [1] Kawamuro, T., Ricci, C., Imanishi, M., Mushotzky, R. F., Izumi, T.,
+       et al. 2022, *BASS XXXII: Studying the Nuclear Millimeter-wave Continuum
+       Emission of AGNs with ALMA at Scales \lesssim100--200 pc*, ApJ, 938, 87.
+       doi:10.3847/1538-4357/ac8794, arXiv:2208.03880.
+       Table 6: empirical relations between mm core luminosity and X-ray coronal
+       luminosity for 98 Swift/BAT AGN at z < 0.05.
+    """
+    if anchor not in _MM_CORE_ANCHORS:
+        valid = ", ".join(sorted(_MM_CORE_ANCHORS))
+        raise ValueError(f"Unknown anchor '{anchor}'. Valid anchors: {valid}")
+
+    slope, intercept, _ = _MM_CORE_ANCHORS[anchor]
+
+    # Swap the -inf anchor to a finite value before any arithmetic so the
+    # gradients stay finite; the final where() zeroes the result at that anchor.
+    no_agn = jnp.isneginf(log_l_anchor)
+    safe_anchor = jnp.where(no_agn, -30.0, log_l_anchor)
+
+    log_nuL_230 = slope * safe_anchor + intercept + offset_dex
+
+    log_L_nu = log_nuL_230 - _LOG10_NU_230 - alpha_mm * jnp.log10(nu_rest_hz / _NU_230_HZ)
+    cutoff = jnp.where(
+        nu_rest_hz > _NU_230_HZ, jnp.exp(-(nu_rest_hz - _NU_230_HZ) / _NU_CUT_HZ), 1.0
+    )
+    return jnp.where(no_agn, 0.0, _pow10(log_L_nu) * cutoff)
+
+
 def radio_total_dpl(
     wavelength: jnp.ndarray,
     L_ir: float = 0.0,
