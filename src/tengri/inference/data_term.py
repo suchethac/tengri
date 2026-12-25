@@ -897,8 +897,8 @@ def _noise_of(likelihood, options, data_args, noise_dof, *, model, spec=None):
             f_cal_param="noise_frac_cal",
             floor_scale=floor.get("floor_scale", "model"),
         )
-        if "f_cal_array" in floor:
-            spec = replace(spec, f_cal_array=floor["f_cal_array"])
+        arrays = {k: floor[k] for k in ("f_cal_array", "model_sigma_frac") if k in floor}
+        spec = replace(spec, **arrays)
         validate(spec, data_args.keys())
         return spec, ColumnBuilders()
     resolved = noise_spec_of(likelihood, options.data_type, data_args.keys())

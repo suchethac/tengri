@@ -232,6 +232,13 @@ class NoiseModel:
         return ", ".join(parts) if parts else "Gaussian (default)"
 
 
+def marginal_zero_points(model):
+    """The model's marginalized :class:`~tengri.ZeroPoints`, or ``None``."""
+    photometry = getattr(getattr(model, "observation", None), "photometry", None)
+    zero_points = getattr(photometry, "calibration", None)
+    return zero_points if zero_points is not None and zero_points.marginalize else None
+
+
 def observation_noise(model) -> NoiseModel | None:
     """The ``NoiseModel`` an ``SEDModel``'s observation is scored with, or ``None``.
 
@@ -242,14 +249,11 @@ def observation_noise(model) -> NoiseModel | None:
     observation = getattr(model, "observation", None)
     noise = getattr(observation, "noise", None)
     noise = noise if isinstance(noise, NoiseModel) else None
-    photometry = getattr(observation, "photometry", None)
-    if photometry is None:
-        return noise
-    zero_points = getattr(photometry, "calibration", None)
-    if zero_points is None or not zero_points.marginalize:
+    zero_points = marginal_zero_points(model)
+    if zero_points is None:
         return noise
     return NoiseModel(
-        noise_frac_cal=jnp.asarray(zero_points.band_sigmas(photometry.n_filters)),
+        noise_frac_cal=jnp.asarray(zero_points.band_sigmas(observation.photometry.n_filters)),
         student_t_dof=None if noise is None else noise.student_t_dof,
     )
 

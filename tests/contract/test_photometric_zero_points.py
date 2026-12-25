@@ -14,11 +14,23 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from scipy.special import log_ndtr
 
-from tengri import Fixed, LineTreatment, Parameters, SEDModel, Uniform, WavePrecomp
+from tengri import (
+    Fixed,
+    LineTreatment,
+    Parameters,
+    PolynomialCalibration,
+    SEDModel,
+    Spectroscopy,
+    Uniform,
+    WavePrecomp,
+)
 from tengri.config.exceptions import ParameterError
+from tengri.forward.batched_spectrum import check_template_model
 from tengri.inference.fitter import Fitter
 from tengri.inference.loss_functions import build_loglikelihood_fn
+from tengri.inference.mass_profile import _check_guards
 from tengri.observation.noise_model import NoiseModel, has_variable_noise, observation_noise
 from tengri.observation.observation import Observation
 from tengri.observation.photometry_config import Photometry
@@ -42,15 +54,22 @@ PINNED = {
 OTHER = {"sfh_dpl_alpha": 3.1, "sfh_dpl_beta": 2.2}
 
 
-def _model(calibration=None, noise=None, bands=BANDS) -> SEDModel:
+def _model(
+    calibration=None, noise=None, bands=BANDS, spectroscopy=None, free_mass=False
+) -> SEDModel:
     observation = Observation(
-        photometry=Photometry.from_names(list(bands), calibration=calibration), noise=noise
+        photometry=Photometry.from_names(list(bands), calibration=calibration),
+        noise=noise,
+        spectroscopy=spectroscopy,
     )
+    pinned = {name: Fixed(value) for name, value in PINNED.items()}
+    if free_mass:
+        pinned = {**pinned, "sfh_dpl_log_total_mass": Uniform(8.0, 12.0)}
     spec = Parameters(
         redshift=0.1,
         sfh_dpl_alpha=Uniform(0.5, 4.0),
         sfh_dpl_beta=Uniform(0.3, 3.0),
-        **{name: Fixed(value) for name, value in PINNED.items()},
+        **pinned,
     )
     return SEDModel(spec, _small_ssp(), observation=observation)
 
@@ -237,3 +256,79 @@ def test_marginal_zero_points_count_as_variable_noise():
     assert not has_variable_noise(plain, plain.spec)
     model = _marginal_model()
     assert has_variable_noise(model, model.spec)
+
+
+@pytest.mark.parametrize("side", [1, -1])
+def test_a_marginal_limit_equals_the_numerical_integral(side):
+    """An upper (1) or lower (-1) limit is widened by the zero point like a measurement."""
+    data, noise = _data()
+    mask = np.array([0, 0, side])
+
+    def ours(params):
+        fitter = Fitter(
+            _marginal_model(),
+            jnp.asarray(data),
+            jnp.asarray(noise),
+            data_type="photometry",
+            data_mask=jnp.asarray(mask),
+            approx=None,
+        )
+        return float(build_loglikelihood_fn(fitter)(params, fitter._data_args))
+
+    def exact(params):
+        flux = np.asarray(_model().predict_photometry(params))
+        s = SIGMAS[2]
+        e = np.linspace(-12.0 * s, 12.0 * s, 200_001)
+        inside = np.exp(log_ndtr(side * (data[2] - flux[2] * (1.0 + e)) / noise[2]))
+        prior = np.exp(-0.5 * (e / s) ** 2) / (np.sqrt(2.0 * np.pi) * s)
+        detected = _log_integral(flux[:2], data[:2], noise[:2], SIGMAS[:2])
+        return detected + np.log(np.trapezoid(inside * prior, e))
+
+    assert ours(POINT) - ours(OTHER) == pytest.approx(exact(POINT) - exact(OTHER), rel=1e-6)
+
+
+def test_mass_profiling_refuses_marginal_zero_points():
+    """The closed-form mass needs band errors that do not depend on the model flux."""
+    data, noise = _data()
+
+    def reason(model):
+        fitter = Fitter(
+            model,
+            jnp.asarray(data),
+            jnp.asarray(noise),
+            data_type="photometry",
+            approx=None,
+            profile_mass=False,
+        )
+        return _check_guards(fitter, None)[0] or ""
+
+    marginal = ZeroPoints(prior_sigma=SIGMAS, marginalize=True)
+    assert "variable" in reason(_model(marginal, free_mass=True))
+    assert reason(_model(free_mass=True)) == ""
+
+
+def test_marginal_beside_a_marginal_spectrum_calibration_is_refused():
+    """The joint marginal term cannot score the widened band errors, so it says so."""
+    wave = jnp.linspace(4500.0, 6500.0, 40)
+
+    def score(zero_points):
+        polynomial = PolynomialCalibration(order=2, prior_sigma=0.1, marginalize=True)
+        model = _model(
+            zero_points, spectroscopy=Spectroscopy(wave_obs=wave, calibration=polynomial)
+        )
+        flux = jnp.concatenate([model.predict_photometry(POINT), model.predict_spectrum(POINT)])
+        fitter = Fitter(model, flux, 0.05 * jnp.abs(flux), data_type="joint", approx=None)
+        return float(build_loglikelihood_fn(fitter)(POINT, fitter._data_args))
+
+    assert np.isfinite(score(None))
+    with pytest.raises(ParameterError, match="ZeroPoints"):
+        score(ZeroPoints(prior_sigma=0.1, marginalize=True))
+
+
+def test_batched_spectra_refuse_marginal_zero_points():
+    spectroscopy = Spectroscopy(wave_obs=jnp.linspace(4500.0, 6500.0, 40))
+    check_template_model(_model(ZeroPoints(prior_sigma=0.1), spectroscopy=spectroscopy))
+    with pytest.raises(ValueError, match="zero points"):
+        check_template_model(
+            _model(ZeroPoints(prior_sigma=0.1, marginalize=True), spectroscopy=spectroscopy)
+        )

@@ -199,7 +199,12 @@ def _fold_censored(member, fields):
         return member.f_cal == 0.0 and member.dof is None
     if member.channel != "phot_fnu" or not _routes_data(member):
         return False
-    fields.update(dof=member.dof, f_cal_param=member.f_cal_param, **_floor_fields(member))
+    fields.update(
+        dof=member.dof,
+        f_cal_param=member.f_cal_param,
+        model_sigma_frac=member.model_sigma_frac,
+        **_floor_fields(member),
+    )
     return member.mask_key == "data_mask" and member.model_sigma_frac_key is None
 
 

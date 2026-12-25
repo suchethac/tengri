@@ -770,13 +770,15 @@ def _floor_kwargs(context: FloorQuery) -> dict:
     """The per-band floor and scale the photometry adapters take, refusing what they cannot score.
 
     Returns ``{}`` for the default scalar, model-scaled floor, which keeps the scalar path as
-    it was. Refuses by name: an array with a fitted ``noise_frac_cal`` (one floor per fit), an
-    array on a spectrum-only fit or a mask outside photometry, and either an array or
-    ``scale='observed'`` on a marginal, fitted-line or pixel-covariance spectrum term.
+    it was. Marginalized zero points beside a limit mask come back as ``model_sigma_frac``,
+    which widens limits as well as detections. Refuses by name: an array with a fitted
+    ``noise_frac_cal`` (one floor per fit), an array on a spectrum-only fit or a mask outside
+    photometry, and either an array or ``scale='observed'`` on a marginal, fitted-line or
+    pixel-covariance spectrum term.
     """
     from tengri.config.exceptions import ParameterError
     from tengri.observation.noise import has_noise_model
-    from tengri.observation.noise_model import observation_noise
+    from tengri.observation.noise_model import marginal_zero_points, observation_noise
 
     noise = observation_noise(context.model)
     if noise is None:
@@ -820,6 +822,9 @@ def _floor_kwargs(context: FloorQuery) -> dict:
         _n_phot_of_model(context.model) if context.data_type == "joint" else len(context.data)
     )
     noise.validate_array_length(n_bands)
+    if context.data_mask is not None and marginal_zero_points(context.model) is not None:
+        # A zero point rescales the model flux of a limit too; a calibration floor does not.
+        return {"model_sigma_frac": array}
     return {"f_cal_array": array, "floor_scale": noise.scale}
 
 

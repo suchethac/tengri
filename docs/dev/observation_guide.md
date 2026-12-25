@@ -584,7 +584,9 @@ obs = Observation(
 - `prior_sigma` has no default; give one number or one per band.
 - `marginalize=False` (default) samples `phot_zp_offset_<filter>` per band; `marginalize=True` integrates them out exactly for Gaussian errors (an approximation for Student-t noise) and adds no parameter.
 - Each fitted object gets its own errors; a zero-point error shared across every galaxy of a survey is not described.
-- Refused with an error: `marginalize=True` together with `NoiseModel(noise_frac_cal=...)`, any `LineTreatment` on the same `Observation`, and sampled offsets with repeated filter names.
+- Refused with an error, sampled or marginalized: any `LineTreatment` on the same `Observation`.
+- Refused with `marginalize=True`: `NoiseModel(noise_frac_cal=...)`, a marginalized calibration or a pixel covariance of a spectrum fitted at the same time, and the batched spectrum fits (`fit_spectra_map_vmap`, `fit_spectra_catalog_mcmc`).
+- Refused with `marginalize=False`: repeated filter names.
 - `predict_photometry` includes the sampled factor; filters passed at prediction time, `pred.photometry(filters=[...])`, carry none.
 
 ---
