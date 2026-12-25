@@ -161,6 +161,13 @@ ALLOWED_PHRASES = (
     "modelling framework THEMIS",
     "spectral energy distribution modelling due to bursty",
     "modelling AGN and galaxy SEDs from radio to X-rays",
+    # Jones et al. 2013, A&A 558, A62, DOI 10.1051/0004-6361/201321686: the title
+    # Crossref returns for that DOI, quoted in the j13_mwrv31 docstring. A&A is
+    # a European journal and the published title uses -lling.
+    "dust modelling from a new vantage point",
+    # Ysard et al. 2024, A&A 684, A34, DOI 10.1051/0004-6361/202348391: the title
+    # Crossref returns for that DOI, quoted in the y24_mwrv31 docstring.
+    "extinction, emission, and polarisation",
     # pcigale's own ``sfhdelayed``/``sfhdelayedbq`` SED modules declare a
     # parameter literally named ``normalise`` (site-packages/pcigale/
     # sed_modules/sfhdelayed.py); passing ``normalize`` instead is an

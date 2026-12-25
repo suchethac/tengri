@@ -2483,7 +2483,7 @@ def dust_to_gas_scaling_remy_ruyer(logzsol: float) -> float:
     return scaling
 
 
-# ── Grain model dust attenuation laws (WD01, D03, HD23) ──────────
+# ── Grain model dust attenuation laws (DBP90, WD01, D03, ZDA04, C11, J13, HD23, Y24) ──
 # Precomputed at module import from dust_extinction (astropy-affiliated).
 # Stored as numpy constants; JAX functions use jnp.interp for JIT compatibility.
 
@@ -2554,12 +2554,23 @@ def _make_grain_law(wave_aa: np.ndarray, k_norm: np.ndarray):
 
 # Precompute at module import (numpy, once).
 try:
-    from dust_extinction.grain_models import D03, HD23, WD01
+    from dust_extinction.grain_models import C11, D03, DBP90, HD23, J13, WD01, Y24, ZDA04
 
+    _DBP90_MWRV31 = _precompute_grain_curve(DBP90, "MWRV31")
     _WD01_SMCBAR = _precompute_grain_curve(WD01, "SMCBar")
     _WD01_MWRV31 = _precompute_grain_curve(WD01, "MWRV31")
+    _WD01_MWRV40 = _precompute_grain_curve(WD01, "MWRV40")
+    _WD01_MWRV55 = _precompute_grain_curve(WD01, "MWRV55")
+    _WD01_LMCAVG = _precompute_grain_curve(WD01, "LMCAvg")
+    _WD01_LMC2 = _precompute_grain_curve(WD01, "LMC2")
     _D03_MWRV31 = _precompute_grain_curve(D03, "MWRV31")
+    _D03_MWRV40 = _precompute_grain_curve(D03, "MWRV40")
+    _D03_MWRV55 = _precompute_grain_curve(D03, "MWRV55")
+    _ZDA04_BARE_GR_S = _precompute_grain_curve(ZDA04, "BARE-GR-S")
+    _C11_MWRV31 = _precompute_grain_curve(C11, "MWRV31")
+    _J13_MWRV31 = _precompute_grain_curve(J13, "MWRV31")
     _HD23_MWRV31 = _precompute_grain_curve(HD23, "MWRV31")
+    _Y24_MWRV31 = _precompute_grain_curve(Y24, "MWRV31")
     _GRAIN_MODELS_AVAILABLE = True
 except ImportError:
     _GRAIN_MODELS_AVAILABLE = False
@@ -2841,6 +2852,493 @@ def hd23_mwrv31(wavelength: jnp.ndarray) -> jnp.ndarray:
     if not _GRAIN_MODELS_AVAILABLE:
         return _grain_law_unavailable(wavelength)
     return _make_grain_law(*_HD23_MWRV31)(wavelength)
+
+
+@register_dust_law(
+    "dbp90_mwrv31",
+    citation="Désert, Boulanger & Puget 1990 (A&A 237, 215)",
+    short_doc="DBP90 MW R_V=3.1 grain model attenuation",
+)
+def dbp90_mwrv31(wavelength: jnp.ndarray) -> jnp.ndarray:
+    r"""Désert, Boulanger & Puget (1990) MW R_V=3.1 grain model attenuation curve.
+
+    Three-component DustEm grain model (big grains, very small grains, PAHs) for
+    Milky Way diffuse-ISM dust: 2175 Å bump, moderate far-UV rise.
+
+    Parameters
+    ----------
+    wavelength : array_like, shape (n_wave,)
+        Wavelength grid [Å].
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Normalized attenuation curve k(λ), k(5500 Å) = 1 [dimensionless].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, uses ``jnp.interp`` on precomputed curve.
+
+    Precomputed from ``dust_extinction.grain_models.DBP90("MWRV31")`` at module
+    import time. Data cover ~918–10\ :sup:`9` Å. Values outside the tabulated
+    range are held constant at boundary values.
+
+    Upstream credit: grain model data from Désert, Boulanger & Puget (1990) [1]_,
+    computed by DustEm and accessed via the ``dust-extinction`` astropy-affiliated
+    package.
+
+    References
+    ----------
+    .. [1] F.~X. Désert, F. Boulanger, and J.~L. Puget, "Interstellar dust models
+       for extinction and emission," A&A, 237, 215 (1990).
+       https://ui.adsabs.harvard.edu/abs/1990A%26A...237..215D
+    """
+    if not _GRAIN_MODELS_AVAILABLE:
+        return _grain_law_unavailable(wavelength)
+    return _make_grain_law(*_DBP90_MWRV31)(wavelength)
+
+
+@register_dust_law(
+    "wd01_mwrv40",
+    citation="Weingartner & Draine 2001 (ApJ 548, 296)",
+    short_doc="WD01 MW R_V=4.0 grain model attenuation",
+)
+def wd01_mwrv40(wavelength: jnp.ndarray) -> jnp.ndarray:
+    r"""Weingartner & Draine (2001) MW R_V=4.0 grain model attenuation curve.
+
+    Physically motivated Milky Way grain-size + composition distribution with
+    enhanced large-grain mass, R_V = 4.0: attenuated 2175 Å bump and a flatter
+    UV rise than the R_V = 3.1 curve.
+
+    Parameters
+    ----------
+    wavelength : array_like, shape (n_wave,)
+        Wavelength grid [Å].
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Normalized attenuation curve k(λ), k(5500 Å) = 1 [dimensionless].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, uses ``jnp.interp`` on precomputed curve.
+
+    Precomputed from ``dust_extinction.grain_models.WD01("MWRV40")`` at module
+    import time. Data cover ~103–10\ :sup:`8` Å. Values outside the tabulated
+    range are held constant at boundary values.
+
+    Upstream credit: grain model data from Weingartner & Draine (2001) [1]_,
+    accessed via the ``dust-extinction`` astropy-affiliated package.
+
+    References
+    ----------
+    .. [1] J. C. Weingartner & B. T. Draine, "Dust Grain-Size Distributions
+       and Extinction in the Milky Way, Large Magellanic Cloud, and Small
+       Magellanic Cloud," ApJ, 548, 296 (2001).
+       arXiv:astro-ph/0008146. https://doi.org/10.1086/318651
+    """
+    if not _GRAIN_MODELS_AVAILABLE:
+        return _grain_law_unavailable(wavelength)
+    return _make_grain_law(*_WD01_MWRV40)(wavelength)
+
+
+@register_dust_law(
+    "wd01_mwrv55",
+    citation="Weingartner & Draine 2001 (ApJ 548, 296)",
+    short_doc="WD01 MW R_V=5.5 grain model attenuation",
+)
+def wd01_mwrv55(wavelength: jnp.ndarray) -> jnp.ndarray:
+    r"""Weingartner & Draine (2001) MW R_V=5.5 grain model attenuation curve.
+
+    Physically motivated Milky Way grain-size + composition distribution with
+    strong large-grain growth, R_V = 5.5: near-absent 2175 Å bump and the
+    flattest UV rise of the WD01 MW family.
+
+    Parameters
+    ----------
+    wavelength : array_like, shape (n_wave,)
+        Wavelength grid [Å].
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Normalized attenuation curve k(λ), k(5500 Å) = 1 [dimensionless].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, uses ``jnp.interp`` on precomputed curve.
+
+    Precomputed from ``dust_extinction.grain_models.WD01("MWRV55")`` at module
+    import time. Data cover ~103–10\ :sup:`8` Å. Values outside the tabulated
+    range are held constant at boundary values.
+
+    Upstream credit: grain model data from Weingartner & Draine (2001) [1]_,
+    accessed via the ``dust-extinction`` astropy-affiliated package.
+
+    References
+    ----------
+    .. [1] J. C. Weingartner & B. T. Draine, "Dust Grain-Size Distributions
+       and Extinction in the Milky Way, Large Magellanic Cloud, and Small
+       Magellanic Cloud," ApJ, 548, 296 (2001).
+       arXiv:astro-ph/0008146. https://doi.org/10.1086/318651
+    """
+    if not _GRAIN_MODELS_AVAILABLE:
+        return _grain_law_unavailable(wavelength)
+    return _make_grain_law(*_WD01_MWRV55)(wavelength)
+
+
+@register_dust_law(
+    "wd01_lmcavg",
+    citation="Weingartner & Draine 2001 (ApJ 548, 296)",
+    short_doc="WD01 LMC-average grain model attenuation",
+)
+def wd01_lmcavg(wavelength: jnp.ndarray) -> jnp.ndarray:
+    r"""Weingartner & Draine (2001) LMC-average grain model attenuation curve.
+
+    Grain-size + composition distribution fitted to the average LMC extinction
+    curve: weak 2175 Å bump, steeper UV rise than the MW R_V = 3.1 curve.
+
+    Parameters
+    ----------
+    wavelength : array_like, shape (n_wave,)
+        Wavelength grid [Å].
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Normalized attenuation curve k(λ), k(5500 Å) = 1 [dimensionless].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, uses ``jnp.interp`` on precomputed curve.
+
+    Precomputed from ``dust_extinction.grain_models.WD01("LMCAvg")`` at module
+    import time. Data cover ~103–10\ :sup:`8` Å. Values outside the tabulated
+    range are held constant at boundary values.
+
+    Upstream credit: grain model data from Weingartner & Draine (2001) [1]_,
+    accessed via the ``dust-extinction`` astropy-affiliated package.
+
+    References
+    ----------
+    .. [1] J. C. Weingartner & B. T. Draine, "Dust Grain-Size Distributions
+       and Extinction in the Milky Way, Large Magellanic Cloud, and Small
+       Magellanic Cloud," ApJ, 548, 296 (2001).
+       arXiv:astro-ph/0008146. https://doi.org/10.1086/318651
+    """
+    if not _GRAIN_MODELS_AVAILABLE:
+        return _grain_law_unavailable(wavelength)
+    return _make_grain_law(*_WD01_LMCAVG)(wavelength)
+
+
+@register_dust_law(
+    "wd01_lmc2",
+    citation="Weingartner & Draine 2001 (ApJ 548, 296)",
+    short_doc="WD01 LMC2 supershell grain model attenuation",
+)
+def wd01_lmc2(wavelength: jnp.ndarray) -> jnp.ndarray:
+    r"""Weingartner & Draine (2001) LMC2 supershell grain model attenuation curve.
+
+    Grain-size + composition distribution fitted to the LMC2 supershell near 30
+    Doradus: no 2175 Å bump, steep UV rise between the LMC average and SMC Bar.
+
+    Parameters
+    ----------
+    wavelength : array_like, shape (n_wave,)
+        Wavelength grid [Å].
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Normalized attenuation curve k(λ), k(5500 Å) = 1 [dimensionless].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, uses ``jnp.interp`` on precomputed curve.
+
+    Precomputed from ``dust_extinction.grain_models.WD01("LMC2")`` at module
+    import time. Data cover ~103–10\ :sup:`8` Å. Values outside the tabulated
+    range are held constant at boundary values.
+
+    Upstream credit: grain model data from Weingartner & Draine (2001) [1]_,
+    accessed via the ``dust-extinction`` astropy-affiliated package.
+
+    References
+    ----------
+    .. [1] J. C. Weingartner & B. T. Draine, "Dust Grain-Size Distributions
+       and Extinction in the Milky Way, Large Magellanic Cloud, and Small
+       Magellanic Cloud," ApJ, 548, 296 (2001).
+       arXiv:astro-ph/0008146. https://doi.org/10.1086/318651
+    """
+    if not _GRAIN_MODELS_AVAILABLE:
+        return _grain_law_unavailable(wavelength)
+    return _make_grain_law(*_WD01_LMC2)(wavelength)
+
+
+@register_dust_law(
+    "d03_mwrv40",
+    citation="Draine 2003 (ARA&A 41, 241)",
+    short_doc="Draine 2003 MW R_V=4.0 grain model attenuation",
+)
+def d03_mwrv40(wavelength: jnp.ndarray) -> jnp.ndarray:
+    r"""Draine (2003) MW R_V=4.0 updated grain model attenuation curve.
+
+    Updated Milky Way grain model with R_V = 4.0: attenuated 2175 Å bump and a
+    flatter UV rise than the R_V = 3.1 curve.
+
+    Parameters
+    ----------
+    wavelength : array_like, shape (n_wave,)
+        Wavelength grid [Å].
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Normalized attenuation curve k(λ), k(5500 Å) = 1 [dimensionless].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, uses ``jnp.interp`` on precomputed curve.
+
+    Precomputed from ``dust_extinction.grain_models.D03("MWRV40")`` at module
+    import time. Data cover ~1–10\ :sup:`8` Å. Values outside the tabulated
+    range are held constant at boundary values.
+
+    Upstream credit: grain model data from Draine (2003) [1]_,
+    accessed via the ``dust-extinction`` astropy-affiliated package.
+
+    References
+    ----------
+    .. [1] B. T. Draine, "Interstellar Dust Grains," ARA&A, 41, 241 (2003).
+       arXiv:astro-ph/0304489. https://doi.org/10.1146/annurev.astro.41.011802.094840
+    """
+    if not _GRAIN_MODELS_AVAILABLE:
+        return _grain_law_unavailable(wavelength)
+    return _make_grain_law(*_D03_MWRV40)(wavelength)
+
+
+@register_dust_law(
+    "d03_mwrv55",
+    citation="Draine 2003 (ARA&A 41, 241)",
+    short_doc="Draine 2003 MW R_V=5.5 grain model attenuation",
+)
+def d03_mwrv55(wavelength: jnp.ndarray) -> jnp.ndarray:
+    r"""Draine (2003) MW R_V=5.5 updated grain model attenuation curve.
+
+    Updated Milky Way grain model with R_V = 5.5: near-absent 2175 Å bump and
+    the flattest UV rise of the D03 MW family.
+
+    Parameters
+    ----------
+    wavelength : array_like, shape (n_wave,)
+        Wavelength grid [Å].
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Normalized attenuation curve k(λ), k(5500 Å) = 1 [dimensionless].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, uses ``jnp.interp`` on precomputed curve.
+
+    Precomputed from ``dust_extinction.grain_models.D03("MWRV55")`` at module
+    import time. Data cover ~1–10\ :sup:`8` Å. Values outside the tabulated
+    range are held constant at boundary values.
+
+    Upstream credit: grain model data from Draine (2003) [1]_,
+    accessed via the ``dust-extinction`` astropy-affiliated package.
+
+    References
+    ----------
+    .. [1] B. T. Draine, "Interstellar Dust Grains," ARA&A, 41, 241 (2003).
+       arXiv:astro-ph/0304489. https://doi.org/10.1146/annurev.astro.41.011802.094840
+    """
+    if not _GRAIN_MODELS_AVAILABLE:
+        return _grain_law_unavailable(wavelength)
+    return _make_grain_law(*_D03_MWRV55)(wavelength)
+
+
+@register_dust_law(
+    "zda04_bare_gr_s",
+    citation="Zubko, Dwek & Arendt 2004 (ApJS 152, 211)",
+    short_doc="Zubko+2004 BARE-GR-S grain model attenuation",
+)
+def zda04_bare_gr_s(wavelength: jnp.ndarray) -> jnp.ndarray:
+    r"""Zubko, Dwek & Arendt (2004) BARE-GR-S grain model attenuation curve.
+
+    Bare (mantle-free) graphite + silicate + PAH grain model fitted jointly to
+    extinction, IR emission, and interstellar abundance constraints, R_V = 3.1:
+    2175 Å bump, MW-like UV rise. No single grain model fits all three data
+    sets at once, which makes the grain model itself a systematic axis.
+
+    Parameters
+    ----------
+    wavelength : array_like, shape (n_wave,)
+        Wavelength grid [Å].
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Normalized attenuation curve k(λ), k(5500 Å) = 1 [dimensionless].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, uses ``jnp.interp`` on precomputed curve.
+
+    Precomputed from ``dust_extinction.grain_models.ZDA04("BARE-GR-S")`` at
+    module import time. Data cover ~10–10\ :sup:`8` Å. Values outside the
+    tabulated range are held constant at boundary values.
+
+    Upstream credit: grain model data from Zubko, Dwek & Arendt (2004) [1]_,
+    accessed via the ``dust-extinction`` astropy-affiliated package.
+
+    References
+    ----------
+    .. [1] V. Zubko, E. Dwek, and R.~G. Arendt, "Interstellar Dust Models
+       Consistent with Extinction, Emission, and Abundance Constraints," ApJS,
+       152, 211 (2004). arXiv:astro-ph/0312641. https://doi.org/10.1086/382351
+    """
+    if not _GRAIN_MODELS_AVAILABLE:
+        return _grain_law_unavailable(wavelength)
+    return _make_grain_law(*_ZDA04_BARE_GR_S)(wavelength)
+
+
+@register_dust_law(
+    "c11_mwrv31",
+    citation="Compiègne et al. 2011 (A&A 525, A103)",
+    short_doc="Compiègne+2011 MW R_V=3.1 grain model attenuation",
+)
+def c11_mwrv31(wavelength: jnp.ndarray) -> jnp.ndarray:
+    r"""Compiègne et al. (2011) MW R_V=3.1 grain model attenuation curve.
+
+    DustEm grain model for the Milky Way diffuse high-latitude ISM, fitted to
+    extinction and dust emission from the UV to the millimeter: weak 2175 Å
+    bump, MW-like UV rise.
+
+    Parameters
+    ----------
+    wavelength : array_like, shape (n_wave,)
+        Wavelength grid [Å].
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Normalized attenuation curve k(λ), k(5500 Å) = 1 [dimensionless].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, uses ``jnp.interp`` on precomputed curve.
+
+    Precomputed from ``dust_extinction.grain_models.C11("MWRV31")`` at module
+    import time. Data cover ~400–10\ :sup:`9` Å. Values outside the tabulated
+    range are held constant at boundary values.
+
+    Upstream credit: grain model data from Compiègne et al. (2011) [1]_,
+    computed by DustEm and accessed via the ``dust-extinction``
+    astropy-affiliated package.
+
+    References
+    ----------
+    .. [1] M. Compiègne, L. Verstraete, A.~P. Jones, et al., "The global dust
+       SED: tracing the nature and evolution of dust with DustEM," A&A, 525,
+       A103 (2011). https://doi.org/10.1051/0004-6361/201015292
+    """
+    if not _GRAIN_MODELS_AVAILABLE:
+        return _grain_law_unavailable(wavelength)
+    return _make_grain_law(*_C11_MWRV31)(wavelength)
+
+
+@register_dust_law(
+    "j13_mwrv31",
+    citation="Jones et al. 2013 (A&A 558, A62)",
+    short_doc="THEMIS 1.0 (Jones+2013) R_V=3.1 grain model attenuation",
+)
+def j13_mwrv31(wavelength: jnp.ndarray) -> jnp.ndarray:
+    r"""Jones et al. (2013) THEMIS 1.0 MW R_V=3.1 grain model attenuation curve.
+
+    THEMIS amorphous-hydrocarbon + silicate grain model for the Milky Way
+    diffuse ISM, R_V = 3.1: weak 2175 Å bump, MW-like UV rise.
+
+    Parameters
+    ----------
+    wavelength : array_like, shape (n_wave,)
+        Wavelength grid [Å].
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Normalized attenuation curve k(λ), k(5500 Å) = 1 [dimensionless].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, uses ``jnp.interp`` on precomputed curve.
+
+    Precomputed from ``dust_extinction.grain_models.J13("MWRV31")`` at module
+    import time. Data cover ~400–10\ :sup:`9` Å. Values outside the tabulated
+    range are held constant at boundary values.
+
+    Upstream credit: grain model data from Jones et al. (2013) [1]_, with the
+    Köhler, Jones & Ysard (2014) [2]_ silicate update, computed by DustEm and
+    accessed via the ``dust-extinction`` astropy-affiliated package.
+
+    References
+    ----------
+    .. [1] A.~P. Jones, L. Fanciullo, M. Köhler, et al., "The evolution of amorphous
+       hydrocarbons in the ISM: dust modelling from a new vantage point," A&A,
+       558, A62 (2013). https://doi.org/10.1051/0004-6361/201321686
+    .. [2] M. Köhler, A.~P. Jones, and N. Ysard, "A hidden reservoir of Fe/FeS
+       in interstellar silicates?," A&A, 565, L9 (2014).
+       https://doi.org/10.1051/0004-6361/201423985
+    """
+    if not _GRAIN_MODELS_AVAILABLE:
+        return _grain_law_unavailable(wavelength)
+    return _make_grain_law(*_J13_MWRV31)(wavelength)
+
+
+@register_dust_law(
+    "y24_mwrv31",
+    citation="Ysard et al. 2024 (A&A 684, A34)",
+    short_doc="THEMIS 2.0 (Ysard+2024) R_V=3.1 grain model attenuation",
+)
+def y24_mwrv31(wavelength: jnp.ndarray) -> jnp.ndarray:
+    r"""Ysard et al. (2024) THEMIS 2.0 MW R_V=3.1 grain model attenuation curve.
+
+    THEMIS 2.0 grain model, self-consistent across extinction, emission and
+    polarization for the Milky Way diffuse ISM, R_V = 3.1: 2175 Å bump,
+    MW-like UV rise. Supersedes THEMIS 1.0 (``j13_mwrv31``).
+
+    Parameters
+    ----------
+    wavelength : array_like, shape (n_wave,)
+        Wavelength grid [Å].
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Normalized attenuation curve k(λ), k(5500 Å) = 1 [dimensionless].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, uses ``jnp.interp`` on precomputed curve.
+
+    Precomputed from ``dust_extinction.grain_models.Y24("MWRV31")`` at module
+    import time. Data cover ~407–10\ :sup:`9` Å. Values outside the tabulated
+    range are held constant at boundary values.
+
+    Upstream credit: grain model data from Ysard et al. (2024) [1]_,
+    accessed via the ``dust-extinction`` astropy-affiliated package.
+
+    References
+    ----------
+    .. [1] N. Ysard, A.~P. Jones, V. Guillet, et al., "THEMIS 2.0: A
+       self-consistent model for dust extinction, emission, and polarisation,"
+       A&A, 684, A34 (2024). https://doi.org/10.1051/0004-6361/202348391
+    """
+    if not _GRAIN_MODELS_AVAILABLE:
+        return _grain_law_unavailable(wavelength)
+    return _make_grain_law(*_Y24_MWRV31)(wavelength)
 
 
 @register_dust_law(

@@ -132,6 +132,16 @@ class TestDustLawCombinations:
 
         return {"dust_Rv": 3.1} if "dust_Rv" in law_kwarg_names(name) else {}
 
+    #: FUV floor k(1500 Å) > 1.5 for every registered law, except the two
+    #: R_V = 5.5 grain models (WD01, D03; k = 1.48 and 1.42): their large grains
+    #: flatten the far-UV rise. Those curves are the published tables, pinned to
+    #: dust_extinction at rtol 1e-6 in ``tests/crossval/test_grain_law_parity.py``,
+    #: so only their floor is lowered, to 1.4.
+    _FUV_K_FLOOR_OVERRIDES: ClassVar = {
+        "wd01_mwrv55": 1.4,
+        "d03_mwrv55": 1.4,
+    }
+
     @pytest.mark.parametrize("name", every_dust_law(exclude=_NOT_V_NORMALIZED))
     def test_dust_law_normalized_at_V_band(self, name):
         """All registered laws (except prevot_smc) normalize to k(V)=1 within 5%.
@@ -150,7 +160,9 @@ class TestDustLawCombinations:
         chex.assert_tree_all_finite(k)
         assert_non_negative(k, name="k", msg=f"{name}: negative k values")
         assert 0.95 < k[3] < 1.05, f"{name}: k(5500Å) = {k[3]:.3f}"
-        assert 1.5 < k[0] < 15.0, f"{name}: k(FUV) = {k[0]:.2f}"
+        assert self._FUV_K_FLOOR_OVERRIDES.get(name, 1.5) < k[0] < 15.0, (
+            f"{name}: k(FUV) = {k[0]:.2f}"
+        )
         assert 0.2 < k[4] < 2.0, f"{name}: k(I) = {k[4]:.2f}"
 
     def test_prevot_smc_normalization(self):

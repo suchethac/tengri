@@ -84,7 +84,22 @@ NAME_TO_BIBKEY: dict[str, str] = {
     "smc": "pei1992",
     "lmc": "pei1992",
     "power_law": "charlot_fall2000",
+    # Grain-model curves (dust_extinction.grain_models): one key per law name.
+    "dbp90_mwrv31": "desert1990",
+    "wd01_smcbar": "weingartner2001",
+    "wd01_mwrv31": "weingartner2001",
+    "wd01_mwrv40": "weingartner2001",
+    "wd01_mwrv55": "weingartner2001",
+    "wd01_lmcavg": "weingartner2001",
+    "wd01_lmc2": "weingartner2001",
+    "d03_mwrv31": "draine2003",
+    "d03_mwrv40": "draine2003",
+    "d03_mwrv55": "draine2003",
+    "zda04_bare_gr_s": "zubko2004",
+    "c11_mwrv31": "compiegne2011",
+    "j13_mwrv31": "jones2013",
     "hd23_mwrv31": "hensley_draine2023",
+    "y24_mwrv31": "ysard2024",
     # ─ Dust attenuation *model* selector (dust_model, not a per-component law) ─
     "wg00": "witt_gordon2000",  # Witt & Gordon (2000) RT screen (FSPS dust_type=3)
     "single_component": "calzetti2000",
