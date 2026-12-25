@@ -8,21 +8,25 @@ bottom of the range of ``met_logzsol_final``, so freeing the final value alone
 builds.
 """
 
+import numpy as np
 import pytest
 
 from tengri import DEFAULT, FREE, Fixed, Gaussian, SEDModel, Uniform
 from tengri.config.exceptions import ParameterError
+from tengri.inference.fitter import Fitter
+from tengri.observation import Observation, Photometry
 
 pytestmark = pytest.mark.contract
 
 
-def _build(ssp, met):
+def _build(ssp, met, observation=None):
     """Build a massmap_box model the way test_massmap_box_builds_via_group_dict_grammar does.
 
     Copies that test's SSP, dust and redshift setup.
     """
     return SEDModel.build(
         ssp_data=ssp,
+        observation=observation,
         met={"type": "massmap_box", **met},
         sfh={"type": "const", "log_total_mass": Fixed(10.0), "all_params": Fixed(DEFAULT)},
         dust_attenuation={
@@ -86,6 +90,19 @@ class TestMassmapBoxRefusesFallingHistory:
         """Freeing both on their full registry ranges lets the history fall."""
         with pytest.raises(ParameterError, match=r"'logzsol_start': Fixed\(-2\.0\)"):
             _build(synthetic_ssp, {"all_params": FREE})
+
+    def test_fitter_refuses_an_override_that_makes_the_history_fall(self, synthetic_ssp):
+        """params_override rebuilds the model, so an override below the pinned start is refused."""
+        obs = Observation(photometry=Photometry.from_names(("sdss_g", "sdss_r", "sdss_i")))
+        model = _build(
+            synthetic_ssp,
+            {"logzsol_start": Fixed(-1.0), "logzsol_final": Fixed(0.0)},
+            observation=obs,
+        )
+        flux = np.asarray(model.predict_photometry({}))
+        with pytest.raises(ParameterError, match="met_logzsol_final"):
+            Fitter(model, flux, 0.1 * flux, params_override={"met_logzsol_final": -1.5})
+        Fitter(model, flux, 0.1 * flux, params_override={"met_logzsol_final": -0.5})
 
     def test_the_spelling_the_message_gives_builds(self, synthetic_ssp):
         """The example in the refusal message is a working model."""

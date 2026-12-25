@@ -429,6 +429,9 @@ def massmap_box_metallicity(
     ``met_logzsol_final < met_logzsol_start``. ``met_logzsol_start``
     defaults to ``Fixed(-2.0)``, the bottom of the range of ``met_logzsol_final``,
     so freeing the final value alone builds.
+    The traced function itself cannot raise: a pair handed straight to it (or to
+    ``predict``) with the final value below the start gives a history flat at
+    the final value.
 
     **Physics:**
 
