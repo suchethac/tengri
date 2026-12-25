@@ -60,11 +60,13 @@ from tengri.utils.scale import apply_log10_scale, pow10
 PER_AGE_RANK = 20
 #: Largest tolerated relative departure of a factorized channel from the exact matrix.
 PER_AGE_BOUND = 1e-3
-#: Grid nodes evaluated per chunk. Measured on the full default grid (5632 nodes): chunk 8
-#: peaks at 4.25 GB in 414 s; chunk 16 at 5.07 GB in 366 s; chunk 48 at 7.49 GB in 327 s.
-#: The ~3.4 GB base is not chunk-dependent. The per-age build uses this chunk where the
-#: composite build uses ``_BUILD_CHUNK_NODES`` in ``nebular_grid_precompute``.
-PER_AGE_CHUNK_NODES = 8
+#: Grid nodes evaluated per chunk. One node already holds every SSP age on the full wavelength
+#: grid, so a batch of nodes multiplies the peak memory and saves little time: on 275 nodes,
+#: 8, 4 and 1 per chunk took 235, 240 and 248 s of CPU and 1.53, 1.27 and 0.67 GB above the
+#: process's base. One node per chunk also gives every chunk the same shape, so one compiled
+#: program serves the whole grid. The composite build uses ``_BUILD_CHUNK_NODES`` in
+#: ``nebular_grid_precompute``.
+PER_AGE_CHUNK_NODES = 1
 #: Stored-table size gate [bytes]; a build whose factors exceed it is refused before any node.
 PER_AGE_MAX_BYTES = 0.9e9
 #: Log10 Q_H below which an SSP age has no ionizing photon (Cue's ``-99`` sentinel).
