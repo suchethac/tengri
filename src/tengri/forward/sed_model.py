@@ -110,7 +110,6 @@ from tengri.forward.sed_model_types import (
     PriorPredictive,
 )
 from tengri.forward.ssp_guard import check_ssp_flux_not_splat
-from tengri.inference._backend_registry import DEFAULT_METHOD
 from tengri.observation.line_aliasing import point_resampling_alias_warning
 from tengri.observation.photometry import (
     FILTER_COVERAGE_TOLERANCE,
@@ -6426,14 +6425,6 @@ class SEDModel(_ModelRuntime):
 
     def _init_instrument(self, spec, observation):
         """Configure velocity dispersion and LSF settings."""
-        self._has_sigma_v = spec.has_param("sigma_v") if hasattr(spec, "has_param") else False
-        if not self._has_sigma_v:
-            try:
-                spec.get_distribution("sigma_v")
-                self._has_sigma_v = True
-            except KeyError:
-                self._has_sigma_v = False
-
         if observation is not None and observation.can_do_spectroscopy:
             sc = observation.spectroscopy
             self._sigma_lib_kms = sc.sigma_lib_kms
@@ -15192,81 +15183,6 @@ class SEDModel(_ModelRuntime):
             "SEDModel.fit() was removed (#3547 D2): there is one way to fit. Use\n"
             "    forward = tengri.ForwardModel.build(sed=model, observation=obs)\n"
             "    result = forward.fit(flux, noise, method='map')   # a Posterior"
-        )
-
-    def fit_batch(
-        self,
-        catalog,
-        flux_cols: list[str],
-        err_cols: list[str],
-        redshift_col: str | None = None,
-        method: str = DEFAULT_METHOD,
-        n_workers: int = 1,
-        verbose: bool = True,
-        output_dir: str | None = None,
-        id_col: str | None = None,
-        **kwargs,
-    ) -> list:
-        """Fit a batch of galaxies from a catalog (DataFrame, Table, or list of dicts).
-
-        Parameters
-        ----------
-        catalog : DataFrame, Table, or list of dict
-            Input catalog.
-        flux_cols : list of str
-            Column names for per-band flux values.
-        err_cols : list of str
-            Column names for per-band 1-sigma uncertainties.
-        redshift_col : str or None
-            If provided, use this column as per-row redshift.
-        method : str
-            Inference method. Default ``"mcmc_nuts"``.
-        n_workers : int
-            Ignored (reserved for multiprocessing). Default 1.
-        verbose : bool
-            Print per-galaxy progress. Default True.
-        output_dir : str or None
-            If provided, save each Posterior to ``{output_dir}/{id}.h5``.
-        id_col : str or None
-            Column name for galaxy identifiers in checkpoint filenames.
-        **kwargs
-            Forwarded to Fitter.run().
-
-        Returns
-        -------
-        list of Posterior
-            One result per galaxy in catalog.
-
-        Notes
-        -----
-        Galaxies are fit sequentially. For 1000+ galaxies,
-        consider using :meth:`tengri.ForwardModel.fit` in a loop with a multiprocessing pool.
-
-        Examples
-        --------
-        >>> import pandas as pd
-        >>> cat = pd.read_csv("catalog.csv")
-        >>> results = model.fit_batch(
-        ...     cat,
-        ...     flux_cols=["f_u", "f_g", "f_r", "f_i", "f_z"],
-        ...     err_cols=["e_u", "e_g", "e_r", "e_i", "e_z"],
-        ...     redshift_col="z",
-        ... )
-        """
-        from tengri.forward.convenience import fit_batch as _fn
-
-        return _fn(
-            self,
-            catalog,
-            flux_cols,
-            err_cols,
-            redshift_col=redshift_col,
-            method=method,
-            n_workers=n_workers,
-            verbose=verbose,
-            output_dir=output_dir,
-            id_col=id_col,
-            **kwargs,
         )
 
     def fit_population(

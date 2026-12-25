@@ -33,6 +33,13 @@ from tengri.components.nebular.nebular_grid_dust_build import (
     _nebular_filters,
     _nebular_subband_channels,
 )
+from tengri.components.nebular.nebular_grid_per_age_cache import (
+    PerAgeFactors,
+    announce_build,
+    factors_key,
+    load_factors,
+    store_factors,
+)
 from tengri.components.nebular.nebular_grid_per_age_read import _LOG_ZERO
 from tengri.components.nebular.nebular_grid_precompute import (
     _DUST_TAU_NAMES,
@@ -81,6 +88,14 @@ _REF_LINE_TOL_AA = 1.0
 #: Lines weaker than this fraction of the reference line are not judged by the line bound.
 _LINE_JUDGE_FLOOR = 0.03
 _YR_PER_GYR = 1.0e9
+#: Power of two moved from the age factor to the channel factor in storage, ``2**32``. A
+#: channel is scaled by its share-weighted mean, which can lie 1e8 below its peak over ages,
+#: so without this the age factor reaches about 1e9. An entry of the channel factor below the
+#: smallest normal float32 (1.2e-38) is rounded to a multiple of 1.4e-45, and the age factor
+#: multiplies that error: for a line in the far tail of a band, with a peak near 1e-38, the
+#: error was as large as the line. With the age factor at order one the error stays below
+#: 1e-5 of the smallest channel stored. A power of two leaves the product unchanged.
+_FACTOR_BALANCE = 2.0**32
 
 
 def compress_per_age(matrix, qc, rank: int) -> tuple[np.ndarray, np.ndarray]:
@@ -98,10 +113,11 @@ def compress_per_age(matrix, qc, rank: int) -> tuple[np.ndarray, np.ndarray]:
     Returns
     -------
     uf : ndarray, shape (n_age, rank), float32
-        Per-age factors, singular values folded in.
+        Per-age factors, singular values folded in, divided by :data:`_FACTOR_BALANCE`.
     vf : ndarray, shape (rank, n_ch), float32
-        Channel factors, the Q_H-mean scale folded in. ``(q @ uf) @ vf`` reconstructs
-        ``q @ matrix`` for a history with per-age share vector ``q``.
+        Channel factors, the Q_H-mean scale and :data:`_FACTOR_BALANCE` folded in.
+        ``(q @ uf) @ vf`` reconstructs ``q @ matrix`` for a history with per-age share
+        vector ``q``.
 
     Notes
     -----
@@ -109,6 +125,7 @@ def compress_per_age(matrix, qc, rank: int) -> tuple[np.ndarray, np.ndarray]:
     mean of ``|matrix|`` per channel, so a channel's error is measured against its own
     magnitude; a channel the shares do not reach takes its peak over ages, and an all-zero
     channel takes scale 0, so it is stored as exact zero, not as SVD round-off.
+    :data:`_FACTOR_BALANCE` is moved from ``uf`` to ``vf``; their product is unchanged.
     """
     m = np.asarray(matrix, dtype=np.float64)
     q = np.asarray(qc, dtype=np.float64)
@@ -119,8 +136,8 @@ def compress_per_age(matrix, qc, rank: int) -> tuple[np.ndarray, np.ndarray]:
     r = min(rank, s.size)
     uf = np.zeros((m.shape[0], rank), dtype=np.float32)
     vf = np.zeros((rank, m.shape[1]), dtype=np.float32)
-    uf[:, :r] = (u[:, :r] * s[:r]).astype(np.float32)
-    vf[:r] = (vt[:r] * scale).astype(np.float32)
+    uf[:, :r] = (u[:, :r] * s[:r] / _FACTOR_BALANCE).astype(np.float32)
+    vf[:r] = (vt[:r] * scale * _FACTOR_BALANCE).astype(np.float32)
     return uf, vf
 
 
@@ -976,6 +993,67 @@ def refuse_unsupported_per_age(model) -> None:
         )
 
 
+def _tabulate_factors(
+    setup: PerAgeSetup, core, chunk_runner, pts, *, axis_names, layout, rank_cap
+) -> PerAgeFactors:
+    """Evaluate every node and keep the smallest rank that passes the bound at all of them.
+
+    Raises
+    ------
+    PrecomputeRefusal
+        When no rank up to ``rank_cap`` passes :data:`PER_AGE_BOUND`.
+    """
+    n_ch = layout[-1][2] if layout else 0
+
+    # The line list is the same at every node: keep the first traced row's, so the build
+    # runs no eager forward (#2914).
+    line_rows: list = []
+
+    def chunk_fn(rows):
+        out = jax.tree.map(np.asarray, core(rows))
+        if not line_rows and "line_waves" in out:
+            line_rows.append((out["line_waves"][0], out["line_sigma_kms"][0]))
+        return _chunk_factors(setup, out, rank_cap)
+
+    lg, us, vs, errs, cols = chunk_runner(chunk_fn, pts, 5, PER_AGE_CHUNK_NODES)
+    by_rank = np.asarray(errs)  # (node, rank, label): the row and probe bounds
+    worst_by_rank = by_rank.max(axis=(0, 2))
+    r_idx = _smallest_passing_index(worst_by_rank, PER_AGE_BOUND)
+    tried = worst_by_rank.size - 1 if r_idx is None else r_idx
+    labels = bound_labels()
+    node_err = by_rank[:, tried, :]
+    worst_node = int(np.argmax(node_err.max(axis=1)))
+    label_idx = int(np.argmax(node_err[worst_node]))
+    where_text = (
+        f"node {dict(zip(axis_names, np.asarray(pts[worst_node]).tolist(), strict=True))}, "
+        f"{labels[label_idx]}"
+    )
+    row_first = len(labels) - len(_BOUND_GROUPS[:3])
+    if n_ch and label_idx >= row_first:  # the row labels carry a column; probes and lines do not
+        k = int(np.asarray(cols)[worst_node, tried, label_idx - row_first])
+        if k >= 0:
+            name = next(n for n, start, stop in layout if start <= k < stop)
+            where_text += f", column {name} (index {k})"
+    if r_idx is None:
+        raise PrecomputeRefusal(
+            "per-age grid: no rank up to the budget's cap "
+            f"{rank_cap} passes the bound: rank {PER_AGE_RANK + tried} departs by "
+            f"{worst_by_rank[tried]:.3e} (bound {PER_AGE_BOUND:.0e}) at {where_text}. "
+            "Refusing the table."
+        )
+    rank = PER_AGE_RANK + r_idx
+    waves, sigma = line_rows[0] if line_rows else (np.zeros(0), np.zeros(0))
+    return PerAgeFactors(
+        log_lines=np.asarray(lg),
+        u=np.asarray(us[:, :, :rank]),
+        v=np.asarray(vs[:, :rank, :]),
+        line_waves=np.asarray(waves, dtype=np.float64),
+        line_sigma_kms=np.asarray(sigma, dtype=np.float64),
+        worst_error=float(worst_by_rank[r_idx]),
+        worst_where=where_text,
+    )
+
+
 def build_per_age_table(
     model,
     *,
@@ -996,7 +1074,9 @@ def build_per_age_table(
 
     ``chunk_runner(fn, pts, n_out, chunk)`` evaluates ``fn`` over the node rows in chunks of
     ``chunk`` nodes and concatenates the outputs; ``fn`` returns factors and bound numbers
-    only, so no per-age continuum survives its chunk.
+    only, so no per-age continuum survives its chunk. The factors are kept on disk
+    (:mod:`~tengri.components.nebular.nebular_grid_per_age_cache`) and a later process with the
+    same build reads them back instead of evaluating the nodes.
 
     Raises
     ------
@@ -1046,56 +1126,38 @@ def build_per_age_table(
         else PER_AGE_RANK
     )
 
-    # The line list is the same at every node: keep the first traced row's, so the build
-    # runs no eager forward (#2914).
-    line_rows: list = []
-
-    def chunk_fn(rows):
-        out = jax.tree.map(np.asarray, core(rows))
-        if not line_rows and "line_waves" in out:
-            line_rows.append((out["line_waves"][0], out["line_sigma_kms"][0]))
-        return _chunk_factors(setup, out, rank_cap)
-
-    lg, us, vs, errs, cols = chunk_runner(chunk_fn, pts, 5, PER_AGE_CHUNK_NODES)
-    by_rank = np.asarray(errs)  # (node, rank, label): the row and probe bounds
-    worst_by_rank = by_rank.max(axis=(0, 2))
-    r_idx = _smallest_passing_index(worst_by_rank, PER_AGE_BOUND)
-    tried = worst_by_rank.size - 1 if r_idx is None else r_idx
-    labels = bound_labels()
-    node_err = by_rank[:, tried, :]
-    worst_node = int(np.argmax(node_err.max(axis=1)))
-    label_idx = int(np.argmax(node_err[worst_node]))
-    where_text = (
-        f"node {dict(zip(axis_names, np.asarray(pts[worst_node]).tolist(), strict=True))}, "
-        f"{labels[label_idx]}"
+    key = factors_key(
+        core,
+        setup,
+        pts,
+        PER_AGE_CHUNK_NODES,
+        rank_floor=PER_AGE_RANK,
+        rank_cap=rank_cap,
+        bound=PER_AGE_BOUND,
+        layout=layout,
     )
-    row_first = len(labels) - len(_BOUND_GROUPS[:3])
-    if n_ch and label_idx >= row_first:  # the row labels carry a column; probes and lines do not
-        k = int(np.asarray(cols)[worst_node, tried, label_idx - row_first])
-        if k >= 0:
-            name = next(n for n, start, stop in layout if start <= k < stop)
-            where_text += f", column {name} (index {k})"
-    if r_idx is None:
-        raise PrecomputeRefusal(
-            "per-age grid: no rank up to the budget's cap "
-            f"{rank_cap} passes the bound: rank {PER_AGE_RANK + tried} departs by "
-            f"{worst_by_rank[tried]:.3e} (bound {PER_AGE_BOUND:.0e}) at {where_text}. "
-            "Refusing the table."
+    factors = load_factors(key, n_node=n_nodes, n_age=n_age, n_line=n_line, n_ch=n_ch)
+    if factors is None:
+        announce_build(key, n_nodes)
+        factors = _tabulate_factors(
+            setup,
+            core,
+            chunk_runner,
+            pts,
+            axis_names=axis_names,
+            layout=layout,
+            rank_cap=rank_cap,
         )
-    rank = PER_AGE_RANK + r_idx
-    worst_error = float(worst_by_rank[r_idx])
-    us = us[:, :, :rank]
-    vs = vs[:, :rank, :]
+        store_factors(key, factors)
+    rank = factors.u.shape[-1]
     stored = _stored_bytes(n_nodes, n_age, n_line, n_ch, rank)
     grid = tuple(len(a) for a in axes)
     sub_obs, sub_rest = _subband_fallbacks(setup, n_uv)
     uv_waves = uv_sigma = None
     if n_uv and setup.filters is not None and setup.n_subbands is not None:
-        first_waves, first_sigma = line_rows[0]
-        waves = np.asarray(first_waves, dtype=np.float64)
-        order = np.argsort(waves, kind="stable")[:n_uv]
-        uv_waves = jnp.asarray(waves[order])
-        uv_sigma = jnp.asarray(np.asarray(first_sigma, dtype=np.float64)[order])
+        order = np.argsort(factors.line_waves, kind="stable")[:n_uv]
+        uv_waves = jnp.asarray(factors.line_waves[order])
+        uv_sigma = jnp.asarray(factors.line_sigma_kms[order])
     has_eb = dust_component is not None and eb_tau_grids is not None
     return NebularGridTable(
         axis_names=axis_names,
@@ -1116,13 +1178,13 @@ def build_per_age_table(
         per_age_subband_fallback_rest=sub_rest,
         uv_line_waves=uv_waves,
         uv_line_sigma_kms=uv_sigma,
-        per_age_log_line_per_qh=jnp.asarray(lg.reshape(*grid, n_age, n_line)),
-        per_age_u=jnp.asarray(us.reshape(*grid, n_age, rank)) if n_ch else None,
-        per_age_v=jnp.asarray(vs.reshape(*grid, rank, n_ch)) if n_ch else None,
+        per_age_log_line_per_qh=jnp.asarray(factors.log_lines.reshape(*grid, n_age, n_line)),
+        per_age_u=jnp.asarray(factors.u.reshape(*grid, n_age, rank)) if n_ch else None,
+        per_age_v=jnp.asarray(factors.v.reshape(*grid, rank, n_ch)) if n_ch else None,
         per_age_columns=layout or None,
         per_age_bytes=stored,
-        per_age_worst_error=worst_error,
-        per_age_worst_where=where_text,
+        per_age_worst_error=factors.worst_error,
+        per_age_worst_where=factors.worst_where,
         per_age_rank=rank,
         per_age_rank_cap=rank_cap,
     )
