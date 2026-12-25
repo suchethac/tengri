@@ -735,7 +735,7 @@ class AGNSEDComponent(TemplateThreading):
 
         - Stores filter passbands so :meth:`apply` can publish
           ``agn_phot_lnu_precomp`` (filter-integrated AGN photometry).
-        - If the AGN model is "skirtor", pre-loads the template grids
+        - Pre-loads the template grids of the recipe's blocks (e.g. SKIRTOR)
           so they thread through JIT as Parameter ops.
 
         Parameters

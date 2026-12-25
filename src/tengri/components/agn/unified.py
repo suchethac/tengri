@@ -126,7 +126,7 @@ References
 import functools
 import warnings
 from collections.abc import Callable
-from pathlib import Path
+from importlib.resources import files
 
 import jax.numpy as jnp
 
@@ -474,7 +474,7 @@ def warn_preset_deprecated(name: str) -> None:
         f"(flat keywords: agn_model='composable', "
         f"{', '.join(f'{k}={v!r}' for k, v in recipe.items())}).",
         DeprecationWarning,
-        skip_file_prefixes=(str(Path(__file__).parents[2]),),
+        skip_file_prefixes=(str(files("tengri")),),
     )
 
 
