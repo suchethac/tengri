@@ -169,6 +169,10 @@ class DerivedState:
     #: combine-then-integrate identity in the ``log_L_lyc_age`` docstring
     #: above, instead of reducing ``log_L_lyc_age`` per age.
     lnu_age_ion: jnp.ndarray | None = None
+    #: ``log10(lnu_age_ion)`` [dex], same shape, ``-inf`` where the cube is zero. Same
+    #: numbers as the log of ``lnu_age_ion``, but its derivative never divides by a cube
+    #: cell, which overflows in float32 (#1388). Read this one to differentiate a log.
+    log_lnu_age_ion: jnp.ndarray | None = None
     #: Wavelength axis of ``lnu_age_ion`` [Angstrom], shape (n_ion_bins,):
     #: ``ssp.ssp_wave[:n_ion_bins]`` (the ionizing-side prefix of the
     #: ascending SSP grid, unprojected -- i.e. before any panchromatic
@@ -611,6 +615,55 @@ class DerivedState:
     #: component when built with ``publish_line_fraction=True``; read by
     #: ``Spectroscopy(nebular_lines=False)`` to drop the lines from the spectrum.
     nebular_line_frac: jnp.ndarray | None = None
+    #: Rendered rest-frame centers of the discrete lines, shape (n_lines,) [Angstrom]: the
+    #: catalog's waves shifted by the kinematic offset, as the renderer placed them. With
+    #: ``line_sigma_kms`` and the intrinsic ``log_line_band_lums`` they let the exact photometry
+    #: take the lines off the node grid (#4255).
+    line_band_waves: jnp.ndarray | None = None
+    #: Velocity dispersion of each rendered line, shape (n_lines,) [km/s].
+    line_sigma_kms: jnp.ndarray | None = None
+    #: Intrinsic luminosities of the rendered lines, shape (n_lines,): ``line_band_amp *
+    #: 10**log_line_band_lums`` [erg/s] (``observation.line_projection.split_amplitude``;
+    #: a dark line has a finite ``log_line_band_lums`` and ``line_band_amp`` 0).
+    log_line_band_lums: jnp.ndarray | None = None
+    line_band_amp: jnp.ndarray | None = None
+    #: The rendered line light on the rest grid, shape (n_wave,) [erg/s/Hz] (a per-age axis
+    #: in build mode): the attenuated deposit is this times the node's screen transmission.
+    line_band_deposit: jnp.ndarray | None = None
+    #: Profile-averaged IGM transmission at each of ``line_band_waves``, shape (n_lines,)
+    #: [dimensionless]: a line on the Lyman-alpha edge of the mean-IGM curve sits at a step,
+    #: so the node-grid curve cannot give its factor. The shock lines have their own key.
+    line_igm_transmission: jnp.ndarray | None = None
+    #: The same for each of ``shock_line_band_waves``, shape (n_shock_lines,) [dimensionless].
+    shock_line_igm_transmission: jnp.ndarray | None = None
+    #: Profile-averaged IGM transmission at each of ``nebular_line_phot_band_waves``,
+    #: shape (n_sed_lines,) [dimensionless]: the per-Q_H grid serves its line rows as
+    #: sub-band chunks, and a line on the Lyman-alpha step of the coarse rest-grid curve
+    #: reads the wrong ``T`` there; the profile average is the right factor.
+    nebular_line_phot_igm_transmission: jnp.ndarray | None = None
+    #: The lines a per-age grid carries as the trailing sub-band columns: rendered rest-frame
+    #: centers (velocity offset applied) [Angstrom], widths [km/s] and their
+    #: profile-averaged IGM transmission [dimensionless],
+    #: shape (n_uv_lines,). The trailing ``n_uv_lines`` columns of
+    #: ``nebular_phot_lnu_subband_precomp`` are these lines, one column each.
+    nebular_uv_line_waves: jnp.ndarray | None = None
+    nebular_uv_line_sigma_kms: jnp.ndarray | None = None
+    nebular_uv_line_igm_transmission: jnp.ndarray | None = None
+    #: ``sed_nebular`` as the nebular component published it, before any screen: the
+    #: denominator of the transmission the exact band projection reads at each line (#4255).
+    sed_nebular_intrinsic: jnp.ndarray | None = None
+    #: Rendered centers [Angstrom], widths [km/s] and intrinsic luminosities of every
+    #: MAPPINGS V shock line, shape (n_shock_lines,): the shock counterpart of
+    #: ``line_band_waves`` / ``line_sigma_kms`` / ``log_line_band_lums`` / ``line_band_amp``.
+    shock_line_band_waves: jnp.ndarray | None = None
+    shock_line_sigma_kms: jnp.ndarray | None = None
+    log_shock_line_lums_all: jnp.ndarray | None = None
+    shock_line_band_amp: jnp.ndarray | None = None
+    #: Transmission of the dust screen over the nebular and the shock light, shape (n_wave,)
+    #: [dimensionless]: read where the unattenuated light is 0, so a dark line keeps its
+    #: attenuated slope (#4255).
+    sed_nebular_screen: jnp.ndarray | None = None
+    sed_shock_screen: jnp.ndarray | None = None
     #: ``sed_shock`` after the dust screen, published by the dust component that ran; absent
     #: when no dust screens the shock (then ``sed_shock`` is the observed light).
     sed_shock_attenuated: jnp.ndarray | None = None
@@ -681,7 +734,7 @@ class DerivedState:
     # nebular_phot_lnu_cont_precomp``. Rest-frame Lν, erg/s/Hz, intrinsic (no dust, no
     # cosmology, no IGM), exactly like the total. The lines are one row per SED line
     # (``nebular_line_phot_waves_rest`` [Angstrom] gives the rest wavelength each row
-    # sits at, the wavelength the SED renders it at); the continuum is one value per
+    # sits at, before the velocity offset); the continuum is one value per
     # filter.
     #
     # THE INFIX IS LOAD-BEARING. ``predict_via_precomp`` sums every key ending
@@ -692,6 +745,12 @@ class DerivedState:
     nebular_phot_lnu_lines_precomp: jnp.ndarray | None = None
     nebular_phot_lnu_cont_precomp: jnp.ndarray | None = None
     nebular_line_phot_waves_rest: jnp.ndarray | None = None
+    #: The center each of those rows is drawn at [Angstrom]: the rest wavelength moved by the
+    #: line's velocity offset. The IGM averages its transmission around it.
+    nebular_line_phot_band_waves: jnp.ndarray | None = None
+    #: Velocity width of each of those line rows [km/s]: the rendered Gaussian
+    #: ``nebular_line_phot_igm_transmission`` is averaged over.
+    nebular_line_phot_sigma_kms: jnp.ndarray | None = None
     # The same bucket with the young-limit dust screen already integrated THROUGH
     # each band, published by the dust component from the reddened continuum it
     # computes anyway (#1738). ``predict_via_precomp`` prefers this over reddening
@@ -723,6 +782,16 @@ class DerivedState:
     # ``predict_via_precomp``, which would otherwise add the bucket unscreened.
     nebular_phot_lnu_subband_precomp: jnp.ndarray | None = None
     nebular_subband_waves_rest_precomp: jnp.ndarray | None = None
+    #: Continuum-only twin of ``nebular_phot_lnu_subband_precomp``: its last K
+    #: columns (the 5 columns per SED line that lead it are the line chunks),
+    #: shape (n_filter, K) [erg/s/Hz]. Published separately because K is not
+    #: available at the observation site; the dust-free grid branch screens
+    #: these at their nodes and handles the line rows with their own
+    #: profile-averaged IGM transmission.
+    nebular_phot_lnu_cont_subband_precomp: jnp.ndarray | None = None
+    #: Rest wavelength of each continuum chunk [Angstrom], shape (n_filter, K):
+    #: the matching last K columns of ``nebular_subband_waves_rest_precomp``.
+    nebular_cont_subband_waves_rest_precomp: jnp.ndarray | None = None
     # The same chunks after the dust screen, shape (n_filter, n_subbands)
     # [erg/s/Hz]: summed over chunks they are ``nebular_phot_lnu_attenuated_precomp``.
     # Kept per chunk so the IGM can be evaluated at each chunk's node (#2679).

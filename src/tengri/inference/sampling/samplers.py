@@ -12,8 +12,6 @@ VI), and importance-sampled HMC over the target.
 
 from __future__ import annotations
 
-import functools
-
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -21,6 +19,7 @@ import numpy as np
 from tengri.config.exceptions import warn_measured
 from tengri.inference.curvature import derivatives
 from tengri.inference.newton import newton_polish
+from tengri.inference.owned_programs import memo_owned
 from tengri.inference.sampling import guards
 from tengri.inference.sampling.chains import (
     OVERDISPERSION,
@@ -74,7 +73,7 @@ def _gaussian_logprior(x, args):
     return -0.5 * jnp.sum((precision @ (x - mean)) ** 2)
 
 
-@functools.cache
+@memo_owned()
 def _likelihood_of_pair(log_likelihood):
     """Return the likelihood reading the item arguments out of ``(item_args, prior)``."""
 

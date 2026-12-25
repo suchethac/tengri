@@ -13,16 +13,17 @@ import warnings
 import pytest
 
 pytestmark = pytest.mark.regression_bug
+_FNU = 1e-25  # erg/s/cm^2/Hz, the scale of the model
 
 
 def _catalog():
     return [
-        {"z": 0.02, "flux_0": 1.0, "flux_1": 2.0, "flux_2": 3.0,
-         "err_0": 0.1, "err_1": 0.2, "err_2": 0.3},
-        {"z": 0.05, "flux_0": 1.5, "flux_1": 2.5, "flux_2": 3.5,
-         "err_0": 0.1, "err_1": 0.2, "err_2": 0.3},
-        {"z": 0.1, "flux_0": 2.0, "flux_1": 3.0, "flux_2": 4.0,
-         "err_0": 0.1, "err_1": 0.2, "err_2": 0.3},
+        {"z": 0.02, "flux_0": 1.0 * _FNU, "flux_1": 2.0 * _FNU, "flux_2": 3.0 * _FNU,
+         "err_0": 0.1 * _FNU, "err_1": 0.2 * _FNU, "err_2": 0.3 * _FNU},
+        {"z": 0.05, "flux_0": 1.5 * _FNU, "flux_1": 2.5 * _FNU, "flux_2": 3.5 * _FNU,
+         "err_0": 0.1 * _FNU, "err_1": 0.2 * _FNU, "err_2": 0.3 * _FNU},
+        {"z": 0.1, "flux_0": 2.0 * _FNU, "flux_1": 3.0 * _FNU, "flux_2": 4.0 * _FNU,
+         "err_0": 0.1 * _FNU, "err_1": 0.2 * _FNU, "err_2": 0.3 * _FNU},
     ]  # fmt: skip
 
 

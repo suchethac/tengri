@@ -19,6 +19,7 @@ import numpy as np
 # definition without a circular import. Re-exported here for back-compat.
 from tengri._cache_keys import KeyPolicy, content, derive_key
 from tengri.components.lyc import LYMAN_LIMIT_AA, edge_bracket_values, edge_interp
+from tengri.observation.line_projection import exact_line_splits, line_band_lnu
 from tengri.parameters.resolve import require_redshift
 from tengri.units import fnu_to_ab_mag, lnu_to_fnu
 from tengri.utils.filter_convention import (
@@ -27,7 +28,7 @@ from tengri.utils.filter_convention import (
     filter_weight_np,
     list_filter_conventions,
 )
-from tengri.utils.scale import representable_denominator
+from tengri.utils.scale import ScaledDistance, representable_denominator, unit_distance
 
 __all__ = [
     "FilterConvention",
@@ -501,7 +502,7 @@ def compute_flux_density(
     filter_wave: jnp.ndarray,
     filter_trans: jnp.ndarray,
     redshift: float,
-    dl_cm: float,
+    dl_cm: float | ScaledDistance,
     convention: FilterConvention,
 ) -> float:
     r"""Compute observed flux density through a single photometric filter.
@@ -527,7 +528,7 @@ def compute_flux_density(
     redshift : float
         Source redshift z. Used to redshift rest-frame wavelengths and
         scale flux by (1+z) factor.
-    dl_cm : float
+    dl_cm : float or ScaledDistance
         Luminosity distance [cm]. Typically from :func:`luminosity_distance`.
     convention : FilterConvention, optional
         Bandpass weight. ``BESSELL`` (default) is photon-counting
@@ -733,7 +734,7 @@ def _compute_flux_density_padded(
         Zero-padded filter transmission (dimensionless).
     redshift : float
         Source redshift.
-    dl_cm : float
+    dl_cm : float or ScaledDistance
         Luminosity distance [cm].
     convention : FilterConvention, optional
         Bandpass weight (``BESSELL`` 1/lambda default, ``ENERGY`` 1/lambda^2).
@@ -800,7 +801,7 @@ def compute_flux_density_batch(
         Zero-padded filter transmissions (dimensionless, from ``pad_filters``).
     redshift : float
         Source redshift.
-    dl_cm : float
+    dl_cm : float or ScaledDistance
         Luminosity distance [cm].
     convention : FilterConvention, optional
         Bandpass weight (``BESSELL`` 1/lambda default, ``ENERGY`` 1/lambda^2).
@@ -830,7 +831,7 @@ def compute_flux_density_batch(
     )(sed_rest, wave_rest, fw_padded, ft_padded, redshift, dl_cm)
 
 
-def project_photometry(state, params, photometry, *, dl_cm=None) -> jnp.ndarray:
+def project_photometry(state, params, photometry, *, dl_cm=None, flux_unit_log2=0) -> jnp.ndarray:
     r"""Project a panchromatic model SED onto photometric filter bands.
 
     Consolidates the photometric projection pipeline: extract rest-frame SED
@@ -862,6 +863,10 @@ def project_photometry(state, params, photometry, *, dl_cm=None) -> jnp.ndarray:
     dl_cm : float or jnp.ndarray, optional
         Luminosity distance [cm]. If ``None``, derived from
         ``params["redshift"]`` via :func:`tengri.cosmology.luminosity_distance`.
+    flux_unit_log2 : int, optional
+        log2 of a static factor on the returned observed-frame flux (#1388). A fit passes
+        :func:`~tengri.utils.scale.flux_unit_log2`; 0, the default, returns
+        erg/s/cm²/Hz.
 
     Returns
     -------
@@ -894,10 +899,8 @@ def project_photometry(state, params, photometry, *, dl_cm=None) -> jnp.ndarray:
         dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
     else:
         dl_cm = jnp.asarray(dl_cm)
-    if getattr(state, "sed_unit_log10", 0.0) != 0.0:
-        # #1388: the SED is hat = L_nu / U, so the 1/(4 pi d_L^2) flux scale needs U more, which is
-        # d_L / 2**50 (a power of two, exact) in the shared kernel.
-        dl_cm = dl_cm / 2.0**50
+    # #1388: the SED is hat = L_nu / U, so the 1/(4 pi d_L^2) flux scale needs U more.
+    dl_cm = unit_distance(dl_cm, getattr(state, "sed_unit_log10", 0.0), flux_unit_log2)
 
     sed_rest = state.sed_intrinsic
     wave_rest = state.wave
@@ -912,7 +915,11 @@ def project_photometry(state, params, photometry, *, dl_cm=None) -> jnp.ndarray:
     # (structural no-op) when IGM is disabled, so low-z / IGM-off models are
     # bit-unchanged.
     igm_trans = state.derived.get("igm_transmission", None) if state.derived is not None else None
+    # The IGM and foreground screens multiply the grid; the lines are read at their own
+    # wavelengths through the same two curves (#4255).
+    screens = []
     if igm_trans is not None:
+        screens.append(igm_trans)
         sed_rest = sed_rest * igm_trans
     # Milky Way foreground screen (#3140), published on the same rest grid by
     # ``SEDModel.predict_state``. Applied once here, so the photometric block of
@@ -921,7 +928,31 @@ def project_photometry(state, params, photometry, *, dl_cm=None) -> jnp.ndarray:
         state.derived.get("foreground_transmission", None) if state.derived is not None else None
     )
     if foreground_trans is not None:
+        screens.append(foreground_trans)
         sed_rest = sed_rest * foreground_trans
+
+    # Emission lines leave the node grid and enter analytically (#4255): the grid integral
+    # sees the continuum only, so a line near a filter edge contributes what its profile puts
+    # inside the band, not what its node spike reads through the interpolated transmission.
+    line_splits = exact_line_splits(state)
+    line_screens = []
+    if line_splits:
+        node_screen = 1.0
+        for curve in screens:
+            node_screen = node_screen * curve
+        for part in line_splits:
+            sed_rest = sed_rest - part.nodes * node_screen
+            # The IGM component's profile average where it published one (Lyman alpha sits
+            # on a step of the curve); the node-grid curve at the line center otherwise.
+            at_line = 1.0
+            for curve in screens:
+                reading = (
+                    part.igm
+                    if part.igm is not None and curve is igm_trans
+                    else jnp.interp(part.waves, wave_rest, curve)
+                )
+                at_line = at_line * reading
+            line_screens.append(at_line)
 
     # Exact Lyman-continuum edge on THIS projection's own (finer) union grid
     # (#2447, one Lyman edge): ``sed_rest`` already carries the physical
@@ -944,6 +975,16 @@ def project_photometry(state, params, photometry, *, dl_cm=None) -> jnp.ndarray:
         convention=photometry.convention,
         has_lyc_edge=has_lyc_edge,
     )
+    for part, t_lines in zip(line_splits, line_screens, strict=True):
+        line_lnu = line_band_lnu(
+            part,
+            photometry._fw_padded,
+            photometry._ft_padded,
+            z,
+            photometry.convention,
+            transmission_at_lines=t_lines,
+        )
+        fluxes = fluxes + lnu_to_fnu(line_lnu, dl_cm, z)
     return fluxes[:n_real]
 
 
@@ -952,7 +993,7 @@ def compute_photometry(
     wave_rest: jnp.ndarray,
     filters: list,
     redshift: float,
-    dl_cm: float,
+    dl_cm: float | ScaledDistance,
     convention: FilterConvention,
 ) -> jnp.ndarray:
     """Compute photometry through multiple filters.
@@ -970,7 +1011,7 @@ def compute_photometry(
         Filter transmission curves to convolve.
     redshift : float
         Source redshift [dimensionless].
-    dl_cm : float
+    dl_cm : float or ScaledDistance
         Luminosity distance [cm].
 
     Returns

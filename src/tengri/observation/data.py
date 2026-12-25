@@ -33,25 +33,47 @@ def _describe(bad: np.ndarray, names=None, limit: int = 5) -> str:
     return ", ".join(labels) + more
 
 
-def _reject_nonfinite(values, channel: str, names=None) -> None:
-    """Raise if any value is NaN or inf, naming the offending channel."""
-    bad = _bad_indices(values, lambda a: ~np.isfinite(a))
+def _presence_mask(flags, n: int, name: str, entry: str) -> np.ndarray:
+    """Return ``flags`` as a boolean array of length ``n``, ``True`` = measured."""
+    if flags is None:
+        return np.ones(n, dtype=bool)
+    flags = np.asarray(flags)
+    if flags.shape != (n,):
+        raise ValueError(
+            f"{name} has shape {flags.shape}; expected ({n},), one entry per {entry}."
+        )
+    valid = np.isin(flags, (0, 1))
+    if not valid.all():
+        raise ValueError(
+            f"{name} has invalid value(s) {np.unique(flags[~valid]).tolist()}; expected 0 "
+            "(absent) or 1 (measured) only."
+        )
+    return flags.astype(bool)
+
+
+def _reject_nonfinite(
+    values, channel: str, names=None, present: np.ndarray | bool = True, remedy: str = ""
+) -> None:
+    """Raise if any measured value is NaN or inf, naming the offending channel."""
+    bad = _bad_indices(values, lambda a: ~np.isfinite(a) & present)
     if bad.size:
         raise ValueError(
             f"NaN/inf {channel} at {_describe(bad, names)}: a single-galaxy "
             "Data must be complete, drop the channel from the Observation "
-            "instead of passing a placeholder (spec 3.3)."
+            f"instead of passing a placeholder (spec 3.3){remedy}."
         )
 
 
-def _reject_nonpositive_sigma(values, channel: str, names=None) -> None:
-    """Raise if any uncertainty is <= 0.
+def _reject_nonpositive_sigma(
+    values, channel: str, names=None, present: np.ndarray | bool = True
+) -> None:
+    """Raise if any measured uncertainty is <= 0.
 
     A zero sigma divides by zero; a *negative* one is worse, because ``chi^2``
     squares the sign away, the fit then runs to completion and reports a
     confidently wrong answer with no warning anywhere.
     """
-    bad = _bad_indices(values, lambda a: np.isfinite(a) & (a <= 0))
+    bad = _bad_indices(values, lambda a: np.isfinite(a) & (a <= 0) & present)
     if bad.size:
         raise ValueError(
             f"non-positive {channel} at {_describe(bad, names)}: uncertainties "
@@ -67,6 +89,8 @@ class ValidatedData(NamedTuple):
     spec_noise: jnp.ndarray | None  # (n_pix,)
     censor: jnp.ndarray | None  # (n_filters,) in {0, 1, -1}
     line_values: dict | None  # name -> (value, err)
+    presence: jnp.ndarray | None  # (n_filters,) 1 = measured, 0 = absent
+    spectrum_presence: jnp.ndarray | None  # (n_pix,)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -92,17 +116,39 @@ class Data:
         Per-band censoring flags, shape ``(n_filters,)``: ``0`` =
         detected, ``1`` = upper limit, ``-1`` = lower limit. Boolean
         arrays are rejected (they silently invert the semantics).
+    presence : array_like or None
+        Per-band presence, shape ``(n_filters,)``: ``1`` = measured,
+        ``0`` = absent. Absent bands contribute nothing to the likelihood
+        and their flux and uncertainty may be NaN or otherwise invalid.
+        Boolean arrays are accepted, ``True`` = present. This is the
+        opposite sense of a numpy masked array, where ``True`` means
+        masked / hidden.
+    spectrum_presence : array_like or None
+        Per-pixel presence, shape ``(n_pix,)``: ``1`` = measured,
+        ``0`` = absent. Same sense as ``presence``: absent pixels contribute
+        nothing to the likelihood and may hold NaN or invalid values.
     """
 
     photometry: tuple | None = None
     spectrum: tuple | None = None
     lines: dict | None = None
     censor: object | None = None
+    presence: object | None = None
+    spectrum_presence: object | None = None
 
     def validate_against(self, observation) -> ValidatedData:
         if self.photometry is None and self.spectrum is None and not self.lines:
             raise ValueError("Data is empty: provide photometry=, spectrum=, or lines=.")
+        if self.presence is not None and self.photometry is None:
+            raise ValueError(
+                "presence= requires photometry=: this record has no photometric channel."
+            )
+        if self.spectrum_presence is not None and self.spectrum is None:
+            raise ValueError(
+                "spectrum_presence= requires spectrum=: this record has no spectroscopic channel."
+            )
         flux = noise = spec_flux = spec_noise = censor = None
+        present = spec_present = None
         if self.photometry is not None:
             phot_schema = getattr(observation, "photometry", None)
             if phot_schema is None:
@@ -117,18 +163,26 @@ class Data:
                     f"observation's {n} filters "
                     f"({', '.join(phot_schema.names)})."
                 )
-            bad = np.flatnonzero(~np.isfinite(np.asarray(flux)))
+            present = _presence_mask(self.presence, n, "presence", "photometric band")
+            bad = np.flatnonzero(~np.isfinite(np.asarray(flux)) & present)
             if bad.size:
                 names = [phot_schema.names[i] for i in bad]
                 raise ValueError(
                     f"NaN/inf flux in bands {names}: a single-galaxy Data "
                     "must be complete, drop the filter from the "
-                    "Observation instead (spec 3.3)."
+                    "Observation instead (spec 3.3), or mark the band absent "
+                    "with presence=."
                 )
             # The uncertainties are half the record and were previously unchecked,
             # so a NaN or sign-flipped error bar reached the likelihood untouched.
-            _reject_nonfinite(noise, "photometry uncertainty", phot_schema.names)
-            _reject_nonpositive_sigma(noise, "photometry uncertainty", phot_schema.names)
+            _reject_nonfinite(
+                noise,
+                "photometry uncertainty",
+                phot_schema.names,
+                present,
+                ", or mark the band absent with presence=",
+            )
+            _reject_nonpositive_sigma(noise, "photometry uncertainty", phot_schema.names, present)
         if self.censor is not None:
             c = np.asarray(self.censor)
             if c.dtype == bool:
@@ -137,7 +191,7 @@ class Data:
                     "-1=lower); boolean arrays are rejected because True "
                     "would silently mean 'upper limit'."
                 )
-            if flux is None or c.shape != flux.shape:
+            if flux is None or present is None or c.shape != flux.shape:
                 raise ValueError(f"censor must align with photometry, got shape {c.shape}.")
             # Reject garbage flags (-99, 2, 0.5, NaN, ...) here, at the seam.
             # ``censored_neg_log_likelihood`` dispatches with
@@ -155,6 +209,13 @@ class Data:
                     "silently treated as detections by the censored likelihood."
                 )
             censor = jnp.asarray(c)
+            both = np.flatnonzero(~present & (c != 0))
+            if both.size:
+                raise ValueError(
+                    f"bands {[phot_schema.names[i] for i in both]} are marked absent by "
+                    "presence= and as limits by censor=; a limit is a measurement, so a "
+                    "band cannot be both."
+                )
         if self.spectrum is not None:
             spec_schema = getattr(observation, "spectroscopy", None)
             if spec_schema is None:
@@ -174,9 +235,13 @@ class Data:
                     f"spectrum noise shape {spec_noise.shape} does not match the "
                     f"wave grid ({npix} pix); flux and uncertainty must align."
                 )
-            _reject_nonfinite(spec_flux, "spectrum flux")
-            _reject_nonfinite(spec_noise, "spectrum uncertainty")
-            _reject_nonpositive_sigma(spec_noise, "spectrum uncertainty")
+            spec_present = _presence_mask(
+                self.spectrum_presence, npix, "spectrum_presence", "spectrum pixel"
+            )
+            remedy = ", or mark the pixel absent with spectrum_presence="
+            _reject_nonfinite(spec_flux, "spectrum flux", None, spec_present, remedy)
+            _reject_nonfinite(spec_noise, "spectrum uncertainty", None, spec_present, remedy)
+            _reject_nonpositive_sigma(spec_noise, "spectrum uncertainty", None, spec_present)
         if self.lines:
             declared = getattr(observation, "lines", None)
             declared_names = set(getattr(declared, "names", []) or [])
@@ -212,4 +277,16 @@ class Data:
                 _reject_nonfinite([value], f"{line_name} line flux", [line_name])
                 _reject_nonfinite([err], f"{line_name} line uncertainty", [line_name])
                 _reject_nonpositive_sigma([err], f"{line_name} line uncertainty", [line_name])
-        return ValidatedData(flux, noise, spec_flux, spec_noise, censor, self.lines)
+        masks = [m for m in (present, spec_present) if m is not None]
+        if masks and not any(m.any() for m in masks):
+            raise ValueError("presence marks every datum absent; there is nothing to fit.")
+        return ValidatedData(
+            flux,
+            noise,
+            spec_flux,
+            spec_noise,
+            censor,
+            self.lines,
+            None if self.presence is None else jnp.asarray(present, dtype=float),
+            None if self.spectrum_presence is None else jnp.asarray(spec_present, dtype=float),
+        )

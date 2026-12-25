@@ -197,7 +197,8 @@ _AGN_PARTITION = {
     "agn_grahsp_uvslope": "agn.disc",
     # Torus. agn_theta_torus is the gray Type-1/2 visibility mask's opening
     # angle, read at the runner's torus stage for every physical-decomposition
-    # torus; agn_delta backs SKIRTORTorus's own ``delta`` class attribute.
+    # torus except the AGNfitter-rX library ones; agn_delta backs SKIRTORTorus's own
+    # ``delta`` class attribute.
     "agn_delta": "agn.torus",
     # Narrow-line region: the analytic block's efficiency plus the six
     # photoionization-grid axes, all read in blocks/nlr.py.

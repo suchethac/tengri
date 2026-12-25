@@ -28,7 +28,13 @@ from tengri.observation.spectral_indices import SpectralIndexData
 from tengri.observation.spectroscopy import Spectroscopy, static_redshift
 from tengri.parameters.priors import Distribution
 from tengri.parameters.resolve import require_redshift
-from tengri.utils.scale import add_sed_unit, apply_log10_scale, log10_flux_scale
+from tengri.utils.scale import (
+    ZERO_PEAK_DIMMING,
+    add_sed_unit,
+    apply_log10_scale,
+    log10_flux_scale,
+    unit_distance,
+)
 
 _OBSERVATION_DEPRECATION_WARNED = False
 
@@ -481,6 +487,7 @@ def project_spectrum_kernel_split(
     nebular_lines: bool = True,
     z_window: tuple[float, float] | None = None,
     lattice_window: tuple[float | jnp.ndarray | None, int] | None = None,
+    flux_unit_log2: int = 0,
 ) -> jnp.ndarray:
     r"""Project a rest-frame SED to an observed spectrum with the #2519/#2526/#2589 kernel split.
 
@@ -655,6 +662,10 @@ def project_spectrum_kernel_split(
         because the dust components that republish ``sed_nebular`` multiply it
         by one transmission, so the line share is the same before and after
         the screen. A Python flag, fixed at build time.
+    flux_unit_log2 : int, optional
+        log2 of a static factor on the returned observed-frame flux (#1388). A fit passes
+        :func:`~tengri.utils.scale.flux_unit_log2`; 0, the default, returns
+        erg/s/cm²/Hz.
 
     Returns
     -------
@@ -707,10 +718,8 @@ def project_spectrum_kernel_split(
            Redshift z ~ 3: Survey Description and Full Data Set."
            ApJ, 592, 728. arXiv:astro-ph/0305378.
     """
-    if getattr(state, "sed_unit_log10", 0.0) != 0.0:
-        # #1388: ``sed_rest`` is hat = L_nu / U, so the 1/(4 pi d_L^2) flux scale needs U more,
-        # which is d_L / 2**50 (a power of two, exact) in the shared kernels below.
-        dl_cm = dl_cm / 2.0**50
+    # #1388: ``sed_rest`` is hat = L_nu / U, so the 1/(4 pi d_L^2) flux scale needs U more.
+    dl_cm = unit_distance(dl_cm, getattr(state, "sed_unit_log10", 0.0), flux_unit_log2)
     from tengri.observation.spectrum import (
         _serves_on_lattice,
         broaden_velocity_only,
@@ -1063,7 +1072,7 @@ def project_spectrum_kernel_split(
 
 def _require_dust_tables(state, *tables) -> None:
     """Refuse a table projection whose dust published a screen but no band or pixel table."""
-    if state.derived.get("dust_diff_transmission") is None:
+    if state.derived.get("sed_dust_attenuated") is None:
         return
     if all(table is None for table in tables):
         from tengri.config.exceptions import PrecomputeRefusal
@@ -1813,6 +1822,7 @@ class Observation:
         observables_type=None,
         window_z: float | None = None,
         lattice_window: tuple[float | jnp.ndarray | None, int] | None = None,
+        flux_unit_log2: int = 0,
     ) -> dict[str, jnp.ndarray]:
         r"""Project an orchestrator :class:`ForwardState` into observable channels.
 
@@ -1876,6 +1886,10 @@ class Observation:
             Concrete redshift for the rest-grid sigma_v window (see
             :func:`project_spectrum_kernel_split`). It must equal the
             redshift of ``state``; ``None`` keeps the full-grid pass.
+        flux_unit_log2 : int, optional
+            log2 of a static factor on the returned observed-frame flux (#1388). A fit passes
+            :func:`~tengri.utils.scale.flux_unit_log2`; 0, the default, returns
+            erg/s/cm²/Hz.
 
         Returns
         -------
@@ -1962,7 +1976,9 @@ class Observation:
             # :meth:`predict_via_precomp` (or its callers); this method does
             # NOT fall through to the LUT by default, exact-first is the
             # default semantics for ``observation.predict``.
-            out["phot_fnu"] = project_photometry(state, params, self.photometry, dl_cm=dl_cm)
+            out["phot_fnu"] = project_photometry(
+                state, params, self.photometry, dl_cm=dl_cm, flux_unit_log2=flux_unit_log2
+            )
 
         if self.can_do_spectroscopy:
             wo, kernel = self.spectrum_kernel_kwargs(
@@ -1989,6 +2005,7 @@ class Observation:
                 lsf_scale=lsf_scale,
                 window_z=window_z,
                 lattice_window=lattice_window,
+                flux_unit_log2=flux_unit_log2,
                 **kernel,
             )
 
@@ -2001,14 +2018,15 @@ class Observation:
         if observables_type is not None:
             # Compute phot_rest_fnu: rest-frame photometry at z=0, d_L=10pc
             phot_rest = None
-            if self.can_do_photometry:
+            photometry = self.photometry
+            if self.can_do_photometry and photometry is not None:
                 from tengri.utils.physics_constants import TEN_PC_CM
 
                 dl_rest = TEN_PC_CM  # 10 pc in cm
                 if getattr(state, "sed_unit_log10", 0.0) != 0.0:
                     # #1388: ``sed_rest`` is hat = L_nu / U; d_L / 2**50 (exact) carries the U.
                     dl_rest = dl_rest / 2.0**50
-                n_real = self.photometry.n_filters
+                n_real = photometry.n_filters
                 # ``sed_rest``, NOT ``sed_atten`` (#1115). ``phot_rest_fnu`` is the
                 # SED reprojected at z=0, d_L=10 pc, the galaxy as it is. The IGM is
                 # a line-of-sight absorber *between us and the source*; it is not part
@@ -2030,15 +2048,36 @@ class Observation:
                 # lands now, before a Lyman-continuum band added for escape-fraction
                 # work quietly returns an answer that scales with source redshift.
                 # ``predict_via_precomp`` already did this; the two paths now agree.
+                # Rendered lines enter as lines here too (#4255): the rest-frame band reads
+                # the same continuum and the same Gaussian line response as the observed one.
+                from tengri.observation.line_projection import exact_line_splits, line_band_lnu
+                from tengri.units import lnu_to_fnu as _lnu_to_fnu
+
+                splits = exact_line_splits(state)
+                sed_rest_cont = sed_rest
+                for part in splits:
+                    sed_rest_cont = sed_rest_cont - part.nodes
+                fw_pad, ft_pad, convention = (
+                    photometry._fw_padded,
+                    photometry._ft_padded,
+                    photometry.convention,
+                )
                 phot_rest = compute_flux_density_batch(
-                    sed_rest,
+                    sed_rest_cont,
                     wave_rest,
-                    self.photometry._fw_padded,
-                    self.photometry._ft_padded,
+                    fw_pad,
+                    ft_pad,
                     jnp.asarray(0.0),
                     jnp.asarray(dl_rest),
-                    convention=self.photometry.convention,
-                )[:n_real]
+                    convention=convention,
+                )
+                for part in splits:
+                    phot_rest = phot_rest + _lnu_to_fnu(
+                        line_band_lnu(part, fw_pad, ft_pad, jnp.asarray(0.0), convention),
+                        jnp.asarray(dl_rest),
+                        jnp.asarray(0.0),
+                    )
+                phot_rest = phot_rest[:n_real]
 
             # Build positional arguments in order: phot_fnu, phot_rest_fnu, spec_fnu
             args = []
@@ -2058,6 +2097,7 @@ class Observation:
         params,
         *,
         observables_type=None,
+        flux_unit_log2: int = 0,
     ):
         r"""Project observables via the photometric LUT instead of integrating ``sed_intrinsic``.
 
@@ -2092,6 +2132,10 @@ class Observation:
             Per-model :class:`Observables` NamedTuple class (from
             :meth:`SEDModel.Observables`). When provided, returns an
             instance; when ``None``, returns a dict.
+        flux_unit_log2 : int, optional
+            log2 of a static factor on the returned observed-frame flux (#1388). A fit passes
+            :func:`~tengri.utils.scale.flux_unit_log2`; 0, the default, returns
+            erg/s/cm²/Hz.
 
         Returns
         -------
@@ -2606,7 +2650,10 @@ class Observation:
         dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
         log10_cos = log10_flux_scale(z, dl_cm)
         phot_fnu = apply_log10_scale(
-            total_lnu, add_sed_unit(log10_cos, getattr(state, "sed_unit_log10", 0.0))
+            total_lnu,
+            add_sed_unit(log10_cos, getattr(state, "sed_unit_log10", 0.0)),
+            zero_peak=ZERO_PEAK_DIMMING,
+            unit_log2=flux_unit_log2,
         )
 
         # phot_rest_fnu: the SED reprojected at z=0, d_L=10 pc, the galaxy as it is.
@@ -2617,6 +2664,7 @@ class Observation:
         phot_rest_fnu = apply_log10_scale(
             _restband_lnu(state),
             add_sed_unit(log10_flux_scale(0.0, TEN_PC_CM), getattr(state, "sed_unit_log10", 0.0)),
+            zero_peak=ZERO_PEAK_DIMMING,
         )
 
         # IGM / DLA attenuation. The IGM component publishes its full
@@ -2685,6 +2733,7 @@ class Observation:
             if rest_t is not None and reach is not None:
                 from tengri.observation._igm_weighting import (
                     igm_weighted_parts,
+                    line_igm_correction,
                     spectral_igm_correction,
                     subband_igm_correction,
                 )
@@ -2695,14 +2744,27 @@ class Observation:
                     dust_mode = "single"
                 else:
                     dust_mode = "none"
+                from tengri.observation.line_projection import (
+                    line_screen,
+                    nebular_line_split,
+                    shock_line_split,
+                )
+
+                line_splits = (
+                    nebular_line_split(
+                        state.derived, state.derived.get("sed_nebular"), state.wave
+                    ),
+                    shock_line_split(state.derived, None, state.wave),
+                )
                 correction = spectral_igm_correction(
-                    igm_weighted_parts(state.derived, dust_mode),
+                    igm_weighted_parts(state.derived, dust_mode, line_splits, state.wave),
                     rest_t,
                     reach,
                     state.wave,
                     state.derived.get("phot_band_spec"),
                     z,
                     igm_factor,
+                    foreground=foreground_trans,
                 )
                 neb_chunks = state.derived.get("nebular_phot_lnu_subband_screened_precomp")
                 if neb_chunks is not None:
@@ -2711,7 +2773,40 @@ class Observation:
                     # Unscreened: the grid's lines over their profiles + continuum.
                     neb_chunks = state.derived.get("nebular_phot_lnu_subband_precomp")
                     neb_nodes = state.derived.get("nebular_subband_waves_rest_precomp")
+                line_t = state.derived.get("nebular_line_phot_igm_transmission")
+                cont_nodes = state.derived.get("nebular_cont_subband_waves_rest_precomp")
+                if line_t is not None and cont_nodes is not None and neb_chunks is not None:
+                    # The chunks are 5 node columns per SED line, then the continuum.
+                    # Where the lines' profile-averaged transmission is published the lines
+                    # leave the chunks (summed over their node columns, so a dust screen is
+                    # kept) and take it directly; the chunks keep the continuum only.
+                    n_cont = cont_nodes.shape[-1]
+                    n_line = line_t.shape[0]
+                    line_t = line_screen(
+                        line_t,
+                        state.derived["nebular_line_phot_band_waves"],
+                        state.wave,
+                        foreground_trans,
+                    )
+                    line_flux = neb_chunks[:, : 5 * n_line].reshape(neb_chunks.shape[0], n_line, 5)
+                    correction = correction + line_igm_correction(
+                        line_flux.sum(axis=-1).T, line_t, reach, igm_factor
+                    )
+                    neb_chunks, neb_nodes = neb_chunks[:, -n_cont:], cont_nodes
                 if neb_chunks is not None:
+                    uv_t = state.derived.get("nebular_uv_line_igm_transmission")
+                    t_nodes = None
+                    if uv_t is not None:
+                        # The trailing columns are single lines (a per-age grid): each reads its
+                        # profile-averaged transmission, the chunks read the curve at their nodes.
+                        t_nodes = jnp.interp(neb_nodes, state.wave, rest_t)
+                        uv_t = line_screen(
+                            uv_t,
+                            state.derived["nebular_uv_line_waves"],
+                            state.wave,
+                            foreground_trans,
+                        )
+                        t_nodes = t_nodes.at[:, -uv_t.shape[0] :].set(uv_t[None, :])
                     correction = correction + subband_igm_correction(
                         neb_chunks,
                         neb_nodes,
@@ -2719,6 +2814,7 @@ class Observation:
                         state.wave,
                         reach,
                         igm_factor,
+                        t_at_nodes=t_nodes,
                     )
             if stellar_attenuated_igm is not None:
                 # Stellar already carries T evaluated AT the quadrature nodes
@@ -2728,12 +2824,17 @@ class Observation:
                 phot_fnu = apply_log10_scale(
                     other_lnu * igm_factor + correction + stellar_attenuated_igm,
                     add_sed_unit(log10_cos, getattr(state, "sed_unit_log10", 0.0)),
+                    zero_peak=ZERO_PEAK_DIMMING,
+                    unit_log2=flux_unit_log2,
                 )
             else:
                 phot_fnu = phot_fnu * igm_factor
                 if rest_t is not None and reach is not None:
                     phot_fnu = phot_fnu + apply_log10_scale(
-                        correction, add_sed_unit(log10_cos, getattr(state, "sed_unit_log10", 0.0))
+                        correction,
+                        add_sed_unit(log10_cos, getattr(state, "sed_unit_log10", 0.0)),
+                        zero_peak=ZERO_PEAK_DIMMING,
+                        unit_log2=flux_unit_log2,
                     )
 
         out = {"phot_fnu": phot_fnu, "phot_rest_fnu": phot_rest_fnu}
@@ -2753,6 +2854,7 @@ class Observation:
         conserving=False,
         n_bins=16,
         box_in_kernel=False,
+        flux_unit_log2: int = 0,
     ):
         r"""Project spectrum observables via the spectrum table.
 
@@ -2789,6 +2891,10 @@ class Observation:
             (:class:`~tengri.components.stellar.sps.precompute.SpectrumLatticeTable`),
             so the instrument kernel on the stellar group removes only the remainder
             (:func:`~tengri.observation.spectrum.lattice_box_split_kms`). Static.
+        flux_unit_log2 : int, optional
+            log2 of a static factor on the returned observed-frame flux (#1388). A fit passes
+            :func:`~tengri.utils.scale.flux_unit_log2`; 0, the default, returns
+            erg/s/cm²/Hz.
 
         Returns
         -------
@@ -2930,6 +3036,7 @@ class Observation:
         spec_rest_fnu = apply_log10_scale(
             _at_pixels(total_spec_lnu),
             add_sed_unit(log10_flux_scale(0.0, TEN_PC_CM), getattr(state, "sed_unit_log10", 0.0)),
+            zero_peak=ZERO_PEAK_DIMMING,
         )
 
         # IGM / DLA attenuation of the observed-frame flux, as the mean over each cell.
@@ -2965,8 +3072,8 @@ class Observation:
                 or state.derived.get("sed_shock") is not None
             ):
                 pixel_lnu = pixel_lnu + _at_pixels(nebular_dust, resolution=resolution)
-        # #1388: the cell SEDs are hat = L_nu / U; d_L / 2**50 (exact) carries the extra U.
-        dl_cm_eff = dl_cm / 2.0**50 if getattr(state, "sed_unit_log10", 0.0) != 0.0 else dl_cm
+        # #1388: the cell SEDs are hat = L_nu / U; the distance carries the extra U.
+        dl_cm_eff = unit_distance(dl_cm, getattr(state, "sed_unit_log10", 0.0), flux_unit_log2)
         spec_fnu = lnu_to_fnu(pixel_lnu, dl_cm_eff, z)
 
         # Flux calibration, the same Chebyshev polynomial the exact path applies

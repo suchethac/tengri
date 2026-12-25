@@ -23,6 +23,7 @@ import pytest
 
 from tengri._data_setup import find_data_str
 from tengri.utils.filter_convention import FilterConvention
+from tengri.utils.physics_constants import C_KM_S
 from tests._cloudy_grid import synthetic_ionizing_ssp, write_synthetic_cloudy_grid
 
 pytestmark = pytest.mark.contract
@@ -119,11 +120,18 @@ def setup(cloudy_source):
 
 
 def _per_call_bands(s, log_z, log_z_gas, log_u, fesc_lya=0.0):
-    """Observed and rest band L_nu of the per-call path, shape (2, n_filt)."""
+    """Observed and rest band L_nu of the per-call path, shape (2, n_filt).
+
+    The continuum and line luminosities are the per-call ones. The lines are rendered
+    on a refined copy of the SSP grid rather than on its nodes: the model integrates
+    each line profile against the filter (#4255), which a 10 A node spacing does not
+    resolve.
+    """
+    from tengri.components.nebular._shared import _LSUN_ERG, render_nebular_lines
     from tengri.observation.photometry import lnu_filter_integral
 
     backend = s["backend"]
-    sed = backend.predict_nebular_sed(
+    cont, line_wave, line_lum = backend.predict_nebular_split(
         ssp_weights=s["weights"],
         ssp_wave=s["wave"],
         ssp_log_ages_yr=jnp.asarray(s["ages_log"]),
@@ -133,22 +141,28 @@ def _per_call_bands(s, log_z, log_z_gas, log_u, fesc_lya=0.0):
         neb_fesc=0.0,
         neb_fesc_lya=fesc_lya,
         neb_fdust_frac=0.0,
-        line_sigma_kms=_LINE_SIGMA_KMS,
         template_data=None,
     )
+    wave = np.asarray(s["wave"])
+    sigma_aa = np.asarray(line_wave) * _LINE_SIGMA_KMS / C_KM_S
+    offsets = np.linspace(-6.0, 6.0, 49)
+    fine = np.union1d(wave, (np.asarray(line_wave)[:, None] + sigma_aa[:, None] * offsets).ravel())
+    fine = jnp.asarray(fine[(fine >= wave[0]) & (fine <= wave[-1])])
+    lines = render_nebular_lines(
+        jnp.asarray(line_wave), jnp.asarray(line_lum), fine, _LINE_SIGMA_KMS
+    )
+    sed = (jnp.interp(fine, s["wave"], cont) + lines) * _LSUN_ERG
     obs = jnp.stack(
         [
             lnu_filter_integral(
-                sed, s["wave"], f, t, redshift=_REDSHIFT, convention=FilterConvention.BESSELL
+                sed, fine, f, t, redshift=_REDSHIFT, convention=FilterConvention.BESSELL
             )
             for f, t in zip(s["fw"], s["ft"], strict=True)
         ]
     )
     rest = jnp.stack(
         [
-            lnu_filter_integral(
-                sed, s["wave"], f, t, redshift=0.0, convention=FilterConvention.BESSELL
-            )
+            lnu_filter_integral(sed, fine, f, t, redshift=0.0, convention=FilterConvention.BESSELL)
             for f, t in zip(s["fw"], s["ft"], strict=True)
         ]
     )
