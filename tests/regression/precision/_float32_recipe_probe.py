@@ -7,8 +7,10 @@ evaluates it with every free parameter at its declared default (the middle of th
 none is declared). ``python _float32_recipe_probe.py <recipe> draw <params.json>`` evaluates it
 at one draw from the prior instead: the file is written from ``PRNGKey(0)`` if it is missing, so
 the float64 run writes it and the float32 run reads the same numbers.
-It prints one JSON line: the log10 band fluxes, the finite published ``log_*`` keys, and
-``d log(sum F) / d log_total_mass`` by forward mode (``jvp``) and by reverse mode (``grad``).
+``python _float32_recipe_probe.py <recipe> z10.37`` is the ``default`` point at that redshift.
+It prints one JSON line: the log10 band fluxes, the finite published ``log_*`` keys,
+``d log(sum F) / d log_total_mass`` by forward mode (``jvp``) and by reverse mode (``grad``), and
+the reverse-mode derivative with respect to every free parameter (``grads``).
 """
 
 import json
@@ -47,10 +49,12 @@ def main(recipe, mode, params_path=None):
     model = SEDModel.build(
         ssp_data=_ssp_for(recipe), observation=obs, **getattr(recipes, recipe)()
     )
-    if mode == "default":
+    if mode == "default" or mode.startswith("z"):
         params = {
             k: _default_value(model.spec.get_distribution(k)) for k in model.spec.free_params
         }
+        if mode != "default":
+            params = {**params, "redshift": float(mode[1:])}
     else:
         path = pathlib.Path(params_path)
         if not path.exists():
@@ -78,7 +82,8 @@ def main(recipe, mode, params_path=None):
         key = mass_keys[0]
         tangent = {k: jnp.ones_like(v) if k == key else jnp.zeros_like(v) for k, v in p.items()}
         out["jvp"] = float(jax.jvp(log_total, (p,), (tangent,))[1])
-        out["grad"] = float(jax.grad(log_total)(p)[key])
+        out["grads"] = {k: float(v) for k, v in jax.grad(log_total)(p).items()}
+        out["grad"] = out["grads"][key]
     print("PROBE_JSON " + json.dumps(out))
 
 
