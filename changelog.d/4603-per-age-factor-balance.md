@@ -1,0 +1,2 @@
+Fixed
+- **Float32: the per-age nebular table is built when a line reaches a band only through its far tail** (`#4603`). A Cue model without dust, observed through GALEX FUV, was refused its nebular table in float32 (`rank 93 departs by 9.929e-01`), and a default fit used the slower path. The two stored factors are now balanced, so the rounding of the smallest values is no longer multiplied up. The error bound of the table is unchanged.
