@@ -44,6 +44,7 @@ SCALED = (
     "mask_presence",
     "spec",
     "spec_student_t",
+    "spec_presence_student_t",
     "joint",
     "joint_mask",
 )
@@ -58,6 +59,18 @@ def _assert_same(forced, plain):
     np.testing.assert_allclose(forced, plain, rtol=RTOL, atol=atol)
 
 
+def _fitter_of(kind):
+    """The fixture of ``kind``; ``spec_presence_*`` marks three pixels of ``spec_*`` absent."""
+    source = fixtures.fitter_of(kind.replace("spec_presence", "spec"))
+    if not kind.startswith("spec_presence"):
+        return source
+    presence = np.ones(source.data.shape[0])
+    presence[[1, 4, 5]] = 0.0
+    return Fitter(
+        source.model, source.data, source.noise, data_type=source.data_type, presence=presence
+    )
+
+
 def _value_and_grad(term, physical, data_args, names):
     def f(free):
         return term.log_prob({**physical, **free}, data_args)
@@ -68,7 +81,7 @@ def _value_and_grad(term, physical, data_args, names):
 
 def _plain_and_forced(kind):
     """``[value, *gradient]`` of one structure in both units, and the units it was scaled by."""
-    fitter = fixtures.fitter_of(kind)
+    fitter = _fitter_of(kind)
     term, physical = fixtures.build_term(fitter)
     names = [n for n in ("sfh_dpl_alpha", "sfh_dpl_log_total_mass", "noise_frac_cal")]
     names = [n for n in names if n in physical]
