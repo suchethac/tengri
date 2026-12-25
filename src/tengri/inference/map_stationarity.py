@@ -20,10 +20,10 @@ from tengri.inference.curvature import derivatives
 #: Newton-decrement bar [nats] below which a MAP point counts as stationary (#3205).
 MAP_DECREMENT_BAR = 1e-8
 
-#: Jitted programs per loss, keyed weakly on the loss, so a repeated certificate on one
-#: objective reuses its compiled programs. Each entry holds the loss only through a weak
-#: reference, so a dropped loss frees its entry.
-_PROGRAMS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+#: Jitted certificate program per loss, keyed weakly on the loss, so a repeated
+#: certificate on one objective reuses its compiled program. Each entry holds the
+#: loss only through a weak reference, so a dropped loss frees its entry.
+_CERTIFICATE_CACHE: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
 def _live_loss(loss: Callable):
@@ -67,43 +67,14 @@ def _certificate_program(live: Callable):
     return jax.jit(measure)
 
 
-def _programs(loss: Callable):
-    """``(value_and_grad, certificate)`` jitted for ``loss``, built once."""
-    entry = _PROGRAMS.get(loss)
+def _certificate(loss: Callable):
+    """The certificate jitted for ``loss``, built once."""
+    entry = _CERTIFICATE_CACHE.get(loss)
     if entry is None:
         live = _live_loss(loss)
-        entry = (
-            jax.jit(jax.value_and_grad(live)),
-            _certificate_program(live),
-        )
-        _PROGRAMS[loss] = entry
+        entry = _certificate_program(live)
+        _CERTIFICATE_CACHE[loss] = entry
     return entry
-
-
-def compiled_value_and_grad(loss: Callable):
-    """Return the jitted ``value_and_grad`` of ``loss``, built once.
-
-    Parameters
-    ----------
-    loss : callable
-        ``loss(vec) -> scalar``, or ``loss(vec, data) -> scalar`` when the data is passed
-        to the returned callable.
-
-    Returns
-    -------
-    value_and_grad : callable
-        ``value_and_grad(x, data=None) -> (value, grad)``, jitted.
-
-    Notes
-    -----
-    Keyed on the identity of ``loss``: pass the same object to reuse the compiled
-    program, a new object compiles afresh. The entry is dropped with ``loss``.
-
-    ``data`` is a traced argument, not a closure constant, so one compile serves every
-    dataset of the same shape (#3530). ``data=None`` calls ``loss(vec)``.
-    """
-    value_and_grad, _ = _programs(loss)
-    return lambda x, data=None: value_and_grad(x, data)
 
 
 @dataclass(frozen=True)
@@ -153,7 +124,8 @@ def stationarity(loss: Callable, x: jax.Array, data=None) -> Stationarity:
         Standardized point at which to measure. Values are O(1) by construction, so
         float32 runs represent the gradient and Hessian without scale issues.
     data : pytree, optional
-        Passed to ``loss`` as a traced argument (see :func:`compiled_value_and_grad`).
+        Passed to ``loss`` as a traced argument, so one compile serves every dataset of
+        the same shape. ``data=None`` calls ``loss(vec)``.
 
     Returns
     -------
@@ -170,7 +142,7 @@ def stationarity(loss: Callable, x: jax.Array, data=None) -> Stationarity:
     Hessian is reported as ``hessian_finite=False`` with a NaN decrement, never as a zero
     decrement.
     """
-    _, certificate = _programs(loss)
+    certificate = _certificate(loss)
     value, grad_norm, decrement, positive_definite, hessian_finite = jax.device_get(
         certificate(jnp.asarray(x), data)
     )
