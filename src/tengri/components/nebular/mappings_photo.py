@@ -537,6 +537,8 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
     """
 
     config_name: ClassVar[str] = "mappings"
+    # Native hat-unit SED rendering (#1388).
+    hat_native_sed: ClassVar[bool] = True
     supports_split_sed: ClassVar[bool] = True
     line_fraction_policy: ClassVar[bool] = False
     reads: ClassVar[tuple[str, ...]] = ("lnu_age", "ssp_ages_yr")
@@ -1008,6 +1010,7 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
         neb_fesc: float = DEFAULT_NEB_FESC,
         neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
         line_sigma_kms: float = 0.0,
+        sed_unit_log10: float = 0.0,
         **_kwargs,
     ) -> jnp.ndarray:
         """Compute nebular emission line SED on the SSP wavelength grid.
@@ -1035,11 +1038,15 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
             Ionizing photon escape fraction [0, 1]. Default: 0.0.
         neb_fesc_lya : float, optional
             Ly-alpha specific escape fraction [0, 1]. Default: 0.0.
+        sed_unit_log10 : float, optional
+            log10 of the SED unit [dex]. Default: 0.0. Only 0.0 and
+            ``SED_UNIT_LOG10_F32`` (a division by exactly 2**100) are valid.
 
         Returns
         -------
         array, shape (n_wave,)
-            Nebular emission line SED [erg/s/Hz] on the SSP wavelength grid.
+            Nebular emission line SED, L_nu / 10**sed_unit_log10 [erg/s/Hz / U],
+            on the SSP wavelength grid.
 
         Notes
         -----
@@ -1073,9 +1080,10 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
             neb_fesc_lya=neb_fesc_lya,
         )
 
-        # The SED is in erg/s/Hz, so the Lsun line luminosities are converted here.
+        # Preserve the unit-0 arithmetic exactly; fold the hat scale into conversion (#1388).
+        lsun_erg = _LSUN_ERG / 2.0**100 if sed_unit_log10 != 0.0 else _LSUN_ERG
         return render_nebular_lines(
-            jnp.asarray(line_wave), jnp.asarray(line_lum) * _LSUN_ERG, ssp_wave, line_sigma_kms
+            jnp.asarray(line_wave), jnp.asarray(line_lum) * lsun_erg, ssp_wave, line_sigma_kms
         )
 
     def cache_key(self) -> tuple:

@@ -1991,7 +1991,7 @@ class _CatalogFitterOriginal:
         Adaptation convention, and why it is per galaxy
         ----------------------------------------------
         Every sampler on this path adapts **per galaxy, inside the vmap**. The
-        rejected alternative (the removed ``Fitter.fit_batch``) ran one adaptation
+        rejected alternative ran one adaptation
         on the first galaxy and reused it for the rest; that is rejected
         because it makes each galaxy's step size a function of
         whichever galaxy happened to be first, so a galaxy's posterior would
@@ -2395,14 +2395,14 @@ class _CatalogFitterOriginal:
             all_line_err,
         )
         if n_dev > 1:
-            all_positions, all_divergent, all_fallback, all_expansions = self._sharded_vmap(
+            all_positions, all_divergent, all_fallback, *rest = self._sharded_vmap(
                 run_one, xs, dev_list, fitter._data_args
             )
         else:
-            all_positions, all_divergent, all_fallback, all_expansions = map_with_shared(
+            all_positions, all_divergent, all_fallback, *rest = map_with_shared(
                 run_one, xs, fitter._data_args, batch_size=K
             )
-        all_expansions = None if all_expansions is None else np.asarray(all_expansions[:n_gal])
+        all_expansions = np.asarray(rest[0][:n_gal]) if rest else None
         all_positions = all_positions[:n_gal]
         n_returned = int(all_positions.shape[1]) // int(n_samples)
         all_divergent = all_divergent[:n_gal]

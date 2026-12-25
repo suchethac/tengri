@@ -426,7 +426,7 @@ def test_parameters_agn_axis_grids_rejects_non_composable():
 
     with pytest.raises(ValueError, match="requires agn_model='composable'"):
         Parameters(
-            agn_model="qsogen",
+            agn_model="skirtor_stalevski",
             agn_axis_grids={"agn_log_lbol": np.array([43.0, 45.0, 47.0])},
         )
 

@@ -536,7 +536,14 @@ class Parameters:
             neb_logU=Uniform(-4.0, -1.0),
             neb_fesc_lya=Uniform(0.0, 1.0),
             # AGN (qsogen empirical quasar)
-            agn_model="qsogen",
+            agn_model="composable",
+            agn_disc_block="qsogen",
+            agn_nlr_block="none",
+            agn_blr_block="qsogen",
+            agn_feii_block="qsogen_balmer",
+            agn_torus_block="qsogen",
+            agn_attenuation_block="qsogen_smc",
+            agn_norm="independent",
             agn_log_lbol=Uniform(6.42, 12.42),
             # IGM
             apply_igm=True,
@@ -641,6 +648,28 @@ class Parameters:
                 f"igm_model={self.igm_model!r} has no CGM damping wing"
             )
         self.dla = kwargs.pop("dla", False)
+        # A deprecated preset name is its composable recipe from here on. The recipe replaces the
+        # "none" the grammar puts in kwargs for each block; any other selector that differs from
+        # it is the caller's own, and is refused rather than dropped. The grammar's structural
+        # pass builds the same spec a second time, so only the final one warns.
+        from tengri.components.agn.unified import preset_recipe, warn_preset_deprecated
+
+        preset = preset_recipe(kwargs.get("agn_model"))
+        if preset is not None:
+            clashes = {
+                key: kwargs[key]
+                for key in (*preset, "agn_lines_block")
+                if key != "agn_model" and kwargs.get(key) not in (None, "none", preset.get(key))
+            }
+            if clashes:
+                raise ParameterError(
+                    f"agn_model={kwargs['agn_model']!r} is a fixed recipe and cannot be combined "
+                    f"with {clashes}. Write the recipe out and change the selector there; "
+                    f"{kwargs['agn_model']!r} stands for {preset}."
+                )
+            if not defer_resource_paths:
+                warn_preset_deprecated(kwargs["agn_model"])
+            kwargs = {**kwargs, **preset}
         self.agn_model = kwargs.pop("agn_model", None)
         # AGN block-recipe selectors (consumed when agn_model="composable").
         # Validation of the (category, name) pair is deferred to

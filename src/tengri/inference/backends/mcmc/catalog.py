@@ -27,8 +27,8 @@ conflated
 --------------------------------------------------------------------------
 1. **Per-galaxy adaptation inside the vmap** — what this module does, for all
    three samplers it carries. Each lane adapts to its own posterior.
-2. **One adaptation on the first galaxy, reused for all** —
-   the removed ``Fitter.fit_batch``. Cheaper, and *wrong for a catalog*: every
+2. **One adaptation on the first galaxy, reused for all**.
+   Cheaper, and *wrong for a catalog*: every
    galaxy's step size would then be a function of whichever galaxy happened to
    be first, so its posterior would depend on batch composition.
 3. **Adaptation across a chain ensemble** — ChEES (and MEADS). This is a third
@@ -757,9 +757,7 @@ def build_catalog_mcmc_engine(
     -------
     run_one : callable
         ``(init_flat, key, data, noise, presence, redshift, line_flux_obs,
-        line_flux_err, shared) -> (positions, divergent)`` (or, when
-        ``return_metric_info=True``, ``(positions, divergent, fallback, expansions)``;
-        ``expansions`` is None for samplers without tree depth) with ``positions`` shape
+        line_flux_err, shared) -> (positions, divergent)`` with ``positions`` shape
         ``(n_chains * n_samples, D)`` and ``divergent`` shape
         ``(n_chains * n_samples,)``. ``shared`` is the template ``data_args``
         pytree, ``_jit_inputs`` included; it is the same for every galaxy and must be
@@ -1010,8 +1008,10 @@ def build_catalog_mcmc_engine(
             divergent = divergent | ~metric_ok
         positions = positions.reshape(-1, positions.shape[-1])
         divergent = divergent.reshape(-1)
-        if return_metric_info:
+        if return_metric_info and expansions is not None:
             return positions, divergent, fallback, expansions
+        if return_metric_info:
+            return positions, divergent, fallback
         return positions, divergent
 
     return run_one, unravel_fn

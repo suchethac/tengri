@@ -1462,7 +1462,7 @@ def fit_spectra_catalog_mcmc(
             options=options,
         )
 
-        positions, divergent, _fallback, expansions = map_with_shared(
+        positions, divergent, _fallback, *rest = map_with_shared(
             one_galaxy,
             (starts, jax.random.split(sample_key, n_gal), batch),
             flat[3],
@@ -1477,12 +1477,12 @@ def fit_spectra_catalog_mcmc(
         latents = jax.vmap(unravel_fn)(positions.reshape(-1, positions.shape[-1]))
         physical = _to_physical(model, latents)
         depth_diagnostics = [{} for _ in range(n_gal)]
-        if expansions is not None:
+        if rest:
             max_num_doublings = int(
                 engine_kwargs.get("max_num_doublings", DEFAULT_MAX_NUM_DOUBLINGS)
             )
             for i in range(n_gal):
-                stats = _tree_depth_stats(np.asarray(expansions[i]), max_num_doublings)
+                stats = _tree_depth_stats(np.asarray(rest[0][i]), max_num_doublings)
                 depth_diagnostics[i] = stats
                 if problem := tree_depth_problem(stats["frac_max_depth"]):
                     depth_diagnostics[i]["convergence_problems"] = [problem]
