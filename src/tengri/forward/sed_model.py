@@ -1341,7 +1341,7 @@ def _validate_nebular_lines_in_spectrum(spec, observation) -> None:
     ValueError
         If ``publish_line_fraction`` is set with DIG active, or
         ``nebular_lines=False`` is requested without the Cue fraction or with a
-        dust model that leaves ``sed_nebular`` unattenuated.
+        dust model outside ``_DUST_MODELS_FOR_NEBULAR_LINES_OFF``.
     """
     from tengri.components.nebular.nebular_grid_precompute import _dig_may_be_active
     from tengri.observation.observation import NEBULAR_LINES_OFF_NEEDS_FRACTION

@@ -293,6 +293,10 @@ class DustAttenuationSEDComponent(TemplateThreading):
         ``nebular_restband_lnu_attenuated_precomp``), so the photometry
         projectors apply the screen where the emission is.
 
+        ``sed_shock`` is declared for the same two reasons: the shock component
+        must run before the screen for its light to be reddened and to heat the
+        dust, and :meth:`apply` reads it for the band integrals.
+
         ``line_waves`` / ``line_lums`` ARE read directly: :meth:`apply`
         reddens the discrete catalog and publishes ``line_lums_attenuated``
         (#1867). The ``sed_nebular`` edge already sequences nebular first, so
@@ -324,6 +328,11 @@ class DustAttenuationSEDComponent(TemplateThreading):
                 "Absent/0.0 for BakedIn or at the neb_fdust_frac Fixed(0.0) "
                 "default.",
             ),
+        )
+        sed_shock = DerivedKey(
+            "sed_shock",
+            "erg/s/Hz",
+            "Shock emission folded into sed_intrinsic before the screen",
         )
         sed_nebular = DerivedKey(
             "sed_nebular",
@@ -371,6 +380,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
                     "dex",
                     "INTRINSIC log10 line luminosities to redden (#1867); absent for BakedIn",
                 ),
+                sed_shock,
                 *lyc_keys,
             )
         else:
@@ -393,6 +403,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
                     "dex",
                     "INTRINSIC log10 line luminosities to redden (#1867); absent for BakedIn",
                 ),
+                sed_shock,
                 *lyc_keys,
             )
 
@@ -604,7 +615,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
             warn_if_corrupt,
         )
         from tengri.utils.physics_constants import C_AA
-        from tengri.utils.scale import log10_add, pow10
+        from tengri.utils.scale import log10_add, log10_add_signed, pow10
 
         nu = C_AA / state.wave  # Hz
         # Absorbed luminosities are ~1e43 erg/s (outside float32) so the
@@ -615,6 +626,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
         # The LUT was built with the stellar SED only; for single-component
         # models without a nebular component (the canonical case), it captures
         # the full absorption.
+        _sed_shock = state.derived.get("sed_shock")
         eb_lut = None
         if isinstance(template_data, dict):
             _dir = template_data.get("dust_ir")
@@ -683,11 +695,11 @@ class DustAttenuationSEDComponent(TemplateThreading):
                 log_neb, sign_neb = self._nebular_grid_absorbed(
                     state, jnp.asarray(0.0), jnp.asarray(params["dust_tau_v"])
                 )
-                log_l_absorbed = log10_add(
+                log_l_absorbed, sign_absorbed = log10_add_signed(
                     log_stellar, log_neb, sign_a=sign_stellar, sign_b=sign_neb
                 )
             elif _sed_neb is None:
-                log_l_absorbed = log_stellar
+                log_l_absorbed, sign_absorbed = log_stellar, sign_stellar
             else:
                 sed_neb = jnp.asarray(_sed_neb)
                 log_neb, sign_neb = bolometric_absorbed_log10(
@@ -698,8 +710,21 @@ class DustAttenuationSEDComponent(TemplateThreading):
                     lyman_cutoff_aa=_eb_cutoff,
                     sed_unit_log10=state.sed_unit_log10,
                 )
-                log_l_absorbed = log10_add(
+                log_l_absorbed, sign_absorbed = log10_add_signed(
                     log_stellar, log_neb, sign_a=sign_stellar, sign_b=sign_neb
+                )
+            # The table holds stellar light only, so the shock's share is added too.
+            if _sed_shock is not None:
+                log_shock, sign_shock = bolometric_absorbed_log10(
+                    _sed_shock,
+                    _sed_shock * attenuation,
+                    nu,
+                    wave=state.wave,
+                    lyman_cutoff_aa=_eb_cutoff,
+                    sed_unit_log10=state.sed_unit_log10,
+                )
+                log_l_absorbed = log10_add(
+                    log_l_absorbed, log_shock, sign_a=sign_absorbed, sign_b=sign_shock
                 )
         else:
             # Full integral: ``state.sed_intrinsic`` is the sum of every emitter that ran
@@ -808,20 +833,23 @@ class DustAttenuationSEDComponent(TemplateThreading):
             L_absorbed=l_absorbed,
             log_L_ir=log_l_ir,
             log_L_absorbed=log_l_absorbed,
-            sed_dust_attenuated=attenuated,
         )
         if sed_agn_lines_unatt is not None:
             derived_overrides["sed_agn_lines_attenuated"] = sed_agn_lines_unatt * attenuation
-        _sed_shock_unatt = state.derived.get("sed_shock")
-        if _sed_shock_unatt is not None:
-            derived_overrides["sed_shock_attenuated"] = jnp.asarray(_sed_shock_unatt) * attenuation
-            derived_overrides["sed_shock_screen"] = attenuation
         _sed_neb_unatt = state.derived.get("sed_nebular")
+        stellar_attenuated = attenuated
         if _sed_neb_unatt is not None:
             # Republished reddened, as two-component dust does, so the spectrum split gives the
             # attenuated lines to the instrument-only kernel (#3438).
             derived_overrides["sed_nebular"] = jnp.asarray(_sed_neb_unatt) * attenuation
             derived_overrides["sed_nebular_screen"] = attenuation
+            stellar_attenuated = stellar_attenuated - derived_overrides["sed_nebular"]
+        if _sed_shock is not None:
+            derived_overrides["sed_shock_attenuated"] = _sed_shock * attenuation
+            derived_overrides["sed_shock_screen"] = attenuation
+            stellar_attenuated = stellar_attenuated - derived_overrides["sed_shock_attenuated"]
+        # The gas light has its own keys, so the published parts add up to the total.
+        derived_overrides["sed_dust_attenuated"] = stellar_attenuated
 
         # Discrete emission-line catalog, reddened with this component's single
         # screen (#1867, #2223). The two-component component does the same in
@@ -948,6 +976,32 @@ class DustAttenuationSEDComponent(TemplateThreading):
                             lines=neb_lines,
                         )
                     )
+
+            if _sed_shock is not None:
+                from tengri.components._band_projection import project_additive_onto_photometry
+                from tengri.observation.line_projection import shock_line_split
+                from tengri.parameters.resolve import require_redshift
+
+                # Screened where the shock lines are, as for the nebular emission above.
+                sed_shock_reddened = _sed_shock * attenuation
+                derived_overrides["sed_shock_attenuated_precomp"] = sed_shock_reddened
+                derived_overrides["shock_phot_lnu_attenuated_precomp"] = (
+                    project_additive_onto_photometry(
+                        None,
+                        sed_shock_reddened,
+                        state.wave,
+                        filter_eff,
+                        state.derived.get("phot_band_spec"),
+                        jnp.asarray(require_redshift(params, "components.dust.component.apply")),
+                        lines=shock_line_split(
+                            state.derived,
+                            sed_shock_reddened,
+                            state.wave,
+                            intrinsic=_sed_shock,
+                            screen=attenuation,
+                        ),
+                    )
+                )
 
             # The same screen on the REST band (#1148). ``phot_rest_fnu`` projects at
             # z=0, so its filter samples rest λ_pivot, not rest λ_pivot/(1+z): a

@@ -210,7 +210,7 @@ class WG00AttenuationSEDComponent(TemplateThreading):
         )
 
     def optional_inputs(self) -> tuple[DerivedKey, ...]:
-        """Nebular continuum read opportunistically, for ordering only.
+        """Nebular and shock emission read opportunistically, for ordering only.
 
         Declaring ``sed_nebular`` an optional input makes the pipeline
         topological sort (ADR-0006) place the nebular component *before*
@@ -221,13 +221,19 @@ class WG00AttenuationSEDComponent(TemplateThreading):
         continuum unattenuated (the single-screen analog of the
         two-component bug fixed in #668). BakedIn backends publish zeros, so
         this is a no-op there; the screen acts on the summed
-        ``sed_intrinsic`` and does not read the key directly.
+        ``sed_intrinsic`` and does not read the key directly. ``sed_shock``
+        is declared for the same reason.
         """
         return (
             DerivedKey(
                 "sed_nebular",
                 "erg/s/Hz",
                 "Nebular continuum folded into sed_intrinsic before the screen",
+            ),
+            DerivedKey(
+                "sed_shock",
+                "erg/s/Hz",
+                "Shock emission folded into sed_intrinsic before the screen",
             ),
             DerivedKey(
                 "log_L_lyc",
@@ -424,19 +430,23 @@ class WG00AttenuationSEDComponent(TemplateThreading):
             L_absorbed=l_absorbed,
             log_L_ir=log_l_ir,
             log_L_absorbed=log_l_absorbed,
-            sed_dust_attenuated=attenuated,
         )
         # The nebular light and the shock light are republished through the same screen as
         # the total, as the single-screen component does: the exact band projection reads the
         # lines through the node-by-node ratio of these to their intrinsic forms (#4255).
         _sed_neb = state.derived.get("sed_nebular")
+        stellar_attenuated = attenuated
         if _sed_neb is not None:
             derived_overrides["sed_nebular"] = jnp.asarray(_sed_neb) * attenuation
             derived_overrides["sed_nebular_screen"] = attenuation
+            stellar_attenuated = stellar_attenuated - derived_overrides["sed_nebular"]
         _sed_shock = state.derived.get("sed_shock")
         if _sed_shock is not None:
             derived_overrides["sed_shock_attenuated"] = jnp.asarray(_sed_shock) * attenuation
             derived_overrides["sed_shock_screen"] = attenuation
+            stellar_attenuated = stellar_attenuated - derived_overrides["sed_shock_attenuated"]
+        # The gas light has its own keys, so the published parts add up to the total.
+        derived_overrides["sed_dust_attenuated"] = stellar_attenuated
         # Attenuate line catalog if present in state (#2541).
         _line_waves = state.derived.get("line_waves")
         _log_line_lums = state.derived.get("log_line_lums")

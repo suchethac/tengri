@@ -107,10 +107,7 @@ def _rest_sed(*args):
     return np.asarray(state.wave), np.asarray(state.sed_intrinsic)
 
 
-# The shock runs after the screen of single_component and wg00, so those pairs are not here.
-CASES = [(dust, "nebular") for dust in sorted(DUST)] + [
-    (dust, "shock") for dust in ("none", "two_component", "age_binned")
-]
+CASES = [(dust, gas) for gas in sorted(GAS) for dust in sorted(DUST)]
 
 
 @pytest.mark.parametrize("sigma_v", [0.0, 300.0])
@@ -141,7 +138,7 @@ def test_spectrum_table_with_shock_matches_the_exact_spectrum(dust, sigma_v):
 
 
 @pytest.mark.parametrize("gas", sorted(GAS))
-@pytest.mark.parametrize("dust", ["two_component", "age_binned"])
+@pytest.mark.parametrize("dust", sorted(set(DUST) - {"none"}))
 def test_the_component_breakdown_sums_to_the_total(dust, gas):
     parts = _model(dust, gas, 0.0).predict({}).sed.components
     names = ("sed_attenuated", "sed_nebular", "sed_shock")

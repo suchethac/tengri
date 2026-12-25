@@ -1533,8 +1533,8 @@ def state_to_sed_components(state: Any) -> dict:
         - ``sed_intrinsic``: stellar pre-attenuation,
           ``sum(lnu_age, axis=0)``;
         - ``sed_attenuated``: stellar post-attenuation
-          (``sed_dust_attenuated``; falls back to intrinsic when no
-          dust adapter ran);
+          (``sed_dust_attenuated``; without dust, the starlight left
+          after the gas absorbs ionizing photons);
         - ``sed_nebular``, ``sed_shock``, ``sed_dust_ir``, ``sed_agn``,
           ``sed_molecular`` (H2 lines), ``sed_radio``, ``sed_xray``, each
           component's own published contribution (zeros when the component
@@ -1568,9 +1568,14 @@ def state_to_sed_components(state: Any) -> dict:
     sed_intrinsic_stellar = jnp.sum(jnp.asarray(lnu_age), axis=0)
 
     # Stellar post-attenuation. ``sed_dust_attenuated`` is the canonical
-    # key (DustSEDComponent); fall back to stellar intrinsic when no
-    # dust adapter ran.
-    sed_attenuated_stellar = jnp.asarray(derived.get("sed_dust_attenuated", sed_intrinsic_stellar))
+    # key (DustSEDComponent). When no dust adapter ran, only the gas removes
+    # starlight: the ionizing photons the nebular component reprocessed.
+    sed_attenuated_stellar = jnp.asarray(
+        derived.get(
+            "sed_dust_attenuated",
+            sed_intrinsic_stellar * derived.get("lyc_transmission", 1.0),
+        )
+    )
 
     result = {
         "wavelength": wave,
