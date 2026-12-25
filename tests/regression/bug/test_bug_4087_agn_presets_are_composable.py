@@ -121,17 +121,17 @@ def test_a_selector_that_repeats_the_preset_is_accepted():
 def test_an_ir_fraction_out_of_reach_does_not_create_power(name, synthetic_ssp_wide):
     """The torus covers at most the whole disc, so the AGN emits at most ``agn_log_lbol``.
 
-    The preset's norm did not reach the ``agn_ir_frac`` coupling, which then asked for a covering
-    factor above 1: a 1e10 Lsun AGN emitted 3e10 Lsun at ``agn_ir_frac = 0.3``.
+    The host emits 2e7 Lsun in the IR, so ``agn_ir_frac = 0.6`` asks a 1e7 Lsun AGN for a
+    covering factor of 3. The preset's norm did not reach the coupling, which applied it.
     """
     model = _build(
-        synthetic_ssp_wide, name, log_lbol=Fixed(10.0), ir_frac=Fixed(0.3), lum_ratio=Fixed(1.0)
+        synthetic_ssp_wide, name, log_lbol=Fixed(7.0), ir_frac=Fixed(0.6), lum_ratio=Fixed(1.0)
     )
     state = model.predict_state({})
     assert float(state.derived["agn_ir_frac_saturated"]) == 1.0
     nu = C_AA / np.asarray(state.wave)
     power = -np.trapezoid(np.asarray(state.derived["sed_agn"]), nu) / L_SUN
-    assert 0.0 < power < 1.01e10
+    assert 0.0 < power < 1.01e7
 
 
 def test_the_skirtor_preset_follows_cigale_skirtor2016(synthetic_ssp_wide):
