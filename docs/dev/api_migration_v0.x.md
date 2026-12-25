@@ -1627,10 +1627,6 @@ Catalog fitting is now unified under the `Catalog` class.
 | `verbose` | `.fit(verbose=...)` | `.fit()` method |
 
 ```python
-# Before
-posts = tengri.fit_batch(model, table, flux_cols, err_cols, redshift_col="z", method="map")
-
-# After
 fwd = tengri.ForwardModel.build(sed=model)
 cat = tengri.Catalog(
     fwd, table, flux_cols=flux_cols, err_cols=err_cols, redshift_col="z", flux_unit="cgs_fnu"
