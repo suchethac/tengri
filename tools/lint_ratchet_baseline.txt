@@ -5,8 +5,7 @@ BLE001	src/tengri/__init__.py	2
 BLE001	src/tengri/_tutorials.py	2
 BLE001	src/tengri/analysis/plotting/convergence.py	1
 BLE001	src/tengri/analysis/plotting/posterior_1d.py	1
-BLE001	src/tengri/citations/bibliography.py	1
-BLE001	src/tengri/citations/collect.py	2
+BLE001	src/tengri/citations/collect.py	1
 BLE001	src/tengri/components/agn/_nthcomp.py	1
 BLE001	src/tengri/config/display.py	2
 BLE001	src/tengri/facade.py	3
