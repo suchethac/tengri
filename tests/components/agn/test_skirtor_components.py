@@ -13,12 +13,12 @@ pytestmark = pytest.mark.bounds
 import tempfile
 from pathlib import Path
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 
 from tests._bounds import assert_non_negative
 from tests._grad_parity import assert_grad_matches_fd
+from tests._jit_parity import assert_jit_matches_eager
 
 
 @pytest.fixture()
@@ -187,11 +187,7 @@ class TestJITAndGradients:
         fn = create_skirtor_components_from_grid(v3_grid_path)
         wavelength = jnp.logspace(1, 7, 100)
 
-        @jax.jit
-        def compute(w):
-            return fn(w, agn_log_lbol=44.0)
-
-        result = compute(wavelength)
+        result = assert_jit_matches_eager(fn, wavelength, agn_log_lbol=44.0)
         chex.assert_tree_all_finite(result.total)
 
     def test_grad_through_components(self, v3_grid_path):

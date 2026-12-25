@@ -21,6 +21,7 @@ from tengri.utils.cosmology import (
     angular_diameter_distance_mpc,
     luminosity_distance_mpc,
 )
+from tests._jit_parity import assert_jit_matches_eager
 
 
 def test_distance_relationship_dl_da_consistent_with_redshift_squared():
@@ -75,11 +76,10 @@ def test_distance_jit_and_grad_compatible():
     No synthesizer parallel — tengri-specific because synthesizer is numpy-eager.
     """
 
-    @jax.jit
     def dl_grad(z):
         return luminosity_distance_mpc(z)
 
-    val = float(dl_grad(1.5))
+    val = float(assert_jit_matches_eager(dl_grad, 1.5))
     assert jnp.isfinite(val) and val > 0
     grad_fn = jax.grad(lambda z: luminosity_distance_mpc(z))
     g = float(grad_fn(1.5))

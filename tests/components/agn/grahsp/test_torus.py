@@ -92,20 +92,37 @@ def test_torus_normalization_at_12um(fixture):
 
 
 def test_jit_compatible():
-    import jax
     import jax.numpy as jnp
 
     from tengri.components.agn.grahsp.torus import (
         si_feature,
         torus_dust_continuum,
     )
+    from tests._jit_parity import assert_jit_matches_eager
 
-    fn1 = jax.jit(torus_dust_continuum)
-    out = fn1(jnp.array([1000.0, 12000.0, 50000.0]), 1.0e36, 0.4, 20.0, 0.5, 3.0, 0.5, 1.0)
+    # Test torus_dust_continuum with parity check
+    out = assert_jit_matches_eager(
+        torus_dust_continuum,
+        jnp.array([1000.0, 12000.0, 50000.0]),
+        1.0e36,
+        0.4,
+        20.0,
+        0.5,
+        3.0,
+        0.5,
+        1.0,
+    )
     chex.assert_shape(out, (3,))
     chex.assert_tree_all_finite(out)
-    fn2 = jax.jit(si_feature)
-    out2 = fn2(jnp.array([8000.0, 9841.0, 14224.0, 20000.0]), 1.0e36, 0.4, 1.0)
+
+    # Test si_feature with parity check
+    out2 = assert_jit_matches_eager(
+        si_feature,
+        jnp.array([8000.0, 9841.0, 14224.0, 20000.0]),
+        1.0e36,
+        0.4,
+        1.0,
+    )
     chex.assert_tree_all_finite(out2)
 
 

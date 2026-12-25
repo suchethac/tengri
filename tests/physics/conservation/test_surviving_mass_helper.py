@@ -34,6 +34,7 @@ from tengri.components.stellar.sps.dsps_wrapper import SSPData
 # Age of the universe today [yr], from the default cosmology — never a
 # literal. SFH formation anchor (age_gyr) for dpl/lnorm shape tests.
 from tengri.cosmology import age_at_z0 as _age_at_z0
+from tests._jit_parity import assert_jit_matches_eager
 
 _AGE_UNIV_YR = float(_age_at_z0()) * 1e9
 
@@ -127,14 +128,13 @@ class TestSurvivingMassHelper:
         """The helper closure JIT-compiles cleanly."""
         ssp = _make_synthetic_ssp(f_surv_value=0.7)
 
-        @jax.jit
         def m_surv_jit(log_total_mass, tau):
             sfr = declining_exponential(
                 T_LOOKBACK, log_total_mass=log_total_mass, tau=tau, age=12e9
             )
             return predict_surviving_mass(sfr, T_LOOKBACK, ssp)
 
-        out = float(m_surv_jit(10.0, 2e9))
+        out = float(assert_jit_matches_eager(m_surv_jit, 10.0, 2e9))
         assert out > 0 and np.isfinite(out)
 
     def test_raises_without_mass_remaining_table(self):

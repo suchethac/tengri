@@ -15,6 +15,7 @@ from tengri.components.molecular.h2_levels import (
     load_h2_levels,
 )
 from tengri.config.exceptions import ConfigError, ParameterError
+from tests._jit_parity import assert_jit_matches_eager
 
 LADDERS = np.array([np.arange(0, 16, 2), np.arange(1, 16, 2)])
 TEMPERATURE = np.array([100.0, 316.0, 1000.0, 3900.0])
@@ -237,12 +238,11 @@ def test_gradients_under_jit():
     """d ln b / d (log n_H2, log H/H2) against central differences."""
     levels = load_h2_levels(TEMPERATURE)
 
-    @jax.jit
     def ln_b(x):
         return jnp.log(h2_departure_coefficients(10.0 ** x[0], 10.0 ** x[1], levels))
 
     x = jnp.array([4.5, -1.1])
-    grad = jax.jacrev(ln_b)(x)
+    grad = assert_jit_matches_eager(jax.jacrev(ln_b), x)
     for i in range(2):
         step = 1e-5 * jnp.eye(2)[i]
         numeric = (ln_b(x + step) - ln_b(x - step)) / 2e-5

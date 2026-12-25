@@ -24,6 +24,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tests._bounds import assert_non_negative
+from tests._jit_parity import assert_jit_matches_eager
 
 
 def fd_grad(f, x: float, eps: float = 1e-4) -> float:
@@ -621,8 +622,10 @@ class TestSKIRTORJIT:
         """JIT of grad agrees with FD for agn_tau_skirtor."""
         from tengri.components.agn.skirtor import skirtor_analytic
 
-        fn = jax.jit(jax.grad(lambda tau: jnp.sum(skirtor_analytic(wave, agn_tau_skirtor=tau))))
-        grad_jax = float(fn(7.0))
+        def grad_fn(tau):
+            return jax.grad(lambda t: jnp.sum(skirtor_analytic(wave, agn_tau_skirtor=t)))(tau)
+
+        grad_jax = float(assert_jit_matches_eager(grad_fn, 7.0))
 
         def f_scalar(tau: float) -> float:
             return float(jnp.sum(skirtor_analytic(wave, agn_tau_skirtor=tau)))

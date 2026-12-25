@@ -59,6 +59,7 @@ from tengri.components.stellar.sfh.mean_sfh import (
     sfhdelayed,
     window_weight,
 )
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.regression_bug
 
@@ -279,5 +280,5 @@ def test_jit_and_vmap_safe():
     def one(age):
         return jnp.sum(sfh2exp(_T, 10.0, 4e9, 3e8, 0.1, age, 5e8))
 
-    out = jax.jit(jax.vmap(one))(ages)
+    out = assert_jit_matches_eager(jax.vmap(one), ages)
     assert out.shape == (3,) and bool(jnp.all(jnp.isfinite(out)))

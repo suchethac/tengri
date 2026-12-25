@@ -43,6 +43,7 @@ import numpy as np
 import pytest
 
 from tengri.observation.spectrum import apply_lsf
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.regression_bug
 
@@ -183,11 +184,10 @@ def test_still_usable_under_jit_with_the_grid_closed_over():
     wave = jnp.asarray(_GRIDS["linear_3000_10000"])
     probe = jnp.asarray(_probe(_GRIDS["linear_3000_10000"]))
 
-    @jax.jit
     def run(sigma_v):
         return apply_lsf(probe, wave, 1.0e8, sigma_v_kms=sigma_v)
 
-    out = run(200.0)
+    out = assert_jit_matches_eager(run, 200.0)
     assert out.shape == probe.shape
     assert bool(jnp.all(jnp.isfinite(out)))
 

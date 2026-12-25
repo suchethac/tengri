@@ -36,6 +36,7 @@ from scipy.special import stdtrit
 from scipy.stats import norm, t as scipy_t
 
 from tengri.parameters.priors import StudentT
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.bounds
 
@@ -268,8 +269,7 @@ class TestStudentTJIT:
         """JIT of unstandardize is finite."""
         prior = StudentT(mu=0.0, sigma=1.0, df=float(df))
 
-        jitted_unstandardize = jax.jit(prior.unstandardize)
-        theta = jitted_unstandardize(jnp.array(xi))
+        theta = assert_jit_matches_eager(prior.unstandardize, jnp.array(xi))
         assert np.isfinite(float(theta))
 
     @pytest.mark.parametrize("df", _DF_VALUES[:3])
@@ -278,11 +278,10 @@ class TestStudentTJIT:
         """JIT of grad(unstandardize) is finite, including exactly at xi=0."""
         prior = StudentT(mu=0.0, sigma=1.0, df=float(df))
 
-        @jax.jit
-        def grad_unstandardize(x):
-            return jax.grad(prior.unstandardize)(x)
+        def g(x):
+            return prior.unstandardize(x)
 
-        grad_val = grad_unstandardize(jnp.array(xi))
+        grad_val = assert_jit_matches_eager(jax.grad(g), jnp.array(xi))
         # grad-assert: finite-only -- exactness against the analytic Jacobian
         # is checked (not merely finiteness) in
         # TestStudentTQuantileAccuracy.test_autodiff_jacobian_matches_analytic;

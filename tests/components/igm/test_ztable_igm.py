@@ -23,6 +23,7 @@ from tengri.components.stellar.sps.precompute import (
 from tengri.utils.filter_convention import FilterConvention
 from tests._bounds import assert_non_negative
 from tests._grad_parity import assert_grad_matches_fd
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.bounds
 
@@ -318,10 +319,9 @@ class TestIGMGradients:
             ssp_data, fw, ft, n_z=10, apply_igm=True, convention=FilterConvention.BESSELL
         )
 
-        @jax.jit
         def fn(z):
             return interpolate_igm_ztable(zt.igm_trans_table, zt.z_grid, z)
 
-        result = fn(0.5)
+        result = assert_jit_matches_eager(fn, 0.5)
         chex.assert_tree_all_finite(result)
         chex.assert_shape(result, (3,))

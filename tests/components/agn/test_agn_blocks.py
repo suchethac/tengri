@@ -14,7 +14,6 @@ from __future__ import annotations
 import warnings
 
 import chex
-import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -35,6 +34,7 @@ from tengri.components.agn.blocks.alternates import smc_prevot_block
 from tengri.components.agn.reddening import redden_disc
 from tests._data_skip import requires_grahsp
 from tests._grad_parity import assert_grad_matches_fd
+from tests._jit_parity import assert_jit_matches_eager
 
 # ──────────────────────────────────────────────────────────────────────
 # Registry
@@ -416,7 +416,6 @@ def test_runner_jit_compatible():
     """Selectors are static; param values are dynamic."""
     wave_aa = jnp.logspace(2, 6, 200)
 
-    @jax.jit
     def fwd(log_l5100, ebv):
         return composable_agn_l_nu(
             wave_aa,
@@ -431,7 +430,7 @@ def test_runner_jit_compatible():
             agn_grahsp_ebv=ebv,
         )
 
-    out = fwd(jnp.array(44.0), jnp.array(0.1))
+    out = assert_jit_matches_eager(fwd, jnp.array(44.0), jnp.array(0.1))
     chex.assert_equal_shape([out, wave_aa])
     chex.assert_tree_all_finite(out)
 
@@ -450,7 +449,6 @@ def test_composable_polar_dust_jit_and_grad():
     """
     wave_aa = jnp.logspace(2, 6, 200)
 
-    @jax.jit
     def fwd(ebv):
         return composable_agn_l_nu(
             wave_aa,
@@ -465,7 +463,7 @@ def test_composable_polar_dust_jit_and_grad():
             agn_polar_ebv=ebv,
         )
 
-    out = fwd(jnp.array(0.2))  # raised ConcretizationTypeError pre-fix
+    out = assert_jit_matches_eager(fwd, jnp.array(0.2))  # raised ConcretizationTypeError pre-fix
     chex.assert_equal_shape([out, wave_aa])
     chex.assert_tree_all_finite(out)
 

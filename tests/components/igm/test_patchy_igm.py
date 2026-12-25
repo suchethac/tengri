@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from tests._bounds import assert_non_negative
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.bounds
 
@@ -181,11 +182,10 @@ class TestPatchyIGMJitGrad:
         """igm_transmission_patchy is JIT-compilable."""
         from tengri.components.igm import igm_transmission_patchy
 
-        @jax.jit
         def _run(wave, z):
             return igm_transmission_patchy(wave, z, x_HI=0.5, R_bubble=1.0)
 
-        result = _run(wave_obs_broad, 7.0)
+        result = assert_jit_matches_eager(_run, wave_obs_broad, 7.0)
         chex.assert_tree_all_finite(result)
 
     def test_gradient_wrt_xhi(self, wave_obs_lya_region):

@@ -39,6 +39,7 @@ from tengri.utils.sed_quantities import (
     compute_log_uv_luminosity_1600,
     compute_uv_luminosity_1600,
 )
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.regression_bug
 
@@ -195,8 +196,12 @@ def test_jitted_gradient_wrt_sed_is_finite_and_nonzero(grid):
         sed_np = _power_law_sed(wave)
     wave_j = jnp.asarray(wave)
     sed = jnp.asarray(sed_np)
-    grad_lin = jax.jit(jax.grad(lambda s, w: compute_uv_luminosity_1600(s, w)))(sed, wave_j)
-    grad_log = jax.jit(jax.grad(lambda s, w: compute_log_uv_luminosity_1600(s, w)))(sed, wave_j)
+    grad_lin = assert_jit_matches_eager(
+        jax.grad(lambda s, w: compute_uv_luminosity_1600(s, w)), sed, wave_j
+    )
+    grad_log = assert_jit_matches_eager(
+        jax.grad(lambda s, w: compute_log_uv_luminosity_1600(s, w)), sed, wave_j
+    )
     for grad in (grad_lin, grad_log):
         assert bool(jnp.all(jnp.isfinite(grad)))
         assert float(jnp.sum(jnp.abs(grad))) > 0.0

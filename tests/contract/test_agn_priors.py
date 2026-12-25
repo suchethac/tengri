@@ -25,6 +25,8 @@ import jax.numpy as jnp
 import pytest
 from scipy import stats
 
+from tests._jit_parity import assert_jit_matches_eager
+
 pytestmark = pytest.mark.contract
 
 from tengri.parameters.agn_priors import (
@@ -164,8 +166,8 @@ class TestGaussianLogPrior:
         assert got == pytest.approx(expected, abs=1e-9)
 
     def test_jit_compiles(self):
-        f = jax.jit(gaussian_log_prior)
-        assert jnp.isfinite(f(0.0, 0.1, 0.05))
+        val = assert_jit_matches_eager(gaussian_log_prior, 0.0, 0.1, 0.05)
+        assert jnp.isfinite(val)
 
 
 class TestEnergyBalance:
@@ -211,7 +213,7 @@ class TestEnergyBalance:
         def f(l_gal_att, l_sb_emit):
             return prior_energy_balance(l_gal_att, l_sb_emit, mode="restrictive")
 
-        got = jax.jit(f)(1.0e44, 2.0e44)
+        got = assert_jit_matches_eager(f, 1.0e44, 2.0e44)
         assert jnp.isfinite(got)
 
 
@@ -253,7 +255,7 @@ class TestAGNFraction:
         )
 
     def test_jit_compiles(self):
-        got = jax.jit(prior_agn_fraction)(1.0e-25, 1.0e-25, 1.0e-30, 1.0, 2.0)
+        got = assert_jit_matches_eager(prior_agn_fraction, 1.0e-25, 1.0e-25, 1.0e-30, 1.0, 2.0)
         assert jnp.isfinite(got)
 
 

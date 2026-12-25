@@ -216,8 +216,9 @@ class TestDL07Tabulated:
         from tengri.components.dust.emission.emission import DUST_EMISSION_MODELS
 
         dl07 = DUST_EMISSION_MODELS["draine_li2007"]
-        dl07_jit = jax.jit(dl07, static_argnames=[])
-        sed = dl07_jit(ir_wave, 1e10, dust_umin=1.0, dust_gamma_dl=0.01, dust_qpah=2.5)
+        sed = assert_jit_matches_eager(
+            dl07, ir_wave, 1e10, dust_umin=1.0, dust_gamma_dl=0.01, dust_qpah=2.5
+        )
         chex.assert_tree_all_finite(sed)
         assert float(jnp.sum(sed)) > 0
 

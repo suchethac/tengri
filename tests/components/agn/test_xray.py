@@ -22,6 +22,7 @@ import numpy as np
 
 from tengri.components.xray import xray_agn_corona, xray_total, xray_xrb
 from tengri.utils.physics_constants import C_AA as _C_AA, KEV_TO_HZ as _KEV_TO_HZ
+from tests._jit_parity import assert_jit_matches_eager
 
 
 def fd_grad(f, x: float, eps: float = 1e-4) -> float:
@@ -224,8 +225,11 @@ class TestXRBNormalization:
 
     def test_jit_compatible(self):
         """xray_xrb is JIT-compilable."""
-        f = jax.jit(lambda sfr: xray_xrb(_WAVE_GRID, sfr=sfr, stellar_mass=1e10).sum())
-        result = float(f(1.0))
+
+        def f(sfr):
+            return xray_xrb(_WAVE_GRID, sfr=sfr, stellar_mass=1e10).sum()
+
+        result = float(assert_jit_matches_eager(f, 1.0))
         assert jnp.isfinite(result), "xray_xrb is not JIT-compatible"
 
 

@@ -15,6 +15,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.unit
 
@@ -230,20 +231,18 @@ class TestNonuniformTriweight:
         edges = edges_for_grid(tau_axis)
         grid = jnp.arange(8, dtype=jnp.float64)
 
-        @jax.jit
         def f(x):
             scatter = 0.5 * (tau_axis[1] - tau_axis[0])
             w = compute_grid_weights(x, tau_axis, scatter=scatter, edges=edges)
             return jnp.sum(w * grid)
 
-        @jax.jit
         def grad_f(x):
             return jax.grad(f)(x)
 
         # Should not raise
         x_test = jnp.asarray(1.5)
-        result = f(x_test)
-        grad_result = grad_f(x_test)
+        result = assert_jit_matches_eager(f, x_test)
+        grad_result = assert_jit_matches_eager(grad_f, x_test)
 
         assert np.isfinite(result), "Function result should be finite"
         assert np.isfinite(grad_result), "Gradient should be finite"

@@ -21,6 +21,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from tests._jit_parity import assert_jit_matches_eager
 
 from tengri import Uniform
 from tengri.config.exceptions import NonFiniteGradientError
@@ -98,7 +99,7 @@ class TestLinearPreconditioner:
         log_p = _gaussian_logdensity(_ill_conditioned_metric())
         pc = metric_preconditioner(negative_hessian_metric(log_p, jnp.zeros(6), 0.0))
         wrapped = pc.wrap(log_p)
-        g = jax.jit(jax.grad(wrapped))(jnp.ones(6), 0.0)
+        g = assert_jit_matches_eager(jax.grad(wrapped), jnp.ones(6), 0.0)
         assert g.shape == (6,)
         assert bool(jnp.all(jnp.isfinite(g)))
         assert jnp.any(g != 0.0), (

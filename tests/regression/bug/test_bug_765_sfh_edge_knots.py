@@ -23,7 +23,6 @@ here we guard the construction + the age-weight convergence that hold offline.
 Issue: https://github.com/suchethac/tengri/issues/765
 """
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -43,6 +42,7 @@ from tengri.components.stellar.sfh.nonparametric import (
     sfh_bin_edges_yr,
 )
 from tests._bounds import assert_non_negative
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.conservation
 
@@ -225,7 +225,7 @@ def test_edge_knot_sfh_is_jit_safe(synthetic_ssp_wide):
         },
         redshift=Fixed(0.0),
     )
-    sed = jax.jit(lambda p: model.predict_state(p).sed_intrinsic)({})
+    sed = assert_jit_matches_eager(lambda p: model.predict_state(p).sed_intrinsic, {})
     assert np.all(np.isfinite(np.asarray(sed)))
 
 

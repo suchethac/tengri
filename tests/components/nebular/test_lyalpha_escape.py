@@ -23,6 +23,7 @@ import numpy as np
 import pytest
 
 from tengri.components.nebular._shared import apply_lya_escape
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.bounds
 
@@ -96,11 +97,10 @@ class TestLyaEscapeScaling:
     def test_jit_compatible(self, toy_lines):
         waves, lums = toy_lines
 
-        @jax.jit
         def run(fesc_lya):
             return apply_lya_escape(lums, waves, fesc_lya)
 
-        result = run(0.5)
+        result = assert_jit_matches_eager(run, 0.5)
         chex.assert_equal_shape([result, lums])
         chex.assert_tree_all_finite(result)
 

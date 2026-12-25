@@ -17,6 +17,7 @@ import pytest
 from scipy.special import kve as scipy_kve
 
 from tests._grad_parity import assert_grad_matches_fd
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.regression_paper
 
@@ -338,7 +339,10 @@ class TestSpectrumAssembly:
         from tengri.components.agn.adaf import adaf_spectrum
 
         wave = jnp.asarray(np.logspace(1.0, 8.0, 200))
-        fn = jax.jit(lambda ll: adaf_spectrum(wave, agn_log_lbol=ll, agn_log_mbh=9.7).sum())
-        val = float(fn(9.0))
-        grad = float(jax.grad(fn)(9.0))
+
+        def fn(ll):
+            return adaf_spectrum(wave, agn_log_lbol=ll, agn_log_mbh=9.7).sum()
+
+        val = float(assert_jit_matches_eager(fn, 9.0))
+        grad = float(jax.grad(jax.jit(fn))(9.0))
         assert np.isfinite(val) and np.isfinite(grad) and grad != 0.0
