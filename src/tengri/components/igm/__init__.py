@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Intergalactic medium (IGM) attenuation models."""
 
+from tengri.citations import cite as _cite
+from tengri.citations.associations import IGM_CITATIONS
 from tengri.components.igm._models import (
     IGM_MODELS,
     IGMRegistryEntry,
@@ -51,7 +53,7 @@ register_igm_model(
 )(igm_transmission_meiksin06)
 register_igm_model(
     "asada25",
-    citation="Asada+2025 (ApJL 983, L2)",
+    citation="; ".join(_cite(key).short for key in IGM_CITATIONS["asada25"]),
     short_doc="Inoue+2014 IGM + Asada+2025 proximate-CGM damping wing (fixes z>7 photo-z bias)",
 )(igm_transmission_asada25)
 
