@@ -2560,7 +2560,12 @@ class Parameters:
         produces.
 
         **Flat-built fallback**: If this Parameters was built via flat-kwarg
-        ``Parameters(...)``, all parameters are listed explicitly (no wildcard).
+        ``Parameters(...)``, parameters are listed explicitly (no wildcard).
+
+        **Untouched defaults that act by being declared** (the metallicity
+        scatter, ``dust_log_L_ir``, the attenuation-curve shapes) are left out
+        unless this Parameters declares them: writing one out would switch its
+        effect on in the rebuilt model.
 
         **Roundtrip guarantee**: The output dict, when passed to
         ``parse_groups(**output)``, produces a Parameters with identical
