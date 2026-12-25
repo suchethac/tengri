@@ -478,12 +478,11 @@ def test_a_free_redshift_on_per_age_cue_falls_back_to_the_wave_path(ssp, dust, l
     assert not state.feature_precomp, "the refused table was attached"
     if data_type != "spectroscopy":
         assert state.wave_precomp, "the refusal took the photometry table away as well"
-        # A dusty line fit does not ask for the table yet (#4396), so it has no refusal to record.
-        if data_type == "photometry" and not (lines and dust):
+        if data_type == "photometry":
             decline = resolved.band_table_decline("approx", "feature_precomp")
             assert decline is not None and "free redshift" in decline.reason
     told = [w for w in caught if "line look-up table could not be enabled" in str(w.message)]
-    if lines and not dust:
+    if lines and (data_type == "photometry" or not dust):
         assert len(told) == 1, "a line fit that lost its table must say so once"
     elif not lines:
         assert not told, "a photometry-only fit has no line table to warn about"
