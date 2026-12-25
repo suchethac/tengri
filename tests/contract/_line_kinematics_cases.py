@@ -3,8 +3,8 @@
 
 One photometry-only model and one spectroscopy model (lines marginalized), both on the
 bare-stellar FSPS SSP with every parameter pinned. The golden stores the free-parameter set,
-the photometry and the spectrum, the platform and the jax version that captured them. To
-recapture, run ``python tests/contract/_line_kinematics_cases.py`` on a tree known to be
+the photometry and the spectrum, and the platform, jax version and CPU that captured them. To
+recapture, run ``python -m tests.contract._line_kinematics_cases`` on a tree known to be
 correct.
 """
 
@@ -20,6 +20,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri import DEFAULT, Fixed, LineTreatment, Observation, Photometry, SEDModel, Spectroscopy
+from tests._cpu import cpu_model
 
 FIXTURE_DIR = Path(__file__).resolve().parent.parent / "fixtures" / "line_kinematics_parity"
 _SSP = "fsps_prsc_miles_chabrier.h5"
@@ -89,7 +90,11 @@ def capture(name: str) -> tuple[dict, dict]:
         arrays["photometry"] = np.asarray(model.predict_photometry(params))
     else:
         arrays["spectrum"] = np.asarray(model.predict_spectrum(params))
-    record = {"environment": environment(), "free_params": sorted(model.spec.free_params)}
+    record = {
+        "environment": environment(),
+        "cpu": cpu_model(),
+        "free_params": sorted(model.spec.free_params),
+    }
     return record, arrays
 
 

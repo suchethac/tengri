@@ -665,8 +665,8 @@ def traced_metric_conditioning(
 #: is the caller's to own. This is **advisory**; it does not enable anything.
 #:
 #: Measured on the field model (CPU, f64): the Hessian is **flat at ~2 s** from D=25 to
-#: D=521, ``jacfwd`` of the gradient vectorizes rather than taking D sequential
-#: backward passes, and ``eigh`` + Cholesky is 0.11 s with 2.2 MB of storage
+#: D=521 when all columns are vectorized (:func:`~tengri.inference.curvature.derivatives`
+#: takes them in at most 16 batches), and ``eigh`` + Cholesky is 0.11 s with 2.2 MB of storage
 #: at D=521. Only the ``O(D^3)`` factorization grows, so this sits an octave above the
 #: largest configuration measured.
 PRECONDITION_MAX_DIM: int = 1024

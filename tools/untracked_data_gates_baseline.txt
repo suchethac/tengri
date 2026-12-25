@@ -46,6 +46,7 @@ tests/regression/bug/test_bug_2418_nebular_age_zero_anchor.py	cloudy_grid_prsc.h
 tests/regression/bug/test_bug_2605_2602_agn_torus_geometry.py	extFun_SMC.dat
 tests/regression/bug/test_bug_2751_mass_remaining_source.py	bc03_pdva_stelib_chabrier.h5
 tests/regression/bug/test_bug_2822_parsec_top_z_young.py	fsps_prsc_c3k_a_chabrier.h5
+tests/regression/bug/test_bug_4255_grid_line_offset_igm.py	cloudy_grid_prsc.h5
 tests/regression/bug/test_bug_flury_ir_scale_and_nlr_ids.py	test_grid_agn-nlr.hdf5
 tests/regression/bug/test_bug_vacuum_conventions_final.py	test_grid_agn-nlr.hdf5
 tests/regression/bug/test_bug_vacuum_conventions_remaining.py	test_grid_agn-nlr.hdf5

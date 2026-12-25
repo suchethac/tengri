@@ -144,7 +144,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/shock_band_table",
-   "sha256": "8e85a56b442091519914643bf2ee259d21ef8897dfeb056a31a5623a87abd79e",
+   "sha256": "b132d6ead03764f8c8b0c1db18448c94dd9454afd7d01183759f7ddf78bf2ce8",
    "shape": [
     24,
     2,
