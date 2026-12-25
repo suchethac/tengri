@@ -19,6 +19,7 @@ from tengri.citations.associations import (
     BACKEND_CITATIONS,
     CORE_CITATIONS,
     DLA_CITATIONS,
+    DUST_EMISSION_CITATIONS,
     DUST_LAW_CITATIONS,
     DUST_MODEL_CITATIONS,
     FUNCTION_CITATIONS,
@@ -314,6 +315,17 @@ def _collect_keys_for_one(
                 law = getattr(dust, law_attr, None)
                 if law in DUST_LAW_CITATIONS:
                     keys.extend(DUST_LAW_CITATIONS[law])
+            keys.extend(DUST_EMISSION_CITATIONS.get(getattr(dust, "emission", None), []))
+
+        # AGN sub-components named on a configuration object.
+        agn = getattr(mc, "agn_config", None)
+        if agn is not None:
+            for table, attr in (
+                (AGN_DISC_CITATIONS, "disc"),
+                (AGN_TORUS_CITATIONS, "torus"),
+                (AGN_BLR_CITATIONS, "blr"),
+            ):
+                keys.extend(table.get(getattr(agn, attr, None), []))
 
         # Nebular backend.
         neb = getattr(mc, "nebular", None)

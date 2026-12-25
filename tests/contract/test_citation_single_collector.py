@@ -72,3 +72,15 @@ def test_both_entry_points_cite_the_agn_and_igm_of_one_model(ssp_data_fsps):
     assert all(isinstance(key, str) for key in from_bibliography)
     assert set(from_bibliography) == {c.key for c in collect_citations(model)}
     assert expected <= set(from_bibliography)
+
+
+def test_a_configuration_object_cites_its_dust_emission_and_agn_blocks():
+    from tengri.config.settings import AGNConfig, DustConfig, SEDModelConfig
+
+    config = SEDModelConfig(
+        dust=DustConfig(law_bc="calzetti", emission="dale2014"),
+        agn_config=AGNConfig(disc="kubota_done", torus="skirtor"),
+    )
+    keys = {c.key for c in collect_citations(config)}
+    assert set(Bibliography.from_object(config).keys) == keys
+    assert {"dale2014", "kubota_done2018", "skirtor"} <= keys
