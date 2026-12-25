@@ -81,10 +81,10 @@ class _Hashable:
         self.cloudy_grid = cloudy_grid
 
     def __eq__(self, other):
-        return self.value is other.value
+        return self.value is other.value and self.cloudy_grid == other.cloudy_grid
 
     def __hash__(self):
-        return id(self.value)
+        return hash((id(self.value), self.cloudy_grid))
 
 
 @pytest.fixture(scope="module")
