@@ -715,7 +715,7 @@ _NON_SFH_LITERAL = {
     "lsf_scale": ("lsf_scale", 1.0, 0.0),
     "neb_logZ_gas": ("neb_logZ_gas", 1.0, LOG10_ZSUN),
     # The viewing angle declares its internal cosine; the triple is a placeholder, the
-    # conversion is the callable in translate._PUBLIC_TO_INTERNAL_FN (D16-a).
+    # conversion is the callable in translate._PUBLIC_TO_INTERNAL_FN.
     "agn_inc_deg": ("agn_cos_inc", 1.0, 0.0),
 }
 

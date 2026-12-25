@@ -44,7 +44,7 @@ Where the break lands (observed frame, 4000 (1 + z) Å):
 - z = 3.0: 16000 Å, inside HST/WFC3 F160W and JWST/NIRCam F150W
 - z = 4.0: 20000 Å, inside JWST/NIRCam F200W
 
-Reference: Calzetti et al. 2000 (PASP, 112, 1145) for dust attenuation, and
+Reference: Calzetti et al. 2000 (ApJ, 533, 682) for dust attenuation, and
 Bruzual & Charlot 2003 (MNRAS, 344, 1000) for the SSP synthesis.
 
 .. GENERATED FROM PYTHON SOURCE LINES 31-181
