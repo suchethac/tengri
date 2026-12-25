@@ -349,7 +349,8 @@ def test_conditional_line_moments_match_the_marginalization_primitive():
         marginalize_emission_lines,
     )
 
-    model, fitter, _, data, noise = _line_mock(["Hbeta", "Halpha"])
+    # Blended at R=500, so the covariance has a real off-diagonal for rtol to act on.
+    model, fitter, _, data, noise = _line_mock(["Halpha", "NII_6584"], sample=False)
     sibling = _fitted_line_sibling(fitter)
     names = tuple(sibling._eline_amplitude_names)
     log_lik = build_loglikelihood_fn(sibling)
@@ -367,6 +368,8 @@ def test_conditional_line_moments_match_the_marginalization_primitive():
     _, a_hat, a_cov = marginalize_emission_lines(
         residual, jnp.asarray(noise), design, prior_sigma=1.0e-14
     )
+    sigma = np.sqrt(np.diag(np.asarray(a_cov)))
+    assert abs(a_cov[0, 1]) / (sigma[0] * sigma[1]) > 1e-3
     np.testing.assert_allclose(np.asarray(mean), np.asarray(a_hat), rtol=1e-6)
     np.testing.assert_allclose(np.asarray(cov), np.asarray(a_cov), rtol=1e-6)
 

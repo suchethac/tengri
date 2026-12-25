@@ -1187,9 +1187,9 @@ class TestComposableAGNRuntimeWiring:
             },
             redshift=Fixed(0.0),
         )
-        assert model._agn_model == "richards2006", (
+        assert model.spec.agn_disc_block == "richards2006", (
             f"top-level type='richards2006' did not propagate to model "
-            f"(_agn_model={model._agn_model!r}); _translate_agn may have "
+            f"(agn_disc_block={model.spec.agn_disc_block!r}); _translate_agn may have "
             "regressed."
         )
         state = model.predict_state({})

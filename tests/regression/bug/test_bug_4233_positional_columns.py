@@ -311,20 +311,24 @@ def test_catalog_caller_refuses_permuted_flux_cols(fwd_3band):
     assert "band_2" in message and "band_0" in message
 
 
-@pytest.mark.parametrize("checkpointed", [False, True])
 @pytest.mark.parametrize("swapped", ["flux_cols", "err_cols"])
-def test_fit_batch_refuses_permuted_columns(sed_3band, tmp_path, checkpointed, swapped):
-    """``fit_batch`` drops the column names in both of its branches, so it checks them first."""
+def test_catalog_refuses_permuted_columns(sed_3band, swapped):
+    """``Catalog(...)`` refuses a permuted ``flux_cols`` list just like
+    ``ingest_catalog`` (it forwards the argument unchanged)."""
     columns = {
         "flux_cols": ["band_0", "band_1", "band_2"],
         "err_cols": ["band_0_err", "band_1_err", "band_2_err"],
     }
     row = {name: 1.0 for names in columns.values() for name in names}
     columns[swapped] = columns[swapped][::-1]
-    with (
-        pytest.warns(DeprecationWarning, match="fit_batch is deprecated"),
-        pytest.raises(ParameterError, match=f"{swapped} is bound by position"),
-    ):
-        sed_3band.fit_batch(
-            [row], method="map", output_dir=str(tmp_path) if checkpointed else None, **columns
+
+    # For Catalog, we create a table with a single row.
+    table = {name: np.array([val]) for name, val in row.items()}
+
+    with pytest.raises(ParameterError, match=f"{swapped} is bound by position"):
+        Catalog(
+            ForwardModel.build(sed=sed_3band),
+            table,
+            flux_unit="cgs_fnu",
+            **columns,
         )

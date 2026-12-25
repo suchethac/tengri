@@ -36,6 +36,7 @@ from tengri.utils.physics_constants import (
     MAGGIES_ZP_CGS,
 )
 from tengri.utils.scale import (
+    ZERO_PEAK_UNDIMMING,
     ScaledDistance,
     apply_flux_scale,
     apply_log10_scale,
@@ -484,7 +485,7 @@ def fnu_to_lnu(
     redshift = jnp.asarray(redshift)
     dl_cm = jnp.asarray(dl_cm)
     log10_inv = log10_four_pi_dl2(dl_cm) - jnp.log10(1.0 + redshift)
-    return apply_log10_scale(fnu, log10_inv)
+    return apply_log10_scale(fnu, log10_inv, zero_peak=ZERO_PEAK_UNDIMMING)
 
 
 # ── Optical Depth & Attenuation ───────────────────────────────────

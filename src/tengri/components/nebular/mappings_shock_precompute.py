@@ -286,11 +286,10 @@ def shock_band_coefficients(
 ) -> object:
     """Band of one unit-luminosity shock line through each filter, both frames.
 
-    The composable shock places its lines as delta functions (no line width
-    argument on its per-call path), and placement is linear in each line's
-    luminosity. The filter band of the shock SED is therefore the luminosity
-    vector contracted with these coefficients, exactly, at any shock velocity,
-    B-field, density and H-alpha normalization (#2324).
+    The composable shock renders its lines at the width and offset of the observation's
+    kinematic groups, and the band of a line is linear in its luminosity. The filter band of
+    the shock SED is therefore the luminosity vector contracted with these coefficients,
+    exactly, at any shock velocity, B-field, density and H-alpha normalization (#2324).
 
     Parameters
     ----------
@@ -319,33 +318,27 @@ def shock_band_coefficients(
     -----
     **JIT-compatible**: no, build-time only.
     """
-    import jax
-    import jax.numpy as jnp
-
-    from tengri.components.nebular._shared import render_nebular_lines
-    from tengri.observation.photometry import lnu_filter_integral_batch
-
+    del wave  # the response depends on the filter and the line, not on the SED grid
     grid = _shock_grid(shock_model)
     if grid is None:
         return None
-    line_waves = jnp.asarray(grid["line_wavelengths_aa"])
-    wave = jnp.asarray(wave)
-    n_lines = int(line_waves.shape[0])
-
-    def _bands(sed, z):
-        # The same batch integral the per-call shock path uses, so the two agree.
-        return lnu_filter_integral_batch(
-            sed, wave, filter_waves, filter_trans, z, convention=convention
+    line_waves = np.asarray(grid["line_wavelengths_aa"], dtype=np.float64)
+    # The band of a line is its Gaussian profile through the filter, not the node spike the
+    # SED renders it as (#4255): the same response the exact projection reads, so the two
+    # paths agree line by line.
+    rows = [
+        delta_line_matrix(
+            line_waves,
+            filter_waves,
+            filter_trans,
+            frame_z,
+            convention,
+            sigma_kms=np.asarray(line_sigma_kms, dtype=np.float64),
+            delta_v_kms=np.asarray(line_delta_v_kms, dtype=np.float64),
         )
-
-    def _unit(lum_vec):
-        # The same call compute_shock_sed makes, with the widths of the fixed kinematics.
-        sed = render_nebular_lines(
-            line_waves, lum_vec, wave, lambda _: (line_sigma_kms, line_delta_v_kms)
-        )
-        return jnp.stack([_bands(sed, float(redshift)), _bands(sed, 0.0)])
-
-    return jax.vmap(_unit)(jnp.eye(n_lines))
+        for frame_z in (float(redshift), 0.0)
+    ]
+    return np.stack(rows, axis=1)
 
 
 #: Band-table slots this adapter provides, read through :func:`band_table`.

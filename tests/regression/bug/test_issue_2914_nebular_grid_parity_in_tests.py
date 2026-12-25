@@ -32,6 +32,7 @@ import pytest
 
 from tengri import (
     DEFAULT,
+    FREE,
     FeaturePrecomp,
     Fixed,
     Observation,
@@ -281,6 +282,68 @@ def test_fast_nebular_grid_build_runs_no_eager_forward(_cue_fixture_available):
     assert not calls["eager"], (
         f"{len(calls['eager'])} predict_state call(s) of the fast nebular grid build ran "
         "eagerly; the grid's rows must be traced, not dispatched eagerly (#2914)"
+    )
+
+
+def _per_age_dust_build():
+    """Keywords of a per-age build with dust: the sub-band and energy-balance channels."""
+    dust = {
+        "type": "two_component",
+        "law": "calzetti",
+        "all_params": Fixed(DEFAULT),
+        "tau_diff": Uniform(0.0, 2.0),
+        "tau_bc": Uniform(0.0, 2.0),
+    }
+    return {"dust_attenuation": dust, "redshift": Fixed(3.0)}
+
+
+def _shock_build():
+    """Keywords of a fast-nebular build that also carries shock emission."""
+    return {"shock": {"type": "mappings", "frac": FREE, "all_params": Fixed(DEFAULT)}}
+
+
+@requires_cue_weights
+@pytest.mark.parametrize(
+    "extra",
+    [_per_age_dust_build, _shock_build],
+    ids=["per-age-dust-subband", "shock"],
+)
+def test_other_fast_grid_builds_run_no_eager_forward(_cue_fixture_available, extra):
+    """The same guard as above on a build with dust (and IGM) and one with shocks (#2914)."""
+    from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
+
+    real_predict_state = SEDModel.predict_state
+    traced_calls = 0
+    eager_calls: list[int] = []
+
+    def _recording_predict_state(self, params, *args, **kwargs):
+        nonlocal traced_calls
+        if "neb_logU" in params:
+            if any(isinstance(v, jax.core.Tracer) for v in params.values()):
+                traced_calls += 1
+            else:
+                eager_calls.append(sorted(params))
+        return real_predict_state(self, params, *args, **kwargs)
+
+    _require_data()
+    kwargs = {
+        "ssp_data": load_ssp_data(str(_SSP_PATH)),
+        "observation": Observation(photometry=Photometry.from_names(_BANDS)),
+        "sfh": {"type": "delayed", "all_params": Fixed(DEFAULT)},
+        "dust_attenuation": {"type": "none"},
+        "neb": {"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-3.5, -1.5)},
+        "redshift": Fixed(0.1),
+        "approx": (WavePrecomp(), FeaturePrecomp(n_grid=3)),
+        **extra(),
+    }
+    with mock.patch.object(SEDModel, "predict_state", _recording_predict_state):
+        model = SEDModel.build(**kwargs)
+        assert getattr(model, "_nebular_grid_table", None) is not None, (
+            "the fixture did not build a fast nebular grid"
+        )
+    assert traced_calls > 0, "the spy saw no traced grid forward; the guard would be vacuous"
+    assert not eager_calls, (
+        f"{len(eager_calls)} predict_state call(s) of the fast nebular grid build ran eagerly"
     )
 
 

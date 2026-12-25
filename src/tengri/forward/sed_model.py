@@ -109,7 +109,6 @@ from tengri.forward.sed_model_types import (
     PriorPredictive,
 )
 from tengri.forward.ssp_guard import check_ssp_flux_not_splat
-from tengri.inference._backend_registry import DEFAULT_METHOD
 from tengri.observation.line_aliasing import point_resampling_alias_warning
 from tengri.observation.photometry import (
     FILTER_COVERAGE_TOLERANCE,
@@ -143,7 +142,12 @@ from tengri.utils.grid import (
 )
 from tengri.utils.host_array import device_table
 from tengri.utils.physics_constants import C_KM_S, GAUSSIAN_FWHM_PER_SIGMA
-from tengri.utils.scale import apply_log10_scale, log10_four_pi_dl2, sed_unit_log10
+from tengri.utils.scale import (
+    ZERO_PEAK_DIMMING,
+    apply_log10_scale,
+    log10_four_pi_dl2,
+    sed_unit_log10,
+)
 
 #: Gaussian-stencil quadrature for :meth:`SEDModel._line_igm_transmission`
 #: (#2520): a line is not a delta function in observed wavelength, so the
@@ -253,6 +257,27 @@ def _nebular_continuum_consumers(chain):
         for c in components_consuming(chain, "sed_nebular")
         if not isinstance(c, NebularSEDComponent)
     ]
+
+
+#: Provenance tags that mean a caller asked for this parameter's value.
+#: ``registry_default`` and ``wildcard_fixed`` are deliberately absent:
+#: neither expresses a request, and for those an attenuation law's own
+#: published default must stand rather than the shared spec default.
+_REQUESTED_PROVENANCE = frozenset({"user_prior", "user_fixed", "user_free", "wildcard_free"})
+
+
+def _param_requested(spec, name: str) -> bool:
+    """Whether the caller asked for ``name`` when building ``spec``.
+
+    Reads the grammar's ``_group_provenance``, else the flat constructor's
+    ``_flat_provenance``; a name absent from it was never given. A ``_grid`` suffix marks a
+    declared prior intersected with a template grid, which is still a request.
+    """
+    provenance = getattr(spec, "_group_provenance", None)
+    if provenance is None:
+        provenance = getattr(spec, "_flat_provenance", None)
+    tag = str((provenance or {}).get(name, "registry_default"))
+    return tag.removesuffix("_grid") in _REQUESTED_PROVENANCE
 
 
 def _met_scatter_declared(spec) -> bool:
@@ -1175,13 +1200,6 @@ def _warn_agn_dust_double_count(spec) -> None:
         )
 
 
-#: Dust models that republish ``sed_nebular`` multiplied by their nebular
-#: transmission, plus the dust-free model. ``single_component`` and ``wg00``
-#: attenuate ``sed_intrinsic`` as a whole and leave ``derived["sed_nebular"]``
-#: intrinsic, so ``nebular_line_frac * sed_nebular`` would be the unattenuated
-#: line light, not the light in the spectrum.
-_DUST_MODELS_REPUBLISHING_SED_NEBULAR = ("two_component", "age_binned", "off")
-
 #: Dust models that publish no transmission at the bands or pixels, so
 #: ``WavePrecomp``/``SpectrumPrecomp`` cannot redden the light: a build with either is
 #: refused and a fit's ``approx="auto"`` stays on the exact path (#2528, #4470).
@@ -1343,14 +1361,6 @@ def _validate_nebular_lines_in_spectrum(spec, observation) -> None:
             NEBULAR_LINES_OFF_NEEDS_FRACTION
             + f" (got neb type {getattr(spec, 'nebular_mode', None)!r}, "
             f"publish_line_fraction={publishes})."
-        )
-    dust_model = getattr(spec, "dust_model", None)
-    if dust_model not in _DUST_MODELS_REPUBLISHING_SED_NEBULAR:
-        raise ValueError(
-            f"Spectroscopy(nebular_lines=False) needs dust_attenuation type 'two_component' "
-            f"or 'age_binned', or no dust (got {dust_model!r}): those republish "
-            "derived['sed_nebular'] attenuated, while the others leave it unattenuated, so "
-            "the line light removed from the spectrum would not match the light in it."
         )
 
 
@@ -5737,9 +5747,7 @@ class SEDModel(_ModelRuntime):
             # nlr or blr block, a torus without the disc tie, no torus, and
             # norm='independent' all measure 2.5e5. The measurement below sees
             # every one of those without being told about them.
-            torus_is_tied = (
-                self._agn_torus_block in ("skirtor", "fritz") or self._agn_model == "skirtor"
-            )
+            torus_is_tied = self._agn_torus_block in ("skirtor", "fritz")
             agn_norm_is_cigale_joint = self._agn_norm == "cigale_joint"
             lbol_is_user_provided = _param_is_user_provided(spec, "agn_log_lbol")
             if (
@@ -5761,23 +5769,9 @@ class SEDModel(_ModelRuntime):
                     self._needs_agn_lbol_flat_check = True
             # Identity entries for agn_* now come from registry auto-derive
             # in _build_param_map (Step B).
-            if self._agn_model == "skirtor":
-                # Pre-warm the SKIRTOR template cache outside any JIT context.
-                # Calling _load_skirtor_fn() lazily inside jit.trace causes a
-                # tracer leak because create_skirtor_from_grid allocates jnp.array
-                # objects that get captured as DynamicJaxprTracers.
-                # Only a missing grid file is skipped here: the lazy load that
-                # follows reports it at the point of use.
-                try:
-                    from tengri.components.agn.unified import _load_skirtor_fn
-
-                    _load_skirtor_fn()
-                except FileNotFoundError:
-                    pass
-
             # Pre-warm the Synthesizer CLOUDY line-region grid singletons for
             # the composable ``nlr_synthesizer`` / ``blr_synthesizer`` line
-            # blocks, for the same reason as SKIRTOR above (#390 class of bug):
+            # blocks, outside any JIT context (#390 class of bug):
             # ``SynthesizerNLRBackend.__init__`` reads the HDF5 grid and runs
             # ``jnp.sort`` / ``bool(axis[0] > axis[-1])`` on the grid axes to
             # pick interpolation direction. If that construction first happens
@@ -6415,14 +6409,6 @@ class SEDModel(_ModelRuntime):
 
     def _init_instrument(self, spec, observation):
         """Configure velocity dispersion and LSF settings."""
-        self._has_sigma_v = spec.has_param("sigma_v") if hasattr(spec, "has_param") else False
-        if not self._has_sigma_v:
-            try:
-                spec.get_distribution("sigma_v")
-                self._has_sigma_v = True
-            except KeyError:
-                self._has_sigma_v = False
-
         if observation is not None and observation.can_do_spectroscopy:
             sc = observation.spectroscopy
             self._sigma_lib_kms = sc.sigma_lib_kms
@@ -6718,15 +6704,6 @@ class SEDModel(_ModelRuntime):
                 _shock_grid(self._shock_model, self._shock_abundance)
             except (OSError, ImportError) as exc:
                 _warn_grid_warm_failed("shock emission", exc)
-
-        # CAT3D-Wind AGN torus grids (agn/cat3d_wind.py:_load_cat3d_default)
-        if self._agn_model == "cat3d_wind":
-            try:
-                from tengri.components.agn.cat3d_wind import _load_cat3d_default
-
-                _load_cat3d_default()
-            except (OSError, ImportError) as exc:
-                _warn_grid_warm_failed("CAT3D-Wind AGN torus", exc)
 
         # Astrodust+PAH emission grid (dust/emission/templates/astrodust.py).
         # The faithful HD23 implementation self-loads its grid in load()/predict();
@@ -9547,7 +9524,7 @@ class SEDModel(_ModelRuntime):
             from tengri.utils.scale import pow10
 
             return self._in_forward_dtype(pow10(selected_log_lums + log10_scale))
-        flux = apply_log10_scale(selected_lums, log10_scale)
+        flux = apply_log10_scale(selected_lums, log10_scale, zero_peak=ZERO_PEAK_DIMMING)
         return self._in_forward_dtype(flux)
 
     def enable_fast_nebular(self, target_wavelengths, *, n_grid=16, ranges=None):
@@ -11648,7 +11625,7 @@ class SEDModel(_ModelRuntime):
         wave = self._rest_wavelength
         # #1388: the SED arrays are carried in the float32 unit U = 2**100 (0.0 in float64).
         # It stays 0.0 while any component of the chain creates a physical L_nu (its
-        # ``supports_sed_unit`` is False: the shock model, a user's own component), so those
+        # ``supports_sed_unit`` is False, such as a user's own component), so those
         # models keep the exact pre-#1388 arithmetic.
         _hat = not physical_sed and all(getattr(c, "supports_sed_unit", False) for c in chain)
         state0 = ForwardState(
@@ -12332,28 +12309,9 @@ class SEDModel(_ModelRuntime):
             if not isinstance(component, AGNSEDComponent):
                 continue
             agn_templates = {}
-            skirtor = component._state.skirtor_templates if component._state is not None else None
-            # The exact path does not run AGN precompute, so ``_state`` carries
-            # no template. Load the SKIRTOR grid arrays here so the data always
-            # threads through jit (small compile) rather than baking into the
-            # trace as a constant (#1198). Guarded to the monolithic SKIRTOR
-            # model; composable blocks are handled by the recipe walk below.
-            if skirtor is None and getattr(component.config, "model", None) == "skirtor":
-                try:
-                    from tengri.components.agn.skirtor import _load_skirtor_default_grid
-
-                    skirtor = _load_skirtor_default_grid()
-                except FileNotFoundError:
-                    skirtor = None
-            if skirtor is not None:
-                agn_templates["skirtor"] = skirtor
-
             # Composable-block template libraries, keyed "<category>/<name>".
             # Driven by the *resolved recipe*, so any block that declares a
-            # ``template_loader`` threads, including ones added later. This
-            # replaces a gate on ``config.model == "skirtor"``, which published
-            # nothing for ``composable`` (the build-grammar default) and so let
-            # every torus library bake into the graph (#1383).
+            # ``template_loader`` threads, including ones added later (#1383).
             loaded = component._state.block_templates if component._state is not None else None
             if loaded is None:
                 loaded = collect_block_templates(component.block_recipe())
@@ -13357,12 +13315,6 @@ class SEDModel(_ModelRuntime):
             observation=self.observation,
         )
 
-    #: Provenance tags that mean a caller asked for this parameter's value.
-    #: ``registry_default`` and ``wildcard_fixed`` are deliberately absent:
-    #: neither expresses a request, and for those an attenuation law's own
-    #: published default must stand rather than the shared spec default.
-    _REQUESTED_PROVENANCE = frozenset({"user_prior", "user_fixed", "user_free", "wildcard_free"})
-
     def _require_law_shape_params(self, requested: frozenset[str]) -> None:
         """Refuse a model whose attenuation law has no default and was given no values.
 
@@ -13502,13 +13454,7 @@ class SEDModel(_ModelRuntime):
 
         return (
             frozenset(
-                name
-                for name in reads
-                # ``_grid`` suffixes mark a declared free prior intersected with a
-                # template grid; still a request, so match on the stem.
-                if name == "redshift"
-                or str(provenance.get(name, "registry_default")).removesuffix("_grid")
-                in self._REQUESTED_PROVENANCE
+                name for name in reads if name == "redshift" or _param_requested(self.spec, name)
             )
             | per_screen_reads
         )
@@ -13579,14 +13525,7 @@ class SEDModel(_ModelRuntime):
         config, never a runtime/traced check, so both branches stay JIT-clean
         and the traced *value* of ``dust_log_L_ir`` remains fittable.
         """
-        provenance = getattr(self.spec, "_group_provenance", None)
-        if provenance is None:
-            provenance = getattr(self.spec, "_flat_provenance", None)
-        provenance = provenance or {}
-        return (
-            str(provenance.get("dust_log_L_ir", "registry_default")).removesuffix("_grid")
-            in self._REQUESTED_PROVENANCE
-        )
+        return _param_requested(self.spec, "dust_log_L_ir")
 
     def _build_chain_configs(self):
         """Construct the raw, un-precomputed :class:`SEDComponent` chain.
@@ -14758,81 +14697,6 @@ class SEDModel(_ModelRuntime):
             "SEDModel.fit() was removed (#3547 D2): there is one way to fit. Use\n"
             "    forward = tengri.ForwardModel.build(sed=model, observation=obs)\n"
             "    result = forward.fit(flux, noise, method='map')   # a Posterior"
-        )
-
-    def fit_batch(
-        self,
-        catalog,
-        flux_cols: list[str],
-        err_cols: list[str],
-        redshift_col: str | None = None,
-        method: str = DEFAULT_METHOD,
-        n_workers: int = 1,
-        verbose: bool = True,
-        output_dir: str | None = None,
-        id_col: str | None = None,
-        **kwargs,
-    ) -> list:
-        """Fit a batch of galaxies from a catalog (DataFrame, Table, or list of dicts).
-
-        Parameters
-        ----------
-        catalog : DataFrame, Table, or list of dict
-            Input catalog.
-        flux_cols : list of str
-            Column names for per-band flux values.
-        err_cols : list of str
-            Column names for per-band 1-sigma uncertainties.
-        redshift_col : str or None
-            If provided, use this column as per-row redshift.
-        method : str
-            Inference method. Default ``"mcmc_nuts"``.
-        n_workers : int
-            Ignored (reserved for multiprocessing). Default 1.
-        verbose : bool
-            Print per-galaxy progress. Default True.
-        output_dir : str or None
-            If provided, save each Posterior to ``{output_dir}/{id}.h5``.
-        id_col : str or None
-            Column name for galaxy identifiers in checkpoint filenames.
-        **kwargs
-            Forwarded to Fitter.run().
-
-        Returns
-        -------
-        list of Posterior
-            One result per galaxy in catalog.
-
-        Notes
-        -----
-        Galaxies are fit sequentially. For 1000+ galaxies,
-        consider using :meth:`tengri.ForwardModel.fit` in a loop with a multiprocessing pool.
-
-        Examples
-        --------
-        >>> import pandas as pd
-        >>> cat = pd.read_csv("catalog.csv")
-        >>> results = model.fit_batch(
-        ...     cat,
-        ...     flux_cols=["f_u", "f_g", "f_r", "f_i", "f_z"],
-        ...     err_cols=["e_u", "e_g", "e_r", "e_i", "e_z"],
-        ...     redshift_col="z",
-        ... )
-        """
-        from tengri.forward.convenience import fit_batch as _fn
-
-        return _fn(
-            self,
-            catalog,
-            flux_cols,
-            err_cols,
-            redshift_col=redshift_col,
-            method=method,
-            n_workers=n_workers,
-            verbose=verbose,
-            output_dir=output_dir,
-            id_col=id_col,
-            **kwargs,
         )
 
     def fit_population(

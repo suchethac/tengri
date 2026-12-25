@@ -1603,6 +1603,41 @@ The latent `w` is dimensionless: `age / tau_gyr` with both in Gyr, and `age = ag
 
 Measured limits (mock recovery, plain `ForwardModel.fit`, default budget 4 x (500 + 1000)): delayed passes the full bar on about 9 of 16 seeds; declining_exp passes it on 7 of 16 (3 of 16 before the latent map) and diverges on 2 of 16 seeds (9 of 16 before); tsnorm, lnorm and continuity are not improved by this change (#4299). The remaining age-dust-metallicity ridge is tracked in #4299.
 
+---
+
+## Phase 7 — Catalog fitting API (#3547)
+
+The `fit_batch` verb (at both `tengri.fit_batch` and `SEDModel.fit_batch`) was removed.
+Catalog fitting is now unified under the `Catalog` class.
+
+### Migration mapping
+
+| Old argument / usage | New place | Notes |
+|---|---|---|
+| `model` | `Catalog(ForwardModel.build(sed=model), table, ...)` | A bare `SEDModel` is refused |
+| `catalog` (data) | `Catalog(fwd, table, ...)` | Second argument of `Catalog` |
+| `flux_cols` | `Catalog(..., flux_cols=...)` | `Catalog` constructor |
+| `err_cols` | `Catalog(..., err_cols=...)` | `Catalog` constructor |
+| `redshift_col` | `Catalog(..., redshift_col=...)` | `Catalog` constructor |
+| `id_col` | (gone) | Posteriors and saved files follow the row order of the table |
+| `method` | `.fit(method=...)` | `.fit()` method |
+| `output_dir` | `.fit(output_dir=...)` | `.fit()` method; enables save/resume |
+| `n_workers` | (gone) | `.fit(chunk_size=...)` sets how many galaxies run in parallel |
+| `key` (optional) | `.fit(key=...)` | Must be given; `fit_batch` used `jax.random.PRNGKey(0)` by default |
+| `verbose` | `.fit(verbose=...)` | `.fit()` method |
+
+```python
+fwd = tengri.ForwardModel.build(sed=model)
+cat = tengri.Catalog(
+    fwd, table, flux_cols=flux_cols, err_cols=err_cols, redshift_col="z", flux_unit="cgs_fnu"
+)
+posts = cat.fit(method="map", key=jax.random.PRNGKey(0)).posteriors
+```
+
+**Note:** `Catalog` requires `flux_unit=` in its constructor.
+The `.fit()` method returns a `CatalogPosterior` object; the list of individual
+posteriors is available via the `.posteriors` attribute.
+
 ## `tengri.presets` is removed (2026-12-24, #3547)
 
 The package and its top-level names (`list_presets` and the preset factories) are gone, with no alias. Curated starting points live in `tengri.recipes`: a recipe returns the group dicts for `SEDModel.build`, so `SEDModel.build(ssp_data=ssp, observation=obs, **recipes.star_forming_photometry())` replaces a preset call. `tengri.list_recipes()` lists them.

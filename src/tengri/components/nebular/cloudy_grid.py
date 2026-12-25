@@ -546,6 +546,8 @@ class CloudyGridBackend(NebularBackendDefaults):
     config_name: ClassVar[str] = "cloudy_grid"
     supports_split_sed: ClassVar[bool] = True
     line_fraction_policy: ClassVar[bool] = False
+    #: ``predict_nebular_sed`` takes ``sed_unit_log10`` and returns hat = L_nu / U (#1388).
+    hat_native_sed: ClassVar[bool] = True
     reads: ClassVar[tuple[str, ...]] = ("lnu_age", "ssp_ages_yr", "age_weights")
     carries_freefree: ClassVar[bool] = True
     additive: ClassVar[bool] = True
@@ -1178,6 +1180,7 @@ class CloudyGridBackend(NebularBackendDefaults):
         neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
         neb_fdust_frac: float = DEFAULT_NEB_FDUST_FRAC,
         line_sigma_kms: float = 0.0,
+        sed_unit_log10: float = 0.0,
         template_data: Any | None = None,
         **_kwargs,
     ) -> jnp.ndarray:
@@ -1214,11 +1217,16 @@ class CloudyGridBackend(NebularBackendDefaults):
             Fraction of the non-escaping ionizing budget (1 - neb_fesc)
             absorbed by dust in HII regions [dimensionless, in [0, 1]].
             Default 0.0 (#2436).
+        sed_unit_log10 : float, optional
+            log10 of the SED unit [dex]; the return is L_nu / 10**sed_unit_log10.
+            Default 0.0 (physical erg/s/Hz). Only 0.0 and
+            ``SED_UNIT_LOG10_F32`` (a division by exactly 2**100) are valid.
 
         Returns
         -------
         array, shape (n_wave,)
-            Nebular SED [erg/s/Hz] on the SSP wavelength grid.
+            Nebular SED, L_nu / 10**sed_unit_log10 [erg/s/Hz / U], on the SSP
+            wavelength grid.
 
         References
         ----------
@@ -1256,8 +1264,9 @@ class CloudyGridBackend(NebularBackendDefaults):
             jnp.asarray(line_wave), jnp.asarray(line_lum), ssp_wave, line_sigma_kms
         )
 
-        # Convert from internal Lsun/Hz to erg/s/Hz
-        return neb_sed * _LSUN_ERG
+        # Convert from internal Lsun/Hz to erg/s/Hz (to erg/s/Hz / U when the float32 SED unit
+        # is active, #1388: an exact power of two, so float64 with unit 0.0 is unchanged).
+        return neb_sed * (_LSUN_ERG / 2.0**100 if sed_unit_log10 != 0.0 else _LSUN_ERG)
 
     def predict_nebular_split(
         self,

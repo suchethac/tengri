@@ -717,13 +717,10 @@ def band_table(ctx: BandTableContext, *, component: str, slot: str) -> BandTable
 def _agn_band_table_gate(ctx: BandTableContext) -> str | None:
     """Reason the composable AGN band table cannot represent this model, or ``None``.
 
-    A ``composable`` model and a deprecated preset (``agn={'type': 'skirtor'}``) both run
-    the composable runner, so both are eligible. The selectors and norm are read from
-    :meth:`AGNSEDComponent.resolved_recipe`, not the config, which holds the grammar's
-    defaults for a preset. A self-contained model is declined as not composable.
+    A self-contained model is declined as not composable. A deprecated preset is a
+    ``composable`` build by the time it gets here.
     """
     from tengri.components.agn.component import AGNSEDComponent
-    from tengri.components.agn.unified import is_composable_recipe
 
     spec = ctx.spec
     agn = next((c for c in ctx.chain if isinstance(c, AGNSEDComponent)), None)
@@ -732,7 +729,7 @@ def _agn_band_table_gate(ctx: BandTableContext) -> str | None:
     free = sorted(p for p in spec.free_params if p.startswith("agn_"))
     axes = [p for p in free if p != "agn_lum_ratio"]
 
-    if agn is None or not is_composable_recipe(getattr(agn.config, "model", None)):
+    if agn is None or getattr(agn.config, "model", None) != "composable":
         return "the AGN is not a composable recipe"
     recipe = agn.resolved_recipe()
     if not ctx.wave_precomp:

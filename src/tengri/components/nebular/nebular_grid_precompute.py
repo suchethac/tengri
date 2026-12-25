@@ -59,7 +59,7 @@ from tengri.components.nebular._params import (
     DEFAULT_NEB_FESC,
     PARAMS as _NEB_PARAM_DECLARATIONS,
 )
-from tengri.components.nebular._shared import _FixedLineCells, render_nebular_lines
+from tengri.components.nebular._shared import _FixedLineCells
 from tengri.components.nebular.component import NebularSEDComponent
 from tengri.components.nebular.ionizing_spectrum import straight_through_clip
 from tengri.components.nebular.nebular_band_z import (
@@ -68,7 +68,6 @@ from tengri.components.nebular.nebular_band_z import (
     continuum_ztable,
     delta_line_band_kernel,
     ln1pz_grid,
-    rendered_line_band_kernel,
     z_bracket,
 )
 from tengri.components.nebular.nebular_grid_dust_build import (
@@ -448,9 +447,11 @@ class NebularGridTable:
     #:     ``log10`` of each SSP age's line luminosity per ionizing photon of that age
     #:     [erg/s per (photon/s)]; ``-inf`` where the age has no photon or the line is zero.
     #: ``per_age_u`` : ndarray, shape ``(*grid_dims, n_age, 15)``, float32
-    #:     Per-age factor of the compression at ``per_age_rank`` (singular values folded in).
+    #:     Per-age factor of the compression at ``per_age_rank`` (singular values folded in,
+    #:     divided by a fixed power of two that ``per_age_v`` carries).
     #: ``per_age_v`` : ndarray, shape ``(*grid_dims, 15, n_ch)``, float32
-    #:     Channel factor (the Q_H-mean scale folded in); ``(q @ u) @ v`` reconstructs
+    #:     Channel factor (the Q_H-mean scale and that power of two folded in);
+    #:     ``(q @ per_age_u) @ per_age_v`` reconstructs
     #:     ``q @ M`` for a per-age share vector ``q``.
     #: ``per_age_columns`` : tuple of (name, start, stop)
     #:     Column layout of ``M`` (the channels ``per_age_v`` reconstructs).
@@ -478,6 +479,11 @@ class NebularGridTable:
     #: flux, observed and rest frame, shape ``(n_filter, K)`` [Angstrom]. Filter-only, so static.
     per_age_subband_fallback_obs: jnp.ndarray | None = None
     per_age_subband_fallback_rest: jnp.ndarray | None = None
+    #: Per-age tables only: the rest-frame centers [Angstrom] and widths [km/s] of the lines the
+    #: IGM can reach, which the sub-band channels carry as their own trailing columns so the IGM
+    #: reads each at its profile-averaged transmission (#4255). Static.
+    uv_line_waves: jnp.ndarray | None = None
+    uv_line_sigma_kms: jnp.ndarray | None = None
 
     @property
     def serves_split_bands(self) -> bool:
@@ -488,7 +494,7 @@ class NebularGridTable:
     def redshift_is_tabulated(self) -> bool:
         """Whether the band photometry depends on the evaluation redshift.
 
-        ``False`` for a table built for one fixed redshift (its exact rendered line
+        ``False`` for a table built for one fixed redshift (its line
         responses and single-redshift continuum are the answer at that redshift).
         """
         return self.serves_split_bands and self.line_band_kernel_fixed is None
@@ -830,6 +836,15 @@ def _log_nion_of_state(state) -> jnp.ndarray:
 
     ln10 = jnp.log(jnp.asarray(10.0, dtype=log_nion.dtype))
     return logsumexp(log_nion * ln10) / ln10
+
+
+def _scale_line_flux(flux, log10_scale):
+    """``flux * 10**log10_scale``, with a dark line staying 0 whatever the scale.
+
+    Where Q_H or the flux is 0 the offsets reach ~+87 dex, and ``0 * inf`` is NaN in float32.
+    """
+    flux = jnp.asarray(flux)
+    return jnp.where(flux != 0.0, apply_log10_scale(flux, log10_scale), 0.0)
 
 
 def _refuse_tabulated_metallicity(model):
@@ -1947,7 +1962,7 @@ def precompute_nebular_grid(
             jnp.maximum(log_lum + neg_log_qh, _LOG_DARK_LINE),
         )
 
-    def _row_traced(row, *, want_phot, want_split=False):
+    def _row_traced(row, *, want_phot, want_split=False, want_lines=False):
         """Per-Q_H line (and optionally phot) vector at one grid point, tracer-safe.
 
         ``row`` is a ``(n_axes,)`` array so this vmaps: ``predict_state`` compiles
@@ -1992,7 +2007,7 @@ def precompute_nebular_grid(
         # recovering it from the flux and *then* dividing by Q_H was ``inf * 0``.
         # Both offsets are ~+55 and ~-53 dex and cancel to an O(1e-13) answer;
         # applying them together is what keeps every intermediate in range.
-        line_per_qh = apply_log10_scale(jnp.asarray(flux), log10_ref_divisor + neg_log_qh)
+        line_per_qh = _scale_line_flux(flux, log10_ref_divisor + neg_log_qh)
         if not want_phot:
             return line_per_qh, None, None, None, None
         # intrinsic nebular filter-integrated rest-frame L_nu per Q_H (the exact
@@ -2014,12 +2029,32 @@ def precompute_nebular_grid(
         )
         # The materialized nebular continuum, only when a dust channel is built
         # from it: per-node SEDs are the memory cost of the dust channels.
+        # Before any screen: an attenuator republishes ``sed_nebular`` reddened.
+        sed_key = (
+            "sed_nebular_intrinsic"
+            if state.derived.get("sed_nebular_intrinsic") is not None
+            else "sed_nebular"
+        )
         sed_neb = (
-            jnp.asarray(state.derived["sed_nebular"])
-            if collect_sed and "sed_nebular" in state.derived
+            jnp.asarray(state.derived[sed_key])
+            if collect_sed and sed_key in state.derived
             else None
         )
         base = (line_per_qh, phot_per_qh, rest_per_qh, sed_neb, neg_log_qh)
+        if want_lines and sed_neb is not None:
+            # The rendered lines, apart from the node SED, for the sub-band channels (#4255).
+            from tengri.components.nebular.nebular_grid_per_age import _line_pieces
+
+            one = jnp.ones((1,), dtype=bool)
+            pieces = _line_pieces(state.derived, sed_neb[None], one, neg_log_qh[None])
+            empty = jnp.zeros((0,))
+            base = (
+                *base,
+                pieces["dep_pp"][0] if pieces else jnp.zeros_like(sed_neb),
+                pieces["lum_pp"][0] if pieces else empty,
+                pieces.get("line_waves", empty),
+                pieces.get("line_sigma_kms", empty),
+            )
         if not want_split:
             return base
         return (*base, *_split_row(p, state, neg_log_qh))
@@ -2096,14 +2131,15 @@ def precompute_nebular_grid(
         )
 
     want_split = has_phot and can_split
-    split_all = None
+    want_lines = has_phot and n_subbands is not None
+    split_all = lines_all = None
     if has_phot:
 
         @jax.jit
         @jax.vmap
         def _eval_all(row):
-            line, phot, rest, sed_neb, neg_log_qh, *split = _row_traced(
-                row, want_phot=True, want_split=want_split
+            line, phot, rest, sed_neb, neg_log_qh, *extra = _row_traced(
+                row, want_phot=True, want_split=want_split, want_lines=want_lines
             )
             outs = [line, phot, rest]
             if collect_sed:
@@ -2114,17 +2150,27 @@ def precompute_nebular_grid(
                         "has no continuum to tabulate)."
                     )
                 outs += [sed_neb, neg_log_qh]
-            return (*outs, *split)
+            return (*outs, *extra)
 
         # (n_points, n_line), 2 x (n_points, n_phot); when a dust channel is built
         # (n_points, n_wave), (n_points,); when split: (n_points, n_wave) continuum,
-        # (n_points, n_sed_lines) waves and (n_points, n_sed_lines) log luminosities.
-        n_out = 3 + (2 if collect_sed else 0) + (3 if want_split else 0)
+        # (n_points, n_sed_lines) waves and (n_points, n_sed_lines) log luminosities; with
+        # sub-bands, the line deposit, luminosities, waves and widths come before the split.
+        n_lines_out = 4 if want_lines else 0
+        n_out = 3 + (2 if collect_sed else 0) + n_lines_out + (3 if want_split else 0)
         outs = list(_in_chunks(_eval_all, pts_arr, n_out))
         line_all, phot_all, rest_all = outs[:3]
         rest_outs = outs[3:]
         sed_all, neg_log_qh_all = rest_outs[:2] if collect_sed else (None, None)
-        split_all = rest_outs[2 if collect_sed else 0 :] if want_split else None
+        if want_lines:
+            dep, lum, waves, sigma = (np.asarray(a) for a in rest_outs[2:6])
+            lines_all = {
+                "dep_pp": dep,
+                "lum_pp": lum,
+                "line_waves": waves[0],
+                "line_sigma_kms": sigma[0],
+            }
+        split_all = rest_outs[(2 if collect_sed else 0) + n_lines_out :] if want_split else None
     else:
 
         @jax.jit
@@ -2181,6 +2227,7 @@ def precompute_nebular_grid(
         eb_tau_grids=eb_tau_grids,
         n_subbands=n_subbands,
         convention=convention,
+        lines=lines_all,
     )
 
     # Traced, like the grid's rows: the build runs no eager forward (#2914).
@@ -2262,14 +2309,16 @@ def _split_band_fields(
     wave_np = np.asarray(wave, dtype=np.float64)
     n_lines = int(np.asarray(sed_line_waves).shape[0])
     sigma, delta_v = line_kinematics_at(params0, {}, observation, np.asarray(sed_line_waves))
-    shifted_waves = jnp.asarray(sed_line_waves) * (1.0 + delta_v / C_KM_S)
     if request is None:
         lnz = ln1pz_grid(ref_z, ref_z, 1)
-        profiles = jax.vmap(
-            lambda unit: render_nebular_lines(shifted_waves, unit, jnp.asarray(wave_np), sigma)
-        )(jnp.eye(n_lines))
-        kernel = rendered_line_band_kernel(
-            profiles, wave_np, filter_waves, filter_trans, ref_z, convention=convention
+        kernel = delta_line_band_kernel(
+            ref_z,
+            sed_line_waves,
+            filter_waves,
+            filter_trans,
+            convention,
+            sigma_kms=sigma,
+            delta_v_kms=delta_v,
         )
     else:
         z_lo, z_hi, n_default = request
@@ -2311,16 +2360,17 @@ def _split_band_fields(
             "cont_subband_frac": jnp.asarray(frac),
             "cont_subband_waves_rest": jnp.asarray(lam),
         }
-    unit = jax.vmap(lambda e: render_nebular_lines(shifted_waves, e, jnp.asarray(wave_np), sigma))(
-        jnp.eye(n_lines)
-    )  # (n_lines, n_wave): each line's rendered profile [1/Hz]
-    unit = np.asarray(unit)
-    dlam = np.gradient(wave_np)
-    center = np.clip(np.searchsorted(wave_np, np.asarray(sed_line_waves)), 2, wave_np.size - 3)
+    # The exact path reads a dust screen at the line as drawn, linear between the two nodes
+    # around it, so those nodes carry the same weights (the velocity offset moves them, #4255).
+    stretch = 1.0 + np.asarray(delta_v, np.float64) / C_KM_S
+    drawn = np.asarray(sed_line_waves, np.float64) * stretch
+    above = np.clip(np.searchsorted(wave_np, drawn), 1, wave_np.size - 1)
+    step = wave_np[above] - wave_np[above - 1]
+    frac_above = np.clip((drawn - wave_np[above - 1]) / step, 0.0, 1.0)
+    center = np.clip(above, 2, wave_np.size - 3)
     idx = center[:, None] + np.arange(-2, 3)[None, :]
-    mass = np.take_along_axis(unit, idx, axis=1) * dlam[idx]
-    tot = mass.sum(axis=1, keepdims=True)
-    weights = np.where(tot > 0.0, mass / np.where(tot > 0.0, tot, 1.0), 0.2)
+    weights = np.where(idx == above[:, None], frac_above[:, None], 0.0)
+    weights = weights + np.where(idx == above[:, None] - 1, 1.0 - frac_above[:, None], 0.0)
     return {
         **sub,
         "sed_line_node_waves": jnp.asarray(wave_np[idx]),
@@ -2665,9 +2715,8 @@ def nebular_subband_decomposition(packed, redshift, table):
         frac = jnp.where(beyond, floored / jnp.where(total > 0.0, total, 1.0), linear)
         lam_c = (1.0 - w) * l2[0] + w * l2[1]
     n_filt = cont.shape[0]
-    # Each line is spread over its rendered profile: a few points weighted by the
-    # rendered Gaussian, so a screen that steps across the line (IGM at Lyman-alpha)
-    # is averaged over the profile rather than sampled at its center.
+    # Each line sits on the two grid nodes around it, weighted linearly, so a dust screen
+    # evaluated at the nodes is the screen the exact path reads at the line.
     line_lam = jnp.asarray(table.sed_line_node_waves).reshape(-1)  # (n_lines*m,)
     w_u = jnp.asarray(table.sed_line_node_weights)  # (n_lines, m)
     phi_lines = (lines[:, None, :] * w_u[:, :, None]).reshape(-1, n_filt)

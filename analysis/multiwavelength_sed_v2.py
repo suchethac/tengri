@@ -151,7 +151,6 @@ DUST_QPAH = 1.0  # low PAH fraction — starburst UV destroys small grains
 
 AGN_LOG_LBOL = 10.5  # log10(L_bol/Lsun) — moderate Seyfert 1 (~1e43.5 erg/s)
 AGN_LOG_MBH = 8.5  # log10(M_BH/Msun)
-AGN_LOG_LEDD = -0.5  # log10(L/L_Edd) — moderate accretion rate
 # V2 uses agn_a_spin=0.7 and cos(inclination)=0.7 (matching v1) — now forwarded by pipeline.
 AGN_COS_INC = 0.7  # forwarded to kubota_done_full_agn + polar_dust_total
 
@@ -190,10 +189,12 @@ spec = Parameters(
     # agn_log_lbol MUST be Uniform (free) — pipeline sets _agn_parametric=True
     # only when lbol is non-Fixed. With Fixed, it falls back to agn_frac=0 path
     # and returns zero AGN emission. Inject the actual value via params dict below.
-    agn_model="kubota_done_full",
+    agn_model="composable",
+    agn_disc_block="kubota_done",
+    agn_torus_block="silva04",
+    agn_norm="conserving",
     agn_log_lbol=Uniform(9.0, 12.0),  # free → parametric mode; value set in params
     agn_log_mbh=Fixed(AGN_LOG_MBH),
-    agn_log_ledd=Fixed(AGN_LOG_LEDD),
     agn_torus_frac=Fixed(0.5),
     agn_tau_torus=Fixed(5.0),
     agn_inc_deg=Fixed(math.degrees(math.acos(AGN_COS_INC))),

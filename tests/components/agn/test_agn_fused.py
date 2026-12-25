@@ -357,9 +357,13 @@ class TestAGNPredictSED:
             model = SEDModel(parametric_agn_spec, synthetic_ssp, filters=simple_filters)
         key = jax.random.PRNGKey(42)
         params = parametric_agn_spec.sample(key)
-        sed = model.predict(params).rest_sed()
+        pred = model.predict(params)
+        sed, wave = pred.rest_sed(), pred.wave_rest
         chex.assert_tree_all_finite(sed)
-        assert sed.shape == (len(synthetic_ssp.ssp_wave),)
+        assert sed.shape == wave.shape
+        # The AGN blocks' own nodes refine the grid; the stellar range stays covered.
+        assert wave.min() <= synthetic_ssp.ssp_wave.min()
+        assert wave.max() >= synthetic_ssp.ssp_wave.max()
 
     def test_parametric_sed_includes_agn(self):
         """Parametric AGN model produces luminosity-dependent SED.
