@@ -27,7 +27,7 @@ from tengri.utils.filter_convention import (
     filter_weight_np,
     list_filter_conventions,
 )
-from tengri.utils.scale import representable_denominator, unit_distance
+from tengri.utils.scale import ScaledDistance, representable_denominator, unit_distance
 
 __all__ = [
     "FilterConvention",
@@ -501,7 +501,7 @@ def compute_flux_density(
     filter_wave: jnp.ndarray,
     filter_trans: jnp.ndarray,
     redshift: float,
-    dl_cm: float,
+    dl_cm: float | ScaledDistance,
     convention: FilterConvention,
 ) -> float:
     r"""Compute observed flux density through a single photometric filter.
@@ -527,7 +527,7 @@ def compute_flux_density(
     redshift : float
         Source redshift z. Used to redshift rest-frame wavelengths and
         scale flux by (1+z) factor.
-    dl_cm : float
+    dl_cm : float or ScaledDistance
         Luminosity distance [cm]. Typically from :func:`luminosity_distance`.
     convention : FilterConvention, optional
         Bandpass weight. ``BESSELL`` (default) is photon-counting
@@ -733,7 +733,7 @@ def _compute_flux_density_padded(
         Zero-padded filter transmission (dimensionless).
     redshift : float
         Source redshift.
-    dl_cm : float
+    dl_cm : float or ScaledDistance
         Luminosity distance [cm].
     convention : FilterConvention, optional
         Bandpass weight (``BESSELL`` 1/lambda default, ``ENERGY`` 1/lambda^2).
@@ -800,7 +800,7 @@ def compute_flux_density_batch(
         Zero-padded filter transmissions (dimensionless, from ``pad_filters``).
     redshift : float
         Source redshift.
-    dl_cm : float
+    dl_cm : float or ScaledDistance
         Luminosity distance [cm].
     convention : FilterConvention, optional
         Bandpass weight (``BESSELL`` 1/lambda default, ``ENERGY`` 1/lambda^2).
@@ -954,7 +954,7 @@ def compute_photometry(
     wave_rest: jnp.ndarray,
     filters: list,
     redshift: float,
-    dl_cm: float,
+    dl_cm: float | ScaledDistance,
     convention: FilterConvention,
 ) -> jnp.ndarray:
     """Compute photometry through multiple filters.
@@ -972,7 +972,7 @@ def compute_photometry(
         Filter transmission curves to convolve.
     redshift : float
         Source redshift [dimensionless].
-    dl_cm : float
+    dl_cm : float or ScaledDistance
         Luminosity distance [cm].
 
     Returns

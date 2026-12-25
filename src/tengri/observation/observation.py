@@ -13,7 +13,6 @@ what the Fitter dispatches.
 from __future__ import annotations
 
 import dataclasses
-import math
 
 import jax
 import jax.numpy as jnp
@@ -2615,9 +2614,11 @@ class Observation:
 
         z = jnp.asarray(require_redshift(params, "observation.observation.predict_via_precomp"))
         dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
-        log10_cos = add_sed_unit(log10_flux_scale(z, dl_cm), flux_unit_log2 * math.log10(2.0))
+        log10_cos = log10_flux_scale(z, dl_cm)
         phot_fnu = apply_log10_scale(
-            total_lnu, add_sed_unit(log10_cos, getattr(state, "sed_unit_log10", 0.0))
+            total_lnu,
+            add_sed_unit(log10_cos, getattr(state, "sed_unit_log10", 0.0)),
+            unit_log2=flux_unit_log2,
         )
 
         # phot_rest_fnu: the SED reprojected at z=0, d_L=10 pc, the galaxy as it is.
@@ -2739,12 +2740,15 @@ class Observation:
                 phot_fnu = apply_log10_scale(
                     other_lnu * igm_factor + correction + stellar_attenuated_igm,
                     add_sed_unit(log10_cos, getattr(state, "sed_unit_log10", 0.0)),
+                    unit_log2=flux_unit_log2,
                 )
             else:
                 phot_fnu = phot_fnu * igm_factor
                 if rest_t is not None and reach is not None:
                     phot_fnu = phot_fnu + apply_log10_scale(
-                        correction, add_sed_unit(log10_cos, getattr(state, "sed_unit_log10", 0.0))
+                        correction,
+                        add_sed_unit(log10_cos, getattr(state, "sed_unit_log10", 0.0)),
+                        unit_log2=flux_unit_log2,
                     )
 
         out = {"phot_fnu": phot_fnu, "phot_rest_fnu": phot_rest_fnu}
