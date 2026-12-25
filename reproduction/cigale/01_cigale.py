@@ -4006,6 +4006,7 @@ for _label, _w_ref, _L_ref, _w_t, _L_t in _cases_9e_sk:
     V.print_filter_table(_rows, ref_name="CIGALE", title=f"§9e {_label}", compact=True)
 
 
+# %%
 def _cigale_fritz_sed(tau, oa, psy):
     return C.run_chain(
         [
