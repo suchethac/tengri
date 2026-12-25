@@ -119,3 +119,12 @@ def test_a_joint_map_fit_with_an_absent_band_equals_the_fit_without_the_band(cel
         np.testing.assert_allclose(
             np.asarray(value), np.asarray(fit_reduced.params[name]), rtol=MAP_RTOL, err_msg=name
         )
+
+
+def test_the_summary_snr_of_a_band_only_mask_covers_the_pixels(cells):
+    snr = np.arange(1.0, len(BANDS) + N_PIX + 1)  # a different S/N for every datum
+    data = np.r_[cells["reduced_data"][:1], cells["reduced_data"]]
+    fitter = Fitter(
+        cells["full"], data, np.abs(data) / snr, data_type="joint", presence=cells["presence"]
+    )
+    assert f"Median S/N:  {np.median(np.delete(snr, ABSENT)):.1f}\n" in fitter.summary()

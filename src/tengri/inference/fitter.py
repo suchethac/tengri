@@ -2612,7 +2612,6 @@ class Fitter:
         as_mask = lambda p: None if p is None else jnp.asarray(p, dtype=jnp.float32)  # noqa: E731
         self.presence = as_mask(band_presence)
         self.spec_presence = as_mask(pixel_presence)
-        self._presence_over_data = presence_over_data
         # Per-galaxy emission-line values (#1599). The Observation carries the
         # line *schema* -- names, wavelengths, and whether each is a limit --
         # which is shared across a catalog; only the measured values differ per
@@ -5292,14 +5291,19 @@ class Fitter:
           Parameters:  8 free + 64 latent (ξ)
         ...
         """
+        from tengri.inference.mass_profile import _whole_presence
+
         sep = "─" * 66
         lines: list[str] = [f"Fitter  data_type: {self.data_type}", sep]
 
         # Data shape
         n_data = self.data.shape[0]
         snr = jnp.abs(self.data / self.noise)
-        if self._presence_over_data is not None:
-            snr = snr[np.asarray(self._presence_over_data) != 0]
+        present = _whole_presence(self.presence, self.spec_presence, self.data)
+        if present is not None:
+            # One entry per band alone leaves the pixels of a joint vector all present.
+            present = np.concatenate([present, np.ones(n_data - present.shape[0])])
+            snr = snr[present != 0]
         snr_med = float(jnp.median(snr))
         lines.append(f"  Data points: {n_data}")
         lines.append(f"  Median S/N:  {snr_med:.1f}")
