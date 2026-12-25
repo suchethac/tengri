@@ -15232,7 +15232,7 @@ class SEDModel(_ModelRuntime):
     def fit_population(
         self,
         observations_list: list,
-        method: str = DEFAULT_METHOD,
+        method: str = "vi",
         population_prior: dict | None = None,
         **kwargs,
     ):
@@ -15243,7 +15243,7 @@ class SEDModel(_ModelRuntime):
         observations_list : list
             Each element is a (flux, noise) tuple or dict with flux_obs/noise keys.
         method : str
-            Hierarchical inference method. Default ``"mcmc_nuts"``.
+            Hierarchical inference method. Default ``"vi"``.
         population_prior : dict or None
             Hyperpriors on shared PSD parameters.
         **kwargs
@@ -15260,14 +15260,10 @@ class SEDModel(_ModelRuntime):
         (e.g., shared burst timescale across a sample). All galaxies must
         use the same model configuration.
 
-        The default budget (``n_warmup=300``, ``n_samples=500``) is a starting
-        point. Check the divergence, R-hat and effective-sample-size warnings of
-        the returned fit, and raise ``n_warmup`` and ``n_samples`` until they clear.
-
         Examples
         --------
         >>> obs_list = [(flux1, noise1), (flux2, noise2), ...]
-        >>> result = model.fit_population(obs_list)
+        >>> result = model.fit_population(obs_list, method="vi")
         """
         from tengri.forward.convenience import fit_population as _fn
 

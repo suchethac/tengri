@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Every public fit entry point with a ``method`` argument has the same default.
+"""Every public fit entry point with a ``method`` argument has the one default or is an exception.
 
 The entry points are found by inspection, so a new one is checked without editing this file.
 """
@@ -25,6 +25,11 @@ pytestmark = pytest.mark.contract
 EXCEPTIONS = {
     # Quick estimates over many galaxies.
     "Catalog.fit": "map",
+    # A hierarchical fit's dimension grows with the number of galaxies, and NUTS is the costly
+    # method there: peak memory 5.21 GB against 1.47 GB for "map" on two galaxies, D = 18, in
+    # tests/regression/bug/test_bug_1394_catalog_default_method.py.
+    "PopulationFitter.run": "vi_nonlinear_fast",
+    "SEDModel.fit_population": "vi",
 }
 
 REQUIRED = {
@@ -60,7 +65,7 @@ def _method_defaults() -> dict[str, object]:
     return found
 
 
-def test_every_fit_entry_point_defaults_to_the_one_default_method():
+def test_every_fit_entry_point_has_the_one_default_or_is_a_stated_exception():
     defaults = _method_defaults()
     assert set(defaults) >= REQUIRED
     assert set(EXCEPTIONS) <= set(defaults)

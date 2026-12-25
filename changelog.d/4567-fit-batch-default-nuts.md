@@ -1,2 +1,2 @@
 Changed
-- **`SEDModel.fit_batch`, `SEDModel.fit_population` and `PopulationFitter.run` now run NUTS (`mcmc_nuts`) by default (#4567).** They defaulted to variational inference while every other fit entry point ran NUTS. A default call is slower than before; pass `method="vi"` for the old behavior. `Catalog.fit` keeps `"map"`.
+- **`SEDModel.fit_batch` now runs NUTS (`mcmc_nuts`) by default (#4567).** It defaulted to variational inference while `ForwardModel.fit` and `Fitter.run` ran NUTS. A default call is slower than before; pass `method="vi"` for the old behavior. Three entry points keep their own defaults: `Catalog.fit` runs `"map"`, `SEDModel.fit_population` runs `"vi"` and `PopulationFitter.run` runs `"vi_nonlinear_fast"`.
