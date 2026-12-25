@@ -198,13 +198,13 @@ def _load_skirtor_fn():
 
 @cache_per_float_dtype
 def _load_skirtor_raw_total_fn():
-    """Load the faithful raw-Stalevski SKIRTOR total interpolator (cached).
+    """Load the raw-Stalevski SKIRTOR total interpolator (cached).
 
-    Prefers the v4 grid (``scripts/build_skirtor_raw_grid.py``): full
-    ``ta,p,q,oa,R,i`` axes with the published radiative-transfer total: and
-    returns ``(fn, has_radius_ratio=True)``. If the v4 grid is absent, falls
-    back to the v3 component interpolator's reconstructed ``.total`` (no R axis),
-    returning ``(fn, has_radius_ratio=False)``. Used by ``skirtor_stalevski``.
+    Reads the published radiative-transfer total from the v4 grid when that file
+    is present (it is not shipped; ``scripts/build_skirtor_raw_grid.py`` builds
+    it), and otherwise the sum of the disc and dust components of the shipped v3
+    grid. Both interpolate the same six parameters, ``R`` included. Used by
+    ``skirtor_stalevski``.
     """
     from tengri.components.agn.skirtor import (
         _find_skirtor_raw_grid,
@@ -214,9 +214,9 @@ def _load_skirtor_raw_total_fn():
 
     v4 = _find_skirtor_raw_grid()
     if v4 is not None:
-        return create_skirtor_raw_total_from_grid(v4), True
+        return create_skirtor_raw_total_from_grid(v4)
     comp_fn = create_skirtor_components_from_grid(_find_skirtor_grid())
-    return (lambda *a, **k: comp_fn(*a, **k).total), False
+    return lambda *a, **k: comp_fn(*a, **k).total
 
 
 def _find_relagn_grid() -> str:
@@ -1055,12 +1055,13 @@ def skirtor_stalevski_agn(
     agn_cos_inc: float = DEFAULT_AGN_COS_INC,
     **_kwargs,
 ) -> jnp.ndarray:
-    r"""Raw Stalevski (2016) SKIRTOR SED, the published radiative-transfer output.
+    r"""Raw Stalevski (2016) SKIRTOR SED: the template's own disc plus dust.
 
     Returns the SKIRTOR template's **total** SED (accretion disc + clumpy torus
-    + scattered light) exactly as the Stalevski et al. (2016) radiative-transfer
-    grid computed it at the requested viewing angle, scaled to the requested
-    bolometric luminosity. Unlike the ``skirtor`` model (power-law disc) and the
+    + scattered light) as the Stalevski et al. (2016) radiative-transfer library
+    gives it at the requested viewing angle, scaled to the requested bolometric
+    luminosity. With the shipped v3 grid the total is the sum of the grid's disc
+    and dust components. Unlike the ``skirtor`` model (power-law disc) and the
     composable ``disc.skirtor`` block (CIGALE's analytic disc + ``norm=1/∫dust``
     energy balance), this applies **no analytic-disc substitution and no
     re-normalization**: it is the faithful SKIRTOR template, matching codes that
@@ -1086,6 +1087,9 @@ def skirtor_stalevski_agn(
         Radial / polar dust-density gradients [dimensionless]. Default 1.0.
     agn_oa_skirtor : float, optional
         Half-opening angle of the dust-free cone [degrees]. Default 40.0.
+    agn_radius_ratio : float, optional
+        Outer to inner torus radius ratio R [dimensionless], grid nodes
+        {10, 20, 30}. Default 20.0.
     agn_cos_inc : float, optional
         cos(inclination); 1 = face-on (Type 1), 0 = edge-on. Default cos(30 deg).
 
@@ -1097,10 +1101,13 @@ def skirtor_stalevski_agn(
 
     Notes
     -----
-    **JIT-compatible**: no, requires SKIRTOR grid interpolation.
+    **JIT-compatible**: yes, and differentiable in every parameter; the grid is
+    read once and cached.
 
-    **Grid caveat**: tengri ships the SKIRTOR v3 grid (tau in {3,5,7,9,11}); a
-    requested ``agn_tau_skirtor`` outside that range is clamped. Bit-for-bit
+    **Grid caveat**: tengri ships the SKIRTOR v3 grid (tau in {3,5,7,9,11}, R in
+    {10,20,30}). This function clamps a value outside those ranges;
+    :meth:`~tengri.forward.sed_model.SEDModel.build` refuses an
+    ``agn_radius_ratio`` value or prior that reaches past the grid. Bit-for-bit
     agreement with another code additionally requires the same SKIRTOR grid
     version.
 
@@ -1109,19 +1116,19 @@ def skirtor_stalevski_agn(
     .. [S16] Stalevski, M. et al. 2016, MNRAS, 458, 2288. arXiv:1602.06954.
        https://doi.org/10.1093/mnras/stw444
     """
-    fn, has_radius_ratio = _load_skirtor_raw_total_fn()
-    kw = dict(
+    fn = _load_skirtor_raw_total_fn()
+    sed = fn(
+        wavelength,
         agn_log_lbol=agn_log_lbol,
         agn_tau_skirtor=agn_tau_skirtor,
         agn_p_skirtor=agn_p_skirtor,
         agn_q_skirtor=agn_q_skirtor,
         agn_oa_skirtor=agn_oa_skirtor,
+        agn_radius_ratio=agn_radius_ratio,
         agn_cos_inc=agn_cos_inc,
         frac_agn=1.0,
     )
-    if has_radius_ratio:
-        kw["agn_radius_ratio"] = agn_radius_ratio
-    return fn(wavelength, **kw) * agn_lum_ratio
+    return sed * agn_lum_ratio
 
 
 def silva04_agn(

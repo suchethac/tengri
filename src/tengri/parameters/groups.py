@@ -1928,6 +1928,10 @@ def _selected_component(selector: str, structural) -> str | None:
     # component off the spec carries no shock parameters, so there is nothing to narrow.
     if selector == "shock":
         base = "shock_model"
+    # A self-contained AGN model is named by ``agn_model``; a composable one reads
+    # "composable" there and is covered by its block selectors.
+    if selector == "agn":
+        base = "agn_model"
     for attr in (base, f"{base}_block"):
         value = getattr(structural, attr, None)
         if isinstance(value, str):
@@ -2069,6 +2073,7 @@ def _narrow_free_priors_to_grid(
     from tengri.components.grid_support import (
         SHARED_WITH_DISC,
         WARN_ONLY_SUPPORT,
+        grid_refusal_message,
         support_shift,
     )
     from tengri.config.exceptions import ParameterError
@@ -2089,6 +2094,10 @@ def _narrow_free_priors_to_grid(
                 selector, name, pname, _reach_of(resolved), {"cue_nitrogen": cue_nitrogen}
             )
             new_lo, new_hi = g_lo - s_lo, g_hi - s_hi
+            if g_lo == g_hi:
+                raise ParameterError(
+                    grid_refusal_message(selector, name, pname, "is free", (g_lo, g_hi))
+                )
             if not _physically_admissible(pname, new_lo, new_hi):
                 # The widened support crosses a physical limit the registry
                 # enforces (dust_lgU: [0, 7]). Keep as much of the declared

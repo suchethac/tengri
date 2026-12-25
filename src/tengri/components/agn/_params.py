@@ -230,7 +230,7 @@ PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
         "agn_radius_ratio",
         # SKIRTOR outer/inner torus radius ratio R. Grid nodes {10, 20, 30}
-        # (Stalevski 2016); used by the skirtor_stalevski model's v4 grid.
+        # (Stalevski 2016); every SKIRTOR model interpolates them.
         Uniform(10.0, 30.0, default=20.0),
         "SKIRTOR torus outer/inner radius ratio R (grid: 10, 20, 30)",
         lambda lo, hi: lo > 0,
