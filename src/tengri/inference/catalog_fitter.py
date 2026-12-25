@@ -1731,11 +1731,11 @@ class _CatalogFitterOriginal:
 
     def _split_presence(self, galaxy):
         """One galaxy's band presence, pixel presence and presence over its whole data vector."""
-        from tengri.inference.fitter import Fitter, _split_presence
+        from tengri.inference.fitter import _resolve_data_type, _split_presence
 
         return _split_presence(
             galaxy.get("presence"),
-            Fitter._resolve_data_type(self.data_type, self.model),
+            _resolve_data_type(self.data_type, self.model),
             self.model,
             len(galaxy["flux_obs"]),
         )

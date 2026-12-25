@@ -2010,6 +2010,16 @@ def _reject_non_finite_data(data, noise, presence) -> None:
         )
 
 
+def _resolve_data_type(data_type: str | None, model: Any) -> str:
+    """Infer data_type from Observation when not explicitly provided."""
+    if data_type is not None:
+        return data_type
+    obs = getattr(model, "observation", None)
+    if obs is not None:
+        return obs.data_type
+    return "photometry"
+
+
 def _split_presence(presence, data_type, model, n_data):
     """Split the user's presence into its band part, its pixel part and the whole vector.
 
@@ -2574,7 +2584,7 @@ class Fitter:
         self.data = jnp.asarray(data)
         self.noise = jnp.asarray(noise)
         band_presence, pixel_presence, presence_over_data = _split_presence(
-            presence, self._resolve_data_type(data_type, model), model, self.data.shape[0]
+            presence, _resolve_data_type(data_type, model), model, self.data.shape[0]
         )
         if pixel_presence is not None:
             _refuse_pixel_presence(model, self._likelihood_is_user_supplied)
@@ -2619,7 +2629,7 @@ class Fitter:
         # galaxy. Both the data args and the compile key read this through
         # ``_resolved_line_fluxes`` so they cannot disagree.
         self._line_flux_override = line_flux_data
-        self.data_type = self._resolve_data_type(data_type, model)
+        self.data_type = _resolve_data_type(data_type, model)
         self.spec = model.spec
         obs = getattr(model, "observation", None)
         # A user likelihood owns the data layout (the library passes it the whole
@@ -2909,16 +2919,6 @@ class Fitter:
         if not extras:
             return base
         return CompositeLikelihood(base, *extras)
-
-    @staticmethod
-    def _resolve_data_type(data_type: str | None, model: Any) -> str:
-        """Infer data_type from Observation when not explicitly provided."""
-        if data_type is not None:
-            return data_type
-        obs = getattr(model, "observation", None)
-        if obs is not None:
-            return obs.data_type
-        return "photometry"
 
     def _line_fluxes_for(self, model):
         """The line-flux config this fit scores against, for ``model``'s schema.
