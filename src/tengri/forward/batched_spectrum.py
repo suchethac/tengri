@@ -473,7 +473,7 @@ def _spectrum_kwargs(model, spec: SpectroBatchSpec, obs: SpectroBatch, full: dic
         obs.z,
         wave_obs=obs.wave,
         lsf_sigma_lib_kms=model._sigma_lib_kms,
-        lsf_sigma_lib_curve=_curve(ssp_data),
+        lsf_sigma_lib_curve=model._sigma_lib_curve_for(ssp_data),
         lsf_n_bins=spec.lsf_n_bins,
         conserving=spec.conserving,
         cal_wave_range=(obs.cal_lo, obs.cal_hi),
@@ -657,12 +657,6 @@ def predict_batched_observables(
             "log_line_lums_attenuated", derived.get("log_line_lums")
         )
     return out
-
-
-def _curve(ssp_data):
-    """SSP library resolution curve as in ``predict_observables_jit``, or ``None``."""
-    curve_kms = ssp_data.ssp_resolution_kms
-    return (ssp_data.ssp_wave, curve_kms) if curve_kms is not None else None
 
 
 def _banded_operator(spec: SpectroBatchSpec, obs: SpectroBatch):

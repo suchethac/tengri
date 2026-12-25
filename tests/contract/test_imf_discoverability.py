@@ -125,6 +125,21 @@ class TestListAvailableSSPs:
         keys = [(r["family"], r["imf"]) for r in rows]
         assert keys == sorted(keys)
 
+    def test_downloaded_honors_data_dir_env(self, tmp_path, monkeypatch):
+        """A grid under ``$TENGRI_DATA_DIR`` is reported as downloaded (#4547)."""
+        data_dir = tmp_path / "envdata"
+        data_dir.mkdir()
+        (data_dir / "fsps_bsti_basel_kroupa.h5").write_bytes(b"")
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        monkeypatch.setenv("TENGRI_DATA_DIR", str(data_dir))
+        monkeypatch.setenv("TENGRI_DATA_NO_ANCESTOR_WALK", "1")
+        monkeypatch.chdir(elsewhere)
+
+        rows = tengri.list_available_ssps()
+        by_name = {r["name"]: r for r in rows}
+        assert by_name["fsps_bsti_basel_kroupa"]["downloaded"] is True
+
     def test_downloaded_reflects_filesystem(self):
         """``downloaded`` is a real check — at least one SSP is downloaded
         when the test fixture's wNE file is present."""

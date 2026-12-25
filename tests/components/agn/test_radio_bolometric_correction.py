@@ -134,3 +134,17 @@ def test_agn_off_linear_is_zero_with_finite_grad(fn):
     assert val == 0.0
     # grad-assert: finite-only — the AGN is off at L_bol = 0, so the gradient is 0 there
     assert np.isfinite(grad)
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+def test_agn_off_log_path_is_zero_with_zero_gradient(dtype):
+    """``log_L_agn_bol = -inf`` (AGN off) gives zero flux and a zero gradient, not NaN (#1388)."""
+    with jax.enable_x64(dtype == "float64"):
+        wav = jnp.asarray([_C_ANGSTROM_PER_S / 1.4e9], dtype=dtype)
+
+        def total(log_l):
+            return jnp.sum(radio_agn(wav, L_agn_bol=0.0, radio_loudness=1.0, log_L_agn_bol=log_l))
+
+        off = jnp.asarray(-jnp.inf, dtype)
+        assert float(total(off)) == 0.0
+        assert float(jax.grad(total)(off)) == 0.0

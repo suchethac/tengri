@@ -2958,8 +2958,9 @@ class Parameters:
         Raises
         ------
         ParameterError
-            If ``name`` is unknown or is a free parameter (a free parameter
-            has a prior, not a constant, so there is nothing to re-pin), or if an
+            If ``name`` is unknown, is tied to another parameter, or is a free
+            parameter (a free parameter has a prior, not a constant, so there is
+            nothing to re-pin), or if an
             ``agn_oa_deg`` lies outside the library range of the blocks that read it.
 
         Notes
@@ -2970,6 +2971,12 @@ class Parameters:
         """
         if name not in self._distributions:
             raise ParameterError(f"Unknown parameter {name!r}.")
+        if name in self.mirrors:
+            source = self.mirrors[name]
+            raise ParameterError(
+                f"Parameter {name!r} is tied to {source!r} and always takes that value. Set "
+                f"{source!r}, or build the model without the tie."
+            )
         current = self._distributions[name]
         if not current.is_fixed:
             raise ParameterError(

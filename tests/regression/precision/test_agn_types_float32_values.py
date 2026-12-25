@@ -74,7 +74,10 @@ _LUMINOSITY_SHAPED = (
 
 
 def _predict(agn_type, dtype, *, fixed=(), **groups):
-    """``{log_lbol: (photometry, rest_sed, wave_rest)}`` of one AGN type in one precision.
+    """``{log_lbol: (photometry, rest_sed, wave_rest, lean)}`` of one AGN type in one precision.
+
+    ``lean`` is ``predict_photometry``, the surface a fit calls. In float32 it carries the SED in
+    the internal unit (#1388); ``predict`` returns a physical SED and never does.
 
     ``agn_log_lbol`` is free and evaluated at ``_LOG_LBOL``, or, with ``fixed``, pinned at each
     of those values in a model of its own. ``groups`` adds model groups such as ``radio``.
@@ -104,9 +107,11 @@ def _predict(agn_type, dtype, *, fixed=(), **groups):
                 params = {} if fixed else {"agn_log_lbol": jnp.asarray(log_lbol, dtype=dtype)}
                 pred = model.predict(params)
                 photometry, rest_sed = pred.photometry(), pred.rest_sed()
-                assert photometry.dtype == rest_sed.dtype == dtype
+                lean = model.predict_photometry(params)
+                assert photometry.dtype == rest_sed.dtype == lean.dtype == dtype
                 out[log_lbol] = tuple(
-                    np.asarray(x, dtype=np.float64) for x in (photometry, rest_sed, pred.wave_rest)
+                    np.asarray(x, dtype=np.float64)
+                    for x in (photometry, rest_sed, pred.wave_rest, lean)
                 )
     return out
 
@@ -117,13 +122,16 @@ def _assert_same(label, reference, single):
     assert np.all(bright > 10.0 * faint), f"{label}: the bands do not follow agn_log_lbol"
 
     problems = []
-    for log_lbol, (phot, sed, wave) in reference.items():
-        phot32, sed32, _ = single[log_lbol]
+    for log_lbol, (phot, sed, wave, lean) in reference.items():
+        phot32, sed32, _, lean32 = single[log_lbol]
         assert np.all(np.isfinite(phot)) and np.all(np.isfinite(sed))
         assert np.all(phot != 0.0) and np.any(sed != 0.0)
         band = np.abs(phot32 / phot - 1.0)
         if not band.max() <= _RTOL:
             problems.append(f"log L_bol {log_lbol}: {_BANDS} off by {band}")
+        lean_band = np.abs(lean32 / lean - 1.0)
+        if not lean_band.max() <= _RTOL:
+            problems.append(f"log L_bol {log_lbol}: predict_photometry off by {lean_band}")
         n_bad = np.sum(~np.isfinite(sed32))
         if n_bad:
             problems.append(f"log L_bol {log_lbol}: {n_bad} SED values are inf or NaN")
@@ -134,7 +142,8 @@ def _assert_same(label, reference, single):
         limit = _shape_limit(wave, sed)[seen]
         excess = shape / limit
         print(  # shown by ``pytest -rP``
-            f"{label} log L_bol {log_lbol}: bands {band.max():.1e}, SED {shape.max():.1e}; "
+            f"{label} log L_bol {log_lbol}: bands {band.max():.1e}, "
+            f"predict_photometry {lean_band.max():.1e}, SED {shape.max():.1e}; "
             f"limit above {2 * _RTOL:.0e} at {np.sum(limit > 2 * _RTOL)} of {limit.size} "
             f"wavelengths, largest {limit.max():.1e}"
         )
