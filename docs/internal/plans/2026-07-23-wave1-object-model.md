@@ -29,7 +29,7 @@ Additional wave-1 rule: **the spec is the API authority.** `docs/internal/specs/
 - Test: `tests/unit/observation/test_data_record.py` (create)
 
 **Interfaces:**
-- Produces: `tengri.Data` — frozen dataclass with fields `photometry: tuple | None`, `spectrum: tuple | None`, `lines: dict | None`, `censor: array | None`, and one method `validate_against(observation) -> ValidatedData` (a plain namedtuple: `flux, noise, censor, line_values` as jnp arrays / dicts, shapes normalized). T2 consumes exactly this.
+- Produces: `tengri.Data` — frozen dataclass with fields `photometry`, `spectrum`, `lines`, `censor`, `presence` (one `0/1` per band, `1` = measured) and `spectrum_presence` (one `0/1` per pixel), and one method `validate_against(observation) -> ValidatedData` (a plain namedtuple: `flux, noise, censor, line_values, presence, spectrum_presence` as jnp arrays / dicts, shapes normalized). T2 consumes exactly this.
 
 - [ ] **Step 1: Failing tests.** Cover the schema:record contract (spec §3.2–§3.3):
 

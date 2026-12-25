@@ -217,17 +217,17 @@ def test_promotion_is_cached_per_model_and_span_and_leaves_the_user_model(
 
 
 def test_caches_do_not_keep_the_model_alive(synthetic_ssp, simple_observation, monkeypatch):
-    """The promotion caches and fit_batch's forward-model cache are freed with their model.
+    """The promotion caches and Catalog's forward-model cache are freed with their model.
 
     The engine's own kernel caches (outside this change) keep a *fitted* model, so the fit
-    itself is stubbed out: what is measured is what promotion and ``fit_batch`` cache.
+    itself is stubbed out: what is measured is what promotion and ``Catalog`` cache.
     """
     import gc
     import weakref
 
     from tengri import Fixed, SEDModel
-    from tengri.forward import convenience
     from tengri.forward.forward_model import ForwardModel
+    from tengri.inference.catalog import Catalog
     from tengri.inference.fitter import promote_to_runtime_redshift
 
     def build():
@@ -246,16 +246,14 @@ def test_caches_do_not_keep_the_model_alive(synthetic_ssp, simple_observation, m
     names = [f"flux_{i}" for i in range(3)]
     errs = [f"err_{i}" for i in range(3)]
     rows = [{"z": 0.05, **{n: 1.0 for n in names}, **{e: 0.1 for e in errs}}]
-    from tengri.inference.catalog import Catalog
 
     class _Stub:
         posteriors = ()
 
     monkeypatch.setattr(Catalog, "fit", lambda self, *a, **k: _Stub())
-    convenience.fit_batch(
-        model, rows, flux_cols=names, err_cols=errs, redshift_col="z", method="map",
-        n_steps=1, verbose=False,
-    )  # fmt: skip
+    Catalog(
+        forward, rows, flux_unit="cgs_fnu", flux_cols=names, err_cols=errs, redshift_col="z"
+    ).fit(method="map", n_steps=1)
     refs = [weakref.ref(x) for x in (model, forward, promoted, promoted_forward)]
     del model, forward, promoted, promoted_forward
     gc.collect()

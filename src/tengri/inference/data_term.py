@@ -382,6 +382,7 @@ def build_data_args(
     *,
     data_mask: Any = None,
     presence: Any = None,
+    spec_presence: Any = None,
     line_flux_data: Any = None,
     runtime_redshift: Any = None,
     params_override: Mapping | None = None,
@@ -402,6 +403,8 @@ def build_data_args(
         Censoring flags (0 detected, 1 upper limit, -1 lower limit).
     presence : array_like, shape (n_data,), optional
         Exact 0/1 band presence.
+    spec_presence : array_like, shape (n_pixels,), optional
+        Exact 0/1 presence of the spectrum pixels.
     line_flux_data : LineFluxData, optional
         Per-fit line-flux configuration. ``None`` falls back to the observation's own.
     runtime_redshift : float, optional
@@ -415,8 +418,9 @@ def build_data_args(
     -------
     dict
         Keys ``data``, ``noise``, ``sqrt_noise_inv`` and ``n_data``, plus whichever of
-        ``data_mask``, ``presence``, ``redshift``, the spectroscopy covariance, the
-        line-flux, line-ratio and index arrays, and ``_jit_inputs`` are configured.
+        ``data_mask``, ``presence``, ``spec_presence``, ``redshift``, the spectroscopy
+        covariance, the line-flux, line-ratio and index arrays, and ``_jit_inputs`` are
+        configured.
 
     Notes
     -----
@@ -433,6 +437,8 @@ def build_data_args(
         args["data_mask"] = data_mask
     if presence is not None:
         args["presence"] = presence
+    if spec_presence is not None:
+        args["spec_presence"] = spec_presence
     if runtime_redshift is not None:
         args["redshift"] = jnp.asarray(runtime_redshift)
 

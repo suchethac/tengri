@@ -12,7 +12,6 @@ parameter.
 
 from __future__ import annotations
 
-import functools
 import logging
 import time
 
@@ -28,6 +27,7 @@ from tengri.inference.backends.mcmc._shared import (
     _vmap_chains,
     adaptation_method_key,
 )
+from tengri.inference.owned_programs import jit_owned
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +98,7 @@ _ENERGY_TAIL_WARN_RATIO = 100.0
 _DEFAULT_ENERGY_VAR = 5e-4
 
 
-@functools.partial(jax.jit, static_argnums=(2, 5))
+@jit_owned(5, static_argnums=(2,))
 def _mclmc_sample_scan_with_energy(
     state, keys, kernel, L, step_size, logdensity_fn, inverse_mass_matrix
 ):

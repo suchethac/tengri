@@ -378,10 +378,11 @@ def test_the_default_width_may_be_freed_on_a_photometry_model():
 def test_the_default_pair_outputs_equal_the_golden(name):
     """Outputs and free parameters equal the golden captured at the default width of 100 km/s.
 
-    Exact on the platform and jax version that captured it. Elsewhere the XLA build differs, and
-    a full Cue forward pass (a neural-network emulator and a marginalized-line solve) carries
-    accumulated last-bit differences, so the values are compared at rtol 1e-9 with a floor
-    derived from the stored values.
+    Exact on the platform, jax version and CPU that captured it (a golden that records no CPU
+    is compared exactly on its platform and jax version). Elsewhere the XLA build or the
+    instructions it picks differ (#3632), and a full Cue forward pass (a neural-network
+    emulator and a marginalized-line solve) carries accumulated last-bit differences, so the
+    values are compared at rtol 1e-9 with a floor derived from the stored values.
 
     The spectrum golden was re-captured for #3500 (the instrument kernel on the ln-lambda
     lattice): it moved by 1.7e-2 of peak in the wing of H-alpha. Against an independent
@@ -392,7 +393,10 @@ def test_the_default_pair_outputs_equal_the_golden(name):
     record, fresh = cases.capture(name)
     assert record["free_params"] == golden["free_params"]
     for key, want in stored.items():
-        if record["environment"] == golden["environment"]:
+        if record["environment"] == golden["environment"] and golden.get("cpu") in (
+            None,
+            record["cpu"],
+        ):
             assert np.array_equal(fresh[key], want), key
         else:
             chex.assert_trees_all_close(fresh[key], want, rtol=1e-9, atol=_noise_floor(want))
