@@ -44,8 +44,10 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import threading
 import time
+import warnings
 import weakref
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
@@ -66,7 +68,7 @@ logger = logging.getLogger(__name__)
 import jax.numpy as jnp
 
 from tengri._cache_keys import derive_key
-from tengri.components.nebular.nebular_grid_precompute import _is_per_age_cue
+from tengri.components.nebular.nebular_grid_precompute import _is_per_age_cue, nebular_grid_axes
 from tengri.config.exceptions import (
     BackendError,
     ParameterError,
@@ -76,6 +78,7 @@ from tengri.config.exceptions import (
 from tengri.inference._engine_policy import ENGINE_POLICY, ENGINE_VERSION
 from tengri.inference._model_cache import _default_owner as _model_cache_owner
 from tengri.inference._sample_utils import check_posterior_method
+from tengri.inference._unit_check import refuse_other_units
 from tengri.inference.data_term import (
     DataTermContext,
     DataTermOptions,
@@ -84,6 +87,7 @@ from tengri.inference.data_term import (
     resolve_data_term_options,
     without_lines,
 )
+from tengri.inference.evaluation_count import likelihood_evaluations
 from tengri.inference.jit_engine import build_jit_engine
 from tengri.inference.loss_functions import (
     build_loglikelihood_fn,
@@ -95,6 +99,7 @@ from tengri.observation.noise import has_noise_model, is_noise_parameter
 from tengri.parameters.defaults import get_mcmc_auto_d
 from tengri.parameters.priors import Gaussian
 from tengri.utils.atomic_io import atomic_path
+from tengri.utils.scratch_memory import bounded_scratch_memory
 
 # ── Method name validation ────────────────────────────────────────────
 
@@ -2035,16 +2040,27 @@ def _reject_non_finite_data(data, noise, presence) -> None:
         )
 
 
-def _presence_over_data(presence, data_type, model, n_data):
-    """Presence over the whole data vector, refusing a length that is not one per band.
+def _resolve_data_type(data_type: str | None, model: Any) -> str:
+    """Infer data_type from Observation when not explicitly provided."""
+    if data_type is not None:
+        return data_type
+    obs = getattr(model, "observation", None)
+    if obs is not None:
+        return obs.data_type
+    return "photometry"
 
-    ``presence`` has one entry per photometric band. For photometry that is the data vector.
-    For joint data it is the photometric block, and the spectrum pixels are present.
+
+def _split_presence(presence, data_type, model, n_data):
+    """Split the user's presence into its band part, its pixel part and the whole vector.
+
+    ``presence`` has one entry per datum. For joint data that is the photometric bands and
+    then the spectrum pixels; one entry per band alone is also accepted, and then every
+    pixel is present.
 
     Parameters
     ----------
     presence : array_like or None
-        The user's presence weights.
+        The user's exact 0/1 presence.
     data_type : str
         Resolved data type.
     model : SEDModel or ForwardModel
@@ -2054,39 +2070,85 @@ def _presence_over_data(presence, data_type, model, n_data):
 
     Returns
     -------
-    ndarray or None
-        Presence of every datum, or ``None`` without presence.
+    bands : ndarray or None
+        Presence of the photometric bands.
+    pixels : ndarray or None
+        Presence of the spectrum pixels; ``None`` when no pixel is absent, so a complete
+        spectrum compiles the same program with and without presence.
+    over_data : ndarray or None
+        Presence of every datum.
 
     Raises
     ------
     ValueError
-        If the length is not the number of photometric bands.
+        If the length matches neither form, a value is not 0 or 1, or nothing is present.
     """
     if presence is None:
-        return None
+        return None, None, None
     given = np.asarray(presence, dtype=float)
-    n_phot = n_data
+    n_phot = 0 if data_type == "spectroscopy" else n_data
     if data_type == "joint":
         n_phot = getattr(getattr(model, "observation", None), "n_data_phot", None)
         if n_phot is None:
             raise ValueError("joint data with presence needs model.observation.n_data_phot")
-    if given.shape != (n_phot,):
-        raise ValueError(
-            f"presence has shape {given.shape}; expected ({n_phot},), one entry per "
-            f"photometric band (data_type={data_type!r}, {n_data} data)"
+    if given.shape not in ((n_data,), (n_phot,)):
+        expected = {
+            "photometry": f"({n_data},), one entry per photometric band",
+            "spectroscopy": f"({n_data},), one entry per spectrum pixel",
+        }.get(
+            data_type,
+            f"({n_phot},), one entry per photometric band, or ({n_data},), the bands and "
+            "then the spectrum pixels",
         )
-    return np.concatenate([given, np.ones(n_data - n_phot)])
+        raise ValueError(
+            f"presence has shape {given.shape}; expected {expected} "
+            f"(data_type={data_type!r}, {n_data} data)"
+        )
+    if not np.isin(given, (0.0, 1.0)).all():
+        raise ValueError("presence takes the values 0 (absent) and 1 (present) only")
+    over_data = np.concatenate([given, np.ones(n_data - given.size)])
+    if not over_data.any():
+        raise ValueError("presence marks every datum absent; there is nothing to fit")
+    bands, pixels = over_data[:n_phot], over_data[n_phot:]
+    if n_phot == 0 or (given.size > n_phot and bands.all()):
+        bands = None
+    return bands, None if pixels.all() else pixels, over_data
+
+
+def _refuse_pixel_presence(model, user_likelihood):
+    """Refuse absent pixels where the likelihood would score them.
+
+    Raises
+    ------
+    ValueError
+        With a user-supplied likelihood, or with a pixel covariance.
+    """
+    if user_likelihood:
+        raise ValueError(
+            "a user-supplied likelihood does not read pixel presence, so the absent pixels "
+            "would be scored. Drop them from the spectrum, or use the default likelihood."
+        )
+    spectroscopy = getattr(getattr(model, "observation", None), "spectroscopy", None)
+    if getattr(spectroscopy, "has_covariance", False):
+        raise ValueError(
+            "pixels cannot be marked absent under a pixel covariance: zeroing a residual is not "
+            "the same as removing the pixel. Drop the pixels from the spectrum and the "
+            "covariance."
+        )
 
 
 def _neutralize_absent(data, noise, presence):
-    """Replace non-finite values at absent positions with finite placeholders.
+    """Replace the values at absent positions with zero flux and unit error.
 
     Presence weighting multiplies a datum's contribution by zero, which removes
     it from the sum — unless the value is non-finite, because ``0 * nan`` is
     ``nan``. So a band correctly marked absent still poisons the objective
-    unless its value is neutralized first. Mirrors ``catalog_ingest``'s
-    ``np.nan_to_num`` step, whose comment says the placeholder "doesn't
-    matter, presence=False".
+    unless its value is neutralized first.
+
+    Finite values are replaced too. Variational inference whitens with ``noise``
+    alone and never reads presence, so an absent datum that kept its own numbers
+    would be fitted there. Against a unit error a flux density in
+    erg/s/cm²/Hz weighs nothing (its square is below 1e-50).
 
     Parameters
     ----------
@@ -2098,16 +2160,13 @@ def _neutralize_absent(data, noise, presence):
     Returns
     -------
     tuple of jnp.ndarray
-        ``(data, noise)`` with non-finite entries at absent positions replaced
-        by 0.0 and 1.0 respectively. Present entries are untouched — the guard
-        has already refused any non-finite value among them.
+        ``(data, noise)`` with the entries at absent positions replaced by 0.0
+        and 1.0. Present entries are untouched — the guard has already refused
+        any non-finite value among them.
     """
-    p = jnp.asarray(presence)
-    if p.shape != data.shape:
-        return data, noise
-    absent = p == 0.0
-    data = jnp.where(absent & ~jnp.isfinite(data), 0.0, data)
-    noise = jnp.where(absent & ~jnp.isfinite(noise), 1.0, noise)
+    absent = jnp.asarray(presence) == 0.0
+    data = jnp.where(absent, 0.0, data)
+    noise = jnp.where(absent, 1.0, noise)
     return data, noise
 
 
@@ -2195,97 +2254,55 @@ def _refuse_uncovered_bands(model, data, noise, presence, data_type=None, redshi
         )
 
 
-#: Per-age table build cost, scaled by the table's cells (nodes x ages) and by its channels and
-#: lines. Two measured points on the 22 x 16 x 16 default grid with 93 ages (5632 x 93 cells):
-#: 6 bands and 138 lines, 374.8 s wall; quickstart ugriz photometry only (5 bands), about 6 s.
-#: Channels per band with K sub-bands: 2 (observed, rest) + 4K (sub-band and product), plus 2 for
-#: the energy balance. The per-channel and per-line costs below reproduce both points.
-_PER_AGE_REF_CELLS = 5632 * 93
-_PER_AGE_S_PER_CELL_CHANNEL = 6.0 / (_PER_AGE_REF_CELLS * 112)
-_PER_AGE_S_PER_CELL_LINE = (374.8 - 134 * 6.0 / 112) / (_PER_AGE_REF_CELLS * 138)
-#: Saving per Cue likelihood evaluation with the table: 11.2 ms exact against 2.7 ms (value and
-#: gradient, line case, 2026-12-11). A conservative floor for the photometry case, where the
-#: measured saving is larger (approx=None 14.7 ms, table path a few ms).
-_PER_AGE_SAVED_S_PER_EVAL = 8.5e-3
-#: Shortcut: mean gradient evaluations per NUTS draw. Verify against the measured tree depth.
-_NUTS_EVALS_PER_DRAW = 8
-#: Shortcut: value-and-gradient evaluations per L-BFGS iteration, including line search.
-_MAP_EVALS_PER_STEP = 2
-
-
-def _per_age_build_seconds(model) -> float:
-    """Estimated wall time of the per-age table on this model, from its cells and channels.
-
-    Cells are the default grid's nodes (metallicity nodes x 16 x 16) times the SSP ages. Channels
-    are 2 per band plus 4K per band for K sub-bands, plus 2 for the energy balance; lines are the
-    observation's line fluxes. K is the WavePrecomp sub-band count, 5 when none is set (the
-    calibration grid's value).
-    """
-    # shortcut: the metallicity axis is the shipped default grid's 22 nodes; a prior or an SSP
-    # with another node count is not read here. The 16 x 16 gas axes are the grid default.
-    cells = 22 * 16 * 16 * len(model.ssp_data.ssp_lg_age_gyr)
-    obs = model.observation
-    n_bands = len(obs.photometry.filters) if obs.photometry is not None else 0
-    n_lines = len(obs.line_fluxes.names) if obs.line_fluxes is not None else 0
-    k = next(
-        (getattr(c, "n_subbands", None) for c in model.approx_configs if _is_wave_precomp(c)),
-        None,
-    )
-    k = 5 if k is None else int(k)
-    n_channels = 2 * n_bands * (1 + 2 * k) + 2
-    return cells * (_PER_AGE_S_PER_CELL_CHANNEL * n_channels + _PER_AGE_S_PER_CELL_LINE * n_lines)
-
-
-def _is_wave_precomp(config) -> bool:
-    from tengri.forward.sed_model import WavePrecomp
-
-    return isinstance(config, WavePrecomp)
+#: Cost of building the per-age table, in the fit evaluations (value and gradient) it repays.
+#: Build and saving were timed in one process per model on four CPU cores, 2026-12-25, so the
+#: ratio does not depend on the machine. The first term is the compile, the second one grid node:
+#:
+#: - one free gas axis (21 nodes), 107 ages: 415 to 1,000 evaluations (build 35 to 95 s, 55 to
+#:   95 ms saved per gradient);
+#: - three free gas axes (5,632 nodes), 93 ages: about 21,000 for 5 and for 12 bands (build 810
+#:   and 1,280 s extrapolated from 8 of 704 chunks; 38 and 60 ms saved).
+#:
+#: More bands or ages raise the build and the saving alike, so neither enters. Line fluxes raise
+#: the saving at least as much as the build (2.3, 2.8, 2.0 and 0.7 evaluations per node with 0,
+#: 10, 40 and 93 lines on one model), so they do not enter either.
+_PER_AGE_BUILD_EVALS = 800
+_PER_AGE_EVALS_PER_NODE = 3.7
 
 
 def _per_age_break_even(model) -> float:
-    """Likelihood evaluations at which the table repays its build (build time / saving)."""
-    return _per_age_build_seconds(model) / _PER_AGE_SAVED_S_PER_EVAL
+    """Likelihood evaluations at which the per-age table of this model repays its build.
 
-
-def _per_age_evaluations(method: str, kwargs: Mapping) -> int:
-    """Likelihood evaluations a fit makes, from its method and settings.
-
-    MCMC: chains x (warmup + samples) x :data:`_NUTS_EVALS_PER_DRAW`. MAP: restarts x steps x
-    :data:`_MAP_EVALS_PER_STEP`. Laplace, VI and nested sampling count as zero and decline.
+    The table has one node per combination of its free ionization parameters, so a model with
+    one such parameter builds in under two minutes and one with three in a quarter of an hour.
     """
-    if method == "map":
-        return (
-            int(kwargs.get("n_restarts") or 1)
-            * int(kwargs.get("n_steps", 0))
-            * _MAP_EVALS_PER_STEP
-        )
-    if not method.startswith("mcmc"):
-        return 0
-    chains = int(kwargs.get("n_chains") or 1)
-    draws = int(kwargs.get("n_warmup", 0)) + int(kwargs.get("n_samples", 0))
-    return chains * draws * _NUTS_EVALS_PER_DRAW
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # the build itself reports an unbounded prior
+        _, axes, _ = nebular_grid_axes(model)
+    nodes = math.prod(len(axis) for axis in axes)
+    return _PER_AGE_BUILD_EVALS + _PER_AGE_EVALS_PER_NODE * nodes
 
 
-def _per_age_gate(model, evaluations: int) -> tuple[bool, str]:
+def _per_age_gate(model, evaluations: int | None) -> tuple[bool, str]:
     """Decide whether to build the deferred per-age table.
 
     ONE implementation, used by ``Fitter._decide_per_age_table`` and by the
     batch surfaces (CatalogFitter, PopulationFitter). Returns ``(build, message)``
     where ``message`` is non-empty only when declining.
 
-    The break-even is table-build seconds divided by seconds saved per
-    evaluation. Below it, the exact path serves the fit and the caller should
-    record the decline.
+    The break-even is the build time in units of the time one evaluation saves
+    (:func:`_per_age_break_even`). Below it, the exact path serves the fit and the caller should
+    record the decline. An unknown count (``None``) builds: the build is a bounded
+    cost, while a wrong decline slows every evaluation of the fit.
     """
+    if evaluations is None:
+        return True, ""
     need = _per_age_break_even(model)
     if evaluations >= need:
         return True, ""
     message = (
         f"per-age table not built: this fit makes {evaluations} likelihood evaluations, "
-        f"below the {need:.0f} break-even (table build "
-        f"{_per_age_build_seconds(model):.1f} s at "
-        f"{_PER_AGE_SAVED_S_PER_EVAL * 1e3:.1f} ms saved per evaluation); the exact "
-        "path serves it"
+        f"below the {need:.0f} break-even at which building it pays off; the exact path serves it"
     )
     return False, message
 
@@ -2325,14 +2342,15 @@ class Fitter:
         boolean mask suggests. To exclude a datum, drop it from ``data``
         and ``noise`` (or inflate its ``noise``).
     presence : array_like or None
-        Optional exact 0/1 presence of the photometric bands: ``0`` marks a band absent
-        and it contributes nothing to the likelihood or its gradient. The length is the
-        number of photometric bands: ``len(data)`` for ``data_type="photometry"``, and
-        ``model.observation.n_data_phot`` for ``"joint"`` data, where it masks the
-        photometric block and the spectrum pixels stay present. Spectroscopy has no
-        per-pixel presence here. Store an absent band as zero flux and zero error, or as
-        any finite placeholder. A length that does not match raises ``ValueError`` stating
-        the expected length. Default ``None`` (all bands present).
+        Optional exact 0/1 presence of each datum: ``0`` marks a photometric band or a
+        spectrum pixel absent, and it contributes nothing to the likelihood or its
+        gradient, as if it had been removed. One entry per datum: the bands for
+        ``data_type="photometry"``, the pixels for ``"spectroscopy"``, and the bands and
+        then the pixels for ``"joint"``. Joint data also takes one entry per band alone,
+        and then every pixel is present. The flux and error stored at an absent position
+        are never read and may be NaN or zero. Absent pixels are refused with a pixel
+        covariance and with a user-supplied ``likelihood``. A length that does not match
+        raises ``ValueError`` stating the expected length. Default ``None`` (all present).
     calibration_marginalize : bool, optional
         If ``True``, analytically marginalize over spectroscopic calibration
         polynomial coefficients (Chebyshev order 1--``cal_n_poly``) when
@@ -2563,6 +2581,7 @@ class Fitter:
         #: fit if the auto-build were ever moved earlier. Recording the fact
         #: where it is known removes the dependence on statement order.
         self._likelihood_is_user_supplied = likelihood is not None
+        self._units_checked = False
 
         # ── Orchestrator opt-in (2026-05) ───────────────────────────
         # When True, route forward predictions through
@@ -2595,9 +2614,11 @@ class Fitter:
         self.model = model
         self.data = jnp.asarray(data)
         self.noise = jnp.asarray(noise)
-        presence_over_data = _presence_over_data(
-            presence, self._resolve_data_type(data_type, model), model, self.data.shape[0]
+        band_presence, pixel_presence, presence_over_data = _split_presence(
+            presence, _resolve_data_type(data_type, model), model, self.data.shape[0]
         )
+        if pixel_presence is not None:
+            _refuse_pixel_presence(model, self._likelihood_is_user_supplied)
         _reject_non_finite_data(self.data, self.noise, presence_over_data)
         _refuse_uncovered_bands(
             model,
@@ -2630,16 +2651,16 @@ class Fitter:
                     "drop it from data/noise or inflate its noise."
                 )
         self.data_mask = data_mask
-        if presence is not None:
-            presence = jnp.asarray(presence, dtype=jnp.float32)
-        self.presence = presence
+        as_mask = lambda p: None if p is None else jnp.asarray(p, dtype=jnp.float32)  # noqa: E731
+        self.presence = as_mask(band_presence)
+        self.spec_presence = as_mask(pixel_presence)
         # Per-galaxy emission-line values (#1599). The Observation carries the
         # line *schema* -- names, wavelengths, and whether each is a limit --
         # which is shared across a catalog; only the measured values differ per
         # galaxy. Both the data args and the compile key read this through
         # ``_resolved_line_fluxes`` so they cannot disagree.
         self._line_flux_override = line_flux_data
-        self.data_type = self._resolve_data_type(data_type, model)
+        self.data_type = _resolve_data_type(data_type, model)
         self.spec = model.spec
         obs = getattr(model, "observation", None)
         # A user likelihood owns the data layout (the library passes it the whole
@@ -2929,16 +2950,6 @@ class Fitter:
         if not extras:
             return base
         return CompositeLikelihood(base, *extras)
-
-    @staticmethod
-    def _resolve_data_type(data_type: str | None, model: Any) -> str:
-        """Infer data_type from Observation when not explicitly provided."""
-        if data_type is not None:
-            return data_type
-        obs = getattr(model, "observation", None)
-        if obs is not None:
-            return obs.data_type
-        return "photometry"
 
     def _line_fluxes_for(self, model):
         """The line-flux config this fit scores against, for ``model``'s schema.
@@ -3286,10 +3297,10 @@ class Fitter:
     def _decide_per_age_table(self, method: str, kwargs: Mapping) -> bool:
         """Build the deferred per-age table when this fit's evaluations repay it; else decline.
 
-        ``kwargs`` are the run's merged settings (the method's defaults under the caller's), the
-        same mapping the sampler reads, so the count and the run agree on every default.
+        The count reads the method's own runner for every setting ``kwargs`` leaves out, so the
+        count and the run agree on every default.
         """
-        evals = _per_age_evaluations(method, kwargs)
+        evals = likelihood_evaluations(method, kwargs, n_dim=int(self.spec.n_latent))
         build, message = _per_age_gate(self._model_store, evals)
         if build:
             self._per_age_declined = False
@@ -3337,7 +3348,7 @@ class Fitter:
             return model
         if defer_per_age and approx == "auto" and _is_per_age_cue(model):
             # The per-age table is built eagerly, so it waits for run(), which knows the
-            # sampler's evaluation count (see _per_age_evaluations). Until then: exact.
+            # sampler's evaluation count (see likelihood_evaluations). Until then: exact.
             self._per_age_deferred = True
             self._per_age_declined = True  # cleared at the end of __init__
             return model
@@ -3545,6 +3556,7 @@ class Fitter:
             self.noise,
             data_mask=self.data_mask,
             presence=self.presence,
+            spec_presence=self.spec_presence,
             line_flux_data=self._resolved_line_fluxes(),
             runtime_redshift=self._runtime_redshift,
             params_override=self._params_override,
@@ -5019,6 +5031,20 @@ class Fitter:
 
         resolve_profile_mass_for_method(self, method, self._profile_mass_requested)
 
+        # Here and not in the loss builder: a profiled objective and a cached one skip that.
+        if not self._units_checked and not self._likelihood_is_user_supplied:
+            lines = self._resolved_line_fluxes()
+            refuse_other_units(
+                self.model,
+                self.data,
+                self.noise,
+                self.data_type,
+                presence=self.presence,
+                lines=None if lines is None else (lines.wavelengths, lines.fluxes, lines.errors),
+                redshift=self._runtime_redshift,
+            )
+            self._units_checked = True
+
         # #1671 made operational: this fit runs on a resolved precompute LUT,
         # so price the LUT's forward bias against this fit's SNR once, the
         # amplified estimate (bias x SNR) is what moves the posterior mode,
@@ -5151,7 +5177,7 @@ class Fitter:
         # enough likelihood evaluations to repay the build; otherwise the exact path serves
         # the fit and the decline is recorded with its count.
         if getattr(self, "_per_age_deferred", False):
-            self._decide_per_age_table(method, kwargs)
+            self._decide_per_age_table(method, {**kwargs, "init_from": init_from})
 
         # Strip any stale vi_flavor kwarg that callers may pass (no longer used)
         kwargs.pop("vi_flavor", None)
@@ -5264,7 +5290,7 @@ class Fitter:
             suppress_placeholder_dead_fit_warning,
         )
 
-        with suppress_placeholder_dead_fit_warning(self):
+        with suppress_placeholder_dead_fit_warning(self), bounded_scratch_memory():
             result = entry.runner(target, key=key, init_from=init_from, **kwargs)
 
         # Every backend returns here: the one seam to record the resolved
@@ -5320,12 +5346,20 @@ class Fitter:
           Parameters:  8 free + 64 latent (ξ)
         ...
         """
+        from tengri.inference.mass_profile import _whole_presence
+
         sep = "─" * 66
         lines: list[str] = [f"Fitter  data_type: {self.data_type}", sep]
 
         # Data shape
         n_data = self.data.shape[0]
-        snr_med = float(jnp.median(jnp.abs(self.data / self.noise)))
+        snr = jnp.abs(self.data / self.noise)
+        present = _whole_presence(self.presence, self.spec_presence, self.data)
+        if present is not None:
+            # One entry per band alone leaves the pixels of a joint vector all present.
+            present = np.concatenate([present, np.ones(n_data - present.shape[0])])
+            snr = snr[present != 0]
+        snr_med = float(jnp.median(snr))
         lines.append(f"  Data points: {n_data}")
         lines.append(f"  Median S/N:  {snr_med:.1f}")
 

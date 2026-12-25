@@ -35,7 +35,7 @@ def test_malformed_user_defaults_warn_and_use_packaged_values(tmp_path, monkeypa
     with pytest.warns(UserWarning, match=str(user_path)) as record:
         inference = defaults.get_inference_defaults()
 
-    assert inference["method"] == "auto"
+    assert inference["mcmc_auto_d"] == 20
     assert any(str(user_path) in str(w.message) for w in record)
 
 
