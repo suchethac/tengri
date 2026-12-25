@@ -4006,6 +4006,7 @@ for _label, _w_ref, _L_ref, _w_t, _L_t in _cases_9e_sk:
     V.print_filter_table(_rows, ref_name="CIGALE", title=f"§9e {_label}", compact=True)
 
 
+# %%
 def _cigale_fritz_sed(tau, oa, psy):
     return C.run_chain(
         [
@@ -4237,10 +4238,12 @@ for _name, _sed_e, _torus in (
 # and publishes the angle-integrated accretion power
 # $P_{\rm acc} = \frac{7/18}{\eta(30^\circ)}\,L_{\rm intrin,disc}\,{\rm agn\_power}
 # = 0.493\,L_{\rm intrin,disc}\,{\rm agn\_power}$. Here $\eta(i) = \cos i\,(1+2\cos i)/3$
-# (Stalevski et al. 2016) and 7/18 is its mean over the sphere. tengri's `agn_log_lbol` is
-# that same angle-integrated accretion power, so
-# `agn_log_lbol = log10(P_acc / L_sun)`. The cell prints each link of the chain; the
-# bolometric ratio below then tests the mapping against pcigale's own sightline luminosity.
+# (Stalevski et al. 2016) and 7/18 is its mean over the sphere. The cell sets
+# `agn_log_lbol = log10(P_acc / L_sun)` and prints each link of the chain. The two
+# luminosities are close but not identical: $P_{\rm acc}$ integrates pcigale's analytic disc,
+# which starts at 8 nm, while the L_bol of the tengri template is the sphere mean of the
+# escaping disc plus dust over 10 Å to 1e8 Å and so includes the disc below 8 nm. The
+# bolometric ratio below measures the difference in this geometry.
 #
 # **AGN-only shape.** The AGN-only SED is each code's AGN minus the same host without it. For
 # tengri it is the SKIRTOR template's disc plus torus
@@ -4262,11 +4265,13 @@ for _name, _sed_e, _torus in (
 #
 # At the default `EBV = 0.03` the AGN-only NIR/V shape of
 # tengri is 0.960× of pcigale's, with the V level at 1.013×, the 1.0–1.2 μm level at 0.972×
-# and the bolometric ratio at 1.062×. At `EBV = 0` the shape is 1.005×, the levels 0.936× and
-# 0.940× and the bolometric ratio 0.921×. The first row's bolometric agreement is therefore
-# partly the polar-dust re-emission pcigale adds, which the composable model of §9 and §9c
-# carries through its `polar_dust` block. The origin of the 0.92–0.94× offset at `EBV = 0`
-# is not traced here; the shape is unaffected.
+# and the bolometric ratio at 1.213×. At `EBV = 0` the shape is 1.005×, the levels 0.936× and
+# 0.940× and the bolometric ratio 1.052×; counting only wavelengths above 8 nm, where both
+# discs emit, it is 0.954×. The optical and near-infrared levels sit below one for the same
+# reason: part of the template's L_bol is emitted below 8 nm. The larger ratio at
+# `EBV = 0.03` is the polar screen, which removes more of pcigale's disc light from this
+# sightline than its polar dust returns; the composable model of §9 and §9c carries that
+# screen through its `polar_dust` block.
 
 # %%
 from tengri.components.agn.skirtor import create_skirtor_components_from_grid
@@ -4312,7 +4317,8 @@ def _cigale_skirtor_dt0(ebv):
 _SKIRTOR_TEMPLATE_FN = create_skirtor_components_from_grid(
     str(_CIGALE_DALE_PARENT / "data" / "skirtor_templates_v3.h5")
 )
-_W_TEMPLATE = np.logspace(2.0, 7.0, 6000)
+_W_TEMPLATE = np.logspace(1.0, 8.0, 8400)  # the template's own range [Å]
+_W_DISC_MIN = 80.0  # short-wavelength end of pcigale's analytic disc [Å]
 
 
 def _tengri_skirtor_template(log_lbol):
@@ -4367,6 +4373,8 @@ for _ebv in (0.03, 0.0):
     _v_t = _window_mean(_w_s, _L_agn_t_on_c, 5400.0, 5600.0)
     _bol_c = _lbol_nu(_w_s, _L_agn_c)
     _bol_t = _lbol_nu(_w_t_9g, _L_agn_t)
+    _above = _w_t_9g >= _W_DISC_MIN
+    _bol_t_above = _lbol_nu(_w_t_9g[_above], _L_agn_t[_above])
     _rows_9g.append(
         (
             _ebv,
@@ -4374,19 +4382,23 @@ for _ebv in (0.03, 0.0):
             _v_t / _v_c,
             _nir_t / _nir_c,
             _bol_t / _bol_c,
+            _bol_t_above / _bol_c,
             _bol_c / 1e7 / float(_sed_9g.info["agn.luminosity"]),
         )
     )
     if _ebv == 0.03:
         _plot_9g = (_w_s, _L_agn_c, _w_t_9g, _L_agn_t)
 print("§9g AGN-only SKIRTOR template, tengri / pcigale:")
-print(f"  {'EBV':>5s} {'NIR/V shape':>12s} {'V level':>8s} {'NIR level':>10s} {'bolometric':>11s}")
-for _e, _sh, _lv, _ln, _bl, _chk in _rows_9g:
-    print(f"  {_e:5.2f} {_sh:12.3f} {_lv:8.3f} {_ln:10.3f} {_bl:11.3f}")
+print(
+    f"  {'EBV':>5s} {'NIR/V shape':>12s} {'V level':>8s} {'NIR level':>10s} {'bolometric':>11s} "
+    f"{'above 8 nm':>11s}"
+)
+for _e, _sh, _lv, _ln, _bl, _ba, _chk in _rows_9g:
+    print(f"  {_e:5.2f} {_sh:12.3f} {_lv:8.3f} {_ln:10.3f} {_bl:11.3f} {_ba:11.3f}")
     assert abs(_chk - 1.0) < 2e-2, _chk  # pcigale's own sightline luminosity closes
 # Regression pins around the printed values (±0.03 on the shape, ±0.05 on the bolometric
 # ratio), to catch a change in either code; they are not a physics tolerance.
-for _row_9g, _shape, _bol in zip(_rows_9g, (0.960, 1.005), (1.062, 0.921)):
+for _row_9g, _shape, _bol in zip(_rows_9g, (0.960, 1.005), (1.213, 1.052)):
     assert abs(_row_9g[1] - _shape) < 0.03 and abs(_row_9g[4] - _bol) < 0.05, _row_9g
 
 _wp_c, _Lp_c, _wp_t, _Lp_t = _plot_9g
@@ -5692,7 +5704,7 @@ plt.show()
 # | 9 | AGN, SKIRTOR | disc 1.0103×, torus 1.0115×, polar dust 1.0122× (§9); 1.0077×, 1.0151×, 1.0000× with the SKIRTOR disc (§9b); 1500–3000 Å full SED 1.027×, of which host 1.061× and disc 1.009×; §9d `R_faceon` 0.998154×, quadrature term 0.994058×, curve term 1.002761×, polar reference 0.996803× (`polar_law="bongiorno"`; 0.970908× with the default `"smc"`); §9e SKIRTOR grid band medians 1.011–1.012×, worst band 1.013× |
 # | 9 | AGN, Fritz | §9e band medians 1.011×, 1.010×, 1.010× (worst bands 0.975×, 0.974×, 0.974×; none of 12 bands outside 5 %): under `cigale_joint` tengri's torus plus polar dust is 1.012× of `agn_power` at every ψ, as pcigale holds it |
 # | 9 | AGN, tied disc edge | step across the 10 Å library edge, F(10⁻)/[F(10⁺) T_X], 1.0000–1.0032 for Fritz and SKIRTOR at cos i = 0.94, 0.70, 0.30; pcigale `fritz2006` and `skirtor2016` have 0 grid points shortward of 10 Å |
-# | 9 | AGN, SKIRTOR normalization | agn_log_lbol = log10(P_acc / L_sun) with P_acc = 0.4931 L_intrin,disc agn_power; AGN-only NIR/V shape 0.960×, V 1.013×, 1.0–1.2 μm 0.972×, bolometric 1.062× at E(B−V) = 0.03, and 1.005×, 0.936×, 0.940×, 0.921× at E(B−V) = 0 |
+# | 9 | AGN, SKIRTOR normalization | agn_log_lbol = log10(P_acc / L_sun) with P_acc = 0.4931 L_intrin,disc agn_power; AGN-only NIR/V shape 0.960×, V 1.013×, 1.0–1.2 μm 0.972×, bolometric 1.213× at E(B−V) = 0.03, and 1.005×, 0.936×, 0.940×, 1.052× at E(B−V) = 0 |
 # | 10 | X-ray | 1.010× at 2 keV and as a 0.5–10 keV median, at i = 0°, 30°, 60° and 80° |
 # | 10c | X-ray, `lopez24` | L_12μm 1.0116×, corona 1.0125× at 2 keV and as a 0.5–10 keV median for α_IRX = 0, 0.3, 0.6, corona over L_12μm 1.0009×; host (hot gas and binaries) 0.992× at 2 keV, 0.993× median |
 # | 11 | radio | synchrotron 1.0115–1.0116× across 0.1–100 GHz against ×1.0116 predicted from the §6 energy balance alone, with `nu_ref: "21cm"` and `ir_window: "total"` set as in pcigale's `radio` module (`freefree: False`) |

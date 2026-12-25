@@ -740,9 +740,9 @@ _DISC_TIMES_ETA_T_REFERENCE = {
         8.817691263460114e21,
     ),
     10.0: (
-        1.781930149298449e32,
-        6.035185906510221e17,
-        3.3367798043788174e28,
+        1.7819289496286918e32,
+        6.035153755238685e17,
+        3.3367773783626446e28,
         8.765115666069333e21,
     ),
 }
@@ -758,6 +758,9 @@ _DISC_TIMES_ETA_T_REFERENCE = {
 #:   log M_BH 10: +0.143 / +105 / +0.156 / 0 (the corona at the 0.01 A bin is 1e-8 of the peak)
 #: At log M_BH 8 the corona rises by ``(1 - f) / (1 - f - R_unem / L)`` = 0.342 / 0.2926 = 1.169
 #: (f = 0.658, R_unem / L = 0.0494), which is the first-bin move, where the corona dominates.
+#: Log M_BH 10 re-captured for #3066: the corona's normalization band extends two decades below
+#: 1e-4 keV, so the part of the corona emitted there is counted. Old -> new, relative:
+#: -6.7e-07 / -5.33e-06 / -7.3e-07 / 0. Log M_BH 6 and 8 do not move.
 
 
 @pytest.mark.parametrize("agn_log_mbh", [6.0, 8.0, 10.0])
