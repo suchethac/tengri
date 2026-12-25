@@ -189,7 +189,7 @@ def test_catalog_predict_refuses_fixed_keys(
 
     data_table = {col: np.full((10,), 1.0) for col in flux_cols + err_cols}
     cat = Catalog(
-        model,
+        ForwardModel.build(sed=model),
         data_table,
         flux_unit="cgs_fnu",
         flux_cols=flux_cols,

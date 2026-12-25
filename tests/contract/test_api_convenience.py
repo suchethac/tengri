@@ -381,9 +381,9 @@ class TestModelFitIntegration:
         result = ppc.check_finite()
         assert isinstance(result["ok"], bool)
 
-    def test_fit_batch_list_of_dicts(self, model_and_mock):
+    def test_catalog_fit_list_of_dicts(self, model_and_mock):
         model, mock = model_and_mock
-        catalog = [
+        catalog_table = [
             {
                 "flux_u": float(mock.flux_obs[0]),
                 "flux_g": float(mock.flux_obs[1]),
@@ -393,14 +393,18 @@ class TestModelFitIntegration:
                 "err_r": float(mock.noise[2]),
             }
         ]
-        results = model.fit_batch(
-            catalog,
+        from tengri import ForwardModel
+        from tengri.inference.catalog import Catalog
+
+        cat = Catalog(
+            ForwardModel.build(sed=model),
+            catalog_table,
+            flux_unit="cgs_fnu",
             flux_cols=["flux_u", "flux_g", "flux_r"],
             err_cols=["err_u", "err_g", "err_r"],
-            method="map",
-            verbose=False,
         )
-        assert len(results) == 1
+        results = cat.fit(method="map", key=jax.random.PRNGKey(0))
+        assert results.n_galaxies == 1
 
     def test_recommend_method_returns_valid_string(self, model_and_mock):
         model, _ = model_and_mock

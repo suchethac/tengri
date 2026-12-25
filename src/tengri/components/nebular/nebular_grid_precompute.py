@@ -447,9 +447,11 @@ class NebularGridTable:
     #:     ``log10`` of each SSP age's line luminosity per ionizing photon of that age
     #:     [erg/s per (photon/s)]; ``-inf`` where the age has no photon or the line is zero.
     #: ``per_age_u`` : ndarray, shape ``(*grid_dims, n_age, 15)``, float32
-    #:     Per-age factor of the compression at ``per_age_rank`` (singular values folded in).
+    #:     Per-age factor of the compression at ``per_age_rank`` (singular values folded in,
+    #:     divided by a fixed power of two that ``per_age_v`` carries).
     #: ``per_age_v`` : ndarray, shape ``(*grid_dims, 15, n_ch)``, float32
-    #:     Channel factor (the Q_H-mean scale folded in); ``(q @ u) @ v`` reconstructs
+    #:     Channel factor (the Q_H-mean scale and that power of two folded in);
+    #:     ``(q @ per_age_u) @ per_age_v`` reconstructs
     #:     ``q @ M`` for a per-age share vector ``q``.
     #: ``per_age_columns`` : tuple of (name, start, stop)
     #:     Column layout of ``M`` (the channels ``per_age_v`` reconstructs).
