@@ -59,7 +59,10 @@ def test_fitter_constructs_via_standard_path_for_population(
     )
     forward = ForwardModel.build(population=pop, observation=simple_observation)
     fitter = Fitter(forward)
-    assert fitter.model is forward
+    # The default attaches the photometry table to a clone; the exact path keeps the model.
+    assert fitter.model.populations[0].sed.galaxies is pop.galaxies
+    assert fitter.model.approx.wave_precomp and not forward.approx.wave_precomp
+    assert Fitter(forward, approx=None).model is forward
     assert fitter.data.shape == (N, 3)
     assert fitter.noise.shape == (N, 3)
     # Spec is the wrapped PopulationSpecView
@@ -134,7 +137,7 @@ def test_fitter_run_map_on_hierarchical(synthetic_ssp, simple_observation) -> No
     pop = PopulationSEDModel(
         sed=template,
         galaxies=[
-            {"flux_obs": jnp.ones(3) * 1e-18, "noise": jnp.ones(3) * 1e-19} for _ in range(N)
+            {"flux_obs": jnp.ones(3) * 1e-28, "noise": jnp.ones(3) * 1e-29} for _ in range(N)
         ],
     )
     forward = ForwardModel.build(population=pop, observation=simple_observation)

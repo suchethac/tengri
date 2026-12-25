@@ -1705,7 +1705,7 @@ and a `(n_draws, n_pixels)` memory spike on spectroscopy models
 - `data_type` one of `"photometry"`, `"spectroscopy"`, or `"joint"` (any concatenation
   of these fitter data types, scored via `loss_functions._build_prediction`);
 - no emission-line channel whose *amplitudes* are nuisance parameters -- either already
-  marginalized (`eline_marginalize`) or free (`mode="fitted"`). A **measured**
+  marginalized (`LineTreatment(mode="marginalized")`) or free (`mode="fitted"`). A **measured**
   line-flux channel is admitted (#2360): its prediction is proportional to `M` by the same
   structure photometry is, since the nebular grid tabulates luminosity per ionizing photon
   and multiplies by `Q_H` afterwards with `neb_logU` an independent grid axis, so
@@ -1913,10 +1913,10 @@ independent and embarrassingly parallel.
 
 `run_nuts` and `run_dynamic_hmc` accept `chain_parallel: {"auto", "vmap", "pmap", "sequential"}`
 (default `"auto"`); `mcmc_hmc`'s existing `chain_method="parallel"` already covers
-the same ground via the same underlying `_parallel_chains` (`jax.pmap`) executor.
+the same ground via the same underlying `_parallel_chains` (`jax.shard_map`) executor.
 
 - `"vmap"`: the original single-device SIMD-batched behavior.
-- `"pmap"`: maps `n_chains` chains one-per-device via `jax.pmap`. Raises
+- `"pmap"`: maps `n_chains` chains one-per-device via `jax.shard_map`. Raises
   `ValueError` (naming `TENGRI_HOST_DEVICES`) if fewer than `n_chains` JAX devices
   are visible.
 - `"auto"`: `"pmap"` when at least `n_chains` devices of the platform in use are
@@ -1937,7 +1937,7 @@ the sampling phase's chain dispatch is parallelized this way. The resolved choic
 
 ### Getting extra CPU devices: `TENGRI_HOST_DEVICES`
 
-JAX exposes exactly one CPU "device" by default; `jax.pmap` across chains needs
+JAX exposes exactly one CPU "device" by default; `jax.shard_map` across chains needs
 `n_chains` of them, which normally requires setting
 `XLA_FLAGS=--xla_force_host_platform_device_count=N` **before JAX initializes its
 backend** (the device count is fixed then and cannot change afterwards). A plain

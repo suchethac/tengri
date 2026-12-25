@@ -110,7 +110,10 @@ import jax.numpy as jnp
 import numpy as np
 from jax.scipy.special import logsumexp
 
-from tengri.inference._prediction import assemble_eval_params
+from tengri.inference._prediction import (
+    assemble_eval_params,
+    fit_flux_unit,
+)
 from tengri.parameters.priors import Fixed, Uniform
 from tengri.utils.scale import pow10, present_noise, representable_denominator, whiten
 
@@ -691,7 +694,7 @@ def _check_guards(fitter: Fitter, params_override: dict | None) -> tuple[str | N
     if getattr(fitter, "_eline_marginalize", False):
         return (
             "an emission-line channel with marginalized amplitudes is configured "
-            "(eline_marginalize=True): those amplitudes are already analytically "
+            '(LineTreatment(mode="marginalized")): those amplitudes are already analytically '
             "marginalized, and two interacting marginals need their own analysis (#2354)"
         ), {}
     if getattr(fitter, "_eline_fitted", False):
@@ -1204,6 +1207,7 @@ def _predict_full_vector(
     jit_inputs: dict | None = None,
     threaded_impl=None,
     line_flux_block: _LineFluxBlock | None = None,
+    flux_unit_log2: int = 0,
 ) -> jnp.ndarray:
     """The model's prediction for the fitter's FULL data vector, phot/spec/joint.
 
@@ -1220,6 +1224,9 @@ def _predict_full_vector(
     emission-line / line-ratio / spectral-index channels are excluded by
     construction since this module's own guards (:func:`_check_guards`) refuse
     any fit carrying one.
+
+    ``flux_unit_log2`` multiplies the photometry and the spectrum, not the line fluxes, by
+    a static power of two (#1388); the caller scales their data and errors to match.
     """
     from tengri.inference.loss_functions import _build_prediction
 
@@ -1240,12 +1247,26 @@ def _predict_full_vector(
         measured_line_defs=measured_line_defs,
         jit_inputs=jit_inputs,
         threaded_impl=threaded_impl,
+        flux_unit_log2=flux_unit_log2,
     )
 
     if line_flux_block is not None:
         predicted = jnp.concatenate([predicted, jnp.ravel(prediction["line_fluxes"])])
 
     return predicted
+
+
+def _whole_presence(bands, pixels, data):
+    """Presence over the data vector from its band and pixel parts, or the bands alone.
+
+    Without absent pixels the band part is returned as it is; :func:`_profile_stats` extends
+    it over a joint vector.
+    """
+    if pixels is None:
+        return bands
+    if bands is None:
+        bands = jnp.ones(jnp.shape(data)[-1] - jnp.shape(pixels)[0])
+    return jnp.concatenate([bands, pixels])
 
 
 def _profile_stats(
@@ -1300,6 +1321,12 @@ def _profile_stats(
         1 / (sqrt(A_ref) * a_star * ln(10))``, and neither ``M*`` nor
         ``sigma_ell`` is formed here.
     """
+    # Every statistic below is a sum of whitened products, so one factor on the prediction,
+    # the data and the errors leaves it unchanged. In float32 the factor keeps the gradient
+    # with respect to the prediction, residual / sigma**2, representable (#1388).
+    unit = fit_flux_unit(threaded_impl, jit_inputs, use_components=use_components)
+    if unit:
+        data, noise = data * 2.0**unit, noise * 2.0**unit
     pred = _predict_full_vector(
         model,
         data_type,
@@ -1308,6 +1335,7 @@ def _profile_stats(
         jit_inputs=jit_inputs,
         threaded_impl=threaded_impl,
         line_flux_block=line_flux_block,
+        flux_unit_log2=unit,
     )
     ell_ref = jnp.asarray(phys[mass_name])
 
@@ -1762,7 +1790,9 @@ def build_profiled_loss_fn(fitter: Fitter):
             params,
             data_args["data"],
             data_args["noise"],
-            presence=data_args.get("presence"),
+            presence=_whole_presence(
+                data_args.get("presence"), data_args.get("spec_presence"), data_args["data"]
+            ),
             data_type=data_type,
             use_components=use_components,
             jit_inputs=data_args.get("_jit_inputs"),
@@ -1828,7 +1858,9 @@ def build_profiled_loglikelihood_unbounded_fn(fitter: Fitter):
             params,
             data_args["data"],
             data_args["noise"],
-            presence=data_args.get("presence"),
+            presence=_whole_presence(
+                data_args.get("presence"), data_args.get("spec_presence"), data_args["data"]
+            ),
             data_type=data_type,
             use_components=use_components,
             jit_inputs=data_args.get("_jit_inputs"),
@@ -1873,16 +1905,19 @@ def build_profiled_loglikelihood_fn(fitter: Fitter):
         params = dict(free_params)
         for name, val in fixed_values.items():
             params[name] = val
-        params = spec.resolve_mirrors(params)
         if "redshift" in data_args:
-            params = {**params, "redshift": data_args["redshift"]}
+            params["redshift"] = data_args["redshift"]
+        # after the redshift: a parameter may be tied to it
+        params = spec.resolve_mirrors(params)
         A_ref, a_star, chi2_min, ell_ref = _profile_stats(
             model,
             mass_name,
             params,
             data_args["data"],
             data_args["noise"],
-            presence=data_args.get("presence"),
+            presence=_whole_presence(
+                data_args.get("presence"), data_args.get("spec_presence"), data_args["data"]
+            ),
             data_type=data_type,
             use_components=use_components,
             jit_inputs=data_args.get("_jit_inputs"),
@@ -2030,6 +2065,7 @@ def _compute_reinsertion_chunk_size(fitter: Fitter) -> int:
             jnp.shape(fitter.data),
             jnp.shape(fitter.noise),
             None if fitter.presence is None else jnp.shape(fitter.presence),
+            fitter.spec_presence is None,
             n_lines,
             mass_prior_key,
         )
@@ -2068,7 +2104,7 @@ def _compute_reinsertion_chunk_size(fitter: Fitter) -> int:
             with the same threaded route and ``jit_inputs`` passed as an argument."""
 
             def _stats_one(sample_dict):
-                phys = {**fixed_values, **sample_dict}
+                phys = model.spec.resolve_mirrors({**fixed_values, **sample_dict})
                 return _profile_stats(
                     model,
                     mass_name,
@@ -2199,7 +2235,9 @@ def _reinsert_mass_fn(fitter: Fitter):
 
         def one_draw(draw):
             sample_dict, key = draw
-            phys = assemble_eval_params(model, {**fixed_values, **sample_dict}, runtime_values)
+            phys = model.spec.resolve_mirrors(
+                assemble_eval_params(model, {**fixed_values, **sample_dict}, runtime_values)
+            )
             # same forward route as the training loss (#4226)
             A_ref, a_star, _, ell_ref = _profile_stats(
                 model,
@@ -2370,10 +2408,9 @@ def reinsert_profiled_mass(
         posterior.samples = {**posterior.samples, mass_name: ell_samples}
         posterior.params = {**posterior.params, mass_name: jnp.mean(ell_samples)}
     else:
-        phys = assemble_eval_params(
-            model,
-            {**fixed_values, **{k: v for k, v in posterior.params.items() if k != mass_name}},
-            runtime_values,
+        held = {k: v for k, v in posterior.params.items() if k != mass_name}
+        phys = model.spec.resolve_mirrors(
+            assemble_eval_params(model, {**fixed_values, **held}, runtime_values)
         )
         # Same channel set as the objective and the draw path: a point estimate
         # taken against a different set of channels would disagree with the
@@ -2452,7 +2489,7 @@ def finalize_profile_mass(fitter: Fitter, posterior: Posterior, *, key) -> Poste
     if not fitter._profile_mass:
         return posterior
 
-    presence = None if fitter.presence is None else jnp.asarray(fitter.presence)
+    presence = _whole_presence(fitter.presence, fitter.spec_presence, fitter.data)
     # The measured line channel, sourced the same way: straight off the fitter
     # rather than out of ``_data_args``. Both the draw path and the point
     # estimate below score the same channels the objective did -- a mass drawn

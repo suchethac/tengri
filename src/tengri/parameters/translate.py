@@ -65,17 +65,29 @@ from tengri.parameters._aliases import (
     find_short_param,
 )
 from tengri.parameters._builders import _resolve_lazy_bucket
+from tengri.parameters.group_transforms import physical_given_for_latent
 from tengri.parameters.timing import alias_gyr_timings, gyr_supplies_fraction
 from tengri.utils.physics_constants import LOG10_ZSUN
 
+#: Smallest ``cos i`` handed to the AGN blocks; 90 deg is read as 0.0006 deg short of edge-on.
+_MIN_COS_INC = 1e-5
+
 
 def _cos_of_deg(deg):
-    """Internal ``agn_cos_inc`` from the public viewing angle [deg]; traced values stay traced."""
+    """Internal ``agn_cos_inc`` from the public viewing angle [deg]; traced values stay traced.
+
+    The value is held at ``_MIN_COS_INC`` or above and keeps the slope of the cosine. In float32
+    ``cos(90 deg)`` rounds to -4e-8, a negative disc luminosity whose log is NaN; in float64 it
+    is 6e-17, where the log-log template integrals have a slope far too steep to be the model's.
+    """
     if isinstance(deg, (int, float)):
-        return math.cos(math.radians(deg))
+        return max(math.cos(math.radians(deg)), _MIN_COS_INC)
+    import jax
     import jax.numpy as jnp
 
-    return jnp.cos(jnp.deg2rad(deg))
+    cos_inc = jnp.cos(jnp.deg2rad(deg))
+    floored = jnp.maximum(cos_inc, _MIN_COS_INC)
+    return cos_inc + jax.lax.stop_gradient(floored - cos_inc)
 
 
 #: Public names whose internal value is a function of the public value, not the affine
@@ -224,117 +236,6 @@ def __getattr__(name: str):
 
 
 # (Reverse alias map now managed in _aliases.py: imported at top)
-
-# ── High-level API: short name → full prefixed name ──────────────
-
-# sfh_type token → {short_name: full_prefixed_name}
-# Used by Model.from_config() to expand user-supplied short priors.
-_SFH_SHORT_NAMES: dict[str, dict[str, str]] = {
-    "tsnorm": {
-        "log_total_mass": "sfh_tsnorm_log_total_mass",
-        "peak_lbt_gyr": "sfh_tsnorm_peak_lbt_gyr",
-        "width_gyr": "sfh_tsnorm_width_gyr",
-        "skew": "sfh_tsnorm_skew",
-        "trunc": "sfh_tsnorm_trunc",
-    },
-    "snorm": {
-        "log_total_mass": "sfh_snorm_log_total_mass",
-        "peak_lbt_gyr": "sfh_snorm_peak_lbt_gyr",
-        "width_gyr": "sfh_snorm_width_gyr",
-        "skew": "sfh_snorm_skew",
-    },
-    "lnorm": {
-        "log_total_mass": "sfh_lnorm_log_total_mass",
-        "peak_gyr": "sfh_lnorm_peak_gyr",
-        "width_gyr": "sfh_lnorm_width_gyr",
-        "age_gyr": "sfh_lnorm_age_gyr",
-    },
-    "dpl": {
-        "alpha": "sfh_dpl_alpha",
-        "beta": "sfh_dpl_beta",
-        "log_total_mass": "sfh_dpl_log_total_mass",
-        "tau_gyr": "sfh_dpl_tau_gyr",
-        "age_gyr": "sfh_dpl_age_gyr",
-    },
-    "delayed": {
-        "tau_gyr": "sfh_delayed_tau_gyr",
-        "log_total_mass": "sfh_delayed_log_total_mass",
-    },
-    # "field" additions apply to any sfh that includes "+field"
-    "field": {
-        "psd_sigma": "sfh_field_psd_sigma",
-        "psd_tau_myr": "sfh_field_psd_tau_myr",
-    },
-    "dense_basis": {
-        "log_total_mass": "sfh_db_log_total_mass",
-        "log_sfr_inst": "sfh_db_log_sfr_inst",
-        "tx_z_0": "sfh_db_tx_z_0",
-        "tx_z_1": "sfh_db_tx_z_1",
-        "tx_z_2": "sfh_db_tx_z_2",
-    },
-    "db": {
-        "log_total_mass": "sfh_db_log_total_mass",
-        "log_sfr_inst": "sfh_db_log_sfr_inst",
-        "tx_z_0": "sfh_db_tx_z_0",
-        "tx_z_1": "sfh_db_tx_z_1",
-        "tx_z_2": "sfh_db_tx_z_2",
-    },
-}
-
-# Universal short names valid for any SFH type
-_UNIVERSAL_SHORT_NAMES: dict[str, str] = {
-    "logzsol": "met_logzsol",
-    "tau_bc": "dust_tau_bc",
-    "tau_diff": "dust_tau_diff",
-}
-
-
-def resolve_short_names(sfh_type: str | list[str], priors: dict) -> dict:
-    """Expand short parameter names to full prefixed names.
-
-    Parameters
-    ----------
-    sfh_type : str or list of str
-        SFH type tokens, e.g. ``"tsnorm"`` or ``["dpl", "field"]``.
-        Determines which short names are valid.
-    priors : dict
-        User-supplied prior dict, may contain short names like ``"log_total_mass"``
-        or full names like ``"sfh_tsnorm_log_total_mass"``. Full names pass through
-        unchanged.
-
-    Returns
-    -------
-    dict
-        New dict with all short names expanded to full prefixed names.
-        Unknown keys that are neither short nor full names pass through unchanged.
-
-    Examples
-    --------
-    >>> resolve_short_names("tsnorm", {"log_total_mass": Uniform(8, 12)})
-    {"sfh_tsnorm_log_total_mass": Uniform(8, 12)}
-    """
-    if isinstance(sfh_type, str):
-        tokens = [t.strip() for t in sfh_type.replace("+", " ").split()]
-    else:
-        tokens = list(sfh_type)
-
-    # Build combined short→full map for this sfh_type
-    short_map: dict[str, str] = {}
-    for token in tokens:
-        if token in _SFH_SHORT_NAMES:
-            short_map.update(_SFH_SHORT_NAMES[token])
-    short_map.update(_UNIVERSAL_SHORT_NAMES)
-
-    expanded: dict = {}
-    for key, val in priors.items():
-        if key in short_map:
-            expanded[short_map[key]] = val
-        else:
-            # Assume it's already a full name (pass through)
-            expanded[key] = val
-
-    return expanded
-
 
 # ── Factory ────────────────────────────────────────────────────────
 
@@ -508,26 +409,27 @@ def _spec_fixed_value(spec, name):
 
 
 def _refuse_latents_outside_latent_mode(params, spec):
-    """Raise when a declining_exp latent is passed to a spec that has no latent (#3871).
+    """Raise when a group-transform latent is passed to a spec that has none (#4299).
 
     The latents are registry names, so the parameter map accepts them; without this check
-    the translation would drop them silently and the model would use its default tau and
-    age, which is the wrong physics for a latent-fit posterior.
+    the translation would drop them silently and the model would use its default values,
+    which is the wrong physics for a latent-fit posterior.
     """
     from tengri.config.exceptions import UnknownParameterError
+    from tengri.parameters.group_transforms import _REGISTRY
 
-    for name in _declining_exp_latent_names():
-        if name not in params:
-            continue
-        try:
-            spec.get_distribution(name)
-        except KeyError:
-            raise UnknownParameterError(
-                f"Parameter '{name}' is a declining_exp latent, valid only in latent mode "
-                "(tau_gyr and age_frac both free with the library default prior). This model "
-                "is not in latent mode; pass 'sfh_declining_exp_tau_gyr' and "
-                "'sfh_declining_exp_age_frac' instead."
-            ) from None
+    for transform in _REGISTRY.values():
+        for name in transform.latent_names:
+            if name not in params:
+                continue
+            try:
+                spec.get_distribution(name)
+            except KeyError:
+                raise UnknownParameterError(
+                    f"Parameter '{name}' is a {transform.family} latent, valid only in latent "
+                    f"mode ({list(transform.physical_names)} all free with the library default "
+                    "prior). This model is not in latent mode; pass the physical names instead."
+                ) from None
 
 
 def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_params: bool = True):
@@ -572,6 +474,9 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
         unrecognized keys (typos, deleted params, or params from a component
         that isn't active in this spec).
     """
+    # A tie to a free source has no value of its own: fill it from the source (#4392).
+    ties = {t: params[s] for t, s in spec.mirrors.items() if t not in params and s in params}
+    params = {**params, **ties} if ties else params
     params = alias_gyr_timings(params, param_map, spec)
     _refuse_latents_outside_latent_mode(params, spec)
     internal = {}
@@ -648,10 +553,7 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
                         internal[int_name] = translated
                         if is_sfh:
                             internal[pub_name] = translated
-                elif not (
-                    pub_name in _declining_exp_latent_names()
-                    and _physical_declining_exp_given(params)
-                ):
+                elif not physical_given_for_latent(pub_name, params):
                     raise KeyError(f"Free parameter '{pub_name}' not found in params dict")
 
     # Handle field latent vector (both full and short names)
@@ -748,6 +650,19 @@ _RETIRED_PARAM_HINTS: dict[str, str] = {
     ),
 }
 
+#: The retired opening-angle spellings (one public ``agn_oa_deg``, per-torus default).
+from tengri.parameters.opening_angle import RETIRED_OPENING_ANGLE as _RETIRED_OA
+
+_RETIRED_PARAM_HINTS.update(
+    {
+        name: (
+            f"retired: the torus opening angle is 'agn_oa_deg' (degrees from the equatorial "
+            f"plane), one name for every torus with its own default; {conversion}."
+        )
+        for name, conversion in _RETIRED_OA.items()
+    }
+)
+
 
 def _unknown_param_msg(unrecognized, param_map):
     """Build the ``UnknownParameterError`` message with did-you-mean hints."""
@@ -800,25 +715,6 @@ def check_unknown_params(params, param_map):
         raise UnknownParameterError(_unknown_param_msg(unrecognized, param_map))
 
 
-def _declining_exp_latent_names():
-    """The latent names of ``declining_exp`` (#3871), imported lazily.
-
-    The registry imports the parameter package, so a module-level import here would be
-    circular.
-    """
-    from tengri.components.stellar.sfh.registry import LATENT_DECLINING_EXP_NAMES
-
-    return LATENT_DECLINING_EXP_NAMES
-
-
-def _physical_declining_exp_given(params):
-    """True when both physical ``declining_exp`` names stand in for the latents (#3871)."""
-    from tengri.components.stellar.sfh.registry import PHYSICAL_DECLINING_EXP_NAMES
-
-    tau_name, frac_name = PHYSICAL_DECLINING_EXP_NAMES
-    return tau_name in params and frac_name in params
-
-
 def check_missing_free_params(params, spec, param_map=None):
     """Raise when a free (non-Fixed) parameter has no value in ``params``.
 
@@ -869,7 +765,7 @@ def check_missing_free_params(params, spec, param_map=None):
             continue
         if pub_name == "sfh_field_xi" and "psd_xi" in params:
             continue
-        if pub_name in _declining_exp_latent_names() and _physical_declining_exp_given(params):
+        if physical_given_for_latent(pub_name, params):
             continue
         if gyr_supplies_fraction(pub_name, params):
             continue

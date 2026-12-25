@@ -176,7 +176,7 @@ def check_template_model(model) -> None:
             )
     noise = observation.noise
     if noise is not None and (
-        noise.student_t_dof is not None or not _is_zero_floor(noise.calibration_floor)
+        noise.student_t_dof is not None or not _is_zero_floor(noise.noise_frac_cal)
     ):
         raise ValueError(
             "template model has a Student-t or calibration-floor noise model, which the "
@@ -473,7 +473,7 @@ def _spectrum_kwargs(model, spec: SpectroBatchSpec, obs: SpectroBatch, full: dic
         obs.z,
         wave_obs=obs.wave,
         lsf_sigma_lib_kms=model._sigma_lib_kms,
-        lsf_sigma_lib_curve=_curve(ssp_data),
+        lsf_sigma_lib_curve=model._sigma_lib_curve_for(ssp_data),
         lsf_n_bins=spec.lsf_n_bins,
         conserving=spec.conserving,
         cal_wave_range=(obs.cal_lo, obs.cal_hi),
@@ -597,7 +597,7 @@ def predict_batched_observables(
     fixed = {**dict(model.spec.get_fixed_values()), "redshift": obs.z}
     if spec.n_sfh_edges:
         fixed[RUNTIME_SFH_BIN_EDGES_KEY] = obs.sfh_bin_edges_gyr
-    state = model.predict_state(
+    state = model._predict_state_scaled(
         free,
         fixed_values=fixed,
         ssp_data=ssp_data,
@@ -605,7 +605,7 @@ def predict_batched_observables(
         ztable_data=ztable_data,
         observables_only=True,
     )
-    full = {**fixed, **free}
+    full = model.spec.resolve_mirrors({**fixed, **free})
 
     z = obs.z
     if spec.has_foreground:
@@ -657,12 +657,6 @@ def predict_batched_observables(
             "log_line_lums_attenuated", derived.get("log_line_lums")
         )
     return out
-
-
-def _curve(ssp_data):
-    """SSP library resolution curve as in ``predict_observables_jit``, or ``None``."""
-    curve_kms = ssp_data.ssp_resolution_kms
-    return (ssp_data.ssp_wave, curve_kms) if curve_kms is not None else None
 
 
 def _banded_operator(spec: SpectroBatchSpec, obs: SpectroBatch):

@@ -229,12 +229,14 @@ def test_published_pair_is_redshift_independent_per_draw():
     The per-draw redshift still enters through ``age_at_z`` (the Gyr age), but the ratio
     cancels: the published ``age_frac`` and ``tau_gyr`` are the same at z = 0.05 and z = 2.
     """
-    from tengri.components.stellar.sfh._latent_declining_exp import (
-        publish_physical_from_latents,
-    )
+    from tengri.parameters.group_transforms import publish_physical
 
-    params = {_U_W: jnp.asarray([0.3, 0.3]), _U_AGE: jnp.asarray([0.8, 0.8])}
-    out = publish_physical_from_latents(params, jnp.asarray([0.05, 2.0]))
+    params = {
+        _U_W: jnp.asarray([0.3, 0.3]),
+        _U_AGE: jnp.asarray([0.8, 0.8]),
+        "redshift": jnp.asarray([0.05, 2.0]),
+    }
+    out = publish_physical(params, spec=None)
     _, tau_ref, frac_ref = declining_exp_from_latents(
         0.3, 0.8, age_at_z(0.05), LATENT_DECLINING_EXP_FRAC_BOUNDS, LATENT_DECLINING_EXP_TAU_BOUNDS
     )
@@ -267,18 +269,16 @@ def test_batched_spectroscopy_publishes_the_physical_pair(latent_model):
 
 def test_population_style_per_galaxy_draws_carry_the_pair(latent_model):
     """Per-galaxy draws (population and hierarchical) get the pair from the one helper (#3871)."""
-    from tengri.components.stellar.sfh._latent_declining_exp import (
-        with_physical_declining_exp,
-    )
+    from tengri.parameters.group_transforms import publish_physical
 
     uw = jnp.asarray([0.2, 0.7, 0.9])
     ua = jnp.asarray([0.4, 0.5, 0.1])
-    out = with_physical_declining_exp({_U_W: uw, _U_AGE: ua}, latent_model.spec)
+    out = publish_physical({_U_W: uw, _U_AGE: ua}, latent_model.spec)
     for i in range(3):
         tau, frac = _physical_from(float(uw[i]), float(ua[i]))
         assert float(out[_TAU][i]) == pytest.approx(tau, rel=1e-10)
         assert float(out[_FRAC][i]) == pytest.approx(frac, rel=1e-10)
-    assert with_physical_declining_exp({_MASS: 10.0}, latent_model.spec) == {_MASS: 10.0}
+    assert publish_physical({_MASS: 10.0}, latent_model.spec) == {_MASS: 10.0}
 
 
 def test_every_physical_publish_site_uses_the_shared_helper():
@@ -291,7 +291,7 @@ def test_every_physical_publish_site_uses_the_shared_helper():
     import pathlib
 
     root = pathlib.Path(__file__).resolve().parents[2] / "src" / "tengri"
-    helper = "with_physical_declining_exp("
+    helper = "publish_physical("
     hier = (root / "inference" / "hierarchical.py").read_text()
     assert hier.count("individual_samples.append(gal_samples)") == hier.count(helper), (
         "a per-galaxy publish site in hierarchical.py skips the shared helper"

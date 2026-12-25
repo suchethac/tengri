@@ -12,7 +12,10 @@ run writes it, the float32 run reads it). Per recipe and point:
   bands are named in the failure message;
 * (b) ``d log(sum F) / d log_total_mass`` agrees to 1e-3, by forward mode (``jvp``) and by
   reverse mode (``grad``) separately: forward mode is exact in float32, reverse mode is not
-  where the absorbed-luminosity cotangent leaves float32's window (#1388).
+  where the absorbed-luminosity cotangent leaves float32's window (#1388);
+* (c) the reverse-mode derivative with respect to every free parameter agrees to 1e-3, beside
+  an absolute allowance of 1e-6 of the largest one (#3432). ``photoz`` is also taken at
+  z = 10.37, where d/dz was NaN in float32.
 
 The expected failures are the explicit table ``XFAIL`` below, each with its measured value;
 a strict xfail goes red when the float32 seam is fixed. ``unified_agn`` needs Synthesizer AGN
@@ -80,17 +83,11 @@ MIN_BANDS_COMPARED = {
 }
 DEX_ATOL = 1e-4
 GRAD_RTOL = 1e-3
+#: Absolute allowance on a derivative, as a fraction of the recipe's largest one.
+GRAD_FLOOR = 1e-6
 
 #: (recipe, point, check) -> reason with the measured value. Everything else must pass.
-_REVERSE = (
-    "#1388: reverse mode d log F / d log M is {f32} in float32 vs {f64} in float64 (jvp exact)"
-)
-XFAIL = {
-    ("agn_panchromatic", "draw", "grad"): _REVERSE.format(f32="0.71487", f64="2.30259"),
-    ("composable_agn", "draw", "grad"): _REVERSE.format(f32="1.05471", f64="2.30258"),
-    ("star_forming_photometry", "draw", "grad"): _REVERSE.format(f32="2.28311", f64="2.30259"),
-    ("stochastic_sfh_jwst", "draw", "grad"): _REVERSE.format(f32="2.29832", f64="2.30259"),
-}
+XFAIL = {}
 
 
 def _run_probe(recipe, point, x64, params_path):
@@ -182,6 +179,23 @@ def test_reverse_mode_mass_derivative(probes, recipe, point):
     f32, f64 = probes(recipe, point)
     assert np.isfinite(f32["grad"]) and f32["grad"] != 0
     np.testing.assert_allclose(f32["grad"], f64["grad"], rtol=GRAD_RTOL)
+
+
+@pytest.mark.parametrize(
+    ("recipe", "point"),
+    [*_gradient_cases("grads"), pytest.param("photoz", "z10.37", id="photoz-z10.37")],
+)
+def test_reverse_mode_derivative_of_every_free_parameter(probes, recipe, point):
+    f32, f64 = probes(recipe, point)
+    assert f32["grads"].keys() == f64["grads"].keys()
+    names = sorted(f64["grads"])
+    got = np.asarray([f32["grads"][n] for n in names])
+    ref = np.asarray([f64["grads"][n] for n in names])
+    assert np.all(np.isfinite(ref)) and np.any(ref != 0)
+    allowed = GRAD_RTOL * np.abs(ref) + GRAD_FLOOR * np.max(np.abs(ref))
+    # ``not <=`` also catches a NaN.
+    wrong = {n: (g, r) for n, g, r, a in zip(names, got, ref, allowed) if not abs(g - r) <= a}
+    assert not wrong, f"(float32, float64) derivatives that differ: {wrong}"
 
 
 # Every composable disc block (#3852): built and evaluated once at agn_log_lbol 11, where the

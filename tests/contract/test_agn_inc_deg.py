@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""The viewing angle is ``agn_inc_deg`` (owner ruling D16-a), converted once to ``cos i``.
+"""The viewing angle is ``agn_inc_deg``, converted once to ``cos i``.
 
 ``agn_inc_deg`` is degrees from the polar axis (0 = face-on, 90 = edge-on), declared
 isotropic (:class:`IsotropicInclination`, default 30 deg). The internal ``agn_cos_inc``
@@ -22,7 +22,7 @@ from tengri.protocols.component import declared_default, declared_prior
 
 pytestmark = pytest.mark.contract
 
-#: The internal ``agn_cos_inc`` default before D16-a, the float64 literal of cos(30 deg).
+#: The previous internal ``agn_cos_inc`` default, the float64 literal of cos(30 deg).
 MAIN_COS_INC_DEFAULT = 0.86602540378443864
 
 _SFH = {"type": "const", "all_params": Fixed(tengri.DEFAULT), "log_total_mass": -10.0}
@@ -142,3 +142,42 @@ def test_internal_conversion_is_cosine_not_arccos():
     assert translate._cos_of_deg(60.0) == pytest.approx(0.5, rel=1e-15)
     traced = jax.jit(translate._cos_of_deg)(jnp.asarray(60.0))
     assert float(traced) == pytest.approx(0.5, rel=1e-15)
+
+
+@pytest.mark.parametrize("x64", [False, True], ids=["float32", "float64"])
+def test_edge_on_cosine_is_positive_and_keeps_its_slope(x64):
+    """At 90 deg the cosine is positive (float32 rounds it to -4e-8) with slope -pi/180.
+
+    Below the last 0.0006 deg the conversion is the plain cosine, bit for bit.
+    """
+    with jax.enable_x64(x64):
+        edge = jnp.asarray(90.0)
+        assert float(translate._cos_of_deg(edge)) > 0.0
+        assert float(translate._cos_of_deg(90.0)) > 0.0
+        for grad in (jax.grad, jax.jacfwd):
+            slope = float(grad(translate._cos_of_deg)(edge))
+            assert slope == pytest.approx(-np.pi / 180.0, rel=1e-6)
+        deg = jnp.linspace(0.0, 89.999, 1001)
+        np.testing.assert_array_equal(translate._cos_of_deg(deg), jnp.cos(jnp.deg2rad(deg)))
+
+
+def _log_sed_sum(model):
+    """Sum of ln L_nu over 0.3-20 micron as a function of the viewing angle [deg]."""
+    wave = jnp.geomspace(3.0e3, 2.0e5, 40)
+
+    def total(deg):
+        return jnp.sum(jnp.log(model.predict({"agn_inc_deg": deg}).rest_sed(wave)))
+
+    return total
+
+
+def test_edge_on_float32_matches_float64(ssp_data_wne):
+    """Exactly edge-on, the float32 SED and its angle gradient are finite and match float64."""
+    out = {}
+    for x64 in (True, False):
+        with jax.enable_x64(x64):
+            model = _build(ssp_data_wne, _agn("skirtor", inc_deg=tengri.FREE))
+            value, slope = jax.value_and_grad(_log_sed_sum(model))(jnp.asarray(90.0))
+            out[x64] = (float(value), float(slope))
+    assert out[False][0] == pytest.approx(out[True][0], rel=1e-6)
+    assert out[False][1] == pytest.approx(out[True][1], rel=1e-3)

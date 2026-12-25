@@ -572,6 +572,9 @@ class DustSEDComponent(TemplateThreading):
     attenuated stellar SED plus the IR re-emission.
     """
 
+    #: The component carries its SED as hat = L_nu / U in float32 (#1388).
+    supports_sed_unit: ClassVar[bool] = True
+
     config: DustSEDComponentConfig = field(default_factory=DustSEDComponentConfig)
     #: The nebular screen is the ionizing-luminosity mixture of the age intervals,
     #: so a stateless caller (no ForwardState) must supply the interval weights
@@ -579,10 +582,6 @@ class DustSEDComponent(TemplateThreading):
     needs_nebular_interval_weights: ClassVar[bool] = True
     name: str = "dust"
     parameter_prefix: str = "dust_"
-    #: When set (via ``approx=WavePrecomp(fast_dust_emission=True)``), project IR
-    #: re-emission at the filter effective wavelength rather than integrating the
-    #: dense template through each bandpass: much cheaper, slightly approximate.
-    fast_emission: bool = False
     #: Whether the per-Q_H grid supplies the nebular bands and, unless heating is exact,
     #: the absorbed energy.
     nebular_from_grid: bool = False
@@ -1651,7 +1650,7 @@ class DustSEDComponent(TemplateThreading):
         # birth-cloud + diffuse) is the default, so an untouched model is
         # bit-identical to before.
 
-        sed_neb_attenuated = sed_neb * _screen_transmission(
+        sed_neb_screen = _screen_transmission(
             self.config.nebular_screen,
             k_bc=k_bc_neb,
             k_diff=k_diff_neb,
@@ -1661,6 +1660,7 @@ class DustSEDComponent(TemplateThreading):
             neb_weights=neb_weights,
             tau_neb=_own_tau_neb(self.config.nebular_screen, params),
         )
+        sed_neb_attenuated = sed_neb * sed_neb_screen
 
         # Build mode (Cue keep_age_axis): the stellar total, the energy balance and the band
         # projections take the age sum (one screen for every age). The published
@@ -1753,7 +1753,7 @@ class DustSEDComponent(TemplateThreading):
         sed_shock = (
             jnp.zeros_like(wave) if sed_shock_unatt is None else jnp.asarray(sed_shock_unatt)
         )
-        sed_shock_attenuated = sed_shock * _screen_transmission(
+        sed_shock_screen = _screen_transmission(
             self.config.shock_screen,
             k_bc=k_bc_neb,
             k_diff=k_diff_neb,
@@ -1761,6 +1761,7 @@ class DustSEDComponent(TemplateThreading):
             tau_diff=tau_diff,
             f_obsc=_f_obsc,
         )
+        sed_shock_attenuated = sed_shock * sed_shock_screen
 
         # ── 2e. AGN SED attenuation (#2260, PR-D2) ──────────────────────────
         # #2260: ``agn_screen`` picks which screen reddens the AGN SED. When
@@ -1906,6 +1907,7 @@ class DustSEDComponent(TemplateThreading):
                     nu,
                     wave=wave,
                     lyman_cutoff_aa=_eb_cutoff,
+                    sed_unit_log10=state.sed_unit_log10,
                 )
                 log_neb, sign_neb = log10_add_signed(
                     log_neb_grid, log_other, sign_a=sign_neb_grid, sign_b=sign_other
@@ -1917,6 +1919,7 @@ class DustSEDComponent(TemplateThreading):
                     nu,
                     wave=wave,
                     lyman_cutoff_aa=_eb_cutoff,
+                    sed_unit_log10=state.sed_unit_log10,
                 )
             # Signed log-space sum: reproduces abs(stellar + neb + shock + agn)
             # exactly, including the case where the terms carry opposite signs.
@@ -1936,6 +1939,7 @@ class DustSEDComponent(TemplateThreading):
                 nu,
                 wave=wave,
                 lyman_cutoff_aa=_eb_cutoff,
+                sed_unit_log10=state.sed_unit_log10,
             )
             if self.nebular_from_grid and not self.exact_nebular_energy_balance:
                 # ``sed_nebular`` is all zeros here; its absorbed share comes from the grid.
@@ -2131,8 +2135,12 @@ class DustSEDComponent(TemplateThreading):
         # would resurrect the key every reader then projects.
         if _sed_neb is not None:
             derived_overrides["sed_nebular"] = sed_neb_attenuated
+            derived_overrides["sed_nebular_screen"] = sed_neb_screen
         if sed_agn_lines_attenuated is not None:
             derived_overrides["sed_agn_lines_attenuated"] = sed_agn_lines_attenuated
+        if sed_shock_unatt is not None:
+            derived_overrides["sed_shock_attenuated"] = sed_shock_attenuated
+            derived_overrides["sed_shock_screen"] = sed_shock_screen
         # Discrete emission-line catalog, reddened in 2c with the same screen
         # as the nebular continuum above (#1867). Absent when no photoionized
         # backend published a catalog; consumers then fall back to the
@@ -2253,12 +2261,21 @@ class DustSEDComponent(TemplateThreading):
                 from tengri.components._band_projection import (
                     project_additive_onto_photometry,
                 )
+                from tengri.observation.line_projection import nebular_line_split
                 from tengri.parameters.resolve import require_redshift
 
                 z_neb = jnp.asarray(
                     require_redshift(params, "components.dust.two_component.apply")
                 )
                 bands = state.derived.get("phot_band_spec")
+                # The rendered lines enter as lines, not as node spikes (#4255).
+                neb_lines = nebular_line_split(
+                    state.derived,
+                    sed_neb_att_total,
+                    wave,
+                    intrinsic=_sed_neb,
+                    screen=sed_neb_screen,
+                )
                 derived_overrides["nebular_phot_lnu_attenuated_precomp"] = (
                     project_additive_onto_photometry(
                         None,  # no band response: a multiplicative screen is not rank-1
@@ -2268,6 +2285,7 @@ class DustSEDComponent(TemplateThreading):
                         bands,
                         z_neb,
                         lyc_gate=state.derived.get("lyc_transmission") is not None,
+                        lines=neb_lines,
                     )
                 )
                 # The spectrum inside the band, for the IGM weighting in predict_via_precomp.
@@ -2289,6 +2307,15 @@ class DustSEDComponent(TemplateThreading):
                     require_redshift(params, "components.dust.two_component.apply")
                 )
                 bands = state.derived.get("phot_band_spec")
+                from tengri.observation.line_projection import shock_line_split
+
+                shock_lines = shock_line_split(
+                    state.derived,
+                    sed_shock_attenuated,
+                    wave,
+                    intrinsic=sed_shock,
+                    screen=sed_shock_screen,
+                )
                 derived_overrides["shock_phot_lnu_attenuated_precomp"] = (
                     project_additive_onto_photometry(
                         None,  # no band response: a multiplicative screen is not rank-1
@@ -2297,6 +2324,7 @@ class DustSEDComponent(TemplateThreading):
                         filter_eff,
                         bands,
                         z_shock,
+                        lines=shock_lines,
                     )
                 )
                 # The spectrum inside the band, for the IGM weighting in predict_via_precomp.
@@ -2474,6 +2502,8 @@ class DustSEDComponent(TemplateThreading):
                     )
                 )
             elif rb_eff is not None and _neb_phot is not None and _sed_neb is not None:
+                from tengri.observation.line_projection import nebular_line_split
+
                 derived_overrides["nebular_restband_lnu_attenuated_precomp"] = (
                     project_additive_onto_photometry(
                         None,
@@ -2483,6 +2513,13 @@ class DustSEDComponent(TemplateThreading):
                         bands,
                         jnp.zeros_like(z_neb),
                         lyc_gate=state.derived.get("lyc_transmission") is not None,
+                        lines=nebular_line_split(
+                            state.derived,
+                            sed_neb_att_total,
+                            wave,
+                            intrinsic=_sed_neb,
+                            screen=sed_neb_screen,
+                        ),
                     )
                 )
 
@@ -2506,8 +2543,8 @@ class DustSEDComponent(TemplateThreading):
 
         # SpectrumPrecomp: BC + diffuse transmission at the centers of the spectrum
         # lattice cells (15 km/s wide, so one wavelength each and no Taylor slope).
-        # The young indicator y(a) is reused to weight the per-age BC layer in
-        # ``predict_spectrum_via_precomp``.
+        # ``predict_spectrum_via_precomp`` applies the BC layer to the young sum that stellar
+        # publishes with the same y(a).
         spec_eff = state.derived.get("spec_eff_waves")
         if spec_eff is not None:
             from tengri.components.dust.attenuation import resolve_dust_law

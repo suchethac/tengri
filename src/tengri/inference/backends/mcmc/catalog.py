@@ -102,7 +102,7 @@ _PRECOND_LOGDENSITY_CACHE: dict = {}
 #: ``_shared._CHEES_DEFAULT_ENSEMBLE`` of 32,
 #: and the reason is arithmetic rather than taste. The ensemble is
 #: chains-within-galaxy, so it is an *inner* axis under the galaxy vmap: a
-#: catalog cell at ``forward_chunk_size=K`` carries ``K * n_ensemble`` live
+#: catalog cell at ``chunk_size=K`` carries ``K * n_ensemble`` live
 #: chains through every adaptation step. At K = 128 an ensemble of 32 is 4096
 #: concurrent chains for adaptation alone, which is a VRAM question before it is
 #: a statistics one. 8 is the smallest power of two comfortably above
@@ -267,7 +267,7 @@ def _check_ghmc_chains_per_fold(n_chains, n_folds, n_dim):
         )
 
 
-def _make_substitute(thread_redshift: bool, thread_line_fluxes: bool):
+def _make_substitute(fitter, thread_redshift: bool, thread_line_fluxes: bool):
     """Build the per-galaxy ``data_args`` substitution used by every catalog kernel.
 
     Substituting this galaxy's data into the shared template is what keeps the
@@ -278,6 +278,9 @@ def _make_substitute(thread_redshift: bool, thread_line_fluxes: bool):
 
     Parameters
     ----------
+    fitter : Fitter
+        The shared template. Its data type says which entries of a galaxy's presence are
+        photometric bands and which are spectrum pixels.
     thread_redshift, thread_line_fluxes : bool
         Build-time Python bools, so the branches resolve during tracing: the
         per-galaxy ``redshift`` (#1337) and line-flux arrays (#1480) only reach
@@ -293,13 +296,21 @@ def _make_substitute(thread_redshift: bool, thread_line_fluxes: bool):
     **JIT/vmap-compatible.**
     """
 
+    n_bands = {"photometry": None, "spectroscopy": 0}.get(fitter.data_type, "joint")
+    if n_bands == "joint":
+        n_bands = fitter.model.observation.n_data_phot
+
     def substitute(data, noise, presence, redshift, line_flux_obs, line_flux_err, shared):
         data_args = dict(shared)
         data_args["data"] = data
         data_args["noise"] = noise
         data_args["sqrt_noise_inv"] = inv_noise_std(noise)
-        # Per-galaxy presence masks (0/1) enable heterogeneous catalogs.
-        data_args["presence"] = presence
+        # Per-galaxy presence (0/1): the bands, then the spectrum pixels. The template
+        # carries spec_presence when any galaxy of the catalog has an absent pixel.
+        if n_bands != 0:
+            data_args["presence"] = presence[:n_bands]
+        if "spec_presence" in shared:
+            data_args["spec_presence"] = presence[n_bands:]
         if thread_redshift:
             data_args["redshift"] = redshift
         if thread_line_fluxes:
@@ -397,7 +408,7 @@ def build_catalog_metric_diagnostics(
     """
     init_params = fitter._initialize_unbounded(jax.random.PRNGKey(0))
     log_posterior_flat_2arg = _get_flat_logdensity(fitter, init_params)[0]
-    substitute = _make_substitute(thread_redshift, thread_line_fluxes)
+    substitute = _make_substitute(fitter, thread_redshift, thread_line_fluxes)
 
     def diag_one(init_flat, data, noise, presence, redshift, line_flux_obs, line_flux_err, shared):
         data_args = substitute(
@@ -465,7 +476,7 @@ def build_catalog_map_init(
 
     init_params = fitter._initialize_unbounded(jax.random.PRNGKey(0))
     log_posterior_flat_2arg = _get_flat_logdensity(fitter, init_params)[0]
-    substitute = _make_substitute(thread_redshift, thread_line_fluxes)
+    substitute = _make_substitute(fitter, thread_redshift, thread_line_fluxes)
     optimizer = optax.adam(learning_rate)
 
     def map_init_one(
@@ -804,7 +815,7 @@ def build_catalog_mcmc_engine(
     n_chain = n_burnin + n_samples
 
     if substitute is None:
-        substitute = _make_substitute(thread_redshift, thread_line_fluxes)
+        substitute = _make_substitute(fitter, thread_redshift, thread_line_fluxes)
 
     # Resolved ONCE, at build time, from a concrete Python value: the whitening
     # strength is static, so ``strength is None`` below is a trace-time branch and
@@ -830,7 +841,7 @@ def build_catalog_mcmc_engine(
             f"({PRECONDITION_MAX_DIM}), above which the O(D^3) factorization has no "
             f"measured cost profile. On the catalog path the metric is dense and "
             f"per galaxy, so a chunk of K galaxies holds O(K * D^2) on top of that; "
-            f"lower forward_chunk_size if memory binds. Honoring the request.",
+            f"lower chunk_size if memory binds. Honoring the request.",
             UserWarning,
             stacklevel=2,
         )

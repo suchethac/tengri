@@ -407,6 +407,7 @@ def build_components(
     agn_norm: str = "cigale_joint",
     agn_polar_law: str = "smc",
     agn_ir_frac_window: tuple = (0.0, 0.0),
+    agn_disc_oa_at_default: bool = False,
     # Dust two-component
     dust_law_bc: str = "power_law",
     dust_law_diff: str = "power_law",
@@ -501,6 +502,7 @@ def build_components(
     use_igm: bool = False,
     igm_model: str = "inoue",
     igm_patchy: bool = False,
+    igm_cgm_logistic: bool = False,
     use_dla: bool = False,
 ) -> list[SEDComponent]:
     r"""Construct an ordered :class:`SEDComponent` list for the orchestrator.
@@ -900,6 +902,7 @@ def build_components(
                     agn_norm=agn_norm,
                     agn_polar_law=agn_polar_law,
                     agn_ir_frac_window=agn_ir_frac_window,
+                    agn_disc_oa_at_default=agn_disc_oa_at_default,
                     agn_screened=dust_agn_screen != "none",
                 ),
             )
@@ -1027,6 +1030,7 @@ def build_components(
                     # 'none' disables the mean IGM when only a DLA is requested.
                     igm_model=igm_model if use_igm else "none",
                     igm_patchy=igm_patchy,
+                    igm_cgm_logistic=igm_cgm_logistic,
                     use_dla=use_dla,
                 ),
             )
@@ -1251,6 +1255,8 @@ def state_to_sed_quantities(state: Any):
     )
 
     sed = state.sed_intrinsic
+    if getattr(state, "sed_unit_log10", 0.0) != 0.0:
+        sed = sed * 2.0**100
     wave = state.wave
 
     # Bolometric luminosity in Lsun. Wave is ascending, so nu is descending and
@@ -1305,6 +1311,8 @@ def state_to_sed_quantities(state: Any):
     nan_scalar = jnp.asarray(jnp.nan)
     if "lnu_age" in derived:
         sed_stellar_intrinsic = jnp.sum(jnp.asarray(derived["lnu_age"]), axis=0)
+        if getattr(state, "sed_unit_log10", 0.0) != 0.0:
+            sed_stellar_intrinsic = sed_stellar_intrinsic * 2.0**100
         fuv_intrinsic = compute_fuv_flux(sed_stellar_intrinsic, wave)
         nuv_intrinsic = compute_nuv_flux(sed_stellar_intrinsic, wave)
     else:
@@ -1381,12 +1389,15 @@ def state_to_radio_quantities(state: Any) -> RadioQuantities:
     Returns ``NaN`` fields when the chain did not include
     :class:`RadioSEDComponent` (no ``L_radio`` published).
     """
+    from tengri.forward._physical_state import publish_physical_state
     from tengri.utils.sed_quantities import (
         compute_l_radio_thermal_from_log_qh,
         compute_q_ir,
         derived_luminosity_lsun,
     )
 
+    # A state still in the float32 SED unit would read L_1.4GHz 2**100 too small (#1388).
+    state = publish_physical_state(state)
     derived = state.derived
     nan_scalar = jnp.asarray(jnp.nan)
     if "sed_radio" not in derived:
@@ -1475,8 +1486,12 @@ def state_to_ionizing_quantities(state: Any) -> IonizingQuantities:
     IonizingQuantities
         ``xi_ion``.
     """
+    from tengri.forward._physical_state import publish_physical_state
     from tengri.utils.sed_quantities import compute_xi_ion_from_log_qh
 
+    # xi_ion is a log-domain ratio of ``log_nion`` (physical) to the FUV L_nu: it needs the
+    # physical SED, not the float32 hat (#1388).
+    state = publish_physical_state(state)
     derived = state.derived
     nan_scalar = jnp.asarray(jnp.nan)
 
@@ -1521,8 +1536,9 @@ def state_to_sed_components(state: Any) -> dict:
           (``sed_dust_attenuated``; falls back to intrinsic when no
           dust adapter ran);
         - ``sed_nebular``, ``sed_shock``, ``sed_dust_ir``, ``sed_agn``,
-          ``sed_radio``, ``sed_xray``, each component's own published
-          contribution (zeros when the component is absent).
+          ``sed_molecular`` (H2 lines), ``sed_radio``, ``sed_xray``, each
+          component's own published contribution (zeros when the component
+          is absent).
         - ``sed_agn_disc``, ``sed_agn_torus``, ``sed_agn_lines``
           (nlr + blr + feii), ``sed_agn_polar``: the composable AGN
           runner's own per-sub-block rest-frame SEDs (task13,
@@ -1555,7 +1571,7 @@ def state_to_sed_components(state: Any) -> dict:
     # dust adapter ran.
     sed_attenuated_stellar = jnp.asarray(derived.get("sed_dust_attenuated", sed_intrinsic_stellar))
 
-    return {
+    result = {
         "wavelength": wave,
         "sed_total": jnp.asarray(state.sed_intrinsic)
         if state.sed_intrinsic is not None
@@ -1571,9 +1587,16 @@ def state_to_sed_components(state: Any) -> dict:
         "sed_agn_lines": jnp.asarray(derived.get("sed_agn_lines", zeros)),
         "sed_agn_lines_attenuated": jnp.asarray(derived.get("sed_agn_lines_attenuated", zeros)),
         "sed_agn_polar": jnp.asarray(derived.get("sed_agn_polar", zeros)),
+        "sed_molecular": jnp.asarray(derived.get("sed_molecular", zeros)),
         "sed_radio": jnp.asarray(derived.get("sed_radio", zeros)),
         "sed_xray": jnp.asarray(derived.get("sed_xray", zeros)),
     }
+    if getattr(state, "sed_unit_log10", 0.0) != 0.0:
+        result = {
+            key: value if key == "wavelength" else value * 2.0**100
+            for key, value in result.items()
+        }
+    return result
 
 
 def state_to_emission_lines(state: Any):

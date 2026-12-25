@@ -9,7 +9,7 @@ scope, built with ``tengri.utils.host_array.host_array``. That is the fix for
 so its dtype is fixed by the x64 state at import time, and a backend with no
 float64 (jax-mps) cannot even import the package.
 
-A plain numpy table is only half of the fix. JAX 0.11 memoizes a numpy object's
+A plain numpy table is only half of the fix. JAX (0.11 and 0.12.1) memoizes a numpy object's
 device conversion **by object identity, with the dtype of its first
 conversion**: the same module-level array reused across traces under a
 different x64 state comes back with the old dtype. Loudly when it meets a
@@ -27,7 +27,8 @@ So every use of a table inside a function body must state its intent::
     len(_LINE_WAVES), _TABLE.shape  # host metadata
 
 and a bare ``_SMC_LAM`` in an expression, a subscript ``_A_LAF[:, 0:1]``, or
-an argument ``jnp.interp(z, _NODES, _VALUES)`` is a violation. Module scope
+an argument ``jnp.interp(z, _NODES, _VALUES)`` is a violation. A table
+imported from another module is the same object, so the rule follows it there. Module scope
 itself is unconstrained (deriving one table from another there is host
 arithmetic). Static, because the hazard depends on the *history of the
 process*, which no single test observes: the runtime half lives in
@@ -56,9 +57,12 @@ LIBRARY_NAMES = {"grid", "aniso", "templates", "template", "library", "bundle", 
 LIBRARY_DIR = SRC / "components" / "agn"
 
 
-def _table_names(tree: ast.Module) -> set[str]:
-    """Module-scope names bound to host_array(...) or derived from one at module scope."""
-    names: set[str] = set()
+def _table_names(tree: ast.Module, imported: Iterable[str] = ()) -> set[str]:
+    """Module-scope names bound to host_array(...) or derived from one at module scope.
+
+    ``imported`` are the names the module imports from another module's tables.
+    """
+    names: set[str] = set(imported)
 
     def bound_by_host_array(value: ast.AST) -> bool:
         return "host_array" in ast.dump(value)
@@ -77,6 +81,40 @@ def _table_names(tree: ast.Module) -> set[str]:
             if bound_by_host_array(stmt.value) or derived:
                 names.update(t.id for t in targets if isinstance(t, ast.Name))
     return names
+
+
+def _module_name(path: Path) -> str:
+    """Dotted import name of a file under ``src`` (the bare stem for a file elsewhere)."""
+    try:
+        parts = path.relative_to(SRC.parent).with_suffix("").parts
+    except ValueError:
+        parts = (path.stem,)
+    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+
+
+def _tables_by_module(trees: dict[Path, ast.Module]) -> dict[Path, set[str]]:
+    """Table names visible in each file: its own and those it imports, re-exports included."""
+    modules = {_module_name(path): path for path in trees}
+    imports = {
+        path: [
+            (modules[node.module], alias.name, alias.asname or alias.name)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module in modules
+            for alias in node.names
+        ]
+        for path, tree in trees.items()
+    }
+    tables = {path: _table_names(tree) for path, tree in trees.items()}
+    while True:
+        found = {
+            path: _table_names(
+                tree, {local for source, name, local in imports[path] if name in tables[source]}
+            )
+            for path, tree in trees.items()
+        }
+        if found == tables:
+            return tables
+        tables = found
 
 
 def _verdict(parents: dict[ast.AST, ast.AST], node: ast.Name) -> str:
@@ -112,13 +150,12 @@ def _display_path(path: Path) -> Path:
 
 
 def scan(paths: Iterable[Path]) -> list[tuple[Path, int, str, str]]:
+    """Every use of a table inside a function body, with its verdict."""
     rows: list[tuple[Path, int, str, str]] = []
-    for path in paths:
-        text = path.read_text()
-        if "host_array" not in text:
-            continue
-        tree = ast.parse(text, filename=str(path))
-        names = _table_names(tree)
+    trees = {path: ast.parse(path.read_text(), filename=str(path)) for path in paths}
+    tables = _tables_by_module(trees)
+    for path, tree in trees.items():
+        names = tables[path]
         if not names:
             continue
         parents: dict[ast.AST, ast.AST] = {}

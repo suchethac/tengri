@@ -356,7 +356,8 @@ def _build_fritz_model(ssp, obs, node):
             "agn_fritz_tau": Fixed(tau),
             "agn_fritz_beta": Fixed(beta),
             "agn_fritz_gamma": Fixed(gamma),
-            "agn_fritz_oa": Fixed(_half_angle(theta)),
+            # agn_oa_deg is the half-opening angle from the equator; Fritz reads 90 - it.
+            "agn_oa_deg": Fixed(90.0 - _half_angle(theta)),
         },
         # One inclination: the public spelling is the angle from the polar axis,
         # inc_deg = 90 - psy (the library elevation psi = 90 deg - i).

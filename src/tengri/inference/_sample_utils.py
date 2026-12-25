@@ -20,6 +20,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from tengri.parameters.group_transforms import active_physical_names, latents_from_physical
+
 if TYPE_CHECKING:
     from jax import Array
 
@@ -143,7 +145,7 @@ def _data_fingerprint(fitter: Any) -> str:
 
     Derived from every Fitter attribute under
     ``tengri.inference._engine_policy.FINGERPRINT_POLICY``: exactly the
-    five data rows (``data``, ``noise``, ``data_mask``, ``presence``,
+    six data rows (``data``, ``noise``, ``data_mask``, ``presence``, ``spec_presence``,
     ``_runtime_redshift``) are hashed by content; every other Fitter
     attribute is excluded there as structure, already covered by
     ``tengri.inference._engine_policy.ENGINE_POLICY`` (see that module's
@@ -277,13 +279,8 @@ def _as_posterior_like(fitter: Any, init_from: Any) -> Any:
 
     params = init_from if isinstance(init_from, Mapping) else getattr(init_from, "params", None)
     if isinstance(params, Mapping):
-        # In latent mode the physical pair stands for the latents (#3871): derive them first.
-        from tengri.components.stellar.sfh._latent_declining_exp import (
-            declining_exp_latents_from_physical,
-        )
-        from tengri.components.stellar.sfh.registry import PHYSICAL_DECLINING_EXP_NAMES
-
-        converted = declining_exp_latents_from_physical(params, fitter.spec)
+        # A latent-mode group (#4299) starts from its physical names: derive the latents first.
+        converted = latents_from_physical(params, fitter.spec)
         derived = converted is not params
         if derived:
             params = converted
@@ -295,8 +292,7 @@ def _as_posterior_like(fitter: Any, init_from: Any) -> Any:
             fixed = set()
         # ``Fitter._to_physical`` publishes the stochastic field under both names.
         known = {*fitter.spec.all_params, *fixed, "psd_xi", "sfh_field_xi"}
-        if derived:
-            known.update(PHYSICAL_DECLINING_EXP_NAMES)
+        known.update(active_physical_names(fitter.spec))
         known.update(getattr(fitter, "_eline_amplitude_names", None) or ())
 
         unknown = sorted(name for name in params if name not in known)

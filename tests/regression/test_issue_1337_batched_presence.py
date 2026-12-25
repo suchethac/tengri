@@ -13,10 +13,8 @@ in the batched ``mcmc_nuts`` / ``mcmc_hmc`` catalog path:
 
 3. A masked band's DATA VALUE is irrelevant to the batched fit: the same
    galaxy fit through the real ``run_one`` path with band ``k`` masked gives
-   bit-identical chains whether band ``k``'s flux is clean or wildly corrupted,
-   and diverges from the same corrupted data left unmasked. This is the
-   load-bearing guard for ``data_args["presence"] = presence`` in ``run_one``
-   (an all-ones mask can never neuter-check masking).
+   bit-identical chains whether band ``k``'s flux is clean, wildly corrupted or
+   NaN, and diverges from the same corrupted data left unmasked.
 """
 
 import chex
@@ -215,8 +213,6 @@ class TestBatchedPresenceMasking:
     ):
         """A masked band's DATA VALUE must not affect the batched fit (LOAD-BEARING).
 
-        This is the test that actually guards this task's change
-        (``data_args["presence"] = presence`` inside the batched ``run_one``).
         It drives the real ``CatalogFitter.run("mcmc_nuts")`` path — not a
         hand-assembled ``data_args`` — and uses an *absent band whose flux is
         wildly corrupted*, so applying vs. ignoring the mask gives divergent
@@ -227,9 +223,9 @@ class TestBatchedPresenceMasking:
         1. **Masked value irrelevant.** The same galaxy fit twice, band ``k``
            masked in both, differing only in band ``k``'s flux (corrupt vs.
            clean): a correctly-applied mask makes band ``k``'s value contribute
-           nothing, so the two chains are **bit-identical**. If ``run_one``
-           drops the mask, band ``k`` leaks in and the corrupt/clean chains
-           diverge — this assertion fails.
+           nothing, so the two chains are **bit-identical**. The fitter replaces
+           absent values before the engine sees them, so this holds for NaN too;
+           ``test_gradient_zero_on_absent_band`` checks the mask inside the engine.
         2. **Mask has a real effect.** Masked vs. all-ones on the *same*
            corrupted data must diverge (the mask removed band ``k``'s large
            residual). Under the neuter both collapse to all-ones → identical.
@@ -269,9 +265,8 @@ class TestBatchedPresenceMasking:
         fit_key = jax.random.fold_in(key, 3)
         nuts_kw = dict(n_warmup=20, n_burnin=5, n_samples=20, verbose=False)
 
-        def _fit(flux, presence):
-            # Same noise (from the clean flux) in every case, so the ONLY input
-            # difference is flux[k] and/or the presence vector.
+        def _fit(flux, presence, noise=noise):
+            # Same noise (from the clean flux) unless a case passes its own.
             cat = [{"flux_obs": flux, "noise": noise, "presence": presence}]
             return CatalogFitter(model, cat).run("mcmc_nuts", key=fit_key, **nuts_kw)[0].samples
 
@@ -280,12 +275,21 @@ class TestBatchedPresenceMasking:
         s_allones_corrupt = _fit(flux_corrupt, presence_allones)
 
         # (1) Masking band k makes its VALUE irrelevant → corrupt ≡ clean.
-        #     Neuter (run_one ignores presence): band k leaks → NOT identical → fail.
         chex.assert_trees_all_equal(s_masked_corrupt, s_masked_clean)
         print("✓ masked band's value is irrelevant (corrupt ≡ clean, bit-identical)")
 
+        # A band that was never measured is often stored as NaN. The presence weight
+        # alone does not remove it, because 0 * NaN is NaN.
+        flux_nan = flux_clean.copy()
+        flux_nan[k] = np.nan
+        noise_nan = noise.copy()
+        noise_nan[k] = np.nan
+        for case_noise in (noise, noise_nan):
+            s_masked_nan = _fit(flux_nan, presence_masked, noise=case_noise)
+            chex.assert_trees_all_equal(s_masked_nan, s_masked_clean)
+            assert all(np.all(np.isfinite(v)) for v in jax.tree_util.tree_leaves(s_masked_nan))
+
         # (2) The mask has a measurable effect on the SAME corrupted data.
-        #     Neuter: masked collapses to all-ones → identical → max_diff == 0 → fail.
         leaves_m = jax.tree_util.tree_leaves(s_masked_corrupt)
         leaves_a = jax.tree_util.tree_leaves(s_allones_corrupt)
         max_diff = max(

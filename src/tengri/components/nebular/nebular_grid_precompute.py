@@ -59,7 +59,7 @@ from tengri.components.nebular._params import (
     DEFAULT_NEB_FESC,
     PARAMS as _NEB_PARAM_DECLARATIONS,
 )
-from tengri.components.nebular._shared import _FixedLineCells, render_nebular_lines
+from tengri.components.nebular._shared import _FixedLineCells
 from tengri.components.nebular.component import NebularSEDComponent
 from tengri.components.nebular.ionizing_spectrum import straight_through_clip
 from tengri.components.nebular.nebular_band_z import (
@@ -68,7 +68,6 @@ from tengri.components.nebular.nebular_band_z import (
     continuum_ztable,
     delta_line_band_kernel,
     ln1pz_grid,
-    rendered_line_band_kernel,
     z_bracket,
 )
 from tengri.components.nebular.nebular_grid_dust_build import (
@@ -118,13 +117,16 @@ _RECONSTRUCTION_MIXED = ("neb_dig_frac", "neb_dig_delta_logU")
 _LINE_KINEMATIC_STEMS = ("eline_sigma_kms", "eline_delta_v_kms")
 #: Prefixes of the parameters the nebular component owns.
 _NEBULAR_PREFIXES = ("neb_", "ionspec_", "gas_")
+#: Prefixes of the stellar-metallicity parameters. They set the ionizing spectrum, and only
+#: ``met_logzsol`` is an axis: a history (ramp, bins, ...) or a scatter is baked (#4412).
+_METALLICITY_PREFIXES = ("met_", "chem_")
 
 
 def grid_baked_free_params(spec) -> tuple[str, ...]:
-    """Free nebular parameters the per-Q_H grid holds at their build value.
+    """Free parameters the per-Q_H grid holds at their build value.
 
-    A nebular parameter is either a grid axis, applied at reconstruction, or
-    baked into every node. Derived from the parameter namespace, so a
+    A nebular or stellar-metallicity parameter is either a grid axis, applied at
+    reconstruction, or baked into every node. Derived from the parameter namespace, so a
     parameter the grid does not handle is reported without being listed here.
 
     Parameters
@@ -135,14 +137,14 @@ def grid_baked_free_params(spec) -> tuple[str, ...]:
     Returns
     -------
     tuple of str
-        Sorted names; empty when the grid represents every free nebular parameter.
+        Sorted names; empty when the grid represents every free parameter it depends on.
     """
     handled = set(_CANDIDATE_AXES) | set(_RECONSTRUCTION_SCALED) | set(_RECONSTRUCTION_MIXED)
     return tuple(
         sorted(
             name
-            for name in spec.free_params
-            if (name.startswith(_NEBULAR_PREFIXES) and name not in handled)
+            for name in spec.untied().free_params
+            if (name.startswith(_NEBULAR_PREFIXES + _METALLICITY_PREFIXES) and name not in handled)
             or name.startswith(_LINE_KINEMATIC_STEMS)
         )
     )
@@ -475,6 +477,11 @@ class NebularGridTable:
     #: flux, observed and rest frame, shape ``(n_filter, K)`` [Angstrom]. Filter-only, so static.
     per_age_subband_fallback_obs: jnp.ndarray | None = None
     per_age_subband_fallback_rest: jnp.ndarray | None = None
+    #: Per-age tables only: the rest-frame centers [Angstrom] and widths [km/s] of the lines the
+    #: IGM can reach, which the sub-band channels carry as their own trailing columns so the IGM
+    #: reads each at its profile-averaged transmission (#4255). Static.
+    uv_line_waves: jnp.ndarray | None = None
+    uv_line_sigma_kms: jnp.ndarray | None = None
 
     @property
     def serves_split_bands(self) -> bool:
@@ -485,7 +492,7 @@ class NebularGridTable:
     def redshift_is_tabulated(self) -> bool:
         """Whether the band photometry depends on the evaluation redshift.
 
-        ``False`` for a table built for one fixed redshift (its exact rendered line
+        ``False`` for a table built for one fixed redshift (its line
         responses and single-redshift continuum are the answer at that redshift).
         """
         return self.serves_split_bands and self.line_band_kernel_fixed is None
@@ -666,7 +673,7 @@ def _axis_range(spec, name):
         f"finite [lo, hi] support; falling back to default range "
         f"{_DEFAULT_RANGE[name]}. If the prior is wider, pass ranges={{'{name}': "
         f"(lo, hi)}} or the grid will extrapolate. ",
-        stacklevel=3,
+        stacklevel=4,
     )
     return _DEFAULT_RANGE[name]
 
@@ -722,7 +729,7 @@ def reference_redshift(model) -> float:
     if catalog is not None:
         return max(float(catalog[0]), _REF_Z_FLOOR)
     if dist.is_fixed:
-        return float(merge_fixed_params(spec, {})["redshift"])
+        return float(merge_fixed_params(spec.untied(), {})["redshift"])
     bounds = _finite_prior_bounds(dist)
     return max(bounds[0], _REF_Z_FLOOR) if bounds is not None else _REF_Z_FLOOR
 
@@ -781,7 +788,15 @@ def nebular_z_request(model) -> tuple[float, float, int] | None:
 
 
 def _nebular_component(model):
-    """The model's (exact-path) nebular component, or ``None`` if it has no chain."""
+    """The model's (exact-path) nebular component, or ``None`` if it has no chain.
+
+    A ``ForwardModel`` holds no chain itself, so a single-population one answers for its inner
+    ``SEDModel`` (#4395). Other topologies have no one nebular component and give ``None``.
+    """
+    if hasattr(model, "_inner_sed_for_delegation"):
+        if not model._supports_jit_threading():
+            return None
+        model = model._inner_sed_for_delegation()
     chain = getattr(model, "_cached_component_chain", None)
     if chain is None and hasattr(model, "_build_component_chain"):
         chain = model._cached_component_chain = model._build_component_chain()
@@ -819,6 +834,15 @@ def _log_nion_of_state(state) -> jnp.ndarray:
 
     ln10 = jnp.log(jnp.asarray(10.0, dtype=log_nion.dtype))
     return logsumexp(log_nion * ln10) / ln10
+
+
+def _scale_line_flux(flux, log10_scale):
+    """``flux * 10**log10_scale``, with a dark line staying 0 whatever the scale.
+
+    Where Q_H or the flux is 0 the offsets reach ~+87 dex, and ``0 * inf`` is NaN in float32.
+    """
+    flux = jnp.asarray(flux)
+    return jnp.where(flux != 0.0, apply_log10_scale(flux, log10_scale), 0.0)
 
 
 def _refuse_tabulated_metallicity(model):
@@ -1083,7 +1107,8 @@ def _tabulated_sfh_twin(model):
     The probe needs to run a quenched history through the same nebular and SSP, which
     a parametric SFH cannot take at runtime. The twin is the exact build with the SFH
     group swapped for ``{'type': 'table'}``; the rest of the grammar is round-tripped
-    through ``to_dict``.
+    through ``to_groups``. A tied parameter becomes one of its own there, because the grid
+    sets every axis value itself and the grammar has no spelling for a tie.
 
     Raises
     ------
@@ -1093,7 +1118,7 @@ def _tabulated_sfh_twin(model):
     """
     from tengri.forward.sed_model import SEDModel, agn_lbol_probe_suspended
 
-    groups = dict(model.to_dict())
+    groups = dict(model.spec.untied().to_groups())
     groups["sfh"] = {"type": "table"}
     with warnings.catch_warnings(), agn_lbol_probe_suspended():
         warnings.simplefilter("ignore")
@@ -1175,8 +1200,8 @@ def _refuse_ionizing_shape_drift(model, ref_params, *, axes, axis_names, wavelen
 def _refuse_freed_optional_axes(spec):
     """Refuse parameters freed but baked into the per-Q_H grid (#2307).
 
-    Nebular parameters that are neither grid axes nor applied at reconstruction
-    are baked in at reference values. A fit that frees one silently samples a
+    Nebular and stellar-metallicity parameters that are neither grid axes nor
+    applied at reconstruction are baked in at reference values. A fit that frees one samples a
     parameter the likelihood cannot see: the fast grid holds it at its reference
     value while the sampler explores it freely. This guard refuses the mismatch.
 
@@ -1196,11 +1221,12 @@ def _refuse_freed_optional_axes(spec):
 
     detail = ", ".join(offenders)
     first = offenders[0]
-    pin = (
-        f"{first}=Fixed(value) (a build keyword of the model)"
-        if first.startswith(_LINE_KINEMATIC_STEMS)
-        else f"neb={{..., '{first.removeprefix('neb_')}': Fixed(value)}}"
-    )
+    if first.startswith(_LINE_KINEMATIC_STEMS):
+        pin = f"{first}=Fixed(value) (a build keyword of the model)"
+    elif first.startswith(_METALLICITY_PREFIXES):
+        pin = f"met={{..., '{first.split('_', 1)[1]}': Fixed(value)}}"
+    else:
+        pin = f"neb={{..., '{first.removeprefix('neb_')}': Fixed(value)}}"
 
     raise PrecomputeRefusal(
         f"enable_fast_nebular refuses to proceed with free parameters the grid bakes in: "
@@ -1251,6 +1277,7 @@ def _dig_may_be_active(spec) -> bool:
     """
     if "neb_dig_frac" not in spec.all_params:
         return False
+    spec = spec.untied()
     if "neb_dig_frac" in spec.free_params:
         return True
     value = spec.fixed_value("neb_dig_frac")
@@ -1549,6 +1576,134 @@ def build_reference_params(model, ref_params: dict | None = None) -> tuple[dict,
     return ref_params, ref_z
 
 
+def nebular_grid_axes(
+    model, *, n_grid=16, ranges: dict | None = None, snap_met_to_ssp_nodes: bool = True
+) -> tuple[tuple[str, ...], tuple, tuple[str, ...]]:
+    """Return the grid's axes for ``model``: names, node values and interpolation kinds.
+
+    The build and the estimate of its cost both read the axes here, so they cannot disagree
+    about the number of nodes. Evaluates no model.
+
+    Parameters
+    ----------
+    model : SEDModel
+        Model whose free ionization parameters set the axes.
+    n_grid : int or dict, default 16
+        Points per axis, as in :func:`precompute_nebular_grid`.
+    ranges : dict, optional
+        ``{param: (lo, hi)}`` overrides of the axis bounds.
+    snap_met_to_ssp_nodes : bool, default True
+        Add the SSP metallicity nodes to the ``met_logzsol`` axis.
+
+    Returns
+    -------
+    tuple of (tuple of str, tuple of ndarray, tuple of str)
+        Axis names, the nodes of each axis, and the interpolation kind of each axis. Empty
+        tuples when no ionization parameter needs an axis.
+    """
+    spec = model.spec.untied()
+    free = set(spec.free_params)
+    ranges = ranges or {}
+    # neb_logU joins the axes whenever DIG mixing could be active (#2222) AND
+    # the resulting extension is non-degenerate (#2222 review I3): the DIG
+    # lookup needs a second query point (neb_logU + neb_dig_delta_logU)
+    # distinct from the HII one, but if that second point coincides with the
+    # first (neb_logU Fixed, neb_dig_delta_logU Fixed at exactly 0.0), DIG
+    # mixing is arithmetically the HII term and no axis is needed. The
+    # extension itself honors a user-supplied ranges['neb_logU'] as the HII
+    # support to extend from, not only the spec's own (review I2), computed
+    # once here and reused unchanged in the per-axis loop below.
+    trained_log_u = _backend_trained_log_u(model)
+    (
+        dig_logU_needs_axis,
+        dig_logU_own_lo,
+        dig_logU_own_hi,
+        dig_logU_ext_lo,
+        dig_logU_ext_hi,
+    ) = _dig_logU_axis_extension(spec, ranges.get("neb_logU"), trained_log_u)
+    # The DIG-extended support, held at the trained edge: a degenerate one (a prior wholly
+    # outside [-4, -1]) collapses to one point, so the logU axis is dropped (#3683).
+    logu_collapsed = False
+    if trained_log_u is not None:
+        t_lo, t_hi = trained_log_u
+        held_lo, held_hi = (min(max(v, t_lo), t_hi) for v in (dig_logU_ext_lo, dig_logU_ext_hi))
+        logu_collapsed = held_lo == held_hi
+    axis_names = tuple(
+        p
+        for p in _CANDIDATE_AXES
+        if (p in free or (dig_logU_needs_axis and p == "neb_logU"))
+        and not (p == "neb_logU" and logu_collapsed)
+    )
+
+    met_nodes = _ssp_met_nodes(model) if snap_met_to_ssp_nodes else None
+
+    # Per-axis resolution matched to the physics. A scalar ``n_grid`` resolves every
+    # axis at ``n_grid``; a dict ``{axis: n}`` sets each explicitly and the rest fall
+    # back to ``_DEFAULT_N_GRID``. An UNSNAPPED met axis is densified by
+    # ``_MET_AXIS_DENSITY_FACTOR`` because it must resolve the SSP-node kinks by brute
+    # force; a snapped one gets the nodes for free. Densification applies to the
+    # *default* only: a per-axis number is an explicit request and is honored verbatim,
+    # so ``{'met_logzsol': 30}`` builds 30 knots rather than silently doubling to 60.
+    def _axis_n(name):
+        if isinstance(n_grid, dict):
+            if name in n_grid:
+                return int(n_grid[name])
+            requested = _DEFAULT_N_GRID
+        else:
+            requested = n_grid
+        if name == "met_logzsol" and met_nodes is None:
+            return int(requested * _MET_AXIS_DENSITY_FACTOR)
+        return int(requested)
+
+    # Guard: an UNSNAPPED free met axis cannot resolve the C0 kinks the ionizing-
+    # spectrum tables put at every SSP metallicity node, so the forbidden lines
+    # converge only as O(h) there. Snapping is the default; this fires when the
+    # caller disabled it or the model exposes no SSP metallicity grid (#1020).
+    if "met_logzsol" in axis_names and met_nodes is None:
+        warnings.warn(
+            f"nebular fast grid: met_logzsol is a FREE axis resolved on a UNIFORM "
+            f"grid of {_axis_n('met_logzsol')} points. The exact per-Q_H emissivity "
+            f"changes tangent at every SSP metallicity node (the forward reads the "
+            f"ionizing-spectrum tables by PCHIP over them), which a uniform axis does "
+            f"not resolve: a dense sweep shows [OIII] worst-case ~1.2 % at n=23 versus "
+            f"~0.4 % for a node-snapped axis of 23 points. Balmer lines are "
+            f"shape-insensitive and are less affected. Prefer snap_met_to_ssp_nodes=True "
+            f"(the default), which needs a model carrying ssp_data.ssp_lgmet.",
+            stacklevel=3,
+        )
+
+    axes, axis_kinds = [], []
+    for name in axis_names:
+        if name == "neb_logU" and dig_logU_needs_axis:
+            # Extend to cover the DIG-shifted query point (never clip, never
+            # refuse: #2222) -- on top of a user-supplied ranges['neb_logU']
+            # too (review I2), and preserve the node spacing neb_logU would
+            # have had absent DIG so neb_dig_frac=0 parity does not degrade.
+            # dig_logU_ext_lo/hi/own_lo/own_hi are computed once, above, by
+            # _dig_logU_axis_extension, which already folded in ranges.
+            lo, hi = dig_logU_ext_lo, dig_logU_ext_hi
+            n_points = _preserve_spacing_n(_axis_n(name), dig_logU_own_lo, dig_logU_own_hi, lo, hi)
+        elif name in ranges:
+            lo, hi = ranges[name]
+            n_points = _axis_n(name)
+        else:
+            lo, hi = _axis_range(spec, name)
+            n_points = _axis_n(name)
+        if name == "neb_logU" and trained_log_u is not None:
+            # Cue holds gas logU inside its trained range (#3683): a node below the
+            # edge would only repeat the edge value, so the axis stops at it.
+            lo, hi = (min(max(v, trained_log_u[0]), trained_log_u[1]) for v in (lo, hi))
+        if name == "met_logzsol" and met_nodes is not None:
+            # the forward's metallicity read is C1 at the nodes, so a cubic on knots that
+            # include them follows it; a linear read left a ~1 % [OIII] floor (#3516)
+            axes.append(jnp.asarray(_snap_axis_to_nodes(lo, hi, n_points, met_nodes)))
+            axis_kinds.append("pchip")
+        else:
+            axes.append(jnp.linspace(lo, hi, n_points))
+            axis_kinds.append("pchip")
+    return axis_names, tuple(axes), tuple(axis_kinds)
+
+
 def precompute_nebular_grid(
     model,
     wavelengths,
@@ -1715,39 +1870,10 @@ def precompute_nebular_grid(
     """
     validate_n_grid(n_grid)
 
-    spec = model.spec
-    free = set(spec.free_params)
-    ranges = ranges or {}
-    # neb_logU joins the axes whenever DIG mixing could be active (#2222) AND
-    # the resulting extension is non-degenerate (#2222 review I3): the DIG
-    # lookup needs a second query point (neb_logU + neb_dig_delta_logU)
-    # distinct from the HII one, but if that second point coincides with the
-    # first (neb_logU Fixed, neb_dig_delta_logU Fixed at exactly 0.0), DIG
-    # mixing is arithmetically the HII term and no axis is needed. The
-    # extension itself honors a user-supplied ranges['neb_logU'] as the HII
-    # support to extend from, not only the spec's own (review I2), computed
-    # once here and reused unchanged in the per-axis loop below.
-    trained_log_u = _backend_trained_log_u(model)
-    (
-        dig_logU_needs_axis,
-        dig_logU_own_lo,
-        dig_logU_own_hi,
-        dig_logU_ext_lo,
-        dig_logU_ext_hi,
-    ) = _dig_logU_axis_extension(spec, ranges.get("neb_logU"), trained_log_u)
-    # The DIG-extended support, held at the trained edge: a degenerate one (a prior wholly
-    # outside [-4, -1]) collapses to one point, so the logU axis is dropped (#3683).
-    logu_collapsed = False
-    if trained_log_u is not None:
-        t_lo, t_hi = trained_log_u
-        held_lo, held_hi = (min(max(v, t_lo), t_hi) for v in (dig_logU_ext_lo, dig_logU_ext_hi))
-        logu_collapsed = held_lo == held_hi
-    axis_names = tuple(
-        p
-        for p in _CANDIDATE_AXES
-        if (p in free or (dig_logU_needs_axis and p == "neb_logU"))
-        and not (p == "neb_logU" and logu_collapsed)
+    axis_names, axes, axis_kinds = nebular_grid_axes(
+        model, n_grid=n_grid, ranges=ranges, snap_met_to_ssp_nodes=snap_met_to_ssp_nodes
     )
+    trained_log_u = _backend_trained_log_u(model)
 
     _refuse_tabulated_metallicity(model)
     # A per-age Cue table carries the SFH dependence in its per-age rows (#3573); the
@@ -1755,43 +1881,6 @@ def precompute_nebular_grid(
     per_age = _is_per_age_cue(model)
     if not per_age:
         _refuse_non_composite_cue(model)
-
-    met_nodes = _ssp_met_nodes(model) if snap_met_to_ssp_nodes else None
-
-    # Per-axis resolution matched to the physics. A scalar ``n_grid`` resolves every
-    # axis at ``n_grid``; a dict ``{axis: n}`` sets each explicitly and the rest fall
-    # back to ``_DEFAULT_N_GRID``. An UNSNAPPED met axis is densified by
-    # ``_MET_AXIS_DENSITY_FACTOR`` because it must resolve the SSP-node kinks by brute
-    # force; a snapped one gets the nodes for free. Densification applies to the
-    # *default* only: a per-axis number is an explicit request and is honored verbatim,
-    # so ``{'met_logzsol': 30}`` builds 30 knots rather than silently doubling to 60.
-    def _axis_n(name):
-        if isinstance(n_grid, dict):
-            if name in n_grid:
-                return int(n_grid[name])
-            requested = _DEFAULT_N_GRID
-        else:
-            requested = n_grid
-        if name == "met_logzsol" and met_nodes is None:
-            return int(requested * _MET_AXIS_DENSITY_FACTOR)
-        return int(requested)
-
-    # Guard: an UNSNAPPED free met axis cannot resolve the C0 kinks the ionizing-
-    # spectrum tables put at every SSP metallicity node, so the forbidden lines
-    # converge only as O(h) there. Snapping is the default; this fires when the
-    # caller disabled it or the model exposes no SSP metallicity grid (#1020).
-    if "met_logzsol" in axis_names and met_nodes is None:
-        warnings.warn(
-            f"nebular fast grid: met_logzsol is a FREE axis resolved on a UNIFORM "
-            f"grid of {_axis_n('met_logzsol')} points. The exact per-Q_H emissivity "
-            f"changes tangent at every SSP metallicity node (the forward reads the "
-            f"ionizing-spectrum tables by PCHIP over them), which a uniform axis does "
-            f"not resolve: a dense sweep shows [OIII] worst-case ~1.2 % at n=23 versus "
-            f"~0.4 % for a node-snapped axis of 23 points. Balmer lines are "
-            f"shape-insensitive and are less affected. Prefer snap_met_to_ssp_nodes=True "
-            f"(the default), which needs a model carrying ssp_data.ssp_lgmet.",
-            stacklevel=2,
-        )
 
     # The precompute states its wavelength table's dtype once for the whole build (#3027,
     # #3184); the line-IGM seam does the same inside _line_igm_transmission.
@@ -1823,37 +1912,6 @@ def precompute_nebular_grid(
         )
     )(ref_params, ref_z, log10_ref_divisor)
 
-    axes, axis_kinds = [], []
-    for name in axis_names:
-        if name == "neb_logU" and dig_logU_needs_axis:
-            # Extend to cover the DIG-shifted query point (never clip, never
-            # refuse: #2222) -- on top of a user-supplied ranges['neb_logU']
-            # too (review I2), and preserve the node spacing neb_logU would
-            # have had absent DIG so neb_dig_frac=0 parity does not degrade.
-            # dig_logU_ext_lo/hi/own_lo/own_hi are computed once, above, by
-            # _dig_logU_axis_extension, which already folded in ranges.
-            lo, hi = dig_logU_ext_lo, dig_logU_ext_hi
-            n_points = _preserve_spacing_n(_axis_n(name), dig_logU_own_lo, dig_logU_own_hi, lo, hi)
-        elif name in ranges:
-            lo, hi = ranges[name]
-            n_points = _axis_n(name)
-        else:
-            lo, hi = _axis_range(spec, name)
-            n_points = _axis_n(name)
-        if name == "neb_logU" and trained_log_u is not None:
-            # Cue holds gas logU inside its trained range (#3683): a node below the
-            # edge would only repeat the edge value, so the axis stops at it.
-            lo, hi = (min(max(v, trained_log_u[0]), trained_log_u[1]) for v in (lo, hi))
-        if name == "met_logzsol" and met_nodes is not None:
-            # the forward's metallicity read is C1 at the nodes, so a cubic on knots that
-            # include them follows it; a linear read left a ~1 % [OIII] floor (#3516)
-            axes.append(jnp.asarray(_snap_axis_to_nodes(lo, hi, n_points, met_nodes)))
-            axis_kinds.append("pchip")
-        else:
-            axes.append(jnp.linspace(lo, hi, n_points))
-            axis_kinds.append("pchip")
-    axes = tuple(axes)
-    axis_kinds = tuple(axis_kinds)
     # The table is built on the stand-in; a tabulated SFH is runtime data the build cannot
     # see, so the table is refused when a quenched history moves the per-photon lines past
     # the tolerance (#3526).
@@ -1902,7 +1960,7 @@ def precompute_nebular_grid(
             jnp.maximum(log_lum + neg_log_qh, _LOG_DARK_LINE),
         )
 
-    def _row_traced(row, *, want_phot, want_split=False):
+    def _row_traced(row, *, want_phot, want_split=False, want_lines=False):
         """Per-Q_H line (and optionally phot) vector at one grid point, tracer-safe.
 
         ``row`` is a ``(n_axes,)`` array so this vmaps: ``predict_state`` compiles
@@ -1947,7 +2005,7 @@ def precompute_nebular_grid(
         # recovering it from the flux and *then* dividing by Q_H was ``inf * 0``.
         # Both offsets are ~+55 and ~-53 dex and cancel to an O(1e-13) answer;
         # applying them together is what keeps every intermediate in range.
-        line_per_qh = apply_log10_scale(jnp.asarray(flux), log10_ref_divisor + neg_log_qh)
+        line_per_qh = _scale_line_flux(flux, log10_ref_divisor + neg_log_qh)
         if not want_phot:
             return line_per_qh, None, None, None, None
         # intrinsic nebular filter-integrated rest-frame L_nu per Q_H (the exact
@@ -1969,12 +2027,32 @@ def precompute_nebular_grid(
         )
         # The materialized nebular continuum, only when a dust channel is built
         # from it: per-node SEDs are the memory cost of the dust channels.
+        # Before any screen: an attenuator republishes ``sed_nebular`` reddened.
+        sed_key = (
+            "sed_nebular_intrinsic"
+            if state.derived.get("sed_nebular_intrinsic") is not None
+            else "sed_nebular"
+        )
         sed_neb = (
-            jnp.asarray(state.derived["sed_nebular"])
-            if collect_sed and "sed_nebular" in state.derived
+            jnp.asarray(state.derived[sed_key])
+            if collect_sed and sed_key in state.derived
             else None
         )
         base = (line_per_qh, phot_per_qh, rest_per_qh, sed_neb, neg_log_qh)
+        if want_lines and sed_neb is not None:
+            # The rendered lines, apart from the node SED, for the sub-band channels (#4255).
+            from tengri.components.nebular.nebular_grid_per_age import _line_pieces
+
+            one = jnp.ones((1,), dtype=bool)
+            pieces = _line_pieces(state.derived, sed_neb[None], one, neg_log_qh[None])
+            empty = jnp.zeros((0,))
+            base = (
+                *base,
+                pieces["dep_pp"][0] if pieces else jnp.zeros_like(sed_neb),
+                pieces["lum_pp"][0] if pieces else empty,
+                pieces.get("line_waves", empty),
+                pieces.get("line_sigma_kms", empty),
+            )
         if not want_split:
             return base
         return (*base, *_split_row(p, state, neg_log_qh))
@@ -2051,14 +2129,15 @@ def precompute_nebular_grid(
         )
 
     want_split = has_phot and can_split
-    split_all = None
+    want_lines = has_phot and n_subbands is not None
+    split_all = lines_all = None
     if has_phot:
 
         @jax.jit
         @jax.vmap
         def _eval_all(row):
-            line, phot, rest, sed_neb, neg_log_qh, *split = _row_traced(
-                row, want_phot=True, want_split=want_split
+            line, phot, rest, sed_neb, neg_log_qh, *extra = _row_traced(
+                row, want_phot=True, want_split=want_split, want_lines=want_lines
             )
             outs = [line, phot, rest]
             if collect_sed:
@@ -2069,17 +2148,27 @@ def precompute_nebular_grid(
                         "has no continuum to tabulate)."
                     )
                 outs += [sed_neb, neg_log_qh]
-            return (*outs, *split)
+            return (*outs, *extra)
 
         # (n_points, n_line), 2 x (n_points, n_phot); when a dust channel is built
         # (n_points, n_wave), (n_points,); when split: (n_points, n_wave) continuum,
-        # (n_points, n_sed_lines) waves and (n_points, n_sed_lines) log luminosities.
-        n_out = 3 + (2 if collect_sed else 0) + (3 if want_split else 0)
+        # (n_points, n_sed_lines) waves and (n_points, n_sed_lines) log luminosities; with
+        # sub-bands, the line deposit, luminosities, waves and widths come before the split.
+        n_lines_out = 4 if want_lines else 0
+        n_out = 3 + (2 if collect_sed else 0) + n_lines_out + (3 if want_split else 0)
         outs = list(_in_chunks(_eval_all, pts_arr, n_out))
         line_all, phot_all, rest_all = outs[:3]
         rest_outs = outs[3:]
         sed_all, neg_log_qh_all = rest_outs[:2] if collect_sed else (None, None)
-        split_all = rest_outs[2 if collect_sed else 0 :] if want_split else None
+        if want_lines:
+            dep, lum, waves, sigma = (np.asarray(a) for a in rest_outs[2:6])
+            lines_all = {
+                "dep_pp": dep,
+                "lum_pp": lum,
+                "line_waves": waves[0],
+                "line_sigma_kms": sigma[0],
+            }
+        split_all = rest_outs[(2 if collect_sed else 0) + n_lines_out :] if want_split else None
     else:
 
         @jax.jit
@@ -2136,11 +2225,13 @@ def precompute_nebular_grid(
         eb_tau_grids=eb_tau_grids,
         n_subbands=n_subbands,
         convention=convention,
+        lines=lines_all,
     )
 
-    ref_share = model.predict_state(ref_params, fixed_values={}).derived.get(
-        "cue_clamped_qh_share"
-    )
+    # Traced, like the grid's rows: the build runs no eager forward (#2914).
+    ref_share = jax.jit(
+        lambda p: model.predict_state(p, fixed_values={}).derived.get("cue_clamped_qh_share")
+    )(ref_params)
     return NebularGridTable(
         cue_clamped_qh_share=None if ref_share is None else float(ref_share),
         axis_names=axis_names,
@@ -2216,14 +2307,16 @@ def _split_band_fields(
     wave_np = np.asarray(wave, dtype=np.float64)
     n_lines = int(np.asarray(sed_line_waves).shape[0])
     sigma, delta_v = line_kinematics_at(params0, {}, observation, np.asarray(sed_line_waves))
-    shifted_waves = jnp.asarray(sed_line_waves) * (1.0 + delta_v / C_KM_S)
     if request is None:
         lnz = ln1pz_grid(ref_z, ref_z, 1)
-        profiles = jax.vmap(
-            lambda unit: render_nebular_lines(shifted_waves, unit, jnp.asarray(wave_np), sigma)
-        )(jnp.eye(n_lines))
-        kernel = rendered_line_band_kernel(
-            profiles, wave_np, filter_waves, filter_trans, ref_z, convention=convention
+        kernel = delta_line_band_kernel(
+            ref_z,
+            sed_line_waves,
+            filter_waves,
+            filter_trans,
+            convention,
+            sigma_kms=sigma,
+            delta_v_kms=delta_v,
         )
     else:
         z_lo, z_hi, n_default = request
@@ -2265,16 +2358,17 @@ def _split_band_fields(
             "cont_subband_frac": jnp.asarray(frac),
             "cont_subband_waves_rest": jnp.asarray(lam),
         }
-    unit = jax.vmap(lambda e: render_nebular_lines(shifted_waves, e, jnp.asarray(wave_np), sigma))(
-        jnp.eye(n_lines)
-    )  # (n_lines, n_wave): each line's rendered profile [1/Hz]
-    unit = np.asarray(unit)
-    dlam = np.gradient(wave_np)
-    center = np.clip(np.searchsorted(wave_np, np.asarray(sed_line_waves)), 2, wave_np.size - 3)
+    # The exact path reads a dust screen at the line as drawn, linear between the two nodes
+    # around it, so those nodes carry the same weights (the velocity offset moves them, #4255).
+    stretch = 1.0 + np.asarray(delta_v, np.float64) / C_KM_S
+    drawn = np.asarray(sed_line_waves, np.float64) * stretch
+    above = np.clip(np.searchsorted(wave_np, drawn), 1, wave_np.size - 1)
+    step = wave_np[above] - wave_np[above - 1]
+    frac_above = np.clip((drawn - wave_np[above - 1]) / step, 0.0, 1.0)
+    center = np.clip(above, 2, wave_np.size - 3)
     idx = center[:, None] + np.arange(-2, 3)[None, :]
-    mass = np.take_along_axis(unit, idx, axis=1) * dlam[idx]
-    tot = mass.sum(axis=1, keepdims=True)
-    weights = np.where(tot > 0.0, mass / np.where(tot > 0.0, tot, 1.0), 0.2)
+    weights = np.where(idx == above[:, None], frac_above[:, None], 0.0)
+    weights = weights + np.where(idx == above[:, None] - 1, 1.0 - frac_above[:, None], 0.0)
     return {
         **sub,
         "sed_line_node_waves": jnp.asarray(wave_np[idx]),
@@ -2619,9 +2713,8 @@ def nebular_subband_decomposition(packed, redshift, table):
         frac = jnp.where(beyond, floored / jnp.where(total > 0.0, total, 1.0), linear)
         lam_c = (1.0 - w) * l2[0] + w * l2[1]
     n_filt = cont.shape[0]
-    # Each line is spread over its rendered profile: a few points weighted by the
-    # rendered Gaussian, so a screen that steps across the line (IGM at Lyman-alpha)
-    # is averaged over the profile rather than sampled at its center.
+    # Each line sits on the two grid nodes around it, weighted linearly, so a dust screen
+    # evaluated at the nodes is the screen the exact path reads at the line.
     line_lam = jnp.asarray(table.sed_line_node_waves).reshape(-1)  # (n_lines*m,)
     w_u = jnp.asarray(table.sed_line_node_weights)  # (n_lines, m)
     phi_lines = (lines[:, None, :] * w_u[:, :, None]).reshape(-1, n_filt)

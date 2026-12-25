@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, ClassVar
 
 import jax.numpy as jnp
 
@@ -148,6 +148,9 @@ class WG00AttenuationSEDComponent(TemplateThreading):
        II. Galactic Environments," ApJ, 528, 799 (2000).
        https://doi.org/10.1086/308197
     """
+
+    #: The component carries its SED as hat = L_nu / U in float32 (#1388).
+    supports_sed_unit: ClassVar[bool] = True
 
     config: WG00AttenuationSEDComponentConfig = field(
         default_factory=WG00AttenuationSEDComponentConfig
@@ -347,7 +350,12 @@ class WG00AttenuationSEDComponent(TemplateThreading):
         _eb_cutoff = None if self.config.lyc_in_energy_balance else LYMAN_LIMIT_AA
         # Log-space integral: ~1e43 erg/s is outside float32 (#1206).
         log_l_absorbed, _ = bolometric_absorbed_log10(
-            state.sed_intrinsic, attenuated, nu, wave=state.wave, lyman_cutoff_aa=_eb_cutoff
+            state.sed_intrinsic,
+            attenuated,
+            nu,
+            wave=state.wave,
+            lyman_cutoff_aa=_eb_cutoff,
+            sed_unit_log10=state.sed_unit_log10,
         )
 
         # Add Lyman-continuum energy absorbed by dust in HII regions (#2539).
@@ -418,6 +426,17 @@ class WG00AttenuationSEDComponent(TemplateThreading):
             log_L_absorbed=log_l_absorbed,
             sed_dust_attenuated=attenuated,
         )
+        # The nebular light and the shock light are republished through the same screen as
+        # the total, as the single-screen component does: the exact band projection reads the
+        # lines through the node-by-node ratio of these to their intrinsic forms (#4255).
+        _sed_neb = state.derived.get("sed_nebular")
+        if _sed_neb is not None:
+            derived_overrides["sed_nebular"] = jnp.asarray(_sed_neb) * attenuation
+            derived_overrides["sed_nebular_screen"] = attenuation
+        _sed_shock = state.derived.get("sed_shock")
+        if _sed_shock is not None:
+            derived_overrides["sed_shock_attenuated"] = jnp.asarray(_sed_shock) * attenuation
+            derived_overrides["sed_shock_screen"] = attenuation
         # Attenuate line catalog if present in state (#2541).
         _line_waves = state.derived.get("line_waves")
         _log_line_lums = state.derived.get("log_line_lums")
