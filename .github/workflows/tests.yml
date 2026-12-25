@@ -366,6 +366,11 @@ jobs:
       # twenty of which made data/filters/ unreachable for the gallery (#1857).
       # Stdlib-only.
       - run: python tools/check_tracked_not_ignored.py
+      # Release-note fragments: the section name and the two-line shape. The unit
+      # test that checks them is skipped on a documentation-only PR, which can
+      # still add a fragment. Prints the assembled section, writes nothing.
+      # Stdlib-only.
+      - run: python tools/assemble_changelog.py > /dev/null
       # Python keeps the second of two same-scope `def`s and drops the first, so
       # an edit to the dropped copy changes nothing and every test still passes.
       # SEDModel carried `_additive_term_shape_table` twice (#2819 and #2824 each
