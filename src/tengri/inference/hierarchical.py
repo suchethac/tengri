@@ -559,6 +559,7 @@ class PopulationFitter:
     # must not raise AttributeError when the per-age gate reads this attribute.
     # __init__ overrides it for real instances.
     _per_age_defer = False
+    _units_checked = False
 
     def __init__(
         self,
@@ -886,6 +887,12 @@ class PopulationFitter:
             self._refuse_unknown_kwargs(method, _method_map[method][0], kwargs)
         if method not in flat_method_map():
             self._refuse_flat_only_channels(method)
+
+        if not self._units_checked:
+            from tengri.inference._unit_check import refuse_other_units_per_galaxy
+
+            refuse_other_units_per_galaxy(self._template, self.galaxies, self.data_type)
+            self._units_checked = True
 
         # Per-age auto table (deferred at construction): gate on evaluations x galaxies.
         # Below break-even the exact path serves the population and the decline is recorded.

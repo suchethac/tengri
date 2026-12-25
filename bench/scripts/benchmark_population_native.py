@@ -236,7 +236,7 @@ def run_worker(
         else:
             # Joint mode picks up line fluxes via the patched predict_photometry.
             flux = template_model.predict_photometry(true_params)
-            noise = jnp.abs(flux) * noise_frac + 1e-3
+            noise = jnp.abs(flux) * noise_frac
         flux_obs = flux + noise * jax.random.normal(k, shape=flux.shape)
         galaxies.append({"flux_obs": flux_obs, "noise": noise})
 

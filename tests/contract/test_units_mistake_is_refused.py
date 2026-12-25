@@ -18,6 +18,7 @@ from tengri.forward.population_sed_model import PopulationSEDModel
 from tengri.inference import Fitter
 from tengri.inference._unit_check import refuse_other_units
 from tengri.inference.catalog_fitter import CatalogFitter
+from tengri.inference.hierarchical import PopulationFitter
 
 pytestmark = pytest.mark.contract
 
@@ -70,6 +71,45 @@ def test_a_population_fit_is_checked_against_its_template(model, mock):
     assert fit(1.0) is not None
     with pytest.raises(ValueError, match=_REFUSED):
         fit(_UJY)
+
+
+def test_population_fitter_checks_each_galaxy_units_before_running(
+    synthetic_ssp_wide_physical, synthetic_tophat_obs, mock, monkeypatch
+):
+    def factory(psd_sigma, psd_tau_myr):
+        return SEDModel.build(
+            ssp_data=synthetic_ssp_wide_physical,
+            observation=synthetic_tophat_obs,
+            sfh={
+                "type": ["dpl", "field"],
+                "all_params": FREE,
+                "log_total_mass": Uniform(9.0, 12.0),
+                "psd_sigma": Uniform(0.1, 4.0, default=float(psd_sigma)),
+                "psd_tau_myr": Uniform(1.0, 300.0, default=float(psd_tau_myr)),
+            },
+            redshift=Fixed(0.5),
+        )
+
+    flux, err = mock
+    galaxies = [
+        {"flux_obs": flux, "noise": err},
+        {"flux_obs": flux / _UJY, "noise": err / _UJY},
+    ]
+    with pytest.warns(DeprecationWarning):
+        bad = PopulationFitter(factory, galaxies)
+    with pytest.raises(ParameterError, match=f"^galaxy 1: {_REFUSED}"):
+        bad.run("mcmc_nuts")
+
+    reached = []
+    monkeypatch.setattr(
+        "tengri.inference.hierarchical.run_flat_sampler",
+        lambda *args, **kwargs: reached.append(True),
+    )
+    galaxies[1] = {"flux_obs": flux, "noise": err}
+    with pytest.warns(DeprecationWarning):
+        good = PopulationFitter(factory, galaxies)
+    good.run("mcmc_nuts")
+    assert reached
 
 
 @pytest.mark.parametrize("method", ["map", "mcmc_nuts"])

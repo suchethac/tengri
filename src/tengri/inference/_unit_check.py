@@ -111,3 +111,33 @@ def refuse_other_units(
                 f"{np.abs(flux[keep]).max():.3e}, but the brightest model flux at the prior "
                 f"medians is {peak:.3e} {unit}. Convert the {name} and their errors to {unit}."
             )
+
+
+def refuse_other_units_per_galaxy(model, galaxies, data_type):
+    """Run :func:`refuse_other_units` on every galaxy of a catalog and name the one refused.
+
+    Parameters
+    ----------
+    model : SEDModel or ForwardModel
+        The model all galaxies share.
+    galaxies : sequence of dict
+        Per-galaxy ``flux_obs`` and ``noise`` [erg/s/cm^2/Hz], and optionally ``presence``,
+        ``redshift``, ``line_flux_obs`` and ``line_flux_err`` [erg/s/cm^2].
+    data_type : {"photometry", "spectroscopy", "joint"}
+        What ``flux_obs`` holds.
+    """
+    line_schema = getattr(getattr(model, "observation", None), "line_fluxes", None)
+    for i, g in enumerate(galaxies):
+        lines = None
+        if line_schema is not None and "line_flux_obs" in g:
+            lines = (line_schema.wavelengths, g["line_flux_obs"], g["line_flux_err"])
+        refuse_other_units(
+            model,
+            g["flux_obs"],
+            g["noise"],
+            data_type,
+            presence=g.get("presence"),
+            lines=lines,
+            redshift=g.get("redshift"),
+            who=f"galaxy {i}: ",
+        )

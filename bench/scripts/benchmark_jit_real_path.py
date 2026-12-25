@@ -83,7 +83,7 @@ def make_galaxies(n_gal: int, ssp_data, obs: Observation, key) -> list[dict]:
         true_params["sfh_field_psd_sigma"] = jnp.array(2.0)
         true_params["sfh_field_psd_tau_myr"] = jnp.array(20.0)
         flux = template.predict_photometry(true_params)
-        noise = jnp.abs(flux) * 0.05 + 1e-3
+        noise = jnp.abs(flux) * 0.05
         flux_obs = flux + noise * jax.random.normal(k, shape=flux.shape)
         galaxies.append({"flux_obs": flux_obs, "noise": noise})
     return galaxies
