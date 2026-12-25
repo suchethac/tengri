@@ -240,7 +240,7 @@ def has_noise_model(spec) -> bool:
     """
     from tengri.parameters.priors import Fixed
 
-    for name in spec.free_params:
+    for name in spec.untied().free_params:
         if is_noise_parameter(name):
             return True
     # Also check if noise_frac_cal is Fixed but nonzero
@@ -428,7 +428,7 @@ def censored_neg_log_likelihood(
     ``sigma_eff = hypot(sigma_obs, f_cal * |m|)``, so ``sigma_eff`` depends
     on the parameters and the energy carries the term ``ln sigma_eff``.
     CIGALE's ``additionalerror`` scales with the OBSERVED flux and adds no
-    ``ln sigma`` term; ``NoiseModel(calibration_floor=f, scale='observed')`` is
+    ``ln sigma`` term; ``NoiseModel(noise_frac_cal=f, scale='observed')`` is
     tengri's observed-scaled form.
 
     References
@@ -1169,8 +1169,8 @@ def __getattr__(name: str):
     if name == "apply_zp_floor":
         raise AttributeError(
             f"{name!r} was removed. The observed-flux calibration floor is one "
-            "declaration on the model's Observation: NoiseModel(calibration_floor=f, "
-            "scale='observed') passed as Observation(noise=NoiseModel(calibration_floor=f, "
+            "declaration on the model's Observation: NoiseModel(noise_frac_cal=f, "
+            "scale='observed') passed as Observation(noise=NoiseModel(noise_frac_cal=f, "
             "scale='observed')) when the model is built."
         )
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -9,8 +9,11 @@ from unittest import mock
 import jax
 
 
-def count_fitter_compiles(build):
-    """Run ``build()`` on cold caches and return ``(n_compiles, Counter of module names)``."""
+def count_fitter_compiles(build, *, cold=True):
+    """Run ``build()`` and return ``(n_compiles, Counter of module names)``.
+
+    ``cold=False`` keeps the programs compiled so far, to count what a repeat adds.
+    """
     from jax._src import compiler
     from jax._src.lib.mlir import ir
 
@@ -21,7 +24,8 @@ def count_fitter_compiles(build):
         names[ir.StringAttr(computation.operation.attributes["sym_name"]).value] += 1
         return real(backend, computation, *args, **kwargs)
 
-    jax.clear_caches()
+    if cold:
+        jax.clear_caches()
     with mock.patch.object(compiler, "compile_or_get_cached", counting):
         build()
     return sum(names.values()), names

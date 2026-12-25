@@ -45,8 +45,8 @@ respond along each axis.
 
 References:
 
-- Li, Leja & Speagle 2023, ApJ, 956, 23 (Cue)
-- Kewley & Dolphin 2002, ApJ, 549, 716 (logU diagnostics)
+- Li et al. 2025, ApJ, 986, 9 (Cue)
+- Kewley & Dopita 2002, ApJS, 142, 35 (logU diagnostics)
 - Kewley+2019, ARA&A, 57, 511 (modern line-diagnostics review)
 
 .. GENERATED FROM PYTHON SOURCE LINES 34-147

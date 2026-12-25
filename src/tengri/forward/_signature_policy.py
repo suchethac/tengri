@@ -168,6 +168,10 @@ SIGNATURE_POLICY: KeyPolicy = {
         "patchy vs uniform IGM changes the transmission curve (#2163: one of the "
         "four attributes the hand-written list never keyed)"
     ),
+    "_igm_cgm_logistic": exclude(
+        "keyed in compile_signature's tail only when True, so a model with the published "
+        "column density keeps its signature (the rule of #4243)"
+    ),
     "_uses_dla": content("whether DLA absorption is applied"),
     # ── AGN ────────────────────────────────────────────────────────────
     "_agn_model": content(
@@ -183,6 +187,10 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_agn_attenuation_block": content("AGN attenuation block selector (#1462)"),
     "_agn_polar_law": content("AGN polar-dust extinction law changes the emitted SED"),
     "_agn_ir_frac_window": content("AGN CIGALE lambda_fracAGN window changes the AGN dust power"),
+    "_agn_disc_oa_at_default": exclude(
+        "keyed in compile_signature's tail only when True, so a model whose disc reads the given "
+        "or shared angle keeps its signature (the rule of #4243)"
+    ),
     "_agn_norm": content("AGN cross-block normalization policy changes the emitted SED"),
     "_agn_config": content("frozen AGNConfig, keyed field by field"),
     "_agn_ir_frac_dist": content("AGN IR-fraction Distribution, keyed via jit_cache_key"),

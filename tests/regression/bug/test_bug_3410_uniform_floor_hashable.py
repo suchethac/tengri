@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Regression test for #3410: a Distribution calibration floor made the model unhashable.
 
-``NoiseModel(calibration_floor=Uniform(0.0, 0.2))`` built, but ``Fitter.run("map")``
+``NoiseModel(noise_frac_cal=Uniform(0.0, 0.2))`` built, but ``Fitter.run("map")``
 raised ``TypeError: unhashable type: 'Uniform'``. The Distribution subclasses define
 ``__eq__`` without ``__hash__``, so Python left them unhashable; the frozen
 ``ForwardModel`` and ``NoiseModel`` dataclasses hash through their fields, and the
@@ -50,8 +50,8 @@ def test_distribution_is_hashable_and_equal_values_hash_equal(make):
 
 def test_noise_model_with_distribution_floor_is_hashable():
     """The frozen NoiseModel dataclass hashes through its Distribution field."""
-    nm = NoiseModel(calibration_floor=Uniform(0.0, 0.2))
-    assert hash(nm) == hash(NoiseModel(calibration_floor=Uniform(0.0, 0.2)))
+    nm = NoiseModel(noise_frac_cal=Uniform(0.0, 0.2))
+    assert hash(nm) == hash(NoiseModel(noise_frac_cal=Uniform(0.0, 0.2)))
 
 
 def test_noise_model_docstring_examples_pass():
@@ -70,15 +70,15 @@ def test_map_fit_with_uniform_floor_runs_with_floor_free(ssp_data_fsps):
 
     obs = Observation(
         photometry=Photometry.from_names(_BANDS),
-        noise=NoiseModel(calibration_floor=Uniform(0.0, 0.2)),
+        noise=NoiseModel(noise_frac_cal=Uniform(0.0, 0.2)),
     )
     config = recipes.star_forming_photometry()
     config["redshift"] = Fixed(0.05)
     sed = SEDModel.build(ssp_data=ssp_data_fsps, observation=obs, **config)
     fwd = ForwardModel.build(sed=sed, observation=obs)
 
-    flux = np.full(len(_BANDS), 1e-8)
-    noise = np.full(len(_BANDS), 1e-9)
+    flux = np.full(len(_BANDS), 1e-27)
+    noise = np.full(len(_BANDS), 1e-28)
     fitter = Fitter(fwd, flux, noise)
     fitter.run("map", key=jax.random.PRNGKey(1))
 

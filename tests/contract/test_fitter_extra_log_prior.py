@@ -29,9 +29,10 @@ from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
-from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Uniform
+from tengri import DEFAULT, Fixed, ForwardModel, Observation, Photometry, SEDModel, Uniform
 from tengri.inference.context import InferenceContext
 from tengri.inference.fitter import Fitter
 from tengri.inference.loss_functions import (
@@ -40,8 +41,10 @@ from tengri.inference.loss_functions import (
     build_loss_fn,
 )
 from tengri.observation.photometry import FilterCurve
+from tengri.utils.scale import SED_UNIT_LOG10_F32, force_sed_unit_log10
 
 pytestmark = pytest.mark.contract
+_FNU = 7e-27  # erg/s/cm^2/Hz, the scale of the model
 
 
 def _tophat(center, frac=0.16, n=40):
@@ -87,8 +90,8 @@ def _extra_term(params, state):
 def _fitters(synthetic_ssp):
     model_a, _obs = _build_model(synthetic_ssp)
     model_b, _ = _build_model(synthetic_ssp)
-    data = jnp.ones(len(_PHOT.filters))
-    noise = 0.1 * jnp.ones_like(data)
+    data = jnp.ones(len(_PHOT.filters)) * _FNU
+    noise = 0.1 * jnp.ones_like(data) * _FNU
     plain = Fitter(model_a, data, noise, data_type="photometry")
     hooked = Fitter(model_b, data, noise, data_type="photometry", extra_log_prior=_extra_term)
     return plain, hooked
@@ -123,8 +126,8 @@ def test_extra_log_prior_none_is_bit_identical_to_no_hook(synthetic_ssp):
     """Default ``extra_log_prior=None`` must not perturb the existing log-prior."""
     model_a, _obs = _build_model(synthetic_ssp)
     model_b, _ = _build_model(synthetic_ssp)
-    data = jnp.ones(len(_PHOT.filters))
-    noise = 0.1 * jnp.ones_like(data)
+    data = jnp.ones(len(_PHOT.filters)) * _FNU
+    noise = 0.1 * jnp.ones_like(data) * _FNU
     plain = Fitter(model_a, data, noise, data_type="photometry")
     explicit_none = Fitter(model_b, data, noise, data_type="photometry", extra_log_prior=None)
     free_params = {"sfh_dpl_log_total_mass": 9.3}
@@ -144,8 +147,8 @@ def test_hooked_logprior_fn_is_jit_compiled(_fitters):
 
 def test_non_callable_extra_log_prior_raises_type_error(synthetic_ssp):
     model, _obs = _build_model(synthetic_ssp)
-    data = jnp.ones(len(_PHOT.filters))
-    noise = 0.1 * jnp.ones_like(data)
+    data = jnp.ones(len(_PHOT.filters)) * _FNU
+    noise = 0.1 * jnp.ones_like(data) * _FNU
     with pytest.raises(TypeError, match="extra_log_prior must be callable"):
         Fitter(model, data, noise, data_type="photometry", extra_log_prior="not callable")
 
@@ -195,8 +198,8 @@ def test_extra_log_prior_changes_loss_fn_by_exactly_the_extra_term(_fitters):
 def test_extra_log_prior_none_is_bit_identical_on_loss_fn(synthetic_ssp):
     model_a, _obs = _build_model(synthetic_ssp)
     model_b, _ = _build_model(synthetic_ssp)
-    data = jnp.ones(len(_PHOT.filters))
-    noise = 0.1 * jnp.ones_like(data)
+    data = jnp.ones(len(_PHOT.filters)) * _FNU
+    noise = 0.1 * jnp.ones_like(data) * _FNU
     plain = Fitter(model_a, data, noise, data_type="photometry")
     explicit_none = Fitter(model_b, data, noise, data_type="photometry", extra_log_prior=None)
     params_unbounded = {"sfh_dpl_log_total_mass": jnp.array(0.3)}
@@ -227,8 +230,8 @@ def test_map_objective_via_inference_context_honors_extra_log_prior(synthetic_ss
     not just via the module-level ``build_loss_fn`` builder."""
     model_a, _obs = _build_model(synthetic_ssp)
     model_b, _ = _build_model(synthetic_ssp)
-    data = jnp.ones(len(_PHOT.filters))
-    noise = 0.1 * jnp.ones_like(data)
+    data = jnp.ones(len(_PHOT.filters)) * _FNU
+    noise = 0.1 * jnp.ones_like(data) * _FNU
     plain = Fitter(model_a, data, noise, data_type="photometry")
     hooked = Fitter(model_b, data, noise, data_type="photometry", extra_log_prior=_extra_term)
 
@@ -254,8 +257,8 @@ def test_extra_log_prior_does_not_leak_across_fitters_sharing_a_model(synthetic_
     hooked one on the SAME model would run the HOOKED objective (or vice
     versa), with no error and no warning."""
     model, _obs = _build_model(synthetic_ssp)
-    data = jnp.ones(len(_PHOT.filters))
-    noise = 0.1 * jnp.ones_like(data)
+    data = jnp.ones(len(_PHOT.filters)) * _FNU
+    noise = 0.1 * jnp.ones_like(data) * _FNU
 
     plain = Fitter(model, data, noise, data_type="photometry")
     hooked = Fitter(model, data, noise, data_type="photometry", extra_log_prior=_extra_term)
@@ -283,8 +286,8 @@ def test_extra_log_prior_is_an_engine_ledger_row(synthetic_ssp):
     from tengri.inference._engine_policy import ENGINE_POLICY, FINGERPRINT_POLICY
 
     model, _obs = _build_model(synthetic_ssp)
-    data = jnp.ones(len(_PHOT.filters))
-    noise = 0.1 * jnp.ones_like(data)
+    data = jnp.ones(len(_PHOT.filters)) * _FNU
+    noise = 0.1 * jnp.ones_like(data) * _FNU
     plain = Fitter(model, data, noise, data_type="photometry")
     hooked = Fitter(model, data, noise, data_type="photometry", extra_log_prior=_extra_term)
     hooked_again = Fitter(model, data, noise, data_type="photometry", extra_log_prior=_extra_term)
@@ -302,3 +305,65 @@ def test_extra_log_prior_is_an_engine_ledger_row(synthetic_ssp):
     )
     assert len(entries["_extra_log_prior"]) == 4  # + code digest, defaults (#3608)
     assert dict(plain._engine_cache_key()[2])["_extra_log_prior"] is None
+
+
+def _log_sed_term(_params, state):
+    """log10 of the summed intrinsic SED: shifted by 30 dex if the state is in the float32 unit."""
+    return jnp.log10(jnp.sum(state.sed_intrinsic))
+
+
+def test_extra_log_prior_receives_the_physical_state_when_the_sed_unit_is_on(synthetic_ssp):
+    """The hook gets ``predict_state``'s physical SED on both objectives (#1388).
+
+    In float32 the chain carries ``L_nu / 2**100``. The fit kernels keep that unit, but the hook
+    is user code whose documented ``state`` is ``predict_state(params)``. The unit is forced on
+    here, so the check runs in float64.
+    """
+    data = jnp.ones(len(_PHOT.filters)) * _FNU
+    noise = 0.1 * data
+    name = "sfh_dpl_log_total_mass"
+    unbounded = {name: jnp.array(0.3)}
+    reference, _ = _build_model(synthetic_ssp)
+
+    with force_sed_unit_log10(SED_UNIT_LOG10_F32):
+        plain_model, _ = _build_model(synthetic_ssp)
+        hooked_model, _ = _build_model(synthetic_ssp)
+        assert hooked_model._predict_state_scaled({name: 9.3}).sed_unit_log10 == SED_UNIT_LOG10_F32
+        plain = Fitter(plain_model, data, noise, data_type="photometry")
+        hooked = Fitter(
+            hooked_model, data, noise, data_type="photometry", extra_log_prior=_log_sed_term
+        )
+        logprior = float(build_logprior_fn(hooked)({name: 9.3})) - float(
+            build_logprior_fn(plain)({name: 9.3})
+        )
+        loss_hooked, grad_hooked = jax.value_and_grad(build_loss_fn(hooked))(
+            unbounded, hooked._data_args
+        )
+        loss_plain, grad_plain = jax.value_and_grad(build_loss_fn(plain))(
+            unbounded, plain._data_args
+        )
+
+    physical = _log_sed_term(None, reference.predict_state({name: 9.3}))
+    assert logprior == pytest.approx(float(physical), rel=1e-9)
+
+    # The mass is Uniform(8, 12), so the sampled value is 8 + 4 * Phi(0.3). The SED is linear in
+    # the mass, hence d log10(sum SED) / d log10(mass) = 1 and the chain rule leaves 4 * phi(0.3).
+    mass = 8.0 + 4.0 * jax.scipy.stats.norm.cdf(0.3)
+    physical = _log_sed_term(None, reference.predict_state({name: mass}))
+    assert float(loss_plain - loss_hooked) == pytest.approx(float(physical), rel=1e-9)
+    assert float(grad_plain[name] - grad_hooked[name]) == pytest.approx(
+        4.0 * float(jax.scipy.stats.norm.pdf(0.3)), rel=1e-6
+    )
+
+
+def test_forward_model_delegates_the_scaled_state(synthetic_ssp):
+    """A line-flux fit through ``ForwardModel`` reads the scaled state from the wrapper (#1388)."""
+    params = {"sfh_dpl_log_total_mass": 9.3}
+    with force_sed_unit_log10(SED_UNIT_LOG10_F32):
+        model, obs = _build_model(synthetic_ssp)
+        forward = ForwardModel.build(sed=model, observation=obs)
+        wrapped = forward._predict_state_scaled(params)
+        inner = model._predict_state_scaled(params)
+        assert wrapped.sed_unit_log10 == SED_UNIT_LOG10_F32
+        assert forward.predict_state(params).sed_unit_log10 == 0.0
+    np.testing.assert_array_equal(wrapped.sed_intrinsic, inner.sed_intrinsic)

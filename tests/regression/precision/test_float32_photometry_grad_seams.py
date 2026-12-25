@@ -221,19 +221,18 @@ def test_boosted_float32_gradient_matches_float64(measured):
 
 
 @_parametrize
-def test_unboosted_float32_gradient_is_still_exactly_zero(measured):
+def test_unboosted_float32_mass_gradient_is_still_exactly_zero(measured):
     """The residual boundary, pinned per seam so it cannot move unnoticed.
 
-    This is the open half of #1415, and it is stated as an equality rather than as a
-    tolerance because the failure is total: every component comes back ``-0.0`` or
-    ``+0.0``, signs preserved, nothing raised. It is seam-independent — the projection
-    is on every model's photometry path — and the point of measuring all three is that
-    the earlier one-model coverage could not have said so.
+    This is the open half of #1415. #1388 stage 2 (the float32 SED unit) made the other
+    components of the unboosted gradient non-zero (on the stellar+dust seam the optical-depth
+    component now matches finite differences; with IR emission it is non-zero but still short of
+    them), but d flux / d log_total_mass is a sum of per-pixel terms of ~1e-40, below float32's
+    normal range under any SED unit, so it comes back ``+0.0`` with nothing raised. It is stated
+    as an equality because the failure is total.
 
-    **If this test fails because the gradient became correct**, #1388's scaled-SED
-    contract (or an equivalent change to the magnitude the pipeline carries) has
-    landed. Delete this test, drop the strict xfail in
-    ``test_float32_gradient_accuracy.py::test_photometry_gradient_is_accurate_in_float32``,
+    **If this test fails because the mass gradient became correct**, delete it, drop the strict
+    xfail in ``test_float32_gradient_accuracy.py::test_photometry_gradient_is_accurate_in_float32``
     and say so in ``docs/dev/float32-tier-b-boundary.md``.
     """
     seam, _, f32 = measured
@@ -241,10 +240,12 @@ def test_unboosted_float32_gradient_is_still_exactly_zero(measured):
     assert np.abs(fd32).max() > 0.0, (
         f"float32 finite differences vanished on the {seam} seam, so this pin means nothing"
     )
-    assert np.all(plain32 == 0.0), (
-        f"the unboosted float32 photometry gradient is no longer identically zero on "
-        f"the {seam} seam (names={names}, grad={plain32}, fd={fd32}) — see this test's "
-        "docstring: if it is now CORRECT this pin should be deleted, not loosened"
+    mass = [i for i, n in enumerate(names) if n.endswith("log_total_mass")]
+    assert mass, f"the {seam} seam has no log_total_mass parameter in {names}"
+    assert np.all(plain32[mass] == 0.0), (
+        f"the unboosted float32 d/d log_total_mass is no longer identically zero on the {seam} "
+        f"seam (names={names}, grad={plain32}, fd={fd32}) — see this test's docstring: if it "
+        "is now CORRECT this pin should be deleted, not loosened"
     )
 
 

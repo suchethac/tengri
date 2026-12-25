@@ -11,7 +11,15 @@ from __future__ import annotations
 
 import jax.numpy as jnp
 
-__all__ = ["_build_prediction", "_resolve_measured_line_defs", "assemble_eval_params"]
+from tengri.utils.scale import flux_unit_log2
+
+__all__ = [
+    "_build_prediction",
+    "_resolve_measured_line_defs",
+    "assemble_eval_params",
+    "fit_flux_unit",
+    "scale_flux_data",
+]
 
 
 def _runtime_keys_of(model) -> tuple:
@@ -74,6 +82,7 @@ def _build_prediction(
     jit_inputs=None,
     threaded_impl=None,
     needs_line_lums=False,
+    flux_unit_log2=0,
 ):
     """Forward-model prediction in one place.
 
@@ -100,6 +109,10 @@ def _build_prediction(
     inference trace instead of closure-captured ``Constant`` ops, see
     :func:`_build_data_neg_log_likelihood_fn`. ``use_components`` keeps its own
     component-split path (not threaded here).
+
+    **Flux unit.** ``flux_unit_log2`` (static) multiplies the photometry and the spectrum by
+    ``2**flux_unit_log2`` inside the projection (#1388); every other channel keeps its unit.
+    Only the threaded kernel has it, so ask :func:`fit_flux_unit` for the value.
     """
     # ``params`` here is the fit machinery's own resolved physical dict (free
     # + Fixed, mirrors merged) -- Fitter's contract for neg_log_lik / the
@@ -163,6 +176,8 @@ def _build_prediction(
     # there the state is a second pass, as before.
     shares_chain = getattr(model, "_observables_chain_is_full_state", None)
     single_pass = bool(callable(shares_chain) and shares_chain())
+    if flux_unit_log2 and not threaded:
+        raise ValueError("a flux unit needs the threaded kernel; ask fit_flux_unit for the value")
     _obs = None
     _threaded_lums = None
     feature_state = None
@@ -176,10 +191,12 @@ def _build_prediction(
             jit_inputs["template_data"],
             jit_inputs.get("ztable_data"),
         )
+        # The default call stays argument for argument the one it was: same compiled program.
+        unit = {"flux_unit_log2": flux_unit_log2} if flux_unit_log2 else {}
         if needs_state and single_pass:
-            _kernel_out, feature_state = threaded_impl(*kernel_args, with_state=True)
+            _kernel_out, feature_state = threaded_impl(*kernel_args, with_state=True, **unit)
         else:
-            _kernel_out = threaded_impl(*kernel_args)
+            _kernel_out = threaded_impl(*kernel_args, **unit)
         if needs_line_lums:
             _obs, _threaded_lums = _kernel_out
             if _threaded_lums is None:
@@ -228,14 +245,14 @@ def _build_prediction(
             # Thread the SSP grid + template arrays so the feature forward
             # (line fluxes / ratios / indices) does not bake them into the outer
             # inference trace either.
-            feature_state = model.predict_state(
+            feature_state = model._predict_state_scaled(
                 params,
                 fixed_values=jit_inputs["fixed_values"],
                 ssp_data=jit_inputs["ssp_data"],
                 template_data=jit_inputs["template_data"],
             )
         else:
-            feature_state = model.predict_state(eager_params)
+            feature_state = model._predict_state_scaled(eager_params)
     if needs_line_lums and _threaded_lums is not None:
         prediction["log_line_lums_attenuated"] = _threaded_lums
     elif needs_line_lums:
@@ -290,6 +307,28 @@ def _build_prediction(
         )
 
     return prediction, predicted, pred_phot, pred_spec
+
+
+def fit_flux_unit(threaded_impl, jit_inputs, *, use_components=False) -> int:
+    """log2 of the static factor on the fluxes a fit scores; 0 means erg/s/cm²/Hz (#1388).
+
+    Not zero only in float32 arithmetic, and only where the threaded kernel makes the
+    prediction: the eager forwards return the public flux.
+    """
+    if threaded_impl is None or jit_inputs is None or use_components:
+        return 0
+    return flux_unit_log2(jit_inputs["ssp_data"].ssp_wave)
+
+
+def scale_flux_data(data_args, unit_log2: int):
+    """``data_args`` with the flux data and errors in the unit of the scaled prediction.
+
+    Returns ``data_args`` itself for a unit of 0. Scaling by a power of two is exact.
+    """
+    if unit_log2 == 0:
+        return data_args
+    factor = 2.0**unit_log2
+    return {**data_args, "data": data_args["data"] * factor, "noise": data_args["noise"] * factor}
 
 
 def _resolve_measured_line_defs(model, *, has_line_fluxes: bool):

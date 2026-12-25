@@ -474,6 +474,12 @@ class PopulationSEDModel(_ModelRuntime):
         The :attr:`batched_axes` property publishes the axis layout
         so external code can stay axis-aware.
         """
+        return self._map_galaxies(
+            lambda params_one: self.predict_one(state, params_one), params, chunk_size
+        )
+
+    def _map_galaxies(self, fn, params, chunk_size=GALAXY_CHUNK_SIZE):
+        """Stack ``fn(one galaxy's parameters)`` over the population, in galaxy chunks."""
         in_axes_params = self.parameter_axes(params)
         per_galaxy = {name: value for name, value in params.items() if in_axes_params[name] == 0}
         shared_params = {name: value for name, value in params.items() if name not in per_galaxy}
@@ -494,7 +500,7 @@ class PopulationSEDModel(_ModelRuntime):
 
         def _one_chunk(params_chunk):
             def _one_galaxy(params_one):
-                return self.predict_one(state, {**shared_params, **params_one})
+                return fn({**shared_params, **params_one})
 
             return jax.vmap(_one_galaxy)(params_chunk)
 

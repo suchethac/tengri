@@ -1,7 +1,8 @@
 # Synthesizer-parity reference
 
 This document maps synthesizer-project/synthesizer's default SED-model assumptions
-to the equivalent tengri config. It is the spec for `tengri.presets.synthesizer_default()`.
+to the equivalent tengri config. Curated starting points live in
+`tengri.recipes` (list them with `tengri.list_recipes()`).
 
 **Purpose:** tengri implements a subset of synthesizer's unified AGN + dust + nebular
 physics using JAX-compatible analytic models rather than grids. This reference ensures
@@ -66,9 +67,9 @@ Each parameter below can be passed to `Parameters(sfh_dpl_alpha=...)` or set via
 | `agn_log_lbol` | `bolometric_luminosity` (erg/s) | **log10(L/L_sun)**, ~[10, 14] | declared in registry | AGN bolometric luminosity. Synthesizer expresses L_bol in erg/s; tengri uses L_sun. Add `LOG10(L_SUN_ERG) ≈ 33.58` when implementing the model in tengri (test: `test_log_lbol_unit_convention_is_l_sun`). The `unified_nlr_blr(...)` function default (`agn_log_lbol=44.0`) is **unphysical** under the L_sun convention (implies L_bol ≈ 4×10^77 erg/s) — see TODO at `unified.py:1243`. P-2. |
 | `agn_log_mbh` | `black_hole_mass` | log10(M/M_sun), ~[6, 10] | registry | BH mass; used to compute Eddington luminosity. |
 | `agn_log_ledd` | (derived: L_bol / L_Edd in synthesizer) | log10(eddington ratio) | registry | Stored as log Eddington ratio. P-2: convert L_bol and L_Edd to same units before division. |
-| `agn_cos_inc` | `cos(inclination)` | [0, 1], 1 = face-on | registry | Tengri parameterizes by **cos(inclination)** (synthesizer uses `inclination` in degrees). Convert via `cos(deg2rad(i))`. |
+| `agn_inc_deg` | `inclination` (deg) | [0, 90] degrees, 0 = face-on | registry | Both use degrees. Tengri's kernel functions take the cosine, `agn_cos_inc = cos(deg2rad(i))`. |
 | `agn_theta_torus` | `theta_torus` (deg) | [0, 90] degrees | kwarg only (not in `_param_defs.py`) | Half-opening angle of torus (kwarg of `unified_nlr_blr`). |
-| `agn_oa_skirtor` | `theta_torus` (SKIRTOR axis) | [10, 80] degrees | registry | SKIRTOR-grid torus opening angle. |
+| `agn_oa_deg` | `theta_torus` (SKIRTOR axis) | [10, 80] degrees for SKIRTOR | registry | Torus opening angle, one parameter for every torus; the allowed range is the torus library's own. |
 | `agn_torus_frac` | `torus_fraction = theta_torus/90°` (derived in synth) | [0, 1] | registry | **Decoupled** from `theta_torus` in tengri (avoids gradient discontinuity, see `unified.py:47-53`). |
 | `agn_blr_cf` | `covering_fraction_blr` | [0, 1] | registry | BLR covering fraction in registry & forward kernel. Unified with `unified_nlr_blr(...)` kwarg as of 2026-05-08. |
 | `agn_nlr_cf` | `covering_fraction_nlr` | [0, 1] | registry | NLR equivalent of `agn_blr_cf`; kwarg names unified in `unified_nlr_blr(...)` as of 2026-05-08. |
@@ -178,93 +179,6 @@ Each parameter below can be passed to `Parameters(sfh_dpl_alpha=...)` or set via
   Are these forward-equivalent for parity test, or do they target different priors?
 - **Action**: The parity test should use pure DPL (no field), so compare like-to-like. Document that
   adding `"field"` in `mean_type` makes the model more flexible but is not in Synthesizer's defaults.
-
----
-
-## Implementation Note: Building the Preset
-
-`src/tengri/presets/synthesizer.py` should:
-
-1. **Import and assemble config objects**:
-   ```python
-   def synthesizer_default() -> SEDModelConfig:
-       """Synthesizer-parity default SED model.
-       
-       Returns
-       -------
-       SEDModelConfig
-           Frozen config matching Synthesizer's UnifiedAGN + Calzetti + DL14 + CLOUDY defaults.
-       
-       Notes
-       -----
-       This preset is NOT the "full" Synthesizer model — analytic disc/NLR/BLR
-       replace grids for JIT/grad compatibility. See docs/dev/synthesizer_parity.md.
-       """
-       return SEDModelConfig(
-           sfh=SFHConfig(mean_type=("dpl",)),
-           dust=DustConfig(
-               model="two_component",
-               law_bc="calzetti",
-               law_diff="calzetti",
-               emission="draine_li2014",
-           ),
-           nebular=NebularConfig(backend="cue"),  # or "cloudy" if user provides grid_path
-           multiwavelength=MultiwavelengthConfig(
-               radio=False, xray=False, shock=False,
-               apply_igm=True, igm_model="inoue"
-           ),
-           agn_model="unified_nlr_blr",
-           agn_config=AGNConfig(
-               disc="multicolor",
-               torus="skirtor",
-               nlr="analytic",
-               blr=True,
-               polar_dust=False,
-               fe2=False,
-           ),
-       )
-   ```
-
-2. **Wire default Parameter priors** in a companion function:
-   ```python
-   def synthesizer_default_priors() -> dict[str, Prior]:
-       """Priors for synthesizer_default() config.
-       
-       Returns priors dict matching Synthesizer's fit assumptions.
-       See parameter_prefix_mapping above for all entries.
-       """
-       return {
-           "sfh_dpl_alpha": Uniform(0.1, 3.0),
-           "sfh_dpl_beta": Uniform(0.0, 2.0),
-           "sfh_dpl_tau": Uniform(0.5, 10.0),
-           "met_logzsol": Fixed(-0.3),
-           "dust_tau_bc": Uniform(0.0, 3.0),
-           "dust_tau_diff": Uniform(0.0, 2.0),
-           "agn_log_lbol": Uniform(8.0, 13.0),
-           "agn_eddington_ratio": Uniform(0.01, 1.0),
-           # ... (all 25+ rows from table above)
-       }
-   ```
-
-3. **Use existing `core/component.py` Protocol** — no new abstractions.
-   The SEDComponent-based pipeline (radio, xray, nebular) should be compatible; if not,
-   ensure `forward/sed_model.py` routes config → component instantiation correctly.
-
-4. **Be JIT-safe**: no Python-level branches on traced values. All config choices are
-   static (frozen dataclass); they do not depend on parameter values.
-
-5. **Cover 5 canonical galaxies** in parity test (see test structure in `synthesizer-tests-to-mirror.md`):
-   - Low-redshift quiescent (z=0.05, M* ~ 1e11, no AGN)
-   - Star-forming main sequence (z=0.5, M* ~ 1e10, weak AGN)
-   - Starburst (z=2.0, high dust, intense SFR)
-   - AGN-dominated (z=2.0, L_bol ~ 1e46 erg/s, high Eddington)
-   - High-z quasar (z=6.0, IGM absorption critical)
-
-6. **Regression test suite** in `tests/regression/synthesizer_parity/`:
-   - Mirror top 10 tests from `synthesizer-tests-to-mirror.md`
-   - Tolerance: np.testing.assert_allclose (rtol=1e-7, atol=0) unless noted
-   - Cite original Synthesizer test file in docstring (e.g., `# Mirrors synthesizer/tests/test_unified_agn.py::test_weighted_combination_uses_transmission_fraction_attrs`)
-   - Do NOT copy code; paraphrase assertion shape only.
 
 ---
 

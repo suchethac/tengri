@@ -1406,6 +1406,8 @@ class CueBackend(NebularBackendDefaults):
     config_name: ClassVar[str] = "cue"
     trained_log_u = CUE_TRAINED_LOG_U
     supports_split_sed: ClassVar[bool] = True
+    #: ``predict_nebular_sed`` takes ``sed_unit_log10`` and returns hat = L_nu / U (#1388).
+    hat_native_sed: ClassVar[bool] = True
     line_fraction_policy: ClassVar[bool] = True
     reads: ClassVar[tuple[str, ...]] = ("lnu_age", "ssp_ages_yr")
     carries_freefree: ClassVar[bool] = True
@@ -1452,6 +1454,7 @@ class CueBackend(NebularBackendDefaults):
             lnu_age_ion = state.derived.get("lnu_age_ion")
             if lnu_age_ion is not None:
                 population["ssp_lnu_ion"] = jnp.asarray(lnu_age_ion)
+                population["ssp_log_lnu_ion"] = state.derived.get("log_lnu_age_ion")
                 log_nion = state.derived.get("log_nion")
                 population["ssp_log_nion"] = None if log_nion is None else jnp.asarray(log_nion)
         else:
@@ -1467,6 +1470,7 @@ class CueBackend(NebularBackendDefaults):
         call.setdefault("ssp_log_ages_yr", None)
         call.setdefault("ssp_lnu_ion", None)
         call.setdefault("ssp_log_nion", None)
+        call.setdefault("ssp_log_lnu_ion", None)
         call.update(population)
         call.update(overrides)
         return call
@@ -1526,6 +1530,7 @@ class CueBackend(NebularBackendDefaults):
             0.0,
             ssp_lnu_ion=call["ssp_lnu_ion"],
             ssp_log_nion=call["ssp_log_nion"],
+            ssp_log_lnu_ion=call.get("ssp_log_lnu_ion"),
         )
         return out["cue_clamped_qh_share"]
 
@@ -1893,6 +1898,7 @@ class CueBackend(NebularBackendDefaults):
         ssp_weights=None,
         ssp_lnu_ion=None,
         ssp_log_nion=None,
+        ssp_log_lnu_ion=None,
         ssp_log_ages_yr=None,
         log_z=None,
         neb_logU=DEFAULT_NEB_LOGU,
@@ -1945,6 +1951,7 @@ class CueBackend(NebularBackendDefaults):
                 gas_logco=gas_logco,
                 ssp_lnu_ion=ssp_lnu_ion,
                 ssp_log_nion=ssp_log_nion,
+                ssp_log_lnu_ion=ssp_log_lnu_ion,
             )
         else:
             derived = {}
@@ -2228,6 +2235,7 @@ class CueBackend(NebularBackendDefaults):
         gas_logco: float = DEFAULT_GAS_LOGCO,
         ssp_lnu_ion: jnp.ndarray | None = None,
         ssp_log_nion: jnp.ndarray | None = None,
+        ssp_log_lnu_ion: jnp.ndarray | None = None,
     ) -> dict:
         """Derive Cue parameters from SSP weights, shape clamped to the trained box.
 
@@ -2249,6 +2257,7 @@ class CueBackend(NebularBackendDefaults):
             neb_logZ_gas=neb_logZ_gas,
             ssp_lnu_ion=ssp_lnu_ion,
             ssp_log_nion=ssp_log_nion,
+            ssp_log_lnu_ion=ssp_log_lnu_ion,
         )
         gas = dict(gas_logu=neb_logU, gas_logn=gas_logn, gas_logno=gas_logno, gas_logco=gas_logco)
         # Stacked on the last axis: (7,) for the composite, (n_group, 7) for grouped modes.
@@ -2270,6 +2279,7 @@ class CueBackend(NebularBackendDefaults):
         neb_logZ_gas: float | None = None,
         ssp_lnu_ion: jnp.ndarray | None = None,
         ssp_log_nion: jnp.ndarray | None = None,
+        ssp_log_lnu_ion: jnp.ndarray | None = None,
     ) -> dict:
         """Derive Cue parameters from SSP weights.
 
@@ -2294,6 +2304,9 @@ class CueBackend(NebularBackendDefaults):
         ssp_log_nion : scalar or None
             The stellar component's published log10(Q_H) (``log_nion``) of the same
             population. Required with ``ssp_lnu_ion``.
+        ssp_log_lnu_ion : array, shape (n_age, n_ion), or None
+            ``log10(ssp_lnu_ion)`` [dex] with a derivative float32 can hold
+            (``log_lnu_age_ion``). None differentiates the cube itself.
 
         Returns
         -------
@@ -2320,11 +2333,17 @@ class CueBackend(NebularBackendDefaults):
         if ssp_log_nion is None:
             raise ValueError(_NEEDS_LOG_NION)
         return self._cube_ionizing_params(
-            counted_mask, ssp_lnu_ion, ssp_log_nion, ssp_log_ages_yr, gas_logz
+            counted_mask, ssp_lnu_ion, ssp_log_nion, ssp_log_ages_yr, gas_logz, ssp_log_lnu_ion
         )
 
     def _cube_ionizing_params(
-        self, counted_mask, ssp_lnu_ion, ssp_log_nion, ssp_log_ages_yr, gas_logz_abs
+        self,
+        counted_mask,
+        ssp_lnu_ion,
+        ssp_log_nion,
+        ssp_log_ages_yr,
+        gas_logz_abs,
+        ssp_log_lnu_ion=None,
     ) -> dict:
         """Per-group Q_H and ionizing shape from the stellar ionizing cube.
 
@@ -2344,7 +2363,7 @@ class CueBackend(NebularBackendDefaults):
         """
         from tengri.components.nebular.ionizing_fit import compiled_fit, fit_ionizing_shape
         from tengri.components.nebular.ionizing_spectrum import SEGMENT_EDGES
-        from tengri.utils.scale import log10_magnitude
+        from tengri.utils.scale import log10_magnitude, log10_weighted_sum, with_tangent_of
 
         cube = self._checked_ionizing_cube(ssp_lnu_ion)
         n_age, n_ion = cube.shape
@@ -2362,7 +2381,16 @@ class CueBackend(NebularBackendDefaults):
         else:
             logq = _log_qion_of_groups(spec, jnp.sum(cube, axis=0), wave_ion, ssp_log_nion)
         layout, _ = compiled_fit(self._ssp_wave_host[:n_ion], np.asarray(SEGMENT_EDGES))
-        shape = jax.vmap(lambda s: fit_ionizing_shape(log10_magnitude(s), layout).i7)(spec)
+        log_spec = log10_magnitude(spec)
+        if ssp_log_lnu_ion is not None:
+            # Same value; the derivative of the log of a cell near 1e-38 overflows float32 (#1388).
+            if self.ionizing_combine == "per_age":
+                carrier = jnp.where(counted_mask[:, None], ssp_log_lnu_ion, -jnp.inf)
+            else:
+                weights = members[:, :, None].astype(cube.dtype)
+                carrier = log10_weighted_sum(ssp_log_lnu_ion[None], weights, axis=1)
+            log_spec = with_tangent_of(log_spec, carrier)
+        shape = jax.vmap(lambda s: fit_ionizing_shape(s, layout).i7)(log_spec)
         if self.ionizing_combine == "composite":
             logq, shape = logq[0], shape[0]
         return dict(
@@ -2407,6 +2435,7 @@ class CueBackend(NebularBackendDefaults):
         ssp_weights: jnp.ndarray | None = None,
         ssp_lnu_ion: jnp.ndarray | None = None,
         ssp_log_nion: jnp.ndarray | None = None,
+        ssp_log_lnu_ion: jnp.ndarray | None = None,
         ssp_log_ages_yr: jnp.ndarray | None = None,
         log_z: float | None = None,
         neb_logU: float = DEFAULT_NEB_LOGU,
@@ -2450,6 +2479,9 @@ class CueBackend(NebularBackendDefaults):
             The stellar component's per-age ionizing spectrum (``lnu_age_ion``);
             its age sum is the spectrum whose four-segment fit sets the shape.
             Required with ``ssp_weights`` unless the shape is given as ionspec_*.
+        ssp_log_lnu_ion : array, shape (n_age, n_ion), or None
+            ``log10(ssp_lnu_ion)`` [dex] as the stellar component publishes it
+            (``log_lnu_age_ion``). Same values; it carries the shape's float32 derivative.
         ssp_log_ages_yr : array or None
             log10(age/yr) of SSP age bins.
         log_z : float or None
@@ -2521,6 +2553,7 @@ class CueBackend(NebularBackendDefaults):
             ssp_weights=ssp_weights,
             ssp_lnu_ion=ssp_lnu_ion,
             ssp_log_nion=ssp_log_nion,
+            ssp_log_lnu_ion=ssp_log_lnu_ion,
             ssp_log_ages_yr=ssp_log_ages_yr,
             log_z=log_z,
             neb_logU=neb_logU,
@@ -2554,6 +2587,7 @@ class CueBackend(NebularBackendDefaults):
         ssp_weights: jnp.ndarray | None = None,
         ssp_lnu_ion: jnp.ndarray | None = None,
         ssp_log_nion: jnp.ndarray | None = None,
+        ssp_log_lnu_ion: jnp.ndarray | None = None,
         ssp_log_ages_yr: jnp.ndarray | None = None,
         log_z: float | None = None,
         neb_logU: float = DEFAULT_NEB_LOGU,
@@ -2592,6 +2626,9 @@ class CueBackend(NebularBackendDefaults):
             The stellar component's per-age ionizing spectrum (``lnu_age_ion``);
             its age sum is the spectrum whose four-segment fit sets the shape.
             Required with ``ssp_weights`` unless the shape is given as ionspec_*.
+        ssp_log_lnu_ion : array, shape (n_age, n_ion), or None
+            ``log10(ssp_lnu_ion)`` [dex] as the stellar component publishes it
+            (``log_lnu_age_ion``). Same values; it carries the shape's float32 derivative.
         ssp_log_ages_yr : array or None
             log10(age/yr) of SSP age bins.
         log_z : float or None
@@ -2641,6 +2678,7 @@ class CueBackend(NebularBackendDefaults):
             ssp_weights=ssp_weights,
             ssp_lnu_ion=ssp_lnu_ion,
             ssp_log_nion=ssp_log_nion,
+            ssp_log_lnu_ion=ssp_log_lnu_ion,
             ssp_log_ages_yr=ssp_log_ages_yr,
             log_z=log_z,
             neb_logU=neb_logU,
@@ -2674,6 +2712,7 @@ class CueBackend(NebularBackendDefaults):
         ssp_weights: jnp.ndarray | None = None,
         ssp_lnu_ion: jnp.ndarray | None = None,
         ssp_log_nion: jnp.ndarray | None = None,
+        ssp_log_lnu_ion: jnp.ndarray | None = None,
         ssp_log_ages_yr: jnp.ndarray | None = None,
         log_z: float | None = None,
         neb_logU: float = DEFAULT_NEB_LOGU,
@@ -2685,6 +2724,7 @@ class CueBackend(NebularBackendDefaults):
         template_data: Any | None = None,
         *,
         _fixed_line_cells=None,
+        sed_unit_log10: float = 0.0,
         **neb_params,
     ) -> jnp.ndarray:
         """Predict total nebular emission on an arbitrary wavelength grid.
@@ -2703,6 +2743,9 @@ class CueBackend(NebularBackendDefaults):
             The stellar component's per-age ionizing spectrum (``lnu_age_ion``);
             its age sum is the spectrum whose four-segment fit sets the shape.
             Required with ``ssp_weights`` unless the shape is given as ionspec_*.
+        ssp_log_lnu_ion : array, shape (n_age, n_ion), or None
+            ``log10(ssp_lnu_ion)`` [dex] as the stellar component publishes it
+            (``log_lnu_age_ion``). Same values; it carries the shape's float32 derivative.
         ssp_log_ages_yr : array or None
             log10(age/yr) of SSP age bins.
         log_z : float or None
@@ -2762,6 +2805,7 @@ class CueBackend(NebularBackendDefaults):
             ssp_weights=ssp_weights,
             ssp_lnu_ion=ssp_lnu_ion,
             ssp_log_nion=ssp_log_nion,
+            ssp_log_lnu_ion=ssp_log_lnu_ion,
             ssp_log_ages_yr=ssp_log_ages_yr,
             log_z=log_z,
             neb_logU=neb_logU,
@@ -2779,8 +2823,9 @@ class CueBackend(NebularBackendDefaults):
             line_wav, line_lum, ssp_wave, line_sigma_kms, _fixed_cells=_fixed_line_cells
         )
 
-        # Convert from internal Lsun/Hz to erg/s/Hz
-        return neb_sed * _LSUN_ERG
+        # Convert from internal Lsun/Hz to erg/s/Hz (to erg/s/Hz / U when the float32 SED unit
+        # is active, #1388: an exact power of two, so float64 with unit 0.0 is unchanged).
+        return neb_sed * (_LSUN_ERG / 2.0**100 if sed_unit_log10 != 0.0 else _LSUN_ERG)
 
     def predict_nebular_split(
         self,
@@ -2788,6 +2833,7 @@ class CueBackend(NebularBackendDefaults):
         ssp_weights: jnp.ndarray | None = None,
         ssp_lnu_ion: jnp.ndarray | None = None,
         ssp_log_nion: jnp.ndarray | None = None,
+        ssp_log_lnu_ion: jnp.ndarray | None = None,
         ssp_log_ages_yr: jnp.ndarray | None = None,
         log_z: float | None = None,
         neb_logU: float = DEFAULT_NEB_LOGU,
@@ -2853,6 +2899,7 @@ class CueBackend(NebularBackendDefaults):
             ssp_weights=ssp_weights,
             ssp_lnu_ion=ssp_lnu_ion,
             ssp_log_nion=ssp_log_nion,
+            ssp_log_lnu_ion=ssp_log_lnu_ion,
             ssp_log_ages_yr=ssp_log_ages_yr,
             log_z=log_z,
             neb_logU=neb_logU,

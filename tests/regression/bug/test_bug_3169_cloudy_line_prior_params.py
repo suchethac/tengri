@@ -31,6 +31,7 @@ def _proxy(*, all_params, fixed_values, has_cal=False):
         all_params=list(all_params),
         free_params=[],
         get_fixed_values=lambda: dict(fixed_values),
+        untied=lambda: spec,
     )
     model = SimpleNamespace(
         observation=SimpleNamespace(n_data_phot=None),
@@ -148,7 +149,7 @@ def test_cloudy_prior_refuses_when_model_lacks_metallicity_or_logU(all_params, h
 @pytest.mark.unit
 def test_refusal_message_names_the_alternative():
     proxy = _proxy(all_params=["redshift"], fixed_values={})
-    with pytest.raises(ValueError, match='eline_prior_type="flat"'):
+    with pytest.raises(ValueError, match=r'LineTreatment\(prior_type="flat"\)'):
         _build(proxy)
 
 

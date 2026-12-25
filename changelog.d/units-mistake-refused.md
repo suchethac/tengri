@@ -1,2 +1,2 @@
 Changed
-- Building a fit raises `ValueError` when the errors of the photometry, spectrum or line fluxes are at least 1e16 times brighter than the model, for example microjansky values passed as erg/s/cm^2/Hz. Such a fit used to run with the model absent from its chi-squared.
+- `Fitter.run` and `CatalogFitter.run` raise `ValueError` when all fluxes and errors of the photometry, spectrum or line fluxes are far brighter than the model (1e16 times, or 1e10 for line fluxes), for example microjansky values passed as erg/s/cm^2/Hz or line fluxes in units of 1e-17 erg/s/cm^2. Such a fit used to run with the model absent from its chi-squared. A channel muted by large errors is still accepted.

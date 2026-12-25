@@ -132,6 +132,7 @@ ENGINE_POLICY: KeyPolicy = {
     "_compilation_thread": exclude("background-compile machinery"),
     "_compilation_error": exclude("background-compile machinery"),
     "_jit_sampler": exclude("memo: the already-built engine, not an input to building one"),
+    "_units_checked": exclude("run-once flag of the data unit check; the check changes no fit"),
     "_lut_bias_checked": exclude(
         "a one-shot advisory flag (#1671); reports on the LUT bias, does not change it"
     ),
@@ -367,6 +368,7 @@ FINGERPRINT_POLICY: KeyPolicy = {
     "_blackjax_draw_kernel_cache": exclude(_MEMO_REASON),
     "_map_multistart_kernel_cache": exclude(_MEMO_REASON),
     "_native_vi_nonlinear_engine": exclude(_MEMO_REASON),
+    "_units_checked": exclude(_MEMO_REASON),
     "_lut_bias_checked": exclude(_MEMO_REASON),
     "_per_age_declined": exclude(
         "a run-time per-age gate flag, not data: it decides which model table is built, "

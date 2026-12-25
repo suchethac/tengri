@@ -111,8 +111,9 @@ _GUARD_CALLS = {"maximum", "clip", "where"}
 # multiplier, no log or divide), and three numpy or host-table sites (``agn_nebular.py``
 # Synthesizer loader x2, ``grid_interp.py`` tolerance scale).
 # 7 -> 6: the ``ionizing_spectrum.py`` scipy segment fit left the census when the per-age
-# branch migrated it. The six sites that remain are the ones listed above.
-_PINNED = 6
+# branch migrated it.
+# 6 -> 5: the Synthesizer loader floors its line table once, in float64 NumPy (#4469).
+_PINNED = 5
 
 _SRC = pathlib.Path(__file__).resolve().parent.parent / "src" / "tengri"
 

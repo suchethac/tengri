@@ -44,14 +44,17 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import threading
 import time
+import warnings
 import weakref
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from tengri.inference._backend_registry import DEFAULT_METHOD
 from tengri.inference._dimension_guard import warn_if_nuts_high_dim as _warn_if_nuts_high_dim
+from tengri.parameters.group_transforms import latents_from_physical, publish_physical
 
 __all__ = ["Fitter", "resolve_method"]
 
@@ -65,6 +68,7 @@ logger = logging.getLogger(__name__)
 import jax.numpy as jnp
 
 from tengri._cache_keys import derive_key
+from tengri.components.nebular.nebular_grid_precompute import _is_per_age_cue, nebular_grid_axes
 from tengri.config.exceptions import (
     BackendError,
     ParameterError,
@@ -74,6 +78,7 @@ from tengri.config.exceptions import (
 from tengri.inference._engine_policy import ENGINE_POLICY, ENGINE_VERSION
 from tengri.inference._model_cache import _default_owner as _model_cache_owner
 from tengri.inference._sample_utils import check_posterior_method
+from tengri.inference._unit_check import refuse_other_units
 from tengri.inference.data_term import (
     DataTermContext,
     DataTermOptions,
@@ -82,6 +87,7 @@ from tengri.inference.data_term import (
     resolve_data_term_options,
     without_lines,
 )
+from tengri.inference.evaluation_count import likelihood_evaluations
 from tengri.inference.jit_engine import build_jit_engine
 from tengri.inference.loss_functions import (
     build_loglikelihood_fn,
@@ -93,6 +99,7 @@ from tengri.observation.noise import has_noise_model, is_noise_parameter
 from tengri.parameters.defaults import get_mcmc_auto_d
 from tengri.parameters.priors import Gaussian
 from tengri.utils.atomic_io import atomic_path
+from tengri.utils.scratch_memory import bounded_scratch_memory
 
 # ── Method name validation ────────────────────────────────────────────
 
@@ -430,8 +437,8 @@ def split_fitter_kwargs(kwargs):
 
     The convenience surfaces (``ForwardModel.fit``, ``SEDModel.fit``) accept one
     ``**kwargs``; parameters declared by ``Fitter.__init__``, e.g.
-    ``calibration_marginalize``, ``cal_n_poly``, ``eline_marginalize``,
-    ``likelihood``, belong to construction (spec #1320 §7 teaches them at the
+    ``calibration_marginalize``, ``cal_n_poly``, ``likelihood``,
+    belong to construction (spec #1320 §7 teaches them at the
     fit call), everything else to :meth:`Fitter.run`. The allowlist is derived
     from the live constructor signature so it cannot drift when the
     constructor gains parameters. Parameters the surfaces manage themselves
@@ -552,6 +559,21 @@ def _try_feature_top_up(model, configs, *, stacklevel=4, on_refusal=None):
         return None
 
 
+def _warn_line_table_unavailable(reason: str) -> None:
+    """Say that a line fit runs the slower exact path because the table refused ``reason``."""
+    import warnings
+
+    warnings.warn(
+        f"Fitting an emission-line channel, but the line look-up table "
+        f"could not be enabled for this model ({reason}). Every likelihood "
+        f"evaluation will reconstruct the full-wavelength SED to obtain "
+        f"the line fluxes, measured at ~21x the per-gradient cost. The "
+        f"fit is correct, only slow.",
+        UserWarning,
+        stacklevel=6,
+    )
+
+
 def _carry_approx_declines(model, resolved):
     """Copy the approx declines recorded on ``model`` onto the ``resolved`` fallback."""
     if resolved is not model:
@@ -670,6 +692,12 @@ def _forget_memoized_approx_clone(model, cfg) -> None:
 # quantized outward to ``_SPAN_STEP``, so a repeated or similar catalog reuses the
 # promotion and its compile. An exact model has no table: its key is None.
 _RUNTIME_REDSHIFT_PROMOTIONS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+#: Models rebuilt at ``params_override`` values, per source model and values (#4373).
+_FIXED_VALUE_REBUILDS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+#: Rebuilt models kept per source model, oldest dropped first: each holds its own tables.
+_MAX_FIXED_VALUE_REBUILDS = 4
 
 #: Grid [dimensionless] the promoted table span is quantized outward to.
 _SPAN_STEP = 0.05
@@ -846,6 +874,77 @@ def _model_at_override_redshift(model, params_override):
     if not params_override or "redshift" not in params_override:
         return model
     return promote_to_runtime_redshift(model, [float(params_override["redshift"])])
+
+
+def _override_is_spec_static(spec, name, new, old) -> bool:
+    """Whether an override of ``name`` changes something the build decided from ``spec``."""
+    # The model was built with the disc at its own opening angle.
+    if name == "agn_oa_deg" and getattr(spec, "agn_disc_oa_at_default", False):
+        return True
+    static = _SPEC_STATIC_FORWARD_PARAMS.get(name, False)
+    return static is None or bool(static and static(new) != static(old))
+
+
+def _model_at_override_values(model, params_override, approx):
+    """``model`` rebuilt with the ``params_override`` values pinned in its spec (#4373).
+
+    A precomputed table is built from the spec's Fixed values, so an override that reached
+    only the fixed-values dict would pair a table at the old value with every other term at
+    the new one. Runs before ``approx`` resolution, so each table is built once, at the new
+    value. ``redshift`` has its own route (:func:`_model_at_override_redshift`).
+
+    Parameters
+    ----------
+    model : SEDModel or ForwardModel
+        The caller's model. Never mutated.
+    params_override : dict or None
+        The fit's per-fit overrides. Names the later validation refuses are left to it.
+    approx : object
+        The fit's ``approx`` argument.
+
+    Returns
+    -------
+    SEDModel or ForwardModel
+        ``model`` itself when no value changes or no table can be involved; otherwise the
+        rebuilt model, one object per (model, values), so a repeated fit reuses its compile.
+    """
+    if not params_override:
+        return model
+    fixed = model.spec.get_fixed_values()
+    values = {
+        name: float(value)
+        for name, value in params_override.items()
+        if name in fixed
+        and name != "redshift"
+        and not is_noise_parameter(name)
+        and not _override_is_spec_static(model.spec, name, value, fixed[name])
+        and value != fixed[name]
+    }
+    seds = [p.sed for p in model.populations] if hasattr(model, "populations") else [model]
+    has_tables = any(getattr(getattr(s, "sed", s), "approx_configs", ()) for s in seds)
+    # ``with_approx`` leaves a multi-population model as it is, so "auto" gives it no table;
+    # nor does it give one to a model or an SED that has no ``with_approx``.
+    gets_tables = (
+        approx is not None
+        and len(seds) == 1
+        and hasattr(model, "with_approx")
+        and hasattr(getattr(seds[0], "sed", seds[0]), "with_approx")
+    )
+    if not values or not (has_tables or gets_tables):
+        return model
+    if not hasattr(model, "with_fixed_values"):
+        raise NotImplementedError(
+            f"params_override cannot rebuild the precomputed tables of a {type(model).__name__} "
+            f"at {sorted(values)}; wrap it with ForwardModel.build(...) or build it at the "
+            "new values."
+        )
+    bucket = _FIXED_VALUE_REBUILDS.setdefault(model, {})
+    key = tuple(sorted(values.items()))
+    if key not in bucket:
+        while len(bucket) >= _MAX_FIXED_VALUE_REBUILDS:
+            del bucket[next(iter(bucket))]
+        bucket[key] = model.with_fixed_values(values)
+    return bucket[key]
 
 
 def _component_chains(model) -> tuple:
@@ -1074,6 +1173,10 @@ def _photometry_grid_engages(model) -> bool:
         model.record_decline("approx", "feature_precomp", str(exc))
         _warn_shape_fallback(exc, stacklevel=4)
         return False
+    except PrecomputeRefusal:
+        # Any other refusal (a free redshift on the per-age table) goes to the caller's
+        # top-up, which records the reason and keeps the wave LUT (#4505).
+        return True
     if not engages:
         _forget_memoized_approx_clone(model, pair)
     return engages
@@ -1229,6 +1332,16 @@ _LUT_BIAS_GRAD_WARN = 0.05
 #: stating the max forward bias and that its posterior impact scales with
 #: the user's likelihood SNR.
 _LUT_FORWARD_BIAS_NOTE = 1e-3
+
+
+def _one_galaxy_model(model):
+    """The forward model of one galaxy: a population's shared template, else ``model``."""
+    from tengri.forward.forward_model import ForwardModel
+
+    population = _population_sed(model)
+    if population is None:
+        return model
+    return ForwardModel.build(sed=population.sed, observation=model.observation)
 
 
 def _central_params(spec):
@@ -1405,6 +1518,7 @@ def _warn_if_lut_bias_amplified(
     """
     if data_type not in ("photometry", "spectroscopy", "joint"):
         return
+    exact_model, lut_model = _one_galaxy_model(exact_model), _one_galaxy_model(lut_model)
     try:
         spec = exact_model.spec
         z_peak = None
@@ -1575,13 +1689,15 @@ def _has_free_agb_dust_weight(model) -> bool:
     table can represent, so ``approx="auto"`` must resolve to the exact path
     for such a model rather than build a table that would raise. Checked
     structurally on ``model.spec``, so it costs nothing on every other fit.
+    The untied spec is read: a tied weight is sampled as its source, so the
+    table question is about the source's status, not the placeholder.
     """
     spec = getattr(model, "spec", None)
-    return (
-        spec is not None
-        and bool(getattr(spec, "agb_dust", False))
-        and "agb_dust_weight" in getattr(spec, "free_params", ())
-    )
+    if spec is None or not getattr(spec, "agb_dust", False):
+        return False
+    if not getattr(spec, "mirrors", None):
+        return "agb_dust_weight" in spec.free_params
+    return "agb_dust_weight" in spec.untied().free_params
 
 
 def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = False):
@@ -1661,7 +1777,11 @@ def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = Fa
                 "(exact), or a precompute config (WavePrecomp/SpectrumPrecomp, "
                 "or a tuple)."
             )
-        from tengri.forward.sed_model import FeaturePrecomp, WavePrecomp
+        from tengri.forward.sed_model import (
+            DUST_MODELS_WITHOUT_TABLES,
+            FeaturePrecomp,
+            WavePrecomp,
+        )
 
         if _has_free_agb_dust_weight(model):
             return model
@@ -1671,11 +1791,11 @@ def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = Fa
             # Nothing is attached here -- not even WavePrecomp -- so the model
             # stays exactly as the caller built it.
             return model
-        # age_binned (#2528) and molecular have no WavePrecomp/SpectrumPrecomp LUT, mirroring
+        # age_binned, wg00 and molecular have no WavePrecomp/SpectrumPrecomp LUT, mirroring
         # Fitter._auto_approx_config's same-named guard -- "auto" stays exact
         # rather than attempting a clone that raises at construction.
         spec = getattr(model, "spec", None)
-        if getattr(spec, "dust_model", None) == "age_binned" or getattr(
+        if getattr(spec, "dust_model", None) in DUST_MODELS_WITHOUT_TABLES or getattr(
             spec, "molecular_h2", False
         ):
             return model
@@ -2051,105 +2171,55 @@ def _refuse_uncovered_bands(model, data, noise, presence, data_type=None, redshi
         )
 
 
-#: Per-age table build cost, scaled by the table's cells (nodes x ages) and by its channels and
-#: lines. Two measured points on the 22 x 16 x 16 default grid with 93 ages (5632 x 93 cells):
-#: 6 bands and 138 lines, 374.8 s wall; quickstart ugriz photometry only (5 bands), about 6 s.
-#: Channels per band with K sub-bands: 2 (observed, rest) + 4K (sub-band and product), plus 2 for
-#: the energy balance. The per-channel and per-line costs below reproduce both points.
-_PER_AGE_REF_CELLS = 5632 * 93
-_PER_AGE_S_PER_CELL_CHANNEL = 6.0 / (_PER_AGE_REF_CELLS * 112)
-_PER_AGE_S_PER_CELL_LINE = (374.8 - 134 * 6.0 / 112) / (_PER_AGE_REF_CELLS * 138)
-#: Saving per Cue likelihood evaluation with the table: 11.2 ms exact against 2.7 ms (value and
-#: gradient, line case, 2026-12-11). A conservative floor for the photometry case, where the
-#: measured saving is larger (approx=None 14.7 ms, table path a few ms).
-_PER_AGE_SAVED_S_PER_EVAL = 8.5e-3
-#: Shortcut: mean gradient evaluations per NUTS draw. Verify against the measured tree depth.
-_NUTS_EVALS_PER_DRAW = 8
-#: Shortcut: value-and-gradient evaluations per L-BFGS iteration, including line search.
-_MAP_EVALS_PER_STEP = 2
-
-
-def _is_per_age_cue(model) -> bool:
-    """Whether the model's nebular component is Cue in ``per_age`` mode."""
-    from tengri.components.nebular.nebular_grid_precompute import _nebular_component
-
-    backend = getattr(_nebular_component(model), "backend", None)
-    return getattr(backend, "ionizing_combine", None) == "per_age"
-
-
-def _per_age_build_seconds(model) -> float:
-    """Estimated wall time of the per-age table on this model, from its cells and channels.
-
-    Cells are the default grid's nodes (metallicity nodes x 16 x 16) times the SSP ages. Channels
-    are 2 per band plus 4K per band for K sub-bands, plus 2 for the energy balance; lines are the
-    observation's line fluxes. K is the WavePrecomp sub-band count, 5 when none is set (the
-    calibration grid's value).
-    """
-    # shortcut: the metallicity axis is the shipped default grid's 22 nodes; a prior or an SSP
-    # with another node count is not read here. The 16 x 16 gas axes are the grid default.
-    cells = 22 * 16 * 16 * len(model.ssp_data.ssp_lg_age_gyr)
-    obs = model.observation
-    n_bands = len(obs.photometry.filters) if obs.photometry is not None else 0
-    n_lines = len(obs.line_fluxes.names) if obs.line_fluxes is not None else 0
-    k = next(
-        (getattr(c, "n_subbands", None) for c in model.approx_configs if _is_wave_precomp(c)),
-        None,
-    )
-    k = 5 if k is None else int(k)
-    n_channels = 2 * n_bands * (1 + 2 * k) + 2
-    return cells * (_PER_AGE_S_PER_CELL_CHANNEL * n_channels + _PER_AGE_S_PER_CELL_LINE * n_lines)
-
-
-def _is_wave_precomp(config) -> bool:
-    from tengri.forward.sed_model import WavePrecomp
-
-    return isinstance(config, WavePrecomp)
+#: Cost of building the per-age table, in the fit evaluations (value and gradient) it repays.
+#: Build and saving were timed in one process per model on four CPU cores, 2026-12-25, so the
+#: ratio does not depend on the machine. The first term is the compile, the second one grid node:
+#:
+#: - one free gas axis (21 nodes), 107 ages: 415 to 1,000 evaluations (build 35 to 95 s, 55 to
+#:   95 ms saved per gradient);
+#: - three free gas axes (5,632 nodes), 93 ages: about 21,000 for 5 and for 12 bands (build 810
+#:   and 1,280 s extrapolated from 8 of 704 chunks; 38 and 60 ms saved).
+#:
+#: More bands or ages raise the build and the saving alike, so neither enters. Line fluxes raise
+#: the saving at least as much as the build (2.3, 2.8, 2.0 and 0.7 evaluations per node with 0,
+#: 10, 40 and 93 lines on one model), so they do not enter either.
+_PER_AGE_BUILD_EVALS = 800
+_PER_AGE_EVALS_PER_NODE = 3.7
 
 
 def _per_age_break_even(model) -> float:
-    """Likelihood evaluations at which the table repays its build (build time / saving)."""
-    return _per_age_build_seconds(model) / _PER_AGE_SAVED_S_PER_EVAL
+    """Likelihood evaluations at which the per-age table of this model repays its build.
 
-
-def _per_age_evaluations(method: str, kwargs: Mapping) -> int:
-    """Likelihood evaluations a fit makes, from its method and settings.
-
-    MCMC: chains x (warmup + samples) x :data:`_NUTS_EVALS_PER_DRAW`. MAP: restarts x steps x
-    :data:`_MAP_EVALS_PER_STEP`. Laplace, VI and nested sampling count as zero and decline.
+    The table has one node per combination of its free ionization parameters, so a model with
+    one such parameter builds in under two minutes and one with three in a quarter of an hour.
     """
-    if method == "map":
-        return (
-            int(kwargs.get("n_restarts") or 1)
-            * int(kwargs.get("n_steps", 0))
-            * _MAP_EVALS_PER_STEP
-        )
-    if not method.startswith("mcmc"):
-        return 0
-    chains = int(kwargs.get("n_chains") or 1)
-    draws = int(kwargs.get("n_warmup", 0)) + int(kwargs.get("n_samples", 0))
-    return chains * draws * _NUTS_EVALS_PER_DRAW
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # the build itself reports an unbounded prior
+        _, axes, _ = nebular_grid_axes(model)
+    nodes = math.prod(len(axis) for axis in axes)
+    return _PER_AGE_BUILD_EVALS + _PER_AGE_EVALS_PER_NODE * nodes
 
 
-def _per_age_gate(model, evaluations: int) -> tuple[bool, str]:
+def _per_age_gate(model, evaluations: int | None) -> tuple[bool, str]:
     """Decide whether to build the deferred per-age table.
 
     ONE implementation, used by ``Fitter._decide_per_age_table`` and by the
     batch surfaces (CatalogFitter, PopulationFitter). Returns ``(build, message)``
     where ``message`` is non-empty only when declining.
 
-    The break-even is table-build seconds divided by seconds saved per
-    evaluation. Below it, the exact path serves the fit and the caller should
-    record the decline.
+    The break-even is the build time in units of the time one evaluation saves
+    (:func:`_per_age_break_even`). Below it, the exact path serves the fit and the caller should
+    record the decline. An unknown count (``None``) builds: the build is a bounded
+    cost, while a wrong decline slows every evaluation of the fit.
     """
+    if evaluations is None:
+        return True, ""
     need = _per_age_break_even(model)
     if evaluations >= need:
         return True, ""
     message = (
         f"per-age table not built: this fit makes {evaluations} likelihood evaluations, "
-        f"below the {need:.0f} break-even (table build "
-        f"{_per_age_build_seconds(model):.1f} s at "
-        f"{_PER_AGE_SAVED_S_PER_EVAL * 1e3:.1f} ms saved per evaluation); the exact "
-        "path serves it"
+        f"below the {need:.0f} break-even at which building it pays off; the exact path serves it"
     )
     return False, message
 
@@ -2209,15 +2279,6 @@ class Fitter:
     cal_prior_sigma : float, optional
         Standard deviation of Gaussian prior on each calibration coefficient.
         Default ``1.0``.
-    eline_marginalize : bool or None, optional
-        Whether to analytically marginalize emission line amplitudes.
-        ``None`` (default) auto-detects from the model's ``Spectroscopy``
-        config (checks ``eline_mode == "marginalized"``).
-    eline_prior_type : str or None, optional
-        Prior type for emission line marginalization: ``"flat"`` (uniform) or
-        ``"cloudy"`` (grid-interpolated from Cloudy models).
-        ``None`` auto-detects from ``LineTreatment.prior_type``.
-        Default ``None``.
     compile_modes : tuple[str, ...] or str or None, optional
         Control background JIT compilation during ``__init__``. Accepted values:
 
@@ -2383,8 +2444,6 @@ class Fitter:
         calibration_marginalize=False,
         cal_n_poly=3,
         cal_prior_sigma=1.0,
-        eline_marginalize=None,
-        eline_prior_type=None,
         likelihood=None,
         auto_protocol_likelihood=True,
         use_components=False,
@@ -2438,6 +2497,7 @@ class Fitter:
         #: fit if the auto-build were ever moved earlier. Recording the fact
         #: where it is known removes the dependence on statement order.
         self._likelihood_is_user_supplied = likelihood is not None
+        self._units_checked = False
 
         # ── Orchestrator opt-in (2026-05) ───────────────────────────
         # When True, route forward predictions through
@@ -2546,10 +2606,17 @@ class Fitter:
         self._cal_prior_sigma = cal_prior_sigma
         self._has_spectroscopy = self.data_type in ("spectroscopy", "joint")
 
+        # ── Per-fit override of Fixed values (#4373) ───────────────
+        # Before anything below builds a table from the spec. The caller's own
+        # Fixed values stay the reference of the override validation.
+        caller_spec = model.spec
+        caller_fixed = caller_spec.get_fixed_values() if params_override else {}
+        self.model = model = _model_at_override_values(model, params_override, approx)
+
         # ── Emission lines ─────────────────────────────────────────
         # Resolved before the approx policy below: the "auto" precompute
         # config appends FeaturePrecomp when emission lines are fit.
-        self._init_emission_lines(model, eline_marginalize, eline_prior_type)
+        self._init_emission_lines(model)
 
         # ── Fit-time approximation policy (2026-07) ─────────────────
         # Fits default to the fast precompute LUT (approx="auto"); model
@@ -2634,22 +2701,29 @@ class Fitter:
                         f"A params= key that names a free parameter (being fit) would "
                         f"corrupt inference. Free parameters: {sorted(self._free_names)}"
                     )
+                if key in (getattr(self.spec, "mirrors", None) or {}):
+                    # Refuses a tied name.
+                    self.spec.with_fixed_value(key, float(self._params_override[key]))
                 if key not in self._fixed_values and key not in self._free_names:
                     all_params = sorted(set(self._free_names) | set(self._fixed_values.keys()))
                     raise ValueError(
                         f"Parameter {key!r} is not a valid parameter name. "
                         f"Valid parameters: {all_params}"
                     )
-                static = _SPEC_STATIC_FORWARD_PARAMS.get(key, False)
-                if static is None or (
-                    static
-                    and static(self._params_override[key]) != static(self._fixed_values[key])
+                if _override_is_spec_static(
+                    caller_spec,
+                    key,
+                    self._params_override[key],
+                    caller_fixed.get(key, self._fixed_values[key]),
                 ):
                     raise ValueError(
                         f"params_override cannot change {key!r}: the forward model reads this "
                         f"Fixed parameter from its spec at construction; rebuild the model with "
                         f"{key}={self._params_override[key]!r}."
                     )
+                if key == "agn_oa_deg":
+                    # Refuses an angle outside the range of the libraries that read it.
+                    self.spec.with_fixed_value(key, float(self._params_override[key]))
                 # Check if the built likelihood can read this parameter.
                 # Noise parameters are only wired into the likelihood when
                 # has_noise_model(spec) is True. If not, a noise_* override is
@@ -2659,7 +2733,7 @@ class Fitter:
                         f"params_override names {key!r}, but this model's likelihood does not "
                         f"read it: noise parameters are only consumed when declared in the spec "
                         f"(free, or Fixed at a nonzero value). Declare it via "
-                        f"Observation(noise=NoiseModel(calibration_floor=...)) instead of "
+                        f"Observation(noise=NoiseModel(noise_frac_cal=...)) instead of "
                         f"overriding it at fit time."
                     )
             # Merge the override INTO the fixed-values dict; this is the single
@@ -2942,16 +3016,17 @@ class Fitter:
         path at ~21x the per-gradient cost.
         """
         from tengri.forward.sed_model import (
+            DUST_MODELS_WITHOUT_TABLES,
             FeaturePrecomp,
             WavePrecomp,
         )
 
-        # age_binned (#2528) and molecular have no WavePrecomp/SpectrumPrecomp LUT (a build
+        # age_binned, wg00 and molecular have no WavePrecomp/SpectrumPrecomp LUT (a build
         # with either explicit raises at construction, see SEDModel.__init__);
         # "auto" must still resolve to a model that fits, so it stays exact
         # here rather than attempting a clone that would raise.
         spec = getattr(model, "spec", None)
-        if getattr(spec, "dust_model", None) == "age_binned" or getattr(
+        if getattr(spec, "dust_model", None) in DUST_MODELS_WITHOUT_TABLES or getattr(
             spec, "molecular_h2", False
         ):
             return None
@@ -3095,24 +3170,11 @@ class Fitter:
             return model
         existing = tuple(getattr(model, "approx_configs", ()))
 
-        def _warn_unavailable(reason: str) -> None:
-            import warnings
-
-            warnings.warn(
-                f"Fitting an emission-line channel, but the line look-up table "
-                f"could not be enabled for this model ({reason}). Every likelihood "
-                f"evaluation will reconstruct the full-wavelength SED to obtain "
-                f"the line fluxes, measured at ~21x the per-gradient cost. The "
-                f"fit is correct, only slow.",
-                UserWarning,
-                stacklevel=6,
-            )
-
         topped_up = _try_feature_top_up(
             model,
             (*existing, FeaturePrecomp()),
             stacklevel=4,
-            on_refusal=_warn_unavailable if warn_on_failure else None,
+            on_refusal=_warn_line_table_unavailable if warn_on_failure else None,
         )
         return model if topped_up is None else topped_up
 
@@ -3151,10 +3213,10 @@ class Fitter:
     def _decide_per_age_table(self, method: str, kwargs: Mapping) -> bool:
         """Build the deferred per-age table when this fit's evaluations repay it; else decline.
 
-        ``kwargs`` are the run's merged settings (the method's defaults under the caller's), the
-        same mapping the sampler reads, so the count and the run agree on every default.
+        The count reads the method's own runner for every setting ``kwargs`` leaves out, so the
+        count and the run agree on every default.
         """
-        evals = _per_age_evaluations(method, kwargs)
+        evals = likelihood_evaluations(method, kwargs, n_dim=int(self.spec.n_latent))
         build, message = _per_age_gate(self._model_store, evals)
         if build:
             self._per_age_declined = False
@@ -3200,7 +3262,7 @@ class Fitter:
             return model
         if defer_per_age and approx == "auto" and _is_per_age_cue(model):
             # The per-age table is built eagerly, so it waits for run(), which knows the
-            # sampler's evaluation count (see _per_age_evaluations). Until then: exact.
+            # sampler's evaluation count (see likelihood_evaluations). Until then: exact.
             self._per_age_deferred = True
             self._per_age_declined = True  # cleared at the end of __init__
             return model
@@ -3238,6 +3300,8 @@ class Fitter:
                         model, warn_on_failure=False, serves_line_channel=False
                     )
                 return model
+            from tengri.forward.sed_model import FeaturePrecomp
+
             cfg = self._auto_approx_config(model)
             if cfg is None:
                 return model
@@ -3267,12 +3331,22 @@ class Fitter:
                 # to tabulate raises, and that raise IS the detection, fall
                 # back to the wave LUT, never to the raw model. Mirrors the
                 # batch surfaces' _resolve_batch_fit_approx.
-                from tengri.forward.sed_model import FeaturePrecomp
-
                 base = cfg if isinstance(cfg, tuple) else (cfg,)
                 topped_up = _try_feature_top_up(model, (*base, FeaturePrecomp()), stacklevel=4)
                 if topped_up is not None:
                     return topped_up
+            configs = cfg if isinstance(cfg, tuple) else (cfg,)
+            if isinstance(configs[-1], FeaturePrecomp):
+                # A line fit takes (*base, FeaturePrecomp()). A table that refuses the
+                # model leaves the base, never an error (#4505).
+                topped_up = _try_feature_top_up(
+                    model, configs, stacklevel=4, on_refusal=_warn_line_table_unavailable
+                )
+                if topped_up is not None:
+                    return topped_up
+                if len(configs) == 1:
+                    return model
+                cfg = configs[0]
             return _carry_approx_declines(model, _memoized_approx_clone(model, cfg))
 
         resolved = _memoized_approx_clone(model, approx)
@@ -3322,15 +3396,11 @@ class Fitter:
             stacklevel=4,
         )
 
-    def _init_emission_lines(self, model, eline_marginalize, eline_prior_type):
+    def _init_emission_lines(self, model):
         """Configure emission line marginalization and fitted-amplitude modes."""
         resolved = resolve_data_term_options(
             model,
-            DataTermOptions(
-                data_type=self.data_type,
-                eline_marginalize=eline_marginalize,
-                eline_prior_type=eline_prior_type,
-            ),
+            DataTermOptions(data_type=self.data_type),
         )
         reason = self._line_columns_decline(resolved)
         if reason is not None:
@@ -4302,10 +4372,11 @@ class Fitter:
     def _unbounded_from_posterior(self, posterior: Posterior) -> dict:
         """Convert a Posterior's params to unbounded space for init."""
         params = {}
+        given = latents_from_physical(posterior.params, self.spec)
         for name in self._free_names:
-            if name in posterior.params:
+            if name in given:
                 dist = self.spec.get_distribution(name)
-                params[name] = dist.standardize(jnp.array(posterior.params[name]))
+                params[name] = dist.standardize(jnp.array(given[name]))
             else:
                 params[name] = jnp.array(0.0)
 
@@ -4339,12 +4410,7 @@ class Fitter:
             # SMOOTH model -- chi2/N 0.34 read back as 9.00 (#1271).
             params["psd_xi"] = params_unbounded["psd_xi"]
             params["sfh_field_xi"] = params_unbounded["psd_xi"]
-        from tengri.components.stellar.sfh._latent_declining_exp import (
-            with_physical_declining_exp,
-        )
-
-        params = with_physical_declining_exp(params, self.spec)
-        return params
+        return publish_physical(params, self.spec)
 
     # ── AOT pre-warm and adaptation persistence ──────────────────────
 
@@ -4879,6 +4945,20 @@ class Fitter:
 
         resolve_profile_mass_for_method(self, method, self._profile_mass_requested)
 
+        # Here and not in the loss builder: a profiled objective and a cached one skip that.
+        if not self._units_checked and not self._likelihood_is_user_supplied:
+            lines = self._resolved_line_fluxes()
+            refuse_other_units(
+                self.model,
+                self.data,
+                self.noise,
+                self.data_type,
+                presence=self.presence,
+                lines=None if lines is None else (lines.wavelengths, lines.fluxes, lines.errors),
+                redshift=self._runtime_redshift,
+            )
+            self._units_checked = True
+
         # #1671 made operational: this fit runs on a resolved precompute LUT,
         # so price the LUT's forward bias against this fit's SNR once, the
         # amplified estimate (bias x SNR) is what moves the posterior mode,
@@ -5011,7 +5091,7 @@ class Fitter:
         # enough likelihood evaluations to repay the build; otherwise the exact path serves
         # the fit and the decline is recorded with its count.
         if getattr(self, "_per_age_deferred", False):
-            self._decide_per_age_table(method, kwargs)
+            self._decide_per_age_table(method, {**kwargs, "init_from": init_from})
 
         # Strip any stale vi_flavor kwarg that callers may pass (no longer used)
         kwargs.pop("vi_flavor", None)
@@ -5124,7 +5204,7 @@ class Fitter:
             suppress_placeholder_dead_fit_warning,
         )
 
-        with suppress_placeholder_dead_fit_warning(self):
+        with suppress_placeholder_dead_fit_warning(self), bounded_scratch_memory():
             result = entry.runner(target, key=key, init_from=init_from, **kwargs)
 
         # Every backend returns here: the one seam to record the resolved

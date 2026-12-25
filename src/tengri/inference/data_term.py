@@ -22,11 +22,16 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.inference._prediction import _build_prediction, _resolve_measured_line_defs
+from tengri.inference._prediction import (
+    _build_prediction,
+    _resolve_measured_line_defs,
+    fit_flux_unit,
+    scale_flux_data,
+)
 from tengri.inference.channels import (
     NoiseSpec,
     Predictions,
-    _part,
+    flux_unit_shift,
     has_student_t_marginal,
     log_normalization,
     mode_summary,
@@ -66,9 +71,10 @@ class DataTermOptions:
     cal_prior_sigma : float, optional
         Gaussian prior width on the calibration coefficients.
     eline_marginalize : bool or None, optional
-        Emission-line marginalization. ``None`` takes the spectroscopy ``eline_mode``.
+        Whether the line amplitudes are marginalized. Filled from the observation's
+        ``LineTreatment`` by :func:`resolve_data_term_options`; None until then.
     eline_prior_type : str or None, optional
-        Line-amplitude prior, ``"flat"`` or ``"model"``. ``None`` takes the config's value.
+        Line-amplitude prior, filled from the same place; None until then.
     use_components : bool, optional
         Route the forward model through its component-split path.
     eline_band_columns : bool, optional
@@ -519,8 +525,7 @@ def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedD
         The forward model whose ``observation.line_treatment`` carries the mode, the prior
         type and the line catalog.
     options : DataTermOptions
-        The requested options. ``eline_marginalize`` and ``eline_prior_type`` may be
-        ``None`` to take the config's value.
+        The requested options.
 
     Returns
     -------
@@ -538,22 +543,13 @@ def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedD
     has_lines_data = options.data_type in ("spectroscopy", "joint", "photometry")
     eline_mode = treatment.mode
 
-    eline_marginalize = options.eline_marginalize
-    if eline_marginalize is None:
-        eline_marginalize = eline_mode == "marginalized"
-    eline_marginalize = bool(eline_marginalize) and has_lines_data
-
+    eline_marginalize = eline_mode == "marginalized" and has_lines_data
     eline_fitted = eline_mode == "fitted" and has_lines_data
-
-    eline_prior_type = options.eline_prior_type
-    if eline_prior_type is None:
-        eline_prior_type = treatment.prior_type
-
     resolved = ResolvedDataTerm(
         options=replace(
             options,
             eline_marginalize=eline_marginalize,
-            eline_prior_type=eline_prior_type,
+            eline_prior_type=treatment.prior_type,
         ),
         eline_fitted=eline_fitted,
         eline_wavelengths=None,
@@ -774,7 +770,7 @@ def build_data_term(
             builders=builders,
         )
 
-    def predict(params, call_data_args):
+    def predict(params, call_data_args, flux_unit_log2=0):
         """The channel dictionary of the forward model at ``params``."""
         return _build_prediction(
             model,
@@ -790,12 +786,13 @@ def build_data_term(
             jit_inputs=call_data_args.get("_jit_inputs"),
             threaded_impl=_threaded_impl,
             needs_line_lums=needs_line_lums,
+            flux_unit_log2=flux_unit_log2,
         )[0]
 
-    def predictions(params, call_data_args):
+    def predictions(params, call_data_args, flux_unit_log2=0):
         """The observables :func:`score` reads, design columns included."""
         return Predictions.from_mapping(
-            predict(params, call_data_args),
+            predict(params, call_data_args, flux_unit_log2),
             params,
             eline_design=builders.design_for(params),
             eline_prior_inputs=builders.prior_inputs_for(params),
@@ -812,7 +809,18 @@ def build_data_term(
     def log_lik(params, call_data_args):
         """log p(d | params), positive, for one structure."""
         if noise_spec is not None:
-            return score(predictions(params, call_data_args), call_data_args, noise_spec)
+            # In float32 the fluxes are scored in a unit whose chi-squared gradient is
+            # representable (#1388); the value is the one in erg/s/cm²/Hz.
+            unit = fit_flux_unit(
+                _threaded_impl, call_data_args.get("_jit_inputs"), use_components=use_components
+            )
+            shift = flux_unit_shift(call_data_args, noise_spec, unit) if unit else None
+            if shift is None:
+                return score(predictions(params, call_data_args), call_data_args, noise_spec)
+            scaled = scale_flux_data(call_data_args, unit)
+            return (
+                jnp.asarray(score(predictions(params, scaled, unit), scaled, noise_spec)) + shift
+            )
         if likelihood is None:
             raise AssertionError(
                 "Legacy χ² fall-through reached for an unexpected configuration. "
@@ -982,37 +990,3 @@ def _check_reference_channel_scales(
             else (likelihood,)
         )
     _check_channel_scales(members, ref_prediction, ref_params, data_args)
-    if noise is not None:
-        _refuse_errors_in_other_units(ref_prediction, data_args, noise)
-
-
-#: Smallest credible ratio of a model flux to its error. Jansky-family values passed as
-#: erg/s/cm^2/Hz are 1e23 (Jy) to 1e32 (nJy) too large; the margin covers S/N 1e4 with a
-#: reference draw 1e3 brighter than the galaxy, or a model 1e16 times below the noise.
-_MIN_FLUX_TO_ERROR = 1e-16
-
-
-def _refuse_errors_in_other_units(prediction, data_args, noise):
-    """Raise when a flux channel's errors all dwarf the model by 1e16 (#4356).
-
-    Data and errors that share a wrong unit give an ordinary chi-squared, which
-    ``_check_channel_scales`` accepts, while the model contributes nothing to it.
-    """
-    channels = {
-        "photometry": ("phot_fnu", _part(data_args["noise"], "phot", noise), "erg/s/cm^2/Hz"),
-        "spectrum": ("spec_fnu", _part(data_args["noise"], "spec", noise), "erg/s/cm^2/Hz"),
-        "line fluxes": ("line_fluxes", data_args.get("line_flux_err"), "erg/s/cm^2"),
-    }
-    for name, (key, errors, unit) in channels.items():
-        if prediction.get(key) is None or errors is None:
-            continue
-        model_peak = float(np.max(np.abs(np.asarray(prediction[key])), initial=0.0))
-        err = np.asarray(errors)
-        err = err[np.isfinite(err) & (err > 0.0)]
-        # A model flux of exactly zero (every band below the Lyman break) is not a unit mistake.
-        if err.size and 0.0 < model_peak < _MIN_FLUX_TO_ERROR * float(err.min()):
-            raise ValueError(
-                f"The {name} errors are not in the model's units: the smallest error is "
-                f"{err.min():.3e}, but the brightest model flux at the reference parameters is "
-                f"{model_peak:.3e} {unit}. Convert the {name} and their errors to {unit}."
-            )

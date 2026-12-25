@@ -327,6 +327,31 @@ class ForwardModel(_ModelRuntime):
         return bool(fn()) if callable(fn) else False
 
     @property
+    def _fast_line_measurement(self) -> bool:
+        """Whether the inner SED measures lines off its line table (``measure_line_fluxes``)."""
+        return self._supports_jit_threading() and bool(
+            getattr(self._inner_sed_for_delegation(), "_fast_line_measurement", False)
+        )
+
+    def _lines_served_state_free(self) -> bool:
+        """Whether the line fluxes come from a table, so a fit needs no full forward for them.
+
+        ``False`` for a topology the threaded forward does not support: there is no single
+        SED to answer for, and the full forward is always correct.
+        """
+        return (
+            self._supports_jit_threading()
+            and self._inner_sed_for_delegation()._lines_served_state_free()
+        )
+
+    def _observables_chain_is_full_state(self) -> bool:
+        """Whether one full-state pass gives the exact observables; ``False`` as above."""
+        return (
+            self._supports_jit_threading()
+            and self._inner_sed_for_delegation()._observables_chain_is_full_state()
+        )
+
+    @property
     def available_properties(self):
         """Derived-property catalog of the inner SED."""
         return self._single_inner_sed("available_properties").available_properties
@@ -497,6 +522,10 @@ class ForwardModel(_ModelRuntime):
             template_data=template_data,
             observables_only=observables_only,
         )
+
+    def _predict_state_scaled(self, params, *args, **kwargs):
+        """Delegate to :meth:`SEDModel._predict_state_scaled` on the inner SED."""
+        return self._inner_sed_for_delegation()._predict_state_scaled(params, *args, **kwargs)
 
     def predict_derived(self, params):
         """Delegate to :meth:`SEDModel.predict_derived` on the inner SED."""
@@ -830,19 +859,27 @@ class ForwardModel(_ModelRuntime):
         # without this the LUT never helps ``predict_observables`` (the fit path
         # already routes through ``predict_photometry`` and was unaffected).
         # Tightly guarded: multi-population, spatial, spectroscopy/joint,
-        # hierarchical (PopulationSEDModel), and exact (non-LUT) models all fall
-        # through to the unchanged orchestration.
+        # and exact (non-LUT) models all fall through to the unchanged orchestration.
         if len(self.populations) == 1 and self.populations[0].spatial is None:
             only = self.populations[0].sed
             obs = self.observation
+            inner = getattr(only, "sed", only)
             if (
                 obs is not None
                 and getattr(obs, "can_do_photometry", False)
                 and not getattr(obs, "can_do_spectroscopy", False)
-                and not hasattr(only, "sed")  # plain SEDModel, not a PopulationSEDModel
-                and hasattr(only, "predict_observables_jit")
-                and bool(getattr(only, "_approx", {}).get("wave_precomp"))
+                and hasattr(inner, "predict_observables_jit")
+                and bool(getattr(inner, "_approx", {}).get("wave_precomp"))
             ):
+                if inner is not only:  # PopulationSEDModel: one LUT read per galaxy
+                    return only._map_galaxies(
+                        lambda one: dict(
+                            inner.predict_observables_jit(
+                                one, ssp_data=ssp_data, template_data=template_data
+                            )._asdict()
+                        ),
+                        self._params_for_population(params, self.populations[0]),
+                    )
                 return dict(
                     only.predict_observables_jit(
                         params, ssp_data=ssp_data, template_data=template_data
@@ -1004,10 +1041,10 @@ class ForwardModel(_ModelRuntime):
         """Return a copy of this forward model with a different ``approx`` policy.
 
         Clones the wrapped SED via :meth:`SEDModel.with_approx` and re-wraps it,
-        preserving the observation. Only the common single-population, SED-only
-        forward is cloned; multi-population, spatial, and hierarchical
-        (PopulationSEDModel) forwards are returned unchanged, as is any request
-        that resolves to a no-op.
+        preserving the observation. For a hierarchical forward the template SED
+        inside the :class:`PopulationSEDModel` is cloned. Multi-population and
+        spatial forwards are returned unchanged, as is any request that resolves
+        to a no-op.
 
         Parameters
         ----------
@@ -1024,13 +1061,16 @@ class ForwardModel(_ModelRuntime):
         """
         if len(self.populations) != 1 or self.populations[0].spatial is not None:
             return self
-        sub = self.populations[0].sed
+        import dataclasses
+
+        (pop,) = self.populations
+        sub = pop.sed
         inner = getattr(sub, "sed", sub)
-        if inner is not sub:
-            # PopulationSEDModel-wrapped (hierarchical), leave unchanged.
-            return self
         if not hasattr(inner, "with_approx"):
             return self
+        if inner is not sub:
+            new_pop = self._population_rebuilt(pop, "with_approx", approx)
+            return self if new_pop is pop else dataclasses.replace(self, populations=(new_pop,))
         new_inner = inner.with_approx(approx)
         if new_inner is inner:
             return self
@@ -1079,6 +1119,39 @@ class ForwardModel(_ModelRuntime):
         if all(new is old for new, old in zip(new_pops, self.populations, strict=True)):
             return self
         return dataclasses.replace(self, populations=new_pops)
+
+    def with_fixed_values(self, values):
+        """Return a copy of this single-population model with Fixed parameters at other values.
+
+        Parameters
+        ----------
+        values : dict of str to float
+            New constants, as in :meth:`SEDModel.with_fixed_values`.
+
+        Returns
+        -------
+        ForwardModel
+            The rebuilt forward model, or ``self`` when every value already
+            equals this model's.
+
+        Raises
+        ------
+        NotImplementedError
+            If the model has several populations: a bare parameter name does not
+            say which population it belongs to.
+        tengri.config.exceptions.ParameterError
+            If a name is unknown or is a free parameter.
+        """
+        import dataclasses
+
+        if len(self.populations) != 1:
+            raise NotImplementedError(
+                f"with_fixed_values({sorted(values)}) needs a single-population model; "
+                "rebuild the populations with the new Fixed values instead."
+            )
+        (old,) = self.populations
+        new = self._population_rebuilt(old, "with_fixed_values", values)
+        return self if new is old else dataclasses.replace(self, populations=(new,))
 
     def with_runtime_redshift(self, z_range=None):
         """Return a copy whose populations all read redshift at call time.
@@ -1136,7 +1209,7 @@ class ForwardModel(_ModelRuntime):
         if not hasattr(inner, method):
             raise NotImplementedError(
                 f"population {pop.name!r}: {type(inner).__name__} has no {method}, "
-                "so a redshift override cannot rebuild its redshift-dependent tables."
+                "so a parameter override cannot rebuild its precomputed tables."
             )
         new_inner = getattr(inner, method)(arg(inner) if callable(arg) else arg)
         if new_inner is inner:
