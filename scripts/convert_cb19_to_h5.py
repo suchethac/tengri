@@ -16,14 +16,18 @@ File format:
 - One file per metallicity
 - Metallicities: Z=0.0001, 0.0004, 0.004, 0.008, 0.02, 0.05
 - Wavelength: 91 A to 160 microns
-- Flux units: L_sun/A per 1 Msun (must convert to erg/s/Hz/Msun)
+- Flux units: L_sun/Angstrom per 1 Msun
+
+Output units:
+- ssp_flux in Lsun/Hz/Msun, the unit load_ssp_data and every consumer read
+  (src/tengri/components/stellar/sps/dsps_wrapper.py).
 
 Conversion formula:
-  F_erg = F_Lsun_A * L_sun_erg * (lambda_A)^2 / c
-  where:
-    - lambda_A is wavelength in Angstrom
-    - c = 2.99792458e18 Angstrom/s
-    - L_sun_erg = 3.828e33 erg/s (IAU 2015)
+  F_nu[Lsun/Hz] = F_lambda[Lsun/A] * lambda_A**2 / c[A/s]
+
+  lambda_A is wavelength in Angstrom and c = 2.99792458e18 Angstrom/s.
+  The CB19 tables are already in Lsun/A per Msun, so no L_sun factor is
+  applied and the output stays in Lsun/Hz/Msun.
 """
 
 import argparse
@@ -35,7 +39,6 @@ import h5py
 import numpy as np
 
 # Physical constants
-L_SUN_ERG = 3.828e33  # erg/s (IAU 2015)
 C_ANGSTROM_PER_S = 2.99792458e18  # Angstrom/s
 
 # CB19 metallicity mapping (Z absolute values)
@@ -140,30 +143,27 @@ def read_cb19_ised(filepath: Path) -> tuple:
     return wavelength, flux_data, ages_gyr
 
 
-def convert_flux_to_erg_per_hz(
+def convert_flux_lsun_a_to_lsun_hz(
     flux_lsun_per_a: np.ndarray, wavelength_a: np.ndarray
 ) -> np.ndarray:
-    """Convert flux from L_sun/A to erg/s/Hz/Msun.
+    """Convert flux density from Lsun/Angstrom/Msun to Lsun/Hz/Msun.
 
     Parameters
     ----------
     flux_lsun_per_a : ndarray
-        Flux in L_sun/Angstrom per Msun.
+        Flux density in Lsun/Angstrom per Msun.
     wavelength_a : ndarray, shape (n_wave,)
         Wavelength in Angstrom.
 
     Returns
     -------
     ndarray
-        Flux in erg/s/Hz/Msun.
+        Flux density in Lsun/Hz per Msun, computed as
+        ``flux_lsun_per_a * (wavelength_a**2) / c`` with
+        ``c = 2.99792458e18 Angstrom/s``.
     """
-    # Convert: L_sun/A to erg/s
-    flux_erg_per_a = flux_lsun_per_a * L_SUN_ERG
-
-    # Convert A to Hz: F_nu = F_lambda * (lambda^2 / c)
-    flux_erg_per_hz = flux_erg_per_a * (wavelength_a**2) / C_ANGSTROM_PER_S
-
-    return flux_erg_per_hz
+    # F_nu = F_lambda * lambda^2 / c; CB19 input is already in Lsun/A/Msun
+    return flux_lsun_per_a * (wavelength_a**2) / C_ANGSTROM_PER_S
 
 
 def convert_cb19(input_dir: Path, output_path: Path, dry_run: bool = False) -> bool:
@@ -237,12 +237,14 @@ def convert_cb19(input_dir: Path, output_path: Path, dry_run: bool = False) -> b
                 break
 
         if z_absolute is None:
-            logger.warning(f"Could not infer metallicity from filename: {filename}")
-            ssp_lgmet[i] = -2.0  # Default to solar-like
+            raise ValueError(
+                f"Could not infer metallicity from filename: {filename}; "
+                f"known patterns: {sorted(CB19_METALLICITIES)}"
+            )
 
-        # Convert flux
-        flux_erg = convert_flux_to_erg_per_hz(flux_data, wavelength)
-        ssp_flux[i, :, :] = flux_erg.astype(np.float32)
+        # Convert flux: Lsun/A/Msun -> Lsun/Hz/Msun
+        flux_lsun_hz = convert_flux_lsun_a_to_lsun_hz(flux_data, wavelength)
+        ssp_flux[i, :, :] = flux_lsun_hz.astype(np.float32)
 
     # Sort by metallicity
     sort_idx = np.argsort(ssp_lgmet)
@@ -273,13 +275,14 @@ def convert_cb19(input_dir: Path, output_path: Path, dry_run: bool = False) -> b
         f.create_dataset("ssp_flux", data=ssp_flux, compression="gzip", compression_opts=4)
         f.create_dataset("ssp_lg_age_gyr", data=ssp_lg_age_gyr)
         f.create_dataset("ssp_lgmet", data=ssp_lgmet)
+        f.attrs["flux_units"] = "Lsun/Hz/Msun"
 
-    logger.info(f"✓ Wrote {output_path}")
+    logger.info(f"✓ Wrote {output_path} (flux_units=Lsun/Hz/Msun)")
 
     # Validate by loading
     logger.info("Validating...")
     try:
-        from tengri.components.sps.dsps_wrapper import load_ssp_data
+        from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 
         ssp_data = load_ssp_data(str(output_path))
         logger.info(f"✓ Loaded successfully: {ssp_data.ssp_flux.shape}")
