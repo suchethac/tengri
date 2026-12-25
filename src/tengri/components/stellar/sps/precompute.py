@@ -52,6 +52,7 @@ from tengri.utils.physics_constants import TEN_PC_CM
 from tengri.utils.precomp_cache import write_cache_file
 from tengri.utils.resident_bytes import resident_nbytes
 from tengri.utils.scale import (
+    ZERO_PEAK_DIMMING,
     apply_log10_scale,
     log10_flux_scale as _log10_flux_scale,
     log10_weighted_sum as _log10_weighted_sum,
@@ -1219,7 +1220,9 @@ def fast_photometry(
     from tengri.components.stellar.sps.dsps_wrapper import LSUN_ERG_PER_S
 
     flux_lsun = jnp.einsum("i,if,if->f", weights, dust_at_eff, ssp_phot_at_z)
-    return apply_log10_scale(flux_lsun * LSUN_ERG_PER_S, log10_flux_scale)
+    return apply_log10_scale(
+        flux_lsun * LSUN_ERG_PER_S, log10_flux_scale, zero_peak=ZERO_PEAK_DIMMING
+    )
 
 
 @jax.jit
@@ -1258,7 +1261,7 @@ def fast_spectrum(
     :func:`fast_photometry`: the linear factor is ``0.0`` in float32 (#1859).
     """
     flux = jnp.einsum("i,ip,ip->p", weights, dust_at_pixels, ssp_on_pixels_at_z)
-    return apply_log10_scale(flux, log10_flux_scale)
+    return apply_log10_scale(flux, log10_flux_scale, zero_peak=ZERO_PEAK_DIMMING)
 
 
 @jax.jit

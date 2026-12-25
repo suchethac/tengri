@@ -198,7 +198,7 @@ class EnergyBalanceSplitIRSEDComponent(EmissionComponent):
         ``dust_L_agn_ir`` moves to a log parameter (#1206 item 3).
         """
         from tengri.components.dust.emission.emission import energy_balance_split as ebs_fn
-        from tengri.utils.scale import apply_log10_scale, log10_add
+        from tengri.utils.scale import ZERO_PEAK_PER_LUMINOSITY, apply_log10_scale, log10_add
 
         z = jnp.asarray(
             require_redshift(p, "components.dust.emission.analytic.energy_balance_split.predict")
@@ -234,5 +234,5 @@ class EnergyBalanceSplitIRSEDComponent(EmissionComponent):
             dust_beta_cold=p["beta_cold"],
             redshift=z,
         )
-        sed = apply_log10_scale(shape, log_total)
+        sed = apply_log10_scale(shape, log_total, zero_peak=ZERO_PEAK_PER_LUMINOSITY)
         return sed_in + sed, {"sed_dust_ir": sed}
