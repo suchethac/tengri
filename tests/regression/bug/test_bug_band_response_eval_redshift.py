@@ -347,7 +347,7 @@ def test_the_batched_catalog_engine_loss_follows_each_galaxys_redshift(
     template = Fitter(catalog_model, flux[0], noise[0])
     init = template._initialize_unbounded(jax.random.PRNGKey(3))
     log_post, _unravel, init_flat, template_args = _get_flat_logdensity(template, init)
-    substitute = _make_substitute(True, False)
+    substitute = _make_substitute(template, True, False)
     presence = jnp.ones_like(jnp.asarray(flux))
 
     def loss_one(data, noise_i, presence_i, z):

@@ -38,12 +38,11 @@ from tengri.components.nebular._shared import (
     _interp_index_weight,
     apply_lya_escape,
     interp_continuum_with_freefree_tail,
-    render_nebular_lines,
 )
 from tengri.observation.photometry import lnu_filter_integral
+from tengri.utils.band_projection import delta_line_matrix
 from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import interp_nd_pchip
-from tengri.utils.physics_constants import C_KM_S as _C_KM_S
 from tengri.utils.scale import pow10
 
 #: log10 floor for a band that is exactly zero (no filter overlap).
@@ -131,20 +130,28 @@ def _line_band_coefficients(
 ) -> np.ndarray:
     """Band of one unit-luminosity line per line, shape (n_lines, 2, n_filt).
 
-    The rendered profile is linear in the luminosity, so the band of any line
-    mix is the luminosity-weighted sum of these rows.
+    The band of a line is its Gaussian profile integrated against the filter
+    (:func:`~tengri.utils.band_projection.delta_line_matrix`), not the node spike the SED
+    renders it as: a line within a few grid cells of a sharp filter edge would otherwise read
+    whatever its nodes put inside the edge (#4255). The rendered profile is linear in the
+    luminosity, so the band of any line mix is the luminosity-weighted sum of these rows.
+    ``wave`` is unused: the response depends on the filter and the line, not on the grid.
     """
-    n_lines = line_wavelengths.shape[0]
-    eye = jnp.eye(n_lines)
-    shifted = line_wavelengths * (1.0 + delta_v_kms / _C_KM_S)
-
-    def _one(lum_vec):
-        sed = render_nebular_lines(shifted, lum_vec, wave, sigma_kms) * _LSUN_ERG
-        return _band_both_frames(
-            sed, wave, filter_waves, filter_trans, redshift, convention=convention
+    del wave
+    rows = [
+        delta_line_matrix(
+            np.asarray(line_wavelengths, dtype=np.float64),
+            filter_waves,
+            filter_trans,
+            frame_z,
+            convention,
+            sigma_kms=np.asarray(sigma_kms, dtype=np.float64),
+            delta_v_kms=np.asarray(delta_v_kms, dtype=np.float64),
         )
-
-    return np.asarray(jax.vmap(_one)(eye))
+        * _LSUN_ERG
+        for frame_z in (float(redshift), 0.0)
+    ]
+    return np.stack(rows, axis=1)
 
 
 def _grid2d(z_axis: np.ndarray, u_axis: np.ndarray) -> jnp.ndarray:

@@ -33,6 +33,7 @@ from tengri.observation.photometry import FilterCurve
 from tengri.observation.spectroscopy import Spectroscopy
 
 pytestmark = pytest.mark.contract
+_FNU = 7e-31  # erg/s/cm^2/Hz, the scale of the model
 
 
 def _tophat(center, frac=0.16, n=40):
@@ -78,18 +79,18 @@ def test_ssp_grid_is_threaded_not_baked(synthetic_ssp_wide, channel):
 
     if channel == "photometry":
         obs = Observation(photometry=_PHOT)
-        data = jnp.ones(len(_PHOT.filters))
+        data = jnp.ones(len(_PHOT.filters)) * _FNU
     elif channel == "spectroscopy":
         obs = Observation(spectroscopy=Spectroscopy(resample="point", wave_obs=_SPEC_WAVE))
-        data = jnp.ones(_SPEC_WAVE.shape[0])
+        data = jnp.ones(_SPEC_WAVE.shape[0]) * _FNU
     else:  # joint
         obs = Observation(
             photometry=_PHOT, spectroscopy=Spectroscopy(resample="point", wave_obs=_SPEC_WAVE)
         )
-        data = jnp.ones(len(_PHOT.filters) + _SPEC_WAVE.shape[0])
+        data = jnp.ones(len(_PHOT.filters) + _SPEC_WAVE.shape[0]) * _FNU
 
     model = _build_model(ssp, obs)
-    noise = 0.1 * jnp.ones_like(data)
+    noise = 0.1 * jnp.ones_like(data) * _FNU
     fitter = Fitter(model, data, noise, data_type=channel)
 
     loss_fn = build_loss_fn(fitter)
@@ -115,18 +116,18 @@ def test_threaded_and_baked_loss_agree_bit_for_bit(synthetic_ssp_wide, channel):
     ssp = synthetic_ssp_wide
     if channel == "photometry":
         obs = Observation(photometry=_PHOT)
-        data = jnp.ones(len(_PHOT.filters))
+        data = jnp.ones(len(_PHOT.filters)) * _FNU
     elif channel == "spectroscopy":
         obs = Observation(spectroscopy=Spectroscopy(resample="point", wave_obs=_SPEC_WAVE))
-        data = jnp.ones(_SPEC_WAVE.shape[0])
+        data = jnp.ones(_SPEC_WAVE.shape[0]) * _FNU
     else:
         obs = Observation(
             photometry=_PHOT, spectroscopy=Spectroscopy(resample="point", wave_obs=_SPEC_WAVE)
         )
-        data = jnp.ones(len(_PHOT.filters) + _SPEC_WAVE.shape[0])
+        data = jnp.ones(len(_PHOT.filters) + _SPEC_WAVE.shape[0]) * _FNU
 
     model = _build_model(ssp, obs)
-    noise = 0.1 * jnp.ones_like(data)
+    noise = 0.1 * jnp.ones_like(data) * _FNU
     fitter = Fitter(model, data, noise, data_type=channel)
 
     loss_fn = build_loss_fn(fitter)
@@ -203,28 +204,28 @@ def _largest_baked_const_at_any_depth(loss_fn, init, data_args):
 
 def _obs_and_data(channel):
     if channel == "photometry":
-        return Observation(photometry=_PHOT), jnp.ones(len(_PHOT.filters))
+        return Observation(photometry=_PHOT), jnp.ones(len(_PHOT.filters)) * _FNU
     if channel == "spectroscopy":
         obs = Observation(spectroscopy=Spectroscopy(resample="point", wave_obs=_SPEC_WAVE))
-        return obs, jnp.ones(_SPEC_WAVE.shape[0])
+        return obs, jnp.ones(_SPEC_WAVE.shape[0]) * _FNU
     obs = Observation(
         photometry=_PHOT, spectroscopy=Spectroscopy(resample="point", wave_obs=_SPEC_WAVE)
     )
-    return obs, jnp.ones(len(_PHOT.filters) + _SPEC_WAVE.shape[0])
+    return obs, jnp.ones(len(_PHOT.filters) + _SPEC_WAVE.shape[0]) * _FNU
 
 
-def _fitter_on_surface(surface, ssp, channel="photometry"):
+def _fitter_on_surface(surface, ssp, channel="photometry", **fit_options):
     """One fitter per inference surface, built the way that surface really is."""
     obs, data = _obs_and_data(channel)
     model = _build_model(ssp, obs)
-    noise = 0.1 * jnp.ones_like(data)
+    noise = 0.1 * jnp.ones_like(data) * _FNU
     if surface == "sed_model":
-        return Fitter(model, data, noise, data_type=channel)
+        return Fitter(model, data, noise, data_type=channel, **fit_options)
     from tengri import ForwardModel
 
     forward = ForwardModel.build(sed=model, observation=obs)
     # Exactly what ForwardModel.fit does internally.
-    return Fitter(forward, data, noise, data_type=channel)
+    return Fitter(forward, data, noise, data_type=channel, **fit_options)
 
 
 @pytest.mark.parametrize("channel", ["photometry", "spectroscopy", "joint"])
@@ -304,7 +305,7 @@ def test_catalog_of_n_galaxies_threads_and_reuses_one_composite(synthetic_ssp_wi
     obs, data = _obs_and_data("photometry")
     model = _build_model(ssp, obs)
     forward = ForwardModel.build(sed=model, observation=obs)
-    noise = 0.1 * jnp.ones_like(data)
+    noise = 0.1 * jnp.ones_like(data) * _FNU
 
     # ONE fitter serves the whole catalog -- that is how the batched path works:
     # per-galaxy data/noise/presence are substituted into this shared template.
@@ -359,7 +360,7 @@ def test_two_fitters_on_one_forward_model_share_the_composite(synthetic_ssp_wide
     obs, data = _obs_and_data("photometry")
     model = _build_model(synthetic_ssp_wide, obs)
     forward = ForwardModel.build(sed=model, observation=obs)
-    noise = 0.1 * jnp.ones_like(data)
+    noise = 0.1 * jnp.ones_like(data) * _FNU
 
     f1 = Fitter(forward, data, noise, data_type="photometry")
     f2 = Fitter(forward, 1.7 * data, noise, data_type="photometry")
@@ -386,8 +387,15 @@ def test_threading_does_not_change_the_number_on_either_surface(
     surface -- the one where threading already worked. Enabling threading on
     ``ForwardModel`` activated code that had never executed, so it needs its own
     comparison: same loss, ``_jit_inputs`` present vs stripped.
+
+    The joint case uses exact photometry (``approx=None``). By default the threaded joint
+    loss reads the ``WavePrecomp`` band table, while the loss without ``_jit_inputs`` goes
+    through ``ForwardModel.predict_observables``, which projects the full spectrum for a
+    joint model; the two then differ by the error of the table, not by the threading. The
+    photometry case keeps the default, so the threaded table is compared here too.
     """
-    fitter = _fitter_on_surface(surface, synthetic_ssp_wide, channel)
+    options = {"approx": None} if channel == "joint" else {}
+    fitter = _fitter_on_surface(surface, synthetic_ssp_wide, channel, **options)
     loss_fn = build_loss_fn(fitter)
     init = fitter._initialize_unbounded(jax.random.PRNGKey(3))
 

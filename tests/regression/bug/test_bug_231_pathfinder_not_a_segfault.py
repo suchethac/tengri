@@ -165,6 +165,7 @@ def test_the_elbo_draw_count_is_passed_explicitly(monkeypatch):
     class _StubFitter:
         spec = _Spec()
         _lut_bias_checked = True
+        _units_checked = True
 
         def __getattr__(self, name):
             return _Nothing()
