@@ -11,6 +11,11 @@ It reuses the diagnostics the package already has: split R-hat from
 :mod:`tengri.analysis.diagnostics.autocorrelation` and Sokal's ESS from the same
 module. It does not change any draw.
 
+A run that passes the clear-failure test can still miss the usual quality bar: split
+R-hat at or above :data:`RHAT_MAX`, bulk ESS at or below :data:`ESS_TOTAL_MIN`, or a
+share of divergent draws above :data:`DIVERGENT_FRACTION_MAX`. That is reported once
+with a :class:`UserWarning` and recorded under ``diagnostics["convergence_note"]``.
+
 For SMC the bulk-ESS test is replaced by the particle ancestor ESS the sampler
 already reports, because a resampled population is exchangeable and its
 autocorrelation ESS reads close to the particle count whatever the population
@@ -23,11 +28,12 @@ import warnings
 
 import numpy as np
 
-from tengri.analysis.diagnostics.autocorrelation import chain_matrix, split_rhat
+from tengri.analysis.diagnostics.autocorrelation import RHAT_MAX, chain_matrix, split_rhat
 from tengri.config.exceptions import warn_measured
 
-#: Split R-hat above this marks a run that has not mixed. Looser than the
-#: Vehtari+2021 value of 1.01 on purpose: the check speaks only for clear failures.
+#: Split R-hat above this marks a run that has not mixed at all: a clear failure,
+#: reported with a RuntimeWarning. The usual quality bar is the tighter RHAT_MAX
+#: from tengri.analysis.diagnostics.autocorrelation, reported with a UserWarning.
 RHAT_WARN = 1.1
 
 #: Bulk ESS, or SMC ancestor ESS, below this fraction of the draw (particle)
@@ -37,6 +43,12 @@ ESS_FRACTION_WARN = 0.1
 #: Share of NUTS draws whose trajectory hit the tree-depth cap above which the run is flagged.
 #: Shared by the early check on the first block of a run and the post-run check.
 TREE_DEPTH_SATURATION_WARN = 0.5
+
+#: Bulk ESS, summed over the chains, at or below which a chain sampler misses the quality bar.
+ESS_TOTAL_MIN = 400.0
+
+#: Share of divergent draws above which a chain sampler misses the quality bar.
+DIVERGENT_FRACTION_MAX = 0.01
 
 #: Backend key of the tempered SMC sampler, which uses the particle ESS.
 _SMC_BACKEND = "mcmc_smc"
@@ -121,44 +133,92 @@ def smc_ess_problem(diagnostics: dict) -> str | None:
     return None
 
 
-def _problems(posterior, backend: str) -> list[str]:
-    """Every convergence failure found in this run, as short phrases."""
+def _problems(posterior, backend: str) -> tuple[list[str], list[str]]:
+    """Strong failures and quality-bar phrases for this run, as short phrases.
+
+    Each estimator is computed once. The first list holds the clear failures behind the
+    RuntimeWarning; the second holds the mild quality-bar phrases behind the UserWarning,
+    used only when the first list is empty. The strong half keeps its results identical.
+    """
     diagnostics = posterior.diagnostics or {}
     n_chains = max(int(diagnostics.get("n_chains", 1)), 1)
     from tengri.inference.sampling.health import nonfinite_problems
 
     columns = _scalar_columns(posterior)
-    found = []
+    strong = []
     # A column with a non-finite draw is named and judged by no estimator that would drop it.
     for name in [n for n, arr in columns.items() if not np.all(np.isfinite(arr))]:
-        found += nonfinite_problems(columns.pop(name)[None, :, None], [name])[1]
+        strong += nonfinite_problems(columns.pop(name)[None, :, None], [name])[1]
 
-    if columns:
-        worst_rhat = _worst_rhat(columns, n_chains)
-        if worst_rhat is not None and (problem := rhat_problem(*worst_rhat)):
-            found.append(problem)
+    worst_rhat = _worst_rhat(columns, n_chains) if columns else None
+    worst_ess = None
+    if worst_rhat is not None and (problem := rhat_problem(*worst_rhat)):
+        strong.append(problem)
 
     if backend == _SMC_BACKEND:
         smc_problem = smc_ess_problem(diagnostics)
         if smc_problem is not None:
-            found.append(smc_problem)
+            strong.append(smc_problem)
     elif columns:
         worst_ess = _worst_ess(columns, n_chains)
         if worst_ess is not None and (problem := ess_problem(*worst_ess)):
-            found.append(problem)
+            strong.append(problem)
     if diagnostics.get("frac_max_depth") is not None and (
         problem := tree_depth_problem(float(diagnostics["frac_max_depth"]))
     ):
-        found.append(problem)
+        strong.append(problem)
+
+    mild = _quality_bar_problems(posterior, backend, n_chains, columns, worst_rhat, worst_ess)
+    return strong, mild
+
+
+def _quality_bar_problems(
+    posterior,
+    backend: str,
+    n_chains: int,
+    columns: dict[str, np.ndarray],
+    worst_rhat: tuple[float, str] | None,
+    worst_ess: tuple[float, str, int] | None,
+) -> list[str]:
+    """Short phrases for a chain-sampler run that misses the usual quality bar.
+
+    Never for the SMC backend: its health is judged by the particle ESS, not by chain
+    diagnostics. ``worst_rhat`` and ``worst_ess`` are computed once by the caller and
+    passed in, never recomputed here.
+    """
+    if backend == _SMC_BACKEND or not columns:
+        return []
+    found = []
+    if worst_rhat is not None and worst_rhat[0] >= RHAT_MAX:
+        value, name = worst_rhat
+        found.append(f"R-hat {value:.3f} for '{name}' (at or above {RHAT_MAX})")
+    if worst_ess is not None and worst_ess[0] <= ESS_TOTAL_MIN:
+        value, name, n_draws = worst_ess
+        found.append(
+            f"ESS {value:.0f} for '{name}' from {n_draws} draws (at or below {ESS_TOTAL_MIN:g})"
+        )
+    n_divergent = (posterior.diagnostics or {}).get("n_divergent")
+    if n_divergent is not None:
+        share = float(n_divergent) / int(next(iter(columns.values())).size)
+        if share > DIVERGENT_FRACTION_MAX:
+            found.append(f"{share:.1%} divergent draws (above {DIVERGENT_FRACTION_MAX:.0%})")
     return found
 
 
 def check_sampler_convergence(posterior, *, backend: str):
     """Warn once when a finished MCMC or SMC run is not supported by its draws.
 
-    Emits at most one :class:`RuntimeWarning` naming the backend and the worst
-    parameter, and records the verdict in ``posterior.diagnostics`` under
-    ``"convergence_warning"``: the warning text, or ``None`` for a clean run.
+    A clear failure (split R-hat above :data:`RHAT_WARN`, bulk ESS below
+    :data:`ESS_FRACTION_WARN` of the draws, saturated trees, non-finite draws, or a
+    degenerate SMC population) emits one :class:`RuntimeWarning` naming the backend and
+    the worst parameter. The text is recorded in ``posterior.diagnostics`` under
+    ``"convergence_warning"``, which is ``None`` otherwise.
+
+    A run without a clear failure that misses the usual quality bar (split R-hat at or
+    above :data:`RHAT_MAX`, bulk ESS at or below :data:`ESS_TOTAL_MIN`, or a share of
+    divergent draws above :data:`DIVERGENT_FRACTION_MAX`) emits one :class:`UserWarning`
+    instead. Its text is recorded under ``"convergence_note"``, which is ``None`` otherwise.
+
     The sampling itself is not touched.
 
     Parameters
@@ -171,23 +231,35 @@ def check_sampler_convergence(posterior, *, backend: str):
     Returns
     -------
     Posterior
-        The same object, with ``diagnostics["convergence_warning"]`` set.
+        The same object, with ``diagnostics["convergence_warning"]`` and
+        ``diagnostics["convergence_note"]`` set.
     """
     if posterior.samples is None:
         return posterior
 
-    found = _problems(posterior, backend)
+    strong, mild = _problems(posterior, backend)
     message = None
-    if found:
+    note = None
+    if strong:
         message = (
             f"{backend}: the run does not support its posterior summaries: "
-            f"{'; '.join(found)}. The draws have not mixed or carry too little "
+            f"{'; '.join(strong)}. The draws have not mixed or carry too little "
             "information. Run longer or with more warmup, or use a sampler that mixes "
             "for this model (mcmc_nuts for a low-dimensional target)."
         )
         warnings.warn(message, RuntimeWarning, stacklevel=3)
+    elif mild:
+        note = (
+            f"{backend}: the run misses the usual quality bar: "
+            f"{'; '.join(mild)}. Run longer: raise n_warmup and n_samples."
+        )
+        warnings.warn(note, UserWarning, stacklevel=3)
 
-    posterior.diagnostics = {**(posterior.diagnostics or {}), "convergence_warning": message}
+    posterior.diagnostics = {
+        **(posterior.diagnostics or {}),
+        "convergence_warning": message,
+        "convergence_note": note,
+    }
     return posterior
 
 

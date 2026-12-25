@@ -21,8 +21,13 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tengri.analysis.diagnostics.autocorrelation import RHAT_MAX
 from tengri.inference.posterior import Posterior
-from tengri.inference.sampler_health import check_sampler_convergence
+from tengri.inference.sampler_health import (
+    _worst_ess,
+    _worst_rhat,
+    check_sampler_convergence,
+)
 
 pytestmark = pytest.mark.regression_bug
 
@@ -113,6 +118,109 @@ class TestSharedConvergenceCheck:
         assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
         assert post.diagnostics["convergence_warning"] is None
 
+    def test_rhat_just_above_the_quality_bar_warns_user_once(self, recwarn):
+        """Two chains shifted slightly: split R-hat between 1.03 and 1.09, ESS above 400."""
+        rng = np.random.default_rng(11)
+        n = 500
+        chains = np.concatenate([rng.normal(0.0, 1.0, n), rng.normal(0.5, 1.0, n)])
+        post = _posterior(
+            {"sfh_dpl_log_total_mass": chains},
+            {"n_chains": 2, "n_samples": n},
+        )
+
+        value, name = _worst_rhat({"sfh_dpl_log_total_mass": chains}, 2)
+        assert 1.03 <= value <= 1.09
+        assert name == "sfh_dpl_log_total_mass"
+        worst = _worst_ess({"sfh_dpl_log_total_mass": chains}, 2)
+        assert worst is not None and worst[0] > 400
+
+        check_sampler_convergence(post, backend="mcmc_ghmc")
+
+        user = [w for w in recwarn if issubclass(w.category, UserWarning)]
+        assert len(user) == 1
+        assert "sfh_dpl_log_total_mass" in str(user[0].message)
+        assert "R-hat" in str(user[0].message)
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+        assert post.diagnostics["convergence_warning"] is None
+        assert post.diagnostics["convergence_note"] is not None
+        assert "R-hat" in post.diagnostics["convergence_note"]
+
+    def test_well_mixed_long_chains_are_silent(self, recwarn):
+        """Well mixed chains with R-hat below 1.01 and no divergences: no warning at all."""
+        rng = np.random.default_rng(11)
+        n = 800
+        draws = rng.normal(0.0, 1.0, 2 * n)
+        post = _posterior(
+            {"x": draws},
+            {"n_chains": 2, "n_samples": n, "n_divergent": 0},
+        )
+
+        value, _name = _worst_rhat({"x": draws}, 2)
+        assert value < RHAT_MAX
+
+        check_sampler_convergence(post, backend="mcmc_nuts")
+
+        assert not [w for w in recwarn if issubclass(w.category, (RuntimeWarning, UserWarning))]
+        assert post.diagnostics["convergence_warning"] is None
+        assert post.diagnostics["convergence_note"] is None
+
+    @pytest.mark.parametrize("n_divergent, expect_warning", [(20, True), (10, False)])
+    def test_divergent_share_above_one_percent_warns(
+        self, recwarn, n_divergent: int, expect_warning: bool
+    ):
+        """2 % divergent draws miss the quality bar; exactly 1 % does not."""
+        rng = np.random.default_rng(5)
+        n = 500
+        draws = rng.normal(0.0, 1.0, 2 * n)
+        post = _posterior(
+            {"x": draws},
+            {"n_chains": 2, "n_samples": n, "n_divergent": n_divergent},
+        )
+
+        check_sampler_convergence(post, backend="mcmc_nuts")
+
+        user = [w for w in recwarn if issubclass(w.category, UserWarning)]
+        if expect_warning:
+            assert len(user) == 1
+            assert "divergent" in str(user[0].message)
+        else:
+            assert not user
+        assert post.diagnostics["convergence_warning"] is None
+        assert (post.diagnostics["convergence_note"] is not None) is expect_warning
+
+    def test_only_three_hundred_draws_warns_on_ess(self, recwarn):
+        """Well mixed chains with 300 draws in total: ESS below 400 misses the bar."""
+        rng = np.random.default_rng(13)
+        n = 150
+        draws = rng.normal(0.0, 1.0, 2 * n)
+        post = _posterior({"x": draws}, {"n_chains": 2, "n_samples": n})
+
+        value, _name = _worst_rhat({"x": draws}, 2)
+        assert value < RHAT_MAX
+
+        check_sampler_convergence(post, backend="mcmc_ghmc")
+
+        user = [w for w in recwarn if issubclass(w.category, UserWarning)]
+        assert len(user) == 1
+        assert "ESS" in str(user[0].message)
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+        assert post.diagnostics["convergence_warning"] is None
+        assert "ESS" in post.diagnostics["convergence_note"]
+
+    def test_bad_rhat_keeps_the_runtime_warning_and_no_note(self, recwarn):
+        """R-hat far above 1.1: only the strong warning fires, and the note is None."""
+        rng = np.random.default_rng(17)
+        n = 400
+        chains = np.concatenate([rng.normal(0.0, 1.0, n), rng.normal(8.0, 1.0, n)])
+        post = _posterior({"x": chains}, {"n_chains": 2, "n_samples": n})
+
+        with pytest.warns(RuntimeWarning, match="mcmc_ghmc"):
+            check_sampler_convergence(post, backend="mcmc_ghmc")
+
+        assert not [w for w in recwarn if issubclass(w.category, UserWarning)]
+        assert post.diagnostics["convergence_warning"] is not None
+        assert post.diagnostics["convergence_note"] is None
+
     def test_smc_degenerate_population_warns_on_particle_ess(self):
         """SMC with 10.4 effective particles of 512 is flagged, as in #3456."""
         draws = _RNG.normal(0.0, 1.0, 512)
@@ -124,6 +232,21 @@ class TestSharedConvergenceCheck:
         with pytest.warns(RuntimeWarning, match="mcmc_smc"):
             check_sampler_convergence(post, backend="mcmc_smc")
         assert "particle ESS" in post.diagnostics["convergence_warning"]
+
+    def test_healthy_smc_population_gets_no_chain_quality_note(self, recwarn):
+        """R-hat of 1.03 to 1.09 from the particle order: the bar is for chains, not for SMC."""
+        rng = np.random.default_rng(11)
+        draws = np.concatenate([rng.normal(0.0, 1.0, 500), rng.normal(0.5, 1.0, 500)])
+        post = _posterior(
+            {"x": draws},
+            {"n_chains": 1, "n_samples": 1000, "n_particles": 1000, "min_ancestor_ess": 800.0},
+        )
+        assert 1.03 <= _worst_rhat({"x": draws}, 1)[0] <= 1.09
+
+        check_sampler_convergence(post, backend="mcmc_smc")
+
+        assert not [w for w in recwarn if issubclass(w.category, (RuntimeWarning, UserWarning))]
+        assert post.diagnostics["convergence_note"] is None
 
     def test_smc_healthy_population_is_silent(self, recwarn):
         """A population with ancestor ESS near the particle count does not warn."""
