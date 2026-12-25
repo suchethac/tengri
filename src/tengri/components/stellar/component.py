@@ -309,14 +309,13 @@ def _is_periodic(fn):
     return periodic in getattr(fn, "member_fns", (fn,))
 
 
-def _apply_gp_field(
-    sfr_history, params, n_grid, log_age_grid, field_model: str, centering: float = 1.0
-):
-    """Apply the multiplicative GP-field modulation to a smooth SFR history.
+def _gp_field_factor(params, n_grid, log_age_grid, field_model: str, centering: float = 1.0):
+    """The multiplicative GP-field modulation of a smooth SFR history, at the field's nodes.
 
     :math:`\\mathrm{SFR}(t) = \\mathrm{SFR}_{\\rm mean}(t)\\,\\exp(x(t) - K_0/2)`,
     where :math:`x(t)` is the PSD-governed Gaussian process and :math:`K_0/2` is
-    the log-normal bias correction (so the ensemble mean is preserved). The single
+    the log-normal bias correction (so the ensemble mean is preserved). This returns
+    :math:`\\exp(x - K_0/2)`; :func:`_field_sfh_closure` multiplies it in. The single
     source of the field modulation; shared by :meth:`StellarSEDComponent.apply`
     (exact SED) and :meth:`StellarSEDComponent.compute_joint_weights` (fast
     line/nebular window LUT) so the two paths cannot diverge.
@@ -333,22 +332,12 @@ def _apply_gp_field(
     support-restricted integral also equals the declaration exactly, on
     every draw.
 
-    **Resolution at xi = 0.** With the field on, the weights are built from the
-    modulated history on the ``n_grid`` log grid, interpolated to the SSP ages;
-    with the field off, the SFR is evaluated at the SSP ages directly. At
-    ``xi = 0`` the modulation is the constant ``exp(-K_0/2)``, which the mass pin
-    removes, so the two weight sets differ only by that interpolation. Measured
-    (z = 0.1, delta metallicity, max abs weight difference; the same for a
-    parametric family on ``origin/main``): smooth families fall with ``n_grid``
-    (``dpl``: 4.4e-3 at 64, 1.3e-3 at 128, 5.1e-4 at 256, 1.0e-4 at 512);
-    a history with steps or kinks (``continuity``, a table) stays near 2e-3 at 512
-    (table: 6.1e-3, 1.8e-3, 4.9e-3, 2.1e-3 at 64, 128, 256, 512). The formed mass
-    is identical.
+    **At xi = 0** the modulation is the constant ``exp(-K_0/2)``, which the mass pin
+    removes, so the weights match the field-off weights up to the extra quadrature
+    knots at the field's nodes.
 
     Parameters
     ----------
-    sfr_history : ndarray, shape (n_grid,)
-        Smooth (mean) SFR on the lookback grid [Msun/yr].
     params : Mapping
         Free-parameter dict carrying ``sfh_field_psd_sigma`` [dex],
         ``sfh_field_psd_tau_myr`` [Myr], and the latent ``sfh_field_xi``.
@@ -369,7 +358,7 @@ def _apply_gp_field(
     Returns
     -------
     ndarray, shape (n_grid,)
-        Field-modulated SFR history [Msun/yr].
+        ``exp(x - K_0/2)`` at the field's lookback nodes [dimensionless].
 
     Notes
     -----
@@ -397,7 +386,7 @@ def _apply_gp_field(
         log_age_grid=log_age_grid,
         centering=centering,
     )
-    return sfr_history * jnp.exp(gp_x - k0_half)
+    return jnp.exp(gp_x - k0_half)
 
 
 #: Dense-integrand sub-samples per SSP age interval for SFH families whose
@@ -2183,29 +2172,56 @@ def _build_dsps_sfh_table(age_yr, sfr, t_obs_gyr, add_young_knot=False):
 from tengri.components.lyc import LYMAN_LIMIT_AA, edge_trapezoid, log10_lyc_luminosity
 
 
-def _field_sfh_closure(sfh_lbt_grid, sfr_history):
-    """Interp closure + lookback knots for a correlated-field history (#2684).
+def _field_sfh_closure(sfh_lbt_grid, factor, mean_fn, mean_tab_lbt_yr=None):
+    """A mean history times its correlated-field modulation, at any lookback age.
 
-    The field draw defines SFR at its own lookback nodes ``sfh_lbt_grid``; the
-    history between nodes is the linear interpolation of the draw (edge-clamped
-    outside). Both age kernels consume this one function: the cloud-in-cell
-    integrand takes the nodes as exact knots (as for ``sfh_model='table'``) and
-    the DSPS table samples it at the refined lookbacks.
+    The field draw defines the modulation at its own lookback nodes; between nodes
+
+    .. math::
+        \\mathrm{SFR}(t) = \\mathrm{SFR}_{\\rm mean}(t)\\,
+        \\mathrm{interp}(t;\\, t_k, \\exp(x_k - K_0/2))
+
+    with :math:`t` the lookback age [yr], :math:`t_k` the nodes [yr] and the
+    interpolation linear in :math:`t` (edge-clamped outside). The mean is evaluated at
+    :math:`t` itself, so its onset and bin edges stay where its parameters put them
+    (#4367); they and the nodes are the exact knots of the integrand.
+
+    Parameters
+    ----------
+    sfh_lbt_grid : ndarray, shape (n_grid,)
+        The field's lookback nodes [yr], ascending.
+    factor : ndarray, shape (n_grid,)
+        The modulation at the nodes [dimensionless], from :func:`_gp_field_factor`.
+    mean_fn : callable
+        ``mean_fn(age_yr, **kwargs) -> SFR [Msun/yr]``.
+    mean_tab_lbt_yr : ndarray, optional
+        The lookback nodes [yr] of a tabulated mean.
 
     Returns
     -------
     sfh_fn : callable
-        ``f(age_yr, **kwargs) -> SFR [Msun/yr]``.
-    lbt_yr : ndarray
-        The field's lookback nodes [yr] (ascending), the exact-knot edge set.
+        ``f(age_yr, **kwargs) -> SFR [Msun/yr]``, carrying ``member_knots_yr`` and
+        ``member_fns`` for knot discovery.
+    tab_lbt_yr : ndarray or None
+        The knots [yr] of a tabulated mean with the field's nodes, else None.
     """
 
-    def sfh_fn(age_yr, /, **_kw):
+    def sfh_fn(age_yr, /, **kw):
         # Positional-only: a family carrying its own ``age_yr`` kwarg (buat08,
         # sfh2exp, periodic) must not collide with the lookback argument.
-        return jnp.interp(age_yr, sfh_lbt_grid, sfr_history)
+        return mean_fn(age_yr, **kw) * jnp.interp(age_yr, sfh_lbt_grid, factor)
 
-    return sfh_fn, sfh_lbt_grid
+    def member_knots_yr(kw):
+        edges_yr = _sfh_bin_edges_yr(mean_fn, kw)
+        if edges_yr is None:
+            return sfh_lbt_grid
+        return jnp.sort(jnp.concatenate([sfh_lbt_grid, edges_yr]))
+
+    sfh_fn.member_knots_yr = member_knots_yr
+    sfh_fn.member_fns = getattr(mean_fn, "member_fns", (mean_fn,))
+    if mean_tab_lbt_yr is None:
+        return sfh_fn, None
+    return sfh_fn, jnp.sort(jnp.concatenate([sfh_lbt_grid, mean_tab_lbt_yr]))
 
 
 from tengri.components.stellar.sps.dsps_wrapper import with_flux
@@ -2401,10 +2417,10 @@ class StellarSEDComponentConfig(SEDComponentConfig):
         parametric/bursty variants.
     field : bool
         If ``True``, applies stochastic log-normal GP modulation to the mean SFH.
-        Default ``False`` (no field). The GP field draw is defined on the
-        coarse SSP lookback grid; the history between its nodes is the linear
-        interpolation of the draw, and both ``age_kernel`` names integrate it
-        with the nodes as exact knots (#2684).
+        Default ``False`` (no field). The modulation is defined on the ``n_grid``
+        lookback nodes and interpolated linearly between them; the mean history is
+        evaluated at every age, and both ``age_kernel`` names integrate the product
+        with the nodes and the mean's own edges as exact knots (#2684, #4367).
     n_grid : int
         Lookback-time grid resolution for SFH evaluation and the published
         ``state.derived["sfh_grid_lbt_yr"]`` array.
@@ -2940,10 +2956,14 @@ def evaluate_sfh(
     # ensemble mean equals SFR_mean. ``compute_field_gp`` lives in
     # the SFH registry next to the prior on ``sfh_field_xi``.
     if config.field:
-        sfr_history = _apply_gp_field(
-            sfr_history, params, n_grid, log_age_grid, config.field_model, config.field_centering
+        field_factor = _gp_field_factor(
+            params, n_grid, log_age_grid, config.field_model, config.field_centering
         )
-        _age_sfh_fn, _age_tab_lbt_yr = _field_sfh_closure(sfh_lbt_grid, sfr_history)
+        sfr_history = sfr_history * field_factor
+        _age_sfh_fn, _age_tab_lbt_yr = _field_sfh_closure(
+            sfh_lbt_grid, field_factor, sfh_fn, _tab_lbt_yr
+        )
+        sfh_spec_fn = _age_sfh_fn
     else:
         _age_sfh_fn, _age_tab_lbt_yr = sfh_fn, _tab_lbt_yr
 
@@ -2957,13 +2977,9 @@ def evaluate_sfh(
     # ``_renormalize_to_mass``, so total mass formed = ``10**log_total_mass``
     # exactly. See suchethac/tengri#385.
     #
-    # The GP-field path still goes through the log grid: ``compute_field_gp``
-    # builds its DRW kernel keyed on ``n_grid`` and ``d_log_age``, so the
-    # GP draw lives on the lookback grid by construction.
-    if config.field:
-        sfr_on_ssp = jnp.interp(ssp_ages_yr, sfh_lbt_grid, sfr_history)
-    else:
-        sfr_on_ssp = sfh_fn(ssp_ages_yr, **sfh_kwargs)
+    # With the GP field only the modulation is interpolated from the log grid its
+    # kernel is built on; the mean is still evaluated at the SSP ages (#4367).
+    sfr_on_ssp = _age_sfh_fn(ssp_ages_yr, **sfh_kwargs)
     return _SfhOnSspAges(
         log_age_grid=log_age_grid,
         sfh_lbt_grid=sfh_lbt_grid,

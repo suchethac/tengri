@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """#2684: ``age_kernel='cic'`` integrates a correlated-field history.
 
-A field draw defines the SFR at its own lookback nodes; the history between
-nodes is the linear interpolation of the draw. The cloud-in-cell kernel takes
-the nodes as exact knots (the rule it already applies to a tabulated history);
+A field draw defines the modulation of the mean history at its own lookback nodes,
+interpolated linearly between them. The cloud-in-cell kernel takes the nodes as exact
+knots (the rule it already applies to a tabulated history);
 ``dsps`` names the same integration (#2683), so the two agree to round-off. The
 formed mass equals the declaration on both.
 """
@@ -76,8 +76,12 @@ def test_both_kernels_build_conserve_mass_and_track_the_truth(ssp, obs, name, se
         phot[kernel] = np.asarray(m.predict_photometry(p))
     declared = 10.0 ** logm["cic"]
     assert abs(10.0 ** logm["dsps"] / declared - 1.0) <= 1e-9
-    monkeypatch.setattr(stellar_component, "INTEGRAND_FACTOR_TABULATED", TRUTH_FACTOR)
+    monkeypatch.setattr(stellar_component, "INTEGRAND_FACTOR_PARAMETRIC", TRUTH_FACTOR)
+    jax.clear_caches()  # a kernel compiled at the shipped factor would be its own truth
     truth = _age_marginal(_build(ssp, obs, "cic", spec), p)
+    monkeypatch.undo()
+    jax.clear_caches()
+    assert not np.array_equal(truth, marg["cic"]), "the truth was not refined"
     tv = {k: 0.5 * float(np.abs(w - truth).sum()) for k, w in marg.items()}
     bound = TV_BOUNDS[name]
     for kernel in ("cic", "dsps"):

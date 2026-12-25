@@ -299,7 +299,7 @@ def test_prior_curves_equal_the_registry_sfr(sfh, field):
                 grid_yr, **kwargs, **age_universe_kwargs(family if composite else family[0], Z_OBS)
             )
             if field:
-                reference = C._apply_gp_field(reference, row, 256, make_log_age_grid(256), "drw")
+                reference *= C._gp_field_factor(row, 256, make_log_age_grid(256), "drw")
             assert reference.devices() == {cpu}
             ref = np.asarray(reference)
             # Scale-relative: the far-past endpoint is 0 against ~1e-193 roundoff, which a

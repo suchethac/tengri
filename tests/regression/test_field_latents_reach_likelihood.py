@@ -268,7 +268,7 @@ def test_sampler_spelling_alone_does_not_reach_the_flux_path():
     A dict carrying only the sampler's ``psd_xi`` produces the CORRECT SFH --
     ``_get_internal_params`` accepts both spellings -- but the forward pipeline
     filters params down to declared names, so the latents never reach
-    ``_apply_gp_field`` and the photometry is computed from the smooth history.
+    ``_gp_field_factor`` and the photometry is computed from the smooth history.
     Right SFH, wrong flux: strictly worse than being uniformly wrong, because
     the SFH plot looks right while the fluxes silently do not match it.
 

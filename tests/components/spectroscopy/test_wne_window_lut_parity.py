@@ -432,7 +432,7 @@ def test_compute_joint_weights_supports_field_sfh():
     The field modulates the SFR on the lookback grid; its only effect on the
     SED-free weights is a modulation of the (met, age) distribution — which the
     window LUT consumes — so ``compute_joint_weights`` returns valid, normalized
-    weights (field-aware, via the shared ``_apply_gp_field`` + the same DSPS weight
+    weights (field-aware, via the shared ``_gp_field_factor`` + the same DSPS weight
     function ``apply()`` uses, incl. the #821 youngest-bin correction) rather than
     raising. This is what lets the fast line/nebular/index path serve the field.
     """
