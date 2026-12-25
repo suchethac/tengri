@@ -139,7 +139,7 @@ class TestSubblockComponentsZeroForMonolithicViaPredictSed:
                 "all_params": Fixed(DEFAULT),
             },
             agn={
-                "type": "multicolor_agn",
+                "type": "skirtor_stalevski",
                 "all_params": Fixed(DEFAULT),
                 "agn_log_lbol": Fixed(12.0),
             },

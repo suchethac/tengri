@@ -27,8 +27,8 @@ conflated
 --------------------------------------------------------------------------
 1. **Per-galaxy adaptation inside the vmap** — what this module does, for all
    three samplers it carries. Each lane adapts to its own posterior.
-2. **One adaptation on the first galaxy, reused for all** —
-   the removed ``Fitter.fit_batch``. Cheaper, and *wrong for a catalog*: every
+2. **One adaptation on the first galaxy, reused for all**.
+   Cheaper, and *wrong for a catalog*: every
    galaxy's step size would then be a function of whichever galaxy happened to
    be first, so its posterior would depend on batch composition.
 3. **Adaptation across a chain ensemble** — ChEES (and MEADS). This is a third
@@ -914,7 +914,7 @@ def build_catalog_mcmc_engine(
                     n_folds,
                     float(rewhiten_at),
                 )
-                return positions, divergent
+                return positions, divergent, None
             if sampler == "chees":
                 # This galaxy's OWN ChEES adaptation, over an ensemble of ``ensemble_size``
                 # chains that all target THIS galaxy's posterior: per-galaxy adaptation,
@@ -938,7 +938,7 @@ def build_catalog_mcmc_engine(
                     mass_matrix_estimation,
                     None if chain_jitter is None else float(chain_jitter),
                 )
-                return positions, divergent
+                return positions, divergent, None
             settings = {
                 "n_warmup": n_warmup,
                 "n_leapfrog": n_leapfrog,
@@ -962,14 +962,17 @@ def build_catalog_mcmc_engine(
                 chain_jitter=chain_jitter,
             )
             positions, divergent = draws.position, draws.divergent
+            expansions = draws.extras.get("expansions")
             if divergent is None:  # Metropolis-corrected first-order families report none
                 divergent = jnp.zeros(positions.shape[:-1], dtype=bool)
             if n_chains == 1:
                 positions, divergent = positions[None], divergent[None]
-            return positions, divergent
+                if expansions is not None:
+                    expansions = expansions[None]
+            return positions, divergent, expansions
 
         native_dense = bool(use_dense) or (dense_requested and sampler in DENSE_FAMILIES)
-        positions, divergent = one_pass(
+        positions, divergent, expansions = one_pass(
             sample_init, sample_logdensity, sample_args, None, native_dense
         )
         fallback = jnp.asarray(False)
@@ -983,7 +986,7 @@ def build_catalog_mcmc_engine(
             pilot = positions[:, pilot_burn:].reshape(-1, dim)
             usable = ~divergent[:, pilot_burn:].reshape(-1) & jnp.all(jnp.isfinite(pilot), axis=-1)
             mu, factor, fallback = pilot_whitening(pilot, usable)
-            dense_positions, dense_divergent = one_pass(
+            dense_positions, dense_divergent, dense_expansions = one_pass(
                 jax.scipy.linalg.solve_triangular(factor, sample_init - mu, lower=True),
                 whiten_logdensity(sample_logdensity),
                 (mu, factor, sample_args),
@@ -993,6 +996,9 @@ def build_catalog_mcmc_engine(
             dense_positions = mu + dense_positions @ factor.T
             positions = jnp.where(fallback, positions, dense_positions)
             divergent = jnp.where(fallback, divergent, dense_divergent)
+            if expansions is not None and dense_expansions is not None:
+                expansions = jnp.where(fallback, expansions, dense_expansions)
+        expansions = None if expansions is None else expansions[:, n_burn:].reshape(-1)
         positions = restore(positions[:, n_burn:])
         divergent = divergent[:, n_burn:]
         if sampler == "ghmc" and precond is not None:
@@ -1002,6 +1008,8 @@ def build_catalog_mcmc_engine(
             divergent = divergent | ~metric_ok
         positions = positions.reshape(-1, positions.shape[-1])
         divergent = divergent.reshape(-1)
+        if return_metric_info and expansions is not None:
+            return positions, divergent, fallback, expansions
         if return_metric_info:
             return positions, divergent, fallback
         return positions, divergent

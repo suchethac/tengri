@@ -186,8 +186,8 @@ def test_e_refuses_window_beyond_rest_grid(ssp):
 
 
 def test_e_refuses_window_on_a_non_composable_model(ssp):
-    """(e) A window on a monolithic AGN model is refused at build, naming 'composable'."""
-    with pytest.raises(ParameterError, match="composable"):
+    """(e) A window on a self-contained AGN model is refused at build, naming 'composable'."""
+    with pytest.raises(ParameterError, match="needs the composable AGN"):
         SEDModel.build(
             ssp_data=ssp,
             sfh=_SFH,
@@ -202,7 +202,7 @@ def test_e_refuses_window_on_a_non_composable_model(ssp):
             neb={"type": "none"},
             redshift=Fixed(0.0),
             agn={
-                "type": "skirtor",
+                "type": "skirtor_stalevski",
                 "all_params": Fixed(DEFAULT),
                 "agn_ir_frac": Fixed(0.3),
                 "ir_frac_window": (5.0, 20.0),

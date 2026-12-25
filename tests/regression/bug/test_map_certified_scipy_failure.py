@@ -22,7 +22,7 @@ def test_stationary_scipy_failure_does_not_continue():
         return 0.5 * curvature * jnp.sum(x**2)
 
     point, nlp, grad_norm, decrement, converged, attempts, reason = _certify_map_point(
-        loss, stop, scipy_success=False, n_steps=10, gtol=gtol
+        loss, stop, n_steps=10, gtol=gtol
     )
 
     assert attempts == 1
