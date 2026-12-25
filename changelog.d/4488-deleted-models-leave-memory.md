@@ -1,0 +1,2 @@
+Fixed
+- Deleting a fitted model now frees its memory. Every NUTS, HMC and other MCMC fit used to leave the model, its tables and its compiled sampler programs in memory for the rest of the session, so a script that builds and fits one model after another grew with each one. The programs now belong to the model and go when it goes; tengri keeps the compiled prediction programs of the last four different model structures, each with the model that built it, so that rebuilding the same model is quick, and `tengri.gc()` releases those too. Draws are unchanged. (#4488)
