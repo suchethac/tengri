@@ -29,6 +29,7 @@ from tengri.utils.gaussian_segments import (
     gaussian_exp_moments_between_edges,
 )
 from tengri.utils.physics_constants import C_KM_S as _C_KM_S, GAUSSIAN_FWHM_PER_SIGMA
+from tengri.utils.scale import ScaledDistance
 
 # ── SSP library spectral resolutions (velocity dispersion in km/s) ──
 # Flat fallback used only when the loaded SSP grid has no per-wavelength
@@ -1716,7 +1717,7 @@ def project_spectrum(
     wave_rest: jnp.ndarray,
     wave_obs: jnp.ndarray,
     redshift: float,
-    dl_cm: float,
+    dl_cm: float | ScaledDistance,
     *,
     resolution: jnp.ndarray | float | None = None,
     sigma_lib_kms: jnp.ndarray | float = 0.0,
@@ -1753,7 +1754,7 @@ def project_spectrum(
         Observed-frame wavelength at each spectral pixel [Angstrom].
     redshift : float
         Source redshift z.
-    dl_cm : float
+    dl_cm : float or ScaledDistance
         Luminosity distance [cm].
     resolution : float, array, or None
         Spectral resolution :math:`R(\lambda) = \lambda / \Delta\lambda`.
@@ -1955,7 +1956,7 @@ def compute_spectrum(
     wave_rest: jnp.ndarray,
     wave_obs: jnp.ndarray,
     redshift: float,
-    dl_cm: float,
+    dl_cm: float | ScaledDistance,
     has_lyc_edge: bool = False,
 ) -> jnp.ndarray:
     """Compute observed spectrum at arbitrary pixel wavelengths.
@@ -1975,7 +1976,7 @@ def compute_spectrum(
         Observed-frame wavelength at each spectral pixel [Angstrom].
     redshift : float
         Source redshift z.
-    dl_cm : float
+    dl_cm : float or ScaledDistance
         Luminosity distance [cm].
     has_lyc_edge : bool, optional
         Interpolate the model cell straddling the Lyman edge with the step
@@ -2051,7 +2052,7 @@ def compute_spectrum_lattice_lsf(
     wave_rest: jnp.ndarray,
     wave_obs: jnp.ndarray,
     redshift: float,
-    dl_cm: float,
+    dl_cm: float | ScaledDistance,
     *,
     resolution: jnp.ndarray | float,
     span: tuple[float | jnp.ndarray, int] | None,
@@ -2091,7 +2092,7 @@ def compute_spectrum_lattice_lsf(
         Observed pixel centers [Angstrom].
     redshift : float
         Source redshift.
-    dl_cm : float
+    dl_cm : float or ScaledDistance
         Luminosity distance [cm].
     resolution : float or ndarray, shape (n_pix,)
         Resolving power :math:`R = \lambda / \mathrm{FWHM}` at each pixel.
@@ -2567,7 +2568,7 @@ def compute_spectrum_conserving(
     wave_rest: jnp.ndarray,
     wave_obs: jnp.ndarray,
     redshift: float,
-    dl_cm: float,
+    dl_cm: float | ScaledDistance,
     has_lyc_edge: bool = False,
 ) -> jnp.ndarray:
     """Flux-conserving twin of :func:`compute_spectrum`.
