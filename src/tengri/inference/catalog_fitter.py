@@ -1296,16 +1296,25 @@ class _CatalogFitterOriginal:
         # Per-age auto table (deferred at construction): gate on evaluations x galaxies.
         # Below break-even the exact path serves the catalog and the decline is recorded.
         if self._per_age_deferred:
-            from tengri.inference.fitter import _per_age_evaluations, _per_age_gate
+            from tengri.inference.evaluation_count import (
+                likelihood_evaluations,
+                signature_defaults,
+            )
+            from tengri.inference.fitter import _per_age_gate
 
-            try:
-                from tengri.parameters.defaults import get_inference_defaults
-
-                count_kwargs = {**get_inference_defaults(method), **kwargs}
-            except (ImportError, FileNotFoundError, OSError):
-                count_kwargs = dict(kwargs)
-
-            evals = _per_age_evaluations(method, count_kwargs) * self.n_galaxies
+            # The batched engines carry their own defaults; the rest run one Fitter per galaxy.
+            engine = None
+            if resolved in self._NATIVE_VMAPPABLE:
+                engine = self._run_native
+            elif resolved in _vmapped_mcmc_tags():
+                engine = self._run_native_mcmc
+            per_galaxy = likelihood_evaluations(
+                resolved,
+                kwargs,
+                n_dim=int(self.model.spec.n_latent),
+                engine_defaults=None if engine is None else signature_defaults(engine),
+            )
+            evals = None if per_galaxy is None else per_galaxy * self.n_galaxies
             build, message = _per_age_gate(self._per_age_source, evals)
             if build:
                 self._per_age_deferred = False
