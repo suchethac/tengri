@@ -55,12 +55,13 @@ def _proxy_fitter(spectroscopy, data, noise, **flags):
         observation=SimpleNamespace(spectroscopy=spectroscopy, n_data_phot=None),
         wave_obs=spectroscopy.wave_obs,
     )
+    spec = SimpleNamespace(all_params=[], free_params=[], untied=lambda: spec)
     return SimpleNamespace(
         data=jnp.asarray(data),
         noise=jnp.asarray(noise),
         data_type="spectroscopy",
         data_mask=None,
-        spec=SimpleNamespace(all_params=[], free_params=[]),
+        spec=spec,
         model=model,
         _calibration_marginalize=flags.get("cal", False),
         _has_spectroscopy=True,
@@ -126,6 +127,7 @@ def _fitter_data_args(spec, obs, noise):
         noise=jnp.asarray(noise),
         data_mask=None,
         presence=None,
+        spec_presence=None,
         _runtime_redshift=None,
         _params_override=None,
         _resolved_line_fluxes=lambda: None,

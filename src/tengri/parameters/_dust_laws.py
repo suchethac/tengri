@@ -1,20 +1,13 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Single owner of the (dust_law_bc, dust_law_diff) resolution rule.
 
-Two public surfaces each need to turn a caller's law-selection kwargs into a
-concrete ``(dust_law_bc, dust_law_diff)`` pair for a given ``dust_model``:
-:class:`~tengri.parameters.parameters.Parameters`'s flat-kwarg constructor
-(``_init_dust_config``) and ``SEDModel.from_config`` /
-``build_model_from_config`` (a single ``dust=``/``dust_attenuation_law=``
-string that must name both screens explicitly). Before this module the two
-resolutions were separate: ``_init_dust_config`` silently discarded
-``dust_law_diff`` on ``dust_model="single_component"`` (#2224), and
-``build_model_from_config`` set only ``dust_law_bc``, relying on
-``Parameters``'s own two-component inheritance to fill in the diffuse screen
-by accident of a default it never chose on purpose (#2021).
+Two callers need the concrete ``(dust_law_bc, dust_law_diff)`` pair for a given
+``dust_model``: :class:`~tengri.parameters.parameters.Parameters`
+(``_init_dust_config``) and the model table in ``tengri.registry``. Before this
+module ``_init_dust_config`` silently discarded ``dust_law_diff`` on
+``dust_model="single_component"`` (#2224).
 
-Pure string logic with no ``tengri`` imports, so both call sites -- one in
-``parameters/parameters.py``, one in ``forward/convenience.py`` -- share
+Pure string logic with no ``tengri`` imports, so both call sites share
 this module without a layering cycle, and the rule is testable without
 constructing a ``Parameters`` or loading any SSP data.
 
@@ -27,37 +20,6 @@ changed, from silent discard to an explicit refusal.
 
 from __future__ import annotations
 
-#: from_config's model-level dust name -> the law-registry key it selects.
-#: "charlot_fall" is the shipped ``[from_config] dust`` default (the classic
-#: Charlot & Fall 2000 two-screen model) but is not itself a registered
-#: attenuation law -- ``power_law`` is the law-registry anchor for that curve
-#: (``src/tengri/components/dust/laws/_registry.py``). Every other name
-#: from_config accepts (``"calzetti"``, ``"kl04"``, ...) already is a
-#: law-registry key and passes through unchanged.
-FROM_CONFIG_DUST_ALIASES: dict[str, str] = {"charlot_fall": "power_law"}
-
-
-def resolve_from_config_dust_law(dust: str) -> str:
-    """Resolve ``from_config``'s single dust string to a law-registry key.
-
-    Parameters
-    ----------
-    dust : str
-        The ``dust=`` / ``dust_attenuation_law=`` value from
-        ``SEDModel.from_config`` / ``build_model_from_config``, e.g.
-        ``"charlot_fall"``, ``"calzetti"``.
-
-    Returns
-    -------
-    str
-        A law-registry key, e.g. ``"power_law"``, ``"calzetti"``.
-
-    Notes
-    -----
-    **JIT-compatible**: no (construction-time Python).
-    """
-    return FROM_CONFIG_DUST_ALIASES.get(dust, dust)
-
 
 def resolve_dust_screen_laws(
     dust_model: str, law_bc: str | None, law_diff: str | None
@@ -65,10 +27,9 @@ def resolve_dust_screen_laws(
     """Resolve the birth-cloud / diffuse-ISM attenuation law pair.
 
     The single owner of the ``(dust_law_bc, dust_law_diff)`` pair for a given
-    ``dust_model``, shared by ``Parameters._init_dust_config`` (flat-kwarg
-    construction) and ``build_model_from_config`` (the ``from_config`` law
-    resolution, #2021) so the two public surfaces cannot disagree about what
-    a given triple of inputs means.
+    ``dust_model``, shared by ``Parameters._init_dust_config`` and
+    ``tengri.registry`` so the two cannot disagree about what a given triple of
+    inputs means.
 
     On ``dust_model="single_component"`` there is exactly one attenuation
     screen, so ``dust_law_diff`` has nothing to select: a lone

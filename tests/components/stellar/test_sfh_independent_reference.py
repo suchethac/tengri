@@ -40,9 +40,9 @@ from tengri.components.stellar.sfh.registry import (
     _NONPARAM_NAMES,
     SFH_REGISTRY,
     UNVALIDATED_SFH_TYPES,
-    kernel_param_map,
 )
 from tengri.cosmology import age_at_z
+from tengri.parameters.group_transforms import kernel_param_map
 
 pytestmark = pytest.mark.regression_bug
 

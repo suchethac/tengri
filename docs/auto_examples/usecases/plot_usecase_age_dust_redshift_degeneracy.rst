@@ -35,12 +35,12 @@ total stellar mass of each to match a reference r-band magnitude. This demonstra
 why multiwavelength observations (spectroscopy, X-ray, FIR) are critical for
 constraining both age and dust.
 
-See Papovich et al. 2001 (AJ, 122, 1) for the seminal discussion of this
+See Papovich et al. 2001 (ApJ, 559, 620) for the seminal discussion of this
 degeneracy in the context of Hubble Deep Field galaxies.
 
 References:
 
-- Papovich et al. 2001, AJ, 122, 1
+- Papovich et al. 2001, ApJ, 559, 620
 - Poggianti & Barbaro 1997, A&A, 325, 1025
 
 .. GENERATED FROM PYTHON SOURCE LINES 28-343

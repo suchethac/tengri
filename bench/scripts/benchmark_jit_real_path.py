@@ -103,7 +103,7 @@ def time_run(
         n_iterations=n_iter,
         n_samples=n_samp,
         n_posterior_samples=2,
-        forward_chunk_size=K,
+        chunk_size=K,
         verbose=False,
     )
     return time.perf_counter() - t0

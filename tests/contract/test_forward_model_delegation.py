@@ -109,7 +109,7 @@ def _model(ssp_data, observation):
 
 def _observation(kind):
     phot = Photometry.from_names(["galex_fuv", "sdss_g", "sdss_r", "2mass_ks"])
-    noise = NoiseModel(calibration_floor=0.01, student_t_dof=None)
+    noise = NoiseModel(noise_frac_cal=0.01, student_t_dof=None)
     if kind == "photometry":
         return Observation(photometry=phot, noise=noise)
     if kind == "line_fluxes":

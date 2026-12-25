@@ -77,7 +77,7 @@ def test_field_latents_receive_likelihood_gradient():
 
     ssp = load_ssp_data(str(_SSP))
     phot = Photometry.from_names(["galex_fuv", "galex_nuv", "sdss_g", "sdss_r", "2mass_ks"])
-    noise_model = NoiseModel(calibration_floor=0.01, student_t_dof=None)
+    noise_model = NoiseModel(noise_frac_cal=0.01, student_t_dof=None)
     observation = Observation(photometry=phot, noise=noise_model)
     model = _model(ssp, observation)
 
@@ -151,7 +151,7 @@ def test_posterior_params_evaluate_to_the_fitted_model():
     ssp = load_ssp_data(str(_SSP))
     phot = Photometry.from_names(["galex_fuv", "galex_nuv", "sdss_g", "sdss_r", "2mass_ks"])
     observation = Observation(
-        photometry=phot, noise=NoiseModel(calibration_floor=0.01, student_t_dof=None)
+        photometry=phot, noise=NoiseModel(noise_frac_cal=0.01, student_t_dof=None)
     )
     model = _model(ssp, observation)
 
@@ -212,7 +212,7 @@ def test_predict_sfh_native_grid_is_reachable_and_unresampled():
     ssp = load_ssp_data(str(_SSP))
     phot = Photometry.from_names(["galex_fuv", "sdss_g", "sdss_r", "2mass_ks"])
     observation = Observation(
-        photometry=phot, noise=NoiseModel(calibration_floor=0.01, student_t_dof=None)
+        photometry=phot, noise=NoiseModel(noise_frac_cal=0.01, student_t_dof=None)
     )
     model = _model(ssp, observation)
     params = dict(model.spec.sample(jax.random.PRNGKey(5)))
@@ -280,7 +280,7 @@ def test_sampler_spelling_alone_does_not_reach_the_flux_path():
     ssp = load_ssp_data(str(_SSP))
     phot = Photometry.from_names(["galex_fuv", "sdss_g", "sdss_r", "2mass_ks"])
     observation = Observation(
-        photometry=phot, noise=NoiseModel(calibration_floor=0.01, student_t_dof=None)
+        photometry=phot, noise=NoiseModel(noise_frac_cal=0.01, student_t_dof=None)
     )
     model = _model(ssp, observation)
 
@@ -339,7 +339,7 @@ def test_forward_model_supports_line_flux_fits():
     observation = Observation(
         photometry=phot,
         line_fluxes=lines,
-        noise=NoiseModel(calibration_floor=0.01, student_t_dof=None),
+        noise=NoiseModel(noise_frac_cal=0.01, student_t_dof=None),
     )
     model = _model(ssp, observation)
     forward = ForwardModel.build(sed=model, observation=observation)

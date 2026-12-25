@@ -6,8 +6,8 @@ Tests the surface-derived cache policy contract and the lean= deprecation path.
 
 import warnings
 
-import jax.numpy as jnp
 import pytest
+from tests._shared_mocks import mock_photometry
 
 from tengri import ForwardModel, SEDModel, recipes
 
@@ -54,8 +54,7 @@ class TestForwardPrewarm:
             **recipes.star_forming_photometry(),
         )
         fwd = ForwardModel.build(sed=sed)
-        data = jnp.ones(5)
-        noise = jnp.ones(5) * 0.1
+        data, noise = mock_photometry(fwd, 5)
 
         # Import Fitter to test directly
         from tengri.inference.fitter import Fitter
@@ -95,8 +94,7 @@ class TestForwardPrewarm:
             **recipes.star_forming_photometry(),
         )
         fwd = ForwardModel.build(sed=sed)
-        data = jnp.ones(5)
-        noise = jnp.ones(5) * 0.1
+        data, noise = mock_photometry(fwd, 5)
 
         keep_sigs = []
         orig = je.clear_shared_caches
@@ -147,6 +145,7 @@ class TestForwardPrewarm:
             **recipes.star_forming_photometry(),
         )
         fwd = ForwardModel.build(sed=sed)
+        data, noise = mock_photometry(fwd, 5)
         calls = []
         orig = je.clear_shared_caches
         monkeypatch.setattr(
@@ -155,7 +154,7 @@ class TestForwardPrewarm:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", DeprecationWarning)
             with persistent():
-                Fitter(fwd, data=jnp.ones(5), noise=jnp.ones(5) * 0.1).run("map", n_steps=3)
+                Fitter(fwd, data=data, noise=noise).run("map", n_steps=3)
         assert calls == [], "persistent() must not clear the cache (it was a no-op before)"
 
     @pytest.mark.slow

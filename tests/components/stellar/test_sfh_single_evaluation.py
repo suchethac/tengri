@@ -44,10 +44,10 @@ from tengri.components.stellar.sfh._prior_sampling import _bin_edges_for, _prior
 from tengri.components.stellar.sfh.registry import (
     SFH_REGISTRY,
     UNVALIDATED_SFH_TYPES,
-    kernel_param_map,
     resolve_sfh,
 )
 from tengri.cosmology import age_at_z
+from tengri.parameters.group_transforms import kernel_param_map
 from tengri.parameters.resolve import merge_fixed_params
 from tengri.parameters.timing import resolve_timing_fracs
 from tengri.protocols.component import ForwardState

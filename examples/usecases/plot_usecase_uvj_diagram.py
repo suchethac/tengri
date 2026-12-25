@@ -6,7 +6,7 @@ Rest-frame U−V vs V−J colors separate star-forming from quiescent galaxies.
 The Williams+2009 quiescent wedge marks the boundary between dusty
 star-forming and passive systems.
 
-Reference: Williams et al. 2009, ApJ, 691, 1879; Wuyts et al. 2007, ApJ, 655.
+Reference: Williams et al. 2009, ApJ, 691, 1879; Wuyts et al. 2007, ApJ, 655, 51.
 """
 
 import os

@@ -143,12 +143,12 @@ def test_parameter_liveness_oa(grid, component):
 
 
 def test_extents_match_h5(grid):
-    """Declared priors equal the grid extent (mirrors the Task 1 guard)."""
+    """The torus's opening-angle range and the inclination prior equal the grid extent."""
     from tengri.components.agn._params import PARAMS
+    from tengri.parameters.opening_angle import OPENING_ANGLE
 
-    by_name = {pd.name: pd.prior for pd in PARAMS}
-    oa = by_name["agn_oa_skirtor"]
-    inc = by_name["agn_inc_deg"]
+    oa = OPENING_ANGLE["skirtor_agnfitter_2p"]
+    inc = {pd.name: pd.prior for pd in PARAMS}["agn_inc_deg"]
     assert (float(oa.lo), float(oa.hi)) == (float(grid["oa"].min()), float(grid["oa"].max()))
     assert inc.bounds == (float(grid["incl"].min()), float(grid["incl"].max()))
 
@@ -202,14 +202,14 @@ def test_composable_wiring_differs_from_sibling_and_gradients_live(synthetic_ssp
 
     m_free = _build("skirtor_agnfitter_2p", FREE)
     free_agn = {p for p in m_free.spec.free_params if p.startswith("agn_")}
-    assert {"agn_oa_skirtor", "agn_inc_deg", "agn_torus_frac"} <= free_agn
+    assert {"agn_oa_deg", "agn_inc_deg", "agn_torus_frac"} <= free_agn
 
     p0 = dict(m_free.spec.sample(jax.random.PRNGKey(0)))
 
     def obj(pd):
         return jnp.log(jnp.sum(m_free.predict_photometry(pd)) + 1e-300)
 
-    for name in ("agn_oa_skirtor", "agn_inc_deg", "agn_torus_frac"):
+    for name in ("agn_oa_deg", "agn_inc_deg", "agn_torus_frac"):
         v0 = jnp.asarray(p0[name])
         g = float(jax.grad(lambda v, name=name: obj({**p0, name: v}))(v0))
         assert jnp.isfinite(g), (

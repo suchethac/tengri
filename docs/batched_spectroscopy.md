@@ -342,7 +342,7 @@ Each limit below names what to do instead.
 - **A template covariance.** Give each `GalaxySpectrum` its own `covariance=BandedMatrix` and
   build the template without one.
 - **Student-t noise and a calibration floor.** The batched likelihood is Gaussian with no floor,
-  and a template with `NoiseModel(student_t_dof=...)` or a nonzero `calibration_floor` is
+  and a template with `NoiseModel(student_t_dof=...)` or a nonzero `noise_frac_cal` is
   refused. Use the per-galaxy `Fitter`, which takes both with marginalized calibration and
   marginalized lines: a floor gives an exact marginal, and Student-t noise gives a Laplace
   approximation at the iteratively reweighted least-squares mode (a pixel covariance makes it

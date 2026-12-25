@@ -266,16 +266,20 @@ class TestGoldenValues:
     # relative difference), where the kernel blended in the 0.25 and 0.75 rows.
     # wg00 7.022833393235165e59 -> 7.015195688643668e59 (-0.109 %). two_component
     # and single_screen read no tabulated tau_V axis and did not move.
+    # Re-pinned (SSP normalization): tests/conftest.py now normalizes
+    # synthetic_ssp_wide with physical_ssp, multiplying every flux by
+    # c = 5.558309960751404e-20, so every golden L_absorbed is multiplied by c;
+    # no physics change.
     GOLDEN_L_ABSORBED: ClassVar[dict[str, float]] = {
         # Re-pinned 2026-11-15 after #3434 (in #3462): no metallicity scatter at fixed Z
         # moves this by -3.554%.
-        "two_component": 5.719589629790734e59,
+        "two_component": 3.179125201067612e40,
         # Re-pinned 2026-11-15 after #3434 (in #3462): no metallicity scatter at fixed Z
         # moves this by -3.554%.
-        "single_screen": 7.167784422527992e59,
+        "single_screen": 3.9840767552256465e40,
         # Re-pinned 2026-11-15 after #3434 (in #3462): no metallicity scatter at fixed Z
         # moves this by -3.554%.
-        "wg00": 6.765861552822812e59,
+        "wg00": 3.760675566211928e40,
     }
 
     @pytest.mark.parametrize(

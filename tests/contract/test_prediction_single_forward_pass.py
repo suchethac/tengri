@@ -71,13 +71,13 @@ def test_sed_quantities_use_state_wave_grid(cue_model):
 
 def test_lines_access_is_single_forward_pass(cue_model, monkeypatch):
     calls = []
-    orig_predict_state = type(cue_model).predict_state
+    orig_predict_state = type(cue_model)._predict_state_scaled
 
     def counting_predict_state(self, *args, **kwargs):
         calls.append(1)
         return orig_predict_state(self, *args, **kwargs)
 
-    monkeypatch.setattr(type(cue_model), "predict_state", counting_predict_state)
+    monkeypatch.setattr(type(cue_model), "_predict_state_scaled", counting_predict_state)
 
     pred = cue_model.predict({})
     halpha = pred.lines.halpha
@@ -133,13 +133,13 @@ def test_indices_prediction_traces_the_chain_once(
     _default_owner.clear()
     kernel = model._get_or_build_predict_observables_jit()
     calls = []
-    orig_predict_state = type(model).predict_state
+    orig_predict_state = type(model)._predict_state_scaled
 
     def counting_predict_state(self, *args, **kwargs):
         calls.append(1)
         return orig_predict_state(self, *args, **kwargs)
 
-    monkeypatch.setattr(type(model), "predict_state", counting_predict_state)
+    monkeypatch.setattr(type(model), "_predict_state_scaled", counting_predict_state)
 
     def predict(p):
         return _build_prediction(

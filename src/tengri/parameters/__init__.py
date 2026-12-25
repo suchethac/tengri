@@ -14,7 +14,7 @@ Sentinels for nested-dict builder API:
 
 Usage::
 
-    from tengri.parameters import Uniform, Gaussian, Fixed, FREE, DEFAULT
+    from tengri.parameters import Uniform, Gaussian, Fixed, FREE, DEFAULT, Distribution
     from tengri import Parameters  # canonical import path for Parameters
 
 Where parameter declarations live
@@ -38,12 +38,21 @@ view via ``tengri.list_parameters()`` and ``tengri.describe_parameter()``.
 """
 
 from tengri.parameters.groups import parse_groups
-from tengri.parameters.priors import Fixed, Gaussian, LogNormal, LogUniform, StudentT, Uniform
+from tengri.parameters.priors import (
+    Distribution,
+    Fixed,
+    Gaussian,
+    LogNormal,
+    LogUniform,
+    StudentT,
+    Uniform,
+)
 from tengri.parameters.sentinels import DEFAULT, FREE
 
 __all__ = [
     "DEFAULT",
     "FREE",
+    "Distribution",
     "Fixed",
     "Gaussian",
     "LogNormal",

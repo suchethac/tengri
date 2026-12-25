@@ -14,7 +14,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import jax
-import jax.numpy as jnp
 import numpy as np
 import pytest
 
@@ -64,7 +63,7 @@ def _build_catalog(n_gal: int, base_key):
         k = jax.random.fold_in(base_key, i)
         true_params = template.spec.sample(k)
         flux = template.predict_photometry(true_params)
-        noise = jnp.abs(flux) * 0.1 + 1e-3
+        noise = 0.05 * flux
         flux_obs = flux + noise * jax.random.normal(k, shape=flux.shape)
         galaxies.append({"flux_obs": flux_obs, "noise": noise})
     return galaxies, model_factory
@@ -86,7 +85,7 @@ def test_n_pad_does_not_change_posteriors():
         n_iterations=8,
         n_samples=3,
         n_posterior_samples=24,
-        forward_chunk_size=4,
+        chunk_size=4,
         kl_rtol=1e-2,
         verbose=False,
         allow_unvalidated=True,
@@ -123,7 +122,7 @@ def test_n_pad_auto_safe_for_small_catalog():
     cp = cat.run(
         "native_vi_linear",
         key=jax.random.PRNGKey(0),
-        forward_chunk_size=2,
+        chunk_size=2,
         n_pad="auto",
         n_iterations=6,
         n_samples=3,

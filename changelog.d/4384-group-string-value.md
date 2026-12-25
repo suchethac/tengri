@@ -1,0 +1,2 @@
+Fixed
+- A string given to a numeric parameter inside a `SEDModel.build` group (`'tau_diff': 'dust_tau_bc'`, bare or in `Fixed(...)`) now raises a `ParameterError` that names the parameter and points to the flat `Parameters(...)` form, which supports ties. It used to stop with an unrelated `TypeError` (#4384).

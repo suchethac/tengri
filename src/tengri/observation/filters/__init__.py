@@ -471,6 +471,20 @@ def _svo_name_to_key() -> dict[str, str]:
     return _SVO_NAME_TO_KEY_CACHE
 
 
+def _keys_ignoring_spelling(name: str) -> list[str]:
+    """Short keys, one per distinct SVO filter, equal to ``name`` up to case and ``/ . _``."""
+
+    def plain(text: str) -> str:
+        return text.lower().replace("/", "_").replace(".", "_")
+
+    spellings = [*((key, key) for key in FILTER_REGISTRY), *_svo_name_to_key().items()]
+    by_svo_id: dict[str, str] = {}
+    for spelling, key in spellings:
+        if plain(spelling) == plain(name):
+            by_svo_id.setdefault(FILTER_REGISTRY[key], key)
+    return sorted(by_svo_id.values())
+
+
 def _save_filter(filepath: Path, wave: np.ndarray, trans: np.ndarray) -> None:
     """Write wavelength and transmission columns to a two-column text file."""
     header = "# Wavelength(Angstrom)  Transmission"
@@ -720,7 +734,9 @@ def load_filter(
     3. Built-in ``FILTER_REGISTRY`` alias (exact name match)
     4. SVO display stem (e.g., ``"SLOAN_SDSS_g"`` → ``"sdss_g"``)
     5. Synthetic band registry (ALMA, X-ray, etc.)
-    6. Raise :exc:`KeyError`
+    6. The same name ignoring case and ``/``, ``.``, ``_`` differences
+       (``"SLOAN/SDSS.r"``), when it means exactly one filter
+    7. Raise :exc:`KeyError`
 
     This precedence ensures user customization always wins over built-ins,
     and that a typo in a built-in name still gets found by its display stem.
@@ -781,7 +797,14 @@ def load_filter(
     if name in SYNTHETIC_BAND_REGISTRY:
         return load_synthetic_band(name)
 
-    # 7. Not found anywhere
+    # 7. Same name, other spelling ("SLOAN/SDSS.r", "SDSS_R"), if it means one filter
+    same = _keys_ignoring_spelling(name)
+    if len(same) == 1:
+        return load_filter(same[0], cache_dir=cache_dir)
+    if same:
+        raise KeyError(f"Filter name {name!r} matches several filters: {same}. Use one of these.")
+
+    # 8. Not found anywhere
     raise KeyError(_unknown_filter_msg(name))
 
 

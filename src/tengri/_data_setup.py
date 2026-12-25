@@ -874,22 +874,8 @@ def list_available_ssps() -> "_RegistryTable":
 
 
 def _ssp_file_present(filename: str) -> bool:
-    """True iff ``filename`` is found under a ``data/`` dir walked
-    upward from the current working directory.
-
-    Mirrors :func:`tengri.load_ssp`'s ancestor-walk discovery so the
-    ``downloaded`` flag on :func:`list_available_ssps` matches the
-    actual ``load_ssp`` outcome users will see.
-    """
-    cur = Path.cwd().resolve()
-    for _ in range(6):
-        candidate = cur / "data" / filename
-        if candidate.is_file():
-            return True
-        if cur.parent == cur:
-            break
-        cur = cur.parent
-    return False
+    """True iff ``filename`` is present in any directory :func:`data_dirs` searches."""
+    return any((d / filename).is_file() for d in data_dirs())
 
 
 def catalog_short_name(filename: str) -> str | None:
@@ -1127,13 +1113,18 @@ def download_ssp(
     )
 
 
-# Pre-converted component templates (HDF5) live alongside the SSP catalog on
-# the public host. These are tengri-native conversions of upstream libraries
-# whose raw form is awkward to redistribute, e.g. the Fritz 2006 torus grid,
-# which upstream ships only as ~24k pcigale-pickled objects (un-loadable
-# without pcigale). Hosting the converted grid lets end-users fetch it with
-# zero CIGALE dependency, exactly as SSPs are fetched.
-TEMPLATE_BASE_URL = "https://halos.as.arizona.edu/suchethacooray/templates/"
+# Pre-converted component templates (HDF5) are served from the repository's
+# data/ folder at a fixed commit, so a released version always gets the same
+# bytes.
+TEMPLATE_BASE_URL = "https://raw.githubusercontent.com/suchethac/tengri/a77e2f66d79002192be8153ada3e48a168dac871/data/"
+
+#: ``filename -> (sha256, bytes)``; a file not listed here is downloaded unchecked.
+_TEMPLATE_DIGESTS: dict[str, tuple[str, int]] = {
+    "fritz2006_torus_grid.h5": (
+        "bd13fffd74b3be310402ca4c8b8d1744b67944abc74d028daabee67e267b09ca",
+        29443760,
+    ),
+}
 
 
 def download_template(
@@ -1165,19 +1156,23 @@ def download_template(
     Raises
     ------
     RuntimeError
-        If the HTTP download fails (network error or non-200 status).
+        If the HTTP download fails (network error or non-200 status), or if the
+        SHA-256 checksum or file size does not match the expected value.
     """
     if dest is None:
         dest = download_dir()
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
 
+    sha256, nbytes = _TEMPLATE_DIGESTS.get(filename, (None, None))
     return _fetch_file(
         TEMPLATE_BASE_URL + filename,
         dest / filename,
         exists_label="Template",
         done_label="template",
         force=force,
+        sha256=sha256,
+        nbytes=nbytes,
     )
 
 

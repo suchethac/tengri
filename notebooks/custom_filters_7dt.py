@@ -290,7 +290,7 @@ print(f"round trip max |dF/F|: {np.abs(arrays.flux[0] / fnu - 1.0).max():.2e}")
 
 # %% [markdown]
 # Zeropoint uncertainty is often already inside a delivered error column, so adding
-# `NoiseModel(calibration_floor=...)` on top counts it twice. Zeropoint uncertainty
+# `NoiseModel(noise_frac_cal=...)` on top counts it twice. Zeropoint uncertainty
 # is also shared across every source in a band rather than drawn per source, which
 # no per-fit floor represents. This matters when sources are fitted jointly or read
 # as a trend.

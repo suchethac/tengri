@@ -121,12 +121,12 @@ def test_exact_mode_chunk_sizes_match_unchunked(model_exact, wave_obs_460):
             params, wave_obs_460, wave_chunk_size=chunk_size
         )
 
-        # Bitwise match (rtol=1e-12, atol=1e-15 for float64)
+        # Round-off match in float64; the spectrum is about 1e-27, so no absolute tolerance
         np.testing.assert_allclose(
             flux_chunked,
             flux_unchunked,
             rtol=1e-12,
-            atol=1e-15,
+            atol=0.0,
             err_msg=f"Mismatch for chunk_size={chunk_size}",
         )
 
@@ -148,7 +148,7 @@ def test_dust_variation_chunked_match(model_with_dust_variation, wave_obs_460):
             flux_chunked,
             flux_unchunked,
             rtol=1e-12,
-            atol=1e-15,
+            atol=0.0,
             err_msg=f"Mismatch for chunk_size={chunk_size} with dust variation",
         )
 
@@ -163,7 +163,7 @@ def test_chunk_size_larger_than_array(model_exact, wave_obs_460):
     # Chunk size = 1000 > 460
     flux_large_chunk = model_exact.predict_spectrum(params, wave_obs_460, wave_chunk_size=1000)
 
-    np.testing.assert_allclose(flux_large_chunk, flux_unchunked, rtol=1e-12, atol=1e-15)
+    np.testing.assert_allclose(flux_large_chunk, flux_unchunked, rtol=1e-12, atol=0.0)
 
 
 def test_chunk_size_1_pixel(model_exact, wave_obs_460):
@@ -174,28 +174,22 @@ def test_chunk_size_1_pixel(model_exact, wave_obs_460):
 
     flux_single_pix = model_exact.predict_spectrum(params, wave_obs_460, wave_chunk_size=1)
 
-    np.testing.assert_allclose(flux_single_pix, flux_unchunked, rtol=1e-12, atol=1e-15)
+    np.testing.assert_allclose(flux_single_pix, flux_unchunked, rtol=1e-12, atol=0.0)
 
 
-def test_instance_wave_chunk_size_default(ssp, spec_photometry_only, wave_obs_460):
-    """Passing wave_chunk_size to __init__ should set instance default."""
+def test_instance_wave_chunk_size_default(ssp, spec_photometry_only, wave_obs_460, model_exact):
+    """A model built with wave_chunk_size predicts what a model built without it does."""
     obs = Observation(spectroscopy=Spectroscopy(wave_obs=wave_obs_460))
     model_chunked = SEDModel(spec_photometry_only, ssp, wave_chunk_size=64, observation=obs)
     params = model_chunked.spec.sample(jax.random.PRNGKey(48))
 
-    # Should use instance default (64) without explicit kwarg
     flux_from_default = model_chunked.predict_spectrum(params, wave_obs_460)
-
-    # Explicit None should override instance default
-    flux_unchunked = model_chunked.predict_spectrum(params, wave_obs_460, wave_chunk_size=None)
-
-    # They should differ (one is chunked, one is not)
-    # Numerically equivalent but different code paths
+    flux_unchunked = model_exact.predict_spectrum(params, wave_obs_460)
     np.testing.assert_allclose(
         flux_from_default,
         flux_unchunked,
         rtol=1e-12,
-        atol=1e-15,
+        atol=0.0,
         err_msg="Instance default should still produce same numerical result",
     )
 
@@ -213,4 +207,4 @@ def test_multiple_samples_chunked_consistent(model_exact, wave_obs_460):
             params, wave_obs_460, wave_chunk_size=chunk_size
         )
 
-        np.testing.assert_allclose(flux_chunked, flux_unchunked, rtol=1e-12, atol=1e-15)
+        np.testing.assert_allclose(flux_chunked, flux_unchunked, rtol=1e-12, atol=0.0)

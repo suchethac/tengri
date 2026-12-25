@@ -4,7 +4,7 @@
 The observed-flux floor it applied at ingestion (CIGALE ``additionalerror``,
 Boquien et al. 2019, A&A 622, A103, pcigale ``_add_model_error``) is now one
 declaration on the model's Observation,
-``NoiseModel(calibration_floor=f, scale='observed')``, scored inside the
+``NoiseModel(noise_frac_cal=f, scale='observed')``, scored inside the
 likelihood on the detected bands. Passing the old keyword to either entry
 point raises a ``TypeError`` naming that replacement; no alias exists. The
 equivalence of the declaration with a pre-inflated error is pinned in
@@ -16,7 +16,7 @@ import pytest
 
 pytestmark = pytest.mark.contract
 
-_REPLACEMENT = "NoiseModel(calibration_floor=f, scale='observed')"
+_REPLACEMENT = "NoiseModel(noise_frac_cal=f, scale='observed')"
 
 
 def _phot():

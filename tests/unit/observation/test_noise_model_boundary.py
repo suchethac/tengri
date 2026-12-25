@@ -28,17 +28,17 @@ def test_student_t_dof_none_and_positive_are_accepted():
 @pytest.mark.parametrize("floor", [-0.1, float("nan"), float("inf")])
 def test_numeric_calibration_floor_must_be_finite_and_nonnegative(floor):
     """A numeric scalar calibration floor is non-negative and finite."""
-    with pytest.raises(ValueError, match="calibration_floor"):
-        NoiseModel(calibration_floor=floor)
+    with pytest.raises(ValueError, match="noise_frac_cal"):
+        NoiseModel(noise_frac_cal=floor)
 
 
 def test_array_calibration_floor_with_negative_entry_is_rejected():
     """Every entry of an array calibration floor is checked."""
-    with pytest.raises(ValueError, match="calibration_floor"):
-        NoiseModel(calibration_floor=jnp.array([0.02, -0.1, 0.05]))
+    with pytest.raises(ValueError, match="noise_frac_cal"):
+        NoiseModel(noise_frac_cal=jnp.array([0.02, -0.1, 0.05]))
 
 
 def test_distribution_calibration_floor_is_not_checked_numerically():
     """A Distribution floor is a free parameter and passes through untouched."""
-    nm = NoiseModel(calibration_floor=Uniform(0.01, 0.15))
-    assert isinstance(nm.calibration_floor, Uniform)
+    nm = NoiseModel(noise_frac_cal=Uniform(0.01, 0.15))
+    assert isinstance(nm.noise_frac_cal, Uniform)

@@ -33,7 +33,7 @@ bolometric correction). More positive delta brightens the corona;
 more negative suppresses it.
 
 Reference: Just et al. 2007, ApJ 665, 1004 (alpha_OX-L_2500);
-Wilkins et al. 2020, MNRAS 493, 5548 (alpha_OX scatter study).
+Lusso & Risaliti 2016, ApJ 819, 154 (scatter of the relation).
 
 .. GENERATED FROM PYTHON SOURCE LINES 19-74
 

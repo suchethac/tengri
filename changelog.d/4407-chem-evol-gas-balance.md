@@ -1,0 +1,2 @@
+Fixed
+- `met={"type": "chem_evol"}` with an outflow gave metallicities 1.5 to 5.7 times too low for mass loading between 0.5 and 5, because the formula left out the gas the outflow removes. It now solves the gas and metal balance; without an outflow nothing changes. `chem_f_gas_init` of 0.5 or below is refused, because the gas would run out before today, and its default prior is 0.55 to 0.99. A build whose present-day metallicity can leave the SSP grid warns. The present-day value depends on the four `chem_*` parameters only, not on the star formation history (#4407).

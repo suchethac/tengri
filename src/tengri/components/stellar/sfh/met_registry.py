@@ -413,13 +413,11 @@ _register(
             ),
             "chem_f_gas_init": MetParamDef(
                 "Initial gas fraction",
-                lambda lo, hi: lo > 0 and hi <= 1,
-                "must be in (0, 1]",
+                lambda lo, hi: lo > 0.5 and hi <= 1,
+                "must be in (0.5, 1]: at 0.5 or below the gas runs out before today",
                 Fixed(0.9),
-                # The validator's own (0, 1] interval; the floor is nudged off
-                # zero because a zero initial gas fraction has no gas to form
-                # any stars from.
-                Uniform(0.01, 1.0, "Initial gas fraction", default=0.9),
+                # Present-day gas over initial gas is 2 - 1/f: 0.18 at 0.55, 0.99 at 0.99.
+                Uniform(0.55, 0.99, "Initial gas fraction", default=0.9),
             ),
             "chem_return_frac": MetParamDef(
                 "Stellar return fraction",

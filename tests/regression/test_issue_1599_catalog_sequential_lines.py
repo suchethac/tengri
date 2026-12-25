@@ -76,8 +76,8 @@ def test_aa_control_pins_the_init_key_noise_floor(synthetic_ssp_wide, synthetic_
         halpha=(1.0, 1.0), ssp=synthetic_ssp_wide, obs_base=synthetic_tophat_obs
     )
     ca = identical._catalog_arrays
-    assert np.allclose(ca.line_flux_obs[0], ca.line_flux_obs[1]), "fixture is not A/A"
-    assert np.allclose(ca.flux[0], ca.flux[1]), "fixture photometry is not identical"
+    assert np.allclose(ca.line_flux_obs[0], ca.line_flux_obs[1], atol=0.0), "fixture is not A/A"
+    assert np.allclose(ca.flux[0], ca.flux[1], atol=0.0), "fixture photometry is not identical"
 
     p = _fit_params(identical, "map", jax.random.PRNGKey(0), n_steps=40)
     aa_floor = _max_delta(p[0], p[1])

@@ -49,7 +49,7 @@ def _build_model(ssp, *, free_noise=False):
     for i, c in enumerate(_CENTERS):
         wv = np.linspace(c - 500, c + 500, 32)
         curves.append(FilterCurve(wave=wv, trans=np.ones_like(wv), name=f"b{i}"))
-    noise = NoiseModel(calibration_floor=Uniform(0.01, 0.2)) if free_noise else None
+    noise = NoiseModel(noise_frac_cal=Uniform(0.01, 0.2)) if free_noise else None
     obs = Observation(photometry=Photometry(filters=tuple(curves)), noise=noise)
     sfh = {"type": "dpl", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(8.0, 12.0)}
     return SEDModel.build(

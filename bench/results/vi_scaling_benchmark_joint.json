@@ -2,7 +2,7 @@
   {
     "n_gal": 4,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 87.45,
     "wall_s_warm": 110.49,
     "compile_s_approx": 0.0,
@@ -50,7 +50,7 @@
   {
     "n_gal": 8,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 128.96,
     "wall_s_warm": 172.82,
     "compile_s_approx": 0.0,
@@ -98,7 +98,7 @@
   {
     "n_gal": 16,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 174.07,
     "wall_s_warm": 199.26,
     "compile_s_approx": 0.0,
@@ -146,7 +146,7 @@
   {
     "n_gal": 32,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 232.89,
     "wall_s_warm": 262.64,
     "compile_s_approx": 0.0,
@@ -194,7 +194,7 @@
   {
     "n_gal": 64,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 358.35,
     "wall_s_warm": 370.11,
     "compile_s_approx": 0.0,
@@ -242,7 +242,7 @@
   {
     "n_gal": 128,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 683.23,
     "wall_s_warm": 687.66,
     "compile_s_approx": 0.0,
@@ -290,7 +290,7 @@
   {
     "n_gal": 256,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 1236.59,
     "wall_s_warm": 1250.41,
     "compile_s_approx": 0.0,
@@ -338,7 +338,7 @@
   {
     "n_gal": 512,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": 2283.14,
     "wall_s_warm": 2310.47,
     "compile_s_approx": 0.0,
@@ -386,7 +386,7 @@
   {
     "n_gal": 1024,
     "method": "native_vi_linear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": -1,
     "rss_delta_gb": -1,
     "error": "TIMEOUT after 7200s (likely XLA compile hang)"
@@ -394,7 +394,7 @@
   {
     "n_gal": 4,
     "method": "native_vi_nonlinear",
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "wall_s": -1,
     "rss_delta_gb": 31.03,
     "error": "OOM-PREVENTED: worker exceeded 30 GB (peak 31.0 GB), SIGKILLed by watchdog."

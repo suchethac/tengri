@@ -213,7 +213,7 @@ NIFTy-CFM hierarchical geoVI path.
   O(N) in the first place.
 - **Uniform `n_data`**: `lax.map` requires shape-stable inputs across
   the batch axis — all galaxies must have the same number of data
-  points. This was already required for `forward_chunk_size > 1`.
+  points. This was already required for `chunk_size > 1`.
 - **`learning_rate=0.03` and `n_steps=200`** are hard-coded. For most
   population-PSD problems they work; expose as kwargs if you need to
   tune (small change in `hierarchical.py`).

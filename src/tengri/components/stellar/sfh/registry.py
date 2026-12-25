@@ -43,6 +43,7 @@ from typing import Any, NamedTuple
 import jax.numpy as jnp
 import numpy as np
 
+from tengri.components.stellar.sfh._age_tau_rosenblatt import age_tau_group_transform
 from tengri.components.stellar.sfh.dense_basis import dense_basis_latent, dense_basis_pure_latent
 from tengri.components.stellar.sfh.gp_sfh import (
     compute_sqrt_power_drw,
@@ -94,6 +95,7 @@ from tengri.components.stellar.sfh.young_fraction import (
     flat_young_fractions,
 )
 from tengri.config.exceptions import ConfigError
+from tengri.parameters.group_transforms import all_latent_names, register_group_transform
 from tengri.parameters.priors import Distribution, Fixed, StudentT, Uniform
 from tengri.utils.cosmology import age_at_z0_host
 
@@ -147,20 +149,22 @@ def _age_frac_prior(lo_gyr, hi_gyr, default_gyr=None):
     return Uniform(_age_frac(lo_gyr), _age_frac(hi_gyr), default=default)
 
 
-# Names of the declining_exp latent reparametrization and the physical pair they stand for
-# (#3871). One definition: the map, the mode decision and the publish path import these.
-LATENT_DECLINING_EXP_NAMES = ("sfh_declining_exp_u_w", "sfh_declining_exp_u_age")
-PHYSICAL_DECLINING_EXP_NAMES = ("sfh_declining_exp_tau_gyr", "sfh_declining_exp_age_frac")
+def _latent_param_defs(transform):
+    """Registry ``ParamDef`` entries of a group transform's latents (Uniform(0, 1), #4299)."""
+    return {
+        name: ParamDef(
+            f"latent of the {transform.name} group transform",
+            _always_true,
+            "",
+            Uniform(0.0, 1.0, default=0.5),
+        )
+        for name in transform.latent_names
+    }
 
 
-def kernel_param_map(param_map):
-    """The part of an SFH ``internal_param_map`` that becomes SFR-function kwargs (#3871).
-
-    The declining_exp latents are map entries so the parameter map validates them, but
-    they never reach the SFR function: the physical pair replaces them first. Every
-    consumer that turns the map into kernel kwargs goes through this.
-    """
-    return {k: v for k, v in param_map.items() if k not in LATENT_DECLINING_EXP_NAMES}
+def _latent_map_entries(transform):
+    """``internal_param_map`` entries of a transform's latents; kernels never read them."""
+    return {name: (name, 1.0, 0.0) for name in transform.latent_names}
 
 
 # Prior of ``sfh_declining_exp_tau_gyr`` [Gyr]; the latent map reads its bounds (#3871).
@@ -344,7 +348,6 @@ SFH_REGISTRY: dict[str, Any] = {}
 #: this set once it is added to ``_SUPPORTED_SFH`` and crossvalidated.
 UNVALIDATED_SFH_TYPES: frozenset[str] = frozenset(
     {
-        "bursty_continuity",
         "gaussian_burst",
         "prospector_beta",
         "psb_wild2020",
@@ -1159,6 +1162,19 @@ _register(
 # ``declining_exp`` states the shape, matches the ``const_exp`` / ``sfh2exp``
 # naming already in this file, and gives ``sfh_declining_exp_tau_gyr`` rather
 # than the ``sfh_tau_tau_gyr`` that spelling ``tau`` would have forced.
+_DECLINING_EXP_AGE_TAU_TRANSFORM = register_group_transform(
+    age_tau_group_transform(
+        "declining_exp_age_tau",
+        "declining_exp",
+        ("sfh_declining_exp_u_w", "sfh_declining_exp_u_age"),
+        ("sfh_declining_exp_tau_gyr", "sfh_declining_exp_age_frac"),
+        (
+            float(_AGE_FRAC_PRIORS["sfh_declining_exp_age_frac"].lo),
+            float(_AGE_FRAC_PRIORS["sfh_declining_exp_age_frac"].hi),
+        ),
+        (float(_DECLINING_EXP_TAU_PRIOR.lo), float(_DECLINING_EXP_TAU_PRIOR.hi)),
+    )
+)
 _register(
     SFHModelSpec(
         name="declining_exp",
@@ -1189,18 +1205,7 @@ _register(
                 _AGE_FRAC_PRIORS["sfh_declining_exp_age_frac"],
                 gyr_twin="sfh_declining_exp_age_gyr",
             ),
-            "sfh_declining_exp_u_w": ParamDef(
-                "latent rank of the age/tau ratio (Rosenblatt map)",
-                _always_true,
-                "",
-                Uniform(0.0, 1.0, default=0.5),
-            ),
-            "sfh_declining_exp_u_age": ParamDef(
-                "latent rank of age given the ratio",
-                _always_true,
-                "",
-                Uniform(0.0, 1.0, default=0.5),
-            ),
+            **_latent_param_defs(_DECLINING_EXP_AGE_TAU_TRANSFORM),
         },
         settings={},
         internal_param_map={
@@ -1208,9 +1213,7 @@ _register(
             "sfh_declining_exp_tau_gyr": ("tau", 1e9, 0.0),
             "sfh_declining_exp_age_gyr": ("age", 1e9, 0.0),
             "sfh_declining_exp_age_frac": ("sfh_declining_exp_age_frac", 1.0, 0.0),
-            # Latents: mapped to tau_gyr / age_frac before the kernel reads them (#3871).
-            "sfh_declining_exp_u_w": ("sfh_declining_exp_u_w", 1.0, 0.0),
-            "sfh_declining_exp_u_age": ("sfh_declining_exp_u_age", 1.0, 0.0),
+            **_latent_map_entries(_DECLINING_EXP_AGE_TAU_TRANSFORM),
         },
         composition_type="additive",
     ),
@@ -1291,6 +1294,21 @@ _register(
 # peaks at cosmic-time τ-after-formation (lookback age − τ), declines to
 # present. Distinct from ``tau`` above: see #406 for the audit that
 # surfaced the convention mismatch.
+# Prior of ``sfh_delayed_tau_gyr`` [Gyr]; the group transform below reads its bounds (#4299).
+_DELAYED_TAU_PRIOR = Uniform(0.1, 10.0, default=2.0)
+_DELAYED_AGE_TAU_TRANSFORM = register_group_transform(
+    age_tau_group_transform(
+        "delayed_age_tau",
+        "delayed",
+        ("sfh_delayed_u_w", "sfh_delayed_u_age"),
+        ("sfh_delayed_tau_gyr", "sfh_delayed_age_frac"),
+        (
+            float(_AGE_FRAC_PRIORS["sfh_delayed_age_frac"].lo),
+            float(_AGE_FRAC_PRIORS["sfh_delayed_age_frac"].hi),
+        ),
+        (float(_DELAYED_TAU_PRIOR.lo), float(_DELAYED_TAU_PRIOR.hi)),
+    )
+)
 _register(
     SFHModelSpec(
         name="delayed",
@@ -1306,7 +1324,7 @@ _register(
                 "Timescale (Gyr): cosmic-time location of SFR peak",
                 _lo_positive,
                 "must have lo > 0",
-                Uniform(0.1, 10.0, default=2.0),
+                _DELAYED_TAU_PRIOR,
             ),
             "sfh_delayed_age_gyr": ParamDef(
                 "Galaxy age / lookback time of formation (Gyr); must be > τ",
@@ -1321,6 +1339,7 @@ _register(
                 _AGE_FRAC_PRIORS["sfh_delayed_age_frac"],
                 gyr_twin="sfh_delayed_age_gyr",
             ),
+            **_latent_param_defs(_DELAYED_AGE_TAU_TRANSFORM),
         },
         settings={},
         internal_param_map={
@@ -1328,6 +1347,7 @@ _register(
             "sfh_delayed_tau_gyr": ("tau", 1e9, 0.0),
             "sfh_delayed_age_gyr": ("age", 1e9, 0.0),
             "sfh_delayed_age_frac": ("sfh_delayed_age_frac", 1.0, 0.0),
+            **_latent_map_entries(_DELAYED_AGE_TAU_TRANSFORM),
         },
         composition_type="additive",
     ),
@@ -2007,22 +2027,8 @@ _register(
 )
 
 
-# --- bursty_continuity (Tacchella+2022): bin-edge-dependent Student-t scale ---
-# Same shape function as `continuity`, but per-ratio sigma toggles between
-# scale_young = 1.0 dex (when the younger edge bin_edges_gyr[i+1] < t_split_gyr)
-# and scale_old = 0.3 dex otherwise. For the default 7-bin grid
-# DEFAULT_BIN_EDGES_GYR = [0, 0.03, 0.1, 0.3, 1.0, 3.0, 6.0, 13.7] Gyr and
-# t_split = 1.0 Gyr, this gives sigma = [1.0, 1.0, 1.0, 0.3, 0.3, 0.3] for
-# ratios 0..5. See bursty_continuity_prior_logp in nonparametric.py.
-_BURSTY_T_SPLIT_GYR = 1.0
-_BURSTY_SCALE_YOUNG = 1.0
-_BURSTY_SCALE_OLD = 0.3
-_BURSTY_DEFAULT_SIGMAS = [
-    _BURSTY_SCALE_YOUNG
-    if float(DEFAULT_BIN_EDGES_GYR[i + 1]) < _BURSTY_T_SPLIT_GYR
-    else _BURSTY_SCALE_OLD
-    for i in range(6)
-]
+# --- bursty_continuity (Tacchella+2022, arXiv:2111.05351): the `continuity` shape
+# with Student-t(sigma=1.0 dex, df=2) on every ratio instead of sigma=0.3 dex ---
 _register(
     SFHModelSpec(
         name="bursty_continuity",
@@ -2036,29 +2042,25 @@ _register(
             ),
             **{
                 f"sfh_burstcont_ratio_{i}": ParamDef(
-                    f"log10 SFR ratio bin {i}/{i + 1} (Tacchella+22 piecewise scale)",
+                    f"log10 SFR ratio bin {i}/{i + 1} (Tacchella+22 continuity prior)",
                     _always_true,
                     "",
-                    StudentT(mu=0.0, sigma=_BURSTY_DEFAULT_SIGMAS[i], df=2.0, default=0.0),
+                    StudentT(mu=0.0, sigma=1.0, df=2.0, default=0.0),
                 )
                 for i in range(6)
             },
         },
-        settings={
-            "sfh_burstcont_t_split_gyr": _BURSTY_T_SPLIT_GYR,
-            "sfh_burstcont_scale_young": _BURSTY_SCALE_YOUNG,
-            "sfh_burstcont_scale_old": _BURSTY_SCALE_OLD,
-        },
+        settings={},
         internal_param_map={
             "sfh_burstcont_log_total_mass": ("log_total_mass", 1.0, 0.0),
             **{f"sfh_burstcont_ratio_{i}": (f"ratio_{i}", 1.0, 0.0) for i in range(6)},
         },
         composition_type="additive",
     ),
-    citation="Tacchella et al. 2022 (ApJ 926, 134); arXiv:2102.11954",
+    citation="Tacchella et al. 2022 (ApJ 927, 170); arXiv:2111.05351",
     short_doc=(
-        "Bursty continuity SFH (Tacchella+22); StudentT df=2 with sigma=1.0 dex on "
-        "ratios whose younger edge < 1 Gyr and sigma=0.3 dex otherwise"
+        "Bursty continuity SFH (Tacchella+22); StudentT(df=2, sigma=1.0) on "
+        "every ratio between adjacent bins"
     ),
 )
 
@@ -2902,10 +2904,11 @@ def validate_bin_edges_gyr(sfh_type, edges) -> None:
 #: ``sfh_bin_edges_gyr`` array instead of the build-time ladder (the batched
 #: spectroscopic stack gives each galaxy its own). Their shape function reads the
 #: whole ladder (:func:`continuity`, :func:`dirichlet`) and no declared prior
-#: depends on where the edges sit. ``bursty_continuity`` is excluded because its
-#: per-ratio prior scales are set from the default ladder; the post-starburst and
-#: ``continuity_flex`` families derive their edges from other parameters.
-RUNTIME_BIN_EDGE_TYPES = frozenset({"continuity", "prospector_beta", "dirichlet"})
+#: depends on where the edges sit; neither does bursty_continuity's declared
+#: Student-t(sigma=1.0) prior, so its edges may also move per evaluation.
+RUNTIME_BIN_EDGE_TYPES = frozenset(
+    {"continuity", "prospector_beta", "dirichlet", "bursty_continuity"}
+)
 
 
 def runtime_bin_edges_count(sfh_type, configured_edges) -> int:
@@ -2936,8 +2939,7 @@ def runtime_bin_edges_count(sfh_type, configured_edges) -> int:
             f"per-evaluation sfh_bin_edges_gyr applies only to the SFH types "
             f"{sorted(RUNTIME_BIN_EDGE_TYPES)}, not {sfh_type!r}."
         )
-    edges = DEFAULT_BIN_EDGES_GYR if configured_edges is None else configured_edges
-    return len(edges)
+    return len(DEFAULT_BIN_EDGES_GYR) if configured_edges is None else len(configured_edges)
 
 
 #: SFH families whose flexible zone spans ``[tlast_gyr, tflex_gyr]`` and which
@@ -3308,9 +3310,14 @@ def _instance_repeated_spec(spec, ordinal: int):
     def _numbered(name: str) -> str:
         return f"{prefix}{ordinal}_{name[cut:]}"
 
+    # Group-transform latents belong to the plain family alone, never to a composite: a
+    # numbered copy would be a free parameter nothing maps back to its physical names.
+    latents = all_latent_names()
     return spec._replace(
-        params={_numbered(k): v for k, v in spec.params.items()},
-        internal_param_map={_numbered(k): v for k, v in spec.internal_param_map.items()},
+        params={_numbered(k): v for k, v in spec.params.items() if k not in latents},
+        internal_param_map={
+            _numbered(k): v for k, v in spec.internal_param_map.items() if k not in latents
+        },
     )
 
 

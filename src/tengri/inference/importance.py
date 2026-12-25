@@ -18,13 +18,13 @@ over thousands of draws is a known memory trap in this repository.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import partial
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 
 from tengri.inference.backends._psis import PSISResult, psis
+from tengri.inference.owned_programs import jit_owned
 from tengri.observation.noise import multivariate_student_t_log_density
 
 # Rows of the target evaluated per batch: peak memory is batch x per-draw forward state,
@@ -160,7 +160,7 @@ def sample_student_t(key: jax.Array, proposal: StudentTProposal, n_draws: int) -
     return mu[None, :] + z_scaled @ chol.T
 
 
-@partial(jax.jit, static_argnums=(0, 3))
+@jit_owned(0, static_argnums=(3,))
 def _evaluate_logdensity_jit(logdensity_fn, positions, data_args, batch_size):
     """Map ``logdensity_fn`` over rows of ``positions`` in batches of ``batch_size``."""
     return jax.lax.map(lambda x: logdensity_fn(x, data_args), positions, batch_size=batch_size)

@@ -2,7 +2,7 @@
 # Fit a catalog of galaxies in parallel on ONE GPU with NUTS.
 #
 # The simple case: one GPU, one process, the whole catalog. CatalogFitter
-# vmaps `forward_chunk_size` galaxies per step so they sample simultaneously on
+# vmaps `chunk_size` galaxies per step so they sample simultaneously on
 # the GPU. Bump CHUNK until you fill the card. Writes one shard_00000.npz of
 # per-galaxy posterior summaries.
 #

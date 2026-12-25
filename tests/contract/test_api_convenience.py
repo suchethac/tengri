@@ -114,48 +114,6 @@ def _make_minimal_posterior(method="vi", n_samples=10):
     )
 
 
-# ── Task 1: resolve_short_names ───────────────────────────────────
-
-
-class TestResolveShortNames:
-    def test_tsnorm_short_names(self):
-        from tengri.parameters.priors import Uniform
-        from tengri.parameters.translate import resolve_short_names
-
-        expanded = resolve_short_names(
-            "tsnorm", {"log_total_mass": Uniform(-1, 2.5), "logzsol": Uniform(-2, 0.2)}
-        )
-        assert "sfh_tsnorm_log_total_mass" in expanded
-        assert "met_logzsol" in expanded
-        assert "log_total_mass" not in expanded
-
-    def test_dpl_plus_field_compound(self):
-        from tengri.parameters.priors import Uniform
-        from tengri.parameters.translate import resolve_short_names
-
-        expanded = resolve_short_names(
-            "dpl+field",
-            {"log_total_mass": Uniform(-1, 2.5), "psd_sigma": Uniform(0.1, 2.0)},
-        )
-        assert "sfh_dpl_log_total_mass" in expanded
-        assert "sfh_field_psd_sigma" in expanded
-
-    def test_full_names_pass_through(self):
-        from tengri.parameters.priors import Uniform
-        from tengri.parameters.translate import resolve_short_names
-
-        expanded = resolve_short_names("tsnorm", {"sfh_tsnorm_log_total_mass": Uniform(7.0, 12.5)})
-        assert "sfh_tsnorm_log_total_mass" in expanded
-
-    def test_list_input(self):
-        from tengri.parameters.priors import Uniform
-        from tengri.parameters.translate import resolve_short_names
-
-        r1 = resolve_short_names("tsnorm", {"log_total_mass": Uniform(-1, 2.5)})
-        r2 = resolve_short_names(["tsnorm"], {"log_total_mass": Uniform(-1, 2.5)})
-        assert set(r1.keys()) == set(r2.keys())
-
-
 # ── Task 2: Method-name validation ────────────────────────────────
 
 
@@ -339,45 +297,6 @@ class TestPopulationPosteriorIndividual:
         assert hasattr(ind[0], "params")
 
 
-# ── Task 5: SEDModel.from_config (no-SSP: test classmethod exists) ───
-
-
-class TestModelFromConfigInterface:
-    def test_from_config_is_classmethod(self):
-        import inspect
-
-        from tengri.forward.sed_model import SEDModel
-
-        assert hasattr(SEDModel, "from_config")
-        assert isinstance(inspect.getattr_static(SEDModel, "from_config"), classmethod)
-
-    def test_from_config_signature(self):
-        import inspect
-
-        from tengri.forward.sed_model import SEDModel
-        from tengri.parameters.defaults import get_from_config_defaults
-
-        sig = inspect.signature(SEDModel.from_config)
-        assert "ssp" in sig.parameters
-        assert "sfh" in sig.parameters
-        assert "priors" in sig.parameters
-        # Defaults now come from defaults.toml, not hardcoded in the signature.
-        # The signature uses Ellipsis as a sentinel; verify TOML drives the value.
-        assert sig.parameters["sfh"].default is ...
-        defs = get_from_config_defaults()
-        assert isinstance(defs["sfh"], str)
-        assert len(defs["sfh"]) > 0
-        # #2021: `dust=` is renamed to `dust_attenuation_law=` (one law applied
-        # explicitly to both attenuation screens); `dust=` survives only as a
-        # deprecated alias forwarded through **model_kwargs, not as a named
-        # parameter of this signature.
-        assert "dust_attenuation_law" in sig.parameters
-        assert sig.parameters["dust_attenuation_law"].default is ...
-        assert "dust" not in sig.parameters
-        assert isinstance(defs["dust_attenuation_law"], str)
-        assert len(defs["dust_attenuation_law"]) > 0
-
-
 # ── SSP-required integration tests ────────────────────────────────
 
 
@@ -387,18 +306,29 @@ class TestModelFitIntegration:
     def model_and_mock(self):
         import tengri
 
-        model = tengri.SEDModel.from_config(
-            ssp=str(_SSP_FILE),
-            sfh="dpl",
-            filters=["sdss_u", "sdss_g", "sdss_r"],
-            redshift=0.1,
-            priors=dict(
-                alpha=tengri.Uniform(0.5, 3.0),
-                beta=tengri.Uniform(0.3, 2.0),
-                tau_gyr=tengri.Uniform(0.5, 10.0),
-                log_total_mass=tengri.Uniform(-1, 2.5),
-                logzsol=tengri.Uniform(-1.5, 0.2),
-                tau_bc=tengri.Uniform(0, 3.0),
+        model = tengri.SEDModel.build(
+            ssp_data=tengri.load_ssp_data(str(_SSP_FILE)),
+            sfh={
+                "type": "dpl",
+                "alpha": tengri.Uniform(0.5, 3.0),
+                "beta": tengri.Uniform(0.3, 2.0),
+                "tau_gyr": tengri.Uniform(0.5, 10.0),
+                "log_total_mass": tengri.Uniform(-1, 2.5),
+                "all_params": tengri.FREE,
+            },
+            met={"logzsol": tengri.Uniform(-1.5, 0.2)},
+            neb={"type": "none"},
+            dust_attenuation={
+                "type": "two_component",
+                "law": "power_law",
+                "tau_bc": tengri.Uniform(0, 3.0),
+                "tau_diff": tengri.Uniform(0, 3.0),
+            },
+            redshift=tengri.Fixed(0.1),
+            observation=tengri.Observation(
+                photometry=tengri.Photometry.from_names(
+                    ["sdss_u", "sdss_g", "sdss_r"], convention=tengri.FilterConvention.BESSELL
+                )
             ),
         )
         all_params = {

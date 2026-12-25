@@ -47,10 +47,13 @@ import jax.numpy as jnp
 import pytest
 
 from tengri import DEFAULT, Fixed, SEDModel
+from tengri.components.agn.blocks import AGN_BLOCKS
 from tengri.components.dust.laws._registry import is_diffuse_only_law, law_screen_keys
 from tengri.components.stellar.sfh.registry import SFH_REGISTRY
+from tengri.config.exceptions import TengriIOError
 from tengri.parameters.groups import _legacy_radio_type_to_blocks
 from tengri.registry import _RegistryTable
+from tests._hidden_params import recorded_hidden_reads
 from tests._law_required import required_law_params
 
 pytestmark = pytest.mark.contract
@@ -84,6 +87,15 @@ BUILD_EXEMPT = {
     # the wrong-reason skip #1615 warns about: green, and about something else.
     "pah_drude": "building block, not standalone-selectable; SEDModel.build refuses it",
 }
+
+
+@pytest.fixture(autouse=True)
+def _every_component_is_given_the_parameters_it_reads(monkeypatch):
+    """Each forward pass in this census also checks the prefix rule (#4418)."""
+    with recorded_hidden_reads(monkeypatch) as (hidden, unseen):
+        yield
+    assert hidden == set(), "a component read these keys, got its fallback instead"
+    assert unseen == set(), "no component is given these parameters"
 
 
 def _list_functions() -> dict[str, callable]:
@@ -497,7 +509,9 @@ def _agn_census_context():
             "atten": {"type": "none"},
         }
         if category is not None:
-            agn[category] = {"type": name, "all_params": Fixed(DEFAULT)}
+            # The one block whose public spelling is a law, not a type.
+            chosen = {"law": "prevot_smc"} if name == "smc_prevot" else {"type": name}
+            agn[category] = {**chosen, "all_params": Fixed(DEFAULT)}
             if knobs:
                 agn[category].update(knobs)
         return SEDModel.build(
@@ -540,6 +554,23 @@ class TestAGNBlockEmit:
             f"the block died, its enabling knob stopped reaching it, or the probe wavelengths "
             f"no longer cover its emission."
         )
+
+    @pytest.mark.parametrize(
+        ("category", "name"),
+        [
+            pytest.param("atten" if c == "attenuation" else c, n, id=f"{c}-{n}")
+            for c, names in AGN_BLOCKS.items()
+            for n in names
+            if n != "none"
+        ],
+    )
+    def test_block_is_given_the_parameters_it_reads(self, _agn_census_context, category, name):
+        """One forward pass per block; the autouse fixture holds the assertion."""
+        build, sed_on_probe, _ = _agn_census_context
+        try:
+            sed_on_probe(build(category, name))
+        except (FileNotFoundError, TengriIOError) as exc:
+            pytest.skip(f"template grid not on this machine: {exc}")
 
     @pytest.mark.parametrize(
         ("category", "name", "knob"),

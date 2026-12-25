@@ -451,7 +451,7 @@ plt.show()
 #
 # The card saturates near 100,000 (the last doubling buys 12% for twice the memory)
 # and fails at 200,000 with `RESOURCE_EXHAUSTED` while trying to allocate 4.51 GiB.
-# Note that `forward_chunk_size` defaults to a 2 GB budget in `inference/_batching.py`,
+# Note that `chunk_size` defaults to a 2 GB budget in `inference/_batching.py`,
 # which on this 12 GB card lands around chunk 25,000 (about 30% off the best available).
 # On a GPU, raise `TENGRI_FORWARD_MEMORY_BUDGET_GB`.
 
@@ -469,7 +469,7 @@ ax.bar(x + 0.2, cpu_aligned, width=0.4, label="CPU float32", color="#7fb3d5")
 ax.set_yscale("log")
 ax.set_xticks(x)
 ax.set_xticklabels([f"{c:,}" for c in CHUNKS], rotation=30, ha="right")
-ax.set_xlabel("forward_chunk_size (galaxies per vmap)")
+ax.set_xlabel("chunk_size (galaxies per vmap)")
 ax.set_ylabel("wall clock for 10$^6$ galaxies [s]")
 ax.set_title("One integer is worth 107x on the GPU, and nothing on the CPU")
 ax.legend(frameon=False)
@@ -482,29 +482,31 @@ plt.show()
 #
 # A fit is not a wide forward pass. It is a few hundred sequential steps, each a dispatch,
 # which is the shape a GPU is worst at. The catalog path is the exception: `mcmc_nuts`
-# and `mcmc_hmc` are the two backends `CatalogFitter` maps over galaxies, so a catalog
+# and `mcmc_hmc` are the two backends `Catalog.fit` maps over galaxies, so a catalog
 # fit has the width that a single fit does not.
 #
-# Note what `Fitter` does to `approx`: it resolves `"auto"` and tops up to the LUT even
-# when the model was built without one. Print it out, because an arm that silently gained or
+# `forward.approx` reports the precompute the model was built with, here `WavePrecomp()`.
+# `forward.fit` resolves its own `approx="auto"` at fit time and adds the LUT even to a model
+# built without one, so a fit on an exact model still runs the LUT. Pass `approx=None` to
+# `fit` to time the exact path. Print the built state, because an arm that silently gained or
 # lost its precompute is the classic way to benchmark the wrong thing.
 
 # %%
-from tengri import Fitter
+from tengri import ForwardModel
 
 sigma = jnp.abs(flux) * 0.05
 data = flux * 1.02
 
-fitter = Fitter(model, data, sigma, data_type="photometry")
-print("resolved approx:", fitter.model.approx)
+forward = ForwardModel.build(sed=model)
+print("approx:", forward.approx)
 
 t0 = time.perf_counter()
-post = fitter.run("map", n_steps=300, verbose=False)
+post = forward.fit(data, sigma, method="map", n_steps=300, verbose=False)
 # Lower than the cold figure in the table below if tengri's persistent compile
 # cache (~/.cache/tengri_jax_cache) already holds this graph. It is keyed on the
 # GPU model, so the first run on a new card pays in full.
 print(f"MAP, 300 steps (first call here): {time.perf_counter() - t0:.2f} s")
-print("moved off the initial point:", {k: round(post.params[k] - params[k], 4) for k in params})
+print("moved off the initial point:", {k: round(float(post.params[k] - params[k]), 4) for k in params})
 
 # %% [markdown]
 # ### One galaxy, 300 optimization steps
@@ -527,7 +529,7 @@ print("moved off the initial point:", {k: round(post.params[k] - params[k], 4) f
 #
 # ### A catalog, vectorized NUTS
 #
-# `CatalogFitter.run("mcmc_nuts", forward_chunk_size=K)` with `K = n_gal`, 10 warmup
+# `CatalogFitter.run("mcmc_nuts", chunk_size=K)` with `K = n_gal`, 10 warmup
 # plus 10 burnin plus 20 samples, and `dense_mass_matrix=False`. This shape has a
 # real batch axis, so it is where the card can win.
 #
@@ -718,7 +720,7 @@ print("grad(sum photometry):", {k: float(v) for k, v in grad.items()})
 #
 # | | knob | gain | note |
 # |---|---|---:|---|
-# | 1 | `forward_chunk_size` as large as fits | 107x | 72.8 s to 0.68 s per million. GPU wants 100,000 here, the CPU wants ~1,000, and 200,000 is `RESOURCE_EXHAUSTED` |
+# | 1 | `chunk_size` as large as fits | 107x | 72.8 s to 0.68 s per million. GPU wants 100,000 here, the CPU wants ~1,000, and 200,000 is `RESOURCE_EXHAUSTED` |
 # | 2 | the batched surface, never a Python loop | ~50x | `predict_photometry_batch`, `Catalog.simulate(chunk_size=...)`. 2048 sequential dispatches cost more than the fit they feed |
 # | 3 | float32 | 2.5x | forward at batch 2048 (with the matmul flag from section 2, and never `jax.grad` of an observable from section 6) |
 # | 4 | `TENGRI_FORWARD_MEMORY_BUDGET_GB` | feeds 1 | the 2 GB default lands near chunk 25,000, about 30% off best |

@@ -220,7 +220,7 @@ def test_a_vmapped_broken_sampler_is_refused_without_the_opt_in():
     """``mcmc_ghmc`` is a member of the vmapped catalog set and ``tier="broken"``.
 
     Membership of the set is structural, so the tier gate is all that keeps a catalog user
-    from a fast wrong answer: with ``forward_chunk_size`` set (the vectorized path) the call is
+    from a fast wrong answer: with ``chunk_size`` set (the vectorized path) the call is
     refused before any model work, and ``allow_unvalidated=True`` is the only way past.
     """
     from tengri import CatalogFitter
@@ -230,9 +230,9 @@ def test_a_vmapped_broken_sampler_is_refused_without_the_opt_in():
     assert get_backend("mcmc_ghmc").tier == "broken"
     fitter = CatalogFitter(None, [{}])
     with pytest.raises(BackendError, match="allow_unvalidated=True"):
-        fitter.run("mcmc_ghmc", key=None, forward_chunk_size=2)
+        fitter.run("mcmc_ghmc", key=None, chunk_size=2)
     with pytest.raises(Exception) as exc:
-        fitter.run("mcmc_ghmc", key=None, forward_chunk_size=2, allow_unvalidated=True)
+        fitter.run("mcmc_ghmc", key=None, chunk_size=2, allow_unvalidated=True)
     assert not isinstance(exc.value, BackendError), "allow_unvalidated=True did not open the gate"
 
 

@@ -36,7 +36,7 @@
 #
 # | AGNfitter-rX component | tengri spelling | Agreement | Section |
 # |---|---|---|---|
-# | Host stars (GA) | `sfh={'type': 'declining_exp'}`, BC03 grid | shape and light per formed mass match; surviving-mass tables differ 12% | 1.1–1.3 |
+# | Host stars (GA) | `sfh={'type': 'declining_exp'}`, BC03 grid | shape, light per unit mass and surviving mass fraction match | 1.1–1.3 |
 # | Host attenuation | `dust_attenuation={'law': 'calzetti'}` | matched inside the calibrated range; upstream tails differ | 1.4 |
 # | Cold dust (SB) | `dust_emission={'type': 'schreiber2018'}`, `'dh02_ce01'` | matched at template nodes | 1.5–1.6 |
 # | Accretion disc (BBB) | `agn={'disc': ...}`: `richards2006`, `slone_netzer`, `kd18_agnfitter`, `qsogen` with `blr` and `feii` | matched at nodes; THB21 is a template against a model | 2.1 |
@@ -337,13 +337,10 @@ for _z in _ax_m["metal"]:
 # %% [markdown]
 # **Result.** The single-metallicity template is the BC03 solar one: against the Z = 1 node it
 # differs by 0.0023 dex, against the others by 0.057–0.092 dex, so every tengri host on this page
-# sits at $Z = 0.02$ (`met_logzsol` = 0.149). At that metallicity the median shape residual is
-# 0.0125 dex, and at most 0.012 dex across the four BC03_metal nodes; it is the difference between
-# the two BC03 editions, not of the SFH form. The last two table columns separate the absolute
-# scale. Per unit present mass tengri sits 8–14% below the template at 5500 Å (0.864–0.921); per
-# unit formed mass the two agree to 1–3% (0.990–1.029). The offset therefore sits in the
-# surviving fraction (tengri 0.611, template 0.533–0.547), not in the light; §1.3 measures it at
-# the fiducial node.
+# sits at $Z = 0.02$ (`met_logzsol` = 0.149). The median shape residual is 0.003–0.020 dex across
+# the four BC03_metal nodes. The last table columns compare the absolute scale. The surviving mass
+# fractions agree to 0.1% at every node (0.533–0.547 in both codes), so the light at 5500 Å agrees
+# equally well per unit present mass (ratios 1.008–1.039) and per unit formed mass (1.008–1.039).
 
 # %% [markdown]
 # ### 1.2 Star formation history
@@ -439,6 +436,7 @@ _t_chk = np.interp(_lam_chk, w3, L3)
 _u_chk = np.interp(_lam_chk, _w_ga, _L_ga_unit)
 _own_table = ssp_file_has_mass_remaining(_ssp_path)
 _mr = np.asarray(ssp.ssp_mass_remaining)
+_iz_fid = int(np.argmin(np.abs(np.asarray(ssp.ssp_lgmet) - np.log10(Z_SUN_BC03))))
 print("§1.3  GA ↔ tengri stellar-mass mapping at the matched node (tau = 1 Gyr, Z = 0.02)")
 print("    | quantity                                                      |      value |")
 print(f"    | tengri M*_formed (pred.sfh.stellar_mass) [Msun]               | {_m_formed:10.4e} |")
@@ -454,8 +452,9 @@ for _lam, _t, _u in zip(_lam_chk, _t_chk, _u_chk):
 print(
     f"§1.3  tengri mass-loss table: carried by the SSP file = {_own_table}; "
     f"same at all {_mr.shape[0]} metallicities = {bool(np.allclose(_mr, _mr[0]))}; "
-    f"value at 5 Gyr = {float(np.interp(np.log10(5.0), np.asarray(ssp.ssp_lg_age_gyr), _mr[0])):.4f}"
+    f"value at 5 Gyr, Z = 0.02 = {float(np.interp(np.log10(5.0), np.asarray(ssp.ssp_lg_age_gyr), _mr[_iz_fid])):.4f}"
 )
+print(f"    source: {ssp.mass_remaining_source}")
 print(
     "    GA amplitude -> upstream present mass:  M*_present = 10^GA · 4π d_L² / [L_sun (1+z)] / 1e18  "
     "(MODEL_AGNfitter.stellar_info)."
@@ -466,18 +465,15 @@ print(
 )
 
 # %% [markdown]
-# **Result.** Per unit formed mass the two SEDs agree to 0.2% at 0.3, 1 and 2 μm and to 2.9% at
-# 5500 Å (ratios 1.0000, 0.9987, 0.9998 and 1.0292); per unit present mass tengri sits 8–11% below
-# (0.894–0.921). The disagreement is in the surviving fraction, 0.6104 for tengri against 0.5464 for
-# the template (a ratio of 1.117), not in the light. The cause is the mass-loss table. The BC03 SSP
-# file that tengri reads carries none (printed), so tengri uses the DSPS Chabrier fit to FSPS,
-# which is the same at every metallicity (0.598 for an SSP at 5 Gyr), while the template's fraction
-# follows from BC03's own mass loss. This reproduction cannot split the 12% between isochrones and
-# remnant bookkeeping, because the template stores only the SFR. To translate a fit, take the
-# formed mass as the upstream present mass times the template's own formed-to-present ratio (1.8300
-# here), not as the present mass divided by tengri's 0.610; tengri then reports a present mass 1.117
-# times the upstream one. The same ratio converts a `stellar_mass_surviving` read from tengri into
-# the upstream convention.
+# **Result.** The surviving fractions agree to 0.1%: 0.5460 for tengri, 0.5464 for the template. The
+# light therefore agrees equally well in either convention: to 0.2% at 0.3, 1 and 2 μm and to 3.1%
+# at 5500 Å, per unit formed mass (ratios 0.9993, 0.9986, 0.9986 and 1.0298) and per unit present
+# mass (1.0002, 0.9995, 0.9995 and 1.0307). The BC03 SSP file carries no mass-loss column, so tengri
+# reads the stellar mass (living stars plus remnants) tabulated in the BC03 release itself, at each
+# age and metallicity; the template's fraction, recovered here from its SFR table, follows the same
+# mass loss. To translate a fit, multiply the upstream present mass by the template's
+# formed-to-present ratio (1.8300 here) to get tengri's formed mass. The present mass that tengri
+# then reports as `stellar_mass_surviving` equals the upstream one to 0.1%.
 
 # %% [markdown]
 # ### 1.4 Galaxy attenuation: Calzetti curve
@@ -1177,7 +1173,7 @@ for ebv, c in [(0.1, "C2"), (0.3, "C1"), (0.5, "C3")]:
 torus_pairs = [
     ("S04", "S04", lambda: B.torus("silva04", log_nh_silva=23.0), "silva04 (log N_H = 23)", dict(log_nh=23.0)),
     ("NK08", "NK08", lambda: B.torus("nenkova_agnfitter", inc_deg=30.0), "nenkova_agnfitter (incl 30°)", dict(incl=30.0)),
-    ("SKIRTOR", "SKIRTOR", lambda: B.torus("skirtor", inc_deg=30.0, oa_skirtor=40.0, tau_skirtor=7.0), "skirtor (oa 40°, incl 30°, τ 7)", dict(oa=40.0, incl=30.0, tau=7.0)),
+    ("SKIRTOR", "SKIRTOR", lambda: B.torus("skirtor", inc_deg=30.0, agn_oa_deg=40.0, tau_skirtor=7.0), "skirtor (oa 40°, incl 30°, τ 7)", dict(oa=40.0, incl=30.0, tau=7.0)),
     ("CAT3D", "CAT3D-Wind", lambda: B.torus("cat3d_wind", inc_deg=0.0, a_cat3d=-2.0, fwd_cat3d=1.75), "cat3d_wind (incl 0°, a −2, f_wd 1.75)", dict(incl=0.0, a=-2.0, fwd=1.75)),
 ]
 fig, axes = plt.subplots(2, 2, figsize=(12, 8), sharex=True, sharey=True)
@@ -1280,10 +1276,10 @@ for _name in ("NK08_2P", "NK08_3P", "SKIRTOR_MEAN1P", "SKIRTOR_MEAN2P", "CAT3D_L
     print(f"    {_name:16s} axes={_sizes}  upstream rows = product = {int(np.prod(list(_sizes.values())))}")
 
 _reduction_pairs = [
-    ("NK08_2P", lambda incl, oa: B.torus("nenkova_agnfitter_2p", inc_deg=incl, agn_oa_nenkova=oa), dict(incl=30.0, oa=40.0)),
-    ("NK08_3P", lambda incl, oa, tau: B.torus("nenkova_agnfitter_3p", inc_deg=incl, agn_oa_nenkova=oa, agn_tv_nenkova=tau), dict(incl=30.0, oa=40.0, tau=60.0)),
+    ("NK08_2P", lambda incl, oa: B.torus("nenkova_agnfitter_2p", inc_deg=incl, agn_oa_deg=oa), dict(incl=30.0, oa=40.0)),
+    ("NK08_3P", lambda incl, oa, tau: B.torus("nenkova_agnfitter_3p", inc_deg=incl, agn_oa_deg=oa, agn_tv_nenkova=tau), dict(incl=30.0, oa=40.0, tau=60.0)),
     ("SKIRTOR_MEAN1P", lambda incl: B.torus("skirtor_agnfitter_1p", inc_deg=incl), dict(incl=30.0)),
-    ("SKIRTOR_MEAN2P", lambda oa, incl: B.torus("skirtor_agnfitter_2p", agn_oa_skirtor=oa, inc_deg=incl), dict(oa=40.0, incl=30.0)),
+    ("SKIRTOR_MEAN2P", lambda oa, incl: B.torus("skirtor_agnfitter_2p", agn_oa_deg=oa, inc_deg=incl), dict(oa=40.0, incl=30.0)),
     ("CAT3D_LOWFWD", lambda incl, a, fwd: B.torus("cat3d_wind_lowfwd", inc_deg=incl, agn_a_cat3d_lowfwd=a, agn_fwd_cat3d_lowfwd=fwd), dict(incl=0.0, a=-2.0, fwd=0.3)),
 ]
 _reduction_rows, _reduction_curves = [], {}
@@ -1343,14 +1339,14 @@ for oi, ii, ti in sk_triples:
     incl = float(sk_axes["incl"][ii])
     tau = float(sk_axes["tau"][ti])
     w_a, L_a = A.torus_template("SKIRTOR", oa=oa, incl=incl, tau=tau)
-    w_t, L_t = B.torus("skirtor_agnfitter", oa_skirtor=oa, inc_deg=incl, tv_skirtor=tau)
+    w_t, L_t = B.torus("skirtor_agnfitter", agn_oa_deg=oa, inc_deg=incl, tv_skirtor=tau)
     label = f"SKIRTOR ({oi},{ii},{ti})"
     a_n, t_n = norm_peak(L_a), norm_peak(L_t)
     assert_comparable(a_n, t_n, name=f"§3 {label}")
     cases_9c5.append((label, w_a, a_n, w_t, t_n))
     if (oi, ii, ti) == (3, 3, 2):
         w_ref, L_ref, w_af, L_af = w_a, a_n, w_t, t_n  # fiducial node
-w_xc, L_xc_raw = B.torus("skirtor", inc_deg=30.0, oa_skirtor=40.0, tau_skirtor=7.0)
+w_xc, L_xc_raw = B.torus("skirtor", inc_deg=30.0, agn_oa_deg=40.0, tau_skirtor=7.0)
 L_xc = norm_peak(L_xc_raw)
 assert_comparable(L_ref, L_xc, name="§3 SKIRTOR full grid @ fiducial")
 cases_9c5.append(("SKIRTOR full grid @ fiducial", w_ref, L_ref, w_xc, L_xc))
@@ -1883,8 +1879,8 @@ _UPSTREAM = [
 _CONVENTIONS = [
     ("GA mass: surviving fraction M_present / M_formed, tengri vs BC03 template (section 1.3)",
      f"{_surv_frac:.4f} vs {_surv_up:.4f} (x{_surv_frac / _surv_up:.3f})",
-     "SSP file carries no mass-loss table: DSPS Chabrier fit to FSPS, same at every Z",
-     "convert with the section 1.3 relation; the light per formed mass agrees"),
+     "normalized to formed mass; surviving mass from the BC03 release's own mass loss",
+     "convert present to formed mass with the section 1.3 relation"),
     ("qsogen's own quasar curve: A_V / E(B-V)", f"{_at_ext(_A_qsogen_on_grid, 5500):.2f} (Prevot {_at_ext(_k_tengri_ext, 5500):.2f})",
      "different law, own convention", "use `atten={'type': 'qsogen'}` only with a qsogen disc"),
     ("THB21 H-alpha + [N II] line power / (nu L_nu at 2500 A), tengri / template",
@@ -1916,7 +1912,7 @@ for _group, _rows in (("upstream behavior tengri does not reproduce", _UPSTREAM)
 # **Reading the table.** The first group is upstream behavior that tengri does not reproduce:
 # tengri implements the intended version, and a posterior moved from AGNfitter-rX should be
 # re-derived under it. The second is conventions and library differences, the ones a translation
-# must carry: the surviving mass fraction (12%), the qsogen reddening law, the
+# must carry: the GA mass normalization (present against formed mass), the qsogen reddening law, the
 # Hα + [N II] line strength of the THB21 template, the corona anchor and its face-on anisotropy,
 # and the torus amplitude. The CAT3D low-wind entry is an interpolation excursion that moves the
 # 1–5 μm band power by under 2%. The terms AGNfitter-rX does not model at all (host nebular emission,
@@ -1984,8 +1980,7 @@ _MAP = [
     ("GA (log amplitude of the unit template)", ["sfh_declining_exp_log_total_mass"],
      "log_total_mass = log10(M_present x f), M_present = 10^GA 4 pi d_L^2 / [L_sun (1+z)] / 1e18, "
      f"f = SFR(age) tau (e^(age/tau) - 1) from the template's SFR table ({_f_formed_per_present:.4f} at the "
-     f"fiducial node). The formed mass is not M_present / {_surv_frac:.3f}: tengri's surviving fraction "
-     f"differs from the template's {_surv_up:.3f} (section 1.3)"),
+     f"fiducial node); tengri's surviving fraction is {_surv_frac / _surv_up:.4f} x the template's (section 1.3)"),
     ("metal (BC03_metal axis)", ["met_logzsol"],
      f"met_logzsol = log10(Z_BC03 x {Z_SUN_BC03} / {Z_SUN_TENGRI})"),
     ("EBVgal", ["dust_tau_v"],
@@ -2610,11 +2605,11 @@ for _blk, _sec, _n, _w, _met in _SUMMARY:
 # The per-block worst deviations are in the table printed above. The entries below say what matched
 # and what did not, section by section; use them as the page to check before trusting anything else.
 #
-# - **§1 Host galaxy.** Stellar populations agree in shape at the matched node (0.0125 dex), and the
-#   light per unit formed mass agrees to 3%. The surviving mass fractions do not: 0.610 for tengri
-#   against 0.546 for the template, because tengri's BC03 grid takes its mass loss from the DSPS fit
-#   to FSPS; convert a GA prior with the formed-to-present ratio of §1.3. Calzetti attenuation agrees
-#   inside its calibrated range; upstream's own tails are not reproduced. Cold dust (S17, DH02_CE01)
+# - **§1 Host galaxy.** Stellar populations agree in shape at the matched node (0.013 dex), and the
+#   light per unit mass agrees to 3%. The surviving mass fractions agree to 0.1% (0.546 in both);
+#   the GA amplitude is a present mass and tengri's a formed mass, so convert a GA prior with the
+#   formed-to-present ratio of §1.3. Calzetti attenuation agrees inside its calibrated range;
+#   upstream's own tails are not reproduced. Cold dust (S17, DH02_CE01)
 #   and the host composite agree in template shape.
 # - **§2 Accretion disc.** R06, SN12 and the grid-tabulated KD18 discs agree at nodes (at most
 #   0.002 dex for KD18). Only THB21 carries the 0.7 μm bump; tengri reproduces its position with a

@@ -22,10 +22,16 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.inference._prediction import _build_prediction, _resolve_measured_line_defs
+from tengri.inference._prediction import (
+    _build_prediction,
+    _resolve_measured_line_defs,
+    fit_flux_unit,
+    scale_flux_data,
+)
 from tengri.inference.channels import (
     NoiseSpec,
     Predictions,
+    flux_unit_shift,
     has_student_t_marginal,
     log_normalization,
     mode_summary,
@@ -65,9 +71,10 @@ class DataTermOptions:
     cal_prior_sigma : float, optional
         Gaussian prior width on the calibration coefficients.
     eline_marginalize : bool or None, optional
-        Emission-line marginalization. ``None`` takes the spectroscopy ``eline_mode``.
+        Whether the line amplitudes are marginalized. Filled from the observation's
+        ``LineTreatment`` by :func:`resolve_data_term_options`; None until then.
     eline_prior_type : str or None, optional
-        Line-amplitude prior, ``"flat"`` or ``"model"``. ``None`` takes the config's value.
+        Line-amplitude prior, filled from the same place; None until then.
     use_components : bool, optional
         Route the forward model through its component-split path.
     eline_band_columns : bool, optional
@@ -375,6 +382,7 @@ def build_data_args(
     *,
     data_mask: Any = None,
     presence: Any = None,
+    spec_presence: Any = None,
     line_flux_data: Any = None,
     runtime_redshift: Any = None,
     params_override: Mapping | None = None,
@@ -395,6 +403,8 @@ def build_data_args(
         Censoring flags (0 detected, 1 upper limit, -1 lower limit).
     presence : array_like, shape (n_data,), optional
         Exact 0/1 band presence.
+    spec_presence : array_like, shape (n_pixels,), optional
+        Exact 0/1 presence of the spectrum pixels.
     line_flux_data : LineFluxData, optional
         Per-fit line-flux configuration. ``None`` falls back to the observation's own.
     runtime_redshift : float, optional
@@ -408,8 +418,9 @@ def build_data_args(
     -------
     dict
         Keys ``data``, ``noise``, ``sqrt_noise_inv`` and ``n_data``, plus whichever of
-        ``data_mask``, ``presence``, ``redshift``, the spectroscopy covariance, the
-        line-flux, line-ratio and index arrays, and ``_jit_inputs`` are configured.
+        ``data_mask``, ``presence``, ``spec_presence``, ``redshift``, the spectroscopy
+        covariance, the line-flux, line-ratio and index arrays, and ``_jit_inputs`` are
+        configured.
 
     Notes
     -----
@@ -426,6 +437,8 @@ def build_data_args(
         args["data_mask"] = data_mask
     if presence is not None:
         args["presence"] = presence
+    if spec_presence is not None:
+        args["spec_presence"] = spec_presence
     if runtime_redshift is not None:
         args["redshift"] = jnp.asarray(runtime_redshift)
 
@@ -518,8 +531,7 @@ def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedD
         The forward model whose ``observation.line_treatment`` carries the mode, the prior
         type and the line catalog.
     options : DataTermOptions
-        The requested options. ``eline_marginalize`` and ``eline_prior_type`` may be
-        ``None`` to take the config's value.
+        The requested options.
 
     Returns
     -------
@@ -537,22 +549,13 @@ def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedD
     has_lines_data = options.data_type in ("spectroscopy", "joint", "photometry")
     eline_mode = treatment.mode
 
-    eline_marginalize = options.eline_marginalize
-    if eline_marginalize is None:
-        eline_marginalize = eline_mode == "marginalized"
-    eline_marginalize = bool(eline_marginalize) and has_lines_data
-
+    eline_marginalize = eline_mode == "marginalized" and has_lines_data
     eline_fitted = eline_mode == "fitted" and has_lines_data
-
-    eline_prior_type = options.eline_prior_type
-    if eline_prior_type is None:
-        eline_prior_type = treatment.prior_type
-
     resolved = ResolvedDataTerm(
         options=replace(
             options,
             eline_marginalize=eline_marginalize,
-            eline_prior_type=eline_prior_type,
+            eline_prior_type=treatment.prior_type,
         ),
         eline_fitted=eline_fitted,
         eline_wavelengths=None,
@@ -773,7 +776,7 @@ def build_data_term(
             builders=builders,
         )
 
-    def predict(params, call_data_args):
+    def predict(params, call_data_args, flux_unit_log2=0):
         """The channel dictionary of the forward model at ``params``."""
         return _build_prediction(
             model,
@@ -789,12 +792,13 @@ def build_data_term(
             jit_inputs=call_data_args.get("_jit_inputs"),
             threaded_impl=_threaded_impl,
             needs_line_lums=needs_line_lums,
+            flux_unit_log2=flux_unit_log2,
         )[0]
 
-    def predictions(params, call_data_args):
+    def predictions(params, call_data_args, flux_unit_log2=0):
         """The observables :func:`score` reads, design columns included."""
         return Predictions.from_mapping(
-            predict(params, call_data_args),
+            predict(params, call_data_args, flux_unit_log2),
             params,
             eline_design=builders.design_for(params),
             eline_prior_inputs=builders.prior_inputs_for(params),
@@ -811,7 +815,18 @@ def build_data_term(
     def log_lik(params, call_data_args):
         """log p(d | params), positive, for one structure."""
         if noise_spec is not None:
-            return score(predictions(params, call_data_args), call_data_args, noise_spec)
+            # In float32 the fluxes are scored in a unit whose chi-squared gradient is
+            # representable (#1388); the value is the one in erg/s/cm²/Hz.
+            unit = fit_flux_unit(
+                _threaded_impl, call_data_args.get("_jit_inputs"), use_components=use_components
+            )
+            shift = flux_unit_shift(call_data_args, noise_spec, unit) if unit else None
+            if shift is None:
+                return score(predictions(params, call_data_args), call_data_args, noise_spec)
+            scaled = scale_flux_data(call_data_args, unit)
+            return (
+                jnp.asarray(score(predictions(params, scaled, unit), scaled, noise_spec)) + shift
+            )
         if likelihood is None:
             raise AssertionError(
                 "Legacy χ² fall-through reached for an unexpected configuration. "

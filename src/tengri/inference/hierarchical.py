@@ -21,6 +21,7 @@ import functools
 import inspect
 import time
 import warnings
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 __all__ = ["PopulationFitter", "PopulationPosterior"]
@@ -29,12 +30,13 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.components.stellar.sfh._latent_declining_exp import with_physical_declining_exp
-from tengri.inference._batching import AUTO, resolve_forward_chunk_size
+from tengri.inference._batching import AUTO, resolve_chunk_size
 from tengri.inference._hierarchical_flat import run_flat_sampler
 from tengri.inference.fitter import _resolve_batch_fit_approx, resolve_method
 from tengri.inference.likelihoods.gaussian import diag_noise_operators
 from tengri.inference.sampling.driver import method_map as flat_method_map
+from tengri.parameters.group_transforms import publish_physical
+from tengri.utils.scratch_memory import bounded_scratch_memory
 from tengri.utils.transforms import to_bounded, to_unbounded
 
 #: Acceptance below which a Ray Tracing chain is treated as not having sampled.
@@ -890,19 +892,16 @@ class PopulationFitter:
         # Runs after the kwargs refusals so an uninitialized stub (object.__new__)
         # never reads instance state before a bad kwarg is refused (#3702).
         if self._per_age_defer:
-            from tengri.inference.fitter import (
-                _per_age_evaluations,
-                _per_age_gate,
+            from tengri.inference.evaluation_count import likelihood_evaluations
+            from tengri.inference.fitter import _per_age_gate
+
+            _per_galaxy = likelihood_evaluations(
+                method,
+                kwargs,
+                n_dim=int(self._template.spec.n_latent),
+                engine_defaults=self._engine_defaults(method, _method_map),
             )
-
-            try:
-                from tengri.parameters.defaults import get_inference_defaults
-
-                count_kwargs = {**get_inference_defaults(method), **kwargs}
-            except (ImportError, FileNotFoundError, OSError):
-                count_kwargs = dict(kwargs)
-
-            _evals = _per_age_evaluations(method, count_kwargs) * self.n_galaxies
+            _evals = None if _per_galaxy is None else _per_galaxy * self.n_galaxies
             _build, _message = _per_age_gate(self._template, _evals)
             if _build:
                 self._per_age_defer = False
@@ -924,9 +923,10 @@ class PopulationFitter:
             # property of the problem, not of the sampler; there is nothing
             # left to special-case per backend.
             if method in flat_method_map():
-                return run_flat_sampler(
-                    self, method, key=key, allow_unvalidated=allow_unvalidated, **kwargs
-                )
+                with bounded_scratch_memory():
+                    return run_flat_sampler(
+                        self, method, key=key, allow_unvalidated=allow_unvalidated, **kwargs
+                    )
             # Derive the advertised list; never hand-write it. The literal this
             # replaced named 'vi_nonlinear_fast' as "(default)" for months after
             # b7c4fa1e2 moved the default off it (#1394), and independently
@@ -936,17 +936,33 @@ class PopulationFitter:
             raise ValueError(self._unknown_method_message(method, _method_map))
 
         cfm_method, sample_mode = _method_map[method]
-        if cfm_method == "geovi":
-            extra = {"sample_mode": sample_mode} if sample_mode is not None else {}
-            return self._run_geovi(key=key, **extra, **kwargs)
-        elif cfm_method == "raytrace":
-            return self._run_raytrace(key=key, **kwargs)
-        elif cfm_method == "native_vi_linear":
-            return self._run_native_vi_linear(key=key, **kwargs)
-        elif cfm_method == "native_vi_nonlinear":
-            return self._run_native_vi_nonlinear(key=key, **kwargs)
-        else:
-            raise ValueError(f"Unmapped method: {method!r}")
+        with bounded_scratch_memory():
+            if cfm_method == "geovi":
+                extra = {"sample_mode": sample_mode} if sample_mode is not None else {}
+                return self._run_geovi(key=key, **extra, **kwargs)
+            elif cfm_method == "raytrace":
+                return self._run_raytrace(key=key, **kwargs)
+            elif cfm_method == "native_vi_linear":
+                return self._run_native_vi_linear(key=key, **kwargs)
+            elif cfm_method == "native_vi_nonlinear":
+                return self._run_native_vi_nonlinear(key=key, **kwargs)
+            else:
+                raise ValueError(f"Unmapped method: {method!r}")
+
+    def _engine_defaults(self, method: str, method_map: Mapping) -> dict:
+        """Defaults of the hierarchical engine that will run ``method``."""
+        from tengri.inference.evaluation_count import signature_defaults
+        from tengri.inference.sampling.driver import DEFAULTS
+
+        if method not in method_map:
+            return {**DEFAULTS, **signature_defaults(run_flat_sampler)}
+        engines = {
+            "geovi": self._run_geovi,
+            "raytrace": self._run_raytrace,
+            "native_vi_linear": self._run_native_vi_linear,
+            "native_vi_nonlinear": self._run_native_vi_nonlinear,
+        }
+        return signature_defaults(engines[method_map[method][0]])
 
     def _refuse_flat_only_channels(self, method: str) -> None:
         """Refuse per-galaxy channels the non-flat engines would drop silently (#3640).
@@ -1036,7 +1052,7 @@ class PopulationFitter:
         n_samples=3,
         n_posterior_samples=500,
         posterior_chunk_size=None,
-        forward_chunk_size=AUTO,
+        chunk_size=AUTO,
         memory_mode="low",
         kl_rtol=1e-2,
         n_seeds=3,
@@ -1057,7 +1073,7 @@ class PopulationFitter:
             Samples per iteration (doubled by mirror_samples).
         n_posterior_samples : int
             Posterior samples drawn after convergence.
-        forward_chunk_size : int
+        chunk_size : int
             Number of galaxies to evaluate in parallel per ``lax.map`` step (K).
             ``K=1`` (default) gives pure sequential lax.map, O(1) peak memory.
             ``K>1`` vmaps K galaxies per iteration for K-way parallelism.
@@ -1096,8 +1112,8 @@ class PopulationFitter:
         _sizes = {len(g["flux_obs"]) for g in self.galaxies}
         _homogeneous = len(_sizes) == 1
         n_data_per_gal = next(iter(_sizes)) if _homogeneous else None
-        K = resolve_forward_chunk_size(
-            forward_chunk_size,
+        K = resolve_chunk_size(
+            chunk_size,
             n_gal=n_gal,
             n_data_per_gal=n_data_per_gal,
             homogeneous=_homogeneous,
@@ -1108,7 +1124,7 @@ class PopulationFitter:
         # an error.
         if K > 1 and not _homogeneous:
             raise ValueError(
-                "forward_chunk_size > 1 requires all galaxies to have the same "
+                "chunk_size > 1 requires all galaxies to have the same "
                 f"number of data points; got sizes {sorted(_sizes)}."
             )
         if K == 1:
@@ -1384,7 +1400,7 @@ class PopulationFitter:
                 gal_samples[name] = to_bounded(combined, lo, hi)
             if stochastic:
                 gal_samples["psd_xi"] = converged_p["gal_xi"][g] + all_res_p["gal_xi"][:, g]
-            gal_samples = with_physical_declining_exp(gal_samples, self._template.spec)
+            gal_samples = publish_physical(gal_samples, self._template.spec)
             individual_samples.append(gal_samples)
 
         if verbose:
@@ -1422,7 +1438,7 @@ class PopulationFitter:
         n_samples=3,
         n_posterior_samples=500,
         posterior_chunk_size=None,
-        forward_chunk_size=AUTO,
+        chunk_size=AUTO,
         memory_mode="low",
         kl_rtol=1e-2,
         n_seeds=3,
@@ -1445,7 +1461,7 @@ class PopulationFitter:
             Samples per iteration (doubled by mirror_samples).
         n_posterior_samples : int
             Posterior samples drawn after convergence.
-        forward_chunk_size : int
+        chunk_size : int
             Number of galaxies to evaluate in parallel per ``lax.map`` step (K).
             ``K=1`` (default) gives pure sequential lax.map, O(1) peak memory.
             ``K>1`` vmaps K galaxies per iteration for K-way parallelism.
@@ -1467,8 +1483,8 @@ class PopulationFitter:
         _sizes = {len(g["flux_obs"]) for g in self.galaxies}
         _homogeneous = len(_sizes) == 1
         n_data_per_gal = next(iter(_sizes)) if _homogeneous else None
-        K = resolve_forward_chunk_size(
-            forward_chunk_size,
+        K = resolve_chunk_size(
+            chunk_size,
             n_gal=n_gal,
             n_data_per_gal=n_data_per_gal,
             homogeneous=_homogeneous,
@@ -1479,7 +1495,7 @@ class PopulationFitter:
         # an error.
         if K > 1 and not _homogeneous:
             raise ValueError(
-                "forward_chunk_size > 1 requires all galaxies to have the same "
+                "chunk_size > 1 requires all galaxies to have the same "
                 f"number of data points; got sizes {sorted(_sizes)}."
             )
         if K == 1:
@@ -1777,7 +1793,7 @@ class PopulationFitter:
                 gal_samples[name] = to_bounded(combined, lo, hi)
             if stochastic:
                 gal_samples["psd_xi"] = converged_p["gal_xi"][g] + all_res_p["gal_xi"][:, g]
-            gal_samples = with_physical_declining_exp(gal_samples, self._template.spec)
+            gal_samples = publish_physical(gal_samples, self._template.spec)
             individual_samples.append(gal_samples)
 
         if verbose:

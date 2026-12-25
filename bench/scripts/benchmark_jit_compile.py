@@ -1,7 +1,7 @@
 """Compile-time benchmark for population-scale JIT kernels.
 
 Measures Python-side tracing/lowering and XLA compile time as a function of
-``N`` (number of galaxies) and ``K`` (forward_chunk_size) for several batching
+``N`` (number of galaxies) and ``K`` (chunk_size) for several batching
 strategies.  Pure-AOT path: ``jax.jit(f).lower(*abs_args).compile()`` —
 *no execution*, so we are measuring compilation only.
 

@@ -10,10 +10,6 @@ exact at the grid nodes, so the only approximation is the smooth interpolation i
 optical depth; the projected photometry must therefore track the exact full-wave
 energy balance to well within the WavePrecomp approximation budget.
 
-``WavePrecomp(fast_dust_emission=True)`` additionally samples the IR template at
-the filter effective wavelength instead of integrating it through each band — a
-deliberately coarser, faster projection. It must still run and stay finite.
-
 CI-runnable on the synthetic wide SSP (no ``data/`` grids needed).
 """
 
@@ -98,17 +94,6 @@ def test_eb_lut_engages_and_matches_exact(synthetic_ssp_wide):
     # WavePrecomp's own dust-attenuation approximation already sits near ~1%; the
     # energy-balance LUT must not blow past that budget across the tau range.
     assert worst < 0.02, f"EB-LUT vs exact drifted {worst:.3%} (> 2%)"
-
-
-def test_fast_dust_emission_runs_and_is_finite(synthetic_ssp_wide):
-    """The coarser ``fast_dust_emission`` projection runs and stays finite."""
-    ssp = synthetic_ssp_wide
-    m_fast = _build(ssp, WavePrecomp(fast_dust_emission=True))
-    f = jax.jit(m_fast.predict_photometry)
-    p = m_fast.spec.sample(jax.random.PRNGKey(1))
-    out = np.asarray(f(p))
-    assert np.all(np.isfinite(out))
-    assert np.all(out > 0.0)
 
 
 def test_eb_lut_gradient_is_finite(synthetic_ssp_wide):

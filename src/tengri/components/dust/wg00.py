@@ -19,7 +19,6 @@ tables FSPS reads for ``dust_type=3``.
 
 from __future__ import annotations
 
-import functools
 from collections.abc import Callable
 
 import jax
@@ -27,6 +26,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri.utils.grid_interp import library_lookup
+from tengri.utils.host_array import cache_per_float_dtype
 
 __all__ = [
     "WG00_DUST_CURVES",
@@ -188,7 +188,7 @@ def _find_wg00_grid() -> str:
     return require_data(_GRID_SEARCH_PATHS[-1], _NOT_FOUND_MSG)
 
 
-@functools.cache
+@cache_per_float_dtype
 def _load_wg00_default(dust_curve: str, geometry: str, structure: str) -> Callable:
     return create_wg00_from_grid(
         _find_wg00_grid(),

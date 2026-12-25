@@ -56,6 +56,7 @@ from tests.contract.test_batched_spectrum_forward import (
 pytestmark = pytest.mark.contract
 
 _MASS = "sfh_dpl_log_total_mass"
+_FNU = 4e-25  # erg/s/cm^2/Hz, the scale of the model
 
 
 def _model(
@@ -95,7 +96,12 @@ def _model(
 def _record_for(wave, *, resolution=1000.0, z=0.1, **phot):
     n = np.asarray(wave).size
     return GalaxySpectrum(
-        wave=wave, flux=np.ones(n), ivar=np.ones(n), resolution=resolution, z=z, **phot
+        wave=wave,
+        flux=np.ones(n) * _FNU,
+        ivar=np.ones(n) / _FNU**2,
+        resolution=resolution,
+        z=z,
+        **phot,
     )
 
 
@@ -188,8 +194,8 @@ def test_photometry_bucket_matches_the_template_filter_count(synthetic_ssp):
 
     # Per-galaxy reference: the joint Fitter on the same photometry and spectrum at z = 0.1.
     fixed = _phot_template(synthetic_ssp, wave, 4, redshift=Fixed(0.1))
-    data = np.r_[rec.phot_flux, np.ones(wave.size)]
-    noise = np.r_[rec.phot_err, np.ones(wave.size)]
+    data = np.r_[rec.phot_flux, np.ones(wave.size) * _FNU]
+    noise = np.r_[rec.phot_err, np.ones(wave.size) * _FNU]
     fitter = Fitter(fixed, jnp.asarray(data), jnp.asarray(noise), data_type="joint", approx=None)
     fitter_loglik = build_loglikelihood_fn(fitter)
     for mass in (10.0, 10.2):
@@ -216,8 +222,8 @@ def _refusal_cases(ssp):
         "student_t_noise": lambda: _model(
             ssp, wave, obs_kw={"noise": NoiseModel(student_t_dof=4.0)}
         ),
-        "calibration_floor": lambda: _model(
-            ssp, wave, obs_kw={"noise": NoiseModel(calibration_floor=0.05)}
+        "noise_frac_cal": lambda: _model(
+            ssp, wave, obs_kw={"noise": NoiseModel(noise_frac_cal=0.05)}
         ),
         "line_fluxes": lambda: _model(ssp, wave, obs_kw={"line_fluxes": lines}),
     }
@@ -230,7 +236,7 @@ _REFUSAL_MATCH = {
         r"template model carries a spectral covariance.*give every record its BandedMatrix"
     ),
     "student_t_noise": r"template model has a Student-t or calibration-floor noise model",
-    "calibration_floor": r"template model has a Student-t or calibration-floor noise model",
+    "noise_frac_cal": r"template model has a Student-t or calibration-floor noise model",
     "line_fluxes": r"template model configures observation\.line_fluxes, which the batched",
 }
 

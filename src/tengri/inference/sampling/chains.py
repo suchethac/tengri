@@ -3,8 +3,12 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import jax
 import jax.numpy as jnp
+
+from tengri.inference.owned_programs import jit_owned
 
 #: Start dispersion of the extra chains in units of the adapted posterior standard
 #: deviation. Starts that are narrower than the posterior make a cross-chain R-hat a
@@ -27,6 +31,16 @@ UNADAPTED_START_SCALE = 0.1
 #: widths) is a transient no short chain recovers from, which R-hat then reports as
 #: non-convergence rather than as the multimodality it was meant to find.
 START_CAP = 3.0
+
+#: Momentum draws behind the acceptance estimate of one start in :func:`settle_starts`.
+START_PROBE_DRAWS = 8
+
+#: Mean one-step acceptance a start needs in :func:`settle_starts`. The shared step size is
+#: tuned to 0.8-0.9 near the posterior; a chain accepting nothing never leaves its start.
+START_PROBE_ACCEPT = 0.5
+
+#: Offset halvings before :func:`settle_starts` gives up on a start and returns the center.
+START_PROBE_HALVINGS = 10
 
 
 def jittered_starts(base, warmup_key, n_chains, chain_jitter):
@@ -99,6 +113,81 @@ def start_scale(inverse_mass_matrix, chain_jitter, factor=OVERDISPERSION):
     sd = jnp.sqrt(jnp.diag(inverse_mass_matrix))
     iso = jnp.minimum(chain_jitter, START_CAP * sd)
     return jnp.linalg.cholesky(factor**2 * inverse_mass_matrix + jnp.diag(iso**2))
+
+
+@jit_owned(0)
+def settle_starts(log_density, data_args, center, starts, key, step_size, inverse_mass_matrix):
+    """Pull each start toward the center until the shared step size can move a chain from it.
+
+    One step size, adapted near the posterior, drives every chain. An overdispersed start can
+    sit where the density is so much steeper that each step from it is rejected, and the chain
+    then never moves. Each start is probed with one leapfrog step from
+    ``START_PROBE_DRAWS`` momenta; while the mean acceptance is below ``START_PROBE_ACCEPT``
+    its offset from ``center`` is halved.
+
+    Parameters
+    ----------
+    log_density : callable (static)
+        ``log_density(position, data_args) -> float``.
+    data_args : pytree
+        Data the log density is evaluated on.
+    center : ndarray, shape (D,)
+        The position the starts are offset from.
+    starts : ndarray, shape (n_chains, D)
+        Proposed start positions.
+    key : PRNGKey
+        Key of the probe momenta, folded per chain.
+    step_size : float
+        The adapted step size every chain samples with.
+    inverse_mass_matrix : ndarray, shape (D,) or (D, D)
+        The adapted metric every chain samples with.
+
+    Returns
+    -------
+    ndarray, shape (n_chains, D)
+        The starts. One that passes its first probe is returned unchanged; one that still
+        fails after ``START_PROBE_HALVINGS`` halvings is ``center``.
+    """
+    from blackjax.mcmc.integrators import IntegratorState, velocity_verlet
+    from blackjax.mcmc.metrics import default_metric
+
+    metric = default_metric(inverse_mass_matrix)
+    grad_fn = jax.value_and_grad(lambda x: log_density(x, data_args))
+    leapfrog = velocity_verlet(lambda x: log_density(x, data_args), metric.kinetic_energy)
+
+    def acceptance(position, chain_key):
+        logp, grad = grad_fn(position)
+
+        def one(draw_key):
+            momentum = cast(jax.Array, metric.sample_momentum(draw_key, position))
+            old = IntegratorState(position, momentum, logp, grad)
+            new = leapfrog(old, step_size)
+            gain = (new.logdensity - metric.kinetic_energy(new.momentum)) - (
+                logp - metric.kinetic_energy(momentum)
+            )
+            return jnp.where(jnp.isnan(gain), 0.0, jnp.exp(jnp.minimum(gain, 0.0)))
+
+        # One gradient at a time: the probe must not need more memory than the chains do.
+        accepted = jax.lax.map(one, jax.random.split(chain_key, START_PROBE_DRAWS)).mean()
+        return jnp.isfinite(logp) & (accepted >= START_PROBE_ACCEPT)
+
+    def settle(args):
+        index, start = args
+        chain_key = jax.random.fold_in(key, index)
+
+        def halve(state):
+            position, _, n = state
+            position = center + 0.5 * (position - center)
+            return position, acceptance(position, chain_key), n + 1
+
+        position, passed, _ = jax.lax.while_loop(
+            lambda state: ~state[1] & (state[2] < START_PROBE_HALVINGS),
+            halve,
+            (start, acceptance(start, chain_key), 0),
+        )
+        return jnp.where(passed, position, center)
+
+    return jax.lax.map(settle, (jnp.arange(starts.shape[0]), starts))
 
 
 def run_jittered_chains(sample_body, init_state, starts, chain_keys):

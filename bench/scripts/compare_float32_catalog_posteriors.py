@@ -171,7 +171,7 @@ def run_arm(args):
 
     before = B.device_peak_bytes()
     t0 = time.perf_counter()
-    cp = cat.run(args.method, key=key, forward_chunk_size=K, verbose=False, **run_kw)
+    cp = cat.run(args.method, key=key, chunk_size=K, verbose=False, **run_kw)
     jax.block_until_ready(cp[0].samples)
     wall = time.perf_counter() - t0
     peak = B.device_peak_bytes()
@@ -273,7 +273,7 @@ def main():
     ap.add_argument("--dtype", default="f64", choices=list(B.DTYPES))
     ap.add_argument("--method", default="mcmc_hmc", choices=list(B.METHODS))
     ap.add_argument("--n-gal", type=int, default=64)
-    ap.add_argument("--chunk", type=int, default=None, help="forward_chunk_size, default n_gal")
+    ap.add_argument("--chunk", type=int, default=None, help="chunk_size, default n_gal")
     ap.add_argument("--warmup", type=int, default=400)
     ap.add_argument("--burnin", type=int, default=0)
     ap.add_argument("--samples", type=int, default=500)

@@ -47,7 +47,7 @@ result = cat.fit(method="map", key=key)
 result = cat.fit(
     method="map",               # inference method
     key=jax.random.PRNGKey(42), # reproducibility
-    forward_chunk_size=1,       # K galaxies in parallel (native methods only)
+    chunk_size=1,       # K galaxies in parallel (native methods only)
     n_pad=None,                 # pad catalog size for cache sharing
     store=None,                 # "full" (all samples) or "summary" (percentiles only)
     percentiles=None,           # custom percentiles for store="summary"

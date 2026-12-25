@@ -35,7 +35,7 @@ comparison is of line shape and relative strength, not absolute luminosity.
 
 References:
 
-- Li, Leja & Speagle 2023, ApJ, 956, 23 (Cue neural emulator)
+- Li et al. 2025, ApJ, 986, 9 (Cue neural emulator)
 - Byler et al. 2017, ApJ, 840, 44 (BakedIn SSP-embedded lines)
 
 .. GENERATED FROM PYTHON SOURCE LINES 22-143

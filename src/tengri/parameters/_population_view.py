@@ -186,6 +186,10 @@ class PopulationSpecView:
         """
         return self._template.mirrors
 
+    def untied(self):
+        """The template with its ties resolved, for build-time reads of what is free."""
+        return self._template.untied()
+
     def param_init_shape(self, name: str) -> tuple[int, ...]:
         """Initial-xi shape for one free parameter.
 
@@ -250,7 +254,9 @@ class PopulationSpecView:
                     batched[name] = self._prior_overrides[name].sample(subkey)
                 else:
                     batched[name] = single[name]
-        return self.resolve_mirrors(batched) if self._prior_overrides else batched
+        # An override may have replaced a source; a target tied to a Fixed one is omitted.
+        ties = {t: batched[s] for t, s in self._template.mirrors.items() if s in batched}
+        return {**batched, **ties}
 
     def sample_batch(self, key: jax.Array, n: int) -> dict[str, jnp.ndarray]:
         """Draw ``n`` independent population samples with a leading draw axis."""

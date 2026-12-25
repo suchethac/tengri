@@ -91,7 +91,7 @@ def _build_params_with_agn(agn_model: str | None = None) -> Parameters:
             extra.update(
                 agn_log_mbh=Uniform(7.0, 10.0),
                 agn_a_spin=Uniform(0.0, 0.998),
-                agn_cos_inc=Uniform(0.1, 1.0),
+                agn_inc_deg=Uniform(0.0, 84.0),
             )
     return Parameters(
         mean_sfh_type="tsnorm",

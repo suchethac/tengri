@@ -33,14 +33,11 @@ from tengri.parameters.groups import parse_groups
 
 pytestmark = pytest.mark.regression_bug
 
-# Pre-change photometry of the dust-free, fracAGN-free composable AGN below
-# (PRNGKey(0) sample), recorded on origin/main 7b2a7fbdf.
-# Re-pinned 2026-11-15 after #3434 (in #3462): no metallicity scatter at fixed Z
-# moves this by -3.554%.
-_REFERENCE_SUM = 1.1646683978388357e-11
-# Re-pinned 2026-11-15 after #3434 (in #3462): no metallicity scatter at fixed Z
-# moves this by -3.554%.
-_REFERENCE_FIRST = (5.261240030917992e-12, 2.797334472704961e-12, 1.6766169501786093e-12)
+# Re-pinned for the #3786 fixture normalization: the SSP fixture now has a physical
+# light-to-mass ratio, so its flux is c = 5.558309960751404e-20 of what these values
+# were first recorded with (verified: new = c*old_stellar + AGN to 7e-16 relative).
+_REFERENCE_SUM = 1.6315279122441497e-29
+_REFERENCE_FIRST = (2.9962148944842356e-31, 3.356104573379007e-31, 1.2077835531290528e-30)
 
 
 def _agn(frac):

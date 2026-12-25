@@ -114,10 +114,10 @@ def _model_joint_with_covariance(ssp_data):
     return SEDModel.build(ssp_data=ssp_data, observation=obs, **recipe), obs
 
 
-def _model_phot_with_noise(ssp_data, *, calibration_floor=0.0, student_t_dof=None):
+def _model_phot_with_noise(ssp_data, *, noise_frac_cal=0.0, student_t_dof=None):
     """Photometry with a variable-noise model (calibration floor and/or Student-t dof).
 
-    ``calibration_floor > 0`` alone (``student_t_dof=None``) exercises the
+    ``noise_frac_cal > 0`` alone (``student_t_dof=None``) exercises the
     ``has_noise_model`` branch of ``build_base_likelihood`` / the "a
     variable-noise model (noise_frac_cal) is configured" guard.
     ``student_t_dof`` set exercises the ``uses_student_t`` branch / the
@@ -125,7 +125,7 @@ def _model_phot_with_noise(ssp_data, *, calibration_floor=0.0, student_t_dof=Non
     """
     obs = Observation(
         photometry=Photometry.from_names(_FILTERS),
-        noise=NoiseModel(calibration_floor=calibration_floor, student_t_dof=student_t_dof),
+        noise=NoiseModel(noise_frac_cal=noise_frac_cal, student_t_dof=student_t_dof),
     )
     recipe = recipes.mock_recovery_minimal()
     recipe["neb"] = builders.neb.ssp()
@@ -486,7 +486,7 @@ def _case_student_t(ssp_data):
 
 
 def _case_noise_model(ssp_data):
-    model, obs = _model_phot_with_noise(ssp_data, calibration_floor=0.05)
+    model, obs = _model_phot_with_noise(ssp_data, noise_frac_cal=0.05)
     return _fitter(model, obs, ssp_data, profile_mass="auto", data_type="photometry")
 
 

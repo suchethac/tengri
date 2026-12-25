@@ -331,6 +331,17 @@ class TestLines:
         total = np.log10(np.sum(10.0 ** np.asarray(derived["log_line_lums_molecular_attenuated"])))
         np.testing.assert_allclose(float(derived["L_H2"]), total, rtol=1e-12)
 
+    def test_the_decomposition_carries_the_h2_light_that_the_total_gained(self, h2, plain):
+        comp = h2.predict(_PARAMS).sed.components
+        without = plain.predict(_NEBULAR_PARAMS).sed.components
+        h2_sed = np.asarray(comp["sed_molecular"])
+        assert h2_sed.max() > 0.0
+        assert not np.any(np.asarray(without["sed_molecular"]))
+        gained = np.asarray(comp["sed_total"]) - np.asarray(without["sed_total"])
+        np.testing.assert_allclose(
+            gained, h2_sed, rtol=0, atol=1e-9 * float(np.max(np.asarray(comp["sed_total"])))
+        )
+
 
 class TestLineWidth:
     """``predict`` renders each line with the ``eline_`` width it is given.

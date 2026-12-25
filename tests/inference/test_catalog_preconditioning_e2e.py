@@ -132,7 +132,7 @@ def _run(cat, method, *, precondition, key, **extra):
     return cat.run(
         method,
         key=key,
-        forward_chunk_size=3,
+        chunk_size=3,
         n_warmup=80,
         n_burnin=20,
         n_samples=200,

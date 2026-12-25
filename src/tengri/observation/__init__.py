@@ -37,10 +37,12 @@ from tengri.observation.eline_priors import (
     cloudy_line_priors,
     marginalize_emission_lines_cloudy,
 )
+from tengri.observation.fiber_aperture import aperture_fraction
 from tengri.observation.instrument import Instrument, list_instruments
 from tengri.observation.line_flux_data import LineFluxData
 from tengri.observation.line_list import LineList
 from tengri.observation.line_mask import build_line_mask
+from tengri.observation.line_measurement import default_line_defs
 from tengri.observation.line_ratio_data import LineRatioData
 from tengri.observation.line_treatment import LineTreatment
 from tengri.observation.noise import DETECTED, LOWER_LIMIT, UPPER_LIMIT
@@ -91,6 +93,7 @@ __all__ = [
     "SpectralIndexDef",
     "Spectroscopy",
     "ValidatedData",
+    "aperture_fraction",
     "apply_aperture_correction",
     "apply_lsf",
     "apply_wavelength_mask",
@@ -100,6 +103,7 @@ __all__ = [
     "cloudy_line_priors",
     "constants",
     "containers",
+    "default_line_defs",
     "list_instruments",
     "marginalize_emission_lines_cloudy",
     "measure_index_jax",
@@ -115,8 +119,8 @@ def __getattr__(name: str):
     if name == "apply_zp_floor":
         raise AttributeError(
             f"{name!r} was removed. The observed-flux calibration floor is one "
-            "declaration on the model's Observation: NoiseModel(calibration_floor=f, "
-            "scale='observed') passed as Observation(noise=NoiseModel(calibration_floor=f, "
+            "declaration on the model's Observation: NoiseModel(noise_frac_cal=f, "
+            "scale='observed') passed as Observation(noise=NoiseModel(noise_frac_cal=f, "
             "scale='observed')) when the model is built."
         )
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

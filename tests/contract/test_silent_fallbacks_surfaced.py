@@ -24,7 +24,7 @@ pytestmark = [pytest.mark.contract]
 
 def _write_malformed_user_toml(tmp_path, monkeypatch):
     user_path = tmp_path / "defaults.toml"
-    user_path.write_text('[from_config\nsfh = "tsnorm"\n', encoding="utf-8")
+    user_path.write_text('[inference\nmethod = "vi"\n', encoding="utf-8")
     monkeypatch.setattr(defaults, "_USER_DEFAULTS", user_path)
     return user_path
 
@@ -33,9 +33,9 @@ def test_malformed_user_defaults_warn_and_use_packaged_values(tmp_path, monkeypa
     user_path = _write_malformed_user_toml(tmp_path, monkeypatch)
 
     with pytest.warns(UserWarning, match=str(user_path)) as record:
-        fc = defaults.get_from_config_defaults()
+        inference = defaults.get_inference_defaults()
 
-    assert fc["sfh"] == "dense_basis"
+    assert inference["mcmc_auto_d"] == 20
     assert any(str(user_path) in str(w.message) for w in record)
 
 
@@ -45,7 +45,7 @@ def test_malformed_user_defaults_load_packaged_tree(tmp_path, monkeypatch):
     with pytest.warns(UserWarning):
         raw = defaults.load_defaults()
 
-    assert raw["from_config"]["redshift"] == 0.1  # packaged tree still merged (was [sfh].n_grid)
+    assert raw["inference"]["mcmc_auto_d"] == 20  # the packaged tree still loads
 
 
 def test_empty_optional_dust_defaults_resolve_to_none(tmp_path, monkeypatch):
@@ -58,12 +58,6 @@ def test_empty_optional_dust_defaults_resolve_to_none(tmp_path, monkeypatch):
 
     assert raw["dust"]["law_diff"] is None
     assert raw["dust"]["emission"] is None
-
-
-def test_hardcoded_from_config_fallback_agrees_with_packaged_toml():
-    packaged = defaults.load_defaults()["from_config"]
-    for key, value in defaults._FALLBACK_FROM_CONFIG.items():
-        assert packaged[key] == value, key
 
 
 def test_dropped_free_sfh_field_prior_warns():

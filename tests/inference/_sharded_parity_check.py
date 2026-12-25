@@ -81,7 +81,7 @@ def main():
     cat = CatalogFitter(model, galaxies, data_type="photometry")
     common = dict(
         key=jax.random.PRNGKey(7),
-        forward_chunk_size=2,
+        chunk_size=2,
         n_warmup=15,
         n_burnin=5,
         n_samples=15,

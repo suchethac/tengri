@@ -49,6 +49,7 @@ from tengri._cache_keys import baked
 from tengri.config.exceptions import BackendError, DeadFitError
 from tengri.inference._model_cache import _default_owner as _model_cache_owner
 from tengri.inference._walls import _wall_value
+from tengri.inference.owned_programs import jit_owned, memo_owned
 
 # ---------------------------------------------------------------------------
 # BlackJAX version floor validation
@@ -1003,7 +1004,7 @@ def _walled_logdensity(logdensity_fn_2arg, data_args):
     return walled
 
 
-@functools.partial(jax.jit, static_argnums=(3, 5, 6, 7))
+@jit_owned(3, static_argnums=(5, 6, 7))
 def ghmc_catalog_scan(
     ensemble_init,
     warmup_key,
@@ -1237,7 +1238,7 @@ def _resolve_chees_ensemble(n_ensemble, n_chains):
     return max(resolved, n_chains)
 
 
-@functools.partial(jax.jit, static_argnums=(3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15))
+@jit_owned(3, static_argnums=(5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15))
 def _chees_scan(
     init_flat,
     warmup_key,
@@ -1500,7 +1501,7 @@ def _chees_scan(
     return positions, divergent, step_size, inverse_mass_matrix, n_leapfrog
 
 
-@functools.partial(jax.jit, static_argnums=(2, 7, 8, 9))
+@jit_owned(2, static_argnums=(7, 8, 9))
 def _chees_cached_chain_scan(
     init_flat,
     chain_keys,
@@ -1711,7 +1712,7 @@ def _smc_ancestor_ess(ancestors, n_particles, dtype):
     return jnp.asarray(n_particles, dtype) ** 2 / jnp.sum(counts**2)
 
 
-@functools.partial(jax.jit, static_argnums=(3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13))
+@jit_owned(4, static_argnums=(3, 5, 6, 7, 8, 9, 10, 11, 12, 13))
 def _smc_scan(
     prior_draw_matrix,
     run_keys,
@@ -2099,7 +2100,7 @@ def _get_flat_prior_and_likelihood(fitter, init_params):
 # ---------------------------------------------------------------------------
 
 
-@functools.partial(jax.jit, static_argnums=(2,))
+@jit_owned(2)
 def _ess_full_scan(
     init_flat,
     chain_keys,
@@ -2174,7 +2175,7 @@ def _ess_full_scan(
 # ---------------------------------------------------------------------------
 
 
-@functools.partial(jax.jit, static_argnums=(2, 5))
+@jit_owned(5, static_argnums=(2,))
 def _mclmc_sample_scan(state, keys, kernel, L, step_size, logdensity_fn, inverse_mass_matrix):
     """JIT-compiled MCLMC sampling scan over multiple steps.
 
@@ -2199,7 +2200,7 @@ def _mclmc_sample_scan(state, keys, kernel, L, step_size, logdensity_fn, inverse
     return jax.lax.scan(_step, state, keys)
 
 
-@functools.partial(jax.jit, static_argnums=(2, 5))
+@jit_owned(5, static_argnums=(2,))
 def _adjusted_mclmc_sample_scan(
     state, keys, kernel, step_size, n_integration_steps, logdensity_fn, inverse_mass_matrix
 ):
@@ -2253,9 +2254,10 @@ def _get_flat_logdensity(fitter, init_params):
             """Evaluate log posterior from a flat position vector by unraveling to pytree first."""
             return logdensity_2arg(unravel_fn(position), data_args)
 
-        cache[cache_key] = (
-            log_posterior_flat_2arg,
-            unravel_fn,
+        from tengri.inference.jit_engine import get_or_build_cached
+
+        cache[cache_key] = get_or_build_cached(
+            fitter, "flat", lambda: (log_posterior_flat_2arg, unravel_fn)
         )
 
     logdensity_flat, unravel_fn = cache[cache_key]
@@ -2487,19 +2489,27 @@ def _resolve_chain_parallel(chain_parallel: str, n_chains: int) -> str:
     )
 
 
-def _chain_inputs(init_flat, chain_key, n_chains, n_iter, jitter_scale):
+def _chain_inputs(init_flat, chain_key, n_chains, n_iter, jitter_scale, settle_fn=None):
     """Split ``chain_key`` into the jittered starts, the init keys and the per-chain step keys.
 
     The vmap, pmap and sequential routes all call this, so they draw the same keys in the
     same order and every layout sees the same per-chain draws.
+    ``jitter_scale`` may be an isotropic scalar, a per-coordinate vector, or a lower triangular
+    factor of the jitter covariance (applied as ``z @ factor.T``, as ``chains.jittered_starts``
+    does for a factor). ``settle_fn(starts, key)``, when given, replaces the jittered starts;
+    its key is folded off the jitter key, so every other draw is the same with or without it.
     """
     keys = jax.random.split(chain_key, n_chains + 2)
     new_chain_key, jitter_key, init_key_seed = keys[0], keys[1], keys[2]
     per_chain_init_keys = jax.random.split(init_key_seed, n_chains)
-    jitter = jitter_scale * jax.random.normal(jitter_key, shape=(n_chains, init_flat.shape[0]))
+    z = jax.random.normal(jitter_key, shape=(n_chains, init_flat.shape[0]))
+    scale = jnp.asarray(jitter_scale)
+    starts = init_flat[None, :] + (z @ scale.T if scale.ndim == 2 else scale * z)
+    if settle_fn is not None:
+        starts = settle_fn(starts, jax.random.fold_in(jitter_key, 1))
     per_chain_keys = jax.random.split(new_chain_key, n_chains * n_iter)
     return (
-        init_flat[None, :] + jitter,
+        starts,
         per_chain_init_keys,
         per_chain_keys.reshape(n_chains, n_iter, 2),
     )
@@ -2517,6 +2527,63 @@ def _sequential_map(f):
         return jax.lax.map(lambda x: f(*x), xs)
 
     return mapped
+
+
+@memo_owned(1)
+def _start_fn(sampler_init, log_posterior_2arg):
+    """Per-chain start ``(position, data_args) -> state``, memoized like the chain blocks.
+
+    The log density is cached per model on everything it bakes in (``_get_flat_logdensity``),
+    so one start function serves every fit whose only change is the data.
+    """
+
+    def start(position, data_args):
+        return sampler_init(position, lambda p: log_posterior_2arg(p, data_args))
+
+    return start
+
+
+def _one_chain_per_device(fn, devices, in_axes):
+    """Return ``fn`` mapped over the leading axis, one entry on each of ``devices``.
+
+    The same program as ``jax.pmap``, whose cache would keep ``fn``, and the model behind
+    it, for the life of the process (#4488). ``in_axes`` holds 0 (one entry per chain) or
+    None (the same value for every chain) for each positional argument.
+    """
+    mesh = jax.sharding.Mesh(np.asarray(devices), ("chain",))
+    per_chain = jax.sharding.NamedSharding(mesh, jax.sharding.PartitionSpec("chain"))
+    common = jax.sharding.NamedSharding(mesh, jax.sharding.PartitionSpec())
+    placed = tuple(common if axis is None else per_chain for axis in in_axes)
+
+    def one_chain(*args):
+        args = (
+            arg if axis is None else jax.tree.map(lambda x: jax.lax.squeeze(x, [0]), arg)
+            for arg, axis in zip(args, in_axes, strict=True)
+        )
+        return jax.tree.map(lambda x: jax.lax.expand_dims(x, [0]), fn(*args))
+
+    mapped = jax.shard_map(
+        one_chain,
+        mesh=mesh,
+        in_specs=tuple(sharding.spec for sharding in placed),
+        out_specs=per_chain.spec,
+        check_vma=False,
+    )
+    return jax.jit(mapped, in_shardings=placed, out_shardings=per_chain)
+
+
+@memo_owned()
+def _mapped_start(start_fn, mode, devices):
+    """Return ``start_fn`` mapped over the chains, the data unmapped, memoized across fits."""
+    if mode == "pmap":
+        return _one_chain_per_device(start_fn, devices, (0, None))
+    if mode == "sequential":
+
+        def run(positions, data_args):
+            return jax.lax.map(lambda p: start_fn(p, data_args), positions)
+
+        return jax.jit(run)
+    return jax.vmap(start_fn, in_axes=(0, None))
 
 
 def _init_chains(init_state_fn, mapper, init_flat_batch, per_chain_init_keys):
@@ -2545,7 +2612,7 @@ def _trim_and_flatten_chains(out, n_burnin):
     return _one(out)
 
 
-@functools.lru_cache(maxsize=32)
+@memo_owned()
 def _mapped_block(chain_block_fn, mode, devices, n_broadcast, masked):
     """Return the per-chain block mapped over chains, memoized so every fit reuses it.
 
@@ -2556,7 +2623,7 @@ def _mapped_block(chain_block_fn, mode, devices, n_broadcast, masked):
     """
     axes = ((0, 0, None) if masked else (0, 0)) + (None,) * n_broadcast
     if mode == "pmap":
-        return jax.pmap(chain_block_fn, devices=devices, in_axes=axes)
+        return _one_chain_per_device(chain_block_fn, devices, axes)
     if mode == "sequential":
         # Same call convention as the vmap form; the broadcast arguments are not mapped.
         def run(states, keys, *broadcast):
@@ -2649,14 +2716,16 @@ def _vmap_chains(
     n_chains,
     n_iter,
     n_burnin,
-    jitter_scale=1e-3,
+    jitter_scale: float | jax.Array = 1e-3,
     chain_parallel="vmap",
     chain_block_fn=None,
     chain_full_block_fn=None,
     block_args=(),
     on_first_block=None,
+    settle_fn=None,
+    start_data=None,
 ) -> Any:
-    """Run ``n_chains`` independent MCMC chains via ``jax.vmap``, ``jax.pmap`` or sequentially.
+    """Run ``n_chains`` MCMC chains via ``jax.vmap``, ``jax.shard_map`` or sequentially.
 
     Shared multi-chain plumbing used by HMC / NUTS / dHMC / GHMC / MCLMC.
     Each chain starts from ``init_flat + jitter`` and shares the same
@@ -2698,8 +2767,9 @@ def _vmap_chains(
         Iterations per chain (caller passes ``n_burnin + n_samples``).
     n_burnin : int
         Per-chain burn-in to discard before flatten.
-    jitter_scale : float, default 1e-3
-        Gaussian jitter scale applied to ``init_flat`` for each chain.
+    jitter_scale : float or ndarray, shape (D,) or (D, D), default 1e-3
+        Gaussian jitter scale applied to ``init_flat`` for each chain, isotropic or
+        per-coordinate (the shared start policy, ``chains.start_scale``).
     chain_parallel : {"auto", "vmap", "pmap", "sequential"}, default "vmap"
         Executor choice, resolved via :func:`_resolve_chain_parallel`.
         ``"pmap"`` raises ``ValueError`` when fewer than ``n_chains`` JAX
@@ -2718,6 +2788,14 @@ def _vmap_chains(
     on_first_block : callable(outputs), optional
         Called once with the first block's outputs, before the later blocks run. Only the
         block form (``chain_block_fn``) has blocks to hand over.
+    settle_fn : callable(starts, key) -> starts, optional
+        Applied to the jittered starts before the chains are initialized
+        (``chains.settle_starts``). ``None`` keeps the jittered starts.
+    start_data : pytree, optional
+        Data handed to ``init_state_fn(init_pos_for_chain, start_data)`` as an argument.
+        ``init_state_fn`` must then be a stable object across fits (:func:`_start_fn`), and
+        its mapped program is reused when only the data change. ``None`` (default) calls
+        ``init_state_fn`` without it and compiles it for each fit.
 
     Returns
     -------
@@ -2740,13 +2818,18 @@ def _vmap_chains(
             chain_full_block_fn=chain_full_block_fn,
             block_args=block_args,
             on_first_block=on_first_block,
+            settle_fn=settle_fn,
+            start_data=start_data,
         )
 
     init_flat_batch, per_chain_init_keys, per_chain_keys = _chain_inputs(
-        init_flat, chain_key, n_chains, n_iter, jitter_scale
+        init_flat, chain_key, n_chains, n_iter, jitter_scale, settle_fn
     )
     mapper = _sequential_map if layout == "sequential" else jax.vmap
-    states = _init_chains(init_state_fn, mapper, init_flat_batch, per_chain_init_keys)
+    if start_data is not None:
+        states = _mapped_start(init_state_fn, layout, ())(init_flat_batch, start_data)
+    else:
+        states = _init_chains(init_state_fn, mapper, init_flat_batch, per_chain_init_keys)
     if chain_block_fn is not None:
         return _sample_block_chains(
             chain_block_fn,
@@ -2772,13 +2855,15 @@ def _parallel_chains(
     n_chains,
     n_iter,
     n_burnin,
-    jitter_scale=1e-3,
+    jitter_scale: float | jax.Array = 1e-3,
     chain_block_fn=None,
     chain_full_block_fn=None,
     block_args=(),
     on_first_block=None,
+    settle_fn=None,
+    start_data=None,
 ):
-    """Run ``n_chains`` MCMC chains on separate devices via ``jax.pmap``.
+    """Run ``n_chains`` MCMC chains on separate devices, one per device.
 
     True parallelism variant of :func:`_vmap_chains`: instead of SIMD-batching
     the chains into one device's kernel (which costs ~``n_chains``× a single
@@ -2795,7 +2880,7 @@ def _parallel_chains(
     Parameters
     ----------
     init_state_fn, chain_scan_fn, init_flat, chain_key, n_chains, n_iter, \
-    n_burnin, jitter_scale, chain_block_fn, block_args
+    n_burnin, jitter_scale, chain_block_fn, block_args, start_data
         Identical to :func:`_vmap_chains`.
 
     Returns
@@ -2818,11 +2903,18 @@ def _parallel_chains(
     devices = jax.devices()[:n_chains]
 
     init_flat_batch, per_chain_init_keys, per_chain_keys = _chain_inputs(
-        init_flat, chain_key, n_chains, n_iter, jitter_scale
+        init_flat, chain_key, n_chains, n_iter, jitter_scale, settle_fn
     )
-    states = _init_chains(
-        init_state_fn, lambda f: jax.pmap(f, devices=devices), init_flat_batch, per_chain_init_keys
-    )
+    if start_data is not None:
+        start = _mapped_start(init_state_fn, "pmap", tuple(devices))
+        states = start(init_flat_batch, start_data)
+    else:
+        states = _init_chains(
+            init_state_fn,
+            lambda f: lambda *args: _one_chain_per_device(f, devices, (0,) * len(args))(*args),
+            init_flat_batch,
+            per_chain_init_keys,
+        )
     if chain_block_fn is not None:
         return _sample_block_chains(
             chain_block_fn,
@@ -2835,8 +2927,8 @@ def _parallel_chains(
             block_args=block_args,
             on_first_block=on_first_block,
         )
-    out = jax.pmap(chain_scan_fn, devices=devices)(states, per_chain_keys)
-    # Gather the draws to the host before they leave. pmap's outputs are
+    out = _one_chain_per_device(chain_scan_fn, devices, (0, 0))(states, per_chain_keys)
+    # Gather the draws to the host before they leave. The outputs are
     # sharded one chain per device, and every jitted consumer downstream --
     # the whitening restore, the physical transform, and above all the
     # profile-mass reinsertion's chunked lax.map -- would otherwise be
@@ -2859,7 +2951,7 @@ def _sequential_chains(
     n_chains,
     n_iter,
     n_burnin,
-    jitter_scale=1e-3,
+    jitter_scale: float | jax.Array = 1e-3,
 ):
     """Run ``n_chains`` MCMC chains one at a time, the memory-frugal executor.
 
@@ -2887,7 +2979,9 @@ def _sequential_chains(
     keys = jax.random.split(chain_key, n_chains + 2)
     new_chain_key, jitter_key, init_key_seed = keys[0], keys[1], keys[2]
     per_chain_init_keys = jax.random.split(init_key_seed, n_chains)
-    jitter = jitter_scale * jax.random.normal(jitter_key, shape=(n_chains, init_flat.shape[0]))
+    z = jax.random.normal(jitter_key, shape=(n_chains, init_flat.shape[0]))
+    scale = jnp.asarray(jitter_scale)
+    jitter = z @ scale.T if scale.ndim == 2 else scale * z
     init_flat_batch = init_flat[None, :] + jitter
     per_chain_keys = jax.random.split(new_chain_key, n_chains * n_iter)
     per_chain_keys = per_chain_keys.reshape(n_chains, n_iter, 2)
@@ -3068,7 +3162,7 @@ def _first_order_init(proposal: str, position, logdensity_fn):
 # -- is the fixed-length leapfrog scan it already was.
 
 
-@functools.partial(jax.jit, static_argnums=(2, 4, 5, 6, 7))
+@jit_owned(2, static_argnums=(4, 5, 6, 7))
 def _hmc_low_rank_warmup_only(
     init_flat,
     warmup_key,

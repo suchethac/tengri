@@ -1,7 +1,7 @@
 # SLURM scripts — MCMC catalog fitting on a GPU
 
 Fit a catalog of galaxies with NUTS **in parallel on a GPU**. `CatalogFitter`
-vmaps `forward_chunk_size` galaxies per step, so they sample simultaneously on
+vmaps `chunk_size` galaxies per step, so they sample simultaneously on
 the card. Each galaxy is fit independently; you get a posterior per galaxy.
 
 These are general templates — set three environment variables and submit.

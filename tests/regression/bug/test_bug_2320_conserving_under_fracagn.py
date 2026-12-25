@@ -24,9 +24,10 @@ model emitted; the saturation flag at both bounds, beside the line bound; the le
 gradients against central finite differences, inside and at a bound; the Fritz + polar-dust
 closure (#3100); and ``'cigale_joint'`` against a reference frozen on main.
 
-The synthetic SSP's flux scale is arbitrary: at ``log_total_mass = -7`` it absorbs
-``L_absorbed ~ 1.3e43 erg/s``, the order of an ``agn_log_lbol = 10`` AGN, which puts ``t``
-inside ``(0, 1)``.
+The synthetic SSP's flux scale is arbitrary: the fixture is normalized to a physical
+light-to-mass ratio (``physical_ssp`` in ``tests/conftest.py``), and ``_MASS_SHIFT_DEX``
+rescales each host mass so every case keeps the host-to-AGN ratio it was chosen for,
+which puts ``t`` inside ``(0, 1)`` where the case needs it.
 """
 
 from __future__ import annotations
@@ -45,6 +46,11 @@ from tengri.config.exceptions import AdvisoryWarning, ConfigError
 from tengri.utils.physics_constants import L_SUN
 
 pytestmark = pytest.mark.regression_bug
+
+#: The fixture's former raw flux exceeded the normalized one by ``1/c = 1.799e19``,
+#: so each host mass is shifted by ``log10(1/c)`` (verified against the frozen
+#: ``cigale_joint`` reference below: the SED is restored to 1.6e-9 relative).
+_MASS_SHIFT_DEX = 19.255057238326824
 
 _LOG_LBOL = 10.0  # the registry default of agn_log_lbol
 _LEDGER = (
@@ -121,7 +127,7 @@ def _build(
                 "type": "delayed",
                 "tau_gyr": Fixed(1.0),
                 "age_gyr": Fixed(5.0),
-                "log_total_mass": Fixed(log_total_mass),
+                "log_total_mass": Fixed(log_total_mass + _MASS_SHIFT_DEX),
                 "all_params": Fixed(DEFAULT),
             },
             dust_attenuation={

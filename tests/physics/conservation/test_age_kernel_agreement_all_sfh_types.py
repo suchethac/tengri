@@ -41,7 +41,6 @@ ZS = (0.0, 2.5)
 #: smooth base (covered by the composite and field tests), ``table`` needs a
 #: runtime history.
 REFUSALS = {
-    "bursty_continuity": "not yet validated",
     "gaussian_burst": "not yet validated",
     "prospector_beta": "not yet validated",
     "top_hat": "not yet validated",

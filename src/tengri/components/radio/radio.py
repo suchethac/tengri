@@ -74,7 +74,11 @@ import jax.numpy as jnp
 from tengri.components.radio._params import PARAMS as _RADIO_PARAMS
 from tengri.protocols.component import declared_default
 from tengri.utils.physics_constants import C_AA as _C_AA
-from tengri.utils.scale import pow10 as _pow10
+from tengri.utils.scale import (
+    apply_log10_scale as _apply_log10_scale,
+    pow10 as _pow10,
+    sub_sed_unit as _sub_sed_unit,
+)
 
 # Short-wavelength edge of the star-formation radio block, synchrotron and thermal
 # free-free alike (100 um = 1e6 Angstrom = 3 THz): the first node of pcigale's radio
@@ -182,6 +186,7 @@ def radio_sfr_bell2003(
     *,
     log_L_ir: float | None = None,
     thermal_ref: float = 0.0,
+    sed_unit_log10: float = 0.0,
 ) -> jnp.ndarray:
     r"""Star-forming synchrotron via fixed scalar FIRRC (Bell 2003).
 
@@ -238,11 +243,17 @@ def radio_sfr_bell2003(
         calibrated total: for ``q_ir`` above :func:`radio_q_total_limit` (3.5145 at
         T_e = 1e4 K) the Murphy thermal term exceeds it and the difference changes
         sign; ``SEDModel.build`` refuses a ``radio_q_ir`` support that reaches it.
+    sed_unit_log10 : float, keyword-only
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     ndarray, shape (n_wave,)
-        Spectral luminosity density [erg/s/Hz].
+        Spectral luminosity density [erg/s/Hz], or ``L_nu / 10**sed_unit_log10``
+        when the unit is on.
 
     Notes
     -----
@@ -258,11 +269,13 @@ def radio_sfr_bell2003(
     nu = _C_AA / wavelength
     if log_L_ir is None:
         L_tot_ref = L_ir / (3.75e12 * 10.0**q_ir)  # erg/s/Hz at nu_ref
+        if sed_unit_log10 != 0.0:
+            L_tot_ref = _apply_log10_scale(L_tot_ref, -sed_unit_log10)
     else:
         # float32-safe (#1206): the ~1e28 erg/s/Hz radio luminosity is fully
         # representable: only the linear ``L_IR`` (~1e43) overflows. Form the
         # quotient straight from ``log10(L_IR)`` so ``L_IR`` never materializes.
-        L_tot_ref = _pow10(log_L_ir - _LOG10_FIRRC_CONST - q_ir)
+        L_tot_ref = _pow10(_sub_sed_unit(log_L_ir - _LOG10_FIRRC_CONST - q_ir, sed_unit_log10))
     L_ref = L_tot_ref - thermal_ref  # q calibrates the total (Bell 2003 Eq. 1)
     L_nu = L_ref * (nu / nu_ref) ** (-alpha_sf)
     return jnp.where(wavelength >= _RADIO_WAVE_MIN_AA, L_nu, 0.0)
@@ -283,6 +296,7 @@ def radio_sfr_bell2003_split(
     *,
     log_L_ir: float | None = None,
     include_thermal: bool = True,
+    sed_unit_log10: float = 0.0,
 ) -> jnp.ndarray:
     r"""AGNFITTER-RX parity mode: Bell (2003) total split 90%/10%.
 
@@ -326,11 +340,17 @@ def radio_sfr_bell2003_split(
         ``(1 - f_thermal)`` synchrotron term alone, for a model whose nebular
         continuum already supplies the free-free: one owner per physical process,
         so the thermal emission is not counted twice (#2764).
+    sed_unit_log10 : float, keyword-only
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     ndarray, shape (n_wave,)
-        Spectral luminosity density [erg/s/Hz].
+        Spectral luminosity density [erg/s/Hz], or ``L_nu / 10**sed_unit_log10``
+        when the unit is on.
 
     Notes
     -----
@@ -357,7 +377,7 @@ def radio_sfr_bell2003_split(
        (2024). doi:10.1051/0004-6361/202449329. arXiv:2405.12111.
     """
     nu = _C_AA / wavelength
-    L_tot_ref = _bell2003_total_at_nu_ref(L_ir, q_ir, log_L_ir)
+    L_tot_ref = _bell2003_total_at_nu_ref(L_ir, q_ir, log_L_ir, sed_unit_log10=sed_unit_log10)
     thermal = f_thermal * (nu / nu_ref) ** (-alpha_thermal) if include_thermal else 0.0
     L_nu = L_tot_ref * ((1.0 - f_thermal) * (nu / nu_ref) ** (-alpha_nonthermal) + thermal)
     return jnp.where(wavelength >= _RADIO_WAVE_MIN_AA, L_nu, 0.0)
@@ -372,6 +392,7 @@ def radio_sfr_bell2003_split_thermal(
     nu_ref: float = _NU_REF_BELL2003_HZ,
     *,
     log_L_ir: float | None = None,
+    sed_unit_log10: float = 0.0,
 ) -> jnp.ndarray:
     r"""The thermal power law of :func:`radio_sfr_bell2003_split`, on its own.
 
@@ -401,11 +422,17 @@ def radio_sfr_bell2003_split_thermal(
         Reference frequency [Hz]. Default 1.4 GHz.
     log_L_ir : float, optional
         ``log10(L_ir / [erg/s])``, the float32-safe companion of ``L_ir`` (#1206).
+    sed_unit_log10 : float, keyword-only
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     ndarray, shape (n_wave,)
-        Thermal spectral luminosity density [erg/s/Hz].
+        Thermal spectral luminosity density [erg/s/Hz], or ``L_nu / 10**sed_unit_log10``
+        when the unit is on.
 
     Notes
     -----
@@ -414,17 +441,25 @@ def radio_sfr_bell2003_split_thermal(
     split with its thermal law, to round-off.
     """
     nu = _C_AA / wavelength
-    L_tot_ref = _bell2003_total_at_nu_ref(L_ir, q_ir, log_L_ir)
+    L_tot_ref = _bell2003_total_at_nu_ref(L_ir, q_ir, log_L_ir, sed_unit_log10=sed_unit_log10)
     thermal = f_thermal * (nu / nu_ref) ** (-alpha_thermal)
     return jnp.where(wavelength >= _RADIO_WAVE_MIN_AA, L_tot_ref * thermal, 0.0)
 
 
-def _bell2003_total_at_nu_ref(L_ir: float, q_ir: float, log_L_ir: float | None) -> jnp.ndarray:
-    """Bell (2003) total L(1.4 GHz) [erg/s/Hz] for the split's FIR-radio relation."""
+def _bell2003_total_at_nu_ref(
+    L_ir: float, q_ir: float, log_L_ir: float | None, sed_unit_log10: float = 0.0
+) -> jnp.ndarray:
+    """Bell (2003) total L(1.4 GHz) [erg/s/Hz] for the split's FIR-radio relation.
+
+    Returned as ``L_nu / 10**sed_unit_log10`` when the SED unit is on (#1388).
+    """
     if log_L_ir is None:
-        return L_ir / (3.75e12 * 10.0**q_ir)  # erg/s/Hz at nu_ref
+        L_tot = L_ir / (3.75e12 * 10.0**q_ir)  # erg/s/Hz at nu_ref
+        if sed_unit_log10 != 0.0:
+            L_tot = _apply_log10_scale(L_tot, -sed_unit_log10)
+        return L_tot
     # float32-safe (#1206): see radio_sfr_bell2003 for the same pattern.
-    return _pow10(log_L_ir - _LOG10_FIRRC_CONST - q_ir)
+    return _pow10(_sub_sed_unit(log_L_ir - _LOG10_FIRRC_CONST - q_ir, sed_unit_log10))
 
 
 def sfr_from_lir(
@@ -585,6 +620,7 @@ def radio_sfr_delvecchio2021(
     *,
     log_L_ir: float | None = None,
     thermal_ref: float = 0.0,
+    sed_unit_log10: float = 0.0,
 ) -> jnp.ndarray:
     r"""Star-forming synchrotron from the Delvecchio+2021 total-radio FIRRC at 1.4 GHz.
 
@@ -647,11 +683,17 @@ def radio_sfr_delvecchio2021(
         Thermal (free-free) luminosity density at ``nu_ref`` [erg/s/Hz] carried by a
         separate term, subtracted from the calibrated total. Default 0.0 (stand-alone:
         the synchrotron term carries the whole calibrated total).
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     ndarray, shape (n_wave,)
-        Spectral luminosity density [erg/s/Hz].
+        Spectral luminosity density [erg/s/Hz], or ``L_nu / 10**sed_unit_log10``
+        when the unit is on.
 
     Notes
     -----
@@ -688,8 +730,10 @@ def radio_sfr_delvecchio2021(
     # log10(L_IR) when supplied so the ~1e43 linear L_IR never materializes.
     if log_L_ir is None:
         L_tot = L_ir / (3.75e12 * 10.0**q_ir)  # erg/s/Hz
+        if sed_unit_log10 != 0.0:
+            L_tot = _apply_log10_scale(L_tot, -sed_unit_log10)
     else:
-        L_tot = _pow10(log_L_ir - _LOG10_FIRRC_CONST - q_ir)
+        L_tot = _pow10(_sub_sed_unit(log_L_ir - _LOG10_FIRRC_CONST - q_ir, sed_unit_log10))
     L_ref = L_tot - thermal_ref
 
     L_nu = L_ref * (nu / nu_ref) ** (-alpha_sf)
@@ -709,6 +753,7 @@ def radio_sfr_mccheyne2022(
     *,
     log_L_ir: float | None = None,
     thermal_ref: float = 0.0,
+    sed_unit_log10: float = 0.0,
 ) -> jnp.ndarray:
     r"""Star-forming synchrotron from the McCheyne+2022 total-radio FIRRC at 150 MHz.
 
@@ -763,11 +808,17 @@ def radio_sfr_mccheyne2022(
     thermal_ref : float, keyword only
         Thermal (free-free) luminosity density at ``nu_ref`` [erg/s/Hz] carried by a
         separate term, subtracted from the calibrated total. Default 0.0.
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     ndarray, shape (n_wave,)
-        Spectral luminosity density [erg/s/Hz].
+        Spectral luminosity density [erg/s/Hz], or ``L_nu / 10**sed_unit_log10``
+        when the unit is on.
 
     Notes
     -----
@@ -801,8 +852,10 @@ def radio_sfr_mccheyne2022(
     # when supplied so the ~1e43 linear L_IR never materializes.
     if log_L_ir is None:
         L_tot = L_ir / (3.75e12 * 10.0**q_ir)  # erg/s/Hz
+        if sed_unit_log10 != 0.0:
+            L_tot = _apply_log10_scale(L_tot, -sed_unit_log10)
     else:
-        L_tot = _pow10(log_L_ir - _LOG10_FIRRC_CONST - q_ir)
+        L_tot = _pow10(_sub_sed_unit(log_L_ir - _LOG10_FIRRC_CONST - q_ir, sed_unit_log10))
     L_ref = L_tot - thermal_ref
 
     L_nu = L_ref * (nu / nu_ref) ** (-alpha_sf)
@@ -816,6 +869,7 @@ def radio_freefree(
     alpha_ff: float = -0.1,
     *,
     log_L_ir: float | None = None,
+    sed_unit_log10: float = 0.0,
 ) -> jnp.ndarray:
     """Thermal free-free (bremsstrahlung) emission from HII regions.
 
@@ -857,11 +911,17 @@ def radio_freefree(
     alpha_ff : float
         Free-free spectral index (L_ν ∝ ν^{α_ff}). Default −0.1 (nearly flat).
         Prior suggestion: Uniform(−0.15, 0.0).
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     ndarray, shape (n_wave,)
-        Spectral luminosity density [erg/s/Hz].
+        Spectral luminosity density [erg/s/Hz], or ``L_nu / 10**sed_unit_log10``
+        when the unit is on.
 
     Notes
     -----
@@ -889,6 +949,8 @@ def radio_freefree(
         sfr = _pow10(log_L_ir + _LOG10_SFR_FROM_LIR_MURPHY2011)  # M☉/yr
     # Murphy+2011 Eq. 11 inverted; (T_e/1e4)^0.45 factor from ionized gas physics
     L_nu = _C_FF * (T_e / 1.0e4) ** 0.45 * nu_ghz**alpha_ff * sfr
+    if sed_unit_log10 != 0.0:
+        L_nu = _apply_log10_scale(L_nu, -sed_unit_log10)
     return jnp.where(wavelength >= _RADIO_WAVE_MIN_AA, L_nu, 0.0)
 
 
@@ -949,9 +1011,21 @@ def _thermal_at_nu_ref(
     T_e: float,
     alpha_ff: float,
     log_L_ir: float | None,
+    sed_unit_log10: float = 0.0,
 ) -> jnp.ndarray:
-    """Murphy+2011 free-free luminosity density at ``nu_ref`` [erg/s/Hz]."""
-    return radio_freefree(jnp.asarray(_C_AA / nu_ref), L_ir, T_e, alpha_ff, log_L_ir=log_L_ir)
+    """Murphy+2011 free-free luminosity density at ``nu_ref`` [erg/s/Hz].
+
+    Returned as ``L_nu / 10**sed_unit_log10`` when the SED unit is on (#1388), so it
+    can be subtracted from a same-unit calibrated total.
+    """
+    return radio_freefree(
+        jnp.asarray(_C_AA / nu_ref),
+        L_ir,
+        T_e,
+        alpha_ff,
+        log_L_ir=log_L_ir,
+        sed_unit_log10=sed_unit_log10,
+    )
 
 
 def _dispatch_sfr(
@@ -971,6 +1045,7 @@ def _dispatch_sfr(
     split_thermal: bool = True,
     T_e: float = 1e4,
     alpha_ff: float = -0.1,
+    sed_unit_log10: float = 0.0,
 ) -> jnp.ndarray:
     """Dispatch SFR synchrotron component by mode (private helper).
 
@@ -1018,11 +1093,16 @@ def _dispatch_sfr(
         whole ``q_ir`` total (a non-thermal calibration, as in CIGALE).
     T_e, alpha_ff : float
         Free-free electron temperature [K] and spectral index of that term.
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     array, shape (n_wave,)
-        L_nu [erg/s/Hz].
+        L_nu [erg/s/Hz], or ``L_nu / 10**sed_unit_log10`` when the unit is on.
 
     Notes
     -----
@@ -1042,11 +1122,20 @@ def _dispatch_sfr(
         # (alpha_nonthermal=0.75, alpha_thermal=0.10) are AGNFITTER-RX's own
         # fixed convention, not this module's tunable alpha_sf knob.
         return radio_sfr_bell2003_split(
-            wavelength, L_ir, q_ir, log_L_ir=log_L_ir, include_thermal=split_thermal
+            wavelength,
+            L_ir,
+            q_ir,
+            log_L_ir=log_L_ir,
+            include_thermal=split_thermal,
+            sed_unit_log10=sed_unit_log10,
         )
     elif sfr_mode == "bell2003":
         thermal_ref = (
-            _thermal_at_nu_ref(sf_nu_ref, L_ir, T_e, alpha_ff, log_L_ir) if q_is_total else 0.0
+            _thermal_at_nu_ref(
+                sf_nu_ref, L_ir, T_e, alpha_ff, log_L_ir, sed_unit_log10=sed_unit_log10
+            )
+            if q_is_total
+            else 0.0
         )
         return radio_sfr_bell2003(
             wavelength,
@@ -1056,6 +1145,7 @@ def _dispatch_sfr(
             sf_nu_ref,
             log_L_ir=log_L_ir,
             thermal_ref=thermal_ref,
+            sed_unit_log10=sed_unit_log10,
         )
     elif sfr_mode in ("delvecchio2021", "mccheyne2022"):
         kw = {}
@@ -1071,7 +1161,11 @@ def _dispatch_sfr(
             else (radio_sfr_mccheyne2022, _NU_REF_MCCHEYNE2022_HZ)
         )
         thermal_ref = (
-            _thermal_at_nu_ref(nu_ref_mode, L_ir, T_e, alpha_ff, log_L_ir) if q_is_total else 0.0
+            _thermal_at_nu_ref(
+                nu_ref_mode, L_ir, T_e, alpha_ff, log_L_ir, sed_unit_log10=sed_unit_log10
+            )
+            if q_is_total
+            else 0.0
         )
         return fn(
             wavelength,
@@ -1080,6 +1174,7 @@ def _dispatch_sfr(
             redshift,
             log_L_ir=log_L_ir,
             thermal_ref=thermal_ref,
+            sed_unit_log10=sed_unit_log10,
             **kw,
         )
     else:
@@ -1105,6 +1200,8 @@ _LN10: float = math.log(10.0)
 def _b_band_fallback_l_nu(
     L_agn_bol: jnp.ndarray | float,
     log_L_agn_bol: jnp.ndarray | float | None,
+    *,
+    sed_unit_log10: float = 0.0,
 ) -> jnp.ndarray:
     """Return L_nu(4400 A) [erg/s/Hz] from L_bol via the Hopkins+2007 B-band correction.
 
@@ -1114,17 +1211,21 @@ def _b_band_fallback_l_nu(
         AGN bolometric luminosity. Used only when ``log_L_agn_bol`` is None.
     log_L_agn_bol : array_like, float or None [dex re erg/s]
         log10 of the bolometric luminosity; the float32-safe path (#1206).
+    sed_unit_log10 : float, keyword-only
+        log10 of the internal SED unit (#1388). The formed luminosity is returned as
+        ``L_nu / 10**sed_unit_log10`` (hat units); ``0.0`` is bit-identical.
 
     Returns
     -------
     ndarray [erg/s/Hz]
-        ``L_bol / (BC_B(L_bol) * nu_B)``, zero where ``L_bol`` is zero.
+        ``L_bol / (BC_B(L_bol) * nu_B)``, zero where ``L_bol`` is zero, or
+        ``L_nu / 10**sed_unit_log10`` when the SED unit is on.
 
     Notes
     -----
     **JIT-compatible**: yes. The log path forms ``BC_B`` as a log-sum-exp of the two power
-    terms, so no linear luminosity is materialized. The linear path replaces ``L = 0`` by a
-    safe value before the power law (``BC_B`` diverges there because ``k1 < 0``), so the
+    terms, so no linear luminosity is materialized. Both paths replace ``L = 0`` by a safe
+    value before the power law (``BC_B`` diverges there because ``k1 < 0``), so the
     gradient stays finite.
     """
     c1, k1, c2, k2 = _HOPKINS07_BC_B_COEFFS
@@ -1133,15 +1234,24 @@ def _b_band_fallback_l_nu(
         positive = L_bol > 0.0
         x = jnp.where(positive, L_bol, _HOPKINS07_LREF_ERG_S) / _HOPKINS07_LREF_ERG_S
         bc_b = c1 * x**k1 + c2 * x**k2
-        return jnp.where(positive, L_bol / (bc_b * _NU_B_HZ), 0.0)
+        L_nu = jnp.where(positive, L_bol / (bc_b * _NU_B_HZ), 0.0)
+        if sed_unit_log10 != 0.0:
+            L_nu = _apply_log10_scale(L_nu, -sed_unit_log10)
+        return L_nu
     log_L = jnp.asarray(log_L_agn_bol)
+    nonzero = log_L != -jnp.inf
+    log_L = jnp.where(nonzero, log_L, _LOG10_HOPKINS07_LREF)
     lx = log_L - _LOG10_HOPKINS07_LREF
     # log10(BC_B) = log10(c1 x^k1 + c2 x^k2), evaluated as a log-sum-exp.
     log_bc_b = (
         jnp.logaddexp((math.log10(c1) + k1 * lx) * _LN10, (math.log10(c2) + k2 * lx) * _LN10)
         / _LN10
     )
-    return _pow10(log_L - log_bc_b - math.log10(_NU_B_HZ))
+    return jnp.where(
+        nonzero,
+        _pow10(_sub_sed_unit(log_L - log_bc_b - math.log10(_NU_B_HZ), sed_unit_log10)),
+        0.0,
+    )
 
 
 def radio_agn(
@@ -1154,6 +1264,7 @@ def radio_agn(
     log_nu_cut: float = 13.0,
     *,
     log_L_agn_bol: float | None = None,
+    sed_unit_log10: float = 0.0,
 ) -> jnp.ndarray:
     r"""Radio emission from AGN jets/lobes (single power law with aging cutoff).
 
@@ -1185,11 +1296,18 @@ def radio_agn(
     log_nu_cut : float
         log10 of the synchrotron-aging cutoff frequency [Hz]. Default 13.0
         (10 THz), matching AGNfitter-rX's SPL jet ``exp(-nu/1e13)``.
+    sed_unit_log10 : float, keyword-only
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units); ``0.0`` (float64, or when the unit is off) is bit-identical.
+        ``l_bband``, a physical input from another component, is converted with
+        it so both branches of the loudness anchor carry the same unit.
 
     Returns
     -------
     ndarray, shape (n_wave,)
-        Spectral luminosity density [erg/s/Hz].
+        Spectral luminosity density [erg/s/Hz], or ``L_nu / 10**sed_unit_log10``
+        when the unit is on.
 
     Notes
     -----
@@ -1207,7 +1325,12 @@ def radio_agn(
     # Monochromatic luminosity density at B-band (4400 A) in erg/s/Hz. When l_bband is
     # provided (disc-derived), use it directly; else derive it from L_bol via the B-band
     # bolometric correction (see _b_band_fallback_l_nu).
-    L_B_fallback = _b_band_fallback_l_nu(L_agn_bol, log_L_agn_bol)
+    L_B_fallback = _b_band_fallback_l_nu(L_agn_bol, log_L_agn_bol, sed_unit_log10=sed_unit_log10)
+    if sed_unit_log10 != 0.0:
+        # #1388: l_bband is a physical input; convert it with the formed fallback so
+        # both loudness-anchor branches carry the same unit. Static branch: the
+        # float64 graph is unchanged at unit 0.0.
+        l_bband = _apply_log10_scale(jnp.asarray(l_bband), -sed_unit_log10)
     L_B = jnp.where(l_bband > 0.0, l_bband, L_B_fallback)  # erg/s/Hz
 
     # L_5GHz from radio-loudness definition
@@ -1235,6 +1358,7 @@ def radio_agn_dpl(
     l_bband: float = 0.0,
     *,
     log_L_agn_bol: float | None = None,
+    sed_unit_log10: float = 0.0,
 ) -> jnp.ndarray:
     """Double power-law AGN radio emission (AGNfitter-rx).
 
@@ -1273,11 +1397,16 @@ def radio_agn_dpl(
         AGN intrinsic disc B-band (4400 A) monochromatic luminosity [erg/s/Hz].
         When > 0, used directly instead of deriving from L_agn_bol bolometric
         correction. Default 0.0 (uses L_bol correction).
+    sed_unit_log10 : float, keyword-only
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units); ``0.0`` is bit-identical. ``l_bband`` is converted with it, as in
+        :func:`radio_agn`.
 
     Returns
     -------
     array (n_wave,)
-        L_nu in erg/s/Hz.
+        L_nu in erg/s/Hz, or ``L_nu / 10**sed_unit_log10`` when the unit is on.
 
     Notes
     -----
@@ -1290,7 +1419,10 @@ def radio_agn_dpl(
 
     # B-band luminosity density (same as radio_agn): disc-derived when l_bband > 0,
     # else the Hopkins+2007 B-band bolometric-correction fallback.
-    L_B_fallback = _b_band_fallback_l_nu(L_agn_bol, log_L_agn_bol)
+    L_B_fallback = _b_band_fallback_l_nu(L_agn_bol, log_L_agn_bol, sed_unit_log10=sed_unit_log10)
+    if sed_unit_log10 != 0.0:
+        # #1388: see radio_agn.
+        l_bband = _apply_log10_scale(jnp.asarray(l_bband), -sed_unit_log10)
     L_B = jnp.where(l_bband > 0.0, l_bband, L_B_fallback)  # erg/s/Hz
 
     # L_5GHz from radio-loudness definition
@@ -1345,6 +1477,7 @@ def radio_total_terms(
     q_is_total: bool | None = None,
     sf_nu_ref: float = _NU_REF_BELL2003_HZ,
     split_thermal: bool = True,
+    sed_unit_log10: float = 0.0,
     **_kwargs,
 ) -> dict[str, jnp.ndarray]:
     """Decompose radio emission into additive terms for precomputation.
@@ -1418,6 +1551,11 @@ def radio_total_terms(
     log_nu_cut : float
         log10 of the synchrotron-aging cutoff frequency [Hz]. Default 13.0
         (10 THz), matching AGNfitter-rX's SPL jet ``exp(-nu/1e13)``.
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed components are returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
@@ -1427,6 +1565,8 @@ def radio_total_terms(
         - ``"sf"`` : array, shape (n_wave,); star-forming synchrotron [erg/s/Hz]
         - ``"ff"`` : array, shape (n_wave,); thermal free-free [erg/s/Hz]
         - ``"agn"`` : array, shape (n_wave,); AGN radio [erg/s/Hz]
+
+        Each value in erg/s/Hz, or ``L_nu / 10**sed_unit_log10`` when the unit is on.
 
     Notes
     -----
@@ -1459,6 +1599,7 @@ def radio_total_terms(
         split_thermal=split_thermal,
         T_e=T_e,
         alpha_ff=alpha_ff,
+        sed_unit_log10=sed_unit_log10,
     )
     agn = radio_agn(
         wavelength,
@@ -1468,9 +1609,12 @@ def radio_total_terms(
         l_bband=l_bband,
         log_nu_cut=log_nu_cut,
         log_L_agn_bol=log_L_agn_bol,
+        sed_unit_log10=sed_unit_log10,
     )
     ff = (
-        radio_freefree(wavelength, L_ir, T_e, alpha_ff, log_L_ir=log_L_ir)
+        radio_freefree(
+            wavelength, L_ir, T_e, alpha_ff, log_L_ir=log_L_ir, sed_unit_log10=sed_unit_log10
+        )
         if include_freefree
         else jnp.zeros_like(wavelength)
     )
@@ -1501,6 +1645,7 @@ def radio_total(
     split_thermal: bool = True,
     log_L_ir: float | None = None,
     log_L_agn_bol: float | None = None,
+    sed_unit_log10: float = 0.0,
     **_kwargs,
 ) -> jnp.ndarray:
     """Total radio emission (star-forming synchrotron + optional free-free + AGN power-law).
@@ -1566,11 +1711,17 @@ def radio_total(
         ``log10`` of ``L_ir`` and ``L_agn_bol`` [dex re erg/s]. When given, the kernels form the
         representable ~1e28 erg/s/Hz radio luminosity from them by ``pow10`` and the linear
         erg/s values (~1e44, ``inf`` in float32) are not used. ``None`` keeps the linear path.
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     ndarray, shape (n_wave,)
-        Spectral luminosity density [erg/s/Hz].
+        Spectral luminosity density [erg/s/Hz], or ``L_nu / 10**sed_unit_log10``
+        when the unit is on.
 
     Notes
     -----
@@ -1600,6 +1751,7 @@ def radio_total(
         split_thermal=split_thermal,
         log_L_ir=log_L_ir,
         log_L_agn_bol=log_L_agn_bol,
+        sed_unit_log10=sed_unit_log10,
     )
     return t["sf"] + t["ff"] + t["agn"]
 
@@ -1630,6 +1782,7 @@ def radio_total_dpl_terms(
     q_is_total: bool | None = None,
     sf_nu_ref: float = _NU_REF_BELL2003_HZ,
     split_thermal: bool = True,
+    sed_unit_log10: float = 0.0,
     **_kwargs,
 ) -> dict[str, jnp.ndarray]:
     """Decompose AGN double power-law radio emission into additive terms.
@@ -1710,6 +1863,11 @@ def radio_total_dpl_terms(
         [erg/s/Hz]. When > 0, used directly in radio_agn_dpl instead of
         deriving from L_agn_bol bolometric correction. Default 0.0 (uses
         L_bol correction).
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed components are returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
@@ -1719,6 +1877,8 @@ def radio_total_dpl_terms(
         - ``"sf"`` : array, shape (n_wave,); star-forming synchrotron [erg/s/Hz]
         - ``"ff"`` : array, shape (n_wave,); thermal free-free [erg/s/Hz]
         - ``"agn"`` : array, shape (n_wave,); AGN double power-law [erg/s/Hz]
+
+        Each value in erg/s/Hz, or ``L_nu / 10**sed_unit_log10`` when the unit is on.
 
     Notes
     -----
@@ -1749,6 +1909,7 @@ def radio_total_dpl_terms(
         split_thermal=split_thermal,
         T_e=T_e,
         alpha_ff=alpha_ff,
+        sed_unit_log10=sed_unit_log10,
     )
     agn = radio_agn_dpl(
         wavelength,
@@ -1760,9 +1921,12 @@ def radio_total_dpl_terms(
         log_nu_cut,
         l_bband=l_bband,
         log_L_agn_bol=log_L_agn_bol,
+        sed_unit_log10=sed_unit_log10,
     )
     ff = (
-        radio_freefree(wavelength, L_ir, T_e, alpha_ff, log_L_ir=log_L_ir)
+        radio_freefree(
+            wavelength, L_ir, T_e, alpha_ff, log_L_ir=log_L_ir, sed_unit_log10=sed_unit_log10
+        )
         if include_freefree
         else jnp.zeros_like(wavelength)
     )
@@ -1795,6 +1959,7 @@ def radio_total_dpl(
     split_thermal: bool = True,
     log_L_ir: float | None = None,
     log_L_agn_bol: float | None = None,
+    sed_unit_log10: float = 0.0,
     **_kwargs,
 ) -> jnp.ndarray:
     """Total radio emission: star-forming + optional free-free + AGN double power-law.
@@ -1858,11 +2023,17 @@ def radio_total_dpl(
         L_agn_bol bolometric correction. Default 0.0 (uses L_bol correction).
     log_L_ir, log_L_agn_bol : float or None
         ``log10`` of ``L_ir`` and ``L_agn_bol`` [dex re erg/s]; see :func:`radio_total`.
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed luminosity is returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
     ndarray, shape (n_wave,)
-        Spectral luminosity density [erg/s/Hz].
+        Spectral luminosity density [erg/s/Hz], or ``L_nu / 10**sed_unit_log10``
+        when the unit is on.
 
     Notes
     -----
@@ -1894,6 +2065,7 @@ def radio_total_dpl(
         split_thermal=split_thermal,
         log_L_ir=log_L_ir,
         log_L_agn_bol=log_L_agn_bol,
+        sed_unit_log10=sed_unit_log10,
     )
     return t["sf"] + t["ff"] + t["agn"]
 
@@ -1920,6 +2092,7 @@ def compute_radio_components(
     q_is_total: bool | None = None,
     sf_nu_ref: float = _NU_REF_BELL2003_HZ,
     split_thermal: bool = True,
+    sed_unit_log10: float = 0.0,
     **_kwargs,
 ) -> dict:
     """Decompose total radio emission into physical components.
@@ -1975,6 +2148,11 @@ def compute_radio_components(
     log_nu_cut : float
         log10 of the synchrotron-aging cutoff frequency [Hz]. Default 13.0
         (10 THz), matching AGNfitter-rX's SPL jet ``exp(-nu/1e13)``.
+    sed_unit_log10 : float, optional
+        log10 of the internal SED unit (#1388): ``ForwardState.sed_unit_log10``.
+        The formed components are returned as ``L_nu / 10**sed_unit_log10`` (hat
+        units). ``0.0`` (float64, or when the unit is off) is bit-identical to the
+        un-scaled result.
 
     Returns
     -------
@@ -1983,6 +2161,8 @@ def compute_radio_components(
         ``"freefree"`` : array (n_wave,): thermal free-free L_nu [erg/s/Hz]
         ``"agn"`` : array (n_wave,); AGN radio L_nu [erg/s/Hz]
         ``"total"`` : array (n_wave,): sum of above [erg/s/Hz]
+
+        Each value in erg/s/Hz, or ``L_nu / 10**sed_unit_log10`` when the unit is on.
 
     Notes
     -----
@@ -2004,6 +2184,7 @@ def compute_radio_components(
         split_thermal=split_thermal,
         T_e=T_e,
         alpha_ff=alpha_ff,
+        sed_unit_log10=sed_unit_log10,
     )
     agn = radio_agn(
         wavelength,
@@ -2012,9 +2193,10 @@ def compute_radio_components(
         alpha_agn,
         l_bband=l_bband,
         log_nu_cut=log_nu_cut,
+        sed_unit_log10=sed_unit_log10,
     )
     ff = (
-        radio_freefree(wavelength, L_ir, T_e, alpha_ff)
+        radio_freefree(wavelength, L_ir, T_e, alpha_ff, sed_unit_log10=sed_unit_log10)
         if include_freefree
         else jnp.zeros_like(wavelength)
     )

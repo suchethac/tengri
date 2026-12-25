@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, ClassVar
 
 import jax.numpy as jnp
 
@@ -166,6 +166,9 @@ class DustAttenuationSEDComponent(TemplateThreading):
     Two-component (Charlot & Fall 2000) attenuation will be a separate
     adapter once the stellar component publishes per-age luminosities.
     """
+
+    #: The component carries its SED as hat = L_nu / U in float32 (#1388).
+    supports_sed_unit: ClassVar[bool] = True
 
     config: DustAttenuationSEDComponentConfig = field(
         default_factory=DustAttenuationSEDComponentConfig
@@ -693,6 +696,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
                     nu,
                     wave=state.wave,
                     lyman_cutoff_aa=_eb_cutoff,
+                    sed_unit_log10=state.sed_unit_log10,
                 )
                 log_l_absorbed = log10_add(
                     log_stellar, log_neb, sign_a=sign_stellar, sign_b=sign_neb
@@ -707,6 +711,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
                 nu,
                 wave=state.wave,
                 lyman_cutoff_aa=_eb_cutoff,
+                sed_unit_log10=state.sed_unit_log10,
             )
             if self.nebular_from_grid and not self.exact_nebular_energy_balance:
                 # ``sed_nebular`` is all zeros here; its absorbed share comes from the grid.
@@ -807,11 +812,16 @@ class DustAttenuationSEDComponent(TemplateThreading):
         )
         if sed_agn_lines_unatt is not None:
             derived_overrides["sed_agn_lines_attenuated"] = sed_agn_lines_unatt * attenuation
+        _sed_shock_unatt = state.derived.get("sed_shock")
+        if _sed_shock_unatt is not None:
+            derived_overrides["sed_shock_attenuated"] = jnp.asarray(_sed_shock_unatt) * attenuation
+            derived_overrides["sed_shock_screen"] = attenuation
         _sed_neb_unatt = state.derived.get("sed_nebular")
         if _sed_neb_unatt is not None:
             # Republished reddened, as two-component dust does, so the spectrum split gives the
             # attenuated lines to the instrument-only kernel (#3438).
             derived_overrides["sed_nebular"] = jnp.asarray(_sed_neb_unatt) * attenuation
+            derived_overrides["sed_nebular_screen"] = attenuation
 
         # Discrete emission-line catalog, reddened with this component's single
         # screen (#1867, #2223). The two-component component does the same in
@@ -897,12 +907,21 @@ class DustAttenuationSEDComponent(TemplateThreading):
                 # correct where the screen is flat across the filter, and nebular
                 # emission is line-dominated.
                 from tengri.components._band_projection import project_additive_onto_photometry
+                from tengri.observation.line_projection import nebular_line_split
                 from tengri.parameters.resolve import require_redshift
 
                 z_neb = jnp.asarray(require_redshift(params, "components.dust.component.apply"))
                 bands = state.derived.get("phot_band_spec")
                 sed_neb_reddened = jnp.asarray(_sed_neb) * attenuation
                 lyc_gate = state.derived.get("lyc_transmission") is not None
+                # The rendered lines enter as lines, not as node spikes (#4255).
+                neb_lines = nebular_line_split(
+                    state.derived,
+                    sed_neb_reddened,
+                    state.wave,
+                    intrinsic=_sed_neb,
+                    screen=attenuation,
+                )
                 derived_overrides["nebular_phot_lnu_attenuated_precomp"] = (
                     project_additive_onto_photometry(
                         None,
@@ -912,6 +931,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
                         bands,
                         z_neb,
                         lyc_gate=lyc_gate,
+                        lines=neb_lines,
                     )
                 )
                 _rb_eff = state.derived.get("filter_restband_eff_waves")
@@ -925,6 +945,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
                             bands,
                             jnp.zeros_like(z_neb),
                             lyc_gate=lyc_gate,
+                            lines=neb_lines,
                         )
                     )
 

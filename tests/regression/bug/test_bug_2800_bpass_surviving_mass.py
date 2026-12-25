@@ -226,7 +226,7 @@ def test_converter_applies_lambda_squared_over_c_with_prospects_c():
     out = module.to_grid_arrays(wave, np.array([0.014]), np.array([1e6, 1e9]), l_lambda)
     expected = 3.0 * np.array([1000.0**2, 5000.0**2]) / 2.998e18
     assert out["ssp_flux"].shape == (1, 2, 2) and out["ssp_flux"].dtype == np.float32
-    assert np.allclose(out["ssp_flux"][0, 0], expected, rtol=1e-6)
+    assert np.allclose(out["ssp_flux"][0, 0], expected, rtol=1e-6, atol=0.0)
     assert np.allclose(out["ssp_lg_age_gyr"], [-3.0, 0.0], atol=1e-6)
     assert np.allclose(out["ssp_lgmet"], np.log10(0.014), atol=1e-6)
 

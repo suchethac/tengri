@@ -1,0 +1,2 @@
+Fixed
+- **CPU fits no longer grow by gigabytes while they sample (`#4579`).** On Linux, scratch arrays that jaxlib requests on every likelihood evaluation were not reused until a sampling block ended; AGN fits with the SKIRTOR torus grew the most. tengri now has the system allocator return them at once while a fit runs. Set `MALLOC_MMAP_THRESHOLD_` before starting Python to choose the threshold yourself.

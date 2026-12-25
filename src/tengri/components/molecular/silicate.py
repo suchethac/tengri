@@ -9,14 +9,14 @@ each H2 rotational line.
 from __future__ import annotations
 
 import jax.numpy as jnp
-import numpy as np
 
 from tengri.config.exceptions import ConfigError
+from tengri.utils.host_array import device_table, host_array
 
 #: k(lambda) / k(9.7 um) of ``dust_extinction`` ``G23(Rv=3.1)`` at the H2 S(0) ... S(7)
 #: rest wavelengths 28.21884, 17.03485, 12.27861, 9.66491, 8.02504, 6.90951, 6.10856
 #: and 5.51118 um [dimensionless].
-H2_K_RATIO = np.array(
+H2_K_RATIO = host_array(
     [
         0.37807679,
         0.47628174,
@@ -91,7 +91,7 @@ def silicate_log_transmission(tau_si, k_ratio, geometry: str):
             + ", ".join(repr(g) for g in GEOMETRIES)
             + "."
         )
-    t = jnp.asarray(k_ratio) * jnp.asarray(tau_si)
+    t = device_table(k_ratio) * jnp.asarray(tau_si)
     if geometry == "screen":
         return -t / jnp.log(10.0)
     small = t < _SERIES_BELOW

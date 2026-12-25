@@ -96,7 +96,7 @@ def build_noise_model():
     )
     obs = Observation(
         photometry=Photometry(filters=curves),
-        noise=NoiseModel(calibration_floor=0.05),  # Declare noise_frac_cal at nonzero value
+        noise=NoiseModel(noise_frac_cal=0.05),  # Declare noise_frac_cal at nonzero value
     )
 
     from tengri import SEDModel

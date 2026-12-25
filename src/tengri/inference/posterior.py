@@ -15,6 +15,7 @@ Usage:
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import functools
 import warnings
 from collections.abc import Mapping
@@ -65,7 +66,9 @@ def _model_tables(model) -> dict:
     }
 
 
-def _map_over_draws(fn, samples, indices=None, *, owner, name, shared=None):
+def _map_over_draws(
+    fn, samples, indices=None, *, owner, name, runtime, shared=None, chunk_size=_DRAW_CHUNK
+):
     """Evaluate ``fn`` on every posterior draw in bounded, jitted chunks.
 
     Equivalent to the per-draw loop ``fn({k: v[i] if v.ndim >= 1 else v})`` for
@@ -75,8 +78,10 @@ def _map_over_draws(fn, samples, indices=None, *, owner, name, shared=None):
     Parameters
     ----------
     fn : callable
-        ``dict -> pytree`` of one draw's parameters; must be jit-traceable. With
-        ``shared`` given, ``(dict, shared) -> pytree``.
+        ``dict -> pytree`` of one draw's parameters, ``runtime`` included; must be
+        jit-traceable. With ``shared`` given, ``(dict, shared) -> pytree``. It is reused
+        for other posteriors of ``owner``, so it must not read the posterior it was
+        written in.
     shared : pytree, optional
         Arguments every draw shares (the model tables), passed as jit inputs
         rather than captured by ``fn``.
@@ -92,20 +97,44 @@ def _map_over_draws(fn, samples, indices=None, *, owner, name, shared=None):
     name : hashable
         Identifies ``fn`` among the kernels cached on ``owner``; must include every
         value ``fn`` closes over besides ``owner``.
+    runtime : dict
+        The posterior's :attr:`Posterior.runtime_values` (a galaxy's redshift), the same
+        for every draw. Merged into each draw's parameters as jit inputs, so galaxies
+        that share ``owner`` share the program and keep their own values.
+    chunk_size : int
+        Draws per compiled call.
 
     Returns
     -------
     pytree
         Each leaf of ``fn``'s output with leading axis ``len(indices)``.
 
+    Raises
+    ------
+    TypeError
+        If ``fn`` closes over a :class:`Posterior`.
+
     Notes
     -----
-    **JIT-compatible**: ``fn`` is jitted per chunk of ``_DRAW_CHUNK`` draws through
+    **JIT-compatible**: ``fn`` is jitted per chunk of ``chunk_size`` draws through
     :func:`tengri.utils.batching.vmap_chunked`, which falls back to an eager loop
     (with a warning) if ``fn`` is not traceable.
     """
     from tengri.inference._model_cache import _default_owner
     from tengri.utils.batching import vmap_chunked
+
+    if any(isinstance(cell.cell_contents, Posterior) for cell in fn.__closure__ or ()):
+        raise TypeError(
+            f"the function mapped for {name!r} closes over a Posterior, but it is cached on the "
+            "model and reused for other galaxies. Take the galaxy's values from its arguments."
+        )
+
+    def _with_inputs(draw, inputs):
+        params = {**draw, **inputs["runtime"]}
+        return fn(params) if shared is None else fn(params, inputs["shared"])
+
+    runtime = {k: jnp.asarray(v) for k, v in runtime.items()}
+    inputs = {"runtime": runtime, "shared": shared}
 
     sel = None if indices is None else np.asarray(indices)
     if sel is None:
@@ -122,13 +151,15 @@ def _map_over_draws(fn, samples, indices=None, *, owner, name, shared=None):
     signature = getattr(owner, "compile_signature", None)
     if callable(signature):
         namespace = _default_owner.get_or_compile_model(owner)
-        key = ("draw_map", name, signature())
+        key = ("draw_map", name, tuple(sorted(runtime)), chunk_size, signature())
         mapped = namespace.get(key)
         if mapped is None:
-            mapped = namespace[key] = vmap_chunked(fn, chunk_size=_DRAW_CHUNK, shared=shared)
+            mapped = namespace[key] = vmap_chunked(
+                _with_inputs, chunk_size=chunk_size, shared=inputs
+            )
     else:
-        mapped = vmap_chunked(fn, chunk_size=_DRAW_CHUNK, shared=shared)
-    return mapped(batch, shared=shared)
+        mapped = vmap_chunked(_with_inputs, chunk_size=chunk_size, shared=inputs)
+    return mapped(batch, shared=inputs)
 
 
 def _bundle_siblings(model, name: str, exclude=()) -> tuple[str, ...]:
@@ -163,6 +194,44 @@ def _bundle_siblings(model, name: str, exclude=()) -> tuple[str, ...]:
     return siblings if name in siblings else (name, *siblings)
 
 
+def _population_sed(model):
+    """The population model inside ``model``, or ``None`` when it fits one galaxy."""
+    from tengri.inference.fitter import _population_sed as find
+
+    return find(model)
+
+
+def _scalar_columns(values, first_axis: int = 1) -> dict:
+    """One entry per scalar: a parameter with several values per draw gives ``name[i]``.
+
+    A population fit holds a per-galaxy parameter as ``(n_draws, n_galaxies)``; each galaxy
+    is a chain of its own. The latent field ``psd_xi`` is left out.
+
+    Parameters
+    ----------
+    values : Mapping
+        Parameter name to array, shape ``(n_draws, ...)``, or ``(...)`` for a point estimate.
+    first_axis : int, default 1
+        Number of leading draw axes: 1 for samples, 0 for a point estimate.
+
+    Returns
+    -------
+    dict
+        Name to ndarray, shape ``(n_draws,)`` or ``()``.
+    """
+    columns = {}
+    for name, value in values.items():
+        if name == "psd_xi":
+            continue
+        array = np.asarray(value)
+        array = array.reshape(*array.shape[:first_axis], -1)
+        if array.shape[-1] == 1:
+            columns[name] = array[..., 0]
+        else:
+            columns.update({f"{name}[{i}]": array[..., i] for i in range(array.shape[-1])})
+    return columns
+
+
 class PosteriorProperties(ReadOnlyPropertyMapping, Mapping):
     r"""The property catalog lifted over the sample axis.
 
@@ -190,6 +259,7 @@ class PosteriorProperties(ReadOnlyPropertyMapping, Mapping):
     def __init__(self, posterior):
         object.__setattr__(self, "_posterior", posterior)
         object.__setattr__(self, "_cache", {})
+        object.__setattr__(self, "_rows", None)
 
     # ── the catalog protocol ─────────────────────────────────────
 
@@ -207,7 +277,11 @@ class PosteriorProperties(ReadOnlyPropertyMapping, Mapping):
         return post._model
 
     def __getitem__(self, name: str):
-        """Property values over the sample axis, ``(n_samples,)``, or a scalar for MAP."""
+        """Property values over the sample axis, ``(n_samples,)``, or a scalar for MAP.
+
+        A population fit adds a galaxy axis: ``(n_samples, n_galaxies)``, or
+        ``(n_galaxies,)`` for MAP.
+        """
         cache = object.__getattribute__(self, "_cache")
         if name in cache:
             return cache[name]
@@ -221,6 +295,15 @@ class PosteriorProperties(ReadOnlyPropertyMapping, Mapping):
 
             raise KeyError(missing_property_message(name, available=available))
 
+        if post._n_galaxies() is not None:
+            rows = object.__getattribute__(self, "_rows")
+            if rows is None:
+                rows = post._galaxy_rows().properties
+                object.__setattr__(self, "_rows", rows)
+            by_galaxy = post._by_galaxy(rows[name])
+            cache[name] = by_galaxy[0] if post.samples is None else by_galaxy
+            return cache[name]
+
         # A property computed with siblings (``Property.bundle``, the composable AGN's energy
         # ledger) is evaluated once for every name that shares it, not once per name.
         names = _bundle_siblings(model, name, exclude=cache)
@@ -231,14 +314,15 @@ class PosteriorProperties(ReadOnlyPropertyMapping, Mapping):
                 post._with_runtime(post.params), names=names, **tables
             )
         else:
-            from tengri.utils.batching import vmap_chunked
-
-            fn = vmap_chunked(
-                lambda p, sh: model.predict_properties(post._with_runtime(p), names=names, **sh),
-                chunk_size=_PROPERTY_CHUNK,
+            values = _map_over_draws(
+                lambda p, sh: model.predict_properties(p, names=names, **sh),
+                post.samples,
+                owner=model,
+                name=("properties", names),
+                runtime=post.runtime_values,
                 shared=tables,
+                chunk_size=_PROPERTY_CHUNK,
             )
-            values = fn(post.samples)
         for key in names:
             cache[key] = values[key]
         return cache[name]
@@ -282,7 +366,8 @@ class PosteriorProperties(ReadOnlyPropertyMapping, Mapping):
         Returns
         -------
         tuple of float
-            ``(lo, median, hi)``, the equal-tailed interval and the median.
+            ``(lo, median, hi)``, the equal-tailed interval and the median. Each is an
+            array, shape ``(n_galaxies,)``, for a population fit.
 
         Raises
         ------
@@ -307,6 +392,8 @@ class PosteriorProperties(ReadOnlyPropertyMapping, Mapping):
 
         tail = 100.0 * (1.0 - level) / 2.0
         arr = np.asarray(self[name])
+        if post._n_galaxies() is not None:
+            return tuple(np.percentile(arr, [tail, 50.0, 100.0 - tail], axis=0))
         lo, med, hi = np.percentile(arr, [tail, 50.0, 100.0 - tail])
         return float(lo), float(med), float(hi)
 
@@ -579,9 +666,11 @@ class Posterior:
             candidates = (
                 list(self.samples) if free is None else [n for n in free if n in self.samples]
             )
-            frozen_params = [
-                name for name in candidates if np.ptp(np.asarray(self.samples[name])) == 0
-            ]
+            drawn = {name: self.samples[name] for name in candidates}
+            columns = _scalar_columns(drawn)
+            if "psd_xi" in drawn:
+                columns["psd_xi"] = np.asarray(drawn["psd_xi"])
+            frozen_params = [name for name, column in columns.items() if np.ptp(column) == 0]
 
             if frozen_params:
                 frozen_list = ", ".join(f"'{p}'" for p in frozen_params)
@@ -603,7 +692,7 @@ class Posterior:
         from tengri.config.exceptions import FrozenMovingChainWarning
         from tengri.inference.frozen_chains import frozen_moving_params
 
-        frozen = frozen_moving_params(self.samples, n_chains=n_chains)
+        frozen = frozen_moving_params(_scalar_columns(self.samples), n_chains=n_chains)
         self.diagnostics = {**self.diagnostics, "frozen_moving_chains": bool(frozen)}
         if frozen:
             frozen_list = ", ".join(f"'{p}'" for p in frozen)
@@ -697,14 +786,16 @@ class Posterior:
             Runtime key -> value [dimensionless for redshift]. Empty when the model
             reads nothing at call time.
         """
+        return {} if self._model is None else self._runtime_for(self._model)
+
+    def _runtime_for(self, model) -> dict:
+        """The values of ``model``'s runtime keys that this galaxy holds."""
         from tengri.inference._prediction import assemble_eval_params
 
-        if self._model is None:
-            return {}
         held = dict(self._runtime_values or {})
         if not held and self._fitter is not None:
             held = dict(getattr(self._fitter, "_fixed_values", {}))
-        return {k: v for k, v in assemble_eval_params(self._model, {}, held).items()}
+        return assemble_eval_params(model, {}, held)
 
     def _with_runtime(self, params: dict) -> dict:
         """``params`` with this galaxy's runtime values, for every evaluation of the model.
@@ -720,6 +811,24 @@ class Posterior:
             A new dict; ``params`` itself is not modified.
         """
         return {**params, **self.runtime_values}
+
+    def _derived_at(self, params: dict) -> dict:
+        """The five :attr:`derived` scalars at one parameter dict.
+
+        ``model.predict`` refuses a redshift given at call time, so a galaxy that has
+        one takes the same quantities from ``_predict_sfh_quantities``.
+        """
+        if not self.runtime_values:
+            return self._model._predict_derived(params)
+        values = self._model._predict_sfh_quantities(params)
+        surviving = values.stellar_mass_surviving
+        return {
+            "stellar_mass": values.stellar_mass,
+            "stellar_mass_surviving": None if jnp.isnan(surviving) else surviving,
+            "sfr_100myr": values.sfr_100myr,
+            "sfr_10myr": values.sfr_10myr,
+            "ssfr": values.ssfr,
+        }
 
     # ── Derived quantities ────────────────────────────────────────
 
@@ -841,7 +950,7 @@ class Posterior:
 
         if self.samples is None:
             # MAP: single point
-            return self._model._predict_derived(self.params)
+            return self._derived_at(self._with_runtime(self.params))
 
         # vmap materializes the whole batch at once, so very large posteriors
         # can exhaust memory here with no obvious culprit, warn before it hurts.
@@ -861,7 +970,8 @@ class Posterior:
         # called, `derived` already tells them what to do. The public name is
         # also invisible to the acceptance grep, because vmap takes the method as
         # a REFERENCE (`vmap(model.name)`), not a call (`model.name(...)`).
-        sfh_batch = jax.vmap(self._model._predict_sfh_quantities)(self.samples)
+        predict, runtime = self._model._predict_sfh_quantities, self.runtime_values
+        sfh_batch = jax.vmap(lambda p: predict({**p, **runtime}))(self.samples)
 
         # Extract and convert NamedTuple fields to dict
         return {
@@ -1146,28 +1256,11 @@ class Posterior:
 
     # ── Component decomposition (AGN + host) ─────────────────────
 
-    _COMPONENT_KEYS = (
-        "sed_total",
-        "sed_attenuated",
-        "sed_intrinsic",
-        "sed_nebular",
-        "sed_shock",
-        "sed_dust_ir",
-        "sed_agn",
-        "sed_agn_disc",
-        "sed_agn_torus",
-        "sed_agn_lines",
-        "sed_agn_lines_attenuated",
-        "sed_agn_polar",
-        "sed_radio",
-        "sed_xray",
-    )
-
     def sed_components(self, wavelength=None) -> dict:
         r"""Per-component SEDs across posterior draws.
 
         Decomposes the model prediction into stellar (attenuated /
-        intrinsic) + nebular + shock + dust IR + AGN + radio + X-ray
+        intrinsic) + nebular + shock + dust IR + AGN + H2 + radio + X-ray
         for every posterior sample (or the MAP point estimate).
 
         Parameters
@@ -1183,9 +1276,10 @@ class Posterior:
             ``sed_attenuated``, ``sed_intrinsic``, ``sed_nebular``,
             ``sed_shock``, ``sed_dust_ir``, ``sed_agn``, ``sed_agn_disc``,
             ``sed_agn_torus``, ``sed_agn_lines`` (nlr+blr+feii),
-            ``sed_agn_lines_attenuated``, ``sed_agn_polar``, ``sed_radio``,
-            ``sed_xray``. The ``sed_agn_*`` sub-block keys are zeros for a
-            non-composable (monolithic) AGN model or no AGN component at all.
+            ``sed_agn_lines_attenuated``, ``sed_agn_polar``,
+            ``sed_molecular``, ``sed_radio``, ``sed_xray``. The
+            ``sed_agn_*`` sub-block keys are zeros for a non-composable
+            (monolithic) AGN model or no AGN component at all.
             Each component array has shape ``(n_wave,)`` for MAP and
             ``(n_samples, n_wave)`` for sampling.
 
@@ -1211,6 +1305,7 @@ class Posterior:
                 "Refit with the model accessible."
             )
         del wavelength  # reserved for a future re-grid hook
+        model = self._model
 
         def _one(p: dict) -> dict:
             from tengri.forward.component_factory import state_to_sed_components
@@ -1221,26 +1316,27 @@ class Posterior:
             # call injected, not on anything the caller overrode -- the same
             # hazard Prediction/Catalog avoid by keeping a free-only params
             # dict alongside the merged one.
-            state = self._model.predict_state(self._with_runtime(p))
+            state = model.predict_state(p)
             return state_to_sed_components(state)
 
         if self.samples is None:
-            comp = _one(self.params)
-            out: dict = {"wavelength": comp["wavelength"]}
-            for key in self._COMPONENT_KEYS:
-                out[key] = comp[key]
-            return out
+            return _one(self._with_runtime(self.params))
 
         # Sampling path: one orchestrator pass per draw, compiled in bounded chunks.
         sample_keys = [k for k, v in self.samples.items() if v.ndim >= 1]
         if sample_keys:
-            comp = _map_over_draws(_one, self.samples, owner=self._model, name="sed_components")
+            comp = _map_over_draws(
+                _one,
+                self.samples,
+                owner=model,
+                name="sed_components",
+                runtime=self.runtime_values,
+            )
         else:
-            comp = jax.tree_util.tree_map(lambda x: x[None], _one(self.samples))
-        out = {"wavelength": comp["wavelength"][0]}
-        for key in self._COMPONENT_KEYS:
-            out[key] = comp[key]
-        return out
+            comp = jax.tree_util.tree_map(
+                lambda x: x[None], _one(self._with_runtime(self.samples))
+            )
+        return {**comp, "wavelength": comp["wavelength"][0]}
 
     def agn_fraction(self, wavelength=None) -> jnp.ndarray:
         r"""Wavelength-resolved AGN luminosity fraction.
@@ -1402,8 +1498,10 @@ class Posterior:
         names = list(self.eline_names)
         wavelengths = [float(w) for w in np.asarray(self.eline_wavelengths)]
 
+        model = self._model
+
         def _ew_for_params(p: dict) -> jnp.ndarray:
-            sed = self._model._predict_rest_sed(p)
+            sed = model._predict_rest_sed(p)
             return jnp.stack(
                 [
                     equivalent_width(sed.wavelength, sed.sed, lc, window_aa, continuum_width_aa)
@@ -1413,13 +1511,13 @@ class Posterior:
 
         if self.samples is None:
             # MAP: one prediction.
-            ew_arr = np.asarray(_ew_for_params(self.params))
+            ew_arr = np.asarray(_ew_for_params(self._with_runtime(self.params)))
             return {name: (float(ew_arr[i]),) * 3 for i, name in enumerate(names)}
 
         # Sampling: predict per draw, then take percentiles over draws.
         keys = [k for k, v in self.samples.items() if v.ndim >= 1]
         if not keys:
-            ew_arr = np.asarray(_ew_for_params(self.params))
+            ew_arr = np.asarray(_ew_for_params(self._with_runtime(self.params)))
             return {name: (float(ew_arr[i]),) * 3 for i, name in enumerate(names)}
 
         ew_name = (
@@ -1429,7 +1527,13 @@ class Posterior:
             tuple(wavelengths),
         )
         ew_samples = np.asarray(
-            _map_over_draws(_ew_for_params, self.samples, owner=self._model, name=ew_name)
+            _map_over_draws(
+                _ew_for_params,
+                self.samples,
+                owner=model,
+                name=ew_name,
+                runtime=self.runtime_values,
+            )
         )
 
         result: dict[str, tuple[float, float, float]] = {}
@@ -1503,7 +1607,8 @@ class Posterior:
         Returns
         -------
         dict
-            Keys: parameter names (excluding ``"psd_xi"`` latent field).
+            Keys: parameter names (excluding ``"psd_xi"`` latent field). A per-galaxy
+            parameter of a population fit has one key per galaxy, ``name[i]``.
             Values: dict with ``"median"``, ``"lo_68"``, ``"hi_68"``
             for sampling methods, or ``"value"`` for MAP.
 
@@ -1525,22 +1630,16 @@ class Posterior:
 
         if self.samples is None:
             # MAP: point estimates
-            for name, val in self.params.items():
-                if name == "psd_xi":
-                    continue
-                result[name] = {"value": float(jnp.mean(val))}
+            for name, val in _scalar_columns(self.params, first_axis=0).items():
+                result[name] = {"value": float(val)}
         else:
             # Sampling: percentiles
-            for name, arr in self.samples.items():
-                if name == "psd_xi":
-                    continue
-                if arr.ndim == 1:
-                    vals = np.array(arr)
-                    result[name] = {
-                        "median": float(np.median(vals)),
-                        "lo_68": float(np.percentile(vals, 16)),
-                        "hi_68": float(np.percentile(vals, 84)),
-                    }
+            for name, vals in _scalar_columns(self.samples).items():
+                result[name] = {
+                    "median": float(np.median(vals)),
+                    "lo_68": float(np.percentile(vals, 16)),
+                    "hi_68": float(np.percentile(vals, 84)),
+                }
 
         return result
 
@@ -1559,7 +1658,14 @@ class Posterior:
         n_bands = photometry.n_filters if photometry is not None else 0
         free = tuple(getattr(spec, "free_params", ()) or ())
         z_state = "z free" if "redshift" in free else "z fixed"
-        return f"Fit of {len(free)} free parameters to {n_bands} photometric bands, {z_state}."
+        n_galaxies = self._n_galaxies()
+        who = "" if n_galaxies is None else f" for each of {n_galaxies} galaxies"
+        shared = [name for name in free if name in getattr(_population_sed(model), "shared", ())]
+        if shared:
+            who += f" ({len(shared)} shared)"
+        return (
+            f"Fit of {len(free)} free parameters{who} to {n_bands} photometric bands, {z_state}."
+        )
 
     def plot(self, figsize: tuple[int, int] = (14, 5)):
         """Two-panel figure: the posterior predictive SED and the star formation history.
@@ -1789,13 +1895,10 @@ class Posterior:
         if self.samples is None:
             raise ValueError("Autocorrelation requires samples (not MAP)")
 
-        result = {}
-        for name, arr in self.samples.items():
-            if name == "psd_xi":
-                continue
-            if arr.ndim == 1:
-                result[name] = self._autocorrelation_1d(np.array(arr), max_lag)
-        return result
+        return {
+            name: self._autocorrelation_1d(column, max_lag)
+            for name, column in _scalar_columns(self.samples).items()
+        }
 
     def effective_sample_size(self) -> dict:
         """Estimate effective sample size (ESS) for each parameter.
@@ -1977,18 +2080,19 @@ class Posterior:
         data_arr = jnp.asarray(data)
         noise_arr = jnp.asarray(noise)
 
-        tables = _model_tables(self._model)
+        model = self._model
+        tables = _model_tables(model)
 
         def _predict_one(p: dict, sh) -> jnp.ndarray:
-            return jnp.asarray(self._model.predict_photometry(self._with_runtime(p), **sh))
+            return jnp.asarray(model.predict_photometry(p, **sh))
 
         if self.samples is None:
-            preds = _predict_one(self.params, tables)[None, :]
+            preds = _predict_one(self._with_runtime(self.params), tables)[None, :]
         else:
             sample_keys = [k for k, v in self.samples.items() if v.ndim >= 1]
             n_total = int(self.samples[sample_keys[0]].shape[0]) if sample_keys else 0
             if not sample_keys or n_total == 0:
-                preds = _predict_one(self.params, tables)[None, :]
+                preds = _predict_one(self._with_runtime(self.params), tables)[None, :]
             else:
                 if n_samples is None or n_samples >= n_total:
                     indices = np.arange(n_total)
@@ -2002,8 +2106,9 @@ class Posterior:
                     _predict_one,
                     self.samples,
                     indices=indices,
-                    owner=self._model,
+                    owner=model,
                     name="posterior_predictive",
+                    runtime=self.runtime_values,
                     shared=tables,
                 )
 
@@ -2034,7 +2139,7 @@ class Posterior:
         if samples is None:
             raise ValueError("chain view requires samples (not a MAP result)")
         n_chains = self._n_chains()
-        return {k: chain_matrix(v, n_chains) for k, v in samples.items() if np.ndim(v) == 1}
+        return {k: chain_matrix(v, n_chains) for k, v in _scalar_columns(samples).items()}
 
     def rhat(self, exclude_prefixes: tuple[str, ...] = ("psd_xi",)) -> dict[str, float]:
         r"""Per-parameter split-:math:`\hat R` (Gelman-Rubin).
@@ -2054,7 +2159,8 @@ class Posterior:
         -------
         dict
             Parameter name → :math:`\hat R`. Static (zero-variance) and
-            excluded parameters are dropped.
+            excluded parameters are dropped. A per-galaxy parameter of a population
+            fit has one entry per galaxy, ``name[i]``.
 
         Raises
         ------
@@ -2078,8 +2184,10 @@ class Posterior:
         from tengri.analysis.diagnostics.autocorrelation import chain_matrix, rhat as _rhat
 
         n_chains = self._n_chains()
+        field = {k: v for k, v in self.samples.items() if k == "psd_xi"}
+        columns = {**_scalar_columns(self.samples), **field}
         result = _rhat(
-            {k: chain_matrix(v, n_chains) for k, v in self.samples.items()},
+            {k: chain_matrix(v, n_chains) for k, v in columns.items()},
             exclude_prefixes=exclude_prefixes,
         )
         # A frozen chain must not leave silently (#1438). Static parameters are
@@ -2198,7 +2306,8 @@ class Posterior:
         -------
         ndarray, shape (n_draws, n_filters)
             Observed-frame flux density per draw per band, F_nu [erg/s/cm^2/Hz].
-            For a MAP fit (no samples), shape ``(1, n_filters)``.
+            For a MAP fit (no samples), shape ``(1, n_filters)``. A population fit
+            adds a galaxy axis: ``(n_draws, n_galaxies, n_filters)``.
 
         Raises
         ------
@@ -2227,6 +2336,11 @@ class Posterior:
         )
         if self._model is None:
             raise RuntimeError("No model reference, cannot compute observables")
+        if self._n_galaxies() is not None:
+            rows = self._galaxy_rows(n_draws=n_draws, key=key)
+            return self._by_galaxy(
+                rows.observables(filters=filters, approx=approx, chunk_size=chunk_size)
+            )
 
         model = self._model
         build_time = model.observation.photometry
@@ -2298,7 +2412,8 @@ class Posterior:
         -------
         ndarray, shape (n_draws, n_wave)
             Observed-frame flux density per draw, F_nu [erg/s/cm^2/Hz].
-            For a MAP fit (no samples), shape ``(1, n_wave)``.
+            For a MAP fit (no samples), shape ``(1, n_wave)``. A population fit
+            adds a galaxy axis: ``(n_draws, n_galaxies, n_wave)``.
 
         Raises
         ------
@@ -2329,6 +2444,11 @@ class Posterior:
         )
         if self._model is None:
             raise RuntimeError("No model reference, cannot compute spectra")
+        if self._n_galaxies() is not None:
+            rows = self._galaxy_rows(n_draws=n_draws, key=key)
+            return self._by_galaxy(
+                rows.spectra(wave_obs=wave_obs, approx=approx, chunk_size=chunk_size)
+            )
 
         model: Any = self._model
         if model.observation.spectroscopy is None:
@@ -2380,6 +2500,58 @@ class Posterior:
 
         return vmap_chunked(fn, chunk_size=chunk_size, shared=_model_tables(model))(draws)
 
+    def _n_galaxies(self) -> int | None:
+        """Number of galaxies of a population fit, ``None`` for any other posterior."""
+        return getattr(_population_sed(self._model), "n_galaxies", None)
+
+    def _galaxy_rows(self, *, n_draws=None, key=None) -> Posterior:
+        """This population fit as a one-galaxy posterior with a row per draw and galaxy.
+
+        Every quantity of a galaxy is then evaluated by the one-galaxy code path, from its
+        own parameters and the shared ones. :meth:`_by_galaxy` restores the two axes.
+        """
+        from tengri.inference.fitter import _one_galaxy_model
+
+        population = _population_sed(self._model)
+        assert population is not None  # callers check _n_galaxies() first
+        if any(np.ndim(value) for value in self.runtime_values.values()):
+            raise NotImplementedError(
+                "This population fit holds a different redshift for each galaxy, which "
+                "observables(), spectra() and properties do not support."
+            )
+        if self.samples is None:
+            draws = {name: jnp.asarray(value)[None] for name, value in self.params.items()}
+        else:
+            draws = self._draw_batch(n_draws=n_draws, key=key)
+        axes = population.parameter_axes({name: value[0] for name, value in draws.items()})
+        rows = {
+            name: jnp.repeat(value, population.n_galaxies, axis=0)
+            if axes[name] is None
+            else jnp.reshape(value, (-1, *value.shape[2:]))
+            for name, value in draws.items()
+        }
+        return dataclasses.replace(
+            self,
+            samples=rows,
+            diagnostics={},
+            _model=_one_galaxy_model(self._model),
+            _fitter=None,
+            _runtime_values=self.runtime_values,
+        )
+
+    def _by_galaxy(self, rows):
+        """Split the leading axis of ``rows`` into ``(n_draws, n_galaxies)``."""
+        return rows.reshape(-1, self._n_galaxies(), *rows.shape[1:])
+
+    def _draw_batch(self, *, n_draws=None, key=None) -> dict:
+        """The samples, or ``n_draws`` of them, always with a leading draw axis."""
+        assert self.samples is not None  # callers handle a point estimate themselves
+        if n_draws is None:
+            return self.samples
+        draws = self.resample(jax.random.PRNGKey(0) if key is None else key, n=n_draws)
+        # resample(n=1) returns the draw itself, without the axis.
+        return {k: jnp.asarray(v)[None] for k, v in draws.items()} if n_draws == 1 else draws
+
     def _draws_for_lift(self, *, n_draws=None, key=None):
         r"""The draw batch to map a per-draw kernel over, with fixed values filled in.
 
@@ -2389,16 +2561,12 @@ class Posterior:
         once, here, so every lift on this class inherits it, rather than each new
         method rediscovering the bug.
         """
-        import jax
-
         from tengri.parameters.resolve import resolve_fixed_params
 
         if self.samples is None:
             draws = {k: jnp.atleast_1d(v) for k, v in self.params.items()}
-        elif n_draws is None:
-            draws = self.samples
         else:
-            draws = self.resample(jax.random.PRNGKey(0) if key is None else key, n=n_draws)
+            draws = self._draw_batch(n_draws=n_draws, key=key)
 
         n = next(iter(draws.values())).shape[0]
         # A runtime key's Fixed value is the build placeholder; this galaxy's own value wins.
@@ -3074,7 +3242,7 @@ class Posterior:
 
             if truths is not None and derived_names:
                 try:
-                    d_true = self._model._predict_derived(truths)
+                    d_true = self._derived_at({**self.runtime_values, **truths})
                 except (AttributeError, TypeError, ValueError, KeyError, RuntimeError) as exc:
                     warnings.warn(
                         f"Could not compute truth values for derived properties "
@@ -3321,7 +3489,7 @@ class Posterior:
                     for k, v in self.samples.items()
                 }
                 try:
-                    sed = np.array(model._predict_rest_sed(p).sed)
+                    sed = np.array(model._predict_rest_sed(self._with_runtime(p)).sed)
                     seds.append(sed)
                 except (AttributeError, TypeError, ValueError):
                     # AttributeError: predict_rest_sed doesn't exist or .sed attribute missing
@@ -3349,7 +3517,7 @@ class Posterior:
         else:
             wave = np.array(model.wavelengths)
             mask = (wave >= wave_range[0]) & (wave <= wave_range[1])
-            sed = np.array(model._predict_rest_sed(self.params).sed)
+            sed = np.array(model._predict_rest_sed(self._with_runtime(self.params)).sed)
             norm = float(sed[np.argmin(np.abs(wave - 5500))]) or 1.0
             ax.plot(
                 wave[mask], sed[mask] * wave[mask] / norm, color="C0", lw=1.8, label="best-fit"

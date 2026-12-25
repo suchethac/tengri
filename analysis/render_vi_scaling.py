@@ -63,7 +63,7 @@ def _series(rows, method, k, key):
     sel = [
         r
         for r in rows
-        if r["method"] == method and r["forward_chunk_size"] == k and r.get("wall_s_warm", -1) > 0
+        if r["method"] == method and r["chunk_size"] == k and r.get("wall_s_warm", -1) > 0
     ]
     sel.sort(key=lambda r: r["n_gal"])
     if not sel:
@@ -75,9 +75,7 @@ def _series(rows, method, k, key):
 
 
 def _constraint_series(rows, method, key, k=1):
-    sel = [
-        r for r in rows if r["method"] == method and r["forward_chunk_size"] == k and r.get(key)
-    ]
+    sel = [r for r in rows if r["method"] == method and r["chunk_size"] == k and r.get(key)]
     sel.sort(key=lambda r: r["n_gal"])
     if not sel:
         return (np.array([]),) * 4
@@ -92,7 +90,7 @@ def _constraint_series(rows, method, key, k=1):
 
 def render(rows: list[dict]) -> plt.Figure:
     rows = [r for r in rows if not r.get("error") and r.get("wall_s_warm", -1) > 0]
-    ks = sorted({r["forward_chunk_size"] for r in rows})
+    ks = sorted({r["chunk_size"] for r in rows})
 
     fig, axes = plt.subplots(2, 3, figsize=(15, 9), constrained_layout=True)
     ax_t, ax_m, ax_i = axes[0]

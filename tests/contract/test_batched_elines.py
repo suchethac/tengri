@@ -39,9 +39,14 @@ pytestmark = pytest.mark.contract
 _LINES = ["Hbeta", "OIII_4959", "OIII_5007", "Halpha"]
 _R = 300.0  # FWHM = lambda/R is 17.8 A at Hbeta (z=0.1): 3.2 px on the 600-pixel grid
 _SIGMA_KMS = 120.0  # pinned on the template through Parameters.with_fixed_value
-_PRIOR_SIGMA = 1.0e-15  # eline_prior_sigma [F_nu]; the synthetic continuum median is 1.3e-15
+_CONT = 4.36e-27  # median continuum of the synthetic template [erg/s/cm^2/Hz]
+_PRIOR_SIGMA = 0.77 * _CONT  # eline_prior_sigma [F_nu]
 # Line amplitudes are F_nu times Angstrom: the design columns are unit-area Gaussians.
-_AMPS = {"eline_amp_Hbeta": 3.0e-16, "eline_amp_OIII_5007": 5.0e-16, "eline_amp_Halpha": 8.0e-16}
+_AMPS = {
+    "eline_amp_Hbeta": 0.23 * _CONT,
+    "eline_amp_OIII_5007": 0.38 * _CONT,
+    "eline_amp_Halpha": 0.62 * _CONT,
+}
 
 
 def _grid(n_pix: int, lo: float, hi: float) -> np.ndarray:
@@ -324,21 +329,21 @@ def test_map_recovers_injected_line_amplitudes(synthetic_ssp):
     4000-7500 A (5.83 A per pixel) with R = 300 and sigma_v = 120 km/s: the line FWHM,
     lambda/R combined with sigma_v, is 17.9 A at Hbeta (z = 0.1), 3.1 pixels. Amplitudes are
     F_nu times Angstrom; the injected ones give equivalent widths near 10 A against the
-    1.3e-15 median continuum, so the prior scale is 1e-14.
+    median continuum, so the prior scale is 7.7 times the continuum.
     """
     wave = _grid(600, 4000.0, 7500.0)
     z = 0.1
-    model = _template(synthetic_ssp, wave, prior=1.0e-14)
+    model = _template(synthetic_ssp, wave, prior=7.7 * _CONT)
     names = eline_amplitude_names(model.observation.line_treatment.effective_catalog)
     amps = {
-        "eline_amp_Hbeta": 1.0e-14,
-        "eline_amp_OIII_5007": 2.0e-14,
-        "eline_amp_Halpha": 3.0e-14,
+        "eline_amp_Hbeta": 7.7 * _CONT,
+        "eline_amp_OIII_5007": 15.4 * _CONT,
+        "eline_amp_Halpha": 23.1 * _CONT,
     }
     cont = np.asarray(model.predict_spectrum({"sfh_dpl_log_total_mass": 10.0, "redshift": z}))
     G = np.asarray(_line_design(model, wave, z))
     a_true = np.asarray([amps[nm] for nm in names])
-    noise_sigma = 1.0e-17
+    noise_sigma = 0.0077 * _CONT
     rng = np.random.default_rng(2)
     flux = cont + G @ a_true + rng.normal(0.0, noise_sigma, wave.size)
     ivar = np.full(wave.size, 1.0 / noise_sigma**2)
@@ -353,27 +358,22 @@ def test_map_recovers_injected_line_amplitudes(synthetic_ssp):
 def test_float32_gradients_are_finite_and_nonzero(synthetic_ssp):
     """(g): with x64 off, the log-likelihood and its gradients are finite and nonzero.
 
-    The stellar mass is log10 M = 4.0 because the unbatched ``predict_spectrum`` of the same
-    template is itself NaN in float32 from log10 M = 4.5 upward (a linear L_sun-scale
-    intermediate leaves the float32 range), so the batched path can only be tested below
-    that. The flux scale there is about 2.5e-21, so the amplitudes and the prior scale are
-    the 1e-6 multiples of the double-precision tests.
+    The spectrum is that of a log10 M = 10 galaxy at z = 0.1, about 4e-27 erg/s/cm^2/Hz.
     """
     wave = _grid(160, 4000.0, 7500.0)
     z = 0.1
-    scale = 1.0e-6
-    noise_sigma = 1.0e-22
+    noise_sigma = 0.04 * _CONT
     rng = np.random.default_rng(3)
     flux = rng.normal(0.0, noise_sigma, wave.size)
     ivar = np.full(wave.size, 1.0 / noise_sigma**2)
     with jax.enable_x64(False):
-        model = _template(synthetic_ssp, wave, prior=_PRIOR_SIGMA * scale)
+        model = _template(synthetic_ssp, wave, prior=_PRIOR_SIGMA)
         spec, batch, _ = build_spectro_batches(_spectra(wave, [z], flux, ivar), model=model)[0]
         loglik = batched_log_likelihood(model, spec)
         obs = batch.galaxy(0)
         params = {
-            "sfh_dpl_log_total_mass": 4.0,
-            **{k: v * scale for k, v in _AMPS.items()},
+            "sfh_dpl_log_total_mass": 10.0,
+            **_AMPS,
         }
         value = float(loglik(params, obs))
         grad = jax.grad(lambda p: loglik(p, obs))(params)
@@ -455,7 +455,7 @@ def test_kinematic_group_loglik_and_gradient_match_eline_fitted_likelihood(synth
     spec, batch, _ = build_spectro_batches([_galaxy(wave, z, flux, ivar)], model=template)[0]
     loglik = batched_log_likelihood(template, spec)
     obs = batch.galaxy(0)
-    params = {**_stellar_params(template), **{n: 4.0e-16 for n in names}}
+    params = {**_stellar_params(template), **{n: 0.31 * _CONT for n in names}}
     fixed = dict(template.spec.get_fixed_values())
     constraint = catalog.build_constraint_matrix()
     G_eff = _build_eline_G_eff(
@@ -499,7 +499,7 @@ def test_kinematic_groups_compile_once_per_spec(synthetic_ssp):
         _spectra(wave, [0.2, 0.15], flux, ivar), model=model
     )[0]
     assert spec_a == spec_b
-    params = _stack({**_stellar_params(model), **{n: 4.0e-16 for n in names}}, 2)
+    params = _stack({**_stellar_params(model), **{n: 0.31 * _CONT for n in names}}, 2)
     loglik = jax.jit(jax.vmap(batched_log_likelihood(model, spec_a), in_axes=(0, 0)))
     jax.block_until_ready(loglik(params, batch_a))
     with jtu.count_jit_compilation_cache_miss() as counter:
@@ -605,7 +605,7 @@ def test_sampled_group_width_two_galaxies_match_per_galaxy(synthetic_ssp):
     line_set = batched_line_set(template)
     fixed = dict(template.spec.get_fixed_values())
     for k in range(2):
-        params = {**_stellar_params(template), **{n: 4.0e-16 for n in names}, **kinematics[k]}
+        params = {**_stellar_params(template), **{n: 0.31 * _CONT for n in names}, **kinematics[k]}
         obs = batch.galaxy(k)
         ref_loglik, ref_design = _per_galaxy_loglik(template, wave, *data[k], zs[k])
         np.testing.assert_allclose(
@@ -641,7 +641,7 @@ def test_sampled_group_padded_rows_carry_no_line(synthetic_ssp):
     ivar = np.full(wave.size, 1.0 / 0.05**2)
     params = {
         **_stellar_params(template),
-        **{n: 4.0e-16 for n in names},
+        **{n: 0.31 * _CONT for n in names},
         "eline_sigma_kms_broad": 1500.0,
         "eline_delta_v_kms_broad": 300.0,
     }
@@ -704,13 +704,11 @@ def test_model_prior_with_an_added_component_is_refused_by_the_one_check(synthet
 def test_float32_grouped_gradients_are_finite_and_nonzero(synthetic_ssp):
     """With x64 off and a sampled broad group, the gradients are finite and the width's is nonzero.
 
-    Same regime as the ungrouped float32 cell above (log10 M = 4.0, amplitudes at the
-    1e-6 scale).
+    Same galaxy as the ungrouped float32 test above.
     """
     wave = _grid(160, 4000.0, 7500.0)
     z = 0.1
-    scale = 1.0e-6
-    noise_sigma = 1.0e-22
+    noise_sigma = 0.04 * _CONT
     rng = np.random.default_rng(5)
     flux = rng.normal(0.0, noise_sigma, wave.size)
     ivar = np.full(wave.size, 1.0 / noise_sigma**2)
@@ -718,7 +716,7 @@ def test_float32_grouped_gradients_are_finite_and_nonzero(synthetic_ssp):
         model = _template(
             synthetic_ssp,
             wave,
-            prior=_PRIOR_SIGMA * scale,
+            prior=_PRIOR_SIGMA,
             kinematics=_BROAD,
             build_extra=_BROAD_PRIORS,
         )
@@ -727,8 +725,8 @@ def test_float32_grouped_gradients_are_finite_and_nonzero(synthetic_ssp):
         loglik = batched_log_likelihood(model, spec)
         obs = batch.galaxy(0)
         params = {
-            "sfh_dpl_log_total_mass": 4.0,
-            **{n: 4.0e-16 * scale for n in names},
+            "sfh_dpl_log_total_mass": 10.0,
+            **{n: 0.31 * _CONT for n in names},
             "eline_sigma_kms_broad": 1500.0,
             "eline_delta_v_kms_broad": 300.0,
         }

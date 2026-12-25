@@ -35,7 +35,13 @@ from tengri.utils.physics_constants import (
     L_SUN,
     MAGGIES_ZP_CGS,
 )
-from tengri.utils.scale import apply_log10_scale, log10_flux_scale, log10_four_pi_dl2
+from tengri.utils.scale import (
+    ZERO_PEAK_UNDIMMING,
+    ScaledDistance,
+    apply_flux_scale,
+    apply_log10_scale,
+    log10_four_pi_dl2,
+)
 
 __all__ = [
     "air_to_vacuum",
@@ -410,7 +416,7 @@ def lsun_to_erg_per_s(luminosity_lsun: jnp.ndarray) -> jnp.ndarray:
 @jit
 def lnu_to_fnu(
     lnu: jnp.ndarray,
-    dl_cm: jnp.ndarray,
+    dl_cm: jnp.ndarray | ScaledDistance,
     redshift: jnp.ndarray,
 ) -> jnp.ndarray:
     """Convert spectral luminosity to spectral flux (k-corrected for redshift).
@@ -421,7 +427,7 @@ def lnu_to_fnu(
     ----------
     lnu : jnp.ndarray
         Spectral luminosity density L_ν [erg/s/Hz] in the rest frame.
-    dl_cm : jnp.ndarray
+    dl_cm : jnp.ndarray or ScaledDistance
         Luminosity distance d_L [cm].
     redshift : jnp.ndarray
         Redshift z. Shape must be broadcastable with lnu and dl_cm.
@@ -441,12 +447,10 @@ def lnu_to_fnu(
     Notes
     -----
     The flux-scale factor is computed via log-offset arithmetic (apply_log10_scale)
-    to avoid float32 underflow. See issue #1186.
+    to avoid float32 underflow. See issue #1186. A distance from
+    :func:`tengri.utils.scale.unit_distance` also carries the unit of the flux.
     """
-    redshift = jnp.asarray(redshift)
-    dl_cm = jnp.asarray(dl_cm)
-    log10_factor = log10_flux_scale(redshift, dl_cm)
-    return apply_log10_scale(lnu, log10_factor)
+    return apply_flux_scale(lnu, redshift, dl_cm)
 
 
 @jit
@@ -481,7 +485,7 @@ def fnu_to_lnu(
     redshift = jnp.asarray(redshift)
     dl_cm = jnp.asarray(dl_cm)
     log10_inv = log10_four_pi_dl2(dl_cm) - jnp.log10(1.0 + redshift)
-    return apply_log10_scale(fnu, log10_inv)
+    return apply_log10_scale(fnu, log10_inv, zero_peak=ZERO_PEAK_UNDIMMING)
 
 
 # ── Optical Depth & Attenuation ───────────────────────────────────

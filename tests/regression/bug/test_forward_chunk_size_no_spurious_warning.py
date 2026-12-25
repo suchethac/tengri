@@ -1,22 +1,22 @@
 # SPDX-License-Identifier: BSD-3-Clause
 r"""A guard that compares against the OLD default fires on the new one (#1189 follow-up).
 
-#1189 swept ``forward_chunk_size``'s default from ``1`` to
+#1189 swept ``chunk_size``'s default from ``1`` to
 :data:`~tengri.inference._batching.AUTO` at all six entry points. The *defaults*
 were swept; the *readers* of the old default were not. ``CatalogFitter.run``
 still asked
 
 .. code-block:: python
 
-    if forward_chunk_size != 1:
-        warnings.warn(f"forward_chunk_size={forward_chunk_size} is ignored ...")
+    if chunk_size != 1:
+        warnings.warn(f"chunk_size={chunk_size} is ignored ...")
 
 and ``AUTO`` is the string ``"auto"``, so ``"auto" != 1`` is ``True``.
-``resolve_forward_chunk_size`` is never called inside ``run``, so the value is
+``resolve_chunk_size`` is never called inside ``run``, so the value is
 still the raw sentinel at that line. Measured before the fix — a plain
 ``run("map")``, with nothing passed:
 
-    forward_chunk_size=auto is ignored for method='map'. ...
+    chunk_size=auto is ignored for method='map'. ...
 
 Every caller of a non-vmappable method (``map``, ``vi``, ``nss``) was told a
 setting they never set was being ignored. The 22 tests covering this parameter
@@ -73,7 +73,7 @@ def test_the_shipped_default_is_not_a_request():
 
     from tengri.inference.catalog_fitter import CatalogFitter
 
-    default = inspect.signature(CatalogFitter.run).parameters["forward_chunk_size"].default
+    default = inspect.signature(CatalogFitter.run).parameters["chunk_size"].default
     assert chunking_was_requested(default) is False, (
         f"the shipped default {default!r} reads as an explicit chunking request, "
         "so every caller who passes nothing will be warned"
@@ -86,7 +86,7 @@ def test_the_shipped_default_is_not_a_request():
 
 
 def _chunk_warnings(method, **kwargs):
-    """Run a dummy catalog fit and return only the forward_chunk_size warnings.
+    """Run a dummy catalog fit and return only the chunk_size warnings.
 
     The warning is emitted before any fitting work, so a dummy fitter reaches it
     and then fails on the absent data — which is fine and is what we swallow.
@@ -100,13 +100,13 @@ def _chunk_warnings(method, **kwargs):
         fitter = CatalogFitter(None, [{}])
         with contextlib.suppress(Exception):
             fitter.run(method, key=jax.random.PRNGKey(0), **kwargs)
-    return [str(w.message) for w in caught if "forward_chunk_size" in str(w.message)]
+    return [str(w.message) for w in caught if "chunk_size" in str(w.message)]
 
 
 def test_the_default_path_does_not_warn():
     """`run("map")` with nothing passed must say nothing about chunking."""
     assert _chunk_warnings("map") == [], (
-        "a caller who passed no forward_chunk_size was warned that theirs is "
+        "a caller who passed no chunk_size was warned that theirs is "
         "being ignored — the guard is comparing against the old default"
     )
 
@@ -116,14 +116,14 @@ def test_an_explicit_request_still_warns():
 
     Without this, deleting the warning outright would pass the test above.
     """
-    got = _chunk_warnings("map", forward_chunk_size=4)
+    got = _chunk_warnings("map", chunk_size=4)
     assert len(got) == 1, f"expected exactly one warning, got {got}"
     assert "is ignored" in got[0]
 
 
 def test_an_explicit_one_does_not_warn():
     """K=1 asks for no chunking, so there is nothing to report as ignored."""
-    assert _chunk_warnings("map", forward_chunk_size=1) == []
+    assert _chunk_warnings("map", chunk_size=1) == []
 
 
 # --------------------------------------------------------------------------

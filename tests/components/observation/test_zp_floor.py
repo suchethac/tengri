@@ -3,7 +3,7 @@
 
 The observed-flux calibration floor it implemented (``sigma_eff^2 = sigma^2 +
 (f * |F|)^2``) is now one declaration on the model's Observation:
-``NoiseModel(calibration_floor=f, scale='observed')``. The per-galaxy and
+``NoiseModel(noise_frac_cal=f, scale='observed')``. The per-galaxy and
 batched-Catalog equivalence of that declaration with a pre-inflated error is
 pinned in ``tests/contract/test_observed_floor_equivalence.py``.
 """
@@ -14,7 +14,7 @@ import pytest
 
 pytestmark = pytest.mark.contract
 
-_REPLACEMENT = "NoiseModel(calibration_floor=f, scale='observed')"
+_REPLACEMENT = "NoiseModel(noise_frac_cal=f, scale='observed')"
 
 
 def _assert_removed(getter):

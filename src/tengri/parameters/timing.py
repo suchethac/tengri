@@ -28,8 +28,18 @@ def _registry_timing_pairs() -> dict[str, str]:
     }
 
 
-#: ``sfh_<type>_<ordinal>_<rest>``: a repeated SFH instance's public name.
-_INSTANCE_NAME = re.compile(r"^(sfh_[^_]+)_(\d+)_(.+)$")
+def _split_instance(name, registered):
+    """``(prefix, ordinal, rest)`` of a repeated SFH instance's public name, else ``None``.
+
+    A repeat is a registered name with ``_<ordinal>`` inserted, so the split is the one that
+    leaves a registered name: family names with several words or digits, and families that
+    prefix one another (``delayed``, ``delayed_bq``), cannot be misread.
+    """
+    for match in re.finditer(r"_(\d+)(?=_)", name):
+        prefix, rest = name[: match.start()], name[match.end() + 1 :]
+        if f"{prefix}_{rest}" in registered:
+            return prefix, match.group(1), rest
+    return None
 
 
 def timing_frac_params(names=None) -> dict[str, str]:
@@ -62,10 +72,10 @@ def timing_frac_params(names=None) -> dict[str, str]:
         return dict(base)
     pairs = dict(base)
     for name in names:
-        match = _INSTANCE_NAME.match(name)
-        if match is None:
+        split = _split_instance(name, base)
+        if split is None:
             continue
-        prefix, ordinal, rest = match.groups()
+        prefix, ordinal, rest = split
         gyr_base = base.get(f"{prefix}_{rest}")
         if gyr_base is None or not gyr_base.startswith(f"{prefix}_"):
             continue
@@ -290,10 +300,10 @@ def _frac_of_gyr(gyr_name):
     base = {gyr: frac for frac, gyr in timing_frac_params().items()}
     if gyr_name in base:
         return base[gyr_name]
-    match = _INSTANCE_NAME.match(gyr_name)
-    if match is None:
+    split = _split_instance(gyr_name, base)
+    if split is None:
         return None
-    prefix, ordinal, rest = match.groups()
+    prefix, ordinal, rest = split
     frac_base = base.get(f"{prefix}_{rest}")
     if frac_base is None:
         return None
@@ -437,7 +447,7 @@ def reference_timing_fracs(spec, params, ref_z):
     from tengri.parameters.resolve import merge_fixed_params
 
     scale = float(age_at_z(0.0)) / float(age_at_z(ref_z))
-    fixed = merge_fixed_params(spec, {})
+    fixed = merge_fixed_params(spec.untied(), {})
     frac_names = timing_frac_params({*params, *fixed})
     out = dict(params)
     for name in frac_names:

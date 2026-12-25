@@ -716,10 +716,8 @@ consistency or perf improvements, not correctness bugs.
   (and prior AI analyses) have read this wrong. CLAUDE.md now flags it;
   consider logging the effective count in the fitter verbose output as well.
 
-- **PERF-04 — `fit_batch` loops sequentially for non-MAP methods.** MAP now
-  has a vmap-batched helper (`fit_batch_map_vmap`, `forward/convenience.py`).
-  VI/geoVI catalog batching would need `jit_engine.py` to accept a batch
-  axis; tracked as follow-up work.
+- **PERF-04 — catalog MAP fits run one galaxy at a time.** `Catalog.fit(method="map")`
+  loops over the galaxies; only the NUTS/HMC and native VI methods vectorize over them.
 
 - **PERF-05 — No explicit XLA cache warm-up script.** First-time users pay
   the JIT cost (~17s compile for NIFTy vi, ~5s for native vi on the 7-param

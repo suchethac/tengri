@@ -57,6 +57,7 @@ import numpy as np
 from jax import Array
 
 from tengri.components.agn._lbol_reference import (
+    needs_rescale,
     reference_evaluation,
     rescale,
 )
@@ -83,6 +84,7 @@ from tengri.components.agn.blocks._grahsp_recipe import (
     grahsp_unbudgeted_lines,
 )
 from tengri.components.agn.blocks._grid_support import (
+    WARN_ONLY_SUPPORT,
     block_grid_support,
     describe_clipping,
 )
@@ -141,6 +143,7 @@ from tengri.components.agn.skirtor import (
     skirtor_disc_dust_wave,
 )
 from tengri.config.exceptions import AdvisoryWarning
+from tengri.parameters.opening_angle import LIBRARY_GEOMETRY_TORI, internal_opening
 from tengri.utils.grid_interp import loglog_integral, resample_template
 from tengri.utils.scale import (
     log10_add,
@@ -155,7 +158,8 @@ from tengri.utils.scale import (
 #: (``qsogen``, ``grahsp``, ``grahsp_mn12``), which already encode an
 #: inclination-averaged SED; masking them would be double-counting. The
 #: dusty-screen tori (skirtor/fritz) are handled by their own
-#: wavelength-dependent screen above.
+#: wavelength-dependent screen above. The AGNfitter-rX library tori
+#: (``LIBRARY_GEOMETRY_TORI``) take no mask either.
 _SELF_CONTAINED_TORI: frozenset[str] = frozenset({"none", "qsogen", "grahsp", "grahsp_mn12"})
 
 #: Fixed wavelength grids [A] on which the runner measures the bolometric integrals
@@ -379,6 +383,24 @@ DEFAULT_BLOCK_SELECTORS: dict[str, str] = {
     "agn_torus_block": "none",
     "agn_attenuation_block": "none",
 }
+
+
+def _with_derived_eddington_range(
+    param_support: dict[str, tuple[float, float]],
+) -> dict[str, tuple[float, float]]:
+    """``param_support`` with ``agn_log_ledd`` spanning the ratios a deriving disc can reach.
+
+    Such a disc replaces the declared ``agn_log_ledd`` in every line block (#3750), so the
+    declared value says nothing about where on the grid the model sits.
+    """
+    if not {"agn_log_lbol", "agn_log_mbh"} <= param_support.keys():
+        return {k: v for k, v in param_support.items() if k != "agn_log_ledd"}
+    (l_lo, l_hi), (m_lo, m_hi) = param_support["agn_log_lbol"], param_support["agn_log_mbh"]
+    derived = (
+        float(derived_log_eddington_ratio(l_lo, m_hi)),
+        float(derived_log_eddington_ratio(l_hi, m_lo)),
+    )
+    return {**param_support, "agn_log_ledd": derived}
 
 
 def validate_block_recipe(
@@ -605,6 +627,8 @@ agn_torus_block, agn_attenuation_block : str
     # Checked per (block, param) because the same parameters are shared with
     # grid-free analytic discs that legitimately want the wider support.
     if param_support:
+        if selectors["disc"] in EDDINGTON_DERIVING_DISCS:
+            param_support = _with_derived_eddington_range(param_support)
         for category, name in selectors.items():
             for pname, (g_lo, g_hi) in block_grid_support(category, name).items():
                 active = param_support.get(pname)
@@ -616,6 +640,21 @@ agn_torus_block, agn_attenuation_block : str
                 if detail is None:
                     continue  # no reachable value can be clipped
                 extent = f"[{g_lo:g}, {g_hi:g}]"
+                if (f"agn.{category}", name) in WARN_ONLY_SUPPORT:
+                    _emit(
+                        f"Composable AGN: {pname} reaches [{active[0]:g}, {active[1]:g}], but the "
+                        f"{name!r} {category} grid covers {extent}. Outside it the lines are "
+                        "extrapolated for at most half a grid spacing (metallicity: not at all) "
+                        "and then held at that value, where they no longer respond to "
+                        f"{pname}. Keep {pname} within {extent} to stay on the grid."
+                        + (
+                            " This disc sets it from agn_log_lbol and agn_log_mbh."
+                            if pname == "agn_log_ledd"
+                            and selectors["disc"] in EDDINGTON_DERIVING_DISCS
+                            else ""
+                        )
+                    )
+                    continue
                 _emit(
                     f"Composable AGN: {pname} with the {name!r} {category} "
                     f"block: {detail}. The SED there is bit-identical to the "
@@ -745,6 +784,7 @@ def compose_l_nu(
     strict_keys: bool = True,
     _ledger_row: bool = False,
     _l5100_disc: Array | None = None,
+    sed_unit_log10: float = 0.0,
     **params,
 ) -> Array | tuple[Array, float]:
     r"""Compose AGN-side :math:`L_\nu` from per-stage block implementations.
@@ -801,6 +841,9 @@ agn_torus_block, agn_attenuation_block : str
         runner"). It re-evaluates the chain on a fixed grid at the sightline and at the
         quadrature sightlines, so only the component's final evaluation asks for it.
         Default: False.
+    sed_unit_log10 : float, optional
+        Log10 of the SED unit; returned SED and sub-block SEDs are L_nu / 10**sed_unit_log10.
+        L_2500/L_4400 scalars and every log10 entry stay physical. Default: 0.0.
     strict_keys : bool, optional
         Refuse a keyword no selected block and not the runner reads
         (``_unread_keys.refuse_unread_keys``). The AGN component and the presets call through
@@ -865,6 +908,8 @@ agn_torus_block, agn_attenuation_block : str
     # One inclination for every block (#2605): a retired SKIRTOR-AGNfitter angle becomes
     # agn_cos_inc here, before the disc mask and the torus read it (#3085).
     params = resolve_retired_incl_skirtor(params, caller="compose_l_nu()")
+    # The one public opening angle becomes each reading block's own internal name.
+    params = internal_opening(params, agn_torus_block, agn_disc_block)
     if strict_keys:
         refuse_unread_keys(_selectors, params)
     # The model's own parameters, before the runner adds its internal hand-offs; the ledger
@@ -1851,9 +1896,11 @@ agn_torus_block, agn_attenuation_block : str
                     if _disc_R is None
                     else jnp.where(_agn_fracAGN > 0.0, 1.0, _sight.transmission)
                 )
-    elif agn_torus_block not in _SELF_CONTAINED_TORI:
+    elif agn_torus_block not in _SELF_CONTAINED_TORI | LIBRARY_GEOMETRY_TORI:
         # The generic tori read the same Type-1/2 weight, one width in cos i, as the dusty-
-        # screen tori and the polar mask: Type 1 iff i < 90 - agn_theta_torus.
+        # screen tori and the polar mask: Type 1 iff i < 90 - agn_theta_torus. The
+        # AGNfitter-rX library tori take no mask: their library already carries the
+        # sightline, and their disc is obscured by agn_ebv_disc alone (#4129).
         _lines_mask = type1_weight(
             params.get("agn_cos_inc", DEFAULT_AGN_COS_INC),
             params.get("agn_theta_torus", DEFAULT_AGN_THETA_TORUS),
@@ -2144,18 +2191,20 @@ agn_torus_block, agn_attenuation_block : str
     # Blocks were evaluated at ``_AGN_LBOL_REF``; we rescale the magnitude now
     # in log10 space so the true ``agn_log_lbol`` luminosity is recovered
     # without overflow.
-    if _use_ref:
-        L_nu_final = rescale(L_nu_result, _log_scale_offset)
-        L_2500_final = rescale(L_2500_intrinsic, _log_scale_offset)
-        L_4400_final = rescale(L_4400_intrinsic, _log_scale_offset)
-        components_final = (
-            rescale(components, _log_scale_offset) if components is not None else None
-        )
+    if needs_rescale(_use_ref, sed_unit_log10):
+        if _use_ref:
+            _hat_offset = (
+                _log_scale_offset - sed_unit_log10 if sed_unit_log10 != 0.0 else _log_scale_offset
+            )
+        else:
+            _hat_offset = -sed_unit_log10
+        L_nu_final = rescale(L_nu_result, _hat_offset)
+        components_final = rescale(components, _hat_offset) if components is not None else None
     else:
         L_nu_final = L_nu_result
-        L_2500_final = L_2500_intrinsic
-        L_4400_final = L_4400_intrinsic
         components_final = components
+    L_2500_final = rescale(L_2500_intrinsic, _log_scale_offset) if _use_ref else L_2500_intrinsic
+    L_4400_final = rescale(L_4400_intrinsic, _log_scale_offset) if _use_ref else L_4400_intrinsic
 
     # Line-of-sight isotropic-equivalent bolometric luminosity of the direct emission
     # (``log_L_agn_direct_los``): the disc block's own spectrum at the viewing angle, integrated
@@ -2186,6 +2235,7 @@ agn_torus_block, agn_attenuation_block : str
         _w_l = ledger_wave(wave.dtype, block_edges(_selectors))
 
         def _ledger_eval(mu):
+            # Ledger integrations require physical outputs, so leave sed_unit_log10 at zero.
             return compose_l_nu(
                 _w_l,
                 agn_log_lbol,
@@ -2377,6 +2427,7 @@ def composable_agn_l_nu(
     torus_below_index: BelowLibraryIndex | None = None,
     return_ledger: bool = False,
     strict_keys: bool = True,
+    sed_unit_log10: float = 0.0,
     **params,
 ) -> Array | tuple[Array, float]:
     r"""AGN_MODELS["composable"] entry point: ``L_ν`` in erg/s/Hz.
@@ -2472,6 +2523,7 @@ agn_torus_block, agn_attenuation_block : str, optional
         torus_below_index=torus_below_index,
         return_ledger=return_ledger,
         strict_keys=strict_keys,
+        sed_unit_log10=sed_unit_log10,
         **params,
     )
     if return_l2500 and return_components:

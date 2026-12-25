@@ -167,7 +167,7 @@ def _toy_mock(lo, hi, floor_prior=None):
     ssp = load_ssp_data(tengri.download_ssp())
     obs_kwargs = {}
     if floor_prior is not None:
-        obs_kwargs["noise"] = NoiseModel(calibration_floor=floor_prior)
+        obs_kwargs["noise"] = NoiseModel(noise_frac_cal=floor_prior)
     obs = Observation(photometry=Photometry.from_names(_BANDS), **obs_kwargs)
     groups = dict(
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(lo, hi)},

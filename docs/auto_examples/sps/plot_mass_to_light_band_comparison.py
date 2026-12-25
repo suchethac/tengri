@@ -17,9 +17,9 @@ printed ratios give the change in M/L over the sweep for each band.
 
 References
 ----------
-.. [1] Bell, A. R., & de Jong, R. S. 2001, ApJ, 550, 212
-   "An Estimate of the Reddening Map from Galaxies in the 2MASS All-Sky
-   Survey"
+.. [1] Bell, E. F., & de Jong, R. S. 2001, ApJ, 550, 212
+   "Stellar Mass-to-Light Ratios and the Tully-Fisher
+   Relation"
 .. [2] Conroy, C. 2013, ARA&A, 51, 393
    "Modeling the Panchromatic Spectral Energy Distributions of Galaxies"
 """

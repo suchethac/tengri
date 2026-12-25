@@ -28,9 +28,10 @@ from jax.flatten_util import ravel_pytree
 from tengri._mapping import ReadOnlyPropertyMapping
 from tengri.config.exceptions import BackendError, TengriError
 from tengri.inference._backend_registry import pip_hint
-from tengri.inference._batching import AUTO, chunking_was_requested, resolve_forward_chunk_size
+from tengri.inference._batching import AUTO, chunking_was_requested, resolve_chunk_size
 from tengri.inference._dimension_guard import warn_if_nuts_high_dim as _warn_if_nuts_high_dim
 from tengri.inference._sample_utils import _mean_params, _vmap_samples_to_physical
+from tengri.inference._unit_check import refuse_other_units
 from tengri.inference.backends.mcmc._shared import DEFAULT_MAX_NUM_DOUBLINGS
 from tengri.inference.backends.mcmc.catalog import (
     CATALOG_CHEES_ENSEMBLE,
@@ -38,6 +39,7 @@ from tengri.inference.backends.mcmc.catalog import (
     _catalog_live_chains,
 )
 from tengri.inference.mass_profile import reinsert_profiled_mass
+from tengri.utils.scratch_memory import bounded_scratch_memory
 
 DEFAULT_PERCENTILES: tuple[float, ...] = (16.0, 50.0, 84.0)
 """Percentile levels used when ``percentiles=`` is not given."""
@@ -351,7 +353,7 @@ def _resolve_n_padded(n_gal: int, K: int, n_pad: int | str | None) -> int:
     n_gal : int
         Real galaxy count.
     K : int
-        ``forward_chunk_size`` (>=1).
+        ``chunk_size`` (>=1).
     n_pad : int, "auto", or None
         ``None`` → multiple-of-K minimum (existing behavior).
         ``"auto"`` → next power of 2 (also at least multiple of K).
@@ -764,6 +766,15 @@ _ALL_ABSENT_REASON = (
 )
 
 
+def _shift_refusals(refusals, start) -> dict:
+    """Refusals of a sub-catalog that starts at row ``start``, by row of the whole catalog."""
+    absent = _ALL_ABSENT_REASON
+    return {
+        start + i: absent.format(i=start + i) if why == absent.format(i=i) else why
+        for i, why in refusals.items()
+    }
+
+
 def _all_absent(presence) -> bool:
     """True when a galaxy's presence mask marks every band absent."""
     return presence is not None and not np.any(np.asarray(presence) != 0)
@@ -774,7 +785,7 @@ def _vmapped_mcmc_tags() -> dict[str, str]:
 
     A method qualifies when its sampler's whole run -- adaptation included -- is a fixed-shape
     traced program, so K galaxies fit under one ``vmap``, each adapting to its own posterior,
-    and ``forward_chunk_size`` vmaps K galaxies' chains per ``lax.map`` step. Membership is a
+    and ``chunk_size`` vmaps K galaxies' chains per ``lax.map`` step. Membership is a
     structural property, not a quality claim and not the tier: ``mcmc_chees`` qualifies and
     stays ``tier="experimental"``, and a ``tier="broken"`` member (``mcmc_ghmc``) is refused by
     the tier gate unless ``allow_unvalidated=True``. An auto-dispatching entry whose pinned
@@ -796,7 +807,7 @@ class _CatalogFitterOriginal:
     Wraps all :class:`~tengri.inference.fitter.Fitter` inference methods with a
     single ``run(method, ...)`` entry point. For ``mcmc_nuts`` / ``mcmc_hmc``
     (and the two ``tier="broken"`` ``native_vi_*`` backends), setting
-    ``forward_chunk_size=K`` vmaps K galaxies per ``lax.map`` iteration so K
+    ``chunk_size=K`` vmaps K galaxies per ``lax.map`` iteration so K
     galaxies execute in parallel on the accelerator while the XLA graph remains
     O(1) in the catalog size N.
 
@@ -807,7 +818,7 @@ class _CatalogFitterOriginal:
     galaxies : list of dict
         Each dict must contain ``'flux_obs'`` array, shape ``(n_data,)`` [erg/s/Hz],
         and ``'noise'`` array, shape ``(n_data,)`` [erg/s/Hz] (per-band 1-sigma errors).
-        For ``forward_chunk_size > 1`` with native methods, all galaxies must
+        For ``chunk_size > 1`` with native methods, all galaxies must
         have the same ``n_data``.
     data_type : str
         ``"photometry"`` (default), ``"spectroscopy"``, or ``"joint"``.
@@ -824,7 +835,7 @@ class _CatalogFitterOriginal:
     Raises
     ------
     ValueError
-        If ``forward_chunk_size > 1`` and galaxies have different ``n_data``
+        If ``chunk_size > 1`` and galaxies have different ``n_data``
         (raised by :meth:`_validate_uniform_data`).
 
     Notes
@@ -845,7 +856,7 @@ class _CatalogFitterOriginal:
     Examples
     --------
     >>> cat = CatalogFitter(model, galaxies)
-    >>> result = cat.run("mcmc_nuts", key=jax.random.PRNGKey(0), forward_chunk_size=4)
+    >>> result = cat.run("mcmc_nuts", key=jax.random.PRNGKey(0), chunk_size=4)
     >>> result[0].params  # first galaxy posterior
     """
 
@@ -1064,6 +1075,7 @@ class _CatalogFitterOriginal:
         # the clone, one exact forward, not one per galaxy).
         self._pre_approx_model = source if self.model is not source else None
         self._lut_bias_checked = False
+        self._units_checked = False
         self._dummy_fitters: dict[bool, object] = {}
         self._catalog_linear_engine = None
         self._catalog_nonlinear_engine = None
@@ -1077,7 +1089,7 @@ class _CatalogFitterOriginal:
         method="mcmc_nuts",
         *,
         key,
-        forward_chunk_size=AUTO,
+        chunk_size=AUTO,
         n_pad: int | str | None = None,
         devices=None,
         store: str | None = None,
@@ -1087,6 +1099,7 @@ class _CatalogFitterOriginal:
         allow_unvalidated: bool = False,
         fallback=None,
         record_refusals: bool = False,
+        output_dir: str | None = None,
         **kwargs,
     ):
         """Fit all galaxies independently.
@@ -1096,7 +1109,7 @@ class _CatalogFitterOriginal:
         method : str
             Any method accepted by :class:`~tengri.inference.fitter.Fitter`.
             ``mcmc_nuts`` (default), ``mcmc_hmc``, ``mcmc_chees`` and the two
-            ``native_vi_*`` backends support ``forward_chunk_size``-based
+            ``native_vi_*`` backends support ``chunk_size``-based
             on-device parallelism; every other method runs sequentially per
             galaxy.
         fallback : str, dict or None
@@ -1134,15 +1147,18 @@ class _CatalogFitterOriginal:
             photometry mocks (#231), so the documented default could not be
             run as written. It also raises ``NotImplementedError`` for
             per-galaxy redshift and for presence masks, which ``mcmc_nuts``
-            supports. NUTS is ``tier="primary"``, keeps ``forward_chunk_size``
+            supports. NUTS is ``tier="primary"``, keeps ``chunk_size``
             and ``n_pad``, and is the only tier that honors ``devices``.
 
             Both ``native_vi_*`` backends now refuse to run at all without
             ``allow_unvalidated=True``, changing the default alone left them
             one keystroke away, since this path never consulted the tier.
+        output_dir : str or None, default None
+            Save finished galaxies there and resume from them, as documented in
+            :meth:`tengri.Catalog.fit`.
         key : jax.random.PRNGKey
             Base random key; per-galaxy keys are derived via ``jax.random.split``.
-        forward_chunk_size : int
+        chunk_size : int
             K galaxies evaluated in parallel per ``lax.map`` step. Applies to
             ``mcmc_nuts`` / ``mcmc_hmc`` and to ``native_vi_linear`` /
             ``native_vi_nonlinear``; ignored (with a warning) for every other
@@ -1195,7 +1211,7 @@ class _CatalogFitterOriginal:
         Raises
         ------
         ValueError
-            If ``forward_chunk_size > 1`` and galaxies have heterogeneous ``n_data``,
+            If ``chunk_size > 1`` and galaxies have heterogeneous ``n_data``,
             or if ``n_pad`` is an int below ``n_galaxies``.
         BackendError
             If ``method`` is registered ``tier="broken"`` and
@@ -1203,7 +1219,7 @@ class _CatalogFitterOriginal:
         TypeError
             If ``**kwargs`` carries a name the chosen method does not accept.
         UserWarning
-            If ``forward_chunk_size > 1`` is passed for a method that does not
+            If ``chunk_size > 1`` is passed for a method that does not
             batch (ignored).
 
         Notes
@@ -1220,12 +1236,12 @@ class _CatalogFitterOriginal:
         from tengri.inference._backend_registry import refuse_if_broken
         from tengri.inference.fitter import resolve_method
 
-        if fallback is not None:
+        if fallback is not None and output_dir is None:
             return self._run_with_fallback(
                 method,
                 fallback,
                 key=key,
-                forward_chunk_size=forward_chunk_size,
+                chunk_size=chunk_size,
                 n_pad=n_pad,
                 devices=devices,
                 store=store,
@@ -1283,16 +1299,25 @@ class _CatalogFitterOriginal:
         # Per-age auto table (deferred at construction): gate on evaluations x galaxies.
         # Below break-even the exact path serves the catalog and the decline is recorded.
         if self._per_age_deferred:
-            from tengri.inference.fitter import _per_age_evaluations, _per_age_gate
+            from tengri.inference.evaluation_count import (
+                likelihood_evaluations,
+                signature_defaults,
+            )
+            from tengri.inference.fitter import _per_age_gate
 
-            try:
-                from tengri.parameters.defaults import get_inference_defaults
-
-                count_kwargs = {**get_inference_defaults(method), **kwargs}
-            except (ImportError, FileNotFoundError, OSError):
-                count_kwargs = dict(kwargs)
-
-            evals = _per_age_evaluations(method, count_kwargs) * self.n_galaxies
+            # The batched engines carry their own defaults; the rest run one Fitter per galaxy.
+            engine = None
+            if resolved in self._NATIVE_VMAPPABLE:
+                engine = self._run_native
+            elif resolved in _vmapped_mcmc_tags():
+                engine = self._run_native_mcmc
+            per_galaxy = likelihood_evaluations(
+                resolved,
+                kwargs,
+                n_dim=int(self.model.spec.n_latent),
+                engine_defaults=None if engine is None else signature_defaults(engine),
+            )
+            evals = None if per_galaxy is None else per_galaxy * self.n_galaxies
             build, message = _per_age_gate(self._per_age_source, evals)
             if build:
                 self._per_age_deferred = False
@@ -1337,31 +1362,63 @@ class _CatalogFitterOriginal:
                     surface="CatalogFitter",
                 )
 
+        if output_dir is not None:
+            from tengri.inference.catalog_checkpoint import run_checkpointed
+
+            self._refuse_other_units()  # before the first block, by row of the whole catalog
+            if not record_refusals and fallback is None:
+                self._refuse_all_absent_rows()
+            run_args = {
+                "chunk_size": chunk_size,
+                "n_pad": n_pad,
+                "devices": devices,
+                **{name: kwargs.pop(name) for name in ("verbose",) if name in kwargs},
+            }
+            return run_checkpointed(
+                self,
+                method,
+                output_dir,
+                key=key,
+                store=store,
+                percentiles=percentiles,
+                reducers=reducers,
+                properties=properties,
+                run_args=run_args,
+                options={
+                    "allow_unvalidated": allow_unvalidated,
+                    "fallback": fallback,
+                    "record_refusals": record_refusals,
+                    **kwargs,
+                },
+            )
+
         if resolved in self._NATIVE_VMAPPABLE:
-            return self._run_native(
-                resolved,
-                key=key,
-                forward_chunk_size=forward_chunk_size,
-                n_pad=n_pad,
-                store=store,
-                percentiles=percentiles,
-                reducers=reducers,
-                properties=properties,
-                **kwargs,
-            )
+            with bounded_scratch_memory():
+                return self._run_native(
+                    resolved,
+                    key=key,
+                    chunk_size=chunk_size,
+                    n_pad=n_pad,
+                    store=store,
+                    percentiles=percentiles,
+                    reducers=reducers,
+                    properties=properties,
+                    **kwargs,
+                )
         elif resolved in _vmapped_mcmc_tags():
-            return self._run_native_mcmc(
-                resolved,
-                key=key,
-                forward_chunk_size=forward_chunk_size,
-                n_pad=n_pad,
-                devices=devices,
-                store=store,
-                percentiles=percentiles,
-                reducers=reducers,
-                properties=properties,
-                **kwargs,
-            )
+            with bounded_scratch_memory():
+                return self._run_native_mcmc(
+                    resolved,
+                    key=key,
+                    chunk_size=chunk_size,
+                    n_pad=n_pad,
+                    devices=devices,
+                    store=store,
+                    percentiles=percentiles,
+                    reducers=reducers,
+                    properties=properties,
+                    **kwargs,
+                )
         else:
             # Both lists are DERIVED from the dispatch frozensets above, never
             # written out by hand: the previous hard-coded text still named only
@@ -1378,7 +1435,7 @@ class _CatalogFitterOriginal:
             # Ask the predicate, not the literal: `!= 1` was a comparison
             # against the OLD default, so once #1189 made AUTO the default it
             # fired for every caller who passed nothing (#1189 follow-up).
-            if chunking_was_requested(forward_chunk_size):
+            if chunking_was_requested(chunk_size):
                 # Name the supported methods FROM the dispatch sets, not from a
                 # hand-written list. The literal this replaces said "only
                 # native_vi_linear and native_vi_nonlinear" long after
@@ -1392,7 +1449,7 @@ class _CatalogFitterOriginal:
                 usable = " / ".join(sorted(_vmapped_mcmc_tags()))
                 gated = " / ".join(sorted(self._NATIVE_VMAPPABLE))
                 warnings.warn(
-                    f"forward_chunk_size={forward_chunk_size} is ignored for "
+                    f"chunk_size={chunk_size} is ignored for "
                     f"method={method!r}. Chunked parallelism is supported by "
                     f"{usable}, and by {gated} under allow_unvalidated=True "
                     "(those two are tier='broken').",
@@ -1569,6 +1626,7 @@ class _CatalogFitterOriginal:
         """
         sub = _CatalogFitterOriginal(self.model, galaxies, self.data_type, approx=self.approx)
         sub.cache = self.cache
+        sub._units_checked = self._units_checked
         return sub
 
     # ------------------------------------------------------------------
@@ -1596,7 +1654,10 @@ class _CatalogFitterOriginal:
         if cached is None:
             from tengri.inference.fitter import Fitter
 
-            g = self.galaxies[0]
+            # A galaxy with absent pixels, if there is one: the kernels read each galaxy's
+            # pixel mask only when the shared fitter has one.
+            pixels = [self._split_presence(g)[1] for g in self.galaxies]
+            g = self.galaxies[next((i for i, p in enumerate(pixels) if p is not None), 0)]
             # Thread the presence mask, exactly as the per-galaxy fitter does.
             # ``missing='mask'`` ingestion hands an absent band flux 0.0 AND
             # noise 0.0 (both via np.nan_to_num), so without the mask this
@@ -1666,11 +1727,22 @@ class _CatalogFitterOriginal:
         for i, g in enumerate(self.galaxies[1:], 1):
             if len(g["flux_obs"]) != n_data:
                 raise ValueError(
-                    f"forward_chunk_size > 1 requires all galaxies to have the same "
+                    f"chunk_size > 1 requires all galaxies to have the same "
                     f"number of data points. Galaxy 0 has {n_data}, galaxy {i} has "
-                    f"{len(g['flux_obs'])}. Use forward_chunk_size=1 for heterogeneous catalogs."
+                    f"{len(g['flux_obs'])}. Use chunk_size=1 for heterogeneous catalogs."
                 )
         return n_data
+
+    def _split_presence(self, galaxy):
+        """One galaxy's band presence, pixel presence and presence over its whole data vector."""
+        from tengri.inference.fitter import _resolve_data_type, _split_presence
+
+        return _split_presence(
+            galaxy.get("presence"),
+            _resolve_data_type(self.data_type, self.model),
+            self.model,
+            len(galaxy["flux_obs"]),
+        )
 
     def _refuse_all_absent_rows(self):
         """Raise for an all-absent galaxy: a batched engine cannot record a refusal."""
@@ -1678,12 +1750,36 @@ class _CatalogFitterOriginal:
         if rows:
             raise ValueError("; ".join(_ALL_ABSENT_REASON.format(i=i) for i in rows))
 
+    def _refuse_other_units(self):
+        """Check the units of every galaxy, once per fitter, before the first fit.
+
+        One compiled objective serves them all, so the objective cannot check them.
+        """
+        if self._units_checked:
+            return
+        line_schema = getattr(getattr(self.model, "observation", None), "line_fluxes", None)
+        for i, g in enumerate(self.galaxies):
+            lines = None
+            if line_schema is not None and "line_flux_obs" in g:
+                lines = (line_schema.wavelengths, g["line_flux_obs"], g["line_flux_err"])
+            refuse_other_units(
+                self.model,
+                g["flux_obs"],
+                g["noise"],
+                self.data_type,
+                presence=g.get("presence"),
+                lines=lines,
+                redshift=g.get("redshift"),
+                who=f"galaxy {i}: ",
+            )
+        self._units_checked = True
+
     def _run_native(
         self,
         method_tag,
         *,
         key,
-        forward_chunk_size=AUTO,
+        chunk_size=AUTO,
         n_pad: int | str | None = None,
         store: str = "full",
         percentiles: tuple = DEFAULT_PERCENTILES,
@@ -1704,8 +1800,8 @@ class _CatalogFitterOriginal:
         # dispatch is the anti-pattern. This path already requires uniform
         # n_data (``_validate_uniform_data`` below runs regardless of K), so
         # homogeneous=True holds here.
-        K = resolve_forward_chunk_size(
-            forward_chunk_size,
+        K = resolve_chunk_size(
+            chunk_size,
             n_gal=n_gal,
             n_data_per_gal=len(self.galaxies[0]["flux_obs"]) if n_gal else None,
         )
@@ -1741,6 +1837,7 @@ class _CatalogFitterOriginal:
         from tengri.inference.fitter import _reject_non_finite_data
 
         _reject_non_finite_data(all_data_orig, all_noise_orig, None)
+        self._refuse_other_units()
 
         if n_pad_extra > 0:
             all_data = jnp.concatenate([all_data_orig, jnp.zeros((n_pad_extra, n_data))], axis=0)
@@ -1855,7 +1952,7 @@ class _CatalogFitterOriginal:
         method_tag,
         *,
         key,
-        forward_chunk_size=AUTO,
+        chunk_size=AUTO,
         n_pad: int | str | None = None,
         devices=None,
         store: str = "full",
@@ -1992,6 +2089,7 @@ class _CatalogFitterOriginal:
         reduction (galaxies are independent). Bit-parity with the single-device
         path holds up to float round-off.
         """
+        self._refuse_other_units()
         self._refuse_all_absent_rows()
         from tengri.inference.backends.mcmc._shared import (
             _CHEES_JITTER_SCALE,
@@ -2037,8 +2135,8 @@ class _CatalogFitterOriginal:
         # n_data (``_validate_uniform_data`` below runs regardless of K), so
         # homogeneous=True holds here. The budget divides by the live chains each
         # galaxy carries: the ChEES ensemble for chees, n_chains otherwise.
-        K = resolve_forward_chunk_size(
-            forward_chunk_size,
+        K = resolve_chunk_size(
+            chunk_size,
             n_gal=n_gal,
             n_data_per_gal=len(self.galaxies[0]["flux_obs"]) if n_gal else None,
             n_chains=_catalog_live_chains(
@@ -2175,15 +2273,20 @@ class _CatalogFitterOriginal:
         # Stack per-galaxy data; pad with dummy galaxies (trimmed after).
         all_data_orig = jnp.stack([jnp.asarray(g["flux_obs"]) for g in self.galaxies])
         all_noise_orig = jnp.stack([jnp.asarray(g["noise"]) for g in self.galaxies])
-        # Per-galaxy presence masks (0/1) for heterogeneous catalogs; default to all-ones.
-        # Use the same dtype as data for consistent numeric behavior under multiplication.
+        # Per-galaxy presence (0/1) of every datum, whichever length the galaxy's own mask has;
+        # all ones without one. The data's dtype keeps the multiplication's precision.
+        masks = [self._split_presence(g)[2] for g in self.galaxies]
         all_presence_orig = jnp.stack(
             [
-                jnp.asarray(g.get("presence", np.ones(n_data)), dtype=all_data_orig.dtype)
-                for g in self.galaxies
+                jnp.asarray(np.ones(n_data) if m is None else m, dtype=all_data_orig.dtype)
+                for m in masks
             ]
         )
-        from tengri.inference.fitter import _refuse_uncovered_bands, _reject_non_finite_data
+        from tengri.inference.fitter import (
+            _neutralize_absent,
+            _refuse_uncovered_bands,
+            _reject_non_finite_data,
+        )
 
         _reject_non_finite_data(all_data_orig, all_noise_orig, all_presence_orig)
         _refuse_uncovered_bands(
@@ -2193,6 +2296,10 @@ class _CatalogFitterOriginal:
             all_presence_orig,
             self.data_type,
             redshifts=[g["redshift"] for g in self.galaxies] if per_galaxy_z else None,
+        )
+        # A NaN at an absent band survives the presence weighting (0 * NaN is NaN).
+        all_data_orig, all_noise_orig = _neutralize_absent(
+            all_data_orig, all_noise_orig, all_presence_orig
         )
         # Per-galaxy redshift (#1337 phase 2); dummy zeros when not threaded.
         if per_galaxy_z:
@@ -2469,7 +2576,7 @@ class _CatalogFitterOriginal:
             diagnostics={
                 "vectorized": True,
                 "sampler": sampler,
-                "forward_chunk_size": K,
+                "chunk_size": K,
                 "n_devices": n_dev,
                 "n_divergent_total": int(jnp.sum(all_divergent)),
                 "n_warmup": n_warmup,
@@ -2699,6 +2806,7 @@ class _CatalogFitterOriginal:
         record_refusals: bool = False,
         **kwargs,
     ):
+        self._refuse_other_units()
         from tengri.config.exceptions import DeadFitError
         from tengri.inference.fitter import Fitter
 

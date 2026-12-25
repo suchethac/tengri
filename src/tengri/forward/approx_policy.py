@@ -59,7 +59,6 @@ BAND_PROJECTION_KEYS: tuple[str, ...] = (
     "band_integration",
     "taylor_correction",
     "n_subbands",
-    "fast_dust_emission",
 )
 
 
@@ -89,9 +88,6 @@ class ApproxPolicy(Mapping):
         precompute consumes it directly.
     n_subbands : int, default 5
         Quadrature nodes per filter. Implied by ``band_integration`` as above.
-    fast_dust_emission : bool, default False
-        Sample the dust IR template at the filter effective wavelength when
-        its exact constant-response form cannot be built.
 
     Notes
     -----
@@ -124,7 +120,6 @@ class ApproxPolicy(Mapping):
     band_integration: str = "quadrature"
     taylor_correction: bool = False
     n_subbands: int = 5
-    fast_dust_emission: bool = False
 
     # ── Mapping interface ────────────────────────────────────────────────
     # Kept so the 43 pre-existing ``approx[...]`` / ``approx.get(...)`` call

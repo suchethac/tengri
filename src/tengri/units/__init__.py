@@ -22,6 +22,11 @@ Examples
 1.0
 >>> round(float(units.ab_mag_to_fnu(25.0)) / 1e-30, 3)  # AB mag 25 -> F_nu cgs, in 1e-30
 3.631
+
+Physical constants
+------------------
+
+- ``L_SUN``: solar luminosity L_⊙ = 3.828e33 erg s⁻¹ (IAU 2015 nominal).
 """
 
 from __future__ import annotations
@@ -113,6 +118,6 @@ __all__ = [
 # Physical constants re-exported from their canonical sources.
 # These are imported at the end to avoid circular import issues.
 from tengri.parameters.translate import LOG10_ZSUN
-from tengri.utils.physics_constants import C_AA
+from tengri.utils.physics_constants import C_AA, L_SUN
 
-__all__ += ["C_AA", "LOG10_ZSUN"]
+__all__ += ["C_AA", "LOG10_ZSUN", "L_SUN"]

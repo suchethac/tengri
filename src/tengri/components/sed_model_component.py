@@ -299,6 +299,12 @@ class SEDModelComponent(TemplateThreading):
     # closed-form. See issue #1738.
     requires_template_data: ClassVar[bool] = True
 
+    #: Whether this component forms its L_nu in the state's SED unit (#1388). False by
+    #: default: a subclass's ``predict`` returns a physical L_nu, and a chain holding one
+    #: keeps unit 0.0. A subclass that sets it True reads ``inputs["sed_unit_log10"]``
+    #: (present only when the unit is on) and returns ``L_nu / 10**sed_unit_log10``.
+    supports_sed_unit: ClassVar[bool] = False
+
     #: Set to ``True`` by a component that genuinely reads no parameters.
     #:
     #: An empty ``_priors`` is ambiguous and cannot be inferred from: it means
@@ -772,6 +778,13 @@ class SEDModelComponent(TemplateThreading):
                 input_kwargs[key_name] = jnp.asarray(0.0)
 
         # Initialize SED if not yet done
+        # #1388: the SED unit reaches the subclass only when it is on, which happens only
+        # when every component of the chain declares ``supports_sed_unit`` (this base
+        # declares False, so a subclass opts in by declaring True and forming its
+        # luminosity as ``L_nu / 10**sed_unit_log10``). Unit 0.0 adds nothing, so a
+        # subclass that never reads it is unchanged.
+        if state.sed_unit_log10 != 0.0:
+            input_kwargs["sed_unit_log10"] = state.sed_unit_log10
         if state.sed_intrinsic is None:
             sed_in = jnp.zeros_like(state.wave)
         else:

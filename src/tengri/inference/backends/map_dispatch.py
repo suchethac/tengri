@@ -26,7 +26,7 @@ from tengri.inference.lbfgs_driver import BoundLoss, lbfgs_to_gtol
 from tengri.inference.likelihoods.gaussian import inv_noise_std
 from tengri.inference.map_stationarity import (
     MAP_DECREMENT_BAR,
-    compiled_derivatives,
+    compiled_value_and_grad,
     stationarity,
 )
 
@@ -522,8 +522,9 @@ def _run_map_scipy(
 
     # ``losses`` always has at least the seeded initial-point value (above),
     # even when scipy converges in zero iterations and ``callback`` never
-    # fires, so no ``if losses else`` fallback is needed here.
-    loss_hist = jnp.asarray(losses)
+    # fires, so no ``if losses else`` fallback is needed here. ``device_put``
+    # compiles nothing; ``jnp.asarray`` compiles a copy for each new length.
+    loss_hist = jax.device_put(np.asarray(losses))
 
     return Posterior(
         samples=None,
@@ -679,7 +680,7 @@ def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol, data=None)
     is returned, converged when it is genuinely stationary, otherwise with
     ``reason="precision_limit"``. Float64 keeps its continuation rounds.
     """
-    value_and_grad, _ = compiled_derivatives(flat_loss)
+    value_and_grad = compiled_value_and_grad(flat_loss)
     accepted = _scipy_stop_accepted(
         *value_and_grad(x, data), scipy_success=scipy_success, gtol=gtol
     )

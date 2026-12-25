@@ -1,7 +1,7 @@
 [
   {
     "n_gal": 4,
-    "forward_chunk_size": 1,
+    "chunk_size": 1,
     "setup_s": 4.071963787078857,
     "wall_s": 164.14765620231628,
     "n_iters_used": 15,

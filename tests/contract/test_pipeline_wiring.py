@@ -81,7 +81,7 @@ _FORWARDED: tuple[tuple[str, str, float, float], ...] = (
     ("agn_tau_skirtor", "agn", 3.0, 11.0),
     ("agn_p_skirtor", "agn", 0.0, 1.5),
     ("agn_q_skirtor", "agn", 0.0, 1.5),
-    ("agn_oa_skirtor", "agn", 20.0, 60.0),
+    ("agn_oa_deg", "agn", 20.0, 60.0),
     ("agn_f_hard", "agn", 0.0, 0.1),
     ("agn_gamma_warm", "agn", 2.0, 3.0),
     ("agn_kt_warm", "agn", 0.1, 1.0),

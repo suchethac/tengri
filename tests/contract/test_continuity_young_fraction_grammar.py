@@ -160,9 +160,9 @@ _RATIO_GOLDEN = (
 
 
 @pytest.fixture
-def ratio_model(synthetic_ssp):
+def ratio_model(synthetic_ssp_raw):
     return SEDModel.build(
-        ssp_data=synthetic_ssp,
+        ssp_data=synthetic_ssp_raw,
         sfh={"type": "continuity", "coordinates": "ratios", "all_params": FREE},
         met={"logzsol": Fixed(-0.5), "all_params": Fixed(DEFAULT)},
         neb={"type": "none"},

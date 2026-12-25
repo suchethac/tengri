@@ -9,7 +9,6 @@ from __future__ import annotations
 from typing import ClassVar
 
 import jax.numpy as jnp
-import numpy as np
 
 from tengri.components.dust._params import (
     DEFAULT_DUST_ALPHA_DL14,
@@ -32,6 +31,7 @@ from tengri.components.dust.emission_templates import (
     _pdr_luminosity_weight,
 )
 from tengri.parameters.priors import Fixed
+from tengri.utils.host_array import device_table, host_array
 
 __all__ = ["DraineLi2007IRSEDComponent", "DraineLi2014IRSEDComponent"]
 
@@ -85,16 +85,15 @@ def _dl_umean(umin, gamma, umax, alpha):
 
 
 #: q_PAH nodes of the shipped DL07 grid -- the same axis the template spectrum
-#: interpolates over (``emission_templates.py`` ``dl07_tabulated``) -- as JAX
-#: constants, so the P0(q_PAH) interpolation stays JIT- and gradient-safe.
-_DL07_QPAH_GRID = np.asarray(DL07_QPAH)
+#: interpolates over (``emission_templates.py`` ``dl07_tabulated``).
+_DL07_QPAH_GRID = host_array(DL07_QPAH)
 #: log10(P0 [erg/s per Msun of dust]) at U = 1, per DL07 q_PAH node, from the
 #: original Draine & Li (2007) source tables (_dl07_mass_scale.py).
-_DL07_LOG10_P0_NODES = np.asarray(DL07_LOG10_P0)
+_DL07_LOG10_P0_NODES = host_array(DL07_LOG10_P0)
 
 #: Same, for the DL14 grid (_dl14_mass_scale.py).
-_DL14_QPAH_GRID = np.asarray(DL14_QPAH)
-_DL14_LOG10_P0_NODES = np.asarray(DL14_LOG10_P0)
+_DL14_QPAH_GRID = host_array(DL14_QPAH)
+_DL14_LOG10_P0_NODES = host_array(DL14_LOG10_P0)
 
 
 def _dl_log_p0_at_qpah(qpah, qpah_grid, log_p0_nodes):
@@ -108,8 +107,6 @@ def _dl_log_p0_at_qpah(qpah, qpah_grid, log_p0_nodes):
     original Draine & Li source tables and stored in
     ``_dl07_mass_scale`` / ``_dl14_mass_scale``.
     """
-    # numpy at module scope (no import-time device array); jnp here for traced indexing
-    qpah_grid, log_p0_nodes = jnp.asarray(qpah_grid), jnp.asarray(log_p0_nodes)
     qpah_c = jnp.clip(qpah, qpah_grid[0], qpah_grid[-1])
     i_q = jnp.clip(jnp.searchsorted(qpah_grid, qpah_c) - 1, 0, len(qpah_grid) - 2)
     fq = (qpah_c - qpah_grid[i_q]) / (qpah_grid[i_q + 1] - qpah_grid[i_q])
@@ -287,7 +284,9 @@ class DraineLi2007IRSEDComponent(EmissionComponent):
         log_L = jnp.asarray(log_L_ir) if log_L_ir is not None else jnp.log10(jnp.asarray(L_ir))
         log_dust_mass = (
             log_L
-            - _dl_log_p0_at_qpah(p["qpah"], _DL07_QPAH_GRID, _DL07_LOG10_P0_NODES)
+            - _dl_log_p0_at_qpah(
+                p["qpah"], device_table(_DL07_QPAH_GRID), device_table(_DL07_LOG10_P0_NODES)
+            )
             - jnp.log10(umean)
         )
         return (
@@ -461,7 +460,9 @@ class DraineLi2014IRSEDComponent(EmissionComponent):
         log_L = jnp.asarray(log_L_ir) if log_L_ir is not None else jnp.log10(jnp.asarray(L_ir))
         log_dust_mass = (
             log_L
-            - _dl_log_p0_at_qpah(p["qpah"], _DL14_QPAH_GRID, _DL14_LOG10_P0_NODES)
+            - _dl_log_p0_at_qpah(
+                p["qpah"], device_table(_DL14_QPAH_GRID), device_table(_DL14_LOG10_P0_NODES)
+            )
             - jnp.log10(umean)
         )
         return (

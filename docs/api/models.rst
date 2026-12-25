@@ -358,6 +358,8 @@ Filters
 
 Loading and managing photometric filter transmission curves.
 
+.. autofunction:: tengri.load_filter
+
 .. autofunction:: tengri.load_filter_set
 
 Spatial profiles

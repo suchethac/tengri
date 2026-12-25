@@ -226,7 +226,7 @@ class TestDenseBasisCrossval:
         from astropy.cosmology import FlatLambdaCDM
 
         cosmo = FlatLambdaCDM(H0=70, Om0=0.3)
-        age_univ = cosmo.age(0.0).value  # ~13.47 Gyr
+        age_univ = cosmo.age(0.0).value  # ~13.47 Gyr for H0=70, Om0=0.3 (Planck 2018: 13.79 Gyr)
         sfh_db, timeax = db.tuple_to_sfh(sfh_tuple, zval=0.0)
         peak_db_cosmic = float(timeax[np.argmax(sfh_db)])
         peak_db_lb_gyr = age_univ - peak_db_cosmic

@@ -31,10 +31,10 @@ DOC = tengri.__doc__ or ""
 #: Names that are importable but deliberately kept out of ``__all__``. The
 #: Observation instrument-schema family (Observation, Photometry, Spectroscopy,
 #: NoiseModel, LineList) was re-promoted to ``__all__`` in #1338, so it is no
-#: longer here — see EXPECTED_ALL / ALLOWED_TOP_LEVEL and api_migration_v0.x.md.
+#: longer here, nor is ``Posterior`` (#3547) — see EXPECTED_ALL /
+#: ALLOWED_TOP_LEVEL and api_migration_v0.x.md.
 DELIBERATELY_NOT_IN_ALL = [
     "Fitter",
-    "Posterior",
     "Prediction",
     "VIConfig",
 ]

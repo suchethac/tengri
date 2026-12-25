@@ -510,37 +510,34 @@ def real_ssp_only():
             pytest.skip("only the synthetic SSP fixture is present (#613); needs the real grid")
 
 
-def _renormalize_to_physical_peak(ssp, peak=1e-12):
-    """Return ``ssp`` with its flux scaled so ``max(ssp_flux) == peak``.
+def physical_ssp(ssp):
+    """Scale ``ssp`` so a 1 Gyr, solar-metallicity population has L/M = 1.78 Lsun/Msun.
 
-    ``peak`` is in Lsun/Hz/Msun. A real FSPS SSP (``fsps_prsc_miles_chabrier``)
-    peaks at ~9.3e-13 Lsun/Hz/Msun, so 1e-12 sits at that scale; a float32
-    forward on the raw synthetic flux overflows at masses where a real SSP does not.
+    1.78 is the bolometric light-to-mass ratio of ``fsps_prsc_miles_chabrier`` at
+    those nodes. The unscaled synthetic grids are 5e11 (narrow) and 3e19 (wide),
+    which puts chi2 near 1e77 and overflows float32 (#3786, #3149). The integral
+    runs over the grid's own wavelength range; the flux is in Lsun/Hz/Msun.
     """
-    scale = peak / float(jnp.max(ssp.ssp_flux))
-    return with_flux(ssp, ssp.ssp_flux * scale)
+
+    from tengri.utils.physics_constants import C_AA
+
+    i_met = int(np.argmin(np.abs(ssp.ssp_lgmet - LOG10_ZSUN)))
+    i_age = int(np.argmin(np.abs(ssp.ssp_lg_age_gyr)))
+    # The minus sign: frequency decreases along the wavelength grid.
+    l_bol = -np.trapezoid(ssp.ssp_flux[i_met, i_age], C_AA / ssp.ssp_wave)
+    return with_flux(ssp, ssp.ssp_flux * (1.78 / l_bol))
 
 
 @pytest.fixture(scope="session")
 def synthetic_ssp_physical(synthetic_ssp):
-    """:func:`synthetic_ssp` renormalized to a physical peak of 1e-12 Lsun/Hz/Msun.
-
-    Matches the peak of ``fsps_prsc_miles_chabrier`` (~9.3e-13), so a float32
-    forward at a realistic mass is in range (#3149). The wavelength and age
-    grids are those of :func:`synthetic_ssp`.
-    """
-    return _renormalize_to_physical_peak(synthetic_ssp)
+    """Alias of :func:`synthetic_ssp`, which is itself normalized by :func:`physical_ssp`."""
+    return synthetic_ssp
 
 
 @pytest.fixture(scope="session")
 def synthetic_ssp_wide_physical(synthetic_ssp_wide):
-    """:func:`synthetic_ssp_wide` renormalized to a physical peak of 1e-12 Lsun/Hz/Msun.
-
-    Matches the peak of ``fsps_prsc_miles_chabrier`` (~9.3e-13), so a float32
-    forward at a realistic mass is in range (#3149). The wavelength and age
-    grids are those of :func:`synthetic_ssp_wide`.
-    """
-    return _renormalize_to_physical_peak(synthetic_ssp_wide)
+    """Alias of :func:`synthetic_ssp_wide`, which is itself normalized by :func:`physical_ssp`."""
+    return synthetic_ssp_wide
 
 
 @pytest.fixture(scope="session")
@@ -558,15 +555,23 @@ def sdss_filters():
 
 
 @pytest.fixture(scope="session")
-def synthetic_ssp():
+def synthetic_ssp(synthetic_ssp_raw):
     """Minimal synthetic SSP: 3 Z × 20 ages × 100 wavelengths.
 
     ``ssp_lgmet`` is absolute log10(Z), as in ``SSPData``: the nodes are
     ``logzsol = [-1.5, -0.5, 0.0]`` shifted by ``LOG10_ZSUN``, so the grid spans
     ``logzsol`` -1.5 to 0.0 and the declared ``met_logzsol`` prior lies inside it.
 
-    Its flux is not physically normalized, so any float32 test must use
-    :func:`synthetic_ssp_physical`.
+    Normalized by :func:`physical_ssp`.
+    """
+    return physical_ssp(synthetic_ssp_raw)
+
+
+@pytest.fixture(scope="session")
+def synthetic_ssp_raw():
+    """:func:`synthetic_ssp` before :func:`physical_ssp`, about 3e11 times too bright.
+
+    Only for tests that hold digests or round-off limits recorded on this grid.
     """
     n_met, n_age, n_wave = 3, 20, 100
     wave = jnp.linspace(3000.0, 10000.0, n_wave)
@@ -591,8 +596,7 @@ def synthetic_ssp_wide():
     is how #629/#617 regressions reached main). Use with :func:`synthetic_tophat_obs`.
     Physics-value tests (crossval, regression_paper) still need real SSPs.
 
-    Its flux is not physically normalized, so any float32 test must use
-    :func:`synthetic_ssp_wide_physical`.
+    Normalized by :func:`physical_ssp`.
     """
     n_met, n_age = 3, 25
     wave = jnp.logspace(2.0, 7.0, 1600)  # 100 Å – 1 mm (1e7 Å)
@@ -609,7 +613,8 @@ def synthetic_ssp_wide():
         * (1.0 + 0.10 * (lgmet - lgmet.mean()))[:, None, None]
     )
     flux = jnp.abs(flux) + 1e-12
-    return SSPData(ssp_wave=wave, ssp_flux=flux, ssp_lg_age_gyr=ages_gyr, ssp_lgmet=lgmet)
+    ssp = SSPData(ssp_wave=wave, ssp_flux=flux, ssp_lg_age_gyr=ages_gyr, ssp_lgmet=lgmet)
+    return physical_ssp(ssp)
 
 
 @pytest.fixture(scope="session")

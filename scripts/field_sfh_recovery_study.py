@@ -362,7 +362,7 @@ def main():
 
     OUTDIR.mkdir(parents=True, exist_ok=True)
     ssp = _ssp()
-    noise_model = NoiseModel(calibration_floor=0.01, student_t_dof=None)
+    noise_model = NoiseModel(noise_frac_cal=0.01, student_t_dof=None)
     line_template = LineFluxData.from_dict({n: (1e-16, 1e-17) for n in LINE_NAMES})
     seeds = list(range(args.seed0, args.seed0 + args.n_seeds))
     with_spectrum = args.stage == "spectrum"

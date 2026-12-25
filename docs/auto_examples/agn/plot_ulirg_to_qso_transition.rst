@@ -38,7 +38,7 @@ the FIR dust-emission bump shrinks while the UV continuum brightens.
 
 - Sanders et al. (1988) ApJ 325, 74: ULIRG/QSO connection hypothesis
 
-- Veilleux et al. (2009) ARA&A 47, 63: ULIRG/QSO transition review
+- Veilleux et al. (2009) ApJS 182, 628: ULIRG/QSO evolution (QUEST)
 
 .. GENERATED FROM PYTHON SOURCE LINES 25-197
 

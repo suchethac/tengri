@@ -62,7 +62,6 @@ from tengri.components.stellar.sfh.metallicity_history import (
 )
 from tengri.components.stellar.sfh.nonparametric import (
     DEFAULT_BIN_EDGES_GYR,
-    bursty_continuity_prior_logp,
     continuity,
     continuity_flex,
     continuity_flex_prior_logp,
@@ -95,7 +94,6 @@ __all__ = [
     "FIELD_MODEL_REGISTRY",
     "MET_REGISTRY",
     "SFH_REGISTRY",
-    "bursty_continuity_prior_logp",
     "check_specific_sfr_pole",
     "chem_evol_metallicity_on_ssp_grid",
     "closed_box_metallicity",

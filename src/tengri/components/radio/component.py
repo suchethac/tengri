@@ -399,6 +399,9 @@ class RadioSEDComponent(TemplateThreading):
     Initializes ``sed_intrinsic`` from zeros if upstream did not.
     """
 
+    #: Forms every radio luminosity in the state's SED unit (#1388): hat arrays in float32.
+    supports_sed_unit: ClassVar[bool] = True
+
     config: RadioSEDComponentConfig = field(default_factory=RadioSEDComponentConfig)
     name: str = "radio"
     parameter_prefix: str = "radio_"
@@ -513,6 +516,7 @@ class RadioSEDComponent(TemplateThreading):
         derived: Mapping[str, Any],
         wave: jnp.ndarray | None = None,
         log_window_fraction: jnp.ndarray | None = None,
+        sed_unit_log10: float = 0.0,
     ) -> dict[str, jnp.ndarray]:
         """Read this emitter's cross-component scalars off the derived state.
 
@@ -530,6 +534,9 @@ class RadioSEDComponent(TemplateThreading):
             (the dust adapter's ``_emission_band_response``). When given, the
             windowed luminosity is ``L_ir`` times that share and the dust SED is not
             integrated.
+        sed_unit_log10 : float, optional
+            log10 of the SED unit ``sed_dust_ir`` is carried in [dex] (#1388), added back
+            to the windowed integral so the returned luminosities are physical. Default 0.0.
 
         Returns
         -------
@@ -556,7 +563,7 @@ class RadioSEDComponent(TemplateThreading):
         if log_L_ir is not None:
             inputs["log_L_ir"] = jnp.asarray(log_L_ir)
         if self.config.resolved_ir_window != "total":
-            inputs.update(self._windowed_l_ir(derived, wave, log_window_fraction))
+            inputs.update(self._windowed_l_ir(derived, wave, log_window_fraction, sed_unit_log10))
         log_L_agn_bol = derived.get("log_L_agn_bol")
         if log_L_agn_bol is not None:
             inputs["log_L_agn_bol"] = jnp.asarray(log_L_agn_bol)
@@ -567,6 +574,7 @@ class RadioSEDComponent(TemplateThreading):
         derived: Mapping[str, Any],
         wave: jnp.ndarray | None,
         log_window_fraction: jnp.ndarray | None = None,
+        sed_unit_log10: float = 0.0,
     ) -> dict[str, jnp.ndarray]:
         r"""``L_ir`` / ``log_L_ir`` re-formed over ``config.ir_window``.
 
@@ -584,7 +592,7 @@ class RadioSEDComponent(TemplateThreading):
             If ``sed_dust_ir`` or the wavelength grid is unavailable.
         """
         from tengri.config.exceptions import ConfigError
-        from tengri.utils.scale import pow10
+        from tengri.utils.scale import add_sed_unit, pow10
         from tengri.utils.sed_quantities import log10_band_luminosity
 
         window = self.config.resolved_ir_window
@@ -617,7 +625,12 @@ class RadioSEDComponent(TemplateThreading):
                 f"span {lo_aa:.3g}-{hi_aa:.3g} Angstrom, but it covers {w_lo:.3g}-{w_hi:.3g}. "
                 "Extend the grid, or pass ir_window='total'."
             )
-        log_l = log10_band_luminosity(jnp.asarray(sed_ir), jnp.asarray(wave), lo_aa, hi_aa)
+        # sed_dust_ir is carried in the SED unit (#1388): the integral is physical once the
+        # unit is added back, and the radio kernels read a physical L_ir.
+        log_l = add_sed_unit(
+            log10_band_luminosity(jnp.asarray(sed_ir), jnp.asarray(wave), lo_aa, hi_aa),
+            sed_unit_log10,
+        )
         return {"L_ir": pow10(log_l), "log_L_ir": log_l}
 
     def _table_log_window_fraction(self, template_data: Any, z: jnp.ndarray) -> jnp.ndarray | None:
@@ -709,6 +722,7 @@ class RadioSEDComponent(TemplateThreading):
         log_L_ir: jnp.ndarray | None = None,
         log_L_agn_bol: jnp.ndarray | None = None,
         L_2500_intrinsic: jnp.ndarray | float = 0.0,
+        sed_unit_log10: float = 0.0,
     ) -> dict[str, jnp.ndarray]:
         r"""The additive terms of the radio SED, unsummed.
 
@@ -738,6 +752,9 @@ class RadioSEDComponent(TemplateThreading):
             monolithic AGN, which the build refuses with that option.
         log_mstar : array_like, scalar
             log10 stellar mass [dex Msun]; used by the mass-evolving FIRRC modes.
+        sed_unit_log10 : float, optional
+            log10 of the SED unit the terms are returned in [dex] (#1388): each term is
+            ``L_nu / 10**sed_unit_log10``. Default 0.0, physical [erg/s/Hz].
 
         Returns
         -------
@@ -788,7 +805,11 @@ class RadioSEDComponent(TemplateThreading):
         split_thermal = self.config.split_thermal and not self._split_thermal_windowed
         thermal = (
             radio_sfr_bell2003_split_thermal(
-                wave, L_ir, jnp.asarray(params["radio_q_ir"]), log_L_ir=_log_L_ir
+                wave,
+                L_ir,
+                jnp.asarray(params["radio_q_ir"]),
+                log_L_ir=_log_L_ir,
+                sed_unit_log10=sed_unit_log10,
             )
             if self._split_thermal_windowed
             else None
@@ -814,6 +835,7 @@ class RadioSEDComponent(TemplateThreading):
                 split_thermal=split_thermal,
                 T_e=jnp.asarray(params["radio_T_e"]),
                 alpha_ff=jnp.asarray(params["radio_alpha_ff"]),
+                sed_unit_log10=sed_unit_log10,
             )
             ff = (
                 radio_freefree(
@@ -822,6 +844,7 @@ class RadioSEDComponent(TemplateThreading):
                     jnp.asarray(params["radio_T_e"]),
                     jnp.asarray(params["radio_alpha_ff"]),
                     log_L_ir=_log_L_ir,
+                    sed_unit_log10=sed_unit_log10,
                 )
                 if self.config.include_freefree
                 else jnp.zeros_like(wave)
@@ -856,6 +879,7 @@ class RadioSEDComponent(TemplateThreading):
                     log_nu_cut=jnp.asarray(params["radio_log_nu_cut"]),
                     log_L_ir=_log_L_ir,
                     log_L_agn_bol=_log_L_agn,
+                    sed_unit_log10=sed_unit_log10,
                 ),
                 wave,
                 thermal,
@@ -889,6 +913,7 @@ class RadioSEDComponent(TemplateThreading):
                 l_bband=l_anchor,
                 log_L_ir=_log_L_ir,
                 log_L_agn_bol=_log_L_agn,
+                sed_unit_log10=sed_unit_log10,
             ),
             wave,
             thermal,
@@ -1011,10 +1036,14 @@ class RadioSEDComponent(TemplateThreading):
             state.derived,
             wave,
             self._table_log_window_fraction(template_data, z),
+            sed_unit_log10=state.sed_unit_log10,
         )
 
+        # #1388: every radio luminosity is formed in the state's SED unit (hat units when on).
+        unit = state.sed_unit_log10
+
         def _emit(w):
-            t = self.emission_terms(params, w, **inputs)
+            t = self.emission_terms(params, w, **inputs, sed_unit_log10=unit)
             return t["sf"] + t["ff"] + t["agn"]
 
         L_radio = _emit(wave)
@@ -1040,7 +1069,7 @@ class RadioSEDComponent(TemplateThreading):
                 # times the term evaluated at its own reference wavelength (the amplitude).
                 shape = _term_shape_response(template_data, "radio", params, self.TERM_NAMES)
             if shape is not None:
-                ref = self.emission_terms(params, shape["lam_ref"], **inputs)
+                ref = self.emission_terms(params, shape["lam_ref"], **inputs, sed_unit_log10=unit)
                 amps = jnp.stack([t[i] for i, t in enumerate(ref.values())])
                 precomputed = amps @ shape["R"]
             if band is not None:
@@ -1052,7 +1081,7 @@ class RadioSEDComponent(TemplateThreading):
                 # from a single-wavelength evaluation rather than the dense grid: that
                 # is what lets XLA dead-code-eliminate the full-resolution SED, which
                 # is where the whole WavePrecomp speedup lives (#1109).
-                ref = self.emission_terms(params, band["lam_ref"], **inputs)
+                ref = self.emission_terms(params, band["lam_ref"], **inputs, sed_unit_log10=unit)
                 amps = jnp.stack([t[i] for i, t in enumerate(ref.values())]) / band["S_ref"]
                 precomputed = amps @ band["R"]
 

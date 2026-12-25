@@ -78,7 +78,9 @@ def fitter(synthetic_ssp_wide):
         neb={"type": "none"},
         redshift=Fixed(0.5),
     )
-    flux = np.abs(np.random.default_rng(0).normal(1.0, 0.1, size=3))
+    rng = np.random.default_rng(0)
+    truth = {"sfh_dpl_log_total_mass": 10.0, "dust_tau_bc": 0.3}
+    flux = np.asarray(model.predict_photometry(truth)) * rng.normal(1.0, 0.1, size=3)
     return Fitter(model, jnp.asarray(flux), jnp.asarray(0.1 * flux), data_type="photometry")
 
 

@@ -78,7 +78,7 @@ def _fit(model):
 def test_auto_approx_builds_on_the_baked_in_backend(treatment):
     spectroscopy = _spectroscopy()
     if treatment.get("eline_prior_type") in BACKEND_PRIORS:
-        with pytest.raises(ValueError, match="eline_prior_type="):
+        with pytest.raises(ValueError, match=r"LineTreatment\(prior_type="):
             _fit(_baked_in_model(spectroscopy, treatment))
         return
     fitter = _fit(_baked_in_model(spectroscopy, treatment))
@@ -99,7 +99,7 @@ def _photometry_observation(treatment):
 def test_auto_approx_builds_for_photometry_with_a_line_treatment(treatment):
     model = SEDModel(_base_spec(), _small_ssp(), observation=_photometry_observation(treatment))
     if treatment.get("eline_prior_type") in BACKEND_PRIORS:
-        with pytest.raises(ValueError, match="eline_prior_type="):
+        with pytest.raises(ValueError, match=r"LineTreatment\(prior_type="):
             Fitter(model, jnp.ones(3), jnp.ones(3) * 0.1, data_type="photometry")
         return
     fitter = Fitter(model, jnp.ones(3), jnp.ones(3) * 0.1, data_type="photometry")

@@ -140,7 +140,7 @@ def test_forward_model_predict_deterministic(sed_model_minimal, simple_observati
     pred1 = forward.predict_observables(params)
     pred2 = forward.predict_observables(params)
 
-    assert jnp.allclose(pred1["phot_fnu"], pred2["phot_fnu"])
+    assert jnp.allclose(pred1["phot_fnu"], pred2["phot_fnu"], atol=0.0)
 
 
 @pytest.mark.integration

@@ -297,22 +297,23 @@ plt.show()
 # different computation.
 
 # %%
-from tengri import Fitter
+from tengri import ForwardModel
 
 truth = model.spec.sample(jax.random.PRNGKey(0))
 flux64 = np.asarray(model.predict_photometry(truth), dtype=np.float64)
 sigma = 0.05 * np.abs(flux64)
 data = flux64 + sigma * np.random.default_rng(0).standard_normal(flux64.shape)
 
-fitter = Fitter(
-    model,
+forward = ForwardModel.build(sed=model)
+print("approx:", forward.approx)  # expect wave_precomp=True, ztable=True
+
+posterior = forward.fit(
     jnp.asarray(data, jnp.float32),
     jnp.asarray(sigma, jnp.float32),
-    data_type="photometry",
+    method="map",
+    n_steps=100,
+    verbose=False,
 )
-print("resolved approx:", fitter.model.approx)  # expect wave_precomp=True, ztable=True
-
-posterior = fitter.run("map", n_steps=100, verbose=False)
 print("MAP fit completed on", jax.devices()[0])
 
 # %% [markdown]

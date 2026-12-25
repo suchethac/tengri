@@ -147,7 +147,7 @@ def test_log_quantities_declare_a_log_unit():
         ("agn_T_torus", "K"),
         ("radio_T_e", "K"),
         ("xray_E_cut", "keV"),
-        ("agn_oa_skirtor", "deg"),
+        ("agn_oa_deg", "deg"),
         ("shock_velocity", "km/s"),
         ("neb_log_nH", "log10(cm^-3)"),
         ("xray_log_nh", "log10(cm^-2)"),

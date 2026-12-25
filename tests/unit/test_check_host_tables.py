@@ -92,6 +92,40 @@ def test_violation_count_matches_the_bad_functions(tmp_path):
     assert n_bad == 6, v
 
 
+_IMPORTING_MODULE = """
+import jax.numpy as jnp
+from tables import _LAM as _WAVE, SCALAR
+from tengri.utils.host_array import device_table
+
+_TWICE = _WAVE * 2.0
+
+def bad_imported(x):
+    return x * _WAVE
+
+def bad_derived_from_import(x):
+    return x * _TWICE
+
+def good_imported(x):
+    return x * device_table(_WAVE) * SCALAR
+"""
+
+
+def test_a_table_is_followed_through_imports(tmp_path):
+    """The second module gets the table from a re-export, under another name."""
+    sources = {
+        "origin": "from tengri.utils.host_array import host_array\n_LAM = host_array([1.0])\n",
+        "tables": "from origin import _LAM\nSCALAR = 2.0\n",
+        "user": _IMPORTING_MODULE,
+    }
+    paths = [tmp_path / f"{name}.py" for name in sources]
+    for path, text in zip(paths, sources.values(), strict=True):
+        path.write_text(text)
+    rows = mod.scan(paths)
+    bad = sorted(name for _, _, name, verdict in rows if verdict.startswith("VIOLATION"))
+    assert bad == ["_TWICE", "_WAVE"], rows
+    assert not any(name == "SCALAR" for _, _, name, _ in rows)
+
+
 def test_the_live_tree_has_no_violations_and_a_real_census():
     rows = mod.scan(sorted(mod.SRC.rglob("*.py")))
     bad = [r for r in rows if r[3].startswith("VIOLATION")]

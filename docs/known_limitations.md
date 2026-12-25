@@ -95,6 +95,12 @@ carry explicit `[POOR MIXING]` or `[UNSTABLE]` flags (e.g. `mcmc_ghmc`,
 `mcmc_mclmc`, `pathfinder`, `native_vi_*`). Use `primary` backends for science.
 See [Choosing an inference method](method_selection).
 
+- **A default NUTS fit of a `tsnorm` history to photometry alone can miss the convergence bar.** In 30 default fits
+  (4 chains of 1000 warmup steps and 2000 draws) of one mock galaxy with free skew and width, five bands and S/N 30, 6 missed
+  it (R-hat below 1.01, effective sample size above 400, divergences at most 1%). The largest R-hat was 1.069. No chain stayed
+  stuck, but 30 fits still allow a rate of up to about 10%. The fit does not warn at this level, so check `result.rhat()` and
+  `result.effective_sample_size()`. Fix the skew and width when the data do not constrain them.
+
 ## Memory
 
 NUTS/VI warmup peaks far above the resident forward model (20+ GB on `dense_basis` D≈8 with `dense_mass_matrix=True`). Rules:

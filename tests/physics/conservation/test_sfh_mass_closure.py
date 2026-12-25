@@ -31,7 +31,6 @@ RTOL = 1e-6
 #: types splice over a smooth member and cannot be built alone (they need a list SFH
 #: with a partner and a per-member mass, which this one-family sweep does not model).
 REFUSED = {
-    "bursty_continuity": "not yet validated",
     "gaussian_burst": "not yet validated",
     "prospector_beta": "not yet validated",
     "top_hat": "not yet validated",

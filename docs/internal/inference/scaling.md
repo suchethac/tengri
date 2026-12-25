@@ -33,7 +33,7 @@ benchmark.
   $JHK_s$ at 5% noise (10 bands). UV constrains recent SFR; NIR pins
   stellar mass; together they carry far more PSD information than
   optical-only SDSS.
-* **Inference.** $K$ is the `forward_chunk_size` passed to
+* **Inference.** $K$ is the `chunk_size` passed to
   `PopulationFitter.run`. $K=1$ streams one galaxy at a time through
   `lax.map` (memory $\mathcal{O}(1)$ in $N$ for the linear engine);
   $K>1$ vmaps $K$ galaxies per inner step.
@@ -107,9 +107,9 @@ restrict with `--ns 16384,32768 --ks 1` to backfill specific cells.
 The `--watch` mode of the renderer regenerates the figure whenever the
 JSON file changes, which is useful during long sweeps.
 
-## Choosing `forward_chunk_size`
+## Choosing `chunk_size`
 
-`forward_chunk_size` (`K`) is a runtime tuning knob, not a physical
+`chunk_size` (`K`) is a runtime tuning knob, not a physical
 parameter — it controls how many galaxies are vmapped per inner
 `lax.map` step in the catalog VI engine. K=1 streams one galaxy at a
 time (memory $\mathcal{O}(1)$ in N for `native_vi_linear`); K>1 trades

@@ -268,7 +268,7 @@ def test_default_relative_error_zero_is_refused_alone():
     """default_relative_error=0.0 gives error=0 on present bands: refused alone.
 
     (The observed-flux floor that used to rescue it is retired: it is
-    NoiseModel(calibration_floor=f, scale='observed') on the model's Observation.)
+    NoiseModel(noise_frac_cal=f, scale='observed') on the model's Observation.)
     """
     t = _table(
         sdss_g=np.array([1.0, 2.0, 3.0, 4.0]),

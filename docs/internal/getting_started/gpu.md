@@ -97,7 +97,7 @@ the time). Note that consumer GeForce cards run float64 at 1/64 rate, which puts
 Benchmarked 2026-08-30 on the same RTX 3060, same CPU control — see
 [`bench/reports/2026-08-30_gpu_catalog_throughput.md`](https://github.com/suchethac/tengri/blob/main/bench/reports/2026-08-30_gpu_catalog_throughput.md)
 and `bench/results/gpu_catalog_throughput.json`. `CatalogFitter.run("mcmc_hmc",
-forward_chunk_size=K)`, one chain per galaxy, 400 warmup + 500 draws, five SDSS
+chunk_size=K)`, one chain per galaxy, 400 warmup + 500 draws, five SDSS
 bands, **D = 3**, SNR 20, the default `WavePrecomp` quadrature LUT.
 
 | device | dtype | N | K | wall | gal / min | **converged gal / min** | converged / N | max split-R̂ | min ESS |
@@ -124,7 +124,7 @@ whole bar; here that set is empty.
 
 Four practical rules fall out:
 
-- **`forward_chunk_size` is the biggest lever — worth 8.1x (float64) to 13.2x
+- **`chunk_size` is the biggest lever — worth 8.1x (float64) to 13.2x
   (float32)** going from K = 32 to K = 512. Use the largest K your VRAM allows.
 - **float32 is worth ~1.5–1.8x at K = 512 and nothing at K = 32.** The posterior
   gradient in isolation is 3.6x faster in float32 at batch 2048, 1.9x at 512, and
@@ -411,7 +411,7 @@ Catalog fits do shard across devices. `CatalogFitter.run(..., devices="all")`
 maps the galaxy axis over a `Mesh` via GSPMD — `_resolve_devices` and
 `_sharded_vmap` in `src/tengri/inference/catalog_fitter.py` — for the two
 backends the catalog path vectorizes, `mcmc_nuts` and `mcmc_hmc`. The galaxy
-axis must be a multiple of `lcm(forward_chunk_size, n_devices)`. Every other
+axis must be a multiple of `lcm(chunk_size, n_devices)`. Every other
 method still runs one galaxy at a time, where a second device has nothing to
 do; for those, use one process per device over catalog slices.
 

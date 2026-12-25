@@ -266,11 +266,13 @@ def test_clamps_only_catch_rounding(x64):
     relative 1e-6 of their scale, so the clamps never hide a real negative. The
     gradient of ``w_from_u`` must be finite everywhere.
     """
+    from tengri.components.stellar.sfh._age_tau_rosenblatt import (
+        _r2_denominator,
+        _r3_discriminant,
+    )
     from tengri.components.stellar.sfh._latent_declining_exp import (
         LATENT_DECLINING_EXP_FRAC_BOUNDS,
         LATENT_DECLINING_EXP_TAU_BOUNDS,
-        _r2_denominator,
-        _r3_discriminant,
         ratio_cdf_regimes,
         w_from_u,
     )

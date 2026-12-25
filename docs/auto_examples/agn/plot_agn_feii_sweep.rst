@@ -38,11 +38,11 @@ the observed SED via overlapping broad emission-line pseudo-continuum.
 
 References
 ----------
-.. [1] I. M. McHardy et al., "An origin of the X-ray and UV/optical
-   correlations in active galactic nuclei," Nature 444, 730–732 (2006).
-.. [2] M. Vestergaard & B. M. Peterson, "Determining black-hole masses
-   in active galactic nuclei," ApJ 641, 689–709 (2006).
-   arXiv:astro-ph/0601042.
+.. [1] I. M. McHardy et al., "Active galactic nuclei as scaled-up Galactic
+   black holes," Nature 444, 730–732 (2006).
+.. [2] M. Vestergaard & B. M. Peterson, "Determining Central Black Hole Masses in Distant
+   Active Galaxies and Quasars. II. Improved Optical and UV Scaling Relationships,"
+   ApJ 641, 689–709 (2006). arXiv:astro-ph/0601303.
 
 .. GENERATED FROM PYTHON SOURCE LINES 28-171
 

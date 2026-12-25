@@ -45,16 +45,8 @@ _PARAMS = {"sfh_delayed_log_total_mass": 10.0, "sfh_delayed_tau_gyr": 1.0}
 
 
 def _model(ssp):
-    from tengri.components.stellar.sps.dsps_wrapper import SSPData
-
-    scaled = SSPData(
-        ssp_wave=ssp.ssp_wave,
-        ssp_flux=ssp.ssp_flux * 1.0e-17,
-        ssp_lg_age_gyr=ssp.ssp_lg_age_gyr,
-        ssp_lgmet=ssp.ssp_lgmet,
-    )
     return SEDModel.build(
-        ssp_data=scaled,
+        ssp_data=ssp,
         observation=Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"])),
         redshift=Fixed(0.1),
         sfh={

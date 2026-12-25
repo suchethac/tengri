@@ -6,7 +6,6 @@ Extracted from mcmc/common.py. Import via ``tengri.inference.backends.mcmc``.
 
 from __future__ import annotations
 
-import functools
 import logging
 import time
 import warnings
@@ -24,6 +23,7 @@ from tengri.inference.backends.mcmc._shared import (
     _resolve_chain_parallel,
     _set_cached_adaptation,
     _stabilize_dense_mass_step,
+    _start_fn,
     _vmap_chains,
     adaptation_method_key,
     final_window_divergence_frac,
@@ -42,8 +42,10 @@ from tengri.inference.backends.mcmc.chain_program import (
     sample_block_full,
     sample_chain,
 )
+from tengri.inference.owned_programs import memo_owned
 from tengri.inference.preconditioning import prepare_preconditioning
 from tengri.inference.sampler_health import TREE_DEPTH_SATURATION_WARN
+from tengri.inference.sampling.chains import PRIOR_SCALE, settle_starts, start_scale
 from tengri.utils.compile_log import compile_timer
 
 logger = logging.getLogger(__name__)
@@ -421,7 +423,7 @@ def _nuts_scan_arrays(draws):
     )
 
 
-@functools.lru_cache(maxsize=32)
+@memo_owned()
 def _nuts_block_fn(log_posterior_2arg, cfg):
     """Per-chain NUTS block ``(state, keys, n_valid, data_args, params)`` for multi-chain runs.
 
@@ -438,7 +440,7 @@ def _nuts_block_fn(log_posterior_2arg, cfg):
     return _block
 
 
-@functools.lru_cache(maxsize=32)
+@memo_owned()
 def _nuts_full_block_fn(log_posterior_2arg, cfg):
     """Per-chain NUTS full-width block ``(state, keys, data_args, params)``, unmasked.
 
@@ -517,7 +519,7 @@ def run_nuts(
         ``check_convergence()`` reports unconverged parameters.
     n_chains : int, default 1
         Number of independent NUTS chains to run in parallel via
-        ``jax.vmap`` or ``jax.pmap`` over chain seeds (see ``chain_parallel``).
+        ``jax.vmap`` or ``jax.shard_map`` over chain seeds (see ``chain_parallel``).
         Each chain shares the cached warmup adaptation (so this is only
         honored on the second ``run_nuts(...)`` call against the same model,
         the first call populates the cache). Final posterior has
@@ -615,7 +617,7 @@ def run_nuts(
         How ``n_chains > 1`` chains are dispatched (single-chain fits ignore
         this). ``"vmap"`` SIMD-batches the chains into one device's kernel
         (this sampler's original behavior). ``"pmap"`` runs one chain per
-        JAX device via ``jax.pmap``, and raises ``ValueError`` if fewer than
+        JAX device via ``jax.shard_map``, and raises ``ValueError`` if fewer than
         ``n_chains`` devices are visible -- ``tengri`` requests
         ``min(4, cores)`` CPU devices at import unless ``TENGRI_HOST_DEVICES``
         says otherwise. ``"sequential"`` runs the chains one at a time with
@@ -987,18 +989,27 @@ def run_nuts(
         # dict below.
         chain_parallel_effective = _resolve_chain_parallel(chain_parallel, n_chains)
 
-        def _init(p):
-            return blackjax.mcmc.nuts.init(p, ld_1arg)
+        # The shared multi-chain start policy (#3616): OVERDISPERSION adapted
+        # posterior widths plus the prior-scale cap, not the 1e-3 decorrelation
+        # default, so a second mode inside the prior is not invisible to the
+        # cross-chain R-hat.
+        chain_jitter = start_scale(parameters["inverse_mass_matrix"], PRIOR_SCALE)
+
+        def _settle(starts, probe_key):
+            return settle_starts(
+                log_posterior_flat_2arg, data_args, init_flat, starts, probe_key, *sample_params
+            )
 
         with compile_timer("nuts_chain_scan_vmap", fitter.compile_signature(), method="mcmc_nuts"):
             (positions, divergent, expansions, n_leapfrog, energy), burnin_outputs = _vmap_chains(
-                _init,
+                _start_fn(blackjax.mcmc.nuts.init, log_posterior_flat_2arg),
                 None,
                 init_flat=init_flat,
                 chain_key=chain_key,
                 n_chains=n_chains,
                 n_iter=n_burnin + n_samples,
                 n_burnin=n_burnin,
+                jitter_scale=chain_jitter,
                 chain_parallel=chain_parallel_effective,
                 chain_block_fn=_nuts_block_fn(log_posterior_flat_2arg, sample_cfg),
                 chain_full_block_fn=_nuts_full_block_fn(log_posterior_flat_2arg, sample_cfg),
@@ -1006,6 +1017,8 @@ def run_nuts(
                 on_first_block=_first_block_saturation_check(
                     float(parameters["step_size"]), n_chains, n_samples, max_num_doublings
                 ),
+                settle_fn=_settle,
+                start_data=data_args,
             )
             jax.block_until_ready(positions)
         # Burn-in gradients are paid in wall time, so count them before the trim drops them.

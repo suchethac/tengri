@@ -41,7 +41,7 @@ def test_forward_model_forwards_band_spec_and_line_design_to_inner_sed():
     """``ForwardModel`` answers ``_band_spec()`` and ``line_design()`` as its SED does."""
     phot = Photometry.from_names(["galex_fuv", "sdss_g", "sdss_r", "2mass_ks"])
     observation = Observation(
-        photometry=phot, noise=NoiseModel(calibration_floor=0.01, student_t_dof=None)
+        photometry=phot, noise=NoiseModel(noise_frac_cal=0.01, student_t_dof=None)
     )
     sed = SEDModel.build(
         ssp_data=load_ssp_data(str(_SSP)),
@@ -71,7 +71,7 @@ def test_forward_model_line_design_is_the_inner_sed_call(monkeypatch):
     carry, so the inner method is replaced by a recorder on the instance.
     """
     phot = Photometry.from_names(["galex_fuv", "sdss_g"])
-    observation = Observation(photometry=phot, noise=NoiseModel(calibration_floor=0.01))
+    observation = Observation(photometry=phot, noise=NoiseModel(noise_frac_cal=0.01))
     sed = SEDModel.build(
         ssp_data=load_ssp_data(str(_SSP)),
         observation=observation,

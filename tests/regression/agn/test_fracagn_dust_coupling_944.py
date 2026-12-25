@@ -169,10 +169,10 @@ class TestFracAGNDustCoupling944:
     def test_dust_present_fracagn_torus_changes_sed(
         self, synthetic_ssp_wide, synthetic_tophat_obs
     ):
-        """Dust present + fracAGN=0.3 → torus changes SED >1.05x at 10µm.
+        """Dust present + fracAGN=0.3 → coupled torus changes SED >1.05x at 10µm.
 
-        With dust, the energy-balance coupling works as intended:
-        the torus luminosity is tied to dust-absorbed stellar luminosity.
+        The control is the same host and dust model with no AGN group: the
+        coupled torus must add to the host's 10 µm dust emission.
         """
         import jax
         import jax.numpy as jnp
@@ -205,8 +205,8 @@ class TestFracAGNDustCoupling944:
             redshift=Fixed(0.1),
         )
 
-        # Model without torus
-        model_notorus = SEDModel.build(
+        # Control: same host and dust model with no AGN group.
+        model_noagn = SEDModel.build(
             ssp_data=synthetic_ssp_wide,
             observation=synthetic_tophat_obs,
             sfh={"type": "const", "all_params": Fixed(DEFAULT)},
@@ -215,21 +215,6 @@ class TestFracAGNDustCoupling944:
                 "law": "calzetti",
             },
             dust_emission={"type": "dale2014"},
-            agn={
-                "type": "composable",
-                "norm": "cigale_joint",
-                "torus": {"type": "none"},
-                "disc": {
-                    "type": "multicolor",
-                    "all_params": Fixed(DEFAULT),
-                    "log_lbol": Uniform(9.0, 14.0),
-                },
-                "nlr": {"type": "none"},
-                "blr": {"type": "none"},
-                "feii": {"type": "none"},
-                "atten": {"type": "none"},
-                "fracAGN": Fixed(0.3),
-            },
             redshift=Fixed(0.1),
         )
 
@@ -240,11 +225,13 @@ class TestFracAGNDustCoupling944:
         probe_wavelengths = jnp.array([100000.0])
 
         sed_torus = model_torus.predict(params).rest_sed(probe_wavelengths)
-        sed_notorus = model_notorus.predict(params).rest_sed(probe_wavelengths)
+        # The control has no AGN parameters; pass only what it frees.
+        host_params = {k: v for k, v in params.items() if k in model_noagn.spec.free_params}
+        sed_noagn = model_noagn.predict(host_params).rest_sed(probe_wavelengths)
 
-        ratio = sed_torus[0] / jnp.maximum(sed_notorus[0], 1e-30)
+        ratio = sed_torus[0] / jnp.maximum(sed_noagn[0], 1e-30)
 
-        # With dust and valid coupling, torus should still change SED (>1.05x)
+        # The coupled torus must add to the host's 10 µm dust emission (>1.05x).
         assert float(ratio) > 1.05, (
             f"Torus contribution at 10µm is {ratio:.2f}x, expected >1.05x. "
             "Torus is not contributing under dust + fracAGN."

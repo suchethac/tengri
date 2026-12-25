@@ -187,14 +187,14 @@ print(
 # ## Fit the catalog in parallel: timed in detail
 #
 # One call fits the whole catalog. `Catalog.fit(method="mcmc_hmc",
-# forward_chunk_size=K)` builds a **single** JIT'd program and streams the `N`
+# chunk_size=K)` builds a **single** JIT'd program and streams the `N`
 # galaxies through the sampler: `K` galaxies advance their chains together on
 # every step, and the compiled graph is `O(1)` in catalog size `N`. We choose
 # **HMC** here because its fixed-length trajectories keep per-galaxy cost
 # predictable: NUTS can spend a whole step building a deep tree on the photo-z
 # posterior, which adds up. We set `K = N` (fit all at once), a diagonal mass
 # matrix, and one chain per galaxy. `K = N` suits a model this light. On heavier
-# models (nonparametric SFHs, many bands, line channels) leave `forward_chunk_size`
+# models (nonparametric SFHs, many bands, line channels) leave `chunk_size`
 # at its `"auto"` default, which sizes `K` from a memory budget.
 #
 # We time a single forward evaluation first, then the full catalog. The timings below
@@ -228,7 +228,7 @@ cat = Catalog(forward, table, flux_unit="cgs_fnu")  # free redshift -> no redshi
 def fit_catalog(K):
     """Fit the whole catalog with chunk size K; return (wall seconds, CatalogPosterior)."""
     t0 = time.perf_counter()
-    cp = cat.fit(key=jax.random.PRNGKey(0), forward_chunk_size=K, **FIT_KW)
+    cp = cat.fit(key=jax.random.PRNGKey(0), chunk_size=K, **FIT_KW)
     jax.block_until_ready(cp.posteriors[0].samples["redshift"])
     return time.perf_counter() - t0, cp
 
@@ -288,7 +288,7 @@ print(
 # %% [markdown]
 # ## The parallel speedup: scaling with chunk size and catalog size
 #
-# `forward_chunk_size=K` sets how many galaxy-chains advance *together* per sampler
+# `chunk_size=K` sets how many galaxy-chains advance *together* per sampler
 # step. The first sweep refits the mock catalog at several chunk sizes, with `K = 1`
 # (one chain at a time) as the serial baseline. The second refits catalogs of growing
 # size at a fixed chunk size. Each setting is timed once after its compile, and the
@@ -335,7 +335,7 @@ def timed_fit(catalog_obj, K):
 
     def run():
         t0 = time.perf_counter()
-        cp = catalog_obj.fit(key=jax.random.PRNGKey(0), forward_chunk_size=K, **SCALE_KW)
+        cp = catalog_obj.fit(key=jax.random.PRNGKey(0), chunk_size=K, **SCALE_KW)
         jax.block_until_ready(cp.posteriors[0].samples["redshift"])
         return time.perf_counter() - t0
 
@@ -421,7 +421,7 @@ plt.show()
 # run-to-run scatter. In this run the time per galaxy rose with the chunk size: on this CPU,
 # larger chunks did not pay off, and the chunk size should be chosen by timing a short sweep
 # like this one on the hardware you will use. For a GPU, measure throughput with
-# `bench/scripts/benchmark_catalog_throughput.py`, which sweeps `forward_chunk_size` and reports
+# `bench/scripts/benchmark_catalog_throughput.py`, which sweeps `chunk_size` and reports
 # convergence alongside each rate.
 
 # %% [markdown]
@@ -677,7 +677,7 @@ plt.show()
 #   per-galaxy HMC (`mcmc_hmc`; `mcmc_nuts` vectorizes too). `Catalog.fit`
 #   defaults to MAP; we choose HMC here because its fixed-length trajectories keep
 #   per-posterior cost predictable.
-# - **`Catalog.fit(method="mcmc_hmc", forward_chunk_size=K)`** fits the catalog as one
+# - **`Catalog.fit(method="mcmc_hmc", chunk_size=K)`** fits the catalog as one
 #   compiled program: `K` galaxies advance per sampler step, and the compiled graph is
 #   `O(1)` in catalog size. `K` sets how the work is grouped, so it is a throughput choice
 #   to make by timing, as in the sweep above.

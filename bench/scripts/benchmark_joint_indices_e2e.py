@@ -318,7 +318,7 @@ def run_one(
         n_iterations=n_iter,
         n_samples=n_samp,
         n_posterior_samples=200,
-        forward_chunk_size=K,
+        chunk_size=K,
         verbose=False,
     )
     wall_s = time.time() - t0
@@ -342,7 +342,7 @@ def run_one(
 
     out = {
         "n_gal": n_gal,
-        "forward_chunk_size": K,
+        "chunk_size": K,
         "setup_s": setup_s,
         "wall_s": wall_s,
         "n_iters_used": result.diagnostics.get("n_iterations"),
@@ -399,11 +399,11 @@ def main() -> None:
     if bp.exists():
         baseline = json.loads(bp.read_text())
         for r in baseline:
-            if r.get("n_gal") in args.Ns and r.get("forward_chunk_size") == args.K:
+            if r.get("n_gal") in args.Ns and r.get("chunk_size") == args.K:
                 ss = r.get("psd_sigma_summary") or {}
                 ts = r.get("psd_tau_summary") or {}
                 print(
-                    f"  N={r['n_gal']}  K={r['forward_chunk_size']}  "
+                    f"  N={r['n_gal']}  K={r['chunk_size']}  "
                     f"σ med={ss.get('median')}  std={ss.get('std')}  "
                     f"τ med={ts.get('median')}"
                 )

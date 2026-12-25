@@ -31,11 +31,12 @@ import jax.numpy as jnp
 import pytest
 
 from tengri import DEFAULT, SEDModel
-from tengri.components.agn.blocks._protocol import AGN_BLOCKS
+from tengri.components.agn.blocks._protocol import AGN_BLOCKS, collect_block_templates
 from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 from tengri.config.exceptions import TengriIOError
 from tengri.observation import Observation, Photometry
 from tengri.parameters.priors import Fixed
+from tests._synthesizer_grid import write_synthesizer_agn_grids
 
 from ._equivalence_cases import SED_CASES
 from ._jaxpr_consts import baked_mb
@@ -300,3 +301,26 @@ def test_tied_fritz_disc_bakes_one_budget_grid_at_most(ssp, obs):
         f"kubota_done + fritz bakes {baked:.3f} MB (budget {_FRITZ_TIED_BUDGET_MB} MB): "
         "a fixed budget grid enters the graph as a literal more than once"
     )
+
+
+@pytest.mark.parametrize("region", ["nlr", "blr"])
+def test_synthesizer_spectra_blocks_read_the_threaded_table(region, tmp_path, monkeypatch):
+    """The spectra come from the ``templates`` argument, not from the cached grid (#4469).
+
+    The arms above need the downloaded grids and skip without them; this one writes its own.
+    """
+    write_synthesizer_agn_grids(tmp_path)
+    monkeypatch.setenv("TENGRI_SYNTHESIZER_AGN_GRID_DIR", str(tmp_path))
+    key = f"{region}/synthesizer_spectra"
+    table = collect_block_templates({region: "synthesizer_spectra"}).templates[key]
+
+    def emission(templates):
+        _, isotropic = AGN_BLOCKS[region]["synthesizer_spectra"](
+            jnp.linspace(4000.0, 7000.0, 50), 12.0, 0.0, agn_log_mbh=8.5, templates=templates
+        )
+        return isotropic
+
+    baked = emission(None)
+    assert float(jnp.max(baked)) > 0.0
+    chex.assert_trees_all_equal(emission(table), baked)
+    chex.assert_trees_all_close(emission(3.0 * table), 3.0 * baked, rtol=1e-12)
