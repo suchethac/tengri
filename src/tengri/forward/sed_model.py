@@ -467,6 +467,17 @@ class WavePrecomp:
         ``"auto"`` resolves at build time; the fold actually built is reported
         under ``precompute_engagement_report(model).observed_facts["igm_fold"]``
         (``None`` when no fold was built).
+    eb_tau_nodes : str, default "linear"
+        Node layout of the energy-balance LUT's ``tau_bc`` / ``tau_diff`` axes.
+
+        ``"linear"`` (default)
+            The 24 nodes on each axis are uniform in tau and read linearly.
+
+        ``"geometric"``
+            The 24 nodes on each axis are uniform in ``ln(tau + c)`` with
+            ``c = EB_TAU_LOG_OFFSET = 0.01`` and read with a four-node Lagrange
+            window in that coordinate; error below 1e-3 off-node where the linear
+            read reaches several percent at small tau.
 
     Examples
     --------
@@ -509,6 +520,7 @@ class WavePrecomp:
     z_max: float | None = None
     catalog_z_range: tuple[float, float] | None = None
     igm_fold: str = "auto"
+    eb_tau_nodes: str = "linear"
 
     band_integration: str | None = None
     """How the multiplicative dust screen is integrated through each bandpass.
@@ -612,6 +624,7 @@ class WavePrecomp:
         "effective_wavelength",
     )
     _VALID_IGM_FOLD: ClassVar[tuple[str, ...]] = ("node", "exact", "auto")
+    _VALID_EB_TAU_NODES: ClassVar[tuple[str, ...]] = ("linear", "geometric")
 
     def __post_init__(self):
         """Resolve the band-integration scheme once, in one place.
@@ -623,6 +636,11 @@ class WavePrecomp:
         the same answer, and :attr:`n_subbands` / :attr:`taylor_correction`
         are left holding the concrete values that scheme implies.
         """
+        if self.eb_tau_nodes not in self._VALID_EB_TAU_NODES:
+            raise ValueError(
+                f"eb_tau_nodes={self.eb_tau_nodes!r} is not a legal value. "
+                f"Choose one of {', '.join(map(repr, self._VALID_EB_TAU_NODES))}."
+            )
         scheme = self.band_integration
         legacy_passed = self.n_subbands is not None or self.taylor_correction is not None
 
@@ -13136,6 +13154,11 @@ class SEDModel(_ModelRuntime):
                     c,
                     nebular_from_grid=True,
                     nebular_eb_tau_grids=tau_grids,
+                    nebular_eb_tau_log_offset=(
+                        None if eb_lut.tau_log_offset is None else float(eb_lut.tau_log_offset)
+                    )
+                    if tau_grids is not None
+                    else None,
                     exact_nebular_energy_balance=exact_nebular_energy_balance,
                 )
                 if isinstance(c, dust_types)
@@ -13299,12 +13322,23 @@ class SEDModel(_ModelRuntime):
         from tengri.components.dust.attenuation import resolve_bc_diff_law_params
         from tengri.components.dust.component import DustAttenuationSEDComponent
         from tengri.components.dust.energy_balance_precompute import (
+            EB_TAU_LOG_OFFSET,
             build_energy_balance_lut,
             build_energy_balance_lut_over_z,
             build_energy_balance_lut_with_slopes,
         )
         from tengri.components.dust.two_component import DustSEDComponent
         from tengri.components.nebular.component import NebularSEDComponent
+
+        wp = self._approx_config_wave
+        geometric = wp is not None and getattr(wp, "eb_tau_nodes", "linear") == "geometric"
+        tau_log_offset = EB_TAU_LOG_OFFSET if geometric else None
+
+        def _tau_axis(lo, hi):
+            if not geometric:
+                return jnp.linspace(lo, hi, 24)
+            c = EB_TAU_LOG_OFFSET
+            return jnp.exp(jnp.linspace(jnp.log(lo + c), jnp.log(hi + c), 24)) - c
 
         lut = None
         dust = next(
@@ -13367,7 +13401,7 @@ class SEDModel(_ModelRuntime):
                     if name == "dust_tau_v" and "dust_tau_v" in free:
                         dist = self.spec.get_distribution("dust_tau_v")
                         lo, hi = float(dist.bounds[0]), float(dist.bounds[1])
-                        return jnp.linspace(lo, hi, 24)
+                        return _tau_axis(lo, hi)
                     return jnp.asarray([_required_fixed_value(fixed, name)])
 
                 tau_v_grid = _grid_single("dust_tau_v")
@@ -13407,6 +13441,7 @@ class SEDModel(_ModelRuntime):
                     lyc_in_energy_balance=lyc_in_energy_balance,
                     tau_bc_grid=jnp.asarray([0.0]),
                     tau_diff_grid=tau_v_grid,
+                    tau_log_offset=tau_log_offset,
                 )
                 if z_nodes is None:
                     lut = build_energy_balance_lut_with_slopes(
@@ -13473,7 +13508,7 @@ class SEDModel(_ModelRuntime):
                     if name in free:
                         dist = self.spec.get_distribution(name)
                         lo, hi = float(dist.bounds[0]), float(dist.bounds[1])
-                        return jnp.linspace(lo, hi, 24)
+                        return _tau_axis(lo, hi)
                     return jnp.asarray([_required_fixed_value(fixed, name)])
 
                 if dust.config.parameterization == "tauv_mu":
@@ -13483,7 +13518,7 @@ class SEDModel(_ModelRuntime):
                     def _hull(lo, hi):
                         if hi - lo <= 0.0:
                             return jnp.asarray([lo])
-                        return jnp.linspace(lo, hi, 24)
+                        return _tau_axis(lo, hi)
 
                     def _span(name):
                         if name in free:
@@ -13521,6 +13556,7 @@ class SEDModel(_ModelRuntime):
                     fesc_exact=_fesc_exact,
                     lyc_reprocessed_by=dust.config.lyc_reprocessed_by,
                     lyc_escape_geometry=dust.config.lyc_escape_geometry,
+                    tau_log_offset=tau_log_offset,
                 )
             elif not is_single_component:
                 # Two-component: use the standard LUT builder
@@ -13545,6 +13581,7 @@ class SEDModel(_ModelRuntime):
                     fesc_exact=_fesc_exact,
                     lyc_reprocessed_by=dust.config.lyc_reprocessed_by,
                     lyc_escape_geometry=dust.config.lyc_escape_geometry,
+                    tau_log_offset=tau_log_offset,
                 )
 
         if lut is None and decline is None:
