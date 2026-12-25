@@ -2543,6 +2543,30 @@ def _start_fn(sampler_init, log_posterior_2arg):
     return start
 
 
+#: Broadcast arrays below this size [bytes] are left to JAX, which copies them per device.
+_SHARE_MIN_BYTES = 2**20
+
+
+def _on_every_device(tree, devices, sharding):
+    """Return ``tree`` replicated over ``devices``; CPU devices view one buffer.
+
+    JAX replicates an argument by copying it to every device, again on each call, even
+    where the devices are host CPU devices with the same memory. ``sharding`` is the fully
+    replicated sharding over ``devices``.
+    """
+    if any(device.platform != "cpu" for device in devices):
+        return tree
+
+    def share(x):
+        if not isinstance(x, jax.Array) or x.nbytes < _SHARE_MIN_BYTES:
+            return x
+        host = np.asarray(x)
+        views = [jax.device_put(host, device, may_alias=True) for device in devices]
+        return jax.make_array_from_single_device_arrays(x.shape, sharding, views)
+
+    return jax.tree.map(share, tree)
+
+
 def _one_chain_per_device(fn, devices, in_axes):
     """Return ``fn`` mapped over the leading axis, one entry on each of ``devices``.
 
@@ -2569,7 +2593,17 @@ def _one_chain_per_device(fn, devices, in_axes):
         out_specs=per_chain.spec,
         check_vma=False,
     )
-    return jax.jit(mapped, in_shardings=placed, out_shardings=per_chain)
+    program = jax.jit(mapped, in_shardings=placed, out_shardings=per_chain)
+
+    def run(*args):
+        return program(
+            *(
+                _on_every_device(arg, devices, common) if axis is None else arg
+                for arg, axis in zip(args, in_axes, strict=True)
+            )
+        )
+
+    return run
 
 
 @memo_owned()

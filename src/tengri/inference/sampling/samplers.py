@@ -17,6 +17,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri.config.exceptions import warn_measured
+from tengri.inference.backends.mcmc.nuts import _ebfmi_per_chain, _tree_depth_stats
 from tengri.inference.curvature import derivatives
 from tengri.inference.newton import newton_polish
 from tengri.inference.owned_programs import memo_owned
@@ -187,13 +188,23 @@ def _chain_runner(family: str, *, force_dense: bool = False):
             chain_jitter=_jitter(cfg, target),
         )
         position, divergent = draws.position, draws.divergent
+        expansions, energy = draws.extras.get("expansions"), draws.extras.get("energy")
         if n_chains == 1:
             position = position[None]
             divergent = None if divergent is None else divergent[None]
+            expansions = None if expansions is None else expansions[None]
+            energy = None if energy is None else energy[None]
         position = position[:, n_burn:]
         divergent = None if divergent is None else divergent[:, n_burn:]
         record = divergence_record(divergent)
         diagnostics = {"step_size": float(jnp.mean(step_size)), "n_warmup": cfg["n_warmup"]}
+        if expansions is not None:
+            diagnostics.update(_tree_depth_stats(expansions[:, n_burn:], cfg["max_num_doublings"]))
+        if energy is not None:
+            ebfmi = _ebfmi_per_chain(energy[:, n_burn:], n_chains, cfg["n_samples"])
+            if ebfmi is not None:
+                diagnostics["ebfmi_per_chain"] = [float(v) for v in ebfmi]
+                diagnostics["ebfmi_min"] = float(jnp.nanmin(ebfmi))
         if record:
             diagnostics["divergent"] = int(record["n_divergent"])
             diagnostics["divergent_mask"] = np.asarray(record["divergent_mask"]).reshape(-1)
