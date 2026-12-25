@@ -112,7 +112,8 @@ Full detail: `docs/dev/notebook_orchestration_oom.md`.
 - **BPASS surviving mass is not metallicity-dependent.** No surviving-mass table exists for the BPASS grids (`src/tengri/data/ssp_mass_remaining/PROVENANCE.md`). A BPASS build refuses the default source. Pass `mass_remaining="dsps_fit"` to use DSPS's metallicity-independent fit, which does not track the metallicity dependence of the surviving mass.
 - **One filter convention per `Photometry`.** Every band in a `Photometry` object uses one convention: `"bessell"` (photon-counting, the default) or `"energy"` (CIGALE's energy-type bands such as 2MASS, MIPS, PACS and SPIRE). The two conventions differ by 5 to 40 mmag (about 0.5 to 4 %) depending on band and SED slope. Set the convention to match each detector, and expect that error on bolometer bands if they are measured under the photon-counting convention.
 - **AGN torus:** `agn/torus.py` toy models are not for science. Use
-  `agn_model="skirtor"` (Stalevski et al. 2016).
+  the composable recipe: `agn_model="composable", agn_disc_block="skirtor",
+  agn_torus_block="skirtor", agn_norm="cigale_joint"` (Stalevski et al. 2016).
 - **Dust IR emission templates** must be loaded from `data/`; analytic
   fallbacks are not suitable for science.
 - **Dust emission JIT scaling:** DL07-family dust-emission models (DL07, DL14, and tabulated variants) build very large JIT graphs when `dust_umin` is left free in the sampler. The compiled graph can exceed 2 GB, causing slowdowns (~150× slower) in nested sampling backends. Workarounds: (1) fix `dust_umin` rather than fitting it, or (2) use fixed-redshift models where the precomputation (`approx=WavePrecomp()`) amortizes the graph across many calls. Technical details are tracked in the repository's engineering notes ([docs/dev/known_bugs.md on GitHub](https://github.com/suchethac/tengri/blob/main/docs/dev/known_bugs.md)).

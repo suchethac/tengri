@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""The scipy MAP stop gate reuses the gradient already computed at scipy's stop.
+"""A MAP fit compiles no gradient program twice when scipy stops.
 
-The cheap gate (scipy success and max |grad| < gtol) used to call
-``compiled_value_and_grad`` on the same loss, which compiled a second value-and-gradient
-program (several seconds cold) to re-evaluate a point that ``_run_map_scipy`` had just
-evaluated through ``grad_fn``. The contract pinned here:
+``_run_map_scipy`` has the value and gradient at scipy's stop from its own ``grad_fn``. The
+cheap gate (scipy success and max |grad| < gtol) reads them, and the certificate behind the
+gate does not evaluate them again. The contract pinned here:
 
-* a converged fit that passes the cheap gate never calls ``compiled_value_and_grad``;
+* a converged fit that passes the cheap gate never reaches the certificate;
 * the gate's diagnostics equal the gradient at scipy's returned point, computed
   independently through the fitter's own ``grad_fn``;
+* the certificate traces the loss no more often than one ``stationarity`` measurement does;
 * a run that stops short of convergence still reaches the certificate, and does not raise.
 """
 
@@ -21,6 +21,7 @@ from jax.flatten_util import ravel_pytree
 
 from tengri.inference.backends import map_dispatch
 from tengri.inference.context import InferenceContext
+from tengri.inference.map_stationarity import stationarity
 from tests.contract import test_map_certificate_gate as gate
 
 # Fixtures and helpers shared with the certificate-gate contract tests.
@@ -32,24 +33,37 @@ _fitter = gate._fitter
 pytestmark = pytest.mark.contract
 
 
-@pytest.fixture
-def derivative_calls(monkeypatch):
-    """Count calls to ``compiled_value_and_grad``, leaving its behavior unchanged."""
-    real = map_dispatch.compiled_value_and_grad
+def _counted_quadratic():
+    """A fresh quadratic loss with its minimum at 1, and the list its evaluations append to."""
     calls = []
 
-    def counted(loss):
+    def loss(vec):
         calls.append(1)
-        return real(loss)
+        return jnp.sum((vec - 1.0) ** 2)
 
-    monkeypatch.setattr(map_dispatch, "compiled_value_and_grad", counted)
-    return calls
+    return loss, calls
 
 
-def test_converged_fit_does_not_build_a_second_gradient_program(converging_fit, derivative_calls):
+def test_converged_fit_never_reaches_the_certificate(converging_fit, certify_calls):
     _, post, _ = converging_fit()
     assert post.diagnostics["map_converged"] is True
-    assert derivative_calls == []
+    assert certify_calls == []
+
+
+def test_certificate_compiles_only_the_stationarity_program():
+    """At a stationary point no round runs, so every trace of the loss is the measurement's."""
+    minimum = jnp.ones(4)
+    reference, reference_calls = _counted_quadratic()
+    stationarity(reference, minimum)
+
+    loss, calls = _counted_quadratic()
+    *_, stationary, attempts, reason = map_dispatch._certify_map_point(
+        loss, minimum, n_steps=1, gtol=1e-6
+    )
+
+    assert (stationary, attempts, reason) == (True, 1, None)
+    assert len(reference_calls) > 0
+    assert len(calls) == len(reference_calls)
 
 
 def test_gate_diagnostics_match_the_gradient_at_scipy_stop(converging_fit):
