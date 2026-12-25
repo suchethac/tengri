@@ -722,7 +722,7 @@ class TestCatalogBatchPhysics:
     """Catalog batch fitting infrastructure.
 
     Bagpipes: fit_catalog — MPI, checkpoint, auto-catalog.
-    Tengri: fit_batch + catalog_summary + Posterior save/load.
+    Tengri: Catalog.fit + catalog_summary + Posterior save/load.
     """
 
     def test_posterior_save_load_roundtrip(self):
