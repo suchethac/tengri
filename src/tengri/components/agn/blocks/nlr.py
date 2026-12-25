@@ -120,6 +120,7 @@ def nlr_analytic_block(
     agn_nlr_cf: float = DEFAULT_AGN_NLR_CF,
     agn_nlr_fwhm_kms: float = DEFAULT_AGN_NLR_FWHM_KMS,
     agn_nlr_line_efficiency: float = DEFAULT_AGN_NLR_LINE_EFFICIENCY,
+    agn_nlr_tie_doublets: bool = False,
     **_params,
 ) -> tuple[Array, Array]:
     r"""Analytic NLR (Richardson+2014 line ratios + Gaussian broadening).
@@ -137,6 +138,7 @@ def nlr_analytic_block(
         covering_fraction=agn_nlr_cf,
         fwhm_kms=agn_nlr_fwhm_kms,
         line_efficiency=agn_nlr_line_efficiency,
+        tie_doublets=agn_nlr_tie_doublets,
     )
     L_lambda = L_nu * (_C_AA_PER_S / wave_aa**2)
     return jnp.zeros_like(L_lambda), L_lambda
