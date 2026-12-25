@@ -2316,26 +2316,30 @@ def _evaluate_stencils(grid: jnp.ndarray, stencils, kinds) -> jnp.ndarray:
     return reduced
 
 
-def _window_cubic_inputs(yn, xs, cell, xq):
-    """The cell's node values, tangents and normalized coordinate for one window."""
+def _window_nodes(yn, xs, cell):
+    """The cell's two node values and two tangents ``(y0, y1, m0, m1)`` for one window."""
+    slopes = _pchip_slopes(xs, yn)
+
+    def at(a, i):
+        return jax.lax.dynamic_index_in_dim(a, i, axis=0, keepdims=False)
+
+    return at(yn, cell), at(yn, cell + 1), at(slopes, cell), at(slopes, cell + 1)
+
+
+def _cell_coordinate(xs, cell, xq):
+    """Cell width ``h`` and normalized coordinate ``t`` of the query."""
     x0 = xs[cell]
     h = xs[cell + 1] - x0
-    y0 = jax.lax.dynamic_index_in_dim(yn, cell, axis=0, keepdims=False)
-    y1 = jax.lax.dynamic_index_in_dim(yn, cell + 1, axis=0, keepdims=False)
-    slopes = _pchip_slopes(xs, yn)
-    m0 = jax.lax.dynamic_index_in_dim(slopes, cell, axis=0, keepdims=False)
-    m1 = jax.lax.dynamic_index_in_dim(slopes, cell + 1, axis=0, keepdims=False)
-    t = (xq - x0) / h
-    return y0, y1, h, m0, m1, t
+    return h, (xq - x0) / h
 
 
-def _unit_window_cubic(yn, xs, cell, xq):
-    """Hermite cubic through a window whose node values are already O(1) (see below).
+def _hermite_value(nodes, h, t):
+    """Hermite cubic as weights times node values.
 
-    Weights times node values: exactly ``y0`` at ``t = 0`` and ``y1`` at ``t = 1`` (the
-    weights are 0 and 1 there), which is the node-exactness the lookups promise.
+    Exactly ``y0`` at ``t = 0`` and ``y1`` at ``t = 1`` (the weights are 0 and 1 there),
+    which is the node-exactness the lookups promise.
     """
-    y0, y1, h, m0, m1, t = _window_cubic_inputs(yn, xs, cell, xq)
+    y0, y1, m0, m1 = nodes
     t2 = t * t
     t3 = t2 * t
     return (
@@ -2346,10 +2350,10 @@ def _unit_window_cubic(yn, xs, cell, xq):
     )
 
 
-def _unit_window_cubic_tangent_form(yn, xs, cell, xq):
-    """The same cubic in the node difference, for the derivative (reverse mode) only.
+def _hermite_difference_form(nodes, h, t):
+    """The same cubic in the node difference, and its derivative in ``t``; for tangents only.
 
-    The weights-times-values form above is exact at the nodes, but its reverse pass forms
+    The weights-times-values form is exact at the nodes, but its reverse pass forms
     ``ct * y0`` and ``ct * y1`` against opposite-sign weight derivatives and subtracts two
     large products. Next to a node where the slope is ~1e3 times smaller than the values (the
     face-on edge of the Fritz library) float32 round-off in each product is amplified by that
@@ -2358,17 +2362,20 @@ def _unit_window_cubic_tangent_form(yn, xs, cell, xq):
     the large terms. Its value is not node-exact (up to 2e-7 of the node scale in float32 at
     ``t = 1``), so only the tangent of :func:`_scaled_window_cubic` is taken through it.
     """
-    y0, y1, h, m0, m1, t = _window_cubic_inputs(yn, xs, cell, xq)
+    y0, y1, m0, m1 = nodes
     d = y1 - y0
     hm0 = h * m0
     hm1 = h * m1
-    return y0 + t * (hm0 + t * ((3.0 * d - 2.0 * hm0 - hm1) + t * (hm0 + hm1 - 2.0 * d)))
+    c2 = 3.0 * d - 2.0 * hm0 - hm1
+    c3 = hm0 + hm1 - 2.0 * d
+    return y0 + t * (hm0 + t * (c2 + t * c3)), hm0 + t * (2.0 * c2 + 3.0 * t * c3)
 
 
 @jax.custom_jvp
 def _scaled_window_cubic(ys, scale, xs, cell, xq):
     """``scale * cubic(ys / scale)`` for a power-of-two ``scale`` of shape ``(1, ...)``."""
-    return scale[0] * _unit_window_cubic(ys / scale, xs, cell, xq)
+    h, t = _cell_coordinate(xs, cell, xq)
+    return scale[0] * _hermite_value(_window_nodes(ys / scale, xs, cell), h, t)
 
 
 def _scaled_window_cubic_jvp(primals, tangents):
@@ -2380,31 +2387,33 @@ def _scaled_window_cubic_jvp(primals, tangents):
     carries the scale. Autodiff of ``scale * cubic(ys / scale)`` would form the node
     cotangent as ``(ct * scale) * weights / scale``, and for a table of ~1e-37 (float32)
     or ~1e-300 (float64) the middle product underflows.
+
+    The limiter is evaluated once: the cubic is linear in ``(y0, y1, m0, m1)``, so the data
+    tangent is the cubic of their tangents, and the tangents ``m0, m1`` do not depend on the
+    query. Second derivatives then differentiate one copy of it (#3884).
     """
     ys, scale, xs, cell, xq = primals
     d_ys, _, d_xs, _, d_xq = tangents
     yn = ys / scale
-    value = scale[0] * _unit_window_cubic(yn, xs, cell, xq)
-    tangent = jnp.zeros_like(value)
-    if not isinstance(d_ys, SymbolicZero):
-        tangent = (
-            tangent
-            + jax.jvp(lambda y: _unit_window_cubic_tangent_form(y, xs, cell, xq), (yn,), (d_ys,))[
-                1
-            ]
-        )
-    coords = [(c, d) for c, d in ((xs, d_xs), (xq, d_xq)) if not isinstance(d, SymbolicZero)]
-    if coords:
-        primals_c = tuple(c for c, _ in coords)
-        tangents_c = tuple(d for _, d in coords)
+    h, t = _cell_coordinate(xs, cell, xq)
+    if isinstance(d_ys, SymbolicZero):
+        nodes = _window_nodes(yn, xs, cell)
+        tangent = None
+    else:
+        nodes, d_nodes = jax.jvp(lambda y: _window_nodes(y, xs, cell), (yn,), (d_ys,))
+        tangent = _hermite_difference_form(d_nodes, h, t)[0]
+    value = scale[0] * _hermite_value(nodes, h, t)
+    if tangent is None:
+        tangent = jnp.zeros_like(value)
+    if not isinstance(d_xq, SymbolicZero):
+        tangent = tangent + scale[0] * (_hermite_difference_form(nodes, h, t)[1] * (d_xq / h))
+    if not isinstance(d_xs, SymbolicZero):
 
-        def at_coords(*cs):
-            args = {"xs": xs, "xq": xq}
-            names = [n for n, d in (("xs", d_xs), ("xq", d_xq)) if not isinstance(d, SymbolicZero)]
-            args.update(dict(zip(names, cs, strict=True)))
-            return _unit_window_cubic_tangent_form(yn, args["xs"], cell, args["xq"])
+        def at_axis(axis):
+            h_a, t_a = _cell_coordinate(axis, cell, xq)
+            return _hermite_difference_form(_window_nodes(yn, axis, cell), h_a, t_a)[0]
 
-        tangent = tangent + scale[0] * jax.jvp(at_coords, primals_c, tangents_c)[1]
+        tangent = tangent + scale[0] * jax.jvp(at_axis, (xs,), (d_xs,))[1]
     return value, tangent
 
 
