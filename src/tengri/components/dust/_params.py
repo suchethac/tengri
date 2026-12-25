@@ -763,6 +763,63 @@ ATTENUATION_PARAMS: tuple[ParamDeclaration, ...] = (
         "must be >= -0.1",
         free_prior=Uniform(-0.005, 0.1, "Li et al. c4 UV bump amplitude", default=0.0519),
     ),
+    # ── Sommovigo et al. (2026) dust law parameters (#1091) ──────────────────
+    # Four shape parameters of the symbolic-regression attenuation law from
+    # Sommovigo et al. (2026, ApJ, submitted; arXiv:2606.10027), Eq. 7.
+    # Read only by the sommovigo2026 law: B0 bump amplitude, B1,s and B2,s
+    # rescaled FUV slope and UV->optical curvature, B3 large-scale slope.
+    # All defaults sit at the center of the paper's Fig. 5 parameter space
+    # (B0 ~= 1.86, B1,s ~= -0.074, B2,s ~= 0.782, B3 ~= 3.28).
+    #
+    # B0 >= 0 and B3 >= 0 are hard constraints (paper Sec. 4.5). B1 and B2 are
+    # "effectively unconstrained" in the paper's fits, so their free_prior
+    # ranges are wide and symmetric-ish around zero. The user-facing names are
+    # the rescaled B1,s = 1e-3*B1 and B2,s = 1e-3*B2, per the paper's own
+    # recommendation (§4.5) so inferred parameters are O(1) and numerically
+    # stable under gradient-based fitting.
+    #
+    # These resolve to wildcard_fixed_inactive under every other law, so they
+    # can never free under li08/calzetti/etc. -- avoiding the #1488 silent-failure
+    # class that li08's own c1-c4 hit (they were declared but never threaded).
+    ParamDeclaration(
+        "dust_B0",
+        Fixed(1.86),
+        "Sommovigo+2026 bump amplitude B0 (2217.9 A, >= 0)",
+        lambda lo, hi: lo >= 0,
+        "must be >= 0",
+        # Free prior, not the paper's Fig. 5 central range (0.33 - 3.39): that
+        # range is where the fitted curves cluster, it is not a defensible
+        # prior. B0 = 0 gives the bump-free curve (paper Sec. 4.5), so the
+        # lower bound is exactly 0.0. The ceiling is 10.0, well above the
+        # Fig. 5 top rung, and Eq. 7 stays finite across the full 912 A -
+        # 30000 A grid over this whole box.
+        free_prior=Uniform(0.0, 10.0, "Sommovigo+2026 bump amplitude B0", default=1.86),
+    ),
+    ParamDeclaration(
+        "dust_B1s",
+        Fixed(-0.074),
+        "Sommovigo+2026 rescaled FUV slope B1,s = 1e-3*B1",
+        free_prior=Uniform(-0.5, 0.5, "Sommovigo+2026 FUV slope B1,s", default=-0.074),
+    ),
+    ParamDeclaration(
+        "dust_B2s",
+        Fixed(0.782),
+        "Sommovigo+2026 rescaled UV->optical curvature B2,s = 1e-3*B2",
+        free_prior=Uniform(-0.5, 2.5, "Sommovigo+2026 transition curvature B2,s", default=0.782),
+    ),
+    ParamDeclaration(
+        "dust_B3",
+        Fixed(3.28),
+        "Sommovigo+2026 large-scale UV-to-optical slope B3 (>= 0)",
+        lambda lo, hi: lo >= 0,
+        "must be >= 0",
+        # Free prior, not the paper's Fig. 5 central range (1.61 - 4.96).
+        # Wider on both sides of it: 0.0 below the Fig. 5 floor and 10.0
+        # above its ceiling, while staying in the domain where Eq. 7 is finite
+        # (term3 = exp(B3 * (tanh(c4) - tanh(c4 * x))) is finite for B3 in
+        # this range over the full 912 A - 30000 A grid).
+        free_prior=Uniform(0.0, 10.0, "Sommovigo+2026 large-scale slope B3", default=3.28),
+    ),
     # ── UV bump center and width: noll09 and salim_sbl18 (#2542) ─────────────
     # The two bump-profile parameters (wavelength center and FWHM) are read by
     # noll09 and salim_sbl18 when they apply a Drude profile UV bump to the
@@ -828,6 +885,10 @@ DEFAULT_DUST_C1 = declared_default(ATTENUATION_PARAMS, "dust_c1")
 DEFAULT_DUST_C2 = declared_default(ATTENUATION_PARAMS, "dust_c2")
 DEFAULT_DUST_C3 = declared_default(ATTENUATION_PARAMS, "dust_c3")
 DEFAULT_DUST_C4 = declared_default(ATTENUATION_PARAMS, "dust_c4")
+DEFAULT_DUST_B0 = declared_default(ATTENUATION_PARAMS, "dust_B0")
+DEFAULT_DUST_B1S = declared_default(ATTENUATION_PARAMS, "dust_B1s")
+DEFAULT_DUST_B2S = declared_default(ATTENUATION_PARAMS, "dust_B2s")
+DEFAULT_DUST_B3 = declared_default(ATTENUATION_PARAMS, "dust_B3")
 DEFAULT_DUST_BUMP_X0 = declared_default(ATTENUATION_PARAMS, "dust_bump_x0")
 DEFAULT_DUST_BUMP_GAMMA = declared_default(ATTENUATION_PARAMS, "dust_bump_gamma")
 # No per-screen counterparts of the five constants above: the 12 per-screen

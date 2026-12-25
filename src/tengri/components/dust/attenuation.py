@@ -76,6 +76,10 @@ from jax.scipy.special import erf as _erf
 from tengri._deprecated import renamed_kwarg as renamed_kwarg
 from tengri.components.dust._params import (
     CONROY2010_BUMP_STRENGTH_DEFAULT,
+    DEFAULT_DUST_B0,
+    DEFAULT_DUST_B1S,
+    DEFAULT_DUST_B2S,
+    DEFAULT_DUST_B3,
     DEFAULT_DUST_BUMP_GAMMA,
     DEFAULT_DUST_BUMP_STRENGTH,
     DEFAULT_DUST_BUMP_X0,
@@ -2961,3 +2965,159 @@ def gordon23(wavelength: jnp.ndarray) -> jnp.ndarray:
             "gordon23 dust law. Install with: pip install dust-extinction"
         )
     return _make_grain_law(*_G23_RV31)(wavelength)
+
+
+@register_dust_law(
+    "sommovigo2026",
+    citation="Sommovigo, Bartlett, Cochrane, Ho, Lovell & Somerville 2026 (ApJ, submitted), arXiv:2606.10027, Eq. 7",
+    short_doc="Sommovigo+2026 four-parameter symbolic-regression attenuation law from TNG+SKIRT",
+    status="production",
+)
+def sommovigo2026(
+    wavelength: jnp.ndarray,
+    dust_B0: float = DEFAULT_DUST_B0,
+    dust_B1s: float = DEFAULT_DUST_B1S,
+    dust_B2s: float = DEFAULT_DUST_B2S,
+    dust_B3: float = DEFAULT_DUST_B3,
+) -> jnp.ndarray:
+    r"""Sommovigo et al. (2026) four-parameter symbolic-regression attenuation law.
+
+    Derived via symbolic regression against 237,588 synthetic attenuation curves from
+    TNG50/TNG100 galaxies post-processed with SKIRT radiative transfer (MW, SMC and
+    stellar dust mixtures; Weingartner & Draine 2001 / Hirashita & Aoyama 2019 grain models).
+
+    The functional form (their Eq. 7) predicts the attenuation curve shape from grain
+    physics + geometry rather than fitting to a handful of local starbursts. On the
+    paper's simulated TNG50/TNG100 attenuation curves, over its fitted wavelength domain
+    (below 1 micron; Section 2, "Simulated attenuation curves"), it recovers the input
+    curves and emergent fluxes more accurately than Li+2008 and Salim+2018/Noll+2009
+    (Section 5, "Application to synthetic attenuation curves from local galaxies"), and
+    its free parameters are markedly less correlated.
+
+    With x = lambda/lambda_V and lambda_V = 5542 A:
+
+    .. math::
+
+        A_lambda/A_V = B0 * [exp(-c1 (x - c0)^2) - exp(-c1 (1 - c0)^2)]
+                + [B1 + B2 (x - c2)] * (x - c2) * (exp(-c3 x) - exp(-c3))
+                + exp[B3 * (tanh(c4) - tanh(c4 * x))]
+
+    Fixed constants (fitted once; identical for every curve):
+
+    - c0 = 0.4002 (bump center at 2217.9 A)
+    - c1 = 285.6 (Gaussian width parameter, sigma = 1/sqrt(2*c1) approx 0.04)
+    - c2 = 0.2092 (transition curvature offset)
+    - c3 = 9.223 (exponential decay scale)
+    - c4 = 1.016 (tanh scale)
+
+    Four free parameters (per galaxy / sightline):
+
+    - B0 (>= 0): 2217.9 A bump amplitude. Set to 0 for bump-free curves.
+    - B1,s = 10^-3 * B1: FUV slope (rescaled for numerical stability;
+      all inferred parameters are O(1)).
+    - B2,s = 10^-3 * B2: UV->optical transition curvature (rescaled for
+      numerical stability).
+    - B3 (>= 0): large-scale UV-to-optical slope / FUV rise.
+
+    The form guarantees A_lambda/A_V = 1 at lambda = lambda_V = 5542 A
+    by construction (both the Gaussian and the middle term vanish there).
+
+    Approximation domain: this law is strictly valid only below 1 micron. As stated in
+    the paper (Section 2): "in this work we only consider wavelengths below 1 $\mu$m since we
+    are not attempting to model infrared thermal re-emission". Beyond 1 $\mu$m, the expression
+    is an extrapolation and can become negative; tengri floors k at 0 in this regime.
+
+    With the default parameter values near the center of the Fig. 5 parameter space
+    (B0 ~= 1.86, B1,s ~= -0.074, B2,s ~= 0.782, B3 ~= 3.28):
+
+    - At 1.0 micron: A_lambda/A_V ~= +0.366
+    - At 1.52 micron: A_lambda/A_V = 0 (sign change)
+    - At 2 micron: A_lambda/A_V ~= -0.398
+    - At 5 micron: A_lambda/A_V ~= -5.47
+
+    Parameters
+    ----------
+    wavelength : array, shape (n_wave,)
+        Wavelength grid in Angstrom.
+    dust_B0 : float, optional
+        2217.9 A bump amplitude. Must be >= 0. Default: 1.86.
+    dust_B1s : float, optional
+        Rescaled FUV slope B1,s = 10^-3 * B1. Default: -0.074.
+    dust_B2s : float, optional
+        Rescaled UV->optical curvature B2,s = 10^-3 * B2. Default: 0.782.
+    dust_B3 : float, optional
+        Large-scale UV-to-optical slope B3. Must be >= 0. Default: 3.28.
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Normalized attenuation curve k(lambda), where k(5500 A) = 1. [dimensionless]
+
+    Notes
+    -----
+    JIT-compatible: yes, all operations are jnp primitives.
+
+    Gradient-safe: yes, differentiable everywhere via jax.grad.
+
+    Renormalization: the raw form gives k(5542 A) = 1 by construction; the returned
+    curve is divided by its value at 5500 A to conform to tengri's convention
+    k(5500 A) = 1 (see _calzetti_l02_kprime, li08, etc.). This corrects the ~1.35%
+    offset at the pivot wavelength.
+
+    Citation: Sommovigo, L., Bartlett, D. J., Cochrane, R. K., Ho, M., Lovell, C. C.,
+    & Somerville, R. S. 2026, "Learning the Universe: The Structure of Dust Attenuation
+    Curves in Galaxy Simulations", ApJ, submitted, arXiv:2606.10027.
+
+    References
+    ----------
+    .. [1] L. Sommovigo, D. J. Bartlett, R. K. Cochrane, et al. 2026, "Learning the Universe:
+       The Structure of Dust Attenuation Curves in Galaxy Simulations", arXiv:2606.10027.
+       https://arxiv.org/abs/2606.10027
+    .. [2] Weingartner, J. C., & Draine, B. T. 2001, ApJ, 548, 296 (Milky Way grain model)
+    .. [3] Hirashita, H., & Aoyama, K. 2019, MNRAS, 482, 4262 (stellar dust model)
+    """
+    wave_um = wavelength / 1e4  # Angstrom -> micron
+    x = wave_um / 0.5542  # x = lambda / lambda_V, lambda_V = 5542 A
+
+    # Fixed constants from Eq. 7 (fitted once, identical for every curve)
+    c0 = 0.4002
+    c1 = 285.6
+    c2 = 0.2092
+    c3 = 9.223
+    c4 = 1.016
+
+    # Term 1: Gaussian bump (B0 controls amplitude)
+    # This term vanishes at x=1 by construction
+    term1 = jnp.exp(-c1 * (x - c0) ** 2) - jnp.exp(-c1 * (1 - c0) ** 2)
+
+    # Term 2: UV-optical transition with B1, B2
+    # This term vanishes at x=1 by construction
+    term2 = (
+        (dust_B1s * 1e3 + dust_B2s * 1e3 * (x - c2)) * (x - c2) * (jnp.exp(-c3 * x) - jnp.exp(-c3))
+    )
+
+    # Term 3: Large-scale UV-to-optical slope controlled by B3
+    # This term ensures k(1) = 1 by construction
+    term3 = jnp.exp(dust_B3 * (jnp.tanh(c4) - jnp.tanh(c4 * x)))
+
+    # Raw attenuation A_lambda / A_V (guaranteed = 1 at x = 1)
+    a_lam_over_av = dust_B0 * term1 + term2 + term3
+
+    # Normalize to k(5500 A) = 1 (tengri convention)
+    # Compute the law at 5500 A = 0.55 um
+    # x at 5500 A: x_5500 = 5500 / 5542
+    x_5500 = 5500.0 / 5542.0  # x = lambda/lambda_V at 5500 A
+    a_5500 = (
+        dust_B0 * (jnp.exp(-c1 * (x_5500 - c0) ** 2) - jnp.exp(-c1 * (1 - c0) ** 2))
+        + (
+            (dust_B1s * 1e3 + dust_B2s * 1e3 * (x_5500 - c2))
+            * (x_5500 - c2)
+            * (jnp.exp(-c3 * x_5500) - jnp.exp(-c3))
+        )
+        + jnp.exp(dust_B3 * (jnp.tanh(c4) - jnp.tanh(c4 * x_5500)))
+    )
+
+    # Return k(lambda) = (A_lambda/A_V) / (A_5500/A_V), so k(5500) = 1
+    k = a_lam_over_av / a_5500
+
+    return jnp.maximum(k, 0.0)
