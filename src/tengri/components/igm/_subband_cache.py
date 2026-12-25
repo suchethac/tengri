@@ -65,12 +65,14 @@ __all__ = [
 #: layout, dtype convention). Entries keyed with an older version are ignored.
 #: 3 -> 4: the sub-band node table is evaluated in one jitted program over z
 #: (#2769); values move by up to ~4e-14 relative from the eager per-z loop.
-_CACHE_VERSION = 5
+#: 5 -> 6: rest-grid and per-band transmissions weight the cell that holds the Ly-alpha
+#: step by the averages of T over each node's share of it.
+_CACHE_VERSION = 6
 
 #: Version of the exact-fold ratio table (:class:`ExactFoldRequest`), separate
 #: from :data:`_CACHE_VERSION` because the two tables change for different
 #: reasons. Bump when :mod:`tengri.components.igm.exact_fold` changes what it stores.
-_EXACT_FOLD_CACHE_VERSION = 6
+_EXACT_FOLD_CACHE_VERSION = 7
 #: 1 -> 2: the entry stores (ratio, with-IGM nodes) stacked, not the ratio alone.
 #: 2 -> 3: the cached with-IGM stellar nodes are weighted by the exact young/old split.
 #: 3 -> 4: sub-band integrals are read off node weights, not as differences of one
@@ -78,6 +80,7 @@ _EXACT_FOLD_CACHE_VERSION = 6
 #: 4 -> 5: the entry stores (ratio, nodes, folded integral, folded numerator) stacked (#3541).
 #: 5 -> 6: the entry stores (folded integral, folded numerator) only; the ratio and
 #: with-IGM nodes are not read from the table.
+#: 6 -> 7: the transmission weights are exact across the Ly-alpha step.
 
 #: File prefix of the exact-fold ratio tables; the node tables use the default.
 EXACT_FOLD_PREFIX = "igm_exact_fold"

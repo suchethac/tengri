@@ -72,17 +72,10 @@ class SubbandFold(NamedTuple):
 
 
 def _transmission(igm_model, wave_rest, z):
-    """IGM transmission on the rest grid, evaluated at observed wavelengths."""
-    from tengri.components.igm import igm_absorption
+    """IGM transmission as band-integral weights on the rest grid."""
+    from tengri.components.igm.edge_nodes import mean_igm_node_transmission
 
-    # The one frame conversion: T_IGM takes observed-frame wavelength, the SSP
-    # grid is rest-frame, and preintegrate_grid expects rest-frame templates.
-    return np.asarray(
-        igm_absorption(
-            wave_rest * (1.0 + z), z, igm_patchy=False, igm_model=igm_model, use_dla=False
-        ),
-        dtype=np.float64,
-    )
+    return np.asarray(mean_igm_node_transmission(wave_rest, z, igm_model), dtype=np.float64)
 
 
 def _transmission_table(igm_model, wave_rest, z_grid):
@@ -110,15 +103,13 @@ def _transmission_table(igm_model, wave_rest, z_grid):
     """
     import jax.numpy as jnp
 
-    from tengri.components.igm import igm_absorption
+    from tengri.components.igm.edge_nodes import mean_igm_node_transmission
     from tengri.utils.batching import vmap_chunked
 
     wave_rest_j = jnp.asarray(wave_rest, dtype=jnp.float64)
 
     def _one(z):
-        return igm_absorption(
-            wave_rest_j * (1.0 + z), z, igm_patchy=False, igm_model=igm_model, use_dla=False
-        )
+        return mean_igm_node_transmission(wave_rest_j, z, igm_model)
 
     table = vmap_chunked(_one)(jnp.asarray(z_grid, dtype=jnp.float64))
     return np.asarray(table, dtype=np.float64)

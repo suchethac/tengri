@@ -447,6 +447,7 @@ _CANONICAL_UNITS: dict[str, str] = {
     "log_L_x_agn_total": "dex",
     "log_Lnu_2keV_30deg": "dex",
     "igm_transmission": "",
+    "igm_band_transmission": "",
     "igm_rest_transmission_precomp": "",
     "igm_reach_filters_precomp": "",
     # Shock (MAPPINGS path)

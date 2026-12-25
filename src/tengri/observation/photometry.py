@@ -851,7 +851,7 @@ def project_photometry(state, params, photometry, *, dl_cm=None, flux_unit_log2=
     state : ForwardState
         Orchestrator output. Reads ``state.sed_intrinsic`` (rest-frame
         L_nu [erg/s/Hz]), ``state.wave`` (rest-frame Angstrom), and
-        optionally ``state.derived["igm_transmission"]`` (dimensionless,
+        optionally ``state.derived["igm_band_transmission"]`` (dimensionless,
         same shape as ``state.wave``).
     params : Mapping[str, jnp.ndarray]
         Parameter dict. Reads ``params["redshift"]`` for cosmology and
@@ -883,7 +883,7 @@ def project_photometry(state, params, photometry, *, dl_cm=None, flux_unit_log2=
     **Gradient-safe**: yes, all operations are JAX operations.
 
     **Composition pattern**: This kernel applies IGM attenuation internally
-    when ``state.derived["igm_transmission"]`` is present. The transmission
+    when ``state.derived["igm_band_transmission"]`` is present. The transmission
     curve captures the sharp Lyman break across broad photometric bands at
     high redshift (#932).
 
@@ -907,14 +907,17 @@ def project_photometry(state, params, photometry, *, dl_cm=None, flux_unit_log2=
 
     # IGM attenuation is an observed-frame transmission the IGM component
     # publishes on the rest grid (``T`` evaluated at ``wave_obs =
-    # wave*(1+z)``). Multiplying here, before redshifting in
-    # ``compute_flux_density_batch``, applies the full transmission curve
-    # (not a single per-band effective-wavelength factor) and captures the
+    # wave*(1+z)``, averaged over the cell that holds the Ly-alpha step).
+    # Multiplying here, before redshifting in ``compute_flux_density_batch``,
+    # applies the full transmission curve (not a single per-band
+    # effective-wavelength factor) and captures the
     # sharp Lyman break across broad bands at high redshift (#932).
     # ``T`` shares the rest grid with ``sed_rest``; the key is absent
     # (structural no-op) when IGM is disabled, so low-z / IGM-off models are
     # bit-unchanged.
-    igm_trans = state.derived.get("igm_transmission", None) if state.derived is not None else None
+    igm_trans = (
+        state.derived.get("igm_band_transmission", None) if state.derived is not None else None
+    )
     # The IGM and foreground screens multiply the grid; the lines are read at their own
     # wavelengths through the same two curves (#4255).
     screens = []

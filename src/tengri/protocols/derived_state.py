@@ -911,6 +911,10 @@ class DerivedState:
     log_L_x_agn_total: jnp.ndarray | None = None
     log_Lnu_2keV_30deg: jnp.ndarray | None = None
     igm_transmission: jnp.ndarray | None = None
+    # The same transmission as node weights of a band integral, shape (n_wave,),
+    # dimensionless. It differs at the two nodes around Ly-alpha, where the curve steps
+    # inside one grid cell: photometry reads this one, a spectrum reads the curve.
+    igm_band_transmission: jnp.ndarray | None = None
     # Milky Way foreground screen T(lambda) on the rest grid, shape (n_wave,), dimensionless:
     # the observed-frame transmission evaluated at wave_rest * (1 + z). Absent when no screen
     # is configured. Consumed by every projection, after the IGM factor.

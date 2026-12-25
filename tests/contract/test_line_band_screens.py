@@ -44,16 +44,23 @@ _LAWS = tuple(
 )
 #: Laws the birth-cloud + diffuse form takes in this guard: one of each family.
 _TWO_COMPONENT_LAWS = ("calzetti", "smc", "salim", "vw07_bc", "reddy15")
+#: Points per wavelength cell at which the reference evaluates the IGM transmission.
+_IGM_SAMPLES = 65
 _MW = {"ebmv_mw": 0.1, "law": "cardelli", "rv": 3.1}
 
 
-def _edge_filters(z: float):
-    """Two sharp-edged bands: Lyman alpha just inside one blue edge, 12 A below the other.
+def _edge_filters(z: float, outside: float | None = None):
+    """Two sharp-edged bands: Lyman alpha just inside one blue edge, just below the other.
 
     With the IGM on (z > 1) the first edge sits 30 A clear of the line: the line's IGM average
     and its band response are then separable. At 2.4 A, with the IGM step at the line center,
     the product of the two profile averages differs from the average of the product by 0.17%.
+    The second edge then sits ``outside`` = 60 A past the line, clear of the two nodes that
+    carry the step; an edge beside them is bounded by
+    :func:`test_a_filter_edge_beside_the_lyman_alpha_cell_is_bounded`.
     """
+    if outside is None:
+        outside = 60.0 if z > 1.0 else 12.0
     lya = 1216.0 * (1.0 + z)
     inside = 30.0 if z > 1.0 else 2.4
     edge_bands = [
@@ -62,7 +69,7 @@ def _edge_filters(z: float):
             trans=jnp.asarray([0.0, 0.6, 0.6, 0.0]),
             name=f"edge_{i}",
         )
-        for i, edge in enumerate((lya - inside, lya + 12.0))
+        for i, edge in enumerate((lya - inside, lya + outside))
     ]
     optical = FilterCurve(
         wave=jnp.asarray([4000.0, 4500.0, 5500.0, 6500.0]),
@@ -73,7 +80,9 @@ def _edge_filters(z: float):
 
 
 @functools.cache
-def _model(dust: str, law: str, igm: str, foreground: bool, z: float):
+def _model(
+    dust: str, law: str, igm: str, foreground: bool, z: float, outside: float | None = None
+):
     attenuation = {"type": "none"}
     if dust == "single_component":
         attenuation = {"type": dust, "law": law, "tau_v": 1.0}
@@ -93,7 +102,7 @@ def _model(dust: str, law: str, igm: str, foreground: bool, z: float):
     extra = {"foreground": _MW} if foreground else {}
     return SEDModel.build(
         ssp_data=synthetic_ionizing_ssp(),
-        observation=Observation(photometry=Photometry(filters=_edge_filters(z))),
+        observation=Observation(photometry=Photometry(filters=_edge_filters(z, outside))),
         approx=None,
         redshift=Fixed(z),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(8.0, 12.0)},
@@ -155,11 +164,17 @@ def _reference(model, params, z):
         )
         return dust, igm, fg
 
-    dust_n, igm_n, fg_n = screens(wave)
+    dust_n, _, fg_n = screens(wave)
     nodes = render_nebular_lines(neb.waves, intrinsic, wave, neb.sigma_kms)
     # The deposit leaves sed_intrinsic with the dust factor the nebular screen gives it.
     cont = jnp.asarray(state.sed_intrinsic) - nodes * dust_n
-    cont = cont * igm_n * fg_n
+    cont = cont * fg_n
+    if "igm" in chain:
+        # The IGM steps at Lyman alpha inside a cell: sample it there, not only at the nodes.
+        nodes_aa = np.asarray(wave)
+        fine = np.unique(np.linspace(nodes_aa[:-1], nodes_aa[1:], _IGM_SAMPLES))
+        cont = jnp.interp(fine, wave, cont) * igm_curve(fine * (1.0 + z))
+        wave = jnp.asarray(fine)
     dust_l, igm_l, fg_l = screens(neb.waves)
     lum = intrinsic * dust_l * fg_l  # the IGM enters through the profile integral
     del igm_l
@@ -223,6 +238,20 @@ def test_age_binned_screens_reach_the_lines():
 def test_igm_reaches_the_lines(igm):
     """Each IGM model at z = 2.5, Lyman alpha on the forest, to 3e-4."""
     _check(_model("none", "", igm, False, 2.5), 2.5)
+
+
+def test_a_filter_edge_beside_the_lyman_alpha_cell_is_bounded():
+    """A filter that opens in the cell next to the Lyman-alpha step is off by at most 3e-3.
+
+    The two nodes around the step carry its absorption, and the redder one is also an end of
+    the next cell: a filter that starts there sees part of the absorption, 0.17 % here.
+    """
+    model = _model("none", "", "inoue14", False, 2.5, outside=12.0)
+    params = _params(model)
+    got = np.asarray(model.predict_photometry(params))
+    error = np.abs(got / _reference(model, params, 2.5) - 1.0)
+    assert error[1] < 3e-3
+    assert np.all(error[[0, 2]] < 3e-4)
 
 
 def test_foreground_and_every_screen_together():

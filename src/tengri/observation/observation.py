@@ -2691,7 +2691,7 @@ class Observation:
 
         foreground_trans = state.derived.get("foreground_transmission")
         igm_trans = combine_observed_transmission(
-            state.derived.get("igm_transmission"), foreground_trans
+            state.derived.get("igm_band_transmission"), foreground_trans
         )
         igm_factor = None if foreground_trans is not None else state.derived.get("igm_phot_factor")
         eff_waves = state.derived.get("filter_eff_waves")
