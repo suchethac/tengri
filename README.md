@@ -51,7 +51,7 @@ pip install -e ".[all]"
 
 The `[all]` extra pulls in the optimizer and sampler backends (`optax`, `blackjax`) that the quick start below uses. A bare install can build models and predict but not fit.
 
-**Requirements:** Python ≥ 3.12, JAX ≥ 0.12.1 (≥ 0.4.20 on macOS), DSPS 0.4.6 or 0.4.7, NIFTy 8.5+ with the `re` extra.
+**Requirements:** Python ≥ 3.12, JAX ≥ 0.12.1 (≥ 0.6.1 on macOS), DSPS 0.4.6 or 0.4.7, NIFTy 8.5+ with the `re` extra.
 
 **JAX backends:**
 

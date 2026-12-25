@@ -197,14 +197,14 @@ def _galaxies(**channels):
     return [{"flux_obs": flux, "noise": _NOISE, **channels} for flux in _FLUXES]
 
 
-def _flat_problem(galaxies, factory=None):
+def _flat_problem(galaxies, factory=None, map_steps=0):
     """Build the flat problem for a two-galaxy photometry population."""
     from tengri.inference._hierarchical_flat import build_flat_problem
     from tengri.inference.hierarchical import PopulationFitter
 
     factory = _population_model_factory() if factory is None else factory
     fitter = PopulationFitter(factory, galaxies, _via_routing=True)
-    prob = build_flat_problem(fitter, key=jax.random.PRNGKey(0), map_steps=0)
+    prob = build_flat_problem(fitter, key=jax.random.PRNGKey(0), map_steps=map_steps)
     return prob, factory
 
 
@@ -266,6 +266,19 @@ def test_presence_zeroing_one_band_matches_the_fitter_built_with_that_presence()
     np.testing.assert_allclose(
         float(actual), _fitter_reference(prob, factory, galaxies), rtol=1e-10
     )
+
+
+def test_the_start_point_ignores_what_an_absent_band_holds():
+    def start(value):
+        full, masked = _galaxies()
+        flux = np.array(masked["flux_obs"], dtype=float)
+        flux[2] = value
+        masked = {**masked, "flux_obs": flux, "presence": np.array([1.0, 1.0, 0.0])}
+        return np.asarray(_flat_problem([full, masked], map_steps=5)[0].init_flat)
+
+    expected = start(0.0)
+    assert np.isfinite(expected).all()
+    np.testing.assert_array_equal(start(np.nan), expected)
 
 
 def test_data_mask_matches_the_closed_form_of_the_censored_likelihood():
