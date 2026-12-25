@@ -76,11 +76,13 @@ from tengri.components.nebular.nebular_grid_dust_build import (
     _nebular_screen_for,  # noqa: F401  (re-exported build helper)
     _nebular_subband_channels,
 )
-from tengri.components.stellar.reference_history import reference_history_params
+from tengri.components.stellar.reference_history import (
+    reference_history_params,
+    stellar_config_of,
+)
 from tengri.config.exceptions import PrecomputeRefusal, TengriError
 from tengri.observation.eline_marginalization import line_kinematics_at
 from tengri.parameters.resolve import merge_fixed_params
-from tengri.parameters.timing import reference_timing_fracs
 from tengri.parameters.translate import LOG10_ZSUN
 from tengri.protocols.component import declared_default
 from tengri.utils.filter_convention import FilterConvention
@@ -1101,6 +1103,56 @@ def _has_free_sfh(spec) -> bool:
     )
 
 
+def _sfh_shape_can_change(spec) -> bool:
+    """True when a draw can give a history of another shape than the one at build.
+
+    Any free ``sfh_*`` parameter does, except one amplitude on its own. With several
+    components their free amplitudes set the mixture, so they change the shape.
+    """
+    free = [str(n) for n in spec.free_params if str(n).startswith("sfh_")]
+    amplitudes = [n for n in free if _is_sfh_normalization(n)]
+    return len(free) > len(amplitudes) or len(amplitudes) > 1
+
+
+def _refuse_unrepresented_history(model):
+    """Refuse a per-Q_H table for a model whose star formation history can change (#4569).
+
+    The table holds line output per ionizing photon at the history it was built on. Where the
+    backend's per-photon lines depend on stellar age (``line_per_qh_depends_on_age``) that
+    table is right for that history only: not for a tabulated history, a free shape, or a
+    redshift that is an input, at which the history's timings are read against another age of
+    the universe.
+
+    Raises
+    ------
+    PrecomputeRefusal
+        Naming which of the three applies.
+    """
+    from tengri.forward.sed_model import redshift_is_runtime
+
+    component = _nebular_component(model)
+    backend = None if component is None else component._backend_cls
+    if not getattr(backend, "line_per_qh_depends_on_age", True):
+        return
+    spec = model.spec
+    if getattr(stellar_config_of(model), "sfh_model", None) == "table":
+        why = "the star formation history is a runtime table"
+    elif _sfh_shape_can_change(spec):
+        why = "the star formation history has free shape parameters"
+    elif redshift_is_runtime(
+        spec.get_distribution("redshift"), model._catalog_z_range, model._z_runtime
+    ):
+        why = "the redshift is free or per-galaxy, and the history depends on it"
+    else:
+        return
+    raise PrecomputeRefusal(
+        f"FeaturePrecomp: {why}, and {getattr(backend, 'config_name', 'nebular')} line "
+        "output per ionizing photon depends on stellar age, which a per-Q_H table built "
+        "on one history does not carry. Use WavePrecomp without FeaturePrecomp (the exact "
+        "line path), or, for Cue at a fixed redshift, the default per-age table (#4569)."
+    )
+
+
 def _tabulated_sfh_twin(model):
     """The model rebuilt with a tabulated SFH: same SSP, nebular, dust and observation.
 
@@ -1545,10 +1597,6 @@ def build_reference_params(model, ref_params: dict | None = None) -> tuple[dict,
     # tabulated over redshift.
     ref_z = caller_z if caller_z is not None else reference_redshift(model)
     ref_params["redshift"] = ref_z
-    # A timing fraction converts to Gyr at ref_z, so the reference onset would differ
-    # between a catalog build (lower bound 0.01) and a plain one (0.1). Written in the
-    # z = 0 frame, it is the same absolute onset at every reference redshift (#2748).
-    ref_params = reference_timing_fracs(spec, ref_params, ref_z)
     # A tabulated SFH declares no parameters, so `spec.sample` cannot produce
     # its runtime arrays and the stellar component raises before the first row.
     # This table is per-Q_H and so independent of the SFH that built it (#1718),
@@ -1925,6 +1973,7 @@ def precompute_nebular_grid(
             axis_names=axis_names,
             wavelengths=wavelengths,
         )
+        _refuse_unrepresented_history(model)
 
     def _params_at(point_values):
         """Resolved reference parameters with the grid axes set to ``point_values``."""
