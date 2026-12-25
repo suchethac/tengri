@@ -153,6 +153,7 @@ class TestSequentialFallback:
         n = 4
         galaxies = [{"flux_obs": jnp.ones(3), "noise": jnp.ones(3)} for _ in range(n)]
         cf = CatalogFitter(None, galaxies)
+        cf._units_checked = True  # there is no model to check the units against
 
         fit_calls = []
 

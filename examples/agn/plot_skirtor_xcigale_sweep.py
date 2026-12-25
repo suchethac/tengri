@@ -5,7 +5,7 @@ SKIRTOR torus (full X-CIGALE grid): optical depth and inclination
 This is tengri's full-grid SKIRTOR torus (Stalevski+2012, 2016), following the
 X-CIGALE ``skirtor2016`` conventions: a 5-D clumpy two-phase library indexed by
 equatorial optical depth ``tau``, radial and polar density gradients ``p`` / ``q``,
-half-opening angle ``oa``, and inclination ``cos i`` (plus an optional Casey-2012
+half-opening angle ``agn_oa_deg``, and inclination ``agn_inc_deg`` (plus an optional Casey-2012
 polar-dust graybody). It is the science-grade counterpart to the
 parameter-*averaged* ``skirtor_agnfitter`` library — and, having the full grid,
 it responds strongly to its parameters.
@@ -15,7 +15,7 @@ The panels sweep the two most consequential axes:
 - **Equatorial optical depth** ``tau`` (left): a thicker torus deepens the
   9.7 μm silicate absorption and redistributes the reprocessed power.
 
-- **Inclination** (right): edge-on lines of sight (low ``cos i``) graze the
+- **Inclination** (right): edge-on lines of sight (high ``agn_inc_deg``) graze the
   optically-thick equatorial dust (Type-2-like, deep silicate absorption);
   face-on sight lines look down the polar funnel (Type-1-like).
 
@@ -24,8 +24,8 @@ prediction.
 
 References
 ----------
-.. [1] M. Stalevski et al., "3D radiative transfer modeling of the dusty torus
-   around AGN," MNRAS 420, 2756 (2012). arXiv:1109.1286.
+.. [1] M. Stalevski et al., "3D radiative transfer modelling of the dusty tori around active
+   galactic nuclei as a clumpy two-phase medium," MNRAS 420, 2756 (2012). arXiv:1109.1286.
 .. [2] M. Stalevski et al., "The dust covering factor in active galactic
    nuclei," MNRAS 458, 2288 (2016). arXiv:1602.06954.
 .. [3] M. Boquien et al., "CIGALE: a python Code Investigating GALaxy Emission,"

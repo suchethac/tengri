@@ -9,7 +9,7 @@ of magnitude increase in jet radio luminosity at fixed bolometric AGN power.
 We sweep R ∈ [0, 4] at fixed L_bol = 10^44 erg/s (Seyfert-1-like) and
 α_agn = 0.7.
 
-Reference: Kellermann et al. 1989, ApJ 345, 171.
+Reference: Kellermann et al. 1989, AJ 98, 1195.
 """
 
 import os

@@ -67,30 +67,35 @@ _GOLDEN = {
     # point 1 +5.0e-6, point 2 +2.0e-6, point 3 +2.3e-7, points 4-7 below 2e-10, sum +5.2e-7.
     # Only the corona term is rescaled, so the shift is largest where the corona dominates
     # (point 0, the hard end) and vanishes where the disc does (points 4-7).
+    # Re-captured for #3066: the warm zone is normalized on the template's own nodes, where the
+    # trapezoid is exact (the old constant was 1.7e-6 to 1.9e-6 off a 4-million-node integral).
+    # Sum +2.85e-7 relative; points 0-3, where the warm zone and corona contribute, move most.
     "kubota_done": {
-        "sum": 3.362566147245588e31,
+        "sum": 3.362567105526326e31,
         "pts": (
-            9.686038503584478e26,
-            1.7318754531592472e27,
-            9.136688273713684e27,
-            5.4858078965803e28,
-            5.395391113776079e27,
-            1.7696067332311095e26,
-            5.027609223530362e24,
-            1.3802924352281135e23,
+            9.686046848110081e26,
+            1.731877225539445e27,
+            9.136699687946969e27,
+            5.485808610910605e28,
+            5.395391113721158e27,
+            1.7696067332161435e26,
+            5.027609223489174e24,
+            1.3802924352168654e23,
         ),
     },
+    # Re-captured for #3066: sigma_SB is pi times the Planck-integral constant, 3.3e-11 from the
+    # tabulated value. Sum +8e-12 relative, points up to 6.5e-11.
     "multicolor": {
-        "sum": 5.958577707758368e31,
+        "sum": 5.958577707806795e31,
         "pts": (
-            1.4235669566768029e26,
-            3.8925519395876026e27,
-            6.1891594078450125e28,
-            5.657572510354477e28,
-            4.87558154880109e27,
-            1.5664276642823378e26,
-            4.437008816797985e24,
-            1.2175515723209214e23,
+            1.4235669565843372e26,
+            3.892551939468196e27,
+            6.189159407866031e28,
+            5.657572510432165e28,
+            4.875581548911105e27,
+            1.5664276643200847e26,
+            4.437008816905969e24,
+            1.2175515723506013e23,
         ),
     },
     # re-recorded after #2883 (ADAF electron temperature and accretion rate from Mahadevan's full

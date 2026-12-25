@@ -402,6 +402,47 @@ modules:
       src:
       - list_shock_models:flury2025
       short: Flury+25 shocks
+- id: molecular
+  label: Molecular gas
+  short: Molecular
+  color: '#c98f6b'
+  groups:
+  - id: h2_lines
+    label: H₂ rotational lines
+    short: H₂ lines
+    models:
+    - label: Power-law temperature
+      short: Power-law T
+      src:
+      - 'param:SEDModel.build(..., molecular={''h2'': {''type'': ''powerlaw''}})'
+      cite: Togi & Smith 2016, ApJ 830, 18
+  - id: h2_rates
+    label: H₂ collision rates
+    short: H₂ rates
+    models:
+    - label: Wan+18 (default)
+      src:
+      - 'param:SEDModel.build(..., molecular={''h2'': {''type'': ''powerlaw'', ''rates'': ''wan2018''}})'
+      cite: Wan et al. 2018, ApJ 862, 132
+    - label: Flower & Roueff 98/99
+      short: Flower & Roueff
+      src:
+      - 'param:SEDModel.build(..., molecular={''h2'': {''type'': ''powerlaw'', ''rates'': ''flower_roueff1998''}})'
+      cite: Flower & Roueff 1998, J. Phys. B 31, 2935; Flower & Roueff 1999, J. Phys. B 32, 3399
+  - id: h2_silicate
+    label: Silicate extinction
+    short: Silicate
+    models:
+    - label: Foreground screen
+      short: Screen
+      src:
+      - 'param:SEDModel.build(..., molecular={''h2'': {''type'': ''powerlaw'', ''geometry'': ''screen''}})'
+      cite: Gordon et al. 2023, ApJ 950, 86 (extinction curve)
+    - label: Mixed with the gas
+      short: Mixed
+      src:
+      - 'param:SEDModel.build(..., molecular={''h2'': {''type'': ''powerlaw'', ''geometry'': ''mixed''}})'
+      cite: Gordon et al. 2023, ApJ 950, 86 (extinction curve)
 - id: dust_attenuation
   label: Dust attenuation
   short: Attenuation
@@ -990,7 +1031,6 @@ excluded:
   - list_available_ssps:*  # SSP grids, drawn through their ssp: sources like list_known_ssps
   - list_parameters:*  # build parameters, not models
   - list_properties:*  # derived output quantities, not models
-  - list_presets:*  # named bundles of build options, not models
   - list_synthetic_bands:*  # test and synthetic filter bands, not models
   - list_filter_conventions:*  # flux-convention reference, not models
   - list_imfs:*  # not yet placed on the wheel (owner to place)

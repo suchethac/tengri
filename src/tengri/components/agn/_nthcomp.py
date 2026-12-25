@@ -480,15 +480,15 @@ def _nthcomp_interp_jvp(unit: float, primals: tuple, tangents: tuple) -> tuple:
     return primal_out, tangent_out
 
 
-def nthcomp_norm_grid(n_points: int = 4000) -> np.ndarray:
-    """Log-spaced frequency grid spanning the full band of the nthcomp templates [Hz].
+def nthcomp_norm_grid() -> np.ndarray:
+    """The template's own frequency nodes [Hz], spanning the full band of the templates.
 
     The template shape is normalized by its own integral over this band (the band is where
     the template is defined, and its tails are negligible), so the warm zone carries exactly
-    its counted power, whatever the (Gamma, kTe, kTbb) of the ring.
+    its counted power, whatever the (Gamma, kTe, kTbb) of the ring. The lookup is linear in
+    nu between these nodes, so a trapezoid on them integrates the interpolated shape exactly.
     """
-    nu = np.asarray(_get_nu_host(), dtype=float)
-    return np.geomspace(nu[0], nu[-1], n_points)
+    return np.asarray(_get_nu_host(), dtype=float)
 
 
 def nthcomp_lnu_interp(

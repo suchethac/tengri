@@ -17,12 +17,13 @@ from tengri.inference._model_cache import _default_owner
 from tengri.inference.fitter import Fitter
 
 pytestmark = pytest.mark.regression_bug
+_FNU = 1e-30  # erg/s/cm^2/Hz, the scale of the model
 
 
 @pytest.fixture
 def make_fitter(synthetic_ssp_wide, synthetic_tophat_obs):
     obs = synthetic_tophat_obs
-    data = jnp.ones(len(obs.photometry.filters))
+    data = jnp.ones(len(obs.photometry.filters)) * _FNU
     noise = 0.1 * data
 
     def build():
