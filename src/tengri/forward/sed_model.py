@@ -8499,10 +8499,11 @@ class SEDModel(_ModelRuntime):
 
         Notes
         -----
-        Reads ``state.derived["igm_transmission"]`` for the line-of-sight
-        absorber, exactly as :meth:`Observation.predict` does, rather than
-        recomputing IGM/DLA transmission by hand: one calculation, read from
-        two places, cannot disagree.
+        Reads ``state.derived["igm_transmission"]`` and
+        ``state.derived["foreground_transmission"]`` for the line-of-sight
+        absorbers, exactly as :meth:`Observation.predict` does, rather than
+        recomputing them by hand: one calculation, read from two places,
+        cannot disagree.
         """
         del wave_chunk_size  # see Parameters note
 
@@ -8611,6 +8612,7 @@ class SEDModel(_ModelRuntime):
         )
 
         def _impl(params, fixed_values, wave_obs, ssp_data, template_data, ztable_data):
+            from tengri.components.dust.foreground import combine_observed_transmission
             from tengri.cosmology import luminosity_distance
             from tengri.observation.observation import project_spectrum_kernel_split
             from tengri.observation.spectrum import resolve_sigma_lib_kms
@@ -8628,7 +8630,9 @@ class SEDModel(_ModelRuntime):
             z = self._get_redshift(full)
             dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
             wave_rest = state.wave
-            igm_trans = state.derived.get("igm_transmission", None)
+            igm_trans = combine_observed_transmission(
+                state.derived.get("igm_transmission"), state.derived.get("foreground_transmission")
+            )
             sigma_lib_curve = self._sigma_lib_curve_for(ssp_data)
             sigma_lib_kms = resolve_sigma_lib_kms(wave_obs, z, sigma_lib_flat, sigma_lib_curve)
             cal_coeffs = (
