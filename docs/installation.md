@@ -33,7 +33,7 @@ pip install -e ".[all]"
 ## Requirements
 
 - Python ≥ 3.12
-- JAX ≥ 0.4.20 and jaxlib ≥ 0.4.20
+- JAX ≥ 0.12.1 and jaxlib ≥ 0.12.1 (macOS: ≥ 0.6.1)
 - DSPS 0.4.6–0.4.7 (0.4.8 is excluded)
 - NumPy ≥ 1.24
 - Matplotlib ≥ 3.7
