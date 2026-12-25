@@ -14,7 +14,7 @@ tests pin the seam:
    closure form of the same program is checked by the same detector as a positive
    control, so a regression that captures the tables as constants fails here.
 4. The float64 jitted log-likelihood with the tables as an argument agrees with the
-   jitted closure to within a few ulp.
+   jitted closure to round-off in the model spectrum, at several masses.
 
 The programs are recorded from the drivers themselves and traced with their
 per-galaxy inputs as arguments, so a table that a driver closes over shows up as a
@@ -38,13 +38,13 @@ from tests.contract.test_batched_spectrum_forward import _banded, _free_z_model
 
 pytestmark = pytest.mark.contract
 
-# Numeric agreement tolerance of the argument and closure programs, in ulp. Measured
-# on macOS arm64 (jax 0.11.1, CPU): 0, 9, 6 ulp across the three galaxies. Measured on
-# an emulated linux/amd64 container: 55, 1, 13 ulp. Measured on the native GitHub runner
-# (run 41568044832): at most 297 ulp. The tolerance is the next power of two above 297.
-# All of these are for `synthetic_ssp_raw`: round-off depends on the grid values, so this
-# module keeps that grid.
-_MAX_ULP = 512
+#: Limit on the round-off between the argument and closure programs, in float64 eps of
+#: the model spectrum. Measured on linux-x86_64 (jax 0.12.1, CPU) at 60 masses and three
+#: galaxies: at most 58. A relative error of 1e-12 in the template tables gives about 4500.
+_MAX_MODEL_EPS = 128
+
+#: Mass offsets from the true masses [dex] at which the two programs are compared.
+_MASS_OFFSETS = (-0.3, -0.17, -0.04, 0.05, 0.13, 0.22, 0.3)
 
 
 def _table_findings(closed, tables: list[np.ndarray]) -> dict[str, list[tuple[int, ...]]]:
@@ -216,30 +216,63 @@ def test_table_findings_sees_a_large_closed_over_table_and_not_an_argument():
     assert argument == {"constants": [], "missing": []}
 
 
-def test_batched_log_likelihood_jitted_argument_and_closure_agree_within_max_ulp(template, bucket):
+def _model_round_off(argument, closure, zero_model, offset) -> np.ndarray:
+    """Log-likelihood difference of two programs as a relative model error, in eps.
+
+    With ``L = -|r|^2 / 2`` for whitened residuals ``r``, a relative model error ``e``
+    moves ``L`` by at most ``e |r| |m|``, where ``|r| = sqrt(-2 L)`` and the whitened
+    model norm ``|m|`` is that of the data times ``10**offset``. Dividing by it leaves
+    ``e``, whatever the mass. The raw difference in ulp of ``L`` does not: it grows
+    without bound as ``L`` approaches zero.
+
+    Parameters
+    ----------
+    argument, closure : ndarray, shape (n_galaxy,)
+        Log-likelihoods of the two programs.
+    zero_model : ndarray, shape (n_galaxy,)
+        Log-likelihood of a galaxy with no mass, ``-|data / sigma|^2 / 2``.
+    offset : float
+        Mass offset from the true mass [dex].
+
+    Returns
+    -------
+    ndarray, shape (n_galaxy,)
+        Relative model error in units of the float64 eps.
+    """
+    scale = np.sqrt(-2.0 * closure) * np.sqrt(-2.0 * zero_model) * 10.0**offset
+    return np.abs(argument - closure) / scale / np.finfo(np.float64).eps
+
+
+def test_batched_log_likelihood_jitted_argument_and_closure_agree_to_round_off(template, bucket):
     """The jitted float64 value with the tables as an argument matches the jitted closure.
 
     The tables are the ``threaded`` tuple of ``model.threaded_template_inputs()``. Both
     sides are compiled with ``jax.jit``, because the constant embedding this seam
     removes happens only in a compiled program. The closure form embeds the tables as
     compile-time constants, and XLA folds them in a different order from the argument
-    form, so the two differ at the ulp level and the platform sets the size: 0, 9 and 6
-    ulp across the three galaxies on macOS arm64, 55, 1 and 13 on linux/amd64. The
-    tolerance is the next power of two above the largest of these. Test 3 pins that the
-    lowered program holds no table as a constant; this test only checks that the two
-    forms agree numerically.
+    form, so the two differ by round-off (see :func:`_model_round_off`). The last
+    assertion is the control: tables wrong by 1e-12 must exceed the limit.
     """
     spec, batch = bucket
     tables = template.threaded_template_inputs()
-    masses = jnp.asarray([m + 0.05 for m in _TRUE_MASS])
-    params = {_MASS: masses}
     jit_argument = jax.jit(
         jax.vmap(batched_spectro.batched_log_likelihood(template, spec), in_axes=(0, 0, None))
     )
     jit_closure = jax.jit(
         jax.vmap(batched_spectro.batched_log_likelihood(template, spec, threaded=tables))
     )
-    argument_values = np.asarray(jit_argument(params, batch, tables))
-    closure_values = np.asarray(jit_closure(params, batch))
-    assert argument_values.dtype == np.float64
-    np.testing.assert_array_max_ulp(argument_values, closure_values, maxulp=_MAX_ULP)
+    perturbed = jax.tree_util.tree_map(
+        lambda leaf: leaf * (1.0 + 1e-12) if jnp.ndim(leaf) >= 3 else leaf, tables
+    )
+    no_mass = {_MASS: jnp.full(len(_TRUE_MASS), -300.0)}
+    zero_model = np.asarray(jit_argument(no_mass, batch, tables))
+    round_off, control = [], []
+    for offset in _MASS_OFFSETS:
+        params = {_MASS: jnp.asarray([m + offset for m in _TRUE_MASS])}
+        closure = np.asarray(jit_closure(params, batch))
+        for values, threaded in ((round_off, tables), (control, perturbed)):
+            argument = np.asarray(jit_argument(params, batch, threaded))
+            assert argument.dtype == np.float64
+            values.append(_model_round_off(argument, closure, zero_model, offset))
+    assert np.max(round_off) <= _MAX_MODEL_EPS, np.round(round_off, 1)
+    assert np.min(control) > _MAX_MODEL_EPS, np.round(control, 1)
