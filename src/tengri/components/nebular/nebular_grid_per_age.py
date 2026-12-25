@@ -223,6 +223,9 @@ class PerAgeSetup:
     eb_weights : ndarray, shape (n_wave, n_eb) or None
         Linear map from a per-photon age SED to its energy-balance columns, built once per
         build by :func:`_eb_weights`; None when there is no energy-balance channel.
+    line_weights : dict
+        Line sub-band weights already computed in this build, keyed by frame and line list;
+        filled by :func:`add_lines_to_subbands`.
     """
 
     model: Any
@@ -243,6 +246,7 @@ class PerAgeSetup:
     n_subbands: Any
     eb_weights: Any
     has_bands: bool = True
+    line_weights: dict = dataclasses.field(default_factory=dict)
 
     @property
     def needs_sed(self) -> bool:
@@ -602,7 +606,17 @@ def _uv_count(n_lines: int) -> int:
 
 
 def add_lines_to_subbands(
-    phi, prod, lines: Mapping, filters, convention, z, wave_rest, n_subbands, *, n_uv: int
+    phi,
+    prod,
+    lines: Mapping,
+    filters,
+    convention,
+    z,
+    wave_rest,
+    n_subbands,
+    *,
+    n_uv: int,
+    cache: dict | None = None,
 ) -> tuple:
     """Add each line's analytic Gaussian response to continuum sub-band chunks (#4255).
 
@@ -627,6 +641,10 @@ def add_lines_to_subbands(
     n_uv : int
         How many of the shortest-wavelength lines get trailing columns of their own
         instead of joining the chunks (0: every line joins its chunks).
+    cache : dict, optional
+        Weights computed by earlier calls with the same filters, convention and ``wave_rest``,
+        keyed by ``(z, n_subbands, line waves, line widths)``. The weights do not depend on
+        ``phi``, ``prod`` or ``lum_pp``, so the nodes of one build share one entry per frame.
 
     Returns
     -------
@@ -640,18 +658,24 @@ def add_lines_to_subbands(
     from tengri.utils.band_projection import line_subband_weights
 
     waves = lines["line_waves"]
-    weights = line_subband_weights(
-        waves,
-        (
-            [np.asarray(fw, dtype=np.float64) for fw, _ in filters],
-            [np.asarray(ft, dtype=np.float64) for _, ft in filters],
-        ),
-        convention,
-        z,
-        wave_rest,
-        n_subbands,
-        sigma_kms=lines["line_sigma_kms"],
-    )  # (n_lines, n_filter, K)
+    sigma = lines["line_sigma_kms"]
+    key = (float(z), int(n_subbands), np.asarray(waves).tobytes(), np.asarray(sigma).tobytes())
+    weights = None if cache is None else cache.get(key)
+    if weights is None:
+        weights = line_subband_weights(
+            waves,
+            (
+                [np.asarray(fw, dtype=np.float64) for fw, _ in filters],
+                [np.asarray(ft, dtype=np.float64) for _, ft in filters],
+            ),
+            convention,
+            z,
+            wave_rest,
+            n_subbands,
+            sigma_kms=sigma,
+        )  # (n_lines, n_filter, K)
+        if cache is not None:
+            cache[key] = weights
     lum = lines["lum_pp"]  # (n_row, n_lines)
     uv = np.argsort(waves, kind="stable")[: int(n_uv)]
     chunk_lum = lum.copy()
@@ -698,6 +722,7 @@ def _sed_channels(setup: PerAgeSetup, sed_pp: np.ndarray, lines: Mapping | None 
                     setup.wave_rest,
                     k,
                     n_uv=_uv_count(lines["line_waves"].shape[0]),
+                    cache=setup.line_weights,
                 )
             out[f"sub_{tag}"] = phi.reshape(phi.shape[0], -1)
             out[f"prod_{tag}"] = prod.reshape(phi.shape[0], -1)
