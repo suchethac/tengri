@@ -106,7 +106,7 @@ def _properties(posterior):
 
 
 def _direct_properties(model, own_model, draw, z):
-    values = model.predict_properties({**draw, "redshift": z}, names=PROPERTIES)
+    values = model.predict_properties({**draw, "redshift": z}, properties=PROPERTIES)
     return [values[name] for name in PROPERTIES]
 
 
