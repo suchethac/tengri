@@ -17,6 +17,7 @@ import pytest
 
 from tengri import DEFAULT, Fixed, SEDModel, Uniform, WavePrecomp
 from tengri.analysis.diagnostics.spectral import equivalent_width
+from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tengri.inference.posterior import Posterior, _map_over_draws
 from tests._compile_count import count_fitter_compiles
 
@@ -39,7 +40,7 @@ def build(synthetic_ssp_wide, synthetic_tophat_obs):
     ssp = synthetic_ssp_wide
     line = np.exp(-0.5 * ((np.asarray(ssp.ssp_wave) - FEATURE_AA) / 100.0) ** 2)
     strength = 1.0 + np.asarray(ssp.ssp_lg_age_gyr)[:, None] / 5.0
-    ssp = ssp._replace(ssp_flux=ssp.ssp_flux * (1.0 + strength * line))
+    ssp = with_flux(ssp, ssp.ssp_flux * (1.0 + strength * line))
 
     def _build(redshift, approx=None):
         return SEDModel.build(
