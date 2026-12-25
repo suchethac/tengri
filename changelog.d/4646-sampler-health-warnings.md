@@ -1,0 +1,2 @@
+Fixed
+- **Divergences and a low E-BFMI are now reported after a fit (#4646).** A NUTS fit could return with up to half of its draws divergent, or with any E-BFMI, and print nothing. The post-fit check and the population sampler now note more than 1 % divergent draws (`UserWarning`, `diagnostics["convergence_note"]`) and warn above 5 % or when a chain's E-BFMI is below 0.3 (`RuntimeWarning`), and say what to do: reparametrize or tighten the priors, raise `target_accept_rate`, and do not trust the tails. No draw changes.
