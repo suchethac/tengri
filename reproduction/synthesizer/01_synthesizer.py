@@ -1057,8 +1057,9 @@ save_fig("synthesizer_07_panchromatic.png")
 #
 # Synthesizer's nebular comes from Cloudy grids baked into SSP grids; tengri
 # uses Cue (Li et al. 2025), a neural emulator on a different Cloudy version,
-# so lines differ accordingly. The panel reports integrated, continuum-subtracted
-# line luminosity (width- and grid-independent).
+# so lines differ accordingly. Each side reports the lines from its own line
+# list — integrated luminosities that do not depend on line width, wavelength
+# grid, or neighboring lines. Hα is Hα alone, so Hα/Hβ is a Balmer decrement.
 #
 # **Caveat:** the ionization parameters are different quantities. Synthesizer's U
 # (`calculate_U_from_Q`) is the volume-averaged value, three times the Strömgren-
@@ -1075,8 +1076,40 @@ save_fig("synthesizer_07_panchromatic.png")
 # %%
 NEB_AGE = 0.01  # Gyr — young constant-SFR population
 NEB_LOGMASS = 9.0
-w_neb_s, L_neb_s = S.nebular_sed(age_gyr=NEB_AGE, metallicity=Z_FIDUCIAL, log_mass=NEB_LOGMASS)
-L_neb_s = np.clip(L_neb_s, 0.0, None)
+
+_LINES = {
+    "Hα": (("H 1 6562.80A",), (6564.61,)),
+    "[O III] 5007": (("O 3 5006.84A",), (5008.24,)),
+    "Hβ": (("H 1 4861.32A",), (4862.68,)),
+    "[O II] 3726+3729": (("O 2 3726.03A", "O 2 3728.81A"), (3727.09, 3729.88)),
+}
+
+
+def _syn_line_lum(ids, *, age_gyr=NEB_AGE, metallicity=Z_FIDUCIAL, log_mass=NEB_LOGMASS) -> float:
+    """Sum Synthesizer line luminosities [erg/s] for Cloudy ids.
+
+    Raises KeyError if any id is absent from the grid's line list. Values come
+    from Synthesizer's own line list and do not depend on line width, the
+    wavelength grid, or neighboring lines.
+    """
+    _lums = S.nebular_line_lums(age_gyr=age_gyr, metallicity=metallicity, log_mass=log_mass)
+    return float(sum(_lums[i] for i in ids))
+
+
+def _tengri_line_lum(state, center_aa: float, half: float = 1.0) -> float:
+    """Integrated luminosity [erg/s] of Cue lines within ±``half`` Å of ``center_aa``.
+
+    Cue publishes each line's integrated luminosity directly
+    (``derived["line_waves"]`` / ``derived["line_lums"]``), so the value does
+    not depend on line width or the wavelength grid. Asserts at least one
+    catalogued line lies within the window.
+    """
+    _lw = np.asarray(state.derived["line_waves"])
+    _ll = np.asarray(state.derived["line_lums"])
+    _sel = np.abs(_lw - center_aa) <= half
+    assert _sel.any(), f"no Cue line within ±{half:g} Å of {center_aa:g} Å"
+    return float(_ll[_sel].sum())
+
 
 m_neb = SEDModel.build(
     ssp_data=ssp,
@@ -1098,47 +1131,34 @@ m_neb = SEDModel.build(
     redshift=Fixed(0.0),
 )
 s_neb = m_neb.predict_state({})
-L_neb_t = np.asarray(s_neb.derived["sed_nebular"])
 
-# Integrated line luminosity (width- and grid-independent). A single-bin peak
-# ratio measures line width, not luminosity, so it is not used here.
-#
-# Note on the window: this notebook reads Synthesizer's *test* grid, which is
-# coarse in the optical (~17 Å), so a line's flux spreads beyond a tight ±12 Å
-# window (Hα lands on a single grid point). The line luminosities therefore come from
-# ±30 Å windows, which capture the full line on both sides. The Hα window also takes in
-# the [N II] 6548, 6584 doublet, so the Hα+[N II] row and the (Ha+NII)/Hb columns of
-# §8b are blends, not Balmer decrements, and the line width sets how much of each line
-# falls inside the window. [O III] carries the usual
-# Cloudy-version spread.
-# (The notebook's headline Synthesizer comparison is the
-# Unified AGN model in §9.)
-_w_t = np.asarray(s_neb.wave)
-print("§8 integrated line luminosity (tengri Cue / Synthesizer Cloudy; test grid, ±30 Å):")
-for _c, _name in [(6563.0, "Hα+[N II]"), (5007.0, "[O III]"), (4861.0, "Hβ"), (3727.0, "[O II]")]:
-    _ls = U.line_lum(w_neb_s, L_neb_s, _c, half=30.0)
-    _lt = U.line_lum(_w_t, L_neb_t, _c, half=30.0)
+print("§8 integrated line luminosity (tengri Cue / Synthesizer Cloudy; erg/s):")
+for _name, (_ids, _vacua) in _LINES.items():
+    _ls = _syn_line_lum(_ids, metallicity=Z_FIDUCIAL)
+    _lt = sum(_tengri_line_lum(s_neb, v) for v in _vacua)
     if _ls > 0:
-        print(
-            f"    {_name} {_c:.0f} Å: Synthesizer {_ls:.2e}, "
-            f"tengri {_lt:.2e} erg/s → {_lt / _ls:.2f}×"
-        )
+        print(f"    {_name}: Synthesizer {_ls:.2e}, tengri {_lt:.2e} erg/s → {_lt / _ls:.2f}×")
     else:
-        print(f"    {_name} {_c:.0f} Å: unmeasurable on the coarse test grid")
+        print(f"    {_name}: Synthesizer {_ls:.2e}, tengri {_lt:.2e} erg/s (line absent)")
 
 
 # %% [markdown]
 # ### §8b logU × Z × f_esc
 #
 # The Synthesizer test grid's own axes (printed below) are age and
-# metallicity only — no ionisation-parameter axis — so `logU` is swept on
-# the tengri side alone (Cue `neb_logU`, one build) against one fixed
-# Synthesizer reference per `(Z, f_esc)` pair; `Z` snaps to the nearest grid
-# metallicity node. `f_esc` scales tengri's Cue nebular budget by
+# metallicity only — no ionization-parameter axis — so `logU` is swept on
+# the tengri side alone (Cue `neb_logU`, one build per node) against one
+# fixed Synthesizer reference per `(Z, f_esc)` pair; `Z` snaps to the nearest
+# grid metallicity node. `f_esc` scales tengri's Cue nebular budget by
 # `(1 - f_esc)` directly; Synthesizer's standalone nebular component does
 # not respond to `f_esc` there (it only redirects the escaping continuum),
 # so the absolute Hβ column carries that difference while the line-ratio
 # columns do not. Worst absolute departure printed below.
+#
+# Line luminosities come from each code's own line list — Synthesizer's
+# Cloudy labels and Cue's catalogued lines — so they do not depend on line
+# width, wavelength grid, or neighboring lines; Hα is Hα alone, and Hα/Hβ
+# is a Balmer decrement.
 #
 # The sweep has four Cue nodes. The matched node, `LOGU_CUE_FIDUCIAL` (log U = −2.35 at
 # R = 10¹⁹ cm), is the value that gives the grid's own log U = −2 (volume-averaged,
@@ -1153,25 +1173,29 @@ print(
     f"{mets_grid.shape[0]} metallicities (no logU axis)"
 )
 
-_KEY = {"Ha": 6564.6, "Hb": 4862.7, "OIII": 5008.2, "OII": 3728.5}
 
-
-def _neb_ratios(w, L):
-    hb = U.line_lum(w, L, _KEY["Hb"], half=30.0)
+def _neb_ratios(state):
+    """Hα/Hβ, [O III]/Hβ, [O II]/Hβ and Hβ [erg/s] from tengri's line catalog."""
+    hb = _tengri_line_lum(state, _LINES["Hβ"][1][0])
     if hb <= 0:
         return float("nan"), float("nan"), float("nan"), hb
-    ha = U.line_lum(w, L, _KEY["Ha"], half=30.0)
-    o3 = U.line_lum(w, L, _KEY["OIII"], half=30.0)
-    o2 = U.line_lum(w, L, _KEY["OII"], half=30.0)
+    ha = _tengri_line_lum(state, _LINES["Hα"][1][0])
+    o3 = _tengri_line_lum(state, _LINES["[O III] 5007"][1][0])
+    o2 = sum(_tengri_line_lum(state, v) for v in _LINES["[O II] 3726+3729"][1])
     return ha / hb, o3 / hb, o2 / hb, hb
 
 
 _neb8b_rows = []
 for Z_node in (0.004, 0.02):
     Z_snap = float(mets_grid[np.argmin(np.abs(mets_grid - Z_node))])
-    w_s8, L_s8 = S.nebular_sed(age_gyr=NEB_AGE, metallicity=Z_snap, log_mass=NEB_LOGMASS)
-    L_s8 = np.clip(L_s8, 0.0, None)
-    ha_hb_s, o3_hb_s, o2_hb_s, hb_s = _neb_ratios(w_s8, L_s8)
+    _lums_s = S.nebular_line_lums(age_gyr=NEB_AGE, metallicity=Z_snap, log_mass=NEB_LOGMASS)
+    hb_s = _lums_s["H 1 4861.32A"]
+    ha_s = _lums_s["H 1 6562.80A"]
+    o3_s = _lums_s["O 3 5006.84A"]
+    o2_s = _lums_s["O 2 3726.03A"] + _lums_s["O 2 3728.81A"]
+    ha_hb_s = ha_s / hb_s
+    o3_hb_s = o3_s / hb_s
+    o2_hb_s = o2_s / hb_s
     for fesc_node in (0.0, 0.5):
         for logU_node in LOGU_SWEEP:
             m8 = SEDModel.build(
@@ -1200,19 +1224,32 @@ for Z_node in (0.004, 0.02):
                 redshift=Fixed(0.0),
             )
             s8 = m8.predict_state({})
-            L_t8 = np.asarray(s8.derived["sed_nebular"])
-            ha_hb_t, o3_hb_t, o2_hb_t, hb_t = _neb_ratios(np.asarray(s8.wave), L_t8)
-            _neb8b_rows.append((Z_snap, fesc_node, logU_node, ha_hb_t, ha_hb_s, o3_hb_t, o3_hb_s, o2_hb_t, o2_hb_s, hb_t, hb_s))
+            ha_hb_t, o3_hb_t, o2_hb_t, hb_t = _neb_ratios(s8)
+            _neb8b_rows.append(
+                (
+                    Z_snap,
+                    fesc_node,
+                    logU_node,
+                    ha_hb_t,
+                    ha_hb_s,
+                    o3_hb_t,
+                    o3_hb_s,
+                    o2_hb_t,
+                    o2_hb_s,
+                    hb_t,
+                    hb_s,
+                )
+            )
 
-print("\n  §8b logU × Z × f_esc line ratios (tengri Cue / Synthesizer Cloudy, ±30 Å)")
+print("\n  §8b logU × Z × f_esc line ratios (tengri Cue / Synthesizer Cloudy)")
 print(
-    f"  {'Z':>6} {'fesc':>5} {'logU':>6} {'(Ha+NII)/Hb t':>14} {'(Ha+NII)/Hb s':>14} "
+    f"  {'Z':>6} {'fesc':>5} {'logU':>6} {'Ha/Hb t':>10} {'Ha/Hb s':>10} "
     f"{'OIII/Hb t':>10} {'OIII/Hb s':>10} {'OII/Hb t':>9} {'OII/Hb s':>9} {'Hb tengri':>11}"
 )
 _worst_hb_ratio = 1.0
 for Z_snap, fesc_node, logU_node, ha_t, ha_s, o3_t, o3_s, o2_t, o2_s, hb_t, hb_s in _neb8b_rows:
     print(
-        f"  {Z_snap:>6.3f} {fesc_node:>5.1f} {logU_node:>6.2f} {ha_t:>14.2f} {ha_s:>14.2f} "
+        f"  {Z_snap:>6.3f} {fesc_node:>5.1f} {logU_node:>6.2f} {ha_t:>10.2f} {ha_s:>10.2f} "
         f"{o3_t:>10.2f} {o3_s:>10.2f} {o2_t:>9.2f} {o2_s:>9.2f} {hb_t:>11.2e}"
     )
     if hb_s > 0:

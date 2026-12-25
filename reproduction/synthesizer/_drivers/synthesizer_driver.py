@@ -534,6 +534,23 @@ def total_emission(
 # ---------------------------------------------------------------------------
 # §8 — nebular emission (Cloudy grid baked into the SSP grid)
 # ---------------------------------------------------------------------------
+def _young_stars(*, age_gyr: float, metallicity: float, log_mass: float) -> tuple:
+    """Constant-SFR ``Stars`` for the nebular comparisons; returns (grid, stars)."""
+    from synthesizer.parametric import SFH, Stars, ZDist
+    from unyt import Gyr, Msun
+
+    g = _load_grid(_STELLAR_GRID)
+    sfh = SFH.Constant(max_age=age_gyr * Gyr, min_age=0.0 * Gyr)
+    stars = Stars(
+        g.log10ages,
+        g.metallicities,
+        sf_hist=sfh,
+        metal_dist=ZDist.DeltaConstant(metallicity=metallicity),
+        initial_mass=(10.0**log_mass) * Msun,
+    )
+    return g, stars
+
+
 def nebular_sed(
     *, age_gyr: float = 0.01, metallicity: float = 0.02, log_mass: float = 9.0
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -560,21 +577,50 @@ def nebular_sed(
         Nebular spectral luminosity [erg/s/Hz].
     """
     from synthesizer.emission_models import NebularEmission
-    from synthesizer.parametric import SFH, Stars, ZDist
-    from unyt import Gyr, Msun
 
-    g = _load_grid(_STELLAR_GRID)
-    sfh = SFH.Constant(max_age=age_gyr * Gyr, min_age=0.0 * Gyr)
-    stars = Stars(
-        g.log10ages,
-        g.metallicities,
-        sf_hist=sfh,
-        metal_dist=ZDist.DeltaConstant(metallicity=metallicity),
-        initial_mass=(10.0**log_mass) * Msun,
-    )
+    g, stars = _young_stars(age_gyr=age_gyr, metallicity=metallicity, log_mass=log_mass)
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
         stars.get_spectra(NebularEmission(grid=g))
     return U.sed_to_lnu(stars.spectra["nebular"])
+
+
+def nebular_line_lums(
+    *, age_gyr: float = 0.01, metallicity: float = 0.02, log_mass: float = 9.0
+) -> dict[str, float]:
+    r"""Integrated line luminosity [erg/s] per Synthesizer Cloudy line id.
+
+    Uses a constant-SFR population of age ``age_gyr`` so the nebular emission
+    dominates, matching :func:`nebular_sed`. Each value is a line's integrated
+    luminosity from the grid's own line list, so it does not depend on line
+    width, the wavelength grid, or neighboring lines. Line ids are Cloudy
+    labels carrying air wavelengths (e.g. ``H 1 6562.80A`` for Hα).
+
+    Parameters
+    ----------
+    age_gyr : float
+        Age of the constant-SFR population [Gyr].
+    metallicity : float
+        Absolute metallicity :math:`Z`.
+    log_mass : float
+        :math:`\log_{10}(M_\star/M_\odot)` formed.
+
+    Returns
+    -------
+    dict of str to float
+        ``{Cloudy line id: line luminosity [erg/s]}``.
+    """
+    from synthesizer.emission_models import NebularEmission
+
+    g, stars = _young_stars(age_gyr=age_gyr, metallicity=metallicity, log_mass=log_mass)
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        stars.get_lines(g.available_lines, NebularEmission(grid=g))
+    lines = stars.lines["nebular"]
+    return dict(
+        zip(
+            (str(i) for i in lines.line_ids),
+            np.asarray(lines.luminosity.to("erg/s"), dtype=float),
+        )
+    )
 
 
 # ---------------------------------------------------------------------------

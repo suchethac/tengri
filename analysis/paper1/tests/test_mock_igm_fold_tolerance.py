@@ -1,24 +1,15 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Why the kitchen-sink mock may use the default IGM fold.
+"""Bound the cheaper node-fold shift from the mock's exact-fold baseline.
 
-``WavePrecomp`` folds IGM transmission into the sub-band quadrature two ways.
-The default ``"node"`` evaluates transmission at the quadrature nodes and
-multiplies, forming <S><T>; ``"exact"`` carries it inside the bandpass
-integral, <S*T>. They differ only where transmission varies within a band,
-which at :math:`z=1` means the band containing the Lyman limit at 1824 A
-observed.
+``WavePrecomp`` defaults to ``"auto"``, which resolves to ``"exact"`` when SSP
+templates and bands are supplied. This mock therefore runs on the exact fold;
+the test measures how much the cheaper ``"node"`` fold would move it. It moves
+exactly one band by 0.227%, or 0.017 of that band's 1-sigma depth, and leaves
+the other fifteen unchanged to round-off.
 
-The writing handoff recorded that this mock needs the exact fold. Measured
-against the mock as it is actually built, it does not: the fold moves exactly
-one band by 0.227%, which is 0.017 of that band's own 1-sigma depth, and
-leaves the other fifteen bit-identical. A shift that small cannot move the
-posterior, so the mock is not wrong to run on the default.
-
-That conclusion is a property of this band set and this depth, not of the
-code, and it stops holding the moment either changes -- adding GALEX FUV,
-which straddles the break far more severely at this redshift, or deepening the
-noise until 0.2% is resolvable. These tests exist to fail then, so the choice
-is made again on evidence rather than inherited as a habit.
+That conclusion holds only for this band set and depth. It stops holding if
+either changes, such as adding GALEX FUV, which straddles the break more
+severely at this redshift, or deepening the noise until 0.2% is resolvable.
 """
 
 from __future__ import annotations
