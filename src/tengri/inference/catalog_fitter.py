@@ -1650,7 +1650,10 @@ class _CatalogFitterOriginal:
         if cached is None:
             from tengri.inference.fitter import Fitter
 
-            g = self.galaxies[0]
+            # A galaxy with absent pixels, if there is one: the kernels read each galaxy's
+            # pixel mask only when the shared fitter has one.
+            pixels = [self._split_presence(g)[1] for g in self.galaxies]
+            g = self.galaxies[next((i for i, p in enumerate(pixels) if p is not None), 0)]
             # Thread the presence mask, exactly as the per-galaxy fitter does.
             # ``missing='mask'`` ingestion hands an absent band flux 0.0 AND
             # noise 0.0 (both via np.nan_to_num), so without the mask this
@@ -1725,6 +1728,17 @@ class _CatalogFitterOriginal:
                     f"{len(g['flux_obs'])}. Use chunk_size=1 for heterogeneous catalogs."
                 )
         return n_data
+
+    def _split_presence(self, galaxy):
+        """One galaxy's band presence, pixel presence and presence over its whole data vector."""
+        from tengri.inference.fitter import _resolve_data_type, _split_presence
+
+        return _split_presence(
+            galaxy.get("presence"),
+            _resolve_data_type(self.data_type, self.model),
+            self.model,
+            len(galaxy["flux_obs"]),
+        )
 
     def _refuse_all_absent_rows(self):
         """Raise for an all-absent galaxy: a batched engine cannot record a refusal."""
@@ -2229,15 +2243,20 @@ class _CatalogFitterOriginal:
         # Stack per-galaxy data; pad with dummy galaxies (trimmed after).
         all_data_orig = jnp.stack([jnp.asarray(g["flux_obs"]) for g in self.galaxies])
         all_noise_orig = jnp.stack([jnp.asarray(g["noise"]) for g in self.galaxies])
-        # Per-galaxy presence masks (0/1) for heterogeneous catalogs; default to all-ones.
-        # Use the same dtype as data for consistent numeric behavior under multiplication.
+        # Per-galaxy presence (0/1) of every datum, whichever length the galaxy's own mask has;
+        # all ones without one. The data's dtype keeps the multiplication's precision.
+        masks = [self._split_presence(g)[2] for g in self.galaxies]
         all_presence_orig = jnp.stack(
             [
-                jnp.asarray(g.get("presence", np.ones(n_data)), dtype=all_data_orig.dtype)
-                for g in self.galaxies
+                jnp.asarray(np.ones(n_data) if m is None else m, dtype=all_data_orig.dtype)
+                for m in masks
             ]
         )
-        from tengri.inference.fitter import _refuse_uncovered_bands, _reject_non_finite_data
+        from tengri.inference.fitter import (
+            _neutralize_absent,
+            _refuse_uncovered_bands,
+            _reject_non_finite_data,
+        )
 
         _reject_non_finite_data(all_data_orig, all_noise_orig, all_presence_orig)
         _refuse_uncovered_bands(
@@ -2247,6 +2266,10 @@ class _CatalogFitterOriginal:
             all_presence_orig,
             self.data_type,
             redshifts=[g["redshift"] for g in self.galaxies] if per_galaxy_z else None,
+        )
+        # A NaN at an absent band survives the presence weighting (0 * NaN is NaN).
+        all_data_orig, all_noise_orig = _neutralize_absent(
+            all_data_orig, all_noise_orig, all_presence_orig
         )
         # Per-galaxy redshift (#1337 phase 2); dummy zeros when not threaded.
         if per_galaxy_z:

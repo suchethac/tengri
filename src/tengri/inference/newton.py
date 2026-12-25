@@ -13,6 +13,7 @@ import jax
 import jax.numpy as jnp
 
 from tengri.inference.curvature import derivatives
+from tengri.inference.owned_programs import jit_owned
 
 
 def loss_derivatives(logdensity_fn, position, data_args):
@@ -166,11 +167,11 @@ def _trial_losses(logdensity_fn, positions, data_args):
     return jax.vmap(_loss_fn(logdensity_fn, data_args))(positions)
 
 
-# Compiled kernels for the eager callers. ``logdensity_fn`` is static, so XLA
-# caches one program per log-density object. The samplers cache that object on
+# Compiled kernels for the eager callers, stored on the log-density object with one
+# program per object and shape. The samplers cache that object on
 # the model, so repeated fits of the same model reuse the compiled code.
-_loss_derivatives_jit = jax.jit(loss_derivatives, static_argnums=0)
-_trial_losses_jit = jax.jit(_trial_losses, static_argnums=0)
+_loss_derivatives_jit = jit_owned(0)(loss_derivatives)
+_trial_losses_jit = jit_owned(0)(_trial_losses)
 
 
 def _step_from(
