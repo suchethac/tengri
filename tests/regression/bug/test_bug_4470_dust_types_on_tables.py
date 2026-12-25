@@ -102,11 +102,12 @@ def test_default_photometry_fit_sees_the_wg00_depth(ssp_data_fsps):
         )
 
 
+@pytest.mark.parametrize("dust", ["age_binned", "wg00"])
 @pytest.mark.parametrize("route", sorted(_ROUTES))
-def test_projection_refuses_a_screen_without_a_table(ssp_data_fsps, monkeypatch, route):
+def test_projection_refuses_a_screen_without_a_table(ssp_data_fsps, monkeypatch, route, dust):
     """A dust type nobody listed as table-less still cannot return unreddened light."""
     monkeypatch.setattr("tengri.forward.sed_model.DUST_MODELS_WITHOUT_TABLES", ())
     config, predict = _ROUTES[route]
-    model = _build(ssp_data_fsps, _dust("wg00"), config())
+    model = _build(ssp_data_fsps, _dust(dust), config())
     with pytest.raises(PrecomputeRefusal, match="publishes no transmission"):
         predict(model)

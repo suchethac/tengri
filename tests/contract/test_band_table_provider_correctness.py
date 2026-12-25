@@ -46,6 +46,7 @@ from tengri.observation.photometry import FilterConvention, FilterCurve
 from tengri.utils.band_projection import project_bands
 from tests._cloudy_grid import synthetic_ionizing_ssp
 from tests.contract import _band_table_cases as cases
+from tests.contract._line_band_reference import gaussian_line_band
 
 pytestmark = pytest.mark.contract
 
@@ -410,8 +411,11 @@ def test_term_response_nodes_equal_project_bands(name, convention, redshift):
 
 @pytest.mark.parametrize("convention", CONVENTIONS, ids=lambda c: c.value)
 def test_shock_line_coefficients_equal_project_bands(convention):
-    """Each line's observed and rest band coefficient is ``project_bands`` of its unit line."""
-    from tengri.components.nebular._shared import render_nebular_lines
+    """Each line's band coefficient is its Gaussian profile through the filter (#4255).
+
+    The width only matters at a filter edge, which the adapters test covers; here a lit line
+    must match the plain-numpy integral at both frames.
+    """
     from tengri.components.nebular.mappings_shock_precompute import _load_mappings_grids
 
     model = _wavepre_model("shock", convention, None)
@@ -424,9 +428,17 @@ def test_shock_line_coefficients_equal_project_bands(convention):
     n_lines = int(line_waves.shape[0])
     lit = [i for i in range(n_lines) if np.any(coeff[i] != 0.0)]
     assert lit, "no line reaches a band"
+    fw = np.asarray(ctx.padded_filters[0])
+    ft = np.asarray(ctx.padded_filters[1])
+    energy = convention is FilterConvention.ENERGY
+    waves = np.asarray(line_waves)
     for i in lit[:: max(1, len(lit) // 8)]:
-        unit = jnp.zeros(n_lines).at[i].set(1.0)
-        sed = render_nebular_lines(line_waves, unit, wave, 100.0)  # the declared default width
         for j, z in enumerate((0.1, 0.0)):
-            expected = np.asarray(project_bands(sed, wave, ctx.bands, z))
-            np.testing.assert_allclose(coeff[i, j], expected, rtol=NODE_RTOL, atol=0.0)
+            expected = np.array(
+                [
+                    gaussian_line_band(waves[i], 100.0, z, fw[b], ft[b], energy=energy)
+                    for b in range(fw.shape[0])
+                ]
+            )
+            scale = float(np.max(np.abs(coeff[:, j, :])))
+            np.testing.assert_allclose(coeff[i, j], expected, rtol=1e-10, atol=1e-9 * scale)

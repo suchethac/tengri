@@ -43,7 +43,7 @@ def _observation(kind):
 def _config(kind):
     config = recipes.agn_panchromatic()
     if kind == "monolithic":
-        config["agn"] = {"type": "skirtor", "all_params": Fixed(DEFAULT)}
+        config["agn"] = {"type": "skirtor_stalevski", "all_params": Fixed(DEFAULT)}
     return config
 
 

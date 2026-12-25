@@ -279,7 +279,7 @@ def adaptation_spread(
 
     init_params = fitter._initialize_unbounded(jax.random.PRNGKey(0))
     ld, _unravel, init_flat, template = _get_flat_logdensity(fitter, init_params)
-    substitute = _make_substitute(False, False)
+    substitute = _make_substitute(fitter, False, False)
     n_dim = int(init_flat.shape[0])
     strength = _resolve_whitening_strength(precondition, n_dim)
     sample_ld = ld if strength is None else _preconditioned_logdensity(ld, strength)

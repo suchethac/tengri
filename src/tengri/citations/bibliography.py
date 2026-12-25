@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 from tengri.citations.citation import Citation
+from tengri.citations.collect import collect_citations
 
 
 @dataclass
@@ -165,13 +166,13 @@ class Bibliography:
 
         Examples
         --------
-        >>> from tengri.config.settings import SEDModelConfig, DustConfig
-        >>> bib = Bibliography.from_config(SEDModelConfig(dust=DustConfig(law_bc="calzetti")))
+        >>> from tengri.citations import Bibliography
+        >>> bib = Bibliography().add("tengri", "calzetti2000")
         >>> grouped = bib.by_category()
         >>> sorted(grouped)
-        ['dust_attenuation', 'framework', 'ssp']
+        ['dust_attenuation', 'framework']
         >>> [c.key for c in grouped["dust_attenuation"]]
-        ['charlot_fall2000', 'calzetti2000']
+        ['calzetti2000']
         """
         groups: dict[str, list[Citation]] = {}
         for c in self:
@@ -237,9 +238,8 @@ class Bibliography:
 
         Examples
         --------
-        >>> from tengri.config.settings import SEDModelConfig, DustConfig
-        >>> mc = SEDModelConfig(dust=DustConfig(law_bc="calzetti"))
-        >>> bib = Bibliography.from_config(mc)
+        >>> from tengri.citations import Bibliography
+        >>> bib = Bibliography().add("calzetti2000")
         >>> print(bib.report())  # doctest: +SKIP
         Please cite the following when publishing results:
           ── Framework & theory ─────────────────────────────
@@ -372,124 +372,9 @@ class Bibliography:
         if preset:
             source = f"{source}(preset={preset})"
 
-        bib = cls.from_config(getattr(obj, "model_config", None), source=source)
-
-        if include_backend:
-            backend = (
-                getattr(obj, "_last_backend", None)
-                or getattr(obj, "backend", None)
-                or getattr(obj, "backend_name", None)
-            )
-            bib.add_backend(backend)
-
-        # Function-level annotations via @cites decorator.
-        from tengri.citations.associations import FUNCTION_CITATIONS
-
-        for attr_name in dir(obj):
-            if attr_name.startswith("_"):
-                continue
-            try:
-                attr = getattr(obj, attr_name)
-            except Exception:
-                continue
-            for key in getattr(attr, "_tengri_cites", ()):
-                bib.add(key)
-            mod = getattr(attr, "__module__", None)
-            qn = getattr(attr, "__qualname__", None)
-            if mod and qn:
-                fq = f"{mod}.{qn}"
-                if fq in FUNCTION_CITATIONS:
-                    bib.add(*FUNCTION_CITATIONS[fq])
-
-        return bib
-
-    @classmethod
-    def from_config(cls, model_config: Any, *, source: str = "") -> Bibliography:
-        """Build a Bibliography from a :class:`SEDModelConfig`-like object.
-
-        Inspects ``dust``, ``nebular``, ``igm``, and ``agn`` sub-configs
-        and adds the citations implied by their values. Core citations
-        (``tengri``, ``jax``, ``dsps``) are always included.
-
-        Parameters
-        ----------
-        model_config : SEDModelConfig or None
-            Configuration whose dust law, nebular backend, IGM model, and
-            AGN sub-components are inspected. ``None`` yields just the
-            core citations.
-        source : str, optional
-            Label recorded on the returned Bibliography for display in
-            :meth:`report`.
-
-        Returns
-        -------
-        Bibliography
-
-        Notes
-        -----
-        **JIT-compatible**: no.
-
-        The lookup tables live in :mod:`tengri.citations.associations`.
-        Adding a new dust law or backend? Extend the appropriate table
-        there so this method surfaces the right citation automatically.
-
-        Examples
-        --------
-        >>> from tengri.config.settings import SEDModelConfig, DustConfig
-        >>> mc = SEDModelConfig(dust=DustConfig(law_bc="kriek_conroy"))
-        >>> bib = Bibliography.from_config(mc, source="my model")
-        >>> "kriek_conroy2013" in bib.keys
-        True
-        """
-        from tengri.citations.associations import (
-            CORE_CITATIONS,
-            DUST_LAW_CITATIONS,
-            DUST_MODEL_CITATIONS,
-            IGM_CITATIONS,
-            NEBULAR_BACKEND_CITATIONS,
-        )
-
         bib = cls(source=source)
-        bib.add(*CORE_CITATIONS)
 
-        if model_config is None:
-            return bib
-
-        dust = getattr(model_config, "dust", None)
-        if dust is not None:
-            model = getattr(dust, "model", None)
-            bib.add(*DUST_MODEL_CITATIONS.get(model, []))
-            for law_attr in ("law", "law_bc", "law_diff"):
-                law = getattr(dust, law_attr, None)
-                bib.add(*DUST_LAW_CITATIONS.get(law, []))
-            # Dust emission template.
-            from tengri.citations.associations import DUST_EMISSION_CITATIONS
-
-            emission = getattr(dust, "emission", None)
-            bib.add(*DUST_EMISSION_CITATIONS.get(emission, []))
-
-        neb = getattr(model_config, "nebular", None)
-        if neb is not None:
-            backend = getattr(neb, "backend", None)
-            bib.add(*NEBULAR_BACKEND_CITATIONS.get(backend, []))
-
-        igm = getattr(model_config, "igm", None)
-        if igm is not None:
-            igm_model = getattr(igm, "model", None)
-            bib.add(*IGM_CITATIONS.get(igm_model, []))
-
-        # AGN sub-components (disc / torus / BLR): optional on SEDModelConfig.
-        agn = getattr(model_config, "agn", None)
-        if agn is not None:
-            from tengri.citations.associations import (
-                AGN_BLR_CITATIONS,
-                AGN_DISC_CITATIONS,
-                AGN_TORUS_CITATIONS,
-            )
-
-            bib.add(*AGN_DISC_CITATIONS.get(getattr(agn, "disc", None), []))
-            bib.add(*AGN_TORUS_CITATIONS.get(getattr(agn, "torus", None), []))
-            bib.add(*AGN_BLR_CITATIONS.get(getattr(agn, "blr", None), []))
+        bib.add(*(c.key for c in collect_citations(obj, include_backend=include_backend)))
 
         return bib
 

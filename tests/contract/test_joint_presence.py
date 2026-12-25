@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Presence on a joint photometry + spectrum fit, through the Fitter.
 
-``presence`` has one entry per photometric band and masks the photometric block; the spectrum
-pixels stay present. A joint fit with one band absent (stored as zero flux and zero error)
+``presence`` with one entry per photometric band masks the photometric block; the spectrum
+pixels stay present (``test_spectrum_pixel_presence_fitter`` covers absent pixels). A joint
+fit with one band absent (stored as zero flux and zero error)
 equals the joint fit on data from which that band was removed.
 """
 
@@ -91,7 +92,7 @@ def test_a_joint_fit_takes_one_presence_entry_per_photometric_band(cells):
     assert np.isfinite(float(term.log_prob(physical, fitter._data_args)))
 
 
-@pytest.mark.parametrize("length", (3, len(BANDS) + N_PIX))
+@pytest.mark.parametrize("length", (3, len(BANDS) + N_PIX - 1))
 def test_any_other_presence_length_is_refused_with_the_expected_length(cells, length):
     with pytest.raises(
         ValueError, match=rf"expected \({len(BANDS)},\), one entry per photometric"
@@ -118,3 +119,12 @@ def test_a_joint_map_fit_with_an_absent_band_equals_the_fit_without_the_band(cel
         np.testing.assert_allclose(
             np.asarray(value), np.asarray(fit_reduced.params[name]), rtol=MAP_RTOL, err_msg=name
         )
+
+
+def test_the_summary_snr_of_a_band_only_mask_covers_the_pixels(cells):
+    snr = np.arange(1.0, len(BANDS) + N_PIX + 1)  # a different S/N for every datum
+    data = np.r_[cells["reduced_data"][:1], cells["reduced_data"]]
+    fitter = Fitter(
+        cells["full"], data, np.abs(data) / snr, data_type="joint", presence=cells["presence"]
+    )
+    assert f"Median S/N:  {np.median(np.delete(snr, ABSENT)):.1f}\n" in fitter.summary()

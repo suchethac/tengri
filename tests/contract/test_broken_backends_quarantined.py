@@ -250,11 +250,11 @@ def test_the_batched_escape_hatch_gets_past_the_gate():
     assert not isinstance(exc.value, BackendError), "allow_unvalidated=True did not open the gate"
 
 
-#: Modules holding module-level dispatch functions (``fit_model``, ``fit_batch``).
+#: Modules holding module-level dispatch functions (``fit_model``).
 _DISPATCH_MODULES = ("tengri.forward.convenience",)
 
 #: Names that take a ``method`` argument and dispatch on it.
-_DISPATCH_VERBS = ("run", "fit", "fit_batch", "fit_model")
+_DISPATCH_VERBS = ("run", "fit", "fit_model")
 
 
 def _discovered_method_defaults():

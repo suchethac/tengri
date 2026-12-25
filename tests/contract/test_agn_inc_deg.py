@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""The viewing angle is ``agn_inc_deg`` (owner ruling D16-a), converted once to ``cos i``.
+"""The viewing angle is ``agn_inc_deg``, converted once to ``cos i``.
 
 ``agn_inc_deg`` is degrees from the polar axis (0 = face-on, 90 = edge-on), declared
 isotropic (:class:`IsotropicInclination`, default 30 deg). The internal ``agn_cos_inc``
@@ -22,7 +22,7 @@ from tengri.protocols.component import declared_default, declared_prior
 
 pytestmark = pytest.mark.contract
 
-#: The internal ``agn_cos_inc`` default before D16-a, the float64 literal of cos(30 deg).
+#: The previous internal ``agn_cos_inc`` default, the float64 literal of cos(30 deg).
 MAIN_COS_INC_DEFAULT = 0.86602540378443864
 
 _SFH = {"type": "const", "all_params": Fixed(tengri.DEFAULT), "log_total_mass": -10.0}

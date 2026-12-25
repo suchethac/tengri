@@ -19,6 +19,7 @@ import jax.numpy as jnp
 import pytest
 
 pytestmark = pytest.mark.regression_bug
+_FNU = 1e-26  # erg/s/cm^2/Hz, the scale of the model
 
 
 class TestPosteriorReadsItself:
@@ -47,8 +48,8 @@ class TestPosteriorReadsItself:
         # Create minimal synthetic data and run a tiny MAP fit
         # simple_observation creates 3 bands
         n_bands = 3
-        photometry = jnp.ones(n_bands)
-        noise = jnp.ones(n_bands) * 0.01
+        photometry = jnp.ones(n_bands) * _FNU
+        noise = jnp.ones(n_bands) * 0.01 * _FNU
         fitter = Fitter(model, data=photometry, noise=noise)
         post = fitter.run("map", n_steps=2)
         return post
@@ -108,8 +109,8 @@ class TestPosteriorReadsItself:
             # Create a minimal posterior with the correct SFH prefix
             # simple_observation creates 3 bands
             n_bands = 3
-            photometry = jnp.ones(n_bands)
-            noise = jnp.ones(n_bands) * 0.01
+            photometry = jnp.ones(n_bands) * _FNU
+            noise = jnp.ones(n_bands) * 0.01 * _FNU
             fitter = Fitter(model, data=photometry, noise=noise)
             post = fitter.run("map", n_steps=2)
 
@@ -146,8 +147,8 @@ class TestPosteriorReadsItself:
             neb={"type": "none"},
             redshift=Fixed(0.05),
         )
-        photometry = jnp.ones(3)
-        noise = jnp.ones(3) * 0.01
+        photometry = jnp.ones(3) * _FNU
+        noise = jnp.ones(3) * 0.01 * _FNU
         post = Fitter(model, data=photometry, noise=noise).run("map", n_steps=2)
 
         name = "sfh_delayed_log_total_mass"

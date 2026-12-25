@@ -38,7 +38,9 @@ guard only needs two literal, static structures out of one module -- the
 and the ``GRID_EXTENT_SOURCES`` dict literal -- so it reads the source text
 with :mod:`ast` instead. This keeps the guard runnable with only ``h5py`` and
 ``numpy`` installed (no editable ``tengri`` install required), and immune to
-any *unrelated* import-time failure elsewhere in the package.
+any *unrelated* import-time failure elsewhere in the package. The opening-angle
+table is read the same way for the same reason: ``parameters/opening_angle.py``
+imports only the standard library at module level, so it is run by path.
 
 Usage
 -----
@@ -51,6 +53,7 @@ with a table of mismatches otherwise.
 from __future__ import annotations
 
 import ast
+import runpy
 import sys
 from pathlib import Path
 
@@ -59,6 +62,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 PARAMS_FILE = ROOT / "src" / "tengri" / "components" / "agn" / "_params.py"
+OPENING_ANGLE_FILE = ROOT / "src" / "tengri" / "parameters" / "opening_angle.py"
 
 #: Absolute tolerance on the lo/hi comparison. A prior hand-entered from a grid
 #: axis matches it exactly; the one case that does not (an inclination axis
@@ -171,9 +175,7 @@ def main() -> int:
     declared = _extract_declared_bounds(tree)
     # The internal opening-angle names are no longer declared in PARAMS: their library bounds
     # come from the one table, in the internal coordinate (Fritz: 90 - oa).
-    from tengri.parameters.opening_angle import OPENING_ANGLE
-
-    for spec in OPENING_ANGLE.values():
+    for spec in runpy.run_path(str(OPENING_ANGLE_FILE))["OPENING_ANGLE"].values():
         ends = sorted((spec.to_internal(spec.lo), spec.to_internal(spec.hi)))
         declared.setdefault(spec.internal, (float(ends[0]), float(ends[1])))
     sources = _extract_grid_extent_sources(tree)

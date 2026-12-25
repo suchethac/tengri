@@ -79,6 +79,13 @@ requires_cloudy = pytest.mark.skipif(
     reason=f"CLOUDY nebular grid {_CLOUDY_GRID_NAME} not on the data search path",
 )
 
+
+@pytest.fixture(autouse=True)
+def _synthetic_ssp_may_drive_cloudy(monkeypatch):
+    """The synthetic SSP is too faint in ionizing light for CLOUDY's baked-in-lines guard."""
+    monkeypatch.setenv("TENGRI_ALLOW_WNE_CLOUDY_GRID", "1")
+
+
 _Z_OBS = 0.05
 _T_GYR = np.concatenate([np.array([0.0]), np.linspace(1.0, 13.0, 39)])
 _N_T = _T_GYR.shape[0]

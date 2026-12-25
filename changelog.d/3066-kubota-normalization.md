@@ -1,0 +1,2 @@
+Fixed
+- **Kubota-Done normalization constants now count what the model emits (#3066).** The corona's normalization band keeps RELAGN's upper end (1e4 keV) and extends two decades below its lower edge, so the whole emitted corona is counted (corona power 2.1e-4); `nthcomp_norm_grid` returns the template's own frequency nodes, on which the linear-in-nu lookup makes the warm-zone trapezoid exact (warm-zone integral 1.9e-6); sigma_SB is pi times the Planck-integral constant instead of the tabulated value (3.3e-11).

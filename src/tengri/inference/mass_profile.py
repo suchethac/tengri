@@ -110,7 +110,10 @@ import jax.numpy as jnp
 import numpy as np
 from jax.scipy.special import logsumexp
 
-from tengri.inference._prediction import assemble_eval_params
+from tengri.inference._prediction import (
+    assemble_eval_params,
+    fit_flux_unit,
+)
 from tengri.parameters.priors import Fixed, Uniform
 from tengri.utils.scale import pow10, present_noise, representable_denominator, whiten
 
@@ -1204,6 +1207,7 @@ def _predict_full_vector(
     jit_inputs: dict | None = None,
     threaded_impl=None,
     line_flux_block: _LineFluxBlock | None = None,
+    flux_unit_log2: int = 0,
 ) -> jnp.ndarray:
     """The model's prediction for the fitter's FULL data vector, phot/spec/joint.
 
@@ -1220,6 +1224,9 @@ def _predict_full_vector(
     emission-line / line-ratio / spectral-index channels are excluded by
     construction since this module's own guards (:func:`_check_guards`) refuse
     any fit carrying one.
+
+    ``flux_unit_log2`` multiplies the photometry and the spectrum, not the line fluxes, by
+    a static power of two (#1388); the caller scales their data and errors to match.
     """
     from tengri.inference.loss_functions import _build_prediction
 
@@ -1240,12 +1247,26 @@ def _predict_full_vector(
         measured_line_defs=measured_line_defs,
         jit_inputs=jit_inputs,
         threaded_impl=threaded_impl,
+        flux_unit_log2=flux_unit_log2,
     )
 
     if line_flux_block is not None:
         predicted = jnp.concatenate([predicted, jnp.ravel(prediction["line_fluxes"])])
 
     return predicted
+
+
+def _whole_presence(bands, pixels, data):
+    """Presence over the data vector from its band and pixel parts, or the bands alone.
+
+    Without absent pixels the band part is returned as it is; :func:`_profile_stats` extends
+    it over a joint vector.
+    """
+    if pixels is None:
+        return bands
+    if bands is None:
+        bands = jnp.ones(jnp.shape(data)[-1] - jnp.shape(pixels)[0])
+    return jnp.concatenate([bands, pixels])
 
 
 def _profile_stats(
@@ -1300,6 +1321,12 @@ def _profile_stats(
         1 / (sqrt(A_ref) * a_star * ln(10))``, and neither ``M*`` nor
         ``sigma_ell`` is formed here.
     """
+    # Every statistic below is a sum of whitened products, so one factor on the prediction,
+    # the data and the errors leaves it unchanged. In float32 the factor keeps the gradient
+    # with respect to the prediction, residual / sigma**2, representable (#1388).
+    unit = fit_flux_unit(threaded_impl, jit_inputs, use_components=use_components)
+    if unit:
+        data, noise = data * 2.0**unit, noise * 2.0**unit
     pred = _predict_full_vector(
         model,
         data_type,
@@ -1308,6 +1335,7 @@ def _profile_stats(
         jit_inputs=jit_inputs,
         threaded_impl=threaded_impl,
         line_flux_block=line_flux_block,
+        flux_unit_log2=unit,
     )
     ell_ref = jnp.asarray(phys[mass_name])
 
@@ -1762,7 +1790,9 @@ def build_profiled_loss_fn(fitter: Fitter):
             params,
             data_args["data"],
             data_args["noise"],
-            presence=data_args.get("presence"),
+            presence=_whole_presence(
+                data_args.get("presence"), data_args.get("spec_presence"), data_args["data"]
+            ),
             data_type=data_type,
             use_components=use_components,
             jit_inputs=data_args.get("_jit_inputs"),
@@ -1828,7 +1858,9 @@ def build_profiled_loglikelihood_unbounded_fn(fitter: Fitter):
             params,
             data_args["data"],
             data_args["noise"],
-            presence=data_args.get("presence"),
+            presence=_whole_presence(
+                data_args.get("presence"), data_args.get("spec_presence"), data_args["data"]
+            ),
             data_type=data_type,
             use_components=use_components,
             jit_inputs=data_args.get("_jit_inputs"),
@@ -1883,7 +1915,9 @@ def build_profiled_loglikelihood_fn(fitter: Fitter):
             params,
             data_args["data"],
             data_args["noise"],
-            presence=data_args.get("presence"),
+            presence=_whole_presence(
+                data_args.get("presence"), data_args.get("spec_presence"), data_args["data"]
+            ),
             data_type=data_type,
             use_components=use_components,
             jit_inputs=data_args.get("_jit_inputs"),
@@ -2031,6 +2065,7 @@ def _compute_reinsertion_chunk_size(fitter: Fitter) -> int:
             jnp.shape(fitter.data),
             jnp.shape(fitter.noise),
             None if fitter.presence is None else jnp.shape(fitter.presence),
+            fitter.spec_presence is None,
             n_lines,
             mass_prior_key,
         )
@@ -2454,7 +2489,7 @@ def finalize_profile_mass(fitter: Fitter, posterior: Posterior, *, key) -> Poste
     if not fitter._profile_mass:
         return posterior
 
-    presence = None if fitter.presence is None else jnp.asarray(fitter.presence)
+    presence = _whole_presence(fitter.presence, fitter.spec_presence, fitter.data)
     # The measured line channel, sourced the same way: straight off the fitter
     # rather than out of ``_data_args``. Both the draw path and the point
     # estimate below score the same channels the objective did -- a mass drawn

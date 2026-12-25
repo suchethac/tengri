@@ -14,7 +14,6 @@ import numpy as np
 import pytest
 
 from tengri import DEFAULT, Catalog, Fixed, ForwardModel, SEDModel, Uniform
-from tengri.forward.convenience import fit_batch
 from tengri.inference import catalog_checkpoint, catalog_fitter
 from tengri.inference.catalog_fitter import CatalogFitter, CatalogPosterior
 
@@ -216,6 +215,30 @@ def test_without_output_dir_nothing_is_written(forward, table, tmp_path, monkeyp
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize("approx", ["auto", None])
+def test_approx_reaches_the_engine(forward, table, monkeypatch, approx):
+    """``Catalog.fit(approx=)`` hands its value to the engine unchanged."""
+    seen = []
+    base = CatalogFitter.__mro__[1]
+    original = base.__init__
+
+    def recording(self, *args, **kwargs):
+        seen.append(kwargs["approx"])
+        original(self, *args, **kwargs)
+
+    monkeypatch.setattr(base, "__init__", recording)
+    _fit(forward, table, approx=approx, n_steps=2)
+    assert seen == [approx]
+
+
+def test_verbose_false_prints_nothing(forward, table, capsys):
+    """The per-galaxy progress lines appear by default and not under ``verbose=False``."""
+    _fit(forward, table, n_steps=2, verbose=True)
+    assert f"Galaxy {N_GALAXIES}/{N_GALAXIES}" in capsys.readouterr().out
+    _fit(forward, table, n_steps=2, verbose=False)
+    assert "Galaxy" not in capsys.readouterr().out
+
+
 def test_the_recorded_key_is_the_same_in_every_process():
     """A resume happens in a new process, so no hash seed or address may enter the key."""
     code = (
@@ -238,7 +261,7 @@ def test_the_recorded_key_is_the_same_in_every_process():
     assert len(keys) == 1 and len(keys.pop()) == 64
 
 
-@pytest.mark.parametrize("path", ["batched", "one_by_one", "checkpointed", "fit_batch"])
+@pytest.mark.parametrize("path", ["batched", "one_by_one", "checkpointed"])
 def test_a_catalog_reports_the_quality_bar_once(
     forward, table, tmp_path, monkeypatch, sizes_fitted, path
 ):
@@ -248,21 +271,8 @@ def test_a_catalog_reports_the_quality_bar_once(
         monkeypatch.setattr(catalog_fitter, "_vmapped_mcmc_tags", dict)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        if path == "fit_batch":
-            fluxes = [name for name in table if not name.endswith("_err")]
-            posteriors = fit_batch(
-                forward.populations[0].sed,
-                [{name: table[name][i] for name in table} for i in range(N_GALAXIES)],
-                flux_cols=fluxes,
-                err_cols=[f"{name}_err" for name in fluxes],
-                output_dir=str(tmp_path),
-                key=KEY,
-                verbose=False,
-                **options,
-            )
-        else:
-            out = tmp_path if path == "checkpointed" else None
-            posteriors = _fit(forward, table, out, **options).posteriors
+        out = tmp_path if path == "checkpointed" else None
+        posteriors = _fit(forward, table, out, **options).posteriors
 
     messages = [str(w.message) for w in caught if "quality bar" in str(w.message)]
     assert len(messages) == 1, messages
@@ -278,3 +288,9 @@ def test_a_catalog_reports_the_quality_bar_once(
     assert bool(sizes_fitted) == (path == "one_by_one")
     if path == "checkpointed":
         assert not [w for w in caught if "could not be written" in str(w.message)]
+
+
+def test_a_bare_sed_model_is_refused_with_the_fix(forward, table):
+    """``Catalog`` reads a ForwardModel; an SEDModel is named and the wrapper shown."""
+    with pytest.raises(TypeError, match=r"ForwardModel\.build\(sed=model\)"):
+        Catalog(forward.populations[0].sed, table, flux_unit="cgs_fnu", redshift_col="z")

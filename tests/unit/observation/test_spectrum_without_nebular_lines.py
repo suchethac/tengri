@@ -6,7 +6,7 @@ the likelihood) needs the model spectrum without the model's own lines, while th
 photometry keeps them. The Cue component publishes the line share of its SED,
 ``nebular_line_frac = lines / (continuum + lines)``, when built with
 ``neb={"type": "cue", "publish_line_fraction": True}``. The dust components that
-republish ``sed_nebular`` reddened (``two_component``, ``age_binned``) multiply it
+republish ``sed_nebular`` reddened (every dust model) multiply it
 by one transmission T(lambda), so ``frac * sed_nebular`` is the attenuated line
 SED for any law, and the spectrum drops it from the instrument-only group.
 """
@@ -206,11 +206,41 @@ def test_flag_requires_cue_without_dig(ssp):
         _cue_model(ssp, nebular_lines=False, publish_line_fraction=False)
 
 
-def test_flag_refuses_dust_that_keeps_sed_nebular_intrinsic(ssp):
-    """single_component leaves ``derived['sed_nebular']`` unattenuated, so the
-    fraction times it would not be the line light in the spectrum."""
-    with pytest.raises(ValueError, match="two_component"):
-        _cue_model(ssp, nebular_lines=False, publish_line_fraction=True, dust="single_component")
+@pytest.mark.parametrize("dust", ["single_component", "wg00"])
+def test_flag_builds_with_single_screen_dust(ssp, dust):
+    """Single-screen dust republishes ``sed_nebular`` attenuated, so the flag builds and the
+    spectrum loses exactly the attenuated line light (frac x attenuated sed_nebular)."""
+    model = _cue_model(ssp, nebular_lines=False, publish_line_fraction=True, dust=dust)
+    full_model = _cue_model(ssp, nebular_lines=True, publish_line_fraction=True, dust=dust)
+    extra = {"dust_tau_v": 0.8, "dust_slope": -0.7}
+    p = {k: jnp.asarray({**_PARAMS, **extra}[k]) for k in model.spec.free_params}
+    state = model.predict_state(p)
+    neb = np.asarray(state.derived["sed_nebular"])
+    intrinsic = np.asarray(state.derived["sed_nebular_intrinsic"])
+    assert 0.0 < np.sum(neb) < 0.999 * np.sum(intrinsic)  # reddened, not the intrinsic light
+    spectro = model.observation.spectroscopy
+    lines_rest = jnp.asarray(neb) * jnp.asarray(state.derived["nebular_line_frac"])
+    expected = np.asarray(
+        project_spectrum(
+            lines_rest,
+            state.wave,
+            spectro.wave_obs,
+            _Z,
+            model._get_dl_cm(p),
+            resolution=spectro.resolution,
+            sigma_lib_kms=0.0,
+            n_bins=spectro.lsf_n_bins,
+            sigma_v_kms=0.0,
+            cal_coeffs=None,
+            conserving=spectro.resolve_conserving(state.wave, _Z, wave_obs=spectro.wave_obs),
+            has_lyc_edge=state.derived.get("lyc_transmission") is not None,
+        )
+    )
+    d = np.asarray(full_model.predict_observables(p).spec_fnu) - np.asarray(
+        model.predict_observables(p).spec_fnu
+    )
+    assert np.max(np.abs(d)) > 0
+    assert np.max(np.abs(d - expected)) <= 1e-10 * np.max(np.abs(d))
 
 
 def test_publish_line_fraction_refuses_active_dig(ssp):

@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """The auto per-age table is built only when a fit makes enough likelihood evaluations (#3573).
 
-The table's build cost scales with its cells and channels, and the lines in it. Two measured
-points calibrate it: the quickstart's ugriz photometry table (about 6 s) and the 138-line table
-(374.8 s). A fit repays the build after build seconds / 8.5 ms evaluations. Under
+The table's build cost scales with its nodes, one per combination of the model's free ionization
+parameters, and is stated in likelihood evaluations: build time / time saved per evaluation. Under
 ``approx='auto'`` the fitter defers the table from construction to ``run``, which counts the
 method's evaluations: below the break-even the exact path serves the fit and the decline records
 its count and the break-even.
@@ -22,6 +21,7 @@ import pytest
 
 from tengri import (
     DEFAULT,
+    FeaturePrecomp,
     Fitter,
     Fixed,
     ForwardModel,
@@ -34,14 +34,27 @@ from tengri import (
 )
 from tengri.forward.population import Population
 from tengri.inference import fitter as fitter_module
-from tengri.observation.line_flux_data import LineFluxData
+from tengri.inference._backend_registry import _BACKENDS
+from tengri.inference._hierarchical_flat import run_flat_sampler
+from tengri.inference.catalog_fitter import CatalogFitter, _vmapped_mcmc_tags
+from tengri.inference.evaluation_count import (
+    ADAPTED_STEPS_PER_DRAW,
+    BATCHED_VALUE_WEIGHT,
+    LBFGS_TYPICAL_STEPS,
+    MAP_EVALS_PER_STEP,
+    likelihood_evaluations,
+    signature_defaults,
+)
+from tengri.inference.hierarchical import PopulationFitter
+from tengri.inference.sampling.driver import (
+    DEFAULTS as FLAT_DEFAULTS,
+    method_map as flat_method_map,
+)
 
 pytestmark = pytest.mark.regression_bug
 
 _BARE = "data/fsps_prsc_miles_chabrier.h5"
-_CUE = "data/cue_weights.npz"
 _UGRIZ = ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]
-_BANDS6 = ["galex_nuv", "des_g", "des_r", "des_i", "des_z", "wise_w1"]
 
 
 @pytest.fixture(scope="module")
@@ -51,21 +64,10 @@ def ssp():
     return load_ssp_data(_BARE)
 
 
-def _line_fluxes():
-    if not Path(_CUE).is_file():
-        pytest.skip(f"missing {_CUE}")
-    w = np.load(_CUE, allow_pickle=True)
-    wl = np.asarray(w["sorted_line_wavelength"], dtype=np.float64)
-    names = tuple(str(x) for x in w["sorted_line_name"])
-    return LineFluxData(
-        names=names, wavelengths=wl, fluxes=np.ones(wl.size), errors=np.ones(wl.size)
-    )
-
-
-def _per_age_model(ssp, bands, line_fluxes=None):
+def _per_age_model(ssp, bands):
     return SEDModel.build(
         ssp_data=ssp,
-        observation=Observation(photometry=Photometry.from_names(bands), line_fluxes=line_fluxes),
+        observation=Observation(photometry=Photometry.from_names(bands)),
         approx=WavePrecomp(n_subbands=5),
         redshift=Fixed(0.05),
         sfh={"type": "delayed_bq", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(8, 12)},
@@ -88,33 +90,68 @@ def _per_age_model(ssp, bands, line_fluxes=None):
     )
 
 
+def _count(method, *, n_dim=6, engine_defaults=None, **kwargs):
+    return likelihood_evaluations(method, kwargs, n_dim=n_dim, engine_defaults=engine_defaults)
+
+
 def test_evaluation_counts_by_method():
-    kw = {"n_chains": 4, "n_warmup": 1000, "n_samples": 1000}
-    assert fitter_module._per_age_evaluations("mcmc_nuts", kw) == 4 * 2000 * 8
-    assert fitter_module._per_age_evaluations("map", {"n_steps": 500}) == 1000
-    assert fitter_module._per_age_evaluations("laplace", {"n_steps": 500}) == 0
+    kw = {"n_chains": 4, "n_warmup": 1000, "n_burnin": 0, "n_samples": 1000}
+    assert _count("mcmc_nuts", **kw) == 4 * 2000 * ADAPTED_STEPS_PER_DRAW
+    assert _count("mcmc_hmc", **kw, n_leapfrog_steps=20) == 4 * 2000 * 20
+    assert _count("map", n_steps=500) == LBFGS_TYPICAL_STEPS * MAP_EVALS_PER_STEP
+    assert _count("map", n_steps=20) == 20 * MAP_EVALS_PER_STEP
+    assert _count("map", n_steps=500, n_restarts=3) == 3 * _count("map", n_steps=500)
+    assert _count("map", n_steps=500, optimizer="adam") == 500
+    assert _count("laplace", n_map_steps=1000) == LBFGS_TYPICAL_STEPS * MAP_EVALS_PER_STEP
 
 
-def test_build_cost_reproduces_both_measured_points(ssp):
-    photometry_only = _per_age_model(ssp, _UGRIZ)
-    lines = _per_age_model(ssp, _BANDS6, line_fluxes=_line_fluxes())
-    assert fitter_module._per_age_build_seconds(photometry_only) == pytest.approx(6.0, rel=1e-9)
-    assert fitter_module._per_age_build_seconds(lines) == pytest.approx(374.8, rel=1e-9)
+def _one_axis_model(ssp):
+    """The test model with its gas parameters fixed: metallicity is the only grid axis."""
+    return SEDModel.build(
+        ssp_data=ssp,
+        observation=Observation(photometry=Photometry.from_names(_UGRIZ)),
+        approx=WavePrecomp(n_subbands=5),
+        redshift=Fixed(0.05),
+        sfh={"type": "delayed_bq", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(8, 12)},
+        met={"logzsol": Uniform(-1.0, 0.2)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
+    )
 
 
-def test_map_repays_the_photometry_table_but_not_the_line_table(ssp):
-    photometry_only = _per_age_model(ssp, _UGRIZ)
-    lines = _per_age_model(ssp, _BANDS6, line_fluxes=_line_fluxes())
-    map_evals = fitter_module._per_age_evaluations("map", {"n_steps": 500})
-    assert map_evals >= fitter_module._per_age_break_even(photometry_only)
-    assert map_evals < fitter_module._per_age_break_even(lines)
+def test_break_even_follows_the_tables_own_nodes(ssp):
+    """Measured: 415 to 1,000 evaluations at 21 nodes, about 21,000 at 5,632."""
+    assert 415 < fitter_module._per_age_break_even(_one_axis_model(ssp)) < 1000
+    assert 20_000 < fitter_module._per_age_break_even(_per_age_model(ssp, _UGRIZ)) < 23_000
+
+
+def test_grid_axes_are_the_axes_of_the_built_table(ssp):
+    from tengri.components.nebular.nebular_grid_precompute import nebular_grid_axes
+
+    model = _one_axis_model(ssp)
+    names, axes, _ = nebular_grid_axes(model)
+    table = model.with_approx((WavePrecomp(n_subbands=5), FeaturePrecomp()))._nebular_grid_table
+    assert names == table.axis_names == ("met_logzsol",)
+    assert [len(a) for a in axes] == [len(a) for a in table.axes]
+
+
+def test_a_default_map_repays_neither_table(ssp):
+    """A MAP converges in 7 to 244 evaluations; hmc_multiband's took 74 and ran slower
+    with the build (190 s) than without (133 s)."""
+    map_evals = _count("map")
+    assert map_evals < fitter_module._per_age_break_even(_one_axis_model(ssp))
+    assert map_evals < fitter_module._per_age_break_even(_per_age_model(ssp, _UGRIZ))
+
+
+def test_nested_sampling_counts_the_live_points_of_its_preset():
+    assert _count("nss") == _count("nss", preset="accurate") == 5 * _count("nss", preset="fast")
+    assert _count("nss", n_live=500) == _count("nss")
 
 
 def test_gate_pays_at_the_break_even_and_declines_one_step_below(ssp):
     need = fitter_module._per_age_break_even(_per_age_model(ssp, _UGRIZ))
-    steps_pay = math.ceil(need / fitter_module._MAP_EVALS_PER_STEP)
-    assert fitter_module._per_age_evaluations("map", {"n_steps": steps_pay}) >= need
-    assert fitter_module._per_age_evaluations("map", {"n_steps": steps_pay - 1}) < need
+    steps_pay = math.ceil(need)
+    assert _count("map", n_steps=steps_pay, optimizer="adam") >= need
+    assert _count("map", n_steps=steps_pay - 1, optimizer="adam") < need
 
 
 def test_auto_table_is_deferred_at_construction_and_declined_below_break_even(ssp):
@@ -163,9 +200,11 @@ def ugriz_fitter(ugriz_fit_input, small_table):
     return fitter
 
 
-def test_plain_map_run_builds_the_ugriz_table(ugriz_fitter, monkeypatch):
-    """fitter.run("map") with no settings: the quickstart's call builds the photometry table."""
-    fitter = ugriz_fitter
+def test_plain_map_run_leaves_a_one_axis_table_unbuilt(ssp, small_table, monkeypatch):
+    """fitter.run("map") with no settings, on a model with fixed gas parameters."""
+    model = _one_axis_model(ssp)
+    pred = np.asarray(model.predict_photometry(dict(model.spec.sample(jax.random.PRNGKey(0)))))
+    fitter = Fitter(model, pred * 1.1, np.abs(pred) * 0.1, data_type="photometry")
     decide = fitter._decide_per_age_table
     decisions = []
 
@@ -177,9 +216,9 @@ def test_plain_map_run_builds_the_ugriz_table(ugriz_fitter, monkeypatch):
 
     monkeypatch.setattr(fitter, "_decide_per_age_table", record_decision)
     fitter.run("map")
-    assert decisions == [("map", True, True)]
-    assert not fitter._per_age_deferred
-    assert getattr(fitter.model, "_nebular_grid_table", None) is not None
+    assert decisions == [("map", False, False)]
+    assert fitter._per_age_deferred
+    assert getattr(fitter._model_store, "_nebular_grid_table", None) is None
 
 
 def test_plain_mcmc_defaults_are_the_sampler_defaults_and_build_the_photometry_table(ugriz_fitter):
@@ -195,9 +234,7 @@ def test_plain_mcmc_defaults_are_the_sampler_defaults_and_build_the_photometry_t
     merged = {**get_inference_defaults("mcmc_nuts")}
     assert {"n_chains", "n_warmup", "n_samples"} <= merged.keys()
     draws = merged["n_warmup"] + merged["n_samples"]
-    assert fitter_module._per_age_evaluations("mcmc_nuts", merged) == (
-        merged["n_chains"] * draws * fitter_module._NUTS_EVALS_PER_DRAW
-    )
+    assert _count("mcmc_nuts") == merged["n_chains"] * draws * ADAPTED_STEPS_PER_DRAW
     assert fitter._decide_per_age_table("mcmc_nuts", merged)
     assert not fitter._per_age_deferred
     assert getattr(fitter.model, "_nebular_grid_table", None) is not None
@@ -291,14 +328,156 @@ def test_short_fit_through_forward_model_declines_the_table_with_a_reason(ssp, s
     assert any("below the" in r and "break-even" in r for r in reasons), reasons
 
 
-def test_long_fit_through_forward_model_builds_the_table(ugriz_fit_input, small_table):
+def test_long_fit_through_forward_model_builds_the_table(ssp, small_table):
     """At the break-even, ``run`` attaches the deferred table to the wrapped ``SEDModel``."""
-    model, data, noise = ugriz_fit_input
-    fitter = Fitter(ForwardModel.build(sed=model), data, noise, data_type="photometry")
+    model = _one_axis_model(ssp)
+    pred = np.asarray(model.predict_photometry(dict(model.spec.sample(jax.random.PRNGKey(0)))))
+    forward = ForwardModel.build(sed=model)
+    fitter = Fitter(forward, pred * 1.1, np.abs(pred) * 0.1, data_type="photometry")
     assert fitter._per_age_deferred
     need = fitter_module._per_age_break_even(model)
-    fitter.run("map", n_steps=math.ceil(need / fitter_module._MAP_EVALS_PER_STEP))
+    fitter.run("map", n_steps=math.ceil(need), optimizer="adam")
     # The stored model, not the property: reading fitter.model would settle an open deferral.
     inner = fitter._model_store._inner_sed_for_delegation()
     assert getattr(inner, "_nebular_grid_table", None) is not None
     assert not fitter._per_age_deferred
+
+
+# --- Every method is counted from the settings its own engine runs with (#4519) ---
+
+
+@pytest.mark.parametrize("method", sorted(_BACKENDS))
+def test_every_registered_method_has_a_count_at_its_defaults(method):
+    """A new backend needs a rule: without one its count is unknown, and this names it."""
+    assert (_count(method) or 0) > 0
+
+
+@pytest.mark.parametrize("method", sorted(_vmapped_mcmc_tags()))
+def test_every_batched_catalog_method_has_a_count(method):
+    defaults = signature_defaults(CatalogFitter._run_native_mcmc)
+    assert (_count(method, engine_defaults=defaults) or 0) > 0
+
+
+@pytest.mark.parametrize("method", sorted(flat_method_map()))
+def test_every_population_method_has_a_count(method):
+    defaults = {**FLAT_DEFAULTS, **signature_defaults(run_flat_sampler)}
+    assert (_count(method, engine_defaults=defaults) or 0) > 0
+
+
+def test_unknown_method_is_unknown_not_zero_and_builds_the_table():
+    assert _count("a_method_registered_by_a_user") is None
+    assert fitter_module._per_age_gate(None, None) == (True, "")
+
+
+def test_laplace_importance_draws_count_as_batched_values():
+    plain = _count("laplace")
+    assert _count("laplace", importance_draws=8000) == plain + 8000 * BATCHED_VALUE_WEIGHT
+    # A given start skips the MAP search, so only the draws are left.
+    assert _count("laplace", importance_draws=8000, init_from={}) == 8000 * BATCHED_VALUE_WEIGHT
+
+
+def test_mcmc_dispatch_counts_the_sampler_it_picks():
+    from tengri.parameters.defaults import get_mcmc_auto_d
+
+    draws = {"n_burnin": 0, "n_samples": 100, "n_warmup": 100}
+    assert _count("mcmc", n_dim=get_mcmc_auto_d(), **draws) == _count(
+        "mcmc_nuts", n_chains=1, **draws
+    )
+    assert _count("mcmc", n_dim=get_mcmc_auto_d() + 1, n_steps=100, n_burnin=0) == 100 * 10
+
+
+def _decision_input(fitter, monkeypatch, method, **settings):
+    """The count ``run`` hands the gate, stopping before any sampling."""
+
+    class Stop(Exception):
+        pass
+
+    seen = []
+
+    def stop_at_gate(model, evaluations):
+        seen.append(evaluations)
+        raise Stop
+
+    monkeypatch.setattr(fitter_module, "_per_age_gate", stop_at_gate)
+    with pytest.raises(Stop):
+        fitter.run(method, **settings)
+    return seen[0]
+
+
+def test_plain_hmc_run_repays_the_table(ugriz_fitter, ugriz_fit_input, monkeypatch):
+    """``run("mcmc_hmc")`` takes 62,000 gradients; counted as 0, it ran without the table."""
+    from tengri.inference.backends.mcmc.hmc import run_hmc
+
+    d = signature_defaults(run_hmc)
+    need = fitter_module._per_age_break_even(ugriz_fit_input[0])
+    count = _decision_input(ugriz_fitter, monkeypatch, "mcmc_hmc")
+    draws = d["n_warmup"] + d["n_burnin"] + d["n_samples"]
+    assert count == draws * d["n_leapfrog_steps"]
+    assert count > need
+
+
+def test_laplace_run_from_a_given_start_does_not_count_a_map_search(ugriz_fitter, monkeypatch):
+    assert _decision_input(ugriz_fitter, monkeypatch, "laplace", init_from={}) == 0
+
+
+def test_laplace_importance_draws_from_a_given_start_repay_a_one_axis_table(
+    ssp, ugriz_fitter, monkeypatch
+):
+    """8000 importance draws after a finished MAP, on a model whose table has 21 nodes.
+
+    Such a fit of a continuity history took 2362 CPU s without the table and 717 s with it.
+    """
+    need = fitter_module._per_age_break_even(_one_axis_model(ssp))
+    count = _decision_input(
+        ugriz_fitter, monkeypatch, "laplace", init_from={}, importance_draws=8000
+    )
+    assert count > need
+
+
+@pytest.fixture
+def two_galaxies(ugriz_fit_input):
+    model, data, noise = ugriz_fit_input
+    return model, [{"flux_obs": data, "noise": noise} for _ in range(2)]
+
+
+@pytest.mark.parametrize(
+    ("surface", "engine"),
+    [(CatalogFitter, CatalogFitter._run_native_mcmc), (PopulationFitter, run_flat_sampler)],
+    ids=["catalog", "population"],
+)
+def test_batch_count_follows_the_engine_default(two_galaxies, monkeypatch, surface, engine):
+    """Change an engine's own default and the count moves with it."""
+    model, galaxies = two_galaxies
+
+    def count():
+        if surface is CatalogFitter:
+            fitter = CatalogFitter(model, galaxies)
+        else:  # the count reads only these; a full build needs a stochastic history
+            fitter = object.__new__(PopulationFitter)
+            fitter._template, fitter.n_galaxies = model, len(galaxies)
+            fitter._per_age_defer = True
+        return _decision_input(fitter, monkeypatch, "mcmc_nuts", key=jax.random.PRNGKey(0))
+
+    d = signature_defaults(engine)
+    draws = d["n_warmup"] + d["n_burnin"] + d["n_samples"]
+    assert count() == 2 * d["n_chains"] * draws * ADAPTED_STEPS_PER_DRAW
+    monkeypatch.setitem(engine.__kwdefaults__, "n_samples", d["n_samples"] + 100)
+    assert count() == 2 * d["n_chains"] * (draws + 100) * ADAPTED_STEPS_PER_DRAW
+
+
+@pytest.mark.parametrize("method", ["mcmc_hmc", "laplace", "nss", "vi_fullrank"])
+def test_single_fit_count_follows_the_runner_default(monkeypatch, method):
+    from tengri.inference.backends import evidence
+    from tengri.inference.backends.mcmc import hmc
+    from tengri.inference.backends.vi import gaussian
+
+    runner, name, old, new = {
+        "mcmc_hmc": (hmc.run_hmc, "n_leapfrog_steps", 10, 40),
+        "laplace": (_BACKENDS["laplace"].runner, "n_map_steps", 10, 20),
+        "nss": (evidence.run_nss, "n_live", 100, 1000),
+        "vi_fullrank": (gaussian.run_gaussian_vi, "n_steps", 1000, 4000),
+    }[method]
+    monkeypatch.setitem(runner.__kwdefaults__, name, old)
+    before = _count(method)
+    monkeypatch.setitem(runner.__kwdefaults__, name, new)
+    assert _count(method) > before
