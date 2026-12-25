@@ -47,7 +47,6 @@ from __future__ import annotations
 
 from tengri.components.agn._params import PARAMS
 from tengri.parameters.opening_angle import (
-    OPENING_ANGLE,
     PUBLIC_OPENING_ANGLE,
     SELF_CONTAINED_OPENING_ANGLE,
 )
@@ -541,7 +540,7 @@ def _opening_spec_of_model(model: str):
 
 
 # The tables above name what each block's kernel reads; the public surface has one opening
-# angle (D16-b), so the internal names are mapped to it here, in one place.
+# angle, so the internal names are mapped to it here, in one place.
 AGN_BLOCK_CONSUMES = {
     key: _public_opening_angle(_opening_spec_of_block(*key), names)
     for key, names in AGN_BLOCK_CONSUMES.items()
@@ -575,15 +574,6 @@ __all__ = [
     "block_consumes",
     "monolithic_agn_declared_params",
 ]
-
-
-# The one public opening angle is what a torus with an opening axis consumes (its internal
-# name is written by the runner from it, _opening_angle.py). Added to the block sets here so a
-# group-level FREE frees it for those tori only.
-for _torus in list(OPENING_ANGLE):
-    _key = ("torus", _torus)
-    if _key in AGN_BLOCK_CONSUMES:
-        AGN_BLOCK_CONSUMES[_key] = AGN_BLOCK_CONSUMES[_key] | {PUBLIC_OPENING_ANGLE}
 
 
 def block_consumes(

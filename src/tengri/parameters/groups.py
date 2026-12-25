@@ -153,6 +153,7 @@ from tengri.parameters.agn_ownership import (  # noqa: F401
     check_agn_torus_registry_agreement,
     cigale_spelling_hint,
 )
+from tengri.parameters.opening_angle import RETIRED_OPENING_ANGLE
 from tengri.parameters.parameters import CUE_FULL_CATALOG_DEFAULT, Parameters
 from tengri.parameters.priors import (
     Distribution,
@@ -2112,7 +2113,7 @@ def _narrow_free_priors_to_grid(
             if default is not None:
                 default = min(max(default, new_lo), new_hi)
             # The resolved prior keeps the declaration's shape on the narrowed range:
-            # an isotropic inclination stays uniform in cos i (D16).
+            # an isotropic inclination stays uniform in cos i.
             resolved[pname] = type(dist)(
                 new_lo,
                 new_hi,
@@ -7495,18 +7496,7 @@ def _short_names_for_registered_type(type_name: str | None) -> set[str]:
     return out - _RETIRED_VIEWING_ANGLE_SPELLINGS - _RETIRED_OPENING_SPELLINGS
 
 
-_RETIRED_OPENING_SPELLINGS: frozenset[str] = frozenset(
-    {
-        "agn_oa_skirtor",
-        "oa_skirtor",
-        "agn_oa_nenkova",
-        "oa_nenkova",
-        "agn_fritz_oa",
-        "fritz_oa",
-        "agn_theta_torus",
-        "theta_torus",
-    }
-)
+_RETIRED_OPENING_SPELLINGS: frozenset[str] = frozenset(RETIRED_OPENING_ANGLE)
 _RETIRED_VIEWING_ANGLE_SPELLINGS: frozenset[str] = frozenset(
     {"cos_inc", "agn_cos_inc", "agn_incl_skirtor", "incl_skirtor", "agn_fritz_psy", "fritz_psy"}
 )
@@ -8637,7 +8627,7 @@ def _agn_atten_ebv_retired_error(group: str, key: str) -> ValueError:
     )
 
 
-#: The viewing angle is ``agn_inc_deg`` (owner ruling 2026-12-19): degrees from the pole,
+#: The viewing angle is ``agn_inc_deg``: degrees from the pole,
 #: 0 = face-on, 90 = edge-on, converted once to the internal ``cos i``. Every earlier
 #: spelling of an inclination is retired and raises, naming ``agn_inc_deg`` and the
 #: conversion from the old value.
@@ -8671,8 +8661,6 @@ def _agn_oa_retired_error(group: str, key: str) -> ParameterError:
     ParameterError
         Naming ``agn_oa_deg``, the short key ``oa_deg`` to write, and the conversion.
     """
-    from tengri.parameters.opening_angle import RETIRED_OPENING_ANGLE
-
     return ParameterError(
         f"{key!r} (found in group {group!r}) is retired: the torus opening angle is "
         f"'agn_oa_deg' (degrees from the equatorial plane, the SKIRTOR/CIGALE oa), one name "

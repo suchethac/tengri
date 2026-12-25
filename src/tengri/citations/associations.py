@@ -219,12 +219,23 @@ SSP_LIBRARY_CITATIONS: dict[str, list[str]] = {
 # AGN components: keyed by AGNConfig.disc / torus / blr values.
 AGN_DISC_CITATIONS: dict[str, list[str]] = {
     "powerlaw": [],
+    "skirtor": ["skirtor", "skirtor_2012"],
     "multicolor": ["shakura_sunyaev1973"],
     "shakura_sunyaev": ["shakura_sunyaev1973"],
     "kubota_done": ["kubota_done2018"],
     "adaf": ["mahadevan1997"],
     # GRAHSP Netzer & Trakhtenbrot (2014) disc, inside the Buchner et al. (2024) model
     "grahsp_netzer": ["buchner2024", "netzer_trakhtenbrot2014"],
+    "adaf_lopez2024": ["lopez2024"],
+    "grahsp_sbpl": ["buchner2024"],
+    "kd18_agnfitter": ["kubota_done2018", "agnfitter_rx"],
+    "kd18_agnfitter_warmindex": ["kubota_done2018", "agnfitter_rx"],
+    "qsogen": ["temple2021_qsogen"],
+    "relagn": ["relagn_hagen_done2023"],
+    "richards2006": ["richards2006"],
+    "schartmann2005": ["schartmann2005"],
+    "schartmann2005_skirtor_atten": ["skirtor"],
+    "slone_netzer": ["slone2012"],
     None: [],
 }
 
@@ -235,6 +246,21 @@ AGN_TORUS_CITATIONS: dict[str, list[str]] = {
     # GRAHSP Mor & Netzer (2012) template torus, inside the Buchner et al. (2024) model
     "grahsp_mn12": ["buchner2024", "mor_netzer2012"],
     "nenkova": ["clumpy_nenkova2008"],
+    "cat3d_wind": ["honig2017"],
+    "cat3d_wind_lowfwd": ["honig2017"],
+    "fritz": ["fritz2006"],
+    "grahsp": ["buchner2024"],
+    "nenkova_agnfitter": ["clumpy_nenkova2008b", "agnfitter_rx"],
+    "nenkova_agnfitter_2p": ["clumpy_nenkova2008b", "agnfitter_rx"],
+    "nenkova_agnfitter_3p": ["clumpy_nenkova2008b", "agnfitter_rx"],
+    "qsogen": ["temple2021_qsogen"],
+    "silva04": ["silva2004"],
+    "skirtor_agnfitter": ["skirtor", "skirtor_2012"],
+    "skirtor_agnfitter_1p": ["skirtor", "skirtor_2012"],
+    "skirtor_agnfitter_2p": ["skirtor", "skirtor_2012"],
+    # Closed-form toy shapes: no paper.
+    "simple": [],
+    "two_temperature": [],
     None: [],
 }
 
