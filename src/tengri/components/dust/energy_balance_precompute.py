@@ -33,11 +33,11 @@ where :math:`w_{m,a}` are the runtime DSPS joint (metallicity, age) weights and
 the fixed SSP grid, the (fixed-shape) attenuation curves, and the optical depths
 :math:`(\tau_{\rm bc}, \tau_{\rm diff})`: the node's age is not baked in, only
 combined at runtime through :math:`y_a`. They are precomputed once on a small
-:math:`(\tau_{\rm bc}, \tau_{\rm diff})` grid; at runtime ``G`` is bilinearly
+:math:`(\tau_{\rm bc}, \tau_{\rm diff})` grid; at runtime ``G`` is bicubically
 interpolated and contracted with the weights: no full-wavelength cube.
 
 The spectral integral is held at full SSP resolution (so #622's far-IR exactness
-is preserved); the only approximation is the smooth bilinear interpolation in
+is preserved); the only approximation is the smooth bicubic interpolation in
 the two optical-depth axes, where :math:`\int \mathrm{SSP}\, e^{-\tau k}\, d\nu`
 is monotone and well behaved.
 
@@ -57,12 +57,15 @@ below are applied before the edge-aware reduction.
 
 from __future__ import annotations
 
+import math
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from tengri.components.dust._params import DEFAULT_DUST_F_OBSCURATION
+from tengri.components.dust.laws._registry import law_kwarg_names
 from tengri.components.lyc import LYMAN_LIMIT_AA, edge_trapezoid, ionizing_mask
 from tengri.utils.grid_interp import _clamp_to_hull
 from tengri.utils.resident_bytes import resident_nbytes
@@ -410,48 +413,120 @@ def build_energy_balance_lut_over_z(
     )
 
 
+#: Offset [dimensionless] of the logarithmic node spacing, see
+#: :func:`optical_depth_nodes`.
+_TAU_NODE_OFFSET = 0.07
+
+#: Nodes per free optical-depth axis of the energy-balance table.
+_N_TAU_NODES = 24
+
+#: Offset and node count for a law whose curve itself changes with the depth
+#: (``chevallard13``: its slope steepens as the square root of the depth, so the
+#: absorbed energy bends much faster near zero than for a fixed curve).
+_TAU_NODE_OFFSET_DEPTH_LAW = 2e-4
+_N_TAU_NODES_DEPTH_LAW = 48
+
+#: Nodes one read of an axis touches (a cubic).
+_READ_ORDER = 4
+
+
+def optical_depth_nodes(lo: float, hi: float, law: str) -> jnp.ndarray:
+    r"""Optical-depth nodes of the energy-balance table between ``lo`` and ``hi``.
+
+    The nodes are evenly spaced in
+
+    .. math::
+
+        u = \ln(\tau - \min(\tau_{\rm lo}, 0) + c),
+
+    with ``c = 0.07`` and 24 nodes for an attenuation curve of fixed shape, and
+    ``c = 2e-4`` and 48 nodes for a law that reads the depth of its own screen
+    (``chevallard13``), so they are close together near :math:`\tau = 0`, where the absorbed energy
+    :math:`1 - e^{-k\tau}` is itself small and bends fastest, and far apart
+    where the galaxy is already opaque.
+
+    Parameters
+    ----------
+    lo, hi : float
+        Ends of the axis, ``lo < hi`` [dimensionless]. Both are nodes exactly.
+    law : str
+        Registry key of the attenuation law of the screen this axis belongs to.
+
+    Returns
+    -------
+    ndarray, shape (n_nodes,)
+        Ascending optical depths [dimensionless].
+
+    Notes
+    -----
+    Build-time only: ``lo`` and ``hi`` are Python floats, not traced values.
+    With the cubic read of :func:`_interp_bracket`, an absorber
+    :math:`1 - e^{-k\tau}` with ``k`` up to 5 times the V-band opacity is
+    reproduced to better than 1e-3 at every depth, for axes from 0 to at most 20.
+    The ``chevallard13`` axis meets the same bound between 1216 and 5500 Angstrom,
+    where dust absorbs most of the starlight, for axes from 0 to at most 10.
+
+    Its slope is less accurate at exactly zero depth, where the curve itself has a
+    square-root cusp: there the slope of the infrared fluxes is off by up to 4.3 %
+    for young populations. From a depth of 1e-4 to just below ``hi`` the error of the
+    slope times the depth is at most 3.3e-3 of the flux.
+
+    At ``hi`` itself the read has nodes on one side only. For ``hi = 3`` the error of
+    :math:`d\ln F / d\tau` there is 1.1e-3 for ``calzetti`` and 1.8e-3 for
+    ``chevallard13``, about 65 % and 22 % of the true slopes of 1.7e-3 and 8.3e-3.
+    This holds only exactly at ``hi``; the fluxes stay within 3e-4.
+    """
+    if "tau_v" in law_kwarg_names(law):
+        offset, n_nodes = _TAU_NODE_OFFSET_DEPTH_LAW, _N_TAU_NODES_DEPTH_LAW
+    else:
+        offset, n_nodes = _TAU_NODE_OFFSET, _N_TAU_NODES
+    shift = offset - min(lo, 0.0)
+    nodes = np.geomspace(lo + shift, hi + shift, n_nodes) - shift
+    nodes[0], nodes[-1] = lo, hi
+    return jnp.asarray(nodes)
+
+
 def _interp_bracket(grid: jnp.ndarray, x: jnp.ndarray) -> tuple[jnp.ndarray, jnp.ndarray]:
-    """Lower bracketing node index and the two linear weights for ``x``.
+    """First node index and the cubic Lagrange weights for ``x`` on one axis.
 
-    Linear interpolation on a uniform grid touches exactly two nodes, so the
-    dense ``(n_nodes,)`` weight vector this replaces was zero everywhere except
-    at ``i0`` and ``i0 + 1``. Returning just the bracket lets the caller contract
-    a two-node slice of ``G`` instead of all ``n_nodes`` of it.
-
-    The node wavelengths are reconstructed arithmetically (``grid`` is a uniform
-    linspace) rather than gathered, so no indexing op touches ``grid`` itself.
+    The read touches the four nodes around ``x`` (two on each side, or the four
+    outermost ones next to an end), so the caller contracts a four-node slice of
+    the table instead of the whole axis. The nodes may have any spacing.
 
     Parameters
     ----------
     grid : ndarray, shape (n_nodes,)
-        Uniform ascending grid.
+        Ascending nodes.
     x : ndarray, shape ()
         Query point. May lie outside ``grid``; it is held at the nearest end.
 
     Returns
     -------
     i0 : ndarray, shape (), int32
-        Lower node index, clipped to ``[0, n_nodes - 2]``.
-    weights : ndarray, shape (2,)
-        Weights on nodes ``i0`` and ``i0 + 1``, for ``x`` clamped to the grid
-        hull: a point outside the grid takes the edge node's value.
+        Index of the first node read, in ``[0, n_nodes - order]``.
+    weights : ndarray, shape (order,)
+        Weights on nodes ``i0 ... i0 + order - 1``, with
+        ``order = min(n_nodes, 4)``. A point outside the grid takes the edge
+        node's value.
 
     Notes
     -----
     JIT/grad/vmap safe. ``i0`` is piecewise constant, so it carries no gradient;
-    the derivative with respect to ``x`` flows entirely through ``weights``,
-    which is the correct derivative of a piecewise-linear interpolant.
+    the derivative with respect to ``x`` flows entirely through ``weights``.
+    The weights are plain products, with no ``abs`` or ``clip`` whose tie would
+    give a wrong slope exactly on a node (#4511).
     """
     n = grid.shape[0]
-    if n == 1:
-        return jnp.zeros((), dtype=jnp.int32), jnp.ones((1,), dtype=grid.dtype)
-
-    dx = grid[1] - grid[0]  # uniform linspace spacing
+    order = min(n, _READ_ORDER)
     x = _clamp_to_hull(x, grid[0], grid[-1])  # hold the edge value (#3611)
-    i0 = jnp.clip(jnp.floor((x - grid[0]) / dx).astype(jnp.int32), 0, n - 2)
-    nodes = grid[0] + dx * (i0.astype(grid.dtype) + jnp.arange(2, dtype=grid.dtype))
-    weights = jnp.clip(1.0 - jnp.abs(x - nodes) / dx, 0.0, 1.0)
-    return i0, weights
+    below = jnp.sum(grid <= x, dtype=jnp.int32)  # nodes at or below x, at least one
+    i0 = jnp.clip(below - order // 2, 0, n - order)
+    nodes = jax.lax.dynamic_slice(grid, (i0,), (order,))
+    weights = [
+        math.prod((x - nodes[m]) / (nodes[j] - nodes[m]) for m in range(order) if m != j)
+        for j in range(order)
+    ]
+    return i0, jnp.stack([jnp.asarray(w, dtype=grid.dtype) for w in weights])
 
 
 def _contract_bg(
@@ -474,18 +549,19 @@ def _contract_bg(
 
     Takes explicit ``B``/``G`` (rather than an :class:`EnergyBalanceLUT`) so
     :func:`lut_l_absorbed_stellar_log10` can contract the fesc-linear
-    ``B_fesc``/``G_fesc`` family (#2539 item 1) through the SAME bilinear
+    ``B_fesc``/``G_fesc`` family (#2539 item 1) through the SAME cubic
     interpolation, instead of duplicating it.
     """
-    i0, w_bc = _interp_bracket(tau_bc_grid, tau_bc)  # (), (2,)
-    j0, w_diff = _interp_bracket(tau_diff_grid, tau_diff)  # (), (2,)
+    i0, w_bc = _interp_bracket(tau_bc_grid, tau_bc)  # (), (4,)
+    j0, w_diff = _interp_bracket(tau_diff_grid, tau_diff)  # (), (4,)
 
-    # Bilinear interpolation touches four nodes of ``G``, so slice those four
-    # out before contracting. Contracting the whole optical-depth grid instead
-    # (which is what a dense weight vector forces) costs n_met x n_age x
-    # n_bc x n_diff multiply-adds to use n_met x n_age x 4 of them: on a
-    # (15, 93, 24, 24) LUT that is 803,520 versus 5,580, a 144x overshoot, and
-    # it dominated the whole WavePrecomp forward pass.
+    # The read touches at most 4 x 4 nodes of ``G``, so slice those out before
+    # contracting. A dense weight vector would contract the whole optical-depth
+    # plane instead: on a (15, 93, 24, 24) table that is 803,520 multiply-adds
+    # against 22,320. ``B`` is subtracted at each node, before the weights: where a
+    # screen absorbs nothing the difference is then exactly zero, while
+    # ``B - sum(w G)`` leaves the round-off of the weights, which in float32 exceeds
+    # the energy an old population loses to a thin screen and can flip its sign.
     n_met, n_age = B.shape
     zero = jnp.zeros((), jnp.int32)
     if ln1pz is None:
@@ -494,7 +570,7 @@ def _contract_bg(
             (zero, zero, i0, j0),
             (n_met, n_age, w_bc.shape[0], w_diff.shape[0]),
         )
-        g_interp = jnp.einsum("maij,i,j->ma", g_sub, w_bc, w_diff)  # (n_met, n_age)
+        absorbed = jnp.einsum("maij,i,j->ma", B[..., None, None] - g_sub, w_bc, w_diff)
     else:
         # The curve moves with redshift: G carries a leading ln(1+z) axis and the
         # contraction reads it at the EVALUATION redshift, linear in ln(1+z).
@@ -512,8 +588,10 @@ def _contract_bg(
             (k0, zero, zero, i0, j0),
             (w_z.shape[0], n_met, n_age, w_bc.shape[0], w_diff.shape[0]),
         )
-        g_interp = jnp.einsum("zmaij,z,i,j->ma", g_sub, w_z, w_bc, w_diff)
-    return jnp.sum(joint_weights * (B - g_interp))
+        absorbed = jnp.einsum(
+            "zmaij,z,i,j->ma", B[None, ..., None, None] - g_sub, w_z, w_bc, w_diff
+        )
+    return jnp.sum(joint_weights * absorbed)
 
 
 def _population_contract(
@@ -803,7 +881,7 @@ def lut_l_absorbed_stellar(
     r"""Signed stellar bolometric absorbed luminosity from the LUT.
 
     Computes :math:`M_\star L_\odot \sum_{m,a} w_{m,a}(B_{m,a} - G_{m,a})` with
-    ``G`` bilinearly interpolated at ``(tau_bc, tau_diff)``. Returned *signed*
+    ``G`` bicubically interpolated at ``(tau_bc, tau_diff)``. Returned *signed*
     (the caller adds the nebular term and takes the absolute value), matching
     ``jnp.trapezoid(absorbed_lnu, nu)`` on the full grid.
 
@@ -853,7 +931,7 @@ def nebular_grid_absorbed_log10(
 
     where :math:`A_{ab}` is the signed absorbed luminosity per unit
     :math:`Q_H` [erg/s per (photon/s)] on the optical-depth nodes and
-    :math:`w_a`, :math:`w_b` the two-node linear weights at
+    :math:`w_a`, :math:`w_b` the cubic weights at
     ``(tau_a, tau_b)``.
 
     Parameters
@@ -867,7 +945,7 @@ def nebular_grid_absorbed_log10(
     log_nion : ndarray, shape ()
         :math:`\log_{10} Q_H` [dex re photon/s].
     tau_grids : tuple
-        ``(tau_a_nodes, tau_b_nodes)``, each a uniform ascending sequence.
+        ``(tau_a_nodes, tau_b_nodes)``, each ascending.
     tau_a, tau_b : ndarray, shape ()
         Optical depths of the evaluation point.
     weights : ndarray, shape (K,), optional

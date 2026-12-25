@@ -109,35 +109,37 @@ def test_eb_lut_gradient_is_finite(synthetic_ssp_wide):
     )
 
 
-# ── the interpolation only ever needs four nodes ──────────────────────────
+# ── the interpolation only ever needs four nodes per axis ─────────────────
 #
-# Bilinear interpolation on (tau_bc, tau_diff) touches four nodes of ``G``.
-# The LUT used to reach them with a *dense* weight vector — zero everywhere
-# except at two nodes per axis — and contract the whole optical-depth grid
-# against it. On the shipped (15, 93, 24, 24) LUT that is 803,520 multiply-adds
-# to use 5,580 of them, and it dominated the entire WavePrecomp forward pass
-# (70% of it; more than the stellar LUT, the dust screen and the IGM combined).
+# The cubic read on (tau_bc, tau_diff) touches 4 x 4 nodes of ``G``.
+# A *dense* weight vector — zero everywhere except at four nodes per axis —
+# would contract the whole optical-depth grid instead: on the shipped
+# (15, 93, 24, 24) LUT that is 803,520 multiply-adds to use 22,320 of them.
 #
 # The dense form was chosen to keep XLA from constant-folding a gather. A
-# ``dynamic_slice`` on traced indices cannot be constant-folded, so the four
-# nodes can be sliced out directly — same arithmetic, 144x less of it.
+# ``dynamic_slice`` on traced indices cannot be constant-folded, so the
+# nodes can be sliced out directly — same arithmetic, 36x less of it.
 
 
 def _dense_weight_vector_reference(lut, joint_weights, mass_scale, tau_bc, tau_diff):
     """The dense contraction the sparse bracket replaces, written out independently.
 
     Kept here — rather than imported — so the parity check compares two
-    implementations of bilinear interpolation, not one implementation against
+    implementations of the cubic read, not one implementation against
     itself.
     """
 
     def weights(grid, x):
+        # Lagrange's formula on the four nodes around x, written over the whole axis:
+        # w_j = prod_{m != j} (x - g_m) / (g_j - g_m), with j and m in the stencil.
         n = grid.shape[0]
-        if n == 1:
-            return jnp.ones((1,), dtype=grid.dtype)
-        dx = grid[1] - grid[0]
         x = jnp.clip(x, grid[0], grid[-1])  # hold the edge value beyond the grid (#3611)
-        return jnp.clip(1.0 - jnp.abs(x - grid) / dx, 0.0, 1.0)
+        first = jnp.clip(jnp.searchsorted(grid, x, side="right") - 2, 0, n - 4)
+        used = (jnp.arange(n) >= first) & (jnp.arange(n) < first + 4)
+        pair = used & ~jnp.eye(n, dtype=bool)
+        gap = jnp.where(pair, grid[:, None] - grid[None, :], 1.0)
+        factors = jnp.where(pair, (x - grid[None, :]) / gap, 1.0)
+        return jnp.where(used, jnp.prod(factors, axis=1), 0.0)
 
     g_interp = jnp.einsum(
         "maij,i,j->ma",
@@ -154,7 +156,7 @@ def _synthetic_lut(n_met=4, n_age=7, n_bc=24, n_diff=24):
         B=jnp.asarray(rng.random((n_met, n_age))),
         G=jnp.asarray(rng.random((n_met, n_age, n_bc, n_diff))),
         tau_bc_grid=jnp.linspace(0.0, 4.0, n_bc),
-        tau_diff_grid=jnp.linspace(0.0, 3.0, n_diff),
+        tau_diff_grid=jnp.sort(jnp.asarray([0.0, *3.0 * rng.random(n_diff - 2), 3.0])),
     )
 
 
@@ -170,7 +172,7 @@ def _lut_args(lut):
 @pytest.mark.parametrize(
     "tau_bc,tau_diff",
     [
-        (4.0 * 7 / 23, 3.0 * 3 / 23),  # exactly on a node
+        (4.0 * 7 / 23, 3.0),  # exactly on a node
         (0.5 * (4.0 * 7 / 23 + 4.0 * 8 / 23), 1.0),  # between nodes
         (0.0, 0.0),  # lower edge
         (4.0, 3.0),  # upper edge
@@ -181,7 +183,7 @@ def _lut_args(lut):
     ],
 )
 def test_sparse_bracket_matches_the_dense_weight_vector(tau_bc, tau_diff):
-    """The four-node slice is an identity on the dense contraction, not an approximation."""
+    """The sliced read is an identity on the dense contraction, not an approximation."""
     lut = _synthetic_lut()
     joint_weights, mass_scale = _lut_args(lut)
     args = (joint_weights, mass_scale, jnp.asarray(tau_bc), jnp.asarray(tau_diff))
@@ -215,14 +217,14 @@ def test_sparse_bracket_gradient_matches_the_dense_weight_vector():
 
 
 def test_interpolation_does_not_contract_the_whole_optical_depth_grid():
-    """The LUT must cost four nodes, not every node.
+    """The LUT must cost the 4 x 4 nodes it reads, not every node.
 
     Compares the shipped kernel's compiled FLOPs against the dense contraction's
     on the *same* LUT, so the bound cannot go stale as grids change — and so a
     revert to the dense form fails this outright rather than merely getting
     slower.
     """
-    lut = _synthetic_lut(n_bc=32, n_diff=32)  # 1024 nodes; bilinear needs 4
+    lut = _synthetic_lut(n_bc=32, n_diff=32)  # 1024 nodes; the cubic read needs 16
     joint_weights, mass_scale = _lut_args(lut)
     args = (jnp.asarray(1.8), jnp.asarray(1.0))
 
@@ -232,10 +234,10 @@ def test_interpolation_does_not_contract_the_whole_optical_depth_grid():
     sparse = flops(lut_l_absorbed_stellar)
     dense = flops(_dense_weight_vector_reference)
 
-    # 4 nodes of 1024 -> the sparse form should be orders below the dense one.
-    # A 5x margin is far looser than the ~250x actually achieved, so this fails
+    # 16 nodes of 1024 -> the sparse form should be far below the dense one.
+    # A 5x margin is far looser than the ~64x of the node count, so this fails
     # only on a genuine regression, not on XLA accounting drift.
     assert sparse < dense / 5, (
         f"the optical-depth grid is being contracted whole: {sparse:,.0f} FLOPs "
-        f"vs {dense:,.0f} for the dense form (expected roughly dense * 4/1024)"
+        f"vs {dense:,.0f} for the dense form (expected roughly dense * 16/1024)"
     )

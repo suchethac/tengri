@@ -20,9 +20,9 @@ pytestmark = pytest.mark.regression_bug
 
 
 def _interp(grid, values, x):
-    """Linear interpolation of ``values`` on ``grid`` through the bracket."""
+    """``values`` interpolated on ``grid`` through the bracket."""
     i0, w = _interp_bracket(grid, x)
-    return w[0] * values[i0] + w[1] * values[i0 + 1]
+    return jnp.dot(w, jax.lax.dynamic_slice(values, (i0,), w.shape))
 
 
 @pytest.mark.parametrize("n_nodes", [2, 9])
