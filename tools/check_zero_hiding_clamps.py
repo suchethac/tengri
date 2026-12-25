@@ -267,7 +267,9 @@ from collections.abc import Sequence
 #: 74 -> 75 (#3573, Cue box check): ``_warn_if_shape_outside_trained_box`` (``components/nebular/
 #: cue.py``) forms each metallicity row's Q_H share, ``q / np.maximum(q.sum(...), tiny)``. A zero
 #: is legitimate there: a row with no ionizing photons has all-zero shares, so no age is flagged.
-EXPECTED_SITES = 61
+#: 61 -> 60 (#4092): the type-1 edge is a hard step, so the sigmoid's division by its floored
+#: width is gone.
+EXPECTED_SITES = 60
 
 SRC = pathlib.Path(__file__).resolve().parent.parent / "src" / "tengri"
 
