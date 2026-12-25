@@ -27,6 +27,7 @@ import jax.numpy as jnp
 from jax.core import Tracer
 
 from tengri.inference.backends.mcmc import _shared
+from tengri.inference.owned_programs import jit_owned
 from tengri.inference.preconditioning import negative_hessian_metric
 from tengri.inference.sampling.chains import (
     jittered_starts,
@@ -737,7 +738,7 @@ def _sample_body(program, state, chain_keys, ld, params, cfg, n_valid=None):
     return jax.lax.scan(_step, state, (jnp.arange(chain_keys.shape[0]), chain_keys))
 
 
-@functools.partial(jax.jit, static_argnums=(0, 1, 4, 6, 7))
+@jit_owned(4, static_argnums=(0, 1, 6, 7))
 def adapt_chain(
     program, adaptation, init_flat, warmup_key, ld2, data_args, n_warmup, cfg
 ) -> tuple[Any, Any, Any]:
@@ -781,14 +782,14 @@ def adapt_chain(
     return params, warmup_divergent, warmup_n_grad
 
 
-@functools.partial(jax.jit, static_argnums=(0, 3, 6))
+@jit_owned(3, static_argnums=(0, 6))
 def _sample_scan(program, state, chain_keys, ld2, data_args, params, cfg) -> Draw:
     """Single jitted scan of length ``n_iter``: the traced route of :func:`sample_chain`."""
     ld = bind_logdensity(ld2, data_args, wall=program.wall)
     return _sample_body(program, state, chain_keys, ld, params, cfg)[1]
 
 
-@functools.partial(jax.jit, static_argnums=(0, 4, 7))
+@jit_owned(4, static_argnums=(0, 7))
 def sample_block(program, state, block_keys, n_valid, ld2, data_args, params, cfg):
     """Sample the first ``n_valid`` steps of a fixed-width block; return ``(state, draws)``.
 
@@ -808,7 +809,7 @@ def sample_block(program, state, block_keys, n_valid, ld2, data_args, params, cf
     return _sample_body(program, state, block_keys, ld, params, cfg, n_valid=n_valid)
 
 
-@functools.partial(jax.jit, static_argnums=(0, 3, 6))
+@jit_owned(3, static_argnums=(0, 6))
 def sample_block_full(program, state, block_keys, ld2, data_args, params, cfg):
     """Sample a full block of :data:`SAMPLE_BLOCK_STEPS` steps without masking.
 
@@ -966,7 +967,7 @@ def stabilize_dense_step_traced(program, init_flat, ld2, data_args, params, cfg)
     return (step, inv_mass), n_backoffs
 
 
-@functools.partial(jax.jit, static_argnums=(0, 1, 6, 8, 9))
+@jit_owned(6, static_argnums=(0, 1, 8, 9))
 def run_chain(
     program,
     adaptation,
