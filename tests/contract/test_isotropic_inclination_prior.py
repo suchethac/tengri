@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""The isotropic inclination prior, p(i) proportional to sin i in degrees (#3547 D16).
+"""The isotropic inclination prior, p(i) proportional to sin i in degrees (#3547).
 
 A free ``agn_inc_deg`` under this prior must give the posterior a free ``agn_cos_inc``
 under ``Uniform`` gives, so the push-forward of the standardized latent must be uniform

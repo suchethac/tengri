@@ -22,6 +22,7 @@ carry their normalization inside :func:`score` and add nothing here.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields
 from typing import Any
@@ -293,6 +294,12 @@ class Channel:
     marginal : bool, optional
         The channel is a linear-nuisance marginal, and ``loglik`` takes ``diagnostics`` and
         then returns ``(value, MarginalResult)``.
+    n_log_sigma : callable, optional
+        ``n_log_sigma(data, noise)``: how many ``-log sigma`` terms in flux units ``loglik``
+        carries, for a channel whose value is otherwise unchanged when the model fluxes, the
+        data and the errors are multiplied by one factor. ``None``, the default, or a call
+        that returns ``None``: the channel is not known to have that property, and the fit is
+        scored in erg/s/cm²/Hz (:func:`flux_unit_shift`).
     """
 
     name: str
@@ -303,6 +310,7 @@ class Channel:
     supersedes: tuple = ()
     log_norm: Callable = lambda data, noise: 0.0
     marginal: bool = False
+    n_log_sigma: Callable | None = None
 
 
 def _part(arr, block, noise):
@@ -454,6 +462,18 @@ def _photometry_norm(data, noise):
     return diag_gaussian_log_normalization(jnp.hypot(err, 0.0 * obs), present)
 
 
+def _photometry_n_log_sigma(data, noise):
+    """A free noise parameter puts ``-log sigma`` of each present band in the energy.
+
+    Line amplitudes carry a prior in absolute flux, so a model with them is not declared.
+    """
+    if noise.lines is not None:
+        return None
+    if not noise.student_t:
+        return 0
+    return _n_present(_part(data["data"], "phot", noise), _present(data, noise))
+
+
 def _censoring_applies(data, noise):
     return _has_mask(data)
 
@@ -480,12 +500,21 @@ def _censoring_loglik(preds, data, noise):
     return censored_term(pred, obs, err, mask, f_cal, noise.dof)
 
 
-def _censoring_norm(data, noise):
+def _n_detected(data, noise):
     detected = data["data_mask"] == 0
     present = _present_over_data(data, noise)
     if present is not None:
         detected = jnp.logical_and(detected, present)
-    n_detected = jnp.sum(detected)
+    return jnp.sum(detected)
+
+
+def _censoring_n_log_sigma(data, noise):
+    """A detection carries ``-log sigma``; a limit is a normal CDF of a ratio."""
+    return None if noise.lines is not None else _n_detected(data, noise)
+
+
+def _censoring_norm(data, noise):
+    n_detected = _n_detected(data, noise)
     if noise.dof is not None:
         return n_detected * student_t_log_norm(noise.dof)
     return -0.5 * n_detected * LOG_2PI
@@ -580,6 +609,17 @@ def _spectrum_norm(data, noise):
 
 def _marginal_active(data, noise):
     return _is_spec(noise) and not _has_mask(data)
+
+
+def _spectrum_n_log_sigma(data, noise):
+    if noise.lines is not None or noise.covariance != "diagonal":
+        return None
+    return jnp.size(_part(data["data"], "spec", noise)) if noise.student_t else 0
+
+
+def _no_flux(data, noise):
+    """The channel compares quantities the flux unit does not reach."""
+    return 0
 
 
 def _lines_marginalized(noise):
@@ -818,6 +858,7 @@ CHANNELS: tuple = (
         optional_keys=("presence",),
         applies=_photometry_applies,
         log_norm=_photometry_norm,
+        n_log_sigma=_photometry_n_log_sigma,
     ),
     Channel(
         "censoring",
@@ -827,6 +868,7 @@ CHANNELS: tuple = (
         applies=_censoring_applies,
         supersedes=("photometry",),
         log_norm=_censoring_norm,
+        n_log_sigma=_censoring_n_log_sigma,
     ),
     Channel(
         "spectrum",
@@ -835,6 +877,7 @@ CHANNELS: tuple = (
         optional_keys=("spec_cov_inv", "spec_chol_data", "spec_cov_chol_data"),
         applies=_spectrum_applies,
         log_norm=_spectrum_norm,
+        n_log_sigma=_spectrum_n_log_sigma,
     ),
     Channel(
         "calibration",
@@ -866,6 +909,7 @@ CHANNELS: tuple = (
         _line_gaussian_loglik,
         applies=_line_gaussian_applies,
         log_norm=_line_gaussian_norm,
+        n_log_sigma=_no_flux,
     ),
     Channel(
         "line_censor",
@@ -875,18 +919,21 @@ CHANNELS: tuple = (
         applies=_line_censor_applies,
         supersedes=("line_fluxes",),
         log_norm=_line_censor_norm,
+        n_log_sigma=_no_flux,
     ),
     Channel(
         "line_ratios",
         ("line_ratio_obs", "line_ratio_err"),
         _ratios_loglik,
         log_norm=_ratios_norm,
+        n_log_sigma=_no_flux,
     ),
     Channel(
         "spectral_indices",
         ("index_obs", "index_err"),
         _indices_loglik,
         log_norm=_indices_norm,
+        n_log_sigma=_no_flux,
     ),
 )
 
@@ -998,6 +1045,35 @@ def score(preds: Predictions, data: Mapping, noise: NoiseSpec, return_diagnostic
             value = channel.loglik(preds, data, noise)
         total = total + value
     return (total, results) if return_diagnostics else total
+
+
+def flux_unit_shift(data: Mapping, noise: NoiseSpec, unit_log2: int):
+    """What to add to :func:`score` of fluxes multiplied by ``2**unit_log2`` (#1388).
+
+    Parameters
+    ----------
+    data : mapping
+        The data bundle.
+    noise : NoiseSpec
+        The noise model.
+    unit_log2 : int
+        log2 of the static factor on the model fluxes, the data and the errors.
+
+    Returns
+    -------
+    scalar or None
+        ``n * unit_log2 * ln 2`` [nats], with ``n`` the number of ``-log sigma`` terms the
+        selected channels carry: the density of a rescaled datum is the density of the datum
+        divided by the factor. ``None`` when a selected channel does not declare that its
+        value otherwise ignores the unit; the fluxes must then stay in erg/s/cm²/Hz.
+    """
+    count = 0
+    for channel in selected_channels(data, noise):
+        n = None if channel.n_log_sigma is None else channel.n_log_sigma(data, noise)
+        if n is None:
+            return None
+        count = count + n
+    return count * (unit_log2 * math.log(2.0))
 
 
 def has_student_t_marginal(data: Mapping, noise: NoiseSpec) -> bool:
