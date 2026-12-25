@@ -198,7 +198,7 @@ def rel(w, lb):
     )
 
 def norm(x):
-    grid = _nthcomp.nthcomp_norm_grid(16)
+    grid = _nthcomp.nthcomp_norm_grid()
     return x * jnp.asarray(grid).sum()
 
 # The kubota_done, relagn and nthcomp norm-grid loaders are FIRST called under a jit
