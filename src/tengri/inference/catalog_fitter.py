@@ -2395,14 +2395,14 @@ class _CatalogFitterOriginal:
             all_line_err,
         )
         if n_dev > 1:
-            all_positions, all_divergent, all_fallback, *rest = self._sharded_vmap(
+            all_positions, all_divergent, all_fallback, all_expansions = self._sharded_vmap(
                 run_one, xs, dev_list, fitter._data_args
             )
         else:
-            all_positions, all_divergent, all_fallback, *rest = map_with_shared(
+            all_positions, all_divergent, all_fallback, all_expansions = map_with_shared(
                 run_one, xs, fitter._data_args, batch_size=K
             )
-        all_expansions = np.asarray(rest[0][:n_gal]) if rest else None
+        all_expansions = None if all_expansions is None else np.asarray(all_expansions[:n_gal])
         all_positions = all_positions[:n_gal]
         n_returned = int(all_positions.shape[1]) // int(n_samples)
         all_divergent = all_divergent[:n_gal]

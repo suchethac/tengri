@@ -757,7 +757,9 @@ def build_catalog_mcmc_engine(
     -------
     run_one : callable
         ``(init_flat, key, data, noise, presence, redshift, line_flux_obs,
-        line_flux_err, shared) -> (positions, divergent)`` with ``positions`` shape
+        line_flux_err, shared) -> (positions, divergent)`` (or, when
+        ``return_metric_info=True``, ``(positions, divergent, fallback, expansions)``;
+        ``expansions`` is None for samplers without tree depth) with ``positions`` shape
         ``(n_chains * n_samples, D)`` and ``divergent`` shape
         ``(n_chains * n_samples,)``. ``shared`` is the template ``data_args``
         pytree, ``_jit_inputs`` included; it is the same for every galaxy and must be
@@ -1008,10 +1010,8 @@ def build_catalog_mcmc_engine(
             divergent = divergent | ~metric_ok
         positions = positions.reshape(-1, positions.shape[-1])
         divergent = divergent.reshape(-1)
-        if return_metric_info and expansions is not None:
-            return positions, divergent, fallback, expansions
         if return_metric_info:
-            return positions, divergent, fallback
+            return positions, divergent, fallback, expansions
         return positions, divergent
 
     return run_one, unravel_fn
