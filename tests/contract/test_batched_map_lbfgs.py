@@ -36,7 +36,8 @@ _STANDARDIZED_TOL = 1e-4
 _OBJECTIVE_SLACK = 1e-9
 
 #: Adam driver on the three mocks, seed 0, 25 steps, recorded on the previous driver.
-_ADAM25_MASS = np.array([9.991730669643628, 10.307567535163958, 9.473208382015576])
+#: Masses re-recorded for the dpl onset knots (#4366): moves of at most 1.1e-4 dex.
+_ADAM25_MASS = np.array([9.991844134168893, 10.307592946974864, 9.473216872195026])
 _ADAM25_NLP = np.array([311651.6955499946, 2650388.9314064053, 19696851.196080387])
 
 

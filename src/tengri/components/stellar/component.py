@@ -294,17 +294,19 @@ def _resolve_age_kernel(config) -> str:
 
 
 def _sfh_bin_edges_yr(fn, sfh_kwargs):
-    """Lazy proxy to :func:`...sfh.nonparametric.sfh_bin_edges_yr` (#765)."""
+    """Exact knots of an SFH callable (#765); a composite gives every member's (#4434)."""
+    if hasattr(fn, "member_knots_yr"):
+        return fn.member_knots_yr(sfh_kwargs)
     from tengri.components.stellar.sfh.nonparametric import sfh_bin_edges_yr
 
     return sfh_bin_edges_yr(fn, sfh_kwargs)
 
 
 def _is_periodic(fn):
-    """Whether ``fn`` is the periodic SFH, whose bursts need a finer integrand (#2683)."""
+    """Whether ``fn`` is or contains the periodic SFH, which needs a finer integrand (#2683)."""
     from tengri.components.stellar.sfh.mean_sfh import periodic
 
-    return fn is periodic
+    return periodic in getattr(fn, "member_fns", (fn,))
 
 
 def _apply_gp_field(
@@ -669,7 +671,7 @@ def _cic_integrand(ssp_ages_yr, sfh_fn, sfh_kwargs, sfh_spec_fn, tab_lbt_yr, t_o
     sfh_kwargs : dict
         Keyword arguments for ``sfh_fn``.
     sfh_spec_fn : callable
-        The registry's SFH function, for bin-edge discovery on binned families.
+        The registry's SFH function, or the composed one of a composite, for knot discovery.
     tab_lbt_yr : ndarray or None
         A tabulated history's own lookback nodes [yr], else None.
     t_obs_gyr : float
@@ -708,7 +710,7 @@ def _cic_integrand(ssp_ages_yr, sfh_fn, sfh_kwargs, sfh_spec_fn, tab_lbt_yr, t_o
     )
     # #765: inject the SFH's exact bin edges as knots so the step transitions of
     # binned SFHs are represented sharply. A tabulated SFH's own nodes ARE its
-    # exact knots. Parametric families have no bin edges (None).
+    # exact knots. Of the parametric families, ``dpl`` gets onset knots (#4366), the rest None.
     edges_yr = tab_lbt_yr if tab_lbt_yr is not None else _sfh_bin_edges_yr(sfh_spec_fn, sfh_kwargs)
     if tab_lbt_yr is not None:
         # Table nodes younger than the youngest SSP age keep their place: clamped up to
@@ -2701,7 +2703,7 @@ class _SfhOnSspAges(NamedTuple):
     z: Any
     t_obs_gyr: Any
     is_composite: bool
-    sfh_spec: Any
+    sfh_spec_fn: Any
     sfh_kwargs: Any
     sfh_timing_gyr: Any
     sfh_fn: Any
@@ -2849,11 +2851,10 @@ def evaluate_sfh(
         sfh_fn_composed, spec_params, internal_param_map, _ = resolve_sfh(
             sfh_model, bin_edges_gyr=config.sfh_bin_edges_gyr
         )
-        # Bin-edge knot discovery (#765) inspects the first member's callable.
-        sfh_spec = SFH_REGISTRY[sfh_model[0]]
+        sfh_spec_fn = sfh_fn_composed
     else:
         sfh_spec = SFH_REGISTRY[sfh_model]
-        sfh_fn_composed = None
+        sfh_spec_fn = sfh_spec.fn
         spec_params = sfh_spec.params
         internal_param_map = sfh_spec.internal_param_map
 
@@ -2906,7 +2907,7 @@ def evaluate_sfh(
     # calls with different same-length tables share one compile. SFR is
     # zero outside the table's support (#2621, see ``_tabulated_sfh``);
     # lookbacks older than t_obs are dropped by the CIC t_obs cutoff.
-    sfh_fn = sfh_fn_composed if sfh_fn_composed is not None else sfh_spec.fn
+    sfh_fn = sfh_spec_fn
     _tab_lbt_yr = None
     _tab_order = None
     if isinstance(sfh_model, str) and sfh_model == "table":
@@ -2969,7 +2970,7 @@ def evaluate_sfh(
         z=z,
         t_obs_gyr=t_obs_gyr,
         is_composite=is_composite,
-        sfh_spec=sfh_spec,
+        sfh_spec_fn=sfh_spec_fn,
         sfh_kwargs=sfh_kwargs,
         sfh_timing_gyr=sfh_timing_gyr,
         sfh_fn=sfh_fn,
@@ -4232,7 +4233,7 @@ class StellarSEDComponent:
         z = b.z
         t_obs_gyr = b.t_obs_gyr
         is_composite = b.is_composite
-        sfh_spec = b.sfh_spec
+        sfh_spec_fn = b.sfh_spec_fn
         sfh_kwargs = b.sfh_kwargs
         sfh_fn = b.sfh_fn
         _tab_lbt_yr = b.tab_lbt_yr
@@ -4498,7 +4499,7 @@ class StellarSEDComponent:
         # :func:`_resolve_age_kernel`); the call validates the name.
         _resolve_age_kernel(self.config)
         _fine_age_yr, _fine_sfr = _cic_integrand(
-            ssp_ages_yr, _age_sfh_fn, sfh_kwargs, sfh_spec.fn, _age_tab_lbt_yr, t_obs_gyr
+            ssp_ages_yr, _age_sfh_fn, sfh_kwargs, sfh_spec_fn, _age_tab_lbt_yr, t_obs_gyr
         )
         if self.config.age_boundaries_yr:
             younger_fraction = self._boundary_fraction_cic(

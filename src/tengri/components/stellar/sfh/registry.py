@@ -87,6 +87,7 @@ from tengri.components.stellar.sfh.nonparametric import (
     continuity_flex,
     dirichlet,
     psb_continuity_flex,
+    sfh_bin_edges_yr,
 )
 from tengri.components.stellar.sfh.psd_models import drw_variance
 from tengri.components.stellar.sfh.young_fraction import (
@@ -3636,6 +3637,47 @@ def resolve_sfh(
                 kw_i[intl_name] = kw[intl_name]
         return kw_i
 
+    def _member_kw(kw, fn_i, pub_to_internal, internal_names):
+        """Keyword arguments of one additive member, its age of the universe included."""
+        kw_i = _build_component_kw(kw, pub_to_internal, internal_names)
+        if fn_i is psb_continuity_flex and "age_universe_yr" not in kw:
+            # No silent 13.7 Gyr fallback on the registry route (#2645): the
+            # fixed old bins must end at age(z), which only the caller knows.
+            raise ValueError(
+                "psb_continuity_flex (psb_flex, psb_suess2022) needs age_universe_yr: "
+                "the age of the universe at the evaluation redshift [yr]; the "
+                "registry route does not fall back to a constant 13.7 Gyr (#2645)"
+            )
+        if fn_i in (
+            psb_wild2020,
+            psb_continuity_flex,
+            dense_basis_latent,
+            dense_basis_pure_latent,
+        ) and ("age_universe_yr" in kw):
+            # Age-of-universe-dependent families anchor their time axis to
+            # age(z): dense_basis_latent / dense_basis_pure_latent their tx quantiles
+            # (Iyer et al. 2019), psb_wild2020 its burst (Wild et al. 2020
+            # eq. 5), psb_continuity_flex its fixed old bins (#2645). The
+            # stellar component injects the age; it is not a declared
+            # public parameter, so _build_component_kw's pub_to_internal
+            # filtering never sees it and it is forwarded by name.
+            kw_i["age_universe_yr"] = kw["age_universe_yr"]
+        return kw_i
+
+    def member_knots_yr(kw):
+        """Integration knots of every additive member, each from its own values [yr] (#4434)."""
+        # shortcut: where a dpl onset equals another member's knot exactly, its gradient is
+        # off by up to 20 % at that one point; separate the knots if a fit ever sits there.
+        knots = []
+        for fn_i, pub_to_internal, internal_names in additive_info:
+            kw_i = _member_kw(kw, fn_i, pub_to_internal, internal_names)
+            if isinstance(fn_i, functools.partial):
+                fn_i, kw_i = fn_i.func, {**fn_i.keywords, **kw_i}
+            edges = sfh_bin_edges_yr(fn_i, kw_i)
+            if edges is not None:
+                knots.append(edges)
+        return jnp.concatenate(knots) if knots else None
+
     # Build the composed closure
     def composed_fn(t_lookback, **kw):
         """Evaluate the composed SFH: sum additive components, then apply burst and field."""
@@ -3643,29 +3685,7 @@ def resolve_sfh(
         smooth = jnp.zeros_like(t_lookback)
         formed = 0.0
         for fn_i, pub_to_internal, internal_names in additive_info:
-            kw_i = _build_component_kw(kw, pub_to_internal, internal_names)
-            if fn_i is psb_continuity_flex and "age_universe_yr" not in kw:
-                # No silent 13.7 Gyr fallback on the registry route (#2645): the
-                # fixed old bins must end at age(z), which only the caller knows.
-                raise ValueError(
-                    "psb_continuity_flex (psb_flex, psb_suess2022) needs age_universe_yr: "
-                    "the age of the universe at the evaluation redshift [yr]; the "
-                    "registry route does not fall back to a constant 13.7 Gyr (#2645)"
-                )
-            if fn_i in (
-                psb_wild2020,
-                psb_continuity_flex,
-                dense_basis_latent,
-                dense_basis_pure_latent,
-            ) and ("age_universe_yr" in kw):
-                # Age-of-universe-dependent families anchor their time axis to
-                # age(z): dense_basis_latent / dense_basis_pure_latent their tx quantiles
-                # (Iyer et al. 2019), psb_wild2020 its burst (Wild et al. 2020
-                # eq. 5), psb_continuity_flex its fixed old bins (#2645). The
-                # stellar component injects the age; it is not a declared
-                # public parameter, so _build_component_kw's pub_to_internal
-                # filtering never sees it and it is forwarded by name.
-                kw_i["age_universe_yr"] = kw["age_universe_yr"]
+            kw_i = _member_kw(kw, fn_i, pub_to_internal, internal_names)
             member = fn_i(t_lookback, **kw_i)
             smooth = smooth + member
             formed = formed + _member_formed_mass(kw_i, member, t_lookback)
@@ -3700,6 +3720,8 @@ def resolve_sfh(
 
         return smooth
 
+    composed_fn.member_knots_yr = member_knots_yr
+    composed_fn.member_fns = tuple(s.fn for s in additive)
     return composed_fn, merged_params, merged_param_map, merged_settings
 
 
