@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from tengri.config.exceptions import ParameterError
+
 #: Data and errors this many times brighter than the model are in another unit. Janskys to
 #: nanojanskys passed as erg/s/cm^2/Hz are 1e23 to 1e32 too large; the margin covers S/N 1e4
 #: with a reference model 1e3 brighter than the galaxy.
@@ -52,7 +54,7 @@ def refuse_other_units(
 
     Raises
     ------
-    ValueError
+    ParameterError
         Names the channel and the unit to convert to.
     """
     from tengri.inference.fitter import _central_params, _one_galaxy_model
@@ -103,7 +105,7 @@ def refuse_other_units(
         peak = float(np.max(np.abs(np.asarray(predict(params()))), initial=0.0))
         # A model flux of exactly zero (every band below the Lyman break) is no unit mistake.
         if 0.0 < peak < smallest / factor:
-            raise ValueError(
+            raise ParameterError(
                 f"{who}The {name} and their errors are not in the model's units: the smallest "
                 f"error is {err[keep].min():.3e} and the brightest datum "
                 f"{np.abs(flux[keep]).max():.3e}, but the brightest model flux at the prior "

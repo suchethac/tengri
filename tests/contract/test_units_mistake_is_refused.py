@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from tengri import FREE, Fixed, ForwardModel, SEDModel, Uniform
+from tengri.config.exceptions import ParameterError
 from tengri.forward.population_sed_model import PopulationSEDModel
 from tengri.inference import Fitter
 from tengri.inference._unit_check import refuse_other_units
@@ -158,7 +159,7 @@ class _Data:
     ],
 )
 def test_the_wrong_channel_of_a_joint_fit_is_named(data, channel, unit):
-    with pytest.raises(ValueError, match=f"The {channel} and their errors") as refusal:
+    with pytest.raises(ParameterError, match=f"The {channel} and their errors") as refusal:
         data.check(_Joint())
     assert str(refusal.value).endswith(f"errors to {unit}.")
 
