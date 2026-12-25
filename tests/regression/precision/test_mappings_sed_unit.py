@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
 """MAPPINGS nebular SED unit conversion (#1388, stage 3).
 
 The shipped ``data/flury2024_grids.h5`` is refused at build (51% NaN, issue #2082),
