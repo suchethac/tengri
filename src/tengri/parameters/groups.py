@@ -10451,7 +10451,11 @@ def parameters_to_groups(spec: Parameters) -> dict:
     which spelling and position the emitter produces.
 
     **Flat-built fallback**: If spec was built via flat-kwarg Parameters(...),
-    all parameters are listed explicitly (no wildcard).
+    parameters are listed explicitly (no wildcard).
+
+    **Untouched defaults that act by being declared** (the metallicity scatter,
+    ``dust_log_L_ir``, the attenuation-curve shapes, ``agn_log_lbol``) are left out unless
+    the spec declares them: writing one out would switch its effect on in the rebuilt model.
 
     **Roundtrip guarantee**: The output dict, when passed to
     parse_groups(**output), produces a Parameters with identical
@@ -10755,7 +10759,7 @@ def parameters_to_groups(spec: Parameters) -> dict:
         for category in [cat for cat, sub in agn_out.items() if sub == {}]:
             del agn_out[category]
 
-    return _without_undeclared_met_scatter(result, spec)
+    return _without_undeclared_defaults(result, spec)
 
 
 def _latent_mode_entries(param_names: list[str], spec: Parameters) -> tuple[list[str], dict]:
@@ -10793,15 +10797,22 @@ def _latent_mode_entries(param_names: list[str], spec: Parameters) -> tuple[list
     return remaining, entries
 
 
-def _without_undeclared_met_scatter(result: dict, spec: Parameters) -> dict:
-    """Withhold an undeclared metallicity scatter from the emitted groups.
+def _without_undeclared_defaults(result: dict, spec: Parameters) -> dict:
+    """Withhold untouched defaults whose mere declaration changes the model.
 
-    The scatter decides how a metallicity is read from the SSP grid: an undeclared
-    scatter is read node-exactly, a declared one through the lognormal kernel
-    (``_met_scatter_declared``). A flat spec lists every parameter explicitly, so
-    the untouched default would be emitted as a user ``Fixed`` and read back as a
-    declaration, which changes the photometry of the round-tripped model. The key
-    is withheld unless the spec declares it; the grammar then fills in the same
+    Some parameters act through being declared, not only through their value, so an
+    untouched default written out as an explicit ``Fixed`` is read back as a request:
+
+    * ``met_logzsol_scatter``: an undeclared metallicity scatter is read node-exactly from
+      the SSP grid, a declared one through the lognormal kernel (``_met_scatter_declared``).
+    * ``dust_log_L_ir``: a declared total infrared luminosity replaces the energy-balance
+      budget ``eta * L_absorbed``.
+    * the shared attenuation-curve shapes (``dust_slope``, ``dust_delta``, ``dust_Rv``, ...):
+      a declared value replaces the law's own published default.
+    * ``agn_log_lbol``: a declared bolometric luminosity is refused where ``agn_ir_frac``
+      sets the AGN power, because it could not act.
+
+    Such a key is withheld unless the spec declares it; the grammar then fills in the same
     registry default the original carried.
 
     Parameters
@@ -10814,20 +10825,35 @@ def _without_undeclared_met_scatter(result: dict, spec: Parameters) -> dict:
     Returns
     -------
     dict
-        ``result`` with the ``logzsol_scatter`` key removed from its groups when
-        the scatter is undeclared, otherwise ``result`` unchanged.
+        ``result`` without the undeclared keys above.
     """
-    from tengri.forward.sed_model import _met_scatter_declared
+    from tengri.components.dust.attenuation import DUST_LAWS
+    from tengri.forward.sed_model import _met_scatter_declared, _param_requested
 
-    if _met_scatter_declared(spec):
-        return result
+    shapes = {name for law in DUST_LAWS for name in _law_shape_params(law)} - {"redshift"}
+    # A flat spec frees some untouched parameters; those stay, or the rebuild would fix them.
+    free = set(spec.free_params)
+
+    def untouched(names):
+        return {
+            _extract_short_name(name, {})
+            for name in names
+            if name not in free and not _param_requested(spec, name)
+        }
+
+    withheld = {
+        "dust_attenuation": untouched(shapes),
+        "dust_emission": untouched({"dust_log_L_ir"}),
+        "agn": untouched({"agn_log_lbol"}),
+    }
+    scatter = set() if _met_scatter_declared(spec) else {"logzsol_scatter"}
     return {
-        key: (
-            {k: v for k, v in value.items() if k != "logzsol_scatter"}
+        group: (
+            {k: v for k, v in value.items() if k not in withheld.get(group, scatter)}
             if isinstance(value, dict)
             else value
         )
-        for key, value in result.items()
+        for group, value in result.items()
     }
 
 

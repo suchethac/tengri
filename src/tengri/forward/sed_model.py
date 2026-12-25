@@ -254,6 +254,27 @@ def _nebular_continuum_consumers(chain):
     ]
 
 
+#: Provenance tags that mean a caller asked for this parameter's value.
+#: ``registry_default`` and ``wildcard_fixed`` are deliberately absent:
+#: neither expresses a request, and for those an attenuation law's own
+#: published default must stand rather than the shared spec default.
+_REQUESTED_PROVENANCE = frozenset({"user_prior", "user_fixed", "user_free", "wildcard_free"})
+
+
+def _param_requested(spec, name: str) -> bool:
+    """Whether the caller asked for ``name`` when building ``spec``.
+
+    Reads the grammar's ``_group_provenance``, else the flat constructor's
+    ``_flat_provenance``; a name absent from it was never given. A ``_grid`` suffix marks a
+    declared prior intersected with a template grid, which is still a request.
+    """
+    provenance = getattr(spec, "_group_provenance", None)
+    if provenance is None:
+        provenance = getattr(spec, "_flat_provenance", None)
+    tag = str((provenance or {}).get(name, "registry_default"))
+    return tag.removesuffix("_grid") in _REQUESTED_PROVENANCE
+
+
 def _met_scatter_declared(spec) -> bool:
     """True when the user declared the metallicity scatter (#3434).
 
@@ -13798,12 +13819,6 @@ class SEDModel(_ModelRuntime):
             observation=self.observation,
         )
 
-    #: Provenance tags that mean a caller asked for this parameter's value.
-    #: ``registry_default`` and ``wildcard_fixed`` are deliberately absent:
-    #: neither expresses a request, and for those an attenuation law's own
-    #: published default must stand rather than the shared spec default.
-    _REQUESTED_PROVENANCE = frozenset({"user_prior", "user_fixed", "user_free", "wildcard_free"})
-
     def _require_law_shape_params(self, requested: frozenset[str]) -> None:
         """Refuse a model whose attenuation law has no default and was given no values.
 
@@ -13943,13 +13958,7 @@ class SEDModel(_ModelRuntime):
 
         return (
             frozenset(
-                name
-                for name in reads
-                # ``_grid`` suffixes mark a declared free prior intersected with a
-                # template grid; still a request, so match on the stem.
-                if name == "redshift"
-                or str(provenance.get(name, "registry_default")).removesuffix("_grid")
-                in self._REQUESTED_PROVENANCE
+                name for name in reads if name == "redshift" or _param_requested(self.spec, name)
             )
             | per_screen_reads
         )
@@ -14020,14 +14029,7 @@ class SEDModel(_ModelRuntime):
         config, never a runtime/traced check, so both branches stay JIT-clean
         and the traced *value* of ``dust_log_L_ir`` remains fittable.
         """
-        provenance = getattr(self.spec, "_group_provenance", None)
-        if provenance is None:
-            provenance = getattr(self.spec, "_flat_provenance", None)
-        provenance = provenance or {}
-        return (
-            str(provenance.get("dust_log_L_ir", "registry_default")).removesuffix("_grid")
-            in self._REQUESTED_PROVENANCE
-        )
+        return _param_requested(self.spec, "dust_log_L_ir")
 
     def _build_chain_configs(self):
         """Construct the raw, un-precomputed :class:`SEDComponent` chain.
