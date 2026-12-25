@@ -11960,7 +11960,15 @@ class SEDModel(_ModelRuntime):
             else observation.spectroscopy.wave_obs
         )
 
-        def _forward(params, fixed_values, ssp_data, template_data, ztable_data, with_state=False):
+        def _forward(
+            params,
+            fixed_values,
+            ssp_data,
+            template_data,
+            ztable_data,
+            with_state=False,
+            flux_unit_log2=0,
+        ):
             # Without ``with_state`` this kernel returns projected observables and never
             # exposes the state, so the publication shortcuts (a zeroed sed_nebular) are
             # invisible to it. With it the state is returned, so the full chain runs.
@@ -12003,10 +12011,15 @@ class SEDModel(_ModelRuntime):
                         conserving=spec_lut_conserving,
                         n_bins=lsf_n_bins,
                         box_in_kernel=spec_lut_box_in_kernel,
+                        flux_unit_log2=flux_unit_log2,
                     )
                 )
                 if observation.can_do_photometry and phot_lut:
-                    out.update(observation.predict_via_precomp(state, full, observables_type=None))
+                    out.update(
+                        observation.predict_via_precomp(
+                            state, full, observables_type=None, flux_unit_log2=flux_unit_log2
+                        )
+                    )
                 avail = {k: v for k, v in out.items() if k in observables_type._fields}
                 return observables_type(**avail), state
             if observation.can_do_spectroscopy:
@@ -12037,52 +12050,87 @@ class SEDModel(_ModelRuntime):
                     window_z=window_z,
                     lattice_window=lattice_window,
                     observables_type=None if mixed_phot_lut else observables_type,
+                    flux_unit_log2=flux_unit_log2,
                 )
                 if mixed_phot_lut:
                     # The exact kernel's own photometry is discarded (XLA drops it as dead
                     # code); the LUT supplies phot_fnu and phot_rest_fnu.
                     out = {"spec_fnu": obs["spec_fnu"]}
-                    out.update(observation.predict_via_precomp(state, full, observables_type=None))
+                    out.update(
+                        observation.predict_via_precomp(
+                            state, full, observables_type=None, flux_unit_log2=flux_unit_log2
+                        )
+                    )
                     avail = {k: v for k, v in out.items() if k in observables_type._fields}
                     return observables_type(**avail), state
                 return obs, state
             if use_lut:
                 obs = observation.predict_via_precomp(
-                    state, full, observables_type=observables_type
+                    state, full, observables_type=observables_type, flux_unit_log2=flux_unit_log2
                 )
                 return obs, state
-            return observation.predict(state, full, observables_type=observables_type), state
+            obs = observation.predict(
+                state, full, observables_type=observables_type, flux_unit_log2=flux_unit_log2
+            )
+            return obs, state
 
-        def _impl(params, fixed_values, ssp_data, template_data, ztable_data, *, with_state=False):
+        def _impl(
+            params,
+            fixed_values,
+            ssp_data,
+            template_data,
+            ztable_data,
+            *,
+            with_state=False,
+            flux_unit_log2=0,
+        ):
             obs, state = _forward(
-                params, fixed_values, ssp_data, template_data, ztable_data, with_state
+                params,
+                fixed_values,
+                ssp_data,
+                template_data,
+                ztable_data,
+                with_state,
+                flux_unit_log2,
             )
             obs = self._in_forward_dtype(obs)
             # The state is not cast: it was never cast on the eager feature route either.
             return (obs, state) if with_state else obs
 
         def _impl_with_lines(
-            params, fixed_values, ssp_data, template_data, ztable_data, *, with_state=False
+            params,
+            fixed_values,
+            ssp_data,
+            template_data,
+            ztable_data,
+            *,
+            with_state=False,
+            flux_unit_log2=0,
         ):
             obs, state = _forward(
-                params, fixed_values, ssp_data, template_data, ztable_data, with_state
+                params,
+                fixed_values,
+                ssp_data,
+                template_data,
+                ztable_data,
+                with_state,
+                flux_unit_log2,
             )
             derived = state.derived
             lines = derived.get("log_line_lums_attenuated", derived.get("log_line_lums"))
             out = self._in_forward_dtype((obs, lines))
             return (out, state) if with_state else out
 
-        # ``with_state`` is static: each value is its own compiled program, and the
-        # default value is the program the kernel has always been.
-        jit_fn = jax.jit(_impl, static_argnames=("with_state",))
+        # ``with_state`` and ``flux_unit_log2`` are static: each value is its own compiled
+        # program, and the default values are the program the kernel has always been.
+        static = ("with_state", "flux_unit_log2")
+        jit_fn = jax.jit(_impl, static_argnames=static)
         cache["predict_observables_jit"] = jit_fn
         # Cache the un-jitted closure too, so :meth:`predict_observables` can run
         # the IDENTICAL forward+projection logic eagerly (no XLA compile) without
         # a second implementation to keep in sync. Same code → bit-identical.
         cache["predict_observables_impl"] = _impl
-        cache["predict_observables_lines_jit"] = jax.jit(
-            _impl_with_lines, static_argnames=("with_state",)
-        )
+        cache["predict_observables_lines_jit"] = jax.jit(_impl_with_lines, static_argnames=static)
         return jit_fn
 
     def _get_or_build_predict_observables_lines_jit(self):
