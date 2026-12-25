@@ -16,14 +16,17 @@ File format:
 - One file per metallicity
 - Metallicities: Z=0.001, 0.01, 0.02, 0.04
 - Wavelength: varying range (typically 100 A to 1 mm)
-- Flux units: L_sun/A per 1 Msun (must convert to erg/s/Hz/Msun)
+- Flux units: erg/s/Angstrom per Msun (as CIGALE's reader treats it;
+  convert to Lsun/Hz/Msun using F_nu = F_lambda * lambda^2 / c / L_sun)
 
 Conversion formula:
-  F_erg = F_Lsun_A * L_sun_erg * (lambda_A)^2 / c
+  F_Lsun_nu = F_erg_per_a * (lambda_A)^2 / c / L_SUN_ERG
   where:
+    - F_erg_per_a is flux in erg/s/Angstrom per Msun
     - lambda_A is wavelength in Angstrom
     - c = 2.99792458e18 Angstrom/s
-    - L_sun_erg = 3.828e33 erg/s (IAU 2015)
+    - L_SUN_ERG = 3.828e33 erg/s (IAU 2015)
+    - Result is in Lsun/Hz/Msun
 """
 
 import argparse
@@ -66,7 +69,7 @@ def read_m2005_sed(filepath: Path) -> tuple:
     wavelength : ndarray, shape (n_wave,)
         Wavelength in Angstrom.
     flux : ndarray, shape (n_age, n_wave)
-        Flux in L_sun/Angstrom per Msun.
+        Flux in erg/s/Angstrom per Msun (the .rhb source units).
     ages_gyr : ndarray, shape (n_age,)
         Ages in Gyr.
     """
@@ -127,30 +130,30 @@ def read_m2005_sed(filepath: Path) -> tuple:
     return wavelength, flux_data, ages_gyr
 
 
-def convert_flux_to_erg_per_hz(
-    flux_lsun_per_a: np.ndarray, wavelength_a: np.ndarray
+def convert_flux_erg_a_to_lsun_hz(
+    flux_erg_per_a: np.ndarray, wavelength_a: np.ndarray
 ) -> np.ndarray:
-    """Convert flux from L_sun/A to erg/s/Hz/Msun.
+    """Convert flux from erg/s/Angstrom per Msun to Lsun/Hz per Msun.
+
+    The M2005 .rhb flux column is in erg/s/Angstrom per Msun (as CIGALE's
+    reader treats it), not Lsun/A. Uses F_nu = F_lambda * lambda^2 / c / L_sun.
 
     Parameters
     ----------
-    flux_lsun_per_a : ndarray
-        Flux in L_sun/Angstrom per Msun.
+    flux_erg_per_a : ndarray
+        Flux in erg/s/Angstrom per Msun.
     wavelength_a : ndarray, shape (n_wave,)
         Wavelength in Angstrom.
 
     Returns
     -------
     ndarray
-        Flux in erg/s/Hz/Msun.
+        Flux in Lsun/Hz per Msun.
     """
-    # Convert: L_sun/A to erg/s
-    flux_erg_per_a = flux_lsun_per_a * L_SUN_ERG
-
-    # Convert A to Hz: F_nu = F_lambda * (lambda^2 / c)
-    flux_erg_per_hz = flux_erg_per_a * (wavelength_a**2) / C_ANGSTROM_PER_S
-
-    return flux_erg_per_hz
+    # Convert: erg/s/A to Hz using F_nu = F_lambda * (lambda^2 / c),
+    # then express in solar units dividing by L_SUN_ERG (erg/s).
+    flux_Lsun_per_hz = flux_erg_per_a * (wavelength_a**2) / C_ANGSTROM_PER_S / L_SUN_ERG
+    return flux_Lsun_per_hz
 
 
 def convert_m2005(
@@ -235,9 +238,9 @@ def convert_m2005(
             logger.warning(f"Could not infer metallicity from filename: {filename}")
             ssp_lgmet[i] = np.log10(0.02)  # Default to solar
 
-        # Convert flux
-        flux_erg = convert_flux_to_erg_per_hz(flux_data, wavelength)
-        ssp_flux[i, :, :] = flux_erg.astype(np.float32)
+        # Convert flux (to Lsun/Hz/Msun, matching shipped grid units)
+        flux_Lsun = convert_flux_erg_a_to_lsun_hz(flux_data, wavelength)
+        ssp_flux[i, :, :] = flux_Lsun.astype(np.float32)
 
     # Sort by metallicity
     sort_idx = np.argsort(ssp_lgmet)
