@@ -57,7 +57,7 @@ from tengri.observation.spectral_indices import (
     window_ssp_points,
 )
 from tengri.utils.physics_constants import C_AA, L_SUN
-from tengri.utils.scale import apply_log10_scale
+from tengri.utils.scale import ZERO_PEAK_DIMMING, apply_log10_scale
 
 #: Edge width [Å] of the emission-line flux windows. ``0`` is the hard window: the
 #: exact integral over the band, shared with the spectral indices (#2637). A 1 Å
@@ -143,7 +143,9 @@ def _line_flux_from_means(feat_mean, cont_mean, lam_c, feat_width, log10_four_pi
     # exists only as an exponent. feat_width == 0 gives -inf, which powers back to
     # an exact 0.0, matching the linear form's multiply-by-zero.
     log10_conv = jnp.log10(C_AA) - 2.0 * jnp.log10(lam_c) + jnp.log10(feat_width)
-    return apply_log10_scale(feat_mean - cont_mean, log10_conv - log10_four_pi_dl2)
+    return apply_log10_scale(
+        feat_mean - cont_mean, log10_conv - log10_four_pi_dl2, zero_peak=ZERO_PEAK_DIMMING
+    )
 
 
 def _continuum_at(lam_c, x_blue, x_red, f_blue, f_red):

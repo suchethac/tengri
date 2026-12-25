@@ -28,17 +28,17 @@ def _set_user_file(tmp_path, monkeypatch, text: str):
 
 
 def test_one_key_file_keeps_the_other_packaged_keys(tmp_path, monkeypatch):
-    _set_user_file(tmp_path, monkeypatch, '[inference]\nmethod = "vi"\n')
+    _set_user_file(tmp_path, monkeypatch, "[inference]\nnuts_warn_d = 50\n")
 
     inference = defaults.get_inference_defaults()
-    assert inference["method"] == "vi"
+    assert inference["nuts_warn_d"] == 50
     assert inference["mcmc_auto_d"] == 20
     assert defaults.get_mcmc_auto_d() == 20
 
 
 @pytest.mark.parametrize("method", _PACKAGED_METHODS)
 def test_one_key_file_keeps_every_method_table(tmp_path, monkeypatch, method):
-    _set_user_file(tmp_path, monkeypatch, '[inference]\nmethod = "vi"\n')
+    _set_user_file(tmp_path, monkeypatch, "[inference]\nnuts_warn_d = 50\n")
 
     assert defaults.get_inference_defaults(method) == _PACKAGED_INFERENCE[method]
 
@@ -47,7 +47,6 @@ def test_user_inference_key_overrides_only_that_key(tmp_path, monkeypatch):
     _set_user_file(tmp_path, monkeypatch, "[inference]\nmcmc_auto_d = 5\n")
 
     assert defaults.get_mcmc_auto_d() == 5
-    assert defaults.get_inference_defaults()["method"] == "auto"
     assert defaults.get_inference_defaults("vi") == _PACKAGED_INFERENCE["vi"]
 
 

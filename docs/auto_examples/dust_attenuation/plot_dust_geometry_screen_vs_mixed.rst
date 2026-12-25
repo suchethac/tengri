@@ -41,7 +41,7 @@ References
 
 - Calzetti et al. 2000, ApJ, 533, 682 (starburst geometry)
 - Witt & Gordon 2000, ApJ, 528, 799 (dust geometry effects)
-- Kramer et al. 2003, ApJS, 144, 1 (mixed geometry approximation)
+- Calzetti, Kinney & Storchi-Bergmann 1994, ApJ, 429, 582 (mixed geometry)
 
 .. GENERATED FROM PYTHON SOURCE LINES 28-173
 

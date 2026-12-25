@@ -107,7 +107,7 @@ class Citation:
         Returns
         -------
         str
-            BibTeX entry in @article or @misc format.
+            BibTeX entry in @article format.
 
         """
         # Build author list (keep as-is, don't try to parse)

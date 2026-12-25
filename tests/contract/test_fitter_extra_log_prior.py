@@ -44,6 +44,7 @@ from tengri.observation.photometry import FilterCurve
 from tengri.utils.scale import SED_UNIT_LOG10_F32, force_sed_unit_log10
 
 pytestmark = pytest.mark.contract
+_FNU = 7e-27  # erg/s/cm^2/Hz, the scale of the model
 
 
 def _tophat(center, frac=0.16, n=40):
@@ -89,8 +90,8 @@ def _extra_term(params, state):
 def _fitters(synthetic_ssp):
     model_a, _obs = _build_model(synthetic_ssp)
     model_b, _ = _build_model(synthetic_ssp)
-    data = jnp.ones(len(_PHOT.filters))
-    noise = 0.1 * jnp.ones_like(data)
+    data = jnp.ones(len(_PHOT.filters)) * _FNU
+    noise = 0.1 * jnp.ones_like(data) * _FNU
     plain = Fitter(model_a, data, noise, data_type="photometry")
     hooked = Fitter(model_b, data, noise, data_type="photometry", extra_log_prior=_extra_term)
     return plain, hooked
@@ -125,8 +126,8 @@ def test_extra_log_prior_none_is_bit_identical_to_no_hook(synthetic_ssp):
     """Default ``extra_log_prior=None`` must not perturb the existing log-prior."""
     model_a, _obs = _build_model(synthetic_ssp)
     model_b, _ = _build_model(synthetic_ssp)
-    data = jnp.ones(len(_PHOT.filters))
-    noise = 0.1 * jnp.ones_like(data)
+    data = jnp.ones(len(_PHOT.filters)) * _FNU
+    noise = 0.1 * jnp.ones_like(data) * _FNU
     plain = Fitter(model_a, data, noise, data_type="photometry")
     explicit_none = Fitter(model_b, data, noise, data_type="photometry", extra_log_prior=None)
     free_params = {"sfh_dpl_log_total_mass": 9.3}
@@ -146,8 +147,8 @@ def test_hooked_logprior_fn_is_jit_compiled(_fitters):
 
 def test_non_callable_extra_log_prior_raises_type_error(synthetic_ssp):
     model, _obs = _build_model(synthetic_ssp)
-    data = jnp.ones(len(_PHOT.filters))
-    noise = 0.1 * jnp.ones_like(data)
+    data = jnp.ones(len(_PHOT.filters)) * _FNU
+    noise = 0.1 * jnp.ones_like(data) * _FNU
     with pytest.raises(TypeError, match="extra_log_prior must be callable"):
         Fitter(model, data, noise, data_type="photometry", extra_log_prior="not callable")
 
@@ -197,8 +198,8 @@ def test_extra_log_prior_changes_loss_fn_by_exactly_the_extra_term(_fitters):
 def test_extra_log_prior_none_is_bit_identical_on_loss_fn(synthetic_ssp):
     model_a, _obs = _build_model(synthetic_ssp)
     model_b, _ = _build_model(synthetic_ssp)
-    data = jnp.ones(len(_PHOT.filters))
-    noise = 0.1 * jnp.ones_like(data)
+    data = jnp.ones(len(_PHOT.filters)) * _FNU
+    noise = 0.1 * jnp.ones_like(data) * _FNU
     plain = Fitter(model_a, data, noise, data_type="photometry")
     explicit_none = Fitter(model_b, data, noise, data_type="photometry", extra_log_prior=None)
     params_unbounded = {"sfh_dpl_log_total_mass": jnp.array(0.3)}
@@ -229,8 +230,8 @@ def test_map_objective_via_inference_context_honors_extra_log_prior(synthetic_ss
     not just via the module-level ``build_loss_fn`` builder."""
     model_a, _obs = _build_model(synthetic_ssp)
     model_b, _ = _build_model(synthetic_ssp)
-    data = jnp.ones(len(_PHOT.filters))
-    noise = 0.1 * jnp.ones_like(data)
+    data = jnp.ones(len(_PHOT.filters)) * _FNU
+    noise = 0.1 * jnp.ones_like(data) * _FNU
     plain = Fitter(model_a, data, noise, data_type="photometry")
     hooked = Fitter(model_b, data, noise, data_type="photometry", extra_log_prior=_extra_term)
 
@@ -256,8 +257,8 @@ def test_extra_log_prior_does_not_leak_across_fitters_sharing_a_model(synthetic_
     hooked one on the SAME model would run the HOOKED objective (or vice
     versa), with no error and no warning."""
     model, _obs = _build_model(synthetic_ssp)
-    data = jnp.ones(len(_PHOT.filters))
-    noise = 0.1 * jnp.ones_like(data)
+    data = jnp.ones(len(_PHOT.filters)) * _FNU
+    noise = 0.1 * jnp.ones_like(data) * _FNU
 
     plain = Fitter(model, data, noise, data_type="photometry")
     hooked = Fitter(model, data, noise, data_type="photometry", extra_log_prior=_extra_term)
@@ -285,8 +286,8 @@ def test_extra_log_prior_is_an_engine_ledger_row(synthetic_ssp):
     from tengri.inference._engine_policy import ENGINE_POLICY, FINGERPRINT_POLICY
 
     model, _obs = _build_model(synthetic_ssp)
-    data = jnp.ones(len(_PHOT.filters))
-    noise = 0.1 * jnp.ones_like(data)
+    data = jnp.ones(len(_PHOT.filters)) * _FNU
+    noise = 0.1 * jnp.ones_like(data) * _FNU
     plain = Fitter(model, data, noise, data_type="photometry")
     hooked = Fitter(model, data, noise, data_type="photometry", extra_log_prior=_extra_term)
     hooked_again = Fitter(model, data, noise, data_type="photometry", extra_log_prior=_extra_term)
@@ -318,7 +319,7 @@ def test_extra_log_prior_receives_the_physical_state_when_the_sed_unit_is_on(syn
     is user code whose documented ``state`` is ``predict_state(params)``. The unit is forced on
     here, so the check runs in float64.
     """
-    data = jnp.ones(len(_PHOT.filters))
+    data = jnp.ones(len(_PHOT.filters)) * _FNU
     noise = 0.1 * data
     name = "sfh_dpl_log_total_mass"
     unbounded = {name: jnp.array(0.3)}

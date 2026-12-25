@@ -22,6 +22,7 @@ carry their normalization inside :func:`score` and add nothing here.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields
 from typing import Any
@@ -293,6 +294,12 @@ class Channel:
     marginal : bool, optional
         The channel is a linear-nuisance marginal, and ``loglik`` takes ``diagnostics`` and
         then returns ``(value, MarginalResult)``.
+    n_log_sigma : callable, optional
+        ``n_log_sigma(data, noise)``: how many ``-log sigma`` terms in flux units ``loglik``
+        carries, for a channel whose value is otherwise unchanged when the model fluxes, the
+        data and the errors are multiplied by one factor. ``None``, the default, or a call
+        that returns ``None``: the channel is not known to have that property, and the fit is
+        scored in erg/s/cm²/Hz (:func:`flux_unit_shift`).
     """
 
     name: str
@@ -303,6 +310,7 @@ class Channel:
     supersedes: tuple = ()
     log_norm: Callable = lambda data, noise: 0.0
     marginal: bool = False
+    n_log_sigma: Callable | None = None
 
 
 def _part(arr, block, noise):
@@ -374,30 +382,64 @@ def _present(data, noise):
     return None
 
 
+def _spec_present(data):
+    """Boolean presence of the spectrum pixels, or ``None`` when every pixel is present."""
+    if "spec_presence" in data:
+        return data["spec_presence"] > 0
+    return None
+
+
 def _present_over_data(data, noise):
-    """Presence over the whole data vector: spectrum pixels of a joint vector are present."""
-    present = _present(data, noise)
-    if present is None or noise.data_type != "joint":
-        return present
-    n_spec = jnp.shape(data["data"])[0] - noise.n_phot
-    return jnp.concatenate([present, jnp.ones(n_spec, dtype=bool)])
+    """Presence over the whole data vector: the bands, then the pixels of a joint vector."""
+    if noise.data_type == "spectroscopy":
+        return _spec_present(data)
+    if noise.data_type == "joint":
+        present = _present(data, noise)
+        pixels = _spec_present(data)
+        if present is None and pixels is None:
+            return None
+        if present is None:
+            present = jnp.ones(noise.n_phot, dtype=bool)
+        if pixels is None:
+            n_spec = jnp.shape(data["data"])[0] - noise.n_phot
+            pixels = jnp.ones(n_spec, dtype=bool)
+        return jnp.concatenate([present, pixels])
+    return _present(data, noise)
 
 
 def _check_presence(data, noise):
-    """Refuse a ``presence`` entry that no photometric block can apply."""
-    if "presence" not in data:
+    """Refuse a ``presence`` or ``spec_presence`` entry no block can apply."""
+    if "presence" in data:
+        if not _is_phot(noise):
+            raise ValueError(
+                "a presence entry masks photometric bands, and this data has none "
+                f"(data_type={noise.data_type!r})."
+            )
+        n_bands = jnp.shape(data["data"])[0] if noise.data_type == "photometry" else noise.n_phot
+        if jnp.shape(data["presence"])[0] != n_bands:
+            raise ValueError(
+                f"presence has {jnp.shape(data['presence'])[0]} entries; the photometric block "
+                f"has {n_bands} bands"
+            )
+    if "spec_presence" not in data:
         return
-    if not _is_phot(noise):
+    if not _is_spec(noise):
         raise ValueError(
-            "a presence entry masks photometric bands, and this data has none "
-            f"(data_type={noise.data_type!r}). The data term has no per-pixel mask for a "
-            "spectrum; drop the pixels, or mask them in the batched path with pix_mask."
+            "a spec_presence entry masks spectrum pixels, and this data has none "
+            f"(data_type={noise.data_type!r})."
         )
-    n_bands = jnp.shape(data["data"])[0] if noise.data_type == "photometry" else noise.n_phot
-    if jnp.shape(data["presence"])[0] != n_bands:
+    size = jnp.shape(data["data"])[0]
+    n_pix = size if noise.data_type == "spectroscopy" else size - noise.n_phot
+    if jnp.shape(data["spec_presence"])[0] != n_pix:
         raise ValueError(
-            f"presence has {jnp.shape(data['presence'])[0]} entries; the photometric block "
-            f"has {n_bands} bands"
+            f"spec_presence has {jnp.shape(data['spec_presence'])[0]} entries; the spectral "
+            f"block has {n_pix} pixels"
+        )
+    if noise.covariance != "diagonal":
+        raise ValueError(
+            "pixels cannot be marked absent under a correlated covariance: zeroing a residual "
+            "is not the same as removing the pixel. Drop the pixels from the spectrum and the "
+            "covariance instead."
         )
 
 
@@ -454,6 +496,18 @@ def _photometry_norm(data, noise):
     return diag_gaussian_log_normalization(jnp.hypot(err, 0.0 * obs), present)
 
 
+def _photometry_n_log_sigma(data, noise):
+    """A free noise parameter puts ``-log sigma`` of each present band in the energy.
+
+    Line amplitudes carry a prior in absolute flux, so a model with them is not declared.
+    """
+    if noise.lines is not None:
+        return None
+    if not noise.student_t:
+        return 0
+    return _n_present(_part(data["data"], "phot", noise), _present(data, noise))
+
+
 def _censoring_applies(data, noise):
     return _has_mask(data)
 
@@ -480,12 +534,21 @@ def _censoring_loglik(preds, data, noise):
     return censored_term(pred, obs, err, mask, f_cal, noise.dof)
 
 
-def _censoring_norm(data, noise):
+def _n_detected(data, noise):
     detected = data["data_mask"] == 0
     present = _present_over_data(data, noise)
     if present is not None:
         detected = jnp.logical_and(detected, present)
-    n_detected = jnp.sum(detected)
+    return jnp.sum(detected)
+
+
+def _censoring_n_log_sigma(data, noise):
+    """A detection carries ``-log sigma``; a limit is a normal CDF of a ratio."""
+    return None if noise.lines is not None else _n_detected(data, noise)
+
+
+def _censoring_norm(data, noise):
+    n_detected = _n_detected(data, noise)
     if noise.dof is not None:
         return n_detected * student_t_log_norm(noise.dof)
     return -0.5 * n_detected * LOG_2PI
@@ -535,9 +598,27 @@ def _chol(data, noise):
     return None, None
 
 
-def _spectrum_loglik(preds, data, noise):
+def _spec_inputs(pred, data, noise):
+    """Spectrum prediction, data and error with absent pixels neutralized.
+
+    An absent pixel stores zero flux and zero noise, so it is replaced before any division,
+    logarithm or ``hypot``: prediction, data and mask-free residual are zero and the error
+    is one. It then adds exactly zero to every noise family and carries no gradient.
+    """
     obs, err = _part(data["data"], "spec", noise), _part(data["noise"], "spec", noise)
-    model = _spectrum_model(preds, noise)
+    present = _spec_present(data)
+    if present is None:
+        return pred, obs, err, None
+    return (
+        jnp.where(present, pred, 0.0),
+        jnp.where(present, obs, 0.0),
+        jnp.where(present, err, 1.0),
+        present,
+    )
+
+
+def _spectrum_loglik(preds, data, noise):
+    model, obs, err, present = _spec_inputs(_spectrum_model(preds, noise), data, noise)
     if noise.student_t and noise.covariance != "diagonal":
         banded = noise.covariance == "banded"
         return correlated_noise_term(
@@ -551,7 +632,9 @@ def _spectrum_loglik(preds, data, noise):
         )
     if noise.student_t:
         f_cal = resolve_floor(preds.params, noise.f_cal_param, per_band=noise.f_cal_array)
-        err, f_cal = scored_floor_and_noise(obs, err, f_cal, noise.floor_scale)
+        err, f_cal = scored_floor_and_noise(obs, err, f_cal, noise.floor_scale, detected=present)
+        if present is not None:
+            return _student_t_with_presence(model, obs, err, f_cal, noise.dof, present)
         return student_t_term(model, obs, err, f_cal, noise.dof)
     if noise.covariance == "diagonal":
         return diag_gaussian_log_prob(model, obs, err)
@@ -562,13 +645,17 @@ def _spectrum_loglik(preds, data, noise):
 
 def _spectrum_norm(data, noise):
     obs = _part(data["data"], "spec", noise)
+    present = _spec_present(data)
     if noise.student_t and noise.covariance != "diagonal":
         return 0.0
     if noise.student_t:
-        return -0.5 * jnp.size(obs) * LOG_2PI
+        return -0.5 * _n_present(obs, present) * LOG_2PI
     if noise.covariance == "diagonal":
         err = _part(data["noise"], "spec", noise)
-        return diag_gaussian_log_normalization(jnp.hypot(err, 0.0 * obs), None)
+        if present is not None:
+            err = jnp.where(present, err, 1.0)
+            obs = jnp.where(present, obs, 0.0)
+        return diag_gaussian_log_normalization(jnp.hypot(err, 0.0 * obs), present)
     if noise.covariance == "dense":
         log_det = -jnp.linalg.slogdet(data["spec_cov_inv"])[1]
     else:
@@ -580,6 +667,19 @@ def _spectrum_norm(data, noise):
 
 def _marginal_active(data, noise):
     return _is_spec(noise) and not _has_mask(data)
+
+
+def _spectrum_n_log_sigma(data, noise):
+    if noise.lines is not None or noise.covariance != "diagonal":
+        return None
+    if not noise.student_t:
+        return 0
+    return _n_present(_part(data["data"], "spec", noise), _spec_present(data))
+
+
+def _no_flux(data, noise):
+    """The channel compares quantities the flux unit does not reach."""
+    return 0
 
 
 def _lines_marginalized(noise):
@@ -597,10 +697,11 @@ def _calibration_applies(data, noise):
 def _calibration_loglik(preds, data, noise, diagnostics=False):
     cal = noise.calibration
     chol, offsets = _chol(data, noise)
+    model, obs, err, present = _spec_inputs(preds.spec_fnu, data, noise)
     return calibration_marginal_term(
-        preds.spec_fnu,
-        _part(data["data"], "spec", noise),
-        _part(data["noise"], "spec", noise),
+        model,
+        obs,
+        err,
         cal.wavelength,
         n_poly=cal.n_poly,
         prior_sigma=cal.prior_sigma,
@@ -612,6 +713,7 @@ def _calibration_loglik(preds, data, noise, diagnostics=False):
         has_q=cal.has_q,
         chol_data=chol,
         chol_offsets=offsets,
+        pix_mask=present,
         f_cal=_floor(preds, noise),
         dof=_dof(noise),
         diagnostics=diagnostics,
@@ -651,11 +753,27 @@ def _line_block(preds, data, noise):
     return preds.phot_fnu, data["data"], data["noise"]
 
 
+def _line_pix_mask(data, noise):
+    """Presence of the block the line amplitudes are marginalized over.
+
+    The bands of a photometry-only fit, the pixels of a spectrum, or the bands then the
+    pixels of a joint fit with band columns, in the order of ``eline_design``.
+    """
+    if not _band_lines(noise):
+        return _spec_present(data)
+    return _present_over_data(data, noise)
+
+
 def _lines_loglik(preds, data, noise, diagnostics=False):
     lines = noise.lines
     model, obs, err = _line_block(preds, data, noise)
     design = preds.eline_design
     chol, offsets = _chol(data, noise)
+    pix_mask = _line_pix_mask(data, noise)
+    if pix_mask is not None:
+        model = jnp.where(pix_mask, model, 0.0)
+        obs = jnp.where(pix_mask, obs, 0.0)
+        err = jnp.where(pix_mask, err, 1.0)
     if lines.prior_type == "cloudy":
         return eline_cloudy_marginal_term(
             model,
@@ -666,6 +784,7 @@ def _lines_loglik(preds, data, noise, diagnostics=False):
             neb_logU=preds.params["neb_logU"],
             line_wavelengths=lines.line_wavelengths,
             prior_width_dex=lines.prior_width_dex,
+            pix_mask=pix_mask,
             chol_data=chol,
             chol_offsets=offsets,
             f_cal=_floor(preds, noise),
@@ -684,6 +803,7 @@ def _lines_loglik(preds, data, noise, diagnostics=False):
             line_wavelengths=lines.line_wavelengths,
             prior_inputs=preds.eline_prior_inputs,
             prior_width_dex=lines.prior_width_dex,
+            pix_mask=pix_mask,
             chol_data=chol,
             chol_offsets=offsets,
             f_cal=_floor(preds, noise),
@@ -696,6 +816,7 @@ def _lines_loglik(preds, data, noise, diagnostics=False):
         err,
         design,
         prior_variance=_flat_variance(lines),
+        pix_mask=pix_mask,
         chol_data=chol,
         chol_offsets=offsets,
         f_cal=_floor(preds, noise),
@@ -715,10 +836,11 @@ def _calibration_lines_applies(data, noise):
 def _calibration_lines_loglik(preds, data, noise, diagnostics=False):
     cal, lines = noise.calibration, noise.lines
     chol, offsets = _chol(data, noise)
+    model, obs, err, present = _spec_inputs(preds.spec_fnu, data, noise)
     return calibration_eline_marginal_term(
-        preds.spec_fnu,
-        _part(data["data"], "spec", noise),
-        _part(data["noise"], "spec", noise),
+        model,
+        obs,
+        err,
         preds.eline_design,
         cal.wavelength,
         n_poly=cal.n_poly,
@@ -739,6 +861,7 @@ def _calibration_lines_loglik(preds, data, noise, diagnostics=False):
         has_q=cal.has_q,
         chol_data=chol,
         chol_offsets=offsets,
+        pix_mask=present,
         f_cal=_floor(preds, noise),
         dof=_dof(noise),
         diagnostics=diagnostics,
@@ -818,29 +941,32 @@ CHANNELS: tuple = (
         optional_keys=("presence",),
         applies=_photometry_applies,
         log_norm=_photometry_norm,
+        n_log_sigma=_photometry_n_log_sigma,
     ),
     Channel(
         "censoring",
         (*_BASE, "data_mask"),
         _censoring_loglik,
-        optional_keys=("presence",),
+        optional_keys=("presence", "spec_presence"),
         applies=_censoring_applies,
         supersedes=("photometry",),
         log_norm=_censoring_norm,
+        n_log_sigma=_censoring_n_log_sigma,
     ),
     Channel(
         "spectrum",
         _BASE,
         _spectrum_loglik,
-        optional_keys=("spec_cov_inv", "spec_chol_data", "spec_cov_chol_data"),
+        optional_keys=("spec_cov_inv", "spec_chol_data", "spec_cov_chol_data", "spec_presence"),
         applies=_spectrum_applies,
         log_norm=_spectrum_norm,
+        n_log_sigma=_spectrum_n_log_sigma,
     ),
     Channel(
         "calibration",
         _BASE,
         _calibration_loglik,
-        optional_keys=("spec_chol_data", "spec_cov_chol_data"),
+        optional_keys=("spec_chol_data", "spec_cov_chol_data", "spec_presence"),
         applies=_calibration_applies,
         marginal=True,
     ),
@@ -848,7 +974,7 @@ CHANNELS: tuple = (
         "lines",
         _BASE,
         _lines_loglik,
-        optional_keys=("spec_chol_data", "spec_cov_chol_data"),
+        optional_keys=("spec_chol_data", "spec_cov_chol_data", "spec_presence"),
         applies=_lines_applies,
         marginal=True,
     ),
@@ -856,7 +982,7 @@ CHANNELS: tuple = (
         "calibration_lines",
         _BASE,
         _calibration_lines_loglik,
-        optional_keys=("spec_chol_data", "spec_cov_chol_data"),
+        optional_keys=("spec_chol_data", "spec_cov_chol_data", "spec_presence"),
         applies=_calibration_lines_applies,
         marginal=True,
     ),
@@ -866,6 +992,7 @@ CHANNELS: tuple = (
         _line_gaussian_loglik,
         applies=_line_gaussian_applies,
         log_norm=_line_gaussian_norm,
+        n_log_sigma=_no_flux,
     ),
     Channel(
         "line_censor",
@@ -875,18 +1002,21 @@ CHANNELS: tuple = (
         applies=_line_censor_applies,
         supersedes=("line_fluxes",),
         log_norm=_line_censor_norm,
+        n_log_sigma=_no_flux,
     ),
     Channel(
         "line_ratios",
         ("line_ratio_obs", "line_ratio_err"),
         _ratios_loglik,
         log_norm=_ratios_norm,
+        n_log_sigma=_no_flux,
     ),
     Channel(
         "spectral_indices",
         ("index_obs", "index_err"),
         _indices_loglik,
         log_norm=_indices_norm,
+        n_log_sigma=_no_flux,
     ),
 )
 
@@ -998,6 +1128,35 @@ def score(preds: Predictions, data: Mapping, noise: NoiseSpec, return_diagnostic
             value = channel.loglik(preds, data, noise)
         total = total + value
     return (total, results) if return_diagnostics else total
+
+
+def flux_unit_shift(data: Mapping, noise: NoiseSpec, unit_log2: int):
+    """What to add to :func:`score` of fluxes multiplied by ``2**unit_log2`` (#1388).
+
+    Parameters
+    ----------
+    data : mapping
+        The data bundle.
+    noise : NoiseSpec
+        The noise model.
+    unit_log2 : int
+        log2 of the static factor on the model fluxes, the data and the errors.
+
+    Returns
+    -------
+    scalar or None
+        ``n * unit_log2 * ln 2`` [nats], with ``n`` the number of ``-log sigma`` terms the
+        selected channels carry: the density of a rescaled datum is the density of the datum
+        divided by the factor. ``None`` when a selected channel does not declare that its
+        value otherwise ignores the unit; the fluxes must then stay in erg/s/cm²/Hz.
+    """
+    count = 0
+    for channel in selected_channels(data, noise):
+        n = None if channel.n_log_sigma is None else channel.n_log_sigma(data, noise)
+        if n is None:
+            return None
+        count = count + n
+    return count * (unit_log2 * math.log(2.0))
 
 
 def has_student_t_marginal(data: Mapping, noise: NoiseSpec) -> bool:

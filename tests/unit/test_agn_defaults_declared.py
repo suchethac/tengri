@@ -34,8 +34,8 @@ def test_runner_defaults_keep_their_values():
     assert runner.DEFAULT_AGN_THETA_TORUS == 30.0
     assert runner.DEFAULT_AGN_OA_SKIRTOR == 40.0
     assert runner.DEFAULT_AGN_TAU_SKIRTOR == 7.0
-    # cos(30 deg) in float64: one ulp from the old literal 0.86602540378443864 (the
-    # owner-accepted shift of D16-a, from converting the declared angle once).
+    # cos(30 deg) in float64: one ulp from the old literal 0.86602540378443864 because
+    # the declared angle is converted once.
     assert runner.DEFAULT_AGN_COS_INC == 0.8660254037844387
     assert math.isclose(runner.DEFAULT_AGN_COS_INC, math.cos(math.radians(30.0)), rel_tol=1e-15)
 
