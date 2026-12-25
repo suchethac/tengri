@@ -270,6 +270,14 @@ CUE_TRAINED_LOG_Z_GAS: tuple[float, float] = (-2.2, 0.5)
 CUE_TRAINED_LOG_CO: tuple[float, float] = (math.log10(0.1), math.log10(5.4))
 CUE_TRAINED_LOG_NO: tuple[float, float] = (math.log10(0.1), math.log10(5.4))
 
+#: Largest luminosity of each C IV 1548, 1551 line, in units of H-beta, that
+#: :func:`predict_all_lines` returns [dimensionless]. For soft ionizing spectra the
+#: C IV luminosity jumps by more than 40 dex over a small step in ``logU`` (about -2.0 to
+#: -1.3, at ``logZ_gas`` below about -0.2), and the network overshoots there by up to
+#: many dex. The value is a choice, not a physical limit: a C IV line cut to it is finite
+#: and plausible, not accurate.
+CUE_MAX_CIV_TO_HBETA: float = 20.0
+
 
 # ── Data containers (immutable NamedTuples for JAX tracing) ───────
 
@@ -1038,6 +1046,11 @@ def predict_all_lines(
     stacked weight arrays. Individual output layers and PCA transforms follow,
     with zero-padding handling truncated output dimensions.
 
+    **C IV limit**: each line of the C IV 1548, 1551 doublet is limited to
+    ``CUE_MAX_CIV_TO_HBETA`` times H-beta of the same call. The network overshoots
+    C IV for soft ionizing spectra near ``logU`` = -2.0 to -1.3. Every other line, and
+    C IV below the limit, is the network's own output.
+
     References
     ----------
     .. [1] Li et al. 2025, "Cue: A Fast and Flexible Photoionization Emulator
@@ -1067,10 +1080,15 @@ def predict_all_lines(
     )
     log_spec = log_spec * weights.batched_spec_scale + weights.batched_spec_shift
 
-    all_log_lum = []
-    for i, n_lines_i in enumerate(weights.batched_n_lines):
-        all_log_lum.append(log_spec[i, :n_lines_i])
-    log_lum_concat = jnp.concatenate(all_log_lum, axis=-1)
+    n_lines = weights.batched_n_lines
+    log_lum_concat = jnp.concatenate([log_spec[i, :n] for i, n in enumerate(n_lines)])
+    # Limit C IV before the exponential: the overshoot can exceed what float32 holds.
+    hbeta = jnp.argmin(jnp.abs(weights.nn_line_wav - HBETA_VACUUM_AA))
+    log_civ_max = log_lum_concat[hbeta] + math.log10(CUE_MAX_CIV_TO_HBETA)
+    civ_group = weights.line_names.index("C4")
+    civ_start = sum(n_lines[:civ_group])
+    civ = slice(civ_start, civ_start + n_lines[civ_group])
+    log_lum_concat = log_lum_concat.at[civ].min(log_civ_max)
 
     log_lum_sorted = log_lum_concat[weights.batched_sort_idx]
     wav_sorted = weights.nn_line_wav[weights.batched_sort_idx]
