@@ -189,8 +189,8 @@ class TestCitationsWalker:
         result = _citations_from_components(container)
         assert result == []
 
-    def test_walker_handles_broken_citations_method(self) -> None:
-        """Walker silently skips components with broken citations() methods."""
+    def test_walker_raises_on_broken_citations_method(self) -> None:
+        """A component whose citations() raises is not skipped: the error reaches the caller."""
 
         @dataclass(frozen=True)
         class BrokenCitations:
@@ -211,8 +211,8 @@ class TestCitationsWalker:
 
         comp = BrokenCitations()
         container = ContainerWithComponents(components=[comp])
-        result = _citations_from_components(container)
-        assert result == []
+        with pytest.raises(RuntimeError, match="Intentional error"):
+            _citations_from_components(container)
 
     def test_walker_handles_empty_citations_tuple(self) -> None:
         """Walker handles components that return empty tuple."""

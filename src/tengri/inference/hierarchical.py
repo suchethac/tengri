@@ -21,6 +21,7 @@ import functools
 import inspect
 import time
 import warnings
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 __all__ = ["PopulationFitter", "PopulationPosterior"]
@@ -890,19 +891,16 @@ class PopulationFitter:
         # Runs after the kwargs refusals so an uninitialized stub (object.__new__)
         # never reads instance state before a bad kwarg is refused (#3702).
         if self._per_age_defer:
-            from tengri.inference.fitter import (
-                _per_age_evaluations,
-                _per_age_gate,
+            from tengri.inference.evaluation_count import likelihood_evaluations
+            from tengri.inference.fitter import _per_age_gate
+
+            _per_galaxy = likelihood_evaluations(
+                method,
+                kwargs,
+                n_dim=int(self._template.spec.n_latent),
+                engine_defaults=self._engine_defaults(method, _method_map),
             )
-
-            try:
-                from tengri.parameters.defaults import get_inference_defaults
-
-                count_kwargs = {**get_inference_defaults(method), **kwargs}
-            except (ImportError, FileNotFoundError, OSError):
-                count_kwargs = dict(kwargs)
-
-            _evals = _per_age_evaluations(method, count_kwargs) * self.n_galaxies
+            _evals = None if _per_galaxy is None else _per_galaxy * self.n_galaxies
             _build, _message = _per_age_gate(self._template, _evals)
             if _build:
                 self._per_age_defer = False
@@ -947,6 +945,21 @@ class PopulationFitter:
             return self._run_native_vi_nonlinear(key=key, **kwargs)
         else:
             raise ValueError(f"Unmapped method: {method!r}")
+
+    def _engine_defaults(self, method: str, method_map: Mapping) -> dict:
+        """Defaults of the hierarchical engine that will run ``method``."""
+        from tengri.inference.evaluation_count import signature_defaults
+        from tengri.inference.sampling.driver import DEFAULTS
+
+        if method not in method_map:
+            return {**DEFAULTS, **signature_defaults(run_flat_sampler)}
+        engines = {
+            "geovi": self._run_geovi,
+            "raytrace": self._run_raytrace,
+            "native_vi_linear": self._run_native_vi_linear,
+            "native_vi_nonlinear": self._run_native_vi_nonlinear,
+        }
+        return signature_defaults(engines[method_map[method][0]])
 
     def _refuse_flat_only_channels(self, method: str) -> None:
         """Refuse per-galaxy channels the non-flat engines would drop silently (#3640).

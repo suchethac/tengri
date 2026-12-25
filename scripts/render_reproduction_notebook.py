@@ -39,6 +39,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -106,19 +107,12 @@ def _error_cells(nb: dict) -> list[int]:
 
 
 def _tengri_version() -> str:
-    """The installed ``tengri`` version, or ``"unknown"`` if it cannot import."""
-    try:
-        import tengri
+    """The version of the checkout being rendered.
 
-        return getattr(tengri, "__version__", "unknown")
-    # `import tengri` raises ImportError when it's absent from PYTHONPATH; the
-    # `getattr` default already covers a present-but-versionless package, so
-    # AttributeError here would only come from something stranger (a broken
-    # partial import) that is still worth degrading gracefully for a stamp
-    # field, not from a bug this function should hide. Anything else -- a
-    # real error inside tengri's own import machinery -- propagates.
-    except (ImportError, AttributeError):
-        return "unknown"
+    Read from ``pyproject.toml``: this process need not be able to import ``tengri``,
+    which only the notebook kernel does.
+    """
+    return tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
 
 
 def render_slug(slug: str, *, root: Path = ROOT, timeout: int = 1800) -> Path:
