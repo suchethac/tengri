@@ -220,7 +220,10 @@ def test_bright_dust_band_below_the_template_stays_zero_in_float32():
         state = model.predict_state({})
     assert np.all(np.isfinite(flux))
     assert np.any(flux > 0.0)
-    assert np.all(np.isfinite(np.asarray(state.derived["dust_emission_phot_lnu_precomp"])))
+    # Every band sits in the rest-frame UV at z = 10, where the dust emits nothing a float32
+    # holds (float64: below 1e-161 erg/s/Hz).
+    dust = np.asarray(state.derived["dust_emission_phot_lnu_precomp"])
+    np.testing.assert_array_equal(dust, 0.0)
 
 
 def test_dark_two_temperature_shape_stays_zero_in_float32():

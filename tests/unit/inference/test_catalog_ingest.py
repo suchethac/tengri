@@ -34,6 +34,35 @@ def test_name_matching_default_and_shapes():
     assert bool(ca.presence.all())
 
 
+def test_rows_ingest_like_columns():
+    """A list with one dict per galaxy gives the arrays the same data gives as columns."""
+    from tengri.inference.catalog_ingest import ingest_catalog
+
+    columns = _table()
+    rows = [{name: column[i] for name, column in columns.items()} for i in range(2)]
+    kw = {"photometry": _phot(), "flux_unit": "cgs_fnu", "redshift_col": "z"}
+    from_rows, from_columns = ingest_catalog(rows, **kw), ingest_catalog(columns, **kw)
+    for field in ("flux", "noise", "redshift", "presence"):
+        np.testing.assert_array_equal(getattr(from_rows, field), getattr(from_columns, field))
+
+
+def test_rows_with_different_columns_are_refused():
+    from tengri.inference.catalog_ingest import ingest_catalog
+
+    row = {name: column[0] for name, column in _table().items()}
+    short = {name: value for name, value in row.items() if name != "z"}
+    with pytest.raises(ValueError, match=r"row 1 and row 0 have different columns: \['z'\]"):
+        ingest_catalog([row, short], photometry=_phot(), flux_unit="cgs_fnu")
+
+
+@pytest.mark.parametrize("table", [[], [1.0, 2.0]])
+def test_a_list_that_is_not_rows_is_refused(table):
+    from tengri.inference.catalog_ingest import ingest_catalog
+
+    with pytest.raises(TypeError, match="non-empty list of dicts"):
+        ingest_catalog(table, photometry=_phot(), flux_unit="cgs_fnu")
+
+
 def test_missing_named_column_error_lists_candidates():
     from tengri.inference.catalog_ingest import ingest_catalog
 

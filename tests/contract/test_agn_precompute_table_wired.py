@@ -780,6 +780,15 @@ def test_template_block_table_matches_exact_or_is_declined(key):
     kept = _assert_kept_tables_match_exact(table, exact)
     if key in _KEPT_BLOCKS:
         assert kept, _decline_reason(table)
+        axes = _band_table(table)["axes"]
+        assert list(axes) == ["agn_log_lbol"]
+        for lbol in (10.87, 11.31, 11.72):
+            offset = np.min(np.abs(np.asarray(axes["agn_log_lbol"]) - lbol))
+            assert offset > 5e-3, f"{lbol} is a node (spacing 3.5 / 128): nothing is interpolated"
+            params = {"agn_log_lbol": lbol}
+            np.testing.assert_allclose(
+                _table_row(table, params), _exact_agn_band(exact, params), rtol=_AGN_RTOL
+            )
 
 
 @pytest.mark.parametrize("key", sorted(UNWIRED_BLOCKS))
@@ -798,8 +807,11 @@ def test_unwired_block_is_declined_with_its_reason(key):
     assert _decline_reason(model) == f"{key} is not tabulated: {UNWIRED_BLOCKS[key]}"
 
 
-def _agn_model(agn: dict, approx):
-    """A WavePrecomp-or-exact model with the given ``agn`` group and no other free parameter."""
+def _agn_model(agn: dict, approx, **sfh):
+    """A WavePrecomp-or-exact model with the given ``agn`` group and no other free parameter.
+
+    ``sfh`` overrides the default star formation history, e.g. to make the host negligible.
+    """
     from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel
 
     with warnings.catch_warnings():
@@ -811,7 +823,7 @@ def _agn_model(agn: dict, approx):
             ),
             redshift=Fixed(0.1),
             approx=approx,
-            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT), **sfh},
             dust_attenuation={
                 "type": "two_component",
                 "law": "calzetti",
@@ -822,44 +834,31 @@ def _agn_model(agn: dict, approx):
         )
 
 
-#: Deprecated presets whose agn_norm is ``cigale_joint``, the only tie the precompute evaluates
-#: (``composable_precompute._evaluate_recipe_on_grid`` does not pass agn_norm into the recipe).
-#: The other presets carry ``conserving`` or ``independent``; their tables would be built under
-#: the wrong normalization, so the gate declines them (see ``test_conserving_preset_...``).
-PRESET_CIGALE_JOINT = ("skirtor",)
+@pytest.mark.parametrize("lbol", [None, (10.5, 12.0)], ids=["fixed", "free_lbol"])
+def test_skirtor_preset_is_served_exactly_by_the_term_response(lbol):
+    """The ``skirtor`` preset needs no interpolated table: its rank-1 term response is exact.
 
-
-@pytest.mark.parametrize("name", [pytest.param("skirtor", marks=pytest.mark.slow)])
-def test_preset_table_is_built_and_matches_exact_when_fixed(name, integral_spy):
-    """A preset with every AGN parameter Fixed takes the table; its AGN row is exact to 1e-3."""
-    from tengri import DEFAULT, Fixed
-
-    agn = {"type": name, "all_params": Fixed(DEFAULT)}
-    table = _agn_model(agn, _wavepre())
-    exact = _agn_model(agn, None)
-    assert _band_table(table) is not None, _decline_reason(table)
-    params = dict(table.spec.sample(jax.random.PRNGKey(0)))
-    before = len(integral_spy)
-    jax.block_until_ready(table.predict_photometry(params))
-    assert len(integral_spy) == before, "predict integrated the AGN SED through the filters"
-    assert _assert_kept_tables_match_exact(table, exact)
-
-
-@pytest.mark.parametrize("name", PRESET_CIGALE_JOINT)
-def test_preset_with_one_free_axis_matches_exact_off_node(name):
-    """A preset with a free agn_log_lbol is tabulated; off-node draws match exact to 1e-3."""
+    It is the only preset with ``agn_norm='cigale_joint'``, the tie the table is evaluated under,
+    so the decline is by accuracy and not by the norm. The comparison is the public photometry
+    with a host of 1e-12 M_sun, at most ~4e-6 of any band, so it reads the AGN the model serves.
+    """
     from tengri import DEFAULT, Fixed, Uniform
 
-    agn = {"type": name, "all_params": Fixed(DEFAULT), "agn_log_lbol": Uniform(10.5, 12.0)}
-    table = _agn_model(agn, _wavepre())
-    exact = _agn_model(agn, None)
-    assert _band_table(table) is not None, _decline_reason(table)
-    assert list(_band_table(table)["axes"]) == ["agn_log_lbol"]
-    # Off the node grid (the axis spacing is 1.5 / 128): none of these is a node.
-    for lbol in (10.87, 11.31, 11.73):
-        params = {"agn_log_lbol": lbol}
+    agn = {"type": "skirtor", "all_params": Fixed(DEFAULT)}
+    if lbol is not None:
+        agn["agn_log_lbol"] = Uniform(*lbol)
+    no_host = {"log_total_mass": Fixed(-12.0)}
+    served = _agn_model(agn, _wavepre(), **no_host)
+    exact = _agn_model(agn, None, **no_host)
+    assert _band_table(served) is None
+    assert _decline_reason(served) == _RANK1
+    assert "term_band_response" in served._template_data_for_jit()["agn"]
+    draws = [{}] if lbol is None else [{"agn_log_lbol": x} for x in (10.87, 11.31, 11.73)]
+    for params in draws:
         np.testing.assert_allclose(
-            _table_row(table, params), _exact_agn_band(exact, params), rtol=_AGN_RTOL
+            np.asarray(served.predict_photometry(params)),
+            np.asarray(exact.predict_photometry(params)),
+            rtol=1e-8,
         )
 
 
