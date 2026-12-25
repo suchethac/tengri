@@ -669,7 +669,7 @@ def _axis_range(spec, name):
         f"finite [lo, hi] support; falling back to default range "
         f"{_DEFAULT_RANGE[name]}. If the prior is wider, pass ranges={{'{name}': "
         f"(lo, hi)}} or the grid will extrapolate. ",
-        stacklevel=3,
+        stacklevel=4,
     )
     return _DEFAULT_RANGE[name]
 
@@ -1563,6 +1563,134 @@ def build_reference_params(model, ref_params: dict | None = None) -> tuple[dict,
     return ref_params, ref_z
 
 
+def nebular_grid_axes(
+    model, *, n_grid=16, ranges: dict | None = None, snap_met_to_ssp_nodes: bool = True
+) -> tuple[tuple[str, ...], tuple, tuple[str, ...]]:
+    """Return the grid's axes for ``model``: names, node values and interpolation kinds.
+
+    The build and the estimate of its cost both read the axes here, so they cannot disagree
+    about the number of nodes. Evaluates no model.
+
+    Parameters
+    ----------
+    model : SEDModel
+        Model whose free ionization parameters set the axes.
+    n_grid : int or dict, default 16
+        Points per axis, as in :func:`precompute_nebular_grid`.
+    ranges : dict, optional
+        ``{param: (lo, hi)}`` overrides of the axis bounds.
+    snap_met_to_ssp_nodes : bool, default True
+        Add the SSP metallicity nodes to the ``met_logzsol`` axis.
+
+    Returns
+    -------
+    tuple of (tuple of str, tuple of ndarray, tuple of str)
+        Axis names, the nodes of each axis, and the interpolation kind of each axis. Empty
+        tuples when no ionization parameter needs an axis.
+    """
+    spec = model.spec.untied()
+    free = set(spec.free_params)
+    ranges = ranges or {}
+    # neb_logU joins the axes whenever DIG mixing could be active (#2222) AND
+    # the resulting extension is non-degenerate (#2222 review I3): the DIG
+    # lookup needs a second query point (neb_logU + neb_dig_delta_logU)
+    # distinct from the HII one, but if that second point coincides with the
+    # first (neb_logU Fixed, neb_dig_delta_logU Fixed at exactly 0.0), DIG
+    # mixing is arithmetically the HII term and no axis is needed. The
+    # extension itself honors a user-supplied ranges['neb_logU'] as the HII
+    # support to extend from, not only the spec's own (review I2), computed
+    # once here and reused unchanged in the per-axis loop below.
+    trained_log_u = _backend_trained_log_u(model)
+    (
+        dig_logU_needs_axis,
+        dig_logU_own_lo,
+        dig_logU_own_hi,
+        dig_logU_ext_lo,
+        dig_logU_ext_hi,
+    ) = _dig_logU_axis_extension(spec, ranges.get("neb_logU"), trained_log_u)
+    # The DIG-extended support, held at the trained edge: a degenerate one (a prior wholly
+    # outside [-4, -1]) collapses to one point, so the logU axis is dropped (#3683).
+    logu_collapsed = False
+    if trained_log_u is not None:
+        t_lo, t_hi = trained_log_u
+        held_lo, held_hi = (min(max(v, t_lo), t_hi) for v in (dig_logU_ext_lo, dig_logU_ext_hi))
+        logu_collapsed = held_lo == held_hi
+    axis_names = tuple(
+        p
+        for p in _CANDIDATE_AXES
+        if (p in free or (dig_logU_needs_axis and p == "neb_logU"))
+        and not (p == "neb_logU" and logu_collapsed)
+    )
+
+    met_nodes = _ssp_met_nodes(model) if snap_met_to_ssp_nodes else None
+
+    # Per-axis resolution matched to the physics. A scalar ``n_grid`` resolves every
+    # axis at ``n_grid``; a dict ``{axis: n}`` sets each explicitly and the rest fall
+    # back to ``_DEFAULT_N_GRID``. An UNSNAPPED met axis is densified by
+    # ``_MET_AXIS_DENSITY_FACTOR`` because it must resolve the SSP-node kinks by brute
+    # force; a snapped one gets the nodes for free. Densification applies to the
+    # *default* only: a per-axis number is an explicit request and is honored verbatim,
+    # so ``{'met_logzsol': 30}`` builds 30 knots rather than silently doubling to 60.
+    def _axis_n(name):
+        if isinstance(n_grid, dict):
+            if name in n_grid:
+                return int(n_grid[name])
+            requested = _DEFAULT_N_GRID
+        else:
+            requested = n_grid
+        if name == "met_logzsol" and met_nodes is None:
+            return int(requested * _MET_AXIS_DENSITY_FACTOR)
+        return int(requested)
+
+    # Guard: an UNSNAPPED free met axis cannot resolve the C0 kinks the ionizing-
+    # spectrum tables put at every SSP metallicity node, so the forbidden lines
+    # converge only as O(h) there. Snapping is the default; this fires when the
+    # caller disabled it or the model exposes no SSP metallicity grid (#1020).
+    if "met_logzsol" in axis_names and met_nodes is None:
+        warnings.warn(
+            f"nebular fast grid: met_logzsol is a FREE axis resolved on a UNIFORM "
+            f"grid of {_axis_n('met_logzsol')} points. The exact per-Q_H emissivity "
+            f"changes tangent at every SSP metallicity node (the forward reads the "
+            f"ionizing-spectrum tables by PCHIP over them), which a uniform axis does "
+            f"not resolve: a dense sweep shows [OIII] worst-case ~1.2 % at n=23 versus "
+            f"~0.4 % for a node-snapped axis of 23 points. Balmer lines are "
+            f"shape-insensitive and are less affected. Prefer snap_met_to_ssp_nodes=True "
+            f"(the default), which needs a model carrying ssp_data.ssp_lgmet.",
+            stacklevel=3,
+        )
+
+    axes, axis_kinds = [], []
+    for name in axis_names:
+        if name == "neb_logU" and dig_logU_needs_axis:
+            # Extend to cover the DIG-shifted query point (never clip, never
+            # refuse: #2222) -- on top of a user-supplied ranges['neb_logU']
+            # too (review I2), and preserve the node spacing neb_logU would
+            # have had absent DIG so neb_dig_frac=0 parity does not degrade.
+            # dig_logU_ext_lo/hi/own_lo/own_hi are computed once, above, by
+            # _dig_logU_axis_extension, which already folded in ranges.
+            lo, hi = dig_logU_ext_lo, dig_logU_ext_hi
+            n_points = _preserve_spacing_n(_axis_n(name), dig_logU_own_lo, dig_logU_own_hi, lo, hi)
+        elif name in ranges:
+            lo, hi = ranges[name]
+            n_points = _axis_n(name)
+        else:
+            lo, hi = _axis_range(spec, name)
+            n_points = _axis_n(name)
+        if name == "neb_logU" and trained_log_u is not None:
+            # Cue holds gas logU inside its trained range (#3683): a node below the
+            # edge would only repeat the edge value, so the axis stops at it.
+            lo, hi = (min(max(v, trained_log_u[0]), trained_log_u[1]) for v in (lo, hi))
+        if name == "met_logzsol" and met_nodes is not None:
+            # the forward's metallicity read is C1 at the nodes, so a cubic on knots that
+            # include them follows it; a linear read left a ~1 % [OIII] floor (#3516)
+            axes.append(jnp.asarray(_snap_axis_to_nodes(lo, hi, n_points, met_nodes)))
+            axis_kinds.append("pchip")
+        else:
+            axes.append(jnp.linspace(lo, hi, n_points))
+            axis_kinds.append("pchip")
+    return axis_names, tuple(axes), tuple(axis_kinds)
+
+
 def precompute_nebular_grid(
     model,
     wavelengths,
@@ -1729,39 +1857,10 @@ def precompute_nebular_grid(
     """
     validate_n_grid(n_grid)
 
-    spec = model.spec.untied()
-    free = set(spec.free_params)
-    ranges = ranges or {}
-    # neb_logU joins the axes whenever DIG mixing could be active (#2222) AND
-    # the resulting extension is non-degenerate (#2222 review I3): the DIG
-    # lookup needs a second query point (neb_logU + neb_dig_delta_logU)
-    # distinct from the HII one, but if that second point coincides with the
-    # first (neb_logU Fixed, neb_dig_delta_logU Fixed at exactly 0.0), DIG
-    # mixing is arithmetically the HII term and no axis is needed. The
-    # extension itself honors a user-supplied ranges['neb_logU'] as the HII
-    # support to extend from, not only the spec's own (review I2), computed
-    # once here and reused unchanged in the per-axis loop below.
-    trained_log_u = _backend_trained_log_u(model)
-    (
-        dig_logU_needs_axis,
-        dig_logU_own_lo,
-        dig_logU_own_hi,
-        dig_logU_ext_lo,
-        dig_logU_ext_hi,
-    ) = _dig_logU_axis_extension(spec, ranges.get("neb_logU"), trained_log_u)
-    # The DIG-extended support, held at the trained edge: a degenerate one (a prior wholly
-    # outside [-4, -1]) collapses to one point, so the logU axis is dropped (#3683).
-    logu_collapsed = False
-    if trained_log_u is not None:
-        t_lo, t_hi = trained_log_u
-        held_lo, held_hi = (min(max(v, t_lo), t_hi) for v in (dig_logU_ext_lo, dig_logU_ext_hi))
-        logu_collapsed = held_lo == held_hi
-    axis_names = tuple(
-        p
-        for p in _CANDIDATE_AXES
-        if (p in free or (dig_logU_needs_axis and p == "neb_logU"))
-        and not (p == "neb_logU" and logu_collapsed)
+    axis_names, axes, axis_kinds = nebular_grid_axes(
+        model, n_grid=n_grid, ranges=ranges, snap_met_to_ssp_nodes=snap_met_to_ssp_nodes
     )
+    trained_log_u = _backend_trained_log_u(model)
 
     _refuse_tabulated_metallicity(model)
     # A per-age Cue table carries the SFH dependence in its per-age rows (#3573); the
@@ -1769,43 +1868,6 @@ def precompute_nebular_grid(
     per_age = _is_per_age_cue(model)
     if not per_age:
         _refuse_non_composite_cue(model)
-
-    met_nodes = _ssp_met_nodes(model) if snap_met_to_ssp_nodes else None
-
-    # Per-axis resolution matched to the physics. A scalar ``n_grid`` resolves every
-    # axis at ``n_grid``; a dict ``{axis: n}`` sets each explicitly and the rest fall
-    # back to ``_DEFAULT_N_GRID``. An UNSNAPPED met axis is densified by
-    # ``_MET_AXIS_DENSITY_FACTOR`` because it must resolve the SSP-node kinks by brute
-    # force; a snapped one gets the nodes for free. Densification applies to the
-    # *default* only: a per-axis number is an explicit request and is honored verbatim,
-    # so ``{'met_logzsol': 30}`` builds 30 knots rather than silently doubling to 60.
-    def _axis_n(name):
-        if isinstance(n_grid, dict):
-            if name in n_grid:
-                return int(n_grid[name])
-            requested = _DEFAULT_N_GRID
-        else:
-            requested = n_grid
-        if name == "met_logzsol" and met_nodes is None:
-            return int(requested * _MET_AXIS_DENSITY_FACTOR)
-        return int(requested)
-
-    # Guard: an UNSNAPPED free met axis cannot resolve the C0 kinks the ionizing-
-    # spectrum tables put at every SSP metallicity node, so the forbidden lines
-    # converge only as O(h) there. Snapping is the default; this fires when the
-    # caller disabled it or the model exposes no SSP metallicity grid (#1020).
-    if "met_logzsol" in axis_names and met_nodes is None:
-        warnings.warn(
-            f"nebular fast grid: met_logzsol is a FREE axis resolved on a UNIFORM "
-            f"grid of {_axis_n('met_logzsol')} points. The exact per-Q_H emissivity "
-            f"changes tangent at every SSP metallicity node (the forward reads the "
-            f"ionizing-spectrum tables by PCHIP over them), which a uniform axis does "
-            f"not resolve: a dense sweep shows [OIII] worst-case ~1.2 % at n=23 versus "
-            f"~0.4 % for a node-snapped axis of 23 points. Balmer lines are "
-            f"shape-insensitive and are less affected. Prefer snap_met_to_ssp_nodes=True "
-            f"(the default), which needs a model carrying ssp_data.ssp_lgmet.",
-            stacklevel=2,
-        )
 
     # The precompute states its wavelength table's dtype once for the whole build (#3027,
     # #3184); the line-IGM seam does the same inside _line_igm_transmission.
@@ -1837,37 +1899,6 @@ def precompute_nebular_grid(
         )
     )(ref_params, ref_z, log10_ref_divisor)
 
-    axes, axis_kinds = [], []
-    for name in axis_names:
-        if name == "neb_logU" and dig_logU_needs_axis:
-            # Extend to cover the DIG-shifted query point (never clip, never
-            # refuse: #2222) -- on top of a user-supplied ranges['neb_logU']
-            # too (review I2), and preserve the node spacing neb_logU would
-            # have had absent DIG so neb_dig_frac=0 parity does not degrade.
-            # dig_logU_ext_lo/hi/own_lo/own_hi are computed once, above, by
-            # _dig_logU_axis_extension, which already folded in ranges.
-            lo, hi = dig_logU_ext_lo, dig_logU_ext_hi
-            n_points = _preserve_spacing_n(_axis_n(name), dig_logU_own_lo, dig_logU_own_hi, lo, hi)
-        elif name in ranges:
-            lo, hi = ranges[name]
-            n_points = _axis_n(name)
-        else:
-            lo, hi = _axis_range(spec, name)
-            n_points = _axis_n(name)
-        if name == "neb_logU" and trained_log_u is not None:
-            # Cue holds gas logU inside its trained range (#3683): a node below the
-            # edge would only repeat the edge value, so the axis stops at it.
-            lo, hi = (min(max(v, trained_log_u[0]), trained_log_u[1]) for v in (lo, hi))
-        if name == "met_logzsol" and met_nodes is not None:
-            # the forward's metallicity read is C1 at the nodes, so a cubic on knots that
-            # include them follows it; a linear read left a ~1 % [OIII] floor (#3516)
-            axes.append(jnp.asarray(_snap_axis_to_nodes(lo, hi, n_points, met_nodes)))
-            axis_kinds.append("pchip")
-        else:
-            axes.append(jnp.linspace(lo, hi, n_points))
-            axis_kinds.append("pchip")
-    axes = tuple(axes)
-    axis_kinds = tuple(axis_kinds)
     # The table is built on the stand-in; a tabulated SFH is runtime data the build cannot
     # see, so the table is refused when a quenched history moves the per-photon lines past
     # the tolerance (#3526).

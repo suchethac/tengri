@@ -128,12 +128,26 @@ class TestComponentsPromotion:
         for key in comp:
             chex.assert_trees_all_close(comp[key], direct[key], rtol=0)
 
-    def test_components_keys_cover_posterior_contract(self, model):
-        from tengri.inference.posterior import Posterior
-
+    def test_components_keys_are_the_published_contract(self, model):
         comp = model.predict({}).sed.components
-        assert set(Posterior._COMPONENT_KEYS) <= set(comp)
-        assert "wavelength" in comp
+        assert set(comp) == {
+            "wavelength",
+            "sed_total",
+            "sed_attenuated",
+            "sed_intrinsic",
+            "sed_nebular",
+            "sed_shock",
+            "sed_dust_ir",
+            "sed_agn",
+            "sed_agn_disc",
+            "sed_agn_torus",
+            "sed_agn_lines",
+            "sed_agn_lines_attenuated",
+            "sed_agn_polar",
+            "sed_molecular",
+            "sed_radio",
+            "sed_xray",
+        }
 
     def test_components_shapes_and_finiteness(self, model):
         comp = model.predict({}).sed.components

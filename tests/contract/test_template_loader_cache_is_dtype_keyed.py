@@ -116,7 +116,6 @@ _HOST_ONLY_CACHES = {
     ("richards2006_disc", "_richards2006_tables"): "NumPy host arrays; integral uncached",
     ("blr", "_fe2_spectral_tables"): "NumPy float64 host constants of the FeII path",
     ("disc", "_load_relagn_disc_grid"): "host_array tables; device conversion at the use",
-    ("fritz", "_warn_legacy_unit_tag"): "warns once per path; returns None",
     ("grahsp.templates", "load_grahsp_templates"): "NumPy host arrays read from the HDF5",
     ("kd18_agnfitter", "load_kd18_agnfitter_grid"): "NumPy host arrays (np.asarray)",
     ("kd18_agnfitter", "_load_default"): "partial over the NumPy host grid above",

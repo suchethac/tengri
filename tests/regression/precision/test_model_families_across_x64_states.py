@@ -56,7 +56,11 @@ DUST_TEMPLATES = (
 #: underflow in float32 (#3773). The trace check does not apply; the others do.
 FLOAT64_BY_DESIGN = {"astrodust"}
 OTHER_GRIDS = {
-    "wg00": {"dust_attenuation": {"type": "wg00", "all_params": Fixed(DEFAULT), "tau_v": 0.5}},
+    # WG00 has no band tables: the exact path replaces the recipe's WavePrecomp.
+    "wg00": {
+        "dust_attenuation": {"type": "wg00", "all_params": Fixed(DEFAULT), "tau_v": 0.5},
+        "approx": None,
+    },
     "shock_mappings": {"shock": {"type": "mappings", "all_params": Fixed(DEFAULT), "frac": 0.5}},
     "shock_flury2025": {
         "shock": {"type": "flury2025", "all_params": Fixed(DEFAULT), "frac": 0.5},

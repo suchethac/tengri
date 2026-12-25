@@ -40,7 +40,7 @@ def _constant_declarations() -> dict[str, str | None]:
             continue
         found[target.id] = None
         for sub in ast.walk(node.value):
-            # An opening-angle default is owned by the opening-angle table (D16).
+            # An opening-angle default is owned by the opening-angle table.
             if isinstance(sub, ast.Name) and sub.id == "HIDDEN_MASK_THETA_DEFAULT":
                 found[target.id] = f"{_OPENING_PREFIX}hidden"
                 break
@@ -66,7 +66,7 @@ def _constant_declarations() -> dict[str, str | None]:
 _DECLARATIONS = _constant_declarations()
 
 #: Constants defined as a function of their declared default rather than equal to it:
-#: the internal cos i is the cosine of the public viewing angle agn_inc_deg (D16).
+#: the internal cos i is the cosine of the public viewing angle agn_inc_deg.
 _DERIVED = {"DEFAULT_AGN_COS_INC": lambda deg: math.cos(math.radians(deg))}
 
 

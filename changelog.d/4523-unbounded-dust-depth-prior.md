@@ -1,0 +1,2 @@
+Fixed
+- **Dust depth priors without a finite upper bound no longer give NaN photometry.** With `WavePrecomp`, the default for photometry fits, a `LogNormal` prior or a `Gaussian` with only a lower bound on `tau_bc`, `tau_diff` or `tau_v` made every band NaN when dust emission was on. These models now use the exact absorbed-energy integral, which is slower, and `precompute_engagement_report` says why. Give the prior a finite `hi` to keep the fast table. (#4523)

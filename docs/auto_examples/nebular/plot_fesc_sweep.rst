@@ -29,7 +29,7 @@ Raising f_esc lets more ionizing photons escape, so the flux shortward of
 
 References:
 
-- Inoue et al. 2014, MNRAS, 442, 1805 (escape fraction formalism)
+- Inoue et al. 2014, MNRAS, 442, 1805 (IGM attenuation)
 - Steidel et al. 2018, ApJ, 869, 123 (Lyman continuum observations)
 - Li et al. 2025, ApJ, 986, 9 (Cue emulator; arXiv:2405.04598)
 

@@ -158,9 +158,10 @@ def test_parameter_liveness_tv(grid, component):
 def test_extents_match_h5(grid):
     """Declared priors equal the grid extent (mirrors the Task 1 guard)."""
     from tengri.components.agn._params import PARAMS
+    from tengri.parameters.opening_angle import opening_prior
 
     by_name = {pd.name: pd.prior for pd in PARAMS}
-    oa = by_name["agn_oa_nenkova"]
+    oa = opening_prior("nenkova_agnfitter_3p", by_name["agn_oa_deg"])
     tv = by_name["agn_tv_nenkova"]
     assert (float(oa.lo), float(oa.hi)) == (float(grid["oa"].min()), float(grid["oa"].max()))
     assert (float(tv.lo), float(tv.hi)) == (float(grid["tv"].min()), float(grid["tv"].max()))
@@ -214,14 +215,14 @@ def test_composable_wiring_differs_from_sibling_and_gradients_live(synthetic_ssp
 
     m_free = _build("nenkova_agnfitter_3p", FREE)
     free_agn = {p for p in m_free.spec.free_params if p.startswith("agn_")}
-    assert {"agn_oa_nenkova", "agn_tv_nenkova", "agn_torus_frac"} <= free_agn
+    assert {"agn_oa_deg", "agn_tv_nenkova", "agn_torus_frac"} <= free_agn
 
     p0 = dict(m_free.spec.sample(jax.random.PRNGKey(0)))
 
     def obj(pd):
         return jnp.log(jnp.sum(m_free.predict_photometry(pd)) + 1e-300)
 
-    for name in ("agn_oa_nenkova", "agn_tv_nenkova", "agn_torus_frac"):
+    for name in ("agn_oa_deg", "agn_tv_nenkova", "agn_torus_frac"):
         v0 = jnp.asarray(p0[name])
         g = float(jax.grad(lambda v, name=name: obj({**p0, name: v}))(v0))
         assert jnp.isfinite(g), (

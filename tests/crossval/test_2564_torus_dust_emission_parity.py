@@ -77,7 +77,8 @@ _N_DENSE = 20000
 
 _COS30 = float(np.cos(np.deg2rad(30.0)))
 # (block, block kwargs). Kwargs use the block-function names; the SEDModel
-# torus dict takes the same names without the ``agn_`` prefix.
+# torus dict takes the same names without the ``agn_`` prefix, except the opening
+# angle, which every torus reads as ``oa_deg``.
 _TORUS_CASES = [
     ("nenkova_agnfitter", {"agn_cos_inc": _COS30}),
     ("nenkova_agnfitter_2p", {"agn_cos_inc": _COS30, "agn_oa_nenkova": 40.0}),
@@ -142,9 +143,16 @@ def peak_um(wave_aa, lnu):
     return float(ws[i] / _UM), float(step)
 
 
+def _public_key(block_kwarg):
+    """The torus-dict key of a block-function keyword."""
+    if block_kwarg in ("agn_oa_nenkova", "agn_oa_skirtor"):
+        return "oa_deg"
+    return block_kwarg.removeprefix("agn_")
+
+
 def _predict_torus(ssp, block, kw):
     torus = {"type": block, "all_params": Fixed(DEFAULT)}
-    torus.update({k.removeprefix("agn_"): Fixed(v) for k, v in kw.items() if k != "agn_cos_inc"})
+    torus.update({_public_key(k): Fixed(v) for k, v in kw.items() if k != "agn_cos_inc"})
     model = SEDModel.build(
         ssp_data=ssp,
         sfh=_SFH,

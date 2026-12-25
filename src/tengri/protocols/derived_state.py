@@ -169,6 +169,10 @@ class DerivedState:
     #: combine-then-integrate identity in the ``log_L_lyc_age`` docstring
     #: above, instead of reducing ``log_L_lyc_age`` per age.
     lnu_age_ion: jnp.ndarray | None = None
+    #: ``log10(lnu_age_ion)`` [dex], same shape, ``-inf`` where the cube is zero. Same
+    #: numbers as the log of ``lnu_age_ion``, but its derivative never divides by a cube
+    #: cell, which overflows in float32 (#1388). Read this one to differentiate a log.
+    log_lnu_age_ion: jnp.ndarray | None = None
     #: Wavelength axis of ``lnu_age_ion`` [Angstrom], shape (n_ion_bins,):
     #: ``ssp.ssp_wave[:n_ion_bins]`` (the ionizing-side prefix of the
     #: ascending SSP grid, unprojected -- i.e. before any panchromatic
