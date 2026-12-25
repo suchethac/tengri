@@ -59,6 +59,25 @@ def _runtime_values_of(galaxy) -> dict | None:
     return None if z is None else {"redshift": z}
 
 
+def _quality_note(record: dict) -> str | None:
+    """Quality-bar text of one galaxy's ``chain_diagnostics`` record, or None.
+
+    None as well for a clear failure, which the run's own warning reports.
+    """
+    from tengri.inference.sampler_health import quality_bar_problems
+
+    if record["convergence_problems"]:
+        return None
+
+    def worst(key):
+        return (record[key], record[f"{key}_param"]) if key in record else None
+
+    found = quality_bar_problems(
+        worst("rhat_max"), worst("ess_bulk_min"), record.get("divergent_fraction")
+    )
+    return "; ".join(found) or None
+
+
 def _sample_dict_for_summary(posterior, properties=None):
     """Everything worth summarizing for one galaxy: parameters + derived properties.
 
@@ -2408,6 +2427,8 @@ class _CatalogFitterOriginal:
             more = f" (and {len(flagged) - 5} more)" if len(flagged) > 5 else ""
             health.warn_once(f"CatalogFitter/{method_tag}", [f"{shown}{more}"], stacklevel=2)
 
+        quality_notes = [_quality_note(record) for record in health_records]
+
         posteriors = []
         for i in range(n_gal):
             samples_phys = _vmap_samples_to_physical(
@@ -2437,6 +2458,8 @@ class _CatalogFitterOriginal:
                     # this galaxy and its draws are the diagonal pass's own.
                     "metric_fallback": bool(all_fallback[i]),
                     **health_records[i],
+                    # Only when there is one: a None entry cannot be saved, and says so per file.
+                    **({"convergence_note": quality_notes[i]} if quality_notes[i] else {}),
                     # Same three keys ``run_chees`` records for a single fit, so
                     # a catalog galaxy and a single fit of it report their
                     # geometry the same way. ``metric_condition`` is 1.0 with
@@ -2786,6 +2809,7 @@ class _CatalogFitterOriginal:
                 params_override=override,
                 approx=self.approx,
             )
+            fitter_i._in_catalog_fit = True  # Catalog.fit reports the quality bar once
             try:
                 post_i = fitter_i.run(method, key=keys[i], verbose=False, **kwargs)
             except DeadFitError as exc:

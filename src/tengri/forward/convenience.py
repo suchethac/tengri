@@ -611,6 +611,7 @@ def fit_batch(
         else:
             fitter_i = Fitter(model, flux_i, noise_i, approx=approx)
 
+        fitter_i._in_catalog_fit = True  # the quality bar is reported once, below
         result_i = fitter_i.run(method, **kwargs)
 
         if output_dir is not None:
@@ -630,6 +631,9 @@ def fit_batch(
     if verbose and n_skipped > 0:
         print(f"  Checkpoint: {n_skipped}/{n_gal} loaded from {output_dir}")
 
+    from tengri.inference.sampler_health import warn_catalog_quality
+
+    warn_catalog_quality(results, backend=method)
     return results
 
 

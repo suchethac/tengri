@@ -50,6 +50,13 @@ ESS_TOTAL_MIN = 400.0
 #: Share of divergent draws above which a chain sampler misses the quality bar.
 DIVERGENT_FRACTION_MAX = 0.01
 
+#: The bar and the usual remedy, as the messages state them.
+_BAR_TEXT = (
+    f"R-hat below {RHAT_MAX}, ESS above {ESS_TOTAL_MIN:g}, "
+    f"at most {DIVERGENT_FRACTION_MAX:.0%} divergent draws"
+)
+_REMEDY_TEXT = "A longer run (higher n_warmup and n_samples) may help."
+
 #: Backend key of the tempered SMC sampler, which uses the particle ESS.
 _SMC_BACKEND = "mcmc_smc"
 
@@ -133,7 +140,7 @@ def smc_ess_problem(diagnostics: dict) -> str | None:
     return None
 
 
-def _problems(posterior, backend: str) -> tuple[list[str], list[str]]:
+def _problems(posterior, backend: str) -> tuple[list[str], list[str], float | None]:
     """Strong failures and quality-bar phrases for this run, as short phrases.
 
     Each estimator is computed once. The first list holds the clear failures behind the
@@ -168,44 +175,89 @@ def _problems(posterior, backend: str) -> tuple[list[str], list[str]]:
     ):
         strong.append(problem)
 
-    mild = _quality_bar_problems(posterior, backend, n_chains, columns, worst_rhat, worst_ess)
-    return strong, mild
-
-
-def _quality_bar_problems(
-    posterior,
-    backend: str,
-    n_chains: int,
-    columns: dict[str, np.ndarray],
-    worst_rhat: tuple[float, str] | None,
-    worst_ess: tuple[float, str, int] | None,
-) -> list[str]:
-    """Short phrases for a chain-sampler run that misses the usual quality bar.
-
-    Never for the SMC backend: its health is judged by the particle ESS, not by chain
-    diagnostics. ``worst_rhat`` and ``worst_ess`` are computed once by the caller and
-    passed in, never recomputed here.
-    """
-    if backend == _SMC_BACKEND or not columns:
-        return []
-    found = []
-    if worst_rhat is not None and worst_rhat[0] >= RHAT_MAX:
-        value, name = worst_rhat
-        found.append(f"R-hat {value:.3f} for '{name}' (at or above {RHAT_MAX})")
-    if worst_ess is not None and worst_ess[0] <= ESS_TOTAL_MIN:
-        value, name, n_draws = worst_ess
-        found.append(
-            f"ESS {value:.0f} for '{name}' from {n_draws} draws (at or below {ESS_TOTAL_MIN:g})"
+    mild = []
+    if backend != _SMC_BACKEND and columns:
+        n_divergent = diagnostics.get("n_divergent")
+        n_draws = next(iter(columns.values())).size
+        mild = quality_bar_problems(
+            worst_rhat,
+            None if worst_ess is None else worst_ess[:2],
+            None if n_divergent is None else float(n_divergent) / n_draws,
         )
-    n_divergent = (posterior.diagnostics or {}).get("n_divergent")
-    if n_divergent is not None:
-        share = float(n_divergent) / int(next(iter(columns.values())).size)
-        if share > DIVERGENT_FRACTION_MAX:
-            found.append(f"{share:.1%} divergent draws (above {DIVERGENT_FRACTION_MAX:.0%})")
+    return strong, mild, None if worst_rhat is None else worst_rhat[0]
+
+
+def quality_bar_problems(rhat=None, ess=None, divergent_fraction=None) -> list[str]:
+    """Short phrases for the parts of the usual quality bar a chain-sampler run misses.
+
+    Parameters
+    ----------
+    rhat : tuple of (float, str), optional
+        Largest split R-hat [dimensionless] and its parameter.
+    ess : tuple of (float, str), optional
+        Smallest bulk ESS [draws] and its parameter.
+    divergent_fraction : float, optional
+        Share of the draws that were divergent [dimensionless].
+
+    Returns
+    -------
+    list of str
+        Empty when every given quantity meets the bar.
+    """
+    found = []
+    if rhat is not None and rhat[0] >= RHAT_MAX:
+        found.append(f"R-hat {rhat[0]:.3f} for '{rhat[1]}'")
+    if ess is not None and ess[0] <= ESS_TOTAL_MIN:
+        found.append(f"ESS {ess[0]:.0f} for '{ess[1]}'")
+    if divergent_fraction is not None and divergent_fraction > DIVERGENT_FRACTION_MAX:
+        found.append(f"{divergent_fraction:.1%} divergent draws")
     return found
 
 
-def check_sampler_convergence(posterior, *, backend: str):
+def warn_catalog_quality(posteriors, *, backend: str, refusals=None) -> None:
+    """Warn once for a whole catalog fit when galaxies miss the usual quality bar.
+
+    Parameters
+    ----------
+    posteriors : list of Posterior
+        The fitted galaxies; each one's diagnostics hold its ``"convergence_note"``.
+    backend : str
+        Name of the sampler, for the message.
+    refusals : dict, optional
+        Catalog index of every galaxy that was not fitted, and so has no posterior.
+
+    Notes
+    -----
+    Counts the galaxies with a clear failure too, and names the one with the largest
+    R-hat. Silent when every miss is a clear failure, which has its own warning.
+    """
+    refused = refusals or {}
+    n_galaxies = len(posteriors) + len(refused)
+    kept = [i for i in range(n_galaxies) if i not in refused]
+    notes, misses = 0, []
+    for index, posterior in zip(kept, posteriors, strict=True):
+        diagnostics = posterior.diagnostics or {}
+        note = diagnostics.get("convergence_note")
+        problems = diagnostics.get("convergence_problems", ())
+        # A saved file gives the list back as its text.
+        problems = problems.strip("[]") if isinstance(problems, str) else "; ".join(problems)
+        failure = diagnostics.get("convergence_warning") or problems
+        notes += note is not None
+        if note or failure:
+            misses.append((diagnostics.get("rhat_max") or 0.0, index, note or failure))
+    if not notes:
+        return
+    _, index, text = max(misses)
+    warnings.warn(
+        f"{backend}: {len(misses)} of {n_galaxies} galaxies miss the usual quality bar "
+        f"({_BAR_TEXT}). Worst R-hat: galaxy {index}, {text}. {_REMEDY_TEXT} "
+        "Each galaxy's diagnostics['convergence_note'] has its own values.",
+        UserWarning,
+        stacklevel=3,
+    )
+
+
+def check_sampler_convergence(posterior, *, backend: str, warn_quality: bool = True):
     """Warn once when a finished MCMC or SMC run is not supported by its draws.
 
     A clear failure (split R-hat above :data:`RHAT_WARN`, bulk ESS below
@@ -227,6 +279,9 @@ def check_sampler_convergence(posterior, *, backend: str):
         The result of a sampler run. A result without samples is returned as is.
     backend : str
         Registry key of the backend that produced it, such as ``"mcmc_ghmc"``.
+    warn_quality : bool
+        False records the quality-bar text without warning, for a catalog fit that
+        reports all its galaxies at once (:func:`warn_catalog_quality`).
 
     Returns
     -------
@@ -237,7 +292,7 @@ def check_sampler_convergence(posterior, *, backend: str):
     if posterior.samples is None:
         return posterior
 
-    strong, mild = _problems(posterior, backend)
+    strong, mild, rhat_max = _problems(posterior, backend)
     message = None
     note = None
     if strong:
@@ -249,13 +304,17 @@ def check_sampler_convergence(posterior, *, backend: str):
         )
         warnings.warn(message, RuntimeWarning, stacklevel=3)
     elif mild:
-        note = (
-            f"{backend}: the run misses the usual quality bar: "
-            f"{'; '.join(mild)}. Run longer: raise n_warmup and n_samples."
-        )
-        warnings.warn(note, UserWarning, stacklevel=3)
+        note = "; ".join(mild)
+        if warn_quality:
+            warnings.warn(
+                f"{backend}: the run misses the usual quality bar ({_BAR_TEXT}): "
+                f"{note}. {_REMEDY_TEXT}",
+                UserWarning,
+                stacklevel=3,
+            )
 
     posterior.diagnostics = {
+        **({} if rhat_max is None else {"rhat_max": rhat_max}),
         **(posterior.diagnostics or {}),
         "convergence_warning": message,
         "convergence_note": note,

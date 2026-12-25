@@ -664,7 +664,9 @@ class Catalog:
             output_dir=output_dir,
             **kwargs,
         )
+        from tengri.inference.sampler_health import warn_catalog_quality
 
+        warn_catalog_quality(result.posteriors, backend=result.method, refusals=result.refusals)
         return result
 
     @classmethod

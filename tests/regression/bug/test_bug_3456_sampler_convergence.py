@@ -27,6 +27,7 @@ from tengri.inference.sampler_health import (
     _worst_ess,
     _worst_rhat,
     check_sampler_convergence,
+    warn_catalog_quality,
 )
 
 pytestmark = pytest.mark.regression_bug
@@ -220,6 +221,72 @@ class TestSharedConvergenceCheck:
         assert not [w for w in recwarn if issubclass(w.category, UserWarning)]
         assert post.diagnostics["convergence_warning"] is not None
         assert post.diagnostics["convergence_note"] is None
+
+    def test_recorded_only_note_does_not_warn(self, recwarn):
+        """``warn_quality=False`` keeps the text and leaves the message to the catalog."""
+        post = _posterior(
+            {"x": np.random.default_rng(13).normal(size=300)}, {"n_chains": 2, "n_samples": 150}
+        )
+        check_sampler_convergence(post, backend="mcmc_nuts", warn_quality=False)
+        assert not [w for w in recwarn if issubclass(w.category, (RuntimeWarning, UserWarning))]
+        assert "ESS" in post.diagnostics["convergence_note"]
+
+    def test_catalog_summary_counts_the_misses_and_names_the_worst_galaxy(self, recwarn):
+        """One message; the index is the catalog row, also after a refused galaxy."""
+        records = [
+            {"rhat_max": 1.02, "convergence_note": "R-hat 1.020 for 'x'"},
+            {"rhat_max": 1.001, "convergence_note": None},
+            {"rhat_max": 1.05, "convergence_note": "R-hat 1.050 for 'y'"},
+        ]
+        posts = [_posterior({"x": np.zeros(4)}, r) for r in records]
+
+        warn_catalog_quality(posts, backend="mcmc_nuts", refusals={1: "no data"})
+
+        user = [str(w.message) for w in recwarn if issubclass(w.category, UserWarning)]
+        assert len(user) == 1
+        assert "2 of 4 galaxies" in user[0]
+        assert "galaxy 3, R-hat 1.050 for 'y'" in user[0]
+
+    def test_catalog_summary_counts_a_clear_failure_beside_a_mild_miss(self, recwarn):
+        """The failed galaxy is the worst one, whichever engine recorded it."""
+        mild = {"rhat_max": 1.02, "convergence_note": "R-hat 1.020 for 'x'"}
+        failed = {"rhat_max": 1.7, "convergence_problems": ["R-hat 1.700 for 'x'"]}
+        posts = [_posterior({"x": np.zeros(4)}, r) for r in (mild, failed)]
+
+        warn_catalog_quality(posts, backend="mcmc_nuts")
+
+        (user,) = [str(w.message) for w in recwarn if issubclass(w.category, UserWarning)]
+        assert "2 of 2 galaxies" in user
+        assert "galaxy 1, R-hat 1.700" in user
+
+    def test_catalog_summary_reads_records_saved_to_disk(self, recwarn, tmp_path):
+        """A resumed galaxy's lists come back as text, or as an array when empty."""
+        records = [
+            {"rhat_max": 1.02, "convergence_note": "R-hat 1.020 for 'x'"},
+            {"rhat_max": 1.0, "convergence_problems": []},
+            {"rhat_max": 1.7, "convergence_problems": ["R-hat 1.700 for 'x'", "ESS 9"]},
+        ]
+        loaded = []
+        for i, record in enumerate(records):
+            path = str(tmp_path / f"{i}.h5")
+            _posterior({"x": np.arange(4.0)}, record, method="mcmc_nuts").save(path)
+            loaded.append(Posterior.load(path))
+        recwarn.clear()
+
+        warn_catalog_quality(loaded, backend="mcmc_nuts")
+
+        (user,) = [str(w.message) for w in recwarn if issubclass(w.category, UserWarning)]
+        assert "2 of 3 galaxies" in user
+        assert "galaxy 2, " in user and "R-hat 1.700 for 'x'" in user and "ESS 9" in user
+
+    @pytest.mark.parametrize(
+        "record",
+        [{"rhat_max": 1.0, "convergence_note": None}, {"convergence_problems": ["bad"]}, {}],
+    )
+    def test_catalog_summary_is_silent_without_a_mild_miss(self, recwarn, record):
+        """Healthy galaxies, clear failures (their own warning) and MAP records add nothing."""
+        warn_catalog_quality([_posterior({"x": np.zeros(4)}, record)], backend="mcmc_nuts")
+        assert not [w for w in recwarn if issubclass(w.category, UserWarning)]
 
     def test_smc_degenerate_population_warns_on_particle_ess(self):
         """SMC with 10.4 effective particles of 512 is flagged, as in #3456."""
