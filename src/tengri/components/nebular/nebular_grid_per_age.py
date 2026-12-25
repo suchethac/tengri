@@ -81,6 +81,14 @@ _REF_LINE_TOL_AA = 1.0
 #: Lines weaker than this fraction of the reference line are not judged by the line bound.
 _LINE_JUDGE_FLOOR = 0.03
 _YR_PER_GYR = 1.0e9
+#: Power of two moved from the age factor to the channel factor in storage, ``2**32``. A
+#: channel is scaled by its share-weighted mean, which can lie 1e8 below its peak over ages,
+#: so without this the age factor reaches about 1e9. An entry of the channel factor below the
+#: smallest normal float32 (1.2e-38) is rounded to a multiple of 1.4e-45, and the age factor
+#: multiplies that error: for a line in the far tail of a band, with a peak near 1e-38, the
+#: error was as large as the line. With the age factor at order one the error stays below
+#: 1e-5 of the smallest channel stored. A power of two leaves the product unchanged.
+_FACTOR_BALANCE = 2.0**32
 
 
 def compress_per_age(matrix, qc, rank: int) -> tuple[np.ndarray, np.ndarray]:
@@ -98,10 +106,11 @@ def compress_per_age(matrix, qc, rank: int) -> tuple[np.ndarray, np.ndarray]:
     Returns
     -------
     uf : ndarray, shape (n_age, rank), float32
-        Per-age factors, singular values folded in.
+        Per-age factors, singular values folded in, divided by :data:`_FACTOR_BALANCE`.
     vf : ndarray, shape (rank, n_ch), float32
-        Channel factors, the Q_H-mean scale folded in. ``(q @ uf) @ vf`` reconstructs
-        ``q @ matrix`` for a history with per-age share vector ``q``.
+        Channel factors, the Q_H-mean scale and :data:`_FACTOR_BALANCE` folded in.
+        ``(q @ uf) @ vf`` reconstructs ``q @ matrix`` for a history with per-age share
+        vector ``q``.
 
     Notes
     -----
@@ -109,6 +118,7 @@ def compress_per_age(matrix, qc, rank: int) -> tuple[np.ndarray, np.ndarray]:
     mean of ``|matrix|`` per channel, so a channel's error is measured against its own
     magnitude; a channel the shares do not reach takes its peak over ages, and an all-zero
     channel takes scale 0, so it is stored as exact zero, not as SVD round-off.
+    :data:`_FACTOR_BALANCE` is moved from ``uf`` to ``vf``; their product is unchanged.
     """
     m = np.asarray(matrix, dtype=np.float64)
     q = np.asarray(qc, dtype=np.float64)
@@ -119,8 +129,8 @@ def compress_per_age(matrix, qc, rank: int) -> tuple[np.ndarray, np.ndarray]:
     r = min(rank, s.size)
     uf = np.zeros((m.shape[0], rank), dtype=np.float32)
     vf = np.zeros((rank, m.shape[1]), dtype=np.float32)
-    uf[:, :r] = (u[:, :r] * s[:r]).astype(np.float32)
-    vf[:r] = (vt[:r] * scale).astype(np.float32)
+    uf[:, :r] = (u[:, :r] * s[:r] / _FACTOR_BALANCE).astype(np.float32)
+    vf[:r] = (vt[:r] * scale * _FACTOR_BALANCE).astype(np.float32)
     return uf, vf
 
 
