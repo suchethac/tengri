@@ -49,6 +49,7 @@ from tengri._cache_keys import baked
 from tengri.config.exceptions import BackendError, DeadFitError
 from tengri.inference._model_cache import _default_owner as _model_cache_owner
 from tengri.inference._walls import _wall_value
+from tengri.inference.owned_programs import jit_owned, memo_owned
 
 # ---------------------------------------------------------------------------
 # BlackJAX version floor validation
@@ -1003,7 +1004,7 @@ def _walled_logdensity(logdensity_fn_2arg, data_args):
     return walled
 
 
-@functools.partial(jax.jit, static_argnums=(3, 5, 6, 7))
+@jit_owned(3, static_argnums=(5, 6, 7))
 def ghmc_catalog_scan(
     ensemble_init,
     warmup_key,
@@ -1237,7 +1238,7 @@ def _resolve_chees_ensemble(n_ensemble, n_chains):
     return max(resolved, n_chains)
 
 
-@functools.partial(jax.jit, static_argnums=(3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15))
+@jit_owned(3, static_argnums=(5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15))
 def _chees_scan(
     init_flat,
     warmup_key,
@@ -1500,7 +1501,7 @@ def _chees_scan(
     return positions, divergent, step_size, inverse_mass_matrix, n_leapfrog
 
 
-@functools.partial(jax.jit, static_argnums=(2, 7, 8, 9))
+@jit_owned(2, static_argnums=(7, 8, 9))
 def _chees_cached_chain_scan(
     init_flat,
     chain_keys,
@@ -1711,7 +1712,7 @@ def _smc_ancestor_ess(ancestors, n_particles, dtype):
     return jnp.asarray(n_particles, dtype) ** 2 / jnp.sum(counts**2)
 
 
-@functools.partial(jax.jit, static_argnums=(3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13))
+@jit_owned(4, static_argnums=(3, 5, 6, 7, 8, 9, 10, 11, 12, 13))
 def _smc_scan(
     prior_draw_matrix,
     run_keys,
@@ -2099,7 +2100,7 @@ def _get_flat_prior_and_likelihood(fitter, init_params):
 # ---------------------------------------------------------------------------
 
 
-@functools.partial(jax.jit, static_argnums=(2,))
+@jit_owned(2)
 def _ess_full_scan(
     init_flat,
     chain_keys,
@@ -2174,7 +2175,7 @@ def _ess_full_scan(
 # ---------------------------------------------------------------------------
 
 
-@functools.partial(jax.jit, static_argnums=(2, 5))
+@jit_owned(5, static_argnums=(2,))
 def _mclmc_sample_scan(state, keys, kernel, L, step_size, logdensity_fn, inverse_mass_matrix):
     """JIT-compiled MCLMC sampling scan over multiple steps.
 
@@ -2199,7 +2200,7 @@ def _mclmc_sample_scan(state, keys, kernel, L, step_size, logdensity_fn, inverse
     return jax.lax.scan(_step, state, keys)
 
 
-@functools.partial(jax.jit, static_argnums=(2, 5))
+@jit_owned(5, static_argnums=(2,))
 def _adjusted_mclmc_sample_scan(
     state, keys, kernel, step_size, n_integration_steps, logdensity_fn, inverse_mass_matrix
 ):
@@ -2253,9 +2254,10 @@ def _get_flat_logdensity(fitter, init_params):
             """Evaluate log posterior from a flat position vector by unraveling to pytree first."""
             return logdensity_2arg(unravel_fn(position), data_args)
 
-        cache[cache_key] = (
-            log_posterior_flat_2arg,
-            unravel_fn,
+        from tengri.inference.jit_engine import get_or_build_cached
+
+        cache[cache_key] = get_or_build_cached(
+            fitter, "flat", lambda: (log_posterior_flat_2arg, unravel_fn)
         )
 
     logdensity_flat, unravel_fn = cache[cache_key]
@@ -2527,7 +2529,7 @@ def _sequential_map(f):
     return mapped
 
 
-@functools.lru_cache(maxsize=32)
+@memo_owned(1)
 def _start_fn(sampler_init, log_posterior_2arg):
     """Per-chain start ``(position, data_args) -> state``, memoized like the chain blocks.
 
@@ -2541,11 +2543,40 @@ def _start_fn(sampler_init, log_posterior_2arg):
     return start
 
 
-@functools.lru_cache(maxsize=32)
+def _one_chain_per_device(fn, devices, in_axes):
+    """Return ``fn`` mapped over the leading axis, one entry on each of ``devices``.
+
+    The same program as ``jax.pmap``, whose cache would keep ``fn``, and the model behind
+    it, for the life of the process (#4488). ``in_axes`` holds 0 (one entry per chain) or
+    None (the same value for every chain) for each positional argument.
+    """
+    mesh = jax.sharding.Mesh(np.asarray(devices), ("chain",))
+    per_chain = jax.sharding.NamedSharding(mesh, jax.sharding.PartitionSpec("chain"))
+    common = jax.sharding.NamedSharding(mesh, jax.sharding.PartitionSpec())
+    placed = tuple(common if axis is None else per_chain for axis in in_axes)
+
+    def one_chain(*args):
+        args = (
+            arg if axis is None else jax.tree.map(lambda x: jax.lax.squeeze(x, [0]), arg)
+            for arg, axis in zip(args, in_axes, strict=True)
+        )
+        return jax.tree.map(lambda x: jax.lax.expand_dims(x, [0]), fn(*args))
+
+    mapped = jax.shard_map(
+        one_chain,
+        mesh=mesh,
+        in_specs=tuple(sharding.spec for sharding in placed),
+        out_specs=per_chain.spec,
+        check_vma=False,
+    )
+    return jax.jit(mapped, in_shardings=placed, out_shardings=per_chain)
+
+
+@memo_owned()
 def _mapped_start(start_fn, mode, devices):
     """Return ``start_fn`` mapped over the chains, the data unmapped, memoized across fits."""
     if mode == "pmap":
-        return jax.pmap(start_fn, devices=devices, in_axes=(0, None))
+        return _one_chain_per_device(start_fn, devices, (0, None))
     if mode == "sequential":
 
         def run(positions, data_args):
@@ -2581,7 +2612,7 @@ def _trim_and_flatten_chains(out, n_burnin):
     return _one(out)
 
 
-@functools.lru_cache(maxsize=32)
+@memo_owned()
 def _mapped_block(chain_block_fn, mode, devices, n_broadcast, masked):
     """Return the per-chain block mapped over chains, memoized so every fit reuses it.
 
@@ -2592,7 +2623,7 @@ def _mapped_block(chain_block_fn, mode, devices, n_broadcast, masked):
     """
     axes = ((0, 0, None) if masked else (0, 0)) + (None,) * n_broadcast
     if mode == "pmap":
-        return jax.pmap(chain_block_fn, devices=devices, in_axes=axes)
+        return _one_chain_per_device(chain_block_fn, devices, axes)
     if mode == "sequential":
         # Same call convention as the vmap form; the broadcast arguments are not mapped.
         def run(states, keys, *broadcast):
@@ -2694,7 +2725,7 @@ def _vmap_chains(
     settle_fn=None,
     start_data=None,
 ) -> Any:
-    """Run ``n_chains`` independent MCMC chains via ``jax.vmap``, ``jax.pmap`` or sequentially.
+    """Run ``n_chains`` MCMC chains via ``jax.vmap``, ``jax.shard_map`` or sequentially.
 
     Shared multi-chain plumbing used by HMC / NUTS / dHMC / GHMC / MCLMC.
     Each chain starts from ``init_flat + jitter`` and shares the same
@@ -2832,7 +2863,7 @@ def _parallel_chains(
     settle_fn=None,
     start_data=None,
 ):
-    """Run ``n_chains`` MCMC chains on separate devices via ``jax.pmap``.
+    """Run ``n_chains`` MCMC chains on separate devices, one per device.
 
     True parallelism variant of :func:`_vmap_chains`: instead of SIMD-batching
     the chains into one device's kernel (which costs ~``n_chains``× a single
@@ -2880,7 +2911,7 @@ def _parallel_chains(
     else:
         states = _init_chains(
             init_state_fn,
-            lambda f: jax.pmap(f, devices=devices),
+            lambda f: lambda *args: _one_chain_per_device(f, devices, (0,) * len(args))(*args),
             init_flat_batch,
             per_chain_init_keys,
         )
@@ -2896,8 +2927,8 @@ def _parallel_chains(
             block_args=block_args,
             on_first_block=on_first_block,
         )
-    out = jax.pmap(chain_scan_fn, devices=devices)(states, per_chain_keys)
-    # Gather the draws to the host before they leave. pmap's outputs are
+    out = _one_chain_per_device(chain_scan_fn, devices, (0, 0))(states, per_chain_keys)
+    # Gather the draws to the host before they leave. The outputs are
     # sharded one chain per device, and every jitted consumer downstream --
     # the whitening restore, the physical transform, and above all the
     # profile-mass reinsertion's chunked lax.map -- would otherwise be
@@ -3058,7 +3089,7 @@ def _first_order_init(proposal: str, position, logdensity_fn):
 # -- is the fixed-length leapfrog scan it already was.
 
 
-@functools.partial(jax.jit, static_argnums=(2, 4, 5, 6, 7))
+@jit_owned(2, static_argnums=(4, 5, 6, 7))
 def _hmc_low_rank_warmup_only(
     init_flat,
     warmup_key,
