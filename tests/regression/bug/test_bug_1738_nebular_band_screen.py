@@ -204,11 +204,25 @@ def test_published_reddened_nebular_term_is_the_exact_band_integral(
     state = model.predict_state({})
     published = np.asarray(state.derived["nebular_phot_lnu_attenuated_precomp"])
 
-    recomputed = np.asarray(
+    # The rendered lines enter as lines, not as the node spikes they render to (#4255): the
+    # continuum (``sed_nebular`` with the line deposit removed) through the filter, plus each
+    # line's Gaussian profile through it.
+    from tengri.observation.line_projection import lines_band_lnu, nebular_line_split
+    from tengri.utils.band_projection import line_band_weights
+
+    lines = nebular_line_split(state.derived, state.derived["sed_nebular"], state.wave)
+    spec = state.derived["phot_band_spec"]
+    line_part = np.asarray(
+        lines_band_lnu(
+            lines.log_lums,
+            line_band_weights(lines.waves, spec, z, per_hz=True, sigma_kms=lines.sigma_kms),
+        )
+    )
+    recomputed = line_part + np.asarray(
         [
             float(
                 lnu_filter_integral(
-                    state.derived["sed_nebular"],
+                    state.derived["sed_nebular"] - lines.nodes,
                     state.wave,
                     f.wave,
                     f.trans,

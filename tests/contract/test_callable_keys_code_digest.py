@@ -17,6 +17,7 @@ from tengri.inference.fitter import Fitter
 from tests.contract.test_fitter_extra_log_prior import _PHOT, _build_model
 
 pytestmark = pytest.mark.contract
+_FNU = 7e-27  # erg/s/cm^2/Hz, the scale of the model
 
 
 def _make(scale):
@@ -25,8 +26,8 @@ def _make(scale):
 
 def _two_fitters_on_one_model(synthetic_ssp, hook_a, hook_b):
     model, _ = _build_model(synthetic_ssp)
-    data = jnp.ones(len(_PHOT.filters))
-    noise = 0.1 * jnp.ones_like(data)
+    data = jnp.ones(len(_PHOT.filters)) * _FNU
+    noise = 0.1 * jnp.ones_like(data) * _FNU
     fa = Fitter(model, data, noise, data_type="photometry", extra_log_prior=hook_a)
     fb = Fitter(model, data, noise, data_type="photometry", extra_log_prior=hook_b)
     p = {"sfh_dpl_log_total_mass": jnp.array(0.3)}

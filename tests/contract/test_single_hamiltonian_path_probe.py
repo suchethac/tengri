@@ -137,7 +137,7 @@ def test_fitter_run_map_on_hierarchical(synthetic_ssp, simple_observation) -> No
     pop = PopulationSEDModel(
         sed=template,
         galaxies=[
-            {"flux_obs": jnp.ones(3) * 1e-18, "noise": jnp.ones(3) * 1e-19} for _ in range(N)
+            {"flux_obs": jnp.ones(3) * 1e-28, "noise": jnp.ones(3) * 1e-29} for _ in range(N)
         ],
     )
     forward = ForwardModel.build(population=pop, observation=simple_observation)
