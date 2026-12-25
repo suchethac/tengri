@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
 """Every fit surface samples with scratch arrays that are returned at once (#4579)."""
 
 from __future__ import annotations
