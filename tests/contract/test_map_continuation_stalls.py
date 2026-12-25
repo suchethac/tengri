@@ -42,9 +42,7 @@ def _counted(loss):
 def test_round_on_a_gradient_jump_ends_long_before_the_cap():
     loss, calls = _counted(_kinked)
     x0 = jnp.array([2.0e-4, -1.0e-3, 2.0e-3, 0.05])
-    x, nlp, *_ = map_dispatch._certify_map_point(
-        loss, x0, scipy_success=False, n_steps=N_STEPS, gtol=GTOL
-    )
+    x, nlp, *_ = map_dispatch._certify_map_point(loss, x0, n_steps=N_STEPS, gtol=GTOL)
     jax.effects_barrier()
     # Each iteration evaluates the loss at least once, so a run to the cap needs >= N_STEPS.
     assert len(calls) > 0

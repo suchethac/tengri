@@ -33,7 +33,7 @@ def test_certify_returns_best_iterate_when_a_round_raises_the_loss(monkeypatch):
 
     monkeypatch.setattr(map_dispatch, "lbfgs_to_gtol", _fake_lbfgs)
     x, nlp, _, _, stationary, attempts, reason = map_dispatch._certify_map_point(
-        _quad, x0, scipy_success=True, n_steps=10, gtol=1e-12
+        _quad, x0, n_steps=10, gtol=1e-12
     )
     np.testing.assert_allclose(np.asarray(x), np.asarray(x_low))
     assert nlp == pytest.approx(0.03, rel=1e-6)
@@ -82,7 +82,7 @@ def test_map_certify_accepts_stationary_within_round_off(monkeypatch):
     # Round 1 reaches a stationary point whose loss rose by the measured round-off.
     calls = _script_certify(monkeypatch, [_stat(nlp0, 1e-3), _stat(nlp0 + rise, 1e-12)], [x_c])
     x, nlp, _, _, stationary, attempts, reason = map_dispatch._certify_map_point(
-        _quad, x0, scipy_success=True, n_steps=10, gtol=1e-12
+        _quad, x0, n_steps=10, gtol=1e-12
     )
     np.testing.assert_allclose(np.asarray(x), np.asarray(x_c))
     assert nlp == pytest.approx(nlp0 + rise, rel=1e-12)
@@ -99,7 +99,7 @@ def test_map_certify_rejects_stationary_rise_above_the_bar(monkeypatch):
     # stationary candidate is a real rise and the start is kept.
     _script_certify(monkeypatch, [_stat(nlp0, 1e-3), _stat(nlp0 + 2e-8, 1e-12)], [x_c])
     x, nlp, _, _, stationary, attempts, _ = map_dispatch._certify_map_point(
-        _quad, x0, scipy_success=True, n_steps=10, gtol=1e-12
+        _quad, x0, n_steps=10, gtol=1e-12
     )
     np.testing.assert_allclose(np.asarray(x), np.asarray(x0))
     assert nlp == pytest.approx(nlp0)
@@ -114,7 +114,7 @@ def test_map_certify_float32_runs_no_round_so_no_round_off_bar_is_needed(monkeyp
     # round-off bar is never applied: scipy's stop is reported with precision_limit.
     _script_certify(monkeypatch, [_stat(nlp0, 1e-3), _stat(nlp0 + 1e-4, 1e-12)], [x_c])
     x, _, _, _, stationary, attempts, reason = map_dispatch._certify_map_point(
-        _quad, x0, scipy_success=True, n_steps=10, gtol=1e-12
+        _quad, x0, n_steps=10, gtol=1e-12
     )
     np.testing.assert_allclose(np.asarray(x), np.asarray(x0))
     assert stationary is False
@@ -129,7 +129,7 @@ def test_map_certify_rejects_stationary_with_real_rise(monkeypatch):
     # minimum. It is not the lowest-loss iterate, so the start is kept and not converged.
     _script_certify(monkeypatch, [_stat(nlp0, 1e-3), _stat(210.65, 1e-12)], [x_c])
     x, nlp, _, _, stationary, attempts, reason = map_dispatch._certify_map_point(
-        _quad, x0, scipy_success=True, n_steps=10, gtol=1e-12
+        _quad, x0, n_steps=10, gtol=1e-12
     )
     np.testing.assert_allclose(np.asarray(x), np.asarray(x0))
     assert nlp == pytest.approx(nlp0)
@@ -144,8 +144,6 @@ def test_map_certify_stops_when_a_round_does_not_improve(monkeypatch):
     # Round 1 is rejected (a real rise). Another round from the same best point would
     # replay it, so no second round runs.
     calls = _script_certify(monkeypatch, [_stat(nlp0, 1e-3), _stat(210.65, 1e-3)], [x_high])
-    _, _, _, _, _, attempts, _ = map_dispatch._certify_map_point(
-        _quad, x0, scipy_success=True, n_steps=10, gtol=1e-12
-    )
+    _, _, _, _, _, attempts, _ = map_dispatch._certify_map_point(_quad, x0, n_steps=10, gtol=1e-12)
     assert len(calls) == 1
     assert attempts == 2

@@ -116,12 +116,13 @@ def test_skirtor_template_load_propagates_non_missing_errors(monkeypatch):
         raise RuntimeError("corrupt SKIRTOR grid")
 
     monkeypatch.setattr(skirtor, "_load_skirtor_default_grid", _corrupt)
-    from tengri.components.agn.component import AGNSEDComponent
+    from tengri.components.agn.component import AGNSEDComponent, AGNSEDComponentConfig
 
-    component = AGNSEDComponent.__new__(AGNSEDComponent)
-    object.__setattr__(component, "config", SimpleNamespace(model="skirtor"))
+    component = AGNSEDComponent(
+        config=AGNSEDComponentConfig(model="composable", agn_torus_block="skirtor")
+    )
     with pytest.raises(RuntimeError, match="corrupt SKIRTOR grid"):
-        AGNSEDComponent.precompute(component, wave_grid=None)
+        component.precompute(wave_grid=None)
 
 
 # ── Real models under the default resample="auto" ─────────────────────
