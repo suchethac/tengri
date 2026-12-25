@@ -93,6 +93,13 @@ default budget, 4 chains, warm, ms per chain-gradient: quickstart pmap 0.084, se
 0.31, vmap 0.50; uv_to_mir pmap 3.02, sequential 2.91, vmap 4.2 (vmap waits for the deepest
 tree in the batch). See `docs/dev/inference_methods.md` ("CPU Chain Parallelism").
 
+**Allocator setting during fits (#4579).** jaxlib's CPU backend allocates scratch arrays on every
+evaluation, and glibc does not reuse them inside one compiled block, so a SKIRTOR fit's heap grew
+by gigabytes. Each fit surface runs its backend inside `bounded_scratch_memory()`
+(`utils/scratch_memory.py`); a new fit surface must do the same
+(`tests/contract/test_scratch_memory.py`). Standalone profiling loops need
+`MALLOC_MMAP_THRESHOLD_=65536` to show the memory a fit uses.
+
 After upgrading JAX (`pip install -U jax`), wipe stale entries:
 
 ```python
