@@ -465,6 +465,13 @@ def _expect_only_priorless_scope(build_fn, *, category: str, block_type: str, na
         )
 
 
+#: Parameters that act on some blocks only as a hard step, so their gradient is zero by
+#: construction, with one value on each side of the step for every inclination between 5 and
+#: 85 deg. The tori without their own angle-dependent template (cat3d_wind, simple,
+#: two_temperature) read the opening angle only through the Type-1/2 edge.
+_STEP_PARAMS = {"agn_oa_deg": (5.0, 85.0)}
+
+
 @pytest.mark.parametrize(("category", "block_type"), _Q1_PARAMS)
 def test_q1_wildcard_frees_exactly_declared_and_live(ssp, obs, category, block_type):
     """Q1: the sub-block's own wildcard frees exactly its declared params,
@@ -569,6 +576,11 @@ def test_q1_wildcard_frees_exactly_declared_and_live(ssp, obs, category, block_t
             p, q = probe_point(seed)
             v0 = q[name] if name in support else jnp.asarray(p[name])
             g = float(jax.grad(lambda v, name=name, p=p: obj({**p, name: v}))(v0))
+            if g == 0.0 and name in _STEP_PARAMS:
+                below, above = (
+                    float(obj({**p, name: jnp.asarray(v)})) for v in _STEP_PARAMS[name]
+                )
+                g = above - below
             if g != 0.0:
                 live_at_any_seed = True
                 break
