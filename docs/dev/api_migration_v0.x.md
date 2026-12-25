@@ -1622,8 +1622,21 @@ Catalog fitting is now unified under the `Catalog` class.
 | `id_col` | (gone) | Posteriors and saved files follow the row order of the table |
 | `method` | `.fit(method=...)` | `.fit()` method |
 | `output_dir` | `.fit(output_dir=...)` | `.fit()` method; enables save/resume |
-| `n_workers` | (gone) | Now handled by the backend / `lax.map` |
+| `n_workers` | (gone) | `.fit(chunk_size=...)` sets how many galaxies run in parallel |
+| `key` (optional) | `.fit(key=...)` | Must be given; `fit_batch` used `jax.random.PRNGKey(0)` by default |
 | `verbose` | `.fit(verbose=...)` | `.fit()` method |
+
+```python
+# Before
+posts = tengri.fit_batch(model, table, flux_cols, err_cols, redshift_col="z", method="map")
+
+# After
+fwd = tengri.ForwardModel.build(sed=model)
+cat = tengri.Catalog(
+    fwd, table, flux_cols=flux_cols, err_cols=err_cols, redshift_col="z", flux_unit="cgs_fnu"
+)
+posts = cat.fit(method="map", key=jax.random.PRNGKey(0)).posteriors
+```
 
 **Note:** `Catalog` requires `flux_unit=` in its constructor.
 The `.fit()` method returns a `CatalogPosterior` object; the list of individual
