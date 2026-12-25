@@ -152,3 +152,89 @@ class Galaxy:
 )
 def test_clean_target(raw, expected):
     assert mod._clean_target(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("description", "expected"),
+    [
+        ("at 3000 nm", [(3000.0, 3000.0, "at 3000 nm")]),
+        ("reference 5100 Å", [(510.0, 5100.0, "reference 5100 Å")]),
+        ("reference 5100 A", [(510.0, 5100.0, "reference 5100 A")]),
+        ("at 12 um", [(12000.0, 12.0, "at 12 um")]),
+        ("at 1 micron", [(1000.0, 1.0, "at 1 micron")]),
+        # Ranges are not reference points.
+        ("Typical 10-30 um", []),
+        ("Typical 50-200 nm", []),
+        # No keyword means no extraction.
+        ("lambda*L_lambda(5100Å)", []),
+        ("no wavelength here", []),
+        # Multiple reference points.
+        (
+            "at 5100 Å and at 12 um",
+            [(510.0, 5100.0, "at 5100 Å"), (12000.0, 12.0, "at 12 um")],
+        ),
+    ],
+)
+def test_extract_reference_points(description, expected):
+    assert mod._extract_reference_points(description) == expected
+
+
+def test_value_in_sources_finds_constant(tmp_path):
+    path = tmp_path / "mod.py"
+    path.write_text("LAMBDA_5100_NM = 510.0\n")
+    assert mod._value_in_sources(510.0, 5100.0, [path]) is True
+
+
+def test_value_in_sources_finds_bare_literal(tmp_path):
+    path = tmp_path / "mod.py"
+    path.write_text("x = l5100 / 510.0\n")
+    assert mod._value_in_sources(510.0, 5100.0, [path]) is True
+
+
+def test_value_in_sources_ignores_comments_and_docstrings(tmp_path):
+    path = tmp_path / "mod.py"
+    path.write_text(
+        '"""The 3000 Angstrom bump."""\n# measured over 3000 random draws\nx = 510.0\n'
+    )
+    # 3000 appears only in comment/docstring, so it must not match.
+    assert mod._value_in_sources(3000.0, 3000.0, [path]) is False
+    # 510.0 is a real constant, so it matches.
+    assert mod._value_in_sources(510.0, 510.0, [path]) is True
+
+
+def test_value_in_sources_original_unit_matches(tmp_path):
+    path = tmp_path / "mod.py"
+    path.write_text("lam = 12.0\n")
+    # 12 um = 12000 nm; 12.0 (original unit) appears in the file.
+    assert mod._value_in_sources(12000.0, 12.0, [path]) is True
+
+
+def test_value_in_sources_missing_value(tmp_path):
+    path = tmp_path / "mod.py"
+    path.write_text("x = 510.0\n")
+    assert mod._value_in_sources(3000.0, 3000.0, [path]) is False
+
+
+def test_grahsp_reference_check_passes_on_current_declarations():
+    """The check must pass on the agn_grahsp_* declarations as committed."""
+    violations = mod._check_grahsp_reference_wavelengths()
+    assert violations == [], violations
+
+
+def test_grahsp_reference_check_catches_planted_wrong_wavelength():
+    """Plant a wrong wavelength and prove the check fails, then passes on current declarations."""
+    import tengri.components.agn._params as params_mod
+
+    original = params_mod.PARAMS
+    declarations = list(original)
+    # Find the first agn_grahsp_* declaration to corrupt.
+    idx = next(i for i, d in enumerate(declarations) if d.name.startswith("agn_grahsp_"))
+    bad = declarations[idx]._replace(description="GRAHSP at 99999 nm (wrong reference).")
+    bad_params = tuple([*declarations[:idx], bad, *declarations[idx + 1 :]])
+
+    violations = mod._check_grahsp_reference_wavelengths(bad_params)
+    assert any("agn_grahsp" in v and "99999" in v for v in violations), violations
+
+    # Current declarations pass.
+    violations = mod._check_grahsp_reference_wavelengths(original)
+    assert violations == [], violations
