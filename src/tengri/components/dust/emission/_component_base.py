@@ -740,7 +740,7 @@ class EmissionComponent(SEDModelComponent):
                     ),
                     extrapolate=True,
                 )
-            phot_lnu = L_ir * response
+            phot_lnu = self._times_l_ir(response, L_ir, state)
         elif shape_table is not None:
             # Free shape parameters: the registry adapter tabulated the band fluxes over the
             # shape axes at build, or the filter integral was stored as weights, so no filter
@@ -780,8 +780,23 @@ class EmissionComponent(SEDModelComponent):
             "dust_emission_restband_lnu_precomp": restband_lnu,
         }
 
-    @staticmethod
+    def _times_l_ir(
+        self, response: jnp.ndarray, L_ir: jnp.ndarray, state: ForwardState
+    ) -> jnp.ndarray:
+        """Scale a per-unit-luminosity band response by the infrared luminosity.
+
+        A model that opts out of the ``L_ir`` factoring receives the physical ``L_ir``
+        (~1e43 erg/s, ``inf`` in float32), so its response is scaled from ``log_L_ir``.
+        """
+        log_l_ir = state.derived.get("log_L_ir")
+        if self.factors_l_ir or log_l_ir is None:
+            return L_ir * response
+        from tengri.utils.scale import apply_log10_scale
+
+        return apply_log10_scale(response, jnp.asarray(log_l_ir))
+
     def _restband_phot_lnu(
+        self,
         sed_ir: jnp.ndarray,
         state: ForwardState,
         band_response: Mapping[str, Any] | None,
@@ -802,7 +817,7 @@ class EmissionComponent(SEDModelComponent):
         """
         table = None if band_response is None else band_response.get("rest_values")
         if table is not None:
-            return L_ir * table
+            return self._times_l_ir(table, L_ir, state)
         bands = state.derived.get("phot_band_spec")
         if bands is not None:
             return project_bands(sed_ir, state.wave, bands, 0.0)

@@ -6,9 +6,7 @@ power overflows past 38.5 dex and the product is NaN, so each call site's ``zero
 keep the sum below 37 at the bright ends of the priors. The models come from the public
 ``list_*`` menus, so a new model is covered without editing this file.
 
-Only the stand-in bound for finite scales is checked. A non-finite ``log10_scale`` (+inf or
-NaN) is skipped, not reported: see issues #4449 (NaN in the float32 AGN broad-line region)
-and #4477 (+inf in the dust-emission linearity probe).
+A ``log10_scale`` of -inf is a scale of exactly zero. +inf and NaN fail the check.
 
 Slow: every model is compiled on the exact and ``WavePrecomp`` routes at two redshifts.
 """
@@ -93,8 +91,8 @@ def calls(monkeypatch):
 
         def record(value):
             finite = np.asarray(value, dtype=float)
-            # -inf is a scale of exactly zero. +inf and NaN are not checked here (#4449, #4477).
-            finite = finite[np.isfinite(finite)]
+            # -inf is a scale of exactly zero. +inf and NaN stay: they fail the bound below.
+            finite = finite[~np.isneginf(finite)]
             if finite.size:
                 # The factor of a float32 fit's flux unit multiplies the same power.
                 net = float(finite.max()) + float(np.log10(zero_peak))
