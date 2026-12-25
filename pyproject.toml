@@ -121,6 +121,9 @@ dev = [
     # JAX-native test assertions (shape, finiteness, tree-allclose, JIT/eager
     # variants). See docs/dev/testing-with-chex.md for the conventions.
     "chex>=0.1.86",
+    # Shape-checking of annotated array APIs in tests only (see docs/dev/testing-with-jaxtyping.md).
+    "jaxtyping>=0.3",
+    "beartype>=0.20",
     # Tests cover optional inference paths (MAP via optax/jaxopt, NUTS via
     # blackjax) — the imports themselves are guarded inside functions, but
     # pytest still hits them via tests in test_map_*.py etc. Bundle into dev
@@ -248,6 +251,8 @@ ignore = [
 "src/tengri/components/nebular/_shared.py" = ["E501"]
 "src/tengri/components/stellar/sfh/mean_sfh.py" = ["E501"]
 "src/tengri/components/stellar/sfh/psd_models.py" = ["E501"]
+# F722: jaxtyping axis strings in annotations (" n k") are not Python expressions.
+"src/tengri/observation/linear_marginal.py" = ["F722"]
 # T201: print is the interface in these modules, not a leak (excluded from the ratchet).
 "src/tengri/cli.py" = ["T201"]
 "src/tengri/__main__.py" = ["T201"]

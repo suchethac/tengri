@@ -23,6 +23,8 @@ numpy==2.5.5
 nifty8==8.5.7
 h5py==3.16.0
 chex==0.1.92
+jaxtyping==0.3.11
+beartype==0.23.1
 optax==0.2.9
 blackjax==1.7.1
 pytest==9.1.1
