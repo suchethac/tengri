@@ -74,12 +74,11 @@ def test_defaults_toml_advertises_only_real_methods():
 
     toml = Path(tengri.__file__).parent / "defaults.toml"
     text = toml.read_text()
-    block = text.split("[inference]")[1].split("[inference.")[0]
-
-    quoted = set(re.findall(r'"([a-z0-9_]+)"', block))
-    # "auto" is resolved by a dispatch shim in Fitter.run, not a registry entry.
-    candidates = {q for q in quoted if q.startswith(("vi", "mcmc", "map", "laplace", "nss"))}
-    candidates -= {"auto"}
+    # The method names the file advertises are its per-method tables and any quoted name.
+    names = set(re.findall(r"^\[inference\.([a-z0-9_]+)\]", text, flags=re.M))
+    names |= set(re.findall(r'"([a-z0-9_]+)"', text.split("[inference]")[1]))
+    candidates = {n for n in names if n.startswith(("vi", "mcmc", "map", "laplace", "nss"))}
+    assert candidates
 
     registered = set(reg._BACKENDS)
     phantom = sorted(candidates - registered)

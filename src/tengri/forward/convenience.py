@@ -652,7 +652,7 @@ def fit_model(
 
     ``ForwardModel.fit`` takes every option this function did (``photometry=``,
     ``spectrum=``, ``init="map"``, ``data_type=``, a ``Data`` record, and the Fitter
-    options) and is the one implementation behind ``SEDModel.fit``.
+    options).
     """
     from tengri.config.exceptions import ConfigError
 
