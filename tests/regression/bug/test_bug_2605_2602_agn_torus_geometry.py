@@ -308,13 +308,21 @@ def test_skirtor_screen_and_polar_cone_share_the_torus_angle(i_deg):
 
     The pair is checked as two statements about the one angle: the polar weight is the hard
     step at ``90 - oa`` (1 for ``i <= 90 - oa``, 0 beyond), and the screen is the library's
-    ``R_n/eta`` at that ``oa``.
+    ``R_n/eta`` at that ``oa``: equal to it at a library inclination, 1 between two dust-free
+    ones, and between the neighboring values between two obscured ones.
     """
     oa = 40.0
     expected_polar = float(i_deg <= 90.0 - oa)
     assert _skirtor_polar_weight(i_deg, oa) == pytest.approx(expected_polar, abs=2e-3)
-    got, expected = _skirtor_screen(i_deg, oa)
-    assert got == pytest.approx(expected, abs=2e-3)
+    got, library = _skirtor_screen(i_deg, oa)
+    if i_deg % 10.0 == 0.0:
+        assert got == pytest.approx(library, abs=2e-3)
+    elif i_deg < 90.0 - oa:
+        # direct light follows the anisotropy law to 1 % in the records
+        assert got == pytest.approx(1.0, abs=1.5e-2)
+    else:
+        nearer, farther = (_skirtor_screen(i_deg + d, oa)[1] for d in (-5.0, 5.0))
+        assert farther < got < nearer
 
 
 def test_explicit_polar_oa_overrides_the_torus_angle():

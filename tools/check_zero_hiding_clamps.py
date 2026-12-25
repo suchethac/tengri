@@ -269,7 +269,8 @@ from collections.abc import Sequence
 #: is legitimate there: a row with no ionizing photons has all-zero shares, so no age is flagged.
 #: 61 -> 60 (#4092): the type-1 edge is a hard step, so the sigmoid's division by its floored
 #: width is gone.
-EXPECTED_SITES = 60
+#: 60 -> 59 (#4093): one read of the SKIRTOR disc replaces two, and one floored division went.
+EXPECTED_SITES = 59
 
 SRC = pathlib.Path(__file__).resolve().parent.parent / "src" / "tengri"
 

@@ -53,7 +53,6 @@ from tengri.components.agn._phys import (
 from tengri.components.agn._torus_inclination import inclination_quadrature_in
 from tengri.utils.grid_interp import (
     interp_nd_pchip,
-    interp_nd_pchip_points,
     library_lookup,
     loglog_integral,
     resample_template,
@@ -75,6 +74,38 @@ _EDGE_TOL = 1e-6
 def _disc_anisotropy(mu):
     """Disc anisotropy law ``mu * (1 + 2 mu) / 3``; equals 1 at face-on (mu = 1)."""
     return mu * (1.0 + 2.0 * mu) / 3.0
+
+
+def _on_dust_free_side(cos_inc, oa_deg):
+    """True where the sightline misses the torus: ``cos_inc > sin(oa)`` (oa from the equator)."""
+    return cos_inc > jnp.sin(jnp.radians(oa_deg)) + _EDGE_TOL
+
+
+def _disc_side(cos_inc, oa_deg):
+    """The sightline's own side of the torus edge: which disc table to read, and its law.
+
+    Every reader of the library's disc goes through here, so all of them step at the same
+    angle and none interpolates across the edge.
+
+    Parameters
+    ----------
+    cos_inc : float
+        Cosine of the inclination from the polar axis [dimensionless].
+    oa_deg : float
+        Torus half-opening angle from the equator [deg].
+
+    Returns
+    -------
+    pick : callable
+        ``pick(clear, blocked)`` returns the values of the first cube of
+        :func:`_split_at_torus_edge` on a dust-free sightline, of the second on an obscured one.
+    law : ndarray, scalar
+        Factor that turns the picked record into the disc relative to face-on: the anisotropy
+        law on a dust-free sightline, 1 on an obscured one (that cube already carries it).
+    """
+    open_ = _on_dust_free_side(cos_inc, oa_deg)
+    law = jnp.where(open_, _disc_anisotropy(jnp.asarray(cos_inc)), 1.0)
+    return (lambda clear, blocked: jnp.where(open_, clear, blocked)), law
 
 
 def _split_at_torus_edge(cube, axes):
@@ -99,7 +130,7 @@ def _split_at_torus_edge(cube, axes):
     mu, oa = axes[-1], axes[3]
     # One row of cos_inc per opening angle, aligned with axis 3 of the cube; a grid with an R
     # axis has it between the two.
-    dust_free = mu > jnp.sin(jnp.radians(oa))[:, None] + _EDGE_TOL
+    dust_free = _on_dust_free_side(mu, oa[:, None])
     first = jnp.argmax(dust_free, axis=-1)
     lead, middle = (1, 1, 1, oa.shape[0]), (1,) * (cube.ndim - 6)
     dust_free = dust_free.reshape(*lead, *middle, mu.shape[0], 1)
@@ -180,7 +211,7 @@ def disc_inclination_quadrature(cos_inc_nodes, opening_angle_deg, order: int):
     **JIT/grad/vmap-safe**: yes; the panel count is static.
     """
     nodes = jnp.asarray(cos_inc_nodes)
-    edge = jnp.sin(jnp.radians(jnp.asarray(opening_angle_deg, dtype=nodes.dtype))) + _EDGE_TOL
+    edge = jnp.sin(jnp.radians(opening_angle_deg)) + _EDGE_TOL
     edges = jnp.sort(jnp.append(nodes, edge))
     return inclination_quadrature_in(edges, "cos_inc", order)
 
@@ -1187,14 +1218,11 @@ def create_skirtor_components_from_grid(grid_path: str) -> Callable:
             extrapolate=_cos_inc_extrapolate((inc_axis,)) if inc_kinds[0] == "pchip" else None,
         )
 
-    def _rows_at(by_inc, cos_inc, open_edge):
+    def _rows_at(by_inc, cos_inc, oa_deg):
         """Disc and dust along ``cos_inc``; the disc steps where the torus covers it."""
-        disk = jnp.where(
-            cos_inc > open_edge,
-            _disc_anisotropy(cos_inc) * _at_inclination(by_inc["clear"], cos_inc),
-            _at_inclination(by_inc["blocked"], cos_inc),
-        )
-        return {"disk": disk, "dust": _at_inclination(by_inc["dust"], cos_inc)}
+        pick, law = _disc_side(cos_inc, oa_deg)
+        record = _at_inclination(pick(by_inc["clear"], by_inc["blocked"]), cos_inc)
+        return {"disk": law * record, "dust": _at_inclination(by_inc["dust"], cos_inc)}
 
     def skirtor_components(
         wavelength: jnp.ndarray,
@@ -1267,7 +1295,6 @@ def create_skirtor_components_from_grid(grid_path: str) -> Callable:
                 ("dust", dust_jax),
             )
         }
-        open_edge = jnp.sin(jnp.radians(agn_oa_skirtor)) + _EDGE_TOL
 
         # Sphere-mean power of the escaping disc plus the dust, in the cube's own units: the
         # quadrature of the powers at the Gauss-Legendre points of every inclination interval.
@@ -1278,7 +1305,7 @@ def create_skirtor_components_from_grid(grid_path: str) -> Callable:
         def _power_at(mu):
             rows = {
                 k: lam * wave_grid**2 / _C_AA_PER_S
-                for k, lam in _rows_at(by_inc, mu, open_edge).items()
+                for k, lam in _rows_at(by_inc, mu, agn_oa_skirtor).items()
             }
             return skirtor_bolometric_nu(
                 rows["disk"], wave_grid, floor=0.0
@@ -1289,7 +1316,7 @@ def create_skirtor_components_from_grid(grid_path: str) -> Callable:
 
         out = []
         # L_lambda-like, cube units.
-        for lam in _rows_at(by_inc, point[-1], open_edge).values():
+        for lam in _rows_at(by_inc, point[-1], agn_oa_skirtor).values():
             sed_lam = resample_template(wavelength, wave_grid, lam, left=0.0, right=0.0)
             out.append(sed_lam * wavelength**2 / _C_AA_PER_S * scale)
         return SKIRTORComponents(disk=out[0], dust=out[1], total=out[0] + out[1])
@@ -1510,29 +1537,18 @@ def skirtor_disc_dust_ratio(
     # distorts the integrals → R ~10% off). PCHIP (node-EXACT) not triweight (a smoother):
     # the triweight kernel does not pass through grid nodes, distorting the disk/dust
     # *integral ratio* by ~10% even at exact-node params (R 2.45 vs CIGALE 2.22).
-    # #3884: the disk, dust, disc_clear, disc_blocked and norm cubes share the parameter
-    # axes, so one traced PCHIP read serves all of them at both queries (the inclination
-    # and face-on). The cubes are stacked on the wavelength axis; norm has none, so it gets
-    # a unit axis and is sliced back out below. Each column is interpolated on its own, so
-    # the values are unchanged.
-    n_native = disk_jax.shape[-1]
-    _cubes = [
-        disk_jax,
-        dust_jax,
-        disc_clear_jax,
-        disc_blocked_jax,
-    ] + ([norm_jax[..., None]] if norm_jax is not None else [])
-    _native = interp_nd_pchip_points(
-        jnp.concatenate(_cubes, axis=-1),
-        axes,
-        jnp.asarray([_native_point(agn_cos_inc), _native_point(1.0)]),
-        extrapolate=_cos_inc_extrapolate(axes),
-    )
+    # One lookup per table: stacking them would copy whole cubes on every call.
+    def _read(table, cos_inc, window_map=None):
+        return interp_nd_pchip(
+            table,
+            axes,
+            _native_point(cos_inc),
+            extrapolate=_cos_inc_extrapolate(axes),
+            window_map=window_map,
+        )
 
-    dust_i_n = _native[0, n_native : 2 * n_native]
-    clear_i_n = _native[0, 2 * n_native : 3 * n_native]
-    blocked_i_n = _native[0, 3 * n_native : 4 * n_native]
-    disk_0_n = _native[1, :n_native]  # face-on
+    dust_i_n = _read(dust_jax, agn_cos_inc)
+    disk_0_n = _read(disk_jax, 1.0)  # face-on
 
     # --- R on the native template grid (CIGALE convention) ---
     # Bring the analytic disc shape + reddening onto the native grid.
@@ -1551,11 +1567,10 @@ def skirtor_disc_dust_ratio(
         representable_denominator(1e-30),
     )
     disk_analytic = shape_n * int_disk0
-    open_ = agn_cos_inc > jnp.sin(jnp.radians(agn_oa_skirtor)) + _EDGE_TOL
-    mu = jnp.asarray(agn_cos_inc)
     # Physical disc ratio disc(i)/disc(0). It follows the dust-free trend up to the torus edge
     # and drops only there. Beyond the template's 1e7 A cut the cubes carry the last ratio (#1512).
-    phys_i = jnp.where(open_, _disc_anisotropy(mu) * clear_i_n, blocked_i_n)
+    pick, law_i = _disc_side(agn_cos_inc, agn_oa_skirtor)
+    phys_i = law_i * _read((disc_clear_jax, disc_blocked_jax), agn_cos_inc, pick)
 
     # Inclination normalization ``norm(0)/norm(i)``: the two records sit on different stored
     # scales (R64). Computed once and reused for incl_n and R_faceon below; 1.0 when norm is
@@ -1566,8 +1581,8 @@ def skirtor_disc_dust_ratio(
         # A non-positive interpolated norm can only come from an incompletely covered
         # regenerated grid (``norm = 0`` marks a cell with no template); degrade to 1.0
         # there rather than push an inf through every AGN component.
-        norm_i = _native[0, 4 * n_native]
-        norm_0 = _native[1, 4 * n_native]
+        norm_i = _read(norm_jax, agn_cos_inc)
+        norm_0 = _read(norm_jax, 1.0)
         incl_norm_ratio = jnp.where(
             norm_i > 0.0,
             norm_0 / jnp.where(norm_i > 0.0, norm_i, 1.0),
@@ -2016,25 +2031,35 @@ class SKIRTORDiscAttenGrid(NamedTuple):
         The per-record scale divided out of ``disk`` (no wavelength axis), so that
         ``disk * norm`` is comparable between inclinations. ``None`` for a file that
         carries no ``norm`` dataset.
+    disc_clear, disc_blocked : ndarray, shape of ``disk``
+        The disc relative to face-on, split at the torus edge; see
+        :class:`SkirtorDiscDustGrid`, whose fields of the same name these are.
     """
 
     disk: jnp.ndarray
     wave_grid: jnp.ndarray
     axes: tuple[jnp.ndarray, ...]
     edges: tuple[jnp.ndarray, ...]
-    norm: jnp.ndarray | None = None
+    norm: jnp.ndarray | None
+    disc_clear: jnp.ndarray
+    disc_blocked: jnp.ndarray
 
 
 def _disc_atten_bundle(raw: dict) -> SKIRTORDiscAttenGrid:
     """Pack raw SKIRTOR arrays into a :class:`SKIRTORDiscAttenGrid`."""
     with jax.ensure_compile_time_eval():
         axes = tuple(jnp.array(ax) for ax in raw["axes"])
+        disk = jnp.array(raw["disk"])
+        norm = jnp.array(raw["norm"]) if "norm" in raw else None
+        disc_clear, disc_blocked = _disc_transmission_cubes(disk, norm, axes)
         return SKIRTORDiscAttenGrid(
-            disk=jnp.array(raw["disk"]),
+            disk=disk,
             wave_grid=jnp.array(raw["wave"]),
             axes=axes,
             edges=tuple(edges_for_grid(ax) for ax in axes),
-            norm=jnp.array(raw["norm"]) if "norm" in raw else None,
+            norm=norm,
+            disc_clear=disc_clear,
+            disc_blocked=disc_blocked,
         )
 
 
@@ -2074,45 +2099,45 @@ def skirtor_disc_attenuation_from_grid(
 
     Notes
     -----
-    **JIT-compatible**: yes. **Gradient-safe**: yes, the triweight kernel is
-    C2-continuous.
+    The disc is interpolated separately on dust-free and on obscured sightlines
+    (:func:`_disc_side`), so it steps at the torus edge, i = 90 deg - oa.
+
+    **JIT-compatible**: yes. **Gradient-safe**: yes, node-exact PCHIP on each side of the
+    torus edge; the position of the step gives no gradient.
     """
     if grid is None:
         return jnp.ones_like(jnp.asarray(wavelength))
 
-    disk_grid = device_table(grid.disk)
     wave_grid = device_table(grid.wave_grid)
     axes = tuple(device_table(a) for a in grid.axes)
+    geometry = (
+        agn_tau_skirtor,
+        agn_p_skirtor,
+        agn_q_skirtor,
+        agn_oa_skirtor,
+        agn_radius_ratio,
+    )
 
-    point_i = (
-        agn_tau_skirtor,
-        agn_p_skirtor,
-        agn_q_skirtor,
-        agn_oa_skirtor,
-        agn_radius_ratio,
-        agn_cos_inc,
+    # One lookup per table: stacking them would copy whole cubes on every call.
+    def _read(table, cos_inc, window_map=None):
+        point = _match_point_to_axes((*geometry, cos_inc), axes)
+        return library_lookup(table, axes, point, window_map=window_map)
+
+    pick, law = _disc_side(agn_cos_inc, agn_oa_skirtor)
+    record = _read(
+        (device_table(grid.disc_clear), device_table(grid.disc_blocked)), agn_cos_inc, pick
     )
-    point_face = (
-        agn_tau_skirtor,
-        agn_p_skirtor,
-        agn_q_skirtor,
-        agn_oa_skirtor,
-        agn_radius_ratio,
-        1.0,  # cos_inc = 1 = face-on
-    )
-    # Same non-uniform ``cos_inclination`` axis as the torus path, so the same
-    # index-space treatment (#1911). Both evaluations must use it: the returned
-    # quantity is the ratio disk(i)/disk(face-on), and mixing the two paths
-    # would put a different interpolant in the numerator and denominator.
-    disk_at_i = library_lookup(disk_grid, axes, _match_point_to_axes(point_i, axes))
-    disk_at_face = library_lookup(disk_grid, axes, _match_point_to_axes(point_face, axes))
-    # Safe ratio: where face-on is zero (shouldn't be, but be safe),
-    # return 0 attenuation (no contribution).
-    ratio_template = jnp.where(
-        disk_at_face > 1e-30,
-        disk_at_i / jnp.maximum(disk_at_face, representable_denominator(1e-30)),
-        0.0,
-    )
+    # The cubes hold the disc relative to face-on on one scale; this factor returns the ratio
+    # on the scale each record is stored on, as in ``skirtor_disc_dust_ratio``. A
+    # non-positive ``norm`` marks a cell without a template.
+    scale = 1.0
+    if grid.norm is not None:
+        norm = device_table(grid.norm)
+        norm_i, norm_0 = _read(norm, agn_cos_inc), _read(norm, 1.0)
+        scale = jnp.where(norm_i > 0.0, norm_0 / jnp.where(norm_i > 0.0, norm_i, 1.0), 1.0)
+    # No face-on disc at this wavelength: no contribution.
+    face_on = _read(device_table(grid.disk), 1.0)
+    ratio_template = jnp.where(face_on > 1e-30, law * record * scale, 0.0)
     # Interpolate to user wave grid; clip to [0, 1.5] so numerical noise can't
     # introduce un-physically large amplifications (face-on baseline is the
     # maximum disc visibility).
