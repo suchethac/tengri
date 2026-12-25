@@ -22,10 +22,16 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.inference._prediction import _build_prediction, _resolve_measured_line_defs
+from tengri.inference._prediction import (
+    _build_prediction,
+    _resolve_measured_line_defs,
+    fit_flux_unit,
+    scale_flux_data,
+)
 from tengri.inference.channels import (
     NoiseSpec,
     Predictions,
+    flux_unit_shift,
     has_student_t_marginal,
     log_normalization,
     mode_summary,
@@ -785,7 +791,7 @@ def build_data_term(
             builders=builders,
         )
 
-    def predict(params, call_data_args):
+    def predict(params, call_data_args, flux_unit_log2=0):
         """The channel dictionary of the forward model at ``params``."""
         return _build_prediction(
             model,
@@ -801,12 +807,13 @@ def build_data_term(
             jit_inputs=call_data_args.get("_jit_inputs"),
             threaded_impl=_threaded_impl,
             needs_line_lums=needs_line_lums,
+            flux_unit_log2=flux_unit_log2,
         )[0]
 
-    def predictions(params, call_data_args):
+    def predictions(params, call_data_args, flux_unit_log2=0):
         """The observables :func:`score` reads, design columns included."""
         return Predictions.from_mapping(
-            predict(params, call_data_args),
+            predict(params, call_data_args, flux_unit_log2),
             params,
             eline_design=builders.design_for(params),
             eline_prior_inputs=builders.prior_inputs_for(params),
@@ -823,7 +830,18 @@ def build_data_term(
     def log_lik(params, call_data_args):
         """log p(d | params), positive, for one structure."""
         if noise_spec is not None:
-            return score(predictions(params, call_data_args), call_data_args, noise_spec)
+            # In float32 the fluxes are scored in a unit whose chi-squared gradient is
+            # representable (#1388); the value is the one in erg/s/cm²/Hz.
+            unit = fit_flux_unit(
+                _threaded_impl, call_data_args.get("_jit_inputs"), use_components=use_components
+            )
+            shift = flux_unit_shift(call_data_args, noise_spec, unit) if unit else None
+            if shift is None:
+                return score(predictions(params, call_data_args), call_data_args, noise_spec)
+            scaled = scale_flux_data(call_data_args, unit)
+            return (
+                jnp.asarray(score(predictions(params, scaled, unit), scaled, noise_spec)) + shift
+            )
         if likelihood is None:
             raise AssertionError(
                 "Legacy χ² fall-through reached for an unexpected configuration. "

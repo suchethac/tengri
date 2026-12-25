@@ -23,7 +23,7 @@ These timings use the [README quickstart](https://github.com/suchethac/tengri/bl
 - **Fix the redshift when the science allows it.** A free redshift makes each gradient about seven times more expensive, and the build takes longer. See [Compilation](compilation.md#build-cost-the-free-redshift-cliff).
 - **Budget the sampler.** The sampler's cost is about `(n_warmup + n_samples) × n_leapfrog_steps` gradients per galaxy. Multiply this out before a catalog run.
 - **Batch many galaxies.** Batching evaluates a whole catalog through one compiled function. [Batched spectroscopy](../batched_spectroscopy.md) describes the batched path for spectra.
-- **Use a GPU for batches.** On one galaxy the CPU is faster. The crossover is between 128 and 512 galaxies; at 2048 galaxies the GPU leads by 4.3× (forward) to 14.7× (gradient, float32). Consumer GeForce cards are slow at float64. See [Memory expectations](memory.md) for the memory side.
+- **Use a GPU for batches.** On one galaxy the CPU is faster. The crossover is between 128 and 512 galaxies; at 2048 galaxies the GPU leads by 4.3× (forward) to 14.7× (gradient, float32). Consumer GeForce cards are slow at float64. **Set the batch size yourself:** `predict_photometry_batch` and `Catalog.predict` send 32 galaxies at a time by default, which is slow on a GPU. With a precomputed-photometry model, pass `chunk_size=1000` to `5000`: on an RTX 3060 with five bands this is about 8× faster in float64 and 30–65× faster in float32 than the default, and uses about 2.3 GB. A model without precomputed photometry needs far more memory per galaxy (8 MB or more), so raise the number in steps there. See [Memory expectations](memory.md) for the memory side.
 
 ## Inference backends
 
