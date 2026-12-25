@@ -110,6 +110,7 @@ from tengri.forward.sed_model_types import (
     PriorPredictive,
 )
 from tengri.forward.ssp_guard import check_ssp_flux_not_splat
+from tengri.inference._backend_registry import DEFAULT_METHOD
 from tengri.observation.line_aliasing import point_resampling_alias_warning
 from tengri.observation.photometry import (
     FILTER_COVERAGE_TOLERANCE,
@@ -15159,7 +15160,7 @@ class SEDModel(_ModelRuntime):
         flux_cols: list[str],
         err_cols: list[str],
         redshift_col: str | None = None,
-        method: str = "vi",
+        method: str = DEFAULT_METHOD,
         n_workers: int = 1,
         verbose: bool = True,
         output_dir: str | None = None,
@@ -15179,7 +15180,7 @@ class SEDModel(_ModelRuntime):
         redshift_col : str or None
             If provided, use this column as per-row redshift.
         method : str
-            Inference method. Default ``"vi"``.
+            Inference method. Default ``"mcmc_nuts"``.
         n_workers : int
             Ignored (reserved for multiprocessing). Default 1.
         verbose : bool
@@ -15199,7 +15200,7 @@ class SEDModel(_ModelRuntime):
         Notes
         -----
         Galaxies are fit sequentially. For 1000+ galaxies,
-        consider using :meth:`fit` in a loop with a multiprocessing pool.
+        consider using :meth:`tengri.ForwardModel.fit` in a loop with a multiprocessing pool.
 
         Examples
         --------
@@ -15231,7 +15232,7 @@ class SEDModel(_ModelRuntime):
     def fit_population(
         self,
         observations_list: list,
-        method: str = "vi",
+        method: str = DEFAULT_METHOD,
         population_prior: dict | None = None,
         **kwargs,
     ):
@@ -15242,7 +15243,7 @@ class SEDModel(_ModelRuntime):
         observations_list : list
             Each element is a (flux, noise) tuple or dict with flux_obs/noise keys.
         method : str
-            Hierarchical inference method. Default ``"vi"``.
+            Hierarchical inference method. Default ``"mcmc_nuts"``.
         population_prior : dict or None
             Hyperpriors on shared PSD parameters.
         **kwargs
@@ -15262,7 +15263,7 @@ class SEDModel(_ModelRuntime):
         Examples
         --------
         >>> obs_list = [(flux1, noise1), (flux2, noise2), ...]
-        >>> result = model.fit_population(obs_list, method="vi")
+        >>> result = model.fit_population(obs_list)
         """
         from tengri.forward.convenience import fit_population as _fn
 

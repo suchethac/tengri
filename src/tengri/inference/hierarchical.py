@@ -29,6 +29,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from tengri.inference._backend_registry import DEFAULT_METHOD
 from tengri.inference._batching import AUTO, resolve_chunk_size
 from tengri.inference._hierarchical_flat import run_flat_sampler
 from tengri.inference.fitter import _resolve_batch_fit_approx, resolve_method
@@ -713,7 +714,7 @@ class PopulationFitter:
             f"one anyway, or see tengri.list_inference_methods(tier='broken')."
         )
 
-    def run(self, method="vi_nonlinear_fast", *, key=None, allow_unvalidated=False, **kwargs):
+    def run(self, method=DEFAULT_METHOD, *, key=None, allow_unvalidated=False, **kwargs):
         """Run hierarchical inference.
 
         Parameters
@@ -723,8 +724,7 @@ class PopulationFitter:
 
             - ``"vi"``: the canonical name, shared with every other fit
               surface. Same geoVI runner as ``"vi_nonlinear_fast"``.
-            - ``"vi_nonlinear_fast"``: geoVI via NIFTy ``optimize_kl``
-              (default).
+            - ``"vi_nonlinear_fast"``: geoVI via NIFTy ``optimize_kl``.
             - ``"vi_nonlinear"``: geoVI; same runner as fast.
             - ``"vi_linear_fast"``: MGVI via NIFTy ``optimize_kl``.
             - ``"vi_linear"``: MGVI; same runner as fast.
