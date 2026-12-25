@@ -287,11 +287,12 @@ def test_table_records_bound_size_and_factor_shapes(model_and_setup):
     assert table.per_age_columns[-1][2] == table.per_age_v.shape[-1]
 
 
-def test_chunked_build_gives_the_whole_table_from_one_program(model_and_setup, monkeypatch):
+def test_build_uses_one_program_and_does_not_depend_on_the_chunk(model_and_setup, monkeypatch):
     """The default chunk builds the grid with one program, and the table does not depend on it.
 
     A chunk size that does not divide the number of nodes leaves a short last chunk, which is
-    traced (and compiled) a second time; the trace count shows it.
+    traced (and compiled) a second time; the trace count shows it. The reference builds two
+    nodes at a time: every node at once needs about 40 GB.
     """
     from tengri.components.nebular import nebular_grid_per_age as per_age
 
@@ -312,14 +313,17 @@ def test_chunked_build_gives_the_whole_table_from_one_program(model_and_setup, m
         return table, len(traces)
 
     chunked, n_chunked = build()
-    monkeypatch.setattr(per_age, "PER_AGE_CHUNK_NODES", 10**6)
-    whole, n_whole = build()
-    assert n_chunked == n_whole
-    assert chunked.per_age_rank == whole.per_age_rank
-    lines, ref_lines = (np.asarray(t.per_age_log_line_per_qh) for t in (chunked, whole))
+    n_nodes = int(np.prod([len(axis) for axis in chunked.axes]))
+    assert n_nodes % 2 == 0
+    assert per_age.PER_AGE_CHUNK_NODES != 2
+    monkeypatch.setattr(per_age, "PER_AGE_CHUNK_NODES", 2)
+    pairs, n_pairs = build()
+    assert n_chunked == n_pairs
+    assert chunked.per_age_rank == pairs.per_age_rank
+    lines, ref_lines = (np.asarray(t.per_age_log_line_per_qh) for t in (chunked, pairs))
     np.testing.assert_allclose(lines, ref_lines, rtol=1e-6)
     # U and V are fixed only up to the sign of each component; their product is the table.
-    product, ref = (np.asarray(t.per_age_u) @ np.asarray(t.per_age_v) for t in (chunked, whole))
+    product, ref = (np.asarray(t.per_age_u) @ np.asarray(t.per_age_v) for t in (chunked, pairs))
     scale = np.max(np.abs(ref), axis=-2, keepdims=True)
     scale = np.where(scale > 0, scale, 1.0)
     np.testing.assert_allclose(product / scale, ref / scale, atol=2e-6)
