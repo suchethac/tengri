@@ -56,6 +56,20 @@ import numpy as np
 GridSupportFn = Callable[[], dict[str, tuple[float, float]]]
 
 
+def _skirtor_support() -> dict[str, tuple[float, float]]:
+    """Read the SKIRTOR grid's radius-ratio axis (imported lazily -- h5py + file I/O)."""
+    from tengri.components.agn.skirtor import skirtor_radius_ratio_support
+
+    return skirtor_radius_ratio_support()
+
+
+def _skirtor_stalevski_support() -> dict[str, tuple[float, float]]:
+    """Like :func:`_skirtor_support`, for the model that reads the raw v4 grid first."""
+    from tengri.components.agn.skirtor import skirtor_radius_ratio_support
+
+    return skirtor_radius_ratio_support(prefer_raw=True)
+
+
 def _slone_netzer_support() -> dict[str, tuple[float, float]]:
     """Read the SN12 disc grid axes (imported lazily -- h5py + file I/O)."""
     from tengri.components.agn.slone_netzer import slone_netzer_grid_support
@@ -349,7 +363,8 @@ def _cue_grid_support() -> dict[str, tuple[float, float]]:
 #: ``(selector, component name)`` -> accessor for that component's grid support.
 #:
 #: ``selector`` is the dotted path used by the build grammar (``"agn.disc"``,
-#: ``"dust.emission"``). Only template-backed components appear; a component
+#: ``"dust.emission"``), or ``"agn"`` for a self-contained AGN model
+#: (``agn={'type': 'skirtor_stalevski'}``). Only template-backed components appear; a component
 #: absent from this table is unconstrained, which is the correct default for
 #: every closed-form model.
 def _h5_axis_support(
@@ -468,6 +483,8 @@ def _synthesizer_agn_support(region: str, *, density: bool) -> GridSupportFn:
 
 
 GRID_SUPPORT: dict[tuple[str, str], GridSupportFn] = {
+    ("agn", "skirtor_stalevski"): _skirtor_stalevski_support,
+    ("agn.torus", "skirtor"): _skirtor_support,
     ("agn.torus", "nenkova_agnfitter"): _nenkova_agnfitter_support,
     ("agn.disc", "relagn"): _relagn_support,
     ("dust.attenuation", "wg00"): _wg00_support,
@@ -871,6 +888,12 @@ def grid_refusal_message(
     **JIT-compatible**: not applicable -- composition-time only.
     """
     g_lo, g_hi = extent
+    if g_lo == g_hi:
+        return (
+            f"{selector}={name!r}: the installed grid holds only {pname} = {g_lo:g}, so "
+            f"{pname} can be neither free nor set to another value. Use "
+            f"{pname}=Fixed({g_lo:g}), or install a grid that covers a range of {pname}."
+        )
     return (
         f"{selector}={name!r}: {pname}: {detail}. Refused at build rather than "
         f"clipped onto an edge node; narrow {pname} to [{g_lo:g}, {g_hi:g}]."

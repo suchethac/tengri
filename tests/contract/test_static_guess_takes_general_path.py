@@ -71,6 +71,11 @@ ALLOWLIST: dict[str, str] = {
         "exact general path; the static index set is only an optimization for a concrete build "
         "grid."
     ),
+    "components/agn/skirtor.py::_match_point_to_axes": (
+        "only for a grid without a radius_ratio axis: a traced ratio takes a where-select that "
+        "returns the grid's SED at the default ratio and NaN at any other; a concrete "
+        "non-default ratio raises ConfigError (#4635)"
+    ),
     "components/agn/_skirtor_agnfitter_sightline.py::_is_concrete": (
         "read only for the retired agn_incl_skirtor alias (#3085); the sightline itself is "
         "always the traced jnp path (cos(radians(.)) then arccos, no branch). A traced alias "
