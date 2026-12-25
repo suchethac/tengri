@@ -972,7 +972,8 @@ def refuse_unsupported_per_age(model) -> None:
     Raises
     ------
     PrecomputeRefusal
-        On a free parameter the table would hold at its build value, or a runtime redshift.
+        On a free parameter the table would hold at its build value, a runtime redshift, or
+        ``publish_line_fraction``, whose split reads age-summed lines and continuum.
     """
     from tengri.components.nebular.nebular_grid_precompute import grid_baked_free_params
     from tengri.forward.sed_model import redshift_is_runtime
@@ -983,6 +984,11 @@ def refuse_unsupported_per_age(model) -> None:
             "per-age grid: free "
             f"{', '.join(baked)} would be held at its build value by the table; the fit "
             "stays on the exact path."
+        )
+    if model.spec.cue_publish_line_fraction:
+        raise PrecomputeRefusal(
+            "per-age grid: neb publish_line_fraction=True is not supported yet; the fit stays "
+            "on the exact path."
         )
     if redshift_is_runtime(
         model.spec.get_distribution("redshift"), model._catalog_z_range, model._z_runtime
