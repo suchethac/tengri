@@ -65,7 +65,9 @@ def _model_tables(model) -> dict:
     }
 
 
-def _map_over_draws(fn, samples, indices=None, *, owner, name, shared=None):
+def _map_over_draws(
+    fn, samples, indices=None, *, owner, name, shared=None, chunk_size=_DRAW_CHUNK
+):
     """Evaluate ``fn`` on every posterior draw in bounded, jitted chunks.
 
     Equivalent to the per-draw loop ``fn({k: v[i] if v.ndim >= 1 else v})`` for
@@ -92,6 +94,8 @@ def _map_over_draws(fn, samples, indices=None, *, owner, name, shared=None):
     name : hashable
         Identifies ``fn`` among the kernels cached on ``owner``; must include every
         value ``fn`` closes over besides ``owner``.
+    chunk_size : int
+        Draws per compiled call.
 
     Returns
     -------
@@ -100,7 +104,7 @@ def _map_over_draws(fn, samples, indices=None, *, owner, name, shared=None):
 
     Notes
     -----
-    **JIT-compatible**: ``fn`` is jitted per chunk of ``_DRAW_CHUNK`` draws through
+    **JIT-compatible**: ``fn`` is jitted per chunk of ``chunk_size`` draws through
     :func:`tengri.utils.batching.vmap_chunked`, which falls back to an eager loop
     (with a warning) if ``fn`` is not traceable.
     """
@@ -122,12 +126,12 @@ def _map_over_draws(fn, samples, indices=None, *, owner, name, shared=None):
     signature = getattr(owner, "compile_signature", None)
     if callable(signature):
         namespace = _default_owner.get_or_compile_model(owner)
-        key = ("draw_map", name, signature())
+        key = ("draw_map", name, chunk_size, signature())
         mapped = namespace.get(key)
         if mapped is None:
-            mapped = namespace[key] = vmap_chunked(fn, chunk_size=_DRAW_CHUNK, shared=shared)
+            mapped = namespace[key] = vmap_chunked(fn, chunk_size=chunk_size, shared=shared)
     else:
-        mapped = vmap_chunked(fn, chunk_size=_DRAW_CHUNK, shared=shared)
+        mapped = vmap_chunked(fn, chunk_size=chunk_size, shared=shared)
     return mapped(batch, shared=shared)
 
 
@@ -283,14 +287,19 @@ class PosteriorProperties(ReadOnlyPropertyMapping, Mapping):
                 post._with_runtime(post.params), names=names, **tables
             )
         else:
-            from tengri.utils.batching import vmap_chunked
-
-            fn = vmap_chunked(
-                lambda p, sh: model.predict_properties(post._with_runtime(p), names=names, **sh),
+            # The kernel is cached on the model and serves every galaxy fitted with it, so this
+            # galaxy's runtime values (its redshift) are an argument, never a closure.
+            runtime = {k: jnp.asarray(v) for k, v in post.runtime_values.items()}
+            values = _map_over_draws(
+                lambda p, sh: model.predict_properties(
+                    {**p, **sh["runtime"]}, names=names, **sh["tables"]
+                ),
+                post.samples,
+                owner=model,
+                name=("properties", names, tuple(sorted(runtime))),
+                shared={"tables": tables, "runtime": runtime},
                 chunk_size=_PROPERTY_CHUNK,
-                shared=tables,
             )
-            values = fn(post.samples)
         for key in names:
             cache[key] = values[key]
         return cache[name]
