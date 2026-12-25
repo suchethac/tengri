@@ -12,10 +12,8 @@ from tengri.preprocessing.upper_limits import (
     sigma_upper_limit_from_flux,
 )
 from tengri.preprocessing.zeropoints import (
-    ZEROPOINT_REGISTRY,
     ZeropointEntry,
     apply_zeropoints,
-    lookup_zeropoints,
 )
 
 pytestmark = pytest.mark.contract
@@ -65,77 +63,17 @@ class TestZeropointEntry:
         assert entry.source == "test source"
 
 
-class TestZeropointRegistry:
-    """Tests for ZEROPOINT_REGISTRY."""
+class TestZeropointTableRemoved:
+    """tengri ships no zero-point table: the lookup and the table raise, no alias."""
 
-    def test_registry_nonempty(self):
-        """Verify registry contains entries."""
-        assert len(ZEROPOINT_REGISTRY) > 0
+    @pytest.mark.parametrize("name", ["lookup_zeropoints", "ZEROPOINT_REGISTRY"])
+    def test_attribute_access_raises_naming_the_replacement(self, name):
+        """The removed names raise and point at user-built entries."""
+        from tengri import preprocessing
 
-    def test_registry_all_frozen(self):
-        """Verify all registry entries are frozen."""
-        for entry in ZEROPOINT_REGISTRY:
-            assert isinstance(entry, ZeropointEntry)
-            # Attempt mutation should fail
-            with pytest.raises((AttributeError, TypeError)):
-                entry.mag_offset = 999.0
-
-    def test_registry_jades_dr5_present(self):
-        """Verify JADES DR5 entries are in the registry."""
-        jades_filters = [
-            "F090W",
-            "F115W",
-            "F150W",
-            "F200W",
-            "F277W",
-            "F356W",
-            "F410M",
-            "F444W",
-        ]
-        registry_filters = {
-            e.filter_name for e in ZEROPOINT_REGISTRY if e.survey == "JADES" and e.release == "DR5"
-        }
-        for filt in jades_filters:
-            assert filt in registry_filters, f"JADES DR5 {filt} not in registry"
-
-    def test_registry_entries_have_source(self):
-        """Verify all entries have a source string (even if placeholder)."""
-        for entry in ZEROPOINT_REGISTRY:
-            assert isinstance(entry.source, str)
-            # Allow "placeholder" entries but verify they are documented
-            if "placeholder" in entry.source.lower():
-                assert len(entry.source) > 10  # Non-empty documentation
-
-
-class TestLookupZeropoints:
-    """Tests for lookup_zeropoints function."""
-
-    def test_lookup_known_filter(self):
-        """Verify lookup works for a known filter."""
-        entries = lookup_zeropoints("JADES", "DR5", ["F150W"])
-        assert len(entries) == 1
-        assert entries[0].filter_name == "F150W"
-        assert entries[0].survey == "JADES"
-        assert entries[0].release == "DR5"
-
-    def test_lookup_multiple_filters(self):
-        """Verify lookup works for multiple filters."""
-        entries = lookup_zeropoints("JADES", "DR5", ["F150W", "F277W"])
-        assert len(entries) == 2
-        filter_names = [e.filter_name for e in entries]
-        assert "F150W" in filter_names
-        assert "F277W" in filter_names
-
-    def test_lookup_unknown_filter_raises(self):
-        """Verify KeyError is raised for unknown filter."""
-        with pytest.raises(KeyError):
-            lookup_zeropoints("JADES", "DR5", ["F999W"])
-
-    def test_lookup_preserves_order(self):
-        """Verify filter order is preserved in results."""
-        entries = lookup_zeropoints("JADES", "DR5", ["F444W", "F150W", "F277W"])
-        filter_names = [e.filter_name for e in entries]
-        assert filter_names == ["F444W", "F150W", "F277W"]
+        assert name not in preprocessing.__all__
+        with pytest.raises(AttributeError, match="apply_zeropoints"):
+            getattr(preprocessing, name)
 
 
 class TestApplyZeropoints:
@@ -143,11 +81,34 @@ class TestApplyZeropoints:
 
     def test_apply_zeropoints_shape_preserved(self):
         """Verify flux and error arrays keep their shape."""
-        entries = lookup_zeropoints("JADES", "DR5", ["F150W", "F277W"])
+        entries = [
+            ZeropointEntry(
+                survey="TEST",
+                release="v1",
+                filter_name="F150W",
+                mag_offset=0.1,
+                fractional_sys_err=0.0,
+                source="test",
+            ),
+            ZeropointEntry(
+                survey="TEST",
+                release="v1",
+                filter_name="F277W",
+                mag_offset=0.05,
+                fractional_sys_err=0.0,
+                source="test",
+            ),
+        ]
         flux = np.array([[100.0, 50.0], [200.0, 75.0]])
         err = np.array([[5.0, 3.0], [10.0, 4.0]])
 
         flux_c, err_c = apply_zeropoints(flux, err, entries)
+
+        factor_150 = 10.0 ** (-0.4 * 0.1)
+        factor_277 = 10.0 ** (-0.4 * 0.05)
+        factors = np.array([factor_150, factor_277])
+        np.testing.assert_allclose(flux_c, flux * factors)
+        np.testing.assert_allclose(err_c, err * factors)
 
         chex.assert_equal_shape([flux_c, flux])
         chex.assert_equal_shape([err_c, err])
@@ -191,7 +152,7 @@ class TestApplyZeropoints:
 
     def test_apply_zeropoints_mag_offset(self):
         """Verify magnitude offset is applied correctly."""
-        # mag_offset = 0.1 means flux is multiplied by 10^(-0.4 * 0.1) ~ 0.905
+        # mag_offset = 0.1 multiplies flux and error by 10^(-0.4 * 0.1)
         entry = ZeropointEntry(
             survey="TEST",
             release="v1",
@@ -214,8 +175,15 @@ class TestApplyZeropoints:
 
     def test_apply_zeropoints_wrong_count_raises(self):
         """Verify ValueError if number of entries doesn't match filters."""
-        entries = lookup_zeropoints("JADES", "DR5", ["F150W"])
-        flux = np.array([100.0, 50.0])  # 2 filters
+        entries = [
+            ZeropointEntry(
+                survey="TEST",
+                release="v1",
+                filter_name="F150W",
+                source="test",
+            )
+        ]
+        flux = np.array([100.0, 50.0])  # 2 filters, 1 entry
         err = np.array([5.0, 3.0])
 
         with pytest.raises(ValueError):
