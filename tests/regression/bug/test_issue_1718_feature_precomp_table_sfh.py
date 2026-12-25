@@ -107,8 +107,8 @@ def test_a_tabulated_metallicity_also_gets_a_stand_in_on_the_same_axis():
 # ── through the real builders ────────────────────────────────────────
 
 
-def _build(ssp, obs, *, met_mode, approx):
-    """Cue pinned to composite: the shape-sensitive table the refusal tests exercise."""
+def _build(ssp, obs, *, met_mode, approx, combine="composite"):
+    """Build Cue with the requested ionizing-combination mode."""
     from tengri import DEFAULT, SEDModel
     from tengri.parameters.priors import Fixed, Uniform
 
@@ -122,7 +122,7 @@ def _build(ssp, obs, *, met_mode, approx):
             met=met,
             neb={
                 "type": "cue",
-                "ionizing_combine": "composite",
+                **({"ionizing_combine": combine} if combine != "per_age" else {}),
                 "all_params": Fixed(DEFAULT),
                 "logU": Uniform(-4.0, -1.0),
                 "logZ_gas": Uniform(-1.5, 0.3),
@@ -175,7 +175,25 @@ def test_feature_precomp_builds_against_a_tabulated_sfh(line_obs):
 
     obs, _ = line_obs
     ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
-    _build(ssp, obs, met_mode="delta", approx=(WavePrecomp(), FeaturePrecomp()))
+    _build(ssp, obs, met_mode="delta", approx=(WavePrecomp(), FeaturePrecomp()), combine="per_age")
+
+
+@requires_cue
+def test_composite_feature_precomp_refuses_a_runtime_table(line_obs):
+    """Composite per-Q_H grids require a represented parametric history."""
+    import tengri
+    from tengri import FeaturePrecomp, WavePrecomp
+    from tengri.config.exceptions import PrecomputeRefusal
+
+    obs, _ = line_obs
+    with pytest.raises(PrecomputeRefusal, match="runtime table"):
+        _build(
+            tengri.load_ssp("fsps_prsc_miles_chabrier"),
+            obs,
+            met_mode="delta",
+            approx=(WavePrecomp(), FeaturePrecomp()),
+            combine="composite",
+        )
 
 
 @requires_cue
@@ -213,8 +231,10 @@ def test_the_lut_agrees_with_the_exact_line_path_on_a_tabulated_sfh(line_obs):
     # Padova: the stand-in holds there (the shape probe passes, #3526). The MIST default
     # refuses this table; see test_feature_precomp_refuses_a_tabulated_sfh_on_the_mist_default.
     ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
-    exact = _build(ssp, obs, met_mode="delta", approx=(WavePrecomp(),))
-    lut = _build(ssp, obs, met_mode="delta", approx=(WavePrecomp(), FeaturePrecomp()))
+    exact = _build(ssp, obs, met_mode="delta", approx=(WavePrecomp(),), combine="per_age")
+    lut = _build(
+        ssp, obs, met_mode="delta", approx=(WavePrecomp(), FeaturePrecomp()), combine="per_age"
+    )
 
     worst = 0.0
     for tau in (0.5, 2.0, 6.0):

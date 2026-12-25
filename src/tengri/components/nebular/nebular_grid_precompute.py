@@ -1770,10 +1770,12 @@ def precompute_nebular_grid(
 
     Auto-detects which of ``met_logzsol`` / ``neb_logU`` / ``neb_logZ_gas`` are
     free in ``model.spec`` and grids exactly those; fixed ones are baked at their
-    spec value. The per-Q_H factor is SFH-shape-independent only to ~0.2 % (#1018:
-    the ionizing-spectrum shape is the Q_H-weighted age mix, so re-weighting the SFH
-    shifts the forbidden-line emissivity slightly), so the reference SFH is nearly
-    but not exactly arbitrary: well inside the interpolation error.
+    spec value. The table is built on one history, and where the backend's per-photon
+    lines depend on stellar age (Cue in composite, CLOUDY and CB19) it stands for that
+    history only, so a runtime history table, a free SFH shape parameter, or a free or
+    per-galaxy redshift raises :class:`~tengri.config.exceptions.PrecomputeRefusal`
+    (#4569); Gutkin+2016 has no age dependence and the per-age table carries the
+    history itself, so neither is refused for the history's sake.
 
     ``neb_logU`` is also gridded, and its range extended (never fixed at a
     single point), whenever DIG mixing could be active (``neb_dig_frac`` free,

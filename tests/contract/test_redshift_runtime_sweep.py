@@ -405,17 +405,15 @@ def test_nebular_line_fluxes_follow_runtime_z(representation):
         )
 
 
-def _grid_model(redshift, z_range=None, combine=None):
+def _grid_model(redshift, z_range=None):
     from tengri import FeaturePrecomp
 
     neb = {
-        "type": "cue",
+        "type": "gutkin16",
         "all_params": Fixed(DEFAULT),
-        "logU": Uniform(-4.0, -1.0),
-        "logZ_gas": Uniform(-1.5, 0.3),
+        "neb_logU": Uniform(-4.0, -1.0),
+        "neb_logZ_gas": Uniform(-1.5, 0.3),
     }
-    if combine is not None:
-        neb["ionizing_combine"] = combine
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         model = SEDModel.build(
@@ -435,7 +433,7 @@ def _grid_model(redshift, z_range=None, combine=None):
 def test_nebular_grid_photometry_follows_runtime_z():
     """The per-Q_H nebular grid's band photometry follows a runtime z (tabulated bound)."""
     free = {"neb_logU": -2.5, "neb_logZ_gas": 0.0}
-    model = _grid_model(ZS[0], Z_RANGE, combine="composite")
+    model = _grid_model(ZS[0], Z_RANGE)
     assert model._nebular_grid_table is not None, "no nebular grid: the cell tests nothing"
     traces = []
 
@@ -446,7 +444,7 @@ def test_nebular_grid_photometry_follows_runtime_z():
     jitted = jax.jit(program)
     for z in ZS:
         got = np.asarray(jitted(jnp.asarray(z)))
-        ref = np.asarray(_grid_model(z, combine="composite").predict_photometry(free))
+        ref = np.asarray(_grid_model(z).predict_photometry(free))
         np.testing.assert_allclose(got, ref, rtol=RTOL["wp"], atol=0.0, err_msg=f"grid z={z}")
     assert len(traces) == 1
 
@@ -456,6 +454,7 @@ def test_nebular_grid_line_fluxes_follow_runtime_z():
     free = {"neb_logU": -2.5, "neb_logZ_gas": 0.0}
     _line_waves()
     model = _grid_model(ZS[0], Z_RANGE)
+    assert model._nebular_grid_table is not None, "no nebular grid: the cell tests nothing"
     outs = _runtime_outputs(model, ZS, lambda m, p: _line_fluxes(m, {**free, **p}))
     for z, got in zip(ZS, outs, strict=True):
         ref = np.asarray(_line_fluxes(_grid_model(z), free))

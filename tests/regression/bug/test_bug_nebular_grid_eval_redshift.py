@@ -57,19 +57,46 @@ class _Models:
         self.obs = Observation(photometry=Photometry(filters=tuple(_filter(n) for n in _FILTERS)))
         self._cache = {}
 
-    def get(self, redshift, approx, *, free_gas=False):
-        key = (repr(redshift), repr(approx), free_gas)
+    def get(self, redshift, approx, *, free_gas=False, use_gutkin=None):
+        key = (repr(redshift), repr(approx), free_gas, use_gutkin)
         if key not in self._cache:
-            neb = {"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)}
-            if free_gas:
-                neb["logU"] = Uniform(-3.5, -1.5)
+            if use_gutkin is None:
+                is_catalog = False
+                if isinstance(approx, tuple):
+                    for a in approx:
+                        if isinstance(a, WavePrecomp) and a.catalog_z_range is not None:
+                            is_catalog = True
+                            break
+                elif isinstance(approx, WavePrecomp) and approx.catalog_z_range is not None:
+                    is_catalog = True
+
+                is_fixed_z = isinstance(redshift, (int, float, jnp.ndarray, Fixed))
+                use_gutkin = not is_fixed_z or is_catalog
+
+            if use_gutkin:
+                neb = {"type": "gutkin16", "all_params": Fixed(DEFAULT)}
+                if free_gas:
+                    neb["neb_logU"] = Uniform(-3.5, -1.5)
+            else:
+                neb = {
+                    "type": "cue",
+                    "ionizing_combine": "composite",
+                    "all_params": Fixed(DEFAULT),
+                }
+                if free_gas:
+                    neb["logU"] = Uniform(-3.5, -1.5)
+
+            sfh = {
+                "type": "dpl",
+                "all_params": Fixed(DEFAULT),
+                "age_gyr": Fixed(_SFH["sfh_dpl_age_gyr"]),
+                "log_total_mass": FREE,
+            }
+
             self._cache[key] = SEDModel.build(
                 ssp_data=self.ssp,
                 observation=self.obs,
-                # age is pinned: its prior support is bounded by the age of the universe at the
-                # build redshift, so a free age would put the same standardized point at
-                # different physical ages in models built at different redshifts
-                sfh={"type": "dpl", "all_params": FREE, "age_gyr": Fixed(_SFH["sfh_dpl_age_gyr"])},
+                sfh=sfh,
                 dust_attenuation={"type": "none"},
                 redshift=redshift,
                 neb=neb,
@@ -161,6 +188,7 @@ class TestFreeRedshiftFollowsEvaluationRedshift:
         8-22 %.
         """
         fast, exact = models.fast(prior), models.exact(prior)
+        assert getattr(fast, "_nebular_grid_table", None) is not None
         p = _point(exact, redshift=z)
         rel = _rel(_phot(fast, p), _phot(exact, p))
         print(f"{prior} z={z}: fast vs exact max rel {rel:.2e}")
@@ -181,6 +209,8 @@ class TestFreeRedshiftFollowsEvaluationRedshift:
         """
         fast_free = models.fast(prior)
         fast_fixed = models.fast(z)
+        assert getattr(fast_free, "_nebular_grid_table", None) is not None
+        assert getattr(fast_fixed, "_nebular_grid_table", None) is not None
         p = _point(fast_free, redshift=z)
         p_fixed = {k: v for k, v in p.items() if k != "redshift"}
         neb_free = _neb_band(fast_free, p)
@@ -195,6 +225,7 @@ class TestFreeRedshiftFollowsEvaluationRedshift:
         """A table with a free gas axis: the z slab goes through the grid-axis interpolation."""
         prior = Uniform(0.05, 2.0)
         fast = models.fast(prior, free_gas=True)
+        assert getattr(fast, "_nebular_grid_table", None) is not None
         exact = models.exact(prior, free_gas=True)
         for z in (0.8, 1.193):
             p = _point(exact, redshift=z, neb_logU=-2.3)
@@ -204,6 +235,7 @@ class TestFreeRedshiftFollowsEvaluationRedshift:
         """The published nebular band, not the total: 3 % of the nebular band at most."""
         prior = Uniform(0.05, 2.0)
         fast, exact = models.fast(prior), models.exact(prior)
+        assert getattr(fast, "_nebular_grid_table", None) is not None
         for z in (0.3, 0.5517, 1.193, 1.9):
             p = _point(exact, redshift=z)
             neb_f = _neb_band(fast, p)
@@ -438,6 +470,7 @@ class TestCatalogRedshift:
     def test_runtime_z_matches_fixed_z_exact(self, models, z):
         """A catalog model with fixed_values['redshift'] = z equals Fixed(z) exact."""
         cat = _catalog_fast(models)
+        assert getattr(cat, "_nebular_grid_table", None) is not None
         exact = models.exact(z)
         p = _point(exact)
         rel = _rel(_observables_at(cat, p, z), _phot(exact, p))
@@ -447,6 +480,7 @@ class TestCatalogRedshift:
     @pytest.mark.parametrize("z", [0.8, 1.5])
     def test_runtime_z_matches_fixed_z_fast_build(self, models, z):
         cat = _catalog_fast(models)
+        assert getattr(cat, "_nebular_grid_table", None) is not None
         fixed = models.fast(z)
         p = _point(fixed)
         assert _rel(_observables_at(cat, p, z), _phot(fixed, p)) < BUDGET
@@ -858,7 +892,12 @@ class TestDustyFreeRedshift:
             models._cache[key] = SEDModel.build(
                 ssp_data=models.ssp,
                 observation=models.obs,
-                sfh={"type": "dpl", "all_params": FREE, "age_gyr": Fixed(_SFH["sfh_dpl_age_gyr"])},
+                sfh={
+                    "type": "dpl",
+                    "all_params": Fixed(DEFAULT),
+                    "age_gyr": Fixed(_SFH["sfh_dpl_age_gyr"]),
+                    "log_total_mass": FREE,
+                },
                 dust_attenuation={
                     "type": "two_component",
                     "law": "calzetti",
@@ -869,10 +908,9 @@ class TestDustyFreeRedshift:
                 dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
                 # the FeaturePrecomp table serves composite Cue only (#3573)
                 neb={
-                    "type": "cue",
-                    "ionizing_combine": "composite",
+                    "type": "gutkin16",
                     "all_params": Fixed(DEFAULT),
-                    "logU": Uniform(-3.5, -2.0),
+                    "neb_logU": Uniform(-3.5, -2.0),
                 },
                 redshift=Uniform(0.05, 2.0),
                 approx=approx,

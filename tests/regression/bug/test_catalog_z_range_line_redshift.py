@@ -143,7 +143,17 @@ def line_data():
     )
 
 
-def _build_model(ssp, obs, z, approx):
+#: Gutkin+2016 per-photon lines do not depend on stellar age, so its grid serves a free
+#: history and a runtime redshift.
+_GUTKIN_NEB = {
+    "type": "gutkin16",
+    "all_params": Fixed(DEFAULT),
+    "neb_logU": Uniform(-4.0, -1.0),
+    "neb_logZ_gas": Uniform(-1.5, 0.3),
+}
+
+
+def _build_model(ssp, obs, z, approx, neb=None):
     """One builder for every test below: only ``z`` / ``approx`` vary.
 
     Cue nebular backend (Q_H-linear, required for ``FeaturePrecomp``'s per-Q_H
@@ -152,6 +162,14 @@ def _build_model(ssp, obs, z, approx):
     run in well under a second. The composite combine is pinned: the per-age grid refuses
     a runtime redshift (PrecomputeRefusal), and these tests exercise the redshift path.
     """
+    if neb is None:
+        neb = {
+            "type": "cue",
+            "ionizing_combine": "composite",
+            "all_params": Fixed(DEFAULT),
+            "logU": Uniform(-4.0, -1.0),
+            "logZ_gas": Uniform(-1.5, 0.3),
+        }
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return SEDModel.build(
@@ -160,13 +178,7 @@ def _build_model(ssp, obs, z, approx):
             redshift=Fixed(z),
             sfh={"type": "dpl", "all_params": FREE},
             met={"logzsol": Fixed(0.0)},
-            neb={
-                "type": "cue",
-                "ionizing_combine": "composite",
-                "all_params": Fixed(DEFAULT),
-                "logU": Uniform(-4.0, -1.0),
-                "logZ_gas": Uniform(-1.5, 0.3),
-            },
+            neb=neb,
             dust_attenuation={
                 "type": "two_component",
                 "law": "calzetti",
@@ -291,8 +303,11 @@ def test_catalog_grid_matches_plain_grid_and_fast_line_fluxes():
         obs,
         0.1,
         (WavePrecomp(catalog_z_range=(0.01, 1.5), n_z=50), FeaturePrecomp(n_grid=4)),
+        neb=_GUTKIN_NEB,
     )
-    plain_model = _build_model(ssp, obs, 0.1, (WavePrecomp(), FeaturePrecomp(n_grid=4)))
+    plain_model = _build_model(
+        ssp, obs, 0.1, (WavePrecomp(), FeaturePrecomp(n_grid=4)), neb=_GUTKIN_NEB
+    )
 
     np.testing.assert_allclose(
         np.asarray(catalog_model._nebular_grid_table.wavelengths),
@@ -624,6 +639,7 @@ def test_compute_log_nion_respects_fixed_values_redshift_override():
         obs,
         0.1,
         (WavePrecomp(catalog_z_range=(0.01, 1.5), n_z=50), FeaturePrecomp(n_grid=4)),
+        neb=_GUTKIN_NEB,
     )
 
     # log_nion is dominated by the youngest SSP age bin's weight, and #2521's

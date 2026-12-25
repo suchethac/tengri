@@ -18,7 +18,7 @@ Pinned here, on a template with a spectrum, a Cue nebular and a free redshift:
   nebular continuum it reads is non-zero;
 * the float64 gradient of the joint photometry is finite and non-zero.
 
-Runs on the bare-stellar FSPS SSP (``ssp_data_fsps``), which Cue requires.
+Runs on the bare-stellar FSPS SSP (``ssp_data_fsps``), which the nebular grid requires.
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ def _filters():
 
 
 def _template(ssp, *, approx=None):
-    """Joint photometry+spectrum model with a Cue nebular and a free redshift."""
+    """Joint photometry+spectrum model with a Gutkin16 nebular and a free redshift."""
     observation = Observation(
         spectroscopy=Spectroscopy(
             wave_obs=jnp.asarray(_WAVE),

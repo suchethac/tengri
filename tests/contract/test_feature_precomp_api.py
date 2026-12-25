@@ -86,7 +86,7 @@ def _line_data(fluxes=None):
     )
 
 
-def _build(ssp, *, cue, approx, line_data=None, emission=True, dust=True):
+def _build(ssp, *, cue, approx, line_data=None, emission=True, dust=True, fixed_sfh=False):
     kw = {}
     if cue:
         # the FeaturePrecomp table serves composite Cue only (#3573)
@@ -117,7 +117,11 @@ def _build(ssp, *, cue, approx, line_data=None, emission=True, dust=True):
             line_fluxes=_line_data() if line_data is None else line_data,
         ),
         redshift=Fixed(Z),
-        sfh={"type": "dpl", "all_params": FREE},
+        sfh=(
+            {"type": "dpl", "all_params": Fixed(DEFAULT)}
+            if fixed_sfh
+            else {"type": "dpl", "all_params": FREE}
+        ),
         met={"logzsol": Uniform(-1.5, 0.3)},
         approx=approx,
         **kw,
@@ -277,7 +281,7 @@ def test_fast_lines_match_the_exact_path_cue():
     ref = np.asarray(m_ex.predict_line_fluxes(_params(m_ex), target_wavelengths=waves))
     assert ref[LINES.index("Halpha")] > 0, "Halpha must be in emission or the test is vacuous"
 
-    m_fa = _build(ssp, cue=True, approx=(WavePrecomp(), FeaturePrecomp(n_grid=8)))
+    m_fa = _build(ssp, cue=True, approx=(WavePrecomp(), FeaturePrecomp(n_grid=8)), fixed_sfh=True)
     got = np.asarray(m_fa.predict_line_fluxes(_params(m_fa), target_wavelengths=waves))
 
     rel = np.abs(got - ref) / np.abs(ref)

@@ -4335,14 +4335,20 @@ class SEDModel(_ModelRuntime):
         spectrum, and it gets the window LUT instead (plus the flag that lets the
         likelihood reach it).
 
-        The Cue grid's band photometry follows the **evaluation** redshift, so it
-        serves a free redshift, a ``catalog_z_range`` fit's per-galaxy redshift, and
-        a ``Fixed`` one alike: lines are placed in each band at ``(1 + z) lambda_0``
-        and the continuum is tabulated over ``ln(1 + z)``
+        Where a per-Q_H grid is served, its band photometry follows the **evaluation**
+        redshift: lines are placed in each band at ``(1 + z) lambda_0`` and the
+        continuum is tabulated over ``ln(1 + z)``
         (:func:`~tengri.components.nebular.nebular_grid_precompute.precompute_nebular_grid`).
         The redshift the grid is built at is a deterministic convention
         (:func:`~tengri.components.nebular.nebular_grid_precompute.reference_redshift`),
         never a prior draw.
+
+        A per-photon line output that depends on stellar age is right only for the
+        history it was built on, so composite Cue, CLOUDY and CB19 are served only at a
+        fixed-shape history and a ``Fixed`` redshift; a runtime history table, a free SFH
+        shape parameter or a free or per-galaxy redshift raises here. Gutkin+2016 has no
+        age dependence and is served at any history and redshift, and the per-age Cue
+        table carries the history itself and declines only a free or runtime redshift.
 
         Parameters
         ----------
@@ -13052,8 +13058,10 @@ class SEDModel(_ModelRuntime):
         -------
         bool
             True when no continuum consumer remains after that exclusion. The
-            redshift may be fixed, free or a runtime ``catalog_z_range`` value: the
-            grid's band photometry follows the evaluation redshift.
+            redshift may be fixed, free or a runtime ``catalog_z_range`` value: where a
+            grid is served, its band photometry follows the evaluation redshift. The
+            history and redshift a per-photon table can stand for are checked at build
+            (:func:`~tengri.components.nebular.nebular_grid_precompute.precompute_nebular_grid`).
         """
         from tengri.components.dust.component import DustAttenuationSEDComponent
         from tengri.components.dust.two_component import DustSEDComponent

@@ -113,18 +113,23 @@ def _cue_dust_free(ssp, obs, z, approx):
     )
 
 
-def _cue_composite_dust_free(ssp, obs, z, approx):
-    """As :func:`_cue_dust_free`, on the composite ionizing combine.
+def _gutkin_dust_free(ssp, obs, z, approx):
+    """As :func:`_cue_dust_free`, but with a Gutkin16 nebular grid.
 
-    The per-age default declines a runtime redshift (its table is fixed-z); the composite
-    grid serves it, so the tabulated bound below is measured on the composite table.
+    Gutkin16 has no age dependence and is served in all cases, so it is used here
+    to test the runtime-redshift contract bound.
     """
     return _build(
         ssp,
         obs,
         z,
         approx,
-        neb={**_CUE, "ionizing_combine": "composite"},
+        neb={
+            "type": "gutkin16",
+            "all_params": Fixed(DEFAULT),
+            "neb_logU": Uniform(-4.0, -1.0),
+            "neb_logZ_gas": Uniform(-1.5, 0.3),
+        },
         dust_attenuation={"type": "none"},
         dust_emission={"type": "none"},
     )
@@ -224,13 +229,13 @@ def test_photometry_override_matches_direct_build(synthetic_ssp_wide):
 
 
 def test_cue_nebular_override_matches_direct_build(synthetic_ssp_wide):
-    """T2: a dust-free composite Cue model, so the nebular grid's reference redshift matters."""
+    """T2: a dust-free Gutkin16 model, so the nebular grid's reference redshift matters."""
     approx = (WavePrecomp(), FeaturePrecomp(n_grid=4))
     # Two tabulations of the nebular grid, on different redshift nodes: they agree to
     # the tabulated bound of the runtime-redshift contract (3e-3, see the sweep in
     # tests/contract/test_redshift_runtime_sweep.py), not to round-off.
     f_over, f_direct = _assert_matches_direct(
-        _cue_composite_dust_free, synthetic_ssp_wide, OPT_BANDS, approx, rtol=TABULATED_RTOL
+        _gutkin_dust_free, synthetic_ssp_wide, OPT_BANDS, approx, rtol=TABULATED_RTOL
     )
     grid_o = _inner(f_over.model)._nebular_grid_table
     grid_d = _inner(f_direct.model)._nebular_grid_table
@@ -294,7 +299,7 @@ def test_cue_override_tabulation_is_exact_to_the_bound_and_deterministic(synthet
     grid = (WavePrecomp(), FeaturePrecomp(n_grid=4))
     first, second = (
         promote_to_runtime_redshift(
-            _cue_composite_dust_free(synthetic_ssp_wide, obs, Z_BASE, grid), [Z_OVERRIDE]
+            _gutkin_dust_free(synthetic_ssp_wide, obs, Z_BASE, grid), [Z_OVERRIDE]
         )
         for _ in range(2)
     )
