@@ -15260,6 +15260,10 @@ class SEDModel(_ModelRuntime):
         (e.g., shared burst timescale across a sample). All galaxies must
         use the same model configuration.
 
+        The default budget (``n_warmup=300``, ``n_samples=500``) is a starting
+        point. Check the divergence, R-hat and effective-sample-size warnings of
+        the returned fit, and raise ``n_warmup`` and ``n_samples`` until they clear.
+
         Examples
         --------
         >>> obs_list = [(flux1, noise1), (flux2, noise2), ...]

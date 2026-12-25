@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
 """Every public fit entry point with a ``method`` argument has the same default.
 
 The entry points are found by inspection, so a new one is checked without editing this file.
