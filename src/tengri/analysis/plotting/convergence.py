@@ -8,7 +8,7 @@ acceptance rates, and other diagnostic metrics.
 import matplotlib.pyplot as plt
 import numpy as np
 
-from tengri.forward.draw_maps import map_draws
+from tengri.forward.draw_maps import map_draws, plot_inputs
 
 # ═══════════════════════════════════════════════════════════════════
 # Diagnostics table
@@ -110,13 +110,14 @@ def posterior_plot_sfh(result, truth_sfh=None, ax=None):
         fig = ax.get_figure()
 
     # Compute SFH for MAP
-    sfh_map = result._model.predict_sfh(result.params)
+    params, samples, runtime = plot_inputs(result, result._model)
+    sfh_map = result._model.predict_sfh(params)
     t_gyr = np.array(sfh_map["t_gyr"])
     sfr_mean = np.array(sfh_map["sfr_mean"])
 
     # If samples available, compute posterior band
-    if result.samples is not None:
-        sfh_array = map_draws(result._model, "_sfr_mean_draw", result.samples)
+    if samples is not None:
+        sfh_array = map_draws(result._model, "_sfr_mean_draw", samples)
 
         # Plot posterior band
         sfr_lo = np.percentile(sfh_array, 16, axis=0)
@@ -129,7 +130,7 @@ def posterior_plot_sfh(result, truth_sfh=None, ax=None):
     # Overlay truth if provided
     if truth_sfh is not None:
         try:
-            sfh_true = result._model.predict_sfh(truth_sfh)
+            sfh_true = result._model.predict_sfh({**runtime, **truth_sfh})
             t_gyr_true = np.array(sfh_true["t_gyr"])
             sfr_true = np.array(sfh_true["sfr_mean"])
             ax.plot(t_gyr_true, sfr_true, "--", color="k", lw=2, label="Truth")

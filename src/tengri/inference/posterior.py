@@ -786,14 +786,16 @@ class Posterior:
             Runtime key -> value [dimensionless for redshift]. Empty when the model
             reads nothing at call time.
         """
+        return {} if self._model is None else self._runtime_for(self._model)
+
+    def _runtime_for(self, model) -> dict:
+        """The values of ``model``'s runtime keys that this galaxy holds."""
         from tengri.inference._prediction import assemble_eval_params
 
-        if self._model is None:
-            return {}
         held = dict(self._runtime_values or {})
         if not held and self._fitter is not None:
             held = dict(getattr(self._fitter, "_fixed_values", {}))
-        return {k: v for k, v in assemble_eval_params(self._model, {}, held).items()}
+        return assemble_eval_params(model, {}, held)
 
     def _with_runtime(self, params: dict) -> dict:
         """``params`` with this galaxy's runtime values, for every evaluation of the model.
@@ -809,6 +811,24 @@ class Posterior:
             A new dict; ``params`` itself is not modified.
         """
         return {**params, **self.runtime_values}
+
+    def _derived_at(self, params: dict) -> dict:
+        """The five :attr:`derived` scalars at one parameter dict.
+
+        ``model.predict`` refuses a redshift given at call time, so a galaxy that has
+        one takes the same quantities from ``_predict_sfh_quantities``.
+        """
+        if not self.runtime_values:
+            return self._model._predict_derived(params)
+        values = self._model._predict_sfh_quantities(params)
+        surviving = values.stellar_mass_surviving
+        return {
+            "stellar_mass": values.stellar_mass,
+            "stellar_mass_surviving": None if jnp.isnan(surviving) else surviving,
+            "sfr_100myr": values.sfr_100myr,
+            "sfr_10myr": values.sfr_10myr,
+            "ssfr": values.ssfr,
+        }
 
     # ── Derived quantities ────────────────────────────────────────
 
@@ -930,7 +950,7 @@ class Posterior:
 
         if self.samples is None:
             # MAP: single point
-            return self._model._predict_derived(self.params)
+            return self._derived_at(self._with_runtime(self.params))
 
         # vmap materializes the whole batch at once, so very large posteriors
         # can exhaust memory here with no obvious culprit, warn before it hurts.
@@ -950,7 +970,8 @@ class Posterior:
         # called, `derived` already tells them what to do. The public name is
         # also invisible to the acceptance grep, because vmap takes the method as
         # a REFERENCE (`vmap(model.name)`), not a call (`model.name(...)`).
-        sfh_batch = jax.vmap(self._model._predict_sfh_quantities)(self.samples)
+        predict, runtime = self._model._predict_sfh_quantities, self.runtime_values
+        sfh_batch = jax.vmap(lambda p: predict({**p, **runtime}))(self.samples)
 
         # Extract and convert NamedTuple fields to dict
         return {
@@ -3221,7 +3242,7 @@ class Posterior:
 
             if truths is not None and derived_names:
                 try:
-                    d_true = self._model._predict_derived(truths)
+                    d_true = self._derived_at({**self.runtime_values, **truths})
                 except (AttributeError, TypeError, ValueError, KeyError, RuntimeError) as exc:
                     warnings.warn(
                         f"Could not compute truth values for derived properties "
@@ -3468,7 +3489,7 @@ class Posterior:
                     for k, v in self.samples.items()
                 }
                 try:
-                    sed = np.array(model._predict_rest_sed(p).sed)
+                    sed = np.array(model._predict_rest_sed(self._with_runtime(p)).sed)
                     seds.append(sed)
                 except (AttributeError, TypeError, ValueError):
                     # AttributeError: predict_rest_sed doesn't exist or .sed attribute missing
@@ -3496,7 +3517,7 @@ class Posterior:
         else:
             wave = np.array(model.wavelengths)
             mask = (wave >= wave_range[0]) & (wave <= wave_range[1])
-            sed = np.array(model._predict_rest_sed(self.params).sed)
+            sed = np.array(model._predict_rest_sed(self._with_runtime(self.params)).sed)
             norm = float(sed[np.argmin(np.abs(wave - 5500))]) or 1.0
             ax.plot(
                 wave[mask], sed[mask] * wave[mask] / norm, color="C0", lw=1.8, label="best-fit"
