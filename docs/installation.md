@@ -116,7 +116,9 @@ model = SEDModel.build(
 )
 ```
 
-With a declared range the table has one node per 0.0018 in ln(1+z), up to 250 nodes, so a range wider than about 0.45 in ln(1+z) is sampled more coarsely; set `n_z` in `WavePrecomp` to choose the number yourself.
+The same directory keeps the nebular table of a Cue model. Tabulating it takes minutes when metallicity, `neb_logU` and `neb_logZ_gas` are all free, and a message gives the number of grid nodes when a build starts. A later process with the same configuration reads the table back. Changing the stellar grid, the bands or lines, a prior range of a tabulated parameter, a fixed nebular parameter, or the NumPy, JAX or tengri version builds a new one.
+
+With a declared range the photometry table has one node per 0.0018 in ln(1+z), up to 250 nodes, so a range wider than about 0.45 in ln(1+z) is sampled more coarsely; set `n_z` in `WavePrecomp` to choose the number yourself.
 
 Override the location or disable via env:
 
