@@ -208,6 +208,7 @@ def test_gradients_at_an_all_zero_array_stay_finite(log_l, x64):
         out = apply_log10_scale(*args)
         by_arr, by_scale = jax.grad(lambda a, s: jnp.sum(apply_log10_scale(a, s)), (0, 1))(*args)
     assert np.all(np.asarray(out) == 0.0)
+    # grad-assert: finite-only — 10**-inf, and 10**-58 in float32, are correctly zero slopes
     assert np.all(np.isfinite(np.asarray(by_arr)))
     assert float(by_scale) == 0.0
 
