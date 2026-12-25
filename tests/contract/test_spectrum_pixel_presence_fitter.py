@@ -232,3 +232,11 @@ def test_a_mask_beside_a_data_record_is_refused(case):
     forward = ForwardModel.build(sed=full, observation=full.observation)
     with pytest.raises(TypeError, match="ambiguous"):
         forward.fit(record, presence=presence, method="map")
+
+
+def test_the_summary_takes_the_median_snr_of_the_present_data(case):
+    kind, full, data, noise, presence = case
+    presence = np.where(np.arange(data.size) < data.size - 5, 0.0, 1.0)  # most data absent
+    text = Fitter(full, data, noise, data_type=kind, presence=presence, approx=None).summary()
+    expected = np.median(np.abs(data / noise)[presence == 1])
+    assert f"Median S/N:  {expected:.1f}\n" in text

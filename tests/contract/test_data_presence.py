@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from tengri import Data, Observation, Photometry
+from tengri.observation import LineList
 from tengri.observation.spectroscopy import Spectroscopy
 
 pytestmark = pytest.mark.contract
@@ -69,6 +70,16 @@ def test_bad_numbers_pass_only_where_the_datum_is_absent(observation, flux, erro
 def test_a_wrong_mask_is_refused(observation, record, match):
     with pytest.raises(ValueError, match=match):
         Data(**record).validate_against(observation)
+
+
+def test_line_fluxes_do_not_replace_an_absent_data_vector():
+    observation = Observation(
+        photometry=Photometry.from_names(BANDS), lines=LineList.from_names(["Halpha"])
+    )
+    record = {"photometry": PHOT, "lines": {"Halpha": (1e-16, 1e-17)}}
+    Data(**record, presence=[0, 1, 1]).validate_against(observation)
+    with pytest.raises(ValueError, match="every datum absent"):
+        Data(**record, presence=[0, 0, 0]).validate_against(observation)
 
 
 def test_a_record_with_one_absent_channel_still_has_data(observation):

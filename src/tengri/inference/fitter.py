@@ -2612,6 +2612,7 @@ class Fitter:
         as_mask = lambda p: None if p is None else jnp.asarray(p, dtype=jnp.float32)  # noqa: E731
         self.presence = as_mask(band_presence)
         self.spec_presence = as_mask(pixel_presence)
+        self._presence_over_data = presence_over_data
         # Per-galaxy emission-line values (#1599). The Observation carries the
         # line *schema* -- names, wavelengths, and whether each is a limit --
         # which is shared across a catalog; only the measured values differ per
@@ -5296,7 +5297,10 @@ class Fitter:
 
         # Data shape
         n_data = self.data.shape[0]
-        snr_med = float(jnp.median(jnp.abs(self.data / self.noise)))
+        snr = jnp.abs(self.data / self.noise)
+        if self._presence_over_data is not None:
+            snr = snr[np.asarray(self._presence_over_data) != 0]
+        snr_med = float(jnp.median(snr))
         lines.append(f"  Data points: {n_data}")
         lines.append(f"  Median S/N:  {snr_med:.1f}")
 

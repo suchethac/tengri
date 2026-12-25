@@ -278,7 +278,7 @@ class Data:
                 _reject_nonfinite([err], f"{line_name} line uncertainty", [line_name])
                 _reject_nonpositive_sigma([err], f"{line_name} line uncertainty", [line_name])
         masks = [m for m in (present, spec_present) if m is not None]
-        if masks and not self.lines and not any(m.any() for m in masks):
+        if masks and not any(m.any() for m in masks):
             raise ValueError("presence marks every datum absent; there is nothing to fit.")
         return ValidatedData(
             flux,
