@@ -45,8 +45,8 @@ class ZeropointEntry:
 
     Notes
     -----
-    The `frozen=True` parameter makes this dataclass immutable, preventing
-    accidental mutations of registry entries.
+    The `frozen=True` parameter makes this dataclass immutable, so an entry
+    cannot be changed after it is built.
     """
 
     survey: str
