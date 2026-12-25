@@ -321,7 +321,7 @@ def test_engine_and_fingerprint_shape_content_rows_agree(representative_fitters)
     fingerprint_content_rows = {
         name for name, (mode, _) in FINGERPRINT_POLICY.items() if mode == "content"
     }
-    assert engine_shape_rows == {"data", "noise", "data_mask", "presence"}
+    assert engine_shape_rows == {"data", "noise", "data_mask", "presence", "spec_presence"}
     assert fingerprint_content_rows == engine_shape_rows | {"_runtime_redshift"}
 
 

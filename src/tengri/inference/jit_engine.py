@@ -340,13 +340,15 @@ _SHARED_CACHES: dict[str, tuple[OrderedDict, threading.Lock]] = {
     "grad": (_SHARED_GRAD_FN_CACHE, _SHARED_GRAD_FN_CACHE_LOCK),
     "logdensity": (_SHARED_LOGDENSITY_FN_CACHE, _SHARED_LOGDENSITY_FN_CACHE_LOCK),
     "loglik": (_SHARED_LOGLIK_FN_CACHE, _SHARED_LOGLIK_FN_CACHE_LOCK),
+    "flat": (OrderedDict(), threading.Lock()),
 }
 
 
 def get_or_build_cached(fitter, kind: str, builder):
     """Shared LRU cache for compiled `kind` functions.
 
-    ``kind`` is one of ``"loss"``, ``"grad"``, ``"logdensity"``, ``"loglik"``.
+    ``kind`` is one of ``"loss"``, ``"grad"``, ``"logdensity"``, ``"loglik"`` and
+    ``"flat"`` (the log density of a flat position, with its unravel function).
     """
     cache, lock = _SHARED_CACHES[kind]
     if _SHARED_CACHES_DISABLED:
@@ -490,6 +492,9 @@ def clear_shared_caches(
             _SHARED_LOGDENSITY_FN_CACHE.clear()
         with _SHARED_LOGLIK_FN_CACHE_LOCK:
             _SHARED_LOGLIK_FN_CACHE.clear()
+        flat_cache, flat_lock = _SHARED_CACHES["flat"]
+        with flat_lock:
+            flat_cache.clear()
 
         from tengri.inference._sample_utils import _clear_vmap_to_physical_cache
 

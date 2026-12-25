@@ -99,7 +99,7 @@ if not _os.environ.get("TENGRI_VERBOSE_JAX"):
     _os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
     _os.environ.setdefault("ABSL_LOG_LEVEL", "ERROR")
 
-# Host-device fan-out for CPU chain parallelism (jax.pmap over MCMC chains --
+# Host-device fan-out for CPU chain parallelism (jax.shard_map over MCMC chains --
 # see chain_parallel on run_nuts / _parallel_chains in
 # inference/backends/mcmc/_shared.py). JAX only exposes multiple CPU
 # "devices" via the XLA flag --xla_force_host_platform_device_count, and that
