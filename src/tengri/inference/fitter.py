@@ -2634,6 +2634,7 @@ class Fitter:
         self.data_type = _resolve_data_type(data_type, model)
         self.spec = model.spec
         obs = getattr(model, "observation", None)
+        self._refuse_line_foreground_mismatch(getattr(obs, "line_fluxes", None))
         # A user likelihood owns the data layout (the library passes it the whole
         # prediction and never splits self.data), so the built-in block check must not
         # pre-empt its refusal in configure_profile_mass (#2509).
@@ -2921,6 +2922,28 @@ class Fitter:
         if not extras:
             return base
         return CompositeLikelihood(base, *extras)
+
+    def _refuse_line_foreground_mismatch(self, declared) -> None:
+        """Refuse line fluxes whose Milky Way correction is unstated or is not the model's.
+
+        The likelihood reads ``mw_corrected`` from the observation's own ``line_fluxes``
+        (``declared``), so a ``line_flux_data=`` override has to state the same.
+        """
+        from tengri.observation.line_flux_data import refuse_unstated_foreground
+
+        lines = declared if self._line_flux_override is None else self._line_flux_override
+        refuse_unstated_foreground(self.spec, lines, "line_fluxes")
+        if lines is None or not getattr(self.spec, "foreground_ebmv_mw", 0.0) > 0.0:
+            return
+        stated = getattr(declared, "mw_corrected", None)
+        # Without a declaration the model reddens its lines, which is right for observed fluxes.
+        if bool(lines.mw_corrected) != bool(stated):
+            raise ParameterError(
+                f"line_flux_data has mw_corrected={lines.mw_corrected}, but the observation's "
+                f"line_fluxes {'are not declared' if declared is None else f'state {stated}'}. "
+                "Build the model with Observation(line_fluxes=LineFluxData(..., "
+                f"mw_corrected={lines.mw_corrected}))."
+            )
 
     def _line_fluxes_for(self, model):
         """The line-flux config this fit scores against, for ``model``'s schema.

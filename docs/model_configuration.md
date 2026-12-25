@@ -657,6 +657,8 @@ foreground={'ebmv_mw': 0.05, 'law': 'fitzpatrick99'}
 **Gotchas:**
 - Foreground reddening is applied **in addition to** any dust attenuation in the model.
 - The screen is applied once on the observed-frame projection path, so the spectrum and the photometry are reddened by the same transmission.
+- Line fluxes and line ratios (`predict_line_fluxes`, `measure_line_fluxes`, `predict_line_ratios`) carry the intergalactic absorption and the foreground at the observed wavelength of each line. Pass `foreground=False` to the two flux methods for lines without the foreground.
+- Line data must say whether they are already corrected for Milky Way extinction: `mw_corrected=False` (as observed) or `mw_corrected=True` on `LineFluxData` and `LineRatioData`, or `lines_mw_corrected=` on `Data`. A model with a foreground raises `ParameterError` when it is not stated, and leaves the foreground off the lines it compares with corrected data. The photometry and the spectrum are always compared as observed.
 - On the batched spectroscopic path the law and R_V come from the template and E(B-V) is per galaxy: give each `GalaxySpectrum` its `ebmv_mw` (a template with a nonzero foreground E(B-V) refuses galaxies without one).
 - No free parameters by default (use Fixed() if you need to pin values precisely).
 
