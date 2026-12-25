@@ -283,12 +283,9 @@ def build_flat_problem(fitter, *, key, memory_mode="low", verbose=False, map_ste
         _template_fitter, n_steps=map_steps, learning_rate=0.05
     )
 
-    all_flux_init = jnp.stack([jnp.asarray(g["flux_obs"]) for g in fitter.galaxies])
-    all_noise_init = jnp.stack([jnp.asarray(g["noise"]) for g in fitter.galaxies])
-
     all_init_unbounded = jax.lax.map(
         lambda args: map_solve_one(args[0], args[1], args[2]),
-        (all_flux_init, all_noise_init, keys[:n_gal]),
+        (per_galaxy["data"], per_galaxy["noise"], keys[:n_gal]),
         batch_size=1,
     )
 
@@ -314,9 +311,6 @@ def build_flat_problem(fitter, *, key, memory_mode="low", verbose=False, map_ste
     unravel_fn = layout.unravel
     n_dim = int(init_flat.shape[0])
 
-    all_data_arr = jnp.concatenate([jnp.asarray(g["flux_obs"]) for g in fitter.galaxies])
-    all_noise_arr = jnp.concatenate([jnp.asarray(g["noise"]) for g in fitter.galaxies])
-
     # #1671 made operational, at the population surface: `model` above came
     # through the fit factory, which resolves the precompute LUT (#1641), so
     # price its forward bias against the whole catalog's SNR once. The exact
@@ -333,8 +327,8 @@ def build_flat_problem(fitter, *, key, memory_mode="low", verbose=False, map_ste
                 _warn_if_lut_bias_amplified(
                     _raw_model,
                     model,
-                    all_data_arr,
-                    all_noise_arr,
+                    per_galaxy["data"].ravel(),
+                    per_galaxy["noise"].ravel(),
                     data_type,
                     surface="PopulationFitter",
                 )

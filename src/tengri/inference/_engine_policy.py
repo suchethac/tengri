@@ -96,8 +96,8 @@ To add a new Fitter attribute:
 1. Decide its mode in ``ENGINE_POLICY`` (does the compiled program change if
    this value changes? -- ``content``; is it a per-galaxy array? -- ``shape``;
    is it a memo, or derived from something already keyed? -- ``exclude``).
-2. Decide its mode in ``FINGERPRINT_POLICY``: is it one of the five data
-   rows (``data``, ``noise``, ``data_mask``, ``presence``,
+2. Decide its mode in ``FINGERPRINT_POLICY``: is it one of the six data
+   rows (``data``, ``noise``, ``data_mask``, ``presence``, ``spec_presence``,
    ``_runtime_redshift``)? -- ``content``. Otherwise -- ``exclude``, with the
    reason "structure, not data: keyed by ENGINE_POLICY" (or "memo/threading"
    for the background-compile machinery).
@@ -132,6 +132,7 @@ ENGINE_POLICY: KeyPolicy = {
     "_compilation_thread": exclude("background-compile machinery"),
     "_compilation_error": exclude("background-compile machinery"),
     "_jit_sampler": exclude("memo: the already-built engine, not an input to building one"),
+    "_units_checked": exclude("run-once flag of the data unit check; the check changes no fit"),
     "_lut_bias_checked": exclude(
         "a one-shot advisory flag (#1671); reports on the LUT bias, does not change it"
     ),
@@ -221,6 +222,7 @@ ENGINE_POLICY: KeyPolicy = {
         "likelihood adapter (structure), the flag VALUES ride data_args"
     ),
     "presence": shape("per-galaxy detection flags; batched-catalog data, not structure"),
+    "spec_presence": shape("absent spectrum pixels; the flags ride data_args"),
     # ── Structural settings: content ────────────────────────────────────
     "data_type": content("photometry/spectroscopy/joint selects the loss dispatch"),
     "spec": content(
@@ -340,7 +342,7 @@ ENGINE_POLICY: KeyPolicy = {
 # ---------------------------------------------------------------------------
 # FINGERPRINT_POLICY -- the data this Fitter was constructed against.
 # ---------------------------------------------------------------------------
-# The five content rows below are exactly ``ENGINE_POLICY``'s four ``shape``
+# The six content rows below are exactly ``ENGINE_POLICY``'s five ``shape``
 # rows plus ``_runtime_redshift``; every other Fitter attribute is excluded
 # here because it is structure, already covered by ENGINE_POLICY.
 
@@ -348,11 +350,12 @@ _STRUCTURE_REASON = "structure, not data: keyed by ENGINE_POLICY"
 _MEMO_REASON = "memo/threading, not data"
 
 FINGERPRINT_POLICY: KeyPolicy = {
-    # ── The five data rows ──────────────────────────────────────────────
+    # ── The six data rows ──────────────────────────────────────────────
     "data": content("observed values; decide where a MAP/warmup lands"),
     "noise": content("observed uncertainties; decide the posterior geometry"),
     "data_mask": content("censoring flag VALUES; decide the posterior geometry"),
     "presence": content("per-galaxy detection flag VALUES; decide the posterior geometry"),
+    "spec_presence": content("pixel presence VALUES; decide the posterior geometry"),
     "_runtime_redshift": content(
         "a per-galaxy redshift override rides data_args as a traced input (#1316), so it "
         "is target-identifying data here even though it is excluded from ENGINE_POLICY"
@@ -367,6 +370,7 @@ FINGERPRINT_POLICY: KeyPolicy = {
     "_blackjax_draw_kernel_cache": exclude(_MEMO_REASON),
     "_map_multistart_kernel_cache": exclude(_MEMO_REASON),
     "_native_vi_nonlinear_engine": exclude(_MEMO_REASON),
+    "_units_checked": exclude(_MEMO_REASON),
     "_lut_bias_checked": exclude(_MEMO_REASON),
     "_per_age_declined": exclude(
         "a run-time per-age gate flag, not data: it decides which model table is built, "

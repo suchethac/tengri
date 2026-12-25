@@ -1,0 +1,2 @@
+Fixed
+- In a sampled catalog fit with a redshift per galaxy, `posterior_predictive()`, `sed_components()` and `agn_fraction()` used the redshift of the first galaxy they were called on for every later galaxy, so predicted photometry, residuals and chi-square could be wrong by large factors. `equivalent_widths()` used the redshift the model was built at, for point estimates too. Each galaxy now uses its own redshift. The fits themselves, their summary tables and `properties` were not affected; recompute anything derived from these four methods. (#4583)

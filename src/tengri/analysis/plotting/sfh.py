@@ -8,7 +8,7 @@ Inspired by BAGPIPES (Carnall+2018) and Prospector (Johnson+2021).
 import matplotlib.pyplot as plt
 import numpy as np
 
-from tengri.forward.draw_maps import evaluate_draws
+from tengri.forward.draw_maps import evaluate_draws, plot_inputs
 
 from .styles import COLORS, SAMPLER_STYLE
 
@@ -102,14 +102,15 @@ def plot_sfh(
     if color is None:
         color = SAMPLER_STYLE.get(method, {}).get("color", COLORS["rt"])
 
-    if posterior.samples is not None:
+    params, samples, runtime = plot_inputs(posterior, model)
+    if samples is not None:
         # Compute SFH draws
-        n_total = len(next(iter(posterior.samples.values())))
+        n_total = len(next(iter(samples.values())))
         # ``model`` is any object with ``predict_sfh``, so the per-draw map is a closure
         # over it: the kernel is compiled once per plot call, not reused across calls.
         key = "sfr_full" if model.spec.stochastic else "sfr_mean"
-        sfh_arr = evaluate_draws(lambda p: model.predict_sfh(p)[key], posterior.samples)
-        t_gyr = np.array(model.predict_sfh(posterior.params)["t_gyr"])
+        sfh_arr = evaluate_draws(lambda p: model.predict_sfh(p)[key], samples)
+        t_gyr = np.array(model.predict_sfh(params)["t_gyr"])
 
         # Credible interval fill
         lo = np.percentile(sfh_arr, ci_levels[0], axis=0)
@@ -131,14 +132,14 @@ def plot_sfh(
 
     else:
         # MAP: point estimate
-        sfh = model.predict_sfh(posterior.params)
+        sfh = model.predict_sfh(params)
         t_gyr = np.array(sfh["t_gyr"])
         key = "sfr_full" if model.spec.stochastic else "sfr_mean"
         ax.plot(t_gyr, sfh[key], color=COLORS["map"], lw=2.0, ls="--", label="MAP", zorder=3)
 
     # Truth overlay (BAGPIPES convention: solid black)
     if true_params is not None:
-        sfh_true = model.predict_sfh(true_params)
+        sfh_true = model.predict_sfh({**runtime, **true_params})
         key = "sfr_full" if model.spec.stochastic else "sfr_mean"
         ax.plot(
             sfh_true["t_gyr"],

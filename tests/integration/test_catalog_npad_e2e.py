@@ -14,7 +14,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import jax
-import jax.numpy as jnp
 import numpy as np
 import pytest
 
@@ -64,7 +63,7 @@ def _build_catalog(n_gal: int, base_key):
         k = jax.random.fold_in(base_key, i)
         true_params = template.spec.sample(k)
         flux = template.predict_photometry(true_params)
-        noise = jnp.abs(flux) * 0.1 + 1e-3
+        noise = 0.05 * flux
         flux_obs = flux + noise * jax.random.normal(k, shape=flux.shape)
         galaxies.append({"flux_obs": flux_obs, "noise": noise})
     return galaxies, model_factory
