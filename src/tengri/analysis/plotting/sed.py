@@ -10,7 +10,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.gridspec import GridSpec
 
-from tengri.forward.draw_maps import map_draws
+from tengri.forward.draw_maps import map_draws, plot_inputs
 
 from .styles import (
     COLORS,
@@ -669,12 +669,13 @@ def posterior_plot_sed(result, mock=None, ax=None):
 
     # Left panel: SED. The wavelength comes from the same call as the flux: the
     # rest-frame grid is the backend's (a Cue model's is not ``ssp_wave``).
-    map_sed = result._model._predict_rest_sed(result.params)
+    params, samples, runtime = plot_inputs(result, result._model)
+    map_sed = result._model._predict_rest_sed(params)
     wave_rest = np.asarray(map_sed.wavelength)
     sed_map = map_sed.sed
-    if result.samples is not None:
+    if samples is not None:
         # Compute SED for each sample, on the same grid as the MAP call
-        sed_array = map_draws(result._model, "_rest_sed_draw", result.samples)
+        sed_array = map_draws(result._model, "_rest_sed_draw", samples)
 
         # Plot posterior band (16th to 84th percentile)
         sed_lo = np.percentile(sed_array, 16, axis=0)
@@ -710,13 +711,13 @@ def posterior_plot_sed(result, mock=None, ax=None):
     ax_sed.legend(frameon=False)
 
     # Right panel: SFH
-    sfh_map = result._model.predict_sfh(result.params)
+    sfh_map = result._model.predict_sfh(params)
     t_gyr = np.array(sfh_map["t_gyr"])
     sfr_mean = np.array(sfh_map["sfr_mean"])
 
-    if result.samples is not None:
+    if samples is not None:
         # Compute SFH for each sample
-        sfh_array = map_draws(result._model, "_sfr_mean_draw", result.samples)
+        sfh_array = map_draws(result._model, "_sfr_mean_draw", samples)
 
         # Plot posterior band
         sfr_lo = np.percentile(sfh_array, 16, axis=0)
@@ -730,7 +731,7 @@ def posterior_plot_sed(result, mock=None, ax=None):
     # Overlay truth SFH if available in mock
     if mock is not None:
         try:
-            sfh_true = result._model.predict_sfh(mock.params)
+            sfh_true = result._model.predict_sfh({**runtime, **mock.params})
             t_gyr_true = np.array(sfh_true["t_gyr"])
             sfr_true = np.array(sfh_true["sfr_mean"])
             ax_sfh.plot(t_gyr_true, sfr_true, "--", color="k", lw=2, label="Truth")
