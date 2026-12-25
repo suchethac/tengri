@@ -57,7 +57,7 @@ from tengri.components.agn.grahsp.torus import (
     torus_mn12_si,
 )
 from tengri.utils.physics_constants import C_NM_PER_S as _C_NM_PER_S, L_SUN as LSUN_ERG
-from tengri.utils.scale import pow10
+from tengri.utils.scale import apply_log10_scale
 
 __all__ = [
     "GRAHSPSED",
@@ -589,8 +589,12 @@ agn_grahsp_hot_fcov
         l_bol_unit = bbb_side_unit_power(unit_params, templates)
         # Log-space (#3361): 10**agn_log_lbol * L_sun overflows float32 above log L ~ 5 (the
         # erg/s product, before division by l_bol_unit), so the normalization is formed as one
-        # pow10 of the summed log10 factors.
-        l5100 = pow10(agn_log_lbol + jnp.log10(LSUN_ERG * agn_lum_ratio) - jnp.log10(l_bol_unit))
+        # pow10 of the summed log10 factors. The ratio is the scaled value, not a term of the
+        # sum: at 0, the lower end of its prior, its log10 has an infinite slope.
+        l5100 = apply_log10_scale(
+            jnp.asarray(agn_lum_ratio),
+            agn_log_lbol + math.log10(LSUN_ERG) - jnp.log10(l_bol_unit),
+        )
 
     # Re-scale: GRAHSP outputs are linear in l5100, so a single multiply
     # gives the correctly-normalized SED without a second evaluation.
