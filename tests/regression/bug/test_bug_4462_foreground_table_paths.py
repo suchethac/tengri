@@ -16,6 +16,7 @@ import pytest
 
 from tengri import (
     DEFAULT,
+    FeaturePrecomp,
     Fixed,
     Observation,
     Photometry,
@@ -109,9 +110,9 @@ def _photometry_screen(ssp, approx, params=None, **kwargs):
     return screened / clear
 
 
-def _assert_same_screen(ssp, params=None, **kwargs):
+def _assert_same_screen(ssp, params=None, *, tables=None, **kwargs):
     exact = _photometry_screen(ssp, None, params, **kwargs)
-    table = _photometry_screen(ssp, WavePrecomp(), params, **kwargs)
+    table = _photometry_screen(ssp, tables or WavePrecomp(), params, **kwargs)
     assert np.all(exact < 0.9)
     np.testing.assert_allclose(table, exact, rtol=2e-3)
 
@@ -135,6 +136,17 @@ def test_photometry_table_applies_the_screen_below_the_lyman_break(ssp):
 @pytest.mark.parametrize("case", _LINES)
 def test_photometry_table_applies_the_screen_to_lines(synthetic_ssp_wide, case):
     _assert_same_screen(synthetic_ssp_wide, redshift=2.0, **_LINES[case])
+
+
+@pytest.mark.parametrize("case", ["cue", "cue+igm"])
+def test_the_default_table_pair_applies_the_screen(synthetic_ssp_wide, case):
+    """A Cue photometry fit uses the line table next to the band table by default."""
+    _assert_same_screen(
+        synthetic_ssp_wide,
+        tables=(WavePrecomp(), FeaturePrecomp()),
+        redshift=2.0,
+        **_LINES[case],
+    )
 
 
 def test_photometry_table_applies_the_screen_at_a_free_redshift(ssp):
