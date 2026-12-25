@@ -36,6 +36,7 @@ from tengri.inference.fitter import _resolve_batch_fit_approx, resolve_method
 from tengri.inference.likelihoods.gaussian import diag_noise_operators
 from tengri.inference.sampling.driver import method_map as flat_method_map
 from tengri.parameters.group_transforms import publish_physical
+from tengri.utils.scratch_memory import bounded_scratch_memory
 from tengri.utils.transforms import to_bounded, to_unbounded
 
 #: Acceptance below which a Ray Tracing chain is treated as not having sampled.
@@ -922,9 +923,10 @@ class PopulationFitter:
             # property of the problem, not of the sampler; there is nothing
             # left to special-case per backend.
             if method in flat_method_map():
-                return run_flat_sampler(
-                    self, method, key=key, allow_unvalidated=allow_unvalidated, **kwargs
-                )
+                with bounded_scratch_memory():
+                    return run_flat_sampler(
+                        self, method, key=key, allow_unvalidated=allow_unvalidated, **kwargs
+                    )
             # Derive the advertised list; never hand-write it. The literal this
             # replaced named 'vi_nonlinear_fast' as "(default)" for months after
             # b7c4fa1e2 moved the default off it (#1394), and independently
@@ -934,17 +936,18 @@ class PopulationFitter:
             raise ValueError(self._unknown_method_message(method, _method_map))
 
         cfm_method, sample_mode = _method_map[method]
-        if cfm_method == "geovi":
-            extra = {"sample_mode": sample_mode} if sample_mode is not None else {}
-            return self._run_geovi(key=key, **extra, **kwargs)
-        elif cfm_method == "raytrace":
-            return self._run_raytrace(key=key, **kwargs)
-        elif cfm_method == "native_vi_linear":
-            return self._run_native_vi_linear(key=key, **kwargs)
-        elif cfm_method == "native_vi_nonlinear":
-            return self._run_native_vi_nonlinear(key=key, **kwargs)
-        else:
-            raise ValueError(f"Unmapped method: {method!r}")
+        with bounded_scratch_memory():
+            if cfm_method == "geovi":
+                extra = {"sample_mode": sample_mode} if sample_mode is not None else {}
+                return self._run_geovi(key=key, **extra, **kwargs)
+            elif cfm_method == "raytrace":
+                return self._run_raytrace(key=key, **kwargs)
+            elif cfm_method == "native_vi_linear":
+                return self._run_native_vi_linear(key=key, **kwargs)
+            elif cfm_method == "native_vi_nonlinear":
+                return self._run_native_vi_nonlinear(key=key, **kwargs)
+            else:
+                raise ValueError(f"Unmapped method: {method!r}")
 
     def _engine_defaults(self, method: str, method_map: Mapping) -> dict:
         """Defaults of the hierarchical engine that will run ``method``."""

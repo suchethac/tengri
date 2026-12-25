@@ -195,8 +195,8 @@ def fitter_after_a_map_multistart_run() -> Fitter:
         neb={"type": "none"},
         redshift=Fixed(0.1),
     )
-    data = jnp.array([1.2, 0.8, 0.5, 0.9])
-    noise = jnp.array([0.1, 0.08, 0.06, 0.07])
+    data = 1e-27 * jnp.array([1.2, 0.8, 0.5, 0.9])
+    noise = 1e-27 * jnp.array([0.1, 0.08, 0.06, 0.07])
     fitter = Fitter(model, data, noise, data_type="photometry", compile_modes=None)
     # Both multistart memos: the default optimizer (lbfgs) attaches
     # no memo attribute (sequential scipy); Adam attaches the optax sibling.
@@ -318,7 +318,7 @@ def test_engine_and_fingerprint_shape_content_rows_agree(representative_fitters)
     fingerprint_content_rows = {
         name for name, (mode, _) in FINGERPRINT_POLICY.items() if mode == "content"
     }
-    assert engine_shape_rows == {"data", "noise", "data_mask", "presence"}
+    assert engine_shape_rows == {"data", "noise", "data_mask", "presence", "spec_presence"}
     assert fingerprint_content_rows == engine_shape_rows | {"_runtime_redshift"}
 
 

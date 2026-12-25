@@ -153,6 +153,8 @@ obs = Observation(
 | `spectroscopy` — wave grid, LSF | `spectrum=(flux, err)` — each `(n_pix,)` |
 | `lines=LineList.from_names([...])` — *which* lines | `lines={"Halpha": (val, err)}` — their fluxes |
 | `noise=NoiseModel(...)` — noise *character* | `censor=flags` — this galaxy's limits `0/1/-1` |
+| | `presence=flags` — `1` measured / `0` absent, one per photometric band |
+| | `spectrum_presence=flags` — `1` measured / `0` absent, one per spectrum pixel |
 
 ```python
 data = Data(photometry=(flux, err),
@@ -172,9 +174,9 @@ fwd.fit(flux, err, method="vi", key=key)         # sugar: photometry-only, uncha
 Two concepts that must never share a representation:
 
 - **Censored** (`censor` flags, per band): a measurement *exists* and is informative — `0` = detected (Gaussian term), `1` = upper limit (`ln Φ((limit−model)/σ)`), `−1` = lower limit. This is today's `data_mask` (`fitter.py:299-306`), feeding `CensoredLikelihood`. **Boolean arrays are rejected by design** — `True` would silently read as "upper limit".
-- **Absent** (presence mask, Catalog union path only, §6.3): no measurement exists for this galaxy in this band — χ² skips it entirely.
+- **Absent** (presence mask): no measurement exists for this band or pixel — χ² skips it entirely. `Data.presence` is one `0/1` per photometric band and `Data.spectrum_presence` one `0/1` per spectrum pixel; `1` = measured, `0` = absent. This is the **opposite sense of a numpy masked array**, where `True` means masked / hidden. Absent positions may hold NaN or otherwise invalid flux and error; they are never read. A band that is both absent and censored (`censor != 0`) raises.
 
-A single-galaxy `Data` must be *complete* with respect to its schema — if you did not observe a band, remove the filter from the Observation. *Absence* exists only on the Catalog union path, where one shared schema spans galaxies with different coverage.
+A single-galaxy `Data` must be *complete* with respect to its schema — if you did not observe a band, remove the filter from the Observation — unless the band is marked absent with `presence=` (likewise a pixel with `spectrum_presence=`). At least one datum of the record must be present. On the Catalog union path, one shared schema spans galaxies with different coverage (§6.3), where the same `0 = absent` rule applies per galaxy.
 
 ---
 

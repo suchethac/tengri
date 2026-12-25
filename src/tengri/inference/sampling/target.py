@@ -23,6 +23,7 @@ import jax
 import jax.numpy as jnp
 from jax.flatten_util import ravel_pytree
 
+from tengri.inference.owned_programs import memo_owned
 from tengri.utils.transforms import to_bounded
 
 #: Weight ``a`` of the diagonal target in the shrunk pilot covariance
@@ -266,7 +267,7 @@ def pilot_whitening(draws, mask, shrinkage: float = DENSE_SHRINKAGE):
     return jnp.where(fallback, 0.0, mean), factor, fallback
 
 
-@functools.cache
+@memo_owned()
 def whiten_logdensity(logdensity):
     """Return ``f(z, (mu, L, item_args))`` evaluating ``logdensity(mu + L z, item_args)``.
 
@@ -398,7 +399,7 @@ class FlatTarget:
         return whitened, back
 
 
-@functools.cache
+@memo_owned()
 def _derived_likelihood(logdensity):
     def log_likelihood(x, args):
         return logdensity(x, args) + 0.5 * jnp.sum(x**2)
