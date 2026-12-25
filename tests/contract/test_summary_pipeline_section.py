@@ -27,8 +27,8 @@ pytestmark = pytest.mark.contract
 
 
 def test_safe_call_returns_tuple_when_method_exists():
-    component = SimpleNamespace(publishes=lambda: [SimpleNamespace(name="L_ir")])
-    out = _safe_call(component, "publishes")
+    component = SimpleNamespace(outputs=lambda: [SimpleNamespace(name="L_ir")])
+    out = _safe_call(component, "outputs")
     assert isinstance(out, tuple)
     assert len(out) == 1
     assert out[0].name == "L_ir"
@@ -36,15 +36,15 @@ def test_safe_call_returns_tuple_when_method_exists():
 
 def test_safe_call_returns_empty_tuple_when_method_missing():
     component = SimpleNamespace()
-    assert _safe_call(component, "publishes") == ()
+    assert _safe_call(component, "outputs") == ()
 
 
 def test_safe_call_swallows_exceptions():
     def boom():
         raise RuntimeError("nope")
 
-    component = SimpleNamespace(publishes=boom)
-    assert _safe_call(component, "publishes") == ()
+    component = SimpleNamespace(outputs=boom)
+    assert _safe_call(component, "outputs") == ()
 
 
 # ── _component_config_summary ────────────────────────────────────────
@@ -124,16 +124,16 @@ def test_summary_includes_pipeline_section_with_chain():
     stellar = SimpleNamespace(
         name="stellar",
         config=SimpleNamespace(sfh_model="dpl", n_grid=64),
-        publishes=lambda: [SimpleNamespace(name="lnu_age"), SimpleNamespace(name="sfr")],
-        requires=lambda: [],
-        requires_optional=lambda: [],
+        outputs=lambda: [SimpleNamespace(name="lnu_age"), SimpleNamespace(name="sfr")],
+        inputs=lambda: [],
+        optional_inputs=lambda: [],
     )
     dust = SimpleNamespace(
         name="dust",
         config=SimpleNamespace(law_bc="calzetti", law_diff="calzetti"),
-        publishes=lambda: [SimpleNamespace(name="L_ir")],
-        requires=lambda: [SimpleNamespace(name="lnu_age")],
-        requires_optional=lambda: [],
+        outputs=lambda: [SimpleNamespace(name="L_ir")],
+        inputs=lambda: [SimpleNamespace(name="lnu_age")],
+        optional_inputs=lambda: [],
     )
     model = _minimal_model(chain=[stellar, dust])
 
@@ -168,9 +168,9 @@ def test_summary_keeps_both_screens_when_the_laws_differ():
     dust = SimpleNamespace(
         name="dust",
         config=SimpleNamespace(law_bc="calzetti", law_diff="cardelli89"),
-        publishes=lambda: [SimpleNamespace(name="L_ir")],
-        requires=lambda: [],
-        requires_optional=lambda: [],
+        outputs=lambda: [SimpleNamespace(name="L_ir")],
+        inputs=lambda: [],
+        optional_inputs=lambda: [],
     )
 
     out = summary(_minimal_model(chain=[dust]))
@@ -200,9 +200,9 @@ def test_summary_skips_pipeline_section_when_chain_empty():
 
 #: The line ``summary()`` renders for each optional Protocol method.
 _PROTOCOL_LINE = {
-    "requires": "reads:",
-    "requires_optional": "reads*:",
-    "publishes": "publishes:",
+    "inputs": "reads:",
+    "optional_inputs": "reads*:",
+    "outputs": "publishes:",
 }
 
 
@@ -225,9 +225,9 @@ def test_summary_handles_a_component_missing_one_protocol_method(missing):
     case it actually tested now has its own test above.
     """
     methods = {
-        "requires": lambda: [SimpleNamespace(name="L_bol")],
-        "requires_optional": lambda: [SimpleNamespace(name="L_agn")],
-        "publishes": lambda: [SimpleNamespace(name="L_ir")],
+        "inputs": lambda: [SimpleNamespace(name="L_bol")],
+        "optional_inputs": lambda: [SimpleNamespace(name="L_agn")],
+        "outputs": lambda: [SimpleNamespace(name="L_ir")],
     }
     del methods[missing]
     component = SimpleNamespace(name="partial", config=None, **methods)
@@ -241,3 +241,16 @@ def test_summary_handles_a_component_missing_one_protocol_method(missing):
         f"with {missing}() absent, expected lines {sorted(expected)} but "
         f"summary rendered {sorted(rendered)}"
     )
+
+
+def test_summary_of_a_built_model_lists_what_its_components_declare():
+    """The mocks above cannot notice that the real components renamed a method."""
+    from tengri import Parameters, SEDModel, Uniform
+    from tests.contract.test_inference_cache_keys import _small_ssp
+
+    model = SEDModel(Parameters(redshift=0.1, sfh_dpl_alpha=Uniform(0.5, 4.0)), _small_ssp())
+    declared = [k.name for c in model._build_component_chain() for k in c.outputs()]
+    assert declared
+    lines = [ln for ln in summary(model).splitlines() if ln.strip().startswith("publishes:")]
+    listed = [name.strip() for ln in lines for name in ln.split(":", 1)[1].split(",")]
+    assert listed == declared

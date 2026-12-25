@@ -217,7 +217,7 @@ class TestRequiresOptional:
         consumer = type(
             "FakeRadioOptional",
             (FakeComponent,),
-            {"requires_optional": lambda self: (DerivedKey("L_ir", "erg/s"),)},
+            {"optional_inputs": lambda self: (DerivedKey("L_ir", "erg/s"),)},
         )()
         validate_pipeline([consumer])
 
@@ -234,7 +234,7 @@ class TestRequiresOptional:
             # contributor edits the consumer's requires_optional in
             # isolation, or if a publisher's units string drifts away
             # from the canonical table. Both are real failure modes.
-            {"requires_optional": lambda self: (DerivedKey("L_ir", "Lsun"),)},
+            {"optional_inputs": lambda self: (DerivedKey("L_ir", "Lsun"),)},
         )()
         with pytest.raises(ComponentIOError, match=r"erg/s|Lsun|canonical"):
             validate_pipeline([publisher, consumer])
@@ -245,7 +245,7 @@ class TestRequiresOptional:
         consumer = type(
             "FakeRadioOptional",
             (FakeComponent,),
-            {"requires_optional": lambda self: (DerivedKey("L_ir", "erg/s"),)},
+            {"optional_inputs": lambda self: (DerivedKey("L_ir", "erg/s"),)},
         )()
         validate_pipeline([publisher, consumer])
 
@@ -254,7 +254,7 @@ class TestRequiresOptional:
         consumer = type(
             "FakeRadioOptional",
             (FakeComponent,),
-            {"requires_optional": lambda self: (DerivedKey("L_ir", "erg/s"),)},
+            {"optional_inputs": lambda self: (DerivedKey("L_ir", "erg/s"),)},
         )()
         publisher = _mk("FakeDust", publishes=(DerivedKey("L_ir", "erg/s"),))
         with pytest.raises(ComponentIOError, match=r"strictly before"):

@@ -246,7 +246,7 @@ def summary(model: SEDModel) -> str:
     if components:
         lines.append(f"  Components:  {', '.join(components)}")
 
-    # Pipeline chain (the SEDComponent contract: order, publishes, requires).
+    # Pipeline chain (the SEDComponent contract: order, outputs, inputs).
     # Skipped quietly on any failure so summary() never blocks a debug session.
     try:
         chain = model._build_component_chain()
@@ -261,9 +261,9 @@ def summary(model: SEDModel) -> str:
             cfg = _component_config_summary(c)
             head = f"    {i}. {getattr(c, 'name', type(c).__name__):14s}"
             lines.append(f"{head} {cfg}".rstrip())
-            reqs = [k.name for k in _safe_call(c, "requires")]
-            opts = [k.name for k in _safe_call(c, "requires_optional")]
-            pubs = [k.name for k in _safe_call(c, "publishes")]
+            reqs = [k.name for k in _safe_call(c, "inputs")]
+            opts = [k.name for k in _safe_call(c, "optional_inputs")]
+            pubs = [k.name for k in _safe_call(c, "outputs")]
             if reqs:
                 lines.append(f"       reads:     {', '.join(reqs)}")
             if opts:
@@ -284,7 +284,7 @@ def summary(model: SEDModel) -> str:
 def _safe_call(component, attr: str) -> tuple:
     """Call ``component.<attr>()`` if it exists; return ``()`` otherwise.
 
-    Used by :func:`summary` to render publishes / requires / requires_optional
+    Used by :func:`summary` to render outputs / inputs / optional_inputs
     without crashing on partial components that don't declare all three.
     """
     fn = getattr(component, attr, None)
