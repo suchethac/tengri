@@ -34,11 +34,12 @@ classifiers = [
 ]
 dependencies = [
     # jaxlib 0.11.2 on Linux CPU segfaults compiling the multi-device NUTS block (#3880), so
-    # off macOS the floor is CI's pin. macOS keeps the 0.11 series that jax-mps needs.
+    # off macOS the floor is CI's pin. macOS keeps the 0.11 series that jax-mps needs;
+    # 0.6.1 is the first version with jax.shard_map(check_vma=...).
     "jax>=0.12.1; sys_platform != 'darwin'",
     "jaxlib>=0.12.1; sys_platform != 'darwin'",
-    "jax>=0.4.20; sys_platform == 'darwin'",
-    "jaxlib>=0.4.20; sys_platform == 'darwin'",
+    "jax>=0.6.1; sys_platform == 'darwin'",
+    "jaxlib>=0.6.1; sys_platform == 'darwin'",
     "numpy>=1.24",
     "matplotlib>=3.7",
     "dsps>=0.4.6,<0.4.8",  # Lower bound: 0.4.6 is the first version with CosmoParams in flat_wcdm. Upper bound re-pinned 2026-06-22: the dsps 0.4.8 PyPI sdist breaks setuptools-scm version detection at install time (CI build step dies with LookupError); 0.4.7 is the last good release. The 0.4.8.dev git build works (has version metadata) — only the published 0.4.8 sdist is affected.

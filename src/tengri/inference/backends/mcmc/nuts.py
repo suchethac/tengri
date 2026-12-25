@@ -6,7 +6,6 @@ Extracted from mcmc/common.py. Import via ``tengri.inference.backends.mcmc``.
 
 from __future__ import annotations
 
-import functools
 import logging
 import time
 import warnings
@@ -43,6 +42,7 @@ from tengri.inference.backends.mcmc.chain_program import (
     sample_block_full,
     sample_chain,
 )
+from tengri.inference.owned_programs import memo_owned
 from tengri.inference.preconditioning import prepare_preconditioning
 from tengri.inference.sampler_health import TREE_DEPTH_SATURATION_WARN
 from tengri.inference.sampling.chains import PRIOR_SCALE, settle_starts, start_scale
@@ -423,7 +423,7 @@ def _nuts_scan_arrays(draws):
     )
 
 
-@functools.lru_cache(maxsize=32)
+@memo_owned()
 def _nuts_block_fn(log_posterior_2arg, cfg):
     """Per-chain NUTS block ``(state, keys, n_valid, data_args, params)`` for multi-chain runs.
 
@@ -440,7 +440,7 @@ def _nuts_block_fn(log_posterior_2arg, cfg):
     return _block
 
 
-@functools.lru_cache(maxsize=32)
+@memo_owned()
 def _nuts_full_block_fn(log_posterior_2arg, cfg):
     """Per-chain NUTS full-width block ``(state, keys, data_args, params)``, unmasked.
 
@@ -519,7 +519,7 @@ def run_nuts(
         ``check_convergence()`` reports unconverged parameters.
     n_chains : int, default 1
         Number of independent NUTS chains to run in parallel via
-        ``jax.vmap`` or ``jax.pmap`` over chain seeds (see ``chain_parallel``).
+        ``jax.vmap`` or ``jax.shard_map`` over chain seeds (see ``chain_parallel``).
         Each chain shares the cached warmup adaptation (so this is only
         honored on the second ``run_nuts(...)`` call against the same model,
         the first call populates the cache). Final posterior has
@@ -617,7 +617,7 @@ def run_nuts(
         How ``n_chains > 1`` chains are dispatched (single-chain fits ignore
         this). ``"vmap"`` SIMD-batches the chains into one device's kernel
         (this sampler's original behavior). ``"pmap"`` runs one chain per
-        JAX device via ``jax.pmap``, and raises ``ValueError`` if fewer than
+        JAX device via ``jax.shard_map``, and raises ``ValueError`` if fewer than
         ``n_chains`` devices are visible -- ``tengri`` requests
         ``min(4, cores)`` CPU devices at import unless ``TENGRI_HOST_DEVICES``
         says otherwise. ``"sequential"`` runs the chains one at a time with

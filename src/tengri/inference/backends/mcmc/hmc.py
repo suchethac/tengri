@@ -6,7 +6,6 @@ Extracted from mcmc/common.py. Import via ``tengri.inference.backends.mcmc``.
 
 from __future__ import annotations
 
-import functools
 import logging
 import time
 import warnings
@@ -43,6 +42,7 @@ from tengri.inference.backends.mcmc.chain_program import (
     sample_block_full,
     sample_chain,
 )
+from tengri.inference.owned_programs import memo_owned
 from tengri.inference.preconditioning import prepare_preconditioning
 from tengri.utils.compile_log import compile_timer
 
@@ -56,7 +56,7 @@ def _resolve_chain_runner(chain_method, n_chains) -> Callable[..., Any]:
       runs on modest RAM, wall ~ ``n_chains`` × one chain.
     - ``"vmap"``: SIMD-batch the chains (peak ~ ``n_chains`` × one chain);
       one device, wall ~ ``n_chains`` × one chain but a single kernel.
-    - ``"parallel"``: one chain per device via ``jax.pmap`` (~one chain's wall
+    - ``"parallel"``: one chain per device via ``jax.shard_map`` (~one chain's wall
       with enough forced host devices); falls back to vmap with a warning when
       too few devices are visible, so a fit never fails for want of ``XLA_FLAGS``.
 
@@ -82,7 +82,7 @@ def _resolve_chain_runner(chain_method, n_chains) -> Callable[..., Any]:
     )
 
 
-@functools.lru_cache(maxsize=32)
+@memo_owned()
 def _hmc_block_fn(log_posterior_2arg, cfg):
     """Per-chain HMC block ``(state, keys, n_valid, data_args, params)`` for multi-chain runs.
 
@@ -99,7 +99,7 @@ def _hmc_block_fn(log_posterior_2arg, cfg):
     return _block
 
 
-@functools.lru_cache(maxsize=32)
+@memo_owned()
 def _hmc_full_block_fn(log_posterior_2arg, cfg):
     """Per-chain HMC full-width block ``(state, keys, data_args, params)``, unmasked.
 
@@ -185,7 +185,7 @@ def run_hmc(
         - ``"sequential"``: loop the single-chain scan (compiled once, reused).
           **Peak memory = one chain**, so it runs on cheap hardware; wall ~
           ``n_chains`` × one chain. Prefer this when RAM is the constraint.
-        - ``"parallel"``: one chain per device via ``jax.pmap`` (~one chain's
+        - ``"parallel"``: one chain per device via ``jax.shard_map`` (~one chain's
           wall), on CPU needs
           ``XLA_FLAGS=--xla_force_host_platform_device_count=N`` set before
           importing jax; falls back to ``"vmap"`` with a warning if fewer than
