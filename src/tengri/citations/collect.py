@@ -13,10 +13,13 @@ from typing import Any
 
 from tengri.citations.associations import (
     AGN_BLR_CITATIONS,
+    AGN_DISC_CITATIONS,
     AGN_NLR_CITATIONS,
+    AGN_TORUS_CITATIONS,
     BACKEND_CITATIONS,
     CORE_CITATIONS,
     DLA_CITATIONS,
+    DUST_EMISSION_CITATIONS,
     DUST_LAW_CITATIONS,
     DUST_MODEL_CITATIONS,
     FUNCTION_CITATIONS,
@@ -87,13 +90,9 @@ def _citations_from_components(obj: Any) -> list[str]:
             # Call citations() on each component if it exists.
             citations_fn = getattr(component, "citations", None)
             if citations_fn is not None and callable(citations_fn):
-                try:
-                    keys = citations_fn()
-                    if keys:
-                        out.extend(keys)
-                except Exception:
-                    # Silently skip components with broken citations() methods.
-                    continue
+                keys = citations_fn()
+                if keys:
+                    out.extend(keys)
     except TypeError:
         # components is not iterable; silently skip.
         return out
@@ -316,6 +315,17 @@ def _collect_keys_for_one(
                 law = getattr(dust, law_attr, None)
                 if law in DUST_LAW_CITATIONS:
                     keys.extend(DUST_LAW_CITATIONS[law])
+            keys.extend(DUST_EMISSION_CITATIONS.get(getattr(dust, "emission", None), []))
+
+        # AGN sub-components named on a configuration object.
+        agn = getattr(mc, "agn_config", None)
+        if agn is not None:
+            for table, attr in (
+                (AGN_DISC_CITATIONS, "disc"),
+                (AGN_TORUS_CITATIONS, "torus"),
+                (AGN_BLR_CITATIONS, "blr"),
+            ):
+                keys.extend(table.get(getattr(agn, attr, None), []))
 
         # Nebular backend.
         neb = getattr(mc, "nebular", None)
@@ -432,9 +442,11 @@ def _keys_from_live_registry(obj: Any) -> list[str]:
 
     _push(getattr(spec, "agn_model", None))
 
-    # Composable AGN NLR/BLR blocks map to a LIST of keys (the Synthesizer
+    # Composable AGN blocks map to a LIST of keys (the Synthesizer
     # variants cite BOTH Synthesizer papers: Lovell 2025 + Roper 2026).
     for attr, table in (
+        ("agn_disc_block", AGN_DISC_CITATIONS),
+        ("agn_torus_block", AGN_TORUS_CITATIONS),
         ("agn_nlr_block", AGN_NLR_CITATIONS),
         ("agn_blr_block", AGN_BLR_CITATIONS),
     ):

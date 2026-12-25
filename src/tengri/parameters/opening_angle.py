@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import NamedTuple
 
-#: The public opening-angle parameter (owner ruling 2026-12-19, option (c)).
+#: The public opening-angle parameter, in degrees from the equatorial plane.
 PUBLIC_OPENING_ANGLE = "agn_oa_deg"
 
 #: The generic gray Type-1/2 mask default [deg] for tori that read no opening axis of

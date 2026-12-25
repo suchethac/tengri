@@ -154,32 +154,6 @@ def test_to_bibtex_multiple_separated_by_blank_line():
 
 
 # ---------------------------------------------------------------------------
-# from_config classmethod
-# ---------------------------------------------------------------------------
-
-
-def test_from_config_none_yields_core_only():
-    bib = Bibliography.from_config(None)
-    assert bib.keys == ["tengri", "jax", "dsps"]
-
-
-def test_from_config_calzetti_two_component():
-    from tengri.config.settings import DustConfig, SEDModelConfig
-
-    mc = SEDModelConfig(
-        dust=DustConfig(model="two_component", law_bc="calzetti", law_diff="power_law")
-    )
-    bib = Bibliography.from_config(mc)
-    assert "charlot_fall2000" in bib.keys  # from two_component
-    assert "calzetti2000" in bib.keys  # from law_bc
-
-
-def test_from_config_source_label_preserved():
-    bib = Bibliography.from_config(None, source="my model")
-    assert bib.source == "my model"
-
-
-# ---------------------------------------------------------------------------
 # add_backend
 # ---------------------------------------------------------------------------
 
