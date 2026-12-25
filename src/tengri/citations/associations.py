@@ -335,7 +335,7 @@ RADIO_CITATIONS: list[str] = ["condon1992", "bell2003"]
 
 #: Shock model name → citation keys. MAPPINGS shock/precursor grids (3MdBs, Flury+2025).
 SHOCK_CITATIONS: dict[str, list[str]] = {
-    "mappings": ["mappings"],
+    "mappings": ["mappings", "sutherland2017"],
     "flury2025": ["flury2025"],
     None: [],
 }

@@ -10342,10 +10342,9 @@ def _extract_short_name(full_param_name: str, group_dict: dict) -> str:
         return full_param_name[7:]
     elif full_param_name.startswith("agb_dust_"):
         return full_param_name[9:]
-    elif full_param_name.startswith("ionspec_"):
-        return full_param_name[8:]
-    elif full_param_name.startswith("gas_log"):
-        return full_param_name[4:]
+    elif full_param_name in _OPTIONAL_NEB_PARAM_NAMES:
+        # The neb group accepts these only by full name (``gas_logn``, ``ionspec_index1``).
+        return full_param_name
     elif full_param_name.startswith("radio_"):
         return full_param_name[6:]
     elif full_param_name.startswith("xray_"):

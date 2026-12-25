@@ -127,6 +127,7 @@ def _fitter_data_args(spec, obs, noise):
         noise=jnp.asarray(noise),
         data_mask=None,
         presence=None,
+        spec_presence=None,
         _runtime_redshift=None,
         _params_override=None,
         _resolved_line_fluxes=lambda: None,

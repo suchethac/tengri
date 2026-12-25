@@ -37,6 +37,16 @@ import tengri
 
 The emission-line notebook (08) does this. Copy the pattern for any model that runs out of memory.
 
+## Scratch memory on Linux CPUs
+
+XLA's CPU backend requests some of its scratch arrays from the system allocator on every likelihood evaluation. Inside a long compiled sampling loop, glibc (the C library of most Linux distributions) does not reuse the freed blocks, and the process grows until the loop ends. Models with a tabulated AGN torus such as SKIRTOR grow the most.
+
+While a fit runs, tengri lowers glibc's mapping threshold (`M_MMAP_THRESHOLD`) to 64 KiB, so that these arrays return to the system as soon as they are freed. A SKIRTOR fit that passed 13 GB before then peaks at about 5.5 GB. After the fit the threshold is 32 MiB, because a low one slows NumPy down on arrays of 0.1 to 4 MB.
+
+- To choose the threshold yourself, set `MALLOC_MMAP_THRESHOLD_` (in bytes) before Python starts. tengri then changes nothing.
+- A sampling loop you compile yourself, outside `fit`, does not get this setting. Start Python with `MALLOC_MMAP_THRESHOLD_=65536` for long ones.
+- macOS and Linux systems without glibc keep their own allocator.
+
 ## Persistent compile cache
 
 tengri caches compiled code at `~/.cache/tengri_jax_cache`. Nothing is skipped by compile time (`min_compile_time_secs=0`), so an empty directory after a notebook run means the cache is disabled or unwritable: check that it is writable, and check `TENGRI_JAX_CACHE_DIR` if you set it. After upgrading JAX, clear the cache:
