@@ -75,12 +75,12 @@ DYNAMIC_HMC = dict(
 REPRODUCIBLE_SAMPLERS = {"hmc": HMC, "nuts": NUTS, "dynamic_hmc": DYNAMIC_HMC}
 
 
-def _build(ssp_data):
+def _build(ssp_data, sfh=None):
     sed = SEDModel.build(
         ssp_data=ssp_data,
         observation=Observation(photometry=Photometry.from_names(FILTERS)),
         approx=WavePrecomp(),
-        sfh=builders.sfh.tsnorm(all_params=FREE),
+        sfh=sfh if sfh is not None else builders.sfh.tsnorm(all_params=FREE),
         dust_attenuation=builders.dust.two_component(
             all_params=Fixed(DEFAULT), law="calzetti", tau_bc=Uniform(0.0, 1.0)
         ),
@@ -146,75 +146,36 @@ def test_warm_model_matches_fresh_model(ssp_data_fsps, target, name):
     )
 
 
-#: Sampler-health floor, not a pin. The R-hat assertion below is the mixing
-#: guard this test exists for; this bound only catches a sampler that is
-#: actually unhealthy. The divergence count is not reproducible run to run,
-#: even at this exact pinned seed: three Linux CI runs of seed 3 (same or
-#: near-identical source) gave 1, at most 4, and 14 divergent draws of 400
-#: (0.25% to 3.5%), and macOS seeds 3-6 gave 0, 1, 0, 3 -- per-CPU XLA code
-#: generation changes the last bits and NUTS trajectories amplify them, so
-#: the count varies at the few-percent level regardless of the seed. 10%
-#: sits about three times above the worst observed rate (3.5%) and an
-#: order of magnitude below the fitter's own dead-sampler threshold
-#: (``DEAD_SAMPLING_DIVERGENCE_FRAC = 0.9``,
-#: ``inference/backends/mcmc/_shared.py:442``), so a sampler that diverges
-#: on tens of percent of draws still fails here long before the fitter
-#: would refuse it. The on-record dead-sampler defects this bound would
-#: still catch: #2128 (100% divergent sampling draws) and #2087 (the
-#: all-divergent detection it motivated) -- both a wide margin past 10%.
-_MAX_DIVERGENCE_FRAC = 0.10
+#: At this budget, healthy fits over keys 3-32 had R-hat at most 1.022
+#: and no divergent draw. A stricter bound catches loss of sampler health.
+_MAX_DIVERGENCE_FRAC = 0.01
 
 
-def test_nuts_split_warmup_keeps_sampling_quality(ssp_data_fsps, target):
-    """Splitting warmup out of the NUTS scan must not cost mixing.
+def test_nuts_split_warmup_keeps_sampling_quality(ssp_data_fsps):
+    """Check that split warmup preserves sampling quality.
 
-    The sampling phase now starts from ``init_flat`` rather than continuing
-    from the warmup end state, matching HMC. That is only acceptable if the
-    chain still mixes, so pin the diagnostics rather than trusting the
-    shape. This guards single-run mixing quality after the warmup/sampling
-    split, not the #1853 reproducibility contract itself (two separate
-    calls returning the same chain for the same key), which is asserted
-    above by ``test_repeated_fit_on_reused_model_is_identical`` and
-    ``test_warm_model_matches_fresh_model``.
-
-    ``worst_rhat < 1.1`` is the mixing guard this test exists for.
-    ``n_divergent`` is the sum of BlackJAX's per-draw ``is_divergent`` over
-    the sampling-phase scan across all chains and post-warmup samples
-    (``inference/backends/mcmc/nuts.py:794``); warmup-phase divergences are
-    excluded from this count and tracked separately as
-    ``warmup_divergence_frac``. The divergence bound is a sampler-health
-    floor, not a pin: three Linux CI runs of this exact seed gave 1, at
-    most 4, and 14 divergent draws of 400 (0.25% to 3.5%) with the same or
-    near-identical source, and macOS seeds 3-6 gave 0, 1, 0, 3 -- the count
-    is not reproducible run to run even with a pinned seed, because
-    per-CPU XLA code generation changes the last bits and NUTS trajectories
-    amplify them. 10% sits about three times above the worst observed rate
-    and an order of magnitude below the fitter's own dead-sampler
-    threshold (``DEAD_SAMPLING_DIVERGENCE_FRAC = 0.9``,
-    ``inference/backends/mcmc/_shared.py:442``, used by
-    ``refuse_dead_sampling``, ``inference/backends/mcmc/_shared.py:586``,
-    and mirrored by ``refuse_dead_warmup``,
-    ``inference/backends/mcmc/_shared.py:490``), so a sampler diverging on
-    tens of percent of draws still fails here long before the fitter would
-    refuse it. The on-record dead-sampler defects #2128 (100% divergent
-    sampling draws) and #2087 (the all-divergent detection it motivated)
-    would fail this bound by a wide margin. See ``_MAX_DIVERGENCE_FRAC``
-    above for the full measurement table.
+    Sampling starts from the initial point, not the warmup end state, so
+    diagnostics are pinned. Fix skew and width because they are nearly
+    degenerate with this five-band history. SNR 300 gives a narrow posterior;
+    a sampler that lost its adapted step size or mass matrix cannot mix.
+    Over keys 3-32 at this budget, healthy fits had R-hat at most 1.022 and
+    no divergent draw. Replacing the mass matrix with identity made all six
+    tried keys raise DeadFitError. Replacing the step size with 1 made 7 of
+    12 keys exceed 1.1, including key 7.
     """
-    flux, noise = target
-    _, forward = _build(ssp_data_fsps)
-    # 400 draws per chain, not 200: since profile_mass="auto" (#2281) this fit
-    # samples the 7-D profiled space, and the fixed-key realization on this
-    # all-parameters-free tsnorm fixture (skew/width are the degenerate
-    # directions every sampler report since 2026-08-20 records) sat at
-    # R-hat 1.110 with 200 draws -- a coin flip against the 1.1 bar, not a
-    # mixing failure. Measured 2026-09-12: 1.031 at 400 draws, 12 divergences.
+    sed, forward = _build(
+        ssp_data_fsps,
+        sfh=builders.sfh.tsnorm(all_params=FREE, skew=Fixed(DEFAULT), width_gyr=Fixed(DEFAULT)),
+    )
+    k_truth, k_mock = jax.random.split(jax.random.PRNGKey(9))
+    mock = generate_mock(sed, sed.spec.sample(k_truth), key=k_mock, snr=300.0)
+    flux, noise = np.asarray(mock["flux_obs"]), np.asarray(mock["noise"])
     n_samples = 400
     n_chains = 2
     posterior = forward.fit(
         flux,
         noise,
-        key=jax.random.PRNGKey(3),
+        key=jax.random.PRNGKey(7),
         method="mcmc_nuts",
         n_warmup=300,
         n_samples=n_samples,
