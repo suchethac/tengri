@@ -1586,30 +1586,213 @@ def _bcast_axis0(vec: jnp.ndarray, ndim: int) -> jnp.ndarray:
     return vec.reshape((vec.shape[0],) + (1,) * (ndim - 1))
 
 
-def _pchip_edge_slope(
+# Each width is a relative width of a smoothstep in a dimensionless ratio,
+# not a tolerance on values.
+_PCHIP_GATE_WIDTH_INTERIOR = 1e-4  # secant-ratio gate: small/big secant
+_PCHIP_GATE_WIDTH_EDGE = 5e-4  # edge slope in units of the boundary secant
+_PCHIP_GATE_WIDTH_ANGLE = 1e-4  # bounded cosine-like angle between the unconstrained edge
+# slope d and the boundary secant m0; zero when they point
+# opposite ways
+
+
+def _inverse_scale(*arrays: jnp.ndarray) -> jnp.ndarray:
+    """Reciprocal of the largest ``|a|`` of the arrays (1 where that is not finite and normal).
+
+    Multiplying the arrays by it brings the largest into (0, 1] at any data scale, so
+    ratios, products and the harmonic mean are formed on O(1) numbers whatever the
+    unit of the table (a column of SED values around 1e-35 is not zeroed by an
+    absolute floor). The maximum is stop-gradiented: a constant for autodiff, so the
+    normalization never adds a kink to the gradient. (``jnp.frexp`` would give an exact
+    power of two but its batching rule mis-shapes the exponent under ``vmap``.)
+    """
+    s = jnp.abs(arrays[0])
+    for a in arrays[1:]:
+        s = jnp.maximum(s, jnp.abs(a))
+    s = jax.lax.stop_gradient(s)
+    ok = (s >= jnp.finfo(s.dtype).tiny) & jnp.isfinite(s)
+    return jnp.where(ok, 1.0 / jnp.where(ok, s, 1.0), 1.0)
+
+
+def _smoothstep(u: jnp.ndarray) -> jnp.ndarray:
+    """Cubic smoothstep on ``[0, 1]``; zero derivative at both ends."""
+    # The clip is the definition of a smoothstep (0 below the gate, 1 above it), not a
+    # guard: ``u`` is a ratio over a gate width and is out of [0, 1] by design.
+    c = jnp.clip(u, 0.0, 1.0)
+    return c * c * (3.0 - 2.0 * c)
+
+
+def _smooth_interior_slope(
+    w1: jnp.ndarray, w2: jnp.ndarray, d_left: jnp.ndarray, d_right: jnp.ndarray
+) -> jnp.ndarray:
+    """Shared interior-tangent implementation: smoothed Fritsch-Carlson interior tangent.
+
+    Parameters
+    ----------
+    w1, w2 : jnp.ndarray
+        Already-broadcast weights (2*h_next+h_prev and h_next+2*h_prev).
+    d_left, d_right : jnp.ndarray
+        Secants from the node to its left and right neighbors.
+
+    Returns
+    -------
+    jnp.ndarray
+        Interior tangent, zero where secants change sign or are degenerate.
+
+    Notes
+    -----
+    Every comparison is dimensionless: both secants are first rescaled by
+    the reciprocal of the larger magnitude (:func:`_inverse_scale`), which brings
+    the larger magnitude to 1, so a column of tiny values (SED units, e.g. 1e-35)
+    gets the same gated tangent as the same column at unit scale, in float32 as
+    well as float64. The one dtype constant is ``eps**2`` on the normalized
+    ratio ``r``: below it the gate smoothstep is under 1e-20 of the tangent, and
+    the guard keeps ``w1/ln`` finite in forward and reverse mode.
+    """
+    # Monotonicity: both secants share the same strict sign (sign tests on the
+    # unscaled values, so they cannot be affected by the rescale).
+    mono = ((d_left > 0.0) & (d_right > 0.0)) | ((d_left < 0.0) & (d_right < 0.0))
+    # Rescale both secants by the same factor: their ratio and the harmonic mean
+    # are then computed on numbers in (0, 1] at any data scale, and the result
+    # is scaled back.
+    inv = _inverse_scale(d_left, d_right)
+    ln = d_left * inv
+    rn = d_right * inv
+    # Gate on the dimensionless ratio small / big over the interior gate width.
+    big = jnp.maximum(jnp.abs(ln), jnp.abs(rn))
+    small = jnp.minimum(jnp.abs(ln), jnp.abs(rn))
+    r = jnp.where(mono, small / jnp.where(big > 0.0, big, 1.0), 0.0)
+    # eps**2 is the one dtype constant in these gates: for r at or below it the
+    # gate smoothstep(r / width) contributes under 1e-20 of the tangent, and
+    # switching the tangent off there keeps w1/ln + w2/rn bounded in the reverse
+    # pass (one secant up to ~eps^-2 times the other).
+    act = mono & (r > jnp.finfo(r.dtype).eps ** 2)
+    # Safe denominators: where the gate is inactive, replace secants with 1.0
+    # so w1/ln_safe + w2/rn_safe = w1 + w2 > 0 and the reverse pass stays
+    # finite (no 0*inf = NaN).
+    ln_s = jnp.where(act, ln, 1.0)
+    rn_s = jnp.where(act, rn, 1.0)
+    # Weighted harmonic mean of the bracketing secants, in rescaled units.
+    harmonic_n = (w1 + w2) / (w1 / ln_s + w2 / rn_s)
+    interior_n = jnp.where(act, harmonic_n * _smoothstep(r / _PCHIP_GATE_WIDTH_INTERIOR), 0.0)
+    return interior_n / inv
+
+
+def _smooth_edge_slope(
     h0: jnp.ndarray, h1: jnp.ndarray, m0: jnp.ndarray, m1: jnp.ndarray, *, fence: bool = False
 ) -> jnp.ndarray:
-    """Shape-preserving one-sided endpoint slope (Fritsch & Carlson 1980).
+    """Shape-preserving one-sided endpoint slope (smoothed Fritsch & Carlson 1980).
 
-    Mirrors SciPy's ``PchipInterpolator`` ``_edge_case`` so the endpoints stay
-    monotone and never overshoot. ``h0, h1`` are the two boundary interval
-    widths (scalars); ``m0, m1`` are the corresponding secant slopes (arrays).
+    The original limiter of Fritsch & Carlson (1980) zeroes the slope at a local
+    extremum and caps it at 3x the boundary secant; both switches are hard, so
+    the gradient of the interpolant jumps when the data cross one. This is an
+    approximation of that limiter: each switch is replaced by a cubic smoothstep
+    over a relative width (``_PCHIP_GATE_WIDTH_EDGE`` in units of the boundary
+    secant; ``_PCHIP_GATE_WIDTH_ANGLE`` smooths the extremum/cap switch through
+    m0 = 0 and is the same gate in float32 and float64). The slope is then
+    C1 in the data, and differs from SciPy's ``PchipInterpolator`` ``_edge_case``
+    only inside the gate bands (it supplies the derivative alone, see
+    :func:`_with_smooth_gradient`). ``h0, h1`` are the two boundary interval widths
+    (scalars); ``m0, m1`` are the corresponding secant slopes (arrays).
     ``fence=True`` keeps the two products apart under jit, so a jitted program
     returns the eager bits (XLA otherwise contracts the canceling difference
     into an FMA, which moves the slope by about 1e-13 relative).
+
+    Every comparison is dimensionless: ``d`` and ``m0`` are rescaled by
+    the reciprocal of the larger magnitude (:func:`_inverse_scale`), so the extremum, cap and
+    angle gates see the same numbers for a column of SED-scale values (1e-35)
+    as at unit scale, in float32 as well as float64. The ratio ``r`` is clipped
+    to +-1e6, which both bounds the gate arguments and turns an
+    overflow-to-inf ratio into +-1e6, so no separate isfinite guard is needed.
     """
     p = (2.0 * h0 + h1) * m0
     q = h0 * m1
     if fence:
         p, q = jax.lax.optimization_barrier((p, q))
     d = (p - q) / (h0 + h1)
-    # Zero the slope at a local extremum; otherwise cap at 3x the boundary
-    # secant so the cubic cannot overshoot.
-    mask_extremum = jnp.sign(d) != jnp.sign(m0)
-    mask_cap = (jnp.sign(m0) != jnp.sign(m1)) & (jnp.abs(d) > 3.0 * jnp.abs(m0))
-    d = jnp.where(mask_extremum, 0.0, d)
-    d = jnp.where((~mask_extremum) & mask_cap, 3.0 * m0, d)
-    return d
+    inv = _inverse_scale(d, m0)
+    dn = d * inv
+    mn = m0 * inv
+    live = mn != 0.0  # a zero boundary secant is the only dead case
+    # d in units of m0. Beyond +-1e6 every gate below is saturated (r <= 0 gives 0, r >= 3
+    # gives the 3x cap), so the clip changes no result; it only keeps an overflow to inf out
+    # of the arithmetic.
+    r = jnp.clip(dn / jnp.where(live, mn, 1.0), -1e6, 1e6)
+    g_lo = r * _smoothstep(r / _PCHIP_GATE_WIDTH_EDGE)
+    g_hi = 3.0 - (3.0 - g_lo) * _smoothstep((3.0 - g_lo) / _PCHIP_GATE_WIDTH_EDGE)
+    den = dn * dn + mn * mn
+    den_ok = den > 0.0
+    c = jnp.where(
+        den_ok, dn * mn / jnp.where(den_ok, den, 1.0), 0.0
+    )  # c is defined as 0 where both d and m0 vanish; inv cancels in it
+    w = _smoothstep(c / _PCHIP_GATE_WIDTH_ANGLE)
+    return jnp.where(live, m0 * g_hi * w, 0.0)
+
+
+# The smooth gates above never set a value: the public tangents below return the hard
+# SciPy limiter and borrow only the derivative of the smooth one (#3434 keeps reads
+# SciPy-exact; #4154 keeps the gradient continuous).
+def _hard_interior_slope(w1, w2, d_left, d_right):
+    """SciPy's interior tangent (weighted harmonic mean, zero unless the secants share a sign).
+
+    Evaluated on secants rescaled by their larger magnitude, so the value is the same at any
+    data scale; the double ``where`` keeps the reverse pass finite.
+    """
+    inv = _inverse_scale(d_left, d_right)
+    ln0 = d_left * inv
+    rn0 = d_right * inv
+    # The sign test is made on the rescaled secants, the numbers the harmonic mean is formed
+    # from: a denormal secant that the backend flushes to zero in the rescale is then also
+    # "not monotone" here, instead of dividing by a signed zero (inf - inf).
+    mono = ((ln0 > 0.0) & (rn0 > 0.0)) | ((ln0 < 0.0) & (rn0 < 0.0))
+    ln = jnp.where(mono, ln0, 1.0)
+    rn = jnp.where(mono, rn0, 1.0)
+    harmonic_n = (w1 + w2) / (w1 / ln + w2 / rn)
+    return jnp.where(mono, harmonic_n, 0.0) / inv
+
+
+def _hard_edge_slope(h0, h1, m0, m1, fence=False):
+    """SciPy's one-sided endpoint slope: zero at an extremum, 3x the boundary secant at the cap."""
+    p = (2.0 * h0 + h1) * m0
+    q = h0 * m1
+    if fence:
+        p, q = jax.lax.optimization_barrier((p, q))
+    d = (p - q) / (h0 + h1)
+    inv = _inverse_scale(d, m0)
+    dn, mn, m1n = d * inv, m0 * inv, m1 * inv
+    opposite = ((mn > 0.0) & (m1n < 0.0)) | ((mn < 0.0) & (m1n > 0.0))
+    capped = opposite & (jnp.abs(dn) > 3.0 * jnp.abs(mn))
+    same_side = ((dn > 0.0) & (mn > 0.0)) | ((dn < 0.0) & (mn < 0.0))
+    return jnp.where(same_side, jnp.where(capped, 3.0 * m0, d), 0.0)
+
+
+def _with_smooth_gradient(hard, smooth):
+    """``hard`` in value, the gradient of ``smooth`` (the gates only shape the derivative)."""
+
+    @jax.custom_jvp
+    def f(*args):
+        return hard(*args)
+
+    @f.defjvp
+    def f_jvp(primals, tangents):
+        return hard(*primals), jax.jvp(smooth, primals, tangents)[1]
+
+    return f
+
+
+_pchip_interior_slope = _with_smooth_gradient(_hard_interior_slope, _smooth_interior_slope)
+_edge_slope_fenced = _with_smooth_gradient(
+    lambda h0, h1, m0, m1: _hard_edge_slope(h0, h1, m0, m1, True),
+    lambda h0, h1, m0, m1: _smooth_edge_slope(h0, h1, m0, m1, fence=True),
+)
+_edge_slope_plain = _with_smooth_gradient(
+    lambda h0, h1, m0, m1: _hard_edge_slope(h0, h1, m0, m1, False),
+    lambda h0, h1, m0, m1: _smooth_edge_slope(h0, h1, m0, m1, fence=False),
+)
+
+
+def _pchip_edge_slope(h0, h1, m0, m1, *, fence: bool = False):
+    """Endpoint slope: SciPy's value, smoothed-gate gradient."""
+    return (_edge_slope_fenced if fence else _edge_slope_plain)(h0, h1, m0, m1)
 
 
 def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray, *, fence: bool = False) -> jnp.ndarray:
@@ -1628,7 +1811,17 @@ def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray, *, fence: bool = False) -> jnp
     -------
     jnp.ndarray, shape (n, *rest)
         Per-node tangents that make the piecewise cubic monotone (no overshoot)
-        on monotone data and C¹-continuous everywhere.
+        on monotone data and C¹ in the query coordinate. The **values** are
+        SciPy's ``PchipInterpolator`` tangents (the hard Fritsch & Carlson (1980)
+        limiter). The **derivative with respect to the data** is that of a smoothed
+        limiter, so it does not jump when the data cross a switch: each hard switch
+        is replaced by a smoothstep and the tangent of the read is the jvp of the
+        smoothed version (:func:`_with_smooth_gradient`). The two differ only inside
+        the gate bands: interior secant ratio ``small / big`` below
+        ``_PCHIP_GATE_WIDTH_INTERIOR``, edge slope within ``_PCHIP_GATE_WIDTH_EDGE``
+        (in units of the boundary secant) of zero or of the 3x cap, and the angle
+        gate ``_PCHIP_GATE_WIDTH_ANGLE``. There the gradient is that of the smooth
+        surrogate, not of the hard value.
     """
     h = jnp.diff(x)  # (n-1,)
     delta = jnp.diff(y, axis=0) / _bcast_axis0(h, y.ndim)  # (n-1, *rest)
@@ -1644,22 +1837,7 @@ def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray, *, fence: bool = False) -> jnp
     w1 = _bcast_axis0(2.0 * h_next + h_prev, y.ndim)
     w2 = _bcast_axis0(h_next + 2.0 * h_prev, y.ndim)
 
-    # Weighted harmonic mean of the bracketing secants, used only where the two
-    # secants share a sign (monotonic). Gate the division INPUTS on that SAME
-    # condition (double-where), not merely on d==0: for non-monotonic data the
-    # secants have opposite signs, so w1/d_left + w2/d_right can pass through 0,
-    # sending harmonic->inf. The outer where() discards that value, but its VJP
-    # then forms 0*inf = NaN (poisoning the gradient of any param the grid
-    # values depend on: e.g. the SKIRTOR dust-template pchip in
-    # skirtor_disc_dust_ratio, #892). Replacing d_left/d_right with 1.0 wherever
-    # the harmonic is unused keeps the denominator = w1+w2 > 0, so the reverse
-    # pass stays finite. Forward is unchanged: interior is 0 in exactly the same
-    # places (the secants have opposite signs or one is zero).
-    mono = ((d_left > 0.0) & (d_right > 0.0)) | ((d_left < 0.0) & (d_right < 0.0))
-    d_left_safe = jnp.where(mono, d_left, 1.0)
-    d_right_safe = jnp.where(mono, d_right, 1.0)
-    harmonic = (w1 + w2) / (w1 / d_left_safe + w2 / d_right_safe)
-    interior = jnp.where(mono, harmonic, 0.0)  # (n-2, *rest)
+    interior = _pchip_interior_slope(w1, w2, d_left, d_right)  # (n-2, *rest)
 
     first = _pchip_edge_slope(h[0], h[1], delta[0], delta[1], fence=fence)
     last = _pchip_edge_slope(h[-1], h[-2], delta[-1], delta[-2], fence=fence)
