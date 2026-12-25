@@ -1052,7 +1052,7 @@ def project_spectrum_kernel_split(
 
 def _require_dust_tables(state, *tables) -> None:
     """Refuse a table projection whose dust published a screen but no band or pixel table."""
-    if state.derived.get("dust_diff_transmission") is None:
+    if state.derived.get("sed_dust_attenuated") is None:
         return
     if all(table is None for table in tables):
         from tengri.config.exceptions import PrecomputeRefusal
