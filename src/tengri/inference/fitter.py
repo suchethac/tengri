@@ -98,6 +98,7 @@ from tengri.observation.noise import has_noise_model, is_noise_parameter
 from tengri.parameters.defaults import get_mcmc_auto_d
 from tengri.parameters.priors import Gaussian
 from tengri.utils.atomic_io import atomic_path
+from tengri.utils.scratch_memory import bounded_scratch_memory
 
 # ── Method name validation ────────────────────────────────────────────
 
@@ -5235,7 +5236,7 @@ class Fitter:
             suppress_placeholder_dead_fit_warning,
         )
 
-        with suppress_placeholder_dead_fit_warning(self):
+        with suppress_placeholder_dead_fit_warning(self), bounded_scratch_memory():
             result = entry.runner(target, key=key, init_from=init_from, **kwargs)
 
         # Every backend returns here: the one seam to record the resolved

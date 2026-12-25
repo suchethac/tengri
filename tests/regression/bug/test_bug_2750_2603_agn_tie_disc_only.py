@@ -938,18 +938,18 @@ def test_line_debit_is_lines_over_the_closed_form_disc_power(disc):
 @pytest.mark.parametrize(
     ("disc", "bound"),
     [
-        # kubota_done re-measured on the #2919 tree (see the docstring); multicolor unchanged.
-        ("kubota_done", -6.739948e-7),
+        # kubota_done re-measured for #3066 (see the docstring); multicolor unchanged.
+        ("kubota_done", -9.688996e-7),
         ("multicolor", 3.3e-5),
     ],
 )
 def test_closed_form_power_differs_from_the_grid_integral_by_the_measured_amount(disc, bound):
-    """Budget-grid integral of the disc: 1 - 3.3e-5 (multicolor), 1 + 6.7e-7 (kubota_done).
+    """Budget-grid integral of the disc: 1 - 3.3e-5 (multicolor), 1 + 9.7e-7 (kubota_done).
 
-    kubota_done was 1 - 8.704e-6 on origin/main (668348ae7) and is 1 + 6.740e-7 on the #2919
-    tree: the corona normalization moved from a trapezoid on 2000 nodes to the log-log integral
-    on 8000 nodes (#2919, disc.py ``_hot_corona_lnu``), so the ledger-grid trapezoid no longer
-    sits below the counted power. multicolor is unchanged (3.335e-5 on both trees).
+    The corona normalization is a log-log integral on 10,000 nodes (disc.py ``_hot_corona_lnu``)
+    and the warm zone is integrated on its template's own nodes (#3066), so both are converged
+    and what is left is the error of the ledger-grid trapezoid. On 800,000 nodes the residual
+    shrinks to 1 + 8.5e-8.
 
     That is how far the debit moves from the grid evaluation: the lines' share of the disc
     rises by that fraction. kubota_done's is the grid's quadrature residual now that the

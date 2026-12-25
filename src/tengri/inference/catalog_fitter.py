@@ -38,6 +38,7 @@ from tengri.inference.backends.mcmc.catalog import (
     _catalog_live_chains,
 )
 from tengri.inference.mass_profile import reinsert_profiled_mass
+from tengri.utils.scratch_memory import bounded_scratch_memory
 
 DEFAULT_PERCENTILES: tuple[float, ...] = (16.0, 50.0, 84.0)
 """Percentile levels used when ``percentiles=`` is not given."""
@@ -1389,30 +1390,32 @@ class _CatalogFitterOriginal:
             )
 
         if resolved in self._NATIVE_VMAPPABLE:
-            return self._run_native(
-                resolved,
-                key=key,
-                chunk_size=chunk_size,
-                n_pad=n_pad,
-                store=store,
-                percentiles=percentiles,
-                reducers=reducers,
-                properties=properties,
-                **kwargs,
-            )
+            with bounded_scratch_memory():
+                return self._run_native(
+                    resolved,
+                    key=key,
+                    chunk_size=chunk_size,
+                    n_pad=n_pad,
+                    store=store,
+                    percentiles=percentiles,
+                    reducers=reducers,
+                    properties=properties,
+                    **kwargs,
+                )
         elif resolved in _vmapped_mcmc_tags():
-            return self._run_native_mcmc(
-                resolved,
-                key=key,
-                chunk_size=chunk_size,
-                n_pad=n_pad,
-                devices=devices,
-                store=store,
-                percentiles=percentiles,
-                reducers=reducers,
-                properties=properties,
-                **kwargs,
-            )
+            with bounded_scratch_memory():
+                return self._run_native_mcmc(
+                    resolved,
+                    key=key,
+                    chunk_size=chunk_size,
+                    n_pad=n_pad,
+                    devices=devices,
+                    store=store,
+                    percentiles=percentiles,
+                    reducers=reducers,
+                    properties=properties,
+                    **kwargs,
+                )
         else:
             # Both lists are DERIVED from the dispatch frozensets above, never
             # written out by hand: the previous hard-coded text still named only
