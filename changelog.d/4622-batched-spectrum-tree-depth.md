@@ -1,1 +1,2 @@
-Batched-spectrum catalog NUTS fits now report the fraction, mean, and maximum tree depth for each galaxy. Fits that reach the configured tree-depth cap also include a convergence problem flag.
+Fixed
+- **A batched spectrum catalog NUTS fit reports trees that stop at the depth cap (#4622).** `fit_spectra_catalog_mcmc` returns `tree_depth_diagnostics`, one entry per galaxy with the fraction of transitions at `max_num_doublings` and the mean and maximum depth, and a convergence problem when the trees stop at the cap. The photometry catalog path already reported this; the spectrum path returned nothing.
