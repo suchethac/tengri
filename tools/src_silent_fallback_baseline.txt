@@ -5,8 +5,6 @@ src/tengri/__init__.py	<module>	2
 src/tengri/_tutorials.py	examples	2
 src/tengri/analysis/plotting/convergence.py	convergence_check	1
 src/tengri/analysis/plotting/posterior_1d.py	plot_1d_posterior	1
-src/tengri/citations/bibliography.py	Bibliography.from_object	1
-src/tengri/citations/collect.py	_citations_from_components	1
 src/tengri/citations/collect.py	_collect_keys_for_one	1
 src/tengri/components/agn/_nthcomp.py	_load_nthcomp_templates_impl	1
 src/tengri/config/display.py	_safe_call	1
