@@ -79,6 +79,7 @@ from tengri.components.nebular.nebular_grid_dust_build import (
 from tengri.components.stellar.reference_history import reference_history_params
 from tengri.config.exceptions import PrecomputeRefusal, TengriError
 from tengri.observation.eline_marginalization import line_kinematics_at
+from tengri.observation.line_projection import grid_share
 from tengri.parameters.resolve import merge_fixed_params
 from tengri.parameters.timing import reference_timing_fracs
 from tengri.parameters.translate import LOG10_ZSUN
@@ -2046,7 +2047,7 @@ def precompute_nebular_grid(
             from tengri.components.nebular.nebular_grid_per_age import _line_pieces
 
             one = jnp.ones((1,), dtype=bool)
-            pieces = _line_pieces(state.derived, sed_neb[None], one, neg_log_qh[None])
+            pieces = _line_pieces(state.derived, sed_neb[None], one, neg_log_qh[None], state.wave)
             empty = jnp.zeros((0,))
             base = (
                 *base,
@@ -2367,6 +2368,8 @@ def _split_band_fields(
     above = np.clip(np.searchsorted(wave_np, drawn), 1, wave_np.size - 1)
     step = wave_np[above] - wave_np[above - 1]
     frac_above = np.clip((drawn - wave_np[above - 1]) / step, 0.0, 1.0)
+    # Share of each line on the SED grid, as in the SED; 30 dex down stands for "none of it".
+    share = np.maximum(np.asarray(grid_share(wave_np, drawn, sigma)), 1e-30)
     center = np.clip(above, 2, wave_np.size - 3)
     idx = center[:, None] + np.arange(-2, 3)[None, :]
     weights = np.where(idx == above[:, None], frac_above[:, None], 0.0)
@@ -2378,7 +2381,9 @@ def _split_band_fields(
         "sed_line_waves": jnp.asarray(sed_line_waves),
         "line_sigma_kms": sigma,
         "line_delta_v_kms": delta_v,
-        "log_sed_lines_per_qh": jnp.asarray(log_sed_lines).reshape(*grid_shape, n_lines),
+        "log_sed_lines_per_qh": (jnp.asarray(log_sed_lines) + jnp.log10(share)).reshape(
+            *grid_shape, n_lines
+        ),
         "line_band_kernel_fixed": None if kernel is None else jnp.asarray(kernel),
         "cont_lnz": jnp.asarray(lnz),
         "log_cont_ztable_per_qh": jnp.asarray(log_table.reshape(*grid_shape, lnz.size, n_filt)),

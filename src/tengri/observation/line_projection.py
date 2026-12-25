@@ -47,6 +47,7 @@ from tengri.utils.scale import pow10
 __all__ = [
     "LineSplit",
     "exact_line_splits",
+    "grid_share",
     "line_band_lnu",
     "lines_band_lnu",
     "nebular_line_split",
@@ -131,11 +132,31 @@ def _screen_at_lines(attenuated, intrinsic, wave, line_waves, screen=None):
     return jnp.interp(line_waves, wave, _node_screen(attenuated, intrinsic, screen))
 
 
-def _grid_share(wave, line_waves, sigma_kms):
+def grid_share(wave, line_waves, sigma_kms):
     """Share of each line's Gaussian that lies on the rest grid, where the renderer put it.
 
     The renderer drops the part of a line beyond the end nodes (and the whole of a line
-    centered outside the grid), so the analytic projection must not add it back.
+    centered outside the grid), so the analytic projection must not add it back. Every
+    photometry path applies it, once: the exact one in the line splits, the tables where
+    their line coefficients or luminosities are built.
+
+    Parameters
+    ----------
+    wave : array_like, shape (n_wave,)
+        Rest wavelength grid of the SED [Angstrom].
+    line_waves : array_like, shape (n_lines,)
+        Rendered rest-frame line centers [Angstrom].
+    sigma_kms : array_like, shape (n_lines,)
+        Velocity dispersion [km/s].
+
+    Returns
+    -------
+    ndarray, shape (n_lines,)
+        The share [dimensionless], 1 for a line well inside the grid.
+
+    Notes
+    -----
+    **JIT-compatible**: yes.
     """
     width = jnp.asarray(sigma_kms) / C_KM_S
     return gaussian_cell_fractions(wave[0], wave[-1], line_waves, width)
@@ -221,7 +242,7 @@ def nebular_line_split(derived, attenuated, wave, intrinsic=None, screen=None):
     deposit = deposit if deposit.ndim == 1 else jnp.sum(deposit, axis=0)
     node_screen = _node_screen(attenuated, summed, screen)
     t_lines = _screen_at_lines(attenuated, summed, wave, waves, screen)
-    t_lines = t_lines * _grid_share(wave, waves, sigma)
+    t_lines = t_lines * grid_share(wave, waves, sigma)
     return LineSplit(
         deposit * node_screen,
         waves,
@@ -254,7 +275,7 @@ def shock_line_split(derived, attenuated, wave, intrinsic=None, screen=None):
     attenuated = intrinsic if attenuated is None else jnp.asarray(attenuated)
     waves = jnp.asarray(waves)
     t_lines = _screen_at_lines(attenuated, intrinsic, wave, waves, screen)
-    t_lines = t_lines * _grid_share(wave, waves, sigma)
+    t_lines = t_lines * grid_share(wave, waves, sigma)
     return LineSplit(
         attenuated,
         waves,
@@ -349,7 +370,7 @@ def lines_band_lnu(log_lums, resp, amp=None) -> jnp.ndarray:
     return jnp.sum(term, axis=-2)
 
 
-def nebular_lines_band_rows(state_derived, nebular_sed, band_spec, z):
+def nebular_lines_band_rows(state_derived, nebular_sed, band_spec, z, wave):
     r"""Line part of the nebular band rows for the per-call WavePrecomp path, both frames.
 
     Parameters
@@ -362,6 +383,8 @@ def nebular_lines_band_rows(state_derived, nebular_sed, band_spec, z):
         Filters and convention of the photometry.
     z : float or jax.Array
         Observed-frame redshift (the rest frame is read at 0).
+    wave : array_like, shape (n_wave,)
+        Rest wavelength grid of ``nebular_sed`` [Angstrom].
 
     Returns
     -------
@@ -376,6 +399,7 @@ def nebular_lines_band_rows(state_derived, nebular_sed, band_spec, z):
     if any(v is None for v in (waves, sigma, deposit, log_lums, amp)):
         return None
     continuum = nebular_sed - deposit
+    log_lums = _log_with_transmission(log_lums, grid_share(wave, waves, sigma))
     rows = [
         lines_band_lnu(log_lums, spec_line_response(band_spec, waves, frame_z, sigma), amp)
         for frame_z in (z, 0.0)

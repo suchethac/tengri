@@ -736,7 +736,11 @@ class ShockNebular(SEDModelComponent):
             else:
                 # The band of a line is its profile through the filter, not the node spike
                 # the SED renders it as (#4255): the response the exact projection reads.
-                from tengri.observation.line_projection import lines_band_lnu, spec_line_response
+                from tengri.observation.line_projection import (
+                    grid_share,
+                    lines_band_lnu,
+                    spec_line_response,
+                )
 
                 z = jnp.asarray(p["redshift"])
                 band_spec = state.derived["phot_band_spec"]
@@ -747,6 +751,7 @@ class ShockNebular(SEDModelComponent):
                     self.threaded_templates(template_data),
                     state.sed_unit_log10,
                 )
+                amp = amp * grid_share(state.wave, centers, sigma)
                 bands = [
                     lines_band_lnu(
                         log_lums, spec_line_response(band_spec, centers, frame_z, sigma), amp
