@@ -38,7 +38,9 @@ from tengri.inference.backends.mcmc.catalog import (
     DEFAULT_MAP_INIT_STEPS,
     _catalog_live_chains,
 )
+from tengri.inference.backends.mcmc.nuts import _tree_depth_stats
 from tengri.inference.mass_profile import reinsert_profiled_mass
+from tengri.inference.sampler_health import tree_depth_problem
 from tengri.utils.scratch_memory import bounded_scratch_memory
 
 DEFAULT_PERCENTILES: tuple[float, ...] = (16.0, 50.0, 84.0)
@@ -1989,7 +1991,7 @@ class _CatalogFitterOriginal:
         Adaptation convention, and why it is per galaxy
         ----------------------------------------------
         Every sampler on this path adapts **per galaxy, inside the vmap**. The
-        rejected alternative (the removed ``Fitter.fit_batch``) ran one adaptation
+        rejected alternative ran one adaptation
         on the first galaxy and reused it for the rest; that is rejected
         because it makes each galaxy's step size a function of
         whichever galaxy happened to be first, so a galaxy's posterior would
@@ -2393,13 +2395,14 @@ class _CatalogFitterOriginal:
             all_line_err,
         )
         if n_dev > 1:
-            all_positions, all_divergent, all_fallback = self._sharded_vmap(
+            all_positions, all_divergent, all_fallback, *rest = self._sharded_vmap(
                 run_one, xs, dev_list, fitter._data_args
             )
         else:
-            all_positions, all_divergent, all_fallback = map_with_shared(
+            all_positions, all_divergent, all_fallback, *rest = map_with_shared(
                 run_one, xs, fitter._data_args, batch_size=K
             )
+        all_expansions = np.asarray(rest[0][:n_gal]) if rest else None
         all_positions = all_positions[:n_gal]
         n_returned = int(all_positions.shape[1]) // int(n_samples)
         all_divergent = all_divergent[:n_gal]
@@ -2468,6 +2471,14 @@ class _CatalogFitterOriginal:
         health_records, flagged = health.catalog_diagnostics(
             all_positions, all_divergent, n_returned, n_samples, health_names
         )
+        depth_stats = [{} for _ in range(n_gal)]
+        if all_expansions is not None:
+            for i in range(n_gal):
+                depth_stats[i] = _tree_depth_stats(all_expansions[i], max_num_doublings)
+                if problem := tree_depth_problem(depth_stats[i]["frac_max_depth"]):
+                    # The record's list is the one ``flagged`` holds for a flagged galaxy.
+                    health_records[i]["convergence_problems"].append(problem)
+                    flagged[i] = health_records[i]["convergence_problems"]
         if flagged:
             shown = "; ".join(f"galaxy {i}: {', '.join(p)}" for i, p in list(flagged.items())[:5])
             more = f" (and {len(flagged) - 5} more)" if len(flagged) > 5 else ""
@@ -2502,6 +2513,7 @@ class _CatalogFitterOriginal:
                     # this galaxy and its draws are the diagonal pass's own.
                     "metric_fallback": bool(all_fallback[i]),
                     **health_records[i],
+                    **depth_stats[i],
                     # Same three keys ``run_chees`` records for a single fit, so
                     # a catalog galaxy and a single fit of it report their
                     # geometry the same way. ``metric_condition`` is 1.0 with
