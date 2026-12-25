@@ -78,6 +78,7 @@ from tengri.config.exceptions import (
 from tengri.inference._engine_policy import ENGINE_POLICY, ENGINE_VERSION
 from tengri.inference._model_cache import _default_owner as _model_cache_owner
 from tengri.inference._sample_utils import check_posterior_method
+from tengri.inference._unit_check import refuse_other_units
 from tengri.inference.data_term import (
     DataTermContext,
     DataTermOptions,
@@ -2551,6 +2552,7 @@ class Fitter:
         #: fit if the auto-build were ever moved earlier. Recording the fact
         #: where it is known removes the dependence on statement order.
         self._likelihood_is_user_supplied = likelihood is not None
+        self._units_checked = False
 
         # ── Orchestrator opt-in (2026-05) ───────────────────────────
         # When True, route forward predictions through
@@ -4990,6 +4992,20 @@ class Fitter:
         from tengri.inference.mass_profile import resolve_profile_mass_for_method
 
         resolve_profile_mass_for_method(self, method, self._profile_mass_requested)
+
+        # Here and not in the loss builder: a profiled objective and a cached one skip that.
+        if not self._units_checked and not self._likelihood_is_user_supplied:
+            lines = self._resolved_line_fluxes()
+            refuse_other_units(
+                self.model,
+                self.data,
+                self.noise,
+                self.data_type,
+                presence=self.presence,
+                lines=None if lines is None else (lines.wavelengths, lines.fluxes, lines.errors),
+                redshift=self._runtime_redshift,
+            )
+            self._units_checked = True
 
         # #1671 made operational: this fit runs on a resolved precompute LUT,
         # so price the LUT's forward bias against this fit's SNR once, the
