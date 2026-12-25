@@ -27,6 +27,7 @@ from tengri.components.igm._params import (
     DEFAULT_DLA_Z,
     DEFAULT_IGM_BUBBLE_MPC,
     DEFAULT_IGM_DZ,
+    DEFAULT_IGM_F_SCALE,
     DEFAULT_IGM_LOG_NHI,
     DEFAULT_IGM_X_HI,
     DEFAULT_IGM_Z_MID,
@@ -1098,6 +1099,7 @@ def igm_absorption(
     dla_log_n_hi: float = DEFAULT_DLA_LOG_N_HI,
     dla_temp: float = DEFAULT_DLA_TEMP,
     dla_b_turb: float = DEFAULT_DLA_B_TURB,
+    igm_f_scale: float = DEFAULT_IGM_F_SCALE,
 ) -> jnp.ndarray:
     r"""Total observed-frame absorption: the single flat dispatch.
 
@@ -1144,6 +1146,12 @@ def igm_absorption(
     dla_z, dla_log_n_hi, dla_temp, dla_b_turb : float, optional
         DLA absorber redshift (0 → source ``z``), log10 H I column density
         [cm^-2], temperature [K], and turbulent Doppler velocity [km/s].
+    igm_f_scale : float, optional
+        Mean-IGM opacity scale multiplying the mean-IGM optical depth only
+        (:math:`T \mapsto T^{f}`, the Tacchella+2022 ``f_IGM``). Default
+        ``1.0`` leaves the mean IGM bit-identically unchanged. The Asada+2025
+        CGM damping wing, the patchy damping wing, and the separate DLA
+        absorber are NOT scaled. Default ``1.0``.
 
     Returns
     -------
@@ -1159,7 +1167,11 @@ def igm_absorption(
     ``igm_x_HI = 0`` the patchy path reduces bit-for-bit to the mean-IGM model.
     """
     return igm_mean_transmission(
-        wave_obs, z, igm_patchy=igm_patchy, igm_model=igm_model
+        wave_obs,
+        z,
+        igm_patchy=igm_patchy,
+        igm_model=igm_model,
+        igm_f_scale=igm_f_scale,
     ) * igm_parametric_factor(
         wave_obs,
         z,
@@ -1192,18 +1204,43 @@ def igm_mean_model(igm_patchy: bool, igm_model: str | None) -> str | None:
     return igm_model
 
 
+def has_mean_igm(igm_patchy: bool, igm_model: str | None) -> bool:
+    """Whether :func:`igm_mean_model` selects a mean IGM, i.e. ``igm_f_scale`` is read."""
+    return igm_mean_model(igm_patchy, igm_model) not in ("none", None)
+
+
+def scale_mean_transmission(t_model: jnp.ndarray, t_forest: jnp.ndarray, f: float) -> jnp.ndarray:
+    r"""Scale mean-forest opacity without scaling the other transmission.
+
+    .. math::
+
+       T_{model} = e^{-\\tau_{other}-\\tau_{forest}},\\quad
+       T_{forest} = e^{-\\tau_{forest}},\\quad
+       T = T_{model} e^{(f-1)\\log T_{forest}}
+         = e^{-\\tau_{other}-f\\tau_{forest}}.
+
+    At ``f == 1``, ``exp(0) == 1`` and the result is bit-identical to
+    ``t_model``. Its derivative with respect to ``f`` is
+    ``t_model * log(t_forest)``, nonzero at ``f == 1`` for absorbing pixels.
+    Where ``t_forest == 0``, the result is ``t_model`` (zero there) and the
+    gradient is finite.
+    """
+    safe = jnp.where(t_forest > 0.0, t_forest, 1.0)
+    return t_model * jnp.exp((f - 1.0) * jnp.log(safe))
+
+
 def igm_mean_transmission(
     wave_obs: jnp.ndarray,
     z: float,
     *,
     igm_patchy: bool = False,
     igm_model: str = "inoue",
+    igm_f_scale: float = DEFAULT_IGM_F_SCALE,
 ) -> jnp.ndarray:
     r"""The part of :func:`igm_absorption` that depends on wavelength and redshift alone.
 
-    This factor reads no free parameter, so the photometry LUT folds it into the
-    sub-band quadrature at build time, before the metallicity contraction, for
-    every IGM configuration; :func:`igm_parametric_factor` carries the rest.
+    The photometry LUT stores the ``f = 1`` table; ``igm_f_scale`` is applied
+    when that table is read. :func:`igm_parametric_factor` carries the rest.
 
     Parameters
     ----------
@@ -1217,6 +1254,14 @@ def igm_mean_transmission(
     igm_model : str, optional
         Registry key or alias of the mean-IGM model; ``"none"`` gives unit
         transmission.
+    igm_f_scale : float, optional
+        Mean-IGM opacity scale multiplying the mean-IGM optical depth,
+        :math:`T \mapsto T^{f}` (Tacchella+2022 ``f_IGM``). Default ``1.0``
+        leaves the mean IGM bit-identically unchanged. Applies to the Lyman
+        series forest and Lyman continuum of the mean-IGM models
+        (``inoue14``, ``madau``, ``meiksin06``, and the Inoue part of
+        ``asada25``); never to the Asada+2025 CGM damping wing, the patchy
+        damping wing, or the separate DLA absorber.
 
     Returns
     -------
@@ -1225,14 +1270,18 @@ def igm_mean_transmission(
 
     Notes
     -----
-    **JIT-compatible**: yes.
+    **JIT-compatible**: yes. At ``igm_f_scale == 1`` the transmission is
+    returned bit-identically, so the default scale is a no-op.
     """
     mean_model = igm_mean_model(igm_patchy, igm_model)
     if mean_model in ("none", None):
         # Mean IGM disabled (e.g. DLA-only, or a low-z fit with only a
-        # foreground absorber): start from unit transmission.
+        # foreground absorber): unit transmission, unaffected by the scale.
         return jnp.ones_like(wave_obs)
-    return resolve_igm_model(mean_model)(wave_obs, z)
+    canonical = _IGM_ALIASES.get(mean_model, mean_model)
+    t_model = resolve_igm_model(canonical)(wave_obs, z)
+    t_forest = igm_transmission(wave_obs, z) if canonical == "asada25" else t_model
+    return scale_mean_transmission(t_model, t_forest, igm_f_scale)
 
 
 def igm_parametric_factor(

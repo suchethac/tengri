@@ -4256,6 +4256,16 @@ class SEDModel(_ModelRuntime):
         ):
             raise self._free_agb_dust_lut_error("WavePrecomp / SpectrumPrecomp")
 
+        # The mean-IGM opacity scale (#3551): the WavePrecomp and SpectrumPrecomp
+        # tables fold the mean IGM in at f = 1 before any parameter value is known,
+        # so any other scale would be ignored there. Refused here for the same
+        # reason as the AGB weight above: deterministic, and the soft catch below
+        # would otherwise turn it into a model that builds and then fails.
+        if self._igm_f_scale_needs_exact() and (
+            self._approx.get("wave_precomp") or self._approx.get("spectrum_precomp")
+        ):
+            raise self._igm_f_scale_lut_error("WavePrecomp / SpectrumPrecomp")
+
         # Eagerly build + cache the component chain when SpectrumPrecomp is
         # active. The spectrum table build (precompute_spectrum_lattice) runs
         # numpy interpolation, so it MUST be constructed here from concrete
@@ -10174,6 +10184,39 @@ class SEDModel(_ModelRuntime):
         """Whether ``agb_dust_weight`` is a free parameter of this model (#2534)."""
         return bool(getattr(self.spec, "agb_dust", False)) and (
             "agb_dust_weight" in self.spec.free_params
+        )
+
+    def _igm_f_scale_needs_exact(self) -> bool:
+        """Whether ``igm_f_scale`` is free or fixed away from 1 (#3551).
+
+        The precompute tables fold the mean IGM in at the unit scale, so only a
+        model whose scale is ``Fixed(1.0)`` (or undeclared, with no mean IGM) can
+        use them.
+        """
+        if "igm_f_scale" in self.spec.free_params:
+            return True
+        return float(self.spec.get_fixed_values().get("igm_f_scale", 1.0)) != 1.0
+
+    @staticmethod
+    def _igm_f_scale_lut_error(table: str) -> PrecomputeRefusal:
+        """The refusal for a precompute table under a non-unit mean-IGM scale (#3551).
+
+        Parameters
+        ----------
+        table : str
+            Name of the table that cannot be built, e.g. ``"WavePrecomp"``.
+
+        Returns
+        -------
+        PrecomputeRefusal
+            Naming the exact path and the unit-scale alternative.
+        """
+        return PrecomputeRefusal(
+            f"A free or non-unit igm_f_scale cannot be represented in a {table} "
+            "table: the table folds the mean IGM in at igm_f_scale = 1, before any "
+            "parameter value is known. Use the exact path instead (approx=None, the "
+            "default; approx='auto' already resolves to it for this model), or leave "
+            "igm_f_scale at its default Fixed(1.0) to use a precompute table."
         )
 
     @staticmethod

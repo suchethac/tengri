@@ -34,6 +34,7 @@ from tengri.components.igm._params import (
     PARAMS as _IGM_PARAMS,
 )
 from tengri.components.igm.igm import (
+    has_mean_igm,
     igm_absorption,
     igm_mean_transmission,
     igm_parametric_factor,
@@ -823,7 +824,8 @@ class IGMSEDComponent(TemplateThreading):
             return derived  # exact path publishes no sub-band tensors
         wave_obs = node_waves.reshape(-1) * (1.0 + z)
         if folded is not None:
-            kwargs = _igm_kwargs(self, params)
+            # The parametric factor excludes the mean IGM and its opacity scale.
+            kwargs = {k: v for k, v in _igm_kwargs(self, params).items() if k != "igm_f_scale"}
             igm_nodes = derived.get("stellar_subband_waves_rest_igm_precomp", node_waves)
             factor = igm_parametric_factor(igm_nodes.reshape(-1) * (1.0 + z), z, **kwargs)
             factor = factor.reshape(node_waves.shape)
@@ -961,6 +963,10 @@ def _igm_kwargs(component: IGMSEDComponent, params: Mapping[str, jnp.ndarray]) -
 
     The keys of an active branch are indexed, so a missing one raises. A default here
     hid that no ``dla_*`` value reached this component.
+
+    ``igm_f_scale`` is included exactly when a mean IGM model is active
+    (:func:`~tengri.components.igm.igm.has_mean_igm`), the same condition under which
+    the parameter registry declares it.
     """
     names: tuple[str, ...] = ()
     if component.config.igm_patchy:
@@ -969,13 +975,15 @@ def _igm_kwargs(component: IGMSEDComponent, params: Mapping[str, jnp.ndarray]) -
         names += ("igm_z_mid", "igm_dz", "igm_log_nhi")
     if component.config.use_dla:
         names += ("dla_z", "dla_log_n_hi", "dla_temp", "dla_b_turb")
-    return {
+    kwargs: dict[str, Any] = {
         "igm_patchy": component.config.igm_patchy,
         "igm_model": component.config.igm_model,
         "igm_cgm_logistic": component.config.igm_cgm_logistic,
         "use_dla": component.config.use_dla,
-        **{name: params[name] for name in names},
     }
+    if has_mean_igm(component.config.igm_patchy, component.config.igm_model):
+        kwargs["igm_f_scale"] = params["igm_f_scale"]
+    return {**kwargs, **{name: params[name] for name in names}}
 
 
 # Register in the unified component dispatch table so build_components resolves

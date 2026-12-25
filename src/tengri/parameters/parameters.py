@@ -839,6 +839,8 @@ class Parameters:
         self._n_grid = n_grid
 
         # --- Build dynamic parameter registry ---
+        from tengri.components.igm.igm import has_mean_igm
+
         self._param_registry, self._defaults = _build_param_registry(
             mean_sfh_type,
             nebular=self.nebular_mode,
@@ -855,6 +857,7 @@ class Parameters:
             shock=self.shock,
             agb_dust=self.agb_dust,
             igm_patchy=self.igm_patchy,
+            igm_mean=self.apply_igm and has_mean_igm(self.igm_patchy, self.igm_model),
             igm_cgm_logistic=self.igm_cgm_logistic,
             dla=self.dla,
             met_mode=self.met_mode,

@@ -1,0 +1,2 @@
+Added
+- **Mean-IGM opacity scale `igm_f_scale`** (`#3551`). A model with a mean IGM now declares `igm_f_scale`, fixed at 1.0 by default, so existing fits are unchanged. Freeing it scales the mean forest and Lyman-continuum optical depth by a factor f with a Gaussian(1.0, 0.3) prior on [0, 2], the f_IGM of Tacchella et al. (2022). The exact path applies it; `approx=WavePrecomp()` and `SpectrumPrecomp()` refuse a free or non-unit scale for now, and `approx="auto"` picks the exact path for such a model.
