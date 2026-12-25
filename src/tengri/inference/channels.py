@@ -672,7 +672,9 @@ def _marginal_active(data, noise):
 def _spectrum_n_log_sigma(data, noise):
     if noise.lines is not None or noise.covariance != "diagonal":
         return None
-    return jnp.size(_part(data["data"], "spec", noise)) if noise.student_t else 0
+    if not noise.student_t:
+        return 0
+    return _n_present(_part(data["data"], "spec", noise), _spec_present(data))
 
 
 def _no_flux(data, noise):
