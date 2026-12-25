@@ -67,7 +67,7 @@ def _model_tables(model) -> dict:
 
 
 def _map_over_draws(
-    fn, samples, indices=None, *, owner, name, shared=None, chunk_size=_DRAW_CHUNK
+    fn, samples, indices=None, *, owner, name, runtime, shared=None, chunk_size=_DRAW_CHUNK
 ):
     """Evaluate ``fn`` on every posterior draw in bounded, jitted chunks.
 
@@ -78,8 +78,10 @@ def _map_over_draws(
     Parameters
     ----------
     fn : callable
-        ``dict -> pytree`` of one draw's parameters; must be jit-traceable. With
-        ``shared`` given, ``(dict, shared) -> pytree``.
+        ``dict -> pytree`` of one draw's parameters, ``runtime`` included; must be
+        jit-traceable. With ``shared`` given, ``(dict, shared) -> pytree``. It is reused
+        for other posteriors of ``owner``, so it must not read the posterior it was
+        written in.
     shared : pytree, optional
         Arguments every draw shares (the model tables), passed as jit inputs
         rather than captured by ``fn``.
@@ -95,6 +97,10 @@ def _map_over_draws(
     name : hashable
         Identifies ``fn`` among the kernels cached on ``owner``; must include every
         value ``fn`` closes over besides ``owner``.
+    runtime : dict
+        The posterior's :attr:`Posterior.runtime_values` (a galaxy's redshift), the same
+        for every draw. Merged into each draw's parameters as jit inputs, so galaxies
+        that share ``owner`` share the program and keep their own values.
     chunk_size : int
         Draws per compiled call.
 
@@ -102,6 +108,11 @@ def _map_over_draws(
     -------
     pytree
         Each leaf of ``fn``'s output with leading axis ``len(indices)``.
+
+    Raises
+    ------
+    TypeError
+        If ``fn`` closes over a :class:`Posterior`.
 
     Notes
     -----
@@ -111,6 +122,19 @@ def _map_over_draws(
     """
     from tengri.inference._model_cache import _default_owner
     from tengri.utils.batching import vmap_chunked
+
+    if any(isinstance(cell.cell_contents, Posterior) for cell in fn.__closure__ or ()):
+        raise TypeError(
+            f"the function mapped for {name!r} closes over a Posterior, but it is cached on the "
+            "model and reused for other galaxies. Take the galaxy's values from its arguments."
+        )
+
+    def _with_inputs(draw, inputs):
+        params = {**draw, **inputs["runtime"]}
+        return fn(params) if shared is None else fn(params, inputs["shared"])
+
+    runtime = {k: jnp.asarray(v) for k, v in runtime.items()}
+    inputs = {"runtime": runtime, "shared": shared}
 
     sel = None if indices is None else np.asarray(indices)
     if sel is None:
@@ -127,13 +151,15 @@ def _map_over_draws(
     signature = getattr(owner, "compile_signature", None)
     if callable(signature):
         namespace = _default_owner.get_or_compile_model(owner)
-        key = ("draw_map", name, chunk_size, signature())
+        key = ("draw_map", name, tuple(sorted(runtime)), chunk_size, signature())
         mapped = namespace.get(key)
         if mapped is None:
-            mapped = namespace[key] = vmap_chunked(fn, chunk_size=chunk_size, shared=shared)
+            mapped = namespace[key] = vmap_chunked(
+                _with_inputs, chunk_size=chunk_size, shared=inputs
+            )
     else:
-        mapped = vmap_chunked(fn, chunk_size=chunk_size, shared=shared)
-    return mapped(batch, shared=shared)
+        mapped = vmap_chunked(_with_inputs, chunk_size=chunk_size, shared=inputs)
+    return mapped(batch, shared=inputs)
 
 
 def _bundle_siblings(model, name: str, exclude=()) -> tuple[str, ...]:
@@ -288,17 +314,13 @@ class PosteriorProperties(ReadOnlyPropertyMapping, Mapping):
                 post._with_runtime(post.params), names=names, **tables
             )
         else:
-            # The kernel is cached on the model and serves every galaxy fitted with it, so this
-            # galaxy's runtime values (its redshift) are an argument, never a closure.
-            runtime = {k: jnp.asarray(v) for k, v in post.runtime_values.items()}
             values = _map_over_draws(
-                lambda p, sh: model.predict_properties(
-                    {**p, **sh["runtime"]}, names=names, **sh["tables"]
-                ),
+                lambda p, sh: model.predict_properties(p, names=names, **sh),
                 post.samples,
                 owner=model,
-                name=("properties", names, tuple(sorted(runtime))),
-                shared={"tables": tables, "runtime": runtime},
+                name=("properties", names),
+                runtime=post.runtime_values,
+                shared=tables,
                 chunk_size=_PROPERTY_CHUNK,
             )
         for key in names:
@@ -1262,6 +1284,7 @@ class Posterior:
                 "Refit with the model accessible."
             )
         del wavelength  # reserved for a future re-grid hook
+        model = self._model
 
         def _one(p: dict) -> dict:
             from tengri.forward.component_factory import state_to_sed_components
@@ -1272,18 +1295,26 @@ class Posterior:
             # call injected, not on anything the caller overrode -- the same
             # hazard Prediction/Catalog avoid by keeping a free-only params
             # dict alongside the merged one.
-            state = self._model.predict_state(self._with_runtime(p))
+            state = model.predict_state(p)
             return state_to_sed_components(state)
 
         if self.samples is None:
-            return _one(self.params)
+            return _one(self._with_runtime(self.params))
 
         # Sampling path: one orchestrator pass per draw, compiled in bounded chunks.
         sample_keys = [k for k, v in self.samples.items() if v.ndim >= 1]
         if sample_keys:
-            comp = _map_over_draws(_one, self.samples, owner=self._model, name="sed_components")
+            comp = _map_over_draws(
+                _one,
+                self.samples,
+                owner=model,
+                name="sed_components",
+                runtime=self.runtime_values,
+            )
         else:
-            comp = jax.tree_util.tree_map(lambda x: x[None], _one(self.samples))
+            comp = jax.tree_util.tree_map(
+                lambda x: x[None], _one(self._with_runtime(self.samples))
+            )
         return {**comp, "wavelength": comp["wavelength"][0]}
 
     def agn_fraction(self, wavelength=None) -> jnp.ndarray:
@@ -1446,8 +1477,10 @@ class Posterior:
         names = list(self.eline_names)
         wavelengths = [float(w) for w in np.asarray(self.eline_wavelengths)]
 
+        model = self._model
+
         def _ew_for_params(p: dict) -> jnp.ndarray:
-            sed = self._model._predict_rest_sed(p)
+            sed = model._predict_rest_sed(p)
             return jnp.stack(
                 [
                     equivalent_width(sed.wavelength, sed.sed, lc, window_aa, continuum_width_aa)
@@ -1457,13 +1490,13 @@ class Posterior:
 
         if self.samples is None:
             # MAP: one prediction.
-            ew_arr = np.asarray(_ew_for_params(self.params))
+            ew_arr = np.asarray(_ew_for_params(self._with_runtime(self.params)))
             return {name: (float(ew_arr[i]),) * 3 for i, name in enumerate(names)}
 
         # Sampling: predict per draw, then take percentiles over draws.
         keys = [k for k, v in self.samples.items() if v.ndim >= 1]
         if not keys:
-            ew_arr = np.asarray(_ew_for_params(self.params))
+            ew_arr = np.asarray(_ew_for_params(self._with_runtime(self.params)))
             return {name: (float(ew_arr[i]),) * 3 for i, name in enumerate(names)}
 
         ew_name = (
@@ -1473,7 +1506,13 @@ class Posterior:
             tuple(wavelengths),
         )
         ew_samples = np.asarray(
-            _map_over_draws(_ew_for_params, self.samples, owner=self._model, name=ew_name)
+            _map_over_draws(
+                _ew_for_params,
+                self.samples,
+                owner=model,
+                name=ew_name,
+                runtime=self.runtime_values,
+            )
         )
 
         result: dict[str, tuple[float, float, float]] = {}
@@ -2020,18 +2059,19 @@ class Posterior:
         data_arr = jnp.asarray(data)
         noise_arr = jnp.asarray(noise)
 
-        tables = _model_tables(self._model)
+        model = self._model
+        tables = _model_tables(model)
 
         def _predict_one(p: dict, sh) -> jnp.ndarray:
-            return jnp.asarray(self._model.predict_photometry(self._with_runtime(p), **sh))
+            return jnp.asarray(model.predict_photometry(p, **sh))
 
         if self.samples is None:
-            preds = _predict_one(self.params, tables)[None, :]
+            preds = _predict_one(self._with_runtime(self.params), tables)[None, :]
         else:
             sample_keys = [k for k, v in self.samples.items() if v.ndim >= 1]
             n_total = int(self.samples[sample_keys[0]].shape[0]) if sample_keys else 0
             if not sample_keys or n_total == 0:
-                preds = _predict_one(self.params, tables)[None, :]
+                preds = _predict_one(self._with_runtime(self.params), tables)[None, :]
             else:
                 if n_samples is None or n_samples >= n_total:
                     indices = np.arange(n_total)
@@ -2045,8 +2085,9 @@ class Posterior:
                     _predict_one,
                     self.samples,
                     indices=indices,
-                    owner=self._model,
+                    owner=model,
                     name="posterior_predictive",
+                    runtime=self.runtime_values,
                     shared=tables,
                 )
 
