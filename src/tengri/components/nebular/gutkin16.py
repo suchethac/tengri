@@ -580,7 +580,8 @@ class Gutkin16Backend(NebularBackendDefaults):
             Dust share of the non-escaping ionizing budget [dimensionless, 0 to 1].
             Default 0.
         sed_unit_log10 : float, optional
-            Log10 SED unit divisor [dex]. Default 0.
+            Log10 SED unit divisor [dex]. Default 0. Only 0.0 and
+            ``SED_UNIT_LOG10_F32`` (a division by exactly 2**100) are valid.
 
         Returns
         -------
@@ -653,7 +654,8 @@ class Gutkin16Backend(NebularBackendDefaults):
         line_sigma_kms : float, optional
             Gaussian line width [km/s]. Default 0.
         sed_unit_log10 : float, optional
-            Log10 SED unit divisor [dex]. Default 0.
+            Log10 SED unit divisor [dex]. Default 0. Only 0.0 and
+            ``SED_UNIT_LOG10_F32`` (a division by exactly 2**100) are valid.
 
         Returns
         -------

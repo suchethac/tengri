@@ -482,7 +482,8 @@ class ShockNebular(SEDModelComponent):
         sed_unit_log10 : float, optional
             log10 of the SED unit the shock emission is returned in [dex]
             (#1388): ``sed_shock`` is ``L_nu / 10**sed_unit_log10``. Default
-            0.0, physical [erg/s/Hz]; the unit-0.0 float64 path adds no op.
+            0.0, physical [erg/s/Hz]; the unit-0.0 float64 path adds no op. Only 0.0 and
+            ``SED_UNIT_LOG10_F32`` (a division by exactly 2**100) are valid.
 
         Returns
         -------
@@ -571,6 +572,19 @@ class ShockNebular(SEDModelComponent):
         out = self._publish_band_lines(state, out, params, template_data)
         return self._add_catalog_lines(state, out, params, template_data)
 
+    def _rendered_band_lines(self, p, sed_in, log_nion, templates, sed_unit_log10):
+        """Rendered centers [Å], widths [km/s], log10 luminosities [dex, erg/s] and amplitudes.
+
+        The log luminosities are physical; ``amp`` carries the unit of ``sed_shock``
+        (#1388), as the nebular component's ``line_band_amp`` does.
+        """
+        waves, lums, log_scale = self._anchored_lines(p, sed_in, log_nion, templates)
+        log_lums, amp = split_amplitude(lums, log_scale)
+        if sed_unit_log10 != 0.0:
+            amp = amp / 2.0**100
+        centers, sigma = rendered_line_centers_and_widths(waves, self._line_kinematics(p))
+        return centers, sigma, log_lums, amp
+
     def _publish_band_lines(self, state_in, state_out, params, template_data):
         """Publish the shock lines the exact band projection takes off the node grid (#4255).
 
@@ -584,11 +598,13 @@ class ShockNebular(SEDModelComponent):
             if state_in.sed_intrinsic is not None
             else jnp.zeros_like(state_in.wave)
         )
-        waves, lums, log_scale = self._anchored_lines(
-            p, sed_in, state_in.derived["log_nion"], self.threaded_templates(template_data)
+        centers, sigma, log_lums, amp = self._rendered_band_lines(
+            p,
+            sed_in,
+            state_in.derived["log_nion"],
+            self.threaded_templates(template_data),
+            state_in.sed_unit_log10,
         )
-        log_lums, amp = split_amplitude(lums, log_scale)
-        centers, sigma = rendered_line_centers_and_widths(waves, self._line_kinematics(p))
         return state_out.with_(
             derived=state_out.derived.with_(
                 shock_line_band_waves=centers,
@@ -724,11 +740,13 @@ class ShockNebular(SEDModelComponent):
 
                 z = jnp.asarray(p["redshift"])
                 band_spec = state.derived["phot_band_spec"]
-                waves, lums, log_scale = self._anchored_lines(
-                    p, sed_in, log_nion, self.threaded_templates(template_data)
+                centers, sigma, log_lums, amp = self._rendered_band_lines(
+                    p,
+                    sed_in,
+                    log_nion,
+                    self.threaded_templates(template_data),
+                    state.sed_unit_log10,
                 )
-                log_lums, amp = split_amplitude(lums, log_scale)
-                centers, sigma = rendered_line_centers_and_widths(waves, self._line_kinematics(p))
                 bands = [
                     lines_band_lnu(
                         log_lums, spec_line_response(band_spec, centers, frame_z, sigma), amp

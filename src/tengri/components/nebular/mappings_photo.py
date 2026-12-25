@@ -1039,7 +1039,8 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
         neb_fesc_lya : float, optional
             Ly-alpha specific escape fraction [0, 1]. Default: 0.0.
         sed_unit_log10 : float, optional
-            SED unit [dex]. Default: 0.0.
+            log10 of the SED unit [dex]. Default: 0.0. Only 0.0 and
+            ``SED_UNIT_LOG10_F32`` (a division by exactly 2**100) are valid.
 
         Returns
         -------

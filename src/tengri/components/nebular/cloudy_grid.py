@@ -1219,7 +1219,8 @@ class CloudyGridBackend(NebularBackendDefaults):
             Default 0.0 (#2436).
         sed_unit_log10 : float, optional
             log10 of the SED unit [dex]; the return is L_nu / 10**sed_unit_log10.
-            Default 0.0 (physical erg/s/Hz).
+            Default 0.0 (physical erg/s/Hz). Only 0.0 and
+            ``SED_UNIT_LOG10_F32`` (a division by exactly 2**100) are valid.
 
         Returns
         -------
