@@ -101,6 +101,9 @@ OTHER_WORKFLOW_JOBS: dict[str, dict[str, tuple[str, str]]] = {
             "pull_request.draft",
         ),
     },
+    "bench-compare.yml": {
+        "compare": ("advisory base-vs-head perf comparison on pull requests", "pull_request"),
+    },
     "notebooks.yml": {
         "list": ("schedule, dispatch or an opt-in label", "github.event_name == 'schedule'"),
         "execute": ("schedule, dispatch or an opt-in label", "github.event_name == 'schedule'"),

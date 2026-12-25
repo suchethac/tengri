@@ -21,6 +21,7 @@ conventions.
 |---|---|
 | `scripts/benchmark_device_matrix.py` | CPU vs GPU, float64 vs float32, across prediction, gradients and inference |
 | `scripts/benchmark_forward_model.py` | Forward photometry: exact vs WavePrecomp across all emitters and 3 SFH families |
+| `scripts/benchmark_compare_refs.py` | Base-vs-head comparison of `predict_photometry` forward/gradient cost between two refs or result files (PR gate, advisory) |
 | `scripts/benchmark_components.py` | Per-component (stellar, dust, nebular, AGN, ...) wall-clock timing |
 | `scripts/benchmark_jit_compile.py` | Population-scale JIT compile time vs N galaxies, batching strategies |
 | `scripts/benchmark_jit_real_path.py` | Compile time on the production forward-model path |
@@ -51,6 +52,7 @@ JAX_PLATFORMS=cpu python bench/scripts/benchmark_forward_model.py
 python -m tengri.bench list                          # see all
 python -m tengri.bench help forward_model            # script docstring
 python -m tengri.bench forward_model                 # run it
+python -m tengri.bench compare_refs --results a.jsonl b.jsonl   # base-vs-head table
 ```
 
 The dispatcher catalogue lives in
