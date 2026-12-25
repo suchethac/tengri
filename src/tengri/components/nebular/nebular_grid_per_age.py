@@ -51,6 +51,7 @@ from tengri.components.nebular.nebular_grid_precompute import (
 )
 from tengri.config.exceptions import PrecomputeRefusal, TengriError
 from tengri.forward.energy_balance import bolometric_absorbed
+from tengri.observation.line_projection import grid_share
 from tengri.utils.blas_threads import single_thread_blas
 from tengri.utils.physics_constants import C_AA
 from tengri.utils.scale import apply_log10_scale, pow10
@@ -488,22 +489,24 @@ def _core_row(setup: PerAgeSetup, row) -> dict:
                 "a photoionized backend, which publishes the nebular continuum."
             )
         out["sed_pp"] = _per_photon(sed_neb, valid, neg)
-        out.update(_line_pieces(state.derived, sed_neb, valid, neg))
+        out.update(_line_pieces(state.derived, sed_neb, valid, neg, state.wave))
     return out
 
 
-def _line_pieces(derived, sed_neb, valid, neg) -> dict:
+def _line_pieces(derived, sed_neb, valid, neg, wave) -> dict:
     """The rendered lines of one node: their deposit on the grid and their luminosities (#4255).
 
     The sub-band channels read each line through its Gaussian profile, so the SED's line deposit
     (``line_band_deposit``) comes off the node SED and the
-    lines enter analytically. Empty when the nebular component published no line pieces.
+    lines enter analytically, each with the share of its profile that lies on the grid
+    ``wave`` [Angstrom]. Empty when the nebular component published no line pieces.
     """
     keys = ("line_band_waves", "line_sigma_kms", "log_line_band_lums", "line_band_deposit")
     waves, sigma, log_lums, deposit = (derived.get(k) for k in keys)
     amp = derived.get("line_band_amp")
     if any(v is None for v in (waves, sigma, log_lums, deposit, amp)):
         return {}
+    amp = amp * grid_share(wave, waves, sigma)
     n_age = sed_neb.shape[0]
     log_lums = jnp.broadcast_to(jnp.asarray(log_lums), (n_age, jnp.shape(waves)[0]))
     return {

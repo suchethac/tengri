@@ -1,0 +1,2 @@
+Fixed
+- An emission line at or beyond the end of the SED wavelength grid now contributes the same light to a band on the fast photometry paths (`WavePrecomp`, `FeaturePrecomp`) as on the exact path: only the part of its profile that lies on the grid. The fast paths added the whole line. Photometry changes only with an SSP grid of your own that ends at or below a line a filter covers, for the `cloudy`, `cb19` and `gutkin16` nebular types and for shock emission.
