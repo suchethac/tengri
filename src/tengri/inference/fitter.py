@@ -44,8 +44,10 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import threading
 import time
+import warnings
 import weakref
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
@@ -66,7 +68,7 @@ logger = logging.getLogger(__name__)
 import jax.numpy as jnp
 
 from tengri._cache_keys import derive_key
-from tengri.components.nebular.nebular_grid_precompute import _is_per_age_cue
+from tengri.components.nebular.nebular_grid_precompute import _is_per_age_cue, nebular_grid_axes
 from tengri.config.exceptions import (
     BackendError,
     ParameterError,
@@ -85,6 +87,7 @@ from tengri.inference.data_term import (
     resolve_data_term_options,
     without_lines,
 )
+from tengri.inference.evaluation_count import likelihood_evaluations
 from tengri.inference.jit_engine import build_jit_engine
 from tengri.inference.loss_functions import (
     build_loglikelihood_fn,
@@ -2166,97 +2169,55 @@ def _refuse_uncovered_bands(model, data, noise, presence, data_type=None, redshi
         )
 
 
-#: Per-age table build cost, scaled by the table's cells (nodes x ages) and by its channels and
-#: lines. Two measured points on the 22 x 16 x 16 default grid with 93 ages (5632 x 93 cells):
-#: 6 bands and 138 lines, 374.8 s wall; quickstart ugriz photometry only (5 bands), about 6 s.
-#: Channels per band with K sub-bands: 2 (observed, rest) + 4K (sub-band and product), plus 2 for
-#: the energy balance. The per-channel and per-line costs below reproduce both points.
-_PER_AGE_REF_CELLS = 5632 * 93
-_PER_AGE_S_PER_CELL_CHANNEL = 6.0 / (_PER_AGE_REF_CELLS * 112)
-_PER_AGE_S_PER_CELL_LINE = (374.8 - 134 * 6.0 / 112) / (_PER_AGE_REF_CELLS * 138)
-#: Saving per Cue likelihood evaluation with the table: 11.2 ms exact against 2.7 ms (value and
-#: gradient, line case, 2026-12-11). A conservative floor for the photometry case, where the
-#: measured saving is larger (approx=None 14.7 ms, table path a few ms).
-_PER_AGE_SAVED_S_PER_EVAL = 8.5e-3
-#: Shortcut: mean gradient evaluations per NUTS draw. Verify against the measured tree depth.
-_NUTS_EVALS_PER_DRAW = 8
-#: Shortcut: value-and-gradient evaluations per L-BFGS iteration, including line search.
-_MAP_EVALS_PER_STEP = 2
-
-
-def _per_age_build_seconds(model) -> float:
-    """Estimated wall time of the per-age table on this model, from its cells and channels.
-
-    Cells are the default grid's nodes (metallicity nodes x 16 x 16) times the SSP ages. Channels
-    are 2 per band plus 4K per band for K sub-bands, plus 2 for the energy balance; lines are the
-    observation's line fluxes. K is the WavePrecomp sub-band count, 5 when none is set (the
-    calibration grid's value).
-    """
-    # shortcut: the metallicity axis is the shipped default grid's 22 nodes; a prior or an SSP
-    # with another node count is not read here. The 16 x 16 gas axes are the grid default.
-    cells = 22 * 16 * 16 * len(model.ssp_data.ssp_lg_age_gyr)
-    obs = model.observation
-    n_bands = len(obs.photometry.filters) if obs.photometry is not None else 0
-    n_lines = len(obs.line_fluxes.names) if obs.line_fluxes is not None else 0
-    k = next(
-        (getattr(c, "n_subbands", None) for c in model.approx_configs if _is_wave_precomp(c)),
-        None,
-    )
-    k = 5 if k is None else int(k)
-    n_channels = 2 * n_bands * (1 + 2 * k) + 2
-    return cells * (_PER_AGE_S_PER_CELL_CHANNEL * n_channels + _PER_AGE_S_PER_CELL_LINE * n_lines)
-
-
-def _is_wave_precomp(config) -> bool:
-    from tengri.forward.sed_model import WavePrecomp
-
-    return isinstance(config, WavePrecomp)
+#: Cost of building the per-age table, in the fit evaluations (value and gradient) it repays.
+#: Build and saving were timed in one process per model on four CPU cores, 2026-12-25, so the
+#: ratio does not depend on the machine. The first term is the compile, the second one grid node:
+#:
+#: - one free gas axis (21 nodes), 107 ages: 415 to 1,000 evaluations (build 35 to 95 s, 55 to
+#:   95 ms saved per gradient);
+#: - three free gas axes (5,632 nodes), 93 ages: about 21,000 for 5 and for 12 bands (build 810
+#:   and 1,280 s extrapolated from 8 of 704 chunks; 38 and 60 ms saved).
+#:
+#: More bands or ages raise the build and the saving alike, so neither enters. Line fluxes raise
+#: the saving at least as much as the build (2.3, 2.8, 2.0 and 0.7 evaluations per node with 0,
+#: 10, 40 and 93 lines on one model), so they do not enter either.
+_PER_AGE_BUILD_EVALS = 800
+_PER_AGE_EVALS_PER_NODE = 3.7
 
 
 def _per_age_break_even(model) -> float:
-    """Likelihood evaluations at which the table repays its build (build time / saving)."""
-    return _per_age_build_seconds(model) / _PER_AGE_SAVED_S_PER_EVAL
+    """Likelihood evaluations at which the per-age table of this model repays its build.
 
-
-def _per_age_evaluations(method: str, kwargs: Mapping) -> int:
-    """Likelihood evaluations a fit makes, from its method and settings.
-
-    MCMC: chains x (warmup + samples) x :data:`_NUTS_EVALS_PER_DRAW`. MAP: restarts x steps x
-    :data:`_MAP_EVALS_PER_STEP`. Laplace, VI and nested sampling count as zero and decline.
+    The table has one node per combination of its free ionization parameters, so a model with
+    one such parameter builds in under two minutes and one with three in a quarter of an hour.
     """
-    if method == "map":
-        return (
-            int(kwargs.get("n_restarts") or 1)
-            * int(kwargs.get("n_steps", 0))
-            * _MAP_EVALS_PER_STEP
-        )
-    if not method.startswith("mcmc"):
-        return 0
-    chains = int(kwargs.get("n_chains") or 1)
-    draws = int(kwargs.get("n_warmup", 0)) + int(kwargs.get("n_samples", 0))
-    return chains * draws * _NUTS_EVALS_PER_DRAW
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # the build itself reports an unbounded prior
+        _, axes, _ = nebular_grid_axes(model)
+    nodes = math.prod(len(axis) for axis in axes)
+    return _PER_AGE_BUILD_EVALS + _PER_AGE_EVALS_PER_NODE * nodes
 
 
-def _per_age_gate(model, evaluations: int) -> tuple[bool, str]:
+def _per_age_gate(model, evaluations: int | None) -> tuple[bool, str]:
     """Decide whether to build the deferred per-age table.
 
     ONE implementation, used by ``Fitter._decide_per_age_table`` and by the
     batch surfaces (CatalogFitter, PopulationFitter). Returns ``(build, message)``
     where ``message`` is non-empty only when declining.
 
-    The break-even is table-build seconds divided by seconds saved per
-    evaluation. Below it, the exact path serves the fit and the caller should
-    record the decline.
+    The break-even is the build time in units of the time one evaluation saves
+    (:func:`_per_age_break_even`). Below it, the exact path serves the fit and the caller should
+    record the decline. An unknown count (``None``) builds: the build is a bounded
+    cost, while a wrong decline slows every evaluation of the fit.
     """
+    if evaluations is None:
+        return True, ""
     need = _per_age_break_even(model)
     if evaluations >= need:
         return True, ""
     message = (
         f"per-age table not built: this fit makes {evaluations} likelihood evaluations, "
-        f"below the {need:.0f} break-even (table build "
-        f"{_per_age_build_seconds(model):.1f} s at "
-        f"{_PER_AGE_SAVED_S_PER_EVAL * 1e3:.1f} ms saved per evaluation); the exact "
-        "path serves it"
+        f"below the {need:.0f} break-even at which building it pays off; the exact path serves it"
     )
     return False, message
 
@@ -3236,10 +3197,10 @@ class Fitter:
     def _decide_per_age_table(self, method: str, kwargs: Mapping) -> bool:
         """Build the deferred per-age table when this fit's evaluations repay it; else decline.
 
-        ``kwargs`` are the run's merged settings (the method's defaults under the caller's), the
-        same mapping the sampler reads, so the count and the run agree on every default.
+        The count reads the method's own runner for every setting ``kwargs`` leaves out, so the
+        count and the run agree on every default.
         """
-        evals = _per_age_evaluations(method, kwargs)
+        evals = likelihood_evaluations(method, kwargs, n_dim=int(self.spec.n_latent))
         build, message = _per_age_gate(self._model_store, evals)
         if build:
             self._per_age_declined = False
@@ -3285,7 +3246,7 @@ class Fitter:
             return model
         if defer_per_age and approx == "auto" and _is_per_age_cue(model):
             # The per-age table is built eagerly, so it waits for run(), which knows the
-            # sampler's evaluation count (see _per_age_evaluations). Until then: exact.
+            # sampler's evaluation count (see likelihood_evaluations). Until then: exact.
             self._per_age_deferred = True
             self._per_age_declined = True  # cleared at the end of __init__
             return model
@@ -5100,7 +5061,7 @@ class Fitter:
         # enough likelihood evaluations to repay the build; otherwise the exact path serves
         # the fit and the decline is recorded with its count.
         if getattr(self, "_per_age_deferred", False):
-            self._decide_per_age_table(method, kwargs)
+            self._decide_per_age_table(method, {**kwargs, "init_from": init_from})
 
         # Strip any stale vi_flavor kwarg that callers may pass (no longer used)
         kwargs.pop("vi_flavor", None)
