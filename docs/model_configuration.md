@@ -269,12 +269,14 @@ met={'type': 'table'}  # all_params defaults to Fixed(DEFAULT)
 met={'type': 'ramp', 'logzsol_0': Fixed(-0.3), 'logzsol_1': Free}  # two-knot ramp
 met={'type': 'bins', 'all_params': Fixed(DEFAULT), 'met_bin_edges_log_yr': [6.0, 8.0, 9.5]}  # custom ladder
 met={'alpha_fe_evolving': True, 'alpha_fe_old': Uniform(0.0, 0.6), 'alpha_fe_young': Fixed(0.0)}  # [α/Fe] ramp, 4-D grid
+met={'type': 'massmap_box', 'logzsol_final': FREE}  # closed box: start at -2.0, final value free
 ```
 
 **Gotchas:**
 - Metallicity is **separate from star formation**. `met=` selects SSP templates; `neb={'type': ..., 'logZ_gas': ...}` drives nebular emission independently.
 - Default `met_logzsol = 0.0` (solar). The SSP grid uses absolute `log10(Z)` internally, with a Zsun offset (Asplund 2009).
 - A tabulated (per-SSP-age) `met=` beside a non-tabulated `sfh` warns but does not raise.
+- `'massmap_box'` is a closed box, which cannot lower its metallicity. `logzsol_start` defaults to `Fixed(-2.0)` and `logzsol_final` to `Fixed(0.0)`. A model whose priors let the final value fall below the start raises `ParameterError` at build; this includes `'all_params': FREE`, so write `met={'type': 'massmap_box', 'logzsol_start': Fixed(-2.0), 'all_params': FREE}`, or give the two parameters priors that do not overlap. On an SSP grid whose lowest metallicity is above -2.0 (the BaSTI/MILES and Padova/MILES grids) the default start is clipped to the grid floor and a warning says so; set `logzsol_start` to a value inside the grid to avoid it.
 
 
 ### AGB circumstellar dust shell: `agb_dust`

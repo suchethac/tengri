@@ -493,7 +493,11 @@ _register(
                 "log10(Z/Zsun) at the oldest age (Zstart)",
                 _always_true,
                 "",
-                Uniform(-2.0, 0.2),
+                # Fixed at the bottom of its range so the default history can
+                # only rise; SEDModel.build refuses supports that let the final
+                # value fall below the start (#4561).
+                Fixed(-2.0),
+                Uniform(-2.0, 0.2, "Start metallicity (oldest stars)", default=-2.0),
             ),
             "met_logzsol_final": MetParamDef(
                 "log10(Z/Zsun) at present day (Zfinal)",

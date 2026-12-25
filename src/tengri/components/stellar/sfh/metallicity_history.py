@@ -423,6 +423,13 @@ def massmap_box_metallicity(
 
     **Gradient-safe**: yes, all operations are differentiable (uses jnp.log with safe clipping).
 
+    **Build rule:** a closed box with a positive yield cannot lower its
+    metallicity, so no falling history is defined. ``SEDModel.build`` refuses a
+    ``massmap_box`` model whose priors allow
+    ``met_logzsol_final < met_logzsol_start``. ``met_logzsol_start``
+    defaults to ``Fixed(-2.0)``, the bottom of the range of ``met_logzsol_final``,
+    so freeing the final value alone builds.
+
     **Physics:**
 
     The Lynden-Bell closed-box model with fixed yield ρ yields:

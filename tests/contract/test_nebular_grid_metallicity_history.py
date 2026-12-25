@@ -96,7 +96,16 @@ def _worst_band_error(fit, exact):
 
 @pytest.mark.parametrize("kind", _HISTORIES)
 def test_free_history_drops_the_grid(ssp, kind):
-    model = _build(ssp, {"type": kind, "all_params": FREE})
+    # massmap_box: fix the start at its default (-2.0) so the start prior's
+    # upper bound equals the final prior's lower bound; freeing both on the
+    # full Uniform(-2.0, 0.2) support would cross and the build refuses a
+    # falling history (issue #4561). final stays free, so a free history is
+    # still exercised.
+    if kind == "massmap_box":
+        met = {"type": "massmap_box", "logzsol_start": Fixed(-2.0), "all_params": FREE}
+    else:
+        met = {"type": kind, "all_params": FREE}
+    model = _build(ssp, met)
     free_met = {n for n in model.spec.free_params if n.startswith("met_")}
     assert free_met - {"met_logzsol"}
     assert set(grid_baked_free_params(model.spec)) == free_met - {"met_logzsol"}
