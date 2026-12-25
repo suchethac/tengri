@@ -84,3 +84,7 @@ def test_a_configuration_object_cites_its_dust_emission_and_agn_blocks():
     keys = {c.key for c in collect_citations(config)}
     assert set(Bibliography.from_object(config).keys) == keys
     assert {"dale2014", "kubota_done2018", "skirtor"} <= keys
+
+
+def test_the_mappings_shock_cites_both_papers_its_menu_names():
+    assert sorted(cite(key).year for key in SHOCK_CITATIONS["mappings"]) == [2008, 2017]

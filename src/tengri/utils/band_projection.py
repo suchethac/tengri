@@ -35,7 +35,13 @@ import numpy as np
 from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.scale import representable_denominator
 
-__all__ = ["BandSpec", "delta_line_matrix", "line_band_weights", "project_bands"]
+__all__ = [
+    "BandSpec",
+    "delta_line_matrix",
+    "line_band_weights",
+    "line_band_weights_padded",
+    "project_bands",
+]
 
 
 @dataclass(frozen=True, eq=False)
@@ -357,13 +363,159 @@ def line_band_weights(
     return jnp.stack(cols, axis=-1)
 
 
-def _gaussian_line_response(obs, z, sigma_kms, fw, ft, norm, convention, per_hz):
+def line_band_weights_padded(
+    line_waves_rest: Any,
+    fw_padded: Any,
+    ft_padded: Any,
+    z: Any,
+    convention: FilterConvention,
+    sigma_kms: Any = None,
+) -> Any:
+    r"""Band response of emission lines through zero-padded filter rows, in one vmap.
+
+    The runtime twin of :func:`line_band_weights` (``per_hz=True``) for a filter stack that is
+    already padded for the exact projection (:func:`~tengri.observation.photometry.pad_filters`):
+    the same Gaussian-in-:math:`\ln\lambda` response, one filter per vmap lane, with every
+    padded row made ascending first. A fully padded-out row returns 0.
+
+    Parameters
+    ----------
+    line_waves_rest : array_like, shape (n_lines,)
+        Rest wavelengths of the lines as the SED renders them [Angstrom].
+    fw_padded, ft_padded : array_like, shape (n_filters, max_len)
+        Zero-padded observed-frame filter wavelengths [Angstrom] and transmission.
+    z : float or jax.Array
+        Redshift; may be traced.
+    convention : FilterConvention
+        Bandpass weight (static).
+    sigma_kms : array_like, shape (n_lines,) or scalar, optional
+        Velocity dispersion [km/s]; ``None`` is a delta line.
+
+    Returns
+    -------
+    jax.Array, shape (n_lines, n_filters)
+        Response of a unit line luminosity [erg/s] to the band-averaged :math:`L_\nu` [1/Hz].
+
+    Notes
+    -----
+    **JIT/grad/vmap-safe.** Agrees with :func:`line_band_weights` on unpadded filters up to the
+    8 sigma window truncation, about 1e-15 of the local response.
+    """
+    from tengri.observation.photometry import _ascending_padded_filter
+    from tengri.utils.filter_convention import filter_weight, photon_relative_weight
+    from tengri.utils.physics_constants import C_AA, C_KM_S
+
+    line_waves = jnp.asarray(line_waves_rest)
+    z = jnp.asarray(z)
+    obs = (1.0 + z) * line_waves
+    fw_asc, ft_asc = jax.vmap(_ascending_padded_filter)(
+        jnp.asarray(fw_padded), jnp.asarray(ft_padded)
+    )
+    n_seg = fw_asc.shape[-1] - 1
+
+    def _delta_and_norm(fw, ft):
+        norm = jnp.trapezoid(ft * filter_weight(fw, convention), fw)
+        norm_safe = jnp.where(norm > 0.0, norm, 1.0)
+        trans = jnp.interp(obs, fw, ft, left=0.0, right=0.0)
+        rel = photon_relative_weight(obs, convention)
+        return line_waves * trans * rel / (C_AA * norm_safe), norm_safe
+
+    delta, norm = jax.vmap(_delta_and_norm)(fw_asc, ft_asc)  # (n_filters, n_lines), (n_filters,)
+    if sigma_kms is None:
+        return delta.T
+    from tengri.utils.gaussian_segments import positive_width
+
+    positive, width = positive_width(jnp.asarray(sigma_kms) / C_KM_S)
+    first, last = jax.vmap(lambda fw: _line_span(fw, obs, width))(fw_asc)  # (n_filters, n_lines)
+    chunk = min(LINE_WINDOW_SEGMENTS, n_seg)
+    n_chunks = -(-n_seg // chunk)
+
+    def _chunk(c):
+        start = first + c * chunk
+
+        def _one(fw, ft, nrm, s0, last_f):
+            _, gauss = _gaussian_line_response(
+                obs,
+                z,
+                sigma_kms,
+                fw,
+                ft,
+                nrm,
+                convention,
+                True,
+                window_start=s0,
+                window=chunk,
+                window_last=last_f,
+            )
+            return gauss
+
+        return jax.vmap(_one)(fw_asc, ft_asc, norm, start, last)
+
+    # Chunks run in sequence and only while some line still has segments left in its
+    # +-8 sigma span: a narrow line is one chunk, a broad line on a finely sampled table
+    # several. The while-style scan counts its body once in a compiled-FLOP census.
+    def _body(acc, c):
+        needed = jnp.any(last - first + 1 > c * chunk)
+        added = jax.lax.cond(needed, lambda: _chunk(c), lambda: jnp.zeros_like(delta))
+        return acc + added, None
+
+    gauss, _ = jax.lax.scan(_body, jnp.zeros_like(delta), jnp.arange(n_chunks))
+    return jnp.where(jnp.broadcast_to(positive, obs.shape)[None, :], gauss, delta).T
+
+
+#: Segments each line reads per chunk, and the half-width of the profile the chunks must span
+#: [sigma]. A line reads one chunk, and further chunks only while its span runs on.
+LINE_WINDOW_SEGMENTS = 12
+#: 8 sigma, not 6: the windowed path drops the Gaussian tail beyond the last segment it reads,
+#: erfc(6/sqrt(2)) = 2e-9 of the local response at 6 sigma, which the dense
+#: :func:`line_band_weights` (and the LUT built on it) keeps. At 8 sigma the dropped tail is
+#: 1.2e-15, below float64 resolution of the sum.
+_LINE_WINDOW_SIGMA = 8.0
+
+
+def _line_span(fw, obs, width):
+    """First and last filter segment within +-8 sigma of each line (ln-lambda width).
+
+    8 sigma so that the tail dropped beyond the span (1.2e-15) is below float64 resolution.
+
+    The zero-width pad of an ascending padded row (:func:`_ascending_padded_filter`) holds no
+    light and is never part of a span.
+    """
+    lo = obs * jnp.exp(-_LINE_WINDOW_SIGMA * width)
+    hi = obs * jnp.exp(_LINE_WINDOW_SIGMA * width)
+    last_node = jnp.searchsorted(fw, fw[-1], side="left")  # the row's last real node
+    top = jnp.where(last_node > 1, last_node - 1, 0)  # its last real segment
+    first = jnp.searchsorted(fw, lo, side="right") - 1
+    last = jnp.searchsorted(fw, hi, side="left")
+    first = jnp.where(first < 0, 0, jnp.where(first > top, top, first))
+    last = jnp.where(last < first, first, jnp.where(last > top, top, last))
+    return first, last
+
+
+def _gaussian_line_response(
+    obs,
+    z,
+    sigma_kms,
+    fw,
+    ft,
+    norm,
+    convention,
+    per_hz,
+    window_start=None,
+    window=None,
+    window_last=None,
+):
     r"""Response of Gaussian lines (width in :math:`\ln\lambda`) through one band.
 
     The Gaussian average of the delta response over the piecewise-linear transmission,
     one segment at a time (see :func:`line_band_weights`). ``sigma_kms`` of 0 is replaced
     by a stand-in width so no division by zero reaches the graph; returns ``(positive, response)``
     and the caller selects the delta result where the width is 0.
+
+    With ``window_start`` (index of the first segment each line reads, shape ``(n_lines,)``),
+    ``window`` (the static number of segments) and ``window_last`` (the last segment the line
+    needs), each line reads only ``window`` consecutive filter segments, those past
+    ``window_last`` counting as no light.
     """
     from tengri.utils.filter_convention import FilterConvention
     from tengri.utils.gaussian_segments import gaussian_exp_moments, ndtr_diff, positive_width
@@ -375,9 +527,22 @@ def _gaussian_line_response(obs, z, sigma_kms, fw, ft, norm, convention, per_hz)
     # with J = lambda**2 (per_hz) or 1, and w = lambda**-1 or lambda**-2.
     q = (0 if energy else 1) if per_hz else (-2 if energy else -1)
 
-    lam_lo, lam_hi = fw[:-1], fw[1:]
-    slope = (ft[1:] - ft[:-1]) / (lam_hi - lam_lo)
-    alpha = ft[:-1] - slope * lam_lo
+    if window is None:
+        lam_lo, lam_hi, t_lo, t_hi = fw[:-1], fw[1:], ft[:-1], ft[1:]
+    else:
+        raw = window_start[:, None] + jnp.arange(window)[None, :]
+        n_seg = fw.shape[0] - 1
+        inside = (raw <= window_last[:, None]) & (raw <= n_seg - 1)
+        index = jnp.where(inside, raw, 0)
+        # A segment outside the line's span reads as a zero-width one: no light.
+        lam_lo = jnp.where(inside, fw[index], 1.0)
+        lam_hi = jnp.where(inside, fw[index + 1], 1.0)
+        t_lo, t_hi = jnp.where(inside, ft[index], 0.0), jnp.where(inside, ft[index + 1], 0.0)
+    # A zero-width segment (the zero-width pad of ``_ascending_padded_filter``) carries no
+    # light: a stand-in width keeps its slope finite, and its moments are exactly 0.
+    seg = lam_hi - lam_lo
+    slope = (t_hi - t_lo) / jnp.where(seg > 0.0, seg, 1.0)
+    alpha = t_lo - slope * lam_lo
     mu = jnp.log(obs)[..., None]
     s_lo = jnp.log(lam_lo) - mu
     s_hi = jnp.log(lam_hi) - mu
@@ -433,8 +598,12 @@ def delta_line_matrix(
     ndarray, shape (n_lines, n_filters)
         Band response [1/Hz].
     """
+    keep = [np.asarray(fw) > 0.0 for fw in filter_waves]  # a zero-padded row loses its pad
     spec = BandSpec(
-        filters=([np.asarray(fw) for fw in filter_waves], [np.asarray(ft) for ft in filter_trans]),
+        filters=(
+            [np.asarray(fw)[k] for fw, k in zip(filter_waves, keep, strict=True)],
+            [np.asarray(ft)[k] for ft, k in zip(filter_trans, keep, strict=True)],
+        ),
         convention=convention,
         n_subbands=None,
         lyc_gate=False,
@@ -448,6 +617,101 @@ def delta_line_matrix(
         delta_v_kms=delta_v_kms,
     )
     return np.asarray(weights, dtype=np.float64)
+
+
+def line_subband_weights(
+    line_waves_rest: np.ndarray,
+    filters: tuple[list[np.ndarray], list[np.ndarray]],
+    convention: FilterConvention,
+    z: float,
+    wave_rest: np.ndarray,
+    n_subbands: int,
+    sigma_kms: np.ndarray | None = None,
+    delta_v_kms: np.ndarray | None = None,
+) -> np.ndarray:
+    r"""Sub-band response of emission lines for build-time tables.
+
+    Returns the band response [1/Hz] of a unit-luminosity Gaussian line restricted to
+    each of the K equal-filter-mass sub-bands. The sum over K equals the whole-band
+    response :func:`delta_line_matrix`.
+
+    Parameters
+    ----------
+    line_waves_rest : ndarray, shape (n_lines,)
+        Rest wavelengths of the lines [Angstrom].
+    filters : tuple of (list of ndarray, list of ndarray)
+        Observed-frame filter wavelengths [Angstrom] and transmission [dimensionless], one
+        array each per filter, each of length ``n_nodes_f``. Every row must be ascending and
+        unpadded (it is read with ``np.interp``); unlike :func:`delta_line_matrix`, which
+        drops a zero pad itself, a zero-padded row would be read as light at wavelength 0.
+    convention : FilterConvention
+        Bandpass weight.
+    z : float
+        Redshift [dimensionless].
+    wave_rest : ndarray, shape (n_wave,)
+        Rest-frame wavelength grid of the table the sub-bands are cut on [Angstrom].
+    n_subbands : int
+        Number K of equal-filter-mass sub-bands per filter.
+    sigma_kms, delta_v_kms : ndarray, shape (n_lines,), optional
+        Per-line velocity dispersion and offset [km/s]; ``None`` is a delta line at the
+        systemic redshift.
+
+    Returns
+    -------
+    ndarray, shape (n_lines, n_filters, n_subbands)
+        Band response [1/Hz] of a unit line luminosity [erg/s] in each sub-band.
+    """
+    from tengri.utils.grid_interp import _filter_weight_np, filter_support_slice, subband_edges
+
+    line_waves_rest = np.asarray(line_waves_rest, dtype=np.float64)
+    wave_rest = np.asarray(wave_rest, dtype=np.float64)
+    fw_all, ft_all = filters
+    n_filters = len(fw_all)
+    n_lines = len(line_waves_rest)
+
+    res = np.zeros((n_lines, n_filters, n_subbands), dtype=np.float64)
+
+    for f_idx in range(n_filters):
+        fw = np.asarray(fw_all[f_idx], dtype=np.float64)
+        ft = np.asarray(ft_all[f_idx], dtype=np.float64)
+
+        grid = np.sort(np.concatenate([wave_rest * (1.0 + z), fw]))
+        lo, hi = filter_support_slice(grid, fw)
+        grid = grid[lo:hi]
+
+        trans_on_grid = np.interp(grid, fw, ft, left=0.0, right=0.0)
+        tw_grid = trans_on_grid * _filter_weight_np(grid, convention)
+        # Use the filter's own nodes for normalization to match delta_line_matrix
+        whole_norm = np.trapezoid(ft * _filter_weight_np(fw, convention), fw)
+
+        edges = subband_edges(grid, tw_grid, n_subbands)
+
+        for k in range(n_subbands):
+            e_lo, e_hi = edges[k], edges[k + 1]
+            mask = (fw > e_lo) & (fw < e_hi)
+            sub_fw = fw[mask]
+            sub_ft = ft[mask]
+
+            t_lo = np.interp(e_lo, fw, ft, left=0.0, right=0.0)
+            t_hi = np.interp(e_hi, fw, ft, left=0.0, right=0.0)
+
+            sub_fw = np.concatenate([[e_lo], sub_fw, [e_hi]])
+            sub_ft = np.concatenate([[t_lo], sub_ft, [t_hi]])
+
+            sub_res = delta_line_matrix(
+                line_waves_rest,
+                [sub_fw],
+                [sub_ft],
+                z,
+                convention,
+                sigma_kms=sigma_kms,
+                delta_v_kms=delta_v_kms,
+            )
+
+            sub_norm = np.trapezoid(sub_ft * _filter_weight_np(sub_fw, convention), sub_fw)
+            res[:, f_idx, k] = sub_res[:, 0] * (sub_norm / whole_norm)
+
+    return res
 
 
 def _flatten_spec(spec: BandSpec):

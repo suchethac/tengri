@@ -26,7 +26,6 @@ from tengri import (
     WavePrecomp,
 )
 from tengri.components.nebular import cloudy_precompute, mappings_shock_precompute
-from tengri.components.nebular._shared import render_nebular_lines
 from tengri.components.nebular.cloudy_grid import CloudyGridBackend
 from tengri.components.nebular.component import NebularSEDComponent
 from tengri.components.nebular.shock_model import ShockNebular
@@ -35,6 +34,7 @@ from tengri.observation.photometry import lnu_filter_integral_batch
 from tengri.utils.band_projection import BandSpec
 from tengri.utils.filter_convention import FilterConvention
 from tests.contract import _band_table_cases as cases
+from tests.contract._line_band_reference import gaussian_line_band
 
 pytestmark = pytest.mark.contract
 
@@ -201,10 +201,12 @@ def _shock_context(fw: np.ndarray, ft: np.ndarray) -> BandTableContext:
 def test_shock_coefficients_equal_the_integral_of_each_delta_line():
     """Each row of the table is the band integral of one 100 km/s line, at z and at rest.
 
-    The placement is ``render_nebular_lines`` at the declared default width of 100 km/s, the
-    call the per-call shock path makes. The table is built with one ``vmap`` over the lines and
-    the reference one line at a time; the two differ in the last bit (measured max relative
-    difference 1.2e-16 over the 24 lines), so the bound is rtol = 1e-12 with atol = 0.
+    Since #4255 a line is its Gaussian profile at the declared default width of 100 km/s, not
+    a node spike. The reference is a plain-numpy integral on a dense grid (independent of the
+    kernel). The line wavelengths are float32 in the grid, so the reference casts them to
+    float64 first (without that its own rounding gave a spurious 1.8e-5). Measured agreement
+    2e-14, the node
+    spike differs by 3.7e-3, so rtol = 1e-10.
     """
     fw, ft = _padded_filters()
     result = mappings_shock_precompute.band_table(
@@ -216,23 +218,20 @@ def test_shock_coefficients_equal_the_integral_of_each_delta_line():
     grid = mappings_shock_precompute._load_mappings_grids()["mappings5"]
     line_waves = jnp.asarray(grid["line_wavelengths_aa"])
     n_lines = line_waves.shape[0]
-    wave = jnp.asarray(_WAVE)
-    fw_j, ft_j = jnp.asarray(fw), jnp.asarray(ft)
     assert coeff.shape == (n_lines, 2, len(_CENTERS))
+    # Each line's band is its Gaussian profile through the filter (#4255), checked against a
+    # plain-numpy integral: the node spike the SED renders it as is not what a band reads.
+    waves = np.asarray(line_waves)
     for i in range(n_lines):
-        lum = jnp.eye(n_lines)[i]
-        sed = render_nebular_lines(line_waves, lum, wave, 100.0)
-        expected = jnp.stack(
-            [
-                lnu_filter_integral_batch(
-                    sed, wave, fw_j, ft_j, _REDSHIFT, convention=FilterConvention.BESSELL
-                ),
-                lnu_filter_integral_batch(
-                    sed, wave, fw_j, ft_j, 0.0, convention=FilterConvention.BESSELL
-                ),
-            ]
-        )
-        np.testing.assert_allclose(coeff[i], np.asarray(expected), rtol=1e-12, atol=0)
+        for frame, z in enumerate((_REDSHIFT, 0.0)):
+            expected = np.array(
+                [
+                    gaussian_line_band(waves[i], 100.0, z, fw[b], ft[b])
+                    for b in range(len(_CENTERS))
+                ]
+            )
+            scale = max(float(np.max(np.abs(coeff[:, frame, :]))), 1e-300)
+            np.testing.assert_allclose(coeff[i, frame], expected, rtol=1e-10, atol=1e-9 * scale)
 
 
 def _dust_context(model, z_nodes=None) -> BandTableContext:

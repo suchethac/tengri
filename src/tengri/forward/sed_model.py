@@ -110,6 +110,7 @@ from tengri.forward.sed_model_types import (
     PriorPredictive,
 )
 from tengri.forward.ssp_guard import check_ssp_flux_not_splat
+from tengri.inference._backend_registry import DEFAULT_METHOD
 from tengri.observation.line_aliasing import point_resampling_alias_warning
 from tengri.observation.photometry import (
     FILTER_COVERAGE_TOLERANCE,
@@ -142,7 +143,12 @@ from tengri.utils.grid import (
 )
 from tengri.utils.host_array import device_table
 from tengri.utils.physics_constants import C_KM_S, GAUSSIAN_FWHM_PER_SIGMA
-from tengri.utils.scale import apply_log10_scale, log10_four_pi_dl2, sed_unit_log10
+from tengri.utils.scale import (
+    ZERO_PEAK_DIMMING,
+    apply_log10_scale,
+    log10_four_pi_dl2,
+    sed_unit_log10,
+)
 
 #: Gaussian-stencil quadrature for :meth:`SEDModel._line_igm_transmission`
 #: (#2520): a line is not a delta function in observed wavelength, so the
@@ -1174,13 +1180,6 @@ def _warn_agn_dust_double_count(spec) -> None:
         )
 
 
-#: Dust models that republish ``sed_nebular`` multiplied by their nebular
-#: transmission, plus the dust-free model. ``single_component`` and ``wg00``
-#: attenuate ``sed_intrinsic`` as a whole and leave ``derived["sed_nebular"]``
-#: intrinsic, so ``nebular_line_frac * sed_nebular`` would be the unattenuated
-#: line light, not the light in the spectrum.
-_DUST_MODELS_REPUBLISHING_SED_NEBULAR = ("two_component", "age_binned", "off")
-
 #: Dust models that publish no transmission at the bands or pixels, so
 #: ``WavePrecomp``/``SpectrumPrecomp`` cannot redden the light: a build with either is
 #: refused and a fit's ``approx="auto"`` stays on the exact path (#2528, #4470).
@@ -1342,14 +1341,6 @@ def _validate_nebular_lines_in_spectrum(spec, observation) -> None:
             NEBULAR_LINES_OFF_NEEDS_FRACTION
             + f" (got neb type {getattr(spec, 'nebular_mode', None)!r}, "
             f"publish_line_fraction={publishes})."
-        )
-    dust_model = getattr(spec, "dust_model", None)
-    if dust_model not in _DUST_MODELS_REPUBLISHING_SED_NEBULAR:
-        raise ValueError(
-            f"Spectroscopy(nebular_lines=False) needs dust_attenuation type 'two_component' "
-            f"or 'age_binned', or no dust (got {dust_model!r}): those republish "
-            "derived['sed_nebular'] attenuated, while the others leave it unattenuated, so "
-            "the line light removed from the spectrum would not match the light in it."
         )
 
 
@@ -9657,7 +9648,7 @@ class SEDModel(_ModelRuntime):
             from tengri.utils.scale import pow10
 
             return self._in_forward_dtype(pow10(selected_log_lums + log10_scale))
-        flux = apply_log10_scale(selected_lums, log10_scale)
+        flux = apply_log10_scale(selected_lums, log10_scale, zero_peak=ZERO_PEAK_DIMMING)
         return self._in_forward_dtype(flux)
 
     def enable_fast_nebular(self, target_wavelengths, *, n_grid=16, ranges=None):
@@ -15207,7 +15198,7 @@ class SEDModel(_ModelRuntime):
         flux_cols: list[str],
         err_cols: list[str],
         redshift_col: str | None = None,
-        method: str = "vi",
+        method: str = DEFAULT_METHOD,
         n_workers: int = 1,
         verbose: bool = True,
         output_dir: str | None = None,
@@ -15227,7 +15218,7 @@ class SEDModel(_ModelRuntime):
         redshift_col : str or None
             If provided, use this column as per-row redshift.
         method : str
-            Inference method. Default ``"vi"``.
+            Inference method. Default ``"mcmc_nuts"``.
         n_workers : int
             Ignored (reserved for multiprocessing). Default 1.
         verbose : bool
@@ -15247,7 +15238,7 @@ class SEDModel(_ModelRuntime):
         Notes
         -----
         Galaxies are fit sequentially. For 1000+ galaxies,
-        consider using :meth:`fit` in a loop with a multiprocessing pool.
+        consider using :meth:`tengri.ForwardModel.fit` in a loop with a multiprocessing pool.
 
         Examples
         --------
@@ -15462,17 +15453,18 @@ class SEDModel(_ModelRuntime):
         if ax is None:
             _, ax = plt.subplots(figsize=(10, 5))
 
-        if posterior.samples is None:
-            sfh = self.predict_sfh(posterior.params)
+        from tengri.forward.draw_maps import map_draws, plot_inputs
+
+        params, samples, runtime = plot_inputs(posterior, self)
+        if samples is None:
+            sfh = self.predict_sfh(params)
             ax.plot(sfh["t_gyr"], sfh["sfr_mean"], color=color, lw=2, label=label)
         else:
             import numpy as np
 
-            from tengri.forward.draw_maps import map_draws
-
-            n_total = len(next(iter(posterior.samples.values())))
-            sfh_arr = map_draws(self, "_sfr_full_draw", posterior.samples)
-            t_gyr = np.array(self.predict_sfh(posterior.params)["t_gyr"])
+            n_total = len(next(iter(samples.values())))
+            sfh_arr = map_draws(self, "_sfr_full_draw", samples)
+            t_gyr = np.array(self.predict_sfh(params)["t_gyr"])
 
             lo = np.percentile(sfh_arr, 16, axis=0)
             hi = np.percentile(sfh_arr, 84, axis=0)
@@ -15483,12 +15475,12 @@ class SEDModel(_ModelRuntime):
             for idx in indices:
                 ax.plot(t_gyr, sfh_arr[idx], color=color, alpha=0.1, lw=0.4)
 
-            sfh_mean = self.predict_sfh(posterior.params)
+            sfh_mean = self.predict_sfh(params)
             key = "sfr_full" if self.spec.stochastic else "sfr_mean"
             ax.plot(t_gyr, sfh_mean[key], color=color, lw=2, label=label)
 
         if true_params is not None:
-            sfh_true = self.predict_sfh(true_params)
+            sfh_true = self.predict_sfh({**runtime, **true_params})
             key = "sfr_full" if self.spec.stochastic else "sfr_mean"
             ax.plot(sfh_true["t_gyr"], sfh_true[key], "k-", lw=2.5, label="Truth", zorder=10)
             if self.spec.stochastic:

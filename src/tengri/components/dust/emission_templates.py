@@ -1893,11 +1893,15 @@ def create_dh02_ce01_from_grid(grid_path: str | dict) -> Callable:
         # roundoff, but never materializes L_absorbed (~1e43, inf in float32).
         # Uses log_lir_ergs (the log of L_absorbed in erg/s) directly for
         # normalization, same as bosa_emission (#2272, #2366).
-        from tengri.utils.scale import apply_log10_scale, representable_floor
+        from tengri.utils.scale import (
+            ZERO_PEAK_PER_LUMINOSITY,
+            apply_log10_scale,
+            representable_floor,
+        )
 
         log_integral = jnp.log10(jnp.clip(jnp.abs(integral), representable_floor(1.0e-300), None))
         log_norm = jnp.where(integral > 0.0, log_lir_ergs - log_integral, -jnp.inf)
-        return apply_log10_scale(sed, log_norm)
+        return apply_log10_scale(sed, log_norm, zero_peak=ZERO_PEAK_PER_LUMINOSITY)
 
     return dh02_ce01_tabulated
 
@@ -2440,13 +2444,17 @@ def create_bosa_from_grid(template_data: dict | str) -> Callable:
         # Lsun-converted ``log_ltir_axis`` used for the shape lookup above) --
         # the delivered SED integrates to the erg/s budget exactly; only the
         # axis lookup needed the unit conversion.
-        from tengri.utils.scale import apply_log10_scale, representable_floor
+        from tengri.utils.scale import (
+            ZERO_PEAK_PER_LUMINOSITY,
+            apply_log10_scale,
+            representable_floor,
+        )
 
         log_t_integral = jnp.log10(
             jnp.clip(jnp.abs(t_integral), representable_floor(1.0e-300), None)
         )
         log_norm = jnp.where(t_integral > 0.0, log_ltir_ergs - log_t_integral, -jnp.inf)
-        return apply_log10_scale(sed, log_norm)
+        return apply_log10_scale(sed, log_norm, zero_peak=ZERO_PEAK_PER_LUMINOSITY)
 
     return bosa_emission
 
