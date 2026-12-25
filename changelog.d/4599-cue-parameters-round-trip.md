@@ -1,0 +1,2 @@
+Fixed
+- **Cue's optional parameters survive `to_groups()` (#4599).** A model that set `gas_logn`, `gas_logno`, `gas_logco`, `ionspec_index1` to `ionspec_index4` or `ionspec_logLratio1` to `ionspec_logLratio3` could not be rebuilt from `spec.to_groups()`: the names came back without their `gas_` or `ionspec_` prefix and the builder refused them. They now keep the full name, which is the only spelling the `neb` group accepts.

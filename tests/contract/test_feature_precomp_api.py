@@ -52,6 +52,7 @@ pytestmark = pytest.mark.contract
 BANDS = ["des_g", "des_r", "des_z", "wise_w1", "wise_w2"]
 LINES = ["OII_3726", "Hbeta", "OIII_5007", "Halpha", "SII_6717"]
 Z = 0.1
+_FNU = 3e-31  # erg/s/cm^2/Hz, the scale of the model
 #: Age of the universe at ``Z`` [Gyr]; the dpl formation age is sampled as a fraction of it.
 AGE_AT_Z = float(age_at_z(Z))
 
@@ -79,7 +80,7 @@ def _line_waves():
 
 def _line_data(fluxes=None):
     waves = _line_waves()
-    f = jnp.ones(len(LINES)) if fluxes is None else jnp.asarray(fluxes)
+    f = 1e-17 * jnp.ones(len(LINES)) if fluxes is None else jnp.asarray(fluxes)
     return LineFluxData(
         names=tuple(LINES), fluxes=f, errors=jnp.abs(f) * 0.1 + 1e-30, wavelengths=waves
     )
@@ -144,7 +145,7 @@ def _loss_grad_flops(m, *, fit_approx):
     guards is working perfectly.
     """
     n = len(BANDS)
-    f = Fitter(m, jnp.ones(n), jnp.ones(n), approx=fit_approx)
+    f = Fitter(m, _FNU * jnp.ones(n), _FNU * jnp.ones(n), approx=fit_approx)
     loss_fn = build_loss_fn(f)
     data_args = dict(f._data_args)
     init = f._initialize_unbounded(jax.random.PRNGKey(0))
@@ -364,7 +365,7 @@ def _grad_flops(m, *, fit_approx):
     from tengri.inference.context import InferenceContext
 
     n = len(BANDS)
-    f = Fitter(m, jnp.ones(n), jnp.ones(n), approx=fit_approx)
+    f = Fitter(m, _FNU * jnp.ones(n), _FNU * jnp.ones(n), approx=fit_approx)
     ctx = InferenceContext.from_target(f)
     x0 = ctx.initial_params(jax.random.PRNGKey(0))
     return compiled_flops(ctx.grad_fn, x0, ctx.data_args)

@@ -43,7 +43,6 @@ __all__ = [
     "continuum_ztable",
     "delta_line_band_kernel",
     "ln1pz_grid",
-    "rendered_line_band_kernel",
     "z_bracket",
 ]
 
@@ -137,40 +136,6 @@ def continuum_ztable(
         grid = project_bands(cont_T, wave, spec, float(z), grid_dims=(cont_T.shape[1],))
         out[:, iz, :] = np.asarray(grid.phot, dtype=np.float64)
     return out
-
-
-def rendered_line_band_kernel(
-    profiles, wave, filter_waves, filter_trans, redshift, *, convention: FilterConvention
-):
-    """Band response of each rendered unit-luminosity line at one redshift.
-
-    The exact response of a line to a filter, for a build-time-constant redshift:
-    each row of ``profiles`` is the line as the SED renders it (a unit-luminosity
-    velocity-width profile), projected with the exact quadrature. A line
-    luminosity is linear in the SED, so ``L_line * kernel`` is the line's band
-    contribution.
-
-    Parameters
-    ----------
-    profiles : array_like, shape (n_lines, n_wave)
-        Unit-luminosity rendered line profiles [1/Hz] on ``wave``.
-    wave : array_like, shape (n_wave,)
-        Rest-frame wavelength grid [Angstrom].
-    filter_waves, filter_trans : sequence of array_like
-        Observed-frame filter curves.
-    redshift : float
-        Redshift of the projection [dimensionless].
-
-    Returns
-    -------
-    ndarray, shape (n_lines, n_filter)
-        Band response [1/Hz] (rest-frame band :math:`L_\\nu` per unit line
-        luminosity [erg/s]).
-    """
-    profiles = jnp.asarray(profiles)
-    wave = jnp.asarray(wave)
-    spec = _band_spec(filter_waves, filter_trans, convention)
-    return jax.vmap(lambda profile: project_bands(profile, wave, spec, redshift))(profiles)
 
 
 def delta_line_band_kernel(

@@ -31,6 +31,7 @@ from tengri.inference._backend_registry import pip_hint
 from tengri.inference._batching import AUTO, chunking_was_requested, resolve_chunk_size
 from tengri.inference._dimension_guard import warn_if_nuts_high_dim as _warn_if_nuts_high_dim
 from tengri.inference._sample_utils import _mean_params, _vmap_samples_to_physical
+from tengri.inference._unit_check import refuse_other_units
 from tengri.inference.backends.mcmc._shared import DEFAULT_MAX_NUM_DOUBLINGS
 from tengri.inference.backends.mcmc.catalog import (
     CATALOG_CHEES_ENSEMBLE,
@@ -1076,6 +1077,7 @@ class _CatalogFitterOriginal:
         # the clone, one exact forward, not one per galaxy).
         self._pre_approx_model = source if self.model is not source else None
         self._lut_bias_checked = False
+        self._units_checked = False
         self._dummy_fitters: dict[bool, object] = {}
         self._catalog_linear_engine = None
         self._catalog_nonlinear_engine = None
@@ -1365,6 +1367,7 @@ class _CatalogFitterOriginal:
         if output_dir is not None:
             from tengri.inference.catalog_checkpoint import run_checkpointed
 
+            self._refuse_other_units()  # before the first block, by row of the whole catalog
             if not record_refusals and fallback is None:
                 self._refuse_all_absent_rows()
             run_args = {
@@ -1625,6 +1628,7 @@ class _CatalogFitterOriginal:
         """
         sub = _CatalogFitterOriginal(self.model, galaxies, self.data_type, approx=self.approx)
         sub.cache = self.cache
+        sub._units_checked = self._units_checked
         return sub
 
     # ------------------------------------------------------------------
@@ -1748,6 +1752,30 @@ class _CatalogFitterOriginal:
         if rows:
             raise ValueError("; ".join(_ALL_ABSENT_REASON.format(i=i) for i in rows))
 
+    def _refuse_other_units(self):
+        """Check the units of every galaxy, once per fitter, before the first fit.
+
+        One compiled objective serves them all, so the objective cannot check them.
+        """
+        if self._units_checked:
+            return
+        line_schema = getattr(getattr(self.model, "observation", None), "line_fluxes", None)
+        for i, g in enumerate(self.galaxies):
+            lines = None
+            if line_schema is not None and "line_flux_obs" in g:
+                lines = (line_schema.wavelengths, g["line_flux_obs"], g["line_flux_err"])
+            refuse_other_units(
+                self.model,
+                g["flux_obs"],
+                g["noise"],
+                self.data_type,
+                presence=g.get("presence"),
+                lines=lines,
+                redshift=g.get("redshift"),
+                who=f"galaxy {i}: ",
+            )
+        self._units_checked = True
+
     def _run_native(
         self,
         method_tag,
@@ -1811,6 +1839,7 @@ class _CatalogFitterOriginal:
         from tengri.inference.fitter import _reject_non_finite_data
 
         _reject_non_finite_data(all_data_orig, all_noise_orig, None)
+        self._refuse_other_units()
 
         if n_pad_extra > 0:
             all_data = jnp.concatenate([all_data_orig, jnp.zeros((n_pad_extra, n_data))], axis=0)
@@ -2062,6 +2091,7 @@ class _CatalogFitterOriginal:
         reduction (galaxies are independent). Bit-parity with the single-device
         path holds up to float round-off.
         """
+        self._refuse_other_units()
         self._refuse_all_absent_rows()
         from tengri.inference.backends.mcmc._shared import (
             _CHEES_JITTER_SCALE,
@@ -2788,6 +2818,7 @@ class _CatalogFitterOriginal:
         record_refusals: bool = False,
         **kwargs,
     ):
+        self._refuse_other_units()
         from tengri.config.exceptions import DeadFitError
         from tengri.inference.fitter import Fitter
 
