@@ -299,7 +299,8 @@ class Catalog:
         Shared forward model for all galaxies.
     table : dict-like or None
         Column mapping or object supporting `__getitem__[col] -> array`
-        and `len()`. Required for `.fit()`; pass `None` for prediction-only.
+        and `len()`, or a list of dicts, one per galaxy with the same keys.
+        Required for `.fit()`; pass `None` for prediction-only.
     flux_unit : str
         Unit of the flux columns, **required**, with no default, so a table
         is never ingested under a guessed unit. One of: ``"cgs_fnu"``
@@ -410,6 +411,13 @@ class Catalog:
         """
         if observed_relative_error is not _REMOVED_OBSERVED_RELATIVE_ERROR:
             raise observed_relative_error_removed_message("Catalog")
+        from tengri.forward.sed_model import SEDModel
+
+        if isinstance(fwd, SEDModel):
+            raise TypeError(
+                "Catalog takes a ForwardModel, not an SEDModel. Wrap it first: "
+                "Catalog(ForwardModel.build(sed=model), table, ...)"
+            )
         self.table = table
         # Set by from_histories; makes predict() argument-optional (#1396).
         self._history_columns = None
@@ -497,7 +505,7 @@ class Catalog:
                 # Condition 2: no redshift_col. A free redshift is fit per galaxy;
                 # a Fixed redshift is legitimate too, every galaxy is fit at the
                 # model's shared redshift (e.g. a cluster at known z, or the
-                # fit_batch shared-redshift case). Nothing to validate here.
+                # shared-redshift case). Nothing to validate here.
                 pass
 
             # Fail loud on line flux mismatch (#1480): prevent silent substitution.

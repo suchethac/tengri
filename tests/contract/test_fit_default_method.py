@@ -35,7 +35,6 @@ EXCEPTIONS = {
 REQUIRED = {
     "ForwardModel.fit",
     "PopulationFitter.run",
-    "SEDModel.fit_batch",
     "SEDModel.fit_population",
     "Fitter.run",
     "Catalog.fit",
