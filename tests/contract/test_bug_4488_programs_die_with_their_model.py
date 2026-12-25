@@ -183,3 +183,68 @@ def test_the_reference_check_sees_a_module_level_cache():
     ref = weakref.ref(density)
     del density
     assert _alive([ref]) == ["function"]
+
+
+@pytest.fixture(params=["jit_owned", "memo_owned"])
+def evaluate(request):
+    """Return a function of ``(density, x)`` whose programs are stored on the density."""
+    decorator = {"jit_owned": jit_owned(0), "memo_owned": memo_owned()}[request.param]
+
+    @decorator
+    def evaluate(density, x):
+        return density(x)
+
+    return evaluate
+
+
+def test_bound_methods_of_two_instances_do_not_share_programs(evaluate):
+    """A bound method shows the attributes of its class's function, common to all instances."""
+
+    class Density:
+        def __init__(self, center):
+            self.center = center
+
+        def log_density(self, x):
+            return -((x - self.center) ** 2)
+
+    first, second = Density(0.0), Density(3.0)
+    values = [float(evaluate(d.log_density, 1.0)) for d in (first, second, first)]
+    assert values == [-1.0, -4.0, -1.0]
+
+
+def _doubled(fn):
+    return functools.wraps(fn)(lambda x: 2.0 * fn(x))
+
+
+@pytest.mark.parametrize(
+    ("transform", "expected"), [(_doubled, 18.0), (jax.grad, 6.0), (jax.jit, 9.0)]
+)
+def test_a_wrapped_function_does_not_inherit_programs(evaluate, transform, expected):
+    """``functools.wraps`` and the JAX transforms copy the attributes of what they wrap."""
+
+    def square(x):
+        return x**2
+
+    assert float(evaluate(square, 3.0)) == 9.0
+    wrapped = transform(square)
+    assert float(evaluate(wrapped, 3.0)) == expected
+    assert float(evaluate(square, 3.0)) == 9.0
+
+
+def test_a_wrapped_function_keeps_its_own_programs():
+    """The second call of a wrapped function compiles nothing new."""
+
+    @jit_owned(0)
+    def evaluate(density, x):
+        return density(x)
+
+    def square(x):
+        return x**2
+
+    evaluate(square, 3.0)
+    wrapped = jax.grad(square)
+    sizes = []
+    for _ in range(2):
+        evaluate(wrapped, 3.0)
+        sizes.append(evaluate._cache_size())
+    assert sizes == [2, 2]

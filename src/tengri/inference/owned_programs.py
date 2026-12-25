@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import functools
 import inspect
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 from typing import Any
 
 import jax
@@ -26,12 +26,19 @@ _ATTRIBUTE = "_tengri_programs"
 
 def _programs(owner) -> dict:
     """The programs stored on ``owner``."""
-    try:
-        return owner.__dict__.setdefault(_ATTRIBUTE, {})
-    except AttributeError:
-        # shortcut: an owner without attributes (a bound method) gets a new program on every
-        # call; no tengri log density is one. Wrap it in a function if that changes.
+    if isinstance(owner, MethodType):
+        # shortcut: a bound method shares the attributes of its class's function, so it stores
+        # nothing and compiles on every call. No tengri log density is one.
         return {}
+    try:
+        stored = owner.__dict__.get(_ATTRIBUTE)
+        # ``functools.wraps`` and the JAX transforms copy attributes, so the entry may be
+        # that of the function ``owner`` wraps.
+        if stored is None or stored[0] is not owner:
+            stored = owner.__dict__[_ATTRIBUTE] = (owner, {})
+    except (AttributeError, TypeError):  # no attributes, or read-only ones
+        return {}
+    return stored[1]
 
 
 def _key(name, values) -> tuple:
