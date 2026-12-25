@@ -25,6 +25,8 @@ Thumbs.db
 # JAX/CUDA
 *.npy
 *.npz
+# Template tables shipped as package data.
+!src/tengri/data/*/*.npz
 *.hdf5
 *.h5
 # Downloader collision suffixes. curl -O and wget append .1, .2, ... rather
