@@ -87,7 +87,7 @@ def calls(monkeypatch):
     seen = []
     original = scale.apply_log10_scale
 
-    def recording(arr, log10_scale, *, zero_peak=scale.ZERO_PEAK_LUMINOSITY):
+    def recording(arr, log10_scale, *, zero_peak=scale.ZERO_PEAK_LUMINOSITY, unit_log2=0):
         frame = traceback.extract_stack(limit=2)[0]
         site = f"{frame.filename.split('tengri/')[-1]}:{frame.lineno}"
 
@@ -96,10 +96,12 @@ def calls(monkeypatch):
             # -inf is a scale of exactly zero. +inf and NaN are not checked here (#4449, #4477).
             finite = finite[np.isfinite(finite)]
             if finite.size:
-                seen.append((site, float(finite.max()) + float(np.log10(zero_peak))))
+                # The factor of a float32 fit's flux unit multiplies the same power.
+                net = float(finite.max()) + float(np.log10(zero_peak))
+                seen.append((site, net + unit_log2 * float(np.log10(2.0))))
 
         jax.debug.callback(record, jnp.asarray(log10_scale))
-        return original(arr, log10_scale, zero_peak=zero_peak)
+        return original(arr, log10_scale, zero_peak=zero_peak, unit_log2=unit_log2)
 
     for module in list(sys.modules.values()):
         is_tengri = getattr(module, "__name__", "").startswith("tengri")
