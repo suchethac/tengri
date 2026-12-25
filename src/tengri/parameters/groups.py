@@ -10573,6 +10573,7 @@ def parameters_to_groups(spec: Parameters) -> dict:
     # radio coefficient the selected mode does not read, or an X-ray corona term with
     # no AGN, carried no effect in the spec being emitted either.
     variant_scopes = _spec_variant_scopes(spec, partition)
+    withheld = _undeclared_defaults(spec)
 
     # Process each group
     for group_name in sorted(groups_dict.keys()):
@@ -10658,7 +10659,11 @@ def parameters_to_groups(spec: Parameters) -> dict:
             }
 
         # Add explicit per-param entries to the group dict FIRST.
-        explicit_params = {**explicit_params, **latent_entries}
+        explicit_params = {
+            name: dist
+            for name, dist in {**explicit_params, **latent_entries}.items()
+            if name not in withheld
+        }
         for full_name, distribution in explicit_params.items():
             short_name = _extract_short_name(full_name, {})
             group_output[short_name] = distribution
@@ -10759,7 +10764,7 @@ def parameters_to_groups(spec: Parameters) -> dict:
         for category in [cat for cat, sub in agn_out.items() if sub == {}]:
             del agn_out[category]
 
-    return _without_undeclared_defaults(result, spec)
+    return result
 
 
 def _latent_mode_entries(param_names: list[str], spec: Parameters) -> tuple[list[str], dict]:
@@ -10797,8 +10802,8 @@ def _latent_mode_entries(param_names: list[str], spec: Parameters) -> tuple[list
     return remaining, entries
 
 
-def _without_undeclared_defaults(result: dict, spec: Parameters) -> dict:
-    """Withhold untouched defaults whose mere declaration changes the model.
+def _undeclared_defaults(spec: Parameters) -> set[str]:
+    """Names of untouched defaults whose mere declaration changes the model.
 
     Some parameters act through being declared, not only through their value, so an
     untouched default written out as an explicit ``Fixed`` is read back as a request:
@@ -10812,20 +10817,18 @@ def _without_undeclared_defaults(result: dict, spec: Parameters) -> dict:
     * ``agn_log_lbol``: a declared bolometric luminosity is refused where ``agn_ir_frac``
       sets the AGN power, because it could not act.
 
-    Such a key is withheld unless the spec declares it; the grammar then fills in the same
-    registry default the original carried.
+    The emitter leaves these names out unless the spec declares them; the grammar then fills
+    in the same registry default the original carried.
 
     Parameters
     ----------
-    result : dict
-        Nested-dict output of :func:`parameters_to_groups`.
     spec : Parameters
-        The spec the output was emitted from.
+        The spec being emitted.
 
     Returns
     -------
-    dict
-        ``result`` without the undeclared keys above.
+    set of str
+        Full parameter names to leave out of the emitted groups.
     """
     from tengri.components.dust.attenuation import DUST_LAWS
     from tengri.forward.sed_model import _met_scatter_declared, _param_requested
@@ -10833,28 +10836,12 @@ def _without_undeclared_defaults(result: dict, spec: Parameters) -> dict:
     shapes = {name for law in DUST_LAWS for name in _law_shape_params(law)} - {"redshift"}
     # A flat spec frees some untouched parameters; those stay, or the rebuild would fix them.
     free = set(spec.free_params)
-
-    def untouched(names):
-        return {
-            _extract_short_name(name, {})
-            for name in names
-            if name not in free and not _param_requested(spec, name)
-        }
-
-    withheld = {
-        "dust_attenuation": untouched(shapes),
-        "dust_emission": untouched({"dust_log_L_ir"}),
-        "agn": untouched({"agn_log_lbol"}),
+    names = {
+        name
+        for name in shapes | {"dust_log_L_ir", "agn_log_lbol"}
+        if name not in free and not _param_requested(spec, name)
     }
-    scatter = set() if _met_scatter_declared(spec) else {"logzsol_scatter"}
-    return {
-        group: (
-            {k: v for k, v in value.items() if k not in withheld.get(group, scatter)}
-            if isinstance(value, dict)
-            else value
-        )
-        for group, value in result.items()
-    }
+    return names if _met_scatter_declared(spec) else names | {"met_logzsol_scatter"}
 
 
 @cache

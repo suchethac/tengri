@@ -45,8 +45,9 @@ from tengri.components.grid_support import (
     grid_support,
 )
 from tengri.config.exceptions import AdvisoryWarning, GridSupportWarning, ParameterError
+from tengri.forward.sed_model import _param_requested
 from tengri.parameters import FREE, parse_groups
-from tengri.parameters.priors import Fixed, Uniform
+from tengri.parameters.priors import Uniform
 
 pytestmark = pytest.mark.regression_bug
 
@@ -302,14 +303,11 @@ def test_a_narrowed_prior_still_round_trips_through_to_groups():
     is unchanged: ``lgU`` must not surface as an explicit override.
 
     The emission convention is: wildcard as sole directive -> ``all_params``;
-    explicit entries alongside it -> ``other_params``, written last. With
-    ``dust_log_L_ir`` as a declared policy switch that the wildcard must not
-    free, it surfaces as an explicit Fixed entry, making the wildcard take the
-    ``other_params`` form. ``dust_eta_balance`` collapsed into the wildcard
-    when it joined every IR engine's freeable set (it is read by the
-    attenuator, not by any engine's own ``predict``, so scoping it to the
-    selected engine's declarations left it reachable by no wildcard at all),
-    and it no longer appears as an explicit entry.
+    explicit entries alongside it -> ``other_params``, written last.
+    ``dust_log_L_ir`` acts through being declared (it replaces the energy-balance
+    budget), so an untouched one is left out and the wildcard stays the sole
+    directive (#4592). ``dust_eta_balance`` is in every IR engine's freeable set
+    and collapses into the wildcard.
     """
     if not grid_support("dust.emission", "astrodust"):
         pytest.skip("astrodust grid not installed")
@@ -322,29 +320,29 @@ def test_a_narrowed_prior_still_round_trips_through_to_groups():
     )
     # After the split, dust_emission is now a separate top-level group
     emitted = spec.to_groups()["dust_emission"]
-    assert emitted["other_params"] is FREE, (
+    assert emitted["all_params"] is FREE, (
         "the wildcard is not the sole directive; an explicit entry surfaced"
     )
-    assert list(emitted.keys())[-1] == "other_params", (
-        "the wildcard must be written last when not the sole directive"
-    )
-    assert "all_params" not in emitted, (
-        "when an explicit entry surfaces, the wildcard form is 'other_params'"
-    )
+    assert "other_params" not in emitted
     assert "lgU" not in emitted, "narrowed param must collapse into the wildcard"
     assert "eta_balance" not in emitted, (
         "dust_eta_balance is in every IR engine's freeable set and collapses into the wildcard"
     )
-    assert isinstance(emitted["log_L_ir"], Fixed), (
-        "dust_log_L_ir is a declared policy switch the wildcard must not "
-        "free; it is the explicit Fixed entry that makes the wildcard take "
-        "the 'other_params' form"
+    assert "log_L_ir" not in emitted, (
+        "an untouched dust_log_L_ir written out would be read back as a request"
     )
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", GridSupportWarning)
         again = parse_groups(**spec.to_groups())
     assert set(again.free_params) == set(spec.free_params)
+    # The rebuilt model carries the same untouched infrared luminosity: same value, and
+    # still not a request, so the energy balance keeps setting the budget.
+    assert repr(again.get_distribution("dust_log_L_ir")) == repr(
+        spec.get_distribution("dust_log_L_ir")
+    )
+    assert not _param_requested(spec, "dust_log_L_ir")
+    assert not _param_requested(again, "dust_log_L_ir")
     assert again._distributions["dust_lgU"].bounds == pytest.approx((0.0, 6.0))
 
 
