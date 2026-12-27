@@ -105,7 +105,6 @@ def test_version_derivation_pyproject_first():
     assert isinstance(tengri.__version__, str)
     assert len(tengri.__version__) > 0
     assert "." in tengri.__version__  # Should be X.Y.Z format
-    assert tengri.__version__ == "0.1.0"  # Repo's current version
 
 
 def test_version_derivation_fallback_with_metadata():
@@ -119,8 +118,6 @@ def test_version_derivation_fallback_with_metadata():
     # The fallback behavior is tested implicitly: if pyproject.toml doesn't exist
     # and metadata fails, an error would be raised at import time.
     # Since the import succeeded, at least one path worked.
-    # Verify it matches the expected value from either source.
-    assert tengri.__version__ == "0.1.0"
 
 
 def test_dunder_version_matches_pyproject():

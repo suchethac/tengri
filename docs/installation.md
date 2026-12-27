@@ -1,5 +1,14 @@
 # Installation
 
+## From PyPI
+
+```bash
+pip install "astro-tengri[all]"
+```
+
+The package is named `astro-tengri` and is imported as `tengri`. The SSP grids
+are not part of the package; see [SSP grids](#ssp-grids) below.
+
 ## From source
 
 ```bash

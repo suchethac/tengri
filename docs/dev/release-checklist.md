@@ -65,10 +65,10 @@ this order.
 
    | File | Source |
    |---|---|
-   | `pyproject.toml` | **THE SOURCE** — hand-update `version = "0.1.0"` |
+   | `pyproject.toml` | **THE SOURCE** — hand-update `version = "0.1.0a1"` |
    | `src/tengri/__init__.py` | Derives via `importlib.metadata.version("astro-tengri")` with fallback to reading `pyproject.toml` |
    | `docs/conf.py` | Derives via `import tengri; release = tengri.__version__` |
-   | `CITATION.cff` | **MUST BE MANUALLY SYNCED** — hand-update `version: 0.1.0` (guarded by `tools/check_version_single_source.py`) |
+   | `CITATION.cff` | **MUST BE MANUALLY SYNCED** — hand-update `version: 0.1.0a1` (guarded by `tools/check_version_single_source.py`) |
    | `.zenodo.json` | Carries no version: Zenodo takes it from the GitHub release tag |
 
    To catch any legacy hard-coded version strings, run:

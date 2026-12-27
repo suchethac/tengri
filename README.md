@@ -35,10 +35,16 @@ The philosophy and an architecture overview are on the
 
 ## Installation
 
-Install from source:
+Install the alpha release from PyPI. The package is named `astro-tengri` and is imported as `tengri`:
 
 ```bash
-pip install git+https://github.com/suchethac/tengri.git
+pip install "astro-tengri[all]"
+```
+
+For the latest development version:
+
+```bash
+pip install "astro-tengri[all] @ git+https://github.com/suchethac/tengri.git"
 ```
 
 Or clone and install for development:
@@ -77,7 +83,7 @@ tengri.download_ssp()           # -> data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3
 tengri.list_known_ssps()        # other grids
 ```
 
-Or via shell:
+Or via shell, from a clone of the repository:
 
 ```bash
 bash scripts/setup_ssp.sh
