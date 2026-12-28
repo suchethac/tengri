@@ -50,6 +50,7 @@ from tengri.components.agn._params import (
 from tengri.components.agn._phys import (
     L_SUN as _L_SUN,
 )
+from tengri.config.exceptions import ConfigError
 from tengri.utils.grid_interp import (
     interp_nd_pchip,
     interp_nd_pchip_points,
@@ -406,10 +407,8 @@ def _load_grid_arrays(grid_path: str):
                 )
                 result["has_radius_ratio"] = False
 
-    # ``has_radius_ratio`` tells callers whether the grid carries the R axis
-    # (6-axis: tau, p, q, oa, radius_ratio, cos_inc) or is a legacy 5-axis grid
-    # (tau, p, q, oa, cos_inc). The interpolation helpers drop the R coordinate
-    # from the query point for legacy grids: see ``_match_point_to_axes`` (#772).
+    # Six axes (tau, p, q, oa, radius_ratio, cos_inc), or five on a legacy grid
+    # without radius_ratio: ``_match_point_to_axes`` fits the query point to either.
     return _ascending_axes(result)
 
 
@@ -423,16 +422,40 @@ def _cos_inc_extrapolate(axes: tuple) -> tuple:
     return (False,) * (len(axes) - 1) + (True,)
 
 
+#: Distance from the default R [dimensionless] within which a value counts as the default.
+_RADIUS_RATIO_ATOL = 1e-4
+
+
 def _match_point_to_axes(point: tuple, axes: tuple) -> tuple:
-    """Drop the R (radius_ratio) coordinate when the grid lacks that axis.
+    """Fit the query point to the grid: a grid without an R axis takes only the default R.
 
     Interpolation points are built with the R coordinate at index 4 (after
     ``oa``). Legacy 5-axis grids (no ``radius_ratio``) need it removed so the
     point length matches the grid (#772).
+
+    Such a grid holds one torus size, so any R other than the default is refused
+    rather than ignored. A traced R cannot raise; there a non-default value turns
+    the point, and the SED read at it, into NaN.
+
+    Raises
+    ------
+    ConfigError
+        If the grid has no R axis and ``R`` is a concrete non-default value.
     """
-    if len(point) == len(axes) + 1:
-        return point[:4] + point[5:]
-    return point
+    if len(point) != len(axes) + 1:
+        return point
+    ratio = point[4]
+    kept = point[:4] + point[5:]
+    if isinstance(ratio, jax.core.Tracer):
+        is_default = jnp.abs(ratio - DEFAULT_AGN_RADIUS_RATIO) < _RADIUS_RATIO_ATOL
+        return (kept[0] + jnp.where(is_default, 0.0, jnp.nan), *kept[1:])
+    if np.any(np.abs(np.asarray(ratio) - DEFAULT_AGN_RADIUS_RATIO) >= _RADIUS_RATIO_ATOL):
+        raise ConfigError(
+            f"agn_radius_ratio={ratio} needs a SKIRTOR grid with a radius_ratio axis; the "
+            "grid that was found has none. Use skirtor_templates_v3.h5, or leave "
+            f"agn_radius_ratio at its default ({DEFAULT_AGN_RADIUS_RATIO:g})."
+        )
+    return kept
 
 
 def _interpolate_and_normalize(
@@ -1641,6 +1664,40 @@ def _find_skirtor_grid() -> str:
     if found is not None:
         return str(found)
     raise FileNotFoundError(_NOT_FOUND_MSG)
+
+
+def skirtor_radius_ratio_support(*, prefer_raw: bool = False) -> dict[str, tuple[float, float]]:
+    """Range of ``agn_radius_ratio`` [dimensionless] the installed SKIRTOR grid covers.
+
+    Parameters
+    ----------
+    prefer_raw : bool
+        Read ``skirtor_raw_v4.h5`` when it is installed, as ``skirtor_stalevski`` does.
+
+    Returns
+    -------
+    support : dict[str, tuple[float, float]]
+        ``{"agn_radius_ratio": (lo, hi)}``, the extent of the stored axis. A grid
+        without that axis holds one torus size, so both ends are the default.
+
+    Raises
+    ------
+    FileNotFoundError
+        If no SKIRTOR grid is installed.
+
+    Notes
+    -----
+    **JIT-compatible**: not applicable -- composition-time only.
+    """
+    path = (_find_skirtor_raw_grid() if prefer_raw else None) or _find_skirtor_grid()
+    if path.endswith(".h5"):
+        import h5py
+
+        with h5py.File(path, "r") as f:
+            if "grid/radius_ratio" in f:
+                axis = np.asarray(f["grid/radius_ratio"][:], dtype=np.float64)
+                return {"agn_radius_ratio": (float(axis.min()), float(axis.max()))}
+    return {"agn_radius_ratio": (DEFAULT_AGN_RADIUS_RATIO, DEFAULT_AGN_RADIUS_RATIO)}
 
 
 def _find_skirtor_raw_grid() -> str | None:
