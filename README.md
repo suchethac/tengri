@@ -35,17 +35,27 @@ The philosophy and an architecture overview are on the
 
 ## Installation
 
-Install the alpha release from PyPI. The package is named `astro-tengri` and is imported as `tengri`:
+The package is named `astro-tengri` and is imported as `tengri`. Three install channels are available from PyPI and git:
+
+Latest final release:
 
 ```bash
 pip install "astro-tengri[all]"
 ```
 
-For the latest development version:
+Latest alpha or release candidate:
+
+```bash
+pip install --pre "astro-tengri[all]"
+```
+
+Current development version (today's `main`):
 
 ```bash
 pip install "astro-tengri[all] @ git+https://github.com/suchethac/tengri.git"
 ```
+
+Until 0.1.0 is released the only versions on PyPI are alphas, so pip installs the alpha even without `--pre`.
 
 Or clone and install for development:
 

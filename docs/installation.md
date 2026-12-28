@@ -2,12 +2,29 @@
 
 ## From PyPI
 
+The package is named `astro-tengri` and is imported as `tengri`.
+
+Latest final release:
+
 ```bash
 pip install "astro-tengri[all]"
 ```
 
-The package is named `astro-tengri` and is imported as `tengri`. The SSP grids
-are not part of the package; see [SSP grids](#ssp-grids) below.
+Latest alpha or release candidate:
+
+```bash
+pip install --pre "astro-tengri[all]"
+```
+
+Current development version (today's `main`):
+
+```bash
+pip install "astro-tengri[all] @ git+https://github.com/suchethac/tengri.git"
+```
+
+Until 0.1.0 is released the only versions on PyPI are alphas, so pip installs the alpha even without `--pre`.
+
+The SSP grids are not part of the package; see [SSP grids](#ssp-grids) below.
 
 ## From source
 
