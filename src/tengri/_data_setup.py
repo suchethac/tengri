@@ -454,6 +454,9 @@ SSP_BASE_URL = "https://halos.as.arizona.edu/suchethacooray/ssp-spectra/"
 #: its ``SHA256SUMS`` file lists every grid in it.
 DSPS_SSP_BASE_URL = "https://halos.as.arizona.edu/suchethacooray/dsps_ssp/"
 
+#: GitHub Release mirror for the two default nebular-baked SSP grids.
+GITHUB_SSP_BASE_URL = "https://github.com/suchethac/tengri/releases/download/ssp-data-v1/"
+
 
 class _SSPEntry(NamedTuple):
     """One downloadable SSP grid: its file, its host, and its checksum when published."""
@@ -462,6 +465,7 @@ class _SSPEntry(NamedTuple):
     base_url: str = SSP_BASE_URL
     sha256: str | None = None  # verified after download when set
     nbytes: int | None = None
+    mirror_url: str | None = None
 
 
 #: Bare-stellar twin of each nebular-baked grid. Same wavelength, metallicity and
@@ -728,12 +732,14 @@ _KNOWN_SSPS: dict[str, _SSPEntry] = {
         base_url=DSPS_SSP_BASE_URL,
         sha256="6df07d9375cf25af9e4574d9e954213cf3ad589a451f0042103ecdd7f29dac3a",
         nbytes=95872755,
+        mirror_url=GITHUB_SSP_BASE_URL,
     ),
     "mist_c3k_hr_chabrier_noNE": _SSPEntry(
         filename="ssp_mist_c3k_hr_chabrier_noNE.h5",
         base_url=DSPS_SSP_BASE_URL,
         sha256="275f282da934f82235add974c15881747d39e46e9bc3fce762bc1db65b0b0699",
         nbytes=96065690,
+        mirror_url=GITHUB_SSP_BASE_URL,
     ),
 }
 
@@ -1045,6 +1051,57 @@ def _fetch_file(
     return filepath
 
 
+def _fetch_ssp_file(
+    entry: _SSPEntry,
+    filepath: Path,
+    *,
+    force: bool,
+    progress: bool,
+) -> Path:
+    """Download an SSP entry from its mirror, then its primary host."""
+    base_url = entry.base_url + entry.filename
+    if entry.mirror_url is None:
+        return _fetch_file(
+            base_url,
+            filepath,
+            exists_label="SSP file",
+            done_label="SSP",
+            force=force,
+            progress=progress,
+            sha256=entry.sha256,
+            nbytes=entry.nbytes,
+        )
+
+    mirror_url = entry.mirror_url + entry.filename
+    urls = [mirror_url, base_url]
+    errors: list[tuple[str, str]] = []
+    last_error: RuntimeError | None = None
+    for index, url in enumerate(urls):
+        try:
+            return _fetch_file(
+                url,
+                filepath,
+                exists_label="SSP file",
+                done_label="SSP",
+                force=force,
+                progress=progress,
+                sha256=entry.sha256,
+                nbytes=entry.nbytes,
+            )
+        except RuntimeError as error:
+            errors.append((url, str(error)))
+            last_error = error
+            if index == 0:
+                from tengri._display import _display
+
+                _display(
+                    f"First SSP source failed; trying {base_url}. Failed source: {url}: {error}"
+                )
+
+    details = "; ".join(f"{url}: {error}" for url, error in errors)
+    raise RuntimeError(f"Failed to download SSP from every source ({details})") from last_error
+
+
 def download_ssp(
     name: str = DEFAULT_SSP,
     dest: str | os.PathLike | None = None,
@@ -1100,7 +1157,10 @@ def download_ssp(
     filename = entry.filename if entry is not None else _resolve_ssp_filename(name)
     filepath = dest / filename
 
-    url = (entry.base_url if entry is not None else SSP_BASE_URL) + filename
+    if entry is not None:
+        return _fetch_ssp_file(entry, filepath, force=force, progress=progress)
+
+    url = SSP_BASE_URL + filename
     return _fetch_file(
         url,
         filepath,
@@ -1108,8 +1168,6 @@ def download_ssp(
         done_label="SSP",
         force=force,
         progress=progress,
-        sha256=entry.sha256 if entry is not None else None,
-        nbytes=entry.nbytes if entry is not None else None,
     )
 
 
