@@ -85,7 +85,7 @@ python -m tengri doctor
 
 ## SSP grids
 
-Tengri needs a pre-computed Simple Stellar Population grid in DSPS HDF5 format. Pre-formatted grids (BC03, BPASS, FSPS, ProGeny) live at the [public mirror](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/). Pull the default grid, `mist_c3k_hr_chabrier_wNE` (FSPS MIST isochrones with the C3K HR library, Chabrier IMF, nebular emission included; the Padova grids are available by name):
+Tengri needs a pre-computed Simple Stellar Population grid in DSPS HDF5 format. `tengri.download_ssp()` fetches the default grid, `mist_c3k_hr_chabrier_wNE` (FSPS MIST isochrones with the C3K HR library, Chabrier IMF, nebular emission included), on first use. It and its stellar-only twin `mist_c3k_hr_chabrier_noNE` are hosted on the project's [GitHub releases](https://github.com/suchethac/tengri/releases/tag/ssp-data-v1), with the [SSP archive](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/) as the second source; every file is checked against a pinned SHA-256. The other pre-formatted grids (BC03, BPASS, FSPS, ProGeny, including the Padova grids) are downloaded by name from the archive:
 
 ```python
 import tengri
