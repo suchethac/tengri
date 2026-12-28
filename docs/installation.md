@@ -83,23 +83,23 @@ On every backend, `import tengri` enables 64-bit precision globally (`jax_enable
 
 Tengri needs a pre-computed Simple Stellar Population grid in DSPS HDF5 format. The default is `mist_c3k_hr_chabrier_wNE`: FSPS with MIST isochrones and the C3K HR library (Chabrier IMF), with nebular emission included. The Padova grids (PARSEC, PADOVA) are still available by name, but they give old populations almost no far-UV, so they are not the default. It is the grid the quickstart notebook uses.
 
+`tengri.download_ssp()` fetches it on first use. The default grid and its stellar-only twin `mist_c3k_hr_chabrier_noNE` are hosted on the project's [GitHub releases](https://github.com/suchethac/tengri/releases/tag/ssp-data-v1), with the SSP archive as the second source; every file is checked against a pinned SHA-256.
+
 ```python
 import tengri
 tengri.download_ssp()          # → data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5 (or $TENGRI_DATA_DIR)
 tengri.list_known_ssps()       # other grids
 ```
 
-Or via shell, from a clone of the repository, using either the wrapper script or a direct fetch:
+Or via shell, from a clone of the repository:
 
 ```bash
 bash scripts/setup_ssp.sh
-# or
-wget https://halos.as.arizona.edu/suchethacooray/ssp-spectra/fsps_prsc_miles_chabrier.h5 -P data/
 ```
 
-The full catalog of pre-formatted grids (BC03, BPASS, FSPS,
-ProGeny) lives at the
-[public mirror](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/).
+The other pre-formatted grids (BC03, BPASS, FSPS,
+ProGeny) are downloaded by
+name from the [SSP archive](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/).
 Use `tengri.list_known_ssps()` to list the hosted SSP grids.
 The binary-population (BPASS) grid is ``bpss_stars_c3k_a_chabrier``: BPASS
 binary isochrones with C3K atmospheres and a Chabrier IMF, 13 metallicities
