@@ -111,6 +111,41 @@ this order.
    `python -c "import tengri; print(tengri.__version__)"`; confirm the
    [project page](https://pypi.org/p/astro-tengri) renders the README.
 
+## Between releases — `main` keeps moving
+
+Merging to `main` uploads nothing. Only publishing a GitHub Release starts
+`publish.yml`, and the `pypi` environment then waits for a maintainer's
+approval before the upload. So PyPI holds only the versions chosen for release.
+
+| Who | Command | Gets |
+|---|---|---|
+| Users | `pip install astro-tengri` | the latest final release |
+| Testers | `pip install --pre astro-tengri` | the latest alpha or release candidate |
+| Developers | `pip install "astro-tengri[all] @ git+https://github.com/suchethac/tengri.git"` | today's `main` |
+
+pip orders `0.2.0.dev0 < 0.2.0a1 < 0.2.0rc1 < 0.2.0` and installs anything
+before the final version only with `--pre` or an exact pin.
+
+- **Right after each release, move `main` to the next development version.**
+   After `0.1.0a1` that is `0.1.0a2.dev0`; after `0.1.0` it is `0.2.0.dev0`
+   (`pyproject.toml` and `CITATION.cff`, as in step 6). An install from git then
+   never reports the number of a published release. PyPI refuses to upload a
+   version twice, so a release always needs a new number.
+
+- **A fix for a published release** goes to `main` first. Then cut
+    `release/X.Y` from the tag (once), cherry-pick the fix onto it, set the
+    patch version there, and tag and publish from that branch:
+
+    ```bash
+    git switch -c release/0.1 v0.1.0        # first patch only
+    git cherry-pick <sha on main>
+    # set version 0.1.1, then
+    git tag v0.1.1 && git push origin release/0.1 v0.1.1
+    gh release create v0.1.1 --target release/0.1 --title v0.1.1 --generate-notes
+    ```
+
+    `main` is never frozen for a release and never carries a patch number.
+
 ## After the first release only — PyPI and download badges
 
 Neither the README nor the docs landing page carries a PyPI or download badge,
