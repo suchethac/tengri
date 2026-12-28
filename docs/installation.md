@@ -53,7 +53,7 @@ touches the forward model.
 | `[dev]`  | pytest, ruff, jupytext, and testing backends | development |
 
 ```bash
-pip install -e ".[all]"
+pip install "astro-tengri[all]"
 ```
 
 ## Requirements
@@ -75,7 +75,7 @@ pip install -e ".[all]"
 [JAX's CUDA notes](https://jax.readthedocs.io/en/latest/installation.html#gpu-support)
 to match the driver and CUDA versions on the host.
 
-**Apple Silicon:** Apple's own `jax-metal` (0.1.1, 2024-10) is not viable with this JAX version. The supported path is the community `jax-mps` plugin (MLX-backed, float32 only). See `notebooks/apple_mps.py` for setup and `bench/scripts/benchmark_float32_mps_parity.py` for the float32 accuracy check. Set `JAX_PLATFORMS=cpu` for any fit you intend to trust without it.
+**Apple Silicon:** Apple's own `jax-metal` (0.1.1, 2024-10) is not viable with this JAX version. The supported path is the community `jax-mps` plugin (MLX-backed, float32 only). See [`notebooks/apple_mps.py`](https://github.com/suchethac/tengri/blob/main/notebooks/apple_mps.py) for setup and [`bench/scripts/benchmark_float32_mps_parity.py`](https://github.com/suchethac/tengri/blob/main/bench/scripts/benchmark_float32_mps_parity.py) for the float32 accuracy check. Set `JAX_PLATFORMS=cpu` for any fit you intend to trust without it.
 
 On every backend, `import tengri` enables 64-bit precision globally (`jax_enable_x64`), with float64 as the reference. Pure float32 is available: set `JAX_ENABLE_X64=0` before Python starts (not after `import tengri`). It gives 2x the galaxies per GiB, and forward values agree with float64 (photometry and SED to about 1e-5 relative). Reverse-mode gradients of the photometry likelihood agree with float64 to 0.7% for every parameter that carries gradient, measured at the declared defaults of `star_forming_photometry`, `quiescent_z0`, `mock_recovery_minimal`, `agn_panchromatic` and `composable_agn` ([#1415](https://github.com/suchethac/tengri/issues/1415)). The SED is carried in a fixed internal unit, 2^100 erg/s/Hz, so the cotangents stay in float32's range ([#1388](https://github.com/suchethac/tengri/issues/1388)). Two limits remain. The gradient of a raw, unweighted flux with respect to `log_total_mass` is exactly zero in float32, because its terms are near 1e-40: differentiate a weighted loss instead. A model with a component of your own that does not declare `supports_sed_unit` runs without the unit, and its gradients can be biased. **Use float64 (the default) for any fit you intend to trust.** Whole fits have not been compared between the two precisions. Apple MPS is float32 only: run those fits with `JAX_PLATFORMS=cpu`. Quantities that overflow float32 (e.g., `4 pi d_L^2` at ~1e57 cm^2 at any redshift, erg/s luminosities) are carried as log10 offsets internally. This is why linear line and X-ray luminosity properties are in `Lsun` and the ionizing rate is `log_q_h` only. `import tengri` also raises the default matmul precision to `"highest"`, ensuring float32 matmuls never lower to TF32 on Ampere+ GPUs.
 
@@ -89,7 +89,7 @@ tengri.download_ssp()          # → data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3
 tengri.list_known_ssps()       # other grids
 ```
 
-Or via shell, using either the wrapper script or a direct fetch:
+Or via shell, from a clone of the repository, using either the wrapper script or a direct fetch:
 
 ```bash
 bash scripts/setup_ssp.sh
@@ -107,6 +107,15 @@ from Z = 1e-5 to 0.04.
 
 ## Verify your install
 
+```python
+import tengri
+tengri.doctor()        # install + JAX backend + SSP files
+```
+
+The same check runs from the shell as `python -m tengri doctor`.
+
+From a clone of the repository, you can also run:
+
 ```bash
 pytest tests/components/sps/test_alpha_fe.py \
        tests/components/stellar/test_stellar_skeleton.py -q --no-header
@@ -114,11 +123,6 @@ pytest tests/components/sps/test_alpha_fe.py \
 
 The same two-file selection runs as the smoke gate on every PR. If it
 passes, `import tengri` and the SSP-loading path are healthy.
-
-```python
-import tengri
-tengri.doctor()        # install + JAX backend + SSP files
-```
 
 ## Persistent JAX cache
 

@@ -60,7 +60,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/suchethac/tengri"
-Documentation = "https://suchethac.github.io/tengri/"
+Documentation = "https://suchethacooray.com/tengri/"
 Repository = "https://github.com/suchethac/tengri"
 Issues = "https://github.com/suchethac/tengri/issues"
 
