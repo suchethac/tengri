@@ -35,11 +35,27 @@ The philosophy and an architecture overview are on the
 
 ## Installation
 
-Install from source:
+The package is named `astro-tengri` and is imported as `tengri`. Three install channels are available from PyPI and git:
+
+Latest final release:
 
 ```bash
-pip install git+https://github.com/suchethac/tengri.git
+pip install "astro-tengri[all]"
 ```
+
+Latest alpha or release candidate:
+
+```bash
+pip install --pre "astro-tengri[all]"
+```
+
+Current development version (today's `main`):
+
+```bash
+pip install "astro-tengri[all] @ git+https://github.com/suchethac/tengri.git"
+```
+
+Until 0.1.0 is released the only versions on PyPI are alphas, so pip installs the alpha even without `--pre`.
 
 Or clone and install for development:
 
@@ -56,8 +72,8 @@ The `[all]` extra pulls in the optimizer and sampler backends (`optax`, `blackja
 **JAX backends:**
 
 - **CPU**: default, no extra setup.
-- **CUDA**: `pip install -e ".[gpu]"`, then follow [JAX's CUDA notes](https://jax.readthedocs.io/en/latest/installation.html#gpu-support).
-- **Apple Silicon**: use the community `jax-mps` plugin (0.11.0 or later) in its own environment; `notebooks/apple_mps.py` shows the setup. It runs in float32 only, so use `JAX_PLATFORMS=cpu` for any fit you need to trust.
+- **CUDA**: `pip install "astro-tengri[gpu]"`, then follow [JAX's CUDA notes](https://jax.readthedocs.io/en/latest/installation.html#gpu-support).
+- **Apple Silicon**: use the community `jax-mps` plugin (0.11.0 or later) in its own environment; [`notebooks/apple_mps.py`](https://github.com/suchethac/tengri/blob/main/notebooks/apple_mps.py) shows the setup. It runs in float32 only, so use `JAX_PLATFORMS=cpu` for any fit you need to trust.
 
 **Precision:** float64 by default. Pure float32 (`JAX_ENABLE_X64=0` set before Python starts) runs the full model and the default photometry + emission-line fit on CPU, CUDA and Apple GPU, converging to the float64 optimum to about 1e-5 (about 4e-5 on Apple GPU).
 
@@ -77,7 +93,7 @@ tengri.download_ssp()           # -> data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3
 tengri.list_known_ssps()        # other grids
 ```
 
-Or via shell:
+Or via shell, from a clone of the repository:
 
 ```bash
 bash scripts/setup_ssp.sh
