@@ -1060,7 +1060,9 @@ def _fetch_ssp_file(
 ) -> Path:
     """Download an SSP entry from its mirror, then its primary host."""
     base_url = entry.base_url + entry.filename
-    if entry.mirror_url is None:
+    cached = filepath.exists() and filepath.stat().st_size > 0 and not force
+    # A cached file is verified, not fetched, so its failure is not a source failure.
+    if entry.mirror_url is None or cached:
         return _fetch_file(
             base_url,
             filepath,

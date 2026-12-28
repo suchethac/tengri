@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
 import hashlib
 import urllib.error
 
@@ -81,3 +82,16 @@ def test_default_entries_mirror_and_other_entries_do_not():
     for name, entry in _data_setup._KNOWN_SSPS.items():
         expected = _data_setup.GITHUB_SSP_BASE_URL if name in mirrored else None
         assert entry.mirror_url == expected
+    assert mirrored <= set(_data_setup._KNOWN_SSPS)
+
+
+def test_corrupt_cached_file_reports_the_cache_not_the_sources(tmp_path, monkeypatch):
+    monkeypatch.setitem(_data_setup._KNOWN_SSPS, "mirror-test", _entry())
+    calls = _patch_download(monkeypatch, failing_urls=set())
+    (tmp_path / FILENAME).write_bytes(b"truncated")
+
+    with pytest.raises(RuntimeError) as caught:
+        _data_setup.download_ssp("mirror-test", dest=tmp_path, progress=False)
+
+    assert calls == []
+    assert "every source" not in str(caught.value)
