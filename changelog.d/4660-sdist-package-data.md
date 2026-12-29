@@ -1,0 +1,2 @@
+Fixed
+- **The released wheel and sdist ship the `ssp_top_z` and `h2_levels` tables (#4660).** `MANIFEST.in` dropped every `*.h5` from the sdist and re-included only the surviving-mass tables, so the `0.1.0a1` wheel on PyPI lacked `mist_top_node_miles_chabrier.h5`, its `wNE` counterpart and `h2_levels.h5`. From that install, the non-LTE H2 level populations and `top_z="mist"` raised `FileNotFoundError`. Installs from a checkout were not affected.
