@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""tengri: Differentiable Galaxy SED Inference.
+"""tengri: differentiable galaxy SED inference.
 
 A modular, fully differentiable JAX pipeline:
 PSD-governed GP → SFH → DSPS SED → photometry/spectroscopy.
