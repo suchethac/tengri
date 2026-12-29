@@ -306,6 +306,14 @@ body[data-theme="light"] .tg-hero__logo {
     font-weight: 400;
 }
 
+.tg-hero__badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    justify-content: center;
+    margin: 1.25rem 0 0;
+}
+
 /* ── Notebook output cells (nbsphinx) ────────────────────────────────── */
 .nboutput .output_area pre {
     background-color: var(--color-inline-code-background);
