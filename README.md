@@ -4,14 +4,20 @@
 [![Docs](https://github.com/suchethac/tengri/actions/workflows/docs.yml/badge.svg)](https://suchethacooray.com/tengri/)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: BSD-3](https://img.shields.io/badge/license-BSD--3--Clause-green.svg)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/astro-tengri?include_prereleases)](https://pypi.org/project/astro-tengri/)
+[![Downloads](https://img.shields.io/pepy/dt/astro-tengri)](https://pepy.tech/projects/astro-tengri)
 
-Tengri is a panchromatic galaxy SED inference library, written in
-JAX. The same forward model covers stellar populations, dust (with the derived
-`log_dust_mass` for the tabulated IR emission models), molecular H2 rotational lines,
-nebular emission, AGN, IGM, radio, and X-ray. Inference is modular
-too: the `Fitter` interface borrows optimizers from `optax`, samplers
-from `BlackJAX`, and variational inference from `NIFTy.re`. Gradients
-are exact.
+Tengri is a differentiable framework for high-dimensional Bayesian inference
+from galaxy SEDs, written in JAX. It is built around three requirements:
+
+- **Speed.** The forward model is JIT-compiled and runs on CPU or GPU, fast
+  enough for catalog-scale fits.
+- **Flexible modeling choices.** Stellar populations, dust, nebular emission,
+  AGN, IGM, radio, and X-ray are modular components. Each can be swapped or
+  extended, so the code is a platform for building physics models and testing
+  systematics.
+- **Gradients.** Exact gradients make inference practical in high-dimensional
+  models.
 
 Tengri is pre-1.0, and the API is still moving in places.
 
@@ -29,6 +35,9 @@ pieces, so a new SFH family, dust law, or AGN template does not
 touch the sampling machinery. Nebular emission comes from the SSP grid
 (`ssp`), the Cue emulator (`cue`), CLOUDY grids (`cloudy`), or the
 Gutkin et al. (2016) and Charlot & Bruzual (2019) models (`gutkin16`, `cb19`).
+
+The inference backends build on existing libraries: optimizers from
+`optax`, samplers from `BlackJAX`, and variational inference from `NIFTy.re`.
 
 The philosophy and an architecture overview are on the
 [Overview](https://suchethacooray.com/tengri/overview.html) page.

@@ -2,7 +2,10 @@
 
 ## From PyPI
 
-The package is named `astro-tengri` and is imported as `tengri`.
+The package is published on [PyPI](https://pypi.org/project/astro-tengri/) as `astro-tengri` and is imported as `tengri`.
+
+[![PyPI](https://img.shields.io/pypi/v/astro-tengri?include_prereleases)](https://pypi.org/project/astro-tengri/)
+[![Downloads](https://img.shields.io/pepy/dt/astro-tengri)](https://pepy.tech/projects/astro-tengri)
 
 Latest final release:
 
