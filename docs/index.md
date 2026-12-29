@@ -13,7 +13,7 @@
   </p>
 </div>
 
-Tengri is a panchromatic galaxy SED inference library in JAX. One forward model covers stellar populations, dust, nebular emission, AGN, and IGM, from X-rays to radio. Inference backends plug in as registrations: optimizers from `optax`, samplers from `BlackJAX`, variational inference from `NIFTy.re`. Gradients are exact.
+Tengri is a panchromatic galaxy SED inference library in JAX. One forward model covers stellar populations, dust, nebular emission, AGN, and IGM, from X-rays to radio. Inference is modular: optimization, MCMC, and nested sampling run on the same model. Gradients are exact.
 
 Pre-1.0: the public API is still moving in places.
 
