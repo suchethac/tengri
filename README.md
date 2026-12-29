@@ -7,11 +7,12 @@
 [![PyPI](https://img.shields.io/pypi/v/astro-tengri?include_prereleases)](https://pypi.org/project/astro-tengri/)
 [![Downloads](https://img.shields.io/pepy/dt/astro-tengri)](https://pepy.tech/projects/astro-tengri)
 
-Tengri is a library for galaxy SED inference, written in JAX. One
-differentiable forward model covers stellar populations, dust, nebular
-emission, AGN, IGM, radio, and X-ray, and predicts photometry and spectra.
-Inference is modular: the `Fitter` interface offers optimization, MCMC, and
-nested sampling on the same model. Gradients are exact.
+Tengri is a fast, differentiable, and flexible library for galaxy SED
+inference, written in JAX. The forward model is JIT-compiled and runs on CPU
+or GPU, fast enough for catalog-scale fits. Gradients are exact, so
+gradient-based optimization and sampling work in high-dimensional models.
+The model components cover stellar populations, dust, nebular emission, AGN,
+IGM, radio, and X-ray, and each can be swapped or extended.
 
 Tengri is pre-1.0, and the API is still moving in places.
 
