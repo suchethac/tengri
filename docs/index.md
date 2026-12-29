@@ -13,7 +13,16 @@
   </p>
 </div>
 
-Tengri is a fast, differentiable, and flexible library for galaxy SED inference, written in JAX. The forward model is JIT-compiled and runs on CPU or GPU, fast enough for catalog-scale fits. Gradients are exact, so gradient-based optimization and sampling work in high-dimensional models. The model components cover stellar populations, dust, nebular emission, AGN, IGM, radio, and X-ray, and each can be swapped or extended.
+Tengri is written in JAX and built around three requirements:
+
+- **Speed.** The forward model is JIT-compiled and runs on CPU or GPU, fast
+  enough for catalog-scale fits.
+- **Flexible modeling choices.** Stellar populations, dust, nebular emission,
+  AGN, IGM, radio, and X-ray are modular components. Each can be swapped or
+  extended, so the code is a platform for building physics models and testing
+  systematics.
+- **Gradients.** Exact gradients make inference practical in high-dimensional
+  models.
 
 Pre-1.0: the public API is still moving in places.
 
