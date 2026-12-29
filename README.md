@@ -30,6 +30,9 @@ touch the sampling machinery. Nebular emission comes from the SSP grid
 (`ssp`), the Cue emulator (`cue`), CLOUDY grids (`cloudy`), or the
 Gutkin et al. (2016) and Charlot & Bruzual (2019) models (`gutkin16`, `cb19`).
 
+The inference backends build on existing libraries: optimizers from
+`optax`, samplers from `BlackJAX`, and variational inference from `NIFTy.re`.
+
 The philosophy and an architecture overview are on the
 [Overview](https://suchethacooray.com/tengri/overview.html) page.
 
