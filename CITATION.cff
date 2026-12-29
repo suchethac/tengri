@@ -11,7 +11,7 @@ authors:
 license: BSD-3-Clause
 repository-code: "https://github.com/suchethac/tengri"
 url: "https://github.com/suchethac/tengri"
-version: 0.1.0a1
+version: 0.1.0a2.dev0
 # TODO at tag: add date-released: "YYYY-MM-DD" (the date of the release tag).
 preferred-citation:
   type: article
