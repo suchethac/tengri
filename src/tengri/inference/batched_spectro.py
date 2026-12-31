@@ -104,7 +104,11 @@ from tengri.inference.backends.mcmc.catalog import (
     map_with_shared,
 )
 from tengri.inference.backends.mcmc.nuts import _tree_depth_stats
-from tengri.inference.data_term import DataTermOptions, resolve_data_term_options
+from tengri.inference.data_term import (
+    DataTermOptions,
+    marginal_calibration_options,
+    resolve_data_term_options,
+)
 from tengri.inference.lbfgs_driver import lbfgs_to_gtol
 from tengri.inference.likelihoods.gaussian import (
     diag_gaussian_log_prob,
