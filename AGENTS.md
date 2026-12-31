@@ -367,7 +367,7 @@ one, report it in an issue; do not "fix" either side on your own.
 `CLAUDE.md` ("Critical gotchas") has the main list. These are the additions.
 
 - `predict()` in a loop over posterior draws caches a full SED per call and can
-  exhaust memory after the fit succeeded. Use `predict_properties(names=...)`.
+  exhaust memory after the fit succeeded. Use `predict_properties(properties=...)`.
 - `approx=None` means exact on a single-galaxy fit but keeps the tables on for a
   catalog fit. To force exact on a batch, build without `approx=` and check the
   resolved value.

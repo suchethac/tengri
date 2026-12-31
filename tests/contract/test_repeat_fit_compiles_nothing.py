@@ -100,8 +100,8 @@ def _differ(a, b):
         ("mcmc_nuts", {"chain_parallel": "sequential"}),
         ("mcmc_nuts", {"chain_parallel": "vmap"}),
         ("mcmc_nuts", {"chain_parallel": "pmap"}),
-        ("mcmc_hmc", {"chain_method": "vmap"}),
-        ("mcmc_hmc", {"chain_method": "parallel"}),
+        ("mcmc_hmc", {"chain_parallel": "vmap"}),
+        ("mcmc_hmc", {"chain_parallel": "pmap"}),
     ],
     ids=lambda v: v if isinstance(v, str) else next(iter(v.values())),
 )

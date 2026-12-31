@@ -535,7 +535,7 @@ def derived_over_draws(sed_model, samples_thin: dict, fixed_values: dict, n_draw
     available = tuple(n for n in wanted if n in sed_model.available_properties)
 
     def one(sample):
-        return sed_model.predict_properties(sample, names=available)
+        return sed_model.predict_properties(sample, properties=available)
 
     got = _chunked_vmap(one, samples_thin, idx) if available else {}
     return {n: got[n] if n in got else np.full(idx.shape[0], np.nan) for n in wanted}

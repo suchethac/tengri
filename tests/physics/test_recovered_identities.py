@@ -152,7 +152,7 @@ def _halpha_chain(model, log_total_mass):
         **dict(model.spec.sample(jax.random.PRNGKey(0))),
         "sfh_const_log_total_mass": jnp.float64(log_total_mass),
     }
-    props = model.predict_properties(params, names=("sfr_10myr", "log_q_h", "log_halpha"))
+    props = model.predict_properties(params, properties=("sfr_10myr", "log_q_h", "log_halpha"))
     return (
         float(props["sfr_10myr"]),
         10.0 ** float(props["log_halpha"]),

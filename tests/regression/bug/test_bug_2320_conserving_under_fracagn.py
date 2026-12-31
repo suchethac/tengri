@@ -145,7 +145,7 @@ def _build(
 
 
 def _ledger(model, params=None):
-    props = model.predict_properties(params or {}, names=(*_LEDGER, "agn_ledger_closed"))
+    props = model.predict_properties(params or {}, properties=(*_LEDGER, "agn_ledger_closed"))
     return {k: float(v) for k, v in props.items()}
 
 
@@ -184,7 +184,7 @@ def _derived(model, key, params=None):
 
 
 def _realized(model, params=None):
-    props = model.predict_properties(params or {}, names=("agn_ir_frac_realized",))
+    props = model.predict_properties(params or {}, properties=("agn_ir_frac_realized",))
     return float(props["agn_ir_frac_realized"])
 
 
@@ -463,7 +463,7 @@ def test_saturation_outputs_are_properties(synthetic_ssp_wide, log_total_mass, s
     model = _build(synthetic_ssp_wide, ir_frac=0.3, log_total_mass=log_total_mass)
     names = ("agn_ir_frac_saturated", "agn_ir_frac_realized")
     assert set(names) <= set(model.available_properties)
-    props = model.predict_properties({}, names=names)
+    props = model.predict_properties({}, properties=names)
     pred = model.predict({})
     assert float(props["agn_ir_frac_saturated"]) == saturated
     assert float(pred.properties["agn_ir_frac_saturated"]) == saturated

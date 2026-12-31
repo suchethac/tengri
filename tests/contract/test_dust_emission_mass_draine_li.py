@@ -153,8 +153,8 @@ def test_doubling_l_ir_adds_log10_2(synthetic_ssp_wide, model_name):
     # L_IR = eta_balance x L_absorbed: doubling the budget doubles the mass.
     m1 = _build(synthetic_ssp_wide, model_name, 1.0, 0.1, 2.5, eta=1.0)
     m2 = _build(synthetic_ssp_wide, model_name, 1.0, 0.1, 2.5, eta=2.0)
-    mass1 = float(m1.predict_properties({}, names=("log_dust_mass",))["log_dust_mass"])
-    mass2 = float(m2.predict_properties({}, names=("log_dust_mass",))["log_dust_mass"])
+    mass1 = float(m1.predict_properties({}, properties=("log_dust_mass",))["log_dust_mass"])
+    mass2 = float(m2.predict_properties({}, properties=("log_dust_mass",))["log_dust_mass"])
     assert mass2 - mass1 == pytest.approx(np.log10(2.0), abs=1e-12)
 
 
@@ -164,8 +164,8 @@ def test_gamma_zero_umin_x10_lowers_mass_by_one_dex(synthetic_ssp_wide, model_na
     # U_min^-1: U_min x10 (both are grid nodes of both shipped grids) -> -1 dex.
     m1 = _build(synthetic_ssp_wide, model_name, _UMIN_NODES[0], 0.0, 2.5)
     m2 = _build(synthetic_ssp_wide, model_name, _UMIN_NODES[1], 0.0, 2.5)
-    mass1 = float(m1.predict_properties({}, names=("log_dust_mass",))["log_dust_mass"])
-    mass2 = float(m2.predict_properties({}, names=("log_dust_mass",))["log_dust_mass"])
+    mass1 = float(m1.predict_properties({}, properties=("log_dust_mass",))["log_dust_mass"])
+    mass2 = float(m2.predict_properties({}, properties=("log_dust_mass",))["log_dust_mass"])
     assert mass2 - mass1 == pytest.approx(-1.0, abs=1e-6)
 
 
@@ -194,7 +194,9 @@ def test_stored_p0_at_first_node_matches_the_source_header(
     model = _build(synthetic_ssp_wide, model_name, 1.0, 0.0, DL07_QPAH[0])
     state = model.predict_state({})
     log_l_ir = float(state.derived["log_L_ir"])
-    log_dust_mass = float(model.predict_properties({}, names=("log_dust_mass",))["log_dust_mass"])
+    log_dust_mass = float(
+        model.predict_properties({}, properties=("log_dust_mass",))["log_dust_mass"]
+    )
     log_p0_code = log_l_ir - log_dust_mass
     log_p0_header = np.log10(header_power) - np.log10(M_PROTON * 0.0100) + np.log10(M_SUN)
     assert abs(log_p0_code - log_p0_header) < 1e-3
@@ -215,7 +217,9 @@ def test_interpolated_p0_between_qpah_nodes(synthetic_ssp_wide, model_name):
     model = _build(synthetic_ssp_wide, model_name, 1.0, 0.0, _QPAH_BETWEEN_NODES)
     state = model.predict_state({})
     log_l_ir = float(state.derived["log_L_ir"])
-    log_dust_mass = float(model.predict_properties({}, names=("log_dust_mass",))["log_dust_mass"])
+    log_dust_mass = float(
+        model.predict_properties({}, properties=("log_dust_mass",))["log_dust_mass"]
+    )
     log_p0_code = log_l_ir - log_dust_mass
 
     # Hand interpolation with the spectrum's scheme: clip, searchsorted bracket,
@@ -236,11 +240,11 @@ def test_registry_sweep_publishes_or_raises(synthetic_ssp_wide, model_name):
     model = _flat_model(synthetic_ssp_wide, model_name)
     comp = _dust_emission_component(model)
     if type(comp) in _MASS_CLASSES:
-        mass = float(model.predict_properties({}, names=("log_dust_mass",))["log_dust_mass"])
+        mass = float(model.predict_properties({}, properties=("log_dust_mass",))["log_dust_mass"])
         assert jnp.isfinite(mass)
     else:
         with pytest.raises(ConfigError) as error:
-            model.predict_properties({}, names=("log_dust_mass",))
+            model.predict_properties({}, properties=("log_dust_mass",))
         for name in ("astrodust", "draine_li2007", "draine_li2014"):
             assert name in str(error.value)
 
@@ -272,7 +276,7 @@ def test_log_dust_mass_float32_value_and_gradient(synthetic_ssp_wide):
     )
 
     def mass_at(eta):
-        return model.predict_properties({"dust_eta_balance": eta}, names=("log_dust_mass",))[
+        return model.predict_properties({"dust_eta_balance": eta}, properties=("log_dust_mass",))[
             "log_dust_mass"
         ]
 

@@ -1682,7 +1682,7 @@ class DustSEDComponent(TemplateThreading):
         # Publishing it here rather than leaving each consumer to remember is
         # what #1867 was: `Prediction._ensure_lines` reddened into a cache key
         # the accessors never read, so `pred.lines.*` AND
-        # `predict_properties(names=("halpha", ...))` both returned intrinsic
+        # `predict_properties(properties=("halpha", ...))` both returned intrinsic
         # luminosities while documented as observed. The Balmer decrement sat
         # at 2.7886 across a tau_diff sweep of 0.8 -> 2.5 on which
         # `predict_line_fluxes(redden=True)` correctly ran 4.3282 -> 7.3814.

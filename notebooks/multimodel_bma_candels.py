@@ -771,7 +771,7 @@ def collect_predictions(g, route):
 
         # Derived quantities: predict_properties is the single JIT/vmap surface.
         q = vmap_chunked(
-            lambda p, m=model: m.predict_properties(p, names=("stellar_mass", "sfr_100myr")),
+            lambda p, m=model: m.predict_properties(p, properties=("stellar_mass", "sfr_100myr")),
             batch,
             n_use,
         )

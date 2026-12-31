@@ -311,11 +311,11 @@ class PosteriorProperties(ReadOnlyPropertyMapping, Mapping):
         if post.samples is None:
             # MAP: one point, no sample axis. Same key, zero extra axes.
             values = model.predict_properties(
-                post._with_runtime(post.params), names=names, **tables
+                post._with_runtime(post.params), properties=names, **tables
             )
         else:
             values = _map_over_draws(
-                lambda p, sh: model.predict_properties(p, names=names, **sh),
+                lambda p, sh: model.predict_properties(p, properties=names, **sh),
                 post.samples,
                 owner=model,
                 name=("properties", names),

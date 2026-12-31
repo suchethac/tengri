@@ -129,7 +129,7 @@ def test_vmap_chunked_result_is_independent_of_chunk_size(model, samples):
     from tengri import vmap_chunked
 
     def fn(p):
-        return model.predict_properties(p, names=("stellar_mass",))["stellar_mass"]
+        return model.predict_properties(p, properties=("stellar_mass",))["stellar_mass"]
 
     ref = jax.vmap(fn)(samples)  # the unchunked truth
     assert ref.shape == (37,)
@@ -150,7 +150,7 @@ def test_vmap_chunked_handles_pytree_outputs(model, samples):
     from tengri import vmap_chunked
 
     def fn(p):
-        return model.predict_properties(p, names=("stellar_mass", "sfr_100myr"))
+        return model.predict_properties(p, properties=("stellar_mass", "sfr_100myr"))
 
     got = vmap_chunked(fn, chunk_size=8)(samples)
     ref = jax.vmap(fn)(samples)
@@ -170,14 +170,14 @@ def test_vmap_chunked_preserves_draw_order(model, samples):
     from tengri import vmap_chunked
 
     def fn(p):
-        return model.predict_properties(p, names=("stellar_mass",))["stellar_mass"]
+        return model.predict_properties(p, properties=("stellar_mass",))["stellar_mass"]
 
     got = np.asarray(vmap_chunked(fn, chunk_size=8)(samples))
 
     # Independent reference: the model, one draw at a time, in order.
     for i in (0, 7, 8, 31, 36):  # chunk starts, chunk ends, and the ragged tail
         one = model.predict_properties(
-            {k: v[i] for k, v in samples.items()}, names=("stellar_mass",)
+            {k: v[i] for k, v in samples.items()}, properties=("stellar_mass",)
         )["stellar_mass"]
         np.testing.assert_allclose(got[i], float(one), rtol=_CHUNK_RTOL)
 
@@ -281,7 +281,7 @@ def test_posterior_properties_add_exactly_one_axis(model, posterior, samples):
         [
             float(
                 model.predict_properties(
-                    {k: v[i] for k, v in samples.items()}, names=("stellar_mass",)
+                    {k: v[i] for k, v in samples.items()}, properties=("stellar_mass",)
                 )["stellar_mass"]
             )
             for i in range(37)
@@ -352,7 +352,7 @@ def test_map_posterior_keeps_the_same_keys_as_scalars(model):
     value = post.properties["stellar_mass"]
     assert np.ndim(value) == 0
 
-    expected = model.predict_properties(params, names=("stellar_mass",))["stellar_mass"]
+    expected = model.predict_properties(params, properties=("stellar_mass",))["stellar_mass"]
     np.testing.assert_array_equal(np.asarray(value), np.asarray(expected))
 
 
@@ -714,7 +714,7 @@ def _merged_reference(model, individual, shared, prop):
     for g, own in enumerate(individual):
         for i in range(n_draws):
             merged = {k: v[i] for k, v in {**shared, **own}.items()}
-            out[g, i] = float(model.predict_properties(merged, names=(prop,))[prop])
+            out[g, i] = float(model.predict_properties(merged, properties=(prop,))[prop])
     return out
 
 

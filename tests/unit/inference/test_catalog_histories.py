@@ -667,7 +667,9 @@ def _parametric_prediction(par_fwd, par_sed):
     params = {}
     flux = np.asarray(par_fwd.predict_photometry(params))
     mass = float(
-        np.asarray(par_sed.predict_properties(params, names=("stellar_mass",))["stellar_mass"])
+        np.asarray(
+            par_sed.predict_properties(params, properties=("stellar_mass",))["stellar_mass"]
+        )
     )
     return flux, mass
 

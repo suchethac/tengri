@@ -113,7 +113,7 @@ def _observables(model, alpha=None, z=None):
     phot = np.asarray(model.predict_photometry(params))
     props = model.predict_properties(
         params,
-        names=("l_dust_absorbed", "l_tir"),
+        properties=("l_dust_absorbed", "l_tir"),
         template_data=model._template_data_for_jit(),
     )
     return phot, np.asarray(props["l_dust_absorbed"]), np.asarray(props["l_tir"])

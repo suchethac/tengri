@@ -153,7 +153,7 @@ def test_parametric_arm_conserves_mass_on_the_same_truncating_grid(
     _fwd, sed = _build(truncating_ssp, synthetic_tophat_obs, _parametric_sfh())
     params = {}  # every parameter here is Fixed (n_free=0); free-only is empty (#2296)
     mass = float(
-        np.asarray(sed.predict_properties(params, names=("stellar_mass",))["stellar_mass"])
+        np.asarray(sed.predict_properties(params, properties=("stellar_mass",))["stellar_mass"])
     )
     assert np.isclose(mass / 10**_LOG_MASS, 1.0, rtol=1e-6), (
         f"parametric arm formed {mass:.6e} Msun on the truncating grid"

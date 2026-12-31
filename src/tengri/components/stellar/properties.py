@@ -613,7 +613,7 @@ _IONIZING_PROPERTIES = {
     # ``q_h`` (linear photons/s, ~1e56) is retired with no alias (#1206 §C): it
     # overflows float32 at every physical ionizing rate, including zero SFR.
     # ``log_q_h`` is the sole surviving form; ``pred.q_h`` and
-    # ``predict_properties(..., names=("q_h",))`` raise ``KeyError`` naming it.
+    # ``predict_properties(..., properties=("q_h",))`` raise ``KeyError`` naming it.
     "log_q_h": Property(
         units="dex",
         group="ionizing",

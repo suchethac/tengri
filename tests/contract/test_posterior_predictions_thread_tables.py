@@ -149,7 +149,7 @@ def test_property_values_match_direct_model_call(posteriors):
     ref = jnp.stack(
         [
             model.predict_properties(
-                {k: sampled.samples[k][i] for k in free}, names=("stellar_mass",)
+                {k: sampled.samples[k][i] for k in free}, properties=("stellar_mass",)
             )["stellar_mass"]
             for i in range(_N_DRAWS)
         ]
@@ -157,7 +157,7 @@ def test_property_values_match_direct_model_call(posteriors):
     np.testing.assert_allclose(
         np.asarray(sampled.properties["stellar_mass"]), np.asarray(ref), rtol=1e-12
     )
-    ref_map = model.predict_properties(point.params, names=("stellar_mass",))["stellar_mass"]
+    ref_map = model.predict_properties(point.params, properties=("stellar_mass",))["stellar_mass"]
     np.testing.assert_allclose(
         np.asarray(point.properties["stellar_mass"]), np.asarray(ref_map), rtol=1e-12
     )

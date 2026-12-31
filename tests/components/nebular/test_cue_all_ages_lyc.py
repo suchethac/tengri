@@ -272,7 +272,7 @@ def test_gradients_are_finite_with_old_populations_counted():
     model = _model()
 
     def halpha(p):
-        return model.predict_properties(p, names=("halpha",))["halpha"]
+        return model.predict_properties(p, properties=("halpha",))["halpha"]
 
     params = _params(*_QUENCHED)
     grads = jax.grad(halpha)(params)

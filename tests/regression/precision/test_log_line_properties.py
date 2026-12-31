@@ -78,8 +78,8 @@ def linear_and_log(ssp_bare):
             for n in model.available_properties
             if f"log_{n}" in model.available_properties and not n.startswith("log_")
         ]
-        lin = model.predict_properties(_PARAMS, names=tuple(names))
-        log = model.predict_properties(_PARAMS, names=tuple(f"log_{n}" for n in names))
+        lin = model.predict_properties(_PARAMS, properties=tuple(names))
+        log = model.predict_properties(_PARAMS, properties=tuple(f"log_{n}" for n in names))
     return names, lin, log
 
 
@@ -114,7 +114,7 @@ def test_every_float32_unrepresentable_property_has_a_companion(ssp_bare):
     with jax.enable_x64(True):
         model = _model(ssp_bare)
         names = tuple(model.available_properties)
-        values = model.predict_properties(_PARAMS, names=names)
+        values = model.predict_properties(_PARAMS, properties=names)
 
     uncovered = [
         n
@@ -184,8 +184,8 @@ def test_the_companion_is_finite_in_float32(ssp_bare):
             for n in model64.available_properties
             if f"log_{n}" in model64.available_properties and not n.startswith("log_")
         ]
-        lin64 = model64.predict_properties(_PARAMS, names=tuple(names))
-        log64 = model64.predict_properties(_PARAMS, names=tuple(f"log_{n}" for n in names))
+        lin64 = model64.predict_properties(_PARAMS, properties=tuple(names))
+        log64 = model64.predict_properties(_PARAMS, properties=tuple(f"log_{n}" for n in names))
     assert names, "no (X, log_X) pairs on this fixture -- see test_the_sweep_is_not_vacuous"
 
     # Two legitimate reasons a pair carries no signal for this sweep, both
@@ -205,7 +205,7 @@ def test_the_companion_is_finite_in_float32(ssp_bare):
 
     with jax.enable_x64(False):
         model32 = _model(ssp_bare)
-        log32 = model32.predict_properties(_PARAMS, names=tuple(f"log_{n}" for n in names))
+        log32 = model32.predict_properties(_PARAMS, properties=tuple(f"log_{n}" for n in names))
 
     for name in names:
         value = float(np.asarray(log32[f"log_{name}"]))

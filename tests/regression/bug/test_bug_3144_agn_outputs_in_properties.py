@@ -61,7 +61,7 @@ def _assert_reachable(model, keys):
 
     internal = model.predict_state(params).derived
     via_props = model.predict(params).properties
-    via_accessor = model.predict_properties(params, names=keys)
+    via_accessor = model.predict_properties(params, properties=keys)
     for key in keys:
         expected = np.asarray(internal[key])
         np.testing.assert_array_equal(np.asarray(via_props[key]), expected, err_msg=key)

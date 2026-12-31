@@ -242,7 +242,7 @@ def _compute_all_derived_quantities(
 
         # Compute all three quantities together
         props = model.predict_properties(
-            sample_dict, names=("stellar_mass", "stellar_mass_surviving", "sfr_100myr")
+            sample_dict, properties=("stellar_mass", "stellar_mass_surviving", "sfr_100myr")
         )
         mass_formed_list.append(props["stellar_mass"])  # linear Msun
         mass_survived_list.append(props["stellar_mass_surviving"])  # linear Msun

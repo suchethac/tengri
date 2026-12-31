@@ -30,8 +30,8 @@ LAYOUTS = [
     ("mcmc_nuts", {"chain_parallel": "sequential"}),
     ("mcmc_nuts", {"chain_parallel": "vmap"}),
     ("mcmc_nuts", {"chain_parallel": "pmap"}),
-    ("mcmc_hmc", {"chain_method": "vmap"}),
-    ("mcmc_hmc", {"chain_method": "parallel"}),
+    ("mcmc_hmc", {"chain_parallel": "vmap"}),
+    ("mcmc_hmc", {"chain_parallel": "pmap"}),
 ]
 layouts = pytest.mark.parametrize(
     ("method", "run"), LAYOUTS, ids=lambda v: v if isinstance(v, str) else next(iter(v.values()))
@@ -55,7 +55,7 @@ def fit_and_delete(synthetic_ssp, simple_observation, monkeypatch):
         monkeypatch.setattr(module, "_get_flat_logdensity", recording)
 
     def run_one(method, run, tau_bc=0.3):
-        if {"pmap", "parallel"} & set(run.values()) and jax.device_count() < 2:
+        if "pmap" in run.values() and jax.device_count() < 2:
             pytest.skip("one device; TENGRI_HOST_DEVICES=2 enables this layout")
         spec = Parameters(
             sfh_dpl_log_total_mass=Uniform(7.0, 12.5),

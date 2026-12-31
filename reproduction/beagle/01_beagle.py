@@ -311,7 +311,7 @@ for k, tau in enumerate(taus_gyr):
     m_int.append(float(np.trapezoid(sfr_t[_o], lb_t[_o])))
     cases_sfh.append((f"tau = {tau:g} Gyr", lb_b[keep_b] / 1e9, sfr_b[keep_b], lb_t[keep_t] / 1e9, sfr_t[keep_t]))
     prop_rows.append(
-        m.predict_properties({}, names=("sfr_10myr", "sfr_100myr", "stellar_mass", "stellar_mass_surviving"))
+        m.predict_properties({}, properties=("sfr_10myr", "sfr_100myr", "stellar_mass", "stellar_mass_surviving"))
     )
 
 fig, (ax, ax_r), _ = V.sweep_fig(

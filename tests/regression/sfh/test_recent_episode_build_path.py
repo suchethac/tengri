@@ -113,7 +113,7 @@ def test_short_names_resolve_to_sfh_recent(ssp, obs):
 
 def test_sfr_10myr_equals_psi_within_2pct(ssp, obs):
     m = _recent(ssp, obs, log_sfr=Fixed(PSI_LOG))
-    sfr10 = float(m.predict_properties({}, names=("sfr_10myr",))["sfr_10myr"])
+    sfr10 = float(m.predict_properties({}, properties=("sfr_10myr",))["sfr_10myr"])
     ratio = sfr10 / 10.0**PSI_LOG
     print(f"sfr_10myr / psi = {ratio:.6f}")
     assert abs(ratio - 1.0) <= 0.02
@@ -122,7 +122,7 @@ def test_sfr_10myr_equals_psi_within_2pct(ssp, obs):
 def test_sfr_100myr_and_masses_published(ssp, obs):
     m = _recent(ssp, obs, log_sfr=Fixed(PSI_LOG))
     names = ("sfr_10myr", "sfr_100myr", "stellar_mass", "stellar_mass_surviving")
-    props = m.predict_properties({}, names=names)
+    props = m.predict_properties({}, properties=names)
     values = {k: float(props[k]) for k in names}
     assert all(np.isfinite(v) for v in values.values()), values
     expected_total = 10.0**M_SMOOTH_LOG + 10.0**PSI_LOG * DT_MYR * 1e6

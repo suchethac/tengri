@@ -130,7 +130,7 @@ AGN and X-ray (`src/tengri/components/xray/component.py`, `src/tengri/components
 - `q_h` is retired with no alias rather than re-united: there is no in-range linear form at any
   physical ionizing rate (~1e53-1e56 photons/s always exceeds float32's 3.4e38 ceiling), so a Lsun-style
   conversion would not have helped. `log_q_h` is the sole surviving property; `pred.q_h` and
-  `predict_properties(names=("q_h",))` raise `KeyError` naming the replacement.
+  `predict_properties(properties=("q_h",))` raise `KeyError` naming the replacement.
 - `NAMING_CONTRACT.md` §4c documents the unit standard this establishes (luminosities in Lsun, rates
   and unbounded quantities as `log_*` in dex).
 

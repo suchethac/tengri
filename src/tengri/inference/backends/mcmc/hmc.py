@@ -8,9 +8,6 @@ from __future__ import annotations
 
 import logging
 import time
-import warnings
-from collections.abc import Callable
-from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -20,8 +17,6 @@ from tengri.inference.backends.mcmc._shared import (
     _get_cached_adaptation,
     _get_flat_logdensity,
     _get_hmc_kernel,
-    _parallel_chains,
-    _sequential_chains,
     _set_cached_adaptation,
     _stabilize_dense_mass_step,
     _start_fn,
@@ -47,39 +42,6 @@ from tengri.inference.preconditioning import prepare_preconditioning
 from tengri.utils.compile_log import compile_timer
 
 logger = logging.getLogger(__name__)
-
-
-def _resolve_chain_runner(chain_method, n_chains) -> Callable[..., Any]:
-    """Pick the multi-chain executor: sequential, vmap, or parallel.
-
-    - ``"sequential"``: loop the single-chain scan (peak memory = one chain);
-      runs on modest RAM, wall ~ ``n_chains`` × one chain.
-    - ``"vmap"``: SIMD-batch the chains (peak ~ ``n_chains`` × one chain);
-      one device, wall ~ ``n_chains`` × one chain but a single kernel.
-    - ``"parallel"``: one chain per device via ``jax.shard_map`` (~one chain's wall
-      with enough forced host devices); falls back to vmap with a warning when
-      too few devices are visible, so a fit never fails for want of ``XLA_FLAGS``.
-
-    """
-    if chain_method == "sequential":
-        return _sequential_chains
-    if chain_method == "vmap":
-        return _vmap_chains
-    if chain_method == "parallel":
-        if jax.device_count() >= n_chains:
-            return _parallel_chains
-        warnings.warn(
-            f"chain_method='parallel' needs >= {n_chains} JAX devices, found "
-            f"{jax.device_count()}; falling back to vmap. On CPU set "
-            f"XLA_FLAGS=--xla_force_host_platform_device_count={n_chains} before importing "
-            f"jax / tengri to enable true parallel chains.",
-            RuntimeWarning,
-            stacklevel=3,
-        )
-        return _vmap_chains
-    raise ValueError(
-        f"chain_method must be 'sequential', 'vmap', or 'parallel', got {chain_method!r}"
-    )
 
 
 @memo_owned()
@@ -127,7 +89,7 @@ def run_hmc(
     n_leapfrog_steps=20,
     target_accept_rate=0.85,
     dense_mass_matrix=None,
-    chain_method="vmap",
+    chain_parallel="vmap",
     precondition: bool | float | None = None,
     verbose=True,
 ):
@@ -152,7 +114,7 @@ def run_hmc(
         mass matrix. Warmup is adapted once; the chains then sample from
         jittered starts, honored on the **first** call as well as cached ones.
         Final posterior has ``n_chains * n_samples`` samples. Under the default
-        ``chain_method="vmap"`` the chains are SIMD-batched, so wall scales ~
+        ``chain_parallel="vmap"`` the chains are SIMD-batched, so wall scales ~
         linearly with ``n_chains`` on CPU.
     n_leapfrog_steps : int
         Number of leapfrog integration steps per proposal.
@@ -176,7 +138,7 @@ def run_hmc(
         the same D was already diagonal (#1413, #1454). The high-D advisory
         could not catch it either, it fires above D = 30, by which point HMC
         has *stopped* using dense.
-    chain_method : {"vmap", "sequential", "parallel"}, default "vmap"
+    chain_parallel : {"auto", "vmap", "pmap", "sequential"}, default "vmap"
         How ``n_chains > 1`` chains are executed.
 
         - ``"vmap"`` (default): SIMD-batch the chains into one kernel. Peak
@@ -185,11 +147,13 @@ def run_hmc(
         - ``"sequential"``: loop the single-chain scan (compiled once, reused).
           **Peak memory = one chain**, so it runs on cheap hardware; wall ~
           ``n_chains`` × one chain. Prefer this when RAM is the constraint.
-        - ``"parallel"``: one chain per device via ``jax.shard_map`` (~one chain's
+        - ``"pmap"``: one chain per device via ``jax.shard_map`` (~one chain's
           wall), on CPU needs
           ``XLA_FLAGS=--xla_force_host_platform_device_count=N`` set before
-          importing jax; falls back to ``"vmap"`` with a warning if fewer than
-          ``n_chains`` devices are visible.
+          importing jax; raises ``ValueError`` if fewer than ``n_chains``
+          devices are visible.
+        - ``"auto"``: ``"pmap"`` when enough devices are visible, else
+          ``"sequential"`` on CPU and ``"vmap"`` on an accelerator.
 
     precondition : bool, float or None, default None
         Sample in metric-whitened coordinates (#1301): the metric is built
@@ -268,7 +232,7 @@ def run_hmc(
 
     # Every knob adaptation_method_key binds is a real run_hmc parameter;
     # _ADAPT_IRRELEVANT drops the ones that do not change what warmup tunes
-    # (n_burnin, n_samples, n_chains, chain_method, verbose). ``use_dense`` and
+    # (n_burnin, n_samples, n_chains, chain_parallel, verbose). ``use_dense`` and
     # ``problem.cache_key`` are resolved values, not raw call kwargs, so both
     # stay as explicit extra entries -- see nuts.py for the full rationale.
     tuning = adaptation_method_key(
@@ -282,7 +246,7 @@ def run_hmc(
             n_leapfrog_steps=n_leapfrog_steps,
             target_accept_rate=target_accept_rate,
             dense_mass_matrix=dense_mass_matrix,
-            chain_method=chain_method,
+            chain_parallel=chain_parallel,
             precondition=precondition,
             verbose=verbose,
         ),
@@ -398,38 +362,22 @@ def run_hmc(
     key, chain_key = jax.random.split(key)
     sample_params = (parameters["step_size"], parameters["inverse_mass_matrix"])
     if n_chains > 1:
-
-        def _init(p):
-            return blackjax.mcmc.hmc.init(p, ld_1arg)
-
-        def _scan(s, ks):
-            draws = sample_chain(
-                HMC, s, ks, log_posterior_flat_2arg, data_args, sample_params, hmc_cfg
-            )
-            return draws.position, draws.divergent
-
-        chain_runner = _resolve_chain_runner(chain_method, n_chains)
-        chain_kw: dict[str, Any] = dict(
-            init_flat=init_flat,
-            chain_key=chain_key,
-            n_chains=n_chains,
-            n_iter=n_burnin + n_samples,
-            n_burnin=n_burnin,
-        )
         with compile_timer("hmc_chain_scan_vmap", fitter.compile_signature(), method="mcmc_hmc"):
-            if chain_runner is _sequential_chains:
-                positions, divergent = chain_runner(_init, _scan, **chain_kw)
-            else:
-                # Block form, as NUTS: the mapped block is memoized, so draw counts reuse it.
-                (positions, divergent), _ = chain_runner(
-                    _start_fn(blackjax.mcmc.hmc.init, log_posterior_flat_2arg),
-                    None,
-                    chain_block_fn=_hmc_block_fn(log_posterior_flat_2arg, hmc_cfg),
-                    chain_full_block_fn=_hmc_full_block_fn(log_posterior_flat_2arg, hmc_cfg),
-                    block_args=(data_args, sample_params),
-                    start_data=data_args,
-                    **chain_kw,
-                )
+            # Block form, as NUTS: the mapped block is memoized, so draw counts reuse it.
+            (positions, divergent), _ = _vmap_chains(
+                _start_fn(blackjax.mcmc.hmc.init, log_posterior_flat_2arg),
+                None,
+                init_flat=init_flat,
+                chain_key=chain_key,
+                n_chains=n_chains,
+                n_iter=n_burnin + n_samples,
+                n_burnin=n_burnin,
+                chain_parallel=chain_parallel,
+                chain_block_fn=_hmc_block_fn(log_posterior_flat_2arg, hmc_cfg),
+                chain_full_block_fn=_hmc_full_block_fn(log_posterior_flat_2arg, hmc_cfg),
+                block_args=(data_args, sample_params),
+                start_data=data_args,
+            )
             jax.block_until_ready(positions)
         _multichain_burnin_done = True
     else:

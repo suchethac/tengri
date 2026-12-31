@@ -63,7 +63,7 @@ def _properties(model, params: dict, names: tuple[str, ...]) -> dict:
     invisible; the backend sweep carried exactly that default until it was
     removed.
     """
-    published = model.predict_properties(params, names=names)
+    published = model.predict_properties(params, properties=names)
     missing = [n for n in names if n not in published]
     if missing:
         raise SystemExit(

@@ -50,7 +50,7 @@ def test_log_q_h_property(ssp_bare):
     with pytest.raises(KeyError, match="log_q_h"):
         _ = pred.q_h
     with pytest.raises(KeyError, match="log_q_h"):
-        model.predict_properties(params, names=("q_h",))
+        model.predict_properties(params, properties=("q_h",))
 
     # 3b. log_q_h is a direct read of the published derived["log_nion"] (bit-exact)
     state = model.predict_state(params)

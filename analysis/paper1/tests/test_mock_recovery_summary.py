@@ -40,8 +40,8 @@ class _Model:
     def __init__(self, published):
         self._published = published
 
-    def predict_properties(self, params, names):
-        return {k: v for k, v in self._published.items() if k in names}
+    def predict_properties(self, params, properties):
+        return {k: v for k, v in self._published.items() if k in properties}
 
 
 def test_a_sharp_posterior_centered_on_truth_recovers_it():

@@ -92,7 +92,7 @@ class TestDeclaredOutputsReachable:
         assert emergent_model is not None
         assert "log_L_ir_emergent" in emergent_model.available_properties
         params = emergent_model.spec.sample(jax.random.PRNGKey(0))
-        props = emergent_model.predict_properties(params, names=("log_L_ir_emergent",))
+        props = emergent_model.predict_properties(params, properties=("log_L_ir_emergent",))
         state = emergent_model.predict_state(params)
         value = props["log_L_ir_emergent"]
         assert jnp.isfinite(value)
@@ -104,7 +104,7 @@ class TestDeclaredOutputsReachable:
         assert lir_emission_model is not None
         assert "L_ir_emission" in lir_emission_model.available_properties
         params = lir_emission_model.spec.sample(jax.random.PRNGKey(0))
-        props = lir_emission_model.predict_properties(params, names=("L_ir_emission",))
+        props = lir_emission_model.predict_properties(params, properties=("L_ir_emission",))
         state = lir_emission_model.predict_state(params)
         value = props["L_ir_emission"]
         assert jnp.isfinite(value)
@@ -115,7 +115,7 @@ class TestDeclaredOutputsReachable:
         assert umean_model is not None
         assert "dust_umean" in umean_model.available_properties
         params = umean_model.spec.sample(jax.random.PRNGKey(0))
-        props = umean_model.predict_properties(params, names=("dust_umean",))
+        props = umean_model.predict_properties(params, properties=("dust_umean",))
         state = umean_model.predict_state(params)
         value = props["dust_umean"]
         assert jnp.isfinite(value)

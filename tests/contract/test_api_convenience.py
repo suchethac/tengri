@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from tengri import ForwardModel
@@ -375,11 +376,22 @@ class TestModelFitIntegration:
         from tengri.forward.sed_model import PriorPredictive
 
         model, _ = model_and_mock
-        ppc = model.prior_predictive(n=20, seed=0)
+        ppc = model.prior_predictive(n=20, key=jax.random.PRNGKey(0))
         assert isinstance(ppc, PriorPredictive)
         assert ppc.sfh is not None
         result = ppc.check_finite()
         assert isinstance(result["ok"], bool)
+
+    @pytest.mark.parametrize("seed", [None, 0])
+    def test_prior_predictive_draws_follow_the_key(self, model_and_mock, seed):
+        """``key`` selects the prior draws; without one they are those of ``PRNGKey(42)``."""
+        model, _ = model_and_mock
+        key = None if seed is None else jax.random.PRNGKey(seed)
+        drawn = model.prior_predictive(n=4, key=key).params
+        expected = model.spec.sample_batch(jax.random.PRNGKey(42 if seed is None else seed), 4)
+        assert drawn.keys() == expected.keys()
+        for name in expected:
+            np.testing.assert_array_equal(drawn[name], expected[name], err_msg=name)
 
     def test_catalog_fit_list_of_dicts(self, model_and_mock):
         model, mock = model_and_mock
