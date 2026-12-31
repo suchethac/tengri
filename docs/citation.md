@@ -348,6 +348,16 @@ the forward model, and listed oldest first within each group.
   [doi:10.1093/mnras/264.1.161](https://doi.org/10.1093/mnras/264.1.161).
 - Interstellar dust grain attenuation properties. Draine (2003),
   [doi:10.1146/annurev.astro.41.011802.094840](https://doi.org/10.1146/annurev.astro.41.011802.094840).
+- Ray-traced disk+bulge attenuation geometries. Tuffs et al. (2004),
+  [doi:10.1051/0004-6361:20035689](https://doi.org/10.1051/0004-6361:20035689),
+  [arXiv:astro-ph/0401630](https://arxiv.org/abs/astro-ph/0401630).
+- Tuffs/Popescu attenuation coefficient table (Table E.4). Popescu et al. (2011),
+  [doi:10.1051/0004-6361/201015217](https://doi.org/10.1051/0004-6361/201015217),
+  [arXiv:1011.2942](https://arxiv.org/abs/1011.2942).
+- Inclination-dependent attenuation from Tuffs/Popescu geometries, as
+  parameterized for fitting. Doore et al. (2021),
+  [doi:10.3847/1538-4357/ac25f3](https://doi.org/10.3847/1538-4357/ac25f3),
+  [arXiv:2109.05039](https://arxiv.org/abs/2109.05039).
 
 ### Dust emission
 
