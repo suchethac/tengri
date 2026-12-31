@@ -15,9 +15,11 @@ PROVENANCE = (
     "loaded. "
     "Identical runs varied by up to 1.6x in peak RSS on this machine; baselines are the maximum "
     "of the measured runs. "
-    "cpu_seconds of quickstart_sdss, nonparametric_continuity and metallicity_history are the "
-    "larger of two GitHub Linux runner measurements on origin/main 027b0e4ec (runs 50792249593 "
-    "and 51042848462: 476/490, 353/352 and 358/374 s). "
+    "cpu_seconds of quickstart_sdss and nonparametric_continuity are the larger of two GitHub "
+    "Linux runner measurements on origin/main 027b0e4ec (runs 50792249593 and 51042848462: "
+    "476/490 and 353/352 s). "
+    "cpu_seconds of metallicity_history is the largest of three (runs 52299181508, 52517640189 "
+    "and 52960810555: 1970, 1900 and 2200 s), on the exact nebular path (#4417, #4580). "
     "photoz_hst_irac not baselined: child killed by the machine memory guard at 6.2-6.7 GB on "
     "main 4946e158a (free-redshift model)."
 )
@@ -179,7 +181,7 @@ CASES = (
         UV_TO_MIR,
         0.1,
         extra=("inert:met_",),
-        baseline=Baseline(cpu_seconds=374.0, peak_rss_gb=3.90, map_iters=55),
+        baseline=Baseline(cpu_seconds=2200.0, peak_rss_gb=3.90, map_iters=55),
         posterior_xfail_issue=3719,
     ),
     UseCase(
