@@ -1399,14 +1399,16 @@ save_fig("prospect_r_08cont_nebular_params.png")
 #
 # The panels show `νL_ν`, where the thermal bump is a true maximum. (In `L_ν`, a torus rises into the far-IR simply
 # because `L_ν = νL_ν · λ/c`, which is easy to misread.) Both the torus (peak 9.3 μm with 10 μm silicate) and the disc
-# shortward of approximately 1 μm track ProSpect: at 2000 Å the disc reads RESULT-TBD times ProSpect.
-# At ProSpect's own tabulated wavelengths from 100 Å to 300 μm the ratio stays within RESULT-TBD. Between them, in the
+# shortward of approximately 1 μm track ProSpect: at 2000 Å the disc reads 1.00 times ProSpect.
+# At ProSpect's own tabulated wavelengths from 100 Å to 300 μm the ratio stays within 0.997–1.003. Between them, in the
 # far infrared, linear interpolation across ProSpect's sparse grid adds a few percent. This uses
 # the **`skirtor_stalevski`** model, which sums the disc and dust spectra of the Stalevski et al. (2016) grid with no
 # analytic-disc substitution. The composable `disc.skirtor`+`torus.skirtor` pair follows CIGALE's `skirtor2016`
-# instead (an analytic disc, with the torus scaled to CIGALE's normalization). Its spectrum starts at 10 Å, like
+# instead: it has an analytic disc, and `agn_torus_frac` sets the torus power. Its spectrum starts at 10 Å, like
 # ProSpect's. At the same line-of-sight luminosity and torus parameters it gives 0.64 times ProSpect at 2000 Å and
-# 4.4 times at 9.3 μm, so use it to reproduce CIGALE, not the raw template.
+# 4.4 times at 9.3 μm. The torus power causes most of this: dust carries 11% of the raw template's luminosity along this
+# line of sight, and 50% with the default `agn_torus_frac` of 0.5. With `agn_torus_frac` at 0.11 the ratios are 1.13 and
+# 1.00, and the 13% left at 2000 Å comes from the analytic disc.
 # Tengri deprecates `skirtor_stalevski` as a public model name (it has no composable disc+torus recipe equivalent), and
 # this section selects it anyway on purpose: it is the one tengri model that keeps SKIRTOR's
 # own disc, as ProSpect does, rather than replacing it with an analytic one.
@@ -1450,8 +1452,8 @@ def _agn_model(log_lbol: float) -> SEDModel:
         # SKIRTOR template directly — the disc + torus as Stalevski's radiative
         # transfer computed them. tengri's `skirtor_stalevski` model does the same:
         # it sums the SKIRTOR grid's own disc and dust spectra, with no analytic-disc
-        # substitution. The composable `disc.skirtor`+`torus.skirtor` pair follows CIGALE's
-        # analytic disc and torus normalization instead: use it to reproduce CIGALE.
+        # substitution. The composable `disc.skirtor`+`torus.skirtor` pair has an analytic disc
+        # and a torus power set by `agn_torus_frac` instead: use it to reproduce CIGALE.
         agn={
             "type": "skirtor_stalevski",
             "agn_log_lbol": Fixed(log_lbol),
@@ -1529,9 +1531,13 @@ nuLnu_t = L_t9 * U.C_ANGSTROM_PER_S / w_t9
 # `SKIRTOR_interp`, plus three Fritz et al. (2006) nodes against `Fritz_interp`. Tengri has an exact composable
 # equivalent for the latter (`torus={"type": "fritz"}`), matching ProSpect's `AGNct`/`AGNrm`/`AGNan`/`AGNta`/`AGNal`/
 # `AGNbe` one-to-one (`AGNal`→`gamma`, `AGNbe`→`beta`). Both curves are peak-normalized over 1–100 μm, so the
-# comparison is shape, not normalization. The six SKIRTOR nodes (all at `p=q=1`) agree to
-# RESULT-TBD. The Fritz medians are RESULT-TBD:
-# the composable torus block pairs with tengri's own disc rather than ProSpect's combined template.
+# comparison is shape, not normalization. The six SKIRTOR nodes (all at `p=q=1`) agree to 0.4% at every wavelength in
+# that range.
+#
+# The Fritz medians are 0.92, 0.99 and 0.51, and the shapes differ. This tengri build has a torus and no disc.
+# ProSpect's curves continue below 1 μm where tengri's fall away, which suggests that its Fritz template includes the
+# central source. That is inferred from the shape of the curves, not taken from ProSpect's documentation. The ratio also
+# departs from 1 between 2 and 40 μm; this page does not separate how much of that a central source would explain.
 
 # %%
 m_skirtor_sweep = SEDModel.build(
@@ -1976,7 +1982,7 @@ plt.show()
 # | Attenuation applied | §5 cont'd | 6 (τ_screen×τ_birth) | 0.997–0.998× median (bands to 0.972×) | UV_TO_NIR bands |
 # | Dust IR | §6 cont'd | 4 (α) | 0.826–0.881× median | IR_BANDS |
 # | Nebular | §8 cont'd | 6 (logU×Z_gas) | line-ratio dependent | Hα, Hβ, [O III], [O II] |
-# | AGN SKIRTOR | §9 cont'd | 6 (ct,an,ta) | 0.992–1.110× median | peak-norm, 1–100 μm |
+# | AGN SKIRTOR | §9 cont'd | 6 (ct,an,ta) | 1.000× median | peak-norm, 1–100 μm |
 # | AGN Fritz | §9 cont'd | 3 (ct,an,ta,al,be) | 0.513–0.989× median | peak-norm, 1–100 μm |
 # | Radio | §11 cont'd | 6 (q_IR×α_SF) | 0.415–1.745× (band ratios) | VLA/ALMA bands |
 # | IGM | §12 cont'd | 4 (z) | ~1.00× median | T(λ), 850–1216 Å |
@@ -1985,8 +1991,8 @@ plt.show()
 # reproduced by tengri's `massmap_lin` mode: the two agree to a couple of percent at half-mass. The one genuine
 # difference is nebular emission (§8), a deliberate disagreement between two photoionization grids. ProSpect's EMILES
 # library has no tengri equivalent; Fritz (2006) does (`torus={"type": "fritz"}`), and section 9 continued compares it
-# directly. The composable torus block pairs with tengri's own disc rather than ProSpect's combined disc+torus template,
-# holding at approximately 0.3 times across the swept nodes.
+# directly: the medians over 1–100 μm are 0.51 to 0.99 times ProSpect, comparing tengri's torus alone with a template
+# that appears to include the central source.
 
 # %% [markdown]
 # **Verification Status:** PARTIAL (68/126): Absolute SED normalization
