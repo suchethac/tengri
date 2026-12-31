@@ -82,11 +82,8 @@ _BROAD = {"Exception", "BaseException"}
 #:   * the tool   -- *any* class that is not environmental (``KeyError``,
 #:     ``ValueError``, ``TypeError`` ...), with no allowlist, but exempting a
 #:     handler that *gates* its skip on a claim that can fail (``assert`` /
-#:     ``raise`` / ``pytest.fail``). That exemption is why it stays silent on
-#:     two entries still listed here: ``test_presets.py`` re-raises anything
-#:     whose message is not about SSP data, and
-#:     ``test_fixed_params_reach_every_entry_point.py`` asserts the exception is
-#:     on a named table first.
+#:     ``raise`` / ``pytest.fail``). A gated handler that catches ``Exception``
+#:     therefore passes the tool and is still reported here.
 KNOWN: frozenset[tuple[str, str]] = frozenset()
 
 

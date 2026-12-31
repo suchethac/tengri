@@ -8,7 +8,7 @@ and every published log10 quantity. A component that creates a physical L_nu wit
 it, or a consumer that forgets to add the unit back, breaks this immediately (by 30 dex).
 
 The unit is switched on only when every component of the chain declares ``supports_sed_unit``;
-a model with an unconverted component (shock) keeps unit 0.0 and its exact pre-#1388 arithmetic.
+a model with an unconverted component keeps unit 0.0 and its exact pre-#1388 arithmetic.
 """
 
 import jax
@@ -20,6 +20,7 @@ import tengri
 from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Uniform, recipes
 from tengri.config.exceptions import TengriIOError
 from tengri.utils.scale import SED_UNIT_LOG10_F32, force_sed_unit_log10
+from tests.contract._line_contributor import make_contributor
 
 pytestmark = [pytest.mark.regression_bug, pytest.mark.slow]
 
@@ -74,6 +75,16 @@ _RANK1_AGN = {
     "agn_log_lbol": Uniform(8.0, 14.0),
 }
 _TABLE_AGN = {**_RANK1_AGN, "atten": {"law": "prevot_smc", "ebv": Uniform(0.0, 0.5)}}
+#: Shock emission strong enough to change every optical band of the recipe.
+_SHOCK = {
+    "shock": {
+        "norm": "lhalpha",
+        "log_lhalpha": Fixed(43.0),
+        "velocity": Fixed(300.0),
+        "log_density": Fixed(0.0),
+        "b_over_sqrt_n": Fixed(1.0),
+    }
+}
 COMPONENT_CASES = {
     "agn_band_rank1": ("agn_panchromatic", {"agn": _RANK1_AGN, "redshift": Fixed(0.5)}),
     "agn_band_table": ("agn_panchromatic", {"agn": _TABLE_AGN, "redshift": Fixed(0.5)}),
@@ -96,6 +107,10 @@ COMPONENT_CASES = {
         "star_forming_photometry",
         {**_NO_RADIO_IR, "radio": {"sf": {"type": "mccheyne2022"}}},
     ),
+    # Shock forms its SED and WavePrecomp band table in the state's unit: the relative (frac)
+    # and the absolute (lhalpha) normalizations.
+    "shock_frac": ("star_forming_photometry", {"shock": {"frac": 0.1}}),
+    "shock_lhalpha": ("star_forming_photometry", _SHOCK),
 }
 
 BAND_ROUTES = {"agn_band_rank1": "term_band_response", "agn_band_table": "band_table"}
@@ -194,3 +209,26 @@ def test_forced_unit_reproduces_the_unit_zero_outputs(recipe):
 def test_forced_unit_reproduces_the_unit_zero_outputs_with_the_component(case):
     recipe, extra = COMPONENT_CASES[case]
     _check_forced_matches_plain(case, recipe, extra, BAND_ROUTES.get(case))
+
+
+def _check_unit_stays_zero():
+    """Forcing the unit changes nothing for a chain with an unconverted component."""
+    jax.clear_caches()
+    _, plain = _evaluate("star_forming_photometry")
+    jax.clear_caches()
+    with force_sed_unit_log10(SED_UNIT_LOG10_F32):
+        unit, forced = _evaluate("star_forming_photometry")
+    assert unit == 0.0
+    assert set(plain) == set(forced)
+    for key in plain:
+        np.testing.assert_array_equal(forced[key], plain[key], err_msg=key)
+
+
+def test_a_user_component_keeps_unit_zero(monkeypatch):
+    """A component that does not declare ``supports_sed_unit`` keeps the physical unit."""
+    component = make_contributor("test_unit_lines", waves=(6200.0,), log_lums=(43.0,))
+    build_chain = SEDModel._build_chain_configs
+    monkeypatch.setattr(
+        SEDModel, "_build_chain_configs", lambda self: [*build_chain(self), component]
+    )
+    _check_unit_stays_zero()

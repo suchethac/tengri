@@ -391,6 +391,7 @@ def mix_dig_emission(
        https://doi.org/10.1086/162190
 
     """
+    sink = kwargs.pop("_lines_sink", None)
     common_kw = dict(
         ssp_wave=ssp_wave,
         ssp_weights=ssp_weights,
@@ -402,13 +403,28 @@ def mix_dig_emission(
         **kwargs,
     )
 
+    # A caller that wants the lines the SED renders passes ``_lines_sink``; each evaluation hands
+    # back ``(wave, luminosity, deposit)`` and the entry appended here is their DIG mix, the same
+    # linear mix the SED takes, so the lines a band reads match the SED they were rendered into.
+    taken: list = []
+
     def _evaluate(logU):
-        return nebular_backend.predict_nebular_sed(neb_logU=logU, **common_kw)
+        if sink is None:
+            return nebular_backend.predict_nebular_sed(neb_logU=logU, **common_kw)
+        taken.append([])
+        return nebular_backend.predict_nebular_sed(
+            neb_logU=logU, _lines_sink=taken[-1], **common_kw
+        )
+
+    mixed: list = []
 
     def _combine(neb_hii, neb_dig, frac):
+        if sink is not None:
+            (wav, lum_h, dep_h), (_, lum_d, dep_d) = taken[-2][0], taken[-1][0]
+            mixed.append((wav, _linear_mix(lum_h, lum_d, frac), _linear_mix(dep_h, dep_d, frac)))
         return _linear_mix(neb_hii, neb_dig, frac)
 
-    return _mix_dig_backend_evaluations(
+    out = _mix_dig_backend_evaluations(
         _evaluate,
         _combine,
         neb_logU,
@@ -416,6 +432,9 @@ def mix_dig_emission(
         neb_dig_delta_logU,
         dig_active=dig_active,
     )
+    if sink is not None:
+        sink.append(mixed[-1] if mixed else taken[0][0])
+    return out
 
 
 def mix_dig_line_luminosities(

@@ -25,6 +25,7 @@ def test_channel_fields_are_exactly_the_read_ones():
         "supersedes",
         "log_norm",
         "marginal",
+        "n_log_sigma",
     ]
 
 

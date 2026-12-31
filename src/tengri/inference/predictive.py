@@ -334,6 +334,7 @@ def _fitted_line_sibling(fitter):
     """
     from tengri.forward.sed_model import SEDModel
     from tengri.inference.fitter import Fitter
+    from tengri.inference.mass_profile import _whole_presence
 
     spectroscopy = fitter.model.observation.spectroscopy
     prior_type = getattr(fitter, "_eline_prior_type", None) or "flat"
@@ -360,6 +361,7 @@ def _fitted_line_sibling(fitter):
         data_args["data"],
         data_args["noise"],
         data_type=fitter.data_type,
+        presence=_whole_presence(fitter.presence, fitter.spec_presence, fitter.data),
         approx=_EXACT,
     )
 

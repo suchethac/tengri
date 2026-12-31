@@ -85,7 +85,6 @@ ALLOWED_TOP_LEVEL: frozenset[str] = frozenset(
         # ── Results ─────────────────────────────────────────────────
         "Posterior",
         # ── Top-level convenience verbs (additional) ─────────────────
-        "fit_batch",
         # ── Filter loaders ──────────────────────────────────────────
         "load_filter",
         # ── Data discovery helpers ───────────────────────────────────
@@ -181,7 +180,6 @@ ALLOWED_TOP_LEVEL: frozenset[str] = frozenset(
         "list_foreground_laws",
         "list_imfs",
         "list_instruments",
-        "list_presets",
         "list_registered_filters",
         "list_remote_ssps",
         "list_spatial_models",
@@ -228,7 +226,6 @@ ALLOWED_TOP_LEVEL: frozenset[str] = frozenset(
         "pipeline",
         "plot",
         "preprocessing",
-        "presets",
         "radio",
         "recipes",
         "results",

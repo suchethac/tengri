@@ -102,7 +102,6 @@ from tengri.utils.physics_constants import (
     L_SUN as _LSUN_ERG,
     M_PROTON as _M_PROTON,
     M_SUN as _MSUN_G,
-    SIGMA_SB as _SIGMA_SB,
     SIGMA_T as _SIGMA_T,
 )
 from tengri.utils.scale import (
@@ -131,7 +130,6 @@ _LOG10_LSUN_ERG: float = math.log10(_LSUN_ERG)
 _LOG10_C_LIGHT: float = math.log10(_C_LIGHT)
 _LOG10_MSUN_G: float = math.log10(_MSUN_G)
 _LOG10_3G: float = math.log10(3.0 * _G_GRAV)
-_LOG10_8PI_SIGMA_SB: float = math.log10(8.0 * math.pi * _SIGMA_SB)
 # log10(L_Edd) at M_BH = 1 M_sun: L_Edd = 4*pi*G*M*m_p*c/sigma_T, linear in M_BH.
 _LOG10_L_EDD_1MSUN: float = math.log10(
     4.0 * math.pi * _G_GRAV * _MSUN_G * _M_PROTON * _C_LIGHT / _SIGMA_T
@@ -156,12 +154,20 @@ _L_EDD_1MSUN_LSUN: float = float(
 # ``l_hot_erg`` (K&D 2018 Eq. 2's two-face dissipation, isotropic), and ``l_seed`` is not
 # summed: it only sets Gamma_hot.
 # int B_nu(T) dnu = (2 pi^4 k^4 / 15 h^3 c^2) T^4 = sigma_Planck T^4 / pi, built from the very
-# h, k, c that ``planck_lnu`` uses so the identity is exact for it (it differs from the tabulated
-# sigma_SB by the constants' rounding). [erg s^-1 cm^-2 Hz^0 sr^-1 K^-4]. Used wherever a ring
+# h, k, c that ``planck_lnu`` uses, so the identity is exact for it and ``_SIGMA_SB`` below is
+# pi times this constant: the Stefan-Boltzmann constant those h, k, c imply (3.3e-11 from the
+# tabulated 5.670374419e-5). [erg s^-1 cm^-2 Hz^0 sr^-1 K^-4]. Used wherever a ring
 # or disc bolometric content is needed: analytic, never a quadrature on the caller's grid (#2572).
 _BNU_BOL_PER_T4: float = float(
     2.0 * math.pi**4 * _K_BOLTZ**4 / (15.0 * _H_PLANCK**3 * _C_LIGHT**2)
 )
+# Stefan-Boltzmann constant [erg s^-1 cm^-2 K^-4] = pi * _BNU_BOL_PER_T4, so the closed-form
+# ring power ``_BNU_BOL_PER_T4 T^4`` and every ``sigma_SB T^4`` in this module are the same
+# constant: int B_nu dnu from ``planck_lnu`` is exactly _SIGMA_SB T^4 / pi.
+_SIGMA_SB: float = math.pi * _BNU_BOL_PER_T4
+# log10(8*pi*sigma_SB), the T_in = (3 G M Mdot / (8 pi sigma r^3))^(1/4) denominator: the
+# float32 branches of ``multicolor_disc`` and ``kubota_done_disc`` form T_in as a log10 sum.
+_LOG10_8PI_SIGMA_SB: float = math.log10(8.0 * math.pi * _SIGMA_SB)
 # Temperature unit [K] of the float32 bolometric sum: keeps c * T^4 / L_sun normal (#3105).
 _T_BOL_NORM: float = 1.0e5
 # 4*pi*sigma_SB / L_sun; l0_lsun = _4PI_SIGMA_SB_OVER_LSUN * r_isco_cm**2 * t_in**4.
@@ -1254,7 +1260,11 @@ def _ring_gl_tables():
 
 @jax.jit
 def _warm_norm_grid():
-    """The warm-zone normalization grid [Hz], one called computation per dtype (#3044)."""
+    """The warm-zone normalization grid [Hz], one called computation per dtype (#3044).
+
+    The template's own frequency nodes: the nthcomp lookup is linear in nu between them, so
+    the trapezoid on them integrates the interpolated shape exactly.
+    """
     return device_table(_nthcomp_norm_grid())
 
 
@@ -1273,22 +1283,22 @@ def _log_r_gauss_legendre(log_lo, log_hi):
 
 
 # Fixed internal frequency grid for corona normalization.
-# Matches RELAGN (scotthgn/RELAGN) default: [1e-4, 1e4] keV → [2.418e13, 2.418e21] Hz.
-# Using a fixed grid makes the normalization integral grid-independent,
-# so the corona's optical flux doesn't change with the caller's wavelength grid.
-# The bare power-law nu^(1-Gamma) diverges at low frequencies for Gamma > 1;
+# The upper end is RELAGN's (scotthgn/RELAGN) default 1e4 keV → 2.418e21 Hz; the lower end is
+# two decades below RELAGN's 1e-4 keV lower edge (2.418e11 Hz), so the whole emitted corona is
+# counted instead of the part above RELAGN's edge. Using a fixed grid makes the normalization
+# integral grid-independent, so the corona's optical flux doesn't change with the caller's
+# wavelength grid. The bare power-law nu^(1-Gamma) diverges at low frequencies for Gamma > 1;
 # a fixed lower bound removes this ambiguity. The normalization is the log-log integral on
-# 8000 log-spaced points: 1e-7 from its 40000-node value (a trapezoid on 2000 points was 1.6e-5
-# off and a log-log on 2000 points 1.9e-6).
-_CORONA_NU_LO_HZ: float = 2.418e13
+# 10000 log-spaced nodes.
+_CORONA_NU_LO_HZ: float = 2.418e11
 _CORONA_NU_HI_HZ: float = 2.418e21
-_CORONA_NU_NODES: int = 8000
+_CORONA_NU_NODES: int = 10000
 
 
 def _corona_nu_grid() -> jnp.ndarray:
     """The fixed corona normalization grid, built inside the trace from scalar end points.
 
-    An array literal would enter the traced graph as a constant (the grid is 8000 nodes); the
+    An array literal would enter the traced graph as a constant (the grid is 10000 nodes); the
     log-spaced nodes are computed from the two end points instead.
     """
     return jnp.exp(
@@ -1332,9 +1342,11 @@ def _hot_corona_lnu(
 
     Normalized so that the frequency-integrated luminosity equals
     ``l_hot_erg``. The normalization integral is computed on a fixed internal
-    frequency grid matching RELAGN's default [1e-4, 1e4] keV, making the result
-    independent of the caller's wavelength grid (the corona's optical contribution
-    does not vary with grid extent).
+    frequency grid whose upper end is RELAGN's default 1e4 keV and whose lower
+    end is two decades below RELAGN's 1e-4 keV lower edge, so the whole emitted
+    corona is counted; the fixed grid makes the result independent of the
+    caller's wavelength grid (the corona's optical contribution does not vary
+    with grid extent).
 
     Parameters
     ----------
@@ -1376,7 +1388,9 @@ def _hot_corona_lnu(
        variability," MNRAS, 480, 1247 (2018). arXiv:1804.00171.
        DOI:10.1093/mnras/sty1890. Section 2.2 (seed photons of the hot flow).
     .. [2] RELAGN (scotthgn/RELAGN) ``do_nonrelHotCompSpec``: normalizes on a
-       fixed [1e-4, 1e4] keV grid.
+       fixed [1e-4, 1e4] keV grid. The band here keeps its upper end and
+       extends two decades below its lower end, so the whole emitted corona is
+       counted.
     """
     kt_safe = jnp.maximum(kt_hot_erg, 1e-30)
 

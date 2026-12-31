@@ -594,7 +594,7 @@ plt.show()
 # **`fit() wall`**: end-to-end cost of one call, including per-call JIT compile.
 # This is the interactive cost for fitting a single galaxy.
 # **`compiled step`** (`post.wall_time_s`): optimization loop time after compile.
-# This is the per-galaxy compute that a catalog pays after amortizing the compile via `fit_batch`.
+# This is the per-galaxy compute that a catalog pays after amortizing the compile via `Catalog.fit`.
 # It is the only metric where the fit path affects performance.
 #
 # The attribution below is worth reading closely: the photometry lookup carries the
@@ -623,7 +623,7 @@ print(
     + " against the control."
 )
 print(f"The fit() wall (~{warm_f:.1f}s) is per-call JIT")
-print("compile, not the fit — a catalog amortizes it once with fit_batch and pays only the")
+print("compile, not the fit — a catalog amortizes it once with Catalog.fit and pays only the")
 print("compiled step per galaxy. The FeaturePrecomp nebular grid is likewise a one-time build")
 print(
     f"({model_fast.spec.n_free}-parameter model), reused across every fit that shares the model."
@@ -643,7 +643,7 @@ print(
 #   here. Its saving is a photometry one that a dusty model cannot take, and the ten
 #   emission lines add only about 8% to the cost of the fit in the first place, so a
 #   line table has little left to remove.
-#   At catalog scale (batched `fit_batch`) the one-time build is shared across galaxies.
+#   At catalog scale (batched `Catalog.fit`) the one-time build is shared across galaxies.
 # - Stellar mass and SFR are well constrained. Metallicity / dust / gas conditions
 #   degenerate along the age–dust–metallicity ridge; the posterior width is the honest
 #   statement of that. Tighter constraints need a full spectrum, auroral line, or UV slope.

@@ -531,7 +531,7 @@ class SynthesizerGridData:
     Attributes
     ----------
     mass_axis : ndarray, shape (n_mass,)
-        Black hole mass in log10 space [log10(kg)].
+        Black hole mass, ``log10(M_BH / Msun)`` [dimensionless].
     eddington_axis : ndarray, shape (n_edd,)
         Accretion rate (Eddington ratio) in log10 space [log10(Eddington ratio)].
     cosine_axis : ndarray, shape (n_inc,)

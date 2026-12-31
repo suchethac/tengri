@@ -72,7 +72,6 @@ EXPECTED_ALL = frozenset(
         "pipeline",
         "plot",
         "preprocessing",
-        "presets",
         "recipes",
         "results",
         "units",
@@ -106,7 +105,6 @@ EXPECTED_ALL = frozenset(
         "list_foreground_laws",
         "list_imfs",
         "list_instruments",
-        "list_presets",
         "list_registered_filters",
         "list_remote_ssps",
         "list_spatial_models",
@@ -198,7 +196,6 @@ EXPECTED_ALL = frozenset(
         "PriorPredictive",
         "SEDResult",
         # Top-level convenience verbs
-        "fit_batch",
         # Bayesian model averaging over per-model evidences (nss/laplace/hmc_is)
         "bma_weights",
         "bma_resample",
@@ -300,7 +297,6 @@ _FIRST_SESSION_SYMBOLS = (
     "ForwardModel",
     "builders",
     "recipes",
-    "fit_batch",
     "FREE",
     "DEFAULT",
     "Fixed",

@@ -63,6 +63,7 @@ See ``docs/dev/archive/forward-model-architecture.md`` §6 and issue #211.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -133,8 +134,10 @@ class PopulationSEDModel(_ModelRuntime):
         Per-galaxy data. Each dict must contain ``flux_obs`` and
         ``noise``; optionally ``spec_obs``, ``spec_noise``, ``wave_spec``.
     shared : sequence of str, optional
-        Parameter names tied across the population. Default is the
-        two canonical PSD hyperparameters.
+        Parameter names tied across the population; each must be a parameter
+        of the template. By default, those of the two PSD hyperparameters that
+        the template has. With neither, a ``UserWarning`` says that each galaxy
+        is fitted independently; pass ``shared=()`` to ask for that.
     priors : mapping of str to (lo, hi) or None, optional
         Uniform prior overrides for shared free parameters. A mapping must
         cover every name in ``shared``. ``None`` keeps the template's priors.
@@ -151,8 +154,9 @@ class PopulationSEDModel(_ModelRuntime):
     Raises
     ------
     ParameterError
-        If a prior mapping does not match the shared free parameters of the
-        template or a lower bound is not strictly below its upper bound.
+        If a shared name is absent from the template spec, a prior mapping
+        does not match the shared free parameters, or a lower bound is not
+        strictly below its upper bound.
 
     Notes
     -----
@@ -175,10 +179,24 @@ class PopulationSEDModel(_ModelRuntime):
         self,
         sed: Any,
         galaxies: Sequence[Mapping[str, Any]],
-        shared: Sequence[str] = _DEFAULT_SHARED,
+        shared: Sequence[str] | None = None,
         priors: Mapping[str, tuple[float, float]] | None = None,
         data_type: str = "photometry",
     ) -> None:
+        spec = getattr(sed, "spec", None)
+        if shared is None:
+            shared = _DEFAULT_SHARED
+            if spec is not None:
+                shared = tuple(name for name in shared if name in spec.all_params)
+                if not shared:
+                    warnings.warn(
+                        "PopulationSEDModel: the template has none of the default shared "
+                        f"parameters {_DEFAULT_SHARED}, so no parameter is shared and each "
+                        "galaxy is fitted independently. Pass shared=(names,) to share "
+                        "parameters, or shared=() to silence this warning.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
         if not galaxies:
             raise ValueError("PopulationSEDModel needs at least one galaxy.")
         if priors is not None:
@@ -188,7 +206,6 @@ class PopulationSEDModel(_ModelRuntime):
                     "PopulationSEDModel.priors is missing entries for shared parameters: "
                     f"{missing}. Pass priors={{name: (lo, hi), ...}} covering every shared name."
                 )
-            spec = getattr(sed, "spec", None)
             for name, (low, high) in priors.items():
                 if spec is not None and name not in spec.all_params:
                     raise ParameterError(
@@ -209,6 +226,12 @@ class PopulationSEDModel(_ModelRuntime):
                         f"PopulationSEDModel.priors: {name!r} is Fixed on the template; "
                         "declare it free on the template before overriding its prior."
                     )
+        absent = [n for n in shared if spec is not None and n not in spec.all_params]
+        if absent:
+            raise ParameterError(
+                f"PopulationSEDModel.shared: the template has no parameter {absent}; "
+                f"its free parameters are {spec.free_params}."
+            )
         _validate_homogeneous_galaxies(galaxies)
         object.__setattr__(self, "sed", sed)
         object.__setattr__(self, "galaxies", tuple(galaxies))

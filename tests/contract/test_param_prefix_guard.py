@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Unit test for parameter prefix guard (NAMING_CONTRACT §3.2).
 
-Verifies that all free parameters in preset configurations comply with the
+Verifies that all registered free parameters comply with the
 naming contract requiring domain prefixes (sfh_, met_, dust_, etc.).
 """
 
@@ -15,12 +15,7 @@ pytestmark = pytest.mark.contract
 tools_path = Path(__file__).parent.parent.parent / "tools"
 sys.path.insert(0, str(tools_path))
 
-from check_param_prefixes import check_preset, is_valid_param_name
-
-import tengri.presets as presets
-
-_GALAXY_PRESETS = ("starforming", "quiescent", "high_z", "photoz", "jwst_spec", "agn_host")
-_have_galaxy_presets = all(hasattr(presets, name) for name in _GALAXY_PRESETS)
+from check_param_prefixes import is_valid_param_name
 
 
 class TestParamPrefixValidation:
@@ -53,21 +48,3 @@ class TestParamPrefixValidation:
         invalid_names = ["psd_xi", "psd_sigma", "dpl_alpha", "tau_bc"]
         for name in invalid_names:
             assert not is_valid_param_name(name), f"'{name}' should be invalid"
-
-    @pytest.mark.skipif(
-        not _have_galaxy_presets,
-        reason="Galaxy-type presets (starforming, quiescent, ...) not yet implemented",
-    )
-    @pytest.mark.parametrize(
-        "preset_fn_name",
-        list(_GALAXY_PRESETS),
-    )
-    def test_preset_compliance(self, preset_fn_name):
-        """Test that all presets comply with parameter naming contract."""
-        from check_param_prefixes import collect_registered_params
-
-        registered = collect_registered_params()
-        preset_fn = getattr(presets, preset_fn_name)
-        params, _ = preset_fn()
-        violations = check_preset(preset_fn.__name__, params, None, registered)
-        assert len(violations) == 0, f"Preset '{preset_fn.__name__}' has violations: {violations}"

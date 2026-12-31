@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""tengri: Differentiable SED fitting with IFT star formation history priors.
+"""tengri: differentiable galaxy SED inference.
 
 A modular, fully differentiable JAX pipeline:
 PSD-governed GP → SFH → DSPS SED → photometry/spectroscopy.
@@ -63,11 +63,11 @@ seven distributions (``Uniform``, ``Gaussian``, ``Fixed``, ``LogUniform``,
 
 **Layer modules:** ``observation``, ``filters``, ``inference``, ``cosmology``,
 ``units``, ``plot``, ``citations``, ``config``, ``io``, ``pipeline``,
-``presets``, ``preprocessing``, ``results``.
+``preprocessing``, ``results``.
 
 **Toolkit:** precompute configs (``WavePrecomp``, ``FeaturePrecomp``,
 ``SpectrumPrecomp``), population and spatial models, SSP loading, instruments,
-line lists, spectral indices, ``fit_batch``, ``generate_mock``.
+line lists, spectral indices, ``generate_mock``.
 
 **Introspection:** ``help``, ``summary``, ``describe``, ``search``, ``explain``,
 ``examples``, ``tutorial``, ``doctor``, every ``list_*`` and ``describe_*``,
@@ -99,7 +99,7 @@ if not _os.environ.get("TENGRI_VERBOSE_JAX"):
     _os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
     _os.environ.setdefault("ABSL_LOG_LEVEL", "ERROR")
 
-# Host-device fan-out for CPU chain parallelism (jax.pmap over MCMC chains --
+# Host-device fan-out for CPU chain parallelism (jax.shard_map over MCMC chains --
 # see chain_parallel on run_nuts / _parallel_chains in
 # inference/backends/mcmc/_shared.py). JAX only exposes multiple CPU
 # "devices" via the XLA flag --xla_force_host_platform_device_count, and that
@@ -386,7 +386,7 @@ except PackageNotFoundError:
 # Or:    from tengri.agn import unified_nlr_blr
 import sys
 
-from tengri import builders, components as _components, preprocessing, presets, recipes
+from tengri import builders, components as _components, preprocessing, recipes
 from tengri._completion import curated_dir
 from tengri._data_setup import data_path, download_ssp, list_available_ssps, list_known_ssps
 from tengri._logo import LOGO, LOGO_BANNER, print_logo
@@ -526,7 +526,7 @@ KernelStrategy = _KernelsRemoved("KernelStrategy")
 NoCompatibleKernelError = _KernelsRemoved("NoCompatibleKernelError")
 from tengri.components.sed_model_component import SEDModelComponent
 from tengri.components.spatial import Exponential, FlatSlab, Sersic
-from tengri.forward.convenience import catalog_summary, fit_batch
+from tengri.forward.convenience import catalog_summary
 from tengri.forward.forward_model import ForwardModel
 from tengri.forward.population import Population
 from tengri.forward.population_sed_model import PopulationSEDModel
@@ -749,7 +749,7 @@ from tengri.registry import (
 #   Core classes:    Parameters, SEDModel
 #   Physics modules: agn, dust, igm, nebular, radio, sfh, sps, stellar, xray
 #   Layer modules:   citations, config, cosmology, filters, inference, io,
-#                    observation, pipeline, plot, preprocessing, presets,
+#                    observation, pipeline, plot, preprocessing,
 #                    results, units
 #   Registry verbs:  describe, help, list_*, summary
 #   Runtime verbs:   clear_cache, doctor
@@ -870,7 +870,6 @@ __all__ = [  # noqa: RUF022
     "exp_squared_kernel",
     "gp_noise_covariance",
     "matern32_kernel",
-    "fit_batch",
     # Catalog fitting: the astronomer-facing noun (#1317)
     "Catalog",
     "compute_mass_remaining_fraction",
@@ -893,7 +892,6 @@ __all__ = [  # noqa: RUF022
     "list_foreground_laws",
     "list_imfs",
     "list_instruments",
-    "list_presets",
     "list_spatial_models",
     "list_dust_emission_models",
     "list_dust_laws",
@@ -955,7 +953,6 @@ __all__ = [  # noqa: RUF022
     "pipeline",
     "plot",
     "preprocessing",
-    "presets",
     "results",
     "units",
     # ========== Utilities (advanced / cache management) ==========
@@ -996,7 +993,6 @@ from tengri.observation.photometry_config import Photometry
 from tengri.observation.polynomial_calibration import PolynomialCalibration
 from tengri.observation.spectroscopy import Spectroscopy
 from tengri.observation.zero_points import ZeroPoints
-from tengri.presets import list_presets
 from tengri.results import (
     CatalogPosterior,
     FitRecord,
@@ -1046,7 +1042,6 @@ _CURATED_DIR = (
     "list_foreground_laws",
     "list_imfs",
     "list_spatial_models",
-    "list_presets",
     "search",
     "suggest_parameters",
     "cite_components",
@@ -1077,7 +1072,6 @@ _CURATED_DIR = (
     # is removed: it just must not be what tab-completion suggests first. The
     # canonical multi-galaxy entry point is ``Catalog``, below (#1455).
     "Catalog",
-    "fit_batch",
     "Observation",
     "Photometry",
     "LineTreatment",

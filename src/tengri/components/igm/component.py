@@ -91,6 +91,10 @@ class IGMSEDComponentConfig(SEDComponentConfig):
     igm_patchy : bool
         Use the patchy-reionization damping-wing model instead of the mean
         IGM. Default ``False``.
+    igm_cgm_logistic : bool
+        Multiply by a CGM damping wing whose column density follows the logistic
+        :math:`N_{\rm HI}(z)` of ``igm_log_nhi``, ``igm_z_mid`` and ``igm_dz``
+        (read at apply time). Default ``False``.
     use_dla : bool
         Multiply by a damped-Lyman-α absorber (params read at apply time),
         so photometry/spectroscopy see the DLA: not only
@@ -100,7 +104,13 @@ class IGMSEDComponentConfig(SEDComponentConfig):
     name: str = "igm"
     igm_model: str = "inoue"
     igm_patchy: bool = False
+    igm_cgm_logistic: bool = False
     use_dla: bool = False
+
+    @property
+    def reads_free_parameters(self) -> bool:
+        """Whether the transmission depends on more than wavelength and redshift."""
+        return self.igm_patchy or self.igm_cgm_logistic or self.use_dla
 
 
 @dataclass(frozen=True)
@@ -292,8 +302,8 @@ class IGMSEDComponent(TemplateThreading):
         -----
         **JIT-compatible**: build-time only; call outside any trace.
 
-        **Not precomputable** when ``igm_patchy`` or ``use_dla`` is set: both
-        read free parameters (``igm_x_HI``, ``dla_log_n_hi``, …), so the full
+        **Not precomputable** when ``igm_patchy``, ``igm_cgm_logistic`` or ``use_dla`` is
+        set: they read free parameters (``igm_x_HI``, ``dla_log_n_hi``, …), so the full
         :math:`T` is no longer a function of redshift alone. Those configs still
         get the build-time fold of the mean transmission at the sub-band nodes
         (:meth:`subband_node_transmission`); the parametric factor is multiplied
@@ -301,7 +311,7 @@ class IGMSEDComponent(TemplateThreading):
         """
         import numpy as np
 
-        if self.config.igm_patchy or self.config.use_dla:
+        if self.config.reads_free_parameters:
             split = bands is not None and bands.subbands > 0 and wave_rest is not None
             return IGMSEDComponentState(
                 name=self.name, subbands=subband_geometry(bands, wave_rest) if split else None
@@ -481,7 +491,7 @@ class IGMSEDComponent(TemplateThreading):
 
         from tengri.observation.spectrum import lattice_cell_transmission
 
-        if self.config.igm_patchy or self.config.use_dla:
+        if self.config.reads_free_parameters:
             return IGMSEDComponentState(name=self.name)
         if wave_rest is None or spec_lattice is None:
             return IGMSEDComponentState(name=self.name)
@@ -730,6 +740,7 @@ class IGMSEDComponent(TemplateThreading):
         band_factor = self._band_factor(z)
         spec_factor = self._spec_factor(z)
         derived = state.derived.with_(igm_transmission=T)
+        derived = derived.with_(**self._line_transmissions(derived, params, z))
         if band_factor is not None:
             derived = derived.with_(igm_phot_factor=band_factor)
         if spec_factor is not None:
@@ -743,6 +754,33 @@ class IGMSEDComponent(TemplateThreading):
         derived = self._fold_transmission_into_subbands(derived, params, z, state.wave)
 
         return state.with_(sed_observed=state.sed_observed * T, derived=derived)
+
+    def _line_transmissions(self, derived, params, z) -> dict:
+        """Profile-averaged transmission at the rendered lines the emitters published (#4255).
+
+        The exact band projection reads each line through the IGM at the line, not through the
+        node-grid curve: Lyman alpha sits on the step of the mean-IGM curve, which a rest grid
+        nodes ~30 A apart cannot resolve. Returns an empty dict when no line was published.
+        """
+        out = {}
+        for waves_key, sigma_key, out_key in (
+            ("line_band_waves", "line_sigma_kms", "line_igm_transmission"),
+            ("shock_line_band_waves", "shock_line_sigma_kms", "shock_line_igm_transmission"),
+            (
+                "nebular_line_phot_band_waves",
+                "nebular_line_phot_sigma_kms",
+                "nebular_line_phot_igm_transmission",
+            ),
+            (
+                "nebular_uv_line_waves",
+                "nebular_uv_line_sigma_kms",
+                "nebular_uv_line_igm_transmission",
+            ),
+        ):
+            waves, sigma = derived.get(waves_key), derived.get(sigma_key)
+            if waves is not None and sigma is not None:
+                out[out_key] = igm_line_transmission(self, params, waves, sigma, z)
+        return out
 
     def _fold_transmission_into_subbands(self, derived, params, z, wave):
         r"""Fold the parameter-dependent IGM factor at the photometry sub-band nodes (#1149).
@@ -776,7 +814,7 @@ class IGMSEDComponent(TemplateThreading):
         -----
         **JIT-compatible**: yes, pure array ops on published derived tensors.
         """
-        parametric = self.config.igm_patchy or self.config.use_dla
+        parametric = self.config.reads_free_parameters
         folded = derived.get("stellar_phot_lnu_per_age_subband_igm_precomp")
         if folded is not None and not parametric:
             return derived  # the build-time fold is the whole transmission
@@ -857,6 +895,67 @@ def igm_absorption_for_component(
     return igm_absorption(wave_obs, z, **_igm_kwargs(component, params))
 
 
+#: Lines per call that get the Gaussian-stencil average: the shortest-wavelength ones, the
+#: only lines a Lyman-series step of the IGM curve can fall on. Every other line reads the
+#: curve at its center, which is smooth there.
+_STENCIL_LINES = 12
+_STENCIL_POINTS = 2001
+_STENCIL_SIGMA = 3.0
+
+
+def igm_line_transmission(
+    component: IGMSEDComponent,
+    params: Mapping[str, jnp.ndarray],
+    waves_rest: jnp.ndarray,
+    sigma_kms: jnp.ndarray,
+    z: jnp.ndarray,
+) -> jnp.ndarray:
+    r"""IGM transmission averaged over each line's Gaussian profile.
+
+    The curve is read at the line center, and for the ``_STENCIL_LINES`` shortest-wavelength
+    lines it is averaged over :math:`\pm 3\sigma` in 2001 points (trapezoid, Gaussian
+    weight): the mean-IGM curve steps at Lyman alpha, where a center read is a discontinuous
+    function of redshift. The same stencil as ``SEDModel._line_igm_transmission``.
+
+    Parameters
+    ----------
+    component : IGMSEDComponent
+        The model's IGM component.
+    params : mapping
+        Evaluation parameters, as :func:`igm_absorption_for_component` reads them.
+    waves_rest : ndarray, shape (n_lines,)
+        Rendered rest-frame line centers [Angstrom].
+    sigma_kms : ndarray, shape (n_lines,)
+        Line velocity dispersion [km/s].
+    z : ndarray, shape ()
+        Source redshift.
+
+    Returns
+    -------
+    ndarray, shape (n_lines,)
+        Transmission [dimensionless, 0-1].
+
+    Notes
+    -----
+    **JIT/grad/vmap-safe.**
+    """
+    from tengri.utils.physics_constants import C_KM_S
+
+    waves_rest = jnp.asarray(waves_rest)
+    obs = waves_rest * (1.0 + z)
+    center = igm_absorption_for_component(component, params, obs, z)
+    k = min(_STENCIL_LINES, waves_rest.shape[0])
+    short = jnp.argsort(waves_rest)[:k]
+    offsets = jnp.linspace(-_STENCIL_SIGMA, _STENCIL_SIGMA, _STENCIL_POINTS)
+    sigma_obs = jnp.asarray(sigma_kms)[short] / C_KM_S * obs[short]
+    stencil = obs[short][:, None] + offsets[None, :] * sigma_obs[:, None]
+    grid = igm_absorption_for_component(component, params, stencil.reshape(-1), z)
+    profile = jnp.exp(-0.5 * offsets**2)
+    averaged = jnp.trapezoid(grid.reshape(stencil.shape) * profile[None, :], offsets, axis=1)
+    averaged = averaged / jnp.trapezoid(profile, offsets)
+    return center.at[short].set(averaged)
+
+
 def _igm_kwargs(component: IGMSEDComponent, params: Mapping[str, jnp.ndarray]) -> dict:
     """The structural flags and absorber parameters :func:`igm_absorption` takes.
 
@@ -866,11 +965,14 @@ def _igm_kwargs(component: IGMSEDComponent, params: Mapping[str, jnp.ndarray]) -
     names: tuple[str, ...] = ()
     if component.config.igm_patchy:
         names += ("igm_x_HI", "igm_bubble_mpc")
+    if component.config.igm_cgm_logistic:
+        names += ("igm_z_mid", "igm_dz", "igm_log_nhi")
     if component.config.use_dla:
         names += ("dla_z", "dla_log_n_hi", "dla_temp", "dla_b_turb")
     return {
         "igm_patchy": component.config.igm_patchy,
         "igm_model": component.config.igm_model,
+        "igm_cgm_logistic": component.config.igm_cgm_logistic,
         "use_dla": component.config.use_dla,
         **{name: params[name] for name in names},
     }

@@ -1,0 +1,2 @@
+Fixed
+- In a catalog fit with a redshift per galaxy, `Posterior.derived`, `catalog_summary()`'s derived columns, the SED and SFH plots (`Posterior.plot_sed()`, `plot_sfh()`, `posterior_plot_sed()`, `posterior_plot_sfh()`, `SEDModel.plot_sfh_posterior()`) and the derived truth lines of `plot_corner()` were evaluated at the redshift the model was built at. They now use each galaxy's own redshift, and a truth without a redshift is drawn at the galaxy's. The fits, their summary tables and `properties` were not affected. (#4583)

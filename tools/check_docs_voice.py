@@ -245,6 +245,7 @@ def _mask_code_spans(text: str) -> str:
     - Markdown/MyST: fenced blocks (``` and ~~~), inline (`` `x` ``)
     - RST: ``code``, .. code-block::, indented literal blocks
     - Python docstrings: same RST rules
+    - URLs, in any of the above
     """
     # Blank markdown/MyST fenced blocks
     text = re.sub(r"```[\s\S]*?```", lambda m: "\n" * m.group(0).count("\n"), text)
@@ -263,6 +264,9 @@ def _mask_code_spans(text: str) -> str:
     # Blank inline code: ``x`` and `x`
     text = re.sub(r"``[^`]+``", lambda m: "x" * len(m.group(0)), text)
     text = re.sub(r"`[^`]+`", lambda m: "x" * len(m.group(0)), text)
+
+    # Blank URLs: the hyphen in a DOI such as 10.1088/0004-637X/784/1/83 is not a range
+    text = re.sub(r"https?://\S+", lambda m: "x" * len(m.group(0)), text)
 
     return text
 

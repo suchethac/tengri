@@ -100,8 +100,8 @@ def test_catalog_construction_defers_per_age_table(synthetic_ssp, simple_observa
 def test_catalog_below_break_even_records_decline(synthetic_ssp, simple_observation, monkeypatch):
     """Below break-even: decline recorded, no table, message names both counts."""
     monkeypatch.setattr(fitter_module, "_is_per_age_cue", lambda m: True)
-    # Build is expensive: 1000 s => break-even ~117647 evaluations.
-    monkeypatch.setattr(fitter_module, "_per_age_build_seconds", lambda m: 1000.0)
+    # An expensive build: break-even far above this fit's count.
+    monkeypatch.setattr(fitter_module, "_per_age_break_even", lambda m: 117_647.0)
     model = _build_model(synthetic_ssp, simple_observation)
     galaxies = _galaxies(model, n=2)
     fitter = _make_catalog_fitter(model, galaxies)
@@ -138,8 +138,8 @@ def test_catalog_above_break_even_resolves_with_table_policy(
 ):
     """Above break-even: run() re-resolves with approx='auto' and no deferral."""
     monkeypatch.setattr(fitter_module, "_is_per_age_cue", lambda m: True)
-    # Build is cheap: 0.001 s => break-even < 1 evaluation, anything pays.
-    monkeypatch.setattr(fitter_module, "_per_age_build_seconds", lambda m: 0.001)
+    # A cheap build: break-even below 1 evaluation, anything pays.
+    monkeypatch.setattr(fitter_module, "_per_age_break_even", lambda m: 0.1)
     calls = []
     real = fitter_module._resolve_batch_fit_approx
 
@@ -163,7 +163,7 @@ def test_catalog_without_redshifts_builds_after_a_declined_run(
 ):
     """No galaxy redshifts: the build path runs, and drops what the declined run memoized."""
     monkeypatch.setattr(fitter_module, "_is_per_age_cue", lambda m: True)
-    monkeypatch.setattr(fitter_module, "_per_age_build_seconds", lambda m: 1000.0)
+    monkeypatch.setattr(fitter_module, "_per_age_break_even", lambda m: 117_647.0)
     model = _build_model(synthetic_ssp, simple_observation)
     galaxies = [{k: v for k, v in g.items() if k != "redshift"} for g in _galaxies(model, n=2)]
     fitter = _make_catalog_fitter(model, galaxies)
@@ -172,7 +172,7 @@ def test_catalog_without_redshifts_builds_after_a_declined_run(
     exact_model = fitter.model
     fitter._dummy_fitters[False] = object()
 
-    monkeypatch.setattr(fitter_module, "_per_age_build_seconds", lambda m: 0.001)
+    monkeypatch.setattr(fitter_module, "_per_age_break_even", lambda m: 0.1)
     fitter.run("map", key=jax.random.PRNGKey(1), n_steps=1, verbose=False)
 
     assert fitter._per_age_deferred is False
@@ -184,7 +184,7 @@ def test_catalog_approx_none_never_gates(synthetic_ssp, simple_observation, monk
     """approx=None: the construction deferral is off, run() never re-resolves."""
     monkeypatch.setattr(fitter_module, "_is_per_age_cue", lambda m: True)
     # Thresholds say "build", but approx=None means no deferral, so no gate.
-    monkeypatch.setattr(fitter_module, "_per_age_build_seconds", lambda m: 0.001)
+    monkeypatch.setattr(fitter_module, "_per_age_break_even", lambda m: 0.1)
     calls = []
     real = fitter_module._resolve_batch_fit_approx
 
@@ -210,7 +210,7 @@ def test_catalog_approx_none_never_gates(synthetic_ssp, simple_observation, monk
 def test_catalog_second_run_does_not_rebuild(synthetic_ssp, simple_observation, monkeypatch):
     """Once a run builds, later runs do not re-resolve the model."""
     monkeypatch.setattr(fitter_module, "_is_per_age_cue", lambda m: True)
-    monkeypatch.setattr(fitter_module, "_per_age_build_seconds", lambda m: 0.001)
+    monkeypatch.setattr(fitter_module, "_per_age_break_even", lambda m: 0.1)
     calls = []
     real = fitter_module._resolve_batch_fit_approx
 
@@ -296,7 +296,7 @@ def test_catalog_inner_fitter_stays_exact_after_a_decline(
 ):
     """After a declined run, ``_get_dummy_fitter`` passes ``approx=None``."""
     monkeypatch.setattr(fitter_module, "_is_per_age_cue", lambda m: True)
-    monkeypatch.setattr(fitter_module, "_per_age_build_seconds", lambda m: 1000.0)
+    monkeypatch.setattr(fitter_module, "_per_age_break_even", lambda m: 117_647.0)
     model = _build_model(synthetic_ssp, simple_observation)
     galaxies = _galaxies(model, n=2)
     fitter = _make_catalog_fitter(model, galaxies)
@@ -321,7 +321,7 @@ def test_catalog_inner_fitter_follows_a_building_gate(
 ):
     """After a building run, ``_get_dummy_fitter`` passes the fitter's ``"auto"``."""
     monkeypatch.setattr(fitter_module, "_is_per_age_cue", lambda m: True)
-    monkeypatch.setattr(fitter_module, "_per_age_build_seconds", lambda m: 0.001)
+    monkeypatch.setattr(fitter_module, "_per_age_break_even", lambda m: 0.1)
     model = _build_model(synthetic_ssp, simple_observation)
     galaxies = _galaxies(model, n=2)
     fitter = _make_catalog_fitter(model, galaxies)
@@ -346,7 +346,7 @@ def test_catalog_bias_advisory_runs_after_the_gate_builds(
 ):
     """The LUT-bias advisory gets the post-gate model with deferral already cleared."""
     monkeypatch.setattr(fitter_module, "_is_per_age_cue", lambda m: True)
-    monkeypatch.setattr(fitter_module, "_per_age_build_seconds", lambda m: 0.001)
+    monkeypatch.setattr(fitter_module, "_per_age_break_even", lambda m: 0.1)
     model = _build_model(synthetic_ssp, simple_observation)
     galaxies = _galaxies(model, n=2)
     fitter = _make_catalog_fitter(model, galaxies)

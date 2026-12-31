@@ -502,7 +502,7 @@ class TestCatalogEngines:
         logp, _unravel, init_flat, template = _get_flat_logdensity(
             fitter, fitter._initialize_unbounded(jax.random.PRNGKey(3))
         )
-        substitute = _make_substitute(True, False)
+        substitute = _make_substitute(fitter, True, False)
         presence = jnp.ones_like(jnp.asarray(datas[0]))
 
         def one(data, noise, z):

@@ -46,13 +46,18 @@ REST_WAVE = np.geomspace(1000.0, 3.0e4, 60)
 # Re-pinned after #3792 (PCHIP metallicity read of the Cue ionizing tables, owner-accepted).
 # Re-captured on the merged tree (#3792 PCHIP metallicity read, #3573 per-age default),
 # Mac jax 0.11.1, twice bit-identical.
+# Photometry re-pinned for #4255: emission lines enter the band integral as Gaussians integrated
+# against the filter, not as node spikes read through the interpolated filter. Old -> new,
+# relative: -3.0e-7, +1.7e-6, +1.6e-6, -3.4e-7, +9.4e-8. The old values equal the spike integral
+# of the same spectrum to 1.4e-14; the new equal an independent plain-numpy float64 integral
+# (continuum plus one Gaussian response per line) to 2.1e-13. The rest-frame SED is unchanged.
 _BASE_PHOT = np.array(
     [
-        5.862192946674942e-30,
-        7.273275990117297e-30,
-        1.05922255565263e-29,
-        1.8206864635946212e-29,
-        3.066533875494451e-29,
+        5.8621911639702804e-30,
+        7.273288293344507e-30,
+        1.0592242152594021e-29,
+        1.8206858402702768e-29,
+        3.0665341647902485e-29,
     ]
 )
 

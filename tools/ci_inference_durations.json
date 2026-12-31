@@ -14,7 +14,7 @@
 "tests/inference/test_censored_likelihood.py": 11.0,
 "tests/inference/test_chain_parallel.py": 46.0,
 "tests/inference/test_continuity_young_fraction_nuts.py": 82.0,
-"tests/inference/test_curvature_tangent_batch.py": 3.0,
+"tests/inference/test_curvature_batches.py": 3.0,
 "tests/inference/test_dead_fit_post_hoc.py": 34.0,
 "tests/inference/test_dead_warmup_refusal_fit.py": 36.0,
 "tests/inference/test_dense_auto_policy.py": 12.0,

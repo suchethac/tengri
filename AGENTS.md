@@ -465,7 +465,11 @@ recommendation, the measurement behind it and the alternatives.
 - re-recording stored references, or changing a tolerance or a time limit;
 - a convention that differs between reference codes;
 - a new dependency, a new data file, anything large (`tools/check_file_sizes.py`);
-- CI workflow changes beyond wiring a new guard.
+- CI workflow changes beyond wiring a new guard;
+- a release: creating or publishing a `v*` GitHub release, running
+  `.github/workflows/publish.yml`, approving its `pypi` deployment, or uploading
+  to PyPI by hand. Merging to `main` publishes nothing; a PyPI version exists
+  only when the maintainer selects one (ruling of 2027-01-01).
 
 Everything else: decide, state the assumption in the PR, keep going. When an
 issue leaves user-visible behavior open (raise or mask, which default), that is

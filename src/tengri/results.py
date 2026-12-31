@@ -252,7 +252,7 @@ class FitResult:
         Inference backend name (e.g., "vi", "mcmc_nuts", "map").
         Default: None.
     preset : str | None, optional
-        Name of the preset used, if any (e.g., "starforming").
+        Name of the preset used, if any (e.g., "star_forming_photometry").
         Default: None.
 
     Returns
@@ -290,7 +290,7 @@ class FitResult:
     ...     record=FitRecord.capture(wall_time_seconds=42.5),
     ...     citation_keys=["dsps", "tengri", "calzetti2000"],
     ...     backend="vi",
-    ...     preset="starforming",
+    ...     preset="star_forming_photometry",
     ... )
     >>> print(fit_result.summary())
     >>> # Access result attributes directly; forwarding is transparent
@@ -395,7 +395,7 @@ class FitResult:
         --------
         >>> print(fit_result.summary())
         FitResult (Posterior)
-        Backend: vi, Preset: starforming
+        Backend: vi, Preset: star_forming_photometry
         Timestamp: 2026-04-23T15:30:45Z (42.5 s)
         Citations: 3
         """
@@ -699,7 +699,7 @@ def posteriors_to_dataframe(results: list, params: list[str] | None = None):
     Parameters
     ----------
     results : list of Posterior
-        Output of ``model.fit_batch()`` or any list of Posterior objects.
+        ``Catalog(...).fit().posteriors`` or any list of Posterior objects.
     params : list of str or None
         Parameter names to include. Default: all scalar free parameters,
         excluding ``psd_xi``.
