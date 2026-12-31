@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "astro-tengri"
-version = "0.1.0"
-description = "Differentiable SED fitting with IFT star formation history priors"
+version = "0.1.0a3.dev0"
+description = "Differentiable Galaxy SED Inference"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "BSD-3-Clause"
@@ -60,7 +60,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/suchethac/tengri"
-Documentation = "https://suchethac.github.io/tengri/"
+Documentation = "https://suchethacooray.com/tengri/"
 Repository = "https://github.com/suchethac/tengri"
 Issues = "https://github.com/suchethac/tengri/issues"
 
