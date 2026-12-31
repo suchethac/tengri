@@ -515,7 +515,12 @@ def test_composable_wildcard_frees_only_active_params(synthetic_ssp_wide):
     # group; agn_ebv_disc is partitioned to "agn.disc" instead) -- see
     # test_agn_wildcard_measured_liveness.py for the measured liveness
     # proof.
-    assert free_agn == agn_active_param_set(cfg) | {"agn_ebv_disc"}
+    # agn_oa_deg is read by two_temperature, but only as the position of the hard
+    # Type-1/2 edge: its gradient is zero, so the wildcard keeps it Fixed (#4093).
+    active = agn_active_param_set(cfg)
+    assert "agn_oa_deg" in active
+    assert isinstance(model.spec.get_distribution("agn_oa_deg"), Fixed)
+    assert free_agn == (active - {"agn_oa_deg"}) | {"agn_ebv_disc"}
 
 
 def test_all_fixed_wildcard_frees_nothing_and_keeps_old_defaults(synthetic_ssp_wide):
