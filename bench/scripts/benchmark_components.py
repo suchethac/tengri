@@ -14,7 +14,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-import tengri  # noqa: F401  (asks for the host devices before JAX starts)
+import tengri  # noqa: F401  (asks for the host devices before JAX picks its devices)
 
 jax.config.update("jax_enable_x64", True)
 
@@ -69,13 +69,13 @@ def main():
     try:
         from tengri.dust.emission import create_dl07_from_grid
 
-        dl07 = create_dl07_from_grid("data/dl07_templates.npz")
+        dl07 = create_dl07_from_grid("data/dl07_templates.h5")
         bench(
             lambda: dl07(wave_ir, 1.0, dust_umin=1.0, dust_gamma_dl=0.01, dust_qpah=2.5),
             "DL07 tabulated (1000 pts)",
         )
     except FileNotFoundError:
-        print("  DL07 tabulated: SKIPPED (data/dl07_templates.npz not found)")
+        print("  DL07 tabulated: SKIPPED (data/dl07_templates.h5 not found)")
 
     # --- IGM ---
     print("\nIGM Absorption:")
