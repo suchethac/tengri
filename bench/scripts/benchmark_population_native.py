@@ -34,7 +34,7 @@ _PEAK_FRAC_LO, _PEAK_FRAC_HI = (
 
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SSP_FILE = os.path.join(
     _REPO_ROOT, "data", "ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5"
 )
