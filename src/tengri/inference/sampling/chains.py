@@ -3,11 +3,12 @@
 
 from __future__ import annotations
 
-import functools
 from typing import cast
 
 import jax
 import jax.numpy as jnp
+
+from tengri.inference.owned_programs import jit_owned
 
 #: Start dispersion of the extra chains in units of the adapted posterior standard
 #: deviation. Starts that are narrower than the posterior make a cross-chain R-hat a
@@ -114,7 +115,7 @@ def start_scale(inverse_mass_matrix, chain_jitter, factor=OVERDISPERSION):
     return jnp.linalg.cholesky(factor**2 * inverse_mass_matrix + jnp.diag(iso**2))
 
 
-@functools.partial(jax.jit, static_argnums=(0,))
+@jit_owned(0)
 def settle_starts(log_density, data_args, center, starts, key, step_size, inverse_mass_matrix):
     """Pull each start toward the center until the shared step size can move a chain from it.
 

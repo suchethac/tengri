@@ -93,9 +93,9 @@ def test_map_fit_and_photometry_prediction_compile_forward_model_few_times(synth
     )
     forward = ForwardModel.build(sed=sed, observation=obs)
     n_filters = len(phot.filters)
-    fitter = Fitter(
-        forward, jnp.ones(n_filters), 0.1 * jnp.ones(n_filters), data_type="photometry"
-    )
+    # A constant of the model's own size, not a prediction, which would compile early.
+    flux = jnp.full(n_filters, 1e-32)
+    fitter = Fitter(forward, flux, 0.1 * flux, data_type="photometry")
     params = fitter.spec.sample(jax.random.PRNGKey(3))
 
     def fit_then_predict():

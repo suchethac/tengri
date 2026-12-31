@@ -71,6 +71,11 @@ ALLOWLIST: dict[str, str] = {
         "exact general path; the static index set is only an optimization for a concrete build "
         "grid."
     ),
+    "components/agn/skirtor.py::_match_point_to_axes": (
+        "only for a grid without a radius_ratio axis: a traced ratio takes a where-select that "
+        "returns the grid's SED at the default ratio and NaN at any other; a concrete "
+        "non-default ratio raises ConfigError (#4635)"
+    ),
     "components/agn/blr.py::_fe2_is_concrete_narrow": (
         "traced FWHM takes the band-limited path, valid for FWHM >= 500 km/s only; a traced "
         "narrower width returns NaN by design (#2768, pinned by its regression test), and the "

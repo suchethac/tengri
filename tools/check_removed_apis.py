@@ -103,6 +103,14 @@ EXCLUDE_FILES = frozenset(
         "tests/contract/test_facade.py",
         # Refusal test: it passes `csp_integration=` on purpose to assert it raises.
         "tests/contract/test_csp_integration_consistency.py",
+        "tests/contract/test_fitter_batch_removed.py",
+        "tests/contract/test_api_convenience.py",
+        "tests/contract/test_catalog_z_range.py",
+        "tests/contract/test_redshift_runtime_sweep.py",
+        "tests/regression/bug/test_bug_4233_positional_columns.py",
+        "tests/regression/bug/test_bug_params_override_redshift_rebuilds_tables.py",
+        "tests/regression/test_issue_1316_fit_batch_recompile.py",
+        "tests/unit/forward/test_fit_batch_alias.py",
     }
 )
 
@@ -155,10 +163,7 @@ _DB_TX_FRAC_REASON = (
 )
 
 
-_FIT_BATCH_MAP_VMAP_REASON = (
-    '`fit_batch_map_vmap` was removed -- fit a catalog with `Catalog.fit(method="map")`, '
-    "which fits one galaxy at a time"
-)
+_FIT_BATCH_REASON = "`fit_batch` was removed -- use `Catalog(...).fit(...)`"
 
 # Names removed in #3547, each with the replacement its refusal message names.
 
@@ -262,13 +267,6 @@ def scan_tree(tree: ast.AST):
             called = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", None)
             if called == "precompute_for_model":
                 yield node.lineno, _PRECOMPUTE_FOR_MODEL_REASON
-        # `fit_batch_map_vmap` was removed; Catalog.fit(method="map") is the catalog MAP route.
-        if (
-            isinstance(node, ast.ImportFrom)
-            and (node.module or "") == "tengri.forward.convenience"
-            and any(alias.name == "fit_batch_map_vmap" for alias in node.names)
-        ):
-            yield node.lineno, _FIT_BATCH_MAP_VMAP_REASON
 
         # Check for calls to the seven SEDModel predict_* methods removed in #3547
         if isinstance(node, ast.Call):
@@ -419,6 +417,7 @@ _REMOVED_TENGRI_NAMES = {
     "skirtor_analytic": (
         "`tengri.skirtor_analytic` was removed -- use `tengri.components.agn.skirtor_sed`"
     ),
+    "fit_batch": _FIT_BATCH_REASON,
     "presets": (
         "`tengri.presets` was removed (#3547) -- curated starting points live in "
         "`tengri.recipes`; list them with `tengri.list_recipes()`"
@@ -657,6 +656,8 @@ def _scan_removed_names(tree: ast.AST):
                 )
             ):
                 yield node.lineno, _SED_FIT_REASON
+            if isinstance(fn, ast.Attribute) and fn.attr == "fit_batch":
+                yield node.lineno, _FIT_BATCH_REASON
             if (
                 isinstance(fn, ast.Attribute)
                 and fn.attr == "from_config"

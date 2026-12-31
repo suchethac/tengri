@@ -78,6 +78,7 @@ from tengri.config.exceptions import (
 from tengri.inference._engine_policy import ENGINE_POLICY, ENGINE_VERSION
 from tengri.inference._model_cache import _default_owner as _model_cache_owner
 from tengri.inference._sample_utils import check_posterior_method
+from tengri.inference._unit_check import refuse_other_units
 from tengri.inference.data_term import (
     DataTermContext,
     DataTermOptions,
@@ -98,6 +99,7 @@ from tengri.observation.noise import has_noise_model, is_noise_parameter
 from tengri.parameters.defaults import get_mcmc_auto_d
 from tengri.parameters.priors import Gaussian
 from tengri.utils.atomic_io import atomic_path
+from tengri.utils.scratch_memory import bounded_scratch_memory
 
 # ── Method name validation ────────────────────────────────────────────
 
@@ -1135,7 +1137,6 @@ def _photometry_grid_engages(model) -> bool:
         ``True`` when the grid serves photometry for the raw model, or for the
         Cue ``WavePrecomp`` clone of it.
     """
-    from tengri.components.nebular.nebular_grid_precompute import grid_baked_free_params
     from tengri.forward.sed_model import FeaturePrecomp, WavePrecomp
 
     if fast_nebular_can_engage(model):
@@ -1144,11 +1145,27 @@ def _photometry_grid_engages(model) -> bool:
     if state is not None and state.wave_precomp:
         # The raw model already is the WavePrecomp clone; the answer above is final.
         return False
+    # The pair, not WavePrecomp alone: without IR emission the dust keeps the grid
+    # only when FeaturePrecomp is configured (#3267).
+    return _grid_engages_on_clone(model, (WavePrecomp(), FeaturePrecomp()))
+
+
+def _grid_engages_on_clone(model, configs: tuple) -> bool:
+    """Whether the per-Q_H grid engages once ``configs`` are attached to a Cue model.
+
+    ``configs`` is what the resolvers attach, so a positive answer reuses the memoized
+    clone. A negative one is forgotten, so the probe is not kept alive by the memo.
+    """
     if not callable(getattr(model, "with_approx", None)):
         return False
     seds = _population_seds(model)
     if not _uses_pair_backend(seds):
         return False
+    from tengri.components.nebular.nebular_grid_precompute import (
+        NebularShapeDriftError,
+        grid_baked_free_params,
+    )
+
     if any(grid_baked_free_params(sed.spec) for sed in seds):
         return False
     # Cheap exits, read off the spec before any clone is built: WG00 dust and a free
@@ -1156,15 +1173,8 @@ def _photometry_grid_engages(model) -> bool:
     # answer False. Same predicate the energy-balance LUT itself uses (#2570).
     if any(sed._spec_rules_out_energy_balance_lut() for sed in seds):
         return False
-    # The pair, not WavePrecomp alone: without IR emission the dust keeps the grid
-    # only when FeaturePrecomp is configured (#3267). This is also the config the
-    # resolvers attach, so a positive answer reuses the memoized clone. A negative
-    # one is forgotten, so the probe is not kept alive by the memo.
-    pair = (WavePrecomp(), FeaturePrecomp())
-    from tengri.components.nebular.nebular_grid_precompute import NebularShapeDriftError
-
     try:
-        engages = fast_nebular_can_engage(_memoized_approx_clone(model, pair))
+        engages = fast_nebular_can_engage(_memoized_approx_clone(model, configs))
     except NebularShapeDriftError as exc:
         # #3526: the table would drift for this model's ionizing shape, so the auto
         # policy stays on the exact photometry path too, with a specific warning.
@@ -1176,11 +1186,28 @@ def _photometry_grid_engages(model) -> bool:
         # top-up, which records the reason and keeps the wave LUT (#4505).
         return True
     if not engages:
-        _forget_memoized_approx_clone(model, pair)
+        _forget_memoized_approx_clone(model, configs)
     return engages
 
 
-def _feature_precomp_can_pay(model, *, serves_line_channel: bool) -> bool:
+def _line_fit_grid_engages(model) -> bool:
+    """Whether the per-age table serves a photometry-plus-lines fit of ``model`` (#4396).
+
+    Only per-age Cue (the default ``ionizing_combine``), the mode whose line and band
+    errors were measured. The configs the model was built with are kept, so a configured
+    ``catalog_z_range`` survives.
+    """
+    from tengri.forward.sed_model import FeaturePrecomp, WavePrecomp
+
+    if not all(_is_per_age_cue(sed) for sed in _population_seds(model)):
+        return False
+    base = tuple(getattr(model, "approx_configs", ())) or (WavePrecomp(),)
+    return _grid_engages_on_clone(model, (*base, FeaturePrecomp()))
+
+
+def _feature_precomp_can_pay(
+    model, *, serves_line_channel: bool, probe_clone: bool = False
+) -> bool:
     """Whether appending ``FeaturePrecomp`` can change this fit's compiled graph.
 
     Parameters
@@ -1189,6 +1216,10 @@ def _feature_precomp_can_pay(model, *, serves_line_channel: bool) -> bool:
         The model about to be topped up.
     serves_line_channel : bool, keyword-only
         Whether this fit actually has a line-flux channel for the LUT to serve.
+    probe_clone : bool, keyword-only
+        For a line channel, also ask the model with the table attached, which may build
+        the table. The ``auto`` policy sets it for photometry-plus-lines fits; a warning
+        or a spectroscopic fit does not.
 
     Returns
     -------
@@ -1209,19 +1240,17 @@ def _feature_precomp_can_pay(model, *, serves_line_channel: bool) -> bool:
       component whose stellar energy-balance LUT is absent (shape-free attenuation,
       WG00, free redshift with a redshift-reading law) disarms it (#1281/#1748).
 
-    A Cue model therefore has exactly one lever, the photometry one, whatever
-    channels the fit carries. Treating its line channel as a second lever attached
-    a grid worth 0 compiled FLOPs on every dusty Cue line-flux fit, at a measured
-    7.2 s build and a duplicate ``compile_signature()`` (#2377).
+    A Cue model has only the grid. On a dusty model the grid engages once the pair
+    (``WavePrecomp``, ``FeaturePrecomp``) is attached, so the question is asked of the
+    clone (#4396). Where the clone does not engage either (WG00, a free curve shape),
+    the table would cost a build and save nothing (#2377).
     """
     from tengri.forward.sed_model import feature_lut_serves_line_channel
 
     if serves_line_channel:
-        # A line-flux fit keeps the raw answer: the Cue photometry pair is a
-        # photometry-only default (2026-11-06), so a dusty Cue line fit stays refused.
-        if feature_lut_serves_line_channel(model):
+        if feature_lut_serves_line_channel(model) or fast_nebular_can_engage(model):
             return True
-        return fast_nebular_can_engage(model)
+        return probe_clone and _line_fit_grid_engages(model)
     return _photometry_grid_engages(model)
 
 
@@ -1853,7 +1882,9 @@ def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = Fa
                 not has_feature
                 and not _has_line_adjacent_channel(model)
                 and _feature_precomp_can_pay(
-                    model, serves_line_channel=_observation_serves_line_channel(model)
+                    model,
+                    serves_line_channel=_observation_serves_line_channel(model),
+                    probe_clone=True,
                 )
             ):
                 existing = tuple(getattr(model, "approx_configs", ()))
@@ -2009,16 +2040,27 @@ def _reject_non_finite_data(data, noise, presence) -> None:
         )
 
 
-def _presence_over_data(presence, data_type, model, n_data):
-    """Presence over the whole data vector, refusing a length that is not one per band.
+def _resolve_data_type(data_type: str | None, model: Any) -> str:
+    """Infer data_type from Observation when not explicitly provided."""
+    if data_type is not None:
+        return data_type
+    obs = getattr(model, "observation", None)
+    if obs is not None:
+        return obs.data_type
+    return "photometry"
 
-    ``presence`` has one entry per photometric band. For photometry that is the data vector.
-    For joint data it is the photometric block, and the spectrum pixels are present.
+
+def _split_presence(presence, data_type, model, n_data):
+    """Split the user's presence into its band part, its pixel part and the whole vector.
+
+    ``presence`` has one entry per datum. For joint data that is the photometric bands and
+    then the spectrum pixels; one entry per band alone is also accepted, and then every
+    pixel is present.
 
     Parameters
     ----------
     presence : array_like or None
-        The user's presence weights.
+        The user's exact 0/1 presence.
     data_type : str
         Resolved data type.
     model : SEDModel or ForwardModel
@@ -2028,39 +2070,85 @@ def _presence_over_data(presence, data_type, model, n_data):
 
     Returns
     -------
-    ndarray or None
-        Presence of every datum, or ``None`` without presence.
+    bands : ndarray or None
+        Presence of the photometric bands.
+    pixels : ndarray or None
+        Presence of the spectrum pixels; ``None`` when no pixel is absent, so a complete
+        spectrum compiles the same program with and without presence.
+    over_data : ndarray or None
+        Presence of every datum.
 
     Raises
     ------
     ValueError
-        If the length is not the number of photometric bands.
+        If the length matches neither form, a value is not 0 or 1, or nothing is present.
     """
     if presence is None:
-        return None
+        return None, None, None
     given = np.asarray(presence, dtype=float)
-    n_phot = n_data
+    n_phot = 0 if data_type == "spectroscopy" else n_data
     if data_type == "joint":
         n_phot = getattr(getattr(model, "observation", None), "n_data_phot", None)
         if n_phot is None:
             raise ValueError("joint data with presence needs model.observation.n_data_phot")
-    if given.shape != (n_phot,):
-        raise ValueError(
-            f"presence has shape {given.shape}; expected ({n_phot},), one entry per "
-            f"photometric band (data_type={data_type!r}, {n_data} data)"
+    if given.shape not in ((n_data,), (n_phot,)):
+        expected = {
+            "photometry": f"({n_data},), one entry per photometric band",
+            "spectroscopy": f"({n_data},), one entry per spectrum pixel",
+        }.get(
+            data_type,
+            f"({n_phot},), one entry per photometric band, or ({n_data},), the bands and "
+            "then the spectrum pixels",
         )
-    return np.concatenate([given, np.ones(n_data - n_phot)])
+        raise ValueError(
+            f"presence has shape {given.shape}; expected {expected} "
+            f"(data_type={data_type!r}, {n_data} data)"
+        )
+    if not np.isin(given, (0.0, 1.0)).all():
+        raise ValueError("presence takes the values 0 (absent) and 1 (present) only")
+    over_data = np.concatenate([given, np.ones(n_data - given.size)])
+    if not over_data.any():
+        raise ValueError("presence marks every datum absent; there is nothing to fit")
+    bands, pixels = over_data[:n_phot], over_data[n_phot:]
+    if n_phot == 0 or (given.size > n_phot and bands.all()):
+        bands = None
+    return bands, None if pixels.all() else pixels, over_data
+
+
+def _refuse_pixel_presence(model, user_likelihood):
+    """Refuse absent pixels where the likelihood would score them.
+
+    Raises
+    ------
+    ValueError
+        With a user-supplied likelihood, or with a pixel covariance.
+    """
+    if user_likelihood:
+        raise ValueError(
+            "a user-supplied likelihood does not read pixel presence, so the absent pixels "
+            "would be scored. Drop them from the spectrum, or use the default likelihood."
+        )
+    spectroscopy = getattr(getattr(model, "observation", None), "spectroscopy", None)
+    if getattr(spectroscopy, "has_covariance", False):
+        raise ValueError(
+            "pixels cannot be marked absent under a pixel covariance: zeroing a residual is not "
+            "the same as removing the pixel. Drop the pixels from the spectrum and the "
+            "covariance."
+        )
 
 
 def _neutralize_absent(data, noise, presence):
-    """Replace non-finite values at absent positions with finite placeholders.
+    """Replace the values at absent positions with zero flux and unit error.
 
     Presence weighting multiplies a datum's contribution by zero, which removes
     it from the sum — unless the value is non-finite, because ``0 * nan`` is
     ``nan``. So a band correctly marked absent still poisons the objective
-    unless its value is neutralized first. Mirrors ``catalog_ingest``'s
-    ``np.nan_to_num`` step, whose comment says the placeholder "doesn't
-    matter, presence=False".
+    unless its value is neutralized first.
+
+    Finite values are replaced too. Variational inference whitens with ``noise``
+    alone and never reads presence, so an absent datum that kept its own numbers
+    would be fitted there. Against a unit error a flux density in
+    erg/s/cm²/Hz weighs nothing (its square is below 1e-50).
 
     Parameters
     ----------
@@ -2072,16 +2160,13 @@ def _neutralize_absent(data, noise, presence):
     Returns
     -------
     tuple of jnp.ndarray
-        ``(data, noise)`` with non-finite entries at absent positions replaced
-        by 0.0 and 1.0 respectively. Present entries are untouched — the guard
-        has already refused any non-finite value among them.
+        ``(data, noise)`` with the entries at absent positions replaced by 0.0
+        and 1.0. Present entries are untouched — the guard has already refused
+        any non-finite value among them.
     """
-    p = jnp.asarray(presence)
-    if p.shape != data.shape:
-        return data, noise
-    absent = p == 0.0
-    data = jnp.where(absent & ~jnp.isfinite(data), 0.0, data)
-    noise = jnp.where(absent & ~jnp.isfinite(noise), 1.0, noise)
+    absent = jnp.asarray(presence) == 0.0
+    data = jnp.where(absent, 0.0, data)
+    noise = jnp.where(absent, 1.0, noise)
     return data, noise
 
 
@@ -2257,14 +2342,15 @@ class Fitter:
         boolean mask suggests. To exclude a datum, drop it from ``data``
         and ``noise`` (or inflate its ``noise``).
     presence : array_like or None
-        Optional exact 0/1 presence of the photometric bands: ``0`` marks a band absent
-        and it contributes nothing to the likelihood or its gradient. The length is the
-        number of photometric bands: ``len(data)`` for ``data_type="photometry"``, and
-        ``model.observation.n_data_phot`` for ``"joint"`` data, where it masks the
-        photometric block and the spectrum pixels stay present. Spectroscopy has no
-        per-pixel presence here. Store an absent band as zero flux and zero error, or as
-        any finite placeholder. A length that does not match raises ``ValueError`` stating
-        the expected length. Default ``None`` (all bands present).
+        Optional exact 0/1 presence of each datum: ``0`` marks a photometric band or a
+        spectrum pixel absent, and it contributes nothing to the likelihood or its
+        gradient, as if it had been removed. One entry per datum: the bands for
+        ``data_type="photometry"``, the pixels for ``"spectroscopy"``, and the bands and
+        then the pixels for ``"joint"``. Joint data also takes one entry per band alone,
+        and then every pixel is present. The flux and error stored at an absent position
+        are never read and may be NaN or zero. Absent pixels are refused with a pixel
+        covariance and with a user-supplied ``likelihood``. A length that does not match
+        raises ``ValueError`` stating the expected length. Default ``None`` (all present).
     calibration_marginalize : bool, optional
         If ``True``, analytically marginalize over spectroscopic calibration
         polynomial coefficients (Chebyshev order 1--``cal_n_poly``) when
@@ -2495,6 +2581,7 @@ class Fitter:
         #: fit if the auto-build were ever moved earlier. Recording the fact
         #: where it is known removes the dependence on statement order.
         self._likelihood_is_user_supplied = likelihood is not None
+        self._units_checked = False
 
         # ── Orchestrator opt-in (2026-05) ───────────────────────────
         # When True, route forward predictions through
@@ -2527,9 +2614,11 @@ class Fitter:
         self.model = model
         self.data = jnp.asarray(data)
         self.noise = jnp.asarray(noise)
-        presence_over_data = _presence_over_data(
-            presence, self._resolve_data_type(data_type, model), model, self.data.shape[0]
+        band_presence, pixel_presence, presence_over_data = _split_presence(
+            presence, _resolve_data_type(data_type, model), model, self.data.shape[0]
         )
+        if pixel_presence is not None:
+            _refuse_pixel_presence(model, self._likelihood_is_user_supplied)
         _reject_non_finite_data(self.data, self.noise, presence_over_data)
         _refuse_uncovered_bands(
             model,
@@ -2562,16 +2651,16 @@ class Fitter:
                     "drop it from data/noise or inflate its noise."
                 )
         self.data_mask = data_mask
-        if presence is not None:
-            presence = jnp.asarray(presence, dtype=jnp.float32)
-        self.presence = presence
+        as_mask = lambda p: None if p is None else jnp.asarray(p, dtype=jnp.float32)  # noqa: E731
+        self.presence = as_mask(band_presence)
+        self.spec_presence = as_mask(pixel_presence)
         # Per-galaxy emission-line values (#1599). The Observation carries the
         # line *schema* -- names, wavelengths, and whether each is a limit --
         # which is shared across a catalog; only the measured values differ per
         # galaxy. Both the data args and the compile key read this through
         # ``_resolved_line_fluxes`` so they cannot disagree.
         self._line_flux_override = line_flux_data
-        self.data_type = self._resolve_data_type(data_type, model)
+        self.data_type = _resolve_data_type(data_type, model)
         self.spec = model.spec
         obs = getattr(model, "observation", None)
         # A user likelihood owns the data layout (the library passes it the whole
@@ -2862,16 +2951,6 @@ class Fitter:
             return base
         return CompositeLikelihood(base, *extras)
 
-    @staticmethod
-    def _resolve_data_type(data_type: str | None, model: Any) -> str:
-        """Infer data_type from Observation when not explicitly provided."""
-        if data_type is not None:
-            return data_type
-        obs = getattr(model, "observation", None)
-        if obs is not None:
-            return obs.data_type
-        return "photometry"
-
     def _line_fluxes_for(self, model):
         """The line-flux config this fit scores against, for ``model``'s schema.
 
@@ -3074,7 +3153,11 @@ class Fitter:
                 "in Q_H and the fit carries no line_fluxes",
             )
         wants_lut = (
-            fits_lines and has_lines and _feature_precomp_can_pay(model, serves_line_channel=True)
+            fits_lines
+            and has_lines
+            and _feature_precomp_can_pay(
+                model, serves_line_channel=True, probe_clone=self.data_type == "photometry"
+            )
         )
         configs = (*base, FeaturePrecomp()) if wants_lut else base
         if not configs:
@@ -3156,7 +3239,11 @@ class Fitter:
         # WavePrecomp 1,933,823 -> WavePrecomp+FeaturePrecomp 405,825, a 4.77x
         # reduction, against a dust-free control that is identical to the digit
         # (251,783 either way) because the top-up has already happened there. (#2377)
-        if not _feature_precomp_can_pay(model, serves_line_channel=serves_line_channel):
+        if not _feature_precomp_can_pay(
+            model,
+            serves_line_channel=serves_line_channel,
+            probe_clone=self.data_type == "photometry",
+        ):
             # Recorded, not silent: the fit runs exact because the table cannot pay here.
             model.record_decline(
                 "approx",
@@ -3230,7 +3317,9 @@ class Fitter:
           by data type (see :meth:`_auto_approx_config`). A Cue photometry fit
           also takes ``FeaturePrecomp`` on top of ``WavePrecomp``, dusty or not:
           the predicate is evaluated on the ``WavePrecomp`` clone for a dusty
-          model (see :func:`_photometry_grid_engages`; 2026-11-06). A build-time
+          model (see :func:`_photometry_grid_engages`; 2026-11-06). Photometry fitted
+          together with line fluxes takes it too on a per-age Cue model (see
+          :func:`_line_fit_grid_engages`). A build-time
           ``approx=`` is respected, but is **topped up** with ``FeaturePrecomp``
           when a line channel is fit and it is missing, otherwise naming
           ``WavePrecomp()`` at build time would make a lines fit slower than
@@ -3367,16 +3456,15 @@ class Fitter:
             # as a defect in the caller's model.
             return
         if not _feature_precomp_can_pay(model, serves_line_channel=True):
-            # The remedy this warning names measures 1.00x here: a Cue backend's
-            # FeaturePrecomp has no line lever, and its photometry grid is disarmed
-            # (#2377). Advice you cannot act on reads as a defect in the caller's model.
+            # A dusty Cue model gets no advice here: knowing whether the table would pay
+            # takes building it, and this caller asked for a fit without it.
             return
         # Still no BARE ``fast_nebular_can_engage`` gate (#1770): on the window-LUT
         # backend the saving is the ``predict_state`` rebuild rather than the nebular
         # grid, so dust does not disarm it and the advice IS actionable there,
         # 4.77x in gradient FLOPs. The gate above is that predicate wrapped in the
         # backend question #1770 did not ask (#2377), so the #1770 case still warns
-        # while a Cue model, which has no line lever at all, no longer does.
+        # while a dusty Cue model does not.
         state = getattr(model, "approx", None)
         if state is not None and state.feature_precomp:
             return
@@ -3468,6 +3556,7 @@ class Fitter:
             self.noise,
             data_mask=self.data_mask,
             presence=self.presence,
+            spec_presence=self.spec_presence,
             line_flux_data=self._resolved_line_fluxes(),
             runtime_redshift=self._runtime_redshift,
             params_override=self._params_override,
@@ -4943,6 +5032,20 @@ class Fitter:
 
         resolve_profile_mass_for_method(self, method, self._profile_mass_requested)
 
+        # Here and not in the loss builder: a profiled objective and a cached one skip that.
+        if not self._units_checked and not self._likelihood_is_user_supplied:
+            lines = self._resolved_line_fluxes()
+            refuse_other_units(
+                self.model,
+                self.data,
+                self.noise,
+                self.data_type,
+                presence=self.presence,
+                lines=None if lines is None else (lines.wavelengths, lines.fluxes, lines.errors),
+                redshift=self._runtime_redshift,
+            )
+            self._units_checked = True
+
         # #1671 made operational: this fit runs on a resolved precompute LUT,
         # so price the LUT's forward bias against this fit's SNR once, the
         # amplified estimate (bias x SNR) is what moves the posterior mode,
@@ -5191,7 +5294,7 @@ class Fitter:
             suppress_placeholder_dead_fit_warning,
         )
 
-        with suppress_placeholder_dead_fit_warning(self):
+        with suppress_placeholder_dead_fit_warning(self), bounded_scratch_memory():
             result = entry.runner(target, key=key, init_from=init_from, **kwargs)
 
         # Every backend returns here: the one seam to record the resolved
@@ -5247,12 +5350,20 @@ class Fitter:
           Parameters:  8 free + 64 latent (ξ)
         ...
         """
+        from tengri.inference.mass_profile import _whole_presence
+
         sep = "─" * 66
         lines: list[str] = [f"Fitter  data_type: {self.data_type}", sep]
 
         # Data shape
         n_data = self.data.shape[0]
-        snr_med = float(jnp.median(jnp.abs(self.data / self.noise)))
+        snr = jnp.abs(self.data / self.noise)
+        present = _whole_presence(self.presence, self.spec_presence, self.data)
+        if present is not None:
+            # One entry per band alone leaves the pixels of a joint vector all present.
+            present = np.concatenate([present, np.ones(n_data - present.shape[0])])
+            snr = snr[present != 0]
+        snr_med = float(jnp.median(snr))
         lines.append(f"  Data points: {n_data}")
         lines.append(f"  Median S/N:  {snr_med:.1f}")
 

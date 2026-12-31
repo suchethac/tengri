@@ -36,7 +36,7 @@ import jax
 import jax.numpy as jnp
 
 from tengri.cosmology import PLANCK18, CosmoParams, luminosity_distance
-from tengri.utils.scale import apply_log10_scale, log10_flux_scale
+from tengri.utils.scale import ZERO_PEAK_DIMMING, apply_log10_scale, log10_flux_scale
 
 __all__ = ("shift_to_obs_frame",)
 
@@ -89,4 +89,6 @@ def shift_to_obs_frame(
     L_on_obs_grid = jnp.interp(wave_obs, wave_rest * (1.0 + z), L_nu_rest, left=0.0, right=0.0)
     # (1+z)/(4π d_L²) as a log10 offset, never form d_L² (overflow) or
     # flux_scale (underflow) as standalone float32 values.
-    return apply_log10_scale(L_on_obs_grid, log10_flux_scale(z, dl_cm))
+    return apply_log10_scale(
+        L_on_obs_grid, log10_flux_scale(z, dl_cm), zero_peak=ZERO_PEAK_DIMMING
+    )

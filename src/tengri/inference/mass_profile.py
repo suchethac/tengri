@@ -1256,6 +1256,19 @@ def _predict_full_vector(
     return predicted
 
 
+def _whole_presence(bands, pixels, data):
+    """Presence over the data vector from its band and pixel parts, or the bands alone.
+
+    Without absent pixels the band part is returned as it is; :func:`_profile_stats` extends
+    it over a joint vector.
+    """
+    if pixels is None:
+        return bands
+    if bands is None:
+        bands = jnp.ones(jnp.shape(data)[-1] - jnp.shape(pixels)[0])
+    return jnp.concatenate([bands, pixels])
+
+
 def _profile_stats(
     model,
     mass_name: str,
@@ -1777,7 +1790,9 @@ def build_profiled_loss_fn(fitter: Fitter):
             params,
             data_args["data"],
             data_args["noise"],
-            presence=data_args.get("presence"),
+            presence=_whole_presence(
+                data_args.get("presence"), data_args.get("spec_presence"), data_args["data"]
+            ),
             data_type=data_type,
             use_components=use_components,
             jit_inputs=data_args.get("_jit_inputs"),
@@ -1843,7 +1858,9 @@ def build_profiled_loglikelihood_unbounded_fn(fitter: Fitter):
             params,
             data_args["data"],
             data_args["noise"],
-            presence=data_args.get("presence"),
+            presence=_whole_presence(
+                data_args.get("presence"), data_args.get("spec_presence"), data_args["data"]
+            ),
             data_type=data_type,
             use_components=use_components,
             jit_inputs=data_args.get("_jit_inputs"),
@@ -1898,7 +1915,9 @@ def build_profiled_loglikelihood_fn(fitter: Fitter):
             params,
             data_args["data"],
             data_args["noise"],
-            presence=data_args.get("presence"),
+            presence=_whole_presence(
+                data_args.get("presence"), data_args.get("spec_presence"), data_args["data"]
+            ),
             data_type=data_type,
             use_components=use_components,
             jit_inputs=data_args.get("_jit_inputs"),
@@ -2046,6 +2065,7 @@ def _compute_reinsertion_chunk_size(fitter: Fitter) -> int:
             jnp.shape(fitter.data),
             jnp.shape(fitter.noise),
             None if fitter.presence is None else jnp.shape(fitter.presence),
+            fitter.spec_presence is None,
             n_lines,
             mass_prior_key,
         )
@@ -2469,7 +2489,7 @@ def finalize_profile_mass(fitter: Fitter, posterior: Posterior, *, key) -> Poste
     if not fitter._profile_mass:
         return posterior
 
-    presence = None if fitter.presence is None else jnp.asarray(fitter.presence)
+    presence = _whole_presence(fitter.presence, fitter.spec_presence, fitter.data)
     # The measured line channel, sourced the same way: straight off the fitter
     # rather than out of ``_data_args``. Both the draw path and the point
     # estimate below score the same channels the objective did -- a mass drawn

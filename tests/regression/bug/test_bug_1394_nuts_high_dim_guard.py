@@ -170,6 +170,7 @@ def test_every_surface_calls_the_shared_guard_not_its_own_copy(surface, monkeypa
     class _StubFitter:
         spec = _Spec()
         _lut_bias_checked = True
+        _units_checked = True
 
         def __getattr__(self, name):
             return _Nothing()

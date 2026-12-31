@@ -277,6 +277,7 @@ def calibration_marginal_term(
     *,
     n_poly,
     prior_sigma,
+    pix_mask=None,
     segments=None,
     n_segments=0,
     cal_prior="gaussian",
@@ -290,6 +291,9 @@ def calibration_marginal_term(
     diagnostics=False,
 ):
     """Marginal log-likelihood with the Chebyshev calibration polynomial integrated out.
+
+    The optional ``pix_mask`` carries one entry per pixel: a zero entry drops the pixel from
+    every term of the marginal, exactly as deleting it would.
 
     The calibration floor ``f_cal`` is scaled by ``model_flux``, the model before the linear
     nuisance terms (``m0``), not by the calibrated or line-added spectrum: the noise is
@@ -338,6 +342,7 @@ def calibration_marginal_term(
             log_q=log_q if has_q else None,
             q_window=q_window,
             q_prior=True,
+            pix_mask=pix_mask,
             chol_data=chol_data,
             chol_offsets=chol_offsets,
             dof=dof,
@@ -351,6 +356,7 @@ def calibration_marginal_term(
         wavelength=wavelength,
         n_poly=n_poly,
         prior_sigma=prior_sigma,
+        pix_mask=pix_mask,
         chol_data=chol_data,
         chol_offsets=chol_offsets,
         dof=dof,
@@ -421,6 +427,7 @@ def eline_cloudy_marginal_term(
     neb_logU,
     line_wavelengths,
     prior_width_dex,
+    pix_mask=None,
     chol_data=None,
     chol_offsets=None,
     f_cal=None,
@@ -431,6 +438,9 @@ def eline_cloudy_marginal_term(
 
     The prior is Gaussian per line, with the Cloudy ratio as mean and its scatter as width, so
     the marginal is the flat-prior assembly on the model shifted by the prior mean.
+
+    The optional ``pix_mask`` carries one entry per pixel: a zero entry drops the pixel from
+    every term of the marginal, exactly as deleting it would.
 
     The calibration floor ``f_cal`` is scaled by ``model_flux``, the model before the linear
     nuisance terms (``m0``), not by the calibrated or line-added spectrum: the noise is
@@ -458,6 +468,7 @@ def eline_cloudy_marginal_term(
         err,
         design,
         prior_variance=sigmas**2,
+        pix_mask=pix_mask,
         chol_data=chol_data,
         chol_offsets=chol_offsets,
         dof=dof,
@@ -477,6 +488,7 @@ def eline_model_marginal_term(
     line_wavelengths,
     prior_inputs,
     prior_width_dex,
+    pix_mask=None,
     chol_data=None,
     chol_offsets=None,
     f_cal=None,
@@ -484,6 +496,9 @@ def eline_model_marginal_term(
     diagnostics=False,
 ):
     """Marginal log-likelihood with line amplitudes centered on the model's own lines.
+
+    The optional ``pix_mask`` carries one entry per pixel: a zero entry drops the pixel from
+    every term of the marginal, exactly as deleting it would.
 
     The calibration floor ``f_cal`` is scaled by ``model_flux``, the model before the linear
     nuisance terms (``m0``), not by the calibrated or line-added spectrum: the noise is
@@ -501,13 +516,14 @@ def eline_model_marginal_term(
         log_line_lums, match_index, matched, line_wavelengths, prior_inputs, prior_width_dex
     )
     noise = err if chol_data is None else chol_data[0]
-    unit = unit_model_line_prior(design, prior, noise=noise)
+    unit = unit_model_line_prior(design, prior, noise=noise, pix_mask=pix_mask)
     result = marginalize_linear_nuisance(
         obs,
         model_flux,
         unit.design,
         sigma=err if chol_data is None else None,
         chol_lower=None if chol_data is None else _banded_factor(chol_data, chol_offsets),
+        pix_mask=pix_mask,
         prior_mean=unit.prior_mean,
         prior_precision=unit.prior_precision,
         scale=unit.scale,
@@ -581,6 +597,7 @@ def calibration_eline_marginal_term(
     *,
     n_poly,
     prior_sigma,
+    pix_mask=None,
     prior_type="flat",
     line_prior_sigma=1e10,
     line_wavelengths=None,
@@ -602,6 +619,9 @@ def calibration_eline_marginal_term(
     diagnostics=False,
 ):
     """Joint marginal over the calibration polynomial and the line amplitudes.
+
+    The optional ``pix_mask`` carries one entry per pixel: a zero entry drops the pixel from
+    every term of the marginal, exactly as deleting it would.
 
     The calibration floor ``f_cal`` is scaled by ``model_flux``, the model before the linear
     nuisance terms (``m0``), not by the calibrated or line-added spectrum: the noise is
@@ -628,12 +648,14 @@ def calibration_eline_marginal_term(
                 prior_inputs,
                 prior_width_dex,
             )
-            line = unit_model_line_prior(design, model_prior, noise=noise)
+            line = unit_model_line_prior(design, model_prior, noise=noise, pix_mask=pix_mask)
         else:
             line_mean, line_width = _calibration_line_prior(
                 prior_type, params, design, line_prior_sigma, line_wavelengths, prior_width_dex
             )
-            line = unit_line_prior(design, line_width, noise=noise, prior_mean=line_mean)
+            line = unit_line_prior(
+                design, line_width, noise=noise, prior_mean=line_mean, pix_mask=pix_mask
+            )
         marginal = marginalize_calibration_segments(
             model_flux,
             obs,
@@ -648,6 +670,7 @@ def calibration_eline_marginal_term(
             log_q=params["cal_log_q"] if has_q else None,
             q_window=q_window,
             q_prior=True,
+            pix_mask=pix_mask,
             chol_data=chol_data,
             chol_offsets=chol_offsets,
             dof=dof,
@@ -665,13 +688,15 @@ def calibration_eline_marginal_term(
         model_prior = _model_prior(
             log_line_lums, match_index, matched, line_wavelengths, prior_inputs, prior_width_dex
         )
-        line = unit_model_line_prior(design, model_prior, noise=sigma)
+        line = unit_model_line_prior(design, model_prior, noise=sigma, pix_mask=pix_mask)
     else:
         line_mean, line_width = _calibration_line_prior(
             prior_type, params, design, line_prior_sigma, line_wavelengths, prior_width_dex
         )
-        line = unit_line_prior(design, line_width, noise=sigma, prior_mean=line_mean)
+        line = unit_line_prior(
+            design, line_width, noise=sigma, prior_mean=line_mean, pix_mask=pix_mask
+        )
     result = joint_calibration_line_marginal(
-        obs, model_flux, basis, line, prior_sigma, whitening=whitening, dof=dof
+        obs, model_flux, basis, line, prior_sigma, whitening=whitening, pix_mask=pix_mask, dof=dof
     )
     return _with_result(result.log_like, result, diagnostics)

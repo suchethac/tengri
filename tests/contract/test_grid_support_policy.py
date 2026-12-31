@@ -140,7 +140,8 @@ def _key(selector: str, name: str, pname: str) -> tuple[str, str]:
     """``(group, key)`` the build grammar uses for one parameter.
 
     Derived from the selector, so every ``GRID_SUPPORT`` row builds without a
-    hand-written table: ``agn.<sub>`` is a composable sub-block of ``agn``,
+    hand-written table: ``agn`` is a self-contained AGN model, ``agn.<sub>`` is a
+    composable sub-block of ``agn``,
     ``dust.<sub>`` is the ``dust_<sub>`` group, ``neb`` is ``neb``. The key is the
     parameter name without its group prefix, with the nebular spellings the
     grammar renames kept in :data:`_NEB_KEY` and :data:`_CUE_KEYS`.
@@ -162,8 +163,9 @@ def _build(selector: str, name: str, pname: str, value):
     group, key = _key(selector, name, pname)
     body = {"type": name, key: value}
     if group == "agn":
-        sub = selector.split(".", 1)[1]
-        spec = {"type": "composable", sub: body}
+        # Bare "agn" is a self-contained model; "agn.<sub>" is a composable sub-block.
+        _, _, sub = selector.partition(".")
+        spec = {"type": "composable", sub: body} if sub else body
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RecipeWarning)
             return parse_groups(sfh={"type": "dpl"}, agn=spec, redshift=0.1)

@@ -6,11 +6,12 @@ draws pays per-call dispatch for every draw; these helpers run the same
 evaluation through :func:`tengri.utils.batching.vmap_chunked` instead, so each
 chunk is one compiled kernel and peak memory scales with the chunk.
 
-Two entry points. :func:`map_draws` is for a :class:`~tengri.forward.sed_model.SEDModel`
+Two evaluators. :func:`map_draws` is for a :class:`~tengri.forward.sed_model.SEDModel`
 and caches its compiled kernel on the model, keyed by method name and compile
 signature: a repeated plot reuses the program, and a structural change to the
 model recompiles. :func:`evaluate_draws` takes any callable and compiles per call.
 Nothing global references a model, so a model can be garbage-collected.
+:func:`plot_inputs` gives the point estimate and draws both are evaluated at.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ import numpy as np
 
 from tengri.utils.batching import vmap_chunked
 
-__all__ = ["DRAW_CHUNK", "evaluate_draws", "map_draws"]
+__all__ = ["DRAW_CHUNK", "evaluate_draws", "map_draws", "plot_inputs"]
 
 #: Draws per compiled chunk for posterior plots.
 DRAW_CHUNK = 16
@@ -31,6 +32,47 @@ DRAW_CHUNK = 16
 def _batch(samples: Mapping) -> dict:
     """Samples as a pytree of jax arrays, each with the draw axis first."""
     return {k: jnp.asarray(v) for k, v in samples.items()}
+
+
+def plot_inputs(posterior, model) -> tuple[dict | None, dict | None, dict]:
+    """Point estimate, draws and runtime values at which to evaluate ``model`` for a plot.
+
+    A catalog model reads each galaxy's redshift at call time. Neither ``params`` nor
+    ``samples`` holds it, and without it the model is evaluated at the redshift it was
+    built at.
+
+    Parameters
+    ----------
+    posterior : Posterior
+        Fit result. An object that carries no runtime values is used as it is.
+    model : SEDModel
+        Model the plot evaluates.
+
+    Returns
+    -------
+    params : dict or None
+        ``posterior.params`` with the galaxy's runtime values.
+    samples : dict or None
+        ``posterior.samples`` with each runtime value repeated along the draw axis.
+    runtime : dict
+        The runtime values, for a truth overlay that does not give its own.
+
+    Notes
+    -----
+    **JIT-compatible**: no, prepares the inputs of a compiled map.
+    """
+    read = getattr(posterior, "_runtime_for", None)
+    runtime = {} if read is None else read(model)
+    params, samples = posterior.params, posterior.samples
+    if params is not None:
+        params = {**params, **runtime}
+    if samples is not None:
+        n_draws = len(next(iter(samples.values())))
+        samples = {
+            **samples,
+            **{k: jnp.broadcast_to(v, (n_draws, *jnp.shape(v))) for k, v in runtime.items()},
+        }
+    return params, samples, runtime
 
 
 def evaluate_draws(fn: Callable, samples: Mapping) -> np.ndarray:

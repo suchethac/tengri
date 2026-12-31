@@ -527,12 +527,16 @@ _REF_F64_AGN_BLACK_HOLE_MASS = {
     # previous pin:
     #   rest_sed_sum -4.21e-5, rest_sed_0 0, rest_sed_mid +1.36e-4,
     #   rest_sed_last -1.48e-3, photometry +1.35e-4, -1.47e-3, -1.62e-3.
+    # Re-captured for #3066: the corona's normalization band extends two decades below 1e-4 keV,
+    # so the part of the corona emitted there is counted. Measured moves vs the previous pin:
+    #   rest_sed_sum -8.26e-7, rest_sed_0 -5.33e-6, rest_sed_mid -8.90e-7, rest_sed_last 0,
+    #   photometry -9.22e-7, -6.89e-8, -1.02e-9. Log M_BH 6 and 8 do not move.
     10.0: {
-        "rest_sed_sum": 1.8425335276988755e32,
-        "rest_sed_0": 7.652309097363384e17,
-        "rest_sed_mid": 3.4592931494497416e28,
+        "rest_sed_sum": 1.8425320051766765e32,
+        "rest_sed_0": 7.6522683311846e17,
+        "rest_sed_mid": 3.459290070767988e28,
         "rest_sed_last": 8.765115666069333e21,
-        "photometry": (1.3249982030901379e-27, 1.608723114816339e-27, 1.8089841397077586e-27),
+        "photometry": (1.324996981692301e-27, 1.6087230039782687e-27, 1.808984137864809e-27),
     },
 }
 
