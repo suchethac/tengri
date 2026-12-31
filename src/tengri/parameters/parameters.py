@@ -2096,6 +2096,10 @@ class Parameters:
         # The shock library's velocity, density, B and metallicity axes are clipped too.
         if getattr(self, "shock", False):
             selected.append(("shock", self.shock_model))
+        # A self-contained AGN model; "composable" has no entry of its own.
+        agn_model = getattr(self, "agn_model", None)
+        if isinstance(agn_model, str):
+            selected.append(("agn", agn_model))
         return selected
 
     def _provenance_label(
@@ -2151,7 +2155,8 @@ class Parameters:
         ------
         ParameterError
             For a direct flat build whose explicit value or prior lies outside a
-            non-extrapolating component's grid (#2626).
+            non-extrapolating component's grid (#2626), or that leaves a parameter
+            free on a grid holding one value of it.
 
         Notes
         -----
@@ -2174,9 +2179,10 @@ class Parameters:
         findings = check_grid_support(self._selected_grid_components(), param_support, settings)
         for selector, name, pname, detail, (g_lo, g_hi) in findings:
             explicit = self._flat_provenance.get(pname) in ("user_fixed", "user_prior")
+            # A grid holding one value cannot serve a free parameter, declared or explicit.
             if (
                 not grammar_validated
-                and explicit
+                and (explicit or g_lo == g_hi)
                 and (selector, name) not in EXTRAPOLATING_SUPPORT
             ):
                 raise ParameterError(

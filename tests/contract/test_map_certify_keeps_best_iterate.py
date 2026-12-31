@@ -28,7 +28,7 @@ def test_certify_returns_best_iterate_when_a_round_raises_the_loss(monkeypatch):
     x_high = jnp.full(3, 5.0)  # round 2: loss 48.0, higher than round 1
     outputs = iter([x_low, x_high])
 
-    def _fake_lbfgs(flat_loss, x, *, n_steps, gtol):
+    def _fake_lbfgs(flat_loss, x, *, n_steps, gtol, stall):
         return next(outputs), 0.0, None
 
     monkeypatch.setattr(map_dispatch, "lbfgs_to_gtol", _fake_lbfgs)
@@ -62,7 +62,7 @@ def _script_certify(monkeypatch, stats, points):
     def _fake_stationarity(loss, x, data=None):
         return _next(stat_seq)
 
-    def _fake_lbfgs(flat_loss, x, *, n_steps, gtol):
+    def _fake_lbfgs(flat_loss, x, *, n_steps, gtol, stall):
         calls.append(x)
         return _next(point_seq), 0.0, None
 

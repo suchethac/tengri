@@ -52,6 +52,12 @@ _SCIPY_FTOL = 1e-15
 #: shared driver continues from there to the smooth optimum.
 _MAP_CONTINUATION_ROUNDS = 2
 
+#: ``(window, span)`` stop of a continuation round: end it once the loss stayed within a tenth
+#: of the certificate bar [nats] over this many iterations. Where the minimum sits on a jump in
+#: the gradient, ``gtol`` is never reached and a round otherwise runs to its cap. On a dusty Cue
+#: photometry fit this ends it at iteration 82 of 1,000, within 1e-12 nats of the minimum (#4617).
+_MAP_CONTINUATION_STALL = (50, 0.1 * MAP_DECREMENT_BAR)
+
 # Short-form name aliases used in fitter and tests
 _JAXOPT_SOLVERS = _SCIPY_OPTIMIZERS
 _QUASI_NEWTON = _SCIPY_OPTIMIZERS
@@ -663,7 +669,8 @@ def _certify_map_point(flat_loss, x, *, n_steps, gtol, data=None):
     -----
     The caller accepts a converged scipy stop before calling this function. The Newton
     decrement is always measured here, and a point that is not stationary is continued
-    with the shared optax driver, at most ``_MAP_CONTINUATION_ROUNDS`` runs. A non-finite
+    with the shared optax driver, at most ``_MAP_CONTINUATION_ROUNDS`` runs, each ending
+    when the loss stops falling (``_MAP_CONTINUATION_STALL``). A non-finite
     Hessian is never read as a zero decrement: it yields ``stationary=False`` with a NaN
     decrement and ``reason="hessian_not_finite"``.
 
@@ -685,7 +692,13 @@ def _certify_map_point(flat_loss, x, *, n_steps, gtol, data=None):
     for _ in range(_MAP_CONTINUATION_ROUNDS):
         if not best.hessian_finite:
             break
-        x, _, _ = lbfgs_to_gtol(_bind_data(flat_loss, data), best_x, n_steps=n_steps, gtol=gtol)
+        x, _, _ = lbfgs_to_gtol(
+            _bind_data(flat_loss, data),
+            best_x,
+            n_steps=n_steps,
+            gtol=gtol,
+            stall=_MAP_CONTINUATION_STALL,
+        )
         attempts += 1
         stat = stationarity(flat_loss, x, data)
         if not _accept_round(stat, best, _round_off_bar(best.nlp, dtype)):
