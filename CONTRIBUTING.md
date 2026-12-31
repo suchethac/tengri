@@ -278,17 +278,17 @@ AI-assisted PRs. The bar is the same as for any other PR:
 - run `ruff check src/ tests/` and the tests that cover the diff before pushing ([`AGENTS.md`](AGENTS.md), sections 5 and 6),
 - tick the AI-assistance box in the PR template so reviewers know the context.
 
-## Release process
+## Versions and releases
 
-Releases are cut by the maintainer (see GOVERNANCE.md). The steps live in one
-place, [`docs/dev/release-checklist.md`](docs/dev/release-checklist.md): the
-one-time PyPI trusted-publisher setup, the gates to clear before tagging,
-and the fact that uploading is triggered by publishing a GitHub Release
-rather than by pushing the tag. The version has a single source: `pyproject.toml`;
-`CITATION.cff` is guarded by `tools/check_version_single_source.py` to ensure they stay in sync.
-
-They are deliberately not summarized here. This section used to carry its own
-four-step copy, and the places it disagreed with other docs — triggering, version files — were wrong.
+Merging to `main` publishes nothing. A version reaches PyPI only when a
+maintainer publishes a GitHub Release and approves the upload in the `pypi`
+environment. Between releases, `main` carries a `.devN` version, so an install
+from git never reports the number of a published release. A fix for a published
+release is cherry-picked onto a `release/X.Y` branch, which is tagged and
+published from. The full steps, including the version files (`pyproject.toml`
+is the source; `CITATION.cff` is guarded by `tools/check_version_single_source.py`),
+live in [`docs/dev/release-checklist.md`](docs/dev/release-checklist.md).
+Releases are cut by the maintainer only (see GOVERNANCE.md).
 
 ## Governance
 

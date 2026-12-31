@@ -11,23 +11,25 @@ from tengri.preprocessing.upper_limits import (
     sigma_upper_limit_from_flux,
 )
 from tengri.preprocessing.zeropoints import (
-    ZEROPOINT_REGISTRY,
     ZeropointEntry,
     apply_zeropoints,
-    lookup_zeropoints,
 )
 
 __all__ = [
-    "ZEROPOINT_REGISTRY",
     "ZeropointEntry",
     "apply_zeropoints",
     "detect_upper_limits",
-    "lookup_zeropoints",
     "sigma_upper_limit_from_flux",
 ]
 
 
 def __getattr__(name: str):
+    if name in ("lookup_zeropoints", "ZEROPOINT_REGISTRY"):
+        raise AttributeError(
+            f"{name!r} was removed: tengri ships no survey zero-point table. Build "
+            "your own ZeropointEntry list, one entry per filter, and pass it to "
+            "apply_zeropoints."
+        )
     if name == "add_systematic_floor":
         raise AttributeError(
             f"{name!r} was removed. The observed-flux calibration floor is one "

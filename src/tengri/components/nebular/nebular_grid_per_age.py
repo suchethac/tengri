@@ -60,11 +60,13 @@ from tengri.utils.scale import apply_log10_scale, pow10
 PER_AGE_RANK = 20
 #: Largest tolerated relative departure of a factorized channel from the exact matrix.
 PER_AGE_BOUND = 1e-3
-#: Grid nodes evaluated per chunk. Measured on the full default grid (5632 nodes): chunk 8
-#: peaks at 4.25 GB in 414 s; chunk 16 at 5.07 GB in 366 s; chunk 48 at 7.49 GB in 327 s.
-#: The ~3.4 GB base is not chunk-dependent. The per-age build uses this chunk where the
-#: composite build uses ``_BUILD_CHUNK_NODES`` in ``nebular_grid_precompute``.
-PER_AGE_CHUNK_NODES = 8
+#: Grid nodes evaluated per chunk. One node already holds every SSP age on the full wavelength
+#: grid, so a batch of nodes multiplies the peak memory: a whole MAP fit peaks about 1.5 GB lower
+#: with 1 node per chunk than with 8. The price is about 9 % more CPU time per node (0.56 s
+#: against 0.51 s), paid only when the table is first built, not when it is read from disk. One
+#: node per chunk also gives every chunk the same shape, so one compiled program serves the whole
+#: grid. The composite build uses ``_BUILD_CHUNK_NODES`` in ``nebular_grid_precompute``.
+PER_AGE_CHUNK_NODES = 1
 #: Stored-table size gate [bytes]; a build whose factors exceed it is refused before any node.
 PER_AGE_MAX_BYTES = 0.9e9
 #: Log10 Q_H below which an SSP age has no ionizing photon (Cue's ``-99`` sentinel).
@@ -972,7 +974,8 @@ def refuse_unsupported_per_age(model) -> None:
     Raises
     ------
     PrecomputeRefusal
-        On a free parameter the table would hold at its build value, or a runtime redshift.
+        On a free parameter the table would hold at its build value, a runtime redshift, or
+        ``publish_line_fraction``, whose split reads age-summed lines and continuum.
     """
     from tengri.components.nebular.nebular_grid_precompute import grid_baked_free_params
     from tengri.forward.sed_model import redshift_is_runtime
@@ -983,6 +986,11 @@ def refuse_unsupported_per_age(model) -> None:
             "per-age grid: free "
             f"{', '.join(baked)} would be held at its build value by the table; the fit "
             "stays on the exact path."
+        )
+    if model.spec.cue_publish_line_fraction:
+        raise PrecomputeRefusal(
+            "per-age grid: neb publish_line_fraction=True is not supported yet; the fit stays "
+            "on the exact path."
         )
     if redshift_is_runtime(
         model.spec.get_distribution("redshift"), model._catalog_z_range, model._z_runtime

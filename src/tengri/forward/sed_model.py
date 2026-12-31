@@ -4154,6 +4154,7 @@ class SEDModel(_ModelRuntime):
         # ── Metallicity ───────────────────────────────────────────
         param_map_deltas.append(self._init_metallicity(spec))
         self._validate_metallicity_bounds(spec.untied(), ssp_data)
+        self._refuse_falling_metallicity_history(spec.untied())
         self._warn_young_top_metallicity(spec.untied(), ssp_data)
         self._refuse_alpha_fe_without_alpha_axis(spec.untied(), ssp_data)
         self._warn_alpha_fe_unconstrained(spec.untied(), ssp_data)
@@ -5064,6 +5065,37 @@ class SEDModel(_ModelRuntime):
 
         if spec.met_mode == "chem_evol":
             self._warn_chem_evol_off_grid(spec, grid_lo_zsol, grid_hi_zsol)
+
+    @staticmethod
+    def _refuse_falling_metallicity_history(spec):
+        """Refuse a ``massmap_box`` history whose priors let Z fall (#4561).
+
+        A closed box only enriches, so ``massmap_box_metallicity`` clips a
+        history with ``met_logzsol_final < met_logzsol_start`` flat at the
+        final value and the start value stops mattering. The traced forward
+        pass cannot raise, so the supports are compared here at build: the
+        lower bound of the final value must not lie below the upper bound of
+        the start value. Equal bounds (a flat history) build.
+        """
+        if spec.met_mode != "massmap_box":
+            return
+        start = spec._distributions["met_logzsol_start"]
+        final = spec._distributions["met_logzsol_final"]
+        start_hi = float(start.bounds[1])
+        final_lo = float(final.bounds[0])
+        if final_lo >= start_hi:
+            return
+        raise ParameterError(
+            f"met={{'type': 'massmap_box'}}: met_logzsol_final ({final!r}) can fall "
+            f"below met_logzsol_start ({start!r}). A closed box cannot lower its "
+            "metallicity, so no falling history is defined. Keep the upper bound "
+            f"of met_logzsol_start ({start_hi:g}) at or below the lower bound of "
+            f"met_logzsol_final ({final_lo:g}). To free everything else, write "
+            "met={'type': 'massmap_box', 'logzsol_start': Fixed(-2.0), "
+            "'all_params': FREE}; to free both, give 'logzsol_start' and "
+            "'logzsol_final' priors that do not overlap, e.g. Uniform(-2.0, -1.0) "
+            "and Uniform(-1.0, 0.2)."
+        )
 
     @staticmethod
     def _warn_chem_evol_off_grid(spec, grid_lo_zsol, grid_hi_zsol):
