@@ -88,10 +88,11 @@ def _tokens(heading: str) -> set[str]:
 def _registered_names() -> dict[str, str]:
     """Every registered name across the live registries -> the menu it came from."""
     import tengri
+    from tengri.registry import _NETWORKED_LISTERS
 
     names: dict[str, str] = {}
     for attr in dir(tengri):
-        if not attr.startswith("list_") or attr == "list_all":
+        if not attr.startswith("list_") or attr == "list_all" or attr in _NETWORKED_LISTERS:
             continue
         fn = getattr(tengri, attr)
         if not callable(fn):
