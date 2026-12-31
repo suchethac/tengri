@@ -542,8 +542,8 @@ _law_pairs = [
 # both read the same `dust_extinction` grain tables, so agreement is
 # near-exact. `MWN18` (fixed Milky Way curve) against `narayanan_z` at
 # z = 0, 2, 6 — tengri's law evolves with redshift while Synthesizer's does not,
-# so the residual grows with z by construction, reaching 2× at 0.1 μm (far-UV)
-# at z = 0; the z = 2 and z = 6 cases reach 1.76× and 20 % (max window deviation), and the
+# so the residual depends on z. It is largest in the far-UV at z = 0 (2.04× near
+# 0.12 μm) and falls to 1.76× at z = 2 and 20 % at z = 6 (max window deviation). The
 # other cases stay within ±10 %. `ParametricLi08` against
 # `li08`, both at a Calzetti-like node — independent parameterizations of
 # the same functional family. `Calzetti2000(ampl=...)` against `noll09` at
@@ -1057,8 +1057,14 @@ save_fig("synthesizer_07_panchromatic.png")
 #
 # Synthesizer's nebular comes from Cloudy grids baked into SSP grids; tengri
 # uses Cue (Li et al. 2025), a neural emulator on a different Cloudy version,
-# so lines differ accordingly. The panel reports integrated, continuum-subtracted
-# line luminosity (width- and grid-independent).
+# so lines differ accordingly. This section compares each line's own
+# luminosity, which both codes publish, so neither the line width nor the wavelength
+# grid enters.
+#
+# tengri's Hβ is about 1.8 times Synthesizer's. Two factors make that up: tengri's population
+# supplies about 1.15 times as many ionizing photons from the same stellar grid, and Cue emits
+# about 1.6 times as much Hβ per photon. Cue is within 1% of the Case B value (Osterbrock &
+# Ferland 2006, at 10⁴ K) and Synthesizer's Cloudy grid is below it. This page does not establish why.
 #
 # **Caveat:** the ionization parameters are different quantities. Synthesizer's U
 # (`calculate_U_from_Q`) is the volume-averaged value, three times the Strömgren-
@@ -1100,31 +1106,59 @@ m_neb = SEDModel.build(
 s_neb = m_neb.predict_state({})
 L_neb_t = np.asarray(s_neb.derived["sed_nebular"])
 
-# Integrated line luminosity (width- and grid-independent). A single-bin peak
-# ratio measures line width, not luminosity, so it is not used here.
-#
-# Note on the window: this notebook reads Synthesizer's *test* grid, which is
-# coarse in the optical (~17 Å), so a line's flux spreads beyond a tight ±12 Å
-# window (Hα lands on a single grid point). The line luminosities therefore come from
-# ±30 Å windows, which capture the full line on both sides. The Hα window also takes in
-# the [N II] 6548, 6584 doublet, so the Hα+[N II] row and the (Ha+NII)/Hb columns of
-# §8b are blends, not Balmer decrements, and the line width sets how much of each line
-# falls inside the window. [O III] carries the usual
-# Cloudy-version spread.
 # (The notebook's headline Synthesizer comparison is the
 # Unified AGN model in §9.)
-_w_t = np.asarray(s_neb.wave)
-print("§8 integrated line luminosity (tengri Cue / Synthesizer Cloudy; test grid, ±30 Å):")
-for _c, _name in [(6563.0, "Hα+[N II]"), (5007.0, "[O III]"), (4861.0, "Hβ"), (3727.0, "[O II]")]:
-    _ls = U.line_lum(w_neb_s, L_neb_s, _c, half=30.0)
-    _lt = U.line_lum(_w_t, L_neb_t, _c, half=30.0)
-    if _ls > 0:
-        print(
-            f"    {_name} {_c:.0f} Å: Synthesizer {_ls:.2e}, "
-            f"tengri {_lt:.2e} erg/s → {_lt / _ls:.2f}×"
-        )
-    else:
-        print(f"    {_name} {_c:.0f} Å: unmeasurable on the coarse test grid")
+
+# Shared by §8 and §8b: Synthesizer's Cloudy line ids, and the vacuum range [Å] that selects the
+# same lines from tengri's catalogue. [O II] is a doublet, summed on both sides.
+_NEB_LINES = {
+    "Hα": (("H 1 6562.80A",), (6563.6, 6565.6)),
+    "[O III]": (("O 3 5006.84A",), (5007.2, 5009.2)),
+    "Hβ": (("H 1 4861.32A",), (4861.7, 4863.7)),
+    "[O II]": (("O 2 3726.03A", "O 2 3728.81A"), (3726.0, 3730.5)),
+    "[N II]": (("N 2 6583.45A",), (6584.3, 6586.3)),
+}
+
+
+def _syn_line_lum(lum: dict[str, float], name: str) -> float:
+    """Synthesizer luminosity [erg/s] of one line (doublet summed)."""
+    return sum(lum[line_id] for line_id in _NEB_LINES[name][0])
+
+
+def _tengri_line_lum(state, name: str) -> float:
+    """tengri luminosity [erg/s] of one line (doublet summed), from Cue's own line list."""
+    line_ids, (lo_aa, hi_aa) = _NEB_LINES[name]
+    waves = np.asarray(state.derived["line_waves"])
+    selected = (waves >= lo_aa) & (waves <= hi_aa)
+    assert selected.sum() == len(line_ids), (name, waves[selected])
+    return float(np.asarray(state.derived["line_lums"])[selected].sum())
+
+
+def _ratios_to_hb(line_lum) -> tuple[float, float, float, float]:
+    """Hα/Hβ, [O III]/Hβ, [O II]/Hβ and Hβ [erg/s]; ``line_lum`` maps a line name to erg/s."""
+    hb = line_lum("Hβ")
+    return line_lum("Hα") / hb, line_lum("[O III]") / hb, line_lum("[O II]") / hb, hb
+
+
+_lums_s = S.nebular_lines(age_gyr=NEB_AGE, metallicity=Z_FIDUCIAL, log_mass=NEB_LOGMASS)
+print("§8 line luminosity (tengri Cue / Synthesizer Cloudy; test grid):")
+for _name in _NEB_LINES:
+    _ls = _syn_line_lum(_lums_s, _name)
+    _lt = _tengri_line_lum(s_neb, _name)
+    print(f"    {_name}: Synthesizer {_ls:.2e}, tengri {_lt:.2e} erg/s → {_lt / _ls:.2f}×")
+
+# Split the Hβ ratio into ionizing photons supplied and Hβ emitted per photon.
+_q_s = S.ionizing_photon_rate(age_gyr=NEB_AGE, metallicity=Z_FIDUCIAL, log_mass=NEB_LOGMASS)
+_q_t = float(np.asarray(s_neb.derived["nion"]))
+_hb_per_q_s = _syn_line_lum(_lums_s, "Hβ") / _q_s
+_hb_per_q_t = _tengri_line_lum(s_neb, "Hβ") / _q_t
+# Case B at 10⁴ K: photon energy × effective Hβ over total recombination coefficient.
+_CASE_B_HB = 4.09e-12 * 3.03e-14 / 2.59e-13  # erg per ionizing photon
+print(f"    ionizing photons: Synthesizer {_q_s:.2e}, tengri {_q_t:.2e} 1/s → {_q_t / _q_s:.2f}×")
+print(
+    f"    Hβ per ionizing photon: Synthesizer {_hb_per_q_s:.2e}, tengri {_hb_per_q_t:.2e} erg "
+    f"→ {_hb_per_q_t / _hb_per_q_s:.2f}× (Case B, 10⁴ K: {_CASE_B_HB:.2e})"
+)
 
 
 # %% [markdown]
@@ -1135,10 +1169,10 @@ for _c, _name in [(6563.0, "Hα+[N II]"), (5007.0, "[O III]"), (4861.0, "Hβ"), 
 # the tengri side alone (Cue `neb_logU`, one build) against one fixed
 # Synthesizer reference per `(Z, f_esc)` pair; `Z` snaps to the nearest grid
 # metallicity node. `f_esc` scales tengri's Cue nebular budget by
-# `(1 - f_esc)` directly; Synthesizer's standalone nebular component does
-# not respond to `f_esc` there (it only redirects the escaping continuum),
+# the Inoue (2011) factor `(1 - f_esc) / (1 + 0.597 f_esc)`, 0.385 at `f_esc = 0.5`.
+# Synthesizer's standalone nebular component does not respond to `f_esc`,
 # so the absolute Hβ column carries that difference while the line-ratio
-# columns do not. Worst absolute departure printed below.
+# columns do not. The largest line-ratio departure is printed below the table.
 #
 # The sweep has four Cue nodes. The matched node, `LOGU_CUE_FIDUCIAL` (log U = −2.35 at
 # R = 10¹⁹ cm), is the value that gives the grid's own log U = −2 (volume-averaged,
@@ -1153,25 +1187,11 @@ print(
     f"{mets_grid.shape[0]} metallicities (no logU axis)"
 )
 
-_KEY = {"Ha": 6564.6, "Hb": 4862.7, "OIII": 5008.2, "OII": 3728.5}
-
-
-def _neb_ratios(w, L):
-    hb = U.line_lum(w, L, _KEY["Hb"], half=30.0)
-    if hb <= 0:
-        return float("nan"), float("nan"), float("nan"), hb
-    ha = U.line_lum(w, L, _KEY["Ha"], half=30.0)
-    o3 = U.line_lum(w, L, _KEY["OIII"], half=30.0)
-    o2 = U.line_lum(w, L, _KEY["OII"], half=30.0)
-    return ha / hb, o3 / hb, o2 / hb, hb
-
-
 _neb8b_rows = []
 for Z_node in (0.004, 0.02):
     Z_snap = float(mets_grid[np.argmin(np.abs(mets_grid - Z_node))])
-    w_s8, L_s8 = S.nebular_sed(age_gyr=NEB_AGE, metallicity=Z_snap, log_mass=NEB_LOGMASS)
-    L_s8 = np.clip(L_s8, 0.0, None)
-    ha_hb_s, o3_hb_s, o2_hb_s, hb_s = _neb_ratios(w_s8, L_s8)
+    _lums_s8 = S.nebular_lines(age_gyr=NEB_AGE, metallicity=Z_snap, log_mass=NEB_LOGMASS)
+    ha_hb_s, o3_hb_s, o2_hb_s, hb_s = _ratios_to_hb(lambda name: _syn_line_lum(_lums_s8, name))
     for fesc_node in (0.0, 0.5):
         for logU_node in LOGU_SWEEP:
             m8 = SEDModel.build(
@@ -1200,24 +1220,29 @@ for Z_node in (0.004, 0.02):
                 redshift=Fixed(0.0),
             )
             s8 = m8.predict_state({})
-            L_t8 = np.asarray(s8.derived["sed_nebular"])
-            ha_hb_t, o3_hb_t, o2_hb_t, hb_t = _neb_ratios(np.asarray(s8.wave), L_t8)
+            ha_hb_t, o3_hb_t, o2_hb_t, hb_t = _ratios_to_hb(lambda name: _tengri_line_lum(s8, name))
             _neb8b_rows.append((Z_snap, fesc_node, logU_node, ha_hb_t, ha_hb_s, o3_hb_t, o3_hb_s, o2_hb_t, o2_hb_s, hb_t, hb_s))
 
-print("\n  §8b logU × Z × f_esc line ratios (tengri Cue / Synthesizer Cloudy, ±30 Å)")
+print("\n  §8b logU × Z × f_esc line ratios (tengri Cue / Synthesizer Cloudy)")
 print(
-    f"  {'Z':>6} {'fesc':>5} {'logU':>6} {'(Ha+NII)/Hb t':>14} {'(Ha+NII)/Hb s':>14} "
+    f"  {'Z':>6} {'fesc':>5} {'logU':>6} {'Ha/Hb t':>14} {'Ha/Hb s':>14} "
     f"{'OIII/Hb t':>10} {'OIII/Hb s':>10} {'OII/Hb t':>9} {'OII/Hb s':>9} {'Hb tengri':>11}"
 )
-_worst_hb_ratio = 1.0
+_departures = []
 for Z_snap, fesc_node, logU_node, ha_t, ha_s, o3_t, o3_s, o2_t, o2_s, hb_t, hb_s in _neb8b_rows:
     print(
         f"  {Z_snap:>6.3f} {fesc_node:>5.1f} {logU_node:>6.2f} {ha_t:>14.2f} {ha_s:>14.2f} "
         f"{o3_t:>10.2f} {o3_s:>10.2f} {o2_t:>9.2f} {o2_s:>9.2f} {hb_t:>11.2e}"
     )
-    if hb_s > 0:
-        _worst_hb_ratio = max(_worst_hb_ratio, abs(hb_t / hb_s - 1.0) + 1.0)
-print("  f_esc = 0.5 halves tengri's Hβ (Cue scales the nebular budget by 1-f_esc directly)")
+    for _pair, _t, _s in (("Hα/Hβ", ha_t, ha_s), ("[O III]/Hβ", o3_t, o3_s), ("[O II]/Hβ", o2_t, o2_s)):
+        _departures.append((abs(np.log(_t / _s)), f"{_t / _s:.2f}× in {_pair} at Z={Z_snap}, logU={logU_node:.2f}"))
+print(f"  largest line-ratio departure, tengri / Synthesizer: {max(_departures)[1]}")
+_hb_by_node = {row[:3]: row[-2] for row in _neb8b_rows}
+_fesc_ratio = [hb / _hb_by_node[(z, 0.0, u)] for (z, f, u), hb in _hb_by_node.items() if f == 0.5]
+print(
+    f"  Hβ at f_esc = 0.5 over f_esc = 0, tengri: {min(_fesc_ratio):.3f}–{max(_fesc_ratio):.3f} "
+    f"(Inoue 2011: {(1 - 0.5) / (1 + 0.597 * 0.5):.3f})"
+)
 
 # Visual sweep: the logU nodes at the Z = 0.02, f_esc = 0 fiducial against the
 # ONE Synthesizer curve the grid can produce there (no logU axis to move).
@@ -1318,6 +1343,12 @@ BH_INC = 30.0  # degrees
 BH_Z = 0.01  # absolute gas metallicity
 THETA_TORUS = 30.0  # degrees
 CF = 0.1  # NLR/BLR covering fraction
+# Line-region gas. Both codes interpolate the same grid, so they agree only when they
+# sit at the same point in it. The NLR values are Synthesizer's defaults. Its default BLR
+# density is 1e9 cm^-3, but tengri's agn_blr_logn stops at 6, so both codes use the grid's
+# 1e4 cm^-3 point instead.
+NLR_LOGU, NLR_LOGN = -2.0, 4.0
+BLR_LOGU, BLR_LOGN = -1.0, 4.0
 
 agn = S.agn_unified(
     mass_msun=BH_MASS,
@@ -1326,6 +1357,7 @@ agn = S.agn_unified(
     metallicity=BH_Z,
     cf_nlr=CF,
     cf_blr=CF,
+    density_blr_cm3=10.0**BLR_LOGN,
     theta_torus_deg=THETA_TORUS,
 )
 agn_log_lbol = float(np.log10(agn["_bolometric_erg_s"] / U.L_SUN_ERG_PER_S))
@@ -1345,8 +1377,7 @@ _TORUS_FRAC = THETA_TORUS / 90.0
 
 
 # Block types that read each key, from the parameter registry. The composable grammar
-# refuses a key the selected type does not read (guard introduced by commit 2f891d207,
-# #985 / #2834), so each key is set only for these types.
+# refuses a key the selected type does not read, so each key is set only for these types.
 def _readers(category, key):
     return frozenset(
         t
@@ -1378,6 +1409,19 @@ def _torus_keys(torus_type):
     return keys
 
 
+# The same gas conditions for tengri's NLR and BLR blocks.
+_NLR_GAS = {
+    "agn_nlr_logU": Fixed(NLR_LOGU),
+    "agn_nlr_logn": Fixed(NLR_LOGN),
+    "agn_nlr_logZ": Fixed(float(np.log10(BH_Z))),
+}
+_BLR_GAS = {
+    "agn_blr_logU": Fixed(BLR_LOGU),
+    "agn_blr_logn": Fixed(BLR_LOGN),
+    "agn_blr_logZ": Fixed(float(np.log10(BH_Z))),
+}
+
+
 def _agn_grammar(disc="kubota_done", torus="simple", nlr="none", blr="none", inc_deg=BH_INC):
     """Build a composable AGN via the public API; return (wave, L_nu of sed_agn)."""
     m = SEDModel.build(
@@ -1406,8 +1450,8 @@ def _agn_grammar(disc="kubota_done", torus="simple", nlr="none", blr="none", inc
             # profile; tengri's default 1e7 M⊙ gives a hotter disc.
             "disc": {"type": disc, **_disc_keys(disc)},
             "torus": {"type": torus, **_torus_keys(torus)},
-            "nlr": {"type": nlr},
-            "blr": {"type": blr},
+            "nlr": {"type": nlr, **(_NLR_GAS if nlr != "none" else {})},
+            "blr": {"type": blr, **(_BLR_GAS if blr != "none" else {})},
             "agn_log_lbol": Fixed(agn_log_lbol),
             "agn_inc_deg": Fixed(inc_deg),
             "all_params": Fixed(DEFAULT),
@@ -1543,10 +1587,10 @@ save_fig("synthesizer_09b_disc_transmitted.png")
 # array (nebular continuum + lines, extracted isotropically at
 # `cosine_inclination = 0.5`). tengri reads that same array via the public
 # grammar (`nlr={'type': 'synthesizer_spectra'}`): an [O III] 5007-dominant
-# reprocessed spectrum scaled by `L_bol × covering_fraction`. The shape
-# correlation is printed below; residual line-peak smoothing is tengri's C²-grid
-# interpolation (same gradient-friendly kernel as §9f mask), which shrinks
-# on production grids.
+# reprocessed spectrum scaled by `L_bol × covering_fraction`. Both codes use the
+# same gas: log U = −2, n = 10⁴ cm⁻³, Z = 0.01. These are set explicitly because
+# tengri's defaults (n = 10³ cm⁻³, Z = 0.0142) are a different point in the grid.
+# The line ratio and shape correlation are printed below.
 
 # %%
 w_nlr_s, L_nlr_s = agn["nlr"]
@@ -1583,13 +1627,17 @@ print(
     "§9c NLR (/spectra/nebular path): "
     f"[OIII]5007/Hβ tengri={_o3hb_t:.1f} vs Synthesizer={_o3hb_s:.1f} — both [O III]-dominant."
 )
-# Shape correlation: Pearson r of log10 L_nu on Synthesizer's grid, 1000–10000 Å.
-_nlr_m = (w_nlr_s >= 1000) & (w_nlr_s <= 10000)
-_nlr_t_on_s = np.interp(w_nlr_s[_nlr_m], _wave_nlr, L_nlr_t)
-_nlr_ok = (_nlr_t_on_s > 0) & (L_nlr_s[_nlr_m] > 0)
-_nlr_r = np.corrcoef(
-    np.log10(_nlr_t_on_s[_nlr_ok]), np.log10(L_nlr_s[_nlr_m][_nlr_ok])
-)[0, 1]
+
+
+def _shape_r(w_ref, L_ref, w, L):
+    """Pearson r of log10 L_nu on the reference grid, 1000–10000 Å."""
+    m = (w_ref >= 1000) & (w_ref <= 10000)
+    on_ref = np.interp(w_ref[m], w, L)
+    ok = (on_ref > 0) & (L_ref[m] > 0)
+    return np.corrcoef(np.log10(on_ref[ok]), np.log10(L_ref[m][ok]))[0, 1]
+
+
+_nlr_r = _shape_r(w_nlr_s, L_nlr_s, _wave_nlr, L_nlr_t)
 print(f"§9c NLR shape correlation (log L_nu, 1000–10000 Å): r = {_nlr_r:.3f}")
 
 
@@ -1604,8 +1652,13 @@ print(f"§9c NLR shape correlation (log L_nu, 1000–10000 Å): r = {_nlr_r:.3f}
 #
 # **Caveat:** The downloadable test grids don't distinguish NLR from BLR.
 # `test_grid_agn-nlr` and `test_grid_agn-blr` are byte-identical placeholders,
-# so the BLR overlay mirrors §9c. A genuine NLR-vs-BLR contrast needs
+# so the BLR differs from §9c only through log U. A genuine NLR-vs-BLR contrast needs
 # production grids.
+
+# **Density:** Synthesizer's default BLR density is 10⁹ cm⁻³. tengri's `agn_blr_logn`
+# only reaches 6, so both codes are set to the grid's 10⁴ cm⁻³ point here, with
+# log U = −1 and Z = 0.01. This checks that the two codes read the grid the same way;
+# 10⁴ cm⁻³ is not a realistic broad-line density.
 
 # %%
 w_blr_s, L_blr_s = agn["blr"]
@@ -1627,9 +1680,12 @@ ax.grid(True, alpha=0.3)
 ax.legend(fontsize=8, loc="upper left")
 fig.tight_layout()
 save_fig("synthesizer_09d_blr.png")
+for _name, _w0 in (("Hα", 6562.8), ("Hβ", 4861.33), ("[O III]5007", 5006.84)):
+    _ratio = _peak(_wave_blr, L_blr_t, _w0) / _peak(w_blr_s, L_blr_s, _w0)
+    print(f"§9d BLR {_name} peak, tengri/Synthesizer: {_ratio:.3f}")
 print(
-    "§9d BLR (/spectra/nebular path): tengri reproduces UnifiedAGN's isotropic "
-    "BLR component via the public grammar."
+    "§9d BLR shape correlation (log L_nu, 1000–10000 Å): "
+    f"r = {_shape_r(w_blr_s, L_blr_s, _wave_blr, L_blr_t):.3f}"
 )
 
 
@@ -1796,6 +1852,7 @@ for inc in incs:
         metallicity=BH_Z,
         cf_nlr=CF,
         cf_blr=CF,
+        density_blr_cm3=10.0**BLR_LOGN,
         theta_torus_deg=THETA_TORUS,
         components=("disc_incident_masked",),
     )
@@ -1936,8 +1993,8 @@ def _unified_phot(approx):
                 "agn_oa_deg": Fixed(THETA_TORUS),
                 "agn_torus_frac": Fixed(_TORUS_FRAC),
             },
-            "nlr": {"type": "synthesizer_spectra"},
-            "blr": {"type": "synthesizer_spectra"},
+            "nlr": {"type": "synthesizer_spectra", **_NLR_GAS},
+            "blr": {"type": "synthesizer_spectra", **_BLR_GAS},
             "agn_log_lbol": Fixed(agn_log_lbol),
             "agn_inc_deg": Fixed(BH_INC),
             "all_params": Fixed(DEFAULT),
@@ -2063,6 +2120,7 @@ for T_torus in (500.0, 1000.0, 1500.0):
         metallicity=BH_Z,
         cf_nlr=CF,
         cf_blr=CF,
+        density_blr_cm3=10.0**BLR_LOGN,
         theta_torus_deg=THETA_TORUS,
         torus_temperature_k=T_torus,
         components=("torus",),
@@ -2112,7 +2170,7 @@ m_nlr_i = SEDModel.build(
         "type": "composable",
         "disc": {"type": "kubota_done", "agn_log_mbh": Fixed(float(np.log10(BH_MASS)))},
         "torus": {"type": "none"},
-        "nlr": {"type": "synthesizer_spectra", "agn_nlr_cf": Uniform(0.0, 1.0)},
+        "nlr": {"type": "synthesizer_spectra", "agn_nlr_cf": Uniform(0.0, 1.0), **_NLR_GAS},
         "blr": {"type": "none"},
         "agn_log_lbol": Fixed(agn_log_lbol),
         "agn_inc_deg": Fixed(BH_INC),
@@ -2133,6 +2191,7 @@ for cf_nlr in (0.05, 0.1, 0.3):
         metallicity=BH_Z,
         cf_nlr=cf_nlr,
         cf_blr=CF,
+        density_blr_cm3=10.0**BLR_LOGN,
         theta_torus_deg=THETA_TORUS,
         components=("nlr",),
     )
@@ -2368,7 +2427,7 @@ plt.show()
 # | Analytic emitters | §6b | 6 | 1.227x median (Graybody T=45 K, β=2) | IR_BANDS |
 # | Nebular logU/Z/f_esc | §8b | 16 | 0.19x ([O III]/Hβ, Z=0.004, logU=-3.0) | line ratios |
 # | AGN torus temperature | §9i | 3 | 0.235x median (T=1500 K; normalization offset, shape tracks T) | IR_BANDS |
-# | AGN NLR covering factor | §9i | 3 | 1.04x ([O III]/Hβ, covering fraction is ratio-invariant) | line ratio |
+# | AGN NLR covering factor | §9i | 3 | 1.00x ([O III]/Hβ, covering fraction is ratio-invariant) | line ratio |
 # | IGM z sweep | §12b | 8 | 20.2 % of unit transmission at z=5 Madau (Inoue14 exact at every z) | T(λ) window, 850–1210 Å |
 
 # %% [markdown]
@@ -2392,6 +2451,8 @@ plt.show()
 # * Narayanan et al. 2018, ApJ 869, 70 — MWN18 attenuation
 # * Li et al. 2008, ApJ 685, 1046 — Li08 attenuation
 # * Casey 2012, MNRAS 425, 3094 — Casey12 dust IR
+# * Inoue 2011, MNRAS 415, 2920 — nebular emission with escaping ionizing photons
+# * Osterbrock & Ferland 2006, Astrophysics of Gaseous Nebulae and Active Galactic Nuclei — Case B
 # * Inoue et al. 2014, MNRAS 442, 1805 — IGM attenuation
 # * Madau 1995, ApJ 441, 18 — IGM absorption
 # * Li et al. 2025 — Cue nebular emulator
