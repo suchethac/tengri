@@ -37,7 +37,7 @@ Table {ref}`1 <tab-params>` lists all configurable parameters in tengri, groupe
 | `dust_shock_screen` | --- | `"diffuse"` | 3 choices | --- | Screen for the MAPPINGS V shock SED |
 | `dust_agn_screen` | --- | `"none"` | 3 choices | --- | Screen for AGN light: `"birth_cloud"` / `"diffuse"` / `"none"` (default); refused with `agn_norm="cigale_joint"` |
 | *AGN Core Parameters* |  |  |  |  |  |
-| `agn_frac` | $f_{\rm AGN}$ | Fixed(0) | $[0, 1]$ | --- | AGN bolometric luminosity fraction |
+| `agn_lum_ratio` | $L_{\rm AGN}/L_{\star,\rm bol}$ | Uniform | $[0, 5]$ | --- | AGN-to-stellar luminosity ratio ($L_{\rm AGN} / L_{\star,\rm bol}$) |
 | `agn_log_lbol` | $\log L_{\rm bol}$ | Fixed(10) | $[40, 48]$ | $\log({\rm erg\,s}^{-1})$ | AGN accretion power, integrated over all directions (direct) |
 | `agn_alpha` | $\alpha$ | Fixed($-1$) | $[-2, 0]$ | --- | Disc power-law slope |
 | `agn_log_mbh` | $\log M_{\rm BH}$ | Fixed(7) | $[5, 10]$ | $\log(M_\odot)$ | Black hole mass |
