@@ -4,14 +4,20 @@
 [![Docs](https://github.com/suchethac/tengri/actions/workflows/docs.yml/badge.svg)](https://suchethacooray.com/tengri/)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: BSD-3](https://img.shields.io/badge/license-BSD--3--Clause-green.svg)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/astro-tengri?include_prereleases)](https://pypi.org/project/astro-tengri/)
+[![Downloads](https://img.shields.io/pepy/dt/astro-tengri)](https://pepy.tech/projects/astro-tengri)
 
-Tengri is a panchromatic galaxy SED inference library, written in
-JAX. The same forward model covers stellar populations, dust (with the derived
-`log_dust_mass` for the tabulated IR emission models), molecular H2 rotational lines,
-nebular emission, AGN, IGM, radio, and X-ray. Inference is modular
-too: the `Fitter` interface borrows optimizers from `optax`, samplers
-from `BlackJAX`, and variational inference from `NIFTy.re`. Gradients
-are exact.
+Tengri is a differentiable framework for high-dimensional Bayesian inference
+from galaxy SEDs, written in JAX. It is built around three requirements:
+
+- **Speed.** The forward model is JIT-compiled and runs on CPU or GPU, fast
+  enough for catalog-scale fits.
+- **Flexible modeling choices.** Stellar populations, dust, nebular emission,
+  AGN, IGM, radio, and X-ray are modular components. Each can be swapped or
+  extended, so the code is a platform for building physics models and testing
+  systematics.
+- **Gradients.** Exact gradients make inference practical in high-dimensional
+  models.
 
 Tengri is pre-1.0, and the API is still moving in places.
 
@@ -30,16 +36,35 @@ touch the sampling machinery. Nebular emission comes from the SSP grid
 (`ssp`), the Cue emulator (`cue`), CLOUDY grids (`cloudy`), or the
 Gutkin et al. (2016) and Charlot & Bruzual (2019) models (`gutkin16`, `cb19`).
 
+The inference backends build on existing libraries: optimizers from
+`optax`, samplers from `BlackJAX`, and variational inference from `NIFTy.re`.
+
 The philosophy and an architecture overview are on the
 [Overview](https://suchethacooray.com/tengri/overview.html) page.
 
 ## Installation
 
-Install from source:
+The package is named `astro-tengri` and is imported as `tengri`. Three install channels are available from PyPI and git:
+
+Latest final release:
 
 ```bash
-pip install git+https://github.com/suchethac/tengri.git
+pip install "astro-tengri[all]"
 ```
+
+Latest alpha or release candidate:
+
+```bash
+pip install --pre "astro-tengri[all]"
+```
+
+Current development version (today's `main`):
+
+```bash
+pip install "astro-tengri[all] @ git+https://github.com/suchethac/tengri.git"
+```
+
+Until 0.1.0 is released the only versions on PyPI are alphas, so pip installs the alpha even without `--pre`.
 
 Or clone and install for development:
 
@@ -56,8 +81,8 @@ The `[all]` extra pulls in the optimizer and sampler backends (`optax`, `blackja
 **JAX backends:**
 
 - **CPU**: default, no extra setup.
-- **CUDA**: `pip install -e ".[gpu]"`, then follow [JAX's CUDA notes](https://jax.readthedocs.io/en/latest/installation.html#gpu-support).
-- **Apple Silicon**: use the community `jax-mps` plugin (0.11.0 or later) in its own environment; `notebooks/apple_mps.py` shows the setup. It runs in float32 only, so use `JAX_PLATFORMS=cpu` for any fit you need to trust.
+- **CUDA**: `pip install "astro-tengri[gpu]"`, then follow [JAX's CUDA notes](https://jax.readthedocs.io/en/latest/installation.html#gpu-support).
+- **Apple Silicon**: use the community `jax-mps` plugin (0.11.0 or later) in its own environment; [`notebooks/apple_mps.py`](https://github.com/suchethac/tengri/blob/main/notebooks/apple_mps.py) shows the setup. It runs in float32 only, so use `JAX_PLATFORMS=cpu` for any fit you need to trust.
 
 **Precision:** float64 by default. Pure float32 (`JAX_ENABLE_X64=0` set before Python starts) runs the full model and the default photometry + emission-line fit on CPU, CUDA and Apple GPU, converging to the float64 optimum to about 1e-5 (about 4e-5 on Apple GPU).
 
@@ -69,7 +94,7 @@ python -m tengri doctor
 
 ## SSP grids
 
-Tengri needs a pre-computed Simple Stellar Population grid in DSPS HDF5 format. Pre-formatted grids (BC03, BPASS, FSPS, ProGeny) live at the [public mirror](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/). Pull the default grid, `mist_c3k_hr_chabrier_wNE` (FSPS MIST isochrones with the C3K HR library, Chabrier IMF, nebular emission included; the Padova grids are available by name):
+Tengri needs a pre-computed Simple Stellar Population grid in DSPS HDF5 format. `tengri.download_ssp()` fetches the default grid, `mist_c3k_hr_chabrier_wNE` (FSPS MIST isochrones with the C3K HR library, Chabrier IMF, nebular emission included), on first use. It and its stellar-only twin `mist_c3k_hr_chabrier_noNE` are hosted on the project's [GitHub releases](https://github.com/suchethac/tengri/releases/tag/ssp-data-v1), with the [SSP archive](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/) as the second source; every file is checked against a pinned SHA-256. The other pre-formatted grids (BC03, BPASS, FSPS, ProGeny, including the Padova grids) are downloaded by name from the archive:
 
 ```python
 import tengri
@@ -77,7 +102,7 @@ tengri.download_ssp()           # -> data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3
 tengri.list_known_ssps()        # other grids
 ```
 
-Or via shell:
+Or via shell, from a clone of the repository:
 
 ```bash
 bash scripts/setup_ssp.sh

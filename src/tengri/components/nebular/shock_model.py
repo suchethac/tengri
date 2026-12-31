@@ -625,12 +625,13 @@ class ShockNebular(SEDModelComponent):
         """Add shock emission, publishing a filter-integrated LUT under WavePrecomp.
 
         Delegates to the inherited orchestration on the exact path, so
-        ``approx=None`` behavior is unchanged by construction. Under
-        ``approx=WavePrecomp()`` it takes over, because the inherited LUT is
-        wrong for this component (#1375): it evaluates :meth:`predict` at a
-        handful of filter *effective wavelengths*, and shock emission is
-        line-dominated, so that samples the continuum between lines instead of
-        integrating the lines through the filter response.
+        ``approx=None`` behavior is unchanged by construction. Under any LUT
+        grid (``WavePrecomp`` or ``SpectrumPrecomp``) it takes over, because
+        the inherited LUT is wrong for this component (#1375): it evaluates
+        :meth:`predict` at a handful of filter *effective wavelengths*, and
+        shock emission is line-dominated, so that samples the continuum
+        between lines instead of integrating the lines through the filter
+        response.
 
         It is fixed the same way the photoionized backends handle
         ``nebular_phot_lnu_precomp``: evaluate the shock SED on the full
@@ -673,9 +674,12 @@ class ShockNebular(SEDModelComponent):
         **JIT-compatible**: yes. The branch is on grid *presence* (static build
         config), not on any traced value.
         """
-        if state.derived.get("filter_eff_waves") is None:
-            # Exact path (and spectrum-only LUT models): the inherited
-            # orchestration is already correct, so do not duplicate it.
+        if (
+            state.derived.get("filter_eff_waves") is None
+            and state.derived.get("spec_eff_waves") is None
+        ):
+            # Exact path: the inherited orchestration is already correct,
+            # so do not duplicate it.
             return super().apply(state, params, ssp_data=ssp_data, template_data=template_data)
 
         p = self.slice_params(params)
@@ -683,7 +687,9 @@ class ShockNebular(SEDModelComponent):
             state.sed_intrinsic if state.sed_intrinsic is not None else jnp.zeros_like(state.wave)
         )
         # Full grid: identical call to the exact path, so the LUT is built from
-        # the same shock SED the exact path adds to sed_intrinsic.
+        # the same shock SED the exact path adds to sed_intrinsic. A spectrum table
+        # needs nothing more: predict_spectrum_via_precomp averages ``sed_shock``
+        # over its lattice cells.
         #
         # ``templates=`` matters more here than on the exact path, not less:
         # ``approx="auto"`` resolves to WavePrecomp for every photometry fit, so
