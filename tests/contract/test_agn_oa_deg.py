@@ -360,7 +360,8 @@ def _flat_preset_sed(ssp, **agn):
             **agn,
         )
         model = tengri.SEDModel(spec, ssp)
-        return _rest_sed(model, {})
+        # The flat spec leaves many AGN values free; predict_state reads their defaults.
+        return np.asarray(model.predict_state({}).sed_intrinsic)
 
 
 def test_preset_name_on_a_flat_spec_reads_agn_oa_deg(ssp_data_wne):
