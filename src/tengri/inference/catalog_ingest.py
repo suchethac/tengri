@@ -119,6 +119,20 @@ class CatalogArrays(NamedTuple):
     line_censor: np.ndarray | None = None
 
 
+def _columns_from_rows(rows) -> dict:
+    """Turn a list of one-dict-per-galaxy rows into a dict of columns."""
+    if not rows or not all(isinstance(row, dict) for row in rows):
+        raise TypeError(
+            "a catalog given as a list must be a non-empty list of dicts, one per galaxy; "
+            "otherwise pass a mapping of column name to array, a DataFrame or an astropy Table"
+        )
+    for i, row in enumerate(rows):
+        if row.keys() != rows[0].keys():
+            differing = sorted(map(str, row.keys() ^ rows[0].keys()))
+            raise ValueError(f"row {i} and row 0 have different columns: {differing}")
+    return {name: [row[name] for row in rows] for name in rows[0]}
+
+
 def ingest_catalog(
     table,
     *,
@@ -142,7 +156,8 @@ def ingest_catalog(
     ----------
     table : dict-like or array-like
         Column mapping or object supporting `__getitem__[col] -> array`
-        and `len()`. Covers dict, pandas DataFrame, astropy Table, etc.
+        and `len()`. Covers dict, pandas DataFrame, astropy Table, etc. A list of
+        dicts, one per galaxy with the same keys, is read as rows.
     photometry : object
         Photometry object with `.names` and `.n_filters` attributes.
     flux_unit : str
@@ -259,6 +274,8 @@ def ingest_catalog(
     """
     if flux_unit is None:
         raise TypeError("flux_unit is required")
+    if isinstance(table, (list, tuple)):
+        table = _columns_from_rows(table)
     if observed_relative_error is not _REMOVED_OBSERVED_RELATIVE_ERROR:
         raise observed_relative_error_removed_message("ingest_catalog")
     _validate_cigale_input_options(default_relative_error, lim_flag, flux_unit, censor_cols)

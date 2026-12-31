@@ -96,7 +96,7 @@ def test_adaf_outputs_are_reachable(synthetic_ssp_wide):
 
 def test_composable_only_keys_absent_from_monolithic_agn(synthetic_ssp_wide):
     """A monolithic AGN does not publish the composable keys, so they are not catalog entries."""
-    model = _build(synthetic_ssp_wide, {"type": "multicolor_agn", "all_params": Fixed(DEFAULT)})
+    model = _build(synthetic_ssp_wide, {"type": "skirtor_stalevski", "all_params": Fixed(DEFAULT)})
     _assert_reachable(model, _DEFAULT_KEYS)
     absent = [k for k in _COMPOSABLE_KEYS + _ADAF_KEYS if k in model.available_properties]
     assert not absent

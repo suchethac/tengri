@@ -16,6 +16,7 @@ from tengri import builders
 from tengri.config.exceptions import ConfigError
 from tengri.forward.sed_model import _met_scatter_declared
 from tengri.parameters import DEFAULT, FREE, Fixed, Uniform, parse_groups
+from tengri.parameters.groups import _OPTIONAL_NEB_PARAM_NAMES
 from tengri.parameters.parameters import Parameters
 
 
@@ -716,3 +717,19 @@ class TestPsbQuenchFracRoundTrip:
         for stem, value in (("tlast", 0.05), ("tflex", 0.2)):
             assert float(sfh_dict[f"{stem}_frac"].value) == value
             assert f"{stem}_gyr" not in sfh_dict
+
+
+class TestOptionalCueParameterRoundTrip:
+    """Cue's optional gas and ionizing-spectrum knobs keep the one name the parser accepts."""
+
+    @pytest.mark.parametrize("name", sorted(_OPTIONAL_NEB_PARAM_NAMES))
+    @pytest.mark.parametrize("prior", [Fixed(1.25), Uniform(1.0, 1.5)], ids=["fixed", "free"])
+    def test_optional_cue_parameter_round_trips(self, name, prior):
+        spec = parse_groups(
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "all_params": Fixed(DEFAULT), name: prior},
+            redshift=Fixed(0.1),
+        )
+        rebuilt = parse_groups(**spec.to_groups())
+        assert rebuilt._distributions[name] == prior
+        assert (name in rebuilt.free_params) == isinstance(prior, Uniform)

@@ -411,6 +411,28 @@ def _chunked_subbands(
     return np.concatenate(phis, axis=0), np.concatenate(lams, axis=0)
 
 
+def _line_resolved_subbands(
+    sed_all, neg_log_qh, wave_rest, filters, redshift, n_subbands, convention, lines
+):
+    """:func:`_chunked_subbands` with the lines off the node grid (#4255)."""
+    if lines is None or not lines["line_waves"].size:
+        return _chunked_subbands(
+            sed_all, neg_log_qh, wave_rest, filters, redshift, n_subbands, convention
+        )
+    from tengri.components.nebular.nebular_grid_per_age import add_lines_to_subbands
+
+    per_qh = 10.0 ** neg_log_qh[:, None]
+    continuum = np.asarray(sed_all, np.float64) - np.asarray(lines["dep_pp"], np.float64) / per_qh
+    phi, lam = _chunked_subbands(
+        continuum, neg_log_qh, wave_rest, filters, redshift, n_subbands, convention
+    )
+    phi, prod = add_lines_to_subbands(
+        phi, phi * lam, lines, filters, convention, redshift, wave_rest, n_subbands, n_uv=0
+    )
+    lit = phi > 0.0
+    return phi, np.where(lit, prod / np.where(lit, phi, 1.0), lam)
+
+
 def _check_conservation(parts: np.ndarray, whole, label: str, n_nodes: int) -> float:
     """Raise unless the sub-band sum matches the whole band; return the worst residual.
 
@@ -457,6 +479,7 @@ def _build_dust_channels(
     eb_tau_grids,
     n_subbands,
     convention: FilterConvention,
+    lines: Mapping | None = None,
 ) -> dict:
     """The ``NebularGridTable`` dust-channel fields, or ``{}`` where none is requested.
 
@@ -479,6 +502,11 @@ def _build_dust_channels(
         Resolved reference parameters.
     dust_component, eb_tau_grids, n_subbands
         As in :func:`precompute_nebular_grid`.
+    lines : Mapping or None, optional
+        The rendered lines of every node: ``dep_pp`` (n_points, n_wave), their deposit in
+        the SED per unit Q_H, ``lum_pp`` (n_points, n_line), and ``line_waves`` /
+        ``line_sigma_kms`` (n_line,). The sub-band channels then read each line through its
+        own profile, as the whole band does; the energy balance reads the full SED.
 
     Returns
     -------
@@ -509,9 +537,10 @@ def _build_dust_channels(
             )
         )
         n_wave_nodes = int(np.asarray(wave_rest).size)
-        phi, lam = _chunked_subbands(sed, nlq, wave_rest, filters, ref_z, k, convention)
+        args = (sed, nlq, wave_rest, filters)
+        phi, lam = _line_resolved_subbands(*args, ref_z, k, convention, lines)
         _check_conservation(phi, phot_all, "observed-band", n_nodes=n_wave_nodes)
-        phi_r, lam_r = _chunked_subbands(sed, nlq, wave_rest, filters, 0.0, k, convention)
+        phi_r, lam_r = _line_resolved_subbands(*args, 0.0, k, convention, lines)
         _check_conservation(phi_r, rest_all, "rest-band", n_nodes=n_wave_nodes)
         out.update(
             log_phot_subband_per_qh=_log_channel(phi, grid_shape),

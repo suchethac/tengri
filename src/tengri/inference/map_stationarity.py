@@ -20,14 +20,10 @@ from tengri.inference.curvature import derivatives
 #: Newton-decrement bar [nats] below which a MAP point counts as stationary (#3205).
 MAP_DECREMENT_BAR = 1e-8
 
-#: Hessian columns evaluated at once in the certificate [columns]; bounds the compiled
-#: program's temp memory (#3884).
-MAP_HESSIAN_TANGENT_BATCH = 4
-
-#: Jitted programs per loss, keyed weakly on the loss, so a repeated certificate on one
-#: objective reuses its compiled programs. Each entry holds the loss only through a weak
-#: reference, so a dropped loss frees its entry.
-_PROGRAMS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+#: Jitted certificate program per loss, keyed weakly on the loss, so a repeated
+#: certificate on one objective reuses its compiled program. Each entry holds the
+#: loss only through a weak reference, so a dropped loss frees its entry.
+_CERTIFICATE_CACHE: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
 def _live_loss(loss: Callable):
@@ -52,9 +48,7 @@ def _certificate_program(live: Callable):
     """
 
     def measure(vec, data):
-        value, grad, hessian = derivatives(
-            live, vec, data, tangent_batch=MAP_HESSIAN_TANGENT_BATCH
-        )
+        value, grad, hessian = derivatives(live, vec, data)
         finite = jnp.all(jnp.isfinite(hessian))
         eye = jnp.eye(hessian.shape[0], dtype=hessian.dtype)
         eigenvalues, eigenvectors = jnp.linalg.eigh(jnp.where(finite, hessian, eye))
@@ -73,49 +67,14 @@ def _certificate_program(live: Callable):
     return jax.jit(measure)
 
 
-def _programs(loss: Callable):
-    """``(value_and_grad, hessian, certificate)`` jitted for ``loss``, built once."""
-    entry = _PROGRAMS.get(loss)
+def _certificate(loss: Callable):
+    """The certificate jitted for ``loss``, built once."""
+    entry = _CERTIFICATE_CACHE.get(loss)
     if entry is None:
         live = _live_loss(loss)
-        entry = (
-            jax.jit(jax.value_and_grad(live)),
-            jax.jit(lambda vec, data: derivatives(live, vec, data)[2]),
-            _certificate_program(live),
-        )
-        _PROGRAMS[loss] = entry
+        entry = _certificate_program(live)
+        _CERTIFICATE_CACHE[loss] = entry
     return entry
-
-
-def compiled_derivatives(loss: Callable):
-    """Return the jitted ``(value_and_grad, hessian)`` pair of ``loss``, built once.
-
-    Parameters
-    ----------
-    loss : callable
-        ``loss(vec) -> scalar``, or ``loss(vec, data) -> scalar`` when the data is passed
-        to the returned callables.
-
-    Returns
-    -------
-    value_and_grad : callable
-        ``value_and_grad(x, data=None) -> (value, grad)``, jitted.
-    hessian : callable
-        ``hessian(x, data=None) -> ndarray, shape (D, D)``, jitted.
-
-    Notes
-    -----
-    Keyed on the identity of ``loss``: pass the same object to reuse the compiled
-    programs, a new object compiles afresh. The entry is dropped with ``loss``.
-
-    ``data`` is a traced argument, not a closure constant, so one compile serves every
-    dataset of the same shape (#3530). ``data=None`` calls ``loss(vec)``.
-    """
-    value_and_grad, hessian, _ = _programs(loss)
-    return (
-        lambda x, data=None: value_and_grad(x, data),
-        lambda x, data=None: hessian(x, data),
-    )
 
 
 @dataclass(frozen=True)
@@ -165,7 +124,8 @@ def stationarity(loss: Callable, x: jax.Array, data=None) -> Stationarity:
         Standardized point at which to measure. Values are O(1) by construction, so
         float32 runs represent the gradient and Hessian without scale issues.
     data : pytree, optional
-        Passed to ``loss`` as a traced argument (see :func:`compiled_derivatives`).
+        Passed to ``loss`` as a traced argument, so one compile serves every dataset of
+        the same shape. ``data=None`` calls ``loss(vec)``.
 
     Returns
     -------
@@ -182,7 +142,7 @@ def stationarity(loss: Callable, x: jax.Array, data=None) -> Stationarity:
     Hessian is reported as ``hessian_finite=False`` with a NaN decrement, never as a zero
     decrement.
     """
-    _, _, certificate = _programs(loss)
+    certificate = _certificate(loss)
     value, grad_norm, decrement, positive_definite, hessian_finite = jax.device_get(
         certificate(jnp.asarray(x), data)
     )
