@@ -41,7 +41,7 @@
 # ## Setup
 #
 # Every model on this page carries nebular emission: tengri uses Cue (Li et al. 2025)
-# at Z_gas = Z☉, f_esc = 0, and Synthesizer uses its Cloudy grid at log U = −2
+# at Z_gas = 0.02, f_esc = 0, and Synthesizer uses its Cloudy grid at log U = −2
 # (volume-averaged, n_H = 100 cm⁻³). The two ionization parameters are different
 # quantities, so Cue runs at the inner-face log U = −2.35 at R = 10¹⁹ cm, the value
 # that gives the same ionizing photon rate Q. Residuals in every section therefore
@@ -77,6 +77,7 @@ from tengri import (
     WavePrecomp,
     load_ssp_data,
 )
+from tengri.utils.physics_constants import LOG10_ZSUN
 from tengri.parameters.groups import (
     _agn_registered_block_types,
     _agn_subblock_declared_params,
@@ -108,7 +109,7 @@ LOG_MASS_FIDUCIAL = 10.0
 TAU_GYR_FIDUCIAL = 1.0
 AGE_GYR_FIDUCIAL = 5.0
 AV_FIDUCIAL = 1.0
-Z_FIDUCIAL = 0.02  # absolute metallicity (≈ solar on the Synthesizer grid)
+Z_FIDUCIAL = 0.02  # absolute metallicity, a node of the Synthesizer grid
 
 # Matched Cue ionization parameter: the inner-face log U at R = 10¹⁹ cm that gives the
 # same ionizing photon rate as Synthesizer's grid at its log U = −2 (n_H = 100 cm⁻³).
@@ -119,13 +120,32 @@ print(
     f"(Q = {float(calculate_Q_from_U(0.01, 100.0 * cm**-3).to('1/s').value):.3e} s^-1)"
 )
 
-# Fiducial nebular configuration (Cue at the matched log U, solar metallicity, f_esc=0).
+
+
+def _logzsol(z_abs):
+    """log10(Z / Z_sun) for an absolute metallicity, with tengri's solar value (0.0142)."""
+    return Fixed(float(np.log10(z_abs) - LOG10_ZSUN))
+
+
+def _met(z_abs):
+    """Stellar metallicity group: all stars at one absolute metallicity, as in Synthesizer."""
+    return {
+        "logzsol": _logzsol(z_abs),
+        "logzsol_scatter": Fixed(0.001),
+        "all_params": Fixed(DEFAULT),
+    }
+
+
+# Stars and gas both sit at Z_FIDUCIAL in every model below.
+MET_FIDUCIAL = _met(Z_FIDUCIAL)
+
+# Fiducial nebular configuration (Cue at the matched log U, gas at Z_FIDUCIAL, f_esc=0).
 # Every model carries this nebular emission; residuals include the Cue-vs-Cloudy
 # difference, quantified in §8.
 NEB_FIDUCIAL = {
     "type": "cue",
     "logU": Fixed(LOGU_CUE_FIDUCIAL),
-    "logZ_gas": Fixed(0.0),
+    "logZ_gas": _logzsol(Z_FIDUCIAL),
     "fesc": Fixed(0.0),
     "all_params": Fixed(DEFAULT),
 }
@@ -177,7 +197,7 @@ print(
 # %% [markdown]
 # ## §1 Single stellar populations
 #
-# Single stellar populations at ≈ solar metallicity from 1 Myr to 10 Gyr.
+# Single stellar populations at Z = 0.02 from 1 Myr to 10 Gyr.
 # Both sides read identical numbers; the residual sits at the level set by
 # single-precision round-trip through the shared grid (gray line, 1e-6).
 
@@ -268,6 +288,7 @@ _m_sfh = SEDModel.build(
         "tau_diff": Fixed(0.0),
         "all_params": Fixed(DEFAULT),
     },
+    met=MET_FIDUCIAL,
     neb=NEB_FIDUCIAL, redshift=Fixed(0.0),
     n_grid=4096,  # dense lookback grid: the table compares the SFH form, not the 256-point diagnostic grid
 )
@@ -315,6 +336,7 @@ def _sfh_model(sfh_dict):
             "tau_diff": Fixed(0.0),
             "all_params": Fixed(DEFAULT),
         },
+        met=MET_FIDUCIAL,
         neb=NEB_FIDUCIAL,
         redshift=Fixed(0.0),
         n_grid=4096,
@@ -480,6 +502,7 @@ m_stellar = SEDModel.build(
         "tau_diff": Fixed(0.0),
         "all_params": Fixed(DEFAULT),
     },
+    met=MET_FIDUCIAL,
     neb=NEB_FIDUCIAL, redshift=Fixed(0.0),
 )
 s_stellar = m_stellar.predict_state({})
@@ -647,6 +670,7 @@ m_d = SEDModel.build(
         "tau_diff": Fixed(TAU_DIFF),
         "all_params": Fixed(DEFAULT),
     },
+    met=MET_FIDUCIAL,
     neb=NEB_FIDUCIAL, redshift=Fixed(0.0),
 )
 s_d = m_d.predict_state({})
@@ -720,6 +744,7 @@ m_ir = SEDModel.build(
         "gamma_dl": Fixed(0.05),
         "all_params": Fixed(DEFAULT),
     },
+    met=MET_FIDUCIAL,
     neb=NEB_FIDUCIAL, redshift=Fixed(0.0),
 )
 s_ir = m_ir.predict_state({})
@@ -791,6 +816,7 @@ for qpah_pct, umin_n, gamma_n in _dl_nodes:
             "gamma_dl": Fixed(gamma_n),
             "all_params": Fixed(DEFAULT),
         },
+        met=MET_FIDUCIAL,
         neb=NEB_FIDUCIAL,
         redshift=Fixed(0.0),
     )
@@ -837,6 +863,7 @@ for alpha_dl in (1.5, 2.5):
             "alpha_dl14": Fixed(alpha_dl),
             "all_params": Fixed(DEFAULT),
         },
+        met=MET_FIDUCIAL,
         neb=NEB_FIDUCIAL,
         redshift=Fixed(0.0),
     )
@@ -881,6 +908,7 @@ for T_bb in (30.0, 50.0):
             "all_params": Fixed(DEFAULT),
         },
         dust_emission={"type": "mbb", "T": Fixed(T_bb), "beta_ir": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met=MET_FIDUCIAL,
         neb=NEB_FIDUCIAL,
         redshift=Fixed(0.0),
     )
@@ -917,6 +945,7 @@ for T_gb, beta_gb in ((30.0, 1.5), (45.0, 2.0)):
             "lambda_0_um": Fixed(100.0),
             "all_params": Fixed(DEFAULT),
         },
+        met=MET_FIDUCIAL,
         neb=NEB_FIDUCIAL,
         redshift=Fixed(0.0),
     )
@@ -960,6 +989,7 @@ for T_c, beta_c, alpha_c in ((35.0, 2.0, 2.0), (50.0, 1.6, 2.5)):
             "lambda_0_um": Fixed(200.0),
             "all_params": Fixed(DEFAULT),
         },
+        met=MET_FIDUCIAL,
         neb=NEB_FIDUCIAL,
         redshift=Fixed(0.0),
     )
@@ -995,7 +1025,7 @@ for label, w_ref, L_ref, w_t, L_t in _analytic_cases:
 # ## §7 Panchromatic SED
 #
 # Stellar + nebular + dust attenuation + DL07 IR from rest-UV to far-IR.
-# Percent-level disagreements from §3–§6 and nebular (§8) stack here. (The
+# The differences measured in §3–§6 and in the nebular lines (§8) stack here. (The
 # Synthesizer test grid has coarse far-IR nebular continuum that lifts
 # mid-IR — a 2-node test grid property, not physics.)
 
@@ -1029,6 +1059,7 @@ m_full = SEDModel.build(
         "gamma_dl": Fixed(0.05),
         "all_params": Fixed(DEFAULT),
     },
+    met=MET_FIDUCIAL,
     neb=NEB_FIDUCIAL,
     redshift=Fixed(0.0),
 )
@@ -1061,9 +1092,9 @@ save_fig("synthesizer_07_panchromatic.png")
 # luminosity, which both codes publish, so neither the line width nor the wavelength
 # grid enters.
 #
-# tengri's Hβ is about 1.8 times Synthesizer's. Two factors make that up: tengri's population
-# supplies about 1.15 times as many ionizing photons from the same stellar grid, and Cue emits
-# about 1.6 times as much Hβ per photon. Cue is within 1% of the Case B value (Osterbrock &
+# Stars and gas have the same absolute metallicity in both codes, so the two populations
+# supply the same number of ionizing photons (within 1%). tengri's Hβ is still about 1.6 times
+# Synthesizer's, because Cue emits more Hβ per photon. Cue is within 2% of the Case B value (Osterbrock &
 # Ferland 2006, at 10⁴ K) and Synthesizer's Cloudy grid is below it. This page does not establish why.
 #
 # **Caveat:** the ionization parameters are different quantities. Synthesizer's U
@@ -1100,6 +1131,7 @@ m_neb = SEDModel.build(
         "tau_diff": Fixed(0.0),
         "all_params": Fixed(DEFAULT),
     },
+    met=MET_FIDUCIAL,
     neb=NEB_FIDUCIAL,
     redshift=Fixed(0.0),
 )
@@ -1147,9 +1179,12 @@ for _name in _NEB_LINES:
     _lt = _tengri_line_lum(s_neb, _name)
     print(f"    {_name}: Synthesizer {_ls:.2e}, tengri {_lt:.2e} erg/s → {_lt / _ls:.2f}×")
 
-# Split the Hβ ratio into ionizing photons supplied and Hβ emitted per photon.
+# Compare the ionizing photons supplied, then the Hβ emitted per photon.
 _q_s = S.ionizing_photon_rate(age_gyr=NEB_AGE, metallicity=Z_FIDUCIAL, log_mass=NEB_LOGMASS)
 _q_t = float(np.asarray(s_neb.derived["nion"]))
+# Same stars on both sides, so the photon supply must agree; a mismatch means the two
+# populations are not the same.
+assert abs(_q_t / _q_s - 1.0) < 0.01, f"ionizing photon rates differ: {_q_t / _q_s:.3f}"
 _hb_per_q_s = _syn_line_lum(_lums_s, "Hβ") / _q_s
 _hb_per_q_t = _tengri_line_lum(s_neb, "Hβ") / _q_t
 # Case B at 10⁴ K: photon energy × effective Hβ over total recombination coefficient.
@@ -1168,7 +1203,7 @@ print(
 # metallicity only — no ionisation-parameter axis — so `logU` is swept on
 # the tengri side alone (Cue `neb_logU`, one build) against one fixed
 # Synthesizer reference per `(Z, f_esc)` pair; `Z` snaps to the nearest grid
-# metallicity node. `f_esc` scales tengri's Cue nebular budget by
+# metallicity node, and tengri's stars and gas are both set to it. `f_esc` scales tengri's Cue nebular budget by
 # the Inoue (2011) factor `(1 - f_esc) / (1 + 0.597 f_esc)`, 0.385 at `f_esc = 0.5`.
 # Synthesizer's standalone nebular component does not respond to `f_esc`,
 # so the absolute Hβ column carries that difference while the line-ratio
@@ -1210,10 +1245,11 @@ for Z_node in (0.004, 0.02):
                     "tau_diff": Fixed(0.0),
                     "all_params": Fixed(DEFAULT),
                 },
+                met=_met(Z_snap),
                 neb={
                     "type": "cue",
                     "logU": Fixed(logU_node),
-                    "logZ_gas": Fixed(float(np.log10(Z_snap / 0.02))),
+                    "logZ_gas": _logzsol(Z_snap),
                     "fesc": Fixed(fesc_node),
                     "all_params": Fixed(DEFAULT),
                 },
@@ -1267,10 +1303,11 @@ for logU_node in LOGU_SWEEP:
             "tau_diff": Fixed(0.0),
             "all_params": Fixed(DEFAULT),
         },
+        met=_met(_Z_vis),
         neb={
             "type": "cue",
             "logU": Fixed(logU_node),
-            "logZ_gas": Fixed(float(np.log10(_Z_vis / 0.02))),
+            "logZ_gas": _logzsol(_Z_vis),
             "fesc": Fixed(0.0),
             "all_params": Fixed(DEFAULT),
         },
@@ -1456,6 +1493,7 @@ def _agn_grammar(disc="kubota_done", torus="simple", nlr="none", blr="none", inc
             "agn_inc_deg": Fixed(inc_deg),
             "all_params": Fixed(DEFAULT),
         },
+        met=MET_FIDUCIAL,
         neb=NEB_FIDUCIAL, redshift=Fixed(0.0),
     )
     s = m.predict_state({})
@@ -1509,6 +1547,7 @@ for disc_type, _ in _disc_models:
             "agn_log_lbol": Fixed(agn_log_lbol),
             "all_params": Fixed(DEFAULT),
         },
+        met=MET_FIDUCIAL,
         neb=NEB_FIDUCIAL, redshift=Fixed(0.0),
     )
     s = m.predict_state({})
@@ -1733,6 +1772,7 @@ for torus_type in ("nenkova", "two_temperature"):
             "agn_log_lbol": Fixed(agn_log_lbol),
             "all_params": Fixed(DEFAULT),
         },
+        met=MET_FIDUCIAL,
         neb=NEB_FIDUCIAL, redshift=Fixed(0.0),
     )
     s = m.predict_state({})
@@ -1901,6 +1941,7 @@ _m_vis = SEDModel.build(
         "agn_inc_deg": Uniform(0.0, 90.0),
         "all_params": Fixed(DEFAULT),
     },
+    met=MET_FIDUCIAL,
     neb=NEB_FIDUCIAL, redshift=Fixed(0.0),
 )
 _w_vis = np.asarray(_m_vis.predict_state({"agn_inc_deg": 60.0}).wave)
@@ -1999,6 +2040,7 @@ def _unified_phot(approx):
             "agn_inc_deg": Fixed(BH_INC),
             "all_params": Fixed(DEFAULT),
         },
+        met=MET_FIDUCIAL,
         neb=NEB_FIDUCIAL, redshift=Fixed(0.05),
     )
     return np.asarray(m.predict_photometry({}))
@@ -2055,6 +2097,7 @@ _m_free = SEDModel.build(
         "agn_log_lbol": Fixed(agn_log_lbol),
         "all_params": FREE,
     },
+    met=MET_FIDUCIAL,
     neb=NEB_FIDUCIAL, redshift=Fixed(0.0),
 )
 _agn_free = sorted(str(_p) for _p in _m_free.spec.free_params if str(_p).startswith("agn_"))
@@ -2108,6 +2151,7 @@ m_torus_i = SEDModel.build(
         "agn_log_lbol": Fixed(agn_log_lbol),
         "all_params": Fixed(DEFAULT),
     },
+    met=MET_FIDUCIAL,
     neb=NEB_FIDUCIAL,
     redshift=Fixed(0.0),
 )
@@ -2176,6 +2220,7 @@ m_nlr_i = SEDModel.build(
         "agn_inc_deg": Fixed(BH_INC),
         "all_params": Fixed(DEFAULT),
     },
+    met=MET_FIDUCIAL,
     neb=NEB_FIDUCIAL,
     redshift=Fixed(0.0),
 )
@@ -2344,8 +2389,10 @@ print("§12b Madau z=5 off-edge T(λ_rest): " + ", ".join(
 # tengri configured to emulate Synthesizer end to end (shared SSP, τ-delayed
 # SFH, Calzetti screen, DL07 IR, Cue nebular) overlaid on Synthesizer's
 # `TotalEmission`, with the fractional residual and a ±25 % band below. The
-# optical ratio carries the §3 SFH-discretization offset, the dominant
-# stellar-continuum difference.
+# continua agree closely between about 4000 Å and 3 μm. Toward the UV tengri is
+# higher, by about 30 % near 1200 Å, as in §3 without dust. The comparison does
+# not separate how much of that comes from the stars and how much from the
+# nebular continuum.
 
 # %%
 import chex
@@ -2412,20 +2459,20 @@ plt.show()
 # Component by component at matched parameters, Synthesizer and tengri agree
 # where they evaluate the same numerics: shared SSP grid (§1, float-precision),
 # delayed-τ SFH (§2), attenuation curves (§4), and IGM (§12). AGN line regions
-# (§9c, §9d) draw from the same Cloudy grids, though spectra differ in line
-# representation. Where codes use independent physics — accretion disc (§9a),
+# (§9c, §9d) read the same Cloudy grids and agree at matched gas
+# conditions. Where codes use independent physics — accretion disc (§9a),
 # torus (§9e), and disc–torus geometry (§9f, Synthesizer's hard mask vs
 # tengri's smooth sigmoid) — the comparison is shape and amplitude. The sweep
 # sections extend six of these comparisons across parameter families rather
 # than single points:
 #
-# | Block | § | Cases | Worst tengri/Synthesizer | Where |
+# | Block | § | Cases | Largest tengri/Synthesizer difference over the cases ("median": over the bands of a case) | Where |
 # |---|---|---|---|---|
 # | Parametric SFH | §2b | 7 | 37.0 % of peak (LogNormal tail, different functional form) | SFR(t) window |
 # | Attenuation laws | §4b | 10 | 2.043x (MWN18 vs narayanan_z at z=0; far-UV only) | A(λ)/A_V window; other cases ±10% except MWN18 z=2 and z=6 |
-# | DL07/DL14 grid | §6b | 6 | 1.369x median (qpah=4.58%, Umin=20) | IR_BANDS |
+# | DL07/DL14 grid | §6b | 6 | 1.275x median (qpah=4.58%, Umin=20) | IR_BANDS |
 # | Analytic emitters | §6b | 6 | 1.227x median (Graybody T=45 K, β=2) | IR_BANDS |
-# | Nebular logU/Z/f_esc | §8b | 16 | 0.19x ([O III]/Hβ, Z=0.004, logU=-3.0) | line ratios |
+# | Nebular logU/Z/f_esc | §8b | 16 | 0.21x ([O III]/Hβ, Z=0.02, logU=-3.0) | line ratios |
 # | AGN torus temperature | §9i | 3 | 0.235x median (T=1500 K; normalization offset, shape tracks T) | IR_BANDS |
 # | AGN NLR covering factor | §9i | 3 | 1.00x ([O III]/Hβ, covering fraction is ratio-invariant) | line ratio |
 # | IGM z sweep | §12b | 8 | 20.2 % of unit transmission at z=5 Madau (Inoue14 exact at every z) | T(λ) window, 850–1210 Å |
