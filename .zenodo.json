@@ -1,7 +1,7 @@
 {
   "title": "tengri: A Differentiable, Modular Framework for Bayesian Galaxy SED Fitting",
   "upload_type": "software",
-  "description": "Differentiable SED fitting with IFT star formation history priors.",
+  "description": "Differentiable Galaxy SED Inference.",
   "creators": [
     {
       "name": "Cooray, Suchetha",

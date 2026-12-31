@@ -64,7 +64,6 @@ def test_certify_does_not_continue_a_nonfinite_point(monkeypatch):
     *_, decrement, stationary, attempts, reason = map_dispatch._certify_map_point(
         _nonfinite_hessian_loss,
         x,
-        scipy_success=True,
         n_steps=50,
         gtol=1e-12,
     )
@@ -88,7 +87,6 @@ def test_finite_point_has_no_reason_and_continues(monkeypatch):
     *_, reason = map_dispatch._certify_map_point(
         _quadratic_loss,
         x,
-        scipy_success=False,
         n_steps=200,
         gtol=1e-10,
     )
