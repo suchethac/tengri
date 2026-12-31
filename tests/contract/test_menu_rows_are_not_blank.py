@@ -37,6 +37,7 @@ from __future__ import annotations
 import pytest
 
 import tengri
+from tengri.registry import _NETWORKED_LISTERS
 
 pytestmark = pytest.mark.contract
 
@@ -53,7 +54,9 @@ _CITATION_REQUIRED_MENUS = ("list_dust_emission_models", "list_dust_laws")
 def _menus():
     """Every public ``list_*`` menu that returns dict rows."""
     out = {}
-    for name in sorted(n for n in dir(tengri) if n.startswith("list_")):
+    for name in sorted(
+        n for n in dir(tengri) if n.startswith("list_") and n not in _NETWORKED_LISTERS
+    ):
         try:
             rows = list(getattr(tengri, name)())
         except Exception:
