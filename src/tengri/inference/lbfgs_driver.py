@@ -86,16 +86,18 @@ def max_abs_leaf(tree: Any) -> jax.Array:
     return jnp.max(jnp.stack([jnp.max(jnp.abs(leaf)) for leaf in jax.tree_util.tree_leaves(tree)]))
 
 
-#: Jitted drivers keyed on ``n_steps``. Within one, JAX keys the compiled program on the
+#: Jitted drivers keyed on ``(n_steps, stall)``. Within one, JAX keys the compiled program on the
 #: loss (the static part of a :class:`BoundLoss`), the data shapes and the initial point.
-_COMPILED_DRIVERS: dict[int, Callable] = {}
+_COMPILED_DRIVERS: dict[tuple[int, tuple[int, float] | None], Callable] = {}
 
 
-def _compiled_driver(n_steps: int) -> Callable:
-    driver = _COMPILED_DRIVERS.get(n_steps)
+def _compiled_driver(n_steps: int, stall: tuple[int, float] | None) -> Callable:
+    driver = _COMPILED_DRIVERS.get((n_steps, stall))
     if driver is None:
-        driver = jax.jit(lambda bound, init, gtol: _lbfgs_to_gtol(bound, init, n_steps, gtol))
-        _COMPILED_DRIVERS[n_steps] = driver
+        driver = jax.jit(
+            lambda bound, init, gtol: _lbfgs_to_gtol(bound, init, n_steps, gtol, stall)
+        )
+        _COMPILED_DRIVERS[n_steps, stall] = driver
     return driver
 
 
@@ -105,6 +107,7 @@ def lbfgs_to_gtol(
     *,
     n_steps: int,
     gtol: float,
+    stall: tuple[int, float] | None = None,
 ) -> tuple[Any, jax.Array, jax.Array]:
     """Run optax L-BFGS from ``init`` until ``max |grad| < gtol`` or ``n_steps``.
 
@@ -119,6 +122,9 @@ def lbfgs_to_gtol(
         Iteration cap.
     gtol : float
         Stop when the largest absolute gradient entry is below this value.
+    stall : tuple of (int, float), optional
+        ``(window, span)``: also stop when the objective stayed within ``span`` over the
+        last ``window`` iterations. ``None`` (default) never stops for that reason.
 
     Returns
     -------
@@ -138,14 +144,21 @@ def lbfgs_to_gtol(
 
     A :class:`BoundLoss` runs through a jitted driver, so repeated calls on one loss
     (the continuation rounds of a certificate, and later runs) compile once (#3530).
+
+    ``gtol`` cannot be reached where the minimum sits on a jump in the gradient; ``stall``
+    is the stop for that case (#4617).
     """
     if isinstance(value_fn, BoundLoss):
-        return _compiled_driver(n_steps)(value_fn, init, gtol)
-    return _lbfgs_to_gtol(value_fn, init, n_steps, gtol)
+        return _compiled_driver(n_steps, stall)(value_fn, init, gtol)
+    return _lbfgs_to_gtol(value_fn, init, n_steps, gtol, stall)
 
 
 def _lbfgs_to_gtol(
-    value_fn: Callable[[Any], jax.Array], init: Any, n_steps: int, gtol: Any
+    value_fn: Callable[[Any], jax.Array],
+    init: Any,
+    n_steps: int,
+    gtol: Any,
+    stall: tuple[int, float] | None = None,
 ) -> tuple[Any, jax.Array, jax.Array]:
     """The optax L-BFGS loop of :func:`lbfgs_to_gtol`, traceable as is."""
     import optax
@@ -156,8 +169,16 @@ def _lbfgs_to_gtol(
     value, grad = value_and_grad(init, state=state)
 
     def not_converged(carry):
-        _, _, _, grad_now, it, _ = carry
-        return (it < n_steps) & jnp.logical_not(max_abs_leaf(grad_now) < gtol)
+        _, _, value_now, grad_now, it, trace = carry
+        going = (it < n_steps) & jnp.logical_not(max_abs_leaf(grad_now) < gtol)
+        if stall is None:
+            return going
+        # The spread, not the net fall: at a gradient jump a line search can throw the point
+        # uphill for some iterations, and that is no place to stop.
+        window, span = stall
+        recent = jax.lax.dynamic_slice_in_dim(trace, it - window, window)
+        spread = jnp.maximum(jnp.max(recent), value_now) - jnp.minimum(jnp.min(recent), value_now)
+        return going & jnp.logical_not((it >= window) & (spread < span))
 
     def advance(carry):
         params, opt_state, value_now, grad_now, it, trace = carry
@@ -169,6 +190,8 @@ def _lbfgs_to_gtol(
         value_next, grad_next = value_and_grad(params, state=opt_state)
         return params, opt_state, value_next, grad_next, it + 1, trace
 
+    if stall is not None and stall[0] >= n_steps:
+        stall = None  # the cap comes first
     carry = (init, state, value, grad, jnp.asarray(0), jnp.zeros((n_steps,), dtype=value.dtype))
     params, _, value, _, n_done, trace = jax.lax.while_loop(not_converged, advance, carry)
     trace = jnp.where(jnp.arange(n_steps) < n_done, trace, value)

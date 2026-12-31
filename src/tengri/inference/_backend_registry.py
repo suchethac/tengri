@@ -152,7 +152,7 @@ TIERS: frozenset[str] = frozenset({"primary", "experimental", "broken"})
 #:     ForwardModel.fit   'vi'                  <- canonical
 #:     Fitter.run         'vi_nonlinear_fast'   <- the engine ForwardModel.fit calls
 #:     SEDModel.fit       'vi'                  <- deprecated
-#:     fit_batch          'vi'
+#:     fit_batch          'vi'                  <- since removed
 #:     Galaxy.fit         'map'                 <- and a different kwarg name
 #:
 #: So ``forward.fit(d, n)`` and ``Fitter(forward, d, n).run()`` -- same objects,

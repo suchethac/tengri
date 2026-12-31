@@ -413,12 +413,43 @@ individual_components = [
     ),
     # --- AGN ---
     ("+ AGN (composable disc+torus)", dict(agn_model="composable", agn_log_lbol=Fixed(10.0))),
-    ("+ AGN (K&D 3-zone full)", dict(agn_model="kubota_done_full", agn_log_lbol=Fixed(10.0))),
-    ("+ AGN (QSOgen)", dict(agn_model="qsogen", agn_log_lbol=Fixed(10.0))),
+    (
+        "+ AGN (K&D 3-zone full)",
+        dict(
+            agn_model="composable",
+            agn_disc_block="kubota_done",
+            agn_torus_block="silva04",
+            agn_norm="conserving",
+            agn_log_lbol=Fixed(10.0),
+        ),
+    ),
+    (
+        "+ AGN (QSOgen)",
+        dict(
+            agn_model="composable",
+            agn_disc_block="qsogen",
+            agn_nlr_block="none",
+            agn_blr_block="qsogen",
+            agn_feii_block="qsogen_balmer",
+            agn_torus_block="qsogen",
+            agn_attenuation_block="qsogen_smc",
+            agn_norm="independent",
+            agn_log_lbol=Fixed(10.0),
+        ),
+    ),
     # SKIRTOR torus — the config where WavePrecomp currently delivers no
     # speedup (~1.1x; #1022): the AGN SED is evaluated on the full
     # wavelength grid per call even with every AGN parameter Fixed.
-    ("+ AGN (SKIRTOR torus)", dict(agn_model="skirtor", agn_log_lbol=Fixed(10.0))),
+    (
+        "+ AGN (SKIRTOR torus)",
+        dict(
+            agn_model="composable",
+            agn_disc_block="skirtor",
+            agn_torus_block="skirtor",
+            agn_norm="cigale_joint",
+            agn_log_lbol=Fixed(10.0),
+        ),
+    ),
     # --- Multi-wavelength ---
     ("+ radio (SF + AGN)", dict(radio=True, radio_q_ir=Fixed(2.64))),
     ("+ X-ray (XRB + corona)", dict(xray=True)),
@@ -444,7 +475,10 @@ composite_configs = [
             dust_emission="themis",
             dust_qpah=Fixed(2.5),
             dust_umin=Fixed(1.0),
-            agn_model="kubota_done_full",
+            agn_model="composable",
+            agn_disc_block="kubota_done",
+            agn_torus_block="silva04",
+            agn_norm="conserving",
             agn_log_lbol=Fixed(10.0),
             radio=True,
             xray=True,
@@ -470,7 +504,10 @@ composite_configs = [
             dust_emission="themis",
             dust_qpah=Fixed(2.5),
             dust_umin=Fixed(1.0),
-            agn_model="kubota_done_full",
+            agn_model="composable",
+            agn_disc_block="kubota_done",
+            agn_torus_block="silva04",
+            agn_norm="conserving",
             agn_log_lbol=Fixed(10.0),
             radio=True,
             xray=True,

@@ -205,8 +205,9 @@ def test_shock_coefficients_equal_the_integral_of_each_delta_line():
     a node spike. The reference is a plain-numpy integral on a dense grid (independent of the
     kernel). The line wavelengths are float32 in the grid, so the reference casts them to
     float64 first (without that its own rounding gave a spurious 1.8e-5). Measured agreement
-    2e-14, the node
-    spike differs by 3.7e-3, so rtol = 1e-10.
+    1.05e-12 over the 51 coefficients above 1e-9 of the peak, while the node spike differs by
+    3.7e-3, so rtol = 1e-10. The atol, 1e-9 of the peak, is for a line whose far wing alone
+    reaches a band: that coefficient is 2.8e-11 of the peak and agrees to 4.7e-7 only.
     """
     fw, ft = _padded_filters()
     result = mappings_shock_precompute.band_table(
