@@ -3,6 +3,7 @@
 
 import ast
 import importlib
+import re
 from pathlib import Path
 
 import pytest
@@ -41,3 +42,9 @@ def test_the_scripts_are_found():
 @pytest.mark.parametrize("path", _SCRIPTS, ids=lambda p: p.stem)
 def test_imports_from_tengri_resolve(path):
     assert not _missing_names(path)
+
+
+@pytest.mark.parametrize("path", _SCRIPTS, ids=lambda p: p.stem)
+def test_no_path_into_bench_data(path):
+    """The grids are in ``data/`` at the repository root; ``bench/data`` does not exist."""
+    assert not re.search(r'(parents\[1\]|parent\.parent)\s*/\s*"data"', path.read_text())
