@@ -982,6 +982,7 @@ def skirtor_agn(
     agn_cos_inc: float = DEFAULT_AGN_COS_INC,
     agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
     agn_ebv_disc: float = DEFAULT_AGN_EBV_DISC,
+    agn_radius_ratio: float = DEFAULT_AGN_RADIUS_RATIO,
     **_kwargs,
 ) -> jnp.ndarray:
     """SKIRTOR clumpy torus AGN: power-law disc + SKIRTOR torus (analytic).
@@ -1009,6 +1010,9 @@ def skirtor_agn(
         cos(inclination) [dimensionless], 0=edge-on, 1=face-on. Default 0.5.
     agn_torus_frac : float, optional
         Torus covering factor [dimensionless]. Default 0.5.
+    agn_radius_ratio : float, optional
+        Outer to inner torus radius ratio R [dimensionless], grid nodes
+        {10, 20, 30}. Default 20.0.
 
     Returns
     -------
@@ -1036,6 +1040,7 @@ def skirtor_agn(
         agn_p_skirtor=agn_p_skirtor,
         agn_q_skirtor=agn_q_skirtor,
         agn_oa_skirtor=agn_oa_skirtor,
+        agn_radius_ratio=agn_radius_ratio,
         agn_cos_inc=agn_cos_inc,
         agn_torus_frac=agn_torus_frac,
     )
