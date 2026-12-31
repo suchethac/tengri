@@ -396,7 +396,7 @@ class EmissionComponent(SEDModelComponent):
         """
         if offset is None:
             return dict(published)
-        from tengri.utils.scale import apply_log10_scale
+        from tengri.utils.scale import ZERO_PEAK_PER_LUMINOSITY, apply_log10_scale
 
         units = self._published_units()
         missing = sorted(set(published) - set(units))
@@ -412,7 +412,9 @@ class EmissionComponent(SEDModelComponent):
         return {
             name: (
                 apply_log10_scale(
-                    value, sub_sed_unit(offset, unit) if "/Hz" in units[name] else offset
+                    value,
+                    sub_sed_unit(offset, unit) if "/Hz" in units[name] else offset,
+                    zero_peak=ZERO_PEAK_PER_LUMINOSITY,
                 )
                 if "erg/s" in units[name]
                 else value
@@ -446,10 +448,13 @@ class EmissionComponent(SEDModelComponent):
         rescaled = self._rescale_published(published, offset, unit)
         if offset is None:
             return sed, rescaled
-        from tengri.utils.scale import apply_log10_scale
+        from tengri.utils.scale import ZERO_PEAK_PER_LUMINOSITY, apply_log10_scale
 
         # ``unit`` is log10 of the float32 SED unit (#1388): the restored SED is carried as hat.
-        return apply_log10_scale(sed, sub_sed_unit(offset, unit)), rescaled
+        restored = apply_log10_scale(
+            sed, sub_sed_unit(offset, unit), zero_peak=ZERO_PEAK_PER_LUMINOSITY
+        )
+        return restored, rescaled
 
     def apply(
         self,

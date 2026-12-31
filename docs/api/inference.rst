@@ -53,13 +53,6 @@ mechanism at construction — before any compile — then exposes ``.fit()`` and
    :members:
    :show-inheritance:
 
-``fit_batch`` is deprecated: it warns ``"fit_batch is deprecated; use Catalog
-instead."`` Use :class:`~tengri.Catalog` for new code; it validates the
-columns and requires an explicit ``flux_unit``, where ``fit_batch`` always
-assumed cgs :math:`f_\nu`.
-
-.. autofunction:: tengri.fit_batch
-
 Bayesian model averaging
 ------------------------
 

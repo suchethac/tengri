@@ -84,7 +84,6 @@ ALLOWED_TOP_LEVEL: frozenset[str] = frozenset(
         # ── Results ─────────────────────────────────────────────────
         "Posterior",
         # ── Top-level convenience verbs (additional) ─────────────────
-        "fit_batch",
         # ── Filter loaders ──────────────────────────────────────────
         "load_filter",
         # ── Data discovery helpers ───────────────────────────────────

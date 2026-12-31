@@ -77,8 +77,8 @@ def test_map_fit_with_uniform_floor_runs_with_floor_free(ssp_data_fsps):
     sed = SEDModel.build(ssp_data=ssp_data_fsps, observation=obs, **config)
     fwd = ForwardModel.build(sed=sed, observation=obs)
 
-    flux = np.full(len(_BANDS), 1e-8)
-    noise = np.full(len(_BANDS), 1e-9)
+    flux = np.full(len(_BANDS), 1e-27)
+    noise = np.full(len(_BANDS), 1e-28)
     fitter = Fitter(fwd, flux, noise)
     fitter.run("map", key=jax.random.PRNGKey(1))
 

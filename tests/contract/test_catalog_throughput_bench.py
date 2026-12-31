@@ -22,7 +22,9 @@ The script is not an importable module, so it is loaded by path, the same way
 
 from __future__ import annotations
 
+import ast
 import importlib.util
+import inspect
 import json
 import os
 import subprocess
@@ -338,7 +340,34 @@ def test_catalog_snr_reports_the_axis_the_lut_bias_scales_on(bench) -> None:
     assert snr["snr_median"] == pytest.approx(20.0)
 
 
-# ── 5. end to end, in a subprocess, on the synthetic SSP ────────────
+# ── 5. the private helper both catalog benchmarks call ──────────────
+
+
+@pytest.mark.parametrize(
+    "name", ["benchmark_catalog_throughput.py", "benchmark_catalog_compile.py"]
+)
+def test_substitute_calls_match_the_helper_signature(name) -> None:
+    """Each ``_make_substitute`` call binds to the signature the catalog samplers use.
+
+    The end-to-end run below is slow and leaves one of the two scripts out, so without
+    this check a new argument of the helper breaks both scripts unseen.
+    """
+    from tengri.inference.backends.mcmc.catalog import _make_substitute
+
+    tree = ast.parse((SCRIPT.parent / name).read_text(encoding="utf-8"))
+    calls = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "_make_substitute"
+    ]
+    assert calls, f"{name} no longer calls _make_substitute"
+    for call in calls:
+        inspect.signature(_make_substitute).bind(
+            *call.args, **{keyword.arg: keyword.value for keyword in call.keywords}
+        )
+
+
+# ── 6. end to end, in a subprocess, on the synthetic SSP ────────────
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
