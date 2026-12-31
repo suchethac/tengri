@@ -106,6 +106,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     import tengri
+    from tengri.registry import _NETWORKED_LISTERS
 
     conf = _load_conf()
     conf._write_component_reference()
@@ -125,7 +126,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"  {err}", file=sys.stderr)
         return 1
 
-    listers = [n for n in dir(tengri) if n.startswith("list_") and n != "list_all"]
+    skip = {"list_all"} | _NETWORKED_LISTERS
+    listers = [n for n in dir(tengri) if n.startswith("list_") and n not in skip]
     problems: list[str] = []
     checked = 0
     for name in sorted(listers):

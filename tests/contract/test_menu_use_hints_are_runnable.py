@@ -38,6 +38,7 @@ import pytest
 import tengri
 from tengri import Fixed
 from tengri.parameters.groups import parse_groups
+from tengri.registry import _NETWORKED_LISTERS
 
 pytestmark = [pytest.mark.contract, pytest.mark.regression_bug]
 
@@ -66,7 +67,9 @@ def _kwargs_in(call: str):
 def _build_hints() -> list[tuple[str, str, str]]:
     """(menu, name, hint) for every row whose ``use`` is a ``SEDModel.build``."""
     out = []
-    for menu in sorted(n for n in dir(tengri) if n.startswith("list_")):
+    for menu in sorted(
+        n for n in dir(tengri) if n.startswith("list_") and n not in _NETWORKED_LISTERS
+    ):
         fn = getattr(tengri, menu, None)
         if not callable(fn):
             continue
