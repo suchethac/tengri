@@ -23,13 +23,13 @@ dust-free                   54,103,816            2,241,922             **24.13x
 two-component, no IR        61,318,708            12,859,558            **4.77x**
 ==========================  ====================  ====================  ========
 
-The explicit pair is what the grid buys. The ``auto`` policy still refuses the top-up on
-the two-component, no-IR row (``test_the_top_up_is_refused_on_a_dusty_cue_line_fit``):
-``fast_nebular_can_engage`` reads the model before ``FeaturePrecomp`` is configured, when
-the grid's dust flag is not yet set, so it reads False there. That refusal is a known gap
-(a missed 4.77x), not a justified zero; widening ``auto`` is a later PR. The
+The explicit pair is what the grid buys. Since #4396 ``auto`` attaches the
+``(WavePrecomp, FeaturePrecomp)`` pair to a dusty per-age Cue photometry-plus-lines fit,
+asked of the clone (``_line_fit_grid_engages``); the two-component, no-IR row now measures
+its 4.77x under auto too (``test_auto_attaches_the_table_on_a_dusty_cue_line_fit``). The
 control is a two-component screen with a free ``Rv``: the grid cannot engage there, and
-the two objectives must cost the same to the digit.
+the two objectives must cost the same to the digit. Other Cue modes
+(``ionizing_combine="composite"``), spectroscopy and joint fits keep the raw answer.
 
 Before #3267 the two-component row measured 1.00x (58,497,272 both arms), and the grid's
 build cost (7.2 s ``enable_fast_nebular``, an in-process re-trace) bought nothing. That
@@ -77,12 +77,22 @@ _LINES = ("Halpha", "Hbeta", "OIII_5007")
 _WAVES = jnp.array([6564.61, 4862.71, 5008.24])
 
 
-def _model(ssp, obs, approx, *, dust_attenuation: bool, free_curve: bool = False):
+def _model(
+    ssp,
+    obs,
+    approx,
+    *,
+    dust_attenuation: bool,
+    free_curve: bool = False,
+    ionizing_combine: str = "per_age",
+):
     """Build a Cue SED model with optional dust.
 
     ``free_curve=True`` frees the R_V of the two-component curve: dust without a stellar
     energy-balance LUT, so the per-Q_H grid cannot take its nebular and stays disarmed
     (the control arm of the compiled-graph test).
+    ``ionizing_combine`` selects the Cue ionizing-combining mode passed in the neb
+    dict (``"per_age"`` is the default; ``"composite"`` is not per-age).
     """
     dust_block = (
         {
@@ -110,7 +120,11 @@ def _model(ssp, obs, approx, *, dust_attenuation: bool, free_curve: bool = False
                 "age_gyr": 5.0,
             },
             dust_attenuation=dust_block,
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={
+                "type": "cue",
+                "all_params": Fixed(DEFAULT),
+                "ionizing_combine": ionizing_combine,
+            },
             redshift=Fixed(0.1),
             approx=approx,
         )
@@ -258,25 +272,20 @@ def _feature_attached(model) -> bool:
 @pytest.mark.parametrize(
     "build_approx", [None, WavePrecomp()], ids=["build-None", "build-WavePrecomp"]
 )
-def test_the_top_up_is_refused_on_a_dusty_cue_line_fit(dusty_setup, build_approx):
-    """``auto`` keeps refusing the top-up on a dusty no-IR Cue line-flux fit (a known gap).
+def test_auto_attaches_the_table_on_a_dusty_cue_line_fit(dusty_setup, build_approx):
+    """``auto`` attaches ``(WavePrecomp, FeaturePrecomp)`` to a dusty per-age Cue line-flux fit.
 
-    Pinned on both build paths. ``build_approx=None`` followed by ``Fitter`` with the
-    default ``approx="auto"`` is the default path; ``WavePrecomp()`` is the explicit-build
-    path. Both must refuse. The refusal is no longer justified by the 1.00x measured in
-    #2377: the explicit pair buys 4.77x here (see the compiled-graph test). It is a gap
-    because ``fast_nebular_can_engage`` reads the model before ``FeaturePrecomp`` is
-    configured, and the dusty grid flag is only set once it is. Closing it is a later PR,
-    and this test flips then (#3267).
+    Pinned on both build paths: ``build_approx=None`` followed by the fitter's default
+    ``approx="auto"``, and an explicit build-time ``WavePrecomp()``. #4396 closes the
+    former known gap (#3267) for dusty per-age Cue photometry-plus-lines fits.
     """
     ssp_data_fsps, obs, phot = dusty_setup
 
     resolved = _fitter(_model(ssp_data_fsps, obs, build_approx, dust_attenuation=True), phot).model
 
-    assert not _feature_attached(resolved), (
-        "the resolver now attaches FeaturePrecomp to a dusty no-IR Cue line-flux fit. "
-        "That closes the known gap (#3267): flip this pin and the premise in the "
-        "compiled-graph test together."
+    assert _feature_attached(resolved), (
+        f"auto did not attach FeaturePrecomp to a dusty per-age Cue line-flux fit "
+        f"(build_approx={build_approx!r}); the line table is not served"
     )
 
 
@@ -367,8 +376,8 @@ def test_the_grid_pays_on_dusty_no_ir_cue_and_equality_holds_where_disarmed(dust
     )
 
 
-def test_the_batch_surface_refuses_it_too(dusty_setup):
-    """The two surfaces must reach the same verdict on the same model."""
+def test_the_batch_surface_attaches_it_too(dusty_setup):
+    """The batch surface reaches the same verdict as the single-galaxy resolver: attached."""
     ssp_data_fsps, obs, _phot = dusty_setup
     model = _model(ssp_data_fsps, obs, None, dust_attenuation=True)
 
@@ -378,39 +387,146 @@ def test_the_batch_surface_refuses_it_too(dusty_setup):
 
     state = getattr(batch, "approx", None)
     attached = state is not None and getattr(state, "feature_precomp", False)
-    assert not attached, (
-        "the batch resolver attached FeaturePrecomp to a dusty Cue model, "
-        "where the single-galaxy resolver refused it. The two surfaces must agree "
-        "on the same model (#2377)."
+    assert attached, (
+        "the batch resolver did not attach FeaturePrecomp to a dusty Cue model, "
+        "where the single-galaxy resolver attaches it. The two surfaces must agree "
+        "on the same model (#4396)."
     )
 
 
-def test_no_warning_promises_a_speed_up_that_measures_one_x(dusty_setup):
-    """A Cue line-flux fit should not warn about a non-existent LUT remedy.
+def test_auto_still_refuses_where_the_table_cannot_serve(dusty_setup):
+    """A free curve shape (no stellar energy-balance LUT) still keeps the auto pair off.
 
-    The warning ``_warn_lines_without_lut`` was added to point out a 21x speedup.
-    On a Cue model the line lever does not exist, so the warning would point at a
-    remedy that cannot be applied. The Fitter is constructed without any ignore
-    filter, so a constructor-time warning reaches the recorder.
+    ``_line_fit_grid_engages`` declines a free R_V before any clone is built,
+    so the fit stays on the exact line path, exactly as before #4396.
     """
-    ssp, obs, phot = dusty_setup
-    model = _model(ssp, obs, WavePrecomp(), dust_attenuation=True)
+    ssp_data_fsps, obs, phot = dusty_setup
 
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter("always")
-        Fitter(
-            model,
-            data=phot,
-            noise=0.05 * np.abs(phot) + 1e-31,
-            data_type="photometry",
-        )
-        # Filter to the specific warning about lines without LUT
-        lut_warnings = [
+    resolved = _fitter(
+        _model(ssp_data_fsps, obs, None, dust_attenuation=True, free_curve=True), phot
+    ).model
+
+    assert not _feature_attached(resolved), (
+        "auto attached FeaturePrecomp to a free-curve-shape Cue line-flux "
+        "fit, where the per-Q_H grid cannot serve the photometry and the table "
+        "cannot pay"
+    )
+
+
+def test_auto_leaves_composite_cue_line_fits_alone(dusty_setup):
+    """Only per-age Cue (the default ionizing_combine) gets the auto pair.
+
+    ``ionizing_combine='composite'`` is not per-age (``_is_per_age_cue`` reads
+    False), so ``_line_fit_grid_engages`` declines before any clone is built and
+    the fit stays as the caller built it.
+    """
+    ssp_data_fsps, obs, phot = dusty_setup
+
+    resolved = _fitter(
+        _model(
+            ssp_data_fsps,
+            obs,
+            None,
+            dust_attenuation=True,
+            ionizing_combine="composite",
+        ),
+        phot,
+    ).model
+
+    assert not _feature_attached(resolved), (
+        "auto attached FeaturePrecomp to a composite-mode Cue line-flux fit, "
+        "whose line and band errors the per-age table was never measured for"
+    )
+
+
+def test_an_explicit_choice_builds_no_table(dusty_setup):
+    """``approx=None`` and an explicit ``WavePrecomp()`` stay exactly as asked.
+
+    Both must leave the model on the path the caller chose: no ``FeaturePrecomp``,
+    no clone attempt, and none of the "without FeaturePrecomp" advice, which
+    would name a remedy the caller deliberately did not take.
+    """
+    ssp_data_fsps, obs, phot = dusty_setup
+    import tengri.inference.fitter as fitter_module
+
+    for approx in (None, WavePrecomp()):
+        model = _model(ssp_data_fsps, obs, None, dust_attenuation=True)
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            # Any clone attempt under an explicit approx goes through this probe;
+            # raising here proves the resolver never asked for one.
+            monkey_clone = pytest.MonkeyPatch()
+            monkey_clone.setattr(fitter_module, "_grid_engages_on_clone", _raise_clone_probe)
+            try:
+                fitter = Fitter(
+                    model,
+                    data=phot,
+                    noise=0.05 * np.abs(phot) + 1e-31,
+                    data_type="photometry",
+                    approx=approx,
+                )
+            finally:
+                monkey_clone.undo()
+        lut_advice = [
             wi
             for wi in w
             if issubclass(wi.category, UserWarning) and "without FeaturePrecomp" in str(wi.message)
         ]
-    assert not lut_warnings, (
-        f"expected no warning about lines without FeaturePrecomp on a Cue model, "
-        f"but got {len(lut_warnings)}: {[str(wi.message) for wi in lut_warnings]}"
+        assert not lut_advice, (
+            f"approx={approx!r} warned 'without FeaturePrecomp' on a dusty Cue "
+            f"line-flux fit: {[str(wi.message) for wi in lut_advice]}"
+        )
+        assert not _feature_attached(fitter.model), (
+            f"approx={approx!r} attached FeaturePrecomp to a dusty Cue line-flux "
+            "fit; an explicit choice must build no table"
+        )
+
+
+def _raise_clone_probe(model, configs):
+    """Stand-in for ``_grid_engages_on_clone`` that fails if the resolver probes a clone."""
+    raise AssertionError(
+        f"the resolver probed a clone with configs={configs!r} under an explicit "
+        "approx: an explicit choice must never attempt the FeaturePrecomp top-up"
     )
+
+
+def test_a_configured_wave_table_survives_the_top_up(dusty_setup, monkeypatch):
+    """The top-up adds the line table beside the built ``WavePrecomp``, settings included.
+
+    The probe asks about those same settings: any other would build a second table.
+    """
+    import tengri.inference.fitter as fitter_module
+
+    ssp_data_fsps, obs, phot = dusty_setup
+    probed = []
+    engages = fitter_module._grid_engages_on_clone
+    monkeypatch.setattr(
+        fitter_module,
+        "_grid_engages_on_clone",
+        lambda model, configs: probed.append(configs) or engages(model, configs),
+    )
+
+    built = _model(ssp_data_fsps, obs, WavePrecomp(n_subbands=10), dust_attenuation=True)
+    resolved = _fitter(built, phot).model
+
+    assert probed
+    assert all(configs == resolved.approx_configs for configs in probed)
+
+    assert _feature_attached(resolved)
+    wave = [cfg for cfg in resolved.approx_configs if isinstance(cfg, WavePrecomp)]
+    assert [cfg.n_subbands for cfg in wave] == [10]
+
+
+def test_a_configured_redshift_range_keeps_exact_lines(dusty_setup):
+    """``catalog_z_range`` makes redshift vary, which the table refuses: the fit falls back."""
+    ssp_data_fsps, obs, phot = dusty_setup
+
+    built = _model(
+        ssp_data_fsps, obs, WavePrecomp(catalog_z_range=(0.05, 0.2)), dust_attenuation=True
+    )
+    with pytest.warns(UserWarning, match="redshift"):
+        resolved = _fitter(built, phot).model
+
+    assert not _feature_attached(resolved)
+    wave = [cfg for cfg in resolved.approx_configs if isinstance(cfg, WavePrecomp)]
+    assert [cfg.catalog_z_range for cfg in wave] == [(0.05, 0.2)]

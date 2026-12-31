@@ -847,6 +847,8 @@ class CB19Backend(NebularBackendDefaults):
     additive: ClassVar[bool] = True
     requires_instance: ClassVar[bool] = True
     caches_filters: ClassVar[bool] = True
+    #: ``predict_nebular_sed`` takes ``sed_unit_log10`` and returns hat = L_nu / U (#1388 stage 3).
+    hat_native_sed: ClassVar[bool] = True
 
     @classmethod
     def parameters(cls) -> list:
@@ -1450,6 +1452,8 @@ class CB19Backend(NebularBackendDefaults):
         neb_hbfrac: float | None = None,
         line_sigma_kms: float = 0.0,
         template_data: Any | None = None,
+        *,
+        sed_unit_log10: float = 0.0,
         **_kwargs,
     ) -> jnp.ndarray:
         r"""Compute CB_19 nebular emission lines on the SSP wavelength grid.
@@ -1513,11 +1517,18 @@ class CB19Backend(NebularBackendDefaults):
             Pre-loaded grid, forwarded to
             :meth:`predict_nebular_line_luminosities` so it threads as a JIT
             argument rather than baking 0.665 MB into every compile (#1694).
+        sed_unit_log10 : float
+            log10 of the SED unit [dex]. When non-zero, the returned SED is
+            scaled by 2**-100 (hat = L_nu / U, U = 2**100). Default 0.0
+            returns physical L_nu [erg/s/Hz]. Only 0.0 and
+            ``SED_UNIT_LOG10_F32`` (a division by exactly 2**100) are valid.
 
         Returns
         -------
         array, shape (n_wave,)
             Nebular emission SED [erg/s/Hz] on the SSP wavelength grid.
+            If ``sed_unit_log10 != 0.0``, the SED is in "hat" units
+            ``L_nu / 2**100`` [erg/s/Hz / U].
 
         References
         ----------
@@ -1566,7 +1577,10 @@ class CB19Backend(NebularBackendDefaults):
             jnp.asarray(line_wave), jnp.asarray(line_lum), ssp_wave, line_sigma_kms
         )
 
-        return neb_sed * _LSUN_ERG  # convert Lsun/Hz → erg/s/Hz, matching CloudyGridBackend
+        # #1388 stage 3: fold 2**-100 into the conversion constant when
+        # sed_unit_log10 != 0.0, avoiding a physical array + divide.
+        conversion = _LSUN_ERG / 2.0**100 if sed_unit_log10 != 0.0 else _LSUN_ERG
+        return neb_sed * conversion
 
     def __repr__(self) -> str:
         return (

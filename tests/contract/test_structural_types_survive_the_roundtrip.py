@@ -39,6 +39,7 @@ from __future__ import annotations
 import pytest
 
 from tengri import DEFAULT, Fixed, Parameters
+from tengri.components.agn.unified import _AGN_PRESETS, _SELF_CONTAINED_AGN_MODELS
 from tengri.parameters.groups import (
     _AGN_BLOCK_TO_KWARG,
     _TOP_LEVEL_TYPED_GROUPS,
@@ -140,11 +141,26 @@ class TestTheAGNFamily:
         }
         assert not others, f"selecting agn['{block}'] also set {others}"
 
-    @pytest.mark.parametrize(
-        "model", ["richards2006", "kubota_done", "relagn", "qsogen", "skirtor"]
-    )
+    @pytest.mark.parametrize("name", sorted(_AGN_PRESETS))
+    def test_a_preset_survives_as_its_recipe(self, name):
+        """A deprecated preset is its composable recipe from the spec on, and that survives."""
+        spec0, spec1, groups = _roundtrip(
+            **_BASE, agn={"type": name, "all_params": Fixed(DEFAULT)}
+        )
+        attrs = ("agn_model", "agn_norm", *_AGN_BLOCK_TO_KWARG.values())
+        want = {attr: "none" for attr in attrs}
+        want |= {k: v for k, v in _AGN_PRESETS[name].items() if k != "_description"}
+        want["agn_model"] = "composable"
+        assert {attr: getattr(spec0, attr) for attr in attrs} == want
+        assert {attr: getattr(spec1, attr) for attr in attrs} == want, (
+            f"agn={{'type': {name!r}}} emitted {groups.get('agn')}"
+        )
+        assert spec1.free_params == spec0.free_params
+        assert spec1.get_fixed_values() == spec0.get_fixed_values()
+
+    @pytest.mark.parametrize("model", sorted(_SELF_CONTAINED_AGN_MODELS))
     def test_a_monolithic_model_survives(self, model):
-        """The other AGN surface: ``agn={'type': X}`` with no sub-blocks."""
+        """The other AGN surface: a self-contained ``agn={'type': X}`` with no sub-blocks."""
         spec0, spec1, groups = _roundtrip(
             **_BASE, agn={"type": model, "all_params": Fixed(DEFAULT)}
         )
@@ -164,7 +180,7 @@ class TestTheAGNFamily:
         hard failure. The parameters move to flat keys instead.
         """
         _, _, groups = _roundtrip(
-            **_BASE, agn={"type": "richards2006", "all_params": Fixed(DEFAULT)}
+            **_BASE, agn={"type": "skirtor_stalevski", "all_params": Fixed(DEFAULT)}
         )
         nested = sorted(k for k in groups.get("agn", {}) if k in _AGN_BLOCK_TO_KWARG)
         assert not nested, (

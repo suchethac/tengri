@@ -120,7 +120,6 @@ from tengri.components.agn.blocks.torus_library_transmission import below_librar
 from tengri.components.agn.unified import (
     is_composable_recipe,
     monolithic_models_with_line_components,
-    preset_overrides,
     resolve_agn_model,
 )
 from tengri.components.template_threading import TemplateThreading
@@ -264,7 +263,6 @@ class AGNSEDComponentState(SEDComponentState):
     filter_trans: Any | None = None
     #: BandSpec the cached passbands are integrated with (convention, sub-band scheme).
     band_spec: Any | None = None
-    skirtor_templates: Any | None = None
     #: :class:`BlockTemplates` (``templates`` maps ``"<category>/<name>"`` to each selected
     #: block's pytree; ``declines`` carries every loader that could not read its file).
     #: See ``collect_block_templates``.
@@ -737,7 +735,7 @@ class AGNSEDComponent(TemplateThreading):
 
         - Stores filter passbands so :meth:`apply` can publish
           ``agn_phot_lnu_precomp`` (filter-integrated AGN photometry).
-        - If the AGN model is "skirtor", pre-loads the template grids
+        - Pre-loads the template grids of the recipe's blocks (e.g. SKIRTOR)
           so they thread through JIT as Parameter ops.
 
         Parameters
@@ -755,8 +753,8 @@ class AGNSEDComponent(TemplateThreading):
         Returns
         -------
         AGNSEDComponentState
-            State with optionally-populated filter_waves, filter_trans,
-            and skirtor_templates.
+            State with optionally-populated filter_waves and filter_trans, and the
+            block templates.
         """
         del ssp_data
         approx = approx or {}
@@ -764,7 +762,6 @@ class AGNSEDComponent(TemplateThreading):
 
         filter_waves = None
         filter_trans = None
-        skirtor_templates = None
 
         if approx.get("wave_precomp") and filters is not None:
             if bands is None:
@@ -774,22 +771,6 @@ class AGNSEDComponent(TemplateThreading):
                 )
             filter_waves = tuple(jnp.asarray(fw) for fw, _ in filters)
             filter_trans = tuple(jnp.asarray(ft) for _, ft in filters)
-
-        # SKIRTOR torus models require template grids. Load them here so
-        # they're available for JIT threading.
-        if self.config.model == "skirtor":
-            try:
-                from tengri.components.agn.skirtor import _load_skirtor_default_grid
-
-                # Store the template ARRAYS (a SKIRTORGrid pytree), not the
-                # interpolation closure: arrays thread through jax.jit as a
-                # runtime input; a closure cannot (#1198).
-                skirtor_templates = _load_skirtor_default_grid()
-            except FileNotFoundError:
-                # No SKIRTOR grid on disk: continue without threading. The
-                # apply() path lazy-loads and raises the clear not-found error
-                # itself. Any other failure (a corrupt grid) propagates.
-                pass
 
         # Composable-block template libraries. Driven by the block recipe, NOT
         # by ``config.model``: ``composable`` is the default in the build
@@ -803,7 +784,6 @@ class AGNSEDComponent(TemplateThreading):
             filter_waves=filter_waves,
             filter_trans=filter_trans,
             band_spec=bands if filter_waves is not None else None,
-            skirtor_templates=skirtor_templates,
             block_templates=block_templates,
             torus_below_index=torus_below_index,
             torus_master_wave=wave_grid if torus_below_index is not None else None,
@@ -841,27 +821,18 @@ class AGNSEDComponent(TemplateThreading):
         }
 
     def resolved_recipe(self) -> dict[str, str]:
-        """The block selectors and normalization the AGN model actually evaluates with.
-
-        For a deprecated preset (``agn={'type': 'skirtor'}``) the preset's selectors and norm
-        override the config, as they do in :func:`resolve_agn_model`; :meth:`block_recipe`
-        returns the config, which holds the grammar's ``"none"`` selectors for a preset. For a
-        ``composable`` model the two agree.
+        """The six stages of :meth:`block_recipe`, plus ``"norm"`` and ``"polar_law"``.
 
         Returns
         -------
         dict of str to str
-            The six stages of :meth:`block_recipe`, plus ``"norm"`` (``agn_norm``) and
-            ``"polar_law"`` (``agn_polar_law``).
+            Block selectors, ``agn_norm`` and ``agn_polar_law`` of the config.
         """
-        overrides = preset_overrides(self.config.model)
-        resolved = {
-            stage: overrides.get(f"agn_{stage}_block", block)
-            for stage, block in self.block_recipe().items()
+        return {
+            **self.block_recipe(),
+            "norm": self.config.agn_norm,
+            "polar_law": self.config.agn_polar_law,
         }
-        resolved["norm"] = overrides.get("agn_norm", self.config.agn_norm)
-        resolved["polar_law"] = overrides.get("agn_polar_law", self.config.agn_polar_law)
-        return resolved
 
     def _agn_call_kwargs(self, params, template_data, wave) -> dict:
         """The keyword arguments the AGN model function is called with, before the coupling.
@@ -886,8 +857,6 @@ class AGNSEDComponent(TemplateThreading):
         # absorbs the selectors via ``**kwargs``).
         agn_kwargs = self._composable_kwargs(params)
         agn_data = _agn_template_data(template_data)
-        if agn_data.get("skirtor") is not None:
-            agn_kwargs["_template"] = agn_data["skirtor"]
         # Per-block template libraries for the composable runner, which hands each stage its
         # own family's bundle; without it every template-backed block loads its grid at trace
         # time and bakes it in.
@@ -953,8 +922,8 @@ class AGNSEDComponent(TemplateThreading):
         template_data : dict | None
             Nested dict with component namespaces ("nebular", "agn", etc)
             carrying template grids/weights for JIT threading. When present,
-            SKIRTOR templates are read from ``template_data["agn"]["skirtor"]``
-            as a JIT runtime input instead of module-level lazy-loaded cache.
+            the block template libraries are read from ``template_data["agn"]["blocks"]``
+            as a JIT runtime input instead of module-level lazy-loaded caches.
 
         Returns
         -------
