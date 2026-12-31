@@ -622,19 +622,16 @@ def test_describe_agn_block_params_match_wildcard_scope(ssp, obs, category, bloc
     # describe equals the isolation-scoped set, the build equals its own
     # selection-scoped set, and both come from the same function.
     isolated = _agn_subblock_declared_params(category, block_type)
-    build_scoped = _agn_subblock_declared_params(
-        category, block_type, selection=_build_selection(category, block_type)
-    )
+    freeable = freeable_scope(category, block_type)
     rec = tengri.describe_agn_block(block_type, category=category)
     described = set(rec.get("params", []))
     assert described == isolated, (
         f"{category}/{block_type}: describe_agn_block params {sorted(described)} "
         f"!= the isolation-scoped declared set {sorted(isolated)}"
     )
-    assert free_agn == build_scoped - _priorless_agn_names(), (
-        f"{category}/{block_type}: wildcard froze {sorted(free_agn)}, "
-        f"selection-scoped declared set {sorted(build_scoped)} (minus prior-less "
-        f"{sorted(_priorless_agn_names())})"
+    assert free_agn == freeable, (
+        f"{category}/{block_type}: wildcard freed {sorted(free_agn)}, "
+        f"selection-scoped freeable set {sorted(freeable)}"
     )
 
 
