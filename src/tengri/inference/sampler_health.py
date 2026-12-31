@@ -369,7 +369,7 @@ def check_sampler_convergence(posterior, *, backend: str, warn_quality: bool = T
     A run without a clear failure that misses the usual quality bar (split R-hat at or
     above :data:`RHAT_MAX`, bulk ESS at or below :data:`ESS_TOTAL_MIN`, or a share of
     divergent draws above :data:`DIVERGENT_FRACTION_MAX`) emits one :class:`UserWarning`
-    instead. Its text is recorded under ``"convergence_note"``, which is ``None`` otherwise.
+    instead. Its text is recorded under ``"convergence_note"``, which is absent otherwise.
     The sampling itself is not touched.
 
     Parameters
@@ -386,7 +386,7 @@ def check_sampler_convergence(posterior, *, backend: str, warn_quality: bool = T
     -------
     Posterior
         The same object, with ``diagnostics["convergence_warning"]`` and
-        ``diagnostics["convergence_note"]`` set.
+        ``diagnostics["convergence_note"]``, the latter only when there is a note.
     """
     if posterior.samples is None:
         return posterior
@@ -421,7 +421,8 @@ def check_sampler_convergence(posterior, *, backend: str, warn_quality: bool = T
         **({} if rhat_max is None else {"rhat_max": rhat_max}),
         **diagnostics,
         "convergence_warning": message,
-        "convergence_note": note,
+        # Left out when there is none: ``save`` reports a None entry as lost.
+        **({} if note is None else {"convergence_note": note}),
     }
     return posterior
 

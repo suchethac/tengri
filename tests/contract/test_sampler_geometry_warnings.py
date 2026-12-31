@@ -73,7 +73,7 @@ class TestFitPath:
     """Tests for check_sampler_convergence using synthetic posteriors."""
 
     def test_silent_at_1pct(self):
-        """mask 20/2000 (1 %): silent; convergence_warning/note are None."""
+        """mask 20/2000 (1 %): silent; convergence_warning is None, no note."""
         mask = np.zeros(2000, dtype=bool)
         mask[:20] = True
         post = _posterior(
@@ -86,7 +86,7 @@ class TestFitPath:
             assert len(caught) == 0
 
         assert post.diagnostics["convergence_warning"] is None
-        assert post.diagnostics["convergence_note"] is None
+        assert "convergence_note" not in post.diagnostics
 
     def test_note_at_21_2000(self):
         """mask 21/2000: one UserWarning, text contains 'above 1%'; convergence_note recorded."""
@@ -121,7 +121,7 @@ class TestFitPath:
             assert issubclass(caught[0].category, UserWarning)
 
     def test_warning_at_101_2000(self):
-        """mask 101/2000: one RuntimeWarning, text contains 'above 5%'; convergence_note is None;
+        """mask 101/2000: one RuntimeWarning, text contains 'above 5%'; no convergence_note;
         no 'Run longer'."""
         mask = np.zeros(2000, dtype=bool)
         mask[:101] = True
@@ -136,7 +136,7 @@ class TestFitPath:
             assert issubclass(caught[0].category, RuntimeWarning)
             assert "above 5%" in str(caught[0].message)
 
-        assert post.diagnostics["convergence_note"] is None
+        assert "convergence_note" not in post.diagnostics
         assert "Run longer" not in post.diagnostics["convergence_warning"]
 
     def test_ebfmi_fail(self):
@@ -191,10 +191,10 @@ class TestFitPath:
             assert "E-BFMI 0.07" in msg
             assert "above 1%" in msg
 
-        assert post.diagnostics["convergence_note"] is None
+        assert "convergence_note" not in post.diagnostics
 
     def test_missing_keys(self):
-        """diagnostics with neither key: silent, both recorded keys None."""
+        """diagnostics with neither key: silent; convergence_warning is None, no note."""
         post = _posterior({"x": _RNG.standard_normal(2000)}, {"n_chains": 1})
 
         with warnings.catch_warnings(record=True) as caught:
@@ -203,7 +203,7 @@ class TestFitPath:
             assert len(caught) == 0
 
         assert post.diagnostics["convergence_warning"] is None
-        assert post.diagnostics["convergence_note"] is None
+        assert "convergence_note" not in post.diagnostics
 
 
 class TestDriverPath:
@@ -218,7 +218,7 @@ class TestDriverPath:
         return sampler, target, draws, cfg
 
     def test_silent_at_1pct(self, setup_judged):
-        """share 1 %: silent, convergence_problems == [], convergence_note is None."""
+        """share 1 %: silent, convergence_problems == [], no convergence_note."""
         sampler, target, draws, cfg = setup_judged
         divergent = np.zeros((4, 500), dtype=bool)
         divergent[0, :20] = True
@@ -230,7 +230,7 @@ class TestDriverPath:
             assert len(caught) == 0
 
         assert res.diagnostics["convergence_problems"] == []
-        assert res.diagnostics["convergence_note"] is None
+        assert "convergence_note" not in res.diagnostics
 
     def test_note_at_21_2000(self, setup_judged):
         """share 21/2000: one UserWarning; convergence_problems == []; convergence_note contains
@@ -251,7 +251,7 @@ class TestDriverPath:
 
     def test_warning_at_101_2000(self, setup_judged):
         """share 101/2000: one RuntimeWarning, convergence_problems has entry 'above 5%',
-        convergence_note is None."""
+        no convergence_note."""
         sampler, target, draws, cfg = setup_judged
         divergent = np.zeros((4, 500), dtype=bool)
         divergent[0, :101] = True
@@ -265,7 +265,7 @@ class TestDriverPath:
 
         assert len(res.diagnostics["convergence_problems"]) == 1
         assert "above 5%" in res.diagnostics["convergence_problems"][0]
-        assert res.diagnostics["convergence_note"] is None
+        assert "convergence_note" not in res.diagnostics
 
     def test_note_at_100_2000(self, setup_judged):
         """share 100/2000: one UserWarning."""
@@ -336,11 +336,11 @@ class TestDriverPath:
         draws = np.stack([rng.normal(0.0, 1.0, (500, 2)), rng.normal(0.4, 1.0, (500, 2))])
         res = _judged(smc, target, SamplerResult(draws=draws, diagnostics={}), cfg)
         assert 1.01 < res.diagnostics["rhat_max"] < 1.1
-        assert res.diagnostics["convergence_note"] is None
+        assert "convergence_note" not in res.diagnostics
 
     def test_dead_chain(self, setup_judged):
         """share 60 %: convergence_problems has ONE entry about divergences and it contains 'dead';
-        convergence_note is None."""
+        no convergence_note."""
         sampler, target, draws, cfg = setup_judged
         divergent = np.zeros((4, 500), dtype=bool)
         divergent[0, :] = True
@@ -356,7 +356,7 @@ class TestDriverPath:
 
         assert len(res.diagnostics["convergence_problems"]) == 1
         assert "dead" in res.diagnostics["convergence_problems"][0]
-        assert res.diagnostics["convergence_note"] is None
+        assert "convergence_note" not in res.diagnostics
 
     def test_health_warnings_false(self, setup_judged):
         """cfg health_warnings False with share 101/2000: no warning at all, but

@@ -427,7 +427,8 @@ def _judged(
     elif sampler.kind == "variational" and "elbo_history" in diag:
         record, problems = health.elbo_diagnostics(diag["elbo_history"])
     record["convergence_problems"] = problems
-    record["convergence_note"] = note
+    if note:
+        record["convergence_note"] = note
     result = dataclasses.replace(result, diagnostics={**diag, **record})
     if cfg["health_warnings"]:
         health.warn_once(f"{sampler.name}", problems)

@@ -16,6 +16,8 @@ end-to-end toy tests need the bare-stellar fsps SSP file and are skipped without
 
 from __future__ import annotations
 
+import warnings
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -163,7 +165,17 @@ class TestSharedConvergenceCheck:
 
         assert not [w for w in recwarn if issubclass(w.category, (RuntimeWarning, UserWarning))]
         assert post.diagnostics["convergence_warning"] is None
-        assert post.diagnostics["convergence_note"] is None
+        assert "convergence_note" not in post.diagnostics
+
+    def test_saving_a_clean_run_does_not_report_a_lost_note(self, tmp_path):
+        """A clean run has no note, so saving it must not name one as not written."""
+        draws = np.random.default_rng(11).normal(0.0, 1.0, 1600)
+        post = _posterior({"x": draws}, {"n_chains": 2, "n_samples": 800, "n_divergent": 0})
+        check_sampler_convergence(post, backend="mcmc_nuts")
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            post.save(str(tmp_path / "clean.h5"))
+        assert not [w for w in caught if "convergence_note" in str(w.message)]
 
     @pytest.mark.parametrize("n_divergent, expect_warning", [(20, True), (10, False)])
     def test_divergent_share_above_one_percent_warns(
@@ -187,7 +199,7 @@ class TestSharedConvergenceCheck:
         else:
             assert not user
         assert post.diagnostics["convergence_warning"] is None
-        assert (post.diagnostics["convergence_note"] is not None) is expect_warning
+        assert ("convergence_note" in post.diagnostics) is expect_warning
 
     def test_only_three_hundred_draws_warns_on_ess(self, recwarn):
         """Well mixed chains with 300 draws in total: ESS below 400 misses the bar."""
@@ -220,7 +232,7 @@ class TestSharedConvergenceCheck:
 
         assert not [w for w in recwarn if issubclass(w.category, UserWarning)]
         assert post.diagnostics["convergence_warning"] is not None
-        assert post.diagnostics["convergence_note"] is None
+        assert "convergence_note" not in post.diagnostics
 
     def test_recorded_only_note_does_not_warn(self, recwarn):
         """``warn_quality=False`` keeps the text and leaves the message to the catalog."""
@@ -313,7 +325,7 @@ class TestSharedConvergenceCheck:
         check_sampler_convergence(post, backend="mcmc_smc")
 
         assert not [w for w in recwarn if issubclass(w.category, (RuntimeWarning, UserWarning))]
-        assert post.diagnostics["convergence_note"] is None
+        assert "convergence_note" not in post.diagnostics
 
     def test_smc_healthy_population_is_silent(self, recwarn):
         """A population with ancestor ESS near the particle count does not warn."""
