@@ -131,10 +131,14 @@ def test_a_folder_split_by_keyword_loses_no_test() -> None:
     """The slow entries that share a folder select a keyword and exactly its negation."""
     workflow = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))
     entries = workflow["jobs"]["slow"]["strategy"]["matrix"]["include"]
-    first, second = (e for e in entries if e.get("select"))
-    assert first["paths"] == second["paths"]
-    keyword = first["select"].removeprefix('-k "').removesuffix('"')
-    assert second["select"] == f'-k "not ({keyword})"'
+    selects: dict[str, list[str]] = {}
+    for entry in entries:
+        if entry.get("select"):
+            selects.setdefault(entry["paths"], []).append(entry["select"])
+    assert selects
+    for first, second in selects.values():
+        keyword = first.removeprefix('-k "').removesuffix('"')
+        assert second == f'-k "not ({keyword})"'
 
 
 def test_a_warning_that_names_a_test_is_not_a_file(tmp_path: Path) -> None:
