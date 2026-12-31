@@ -850,15 +850,17 @@ class ForwardModel(_ModelRuntime):
         mapping of str -> array
             Prediction dict, keyed by observation channel.
         """
-        # Fast path (issue #281, predict-half): a single-population,
-        # photometry-only model built with a WavePrecomp LUT can serve its
+        # Fast path (issue #281, predict-half): a single-population model with
+        # photometry, built with a WavePrecomp LUT, can serve its
         # photometry straight from the inner SEDModel's LUT-aware orchestrator
         # (``predict_observables_jit``), skipping the full-resolution component
         # cube that the general per-population path below builds. That cube,
         # not the LUT projection, is the ~11-16x cost on plain photometry, so
         # without this the LUT never helps ``predict_observables`` (the fit path
         # already routes through ``predict_photometry`` and was unaffected).
-        # Tightly guarded: multi-population, spatial, spectroscopy/joint,
+        # A joint model takes it too, so it returns the band-table photometry its
+        # fit reads; the spectrum follows the model's own spectrum setting.
+        # Tightly guarded: multi-population, spatial, spectrum-only,
         # and exact (non-LUT) models all fall through to the unchanged orchestration.
         if len(self.populations) == 1 and self.populations[0].spatial is None:
             only = self.populations[0].sed
@@ -867,7 +869,6 @@ class ForwardModel(_ModelRuntime):
             if (
                 obs is not None
                 and getattr(obs, "can_do_photometry", False)
-                and not getattr(obs, "can_do_spectroscopy", False)
                 and hasattr(inner, "predict_observables_jit")
                 and bool(getattr(inner, "_approx", {}).get("wave_precomp"))
             ):
