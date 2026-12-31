@@ -518,8 +518,11 @@ def _write_parameter_tables(app=None):
 def _write_component_reference(app=None):
     """Render every live registry to ``_generated/component_tables.rst``."""
     import tengri
+    from tengri.registry import _NETWORKED_LISTERS
 
-    listers = [n for n in dir(tengri) if n.startswith("list_") and n != "list_all"]
+    # list_known_ssps lists the remote SSP grids offline, so the build needs no server.
+    skip = {"list_all"} | _NETWORKED_LISTERS
+    listers = [n for n in dir(tengri) if n.startswith("list_") and n not in skip]
     ordered = [n for n in _REGISTRY_ORDER if n in listers]
     ordered += sorted(n for n in listers if n not in _REGISTRY_ORDER)
 

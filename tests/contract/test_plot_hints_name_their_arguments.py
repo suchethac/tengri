@@ -31,6 +31,7 @@ import re
 import pytest
 
 import tengri
+from tengri.registry import _NETWORKED_LISTERS
 
 pytestmark = [pytest.mark.contract, pytest.mark.regression_bug]
 
@@ -98,7 +99,7 @@ class TestTheOtherMenusStillCarryArguments:
         """Anti-vacuity: the comparison this file is premised on must exist."""
         with_use = 0
         for attr in dir(tengri):
-            if not attr.startswith("list_"):
+            if not attr.startswith("list_") or attr in _NETWORKED_LISTERS:
                 continue
             fn = getattr(tengri, attr, None)
             if not callable(fn):
