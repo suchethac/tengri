@@ -51,8 +51,9 @@ if not _SSP_NONE_PATH.is_file() or not _SSP_WNE_PATH.is_file():
 # log10(Zsun) absolute — Asplund+2009
 _LOG10_ZSUN = -1.8477116556169435
 
-# FSPS older than v4.0 labeled the rows of its emission-line tables with the
-# wrong ages, and the baked-in grid was made with it. Wrong label -> true age:
+# FSPS after v3.2 and before v3.3 (September 2023 to July 2026) labeled the rows of
+# its emission-line tables with the wrong ages, and the baked-in grid was made with
+# it. Wrong label -> true age:
 _FSPS_OLD_LINE_AGES = np.log10(np.array([1, 2, 3.16, 3.98, 5.01, 7.94, 10, 12.6, 15.8, 20]) * 1e6)
 _FSPS_LINE_AGES = np.log10(np.array([0.5, 1, 2, 3, 4, 5, 6, 7, 10, 20]) * 1e6)
 # Solar metallicity of the PARSEC isochrones in FSPS, where the gas has log Z/Zsun = 0.
