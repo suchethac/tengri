@@ -172,12 +172,19 @@ def _has_instrument_only_group(state) -> bool:
     return any(key in state.derived for key in _INSTRUMENT_ONLY_KEYS)
 
 
+def _screened_shock_lnu(derived) -> jnp.ndarray | None:
+    """Shock light [erg/s/Hz] behind the dust, or as emitted when no dust screens it."""
+    screened = derived.get("sed_shock_attenuated")
+    return derived.get("sed_shock") if screened is None else screened
+
+
 def _instrument_only_rest_sed(state) -> jnp.ndarray:
     """Rest-frame light that receives the instrument kernel alone (#2519, #2565).
 
     ``sed_nebular + sed_shock + sed_agn_lines_attenuated + sed_line_contrib``, each zeros
-    when its component is absent. The one definition both kernel splits read, so the
-    two cannot disagree on the group.
+    when its component is absent, all behind the dust screen like the total they are
+    subtracted from (:func:`_screened_shock_lnu`). The one definition both kernel splits
+    read, so the two cannot disagree on the group.
 
     Parameters
     ----------
@@ -189,7 +196,11 @@ def _instrument_only_rest_sed(state) -> jnp.ndarray:
     ndarray, shape (n_wave,)
         Instrument-only light [erg/s/Hz], pre-IGM.
     """
-    return sum(jnp.asarray(state.derived.get(key, 0.0)) for key in _INSTRUMENT_ONLY_KEYS)
+    published = {
+        **{key: state.derived.get(key) for key in _INSTRUMENT_ONLY_KEYS},
+        "sed_shock": _screened_shock_lnu(state.derived),
+    }
+    return sum(jnp.asarray(0.0 if lnu is None else lnu) for lnu in published.values())
 
 
 #: The one wording of the refusal, raised at build time (``SEDModel``) and at
@@ -2384,6 +2395,20 @@ class Observation:
         # ``phot_rest_fnu`` is projected at z=0 and carries no IGM by contract.
         sub_per_age_igm = state.derived.get("stellar_phot_lnu_per_age_subband_igm_precomp")
         stellar_attenuated_igm = None
+        # The Milky Way screen joins the IGM at the same nodes; without an IGM model it is
+        # the whole observed-frame transmission.
+        foreground_trans = state.derived.get("foreground_transmission")
+        if foreground_trans is not None and sub_per_age is not None:
+            node_waves = state.derived["stellar_subband_waves_rest_precomp"]
+            if sub_per_age_igm is None:
+                sub_per_age_igm = sub_per_age
+            else:
+                node_waves = state.derived.get(
+                    "stellar_subband_waves_rest_igm_precomp", node_waves
+                )
+            sub_per_age_igm = sub_per_age_igm * jnp.interp(
+                node_waves, state.wave, foreground_trans
+            )
 
         # Sub-band Lyman-continuum factor (#2439, #2427, R1/R2): published by
         # NebularSEDComponent (flat across age) and, on a dusty
@@ -2689,7 +2714,6 @@ class Observation:
         # patchy/DLA fallback takes.
         from tengri.components.dust.foreground import combine_observed_transmission
 
-        foreground_trans = state.derived.get("foreground_transmission")
         igm_trans = combine_observed_transmission(
             state.derived.get("igm_transmission"), foreground_trans
         )
@@ -2716,6 +2740,9 @@ class Observation:
             # for the dense curve, so it is reused over every band.
             rest_t = state.derived.get("igm_rest_transmission_precomp")
             reach = state.derived.get("igm_reach_filters_precomp")
+            if foreground_trans is not None:
+                # That table holds the IGM alone; the foreground reaches every band.
+                rest_t = None
             if rest_t is None and from_dense_curve and bands is not None:
                 rest_t, reach = igm_trans, jnp.arange(igm_factor.shape[0])
             correction = 0.0
@@ -2965,6 +2992,16 @@ class Observation:
             nebular_dust = nebular_phi * t_single
         # else: no dust component, leave total_spec_lnu unattenuated.
 
+        # The shock has no pixel table: its screened SED is averaged over the lattice cells
+        # and, like the nebular light, takes the instrument kernel alone.
+        sed_shock = _screened_shock_lnu(state.derived)
+        if sed_shock is not None:
+            from tengri.observation.spectrum import lattice_cell_lnu
+
+            shock_cells = lattice_cell_lnu(state.derived["spec_eff_waves"], state.wave, sed_shock)
+            total_spec_lnu = total_spec_lnu + shock_cells
+            nebular_dust = nebular_dust + shock_cells
+
         # A line contributor's light has its own screen (inside its table) and takes the
         # instrument kernel alone, like the nebular emission.
         contrib_phi = state.derived.get("line_contrib_spec_lnu_precomp")
@@ -3025,6 +3062,10 @@ class Observation:
         igm_trans = state.derived.get("igm_transmission")
         if igm_factor is None and igm_trans is not None:
             igm_factor = lattice_cell_transmission(state.wave, igm_trans, origin, n_cells)
+        foreground_trans = state.derived.get("foreground_transmission")
+        if foreground_trans is not None:
+            screen = lattice_cell_transmission(state.wave, foreground_trans, origin, n_cells)
+            igm_factor = screen if igm_factor is None else igm_factor * screen
         stellar_group = total_spec_lnu - nebular_dust
         if igm_factor is not None:
             total_spec_lnu = total_spec_lnu * igm_factor
@@ -3048,6 +3089,7 @@ class Observation:
             if (
                 state.derived.get("nebular_spec_lnu_precomp") is not None
                 or contrib_phi is not None
+                or state.derived.get("sed_shock") is not None
             ):
                 pixel_lnu = pixel_lnu + _at_pixels(nebular_dust, resolution=resolution)
         # #1388: the cell SEDs are hat = L_nu / U; the distance carries the extra U.
