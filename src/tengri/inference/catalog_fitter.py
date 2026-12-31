@@ -38,7 +38,13 @@ from tengri.inference.backends.mcmc.catalog import (
     DEFAULT_MAP_INIT_STEPS,
     _catalog_live_chains,
 )
+from tengri.inference.backends.mcmc.nuts import _tree_depth_stats
 from tengri.inference.mass_profile import reinsert_profiled_mass
+from tengri.inference.sampler_health import (
+    divergence_note,
+    record_quality_note,
+    tree_depth_problem,
+)
 from tengri.utils.scratch_memory import bounded_scratch_memory
 
 DEFAULT_PERCENTILES: tuple[float, ...] = (16.0, 50.0, 84.0)
@@ -59,25 +65,6 @@ def _runtime_values_of(galaxy) -> dict | None:
     """One galaxy's own values of the model's runtime keys (its redshift), or ``None``."""
     z = galaxy.get("redshift")
     return None if z is None else {"redshift": z}
-
-
-def _quality_note(record: dict) -> str | None:
-    """Quality-bar text of one galaxy's ``chain_diagnostics`` record, or None.
-
-    None as well for a clear failure, which the run's own warning reports.
-    """
-    from tengri.inference.sampler_health import quality_bar_problems
-
-    if record["convergence_problems"]:
-        return None
-
-    def worst(key):
-        return (record[key], record[f"{key}_param"]) if key in record else None
-
-    found = quality_bar_problems(
-        worst("rhat_max"), worst("ess_bulk_min"), record.get("divergent_fraction")
-    )
-    return "; ".join(found) or None
 
 
 def _sample_dict_for_summary(posterior, properties=None):
@@ -2412,13 +2399,14 @@ class _CatalogFitterOriginal:
             all_line_err,
         )
         if n_dev > 1:
-            all_positions, all_divergent, all_fallback = self._sharded_vmap(
+            all_positions, all_divergent, all_fallback, *rest = self._sharded_vmap(
                 run_one, xs, dev_list, fitter._data_args
             )
         else:
-            all_positions, all_divergent, all_fallback = map_with_shared(
+            all_positions, all_divergent, all_fallback, *rest = map_with_shared(
                 run_one, xs, fitter._data_args, batch_size=K
             )
+        all_expansions = np.asarray(rest[0][:n_gal]) if rest else None
         all_positions = all_positions[:n_gal]
         n_returned = int(all_positions.shape[1]) // int(n_samples)
         all_divergent = all_divergent[:n_gal]
@@ -2487,12 +2475,28 @@ class _CatalogFitterOriginal:
         health_records, flagged = health.catalog_diagnostics(
             all_positions, all_divergent, n_returned, n_samples, health_names
         )
+        depth_stats = [{} for _ in range(n_gal)]
+        if all_expansions is not None:
+            for i in range(n_gal):
+                depth_stats[i] = _tree_depth_stats(all_expansions[i], max_num_doublings)
+                if problem := tree_depth_problem(depth_stats[i]["frac_max_depth"]):
+                    # The record's list is the one ``flagged`` holds for a flagged galaxy.
+                    health_records[i]["convergence_problems"].append(problem)
+                    flagged[i] = health_records[i]["convergence_problems"]
         if flagged:
             shown = "; ".join(f"galaxy {i}: {', '.join(p)}" for i, p in list(flagged.items())[:5])
             more = f" (and {len(flagged) - 5} more)" if len(flagged) > 5 else ""
             health.warn_once(f"CatalogFitter/{method_tag}", [f"{shown}{more}"], stacklevel=2)
 
-        quality_notes = [_quality_note(record) for record in health_records]
+        # A clear failure has the run's own warning above; Catalog.fit reports the notes once.
+        quality_notes = [
+            None
+            if record["convergence_problems"]
+            else record_quality_note(
+                record, divergence_note(record.get("divergent_fraction", 0.0))
+            )
+            for record in health_records
+        ]
 
         posteriors = []
         for i in range(n_gal):
@@ -2525,6 +2529,7 @@ class _CatalogFitterOriginal:
                     **health_records[i],
                     # Only when there is one: a None entry cannot be saved, and says so per file.
                     **({"convergence_note": quality_notes[i]} if quality_notes[i] else {}),
+                    **depth_stats[i],
                     # Same three keys ``run_chees`` records for a single fit, so
                     # a catalog galaxy and a single fit of it report their
                     # geometry the same way. ``metric_condition`` is 1.0 with

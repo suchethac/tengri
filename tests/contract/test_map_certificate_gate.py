@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """The MAP certificate runs only when scipy's stop needs checking (#3530).
 
-``_certify_map_point`` re-evaluates the gradient at scipy's point and, for a converged
-fit, returns at once. The dispatch must not call it at all in that case: on a warm
-quickstart fit the call cost about 0.6 s of compile-cache reload for a gradient that
-was already known to be small. The contract pinned here:
+The gate reads the value and gradient the fit already has at scipy's point. For a converged
+fit it accepts that point without the certificate, whose program would cost a compile. The
+contract pinned here:
 
 * scipy converged (success, max |grad| < gtol): ``_certify_map_point`` is not called;
 * scipy reported failure, or the reported point has max |grad| >= gtol:

@@ -251,6 +251,20 @@ def test_one_dead_galaxy_among_healthy_ones_is_named():
     assert not records[2]["convergence_problems"]
 
 
+def test_a_galaxy_with_more_than_five_percent_divergent_draws_is_named():
+    """The same limit as a single fit: 5 % passes, above it the galaxy is flagged."""
+    from tengri.inference.sampling.health import catalog_diagnostics
+
+    n_chains, n_samples = 2, 500
+    positions = np.random.default_rng(5).normal(size=(2, n_chains * n_samples, 2))
+    divergent = np.zeros((2, n_chains * n_samples), dtype=bool)
+    divergent[0, :50] = True
+    divergent[1, :51] = True
+    records, flagged = catalog_diagnostics(positions, divergent, n_chains, n_samples, ["a", "b"])
+    assert list(flagged) == [1], flagged
+    assert "above 5%" in records[1]["convergence_problems"][0]
+
+
 def test_the_chain_axis_of_a_galaxy_is_the_leading_one():
     """A bad chain among good ones is read as one chain, not smeared over the others."""
     from tengri.inference.sampling.health import catalog_diagnostics

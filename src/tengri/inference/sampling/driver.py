@@ -380,11 +380,18 @@ def _judged(
     moved; variational ones the ELBO trace's relative change; a low-rank metric its rank
     against D. The estimators and thresholds are the repo's (see :mod:`.health`).
     """
-    from tengri.inference.sampler_health import smc_ess_problem
+    from tengri.inference.sampler_health import (
+        geometry_problems,
+        quality_message,
+        record_quality_note,
+        smc_ess_problem,
+        tree_depth_problem,
+    )
     from tengri.inference.sampling import health
 
     record: dict = {}
     problems: list[str] = []
+    note = None
     diag = result.diagnostics
     if sampler.kind in ("chain", "ensemble"):
         names = health.element_names(target.layout)
@@ -399,16 +406,31 @@ def _judged(
             problems.append(f"the adapted step size collapsed to {step:.3g}")
         if sampler.name == "smc" and (problem := smc_ess_problem(diag)):
             problems.append(problem)
+        if "frac_max_depth" in diag and (problem := tree_depth_problem(diag["frac_max_depth"])):
+            problems.append(problem)
+        # Above the dead-chain share ``chain_diagnostics`` has already named the divergences.
+        share = record.get("divergent_fraction")
+        dead = share is not None and share > health.DEAD_DIVERGENT_FRACTION
+        geometry, note = geometry_problems(None if dead else share, diag.get("ebfmi_per_chain"))
+        problems += geometry
+        if note and problems:
+            # One warning per run: a divergent share that only misses the bar rides along.
+            problems, note = [*problems, note], None
         if "lowrank_rank" in diag:
             extra, more = health.lowrank_diagnostics(
                 diag["lowrank_rank"], diag["lowrank_weakest_log_lambda"], diag["lowrank_dim"]
             )
             record.update(extra)
             problems += more
+        if not problems and sampler.name != "smc":
+            note = record_quality_note(record, note)
     elif sampler.kind == "variational" and "elbo_history" in diag:
         record, problems = health.elbo_diagnostics(diag["elbo_history"])
     record["convergence_problems"] = problems
+    record["convergence_note"] = note
     result = dataclasses.replace(result, diagnostics={**diag, **record})
     if cfg["health_warnings"]:
         health.warn_once(f"{sampler.name}", problems)
+        if note:
+            warnings.warn(quality_message(sampler.name, note), UserWarning, stacklevel=2)
     return result

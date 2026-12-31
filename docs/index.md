@@ -5,9 +5,24 @@
     A differentiable framework for high-dimensional Bayesian inference
     from galaxy spectral energy distributions.
   </p>
+  <p class="tg-hero__badges">
+    <a href="https://pypi.org/project/astro-tengri/"><img
+      src="https://img.shields.io/pypi/v/astro-tengri?include_prereleases" alt="PyPI" /></a>
+    <a href="https://pepy.tech/projects/astro-tengri"><img
+      src="https://img.shields.io/pepy/dt/astro-tengri" alt="Downloads" /></a>
+  </p>
 </div>
 
-Tengri is a panchromatic galaxy SED inference library in JAX. One forward model covers stellar populations, dust, nebular emission, AGN, and IGM, from X-rays to radio. Inference backends plug in as registrations: optimizers from `optax`, samplers from `BlackJAX`, variational inference from `NIFTy.re`. Gradients are exact.
+Tengri is written in JAX and built around three requirements:
+
+- **Speed.** The forward model is JIT-compiled and runs on CPU or GPU, fast
+  enough for catalog-scale fits.
+- **Flexible modeling choices.** Stellar populations, dust, nebular emission,
+  AGN, IGM, radio, and X-ray are modular components. Each can be swapped or
+  extended, so the code is a platform for building physics models and testing
+  systematics.
+- **Gradients.** Exact gradients make inference practical in high-dimensional
+  models.
 
 Pre-1.0: the public API is still moving in places.
 

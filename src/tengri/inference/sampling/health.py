@@ -16,7 +16,7 @@ import jax
 import numpy as np
 
 from tengri.analysis.diagnostics.autocorrelation import _pooled_chain_info, split_rhat
-from tengri.inference.sampler_health import ess_problem, rhat_problem
+from tengri.inference.sampler_health import divergence_problem, ess_problem, rhat_problem
 
 #: Fraction of divergent steps above which a chain is dead rather than merely inexact: it
 #: reports divergence on most of its steps and goes nowhere.
@@ -234,6 +234,10 @@ def catalog_diagnostics(positions, divergent, n_chains, n_samples, names):
             names,
             divergent=divergent[index].reshape(n_chains, n_samples),
         )
+        # Above the dead-chain share ``chain_diagnostics`` has already named the divergences.
+        share = record.get("divergent_fraction", 0.0)
+        if share <= DEAD_DIVERGENT_FRACTION and (problem := divergence_problem(share)):
+            found.append(problem)
         records.append({**record, "convergence_problems": found})
         if found:
             flagged[index] = found

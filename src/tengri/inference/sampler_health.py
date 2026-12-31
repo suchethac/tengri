@@ -47,15 +47,23 @@ TREE_DEPTH_SATURATION_WARN = 0.5
 #: Bulk ESS, summed over the chains, at or below which a chain sampler misses the quality bar.
 ESS_TOTAL_MIN = 400.0
 
-#: Share of divergent draws above which a chain sampler misses the quality bar.
+#: Share of kept draws that ended in a divergence above which a run misses the usual quality
+#: bar. A divergence marks a place the sampler could not follow, so draws are missing around it.
 DIVERGENT_FRACTION_MAX = 0.01
+
+#: Share of divergent draws above which the run is a clear failure. The same value as the
+#: ``divergence_fail_pct`` tier of :mod:`tengri.analysis.plotting.convergence`.
+DIVERGENT_FRACTION_WARN = 0.05
+
+#: E-BFMI of the worst chain below which the run is flagged (Betancourt 2016, arXiv:1604.00695).
+EBFMI_WARN = 0.3
 
 #: The bar and the usual remedy, as the messages state them.
 _BAR_TEXT = (
     f"R-hat below {RHAT_MAX}, ESS above {ESS_TOTAL_MIN:g}, "
     f"at most {DIVERGENT_FRACTION_MAX:.0%} divergent draws"
 )
-_REMEDY_TEXT = "A longer run (higher n_warmup and n_samples) may help."
+_REMEDY_TEXT = "A longer run (higher n_warmup and n_samples) may improve R-hat and ESS."
 
 #: Backend key of the tempered SMC sampler, which uses the particle ESS.
 _SMC_BACKEND = "mcmc_smc"
@@ -126,6 +134,44 @@ def tree_depth_problem(frac_max_depth: float) -> str | None:
     return None
 
 
+_DIVERGENCE_REMEDY = "reparametrize the model or tighten its priors, or raise target_accept_rate"
+
+
+def divergence_problem(fraction: float) -> str | None:
+    """Describe a divergent share of the kept draws above :data:`DIVERGENT_FRACTION_WARN`."""
+    if fraction <= DIVERGENT_FRACTION_WARN:
+        return None
+    # A NaN share fails the comparison above and is reported, never read as a clean run.
+    return (
+        f"{fraction:.1%} of draws ended in a divergence (above {DIVERGENT_FRACTION_WARN:.0%}): "
+        "the sampler could not follow the posterior, so do not trust its tails; "
+        f"{_DIVERGENCE_REMEDY}"
+    )
+
+
+def divergence_note(fraction: float) -> str | None:
+    """Describe a divergent share between the quality bar and the clear-failure threshold."""
+    if not DIVERGENT_FRACTION_MAX < fraction <= DIVERGENT_FRACTION_WARN:
+        return None
+    return (
+        f"{fraction:.1%} of draws ended in a divergence (above {DIVERGENT_FRACTION_MAX:.0%}): "
+        f"the tails of the posterior may be cut short; {_DIVERGENCE_REMEDY}"
+    )
+
+
+def ebfmi_problem(ebfmi_per_chain) -> str | None:
+    """Describe a chain whose E-BFMI is below :data:`EBFMI_WARN` or is not finite."""
+    values = np.asarray(ebfmi_per_chain, dtype=float).ravel()
+    if values.size == 0 or np.all(values >= EBFMI_WARN):
+        return None
+    # np.min keeps a NaN, so a chain whose E-BFMI could not be computed is the worst one.
+    return (
+        f"E-BFMI {float(np.min(values)):.2f} in the worst chain (below {EBFMI_WARN}): the chains "
+        "cross the posterior too slowly to reach its tails, so do not trust tail summaries; "
+        "reparametrize the model or tighten its priors"
+    )
+
+
 def smc_ess_problem(diagnostics: dict) -> str | None:
     """Describe the SMC particle-ESS failure, or None when the population is healthy."""
     ancestor = diagnostics.get("min_ancestor_ess")
@@ -177,18 +223,12 @@ def _problems(posterior, backend: str) -> tuple[list[str], list[str], float | No
 
     mild = []
     if backend != _SMC_BACKEND and columns:
-        n_divergent = diagnostics.get("n_divergent")
-        n_draws = next(iter(columns.values())).size
-        mild = quality_bar_problems(
-            worst_rhat,
-            None if worst_ess is None else worst_ess[:2],
-            None if n_divergent is None else float(n_divergent) / n_draws,
-        )
+        mild = quality_bar_problems(worst_rhat, None if worst_ess is None else worst_ess[:2])
     return strong, mild, None if worst_rhat is None else worst_rhat[0]
 
 
-def quality_bar_problems(rhat=None, ess=None, divergent_fraction=None) -> list[str]:
-    """Short phrases for the parts of the usual quality bar a chain-sampler run misses.
+def quality_bar_problems(rhat=None, ess=None) -> list[str]:
+    """Short phrases for the R-hat and ESS bars a chain-sampler run misses.
 
     Parameters
     ----------
@@ -196,8 +236,6 @@ def quality_bar_problems(rhat=None, ess=None, divergent_fraction=None) -> list[s
         Largest split R-hat [dimensionless] and its parameter.
     ess : tuple of (float, str), optional
         Smallest bulk ESS [draws] and its parameter.
-    divergent_fraction : float, optional
-        Share of the draws that were divergent [dimensionless].
 
     Returns
     -------
@@ -209,9 +247,56 @@ def quality_bar_problems(rhat=None, ess=None, divergent_fraction=None) -> list[s
         found.append(f"R-hat {rhat[0]:.3f} for '{rhat[1]}'")
     if ess is not None and ess[0] <= ESS_TOTAL_MIN:
         found.append(f"ESS {ess[0]:.0f} for '{ess[1]}'")
-    if divergent_fraction is not None and divergent_fraction > DIVERGENT_FRACTION_MAX:
-        found.append(f"{divergent_fraction:.1%} divergent draws")
     return found
+
+
+def record_quality_note(record: dict, divergence: str | None = None) -> str | None:
+    """Quality-bar text of a ``chain_diagnostics`` record, or None when it meets the bar.
+
+    ``divergence`` is the note of :func:`geometry_problems`, added to the R-hat and ESS phrases.
+    """
+
+    def worst(key):
+        return (record[key], record[f"{key}_param"]) if key in record else None
+
+    found = quality_bar_problems(worst("rhat_max"), worst("ess_bulk_min"))
+    return "; ".join([*found, divergence] if divergence else found) or None
+
+
+def quality_message(label: str, note: str) -> str:
+    """Return the warning text of a run that only misses the usual quality bar."""
+    return f"{label}: the run misses the usual quality bar ({_BAR_TEXT}): {note}. {_REMEDY_TEXT}"
+
+
+def geometry_problems(
+    divergent_fraction=None, ebfmi_per_chain=None
+) -> tuple[list[str], str | None]:
+    """Divergence and E-BFMI verdicts of a run, which running longer does not cure.
+
+    Parameters
+    ----------
+    divergent_fraction : float, optional
+        Share of the kept draws that ended in a divergence [dimensionless].
+    ebfmi_per_chain : array_like, shape (n_chains,), optional
+        E-BFMI of each chain [dimensionless].
+
+    Returns
+    -------
+    problems : list of str
+        Clear failures: a share above :data:`DIVERGENT_FRACTION_WARN`, an E-BFMI below
+        :data:`EBFMI_WARN`.
+    note : str or None
+        The divergent share when it only misses the quality bar
+        (:data:`DIVERGENT_FRACTION_MAX`); never set together with the divergence failure.
+    """
+    problems, note = [], None
+    if divergent_fraction is not None:
+        note = divergence_note(divergent_fraction)
+        if problem := divergence_problem(divergent_fraction):
+            problems.append(problem)
+    if ebfmi_per_chain is not None and (problem := ebfmi_problem(ebfmi_per_chain)):
+        problems.append(problem)
+    return problems, note
 
 
 def warn_catalog_quality(posteriors, *, backend: str, refusals=None) -> None:
@@ -257,20 +342,34 @@ def warn_catalog_quality(posteriors, *, backend: str, refusals=None) -> None:
     )
 
 
+def _divergent_share(diagnostics: dict) -> float | None:
+    """Share of the kept draws that diverged, or None when the backend reports none."""
+    mask = diagnostics.get("divergent_mask")
+    if mask is not None and np.size(mask):
+        return float(np.mean(np.asarray(mask, bool)))
+    # Low-rank NUTS and ChEES record the count alone.
+    if diagnostics.get("n_divergent") is None or not diagnostics.get("n_samples"):
+        return None
+    from tengri.inference.backends.mcmc._shared import total_draws
+
+    n_total = total_draws(diagnostics, n_samples=diagnostics["n_samples"])
+    return float(diagnostics["n_divergent"]) / n_total
+
+
 def check_sampler_convergence(posterior, *, backend: str, warn_quality: bool = True):
     """Warn once when a finished MCMC or SMC run is not supported by its draws.
 
     A clear failure (split R-hat above :data:`RHAT_WARN`, bulk ESS below
-    :data:`ESS_FRACTION_WARN` of the draws, saturated trees, non-finite draws, or a
-    degenerate SMC population) emits one :class:`RuntimeWarning` naming the backend and
-    the worst parameter. The text is recorded in ``posterior.diagnostics`` under
-    ``"convergence_warning"``, which is ``None`` otherwise.
+    :data:`ESS_FRACTION_WARN` of the draws, saturated trees, non-finite draws, more than
+    :data:`DIVERGENT_FRACTION_WARN` divergent draws, a chain's E-BFMI below
+    :data:`EBFMI_WARN`, or a degenerate SMC population) emits one :class:`RuntimeWarning`
+    naming the backend and the worst parameter. The text is recorded in
+    ``posterior.diagnostics`` under ``"convergence_warning"``, which is ``None`` otherwise.
 
     A run without a clear failure that misses the usual quality bar (split R-hat at or
     above :data:`RHAT_MAX`, bulk ESS at or below :data:`ESS_TOTAL_MIN`, or a share of
     divergent draws above :data:`DIVERGENT_FRACTION_MAX`) emits one :class:`UserWarning`
     instead. Its text is recorded under ``"convergence_note"``, which is ``None`` otherwise.
-
     The sampling itself is not touched.
 
     Parameters
@@ -293,29 +392,34 @@ def check_sampler_convergence(posterior, *, backend: str, warn_quality: bool = T
         return posterior
 
     strong, mild, rhat_max = _problems(posterior, backend)
+    diagnostics = posterior.diagnostics or {}
+    geometry, divergence = geometry_problems(
+        _divergent_share(diagnostics), diagnostics.get("ebfmi_per_chain")
+    )
+    divergence = [divergence] if divergence else []
     message = None
     note = None
-    if strong:
+    if strong or geometry:
+        # One warning per run: a divergent share that only misses the bar rides along.
         message = (
             f"{backend}: the run does not support its posterior summaries: "
-            f"{'; '.join(strong)}. The draws have not mixed or carry too little "
-            "information. Run longer or with more warmup, or use a sampler that mixes "
-            "for this model (mcmc_nuts for a low-dimensional target)."
+            f"{'; '.join(strong + geometry + divergence)}."
         )
-        warnings.warn(message, RuntimeWarning, stacklevel=3)
-    elif mild:
-        note = "; ".join(mild)
-        if warn_quality:
-            warnings.warn(
-                f"{backend}: the run misses the usual quality bar ({_BAR_TEXT}): "
-                f"{note}. {_REMEDY_TEXT}",
-                UserWarning,
-                stacklevel=3,
+        if strong:
+            message += (
+                " The draws have not mixed or carry too little "
+                "information. Run longer or with more warmup, or use a sampler that mixes "
+                "for this model (mcmc_nuts for a low-dimensional target)."
             )
+        warnings.warn(message, RuntimeWarning, stacklevel=3)
+    elif mild or divergence:
+        note = "; ".join(mild + divergence)
+        if warn_quality:
+            warnings.warn(quality_message(backend, note), UserWarning, stacklevel=3)
 
     posterior.diagnostics = {
         **({} if rhat_max is None else {"rhat_max": rhat_max}),
-        **(posterior.diagnostics or {}),
+        **diagnostics,
         "convergence_warning": message,
         "convergence_note": note,
     }
