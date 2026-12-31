@@ -33,7 +33,7 @@ EDGES = {
 
 
 @functools.cache
-def _model(name, dust, approx):
+def _model(name, dust, approx, neb_type="cue"):
     from tengri import (
         DEFAULT,
         FREE,
@@ -46,7 +46,7 @@ def _model(name, dust, approx):
         load_ssp,
     )
 
-    neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
+    neb = {"type": neb_type, "all_params": Fixed(DEFAULT)}
     extra = {}
     if name == "shock_frac":
         extra["shock"] = {"type": "mappings", "frac": FREE, "all_params": Fixed(DEFAULT)}
@@ -114,8 +114,21 @@ def _helper_derivative_ratio(name, x, step):
 )
 def test_gradient_at_a_dark_line_edge_matches_the_one_sided_difference(name, dust, approx):
     """Forward and reverse derivatives at the edge follow the one-sided finite difference."""
+    _check_edge_gradient(name, _model(name, dust, approx))
+
+
+@pytest.mark.gradient
+@pytest.mark.parametrize("approx", ["exact", "wave_precomp"])
+@pytest.mark.parametrize("dust", ["none", "two_component"])
+@pytest.mark.parametrize("name", ["neb_fesc", "neb_fdust_frac"])
+def test_gutkin16_gradient_where_all_ionizing_photons_are_lost(name, dust, approx):
+    """Gutkin16 carries the same edge slope, with no NaN from the log of a zero share (#4427)."""
+    _check_edge_gradient(name, _model(name, dust, approx, neb_type="gutkin16"))
+
+
+def _check_edge_gradient(name, model):
+    """Compare both derivative modes at the edge of ``name`` with the one-sided difference."""
     edge, step = EDGES[name]
-    model = _model(name, dust, approx)
     flux = _flux(model, name)
     x = jnp.float64(edge)
     want = np.asarray((flux(x + step) - flux(x)) / step)

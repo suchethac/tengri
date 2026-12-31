@@ -435,10 +435,10 @@ class Gutkin16Backend(NebularBackendDefaults):
         log_w = jnp.where(positive, jnp.log10(jnp.where(positive, young_w, 1.0)), -jnp.inf)
         return _log10_sum_of_finite(log_w + log_qh)
 
-    def _log_lyc_share(self, neb_fesc, neb_fdust_frac):
-        """``log10`` of the LyC k-factor from the escape and dust shares."""
+    def _lyc_share(self, neb_fesc, neb_fdust_frac):
+        """LyC k-factor from the escape and dust shares [dimensionless]."""
         _, f_dust, _ = lyc_shares(neb_fesc, neb_fdust_frac)
-        return jnp.log10(lyc_dust_escape_factor(neb_fesc, f_dust))
+        return lyc_dust_escape_factor(neb_fesc, f_dust)
 
     def predict_nebular_line_luminosities(
         self,
@@ -526,16 +526,18 @@ class Gutkin16Backend(NebularBackendDefaults):
         log_line_per_qh = library_lookup(grid.log_line_per_qh, axes, point)
 
         log_qh = self._log_ionizing_rate(ssp_weights, ssp_log_ages_yr, log_z)
-        log_k = self._log_lyc_share(neb_fesc, neb_fdust_frac)
-        # erg/photon * photons/s = erg/s, then to Lsun. Summed in log10 throughout.
-        log_lines_lsun = log_line_per_qh + log_qh + log_k - jnp.log10(_LSUN_ERG)
+        k = self._lyc_share(neb_fesc, neb_fdust_frac)
+        # erg/photon * photons/s = erg/s, then to Lsun. The table terms are
+        # summed in log10. The LyC share stays linear: it is 0 when every
+        # ionizing photon is lost, where log10 has no gradient.
+        log_lines_lsun = log_line_per_qh + log_qh - jnp.log10(_LSUN_ERG)
         log_lya_lsun = log_lines_lsun[self._hbeta_index] + np.log10(LYA_OVER_HB_CASE_B)
         log_all = jnp.concatenate([log_lines_lsun, jnp.reshape(log_lya_lsun, (1,))])
 
         wavelengths = jnp.concatenate(
             [jnp.asarray(grid.line_wavelengths_aa), jnp.array([LYA_WAVE_AA])]
         )
-        luminosities = apply_lya_escape(pow10(log_all), wavelengths, neb_fesc_lya)
+        luminosities = apply_lya_escape(k * pow10(log_all), wavelengths, neb_fesc_lya)
         return wavelengths, luminosities
 
     def published_line_wavelengths(self, *, cloudyfsps_only: bool = False) -> np.ndarray:
@@ -599,12 +601,13 @@ class Gutkin16Backend(NebularBackendDefaults):
         if self.continuum == "none":
             return jnp.zeros_like(jnp.asarray(ssp_wave))
         log_qh = self._log_ionizing_rate(ssp_weights, ssp_log_ages_yr, log_z)
-        log_k = self._log_lyc_share(neb_fesc, neb_fdust_frac)
-        return compute_analytic_nebular_continuum(
+        k = self._lyc_share(neb_fesc, neb_fdust_frac)
+        continuum = compute_analytic_nebular_continuum(
             jnp.asarray(ssp_wave),
             log_z_abs=log_z,
-            log10_q_h=sub_sed_unit(log_qh + log_k, sed_unit_log10),
+            log10_q_h=sub_sed_unit(log_qh, sed_unit_log10),
         )
+        return k * continuum
 
     def split_nebular(self, call: dict, template_data):
         """Return ``(continuum, line_wave, line_lum)`` for ``split_sed``, all in Lsun units.
