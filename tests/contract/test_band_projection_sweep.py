@@ -385,7 +385,6 @@ def test_convention_is_required_outside_the_public_entry_points():
 #: band). Strict xfail, so the cell flips to a failure when the defect is fixed.
 _F32_ON_MAIN = {
     "radio": "float32 overflow while casting the radio band table (also on origin/main)",
-    "dust_emission": "float32 overflow casting the dust-emission table (also on origin/main)",
     "cloudy_grid": "non-finite float32 CLOUDY band table (also on origin/main)",
 }
 
