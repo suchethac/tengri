@@ -1921,7 +1921,7 @@ def create_skirtor_raw_total_from_grid(grid_path: str) -> Callable:
 
     Notes
     -----
-    **JIT-compatible**: yes, pure-JAX triweight interpolation; grid load cached.
+    **JIT-compatible**: yes, node-exact PCHIP interpolation; grid load cached.
     """
     import h5py
 

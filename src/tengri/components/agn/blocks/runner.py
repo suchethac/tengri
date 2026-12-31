@@ -1897,7 +1897,7 @@ agn_torus_block, agn_attenuation_block : str
                     else jnp.where(_agn_fracAGN > 0.0, 1.0, _sight.transmission)
                 )
     elif agn_torus_block not in _SELF_CONTAINED_TORI | LIBRARY_GEOMETRY_TORI:
-        # The generic tori read the same Type-1/2 weight, one width in cos i, as the dusty-
+        # The generic tori read the same hard Type-1/2 step in cos i as the dusty-
         # screen tori and the polar mask: Type 1 iff i < 90 - agn_theta_torus. The
         # AGNfitter-rX library tori take no mask: their library already carries the
         # sightline, and their disc is obscured by agn_ebv_disc alone (#4129).
