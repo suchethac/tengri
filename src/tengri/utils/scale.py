@@ -915,6 +915,20 @@ def log10_magnitude(value):
     return jnp.where(finite, zero_or_log, jnp.inf)
 
 
+#: Stand-in peak of an all-zero ``arr`` in :func:`apply_log10_scale` [units of ``arr``],
+#: for scales that raise a luminosity to erg/s (+30 to +45 dex).
+ZERO_PEAK_LUMINOSITY = 1e-8
+
+#: The same stand-in for scales that dim a luminosity to a flux (about -40 to -60 dex).
+ZERO_PEAK_DIMMING = 1e25
+
+#: The same stand-in for the inverse, flux to luminosity (about +40 to +60 dex).
+ZERO_PEAK_UNDIMMING = 1e-25
+#: The same stand-in for a quantity computed per unit luminosity and scaled by
+#: ``log10(L)`` [erg/s], up to about +55 dex (dust infrared luminosities pass 48 dex).
+ZERO_PEAK_PER_LUMINOSITY = 1e-18
+
+
 @partial(jax.custom_jvp, nondiff_argnums=(0,))
 def _pow10_in_unit(unit_log2, x):
     """``2**unit_log2 * 10**x``, with a derivative formed at the scaled magnitude.
@@ -931,7 +945,7 @@ def _pow10_in_unit_jvp(unit_log2, primals, tangents):
     return value, value * (LN10 * tangents[0])
 
 
-def apply_log10_scale(arr, log10_scale, *, unit_log2=0):
+def apply_log10_scale(arr, log10_scale, *, zero_peak=ZERO_PEAK_LUMINOSITY, unit_log2=0):
     """Return ``arr * 10**log10_scale`` without out-of-range intermediates.
 
     Parameters
@@ -942,6 +956,10 @@ def apply_log10_scale(arr, log10_scale, *, unit_log2=0):
         Base-10 log of the multiplicative factor [dimensionless]. May be far
         outside the dtype range (e.g. -58); only the *net* result must be
         representable.
+    zero_peak : float, optional
+        Stand-in for the peak of an all-zero ``arr`` [units of ``arr``]. It does
+        not enter a non-zero ``arr``. Default :data:`ZERO_PEAK_LUMINOSITY`;
+        pass :data:`ZERO_PEAK_DIMMING` for a luminosity-to-flux scale.
     unit_log2 : int, optional
         log2 of a further static factor on the result, exact: the result equals
         ``2**unit_log2`` times the result without it, bit for bit, wherever the latter is a
@@ -958,6 +976,10 @@ def apply_log10_scale(arr, log10_scale, *, unit_log2=0):
     -----
     JIT/grad/vmap-safe. Factors ``arr`` by its peak so the exponentiated scale
     is applied to an O(1) array; the peak's decades are folded into the exponent.
+    An all-zero ``arr`` has value 0 and derivative ``10**log10_scale``.
+    ``zero_peak`` stands in for its peak, so in float32 that derivative is exact
+    for ``log10_scale + log10(zero_peak)`` within about [-37, 38], and the value
+    stays 0 rather than NaN while the sum is below 38 (#1206).
 
     The peak is held under ``stop_gradient`` (#1415). It is a pure factorization
     constant; ``(arr/p) * 10**(s + log10 p)`` equals ``arr * 10**s`` for *any*
@@ -1001,14 +1023,8 @@ def apply_log10_scale(arr, log10_scale, *, unit_log2=0):
     # arr passes through as an empty result instead of a trace-time error.
     peak = jax.lax.stop_gradient(jnp.max(jnp.abs(arr), initial=0.0))
     usable = peak > 0
-    safe_peak = jnp.where(usable, peak, jnp.ones_like(peak))
-    # With no peak to fold in, the exponent would collapse to the raw
-    # ``log10_scale``. That is fine in float64, but a dust-luminosity scale
-    # (~43 dex) overflows float32, and ``0 * inf`` is NaN: so an all-zero
-    # array would scale to NaN rather than to zero (#1206). Zeroing the
-    # exponent keeps the identity ``0 * 10**s == 0`` at every scale, and costs
-    # nothing when there is a peak.
-    net = jnp.where(usable, log10_scale + jnp.log10(safe_peak), jnp.zeros_like(peak))
+    safe_peak = jnp.where(usable, peak, jnp.full_like(peak, zero_peak))
+    net = log10_scale + jnp.log10(safe_peak)
     factor = pow10(net) if unit_log2 == 0 else _pow10_in_unit(unit_log2, net)
     return (arr / safe_peak) * factor
 
@@ -1043,7 +1059,9 @@ def apply_flux_scale(lnu, redshift, distance):
     because it is outside the float32 range on its own.
     """
     d, unit_log2 = distance if isinstance(distance, ScaledDistance) else (distance, 0)
-    return apply_log10_scale(lnu, log10_flux_scale(redshift, d), unit_log2=unit_log2)
+    return apply_log10_scale(
+        lnu, log10_flux_scale(redshift, d), zero_peak=ZERO_PEAK_DIMMING, unit_log2=unit_log2
+    )
 
 
 #: Default cotangent boost for :func:`loss_scaled_grad` [dimensionless].

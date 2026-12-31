@@ -2724,6 +2724,7 @@ class CueBackend(NebularBackendDefaults):
         template_data: Any | None = None,
         *,
         _fixed_line_cells=None,
+        _lines_sink: list | None = None,
         sed_unit_log10: float = 0.0,
         **neb_params,
     ) -> jnp.ndarray:
@@ -2819,9 +2820,15 @@ class CueBackend(NebularBackendDefaults):
 
         # Add emission lines via the shared renderer: Gaussians of the
         # lines' velocity widths integrated over the grid cells (a width of 0 is a delta).
-        neb_sed = cont_lsun + render_nebular_lines(
+        lines_lsun = render_nebular_lines(
             line_wav, line_lum, ssp_wave, line_sigma_kms, _fixed_cells=_fixed_line_cells
         )
+        if _lines_sink is not None:
+            # Trace-time hand-off of the rendered lines (waves, [Lsun], their deposit on the
+            # grid) to the caller, so the exact band projection reads the lines this SED holds
+            # without a second forward or render.
+            _lines_sink.append((line_wav, line_lum, lines_lsun))
+        neb_sed = cont_lsun + lines_lsun
 
         # Convert from internal Lsun/Hz to erg/s/Hz (to erg/s/Hz / U when the float32 SED unit
         # is active, #1388: an exact power of two, so float64 with unit 0.0 is unchanged).

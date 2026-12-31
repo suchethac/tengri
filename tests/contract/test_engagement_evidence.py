@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from tengri import DEFAULT, Fixed, SEDModel
@@ -11,6 +13,9 @@ from tengri.forward.precompute.band_table import Decline
 from tengri.forward.precompute_report import engagement_reports, precompute_engagement_report
 
 pytestmark = pytest.mark.contract
+
+#: The only thing the top-up reads off the fitter.
+_PHOTOMETRY_FIT = SimpleNamespace(data_type="photometry")
 
 
 @pytest.mark.parametrize("bad", [None, "", "   ", 3])
@@ -133,7 +138,7 @@ def test_add_feature_precomp_lets_a_bug_propagate(
     monkeypatch.setattr(fitter, "_memoized_approx_clone", broken)
     model = _eb_model(ssp_data_wne, synthetic_tophat_obs, approx=None)
     with pytest.raises(type(bug), match="bug"):
-        fitter.Fitter._add_feature_precomp(None, model)
+        fitter.Fitter._add_feature_precomp(_PHOTOMETRY_FIT, model)
 
 
 def test_add_feature_precomp_records_a_refusal_and_warns_with_its_reason(
@@ -146,7 +151,7 @@ def test_add_feature_precomp_records_a_refusal_and_warns_with_its_reason(
     _refusing_clone(monkeypatch, fitter, "nothing to tabulate")
     model = _eb_model(ssp_data_wne, synthetic_tophat_obs, approx=None)
     with pytest.warns(UserWarning, match="nothing to tabulate"):
-        out = fitter.Fitter._add_feature_precomp(None, model)
+        out = fitter.Fitter._add_feature_precomp(_PHOTOMETRY_FIT, model)
     assert out is model
     assert model.band_table_decline("approx", "feature_precomp") == Decline("nothing to tabulate")
 
@@ -307,5 +312,7 @@ def test_auto_records_non_composite_cue_decline(monkeypatch, mode, prefix, synth
     monkeypatch.setattr(fitter, "_has_line_adjacent_channel", lambda m: False)
     monkeypatch.setattr(fitter, "_feature_precomp_can_pay", lambda m, **kw: True)
     model = _cue_model(synthetic_tophat_obs, mode, approx=None)
-    assert fitter.Fitter._add_feature_precomp(None, model, warn_on_failure=False) is model
+    assert (
+        fitter.Fitter._add_feature_precomp(_PHOTOMETRY_FIT, model, warn_on_failure=False) is model
+    )
     assert model.band_table_decline("approx", "feature_precomp").reason.startswith(prefix)

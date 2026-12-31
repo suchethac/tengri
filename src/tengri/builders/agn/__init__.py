@@ -41,7 +41,7 @@ All 14 top-level AGN models are exposed as factories:
 - ``multicolor_agn``: Shakura-Sunyaev disc + 2-T torus (Kubota & Done 2018)
 - ``kubota_done``: outer-zone K&D disc + clumpy torus (alias for ``multicolor_agn``)
 - ``kubota_done_full``: full 3-zone K&D disc + torus + Comptonization
-- ``skirtor``: power-law disc + SKIRTOR clumpy torus
+- ``skirtor``: Stalevski+2016 disc + SKIRTOR clumpy torus (CIGALE ``skirtor2016``)
 - ``silva04``: power-law disc + Silva+04 smooth torus
 - ``cat3d_wind``: power-law disc + CAT3D-Wind clumpy torus
 - ``adaf``: ADAF + truncated disc + simple torus (low-luminosity)

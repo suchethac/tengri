@@ -123,7 +123,7 @@ def model(synthetic_ssp_wide, synthetic_tophat_obs):
     return SEDModel.build(
         ssp_data=synthetic_ssp_wide,
         observation=synthetic_tophat_obs,
-        sfh={"type": "dpl", "log_total_mass": Uniform(8, 12), "other_params": Fixed(DEFAULT)},
+        sfh={"type": "dpl", "log_total_mass": Uniform(8, 12), "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.1),
     )
 

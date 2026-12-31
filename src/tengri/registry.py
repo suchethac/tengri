@@ -1888,7 +1888,12 @@ def cite_components(obj=None) -> _RegistryTable:
     Examples
     --------
     >>> spec = tengri.Parameters(
-    ...     mean_sfh_type="dpl", agn_model="skirtor", dust_emission="dl07_tabulated"
+    ...     mean_sfh_type="dpl",
+    ...     agn_model="composable",
+    ...     agn_disc_block="skirtor",
+    ...     agn_torus_block="skirtor",
+    ...     agn_norm="cigale_joint",
+    ...     dust_emission="dl07_tabulated",
     ... )
     >>> tengri.cite_components(spec)
     >>>
@@ -2103,7 +2108,12 @@ def print_components_bibtex(obj=None) -> None:
     Examples
     --------
     >>> spec = tengri.Parameters(
-    ...     mean_sfh_type="dpl", agn_model="skirtor", dust_emission="dl07_tabulated"
+    ...     mean_sfh_type="dpl",
+    ...     agn_model="composable",
+    ...     agn_disc_block="skirtor",
+    ...     agn_torus_block="skirtor",
+    ...     agn_norm="cigale_joint",
+    ...     dust_emission="dl07_tabulated",
     ... )
     >>> tengri.print_components_bibtex(spec)
     @article{Stalevski_2016, ...}
@@ -3185,7 +3195,7 @@ def suggest_parameters(
     Examples
     --------
     >>> tengri.suggest_parameters(
-    ...     mean_sfh_type="dpl", agn_model="skirtor", dust_emission="dl07_tabulated"
+    ...     mean_sfh_type="dpl", agn_model="composable", dust_emission="dl07_tabulated"
     ... )
 
     >>> # Stochastic SFH with the IFT field
