@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""tengri: Differentiable SED fitting with IFT star formation history priors.
+"""tengri: differentiable galaxy SED inference.
 
 A modular, fully differentiable JAX pipeline:
 PSD-governed GP → SFH → DSPS SED → photometry/spectroscopy.

@@ -5,9 +5,13 @@ import jax
 import jax.numpy as jnp
 import pytest
 
+from tengri.inference.batched_spectro import fit_spectra_catalog_mcmc
 from tengri.inference.sampling.driver import run_sampler
 from tengri.inference.sampling.target import FlatTarget, LatentLayout
+from tengri.observation.batched import build_spectro_batches
 from tests._shared_mocks import mock_photometry
+from tests.contract.test_batched_spectro_loglik import _mock_catalog, _record
+from tests.contract.test_batched_spectrum_forward import _banded, _free_z_model
 
 pytestmark = pytest.mark.contract
 
@@ -79,3 +83,19 @@ def test_catalog_nuts_reports_cap(synthetic_ssp_wide, simple_observation):
 
     hmc = cat.fit(method="mcmc_hmc", **common)
     assert "frac_max_depth" not in hmc[0].diagnostics
+
+
+def test_spectrum_catalog_nuts_reports_cap(synthetic_ssp):
+    mock = _mock_catalog(synthetic_ssp)
+    template = _free_z_model(synthetic_ssp, mock[0]["wave"], _banded(mock[0]["wave"]))
+    batches = build_spectro_batches([_record(mock[0])], quantum=128, model=template)
+    kw = dict(n_warmup=20, n_burnin=0, n_samples=20, init="prior", seed=0, max_num_doublings=1)
+    nuts = fit_spectra_catalog_mcmc(template, batches, sampler="nuts", **kw)
+    hmc = fit_spectra_catalog_mcmc(template, batches, sampler="hmc", **kw)
+    assert len(nuts["tree_depth_diagnostics"]) == 1
+    d = nuts["tree_depth_diagnostics"][0]
+    assert d["frac_max_depth"] == 1.0
+    assert d["tree_depth_max"] == 1
+    assert len(d["convergence_problems"]) == 1
+    assert "tree depth at the cap" in d["convergence_problems"][0]
+    assert hmc["tree_depth_diagnostics"] == [{}]

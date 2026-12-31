@@ -65,9 +65,12 @@ _MET_CASES = {
             "bins",
             "bins_continuity",
             "massmap_lin",
-            "massmap_box",
         )
     },
+    # massmap_box: fix the start at its default (-2.0) so the two priors
+    # cannot cross (build refuses final < start, issue #4561); final stays
+    # free so a free metallicity history is still exercised.
+    "massmap_box": {"type": "massmap_box", "logzsol_start": Fixed(-2.0), "all_params": FREE},
 }
 #: A tabulated star formation and metallicity history, both rising to the present.
 _COSMIC_GYR = jnp.linspace(0.1, _AGE_AT_Z, 60)
