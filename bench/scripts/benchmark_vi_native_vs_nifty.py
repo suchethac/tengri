@@ -25,6 +25,7 @@ import os
 import sys
 import time
 from dataclasses import dataclass
+from datetime import date
 
 import jax
 import jax.numpy as jnp
@@ -43,7 +44,7 @@ jax.config.update("jax_enable_x64", True)
 import nifty8.re as _jft  # noqa: F401
 
 # Make package importable when run from repo root
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(_REPO_ROOT, "src"))
 
 from tengri import (
@@ -62,8 +63,8 @@ SSP_FILE = os.path.join(
     _REPO_ROOT, "data", "ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5"
 )
 WAVE_OBS = jnp.linspace(3800.0, 9200.0, 200)
-BENCH_DIR = os.path.join(_REPO_ROOT, "docs", "dev", "benchmarks")
-REPORT_FILE = os.path.join(BENCH_DIR, "2026-04-17_native_vs_nifty.md")
+BENCH_DIR = os.path.join(_REPO_ROOT, "bench", "reports")
+REPORT_FILE = os.path.join(BENCH_DIR, f"{date.today().isoformat()}_native_vs_nifty.md")
 
 PARAMETRIC_TOL_SIGMA = 0.25
 PARAMETRIC_SIGMA_RATIO = (0.8, 1.25)
