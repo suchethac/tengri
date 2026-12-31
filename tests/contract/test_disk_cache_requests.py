@@ -240,11 +240,15 @@ def test_ztable_version_is_10():
     assert _ZTABLE_CACHE_VERSION == 10
 
 
-def test_subband_version_is_5():
-    """_CACHE_VERSION in _subband_cache is 5 (4->5 for #3505: requests hash BandSpec.key())."""
+def test_subband_version_is_6():
+    """_CACHE_VERSION in _subband_cache is 6.
+
+    4->5 for #3505: requests hash BandSpec.key(). 5->6 for #4521: the asada25 damping wing
+    fades in over 5.8 < z < 6.
+    """
     from tengri.components.igm._subband_cache import _CACHE_VERSION
 
-    assert _CACHE_VERSION == 5
+    assert _CACHE_VERSION == 6
 
 
 def test_ionspec_version_is_5():
