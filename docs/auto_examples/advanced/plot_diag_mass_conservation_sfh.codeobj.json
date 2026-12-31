@@ -806,6 +806,27 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "SEDModel.predict_properties"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward._model_runtime",
+   "module_short": "tengri.forward._model_runtime",
+   "name": "_ModelRuntime.predict_properties"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward",
+   "module_short": "tengri.forward",
+   "name": "_ModelRuntime.predict_properties"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "_ModelRuntime.predict_properties"
   }
  ],
  "model.predict_sfh": [
@@ -829,6 +850,27 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "SEDModel.predict_sfh"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward._model_runtime",
+   "module_short": "tengri.forward._model_runtime",
+   "name": "_ModelRuntime.predict_sfh"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward",
+   "module_short": "tengri.forward",
+   "name": "_ModelRuntime.predict_sfh"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "_ModelRuntime.predict_sfh"
   }
  ],
  "norm": [
@@ -1360,7 +1402,7 @@
    "is_class": true,
    "is_explicit": false,
    "module": "tengri.parameters.priors",
-   "module_short": "tengri.parameters.priors",
+   "module_short": "tengri.parameters",
    "name": "Distribution"
   },
   {
@@ -1406,6 +1448,27 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "SEDModel.build"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "tengri.forward._model_runtime",
+   "module_short": "tengri.forward._model_runtime",
+   "name": "_ModelRuntime.build"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "tengri.forward",
+   "module_short": "tengri.forward",
+   "name": "_ModelRuntime.build"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "_ModelRuntime.build"
   },
   {
    "is_class": false,

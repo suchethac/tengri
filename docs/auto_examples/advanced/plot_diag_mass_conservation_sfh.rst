@@ -46,8 +46,8 @@ Reference: Mass conservation identity: M_formed = ∫ SFR(t) dt.
 
  .. code-block:: none
 
-    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.787 Gyr old at redshift 0. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.787 Gyr (e.g. MIST) to remove the approximation.
-      return cls(
+    /tengri/src/tengri/forward/sed_model.py:14981: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.787 Gyr old at redshift 0. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.787 Gyr (e.g. MIST) to remove the approximation.
+      model = cls(
 
 
 
@@ -187,7 +187,7 @@ Reference: Mass conservation identity: M_formed = ∫ SFR(t) dt.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 6.780 seconds)
+   **Total running time of the script:** (1 minutes 18.133 seconds)
 
 
 .. _sphx_glr_download_auto_examples_advanced_plot_diag_mass_conservation_sfh.py:
