@@ -7,6 +7,8 @@ import jax
 import jax.numpy as jnp
 import pytest
 
+from tests._jit_parity import assert_jit_matches_eager
+
 pytestmark = pytest.mark.bounds
 
 
@@ -66,11 +68,7 @@ class TestSigmoidMask:
         """_sigmoid_mask is JIT-compilable."""
         from tengri.components.agn.unified import _sigmoid_mask
 
-        @jax.jit
-        def _run(cos_inc):
-            return _sigmoid_mask(cos_inc, theta_torus=30.0)
-
-        result = _run(jnp.array(0.5))
+        result = assert_jit_matches_eager(_sigmoid_mask, jnp.array(0.5), theta_torus=30.0)
         assert jnp.isfinite(result)
 
     def test_gradient_wrt_cos_inc(self):

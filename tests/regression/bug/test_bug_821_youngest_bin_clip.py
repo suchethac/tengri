@@ -41,6 +41,7 @@ import pytest
 from tengri import DEFAULT, Fixed, SEDModel
 from tengri.components.stellar.component import _youngest_bin_lookback_multiplier
 from tengri.components.stellar.sps.dsps_wrapper import SSPData
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.regression_bug
 
@@ -87,7 +88,7 @@ def test_age_zero_template_is_noop():
 def test_multiplier_is_jit_safe_on_traced_grid():
     """The multiplier must trace cleanly when the SSP grid is a JIT argument (#821)."""
     lg = jnp.linspace(-3.5, 1.1, 20)
-    mult = jax.jit(_youngest_bin_lookback_multiplier)(lg)
+    mult = assert_jit_matches_eager(_youngest_bin_lookback_multiplier, lg)
     assert np.all(np.isfinite(np.asarray(mult)))
     assert float(mult[0]) > 1.0
 

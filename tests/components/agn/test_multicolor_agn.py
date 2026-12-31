@@ -4,11 +4,11 @@
 from __future__ import annotations
 
 import chex
-import jax
 import jax.numpy as jnp
 import pytest
 
 from tests._bounds import assert_non_negative
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.bounds
 
@@ -112,8 +112,5 @@ class TestMulticolorAgn:
         """multicolor_agn is JIT-compilable."""
         from tengri.components.agn.unified import multicolor_agn
 
-        @jax.jit
-        def _run(wave):
-            return multicolor_agn(wave, agn_log_lbol=10.42)
-
-        chex.assert_tree_all_finite(_run(wavelength))
+        result = assert_jit_matches_eager(multicolor_agn, wavelength, agn_log_lbol=10.42)
+        chex.assert_tree_all_finite(result)

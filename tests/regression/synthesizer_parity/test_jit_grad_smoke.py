@@ -34,6 +34,7 @@ pytestmark = pytest.mark.regression_paper
 from tengri.components.igm.igm import igm_transmission
 from tengri.utils.cosmology import luminosity_distance_mpc
 from tengri.utils.physics_constants import L_SUN as L_SUN_ERG
+from tests._jit_parity import assert_jit_matches_eager
 
 
 @pytest.fixture(scope="module")
@@ -115,13 +116,12 @@ def test_igm_transmission_jit_compatible(high_z_wavelength_grid):
     inference will fail at compile time.
     """
 
-    @jax.jit
     def compute_igm_tau(wave, z):
         return igm_transmission(wave, z)
 
     z = 5.0
     try:
-        tau = compute_igm_tau(high_z_wavelength_grid, z)
+        tau = assert_jit_matches_eager(compute_igm_tau, high_z_wavelength_grid, z)
         assert bool(jnp.all(jnp.isfinite(tau))), "JIT result has NaN/inf"
     except Exception as e:
         pytest.fail(f"P-24 BUG: IGM transmission is not JIT-compatible: {e}")

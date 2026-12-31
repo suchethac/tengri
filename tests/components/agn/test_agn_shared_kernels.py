@@ -21,6 +21,7 @@ from tengri.components.agn._phys import (
     ring_area,
 )
 from tests._grad_parity import assert_grad_matches_fd
+from tests._jit_parity import assert_jit_matches_eager
 
 
 @pytest.fixture()
@@ -64,7 +65,7 @@ class TestGaussianLineProfile:
 
     def test_jit_compatible(self, wavelength):
         result_eager = gaussian_line_profile(wavelength, 5007.0, 500.0)
-        result_jit = jax.jit(gaussian_line_profile, static_argnums=())(wavelength, 5007.0, 500.0)
+        result_jit = assert_jit_matches_eager(gaussian_line_profile, wavelength, 5007.0, 500.0)
         assert jnp.allclose(result_eager, result_jit)
 
     def test_grad_through_fwhm(self, wavelength):
@@ -140,7 +141,7 @@ class TestRingArea:
         assert jnp.isclose(a3, 2.0 * a1, rtol=1e-10)
 
     def test_jit_compatible(self):
-        result = jax.jit(ring_area)(1e12, 1e10, 0.5)
+        result = assert_jit_matches_eager(ring_area, 1e12, 1e10, 0.5)
         assert jnp.isfinite(result)
 
     def test_grad_through_cos_inc(self):

@@ -42,6 +42,7 @@ import pytest
 
 from tengri import make_log_age_grid
 from tengri.components.stellar.sfh.gp_sfh import drw_innovations_gp_from_xi
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.regression_bug
 
@@ -228,7 +229,7 @@ def test_descending_grid_is_still_jit_and_grad_safe(grids):
         gp_x, _ = drw_innovations_gp_from_xi(xi, sigma, tau, desc)
         return jnp.sum(gp_x**2)
 
-    val = jax.jit(summ)(0.7, 3e8)
+    val = assert_jit_matches_eager(summ, 0.7, 3e8)
     assert bool(jnp.isfinite(val))
     g_sigma, g_tau = jax.grad(summ, argnums=(0, 1))(0.7, 3e8)
     assert np.isfinite(float(g_sigma)) and float(g_sigma) != 0.0

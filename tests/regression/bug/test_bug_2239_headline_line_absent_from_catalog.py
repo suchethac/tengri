@@ -40,6 +40,7 @@ from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Uniform
 from tengri.components.nebular._balmer_series import BALMER_CASE_B_RATIOS_TO_HBETA
 from tengri.utils.batching import vmap_chunked
 from tests._data_skip import CUE_WEIGHTS, DATA_DIR, requires_cue_weights
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.regression_bug
 
@@ -189,7 +190,6 @@ def test_predict_properties_is_jit_safe_for_line_properties(_cue_fixture_availab
         params = {}  # zero free params here (#2296); Fixed values merge in automatically
         for name in ("halpha", "civ_1549"):
 
-            @jax.jit
             def _compute(p, _model=model, _name=name):
                 return _model.predict_properties(p, names=(_name,))[_name]
 
@@ -200,7 +200,7 @@ def test_predict_properties_is_jit_safe_for_line_properties(_cue_fixture_availab
             else:
                 with warnings.catch_warnings(record=True) as caught:
                     warnings.simplefilter("always")
-                    value = float(_compute(params))
+                    value = float(assert_jit_matches_eager(_compute, params))
                 assert not caught, (
                     f"{name!r} under full_catalog={full_catalog} warned "
                     f"unexpectedly under jit: {caught}"

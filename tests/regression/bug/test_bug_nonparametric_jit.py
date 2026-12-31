@@ -5,9 +5,10 @@ Bug: nonparametric.py:74,210 — len(bin_edges_gyr) raises ConcretizationTypeErr
 """
 
 import chex
-import jax
 import jax.numpy as jnp
 import pytest
+
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.regression_bug
 
@@ -21,12 +22,11 @@ class TestNonparametricJITSafe:
 
         age_yr = jnp.linspace(1e7, 13e9, 100)
 
-        @jax.jit
         def _eval(edges):
             kwargs = {f"ratio_{i}": 0.0 for i in range(edges.shape[0] - 2)}
             return continuity(age_yr, log_total_mass=10.0, bin_edges_gyr=edges, **kwargs)
 
-        sfr = _eval(DEFAULT_BIN_EDGES_GYR)
+        sfr = assert_jit_matches_eager(_eval, DEFAULT_BIN_EDGES_GYR)
         chex.assert_equal_shape([sfr, age_yr])
         chex.assert_tree_all_finite(sfr)
 
@@ -36,12 +36,11 @@ class TestNonparametricJITSafe:
 
         age_yr = jnp.linspace(1e7, 13e9, 100)
 
-        @jax.jit
         def _eval(edges):
             kwargs = {f"z_frac_{i}": 0.5 for i in range(edges.shape[0] - 2)}
             return dirichlet(age_yr, log_total_mass=10.0, bin_edges_gyr=edges, **kwargs)
 
-        sfr = _eval(DEFAULT_BIN_EDGES_GYR)
+        sfr = assert_jit_matches_eager(_eval, DEFAULT_BIN_EDGES_GYR)
         chex.assert_equal_shape([sfr, age_yr])
 
     def test_continuity_sfh_piecewise_constant(self):

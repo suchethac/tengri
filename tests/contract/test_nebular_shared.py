@@ -218,7 +218,7 @@ class TestComputeQh:
 
         wave = jnp.linspace(100.0, 2000.0, 200)
         flux = jnp.ones_like(wave) * 1e-15
-        qh = compute_qh(wave, flux)
+        qh = assert_jit_matches_eager(compute_qh, wave, flux)
         assert jnp.isfinite(qh)
 
 

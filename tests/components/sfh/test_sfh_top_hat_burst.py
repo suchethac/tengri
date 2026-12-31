@@ -12,6 +12,7 @@ from tengri.components.stellar.sfh import (
     top_hat,
 )
 from tests._bounds import assert_non_negative
+from tests._jit_parity import assert_jit_matches_eager
 
 
 class TestTopHat:
@@ -100,12 +101,11 @@ class TestTopHat:
     def test_top_hat_jit_compatible(self):
         """Test top_hat is JIT-compatible."""
 
-        @jax.jit
         def compute_sfr(t, log_m, t_start, t_end):
             return top_hat(t, log_total_mass=log_m, t_start=t_start, t_end=t_end)
 
         t = jnp.linspace(1e8, 1.4e10, 64)
-        sfr = compute_sfr(t, 10.0, 5e9, 3e9)
+        sfr = assert_jit_matches_eager(compute_sfr, t, 10.0, 5e9, 3e9)
         chex.assert_equal_shape([sfr, t])
 
     @pytest.mark.unit
@@ -190,12 +190,11 @@ class TestGaussianBurst:
     def test_gaussian_burst_jit_compatible(self):
         """Test gaussian_burst is JIT-compatible."""
 
-        @jax.jit
         def compute_sfr(t, log_m, t_peak, sigma):
             return gaussian_burst(t, log_total_mass=log_m, t_peak=t_peak, sigma=sigma)
 
         t = jnp.linspace(0.0, 3e9, 64)
-        sfr = compute_sfr(t, 10.0, 1e9, 1e8)
+        sfr = assert_jit_matches_eager(compute_sfr, t, 10.0, 1e9, 1e8)
         chex.assert_equal_shape([sfr, t])
 
     @pytest.mark.unit

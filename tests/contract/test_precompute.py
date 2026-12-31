@@ -13,6 +13,7 @@ from tengri.components.stellar.sps.precompute import (
     interpolate_ssp_phot_metallicity,
 )
 from tests._grad_parity import assert_grad_matches_fd
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.bounds
 
@@ -65,7 +66,7 @@ class TestFastPhotometry:
         weights = jnp.ones(n_age) / n_age
         ssp_phot = jnp.ones((n_age, n_filt))
         dust = jnp.ones((n_age, n_filt))
-        flux = fast_photometry(weights, ssp_phot, dust, 0.0)
+        flux = assert_jit_matches_eager(fast_photometry, weights, ssp_phot, dust, 0.0)
         chex.assert_shape(flux, (n_filt,))
 
     def test_has_gradients(self):

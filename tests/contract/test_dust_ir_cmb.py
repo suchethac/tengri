@@ -37,6 +37,7 @@ from tengri.components.sed_model_component import _REGISTRY
 from tengri.forward.component_factory import _resolve_registry_component
 from tengri.parameters.groups import parse_groups
 from tengri.utils.physics_constants import AA_TO_CM, C_CGS, H_PLANCK, K_BOLTZ
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.contract
 
@@ -423,8 +424,7 @@ class TestJitAndGradients:
             )
             return jnp.interp(500.0 * UM, wave, sed)
 
-        eager = flux_500(4.0, 35.0)
-        assert float(jax.jit(flux_500)(4.0, 35.0)) == pytest.approx(float(eager), rel=1e-12)
+        assert_jit_matches_eager(flux_500, 4.0, 35.0, rtol=1e-12)
         g_z, g_t = jax.grad(flux_500, argnums=(0, 1))(4.0, 35.0)
         assert np.isfinite(float(g_z)) and float(g_z) != 0.0
         assert np.isfinite(float(g_t)) and float(g_t) != 0.0

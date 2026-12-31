@@ -19,7 +19,7 @@ from tengri.parameters.priors import (
     Uniform,
     resolve_shorthand,
 )
-from tests._jit_parity import assert_vmap_matches_loop
+from tests._jit_parity import assert_jit_matches_eager, assert_vmap_matches_loop
 
 
 class TestUniform:
@@ -74,9 +74,9 @@ class TestUniform:
     def test_jit_compatible(self):
         d = Uniform(0.0, 1.0)
         key = jax.random.PRNGKey(0)
-        val = jax.jit(d.sample)(key)
+        val = assert_jit_matches_eager(d.sample, key)
         assert jnp.isfinite(val)
-        lp = jax.jit(d.log_prob)(jnp.array(0.5))
+        lp = assert_jit_matches_eager(d.log_prob, jnp.array(0.5))
         assert jnp.isfinite(lp)
 
 
@@ -127,9 +127,9 @@ class TestGaussian:
 
     def test_jit_compatible(self):
         d = Gaussian(0.0, 1.0, lo=-3.0, hi=3.0)
-        val = jax.jit(d.sample)(jax.random.PRNGKey(0))
+        val = assert_jit_matches_eager(d.sample, jax.random.PRNGKey(0))
         assert jnp.isfinite(val)
-        lp = jax.jit(d.log_prob)(jnp.array(0.5))
+        lp = assert_jit_matches_eager(d.log_prob, jnp.array(0.5))
         assert jnp.isfinite(lp)
 
 
@@ -175,7 +175,7 @@ class TestLogUniform:
 
     def test_jit_compatible(self):
         d = LogUniform(0.01, 100.0)
-        val = jax.jit(d.sample)(jax.random.PRNGKey(0))
+        val = assert_jit_matches_eager(d.sample, jax.random.PRNGKey(0))
         assert jnp.isfinite(val)
 
 

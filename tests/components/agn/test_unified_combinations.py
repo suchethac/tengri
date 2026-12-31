@@ -6,12 +6,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import chex
-import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
 from tests._bounds import assert_non_negative
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.bounds
 
@@ -133,11 +133,8 @@ class TestUnifiedAgnCombinations:
         """The default powerlaw+simple combination is JIT-compilable."""
         from tengri.components.agn.unified import unified_agn
 
-        @jax.jit
-        def _run(wave):
-            return unified_agn(wave, agn_log_lbol=44.0)
-
-        chex.assert_tree_all_finite(_run(wavelength))
+        result = assert_jit_matches_eager(unified_agn, wavelength, agn_log_lbol=44.0)
+        chex.assert_tree_all_finite(result)
 
     def test_total_is_disc_plus_torus(self, wavelength):
         """unified_agn output equals disc + torus computed separately."""

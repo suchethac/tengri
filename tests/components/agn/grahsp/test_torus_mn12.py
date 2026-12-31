@@ -161,8 +161,7 @@ def test_normalization_at_12um(fixture):
 
 
 def test_jit_compatible_mn12():
-    """Test torus_mn12_continuum and torus_mn12_si are JIT-compilable."""
-    import jax
+    """Test torus_mn12_continuum and torus_mn12_si are JIT-compilable with parity check."""
     import jax.numpy as jnp
 
     from tengri.components.agn.grahsp.templates import load_grahsp_templates
@@ -170,13 +169,14 @@ def test_jit_compatible_mn12():
         torus_mn12_continuum,
         torus_mn12_si,
     )
+    from tests._jit_parity import assert_jit_matches_eager
 
     templates = load_grahsp_templates()
 
-    # Compile torus_mn12_continuum
-    fn_cont = jax.jit(torus_mn12_continuum)
+    # Compile torus_mn12_continuum with parity check
     wave_test = jnp.array([1000.0, 12000.0, 50000.0])
-    out_cont = fn_cont(
+    out_cont = assert_jit_matches_eager(
+        torus_mn12_continuum,
         wave_nm=wave_test,
         l5100=1.0e36,
         fcov=0.4,
@@ -190,9 +190,9 @@ def test_jit_compatible_mn12():
     chex.assert_shape(out_cont, (3,))
     chex.assert_tree_all_finite(out_cont)
 
-    # Compile torus_mn12_si
-    fn_si = jax.jit(torus_mn12_si)
-    out_si = fn_si(
+    # Compile torus_mn12_si with parity check
+    out_si = assert_jit_matches_eager(
+        torus_mn12_si,
         wave_nm=wave_test,
         l5100=1.0e36,
         fcov=0.4,

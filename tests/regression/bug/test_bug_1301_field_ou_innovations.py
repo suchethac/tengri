@@ -56,6 +56,7 @@ from tengri import make_log_age_grid
 # Imported symbol does not exist yet -> this module fails to import (RED) until
 # ``drw_innovations_gp_from_xi`` is implemented in gp_sfh.py.
 from tengri.components.stellar.sfh.gp_sfh import drw_innovations_gp_from_xi
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.regression_bug
 
@@ -165,7 +166,7 @@ def test_innovations_is_jit_and_vmap_safe():
     def one(xi):
         return drw_innovations_gp_from_xi(xi, 0.3, 150e6, grid)[0]
 
-    batch = jax.jit(jax.vmap(one))(xis)
+    batch = assert_jit_matches_eager(jax.vmap(one), xis)
     assert batch.shape == (5, 64)
     assert bool(jnp.all(jnp.isfinite(batch)))
 

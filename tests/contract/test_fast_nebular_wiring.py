@@ -38,6 +38,7 @@ from tengri import (
 )
 from tengri.components.nebular.component import NebularSEDComponent
 from tengri.observation.line_flux_data import LineFluxData
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.contract
 
@@ -242,8 +243,8 @@ def test_fast_joint_objective_jit_and_grad_safe():
         lines = m.predict_line_fluxes(q, target_wavelengths=_LW, state=state)
         return jnp.sum(phot["phot_fnu"]) + jnp.sum(lines)
 
-    val = jax.jit(obj)(fp)
-    grad = jax.jit(jax.grad(obj))(fp)
+    val = assert_jit_matches_eager(obj, fp)
+    grad = assert_jit_matches_eager(jax.grad(obj), fp)
     assert np.isfinite(float(val))
     assert all(np.all(np.isfinite(np.asarray(g))) for g in grad.values())
     assert any(np.any(np.asarray(g) != 0.0) for g in grad.values()), (
@@ -271,7 +272,7 @@ def test_fast_line_fluxes_jit_safe_without_state():
         # predict_line_fluxes self-merges Fixed values internally (#2296).
         return jnp.sum(m.predict_line_fluxes(q, target_wavelengths=_LW))
 
-    g = jax.jit(jax.grad(line_sum))(fp)
+    g = assert_jit_matches_eager(jax.grad(line_sum), fp)
     assert all(np.all(np.isfinite(np.asarray(v))) for v in g.values())
     assert any(np.any(np.asarray(v) != 0.0) for v in g.values()), (
         "the standalone line-flux gradient is identically zero — finite is not enough, a "

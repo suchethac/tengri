@@ -23,6 +23,7 @@ import pytest
 from tengri.parameters._population_view import PopulationSpecView
 from tengri.parameters.parameters import Parameters
 from tengri.parameters.priors import Fixed, Uniform
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.contract
 
@@ -158,10 +159,6 @@ def test_sample_is_jit_compilable() -> None:
     """sample must be wrappable in jax.jit (closes over the view)."""
     view = _view(n=3)
 
-    @jax.jit
-    def call_sample(key):
-        return view.sample(key)
-
-    out = call_sample(jax.random.PRNGKey(7))
+    out = assert_jit_matches_eager(view.sample, jax.random.PRNGKey(7))
     # Just verify we got something out
     assert len(out) > 0

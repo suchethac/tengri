@@ -17,6 +17,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tests._jit_parity import assert_jit_matches_eager
+
 pytestmark = pytest.mark.bounds
 
 
@@ -132,11 +134,7 @@ class TestCloudyLinePriors:
     def test_jit_compatible(self):
         """cloudy_line_priors should be JIT-compilable."""
 
-        @jax.jit
-        def _eval():
-            return cloudy_line_priors(log_z=0.0, neb_logU=-3.0)
-
-        means, _sigmas = _eval()
+        means, _sigmas = assert_jit_matches_eager(cloudy_line_priors, log_z=0.0, neb_logU=-3.0)
         chex.assert_shape(means, (12,))
         chex.assert_tree_all_finite(means)
 

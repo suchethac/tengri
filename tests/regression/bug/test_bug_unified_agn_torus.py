@@ -8,6 +8,8 @@ import chex
 import jax.numpy as jnp
 import pytest
 
+from tests._jit_parity import assert_jit_matches_eager
+
 pytestmark = pytest.mark.regression_bug
 
 
@@ -17,13 +19,11 @@ class TestUnifiedAGNTorusFrac:
     def test_unified_agn_jit_safe(self):
         """unified_nlr_blr should JIT-compile without issues from float == comparison."""
         pytest.importorskip("tengri.components.agn.unified")
-        import jax
 
         from tengri.components.agn.unified import unified_nlr_blr
 
         wave = jnp.logspace(2.5, 5.0, 200)
 
-        @jax.jit
         def _eval(torus_frac):
             return unified_nlr_blr(
                 wave,
@@ -36,9 +36,9 @@ class TestUnifiedAGNTorusFrac:
             )
 
         # Default sentinel value (0.5) — should activate geometric derivation
-        l_nu_default = _eval(0.5)
+        l_nu_default = assert_jit_matches_eager(_eval, 0.5)
         # Non-default value — should use the provided value
-        l_nu_custom = _eval(0.3)
+        l_nu_custom = assert_jit_matches_eager(_eval, 0.3)
 
         chex.assert_tree_all_finite(l_nu_default)
         chex.assert_tree_all_finite(l_nu_custom)

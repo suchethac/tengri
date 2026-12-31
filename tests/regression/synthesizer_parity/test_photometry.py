@@ -20,11 +20,11 @@ import pytest
 from tengri.utils.filter_convention import FilterConvention
 
 pytestmark = pytest.mark.regression_paper
-import jax
 import jax.numpy as jnp
 
 from tengri.observation.photometry import compute_flux_density
 from tests._grad_parity import assert_grad_matches_fd
+from tests._jit_parity import assert_jit_matches_eager
 
 
 def _fake_sed_l_nu(wave_aa: jnp.ndarray) -> jnp.ndarray:
@@ -179,13 +179,12 @@ def test_filter_jit_and_grad_compatible():
     fw = jnp.linspace(4500.0, 5500.0, 60)
     ft = jnp.exp(-(((fw - 5000.0) / 200.0) ** 2))
 
-    @jax.jit
     def jitted(sed_in):
         return compute_flux_density(
             sed_in, wave_rest, fw, ft, z, dl_cm, convention=FilterConvention.BESSELL
         )
 
-    val = float(jitted(sed))
+    val = float(assert_jit_matches_eager(jitted, sed))
     grad = assert_grad_matches_fd(
         lambda s: compute_flux_density(
             s, wave_rest, fw, ft, z, dl_cm, convention=FilterConvention.BESSELL

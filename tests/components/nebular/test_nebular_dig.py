@@ -19,6 +19,7 @@ import numpy as np
 import pytest
 
 from tengri.components.nebular.dig import mix_dig_emission
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.bounds
 
@@ -175,12 +176,11 @@ def test_dig_arbitrary_fraction(mock_backend, common_kw, frac):
 def test_dig_jit_traced_frac(mock_backend, common_kw):
     """mix_dig_emission runs correctly under jit with a traced neb_dig_frac."""
 
-    @jax.jit
     def fn(frac):
         return mix_dig_emission(mock_backend, neb_logU=-3.0, neb_dig_frac=frac, **common_kw)
 
     frac = jnp.array(0.4)
-    out = fn(frac)
+    out = assert_jit_matches_eager(fn, frac)
     chex.assert_tree_all_finite(out)
     assert out.shape == (N_WAVE,), f"Shape mismatch: {out.shape}"
 

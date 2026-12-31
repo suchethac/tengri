@@ -23,6 +23,7 @@ from tengri.observation.spectral_indices import (
     precompute_index_windows,
 )
 from tengri.utils.sed_quantities import compute_dn4000
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.regression_bug
 
@@ -115,11 +116,10 @@ def test_jit_covered_is_finite():
     flux = jnp.ones_like(wave)
     idx = STANDARD_INDICES["Dn4000"]
 
-    @jax.jit
     def measured(f):
         return measure_index_jax(wave, f, idx)
 
-    assert jnp.isfinite(float(measured(flux)))
+    assert jnp.isfinite(float(assert_jit_matches_eager(measured, flux)))
 
 
 # ── (e): flux gradient finite off-grid and finite + non-zero on-grid ──

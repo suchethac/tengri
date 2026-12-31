@@ -52,6 +52,7 @@ from tengri.observation.line_flux_data import LineFluxData
 from tengri.parameters.resolve import merge_fixed_params
 from tengri.parameters.timing import reference_timing_fracs
 from tengri.utils.scale import apply_log10_scale, pow10
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.contract
 
@@ -236,8 +237,8 @@ def test_reconstruct_is_jittable_and_gradient_safe():
     def total(logU):
         return jnp.sum(reconstruct_nebular_lines(nion, dict(p, neb_logU=logU), Z, table))
 
-    val = jax.jit(total)(jnp.asarray(-2.5))
-    g = jax.jit(jax.grad(total))(jnp.asarray(-2.5))
+    val = assert_jit_matches_eager(total, jnp.asarray(-2.5))
+    g = assert_jit_matches_eager(jax.grad(total), jnp.asarray(-2.5))
     assert np.isfinite(float(val)) and np.isfinite(float(g))
     assert np.any(float(g) != 0.0), (
         "`float(g)` is identically zero — finite is not enough, "
@@ -935,8 +936,8 @@ def test_dig_grid_reconstruction_is_jittable_and_gradient_safe():
             )
         )
 
-    val = jax.jit(total_delta)(jnp.asarray(-1.0))
-    g = jax.jit(jax.grad(total_delta))(jnp.asarray(-1.0))
+    val = assert_jit_matches_eager(total_delta, jnp.asarray(-1.0))
+    g = assert_jit_matches_eager(jax.grad(total_delta), jnp.asarray(-1.0))
     assert np.isfinite(float(val)) and np.isfinite(float(g))
     assert float(g) != 0.0, (
         "d/d(neb_dig_delta_logU) is identically zero -- finite is not enough, "
@@ -955,8 +956,8 @@ def test_dig_grid_reconstruction_is_jittable_and_gradient_safe():
             )
         )
 
-    val2 = jax.jit(total_frac)(jnp.asarray(0.3))
-    g2 = jax.jit(jax.grad(total_frac))(jnp.asarray(0.3))
+    val2 = assert_jit_matches_eager(total_frac, jnp.asarray(0.3))
+    g2 = assert_jit_matches_eager(jax.grad(total_frac), jnp.asarray(0.3))
     assert np.isfinite(float(val2)) and np.isfinite(float(g2))
     assert float(g2) != 0.0, (
         "d/d(neb_dig_frac) is identically zero -- finite is not enough, "

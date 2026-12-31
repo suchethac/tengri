@@ -6,7 +6,6 @@ JIT/gradient compatibility, and prior log-probability.
 """
 
 import chex
-import jax
 import jax.numpy as jnp
 import pytest
 
@@ -16,6 +15,7 @@ from tengri.components.stellar.sfh.nonparametric import (
 )
 from tests._bounds import assert_non_negative
 from tests._grad_parity import assert_grad_matches_fd
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.bounds
 
@@ -109,7 +109,7 @@ class TestContinuityFlexSFH:
         def _fn(ry, f0, f1, ro):
             return continuity_flex(t, 10.0, ratio_young=ry, flex_0=f0, flex_1=f1, ratio_old=ro)
 
-        sfr = jax.jit(_fn)(0.3, 0.1, -0.2, -0.4)
+        sfr = assert_jit_matches_eager(_fn, 0.3, 0.1, -0.2, -0.4)
         chex.assert_tree_all_finite(sfr)
 
     def test_gradient_through_ratio_young(self):

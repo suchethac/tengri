@@ -33,14 +33,14 @@ class TestAdafJitGrad:
     def test_jit_compatible(self):
         """adaf_disc is JIT-compilable."""
         from tengri.components.agn.disc import adaf_disc
+        from tests._jit_parity import assert_jit_matches_eager
 
         wavelength = jnp.logspace(0, 8, 500)
 
-        @jax.jit
         def _run(wave):
             return adaf_disc(wave, agn_log_lbol=42.0, agn_lum_ratio=0.1)
 
-        result = _run(wavelength)
+        result = assert_jit_matches_eager(_run, wavelength)
         chex.assert_tree_all_finite(result)
 
     def test_gradient_wrt_lbol(self, optical_wavelength):

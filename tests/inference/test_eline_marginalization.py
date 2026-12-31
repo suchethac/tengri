@@ -24,6 +24,7 @@ from tengri.observation.eline_marginalization import (
     predict_with_marginalized_lines,
 )
 from tests._grad_parity import assert_grad_matches_fd
+from tests._jit_parity import assert_jit_matches_eager
 from tests._line_columns import line_columns
 
 pytestmark = pytest.mark.bounds
@@ -330,7 +331,6 @@ class TestJIT:
         R = 1000.0
         z = 0.0
 
-        @jax.jit
         def pipeline(data, continuum, noise):
             G = line_columns(wave_grid, line_waves, R, z)
             residual = data - continuum
@@ -341,7 +341,7 @@ class TestJIT:
         noise = jnp.ones_like(wave_grid) * 0.1
         continuum = jnp.ones_like(wave_grid)
         data = continuum + 0.5
-        ln_l, model = pipeline(data, continuum, noise)
+        ln_l, model = assert_jit_matches_eager(pipeline, data, continuum, noise)
         assert jnp.isfinite(ln_l)
         assert jnp.any(ln_l != 0.0), (
             "`ln_l` is identically zero — finite is not enough, "

@@ -43,6 +43,7 @@ from tengri.utils.sed_quantities import (
     compute_xi_ion_from_log_qh,
     extract_line_luminosity,
 )
+from tests._jit_parity import assert_jit_matches_eager
 
 # ── Fixtures: synthetic wavelength grids and SEDs ─────────────────
 
@@ -427,7 +428,6 @@ class TestJAXCompat:
     def test_jit_compatible(self, wave, flat_sed):
         """All key functions work under jax.jit."""
 
-        @jax.jit
         def compute_all(sed, w):
             return (
                 compute_bolometric_luminosity(sed, w),
@@ -437,6 +437,6 @@ class TestJAXCompat:
                 compute_m_uv(sed, w),
             )
 
-        results = compute_all(flat_sed, wave)
+        results = assert_jit_matches_eager(compute_all, flat_sed, wave)
         for r in results:
             assert jnp.isfinite(r)

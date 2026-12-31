@@ -6,7 +6,6 @@ across different filter configurations, SED shapes, and edge cases.
 """
 
 import chex
-import jax
 import jax.numpy as jnp
 import pytest
 
@@ -20,6 +19,7 @@ from tengri.observation.photometry import (
     pad_filters,
 )
 from tests._grad_parity import assert_grad_matches_fd
+from tests._jit_parity import assert_jit_matches_eager
 
 
 @pytest.fixture
@@ -210,7 +210,6 @@ class TestComputeFluxDensityBatch:
         z, dl_cm = 0.1, 1.4e27
         fw_pad, ft_pad, _ = pad_filters(fws, fts)
 
-        @jax.jit
         def compute(sed_input):
             return compute_flux_density_batch(
                 sed_input,
@@ -222,6 +221,6 @@ class TestComputeFluxDensityBatch:
                 convention=FilterConvention.BESSELL,
             )
 
-        result = compute(sed)
+        result = assert_jit_matches_eager(compute, sed)
         chex.assert_shape(result, (3,))
         chex.assert_tree_all_finite(result)

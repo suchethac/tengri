@@ -29,6 +29,7 @@ import pytest
 
 from tengri import Fixed
 from tengri.utils.filter_convention import FilterConvention
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.bounds
 
@@ -362,7 +363,6 @@ class TestJITCompatibility:
             grid.hbfrac_grid,
         )
 
-        @jax.jit
         def _call(log_oh, neb_hbfrac):
             return cb19_module._interp_7d(
                 grid.log_line_ratios,
@@ -370,7 +370,7 @@ class TestJITCompatibility:
                 (log_oh, 7.0, -3.0, 2.0, -0.36, 0.0, neb_hbfrac),
             )
 
-        result = _call(jnp.array(-3.2), jnp.array(0.5))
+        result = assert_jit_matches_eager(_call, jnp.array(-3.2), jnp.array(0.5))
         assert result.shape[0] == grid.log_line_ratios.shape[-1]
         chex.assert_tree_all_finite(result)
 
@@ -387,7 +387,6 @@ class TestJITCompatibility:
         backend._qh_log_age = None
         backend._young_idx = None
 
-        @jax.jit
         def _call(log_z, neb_hbfrac):
             _, lums = backend.predict_nebular_line_luminosities(
                 jnp.ones(5),
@@ -397,7 +396,7 @@ class TestJITCompatibility:
             )
             return lums
 
-        result = _call(jnp.array(-1.848), jnp.array(0.3))
+        result = assert_jit_matches_eager(_call, jnp.array(-1.848), jnp.array(0.3))
         chex.assert_tree_all_finite(result)
 
 
@@ -588,7 +587,6 @@ class TestPreintegrateForPhotometry:
         line_edges = backend_for_preint._preint_lines.edges
         line_weights = backend_for_preint._preint_lines.line_filter_weights
 
-        @jax.jit
         def _line_phot(log_z, log_age, log_U, qh):
             log_lum_per_qh = interp_nd_triweight(
                 line_lum, line_axes, line_edges, (log_z, log_age, log_U)
@@ -596,7 +594,9 @@ class TestPreintegrateForPhotometry:
             total_line_lum = qh * (10.0**log_lum_per_qh)
             return jnp.einsum("l,lf->f", total_line_lum, line_weights)
 
-        out = _line_phot(jnp.array(-2.0), jnp.array(7.0), jnp.array(-3.0), jnp.array(1e54))
+        out = assert_jit_matches_eager(
+            _line_phot, jnp.array(-2.0), jnp.array(7.0), jnp.array(-3.0), jnp.array(1e54)
+        )
         assert out.shape == (len(fw),)
         chex.assert_tree_all_finite(out)
 

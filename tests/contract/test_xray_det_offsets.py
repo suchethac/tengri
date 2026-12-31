@@ -25,7 +25,6 @@ parameters (yang20.py:64–75).
 from __future__ import annotations
 
 import chex
-import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -33,6 +32,7 @@ import pytest
 from tengri.components.xray.xray import xray_total, xray_xrb
 from tengri.components.xray.xray_model import XRayAirdSEDComponent
 from tests._grad_parity import assert_grad_matches_fd
+from tests._jit_parity import assert_jit_matches_eager
 
 # ─────────────────────────────────────────────── xray_xrb offset tests
 
@@ -348,8 +348,7 @@ def test_xray_total_jit_with_offsets() -> None:
     """
     wave = jnp.logspace(np.log10(0.1), np.log10(124.0), 300)
 
-    @jax.jit
-    def compute_xray_jit(
+    def compute_xray(
         log_L_hmxb_offset: float,
         log_L_lmxb_offset: float,
     ) -> jnp.ndarray:
@@ -363,6 +362,6 @@ def test_xray_total_jit_with_offsets() -> None:
             log_L_lmxb_offset=log_L_lmxb_offset,
         )
 
-    L_jit = compute_xray_jit(0.2, 0.1)
+    L_jit = assert_jit_matches_eager(compute_xray, 0.2, 0.1)
     chex.assert_tree_all_finite(L_jit)
     assert L_jit.shape == wave.shape

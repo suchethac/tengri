@@ -100,6 +100,10 @@ def assert_jit_matches_eager(
     ``jax.jit(f)(x)`` for ``assert_jit_matches_eager(f, x)`` and keep every
     assertion it already made — the swap can only add coverage.
 
+    The eager call runs under ``jax.disable_jit()``. Many functions in ``src/``
+    are already decorated with ``jax.jit``; without it both sides would be
+    compiled and the comparison could not fail.
+
     Args:
         fn: the callable to compile. Passed to ``jax.jit`` as-is, so it must
             be traceable with the given arguments (which the pre-existing
@@ -114,7 +118,8 @@ def assert_jit_matches_eager(
         AssertionError: if compiled and eager results differ beyond tolerance,
             with chex's per-leaf diff naming the offending pytree path.
     """
-    eager = fn(*args, **kwargs)
+    with jax.disable_jit():
+        eager = fn(*args, **kwargs)
     jitted = jax.jit(fn)(*args, **kwargs)
     tol = _noise_floor(eager) if atol is None else atol
     chex.assert_trees_all_close(jitted, eager, rtol=rtol, atol=tol)
@@ -166,7 +171,8 @@ def assert_jit_matches_eager_static(
     if static_argnames is not None:
         jit_kwargs["static_argnames"] = static_argnames
 
-    eager = fn(*args, **kwargs)
+    with jax.disable_jit():
+        eager = fn(*args, **kwargs)
     jitted = jax.jit(fn, **jit_kwargs)(*args, **kwargs)
     tol = _noise_floor(eager) if atol is None else atol
     chex.assert_trees_all_close(jitted, eager, rtol=rtol, atol=tol)

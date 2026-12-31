@@ -17,6 +17,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tests._jit_parity import assert_jit_matches_eager
+
 HDF5 = Path("data/astrodust_templates.h5")
 
 
@@ -144,15 +146,14 @@ def test_apply_jit_and_grad(component, loaded):
 
     _data, wave_aa = loaded
 
-    @jax.jit
     def _run(L_ir, lgU):
         pipeline = ForwardState(wave=wave_aa, sed_intrinsic=None, derived={"L_ir": L_ir})
         out = component.apply(pipeline, {"dust_lgU": lgU, "redshift": 0.0})
         return jnp.sum(out.sed_intrinsic)
 
-    val = float(_run(jnp.asarray(1.0e44), jnp.asarray(0.0)))
+    val = float(assert_jit_matches_eager(_run, jnp.asarray(1.0e44), jnp.asarray(0.0)))
     assert np.isfinite(val) and val > 0
-    grad = float(jax.grad(_run, argnums=1)(jnp.asarray(1.0e44), jnp.asarray(0.5)))
+    grad = float(jax.grad(jax.jit(_run), argnums=1)(jnp.asarray(1.0e44), jnp.asarray(0.5)))
     assert np.isfinite(grad)
     assert np.any(grad != 0.0), (
         "`grad` is identically zero — finite is not enough, "

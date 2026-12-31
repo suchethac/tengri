@@ -4,11 +4,11 @@
 from __future__ import annotations
 
 import chex
-import jax
 import jax.numpy as jnp
 import pytest
 
 from tests._bounds import assert_non_negative
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.bounds
 
@@ -100,11 +100,8 @@ class TestKubotaDoneFullAgn:
         """kubota_done_full_agn is JIT-compilable."""
         from tengri.components.agn.unified import kubota_done_full_agn
 
-        @jax.jit
-        def _run(wave):
-            return kubota_done_full_agn(wave, agn_log_lbol=44.0)
-
-        chex.assert_tree_all_finite(_run(wavelength))
+        result = assert_jit_matches_eager(kubota_done_full_agn, wavelength, agn_log_lbol=44.0)
+        chex.assert_tree_all_finite(result)
 
 
 @pytest.mark.regression_bug

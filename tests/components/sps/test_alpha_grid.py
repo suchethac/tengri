@@ -261,8 +261,8 @@ class TestInterpolateMetAlpha:
         """Should work under jax.jit."""
 
         g = alpha_ssp_grid
-        jit_fn = jax.jit(interpolate_met_alpha, static_argnames=[])
-        result = jit_fn(
+        result = assert_jit_matches_eager(
+            interpolate_met_alpha,
             g["ssp_flux"],
             g["ssp_lgmet"],
             g["ssp_alpha_fe"],

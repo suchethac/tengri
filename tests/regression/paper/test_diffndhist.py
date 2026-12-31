@@ -16,6 +16,7 @@ import pytest
 
 from tengri.utils.diffndhist import tw_ndhist, tw_ndhist_weighted
 from tests._grad_parity import assert_grad_matches_fd
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.regression_paper
 
@@ -275,12 +276,11 @@ class TestJIT:
         assert jnp.isclose(result[0], 1.0, atol=1e-6)
 
     def test_jit_weighted(self):
-        @jax.jit
         def f(data, y):
             ndsig = jnp.full_like(data, 0.3)
             lo = jnp.array([[0.0]])
             hi = jnp.array([[10.0]])
             return tw_ndhist_weighted(data, ndsig, y, lo, hi)
 
-        result = f(jnp.array([[5.0]]), jnp.array([3.14]))
+        result = assert_jit_matches_eager(f, jnp.array([[5.0]]), jnp.array([3.14]))
         assert jnp.isclose(result[0], 3.14, atol=0.01)

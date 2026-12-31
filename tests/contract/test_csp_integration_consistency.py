@@ -38,6 +38,7 @@ import pytest
 
 from tengri import FREE, Fixed, SEDModel
 from tengri.forward.sed_model import _VALID_CSP_INTEGRATION
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.contract
 
@@ -156,9 +157,12 @@ def test_knob_no_longer_partitions_the_compile_cache(synthetic_ssp_wide, synthet
 def test_jit_and_grad_survive(synthetic_ssp_wide, synthetic_tophat_obs, _params):
     """The consistency fix must not break the JIT/grad contract."""
     m = _model(synthetic_ssp_wide, synthetic_tophat_obs, "trapz")
-    f = jax.jit(lambda p: jnp.sum(m.predict_photometry(p)))
-    assert np.isfinite(float(f(_params)))
-    grads = jax.grad(lambda p: jnp.sum(m.predict_photometry(p)))(_params)
+
+    def f(p):
+        return jnp.sum(m.predict_photometry(p))
+
+    assert np.isfinite(float(assert_jit_matches_eager(f, _params)))
+    grads = jax.grad(f)(_params)
     leaves = jax.tree_util.tree_leaves(grads)
     assert all(np.all(np.isfinite(g)) for g in leaves)
     assert any(np.any(g != 0.0) for g in leaves)

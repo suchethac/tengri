@@ -9,6 +9,8 @@ import jax
 import jax.numpy as jnp
 import pytest
 
+from tests._jit_parity import assert_jit_matches_eager
+
 pytestmark = pytest.mark.regression_bug
 
 
@@ -39,11 +41,10 @@ class TestBugNSS03QsogenJit:
         wavelength = jnp.logspace(2.0, 5.0, 200)  # 100 Å to 100 km
 
         # Wrap compute_qsogen_sed with JIT
-        jitted_qsogen = jax.jit(compute_qsogen_sed, static_argnums=())
-
         # Call with typical AGN parameters (emission lines will be included)
         try:
-            sed = jitted_qsogen(
+            sed = assert_jit_matches_eager(
+                compute_qsogen_sed,
                 wavelength,
                 agn_plslp1=-0.349,
                 agn_plslp2=0.593,

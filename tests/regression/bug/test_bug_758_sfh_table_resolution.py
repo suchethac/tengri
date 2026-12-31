@@ -16,7 +16,6 @@ here we guard the mass-conserving, JIT-safe properties that hold without FSPS.
 Issue: https://github.com/suchethac/tengri/issues/758
 """
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -26,6 +25,7 @@ from tengri.components.stellar.component import (
     _build_dsps_sfh_table,
     _refine_sfh_table_ages,
 )
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.conservation
 
@@ -99,5 +99,5 @@ def test_nonparametric_sfh_is_jit_safe(synthetic_ssp_wide):
         },
         redshift=Fixed(0.0),
     )
-    sed = jax.jit(lambda p: model.predict_state(p).sed_intrinsic)({})
+    sed = assert_jit_matches_eager(lambda p: model.predict_state(p).sed_intrinsic, {})
     assert np.all(np.isfinite(np.asarray(sed)))

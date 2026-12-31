@@ -14,6 +14,7 @@ import pytest
 
 from tengri import Fixed
 from tests._grad_parity import assert_grad_matches_fd
+from tests._jit_parity import assert_jit_matches_eager
 
 
 @pytest.fixture
@@ -85,7 +86,6 @@ def test_forward_model_end_to_end_jit(synthetic_ssp, simple_observation) -> None
 
     forward = ForwardModel.build(sed=sed_model_minimal, observation=simple_observation)
 
-    @jax.jit
     def loss(params):
         pred = forward.predict_observables(params)
         # Expect {"phot_fnu": array(...)}
@@ -103,10 +103,10 @@ def test_forward_model_end_to_end_jit(synthetic_ssp, simple_observation) -> None
         f"spec.free_params = {list(sed_model_minimal.spec.free_params)}"
     )
 
-    value = loss(params)
+    value = assert_jit_matches_eager(loss, params)
     assert jnp.isfinite(value)
 
-    grads = assert_grad_matches_fd(loss, params)
+    grads = assert_grad_matches_fd(jax.jit(loss), params)
     assert all(jnp.isfinite(g).all() for g in grads.values())
     assert any(jnp.any(g != 0.0) for g in grads.values()), (
         "the end-to-end gradient is identically zero — finite is not enough, a detached "

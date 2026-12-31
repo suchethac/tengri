@@ -17,7 +17,6 @@ References
 from pathlib import Path
 
 import chex
-import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -30,6 +29,7 @@ from tengri.components.agn.blocks.alternates import (
 )
 from tengri.components.dust.qsogen_ext import QSOGEN_EXT_R, qsogen_quasar_extinction
 from tests._grad_parity import assert_grad_matches_fd
+from tests._jit_parity import assert_jit_matches_eager
 
 # A_lambda/E(B-V) = E(lambda-V)/E(B-V) + R at R=3.1, read off the Temple+2021
 # pl_ext_comp_03 curve. The color-excess curve is 0 at V, so A_V/E(B-V) = R.
@@ -73,7 +73,8 @@ class TestFunction:
 
     def test_jit_grad_vmap(self):
         wav = jnp.linspace(500.0, 60000.0, 400)
-        chex.assert_tree_all_finite(jax.jit(qsogen_quasar_extinction)(wav))
+        out = assert_jit_matches_eager(qsogen_quasar_extinction, wav)
+        chex.assert_tree_all_finite(out)
 
         def loss(w):
             return jnp.sum(qsogen_quasar_extinction(w))

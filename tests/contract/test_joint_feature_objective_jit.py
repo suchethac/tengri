@@ -41,6 +41,7 @@ from tengri import (
 from tengri.inference.context import InferenceContext
 from tengri.observation.line_flux_data import LineFluxData
 from tengri.observation.spectral_indices import STANDARD_INDICES, SpectralIndexData
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.contract
 
@@ -134,9 +135,11 @@ def test_phot_plus_dn4000_objective_is_jit_and_nonsilent(ssp_data_wne):
     # (1) JIT-cached — the perf guarantee
     assert hasattr(nlp, "lower") and hasattr(nlp, "trace")
     # (2) finite objective + gradient
-    v = float(nlp(x0, da))
+    v = float(assert_jit_matches_eager(nlp, x0, da))
     assert np.isfinite(v)
-    gfn = jax.jit(jax.grad(lambda p, d: nlp(p, d)))
+    grad_fn = jax.grad(lambda p, d: nlp(p, d))
+    assert_jit_matches_eager(grad_fn, x0, da)
+    gfn = jax.jit(grad_fn)
     assert np.isfinite(_grad_max(gfn, x0, da))
     assert np.any(_grad_max(gfn, x0, da) != 0.0), (
         "`_grad_max(gfn, x0, da)` is identically zero — finite is not enough, "
@@ -225,9 +228,11 @@ def test_desi_joint_phot_lines_dn4000_objective(ssp_data_fsps):
     x0 = ctx.initial_params(jax.random.PRNGKey(3))
 
     assert hasattr(nlp, "lower") and hasattr(nlp, "trace")  # jit-cached
-    v = float(nlp(x0, da))
+    v = float(assert_jit_matches_eager(nlp, x0, da))
     assert np.isfinite(v)
-    gfn = jax.jit(jax.grad(lambda p, d: nlp(p, d)))
+    grad_fn = jax.grad(lambda p, d: nlp(p, d))
+    assert_jit_matches_eager(grad_fn, x0, da)
+    gfn = jax.jit(grad_fn)
     assert np.isfinite(_grad_max(gfn, x0, da))
     assert np.any(_grad_max(gfn, x0, da) != 0.0), (
         "`_grad_max(gfn, x0, da)` is identically zero — finite is not enough, "

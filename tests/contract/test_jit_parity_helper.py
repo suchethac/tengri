@@ -16,6 +16,7 @@ function advances on the eager call and then never again.
 from __future__ import annotations
 
 import chex
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -66,6 +67,17 @@ class TestItFailsWhenItShould:
 
         with pytest.raises(AssertionError, match="assert_trees_all_close"):
             assert_jit_matches_eager(leaky, jnp.zeros(3))
+
+    @pytest.mark.parametrize("wrap", [lambda f: f, lambda f: lambda x: f(x) * 2.0])
+    def test_catches_a_wrong_function_that_is_already_jitted(self, wrap):
+        """Much of ``src/`` is decorated with ``jax.jit``; the eager side must not be compiled."""
+
+        @jax.jit
+        def wrong_when_traced(x):
+            return x * (1.001 if isinstance(x, jax.core.Tracer) else 1.0)
+
+        with pytest.raises(AssertionError, match="assert_trees_all_close"):
+            assert_jit_matches_eager(wrap(wrong_when_traced), jnp.ones(3))
 
     def test_the_bad_kernel_would_have_passed_a_finiteness_check(self):
         """Proves the upgrade is not cosmetic: the assertion these 96 tests

@@ -20,6 +20,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tests._jit_parity import assert_jit_matches_eager
+
 pytestmark = pytest.mark.regression_bug
 
 
@@ -37,12 +39,11 @@ class TestAttenuationFloatEqualitySafe:
 
         wave = jnp.linspace(1000.0, 10000.0, 100)
 
-        @jax.jit
         def _eval(z):
             return narayanan_z(wave, redshift=z)
 
-        k_low = _eval(0.5)
-        k_high = _eval(4.0)
+        k_low = assert_jit_matches_eager(_eval, 0.5)
+        k_high = assert_jit_matches_eager(_eval, 4.0)
 
         chex.assert_tree_all_finite(k_low)
         chex.assert_tree_all_finite(k_high)

@@ -16,7 +16,6 @@ from __future__ import annotations
 import warnings
 
 import chex
-import jax
 import jax.numpy as jnp
 import pytest
 
@@ -29,6 +28,7 @@ from tengri.components.agn.blocks import (
     validate_block_recipe,
 )
 from tests._data_skip import requires_nenkova
+from tests._jit_parity import assert_jit_matches_eager
 
 # ──────────────────────────────────────────────────────────────────────
 # Registry presence
@@ -159,7 +159,6 @@ def test_jit_through_alternate_recipe():
     """JIT-compile a cross-model recipe (multicolor disc + nenkova torus)."""
     wave_aa = jnp.logspace(3, 6, 200)
 
-    @jax.jit
     def fwd(log_lbol, log_mbh):
         return composable_agn_l_nu(
             wave_aa,
@@ -172,7 +171,7 @@ def test_jit_through_alternate_recipe():
             agn_torus_frac=0.5,
         )
 
-    out = fwd(jnp.array(44.5), jnp.array(8.0))
+    out = assert_jit_matches_eager(fwd, jnp.array(44.5), jnp.array(8.0))
     chex.assert_equal_shape([out, wave_aa])
     chex.assert_tree_all_finite(out)
 

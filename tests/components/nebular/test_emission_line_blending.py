@@ -18,6 +18,7 @@ from numpy.testing import assert_allclose
 
 from tengri.observation.spectrum import blend_emission_lines
 from tests._bounds import assert_non_negative
+from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.bounds
 
@@ -185,10 +186,7 @@ class TestJAXCompatibility:
         """Function should compile under jax.jit."""
         lam, lum = halpha
         wave = jnp.linspace(6400.0, 6700.0, 1000)
-        f = jax.jit(blend_emission_lines, static_argnums=(2,))
-        # static_argnums not needed since R is a traced scalar, but
-        # the function should work either way
-        spec = blend_emission_lines(lam, lum, 500.0, wave)
+        spec = assert_jit_matches_eager(blend_emission_lines, lam, lum, 500.0, wave)
         chex.assert_equal_shape([spec, wave])
         chex.assert_tree_all_finite(spec)
 
