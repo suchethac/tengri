@@ -1,12 +1,10 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """AGN block protocol, the contract each pluggable AGN sub-component obeys.
 
-Tengri's existing AGN registry (:data:`tengri.components.agn.AGN_MODELS`)
-holds *monolithic* models (qsogen, skirtor, kubota_done, GRAHSP) each one
-a complete recipe (disc + lines + torus + attenuation) bundled into a single
-function. Picking ``agn_model="qsogen"`` means inheriting *all* of qsogen's
-pieces; users cannot mix QSOgen's BBB with SKIRTOR's torus without writing
-custom glue code.
+Tengri's AGN registry (:data:`tengri.components.agn.AGN_MODELS`) also holds
+*monolithic* models (qsogen, skirtor, kubota_done, GRAHSP): each one a complete
+recipe (disc + lines + torus + attenuation) in a single function, whose pieces
+cannot be mixed with another model's without custom glue code.
 
 This module introduces a finer-grained registry for pluggable **blocks**,
 the natural spectral decomposition of an AGN SED::
@@ -18,10 +16,10 @@ named registry of implementations. A user composes an AGN by picking one
 implementation per category, and :func:`composable_agn` runs them in the
 canonical order above.
 
-This coexists with the legacy :data:`AGN_MODELS`: monolithic recipes stay
-addressable by their old name (``"qsogen"``, ``"grahsp"``, …) while users
-who want mix-and-match can opt into ``agn_model="composable"`` plus
-per-category selectors.
+Most monolithic names are deprecated: each resolves to its block recipe
+(``agn_model="composable"`` plus per-category selectors) with a
+``DeprecationWarning`` that spells the recipe out. Self-contained models such as
+``"grahsp"`` stay addressable by name.
 
 Block signature
 ---------------

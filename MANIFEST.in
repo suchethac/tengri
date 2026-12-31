@@ -70,3 +70,6 @@ global-exclude *.npz
 # *.h5 exclusion above so the sdist ships them like the wheel does.
 include src/tengri/data/ssp_mass_remaining/*.h5
 include src/tengri/data/ssp_mass_remaining/PROVENANCE.md
+# Same reason: these are package data too (see [tool.setuptools.package-data]).
+include src/tengri/data/ssp_top_z/*.h5
+include src/tengri/data/h2_levels/*.h5

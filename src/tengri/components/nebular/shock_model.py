@@ -157,6 +157,9 @@ class ShockNebular(SEDModelComponent):
        https://doi.org/10.22201/ia.01851101p.2019.55.02.21
     """
 
+    #: Forms its SED and band table in the state's SED unit, hat = L_nu / U (#1388).
+    supports_sed_unit: ClassVar[bool] = True
+
     config: ShockNebularConfig = ShockNebularConfig()
     name: str = "shock"
     parameter_prefix: str = "shock_"
@@ -230,14 +233,15 @@ class ShockNebular(SEDModelComponent):
         catalog = None if g is None else np.asarray(g["line_wavelengths_aa"])
         return line_kinematics_for(p, self.observation, catalog)
 
-    def _band_table_bands(self, p, sed_in, log_nion, coeff, templates):
+    def _band_table_bands(self, p, sed_in, log_nion, coeff, templates, *, sed_unit_log10=0.0):
         """Observed and rest shock bands from the per-line band coefficients.
 
         Uses the same H-alpha anchor and the same line luminosities as
         :meth:`predict` (both come from :meth:`_halpha_anchor` and
         :func:`_shock_line_arrays`), so the result equals the per-call filter
         integral of the shock SED. Under float32 the bands carry the same
-        reference-scale offset as the SED.
+        reference-scale offset as the SED, and at a nonzero SED unit the same
+        unit subtraction.
         """
         l_shock_halpha, _f32 = self._halpha_anchor(p, sed_in, log_nion, templates)
         _, lums = _shock_line_arrays(
@@ -252,8 +256,9 @@ class ShockNebular(SEDModelComponent):
             shock_logZ_gas=self._logZ_gas(p),
         )
         band = jnp.einsum("i,icf->cf", lums, jnp.asarray(coeff))
-        if _f32:
-            band = apply_log10_scale(band, _SHOCK_LHA_LOG_REF)
+        offset = (_SHOCK_LHA_LOG_REF if _f32 else 0.0) - sed_unit_log10
+        if offset != 0.0:
+            band = apply_log10_scale(band, offset)
         return {"shock_phot_lnu_precomp": band[0], "shock_restband_lnu_precomp": band[1]}
 
     def _log_line_lums(self, p, sed_in, log_nion, templates):
@@ -451,6 +456,7 @@ class ShockNebular(SEDModelComponent):
         templates: Any | None = None,
         *,
         log_nion: jnp.ndarray,
+        sed_unit_log10: float = 0.0,
     ) -> tuple[jnp.ndarray, dict[str, jnp.ndarray]]:
         r"""Add MAPPINGS V shock emission to the running SED.
 
@@ -473,6 +479,11 @@ class ShockNebular(SEDModelComponent):
         log_nion : ndarray, scalar
             log10 of the stellar hydrogen-ionizing photon rate [dex, photons/s],
             the ``norm="frac"`` anchor. Supplied from ``state.derived``.
+        sed_unit_log10 : float, optional
+            log10 of the SED unit the shock emission is returned in [dex]
+            (#1388): ``sed_shock`` is ``L_nu / 10**sed_unit_log10``. Default
+            0.0, physical [erg/s/Hz]; the unit-0.0 float64 path adds no op. Only 0.0 and
+            ``SED_UNIT_LOG10_F32`` (a division by exactly 2**100) are valid.
 
         Returns
         -------
@@ -533,8 +544,9 @@ class ShockNebular(SEDModelComponent):
             shock_model=self.config.model,
             shock_logZ_gas=self._logZ_gas(p),
         )
-        if _f32:
-            shock_sed = apply_log10_scale(shock_sed, _SHOCK_LHA_LOG_REF)
+        offset = (_SHOCK_LHA_LOG_REF if _f32 else 0.0) - sed_unit_log10
+        if offset != 0.0:
+            shock_sed = apply_log10_scale(shock_sed, offset)
         return sed_in + shock_sed, {"sed_shock": shock_sed}
 
     def apply(
@@ -560,6 +572,19 @@ class ShockNebular(SEDModelComponent):
         out = self._publish_band_lines(state, out, params, template_data)
         return self._add_catalog_lines(state, out, params, template_data)
 
+    def _rendered_band_lines(self, p, sed_in, log_nion, templates, sed_unit_log10):
+        """Rendered centers [Å], widths [km/s], log10 luminosities [dex, erg/s] and amplitudes.
+
+        The log luminosities are physical; ``amp`` carries the unit of ``sed_shock``
+        (#1388), as the nebular component's ``line_band_amp`` does.
+        """
+        waves, lums, log_scale = self._anchored_lines(p, sed_in, log_nion, templates)
+        log_lums, amp = split_amplitude(lums, log_scale)
+        if sed_unit_log10 != 0.0:
+            amp = amp / 2.0**100
+        centers, sigma = rendered_line_centers_and_widths(waves, self._line_kinematics(p))
+        return centers, sigma, log_lums, amp
+
     def _publish_band_lines(self, state_in, state_out, params, template_data):
         """Publish the shock lines the exact band projection takes off the node grid (#4255).
 
@@ -573,11 +598,13 @@ class ShockNebular(SEDModelComponent):
             if state_in.sed_intrinsic is not None
             else jnp.zeros_like(state_in.wave)
         )
-        waves, lums, log_scale = self._anchored_lines(
-            p, sed_in, state_in.derived["log_nion"], self.threaded_templates(template_data)
+        centers, sigma, log_lums, amp = self._rendered_band_lines(
+            p,
+            sed_in,
+            state_in.derived["log_nion"],
+            self.threaded_templates(template_data),
+            state_in.sed_unit_log10,
         )
-        log_lums, amp = split_amplitude(lums, log_scale)
-        centers, sigma = rendered_line_centers_and_widths(waves, self._line_kinematics(p))
         return state_out.with_(
             derived=state_out.derived.with_(
                 shock_line_band_waves=centers,
@@ -598,12 +625,13 @@ class ShockNebular(SEDModelComponent):
         """Add shock emission, publishing a filter-integrated LUT under WavePrecomp.
 
         Delegates to the inherited orchestration on the exact path, so
-        ``approx=None`` behavior is unchanged by construction. Under
-        ``approx=WavePrecomp()`` it takes over, because the inherited LUT is
-        wrong for this component (#1375): it evaluates :meth:`predict` at a
-        handful of filter *effective wavelengths*, and shock emission is
-        line-dominated, so that samples the continuum between lines instead of
-        integrating the lines through the filter response.
+        ``approx=None`` behavior is unchanged by construction. Under any LUT
+        grid (``WavePrecomp`` or ``SpectrumPrecomp``) it takes over, because
+        the inherited LUT is wrong for this component (#1375): it evaluates
+        :meth:`predict` at a handful of filter *effective wavelengths*, and
+        shock emission is line-dominated, so that samples the continuum
+        between lines instead of integrating the lines through the filter
+        response.
 
         It is fixed the same way the photoionized backends handle
         ``nebular_phot_lnu_precomp``: evaluate the shock SED on the full
@@ -646,9 +674,12 @@ class ShockNebular(SEDModelComponent):
         **JIT-compatible**: yes. The branch is on grid *presence* (static build
         config), not on any traced value.
         """
-        if state.derived.get("filter_eff_waves") is None:
-            # Exact path (and spectrum-only LUT models): the inherited
-            # orchestration is already correct, so do not duplicate it.
+        if (
+            state.derived.get("filter_eff_waves") is None
+            and state.derived.get("spec_eff_waves") is None
+        ):
+            # Exact path: the inherited orchestration is already correct,
+            # so do not duplicate it.
             return super().apply(state, params, ssp_data=ssp_data, template_data=template_data)
 
         p = self.slice_params(params)
@@ -656,7 +687,9 @@ class ShockNebular(SEDModelComponent):
             state.sed_intrinsic if state.sed_intrinsic is not None else jnp.zeros_like(state.wave)
         )
         # Full grid: identical call to the exact path, so the LUT is built from
-        # the same shock SED the exact path adds to sed_intrinsic.
+        # the same shock SED the exact path adds to sed_intrinsic. A spectrum table
+        # needs nothing more: predict_spectrum_via_precomp averages ``sed_shock``
+        # over its lattice cells.
         #
         # ``templates=`` matters more here than on the exact path, not less:
         # ``approx="auto"`` resolves to WavePrecomp for every photometry fit, so
@@ -670,6 +703,7 @@ class ShockNebular(SEDModelComponent):
             state.wave,
             templates=self.threaded_templates(template_data),
             log_nion=log_nion,
+            sed_unit_log10=state.sed_unit_log10,
         )
 
         fw = state.derived.get("phot_filter_waves_padded")
@@ -697,7 +731,12 @@ class ShockNebular(SEDModelComponent):
                 published = {
                     **published,
                     **self._band_table_bands(
-                        p, sed_in, log_nion, band_coeff, self.threaded_templates(template_data)
+                        p,
+                        sed_in,
+                        log_nion,
+                        band_coeff,
+                        self.threaded_templates(template_data),
+                        sed_unit_log10=state.sed_unit_log10,
                     ),
                 }
             else:
@@ -707,11 +746,13 @@ class ShockNebular(SEDModelComponent):
 
                 z = jnp.asarray(p["redshift"])
                 band_spec = state.derived["phot_band_spec"]
-                waves, lums, log_scale = self._anchored_lines(
-                    p, sed_in, log_nion, self.threaded_templates(template_data)
+                centers, sigma, log_lums, amp = self._rendered_band_lines(
+                    p,
+                    sed_in,
+                    log_nion,
+                    self.threaded_templates(template_data),
+                    state.sed_unit_log10,
                 )
-                log_lums, amp = split_amplitude(lums, log_scale)
-                centers, sigma = rendered_line_centers_and_widths(waves, self._line_kinematics(p))
                 bands = [
                     lines_band_lnu(
                         log_lums, spec_line_response(band_spec, centers, frame_z, sigma), amp

@@ -1,0 +1,3 @@
+Fixed
+
+- **`skirtor_stalevski` follows `agn_radius_ratio`.** The model ignored the torus outer to inner radius ratio with the shipped SKIRTOR grid and always returned the SED at the default, R = 20. Fixed and free values now reach the grid, which covers R = 10 to 30: at R = 30 the example galaxy's 100 µm flux is 49 % higher than at R = 20. Fits that left `agn_radius_ratio` at its default are unchanged. Fits and predictions that set another ratio, or freed it, change. For this model and for the composable `skirtor` torus, `SEDModel.build` refuses a ratio or prior outside the installed grid's range; a grid without a radius ratio axis accepts only the default (#4635).

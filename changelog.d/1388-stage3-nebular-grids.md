@@ -1,0 +1,2 @@
+Changed
+- **The tabulated nebular backends carry the float32 SED unit.** In float32 the CB19, Cloudy grid and Gutkin et al. (2016) backends form their continuum and line spectrum directly in the unit the rest of the SED uses, L_nu / 2**100, instead of forming it in erg/s/Hz, where bright galaxies are out of float32 range, and dividing afterwards. Published line luminosities stay in physical units.

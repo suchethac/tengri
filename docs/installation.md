@@ -1,5 +1,34 @@
 # Installation
 
+## From PyPI
+
+The package is published on [PyPI](https://pypi.org/project/astro-tengri/) as `astro-tengri` and is imported as `tengri`.
+
+[![PyPI](https://img.shields.io/pypi/v/astro-tengri?include_prereleases)](https://pypi.org/project/astro-tengri/)
+[![Downloads](https://img.shields.io/pepy/dt/astro-tengri)](https://pepy.tech/projects/astro-tengri)
+
+Latest final release:
+
+```bash
+pip install "astro-tengri[all]"
+```
+
+Latest alpha or release candidate:
+
+```bash
+pip install --pre "astro-tengri[all]"
+```
+
+Current development version (today's `main`):
+
+```bash
+pip install "astro-tengri[all] @ git+https://github.com/suchethac/tengri.git"
+```
+
+Until 0.1.0 is released the only versions on PyPI are alphas, so pip installs the alpha even without `--pre`.
+
+The SSP grids are not part of the package; see [SSP grids](#ssp-grids) below.
+
 ## From source
 
 ```bash
@@ -27,7 +56,7 @@ touches the forward model.
 | `[dev]`  | pytest, ruff, jupytext, and testing backends | development |
 
 ```bash
-pip install -e ".[all]"
+pip install "astro-tengri[all]"
 ```
 
 ## Requirements
@@ -49,13 +78,15 @@ pip install -e ".[all]"
 [JAX's CUDA notes](https://jax.readthedocs.io/en/latest/installation.html#gpu-support)
 to match the driver and CUDA versions on the host.
 
-**Apple Silicon:** Apple's own `jax-metal` (0.1.1, 2024-10) is not viable with this JAX version. The supported path is the community `jax-mps` plugin (MLX-backed, float32 only). See `notebooks/apple_mps.py` for setup and `bench/scripts/benchmark_float32_mps_parity.py` for the float32 accuracy check. Set `JAX_PLATFORMS=cpu` for any fit you intend to trust without it.
+**Apple Silicon:** Apple's own `jax-metal` (0.1.1, 2024-10) is not viable with this JAX version. The supported path is the community `jax-mps` plugin (MLX-backed, float32 only). See [`notebooks/apple_mps.py`](https://github.com/suchethac/tengri/blob/main/notebooks/apple_mps.py) for setup and [`bench/scripts/benchmark_float32_mps_parity.py`](https://github.com/suchethac/tengri/blob/main/bench/scripts/benchmark_float32_mps_parity.py) for the float32 accuracy check. Set `JAX_PLATFORMS=cpu` for any fit you intend to trust without it.
 
-On every backend, `import tengri` enables 64-bit precision globally (`jax_enable_x64`), with float64 as the reference. Pure float32 is available: set `JAX_ENABLE_X64=0` before Python starts (not after `import tengri`). It gives 2x the galaxies per GiB, and forward values agree with float64 (photometry and SED to about 1e-5 relative). Reverse-mode gradients of the photometry likelihood agree with float64 to 0.7% for every parameter that carries gradient, measured at the declared defaults of `star_forming_photometry`, `quiescent_z0`, `mock_recovery_minimal`, `agn_panchromatic` and `composable_agn` ([#1415](https://github.com/suchethac/tengri/issues/1415)). The SED is carried in a fixed internal unit, 2^100 erg/s/Hz, so the cotangents stay in float32's range ([#1388](https://github.com/suchethac/tengri/issues/1388)). Two limits remain. The gradient of a raw, unweighted flux with respect to `log_total_mass` is exactly zero in float32, because its terms are near 1e-40: differentiate a weighted loss instead. A model with shock emission, or with a component of your own that does not declare `supports_sed_unit`, runs without the unit, and its gradients can be biased. **Use float64 (the default) for any fit you intend to trust.** Whole fits have not been compared between the two precisions. Apple MPS is float32 only: run those fits with `JAX_PLATFORMS=cpu`. Quantities that overflow float32 (e.g., `4 pi d_L^2` at ~1e57 cm^2 at any redshift, erg/s luminosities) are carried as log10 offsets internally. This is why linear line and X-ray luminosity properties are in `Lsun` and the ionizing rate is `log_q_h` only. `import tengri` also raises the default matmul precision to `"highest"`, ensuring float32 matmuls never lower to TF32 on Ampere+ GPUs.
+On every backend, `import tengri` enables 64-bit precision globally (`jax_enable_x64`), with float64 as the reference. Pure float32 is available: set `JAX_ENABLE_X64=0` before Python starts (not after `import tengri`). It gives 2x the galaxies per GiB, and forward values agree with float64 (photometry and SED to about 1e-5 relative). Reverse-mode gradients of the photometry likelihood agree with float64 to 0.7% for every parameter that carries gradient, measured at the declared defaults of `star_forming_photometry`, `quiescent_z0`, `mock_recovery_minimal`, `agn_panchromatic` and `composable_agn` ([#1415](https://github.com/suchethac/tengri/issues/1415)). The SED is carried in a fixed internal unit, 2^100 erg/s/Hz, so the cotangents stay in float32's range ([#1388](https://github.com/suchethac/tengri/issues/1388)). Two limits remain. The gradient of a raw, unweighted flux with respect to `log_total_mass` is exactly zero in float32, because its terms are near 1e-40: differentiate a weighted loss instead. A model with a component of your own that does not declare `supports_sed_unit` runs without the unit, and its gradients can be biased. **Use float64 (the default) for any fit you intend to trust.** Whole fits have not been compared between the two precisions. Apple MPS is float32 only: run those fits with `JAX_PLATFORMS=cpu`. Quantities that overflow float32 (e.g., `4 pi d_L^2` at ~1e57 cm^2 at any redshift, erg/s luminosities) are carried as log10 offsets internally. This is why linear line and X-ray luminosity properties are in `Lsun` and the ionizing rate is `log_q_h` only. `import tengri` also raises the default matmul precision to `"highest"`, ensuring float32 matmuls never lower to TF32 on Ampere+ GPUs.
 
 ## SSP grids
 
 Tengri needs a pre-computed Simple Stellar Population grid in DSPS HDF5 format. The default is `mist_c3k_hr_chabrier_wNE`: FSPS with MIST isochrones and the C3K HR library (Chabrier IMF), with nebular emission included. The Padova grids (PARSEC, PADOVA) are still available by name, but they give old populations almost no far-UV, so they are not the default. It is the grid the quickstart notebook uses.
+
+`tengri.download_ssp()` fetches it on first use. The default grid and its stellar-only twin `mist_c3k_hr_chabrier_noNE` are hosted on the project's [GitHub releases](https://github.com/suchethac/tengri/releases/tag/ssp-data-v1), with the SSP archive as the second source; every file is checked against a pinned SHA-256.
 
 ```python
 import tengri
@@ -63,23 +94,30 @@ tengri.download_ssp()          # → data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3
 tengri.list_known_ssps()       # other grids
 ```
 
-Or via shell, using either the wrapper script or a direct fetch:
+Or via shell, from a clone of the repository:
 
 ```bash
 bash scripts/setup_ssp.sh
-# or
-wget https://halos.as.arizona.edu/suchethacooray/ssp-spectra/fsps_prsc_miles_chabrier.h5 -P data/
 ```
 
-The full catalog of pre-formatted grids (BC03, BPASS, FSPS,
-ProGeny) lives at the
-[public mirror](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/).
+The other pre-formatted grids (BC03, BPASS, FSPS,
+ProGeny) are downloaded by
+name from the [SSP archive](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/).
 Use `tengri.list_known_ssps()` to list the hosted SSP grids.
 The binary-population (BPASS) grid is ``bpss_stars_c3k_a_chabrier``: BPASS
 binary isochrones with C3K atmospheres and a Chabrier IMF, 13 metallicities
 from Z = 1e-5 to 0.04.
 
 ## Verify your install
+
+```python
+import tengri
+tengri.doctor()        # install + JAX backend + SSP files
+```
+
+The same check runs from the shell as `python -m tengri doctor`.
+
+From a clone of the repository, you can also run:
 
 ```bash
 pytest tests/components/sps/test_alpha_fe.py \
@@ -88,11 +126,6 @@ pytest tests/components/sps/test_alpha_fe.py \
 
 The same two-file selection runs as the smoke gate on every PR. If it
 passes, `import tengri` and the SSP-loading path are healthy.
-
-```python
-import tengri
-tengri.doctor()        # install + JAX backend + SSP files
-```
 
 ## Persistent JAX cache
 
