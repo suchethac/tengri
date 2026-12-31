@@ -627,7 +627,7 @@ class TestWildcardSpellingConvention:
         dust_dict = result["dust_attenuation"]
         assert list(dust_dict.keys())[-1] == "all_params"
         assert dust_dict["all_params"] is FREE
-        assert "all_params" not in dust_dict
+        assert "other_params" not in dust_dict
         # At least one genuine per-param entry precedes the wildcard.
         assert set(dust_dict) - {"type", "law", "all_params"}
 
