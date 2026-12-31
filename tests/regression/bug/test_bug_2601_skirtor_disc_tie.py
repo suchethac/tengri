@@ -307,7 +307,8 @@ def _library_transmission(wave_aa, i_deg):
     oa = 40, R = 20), node-exact PCHIP in the logarithms, a power law between library nodes and
     held at the library's 10 A edge below its grid; ``T = R_n / eta`` with
     ``eta = c (1 + 2c)/3`` and ``c`` floored at cos 85 deg by a softplus of width 0.01 (so the
-    edge-on value is finite). Where the face-on disc is absent, ``T = 1``. Below the library's
+    edge-on value is finite). Where the face-on disc is absent, ``T = 1``; between the last
+    wavelength that has one and the first that does not, the last ratio holds. Below the library's
     10 A edge: Morrison & McCammon (1983) absorption of the column 2.21e21 A_V (A_V from T at
     V). This replaces the previous logistic Type-1/Type-2 blend ``T = R exp((w2 - 1) ln R)``,
     which had no ``norm``.
@@ -323,6 +324,9 @@ def _library_transmission(wave_aa, i_deg):
 
     drift = at(log_disk, cos) - at(log_disk, 1.0) + (at(log_norm, cos) - at(log_norm, 1.0))
     live = (at(log_disk, 1.0) > np.log(1e-35) + 1.0).astype(float)
+    # Past the last wavelength with face-on disc light there is no ratio; keep the last one.
+    last = np.flatnonzero(live)[-1]
+    drift = np.where(np.arange(drift.size) > last, drift[last], drift)
     held = np.clip(np.asarray(wave_aa, float), wave_native[0], wave_native[-1])
     lx = np.log(wave_native)
     drift_q = np.interp(np.log(held), lx, drift)
