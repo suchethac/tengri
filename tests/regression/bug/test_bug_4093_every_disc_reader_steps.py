@@ -218,4 +218,5 @@ def test_public_photometry_follows_the_cosine_law_up_to_the_edge(torus, approx, 
         )
         return np.asarray(model.predict_photometry({}))
 
-    np.testing.assert_allclose(flux(46.0) / flux(40.0), _cos(46.0) / _cos(40.0), rtol=0.03)
+    # The host and the torus add up to 0.6 % of light with another angle dependence at 11000 A.
+    np.testing.assert_allclose(flux(46.0) / flux(40.0), _cos(46.0) / _cos(40.0), rtol=7e-3)

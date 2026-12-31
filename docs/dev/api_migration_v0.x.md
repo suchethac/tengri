@@ -1275,6 +1275,10 @@ derivation.
 
 ---
 
+## `agn_oa_deg` is pinned by the wildcard on the gray tori (2027-01-01)
+
+**A wildcard fit has one free parameter fewer.** On the gray Type-1/2 tori (cat3d_wind, cat3d_wind_lowfwd, simple, two_temperature) the opening angle only moves the hard Type 1/2 edge between sightlines, so its gradient is zero there. `all_params: FREE` therefore leaves it fixed at the torus default (30 deg) and emits one `WildcardPartialFreeWarning`; an explicit prior is accepted, and build emits `DeadGradientParameterWarning` since nothing varies. The `schartmann2005_skirtor_atten` disc and polar dust (`atten: {'type': 'polar_dust'}`) are exceptions: their covering fraction follows the angle, so their fluxes still change with it, up to 12% per 10 deg.
+
 ## SF-onset lookbacks gain a redshift-aware `free_prior` (2026-09)
 
 **Non-breaking; a build-time dimensionality change for anyone using

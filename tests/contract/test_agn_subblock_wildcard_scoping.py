@@ -88,6 +88,7 @@ from tengri.config.exceptions import TengriIOError
 from tengri.observation import Observation, Photometry
 from tengri.observation.photometry import FilterCurve
 from tengri.parameters.groups import _agn_subblock_declared_params
+from tengri.parameters.opening_angle import opening_only_moves_edge
 
 #: Grammar sub-block key -> AGN_BLOCKS/AGN_BLOCK_CONSUMES category label.
 _CONSUMES_CATEGORY: dict[str, str] = {
@@ -377,13 +378,16 @@ def _priorless_agn_names() -> frozenset[str]:
 def freeable_scope(category: str, block_type: str) -> frozenset[str]:
     """The names ``category``'s wildcard can actually FREE for ``block_type``.
 
-    The declared scope minus :func:`_priorless_agn_names`, under the selection
-    :func:`_build` produces.
+    The declared scope minus :func:`_priorless_agn_names`, and minus an opening angle that
+    only moves the Type-1/2 edge, under the selection :func:`_build` produces.
     """
-    declared = _agn_subblock_declared_params(
-        category, block_type, selection=_build_selection(category, block_type)
+    selection = _build_selection(category, block_type)
+    declared = _agn_subblock_declared_params(category, block_type, selection=selection)
+    edge_only = opening_only_moves_edge(
+        *(selection.get(key) for key in ("torus", "disc", "attenuation"))
     )
-    return frozenset(declared or ()) - _priorless_agn_names()
+    pinned = {"agn_oa_deg"} if edge_only else set()
+    return frozenset(declared or ()) - _priorless_agn_names() - pinned
 
 
 def assert_wildcard_refuses_if_nothing_freeable(
@@ -463,13 +467,6 @@ def _expect_only_priorless_scope(build_fn, *, category: str, block_type: str, na
         assert re.search(rf"\b{re.escape(name)}\b", str(info.value)), (
             f"{category}/{block_type}: ParameterError does not name {name!r}: {info.value}"
         )
-
-
-#: Parameters that act on some blocks only as a hard step, so their gradient is zero by
-#: construction, with one value on each side of the step for every inclination between 5 and
-#: 85 deg. The tori without their own angle-dependent template (cat3d_wind, simple,
-#: two_temperature) read the opening angle only through the Type-1/2 edge.
-_STEP_PARAMS = {"agn_oa_deg": (5.0, 85.0)}
 
 
 @pytest.mark.parametrize(("category", "block_type"), _Q1_PARAMS)
@@ -576,11 +573,6 @@ def test_q1_wildcard_frees_exactly_declared_and_live(ssp, obs, category, block_t
             p, q = probe_point(seed)
             v0 = q[name] if name in support else jnp.asarray(p[name])
             g = float(jax.grad(lambda v, name=name, p=p: obj({**p, name: v}))(v0))
-            if g == 0.0 and name in _STEP_PARAMS:
-                below, above = (
-                    float(obj({**p, name: jnp.asarray(v)})) for v in _STEP_PARAMS[name]
-                )
-                g = above - below
             if g != 0.0:
                 live_at_any_seed = True
                 break

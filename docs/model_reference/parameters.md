@@ -49,7 +49,7 @@ Table {ref}`1 <tab-params>` lists all configurable parameters in tengri, groupe
 | `agn_tau_skirtor` | $\tau_{9.7}$ | Fixed(7) | $[3, 11]$ | --- | SKIRTOR optical depth |
 | `agn_p_skirtor` | $p$ | Fixed(1) | $[0, 1.5]$ | --- | SKIRTOR radial density gradient |
 | `agn_q_skirtor` | $q$ | Fixed(1) | $[0, 1.5]$ | --- | SKIRTOR polar density gradient |
-| `agn_oa_deg` | $\theta_{\rm oa}$ | Uniform(0, 90), default per torus (40 SKIRTOR / NK08, 30 Fritz / gray) | $[0, 90]$ | deg | Torus half-opening angle from the equatorial plane (one name for every torus) |
+| `agn_oa_deg` | $\theta_{\rm oa}$ | Uniform(0, 90), default per torus (40 SKIRTOR / NK08, 30 Fritz / gray) | $[0, 90]$ | deg | Torus half-opening angle from the equatorial plane (one name for every torus). For the gray Type-1/2 tori (cat3d_wind, cat3d_wind_lowfwd, simple, two_temperature) it only moves the hard Type 1/2 edge, so its gradient is zero there and `all_params: FREE` pins it at the default. |
 | `agn_inc_deg` | $i$ [deg] | Fixed(30.0) | $[0, 90]$ | --- | Viewing angle from the polar axis, 0 = face-on, 90 = edge-on (isotropic prior; the disc scales as $2\cos i$) |
 | *Nebular Emission (CloudyGrid / Cue)* |  |  |  |  |  |
 | `neb_logZ_gas` | $\log Z_{\rm gas}$ | Uniform | $[-2, 0.5]$ | --- | Gas metallicity |
