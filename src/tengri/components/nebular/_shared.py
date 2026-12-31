@@ -1448,8 +1448,8 @@ class NebularBackendDefaults:
 
     A backend inherits the answer that suits it and overrides only what it
     differs on: Cue supplies the population keywords, the line-catalog keywords,
-    the derived ``neb_log_no`` and the continuum split; CloudyGrid supplies the
-    continuum split; BakedIn supplies the precompute construction.
+    the derived ``neb_log_no`` and the continuum split; CloudyGrid and Gutkin16
+    supply the continuum split; BakedIn supplies the precompute construction.
 
     ``predict_nebular_line_luminosities`` is declared, not defined: a backend
     publishes a line catalog exactly when it defines that method, and the

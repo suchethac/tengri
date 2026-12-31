@@ -90,7 +90,6 @@ def _build_params_with_agn(agn_model: str | None = None) -> Parameters:
         if agn_model in ("kubota_done_full", "kubota_done_disc"):
             extra.update(
                 agn_log_mbh=Uniform(6.0, 10.0),
-                agn_log_ledd=Uniform(-3.0, 0.0),
             )
         elif agn_model == "relagn":
             extra.update(

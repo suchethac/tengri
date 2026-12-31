@@ -22,7 +22,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, Fixed, SEDModel, Uniform
+from tengri import DEFAULT, Fixed, SEDModel
 from tengri.components.nebular import _line_ingest
 from tengri.observation.eline_catalog import EMISSION_LINES
 from tengri.observation.line_measurement import DESI_LINES, LineDef
@@ -253,7 +253,7 @@ def test_window_lut_measures_the_blended_pair_on_the_vacuum_centers(center):
 def test_grid_line_phot_waves_rest_is_the_vacuum_catalog(ssp_data_fsps):
     """``nebular_line_phot_waves_rest`` (#2701) carries vacuum rest wavelengths."""
     models = _Models(ssp_data_fsps)
-    fast = models.fast(Uniform(0.05, 2.0))
+    fast = models.fast(Fixed(0.5))
     state = fast.predict_state(
         _point(fast, redshift=0.5),
         fixed_values=fast.spec.get_fixed_values(),

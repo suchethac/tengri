@@ -2,7 +2,7 @@
 """On-disk budget (LRU trim) for the precompute cache.
 
 ``~/.cache/tengri_precomp`` persists the photometry z-table, the IGM sub-band
-and exact-fold tables, and the IGM rest-frame node tables: content-hashed
+and exact-fold tables, the IGM rest-frame node tables and the per-age Cue tables: content-hashed
 ``*.npz`` files written once and read on every build. Nothing evicted them --
 the cache sat at 24 GB on one machine while the JAX compile cache beside it
 held its 8 GiB cap (#3485). This module mirrors

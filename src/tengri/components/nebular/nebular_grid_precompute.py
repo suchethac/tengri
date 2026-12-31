@@ -4,10 +4,11 @@ r"""Adaptive-axis nebular line grid: variable ionization via precompute (#950).
 Generalizes the fixed-ionization line-per-Q_H table (#955) to a grid over the
 ionization parameters that are **free** in a given model. Cue makes each
 nebular line luminosity exactly linear in the hydrogen-
-ionizing photon rate Q_H, and the per-Q_H factor depends only on the stellar
-metallicity (which sets the ionizing-spectrum shape) and the gas conditions
-(logU, gas-phase metallicity): **not** on the star-formation-history shape
-(#950, CV = 0 % across SFH draws). So
+ionizing photon rate Q_H. For one star formation history the per-Q_H factor
+depends only on the stellar metallicity (which sets the ionizing-spectrum shape)
+and the gas conditions (logU, gas-phase metallicity). Where it also depends on
+stellar age (composite Cue, CLOUDY, CB19) the table stands for the history it was
+built on, and a model whose history can change is refused (#4569). So
 
 .. math::
 
@@ -29,8 +30,8 @@ Interpolation is **node-exact** monotone-cubic PCHIP
 log10-luminosity space, so the reconstruction is exact at grid nodes,
 JIT/gradient-safe, and free of the smoothing bias a kernel smoother introduces on
 the steeply logU-varying lines. The ionizing-spectrum shape is
-**not** a grid axis: it is carried by the ``met_logzsol`` axis (SFH-independent
-to ~0.2 %; #1018).
+**not** a grid axis: at a given history it is carried by the ``met_logzsol`` axis
+(#1018).
 
 When a dust component takes the nebular emission from the grid (has a stellar
 energy-balance LUT), the grid includes dust-channel fields: observed and
@@ -449,9 +450,11 @@ class NebularGridTable:
     #:     ``log10`` of each SSP age's line luminosity per ionizing photon of that age
     #:     [erg/s per (photon/s)]; ``-inf`` where the age has no photon or the line is zero.
     #: ``per_age_u`` : ndarray, shape ``(*grid_dims, n_age, 15)``, float32
-    #:     Per-age factor of the compression at ``per_age_rank`` (singular values folded in).
+    #:     Per-age factor of the compression at ``per_age_rank`` (singular values folded in,
+    #:     divided by a fixed power of two that ``per_age_v`` carries).
     #: ``per_age_v`` : ndarray, shape ``(*grid_dims, 15, n_ch)``, float32
-    #:     Channel factor (the Q_H-mean scale folded in); ``(q @ u) @ v`` reconstructs
+    #:     Channel factor (the Q_H-mean scale and that power of two folded in);
+    #:     ``(q @ per_age_u) @ per_age_v`` reconstructs
     #:     ``q @ M`` for a per-age share vector ``q``.
     #: ``per_age_columns`` : tuple of (name, start, stop)
     #:     Column layout of ``M`` (the channels ``per_age_v`` reconstructs).
@@ -903,9 +906,9 @@ def _is_per_age_cue(model) -> bool:
 def _refuse_non_composite_cue(model):
     """Refuse a young/old Cue: its per-photon lines depend on the SFH.
 
-    The per-Q_H table assumes per-photon line output independent of the SFH. That holds
-    roughly for ``composite``; under ``young_old`` the split moves the per-photon lines with
-    the SFH. A ``per_age`` table keeps the SFH dependence per age (see
+    The per-Q_H table holds per-photon line output at one SFH, which ``composite`` supports
+    for a fixed-shape history (#4569); under ``young_old`` the split moves the per-photon
+    lines with the SFH. A ``per_age`` table keeps the SFH dependence per age (see
     :func:`~tengri.components.nebular.nebular_grid_per_age.build_per_age_table`) and is not
     refused here.
     """
@@ -1599,9 +1602,9 @@ def build_reference_params(model, ref_params: dict | None = None) -> tuple[dict,
     ref_params["redshift"] = ref_z
     # A tabulated SFH declares no parameters, so `spec.sample` cannot produce
     # its runtime arrays and the stellar component raises before the first row.
-    # This table is per-Q_H and so independent of the SFH that built it (#1718),
-    # which is why a stand-in serves: and why one already has to, since the
-    # whole grid is built at a single sampled SFH for parametric models too.
+    # The stand-in serves only where the table does not depend on the SFH that built it:
+    # per-photon lines without age dependence, and the per-age table (#1718). Every other
+    # backend is refused a tabulated SFH (`_refuse_unrepresented_history`, #4569).
     ref_params = {**reference_history_params(model, redshift=ref_z), **ref_params}
     # The table stores ONE photoionization regime per node (pure HII, no DIG):
     # DIG mixing happens at RECONSTRUCTION time via two lookups into this same

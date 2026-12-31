@@ -153,6 +153,7 @@ def test_axes_adapt_to_free_ionization():
             "logU": Uniform(-4.0, -1.0),
             "logZ_gas": Uniform(-1.0, 0.4),
         },
+        sfh_wild=Fixed(DEFAULT),
         met={"logzsol": FREE},
     )
     t3 = precompute_nebular_grid(m3, _LW, n_grid=3)

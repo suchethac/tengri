@@ -26,7 +26,6 @@ from tengri.inference.lbfgs_driver import BoundLoss, lbfgs_to_gtol
 from tengri.inference.likelihoods.gaussian import inv_noise_std
 from tengri.inference.map_stationarity import (
     MAP_DECREMENT_BAR,
-    compiled_value_and_grad,
     stationarity,
 )
 
@@ -52,6 +51,12 @@ _SCIPY_FTOL = 1e-15
 #: scipy stops at a crease of the objective on some galaxies with ``ABNORMAL``; the
 #: shared driver continues from there to the smooth optimum.
 _MAP_CONTINUATION_ROUNDS = 2
+
+#: ``(window, span)`` stop of a continuation round: end it once the loss stayed within a tenth
+#: of the certificate bar [nats] over this many iterations. Where the minimum sits on a jump in
+#: the gradient, ``gtol`` is never reached and a round otherwise runs to its cap. On a dusty Cue
+#: photometry fit this ends it at iteration 82 of 1,000, within 1e-12 nats of the minimum (#4617).
+_MAP_CONTINUATION_STALL = (50, 0.1 * MAP_DECREMENT_BAR)
 
 # Short-form name aliases used in fitter and tests
 _JAXOPT_SOLVERS = _SCIPY_OPTIMIZERS
@@ -205,9 +210,8 @@ def _build_optax_optimizer(optimizer, learning_rate):
 def _build_jaxopt_solver(optimizer, loss_fn, *, maxiter, tol):
     """Build a jaxopt solver from a string name.
 
-    A ``jax.vmap``-able jaxopt solver for batched optimization (its batch caller, the
-    removed ``Fitter.fit_batch``, is gone; kept with its tests in
-    ``tests/inference/test_map_jaxopt_optimizers.py``). For single-galaxy optimization,
+    A ``jax.vmap``-able jaxopt solver for batched optimization (no caller in the package; kept
+    with its tests in ``tests/inference/test_map_jaxopt_optimizers.py``). For one galaxy,
     use ``_run_map_scipy``, which avoids all JAX compilation for the optimizer.
 
     Parameters
@@ -475,7 +479,6 @@ def _run_map_scipy(
             _certify_map_point(
                 certify_loss,
                 x_scipy,
-                scipy_success=bool(result.success),
                 n_steps=n_steps,
                 gtol=tol,
                 data=data_args,
@@ -622,7 +625,7 @@ def _scipy_stop_accepted(value, grad, *, scipy_success, gtol):
     return None
 
 
-def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol, data=None):
+def _certify_map_point(flat_loss, x, *, n_steps, gtol, data=None):
     """Return the point to report after scipy's stop, continuing with the shared driver if needed.
 
     Parameters
@@ -634,8 +637,6 @@ def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol, data=None)
         The dataset, passed to ``flat_loss`` as a traced argument.
     x : jax.Array, shape (D,)
         scipy's stopping point.
-    scipy_success : bool
-        Whether scipy reported success at ``x``.
     n_steps : int
         Iteration cap of each continuation run.
     gtol : float
@@ -649,8 +650,8 @@ def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol, data=None)
         Negative log-posterior at ``x`` [nats].
     grad_norm : float
         Euclidean norm of the gradient at ``x`` in standardized coordinates.
-    decrement : float or None
-        Newton decrement at ``x`` [nats], ``None`` when the certificate was not needed.
+    decrement : float
+        Newton decrement at ``x`` [nats], NaN when the Hessian is not finite.
     stationary : bool
         Whether ``x`` is accepted as a MAP point. False whenever the Hessian is not
         finite: curvature is then unknown, so no point is certified.
@@ -666,11 +667,10 @@ def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol, data=None)
 
     Notes
     -----
-    The Hessian certificate runs only when it can change the answer. When scipy reports
-    success and the re-evaluated max |grad| at ``x`` is below ``gtol``, the point is
-    accepted without the Hessian (``stat`` is ``None``, one attempt). Otherwise the
-    Newton decrement is measured, and a point that is not stationary is continued with
-    the shared optax driver, at most ``_MAP_CONTINUATION_ROUNDS`` runs. A non-finite
+    The caller accepts a converged scipy stop before calling this function. The Newton
+    decrement is always measured here, and a point that is not stationary is continued
+    with the shared optax driver, at most ``_MAP_CONTINUATION_ROUNDS`` runs, each ending
+    when the loss stops falling (``_MAP_CONTINUATION_STALL``). A non-finite
     Hessian is never read as a zero decrement: it yields ``stationary=False`` with a NaN
     decrement and ``reason="hessian_not_finite"``.
 
@@ -680,13 +680,6 @@ def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol, data=None)
     is returned, converged when it is genuinely stationary, otherwise with
     ``reason="precision_limit"``. Float64 keeps its continuation rounds.
     """
-    value_and_grad = compiled_value_and_grad(flat_loss)
-    accepted = _scipy_stop_accepted(
-        *value_and_grad(x, data), scipy_success=scipy_success, gtol=gtol
-    )
-    if accepted is not None:
-        nlp, grad_norm = accepted
-        return x, nlp, grad_norm, None, True, 1, None
     stat = stationarity(flat_loss, x, data)
     attempts = 1
     if stat.stationary:
@@ -699,7 +692,13 @@ def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol, data=None)
     for _ in range(_MAP_CONTINUATION_ROUNDS):
         if not best.hessian_finite:
             break
-        x, _, _ = lbfgs_to_gtol(_bind_data(flat_loss, data), best_x, n_steps=n_steps, gtol=gtol)
+        x, _, _ = lbfgs_to_gtol(
+            _bind_data(flat_loss, data),
+            best_x,
+            n_steps=n_steps,
+            gtol=gtol,
+            stall=_MAP_CONTINUATION_STALL,
+        )
         attempts += 1
         stat = stationarity(flat_loss, x, data)
         if not _accept_round(stat, best, _round_off_bar(best.nlp, dtype)):

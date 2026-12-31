@@ -48,7 +48,7 @@ def test_float32_certification_runs_no_round_and_reports_precision_limit(monkeyp
     loss, x0 = _quadratic(jnp.float32)
     calls = _spy_lbfgs(monkeypatch)
     x, _nlp, _gn, _dec, stationary, attempts, reason = map_dispatch._certify_map_point(
-        loss, x0, scipy_success=False, n_steps=50, gtol=1e-6
+        loss, x0, n_steps=50, gtol=1e-6
     )
     assert calls == [], "float32 certification ran a continuation round it cannot certify"
     assert reason == "precision_limit"
@@ -64,7 +64,7 @@ def test_float32_stationary_point_is_converged_even_when_scipy_failed(monkeypatc
     )
     monkeypatch.setattr(map_dispatch, "stationarity", lambda flat_loss, x, data=None: stationary)
     _, _, _, _, converged, attempts, reason = map_dispatch._certify_map_point(
-        loss, x0, scipy_success=False, n_steps=50, gtol=1e-6
+        loss, x0, n_steps=50, gtol=1e-6
     )
     assert converged is True
     assert reason is None
@@ -74,5 +74,5 @@ def test_float32_stationary_point_is_converged_even_when_scipy_failed(monkeypatc
 def test_float64_certification_keeps_its_continuation_rounds(monkeypatch):
     loss, x0 = _quadratic(jnp.float64)
     calls = _spy_lbfgs(monkeypatch)
-    map_dispatch._certify_map_point(loss, x0, scipy_success=False, n_steps=50, gtol=1e-6)
+    map_dispatch._certify_map_point(loss, x0, n_steps=50, gtol=1e-6)
     assert len(calls) >= 1, "float64 certification skipped its continuation rounds"

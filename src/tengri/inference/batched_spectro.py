@@ -96,6 +96,7 @@ from tengri.forward.batched_spectrum import (
 from tengri.inference._batching import AUTO, resolve_chunk_size
 from tengri.inference.backends.mcmc.catalog import (
     CATALOG_CHEES_ENSEMBLE,
+    DEFAULT_MAX_NUM_DOUBLINGS,
     GHMC_DEFAULT_FOLDS,
     GHMC_DEFAULT_SUPERCHAINS,
     _catalog_live_chains,
@@ -103,6 +104,7 @@ from tengri.inference.backends.mcmc.catalog import (
     ghmc_default_chains,
     map_with_shared,
 )
+from tengri.inference.backends.mcmc.nuts import _tree_depth_stats
 from tengri.inference.data_term import DataTermOptions, resolve_data_term_options
 from tengri.inference.lbfgs_driver import lbfgs_to_gtol
 from tengri.inference.likelihoods.gaussian import (
@@ -117,6 +119,7 @@ from tengri.inference.loss_functions import (
     _unstandardize_parameters,
     standardized_neg_log_prior,
 )
+from tengri.inference.sampler_health import tree_depth_problem
 from tengri.observation.banded import BandedMatrix
 from tengri.observation.batched import SpectroBatch, SpectroBatchSpec
 from tengri.observation.calibration import (
@@ -1246,6 +1249,7 @@ def _catalog_one_galaxy(
             n_samples=n_samples,
             flat_logdensity=flat,
             substitute=substitute,
+            return_metric_info=True,
             **options,
         )
 
@@ -1365,6 +1369,11 @@ def fit_spectra_catalog_mcmc(
         ``sampler="ghmc"``, the per-coordinate maximum nested R-hat over the
         ``n_superchains`` superchains of each galaxy's latent draws. None for the other
         samplers.
+        ``"tree_depth_diagnostics"``: list of dict, length ``N``, in catalog order.
+        For NUTS-family samplers each dict holds ``frac_max_depth``,
+        ``tree_depth_mean`` and ``tree_depth_max`` of that galaxy's sampling
+        transitions, plus ``convergence_problems`` (a one-item list) when the trees
+        stop at ``max_num_doublings``; empty dicts for samplers with no tree depth.
 
     Raises
     ------
@@ -1453,7 +1462,7 @@ def fit_spectra_catalog_mcmc(
             options=options,
         )
 
-        positions, divergent = map_with_shared(
+        positions, divergent, _fallback, *rest = map_with_shared(
             one_galaxy,
             (starts, jax.random.split(sample_key, n_gal), batch),
             flat[3],
@@ -1467,9 +1476,20 @@ def fit_spectra_catalog_mcmc(
             rhat = [_nested_rhat_max(per_chain[g], n_superchains) for g in range(n_gal)]
         latents = jax.vmap(unravel_fn)(positions.reshape(-1, positions.shape[-1]))
         physical = _to_physical(model, latents)
+        depth_diagnostics = [{} for _ in range(n_gal)]
+        if rest:
+            max_num_doublings = int(
+                engine_kwargs.get("max_num_doublings", DEFAULT_MAX_NUM_DOUBLINGS)
+            )
+            for i in range(n_gal):
+                stats = _tree_depth_stats(np.asarray(rest[0][i]), max_num_doublings)
+                depth_diagnostics[i] = stats
+                if problem := tree_depth_problem(stats["frac_max_depth"]):
+                    depth_diagnostics[i]["convergence_problems"] = [problem]
         per_bucket.append(
             {
                 "index": index,
+                "tree_depth_diagnostics": depth_diagnostics,
                 "draws": {n: np.asarray(v).reshape(n_gal, n_draws) for n, v in physical.items()},
                 "divergences": np.asarray(divergent).sum(axis=1),
                 "nested_rhat": rhat,
@@ -1486,9 +1506,11 @@ def fit_spectra_catalog_mcmc(
     if sampler == "ghmc":
         flat_rhat = [r for b in per_bucket for r in b["nested_rhat"]]
         rhat_out = np.asarray(flat_rhat, dtype=float)[order]
+    flat_depth = [d for b in per_bucket for d in b["tree_depth_diagnostics"]]
     return {
         "draws": draws,
         "divergences": divergences,
         "n_warmup_used": n_warmup_used,
         "nested_rhat": rhat_out,
+        "tree_depth_diagnostics": [flat_depth[i] for i in order],
     }
