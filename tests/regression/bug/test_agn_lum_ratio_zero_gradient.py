@@ -70,32 +70,39 @@ _GOLDEN = {
     # Re-captured for #3066: the warm zone is normalized on the template's own nodes, where the
     # trapezoid is exact (the old constant was 1.7e-6 to 1.9e-6 off a 4-million-node integral).
     # Sum +2.85e-7 relative; points 0-3, where the warm zone and corona contribute, move most.
+    # Re-captured for #4518: isco_radius no longer takes 3 - Z_1 as a difference, which was
+    # round-off at the spin floor of 1e-9 and put the innermost orbit 5.3e-10 off a 60-digit
+    # evaluation (now 4.5e-17). Sum +1.2e-11 relative, points up to 1.5e-10. Putting only the old
+    # isco_radius back reproduces the previous values to 1.3e-15.
     "kubota_done": {
-        "sum": 3.362567105526326e31,
+        "sum": 3.3625671055650344e31,
         "pts": (
-            9.686046848110081e26,
-            1.731877225539445e27,
-            9.136699687946969e27,
-            5.485808610910605e28,
-            5.395391113721158e27,
-            1.7696067332161435e26,
-            5.027609223489174e24,
-            1.3802924352168654e23,
+            9.686046847397823e26,
+            1.7318772253932002e27,
+            9.136699686623544e27,
+            5.48580861142511e28,
+            5.395391113794746e27,
+            1.7696067332202275e26,
+            5.027609223491556e24,
+            1.3802924352171028e23,
         ),
     },
     # Re-captured for #3066: sigma_SB is pi times the Planck-integral constant, 3.3e-11 from the
     # tabulated value. Sum +8e-12 relative, points up to 6.5e-11.
+    # Re-captured for #4518, the isco_radius change described above (1.7e-11 off at spin 0, now
+    # exact): sum +5.5e-12 relative, points up to 6.5e-11; the old function reproduces the
+    # previous values exactly.
     "multicolor": {
-        "sum": 5.958577707806795e31,
+        "sum": 5.958577707839578e31,
         "pts": (
-            1.4235669565843372e26,
-            3.892551939468196e27,
-            6.189159407866031e28,
-            5.657572510432165e28,
-            4.875581548911105e27,
-            1.5664276643200847e26,
-            4.437008816905969e24,
-            1.2175515723506013e23,
+            1.4235669564918303e26,
+            3.8925519393499366e27,
+            6.189159407890879e28,
+            5.657572510479231e28,
+            4.875581548932757e27,
+            1.566427664325909e26,
+            4.4370088169219625e24,
+            1.2175515723549671e23,
         ),
     },
     # re-recorded after #2883 (ADAF electron temperature and accretion rate from Mahadevan's full
