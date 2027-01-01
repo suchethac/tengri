@@ -29,6 +29,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri._mapping import ReadOnlyPropertyMapping
+from tengri.config.exceptions import ParameterError
 from tengri.utils.atomic_io import atomic_path
 
 # Draws per compiled kernel when lifting properties over a posterior. Peak
@@ -527,7 +528,7 @@ class Posterior:
 
     Notes
     -----
-    **Derived quantities**: The ``derived`` property computes stellar mass, SFR,
+    **Derived quantities**: The ``properties`` property computes stellar mass, SFR,
     sSFR, etc. by re-running the forward model on all samples. For MAP results,
     returns scalars; for MCMC/VI results, returns arrays (one per sample).
 
@@ -868,6 +869,8 @@ class Posterior:
         shadows a real field. Guards against recursion during ``__init__`` and
         unpickling, when ``_model`` may not be set yet.
         """
+        if name == "derived":
+            raise AttributeError("'derived' is removed: use 'properties'")
         if name.startswith("_") or name in ("samples", "params", "method"):
             raise AttributeError(name)
 
@@ -886,98 +889,6 @@ class Posterior:
             f"{type(self).__name__!r} has no attribute {name!r}. "
             f"Available properties: {sorted(available)}"
         )
-
-    @functools.cached_property
-    def derived(self) -> dict:
-        """Derived physical quantities (stellar mass, SFR, sSFR).
-
-        .. deprecated:: 2026-07
-           Use :attr:`properties` instead, it exposes **every** property the
-           model provides (not a hardcoded five), under the same names as the
-           model side, and evaluates them in memory-bounded chunks.
-           ``posterior.derived["stellar_mass"]`` becomes
-           ``posterior.properties["stellar_mass"]`` (or ``posterior.stellar_mass``).
-
-        For MAP: computed on the single best-fit → dict of scalars.
-        For NUTS/geoVI: computed on all samples → dict of arrays.
-
-        Returns
-        -------
-        dict
-            Keys: derived quantity names (``"stellar_mass"``, ``"sfr_100myr"``, etc.).
-            For MAP: values are scalars.
-            For sampling: values are arrays of shape (n_samples,).
-            Units match the forward model convention (stellar mass in [Msun],
-            SFR in [Msun/yr]).
-
-        Notes
-        -----
-        This is a cached property, computed on first access and cached thereafter.
-        Requires ``_model`` to be set (populated automatically by ``Fitter.run()``).
-        For stochastic SFH, unresolved bursts are included in ``sfr_10myr`` and
-        ``sfr_100myr`` outputs.
-
-        Examples
-        --------
-        Prefer :attr:`properties`, the same names, every property the model
-        publishes rather than a hardcoded five, and credible intervals
-        without a manual percentile call:
-
-        >>> stellar_masses = result.properties["stellar_mass"]  # (n_samples,)
-        >>> lo, med, hi = result.properties.ci("stellar_mass")
-        """
-        warnings.warn(
-            "Posterior.derived is deprecated; use Posterior.properties instead. "
-            "It carries every property the model provides (not this hardcoded five) "
-            "under the same names the model side uses, and evaluates them in "
-            "memory-bounded chunks. Replace posterior.derived['stellar_mass'] with "
-            "posterior.properties['stellar_mass'] (or posterior.stellar_mass); "
-            "posterior.properties.ci('stellar_mass') gives (lo, med, hi) directly.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-
-        # The body below is UNCHANGED on purpose. `derived` routes through
-        # `_predict_sfh_quantities`, a separate internal recompute path from the
-        # orchestrator `state_to_*` functions the property catalog is pinned to,
-        # so the two agree to ~1e-10 but are not bit-identical (the Phase 1
-        # finding). Contract §7 requires a *bit-exact* shim for one cycle, so we
-        # keep the old numbers rather than silently re-routing every existing
-        # user's results through the new path.
-        if self._model is None:
-            raise RuntimeError("No model reference, cannot compute derived quantities")
-
-        if self.samples is None:
-            # MAP: single point
-            return self._derived_at(self._with_runtime(self.params))
-
-        # vmap materializes the whole batch at once, so very large posteriors
-        # can exhaust memory here with no obvious culprit, warn before it hurts.
-        n_samples = next(iter(self.samples.values())).shape[0]
-        if n_samples > 20_000:
-            warnings.warn(
-                f"Computing derived quantities vmaps the SFH forward pass over "
-                f"all {n_samples} posterior samples at once, which can use "
-                "significant memory. Consider thinning first, e.g. "
-                "posterior.properties on result.resample(key, n=2000).",
-                UserWarning,
-                stacklevel=2,
-            )
-
-        # The PRIVATE twin: the deprecated public shim is gone (#1049 lineage),
-        # and a deprecated shim must not warn about a *second* method the user
-        # never called, `derived` already tells them what to do.
-        predict, runtime = self._model._predict_sfh_quantities, self.runtime_values
-        sfh_batch = jax.vmap(lambda p: predict({**p, **runtime}))(self.samples)
-
-        # Extract and convert NamedTuple fields to dict
-        return {
-            "stellar_mass": sfh_batch.stellar_mass,
-            "stellar_mass_surviving": sfh_batch.stellar_mass_surviving,
-            "sfr_100myr": sfh_batch.sfr_100myr,
-            "sfr_10myr": sfh_batch.sfr_10myr,
-            "ssfr": sfh_batch.ssfr,
-        }
 
     def line_fluxes(self) -> dict[str, tuple[float, float, float]]:
         """Emission line flux posterior summaries.
@@ -2999,7 +2910,7 @@ class Posterior:
             Path to HDF5 file saved by :meth:`save`.
         model : SEDModel, optional
             Model reference for derived quantity computation.
-            If provided, enables ``derived``, ``plot_sed()``, ``plot_sfh()``.
+            If provided, enables ``properties``, ``plot_sed()``, ``plot_sfh()``.
 
         Returns
         -------
@@ -3040,6 +2951,16 @@ class Posterior:
                 samples = {name: _read_ds(ds) for name, ds in f["samples"].items()}
 
             params = {name: _read_ds(ds) for name, ds in f["params"].items()}
+
+            from tengri.parameters.translate import _RETIRED_PARAM_HINTS
+
+            for name in {*params, *(samples or ()), *(free_names or ())}:
+                if name in _RETIRED_PARAM_HINTS:
+                    raise ParameterError(
+                        f"{path} stores the parameter {name!r}, "
+                        f"{_RETIRED_PARAM_HINTS[name]} Rename it in the file, or load "
+                        "the file with the tengri version that wrote it."
+                    )
 
             # Absent in files written before runtime values were saved; those load
             # with none, exactly as they did before.
@@ -3258,11 +3179,11 @@ class Posterior:
 
         # Labels
         label_map = {
-            "sfh_alpha": r"$\alpha$",
-            "sfh_beta": r"$\beta$",
-            "sfh_tau_peak_gyr": r"$\tau_{\rm peak}$ (Gyr)",
-            "psd_sigma": r"$\sigma_{\rm burst}$",
-            "psd_tau_myr": r"$\tau_{\rm burst}$ (Myr)",
+            "sfh_dpl_alpha": r"$\alpha$",
+            "sfh_dpl_beta": r"$\beta$",
+            "sfh_dpl_tau_gyr": r"$\tau_{\rm peak}$ (Gyr)",
+            "sfh_field_psd_sigma": r"$\sigma_{\rm burst}$",
+            "sfh_field_psd_tau_myr": r"$\tau_{\rm burst}$ (Myr)",
             "met_logzsol": r"log Z",
             "dust_tau_bc": r"$\tau_{\rm bc}$",
             "dust_tau_diff": r"$\tau_{\rm diff}$",
@@ -3626,9 +3547,8 @@ class Posterior:
         "summary_str",
         "samples",
         "params",
-        "derived",
+        "properties",
         "method",
-        "n_samples",
         "wall_time_s",
         # 2.  Diagnose the fit
         "diagnostics_summary",

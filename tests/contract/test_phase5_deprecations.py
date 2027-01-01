@@ -108,11 +108,7 @@ def test_the_library_does_not_warn_at_itself(model, params):
             f"this test may have gone stale. Found: {sorted(exercised)}"
         )
 
-        # CRITICAL: Exercise Posterior.derived — this is where the posterior.py:492
-        # bug would manifest. Build a small posterior with samples.
-        # The deprecated property itself emits a DeprecationWarning; we catch that
-        # as a separate expected warning, but internal calls would appear as a second
-        # warning (which we'd catch as an error).
+        # The posterior surface, on a small posterior with samples.
         samples_dict = {k: jnp.repeat(v[None], 5, axis=0) for k, v in params.items()}
         from tengri.inference.posterior import Posterior
 
@@ -125,14 +121,6 @@ def test_the_library_does_not_warn_at_itself(model, params):
             _model=model,
         )
 
-        # Accessing .derived itself emits ONE DeprecationWarning (the user-facing one).
-        # If line 492 calls the deprecated method, we'd get a SECOND warning from
-        # inside the library code. Catch the first as expected, and let any second
-        # become an error.
-        with pytest.warns(DeprecationWarning, match="Posterior.derived is deprecated"):
-            _ = posterior.derived
-
-        # Also exercise posterior.properties (non-deprecated)
         _ = posterior.properties["stellar_mass"]
         _ = posterior.stellar_mass
 

@@ -4,20 +4,13 @@
 from __future__ import annotations
 
 import threading
-import warnings
 from unittest.mock import MagicMock
 
 import pytest
 
 pytestmark = pytest.mark.contract
 
-from tengri.inference._model_cache import (
-    ModelCacheOwner,
-    clear_model_cache,
-    clear_structural_kernel_cache,
-    get_model_cache,
-    get_structural_kernel_cache,
-)
+from tengri.inference._model_cache import ModelCacheOwner
 
 
 class TestModelCacheOwnerIsolation:
@@ -162,61 +155,23 @@ class TestModelCacheOwnerThreadSafety:
         assert len(errors) == 0, f"Concurrency errors: {errors}"
 
 
-class TestBackwardCompatibility:
-    """Old module functions still work and emit DeprecationWarning."""
+class TestRemovedWrappers:
+    """The module-level cache functions are removed."""
 
-    def test_get_model_cache_deprecated(self):
-        """get_model_cache() emits DeprecationWarning."""
-        model = MagicMock()
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "get_model_cache",
+            "clear_model_cache",
+            "get_structural_kernel_cache",
+            "clear_structural_kernel_cache",
+        ],
+    )
+    def test_the_module_level_wrappers_are_gone(self, name):
+        """The cache is reached through ``ModelCacheOwner`` only."""
+        from tengri.inference import _model_cache
 
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            cache = get_model_cache(model)
-            assert len(w) == 1
-            assert issubclass(w[0].category, DeprecationWarning)
-            assert "ModelCacheOwner" in str(w[0].message)
-            assert isinstance(cache, dict)
-
-    def test_clear_model_cache_deprecated(self):
-        """clear_model_cache() emits DeprecationWarning."""
-        model = MagicMock()
-
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            clear_model_cache(model)
-            assert len(w) == 1
-            assert issubclass(w[0].category, DeprecationWarning)
-
-    def test_get_structural_kernel_cache_deprecated(self):
-        """get_structural_kernel_cache() emits DeprecationWarning."""
-        sig = ("photometry", "dust_law")
-
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            cache = get_structural_kernel_cache(sig)
-            assert len(w) == 1
-            assert issubclass(w[0].category, DeprecationWarning)
-            assert isinstance(cache, dict)
-
-    def test_clear_structural_kernel_cache_deprecated(self):
-        """clear_structural_kernel_cache() emits DeprecationWarning."""
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            clear_structural_kernel_cache()
-            assert len(w) == 1
-            assert issubclass(w[0].category, DeprecationWarning)
-
-    def test_old_functions_use_singleton(self):
-        """Old functions delegate to _default_owner singleton."""
-        model = MagicMock()
-
-        with warnings.catch_warnings(record=True):
-            warnings.simplefilter("always")
-            cache1 = get_model_cache(model)
-            cache2 = get_model_cache(model)
-
-        # Both calls should return the same dict (singleton behavior)
-        assert cache1 is cache2
+        assert not hasattr(_model_cache, name)
 
 
 class TestStructuralKernelLRU:

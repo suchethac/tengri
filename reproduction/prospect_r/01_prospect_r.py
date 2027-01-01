@@ -1381,7 +1381,7 @@ save_fig("prospect_r_08cont_nebular_params.png")
 # ProSpect models AGN with Fritz et al. (2006) and SKIRTOR (Stalevski et al. 2012, 2016). ProSpect's
 # `SKIRTOR_interp` is compared against tengri's SKIRTOR at matched bolometric luminosity, pinned to ProSpect's
 # defaults (`an=30`, `ct=40`, `rm=60`, `ta=1`, `p=q=1`) with the full bolometric routed to the
-# template (`agn_frac_agn=1`). The two codes define the geometry differently:
+# template (`agn_torus_frac=1`). The two codes define the geometry differently:
 #
 # - Viewing angle: ProSpect's `an` is 0° edge-on and 90° polar (`?SKIRTOR_interp`); tengri's `agn_inc_deg` is 0°
 #   face-on. So `agn_inc_deg = 90 - an`.

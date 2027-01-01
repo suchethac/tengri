@@ -92,7 +92,6 @@ _TINY = 1e-30
 # Alias map: grammar types -> _REGISTRY keys
 _EMISSION_TYPE_ALIASES = {
     "dl07": "draine_li2007",
-    "dl07_tabulated": "draine_li2007",
     "dl14": "draine_li2014",
     "mbb": "modified_blackbody",
     "draine2021_pah": "draine2021_pah_ir",

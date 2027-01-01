@@ -359,35 +359,9 @@ def test_map_posterior_keeps_the_same_keys_as_scalars(model):
 # ── the Posterior.derived deprecation (contract §7) ──────────────
 
 
-def test_derived_warns_and_points_at_properties(posterior):
-    with pytest.warns(DeprecationWarning, match="properties"):
+def test_derived_is_refused_and_points_at_properties(posterior):
+    with pytest.raises(AttributeError, match="'derived' is removed: use 'properties'"):
         _ = posterior.derived
-
-
-def test_derived_is_a_bit_exact_shim(model, posterior, samples):
-    """Contract §7: a deprecated method keeps its EXACT old numbers for one cycle.
-
-    ``derived`` routes through ``_predict_sfh_quantities`` — a separate internal
-    recompute path from the orchestrator ``state_to_*`` functions the property
-    catalog is pinned to (the Phase 1 finding). So this asserts bit-equality
-    against the OLD path, deliberately NOT against ``.properties``: re-routing
-    the shim through the catalog would silently shift every user's numbers.
-    """
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        got = posterior.derived
-
-    assert set(got) == {
-        "stellar_mass",
-        "stellar_mass_surviving",
-        "sfr_100myr",
-        "sfr_10myr",
-        "ssfr",
-    }
-
-    ref = jax.vmap(model._predict_sfh_quantities)(samples)
-    np.testing.assert_array_equal(np.asarray(got["stellar_mass"]), np.asarray(ref.stellar_mass))
-    np.testing.assert_array_equal(np.asarray(got["sfr_100myr"]), np.asarray(ref.sfr_100myr))
 
 
 # ── the galaxy axis: CatalogPosterior ────────────────────────────
@@ -798,15 +772,10 @@ def test_population_without_individual_samples_raises_clearly(model):
         pop.properties["stellar_mass"]
 
 
-def test_properties_agree_with_derived_to_tolerance(posterior):
-    """The two paths are NOT bit-identical (different recompute routes) but must agree.
+def test_properties_agree_with_the_sfh_recompute_to_tolerance(model, posterior, samples):
+    """The catalog and ``_predict_sfh_quantities`` are different recompute routes.
 
-    Pinning the measured agreement documents the ULP-level divergence instead of
-    asserting a false bit-equality — the same discipline Phase 0/1 used.
+    They are not bit-identical, but must agree to round-off.
     """
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        old = np.asarray(posterior.derived["stellar_mass"])
-
-    new = np.asarray(posterior.properties["stellar_mass"])
-    np.testing.assert_allclose(new, old, rtol=1e-10)
+    ref = np.asarray(jax.vmap(model._predict_sfh_quantities)(samples).stellar_mass)
+    np.testing.assert_allclose(np.asarray(posterior.properties["stellar_mass"]), ref, rtol=1e-10)

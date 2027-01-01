@@ -112,7 +112,7 @@ _AGN = {
     "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
     "norm": "cigale_joint",
     "log_lbol": Fixed(10.5),
-    "fracAGN": 0.1,
+    "ir_frac": 0.1,
 }
 
 #: Model groups. ``stellar_dust`` and ``panchromatic`` are PR #2104's, unchanged, so the

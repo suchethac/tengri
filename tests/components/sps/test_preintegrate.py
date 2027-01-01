@@ -634,7 +634,7 @@ class TestSliceFixedAxes:
         Bounds test: dimensionality reduction.
         """
 
-        from tengri.forward.precompute.grid import preintegrate_grid, slice_fixed_axes
+        from tengri.utils.grid_interp import preintegrate_grid, slice_fixed_axes
 
         template, wave = synthetic_template_3d
         filter_waves, filter_trans = tophat_filters

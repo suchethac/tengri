@@ -44,7 +44,7 @@ def _disc(dtype):
         multicolor_disc(
             w,
             agn_log_lbol=jnp.asarray(11.0, dtype=dtype),
-            agn_frac=jnp.asarray(1.0, dtype=dtype),
+            agn_lum_ratio=jnp.asarray(1.0, dtype=dtype),
             agn_log_mbh=jnp.asarray(8.0, dtype=dtype),
             agn_a_spin=jnp.asarray(0.0, dtype=dtype),
         )
@@ -84,7 +84,7 @@ def _kubota(dtype):
         kubota_done_disc(
             w,
             agn_log_lbol=jnp.asarray(11.0, dtype=dtype),
-            agn_frac=jnp.asarray(1.0, dtype=dtype),
+            agn_lum_ratio=jnp.asarray(1.0, dtype=dtype),
             agn_log_mbh=jnp.asarray(8.0, dtype=dtype),
             agn_a_spin=jnp.asarray(0.0, dtype=dtype),
         )
@@ -132,7 +132,7 @@ def _adaf(dtype):
         adaf_spectrum(
             w,
             agn_log_lbol=jnp.asarray(11.0, dtype=dtype),
-            agn_frac=jnp.asarray(1.0, dtype=dtype),
+            agn_lum_ratio=jnp.asarray(1.0, dtype=dtype),
             agn_log_mbh=jnp.asarray(8.0, dtype=dtype),
         )
     )
@@ -195,7 +195,7 @@ def _composable_intrinsics(ssp, dtype):
             "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
             "norm": "cigale_joint",
             "log_lbol": Fixed(11.0),  # #2069: pinned to break flat direction
-            "fracAGN": 0.1,
+            "ir_frac": 0.1,
         },
         redshift=Fixed(0.1),
     )
@@ -276,7 +276,7 @@ def test_multicolor_disc_agn_fit_gradient_finite_in_float32(ssp_bare):
                 "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
                 "norm": "cigale_joint",
                 "log_lbol": Fixed(11.0),  # #2069: pinned to break flat direction
-                "fracAGN": 0.1,
+                "ir_frac": 0.1,
             },
             redshift=Fixed(0.1),
         )

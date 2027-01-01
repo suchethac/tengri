@@ -73,7 +73,6 @@ import jax.numpy as jnp
 import numpy as np
 from jax.scipy.special import erf as _erf
 
-from tengri._deprecated import renamed_kwarg as renamed_kwarg
 from tengri.components.dust._params import (
     CONROY2010_BUMP_STRENGTH_DEFAULT,
     DEFAULT_DUST_BUMP_GAMMA,
@@ -128,7 +127,6 @@ def __getattr__(name: str):
     citation="Charlot & Fall 2000 (ApJ 539, 718)",
     short_doc="Generic power-law attenuation",
 )
-@renamed_kwarg("n_slope", "dust_slope")
 def power_law(
     wavelength: jnp.ndarray,
     dust_slope: float = DEFAULT_DUST_SLOPE,
