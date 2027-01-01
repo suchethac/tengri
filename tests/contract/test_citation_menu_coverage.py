@@ -89,22 +89,20 @@ def test_igm_is_cited() -> None:
     assert "Madau" in citation, f"igm=madau requested but not cited (got {citation!r})"
 
 
-def test_igm_typeless_group_is_cited() -> None:
-    """An igm group with no ``type`` still runs a model, so it still owes a paper.
+def test_the_igm_mean_under_asada25_is_cited() -> None:
+    """``asada25`` runs the Inoue+2014 mean under its wing, so it owes that paper too.
 
     This was the widest instance of the citation bug: ``apply_igm`` defaulted
     to ``True``, so nearly every fit tengri ever produced applied Inoue+2014
     and cited nobody for it. Activation is now derived from the group, so an
-    omitted group runs nothing and the "on by default" premise is retired --
-    but the typeless group is the shape that still gets a model chosen for it,
-    which is where an uncited default can still hide.
+    omitted group runs nothing, and a group that is given must be cited.
     """
-    spec = parse_groups(sfh={"type": "dpl"}, igm={}, redshift=Fixed(0.1))
+    spec = parse_groups(sfh={"type": "dpl"}, igm={"type": "asada25"}, redshift=Fixed(0.1))
     assert getattr(spec, "apply_igm", False), (
-        "premise changed: a typeless igm group no longer activates IGM"
+        "premise changed: an igm group no longer activates IGM"
     )
     citation = _citation_for(spec, "igm") or ""
-    assert "Inoue" in citation, f"default IGM ran but was not cited (got {citation!r})"
+    assert "Inoue" in citation, f"the IGM ran but was not cited (got {citation!r})"
 
 
 def test_no_igm_group_owes_no_igm_citation() -> None:

@@ -224,12 +224,14 @@ class TestCatalogEngineReuse:
             sfh_dpl_alpha=Uniform(0.5, 4.0),
             sfh_dpl_beta=Uniform(0.3, 3.0),
             apply_igm=True,
+            igm_model="asada25",
         )
         spec2 = Parameters(
             redshift=Uniform(0.05, 0.15),  # free (different signature)
             sfh_dpl_alpha=Uniform(0.5, 4.0),
             sfh_dpl_beta=Uniform(0.3, 3.0),
             apply_igm=True,
+            igm_model="asada25",
         )
 
         model1 = SEDModel(spec1, base_ssp_data, observation=photometry)
