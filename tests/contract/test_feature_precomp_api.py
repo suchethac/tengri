@@ -277,7 +277,7 @@ def test_fast_lines_match_the_exact_path_cue():
     """Cue's per-Q_H grid must reproduce the exact Cue forward."""
     ssp = load_ssp("fsps_prsc_miles_chabrier")  # bare-stellar: a wNE grid double-counts
     waves = _line_waves()
-    m_ex = _build(ssp, cue=True, approx=None)
+    m_ex = _build(ssp, cue=True, approx=None, fixed_sfh=True)
     ref = np.asarray(m_ex.predict_line_fluxes(_params(m_ex), target_wavelengths=waves))
     assert ref[LINES.index("Halpha")] > 0, "Halpha must be in emission or the test is vacuous"
 

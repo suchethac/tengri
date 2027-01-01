@@ -34,6 +34,7 @@ from tengri.observation import Observation, Photometry
 from tengri.observation.line_flux_data import LineFluxData
 from tests._cloudy_grid import synthetic_ionizing_ssp, write_synthetic_cloudy_grid
 from tests._data_skip import CLOUDY_GRID_MIST, DATA_DIR, requires_cloudy_grid
+from tests._old_lyc_ssp import young_ionizing_only
 
 pytestmark = pytest.mark.regression_bug
 
@@ -271,6 +272,38 @@ def test_composite_cue_follows_the_same_rule(ssp):
     fit_model = Fitter(model, data=y, noise=0.05 * y, data_type="photometry").model
     assert getattr(fit_model, "_nebular_grid_table", None) is None
     assert "free shape parameters" in _decline(fit_model)
+
+
+@pytest.mark.parametrize("old_ionizing_light", [True, False])
+def test_gutkin16_at_a_free_redshift_is_served_only_without_old_ionizing_light(
+    ssp, old_ionizing_light
+):
+    """Gutkin16 takes its lines from stars under 100 Myr, but divides by all ionizing photons.
+
+    Where older stars also emit ionizing light (the test SSP, BC03) its lines per photon
+    follow the history, and so the redshift.
+    """
+
+    def build():
+        return SEDModel.build(
+            ssp_data=ssp if old_ionizing_light else young_ionizing_only(ssp),
+            observation=_observation(0.1, lines=True),
+            sfh={
+                "type": "delayed",
+                "all_params": Fixed(DEFAULT),
+                "log_total_mass": Uniform(8.0, 12.0),
+            },
+            neb={"type": "gutkin16", "all_params": Fixed(DEFAULT)},
+            dust_attenuation={"type": "none"},
+            redshift=Uniform(0.05, 2.0),
+            approx=(WavePrecomp(), FeaturePrecomp()),
+        )
+
+    if old_ionizing_light:
+        with pytest.raises(PrecomputeRefusal, match="a redshift that is an input"):
+            build()
+    else:
+        assert getattr(build(), "_nebular_grid_table", None) is not None
 
 
 @pytest.mark.slow

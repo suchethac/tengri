@@ -328,6 +328,8 @@ def test_free_delayed_sfh_is_refused_without_shape_warning_on_padova(phot_and_li
 
 def test_fixed_shape_delayed_sfh_builds_and_agrees_with_exact_on_padova(phot_and_line_obs):
     """A fixed delayed shape retains the sub-1% Padova line-flux guarantee."""
+    import jax
+
     import tengri
     from tengri import DEFAULT, FeaturePrecomp, WavePrecomp
     from tengri.parameters.priors import Fixed
@@ -337,7 +339,7 @@ def test_fixed_shape_delayed_sfh_builds_and_agrees_with_exact_on_padova(phot_and
     sfh = {"type": "delayed", "all_params": Fixed(DEFAULT)}
     exact = _build(ssp, obs, approx=(WavePrecomp(),), sfh=sfh)
     lut = _build(ssp, obs, approx=(WavePrecomp(), FeaturePrecomp()), sfh=sfh)
-    params = exact.spec.sample(seed=0)
+    params = exact.spec.sample(jax.random.PRNGKey(0))
     a = np.asarray(exact.predict_line_fluxes(params, target_wavelengths=waves))
     b = np.asarray(lut.predict_line_fluxes(params, target_wavelengths=waves))
     assert np.isfinite(b).all()

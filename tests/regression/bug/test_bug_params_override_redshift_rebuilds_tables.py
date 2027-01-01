@@ -32,6 +32,7 @@ from tengri.forward.sed_model import WavePrecomp
 from tengri.inference.catalog import Catalog
 from tengri.inference.context import InferenceContext
 from tengri.observation.photometry_config import Photometry
+from tests._old_lyc_ssp import young_ionizing_only
 
 pytestmark = pytest.mark.regression_bug
 
@@ -116,11 +117,14 @@ def _cue_dust_free(ssp, obs, z, approx):
 def _gutkin_dust_free(ssp, obs, z, approx):
     """As :func:`_cue_dust_free`, but with a Gutkin16 nebular grid.
 
-    Gutkin16 has no age dependence and is served in all cases, so it is used here
-    to test the runtime-redshift contract bound.
+    Gutkin16's lines count only stars younger than 100 Myr, so its lines per ionizing photon
+    are fixed only if older stars emit no ionizing light. The synthetic SSP has ionizing light
+    at old ages, and a free-SFH Gutkin16 build on it is refused, so the library is stripped of
+    that light first (:func:`young_ionizing_only`). It is used to test the runtime-redshift
+    contract bound.
     """
     return _build(
-        ssp,
+        young_ionizing_only(ssp),
         obs,
         z,
         approx,

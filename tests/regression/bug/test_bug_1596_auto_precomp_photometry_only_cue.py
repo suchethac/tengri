@@ -221,7 +221,7 @@ class TestFreeHistoryDeclinesFeaturePrecomp:
         model = _cue_model(
             ssp_data_fsps,
             synthetic_tophat_obs,
-            combine=None,
+            combine="per_age",
             sfh={"type": "dpl", "all_params": FREE},
         )
         resolved = Fitter(ForwardModel.build(sed=model), flux, err)._resolve_fit_approx(

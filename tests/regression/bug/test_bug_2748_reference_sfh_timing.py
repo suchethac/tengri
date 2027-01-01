@@ -102,6 +102,6 @@ def test_grid_reads_the_exact_model_fixed_shape_onset(monkeypatch):
     """Every grid reference onset equals the fixed dpl fraction at model redshift."""
     recorded, model = _record_grid_onsets(monkeypatch)
     assert recorded
-    frac = float(model.spec.fixed_values["sfh_dpl_age_frac"])
+    frac = float(model.spec.get_fixed_values()["sfh_dpl_age_frac"])
     expected = frac * float(age_at_z(0.1))
     np.testing.assert_allclose(np.asarray(recorded) * float(age_at_z(0.1)), expected, rtol=1e-12)

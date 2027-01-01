@@ -63,6 +63,7 @@ from tengri.citations.resolve import (
     association_keys_for,
     citation_keys_for,
 )
+from tengri.registry import _NETWORKED_LISTERS
 
 pytestmark = [pytest.mark.contract, pytest.mark.regression_bug]
 
@@ -78,7 +79,9 @@ DROPPED = {
 def _cited_menu_rows() -> list[tuple[str, str, str]]:
     """(menu, name, citation) for every menu row that claims a reference."""
     rows = []
-    for menu in sorted(n for n in dir(tengri) if n.startswith("list_")):
+    for menu in sorted(
+        n for n in dir(tengri) if n.startswith("list_") and n not in _NETWORKED_LISTERS
+    ):
         try:
             table = getattr(tengri, menu)()
         except Exception:

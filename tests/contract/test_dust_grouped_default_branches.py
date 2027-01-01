@@ -93,6 +93,7 @@ def _pair(ssp, obs, case, approx=None):
         extra=case.get("extra"),
         emission=case.get("emission", False),
         approx=approx,
+        sfh=case.get("sfh"),
     )
     return _build(ssp, obs, None, **kw), _build(ssp, obs, "per_node", **kw)
 

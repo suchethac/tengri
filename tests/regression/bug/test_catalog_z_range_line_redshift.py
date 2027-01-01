@@ -51,6 +51,7 @@ from tengri.observation.line_list import LineList
 from tengri.observation.line_ratio_data import LineRatioData
 from tengri.observation.photometry_config import Photometry
 from tengri.observation.spectral_indices import STANDARD_INDICES, SpectralIndexData
+from tests._old_lyc_ssp import young_ionizing_only
 
 pytestmark = pytest.mark.regression_bug
 
@@ -143,8 +144,10 @@ def line_data():
     )
 
 
-#: Gutkin+2016 per-photon lines do not depend on stellar age, so its grid serves a free
-#: history and a runtime redshift.
+#: Gutkin+2016 lines count only stars younger than 100 Myr, so its lines per ionizing photon
+#: are fixed only if older stars emit no ionizing light. The Gutkin16 builds below therefore
+#: take ``young_ionizing_only(synthetic_ssp_wide())``; with that library the grid serves a
+#: free history and a runtime redshift.
 _GUTKIN_NEB = {
     "type": "gutkin16",
     "all_params": Fixed(DEFAULT),
@@ -295,7 +298,7 @@ def test_catalog_grid_matches_plain_grid_and_fast_line_fluxes():
     ``catalog_z_range``. This upgrades the old "builds without raising" smoke
     check to a VALUE comparison against a non-catalog build at the same z.
     """
-    ssp = synthetic_ssp_wide()
+    ssp = young_ionizing_only(synthetic_ssp_wide())
     obs = Observation(photometry=Photometry.from_names(BANDS), line_fluxes=line_data())
 
     catalog_model = _build_model(
@@ -632,7 +635,7 @@ def test_compute_log_nion_respects_fixed_values_redshift_override():
     computation, so this is grid-approximation-free unlike a cross-build
     comparison).
     """
-    ssp = synthetic_ssp_wide()
+    ssp = young_ionizing_only(synthetic_ssp_wide())
     obs = Observation(photometry=Photometry.from_names(BANDS), line_fluxes=line_data())
     model = _build_model(
         ssp,
