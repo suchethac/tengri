@@ -5185,12 +5185,13 @@ class SEDModel(_ModelRuntime):
     def _warn_sfh_weakly_constrained(self, spec):
         """Warn once per build when a weakly constrained SFH family is free on photometry (#3871).
 
-        ``tsnorm``, ``lnorm`` and ``continuity`` did not converge on photometry alone at the
-        default sampler budget in the default-budget sweep (R-hat above 1.01 and/or
-        divergences above 1%). Not tested with a spectrum, line fluxes, line ratios or spectral
-        indices. Quiet when the observation has any of those, cannot do photometry, the mean SFH
-        is any other family, or no shape parameter of the family is free (``log_total_mass`` alone
-        does not count), the way :meth:`_warn_alpha_fe_unconstrained` judges a free parameter.
+        ``tsnorm``, ``lnorm`` and ``continuity`` did not converge on photometry alone on
+        both seeds tried at any budget up to 4 x (1000 + 2000), target acceptance 0.85 (R-hat
+        above 1.01 and/or divergences above 1%). Not tested with a spectrum, line fluxes, line
+        ratios or spectral indices. Quiet when the observation has any of those, cannot do
+        photometry, the mean SFH is any other family, or no shape parameter of the family is free
+        (``log_total_mass`` alone does not count), the way :meth:`_warn_alpha_fe_unconstrained`
+        judges a free parameter.
         """
         from tengri.components.stellar.sfh.registry import SFH_REGISTRY
 
@@ -5224,8 +5225,9 @@ class SEDModel(_ModelRuntime):
         text = (
             f"The {label} star-formation history has free shape parameters and is fitted to "
             "photometry only: its shape is weakly constrained, and at the default sampler "
-            "settings the chains typically do not reach R-hat < 1.01 with at most 1% "
-            "divergences (#3871). This was not tested with a spectrum."
+            "settings the chains may not reach R-hat < 1.01 with at most 1% divergences "
+            "(#3871). Check rhat() and effective_sample_size() on the result. This was not "
+            "tested with a spectrum."
         )
         warn_measured(
             text,
