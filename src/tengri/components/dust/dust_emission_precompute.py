@@ -1345,6 +1345,9 @@ BAND_SLOTS: tuple[str, ...] = ("emission_band_response", "emission_shape_table")
 #: between the two and is refused a constant band response.
 _L_IR_PROBE = 1.0e44
 
+#: log10 of :data:`_L_IR_PROBE` [dex], the form float32 can hold.
+_LOG10_L_IR_PROBE = 44.0
+
 
 def _declared_input_names(component) -> frozenset[str]:
     """Names of the optional inputs a component declares, in one spelling.
@@ -1416,6 +1419,7 @@ def _emission_band_response(ctx):
     ):
         from tengri.components._z_response import build_z_table, single_node
         from tengri.observation.photometry import lnu_filter_integral_batch
+        from tengri.utils.scale import apply_log10_scale
 
         fixed = {k: jnp.asarray(v) for k, v in ctx.spec.get_fixed_values().items()}
         wave = ctx.wave
@@ -1433,7 +1437,12 @@ def _emission_band_response(ctx):
         # return an all-zero SED (#2553).
         accepts_log_l_ir = "log_L_ir" in _declared_input_names(emitter)
 
-        def _template_at(z, luminosity):
+        # ``apply`` evaluates a proportional emitter at ``L_ir = 1`` and re-applies
+        # the luminosity in log space, because 1e44 erg/s is inf in float32. The
+        # high probe is evaluated the same way, in both precisions.
+        factored = getattr(emitter, "factors_l_ir", False)
+
+        def _template_at(z, luminosity, log_luminosity):
             # Slice with the component's OWN rule, the same one apply() uses. A
             # precompute that slices differently silently builds R from default
             # template parameters and returns confidently wrong IR photometry.
@@ -1442,7 +1451,7 @@ def _emission_band_response(ctx):
             p = emitter.slice_params({**fixed, "redshift": z})
             budget = {"L_ir": luminosity}
             if accepts_log_l_ir:
-                budget["log_L_ir"] = jnp.log10(luminosity)
+                budget["log_L_ir"] = jnp.asarray(log_luminosity)
             sed, _ = emitter.predict(p, zeros, wave, **budget)
             return sed
 
@@ -1469,10 +1478,18 @@ def _emission_band_response(ctx):
             here, not by the homogeneity test. ``ok``: live, and the SED scales
             linearly between the two luminosities.
             """
-            lo = _template_at(z, 1.0)
-            hi = _template_at(z, _L_IR_PROBE)
+            lo = _template_at(z, 1.0, 0.0)
+            hi = _template_at(z, 1.0 if factored else _L_IR_PROBE, _LOG10_L_IR_PROBE)
+            if factored:
+                hi = apply_log10_scale(hi, _LOG10_L_IR_PROBE)
             live = _probe_is_live(lo) & _probe_is_live(hi)
-            return live, live & jnp.allclose(hi, _L_IR_PROBE * lo, rtol=1e-10)
+            # 1e-10 in float64; in float32 the rounding of a 44 dex exponent
+            # (about 1e-5) sets the floor. ``atol`` covers the far tail, which
+            # underflows in float32 at L = 1 and not at the high probe.
+            rtol = max(1e-10, 1e3 * float(jnp.finfo(hi.dtype).eps))
+            scaled = apply_log10_scale(lo, _LOG10_L_IR_PROBE)
+            atol = 1e-20 * jnp.max(jnp.abs(hi))
+            return live, live & jnp.allclose(hi, scaled, rtol=rtol, atol=atol)
 
         zero_probe_reason = (
             "the probe SED is identically zero or contains non-finite values; "
@@ -1532,7 +1549,7 @@ def _emission_band_response(ctx):
         convention = ctx.bands.convention
 
         def _node(z):
-            unit = _template_at(z, 1.0)
+            unit = _template_at(z, 1.0, 0.0)
             live, ok = _probe_at(z)
             return {
                 "R": lnu_filter_integral_batch(
@@ -1563,7 +1580,7 @@ def _emission_band_response(ctx):
         # eagerly, the template and the per-filter sort dispatched ~60 compiles.
         rest_values = jax.jit(
             lambda w, fw, ft: lnu_filter_integral_batch(
-                _template_at(0.0, 1.0), w, fw, ft, 0.0, convention=ctx.bands.convention
+                _template_at(0.0, 1.0, 0.0), w, fw, ft, 0.0, convention=ctx.bands.convention
             )
         )(wave, fw_pad, ft_pad)
         response = {
