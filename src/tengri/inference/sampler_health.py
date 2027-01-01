@@ -75,18 +75,23 @@ _SMC_BACKEND = "mcmc_smc"
 
 
 def _scalar_columns(posterior) -> dict[str, np.ndarray]:
-    """Flat draw columns of the free, moving, scalar parameters."""
+    """Flat draw columns of the free parameters that move, one per element of a vector.
+
+    Uses the column names of ``Posterior.rhat()``: ``name[i]`` for a vector parameter, and no
+    column for the latent field ``psd_xi``.
+    """
+    from tengri.inference.posterior import _scalar_columns as element_columns
+
     free = posterior.free_names
     names = (
         list(posterior.samples) if free is None else [n for n in free if n in posterior.samples]
     )
-    columns = {}
-    for name in names:
-        arr = np.asarray(posterior.samples[name])
-        if arr.ndim != 1 or arr.size < 4 or np.ptp(arr) == 0:
-            continue
-        columns[name] = arr
-    return columns
+    drawn = {n: a for n in names if (a := np.asarray(posterior.samples[n])).ndim}
+    return {
+        name: arr
+        for name, arr in element_columns(drawn).items()
+        if arr.size >= 4 and np.ptp(arr) != 0
+    }
 
 
 def _worst_rhat(
@@ -313,7 +318,14 @@ def geometry_problems(
     return problems, note
 
 
-def warn_catalog_quality(posteriors, *, backend: str, refusals=None) -> None:
+def warn_catalog_quality(
+    posteriors,
+    *,
+    backend: str,
+    refusals=None,
+    details: str = "Each galaxy's diagnostics['convergence_note'] has its own values.",
+    stacklevel: int = 3,
+) -> None:
     """Warn once for a whole catalog fit when galaxies miss the usual quality bar.
 
     Parameters
@@ -324,6 +336,10 @@ def warn_catalog_quality(posteriors, *, backend: str, refusals=None) -> None:
         Name of the sampler, for the message.
     refusals : dict, optional
         Catalog index of every galaxy that was not fitted, and so has no posterior.
+    details : str
+        Last sentence of the message: where the caller finds the values per galaxy.
+    stacklevel : int
+        As in :func:`warnings.warn`, counted from this function.
 
     Notes
     -----
@@ -349,10 +365,9 @@ def warn_catalog_quality(posteriors, *, backend: str, refusals=None) -> None:
     _, index, text = max(misses)
     warnings.warn(
         f"{backend}: {len(misses)} of {n_galaxies} galaxies miss the usual quality bar "
-        f"({_BAR_TEXT}). Worst R-hat: galaxy {index}, {text}. {_REMEDY_TEXT} "
-        "Each galaxy's diagnostics['convergence_note'] has its own values.",
+        f"({_BAR_TEXT}). Worst R-hat: galaxy {index}, {text}. {_REMEDY_TEXT} {details}",
         UserWarning,
-        stacklevel=3,
+        stacklevel=stacklevel,
     )
 
 

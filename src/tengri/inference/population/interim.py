@@ -6,15 +6,20 @@ from __future__ import annotations
 import gc
 import logging
 import time
+from types import SimpleNamespace
 from typing import Any, NamedTuple
 
 import numpy as np
 
 from tengri.inference.population.reconstruct import centered_fields
+from tengri.inference.sampler_health import warn_catalog_quality
 
 __all__ = ["InterimResult", "fit_interim"]
 
 logger = logging.getLogger(__name__)
+
+#: Diagnostics of a galaxy's fit that :func:`warn_catalog_quality` reads.
+_QUALITY_KEYS = ("rhat_max", "convergence_note", "convergence_warning")
 
 
 class InterimResult(NamedTuple):
@@ -382,6 +387,7 @@ def fit_interim(
     all_tau_myr = []
     all_rhat_dicts = []
     all_divergent_counts = []
+    quality_records = []
 
     for i, k_i in enumerate(keys):
         # Extract photometric data for this galaxy
@@ -390,6 +396,7 @@ def fit_interim(
 
         # Create Fitter and fit with data and noise as arrays
         fitter = Fitter(interim_model, phot_obs, phot_err)
+        fitter._in_catalog_fit = True  # the quality bar is reported once, after the loop
 
         hmc_kwargs = {
             "n_leapfrog_steps": n_leapfrog_steps,
@@ -436,6 +443,12 @@ def fit_interim(
             n_div_i = n_div_i.get("total", 0)
         all_divergent_counts.append(int(n_div_i))
 
+        # The verdict alone: the posterior itself is released below.
+        diagnostics = getattr(post_i, "diagnostics", None) or {}
+        quality_records.append(
+            SimpleNamespace(diagnostics={k: diagnostics.get(k) for k in _QUALITY_KEYS})
+        )
+
         # Release the per-galaxy Posterior and Fitter before the next iteration.
         # A Posterior holds a reference to its model, and a Fitter's data_args
         # carry the threaded SSP grid (~62 MB). Holding N of those alive is how
@@ -443,6 +456,12 @@ def fit_interim(
         # SIGKILLs without letting Python report anything.
         del post_i, fitter
         gc.collect()
+
+    warn_catalog_quality(
+        quality_records,
+        backend="interim mcmc_hmc",
+        details="The result's rhat_frac_above_1p01 is the share of galaxies above the R-hat bar.",
+    )
 
     t1 = time.time()
     wall_time = t1 - t0
