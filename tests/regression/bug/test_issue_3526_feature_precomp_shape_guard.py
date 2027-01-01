@@ -150,33 +150,24 @@ def test_the_refusal_is_a_value_error_so_existing_handlers_still_catch_it(phot_a
 # ── Padova: the same history builds, agrees within 1%, and does not warn ──
 
 
-def test_padova_tabulated_history_builds_and_agrees_with_no_warning(phot_and_line_obs):
-    import jax.numpy as jnp
-
+def test_padova_tabulated_history_is_refused_without_shape_warning(phot_and_line_obs):
     import tengri
     from tengri import FeaturePrecomp, WavePrecomp
+    from tengri.components.nebular.nebular_grid_precompute import NebularShapeDriftError
+    from tengri.config.exceptions import PrecomputeRefusal
 
-    obs, waves = phot_and_line_obs
-    ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
+    obs, _ = phot_and_line_obs
     with warnings.catch_warnings(record=True) as seen:
         warnings.simplefilter("always")
-        exact = _build(ssp, obs, approx=(WavePrecomp(),), sfh={"type": "table"})
-        lut = _build(
-            ssp,
-            obs,
-            approx=(WavePrecomp(), FeaturePrecomp()),
-            sfh={"type": "table"},
-        )
-    assert not [w for w in seen if "#3526" in str(w.message)], "no shape warning on Padova"
-
-    worst = 0.0
-    for tau in (0.5, 2.0, 6.0):
-        p = _tabulated_params(tau)
-        a = np.asarray(exact.predict_line_fluxes(p, target_wavelengths=waves))
-        b = np.asarray(lut.predict_line_fluxes(p, target_wavelengths=waves))
-        worst = max(worst, float(np.abs(b / a - 1).max()))
-    assert worst < 0.01, f"Padova LUT departs from exact by {worst:.2%}"
-    assert jnp.isfinite(worst)
+        with pytest.raises(PrecomputeRefusal) as exc:
+            _build(
+                tengri.load_ssp("fsps_prsc_miles_chabrier"),
+                obs,
+                approx=(WavePrecomp(), FeaturePrecomp()),
+                sfh={"type": "table"},
+            )
+    assert not isinstance(exc.value, NebularShapeDriftError)
+    assert not [w for w in seen if "#3526" in str(w.message)]
 
 
 # ── the default SFH is free: the twin probe refuses it on the MIST default ──
@@ -318,18 +309,45 @@ def test_fixed_constant_sfh_builds_with_feature_precomp_on_the_mist_default(phot
     )
 
 
-def test_free_delayed_sfh_builds_with_feature_precomp_on_padova(phot_and_line_obs):
-    """Padova's stand-in holds, so the twin probe passes and the free SFH builds."""
+def test_free_delayed_sfh_is_refused_without_shape_warning_on_padova(phot_and_line_obs):
+    """An unrepresented free shape is refused even on Padova."""
     import tengri
     from tengri import FeaturePrecomp, WavePrecomp
+    from tengri.components.nebular.nebular_grid_precompute import NebularShapeDriftError
+    from tengri.config.exceptions import PrecomputeRefusal
 
     obs, _ = phot_and_line_obs
-    _build(
-        tengri.load_ssp("fsps_prsc_miles_chabrier"),
-        obs,
-        approx=(WavePrecomp(), FeaturePrecomp()),
-        sfh=_free_delayed(),
-    )
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        with pytest.raises(PrecomputeRefusal) as exc:
+            _build(
+                tengri.load_ssp("fsps_prsc_miles_chabrier"),
+                obs,
+                approx=(WavePrecomp(), FeaturePrecomp()),
+                sfh=_free_delayed(),
+            )
+    assert not isinstance(exc.value, NebularShapeDriftError)
+    assert not [w for w in seen if "#3526" in str(w.message)]
+
+
+def test_fixed_shape_delayed_sfh_builds_and_agrees_with_exact_on_padova(phot_and_line_obs):
+    """A fixed delayed shape retains the sub-1% Padova line-flux guarantee."""
+    import jax
+
+    import tengri
+    from tengri import DEFAULT, FeaturePrecomp, WavePrecomp
+    from tengri.parameters.priors import Fixed
+
+    obs, waves = phot_and_line_obs
+    ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
+    sfh = {"type": "delayed", "all_params": Fixed(DEFAULT)}
+    exact = _build(ssp, obs, approx=(WavePrecomp(),), sfh=sfh)
+    lut = _build(ssp, obs, approx=(WavePrecomp(), FeaturePrecomp()), sfh=sfh)
+    params = exact.spec.sample(jax.random.PRNGKey(0))
+    a = np.asarray(exact.predict_line_fluxes(params, target_wavelengths=waves))
+    b = np.asarray(lut.predict_line_fluxes(params, target_wavelengths=waves))
+    assert np.isfinite(b).all()
+    assert np.max(np.abs(b / a - 1)) < 0.01
 
 
 def test_a_free_amplitude_only_sfh_builds_with_feature_precomp_on_the_mist_default(

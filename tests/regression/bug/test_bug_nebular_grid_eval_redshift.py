@@ -5,8 +5,8 @@
 ``Q_H``. The band value of a redshifted SED depends on the redshift, but the table
 was projected once, through the observed-frame filters, at a build-time reference
 redshift (a prior draw for a free redshift, the placeholder for a catalog fit) and
-served at every evaluation redshift. On a dust-free Cue model (the only kind the
-grid serves photometry for) the total band flux was off by 20-22 % for a free
+served at every evaluation redshift. Measured on a dust-free Cue model, the total band
+flux was off by 20-22 % for a free
 ``Uniform(0.05, 2)`` redshift, 12-15 % for ``FREE = Uniform(0, 20)`` and 8-18 % for
 a ``catalog_z_range`` fit, and ``Fitter``'s ``approx="auto"`` attaches the table to
 every photometry-only fit of such a model.
@@ -16,6 +16,13 @@ linear in ``Q_H``): the lines are placed in each band at the traced redshift as
 delta lines, the continuum is tabulated over ``ln(1 + z)``. The tests compare the
 fast path with the exact projection and with a build at the same fixed redshift,
 on the real FSPS/MILES SSP and real SDSS/2MASS filters.
+
+Nebular backend. Each comparison runs both of its models on one backend, chosen by
+``_Models.get(..., backend=...)``. Gutkin16 is the default. Cue's fast table refuses a
+free or runtime redshift (``docs/model_configuration.md``, ``ionizing_combine``), so a
+fast model at a free or catalog redshift can only be compared on Gutkin16. Cue is used
+for the zero-below-the-Lyman-limit assertions, because Gutkin16's continuum emits a
+little blueward of 912 A.
 """
 
 import dataclasses
@@ -36,12 +43,20 @@ pytestmark = pytest.mark.regression_bug
 #: The budget nearby Cue-precomp tests use for the fast path against the exact one
 #: (``test_issue_1353_cue_photometry_only_precomp``): 0.42 % on the total band flux.
 BUDGET = 4.2e-3
+#: A band below this fraction of the brightest one holds only Gutkin16's trace continuum
+#: below the Lyman limit (1.5e-10 and less at z >= 5.5).
+DARK_BAND = 1e-9
 
 _FILTER_DIR = Path(__file__).resolve().parents[3] / "data" / "filters"
 _FILTERS = ("SLOAN_SDSS_g", "SLOAN_SDSS_r", "SLOAN_SDSS_i", "2MASS_2MASS_J")
 
 #: A young, bright population: the nebular emission is a few percent of the band.
 _SFH = {"sfh_dpl_age_gyr": 0.3, "sfh_dpl_tau_gyr": 0.1}
+
+#: Nebular backends. Gutkin16 is the default; Cue is used only where a zero below the
+#: Lyman limit is asserted (see the module docstring).
+GUTKIN = "gutkin16"
+CUE = "cue"
 
 
 def _filter(name):
@@ -57,19 +72,39 @@ class _Models:
         self.obs = Observation(photometry=Photometry(filters=tuple(_filter(n) for n in _FILTERS)))
         self._cache = {}
 
-    def get(self, redshift, approx, *, free_gas=False):
-        key = (repr(redshift), repr(approx), free_gas)
+    def get(self, redshift, approx, *, free_gas=False, backend=GUTKIN):
+        """A model on nebular ``backend``, cached per backend.
+
+        Every comparison in this file passes the same ``backend`` to both models it compares.
+        """
+        key = (repr(redshift), repr(approx), free_gas, backend)
         if key not in self._cache:
-            neb = {"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)}
-            if free_gas:
-                neb["logU"] = Uniform(-3.5, -1.5)
+            if backend == GUTKIN:
+                neb = {"type": "gutkin16", "all_params": Fixed(DEFAULT)}
+                if free_gas:
+                    neb["neb_logU"] = Uniform(-3.5, -1.5)
+            elif backend == CUE:
+                neb = {
+                    "type": "cue",
+                    "ionizing_combine": "composite",
+                    "all_params": Fixed(DEFAULT),
+                }
+                if free_gas:
+                    neb["logU"] = Uniform(-3.5, -1.5)
+            else:
+                raise ValueError(f"unknown nebular backend {backend!r}")
+
+            sfh = {
+                "type": "dpl",
+                "all_params": Fixed(DEFAULT),
+                "age_gyr": Fixed(_SFH["sfh_dpl_age_gyr"]),
+                "log_total_mass": FREE,
+            }
+
             self._cache[key] = SEDModel.build(
                 ssp_data=self.ssp,
                 observation=self.obs,
-                # age is pinned: its prior support is bounded by the age of the universe at the
-                # build redshift, so a free age would put the same standardized point at
-                # different physical ages in models built at different redshifts
-                sfh={"type": "dpl", "all_params": FREE, "age_gyr": Fixed(_SFH["sfh_dpl_age_gyr"])},
+                sfh=sfh,
                 dust_attenuation={"type": "none"},
                 redshift=redshift,
                 neb=neb,
@@ -122,15 +157,33 @@ def _phot(model, p):
     return np.asarray(model.predict_photometry(p), dtype=np.float64)
 
 
+def _assert_stellar_bucket_dark(model, p, dark):
+    """The jitted stellar band bucket is exactly zero in the ``dark`` bands and lit elsewhere."""
+    stellar = np.asarray(
+        jax.jit(
+            lambda q: model.predict_state(
+                q, fixed_values=model.spec.get_fixed_values(), observables_only=True
+            ).derived["stellar_phot_lnu_precomp"]
+        )(p)
+    )
+    assert np.all(stellar[dark] == 0.0), f"stellar bucket below the limit: {stellar[dark]}"
+    assert np.all(stellar[~dark] > 0.0)
+
+
 def _rel(a, b):
     """Max relative difference over the bands the reference lights up.
 
     A band blueward of the Lyman break at high redshift is exactly zero in the
-    reference; the fast path must be exactly zero there too (and finite).
+    reference; the fast path must be exactly zero there too (and finite). Gutkin16's
+    continuum leaves ~1e-10 of the brightest band there instead: such a band is judged
+    against the brightest band, not against itself.
     """
     assert np.all(np.isfinite(a)), f"non-finite fast photometry: {a}"
-    live = b != 0.0
-    assert np.all(a[~live] == 0.0), f"flux where the reference has none: {a[~live]}"
+    zero = b == 0.0
+    assert np.all(a[zero] == 0.0), f"flux where the reference has none: {a[zero]}"
+    floor = DARK_BAND * np.max(np.abs(b))
+    live = np.abs(b) >= floor
+    assert np.all(np.abs(a[~live]) <= floor), f"flux in a dark band: {a[~live]}"
     return float(np.max(np.abs(a[live] / b[live] - 1.0)))
 
 
@@ -156,11 +209,14 @@ class TestFreeRedshiftFollowsEvaluationRedshift:
     def test_free_z_matches_the_exact_projection(self, models, prior, z):
         """LOAD-BEARING: fast (WavePrecomp, FeaturePrecomp) vs exact WavePrecomp, free z.
 
+        Both models are Gutkin16: a free redshift is a fast-table case only on Gutkin16.
+
         Neuter: project the table at the build-time reference redshift again (use
         ``grid.reference_redshift`` for the evaluation redshift) and this fails by
         8-22 %.
         """
         fast, exact = models.fast(prior), models.exact(prior)
+        assert getattr(fast, "_nebular_grid_table", None) is not None
         p = _point(exact, redshift=z)
         rel = _rel(_phot(fast, p), _phot(exact, p))
         print(f"{prior} z={z}: fast vs exact max rel {rel:.2e}")
@@ -174,6 +230,9 @@ class TestFreeRedshiftFollowsEvaluationRedshift:
     def test_free_z_matches_the_fixed_z_fast_build(self, models, prior, z):
         """The same model built at Fixed(z) is the reference the free build must reach.
 
+        Both sides are Gutkin16 (the default backend): a fixed-z fast build on Cue would
+        compare two backends.
+
         The nebular band is compared on its own (3 % of the band: the delta-line and
         ln(1+z) interpolation error), and the total with a looser budget, because
         the total also carries the *stellar* z-table's interpolation error (which the
@@ -181,6 +240,8 @@ class TestFreeRedshiftFollowsEvaluationRedshift:
         """
         fast_free = models.fast(prior)
         fast_fixed = models.fast(z)
+        assert getattr(fast_free, "_nebular_grid_table", None) is not None
+        assert getattr(fast_fixed, "_nebular_grid_table", None) is not None
         p = _point(fast_free, redshift=z)
         p_fixed = {k: v for k, v in p.items() if k != "redshift"}
         neb_free = _neb_band(fast_free, p)
@@ -195,6 +256,7 @@ class TestFreeRedshiftFollowsEvaluationRedshift:
         """A table with a free gas axis: the z slab goes through the grid-axis interpolation."""
         prior = Uniform(0.05, 2.0)
         fast = models.fast(prior, free_gas=True)
+        assert getattr(fast, "_nebular_grid_table", None) is not None
         exact = models.exact(prior, free_gas=True)
         for z in (0.8, 1.193):
             p = _point(exact, redshift=z, neb_logU=-2.3)
@@ -204,6 +266,7 @@ class TestFreeRedshiftFollowsEvaluationRedshift:
         """The published nebular band, not the total: 3 % of the nebular band at most."""
         prior = Uniform(0.05, 2.0)
         fast, exact = models.fast(prior), models.exact(prior)
+        assert getattr(fast, "_nebular_grid_table", None) is not None
         for z in (0.3, 0.5517, 1.193, 1.9):
             p = _point(exact, redshift=z)
             neb_f = _neb_band(fast, p)
@@ -233,40 +296,56 @@ class TestBandsBlueOfTheLymanLimitAreDark:
     dark. The stellar component now publishes the lambda >= 912 half of the split
     from the same cumulative integral, and the mask adds ``fesc`` times the other
     half to it.
+
+    Every zero assertion in this class runs on Cue, because Gutkin16's continuum emits a
+    little blueward of 912 A. The fixed-z fast models here are Cue as well.
     """
 
     # Each z sits about one redshift past the crossing of its darkest band (g at 5.14,
     # r at 6.67, i at 8.3): the z-table kernel spans five nodes, so closer in, the table's
     # smear of the edge is real flux (1e-7 of the lit bands), not rounding.
     @pytest.mark.parametrize("z", [6.0, 7.5, 9.5])
-    @pytest.mark.parametrize("kind", ["fast", "exact"])
-    def test_free_redshift_bands_blue_of_the_limit_are_exactly_zero(self, models, kind, z):
-        """LOAD-BEARING: the jitted free-z photometry, stellar bucket included.
+    def test_free_redshift_bands_blue_of_the_limit_are_exactly_zero(self, models, z):
+        """LOAD-BEARING: the jitted free-z Cue photometry, stellar bucket included.
+
+        Backend: Cue, exact (WavePrecomp only). Gutkin16's continuum emits a little
+        blueward of 912 A, so it cannot carry this zero check. The Gutkin16 fast grid is
+        checked against its own exact path in the next test.
 
         Neuter: build the stellar bucket as ``whole - (1 - fesc) * lyc`` again (the
         pre-fix mask in ``NebularSEDComponent.apply``) and band g carries ~1e-45.
         """
-        model = getattr(models, kind)(FREE)
+        model = models.exact(FREE, backend=CUE)
         dark = _dark_bands(z)
         assert dark.any() and not dark.all(), "the case must have dark and lit bands"
         p = _point(model, redshift=z)
         phot = _phot(model, p)
         assert np.all(phot[dark] == 0.0), f"flux in a band below the Lyman limit: {phot[dark]}"
         assert np.all(phot[~dark] > 0.0)
-        stellar = np.asarray(
-            jax.jit(
-                lambda q: model.predict_state(
-                    q, fixed_values=model.spec.get_fixed_values(), observables_only=True
-                ).derived["stellar_phot_lnu_precomp"]
-            )(p)
-        )
-        assert np.all(stellar[dark] == 0.0), f"stellar bucket below the limit: {stellar[dark]}"
-        assert np.all(stellar[~dark] > 0.0)
+        _assert_stellar_bucket_dark(model, p, dark)
+
+    @pytest.mark.parametrize("z", [6.0, 7.5, 9.5])
+    def test_free_redshift_fast_grid_matches_exact_past_the_limit(self, models, z):
+        """Gutkin16 fast grid vs Gutkin16 exact at free z, where some bands are dark.
+
+        Backend: Gutkin16 on both sides, at BUDGET. The zero-below-912 check is on the Cue
+        exact model in the test above, because Gutkin16's continuum emits a little in those
+        bands and has no exact zero to compare with. The stellar bucket is zero there on any
+        backend.
+        """
+        fast, exact = models.fast(FREE), models.exact(FREE)
+        assert getattr(fast, "_nebular_grid_table", None) is not None
+        p = _point(exact, redshift=z)
+        rel = _rel(_phot(fast, p), _phot(exact, p))
+        print(f"free-z Gutkin16 fast vs exact at z={z}: max rel {rel:.2e}")
+        _assert_stellar_bucket_dark(fast, p, _dark_bands(z))
+        assert rel < BUDGET, f"free-z fast nebular drifts {rel:.2e} from its exact path at z={z}"
 
     @pytest.mark.parametrize("z", [6.0, 7.0])
     @pytest.mark.parametrize("kind", ["fast", "exact"])
     def test_fixed_redshift_bands_blue_of_the_limit_are_exactly_zero(self, models, kind, z):
-        model = getattr(models, kind)(z)
+        """Cue on both the fast and the exact fixed-z model, for the zero below 912 A."""
+        model = getattr(models, kind)(z, backend=CUE)
         dark = _dark_bands(z)
         p = {k: v for k, v in _point(model).items() if k != "redshift"}
         phot = _phot(model, p)
@@ -436,8 +515,12 @@ def _observables_at(model, p, z):
 class TestCatalogRedshift:
     @pytest.mark.parametrize("z", [0.3, 0.8, 1.5, 1.9])
     def test_runtime_z_matches_fixed_z_exact(self, models, z):
-        """A catalog model with fixed_values['redshift'] = z equals Fixed(z) exact."""
+        """A catalog model with fixed_values['redshift'] = z equals Fixed(z) exact.
+
+        Both models are Gutkin16 (the default backend), so the comparison has one backend.
+        """
         cat = _catalog_fast(models)
+        assert getattr(cat, "_nebular_grid_table", None) is not None
         exact = models.exact(z)
         p = _point(exact)
         rel = _rel(_observables_at(cat, p, z), _phot(exact, p))
@@ -447,6 +530,7 @@ class TestCatalogRedshift:
     @pytest.mark.parametrize("z", [0.8, 1.5])
     def test_runtime_z_matches_fixed_z_fast_build(self, models, z):
         cat = _catalog_fast(models)
+        assert getattr(cat, "_nebular_grid_table", None) is not None
         fixed = models.fast(z)
         p = _point(fixed)
         assert _rel(_observables_at(cat, p, z), _phot(fixed, p)) < BUDGET
@@ -471,7 +555,10 @@ class TestCatalogRedshift:
 
 
 class TestCatalogEngines:
-    """The shared forward code must see each galaxy's traced redshift under vmap."""
+    """The shared forward code must see each galaxy's traced redshift under vmap.
+
+    Every reference fit here is Gutkin16 on the default backend, the same as the catalog model.
+    """
 
     _ZS = (0.3, 0.8, 1.5, 1.9)
 
@@ -843,7 +930,7 @@ class TestContinuumTable:
         assert min(tab[:, 0]) <= mid <= max(tab[:, 0])
 
 
-# ── dusty Cue, free redshift: the dust-screen channels follow the redshift too ───────
+# ── dusty Gutkin16, free redshift: the dust-screen channels follow the redshift too ──
 
 #: The budget of the dusty-grid contract tests for the fast path against WavePrecomp
 #: (``test_dusty_nebular_grid_parity``: twice the measured 1.25e-3).
@@ -858,7 +945,12 @@ class TestDustyFreeRedshift:
             models._cache[key] = SEDModel.build(
                 ssp_data=models.ssp,
                 observation=models.obs,
-                sfh={"type": "dpl", "all_params": FREE, "age_gyr": Fixed(_SFH["sfh_dpl_age_gyr"])},
+                sfh={
+                    "type": "dpl",
+                    "all_params": Fixed(DEFAULT),
+                    "age_gyr": Fixed(_SFH["sfh_dpl_age_gyr"]),
+                    "log_total_mass": FREE,
+                },
                 dust_attenuation={
                     "type": "two_component",
                     "law": "calzetti",
@@ -867,12 +959,11 @@ class TestDustyFreeRedshift:
                     "tau_diff": Uniform(0.0, 2.0),
                 },
                 dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-                # the FeaturePrecomp table serves composite Cue only (#3573)
+                # Gutkin16 on both the fast and the exact build: one backend per comparison.
                 neb={
-                    "type": "cue",
-                    "ionizing_combine": "composite",
+                    "type": "gutkin16",
                     "all_params": Fixed(DEFAULT),
-                    "logU": Uniform(-3.5, -2.0),
+                    "neb_logU": Uniform(-3.5, -2.0),
                 },
                 redshift=Uniform(0.05, 2.0),
                 approx=approx,
@@ -885,15 +976,17 @@ class TestDustyFreeRedshift:
         exact = self._dusty(models, WavePrecomp())
         comp = _grid_component(fast)
         assert comp.grid_table.serves_dust_bands and comp.grid_table.redshift_is_tabulated
-        assert comp.exact_nebular_energy_balance  # composite heating is exact (#3673)
+        # Only Cue's composite table integrates its heating exactly (#3673); Gutkin16's is
+        # tabulated.
+        assert not comp.exact_nebular_energy_balance and comp.grid_table.serves_dust
         assert not comp.must_materialize_sed
         assert any(getattr(c, "nebular_from_grid", False) for c in fast._cached_component_chain)
         p = _point(exact, redshift=z, neb_logU=-2.7, dust_tau_bc=1.0, dust_tau_diff=1.0)
         state = fast.predict_state(
             p, fixed_values=fast.spec.get_fixed_values(), observables_only=True
         )
-        # The exact heating integrates this SED; ``rel`` below fails if the bands count it again.
-        assert float(jnp.max(jnp.abs(state.derived["sed_nebular"]))) > 0.0
+        # The table serves both the bands and the heating, so no nebular SED is computed.
+        assert float(jnp.max(jnp.abs(state.derived["sed_nebular"]))) == 0.0
         n_lines = comp.grid_table.sed_line_waves.shape[0]
         assert state.derived["nebular_phot_lnu_subband_precomp"].shape[-1] > n_lines
         rel = _rel(_phot(fast, p), _phot(exact, p))

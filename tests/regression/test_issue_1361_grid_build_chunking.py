@@ -46,7 +46,7 @@ _N_GRID = 2
 _CHUNK = 3
 
 
-def _cue_model(ssp, obs, combine=None, **extra):
+def _cue_model(ssp, obs, combine=None, *, sfh=None, **extra):
     """A Cue model whose grid is genuinely 2-D: ``met_logzsol`` x ``neb_logU``.
 
     Two axes matter here. The concatenation this module guards reassembles a flat
@@ -60,7 +60,7 @@ def _cue_model(ssp, obs, combine=None, **extra):
     return SEDModel.build(
         ssp_data=ssp,
         observation=obs,
-        sfh={"type": "dpl", "all_params": FREE},
+        sfh={"type": "dpl", "all_params": FREE} if sfh is None else sfh,
         dust_attenuation={"type": "none"},
         met={"logzsol": FREE},
         redshift=0.05,
@@ -109,7 +109,11 @@ def phot_pair(ssp_data_fsps, synthetic_tophat_obs):
     line-only one.
     """
     model = _cue_model(
-        ssp_data_fsps, synthetic_tophat_obs, combine="composite", approx=WavePrecomp()
+        ssp_data_fsps,
+        synthetic_tophat_obs,
+        combine="composite",
+        approx=WavePrecomp(),
+        sfh={"type": "dpl", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(8.0, 12.0)},
     )
     return _build_pair(model)
 
