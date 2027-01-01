@@ -382,6 +382,8 @@ def _judged(
     """
     from tengri.inference.sampler_health import (
         geometry_problems,
+        quality_message,
+        record_quality_note,
         smc_ess_problem,
         tree_depth_problem,
     )
@@ -420,14 +422,16 @@ def _judged(
             )
             record.update(extra)
             problems += more
+        if not problems and sampler.name != "smc":
+            note = record_quality_note(record, note)
     elif sampler.kind == "variational" and "elbo_history" in diag:
         record, problems = health.elbo_diagnostics(diag["elbo_history"])
     record["convergence_problems"] = problems
-    note = note and f"{sampler.name}: {note}."
-    record["convergence_note"] = note
+    if note:
+        record["convergence_note"] = note
     result = dataclasses.replace(result, diagnostics={**diag, **record})
     if cfg["health_warnings"]:
         health.warn_once(f"{sampler.name}", problems)
         if note:
-            warnings.warn(note, UserWarning, stacklevel=2)
+            warnings.warn(quality_message(sampler.name, note), UserWarning, stacklevel=2)
     return result

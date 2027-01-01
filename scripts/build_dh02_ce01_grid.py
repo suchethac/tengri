@@ -50,14 +50,13 @@ Reference:
 """
 
 import hashlib
-import pickle
-import pickletools
 import warnings
 from pathlib import Path
 
 import h5py
 import numpy as np
 from _grid_native_sampling import dedupe_last_write_wins, native_wavelength_grid, place_on_grid
+from _restricted_pickle import safe_load
 
 # --- Configuration ---
 
@@ -71,7 +70,7 @@ OUTPUT_GRID = Path(__file__).resolve().parents[1] / "data" / "dh02_ce01_grid.h5"
 C_AA_PER_S = 2.99792458e18  # [Å·Hz]
 
 #: Allow-list for the untrusted upstream pickle: verified (via a preflight
-#: opcode scan, see :func:`_preflight_opcode_scan`) that DH02_CE01.pickle's
+#: opcode scan, see ``_restricted_pickle.py``) that DH02_CE01.pickle's
 #: only GLOBAL references are these three numpy container primitives -- a
 #: plain dict of numpy arrays, no pandas DataFrame at all, unlike the BBB/
 #: SKIRTOR pickles whose restricted unpicklers (``build_agnfitter_bbb_reference.py``,
@@ -86,69 +85,6 @@ _SAFE_CLASSES: frozenset[tuple[str, str]] = frozenset(
         ("numpy", "dtype"),
     }
 )
-
-
-class _RestrictedUnpickler(pickle.Unpickler):
-    """Unpickler limited to numpy container primitives (no arbitrary code)."""
-
-    def find_class(self, module: str, name: str):
-        if (module, name) not in _SAFE_CLASSES:
-            raise pickle.UnpicklingError(
-                f"Refusing to import {module}.{name}: not in DH02_CE01's numpy-only "
-                "safe allow-list. If this is a legitimate numpy primitive, add it to "
-                "_SAFE_CLASSES in build_dh02_ce01_grid.py."
-            )
-        return super().find_class(module, name)
-
-
-def _preflight_opcode_scan(pickle_path: Path) -> None:
-    """Fail loudly if the pickle's opcode stream references anything unexpected.
-
-    Mirrors ``build_skirtor_mean3p_grid.py``'s ``_preflight_opcode_scan``: a
-    static pass over the pickle's disassembly, before any unpickling touches
-    the file, so an unexpected class reference is reported by name rather
-    than only rejected (mid-load) by :class:`_RestrictedUnpickler`.
-
-    Scope, verified rather than assumed: this catches the literal ``GLOBAL``
-    opcode (protocol 0-2), which carries the module/name as a string
-    argument in the disassembly text this function parses -- and
-    DH02_CE01.pickle is confirmed protocol 2. It does NOT catch a
-    modern-protocol (4+) pickle's ``STACK_GLOBAL``, whose module/name are two
-    separate stack pushes with no argument on the ``STACK_GLOBAL`` opcode
-    itself, un-resolved by ``pickletools.dis()``'s plain text output (checked
-    directly: a ``__reduce__``-based ``os.system`` payload built with the
-    default modern protocol passes this scan silently). The real,
-    protocol-agnostic security boundary is
-    :class:`_RestrictedUnpickler`.\\ ``find_class`` below, which ``pickle``
-    calls to resolve a global reference regardless of which opcode encoded
-    it, and which the same payload does not get past. This function is a
-    defense-in-depth static check for the actual (protocol-2) file, not a
-    substitute for that boundary.
-    """
-    import io
-
-    with pickle_path.open("rb") as fh:
-        out = io.StringIO()
-        pickletools.dis(fh, annotate=0, out=out)
-    seen: set[tuple[str, str]] = set()
-    for line in out.getvalue().splitlines():
-        if "GLOBAL" not in line:
-            continue
-        try:
-            qual = line.split("'", 1)[1].rsplit("'", 1)[0]
-        except IndexError:
-            continue
-        parts = qual.rsplit(" ", 1)
-        if len(parts) != 2:
-            continue
-        seen.add((parts[0], parts[1]))
-    unexpected = seen - _SAFE_CLASSES
-    if unexpected:
-        raise RuntimeError(
-            f"Unexpected GLOBAL references in {pickle_path}: {sorted(unexpected)}. "
-            "Refusing to proceed. Vet each entry, then add legitimate numpy "
-            "primitives to _SAFE_CLASSES."
-        )
 
 
 def _sha256(path: Path) -> str:
@@ -174,13 +110,12 @@ def load_agnfitter_dh02_ce01_pickle(pickle_path):
     ------
     RuntimeError
         If the pickle's opcode stream contains a literal ``GLOBAL`` reference
-        outside the numpy-only allow-list (see :func:`_preflight_opcode_scan`;
+        outside the numpy-only allow-list (see ``_restricted_pickle.py``;
         this static check's scope is the protocol-0-2 ``GLOBAL`` opcode).
     pickle.UnpicklingError
         If, regardless of protocol, resolving any global reference during the
-        actual load names a class outside the allow-list (see
-        :class:`_RestrictedUnpickler`; this is the protocol-agnostic
-        boundary).
+        actual load names a class outside the allow-list; this is the
+        protocol-agnostic boundary.
 
     Notes
     -----
@@ -193,12 +128,9 @@ def load_agnfitter_dh02_ce01_pickle(pickle_path):
     restricted-unpickler pattern) applies regardless of trust level.
     """
     pickle_path = Path(pickle_path)
-    _preflight_opcode_scan(pickle_path)
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", category=DeprecationWarning)
-        with pickle_path.open("rb") as f:
-            data = _RestrictedUnpickler(f, encoding="latin-1").load()
-    return data
+        return safe_load(pickle_path, _SAFE_CLASSES)
 
 
 def build_dh02_ce01_grid(pickle_path, output_h5_path):

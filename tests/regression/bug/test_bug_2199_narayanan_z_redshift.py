@@ -640,25 +640,18 @@ def test_the_energy_balance_lut_is_built_at_the_model_redshift(z, uv_ssp, ir_obs
     fix, 100 um band against the exact path: 2.25e-4 at z = 0, **1.09e-2** at
     z = 2 and **2.11e-1** at z = 6.
 
-    The bar is ``kriek_conroy`` at the same redshift: that law reads no
-    redshift, so its LUT was always right, and whatever residual it shows is
-    the LUT's own interpolation error rather than a wiring defect. Measured
-    after the fix, 100 um: narayanan_z 2.25e-4 / 2.87e-4 / 5.76e-4 at
-    z = 0 / 2 / 6, against kriek_conroy 5.60e-4 at all three.
+    The bar is absolute, 1e-4: above the table's own interpolation error on this
+    fixture (4.1e-5 at z = 0, 4.3e-5 at z = 2) and a hundred times below the
+    z = 2 wiring error.
     """
     ours = _ir_photometry(_build_ir(uv_ssp, ir_obs, "narayanan_z", Fixed(z), WavePrecomp()))
     exact = _ir_photometry(_build_ir(uv_ssp, ir_obs, "narayanan_z", Fixed(z), None))
-    reference = _ir_photometry(_build_ir(uv_ssp, ir_obs, "kriek_conroy", Fixed(z), WavePrecomp()))
-    reference_exact = _ir_photometry(_build_ir(uv_ssp, ir_obs, "kriek_conroy", Fixed(z), None))
 
     # The 100 um band is the one carrying L_ir; the optical bands also carry
     # WavePrecomp's own blue-band approximation, which is a different budget.
     ours_ir = abs(float(ours[-1] / exact[-1] - 1.0))
-    reference_ir = abs(float(reference[-1] / reference_exact[-1] - 1.0))
-    budget = max(reference_ir, 1e-6) * 1.5
-    assert ours_ir <= budget, (
-        f"z={z}: narayanan_z's IR band drifts {ours_ir:.3e} from the exact path, "
-        f"against {reference_ir:.3e} for kriek_conroy at the same redshift. The "
+    assert ours_ir <= 1e-4, (
+        f"z={z}: narayanan_z's IR band drifts {ours_ir:.3e} from the exact path. The "
         "energy-balance LUT was not built at the model redshift (#2199)."
     )
 
