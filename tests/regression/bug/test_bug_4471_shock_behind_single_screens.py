@@ -17,6 +17,7 @@ import pytest
 
 import tengri
 from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel
+from tengri.utils.physics_constants import C_AA
 
 pytestmark = pytest.mark.regression_bug
 
@@ -144,12 +145,20 @@ def test_the_photometry_table_applies_the_screen_to_the_shock(neb):
 
 
 def test_the_energy_balance_table_counts_the_absorbed_shock_light():
-    kw = {"shock": True, "bands": WIDE, "neb": "cue", "emission": True}
-    exact = _build("single_component", **kw).predict_state({}).derived["log_L_ir"]
-    table = _build("single_component", approx=tengri.WavePrecomp(), **kw)
-    np.testing.assert_allclose(
-        table.predict_state({}).derived["log_L_ir"], exact, rtol=0, atol=2e-3
+    kw = {"bands": WIDE, "neb": "cue", "emission": True}
+    exact = _build("single_component", shock=True, **kw).predict_state({})
+    on, off = (
+        _build("single_component", shock=s, approx=tengri.WavePrecomp(), **kw)
+        .predict_state({})
+        .derived["log_L_ir"]
+        for s in (True, False)
     )
+    np.testing.assert_allclose(on, exact.derived["log_L_ir"], rtol=0, atol=2e-3)
+    # Two paths can miss the shock together, so the added heating is also an absolute number.
+    lost = np.asarray(exact.derived["sed_shock"] - exact.derived["sed_shock_attenuated"])
+    absorbed = -np.trapezoid(lost, C_AA / np.asarray(exact.wave))
+    assert absorbed > 0.0
+    np.testing.assert_allclose(10.0**on - 10.0**off, absorbed, rtol=5e-3)
 
 
 @pytest.mark.parametrize("table", [False, True])
