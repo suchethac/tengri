@@ -164,7 +164,7 @@ _VIOLATION_CASES = [
     ("predict_spectrum_is_safe", "jax.jit(model.predict_spectrum)", []),
     ("predict_properties_is_safe", "jax.jit(model.predict_properties)", []),
     ("predict_sfh_is_not_safe", "jax.vmap(model.predict_sfh)", [".predict_sfh"]),
-    ("predict_derived_is_not_safe", "jax.jit(model.predict_derived)", [".predict_derived"]),
+    ("predict_old_name_is_not_safe", "jax.jit(model.predict_old_name)", [".predict_old_name"]),
     ("properties_accessor", "jax.jit(pred.properties)", [".properties"]),
     (
         "safe_name_must_match_exactly",
@@ -179,7 +179,7 @@ def test_violations_in_span(span, expected):
     """Which surface was flagged, not merely how many.
 
     Four of the cases this replaces asserted only ``len(violations) == 1``. A
-    count cannot distinguish flagging ``.predict_derived`` from flagging some
+    count cannot distinguish flagging ``.predict_old_name`` from flagging some
     other token on the same line, and ``safe_name_must_match_exactly`` is
     precisely the case where the distinction carries the meaning: the name
     contains ``photometry`` but is not it.

@@ -17,6 +17,7 @@ import pytest
 pytestmark = pytest.mark.contract
 
 from tengri.io import GENERIC, JWST_NIRSPEC_G140M, JWST_NIRSPEC_PRISM, read_spectrum
+from tengri.observation.polynomial_calibration import PolynomialCalibration
 from tengri.observation.spectroscopy import Spectroscopy
 
 
@@ -121,8 +122,11 @@ class TestJwstX1d:
         fpath = str(tmp_path / "test_x1d.fits")
         _write_synthetic_x1d(fpath)
         rec = read_spectrum(fpath, JWST_NIRSPEC_PRISM)
-        spec = Spectroscopy(wave_obs=rec.wave, instrument=JWST_NIRSPEC_PRISM, calibration_order=2)
-        assert spec.calibration_order == 2
+        calibration = PolynomialCalibration(order=2, prior_sigma=0.1)
+        spec = Spectroscopy(
+            wave_obs=rec.wave, instrument=JWST_NIRSPEC_PRISM, calibration=calibration
+        )
+        assert spec.calibration == calibration
 
 
 class TestGenericColumns:

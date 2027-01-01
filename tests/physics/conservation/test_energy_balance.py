@@ -68,8 +68,8 @@ def _make_model_and_predict(ssp, spec, eta_value):
     key = jax.random.PRNGKey(0)
     params = spec.sample(key)
     params = {**params, "dust_eta_balance": eta_value}
-    pred = model.predict_rest_sed(params)
-    return np.asarray(pred.wavelength), np.asarray(pred.sed)
+    pred = model.predict(params)
+    return np.asarray(pred.wave_rest), np.asarray(pred.rest_sed())
 
 
 # ── Tests ─────────────────────────────────────────────────────────
@@ -131,9 +131,9 @@ class TestEnergyBalanceEta:
         model_no_em = SEDModel(spec_no_dust_em, synthetic_ssp)
         key = jax.random.PRNGKey(0)
         params_no_em = spec_no_dust_em.sample(key)
-        pred_no_em = model_no_em.predict_rest_sed(params_no_em)
-        wave_no_em = np.asarray(pred_no_em.wavelength)
-        sed_no_em = np.asarray(pred_no_em.sed)
+        pred_no_em = model_no_em.predict(params_no_em)
+        wave_no_em = np.asarray(pred_no_em.wave_rest)
+        sed_no_em = np.asarray(pred_no_em.rest_sed())
 
         wave_eta0, sed_eta0 = _make_model_and_predict(synthetic_ssp, base_spec, 0.0)
 
@@ -158,7 +158,7 @@ class TestEnergyBalanceEta:
 
         def _loss(eta):
             p = {**params, "dust_eta_balance": eta}
-            sed = model.predict_rest_sed(p).sed
+            sed = model._predict_rest_sed(p).sed
             return jnp.sum(sed)
 
         grad_jax = float(jax.grad(_loss)(1.0))

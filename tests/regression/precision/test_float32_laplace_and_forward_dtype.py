@@ -80,9 +80,7 @@ FIXTURES = tuple(HESSIAN_BAR)
 def _build(fixture: str):
     recipe = recipes.mock_recovery_minimal()
     if fixture == "spec":
-        obs = Observation(
-            spectroscopy=Spectroscopy(wave_obs=jnp.logspace(3.3, 4.0, 120), calibration_order=0)
-        )
+        obs = Observation(spectroscopy=Spectroscopy(wave_obs=jnp.logspace(3.3, 4.0, 120)))
     else:
         bands = ["sdss_r"] if fixture == "narrow" else _BANDS
         obs = Observation(photometry=Photometry.from_names(bands))
@@ -310,7 +308,7 @@ def _line_model(dtype: str):
 
     obs = Observation(
         photometry=Photometry.from_names(["sdss_g", "sdss_r"]),
-        spectroscopy=Spectroscopy(wave_obs=jnp.logspace(3.5, 3.9, 40), calibration_order=0),
+        spectroscopy=Spectroscopy(wave_obs=jnp.logspace(3.5, 3.9, 40)),
     )
     recipe = recipes.mock_recovery_minimal()
     recipe["neb"] = {"type": "cue", "all_params": Fixed(DEFAULT)}
@@ -327,7 +325,9 @@ def _line_outputs(dtype: str):
         halpha = jnp.asarray([6564.61])
         return {
             "predict_spectrum": model.predict_spectrum(params).dtype,
-            "predict_magnitudes": model.predict_magnitudes(params).dtype,
+            "predict_photometry": model.predict_photometry(params).dtype,
+            # Not cast: the accessor keeps the dtype the chain computes in.
+            "prediction_magnitudes": model.predict(params).magnitudes().dtype,
             "predict_line_fluxes": model.predict_line_fluxes(
                 params, target_wavelengths=halpha
             ).dtype,
@@ -343,9 +343,10 @@ def _line_outputs(dtype: str):
 @pytest.mark.parametrize("dtype", ["float32", "float64"])
 def test_forward_dtype_sets_every_output_path(dtype):
     out = _line_outputs(dtype)
-    for name in ("predict_spectrum", "predict_magnitudes", "predict_line_fluxes"):
+    for name in ("predict_spectrum", "predict_photometry", "predict_line_fluxes"):
         assert out[name] == jnp.dtype(dtype), name
     assert out["fitter_observables"] == {dtype}
+    assert out["prediction_magnitudes"] == jnp.float64
 
 
 def test_forward_dtype_float32_is_tables_and_outputs_not_arithmetic():

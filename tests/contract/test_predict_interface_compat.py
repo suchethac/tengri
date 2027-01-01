@@ -1,19 +1,12 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Contract locks for the SEDModel predict-surface diet (cleanup PR-2).
+"""Contract of the per-component prediction surface.
 
-Three guarantees:
-
-1. Every deprecated ``predict_*`` shim emits DeprecationWarning AND returns
-   bit-exact the same values as its replacement (shims are pass-through).
-2. The promoted per-component surface ``pred.sed.components`` decomposes the
-   SAME published arrays as ``state_to_sed_components`` /
-   ``Posterior.sed_components`` (one shared helper).
-3. Uses the synthetic wide SSP (#613) so it runs on CI without data files.
+``pred.sed.components`` decomposes the same published arrays as
+``state_to_sed_components`` and ``Posterior.sed_components`` (one shared helper).
+Uses the synthetic wide SSP (#613), so it runs on CI without data files.
 """
 
 from __future__ import annotations
-
-import warnings
 
 import chex
 import jax.numpy as jnp
@@ -40,79 +33,6 @@ def model(synthetic_ssp_wide, synthetic_tophat_obs):
         neb={"type": "none"},
         redshift=Fixed(0.1),
     )
-
-
-def _no_dep_warnings():
-    ctx = warnings.catch_warnings()
-    warnings.simplefilter("ignore", DeprecationWarning)
-    return ctx
-
-
-class TestTwinShims:
-    """Migration-era ``*_components`` twins: warn + bit-exact pass-through."""
-
-    def test_photometry_twin_warns_and_matches(self, model):
-        with pytest.warns(DeprecationWarning, match="predict_photometry"):
-            via_shim = model.predict_photometry_components({})
-        chex.assert_trees_all_close(via_shim, model._photometry_via_state({}), rtol=0)
-
-    def test_sfh_quantities_twin_warns_and_matches(self, model):
-        from tengri.forward import state_to_sfh_quantities
-
-        with pytest.warns(DeprecationWarning, match="state_to_sfh_quantities"):
-            via_shim = model.predict_sfh_quantities_components({})
-        direct = state_to_sfh_quantities(model.predict_state({}))
-        chex.assert_trees_all_close(
-            jnp.asarray(via_shim.stellar_mass), jnp.asarray(direct.stellar_mass), rtol=0
-        )
-
-    def test_sed_quantities_twin_warns_and_matches_canonical(self, model):
-        with pytest.warns(DeprecationWarning, match="predict_sed_quantities"):
-            via_shim = model.predict_sed_quantities_components({})
-        with _no_dep_warnings():
-            canonical = model.predict_sed_quantities({})
-        chex.assert_trees_all_close(
-            jnp.asarray(via_shim.l_bol), jnp.asarray(canonical.l_bol), rtol=0
-        )
-
-
-class TestTailShims:
-    """Zero-caller interactive getters: warn, behavior unchanged."""
-
-    @pytest.mark.parametrize(
-        "method",
-        [
-            "predict_luminosity",
-            "predict_ionizing_quantities",
-            "predict_radio_quantities",
-        ],
-    )
-    def test_tail_method_warns(self, model, method):
-        with pytest.warns(DeprecationWarning, match="model.predict"):
-            getattr(model, method)({})
-
-    def test_xray_quantities_shim_warns_on_a_model_with_an_xray_block(
-        self, synthetic_ssp_wide, synthetic_tophat_obs
-    ):
-        """predict_xray_quantities needs the X-ray component, so it gets a model with one."""
-        xray_model = SEDModel.build(
-            ssp_data=synthetic_ssp_wide,
-            observation=synthetic_tophat_obs,
-            sfh={"type": "dpl"},
-            neb={"type": "none"},
-            xray={"type": "yang20"},
-            redshift=Fixed(0.1),
-        )
-        with pytest.warns(DeprecationWarning, match="model.predict"):
-            xray_model.predict_xray_quantities({})
-
-    def test_emission_lines_warns_before_backend_error(self, model):
-        """The shim warns even when the no-nebular model then raises."""
-        with (
-            pytest.warns(DeprecationWarning, match="model.predict"),
-            pytest.raises(NotImplementedError, match="BakedIn"),
-        ):
-            model.predict_emission_lines({})
 
 
 class TestComponentsPromotion:

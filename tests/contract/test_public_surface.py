@@ -214,6 +214,7 @@ EXPECTED_ALL = frozenset(
         "LineList",
         # Emission-line treatment on Observation (#3606)
         "LineTreatment",
+        "PolynomialCalibration",
         "Posterior",
         "load_filter",
     }

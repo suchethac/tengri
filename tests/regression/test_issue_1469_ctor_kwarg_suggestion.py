@@ -7,8 +7,8 @@ that :func:`~tengri.inference.fitter.split_fitter_kwargs` sends to
 construction rather than to the runner -- are documented ``fit()`` kwargs but
 are not runner parameters, so they were absent from the pool.
 
-The result: ``fit(..., calibration_marginalze=True)`` was rejected with a list
-of accepted names that did not contain ``calibration_marginalize``, and no
+The result: ``fit(..., profle_mass=True)`` was rejected with a list
+of accepted names that did not contain ``profile_mass``, and no
 correction. The message was complete and still unhelpful, because the one name
 the user wanted was the one it could not mention.
 
@@ -47,13 +47,11 @@ def test_typod_constructor_option_is_suggested():
     entry = lookup_backend("map")
 
     with pytest.raises(TypeError) as excinfo:
-        check_unknown_kwargs(
-            entry, {"calibration_marginalze": True}, also_accepted=frozenset(_ctor_names())
-        )
+        check_unknown_kwargs(entry, {"profle_mass": True}, also_accepted=frozenset(_ctor_names()))
 
     message = str(excinfo.value)
-    assert "calibration_marginalze" in message, f"the typo is not named: {message}"
-    assert "calibration_marginalize" in message, (
+    assert "profle_mass" in message, f"the typo is not named: {message}"
+    assert "profile_mass" in message, (
         "the intended spelling is not suggested; the suggestion pool is the "
         f"runner signature alone, which cannot contain it: {message}"
     )
@@ -71,7 +69,7 @@ def test_suggestion_pool_does_not_widen_the_rejection():
     with pytest.raises(TypeError):
         check_unknown_kwargs(
             entry,
-            {"calibration_marginalize": True},
+            {"profile_mass": True},
             also_accepted=frozenset(_ctor_names()),
         )
 
@@ -123,7 +121,7 @@ def test_end_to_end_through_the_fit_surface(synthetic_ssp_wide, synthetic_tophat
 
     with pytest.raises(TypeError) as excinfo:
         ForwardModel.build(sed=model).fit(
-            data=flux, noise=noise, method="map", n_steps=2, calibration_marginalze=True
+            data=flux, noise=noise, method="map", n_steps=2, profle_mass=True
         )
 
-    assert "calibration_marginalize" in str(excinfo.value), str(excinfo.value)
+    assert "profile_mass" in str(excinfo.value), str(excinfo.value)

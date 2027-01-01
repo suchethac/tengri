@@ -35,7 +35,7 @@ echo "[$(stamp)] pipeline released — starting spec sweep."
 # K>1 would push past budget).
 phase G_spec_obs_constraint_run_K1 \
     env JAX_PLATFORMS=cpu VI_BENCHMARK_TIMEOUT=7200 \
-        .venv/bin/python scripts/benchmark_vi_xlarge.py \
+        .venv/bin/python bench/scripts/benchmark_vi_xlarge.py \
         --spec-obs --noise-frac 0.05 --ks 1 \
         --ns 4,8,16,32,64,128,256,512,1024
 

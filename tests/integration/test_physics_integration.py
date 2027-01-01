@@ -77,7 +77,7 @@ class TestStellarMassConsistency:
     def test_surviving_less_than_formed(self, ssp_data, filters):
         """Surviving mass < formed mass (stellar evolution returns mass)."""
         model, params = _make_model(ssp_data, filters)
-        d = model.predict_derived(params)
+        d = model._predict_derived(params)
         mass_formed = float(d["stellar_mass"])
         mass_surv = d["stellar_mass_surviving"]
 
@@ -97,7 +97,7 @@ class TestStellarMassConsistency:
     def test_return_fraction_physical(self, ssp_data, filters):
         """Surviving/formed mass ratio in [0.3, 0.9] for Chabrier IMF."""
         model, params = _make_model(ssp_data, filters)
-        d = model.predict_derived(params)
+        d = model._predict_derived(params)
         mass_formed = float(d["stellar_mass"])
         mass_surv = d["stellar_mass_surviving"]
 
@@ -110,8 +110,8 @@ class TestStellarMassConsistency:
         model1, params1 = _make_model(ssp_data, filters, sfh_tsnorm_log_total_mass=1.0)
         model2, params2 = _make_model(ssp_data, filters, sfh_tsnorm_log_total_mass=1.301)
 
-        d1 = model1.predict_derived(params1)
-        d2 = model2.predict_derived(params2)
+        d1 = model1._predict_derived(params1)
+        d2 = model2._predict_derived(params2)
         ratio = float(d2["stellar_mass"]) / float(d1["stellar_mass"])
         np.testing.assert_allclose(ratio, 2.0, rtol=0.1, err_msg=f"Mass ratio = {ratio:.3f}")
 
@@ -145,15 +145,15 @@ class TestOldVsYoungGalaxyPhysics:
         model_old, params_old = old_galaxy
         model_young, params_young = young_galaxy
 
-        dn_old = float(model_old.predict_sed_quantities(params_old).dn4000)
-        dn_young = float(model_young.predict_sed_quantities(params_young).dn4000)
+        dn_old = float(model_old._predict_sed_quantities(params_old).dn4000)
+        dn_young = float(model_young._predict_sed_quantities(params_young).dn4000)
 
         assert dn_old > dn_young, f"Dn4000: old={dn_old:.3f}, young={dn_young:.3f}"
 
     def test_old_galaxy_dn4000_above_threshold(self, real_ssp_only, old_galaxy):
         """Old (10 Gyr peak) galaxy should have Dn4000 > 1.3."""
         model, params = old_galaxy
-        dn = float(model.predict_sed_quantities(params).dn4000)
+        dn = float(model._predict_sed_quantities(params).dn4000)
         assert dn > 1.3, f"Old galaxy Dn4000 = {dn:.3f}, expected > 1.3"
 
     def test_young_galaxy_bluer_uv_slope(self, real_ssp_only, old_galaxy, young_galaxy):
@@ -161,8 +161,8 @@ class TestOldVsYoungGalaxyPhysics:
         model_old, params_old = old_galaxy
         model_young, params_young = young_galaxy
 
-        beta_old = float(model_old.predict_sed_quantities(params_old).uv_slope_beta)
-        beta_young = float(model_young.predict_sed_quantities(params_young).uv_slope_beta)
+        beta_old = float(model_old._predict_sed_quantities(params_old).uv_slope_beta)
+        beta_young = float(model_young._predict_sed_quantities(params_young).uv_slope_beta)
 
         assert beta_young < beta_old, f"UV slope: young={beta_young:.2f}, old={beta_old:.2f}"
 
@@ -171,8 +171,8 @@ class TestOldVsYoungGalaxyPhysics:
         model_old, params_old = old_galaxy
         model_young, params_young = young_galaxy
 
-        age_old = float(model_old.predict_sfh_quantities(params_old).mass_weighted_age_gyr)
-        age_young = float(model_young.predict_sfh_quantities(params_young).mass_weighted_age_gyr)
+        age_old = float(model_old._predict_sfh_quantities(params_old).mass_weighted_age_gyr)
+        age_young = float(model_young._predict_sfh_quantities(params_young).mass_weighted_age_gyr)
 
         assert age_old > age_young, f"MW age: old={age_old:.2f} Gyr, young={age_young:.2f} Gyr"
 
@@ -181,8 +181,8 @@ class TestOldVsYoungGalaxyPhysics:
         model_old, params_old = old_galaxy
         model_young, params_young = young_galaxy
 
-        uv_old = float(model_old.predict_sed_quantities(params_old).rest_uv_color)
-        uv_young = float(model_young.predict_sed_quantities(params_young).rest_uv_color)
+        uv_old = float(model_old._predict_sed_quantities(params_old).rest_uv_color)
+        uv_young = float(model_young._predict_sed_quantities(params_young).rest_uv_color)
 
         assert uv_old > uv_young, f"UV color: old={uv_old:.2f}, young={uv_young:.2f}"
 
@@ -218,8 +218,8 @@ class TestDustEffectsOnSED:
         model_df, params_df = dustfree
         model_dy, params_dy = dusty
 
-        fuv_clean = float(model_df.predict_sed_quantities(params_df).fuv_flux)
-        fuv_dusty = float(model_dy.predict_sed_quantities(params_dy).fuv_flux)
+        fuv_clean = float(model_df._predict_sed_quantities(params_df).fuv_flux)
+        fuv_dusty = float(model_dy._predict_sed_quantities(params_dy).fuv_flux)
 
         assert fuv_dusty < fuv_clean / 5.0, (
             f"FUV: clean={fuv_clean:.3e}, dusty={fuv_dusty:.3e}, "
@@ -231,8 +231,8 @@ class TestDustEffectsOnSED:
         model_df, params_df = dustfree
         model_dy, params_dy = dusty
 
-        beta_clean = float(model_df.predict_sed_quantities(params_df).uv_slope_beta)
-        beta_dusty = float(model_dy.predict_sed_quantities(params_dy).uv_slope_beta)
+        beta_clean = float(model_df._predict_sed_quantities(params_df).uv_slope_beta)
+        beta_dusty = float(model_dy._predict_sed_quantities(params_dy).uv_slope_beta)
 
         assert beta_dusty > beta_clean, f"Beta: clean={beta_clean:.2f}, dusty={beta_dusty:.2f}"
 
@@ -241,15 +241,15 @@ class TestDustEffectsOnSED:
         model_df, params_df = dustfree
         model_dy, params_dy = dusty
 
-        uv_clean = float(model_df.predict_sed_quantities(params_df).rest_uv_color)
-        uv_dusty = float(model_dy.predict_sed_quantities(params_dy).rest_uv_color)
+        uv_clean = float(model_df._predict_sed_quantities(params_df).rest_uv_color)
+        uv_dusty = float(model_dy._predict_sed_quantities(params_dy).rest_uv_color)
 
         assert uv_dusty > uv_clean, f"U-V color: clean={uv_clean:.2f}, dusty={uv_dusty:.2f}"
 
     def test_zero_dust_no_absorption(self, dustfree):
         """Zero dust should give zero absorbed luminosity."""
         model, params = dustfree
-        sed_q = model.predict_sed_quantities(params)
+        sed_q = model._predict_sed_quantities(params)
         l_dust = float(sed_q.l_dust_absorbed)
         # Should be ~0 (within numerical precision of SED integration)
         assert abs(l_dust) < 1e-3 * float(sed_q.l_bol), (
@@ -281,9 +281,9 @@ class TestMetallicityEffectsOnSED:
         model_sol, params_sol = solar_z
         model_hi, params_hi = high_z
 
-        dn_lo = float(model_lo.predict_sed_quantities(params_lo).dn4000)
-        dn_sol = float(model_sol.predict_sed_quantities(params_sol).dn4000)
-        dn_hi = float(model_hi.predict_sed_quantities(params_hi).dn4000)
+        dn_lo = float(model_lo._predict_sed_quantities(params_lo).dn4000)
+        dn_sol = float(model_sol._predict_sed_quantities(params_sol).dn4000)
+        dn_hi = float(model_hi._predict_sed_quantities(params_hi).dn4000)
 
         assert dn_lo < dn_sol < dn_hi, (
             f"Dn4000 not increasing with Z: low={dn_lo:.3f}, solar={dn_sol:.3f}, high={dn_hi:.3f}"
@@ -294,8 +294,8 @@ class TestMetallicityEffectsOnSED:
         model_lo, params_lo = low_z
         model_hi, params_hi = high_z
 
-        uv_lo = float(model_lo.predict_sed_quantities(params_lo).rest_uv_color)
-        uv_hi = float(model_hi.predict_sed_quantities(params_hi).rest_uv_color)
+        uv_lo = float(model_lo._predict_sed_quantities(params_lo).rest_uv_color)
+        uv_hi = float(model_hi._predict_sed_quantities(params_hi).rest_uv_color)
 
         assert uv_hi > uv_lo, f"U-V color: low Z={uv_lo:.2f}, high Z={uv_hi:.2f}"
 
@@ -322,20 +322,20 @@ class TestPassiveGalaxyProperties:
     def test_low_ssfr(self, passive_galaxy):
         """Passive galaxy should have sSFR < 1e-10 yr^-1."""
         model, params = passive_galaxy
-        sfh_q = model.predict_sfh_quantities(params)
+        sfh_q = model._predict_sfh_quantities(params)
         ssfr = float(sfh_q.ssfr)
         assert ssfr < 1e-10, f"Passive galaxy sSFR = {ssfr:.3e}, expected < 1e-10"
 
     def test_high_dn4000(self, real_ssp_only, passive_galaxy):
         """Passive galaxy should have Dn4000 > 1.3."""
         model, params = passive_galaxy
-        dn = float(model.predict_sed_quantities(params).dn4000)
+        dn = float(model._predict_sed_quantities(params).dn4000)
         assert dn > 1.3, f"Passive galaxy Dn4000 = {dn:.3f}, expected > 1.3"
 
     def test_high_mass_weighted_age(self, passive_galaxy):
         """Passive galaxy mass-weighted age > 5 Gyr."""
         model, params = passive_galaxy
-        age = float(model.predict_sfh_quantities(params).mass_weighted_age_gyr)
+        age = float(model._predict_sfh_quantities(params).mass_weighted_age_gyr)
         assert age > 5.0, f"Passive galaxy MW age = {age:.2f} Gyr, expected > 5"
 
 
@@ -353,7 +353,7 @@ class TestPhotometricColorOrdering:
             sfh_tsnorm_peak_lbt_gyr=10.0,
             sfh_tsnorm_width_gyr=0.5,
         )
-        mags = np.asarray(model.predict_magnitudes(params))
+        mags = np.asarray(model.predict(params).magnitudes())
         # u, g, r, i, z bands: old population should be u > g > r
         assert mags[0] > mags[1], f"u ({mags[0]:.2f}) should be fainter than g ({mags[1]:.2f})"
         assert mags[1] > mags[2], f"g ({mags[1]:.2f}) should be fainter than r ({mags[2]:.2f})"
@@ -373,8 +373,8 @@ class TestPhotometricColorOrdering:
             dust_tau_diff=2.0,
         )
 
-        mags_clean = np.asarray(model_clean.predict_magnitudes(params_clean))
-        mags_dusty = np.asarray(model_dusty.predict_magnitudes(params_dusty))
+        mags_clean = np.asarray(model_clean.predict(params_clean).magnitudes())
+        mags_dusty = np.asarray(model_dusty.predict(params_dusty).magnitudes())
 
         ur_clean = mags_clean[0] - mags_clean[2]  # u - r
         ur_dusty = mags_dusty[0] - mags_dusty[2]

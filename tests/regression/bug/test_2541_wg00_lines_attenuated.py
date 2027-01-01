@@ -5,7 +5,7 @@
 NAME (``"dust"`` / ``"dust_attenuation"``); WG00's component is named
 ``"wg00_attenuation"``, so it was never selected. Every catalog-line surface
 (``predict_line_fluxes``, ``predict_line_ratios``, the ``.lines`` / BPT
-properties, ``predict_emission_lines``) then passed lines through UNATTENUATED
+properties, ``_predict_emission_lines``) then passed lines through UNATTENUATED
 under ``dust_attenuation={'type': 'wg00'}``, while the continuum and the
 SED-measured lines (``measure_line_fluxes`` exact path,
 ``predict_spectral_indices``) WERE attenuated -- every reference code (FSPS
@@ -30,7 +30,7 @@ rewritten here to pin the EXACT transmission, not just its direction, per
    (never through ``attenuate_line_catalog`` itself, which is the method
    under test).
 2. WG00: ``predict_line_ratios``, the ``.lines`` / ``balmer_decrement``
-   property, and the deprecated ``predict_emission_lines`` all show
+   property, and the bridge all show
    attenuation and agree with ``predict_line_fluxes``.
 3. WG00 joint-fit consistency: the Hα dust-on/dust-off ratio from
    ``predict_line_fluxes`` (the discrete-catalog path) must equal the same
@@ -48,8 +48,6 @@ model), never an assumed transmission of 1.
 """
 
 from __future__ import annotations
-
-import warnings
 
 import jax
 import numpy as np
@@ -346,7 +344,7 @@ class TestWG00SurfacesAgreeAndShowAttenuation:
     """#2541 Sec. "Tests" item 2: every wg00 line surface sees the same dust.
 
     predict_line_ratios, the interactive `.lines` / `balmer_decrement`
-    property, and the deprecated predict_emission_lines must all (a) change
+    property, and the bridge must all (a) change
     with dust_tau_v and (b) agree with predict_line_fluxes at both sweep
     points -- not just move in the same direction.
     """
@@ -415,20 +413,17 @@ class TestWG00SurfacesAgreeAndShowAttenuation:
 
     def test_predict_emission_lines_agrees_with_predict_line_fluxes(self, model_wg00, sweep):
         lo, hi = sweep
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", DeprecationWarning)
-            el_lo = model_wg00.predict_emission_lines(lo)
-            el_hi = model_wg00.predict_emission_lines(hi)
+        el_lo = model_wg00._predict_emission_lines(lo)
+        el_hi = model_wg00._predict_emission_lines(hi)
         d_lo = float(np.asarray(el_lo.halpha / el_lo.hbeta))
         d_hi = float(np.asarray(el_hi.halpha / el_hi.hbeta))
         assert d_hi > d_lo, (
-            f"wg00 predict_emission_lines Balmer decrement did not increase with "
-            f"tau_v: {d_lo} -> {d_hi}"
+            f"wg00 line Balmer decrement did not increase with tau_v: {d_lo} -> {d_hi}"
         )
         for label, params, d in (("lo", lo, d_lo), ("hi", hi, d_hi)):
             d_fluxes = _line_fluxes_ratio(model_wg00, params, HALPHA_AA, HBETA_AA)
             assert d == pytest.approx(d_fluxes, rel=_CURVE_RTOL), (
-                f"[{label}] wg00 predict_emission_lines decrement {d} disagrees "
+                f"[{label}] wg00 line decrement {d} disagrees "
                 f"with predict_line_fluxes decrement {d_fluxes}"
             )
 
@@ -445,7 +440,7 @@ class TestWG00FastNebularFallbackUsesCapabilitySelection:
     state path no longer depends on it. ``_line_dust_component`` (fix part
     3) is reached ONLY on the no-state fallback: ``enable_fast_nebular()``'s
     ``predict_line_fluxes`` (#950) and the deprecated
-    ``predict_emission_lines`` when no attenuated catalog was published. This
+    the bridge when no attenuated catalog was published. This
     is the surface ``tests/regression/bug/test_bug_2223_line_screen_kwargs.py``
     tests for two_component; this class is its wg00 analog, and the one test
     in this module that actually fails when ``_line_dust_component`` is

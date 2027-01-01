@@ -68,7 +68,7 @@ handled, and both of which any re-implementation must keep:
   module-prefix / attribute-suffix split, longest module first.
 
 Deliberately narrow. Classes tengri does not export are skipped, so
-internal types (``PipelineState.derived``, ``ForwardState.derived``) never
+internal types (``ForwardState.derived``) never
 produce noise. Attribute chains on local variables are not resolved —
 inferring the type of ``pred`` in ``pred.rest_sed()`` is guesswork, and a
 guard that guesses is a guard people learn to ignore. Check 3 keeps that

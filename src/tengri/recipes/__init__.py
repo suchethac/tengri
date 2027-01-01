@@ -101,7 +101,7 @@ def star_forming_photometry() -> dict:
     - **Dust IR emission**: Dale2014 templates (fixed)
     - **Nebular**: Cue neural emulator (fixed)
     - **Redshift**: Free with bounds (0.01, 6.0)
-    - **IGM**: Applied (Inoue+2014)
+    - **IGM**: Applied (Inoue+2014 with the Asada+2025 damping wing, which acts from z = 5.8)
     - **Metallicity**: Free
 
     Returns
@@ -134,7 +134,7 @@ def star_forming_photometry() -> dict:
         met={"logzsol": FREE},
         neb=builders.neb.cue(all_params=Fixed(DEFAULT)),
         redshift=Uniform(0.01, 6.0),
-        igm={"type": "inoue"},
+        igm={"type": "asada25"},
         approx=WavePrecomp(),
     )
 
@@ -270,7 +270,7 @@ def high_z() -> dict:
         },
         neb={"type": "ssp"},
         redshift=Uniform(3.5, 10.0),
-        igm={"type": "inoue"},
+        igm={"type": "asada25"},
     )
 
 
@@ -345,7 +345,7 @@ def photoz() -> dict:
         },
         neb={"type": "none"},
         redshift=Uniform(0.01, 12.0),
-        igm={"type": "inoue"},
+        igm={"type": "asada25"},
     )
 
 
@@ -596,7 +596,7 @@ def stochastic_sfh_jwst() -> dict:
     >>> from tengri import recipes
     >>> params = recipes.stochastic_sfh_jwst()
     >>> assert params["sfh"]["type"] == ["dpl", "field"]
-    >>> assert params["igm"]["type"] == "inoue"
+    >>> assert params["igm"]["type"] == "asada25"
     """
     # Composed SFH ("dpl" + "field" stochastic component) is expressed as a
     # type-list dict. The builder factories cover individual variants; the
@@ -613,7 +613,7 @@ def stochastic_sfh_jwst() -> dict:
         met={"logzsol": FREE},
         neb=builders.neb.cue(all_params=Fixed(DEFAULT)),
         redshift=Uniform(0.5, 12.0),
-        igm={"type": "inoue"},
+        igm={"type": "asada25"},
         approx=WavePrecomp(),
     )
 
@@ -707,7 +707,7 @@ def dust_demo() -> dict:
         from tengri import SEDModel, load_ssp, recipes
         from tengri.analysis.plotting import sweep_parameter, SWEEP_CMAPS
 
-        model = SEDModel.build(ssp_data=load_ssp("mist_c3k_a_chabrier_wNE"), **recipes.dust_demo())
+        model = SEDModel.build(ssp_data=load_ssp(), **recipes.dust_demo())
         sweep_parameter(
             model,
             "dust_tau_bc",

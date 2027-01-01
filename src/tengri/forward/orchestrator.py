@@ -51,42 +51,31 @@ __all__ = [
 # Components that have not been annotated contribute the safe empty-tuple
 # default. These three helpers live at module scope so both
 # validate_pipeline and topological_sort can reuse them.
-#
-# Renamed from ``outputs`` / ``inputs`` / ``optional_inputs``. For one
-# minor version the accessors fall back to the old names with a
-# ``DeprecationWarning`` so components can be migrated incrementally;
-# the old names are removed in v1.0.
 
 
-def _contract_method(c: SEDComponent, new: str, old: str) -> tuple[DerivedKey, ...]:
-    fn = getattr(c, new, None)
+def _declared_keys(c: SEDComponent, name: str, removed: str) -> tuple[DerivedKey, ...]:
+    """Keys from contract method ``name``; raise if only its removed spelling is defined."""
+    fn = getattr(c, name, None)
     if callable(fn):
         return tuple(fn())
-    legacy = getattr(c, old, None)
-    if callable(legacy):
-        import warnings
-
-        warnings.warn(
-            f"Component {type(c).__name__!r} declares `{old}()`; this is "
-            f"deprecated and will be removed in tengri v1.0. Rename the "
-            f"method to `{new}()`.",
-            DeprecationWarning,
-            stacklevel=3,
+    if callable(getattr(c, removed, None)):
+        raise ComponentIOError(
+            f"Component {type(c).__name__!r} declares {removed}(), which was "
+            f"renamed to {name}(). Rename the method to {name}()."
         )
-        return tuple(legacy())
     return ()
 
 
 def _outputs(c: SEDComponent) -> tuple[DerivedKey, ...]:
-    return _contract_method(c, "outputs", "publishes")
+    return _declared_keys(c, "outputs", "publishes")
 
 
 def _inputs(c: SEDComponent) -> tuple[DerivedKey, ...]:
-    return _contract_method(c, "inputs", "requires")
+    return _declared_keys(c, "inputs", "requires")
 
 
 def _optional_inputs(c: SEDComponent) -> tuple[DerivedKey, ...]:
-    return _contract_method(c, "optional_inputs", "requires_optional")
+    return _declared_keys(c, "optional_inputs", "requires_optional")
 
 
 def components_consuming(

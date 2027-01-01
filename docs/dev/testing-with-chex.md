@@ -4,7 +4,7 @@
 
 1. **Shape assertions** that work on traced arrays without forcing concretization.
 2. **Finiteness checks** over PyTrees in one call, instead of per-leaf loops.
-3. **Tree-allclose comparisons** for whole `PipelineState.derived` dicts and per-component outputs.
+3. **Tree-allclose comparisons** for whole `ForwardState.derived` dicts and per-component outputs.
 
 It is a **test-only** dependency. Never `import chex` from `src/tengri/`.
 

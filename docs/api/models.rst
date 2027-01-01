@@ -190,7 +190,7 @@ above. Each adapter class names its own
 loader module under "See Also" in its docstring.
 
 .. automodule:: tengri.components.agn.skirtor
-   :members: create_skirtor_from_grid, skirtor_analytic, skirtor_sed
+   :members: create_skirtor_from_grid, skirtor_sed
    :noindex:
 
 .. automodule:: tengri.components.agn.nenkova_agnfitter
@@ -202,14 +202,14 @@ loader module under "See Also" in its docstring.
    :noindex:
 
 .. automodule:: tengri.components.agn.cat3d_wind
-   :members: cat3d_wind_analytic, cat3d_wind_sed, cat3d_wind_sed_from_grid,
+   :members: cat3d_wind_sed, cat3d_wind_sed_from_grid,
       create_cat3d_wind_from_grid, load_cat3d_wind_default_grid,
       load_cat3d_wind_grid
    :noindex:
 
 .. automodule:: tengri.components.agn.silva04
    :members: Silva04Grid, create_silva04_from_grid, load_silva04_grid,
-      silva04_analytic, silva04_sed, silva04_sed_from_grid
+      silva04_sed, silva04_sed_from_grid
    :noindex:
 
 .. automodule:: tengri.components.agn.cat3d_torus_model

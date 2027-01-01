@@ -6,9 +6,9 @@ import pytest
 pytestmark = pytest.mark.contract
 
 """Phase II opt-in: Fitter(use_components=True) routes prediction through
-the orchestrator seam (:meth:`SEDModel._photometry_via_state`; the public
-``predict_photometry_components`` name is a deprecation shim since cleanup
-PR-2) instead of the legacy fused kernel.
+the orchestrator seam (:meth:`SEDModel._photometry_via_state`; the former
+component alias is removed) instead of the legacy
+fused kernel.
 
 Smoke-tests only — full numerical-equivalence sweep is part of the eventual
 Phase B cutover. Here we verify (1) the flag is honored, (2) wiring picks

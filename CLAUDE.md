@@ -316,7 +316,7 @@ pred.rest_sed()          # L_nu [erg/s/Hz], rest axis    | axis: pred.wave_rest
 pred.rest_sed(wave)      # resampled onto YOUR rest-frame grid [Angstrom]
 pred.obs_sed()           # L_nu [erg/s/Hz] STILL — obs axis + IGM | axis: pred.wave_obs
 pred.obs_sed(wave_obs)   # resampled — OBSERVED-frame grid (its own frame!)
-pred.photometry(filters=None, fast=False)   # F_nu [erg/s/cm2/Hz]
+pred.photometry(filters=None, approx=False)  # F_nu [erg/s/cm2/Hz]
 pred.spectrum(wave_obs=None)                # F_nu [erg/s/cm2/Hz]
 pred.properties["stellar_mass"]      # or the sugar: pred.stellar_mass
 ```
@@ -349,9 +349,7 @@ false. Measure, do not trust the prose.)
    to a `dtype=object` array and would otherwise plot garbage. A public accessor
    that can be misused must fail loudly, never fail open.
 
-Deprecated (warn + delegate; do not use, do not teach):
-`predict_rest_sed`, `predict_obs_sed`, `predict_derived`, `predict_magnitudes`,
-`predict_sfh_quantities`, `predict_sed_quantities`, `Posterior.derived`.
+Deprecated (warns + delegates; do not use, do not teach): `Posterior.derived`.
 
 ## Key conventions
 
@@ -522,7 +520,7 @@ by the iteration cap all raise loudly by design — do not weaken these guards.
   - **A line channel** is served by supplying the line fluxes from the table, so `loss_functions` need not set `needs_state=True` and rebuild the full-grid SED via `predict_state` per likelihood. **Dust does not touch this.** Measured on the #1477 fixture — dusty model, 5 bands + 3 line fluxes, gradient FLOPs of the *fit objective* — `WavePrecomp` 1,933,823 vs the pair **405,825** (**4.77x**), beside a dust-free control identical to the digit either way (251,783).
   - `fast_nebular_can_engage` answers the **photometry** question only. Consult it for the photometry-only top-up; never to decide whether a line-flux fit gets the LUT. #1760 did, on the strength of a guard that measured `jnp.sum(model.predict_photometry(params))` — an objective that cannot observe the line-channel saving — and every dusty line-flux fit silently returned to the pre-#1477 cost. For a dusty no-IR chain the raw answer is False until `FeaturePrecomp` is configured (the dust's grid flag is set only then), so for photometry-plus-lines fits with per-age Cue the `"auto"` policy asks the clone that carries the table (`_line_fit_grid_engages`, #4396) and attaches the pair, which measures 4.77x in gradient FLOPs of the fit objective. Other Cue modes, spectroscopy and joint fits keep the raw answer: their line errors with dust were not measured. Grid-served line fluxes (the fit's `predict_line_fluxes` path, no-IR dusty Cue, pair against exact in float64 over the #3267 domain): worst 7.7e-3 relative on the masked low-flux points (`[OIII]5007`), 5.7e-4 of the line peak; `measure_line_fluxes(approx=False)` is bit-identical to exact on both arms and is not the grid path.
   - **Measure the objective you are claiming about.** A photometry-surface FLOP count says nothing about the line channel, and vice versa. Guards: `test_bug_1748_feature_precomp_effect.py` (photometry), `test_bug_1770_line_lut_survives_dust.py` (lines), `tests/regression/bug/test_approx_channel_isolation.py` (grid-served rows within 3e-4 of exact, energy-balance keys bit-identical, rows the grid cannot serve bit-identical to `WavePrecomp` alone) and `tests/components/nebular/test_nebular_grid_dust_channels.py` (the dust channels against the exact path) — run the ones that measure the objective you claim about.
-- **One linear-Gaussian marginal on both paths.** `src/tengri/observation/linear_marginal.py` holds the only marginalization math; `src/tengri/inference/likelihoods/marginalized.py` and `src/tengri/inference/batched_spectro.py` are adapters over it. A capability added to one path is added to the other in the same PR. The batched refusal table is `check_template_model` in `src/tengri/forward/batched_spectrum.py`, and every entry names the alternative. Batched option names follow the `Fitter`'s (`calibration_marginalize`, `cal_n_poly`, `cal_prior_sigma`). See `docs/dev/batched-spectroscopy.md`. The joint calibration+line marginal is exact on both paths (one primitive call with the calibration and line columns under a block prior); the per-galaxy `CalibrationELineMarginalizedLikelihood` and the batched `eline_mode="marginalized"` agree at rtol 1e-10 for one galaxy. `src/tengri/inference/data_term.py` is the data-term assembly on both paths: `resolve_data_term_options` resolves the emission-line options for the batched and the per-galaxy term alike.
+- **One linear-Gaussian marginal on both paths.** `src/tengri/observation/linear_marginal.py` holds the only marginalization math; `src/tengri/inference/likelihoods/marginalized.py` and `src/tengri/inference/batched_spectro.py` are adapters over it. A capability added to one path is added to the other in the same PR. The batched refusal table is `check_template_model` in `src/tengri/forward/batched_spectrum.py`, and every entry names the alternative. Both paths read the calibration (`PolynomialCalibration`) and the line treatment from the model's `Observation`; neither takes them as an argument. See `docs/dev/batched-spectroscopy.md`. The joint calibration+line marginal is exact on both paths (one primitive call with the calibration and line columns under a block prior); the per-galaxy `CalibrationELineMarginalizedLikelihood` and the batched `eline_mode="marginalized"` agree at rtol 1e-10 for one galaxy. `src/tengri/inference/data_term.py` is the data-term assembly on both paths: `resolve_data_term_options` resolves the emission-line options for the batched and the per-galaxy term alike.
 - **One NUTS fit per notebook process.** Each warmup peaks at 1-6 GB on D ≤ 12 photometry fits (measured 1.1-1.9 GB at D=8 with a DPL SFH) but can hit 20+ GB on D ≈ 8 with `mean_sfh_type="dense_basis"` — observed 22.78 GB peak on nb00 with `dense_mass_matrix=True`. The `dense_mass_matrix=None` auto-policy (2026-09-11 revision, #319) already avoids this for `dense_basis` specs at any D; a `dense_basis` notebook that forces `dense_mass_matrix=True` explicitly, or any multi-fit notebook wanting the lowest possible peak regardless of SFH, still needs `dense_mass_matrix=False` or `mcmc_hmc`. See `docs/dev/notebook_orchestration_oom.md`
 - **Subagent rejection ≠ child kill.** A rejected subagent's `python notebook.py` keeps running. After rejecting, run `ps -axo pid,rss,comm | grep python` and `kill -9` zombies
 
@@ -551,7 +549,7 @@ Every new issue and PR MUST be labelled. Pick at minimum **one area:** label; ad
 
 **Code areas** (pick if the issue touches that internal/public seam):
 - `area:api` — `SEDModel.build`, builders, registries, public surface (`__init__.py` re-exports)
-- `area:forward` — forward model pipeline, `PipelineState`, kernels, `ForwardModel`
+- `area:forward` — forward model pipeline, `ForwardState`, kernels, `ForwardModel`
 - `area:observation` — photometry, spectroscopy, filters, noise, apertures
 - `area:inference` — VI/MCMC/NUTS/MAP backends, `InferenceContext`
 - `area:population` — `PopulationSEDModel`, hierarchical PSD fits

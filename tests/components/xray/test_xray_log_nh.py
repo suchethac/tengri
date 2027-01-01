@@ -118,7 +118,7 @@ class TestXrayLogNh:
                 redshift=Fixed(0.05),
             )
             params = dict(model.spec.sample(jax.random.PRNGKey(0)))
-            # The param must actually reach the MERGED dict predict_rest_sed
+            # The param must actually reach the MERGED dict predict_state
             # uses (guards the silent-no-op class: declared-but-unthreaded
             # params) -- not merely that the spec remembers its own build-time
             # value. xray_log_nh is Fixed here, so the free-only sample
@@ -131,9 +131,9 @@ class TestXrayLogNh:
             assert "xray_log_nh" in model.spec.fixed_params
             merged = merge_fixed_params(model.spec, params)
             assert float(merged["xray_log_nh"]) == pytest.approx(log_nh)
-            state = model.predict_rest_sed(params)
-            w = np.asarray(state.wavelength)
-            sed = np.asarray(state.sed)
+            pred = model.predict(params)
+            w = np.asarray(pred.wave_rest)
+            sed = np.asarray(pred.rest_sed())
             band = (w > 6.0) & (w < 60.0)  # ~0.2-2 keV soft X-ray
             return float(np.trapezoid(sed[band], w[band]))
 
