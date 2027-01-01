@@ -471,7 +471,7 @@ def _build_stoch_field(ssp):
         observation=Observation(photometry=Photometry.from_names(list(_NB05_FILTERS))),
         approx=WavePrecomp(),
         n_grid=_STOCH_FIELD_N_GRID,
-        sfh={"type": ["dpl", "field"], "all_params": FREE},
+        sfh={"type": "dpl", "all_params": FREE, "field": {"all_params": FREE}},
         dust_attenuation=builders.dust.two_component(
             all_params=Fixed(DEFAULT),
             law="calzetti",

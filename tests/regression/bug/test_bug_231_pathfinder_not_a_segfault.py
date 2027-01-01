@@ -127,6 +127,7 @@ def test_the_elbo_draw_count_is_passed_explicitly(monkeypatch):
     from tengri.inference._backend_registry import _BACKENDS
     from tengri.inference.backends.pathfinder import run_pathfinder
     from tengri.inference.fitter import Fitter
+    from tengri.inference.jit_engine import CompileCache
 
     params = inspect.signature(run_pathfinder).parameters
     assert "n_elbo_draws" in params, (
@@ -166,6 +167,7 @@ def test_the_elbo_draw_count_is_passed_explicitly(monkeypatch):
         spec = _Spec()
         _lut_bias_checked = True
         _units_checked = True
+        cache = CompileCache()
 
         def __getattr__(self, name):
             return _Nothing()

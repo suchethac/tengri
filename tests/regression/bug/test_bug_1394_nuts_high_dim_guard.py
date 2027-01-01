@@ -144,6 +144,7 @@ def test_every_surface_calls_the_shared_guard_not_its_own_copy(surface, monkeypa
     import dataclasses
 
     from tengri.inference._backend_registry import _BACKENDS
+    from tengri.inference.jit_engine import CompileCache
 
     # Stub runner that raises when reached, proving the caller got far enough to
     # dispatch to a backend. Callable and falsy, so it is harmless in branch positions.
@@ -171,6 +172,7 @@ def test_every_surface_calls_the_shared_guard_not_its_own_copy(surface, monkeypa
         spec = _Spec()
         _lut_bias_checked = True
         _units_checked = True
+        cache = CompileCache()
 
         def __getattr__(self, name):
             return _Nothing()

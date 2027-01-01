@@ -43,7 +43,7 @@ _DISC = {
     "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
     "all_params": tengri.Fixed(tengri.DEFAULT),
     "log_lbol": 12.0,
-    "frac": 1.0,
+    "lum_ratio": 1.0,
 }
 
 
@@ -141,7 +141,7 @@ def test_skirtor_agnfitter_emits_physical_magnitude(ssp):
             "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "log_lbol": 12.0,
-            "frac": 1.0,
+            "lum_ratio": 1.0,
         },
         redshift=tengri.Fixed(0.05),
     )

@@ -134,6 +134,7 @@ class TestDefaultConsistency:
 
         from tengri.inference._backend_registry import _BACKENDS
         from tengri.inference.fitter import Fitter
+        from tengri.inference.jit_engine import CompileCache
 
         class _Reached(Exception):
             """Private marker: raised by the stub runner once it has recorded."""
@@ -161,6 +162,7 @@ class TestDefaultConsistency:
             spec = _Spec()
             _lut_bias_checked = True
             _units_checked = True
+            cache = CompileCache()
 
             def __getattr__(self, name):
                 return _Nothing()

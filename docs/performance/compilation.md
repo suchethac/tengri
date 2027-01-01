@@ -115,8 +115,8 @@ Two context managers change that:
 | Policy | How to select it | Effect |
 |---|---|---|
 | default | nothing to do | keep the program that matches the next fit, drop stale ones |
-| sweep | `tengri.lean()` or `TENGRI_LEAN=1` | drop every kept program |
-| persistent | `tengri.persistent()` or `TENGRI_PERSISTENT=1` | keep every program, matching or not |
+| sweep | `CompileCache(mode='lean')` or `TENGRI_LEAN=1` | drop every kept program |
+| persistent | `CompileCache(mode='persistent')` or `TENGRI_PERSISTENT=1` | keep every program, matching or not |
 
 A process that is short of memory rather than compile time can also be tuned from
 the environment:

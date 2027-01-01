@@ -13,10 +13,10 @@ complete row — same columns, same alignment — describing nothing and citing
 nobody. It also claims ``status="production"``, which is an assertion about a
 model the table has never heard of.
 
-Three real dust-emission engines were in that state: ``dh02_ce01``,
-``dl07_tabulated`` and ``draine2021_pah``. All three have papers, and one of
-them (``dh02_ce01``) could not run on the inference path at all — the blank row
-was the only thing the menu had to say about it.
+Two real dust-emission engines were in that state: ``dh02_ce01`` and
+``draine2021_pah``. All have papers, and one of them (``dh02_ce01``) could not
+run on the inference path at all — the blank row was the only thing the menu
+had to say about it.
 
 The rule pinned here is the general one, not those three names: **a row naming
 a real model must carry a non-empty description**. ``"none"`` rows are

@@ -119,34 +119,9 @@ class TestLegacyCompat:
         assert "field" not in spec.mean_sfh_type
         assert "dpl" in spec.mean_sfh_type
 
-    def test_legacy_double_powerlaw(self):
-        spec = Parameters(mean_sfh_type="double_powerlaw")
-        assert spec.mean_sfh_type == ["dpl"]
-
-    def test_legacy_param_aliases(self):
-        """Old param names (sfh_alpha etc.) should resolve to new names."""
-        spec = Parameters(
-            mean_sfh_type="dpl",
-            sfh_alpha=Uniform(0.5, 3.0),
-            sfh_beta=Uniform(0.3, 2.0),
-        )
-        assert "sfh_dpl_alpha" in spec.free_params
-        assert "sfh_dpl_beta" in spec.free_params
-
-    def test_dust_emission_name_aliases(self):
-        """#849: the old Schreiber spellings ``dust_tdust`` / ``dust_fpah``
-        resolve to the canonical ``dust_T`` / ``dust_f_pah`` (with a warning)."""
-        with pytest.warns(DeprecationWarning):
-            spec = Parameters(
-                mean_sfh_type="const",
-                dust_emission="schreiber2018",
-                dust_tdust=Uniform(15.0, 60.0),
-                dust_fpah=Uniform(0.0, 1.0),
-            )
-        assert "dust_T" in spec.free_params
-        assert "dust_f_pah" in spec.free_params
-        assert "dust_tdust" not in spec.free_params
-        assert "dust_fpah" not in spec.free_params
+    def test_removed_double_powerlaw_type_is_refused(self):
+        with pytest.raises(KeyError, match="'dpl'"):
+            Parameters(mean_sfh_type="double_powerlaw")
 
 
 class TestValidation:

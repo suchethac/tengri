@@ -6,7 +6,7 @@ the FREE grammar can expand them (before, every agn_* param had a Fixed default,
 so ``agn={'all_params': FREE}`` and ``recipes.agn_panchromatic()`` silently produced zero
 free AGN parameters). Because the composable AGN component declares the full
 ~50-param superset, a group wildcard is *scoped* to the parameters the active
-disc/torus/lines/feii/atten blocks actually consume — otherwise it would free
+disc/torus/nlr/blr/feii/atten blocks actually consume — otherwise it would free
 dozens of no-op nuisance dimensions. These tests pin that contract:
 
 1. the CONSUMES tables reference only real declared params (no typos);
@@ -535,7 +535,8 @@ def test_all_fixed_wildcard_frees_nothing_and_keeps_old_defaults(synthetic_ssp_w
             "type": "composable",
             "disc": {"type": "multicolor"},
             "torus": {"type": "two_temperature"},
-            "lines": {"type": "nlr"},
+            "nlr": {"type": "analytic"},
+            "blr": {"type": "none"},
             "all_params": Fixed(DEFAULT),
         },
         redshift=Fixed(0.05),
