@@ -28,7 +28,7 @@ from tengri.plot import setup_style
 setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 # Grid: alpha (rising slope, columns) and beta (falling slope, rows)
 alphas = [0.5, 1.5, 3.0]

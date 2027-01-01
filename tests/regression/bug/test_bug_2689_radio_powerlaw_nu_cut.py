@@ -42,7 +42,7 @@ _SCALE = 1e-28
 
 @pytest.fixture(scope="module")
 def ssp():
-    return load_ssp()
+    return load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 def _build(ssp, agn_radio):

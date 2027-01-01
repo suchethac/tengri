@@ -86,7 +86,7 @@ _WAVE_2KEV = jnp.asarray([12.398419843320026 / 2.0])
 def ssp():
     import tengri
 
-    return tengri.load_ssp()
+    return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 def _agn_model(ssp, xray_type="yang20", **xray):

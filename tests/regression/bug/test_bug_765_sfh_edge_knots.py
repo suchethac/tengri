@@ -242,7 +242,7 @@ def test_edge_knots_converge_continuity_flex_age_weights(real_ssp_only):
     import tengri
     from tengri.components.stellar.component import _build_dsps_sfh_table
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     ssp_lg_age_gyr = jnp.asarray(ssp.ssp_lg_age_gyr)
     ssp_lgmet = jnp.asarray(ssp.ssp_lgmet)
     ssp_ages_yr = 10.0 ** np.asarray(ssp_lg_age_gyr) * 1e9

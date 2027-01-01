@@ -95,7 +95,7 @@ Steidel et al. 1996, ApJL, 462, L17 (Lyman-break selection at z ~ 3).
 
     # ── Load data ──────────────────────────────────────────────────────
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     bands = ["johnson_u", "sdss_g", "sdss_r"]
     obs = tengri.Observation(photometry=tengri.Photometry.from_names(bands))
 

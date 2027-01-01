@@ -252,7 +252,7 @@ def test_log_dust_mass_float32_value_and_gradient(synthetic_ssp_wide):
     # L_ir overflows there at 1e6 Msun -- #1206 -- but log_L_ir does not, and
     # the mass uses the log form).
     model = SEDModel.build(
-        ssp_data=tengri.load_ssp(),
+        ssp_data=tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
         met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",

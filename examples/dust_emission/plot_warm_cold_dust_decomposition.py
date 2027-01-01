@@ -58,7 +58,7 @@ warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 C_AA_PER_S = 2.998e18
 
 # Load the default bare-stellar SSP
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 def _build_model(u_min: float) -> tuple:

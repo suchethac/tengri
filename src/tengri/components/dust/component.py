@@ -985,23 +985,39 @@ class DustAttenuationSEDComponent(TemplateThreading):
                 # Screened where the shock lines are, as for the nebular emission above.
                 sed_shock_reddened = _sed_shock * attenuation
                 derived_overrides["sed_shock_attenuated_precomp"] = sed_shock_reddened
+                shock_bands = state.derived.get("phot_band_spec")
+                z_shock = jnp.asarray(require_redshift(params, "components.dust.component.apply"))
+                shock_lines = shock_line_split(
+                    state.derived,
+                    sed_shock_reddened,
+                    state.wave,
+                    intrinsic=_sed_shock,
+                    screen=attenuation,
+                )
                 derived_overrides["shock_phot_lnu_attenuated_precomp"] = (
                     project_additive_onto_photometry(
                         None,
                         sed_shock_reddened,
                         state.wave,
                         filter_eff,
-                        state.derived.get("phot_band_spec"),
-                        jnp.asarray(require_redshift(params, "components.dust.component.apply")),
-                        lines=shock_line_split(
-                            state.derived,
-                            sed_shock_reddened,
-                            state.wave,
-                            intrinsic=_sed_shock,
-                            screen=attenuation,
-                        ),
+                        shock_bands,
+                        z_shock,
+                        lines=shock_lines,
                     )
                 )
+                shock_rb_eff = state.derived.get("filter_restband_eff_waves")
+                if shock_rb_eff is not None:
+                    derived_overrides["shock_restband_lnu_attenuated_precomp"] = (
+                        project_additive_onto_photometry(
+                            None,
+                            sed_shock_reddened,
+                            state.wave,
+                            shock_rb_eff,
+                            shock_bands,
+                            jnp.zeros_like(z_shock),
+                            lines=shock_lines,
+                        )
+                    )
 
             # The same screen on the REST band (#1148). ``phot_rest_fnu`` projects at
             # z=0, so its filter samples rest λ_pivot, not rest λ_pivot/(1+z): a

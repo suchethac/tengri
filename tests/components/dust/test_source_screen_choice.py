@@ -398,7 +398,7 @@ def test_fast_nebular_fallback_honors_nebular_screen():
     from tengri import DEFAULT, Fixed as F, Observation, Photometry, SEDModel, Uniform
 
     try:
-        ssp_bare = tengri.load_ssp()
+        ssp_bare = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError as exc:
         pytest.skip(f"default bare-stellar SSP not available: {exc}")
 

@@ -20,7 +20,7 @@ import pytest
 
 import tengri
 from tengri import FREE, Fixed, Observation, Photometry, SEDModel, Uniform, WavePrecomp
-from tengri._data_setup import _BARE_TWIN_OF_WNE, DEFAULT_SSP
+from tengri._data_setup import _BARE_TWIN_OF_WNE
 from tengri.components.stellar.sps.dsps_wrapper import SSPData
 from tengri.components.stellar.sps.nebular_pairing import resolve_nebular_grid
 
@@ -53,8 +53,7 @@ def _build(ssp, neb=None):
     return SEDModel.build(ssp_data=ssp, **kwargs)
 
 
-def test_default_ssp_is_the_hr_wne_grid_with_a_twin():
-    assert DEFAULT_SSP == HR_WNE
+def test_the_hr_wne_grid_has_a_bare_twin():
     assert _BARE_TWIN_OF_WNE[HR_WNE] == HR_BARE
 
 
@@ -67,7 +66,7 @@ def test_wne_grid_with_a_twin_and_cue_is_built_on_the_bare_twin():
 
 
 def test_default_ssp_with_cue_is_built_on_the_bare_twin():
-    model = _build(tengri.load_ssp(), neb={"type": "cue"})
+    model = _build(tengri.load_ssp("mist_c3k_hr_chabrier_wNE"), neb={"type": "cue"})
     assert model.ssp_data.nebular == "bare"
 
 

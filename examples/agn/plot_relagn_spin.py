@@ -44,7 +44,7 @@ DUST = {
     "tau_bc": 0.0,
 }
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 model = tengri.SEDModel.build(
     ssp,
     sfh=SFH,

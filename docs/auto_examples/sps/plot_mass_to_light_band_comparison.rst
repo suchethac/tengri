@@ -118,7 +118,7 @@ References
     nu_eff = 2.998e18 / np.array([float(jnp.mean(w)) for w in obs.photometry.filter_waves])
 
     model = tengri.SEDModel.build(
-        tengri.load_ssp(),
+        tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
         observation=obs,
         sfh={
             "type": "tsnorm",

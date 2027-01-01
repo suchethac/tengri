@@ -262,7 +262,7 @@ def _health_check() -> int:
     if ssp_path is None:
         _print_header("forward-model timing")
         print("  (skipped: no SSP grid found under data/ or $TENGRI_DATA_DIR;")
-        print("   run `python -c 'import tengri; tengri.download_ssp()'` to fetch one.)")
+        print("   tengri.list_known_ssps() lists the grids tengri.download_ssp(name) fetches.)")
         print()
         return 1
 

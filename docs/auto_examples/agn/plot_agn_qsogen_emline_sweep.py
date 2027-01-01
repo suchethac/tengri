@@ -46,7 +46,7 @@ DUST = {
     "tau_bc": 0.0,
 }
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 log_lbol_values = np.array([10.0, 11.0, 12.0, 13.0])
 norm = mpl.colors.Normalize(vmin=log_lbol_values.min(), vmax=log_lbol_values.max())
