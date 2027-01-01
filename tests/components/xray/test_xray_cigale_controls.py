@@ -281,6 +281,7 @@ class TestPerTermLuminosities:
             "log_L_x_lmxb_2_10",
             "log_L_x_hotgas_0p5_2",
             "log_L_x_agn_total",
+            "log_L_x_agn_14_150",
             "log_Lnu_2keV_30deg",
         )
         for key in new_keys:

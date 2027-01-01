@@ -69,6 +69,7 @@
 | `log_halpha` | dex | lines | nebular | log10 of hα line luminosity [dex re erg/s]; float32-safe form of `halpha`. `log_halpha = log10(halpha) + log10(L_sun)`. |
 | `log_hbeta` | dex | lines | nebular | log10 of hβ line luminosity [dex re erg/s]; float32-safe form of `hbeta`. `log_hbeta = log10(hbeta) + log10(L_sun)`. |
 | `log_l_x_agn` | dex | xray | xray | log10 X-ray luminosity from AGN [dex re erg/s]; float32-safe form of `l_x_agn`. -inf when no AGN is present, where the linear form is 0.0 |
+| `log_l_x_agn_14_150` | dex | xray | xray | log10 luminosity of the unabsorbed AGN corona integrated over 14-150 keV [dex re erg/s]; -inf without an AGN |
 | `log_l_x_agn_total` | dex | xray | xray | log10 luminosity of the unabsorbed AGN corona integrated over 0.25-1240 keV, the pcigale yang20 grid [dex re erg/s]; -inf without an AGN |
 | `log_l_x_hmxb_2_10` | dex | xray | xray | log10 2-10 keV luminosity of the HMXB term [dex re erg/s] |
 | `log_l_x_hotgas_0p5_2` | dex | xray | xray | log10 0.5-2 keV luminosity of the hot-gas term [dex re erg/s] |

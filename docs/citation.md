@@ -502,6 +502,10 @@ the forward model, and listed oldest first within each group.
   docstring (tengri's own default calibration is Murphy et al. 2011).
   Kennicutt (1998),
   [doi:10.1146/annurev.astro.36.1.189](https://doi.org/10.1146/annurev.astro.36.1.189).
+- Nuclear mm-wave core of ``radio_agn_core_mm``: the 230 GHz relations to the
+  14-150 keV and 2-10 keV luminosities, and the mm spectral-index distribution.
+  Kawamuro et al. (2022),
+  [doi:10.3847/1538-4357/ac8794](https://doi.org/10.3847/1538-4357/ac8794).
 - Non-thermal (synchrotron) spectral index adopted by
   ``radio_sfr_bell2003_split``. Baan (2006),
   [doi:10.1051/0004-6361:20053936](https://doi.org/10.1051/0004-6361:20053936).

@@ -16,7 +16,7 @@ selecting those model names raises :class:`ValueError` at construction.
 
 from __future__ import annotations
 
-from tengri.parameters.priors import Fixed, Uniform
+from tengri.parameters.priors import Fixed, Gaussian, Uniform
 from tengri.protocols.component import ParamDeclaration
 
 
@@ -229,6 +229,24 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         "radio_mcch_z_slope",
         Fixed(0.02),
         "McCheyne+2022 FIRRC redshift exponent on (1+z) (near-zero evolution)",
+    ),
+    # ── Corona-anchored mm core (Kawamuro+2022) ────────────────────────────
+    # Offset of the mm core from the Kawamuro+2022 relation. sigma 0.36 dex is
+    # the intrinsic scatter of the 230 GHz vs 14-150 keV fit (Appendix Table B;
+    # 0.48 dex for the 2-10 keV anchor). Default 0.0: a galaxy on the relation.
+    ParamDeclaration(
+        "radio_core_mm_offset",
+        Gaussian(mu=0.0, sigma=0.36, default=0.0),
+        "Offset in dex for the mm core; Gaussian prior N(0, 0.36) when freed",
+    ),
+    # Spectral index of the mm core (S_nu ~ nu^-alpha_mm). Mean 0.5 and standard
+    # deviation 1.2: Kawamuro+2022 Section 4, over the 69 BASS AGN with an index
+    # measured across the ALMA spectral windows. Truncated to [-3, 4], which holds
+    # the paper's measured indices and keeps the 230 GHz extrapolation bounded.
+    ParamDeclaration(
+        "radio_core_alpha_mm",
+        Gaussian(mu=0.5, sigma=1.2, lo=-3.0, hi=4.0, default=0.5),
+        "Spectral index of the mm core; Gaussian prior N(0.5, 1.2) truncated to [-3, 4]",
     ),
 )
 
