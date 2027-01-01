@@ -2915,7 +2915,7 @@ for _c, _name in [(6564.61, "Hα"), (5008.24, "[O III]"), (4862.68, "Hβ")]:
 #
 # Two inputs do not explain it. The ionizing spectrum: CIGALE's grid uses BC03 with
 # a constant star formation rate over 10 Myr (Villa-Vélez et al. 2021), and Cue fed
-# a 10 Myr old population gives 7790 K and 3.03. The ionization parameter: moving
+# that same source gives 7840 K and 3.01. The ionization parameter: moving
 # Cue's logU from −3.5 to −2.5 changes its temperature only from 7760 K to 8050 K.
 #
 # The likely cause is the gas-phase metal content, which sets the cooling. CIGALE's
