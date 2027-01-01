@@ -392,8 +392,8 @@ class SKIRTORTorus(SEDModelComponent):
     ``load`` raises when ``grid_path`` is unset or unreadable; the torus never emits zero
     silently (#1738). Remove the component to run without a torus.
 
-    **Polar dust**: the observed disc is attenuated on Type 1 sightlines (cos_inc ≥
-    cos(90° - oa)) via the hard step from polar_dust.py. The re-emitted power does not
+    **Polar dust**: the observed disc is attenuated on Type 1 sightlines (cos_inc >
+    sin(oa)) via the hard step from polar_dust.py. The re-emitted power does not
     depend on the sightline: it is the disc light emitted into the polar cone (the
     solid-angle integral of the disc emission over the cone) that the dust absorbs, re-emitted
     as a Casey-2012 modified blackbody. This class's polar dust is bundled

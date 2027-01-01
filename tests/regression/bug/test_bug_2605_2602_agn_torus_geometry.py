@@ -5,9 +5,9 @@ r"""One inclination and one opening angle: torus screen, Fritz library and polar
 dust-free polar cone of a torus has half-angle :math:`\theta_c`: :math:`90^\circ - {\rm oa}` for
 SKIRTOR (``agn_oa_skirtor`` is the elevation from the equatorial plane, Stalevski et al. 2016
 [1]_), and ``agn_fritz_oa`` itself for the Fritz et al. (2006) library [2]_ (full opening
-:math:`\Theta = 180^\circ - 2\theta_c`). The sightline is Type 1 when :math:`i \le \theta_c`,
-that is :math:`\cos i \ge \cos\theta_c`, and the polar-dust Type-1 weight is the hard step at
-:math:`\cos\theta_c`: 1 inside the cone, boundary included, and 0 beyond. The Fritz library's own
+:math:`\Theta = 180^\circ - 2\theta_c`). The sightline is Type 1 when :math:`i < \theta_c`,
+that is :math:`\cos i > \cos\theta_c`, and the polar-dust Type-1 weight is the hard step at
+:math:`\cos\theta_c`: 1 inside the cone, 0 on its boundary and beyond. The Fritz library's own
 elevation :math:`\psi = 90^\circ - i` is derived from
 the inclination, and an explicit ``agn_fritz_psy`` is refused (the public angle is
 ``agn_inc_deg``).
@@ -703,7 +703,7 @@ def _disc_power_of_cos(cos_inc, half=40.0):
 
 
 def test_gradient_wrt_cos_inc_across_the_type_boundary_is_finite_and_nonzero():
-    """d(disc power)/d(cos i) at i = half is finite and non-zero (the soft edge is kept)."""
+    """d(disc power)/d(cos i) at i = half is finite, and non-zero from the disc's own cos i law."""
     for half in _HALVES:
         grad = float(jax.grad(_disc_power_of_cos)(_cos(half), half))
         assert np.isfinite(grad) and grad != 0.0, f"half={half}: gradient {grad}"

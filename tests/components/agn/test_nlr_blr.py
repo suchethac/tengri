@@ -26,7 +26,7 @@ def optical_wavelength():
 
 
 class TestUnifiedNlrBlr:
-    """Tests for unified_nlr_blr: disc + torus + NLR/BLR with sigmoid masking."""
+    """Tests for unified_nlr_blr: disc + torus + NLR/BLR with the torus mask."""
 
     def test_finite_nonneg(self, wavelength):
         """unified_nlr_blr produces finite, non-negative SED."""

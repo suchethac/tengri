@@ -10,7 +10,7 @@ re-extinguished by that screen. These tests pin the screen's behavior:
   multiplicative hit);
 * edge-on (Type-2) sightlines suppress the rest-UV continuum;
 * the suppression is wavelength-dependent (SMC curve: bluer = more extinction);
-* the screen is differentiable everywhere (gradient-safe for VI/HMC);
+* the gradient is finite everywhere, and zero in inclination and torus angle;
 * only genuine dusty-torus blocks (skirtor, fritz) carry the screen.
 
 Markers (see tests/TESTING.md)

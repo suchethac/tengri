@@ -404,7 +404,7 @@ class TestQSOgenPowerLaw:
 
 
 class TestGeometricMasking:
-    """Verify sigmoid masking: face-on = Type 1, edge-on = Type 2."""
+    """Verify the torus mask: face-on = Type 1, edge-on = Type 2."""
 
     def test_face_on_mask(self):
         """cos_inc=1.0 (face-on): disc fully visible (mask == 1)."""
@@ -982,10 +982,6 @@ class TestPolarDustCrossval:
         re-radiates it isotropically, while the *attenuation* of the disc is
         gated to face-on sightlines. So ``l_nu - l_att = mask * l_absorbed``,
         and the old assertion was really asserting ``1 / mask == 1``.
-
-        It failed on an arbitrary geometry choice rather than on physics: at
-        ``opening_angle_deg=60`` the sigmoid sits at 0.9358, but at 30 degrees
-        it is 0.999955 and the identical wrong claim would have passed.
 
         Asserted here against the invariant the module actually guarantees,
         which is exact by construction -- so the tolerance is 1e-6, not 5%.

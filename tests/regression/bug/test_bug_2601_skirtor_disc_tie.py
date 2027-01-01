@@ -275,7 +275,9 @@ def _agn_power_target():
 
 
 def _screen(wave_aa, i_deg, oa=40.0, tau_v=7.0):
-    """Torus screen from its documented formula (``torus_screen.py``).
+    """Fixed multiplier of the stored references of the seam sweep below.
+
+    It has a smooth edge in inclination. The model's own torus screen is a hard step.
 
     ``T = exp(-min(tau, 50))``, ``tau = tau_V k(lambda)/k(V) w``,
     ``w = sigmoid((sin(oa) - cos i)/0.025)`` with the SMC curve normalized at V (5500 A).

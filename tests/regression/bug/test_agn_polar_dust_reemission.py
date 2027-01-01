@@ -55,8 +55,8 @@ _WAVE = jnp.logspace(jnp.log10(500.0), jnp.log10(1e9), 20000)
 #: standalone polar_dust attenuation block, 'independent' normalization
 #: (AGN norm-policy rule: always explicit in tests) so no cross-block energy
 #: coupling confounds the polar-dust-only physics under test. Face-on
-#: (agn_cos_inc=1.0) with a small opening angle so the smooth Type-1/2
-#: sigmoid mask saturates close to 1 (deep Type 1): the observed
+#: (agn_cos_inc=1.0) with a small opening angle, so the
+#: sightline is Type 1 (mask 1): the observed
 #: before/after-screen difference then equals the geometry-independent
 #: absorbed luminosity the reemission normalizes to (Yang+2020 sec 2.2.2),
 #: making the energy-balance check clean.
@@ -304,8 +304,8 @@ class TestPolarDustCoveringFactorFaceOnReference:
 
 class TestPolarDustOpeningAngleAndBetaMoveSED:
     def test_opening_angle_changes_sed(self):
-        # cos_inc=0.5 (not the energy-balance test's saturated 1.0): the
-        # Type-1/2 sigmoid mask is unsaturated at this inclination, so
+        # cos_inc=0.5 (i = 60 deg, not the energy-balance test's face-on view):
+        # the sightline is Type 1 at oa=10 and Type 2 at oa=80, so
         # sweeping oa across its full declared range gives a clean,
         # comfortably-detectable signal through the Stage-5 attenuation
         # factor alone (independent of the cone-covering-factor fix, R22
@@ -350,9 +350,8 @@ class TestPolarDustGradients:
         assert g != 0.0, "d(sum(sed))/d(agn_polar_T) is exactly zero."
 
     def test_opening_angle_gradient_nonzero(self):
-        # 45 deg (not the energy-balance test's saturated 10 deg): the Type-1/2
-        # sigmoid mask is unsaturated there, so its gradient w.r.t. oa is
-        # resolvably nonzero.
+        # The Type-1 mask is a step, so its own gradient in oa is zero. The gradient
+        # comes from the covering factor of the polar cone, which sets the re-emission.
         g = self._objective("agn_polar_oa", 45.0)
         assert np.isfinite(g), (
             f"d(sum(sed))/d(agn_polar_oa) is {g}. `nan != 0.0` is True, so the "
@@ -716,8 +715,7 @@ class TestPolarReemissionIsIsotropic:
     #: cos(30 deg) and cos(80 deg). ``_POLAR_OA`` overrides
     #: ``_BASE_PARAMS``' 10 deg so the polar cone's own Type-1 boundary sits
     #: at i = 90 - 40 = 50 deg: i=30 is then deep Type 1 and i=80 deep Type 2,
-    #: rather than i=80 landing exactly on the sigmoid's midpoint (where the
-    #: transmission is 0.5010 by construction, not a leak).
+    #: rather than i=80 lying exactly on the edge of a 10 deg opening angle.
     _COS_TYPE1 = 0.8660254037844387
     _COS_TYPE2 = 0.17364817766693041
     _POLAR_OA = 40.0
