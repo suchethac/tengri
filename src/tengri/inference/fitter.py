@@ -84,6 +84,7 @@ from tengri.inference.data_term import (
     DataTermOptions,
     build_data_args,
     line_column_decline,
+    marginal_calibration_options,
     resolve_data_term_options,
     without_lines,
 )
@@ -437,8 +438,7 @@ def split_fitter_kwargs(kwargs):
 
     The convenience surfaces (``ForwardModel.fit``, ``SEDModel.fit``) accept one
     ``**kwargs``; parameters declared by ``Fitter.__init__``, e.g.
-    ``calibration_marginalize``, ``cal_n_poly``, ``likelihood``,
-    belong to construction (spec #1320 §7 teaches them at the
+    ``likelihood``, belong to construction (spec #1320 §7 teaches them at the
     fit call), everything else to :meth:`Fitter.run`. The allowlist is derived
     from the live constructor signature so it cannot drift when the
     constructor gains parameters. Parameters the surfaces manage themselves
@@ -931,6 +931,20 @@ def _model_at_override_values(model, params_override, approx):
         and hasattr(getattr(seds[0], "sed", seds[0]), "with_approx")
     )
     if not values or not (has_tables or gets_tables):
+        # The rebuild below runs the build checks; this path does not rebuild,
+        # so we manually trigger the falling-metallicity-history check.
+        if values:
+            for s in seds:
+                sed = getattr(s, "sed", s)
+                if not (
+                    hasattr(sed, "_refuse_falling_metallicity_history") and hasattr(sed, "spec")
+                ):
+                    continue
+                spec = sed.spec
+                for name, value in values.items():
+                    if name in spec.get_fixed_values():
+                        spec = spec.with_fixed_value(name, value)
+                sed._refuse_falling_metallicity_history(spec.untied())
         return model
     if not hasattr(model, "with_fixed_values"):
         raise NotImplementedError(
@@ -2351,18 +2365,6 @@ class Fitter:
         are never read and may be NaN or zero. Absent pixels are refused with a pixel
         covariance and with a user-supplied ``likelihood``. A length that does not match
         raises ``ValueError`` stating the expected length. Default ``None`` (all present).
-    calibration_marginalize : bool, optional
-        If ``True``, analytically marginalize over spectroscopic calibration
-        polynomial coefficients (Chebyshev order 1--``cal_n_poly``) when
-        computing spectroscopic log-likelihood. Only applies when
-        ``data_type`` ∈ {``"spectroscopy"``, ``"joint"``}. Follows Prospector
-        (Johnson et al. 2021). Default ``False``.
-    cal_n_poly : int, optional
-        Number of Chebyshev polynomial coefficients for calibration
-        marginalization (order 1 through ``cal_n_poly``). Default ``3``.
-    cal_prior_sigma : float, optional
-        Standard deviation of Gaussian prior on each calibration coefficient.
-        Default ``1.0``.
     compile_modes : tuple[str, ...] or str or None, optional
         Control background JIT compilation during ``__init__``. Accepted values:
 
@@ -2528,9 +2530,6 @@ class Fitter:
         data_mask=None,
         presence=None,
         line_flux_data=None,
-        calibration_marginalize=False,
-        cal_n_poly=3,
-        cal_prior_sigma=1.0,
         likelihood=None,
         auto_protocol_likelihood=True,
         use_components=False,
@@ -2666,6 +2665,7 @@ class Fitter:
         self.data_type = _resolve_data_type(data_type, model)
         self.spec = model.spec
         obs = getattr(model, "observation", None)
+        self._refuse_line_foreground_mismatch(getattr(obs, "line_fluxes", None))
         # A user likelihood owns the data layout (the library passes it the whole
         # prediction and never splits self.data), so the built-in block check must not
         # pre-empt its refusal in configure_profile_mass (#2509).
@@ -2690,10 +2690,12 @@ class Fitter:
             )
 
         # ── Calibration ────────────────────────────────────────────
-        self._calibration_marginalize = calibration_marginalize
-        self._cal_n_poly = cal_n_poly
-        self._cal_prior_sigma = cal_prior_sigma
         self._has_spectroscopy = self.data_type in ("spectroscopy", "joint")
+        (
+            self._calibration_marginalize,
+            self._cal_n_poly,
+            self._cal_prior_sigma,
+        ) = marginal_calibration_options(model if self._has_spectroscopy else None)
 
         # ── Per-fit override of Fixed values (#4373) ───────────────
         # Before anything below builds a table from the spec. The caller's own
@@ -2953,6 +2955,28 @@ class Fitter:
         if not extras:
             return base
         return CompositeLikelihood(base, *extras)
+
+    def _refuse_line_foreground_mismatch(self, declared) -> None:
+        """Refuse line fluxes whose Milky Way correction is unstated or is not the model's.
+
+        The likelihood reads ``mw_corrected`` from the observation's own ``line_fluxes``
+        (``declared``), so a ``line_flux_data=`` override has to state the same.
+        """
+        from tengri.observation.line_flux_data import refuse_unstated_foreground
+
+        lines = declared if self._line_flux_override is None else self._line_flux_override
+        refuse_unstated_foreground(self.spec, lines, "line_fluxes")
+        if lines is None or not getattr(self.spec, "foreground_ebmv_mw", 0.0) > 0.0:
+            return
+        stated = getattr(declared, "mw_corrected", None)
+        # Without a declaration the model reddens its lines, which is right for observed fluxes.
+        if bool(lines.mw_corrected) != bool(stated):
+            raise ParameterError(
+                f"line_flux_data has mw_corrected={lines.mw_corrected}, but the observation's "
+                f"line_fluxes {'are not declared' if declared is None else f'state {stated}'}. "
+                "Build the model with Observation(line_fluxes=LineFluxData(..., "
+                f"mw_corrected={lines.mw_corrected}))."
+            )
 
     def _line_fluxes_for(self, model):
         """The line-flux config this fit scores against, for ``model``'s schema.

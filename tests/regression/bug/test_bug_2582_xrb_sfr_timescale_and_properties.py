@@ -214,7 +214,6 @@ def test_properties_are_finite_and_float64_accurate_in_float32(ssp, xray_type):
 
 def test_xray_quantities_without_an_xray_component_name_the_missing_component(ssp):
     """A model with no X-ray block refuses with a message naming it, not a bare KeyError."""
-    from tengri.config.exceptions import ConfigError
 
     model = SEDModel.build(
         ssp_data=ssp,
@@ -222,8 +221,8 @@ def test_xray_quantities_without_an_xray_component_name_the_missing_component(ss
         neb={"type": "none"},
         redshift=Fixed(0.0),
     )
-    with pytest.warns(DeprecationWarning), pytest.raises(ConfigError, match="X-ray component"):
-        model.predict_xray_quantities({})
+    with pytest.raises(KeyError, match="comes from the 'xray' component"):
+        _ = model.predict({}).xray.l_x_total
 
 
 def _declared_range(pattern):

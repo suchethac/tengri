@@ -33,14 +33,15 @@ pytestmark = pytest.mark.contract
 def _sed_response_grad(model, params, param_name):
     """Return (is_finite, is_nonzero, grad) of the total rest-SED w.r.t. a param.
 
-    ``sum(predict_rest_sed.sed)`` is a scalar that reflects *any* change to the
-    SED anywhere on the grid, so a non-zero gradient proves the parameter is
-    consumed by the forward pass and differentiable -- i.e. fittable.
+    ``sum(_predict_rest_sed(p).sed)`` is a scalar that reflects *any* change to
+    the SED anywhere on the grid, so a non-zero gradient proves the parameter is
+    consumed by the forward pass and differentiable -- i.e. fittable. The
+    private route is used because ``jax.grad`` traces the objective.
     """
 
     def objective(value):
         p = {**params, param_name: value}
-        return jnp.sum(model.predict_rest_sed(p).sed)
+        return jnp.sum(model._predict_rest_sed(p).sed)
 
     grad = float(jax.grad(objective)(jnp.asarray(float(params[param_name]))))
     return np.isfinite(grad), abs(grad) > 0.0, grad
@@ -145,13 +146,13 @@ def test_igm_gate_attenuates_rest_uv_at_high_z(synthetic_ssp_wide, synthetic_top
     m_on = SEDModel.build(igm={"type": "inoue"}, **common)
     m_off = SEDModel.build(igm={"type": "none"}, **common)
     params = m_on.spec.sample(jax.random.PRNGKey(1))
-    sed_on = m_on.predict_obs_sed(params)
-    sed_off = m_off.predict_obs_sed(params)
+    pred_on = m_on.predict(params)
+    pred_off = m_off.predict(params)
     # Observed wavelengths sampling rest < 912 A (the Lyman limit) at z=3 -> the
     # IGM Lyman-continuum absorption must remove most of the flux there.
-    lyc = np.asarray(sed_on.wavelength) < 912.0 * (1.0 + 3.0)
-    flux_on = float(jnp.sum(sed_on.sed[lyc]))
-    flux_off = float(jnp.sum(sed_off.sed[lyc]))
+    lyc = np.asarray(pred_on.wave_obs) < 912.0 * (1.0 + 3.0)
+    flux_on = float(jnp.sum(pred_on.obs_sed()[lyc]))
+    flux_off = float(jnp.sum(pred_off.obs_sed()[lyc]))
     assert flux_off > 0.0, "control (igm off) has no rest-Lyman flux to attenuate"
     assert flux_on < 0.5 * flux_off, (
         f"IGM gate did not attenuate the rest-Lyman continuum at z=3: "

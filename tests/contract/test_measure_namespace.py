@@ -67,13 +67,12 @@ def _model(ssp, obs):
 def _rest(model, params):
     """``(wave_rest, L_nu)`` — the public rest-frame SED accessor.
 
-    ``Prediction.rest_sed()`` returns the flux array *without* its grid, so the
-    grid comes from :meth:`SEDModel.predict_rest_sed`. This asymmetry is exactly
-    why ``measure.from_prediction`` exists: a user holding a ``Prediction`` has
-    no ergonomic way to pair the SED with the axis it lives on.
+    ``pred.rest_sed()`` is the array; ``pred.wave_rest`` is the axis it lives
+    on. ``measure.from_prediction`` is the same pairing for a user who already
+    holds a ``Prediction``.
     """
-    r = model.predict_rest_sed(params)
-    return r.wavelength, r.sed
+    pred = model.predict(params)
+    return pred.wave_rest, pred.rest_sed()
 
 
 @pytest.fixture
@@ -192,9 +191,9 @@ def test_spectral_index_matches_the_model_catalog(model_bessell, params):
     """``measure.spectral_index`` on the rest SED == ``predict_spectral_indices``.
 
     Bit-exact (rtol=0): ``predict_spectral_indices`` measures on exactly
-    ``(state.wave, state.sed_intrinsic)``, which is what ``predict_rest_sed``
-    returns. Any drift means the façade measures a different array than the
-    model does.
+    ``(state.wave, state.sed_intrinsic)``, which is what ``pred.wave_rest`` /
+    ``pred.rest_sed()`` return. Any drift means the façade measures a different
+    array than the model does.
     """
     from tengri import measure
 

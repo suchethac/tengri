@@ -144,7 +144,7 @@ see #847); navigate them by section instead of scrolling:
 `_init_<domain>()` chain: observation, ssp, sfh, metallicity, dust, igm,
 nebular, agn, multiwavelength, instrument, cosmology) → internal param
 accessors (`_get_internal_params`) → prediction
-methods (`predict_sfh` / `predict_rest_sed` / `predict_obs_sed` /
+methods (`predict_sfh` / `predict` → `pred.rest_sed()` / `pred.obs_sed()` /
 `predict_photometry` / `predict_spectrum`) → the JIT kernel builder
 (`predict_observables_jit`, `_template_data_for_jit`) → component-chain
 assembly (`_build_component_chain`) → `SEDModel.build()`
@@ -159,7 +159,7 @@ ADR-0010) → posterior-sample drawing helpers.
 ## Where things definitely are NOT
 
 - **Not in `protocols/`** — `protocols/` holds *interface definitions*
-  (`SEDComponent`, `DerivedBundle`, `PipelineState`, etc.), not business logic.
+  (`SEDComponent`, `DerivedState`, `ForwardState`, etc.), not business logic.
   The real forward-model orchestrator is `forward/sed_model.py`.
   (This directory was called `core/` before May 2026 — the old path still
   works via a one-shot DeprecationWarning shim.)

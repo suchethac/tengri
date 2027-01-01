@@ -107,6 +107,13 @@ _NET_LOGQION = 50.0
 # peak; #4209 moves it by a further 5.2e-5. Against float64 on one mock, before #4315 -> now:
 # gradient 3.2e-2 -> 3.0e-2 of peak, spectrum 2.3e-4 -> 2.5e-4 of peak, NLL 5.2e-4 -> 1.0e-3
 # relative.
+# Re-recorded: #4366: the dpl age integral has ten knots graded toward the onset. Recorded on Linux
+# at jax 0.12.1 by running the generator twice, bit-identical. New against old: gradient 1.1e-2 of
+# peak and NLL 2.7e-4 relative (both past the bounds below), spectrum 4.7e-5 of peak (within). In
+# float64 the knots move the gradient by 7.1e-5 of peak, so the change is float32 rounding. Float32
+# against float64 on one mock, without -> with the knots: gradient 3.1e-2 -> 4.3e-2 of peak,
+# spectrum 2.5e-4 -> 2.4e-4 of peak, NLL 7.5e-4 -> 1.0e-3 relative. Over 40 values of age_frac the
+# median gradient error is 3.0e-2 of peak both ways.
 _X64_OFF_REFERENCE = (
     Path(__file__).resolve().parents[2] / "regression" / "precision" / "fixtures"
     / "cue_x64_off_reference.npz"
@@ -125,6 +132,8 @@ _CI_JAX = re.search(r"^jax==(\S+)$", _CI_CONSTRAINTS.read_text(), re.MULTILINE).
 #: in CI. An exact digest holds only at one platform and JAX version; the reference bounds above
 #: cover everywhere else. Checked only on Linux at the pinned version; a stale pin fails.
 _CI_LINUX_SPEC_JAX = "0.12.1"
+#: Re-pinned 2027-01-01 on the same machine and jax for #4366 (see the note above), from
+#: 6429f9fe54dd626792afae25cc1bf47e2962fd22d18fc9878ec019caf07d9167.
 #: Re-pinned 2026-12-24 on the same machine and jax for #4315 and #4209 (see the note above), from
 #: 2aa9a60f5264733117107c1dbd2e21239189289e05824576a909ca0074a54fbe.
 #: Re-pinned 2026-12-13 on suchetha-fractal (Linux x86-64, jax 0.12.1), owner ruling: Linux only.
@@ -136,7 +145,7 @@ _CI_LINUX_SPEC_JAX = "0.12.1"
 #: the previous pin: #3529 (exact velocity line profiles) by 1.68e-5 of peak on 67 of 1500
 #: pixels, and #3528 (monotone PCHIP read of the SSP tables) by 8.2e-5 of peak on every pixel.
 #: Previous digest 9fbf05710951089e9ccb0e862c6de925c04a5fa706d00d8ea76da274246e2289.
-_CI_LINUX_SPEC_SHA256 = "6429f9fe54dd626792afae25cc1bf47e2962fd22d18fc9878ec019caf07d9167"
+_CI_LINUX_SPEC_SHA256 = "4ce44dbc59f2ca240d8c802bc33c9242b2390385bbbe42320750861fd8b689c6"
 
 
 def _build(ssp, *, neb: str = "cue"):

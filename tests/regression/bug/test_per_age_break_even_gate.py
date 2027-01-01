@@ -455,7 +455,7 @@ def test_batch_count_follows_the_engine_default(two_galaxies, monkeypatch, surfa
         else:  # the count reads only these; a full build needs a stochastic history
             fitter = object.__new__(PopulationFitter)
             fitter._template, fitter.n_galaxies = model, len(galaxies)
-            fitter._per_age_defer = True
+            fitter._per_age_defer = fitter._units_checked = True
         return _decision_input(fitter, monkeypatch, "mcmc_nuts", key=jax.random.PRNGKey(0))
 
     d = signature_defaults(engine)

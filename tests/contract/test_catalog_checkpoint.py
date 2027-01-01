@@ -13,7 +13,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, Catalog, Fixed, ForwardModel, SEDModel, Uniform
+from tengri import DEFAULT, Catalog, Fixed, ForwardModel, SEDModel, Uniform, WavePrecomp
 from tengri.inference import catalog_checkpoint, catalog_fitter
 from tengri.inference.catalog_fitter import CatalogFitter, CatalogPosterior
 
@@ -215,7 +215,7 @@ def test_without_output_dir_nothing_is_written(forward, table, tmp_path, monkeyp
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize("approx", ["auto", None])
+@pytest.mark.parametrize("approx", ["auto", WavePrecomp(), None])
 def test_approx_reaches_the_engine(forward, table, monkeypatch, approx):
     """``Catalog.fit(approx=)`` hands its value to the engine unchanged."""
     seen = []

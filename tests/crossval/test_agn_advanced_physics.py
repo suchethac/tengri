@@ -212,10 +212,10 @@ class TestSKIRTORPhysics:
 
     def test_skirtor_peaks_in_mir(self):
         """Torus emission peaks in mid-IR (T ~ 200-1500K)."""
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         wave = jnp.geomspace(1000.0, 1e6, 2000)
-        l_nu = skirtor_analytic(wave, agn_log_lbol=10.42)
+        l_nu = skirtor_sed(wave, agn_log_lbol=10.42)
         if float(jnp.sum(l_nu)) > 0:
             peak_wave = float(wave[jnp.argmax(l_nu)])
             # MIR: 5-100 μm = 50000-1000000 A
@@ -223,20 +223,20 @@ class TestSKIRTORPhysics:
 
     def test_skirtor_luminosity_scales(self):
         """10x L_bol → ~10x torus emission."""
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         wave = jnp.geomspace(10000.0, 1e6, 500)
-        l_low = skirtor_analytic(wave, agn_log_lbol=9.42)
-        l_high = skirtor_analytic(wave, agn_log_lbol=10.42)
+        l_low = skirtor_sed(wave, agn_log_lbol=9.42)
+        l_high = skirtor_sed(wave, agn_log_lbol=10.42)
         if float(jnp.sum(l_low)) > 0:
             ratio = float(jnp.sum(l_high)) / float(jnp.sum(l_low))
             assert 5.0 < ratio < 20.0, f"10x L_bol gave {ratio:.1f}x torus flux"
 
     def test_skirtor_finite_positive(self):
         """SKIRTOR must produce finite non-negative SED."""
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         wave = jnp.geomspace(1000.0, 1e6, 500)
-        l_nu = skirtor_analytic(wave, agn_log_lbol=10.42)
+        l_nu = skirtor_sed(wave, agn_log_lbol=10.42)
         chex.assert_tree_all_finite(l_nu)
         assert_non_negative(l_nu, name="l_nu")

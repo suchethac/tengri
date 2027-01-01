@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Analytic calibration marginalization on the batched spectroscopic path (#3116).
 
-With ``calibration_marginalize=True`` the batched spectral term is the marginal
+With a marginalized ``PolynomialCalibration`` the batched spectral term is the marginal
 likelihood of a Chebyshev calibration polynomial, and it must reproduce the
 per-galaxy :class:`CalibrationMarginalizedLikelihood` galaxy by galaxy. Padding,
 the compile cache and float32 behave as they do on the plain Gaussian path.
@@ -20,7 +20,6 @@ import pytest
 from jax._src import test_util as jtu
 
 from tengri import DEFAULT, Fixed, Observation, SEDModel, Spectroscopy, Uniform
-from tengri.config.exceptions import ConfigError
 from tengri.inference.batched_spectro import (
     batched_log_likelihood,
     fit_spectra_map_vmap,
@@ -28,6 +27,7 @@ from tengri.inference.batched_spectro import (
 from tengri.inference.likelihoods.marginalized import CalibrationMarginalizedLikelihood
 from tengri.observation.banded import gaussian_resolution_bands
 from tengri.observation.batched import GalaxySpectrum, build_spectro_batches
+from tests.contract._channel_fixtures import with_marginal_calibration
 from tests.contract.test_batched_spectrum_forward import (
     _N_DIAG,
     _R_BANDED,
@@ -84,12 +84,11 @@ def _record(g) -> GalaxySpectrum:
     )
 
 
-def _calibrated_template(ssp, wave, resolution, *, calibration_order: int):
-    """Free-redshift template whose spectroscopy carries ``calibration_order``."""
+def _spectral_template(ssp, wave, resolution):
+    """Free-redshift template without a calibration polynomial."""
     spectroscopy = Spectroscopy(
         wave_obs=jnp.asarray(wave),
         resample="conserving",
-        calibration_order=calibration_order,
         **resolution,
     )
     return SEDModel.build(
@@ -117,9 +116,7 @@ def tilted_mock(synthetic_ssp):
 
 @pytest.fixture(scope="module")
 def template(synthetic_ssp, mock):
-    return _calibrated_template(
-        synthetic_ssp, mock[0]["wave"], _banded(mock[0]["wave"]), calibration_order=0
-    )
+    return _spectral_template(synthetic_ssp, mock[0]["wave"], _banded(mock[0]["wave"]))
 
 
 @pytest.fixture(scope="module")
@@ -139,7 +136,7 @@ def float32_mock(synthetic_ssp_physical):
 @pytest.fixture(scope="module")
 def float32_template(synthetic_ssp_physical, float32_mock):
     wave = float32_mock[0]["wave"]
-    return _calibrated_template(synthetic_ssp_physical, wave, _banded(wave), calibration_order=0)
+    return _spectral_template(synthetic_ssp_physical, wave, _banded(wave))
 
 
 @pytest.fixture(scope="module")
@@ -155,9 +152,7 @@ def float32_bucket(float32_mock, float32_template):
 
 def test_single_galaxy_matches_calibration_marginalized_likelihood(template, mock):
     [(spec, batch, _)] = build_spectro_batches([_record(mock[0])], quantum=None, model=template)
-    loglik = batched_log_likelihood(
-        template, spec, calibration_marginalize=True, cal_n_poly=_N_POLY, cal_prior_sigma=1.0
-    )
+    loglik = batched_log_likelihood(with_marginal_calibration(template, _N_POLY), spec)
     g = mock[0]
     n = g["wave"].size
     obs = batch.galaxy(0)
@@ -194,7 +189,7 @@ def test_padding_quantum_does_not_change_marginal_value(template, mock):
     values = {}
     for quantum in (64, None):
         for spec, batch, index in build_spectro_batches(records, quantum=quantum, model=template):
-            loglik = batched_log_likelihood(template, spec, calibration_marginalize=True)
+            loglik = batched_log_likelihood(with_marginal_calibration(template), spec)
             vals = np.asarray(jax.vmap(loglik)({_MASS: params[_MASS][np.asarray(index)]}, batch))
             for pos, value in zip(np.asarray(index), vals):
                 values.setdefault(quantum, {})[int(pos)] = float(value)
@@ -209,9 +204,7 @@ def test_padding_quantum_does_not_change_marginal_value(template, mock):
 def test_second_batch_with_new_mask_does_not_recompile(template, mock):
     records = [_record(g) for g in mock]
     [(spec, batch, _)] = build_spectro_batches(records, quantum=420, model=template)
-    loglik = jax.jit(
-        jax.vmap(batched_log_likelihood(template, spec, calibration_marginalize=True))
-    )
+    loglik = jax.jit(jax.vmap(batched_log_likelihood(with_marginal_calibration(template), spec)))
     params = {_MASS: jnp.asarray(list(_TRUE_MASS))}
     loglik(params, batch).block_until_ready()
 
@@ -240,7 +233,7 @@ def test_float32_value_and_gradient_are_finite_and_nonzero(float32_template, flo
             ),
             batch,
         )
-        loglik = batched_log_likelihood(float32_template, spec, calibration_marginalize=True)
+        loglik = batched_log_likelihood(with_marginal_calibration(float32_template), spec)
         mass = jnp.asarray([m + 0.05 for m in _F32_TRUE_MASS], dtype=jnp.float32)
         values, grads = jax.vmap(jax.value_and_grad(loglik))({_MASS: mass}, batch32)
         assert values.dtype == jnp.float32
@@ -250,31 +243,20 @@ def test_float32_value_and_gradient_are_finite_and_nonzero(float32_template, flo
         assert np.any(np.asarray(grads[_MASS]) != 0.0)
 
 
-# ── (e) Explicit calibration polynomial is refused ─────────────────────────
-
-
-def test_calibration_order_above_zero_is_refused(synthetic_ssp, mock):
-    wave = mock[0]["wave"]
-    model = _calibrated_template(synthetic_ssp, wave, _banded(wave), calibration_order=1)
-    [(spec, _, _)] = build_spectro_batches([_record(mock[0])], quantum=None, model=model)
-    with pytest.raises(ConfigError, match="double-count"):
-        batched_log_likelihood(model, spec, calibration_marginalize=True)
-
-
-# ── (f) MAP with marginalization absorbs a calibration tilt ────────────────
+# ── (e) MAP with marginalization absorbs a calibration tilt ────────────────
 
 
 def _map_masses(model, galaxies, *, marginalize: bool, n_steps: int = 400):
     batches = build_spectro_batches([_record(g) for g in galaxies], quantum=420, model=model)
-    result = fit_spectra_map_vmap(
-        model, batches, n_steps=n_steps, calibration_marginalize=marginalize
-    )
+    if marginalize:
+        model = with_marginal_calibration(model)
+    result = fit_spectra_map_vmap(model, batches, n_steps=n_steps)
     return np.asarray(result["params"][_MASS])
 
 
 def test_map_with_marginalization_absorbs_calibration_tilt(synthetic_ssp, mock, tilted_mock):
     wave = mock[0]["wave"]
-    model = _calibrated_template(synthetic_ssp, wave, _banded(wave), calibration_order=0)
+    model = _spectral_template(synthetic_ssp, wave, _banded(wave))
     truth = np.asarray(_TRUE_MASS)
 
     clean = _map_masses(model, mock, marginalize=False)

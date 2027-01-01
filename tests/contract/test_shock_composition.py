@@ -255,13 +255,13 @@ def test_shock_group_round_trips(synthetic_ssp_wide, synthetic_tophat_obs):
 
 
 def _rest(model, params):
-    out = model.predict_rest_sed(params)
-    return np.asarray(out.wavelength), np.asarray(out.sed)
+    pred = model.predict(params)
+    return np.asarray(pred.wave_rest), np.asarray(pred.rest_sed())
 
 
 def test_shock_composes_in_component_chain(synthetic_ssp_wide, synthetic_tophat_obs):
     """The regression that #851 fixes: ``shock_frac`` is NOT a no-op in the
-    live component-chain. Toggling it changes ``predict_rest_sed`` output."""
+    live component-chain. Toggling it changes the `pred.rest_sed()` output."""
     m = _build(
         synthetic_ssp_wide,
         synthetic_tophat_obs,

@@ -249,9 +249,10 @@ def nlr_feltre_block(
     "nlr",
     "cue",
     citation=(
-        "Li, Y. et al. 2025, ApJ 986, 9 (arXiv:2405.04598), 'The Cue Nebular "
-        "Emulator'; disc->Cue->NLR pipeline in the BEAGLE spirit "
-        "(Feltre, Charlot & Gutkin 2016)"
+        "Li, Y. et al. 2025, ApJ 986, 9 (arXiv:2405.04598), 'Cue: A Fast and "
+        "Flexible Photoionization Emulator for Modeling Nebular Emission Powered By "
+        "Almost Any Ionizing Source'; power-law continuum->Cue->NLR pipeline in the "
+        "BEAGLE spirit (Feltre, Charlot & Gutkin 2016)"
     ),
     status="experimental",
     short_doc="Cue emulator AGN-ionized NLR (fast differentiable, BEAGLE-style)",
@@ -273,13 +274,13 @@ def nlr_cue_block(
 ) -> tuple[Array, Array]:
     r"""AGN-ionized NLR from the Cue emulator (BEAGLE-style, differentiable).
 
-    Self-consistent photoionization: the disc's ionizing continuum
-    (:math:`f_\nu \propto \nu^{\alpha}`) sets :math:`Q_{\rm H}` from
-    :math:`L_{\rm acc}`, and the Cue neural-network emulator (Li+2025) predicts
-    the AGN-ionized narrow lines, the same disc → :math:`Q_{\rm H}` → nebular
-    pipeline as ``nlr='feltre'``, but with Cue's fast differentiable emulator in
-    place of a tabulated CLOUDY grid. Requires ``data/cue_weights.npz`` (skips
-    gracefully if absent).
+    The ionizing continuum is a power law (:math:`f_\nu \propto \nu^{\alpha}`)
+    with its own slope ``agn_nlr_alpha_pl``; ``agn_log_lbol`` sets its
+    :math:`Q_{\rm H}`. It does not follow the chosen disc model: ``l5100_disc``
+    is discarded, so changing the disc leaves these lines unchanged. The Cue
+    neural-network emulator (Li+2025) predicts the AGN-ionized narrow lines in
+    place of the tabulated CLOUDY grid of ``nlr='feltre'``. Requires
+    ``data/cue_weights.npz`` (skips gracefully if absent).
 
     The grid axes are **AGN-specific** (``agn_nlr_logU/logn/logZ``, not the
     galaxy ``neb_*`` names) so they route through the AGN component's ``agn_*``
@@ -289,7 +290,7 @@ def nlr_cue_block(
     :math:`\log_{10} Z` (matching the Feltre block); the adapter converts to
     Cue's native :math:`\log_{10}(Z/Z_\odot)`.
 
-    **Energy:** like the other NLR blocks the lines are reprocessed disc
+    **Energy:** like the other NLR blocks the lines are reprocessed AGN
     ionizing photons: currently additive; they join the Σf covering-fraction
     ledger under ``agn_norm="conserving"`` once emission lines are debited.
     """

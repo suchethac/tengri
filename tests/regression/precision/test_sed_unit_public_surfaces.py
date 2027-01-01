@@ -127,29 +127,13 @@ def _plain(name):
 CALLS = {
     name: _plain(name)
     for name in (
-        "predict_derived",
-        "predict_emission_lines",
-        "predict_hbeta",
-        "predict_ionizing_quantities",
         "predict_line_fluxes",
-        "predict_luminosity",
-        "predict_magnitudes",
-        "predict_obs_sed",
         "predict_observables",
         "predict_observables_jit",
         "predict_photometry",
-        "predict_photometry_components",
         "predict_properties",
-        "predict_radio_quantities",
-        "predict_rest_sed",
-        "predict_sed_quantities",
-        "predict_sed_quantities_components",
         "predict_sfh",
-        "predict_sfh_quantities",
-        "predict_sfh_quantities_components",
         "predict_spectrum",
-        "predict_spectrum_components",
-        "predict_xray_quantities",
         "predict_state",
     )
 }

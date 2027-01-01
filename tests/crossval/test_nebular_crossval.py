@@ -51,6 +51,14 @@ if not _SSP_NONE_PATH.is_file() or not _SSP_WNE_PATH.is_file():
 # log10(Zsun) absolute — Asplund+2009
 _LOG10_ZSUN = -1.8477116556169435
 
+# FSPS after v3.2 and before v3.3 (September 2023 to July 2026) labeled the rows of
+# its emission-line tables with the wrong ages, and the baked-in grid was made with
+# it. Wrong label -> true age:
+_FSPS_OLD_LINE_AGES = np.log10(np.array([1, 2, 3.16, 3.98, 5.01, 7.94, 10, 12.6, 15.8, 20]) * 1e6)
+_FSPS_LINE_AGES = np.log10(np.array([0.5, 1, 2, 3, 4, 5, 6, 7, 10, 20]) * 1e6)
+# Solar metallicity of the PARSEC isochrones in FSPS, where the gas has log Z/Zsun = 0.
+_LOG10_ZSUN_FSPS_PARSEC = float(np.log10(0.01524))
+
 
 # ── Fixtures ──────────────────────────────────────────────────────
 
@@ -173,13 +181,61 @@ class TestBakedInVsCloudy:
     @pytest.mark.parametrize(
         "line_name,line_wav",
         [
-            ("H-alpha", 6563),
-            ("H-beta", 4861),
-            ("[OIII]5007", 5007),
-            ("[OII]3727", 3727),
+            ("H-alpha", 6564.6),
+            ("[OIII]5007", 5008.2),
+            ("[OII]3727", 3728.5),
+            ("[NII]6584", 6585.3),
         ],
     )
-    def test_integrated_line_flux(
+    @pytest.mark.parametrize("log_age", [6.0, 6.3, 6.5, 6.6, 6.7])
+    def test_line_ratios_match_at_the_ages_fsps_used(
+        self,
+        ssp_data,
+        ssp_wne,
+        cloudy_backend,
+        solar_met_idx,
+        line_name,
+        line_wav,
+        log_age,
+    ):
+        """Line / H-beta ratios equal the baked-in ones at the ages FSPS actually used.
+
+        The baked-in lines at the age FSPS labeled ``log_age`` come from the table row
+        whose true age is one step younger, so the CLOUDY backend is evaluated there.
+        That also moves the ionizing-photon rate, which cancels in the ratio.
+        """
+        wave = np.array(ssp_data.ssp_wave)
+        log_ages = np.array(ssp_data.ssp_lg_age_gyr) + 9.0
+        age_idx = int(np.argmin(np.abs(log_ages - log_age)))
+        assert abs(log_ages[age_idx] - log_age) < 0.03
+
+        cloudy = np.array(
+            cloudy_backend.predict_nebular_sed(
+                ssp_weights=jnp.zeros(len(log_ages)).at[age_idx].set(1.0),
+                ssp_wave=ssp_data.ssp_wave,
+                ssp_log_ages_yr=jnp.asarray(
+                    np.interp(log_ages, _FSPS_OLD_LINE_AGES, _FSPS_LINE_AGES)
+                ),
+                log_z=_LOG10_ZSUN_FSPS_PARSEC,
+                neb_logU=-3.0,
+            )
+        )
+        baked = _baked_nebular_lnu(ssp_wne, ssp_data, solar_met_idx, age_idx)
+
+        ratio_cloudy, ratio_baked = (
+            _integrated_line_flux(wave, sed, line_wav) / _integrated_line_flux(wave, sed, 4862.7)
+            for sed in (cloudy, baked)
+        )
+        assert ratio_cloudy == pytest.approx(ratio_baked, rel=5e-3)
+
+    @pytest.mark.parametrize(
+        "line_name,line_wav",
+        [
+            ("H-alpha", 6563),
+            ("H-beta", 4861),
+        ],
+    )
+    def test_hydrogen_lines_agree_at_the_true_ages(
         self,
         ssp_data,
         ssp_wne,
@@ -189,7 +245,7 @@ class TestBakedInVsCloudy:
         line_name,
         line_wav,
     ):
-        """Integrated emission line flux should agree to <10%."""
+        """The hydrogen lines hardly depend on the age label, so they agree without the remap."""
         wave = np.array(ssp_data.ssp_wave)
         ssp_log_ages_yr = ssp_data.ssp_lg_age_gyr + 9.0
         log_z = float(ssp_data.ssp_lgmet[solar_met_idx])
@@ -200,7 +256,7 @@ class TestBakedInVsCloudy:
         neb_sed = np.array(
             cloudy_backend.predict_nebular_sed(
                 ssp_weights=weights,
-                ssp_wave=ssp_data.ssp_wave,
+                ssp_wave=wave,
                 ssp_log_ages_yr=ssp_log_ages_yr,
                 log_z=log_z,
                 neb_logU=-3.0,
@@ -211,11 +267,8 @@ class TestBakedInVsCloudy:
         flux_cloudy = _integrated_line_flux(wave, neb_sed, line_wav)
         flux_baked = _integrated_line_flux(wave, baked_neb, line_wav)
 
-        if flux_baked < 1e-16:
-            pytest.skip(f"{line_name} too faint in baked-in SED")
-
         ratio = flux_cloudy / flux_baked
-        assert 0.80 < ratio < 1.25, f"{line_name}: CLOUDY/baked={ratio:.3f}, expected 0.80-1.25"
+        assert 0.95 < ratio < 1.05, f"{line_name}: CLOUDY/baked={ratio:.3f}, expected 0.95-1.05"
 
     def test_total_bolometric_agreement(
         self, ssp_data, ssp_wne, cloudy_backend, solar_met_idx, young_burst_idx

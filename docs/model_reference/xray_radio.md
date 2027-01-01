@@ -69,6 +69,13 @@ The total XRB luminosity (Grimm et al. 2003; Gilfanov 2004) is: $$L_X^{\rm XRB} 
 $$ (eq-xrb)
  with logarithmic offset parameters $\delta_{\rm HMXB}$ and $\delta_{\rm LMXB}$ (in dex) to absorb population-level scatter (Fragos et al. 2013).
 
+### Corona-only and fixed-cutoff types
+
+Two values of `xray={'type': ...}` use the relations above with fewer controls. Both emit only above 0.1 keV ($\lambda < 124$ Å), have no viewing-angle dependence, and give no corona when the model has no AGN.
+
+- `agn_xray_corona` is the AGN corona alone, without X-ray binaries or hot gas. It reads `xray_gamma_agn`, `xray_delta_alpha_ox` and `xray_E_cut`, and is absorbed by a fixed column of $N_{\rm H} = 10^{20}$ cm$^{-2}$.
+- `xray_aird` is the sum of X-ray binaries, hot gas and the corona. The corona sits exactly on the Just et al. (2007) relation with a 300 keV cutoff. It reads `xray_gamma_hmxb`, `xray_gamma_lmxb`, `xray_gamma_agn`, the offsets `xray_det_hmxb` and `xray_det_lmxb` from the mean binary relations [dex], and `xray_log_nh`, the column density that absorbs the corona only.
+
 ### X-ray band filters
 
 `xray_soft` covers 0.5--2 keV and `xray_hard` covers 2--10 keV. Both are synthetic top-hat bandpasses (`tengri.observation.filters.synthetic`): transmission is 1 inside the range and 0 outside. Their energy ranges are observed-frame, like every other filter, so for a source at redshift $z$ they sample rest-frame $0.5(1+z)$--$2(1+z)$ keV and $2(1+z)$--$10(1+z)$ keV.
@@ -171,7 +178,7 @@ Omitting the `freefree` key applies the auto rule above. Exception: `bell2003_sp
 
 #### What `radio_q_ir` calibrates
 
-`radio_q_ir` is the calibration of Bell (2003): the ratio of the 8--1000 $\mu$m luminosity to the **total** 1.4 GHz radio luminosity, about 10% of which is thermal. The $L_{\rm IR}$ used is the total absorbed dust power $L_{\rm absorbed}\,\eta$; the 8--1000 $\mu$m band holds 0.944 of it for the default dust emission model (DL14) and 0.958 for Casey (2012), for the delayed-$\tau$ galaxy used in the checks (integral of the dust-emission SED over the model grid). The three spellings:
+`radio_q_ir` is the calibration of Bell (2003): the ratio of the 8--1000 $\mu$m luminosity to the **total** 1.4 GHz radio luminosity, about 10% of which is thermal. The $L_{\rm IR}$ used is the total absorbed dust power $L_{\rm absorbed}\,\eta$; the 8--1000 $\mu$m band holds 0.944 of it for Draine & Li (2014) and 0.958 for Casey (2012), for the delayed-$\tau$ galaxy used in the checks (integral of the dust-emission SED over the model grid). The three spellings:
 
 - **`freefree` omitted (default).** $q_{\rm IR}$ is the total. The synchrotron term is $(1 - f_{\rm th})$ of $L_{\rm IR}/(3.75\times10^{12}\,{\rm Hz}\times10^{q_{\rm IR}})$, with $f_{\rm th}$ the free-free share at 1.4 GHz from the Murphy et al. (2011) term (0.1335 at $q_{\rm IR} = 2.64$, $T_e = 10^4\,$K), and the thermal term is added by this block, or by the nebular continuum when the nebular backend carries free-free. Without a nebular backend the 1.4 GHz total equals the calibration. With one it equals the calibration to within the difference between that backend's free-free share and $f_{\rm th}$: with Cue the total is 1.7% below the calibration for a constant star formation history and 7.3% below for a delayed-$\tau = 1$ Gyr galaxy at 5 Gyr, and the difference follows the ionizing photon rate per unit $L_{\rm IR}$.
 - **`freefree: False`.** $q_{\rm IR}$ calibrates the non-thermal term alone, as in CIGALE: the synchrotron term carries the whole $L_{\rm IR}/(3.75\times10^{12}\,{\rm Hz}\times10^{q_{\rm IR}})$, this block adds no thermal term, and a nebular free-free continuum adds to it.
@@ -191,7 +198,7 @@ The q relations are written for different infrared luminosities. Helou et al. (1
 - **`'tir'` (the default of every q-based model).** $L_{\rm IR} = \int_{8\,\mu{\rm m}}^{1000\,\mu{\rm m}} L_\nu\,d\nu$ of the re-emitted dust SED (`sed_dust_ir`).
 - **`'fir'`.** The same integral over 42.5--122.5 $\mu$m. Helou et al. (1985) define their FIR from the IRAS 60 and 100 $\mu$m fluxes, so 42.5--122.5 $\mu$m is the nominal IRAS band; the integral over it is what is evaluated here.
 
-The window edges need not fall on grid nodes: the SED is taken linear in frequency between nodes and each grid cell is clipped to the window, so the band is the requested one to the accuracy of the grid trapezoid. For the default delayed-$\tau$ galaxy the 8--1000 $\mu$m band holds 0.944 (DL14) and 0.958 (Casey 2012) of the dust power, so `'tir'` lowers the radio flux by 0.025 and 0.019 dex relative to `'total'`; this is the shift in the default output.
+The window edges need not fall on grid nodes: the SED is taken linear in frequency between nodes and each grid cell is clipped to the window, so the band is the requested one to the accuracy of the grid trapezoid. For a delayed-$\tau$ galaxy the 8--1000 $\mu$m band holds 0.944 (DL14) and 0.958 (Casey 2012) of the dust power, so `'tir'` lowers the radio flux by 0.025 and 0.019 dex relative to `'total'`; this is the shift in the default output.
 
 ```python
 radio={"sf": {"type": "bell2003", "ir_window": "tir"}, "agn": {"type": "powerlaw"}}

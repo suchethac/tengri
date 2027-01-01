@@ -51,6 +51,7 @@ from tengri.observation.line_flux_data import LineFluxData
 from tengri.observation.line_list import LineList
 from tengri.observation.observation import Observation
 from tengri.observation.photometry_config import Photometry
+from tengri.observation.polynomial_calibration import PolynomialCalibration
 from tengri.observation.spectroscopy import Spectroscopy
 from tests.contract._signature_builds import resolve_ssp_data
 
@@ -92,7 +93,10 @@ def fitter_spectroscopy_eline_calibration() -> Fitter:
     """Representative B: spectroscopy with eline marginalization + calibration."""
     ssp = _small_ssp()
     wave_obs = np.linspace(3800.0, 9000.0, 300)
-    spec_cfg = Spectroscopy(wave_obs=wave_obs)
+    spec_cfg = Spectroscopy(
+        wave_obs=wave_obs,
+        calibration=PolynomialCalibration(order=3, prior_sigma=1.0, marginalize=True),
+    )
     obs = Observation(
         spectroscopy=spec_cfg,
         line_treatment=LineTreatment(mode="marginalized", catalog=LineList.default_13()),
@@ -103,7 +107,6 @@ def fitter_spectroscopy_eline_calibration() -> Fitter:
         jnp.ones(300),
         jnp.ones(300) * 0.1,
         data_type="spectroscopy",
-        calibration_marginalize=True,
         approx=None,
     )
 

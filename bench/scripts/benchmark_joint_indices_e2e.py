@@ -278,9 +278,7 @@ def make_galaxies(
 
         # Per-component noise levels
         noise = np.zeros(flux_arr.shape[0])
-        # 10% relative noise + absolute floor; match reference benchmark_population_native
-        flux_pl = flux_arr[: n_phot + n_lines]
-        noise[: n_phot + n_lines] = np.abs(flux_pl) * 0.10 + 1e-3
+        noise[: n_phot + n_lines] = np.abs(flux_arr[: n_phot + n_lines]) * 0.10
         # D4000: σ=0.02; EW indices: σ=0.3 Å (Hβ_abs dropped — overlaps Hβ line)
         if include_indices:
             noise[n_phot + n_lines + 0] = 0.02  # D4000
