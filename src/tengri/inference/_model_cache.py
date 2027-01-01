@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import os
 import threading
-import warnings
 import weakref
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -169,86 +168,5 @@ class ModelCacheOwner:
             self._kernel_cache.clear()
 
 
-# Module-level singleton for backward compatibility.
+#: The process-wide cache owner every fit and prediction shares.
 _default_owner = ModelCacheOwner()
-
-
-def get_model_cache(model: Any) -> dict:
-    """Return the shared mutable namespace dict for *model*.
-
-    .. deprecated::
-        Use ModelCacheOwner.get_or_compile_model() instead.
-    """
-    warnings.warn(
-        "get_model_cache() is deprecated; use ModelCacheOwner.get_or_compile_model() instead.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    return _default_owner.get_or_compile_model(model)
-
-
-def clear_model_cache(model: Any) -> None:
-    """Drop *model*'s cached compiled functions (loss fns, JIT engines, etc.).
-
-    Use after a state mutation that invalidates compiled artefacts
-    (none on the build path: a rebuild returns a new model). The cache is
-    repopulated lazily on next inference call. The cached artefacts are
-    JIT-compiled functions; recomputing them is a one-time first-call cost.
-
-    .. deprecated::
-        Use ModelCacheOwner.get_or_compile_model() then manually pop the model,
-        or construct a fresh ModelCacheOwner instance for isolation.
-    """
-    warnings.warn(
-        "clear_model_cache() is deprecated; use a ModelCacheOwner instance instead.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    with _MODEL_CACHE_LOCK:
-        _default_owner._model_caches.discard(model)
-
-
-def get_structural_kernel_cache(signature: tuple) -> dict:
-    """Return the shared kernel namespace for any model with this signature.
-
-    Two SEDModel instances with the same compile_signature() will return
-    the same kernel dictionary, enabling sharing of JIT-compiled prediction
-    functions. Touching an entry promotes it to MRU; LRU eviction occurs
-    at maxsize.
-
-    Parameters
-    ----------
-    signature : tuple
-        Structural fingerprint from SEDModel.compile_signature().
-
-    Returns
-    -------
-    dict
-        Mutable namespace for storing kernel functions keyed on signature.
-
-    .. deprecated::
-        Use ModelCacheOwner.get_structural_kernel() instead.
-    """
-    warnings.warn(
-        "get_structural_kernel_cache() is deprecated; "
-        "use ModelCacheOwner.get_structural_kernel() instead.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    return _default_owner.get_structural_kernel(signature)
-
-
-def clear_structural_kernel_cache() -> None:
-    """Drop all cached prediction kernels.
-
-    Called by clear_shared_caches(scope="all") and tengri.gc().
-
-    .. deprecated::
-        Use ModelCacheOwner.clear() instead.
-    """
-    warnings.warn(
-        "clear_structural_kernel_cache() is deprecated; use ModelCacheOwner.clear() instead.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    _default_owner.clear()

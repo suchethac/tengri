@@ -21,7 +21,7 @@
 Cumulative buildup of the GRAHSP AGN recipe, one sub-block at a time
 =====================================================================
 
-The ``agn.disc``, ``agn.lines``, ``agn.feii``, ``agn.torus``,
+The ``agn.disc``, ``agn.nlr``, ``agn.blr``, ``agn.feii``, ``agn.torus``,
 ``agn.atten`` sub-blocks of ``SEDModel.build`` are composable: turning
 one on at a time and overlaying the all-on reference (dashed gray)
 shows which features each sub-block contributes. Five panels at fixed
@@ -45,8 +45,43 @@ Reference: Buchner et al. 2024 (GRAHSP recipe).
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:546: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/src/tengri/parameters/parameters.py:1077: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'grahsp' torus is a self-contained quasar template on its own scale, not debited from the accretion power. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/components/stellar/component.py:4759: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
+    /tengri/src/tengri/parameters/parameters.py:1077: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'grahsp_sbpl' disc is normalized by its l5100, not by agn_log_lbol. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/components/stellar/component.py:4759: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
+    /tengri/src/tengri/parameters/parameters.py:1077: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'grahsp_sbpl' disc is normalized by its l5100, not by agn_log_lbol. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/components/stellar/component.py:4759: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
+    /tengri/src/tengri/parameters/parameters.py:1077: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'grahsp_sbpl' disc is normalized by its l5100, not by agn_log_lbol. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/components/stellar/component.py:4759: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
+    /tengri/src/tengri/parameters/parameters.py:1077: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'grahsp' torus is a self-contained quasar template on its own scale, not debited from the accretion power. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/components/stellar/component.py:4759: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
+    /tengri/src/tengri/parameters/parameters.py:1077: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'grahsp' torus is a self-contained quasar template on its own scale, not debited from the accretion power. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/components/stellar/component.py:4759: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -161,7 +196,7 @@ Reference: Buchner et al. 2024 (GRAHSP recipe).
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 6.403 seconds)
+   **Total running time of the script:** (0 minutes 33.954 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_composable_block_toggles.py:

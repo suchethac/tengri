@@ -90,7 +90,8 @@ def tengri_moneyshot(ssp):
                 "tau_skirtor": 5.0,
                 "torus_frac": 0.5,
             },
-            "lines": {"type": "nlr", "all_params": Fixed(DEFAULT)},
+            "nlr": {"type": "analytic", "all_params": Fixed(DEFAULT)},
+            "blr": {"type": "none", "all_params": Fixed(DEFAULT)},
         },
         radio={
             "sf": {"type": "bell2003"},

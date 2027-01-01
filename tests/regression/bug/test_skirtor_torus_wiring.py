@@ -88,7 +88,7 @@ _DISC = {
     "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
     "all_params": tengri.Fixed(tengri.DEFAULT),
     "log_lbol": 12.0,
-    "frac": 1.0,
+    "lum_ratio": 1.0,
 }
 
 #: Prefix-stripped params for a direct ``SKIRTORTorus.predict()`` call, at the

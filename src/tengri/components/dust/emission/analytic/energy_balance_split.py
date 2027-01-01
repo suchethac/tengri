@@ -18,28 +18,6 @@ from tengri.parameters.resolve import require_redshift
 __all__ = ["EnergyBalanceSplitIRSEDComponent"]
 
 
-def _log10_nonneg(value: jnp.ndarray) -> jnp.ndarray:
-    """log10 of a non-negative quantity, mapping 0 to ``-inf`` grad-safely.
-
-    Parameters
-    ----------
-    value : array_like
-        A non-negative luminosity [erg/s]; ``0`` denotes an exactly absent term.
-
-    Returns
-    -------
-    ndarray
-        ``log10(value)`` [dex], or ``-inf`` where ``value == 0``. The
-        where-dummy keeps the backward pass free of NaN at ``value == 0``.
-    """
-    from tengri.utils.scale import log10_magnitude
-
-    # Delegates so the corrupt/zero contract has one definition (#1527). The
-    # hand-rolled version here tested ``value > 0``, which is False for NaN, so
-    # a corrupt L_absorbed became -inf and powered back to exactly 0.0.
-    return log10_magnitude(value)
-
-
 class EnergyBalanceSplitIRSEDComponent(EmissionComponent):
     """Two-temperature (warm + cold) energy-balance dust IR emission.
 
@@ -117,10 +95,8 @@ class EnergyBalanceSplitIRSEDComponent(EmissionComponent):
 
     #: Affine, so it opts out of the generic ``apply``-level ``L_ir`` factoring
     #: (which re-applies a single scale after evaluating at unit luminosity:
-    #: valid only for a proportional model). Instead this component assembles its
-    #: two-term budget in log space *inside* :meth:`predict` and does its own
-    #: single rescale, so ``apply`` must leave the scale alone. See the
-    #: float32 discussion in :meth:`predict`.
+    #: valid only for a proportional model). Instead :meth:`predict` scales each
+    #: of its two terms itself, so ``apply`` must leave the scale alone.
     factors_l_ir: ClassVar[bool] = False
 
     #: The log budget ``log_L_ir`` [dex] published by the attenuator is the
@@ -130,6 +106,8 @@ class EnergyBalanceSplitIRSEDComponent(EmissionComponent):
     optional_inputs: ClassVar[dict[str, str]] = {
         "L_ir": "erg/s",
         "log_L_ir": "dex",
+        "log_L_ir_offset": "dex",
+        "L_ir_factor": "",
     }
 
     def predict(
@@ -140,6 +118,8 @@ class EnergyBalanceSplitIRSEDComponent(EmissionComponent):
         *,
         L_ir: float = 0.0,
         log_L_ir: float = -jnp.inf,
+        log_L_ir_offset: float | None = None,
+        L_ir_factor: float = 1.0,
     ) -> tuple[jnp.ndarray, dict[str, jnp.ndarray]]:
         r"""Compute the two-temperature + AGN-IR dust emission.
 
@@ -163,7 +143,13 @@ class EnergyBalanceSplitIRSEDComponent(EmissionComponent):
         log_L_ir : float
             ``log10(L_ir / (erg/s))`` [dex], the float32-safe budget published
             by the attenuator. ``-inf`` (its absent sentinel) means nothing was
-            absorbed and the emission is exactly zero.
+            absorbed and the stellar-heated emission is exactly zero.
+        log_L_ir_offset : float, optional
+            Logarithm of the stellar-heated budget [dex, erg/s], so that
+            ``L_ir = L_ir_factor * 10**log_L_ir_offset``. ``None`` uses ``log_L_ir``.
+        L_ir_factor : float
+            Linear factor on that budget [dimensionless]. Kept out of the logarithm so the
+            slope at zero survives.
 
         Returns
         -------
@@ -180,16 +166,12 @@ class EnergyBalanceSplitIRSEDComponent(EmissionComponent):
 
             L_{\rm IR}^{\rm tot} = L_{\rm IR} + L_{\rm AGN,IR}
 
-        with both terms ~1e43 erg/s and so ``inf`` in float32. It is assembled
-        in log space via :func:`~tengri.utils.scale.log10_add` so the sum is
-        never materialized linearly, then applied *once* to the unit-luminosity
-        two-temperature shape :math:`S(\lambda)` via
-        :func:`~tengri.utils.scale.apply_log10_scale`. Because
-        ``modified_blackbody`` is exactly linear in its ``L_absorbed``,
-        :math:`{\rm ebs}(\lambda, 1, 0) = S(\lambda)` and
-        :math:`{\rm ebs}(\lambda, L, A) = (L + A)\,S(\lambda)`, so this is exact
-        in float64 (to ~1e-14 relative, the log round-trip) and finite in float32
-        whenever the *net* budget is representable (#1206).
+        and the two-temperature shape :math:`S(\lambda)` is exactly linear in its
+        ``L_absorbed``, so each term scales the unit-luminosity shape on its own:
+        the stellar-heated one in log space via
+        :func:`~tengri.utils.scale.apply_log10_scale` (~1e43 erg/s is ``inf`` in
+        float32), the AGN one linearly. Neither takes the logarithm of a budget
+        that can be zero, so both slopes are live there.
 
         The default ``dust_L_agn_ir = 0`` (strict stellar energy balance) is
         fully float32-clean. A nonzero AGN-IR luminosity is a linear erg/s
@@ -198,17 +180,12 @@ class EnergyBalanceSplitIRSEDComponent(EmissionComponent):
         ``dust_L_agn_ir`` moves to a log parameter (#1206 item 3).
         """
         from tengri.components.dust.emission.emission import energy_balance_split as ebs_fn
-        from tengri.utils.scale import ZERO_PEAK_PER_LUMINOSITY, apply_log10_scale, log10_add
+        from tengri.utils.scale import ZERO_PEAK_PER_LUMINOSITY, apply_log10_scale
 
         z = jnp.asarray(
             require_redshift(p, "components.dust.emission.analytic.energy_balance_split.predict")
         )
 
-        # Affine budget in log space: L_ir_total = L_ir + dust_L_agn_ir. Both
-        # terms are ~1e43 erg/s (inf in float32); log10_add sums their log
-        # magnitudes without ever forming the linear sum. -inf on either term
-        # (absent) drops out exactly.
-        #
         # Plain subscripting, not ``.get(name, literal)`` (#2241): on the
         # grammar path ``p`` always holds every declared ``dust_`` parameter
         # (``SEDModel.build`` resolves every default up front, see
@@ -217,7 +194,7 @@ class EnergyBalanceSplitIRSEDComponent(EmissionComponent):
         # ``params`` dict that skips the grammar. Substituting a stale
         # literal for a missing key there is a silent wrong answer; raising
         # ``KeyError`` naming the missing key is the loud one.
-        log_total = log10_add(jnp.asarray(log_L_ir), _log10_nonneg(p["L_agn_ir"]))
+        L_agn_ir = jnp.asarray(p["L_agn_ir"])
 
         # Unit-luminosity two-temperature shape S(lambda), independent of the
         # total. Evaluated at L_absorbed_stellar=1, L_agn_ir=0 so ebs_fn returns
@@ -234,5 +211,9 @@ class EnergyBalanceSplitIRSEDComponent(EmissionComponent):
             dust_beta_cold=p["beta_cold"],
             redshift=z,
         )
-        sed = apply_log10_scale(shape, log_total, zero_peak=ZERO_PEAK_PER_LUMINOSITY)
+        log_stellar = log_L_ir if log_L_ir_offset is None else log_L_ir_offset
+        sed = (
+            apply_log10_scale(shape, log_stellar, zero_peak=ZERO_PEAK_PER_LUMINOSITY) * L_ir_factor
+            + shape * L_agn_ir
+        )
         return sed_in + sed, {"sed_dust_ir": sed}

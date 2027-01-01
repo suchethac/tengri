@@ -166,7 +166,7 @@ def create_dl07_from_grid(grid_path: str | dict) -> Callable:
     Example
     -------
     >>> dl07 = create_dl07_from_grid("data/dl07_templates.h5")
-    >>> emission.DUST_EMISSION_MODELS["dl07_tabulated"] = dl07  # optional: register
+    >>> emission.DUST_EMISSION_MODELS["draine_li2007"] = dl07  # optional: register
     >>> sed_ir = dl07(wavelength, L_absorbed, dust_umin=1.0, dust_gamma_dl=0.01, dust_qpah=2.5)
     """
     # A dict means the caller already loaded the grid: typically the component,
@@ -1519,11 +1519,11 @@ def register_dale2014_tabulated(grid_path: str, name: str = "dale2014_tabulated"
     emission.DUST_EMISSION_MODELS[name] = model_fn
 
 
-def register_dl07_tabulated(grid_path: str, name: str = "dl07_tabulated") -> None:
+def register_dl07_tabulated(grid_path: str, name: str = "draine_li2007") -> None:
     r"""Load and register the tabulated DL07 model in the emission registry.
 
     After calling this, the model is available via
-    ``emission.DUST_EMISSION_MODELS["dl07_tabulated"]`` and can be used as the
+    ``emission.DUST_EMISSION_MODELS["draine_li2007"]`` and can be used as the
     ``dust_emission_model`` in ``SEDModel()``.
 
     Parameters
@@ -1531,7 +1531,7 @@ def register_dl07_tabulated(grid_path: str, name: str = "dl07_tabulated") -> Non
     grid_path : str
         Path to ``dl07_templates_v2.h5`` or ``dl07_templates.h5``.
     name : str
-        Registry name. Default: "dl07_tabulated".
+        Registry name. Default: "draine_li2007".
 
     Returns
     -------
@@ -1813,6 +1813,8 @@ def create_dh02_ce01_from_grid(grid_path: str | dict) -> Callable:
         L_absorbed: float,
         log_L_ir: float,
         redshift: float = 0.0,
+        log_L_ir_offset: float | None = None,
+        L_ir_factor: float = 1.0,
         **_kwargs,
     ) -> jnp.ndarray:
         """DH02_CE01 dust emission from tabulated templates (Dale & Helou 2002).
@@ -1832,6 +1834,10 @@ def create_dh02_ce01_from_grid(grid_path: str | dict) -> Callable:
             this parameter avoids materializing the overflowed linear value.
         redshift : float
             Source redshift (for CMB contrast correction; currently unused).
+        log_L_ir_offset : float, optional
+            Logarithm of the amplitude [dex, erg/s]; ``None`` uses ``log_L_ir``.
+        L_ir_factor : float
+            Linear factor on the amplitude [dimensionless].
         **_kwargs
             Extra keyword arguments (ignored).
 
@@ -1900,8 +1906,10 @@ def create_dh02_ce01_from_grid(grid_path: str | dict) -> Callable:
         )
 
         log_integral = jnp.log10(jnp.clip(jnp.abs(integral), representable_floor(1.0e-300), None))
-        log_norm = jnp.where(integral > 0.0, log_lir_ergs - log_integral, -jnp.inf)
-        return apply_log10_scale(sed, log_norm, zero_peak=ZERO_PEAK_PER_LUMINOSITY)
+        log_amplitude = log_lir_ergs if log_L_ir_offset is None else log_L_ir_offset
+        log_norm = jnp.where(integral > 0.0, log_amplitude - log_integral, -jnp.inf)
+        scaled = apply_log10_scale(sed, log_norm, zero_peak=ZERO_PEAK_PER_LUMINOSITY)
+        return scaled * L_ir_factor
 
     return dh02_ce01_tabulated
 
@@ -2307,6 +2315,8 @@ def create_bosa_from_grid(template_data: dict | str) -> Callable:
         dust_log_ssfr: float = DEFAULT_DUST_LOG_SSFR,
         redshift: float = 0.0,
         log_L_ir: float | None = None,
+        log_L_ir_offset: float | None = None,
+        L_ir_factor: float = 1.0,
         **_kwargs,
     ) -> jnp.ndarray:
         """BOSA emission from tabulated templates (Boquien & Salim 2021).
@@ -2327,7 +2337,8 @@ def create_bosa_from_grid(template_data: dict | str) -> Callable:
         log_L_ir : float, optional
             ``log10(L_absorbed)`` [dex, **erg/s** -- the tengri-wide SED
             contract], pre-computed upstream. When given, it is used in
-            place of ``jnp.log10(L_absorbed)`` for the normalization, and
+            place of ``jnp.log10(L_absorbed)`` for the normalization (unless
+            ``log_L_ir_offset`` is given), and
             (after converting to the grid's own Lsun-relative axis, see
             below) for the grid-axis lookup too (#2272): ``L_absorbed`` is
             ~1e43 erg/s and therefore ``inf`` in pure float32, while its log
@@ -2340,6 +2351,10 @@ def create_bosa_from_grid(template_data: dict | str) -> Callable:
             bit-exact golden-fixture regression, see the comment at the
             normalization below for why that path is deliberately NOT
             converted).
+        log_L_ir_offset : float, optional
+            Logarithm of the amplitude [dex, erg/s]; ``None`` uses ``log_L_ir``.
+        L_ir_factor : float
+            Linear factor on the amplitude [dimensionless].
 
         Returns
         -------
@@ -2453,8 +2468,10 @@ def create_bosa_from_grid(template_data: dict | str) -> Callable:
         log_t_integral = jnp.log10(
             jnp.clip(jnp.abs(t_integral), representable_floor(1.0e-300), None)
         )
-        log_norm = jnp.where(t_integral > 0.0, log_ltir_ergs - log_t_integral, -jnp.inf)
-        return apply_log10_scale(sed, log_norm, zero_peak=ZERO_PEAK_PER_LUMINOSITY)
+        log_amplitude = log_ltir_ergs if log_L_ir_offset is None else log_L_ir_offset
+        log_norm = jnp.where(t_integral > 0.0, log_amplitude - log_t_integral, -jnp.inf)
+        scaled = apply_log10_scale(sed, log_norm, zero_peak=ZERO_PEAK_PER_LUMINOSITY)
+        return scaled * L_ir_factor
 
     return bosa_emission
 
@@ -2661,12 +2678,11 @@ _DUST_EMISSION_GRID_AXES: dict[str, tuple[str, dict[str, str]]] = {
 #: Selectable menu names that are the same model under another name.
 #:
 #: The builder menu exposes several spellings per model (``draine_li2007`` and
-#: ``dl07_tabulated`` are both ``dl07``). Resolving them here rather than by
-#: stripping a suffix is what keeps the census complete: a suffix rule silently
-#: missed ``draine_li2007``, leaving that spelling unchecked -- the same
-#: census hole this whole registry exists to close.
+#: ``dl07`` are both DL07). Resolving them here rather than by stripping a
+#: suffix is what keeps the census complete: a suffix rule silently missed
+#: ``draine_li2007``, leaving that spelling unchecked -- the same census hole
+#: this whole registry exists to close.
 _DUST_EMISSION_ALIASES: dict[str, str] = {
-    "dl07_tabulated": "dl07",
     "draine_li2007": "dl07",
     "draine_li2014": "dl14",
 }
@@ -3531,7 +3547,6 @@ def _dl07_lazy_wrapper(*args, **kwargs):
         if path is not None:
             tabulated = create_dl07_from_grid(path)
             emission.DUST_EMISSION_MODELS["draine_li2007"] = tabulated
-            emission.DUST_EMISSION_MODELS["dl07_tabulated"] = tabulated
             return tabulated(*args, **kwargs)
         else:
             raise FileNotFoundError(

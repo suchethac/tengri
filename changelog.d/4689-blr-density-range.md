@@ -1,0 +1,2 @@
+Changed
+- `agn_blr_logn`, the broad-line gas density read by `blr={"type": "synthesizer_spectra"}`, accepts 2 to 12 instead of 2 to 6, so broad-line densities such as 10^9 cm^-3 can be set. The default stays 4. **Fits that leave it free change:** its prior widens too, to the part of this range the loaded grid covers (4 to 10 with the Synthesizer test grid, before 4 to 6). Write `"blr_logn": Uniform(4, 6)` in the `blr` block to keep the old prior (#4689).

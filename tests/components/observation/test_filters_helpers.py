@@ -8,7 +8,7 @@ accepts documented presets.
 
 Called ``list_filters`` until #1574, when it was renamed to say which question
 it answers — ``tengri.list_filters`` lists SVO curve-file stems, this lists the
-short aliases the loaders take. The old name is a deprecated alias.
+short aliases the loaders take.
 """
 
 import numpy as np

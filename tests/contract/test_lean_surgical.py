@@ -12,10 +12,7 @@ from __future__ import annotations
 import pytest
 
 import tengri
-from tengri.inference._model_cache import (
-    _default_owner,
-    get_structural_kernel_cache,
-)
+from tengri.inference._model_cache import _default_owner
 
 # Reach the real structural cache via the singleton ``ModelCacheOwner``
 # (all cache state lives on the owner since #958 removed the stale
@@ -59,7 +56,7 @@ def test_clear_shared_caches_inference_body_scope():
     _SHARED_LOGDENSITY_FN_CACHE[("logdensity_key",)] = "logdensity_value"
 
     sig = ("test_struct_sig",)
-    struct_cache = get_structural_kernel_cache(sig)
+    struct_cache = _default_owner.get_structural_kernel(sig)
     struct_cache["kernel"] = "kernel_value"
 
     # Clear with inference_body scope
@@ -101,7 +98,7 @@ def test_clear_shared_caches_all_scope():
     _SHARED_LOGDENSITY_FN_CACHE[("logdensity_key",)] = "logdensity_value"
 
     sig = ("test_struct_sig",)
-    struct_cache = get_structural_kernel_cache(sig)
+    struct_cache = _default_owner.get_structural_kernel(sig)
     struct_cache["kernel"] = "kernel_value"
 
     # Clear with all scope
@@ -121,19 +118,6 @@ def test_clear_shared_caches_invalid_scope():
     """Invalid scope raises ValueError."""
     with pytest.raises(ValueError, match="scope must be 'all' or 'inference_body'"):
         clear_shared_caches(scope="invalid")
-
-
-@pytest.mark.unit
-def test_lean_context_manager():
-    """lean context manager sets lean mode flag."""
-    import tengri.inference.jit_engine as jit_engine
-
-    assert not jit_engine._LEAN_MODE, "Lean mode should start false"
-
-    with tengri.lean():
-        assert jit_engine._LEAN_MODE, "Lean mode should be true inside context"
-
-    assert not jit_engine._LEAN_MODE, "Lean mode should be restored after context"
 
 
 @pytest.mark.unit
@@ -217,7 +201,7 @@ def test_gc_calls_clear_all():
     _SHARED_ENGINE_CACHE[("key",)] = "value"
     _SHARED_LOSS_FN_CACHE[("key",)] = "value"
     sig = ("sig",)
-    get_structural_kernel_cache(sig)["key"] = "value"
+    _default_owner.get_structural_kernel(sig)["key"] = "value"
 
     # Call gc
     tengri.gc()

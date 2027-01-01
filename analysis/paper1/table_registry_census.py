@@ -42,7 +42,6 @@ ALIASES = {
     "salim_sbl18": "salim",
     "const_exp": "constant_then_exponential",
     "mbb": "modified_blackbody",
-    "dl07_tabulated": "dl07",
     "db": "dense_basis",
     "dbp": "dense_basis_pure",
     "psb": "psb_wild2020",

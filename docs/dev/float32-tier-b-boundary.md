@@ -894,7 +894,7 @@ float32 before any kernel arithmetic runs.
 The protocol works where the disc's scale cancels, and provably fails where it
 does not. Both halves were measured on `relagn`:
 
-* **Where it works.** Under `cigale_joint` with `agn_fracAGN > 0` the disc is
+* **Where it works.** Under `cigale_joint` with `agn_ir_frac > 0` the disc is
   renormalized to `agn_power` (`R` and `agn_power·R / disc_int` are both
   scale-free), so the disc's own normalization is *discarded*. Returning the disc
   peak-normalized ("hat" form) with no restoration reproduces float64 to
