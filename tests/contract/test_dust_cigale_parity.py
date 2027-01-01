@@ -411,11 +411,12 @@ def test_knob_is_differentiable_not_merely_finite(axis):
     )
 
 
-#: knob -> (objective builder, lower bound, upper bound). Both of these are
-#: fractions of a luminosity, and both are clamped to [0, 1].
+#: knob -> (objective builder, lower bound, upper bound, share of the live slope
+#: kept exactly on a bound). Both are fractions of a luminosity, clamped to [0, 1]:
+#: ``_clamp_unit`` keeps the whole slope on the bound (#4518), ``jnp.clip`` half.
 _CLAMPED_FRACTIONS = {
-    "mbb_dust_epsilon_mbb": (_obj_mbb_epsilon, 0.0, 1.0),
-    "schreiber2016_f_pah": (_obj_schreiber2016_fpah, 0.0, 1.0),
+    "mbb_dust_epsilon_mbb": (_obj_mbb_epsilon, 0.0, 1.0, 1.0),
+    "schreiber2016_f_pah": (_obj_schreiber2016_fpah, 0.0, 1.0, 0.5),
 }
 
 
@@ -430,12 +431,11 @@ def test_bounded_fraction_is_hard_clamped_and_its_gradient_dies_at_the_bound(kno
     zero gradient -- no signal pointing back into the valid range.
 
     Measured 2026-08-16: the value outside is bit-identical to the value at
-    the bound, the gradient outside is exactly +/-0.0, and the gradient *at*
-    the bound is exactly half the live one-sided slope. That last number is not a
-    coincidence: ``jnp.where``-style clamping differentiates to the average of
-    the live one-sided slope and the dead one.
+    the bound and the gradient outside is exactly +/-0.0. The gradient *at* the
+    bound depends on the clamp: ``jnp.clip`` differentiates to the average of the
+    live one-sided slope and the dead one, ``_clamp_unit`` keeps the live slope.
     """
-    build, lo, hi = _CLAMPED_FRACTIONS[knob]
+    build, lo, hi, share = _CLAMPED_FRACTIONS[knob]
     total = jax.jit(build())
     grad = jax.jit(jax.grad(total))
 
@@ -460,9 +460,9 @@ def test_bounded_fraction_is_hard_clamped_and_its_gradient_dies_at_the_bound(kno
         # it at 0.5 instead assumes the objective is linear in the knob, which a
         # luminosity-renormalized mixture (schreiber2016) is not.
         live = float(grad(bound + (1e-6 if bound == lo else -1e-6)))
-        assert float(grad(bound)) == pytest.approx(0.5 * live, rel=1e-2), (
+        assert float(grad(bound)) == pytest.approx(share * live, rel=1e-2), (
             f"{knob} gradient at the bound {bound} is {float(grad(bound)):.6e}, "
-            f"not half the live one-sided slope {live:.6e}. The clamp's "
+            f"not {share} of the live one-sided slope {live:.6e}. The clamp's "
             f"differentiation convention changed."
         )
 
