@@ -136,6 +136,7 @@ class TestSEDModelCompileSignature:
             sfh_dpl_alpha=Uniform(0.5, 4.0),
             sfh_dpl_beta=Uniform(0.3, 3.0),
             apply_igm=True,
+            igm_model="asada25",
         )
         spec2 = Parameters(
             redshift=0.1,

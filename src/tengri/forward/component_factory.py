@@ -57,7 +57,6 @@ from tengri.components.dust.wg00_model import (
 # from _REGISTRY via the dispatch seam (single dispatch, #844/#845), only their
 # config dataclasses are imported. Stellar stays a direct import (the permanent
 # exception: rich SFH+SSP orchestrator, never registry-dispatched).
-from tengri.components.igm._models import DEFAULT_IGM_MODEL
 from tengri.components.nebular._models import nebular_carries_freefree
 from tengri.components.nebular.component import NebularSEDComponentConfig
 from tengri.components.sed_model_component import _REGISTRY, SEDModelComponent
@@ -500,7 +499,7 @@ def build_components(
     xray_alpha_ox_mode: str = "delta",
     use_xray: bool = False,
     use_igm: bool = False,
-    igm_model: str = DEFAULT_IGM_MODEL,
+    igm_model: str | None = None,
     igm_patchy: bool = False,
     igm_cgm_logistic: bool = False,
     use_dla: bool = False,

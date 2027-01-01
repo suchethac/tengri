@@ -108,7 +108,7 @@ def test_four_adapter_chain_runs_end_to_end():
     every published-derived key present and IGM-modulated sed_observed
     visibly attenuated at z=8 (above igm_z_mid=7).
     """
-    from tengri.components.igm.component import IGMSEDComponent
+    from tengri.components.igm.component import IGMSEDComponent, IGMSEDComponentConfig
     from tengri.components.radio.component import RadioSEDComponent
     from tengri.components.xray.component import XRaySEDComponent
 
@@ -130,7 +130,7 @@ def test_four_adapter_chain_runs_end_to_end():
         RadioSEDComponent(),
         DustAttenuationSEDComponent(),
         XRaySEDComponent(),
-        IGMSEDComponent(),
+        IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="asada25")),
     ]
 
     # Declared defaults, with the departures this test chose spelled out. The

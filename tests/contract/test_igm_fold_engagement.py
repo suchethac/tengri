@@ -33,7 +33,7 @@ def _igm_model(ssp, observation, igm):
             "met_logzsol": Fixed(0.0),
         },
         redshift=Fixed(PROBE_Z),
-        igm={"all_params": Fixed(DEFAULT), **igm},
+        igm={"type": "asada25", "all_params": Fixed(DEFAULT), **igm},
         approx=WavePrecomp(igm_fold="auto"),
     )
 
