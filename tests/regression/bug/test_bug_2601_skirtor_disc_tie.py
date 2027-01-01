@@ -61,7 +61,6 @@ _LOG_LBOL = 12.0
 _TORUS_FRAC = 0.5  # agn_power = _TORUS_FRAC * L_bol
 _PARAMS = dict(t=7, pl=1.0, q=1.0, oa=40, R=20, Mcl=0.97)
 _INCLINATIONS = (0, 30, 50, 70, 90)
-_TYPE1 = (0, 30, 50)  # i <= 90 - oa
 _TYPE2 = (70, 90)
 _COS = {i: float(np.cos(np.radians(i))) for i in _INCLINATIONS}
 _ETA = lambda i: np.cos(np.radians(i)) * (1 + 2 * np.cos(np.radians(i))) / 3  # noqa: E731
@@ -512,7 +511,7 @@ def test_polar_dust_leaves_the_tie_unchanged(i_deg, ebv):
 
     ``torus + polar`` carries exactly the polar-off ``agn_power`` (the ``R_faceon``
     bookkeeping closes), E(B-V) = 0 leaves the disc untouched at every inclination, and for
-    i > 90 - oa (no line-of-sight reddening) the disc is the polar-off disc divided by
+    i >= 90 - oa (no line-of-sight reddening) the disc is the polar-off disc divided by
     ``1 + polar share``, the factor the torus carries: CIGALE's joint normalization
     ``1/int(dust + polar)`` scales the disc and the dust together (#2602).
     """
@@ -528,7 +527,7 @@ def test_polar_dust_leaves_the_tie_unchanged(i_deg, ebv):
     ratio = _power(on["disc"], _DENSE_WAVE) / _power(off["disc"], _DENSE_WAVE)
     if ebv == 0.0:
         assert ratio == pytest.approx(1.0, abs=1e-3)
-    elif i_deg in _TYPE2:
+    elif i_deg >= 90 - _PARAMS["oa"]:
         # CIGALE's ``norm = 1/int(dust + polar)`` divides the disc by 1 + l_ext, with
         # l_ext = polar/torus read off this run's own components.
         expected = 1.0 / (

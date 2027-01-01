@@ -421,16 +421,16 @@ class TestGeometricMasking:
         assert mask == 0.0, f"Edge-on mask = {mask:.3f}, expected 0 (Type 2)"
 
     def test_transition_at_critical_angle(self):
-        """Mask steps at inc = 90 - theta_torus: exactly 1 at the critical angle."""
+        """Mask steps at inc = 90 - theta_torus: 0 at the critical angle itself."""
         from tengri.components.agn.polar_dust import type1_weight
 
         theta_torus = 40.0
         # Critical angle: 90 - 40 = 50 degrees -> cos(50) ~ 0.643
         cos_crit = float(np.cos(np.radians(90.0 - theta_torus)))
         mask_at_crit = float(type1_weight(cos_crit, theta_torus))
-        # At the critical angle the hard step is on the Type-1 side (weight 1)
-        assert mask_at_crit == 1.0, (
-            f"Mask at critical angle = {mask_at_crit:.3f}, expected 1 (Type 1)"
+        # A sightline on the edge grazes the torus: the Type-2 side (weight 0)
+        assert mask_at_crit == 0.0, (
+            f"Mask at critical angle = {mask_at_crit:.3f}, expected 0 (Type 2)"
         )
 
     def test_type1_brighter_than_type2(self):

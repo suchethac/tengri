@@ -141,12 +141,8 @@ def edge_cos_inc(oa_deg):
 
 
 def is_type1(cos_inc, oa_deg):
-    """Whether polar dust covers the sightline: ``i <= 90 deg - oa``, the edge included.
-
-    The library record at the edge itself is already obscured, so the disc's own switch
-    (``edge_cos_inc``) lies just above the edge and this one just below it.
-    """
-    return cos_inc >= np.sin(np.radians(oa_deg)) - _EDGE
+    """Whether polar dust covers the sightline: ``i < 90 deg - oa``, where the disc is clear."""
+    return cos_inc > edge_cos_inc(oa_deg)
 
 
 class RawSkirtor:

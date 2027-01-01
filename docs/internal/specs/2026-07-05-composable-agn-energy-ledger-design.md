@@ -238,7 +238,7 @@ inert in the composable path — the #916 bug) and `agn_polar_ebv` (composable
 runner, type-1 gated, energy routed to polar; `runner.py:459-464`). Unify:
 
 - Canonical **`agn_ebv_disc`** (the disc is what's reddened); type-1 sightline
-  gate retained (`cos_inc ≥ sin(oa)`).
+  gate retained (`cos_inc > sin(oa)`).
 - Removed UV energy is **conserved into the polar-dust graybody** (the
   CIGALE-correct behavior; the ledger makes it uniform, not SKIRTOR-special).
 - `agn_polar_ebv` removed (no back-compat) — one name, one mechanism.

@@ -66,13 +66,13 @@ class TestPolarDustExtinction:
         # Some luminosity absorbed
         assert jnp.sum(l_abs) > 0.0
 
-    def test_boundary_weight_is_one(self):
-        """At the Type 1/2 boundary the weight is exactly 1 (cos i >= sin(oa) - TOL)."""
+    def test_boundary_is_type_2(self):
+        """A sightline exactly on the Type 1/2 boundary is behind the torus."""
         opening = 40.0
         # cos_threshold = cos(90 - 40) = cos(50 deg) = sin(40 deg)
         cos_boundary = jnp.cos(jnp.radians(90.0 - opening))
         mask = type1_weight(cos_boundary, opening)
-        assert mask == 1.0
+        assert mask == 0.0
 
     def test_higher_ebv_more_extinction(self):
         """E(B-V)=0.3 should attenuate more than E(B-V)=0.1."""

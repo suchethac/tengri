@@ -257,8 +257,8 @@ def ledger_sightlines(library_cos_nodes, step_centers, dtype):
     step, so every panel is a smooth stretch of the integrand. **JIT/vmap-safe**: yes; the
     panel count is static and the step edges may be traced.
     """
+    from tengri.components.agn._phys import TORUS_EDGE_TOL
     from tengri.components.agn._torus_inclination import inclination_quadrature_in
-    from tengri.components.agn.polar_dust import _TOL
 
     host = np.unique(
         np.concatenate(
@@ -271,9 +271,9 @@ def ledger_sightlines(library_cos_nodes, step_centers, dtype):
     host = host[(host > 0.0) & (host < 1.0)]
     nodes = jnp.asarray(host, dtype=dtype)
     if step_centers:
-        # The weight steps at center - _TOL: a panel edge there leaves the integrand smooth
-        # on both sides.
-        laid = [jnp.atleast_1d(jnp.asarray(c, dtype=dtype) - _TOL) for c in step_centers]
+        # The weight steps at center + TORUS_EDGE_TOL: a panel edge there leaves the
+        # integrand smooth on both sides.
+        laid = [jnp.atleast_1d(jnp.asarray(c, dtype=dtype) + TORUS_EDGE_TOL) for c in step_centers]
         nodes = jnp.sort(jnp.concatenate([nodes, *laid]))
     if not isinstance(nodes, jax.core.Tracer):
         # Coinciding edges (the polar dust follows the torus angle, a laid edge clipped onto an

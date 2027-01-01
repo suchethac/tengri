@@ -116,8 +116,8 @@ def test_only_dusty_torus_blocks_carry_screen():
 
 @pytest.mark.gradient
 def test_gradient_finite_across_edge():
-    """The sigmoid edge makes the screen differentiable in cos_inc and tau_v
-    everywhere, including right at the Type-1/Type-2 transition."""
+    """Gradients are finite on both sides of the hard Type-1/2 edge: zero in the
+    inclination (#4093), non-zero in the optical depth of an obscured sightline."""
 
     def uv_loss_cos(cos_inc):
         trans = torus_screen_transmission(jnp.asarray(WAVE), cos_inc, 40.0, 7.0)
@@ -129,10 +129,7 @@ def test_gradient_finite_across_edge():
 
     # sin(40 deg) ~ 0.643 — sample on and around the edge.
     for c in (0.0, 0.6428, 0.9):
-        g = jax.grad(uv_loss_cos)(c)
-        assert np.isfinite(float(g))
-        assert np.any(float(g) != 0.0), (
-            "`float(g)` is identically zero — finite is not enough, "
-            "a value that has collapsed to zero is as unusable as a NaN one (#2100)"
-        )
-    assert np.isfinite(float(jax.grad(uv_loss_tau)(7.0)))
+        assert float(jax.grad(uv_loss_cos)(c)) == 0.0
+    g_tau = float(jax.grad(uv_loss_tau)(7.0))
+    assert np.isfinite(g_tau)
+    assert g_tau < 0.0

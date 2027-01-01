@@ -8,8 +8,8 @@ to observer-frame disc attenuation (Type 1 sightlines only); absorption
 is geometry-independent (Yang+2020 §2.2.2).
 
 The Type 1/2 boundary uses a hard step mask: sightlines with
-i <= 90 deg - oa (i.e. cos i >= sin(oa)) are Type 1 (weight 1.0),
-otherwise Type 2 (weight 0.0). This matches CIGALE's hard mask.
+i < 90 deg - oa (i.e. cos i > sin(oa)) are Type 1 (weight 1.0),
+otherwise Type 2 (weight 0.0). See :func:`type1_weight` for the edge itself.
 
 References
 ----------
@@ -25,7 +25,7 @@ from __future__ import annotations
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.components.agn._phys import planck_lnu, wavelength_to_nu
+from tengri.components.agn._phys import misses_torus, planck_lnu, wavelength_to_nu
 from tengri.components.agn._polar_smc_opacity import SMC_OPACITY_EXT, SMC_OPACITY_WAVE_UM
 from tengri.components.dust.attenuation import smc as smc_extinction_curve
 
@@ -40,12 +40,6 @@ _GRAYBODY_NORM_WAVE = np.geomspace(1.0e3, 1.0e9, 6001)
 
 # SMC R_V from Pei (1992)
 _RV_SMC = 2.93
-
-#: Tolerance for the hard Type-1/2 step in :math:`\cos i` units. Absorbs
-#: float-round-off of cos/sin in both float32 and float64. 1e-6 in cos i is
-#: about ten float32 epsilons and under 4e-4 deg in inclination for torus
-#: angles from 10 to 80 deg. [dimensionless]
-_TOL = 1e-6
 
 #: Polar-cone geometries. ``"skirtor"``: the cone share is the integral of the
 #: anisotropic disc law over the escape cone (Stalevski et al. 2012). ``"fritz"``:
@@ -62,12 +56,12 @@ def type1_weight(
 
     The sightline is Type 1 when it lies inside the dust-free polar cone, the
     cone of half-angle :math:`90^\circ - \Phi` about the axis, that is
-    :math:`i \le 90^\circ - \Phi`, i.e. :math:`\cos i \ge \sin\Phi`, with
-    :math:`\Phi` the torus half-opening angle from the equatorial plane.
+    :math:`i < 90^\circ - \Phi`, i.e. :math:`\cos i > \sin\Phi`, with
+    :math:`\Phi` the torus half-opening angle from the equatorial plane. A sightline
+    exactly on the edge grazes the torus and is Type 2.
 
-    This is a hard step in :math:`\cos i` with a tolerance :data:`_TOL` to
-    absorb float round-off of cos/sin. The weight is 1.0 where
-    :math:`\cos i \ge \sin\Phi - \text{TOL}` and 0.0 otherwise.
+    The step is ``misses_torus`` of ``components/agn/_phys.py``, which the SKIRTOR disc
+    also reads, so the polar dust, the lines and the disc change side at the same angle.
 
     Parameters
     ----------
@@ -82,9 +76,16 @@ def type1_weight(
         1.0 for Type 1, 0.0 for Type 2 [dimensionless], weakly typed so it takes
         the dtype of the array it multiplies. The gradient with respect to the inclination and
         opening angle through this weight is zero.
+
+    Notes
+    -----
+    CIGALE's ``skirtor2016`` module also applies its Type-1 polar reddening exactly at
+    :math:`i = 90^\circ - \Phi`, to a disc record that is already behind the torus there; its
+    ``fritz2006`` module, and its own description of ``i``, put the edge on the obscured side
+    as here. The two codes differ at that one angle only.
+    **JIT/vmap-safe**: yes.
     """
-    cos_threshold = jnp.cos(jnp.radians(90.0 - opening_angle_deg))
-    return jnp.where(cos_inc >= cos_threshold - _TOL, 1.0, 0.0)
+    return jnp.where(misses_torus(cos_inc, opening_angle_deg), 1.0, 0.0)
 
 
 def resolve_polar_opening_angle(agn_polar_oa: float, torus_opening_angle: float) -> jnp.ndarray:

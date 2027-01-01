@@ -56,6 +56,10 @@ _TORUS_TYPES = ("fritz", "cat3d_wind", "nenkova", "nenkova_agnfitter", "simple",
 #: literal, so that a torus losing its other parameters fails a test instead of moving here.
 _ONLY_TORUS_FRAC = frozenset({"nenkova_agnfitter", "skirtor_agnfitter_1p"})
 
+#: Tori whose opening angle only moves the hard Type-1/2 edge. Its gradient is zero, so the
+#: wildcard leaves ``agn_oa_deg`` fixed on them (#4093).
+_EDGE_ONLY_ANGLE = frozenset({"cat3d_wind", "simple"})
+
 
 #: Measured (this branch) max relative photometry diff for agn_torus_frac
 #: 0.05 -> 0.95, fracAGN inactive, norm='independent' explicit. Every value
@@ -223,12 +227,11 @@ def test_wildcard_never_frees_torus_frac_when_fracagn_active(ssp, obs, torus_typ
 
     declared = _agn_subblock_declared_params("torus", torus_type) or frozenset()
     other_declared = declared - {"agn_torus_frac"}
-    if other_declared:
-        assert other_declared <= free, (
-            f"{torus_type}: narrowing agn_torus_frac out of the wildcard scope "
-            f"also dropped OTHER declared torus parameters: "
-            f"{sorted(other_declared - free)}"
-        )
+    edge_angle = {"agn_oa_deg"} if torus_type in _EDGE_ONLY_ANGLE else set()
+    assert other_declared - free == edge_angle, (
+        f"{torus_type}: besides agn_torus_frac the wildcard left "
+        f"{sorted(other_declared - free)} fixed, expected {sorted(edge_angle)}"
+    )
 
 
 # ──────────────────────────────────────────────────────────────────────────

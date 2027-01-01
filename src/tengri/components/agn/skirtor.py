@@ -49,6 +49,8 @@ from tengri.components.agn._params import (
 )
 from tengri.components.agn._phys import (
     L_SUN as _L_SUN,
+    misses_torus,
+    torus_edge_cos_inc,
 )
 from tengri.components.agn._torus_inclination import inclination_quadrature_in
 from tengri.config.exceptions import ConfigError
@@ -67,19 +69,10 @@ from tengri.utils.interpolation import edges_for_grid
 from tengri.utils.physics_constants import C_AA as _C_AA_PER_S
 from tengri.utils.scale import representable_denominator
 
-#: Tolerance on cos i for the dust-free edge: float cos/sin of the same angle differ by
-#: round-off, so a node stored exactly at cos i = sin(oa) counts as obscured, not dust-free.
-_EDGE_TOL = 1e-6
-
 
 def _disc_anisotropy(mu):
     """Disc anisotropy law ``mu * (1 + 2 mu) / 3``; equals 1 at face-on (mu = 1)."""
     return mu * (1.0 + 2.0 * mu) / 3.0
-
-
-def _on_dust_free_side(cos_inc, oa_deg):
-    """True where the sightline misses the torus: ``cos_inc > sin(oa)`` (oa from the equator)."""
-    return cos_inc > jnp.sin(jnp.radians(oa_deg)) + _EDGE_TOL
 
 
 def _disc_side(cos_inc, oa_deg):
@@ -104,7 +97,7 @@ def _disc_side(cos_inc, oa_deg):
         Factor that turns the picked record into the disc relative to face-on: the anisotropy
         law on a dust-free sightline, 1 on an obscured one (that cube already carries it).
     """
-    open_ = _on_dust_free_side(cos_inc, oa_deg)
+    open_ = misses_torus(cos_inc, oa_deg)
     law = jnp.where(open_, _disc_anisotropy(jnp.asarray(cos_inc)), 1.0)
     return (lambda clear, blocked: jnp.where(open_, clear, blocked)), law
 
@@ -131,7 +124,7 @@ def _split_at_torus_edge(cube, axes):
     mu, oa = axes[-1], axes[3]
     # One row of cos_inc per opening angle, aligned with axis 3 of the cube; a grid with an R
     # axis has it between the two.
-    dust_free = _on_dust_free_side(mu, oa[:, None])
+    dust_free = misses_torus(mu, oa[:, None])
     first = jnp.argmax(dust_free, axis=-1)
     lead, middle = (1, 1, 1, oa.shape[0]), (1,) * (cube.ndim - 6)
     dust_free = dust_free.reshape(*lead, *middle, mu.shape[0], 1)
@@ -212,7 +205,7 @@ def disc_inclination_quadrature(cos_inc_nodes, opening_angle_deg, order: int):
     **JIT/grad/vmap-safe**: yes; the panel count is static.
     """
     nodes = jnp.asarray(cos_inc_nodes)
-    edge = jnp.sin(jnp.radians(opening_angle_deg)) + _EDGE_TOL
+    edge = torus_edge_cos_inc(opening_angle_deg)
     edges = jnp.sort(jnp.append(nodes, edge))
     return inclination_quadrature_in(edges, "cos_inc", order)
 
@@ -1560,18 +1553,28 @@ def skirtor_disc_dust_ratio(
     # distorts the integrals → R ~10% off). PCHIP (node-EXACT) not triweight (a smoother):
     # the triweight kernel does not pass through grid nodes, distorting the disk/dust
     # *integral ratio* by ~10% even at exact-node params (R 2.45 vs CIGALE 2.22).
-    # One lookup per table: stacking them would copy whole cubes on every call.
-    def _read(table, cos_inc, window_map=None):
-        return interp_nd_pchip(
-            table,
+    # One read per inclination (#3884). The tables are joined on the nodes the read gathers,
+    # so no whole cube is copied; norm has no wavelength axis and gets a unit one.
+    norm_tables = () if norm_jax is None else (norm_jax[..., None],)
+    pick, law_i = _disc_side(agn_cos_inc, agn_oa_skirtor)
+
+    def _read(tables, cos_inc, join):
+        values = interp_nd_pchip(
+            (*tables, *norm_tables),
             axes,
             _native_point(cos_inc),
             extrapolate=_cos_inc_extrapolate(axes),
-            window_map=window_map,
+            window_map=lambda *windows: jnp.concatenate(join(*windows), axis=-1),
         )
+        n_native = wave_grid.shape[0]
+        return [values[start : start + n_native] for start in range(0, values.size, n_native)]
 
-    dust_i_n = _read(dust_jax, agn_cos_inc)
-    disk_0_n = _read(disk_jax, 1.0)  # face-on
+    dust_i_n, disc_i_n, *norm_i = _read(
+        (dust_jax, disc_clear_jax, disc_blocked_jax),
+        agn_cos_inc,
+        lambda dust, clear, blocked, *norm: (dust, pick(clear, blocked), *norm),
+    )
+    disk_0_n, *norm_0 = _read((disk_jax,), 1.0, lambda *windows: windows)  # face-on
 
     # --- R on the native template grid (CIGALE convention) ---
     # Bring the analytic disc shape + reddening onto the native grid.
@@ -1592,8 +1595,7 @@ def skirtor_disc_dust_ratio(
     disk_analytic = shape_n * int_disk0
     # Physical disc ratio disc(i)/disc(0). It follows the dust-free trend up to the torus edge
     # and drops only there. Beyond the template's 1e7 A cut the cubes carry the last ratio (#1512).
-    pick, law_i = _disc_side(agn_cos_inc, agn_oa_skirtor)
-    phys_i = law_i * _read((disc_clear_jax, disc_blocked_jax), agn_cos_inc, pick)
+    phys_i = law_i * disc_i_n
 
     # Inclination normalization ``norm(0)/norm(i)``: the two records sit on different stored
     # scales (R64). Computed once and reused for incl_n and R_faceon below; 1.0 when norm is
@@ -1604,8 +1606,7 @@ def skirtor_disc_dust_ratio(
         # A non-positive interpolated norm can only come from an incompletely covered
         # regenerated grid (``norm = 0`` marks a cell with no template); degrade to 1.0
         # there rather than push an inf through every AGN component.
-        norm_i = _read(norm_jax, agn_cos_inc)
-        norm_0 = _read(norm_jax, 1.0)
+        (norm_i,), (norm_0,) = norm_i[0], norm_0[0]
         incl_norm_ratio = jnp.where(
             norm_i > 0.0,
             norm_0 / jnp.where(norm_i > 0.0, norm_i, 1.0),

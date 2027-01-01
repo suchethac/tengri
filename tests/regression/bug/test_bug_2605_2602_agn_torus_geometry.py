@@ -279,10 +279,10 @@ def test_fritz_disc_screen_is_the_library_at_the_half_angle(half):
 
 @pytest.mark.parametrize("half", _HALVES)
 def test_fritz_polar_mask_type1_limit_is_the_half_angle(half):
-    """The polar mask is the hard step at the Fritz half-angle: Type-1 weight 1 for i <= half."""
+    """The polar mask is the hard step at the Fritz half-angle: Type-1 weight 1 for i < half."""
     for i in (half - 15.0, half - 1.0, half, half + 1.0, half + 15.0):
         i = float(np.clip(i, 0.0, 90.0))
-        expected = float(i <= half)
+        expected = float(i < half)
         got = _fritz_polar_weight(i, half)
         assert got == pytest.approx(expected, abs=2e-3), (
             f"half={half}: polar Type-1 weight at i={i:g} deg is {got:.4f}, "
@@ -295,7 +295,7 @@ def test_skirtor_polar_mask_follows_the_torus_angle(oa):
     """With ``agn_polar_oa`` unset the cone's boundary is the torus's own, i = 90 - oa."""
     for i in (90.0 - oa - 12.0, 90.0 - oa - 1.0, 90.0 - oa, 90.0 - oa + 1.0, 90.0 - oa + 12.0):
         i = float(np.clip(i, 0.0, 90.0))
-        expected = float(i <= 90.0 - oa)
+        expected = float(i < 90.0 - oa)
         got = _skirtor_polar_weight(i, oa)
         assert got == pytest.approx(expected, abs=2e-3), (
             f"oa={oa}: polar Type-1 weight at i={i:g} deg is {got:.4f}, expected {expected:.4f}"
@@ -307,12 +307,12 @@ def test_skirtor_screen_and_polar_cone_share_the_torus_angle(i_deg):
     """One angle: the polar cone's hard Type-1 edge is at ``90 - oa``, the screen is the library's.
 
     The pair is checked as two statements about the one angle: the polar weight is the hard
-    step at ``90 - oa`` (1 for ``i <= 90 - oa``, 0 beyond), and the screen is the library's
+    step at ``90 - oa`` (1 for ``i < 90 - oa``, 0 from there on), and the screen is the library's
     ``R_n/eta`` at that ``oa``: equal to it at a library inclination, 1 between two dust-free
     ones, and between the neighboring values between two obscured ones.
     """
     oa = 40.0
-    expected_polar = float(i_deg <= 90.0 - oa)
+    expected_polar = float(i_deg < 90.0 - oa)
     assert _skirtor_polar_weight(i_deg, oa) == pytest.approx(expected_polar, abs=2e-3)
     got, library = _skirtor_screen(i_deg, oa)
     if i_deg % 10.0 == 0.0:
@@ -328,7 +328,8 @@ def test_skirtor_screen_and_polar_cone_share_the_torus_angle(i_deg):
 def test_explicit_polar_oa_overrides_the_torus_angle():
     """A positive ``agn_polar_oa`` is the one angle; it need not equal the torus's."""
     # polar boundary 90 - 40 = 50; the torus's own 90 - 70 = 20 would give weight 0 at both
-    assert _skirtor_polar_weight(50.0, 70.0, agn_polar_oa=40.0) == pytest.approx(1.0, abs=2e-3)
+    assert _skirtor_polar_weight(48.0, 70.0, agn_polar_oa=40.0) == pytest.approx(1.0, abs=2e-3)
+    assert _skirtor_polar_weight(50.0, 70.0, agn_polar_oa=40.0) == pytest.approx(0.0, abs=2e-3)
     assert _skirtor_polar_weight(52.0, 70.0, agn_polar_oa=40.0) == pytest.approx(0.0, abs=2e-3)
 
 

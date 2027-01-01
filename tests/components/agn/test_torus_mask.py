@@ -15,8 +15,8 @@ pytestmark = pytest.mark.bounds
 class TestType1Weight:
     """Tests for the hard Type-1/2 step mask.
 
-    The sightline is Type 1 (weight 1) when i <= 90 deg - theta_torus, i.e.
-    cos_inc >= sin(theta_torus); Type 2 (weight 0) otherwise.
+    The sightline is Type 1 (weight 1) when i < 90 deg - theta_torus, i.e.
+    cos_inc > sin(theta_torus); Type 2 (weight 0) otherwise.
     """
 
     def test_face_on_is_one(self):

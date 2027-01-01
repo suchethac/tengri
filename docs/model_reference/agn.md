@@ -63,7 +63,7 @@ L_\nu^{\rm AGN}(\theta) &= M_{\rm disc}(\theta)\,
 \end{aligned}
 
 $$ (eq-agn-total)
- where $M_{\rm disc}$ and $M_{\rm BLR}$ are hard Type 1/2 masks (Equation {eq}`eq-agn-mask`) that suppress the disc and BLR for Type 2 sightlines: weight 1 where $\cos i \ge \sin\Phi$ ($\Phi$ the torus half-opening angle from the equator), 0 otherwise; zero gradient in the inclination through the mask; the same convention as CIGALE. The NLR emission is isotropic (no mask). The total galaxy SED is the sum of the stellar component (with its own dust attenuation, HII nebular emission, and dust IR emission) and $L_\nu^{\rm AGN}$.
+ where $M_{\rm disc}$ and $M_{\rm BLR}$ are hard Type 1/2 masks (Equation {eq}`eq-agn-mask`) that suppress the disc and BLR for Type 2 sightlines: weight 1 where $\cos i > \sin\Phi$ ($\Phi$ the torus half-opening angle from the equator), 0 otherwise, so a sightline exactly at the edge is obscured; zero gradient in the inclination through the mask. CIGALE uses the same step, except that its `skirtor2016` module still applies polar reddening exactly at the edge. The NLR emission is isotropic (no mask). The total galaxy SED is the sum of the stellar component (with its own dust attenuation, HII nebular emission, and dust IR emission) and $L_\nu^{\rm AGN}$.
 
 #### Self-consistency chains.
 

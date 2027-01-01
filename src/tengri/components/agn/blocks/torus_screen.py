@@ -219,7 +219,7 @@ def torus_screen_transmission(
         k_lambda = smc_extinction_curve(wave)
         k_v = smc_extinction_curve(jnp.array([5500.0]))[0]
 
-    # Type-2 weight: 1 when edge-on (cos_inc < sin(oa)), 0 when face-on;
+    # Type-2 weight: 1 when edge-on (cos_inc <= sin(oa)), 0 when face-on;
     # the complement of the polar mask's Type-1 weight.
     type2 = 1.0 - type1_weight(cos_inc, oa_deg)
 
