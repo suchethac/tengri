@@ -428,7 +428,6 @@ def test_smooth_through_both_secants_zero_together(dtype):
     with jax.enable_x64(dtype == jnp.float64):
         h0 = jnp.array(1.0, dtype=dtype)
         h1 = jnp.array(1.0, dtype=dtype)
-        m1 = jnp.array(-1.0, dtype=dtype)
 
         ts = [1e-3, 1e-6]
         if dtype == jnp.float64:
@@ -437,7 +436,8 @@ def test_smooth_through_both_secants_zero_together(dtype):
 
         for t in ts:
             m0_val = jnp.array(t, dtype=dtype)
-            g = jax.grad(lambda m0_: _pchip_edge_slope(h0, h1, m0_, m1))(m0_val)
+            m1 = jnp.array(-t, dtype=dtype)
+            g = jax.grad(_pchip_edge_slope, argnums=2)(h0, h1, m0_val, m1)
             # grad-assert: finite-only — the claim is a NaN-free reverse pass; zero is correct
             assert jnp.isfinite(g), f"grad not finite for t={t}"
 
