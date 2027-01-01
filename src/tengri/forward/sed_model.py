@@ -4155,6 +4155,7 @@ class SEDModel(_ModelRuntime):
         param_map_deltas.append(self._init_metallicity(spec))
         self._validate_metallicity_bounds(spec.untied(), ssp_data)
         self._refuse_falling_metallicity_history(spec.untied())
+        self._refuse_psb_two_step_without_burst_age(spec.untied())
         self._warn_young_top_metallicity(spec.untied(), ssp_data)
         self._refuse_alpha_fe_without_alpha_axis(spec.untied(), ssp_data)
         self._warn_alpha_fe_unconstrained(spec.untied(), ssp_data)
@@ -5095,6 +5096,21 @@ class SEDModel(_ModelRuntime):
             "'all_params': FREE}; to free both, give 'logzsol_start' and "
             "'logzsol_final' priors that do not overlap, e.g. Uniform(-2.0, -1.0) "
             "and Uniform(-1.0, 0.2)."
+        )
+
+    @staticmethod
+    def _refuse_psb_two_step_without_burst_age(spec):
+        """Refuse ``psb_two_step`` unless the PSB burst-age parameter is in the spec."""
+        if spec.met_mode != "psb_two_step":
+            return
+        if "sfh_psb_burstage_gyr" in spec._distributions:
+            return
+        sfh_used = "+".join(spec.mean_sfh_type)
+        raise ParameterError(
+            f"met={{'type': 'psb_two_step'}}: the star formation history used is "
+            f"{sfh_used!r}, which has no burst age for the metallicity step. "
+            "Use met={'type': 'two_step'} and its step_age_gyr, or "
+            "sfh={'type': 'psb'}."
         )
 
     @staticmethod
