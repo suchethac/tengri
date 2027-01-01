@@ -10619,7 +10619,7 @@ class SEDModel(_ModelRuntime):
                     f"\n"
                     f"  1. Download or build with an SSP grid known to include "
                     f"nebular emission (a wNE grid), e.g. "
-                    f"tengri.download_ssp('ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0'). "
+                    f"tengri.download_ssp('mist_c3k_hr_chabrier_wNE'). "
                     f"\n"
                     f"  2. Add a separate nebular backend: "
                     f"neb={{'type': 'cue'}} or neb={{'type': 'cloudy_grid'}}. "
