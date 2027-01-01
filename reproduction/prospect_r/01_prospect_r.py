@@ -52,6 +52,7 @@ from reproduction.prospect_r._drivers import prospect_driver as P, units as U
 
 import tengri
 from tengri import DEFAULT, Fixed, SEDModel, Uniform, load_ssp_data
+from tengri.components.agn.skirtor import skirtor_components
 from tengri.utils.cosmology import age_at_z0_host
 from tengri.utils.physics_constants import C_CGS, L_SUN, LOG10_ZSUN
 
@@ -1379,21 +1380,39 @@ save_fig("prospect_r_08cont_nebular_params.png")
 #
 # ProSpect models AGN with Fritz et al. (2006) and SKIRTOR (Stalevski et al. 2012, 2016). ProSpect's
 # `SKIRTOR_interp` is compared against tengri's SKIRTOR at matched bolometric luminosity, pinned to ProSpect's
-# defaults (inclination 30°, opening angle 40°, optical depth 1, p=q=1) with the full bolometric routed to the
-# template (`agn_torus_frac=1`). The line-of-sight luminosities agree to 2% (tengri 1.02× ProSpect's lum).
+# defaults (`an=30`, `ct=40`, `rm=60`, `ta=1`, `p=q=1`) with the full bolometric routed to the
+# template (`agn_torus_frac=1`). The two codes define the geometry differently:
+#
+# - Viewing angle: ProSpect's `an` is 0° edge-on and 90° polar (`?SKIRTOR_interp`); tengri's `agn_inc_deg` is 0°
+#   face-on. So `agn_inc_deg = 90 - an`.
+# - Opening angle: ProSpect's `ct` grid runs from 20° to 160°, twice SKIRTOR's own 10° to 80°, which tengri's
+#   `agn_oa_deg` uses (measured from the equator). So `agn_oa_deg = ct/2`. ProSpect's help page calls `ct` only the
+#   opening angle of the torus, so the factor of 2 is inferred: from the two grid ranges, and from the match at the
+#   six nodes below.
+# - Radius ratio: `SKIRTOR_interp` evaluates its default `rm=60` at the last node of its grid, 30. So
+#   `agn_radius_ratio = 30`.
+#
+# The two spectra are given the same line-of-sight luminosity over the wavelengths both cover. ProSpect's template
+# starts at 10 Å and this tengri model's at 91 Å, the first wavelength of the stellar library: the model
+# does not extend its grid to the template's own, a limitation of `skirtor_stalevski`. About 13% of the template's
+# luminosity lies below 91 Å, so matching the full integrals instead would raise tengri by about 15% at every
+# wavelength.
 #
 # The panels show `νL_ν`, where the thermal bump is a true maximum. (In `L_ν`, a torus rises into the far-IR simply
 # because `L_ν = νL_ν · λ/c`, which is easy to misread.) Both the torus (peak 9.3 μm with 10 μm silicate) and the disc
-# shortward of approximately 1 μm track ProSpect: at 2000 Å the disc reads 1.07 times ProSpect. This uses
-# the **`skirtor_stalevski`** model, the published Stalevski (2016) radiative-transfer SED with no analytic-disc
-# substitution, reading the full-coverage SKIRTOR grid on the full `ta,p,q,oa,R,i` axes (fixing v3's two shortcuts:
-# R fixed at 20, total reconstructed as disk+dust). Three SKIRTOR models are swappable (`tengri.list_agn_models()`):
-# `skirtor_stalevski` (raw, 1.07× at 2000 Å), composable `disc.skirtor`+`torus.skirtor` (CIGALE's analytic disc plus
-# `norm=1/∫dust`), and deprecated monolithic `agn={'type':'skirtor'}` (power-law disc, ~0.28×). The residual to 1.0×
-# is a parameter-convention mismatch (ProSpect's `ct`/`rm` versus SKIRTOR's `oa`/`R`), not the disc/total treatment.
+# shortward of approximately 1 μm track ProSpect: at 2000 Å the disc reads 1.00 times ProSpect.
+# At ProSpect's own tabulated wavelengths from 100 Å to 300 μm the ratio stays within 0.997–1.003. Between them, in the
+# far infrared, linear interpolation across ProSpect's sparse grid lowers it by up to 4%. This uses
+# the **`skirtor_stalevski`** model, which sums the disc and dust spectra of the Stalevski et al. (2016) grid with no
+# analytic-disc substitution. The composable `disc.skirtor`+`torus.skirtor` pair follows CIGALE's `skirtor2016`
+# instead: it has an analytic disc, and `agn_torus_frac` sets the torus power. Its spectrum starts at 10 Å, like
+# ProSpect's. At the same line-of-sight luminosity and torus parameters it gives 0.64 times ProSpect at 2000 Å and
+# 4.4 times at 9.3 μm. The torus power causes most of this: dust carries 11% of the raw template's luminosity along this
+# line of sight, and 50% with the default `agn_torus_frac` of 0.5. With `agn_torus_frac` at 0.11 the ratios are 1.13 and
+# 1.00 (the cell below prints all of these), and the 13% left at 2000 Å comes from the analytic disc.
 # Tengri deprecates `skirtor_stalevski` as a public model name (it has no composable disc+torus recipe equivalent), and
-# this section selects it anyway on purpose: it is the one tengri model that reads ProSpect's own raw SKIRTOR total-SED
-# template rather than a composable reinterpretation of it, which is the deliberate comparison target here.
+# this section selects it anyway on purpose: it is the one tengri model that keeps SKIRTOR's
+# own disc, as ProSpect does, rather than replacing it with an analytic one.
 
 # %% [markdown]
 # **Verification Status:** CROSSVAL: Nenkova+08 (CLUMPY) torus
@@ -1407,11 +1426,11 @@ print(
 )
 
 # Pin tengri's SKIRTOR to ProSpect's `SKIRTOR_interp` defaults so the two read the
-# *same* point in the Stalevski (2016) library: inclination an=30° (`agn_inc_deg` = 30 —
-# a Type-1 sightline that looks into the polar cone and sees the disc), opening angle
-# ct=40°, optical depth ta=1, and p=q=1. `agn_log_lbol` is the 4π accretion power, while ProSpect's ``lum``
+# *same* point in the Stalevski (2016) library: viewing angle an=30° from the
+# equator (`agn_inc_deg` = 60, a sightline that clears the 20° torus and sees the disc), opening angle
+# ct=40° (`agn_oa_deg` = 20), optical depth ta=1, and p=q=1. `agn_log_lbol` is the 4π accretion power, while ProSpect's ``lum``
 # fixes the line-of-sight integral, so `agn_log_lbol` is set below by the LOS/4π factor measured from tengri.
-def _agn_model(log_lbol: float) -> SEDModel:
+def _agn_model(log_lbol: float, agn_type: str = "skirtor_stalevski", **agn_extra) -> SEDModel:
     return SEDModel.build(
         ssp_data=ssp,
         met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
@@ -1430,25 +1449,22 @@ def _agn_model(log_lbol: float) -> SEDModel:
             "tau_diff": Fixed(0.0),
             "all_params": Fixed(DEFAULT),
         },
-        # Raw-Stalevski SKIRTOR model. ProSpect's `SKIRTOR_interp` reads the
+        # SKIRTOR with its own disc. ProSpect's `SKIRTOR_interp` reads the
         # SKIRTOR template directly — the disc + torus as Stalevski's radiative
         # transfer computed them. tengri's `skirtor_stalevski` model does the same:
-        # it reads the published RT total from the faithful full-coverage grid
-        # (`scripts/build_skirtor_raw_grid.py`), no analytic-disc substitution, so it
-        # matches ProSpect to 1.07× at the 2000 Å disc and 9.3 µm at the torus
-        # peak. (The monolithic `agn={'type':'skirtor'}` pairs the torus with a
-        # *power-law* disc → 0.28×; the composable `disc.skirtor` uses CIGALE's
-        # analytic disc + `norm=1/∫dust` → ~0.86×, the right choice for reproducing
-        # CIGALE rather than the raw template. All three are swappable — see
-        # `tengri.list_agn_models()`.)
+        # it sums the SKIRTOR grid's own disc and dust spectra, with no analytic-disc
+        # substitution. The composable `disc.skirtor`+`torus.skirtor` pair has an analytic disc
+        # and a torus power set by `agn_torus_frac` instead: use it to reproduce CIGALE.
         agn={
-            "type": "skirtor_stalevski",
+            "type": agn_type,
             "agn_log_lbol": Fixed(log_lbol),
-            "agn_inc_deg": Fixed(30.0),  # ProSpect an=30°
-            "agn_oa_deg": Fixed(40.0),  # ProSpect ct=40°
+            "agn_inc_deg": Fixed(60.0),  # ProSpect an=30°, measured from the equator
+            "agn_oa_deg": Fixed(20.0),  # ProSpect ct=40° is the full opening angle
+            "agn_radius_ratio": Fixed(30.0),  # ProSpect rm=60 uses its last node, 30
             "agn_tau_skirtor": Fixed(1.0),  # ProSpect ta=1
             "agn_p_skirtor": Fixed(1.0),  # ProSpect p=1
             "agn_q_skirtor": Fixed(1.0),  # ProSpect q=1
+            **agn_extra,
             "all_params": Fixed(DEFAULT),
         },
         neb=NEB_FIDUCIAL, redshift=Fixed(0.0),
@@ -1457,28 +1473,42 @@ def _agn_model(log_lbol: float) -> SEDModel:
 # The SED is linear in 10**agn_log_lbol, so one probe build fixes the line-of-sight factor.
 # agn_log_lbol is the 4 pi accretion power (L_agn_bol); the LOS value is the frequency integral
 # of sed_agn along the sightline. Their ratio is the same at every normalization.
+# Both integrals use the same wavelengths: tengri's grid where ProSpect's template also has data.
 _s_probe = _agn_model(_agn_log_lbol).predict_state({})
-_nu_probe = U.C_ANGSTROM_PER_S / np.asarray(_s_probe.wave)[::-1]
-_los_probe = float(np.trapezoid(np.asarray(_s_probe.derived["sed_agn"])[::-1], _nu_probe))
-AGN_LOS_OVER_BOL = _los_probe / float(_s_probe.derived["L_agn_bol"])
-# Set agn_log_lbol so tengri's LOS luminosity equals ProSpect's lum (AGN_LUM_ERG).
-_agn_log_lbol_tengri = float(np.log10(AGN_LUM_ERG / U.L_SUN_ERG_PER_S) - np.log10(AGN_LOS_OVER_BOL))
+_w_probe = np.asarray(_s_probe.wave)
+_both9 = (_w_probe >= w_p9[0]) & (_w_probe <= w_p9[-1])
+_w_both9 = _w_probe[_both9]
+
+
+def _los_luminosity(l_nu: np.ndarray, wave: np.ndarray = _w_both9) -> float:
+    """Integrate L_nu [erg/s/Hz], given at `wave` [Å], over frequency [erg/s]."""
+    return float(np.trapezoid(l_nu[::-1], U.C_ANGSTROM_PER_S / wave[::-1]))
+
+
+_lbol_p9 = _los_luminosity(np.interp(_w_both9, w_p9, L_p9))
+AGN_LOS_OVER_BOL = _los_luminosity(np.asarray(_s_probe.derived["sed_agn"])[_both9]) / float(
+    _s_probe.derived["L_agn_bol"]
+)
+_agn_log_lbol_tengri = float(np.log10(_lbol_p9 / U.L_SUN_ERG_PER_S) - np.log10(AGN_LOS_OVER_BOL))
 m_agn = _agn_model(_agn_log_lbol_tengri)
 s_agn = m_agn.predict_state({})
 w_t9 = np.asarray(s_agn.wave)
 L_t9 = np.asarray(s_agn.derived["sed_agn"])
 
-# Compare the line-of-sight luminosity (ProSpect's lum normalization) and tengri's 4 pi L_agn_bol.
-_nu_p9 = U.C_ANGSTROM_PER_S / w_p9[::-1]
-_nu_t9 = U.C_ANGSTROM_PER_S / w_t9[::-1]
-_lbol_p9 = float(np.trapezoid(L_p9[::-1], _nu_p9))
-_lbol_t9 = float(np.trapezoid(L_t9[::-1], _nu_t9))
+# Compare the line-of-sight luminosity over the shared wavelengths and tengri's 4 pi L_agn_bol.
+_lbol_t9 = _los_luminosity(L_t9[_both9])
 _l4pi_t9 = float(s_agn.derived["L_agn_bol"])
-print(f"§9 ProSpect LOS luminosity (lum) {_lbol_p9:.2e} erg/s")
-print(f"§9 tengri LOS luminosity         {_lbol_t9:.2e} erg/s ({_lbol_t9 / _lbol_p9:.3f}× ProSpect)")
+print(f"§9 ProSpect LOS luminosity, λ ≥ {_w_both9[0]:.0f} Å {_lbol_p9:.2e} erg/s")
+print(f"§9 tengri LOS luminosity, same range    {_lbol_t9:.2e} erg/s ({_lbol_t9 / _lbol_p9:.3f}× ProSpect)")
 print(
     f"§9 tengri 4π L_agn_bol           {_l4pi_t9:.2e} erg/s; LOS/4π factor {AGN_LOS_OVER_BOL:.3f}; "
     f"agn_log_lbol {_agn_log_lbol_tengri:.3f}"
+)
+
+_short9 = 1.0 - _lbol_p9 / _los_luminosity(L_p9, w_p9)
+print(
+    f"§9 share of ProSpect's LOS luminosity below {_w_both9[0]:.0f} Å: {_short9:.1%}; matching the full "
+    f"integrals would raise tengri by {1.0 / (1.0 - _short9) - 1.0:.0%}"
 )
 
 # Disc continuum at a rest-UV anchor — where the two SKIRTOR reductions diverge.
@@ -1489,6 +1519,45 @@ print(
     f"§9 disc continuum νLν(2000 Å): ProSpect {_disc_p9:.2e}, "
     f"tengri {_disc_t9:.2e} ({_disc_t9 / _disc_p9:.2f}×)"
 )
+
+# Compare at ProSpect's own wavelengths, so interpolation across its sparse far-infrared grid does not enter.
+_nodes9 = w_p9[(w_p9 >= 100.0) & (w_p9 <= 3.0e6)]
+_ratio9 = np.interp(_nodes9, w_t9, L_t9) / L_p9[(w_p9 >= 100.0) & (w_p9 <= 3.0e6)]
+print(
+    f"§9 tengri / ProSpect at ProSpect's {_nodes9.size} wavelengths, 100 Å–300 μm: "
+    f"median {np.median(_ratio9):.4f}, range {_ratio9.min():.4f}–{_ratio9.max():.4f}"
+)
+
+# The same comparison on every tengri wavelength in that range, where ProSpect's sparse grid is interpolated.
+_dense9 = (w_t9 >= 100.0) & (w_t9 <= 3.0e6)
+_ratio_dense9 = L_t9[_dense9] / np.interp(w_t9[_dense9], w_p9, L_p9)
+print(
+    f"§9 same ratio on tengri's {_dense9.sum()} wavelengths (ProSpect interpolated): "
+    f"range {_ratio_dense9.min():.3f}–{_ratio_dense9.max():.3f}, "
+    f"largest departure at {w_t9[_dense9][np.argmax(np.abs(_ratio_dense9 - 1.0))] / 1e4:.3g} μm"
+)
+
+# The composable pair at the same sightline, torus parameters and line-of-sight luminosity. The dust share is
+# the raw grid's dust over its disc plus dust along this sightline.
+_raw9 = skirtor_components(
+    w_p9, _agn_log_lbol, frac_agn=1.0, agn_cos_inc=0.5, agn_oa_skirtor=20.0, agn_radius_ratio=30.0,
+    agn_tau_skirtor=1.0, agn_p_skirtor=1.0, agn_q_skirtor=1.0,
+)
+_dust9 = _los_luminosity(np.asarray(_raw9.dust), w_p9)
+_dust_share9 = _dust9 / (_dust9 + _los_luminosity(np.asarray(_raw9.disk), w_p9))
+print(f"§9 dust share of the raw SKIRTOR template along this sightline: {_dust_share9:.1%}")
+for _frac9 in (0.5, _dust_share9):
+    _s_c = _agn_model(_agn_log_lbol, "skirtor", agn_torus_frac=Fixed(_frac9)).predict_state({})
+    _w_c, _L_c = np.asarray(_s_c.wave), np.asarray(_s_c.derived["sed_agn"])
+    _in_c = (_w_c >= w_p9[0]) & (_w_c <= w_p9[-1])
+    _L_c = _L_c * _los_luminosity(np.interp(_w_c[_in_c], w_p9, L_p9), _w_c[_in_c]) / _los_luminosity(
+        _L_c[_in_c], _w_c[_in_c]
+    )
+    _r_uv, _r_ir = (np.interp(_x, _w_c, _L_c) / np.interp(_x, w_p9, L_p9) for _x in (_uv9, 9.3e4))
+    print(
+        f"§9 disc.skirtor + torus.skirtor, agn_torus_frac={_frac9:.2f}: "
+        f"{_r_uv:.2f}× ProSpect at 2000 Å, {_r_ir:.2f}× at 9.3 μm"
+    )
 
 # νL_ν = L_ν · c/λ — the torus thermal bump is a true peak in this quantity.
 nuLnu_p = L_p9 * U.C_ANGSTROM_PER_S / w_p9
@@ -1501,10 +1570,13 @@ nuLnu_t = L_t9 * U.C_ANGSTROM_PER_S / w_t9
 # `SKIRTOR_interp`, plus three Fritz et al. (2006) nodes against `Fritz_interp`. Tengri has an exact composable
 # equivalent for the latter (`torus={"type": "fritz"}`), matching ProSpect's `AGNct`/`AGNrm`/`AGNan`/`AGNta`/`AGNal`/
 # `AGNbe` one-to-one (`AGNal`→`gamma`, `AGNbe`→`beta`). Both curves are peak-normalized over 1–100 μm, so the
-# comparison is shape, not normalization. SKIRTOR tracks ProSpect near its default inclination and diverges at the
-# grazing an=0° node, where the raw template's edge-on disc term is small on both sides. Fritz sits at a stable ~0.3×:
-# the composable torus block pairs with tengri's own disc rather than ProSpect's combined template, as with the
-# deprecated monolithic SKIRTOR/power-law-disc pairing above.
+# comparison is shape, not normalization. The six SKIRTOR nodes (all at `p=q=1`) agree to 0.4% at every wavelength in
+# that range.
+#
+# The Fritz medians are 0.92, 0.99 and 0.51, and the shapes differ. This tengri build has a torus and no disc.
+# ProSpect's curves continue below 1 μm where tengri's fall away, which suggests that its Fritz template includes the
+# central source. That is inferred from the shape of the curves, not taken from ProSpect's documentation. The ratio also
+# departs from 1 between 2 and 40 μm; this page does not separate how much of that a central source would explain.
 
 # %%
 m_skirtor_sweep = SEDModel.build(
@@ -1533,6 +1605,7 @@ m_skirtor_sweep = SEDModel.build(
         "agn_tau_skirtor": Uniform(0.1, 11.0, default=1.0),
         "agn_p_skirtor": Fixed(1.0),
         "agn_q_skirtor": Fixed(1.0),
+        "agn_radius_ratio": Fixed(30.0),
         "all_params": Fixed(DEFAULT),
     },
     neb=NEB_FIDUCIAL,
@@ -1548,8 +1621,9 @@ for _ct, _an, _ta in SKIRTOR_NODES:
     _s = m_skirtor_sweep.predict_state(
         {
             "agn_log_lbol": _log_lbol,
-            "agn_inc_deg": float(_an),
-            "agn_oa_deg": float(_ct),
+            # ProSpect's an is 0 deg edge-on; its ct is the full opening angle.
+            "agn_inc_deg": 90.0 - float(_an),
+            "agn_oa_deg": float(_ct) / 2.0,
             "agn_tau_skirtor": float(_ta),
         }
     )
@@ -1947,7 +2021,7 @@ plt.show()
 # | Attenuation applied | §5 cont'd | 6 (τ_screen×τ_birth) | 0.997–0.998× median (bands to 0.972×) | UV_TO_NIR bands |
 # | Dust IR | §6 cont'd | 4 (α) | 0.826–0.881× median | IR_BANDS |
 # | Nebular | §8 cont'd | 6 (logU×Z_gas) | line-ratio dependent | Hα, Hβ, [O III], [O II] |
-# | AGN SKIRTOR | §9 cont'd | 6 (ct,an,ta) | 0.992–1.110× median | peak-norm, 1–100 μm |
+# | AGN SKIRTOR | §9 cont'd | 6 (ct,an,ta) | 1.000× median | peak-norm, 1–100 μm |
 # | AGN Fritz | §9 cont'd | 3 (ct,an,ta,al,be) | 0.513–0.989× median | peak-norm, 1–100 μm |
 # | Radio | §11 cont'd | 6 (q_IR×α_SF) | 0.415–1.745× (band ratios) | VLA/ALMA bands |
 # | IGM | §12 cont'd | 4 (z) | ~1.00× median | T(λ), 850–1216 Å |
@@ -1956,8 +2030,8 @@ plt.show()
 # reproduced by tengri's `massmap_lin` mode: the two agree to a couple of percent at half-mass. The one genuine
 # difference is nebular emission (§8), a deliberate disagreement between two photoionization grids. ProSpect's EMILES
 # library has no tengri equivalent; Fritz (2006) does (`torus={"type": "fritz"}`), and section 9 continued compares it
-# directly. The composable torus block pairs with tengri's own disc rather than ProSpect's combined disc+torus template,
-# holding at approximately 0.3 times across the swept nodes.
+# directly: the medians over 1–100 μm are 0.51 to 0.99 times ProSpect, comparing tengri's torus alone with a template
+# that appears to include the central source.
 
 # %% [markdown]
 # **Verification Status:** PARTIAL (68/126): Absolute SED normalization

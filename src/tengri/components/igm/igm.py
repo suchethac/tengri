@@ -370,6 +370,11 @@ def _tau_lc_dla(
 #: Redshift below which the CGM is treated as ionized and has no damping wing.
 CGM_WING_MIN_Z = 5.0
 
+#: The published N_HI(z) relation is calibrated at z >= 6 and switched off below. Its wing
+#: rises linearly between these two redshifts, so band fluxes have no jump at z = 6.
+CGM_FADE_START_Z = 5.8
+CGM_FADE_END_Z = 6.0
+
 
 def _cgm_damping_wing_tau(
     wave_obs: jnp.ndarray,
@@ -380,7 +385,7 @@ def _cgm_damping_wing_tau(
 ) -> jnp.ndarray:
     r"""CGM damping wing optical depth from neutral hydrogen (Asada et al. 2025).
 
-    At z > 5, neutral hydrogen in the circumgalactic medium produces a redward
+    Toward reionization, neutral hydrogen in the circumgalactic medium produces a redward
     Lyα damping wing on top of the Inoue+2014 mean IGM. The cross-section is the
     Miralda-Escudé (1998) Eq. 1 frequency-dependent form (Totani et al. 2006), and the column-density
     evolution defaults to the Asada+2025 paper sigmoid (Eq. 2). Closes #502.
@@ -396,8 +401,8 @@ def _cgm_damping_wing_tau(
         :math:`N_{\rm HI}(z) = 10^{\rm log\_nhi} / (1 + e^{-(z-z_{\rm mid})/dz})`.
         If any of the three is supplied the legacy form is used; otherwise the
         Asada+2025 paper sigmoid is applied with the published coefficients.
-        ``dz`` must be positive. The optical depth is zero at ``z_source`` ≤ 5 in
-        both forms, so the three have no effect there.
+        ``dz`` must be positive. The legacy form acts from ``z_source`` = 5 (the optical
+        depth is zero at or below it); the published form acts from 5.8, see Notes.
 
     Returns
     -------
@@ -411,6 +416,17 @@ def _cgm_damping_wing_tau(
     .. math::
 
         \log_{10} N_{\rm HI}(z) = \frac{3.592}{1 + e^{-1.841(z - 6)}} + 18.001
+
+    It is calibrated at :math:`z \ge 6`, and Asada et al. switch it off below. Approximation
+    of that switch: the optical depth of the published relation is multiplied by
+
+    .. math::
+
+        w(z) = \min\left[1, \max\left(0, \frac{z - 5.8}{0.2}\right)\right]
+
+    so that band fluxes are continuous in redshift; a free-redshift fit would see a jump at
+    :math:`z = 6`. The ramp is tengri's own choice, exact at :math:`z \ge 6` and
+    :math:`z \le 5.8`. It does not apply to a column density the caller supplies.
 
     and the Lyα damping-wing cross-section (Miralda-Escudé 1998, Eq. 1) is
 
@@ -458,10 +474,12 @@ def _cgm_damping_wing_tau(
         log_nhi_eff = 21.0 if log_nhi is None else log_nhi
         # ``sigmoid`` keeps the gradient finite far below ``z_mid``, where exp(-x) overflows.
         n_hi = 10.0**log_nhi_eff * jax.nn.sigmoid((z_source - z_mid_eff) / dz_eff)
+        n_hi = jnp.where(z_source > CGM_WING_MIN_Z, n_hi, 0.0)
     else:
         # Asada+2025 Eq. 2 coefficients (paper sigmoid).
         log_nhi_z = 3.592 / (1.0 + jnp.exp(-1.841 * (z_source - 6.0))) + 18.001
-        n_hi = 10.0**log_nhi_z
+        fade_in = (z_source - CGM_FADE_START_Z) / (CGM_FADE_END_Z - CGM_FADE_START_Z)
+        n_hi = 10.0**log_nhi_z * jnp.clip(fade_in, 0.0, 1.0)
 
     # The Totani+06 cross-section is in the CGM rest frame (≈ source rest frame).
     # An observed-frame photon at wave_obs absorbs in the CGM at rest wavelength
@@ -484,11 +502,9 @@ def _cgm_damping_wing_tau(
     denominator = 4.0 * jnp.pi**2 * x_off**2 + a_ratio**2 * nu_ratio**6 / 4.0
     sigma_dw = prefactor / _NU_LYA * numerator / denominator
 
-    # Damping wing is redward of Lyα-at-source and only matters at z > 5
-    # (below this the CGM is essentially ionized).
+    # The damping wing is redward of Lyα at the source.
     tau = n_hi * sigma_dw
     tau = jnp.where(wave_obs > lya_obs, tau, 0.0)
-    tau = jnp.where(z_source > CGM_WING_MIN_Z, tau, 0.0)
     return jnp.clip(tau, min=0.0)
 
 
@@ -518,7 +534,8 @@ def igm_transmission(
     z_source : float
         Redshift of the source galaxy. [dimensionless]
     add_cgm : bool, optional
-        If True, add CGM damping wing absorption (Asada et al. 2025) at z > 5.
+        If True, add CGM damping wing absorption (Asada et al. 2025): from z = 5.8, at full
+        strength from z = 6, or from z = 5 when any ``cgm_*`` value is given.
         Default: False (experimental feature, not yet fully validated against observations).
     cgm_z_mid : float, optional
         Redshift midpoint of the sigmoid column density evolution. [dimensionless]
@@ -572,10 +589,12 @@ def igm_transmission(
 
         T_{\rm IGM}(\lambda_{\rm obs}, z_s) = \exp[-\tau_{\rm IGM}(\lambda_{\rm obs}, z_s)]
 
-    **High-redshift extension (z > 5)**: When ``add_cgm=True``, CGM damping wing absorption
+    **High-redshift extension**: When ``add_cgm=True``, CGM damping wing absorption
     (Asada et al. 2025) is added, modeling neutral hydrogen in the circumgalactic medium.
-    This affects wavelengths redward of Lyman-alpha at the source redshift and is important
-    for z > 5 galaxies.
+    This affects wavelengths redward of Lyman-alpha at the source redshift. The published
+    column-density relation is calibrated at z >= 6; its wing fades in linearly over
+    5.8 < z < 6 (approximation, see :func:`_cgm_damping_wing_tau`). A column density given
+    through ``cgm_*`` acts from z = 5 without that fade-in.
 
     **Approximations**:
 
@@ -608,7 +627,7 @@ def igm_transmission(
         + _tau_lc_dla(wave_obs, z_source)
     )
 
-    # CGM damping wing (Asada+2025): additional absorption at z > 5
+    # CGM damping wing (Asada+2025)
     tau_cgm = jnp.where(
         add_cgm,
         _cgm_damping_wing_tau(wave_obs, z_source, cgm_z_mid, cgm_dz, cgm_log_nhi),
@@ -880,8 +899,9 @@ def igm_transmission_madau(
     components: Lyman-series line absorption (eq. 14), Lyman-continuum
     absorption (eq. 16), and metal-line blanketing (eq. 15).
     It is one of four IGM models in tengri (``'inoue14'``, ``'madau'``,
-    ``'meiksin06'``, ``'asada25'``); the default is :func:`igm_transmission`
-    (Inoue+2014), which includes 39 lines and DLA contributions.
+    ``'meiksin06'``, ``'asada25'``); the default, ``'asada25'``, is the
+    Inoue+2014 mean (:func:`igm_transmission`: 39 lines and DLA contributions) with the
+    Asada+2025 damping wing.
 
     Parameters
     ----------
@@ -1026,6 +1046,10 @@ def igm_transmission_asada25(wave_obs: jnp.ndarray, z: float, **kwargs: object) 
 
     Notes
     -----
+    Identical to ``'inoue14'`` at z <= 5.8. The published relation is calibrated at z >= 6;
+    the wing fades in linearly over 5.8 < z < 6 (approximation, tengri's own choice) so that
+    band fluxes do not jump at z = 6.
+
     **JIT-compatible**: yes, delegates to :func:`igm_transmission`.
     """
     del kwargs

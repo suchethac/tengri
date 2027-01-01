@@ -931,6 +931,20 @@ def _model_at_override_values(model, params_override, approx):
         and hasattr(getattr(seds[0], "sed", seds[0]), "with_approx")
     )
     if not values or not (has_tables or gets_tables):
+        # The rebuild below runs the build checks; this path does not rebuild,
+        # so we manually trigger the falling-metallicity-history check.
+        if values:
+            for s in seds:
+                sed = getattr(s, "sed", s)
+                if not (
+                    hasattr(sed, "_refuse_falling_metallicity_history") and hasattr(sed, "spec")
+                ):
+                    continue
+                spec = sed.spec
+                for name, value in values.items():
+                    if name in spec.get_fixed_values():
+                        spec = spec.with_fixed_value(name, value)
+                sed._refuse_falling_metallicity_history(spec.untied())
         return model
     if not hasattr(model, "with_fixed_values"):
         raise NotImplementedError(

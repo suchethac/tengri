@@ -42,14 +42,14 @@ re-run something (delete or move to "done").
 
 - [ ] **`components`** — per-component timings. Useful to re-run when
   any component's internal kernel changes.
-- [ ] **`precompute_analytic`** / **`precompute_quad`** — accuracy /
-  cost trade-offs for precompute kernels. Re-run when precompute
+- [ ] **`precompute_analytic`** — accuracy / cost trade-offs for the
+  analytic precompute kernel. Re-run when precompute
   registry changes.
 - [ ] **`adam_vs_lbfgs`** — MAP optimizer head-to-head; numbers move
   only when optax versions change.
 - [ ] **`cue`** — Cue emulator timing in isolation. Stable unless
   Cue weights are repacked.
-- [ ] **`ztable_interp`** — metallicity-table interp kernel. Stable.
+- [ ] **`ztable_interp`** — redshift-table interpolation accuracy. Stable.
 - [ ] **`loss_timing`** — log-posterior timing. Stable unless the
   parameter set changes.
 

@@ -262,7 +262,12 @@ _NEBULAR_TEMPLATES: dict[str, tuple[tuple[str, str, float], ...]] = {
 
 _AGN_MODEL_TEMPLATES: dict[str, tuple[tuple[str, str, float], ...]] = {
     # QSOgen / GRAHSP / Richards2006 are analytic, they evaluate on whatever
-    # wavelength grid they're handed. Nothing to declare here yet.
+    # wavelength grid they're handed, so they declare nothing here.
+    # The v4 grid is the one the model reads when it is installed.
+    "skirtor_stalevski": (
+        ("skirtor_raw_v4.h5", "wavelength", 1.0),
+        *_AGN_TORUS_TEMPLATES["skirtor"],
+    ),
 }
 
 
@@ -530,8 +535,8 @@ def native_wave_agn_model(model: str | None) -> np.ndarray | None:
 
     Most AGN models (QSOgen, GRAHSP, Richards2006, the parametric
     ``multicolor_agn``) are analytic and evaluate on whatever wavelength
-    grid is supplied, they contribute nothing here. The dispatch table is
-    kept for symmetry / future extensions.
+    grid is supplied, they contribute nothing here. ``skirtor_stalevski``
+    returns its template's grid.
     """
     if model is None:
         return None

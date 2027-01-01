@@ -27,7 +27,7 @@
 #       10-band photometry (GALEX FUV/NUV + SDSS ugriz + 2MASS JHKs) at 5%
 #       noise, K=1, both methods, all N. This is the run where σ_PSD and
 #       τ_PSD posteriors actually tighten with N — the figure's bottom row.
-#       Writes to data/vi_scaling_benchmark_rich.json (separate from basic).
+#       Writes to bench/results/vi_scaling_benchmark_rich.json (separate from basic).
 #
 #   5_render_basic_figure
 #       Render analysis/figures/vi_scaling.{png,pdf} from basic JSON.

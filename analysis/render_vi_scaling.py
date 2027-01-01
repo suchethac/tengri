@@ -29,10 +29,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-RESULTS_PATH_BASIC = REPO_ROOT / "data" / "vi_scaling_benchmark.json"
-RESULTS_PATH_RICH = REPO_ROOT / "data" / "vi_scaling_benchmark_rich.json"
-RESULTS_PATH_SPEC = REPO_ROOT / "data" / "vi_scaling_benchmark_spec.json"
-RESULTS_PATH_JOINT = REPO_ROOT / "data" / "vi_scaling_benchmark_joint.json"
+RESULTS_PATH_BASIC = REPO_ROOT / "bench" / "results" / "vi_scaling_benchmark.json"
+RESULTS_PATH_RICH = REPO_ROOT / "bench" / "results" / "vi_scaling_benchmark_rich.json"
+RESULTS_PATH_SPEC = REPO_ROOT / "bench" / "results" / "vi_scaling_benchmark_spec.json"
+RESULTS_PATH_JOINT = REPO_ROOT / "bench" / "results" / "vi_scaling_benchmark_joint.json"
 FIG_DIR = REPO_ROOT / "analysis" / "figures"
 WATCH_S = 60
 

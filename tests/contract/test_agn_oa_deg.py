@@ -356,12 +356,11 @@ def _flat_preset_sed(ssp, **agn):
             redshift=Fixed(0.0),
             agn_model="skirtor",
             agn_log_lbol=Fixed(12.0),
-            agn_inc_deg=Fixed(30.0),
             agn_ir_frac=Fixed(0.0),
             **agn,
         )
         model = tengri.SEDModel(spec, ssp)
-        return _rest_sed(model, {})
+        return np.asarray(model._predict_rest_sed({}).sed)
 
 
 def test_preset_name_on_a_flat_spec_reads_agn_oa_deg(ssp_data_wne):

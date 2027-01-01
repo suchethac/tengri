@@ -611,6 +611,48 @@ def _synthesizer_line_ids_by_wavelength(ids, wavelengths) -> tuple[str, ...]:
 #: Solar mass of the Synthesizer grids [kg]: their ``mass[0]`` is exactly 1e8 Msun with it.
 SYNTHESIZER_M_SUN_KG = 1.98841586e30
 
+#: Older axis name tengri reads -> plural name current Synthesizer downloads use for the
+#: same axis (identical values, units and order).
+_SYNTHESIZER_AXIS_NEW_NAMES = {
+    "mass": "masses",
+    "accretion_rate_eddington": "accretion_rates_eddington",
+    "cosine_inclination": "cosine_inclinations",
+    "metallicities": "metallicities",
+    "ionisation_parameter": "ionisation_parameters",
+    "hydrogen_density": "hydrogen_densities",
+}
+
+
+def read_synthesizer_axis(f, name: str) -> np.ndarray:
+    """Read one axis of a Synthesizer AGN grid as float64.
+
+    Parameters
+    ----------
+    f : h5py.File
+        Open grid file with an ``axes`` group.
+    name : str
+        Older axis name (a key of ``_SYNTHESIZER_AXIS_NEW_NAMES``).
+
+    Returns
+    -------
+    ndarray
+        The axis values, read from ``axes/<name>`` or else ``axes/<plural name>``.
+
+    Raises
+    ------
+    KeyError
+        If the file holds neither name.
+    """
+    axes = f["axes"]
+    new_name = _SYNTHESIZER_AXIS_NEW_NAMES[name]
+    if name in axes:
+        key = name
+    elif new_name in axes:
+        key = new_name
+    else:
+        raise KeyError(f"Synthesizer AGN grid has no axis '{name}' or '{new_name}' under axes/.")
+    return np.asarray(axes[key][:], dtype=np.float64)
+
 
 def _load_synthesizer_nlr_grid(filepath: str | Path) -> SynthesizerGridData:
     """Load Synthesizer CLOUDY c23.01 AGN NLR grid from HDF5.
@@ -652,12 +694,12 @@ def _load_synthesizer_nlr_grid(filepath: str | Path) -> SynthesizerGridData:
     # arrays: the masses [kg] and the 1e-99 line floor do not fit in float32.
     with h5py.File(filepath, "r") as f:
         # Load axes: order from root attributes is preserved in the grid
-        mass_kg = np.asarray(f["axes"]["mass"][:], dtype=np.float64)
-        eddington = np.asarray(f["axes"]["accretion_rate_eddington"][:], dtype=np.float64)
-        cosine_inc = np.asarray(f["axes"]["cosine_inclination"][:], dtype=np.float64)
-        metallicities = np.asarray(f["axes"]["metallicities"][:], dtype=np.float64)
-        ionU = np.asarray(f["axes"]["ionisation_parameter"][:], dtype=np.float64)
-        nH = np.asarray(f["axes"]["hydrogen_density"][:], dtype=np.float64)
+        mass_kg = read_synthesizer_axis(f, "mass")
+        eddington = read_synthesizer_axis(f, "accretion_rate_eddington")
+        cosine_inc = read_synthesizer_axis(f, "cosine_inclination")
+        metallicities = read_synthesizer_axis(f, "metallicities")
+        ionU = read_synthesizer_axis(f, "ionisation_parameter")
+        nH = read_synthesizer_axis(f, "hydrogen_density")
 
         # Convert to log10 where appropriate. The grid stores BH mass in kg; the
         # backend's API uses log10(M_sun) (and its defaults assume it), so convert

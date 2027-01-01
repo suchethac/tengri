@@ -194,21 +194,21 @@ def test_a_second_build_reads_the_ratio_table_from_disk(ssp, filters, cache_on, 
 def test_exact_fold_cache_version_and_shape_are_enforced(ssp, filters, cache_on, monkeypatch):
     z_grid = np.array([1.5, PROBE_Z])
     first = _table(ssp, filters, z_grid, lyc_gate=True)
+    key_v7 = _subband_cache.exact_fold_key(
+        ssp, _bands(filters, lyc_gate=True), z_grid, igm_model=IGM_MODEL
+    )
+    monkeypatch.setattr(_subband_cache, "_EXACT_FOLD_CACHE_VERSION", 6)
     key_v6 = _subband_cache.exact_fold_key(
         ssp, _bands(filters, lyc_gate=True), z_grid, igm_model=IGM_MODEL
     )
-    monkeypatch.setattr(_subband_cache, "_EXACT_FOLD_CACHE_VERSION", 5)
-    key_v5 = _subband_cache.exact_fold_key(
-        ssp, _bands(filters, lyc_gate=True), z_grid, igm_model=IGM_MODEL
-    )
-    assert key_v5 != key_v6
+    assert key_v6 != key_v7
 
-    monkeypatch.setattr(_subband_cache, "_EXACT_FOLD_CACHE_VERSION", 6)
+    monkeypatch.setattr(_subband_cache, "_EXACT_FOLD_CACHE_VERSION", 7)
     stale = np.zeros((4, *first.phi.shape), dtype=np.float64)
-    _subband_cache.store(key_v6, stale, prefix=_subband_cache.EXACT_FOLD_PREFIX)
+    _subband_cache.store(key_v7, stale, prefix=_subband_cache.EXACT_FOLD_PREFIX)
     with pytest.raises(ValueError, match="shape"):
         _subband_cache.load(
-            key_v6,
+            key_v7,
             prefix=_subband_cache.EXACT_FOLD_PREFIX,
             expected_shape=(2, *first.phi.shape),
         )
