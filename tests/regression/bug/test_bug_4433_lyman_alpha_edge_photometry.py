@@ -166,6 +166,7 @@ def test_redshift_gradient_is_smooth_as_the_step_crosses_a_filter_edge(ssp_with_
         (jax.vmap(log_flux)(zs + step) - jax.vmap(log_flux)(zs - step)) / (2 * step)
     )
     assert np.all(np.isfinite(grads))
+    assert np.any(grads != 0.0), "the band flux must respond to redshift"
     np.testing.assert_allclose(grads, diffs, rtol=1e-3, atol=3e-3)
     assert np.max(np.abs(np.diff(grads))) < 0.4
 
