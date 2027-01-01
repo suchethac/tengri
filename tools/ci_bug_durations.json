@@ -549,7 +549,6 @@
 "tests/regression/bug/test_bug_posterior_diagnostics.py": 0.3,
 "tests/regression/bug/test_bug_probe_chain_tracer_leak.py": 6.9,
 "tests/regression/bug/test_bug_profile_mass_salt_stable.py": 16.1,
-"tests/regression/bug/test_bug_psb_burstage_declared_default.py": 0.0,
 "tests/regression/bug/test_bug_radio_empirical_q_total.py": 112.1,
 "tests/regression/bug/test_bug_radio_redundant.py": 0.2,
 "tests/regression/bug/test_bug_regressions_2026.py": 9.1,

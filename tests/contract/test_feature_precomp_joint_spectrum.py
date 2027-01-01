@@ -9,7 +9,10 @@ materialized (``must_materialize_sed``), so the grid never zeroes the continuum 
 spectrum reads, and the LUT photometry reads the nebular filter photometry the grid
 serves.
 
-Pinned here, on a template with a spectrum, a Cue nebular and a free redshift:
+The template uses Gutkin16 because its lines per ionizing photon do not depend on stellar
+age, so the grid may be served at a free redshift. Cue's do, and it is refused there (#4569).
+
+Pinned here, on a template with a spectrum, a Gutkin16 nebular and a free redshift:
 
 * the per-galaxy joint photometry equals the batched path's photometry for one galaxy;
 * it differs from the exact projector beyond round-off and agrees with it within the
@@ -18,7 +21,7 @@ Pinned here, on a template with a spectrum, a Cue nebular and a free redshift:
   nebular continuum it reads is non-zero;
 * the float64 gradient of the joint photometry is finite and non-zero.
 
-Runs on the bare-stellar FSPS SSP (``ssp_data_fsps``), which Cue requires.
+Runs on the bare-stellar FSPS SSP (``ssp_data_fsps``), which the nebular grid requires.
 """
 
 from __future__ import annotations
@@ -72,7 +75,7 @@ def _filters():
 
 
 def _template(ssp, *, approx=None):
-    """Joint photometry+spectrum model with a Cue nebular and a free redshift."""
+    """Joint photometry+spectrum model with a Gutkin16 nebular and a free redshift."""
     observation = Observation(
         spectroscopy=Spectroscopy(
             wave_obs=jnp.asarray(_WAVE),
@@ -87,8 +90,13 @@ def _template(ssp, *, approx=None):
         observation=observation,
         sfh={"type": "delayed", "all_params": Fixed(DEFAULT), _MASS: Uniform(9.0, 11.0)},
         dust_attenuation={"type": "none"},
-        # the FeaturePrecomp table serves composite Cue only (#3573)
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "ionizing_combine": "composite"},
+        # Cue is refused at a free redshift (#4569); see the module docstring.
+        neb={
+            "type": "gutkin16",
+            "all_params": Fixed(DEFAULT),
+            "neb_logU": Uniform(-4.0, -1.0),
+            "neb_logZ_gas": Uniform(-1.5, 0.3),
+        },
         redshift=Uniform(0.0, 0.5),
         **kwargs,
     )

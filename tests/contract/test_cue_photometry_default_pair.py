@@ -174,7 +174,13 @@ def _batch_state(model, data_type="photometry"):
 )
 def test_fitter_auto_takes_pair_for_cue_photometry(built, data, label, dust, free_z, ir):
     model = built(dust=dust, ir=ir, free_z=free_z)
-    assert _pair(_fitter_state(model, data)), label
+    state = _fitter_state(model, data)
+    if label == "dusty_free_z":
+        assert state.wave_precomp and not state.feature_precomp, label
+        decline = model._band_tables["approx"]["feature_precomp"]
+        assert "redshift" in decline.reason
+    else:
+        assert _pair(state), label
 
 
 def test_fitter_auto_keeps_wave_only_when_grid_bakes_a_free_parameter(ssp, data):

@@ -334,6 +334,10 @@ class Gutkin16Backend(NebularBackendDefaults):
     line_fraction_policy: ClassVar[bool] = False
     reads: ClassVar[tuple[str, ...]] = ("lnu_age", "ssp_ages_yr")
     carries_freefree: ClassVar[bool] = True
+    #: The grid tabulates one age average, so per-photon lines do not vary with the history
+    #: while stars older than 100 Myr, left out of the lines, emit no ionizing light. That
+    #: depends on the SSP; the per-Q_H table's shape probe checks it (#3526, #4569).
+    line_per_qh_depends_on_age: ClassVar[bool] = False
     additive: ClassVar[bool] = True
     requires_instance: ClassVar[bool] = True
     caches_filters: ClassVar[bool] = True

@@ -884,7 +884,7 @@ class FeaturePrecomp:
 
     * **Cue** (and any backend publishing discrete line luminosities). Lines are
       linear in the ionizing photon rate, :math:`L_{\rm line} = Q_H \times
-      \ell(\theta)`, with :math:`\ell` independent of the SFH *shape*. A grid of
+      \ell(\theta)`, with :math:`\ell` fixed for a given SFH *shape*. A grid of
       :math:`\ell` over the free ionization axes is built once (one Cue forward
       per node), and each evaluation reduces to :math:`Q_H \times
       \mathrm{interp}(\text{grid})`.
@@ -4159,6 +4159,7 @@ class SEDModel(_ModelRuntime):
         param_map_deltas.append(self._init_metallicity(spec))
         self._validate_metallicity_bounds(spec.untied(), ssp_data)
         self._refuse_falling_metallicity_history(spec.untied())
+        self._refuse_psb_two_step_without_burst_age(spec.untied())
         self._warn_young_top_metallicity(spec.untied(), ssp_data)
         self._refuse_alpha_fe_without_alpha_axis(spec.untied(), ssp_data)
         self._warn_alpha_fe_unconstrained(spec.untied(), ssp_data)
@@ -4360,14 +4361,20 @@ class SEDModel(_ModelRuntime):
         spectrum, and it gets the window LUT instead (plus the flag that lets the
         likelihood reach it).
 
-        The Cue grid's band photometry follows the **evaluation** redshift, so it
-        serves a free redshift, a ``catalog_z_range`` fit's per-galaxy redshift, and
-        a ``Fixed`` one alike: lines are placed in each band at ``(1 + z) lambda_0``
-        and the continuum is tabulated over ``ln(1 + z)``
+        Where a per-Q_H grid is served, its band photometry follows the **evaluation**
+        redshift: lines are placed in each band at ``(1 + z) lambda_0`` and the
+        continuum is tabulated over ``ln(1 + z)``
         (:func:`~tengri.components.nebular.nebular_grid_precompute.precompute_nebular_grid`).
         The redshift the grid is built at is a deterministic convention
         (:func:`~tengri.components.nebular.nebular_grid_precompute.reference_redshift`),
         never a prior draw.
+
+        A per-photon line output that depends on stellar age is right only for the
+        history it was built on, so composite Cue, CLOUDY and CB19 are served only at a
+        fixed-shape history and a ``Fixed`` redshift; a runtime history table, a free SFH
+        shape parameter or a free or per-galaxy redshift raises here. Gutkin+2016 has no
+        age dependence and is served at any history and redshift, and the per-age Cue
+        table carries the history itself and declines only a free or runtime redshift.
 
         Parameters
         ----------
@@ -4384,7 +4391,7 @@ class SEDModel(_ModelRuntime):
         from tengri.observation.line_measurement import default_line_defs
 
         backend = self._nebular_backend
-        # Cue-like: L_line = Q_H x l(theta), l independent of the SFH shape.
+        # Cue-like: L_line = Q_H x l(theta), l fixed for a given SFH shape.
         cue_like = _is_q_h_linear_backend(backend)
 
         lines = cfg.lines
@@ -5102,6 +5109,21 @@ class SEDModel(_ModelRuntime):
         )
 
     @staticmethod
+    def _refuse_psb_two_step_without_burst_age(spec):
+        """Refuse ``psb_two_step`` unless the PSB burst-age parameter is in the spec."""
+        if spec.met_mode != "psb_two_step":
+            return
+        if "sfh_psb_burstage_gyr" in spec._distributions:
+            return
+        sfh_used = "+".join(spec.mean_sfh_type)
+        raise ParameterError(
+            f"met={{'type': 'psb_two_step'}}: the star formation history used is "
+            f"{sfh_used!r}, which has no burst age for the metallicity step. "
+            "Use met={'type': 'two_step'} and its step_age_gyr, or "
+            "sfh={'type': 'psb'}."
+        )
+
+    @staticmethod
     def _warn_chem_evol_off_grid(spec, grid_lo_zsol, grid_hi_zsol):
         """Warn when the present-day ``chem_evol`` metallicity can leave the SSP grid (#4407)."""
         from tengri.components.stellar.sfh.chemical_evolution import present_day_logzsol
@@ -5163,12 +5185,13 @@ class SEDModel(_ModelRuntime):
     def _warn_sfh_weakly_constrained(self, spec):
         """Warn once per build when a weakly constrained SFH family is free on photometry (#3871).
 
-        ``tsnorm``, ``lnorm`` and ``continuity`` did not converge on photometry alone at the
-        default sampler budget in the default-budget sweep (R-hat above 1.01 and/or
-        divergences above 1%). Not tested with a spectrum, line fluxes, line ratios or spectral
-        indices. Quiet when the observation has any of those, cannot do photometry, the mean SFH
-        is any other family, or no shape parameter of the family is free (``log_total_mass`` alone
-        does not count), the way :meth:`_warn_alpha_fe_unconstrained` judges a free parameter.
+        ``tsnorm``, ``lnorm`` and ``continuity`` did not converge on photometry alone on
+        both seeds tried at any budget up to 4 x (1000 + 2000), target acceptance 0.85 (R-hat
+        above 1.01 and/or divergences above 1%). Not tested with a spectrum, line fluxes, line
+        ratios or spectral indices. Quiet when the observation has any of those, cannot do
+        photometry, the mean SFH is any other family, or no shape parameter of the family is free
+        (``log_total_mass`` alone does not count), the way :meth:`_warn_alpha_fe_unconstrained`
+        judges a free parameter.
         """
         from tengri.components.stellar.sfh.registry import SFH_REGISTRY
 
@@ -5202,8 +5225,9 @@ class SEDModel(_ModelRuntime):
         text = (
             f"The {label} star-formation history has free shape parameters and is fitted to "
             "photometry only: its shape is weakly constrained, and at the default sampler "
-            "settings the chains typically do not reach R-hat < 1.01 with at most 1% "
-            "divergences (#3871). This was not tested with a spectrum."
+            "settings the chains may not reach R-hat < 1.01 with at most 1% divergences "
+            "(#3871). Check rhat() and effective_sample_size() on the result. This was not "
+            "tested with a spectrum."
         )
         warn_measured(
             text,
@@ -11664,7 +11688,8 @@ class SEDModel(_ModelRuntime):
         Notes
         -----
         **JIT-compatible**: yes, :func:`run_components` and every
-        adapter's ``apply`` are pure JAX.
+        adapter's ``apply`` are pure JAX; ``observables_only`` and
+        ``physical_sed`` must be static Python bools.
 
         ``self.spec.mean_sfh_type`` is a list (e.g. ``["tsnorm"]``,
         ``["dpl", "field"]``); the first entry is the mean SFH model,
@@ -12674,8 +12699,10 @@ class SEDModel(_ModelRuntime):
         -------
         bool
             True when no continuum consumer remains after that exclusion. The
-            redshift may be fixed, free or a runtime ``catalog_z_range`` value: the
-            grid's band photometry follows the evaluation redshift.
+            redshift may be fixed, free or a runtime ``catalog_z_range`` value: where a
+            grid is served, its band photometry follows the evaluation redshift. The
+            history and redshift a per-photon table can stand for are checked at build
+            (:func:`~tengri.components.nebular.nebular_grid_precompute.precompute_nebular_grid`).
         """
         from tengri.components.dust.component import DustAttenuationSEDComponent
         from tengri.components.dust.two_component import DustSEDComponent
@@ -12915,6 +12942,7 @@ class SEDModel(_ModelRuntime):
             build_energy_balance_lut,
             build_energy_balance_lut_over_z,
             build_energy_balance_lut_with_slopes,
+            optical_depth_nodes,
         )
         from tengri.components.dust.two_component import DustSEDComponent
         from tengri.components.nebular.component import NebularSEDComponent
@@ -12980,7 +13008,7 @@ class SEDModel(_ModelRuntime):
                     if name == "dust_tau_v" and "dust_tau_v" in free:
                         dist = self.spec.get_distribution("dust_tau_v")
                         lo, hi = float(dist.bounds[0]), float(dist.bounds[1])
-                        return jnp.linspace(lo, hi, 24)
+                        return optical_depth_nodes(lo, hi, dust.config.law)
                     return jnp.asarray([_required_fixed_value(fixed, name)])
 
                 tau_v_grid = _grid_single("dust_tau_v")
@@ -13082,21 +13110,21 @@ class SEDModel(_ModelRuntime):
                 )
                 _fesc_exact = lyc_in_energy_balance and _live_neb
 
-                def _grid(name):
+                def _grid(name, law):
                     if name in free:
                         dist = self.spec.get_distribution(name)
                         lo, hi = float(dist.bounds[0]), float(dist.bounds[1])
-                        return jnp.linspace(lo, hi, 24)
+                        return optical_depth_nodes(lo, hi, law)
                     return jnp.asarray([_required_fixed_value(fixed, name)])
 
                 if dust.config.parameterization == "tauv_mu":
                     # The native pair is not declared under tauv_mu: the axes are the
                     # hull of the (tau_V, mu) box, the image of which both screens
                     # take (#3176). A degenerate span is one node, as in _grid.
-                    def _hull(lo, hi):
+                    def _hull(lo, hi, law):
                         if hi - lo <= 0.0:
                             return jnp.asarray([lo])
-                        return jnp.linspace(lo, hi, 24)
+                        return optical_depth_nodes(lo, hi, law)
 
                     def _span(name):
                         if name in free:
@@ -13107,11 +13135,11 @@ class SEDModel(_ModelRuntime):
 
                     v_lo, v_hi = _span("dust_tau_v")
                     m_lo, m_hi = _span("dust_mu")
-                    tau_bc_grid = _hull((1.0 - m_hi) * v_lo, (1.0 - m_lo) * v_hi)
-                    tau_diff_grid = _hull(m_lo * v_lo, m_hi * v_hi)
+                    tau_bc_grid = _hull((1.0 - m_hi) * v_lo, (1.0 - m_lo) * v_hi, law_bc)
+                    tau_diff_grid = _hull(m_lo * v_lo, m_hi * v_hi, law_diff)
                 else:
-                    tau_bc_grid = _grid("dust_tau_bc")
-                    tau_diff_grid = _grid("dust_tau_diff")
+                    tau_bc_grid = _grid("dust_tau_bc", law_bc)
+                    tau_diff_grid = _grid("dust_tau_diff", law_diff)
                 z_nodes = self._energy_balance_z_nodes(
                     (law_bc, law_diff), tau_bc_grid.shape[0], tau_diff_grid.shape[0]
                 )

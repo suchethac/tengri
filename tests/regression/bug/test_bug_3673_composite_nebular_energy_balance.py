@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Composite Cue's dust heating uses the evaluated history, not the grid's stand-in (#3673)."""
+"""Composite Cue's dust heating is computed exactly, not read off the grid's tau table (#3673).
+
+The composite grid stands for one fixed-shape history (#4569), so a runtime history
+table is refused at build.
+"""
 
 import jax
 import jax.numpy as jnp
@@ -16,14 +20,16 @@ from tengri import (
     Uniform,
     WavePrecomp,
 )
-from tengri.components.stellar.reference_history import reference_history_params
 from tengri.components.stellar.sps.dsps_wrapper import with_flux
+from tengri.config.exceptions import PrecomputeRefusal
 from tengri.forward.precompute_report import precompute_engagement_report
 
 pytestmark = pytest.mark.regression_bug
 
 Z = 0.15
 LINES = (4862.68, 5008.24, 6564.61, 6585.27)
+#: A fixed-shape history, the only kind a composite grid can stand for.
+FIXED_SFH = {"type": "dpl", "all_params": Fixed(DEFAULT)}
 
 
 @pytest.fixture(scope="module")
@@ -46,7 +52,7 @@ def test_composite_grid_keeps_nebular_bands_and_uses_exact_heating(age_dependent
         ssp_data=age_dependent_ssp,
         observation=Observation(photometry=Photometry.from_names(["sdss_g", "wise_w3"])),
         approx=WavePrecomp(),
-        sfh={"type": "table"},
+        sfh=FIXED_SFH,
         dust_attenuation={
             "type": screen,
             "law": "calzetti",
@@ -63,26 +69,22 @@ def test_composite_grid_keeps_nebular_bands_and_uses_exact_heating(age_dependent
         neb={"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)},
     )
     fast = exact.with_approx((WavePrecomp(), FeaturePrecomp(lines=list(LINES), n_grid=4)))
-    constant = reference_history_params(exact, redshift=Z)
-    end = constant["sfh_t_gyr"][-1]
-    t = jnp.concatenate((constant["sfh_t_gyr"][:-3], end - jnp.array([0.031, 0.030, 0.0])))
-    quenched = {"sfh_t_gyr": t, "sfh_sfr": (t < end - 0.03).astype(t.dtype)}
 
-    def heating(model, tau, history):
-        return model.predict_state({**history, tau_name: tau}, observables_only=True).derived[
+    def heating(model, tau):
+        return model.predict_state({tau_name: tau}, observables_only=True).derived[
             "log_L_absorbed"
         ]
 
-    exact_heating = jax.jit(jax.value_and_grad(lambda tau, h: heating(exact, tau, h)))
-    fast_heating = jax.jit(jax.value_and_grad(lambda tau, h: heating(fast, tau, h)))
-    for history, tau in ((quenched, 45.0 / 23.0), (constant, 1.91)):
-        expected, slope = exact_heating(tau, history)
-        absorbed, grad = fast_heating(tau, history)
+    exact_heating = jax.jit(jax.value_and_grad(lambda tau: heating(exact, tau)))
+    fast_heating = jax.jit(jax.value_and_grad(lambda tau: heating(fast, tau)))
+    for tau in (45.0 / 23.0, 1.91):
+        expected, slope = exact_heating(tau)
+        absorbed, grad = fast_heating(tau)
         np.testing.assert_allclose(absorbed, expected, atol=1e-10, rtol=0)
         assert np.isfinite(grad) and grad > 0
         np.testing.assert_allclose(grad, slope, atol=0, rtol=1e-8)
 
-    params = {**quenched, tau_name: 45.0 / 23.0}
+    params = {tau_name: 45.0 / 23.0}
     state = fast.predict_state(params, observables_only=True).derived
     assert state.nebular_eb_absorbed_per_qh_grid_precomp is None
     assert np.all(np.asarray(state.nebular_phot_lnu_subband_screened_precomp).sum(-1) > 0)
@@ -98,3 +100,18 @@ def test_composite_grid_keeps_nebular_bands_and_uses_exact_heating(age_dependent
     assert channel.state == "declined"
     assert "exact" in channel.reason and "constant-SFR stand-in" in channel.reason
     assert channel.reason in report.summary_text()
+
+
+def test_composite_grid_refuses_a_history_table(age_dependent_ssp):
+    """A runtime history table cannot be represented by the composite grid (#4569)."""
+    exact = SEDModel.build(
+        ssp_data=age_dependent_ssp,
+        observation=Observation(photometry=Photometry.from_names(["sdss_g", "wise_w3"])),
+        approx=WavePrecomp(),
+        sfh={"type": "table"},
+        redshift=Fixed(Z),
+        met={"logzsol": -0.2, "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)},
+    )
+    with pytest.raises(PrecomputeRefusal, match="runtime table"):
+        exact.with_approx((WavePrecomp(), FeaturePrecomp(lines=list(LINES), n_grid=4)))

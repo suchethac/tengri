@@ -605,8 +605,8 @@ class TestDustEmissionForwardModel:
         # ...and the added energy must be thermal grain re-emission in the IR, not
         # extra optical light. A shape-blind ``max(excess) > 0`` would have passed
         # even if the excess had landed in the optical.
-        ir = em.wavelength > 1.0e5  # > 10 um
-        optical = (em.wavelength > 4000.0) & (em.wavelength < 7000.0)
+        ir = em > 1.0e5  # > 10 um
+        optical = (em > 4000.0) & (em < 7000.0)
         assert float(jnp.max(excess[ir])) > float(jnp.max(jnp.abs(excess[optical])))
 
         # End-to-end: the mid-IR band actually brightens. wise_w3 (12 um) sits on
