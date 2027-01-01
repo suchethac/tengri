@@ -114,7 +114,7 @@ implications.
     C_AA_PER_S = 2.998e18
     SFH = {"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT), "log_total_mass": 11.0}
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
     # --- Top panel: fixed L_abs comparison ---
     fig = plt.figure(figsize=(7.2, 9.0))

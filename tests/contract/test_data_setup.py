@@ -9,7 +9,6 @@ import pytest
 
 from tengri._data_setup import (
     _KNOWN_SSPS,
-    DEFAULT_SSP,
     SSP_BASE_URL,
     catalog_short_name,
     download_ssp,
@@ -18,8 +17,9 @@ from tengri._data_setup import (
 
 pytestmark = pytest.mark.contract
 
-# The default is the hosted nebular-baked grid (#3465); its file name is in the registry.
-DEFAULT_FILENAME = _KNOWN_SSPS[DEFAULT_SSP].filename
+# The hosted nebular-baked grid the README names (#3465).
+README_SSP = "mist_c3k_hr_chabrier_wNE"
+README_FILENAME = _KNOWN_SSPS[README_SSP].filename
 # The mocked-download tests below fake the bytes of a catalog grid to test where the file
 # lands, so they unpin its digest and size (``_unpinned``); the integrity checks themselves
 # are tested in test_ssp_download_integrity.py.
@@ -258,11 +258,11 @@ def test_hosted_download_with_wrong_bytes_is_refused_and_leaves_nothing(tmp_path
     monkeypatch.setattr("urllib.request.urlopen", mock_urlopen)
     # The fake body is 12 bytes, so the pinned size refuses it before the digest is computed.
     with pytest.raises(RuntimeError, match="Size mismatch"):
-        download_ssp(DEFAULT_SSP, dest=tmp_path, force=True, progress=False)
+        download_ssp(README_SSP, dest=tmp_path, force=True, progress=False)
     # The downloader sends a HEAD (a Request) and then the GET; the GET names the hosted URL.
-    assert seen[-1] == _KNOWN_SSPS[DEFAULT_SSP].base_url + DEFAULT_FILENAME
-    assert not (tmp_path / DEFAULT_FILENAME).exists()
-    assert not (tmp_path / (DEFAULT_FILENAME + ".partial")).exists()
+    assert seen[-1] == _KNOWN_SSPS[README_SSP].base_url + README_FILENAME
+    assert not (tmp_path / README_FILENAME).exists()
+    assert not (tmp_path / (README_FILENAME + ".partial")).exists()
 
 
 @pytest.mark.unit

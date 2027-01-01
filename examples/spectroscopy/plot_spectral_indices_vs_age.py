@@ -94,7 +94,7 @@ DUST = {
     "tau_bc": 0.0,
 }
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 model = tengri.SEDModel.build(ssp, sfh=SFH, dust_attenuation=DUST, redshift=tengri.Fixed(0.0))
 baseline = dict(model.spec.sample(jax.random.PRNGKey(0)))
 AGE_Z = float(tengri.cosmology.age_at_z(0.0))  # Gyr

@@ -90,7 +90,7 @@ def _lfuv(wave_aa: np.ndarray, l_nu: np.ndarray) -> float:
     return float(C_AA_PER_S / wave_aa[i] * l_nu[i])
 
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 # ==============================================================================
 # LEFT PANEL: IRX–β relation (dust sweep)

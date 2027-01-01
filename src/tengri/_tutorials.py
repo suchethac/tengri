@@ -50,7 +50,7 @@ _FIRST_FIT = _Tutorial(
             tengri.list_filters(survey="SDSS").names()
             + tengri.list_filters(survey="2MASS").names()
         )
-        ssp = tengri.load_ssp()
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
         # 2. Build a Parameters spec (priors + fixed values).  See
         #    tengri.suggest_parameters(mean_sfh_type="dpl") for the full

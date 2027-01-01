@@ -39,7 +39,7 @@ OPTICAL = ("sdss_g", "sdss_r", "sdss_i")
 
 def _model():
     return SEDModel.build(
-        ssp_data=pytest.importorskip("tengri").load_ssp(),
+        ssp_data=pytest.importorskip("tengri").load_ssp("mist_c3k_hr_chabrier_wNE"),
         observation=Observation(photometry=Photometry.from_names(list(OPTICAL))),
         redshift=Fixed(0.1),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},

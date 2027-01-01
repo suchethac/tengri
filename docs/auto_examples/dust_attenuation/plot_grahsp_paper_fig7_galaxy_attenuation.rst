@@ -90,8 +90,8 @@ red curve for reference.
         _data_dir = _repo / "examples" / "dust_attenuation" / "data"
     HARO11 = _data_dir / "haro11_ned_sed.txt"
 
-    # load_ssp() with no argument loads the bundled PARSEC/MILES/Chabrier wNE grid.
-    ssp = tengri.load_ssp()
+    # FSPS MIST isochrones, C3K library, Chabrier IMF, nebular emission included.
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     wave_aa = jnp.logspace(np.log10(800.0), np.log10(1.0e7), 3000)  # 0.08 - 1000 um
     wave_um = np.asarray(wave_aa) / 1e4
 

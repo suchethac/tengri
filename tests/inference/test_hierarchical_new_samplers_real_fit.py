@@ -140,7 +140,7 @@ def _ess(values):
 
 @pytest.fixture(scope="module")
 def population():
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     obs = Observation(
         spectroscopy=Spectroscopy(wave_obs=np.linspace(4000.0, 9000.0, 50), resample="point")
     )

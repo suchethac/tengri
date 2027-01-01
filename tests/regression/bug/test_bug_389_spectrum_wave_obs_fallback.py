@@ -26,7 +26,7 @@ def test_predict_spectrum_uses_observation_wave_obs_when_unset():
     from tengri.observation import Observation, Spectroscopy
 
     try:
-        ssp = tengri.load_ssp()
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError:
         pytest.skip("SSP fixture not present")
 
@@ -62,7 +62,7 @@ def test_predict_spectrum_raises_without_any_grid():
     import tengri
 
     try:
-        ssp = tengri.load_ssp()
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError:
         pytest.skip("SSP fixture not present")
 

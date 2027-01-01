@@ -37,7 +37,7 @@ FILTERS = ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]
 
 @functools.cache
 def _ssp():
-    return pytest.importorskip("tengri").load_ssp()
+    return pytest.importorskip("tengri").load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 @functools.cache

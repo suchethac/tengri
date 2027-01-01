@@ -36,7 +36,7 @@ pytestmark = pytest.mark.regression_bug
 @pytest.fixture(scope="module")
 def ssp():
     """Load the SSP data once for the module."""
-    return tengri.load_ssp()
+    return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 class TestRadioPowerlawCutoff:

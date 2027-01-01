@@ -174,7 +174,7 @@ def test_every_policy_field_reaches_the_compile_signature():
 
     # Committed grid, resolved without a working directory (#1486). This test
     # compares compile signatures, so the grid is immaterial to what it pins.
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     obs = Observation(photometry=Photometry.from_names(["galex_fuv", "sdss_r"]))
     common = dict(
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT), "log_total_mass": 10.0},

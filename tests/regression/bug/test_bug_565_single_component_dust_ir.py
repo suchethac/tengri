@@ -46,7 +46,7 @@ def _build(dust):
     dust_emission_config = dust_attenuation_config.pop("emission", None)
 
     kwargs = {
-        "ssp_data": tengri.load_ssp(),
+        "ssp_data": tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
         "sfh": {
             "type": "delayed",
             "all_params": tengri.Fixed(tengri.DEFAULT),
@@ -69,7 +69,7 @@ def test_single_component_emission_reradiates_absorbed_energy():
     #565 bug left it at the bare attenuated-stellar tail (~370x too small).
     """
     try:
-        tengri.load_ssp()
+        tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except (FileNotFoundError, OSError):
         pytest.skip("SSP data not available (expected in CI)")
 
@@ -118,7 +118,7 @@ def test_single_component_emission_matches_two_component(real_ssp_only):
     so the ratio diverges). ``real_ssp_only`` skips on synthetic-only CI.
     """
     try:
-        tengri.load_ssp()
+        tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except (FileNotFoundError, OSError):
         pytest.skip("SSP data not available (expected in CI)")
 
@@ -157,7 +157,7 @@ def test_single_component_emission_matches_two_component(real_ssp_only):
 def test_single_component_publishes_nonzero_l_ir():
     """The attenuator must publish a healthy L_ir for the emission to consume."""
     try:
-        tengri.load_ssp()
+        tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except (FileNotFoundError, OSError):
         pytest.skip("SSP data not available (expected in CI)")
 
@@ -191,7 +191,7 @@ def test_single_component_grid_emission_reradiates():
     absorbed energy instead of failing loud.
     """
     try:
-        tengri.load_ssp()
+        tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except (FileNotFoundError, OSError):
         pytest.skip("SSP data not available (expected in CI)")
 

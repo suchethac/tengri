@@ -106,7 +106,7 @@ References:
     REDSHIFTS = [2.0, 4.0, 5.0, 6.0, 7.0]
     COLORS = plt.cm.viridis(np.linspace(0.1, 0.85, len(REDSHIFTS)))
 
-    # Model configuration: young star-forming galaxy. The default SSP carries the
+    # Model configuration: young star-forming galaxy. The SSP grid carries the
     # nebular Lyα line (wNE library), which is the emission feature shown here.
     SFH = {
         "type": "dpl",
@@ -127,7 +127,7 @@ References:
     }
 
     # Build model with IGM absorption enabled
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     model = tengri.SEDModel.build(
         ssp,
         sfh=SFH,

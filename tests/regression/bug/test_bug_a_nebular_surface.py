@@ -46,7 +46,7 @@ def ssp_bare():
 
     This used to be a hardcoded ``data/ssp_prsc_miles_chabrier_noNE.h5``,
     a filename that does not exist -- the grid is ``fsps_prsc_miles_chabrier``
-    (``_data_setup.DEFAULT_SSP``, what ``download_ssp()`` fetches). So the
+    in the catalog. So the
     guard below skipped unconditionally on every checkout, CI included, and
     #313's Balmer-decrement assertion had not run since the rename (#1867).
 
@@ -56,7 +56,7 @@ def ssp_bare():
     is not a pass, and a guard that skips is not a guard.
     """
     try:
-        return tengri.load_ssp()
+        return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError as exc:  # pragma: no cover - depends on checkout
         pytest.skip(f"default bare-stellar SSP not available: {exc}")
 

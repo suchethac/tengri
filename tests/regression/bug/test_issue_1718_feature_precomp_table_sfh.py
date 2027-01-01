@@ -193,7 +193,12 @@ def test_feature_precomp_refuses_a_tabulated_sfh_on_the_mist_default(line_obs):
 
     obs, _ = line_obs
     with pytest.raises(NebularShapeDriftError, match="#3526"):
-        _build(tengri.load_ssp(), obs, met_mode="delta", approx=(WavePrecomp(), FeaturePrecomp()))
+        _build(
+            tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
+            obs,
+            met_mode="delta",
+            approx=(WavePrecomp(), FeaturePrecomp()),
+        )
 
 
 @requires_cue
@@ -248,7 +253,12 @@ def test_a_tabulated_metallicity_is_refused_rather_than_silently_flattened(line_
 
     obs, _ = line_obs
     with pytest.raises(ValueError, match="cannot serve a tabulated metallicity") as exc:
-        _build(tengri.load_ssp(), obs, met_mode="table", approx=(WavePrecomp(), FeaturePrecomp()))
+        _build(
+            tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
+            obs,
+            met_mode="table",
+            approx=(WavePrecomp(), FeaturePrecomp()),
+        )
     message = str(exc.value)
     assert "met_logzsol" in message, "name the parameter whose absence removes the axis"
     assert "17.5%" in message, "quote the measurement, so the guard is not read as caution"
@@ -261,4 +271,6 @@ def test_wave_precomp_alone_still_serves_a_tabulated_metallicity(line_obs):
     from tengri import WavePrecomp
 
     obs, _ = line_obs
-    _build(tengri.load_ssp(), obs, met_mode="table", approx=(WavePrecomp(),))
+    _build(
+        tengri.load_ssp("mist_c3k_hr_chabrier_wNE"), obs, met_mode="table", approx=(WavePrecomp(),)
+    )

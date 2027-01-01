@@ -94,18 +94,18 @@ python -m tengri doctor
 
 ## SSP grids
 
-Tengri needs a pre-computed Simple Stellar Population grid in DSPS HDF5 format. `tengri.download_ssp()` fetches the default grid, `mist_c3k_hr_chabrier_wNE` (FSPS MIST isochrones with the C3K HR library, Chabrier IMF, nebular emission included), on first use. It and its stellar-only twin `mist_c3k_hr_chabrier_noNE` are hosted on the project's [GitHub releases](https://github.com/suchethac/tengri/releases/tag/ssp-data-v1), with the [SSP archive](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/) as the second source; every file is checked against a pinned SHA-256. The other pre-formatted grids (BC03, BPASS, FSPS, ProGeny, including the Padova grids) are downloaded by name from the archive:
+Tengri needs a pre-computed Simple Stellar Population grid in DSPS HDF5 format. You choose the grid by name; there is no default. The examples here use `mist_c3k_hr_chabrier_wNE` (FSPS MIST isochrones with the C3K HR library, Chabrier IMF, nebular emission included), which `tengri.download_ssp("mist_c3k_hr_chabrier_wNE")` fetches on first use. It and its stellar-only twin `mist_c3k_hr_chabrier_noNE` are hosted on the project's [GitHub releases](https://github.com/suchethac/tengri/releases/tag/ssp-data-v1), with the [SSP archive](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/) as the second source; every file is checked against a pinned SHA-256. The other pre-formatted grids (BC03, BPASS, FSPS, ProGeny, including the Padova grids) are downloaded by name from the archive:
 
 ```python
 import tengri
-tengri.download_ssp()           # -> data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5 (or $TENGRI_DATA_DIR)
-tengri.list_known_ssps()        # other grids
+tengri.download_ssp("mist_c3k_hr_chabrier_wNE")           # -> data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5 (or $TENGRI_DATA_DIR)
+tengri.list_known_ssps()        # every grid name
 ```
 
 Or via shell, from a clone of the repository:
 
 ```bash
-bash scripts/setup_ssp.sh
+bash scripts/setup_ssp.sh mist_c3k_hr_chabrier_wNE
 ```
 
 ## Quick start
@@ -118,9 +118,9 @@ from tengri import (
     Observation, Photometry, Uniform, WavePrecomp, load_ssp_data, recipes,
 )
 
-# download_ssp() fetches the default grid, mist_c3k_hr_chabrier_wNE, on first run and
+# download_ssp fetches the named grid on first run and
 # skips on subsequent runs. See "SSP grids" above for other grids or shell setup.
-ssp = load_ssp_data(tengri.download_ssp())
+ssp = load_ssp_data(tengri.download_ssp("mist_c3k_hr_chabrier_wNE"))
 obs = Observation(photometry=Photometry.from_names(
     ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]
 ))

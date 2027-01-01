@@ -95,7 +95,7 @@ for dust_demo; the others under-predict if fed wNE.
     C_AA_PER_S = 2.998e18
 
     BARE = tengri.load_ssp("fsps_prsc_miles_chabrier")
-    WNE = tengri.load_ssp()  # dust_demo shows baked nebular emission, so it needs the wNE grid
+    WNE = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")  # dust_demo draws nebular lines
 
     RECIPE_FNS = [
         ("Star-forming", recipes.star_forming_photometry, BARE, "#3377cc"),
