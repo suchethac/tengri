@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Camera-segment layout and fiber-fraction window for the calibration multiplier.
 
-Build-time NumPy helpers that turn a user-facing ``calibration_segments`` value
+Build-time NumPy helpers that turn a user-facing ``segments`` value
 (per-segment pixel counts or a per-pixel segment id) into one integer id per pixel,
-validate the ``cal_scale_prior`` pair and the ``cal_scale_window``, and select the
+validate the ``scale_prior`` pair and the ``scale_window``, and select the
 pixels of the mean-multiplier window.
 """
 
@@ -47,25 +47,21 @@ def segment_ids(segments, n_pix: int) -> np.ndarray:
     if isinstance(segments, (tuple, list)):
         sizes = np.asarray(segments)
         if sizes.ndim != 1 or sizes.size == 0 or not np.issubdtype(sizes.dtype, np.integer):
-            raise ValueError("calibration_segments sizes must be a non-empty tuple of integers")
+            raise ValueError("segments sizes must be a non-empty tuple of integers")
         if np.any(sizes < 1):
-            raise ValueError(f"calibration_segments sizes must be >= 1, got {tuple(segments)}")
+            raise ValueError(f"segments sizes must be >= 1, got {tuple(segments)}")
         if int(sizes.sum()) != n_pix:
-            raise ValueError(
-                f"sum(calibration_segments)={int(sizes.sum())} does not match n_pix={n_pix}"
-            )
+            raise ValueError(f"sum(segments)={int(sizes.sum())} does not match n_pix={n_pix}")
         return np.repeat(np.arange(sizes.size), sizes)
     ids = np.asarray(segments)
     if ids.shape != (n_pix,) or not np.issubdtype(ids.dtype, np.integer):
         raise ValueError(
-            f"calibration_segments ids must be an integer array of shape ({n_pix},), "
+            f"segment ids must be an integer array of shape ({n_pix},), "
             f"got shape {ids.shape} dtype {ids.dtype}"
         )
     unique = np.unique(ids)
     if not np.array_equal(unique, np.arange(unique.size)):
-        raise ValueError(
-            f"calibration_segments ids must be the contiguous integers 0..n_seg-1, got {unique}"
-        )
+        raise ValueError(f"segment ids must be the contiguous integers 0..n_seg-1, got {unique}")
     return ids.astype(np.int64)
 
 
@@ -77,11 +73,12 @@ def check_cal_scale_prior(prior) -> tuple[float, float] | None:
         center, sigma = (float(v) for v in prior)
     except (TypeError, ValueError) as exc:
         raise ValueError(
-            f"cal_scale_prior must be (log10_center, sigma_dex), got {prior!r}"
+            f"the calibration scale prior must be (log10_center, sigma_dex), got {prior!r}"
         ) from exc
     if not np.isfinite(center) or not np.isfinite(sigma) or sigma <= 0.0:
         raise ValueError(
-            f"cal_scale_prior needs a finite center and sigma_dex > 0, got ({center}, {sigma})"
+            "the calibration scale prior needs a finite center and sigma_dex > 0, "
+            f"got ({center}, {sigma})"
         )
     return center, sigma
 
@@ -121,13 +118,13 @@ def window_mask(
         return (ids == seg).astype(np.float64)
     lo, hi = (float(v) for v in window)
     if not lo < hi:
-        raise ValueError(f"cal_scale_window must satisfy lo < hi, got ({lo}, {hi})")
+        raise ValueError(f"scale_window must satisfy lo < hi, got ({lo}, {hi})")
     if lo < wave.min() or hi > wave.max():
         raise ValueError(
-            f"cal_scale_window ({lo}, {hi}) leaves the wavelength grid "
+            f"scale_window ({lo}, {hi}) leaves the wavelength grid "
             f"[{wave.min():.1f}, {wave.max():.1f}] Angstrom"
         )
     mask = ((wave >= lo) & (wave <= hi)).astype(np.float64)
     if not mask.any():
-        raise ValueError(f"cal_scale_window ({lo}, {hi}) contains no pixel")
+        raise ValueError(f"scale_window ({lo}, {hi}) contains no pixel")
     return mask

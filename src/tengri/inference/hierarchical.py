@@ -2462,7 +2462,8 @@ class PopulationFitter:
             }
             if stochastic:
                 gal_samples["psd_xi"] = stacked["gal_psd_xi"][:, g]
-            individual_samples.append(publish_physical(gal_samples, self._template.spec))
+            gal_samples = publish_physical(gal_samples, self._template.spec)
+            individual_samples.append(gal_samples)
 
         return PopulationPosterior(
             shared_samples=shared_samples,

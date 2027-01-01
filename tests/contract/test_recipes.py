@@ -522,7 +522,7 @@ class TestRecipeStructure:
         """
         r = recipes.high_z()
         assert r["sfh"]["type"] == "tsnorm"
-        assert r.get("igm", {}).get("type") == "inoue"
+        assert r.get("igm", {}).get("type") == "asada25"
         assert "dust_emission" not in r
         assert "approx" not in r
 
@@ -531,7 +531,7 @@ class TestRecipeStructure:
         r = recipes.photoz()
         assert r["sfh"]["type"] == "dpl"
         assert r["neb"]["type"] == "none"
-        assert r.get("igm", {}).get("type") == "inoue"
+        assert r.get("igm", {}).get("type") == "asada25"
         assert "approx" not in r
 
 
