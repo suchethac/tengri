@@ -29,14 +29,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import io
-import pickle
-import pickletools
 import sys
 from pathlib import Path
 
 import h5py
 import numpy as np
+from _restricted_pickle import safe_load
 
 # Allow standalone invocation (``python scripts/build_agnfitter_bbb_reference.py``)
 # to import the package's physics constants rather than redefining them.
@@ -83,92 +81,19 @@ _SAFE_CLASSES = frozenset(
         ("functools", "partial"),
     }
 )
-_PY2_MODULE_ALIASES: dict[str, str] = {"__builtin__": "builtins"}
-
-
-def _safe_new_block(values, placement, *args, **kwargs):
-    """Trusted shim for ``pandas.core.internals.blocks.new_block``.
-
-    THB21.pickle was written by a pandas version that stored a plain
-    ``slice`` as the block placement; the installed pandas' real
-    ``new_block`` requires a ``BlockPlacement`` and raises ``TypeError`` on a
-    bare slice (confirmed empirically: the SAME slice-vs-``BlockPlacement``
-    mismatch the ``_SAFE_CLASSES`` comment above already flags for the
-    legacy ``Block`` path, here on the ``new_block`` path instead). This is
-    exactly what ``pandas.read_pickle``'s own version-compat shims do
-    internally; doing the equivalent one-line conversion here keeps the load
-    on the restricted unpickler instead of reaching for pandas' full (much
-    larger, less audited) compat machinery.
-    """
-    from pandas.core.internals.blocks import new_block as _real_new_block
-
-    if isinstance(placement, slice):
-        from pandas._libs.internals import BlockPlacement
-
-        placement = BlockPlacement(placement)
-    return _real_new_block(values, placement, *args, **kwargs)
-
-
-class _RestrictedUnpickler(pickle.Unpickler):
-    """Unpickler limited to numpy/pandas container classes (no arbitrary code)."""
-
-    def find_class(self, module: str, name: str):
-        if (module, name) not in _SAFE_CLASSES:
-            raise pickle.UnpicklingError(f"Blocked global during unpickle: {module}.{name}")
-        if module == "__builtin__":
-            import builtins
-
-            return getattr(builtins, name)
-        if (module, name) == ("pandas.core.internals.blocks", "new_block"):
-            return _safe_new_block
-        return super().find_class(module, name)
-
-
-def _preflight_opcode_scan(pickle_path: Path) -> None:
-    """Abort if any GLOBAL reference in the pickle is outside ``_SAFE_CLASSES``.
-
-    Mirrors ``scripts/build_kd18_grid.py``'s preflight scan: a defense-in-depth
-    check that runs BEFORE unpickling, so an unexpected class name is refused
-    outright rather than relying solely on ``find_class`` rejecting it mid-load.
-    """
-    seen: set[tuple[str, str]] = set()
-    with pickle_path.open("rb") as fh:
-        out = io.StringIO()
-        pickletools.dis(fh, annotate=0, out=out)
-    for line in out.getvalue().splitlines():
-        if "GLOBAL" not in line:
-            continue
-        try:
-            qual = line.split("'", 1)[1].rsplit("'", 1)[0]
-        except IndexError:
-            continue
-        parts = qual.rsplit(" ", 1)
-        if len(parts) != 2:
-            continue
-        mod, name = parts
-        mod = _PY2_MODULE_ALIASES.get(mod, mod)
-        seen.add((mod, name))
-    unexpected = seen - _SAFE_CLASSES
-    if unexpected:
-        raise RuntimeError(
-            f"Unexpected GLOBAL references in {pickle_path}: {sorted(unexpected)}. "
-            "Refusing to proceed."
-        )
 
 
 def _load(pickle_path: Path):
     """Load an AGNfitter pickle: untrusted data, restricted-unpickler ONLY.
 
     Scans every ``GLOBAL`` opcode against ``_SAFE_CLASSES`` before unpickling,
-    then unpickles through :class:`_RestrictedUnpickler`. There is no
+    then unpickles with only those classes importable. There is no
     ``pandas.read_pickle`` fallback: these pickles are untrusted upstream
     data (AGNfitter-rX is a third-party repository, cloned/downloaded by a
     contributor, not developer-authored), so a class the allow-list rejects
     must fail the build, not silently escalate to an unrestricted loader.
     """
-    _preflight_opcode_scan(pickle_path)
-    with pickle_path.open("rb") as fh:
-        return _RestrictedUnpickler(fh, encoding="latin1").load()
+    return safe_load(pickle_path, _SAFE_CLASSES)
 
 
 def _log_nu_to_aa(log_nu_hz: np.ndarray) -> np.ndarray:
