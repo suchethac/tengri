@@ -56,7 +56,7 @@ NIFTy is the computational library implementing geoVI; the `vi` method uses its 
 
 | Problem | D | Recommended | Fallback |
 |---------|--:|-------------|----------|
-| Photometry, parametric SFH (the default) | 7-12 | `mcmc_nuts` (4 chains x 500 + 1000, mass profiled, dense metric) | `mcmc_nuts` |
+| Photometry, parametric SFH (the default) | 7-12 | `mcmc_nuts` (4 chains x 1000 + 2000, mass profiled, dense metric) | `mcmc_nuts` |
 | Smooth SFH, few bands | ~7 | `vi` (15 iter) | `mcmc_raytrace` |
 | Stochastic SFH, photometry | ~137 | `vi` (15 iter) | `vi_linear` (20 iter) |
 | Stochastic SFH, spectrum | ~200 | `vi_linear` (20 iter) | `vi` (25 iter) |
@@ -67,8 +67,18 @@ NIFTy is the computational library implementing geoVI; the `vi` method uses its 
 
 The default budget does not guarantee convergence: check `result.rhat()` and
 `result.effective_sample_size()` before quoting intervals. The bar used below is R-hat < 1.01,
-minimum ESS > 400 and divergences <= 1% (#3871). A plain `fit()` with nothing overridden, on a
-12-band photometry mock (GALEX to WISE, signal-to-noise 30), passes:
+minimum ESS > 400 and divergences <= 1% (#3871).
+
+A plain `fit()` with nothing overridden passes this bar on 11 of 12 seeds of one `dpl` mock (12
+photometry bands, GALEX to WISE, signal-to-noise 30; lowest min ESS 680). In the twelfth, one of
+the four chains stayed in a corner of the prior for the whole run: R-hat is 2.84, 8.6% of the draws
+diverged, and the fit warns. All twelve fits also warn about a low E-BFMI, because the first draws
+of each chain, on the way in from its starting point, are kept (#4692). They move medians by at
+most 0.02 sigma here; `n_burnin=100` discards them. No other history was measured with `fit()` at
+this budget except `tsnorm`: 6 of 30 seeds of one mock galaxy miss the bar.
+
+The previous default, 4 chains x (500 + 1000), was measured on more histories. A plain `fit()` at
+that budget, on a 12-band photometry mock (GALEX to WISE, signal-to-noise 30), passed:
 
 | SFH | Seeds passing | Lowest min ESS | Seeds |
 |-----|--------------:|---------------:|-------|
@@ -76,10 +86,10 @@ minimum ESS > 400 and divergences <= 1% (#3871). A plain `fit()` with nothing ov
 | `delayed` | 1 of 4 | 157 | a new mock galaxy per seed |
 | `declining_exp` | 0 of 4 | 145 | a new mock galaxy per seed |
 
-The budget was chosen on two other double-power-law photometry fits whose chains started from a
-full `run("map")` (`init_from=`), which a plain `fit()` does not do. There it passes three seeds
-of three on both: minimum ESS 941, 1200 and 1400 on five SDSS bands, and 902, 996 and 518 on 12
-bands from the UV to the mid-infrared.
+The 4 x (500 + 1000) budget was chosen on two other double-power-law photometry fits whose chains
+started from a full `run("map")` (`init_from=`), which a plain `fit()` does not do. There it passed
+three seeds of three on both: minimum ESS 941, 1200 and 1400 on five SDSS bands, and 902, 996 and
+518 on 12 bands from the UV to the mid-infrared.
 
 ### Usage
 
@@ -91,8 +101,8 @@ from tengri import SEDModel, Parameters, Fitter, Catalog
 model = SEDModel(spec, ssp)
 fitter = Fitter(model, data, noise)
 
-# Simple: the default is mcmc_nuts -- four NUTS chains, 500 warmup steps,
-# no separate burn-in, 1000 draws, on the mass-profiled posterior with a dense
+# Simple: the default is mcmc_nuts -- four NUTS chains, 1000 warmup steps,
+# no separate burn-in, 2000 draws, on the mass-profiled posterior with a dense
 # metric. Export
 # TENGRI_HOST_DEVICES=4 before importing tengri to pmap the chains.
 result = fitter.run()

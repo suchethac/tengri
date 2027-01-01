@@ -191,7 +191,15 @@ def _cases() -> list[tuple[str, str, dict]]:
         (
             "metallicity mode",
             tengri.list_metallicity_modes,
-            lambda n: {"met": {"type": n, "all_params": Fixed(DEFAULT)}},
+            lambda n: {
+                "met": {"type": n, "all_params": Fixed(DEFAULT)},
+                # Its metallicity step sits at the burst age, which only ``psb`` has.
+                **(
+                    {"sfh": {"type": "psb", "all_params": Fixed(DEFAULT)}}
+                    if n == "psb_two_step"
+                    else {}
+                ),
+            },
         ),
         (
             "igm model",

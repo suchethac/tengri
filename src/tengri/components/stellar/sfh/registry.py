@@ -3755,7 +3755,8 @@ def compute_field_gp(
 
     Notes
     -----
-    **JIT-compatible**: yes.
+    **JIT-compatible**: yes; ``n_grid`` (an array length) and ``centering`` must
+    be static Python numbers.
 
     ``field_model="drw"`` builds a damped random walk stationary in **linear
     (physical) time**: the covariance ``(sigma ln10)^2 exp(-|t_i-t_j|/tau)`` at
