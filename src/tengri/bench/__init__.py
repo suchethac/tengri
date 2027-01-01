@@ -101,13 +101,9 @@ BENCHMARK_SCRIPTS: dict[str, tuple[str, str]] = {
         "benchmark_precompute_analytic.py",
         "Analytic precompute lookup vs full-spectrum integration.",
     ),
-    "precompute_quad": (
-        "benchmark_precompute_quad.py",
-        "Quadrature precompute: accuracy vs grid resolution.",
-    ),
     "ztable_interp": (
         "benchmark_ztable_interp.py",
-        "Metallicity-table interpolation kernel timing.",
+        "Redshift-table interpolation accuracy.",
     ),
 }
 

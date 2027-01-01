@@ -1340,7 +1340,7 @@ def _validate_nebular_lines_in_spectrum(spec, observation) -> None:
     ValueError
         If ``publish_line_fraction`` is set with DIG active, or
         ``nebular_lines=False`` is requested without the Cue fraction or with a
-        dust model that leaves ``sed_nebular`` unattenuated.
+        dust model outside ``_DUST_MODELS_FOR_NEBULAR_LINES_OFF``.
     """
     from tengri.components.nebular.nebular_grid_precompute import _dig_may_be_active
     from tengri.observation.observation import NEBULAR_LINES_OFF_NEEDS_FRACTION
@@ -5660,6 +5660,7 @@ class SEDModel(_ModelRuntime):
         resolves the back-compat alias ``"inoue"`` -> ``"inoue14"``.
         """
         from tengri.components.igm import resolve_igm_model
+        from tengri.components.igm._models import DEFAULT_IGM_MODEL
 
         self._uses_igm = spec.apply_igm
         self._uses_dla = getattr(spec, "dla", False)
@@ -5667,7 +5668,7 @@ class SEDModel(_ModelRuntime):
         self._igm_cgm_logistic = getattr(spec, "igm_cgm_logistic", False)
         # The logistic wing replaces asada25's own, so the mean IGM under it is Inoue+2014's.
         self._igm_model = (
-            "inoue" if self._igm_cgm_logistic else getattr(spec, "igm_model", "inoue")
+            "inoue" if self._igm_cgm_logistic else getattr(spec, "igm_model", DEFAULT_IGM_MODEL)
         )
         self._igm_fn = resolve_igm_model(self._igm_model)
 
@@ -10623,7 +10624,7 @@ class SEDModel(_ModelRuntime):
                     f"\n"
                     f"  1. Download or build with an SSP grid known to include "
                     f"nebular emission (a wNE grid), e.g. "
-                    f"tengri.download_ssp('ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0'). "
+                    f"tengri.download_ssp('mist_c3k_hr_chabrier_wNE'). "
                     f"\n"
                     f"  2. Add a separate nebular backend: "
                     f"neb={{'type': 'cue'}} or neb={{'type': 'cloudy_grid'}}. "
@@ -14191,7 +14192,7 @@ class SEDModel(_ModelRuntime):
             xray_model=getattr(self, "_xray_model", "yang20"),
             xray_alpha_ox_mode=getattr(self, "_xray_alpha_ox_mode", "delta"),
             use_igm=bool(getattr(self, "_uses_igm", False)),
-            igm_model=getattr(self, "_igm_model", "inoue"),
+            igm_model=self._igm_model,
             igm_patchy=bool(getattr(self, "_igm_patchy", False)),
             igm_cgm_logistic=bool(getattr(self, "_igm_cgm_logistic", False)),
             use_dla=bool(getattr(self, "_uses_dla", False)),

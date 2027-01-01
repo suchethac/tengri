@@ -135,6 +135,19 @@ def test_batched_equals_per_galaxy_with_different_layouts_and_prior_centers(temp
         np.testing.assert_allclose(values2, values[sel], rtol=1e-10)
 
 
+def test_calibration_input_the_batch_would_not_read_is_refused(synthetic_ssp, template, mock):
+    """Template segments without galaxy ids, and a galaxy prior without a template prior."""
+    records = _records(mock)
+    without_ids = [records[0], records[1]._replace(segment_ids=None)]
+    with pytest.raises(ValueError, match=r"galaxies \[1\] have segment_ids=None"):
+        build_spectro_batches(without_ids, quantum=420, model=template)
+    no_prior = PolynomialCalibration(order=2, prior_sigma=1.0, marginalize=True)
+    with pytest.raises(ValueError, match=r"galaxies \[0, 1\] have a cal_scale_prior"):
+        build_spectro_batches(
+            records, quantum=420, model=_plain_template(synthetic_ssp, "gaussian", no_prior)
+        )
+
+
 def test_one_compile_per_spec_and_per_galaxy_prior_enters_the_posterior(template, mock):
     [(spec, batch, _)] = build_spectro_batches(_records(mock), quantum=420, model=template)
     nlp = jax.jit(jax.vmap(batched_neg_log_posterior(template, spec)))
@@ -357,11 +370,11 @@ def test_batched_joint_with_segments_lines_and_log_q_equals_per_galaxy(synthetic
 _COV_SCALE = 0.08 * _J_FLUX
 
 
-def _plain_template(ssp, cal_prior):
+def _plain_template(ssp, cal_prior, calibration=None):
     spectroscopy = Spectroscopy(
         wave_obs=jnp.asarray(_J_WAVE),
         resample="conserving",
-        calibration=_joint_calibration(cal_prior),
+        calibration=calibration or _joint_calibration(cal_prior),
         **_banded(_J_WAVE),
     )
     return SEDModel.build(

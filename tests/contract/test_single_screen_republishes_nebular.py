@@ -79,8 +79,8 @@ def model(ssp):
 def test_single_screen_republishes_attenuated_nebular(model):
     """The published nebular SED is the unattenuated nebular times the screen (#3438).
 
-    Light is moved between the stellar and nebular kernels, not created:
-    ``sed_intrinsic`` equals ``derived["sed_dust_attenuated"]``.
+    Light is moved between the stellar and nebular kernels, not created: the
+    published stellar and nebular parts add up to ``sed_intrinsic``.
     """
     p = dict(model.spec.sample(jax.random.PRNGKey(0)))
     p["dust_tau_v"] = 1.0
@@ -99,6 +99,6 @@ def test_single_screen_republishes_attenuated_nebular(model):
     assert np.max(np.asarray(st0.derived["sed_nebular"])) > 0
     np.testing.assert_allclose(
         np.asarray(st.sed_intrinsic),
-        np.asarray(st.derived["sed_dust_attenuated"]),
+        np.asarray(st.derived["sed_dust_attenuated"]) + np.asarray(st.derived["sed_nebular"]),
         rtol=1e-12,
     )

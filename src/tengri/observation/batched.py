@@ -889,6 +889,26 @@ def _chol_leaf(g: GalaxySpectrum, good: np.ndarray, n: int, n_max: int) -> np.nd
     return out
 
 
+def _refuse_dropped_calibration(cal, galaxies) -> None:
+    """Refuse calibration input that the batched likelihood would not read."""
+    if cal is not None and cal.segments is not None:
+        missing = [i for i, g in enumerate(galaxies) if g.segment_ids is None]
+        if missing:
+            raise ValueError(
+                "the template's PolynomialCalibration has segments, but a batched fit takes the "
+                f"segments from each galaxy: galaxies {missing} have segment_ids=None. Give each "
+                "GalaxySpectrum its segment_ids."
+            )
+    if cal is None or cal.scale_prior is None:
+        unread = [i for i, g in enumerate(galaxies) if g.cal_scale_prior is not None]
+        if unread:
+            raise ValueError(
+                f"galaxies {unread} have a cal_scale_prior, but the template's calibration has no "
+                "scale_prior, so it would not be used. Set PolynomialCalibration(..., "
+                "scale_prior=(log10_center, sigma_dex)) on the template, or drop cal_scale_prior."
+            )
+
+
 def _prepare_galaxy(
     index: int,
     g: GalaxySpectrum,
@@ -1287,6 +1307,7 @@ def build_spectro_batches(
         cal = spectroscopy.calibration
         cal_prior = cal.scale_prior if cal is not None else None
         cal_window = cal.scale_window if cal is not None else None
+        _refuse_dropped_calibration(cal, galaxies)
     buckets: dict[SpectroBatchSpec, list[tuple[int, dict, int, bool]]] = {}
     for i, g in enumerate(galaxies):
         spec, row, n_real, log_grid = _prepare_galaxy(
