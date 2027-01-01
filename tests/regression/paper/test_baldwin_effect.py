@@ -75,7 +75,7 @@ def _build(ssp, log_lbol):
 
 def test_qsogen_reproduces_baldwin_anticorrelation():
     """Hα/2500 Å line contrast decreases monotonically with luminosity."""
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     log_lbols = [11.0, 12.0, 13.0, 14.0, 15.0]
     contrasts = [_halpha_contrast(_build(ssp, lb)) for lb in log_lbols]
 

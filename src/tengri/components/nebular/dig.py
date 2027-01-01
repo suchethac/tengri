@@ -688,7 +688,9 @@ def mix_dig_grid_reconstruction(
     -----
     **JIT-compatible**: yes -- node-exact PCHIP interpolation (inside
     ``reconstruct``) plus a linear or log10-domain mix (per ``log_domain``),
-    both pure ``jnp`` operations. Same short-circuit contract as
+    both pure ``jnp`` operations, provided ``log_domain`` and
+    ``dig_active`` are static Python bools (a traced ``dig_active`` is read as
+    active, without an error). Same short-circuit contract as
     :func:`mix_dig_emission`: a Python-literal ``neb_dig_frac == 0.0`` skips
     the second interpolation entirely (one ``reconstruct`` call, the pre-DIG
     cost); a traced ``neb_dig_frac`` runs both.

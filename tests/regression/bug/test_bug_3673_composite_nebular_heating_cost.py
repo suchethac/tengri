@@ -17,9 +17,9 @@ from tengri import (
     WavePrecomp,
 )
 from tengri.components.nebular._shared import render_nebular_lines
-from tengri.components.stellar.reference_history import reference_history_params
 from tengri.profiling.cost import compiled_flops
 from tests.regression.bug.test_bug_3673_composite_nebular_energy_balance import (
+    FIXED_SFH,
     LINES,
     Z,
     age_dependent_ssp as age_dependent_ssp,
@@ -34,7 +34,7 @@ def model(age_dependent_ssp):
         ssp_data=age_dependent_ssp,
         observation=Observation(photometry=Photometry.from_names(["sdss_g", "wise_w3"])),
         approx=(WavePrecomp(), FeaturePrecomp(lines=list(LINES), n_grid=4)),
-        sfh={"type": "table"},
+        sfh=FIXED_SFH,
         dust_attenuation={
             "type": "two_component",
             "law": "calzetti",
@@ -69,13 +69,9 @@ def test_heating_line_cells_reproduce_the_renderer(model):
 
 def test_composite_heating_value_and_gradient_cost(model):
     """Fit the diffuse optical depth without rendering the line grid on every draw."""
-    history = reference_history_params(model, redshift=Z)
-    end = history["sfh_t_gyr"][-1]
-    time = jnp.concatenate((history["sfh_t_gyr"][:-3], end - jnp.array([0.031, 0.030, 0.0])))
-    history = {"sfh_t_gyr": time, "sfh_sfr": (time < end - 0.03).astype(time.dtype)}
 
     def log_ir(tau):
-        return jnp.log(model.predict_photometry({**history, "dust_tau_diff": tau})[-1])
+        return jnp.log(model.predict_photometry({"dust_tau_diff": tau})[-1])
 
     value_and_gradient = jax.value_and_grad(log_ir)
     tau = 45 / 23

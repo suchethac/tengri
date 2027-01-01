@@ -95,7 +95,7 @@ The K-correction convention is :math:`L_\nu = 4\pi d_L^2 F_\nu / (1+z)`.
 
 
     # Load SSP stellar population synthesis grid
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
     # Define the observation: three bands sampling optical to near-infrared
     # SDSS r: rest-frame optical, samples Balmer continuum at low z

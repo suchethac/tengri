@@ -120,7 +120,7 @@ def test_error_message_is_addressed_to_the_right_reader(tmp_path, wire):
         load_ssp_data(str(tmp_path / UNKNOWN_NAME))
 
     # Recoverable: name the no-network resolver first, and the explicit opt-in.
-    assert "load_ssp()" in str(known.value)
+    assert "load_ssp(name)" in str(known.value)
     assert "download=True" in str(known.value)
 
     # Not recoverable by fetching: must not imply a download would help.

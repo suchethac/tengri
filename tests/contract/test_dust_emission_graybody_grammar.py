@@ -29,7 +29,7 @@ class TestGraybodyRegistration:
 
     def test_graybody_grammar_fixed_defaults(self):
         """SEDModel.build with graybody and all params fixed should work."""
-        ssp = tengri.load_ssp()
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
         model = tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
@@ -44,7 +44,7 @@ class TestGraybodyRegistration:
 
     def test_graybody_grammar_custom_params(self):
         """SEDModel.build with graybody and custom params should work."""
-        ssp = tengri.load_ssp()
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
         tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
@@ -61,7 +61,7 @@ class TestGraybodyRegistration:
 
     def test_graybody_sed_dust_ir_published(self):
         """Graybody should publish sed_dust_ir in predict_state output."""
-        ssp = tengri.load_ssp()
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
         model = tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
@@ -92,7 +92,7 @@ class TestLambda0UmParameter:
         """
         import numpy as np
 
-        ssp = tengri.load_ssp()
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
         seds = []
         for lambda_0_um in (50.0, 400.0):
             model = tengri.SEDModel.build(
@@ -123,7 +123,7 @@ class TestGraybodyWavelengthExtension:
 
     def test_graybody_master_grid_extends_to_far_ir(self):
         """Graybody build should extend master grid to at least 1 cm (1e8 A)."""
-        ssp = tengri.load_ssp()
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
         model = tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
@@ -140,7 +140,7 @@ class TestGraybodyWavelengthExtension:
 
     def test_graybody_150um_peak_in_grid(self):
         """For 20 K graybody, FIR peak (~150 um) should be inside master grid."""
-        ssp = tengri.load_ssp()
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
         model = tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
@@ -171,7 +171,7 @@ class TestBetaIrRelaxation:
 
     def test_beta_ir_zero_in_modified_blackbody(self):
         """beta_ir = 0 (pure blackbody) should be accepted in modified_blackbody."""
-        ssp = tengri.load_ssp()
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
         tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
@@ -186,7 +186,7 @@ class TestBetaIrRelaxation:
 
     def test_beta_ir_zero_in_graybody(self):
         """beta_ir = 0 should be accepted in graybody."""
-        ssp = tengri.load_ssp()
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
         tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
@@ -201,7 +201,7 @@ class TestBetaIrRelaxation:
 
     def test_beta_ir_zero_in_casey2012(self):
         """beta_ir = 0 should be accepted in casey2012."""
-        ssp = tengri.load_ssp()
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
         tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},

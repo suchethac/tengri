@@ -99,7 +99,7 @@ AGN-driven radio in unresolved sources (Best+2005, Pracy+2016).
     # dale2014_cigale is used because plain dale2014 already includes a star-formation radio continuum.
     DUST_EMISSION = {"type": "dale2014_cigale", "all_params": tengri.Fixed(tengri.DEFAULT)}
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     model = tengri.SEDModel.build(
         ssp,
         sfh=SFH,

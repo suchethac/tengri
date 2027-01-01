@@ -21,7 +21,7 @@ MET_LOGZSOL = np.linspace(-2.0, 0.4, 10)
 BANDS = ["galex_nuv", "sdss_u", "sdss_g", "sdss_r"]
 
 obs = tengri.Observation(photometry=tengri.Photometry.from_names(BANDS))
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 model = tengri.SEDModel.build(
     ssp,
     observation=obs,

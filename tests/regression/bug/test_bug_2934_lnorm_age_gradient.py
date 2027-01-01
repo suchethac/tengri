@@ -35,7 +35,7 @@ AGE_KEY = "sfh_lnorm_age_frac"
 
 @pytest.fixture(scope="module")
 def ssp():
-    return tengri.load_ssp()
+    return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 def _build(ssp, redshift):

@@ -64,7 +64,7 @@ def ssp_bare():
     came to skip on every checkout for an unknown length of time.
     """
     try:
-        return tengri.load_ssp()
+        return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError as exc:  # pragma: no cover - depends on checkout
         pytest.skip(f"default bare-stellar SSP not available: {exc}")
 

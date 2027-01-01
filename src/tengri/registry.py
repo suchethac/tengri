@@ -1584,7 +1584,10 @@ _METALLICITY_MODE_METADATA: dict[str, dict[str, str]] = {
     "delta": {"short_doc": "Single metallicity (the default)"},
     "ramp": {"short_doc": "Linear evolving metallicity"},
     "two_step": {"short_doc": "Step function at a lookback time"},
-    "psb_two_step": {"short_doc": "Step at post-starburst burst age"},
+    "psb_two_step": {
+        "short_doc": "Step at the burst age of sfh={'type': 'psb'}",
+        "use": "SEDModel.build(..., sfh={'type': 'psb'}, met={'type': 'psb_two_step'})",
+    },
     "bins": {"short_doc": "Per-bin metallicities (pairs with continuity SFH)"},
     "bins_continuity": {"short_doc": "Cumulative delta-log-Z steps"},
     "chem_evol": {"short_doc": "Gas-regulator model (Z derived from SFH)"},

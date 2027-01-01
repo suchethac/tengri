@@ -19,7 +19,7 @@ pytestmark = pytest.mark.contract
 
 README = Path(__file__).resolve().parents[2] / "README.md"
 _FENCE = re.compile(r"^```python\n(.*?)^```", re.DOTALL | re.MULTILINE)
-_SSP_LINE = "ssp = load_ssp_data(tengri.download_ssp())"
+_SSP_LINE = 'ssp = load_ssp_data(tengri.download_ssp("mist_c3k_hr_chabrier_wNE"))'
 
 
 def _quick_start_blocks() -> list[str]:

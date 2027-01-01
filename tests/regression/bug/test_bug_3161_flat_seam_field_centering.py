@@ -71,7 +71,7 @@ def _factory(ssp, obs, field_centering):
 @pytest.fixture(scope="module")
 def centered_population():
     """Two galaxies on a partially non-centered stochastic SFH (``field_centering=0.5``)."""
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     obs = Observation(photometry=Photometry.from_names(_BANDS))
     factory = _factory(ssp, obs, _CENTERING)
     template = factory(1.0, 50.0)

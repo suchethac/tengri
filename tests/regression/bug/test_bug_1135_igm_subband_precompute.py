@@ -40,7 +40,7 @@ FUV, NUV = 0, 1
 
 @pytest.fixture(scope="module")
 def ssp():
-    return tengri.load_ssp()
+    return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 def _build(ssp, approx, *, z=0.8, tau_diff=0.0, tau_bc=0.0, igm=True, **kw):

@@ -1172,7 +1172,7 @@ class TestComposableAGNRuntimeWiring:
         import tengri
 
         model = tengri.SEDModel.build(
-            tengri.load_ssp(),
+            tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
             sfh={
                 "type": "delayed",
                 "tau_gyr": Fixed(1.0),

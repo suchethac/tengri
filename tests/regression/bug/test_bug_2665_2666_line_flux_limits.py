@@ -150,7 +150,7 @@ _LINE_ERR_FRAC = 0.05
 
 @functools.lru_cache(maxsize=1)
 def _joint_setup():
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     curves = tuple(
         FilterCurve(
             wave=np.linspace(c - 500, c + 500, 32),

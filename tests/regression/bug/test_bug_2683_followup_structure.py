@@ -39,7 +39,7 @@ def _const_burst(start, end):
 
 @pytest.fixture(scope="module")
 def ssp():
-    return tengri.load_ssp()
+    return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 @pytest.fixture(scope="module")

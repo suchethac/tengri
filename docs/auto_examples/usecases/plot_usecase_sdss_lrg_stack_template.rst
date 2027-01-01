@@ -107,7 +107,7 @@ References:
     AGE_GYR_MAX = min(11.0, _PEAK_FRAC_HI * AGE_Z)
 
     # --- Load SSP ---
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
     # --- Setup wavelength grid (rest-frame) ---
     wave_rest = jnp.linspace(WAVE_REST_MIN, WAVE_REST_MAX, WAVE_REST_NPIX)

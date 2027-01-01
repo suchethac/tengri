@@ -296,7 +296,7 @@ def _has_real_ssp() -> bool:
     try:
         import tengri
 
-        tengri.load_ssp()
+        tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
         return True
     except Exception:
         return False
@@ -318,7 +318,7 @@ def test_agn_tau_threads_through_model_layer() -> None:
     """
     import tengri
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     model = tengri.SEDModel.build(
         ssp,
         sfh={"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT), "log_total_mass": -10.0},

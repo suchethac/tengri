@@ -210,69 +210,31 @@ def test_download_ssp_rejects_typos_and_paths():
         _resolve_ssp_filename("../../etc/passwd.h5")
 
 
-# ── one default SSP: download and load cannot drift apart ────────────────
+# ── the documented grid: fetchable, and usable with every backend ────────
 
 
-def test_download_and_load_share_one_default():
-    """THE bug: ``download_ssp()`` wrote one grid and ``load_ssp()`` read another.
+def test_documented_grid_and_its_bare_twin_are_fetchable():
+    """The grid the docs name, and the twin a Cue, CLOUDY or CB_19 model uses, are hosted.
 
-    Each hardcoded its own filename, so nothing forced agreement and they drifted:
-    a fresh user fetched ``fsps_prsc_miles_chabrier.h5`` and the loader then looked
-    for ``ssp_prsc_miles_chabrier_wNE_...h5`` — a file absent from both
-    ``list_known_ssps()`` and the hosted catalog. One constant makes that
-    unrepresentable.
+    #1209 was ``load_ssp()`` looking for a file ``download_ssp()`` could not fetch. Both
+    need a name, so the name the docs give must be in the catalog with a checksum. The
+    twin must be bare: a wNE twin would double-count the emission those backends add.
     """
-    import inspect
+    from tengri._data_setup import _BARE_TWIN_OF_WNE, _KNOWN_SSPS
 
-    from tengri._data_setup import _KNOWN_SSPS, DEFAULT_SSP, download_ssp
-    from tengri.components.stellar.sps import dsps_wrapper
-
-    # download_ssp must default to DEFAULT_SSP
-    assert inspect.signature(download_ssp).parameters["name"].default == DEFAULT_SSP, (
-        "download_ssp no longer defaults to DEFAULT_SSP — the two can drift again"
-    )
-    # Behavioral test: both load_ssp() (no args) and load_ssp(DEFAULT_SSP) must return
-    # the same grid (same metallicity axis shape proves they're the same file)
-    ssp_no_args = dsps_wrapper.load_ssp()
-    ssp_explicit = dsps_wrapper.load_ssp(DEFAULT_SSP)
-    assert ssp_no_args is not None, "load_ssp() with no arguments returned None"
-    assert ssp_explicit is not None, f"load_ssp({DEFAULT_SSP!r}) returned None"
-    # Both must have matching grid dimensions (ssp_lgmet shape is an SSP identifier)
-    assert ssp_no_args.ssp_lgmet.shape == ssp_explicit.ssp_lgmet.shape, (
-        f"load_ssp() and load_ssp({DEFAULT_SSP!r}) returned different grids: "
-        f"ssp_lgmet shape {ssp_no_args.ssp_lgmet.shape} vs {ssp_explicit.ssp_lgmet.shape}. "
-        f"The no-argument default is not DEFAULT_SSP."
-    )
-    # The loaded SSP must be a registry entry download_ssp() can fetch, with its checksum
-    # (the default is hosted since #3465).
-    assert DEFAULT_SSP in _KNOWN_SSPS and _KNOWN_SSPS[DEFAULT_SSP].sha256 is not None, (
-        "the default must be fetchable by download_ssp(), with a checksum"
-    )
-
-
-def test_default_ssp_is_bare_stellar():
-    """The bare twin of the default is bare-stellar, and that twin is fetchable.
-
-    Re-pinned 2026-11-15: default SSP is the MIST c3k_hr wNE grid (#3465). The
-    default is nebular-baked by design, so the bare-stellar invariant now holds for
-    its twin: the grid a Cue, CLOUDY or CB_19 model is built on. A wNE twin would
-    double-count the nebular emission those backends add.
-    """
-    from tengri._data_setup import _BARE_TWIN_OF_WNE, _KNOWN_SSPS, DEFAULT_SSP
-
-    twin = _BARE_TWIN_OF_WNE[DEFAULT_SSP]
-    assert "wNE" not in twin, "the bare twin of the default must not be nebular-baked"
-    assert twin in _KNOWN_SSPS and _KNOWN_SSPS[twin].sha256 is not None, (
-        "the bare twin must be fetchable by download_ssp(), with a checksum"
-    )
+    grid = "mist_c3k_hr_chabrier_wNE"
+    twin = _BARE_TWIN_OF_WNE[grid]
+    assert "wNE" not in twin
+    for name in (grid, twin):
+        assert _KNOWN_SSPS[name].sha256 is not None, f"{name} has no pinned checksum"
 
 
 @pytest.mark.parametrize(
     "recipe_name",
     ["star_forming_photometry", "quiescent_z0", "stochastic_sfh_jwst", "agn_panchromatic"],
 )
-def test_default_ssp_builds_the_cue_recipes(recipe_name):
-    """The documented ``load_ssp()`` + ``recipes.*`` pattern must actually build.
+def test_documented_grid_builds_the_cue_recipes(recipe_name):
+    """The documented ``load_ssp(name)`` + ``recipes.*`` pattern must actually build.
 
     These four recipes use the Cue nebular backend, which *rejects* wNE grids
     (``CueWNESSPError``). Under the old wNE default this exact pattern — the one
@@ -284,9 +246,9 @@ def test_default_ssp_builds_the_cue_recipes(recipe_name):
     from tengri.observation.photometry_config import Photometry
 
     try:
-        ssp = tengri.load_ssp()
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError:
-        pytest.skip("default SSP not available")
+        pytest.skip("SSP grid not available")
 
     obs = Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r"]))
     cfg = getattr(tengri.recipes, recipe_name)()

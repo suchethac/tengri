@@ -259,7 +259,7 @@ if ssp is not None:
     model.spec.summary()
 else:
     print(f"Skipping the build demo: {_why}")
-    print("Fetch a grid with tengri.download_ssp(), or set $TENGRI_DATA_DIR.")
+    print("Fetch a grid with tengri.download_ssp(name), or set $TENGRI_DATA_DIR.")
 
 # %% [markdown]
 # ## What the framework gives you for free

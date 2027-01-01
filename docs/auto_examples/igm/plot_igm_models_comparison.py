@@ -85,7 +85,7 @@ LYMAN_ALPHA_REST = 1216.0  # Angstrom
 
 # ── Build model and sample parameters ──────────────────────────────
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 model = tengri.SEDModel.build(
     ssp,
     sfh=SFH,
