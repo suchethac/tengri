@@ -71,13 +71,11 @@ Usage
 from __future__ import annotations
 
 import argparse
-import io
-import pickle
-import pickletools
 from pathlib import Path
 
 import h5py
 import numpy as np
+from _restricted_pickle import safe_load
 
 _SAFE_CLASSES: frozenset[tuple[str, str]] = frozenset(
     {
@@ -91,55 +89,6 @@ _SAFE_CLASSES: frozenset[tuple[str, str]] = frozenset(
 )
 
 _C_LIGHT_M_S = 2.99792458e8
-
-
-class _RestrictedUnpickler(pickle.Unpickler):
-    """Unpickler that only allows numpy array primitives."""
-
-    def find_class(self, module: str, name: str):
-        if (module, name) not in _SAFE_CLASSES:
-            raise pickle.UnpicklingError(
-                f"Refusing to import {module}.{name}: only numpy array constructors are allowed."
-            )
-        import importlib
-
-        return getattr(importlib.import_module(module), name)
-
-
-def _preflight_opcode_scan(pickle_path: Path) -> None:
-    """Fail loudly if the pickle's opcode stream references anything non-numpy."""
-    seen: set[tuple[str, str]] = set()
-    with pickle_path.open("rb") as fh:
-        out = io.StringIO()
-        pickletools.dis(fh, annotate=0, out=out)
-    for line in out.getvalue().splitlines():
-        if "GLOBAL" not in line:
-            continue
-        try:
-            qual = line.split("'", 1)[1].rsplit("'", 1)[0]
-        except IndexError:
-            continue
-        parts = qual.rsplit(" ", 1)
-        if len(parts) != 2:
-            continue
-        mod, name = parts
-        seen.add((mod, name))
-    unexpected = seen - _SAFE_CLASSES
-    if unexpected:
-        raise RuntimeError(
-            f"Unexpected GLOBAL references in {pickle_path}: {sorted(unexpected)}. "
-            "Refusing to proceed."
-        )
-
-
-def _safe_load(pickle_path: Path) -> dict:
-    """Safe-unpickle the S04 dict."""
-    _preflight_opcode_scan(pickle_path)
-    with pickle_path.open("rb") as fh:
-        obj = _RestrictedUnpickler(fh, encoding="latin1").load()
-    if not isinstance(obj, dict):
-        raise TypeError(f"S04 pickle root is {type(obj).__name__}, expected dict.")
-    return obj
 
 
 def _log_nu_to_wavelength_angstrom(log_nu_hz: np.ndarray) -> np.ndarray:
@@ -169,7 +118,9 @@ def _regrid_templates(
 
 def build(input_pickle: Path, output_h5: Path, n_wave: int = 4096) -> None:
     """Read S04.pickle and emit tengri's ``silva04_torus_grid.h5``."""
-    d = _safe_load(input_pickle)
+    d = safe_load(input_pickle, _SAFE_CLASSES)
+    if not isinstance(d, dict):
+        raise TypeError(f"S04 pickle root is {type(d).__name__}, expected dict.")
 
     missing = {"Nh-values", "wavelength", "SED"} - set(d.keys())
     if missing:

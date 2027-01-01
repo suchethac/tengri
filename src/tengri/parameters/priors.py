@@ -17,6 +17,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri.parameters.sentinels import DEFAULT
+from tengri.utils.transforms import _norm_cdf
 
 
 def _norm_cdf_float(x: float) -> float:
@@ -522,7 +523,7 @@ class Uniform(Distribution):
             Physical-space parameter in [lo, hi].
         """
         # Standard normal CDF: Φ(ξ) = 0.5 * (1 + erf(ξ / sqrt(2)))
-        phi_xi = 0.5 * (1.0 + jax.scipy.special.erf(xi / jnp.sqrt(2.0)))
+        phi_xi = _norm_cdf(xi)
         return self._lo + (self._hi - self._lo) * phi_xi
 
     def standardize(self, theta: jnp.ndarray) -> jnp.ndarray:
@@ -777,7 +778,7 @@ class Gaussian(Distribution):
         """
         if not self._truncated:
             return self._mu + self._sigma * xi
-        phi_xi = 0.5 * (1.0 + jax.scipy.special.erf(xi / jnp.sqrt(2.0)))
+        phi_xi = _norm_cdf(xi)
         p = self._cdf_lo + phi_xi * (self._cdf_hi - self._cdf_lo)
         p = jnp.clip(p, _P_EPS, 1.0 - _P_EPS)
         return self._mu + self._sigma * jax.scipy.special.ndtri(p)
@@ -797,7 +798,7 @@ class Gaussian(Distribution):
         """
         if not self._truncated:
             return (theta - self._mu) / self._sigma
-        p = 0.5 * (1.0 + jax.scipy.special.erf((theta - self._mu) / (self._sigma * jnp.sqrt(2.0))))
+        p = _norm_cdf((theta - self._mu) / self._sigma)
         u = (p - self._cdf_lo) / (self._cdf_hi - self._cdf_lo)
         u = jnp.clip(u, _P_EPS, 1.0 - _P_EPS)
         return jnp.sqrt(2.0) * jax.scipy.special.erfinv(2.0 * u - 1.0)
@@ -1010,7 +1011,7 @@ class LogUniform(Distribution):
         log_lo = jnp.log(self._lo)
         log_hi = jnp.log(self._hi)
         # Standard normal CDF: Φ(ξ) = 0.5 * (1 + erf(ξ / sqrt(2)))
-        phi_xi = 0.5 * (1.0 + jax.scipy.special.erf(xi / jnp.sqrt(2.0)))
+        phi_xi = _norm_cdf(xi)
         return jnp.exp(log_lo + (log_hi - log_lo) * phi_xi)
 
     def standardize(self, theta: jnp.ndarray) -> jnp.ndarray:
@@ -1252,7 +1253,7 @@ class LogNormal(Distribution):
         """
         if not self._truncated:
             return jnp.exp(self._mu + self._sigma * xi)
-        phi_xi = 0.5 * (1.0 + jax.scipy.special.erf(xi / jnp.sqrt(2.0)))
+        phi_xi = _norm_cdf(xi)
         p = self._cdf_lo + phi_xi * (self._cdf_hi - self._cdf_lo)
         p = jnp.clip(p, _P_EPS, 1.0 - _P_EPS)
         return jnp.exp(self._mu + self._sigma * jax.scipy.special.ndtri(p))
@@ -1273,7 +1274,7 @@ class LogNormal(Distribution):
         z = (jnp.log(jnp.maximum(theta, 1e-30)) - self._mu) / self._sigma
         if not self._truncated:
             return z
-        p = 0.5 * (1.0 + jax.scipy.special.erf(z / jnp.sqrt(2.0)))
+        p = _norm_cdf(z)
         u = (p - self._cdf_lo) / (self._cdf_hi - self._cdf_lo)
         u = jnp.clip(u, _P_EPS, 1.0 - _P_EPS)
         return jnp.sqrt(2.0) * jax.scipy.special.erfinv(2.0 * u - 1.0)
@@ -1775,7 +1776,7 @@ class StudentT(Distribution):
         float or ndarray
             Physical-space parameter in [lo, hi].
         """
-        phi_xi = 0.5 * (1.0 + jax.scipy.special.erf(xi / jnp.sqrt(2.0)))
+        phi_xi = _norm_cdf(xi)
         p = self._pcdf_lo + phi_xi * (self._pcdf_hi - self._pcdf_lo)
         p = jnp.clip(p, _P_EPS, 1.0 - _P_EPS)
         return self._mu + self._sigma * self._t_quantile(p)
@@ -1995,7 +1996,7 @@ class Laplace(Distribution):
         float or ndarray
             Physical-space parameter in [lo, hi].
         """
-        phi_xi = 0.5 * (1.0 + jax.scipy.special.erf(xi / jnp.sqrt(2.0)))
+        phi_xi = _norm_cdf(xi)
         p = self._cdf_lo + phi_xi * (self._cdf_hi - self._cdf_lo)
         p = jnp.clip(p, _P_EPS, 1.0 - _P_EPS)
         return self._quantile(p)
@@ -2206,7 +2207,7 @@ class IsotropicInclination(Distribution):
         ndarray
             Inclination in ``[lo, hi]`` [deg].
         """
-        u = 0.5 * (1.0 + jax.scipy.special.erf(xi / jnp.sqrt(2.0)))
+        u = _norm_cdf(xi)
         return self._from_u(u)
 
     def standardize(self, theta: jnp.ndarray) -> jnp.ndarray:
