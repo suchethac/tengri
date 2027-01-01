@@ -253,7 +253,9 @@ def observation_noise(model) -> NoiseModel | None:
     if zero_points is None:
         return noise
     return NoiseModel(
-        noise_frac_cal=jnp.asarray(zero_points.band_sigmas(observation.photometry.n_filters)),
+        noise_frac_cal=jnp.asarray(
+            zero_points.band_sigmas(model.observation.photometry.n_filters)
+        ),
         student_t_dof=None if noise is None else noise.student_t_dof,
     )
 

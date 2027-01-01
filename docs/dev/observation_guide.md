@@ -588,6 +588,7 @@ obs = Observation(
 - Refused with `marginalize=True`: `NoiseModel(noise_frac_cal=...)`, a marginalized calibration or a pixel covariance of a spectrum fitted at the same time, and the batched spectrum fits (`fit_spectra_map_vmap`, `fit_spectra_catalog_mcmc`).
 - Refused with `marginalize=False`: repeated filter names.
 - `predict_photometry` includes the sampled factor; filters passed at prediction time, `pred.photometry(filters=[...])`, carry none.
+- A zero-point shift common to all bands cannot be told apart from a change of stellar mass, so the uncertainty of the stellar mass grows with `prior_sigma`; colors constrain only the differences between bands.
 
 ---
 
