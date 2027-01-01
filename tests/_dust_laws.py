@@ -31,8 +31,29 @@ from tengri.components.dust.attenuation import DUST_LAWS
 #: Laws backed by the optional ``dust-extinction`` package. Without it they
 #: raise ImportError at call time, which reported 26 red tests across two files
 #: on a machine merely missing an extra — noise that hides real breakage in the
-#: same files.
-GRAIN_MODEL_LAWS = frozenset({"wd01_smcbar", "wd01_mwrv31", "d03_mwrv31", "hd23_mwrv31"})
+#: same files. Every law precomputed from ``dust_extinction.grain_models`` in
+#: ``components/dust/attenuation.py`` must appear here (the menu test in
+#: ``tests/contract/test_grain_law_menu.py`` keeps that file complete upstream;
+#: this set keeps the sweep marked here).
+GRAIN_MODEL_LAWS = frozenset(
+    {
+        "dbp90_mwrv31",
+        "wd01_smcbar",
+        "wd01_mwrv31",
+        "wd01_mwrv40",
+        "wd01_mwrv55",
+        "wd01_lmcavg",
+        "wd01_lmc2",
+        "d03_mwrv31",
+        "d03_mwrv40",
+        "d03_mwrv55",
+        "zda04_bare_gr_s",
+        "c11_mwrv31",
+        "j13_mwrv31",
+        "hd23_mwrv31",
+        "y24_mwrv31",
+    }
+)
 
 requires_dust_extinction = pytest.mark.skipif(
     importlib.util.find_spec("dust_extinction") is None,
