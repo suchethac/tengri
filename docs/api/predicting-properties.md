@@ -36,7 +36,7 @@ For inference loops and likelihood evaluation, use the lean methods directly:
 # These methods are called by the inference loop
 photometry = model.predict_photometry(params)   # the filters built into the model
 spectrum = model.predict_spectrum(params, wave_obs)
-lines = model.predict_emission_lines(params)
+lines = model.predict(params).lines
 ```
 
 These bypass the lazy `Prediction` wrapper and return only what you request, with no caching overhead. They are JIT-compatible and safe to call from inside an inference loop. The lean `predict_photometry` uses the filters the model was built with; to evaluate a different filter set at runtime, use the rich accessor `pred.photometry(filters=[...])` instead (see [Exact vs fast photometry](#exact-vs-fast-photometry)).

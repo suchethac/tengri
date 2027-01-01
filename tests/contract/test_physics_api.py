@@ -3,7 +3,7 @@
 
 - No-SSP tests: _planck_lnu deduplication, lines_to_sed, eline_catalog,
   nlr/blr line_efficiency, AGNConfig, agn_nlr return type.
-- SSP-required: model.tree(), model.recommend_method(), predict_hbeta.
+- SSP-required: model.tree(), model.recommend_method().
 """
 
 from __future__ import annotations

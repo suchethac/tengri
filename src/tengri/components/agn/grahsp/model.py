@@ -51,6 +51,7 @@ from tengri.components.agn.grahsp.templates import (
     load_grahsp_templates,
 )
 from tengri.components.agn.grahsp.torus import (
+    floor_si_feature,
     si_feature,
     torus_dust_continuum,
     torus_mn12_continuum,
@@ -350,7 +351,7 @@ def evaluate_grahsp_agn(
         )
     # Si may go negative; clip so total torus stays non-negative
     # (upstream ``mask_negative`` behavior).
-    si = jnp.maximum(si, -torus)
+    si = floor_si_feature(si, torus)
 
     _, factor_agn = attenuation_factors(
         wave_nm=wave,

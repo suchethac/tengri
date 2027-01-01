@@ -161,16 +161,18 @@ class TestLycMaskedLAbsorbed:
             "tau_diff": 0.0,
         }
         model_nodust = _build(synthetic_ssp_wide, transparent)
-        attenuated = model.predict_rest_sed(p)
-        intrinsic = model_nodust.predict_rest_sed(_params(model_nodust))
-        wave = attenuated.wavelength
+        attenuated = model.predict(p)
+        intrinsic = model_nodust.predict(_params(model_nodust))
+        wave = attenuated.wave_rest
         nu = C_AA / wave
 
-        masked = float(jnp.abs(bolometric_absorbed(intrinsic.sed, attenuated.sed, nu, wave=wave)))
+        attenuated_sed = attenuated.rest_sed()
+        intrinsic_sed = intrinsic.rest_sed()
+        masked = float(jnp.abs(bolometric_absorbed(intrinsic_sed, attenuated_sed, nu, wave=wave)))
         unmasked = float(
             jnp.abs(
                 bolometric_absorbed(
-                    intrinsic.sed, attenuated.sed, nu, wave=wave, lyman_cutoff_aa=None
+                    intrinsic_sed, attenuated_sed, nu, wave=wave, lyman_cutoff_aa=None
                 )
             )
         )

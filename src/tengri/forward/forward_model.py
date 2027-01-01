@@ -431,8 +431,17 @@ class ForwardModel(_ModelRuntime):
         return self._inner_sed_for_delegation().wavelengths
 
     def compile_signature(self):
-        """Structural signature of the inner SED (used for JIT cache keys)."""
-        return self._inner_sed_for_delegation().compile_signature()
+        """Structural signature of the inner SED and of an observation set on this wrapper.
+
+        :meth:`fit` puts a ``Data`` record's lines on the wrapper's observation only; what
+        they state (limits, Milky Way correction) selects compiled branches.
+        """
+        inner = self._inner_sed_for_delegation()
+        signature = inner.compile_signature()
+        own = self.observation
+        if own is None or own is getattr(inner, "observation", None):
+            return signature
+        return (signature, own.cache_key())
 
     def predict_spectrum(
         self, params, wave_obs=None, wave_chunk_size=None, *, ssp_data=None, template_data=None
@@ -465,14 +474,6 @@ class ForwardModel(_ModelRuntime):
             ssp_data=ssp_data,
             template_data=template_data,
         )
-
-    def predict_photometry_components(self, params):
-        """Delegate to :meth:`SEDModel.predict_photometry_components` on the inner SED."""
-        return self._inner_sed_for_delegation()._photometry_via_state(params)
-
-    def predict_spectrum_components(self, params, wave_obs=None):
-        """Delegate to :meth:`SEDModel.predict_spectrum_components` on the inner SED."""
-        return self._inner_sed_for_delegation()._spectrum_via_state(params, wave_obs=wave_obs)
 
     def predict_line_fluxes(self, params, target_wavelengths=None, **kwargs):
         """Delegate to :meth:`SEDModel.predict_line_fluxes` on the inner SED.
@@ -527,25 +528,9 @@ class ForwardModel(_ModelRuntime):
         """Delegate to :meth:`SEDModel._predict_state_scaled` on the inner SED."""
         return self._inner_sed_for_delegation()._predict_state_scaled(params, *args, **kwargs)
 
-    def predict_derived(self, params):
-        """Delegate to :meth:`SEDModel.predict_derived` on the inner SED."""
-        return self._inner_sed_for_delegation()._predict_derived(params)
-
     def predict_sfh(self, params, *args, **kwargs):
         """Delegate to :meth:`SEDModel.predict_sfh` on the inner SED."""
         return self._inner_sed_for_delegation().predict_sfh(params, *args, **kwargs)
-
-    def predict_sfh_quantities(self, params, *args, **kwargs):
-        """Delegate to :meth:`SEDModel.predict_sfh_quantities` on the inner SED."""
-        return self._inner_sed_for_delegation()._predict_sfh_quantities(params, *args, **kwargs)
-
-    def predict_rest_sed(self, params, *args, **kwargs):
-        """Delegate to :meth:`SEDModel.predict_rest_sed` on the inner SED."""
-        return self._inner_sed_for_delegation()._predict_rest_sed(params, *args, **kwargs)
-
-    def predict_magnitudes(self, params):
-        """Delegate to :meth:`SEDModel.predict_magnitudes` on the inner SED."""
-        return self._inner_sed_for_delegation()._predict_magnitudes(params)
 
     def xi_to_params(self, xi):
         """Delegate to :meth:`SEDModel.xi_to_params` on the inner SED."""
@@ -1468,6 +1453,11 @@ class ForwardModel(_ModelRuntime):
                     errors=line_errors_arr,
                     is_upper_limit=jnp.asarray(upper) if any(upper) else None,
                     is_lower_limit=jnp.asarray(lower) if any(lower) else None,
+                    mw_corrected=(
+                        v.lines_mw_corrected
+                        if v.lines_mw_corrected is not None
+                        else getattr(declared, "mw_corrected", None)
+                    ),
                 )
 
                 # Use dataclasses.replace to create a new Observation with the

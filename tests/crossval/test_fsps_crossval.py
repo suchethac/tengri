@@ -420,10 +420,10 @@ class TestAGNCrossval:
 
     def test_torus_ir_dominated(self):
         """Silva+04 torus should peak in the IR (1-100 um)."""
-        from tengri.components.agn.silva04 import silva04_analytic
+        from tengri.components.agn.silva04 import silva04_sed
 
         wave = jnp.linspace(1000, 200000, 5000)
-        l_nu = silva04_analytic(wave, agn_log_lbol=11.0)
+        l_nu = silva04_sed(wave, agn_log_lbol=11.0)
 
         peak = float(wave[jnp.argmax(l_nu)])
         peak_um = peak / 1e4

@@ -153,7 +153,7 @@ def _evaluate(recipe, extra=None, agn_slot=None):
     state = model._predict_state_scaled(params)
     out = {
         "photometry": np.asarray(model.predict_photometry(params), dtype=float),
-        "rest_sed": np.asarray(model.predict_rest_sed(params).sed, dtype=float),
+        "rest_sed": np.asarray(model._predict_rest_sed(params).sed, dtype=float),
     }
     if agn_slot is not None:
         assert model.band_table("agn", agn_slot) is not None, f"agn/{agn_slot} did not engage"

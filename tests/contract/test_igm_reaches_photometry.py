@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Contract: observed-frame IGM/DLA reach photometry, not only predict_obs_sed.
+"""Contract: observed-frame IGM/DLA reach photometry, not only the SED accessor.
 
 Regression for #932. The IGM (and DLA) transmission is an observed-frame
 attenuation that must reach the broadband photometry/spectroscopy projection.
-It used to be applied only inside :meth:`SEDModel.predict_obs_sed`, while the
+It used to be applied only on the observed-frame SED path (``pred.obs_sed()``),
+while the
 projection (both the exact wave-grid path and the WavePrecomp LUT path) read a
 pre-IGM SED — so ``predict_photometry`` returned unattenuated fluxes at high
 redshift (on/off ratio 1.0 for every band). These contracts pin:
@@ -93,12 +94,13 @@ def test_igm_model_selection_is_honored(synthetic_ssp_wide, synthetic_tophat_obs
     )
 
 
-def test_predict_obs_sed_runs_with_igm_and_dla(synthetic_ssp_wide, synthetic_tophat_obs):
-    """predict_obs_sed must accept the unified use_dla/dla_* dispatch.
+def test_obs_sed_runs_with_igm_and_dla(synthetic_ssp_wide, synthetic_tophat_obs):
+    """The observed-frame SED accessor must accept the unified use_dla/dla_* dispatch.
 
-    Guards against the emission_helpers shim regression: predict_obs_sed calls
-    the flat igm_absorption with use_dla/dla_* kwargs, which a stale wrapper
-    copy did not accept — crashing every IGM-enabled call.
+    Guards against the emission_helpers shim regression: the observed-frame SED
+    (``pred.obs_sed()``) calls the flat igm_absorption with use_dla/dla_*
+    kwargs, which a stale wrapper copy did not accept — crashing every
+    IGM-enabled call.
     """
     model = SEDModel.build(
         ssp_data=synthetic_ssp_wide,
@@ -114,7 +116,7 @@ def test_predict_obs_sed_runs_with_igm_and_dla(synthetic_ssp_wide, synthetic_top
         igm={"type": "inoue", "dla": {"log_n_hi": Fixed(21.0)}},
     )
     params = model.spec.sample(jax.random.PRNGKey(1))
-    sed = np.asarray(model.predict_obs_sed(params).sed)
+    sed = np.asarray(model.predict(params).obs_sed())
     assert np.all(np.isfinite(sed)) and sed.shape[0] > 0
 
 

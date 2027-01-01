@@ -6,6 +6,28 @@ tengri models stellar metallicity through three interpolation modes of increasin
 
 (app-sps-metallicity)=
 
+## Metallicity Histories
+
+`met={'type': ...}` sets how the stellar metallicity depends on age. Values are $\log_{10}(Z/Z_\odot)$.
+
+| `type` | History | Parameters |
+|:---|:---|:---|
+| `delta` | One metallicity for all ages, with a lognormal scatter | `met_logzsol`, `met_logzsol_scatter` |
+| `ramp` | $\log Z$ linear in lookback time, from $t_{\rm univ}(z)$ to the present | `met_logzsol_0`, `met_logzsol_final` |
+| `two_step` | Step at a lookback time | `met_logzsol_old`, `met_logzsol_young`, `met_step_age_gyr` |
+| `psb_two_step` | Step at the burst age of `sfh={'type': 'psb'}`, `sfh_psb_burstage_gyr`; at 0.5 Gyr with any other star formation history | `met_logzsol_old`, `met_logzsol_burst` |
+| `bins` | One value per lookback-time bin | `met_bin_0` (youngest) to `met_bin_5` |
+| `bins_continuity` | Oldest bin plus one step per younger bin | `met_logzsol_base`, `met_d_log_z_0` to `_4` |
+| `massmap_lin` | Linear in the stellar mass formed | `met_logzsol_start`, `met_logzsol_final` |
+| `massmap_box` | Closed box in the stellar mass formed | `met_logzsol_start`, `met_logzsol_final`, `met_yield` |
+| `chem_evol` | Closed box with outflow ({ref}`app-sps-chemical`) | `chem_yield`, `chem_eta_outflow`, `chem_f_gas_init`, `chem_return_frac` |
+
+The steps of `two_step` and `psb_two_step` are smoothed by a sigmoid of width 0.02 in $\log_{10} t$. To fit the time of the step with a history other than `psb`, use `two_step`. `bins` and `bins_continuity` use six bins with edges at $\log_{10}(t/{\rm yr}) = 6, 7.5, 8.5, 9, 9.5, 9.9, 10.14$; `met_bin_edges_log_yr` sets other edges. A metallicity history from a simulation is not a `met` type: it is passed together with a tabulated SFH, `sfh={'type': 'table'}`, as `params['met_history']`.
+
+#### Metallicity that follows the mass formed.
+
+`massmap_lin` and `massmap_box` implement the two mass-mapped histories of ProSpect (Robotham et al. 2020; Bellstedt et al. 2020). With $m(t)$ the fraction of the stellar mass formed before lookback time $t$ (0 at the oldest age, 1 at the present), `massmap_lin` is $$Z(t) = Z_{\rm start} + (Z_{\rm final} - Z_{\rm start})\,m(t),$$ and `massmap_box` is a closed box with yield $\rho$ (`met_yield`): $$Z(t) = Z_{\rm start} - \rho\,\ln[1 - \mu\,m(t)], \qquad \mu = 1 - \exp\!\left(-\frac{Z_{\rm final} - Z_{\rm start}}{\rho}\right).$$ Both are linear in $Z$, not in $\log Z$. For $Z_{\rm final} - Z_{\rm start} \ll \rho$ the closed box reduces to `massmap_lin`. A closed box cannot lower its metallicity, so `massmap_box` refuses priors that allow `met_logzsol_final` below `met_logzsol_start`; freeing both with `'all_params': FREE` is therefore refused, and freeing `met_logzsol_final` alone is accepted.
+
 ## Metallicity Interpolation Modes
 
 Three metallicity interpolation modes are provided:
@@ -71,6 +93,8 @@ $$ (eq-alpha-evolving)
  with two parameters, $[\alpha/\mathrm{Fe}]_{\rm old}$ and $[\alpha/\mathrm{Fe}]_{\rm young}$. Both are fixed at 0.0 by default, like the scalar; either is free only through an explicit prior (for example ``'alpha_fe_old': Uniform(0.0, 0.4)``), which is checked against the grid's $[\alpha/\mathrm{Fe}]$ nodes. A bare ``FREE`` is refused and a wildcard never frees them. On a grid with an $[\alpha/\mathrm{Fe}]$ axis, each SSP age collapses the axis at its own $[\alpha/\mathrm{Fe}](t_{\rm lb})$, so the exact forward, the photometry and spectrum lookup tables, the dust energy-balance table and the spectral-index fast path all see the same per-age ramp. $t_{\rm universe}$ is the age of the universe at the model redshift. The flag and the two parameters are spelled in the metallicity group: ``met={'alpha_fe_evolving': True, 'alpha_fe_old': ..., 'alpha_fe_young': ...}``. It is exclusive with a scalar ``alpha_fe``. On a grid without an $[\alpha/\mathrm{Fe}]$ axis the evolving mode is refused at build; a non-zero scalar $[\alpha/\mathrm{Fe}]$ on such a grid is refused at build too (see the next section).
 
 ## References
+
+Bellstedt, Sabine, Aaron S. G. Robotham, Simon P. Driver, et al. 2020. "Galaxy And Mass Assembly (GAMA): a forensic SED reconstruction of the cosmic star formation history and metallicity evolution by galaxy type." 498 (4): 5581--603. <https://doi.org/10.1093/mnras/staa2620>.
 
 Bellstedt, Sabine, Aaron S. G. Robotham, Simon P. Driver, et al. 2021. "Galaxy and mass assembly (GAMA): the inferred mass-metallicity relation from z = 0 to 3.5 via forensic SED fitting." 503 (3): 3309--25. <https://doi.org/10.1093/mnras/stab550>.
 

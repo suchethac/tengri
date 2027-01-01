@@ -96,8 +96,9 @@ p = m.spec.sample(key)
 # Profile each stage
 ip = m._get_internal_params(p)           # param translation
 sfr = m._compute_sfr(ip)                 # SFH
-rest = m.predict_rest_sed(p)             # rest-frame SED (the bottleneck)
-obs = m.predict_obs_sed(p)               # observed SED = rest + redshift
+pred = m.predict(p)                      # one cached forward pass
+rest = pred.rest_sed()                   # rest-frame SED (the bottleneck)
+obs = pred.obs_sed()                     # observed SED = rest + redshift
 phot = m.predict_photometry(p)           # photometry = obs + filters
 ```
 

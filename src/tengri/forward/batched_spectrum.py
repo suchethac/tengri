@@ -124,7 +124,8 @@ def check_template_model(model) -> None:
     model : SEDModel
         Template model. Its spectroscopy must be configured, and it must not use the
         spectrum LUT, line fluxes, line ratios, spectral indices, emission lines with a Cloudy
-        prior, a spectral covariance or a Student-t or calibration-floor noise model.
+        prior, a spectral covariance, a Student-t or calibration-floor noise model, or
+        marginalized photometric zero points.
         Emission lines with ``mode='fitted'`` or ``'marginalized'`` (flat or
         model-centered prior) are accepted, in kinematic groups (``LineTreatment.kinematics``)
         as on the per-galaxy path. The redshift may be free, fixed or a
@@ -182,6 +183,13 @@ def check_template_model(model) -> None:
             "template model has a Student-t or calibration-floor noise model, which the "
             "batched Gaussian likelihood does not evaluate; use diagonal Gaussian noise "
             "with a zero calibration floor"
+        )
+    zero_points = None if observation.photometry is None else observation.photometry.calibration
+    if zero_points is not None and zero_points.marginalize:
+        raise ValueError(
+            "template model marginalizes photometric zero points "
+            "(ZeroPoints(marginalize=True)), which the batched Gaussian likelihood does not "
+            "evaluate; sample them with marginalize=False"
         )
 
 

@@ -716,7 +716,7 @@ def _cic_integrand(ssp_ages_yr, sfh_fn, sfh_kwargs, sfh_spec_fn, tab_lbt_yr, t_o
     )
     # #765: inject the SFH's exact bin edges as knots so the step transitions of
     # binned SFHs are represented sharply. A tabulated SFH's own nodes ARE its
-    # exact knots. Parametric families have no bin edges (None).
+    # exact knots. Of the parametric families, ``dpl`` gets onset knots (#4366), the rest None.
     edges_yr = tab_lbt_yr if tab_lbt_yr is not None else _sfh_bin_edges_yr(sfh_spec_fn, sfh_kwargs)
     if tab_lbt_yr is not None:
         # Table nodes younger than the youngest SSP age keep their place: clamped up to
@@ -4867,7 +4867,7 @@ class StellarSEDComponent:
         # to "how much stellar mass is left", and when the grid cannot say, the
         # honest answer is NaN; not the formed mass, which silently asserts zero
         # mass loss (typically 30-40% of the formed mass; #1131). The old
-        # ``predict_sfh_quantities`` returned NaN here and was right to.
+        # ``_predict_sfh_quantities`` returned NaN here and was right to.
         log_mstar_formed = jnp.log10(jnp.maximum(jnp.sum(age_weights), 1e-30))
         if ssp.ssp_mass_remaining is not None:
             # Surviving mass is the joint-weight contraction with each (age, Z) node

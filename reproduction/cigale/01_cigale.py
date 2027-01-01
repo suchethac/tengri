@@ -1078,7 +1078,7 @@ assert abs(_q_shift_3 / _n_ly_c3 - 1.0) < 0.01, "a 0.5 Myr aging should reproduc
 # {0.3, 1, 3} Gyr at age = 1 and 10 Gyr, plus the τ = 1 Gyr, age = 5 Gyr
 # fiducial (7 cases). One tengri build per case with `sfh_delayed_tau_gyr` and
 # `sfh_delayed_age_gyr` fixed (a free age is expressed as a fraction of the age of the
-# universe, so absolute ages are fixed per build), evaluated via `predict_rest_sed`;
+# universe, so absolute ages are fixed per build), evaluated via `predict`;
 # one CIGALE `sfhdelayed` + `bc03` chain per case. Table over the
 # GALEX-through-2MASS bands (`UV_TO_NIR`), since this comparison carries
 # no dust IR. The worst band ratio in the printed table is τ = 3 Gyr, age = 1 Gyr
@@ -1147,17 +1147,17 @@ for _tau, _age in _tau_age_cases_grid:
     )
     _w_c3b, _L_c3b = C.to_lnu(_sed_c3b)
     _m_3b = _build_3b(_tau, _age)
-    _o_3b = _m_3b.predict_rest_sed(dict(_m_3b.spec.sample(jax.random.PRNGKey(0))))
+    _o_3b = _m_3b.predict(dict(_m_3b.spec.sample(jax.random.PRNGKey(0))))
     _cases_3b.append(
         (
             f"τ={_tau:g}, age={_age:g} Gyr",
             _w_c3b,
             _L_c3b,
-            np.asarray(_o_3b.wavelength),
-            np.asarray(_o_3b.sed),
+            np.asarray(_o_3b.wave_rest),
+            np.asarray(_o_3b.rest_sed()),
         )
     )
-    _assert_comparable(_L_c3b, np.asarray(_o_3b.sed), name=f"§3b tau={_tau} age={_age}")
+    _assert_comparable(_L_c3b, np.asarray(_o_3b.rest_sed()), name=f"§3b tau={_tau} age={_age}")
 
 fig, (ax, ax_r), _ratios_3b = V.sweep_fig(
     _cases_3b, ref_label="CIGALE", title="§3b τ × age grid", xlim=(1e2, 1e5)
@@ -1980,8 +1980,8 @@ for f, c in zip([0.0, 0.3, 0.6], ["C0", "C1", "C3"]):
     )
     w_c, nl_c = _nu_lnu(*C.to_lnu(sed))
     ax_l.loglog(w_c, nl_c * _KNOB_MASS, color=c, **_REF_KW)
-    o = m_frac.predict_rest_sed({**p_frac, "dust_frac_agn": jnp.float64(f)})
-    w_t, nl_t = _nu_lnu(o.wavelength, o.sed)
+    o = m_frac.predict({**p_frac, "dust_frac_agn": jnp.float64(f)})
+    w_t, nl_t = _nu_lnu(o.wave_rest, o.rest_sed())
     ax_l.loglog(w_t, nl_t, color=c, lw=_TNG_LW, label=rf"$f_{{\rm AGN}}={f}$")
     _peaks.append(float(np.nanmax(nl_t)))
     _rk = U.regrid(w_t, nl_t, w_c) / np.where(nl_c > 0, nl_c * _KNOB_MASS, np.nan)
@@ -2018,8 +2018,8 @@ for a, c in zip([1.0, 2.0, 3.0], ["C0", "C1", "C3"]):
     )
     w_c, nl_c = _nu_lnu(*C.to_lnu(sed))
     ax_r.loglog(w_c, nl_c * _KNOB_MASS, color=c, **_REF_KW)
-    o = m_alpha.predict_rest_sed({**p_alpha, "dust_alpha": jnp.float64(a)})
-    w_t, nl_t = _nu_lnu(o.wavelength, o.sed)
+    o = m_alpha.predict({**p_alpha, "dust_alpha": jnp.float64(a)})
+    w_t, nl_t = _nu_lnu(o.wave_rest, o.rest_sed())
     ax_r.loglog(w_t, nl_t, color=c, lw=_TNG_LW, label=rf"$\alpha={a}$")
     _peaks.append(float(np.nanmax(nl_t)))
     _rk = U.regrid(w_t, nl_t, w_c) / np.where(nl_c > 0, nl_c * _KNOB_MASS, np.nan)
@@ -2073,7 +2073,7 @@ plt.show()
 # `dl2014` at α ∈ {1, 2, 3}; `casey2012` at T ∈ {25, 35, 50} K (β=1.6,
 # α_mir=2.0); `schreiber2016` at T ∈ {25, 35, 50} K;
 # `dale2014` (CIGALE's own grid, via `dale2014_cigale`) at α ∈ {0.5, 2, 4}. One tengri build per
-# family, swept knob(s) free, via `predict_rest_sed`. `IR_BANDS` rows plus
+# family, swept knob(s) free, via `predict`. `IR_BANDS` rows plus
 # the 8–1000 μm L_ν ratio locate each family's shape. Both implementations are normalized
 # on the same absorbed stellar energy (`L_absorbed`), and the 8–1000 μm L_ν ratios printed
 # below lie between 1.0112× and 1.0143× across the sweep. The filter-by-filter tables show
@@ -2127,7 +2127,7 @@ for (_qpah, _umin, _gamma), _c in zip(
     _w_c_raw, _L_c_raw = C.to_lnu(sed)
     w_c, nl_c = _nu_lnu(_w_c_raw, _L_c_raw)
     ax_l.loglog(w_c, nl_c * _KNOB_MASS, color=_c, **_REF_KW)
-    o = m_dl07.predict_rest_sed(
+    o = m_dl07.predict(
         {
             **p_dl07,
             "dust_qpah": jnp.float64(_qpah),
@@ -2135,7 +2135,7 @@ for (_qpah, _umin, _gamma), _c in zip(
             "dust_gamma_dl": jnp.float64(_gamma),
         }
     )
-    w_t, nl_t = _nu_lnu(o.wavelength, o.sed)
+    w_t, nl_t = _nu_lnu(o.wave_rest, o.rest_sed())
     ax_l.loglog(w_t, nl_t, color=_c, lw=_TNG_LW, label=rf"qpah={_qpah:g}, umin={_umin:g}")
     _peaks_6c.append(float(np.nanmax(nl_t)))
     _rk = U.regrid(w_t, nl_t, w_c) / np.where(nl_c > 0, nl_c * _KNOB_MASS, np.nan)
@@ -2148,8 +2148,8 @@ for (_qpah, _umin, _gamma), _c in zip(
             f"dl2007 qpah={_qpah:g}",
             _w_c_raw,
             _L_c_raw * _KNOB_MASS,
-            np.asarray(o.wavelength),
-            np.asarray(o.sed),
+            np.asarray(o.wave_rest),
+            np.asarray(o.rest_sed()),
         )
     )
 ax_l.plot([], [], "k-", **_REF_KW, label="pcigale")
@@ -2167,8 +2167,8 @@ print("§6c dl2014 grid (dust emission only, tengri / CIGALE, median in 8-1000 �
 _sed_c_twin = C.run_chain([_SFH_CHAIN, _BC03_CHAIN, NEB_FIDUCIAL_CIGALE, _DUSTATT_CHAIN])
 _w_twin_c, _L_twin_c = C.to_lnu(_sed_c_twin)
 _m_twin_t = _knob_model("none")
-_o_twin_t = _m_twin_t.predict_rest_sed(dict(_m_twin_t.spec.sample(jax.random.PRNGKey(0))))
-_w_twin_t, _L_twin_t = np.asarray(_o_twin_t.wavelength), np.asarray(_o_twin_t.sed)
+_o_twin_t = _m_twin_t.predict(dict(_m_twin_t.spec.sample(jax.random.PRNGKey(0))))
+_w_twin_t, _L_twin_t = np.asarray(_o_twin_t.wave_rest), np.asarray(_o_twin_t.rest_sed())
 m_dl14 = _knob_model(
     "draine_li2014",
     qpah=Fixed(2.5),
@@ -2192,15 +2192,15 @@ for _alpha, _c in zip([1.0, 2.0, 3.0], ["C0", "C1", "C3"]):
     _w_c_raw, _L_c_raw = C.to_lnu(sed)
     w_c, nl_c = _nu_lnu(_w_c_raw, _L_c_raw)
     ax_r.loglog(w_c, nl_c * _KNOB_MASS, color=_c, **_REF_KW)
-    o = m_dl14.predict_rest_sed({**p_dl14, "dust_alpha_dl14": jnp.float64(_alpha)})
-    w_t, nl_t = _nu_lnu(o.wavelength, o.sed)
+    o = m_dl14.predict({**p_dl14, "dust_alpha_dl14": jnp.float64(_alpha)})
+    w_t, nl_t = _nu_lnu(o.wave_rest, o.rest_sed())
     ax_r.loglog(w_t, nl_t, color=_c, lw=_TNG_LW, label=rf"$\alpha$={_alpha:g}")
     _peaks_6c.append(float(np.nanmax(nl_t)))
     # Dust emission alone: total minus the same model without dust emission.
     _L_dust_c = (_L_c_raw - U.regrid(_w_twin_c, _L_twin_c, _w_c_raw)) * _KNOB_MASS
-    _L_dust_t = np.asarray(o.sed) - U.regrid(_w_twin_t, _L_twin_t, np.asarray(o.wavelength))
+    _L_dust_t = np.asarray(o.rest_sed()) - U.regrid(_w_twin_t, _L_twin_t, np.asarray(o.wave_rest))
     _, nl_dust_c = _nu_lnu(_w_c_raw, _L_dust_c)
-    _, nl_dust_t = _nu_lnu(o.wavelength, _L_dust_t)
+    _, nl_dust_t = _nu_lnu(o.wave_rest, _L_dust_t)
     _rk = U.regrid(w_t, nl_dust_t, w_c) / np.where(nl_dust_c > 0, nl_dust_c, np.nan)
     _ratios_6c_r.append((_c, w_c, _rk))
     _dl14_medians.append(_band_median(_rk, w_c, 8.0, 1000.0))
@@ -2217,7 +2217,7 @@ for _alpha, _c in zip([1.0, 2.0, 3.0], ["C0", "C1", "C3"]):
             f"dl2014 α={_alpha:g} (dust only)",
             _w_c_raw,
             _L_dust_c,
-            np.asarray(o.wavelength),
+            np.asarray(o.wave_rest),
             _L_dust_t,
         )
     )
@@ -2296,8 +2296,8 @@ for _T, _c in zip([25.0, 35.0, 50.0], ["C0", "C1", "C3"]):
     _w_c_raw, _L_c_raw = C.to_lnu(sed)
     w_c, nl_c = _nu_lnu(_w_c_raw, _L_c_raw)
     ax_a.loglog(w_c, nl_c * _KNOB_MASS, color=_c, **_REF_KW)
-    o = m_cas.predict_rest_sed({**p_cas, "dust_T": jnp.float64(_T)})
-    w_t, nl_t = _nu_lnu(o.wavelength, o.sed)
+    o = m_cas.predict({**p_cas, "dust_T": jnp.float64(_T)})
+    w_t, nl_t = _nu_lnu(o.wave_rest, o.rest_sed())
     ax_a.loglog(w_t, nl_t, color=_c, lw=_TNG_LW, label=rf"T={_T:g} K")
     _peaks_6d.append(float(np.nanmax(nl_t)))
     _rk = U.regrid(w_t, nl_t, w_c) / np.where(nl_c > 0, nl_c * _KNOB_MASS, np.nan)
@@ -2308,8 +2308,8 @@ for _T, _c in zip([25.0, 35.0, 50.0], ["C0", "C1", "C3"]):
             f"casey2012 T={_T:g}",
             _w_c_raw,
             _L_c_raw * _KNOB_MASS,
-            np.asarray(o.wavelength),
-            np.asarray(o.sed),
+            np.asarray(o.wave_rest),
+            np.asarray(o.rest_sed()),
         )
     )
 ax_a.plot([], [], "k-", **_REF_KW, label="pcigale")
@@ -2336,8 +2336,8 @@ for _T, _c in zip([25.0, 35.0, 50.0], ["C0", "C1", "C3"]):
     _w_c_raw, _L_c_raw = C.to_lnu(sed)
     w_c, nl_c = _nu_lnu(_w_c_raw, _L_c_raw)
     ax_b.loglog(w_c, nl_c * _KNOB_MASS, color=_c, **_REF_KW)
-    o = m_sch.predict_rest_sed({**p_sch, "dust_T": jnp.float64(_T)})
-    w_t, nl_t = _nu_lnu(o.wavelength, o.sed)
+    o = m_sch.predict({**p_sch, "dust_T": jnp.float64(_T)})
+    w_t, nl_t = _nu_lnu(o.wave_rest, o.rest_sed())
     ax_b.loglog(w_t, nl_t, color=_c, lw=_TNG_LW, label=rf"T={_T:g} K")
     _peaks_6d.append(float(np.nanmax(nl_t)))
     _rk = U.regrid(w_t, nl_t, w_c) / np.where(nl_c > 0, nl_c * _KNOB_MASS, np.nan)
@@ -2348,8 +2348,8 @@ for _T, _c in zip([25.0, 35.0, 50.0], ["C0", "C1", "C3"]):
             f"schreiber2016 T={_T:g}",
             _w_c_raw,
             _L_c_raw * _KNOB_MASS,
-            np.asarray(o.wavelength),
-            np.asarray(o.sed),
+            np.asarray(o.wave_rest),
+            np.asarray(o.rest_sed()),
         )
     )
 ax_b.plot([], [], "k-", **_REF_KW, label="pcigale")
@@ -2376,8 +2376,8 @@ for _alpha, _c in zip([0.5, 2.0, 4.0], ["C0", "C1", "C3"]):
     _w_c_raw, _L_c_raw = C.to_lnu(sed)
     w_c, nl_c = _nu_lnu(_w_c_raw, _L_c_raw)
     ax_c.loglog(w_c, nl_c * _KNOB_MASS, color=_c, **_REF_KW)
-    o = m_dale.predict_rest_sed({**p_dale, "dust_alpha_dale": jnp.float64(_alpha)})
-    w_t, nl_t = _nu_lnu(o.wavelength, o.sed)
+    o = m_dale.predict({**p_dale, "dust_alpha_dale": jnp.float64(_alpha)})
+    w_t, nl_t = _nu_lnu(o.wave_rest, o.rest_sed())
     ax_c.loglog(w_t, nl_t, color=_c, lw=_TNG_LW, label=rf"$\alpha$={_alpha:g}")
     _peaks_6d.append(float(np.nanmax(nl_t)))
     _rk = U.regrid(w_t, nl_t, w_c) / np.where(nl_c > 0, nl_c * _KNOB_MASS, np.nan)
@@ -2388,8 +2388,8 @@ for _alpha, _c in zip([0.5, 2.0, 4.0], ["C0", "C1", "C3"]):
             f"dale2014 α={_alpha:g}",
             _w_c_raw,
             _L_c_raw * _KNOB_MASS,
-            np.asarray(o.wavelength),
-            np.asarray(o.sed),
+            np.asarray(o.wave_rest),
+            np.asarray(o.rest_sed()),
         )
     )
 ax_c.plot([], [], "k-", **_REF_KW, label="pcigale")
@@ -2519,9 +2519,9 @@ for _T, _c in zip(_T_MBB, ["C0", "C1", "C3"]):
     ax.loglog(w_c, nl_c, color=_c, **_REF_KW)
     _row = {}
     for _kind, _ls in (("graybody", "-"), ("mbb", ":")):
-        _o = _m_mbb[_kind].predict_rest_sed({**_p_mbb[_kind], "dust_T": jnp.float64(_T)})
-        _w_t_raw = np.asarray(_o.wavelength)
-        _L_t_dust = np.asarray(_o.sed) - U.regrid(_w_twin_mbb_t, _L_twin_mbb_t, _w_t_raw)
+        _o = _m_mbb[_kind].predict({**_p_mbb[_kind], "dust_T": jnp.float64(_T)})
+        _w_t_raw = np.asarray(_o.wave_rest)
+        _L_t_dust = np.asarray(_o.rest_sed()) - U.regrid(_w_twin_mbb_t, _L_twin_mbb_t, _w_t_raw)
         w_t, nl_t = _nu_lnu(_w_t_raw, _L_t_dust)
         _rk = U.regrid(w_t, nl_t, w_c) / np.where(nl_c > 0, nl_c, np.nan)
         _row[_kind] = (_band_median(_rk, w_c, 8.0, 1000.0), _band_median(_rk, w_c, 100.0, 1000.0))

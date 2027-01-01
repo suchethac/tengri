@@ -125,15 +125,15 @@ def typical_params(parametric_spec):
 
 class TestPredictSed:
     def test_shape(self, parametric_model, typical_params):
-        sed = parametric_model.predict_rest_sed(typical_params).sed
+        sed = parametric_model.predict(typical_params).rest_sed()
         chex.assert_equal_shape([sed, parametric_model.ssp_data.ssp_wave])
 
     def test_finite(self, parametric_model, typical_params):
-        sed = parametric_model.predict_rest_sed(typical_params).sed
+        sed = parametric_model.predict(typical_params).rest_sed()
         chex.assert_tree_all_finite(sed)
 
     def test_positive(self, parametric_model, typical_params):
-        sed = parametric_model.predict_rest_sed(typical_params).sed
+        sed = parametric_model.predict(typical_params).rest_sed()
         assert_non_negative(sed, name="sed")
 
 
@@ -199,17 +199,17 @@ class TestPredictSfh:
 
 class TestPredictDerived:
     def test_keys(self, parametric_model, typical_params):
-        d = parametric_model.predict_derived(typical_params)
+        d = parametric_model._predict_derived(typical_params)
         assert "stellar_mass" in d
         assert "sfr_100myr" in d
         assert "ssfr" in d
 
     def test_mass_positive(self, parametric_model, typical_params):
-        d = parametric_model.predict_derived(typical_params)
+        d = parametric_model._predict_derived(typical_params)
         assert float(d["stellar_mass"]) > 0
 
     def test_mass_reasonable(self, parametric_model, typical_params):
-        d = parametric_model.predict_derived(typical_params)
+        d = parametric_model._predict_derived(typical_params)
         mass = float(d["stellar_mass"])
         assert 1e7 < mass < 1e13
 
@@ -220,7 +220,7 @@ class TestPredictDerived:
 class TestStochastic:
     def test_predict_sed_works(self, stochastic_model, stochastic_spec):
         params = stochastic_spec.sample(jax.random.PRNGKey(42))
-        sed = stochastic_model.predict_rest_sed(params).sed
+        sed = stochastic_model.predict(params).rest_sed()
         chex.assert_tree_all_finite(sed)
 
     def test_sfh_full_differs_from_mean(self, stochastic_model, stochastic_spec):
@@ -245,7 +245,7 @@ class TestDPL:
 
     def test_predict_derived(self, dpl_model, dpl_spec):
         params = dpl_spec.sample(jax.random.PRNGKey(42))
-        d = dpl_model.predict_derived(params)
+        d = dpl_model._predict_derived(params)
         assert float(d["stellar_mass"]) > 0
 
 
@@ -299,14 +299,14 @@ class TestGradients:
 
     def test_derived_gradient(self, parametric_model, typical_params):
         def loss(p):
-            return parametric_model.predict_derived(p)["stellar_mass"]
+            return parametric_model._predict_derived(p)["stellar_mass"]
 
         grad_jax = float(jax.grad(loss)(typical_params)["sfh_tsnorm_log_total_mass"])
 
         def loss_scalar(x):
             p = dict(typical_params)
             p["sfh_tsnorm_log_total_mass"] = x
-            return float(parametric_model.predict_derived(p)["stellar_mass"])
+            return float(parametric_model._predict_derived(p)["stellar_mass"])
 
         grad_fd = fd_grad(loss_scalar, float(typical_params["sfh_tsnorm_log_total_mass"]))
         np.testing.assert_allclose(
@@ -512,18 +512,13 @@ class TestPrediction:
         sed = pred.sed_array
         chex.assert_equal_shape([sed, parametric_model.ssp_data.ssp_wave])
         chex.assert_tree_all_finite(sed)
-
-    def test_sed_array_matches_predict_sed(self, parametric_model, typical_params):
-        pred = parametric_model.predict(typical_params)
-        sed_from_pred = pred.sed_array
-        sed_direct = parametric_model.predict_rest_sed(typical_params).sed
-        np.testing.assert_allclose(np.array(sed_from_pred), np.array(sed_direct), rtol=1e-10)
+        np.testing.assert_allclose(sed, pred.rest_sed(), rtol=1e-12, atol=0.0)
 
     # --- Backward compatibility ---
 
     def test_predict_derived_backward_compat(self, parametric_model, typical_params):
-        """predict_derived() still returns a dict with old keys."""
-        d = parametric_model.predict_derived(typical_params)
+        """_predict_derived() still returns a dict with old keys."""
+        d = parametric_model._predict_derived(typical_params)
         assert isinstance(d, dict)
         assert "stellar_mass" in d
         assert "stellar_mass_surviving" in d
@@ -532,8 +527,8 @@ class TestPrediction:
         assert "ssfr" in d
 
     def test_predict_derived_values_match(self, parametric_model, typical_params):
-        """predict_derived() values match predict() values."""
-        d = parametric_model.predict_derived(typical_params)
+        """_predict_derived() values match predict() values."""
+        d = parametric_model._predict_derived(typical_params)
         pred = parametric_model.predict(typical_params)
         np.testing.assert_allclose(
             float(d["stellar_mass"]), float(pred.sfh.stellar_mass), rtol=1e-8
@@ -588,8 +583,12 @@ class TestDustEmissionForwardModel:
         )
         model_no = SEDModel(spec_no, ssp, filters=filters)
 
-        em = model.predict_rest_sed(params_em)
-        no = model_no.predict_rest_sed({})
+        em_pred = model.predict(params_em)
+        em = em_pred.wave_rest
+        em_sed = em_pred.rest_sed()
+        no_pred = model_no.predict({})
+        no = no_pred.wave_rest
+        no_sed = no_pred.rest_sed()
 
         # The two models do NOT share a wavelength grid. An analytic dust-emission
         # model extends the rest grid into the far-IR so submm photometry is
@@ -599,8 +598,8 @@ class TestDustEmissionForwardModel:
         # grid. Project the no-emission SED onto the emission grid; beyond its red
         # edge there is no stellar flux to compare against, so the excess there is
         # the dust emission itself.
-        no_on_em = jnp.interp(em.wavelength, no.wavelength, no.sed, left=0.0, right=0.0)
-        excess = em.sed - no_on_em
+        no_on_em = jnp.interp(em, no, no_sed, left=0.0, right=0.0)
+        excess = em_sed - no_on_em
         assert float(jnp.max(excess)) > 0, "Dust emission should add positive flux somewhere"
 
         # ...and the added energy must be thermal grain re-emission in the IR, not

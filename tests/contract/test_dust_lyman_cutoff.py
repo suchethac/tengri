@@ -56,9 +56,8 @@ def _build(ssp, obs, **dust_extra):
 
 
 def _rest_sed(model):
-    p = dict(model.spec.sample(jax.random.PRNGKey(0)))
-    out = model.predict_rest_sed(p)
-    return np.asarray(out.wavelength), np.asarray(out.sed)
+    pred = model.predict(dict(model.spec.sample(jax.random.PRNGKey(0))))
+    return np.asarray(pred.wave_rest), np.asarray(pred.rest_sed())
 
 
 class TestHelper:
