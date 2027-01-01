@@ -28,7 +28,6 @@ component, copy the smallest existing implementation
 
 from tengri.forward.precompute.protocol import (
     PrecomputeModule,
-    PreintegratedResult,
 )
 from tengri.forward.precompute.registry import (
     registered_components,
@@ -52,7 +51,6 @@ __all__ = [
     "PrecomputeModule",
     "PreintegratedGrid",
     "PreintegratedLines",
-    "PreintegratedResult",
     "build_template_photometry_lookup",
     "interp_nd_triweight",
     "precompute_template_photometry",
