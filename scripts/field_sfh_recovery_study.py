@@ -194,7 +194,7 @@ def make_truth(ssp, seed, sigma, noise_model, line_template):
     flux, noise = np.asarray(mock.flux_obs), np.asarray(mock.noise)
 
     defs = default_line_defs(np.asarray(line_template.wavelengths), tuple(line_template.names))
-    lf_true = np.asarray(model.measure_line_fluxes(tf, defs, fast=True))
+    lf_true = np.asarray(model.measure_line_fluxes(tf, defs, approx=True))
     if lf_true[0] <= 0:
         # Halpha in ABSORPTION -- physically real at high sigma (a bursty history
         # in a current lull), but such a galaxy would never enter a line-flux

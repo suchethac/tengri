@@ -236,6 +236,9 @@ class NoiseSpec:
     f_cal_array : array or None, optional
         Fixed per-band calibration floor [dimensionless], shape ``(n_bands,)`` over the
         photometric bands. It takes the place of the parameter; it is never fitted.
+    model_sigma_frac : array or None, optional
+        Fixed fractional error of the model flux per band [dimensionless], shape
+        ``(n_bands,)``, applied to detections and limits alike by the censored term.
     floor_scale : {"model", "observed"}, optional
         Flux the floor multiplies: the model (default) or the observed flux on detected
         bands (see :func:`~tengri.inference.likelihoods.terms.scored_floor_and_noise`).
@@ -260,6 +263,7 @@ class NoiseSpec:
     dof: float | None = None
     f_cal_param: str | None = None
     f_cal_array: Any = None
+    model_sigma_frac: Any = None
     floor_scale: str = "model"
     covariance: str = "diagonal"
     chol_offsets: tuple | None = None
@@ -531,7 +535,7 @@ def _censoring_loglik(preds, data, noise):
         mask = jnp.where(present, mask, 0)
     f_cal = resolve_floor(preds.params, noise.f_cal_param, per_band=noise.f_cal_array)
     err, f_cal = scored_floor_and_noise(obs, err, f_cal, noise.floor_scale, detected=mask == 0)
-    return censored_term(pred, obs, err, mask, f_cal, noise.dof)
+    return censored_term(pred, obs, err, mask, f_cal, noise.dof, noise.model_sigma_frac)
 
 
 def _n_detected(data, noise):
@@ -1046,10 +1050,11 @@ def _refuse_unscorable(noise: NoiseSpec) -> None:
     lines = noise.lines
     if noise.calibration is not None and lines is not None and lines.mode == "fitted":
         raise NotImplementedError(
-            "calibration_marginalize=True cannot be combined with LineTreatment(mode='fitted'): "
+            "PolynomialCalibration(marginalize=True) cannot be combined with "
+            "LineTreatment(mode='fitted'): "
             "the two cannot share one marginal. Use LineTreatment(mode='marginalized') (with "
             "optional prior_type) for the standard Prospector-style configuration, or set "
-            "calibration_marginalize=False."
+            "marginalize=False on the calibration."
         )
 
 

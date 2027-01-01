@@ -250,6 +250,7 @@ class TestJoin:
             n_ratios = 1
             numerator_waves = np.array([H2_S1_AA])
             denominator_waves = np.array([HALPHA])
+            mw_corrected = None
 
             @staticmethod
             def model_ratio(num, den):

@@ -108,7 +108,7 @@ def _resolve_names(tree: ast.AST, mod=None) -> dict[str, type]:
     carries them: a test constructs what it explicitly imported.
 
     Warnings are suppressed because this only *inspects* a namespace. Reading a
-    deprecated attribute is enough to fire its ``DeprecationWarning`` (``ModelConfig``
+    deprecated attribute is enough to fire its ``DeprecationWarning`` (``AGNConfig``
     does), and a guard that reports on other code should not editorialize in the
     warnings summary about names it merely looked at.
     """

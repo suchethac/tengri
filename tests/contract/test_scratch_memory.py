@@ -162,6 +162,7 @@ def test_population_fit(method, engine, monkeypatch):
     monkeypatch.setattr(owner, engine, _stand_in)
     population = object.__new__(hierarchical.PopulationFitter)
     population._per_age_defer = False
+    population._units_checked = True
     monkeypatch.setattr(population, "_refuse_unknown_kwargs", lambda *a: None)
     monkeypatch.setattr(population, "_refuse_flat_only_channels", lambda *a: None)
     assert _active_in_backend(lambda: population.run(method, key=jax.random.PRNGKey(0)))

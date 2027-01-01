@@ -85,6 +85,7 @@ from tengri.components.agn.grahsp.templates import (
     load_grahsp_templates,
 )
 from tengri.components.agn.grahsp.torus import (
+    floor_si_feature,
     si_feature,
     torus_dust_continuum,
     torus_mn12_continuum,
@@ -667,7 +668,7 @@ class GRAHSPSEDComponent(PublishedLuminosities):
         )
         torus, si = self._torus_at(wave_nm, params, templates_state)
         # Mirror upstream ``mask_negative``: clip si so total torus stays >= 0.
-        si = jnp.maximum(si, -torus)
+        si = floor_si_feature(si, torus)
 
         return bbb + broad + narrow + feii + balmer, torus + si
 

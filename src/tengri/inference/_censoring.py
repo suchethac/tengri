@@ -152,9 +152,9 @@ def refuse_unsupported_censoring(fitter, method):
     if mask is None or not bool(jnp.any(jnp.asarray(mask) != 0)):
         return
     from tengri.config.exceptions import ParameterError
-    from tengri.observation.noise import has_noise_model
+    from tengri.observation.noise_model import has_variable_noise
 
-    if not has_noise_model(fitter.spec):
+    if not has_variable_noise(fitter.model, fitter.spec):
         return
     raise ParameterError(
         f"Fitter(data_mask=...) flags upper/lower limits, and method={method!r} "

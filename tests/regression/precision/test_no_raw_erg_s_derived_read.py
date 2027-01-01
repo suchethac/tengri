@@ -58,10 +58,9 @@ ALLOW = {
         "_line_luminosity_helper no longer reads this key"
     ),
     "forward/component_factory.py": (
-        "state_to_emission_lines builds the DEPRECATED EmissionLines bridge "
-        "(predict_emission_lines()), which is staying erg/s for its remaining "
-        "deprecation cycle rather than moving units mid-cycle; the live surface "
-        "(pred.lines / the Property catalog) is Lsun (#1206 §A)"
+        "state_to_emission_lines builds the EmissionLines bridge, which is "
+        "kept in erg/s; the live "
+        "surface (pred.lines / the Property catalog) is Lsun (#1206 §A)"
     ),
     "forward/prediction.py": "pred.lines absolute erg/s catalog (#1206 §3)",
     "forward/sed_model.py": "fast-line path reconstructs the absolute erg/s catalog (#1206 §3)",

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Tests for PipelineState.add_intrinsic helper."""
+"""Tests for ForwardState.add_intrinsic helper."""
 
 import jax.numpy as jnp
 import numpy as np
@@ -7,18 +7,18 @@ import pytest
 
 pytestmark = pytest.mark.contract
 
-from tengri.protocols.component import PipelineState
+from tengri.protocols.component import ForwardState
 
 
 class TestAddIntrinsic:
-    """Unit tests for PipelineState.add_intrinsic."""
+    """Unit tests for ForwardState.add_intrinsic."""
 
     def test_add_intrinsic_to_none(self):
         """When sed_intrinsic is None, initializes with the component."""
         wave = jnp.linspace(1000, 10000, 100)
         L_component = jnp.ones(100) * 1e38
 
-        state = PipelineState(wave=wave, sed_intrinsic=None)
+        state = ForwardState(wave=wave, sed_intrinsic=None)
         new_state = state.add_intrinsic(L_component)
 
         assert new_state.sed_intrinsic is not None
@@ -32,7 +32,7 @@ class TestAddIntrinsic:
         L_initial = jnp.ones(100) * 1e38
         L_component = jnp.ones(100) * 2e38
 
-        state = PipelineState(wave=wave, sed_intrinsic=L_initial)
+        state = ForwardState(wave=wave, sed_intrinsic=L_initial)
         new_state = state.add_intrinsic(L_component)
 
         expected = L_initial + L_component
@@ -47,7 +47,7 @@ class TestAddIntrinsic:
         L_comp2 = jnp.ones(100) * 2e38
         L_comp3 = jnp.ones(100) * 3e38
 
-        state = PipelineState(wave=wave, sed_intrinsic=None)
+        state = ForwardState(wave=wave, sed_intrinsic=None)
         state = state.add_intrinsic(L_comp1)
         state = state.add_intrinsic(L_comp2)
         state = state.add_intrinsic(L_comp3)
@@ -63,7 +63,7 @@ class TestAddIntrinsic:
         L_observed = jnp.ones(100) * 0.8e38
         L_component = jnp.ones(100) * 2e38
 
-        state = PipelineState(
+        state = ForwardState(
             wave=wave,
             sed_intrinsic=L_initial,
             sed_attenuated=L_attenuated,
@@ -87,7 +87,7 @@ class TestAddIntrinsic:
         # Scalar broadcasted to shape (100,)
         L_component = 2e38
 
-        state = PipelineState(wave=wave, sed_intrinsic=L_initial)
+        state = ForwardState(wave=wave, sed_intrinsic=L_initial)
         new_state = state.add_intrinsic(L_component)
 
         expected = L_initial + L_component
@@ -103,7 +103,7 @@ class TestAddIntrinsic:
 
         # Create a bundle with one field set
         bundle = DerivedState(log_mstar=jnp.array(10.0))
-        state = PipelineState(
+        state = ForwardState(
             wave=wave,
             sed_intrinsic=L_initial,
             derived=bundle,

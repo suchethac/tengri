@@ -91,7 +91,7 @@ obs = Observation(photometry=Photometry.from_names(
 model = Model(spec, ssp_data, observation=obs)
 photometry = model.predict_photometry(params)
 sfh = model.predict_sfh(params)
-derived = model.predict_derived(params)  # stellar mass, SFR, sSFR
+derived = model.predict(params).properties  # stellar mass, SFR, sSFR
 ```
 
 The Model translates between user-facing names (`sfh_tau_peak_gyr` in Gyr) and internal names (`tau_sfh` in yr) automatically. It supports both parametric-only SFHs (no GP) and stochastic SFHs (with GP).

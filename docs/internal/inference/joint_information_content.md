@@ -143,7 +143,7 @@ photometry-only at N=20 K=4 finishes in 13.3 s warm with 5.8 GB RSS.
 
 **Falsified hypothesis** (attempt 1): "duplicate forward — both
 `predict_photometry` and `predict_spectrum` retrace the SED pipeline."
-Rewrote `patch_predict_joint_indices` to share one `predict_obs_sed`
+Rewrote `patch_predict_joint_indices` to share one `pred.obs_sed()`
 call and route both projections off the same observed-frame SED. HLO
 sizes were essentially unchanged (2.34 GB / 3.72 GB), and the run again
 hit 18.1 GB RSS. The SED-build subgraph was already shared via XLA CSE,

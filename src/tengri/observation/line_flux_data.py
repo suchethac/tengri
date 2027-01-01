@@ -45,6 +45,42 @@ def _scaled_entries(line_data: dict[str, tuple], factor_of) -> dict[str, tuple]:
     return scaled
 
 
+def refuse_unstated_foreground(spec, line_data, name: str) -> None:
+    """Refuse line data that do not say whether the Milky Way foreground is still in them.
+
+    Parameters
+    ----------
+    spec : Parameters
+        The model's parameter spec; ``spec.foreground_ebmv_mw`` is 0 without a foreground.
+    line_data : LineFluxData, LineRatioData or None
+        The line data the model is compared with.
+    name : str
+        The observation field, used in the message.
+
+    Raises
+    ------
+    ParameterError
+        If the model has a foreground and ``line_data.mw_corrected`` is ``None``.
+
+    Notes
+    -----
+    Not JIT-compatible: a construction-time check on concrete values.
+    """
+    ebmv = getattr(spec, "foreground_ebmv_mw", 0.0)
+    if line_data is None or not ebmv > 0.0 or line_data.mw_corrected is not None:
+        return
+    from tengri.config.exceptions import ParameterError
+
+    raise ParameterError(
+        f"The model has a Milky Way foreground (foreground={{'ebmv_mw': {ebmv}}}) and the "
+        f"observation's {name} do not say whether they are already corrected for it. Pass "
+        f"mw_corrected=False to {type(line_data).__name__} for fluxes as observed (the model "
+        "lines are reddened like the photometry), or mw_corrected=True for values already "
+        "corrected for Milky Way extinction. With Data(lines=...), pass "
+        "lines_mw_corrected=True or False."
+    )
+
+
 @dataclasses.dataclass(frozen=True)
 class LineFluxData:
     """Observed emission line fluxes for fitting.
@@ -61,6 +97,11 @@ class LineFluxData:
     wavelengths : jnp.ndarray
         Rest-frame vacuum wavelengths in Angstrom, shape ``(n_lines,)``.
         Used to match against the nebular backend's line output.
+    mw_corrected : bool or None, default None
+        Whether the values are already corrected for Milky Way extinction. ``False``: they are
+        as observed, and the model applies its foreground to the lines it compares with them.
+        ``True``: the model leaves its foreground off these lines. ``None`` (not stated) is
+        refused by a model that has a foreground, and has no effect on a model without one.
 
     Returns
     -------
@@ -120,6 +161,7 @@ class LineFluxData:
     wavelengths: jnp.ndarray = dataclasses.field(hash=False)
     is_upper_limit: jnp.ndarray | None = dataclasses.field(default=None, hash=False)
     is_lower_limit: jnp.ndarray | None = dataclasses.field(default=None, hash=False)
+    mw_corrected: bool | None = None
 
     def __post_init__(self) -> None:
         n = len(self.names)
@@ -309,6 +351,8 @@ class LineFluxData:
     def from_dict(
         cls,
         line_data: dict[str, tuple],
+        *,
+        mw_corrected: bool | None = None,
     ) -> LineFluxData:
         """Construct from a dict of ``{name: (flux, error[, limit])}``.
 
@@ -324,6 +368,8 @@ class LineFluxData:
             ``"lower"`` marking the flux as a censored limit rather than a
             detection. E.g.
             ``{"Halpha": (1.2e-16, 0.1e-16), "Hbeta": (3.5e-17, 0.5e-17, "upper")}``.
+        mw_corrected : bool, optional
+            Whether the values are already corrected for Milky Way extinction (see the class).
 
         Returns
         -------
@@ -371,10 +417,17 @@ class LineFluxData:
             wavelengths=jnp.array(wavelengths),
             is_upper_limit=jnp.array(upper) if any(upper) else None,
             is_lower_limit=jnp.array(lower) if any(lower) else None,
+            mw_corrected=mw_corrected,
         )
 
     @classmethod
-    def from_jy_km_s(cls, line_data: dict[str, tuple], redshift: float) -> LineFluxData:
+    def from_jy_km_s(
+        cls,
+        line_data: dict[str, tuple],
+        redshift: float,
+        *,
+        mw_corrected: bool | None = None,
+    ) -> LineFluxData:
         r"""Construct from line fluxes in Jy km/s, as ``{name: (S dv, error[, limit])}``.
 
         Parameters
@@ -385,6 +438,8 @@ class LineFluxData:
         redshift : float
             Redshift of the source [dimensionless]; sets the observed frequency
             of every line.
+        mw_corrected : bool, optional
+            Whether the values are already corrected for Milky Way extinction (see the class).
 
         Returns
         -------
@@ -412,7 +467,8 @@ class LineFluxData:
         return cls.from_dict(
             _scaled_entries(
                 line_data, lambda wave: 1.0e-23 * C_AA / (wave * (1.0 + redshift)) / C_KM_S
-            )
+            ),
+            mw_corrected=mw_corrected,
         )
 
     @classmethod
@@ -421,6 +477,8 @@ class LineFluxData:
         line_data: dict[str, tuple],
         redshift: float,
         luminosity_distance_mpc: float | None = None,
+        *,
+        mw_corrected: bool | None = None,
     ) -> LineFluxData:
         r"""Construct from line luminosities in K km/s pc^2, as ``{name: (L', error[, limit])}``.
 
@@ -435,6 +493,8 @@ class LineFluxData:
             Luminosity distance [Mpc]. Default: the distance of
             :func:`tengri.utils.cosmology.luminosity_distance_mpc` at ``redshift``,
             its default cosmology. Pass it explicitly when the model uses another.
+        mw_corrected : bool, optional
+            Whether the values are already corrected for Milky Way extinction (see the class).
 
         Returns
         -------
@@ -482,7 +542,7 @@ class LineFluxData:
             )
             return s_dv_per_lprime * 1.0e-23 * nu_obs_hz / C_KM_S
 
-        return cls.from_dict(_scaled_entries(line_data, factor))
+        return cls.from_dict(_scaled_entries(line_data, factor), mw_corrected=mw_corrected)
 
     def summary(self) -> str:
         """Return a one-line summary.
@@ -507,4 +567,5 @@ _LINE_FLUX_DATA_CACHE_KEY_POLICY: KeyPolicy = {
     "wavelengths": content("line wavelengths determine the likelihood function"),
     "is_upper_limit": content("upper limit flags define the likelihood function"),
     "is_lower_limit": content("lower limit flags define the likelihood function"),
+    "mw_corrected": content("decides whether the model line fluxes carry the foreground"),
 }

@@ -53,7 +53,7 @@ Parameters (latent xi + physical params)
 
 > **Read this before touching `forward/` or adding any physics block.**
 
-The forward model is mid-migration from the monolithic `SEDModel` class onto the `SEDComponent` Protocol scaffold in `src/tengri/core/component.py`. Phase II-1 has shipped: the Protocol, `PipelineState`, and two reference adapters (`components/radio/component.py`, `components/igm/component.py`). The current effort (Phase II-2) migrates the remaining 6 physics blocks one PR at a time.
+The forward model is mid-migration from the monolithic `SEDModel` class onto the `SEDComponent` Protocol scaffold in `src/tengri/core/component.py`. Phase II-1 has shipped: the Protocol, `ForwardState`, and two reference adapters (`components/radio/component.py`, `components/igm/component.py`). The current effort (Phase II-2) migrates the remaining 6 physics blocks one PR at a time.
 
 **Source of truth:** `docs/dev/20260404-refactor.md`. Read this before producing any plan that touches the forward path.
 
@@ -108,7 +108,7 @@ Public API (`from tengri import ...`) unchanged.
 | `src/tengri/components/xray/xray.py` | X-ray emission (XRB, AGN corona) | X-ray |
 | `src/tengri/observation/` | Photometry, spectroscopy, filters, line_list, noise | Observation layer |
 | `src/tengri/analysis/` | Diagnostics, plotting, simulation, mock data generation | Post-fit analysis |
-| `src/tengri/config/` | DustConfig/NebularConfig/SFHConfig/ModelConfig, exceptions, display, deprecation | Cross-cutting plumbing |
+| `src/tengri/config/` | DustConfig/NebularConfig/SFHConfig/SEDModelConfig, exceptions, display, deprecation | Cross-cutting plumbing |
 | `tests/conftest.py` | Test fixtures, grid setup | Understanding test patterns |
 
 ## Parameter dictionary convention
@@ -423,7 +423,7 @@ All major components are implemented and tested:
 - **Dust attenuation**: Charlot & Fall two-component (`two_component_dust`), Calzetti, Reddy, SMC/LMC (Pei 1992), Narayanan+2018 redshift-dependent, WG00 geometries
 - **Dust emission**: Draine & Li 2007 (tabulated), Dale+2014 (tabulated), Casey 2012 MBB+power law
 - **Nebular emission**: BakedIn (H-line scaling), CLOUDY grid interpolation, Cue emulator (NN), MAPPINGS shock+precursor, Feltre+2016 (stub)
-- **AGN**: K&D 3-zone disc (powerlaw, multicolor, kubota_done_3zone, ADAF), SKIRTOR torus (skirtor2016_torus, skirtor_analytic), BLR/NLR (unified_nlr_blr with polar dust), QSOgen, nthcomp warm Comptonization (HDF5 templates)
+- **AGN**: K&D 3-zone disc (powerlaw, multicolor, kubota_done_3zone, ADAF), SKIRTOR torus (skirtor2016_torus, skirtor_sed), BLR/NLR (unified_nlr_blr with polar dust), QSOgen, nthcomp warm Comptonization (HDF5 templates)
 - **Radio**: synchrotron + free-free + AGN compact (Condon+92, Krolik & Chen+91)
 - **X-ray**: XRB (HMXB+LMXB), AGN corona (α_ox, nthcomp power law)
 - **Observation layer**: photometry (broadband, precomputed), spectroscopy (wavelength grid, emission line fitting/marginalization), calibration polynomial marginalization

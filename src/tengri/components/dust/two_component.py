@@ -2566,6 +2566,12 @@ class DustSEDComponent(TemplateThreading):
             derived_overrides["dust_spec_neb_transmission_precomp"] = (
                 self.nebular_screen_transmission(params, spec_eff, neb_weights)
             )
+            if sed_agn_unatt is not None and self.config.agn_screen != "none":
+                from tengri.observation.spectrum import lattice_cell_lnu
+
+                derived_overrides["agn_spec_lnu_attenuated_precomp"] = lattice_cell_lnu(
+                    spec_eff, wave, sed_agn_attenuated
+                )
 
             # IR re-emission is now handled by separate dust emission components.
 

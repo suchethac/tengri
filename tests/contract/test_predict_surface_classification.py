@@ -1,26 +1,16 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """The ``SEDModel.predict*`` surface is classified, and the classes hold (#1290).
 
-``model.predict<TAB>`` offers 29 completions. The naming contract
-(``docs/dev/NAMING_CONTRACT.md`` §4b) sanctions three::
+The naming contract (``docs/dev/NAMING_CONTRACT.md`` §4b) sanctions three methods::
 
     model.predict(params)  # rich + cached
     model.predict_photometry(params)  # lean, JIT/vmap-safe
     model.predict_properties(params)  # derived quantities
 
-Sixteen of the rest are deprecated shims and ten are live-but-unsanctioned.
-``tests/contract/test_public_api_surface.py`` records that split; this file
-asserts each group actually behaves like its label:
-
-* the sanctioned three exist and do **not** warn;
-* every deprecated one warns **and** is excluded from the rendered API docs;
-* the three sets partition the real surface, so a method cannot be quietly
-  added to the class without landing in one of them.
-
-The last point is the one that was unguarded. ``docs/api/core.rst`` carries a
-hand-written ``:exclude-members:`` list. It happens to match the deprecated set
-exactly today — but nothing held it there, so deprecating a seventeenth method
-would have left it rendering in the public API reference as current API.
+``tests/contract/test_public_api_surface.py`` records these and the live but
+unsanctioned rest; this file asserts that the two sets partition the real surface,
+that no public ``predict_*`` method is a deprecated shim (v0.x ships none), and that
+the API reference hides no live method.
 """
 
 from __future__ import annotations
@@ -36,7 +26,6 @@ from tengri.forward.sed_model import SEDModel
 from .test_public_api_surface import (
     ALLOWED_PREDICT_METHODS,
     CONTRACT_PREDICT_METHODS,
-    DEPRECATED_PREDICT_METHODS,
     UNSANCTIONED_PREDICT_METHODS,
 )
 
@@ -60,9 +49,6 @@ def _is_deprecated(name: str) -> bool:
     2026-08, the two surfaces that gained a "Deprecated spelling of `approx`"
     parameter note — ``predict_spectral_indices`` and ``measure_line_fluxes``
     — were promptly misfiled as deprecated methods.
-
-    The strict form is not a loosening: it selects exactly the sixteen shims
-    this module's docstring names, where the substring form selected eighteen.
     """
     return ".. deprecated::" in (getattr(SEDModel, name).__doc__ or "").lower()
 
@@ -79,19 +65,9 @@ def _autodoc_exclusions() -> set[str]:
 # ── the classification partitions the real surface ─────────────────────────
 
 
-def test_the_three_groups_are_disjoint():
-    pairs = [
-        ("contract", CONTRACT_PREDICT_METHODS, "unsanctioned", UNSANCTIONED_PREDICT_METHODS),
-        ("contract", CONTRACT_PREDICT_METHODS, "deprecated", DEPRECATED_PREDICT_METHODS),
-        (
-            "unsanctioned",
-            UNSANCTIONED_PREDICT_METHODS,
-            "deprecated",
-            DEPRECATED_PREDICT_METHODS,
-        ),
-    ]
-    for a_name, a, b_name, b in pairs:
-        assert not (a & b), f"{a_name} and {b_name} overlap: {sorted(a & b)}"
+def test_the_two_groups_are_disjoint():
+    overlap = CONTRACT_PREDICT_METHODS & UNSANCTIONED_PREDICT_METHODS
+    assert not overlap, f"sanctioned and unsanctioned overlap: {sorted(overlap)}"
 
 
 def test_the_classification_covers_the_live_surface():
@@ -99,7 +75,7 @@ def test_the_classification_covers_the_live_surface():
     unclassified = sorted(live - ALLOWED_PREDICT_METHODS)
     assert not unclassified, (
         f"public predict_* methods in no group: {unclassified}. Put each in "
-        "CONTRACT_, UNSANCTIONED_ or DEPRECATED_PREDICT_METHODS."
+        "CONTRACT_ or UNSANCTIONED_PREDICT_METHODS."
     )
     phantom = sorted(ALLOWED_PREDICT_METHODS - live)
     assert not phantom, (
@@ -108,17 +84,10 @@ def test_the_classification_covers_the_live_surface():
     )
 
 
-def test_the_deprecated_label_matches_reality():
-    """The set must be derived from the code, not from someone's memory."""
-    live = _live_predict_methods()
-    actually_deprecated = {n for n in live if _is_deprecated(n)}
-    assert actually_deprecated == DEPRECATED_PREDICT_METHODS, (
-        "DEPRECATED_PREDICT_METHODS and the docstrings disagree.\n"
-        f"  deprecated in code, not listed: "
-        f"{sorted(actually_deprecated - DEPRECATED_PREDICT_METHODS)}\n"
-        f"  listed, not deprecated in code: "
-        f"{sorted(DEPRECATED_PREDICT_METHODS - actually_deprecated)}"
-    )
+def test_no_public_predict_method_is_a_deprecated_shim():
+    """v0.x ships no deprecated aliases: a superseded method is deleted."""
+    deprecated = sorted(n for n in _live_predict_methods() if _is_deprecated(n))
+    assert not deprecated, f"deprecated predict_* methods on SEDModel: {deprecated}. Delete them."
 
 
 # ── the sanctioned three ───────────────────────────────────────────────────
@@ -142,65 +111,19 @@ def test_the_sanctioned_methods_are_documented(name):
     )
 
 
-# ── the deprecated sixteen ─────────────────────────────────────────────────
-
-
-def test_every_deprecated_method_is_hidden_from_the_api_reference():
-    """Bind the hand-written exclude-members list to the live deprecated set.
-
-    This is the guard that did not exist. ``docs/api/core.rst`` lists the
-    exclusions by hand; deprecating a seventeenth method would otherwise leave
-    it rendering in the public API reference as current API (cf. #1268, where
-    ``:members:`` greedily published 23 deprecated methods).
-    """
-    excluded = _autodoc_exclusions()
-    rendered = sorted(DEPRECATED_PREDICT_METHODS - excluded)
-    assert not rendered, (
-        f"deprecated methods still rendered in docs/api/core.rst: {rendered}. "
-        "Add them to the :exclude-members: list on the SEDModel autoclass."
-    )
+# ── the API reference ───────────────────────────────────────────────────────
 
 
 def test_the_exclusion_list_does_not_hide_live_api():
-    """The other direction: excluding a working method makes it undiscoverable."""
+    """Excluding a working method makes it undiscoverable."""
     excluded_predicts = {n for n in _autodoc_exclusions() if n.startswith("predict")}
-    over = sorted(excluded_predicts - DEPRECATED_PREDICT_METHODS)
-    assert not over, (
-        f"docs/api/core.rst hides predict_* methods that are not deprecated: "
-        f"{over}. They exist, work, and no page documents them."
+    assert not excluded_predicts, (
+        f"docs/api/core.rst hides predict_* methods: "
+        f"{sorted(excluded_predicts)}. They exist, work, and no page documents them."
     )
 
 
-#: Ways a docstring can name its replacement. Prose verbs are not enough on
-#: their own — most of these deprecations point at a concrete expression
-#: (``model.predict(params).radio``) or a cross-reference, so accept those too.
-_MIGRATION_MARKERS = (
-    "model.predict(",  # the lazy Prediction wrapper
-    ":meth:",  # a cross-reference to the canonical method
-    "alias of",
-    "use ",
-    "prefer",
-    "instead",
-    "replaced",
-)
-
-
-@pytest.mark.parametrize("name", sorted(DEPRECATED_PREDICT_METHODS))
-def test_deprecated_methods_carry_a_migration_target(name):
-    """A deprecation that does not say what to use instead is a dead end."""
-    doc = getattr(SEDModel, name).__doc__ or ""
-    lowered = doc.lower()
-    assert ".. deprecated::" in doc, (
-        f"{name} is classified deprecated but carries no `.. deprecated::` "
-        "directive, so Sphinx renders it as current API."
-    )
-    assert any(m in lowered for m in _MIGRATION_MARKERS), (
-        f"{name} is deprecated but its docstring names no replacement. "
-        f"Point at the canonical call, e.g. ``model.predict(params).<accessor>``."
-    )
-
-
-# ── the unsanctioned ten ───────────────────────────────────────────────────
+# ── the unsanctioned rest ──────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize("name", sorted(UNSANCTIONED_PREDICT_METHODS))
@@ -208,16 +131,15 @@ def test_unsanctioned_methods_are_live_and_silent(name):
     """They are the backlog, not deprecations — they must not warn yet."""
     assert hasattr(SEDModel, name)
     assert not _is_deprecated(name), (
-        f"{name} is now deprecated — move it to DEPRECATED_PREDICT_METHODS "
-        "and add it to the docs exclude-members list."
+        f"{name} is marked deprecated; v0.x ships no deprecated aliases, so delete it."
     )
 
 
 def test_the_ratchet_only_shrinks():
-    """The headline number, pinned. 29 today; it may fall, never rise."""
+    """The headline number, pinned. 13 today; it may fall, never rise."""
     live = _live_predict_methods()
-    assert len(live) <= 29, (
-        f"SEDModel now has {len(live)} public predict_* methods, up from 29. "
+    assert len(live) <= 13, (
+        f"SEDModel now has {len(live)} public predict_* methods, up from 13. "
         "New derived quantities belong on the lazy Prediction wrapper "
         "(model.predict(params).<accessor>), not on SEDModel."
     )

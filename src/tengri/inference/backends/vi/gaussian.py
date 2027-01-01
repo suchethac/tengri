@@ -29,7 +29,6 @@ Requires: ``pip install blackjax optax``
 
 from __future__ import annotations
 
-import functools
 import logging
 import time
 
@@ -38,6 +37,7 @@ import jax.numpy as jnp
 
 from tengri.config.exceptions import warn_measured
 from tengri.inference._sample_utils import _mean_params, _vmap_samples_to_physical
+from tengri.inference.owned_programs import jit_owned, memo_owned
 
 logger = logging.getLogger(__name__)
 
@@ -65,12 +65,8 @@ def _family(name: str):
         raise ValueError(f"family must be 'meanfield' or 'fullrank', got {name!r}") from None
 
 
-@functools.partial(
-    jax.jit, static_argnames=("family", "logdensity", "n_steps", "n_mc_samples", "learning_rate")
-)
-def _optimize(
-    state, run_key, data_args, *, family, logdensity, n_steps, n_mc_samples, learning_rate
-):
+@jit_owned(4, static_argnums=(3, 5, 6, 7))
+def _optimize(state, run_key, data_args, family, logdensity, n_steps, n_mc_samples, learning_rate):
     """One fixed-length ELBO scan, jitted once per ``logdensity``; ``data_args`` is traced."""
     import optax
 
@@ -90,7 +86,7 @@ def _optimize(
     return jax.lax.scan(one_step, state, jax.random.split(run_key, n_steps))
 
 
-@functools.lru_cache(maxsize=32)  # bounded: a cache entry keeps its model alive
+@memo_owned()
 def _whitened_2arg(logdensity):
     """``log_p(zeta, (A, data_args))``: one function object per ``logdensity`` (#3618).
 
@@ -169,11 +165,11 @@ def fit_gaussian_vi(
         state,
         scan_key,
         data_args,
-        family=family,
-        logdensity=logdensity,
-        n_steps=n_steps,
-        n_mc_samples=n_mc_samples,
-        learning_rate=float(learning_rate),
+        family,
+        logdensity,
+        n_steps,
+        n_mc_samples,
+        float(learning_rate),
     )
     jax.block_until_ready(elbo_history)
     t_fit = time.time() - t0
