@@ -41,9 +41,9 @@ tau_diffs = np.array([0.0, 0.3, 0.7, 1.5, 3.0])
 
 for tau_diff in tau_diffs:
     params = {**baseline, "dust_tau_diff": jnp.float64(tau_diff)}
-    out = model.predict_rest_sed(params)
-    wave = np.asarray(out.wavelength)
-    sed = np.asarray(out.sed)
+    pred = model.predict(params)
+    wave = np.asarray(pred.wave_rest)
+    sed = np.asarray(pred.rest_sed())
     nu = 2.998e18 / wave
     nu_l_nu = nu * sed
 

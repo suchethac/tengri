@@ -102,7 +102,7 @@ def _rest_sed(ssp_data, alpha_fe_value: float):
     )
     model = SEDModel(spec, ssp_data)
     p = dict(spec.sample(jax.random.PRNGKey(0)))
-    return np.asarray(model.predict_rest_sed(p).sed)
+    return np.asarray(model.predict(p).rest_sed())
 
 
 @pytest.mark.regression_bug

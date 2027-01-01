@@ -113,7 +113,7 @@ class TestUnifiedAgnCombinations:
     def test_torus_frac_one_sets_disc_to_zero(self, wavelength):
         """agn_torus_frac=0.0 yields exactly the disc alone (no torus).
 
-        Torus is called with agn_torus_frac=0, so silva04_analytic returns 0;
+        Torus is called with agn_torus_frac=0, so silva04_sed returns 0;
         unified_agn output equals disc-only.
         """
         from tengri.components.agn.disc import powerlaw_disc
@@ -142,7 +142,7 @@ class TestUnifiedAgnCombinations:
     def test_total_is_disc_plus_torus(self, wavelength):
         """unified_agn output equals disc + torus computed separately."""
         from tengri.components.agn.disc import powerlaw_disc
-        from tengri.components.agn.silva04 import silva04_analytic
+        from tengri.components.agn.silva04 import silva04_sed
         from tengri.components.agn.unified import unified_agn
 
         frac = 0.3
@@ -154,7 +154,7 @@ class TestUnifiedAgnCombinations:
             agn_torus_frac=frac,
         )
         l_disc = powerlaw_disc(wavelength, agn_log_lbol=44.0, agn_lum_ratio=1.0 - frac)
-        l_torus = silva04_analytic(wavelength, agn_log_lbol=44.0, agn_torus_frac=frac)
+        l_torus = silva04_sed(wavelength, agn_log_lbol=44.0, agn_torus_frac=frac)
         np.testing.assert_allclose(
             np.array(l_unified),
             np.array(l_disc + l_torus),

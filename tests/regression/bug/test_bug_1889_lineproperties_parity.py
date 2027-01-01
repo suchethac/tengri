@@ -2,9 +2,9 @@
 """Regression test for issue #1889: LineProperties parity with EmissionLines (#1889).
 
 When ``Prediction.lines`` (new surface) was added to provide parity with the
-deprecated ``predict_emission_lines()`` surface, the new LineProperties object
-had to expose ``all_waves``, ``all_lums``, and ``.get()`` method to match
-the EmissionLines NamedTuple contract.
+emission-lines bridge (``_predict_emission_lines``), the new LineProperties
+object had to expose ``all_waves``, ``all_lums``, and ``.get()`` method to
+match the EmissionLines NamedTuple contract.
 
 This test verifies that both surfaces return identical results for:
 - Headline fields (halpha, hbeta, oiii_5007, etc.; the deprecated surface
@@ -16,8 +16,6 @@ This test verifies that both surfaces return identical results for:
 """
 
 from __future__ import annotations
-
-import warnings
 
 import jax
 import jax.numpy as jnp
@@ -67,10 +65,8 @@ def test_lineproperties_parity_headline_fields(model_with_cue):
     """Headline line fields (halpha, hbeta, etc.) are equal across surfaces."""
     params = dict(model_with_cue.spec.sample(jax.random.PRNGKey(0)))
 
-    # Old surface: deprecated predict_emission_lines
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        old_lines = model_with_cue.predict_emission_lines(params)
+    # Old surface: _predict_emission_lines (same body as the removed shim)
+    old_lines = model_with_cue._predict_emission_lines(params)
 
     # New surface: pred.lines
     pred = model_with_cue.predict(params)
@@ -91,8 +87,8 @@ def test_lineproperties_parity_headline_fields(model_with_cue):
         "sii_6731",
     ]:
         old_val = float(getattr(old_lines, field))
-        # The deprecated surface stays in erg/s; ``pred.lines`` headline fields
-        # are in Lsun (#1206 §A), so compare in one unit.
+        # The bridge stays in erg/s; ``pred.lines`` headline fields are in Lsun
+        # (#1206 §A), so compare in one unit.
         new_val = float(getattr(new_lines, field)) * L_SUN
         # ``equal_nan``: NaN is a value both surfaces can legitimately carry,
         # meaning "the active catalog has no line at this wavelength". Cue's
@@ -108,10 +104,8 @@ def test_lineproperties_parity_full_catalog(model_with_cue):
     """Full catalog arrays (all_waves, all_lums) are equal and nonempty."""
     params = dict(model_with_cue.spec.sample(jax.random.PRNGKey(0)))
 
-    # Old surface
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        old_lines = model_with_cue.predict_emission_lines(params)
+    # Old surface: _predict_emission_lines (same body as the removed shim)
+    old_lines = model_with_cue._predict_emission_lines(params)
 
     # New surface
     pred = model_with_cue.predict(params)
@@ -132,10 +126,8 @@ def test_lineproperties_parity_get_exact_match(model_with_cue):
     """The .get() method returns exact matches when available."""
     params = dict(model_with_cue.spec.sample(jax.random.PRNGKey(0)))
 
-    # Old surface
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        old_lines = model_with_cue.predict_emission_lines(params)
+    # Old surface: _predict_emission_lines (same body as the removed shim)
+    old_lines = model_with_cue._predict_emission_lines(params)
 
     # New surface
     pred = model_with_cue.predict(params)
@@ -163,10 +155,8 @@ def test_lineproperties_parity_get_out_of_tolerance(model_with_cue):
     """The .get() method returns NaN when no line is within tolerance."""
     params = dict(model_with_cue.spec.sample(jax.random.PRNGKey(0)))
 
-    # Old surface
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        old_lines = model_with_cue.predict_emission_lines(params)
+    # Old surface: _predict_emission_lines (same body as the removed shim)
+    old_lines = model_with_cue._predict_emission_lines(params)
 
     # New surface
     pred = model_with_cue.predict(params)
@@ -186,10 +176,8 @@ def test_lineproperties_parity_get_tolerance_boundary(model_with_cue):
     """Tolerance boundary behavior is identical across surfaces."""
     params = dict(model_with_cue.spec.sample(jax.random.PRNGKey(0)))
 
-    # Old surface
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        old_lines = model_with_cue.predict_emission_lines(params)
+    # Old surface: _predict_emission_lines (same body as the removed shim)
+    old_lines = model_with_cue._predict_emission_lines(params)
 
     # New surface
     pred = model_with_cue.predict(params)

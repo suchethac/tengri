@@ -145,7 +145,7 @@ class TestFormedMassCrossval:
     def test_tengri_formed_mass_reasonable(self, tengri_model):
         """tengri: formed mass for a smooth SFH should be physical."""
         params = _tengri_smooth_params()
-        derived = tengri_model.predict_derived(params)
+        derived = tengri_model._predict_derived(params)
         mstar = float(derived["stellar_mass"])
 
         # For a DPL SFH with these params, mass should be physical
@@ -176,7 +176,7 @@ class TestSFRCrossval:
     def test_tengri_sfr_positive_for_star_forming(self, tengri_model):
         """tengri: SFR should be positive for a star-forming galaxy."""
         params = _tengri_smooth_params()
-        derived = tengri_model.predict_derived(params)
+        derived = tengri_model._predict_derived(params)
         assert float(derived["sfr_100myr"]) > 0.0
         assert float(derived["sfr_10myr"]) > 0.0
 
@@ -208,7 +208,7 @@ class TestSFRCrossval:
 
         # tengri
         params = _tengri_smooth_params()
-        derived = tengri_model.predict_derived(params)
+        derived = tengri_model._predict_derived(params)
         ssfr_ds = float(derived["ssfr"])
 
         # Both should be in star-forming range
@@ -284,7 +284,7 @@ class TestSEDShapeCrossval:
 
         # tengri — predict rest-frame SED
         params = _tengri_smooth_params()
-        sed_ds = np.asarray(tengri_model.predict_rest_sed(params).sed)
+        sed_ds = np.asarray(tengri_model.predict(params).rest_sed())
         wave_ds = np.asarray(tengri_model.ssp_data.ssp_wave)
         # Restrict to optical range
         mask = (wave_ds > 1000) & (wave_ds < 20000)

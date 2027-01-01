@@ -4,7 +4,7 @@ called without an explicit ``wave_obs``.
 
 The inference loss (``inference/loss_functions.py:_build_prediction``) calls
 ``model.predict_spectrum(params)`` with no grid. Before the fix,
-``predict_spectrum`` / ``predict_spectrum_components`` only resolved the grid
+``predict_spectrum`` / ``_spectrum_via_state`` only resolved the grid
 from ``_precomputed.spectroscopy`` or ``_wave_obs`` and otherwise raised
 ``ValueError("No wavelength grid")`` — even though the model was built from an
 ``Observation(spectroscopy=Spectroscopy(wave_obs=...))`` that carries the grid.
@@ -13,7 +13,7 @@ The JIT path (``predict_observables_jit``) already fell back to
 spectroscopy-only and joint fit crashed while ``predict()`` kept working —
 hiding the breakage behind stale committed notebook outputs.
 
-Fix: ``predict_spectrum``, ``predict_spectrum_components``, and the public
+Fix: ``predict_spectrum``, ``_spectrum_via_state``, and the public
 ``SEDModel.wave_obs`` property now fall back to the configured Observation's
 spectroscopy grid. See branch ``cs/olpish-docs`` (docs polish, 2026-05-31).
 """
@@ -83,18 +83,16 @@ def test_predict_spectrum_falls_back_to_observation_grid(ssp, base_spec, wave_ob
 
 
 def test_predict_spectrum_components_falls_back(ssp, base_spec, wave_obs_grid):
-    """``predict_spectrum_components(params)`` without ``wave_obs`` uses the Observation grid."""
+    """``_spectrum_via_state(params)`` without ``wave_obs`` uses the Observation grid."""
     model = SEDModel(
         base_spec, ssp, observation=Observation(spectroscopy=Spectroscopy(wave_obs=wave_obs_grid))
     )
     params = base_spec.sample(jax.random.PRNGKey(1))
 
-    flux = model.predict_spectrum_components(params)
+    flux = model._spectrum_via_state(params)
     assert flux.shape == (100,)
     assert jnp.all(jnp.isfinite(flux))
-    np.testing.assert_array_equal(
-        flux, model.predict_spectrum_components(params, wave_obs=wave_obs_grid)
-    )
+    np.testing.assert_array_equal(flux, model._spectrum_via_state(params, wave_obs=wave_obs_grid))
 
 
 def test_wave_obs_property_resolves_observation_grid(ssp, base_spec, wave_obs_grid):

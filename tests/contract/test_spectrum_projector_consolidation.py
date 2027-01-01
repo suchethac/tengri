@@ -186,7 +186,7 @@ class TestPublicSurfaceAgreement:
         """Joint model: predict_spectrum matches predict_observables.spec_fnu.
 
         Pre-existing float64 ULP divergence (~4e-16 max relative difference)
-        from the predict_obs_sed wavelength round-trip (wavelength*(1+z)/(1+z))
+        from the observed-frame wavelength round-trip (wavelength*(1+z)/(1+z))
         vs direct rest-frame path in Observation.predict. This divergence is
         measured identical before and after consolidation (#1044), so we assert
         rtol=1e-12 (well above ULP noise) not rtol=0.
@@ -232,7 +232,7 @@ class TestPublicSurfaceAgreement:
         spec_via_predict_obs = model.predict_observables(params).spec_fnu
 
         # Assert close agreement at float64 ULP level
-        # rtol=1e-12 is well above the ~4e-16 ULP noise from predict_obs_sed
+        # rtol=1e-12 is well above the ~4e-16 ULP noise from the wavelength round-trip
         # wavelength round-trip (pre-existing, identical before/after #1044).
         chex.assert_trees_all_close(
             spec_via_predict_spectrum, spec_via_predict_obs, rtol=1e-12, atol=0
@@ -285,12 +285,13 @@ class TestIntegrationViaForwardModel:
         dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
 
         # Get the observed-frame SED
-        sed_obs = model.predict_obs_sed(params)
-        wave_rest = sed_obs.wavelength / (1.0 + z)
+        pred = model.predict(params)
+        sed_obs = pred.obs_sed()
+        wave_rest = pred.wave_obs / (1.0 + z)
 
         # Manual composition using project_spectrum
         flux_manual = project_spectrum(
-            sed_obs.sed,
+            sed_obs,
             wave_rest,
             wave_obs_spec,
             z,

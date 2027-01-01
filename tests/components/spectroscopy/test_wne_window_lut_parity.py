@@ -175,14 +175,14 @@ def test_window_lut_reproduces_wne_reconstruction_bitexact():
         STANDARD_INDICES["Hbeta"],
         _HALPHA_EW,
     ]
-    rest = m.predict_rest_sed(p)
+    pred = m.predict(p)
     pc = precompute_index_windows(ssp.ssp_wave, ssp.ssp_flux, defs)
     # per-point terms: a Lick EW (HdA, Hbeta, Halpha_EW) is evaluated at the grid points (#2690)
     integrands_at_age = _pchip_per_age(pc.points.integrands, lgmet, z_age)
     terms = sms * jnp.asarray(np.einsum("ma,ap->p", joint, integrands_at_age))
     lut = np.asarray(measure_indices_from_point_terms(terms, pc))
     for d, l in zip(defs, lut):
-        exact = float(measure_index_jax(rest.wavelength, rest.sed, d))
+        exact = float(measure_index_jax(pred.wave_rest, pred.rest_sed(), d))
         rel = abs(exact - l) / max(abs(exact), 1e-9)
         assert rel < 1e-6, f"{d.name}: window LUT {l:.4f} vs exact {exact:.4f} (rel {rel:.2e})"
 
@@ -273,9 +273,9 @@ def test_window_lut_with_two_component_dust_matches_full_sed(real_ssp_only):
         _HALPHA_EW,
     ]
     lut, _ = _window_lut_indices(m, ssp, p, defs)
-    rest = m.predict_rest_sed(p)
+    pred = m.predict(p)
     for d, l in zip(defs, lut):
-        exact = float(measure_index_jax(rest.wavelength, rest.sed, d))
+        exact = float(measure_index_jax(pred.wave_rest, pred.rest_sed(), d))
         rel = abs(exact - l) / max(abs(exact), 1e-9)
         assert rel < 1e-3, f"{d.name}: LUT {l:.4f} vs exact {exact:.4f} (rel {rel:.2e})"
 
@@ -298,11 +298,8 @@ def test_nebular_emission_reddened_by_birth_cloud(real_ssp_only):
         p = dict(base)
         p["dust_tau_bc"] = jnp.asarray(tau_bc)
         lut, _ = _window_lut_indices(m, ssp, p, defs)
-        exact = float(
-            measure_index_jax(
-                *(lambda r: (r.wavelength, r.sed))(m.predict_rest_sed(p)), _HALPHA_EW
-            )
-        )
+        pred = m.predict(p)
+        exact = float(measure_index_jax(pred.wave_rest, pred.rest_sed(), _HALPHA_EW))
         # LUT tracks the exact forward under the bc change
         assert abs(lut[0] - exact) / max(abs(exact), 1e-9) < 1e-3
         ha.append(lut[0])
@@ -372,7 +369,7 @@ def test_fast_path_is_faster_than_full_grid(real_ssp_only):
     """The window-LUT fast path must cost materially less than the full-grid path.
 
     Guards the *reason the fast path exists*: reconstructing the ~6000-wave SED
-    and measuring on it (``predict_rest_sed`` + ``measure_index_jax``) versus the
+    and measuring on it (``predict().rest_sed()`` + ``measure_index_jax``) versus the
     SED-free weight extract + window-LUT contraction. Cost is the FLOP count of
     each compiled program (XLA ``cost_analysis``), which is the same on every
     machine; wall-clock time is not, and a >=3x wall-clock bound measured 2.5-2.8x
@@ -391,7 +388,7 @@ def test_fast_path_is_faster_than_full_grid(real_ssp_only):
 
     @jax.jit
     def exact(params):
-        rest = m.predict_rest_sed(params)
+        rest = m._predict_rest_sed(params)
         return measure_index_jax(rest.wavelength, rest.sed, _HALPHA_EW)
 
     @jax.jit

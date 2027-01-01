@@ -316,7 +316,7 @@ pred.rest_sed()          # L_nu [erg/s/Hz], rest axis    | axis: pred.wave_rest
 pred.rest_sed(wave)      # resampled onto YOUR rest-frame grid [Angstrom]
 pred.obs_sed()           # L_nu [erg/s/Hz] STILL — obs axis + IGM | axis: pred.wave_obs
 pred.obs_sed(wave_obs)   # resampled — OBSERVED-frame grid (its own frame!)
-pred.photometry(filters=None, fast=False)   # F_nu [erg/s/cm2/Hz]
+pred.photometry(filters=None, approx=False)  # F_nu [erg/s/cm2/Hz]
 pred.spectrum(wave_obs=None)                # F_nu [erg/s/cm2/Hz]
 pred.properties["stellar_mass"]      # or the sugar: pred.stellar_mass
 ```
@@ -349,9 +349,7 @@ false. Measure, do not trust the prose.)
    to a `dtype=object` array and would otherwise plot garbage. A public accessor
    that can be misused must fail loudly, never fail open.
 
-Deprecated (warn + delegate; do not use, do not teach):
-`predict_rest_sed`, `predict_obs_sed`, `predict_derived`, `predict_magnitudes`,
-`predict_sfh_quantities`, `predict_sed_quantities`, `Posterior.derived`.
+Deprecated (warns + delegates; do not use, do not teach): `Posterior.derived`.
 
 ## Key conventions
 
@@ -551,7 +549,7 @@ Every new issue and PR MUST be labelled. Pick at minimum **one area:** label; ad
 
 **Code areas** (pick if the issue touches that internal/public seam):
 - `area:api` — `SEDModel.build`, builders, registries, public surface (`__init__.py` re-exports)
-- `area:forward` — forward model pipeline, `PipelineState`, kernels, `ForwardModel`
+- `area:forward` — forward model pipeline, `ForwardState`, kernels, `ForwardModel`
 - `area:observation` — photometry, spectroscopy, filters, noise, apertures
 - `area:inference` — VI/MCMC/NUTS/MAP backends, `InferenceContext`
 - `area:population` — `PopulationSEDModel`, hierarchical PSD fits
