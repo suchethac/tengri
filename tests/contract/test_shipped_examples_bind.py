@@ -83,6 +83,7 @@ class TestTheCheckerStillRejects:
 
         ns = {"list_filters": list_filters}
         assert bind_violations('list_filters(instrument="sdss")', ns, resolve) == []
+        assert bind_violations('list_filters(instrument="sdss")', {}, resolve)
         # ...and the same spelling is still wrong for the top-level function.
         assert bind_violations('tengri.list_filters(instrument="sdss")', {}, resolve)
 
