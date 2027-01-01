@@ -15,10 +15,9 @@ effect** — the same accretion disc + dusty torus system appears as:
 
 This gallery shows both sightlines for the same AGN (L_bol = 10^12 L_sun) using
 the composable unified AGN model in tengri, plus three inclinations from
-Type 1 to Type 2. The disc and the broad lines switch off in a step where the sightline meets
-the torus, at i = 90° - (torus opening angle). In Type 2 edge-on sightlines, the
-torus screening of the disc is incomplete, resulting in over-bright continuum in
-the UV/optical.
+Type 1 to Type 2. The disc and the broad lines drop in a step where the sightline meets
+the torus, at i = 90° - (torus opening angle). Beyond it, only the light that the SKIRTOR
+library lets through is left: below 1% of the face-on broad H-alpha line in the second figure.
 
 References
 ----------
@@ -211,9 +210,7 @@ fig.text(
     0.02,
     (
         "Unified AGN model with viewing-angle dependent line and continuum "
-        "masking (Urry & Padovani 1995; Antonucci 1993).\n"
-        "Caveat: tengri's composable AGN does not properly screen the disc "
-        "in Type 2 sightlines; the observed disc flux is over-bright."
+        "masking (Urry & Padovani 1995; Antonucci 1993)."
     ),
     ha="center",
     fontsize=9,

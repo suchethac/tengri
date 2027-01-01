@@ -33,11 +33,10 @@ effect** — the same accretion disc + dusty torus system appears as:
   emission visible.
 
 This gallery shows both sightlines for the same AGN (L_bol = 10^12 L_sun) using
-the composable unified AGN model in tengri, plus a smooth 3-angle transition
-narrative (Type 1 → Intermediate → Type 2) demonstrating how the optical SED
-and feature visibility evolve continuously with inclination angle. In Type 2
-edge-on sightlines, the torus screening of the disc is incomplete, resulting
-in over-bright continuum in the UV/optical.
+the composable unified AGN model in tengri, plus three inclinations from
+Type 1 to Type 2. The disc and the broad lines drop in a step where the sightline meets
+the torus, at i = 90° - (torus opening angle). Beyond it, only the light that the SKIRTOR
+library lets through is left: below 1% of the face-on broad H-alpha line in the second figure.
 
 References
 ----------
@@ -47,7 +46,7 @@ References
 .. [2] Antonucci, R. 1993, ARA&A, 31, 473
    "Unified Models for Active Galactic Nuclei and Quasars"
 
-.. GENERATED FROM PYTHON SOURCE LINES 31-228
+.. GENERATED FROM PYTHON SOURCE LINES 30-225
 
 
 
@@ -73,15 +72,15 @@ References
 
  .. code-block:: none
 
-    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:545: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:546: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
       return load_ssp_data(
     Building Type 1 (face-on, BLR) model...
     Building Type 2 (edge-on, NLR) model...
-    /tengri/src/tengri/components/stellar/component.py:4659: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+    /tengri/src/tengri/components/stellar/component.py:4759: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
       w = self._csp_weights(b, params, ssp)
-    /tengri/src/tengri/components/stellar/component.py:4659: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+    /tengri/src/tengri/components/stellar/component.py:4759: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
       w = self._csp_weights(b, params, ssp)
-    /tengri/src/tengri/components/stellar/component.py:4659: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+    /tengri/src/tengri/components/stellar/component.py:4759: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
       w = self._csp_weights(b, params, ssp)
     Saved: plot_type1_type2_unified_model.png
     Saved: plot_type1_type2_unified_model_transition.png
@@ -213,12 +212,12 @@ References
         ax2.axvline(wl, color="darkred", ls=":", lw=0.8, alpha=0.4)
 
     # ============================================================================
-    # Additional: Show the smooth transition from Type 1 → Type 2 via 3 angles
+    # Additional: Three angles from Type 1 to Type 2
     # ============================================================================
 
     INCLINATIONS = (
         ("Type 1 (face-on)", 18.19, "#1f77b4"),
-        ("Intermediate (45°)", 60.0, "#ff7f0e"),
+        ("Intermediate (60°)", 60.0, "#ff7f0e"),
         ("Type 2 (edge-on)", 84.26, "#d62728"),
     )
     SFH_TRANS = {"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT), "log_total_mass": -10.0}
@@ -278,9 +277,7 @@ References
         0.02,
         (
             "Unified AGN model with viewing-angle dependent line and continuum "
-            "masking (Urry & Padovani 1995; Antonucci 1993).\n"
-            "Caveat: tengri's composable AGN does not properly screen the disc "
-            "in Type 2 sightlines; the observed disc flux is over-bright."
+            "masking (Urry & Padovani 1995; Antonucci 1993)."
         ),
         ha="center",
         fontsize=9,
@@ -296,7 +293,7 @@ References
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 13.042 seconds)
+   **Total running time of the script:** (0 minutes 27.796 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_type1_type2_unified_model.py:
