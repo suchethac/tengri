@@ -69,7 +69,7 @@ model_config = {{
         "torus": {{"type": "skirtor", "all_params": Fixed(DEFAULT)}},
         "norm": "cigale_joint",
         "log_lbol": Fixed(11.0),
-        "fracAGN": 0.1,
+        "ir_frac": 0.1,
     }},
     "redshift": Fixed(0.1),
 }}

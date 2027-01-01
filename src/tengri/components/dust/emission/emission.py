@@ -530,7 +530,7 @@ def _make_lazy_loader(
     return _lazy_wrapper
 
 
-_DL07_SLOTS = ("draine_li2007", "dl07_tabulated", "dl07")
+_DL07_SLOTS = ("draine_li2007", "dl07")
 
 
 def _dl07_lazy_wrapper(*args, **kwargs):
@@ -543,11 +543,10 @@ def _dl07_lazy_wrapper(*args, **kwargs):
 
             # Same trace-escape guard as _make_lazy_loader: the first call
             # usually runs inside a jit trace, and this wrapper resolves
-            # THREE registry slots (draine_li2007 / dl07_tabulated / dl07
-            # aliases) shared by later models.
+            # two registry slots (draine_li2007 / dl07 aliases) shared by
+            # later models.
             with jax.ensure_compile_time_eval():
                 tabulated = create_dl07_from_grid(path)
-            # All three slots that name this model must be swapped together.
             # Resolving through "dl07" (or "draine_li2007") would otherwise
             # leave the other alias on this wrapper, a second callable for
             # the same physics (the contract in

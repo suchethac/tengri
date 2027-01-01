@@ -283,7 +283,7 @@ if not _os.environ.get("TENGRI_VERBOSE_JAX"):
 # TENGRI_DISABLE_JAX_CACHE=1. See tengri.utils.jax_cache for details.
 import logging as _logging
 
-from tengri.inference.jit_engine import clear_shared_caches, lean, persistent
+from tengri.inference.jit_engine import clear_shared_caches
 
 
 def gc() -> None:
@@ -756,7 +756,7 @@ from tengri.registry import (
 #   Exceptions:      *Error, TengriIOError
 #   Priors:          Fixed, Gaussian, LogNormal, LogUniform, StudentT, Uniform
 #
-# Cache / JIT machinery (gc, lean, persistent, clear_shared_caches,
+# Cache / JIT machinery (gc, clear_shared_caches,
 # cache_size_bytes, enable_persistent_cache, is_cache_enabled) is
 # intentionally NOT advertised. The one entry point at the top level is
 # ``tengri.clear_cache()``; the rest live in ``tengri.utils.jax_cache``,

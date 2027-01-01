@@ -83,7 +83,7 @@ def _build(ssp, obs):
             "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
             "norm": "cigale_joint",
             "log_lbol": Fixed(10.5),  # #2069: pinned to break flat direction
-            "fracAGN": 0.1,
+            "ir_frac": 0.1,
         },
         redshift=Fixed(0.1),
     )
@@ -178,9 +178,9 @@ def test_float64_gradient_does_not_poison_a_later_float32_gradient(ssp_bare, sha
     alone it passed, run after the two tests above it failed, on this commit and
     on the pre-merge one; clearing at entry makes the whole file pass.
     """
-    from tengri.inference._model_cache import clear_structural_kernel_cache
+    from tengri.inference._model_cache import _default_owner
 
-    clear_structural_kernel_cache()
+    _default_owner.clear()
     _gradient(ssp_bare, shared_obs, True, jnp.float64)
     served = _gradient(ssp_bare, shared_obs, False, jnp.float32)
 
@@ -188,7 +188,7 @@ def test_float64_gradient_does_not_poison_a_later_float32_gradient(ssp_bare, sha
     # this model is guaranteed its OWN kernel. Both sides are float32, so they must
     # agree bit-for-bit — no tolerance to choose, and the float32-vs-float64 gradient
     # accuracy question (a separate matter) never enters.
-    clear_structural_kernel_cache()
+    _default_owner.clear()
     own = _gradient(ssp_bare, shared_obs, False, jnp.float32)
 
     assert np.all(np.isfinite(served)), (

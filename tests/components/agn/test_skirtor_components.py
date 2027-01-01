@@ -145,8 +145,8 @@ class TestSKIRTORComponentsV3:
 
         fn = create_skirtor_components_from_grid(v3_grid_path)
         wavelength = jnp.logspace(1, 7, 100)
-        r1 = fn(wavelength, agn_torus_frac=0.3)
-        r2 = fn(wavelength, agn_torus_frac=0.6)
+        r1 = fn(wavelength, frac_agn=0.3)
+        r2 = fn(wavelength, frac_agn=0.6)
         ratio = jnp.sum(r2.total) / jnp.maximum(jnp.sum(r1.total), 1e-100)
         np.testing.assert_allclose(ratio, 2.0, rtol=0.1)
 

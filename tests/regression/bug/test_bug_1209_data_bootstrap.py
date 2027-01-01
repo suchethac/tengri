@@ -76,37 +76,19 @@ def test_default_download_dir_is_searched(clean_env, tmp_path, monkeypatch):
     )
 
 
-def test_legacy_env_var_is_honored_with_a_warning(clean_env, monkeypatch, tmp_path):
-    """$TENGRI_DATA keeps working, warns, and now governs writes too.
-
-    It previously governed only ``doctor()``'s search, so honoring it for writes
-    as well is what makes the single variable sufficient.
-    """
+def test_the_removed_env_var_raises_and_names_the_new_one(clean_env, monkeypatch, tmp_path):
+    """Only the removed ``$TENGRI_DATA`` set: neither reads nor writes fall back silently."""
     monkeypatch.setenv("TENGRI_DATA", str(tmp_path))
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        resolved = download_dir()
-    assert resolved == tmp_path
-    deprecations = [w for w in caught if issubclass(w.category, DeprecationWarning)]
-    assert deprecations, "the deprecated $TENGRI_DATA spelling was honored silently"
-    assert TENGRI_DATA_ENV in str(deprecations[0].message), (
-        "the deprecation warning does not name its replacement"
-    )
+    for locate in (download_dir, data_dirs):
+        with pytest.raises(RuntimeError, match=r"TENGRI_DATA_DIR"):
+            locate()
 
 
-def test_canonical_env_var_wins_over_legacy(clean_env, monkeypatch, tmp_path):
-    """With both set, the canonical spelling wins and no warning fires."""
-    canonical = tmp_path / "canonical"
-    legacy = tmp_path / "legacy"
-    monkeypatch.setenv(TENGRI_DATA_ENV, str(canonical))
-    monkeypatch.setenv("TENGRI_DATA", str(legacy))
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        resolved = download_dir()
-    assert resolved == canonical
-    assert not [w for w in caught if issubclass(w.category, DeprecationWarning)], (
-        "warned about the deprecated variable while using the canonical one"
-    )
+def test_the_new_env_var_wins_over_the_removed_one(clean_env, monkeypatch, tmp_path):
+    """A leftover ``$TENGRI_DATA`` beside the new variable is harmless."""
+    monkeypatch.setenv(TENGRI_DATA_ENV, str(tmp_path / "new"))
+    monkeypatch.setenv("TENGRI_DATA", str(tmp_path / "old"))
+    assert download_dir() == tmp_path / "new"
 
 
 # ── one SSP finder, and it can see what download_ssp writes ──────────────
