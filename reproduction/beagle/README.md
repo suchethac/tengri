@@ -125,7 +125,7 @@ directory and the templates stay in `$BEAGLE_WORKDIR`.
   Charlot (2003), and tengri's shipped grid is the STELIB `bc03_pdva` release. With identical star
   formation history, mass and age, the two agree to better than 1 % in bands sampling the rest-frame
   ultraviolet (rest pivot below 3500 Å, where the theoretical atmospheres are shared), and BEAGLE is
-  fainter by a median 2.3 % over rest 0.38–39 µm, with the band offsets between −4.2 % and +0.7 %, where
+  fainter by a median 2.4 % over rest 0.38–3.9 µm, with the band offsets between −4.7 % and +0.5 %, where
   the empirical libraries differ.
 - **Calzetti curve.** BEAGLE's `Calzetti` is Calzetti et al. (1994). tengri's `calzetti` is Calzetti
   et al. (2000), so the two curves differ by construction.
