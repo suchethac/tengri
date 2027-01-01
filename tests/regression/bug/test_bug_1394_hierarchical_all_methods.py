@@ -397,6 +397,7 @@ def test_the_allow_unvalidated_opt_in_reaches_the_inner_gate(monkeypatch):
 
     monkeypatch.setattr(hf, "build_flat_problem", _sentinel)
     stub = object.__new__(PopulationFitter)
+    stub._units_checked = True  # the stub holds no data whose unit could be checked
 
     with pytest.raises(_SentinelReached):
         PopulationFitter.run(stub, _a_broken_tier_flat_method(), allow_unvalidated=True)
