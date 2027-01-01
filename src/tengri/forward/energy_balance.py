@@ -11,15 +11,11 @@ trapezoid; the build-time LUT in
 :mod:`tengri.components.dust.energy_balance_precompute` is the precomputed
 factorization of the *same* integral and must agree with it.
 
-The two public spellings are **not** equally traveled. Measured 2026-08-04,
-every call site in ``src/``, ``dust/two_component.py`` (twice),
-``dust/component.py``, ``dust/wg00_model.py``, calls
-:func:`bolometric_absorbed_log10`. :func:`bolometric_absorbed` has no live
-caller and is not re-exported; it survives as the linear statement of the
-contract the LUT is checked against, and is exercised only by tests. This
-paragraph used to say the opposite, naming the linear form as the path
-everything took, which is worth knowing when reading either function's guard
-semantics, see :func:`_peak_factored_trapezoid` and #1527.
+The two public spellings have different callers. The dust components and the
+build of the nebular grid's dust channels call :func:`bolometric_absorbed_log10`.
+The per-age nebular table calls the linear :func:`bolometric_absorbed`, whose
+linearity in the SED it relies on. They treat a non-finite integrand differently:
+see :func:`_peak_factored_trapezoid` and #1527.
 
 Physics convention: Lyman-continuum photons (:math:`\lambda <`
 :data:`tengri.components.lyc.LYMAN_LIMIT_AA`, 911.76 Å) ionize hydrogen,
