@@ -76,6 +76,8 @@ STRUCTURAL_KEYS: frozenset[str] = frozenset(
         "dust_shock_screen",
         "dust_agn_screen",
         "agn_screen",
+        # A registered X-ray type name, not a parameter.
+        "agn_xray_corona",
         "dust_wg00_curve",
         "dust_wg00_geometry",
         "dust_wg00_structure",
@@ -120,23 +122,11 @@ STRUCTURAL_KEYS: frozenset[str] = frozenset(
 #: entry names where it lives and why it is not fixed here, mirroring the
 #: ``ALLOWLIST`` pattern in ``check_param_defaults.py``.
 KNOWN_STALE: dict[str, str] = {
-    "agn_frac": "computation.md/nebular.md/parameters.md: retired, no direct current replacement",
     "agn_logedd": "nebular.md: retired short spelling of agn_log_ledd",
     "agn_logmbh": "nebular.md: retired short spelling of agn_log_mbh",
     "neb_logn": "nebular.md: retired, no current gas-density parameter under this name",
     "neb_logu": "nebular.md: case mismatch with the real neb_logU",
     "neb_logz_gas": "nebular.md: case mismatch with the real neb_logZ_gas",
-    "neb_gas_logu": "parameters.md: retired 'gas_' spelling",
-    "neb_gas_logz": "parameters.md: retired 'gas_' spelling",
-    "sfh_burst_frac": (
-        "parameters.md: retired; current name is sfh_burst_log_fburst (log, not linear)"
-    ),
-    "sfh_burst_age_myr": "parameters.md: retired; current name is sfh_burst_log_tpeak_myr",
-    "sfh_burst_width_dex": "parameters.md: retired, no current width parameter under this name",
-    "sfh_tsnorm_log_peak_sfr": "parameters.md: #369 renamed this to sfh_tsnorm_log_total_mass",
-    "dust_xi_pah": "parameters.md: MAGPHYS is 'planned' (dust.md), not yet implemented",
-    "dust_xi_mir": "parameters.md: MAGPHYS is 'planned' (dust.md), not yet implemented",
-    "dust_xi_warm": "parameters.md: MAGPHYS is 'planned' (dust.md), not yet implemented",
 }
 
 _IDENT_RE = re.compile(r"`((?:dust|agn|neb|sfh)_[A-Za-z0-9_]*)`")

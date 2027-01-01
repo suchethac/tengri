@@ -69,6 +69,13 @@ The total XRB luminosity (Grimm et al. 2003; Gilfanov 2004) is: $$L_X^{\rm XRB} 
 $$ (eq-xrb)
  with logarithmic offset parameters $\delta_{\rm HMXB}$ and $\delta_{\rm LMXB}$ (in dex) to absorb population-level scatter (Fragos et al. 2013).
 
+### Corona-only and fixed-cutoff types
+
+Two values of `xray={'type': ...}` use the relations above with fewer controls. Both emit only above 0.1 keV ($\lambda < 124$ Å), have no viewing-angle dependence, and give no corona when the model has no AGN.
+
+- `agn_xray_corona` is the AGN corona alone, without X-ray binaries or hot gas. It reads `xray_gamma_agn`, `xray_delta_alpha_ox` and `xray_E_cut`, and applies no absorption.
+- `xray_aird` is the sum of X-ray binaries, hot gas and the corona. The corona sits exactly on the Just et al. (2007) relation with a 300 keV cutoff. It reads `xray_gamma_hmxb`, `xray_gamma_lmxb`, `xray_gamma_agn`, the offsets `xray_det_hmxb` and `xray_det_lmxb` from the mean binary relations [dex], and `xray_log_nh`, the column density that absorbs the corona only.
+
 ### X-ray band filters
 
 `xray_soft` covers 0.5--2 keV and `xray_hard` covers 2--10 keV. Both are synthetic top-hat bandpasses (`tengri.observation.filters.synthetic`): transmission is 1 inside the range and 0 outside. Their energy ranges are observed-frame, like every other filter, so for a source at redshift $z$ they sample rest-frame $0.5(1+z)$--$2(1+z)$ keV and $2(1+z)$--$10(1+z)$ keV.

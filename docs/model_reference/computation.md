@@ -80,7 +80,7 @@ To manage memory, galaxies are processed in chunks of $N_{\rm chunk} = 20$. Each
 
 The vectorized batch path of Appendix {ref}`app-vmap-batch` is exposed to users as a dedicated `CatalogFitter` engine. It accepts a list of per-galaxy dicts — `flux_obs` and `noise` arrays per galaxy, plus optional declared channels such as `redshift` or `presence` — with potentially heterogeneous filter sets and noise models, pads them to a common shape (the per-galaxy filter mask is carried as an auxiliary array so that absent bands contribute zero to the loss), and dispatches them to the variational backends `native_vi_linear` (linearized MGVI-style updates) or `native_vi_nonlinear` (the second-order Cholesky flow used by geoVI; see Appendix {ref}`app-caching`). Its `chunk_size` parameter controls how many galaxies are fused into a single `jax.vmap` call: smaller chunks reduce peak memory at modest throughput cost, while larger chunks saturate GPU parallelism. A complementary `wave_chunk_size` argument on `predict_spectrum` chunks the wavelength axis of the spectroscopic forward pass, so that high-resolution spectra (${\gtrsim}10^4$ pixels) can be evaluated without exhausting accelerator memory. The two chunking axes are orthogonal and can be combined when fitting catalogs of high-resolution spectra.
 
-The `Galaxy` facade has been removed; calibrated presets now live in `tengri.recipes`. The old `starforming()`, `quiescent()` and `high_z()` factory presets are grammar recipes — `tengri.recipes.star_forming_photometry()`, `tengri.recipes.quiescent_z0()` and `tengri.recipes.high_z()` — each returning a nested dict for `SEDModel.build(**...)`, useful as defaults and starting points for prior-predictive checks.
+Calibrated presets are in `tengri.recipes`. Each recipe, for example `tengri.recipes.star_forming_photometry()`, `tengri.recipes.quiescent_z0()` or `tengri.recipes.high_z()`, returns a nested dictionary for `SEDModel.build(**...)`.
 
 #### Native variational backend.
 
@@ -117,7 +117,6 @@ Each physics component (dust attenuation, dust emission, AGN, IGM) is included o
 | Dust emission (MBB, Dale+2014)             | $^{\rm a}$ |       |
 | Dust emission (DL07, DL14, Casey+2012)     |    ---     |       |
 | AGN parametric (`agn_log_lbol`)            | $^{\rm b}$ |       |
-| AGN legacy (`agn_frac`)                    |    ---     |       |
 | SKIRTOR torus                              |    ---     |       |
 | Nebular (BakedIn)                          | $^{\rm c}$ |       |
 | Nebular (CLOUDY, Cue)                      |    ---     |       |

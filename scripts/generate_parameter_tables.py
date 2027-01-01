@@ -23,11 +23,109 @@ Output
 docs/_generated/parameter_tables.md
     RST file with all per-domain parameter tables, ready for inclusion
     in the reference documentation via ``.. include::``.
+docs/_generated/parameter_reference.md
+    One table row per declared parameter, included by
+    docs/model_reference/parameters.md.
 """
 
 from __future__ import annotations
 
 import pathlib
+import re
+from collections.abc import Mapping
+
+# (heading, owner module without "tengri.", declaration groups or None for all of them).
+# The first match wins; a record that matches nothing is listed under "Other".
+_SECTIONS = (
+    ("Star formation history", "components.stellar.sfh.registry", None),
+    ("Metallicity", "components.stellar.sfh.met_registry", None),
+    ("Alpha enhancement", "components.stellar._params", None),
+    ("Dust emission", "components.dust._params", ("PARAMS",)),
+    ("Dust attenuation", "components.dust._params", None),
+    ("Shock emission", "components.nebular._params", ("SHOCK_PARAMS",)),
+    ("Nebular emission", "components.nebular._params", None),
+    ("Intergalactic medium", "components.igm._params", None),
+    ("Active galactic nuclei", "components.agn._params", None),
+    ("X-ray", "components.xray._params", None),
+    ("X-ray", "components.xray.agn_xray._params", None),
+    ("Radio", "components.radio._params", None),
+    ("Molecular gas", "components.molecular._params", None),
+    ("Redshift, observation and shared parameters", "observation._params", None),
+    ("Redshift, observation and shared parameters", "parameters._shared", None),
+)
+_TABLE_HEAD = (
+    "| Parameter | Declared value or prior | Prior under `FREE` | Description |",
+    "|:---|:---|:---|:---|",
+)
+
+
+def _section_of(record) -> str:
+    """Page heading of a parameter record."""
+    owner = record.owner.removeprefix("tengri.")
+    for heading, module, groups in _SECTIONS:
+        if owner == module and (groups is None or record.group in groups):
+            return heading
+    return "Other"
+
+
+def _row(record) -> str:
+    """Table row of a parameter record."""
+
+    def code(prior) -> str:
+        text = re.sub(r"-?\d+\.\d{6,}", lambda m: f"{float(m[0]):.6g}", repr(prior))
+        return f"`{text}`"
+
+    def fixed(prior) -> bool:
+        return type(prior).__name__ == "Fixed"
+
+    free = record.prior if record.free_prior is None else record.free_prior
+    # First sentence only, without issue numbers; the declaration keeps the full text.
+    text = re.split(
+        r"(?<=\.)(?<!e\.g\.)(?<!i\.e\.)(?<!al\.)(?<!Eq\.)(?<!vs\.) (?=[A-Z])",
+        " ".join(record.description.split()),
+    )[0]
+    text = re.sub(r",? ?#\d+", "", text).replace(" ()", "").rstrip(".")
+    if record.units and not re.search(rf"[\[(]{re.escape(record.units)}[\])]", text):
+        text += f" [{record.units}]"
+    # Odd pieces are code spans, which need no escapes except for the cell separator.
+    pieces = re.split(r"(`+[^`]+`+)", text)
+    pieces[::2] = [re.sub(r"([\\$<*_\[\]~])", r"\\\1", piece) for piece in pieces[::2]]
+    text = "".join(pieces).replace("|", r"\|")
+    return (
+        f"| `{record.name}` | {code(record.prior)} "
+        f"| {'stays fixed' if fixed(free) else code(free)} | {text} |"
+    )
+
+
+def parameter_reference(records: Mapping) -> str:
+    """Render one table row per declared parameter, grouped by component.
+
+    Parameters
+    ----------
+    records : mapping
+        Parameter name to ``ParameterRecord``, as ``registry()`` returns it.
+
+    Returns
+    -------
+    str
+        MyST text: a heading per component, and a subheading per star formation
+        or metallicity history.
+    """
+    tables: dict[str, dict[str, list[str]]] = {h: {} for h, _, _ in _SECTIONS}
+    for name in sorted(records):
+        record = records[name]
+        model = re.match(r"\w+_REGISTRY\['(.+?)'\]", record.group)
+        by_model = tables.setdefault(_section_of(record), {})
+        by_model.setdefault(f"### `{model[1]}`" if model else "", []).append(_row(record))
+
+    lines: list[str] = []
+    for heading, by_model in tables.items():
+        if by_model:
+            lines += [f"## {heading}", ""]
+        for subheading in sorted(by_model):
+            lines += [subheading, ""] if subheading else []
+            lines += [*_TABLE_HEAD, *by_model[subheading], ""]
+    return "\n".join(lines)
 
 
 def structural_key_reference() -> str:
@@ -183,6 +281,15 @@ or call `tengri.describe(component_name)`.
     print(f"Wrote {output_file}")
 
 
+def _write_parameter_reference(output_dir: pathlib.Path) -> None:
+    """Write the per-parameter tables to docs/_generated/parameter_reference.md."""
+    from tengri.parameters.registry import registry
+
+    output_file = output_dir / "parameter_reference.md"
+    output_file.write_text(parameter_reference(registry()), encoding="utf-8")
+    print(f"Wrote {output_file}")
+
+
 def main() -> int:
     """Generate parameter tables and write to docs/_generated/."""
     repo_root = pathlib.Path(__file__).resolve().parent.parent
@@ -190,6 +297,7 @@ def main() -> int:
 
     try:
         _write_parameter_tables(output_dir)
+        _write_parameter_reference(output_dir)
         return 0
     except Exception as e:
         print(f"Error generating parameter tables: {e}", flush=True)
