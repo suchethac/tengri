@@ -416,6 +416,8 @@ $$ (eq-polar-mask)
 
 The Synthesizer line regions do not follow `agn_inc_deg`. Their grids have an inclination axis, but the blocks read it at a fixed value ($\cos i = 0.2$ for `synthesizer`, $0.5$ for `synthesizer_spectra`), so the shape of the line spectrum is the same at every viewing angle. Only the brightness of `blr='synthesizer'` changes with the viewing angle, because it is scaled by the disc light seen at 5100 Å and can be hidden by the torus.
 
+A value outside the Synthesizer grid is held at the nearest grid edge, where the emission no longer responds to it; the model build warns when a parameter can leave the grid. The Synthesizer test grids have two nodes per axis and cover black hole masses of $10^8$ to $10^9$ $M_\odot$, Eddington ratios of 0.1 to 1, metallicities $Z$ (mass fraction) of 0.001 to 0.01, ionization parameters $U$ of 0.01 to 0.1 and gas densities of $10^4$ to $10^{10}$ cm$^{-3}$. With them `agn_nlr_logn` (2 to 4) has no effect on `nlr='synthesizer_spectra'`: every value gives the result at 4. `nlr='synthesizer'` does not read the density on any grid.
+
 The absorbed luminosity is reemitted as a modified blackbody: $$L_\nu^{\rm polar} \propto \left[1 - \exp\!\left(-\!\left(\frac{\lambda_0}{\lambda}\right)^{\!\beta}\right)\right] B_\nu(T),
 
 $$ (eq-polar-reemit)

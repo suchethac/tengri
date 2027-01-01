@@ -151,7 +151,7 @@ def test_window_normalization_is_r_fe_times_lhbeta():
     """Energy in 4434-4684 A relative to L(Hbeta) equals agn_fe2_strength."""
     wave = np.arange(4300.0, 4800.0, 0.25)
     l5100, cf, eff, fbol = 1e44, 0.1, 0.08, 9.0
-    l_hb = 10.0 ** float(_blr_log10_l_hbeta(np.log10(l5100 * fbol), cf, eff))
+    l_hb = cf * eff * 10.0 ** float(_blr_log10_l_hbeta(np.log10(l5100 * fbol)))
     for r_fe in (0.5, 1.7):
         lam = np.asarray(
             boroson_green_feii_block(
@@ -178,7 +178,7 @@ def test_compute_blr_sed_feii_is_flambda_shape_with_same_normalization():
     lam = np.asarray(with_fe - no_fe) * C_AA / wave**2  # L_nu -> L_lambda
     ref = _ref_broadened(wave, FWHM)
     assert abs(_slope(wave, lam, 4100.0, 5900.0) - _slope(wave, ref, 4100.0, 5900.0)) < 0.01
-    l_hb = 10.0 ** float(_blr_log10_l_hbeta(np.log10(l_bol), cf, eff))
+    l_hb = cf * eff * 10.0 ** float(_blr_log10_l_hbeta(np.log10(l_bol)))
     assert _window_integral(wave, lam) / l_hb == pytest.approx(r_fe, rel=1e-3)
 
 

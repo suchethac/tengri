@@ -148,11 +148,9 @@ def test_h2_off_cites_no_h2_paper(ssp_data_fsps, extra):
 def test_igm_and_ssp_baseline_citations(ssp_data_fsps):
     """A requested IGM plus a real SSP cites the IGM model and the SSP provenance.
 
-    ``igm={}`` rather than nothing: activation is derived from the group, so an
-    omitted group runs no IGM and owes no IGM paper. A typeless group still
-    picks a model (inoue14) and therefore still owes one -- that is the shape
-    where an uncited default can hide, and the one worth pinning here.
+    Activation is derived from the group, so an omitted group runs no IGM and owes
+    no IGM paper.
     """
-    keys = _citation_keys(_build(ssp_data_fsps, neb={"type": "none"}, igm={}))
-    assert "inoue2014" in keys  # the model the typeless group selects
+    keys = _citation_keys(_build(ssp_data_fsps, neb={"type": "none"}, igm={"type": "asada25"}))
+    assert "inoue2014" in keys  # asada25 is built on it
     assert "fsps" in keys  # SSP provenance

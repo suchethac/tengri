@@ -85,7 +85,7 @@ takes the kernel out before the executable is loaded.
 Pure luck of jetsam's heuristic. The successful runs squeezed under
 the pressure threshold because (a) less memory was held by other
 processes that day, (b) the `Posterior.summary_table()` and
-`predict_sfh_quantities` vmap paths happened to compile in a different
+the former `predict_sfh_quantities` vmap paths happened to compile in a different
 order. The crash mode is statistical, not deterministic — see also the
 log gaps in the watchdog output (16-min stretches with no `ps` sample,
 indicating the kernel was thrashing).

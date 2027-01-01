@@ -350,6 +350,13 @@ class DerivedState:
     #: log10(L_ir / (erg/s)) [dex]: the float32-safe form of ``L_ir``, which
     #: is ~1e43 and therefore outside the float32 range entirely (#1206).
     log_L_ir: jnp.ndarray | None = None
+    #: log10(L_ir offset / (erg/s)) [dex]: scale offset used to restore
+    #: unit-luminosity dust-IR arrays. It is ``log_L_absorbed`` under energy
+    #: balance and the declared dust-IR budget under an override.
+    log_L_ir_offset: jnp.ndarray | None = None
+    #: Linear dimensionless factor on unit-luminosity dust-IR arrays.
+    #: It is the energy-balance factor and 1.0 under an override.
+    L_ir_factor: jnp.ndarray | None = None
     #: log10(L_absorbed / (erg/s)) [dex]: the ABSORBED stellar+nebular energy
     #: budget, independent of ``dust_eta_balance`` and of a declared
     #: ``dust_log_L_ir`` override -- unlike ``log_L_ir`` (the re-emitted

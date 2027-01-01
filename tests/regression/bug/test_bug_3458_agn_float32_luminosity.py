@@ -28,14 +28,16 @@ def test_unified_agn_float64_values_are_unchanged():
 
     wavelength = jnp.linspace(1e3, 3e4, 64, dtype=jnp.float64)
     output = np.asarray(unified_nlr_blr(wavelength, agn_log_lbol=jnp.float64(11.5)))
+    # Re-recorded for #4518: isco_radius is exact at the default spin of 0 (it was 1.7e-11 off).
+    # Points move by up to 9.1e-12; the old function reproduces the previous values exactly.
     np.testing.assert_allclose(
         output[[0, 16, 32, 48, 63]],
         [
-            5.387467602896544e28,
-            2.950914151395725e28,
-            4.462474754717495e28,
-            3.192185027349647e29,
-            9.570828610639515e29,
+            5.387467602945782e28,
+            2.9509141514189373e28,
+            4.4624747547264156e28,
+            3.1921850273500876e29,
+            9.570828610639781e29,
         ],
         rtol=5e-15,
         atol=0.0,

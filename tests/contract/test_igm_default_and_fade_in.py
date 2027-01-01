@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""The Asada+2025 damping wing fades in below z = 6, and ``asada25`` is the default IGM.
+"""The Asada+2025 damping wing fades in below z = 6, and an IGM model must be named.
 
 Asada et al. (2025, ApJL 983, L2) calibrate their column-density relation (Eq. 2) at
 z >= 6 and switch it off below. tengri ramps the wing linearly over 5.8 < z < 6 instead.
@@ -13,13 +13,18 @@ import numpy as np
 import pytest
 
 from tengri import DEFAULT, Fixed, Parameters, recipes
+from tengri.components.igm.component import IGMSEDComponent
 from tengri.components.igm.igm import (
+    igm_absorption,
     igm_mean_model,
+    igm_mean_transmission,
+    igm_parametric_factor,
     igm_transmission,
     igm_transmission_asada25,
 )
-from tengri.config.settings import MultiwavelengthConfig
+from tengri.config.exceptions import ParameterError
 from tengri.parameters.groups import parse_groups
+from tengri.protocols.component import ForwardState
 
 pytestmark = pytest.mark.contract
 
@@ -88,12 +93,37 @@ def test_supplied_column_density_acts_from_z5_without_the_ramp():
         np.testing.assert_allclose(tau(z) / tau(8.0), logistic(z) / logistic(8.0), rtol=1e-6)
 
 
-def test_every_way_to_name_no_model_gives_asada25():
-    sfh = {"type": "dpl", "all_params": Fixed(DEFAULT)}
-    typeless = parse_groups(sfh=sfh, igm={"all_params": Fixed(DEFAULT)}, redshift=Fixed(7.0))
-    assert typeless.igm_model == "asada25"
-    assert Parameters(redshift=Fixed(7.0), apply_igm=True).igm_model == "asada25"
-    assert MultiwavelengthConfig().igm_model == "asada25"
+_SFH = {"type": "dpl", "all_params": Fixed(DEFAULT)}
+_WAVE = np.array([1100.0 * 8.0])
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda: parse_groups(sfh=_SFH, igm={"all_params": Fixed(DEFAULT)}, redshift=Fixed(7.0)),
+        lambda: parse_groups(sfh=_SFH, igm={"patchy": True}, redshift=Fixed(7.0)),
+        lambda: Parameters(redshift=Fixed(7.0), apply_igm=True),
+        lambda: igm_absorption(_WAVE, 7.0),
+        lambda: igm_mean_transmission(_WAVE, 7.0),
+        lambda: igm_parametric_factor(_WAVE, 7.0),
+        lambda: IGMSEDComponent().apply(
+            ForwardState(wave=_WAVE / 8.0, sed_observed=np.ones(1)),
+            {"redshift": 7.0},
+        ),
+    ],
+    ids=["group", "patchy_group", "flat", "absorption", "mean", "factor", "component"],
+)
+def test_an_unnamed_igm_model_raises_and_lists_the_models(call):
+    with pytest.raises(ParameterError, match=r"asada25.*inoue14.*madau.*meiksin06"):
+        call()
+
+
+def test_leaving_igm_out_still_means_no_igm():
+    assert not parse_groups(sfh=_SFH, redshift=Fixed(7.0)).apply_igm
+    assert not Parameters(redshift=Fixed(7.0)).apply_igm
+
+
+def test_the_recipes_name_their_igm_model():
     for recipe in ("star_forming_photometry", "high_z", "photoz", "stochastic_sfh_jwst"):
         assert getattr(recipes, recipe)()["igm"]["type"] == "asada25"
 
@@ -108,10 +138,10 @@ def test_a_named_inoue_model_keeps_inoue(name):
     assert spec.igm_model == "inoue"
 
 
-def test_typeless_patchy_sits_on_the_inoue_mean():
+def test_patchy_sits_on_the_inoue_mean():
     spec = parse_groups(
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-        igm={"patchy": True, "all_params": Fixed(DEFAULT)},
+        igm={"type": "inoue14", "patchy": True, "all_params": Fixed(DEFAULT)},
         redshift=Fixed(7.0),
     )
     assert spec.igm_patchy and spec.igm_model == "inoue"

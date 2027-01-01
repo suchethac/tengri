@@ -72,6 +72,7 @@ def main():
         dust_tau_diff=Uniform(0.0, 2.0),
         nebular_ssp=True,
         apply_igm=True,
+        igm_model="asada25",
         redshift=Fixed(1.0),
     )
 

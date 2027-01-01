@@ -283,7 +283,7 @@ def test_builder_exposes_agn_tau_as_free(synthetic_ssp) -> None:
             },
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "log_lbol": 12.0,
-            "frac": 1.0,
+            "lum_ratio": 1.0,
         },
         redshift=tengri.Fixed(0.05),
     )
@@ -338,7 +338,7 @@ def test_agn_tau_threads_through_model_layer() -> None:
             },
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "log_lbol": 12.5,
-            "frac": 1.0,
+            "lum_ratio": 1.0,
         },
         redshift=tengri.Fixed(0.05),
     )

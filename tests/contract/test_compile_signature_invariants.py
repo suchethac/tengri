@@ -601,6 +601,7 @@ def test_igm_patchy_numeric_probe():
             sfh_dpl_alpha=Uniform(0.5, 4.0),
             sfh_dpl_beta=Uniform(0.3, 3.0),
             apply_igm=True,
+            igm_model="asada25",
             igm_patchy=patchy,
             **extra,
         )

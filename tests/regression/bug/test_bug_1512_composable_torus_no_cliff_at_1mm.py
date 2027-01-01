@@ -71,7 +71,7 @@ def test_composable_torus_no_collapse_at_1mm(ssp_data, disc, expected, rtol):
             "disc": {"type": disc},
             "torus": {"type": "skirtor"},
             "norm": "cigale_joint",
-            "fracAGN": 0.1,
+            "ir_frac": 0.1,
             "all_params": Fixed(DEFAULT),
         },
     )

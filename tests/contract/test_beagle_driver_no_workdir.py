@@ -598,3 +598,23 @@ def test_mock_without_agn_extensions_leaves_the_fields_none(tmp_path: Path) -> N
     loaded = O.load_cache(tmp_path, "plain")
     assert loaded.agn_sed is None
     assert loaded.agn_line_lums_lsun is None
+
+
+def test_capstone_catalog_marks_unmeasured_bands_for_beagle_to_ignore() -> None:
+    """An unmeasured band is -99 +/- -99 (ignored by BEAGLE), never a 0 +/- 0 measurement."""
+    from reproduction.beagle._drivers import beagle_capstone as C, beagle_driver as D
+
+    table = C.capstone_run().catalog_table
+    raw = D.workshop_catalog(1)
+    bands = list(raw.meta["bands"])
+    n_masked = 0
+    for i, gid in enumerate(C.CAPSTONE_IDS):
+        _, fnu, _ = D.photometry_for_row(raw[raw["ID"] == gid][0], bands)
+        for band, masked in zip(bands, np.ma.getmaskarray(fnu), strict=True):
+            flux, err = float(table[f"flux_{band}"][i]), float(table[f"fluxerr_{band}"][i])
+            if masked:
+                n_masked += 1
+                assert (flux, err) == (C.MASKED_VALUE, C.MASKED_VALUE), (gid, band)
+            else:
+                assert err > 0.0, (gid, band)
+    assert n_masked > 0
