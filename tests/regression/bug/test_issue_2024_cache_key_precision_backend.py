@@ -257,12 +257,13 @@ def test_schema_version_bumps_prevent_collisions():
     cumulative integral); 7→8 when the sub-band integrals moved off differences
     of that running total onto node weights (#2769); 8→9 when the fold moved to
     the transposed, row-sliced template layout (#2769, reordering-level drift); 9→10 and 4→5
-    when the band requests moved onto ``BandSpec.key()`` (#3505).
+    when the band requests moved onto ``BandSpec.key()`` (#3505); 5→6
+    when the asada25 damping wing gained its fade-in (#4521).
     """
     assert pc._ZTABLE_CACHE_VERSION == 10, (
         "ztable version moved; bump it only with a schema change and update this pin"
     )
-    assert sc._CACHE_VERSION == 5, (
+    assert sc._CACHE_VERSION == 6, (
         "subband version moved; bump it only with a schema change and update this pin"
     )
 

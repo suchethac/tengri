@@ -25,6 +25,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from tengri.components.igm._models import DEFAULT_IGM_MODEL
 from tengri.config.exceptions import reject_removed_kwargs
 from tengri.observation.constants import ELINE_MODES
 
@@ -366,8 +367,9 @@ class MultiwavelengthConfig:
     apply_igm : bool
         Apply IGM absorption.  Default: ``True``.
     igm_model : str
-        IGM absorption model: ``"inoue"`` (Inoue+2014, default) or
-        ``"madau"`` (Madau+1995, 17 absorption lines).
+        IGM absorption model: ``"asada25"`` (Inoue+2014 with the Asada+2025 damping
+        wing, default), ``"inoue"`` (Inoue+2014), ``"madau"`` (Madau+1995, 17 absorption
+        lines) or ``"meiksin06"`` (Meiksin 2006).
 
     Attributes
     ----------
@@ -393,7 +395,7 @@ class MultiwavelengthConfig:
     xray: bool = False
     shock: bool = False
     apply_igm: bool = True
-    igm_model: str = "inoue"
+    igm_model: str = DEFAULT_IGM_MODEL
 
 
 @dataclass(frozen=True)
