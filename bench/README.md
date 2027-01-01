@@ -34,8 +34,7 @@ conventions.
 | `scripts/benchmark_loss_timing.py` | Per-call loss / negative-log-posterior timing |
 | `scripts/benchmark_joint_indices_e2e.py` | End-to-end timing for joint photometry + spectral indices |
 | `scripts/benchmark_precompute_analytic.py` | Analytic precompute lookup vs full-spectrum integration |
-| `scripts/benchmark_precompute_quad.py` | Quadrature precompute: accuracy vs grid resolution |
-| `scripts/benchmark_ztable_interp.py` | Metallicity-table interpolation kernel timing |
+| `scripts/benchmark_ztable_interp.py` | Redshift-table interpolation accuracy |
 | `scripts/benchmark_dust_laws.py` | Dust-law variants on a common forward-model harness |
 | `scripts/bench_pathfinder_warmstart.py` | Pathfinder as a warm-start for NUTS |
 
