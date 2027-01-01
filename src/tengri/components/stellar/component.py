@@ -2514,12 +2514,11 @@ class StellarSEDComponentConfig(SEDComponentConfig):
         comparison with raw DSPS weights should feed DSPS its own table
         (:func:`~tengri.components.stellar.sps.dsps_wrapper.compute_dsps_age_weights`).
 
-        **Field histories.** A field draw defines the SFR at its own lookback
-        nodes; the history between nodes is the linear interpolation of the
-        draw, integrated with the nodes as exact knots; against a dense
-        quadrature the age-weight total-variation error is 0.001 (delayed
-        field) to 0.03 (dpl field). The integrand resolves structure down to
-        ~30 Myr; a 10 Myr burst is not converged (TV 0.015).
+        **Field histories.** A field draw defines a modulation of the mean
+        history at its own lookback nodes. The modulation is interpolated
+        linearly between the nodes, the mean is evaluated at every age, and the
+        product is integrated with the nodes and the mean's own edges as exact
+        knots.
     lgmet_scatter : float
         Gaussian scatter in log10(Z) (dex) for the lognormal metallicity kernel.
         Used only when ``lgmet_scatter_declared`` is True; the default is 0.1 dex,
