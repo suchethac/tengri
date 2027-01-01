@@ -40,7 +40,11 @@ from tengri.inference.backends.mcmc.catalog import (
 )
 from tengri.inference.backends.mcmc.nuts import _tree_depth_stats
 from tengri.inference.mass_profile import reinsert_profiled_mass
-from tengri.inference.sampler_health import tree_depth_problem
+from tengri.inference.sampler_health import (
+    divergence_note,
+    record_quality_note,
+    tree_depth_problem,
+)
 from tengri.utils.scratch_memory import bounded_scratch_memory
 
 DEFAULT_PERCENTILES: tuple[float, ...] = (16.0, 50.0, 84.0)
@@ -2470,6 +2474,16 @@ class _CatalogFitterOriginal:
             more = f" (and {len(flagged) - 5} more)" if len(flagged) > 5 else ""
             health.warn_once(f"CatalogFitter/{method_tag}", [f"{shown}{more}"], stacklevel=2)
 
+        # A clear failure has the run's own warning above; Catalog.fit reports the notes once.
+        quality_notes = [
+            None
+            if record["convergence_problems"]
+            else record_quality_note(
+                record, divergence_note(record.get("divergent_fraction", 0.0))
+            )
+            for record in health_records
+        ]
+
         posteriors = []
         for i in range(n_gal):
             samples_phys = _vmap_samples_to_physical(
@@ -2499,6 +2513,8 @@ class _CatalogFitterOriginal:
                     # this galaxy and its draws are the diagonal pass's own.
                     "metric_fallback": bool(all_fallback[i]),
                     **health_records[i],
+                    # Only when there is one: a None entry cannot be saved, and says so per file.
+                    **({"convergence_note": quality_notes[i]} if quality_notes[i] else {}),
                     **depth_stats[i],
                     # Same three keys ``run_chees`` records for a single fit, so
                     # a catalog galaxy and a single fit of it report their
@@ -2850,6 +2866,7 @@ class _CatalogFitterOriginal:
                 params_override=override,
                 approx=self.approx,
             )
+            fitter_i._in_catalog_fit = True  # Catalog.fit reports the quality bar once
             try:
                 post_i = fitter_i.run(method, key=keys[i], verbose=False, **kwargs)
             except DeadFitError as exc:

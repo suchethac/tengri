@@ -5068,12 +5068,13 @@ class SEDModel(_ModelRuntime):
     def _warn_sfh_weakly_constrained(self, spec):
         """Warn once per build when a weakly constrained SFH family is free on photometry (#3871).
 
-        ``tsnorm``, ``lnorm`` and ``continuity`` did not converge on photometry alone at the
-        default sampler budget in the default-budget sweep (R-hat above 1.01 and/or
-        divergences above 1%). Not tested with a spectrum, line fluxes, line ratios or spectral
-        indices. Quiet when the observation has any of those, cannot do photometry, the mean SFH
-        is any other family, or no shape parameter of the family is free (``log_total_mass`` alone
-        does not count), the way :meth:`_warn_alpha_fe_unconstrained` judges a free parameter.
+        ``tsnorm``, ``lnorm`` and ``continuity`` did not converge on photometry alone on
+        both seeds tried at any budget up to 4 x (1000 + 2000), target acceptance 0.85 (R-hat
+        above 1.01 and/or divergences above 1%). Not tested with a spectrum, line fluxes, line
+        ratios or spectral indices. Quiet when the observation has any of those, cannot do
+        photometry, the mean SFH is any other family, or no shape parameter of the family is free
+        (``log_total_mass`` alone does not count), the way :meth:`_warn_alpha_fe_unconstrained`
+        judges a free parameter.
         """
         from tengri.components.stellar.sfh.registry import SFH_REGISTRY
 
@@ -5107,8 +5108,9 @@ class SEDModel(_ModelRuntime):
         text = (
             f"The {label} star-formation history has free shape parameters and is fitted to "
             "photometry only: its shape is weakly constrained, and at the default sampler "
-            "settings the chains typically do not reach R-hat < 1.01 with at most 1% "
-            "divergences (#3871). This was not tested with a spectrum."
+            "settings the chains may not reach R-hat < 1.01 with at most 1% divergences "
+            "(#3871). Check rhat() and effective_sample_size() on the result. This was not "
+            "tested with a spectrum."
         )
         warn_measured(
             text,
@@ -12800,6 +12802,7 @@ class SEDModel(_ModelRuntime):
             build_energy_balance_lut,
             build_energy_balance_lut_over_z,
             build_energy_balance_lut_with_slopes,
+            optical_depth_nodes,
         )
         from tengri.components.dust.two_component import DustSEDComponent
         from tengri.components.nebular.component import NebularSEDComponent
@@ -12865,7 +12868,7 @@ class SEDModel(_ModelRuntime):
                     if name == "dust_tau_v" and "dust_tau_v" in free:
                         dist = self.spec.get_distribution("dust_tau_v")
                         lo, hi = float(dist.bounds[0]), float(dist.bounds[1])
-                        return jnp.linspace(lo, hi, 24)
+                        return optical_depth_nodes(lo, hi, dust.config.law)
                     return jnp.asarray([_required_fixed_value(fixed, name)])
 
                 tau_v_grid = _grid_single("dust_tau_v")
@@ -12967,21 +12970,21 @@ class SEDModel(_ModelRuntime):
                 )
                 _fesc_exact = lyc_in_energy_balance and _live_neb
 
-                def _grid(name):
+                def _grid(name, law):
                     if name in free:
                         dist = self.spec.get_distribution(name)
                         lo, hi = float(dist.bounds[0]), float(dist.bounds[1])
-                        return jnp.linspace(lo, hi, 24)
+                        return optical_depth_nodes(lo, hi, law)
                     return jnp.asarray([_required_fixed_value(fixed, name)])
 
                 if dust.config.parameterization == "tauv_mu":
                     # The native pair is not declared under tauv_mu: the axes are the
                     # hull of the (tau_V, mu) box, the image of which both screens
                     # take (#3176). A degenerate span is one node, as in _grid.
-                    def _hull(lo, hi):
+                    def _hull(lo, hi, law):
                         if hi - lo <= 0.0:
                             return jnp.asarray([lo])
-                        return jnp.linspace(lo, hi, 24)
+                        return optical_depth_nodes(lo, hi, law)
 
                     def _span(name):
                         if name in free:
@@ -12992,11 +12995,11 @@ class SEDModel(_ModelRuntime):
 
                     v_lo, v_hi = _span("dust_tau_v")
                     m_lo, m_hi = _span("dust_mu")
-                    tau_bc_grid = _hull((1.0 - m_hi) * v_lo, (1.0 - m_lo) * v_hi)
-                    tau_diff_grid = _hull(m_lo * v_lo, m_hi * v_hi)
+                    tau_bc_grid = _hull((1.0 - m_hi) * v_lo, (1.0 - m_lo) * v_hi, law_bc)
+                    tau_diff_grid = _hull(m_lo * v_lo, m_hi * v_hi, law_diff)
                 else:
-                    tau_bc_grid = _grid("dust_tau_bc")
-                    tau_diff_grid = _grid("dust_tau_diff")
+                    tau_bc_grid = _grid("dust_tau_bc", law_bc)
+                    tau_diff_grid = _grid("dust_tau_diff", law_diff)
                 z_nodes = self._energy_balance_z_nodes(
                     (law_bc, law_diff), tau_bc_grid.shape[0], tau_diff_grid.shape[0]
                 )

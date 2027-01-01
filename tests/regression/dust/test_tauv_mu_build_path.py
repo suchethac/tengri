@@ -22,6 +22,7 @@ from numpy.testing import assert_allclose
 
 import tengri
 from tengri import DEFAULT, Fixed, Observation, SEDModel, Uniform
+from tengri.components.dust.energy_balance_precompute import optical_depth_nodes
 from tengri.forward.sed_model import WavePrecomp
 from tengri.observation import Photometry
 
@@ -39,32 +40,31 @@ FILTERS = [
     "Herschel_SPIRE_PMW",
 ]
 
-#: Between LUT nodes the energy-balance LUT interpolates; the sibling measured up to
-#: ~6% at small tau on the 24-node grid and bounds it at 10%. The same bound applies here.
-INTERP_RTOL = 0.10
-
 #: At a LUT node the interpolation is exact by construction (sibling: 1e-8).
 NODE_RTOL = 1e-8
 
-# Off-node ratchets. These small-depth bounds are ratchets on the linear-node LUT (#3199):
-# the grid places its 24 nodes linearly in tau, and between nodes the linear interpolant
-# error is set by the node spacing at small depth, not by the (tau_V, mu) mapping. The
-# native parameterization carries the same error (see the shared-error test below). They
-# must be tightened when the geometric node placement (#3199) lands.
+# Largest error between nodes, per point: about twice the measured value. The native
+# two-screen parameterization carries the same error (see the shared-error test below).
 OFF_NODE_RATCHET = {
-    ("a", 0.05): 1e-1,
-    ("a", 1.0): 5e-3,
+    ("a", 0.05): 2e-6,
+    ("a", 1.0): 3e-5,
     ("a", 3.9): 2e-4,
-    ("b", 0.01, 0.05): 2e-3,
-    ("b", 0.01, 0.95): 0.25,
-    ("b", 4.0, 0.05): 5e-2,
-    ("b", 4.0, 0.95): 1e-7,
-    ("b", 2.0, 0.5): 1e-3,
-    ("e", 0.05): 0.4,
+    ("b", 0.01, 0.05): 1e-7,
+    ("b", 0.01, 0.95): 1e-5,
+    ("b", 4.0, 0.05): 3e-5,
+    ("b", 4.0, 0.95): 2e-8,
+    ("b", 2.0, 0.5): 3e-4,
+    ("e", 0.05): 2e-5,
 }
 
 #: The LUT's per-node depth axis size (``_grid`` in ``SEDModel``).
 N_NODES = 24
+
+#: Node indices (birth cloud, diffuse) of the points where the LUT must be exact.
+NODE_PAIRS = ((2, 1), (10, 12), (18, 17))
+
+#: The same for ``chevallard13`` as the diffuse law, whose axis has more nodes.
+CHEVALLARD13_NODE_PAIRS = ((2, 17), (10, 30), (18, 41))
 
 TAU_V_BOUNDS = (0.01, 4.0)
 MU_BOUNDS = (0.05, 0.95)
@@ -154,13 +154,27 @@ def test_free_tau_v_lut_hull_is_the_tau_bc_tau_diff_image_of_the_box(synthetic_s
     assert lut.tau_diff_grid.shape[0] == N_NODES
 
 
+def _points_on_nodes(pairs, law_diff="calzetti"):
+    """``(tau_V, mu)`` points whose birth-cloud and diffuse depths are both LUT nodes.
+
+    ``pairs`` holds ``(i, j)`` node indices on the two axes of the hull of the
+    (tau_V, mu) box; each pair must fall inside the box.
+    """
+    v_lo, v_hi = TAU_V_BOUNDS
+    m_lo, m_hi = MU_BOUNDS
+    bc = np.asarray(optical_depth_nodes((1.0 - m_hi) * v_lo, (1.0 - m_lo) * v_hi, "calzetti"))
+    diff = np.asarray(optical_depth_nodes(m_lo * v_lo, m_hi * v_hi, law_diff))
+    points = []
+    for i, j in pairs:
+        tau_v, mu = float(bc[i] + diff[j]), float(diff[j] / (bc[i] + diff[j]))
+        assert v_lo <= tau_v <= v_hi and m_lo <= mu <= m_hi, "node pair outside the box"
+        points.append({"dust_tau_v": tau_v, "dust_mu": mu})
+    return points
+
+
 def test_free_tau_v_lut_matches_exact_path(synthetic_ssp_wide, monkeypatch):
     """LUT vs exact at tau_V = 0.05, 1.0, 3.9 (between nodes) and at the grid's own nodes."""
-    v_nodes = np.linspace(*TAU_V_BOUNDS, N_NODES)
     interior = [{"dust_tau_v": v} for v in (0.05, 1.0, 3.9)]
-    # With mu fixed, tau_bc = (1-m) tau_V and tau_diff = m tau_V land on the grid's nodes
-    # whenever tau_V does, so these points are exact to NODE_RTOL.
-    at_nodes = [{"dust_tau_v": float(v_nodes[k])} for k in (1, 8, 23)]
     _, interior_err = _lut_vs_exact(
         synthetic_ssp_wide,
         monkeypatch,
@@ -173,9 +187,9 @@ def test_free_tau_v_lut_matches_exact_path(synthetic_ssp_wide, monkeypatch):
         synthetic_ssp_wide,
         monkeypatch,
         tau_v=Uniform(*TAU_V_BOUNDS),
-        mu=Fixed(0.4),
-        drop={"dust_tau_v"},
-        points=at_nodes,
+        mu=Uniform(*MU_BOUNDS),
+        drop={"dust_tau_v", "dust_mu"},
+        points=_points_on_nodes(NODE_PAIRS),
     )
     for point, err in interior_err:
         tau_v = point["dust_tau_v"]
@@ -275,17 +289,15 @@ def test_chevallard13_diffuse_lut_matches_exact_at_three_tau_v(synthetic_ssp_wid
     A LUT that evaluated every node's curve at one depth would miss this by far more
     than the interpolation bound.
     """
-    v_nodes = np.linspace(*TAU_V_BOUNDS, N_NODES)
-    # Three node depths, where the LUT is exact: a per-node curve at the wrong depth fails.
-    at_nodes = [{"dust_tau_v": float(v_nodes[k])} for k in (1, 8, 23)]
+    # Three nodes, where the LUT is exact: a per-node curve at the wrong depth fails.
     _, errors = _lut_vs_exact(
         synthetic_ssp_wide,
         monkeypatch,
         tau_v=Uniform(*TAU_V_BOUNDS),
-        mu=Fixed(0.4),
-        drop={"dust_tau_v"},
+        mu=Uniform(*MU_BOUNDS),
+        drop={"dust_tau_v", "dust_mu"},
         law_diff="chevallard13",
-        points=at_nodes,
+        points=_points_on_nodes(CHEVALLARD13_NODE_PAIRS, "chevallard13"),
     )
     for point, err in errors:
         print(f"(e) chevallard13 node tau_v={point['dust_tau_v']:.4f}: rel err {err:.3e}")
@@ -327,7 +339,7 @@ def _native_model(ssp, *, tau_bc, tau_diff):
         )
 
 
-def test_native_and_tauv_mu_share_the_linear_node_error(synthetic_ssp_wide):
+def test_native_and_tauv_mu_share_the_interpolation_error(synthetic_ssp_wide):
     """Same nodes, same interpolant: the (tau_V, mu) hull adds no error of its own.
 
     With mu = 0.4 the (tau_V, mu) hull is tau_BC in [0.006, 2.4] and tau_diff in
