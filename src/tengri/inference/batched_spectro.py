@@ -1462,7 +1462,7 @@ def fit_spectra_catalog_mcmc(
             options=options,
         )
 
-        positions, divergent, _fallback, *rest = map_with_shared(
+        positions, divergent, all_fallback, *rest = map_with_shared(
             one_galaxy,
             (starts, jax.random.split(sample_key, n_gal), batch),
             flat[3],
@@ -1470,6 +1470,20 @@ def fit_spectra_catalog_mcmc(
         )
         n_draws = positions.shape[1]
         latent_draws = np.asarray(positions)
+        all_fallback = np.asarray(all_fallback[:n_gal])
+        if all_fallback.any():
+            from tengri.inference.sampling.driver import warn_dense_fallback
+
+            warn_dense_fallback(
+                "",
+                f"{int(all_fallback.sum())} of {n_gal} galaxies had a pilot that could not "
+                "define a covariance; their draws are the diagonal pass's own, so raise "
+                "n_samples or n_chains",
+                n_dim=flat[2].shape[0],
+                stacklevel=3,
+                n_fallback=int(all_fallback.sum()),
+                n_galaxies=int(n_gal),
+            )
         rhat = None
         if sampler == "ghmc":
             per_chain = latent_draws.reshape(n_gal, n_chains, n_draws // n_chains, -1)

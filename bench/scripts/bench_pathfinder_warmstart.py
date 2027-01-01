@@ -23,7 +23,7 @@ from tengri.inference.fitter import Fitter
 from tengri.parameters.parameters import Parameters
 from tengri.parameters.priors import Uniform
 
-_DATA = Path(__file__).resolve().parents[1] / "data"
+_DATA = Path(__file__).resolve().parents[2] / "data"
 _SSP = _DATA / "ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5"
 
 
