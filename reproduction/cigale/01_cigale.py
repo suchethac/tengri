@@ -2910,8 +2910,10 @@ for _c, _name in [(6564.61, "Hα"), (5008.24, "[O III]"), (4862.68, "Hβ")]:
 # it gives 7830 K for Cue and 5950 K for CIGALE's grid. [O II] 3727 is excited
 # from 3.3 eV above the ground state, so that difference alone raises [O II]/Hβ by
 # 5.3×. The O⁺ abundance that remains after the temperature is divided out is
-# 0.91× CIGALE's, and the N⁺ abundance is 0.94×: the two codes ionize the gas
-# alike and heat it differently. (Low-density, single-zone estimates.)
+# 9 % below CIGALE's, and the N⁺ abundance is 6 % below: the two codes ionize the
+# gas alike and heat it differently. These temperatures and abundances are
+# low-density, single-zone estimates from a separate calculation with the two
+# codes' line ratios; no cell on this page prints them.
 #
 # Two inputs do not explain it. The ionizing spectrum: CIGALE's grid uses BC03 with
 # a constant star formation rate over 10 Myr (Villa-Vélez et al. 2021), and Cue fed
