@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Issue #436: predict_magnitudes and predict_photometry must agree.
+"""Issue #436: ``predict().magnitudes()`` and ``predict_photometry`` must agree.
 
-Before the fix, ``predict_magnitudes`` routed through
+Before the fix, the magnitudes routed through
 ``dsps.calc_obs_mag`` which uses Bessell & Murphy 2012's
 photon-counting form (``int T F_nu dlambda/lambda``), while
 ``predict_photometry`` uses Tokunaga & Vacca 2005's form
@@ -9,7 +9,7 @@ photon-counting form (``int T F_nu dlambda/lambda``), while
 5--40 mmag offsets in SDSS bands -- a band-dependent
 zero-point error larger than typical photometric precision.
 
-``predict_magnitudes`` now derives from ``predict_photometry``
+``predict().magnitudes()`` now derives from ``predict_photometry``
 via the AB definition so the two are consistent by construction.
 """
 
@@ -55,10 +55,10 @@ def test_predict_mag_matches_predict_phot_within_one_mmag(model):
     """
     p = dict(model.spec.sample(jax.random.PRNGKey(0)))
     flux = np.asarray(model.predict_photometry(p))
-    mag = np.asarray(model.predict_magnitudes(p))
+    mag = np.asarray(model.predict(p).magnitudes())
     mag_from_flux = -2.5 * np.log10(flux) - 48.6
     diff_mmag = (mag_from_flux - mag) * 1000.0
     assert np.max(np.abs(diff_mmag)) < 1.0, (
-        f"predict_magnitudes vs predict_photometry diverge by "
+        f"magnitudes (via predict) vs predict_photometry diverge by "
         f"{np.max(np.abs(diff_mmag)):.3f} mmag (per-band: {diff_mmag})"
     )

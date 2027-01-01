@@ -791,7 +791,7 @@ jobs:
           set -uo pipefail
 
           # The shard table: the single definition. Per shard: `paths` for
-          # pytest, `bug_half` (non-empty for the six bug/ shards, split at
+          # pytest, `bug_half` (non-empty for the seven bug/ shards, split at
           # runtime), `contract_part` (1 to 5 for the five contract pieces, which
           # split tests/contract by the duration ledger; `paths` is empty for
           # them), `nproc` (xdist workers), `timeout` (step budget, minutes),
@@ -817,6 +817,7 @@ jobs:
             {"shard":"regression-b4","contract_part":"","paths":"","bug_half":"4","nproc":1,"timeout":90,"cache_gb":"0.48","scopes":["all"]},
             {"shard":"regression-b5","contract_part":"","paths":"","bug_half":"5","nproc":1,"timeout":90,"cache_gb":"0.48","scopes":["all"]},
             {"shard":"regression-b6","contract_part":"","paths":"","bug_half":"6","nproc":1,"timeout":90,"cache_gb":"0.48","scopes":["all"]},
+            {"shard":"regression-b7","contract_part":"","paths":"","bug_half":"7","nproc":1,"timeout":90,"cache_gb":"0.48","scopes":["all"]},
             {"shard":"regression-c","contract_part":"","paths":"tests/regression/paper tests/regression/agn","bug_half":"","nproc":1,"timeout":50,"cache_gb":"0.05","scopes":["cheap","cheap-docs","all"]},
             {"shard":"regression-d","contract_part":"","paths":"tests/regression --ignore=tests/regression/synthesizer_parity --ignore=tests/regression/precision --ignore=tests/regression/bug --ignore=tests/regression/agn --ignore=tests/regression/paper","bug_half":"","nproc":1,"timeout":50,"cache_gb":"0.65","scopes":["docs","cheap-docs","all"]},
             {"shard":"physics","contract_part":"","paths":"tests/physics --ignore=tests/physics/conservation/test_4d_lut_alpha_read_order.py","bug_half":"","nproc":2,"timeout":120,"cache_gb":"0.28","scopes":["cheap","cheap-docs","all"]},
@@ -879,7 +880,7 @@ jobs:
           # computed by this very machinery, so a PR that edits it cannot be
           # trusted to have been routed by the old rules.
           # tools/ci_bug_durations.json is the ledger that splits regression/bug
-          # across the six b-shards, and tools/ci_inference_durations.json the one
+          # across the seven b-shards, and tools/ci_inference_durations.json the one
           # that splits tests/inference across the three slow legs: a change to
           # either moves tests between shards.
           force_re='^(\.github/workflows/|tools/ci_ok\.py$|tools/ci_split_paths\.py$|tools/ci_(bug|inference)_durations\.json$|pyproject\.toml$|(.*/)?conftest\.py$)'
@@ -1137,7 +1138,10 @@ jobs:
     # module in the repo (14303 tests, ~10 s warm locally). The job last passed at
     # 3m30s, so 5 minutes left little headroom, and a guard that trips the job's
     # own timeout under load reports as a failure of the thing it guards.
-    timeout-minutes: 8
+    # 8 -> 15 (#4681): passing runs reached 7 minutes, with collection alone at over
+    # 2, and slower runners were cancelled at 8. The test shards need this job, so
+    # a cancelled smoke job means that no test shard starts.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -1428,7 +1432,7 @@ jobs:
       #     accumulates across the tests of a file (~0.66 GB/test unreleased in the
       #     worst one) and `--dist=loadfile` pins a file to one worker. More
       #     RUNNERS is free; more workers per runner is not (#1346).
-      #   * `bug/` is split in six at runtime from the committed duration ledger
+      #   * `bug/` is split in seven at runtime from the committed duration ledger
       #     (`tools/ci_bug_durations.json`, `tools/ci_split_paths.py`), so new test
       #     files are absorbed instead of landing on whichever side a frozen glob
       #     happens to match.
@@ -1451,9 +1455,9 @@ jobs:
       #     and test_per_age_line_grid_bound, 13.7 min together, moved to a3; run
       #     51654951518 on 2026-12-24 was killed at 99% again, on a slow runner, so
       #     test_agn_types_float32_values, 9.2 min, moved to a1, which took 24 min),
-      #     regression-b1..b6 90 (split from three legs on 2026-12-23: 293 ledger
-      #     minutes over six legs is 49 min each, 46% under 90; the three legs had
-      #     medians of 74 to 89 min and a worst case of 116 over 15 runs)), the rest
+      #     regression-b1..b7 90 (seven legs since 2027-01-01: 310 ledger minutes are 44
+      #     min each on a median runner, 70 on the slowest seen, 1.6x; six legs of uneven
+      #     weight had put b5 at 64 min and over the limit on slow runners)), the rest
       #     50 except components 70 (re-measured 2026-11-05: run 42071436204 was cut at 50 min at
       #     99 % with no failure; run 42036817533 took 50.5 min). The per-test `--timeout=600` below
       #     still catches a real hang, so a budget bounds total wall clock only.
@@ -1551,12 +1555,13 @@ jobs:
           # the nightly saves under their own keys. `regression-a-` cannot prefix-
           # match an `a1`/`a2`/`a3` key, and the empty line other shards get is
           # dropped by actions/cache. A fallback restore is not an exact hit, so the
-          # nightly still saves each shard's own entry. b4/b5/b6 (split from b1-b3)
-          # fall back to the older shards' snapshots until the nightly saves their own.
+          # nightly still saves each shard's own entry. b4/b5/b6/b7 (split from b1-b3;
+          # b7 is the seventh leg, falling back to b5) fall back to the older shards'
+          # snapshots until the nightly saves their own.
           restore-keys: |
             tengri-jax-test-${{ matrix.shard }}-${{ hashFiles('pyproject.toml') }}-
             tengri-jax-test-${{ matrix.shard }}-
-            ${{ startsWith(matrix.shard, 'regression-a') && 'tengri-jax-test-regression-a-' || matrix.shard == 'regression-b4' && 'tengri-jax-test-regression-b1-' || matrix.shard == 'regression-b5' && 'tengri-jax-test-regression-b2-' || matrix.shard == 'regression-b6' && 'tengri-jax-test-regression-b3-' || '' }}
+            ${{ startsWith(matrix.shard, 'regression-a') && 'tengri-jax-test-regression-a-' || matrix.shard == 'regression-b4' && 'tengri-jax-test-regression-b1-' || matrix.shard == 'regression-b5' && 'tengri-jax-test-regression-b2-' || matrix.shard == 'regression-b6' && 'tengri-jax-test-regression-b3-' || matrix.shard == 'regression-b7' && 'tengri-jax-test-regression-b5-' || '' }}
       # Fast PR feedback: NO coverage instrumentation (cov adds ~30-50% wall
       # clock) — coverage runs separately on push/nightly in the `coverage` job
       # below. tests/inference + integration are gated to the slow tier; crossval
@@ -1606,7 +1611,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "${{ matrix.bug_half }}" ]; then
-            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 6 --join --durations tools/ci_bug_durations.json 2>"$RUNNER_TEMP/split.err") || { cat "$RUNNER_TEMP/split.err" >&2; exit 1; }
+            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 7 --join --durations tools/ci_bug_durations.json 2>"$RUNNER_TEMP/split.err") || { cat "$RUNNER_TEMP/split.err" >&2; exit 1; }
             cat "$RUNNER_TEMP/split.err" >&2
             echo "value=$RESULT" >> "$GITHUB_OUTPUT"
           elif [ -n "${{ matrix.contract_part }}" ]; then
@@ -1930,7 +1935,7 @@ jobs:
           # 2026-10-23..30 nightlies these coverage shards were cut at their old
           # 75 min on 13 of 24 runs, and the ones that completed took 56-75 min.
           # bug/ has no hotspot to extract (its heaviest single file is
-          # 9.5% of the subtree), so it is split into six by the committed duration ledger at runtime rather
+          # 3.9% of the subtree), so it is split into seven by the committed duration ledger at runtime rather
           # than by a hardcoded list. `bug_half` triggers that in the run step;
           # new test files are absorbed automatically instead of silently landing
           # on whichever side a frozen glob happens to match.
@@ -1967,6 +1972,12 @@ jobs:
           - shard: regression-b6
             paths: ""
             bug_half: "6"
+            nproc: 1
+            budget: 90
+            coverage_budget: 135
+          - shard: regression-b7
+            paths: ""
+            bug_half: "7"
             nproc: 1
             budget: 90
             coverage_budget: 135
@@ -2086,7 +2097,7 @@ jobs:
           if [ -z "${{ matrix.bug_half }}" ]; then
             echo "value=${{ matrix.paths }}" >> "$GITHUB_OUTPUT"
           else
-            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 6 --join --durations tools/ci_bug_durations.json 2>"$RUNNER_TEMP/split.err") || { cat "$RUNNER_TEMP/split.err" >&2; exit 1; }
+            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 7 --join --durations tools/ci_bug_durations.json 2>"$RUNNER_TEMP/split.err") || { cat "$RUNNER_TEMP/split.err" >&2; exit 1; }
             cat "$RUNNER_TEMP/split.err" >&2
             echo "value=$RESULT" >> "$GITHUB_OUTPUT"
           fi
@@ -2194,7 +2205,7 @@ jobs:
           # longest files (the float32 recipes sweep and the model-families
           # x64 sweep) in `regression-precision-recipes`. tests/contract has
           # its own entry below. tests/contract/test_log10_scale_zero_standin.py
-          # has its own entry too.
+          # and test_agn_precompute_table_wired.py have their own entries too.
           - suite: components-unit-regression-physics
             paths: tests/components tests/unit tests/regression tests/physics
             ignore: --ignore=tests/regression/test_h2_mock_recovery.py --ignore=tests/regression/precision
@@ -2221,6 +2232,12 @@ jobs:
             ignore: >-
               --ignore=tests/contract/test_agn_wildcard_measured_liveness.py
               --ignore=tests/contract/test_log10_scale_zero_standin.py
+              --ignore=tests/contract/test_agn_precompute_table_wired.py
+            timeout: 60
+          # 21 slow tests, 1972 s without a compile cache (#4709): more than half of what
+          # the `contract` entry, which ignores the file, took up to its 60-minute limit.
+          - suite: agn-precompute-table
+            paths: tests/contract/test_agn_precompute_table_wired.py
             timeout: 60
           # The exhaustive AGN wildcard liveness sweep (#2291): 130 (category,
           # type) pairs plus the polar atten x torus sweep, each paying a full
@@ -2232,10 +2249,16 @@ jobs:
             timeout: 90
           # One SEDModel.build and float32 predict per menu entry of the dust, nebular,
           # shock and AGN groups, checking that every log10 scale fits its zero stand-in.
-          # About 13 min serial locally. Its own entry so its budget is its own; the
-          # `contract` entry ignores the file.
-          - suite: log10-scale-standin
+          # The file runs as two entries. The second is the exact negation of the first,
+          # so a new menu entry still runs. Measured on one slow night: 1078 s and 1248 s.
+          # Their own entries so each budget is its own; the `contract` entry ignores the file.
+          - suite: log10-scale-standin-1
             paths: tests/contract/test_log10_scale_zero_standin.py
+            select: -k "agn.torus or agn-model"
+            timeout: 40
+          - suite: log10-scale-standin-2
+            paths: tests/contract/test_log10_scale_zero_standin.py
+            select: -k "not (agn.torus or agn-model)"
             timeout: 40
     # Own concurrency group per suite: do NOT inherit the workflow-level
     # `cancel-in-progress: true` (which kills slow whenever main moves).
@@ -2261,7 +2284,7 @@ jobs:
     # as before) are provisional: they follow the ledger split (leg 1 is test_profile_mass.py
     # alone) and are to be re-measured from the next nightly's warm cache.
     env:
-      TENGRI_JAX_CACHE_MAX_GB: ${{ fromJSON('{"inference-1":"0.4","inference-2":"0.4","inference-3":"0.25","integration-all":"0.25","integration-use-cases-1-all":"0.12","integration-use-cases-2-all":"0.13","components-unit-regression-physics-all":"0.06","regression-precision-all":"0.06","regression-precision-recipes-all":"0.06","h2-mock-recovery-all":"0.06","contract-all":"0.06","agn-wildcard-liveness-all":"0.15","log10-scale-standin-all":"0.15"}')[format('{0}-{1}', matrix.suite, matrix.part || 'all')] }}
+      TENGRI_JAX_CACHE_MAX_GB: ${{ fromJSON('{"inference-1":"0.4","inference-2":"0.4","inference-3":"0.25","integration-all":"0.25","integration-use-cases-1-all":"0.12","integration-use-cases-2-all":"0.13","components-unit-regression-physics-all":"0.06","regression-precision-all":"0.06","regression-precision-recipes-all":"0.06","h2-mock-recovery-all":"0.06","contract-all":"0.06","agn-precompute-table-all":"0.06","agn-wildcard-liveness-all":"0.15","log10-scale-standin-1-all":"0.07","log10-scale-standin-2-all":"0.08"}')[format('{0}-{1}', matrix.suite, matrix.part || 'all')] }}
     timeout-minutes: 185
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2399,8 +2422,9 @@ jobs:
         timeout-minutes: ${{ matrix.timeout }}
       # The slow contract tests are NOT run here. They run in the
       # `contract` entry (paths include tests/contract, `-m slow`), except
-      # test_agn_wildcard_measured_liveness.py and test_log10_scale_zero_standin.py,
-      # which have their own `agn-wildcard-liveness` and `log10-scale-standin` entries. A step here once ran the
+      # test_agn_wildcard_measured_liveness.py, test_log10_scale_zero_standin.py and
+      # test_agn_precompute_table_wired.py, which have their own `agn-wildcard-liveness`,
+      # `log10-scale-standin-1` / `-2` and `agn-precompute-table` entries. A step here once ran the
       # same tests a second time on inference leg 1 under a 30-minute limit and
       # timed out on every scheduled run (2026-12-18: 62% at 30 min); it was a
       # duplicate, so it was removed rather than given more time.

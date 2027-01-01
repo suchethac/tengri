@@ -12,8 +12,8 @@
 ## 0. Versioning & Deprecation Policy
 
 - **Current release:** pre-v1.0 (development).
-- **Deprecation horizon:** Deprecated aliases emit `DeprecationWarning` throughout v0.x. All deprecated aliases will be **removed in v1.0**.
-- **Changelog:** See `CHANGELOG.md` at repository root.
+- **Deprecation horizon:** No deprecated aliases ship in v0.x. A rename removes the old name in the same change, registers it in `tools/check_removed_apis.py` and adds a changelog entry under `changelog.d/`.
+- **Changelog:** See `changelog.d/` for fragments; never edit `CHANGELOG.md` directly.
 
 ---
 
@@ -224,7 +224,7 @@ This is the single easiest thing to get wrong, and the docstring got it wrong fo
 
 Integrating `obs_sed()` as if it were a flux is wrong by ~57 orders of magnitude. If you want a flux, use `photometry()` or `spectrum()`.
 
-**The wavelength argument is in the accessor's own frame.** `rest_sed(wave)` takes rest-frame Angstrom; `obs_sed(wave_obs)` takes **observed**-frame Angstrom. (The deprecated `model.predict_obs_sed(params, wave=...)` took a *rest*-frame grid and redshifted it — an observed-frame result with a rest-frame argument. That asymmetry was a footgun and is deliberately **not** reproduced.)
+**The wavelength argument is in the accessor's own frame.** `rest_sed(wave)` takes rest-frame Angstrom; `obs_sed(wave_obs)` takes **observed**-frame Angstrom. (The removed `SEDModel` observed-SED method took a *rest*-frame grid and redshifted it — an observed-frame result with a rest-frame argument. That asymmetry was a footgun and is deliberately **not** reproduced.)
 
 **The SED arrays do not carry their axis.** The axis is a separate property:
 
@@ -235,7 +235,7 @@ Integrating `obs_sed()` as if it were a flux is wrong by ~57 orders of magnitude
 
 Never reconstruct the observed axis by hand as `wave * (1 + params["redshift"])` — see §4b.6.
 
-**Resampling is `jnp.interp` onto the requested grid**, bit-exact with the wavelength argument of the deprecated `predict_rest_sed`. Migrating a call site changes no number.
+**Resampling is `jnp.interp` onto the requested grid**, bit-exact with the wavelength argument of the removed `SEDModel` rest-SED method. Migrating a call site changes no number.
 
 ### 4b.3a Misuse must fail loudly, never silently
 
@@ -256,7 +256,7 @@ model = SEDModel.build(..., approx=WavePrecomp(...))   # configure it
 pred.photometry(approx=True)                            # use it
 ```
 
-It was spelled `fast=` at call time until 2026-08. That was the same mechanism under a second name, and it named the *benefit* while hiding the *cost* — which is what let `pred.photometry(fast=True)`'s own docstring ship a `rtol=1e-12` agreement claim that measurement puts at `8.5e-4` (z = 0.05) to `1.4e-2` (sdss_g, z = 3). `fast=` still works, emits `DeprecationWarning`, and is removed in v1.0. Passing both with contradictory values raises `TypeError` (§4b.3a).
+It was spelled `fast=` at call time until 2026-08. That was the same mechanism under a second name, and it named the *benefit* while hiding the *cost* — which is what let `pred.photometry(fast=True)`'s own docstring ship a `rtol=1e-12` agreement claim that measurement puts at `8.5e-4` (z = 0.05) to `1.4e-2` (sdss_g, z = 3). `fast=` is removed: passing it raises `TypeError`.
 
 **Contract:**
 - Default `model.predict_photometry(params)` uses exact wave-grid integration

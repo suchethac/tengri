@@ -36,7 +36,7 @@ nothing.
 
 Match the isochrone × spectral library × IMF the reference uses.
 `tengri.list_known_ssps()` lists the available combinations and
-`tengri.download_ssp()` fetches them. BEAGLE, for instance, is built on BC03
+`tengri.download_ssp("mist_c3k_hr_chabrier_wNE")` fetches them. BEAGLE, for instance, is built on BC03
 with its own nebular grid, so the stellar comparison should read a BC03 grid on
 both sides.
 

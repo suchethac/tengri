@@ -46,7 +46,7 @@ def test_fit_gaussian_vi_traces_logdensity_once_across_data(family):
 
 @pytest.mark.parametrize("precondition", [False, True])
 def test_vi_fitter_second_galaxy_adds_no_trace_and_matches_fresh_fit(precondition):
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     model = _build_model(ssp)
     pred = np.asarray(model.predict_photometry({"sfh_dpl_log_total_mass": 10.5}))
 

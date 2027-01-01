@@ -92,7 +92,7 @@ Useful intuition this figure makes obvious:
 
     def _build_population(peak_lbt, width, tau_diff):
         return tengri.SEDModel.build(
-            tengri.load_ssp(),
+            tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
             observation=obs,
             sfh={
                 "type": "tsnorm",

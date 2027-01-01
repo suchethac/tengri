@@ -450,6 +450,7 @@ _ALL_SHARDS = [
     "regression-b4",
     "regression-b5",
     "regression-b6",
+    "regression-b7",
     "regression-c",
     "regression-d",
     "physics",

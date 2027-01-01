@@ -2327,6 +2327,19 @@ class DustSEDComponent(TemplateThreading):
                         lines=shock_lines,
                     )
                 )
+                shock_rb_eff = state.derived.get("filter_restband_eff_waves")
+                if shock_rb_eff is not None:
+                    derived_overrides["shock_restband_lnu_attenuated_precomp"] = (
+                        project_additive_onto_photometry(
+                            None,
+                            sed_shock_attenuated,
+                            wave,
+                            shock_rb_eff,
+                            bands,
+                            jnp.zeros_like(z_shock),
+                            lines=shock_lines,
+                        )
+                    )
                 # The spectrum inside the band, for the IGM weighting in predict_via_precomp.
                 derived_overrides["sed_shock_attenuated_precomp"] = sed_shock_attenuated
             # AGN photometry attenuated by dust (PR-D2): parallel to shock.
@@ -2352,6 +2365,18 @@ class DustSEDComponent(TemplateThreading):
                         z_agn,
                     )
                 )
+                agn_rb_eff = state.derived.get("filter_restband_eff_waves")
+                if agn_rb_eff is not None:
+                    derived_overrides["agn_restband_lnu_attenuated_precomp"] = (
+                        project_additive_onto_photometry(
+                            None,
+                            sed_agn_attenuated,
+                            wave,
+                            agn_rb_eff,
+                            bands,
+                            jnp.zeros_like(z_agn),
+                        )
+                    )
                 # The spectrum inside the band, for the IGM weighting in predict_via_precomp.
                 derived_overrides["sed_agn_attenuated_precomp"] = sed_agn_attenuated
             # Log-derivatives d(ln A)/dλ = −τ·k'(λ_eff), published directly (no
@@ -2566,6 +2591,12 @@ class DustSEDComponent(TemplateThreading):
             derived_overrides["dust_spec_neb_transmission_precomp"] = (
                 self.nebular_screen_transmission(params, spec_eff, neb_weights)
             )
+            if sed_agn_unatt is not None and self.config.agn_screen != "none":
+                from tengri.observation.spectrum import lattice_cell_lnu
+
+                derived_overrides["agn_spec_lnu_attenuated_precomp"] = lattice_cell_lnu(
+                    spec_eff, wave, sed_agn_attenuated
+                )
 
             # IR re-emission is now handled by separate dust emission components.
 

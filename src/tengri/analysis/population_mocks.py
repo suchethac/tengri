@@ -305,6 +305,7 @@ class MockPopulation:
             errors=np.asarray(self.table[galaxy]["line_flux_err"], dtype=float),
             wavelengths=np.asarray(self.line_wavelengths, dtype=float),
             names=tuple(self.line_names),
+            mw_corrected=False,
         )
 
 

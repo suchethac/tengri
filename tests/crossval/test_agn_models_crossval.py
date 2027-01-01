@@ -171,14 +171,14 @@ class TestSKIRTORCrossval:
 
     def test_type1_vs_type2(self):
         """Face-on (Type 1) should show more MIR, less silicate absorption."""
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         wave = jnp.linspace(1000, 200000, 5000)
         wave_np = np.asarray(wave)
 
         # Type 1 (face-on)
         sed_t1 = np.asarray(
-            skirtor_analytic(
+            skirtor_sed(
                 wave,
                 agn_log_lbol=11.0,
                 agn_cos_inc=0.9,
@@ -186,7 +186,7 @@ class TestSKIRTORCrossval:
         )
         # Type 2 (edge-on)
         sed_t2 = np.asarray(
-            skirtor_analytic(
+            skirtor_sed(
                 wave,
                 agn_log_lbol=11.0,
                 agn_cos_inc=0.1,
@@ -201,13 +201,13 @@ class TestSKIRTORCrossval:
 
     def test_silicate_feature(self):
         """Edge-on view should show silicate absorption at 9.7 um."""
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         wave = jnp.linspace(50000, 150000, 1000)  # 5-15 um
         wave_np = np.asarray(wave)
 
         sed = np.asarray(
-            skirtor_analytic(
+            skirtor_sed(
                 wave,
                 agn_log_lbol=11.0,
                 agn_cos_inc=0.1,
@@ -228,14 +228,14 @@ class TestSKIRTORCrossval:
 
     def test_higher_tau_more_absorbed(self):
         """Higher optical depth should produce deeper silicate feature."""
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         wave = jnp.linspace(50000, 150000, 500)
         wave_np = np.asarray(wave)
         sil_mask = (wave_np > 90000) & (wave_np < 105000)
 
         sed_low = np.asarray(
-            skirtor_analytic(
+            skirtor_sed(
                 wave,
                 agn_log_lbol=11.0,
                 agn_cos_inc=0.1,
@@ -243,7 +243,7 @@ class TestSKIRTORCrossval:
             )
         )
         sed_high = np.asarray(
-            skirtor_analytic(
+            skirtor_sed(
                 wave,
                 agn_log_lbol=11.0,
                 agn_cos_inc=0.1,
@@ -259,19 +259,19 @@ class TestSKIRTORCrossval:
 
     def test_opening_angle_affects_emission(self):
         """Wider opening angle should change the SED shape."""
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         wave = jnp.linspace(5000, 200000, 2000)
 
         sed_narrow = np.asarray(
-            skirtor_analytic(
+            skirtor_sed(
                 wave,
                 agn_log_lbol=11.0,
                 agn_oa_skirtor=20.0,
             )
         )
         sed_wide = np.asarray(
-            skirtor_analytic(
+            skirtor_sed(
                 wave,
                 agn_log_lbol=11.0,
                 agn_oa_skirtor=60.0,
@@ -284,35 +284,35 @@ class TestSKIRTORCrossval:
 
     def test_torus_peaks_in_ir(self):
         """Torus emission should peak in MIR/FIR (3-50 um)."""
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         wave = jnp.linspace(5000, 500000, 5000)
-        sed = np.asarray(skirtor_analytic(wave, agn_log_lbol=11.0))
+        sed = np.asarray(skirtor_sed(wave, agn_log_lbol=11.0))
 
         peak_um = float(np.asarray(wave)[np.argmax(sed)]) / 1e4
         assert 1.0 < peak_um < 100.0, f"Torus peak at {peak_um:.1f} um"
 
     def test_luminosity_scaling(self):
         """10x L_bol should give ~10x more torus emission."""
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         wave = jnp.linspace(10000, 200000, 1000)
 
-        sed_lo = np.asarray(skirtor_analytic(wave, agn_log_lbol=10.0))
-        sed_hi = np.asarray(skirtor_analytic(wave, agn_log_lbol=11.0))
+        sed_lo = np.asarray(skirtor_sed(wave, agn_log_lbol=10.0))
+        sed_hi = np.asarray(skirtor_sed(wave, agn_log_lbol=11.0))
 
         ratio = np.mean(sed_hi) / max(np.mean(sed_lo), 1e-50)
         np.testing.assert_allclose(ratio, 10.0, rtol=0.5)
 
     def test_all_parameters_differentiable(self):
         """SKIRTOR should be differentiable w.r.t. all continuous params."""
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         wave = jnp.linspace(10000, 200000, 500)
 
         def loss(tau):
             return jnp.sum(
-                skirtor_analytic(
+                skirtor_sed(
                     wave,
                     agn_log_lbol=11.0,
                     agn_tau_skirtor=tau,
@@ -348,19 +348,19 @@ class TestFritzVsSKIRTOR:
 
     def test_both_show_type1_type2_dichotomy(self):
         """Both models should differ between face-on and edge-on views."""
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.skirtor import skirtor_sed
 
         wave = jnp.linspace(10000, 200000, 1000)
 
         sed_face = np.asarray(
-            skirtor_analytic(
+            skirtor_sed(
                 wave,
                 agn_log_lbol=11.0,
                 agn_cos_inc=0.9,
             )
         )
         sed_edge = np.asarray(
-            skirtor_analytic(
+            skirtor_sed(
                 wave,
                 agn_log_lbol=11.0,
                 agn_cos_inc=0.1,
@@ -375,18 +375,18 @@ class TestFritzVsSKIRTOR:
 
         This is true for both SKIRTOR and Silva+04 (analytic RT models).
         """
-        from tengri.components.agn.silva04 import silva04_analytic
-        from tengri.components.agn.skirtor import skirtor_analytic
+        from tengri.components.agn.silva04 import silva04_sed
+        from tengri.components.agn.skirtor import skirtor_sed
 
         wave = jnp.linspace(1000, 1000000, 10000)
         wave_np = np.asarray(wave)
 
         # SKIRTOR
-        sed_sk = np.asarray(skirtor_analytic(wave, agn_log_lbol=11.0))
+        sed_sk = np.asarray(skirtor_sed(wave, agn_log_lbol=11.0))
         peak_sk = wave_np[np.argmax(sed_sk)] / 1e4
 
         # Silva+04 smooth torus (production torus model)
-        sed_silva = np.asarray(silva04_analytic(wave, agn_log_lbol=11.0))
+        sed_silva = np.asarray(silva04_sed(wave, agn_log_lbol=11.0))
         peak_silva = wave_np[np.argmax(sed_silva)] / 1e4
 
         assert 1 < peak_sk < 100, f"SKIRTOR peak: {peak_sk:.1f} um"

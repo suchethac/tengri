@@ -403,6 +403,7 @@ _LOAD_SSP_PRESETS: dict[str, str] = {
     # ``_KNOWN_SSPS`` (the auto-fetch catalog); wNE entries are produced
     # locally and recorded here so demo scripts can ``load_ssp("…wNE")``
     # without spelling out the gas-grid suffix.
+    # These two carry emission lines one age step too young; see docs/known_limitations.md.
     "prsc_miles_chabrier_wNE": "ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5",
     "mist_c3k_a_chabrier_wNE": "ssp_mist_c3k_a_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5",
 }
@@ -412,8 +413,7 @@ def _default_mass_remaining(name: str | None) -> str:
     """The ``mass_remaining`` mode a grid loads with when the caller passes none (#3428).
 
     A grid listed in ``DEFAULT_MASS_REMAINING`` takes that mode and warns, naming the
-    opt-in that accepts it. Every other grid, and the default grid when ``name`` is
-    ``None``, takes ``"table"``.
+    opt-in that accepts it. Every other grid takes ``"table"``.
     """
     from pathlib import Path
 
@@ -449,13 +449,13 @@ def load_ssp(
 
     Parameters
     ----------
-    name : str or None, optional
+    name : str
         Short alias (for example ``"prsc_miles_chabrier_wNE"``), a key from
         ``tengri.list_known_ssps()``, or a literal filename (with or
-        without ``.h5``). ``None`` (default) loads the default grid,
-        the nebular-baked MIST/C3K HR Chabrier grid, the same one
-        ``tengri.download_ssp()`` fetches. A model built on it with a nebular backend
-        other than baked-in is paired with the bare twin.
+        without ``.h5``). Required: tengri has no default grid, so ``None``
+        raises and the message names a few grids. A model built on
+        ``"mist_c3k_hr_chabrier_wNE"`` with a nebular backend other than baked-in
+        uses its bare twin, ``"mist_c3k_hr_chabrier_noNE"``.
     download : bool, optional
         Fetch the grid from the hosted catalog if it is not found locally.
         Default ``False``, which raises instead; a default-on fetch would
@@ -483,6 +483,9 @@ def load_ssp(
 
     Raises
     ------
+    ParameterError
+        If ``name`` is ``None``. The message names a few grids and points to
+        ``tengri.list_known_ssps()``.
     FileNotFoundError
         If the grid exists in none of the data directories searched
         and either ``download`` is ``False`` or the grid is not one the
@@ -500,26 +503,23 @@ def load_ssp(
     Examples
     --------
     >>> from tengri import load_ssp
-    >>> ssp = load_ssp()  # default nebular-baked grid (== download_ssp())
+    >>> ssp = load_ssp("mist_c3k_hr_chabrier_wNE")  # nebular-baked grid
     >>> ssp = load_ssp("mist_c3k_hr_chabrier_noNE")  # bare-stellar twin
-    >>> ssp = load_ssp(download=True)  # fetch it if this checkout lacks it
+    >>> ssp = load_ssp("mist_c3k_hr_chabrier_wNE", download=True)  # fetch if missing
     """
     from pathlib import Path
 
-    from tengri._data_setup import _KNOWN_SSPS, DEFAULT_SSP, catalog_short_name
+    from tengri._data_setup import _KNOWN_SSPS, catalog_short_name
+
+    if name is None:
+        from tengri._data_setup import _ssp_name_required_message
+        from tengri.config.exceptions import ParameterError
+
+        raise ParameterError(_ssp_name_required_message("load_ssp()"))
 
     if mass_remaining is None:
         mass_remaining = _default_mass_remaining(name)
 
-    if name is None:
-        # The default is the named grid DEFAULT_SSP (#3465).
-        return load_ssp(
-            DEFAULT_SSP,
-            download=download,
-            mass_remaining=mass_remaining,
-            top_z=top_z,
-            imf=imf,
-        )
     if name in _LOAD_SSP_PRESETS:
         # Produced locally, not hosted; so there is nothing to fall back to.
         catalog_key = None
@@ -883,7 +883,7 @@ def load_ssp_data(
         if in_catalog:
             remedy = (
                 f"The catalog ships {fp.name!r}, so this is recoverable: "
-                f"tengri.load_ssp() finds it in any ancestor data/ directory with no "
+                f"tengri.load_ssp(name) finds it in any ancestor data/ directory with no "
                 f"network call, and load_ssp_data(..., download=True) fetches it into "
                 f"{fp.parent if fp.parent != Path('') else Path('data')}/. "
             )
@@ -891,7 +891,7 @@ def load_ssp_data(
             remedy = (
                 f"{fp.name!r} is not in the download catalog, so fetching this path "
                 "cannot help. tengri.list_known_ssps() shows the grids "
-                "tengri.download_ssp() can retrieve; locally generated grids (ssp_*, "
+                "tengri.download_ssp(name) can retrieve; locally generated grids (ssp_*, "
                 "including the wNE variants) must already be on disk. "
             )
         raise FileNotFoundError(

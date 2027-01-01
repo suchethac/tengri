@@ -21,7 +21,7 @@ pytestmark = pytest.mark.regression_bug
 
 @pytest.fixture(scope="module")
 def fixed_tau_bc_model():
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return tengri.SEDModel.build(

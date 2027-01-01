@@ -48,7 +48,7 @@ def _reset_skirtor_caches():
     memoizes the loader with ``@functools.cache`` (``_load_skirtor_default_grid``
     and friends). A prior test in the shard that loads the committed grid leaves
     that cache warm, so resetting only ``_skirtor_default`` is no longer enough:
-    ``skirtor_analytic`` returns the cached grid and the ``Path.is_file`` patch
+    ``skirtor_sed`` returns the cached grid and the ``Path.is_file`` patch
     never forces the missing-templates path. Clearing the functools caches (as
     :func:`_reset_emission_caches` already does for emission.py) restores the
     intended isolation. Repopulated lazily on the next real load, so no leakage.
@@ -179,7 +179,7 @@ class TestAstrodustNoFallback:
 # ── SKIRTOR torus ─────────────────────────────────────────────────
 class TestSKIRTORNoFallback:
     def test_raises_when_templates_missing(self, monkeypatch):
-        """skirtor_analytic must raise FileNotFoundError when templates are missing."""
+        """skirtor_sed must raise FileNotFoundError when templates are missing."""
         # Patch Path.is_file to always return False so no candidate is found
         monkeypatch.setattr("pathlib.Path.is_file", lambda self: False)
         _reset_skirtor_caches()
@@ -187,7 +187,7 @@ class TestSKIRTORNoFallback:
 
         wave = jnp.linspace(1e3, 1e6, 100)
         with pytest.raises(FileNotFoundError, match="SKIRTOR templates not found"):
-            _skirtor_mod.skirtor_analytic(wave, L_agn=1e10)
+            _skirtor_mod.skirtor_sed(wave, L_agn=1e10)
 
     def test_error_message_contains_download_hint(self, monkeypatch):
         monkeypatch.setattr("pathlib.Path.is_file", lambda self: False)
@@ -196,5 +196,5 @@ class TestSKIRTORNoFallback:
 
         wave = jnp.linspace(1e3, 1e6, 100)
         with pytest.raises(FileNotFoundError) as exc_info:
-            _skirtor_mod.skirtor_analytic(wave, L_agn=1e10)
+            _skirtor_mod.skirtor_sed(wave, L_agn=1e10)
         assert "download_skirtor_templates" in str(exc_info.value)

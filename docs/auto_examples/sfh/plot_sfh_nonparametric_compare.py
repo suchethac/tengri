@@ -44,7 +44,7 @@ FORMS = [
 ]
 N_DRAWS = 24
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 fig, axes = plt.subplots(
     1, 3, figsize=(11.5, 4.0), sharex=True, sharey=True, gridspec_kw={"wspace": 0.08}
 )

@@ -106,7 +106,7 @@ References
     # Load SSP data and WISE filters
     # ─────────────────────────────────────────────────────────────────────────────
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     photometry = tengri.Photometry.from_names(["wise_w1", "wise_w2", "wise_w3"])
     observation = tengri.Observation(photometry=photometry)
 

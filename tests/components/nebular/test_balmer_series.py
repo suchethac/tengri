@@ -21,6 +21,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tengri._data_setup import find_data
 from tengri.components.nebular._balmer_series import (
     BALMER_CASE_B_RATIOS_TO_HBETA,
     BALMER_RATIO_SENSITIVITY,
@@ -28,6 +29,7 @@ from tengri.components.nebular._balmer_series import (
     HBETA_VACUUM_AA,
 )
 from tengri.components.nebular.cue import CueBackend
+from tengri.utils.physics_constants import L_SUN
 from tests._data_skip import CUE_WEIGHTS, requires_cue_weights
 
 pytestmark = [pytest.mark.conservation, requires_cue_weights]
@@ -275,3 +277,41 @@ def test_grammar_option_reaches_the_published_catalog(synthetic_ssp_wide):
     np.testing.assert_allclose(l_20[added], r * hb, rtol=1e-9)
     with pytest.raises(Exception, match="balmer_series_n_max"):
         published({"type": "cloudy", "balmer_series_n_max": 20})
+
+
+def test_cue_hbeta_is_case_b_and_linear_in_sfr():
+    """Case-B hydrogen at 1e4 K emits L(H-beta) = 4.78e-13 erg per ionizing photon.
+
+    Osterbrock & Ferland (2006), ratio of the effective H-beta recombination coefficient
+    to alpha_B times the photon energy. The line is linear in the star formation rate at
+    fixed age.
+    """
+    import tengri
+
+    path = find_data("ssp_mist_c3k_hr_chabrier_noNE.h5")
+    if path is None:
+        pytest.skip("SSP file not available")
+    ssp = tengri.load_ssp_data(str(path))
+
+    def hbeta_and_log_q_h(log_sfr):
+        model = tengri.SEDModel.build(
+            ssp_data=ssp,
+            sfh={
+                "type": "const",
+                "log_total_mass": tengri.Fixed(9.0 + log_sfr),
+                "start_gyr": tengri.Fixed(1.0),
+                "end_gyr": tengri.Fixed(1e-3),
+            },
+            met={"logzsol": tengri.Fixed(0.0)},
+            neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+            dust_attenuation={"type": "none"},
+            igm={"type": "none"},
+            redshift=tengri.Fixed(0.1),
+        )
+        pred = model.predict({})
+        return float(pred.lines.hbeta), float(pred.log_q_h)
+
+    hbeta, log_q_h = hbeta_and_log_q_h(0.0)
+    erg_per_photon = 10 ** (np.log10(hbeta * L_SUN) - log_q_h)
+    np.testing.assert_allclose(erg_per_photon, 4.78e-13, rtol=9e-3)
+    np.testing.assert_allclose(hbeta_and_log_q_h(1.0)[0] / hbeta, 10.0, rtol=1e-6)

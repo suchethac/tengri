@@ -8,7 +8,7 @@ Inference runs through a {class}`~tengri.ForwardModel`, which wraps the SED phys
 import tengri
 from tengri import ForwardModel, Observation, Photometry, SEDModel, recipes
 
-ssp = tengri.load_ssp_data(tengri.download_ssp())
+ssp = tengri.load_ssp_data(tengri.download_ssp("mist_c3k_hr_chabrier_wNE"))
 obs = Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"]))
 
 sed = SEDModel.build(ssp_data=ssp, observation=obs, **recipes.star_forming_photometry())

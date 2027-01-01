@@ -136,7 +136,9 @@ def test_qh_recovers_exact_convolution_real_grid(real_ssp_only):
     from tengri.components.stellar.sps.dsps_wrapper import load_ssp
     from tengri.utils.cosmology import age_at_z
 
-    ssp = load_ssp()  # default prsc/MIST -- no age=0 template -> clip is live
+    ssp = load_ssp(
+        "mist_c3k_hr_chabrier_wNE"
+    )  # default prsc/MIST -- no age=0 template -> clip is live
     lg = np.asarray(ssp.ssp_lg_age_gyr)
     if not np.isfinite(lg[0]):
         pytest.skip("default SSP unexpectedly carries an age=0 template")

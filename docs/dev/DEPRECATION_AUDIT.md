@@ -317,7 +317,7 @@ AGN_MODELS["kubota_done"] = multicolor_agn
 | **Location** | `src/tengri/models/agn/torus.py:50-172` |
 | **Status** | ✅ Both emit DeprecationWarning (IMP-01 fixed) |
 | **Reason** | Toy MBB approximations, not radiative transfer |
-| **Alternative** | Use SKIRTOR models (`skirtor_analytic`) |
+| **Alternative** | Use SKIRTOR models (`skirtor_sed`) |
 | **Removal** | After paper publication (currently needed as reference) |
 
 **Warning code:**

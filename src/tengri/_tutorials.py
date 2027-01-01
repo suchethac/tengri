@@ -19,7 +19,6 @@ results immediately.
 from __future__ import annotations
 
 import textwrap
-import warnings
 from dataclasses import dataclass
 
 
@@ -51,7 +50,7 @@ _FIRST_FIT = _Tutorial(
             tengri.list_filters(survey="SDSS").names()
             + tengri.list_filters(survey="2MASS").names()
         )
-        ssp = tengri.load_ssp_data("data/ssp_mist_c3k_a_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5")
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
         # 2. Build a Parameters spec (priors + fixed values).  See
         #    tengri.suggest_parameters(mean_sfh_type="dpl") for the full
@@ -789,6 +788,10 @@ _JOINT_PHOT_SPEC = _Tutorial(
         spectroscopy = tengri.Spectroscopy(
             wave_obs=spec_wavelengths,     # observed-frame [Angstrom]
             resolution=2000.0,             # resolving power R
+            # Chebyshev nuisance, integrated out analytically
+            calibration=tengri.PolynomialCalibration(
+                order=3, prior_sigma=1.0, marginalize=True
+            ),
         )
 
         # Masking is done on the *noise*, not declared on Spectroscopy:
@@ -820,8 +823,6 @@ _JOINT_PHOT_SPEC = _Tutorial(
         fitter = tengri.Fitter(
             model, data=joint_flux, noise=joint_noise,
             data_type="joint",
-            calibration_marginalize=True,  # Chebyshev nuisance, Prospector-style
-            cal_n_poly=3,
         )
         posterior = fitter.run("nuts")
         posterior.summary()
@@ -1100,9 +1101,6 @@ _MOCK_CATALOG = _Tutorial(
 
 
 # Master registry
-_LEGACY_TUTORIAL_NAMES = {"fast_vs_exact": "approx_vs_exact"}
-"""Renamed topics, kept resolvable for one release."""
-
 _TUTORIALS: dict[str, _Tutorial] = {
     t.name: t
     for t in (
@@ -1161,17 +1159,6 @@ def tutorial(name: str | None = None, *, run: bool = False) -> None:
         print("    tengri.tutorial('register_a_model', run=True)  # actually execute")
         print()
         return
-
-    if name in _LEGACY_TUTORIAL_NAMES:
-        new = _LEGACY_TUTORIAL_NAMES[name]
-        warnings.warn(
-            f"tutorial('{name}') was renamed to tutorial('{new}') when the "
-            f"runtime `fast=` keyword became `approx=`; the old name will be "
-            f"removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        name = new
 
     if name not in _TUTORIALS:
         raise KeyError(f"Unknown tutorial '{name}'.  Run tengri.tutorial() for the menu.")

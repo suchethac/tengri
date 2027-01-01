@@ -7,14 +7,15 @@ normalized log-density of the data: the diagonal, censored and correlated terms 
 Gaussian constant from ``log_prob`` and return it in ``log_normalization``, and the
 marginalized terms (``spec_cal``, ``spec_lines``, ``spec_cal_lines``) return it inside
 ``log_prob`` with ``log_normalization`` zero. ``spec_lines_fitted`` returns the diagonal
-constant of its spectrum, 971.9605764020663 on these data. The independent dense-Gaussian
+constant of its spectrum, 971.9605872145892 on these data. The independent dense-Gaussian
 references of ``test_channel_engine_sweep.py`` check the same structures against scipy.
-``data/data_term_golden.json`` records the platform and the jax version that captured the array
-(the same convention as ``test_band_table_parity.py``). On that platform and jax version the
-values are compared exactly. Elsewhere they are compared at rtol 1e-11: the largest measured gap
-between the Linux 0.12.1 values and the macOS 0.12.1 capture is 7.9e-13 (``spec_lines``, log
-probability), and the largest gap between jax 0.11.1 and 0.12.1 on macOS is 1.4e-12
-(``spec_cal_lines``), so 1e-11 leaves a margin of about 7 to 13.
+``data/data_term_golden.json`` records the platform, the CPU and the jax version that captured
+the array (the same convention as ``test_band_table_parity.py``). On that CPU and jax version
+the values are compared exactly; another CPU of the same platform can differ in the last bits
+(``tests/_cpu.py``). Elsewhere they are compared at rtol 1e-11: the largest gap measured between
+Linux and macOS on jax 0.12.1 is 7.9e-13 (``spec_lines``, log probability), and the largest gap
+between jax 0.11.1 and 0.12.1 on macOS is 1.4e-12 (``spec_cal_lines``), so 1e-11 leaves a margin
+of about 7 to 13.
 Regenerate with ``python -m tests.contract.test_data_term_golden OUT.npy`` only from a build
 that is known to be right; the script writes ``OUT.json`` beside it.
 """
@@ -31,6 +32,7 @@ import jaxlib
 import numpy as np
 import pytest
 
+from tests._cpu import cpu_model
 from tests.contract import _channel_fixtures as fixtures
 from tests.contract._band_table_capture import current_platform
 
@@ -39,7 +41,7 @@ pytestmark = pytest.mark.contract
 GOLDEN = Path(__file__).parent / "data" / "data_term_golden.npy"
 GOLDEN_RECORD = Path(__file__).parent / "data" / "data_term_golden.json"
 
-#: Relative tolerance off the capturing platform or jax version (see the module docstring).
+#: Relative tolerance off the capturing CPU or jax version (see the module docstring).
 _RTOL_FOREIGN = 1e-11
 
 
@@ -56,14 +58,18 @@ def term_values(kind: str) -> tuple:
 
 
 def captured_on_this_build() -> bool:
-    """True when this process has the platform and jax version that captured the golden."""
+    """True when this process has the platform, CPU and jax version that captured the golden."""
     record = json.loads(GOLDEN_RECORD.read_text(encoding="utf-8"))
-    return record["platform"] == current_platform() and record["jax"] == jax.__version__
+    return (
+        record["platform"] == current_platform()
+        and record["cpu"] == cpu_model()
+        and record["jax"] == jax.__version__
+    )
 
 
 @pytest.mark.parametrize("kind", fixtures.KINDS)
 def test_data_term_matches_the_golden_values(kind):
-    """Exact on the capturing platform and jax version; within 1e-11 relative elsewhere."""
+    """Exact on the capturing CPU and jax version; within 1e-11 relative elsewhere."""
     golden = np.load(GOLDEN)[fixtures.KINDS.index(kind)]
     actual = np.asarray(term_values(kind))
     if captured_on_this_build():
@@ -73,8 +79,9 @@ def test_data_term_matches_the_golden_values(kind):
 
 
 def _write_record(out: Path) -> None:
-    """Write the ``OUT.json`` sidecar that names the platform and jax version of this capture."""
+    """Write the ``OUT.json`` sidecar naming the platform, CPU and jax version of this capture."""
     record = {
+        "cpu": cpu_model(),
         "jax": jax.__version__,
         "jaxlib": jaxlib.__version__,
         "numpy": np.__version__,

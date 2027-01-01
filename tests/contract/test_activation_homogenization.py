@@ -8,8 +8,8 @@ that matters is one the caller wrote.
   that omitted it sat at z=0.1 without saying so.
 * ``apply_igm`` is retired. IGM activation is derived from the ``igm`` group,
   removing the secondary switch that could disagree with it.
-* The typeless ``igm`` default is ``inoue14``, matching what the flat
-  ``Parameters`` path already used.
+* The typeless ``igm`` default is the one the flat ``Parameters``
+  path uses.
 
 The requiredness tests are about *mechanism*, not just the error. Requiredness
 is a question about the call, and the first implementation encoded the answer as

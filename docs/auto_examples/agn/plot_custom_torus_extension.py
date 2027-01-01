@@ -99,7 +99,7 @@ DUST = {
     "tau_bc": 0.0,
 }
 LOG_LBOL = 12.0
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 model_skirtor = tengri.SEDModel.build(
     ssp,

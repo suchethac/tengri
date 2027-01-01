@@ -56,6 +56,27 @@ __all__ = [
 ]
 
 
+def marginal_calibration_options(model) -> tuple[bool, int, float]:
+    """``(marginalize, order, prior_sigma)`` of the model's marginalized calibration.
+
+    Parameters
+    ----------
+    model : SEDModel or None
+        Model whose ``Spectroscopy.calibration`` is read; None means no spectrum is fit.
+
+    Returns
+    -------
+    tuple
+        ``(False, 0, 1.0)`` without a marginalized calibration. The width is unread
+        under a scale-free prior, where it is 1.0 (dimensionless).
+    """
+    spectroscopy = getattr(getattr(model, "observation", None), "spectroscopy", None)
+    cal = None if spectroscopy is None else spectroscopy.marginal_calibration
+    if cal is None:
+        return False, 0, 1.0
+    return True, cal.order, 1.0 if cal.prior_sigma is None else cal.prior_sigma
+
+
 @dataclass(frozen=True)
 class DataTermOptions:
     """Structural choices that fix which data term is built.
@@ -900,8 +921,8 @@ def _noise_of(likelihood, options, data_args, noise_dof, *, model, spec=None):
             f_cal_param="noise_frac_cal",
             floor_scale=floor.get("floor_scale", "model"),
         )
-        if "f_cal_array" in floor:
-            spec = replace(spec, f_cal_array=floor["f_cal_array"])
+        arrays = {k: floor[k] for k in ("f_cal_array", "model_sigma_frac") if k in floor}
+        spec = replace(spec, **arrays)
         validate(spec, data_args.keys())
         return spec, ColumnBuilders()
     resolved = noise_spec_of(likelihood, options.data_type, data_args.keys())

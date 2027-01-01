@@ -17,21 +17,14 @@ that wants to build a likelihood without a full Fitter only needs an
 Spectroscopic Calibration Modes
 ================================
 
-Tengri supports two mutually-exclusive strategies for handling wavelength-
-dependent spectroscopic flux calibration (a multiplicative Chebyshev polynomial):
+``Spectroscopy(calibration=PolynomialCalibration(...))`` multiplies the model spectrum
+by a Chebyshev polynomial, handled in one of two ways:
 
-1. **Explicit**: ``calibration_order=N`` (N > 0), ``calibration_marginalize=False``
-   (default). Fit calibration coefficients ``cal_c1, ..., cal_cN`` as explicit
-   free parameters in the sampler/optimizer. Each coefficient has a weak Gaussian
-   prior. Use for: fitting and understanding calibration drift.
+1. ``marginalize=False`` (default): the coefficients ``cal_c1, ..., cal_cN`` are free
+   parameters of the sampler or optimizer. Use it to study the calibration drift.
 
-2. **Analytic**: ``calibration_order=0``, ``calibration_marginalize=True``. Integrate
-   calibration coefficients out of the likelihood at each iteration, treating them as
-   nuisance parameters. Reduces dimension and computational cost. Use for: focusing
-   inference on astrophysics when calibration drift is a nuisance.
-
-Never enable both simultaneously; raises
-:class:`~tengri.config.exceptions.ConfigError`.
+2. ``marginalize=True``: the coefficients are integrated out of the likelihood at each
+   evaluation. Use it when the calibration is a nuisance.
 """
 
 from __future__ import annotations
@@ -74,7 +67,6 @@ def build_base_likelihood(context: InferenceContext):
         expressed via the protocol (currently: Cloudy-prior e-line
         marginalization or e-line fitted amplitudes).
     """
-    from tengri.config.exceptions import ConfigError
     from tengri.inference.channels import line_channel
     from tengri.inference.composite_likelihood import CompositeLikelihood
     from tengri.inference.likelihoods import (
@@ -262,31 +254,9 @@ def build_base_likelihood(context: InferenceContext):
             "Combined calibration marginalization + fitted (non-marginalized) "
             "emission-line amplitudes is not currently supported. "
             'Use LineTreatment(mode="marginalized") (with optional prior_type) for '
-            "the standard Prospector-style configuration, or disable "
-            "calibration_marginalize."
+            "the standard Prospector-style configuration, or set "
+            "PolynomialCalibration(marginalize=False)."
         )
-
-    # ── Mutual exclusivity: explicit calibration coefficients vs. analytic marginalization ──
-    # Two modes for spectroscopic calibration (see docstring below for guidance):
-    # 1. Explicit: calibration_order > 0 → fit cal_c1, cal_c2, ... as free parameters
-    # 2. Analytic:  calibration_marginalize=True → integrate coefficients out analytically
-    # Enabling both double-counts calibration; the sampler and likelihood would
-    # both explore the same degrees of freedom.
-    if context.calibration_marginalize:
-        spectroscopy = getattr(context.model.observation, "spectroscopy", None)
-        if spectroscopy is not None and spectroscopy.calibration_order > 0:
-            raise ConfigError(
-                "Cannot enable both explicit calibration fitting (calibration_order > 0) "
-                "and analytic calibration marginalization (calibration_marginalize=True). "
-                "This would double-count the calibration polynomial degrees of freedom.\n\n"
-                "Choose one:\n"
-                "  • To fit calibration coefficients as free parameters:\n"
-                "    Set calibration_marginalize=False (default) and keep "
-                "calibration_order > 0.\n"
-                "  • To marginalize calibration analytically:\n"
-                "    Set calibration_order=0 on your spectroscopy and "
-                "enable calibration_marginalize=True."
-            )
 
     if context.has_spectroscopy and context.calibration_marginalize and context.eline_marginalize:
         if context.eline_prior_type == "cloudy":
@@ -735,9 +705,7 @@ def _student_t_fitted_lines(context, dof):
 def _calibration_segment_kwargs(context: InferenceContext, wavelength) -> dict:
     """Return the segment, prior and fiber-fraction fields of the calibration likelihoods.
 
-    Reads ``calibration_segments``, ``cal_prior``, ``cal_scale_prior`` and
-    ``cal_scale_window`` off the model's spectroscopy; all defaults give the
-    unsegmented Gaussian form, so a model without them is unchanged.
+    Reads the spectroscopy's :class:`~tengri.PolynomialCalibration`.
     """
     import jax.numpy as jnp
     import numpy as np
@@ -745,18 +713,18 @@ def _calibration_segment_kwargs(context: InferenceContext, wavelength) -> dict:
     from tengri.observation.calibration_segments import window_mask
 
     spectroscopy = getattr(context.model.observation, "spectroscopy", None)
-    if spectroscopy is None:
+    if spectroscopy is None or spectroscopy.marginal_calibration is None:
         return {}
+    cal = spectroscopy.marginal_calibration
     ids = spectroscopy.segment_ids
-    has_q = spectroscopy.cal_scale_prior is not None
+    has_q = cal.scale_prior is not None
     q_window = None
     if has_q:
-        mask = window_mask(np.asarray(wavelength), ids, spectroscopy.cal_scale_window)
-        q_window = jnp.asarray(mask)
+        q_window = jnp.asarray(window_mask(np.asarray(wavelength), ids, cal.scale_window))
     return {
         "segments": None if ids is None else jnp.asarray(ids),
         "n_segments": spectroscopy.n_cal_segments,
-        "cal_prior": spectroscopy.cal_prior,
+        "cal_prior": cal.prior,
         "q_window": q_window,
         "has_q": has_q,
     }
@@ -802,13 +770,15 @@ def _floor_kwargs(context: FloorQuery) -> dict:
     """The per-band floor and scale the photometry adapters take, refusing what they cannot score.
 
     Returns ``{}`` for the default scalar, model-scaled floor, which keeps the scalar path as
-    it was. Refuses by name: an array with a fitted ``noise_frac_cal`` (one floor per fit), an
-    array on a spectrum-only fit or a mask outside photometry, and either an array or
-    ``scale='observed'`` on a marginal, fitted-line or pixel-covariance spectrum term.
+    it was. Marginalized zero points beside a limit mask come back as ``model_sigma_frac``,
+    which widens limits as well as detections. Refuses by name: an array with a fitted
+    ``noise_frac_cal`` (one floor per fit), an array on a spectrum-only fit or a mask outside
+    photometry, and either an array or ``scale='observed'`` on a marginal, fitted-line or
+    pixel-covariance spectrum term.
     """
     from tengri.config.exceptions import ParameterError
     from tengri.observation.noise import has_noise_model
-    from tengri.observation.noise_model import observation_noise
+    from tengri.observation.noise_model import marginal_zero_points, observation_noise
 
     noise = observation_noise(context.model)
     if noise is None:
@@ -816,11 +786,16 @@ def _floor_kwargs(context: FloorQuery) -> dict:
     array = noise.per_band_floor
     if array is None and noise.scale == "model":
         return {}
-    what = "the per-band noise_frac_cal array" if array is not None else "scale='observed'"
+    what = (
+        "the per-band noise_frac_cal array (or ZeroPoints(marginalize=True))"
+        if array is not None
+        else "scale='observed'"
+    )
     if array is not None and has_noise_model(context.spec):
         msg = (
-            "a per-band noise_frac_cal array cannot be combined with a free or fitted "
-            "noise_frac_cal parameter; a fit has one calibration floor"
+            "a per-band noise_frac_cal array (or ZeroPoints(marginalize=True)) cannot be "
+            "combined with a free or fitted noise_frac_cal parameter; a fit has one "
+            "calibration floor"
         )
         raise ParameterError(msg)
     correlated = context.has_spectroscopy and any(
@@ -847,6 +822,9 @@ def _floor_kwargs(context: FloorQuery) -> dict:
         _n_phot_of_model(context.model) if context.data_type == "joint" else len(context.data)
     )
     noise.validate_array_length(n_bands)
+    if context.data_mask is not None and marginal_zero_points(context.model) is not None:
+        # A zero point rescales the model flux of a limit too; a calibration floor does not.
+        return {"model_sigma_frac": array}
     return {"f_cal_array": array, "floor_scale": noise.scale}
 
 

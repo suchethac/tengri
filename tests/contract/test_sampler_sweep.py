@@ -138,10 +138,8 @@ def _run_catalog(sampler, n_chains, metric):
 def _run_hierarchical(method, n_chains, metric, monkeypatch):
     """The hierarchical engine on a stubbed flat problem; returns ([(n_chains, n, D)], y)."""
     from tengri.inference import _hierarchical_flat as hf
-    from tengri.inference.sampling.target import LatentLayout
 
     y = jnp.asarray(_Y[0])
-    layout = LatentLayout.vector(_DIM)
 
     def log_lik(flat, data_args):
         return -0.5 * jnp.sum(((data_args["y"] - jnp.asarray(_A) @ flat) / _NOISE) ** 2)
@@ -152,7 +150,7 @@ def _run_hierarchical(method, n_chains, metric, monkeypatch):
     data_args = {"y": y}
     prob = hf.FlatProblem(
         init_flat=jnp.zeros(_DIM),
-        unravel=layout.unravel,
+        unravel=lambda f: {"gal": {}},
         n_dim=_DIM,
         log_likelihood=lambda f: log_lik(f, data_args),
         log_prior=log_prior,
@@ -167,6 +165,9 @@ def _run_hierarchical(method, n_chains, metric, monkeypatch):
 
     class _Fitter:
         n_galaxies = 1
+        _spec = None
+        _free_names = ()
+        _template = None
 
     post = hf.run_flat_sampler(
         _Fitter(),

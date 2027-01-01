@@ -13,7 +13,7 @@ warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
 jax.config.update("jax_enable_x64", True)
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 bands = ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]
 obs = tengri.Observation(photometry=tengri.Photometry.from_names(bands))
 

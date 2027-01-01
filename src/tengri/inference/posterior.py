@@ -28,7 +28,6 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri._deprecated import UNSET, resolve_renamed_flag
 from tengri._mapping import ReadOnlyPropertyMapping
 from tengri.utils.atomic_io import atomic_path
 
@@ -939,7 +938,7 @@ class Posterior:
         )
 
         # The body below is UNCHANGED on purpose. `derived` routes through
-        # `predict_sfh_quantities`, a separate internal recompute path from the
+        # `_predict_sfh_quantities`, a separate internal recompute path from the
         # orchestrator `state_to_*` functions the property catalog is pinned to,
         # so the two agree to ~1e-10 but are not bit-identical (the Phase 1
         # finding). Contract §7 requires a *bit-exact* shim for one cycle, so we
@@ -965,11 +964,9 @@ class Posterior:
                 stacklevel=2,
             )
 
-        # The PRIVATE twin. `predict_sfh_quantities` is deprecated (#1049), and a
-        # deprecated shim must not warn about a *second* method the user never
-        # called, `derived` already tells them what to do. The public name is
-        # also invisible to the acceptance grep, because vmap takes the method as
-        # a REFERENCE (`vmap(model.name)`), not a call (`model.name(...)`).
+        # The PRIVATE twin: the deprecated public shim is gone (#1049 lineage),
+        # and a deprecated shim must not warn about a *second* method the user
+        # never called, `derived` already tells them what to do.
         predict, runtime = self._model._predict_sfh_quantities, self.runtime_values
         sfh_batch = jax.vmap(lambda p: predict({**p, **runtime}))(self.samples)
 
@@ -2270,9 +2267,7 @@ class Posterior:
 
     # ── Observables over the sample axis ──────────────────────────
 
-    def observables(
-        self, filters=None, n_draws=None, approx=False, key=None, chunk_size=64, *, fast=UNSET
-    ):
+    def observables(self, filters=None, n_draws=None, approx=False, key=None, chunk_size=64):
         r"""Photometry for every posterior draw, the arrays an SED plot needs.
 
         **Exact by default**: the default path integrates the model SED through
@@ -2299,8 +2294,6 @@ class Posterior:
             Used only when ``n_draws`` is given. Defaults to ``PRNGKey(0)``.
         chunk_size : int, default 64
             Draws evaluated per chunk.
-        fast : bool, optional
-            Deprecated spelling of `approx`. Removed in v1.0.
 
         Returns
         -------
@@ -2327,13 +2320,6 @@ class Posterior:
         from tengri.observation.photometry_config import resolve_runtime_photometry
         from tengri.utils.batching import vmap_chunked
 
-        approx = resolve_renamed_flag(
-            approx,
-            fast,
-            old_name="fast",
-            new_name="approx",
-            caller="Posterior.observables",
-        )
         if self._model is None:
             raise RuntimeError("No model reference, cannot compute observables")
         if self._n_galaxies() is not None:
@@ -2380,9 +2366,7 @@ class Posterior:
 
         return vmap_chunked(fn, chunk_size=chunk_size, shared=tables)(draws)
 
-    def spectra(
-        self, wave_obs=None, n_draws=None, approx=False, key=None, chunk_size=64, *, fast=UNSET
-    ):
+    def spectra(self, wave_obs=None, n_draws=None, approx=False, key=None, chunk_size=64):
         r"""Model spectrum for every posterior draw, the other half of an SED plot.
 
         The spectroscopic counterpart of :meth:`observables`, and the posterior
@@ -2405,8 +2389,6 @@ class Posterior:
             Used only when ``n_draws`` is given. Defaults to ``PRNGKey(0)``.
         chunk_size : int, default 64
             Draws evaluated per chunk.
-        fast : bool, optional
-            Deprecated spelling of `approx`. Removed in v1.0.
 
         Returns
         -------
@@ -2420,9 +2402,6 @@ class Posterior:
         RuntimeError
             If no model is attached, or the model has no spectroscopy and no
             ``wave_obs`` was given.
-        TypeError
-            If both `approx` and the deprecated `fast` are passed with
-            contradictory values.
 
         Notes
         -----
@@ -2435,13 +2414,6 @@ class Posterior:
         """
         from tengri.utils.batching import vmap_chunked
 
-        approx = resolve_renamed_flag(
-            approx,
-            fast,
-            old_name="fast",
-            new_name="approx",
-            caller="Posterior.spectra",
-        )
         if self._model is None:
             raise RuntimeError("No model reference, cannot compute spectra")
         if self._n_galaxies() is not None:
@@ -3492,7 +3464,7 @@ class Posterior:
                     sed = np.array(model._predict_rest_sed(self._with_runtime(p)).sed)
                     seds.append(sed)
                 except (AttributeError, TypeError, ValueError):
-                    # AttributeError: predict_rest_sed doesn't exist or .sed attribute missing
+                    # AttributeError: _predict_rest_sed doesn't exist or .sed attribute missing
                     # TypeError: wrong arguments or np.array() conversion failed
                     # ValueError: invalid parameter dict
                     pass

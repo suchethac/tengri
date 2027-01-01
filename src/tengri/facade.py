@@ -182,8 +182,8 @@ def doctor() -> str:
 
     if not found:
         lines.append("  WARNING: No SSP data found in common locations.")
-        lines.append("    Run tengri.download_ssp() to fetch the default grid")
-        lines.append("    (tengri.list_known_ssps() shows alternatives), or point")
+        lines.append("    Run tengri.download_ssp(name) to fetch a grid")
+        lines.append("    (tengri.list_known_ssps() lists the names), or point")
         lines.append(f"    ${TENGRI_DATA_ENV} at an existing SSP directory.")
 
     lines.append("")

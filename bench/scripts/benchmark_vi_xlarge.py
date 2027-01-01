@@ -32,15 +32,15 @@ from pathlib import Path
 
 from benchmark_population_native import spawn
 
-RESULTS_PATH = Path(__file__).resolve().parent.parent / "data" / "vi_scaling_benchmark.json"
+RESULTS_PATH = Path(__file__).resolve().parent.parent / "results" / "vi_scaling_benchmark.json"
 RESULTS_PATH_RICH = (
-    Path(__file__).resolve().parent.parent / "data" / "vi_scaling_benchmark_rich.json"
+    Path(__file__).resolve().parent.parent / "results" / "vi_scaling_benchmark_rich.json"
 )
 RESULTS_PATH_SPEC = (
-    Path(__file__).resolve().parent.parent / "data" / "vi_scaling_benchmark_spec.json"
+    Path(__file__).resolve().parent.parent / "results" / "vi_scaling_benchmark_spec.json"
 )
 RESULTS_PATH_JOINT = (
-    Path(__file__).resolve().parent.parent / "data" / "vi_scaling_benchmark_joint.json"
+    Path(__file__).resolve().parent.parent / "results" / "vi_scaling_benchmark_joint.json"
 )
 
 ALL_NS: tuple[int, ...] = (4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768)

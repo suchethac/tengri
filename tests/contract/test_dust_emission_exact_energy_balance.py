@@ -67,7 +67,7 @@ _COMPLETED: list[str] = []
 
 @functools.lru_cache(maxsize=1)
 def _ssp():
-    return tengri.load_ssp()
+    return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 def _all_balanced_types() -> list[str]:

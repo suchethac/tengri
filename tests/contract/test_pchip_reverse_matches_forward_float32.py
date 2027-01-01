@@ -46,13 +46,42 @@ def test_reverse_mode_matches_forward_mode_next_to_an_end_node():
     assert reverse == pytest.approx(forward, rel=1e-4)
 
 
-def test_the_textbook_form_fails_the_same_check(monkeypatch):
-    """The weights-times-values tangent is off by ~6e-3 here (the mutation of the fix)."""
-    monkeypatch.setattr(
-        grid_interp, "_unit_window_cubic_tangent_form", grid_interp._unit_window_cubic
+def _float32_error_of_the_query_derivative():
+    """Relative error of the reverse-mode float32 derivative against float64.
+
+    Both read the same float32-rounded table, so only the arithmetic differs.
+    """
+    reverse, _ = _reverse_and_forward()
+    with jax.enable_x64(True):
+        axes = (jnp.asarray(NODES),)
+        table = jnp.asarray(VALUES.astype(np.float32), jnp.float64)
+        q = jnp.asarray(np.float32(QUERY), jnp.float64)
+        exact = float(
+            jax.grad(lambda z: interp_nd_pchip(table, axes, (z,), extrapolate=(False,)))(q)
+        )
+    return abs(reverse / exact - 1.0)
+
+
+def test_float32_derivative_matches_float64_next_to_an_end_node():
+    assert _float32_error_of_the_query_derivative() < 1e-5
+
+
+def _textbook_form(nodes, h, t):
+    """Weights times node values, differentiated term by term in ``t``."""
+    y0, y1, m0, m1 = nodes
+    slope = (
+        (6.0 * t * t - 6.0 * t) * y0
+        + (3.0 * t * t - 4.0 * t + 1.0) * h * m0
+        + (-6.0 * t * t + 6.0 * t) * y1
+        + (3.0 * t * t - 2.0 * t) * h * m1
     )
-    reverse, forward = _reverse_and_forward()
-    assert abs(reverse / forward - 1.0) > 1e-3
+    return grid_interp._hermite_value(nodes, h, t), slope
+
+
+def test_the_textbook_form_fails_the_same_check(monkeypatch):
+    """The derivative of the weights-times-values form loses digits (mutation of the fix)."""
+    monkeypatch.setattr(grid_interp, "_hermite_difference_form", _textbook_form)
+    assert _float32_error_of_the_query_derivative() > 1e-4
 
 
 def test_the_cubic_reproduces_the_node_values_and_a_cubic_polynomial():

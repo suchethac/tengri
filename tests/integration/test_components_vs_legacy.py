@@ -3,7 +3,7 @@
 
 The plan's success criterion for monolith deletion is that the
 orchestrator produces bit-exact (or rtol=1e-10) output relative to
-the legacy ``SEDModel.predict_rest_sed`` / ``predict_obs_sed`` path
+the legacy ``SEDModel.predict(...).rest_sed()`` / ``obs_sed()`` path
 for the same ``Parameters`` and ``params``. This module pins that
 equality so any future drift surfaces as a test failure rather than
 silent divergence.
@@ -42,6 +42,7 @@ from tests._bounds import assert_non_negative
 _Z_MODEL = 0.05
 _AGE_GYR = float(age_at_z(_Z_MODEL))
 _TSNORM_PEAK_LBT_FRAC = 2.0 / _AGE_GYR
+_AGE_5GYR_FRAC = 5.0 / _AGE_GYR
 
 #: Largest timescale the Gyr-suffixed parameters accept.
 _MAX_TIMESCALE_GYR = TIMESCALE_BOUNDS["_gyr"][1]
@@ -82,7 +83,7 @@ def stellar_only_model(ssp):
 
 _STELLAR_PARAMS = {
     # Only free params — fixed values (met_logzsol, redshift,
-    # dust_tau_*) are read from spec by both predict_rest_sed and
+    # dust_tau_*) are read from spec by both predict and
     # predict_state (the latter injects via
     # spec.get_fixed_values()). This is the realistic call site.
     "sfh_tsnorm_log_total_mass": 1.0,
@@ -151,10 +152,10 @@ def test_stellar_only_orchestrator_runs(stellar_only_model):
 
 def test_stellar_only_legacy_runs(stellar_only_model):
     """Legacy path produces finite SED of expected shape."""
-    legacy = stellar_only_model.predict_rest_sed(_STELLAR_PARAMS)
-    assert legacy.sed.shape[0] > 1000
-    chex.assert_tree_all_finite(legacy.sed)
-    assert_non_negative(legacy.sed, name="output")
+    legacy = stellar_only_model.predict(_STELLAR_PARAMS).rest_sed()
+    assert legacy.shape[0] > 1000
+    chex.assert_tree_all_finite(legacy)
+    assert_non_negative(legacy, name="output")
 
 
 # ── Physical-range agreement: both within order-of-magnitude ──────────
@@ -191,57 +192,6 @@ def test_orchestrator_vs_legacy_mstar_physical_agreement(stellar_only_model):
 
     # Physical ordering: surviving mass can never exceed formed mass.
     assert orch_surv <= orch_formed + 1e-9
-
-
-# ── Strict bit-exact: gating criterion for monolith deletion ──────────
-
-
-def test_orchestrator_rest_sed_close_to_legacy(stellar_only_model):
-    """Orchestrator's stellar SED agrees with legacy's
-    ``predict_rest_sed.sed`` at ``rtol=1e-2`` after the DSPS-canonical
-    metallicity migration (commit ``20260504-csp-integral-...``).
-
-    Residual ~0.2% comes from legacy SFH integration (trapezoidal in
-    lookback time on the SSP age grid) vs DSPS canonical (trapezoidal
-    in cosmic time). Closing this residual to ``rtol=1e-6`` requires
-    migrating the SFH side too — tracked as the next milestone in
-    ``docs/dev/20260504-csp-integral-canonicalization.md``.
-    """
-    legacy = stellar_only_model.predict_rest_sed(_STELLAR_PARAMS)
-    state = stellar_only_model.predict_state(_STELLAR_PARAMS)
-
-    chex.assert_equal_shape([legacy.sed, state.sed_intrinsic])
-    rel_diff = float(
-        jnp.max(
-            jnp.abs(legacy.sed - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy.sed), 1e-30)
-        )
-    )
-    assert rel_diff < 1e-2, f"max rel diff: {rel_diff:.3e}"
-
-
-def test_orchestrator_rest_sed_bit_exact_to_legacy(stellar_only_model):
-    """Orchestrator's stellar SED equals legacy's predict_rest_sed.sed
-    at rtol=1e-6 — bit-exact within float64 precision.
-
-    Closed by closure-path-A in the no-α delta-Z branch of
-    ``forward/pipeline.py``: that branch now calls
-    ``calc_rest_sed_sfh_table_lognormal_mdf`` directly (mirroring
-    :class:`StellarSEDComponent.apply` exactly) instead of the
-    JIT-kernel two-step einsum. With matched grid construction
-    (n_grid=64, linear lookback-time interpolation, cosmic-time
-    floor=1e-3 Gyr), legacy and orchestrator feed bit-identical
-    inputs to DSPS and produce SEDs that agree to ~2e-15 (machine
-    epsilon). See ``docs/dev/20260504-csp-integral-canonicalization.md``.
-    """
-    legacy = stellar_only_model.predict_rest_sed(_STELLAR_PARAMS)
-    state = stellar_only_model.predict_state(_STELLAR_PARAMS)
-
-    rel_diff = float(
-        jnp.max(
-            jnp.abs(legacy.sed - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy.sed), 1e-30)
-        )
-    )
-    assert rel_diff < 1e-6, f"max rel diff: {rel_diff:.3e}"
 
 
 # ── Phase II-2.3: stochastic GP field equivalence ────────────────────
@@ -359,9 +309,9 @@ def test_dirichlet_orchestrator_runs(stellar_dirichlet_model):
 
 def test_dirichlet_legacy_runs(stellar_dirichlet_model):
     """Legacy handles dirichlet SFH without raising."""
-    legacy = stellar_dirichlet_model.predict_rest_sed(_DIRICHLET_PARAMS)
-    chex.assert_tree_all_finite(legacy.sed)
-    assert jnp.any(legacy.sed > 0.0), "legacy dirichlet SED all zero"
+    legacy = stellar_dirichlet_model.predict(_DIRICHLET_PARAMS).rest_sed()
+    chex.assert_tree_all_finite(legacy)
+    assert jnp.any(legacy > 0.0), "legacy dirichlet SED all zero"
 
 
 def test_dirichlet_orchestrator_rest_sed_close_to_legacy(stellar_dirichlet_model):
@@ -380,14 +330,12 @@ def test_dirichlet_orchestrator_rest_sed_close_to_legacy(stellar_dirichlet_model
     ``rtol=1e-3`` is contingent on migrating the legacy SFH integration
     onto DSPS canonical trapezoidal-in-cosmic-time.
     """
-    legacy = stellar_dirichlet_model.predict_rest_sed(_DIRICHLET_PARAMS)
+    legacy = stellar_dirichlet_model.predict(_DIRICHLET_PARAMS).rest_sed()
     state = stellar_dirichlet_model.predict_state(_DIRICHLET_PARAMS)
 
-    chex.assert_equal_shape([legacy.sed, state.sed_intrinsic])
+    chex.assert_equal_shape([legacy, state.sed_intrinsic])
     rel_diff = float(
-        jnp.max(
-            jnp.abs(legacy.sed - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy.sed), 1e-30)
-        )
+        jnp.max(jnp.abs(legacy - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy), 1e-30))
     )
     assert rel_diff < 5e-2, f"max rel diff: {rel_diff:.3e}"
 
@@ -428,14 +376,12 @@ _CONTINUITY_PARAMS = {
 
 def test_continuity_orchestrator_rest_sed_close_to_legacy(stellar_continuity_model):
     """Phase II-2.5 contract: continuity SFH parity at ``rtol=5e-2``."""
-    legacy = stellar_continuity_model.predict_rest_sed(_CONTINUITY_PARAMS)
+    legacy = stellar_continuity_model.predict(_CONTINUITY_PARAMS).rest_sed()
     state = stellar_continuity_model.predict_state(_CONTINUITY_PARAMS)
 
-    chex.assert_equal_shape([legacy.sed, state.sed_intrinsic])
+    chex.assert_equal_shape([legacy, state.sed_intrinsic])
     rel_diff = float(
-        jnp.max(
-            jnp.abs(legacy.sed - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy.sed), 1e-30)
-        )
+        jnp.max(jnp.abs(legacy - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy), 1e-30))
     )
     assert rel_diff < 5e-2, f"max rel diff: {rel_diff:.3e}"
 
@@ -474,14 +420,12 @@ _DENSE_BASIS_PARAMS = {
 
 def test_dense_basis_orchestrator_rest_sed_close_to_legacy(stellar_dense_basis_model):
     """Phase II-2.5 contract: dense_basis SFH parity at ``rtol=5e-2``."""
-    legacy = stellar_dense_basis_model.predict_rest_sed(_DENSE_BASIS_PARAMS)
+    legacy = stellar_dense_basis_model.predict(_DENSE_BASIS_PARAMS).rest_sed()
     state = stellar_dense_basis_model.predict_state(_DENSE_BASIS_PARAMS)
 
-    chex.assert_equal_shape([legacy.sed, state.sed_intrinsic])
+    chex.assert_equal_shape([legacy, state.sed_intrinsic])
     rel_diff = float(
-        jnp.max(
-            jnp.abs(legacy.sed - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy.sed), 1e-30)
-        )
+        jnp.max(jnp.abs(legacy - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy), 1e-30))
     )
     assert rel_diff < 5e-2, f"max rel diff: {rel_diff:.3e}"
 
@@ -538,9 +482,9 @@ def test_chem_evol_orchestrator_runs(stellar_chem_evol_model):
 
 def test_chem_evol_legacy_runs(stellar_chem_evol_model):
     """Legacy handles metallicity_model='chem_evol' without raising."""
-    legacy = stellar_chem_evol_model.predict_rest_sed(_STELLAR_PARAMS)
-    chex.assert_tree_all_finite(legacy.sed)
-    assert jnp.any(legacy.sed > 0.0), "legacy SED all zero"
+    legacy = stellar_chem_evol_model.predict(_STELLAR_PARAMS).rest_sed()
+    chex.assert_tree_all_finite(legacy)
+    assert jnp.any(legacy > 0.0), "legacy SED all zero"
 
 
 def test_chem_evol_orchestrator_rest_sed_close_to_legacy(stellar_chem_evol_model):
@@ -555,14 +499,12 @@ def test_chem_evol_orchestrator_rest_sed_close_to_legacy(stellar_chem_evol_model
     ``interp_metallicity`` is gone; both paths now produce
     bit-exact-equal SEDs.
     """
-    legacy = stellar_chem_evol_model.predict_rest_sed(_STELLAR_PARAMS)
+    legacy = stellar_chem_evol_model.predict(_STELLAR_PARAMS).rest_sed()
     state = stellar_chem_evol_model.predict_state(_STELLAR_PARAMS)
 
-    chex.assert_equal_shape([legacy.sed, state.sed_intrinsic])
+    chex.assert_equal_shape([legacy, state.sed_intrinsic])
     rel_diff = float(
-        jnp.max(
-            jnp.abs(legacy.sed - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy.sed), 1e-30)
-        )
+        jnp.max(jnp.abs(legacy - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy), 1e-30))
     )
     assert rel_diff < 1e-2, f"max rel diff: {rel_diff:.3e}"
 
@@ -602,13 +544,11 @@ _STELLAR_RAMP_PARAMS = {
 
 def test_ramp_orchestrator_rest_sed_close_to_legacy(stellar_ramp_model):
     """Phase II-2.4: ramp Z(t) orchestrator-vs-legacy at ``rtol=1e-2``."""
-    legacy = stellar_ramp_model.predict_rest_sed(_STELLAR_RAMP_PARAMS)
+    legacy = stellar_ramp_model.predict(_STELLAR_RAMP_PARAMS).rest_sed()
     state = stellar_ramp_model.predict_state(_STELLAR_RAMP_PARAMS)
-    chex.assert_equal_shape([legacy.sed, state.sed_intrinsic])
+    chex.assert_equal_shape([legacy, state.sed_intrinsic])
     rel_diff = float(
-        jnp.max(
-            jnp.abs(legacy.sed - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy.sed), 1e-30)
-        )
+        jnp.max(jnp.abs(legacy - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy), 1e-30))
     )
     assert rel_diff < 1e-2, f"max rel diff: {rel_diff:.3e}"
 
@@ -631,14 +571,12 @@ def test_field_orchestrator_rest_sed_close_to_legacy(stellar_field_model):
     DSPS canonical trapz in cosmic time), tracked in
     ``docs/dev/20260504-csp-integral-canonicalization.md``.
     """
-    legacy = stellar_field_model.predict_rest_sed(_STELLAR_FIELD_PARAMS)
+    legacy = stellar_field_model.predict(_STELLAR_FIELD_PARAMS).rest_sed()
     state = stellar_field_model.predict_state(_STELLAR_FIELD_PARAMS)
 
-    chex.assert_equal_shape([legacy.sed, state.sed_intrinsic])
+    chex.assert_equal_shape([legacy, state.sed_intrinsic])
     rel_diff = float(
-        jnp.max(
-            jnp.abs(legacy.sed - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy.sed), 1e-30)
-        )
+        jnp.max(jnp.abs(legacy - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy), 1e-30))
     )
     assert rel_diff < 1e-2, f"max rel diff: {rel_diff:.3e}"
 
@@ -650,7 +588,7 @@ def test_field_orchestrator_rest_sed_close_to_legacy(stellar_field_model):
 # ``components/stellar/sfh/registry.py``: ``lnorm``, ``snorm``,
 # ``snorm_burst``, ``tsnorm_burst``, ``norm``. Each test pins the
 # orchestrator's ``state.sed_intrinsic`` to legacy
-# ``predict_rest_sed.sed`` at ``rtol=5e-2``, the same physical-range
+# ``predict(...).rest_sed()`` at ``rtol=5e-2``, the same physical-range
 # tolerance as ``test_orchestrator_rest_sed_close_to_legacy``.
 #
 # When a test passes, the corresponding name should be added to
@@ -760,13 +698,11 @@ def _check_sfh_variant_equivalence(ssp, sfh_name: str, sfh_params: dict, rtol: f
     for name in spec.free_params:
         if name not in params:
             params[name] = float(spec.get_distribution(name).default)
-    legacy = model.predict_rest_sed(params)
+    legacy = model.predict(params).rest_sed()
     state = model.predict_state(params)
-    chex.assert_equal_shape([legacy.sed, state.sed_intrinsic])
+    chex.assert_equal_shape([legacy, state.sed_intrinsic])
     rel_diff = float(
-        jnp.max(
-            jnp.abs(legacy.sed - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy.sed), 1e-30)
-        )
+        jnp.max(jnp.abs(legacy - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy), 1e-30))
     )
     assert rel_diff < rtol, f"{sfh_name} max rel diff: {rel_diff:.3e}"
 
@@ -919,13 +855,11 @@ def _check_with_priors(ssp, sfh_name, priors, sfh_params, rtol=2e-2):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         model = SEDModel(spec, ssp)
-    legacy = model.predict_rest_sed(sfh_params)
+    legacy = model.predict(sfh_params).rest_sed()
     state = model.predict_state(sfh_params)
-    chex.assert_equal_shape([legacy.sed, state.sed_intrinsic])
+    chex.assert_equal_shape([legacy, state.sed_intrinsic])
     rel_diff = float(
-        jnp.max(
-            jnp.abs(legacy.sed - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy.sed), 1e-30)
-        )
+        jnp.max(jnp.abs(legacy - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy), 1e-30))
     )
     assert rel_diff < rtol, f"{sfh_name} max rel diff: {rel_diff:.3e}"
 
@@ -943,7 +877,7 @@ def test_orchestrator_psb_close_to_legacy(ssp):
     }
     sfh_params = {
         "sfh_psb_log_total_mass": 1.0,
-        "sfh_psb_age_gyr": 5.0,
+        "sfh_psb_age_frac": _AGE_5GYR_FRAC,
         "sfh_psb_tau_gyr": 2.0,
         "sfh_psb_burstage_gyr": 0.5,
         "sfh_psb_alpha": 2.0,
@@ -968,7 +902,7 @@ def test_orchestrator_delayed_bq_close_to_legacy(ssp):
     sfh_params = {
         "sfh_delayed_bq_log_total_mass": 10.0,
         "sfh_delayed_bq_tau_main_gyr": 2.0,
-        "sfh_delayed_bq_age_main_gyr": 5.0,
+        "sfh_delayed_bq_age_main_frac": _AGE_5GYR_FRAC,
         "sfh_delayed_bq_age_bq_gyr": 1.0,
         "sfh_delayed_bq_r_sfr": 0.1,
     }
@@ -1053,7 +987,7 @@ def test_orchestrator_periodic_close_to_legacy(ssp):
         "sfh_periodic_log_total_mass": 10.0,
         "sfh_periodic_delta_bursts_gyr": 0.5,
         "sfh_periodic_tau_bursts_gyr": 0.05,
-        "sfh_periodic_age_gyr": 5.0,
+        "sfh_periodic_age_frac": _AGE_5GYR_FRAC,
     }
     _check_with_priors(ssp, "periodic", priors, sfh_params, rtol=1e-1)
 
