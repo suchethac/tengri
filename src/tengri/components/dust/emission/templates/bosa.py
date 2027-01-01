@@ -88,6 +88,8 @@ class BosaIRSEDComponent(EmissionComponent):
     optional_inputs: ClassVar[dict[str, str]] = {
         "L_ir": "erg/s",
         "log_L_ir": "dex",
+        "log_L_ir_offset": "dex",
+        "L_ir_factor": "",
     }
 
     def load(self, wave: jnp.ndarray | None = None):
@@ -130,6 +132,8 @@ class BosaIRSEDComponent(EmissionComponent):
         *,
         L_ir: float,
         log_L_ir: float | None = None,
+        log_L_ir_offset: float | None = None,
+        L_ir_factor: float = 1.0,
         templates=None,
     ) -> tuple[jnp.ndarray, dict[str, jnp.ndarray]]:
         """Compute BOSA dust emission.
@@ -147,13 +151,19 @@ class BosaIRSEDComponent(EmissionComponent):
         log_L_ir : float, optional
             ``log10(L_ir / (erg/s))`` [dex]. When available (the normal path
             through ``apply()``), used in place of ``log10(L_ir)`` for the
-            normalization (float32-safe: ``L_ir`` itself overflows to ``inf``
-            in pure float32) and, after converting to the grid's own
+            normalization unless ``log_L_ir_offset`` is given (float32-safe: ``L_ir`` itself
+            overflows to ``inf`` in pure float32) and, after converting to the grid's own
             log10(L_TIR/Lsun) axis, for the grid-shape lookup too -- this is
             what lets the shape track the real budget at astrophysical scales
             (#2272). ``None`` preserves the original linear-only, unconverted
             formula for direct callers (e.g. the bit-exact golden-fixture
             regression).
+        log_L_ir_offset : float, optional
+            Logarithm of the amplitude [dex, erg/s], so that
+            ``L_ir = L_ir_factor * 10**log_L_ir_offset``. ``None`` uses ``log_L_ir``.
+        L_ir_factor : float
+            Linear factor on the amplitude [dimensionless]. Kept out of the logarithm so the
+            slope at zero survives.
 
         Returns
         -------
@@ -168,10 +178,22 @@ class BosaIRSEDComponent(EmissionComponent):
             from tengri.components.dust.emission_templates import create_bosa_from_grid
 
             sed = create_bosa_from_grid(templates)(
-                wave, L_ir, dust_log_ssfr=p["log_ssfr"], log_L_ir=log_L_ir
+                wave,
+                L_ir,
+                dust_log_ssfr=p["log_ssfr"],
+                log_L_ir=log_L_ir,
+                log_L_ir_offset=log_L_ir_offset,
+                L_ir_factor=L_ir_factor,
             )
         else:
             from tengri.components.dust.emission import bosa as bosa_fn
 
-            sed = bosa_fn(wave, L_ir, dust_log_ssfr=p["log_ssfr"], log_L_ir=log_L_ir)
+            sed = bosa_fn(
+                wave,
+                L_ir,
+                dust_log_ssfr=p["log_ssfr"],
+                log_L_ir=log_L_ir,
+                log_L_ir_offset=log_L_ir_offset,
+                L_ir_factor=L_ir_factor,
+            )
         return sed_in + sed, {"sed_dust_ir": sed}
