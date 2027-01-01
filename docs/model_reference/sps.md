@@ -32,7 +32,7 @@ $$ (eq-csp-integral)
 
 This is the recommended integration mode. It delegates both age integration and metallicity marginalization to the dsps library (Hearin et al. 2023), using a single call to `calc_rest_sed_sfh_table_lognormal_mdf`.
 
-The SFH is integrated on *cosmic* time $t_{\rm cosmic}$ (not lookback time), which avoids the endpoint half-width ambiguity that affects the trapezoidal lookback-time schemes. The metallicity distribution at each age is a lognormal (Gaussian in $\log_{10}Z$) with scatter $\sigma_{\log Z}$ (default 0.2 dex), following the Prospector convention (Johnson 2021): $$P(\log_{10}Z) \propto
+The SFH is integrated on *cosmic* time $t_{\rm cosmic}$ (not lookback time), which avoids the endpoint half-width ambiguity that affects the trapezoidal lookback-time schemes. The metallicity distribution at each age is a lognormal (Gaussian in $\log_{10}Z$) with scatter $\sigma_{\log Z}$ (`met_logzsol_scatter`, 0.1 dex unless set), following the Prospector convention (Johnson 2021): $$P(\log_{10}Z) \propto
   \exp\!\left[-\frac{(\log_{10}Z - \mu_Z)^2}{2\sigma_{\log Z}^2}\right],
 
 $$ (eq-lognormal-mdf)
@@ -50,7 +50,7 @@ This mode extends `dsps_native` to support a *time-evolving* metallicity $Z(t)$,
           \cdot w_j^{\rm age},
 
 $$ (eq-dsps-met-table)
- where $P(\cdot|\mu,\sigma)$ is the lognormal kernel evaluated at SSP metallicity grid point $m$, $w_j^{\rm age}$ is the normalized age weight from the SFH integration, and $\sigma_{\log Z}$ (default 0.2 dex) is the intrinsic scatter applied at each age independently. The metallicity-marginalized SSP flux at each age is then $$\bar{S}_\nu(\lambda, t_j)
+ where $P(\cdot|\mu,\sigma)$ is the lognormal kernel evaluated at SSP metallicity grid point $m$, $w_j^{\rm age}$ is the normalized age weight from the SFH integration, and $\sigma_{\log Z}$ (`met_logzsol_scatter`, 0.1 dex unless set) is the intrinsic scatter applied at each age independently. The metallicity-marginalized SSP flux at each age is then $$\bar{S}_\nu(\lambda, t_j)
   = \sum_m \tilde{w}_{mj}\, S_\nu(\lambda, Z_m, t_j),
 
 $$ (eq-dsps-met-table-flux)
@@ -285,7 +285,7 @@ $$ (eq-rank1-response)
 
 #### Accuracy.
 
-At the default $K=5$, measured against the exact path with the `star_forming_photometry` recipe and the default SSP at a fixed redshift, the worst of SDSS $ugriz$ and 2MASS $JHK_s$ over three prior draws differs by $5.4\times10^{-4}$ at $z=0.01$, $1.5\times10^{-4}$ at $z=0.5$ and $4.1\times10^{-4}$ at $z=2$; heavy attenuation is the exception ($7.5\times10^{-3}$ in GALEX NUV at $z=0.01$ with `tau_diff` $=4$). Table {ref}`3 <tab-subband-convergence>` was measured on an earlier default SSP grid and has not been repeated on the current one; it lists the worst-case per-band error against the exact wavelength-grid path ({ref}`app-sps-precompute`, the reference is always the exact integral, never a lower-order preintegral) over $z\le1$ and dust optical depth $\tau\le2$. The default $K=5$ holds the worst rest-UV band below ${\sim}0.6\%$, where the single-wavelength scheme reads GALEX FUV $+45\%$ high at $z=0.05$, rising to $+215\%$ at $z=1$ as the attenuation curve steepens and the linear extrapolation diverges.
+At the default $K=5$, measured against the exact path with the `star_forming_photometry` recipe and the `mist_c3k_hr_chabrier_wNE` grid at a fixed redshift, the worst of SDSS $ugriz$ and 2MASS $JHK_s$ over three prior draws differs by $5.4\times10^{-4}$ at $z=0.01$, $1.5\times10^{-4}$ at $z=0.5$ and $4.1\times10^{-4}$ at $z=2$; heavy attenuation is the exception ($7.5\times10^{-3}$ in GALEX NUV at $z=0.01$ with `tau_diff` $=4$). Table {ref}`3 <tab-subband-convergence>` was measured on an earlier SSP grid and has not been repeated on the current one; it lists the worst-case per-band error against the exact wavelength-grid path ({ref}`app-sps-precompute`, the reference is always the exact integral, never a lower-order preintegral) over $z\le1$ and dust optical depth $\tau\le2$. The default $K=5$ holds the worst rest-UV band below ${\sim}0.6\%$, where the single-wavelength scheme reads GALEX FUV $+45\%$ high at $z=0.05$, rising to $+215\%$ at $z=1$ as the attenuation curve steepens and the linear extrapolation diverges.
 
 (tab-subband-convergence)=
 

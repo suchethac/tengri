@@ -21,7 +21,7 @@ $$ (eq-dust-single)
 
 ### Two-Component Framework
 
-The default mode follows Charlot and Fall (2000): stars are attenuated by two physically distinct dust components:
+The `two_component` type follows Charlot and Fall (2000): stars are attenuated by two physically distinct dust components:
 
 - **Birth cloud** (BC): affects young stars ($t_{\rm age} < t_{\rm birth}$), optical depth $\tau_{\rm BC}$.
 
@@ -43,7 +43,7 @@ $$ (eq-dust-fast)
 The *exact* mode replaces the hard threshold with a differentiable sigmoid age transition: $$w(t_{\rm age}) = \sigma\!\left(-\frac{\log_{10} t_{\rm age} - \log_{10} t_{\rm birth}}{\Delta_{\rm trans}}\right),
 
 $$ (eq-dust-sigmoid)
- where $\sigma(x) = 1/(1 + e^{-x})$ is the logistic sigmoid, $t_{\rm birth} = 10^7$ yr (default), and $\Delta_{\rm trans} = 0.3$ dex (default) controls the transition width. The sigmoid spans approximately 5--20 Myr, consistent with the typical timescale for molecular cloud dispersal (Chevance et al. 2020). The total optical depth is then $$\tau(\lambda, t_{\rm age}) = w(t_{\rm age}) \cdot \tau_{\rm BC}\cdot k_{\rm BC}(\lambda) + \tau_{\rm ISM}\cdot k_{\rm ISM}(\lambda),
+ where $\sigma(x) = 1/(1 + e^{-x})$ is the logistic sigmoid, $t_{\rm birth} = 10^7$ yr (default), and $\Delta_{\rm trans}$ (`transition_width_dex`, in dex) sets the transition width; 0, its value unless set, is the hard threshold of the fast mode. With $\Delta_{\rm trans} = 0.3$ dex the sigmoid spans approximately 5--20 Myr, consistent with the typical timescale for molecular cloud dispersal (Chevance et al. 2020). The total optical depth is then $$\tau(\lambda, t_{\rm age}) = w(t_{\rm age}) \cdot \tau_{\rm BC}\cdot k_{\rm BC}(\lambda) + \tau_{\rm ISM}\cdot k_{\rm ISM}(\lambda),
 
 $$ (eq-tau-total)
  where $k(\lambda)$ is normalized at $\lambda = 5500$ Å. This requires the full $(n_{\rm age} \times n_\lambda)$ outer product for the exponential, but preserves smooth differentiability through the age boundary, which may matter for gradient-based inference when the data constrain the transition region.
@@ -80,7 +80,7 @@ w_i(t_{\rm age}) = \sigma\!\left(\frac{\log_{10} t_{\rm age} - l_i}{\Delta_{\rm 
 \sigma\!\left(\frac{h_i - \log_{10} t_{\rm age}}{\Delta_{\rm trans}}\right),
 
 $$ (eq-dust-agebinned)
- with $\sigma$ the logistic sigmoid of Equation {eq}`eq-dust-sigmoid` and $\Delta_{\rm trans}$ the shared transition width (default 0.3 dex); an unbounded window side contributes a factor of 1. The two-component model is the $N = 2$ case: the screens $\{(k_{\rm BC}, (-\infty, \log_{10} t_{\rm birth})),\, (k_{\rm ISM}, (-\infty, \infty))\}$ reduce $w_0(t_{\rm age})$ to the $w(t_{\rm age})$ of Equation {eq}`eq-dust-sigmoid` and $w_1(t_{\rm age}) \equiv 1$, recovering Equation {eq}`eq-tau-total` exactly. The MAPPINGS V shock SED and its lines take the transmission $e^{-\tau(\lambda, t_{\rm age})}$ at the grid's oldest SSP age under `shock_screen = "diffuse"` (the default) and at its youngest age under `"birth_cloud"`; `"none"` leaves them unattenuated, and the absorbed shock power enters the energy balance.
+ with $\sigma$ the logistic sigmoid of Equation {eq}`eq-dust-sigmoid` and $\Delta_{\rm trans}$ the shared transition width (`transition_width_dex`, 0 for a hard step); an unbounded window side contributes a factor of 1. The two-component model is the $N = 2$ case: the screens $\{(k_{\rm BC}, (-\infty, \log_{10} t_{\rm birth})),\, (k_{\rm ISM}, (-\infty, \infty))\}$ reduce $w_0(t_{\rm age})$ to the $w(t_{\rm age})$ of Equation {eq}`eq-dust-sigmoid` and $w_1(t_{\rm age}) \equiv 1$, recovering Equation {eq}`eq-tau-total` exactly. The MAPPINGS V shock SED and its lines take the transmission $e^{-\tau(\lambda, t_{\rm age})}$ at the grid's oldest SSP age under `shock_screen = "diffuse"` (the default) and at its youngest age under `"birth_cloud"`; `"none"` leaves them unattenuated, and the absorbed shock power enters the energy balance.
 
 Nebular continuum and the discrete emission-line catalog are attenuated at the youngest age, the $t_{\rm age} \to 0$ limit of Equation {eq}`eq-dust-agebinned`: screens with a finite lower edge vanish there, leaving $$\tau_{\rm neb}(\lambda) = \sum_{i:\; l_i = -\infty} \tau_i\, k_i(\lambda).
 
