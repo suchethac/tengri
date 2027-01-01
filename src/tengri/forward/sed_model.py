@@ -5664,17 +5664,14 @@ class SEDModel(_ModelRuntime):
         resolves the back-compat alias ``"inoue"`` -> ``"inoue14"``.
         """
         from tengri.components.igm import resolve_igm_model
-        from tengri.components.igm._models import DEFAULT_IGM_MODEL
 
         self._uses_igm = spec.apply_igm
         self._uses_dla = getattr(spec, "dla", False)
         self._igm_patchy = getattr(spec, "igm_patchy", False)
         self._igm_cgm_logistic = getattr(spec, "igm_cgm_logistic", False)
         # The logistic wing replaces asada25's own, so the mean IGM under it is Inoue+2014's.
-        self._igm_model = (
-            "inoue" if self._igm_cgm_logistic else getattr(spec, "igm_model", DEFAULT_IGM_MODEL)
-        )
-        self._igm_fn = resolve_igm_model(self._igm_model)
+        self._igm_model = "inoue" if self._igm_cgm_logistic else spec.igm_model
+        self._igm_fn = resolve_igm_model(self._igm_model) if spec.apply_igm else None
 
     def _init_nebular(self, spec, ssp_data):
         """Configure nebular emission backend and return param_map entries.

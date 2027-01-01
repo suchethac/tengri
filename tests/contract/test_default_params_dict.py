@@ -30,7 +30,7 @@ import pytest
 pytestmark = pytest.mark.contract
 
 from tengri.components.dust.component import DustAttenuationSEDComponent
-from tengri.components.igm.component import IGMSEDComponent
+from tengri.components.igm.component import IGMSEDComponent, IGMSEDComponentConfig
 from tengri.components.radio.component import RadioSEDComponent
 from tengri.components.xray.component import XRaySEDComponent
 from tengri.forward.orchestrator import (
@@ -44,7 +44,11 @@ from tengri.protocols.component import ParamDeclaration
 
 @pytest.fixture
 def chain():
-    return [RadioSEDComponent(), DustAttenuationSEDComponent(), IGMSEDComponent()]
+    return [
+        RadioSEDComponent(),
+        DustAttenuationSEDComponent(),
+        IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="inoue14")),
+    ]
 
 
 @pytest.mark.unit

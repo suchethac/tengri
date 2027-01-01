@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from tengri.components.igm import exact_fold
-from tengri.components.igm.component import IGMSEDComponent
+from tengri.components.igm.component import IGMSEDComponent, IGMSEDComponentConfig
 from tengri.components.igm.igm import igm_absorption
 from tengri.utils.band_projection import project_bands
 from tests._band_keys import spec_of
@@ -41,7 +41,9 @@ def test_band_factor_table_matches_per_redshift_loop():
     spec = {"mode": "free", "z_min": 0.01, "z_max": 12.0, "n_z": 400}
     wave = jnp.asarray(WAVE)
 
-    state = IGMSEDComponent().precompute_band_factors(wave, bands, spec)
+    state = IGMSEDComponent(
+        config=IGMSEDComponentConfig(igm_model="inoue14")
+    ).precompute_band_factors(wave, bands, spec)
     zgrid = np.asarray(state.band_zgrid)
 
     def _row(z):

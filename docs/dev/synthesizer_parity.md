@@ -164,7 +164,7 @@ Each parameter below can be passed to `Parameters(sfh_dpl_alpha=...)` or set via
 
 ### IGM Transmission at Extreme Redshift
 - **Question**: Asada et al. 2025 (IGM model "asada25") adds circumgalactic medium (CGM) absorption
-  at z ≥ 6 (reionization era); it is tengri's default IGM model. Synthesizer integration status unclear.
+  at z ≥ 6 (reionization era); select it with `igm={'type': 'asada25'}`. Synthesizer integration status unclear.
 - **Action**: Validate high-z transmission (z=7) returns T ≤ 1 and differs from Inoue14 at extreme z
   (test_A24_transmission_high_z mirror). Note tengri's published-relation ramp starts at z = 5.8,
   below the z ≥ 6 calibration range; the ramp is tengri's own, not synthesizer's.
@@ -197,7 +197,7 @@ Each parameter below can be passed to `Parameters(sfh_dpl_alpha=...)` or set via
 | **Nebular** | `NebularConfig.backend` | ✓ Exists | `"off"` default; set to `"cue"` or `"cloudy"` |
 | | `NebularConfig.grid_path` | ✓ Exists (conditional) | Required only if backend=`"cloudy"` |
 | **Multi-wavelength** | `MultiwavelengthConfig.apply_igm` | ✓ Exists | `True` default ✓ |
-| | `MultiwavelengthConfig.igm_model` | ✓ Exists | `"asada25"` default ✓ |
+| | `MultiwavelengthConfig.igm_model` | ✓ Exists | no default; name the model |
 | | `MultiwavelengthConfig.radio` | ✓ Exists | `False` default ✓ |
 | | `MultiwavelengthConfig.xray` | ✓ Exists | `False` default ✓ |
 | **AGN** | `agn_model` | ✗ **Needs map** | Must document valid names (e.g., `"unified_nlr_blr"`) and register in `components/agn/unified.py` |

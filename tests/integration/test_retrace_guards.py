@@ -24,7 +24,7 @@ import jax.numpy as jnp
 import pytest
 
 from tengri import Fixed, Parameters, SEDModel
-from tengri.components.igm.component import IGMSEDComponent
+from tengri.components.igm.component import IGMSEDComponent, IGMSEDComponentConfig
 from tengri.components.radio.component import RadioSEDComponent
 from tengri.components.xray.component import XRaySEDComponent
 from tengri.protocols.component import ForwardState
@@ -148,13 +148,19 @@ def xray_params():
 
 @pytest.fixture(scope="module")
 def igm_params():
-    return _component_default_params(IGMSEDComponent(), redshift=3.0)
+    return _component_default_params(
+        IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="inoue14")), redshift=3.0
+    )
 
 
 COMPONENT_CASES = [
     ("radio", RadioSEDComponent, "radio_params"),
     ("xray", XRaySEDComponent, "xray_params"),
-    ("igm", IGMSEDComponent, "igm_params"),
+    (
+        "igm",
+        lambda: IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="inoue14")),
+        "igm_params",
+    ),
 ]
 
 

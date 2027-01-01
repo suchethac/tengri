@@ -6232,15 +6232,12 @@ def _translate_igm(igm_dict: dict, result: dict) -> None:
     is provided, IGM is activated. If igm={'type': 'none'} is provided, IGM is
     deactivated. The apply_igm secondary switch is retired.
 
-    A dict without ``type`` gets ``DEFAULT_IGM_MODEL``,
-    the default of the flat ``Parameters(igm_model=...)`` as well, so one model written
-    either way has one transmission curve. ``patchy`` replaces the damping wing by its own
-    and sits on the Inoue+2014 mean, so a typeless patchy dict names that mean.
+    A dict without ``type`` raises: the transmission model is the user's choice.
+    ``patchy`` replaces the damping wing by its own and sits on the Inoue+2014 mean.
     """
-    from tengri.components.igm._models import DEFAULT_IGM_MODEL
+    from tengri.components.igm._models import require_igm_model
 
-    default = "inoue14" if igm_dict.get("patchy", False) else DEFAULT_IGM_MODEL
-    igm_type = _normalize_off_switch(igm_dict.get("type", default))
+    igm_type = _normalize_off_switch(require_igm_model(igm_dict.get("type"), "igm={'type': ...}"))
 
     # Validate type
     valid_igm = _valid_igm_types()

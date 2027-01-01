@@ -34,7 +34,7 @@ register_igm_model(
 register_igm_model(
     "inoue14",
     citation="Inoue+2014 (MNRAS 442, 1805)",
-    short_doc="Mean LyC + Lyman-series IGM attenuation; default for z >~ 1",
+    short_doc="Mean LyC + Lyman-series IGM attenuation",
 )(igm_transmission)
 register_igm_model(
     "inoue",

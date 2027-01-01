@@ -99,6 +99,7 @@ def _make_model(z_kind: str, dust_emission: str | None, ssp_data, ztable: bool):
         dust_emission=dust_emission,
         nebular_ssp=True,
         apply_igm=True,
+        igm_model="asada25",
         **extra,
     )
     filters = load_filter_set(FILTER_NAMES)

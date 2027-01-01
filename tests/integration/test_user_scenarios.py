@@ -453,6 +453,7 @@ class TestStandardGalaxyWorkflows:
             dust_tau_diff=Uniform(0.0, 2.0),
             nebular_ssp=True,
             apply_igm=True,
+            igm_model="asada25",
             redshift=Fixed(1.0),
         )
         truth = {
@@ -531,6 +532,7 @@ class TestStandardGalaxyWorkflows:
             dust_qpah=Uniform(0.5, 4.5),
             nebular_ssp=True,
             apply_igm=True,
+            igm_model="asada25",
             redshift=Fixed(1.0),
         )
         truth = {
@@ -733,6 +735,7 @@ class TestAGNScience:
             agn_torus_frac=Uniform(0.0, 1.0),  # Fraction seen by torus
             nebular_ssp=True,
             apply_igm=True,
+            igm_model="asada25",
             redshift=Fixed(1.0),
         )
         truth = {
@@ -875,6 +878,7 @@ class TestInferenceStressTests:
             dust_qpah=Uniform(0.5, 4.5),
             nebular_ssp=True,
             apply_igm=True,
+            igm_model="asada25",
             redshift=Fixed(1.0),
             n_grid=64,
         )
@@ -941,6 +945,7 @@ class TestEdgeCases:
             dust_tau_bc=Uniform(0.0, 3.0),
             dust_tau_diff=Uniform(0.0, 2.0),
             apply_igm=True,
+            igm_model="asada25",
             redshift=Fixed(0.01),
         )
         truth = {
@@ -992,6 +997,7 @@ class TestEdgeCases:
             dust_tau_bc=Uniform(0.0, 1.0),  # Low dust
             dust_tau_diff=Uniform(0.0, 0.5),
             apply_igm=True,
+            igm_model="asada25",
             redshift=Fixed(8.0),
         )
         truth = {
