@@ -66,8 +66,8 @@ class TestFullSEDAmplitudes:
             redshift=Fixed(0.0),
         )
         model = SEDModel(spec, ssp)
-        pred = model.predict_rest_sed({})
-        return np.array(pred.wavelength), np.array(pred.sed), model
+        pred = model.predict({})
+        return np.array(pred.wave_rest), np.array(pred.rest_sed()), model
 
     def test_nir_peak_amplitude(self):
         """1.6 μm (NIR H-band peak of evolved stellar pop) for ~10^10 M⊙ galaxy:
@@ -140,8 +140,8 @@ class TestFullSEDAmplitudes:
                 redshift=Fixed(0.0),
             )
             model = SEDModel(spec, ssp)
-            pred = model.predict_rest_sed({})
-            return np.array(pred.wavelength), np.array(pred.sed)
+            pred = model.predict({})
+            return np.array(pred.wave_rest), np.array(pred.rest_sed())
 
         wl, lnu0 = build(0.0)
         _, lnu3 = build(1.0)

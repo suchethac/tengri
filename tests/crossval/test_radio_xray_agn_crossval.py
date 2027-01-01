@@ -238,10 +238,10 @@ class TestAGNCrossval:
 
     def test_torus_peaks_in_mir(self):
         """Silva+04 torus should peak in the mid-IR (1-100 um)."""
-        from tengri.components.agn.silva04 import silva04_analytic
+        from tengri.components.agn.silva04 import silva04_sed
 
         wave = jnp.linspace(5000, 200000, 5000)
-        l_nu = np.asarray(silva04_analytic(wave, agn_log_lbol=11.0))
+        l_nu = np.asarray(silva04_sed(wave, agn_log_lbol=11.0))
         peak = float(wave[np.argmax(l_nu)]) / 1e4  # um
 
         # Silva+04 smooth torus peaks in the mid-IR for typical column densities

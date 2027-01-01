@@ -3,7 +3,7 @@
 
 This module provides the computational primitives used by both the lazy
 ``Prediction`` object (for single-galaxy exploration) and the JIT-compatible
-``predict_sfh_quantities`` / ``predict_sed_quantities`` methods (for
+property catalog (:meth:`SEDModel.predict_properties`, for
 population-level batch computation via ``jax.vmap``).
 
 All functions are:
@@ -1155,7 +1155,7 @@ def compute_rest_uv_color(sed: jnp.ndarray, wave: jnp.ndarray) -> jnp.ndarray:
 
     Uses approximate Johnson U (3200–3900 Å) and V (5000–5800 Å)
     bands. Sufficient for UVJ classification; for precision photometry
-    use :meth:`~tengri.SEDModel.predict_magnitudes` with loaded
+    use ``model.predict(params).magnitudes()`` with loaded
     filter curves.
 
     Parameters

@@ -232,7 +232,7 @@ without breaking working notebooks.
 | Old name | Canonical path | Resolves at top level? | Warns? |
 |---|---|---|---|
 | `tengri.FitResult` | `tengri.results.FitResult` | yes (direct import) | no |
-| `tengri.Provenance` | `tengri.results.Provenance` | yes (direct import) | no |
+| `tengri.FitRecord` | `tengri.results.FitRecord` | yes (direct import) | no |
 | `tengri.MockData` | `tengri.results.MockData` | yes (direct import) | no |
 | `tengri.CatalogPosterior` | `tengri.results.CatalogPosterior` | yes (direct import) | no |
 | `tengri.PopulationPosterior` | `tengri.results.PopulationPosterior` | yes (direct import) | no |
@@ -342,7 +342,7 @@ without breaking it.
 
 The `tengri.core` package was renamed to `tengri.protocols` because its
 contents are protocol/interface definitions (`SEDComponent`,
-`DerivedBundle`, `PipelineState`, `ParamDeclaration`, …), not core
+`DerivedState`, `ForwardState`, `ParamDeclaration`, …), not core
 business logic. The misleading name was the last remaining
 "navigability rough edge" identified in `docs/dev/where-things-live.md`.
 
@@ -671,10 +671,10 @@ a `DeprecationWarning`; they are removed in v1.0.
 | --------------------------------------- | ------------------------------------------------ | -------------------- |
 | `SEDModel.from_groups(...)`             | `SEDModel.build(...)`                            | Removed 2026-05-23   |
 | `Parameters.from_groups(...)`           | `tengri.parse_groups(...)` or `SEDModel.build(...)` | Removed 2026-05-24   |
-| `SEDComponent.publishes()`              | `SEDComponent.outputs()`                         | Both work; old warns |
-| `SEDComponent.requires()`               | `SEDComponent.inputs()`                          | Both work; old warns |
-| `SEDComponent.requires_optional()`      | `SEDComponent.optional_inputs()`                 | Both work; old warns |
-| `tengri.protocols.PipelineState`        | `tengri.protocols.ForwardState`                  | Both work (soft alias) |
+| `SEDComponent.publishes()`              | `SEDComponent.outputs()`                         | Old name removed |
+| `SEDComponent.requires()`               | `SEDComponent.inputs()`                          | Old name removed |
+| `SEDComponent.requires_optional()`      | `SEDComponent.optional_inputs()`                 | Old name removed |
+| `tengri.protocols.PipelineState`        | `tengri.protocols.ForwardState`                  | Old name removed |
 | `InferenceContext.loss_fn`              | `InferenceContext.neg_log_posterior_fn`          | Both work; old warns |
 
 Rationale and out-of-scope items are documented in the plan at
@@ -1495,7 +1495,7 @@ pre-existing bug this change fixes as a side effect of giving the override
 somewhere unambiguous to land. Every dust-attenuation publisher now also
 publishes a `log_L_absorbed` / `L_absorbed` companion pair that never moves
 with `dust_eta_balance` or a declared `dust_log_L_ir`, and the three readers
-— `pred.l_dust_absorbed`, the legacy `predict_sed_quantities` bridge in
+— `pred.l_dust_absorbed`, the `_predict_sed_quantities` bridge in
 `component_factory.py`, and the AGN CIGALE fracAGN torus coupling
 (`agn_ir_frac > 0`) — were repointed to it.
 

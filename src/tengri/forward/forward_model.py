@@ -466,14 +466,6 @@ class ForwardModel(_ModelRuntime):
             template_data=template_data,
         )
 
-    def predict_photometry_components(self, params):
-        """Delegate to :meth:`SEDModel.predict_photometry_components` on the inner SED."""
-        return self._inner_sed_for_delegation()._photometry_via_state(params)
-
-    def predict_spectrum_components(self, params, wave_obs=None):
-        """Delegate to :meth:`SEDModel.predict_spectrum_components` on the inner SED."""
-        return self._inner_sed_for_delegation()._spectrum_via_state(params, wave_obs=wave_obs)
-
     def predict_line_fluxes(self, params, target_wavelengths=None, **kwargs):
         """Delegate to :meth:`SEDModel.predict_line_fluxes` on the inner SED.
 
@@ -527,25 +519,9 @@ class ForwardModel(_ModelRuntime):
         """Delegate to :meth:`SEDModel._predict_state_scaled` on the inner SED."""
         return self._inner_sed_for_delegation()._predict_state_scaled(params, *args, **kwargs)
 
-    def predict_derived(self, params):
-        """Delegate to :meth:`SEDModel.predict_derived` on the inner SED."""
-        return self._inner_sed_for_delegation()._predict_derived(params)
-
     def predict_sfh(self, params, *args, **kwargs):
         """Delegate to :meth:`SEDModel.predict_sfh` on the inner SED."""
         return self._inner_sed_for_delegation().predict_sfh(params, *args, **kwargs)
-
-    def predict_sfh_quantities(self, params, *args, **kwargs):
-        """Delegate to :meth:`SEDModel.predict_sfh_quantities` on the inner SED."""
-        return self._inner_sed_for_delegation()._predict_sfh_quantities(params, *args, **kwargs)
-
-    def predict_rest_sed(self, params, *args, **kwargs):
-        """Delegate to :meth:`SEDModel.predict_rest_sed` on the inner SED."""
-        return self._inner_sed_for_delegation()._predict_rest_sed(params, *args, **kwargs)
-
-    def predict_magnitudes(self, params):
-        """Delegate to :meth:`SEDModel.predict_magnitudes` on the inner SED."""
-        return self._inner_sed_for_delegation()._predict_magnitudes(params)
 
     def xi_to_params(self, xi):
         """Delegate to :meth:`SEDModel.xi_to_params` on the inner SED."""

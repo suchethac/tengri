@@ -2,7 +2,7 @@
 """#2640: every published SFR history is bounded to [0, age(z)] and carries the formed mass.
 
 The stellar component's ``sfr_history`` and the ``SEDModel`` routes
-(``predict_sfh``, ``predict_sfh_quantities``) publish ONE history: windowed to
+(``predict_sfh``, ``_predict_sfh_quantities``) publish ONE history: windowed to
 the support by putting a node exactly at ``age(z)`` (nodes beyond collapse onto
 it) and rescaled by a single factor, so the PLAIN integral over the published
 grid equals ``10**log_mstar_formed`` (float precision on the native grid), no

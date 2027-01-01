@@ -1116,9 +1116,8 @@ def state_to_sfh_quantities(state: Any):
     :class:`StellarSEDComponent` (``log_mstar``, ``log_mstar_formed``,
     ``sfr_10myr``, ``sfr_100myr``, ``sfh_grid_lbt_yr``, ``sfr_history``,
     ``log_metallicity_history``) and packages them in the legacy
-    NamedTuple shape so existing code reading
-    ``predict_sfh_quantities(...).stellar_mass`` keeps working when
-    sourced from the orchestrator path.
+    NamedTuple shape so existing code reading ``.stellar_mass`` off the
+    NamedTuple keeps working when sourced from the orchestrator path.
 
     Parameters
     ----------
@@ -1149,7 +1148,7 @@ def state_to_sfh_quantities(state: Any):
     log_mstar_formed = jnp.asarray(derived["log_mstar_formed"])
     # The *honest* surviving mass: NaN when the SSP grid has no mass-remaining
     # table, rather than ``log_mstar``'s silent fallback to the formed mass (which
-    # asserts zero mass loss). ``predict_sfh_quantities`` already returned NaN
+    # asserts zero mass loss). ``_predict_sfh_quantities`` already returned NaN
     # here; this path returned the formed mass, and the two had drifted apart
     # under one name (#1131). sSFR below keeps the fallback on purpose, see there.
     log_mstar_surviving = jnp.asarray(derived["log_mstar_surviving"])
@@ -1211,9 +1210,8 @@ def state_to_sed_quantities(state: Any):
     UV/break diagnostics from ``state.sed_intrinsic`` and
     ``state.wave``. Fields that the orchestrator does not yet publish
     or that require luminosity-weighting infrastructure are returned
-    as ``NaN``, callers that need them should keep using
-    :meth:`SEDModel.predict_sed_quantities` until the orchestrator
-    bridge is extended.
+    as ``NaN``; the complete user-facing surface is the property
+    catalog, :meth:`SEDModel.predict_properties`.
 
     Parameters
     ----------
@@ -1279,7 +1277,7 @@ def state_to_sed_quantities(state: Any):
     derived = state.derived
     l_dust_absorbed = derived_luminosity_lsun(derived, "L_absorbed", "log_L_absorbed")
     # L_TIR uses the legacy semantics (integration of the SED over the
-    # 8–1000 μm window) for parity with ``predict_sed_quantities``,
+    # 8–1000 μm window) for parity with the ``l_tir`` property,
     # not the orchestrator's energy-balance ``L_ir`` derived key;
     # the two agree when the wavelength grid extends to FIR but
     # differ on UV/optical-only grids (where the IR window is empty
@@ -1624,12 +1622,12 @@ def state_to_emission_lines(state: Any):
     [O III] 4363, ...).
 
     Dust attenuation: this helper returns the *intrinsic* line luminosities;
-    it does not attenuate them. ``SEDModel.predict_emission_lines`` applies
+    it does not attenuate them. ``model.predict(params).lines`` applies
     the dust screen afterward, via ``SEDModel._attenuate_line_catalog`` (which
     dispatches to the configured dust component's own
     ``attenuate_line_catalog``, #2223) when the chain published no
     already-attenuated catalog. Direct callers of this helper wanting
-    observed values should go through ``model.predict_emission_lines``
+    observed values should go through ``model.predict(params).lines``
     rather than reddening ``all_lums`` by hand.
 
     Returns

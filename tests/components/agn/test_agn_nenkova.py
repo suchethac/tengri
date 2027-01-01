@@ -305,7 +305,7 @@ def _has_real_ssp() -> bool:
 @pytest.mark.regression_bug
 @pytest.mark.skipif(not _has_real_ssp(), reason="default SSP grid not available")
 def test_agn_tau_threads_through_model_layer() -> None:
-    """End-to-end: varying ``agn_tau`` through ``predict_rest_sed`` changes the
+    """End-to-end: varying ``agn_tau`` through ``predict().rest_sed()`` changes the
     mid-IR torus SED and yields a finite, non-zero gradient.
 
     Regression for the forward-layer param allowlist (sed_model / nonstell):
@@ -343,10 +343,10 @@ def test_agn_tau_threads_through_model_layer() -> None:
         redshift=tengri.Fixed(0.05),
     )
     p = dict(model.spec.sample(jax.random.PRNGKey(0)))
-    wave = np.asarray(model.predict_rest_sed(p).wavelength)
+    wave = np.asarray(model.predict(p).wave_rest)
     mir = (wave > 5e4) & (wave < 4e5)  # 5-40 um torus bump
-    sed_lo = np.asarray(model.predict_rest_sed({**p, "agn_tau": jnp.float64(10.0)}).sed)
-    sed_hi = np.asarray(model.predict_rest_sed({**p, "agn_tau": jnp.float64(140.0)}).sed)
+    sed_lo = np.asarray(model.predict({**p, "agn_tau": jnp.float64(10.0)}).rest_sed())
+    sed_hi = np.asarray(model.predict({**p, "agn_tau": jnp.float64(140.0)}).rest_sed())
     rel = np.linalg.norm(sed_hi[mir] - sed_lo[mir]) / (np.linalg.norm(sed_lo[mir]) + 1e-300)
     assert rel > 1e-2, f"agn_tau does not affect the MIR SED (rel change {rel:.2e})"
 
@@ -355,7 +355,7 @@ def test_agn_tau_threads_through_model_layer() -> None:
     # Issue #1851: Evaluate at tau=25.0 (off-node, uniform-spacing interval)
     # where the gradient is C1 and FD converges to autodiff.
     grad = assert_grad_matches_fd(
-        lambda t: jnp.sum(model.predict_rest_sed({**p, "agn_tau": t}).sed),
+        lambda t: jnp.sum(model._predict_rest_sed({**p, "agn_tau": t}).sed),
         jnp.float64(25.0),
     )
     assert jnp.isfinite(grad) and float(grad) != 0.0
