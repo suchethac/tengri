@@ -177,8 +177,8 @@ class PopulationPosterior:
         Posterior mean of shared PSD params (computed from shared_samples).
     individual_samples : list of dict, optional
         Per-galaxy posterior samples. Each element is a dict with per-galaxy
-        parameter names as keys. If None, individual posteriors are not stored
-        (for memory efficiency).
+        parameter names as keys, in physical units. None when the method does
+        not keep per-galaxy draws (the CorrelatedFieldMaker geoVI path).
     method : str
         Inference method used (e.g., "Hierarchical EVI (JIT)").
     wall_time_s : float
@@ -254,12 +254,18 @@ class PopulationPosterior:
 
         # Flat draws: the per-galaxy arrays are one chain-concatenated series.
         shared = {k: np.ravel(v) for k, v in self.shared_samples.items()}
+        # The fit names the PSD block without its prefix; the model needs the full names.
+        full = {
+            "psd_sigma": "sfh_field_psd_sigma",
+            "psd_tau_myr": "sfh_field_psd_tau_myr",
+            "psd_xi": "sfh_field_xi",
+        }
         posts = [
             Posterior(
                 # The per-galaxy block is NOT a complete parameter set on its own:
                 # the shared PSD hyperparameters live in `shared_samples`. Merge
                 # them, per-galaxy values winning on any key collision.
-                samples={**shared, **samp},
+                samples={full.get(k, k): v for k, v in {**shared, **samp}.items()},
                 params={},
                 method=self.method,
                 wall_time_s=0.0,
@@ -2391,9 +2397,26 @@ class PopulationFitter:
             print(f"  Hierarchical geoVI complete in {wall_time:.1f}s, {n_post} samples")
             print(f"  σ_PSD = {s['psd_sigma']:.2f}, τ_PSD = {s['psd_tau_myr']:.1f} Myr")
 
+        stacked = {
+            leaf: jnp.stack([d[leaf] for d in all_sample_dicts])
+            for leaf in all_sample_dicts[0]
+            if leaf.startswith("gal_")
+        }
+        individual_samples = []
+        for g in range(n_gal):
+            # The likelihood above maps with to_bounded, so the draws must too.
+            gal_samples = {
+                name: to_bounded(stacked[f"gal_{name}"][:, g], *bounds[name])
+                for name in free_names
+            }
+            if stochastic:
+                gal_samples["psd_xi"] = stacked["gal_psd_xi"][:, g]
+            individual_samples.append(publish_physical(gal_samples, self._template.spec))
+
         return PopulationPosterior(
             shared_samples=shared_samples,
             shared_params=shared_params,
+            individual_samples=individual_samples,
             method="Hierarchical geoVI",
             wall_time_s=wall_time,
             diagnostics={
@@ -2401,6 +2424,7 @@ class PopulationFitter:
                 "n_iterations": n_iterations,
                 "n_samples": n_post,
             },
+            _model=self._template,
         )
 
     def _run_raytrace(
@@ -2421,7 +2445,10 @@ class PopulationFitter:
         Flattens all shared + per-galaxy params into one vector and
         runs the Ray Tracing Sampler. Works for moderate N (~10-50 gal).
         """
-        from tengri.inference._hierarchical_flat import build_flat_problem
+        from tengri.inference._hierarchical_flat import (
+            _publish_individual_samples,
+            build_flat_problem,
+        )
         from tengri.inference.backends.mcmc.raytrace import sample_raytrace
 
         # ONE definition of the hierarchical posterior, shared with every other
@@ -2504,6 +2531,14 @@ class PopulationFitter:
             "psd_tau_myr": shared_arr[:, 1],
         }
         shared_params = {k: float(jnp.mean(v)) for k, v in shared_samples.items()}
+        # Same rows as `shared_samples`: both come from the post-burn-in chain.
+        individual_samples = _publish_individual_samples(
+            chain,
+            prob.unravel,
+            spec=self._spec,
+            free_names=self._free_names,
+            n_galaxies=n_gal,
+        )
 
         if verbose:
             print(
@@ -2517,6 +2552,7 @@ class PopulationFitter:
         return PopulationPosterior(
             shared_samples=shared_samples,
             shared_params=shared_params,
+            individual_samples=individual_samples,
             method="Hierarchical Ray Tracing",
             wall_time_s=wall_time,
             diagnostics={
@@ -2532,4 +2568,5 @@ class PopulationFitter:
                 "step_size": float(step_size),
                 "D_total": D,
             },
+            _model=self._template,
         )

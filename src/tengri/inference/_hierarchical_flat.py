@@ -72,6 +72,7 @@ from tengri.inference.sampling.guards import (  # noqa: F401  (re-exported guard
     _require_psd_curvature,
 )
 from tengri.inference.sampling.target import FlatTarget, LatentLayout
+from tengri.parameters.group_transforms import publish_physical
 from tengri.utils.transforms import to_bounded, to_unbounded
 
 __all__ = ["FlatProblem", "build_flat_problem", "run_flat_sampler"]
@@ -556,6 +557,19 @@ def _physical_map(spec, free_names):
     return physical
 
 
+def _publish_individual_samples(latents, unravel, *, spec, free_names, n_galaxies):
+    """Return one physical-units draw dict per galaxy, with rows in the order of ``latents``."""
+    latents = jax.vmap(unravel)(latents)
+    physical = _physical_map(spec, free_names)
+    individual_samples = []
+    for g in range(n_galaxies):
+        gal_samples = {name: physical[name](latents["gal"][name][:, g]) for name in free_names}
+        if "gal_xi" in latents:
+            gal_samples["psd_xi"] = latents["gal_xi"][:, g]
+        individual_samples.append(publish_physical(gal_samples, spec))
+    return individual_samples
+
+
 def run_flat_sampler(
     fitter,
     method,
@@ -832,6 +846,15 @@ def run_flat_sampler(
     shared_samples = {"psd_sigma": shared_arr[..., 0], "psd_tau_myr": shared_arr[..., 1]}
     shared_params = {k: float(jnp.mean(v)) for k, v in shared_samples.items()}
 
+    # Rows follow the chain-concatenated order of ``shared_samples`` once raveled.
+    individual_samples = _publish_individual_samples(
+        chain,
+        prob.unravel,
+        spec=fitter._spec,
+        free_names=fitter._free_names,
+        n_galaxies=fitter.n_galaxies,
+    )
+
     if verbose:
         print(
             f"  Complete in {wall_time:.1f}s. "
@@ -842,6 +865,7 @@ def run_flat_sampler(
     return PopulationPosterior(
         shared_samples=shared_samples,
         shared_params=shared_params,
+        individual_samples=individual_samples,
         method=f"Hierarchical {method}",
         wall_time_s=wall_time,
         diagnostics={
@@ -852,4 +876,5 @@ def run_flat_sampler(
             "n_chains": int(result.draws.shape[0]),
             **extra,
         },
+        _model=fitter._template,
     )
