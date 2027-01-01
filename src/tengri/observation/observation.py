@@ -2956,14 +2956,17 @@ class Observation:
         # ── Dust attenuation on the pixel grid ──────────────────────────
         # A spectrum pixel is a single wavelength, so transmission T(λ_pix)
         # is exact, no Taylor moment (contrast predict_via_precomp). Dust
-        # attenuates the stellar + nebular-continuum bucket; AGN carries its
-        # own attenuation and is added unattenuated.
+        # attenuates the stellar + nebular-continuum bucket. An AGN the galaxy dust
+        # screens arrives already reddened under its own key; any other is added as is.
         stellar_phi = state.derived.get("stellar_spec_lnu_precomp")
         stellar_phi = stellar_phi if stellar_phi is not None else jnp.zeros_like(total_spec_lnu)
         nebular_phi = state.derived.get("nebular_spec_lnu_precomp")
         nebular_phi = nebular_phi if nebular_phi is not None else jnp.zeros_like(total_spec_lnu)
         dust_attenuable = stellar_phi + nebular_phi
         unattenuated = total_spec_lnu - dust_attenuable
+        agn_screened = state.derived.get("agn_spec_lnu_attenuated_precomp")
+        if agn_screened is not None:
+            unattenuated = unattenuated - state.derived["agn_spec_lnu_precomp"] + agn_screened
 
         t_bc = state.derived.get("dust_spec_bc_transmission_precomp")
         t_diff = state.derived.get("dust_spec_diff_transmission_precomp")
