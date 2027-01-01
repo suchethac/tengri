@@ -4159,6 +4159,7 @@ class SEDModel(_ModelRuntime):
         param_map_deltas.append(self._init_metallicity(spec))
         self._validate_metallicity_bounds(spec.untied(), ssp_data)
         self._refuse_falling_metallicity_history(spec.untied())
+        self._refuse_psb_two_step_without_burst_age(spec.untied())
         self._warn_young_top_metallicity(spec.untied(), ssp_data)
         self._refuse_alpha_fe_without_alpha_axis(spec.untied(), ssp_data)
         self._warn_alpha_fe_unconstrained(spec.untied(), ssp_data)
@@ -5108,6 +5109,21 @@ class SEDModel(_ModelRuntime):
         )
 
     @staticmethod
+    def _refuse_psb_two_step_without_burst_age(spec):
+        """Refuse ``psb_two_step`` unless the PSB burst-age parameter is in the spec."""
+        if spec.met_mode != "psb_two_step":
+            return
+        if "sfh_psb_burstage_gyr" in spec._distributions:
+            return
+        sfh_used = "+".join(spec.mean_sfh_type)
+        raise ParameterError(
+            f"met={{'type': 'psb_two_step'}}: the star formation history used is "
+            f"{sfh_used!r}, which has no burst age for the metallicity step. "
+            "Use met={'type': 'two_step'} and its step_age_gyr, or "
+            "sfh={'type': 'psb'}."
+        )
+
+    @staticmethod
     def _warn_chem_evol_off_grid(spec, grid_lo_zsol, grid_hi_zsol):
         """Warn when the present-day ``chem_evol`` metallicity can leave the SSP grid (#4407)."""
         from tengri.components.stellar.sfh.chemical_evolution import present_day_logzsol
@@ -5169,12 +5185,13 @@ class SEDModel(_ModelRuntime):
     def _warn_sfh_weakly_constrained(self, spec):
         """Warn once per build when a weakly constrained SFH family is free on photometry (#3871).
 
-        ``tsnorm``, ``lnorm`` and ``continuity`` did not converge on photometry alone at the
-        default sampler budget in the default-budget sweep (R-hat above 1.01 and/or
-        divergences above 1%). Not tested with a spectrum, line fluxes, line ratios or spectral
-        indices. Quiet when the observation has any of those, cannot do photometry, the mean SFH
-        is any other family, or no shape parameter of the family is free (``log_total_mass`` alone
-        does not count), the way :meth:`_warn_alpha_fe_unconstrained` judges a free parameter.
+        ``tsnorm``, ``lnorm`` and ``continuity`` did not converge on photometry alone on
+        both seeds tried at any budget up to 4 x (1000 + 2000), target acceptance 0.85 (R-hat
+        above 1.01 and/or divergences above 1%). Not tested with a spectrum, line fluxes, line
+        ratios or spectral indices. Quiet when the observation has any of those, cannot do
+        photometry, the mean SFH is any other family, or no shape parameter of the family is free
+        (``log_total_mass`` alone does not count), the way :meth:`_warn_alpha_fe_unconstrained`
+        judges a free parameter.
         """
         from tengri.components.stellar.sfh.registry import SFH_REGISTRY
 
@@ -5208,8 +5225,9 @@ class SEDModel(_ModelRuntime):
         text = (
             f"The {label} star-formation history has free shape parameters and is fitted to "
             "photometry only: its shape is weakly constrained, and at the default sampler "
-            "settings the chains typically do not reach R-hat < 1.01 with at most 1% "
-            "divergences (#3871). This was not tested with a spectrum."
+            "settings the chains may not reach R-hat < 1.01 with at most 1% divergences "
+            "(#3871). Check rhat() and effective_sample_size() on the result. This was not "
+            "tested with a spectrum."
         )
         warn_measured(
             text,
@@ -11670,7 +11688,8 @@ class SEDModel(_ModelRuntime):
         Notes
         -----
         **JIT-compatible**: yes, :func:`run_components` and every
-        adapter's ``apply`` are pure JAX.
+        adapter's ``apply`` are pure JAX; ``observables_only`` and
+        ``physical_sed`` must be static Python bools.
 
         ``self.spec.mean_sfh_type`` is a list (e.g. ``["tsnorm"]``,
         ``["dpl", "field"]``); the first entry is the mean SFH model,
