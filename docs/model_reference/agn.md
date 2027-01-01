@@ -8,7 +8,7 @@
 
 Existing SED-fitting codes each cover a subset of AGN physics: X-CIGALE (Yang et al. 2020, 2022) provides an $\alpha_{\rm ox}$ disc--corona bridge, SKIRTOR torus, and polar dust but no AGN-ionized emission lines; BEAGLE-AGN (Vidal-Garcı́a et al. 2024) uses CLOUDY grids to predict NLR emission but fixes nitrogen abundance; AGNfitter-rX (Martı́nez-Ramı́rez et al. 2024) provides flexible torus and radio backends but no nebular emission; Synthesizer (Lovell et al. 2025) introduces an emission-tree architecture but is a forward-modeling code without fitting infrastructure (see Table {ref}`4 <tab-agn-comparison>` for a detailed comparison).
 
-tengri's unified AGN framework synthesizes these capabilities into a single, modular, differentiable pipeline. The guiding principle is *causal energy flow with backend-swappable nodes*: the accretion engine ($M_{\rm BH}$, $\dot{m}$) sets the bolometric luminosity, photons propagate outward through successive emission zones, and at each zone the radiation is decomposed into incident, nebular, transmitted, and escaped channels. Every zone is served by an interchangeable backend, and presets wire backends together to reproduce existing codes' configurations. The emission-tree architecture follows Synthesizer (Lovell et al. 2025); disc physics from qsosed/RELAGN (Kubota and Done 2018; Hagen and Done 2023); the $\alpha_{\rm ox}$ bridge and polar dust from X-CIGALE; the CAT3D-Wind torus from AGNfitter-rX; the Feltre NLR grids from BEAGLE-AGN, all reimplemented in pure JAX for differentiability. The AGN parameters are differentiable through JAX.
+tengri's unified AGN framework synthesizes these capabilities into a single, modular, differentiable pipeline. The guiding principle is *causal energy flow with backend-swappable nodes*: the accretion engine ($M_{\rm BH}$, $\dot{m}$) sets the bolometric luminosity, photons propagate outward through successive emission zones, and at each zone the radiation is decomposed into incident, nebular, transmitted, and escaped channels. Every zone is served by an interchangeable backend, and the backends can be combined to match the configurations of existing codes. The emission-tree architecture follows Synthesizer (Lovell et al. 2025); disc physics from qsosed/RELAGN (Kubota and Done 2018; Hagen and Done 2023); the $\alpha_{\rm ox}$ bridge and polar dust from X-CIGALE; the CAT3D-Wind torus from AGNfitter-rX; the Feltre NLR grids from BEAGLE-AGN, all reimplemented in pure JAX for differentiability. The AGN parameters are differentiable through JAX.
 
 (app-unified-agn)=
 
@@ -136,15 +136,17 @@ The precomputed `nthcomp` templates replaced an earlier analytic approximation t
 
 ## ADAF Model for Low-Luminosity AGN
 
-At sub-Eddington accretion rates ($\dot{m} \lesssim 0.01$), the inner accretion flow transitions from a geometrically thin, optically thick disc to an advection-dominated accretion flow (ADAF) in which most of the viscously dissipated energy is advected into the black hole rather than radiated (Narayan and Yi 1994; Mahadevan 1997). The tengri ADAF backend implements a three-component spectral model:
+At sub-Eddington accretion rates ($\dot{m} \lesssim 0.01$), the inner accretion flow transitions from a geometrically thin, optically thick disc to an advection-dominated accretion flow (ADAF) in which most of the viscously dissipated energy is advected into the black hole rather than radiated (Narayan and Yi 1994; Mahadevan 1997). The `adaf` backend implements the analytic spectrum of Mahadevan (1997), which has three components:
 
-1.  **Synchrotron** (radio/mm): self-absorbed ($L_\nu \propto \nu^{2}$, Rayleigh--Jeans) below the self-absorption frequency $\nu_{\rm sa}$, transitioning to optically thin ($L_\nu \propto \nu^{1/3}\,\exp(-\nu/\nu_c)$) above it (Mahadevan 1997, Eqs. 19--25). The peak frequency $\nu_p \propto m^{-1/2}\,\dot{m}^{1/2}\,T_e^2\,r_{\rm min}^{-5/4}$ (Eq. 24) places the peak in the sub-mm band for typical SMBH masses. The magnetic pressure fraction $\beta$ controls the synchrotron emission strength.
+1.  **Synchrotron** (radio to sub-mm): $L_\nu \propto \nu^{2/5}$ up to the self-absorption peak $\nu_p \propto m^{-1/2}\,\dot{m}^{1/2}\,T_e^2\,r_{\rm min}^{-5/4}$ (Mahadevan 1997, Eqs. 21--22), which lies in the sub-mm band for typical SMBH masses. The spectrum is cut off exponentially below the peak frequency of the outermost radius.
 
-2.  **Bremsstrahlung** (X-ray): $L_\nu \propto \exp(-h\nu/kT_e)$, spectrally flat below the exponential cutoff (Mahadevan 1997, Eq. 30). The electron temperature is solved self-consistently from the coupled ion--electron energy balance (Mahadevan 1997, §5.1); the approximate scaling is $T_e \sim 10^{9}$--$10^{10}$ K, where $\delta$ (the fraction of viscous energy directly heating electrons, typically $\delta \sim 0.01$) and $\dot{m}$ set the equilibrium.
+2.  **Inverse Compton** (sub-mm to hard X-ray): $L_\nu \propto \nu^{-\alpha_c}$ above $\nu_p$, joined continuously to the synchrotron peak and cut off near $h\nu = 3kT_e$. The slope is $\alpha_c = -\ln\tau_{\rm es}/\ln A$, where $A = 1 + 4\theta_e + 16\theta_e^2$ is the mean amplification factor per scattering and $\theta_e = kT_e/m_e c^2$ (Mahadevan 1997, Eqs. 31--34).
 
-3.  **Inverse Compton** (hard X-ray): $L_\nu \propto \nu^{-\alpha_c}$, where $\alpha_c = -\ln\tau_{\rm es}/\ln A$ is the Compton spectral slope, $A = 1 + 4\theta_e + 16\theta_e^2$ is the mean amplification factor per scattering, and $\theta_e = kT_e/m_e c^2$ (Mahadevan 1997, Eqs. 33--34). Comptonization dominates bremsstrahlung in the sub-mm to X-ray band when $\alpha_c < 1$ (high $\dot{m}$).
+3.  **Bremsstrahlung** (X-ray): $L_\nu \propto \exp(-h\nu/kT_e)$, spectrally flat below the exponential cutoff (Mahadevan 1997, Eq. 30).
 
-The outer disc remains as a standard Shakura--Sunyaev disc truncated at a transition radius $r_{\rm tr}$ (in gravitational radii), which is a free parameter. The total ADAF luminosity scales as $L_{\rm ADAF} \sim L_{\rm bol}\,r_{\rm ISCO}/r_{\rm tr}$: larger truncation radii produce weaker ADAF emission and stronger outer disc emission. This model is appropriate for low-luminosity AGN (LINERs, FR I radio galaxies), where the standard thin-disc model over-predicts the UV/optical emission.
+The electron temperature follows from the balance between electron heating and the three cooling processes. Three parameters shape the flow: the viscosity `agn_adaf_alpha`, the ratio of gas to total pressure `agn_adaf_beta` (the magnetic fraction is $1-\beta$), and the fraction of the viscous energy that heats electrons directly, `agn_adaf_delta`.
+
+`agn_log_lbol` is the radiated luminosity of the flow, and the accretion rate is derived from it, with an upper limit at the critical rate $\dot{m}_{\rm crit} \simeq 0.28\,\alpha^2$ above which the solution does not exist. The spectrum is normalized so that its integral equals `agn_log_lbol`. The backend is the ADAF alone: it has no outer thin disc and no truncation radius, and almost no continuum at 5100 Å. Blocks that are scaled by the 5100 Å continuum should not be combined with it. The model is appropriate for low-luminosity AGN (LINERs, FR I radio galaxies), where the standard thin-disc model over-predicts the UV/optical emission.
 
 (app-kyconv-relagn)=
 
@@ -190,11 +192,11 @@ Table {ref}`2 <tab-agn-backends>` lists the available backends at each node. Ea
 | Disc | `powerlaw` | 2 | --- | $f_\nu \propto \nu^\alpha e^{-h\nu/kT_{\max}}$ |
 |  | `schartmann2005` | 1 | Schartmann et al. (2005) | Broken power law of CIGALE `skirtor2016` `disk_type = 1`; slope offset `agn_cigale_disk_delta` |
 |  | `multicolor` | 0 | --- | Shakura--Sunyaev with spin |
-|  | `kubota_done` | 7 | Kubota and Done (2018) | Three-zone disc with its own hot corona; takes no separate X-ray block |
+|  | `kubota_done` | 6 | Kubota and Done (2018) | Three-zone disc with its own hot corona; takes no separate X-ray block |
 |  | `relagn` | 0 | RELAGN (Hagen and Done 2023) | Full K&D with GR corrections |
-|  | `adaf` | 3 | --- | ADAF + truncated disc for LLAGN |
+|  | `adaf` | 3 | Mahadevan (1997) | ADAF alone, no outer thin disc; for low-luminosity AGN |
 |  | `adaf_lopez2024` | 1 | CIGALE `skirtor2016` `disk_type = 2` (López et al. 2024) | ADAF-to-thin-disc blend; weight `agn_cigale_adaf_delta` in [0, 1] (0 = ADAF, default), not clipped |
-|  | `qsogen` | 0 | Temple et al. (2021) | Empirical quasar SED with emission lines |
+|  | `qsogen` | 0 | Temple et al. (2021) | Empirical broken power-law continuum; its emission lines are the `qsogen` BLR backend |
 |  | `slone_netzer` | 0 | Slone and Netzer (2012) | Tabulated thin disc, as in AGNfitter-rX |
 |  | `kd18_agnfitter` | 0 | Kubota and Done (2018) | Tabulated three-zone disc of AGNfitter-rX, hot corona included |
 |  | `kd18_agnfitter_warmindex` | 1 | Kubota and Done (2018) | As `kd18_agnfitter`, with the warm Comptonization index `agn_gamma_warm` as a third axis |
@@ -264,25 +266,24 @@ Each multiplies the AGN spectrum by $10^{-0.4 A_\lambda}$:
 
 #### Presets.
 
-Table {ref}`3 <tab-agn-presets>` lists pre-registered configurations that reproduce the model choices of several existing codes. Each preset selects a specific backend at every tree node; users can also override individual backends within a preset to create hybrid configurations.
+Three functions in `tengri.recipes` return a complete AGN model configuration for `SEDModel.build(**...)`: `recipes.agn_panchromatic`, `recipes.composable_agn` and `recipes.unified_agn`. Individual blocks can be replaced in the returned dictionary.
+
+Table {ref}`3 <tab-agn-presets>` lists single names that stand for a choice of blocks. These names are deprecated: `agn={'type': 'adaf'}` builds the combination below and raises a `DeprecationWarning`. Name the blocks in an `agn={'type': 'composable', ...}` dictionary instead.
 
 (tab-agn-presets)=
 
-| Preset | Disc | Torus |
-|:---|:---|:---|
-| `simple` | power-law | simple (single-temperature) |
-| `standard` | multi-color (Shakura-Sunyaev) | two-temperature |
-| `multicolor_agn` | multi-color + spin | two-temperature |
-| `kubota_done_full` | K&D 3-zone disc | two-temperature |
-| `skirtor` | power-law | SKIRTOR clumpy torus |
-| `adaf` | ADAF + truncated disc | simple |
-| `unified_nlr_blr` | K&D 3-zone + NLR/BLR | two-temperature + polar dust |
+| Preset | Disc | Torus | Other blocks |
+|:---|:---|:---|:---|
+| `multicolor_agn` | `multicolor` | `silva04` | --- |
+| `kubota_done`, `kubota_done_full` | `kubota_done` | `silva04` | --- |
+| `silva04` | `powerlaw` | `silva04` | --- |
+| `cat3d_wind` | `powerlaw` | `cat3d_wind` | --- |
+| `adaf` | `adaf` | `silva04` | --- |
+| `relagn` | `relagn` | `silva04` | --- |
+| `skirtor` | `skirtor` | `skirtor` | --- |
+| `qsogen` | `qsogen` | `qsogen` | BLR `qsogen`, Balmer continuum `qsogen_balmer`, attenuation `qsogen_smc` |
 
-: AGN emission presets. Each row selects a backend at every emission-tree node.
-
-#### Additional presets.
-
-The backend architecture supports additional preset configurations that reproduce the model choices of X-CIGALE (Yang et al. 2022), BEAGLE-AGN (Vidal-Garcı́a et al. 2024), AGNfitter-rX (Martı́nez-Ramı́rez et al. 2024), and the self-consistent disc--corona chain with RELAGN (Hagen and Done 2023).
+: AGN presets and the blocks they select.
 
 #### Comparison with existing codes.
 
@@ -302,7 +303,6 @@ Table {ref}`4 <tab-agn-comparison>` compares tengri's unified AGN framework wit
 | **Fully differentiable (JAX)** | $\checkmark$ | $\times$ | $\times$ | $\times$ | $\sim$ |
 | **Gradient-based inference** | $\checkmark$ | $\times$ | $\times$ | $\times$ | $\times$ |
 | HII + NLR simultaneous fitting | $\checkmark$ | $\times$ | $\checkmark$ | $\times$ | $\times$ |
-| **Unified preset system** | $\checkmark$ | $\times$ | $\times$ | $\times$ | $\times$ |
 | Multiple NLR backends | $\checkmark$ | $\times$ | $\times$ | $\times$ | $\times$ |
 
 : Comparison of AGN modeling capabilities across SED-fitting codes. $\checkmark$ = built-in, $\sim$ = partial or external, $\times$ = not available.
@@ -358,7 +358,7 @@ Table {ref}`5 <tab-nlr-comparison>` summarizes the key differences between teng
 | Dust-to-metal $\xi_d$ | Not modeled | Free parameter |
 | Differentiable | Yes (JAX) | No |
 | Gradient-based sampling | Yes | No |
-| NLR backend choices | Analytic, Feltre, Cue, Synthesizer | Feltre |
+| NLR backend choices | Analytic, Feltre, Cue, Synthesizer (two grids) | Feltre |
 
 : Comparison of AGN nebular emission approaches.
 

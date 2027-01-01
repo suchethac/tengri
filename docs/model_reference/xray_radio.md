@@ -73,7 +73,7 @@ $$ (eq-xrb)
 
 Two values of `xray={'type': ...}` use the relations above with fewer controls. Both emit only above 0.1 keV ($\lambda < 124$ Å), have no viewing-angle dependence, and give no corona when the model has no AGN.
 
-- `agn_xray_corona` is the AGN corona alone, without X-ray binaries or hot gas. It reads `xray_gamma_agn`, `xray_delta_alpha_ox` and `xray_E_cut`, and applies no absorption.
+- `agn_xray_corona` is the AGN corona alone, without X-ray binaries or hot gas. It reads `xray_gamma_agn`, `xray_delta_alpha_ox` and `xray_E_cut`, and is absorbed by a fixed column of $N_{\rm H} = 10^{20}$ cm$^{-2}$.
 - `xray_aird` is the sum of X-ray binaries, hot gas and the corona. The corona sits exactly on the Just et al. (2007) relation with a 300 keV cutoff. It reads `xray_gamma_hmxb`, `xray_gamma_lmxb`, `xray_gamma_agn`, the offsets `xray_det_hmxb` and `xray_det_lmxb` from the mean binary relations [dex], and `xray_log_nh`, the column density that absorbs the corona only.
 
 ### X-ray band filters
