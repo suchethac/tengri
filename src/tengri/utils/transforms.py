@@ -14,6 +14,7 @@ import jax
 import jax.numpy as jnp
 
 
+@jax.jit
 def _norm_cdf(x):
     """Standard normal CDF Φ(x), keeping the lower tail."""
     z = x / jnp.sqrt(2.0)

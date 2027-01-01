@@ -33,8 +33,9 @@ def test_float32_uniform_lower_tail_gradient_is_finite_and_positive():
 def test_float64_norm_cdf_is_the_erf_form_above_the_tail_and_exact_in_it():
     with jax.enable_x64(True):
         x = jnp.linspace(-4.0, 8.0, 3001)
-        expected = 0.5 * (1.0 + jax.scipy.special.erf(x / jnp.sqrt(2.0)))
-        assert jnp.array_equal(_norm_cdf(x), expected)
+        # Compiled against compiled: eager code rounds differently in the last digits.
+        erf_form = jax.jit(lambda x: 0.5 * (1.0 + jax.scipy.special.erf(x / jnp.sqrt(2.0))))
+        assert jnp.array_equal(_norm_cdf(x), erf_form(x))
         for tail in (-4.5, -6.0, -8.0):
             exact = 0.5 * math.erfc(-tail / math.sqrt(2.0))
             assert math.isclose(float(_norm_cdf(tail)), exact, rel_tol=1e-13)
