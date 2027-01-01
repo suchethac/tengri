@@ -3,8 +3,8 @@
 
 Provides a unified interface for computing AGN NLR emission using:
 
-- **cue**: Neural-network emulator (Li et al. 2025) driven by AGN ionizing
-  spectrum parameters.  This is the disc -> Cue -> NLR pipeline (Chain 2).
+- **cue**: Neural-network emulator (Li et al. 2025) driven by a power-law
+  ionizing continuum with its own slope, not by the chosen disc model.
   The recommended and default backend.
 - **feltre**: Feltre, Charlot & Gutkin (2016) CLOUDY photoionization grids.
   Parameterized by power-law slope α, log U_S, log n_H, metallicity Z, and
@@ -30,7 +30,7 @@ Feltre+2016 grid axes (BEAGLE-equivalent):
 +------------------+---------------------------+-------------------+
 | Axis             | Range                     | N points          |
 +==================+===========================+===================+
-| α (EUV slope)    | -2.0, -1.7, -1.4, -1.2   | 4 (discrete)      |
+| α (EUV slope)    | -2.0, -1.7, -1.4, -1.2   | 4 (continuous)    |
 +------------------+---------------------------+-------------------+
 | log U_S          | -5.0 to -1.0              | 9 (continuous)    |
 +------------------+---------------------------+-------------------+
@@ -38,7 +38,7 @@ Feltre+2016 grid axes (BEAGLE-equivalent):
 +------------------+---------------------------+-------------------+
 | Z (metallicity)  | 0.0001 to 0.07            | 16 (continuous)   |
 +------------------+---------------------------+-------------------+
-| ξ_d (dust/metal) | 0.1, 0.3, 0.5             | 3 (discrete)      |
+| ξ_d (dust/metal) | 0.1, 0.3, 0.5             | 3 (continuous)    |
 +------------------+---------------------------+-------------------+
 | **Total**        | 4 × 9 × 3 × 16 × 3        | **5,184 models**  |
 +------------------+---------------------------+-------------------+
@@ -63,8 +63,8 @@ following Charlot & Longhetti (2001).
 This is very different from Cue's 7-parameter ionizing SED description:
 Cue uses 4 segment slopes (``ionspec_index1..4``) in wavelength space plus
 3 log-luminosity ratios between adjacent segments (``ionspec_logLratio1..3``).
-Cue can represent an arbitrary broken power-law, while Feltre is restricted to
-4 choices of a single UV slope.
+Cue can represent an arbitrary broken power-law, while Feltre has a single UV
+slope, interpolated between 4 tabulated values.
 
 Cue vs Feltre+2016 comparison:
 
@@ -72,10 +72,10 @@ Cue vs Feltre+2016 comparison:
 | Feature                    | Feltre+2016 (BEAGLE)      | Cue (tengri default)      |
 +============================+===========================+===========================+
 | Ionizing SED shape         | Single power-law f_ν ~    | 4-segment broken power-   |
-|                            | ν^α; 4 discrete α values  | law; 7 continuous params  |
+|                            | ν^α; one free slope       | law; 7 continuous params  |
 +----------------------------+---------------------------+---------------------------+
-| Free α / slope values      | 4 grid points (-2,-1.7,   | fully continuous via NN   |
-|                            | -1.4,-1.2); nearest-nbr   | interpolation             |
+| Free α / slope values      | continuous; PCHIP between | fully continuous via NN   |
+|                            | -2, -1.7, -1.4 and -1.2   | interpolation             |
 +----------------------------+---------------------------+---------------------------+
 | N emission lines           | 20                        | ~271                      |
 +----------------------------+---------------------------+---------------------------+
@@ -83,9 +83,9 @@ Cue vs Feltre+2016 comparison:
 +----------------------------+---------------------------+---------------------------+
 | UV line coverage           | limited (UV-optical)      | UV to NIR                 |
 +----------------------------+---------------------------+---------------------------+
-| JAX / JIT                  | yes (triweight interp.)   | yes (neural network)      |
+| JAX / JIT                  | yes (PCHIP lookup)        | yes (neural network)      |
 +----------------------------+---------------------------+---------------------------+
-| Differentiable             | yes (C² triweight)        | yes (smooth NN)           |
+| Differentiable             | yes (C¹ PCHIP)            | yes (smooth NN)           |
 +----------------------------+---------------------------+---------------------------+
 | C/O axis                   | no                        | yes (gas_logco)           |
 +----------------------------+---------------------------+---------------------------+
@@ -118,13 +118,13 @@ newer than Feltre+2016 (c13.03).  Key structural differences:
 |                            |                           | 0.5] (type-1 / type-2)   |
 +----------------------------+---------------------------+---------------------------+
 | Ionizing SED               | single power-law α        | emergent from BH+disc     |
-|                            | (4 discrete values)       | Shakura-Sunyaev spectrum  |
+|                            | (4 tabulated values)      | Shakura-Sunyaev spectrum  |
 +----------------------------+---------------------------+---------------------------+
 | Metallicity axis           | 16 Z values               | 2 pts (test); prod TBD    |
 +----------------------------+---------------------------+---------------------------+
 | Normalization (lines)      | erg/s per L_acc=10^45     | W per bolometric L_bol    |
 +----------------------------+---------------------------+---------------------------+
-| JAX / JIT in tengri        | yes (FeltreNLRBackend)    | not yet integrated        |
+| JAX / JIT in tengri        | yes (FeltreNLRBackend)    | yes (nlr='synthesizer')   |
 +----------------------------+---------------------------+---------------------------+
 
 The Synthesizer test grids (2-point per axis, 19 MB each) are at
@@ -403,8 +403,8 @@ def agn_nlr_cue(
 ) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Compute AGN NLR emission using the Cue neural-network emulator.
 
-    This is the disc → Cue → NLR pipeline: the AGN power-law ionizing
-    spectrum is parameterized and fed to the Cue emulator to predict
+    The ionizing continuum is a power law of slope ``alpha_pl``, not the chosen
+    disc model. It is parameterized and fed to the Cue emulator to predict
     physically consistent nebular line emission from AGN-ionized gas.
 
     Parameters
