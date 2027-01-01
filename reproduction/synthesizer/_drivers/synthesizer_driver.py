@@ -534,6 +534,23 @@ def total_emission(
 # ---------------------------------------------------------------------------
 # §8 — nebular emission (Cloudy grid baked into the SSP grid)
 # ---------------------------------------------------------------------------
+def _nebular_stars(*, age_gyr: float, metallicity: float, log_mass: float):
+    """Build the constant-SFR ``Stars`` shared by §8's nebular functions."""
+    from synthesizer.parametric import SFH, Stars, ZDist
+    from unyt import Gyr, Msun
+
+    g = _load_grid(_STELLAR_GRID)
+    sfh = SFH.Constant(max_age=age_gyr * Gyr, min_age=0.0 * Gyr)
+    stars = Stars(
+        g.log10ages,
+        g.metallicities,
+        sf_hist=sfh,
+        metal_dist=ZDist.DeltaConstant(metallicity=metallicity),
+        initial_mass=(10.0**log_mass) * Msun,
+    )
+    return g, stars
+
+
 def nebular_sed(
     *, age_gyr: float = 0.01, metallicity: float = 0.02, log_mass: float = 9.0
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -560,21 +577,76 @@ def nebular_sed(
         Nebular spectral luminosity [erg/s/Hz].
     """
     from synthesizer.emission_models import NebularEmission
-    from synthesizer.parametric import SFH, Stars, ZDist
-    from unyt import Gyr, Msun
 
-    g = _load_grid(_STELLAR_GRID)
-    sfh = SFH.Constant(max_age=age_gyr * Gyr, min_age=0.0 * Gyr)
-    stars = Stars(
-        g.log10ages,
-        g.metallicities,
-        sf_hist=sfh,
-        metal_dist=ZDist.DeltaConstant(metallicity=metallicity),
-        initial_mass=(10.0**log_mass) * Msun,
-    )
+    g, stars = _nebular_stars(age_gyr=age_gyr, metallicity=metallicity, log_mass=log_mass)
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
         stars.get_spectra(NebularEmission(grid=g))
     return U.sed_to_lnu(stars.spectra["nebular"])
+
+
+def nebular_lines(
+    *, age_gyr: float = 0.01, metallicity: float = 0.02, log_mass: float = 9.0
+) -> dict[str, float]:
+    r"""Return Synthesizer's per-line nebular luminosities for a young CSF.
+
+    Uses a constant-SFR population of age ``age_gyr`` so the nebular emission
+    dominates, matching the young-burst fiducial used in the other reproduction
+    notebooks. Returns per-line luminosities from ``Stars.get_lines`` on the
+    grid's own Cloudy line list with ``NebularEmission`` — not a window integral
+    of the spectrum, so neither the wavelength grid nor the line width enters.
+
+    Parameters
+    ----------
+    age_gyr : float
+        Age of the constant-SFR population [Gyr].
+    metallicity : float
+        Absolute metallicity :math:`Z`.
+    log_mass : float
+        :math:`\log_{10}(M_\star/M_\odot)` formed.
+
+    Returns
+    -------
+    dict
+        ``{Cloudy line id: line luminosity [erg/s]}``.
+    """
+    g, stars = _nebular_stars(age_gyr=age_gyr, metallicity=metallicity, log_mass=log_mass)
+    from synthesizer.emission_models import NebularEmission
+
+    model = NebularEmission(grid=g)
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        stars.get_lines(g.available_lines, model)
+    lines = stars.lines["nebular"]
+    lum = np.asarray(lines.luminosity.to("erg/s").value, dtype=np.float64)
+    return {str(lid): float(v) for lid, v in zip(lines.line_ids, lum)}
+
+
+def ionizing_photon_rate(
+    *, age_gyr: float = 0.01, metallicity: float = 0.02, log_mass: float = 9.0
+) -> float:
+    r"""Return the H-ionizing photon rate [1/s] of the population in `nebular_lines`.
+
+    Parameters
+    ----------
+    age_gyr : float
+        Age of the constant-SFR population [Gyr].
+    metallicity : float
+        Absolute metallicity :math:`Z`.
+    log_mass : float
+        :math:`\log_{10}(M_\star/M_\odot)` formed.
+
+    Returns
+    -------
+    float
+        Photon rate [1/s], the grid's tabulated rate summed over the population.
+    """
+    g, stars = _nebular_stars(age_gyr=age_gyr, metallicity=metallicity, log_mass=log_mass)
+    # sfzh must hold solar masses on the grid's own (age, metallicity) axes.
+    if np.asarray(stars.sfzh).shape != g.log10_specific_ionising_lum["HI"].shape or not np.isclose(
+        float(np.asarray(stars.sfzh).sum()), 10.0**log_mass, rtol=1e-3
+    ):
+        raise ValueError("sfzh is not in solar masses on the grid's axes")
+    rate_per_msun = 10.0 ** np.asarray(g.log10_specific_ionising_lum["HI"])
+    return float((np.asarray(stars.sfzh) * rate_per_msun).sum())
 
 
 # ---------------------------------------------------------------------------
@@ -663,6 +735,7 @@ def agn_unified(
     cf_blr: float = 0.1,
     theta_torus_deg: float = 10.0,
     torus_temperature_k: float = 1000.0,
+    density_blr_cm3: float = 1e9,
     disc_transmission: str = "weighted_combination",
     components: tuple[str, ...] = AGN_COMPONENTS,
 ) -> dict[str, tuple[np.ndarray, np.ndarray]]:
@@ -689,6 +762,8 @@ def agn_unified(
         Torus half-opening angle [degrees].
     torus_temperature_k : float
         Blackbody torus temperature [K].
+    density_blr_cm3 : float
+        BLR hydrogen density [cm^-3]; the default is Synthesizer's own.
     disc_transmission : str
         How the observed disc spectrum is built (Synthesizer
         ``disc_transmission``; default ``"weighted_combination"``).
@@ -702,7 +777,7 @@ def agn_unified(
     """
     require_fixed_hash_seed()
     from synthesizer.parametric import BlackHole
-    from unyt import Msun, degree
+    from unyt import Msun, cm, degree
 
     model = _unified_model(
         cf_nlr=cf_nlr,
@@ -718,6 +793,7 @@ def agn_unified(
         theta_torus=theta_torus_deg * degree,
         covering_fraction_nlr=cf_nlr,
         covering_fraction_blr=cf_blr,
+        hydrogen_density_blr=density_blr_cm3 * cm**-3,
     )
     with np.errstate(over="ignore", invalid="ignore"):
         bh.get_spectra(model)

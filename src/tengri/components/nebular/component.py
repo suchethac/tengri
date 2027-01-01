@@ -1249,13 +1249,16 @@ class NebularSEDComponent(TemplateThreading):
                     common_kwargs["neb_fdust_frac"],
                     common_kwargs["neb_fesc_lya"],
                 )
+                # The table holds erg/s/Hz; the division at the end skips a native backend (#4706).
+                if sed_native:
+                    bands = bands / 2.0**100
                 derived_overrides["nebular_phot_lnu_precomp"] = bands[0]
                 derived_overrides["nebular_restband_lnu_precomp"] = bands[1]
             else:
                 # The rendered lines leave the node grid and enter analytically, as in the
                 # exact projection (#4255): the grid integral sees the continuum only.
                 split_rows = nebular_lines_band_rows(
-                    state.derived, nebular_sed, self._state.band_spec, z
+                    state.derived, nebular_sed, self._state.band_spec, z, state.wave
                 )
                 if split_rows is None:
                     band_sed, lines_obs, lines_rest = nebular_sed, 0.0, 0.0

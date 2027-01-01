@@ -37,7 +37,7 @@ def time_workflow(prior_name, spec_kwargs, n_galaxies=3):
     """Time a complete workflow: compile once, evaluate on multiple galaxies."""
 
     # Load SSP data
-    data_dir = Path(__file__).resolve().parents[1] / "data"
+    data_dir = Path(__file__).resolve().parents[2] / "data"
     ssp_file = data_dir / "ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5"
     if not ssp_file.is_file():
         return None

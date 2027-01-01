@@ -41,12 +41,14 @@ from tengri.components.nebular.shock import (
     _resolve_abundance,
     _shock_grid,
 )
+from tengri.observation.line_projection import grid_share
 from tengri.utils.band_projection import delta_line_matrix
 from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import (
     library_lookup,
 )
 from tengri.utils.interpolation import edges_for_grid
+from tengri.utils.physics_constants import C_KM_S
 
 # Axis parameters for shock grid.
 # Note: shock_abundance is discrete and selected at build time.
@@ -318,14 +320,15 @@ def shock_band_coefficients(
     -----
     **JIT-compatible**: no, build-time only.
     """
-    del wave  # the response depends on the filter and the line, not on the SED grid
     grid = _shock_grid(shock_model)
     if grid is None:
         return None
     line_waves = np.asarray(grid["line_wavelengths_aa"], dtype=np.float64)
     # The band of a line is its Gaussian profile through the filter, not the node spike the
     # SED renders it as (#4255): the same response the exact projection reads, so the two
-    # paths agree line by line.
+    # paths agree line by line. Only the share of the profile on the SED grid counts.
+    centers = line_waves * (1.0 + np.asarray(line_delta_v_kms) / C_KM_S)
+    share = np.asarray(grid_share(wave, centers, line_sigma_kms))[:, None]
     rows = [
         delta_line_matrix(
             line_waves,
@@ -336,6 +339,7 @@ def shock_band_coefficients(
             sigma_kms=np.asarray(line_sigma_kms, dtype=np.float64),
             delta_v_kms=np.asarray(line_delta_v_kms, dtype=np.float64),
         )
+        * share
         for frame_z in (float(redshift), 0.0)
     ]
     return np.stack(rows, axis=1)

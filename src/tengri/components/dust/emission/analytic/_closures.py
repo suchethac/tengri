@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import jax.numpy as jnp
 
+from tengri.components._z_response import _clamp_unit
 from tengri.components.dust._params import (
     ANALYTIC_BETA_IR_DEFAULT,
     CASEY_T_K_DEFAULT,
@@ -152,7 +153,7 @@ def modified_blackbody(
     """
     # epsilon_mbb (CIGALE mbb): fraction of L_dust carried by the MBB. 1.0 =
     # full energy balance (default); < 1.0 scales the MBB luminosity down.
-    L_absorbed = L_absorbed * jnp.clip(dust_epsilon_mbb, 0.0, 1.0)
+    L_absorbed = L_absorbed * _clamp_unit(jnp.asarray(dust_epsilon_mbb))
 
     # CMB correction: always applied. At z=0 the CMB suppression is
     # wavelength-dependent: ~0.4% at 1 mm (contrast ~ 0.996) and ~8% at 1 cm
@@ -296,7 +297,7 @@ def graybody(
     """
     # epsilon_mbb (CIGALE mbb): fraction of L_dust carried by the MBB. 1.0 =
     # full energy balance (default); < 1.0 scales the MBB luminosity down.
-    L_absorbed = L_absorbed * jnp.clip(dust_epsilon_mbb, 0.0, 1.0)
+    L_absorbed = L_absorbed * _clamp_unit(jnp.asarray(dust_epsilon_mbb))
 
     # CMB correction: always applied.
     T_eff = cmb_corrected_temperature(dust_T, redshift, dust_beta_ir)

@@ -31,6 +31,9 @@ class IGMRegistryEntry:
 
 IGM_MODELS: dict[str, IGMRegistryEntry] = {}
 
+#: Mean-IGM model of a build that names none: Inoue+2014 plus the Asada+2025 damping wing.
+DEFAULT_IGM_MODEL = "asada25"
+
 
 def register_igm_model(
     name: str,
