@@ -348,10 +348,11 @@ def _library_transmission_30deg(wave_aa, oa=40.0, tau=7.0):
 
     cos = _COS[30]
     drift = at(log_disk, cos) - at(log_disk, 1.0) + (at(log_norm, cos) - at(log_norm, 1.0))
-    live = (at(log_disk, 1.0) > np.log(1e-35) + 1.0).astype(float)
+    live = at(log_disk, 1.0) > np.log(1e-35) + 1.0
     held = np.log(np.clip(np.asarray(wave_aa, float), wave[0], wave[-1]))
-    ratio = np.minimum(np.exp(np.interp(held, np.log(wave), drift)), 1.5)
-    live_q = np.interp(held, np.log(wave), live) > 0.5
+    # The disc column is zero past its last node: the ratio is held there, not run to 0/0.
+    ratio = np.minimum(np.exp(np.interp(held, np.log(wave)[live], drift[live])), 1.5)
+    live_q = np.interp(held, np.log(wave), live.astype(float)) > 0.5
     eta = cos * (1.0 + 2.0 * cos) / 3.0
     t_lib = np.where(live_q, ratio / eta, 1.0)
     if np.min(wave_aa) >= wave[0]:

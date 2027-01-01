@@ -131,5 +131,6 @@ def test_gradient_finite_across_edge():
     for c in (0.0, 0.6428, 0.9):
         assert float(jax.grad(uv_loss_cos)(c)) == 0.0
     g_tau = float(jax.grad(uv_loss_tau)(7.0))
+    # grad-assert: finite-only — the next line asserts its sign.
     assert np.isfinite(g_tau)
     assert g_tau < 0.0

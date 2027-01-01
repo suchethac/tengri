@@ -40,6 +40,7 @@ import numpy as np
 import pytest
 
 from tengri.components.agn._params import DEFAULT_AGN_LOG_MBH
+from tengri.components.agn._phys import TORUS_EDGE_TOL
 from tengri.components.agn.blocks._ledger import (
     NON_CONSERVING_DISCS,
     NON_CONSERVING_TORI,
@@ -601,9 +602,13 @@ def test_stage_recipe_ledger_closes(name):
         )
 
 
-def _richardson_sphere_mean(sel, params, wave, levels=(9, 10)):
-    """The sphere mean of the emitted disc's power: trapezoid on ``2**k + 1`` uniform sightlines,
-    Richardson-extrapolated across the two levels [erg/s]."""
+def _richardson_sphere_mean(sel, params, wave, edge_deg, levels=(9, 10)):
+    """The sphere mean of the emitted disc's power [erg/s].
+
+    ``cos i`` in [0, 1] is cut just past ``sin(edge_deg)``, where the disc behind a torus with an
+    opening angle steps. Each side: trapezoid on ``2**k + 1`` uniform sightlines,
+    Richardson-extrapolated.
+    """
     templates = _templates(sel)
 
     def disc_power(w, mu, ts):
@@ -622,32 +627,44 @@ def _richardson_sphere_mean(sel, params, wave, levels=(9, 10)):
     powers = jax.jit(
         lambda w, mus, ts: jax.lax.map(lambda m: disc_power(w, m, ts), mus, batch_size=2)
     )
-    means = []
-    for k in levels:
-        mus = np.linspace(0.0, 1.0, 2**k + 1)
-        means.append(
+    step = np.sin(np.radians(edge_deg)) + TORUS_EDGE_TOL
+    mean = 0.0
+    for lo, hi in ((0.0, step - 1e-12), (step + 1e-12, 1.0)):
+        coarse, fine = (
             float(np.trapezoid(np.asarray(powers(wave, jnp.asarray(mus), templates)), mus))
+            for mus in (np.linspace(lo, hi, 2**k + 1) for k in levels)
         )
-    return means[1] + (means[1] - means[0]) / 3.0
+        mean += fine + (fine - coarse) / 3.0
+    return mean
 
 
-_LIBRARY_TORI = ("skirtor", "fritz", "nenkova_agnfitter", "skirtor_agnfitter_1p")
+#: Torus block: its opening-angle parameter and the angle of its edge from the equator [deg]
+#: (the Fritz parameter is the dust-free cone's half-angle from the axis). The two AGNfitter
+#: tori read no opening angle and the disc behind them is smooth; any cut serves there.
+_LIBRARY_TORI = {
+    "skirtor": ({"agn_oa_skirtor": 40.0}, 40.0),
+    "fritz": ({"agn_fritz_oa": 60.0}, 30.0),
+    "nenkova_agnfitter": ({"agn_theta_torus": 30.0}, 30.0),
+    "skirtor_agnfitter_1p": ({"agn_theta_torus": 30.0}, 30.0),
+}
 
 
 @pytest.mark.parametrize("torus", _LIBRARY_TORI)
 def test_disc_sphere_mean_matches_a_dense_independent_mu_integral(torus):
     """C1 for the disc behind each library torus: ``log_L_agn_disc`` and
-    ``log_L_agn_disc_unemitted`` against 1025 uniform sightlines (Richardson), 1e-6.
+    ``log_L_agn_disc_unemitted`` against 1025 uniform sightlines on each side of the cut
+    (Richardson), 1e-6.
 
     The frequency grid is built here (the ledger's density, independently), so the check
-    isolates the sightline quadrature: the library inclination nodes and the Type-1/2 sigmoid
+    isolates the sightline quadrature: the library inclination nodes and the Type-1/2 step
     are where a uniform quadrature loses its order. The unemitted reference is the disc's own
     sphere-mean power (its dense integral at ``cos i = 1/2``) debited by ``1 - f``, minus the
     emitted mean.
     """
+    angle, edge_deg = _LIBRARY_TORI[torus]
     sel = _selectors("kubota_done", torus)
     _skip_without_library(sel)
-    params = {"agn_norm": "conserving", "agn_torus_frac": 0.4}
+    params = {"agn_norm": "conserving", "agn_torus_frac": 0.4, **angle}
     wave = jnp.asarray(
         np.unique(
             np.concatenate(
@@ -659,7 +676,7 @@ def test_disc_sphere_mean_matches_a_dense_independent_mu_integral(torus):
             )
         )
     )
-    emitted = _richardson_sphere_mean(sel, params, wave)
+    emitted = _richardson_sphere_mean(sel, params, wave, edge_deg)
     intrinsic = (1.0 - params["agn_torus_frac"]) * 10.0 ** (_LOG_LBOL + _LOG_LSUN)
     intrinsic *= 1.0 + _disc_normalization("kubota_done") + _unemitted_share("kubota_done")
     _, comps = _evaluate(_WAVE, sel, {**params, "agn_cos_inc": 0.5}, ledger=True)

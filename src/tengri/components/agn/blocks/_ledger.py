@@ -188,6 +188,11 @@ NON_CONSERVING_DISCS: frozenset[str] = frozenset(
 _SPHERE_BASE_PANELS: int = 8
 SPHERE_ORDER: int = 4
 
+#: Offsets in ``cos i`` of the panel edges laid about each Type-1/2 step. The one at 0 takes the
+#: jump; the others resolve the disc just behind the edge, where a library torus dims it
+#: steeply (the Fritz disc by a factor of 14 between 60 and 70 deg).
+_STEP_PANEL_OFFSETS: tuple[float, ...] = (-0.2, -0.1, -0.05, -0.025, 0.0, 0.025, 0.05, 0.1, 0.2)
+
 #: Log-uniform node count of the ledger grid over the publication range (its spacing outside
 #: the fine window), and the fine window [Angstrom] (1.2e-4 in ln lambda, 35 km/s).
 _LEDGER_NODES: int = 32000
@@ -272,8 +277,10 @@ def ledger_sightlines(library_cos_nodes, step_centers, dtype):
     nodes = jnp.asarray(host, dtype=dtype)
     if step_centers:
         # The weight steps at center + TORUS_EDGE_TOL: a panel edge there leaves the
-        # integrand smooth on both sides.
-        laid = [jnp.atleast_1d(jnp.asarray(c, dtype=dtype) + TORUS_EDGE_TOL) for c in step_centers]
+        # integrand smooth on both sides. Edges laid past an end make no panel (dropped when
+        # concrete, clipped onto the end when traced). Each center is a scalar.
+        offsets = jnp.asarray(_STEP_PANEL_OFFSETS, dtype=dtype) + TORUS_EDGE_TOL
+        laid = [jnp.asarray(c, dtype=dtype) + offsets for c in step_centers]
         nodes = jnp.sort(jnp.concatenate([nodes, *laid]))
     if not isinstance(nodes, jax.core.Tracer):
         # Coinciding edges (the polar dust follows the torus angle, a laid edge clipped onto an
