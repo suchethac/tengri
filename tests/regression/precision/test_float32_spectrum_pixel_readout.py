@@ -133,6 +133,15 @@ def test_a_float32_spectrum_with_lines_reads_back_as_float64(readout, lam):
     assert np.median(err[on_line]) < 8e-5
 
 
+@pytest.mark.parametrize("width", [0.1, 0.01])
+def test_a_narrow_pixel_reads_back_as_float64(width):
+    edges = 5500.0 + width * np.arange(-500, 501)
+    got = _load_and_read(_lattice_edge_readout, edges, jnp.float32)
+    want = _load_and_read(_lattice_edge_readout, edges, jnp.float64)
+    # Measured at most 4e-4 and 6e-4; before #4326, 7e-3 and 7e-2.
+    np.testing.assert_allclose(got, want, rtol=1e-3)
+
+
 def test_pixels_may_decrease_where_cameras_overlap():
     lam = np.exp(_ORIGIN + (np.arange(_N_CELLS) + 0.5) * _LATTICE_DLNLAMBDA)
     g = jnp.asarray(1.0 + 0.3 * np.sin(lam / 300.0))
