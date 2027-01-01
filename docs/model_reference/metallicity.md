@@ -15,14 +15,14 @@ tengri models stellar metallicity through three interpolation modes of increasin
 | `delta` | One metallicity for all ages, with a lognormal scatter | `met_logzsol`, `met_logzsol_scatter` |
 | `ramp` | $\log Z$ linear in lookback time, from $t_{\rm univ}(z)$ to the present | `met_logzsol_0`, `met_logzsol_final` |
 | `two_step` | Step at a lookback time | `met_logzsol_old`, `met_logzsol_young`, `met_step_age_gyr` |
-| `psb_two_step` | Step at the fixed lookback time 0.5 Gyr | `met_logzsol_old`, `met_logzsol_burst` |
+| `psb_two_step` | Step at the burst age of `sfh={'type': 'psb'}`, `sfh_psb_burstage_gyr`; at 0.5 Gyr with any other star formation history | `met_logzsol_old`, `met_logzsol_burst` |
 | `bins` | One value per lookback-time bin | `met_bin_0` (youngest) to `met_bin_5` |
 | `bins_continuity` | Oldest bin plus one step per younger bin | `met_logzsol_base`, `met_d_log_z_0` to `_4` |
 | `massmap_lin` | Linear in the stellar mass formed | `met_logzsol_start`, `met_logzsol_final` |
 | `massmap_box` | Closed box in the stellar mass formed | `met_logzsol_start`, `met_logzsol_final`, `met_yield` |
 | `chem_evol` | Closed box with outflow ({ref}`app-sps-chemical`) | `chem_yield`, `chem_eta_outflow`, `chem_f_gas_init`, `chem_return_frac` |
 
-The steps of `two_step` and `psb_two_step` are smoothed by a sigmoid of width 0.02 in $\log_{10} t$. To fit the time of the step, use `two_step`. `bins` and `bins_continuity` use six bins with edges at $\log_{10}(t/{\rm yr}) = 6, 7.5, 8.5, 9, 9.5, 9.9, 10.14$; `met_bin_edges_log_yr` sets other edges. A metallicity history from a simulation is not a `met` type: it is passed together with a tabulated SFH, `sfh={'type': 'table'}`, as `params['met_history']`.
+The steps of `two_step` and `psb_two_step` are smoothed by a sigmoid of width 0.02 in $\log_{10} t$. To fit the time of the step with a history other than `psb`, use `two_step`. `bins` and `bins_continuity` use six bins with edges at $\log_{10}(t/{\rm yr}) = 6, 7.5, 8.5, 9, 9.5, 9.9, 10.14$; `met_bin_edges_log_yr` sets other edges. A metallicity history from a simulation is not a `met` type: it is passed together with a tabulated SFH, `sfh={'type': 'table'}`, as `params['met_history']`.
 
 #### Metallicity that follows the mass formed.
 

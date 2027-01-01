@@ -233,13 +233,13 @@ A 1-parameter family controlled by the power-law slope $\alpha$ of the radiation
 
 ### Draine et al. (2021) PAH Spectra
 
-`dust_emission={'type': 'draine2021_pah'}` evaluates the dust and PAH spectra of Draine et al. (2021), scaled to the absorbed luminosity. Its one parameter is the starlight intensity, `dust_lgU` $= \log_{10} U$, tabulated from 0 to 7 in steps of 0.5; it is fixed at 0 when not set. The model uses the spectra for the local interstellar radiation field with the standard PAH size distribution and the standard PAH ionization. The template file `data/pahspec_draine2021.h5` is not distributed with tengri; build it with `scripts/build_pahspec_hdf5.py --download`, which fetches about 7 GB from the authors' site. Without the file the build raises an error.
+`draine2021_pah`, set with `dust_emission={'type': 'draine2021_pah'}`, evaluates the dust and PAH spectra of Draine et al. (2021), scaled to the absorbed luminosity. Its one parameter is the starlight intensity, `dust_lgU` $= \log_{10} U$, tabulated from 0 to 7 in steps of 0.5; it is fixed at 0 when not set. The model uses the spectra for the local interstellar radiation field with the standard PAH size distribution and the standard PAH ionization. The template file `data/pahspec_draine2021.h5` is not distributed with tengri; build it with `scripts/build_pahspec_hdf5.py --download`, which fetches about 7 GB from the authors' site. Without the file the build raises an error.
 
 (app-energy-balance-split)=
 
 ### Two-Temperature Model with an AGN Term
 
-`dust_emission={'type': 'energy_balance_split'}` splits the infrared luminosity between two modified blackbodies, in the manner of da Cunha et al. (2008), and lets an AGN add to the energy budget, as in Kokorev et al. (2021): $$\begin{aligned}
+`energy_balance_split`, set with `dust_emission={'type': 'energy_balance_split'}`, splits the infrared luminosity between two modified blackbodies, in the manner of da Cunha et al. (2008), and lets an AGN add to the energy budget, as in Kokorev et al. (2021): $$\begin{aligned}
 L_{\rm IR} &= \eta\,L_{\rm abs} + L_{\rm AGN,IR}, \\
 L_{\rm cold} &= f_{\rm cold}\,L_{\rm IR}, \qquad L_{\rm warm} = (1 - f_{\rm cold})\,L_{\rm IR},
 \end{aligned}

@@ -200,7 +200,7 @@ Table {ref}`1 <tab-shock-params>` lists the registered parameters.
 
 ## MAPPINGS V Photoionization Backend (Flury+2024)
 
-**Not available for model building.** `neb={'type': 'mappings'}` and `neb={'type': 'mappings_agn'}` raise an error: half of the stellar grid's H$\beta$ normalizations are missing, and the AGN backend does not connect to the model's disc. Use `cue`, `cloudy` or `gutkin16` for stars, and {ref}`app-agn-nebular` for AGN. This section describes the grids.
+**Not available for model building.** The types `mappings` and `mappings_agn` raise an error in `SEDModel.build`: half of the stellar grid's H$\beta$ normalizations are missing, and the AGN backend does not connect to the model's disc. Use `cue`, `cloudy` or `gutkin16` for stars, and {ref}`app-agn-nebular` for AGN. This section describes the grids.
 
 The `MappingsPhotoStellar` and `MappingsPhotoAGN` backends implement the MAPPINGS V v5.2.1 photoionization grids from Flury et al. (2024), providing stellar and AGN-ionized nebular emission with homogeneous treatment of abundance patterns and dust depletion. Unlike traditional Cloudy grids (which use scaled-solar abundances), these grids leverage empirical stellar abundance patterns (Nicholls et al. 2017) with Jenkins dust depletion ($F_\star = 0.43$) and CHIANTI v10 atomic data, making them directly comparable to the shock grids ({ref}`app-shock-details`).
 

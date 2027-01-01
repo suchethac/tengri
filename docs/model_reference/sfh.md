@@ -20,6 +20,7 @@ tengri provides a registry of parametric mean SFH models $\bar{\dot{M}}_{\star}(
 | `dexp` | 3 | --- | $\dot{M}^{\rm pk} (\Delta t/\tau)\,e^{-\Delta t/\tau + 1}$, $\Delta t = t_{\rm start} - t$ | Forms in $[0, t_{\rm start}]$; peaks at lookback $t_{\rm start} - \tau$ |
 | `exp` | 3 | --- | $\dot{M}^{\rm pk} \exp[{-(t_{\rm start}{-}t)/\tau}]$ | Declining exponential in $[0, t_{\rm start}]$; $t_{\rm start}$ is the onset lookback |
 | `declining_exp` | 3 | Conroy et al. (2009); Carnall et al. (2018) | $\propto \exp[-(t_{\rm age}-t)/\tau]$ for $t \le t_{\rm age}$, scaled to $10^{\log M_{\rm formed}}$ | Declining-$\tau$ (FSPS `sfh=1`, Bagpipes `exponential`); amplitude is total mass formed, not peak SFR |
+| `delayed` | 3 | Boquien et al. (2019); Carnall et al. (2018) | $\propto T\,e^{-T/\tau}$ with $T = t_{\rm age} - t \ge 0$ | Delayed-$\tau$ (CIGALE `sfhdelayed`, Bagpipes `delayed`); rises from zero at formation, peaks at $T=\tau$; scaled to the mass formed |
 | `dpl_lookback` | 5 | Carnall et al. (2018), form | $\propto[(t/t_{\rm peak})^{\alpha} + (t/t_{\rm peak})^{-\beta}]^{-1}$ for $t_{\rm end} \le t \le t_{\rm age}$ | Double power law in lookback time, unlike `dpl`; scaled to the mass formed |
 | `trunc_exp` | 3 | --- | $\propto \exp[-(t_{\rm age}-t)/\tau]$ for $t_{\rm end} \le t \le t_{\rm age}$ | `declining_exp` with a cutoff at the young end; $\tau<0$ gives a rising history |
 | `sfh2exp` | 6 | Boquien et al. (2019) | Two declining exponentials (Eq. {eq}`eq-sfh2exp`) | Old population plus a recent burst holding a fraction $f_{\rm burst}$ of the mass |
