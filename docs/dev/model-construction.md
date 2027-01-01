@@ -92,9 +92,9 @@ groups = model.spec.to_groups()   # round-trip back to the grammar for editing
     ([#2723]) fixed the lost onset node and left the rest; first-order sharing
     of the exact integrand is the exact answer, so the zeroth-order definition
     is not offered. For raw-DSPS parity feed DSPS its own table.
-  - Both accept every SFH type. A correlated-field draw defines the SFR at its
-    own lookback nodes and the history between nodes is the linear
-    interpolation of the draw ([#2684]). The integrand resolves structure down
+  - Both accept every SFH type. A correlated-field draw defines the modulation of
+    the mean history at its own lookback nodes, interpolated linearly between
+    them; the mean is evaluated at every age ([#2684], [#4367]). The integrand resolves structure down
     to ~30 Myr; a 10 Myr burst is not converged (age-weight TV 0.015).
   - A star formed before the oldest SSP template (PARSEC's 12.589 Gyr is
     younger than the 13.787 Gyr universe at `z = 0`) is assigned to that
