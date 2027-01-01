@@ -30,7 +30,6 @@ from typing import Any, ClassVar
 import jax
 import jax.numpy as jnp
 
-from tengri.components.igm._models import DEFAULT_IGM_MODEL
 from tengri.components.igm._params import (
     PARAMS as _IGM_PARAMS,
 )
@@ -82,13 +81,13 @@ class IGMSEDComponentConfig(SEDComponentConfig):
     ----------
     name : str
         Diagnostic identifier. Default ``"igm"``.
-    igm_model : str
+    igm_model : str or None
         Mean-IGM transmission model resolved from the registry: ``"inoue"``
         (Inoue+2014), ``"madau"`` (Madau+1995), ``"meiksin06"``
-        (Meiksin 2006), or ``"asada25"`` (default: Inoue + Asada+2025 CGM damping
-        wing). Threaded from ``spec.igm_model`` so the observed-frame
-        photometry and spectroscopy honor the configured model rather than
-        always falling back to Inoue.
+        (Meiksin 2006), or ``"asada25"`` (Inoue + Asada+2025 CGM damping
+        wing). ``None`` (no model named) raises when the component is applied.
+        Threaded from ``spec.igm_model`` so the observed-frame photometry
+        and spectroscopy honor the configured model.
     igm_patchy : bool
         Use the patchy-reionization damping-wing model instead of the mean
         IGM. Default ``False``.
@@ -103,7 +102,7 @@ class IGMSEDComponentConfig(SEDComponentConfig):
     """
 
     name: str = "igm"
-    igm_model: str = DEFAULT_IGM_MODEL
+    igm_model: str | None = None
     igm_patchy: bool = False
     igm_cgm_logistic: bool = False
     use_dla: bool = False

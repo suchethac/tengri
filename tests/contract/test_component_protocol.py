@@ -22,7 +22,7 @@ from tengri.components.dust.component import DustAttenuationSEDComponent
 from tengri.components.dust.emission.analytic.modified_blackbody import (
     ModifiedBlackbodyIRSEDComponent,
 )
-from tengri.components.igm.component import IGMSEDComponent
+from tengri.components.igm.component import IGMSEDComponent, IGMSEDComponentConfig
 from tengri.components.nebular.component import NebularSEDComponent
 from tengri.components.radio.component import RadioSEDComponent
 from tengri.components.xray.component import XRaySEDComponent
@@ -38,7 +38,7 @@ from tengri.protocols import (
 
 ADAPTERS: list[SEDComponent] = [
     RadioSEDComponent(),
-    IGMSEDComponent(),
+    IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="asada25")),
     XRaySEDComponent(),
     DustAttenuationSEDComponent(),
     NebularSEDComponent(),
@@ -174,7 +174,7 @@ def test_two_adapters_touch_distinct_pipeline_state_slots(wave):
     )
     params = _full_params()
     radio = RadioSEDComponent()
-    igm = IGMSEDComponent()
+    igm = IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="asada25"))
 
     after_radio = radio.apply(state, slice_params_for_component(radio, params))
     after_igm = igm.apply(state, slice_params_for_component(igm, params))
@@ -210,6 +210,8 @@ def test_orchestrator_rejects_empty_prefix(state):
 def test_orchestrator_passes_bare_redshift_to_components():
     """Even with no 'redshift_' prefix, every component sees redshift."""
     sliced_radio = slice_params_for_component(RadioSEDComponent(), _full_params())
-    sliced_igm = slice_params_for_component(IGMSEDComponent(), _full_params())
+    sliced_igm = slice_params_for_component(
+        IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="asada25")), _full_params()
+    )
     assert "redshift" in sliced_radio
     assert "redshift" in sliced_igm

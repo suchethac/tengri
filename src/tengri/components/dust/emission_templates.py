@@ -1813,6 +1813,8 @@ def create_dh02_ce01_from_grid(grid_path: str | dict) -> Callable:
         L_absorbed: float,
         log_L_ir: float,
         redshift: float = 0.0,
+        log_L_ir_offset: float | None = None,
+        L_ir_factor: float = 1.0,
         **_kwargs,
     ) -> jnp.ndarray:
         """DH02_CE01 dust emission from tabulated templates (Dale & Helou 2002).
@@ -1832,6 +1834,10 @@ def create_dh02_ce01_from_grid(grid_path: str | dict) -> Callable:
             this parameter avoids materializing the overflowed linear value.
         redshift : float
             Source redshift (for CMB contrast correction; currently unused).
+        log_L_ir_offset : float, optional
+            Logarithm of the amplitude [dex, erg/s]; ``None`` uses ``log_L_ir``.
+        L_ir_factor : float
+            Linear factor on the amplitude [dimensionless].
         **_kwargs
             Extra keyword arguments (ignored).
 
@@ -1900,8 +1906,10 @@ def create_dh02_ce01_from_grid(grid_path: str | dict) -> Callable:
         )
 
         log_integral = jnp.log10(jnp.clip(jnp.abs(integral), representable_floor(1.0e-300), None))
-        log_norm = jnp.where(integral > 0.0, log_lir_ergs - log_integral, -jnp.inf)
-        return apply_log10_scale(sed, log_norm, zero_peak=ZERO_PEAK_PER_LUMINOSITY)
+        log_amplitude = log_lir_ergs if log_L_ir_offset is None else log_L_ir_offset
+        log_norm = jnp.where(integral > 0.0, log_amplitude - log_integral, -jnp.inf)
+        scaled = apply_log10_scale(sed, log_norm, zero_peak=ZERO_PEAK_PER_LUMINOSITY)
+        return scaled * L_ir_factor
 
     return dh02_ce01_tabulated
 
@@ -2307,6 +2315,8 @@ def create_bosa_from_grid(template_data: dict | str) -> Callable:
         dust_log_ssfr: float = DEFAULT_DUST_LOG_SSFR,
         redshift: float = 0.0,
         log_L_ir: float | None = None,
+        log_L_ir_offset: float | None = None,
+        L_ir_factor: float = 1.0,
         **_kwargs,
     ) -> jnp.ndarray:
         """BOSA emission from tabulated templates (Boquien & Salim 2021).
@@ -2327,7 +2337,8 @@ def create_bosa_from_grid(template_data: dict | str) -> Callable:
         log_L_ir : float, optional
             ``log10(L_absorbed)`` [dex, **erg/s** -- the tengri-wide SED
             contract], pre-computed upstream. When given, it is used in
-            place of ``jnp.log10(L_absorbed)`` for the normalization, and
+            place of ``jnp.log10(L_absorbed)`` for the normalization (unless
+            ``log_L_ir_offset`` is given), and
             (after converting to the grid's own Lsun-relative axis, see
             below) for the grid-axis lookup too (#2272): ``L_absorbed`` is
             ~1e43 erg/s and therefore ``inf`` in pure float32, while its log
@@ -2340,6 +2351,10 @@ def create_bosa_from_grid(template_data: dict | str) -> Callable:
             bit-exact golden-fixture regression, see the comment at the
             normalization below for why that path is deliberately NOT
             converted).
+        log_L_ir_offset : float, optional
+            Logarithm of the amplitude [dex, erg/s]; ``None`` uses ``log_L_ir``.
+        L_ir_factor : float
+            Linear factor on the amplitude [dimensionless].
 
         Returns
         -------
@@ -2453,8 +2468,10 @@ def create_bosa_from_grid(template_data: dict | str) -> Callable:
         log_t_integral = jnp.log10(
             jnp.clip(jnp.abs(t_integral), representable_floor(1.0e-300), None)
         )
-        log_norm = jnp.where(t_integral > 0.0, log_ltir_ergs - log_t_integral, -jnp.inf)
-        return apply_log10_scale(sed, log_norm, zero_peak=ZERO_PEAK_PER_LUMINOSITY)
+        log_amplitude = log_ltir_ergs if log_L_ir_offset is None else log_L_ir_offset
+        log_norm = jnp.where(t_integral > 0.0, log_amplitude - log_t_integral, -jnp.inf)
+        scaled = apply_log10_scale(sed, log_norm, zero_peak=ZERO_PEAK_PER_LUMINOSITY)
+        return scaled * L_ir_factor
 
     return bosa_emission
 

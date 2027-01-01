@@ -420,7 +420,7 @@ model = SEDModel.build(
     dust_emission={'type': 'dale2014', 'all_params': Fixed(DEFAULT)},
     neb={'type': 'cue', 'all_params': Fixed(DEFAULT)},
     redshift=Uniform(0.01, 6.0),
-    apply_igm=True,
+    igm={'type': 'asada25'},
 )
 
 # Path 3: Round-trip (extract → edit → rebuild)

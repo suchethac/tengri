@@ -223,6 +223,7 @@ def profile_model_components(model, param_dict):
         dust_emission=None,  # Disable dust emission
         nebular_ssp=True,
         apply_igm=True,
+        igm_model="asada25",
         redshift=Fixed(1.0),
     )
 
@@ -266,6 +267,7 @@ def profile_model_components(model, param_dict):
         dust_emission=None,
         nebular_ssp=False,  # Disable nebular
         apply_igm=True,
+        igm_model="asada25",
         redshift=Fixed(1.0),
     )
     model_no_neb = SEDModel(params_no_neb, model._ssp_data, observation=observation)
@@ -420,6 +422,7 @@ def main():
         dust_gamma_dl=Uniform(0.0, 0.2),
         nebular_ssp=True,
         apply_igm=True,
+        igm_model="asada25",
         redshift=Fixed(1.0),
     )
 

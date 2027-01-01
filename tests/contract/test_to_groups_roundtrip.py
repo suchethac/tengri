@@ -476,6 +476,33 @@ class TestToGroupsStructuralSettings:
         assert "apply_igm" not in result, "the retired switch must not be emitted"
         assert parse_groups(**result).apply_igm is False
 
+    @pytest.mark.parametrize(
+        "igm",
+        [
+            {"type": "none"},
+            {"type": "none", "dla": {"all_params": Fixed(DEFAULT)}},
+            {"type": "none", "dla": {"log_n_hi": Fixed(20.5)}},
+            {"type": "asada25"},
+            {"type": "asada25", "patchy": True},
+            {"type": "asada25", "patchy": True, "dla": {"log_n_hi": Fixed(20.5)}},
+            {"type": "madau", "dla": {"log_n_hi": Fixed(20.5)}},
+        ],
+        ids=["off", "off+dla", "off+dla-value", "asada25", "patchy", "patchy+dla", "madau+dla"],
+    )
+    def test_to_groups_keeps_the_igm_model_beside_an_absorber(self, igm):
+        """The ``igm`` group comes back with its model name, whatever else it holds."""
+        original = parse_groups(
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)}, redshift=Fixed(7.0), igm=igm
+        )
+        groups = original.to_groups()
+        rebuilt = parse_groups(**groups)
+
+        assert groups["igm"]["type"] == igm["type"]
+        assert rebuilt.apply_igm is original.apply_igm is (igm["type"] != "none")
+        for name in ("igm_model", "igm_patchy", "dla"):
+            assert getattr(rebuilt, name) == getattr(original, name), name
+        assert rebuilt.fixed_params == original.fixed_params
+
     def test_to_groups_preserves_sfh_composition(self):
         """SFH composition list is preserved."""
         original = parse_groups(
