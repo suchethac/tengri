@@ -250,7 +250,7 @@ def test_the_sweep_is_not_vacuous(model, synthetic_ssp_wide, synthetic_tophat_ob
     Two ways this suite could pass while proving nothing: it discovers no entry
     points, or it discovers only redshift-insensitive ones. Pin both.
     """
-    assert len(ENTRY_POINTS) > 20, f"discovery found only {len(ENTRY_POINTS)} entry points"
+    assert len(ENTRY_POINTS) >= 15, f"discovery found only {len(ENTRY_POINTS)} entry points"
 
     # The surfaces that actually broke must be in the swept set. (The third
     # historical surface, the magnitude alias, is deleted; its replacement

@@ -19,7 +19,6 @@ results immediately.
 from __future__ import annotations
 
 import textwrap
-import warnings
 from dataclasses import dataclass
 
 
@@ -1100,9 +1099,6 @@ _MOCK_CATALOG = _Tutorial(
 
 
 # Master registry
-_LEGACY_TUTORIAL_NAMES = {"fast_vs_exact": "approx_vs_exact"}
-"""Renamed topics, kept resolvable for one release."""
-
 _TUTORIALS: dict[str, _Tutorial] = {
     t.name: t
     for t in (
@@ -1161,17 +1157,6 @@ def tutorial(name: str | None = None, *, run: bool = False) -> None:
         print("    tengri.tutorial('register_a_model', run=True)  # actually execute")
         print()
         return
-
-    if name in _LEGACY_TUTORIAL_NAMES:
-        new = _LEGACY_TUTORIAL_NAMES[name]
-        warnings.warn(
-            f"tutorial('{name}') was renamed to tutorial('{new}') when the "
-            f"runtime `fast=` keyword became `approx=`; the old name will be "
-            f"removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        name = new
 
     if name not in _TUTORIALS:
         raise KeyError(f"Unknown tutorial '{name}'.  Run tengri.tutorial() for the menu.")

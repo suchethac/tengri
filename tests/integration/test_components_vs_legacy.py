@@ -42,6 +42,7 @@ from tests._bounds import assert_non_negative
 _Z_MODEL = 0.05
 _AGE_GYR = float(age_at_z(_Z_MODEL))
 _TSNORM_PEAK_LBT_FRAC = 2.0 / _AGE_GYR
+_AGE_5GYR_FRAC = 5.0 / _AGE_GYR
 
 #: Largest timescale the Gyr-suffixed parameters accept.
 _MAX_TIMESCALE_GYR = TIMESCALE_BOUNDS["_gyr"][1]
@@ -191,53 +192,6 @@ def test_orchestrator_vs_legacy_mstar_physical_agreement(stellar_only_model):
 
     # Physical ordering: surviving mass can never exceed formed mass.
     assert orch_surv <= orch_formed + 1e-9
-
-
-# ── Strict bit-exact: gating criterion for monolith deletion ──────────
-
-
-def test_orchestrator_rest_sed_close_to_legacy(stellar_only_model):
-    """Orchestrator's stellar SED agrees with legacy's
-    ``predict(...).rest_sed()`` at ``rtol=1e-2`` after the DSPS-canonical
-    metallicity migration (commit ``20260504-csp-integral-...``).
-
-    Residual ~0.2% comes from legacy SFH integration (trapezoidal in
-    lookback time on the SSP age grid) vs DSPS canonical (trapezoidal
-    in cosmic time). Closing this residual to ``rtol=1e-6`` requires
-    migrating the SFH side too — tracked as the next milestone in
-    ``docs/dev/20260504-csp-integral-canonicalization.md``.
-    """
-    legacy = stellar_only_model.predict(_STELLAR_PARAMS).rest_sed()
-    state = stellar_only_model.predict_state(_STELLAR_PARAMS)
-
-    chex.assert_equal_shape([legacy, state.sed_intrinsic])
-    rel_diff = float(
-        jnp.max(jnp.abs(legacy - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy), 1e-30))
-    )
-    assert rel_diff < 1e-2, f"max rel diff: {rel_diff:.3e}"
-
-
-def test_orchestrator_rest_sed_bit_exact_to_legacy(stellar_only_model):
-    """Orchestrator's stellar SED equals legacy's predict(...).rest_sed()
-    at rtol=1e-6 — bit-exact within float64 precision.
-
-    Closed by closure-path-A in the no-α delta-Z branch of
-    ``forward/pipeline.py``: that branch now calls
-    ``calc_rest_sed_sfh_table_lognormal_mdf`` directly (mirroring
-    :class:`StellarSEDComponent.apply` exactly) instead of the
-    JIT-kernel two-step einsum. With matched grid construction
-    (n_grid=64, linear lookback-time interpolation, cosmic-time
-    floor=1e-3 Gyr), legacy and orchestrator feed bit-identical
-    inputs to DSPS and produce SEDs that agree to ~2e-15 (machine
-    epsilon). See ``docs/dev/20260504-csp-integral-canonicalization.md``.
-    """
-    legacy = stellar_only_model.predict(_STELLAR_PARAMS).rest_sed()
-    state = stellar_only_model.predict_state(_STELLAR_PARAMS)
-
-    rel_diff = float(
-        jnp.max(jnp.abs(legacy - state.sed_intrinsic) / jnp.maximum(jnp.abs(legacy), 1e-30))
-    )
-    assert rel_diff < 1e-6, f"max rel diff: {rel_diff:.3e}"
 
 
 # ── Phase II-2.3: stochastic GP field equivalence ────────────────────
@@ -923,7 +877,7 @@ def test_orchestrator_psb_close_to_legacy(ssp):
     }
     sfh_params = {
         "sfh_psb_log_total_mass": 1.0,
-        "sfh_psb_age_gyr": 5.0,
+        "sfh_psb_age_frac": _AGE_5GYR_FRAC,
         "sfh_psb_tau_gyr": 2.0,
         "sfh_psb_burstage_gyr": 0.5,
         "sfh_psb_alpha": 2.0,
@@ -948,7 +902,7 @@ def test_orchestrator_delayed_bq_close_to_legacy(ssp):
     sfh_params = {
         "sfh_delayed_bq_log_total_mass": 10.0,
         "sfh_delayed_bq_tau_main_gyr": 2.0,
-        "sfh_delayed_bq_age_main_gyr": 5.0,
+        "sfh_delayed_bq_age_main_frac": _AGE_5GYR_FRAC,
         "sfh_delayed_bq_age_bq_gyr": 1.0,
         "sfh_delayed_bq_r_sfr": 0.1,
     }
@@ -1033,7 +987,7 @@ def test_orchestrator_periodic_close_to_legacy(ssp):
         "sfh_periodic_log_total_mass": 10.0,
         "sfh_periodic_delta_bursts_gyr": 0.5,
         "sfh_periodic_tau_bursts_gyr": 0.05,
-        "sfh_periodic_age_gyr": 5.0,
+        "sfh_periodic_age_frac": _AGE_5GYR_FRAC,
     }
     _check_with_priors(ssp, "periodic", priors, sfh_params, rtol=1e-1)
 

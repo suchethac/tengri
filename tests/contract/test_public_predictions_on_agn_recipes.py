@@ -67,7 +67,14 @@ def test_public_prediction_methods_accept_renamed_parameter(agn_model):
         except (ConfigError, ValueError):
             continue
         successful.add(name)
-    assert len(successful) >= 8
+    assert successful >= {
+        "predict_line_fluxes",
+        "predict_observables",
+        "predict_observables_jit",
+        "predict_photometry",
+        "predict_sfh",
+        "predict_state",
+    }
 
 
 def test_prediction_rejects_retired_inclination(agn_model):

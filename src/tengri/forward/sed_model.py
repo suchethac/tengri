@@ -3163,11 +3163,11 @@ class SEDModel(_ModelRuntime):
         ``"float64"`` (default) or ``"float32"``. This is float32 SSP tables plus a
         float32 cast of the outputs, **not float32 arithmetic end to end**. The SSP
         tables are held in float32, and ``predict_photometry``, ``predict_spectrum``,
-        ``predict(params).magnitudes()``, ``predict_line_fluxes`` and the observables the
-        ``Fitter`` evaluates are returned in float32. The parameters are not cast, so
-        with float64 parameters under x64 the chain promotes back to float64 after the
-        tables. The forward state (``predict_state``) and the ``predict(...)``
-        accessors are not cast. For float32 arithmetic throughout, run inside
+        ``predict_line_fluxes`` and the observables the ``Fitter`` evaluates are returned
+        in float32. The parameters are not cast, so with float64 parameters under x64 the
+        chain promotes back to float64 after the tables. The forward state
+        (``predict_state``) and the ``predict(...)`` accessors are not cast. For float32
+        arithmetic throughout, run inside
         ``jax.enable_x64(False)``.
 
     approx : dict or bool, optional
