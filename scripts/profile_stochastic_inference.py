@@ -98,6 +98,7 @@ def create_stochastic_params(redshift):
         dust_tau_diff=Uniform(0.0, 2.0),
         nebular_ssp=True,
         apply_igm=True,
+        igm_model="asada25",
         redshift=Fixed(redshift),
         n_grid=64,
     )
@@ -118,6 +119,7 @@ def create_simple_params(redshift):
         dust_tau_diff=Uniform(0.0, 2.0),
         nebular_ssp=True,
         apply_igm=True,
+        igm_model="asada25",
         redshift=Fixed(redshift),
     )
 

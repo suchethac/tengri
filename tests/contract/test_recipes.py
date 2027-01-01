@@ -284,7 +284,7 @@ _RECIPE_SELF_WARNINGS = (WildcardPartialFreeWarning, BakedInNebularWarning)
 def default_wne_ssp():
     """Default wNE SSP (mist_c3k_hr_chabrier_wNE), present in the checkout."""
     try:
-        return load_ssp()
+        return load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError as exc:
         pytest.skip(str(exc))
 

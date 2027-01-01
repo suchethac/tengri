@@ -240,10 +240,10 @@ def continuity(
     ``10**log_total_mass`` (see :func:`_normalized_bin_sfr`). Gradients with
     respect to the ratios and ``log_total_mass`` are finite.
 
-    Fitted to photometry alone at the default settings this family's shape is weakly
-    constrained (R-hat above 1.01 and/or divergences above 1% in the default-budget
-    sweep, #3871); the build warns (``SFHWeaklyConstrainedWarning``). This was
-    not tested with a spectrum.
+    Fitted to photometry alone this family's shape is weakly constrained: no budget up to
+    4 x (1000 + 2000) at target acceptance 0.85 gave R-hat below 1.01 and divergences at or
+    below 1% on both seeds tried (#3871). The build warns
+    (``SFHWeaklyConstrainedWarning``). This was not tested with a spectrum.
     """
     if bin_edges_gyr is None:
         bin_edges_gyr = device_table(DEFAULT_BIN_EDGES_GYR)
@@ -1029,7 +1029,9 @@ def continuity_flex(
 
     Notes
     -----
-    **JIT-compatible**: yes, all operations use ``jnp`` primitives.
+    **JIT-compatible**: yes in ``age_yr``, the mass and the ratios.
+    ``bin_edges_gyr`` is read as Python floats, so inside ``jax.jit`` pass it as a
+    NumPy array or a tuple, not a JAX array.
     Gradients flow through the SFR *amplitudes* (via ``ratio_young``,
     ``flex_*``, ``ratio_old`` and ``log_total_mass``). Flex bin *edge positions*
     depend on ``jnp.searchsorted`` and are not differentiable.

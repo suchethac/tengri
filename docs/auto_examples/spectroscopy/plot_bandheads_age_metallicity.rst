@@ -217,7 +217,7 @@ References
     # Left panel: age vs indices at fixed solar metallicity
     # ============================================================================
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     REDSHIFT = 0.05
 
     # Wavelength range for bandhead measurements (observer frame)

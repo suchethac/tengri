@@ -45,7 +45,7 @@ def _lnu_integrate(L_nu: np.ndarray, wave: np.ndarray, wmin: float, wmax: float)
 @pytest.fixture(scope="module")
 def intrinsic_sed():
     try:
-        ssp = tengri.load_ssp()
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError as exc:
         pytest.skip(f"SSP data not on disk (CI runner): {exc}")
     m = tengri.SEDModel.build(

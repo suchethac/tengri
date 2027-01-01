@@ -1199,9 +1199,10 @@ agn_torus_block, agn_attenuation_block : str
     # agn_torus_frac clipped to [0, 1] once and reused by both the conserving
     # disc debit and the cigale_joint SKIRTOR R-tie fallback, so the default
     # (0.5) can never drift between the sites that debit the disc.
-    _torus_frac = jnp.clip(
-        jnp.asarray(params.get("agn_torus_frac", DEFAULT_AGN_TORUS_FRAC)), 0.0, 1.0
-    )
+    # ``jnp.where`` rather than ``jnp.clip``, here and at the bounds below: at a tie ``clip``,
+    # ``minimum`` and ``maximum`` halve the slope, and the ends of the prior are ties (#4518).
+    _torus_frac = jnp.asarray(params.get("agn_torus_frac", DEFAULT_AGN_TORUS_FRAC))
+    _torus_frac = jnp.where(_torus_frac < 0.0, 0.0, jnp.where(_torus_frac > 1.0, 1.0, _torus_frac))
     _tie_wave = None
     _tie_disc = None
     # The tie disc before any reddening: the anchors' unit-area shape is normalized on it (#3407).
@@ -1388,7 +1389,7 @@ agn_torus_block, agn_attenuation_block : str
             ),
             representable_denominator(1e-30),
         )
-        _torus_frac = jnp.minimum(_torus_frac, _disc_share)
+        _torus_frac = jnp.where(_torus_frac > _disc_share, _disc_share, _torus_frac)
         params = {**params, "agn_torus_frac": _torus_frac}
         _disc_scalar = 1.0 - _torus_frac / _disc_share
         L_lambda_disc = _disc_intrinsic * _disc_scalar
@@ -1612,12 +1613,14 @@ agn_torus_block, agn_attenuation_block : str
             # the ledger counted the negative disc as emitted power (C2 = +1.3e-2 at t = 1
             # with the analytic NLR). The torus block and every stage below see the bounded
             # fraction, which the runner publishes (``TORUS_FRAC_APPLIED_KEY``).
-            _torus_frac = jnp.minimum(_torus_frac, jnp.maximum(1.0 - _line_fraction, 0.0))
+            _torus_bound = jnp.maximum(1.0 - _line_fraction, 0.0)
+            _torus_frac = jnp.where(_torus_frac > _torus_bound, _torus_bound, _torus_frac)
             params = {**params, "agn_torus_frac": _torus_frac}
             # Lines brighter than the disc (E_lines > E_disc, reachable with an NLR and a BLR
             # near their prior maxima) leave the disc nothing: its share stops at 0, the pieces
             # exceed the accretion power, and the ledger publishes agn_ledger_closed = 0.
-            _disc_scalar = jnp.maximum(1.0 - _torus_frac - _line_fraction, 0.0)
+            _disc_left = 1.0 - _torus_frac - _line_fraction
+            _disc_scalar = jnp.where(_disc_left < 0.0, 0.0, _disc_left)
             L_lambda_disc = _disc_intrinsic * _disc_scalar
         else:
             L_lambda_disc = L_lambda_disc - _line_fraction * _disc_intrinsic

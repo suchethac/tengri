@@ -22,7 +22,7 @@ import jax
 import jax.numpy as jnp
 import pytest
 
-from tengri.components.igm.component import IGMSEDComponent
+from tengri.components.igm.component import IGMSEDComponent, IGMSEDComponentConfig
 from tengri.components.radio.component import RadioSEDComponent
 from tengri.components.stellar import StellarSEDComponent
 from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
@@ -72,7 +72,7 @@ def test_orchestrator_chain_eager(ssp, base_params):
         StellarSEDComponent(ssp_data=ssp),
         RadioSEDComponent(),
         XRaySEDComponent(),
-        IGMSEDComponent(),
+        IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="asada25")),
     ]
     state0 = ForwardState(wave=ssp.ssp_wave, sed_observed=jnp.ones(len(ssp.ssp_wave)))
     s = run_components(components, state0, base_params)
@@ -94,7 +94,7 @@ def test_orchestrator_chain_jit_matches_eager(ssp, base_params):
         StellarSEDComponent(ssp_data=ssp),
         RadioSEDComponent(),
         XRaySEDComponent(),
-        IGMSEDComponent(),
+        IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="asada25")),
     ]
     state0 = ForwardState(wave=ssp.ssp_wave, sed_observed=jnp.ones(len(ssp.ssp_wave)))
 
@@ -137,7 +137,7 @@ def test_orchestrator_chain_traces_once(ssp, base_params):
         StellarSEDComponent(ssp_data=ssp),
         RadioSEDComponent(),
         XRaySEDComponent(),
-        IGMSEDComponent(),
+        IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="asada25")),
     ]
     state0 = ForwardState(wave=ssp.ssp_wave, sed_observed=jnp.ones(len(ssp.ssp_wave)))
 
@@ -161,7 +161,7 @@ def test_orchestrator_jit_grad_traces_once(ssp, base_params):
         StellarSEDComponent(ssp_data=ssp),
         RadioSEDComponent(),
         XRaySEDComponent(),
-        IGMSEDComponent(),
+        IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="asada25")),
     ]
     state0 = ForwardState(wave=ssp.ssp_wave, sed_observed=jnp.ones(len(ssp.ssp_wave)))
 
@@ -237,7 +237,7 @@ def test_full_chain_composability(ssp, full_chain_params, agn_model, dust_law, e
         emission_component,
         RadioSEDComponent(),
         XRaySEDComponent(),
-        IGMSEDComponent(),
+        IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="asada25")),
     ]
     state0 = ForwardState(wave=ssp.ssp_wave, sed_observed=jnp.ones(len(ssp.ssp_wave)))
 

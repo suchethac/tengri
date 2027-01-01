@@ -23,13 +23,10 @@ removed; a rise is the regression this file exists to catch.
 
 from __future__ import annotations
 
-import collections
-from unittest import mock
-
-import jax
 import pytest
 
 from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Uniform, WavePrecomp
+from tests._compile_count import count_compiles
 from tests._data_skip import CUE_WEIGHTS, DATA_DIR, requires_cue_weights
 
 pytestmark = pytest.mark.contract
@@ -84,24 +81,6 @@ def _build_panchromatic_no_agn():
     )
 
 
-def count_build_compiles(build):
-    """Run ``build()`` on cold caches and return ``(n_compiles, Counter of module names)``."""
-    from jax._src import compiler
-    from jax._src.lib.mlir import ir
-
-    names: collections.Counter = collections.Counter()
-    real = compiler.compile_or_get_cached
-
-    def counting(backend, computation, *args, **kwargs):
-        names[ir.StringAttr(computation.operation.attributes["sym_name"]).value] += 1
-        return real(backend, computation, *args, **kwargs)
-
-    jax.clear_caches()
-    with mock.patch.object(compiler, "compile_or_get_cached", counting):
-        build()
-    return sum(names.values()), names
-
-
 @requires_cue_weights
 def test_a_free_redshift_panchromatic_build_compiles_within_budget(
     _cue_fixture_available, monkeypatch, tmp_path
@@ -115,7 +94,7 @@ def test_a_free_redshift_panchromatic_build_compiles_within_budget(
     # for). Both tiers are cold here.
     monkeypatch.setattr(ion, "_IONSPEC_TABLE_CACHE", {})
     monkeypatch.setattr(ion, "_ionspec_disk_cache_dir", lambda: tmp_path)
-    n, names = count_build_compiles(_build_panchromatic_no_agn)
+    n, names = count_compiles(_build_panchromatic_no_agn)
     assert n <= BUILD_COMPILE_BUDGET, (
         f"{n} XLA compiles during SEDModel.build against a budget of "
         f"{BUILD_COMPILE_BUDGET}; the most frequent programs (eager ops compile one "

@@ -36,6 +36,7 @@ from scipy.special import stdtrit
 from scipy.stats import norm, t as scipy_t
 
 from tengri.parameters.priors import StudentT
+from tengri.utils.transforms import _norm_cdf
 
 pytestmark = pytest.mark.bounds
 
@@ -149,22 +150,18 @@ class TestStudentTRoundTrip:
 
 
 class TestStudentTMainParity:
-    """df in {1, 2} stay bit-identical to origin/main in both directions.
+    """df in {1, 2} are bit-identical to their closed forms in both directions.
 
-    The closed-form branches below are origin/main's exact, unmodified
-    expressions (verified bit-identical against a checked-out copy of
-    origin/main's ``src/tengri/parameters/priors.py`` during development, in
-    both unstandardize and standardize, untruncated and truncated); restated
-    here as a portable reference so this test carries no dependency on a
-    git ref being resolvable at test-run time. ``standardize``'s shared final
-    step, ``sqrt(2)*erfinv(2u-1)``, is the one line #2576's first attempt at
-    a fix silently swapped for ``ndtri`` for every df including these two
-    closed forms -- this test is what catches that regression.
+    The closed forms and the final step of ``standardize``, ``sqrt(2)*erfinv(2u-1)``, are
+    restated here as a reference. That step is the one line #2576's first attempt at a fix
+    silently swapped for ``ndtri`` for every df including these two; this test is what catches
+    that regression. The normal CDF is shared with the prior, not restated: its accuracy is
+    pinned in ``tests/contract/test_float32_prior_lower_tail.py``.
     """
 
     @staticmethod
     def _reference_unstandardize(xi, df, mu, sigma, pcdf_lo, pcdf_hi):
-        phi_xi = 0.5 * (1.0 + jax.scipy.special.erf(xi / jnp.sqrt(2.0)))
+        phi_xi = _norm_cdf(xi)
         p = pcdf_lo + phi_xi * (pcdf_hi - pcdf_lo)
         p = jnp.clip(p, 1e-7, 1.0 - 1e-7)
         if df == 1.0:

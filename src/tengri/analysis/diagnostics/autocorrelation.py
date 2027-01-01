@@ -300,6 +300,25 @@ def chain_matrix(arr, n_chains: int) -> np.ndarray:
     return arr
 
 
+def halve_chains(chains: np.ndarray) -> np.ndarray:
+    """Cut each chain into its first and second half, as split R-hat needs.
+
+    Chains that drift together agree with each other at every step; only their halves differ.
+
+    Parameters
+    ----------
+    chains : ndarray, shape (n_chains, n_draw)
+        Draws of one parameter. The last draw is dropped when ``n_draw`` is odd.
+
+    Returns
+    -------
+    ndarray, shape (2 * n_chains, n_draw // 2)
+        The half chains, all first halves before all second halves.
+    """
+    half = chains.shape[1] // 2
+    return np.concatenate([chains[:, :half], chains[:, half : 2 * half]])
+
+
 def _pooled_chain_info(chains: np.ndarray) -> dict:
     """Pool per-chain autocorrelation of a ``(n_chain, n)`` matrix (#3615).
 

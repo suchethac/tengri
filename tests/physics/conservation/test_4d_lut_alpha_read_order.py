@@ -46,7 +46,7 @@ def _grid(ssp, factor):
 @pytest.fixture(scope="module")
 def ssp_multiplicative():
     """Control: a constant-factor alpha grid, where alpha-first and Z-first agree."""
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     factor = jnp.broadcast_to((1.0 + 0.4 * ALPHA_NODES)[None, :], (ssp.ssp_flux.shape[0], 4))
     return _grid(ssp, factor)
 
@@ -54,7 +54,7 @@ def ssp_multiplicative():
 @pytest.fixture(scope="module")
 def ssp_non_multiplicative():
     """A grid whose alpha dependence varies with Z, so the two read orders differ."""
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     lgz = jnp.asarray(ssp.ssp_lgmet)
     factor = 1.0 + 0.4 * ALPHA_NODES[None, :] * (1.0 + 0.2 * (lgz[:, None] + 2.0) ** 2)
     return _grid(ssp, factor)

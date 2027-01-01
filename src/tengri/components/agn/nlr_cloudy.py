@@ -70,7 +70,7 @@ from tengri.components.nebular.agn_nebular import (
 )
 from tengri.utils.host_array import cache_per_float_dtype
 from tengri.utils.physics_constants import L_SUN as _L_SUN_ERG_S
-from tengri.utils.scale import apply_log10_scale, log10_magnitude
+from tengri.utils.scale import ZERO_PEAK_PER_LUMINOSITY, apply_log10_scale
 
 __all__ = [
     "compute_blr_sed_synthesizer",
@@ -200,6 +200,7 @@ def _lines_to_lnu(
     line_wavelengths: jnp.ndarray,
     log10_line_luminosities_lsun: jnp.ndarray,
     fwhm_kms: float,
+    covering_fraction: float | jnp.ndarray = 1.0,
 ) -> jnp.ndarray:
     r"""Convolve discrete line luminosities into a continuous :math:`L_\nu`.
 
@@ -219,6 +220,9 @@ def _lines_to_lnu(
         Line luminosities [log10(L_sun)]; ``-inf`` for an exactly zero line.
     fwhm_kms : float
         Velocity FWHM applied to each line [km/s].
+    covering_fraction : float, optional
+        Linear factor on every line [dimensionless]. Applied here rather than inside the log
+        luminosities, where it has no finite slope at 0 (#4518). Default 1.
 
     Returns
     -------
@@ -229,7 +233,11 @@ def _lines_to_lnu(
     def _single_line(line: jnp.ndarray) -> jnp.ndarray:
         wave_c, log_lum = line[0], line[1]
         profile = _gaussian_line_profile(wavelength, wave_c, fwhm_kms)
-        return apply_log10_scale(profile, log_lum + _LOG10_L_SUN_ERG_S)
+        return apply_log10_scale(
+            covering_fraction * profile,
+            log_lum + _LOG10_L_SUN_ERG_S,
+            zero_peak=ZERO_PEAK_PER_LUMINOSITY,
+        )
 
     stacked = jnp.stack([line_wavelengths, log10_line_luminosities_lsun], axis=1)
     return vmap(_single_line)(stacked).sum(axis=0)
@@ -312,10 +320,11 @@ def compute_nlr_sed_feltre(
     """
     backend = get_feltre_backend(grid_path)
 
-    # Intercepted accretion luminosity → log10(Q_H ionizing photon rate)
+    # Accretion luminosity → log10(Q_H ionizing photon rate). The lines are linear in Q_H, so
+    # the covering fraction is applied to them below.
     log_qh = _log_qh_from_lacc(
         alpha_pl=alpha_pl,
-        log10_l_acc_erg=log10_magnitude(covering_fraction) + log10_l_disc_bol_erg,
+        log10_l_acc_erg=log10_l_disc_bol_erg,
     )
 
     line_wave_aa, log_line_lum_lsun = backend.predict_agn_nlr_lines(
@@ -334,6 +343,7 @@ def compute_nlr_sed_feltre(
         jnp.asarray(line_wave_aa),
         jnp.asarray(log_line_lum_lsun),
         fwhm_kms,
+        covering_fraction,
     )
 
 
@@ -476,7 +486,7 @@ def compute_nlr_sed_cue(
     gas_logz_rel = neb_logZ_gas - _LOG10_ZSUN
     line_wave_aa, log_line_lum_lsun = agn_nlr_cue(
         backend,
-        covering_fraction=covering_fraction,
+        covering_fraction=1.0,  # applied to the lines below
         neb_logU=neb_logU,
         gas_logn=neb_logn,
         gas_logz=gas_logz_rel,
@@ -484,12 +494,12 @@ def compute_nlr_sed_cue(
         template_data=_template,
         log10_l_acc_erg=log10_l_disc_bol_erg,
     )
-    # agn_nlr_cue already scales lines by covering_fraction.
     return _lines_to_lnu(
         wavelength,
         jnp.asarray(line_wave_aa),
         jnp.asarray(log_line_lum_lsun),
         fwhm_kms,
+        covering_fraction,
     )
 
 
@@ -579,12 +589,12 @@ def compute_nlr_sed_synthesizer(
 
     # Covering fraction scales the observed reprocessed lines (separate from Q_H,
     # which is the disc's intrinsic ionizing output).
-    log_line_lum = jnp.asarray(log_line_lum_lsun) + log10_magnitude(covering_fraction)
     return _lines_to_lnu(
         wavelength,
         jnp.asarray(line_wave_aa),
-        log_line_lum,
+        jnp.asarray(log_line_lum_lsun),
         fwhm_kms,
+        covering_fraction,
     )
 
 
@@ -714,12 +724,12 @@ def compute_blr_sed_synthesizer(
         log_qh=log_qh,
     )
 
-    log_line_lum = jnp.asarray(log_line_lum_lsun) + log10_magnitude(covering_fraction)
     return _lines_to_lnu(
         wavelength,
         jnp.asarray(line_wave_aa),
-        log_line_lum,
+        jnp.asarray(log_line_lum_lsun),
         fwhm_kms,
+        covering_fraction,
     )
 
 

@@ -28,7 +28,7 @@ pytestmark = pytest.mark.regression_bug
 @pytest.fixture(scope="module")
 def model_with_filters():
     try:
-        ssp = tengri.load_ssp()
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError:
         pytest.skip("default wNE SSP not available")
     obs = tengri.Observation(

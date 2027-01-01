@@ -1,0 +1,2 @@
+Breaking
+- An IGM group needs a model name: `igm={'type': 'asada25', ...}`. Without one, `SEDModel.build` (also for a group that only adds an absorber, `igm={'dla': {...}}`), `Parameters(apply_igm=True)` and the `igm_absorption` functions raise `ParameterError` and list the valid names; they used to pick `asada25`. Leaving the whole group out still means no IGM. `to_groups()` now keeps the model name beside an absorber; it dropped the name, so the rebuilt model used `asada25` instead of the named model, or had its IGM switched on after `'none'` (#4720).

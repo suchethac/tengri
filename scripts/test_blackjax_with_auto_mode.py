@@ -70,6 +70,7 @@ params = Parameters(
     dust_qpah=Uniform(0.5, 4.5),
     nebular_ssp=True,
     apply_igm=True,
+    igm_model="asada25",
     redshift=Fixed(1.0),
     n_grid=64,
 )

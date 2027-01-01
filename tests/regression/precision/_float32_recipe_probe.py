@@ -36,7 +36,11 @@ BARE_RECIPES = frozenset(
 
 
 def _ssp_for(recipe):
-    return tengri.load_ssp(BARE_SSP) if recipe in BARE_RECIPES else tengri.load_ssp()
+    return (
+        tengri.load_ssp(BARE_SSP)
+        if recipe in BARE_RECIPES
+        else tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
+    )
 
 
 def _default_value(dist):

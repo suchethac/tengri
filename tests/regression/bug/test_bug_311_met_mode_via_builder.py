@@ -25,7 +25,7 @@ from tengri import DEFAULT, Fixed
 @pytest.fixture(scope="module")
 def ssp():
     try:
-        return tengri.load_ssp()
+        return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError:
         pytest.skip("default wNE SSP not available")
 

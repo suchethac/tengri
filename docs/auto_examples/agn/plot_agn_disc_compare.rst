@@ -118,7 +118,7 @@ Swap any one into a full model with ``agn={'disc': {'type': <name>}}``.
     # Use multicolor or kubota_done for fits.
     warnings.filterwarnings("ignore", message=".*powerlaw_disc is deprecated.*")
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
     curves = {}
     for disc, _label in DISC_MODELS:

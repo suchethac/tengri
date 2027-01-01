@@ -49,7 +49,6 @@ from tengri.components.nebular.nebular_grid_precompute import (
 from tengri.components.stellar.reference_history import reference_history_params
 from tengri.forward.energy_balance import bolometric_absorbed_log10
 from tengri.parameters.resolve import merge_fixed_params
-from tengri.parameters.timing import reference_timing_fracs
 from tengri.utils.physics_constants import C_AA, LYMAN_LIMIT_AA
 
 pytestmark = pytest.mark.conservation
@@ -145,7 +144,6 @@ def _builder_reference(m):
     p = merge_fixed_params(spec, dict(spec.sample(jax.random.PRNGKey(0))))
     ref_z = reference_redshift(m)
     p["redshift"] = ref_z
-    p = reference_timing_fracs(spec, p, ref_z)
     p = {**reference_history_params(m, redshift=ref_z), **p}
     p["neb_dig_frac"] = 0.0
     for name in _RECONSTRUCTION_SCALED:

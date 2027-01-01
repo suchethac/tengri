@@ -58,7 +58,7 @@ DUST = {
     "tau_bc": 0.0,
 }
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 fig, ax = plt.subplots(figsize=(7.2, 4.6))
 
 # simple and two_temperature are phenomenological graybodies, shown for comparison.

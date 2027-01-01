@@ -76,7 +76,7 @@ disc); Feltre et al. 2016 (NLR grid).
         "blr": {"type": "none"},
     }
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 

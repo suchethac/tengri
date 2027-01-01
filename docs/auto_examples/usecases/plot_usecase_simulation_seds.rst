@@ -81,7 +81,7 @@ Reference: Conroy+2013.
     setup_style()
     warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     bands = ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]
     obs = tengri.Observation(photometry=tengri.Photometry.from_names(bands))
 

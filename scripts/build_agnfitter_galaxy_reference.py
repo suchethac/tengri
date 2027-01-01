@@ -68,13 +68,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib
-import pickle
 import sys
 from pathlib import Path
 
 import h5py
 import numpy as np
+from _restricted_pickle import safe_load
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from tengri.utils.physics_constants import C_AA, L_SUN
@@ -98,24 +97,9 @@ _SAFE_CLASSES: frozenset[tuple[str, str]] = frozenset(
 )
 
 
-class _RestrictedUnpickler(pickle.Unpickler):
-    """Unpickler limited to numpy array + astropy.units primitives."""
-
-    def find_class(self, module: str, name: str):
-        if (module, name) not in _SAFE_CLASSES:
-            raise pickle.UnpicklingError(
-                f"Refusing to import {module}.{name}: not in safe allow-list. "
-                "If this is a legitimate numpy/astropy.units primitive, add it "
-                "to _SAFE_CLASSES in build_agnfitter_galaxy_reference.py after "
-                "re-running the pickletools.dis opcode scan."
-            )
-        return getattr(importlib.import_module(module), name)
-
-
 def _load(pickle_path: Path) -> dict:
     """Load one GALAXY pickle through the restricted unpickler."""
-    with pickle_path.open("rb") as fh:
-        return _RestrictedUnpickler(fh, encoding="latin1").load()
+    return safe_load(pickle_path, _SAFE_CLASSES)
 
 
 def _sha256(path: Path) -> str:

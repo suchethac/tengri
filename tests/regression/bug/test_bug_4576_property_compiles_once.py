@@ -24,7 +24,7 @@ from tengri.analysis.diagnostics.spectral import equivalent_width
 from tengri.analysis.plotting import plot_sfh, posterior_plot_sed, posterior_plot_sfh
 from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tengri.inference.posterior import Posterior, _map_over_draws
-from tests._compile_count import count_fitter_compiles
+from tests._compile_count import count_compiles
 
 pytestmark = pytest.mark.regression_bug
 
@@ -100,8 +100,8 @@ def _read(posterior):
 
 def test_a_second_galaxy_compiles_nothing(model):
     first, second = (_galaxy(model, seed, z) for seed, z in enumerate(REDSHIFTS))
-    n_first, _ = count_fitter_compiles(lambda: _read(first))
-    n_second, names = count_fitter_compiles(lambda: _read(second), cold=False)
+    n_first, _ = count_compiles(lambda: _read(first))
+    n_second, names = count_compiles(lambda: _read(second), cold=False)
     assert n_first > 0
     assert n_second == 0, names
 
@@ -212,11 +212,10 @@ def test_a_cached_function_may_not_hold_a_posterior(model):
         )
 
 
-def _derived(posterior, truth):
-    with pytest.warns(DeprecationWarning, match=r"Posterior\.derived"):
-        derived = posterior.derived
-    # This grid has no surviving-mass table: a point estimate reports None there.
-    return {name: np.asarray(value) for name, value in derived.items() if value is not None}
+def _sfh_properties(posterior, truth):
+    # This grid has no surviving-mass table, so stellar_mass_surviving is left out.
+    names = ("stellar_mass", "sfr_100myr", "sfr_10myr", "ssfr")
+    return {name: np.asarray(posterior.properties[name]) for name in names}
 
 
 def _curves(figure):
@@ -241,7 +240,7 @@ def _corner(posterior, truth):
 @pytest.mark.parametrize(
     "read",
     [
-        pytest.param(_derived, id="derived"),
+        pytest.param(_sfh_properties, id="properties"),
         pytest.param(lambda post, truth: _curves(post.plot_sed()), id="Posterior.plot_sed"),
         pytest.param(lambda post, truth: _curves(post.plot_sfh()), id="Posterior.plot_sfh"),
         pytest.param(_corner, id="Posterior.plot_corner"),

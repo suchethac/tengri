@@ -364,10 +364,10 @@ def truncated_skewnormal(
        MNRAS, 495, 905 (2020). arXiv:2002.06980.
        https://doi.org/10.1093/mnras/staa1116
 
-    Fitted to photometry alone at the default settings this family's shape is weakly
-    constrained (R-hat above 1.01 and/or divergences above 1% in the default-budget
-    sweep, #3871); the build warns (``SFHWeaklyConstrainedWarning``). This was
-    not tested with a spectrum.
+    Fitted to photometry alone this family's shape is weakly constrained: no budget up to
+    4 x (1000 + 2000) at target acceptance 0.85 gave R-hat below 1.01 and divergences at or
+    below 1% on both seeds tried (#3871). The build warns
+    (``SFHWeaklyConstrainedWarning``). This was not tested with a spectrum.
 
     Examples
     --------
@@ -555,10 +555,10 @@ def lognormal(
     **Gradient-safe**: yes, the 1/T factor is computed using safe division
     to avoid NaN leakage in gradients when T ≤ 0.
 
-    Fitted to photometry alone at the default settings this family's shape is weakly
-    constrained (R-hat above 1.01 and/or divergences above 1% in the default-budget
-    sweep, #3871); the build warns (``SFHWeaklyConstrainedWarning``). This was
-    not tested with a spectrum.
+    Fitted to photometry alone this family's shape is weakly constrained: no budget up to
+    4 x (1000 + 2000) at target acceptance 0.85 gave R-hat below 1.01 and divergences at or
+    below 1% on both seeds tried (#3871). The build warns
+    (``SFHWeaklyConstrainedWarning``). This was not tested with a spectrum.
 
     References
     ----------
@@ -596,7 +596,12 @@ def lognormal(
     inv_T = 1.0 / T_safe
 
     # Lognormal kernel: (1/T) * exp(-(ln(T) - mu)^2 / (2*sigma^2))
-    exponent = -0.5 * ((ln_T - mu) / sigma_ln) ** 2
+    # Masked nodes get -inf, or the shift below overflows them in float32 (NaN gradient).
+    exponent = jnp.where(T > 0.0, -0.5 * ((ln_T - mu) / sigma_ln) ** 2, -jnp.inf)
+    # Only the shape matters (it is renormalized below). Measured from its largest value, a
+    # peak far after the observation epoch does not underflow to a history with no mass.
+    top = jnp.max(exponent)
+    exponent = exponent - jax.lax.stop_gradient(jnp.where(jnp.isfinite(top), top, 0.0))
     kernel = inv_T * jnp.exp(exponent)
 
     # Partial-cell weight at the support boundary.
@@ -2612,6 +2617,8 @@ def gaussian_burst(
     """
     dt = t_lookback - t_peak
     exponent = -0.5 * (dt / sigma) ** 2
+    # Only the shape matters (renormalized below); the shift keeps it from underflowing.
+    exponent = exponent - jax.lax.stop_gradient(jnp.max(exponent))
     shape = jnp.maximum(jnp.exp(exponent), 0.0)
     return _renormalize_to_mass(shape, t_lookback, log_total_mass)
 

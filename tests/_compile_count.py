@@ -9,7 +9,7 @@ from unittest import mock
 import jax
 
 
-def count_fitter_compiles(build, *, cold=True):
+def count_compiles(build, *, cold=True):
     """Run ``build()`` and return ``(n_compiles, Counter of module names)``.
 
     ``cold=False`` keeps the programs compiled so far, to count what a repeat adds.

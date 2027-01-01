@@ -20,6 +20,7 @@ Coefficient tables from eazy-py (Brammer et al.):
 import jax
 import jax.numpy as jnp
 
+from tengri.components.igm._models import require_igm_model
 from tengri.components.igm._params import (
     DEFAULT_DLA_B_TURB,
     DEFAULT_DLA_LOG_N_HI,
@@ -899,7 +900,7 @@ def igm_transmission_madau(
     components: Lyman-series line absorption (eq. 14), Lyman-continuum
     absorption (eq. 16), and metal-line blanketing (eq. 15).
     It is one of four IGM models in tengri (``'inoue14'``, ``'madau'``,
-    ``'meiksin06'``, ``'asada25'``); the default, ``'asada25'``, is the
+    ``'meiksin06'``, ``'asada25'``); ``'asada25'`` is the
     Inoue+2014 mean (:func:`igm_transmission`: 39 lines and DLA contributions) with the
     Asada+2025 damping wing.
 
@@ -1112,7 +1113,7 @@ def igm_absorption(
     igm_x_HI: float = DEFAULT_IGM_X_HI,
     igm_bubble_mpc: float = DEFAULT_IGM_BUBBLE_MPC,
     igm_patchy: bool = False,
-    igm_model: str = "inoue",
+    igm_model: str | None = None,
     igm_cgm_logistic: bool = False,
     igm_z_mid: float = DEFAULT_IGM_Z_MID,
     igm_dz: float = DEFAULT_IGM_DZ,
@@ -1153,8 +1154,9 @@ def igm_absorption(
     igm_patchy : bool, optional
         Use the patchy reionization damping-wing model instead of the mean
         IGM. Default ``False``.
-    igm_model : str, optional
-        Registry key or alias of the mean-IGM model. Default ``"inoue"``.
+    igm_model : str
+        Registry key or alias of the mean-IGM model (required;
+        :func:`tengri.list_igm_models`). ``"none"`` disables it.
     igm_cgm_logistic : bool, optional
         Multiply by the CGM damping wing of a logistic column density,
         :math:`N_{\rm HI}(z) = 10^{\rm igm\_log\_nhi} / (1 + e^{-(z - z_{\rm mid})/dz})`,
@@ -1173,6 +1175,11 @@ def igm_absorption(
     -------
     ndarray, shape (n_wave,)
         Transmission fraction [dimensionless, 0-1].
+
+    Raises
+    ------
+    ParameterError
+        If ``igm_model`` is not given.
 
     Notes
     -----
@@ -1221,7 +1228,7 @@ def igm_mean_transmission(
     z: float,
     *,
     igm_patchy: bool = False,
-    igm_model: str = "inoue",
+    igm_model: str | None = None,
 ) -> jnp.ndarray:
     r"""The part of :func:`igm_absorption` that depends on wavelength and redshift alone.
 
@@ -1238,21 +1245,27 @@ def igm_mean_transmission(
     igm_patchy : bool, optional
         Patchy reionization is built on the Inoue+2014 mean IGM, whatever
         ``igm_model`` names.
-    igm_model : str, optional
-        Registry key or alias of the mean-IGM model; ``"none"`` gives unit
-        transmission.
+    igm_model : str
+        Registry key or alias of the mean-IGM model (required); ``"none"`` gives
+        unit transmission.
 
     Returns
     -------
     ndarray, shape (n_wave,)
         Transmission fraction [dimensionless, 0-1].
 
+    Raises
+    ------
+    ParameterError
+        If ``igm_model`` is not given.
+
     Notes
     -----
     **JIT-compatible**: yes.
     """
+    igm_model = require_igm_model(igm_model, "igm_model=")
     mean_model = igm_mean_model(igm_patchy, igm_model)
-    if mean_model in ("none", None):
+    if mean_model == "none":
         # Mean IGM disabled (e.g. DLA-only, or a low-z fit with only a
         # foreground absorber): start from unit transmission.
         return jnp.ones_like(wave_obs)
@@ -1266,7 +1279,7 @@ def igm_parametric_factor(
     igm_x_HI: float = DEFAULT_IGM_X_HI,
     igm_bubble_mpc: float = DEFAULT_IGM_BUBBLE_MPC,
     igm_patchy: bool = False,
-    igm_model: str = "inoue",
+    igm_model: str | None = None,
     igm_cgm_logistic: bool = False,
     igm_z_mid: float = DEFAULT_IGM_Z_MID,
     igm_dz: float = DEFAULT_IGM_DZ,
@@ -1308,16 +1321,22 @@ def igm_parametric_factor(
     ndarray, shape (n_wave,)
         Transmission factor [dimensionless, 0-1].
 
+    Raises
+    ------
+    ParameterError
+        If ``igm_model`` is not given.
+
     Notes
     -----
     **JIT-compatible**: yes. ``igm_patchy`` and ``use_dla`` are static flags; the
     absorber knobs may be traced and never gate a Python branch.
     """
+    igm_model = require_igm_model(igm_model, "igm_model=")
     factor = jnp.ones_like(wave_obs)
-    if igm_patchy and igm_model not in ("none", None):
+    if igm_patchy and igm_model != "none":
         # Scales linearly with x_HI, so the factor is exactly 1 at x_HI = 0.
         factor = jnp.exp(-_damping_wing_tau(wave_obs, z, igm_x_HI, igm_bubble_mpc))
-    if igm_cgm_logistic and igm_model not in ("none", None):
+    if igm_cgm_logistic and igm_model != "none":
         factor = factor * jnp.exp(
             -_cgm_damping_wing_tau(wave_obs, z, igm_z_mid, igm_dz, igm_log_nhi)
         )
