@@ -203,11 +203,6 @@ _CALIBRATION_MARGINALIZED_LIKELIHOOD_CACHE_KEY_POLICY: KeyPolicy = {
 }
 
 
-def _segments_or_zeros(segments, wavelength):
-    """Return the segment ids, or an all-zero id array when the grid has no segments."""
-    return jnp.zeros(wavelength.shape[0], dtype=int) if segments is None else segments
-
-
 # ─────────────────────────────────────────────────────────────────────
 # Emission-line amplitudes, analytic marginalization
 # ─────────────────────────────────────────────────────────────────────

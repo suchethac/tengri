@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Generic template-based precompute helpers.
 
-Thin wrappers over :mod:`tengri.forward.precompute.grid`
-(:func:`~tengri.forward.precompute.grid.preintegrate_grid` +
-:func:`~tengri.forward.precompute.grid.interp_nd_triweight`) that handle the
+Thin wrappers over :mod:`tengri.utils.grid_interp`
+(:func:`~tengri.utils.grid_interp.preintegrate_grid` +
+:func:`~tengri.utils.grid_interp.interp_nd_triweight`) that handle the
 three steps every template adapter needs: L_λ → L_ν unit conversion,
 energy-normalization for templates scaled by L_absorbed / L_bol at runtime,
 and a standard JIT lookup closure.
@@ -230,7 +230,7 @@ def precompute_template_photometry(
 
     Generic entry point for template-based components. Handles unit
     conversion (L_λ → L_ν if needed) and delegates to
-    :func:`~tengri.forward.precompute.grid.preintegrate_grid`.
+    :func:`~tengri.utils.grid_interp.preintegrate_grid`.
 
     Parameters
     ----------

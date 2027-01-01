@@ -72,9 +72,9 @@ class TestPreintegrateGridSSPCrossval:
 
         from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
         from tengri.components.stellar.sps.precompute import precompute_photometry
-        from tengri.forward.precompute.grid import preintegrate_grid
         from tengri.observation.filters import load_filter_set
         from tengri.utils.cosmology import luminosity_distance
+        from tengri.utils.grid_interp import preintegrate_grid
 
         # Load SSP
         ssp = load_ssp_data(ssp_path)

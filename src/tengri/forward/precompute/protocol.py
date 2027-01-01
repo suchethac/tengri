@@ -41,7 +41,7 @@ A module-level ``precompute`` that builds a grid is responsible for:
 1. Loading templates (disk / memory).
 2. Building grid axes.
 3. Calling
-   :func:`tengri.forward.precompute.grid.preintegrate_grid` (or the
+   :func:`tengri.utils.grid_interp.preintegrate_grid` (or the
    component-specific equivalent, K&D has its own dataclass).
 4. Auto-collapsing axes whose corresponding parameter in ``parameters`` is
    :class:`~tengri.parameters.priors.Fixed`, by calling
@@ -69,46 +69,6 @@ Auto-collapse is a first-class feature, not an afterthought. A user who fixes
 from __future__ import annotations
 
 from typing import Any, Protocol, runtime_checkable
-
-
-@runtime_checkable
-class PreintegratedResult(Protocol):
-    """Explicit contract for precompute result shape.
-
-    Every :meth:`PrecomputeModule.precompute` must return an object satisfying
-    this Protocol. Implementations may be:
-
-    - A :class:`~tengri.utils.grid_interp.PreintegratedGrid` (most common).
-    - A custom frozen dataclass of the component.
-    - A dict-like object with documented keys (legacy paths, being phased out).
-
-    Attributes
-    ----------
-    This is a **structural Protocol**, the caller is guaranteed only that:
-
-    1. The object is hashable (frozen dataclass or immutable wrapper).
-    2. It has a ``.data`` attribute or is itself array-like with a ``.shape``
-       attribute (for shape introspection in registration validation).
-    3. It is compatible with the module's downstream table/lookup builder
-       (e.g., ``table_arrays`` / ``lookup_from_table``), which read
-       model-specific attributes (e.g., ``.phot``, ``.axes``).
-
-    Implementations SHOULD document any grid-indexing metadata (axis names,
-    units, whether axes are sorted, etc.) that runtime lookup code expects.
-
-    Notes
-    -----
-    This Protocol is **runtime-checkable** and is used by the registry validator
-    to detect shape mismatches at registration time, rather than deep inside
-    JIT compilation. On registration failure, the validator reports which
-    attributes were accessed but missing, with module and attribute names.
-
-    **Not enforced in all __init__ paths** (only where validators are called);
-    implementations should still satisfy this contract for safe interchange.
-    """
-
-    # Intentionally sparse: we check existence of critical attributes
-    # (shape, data) at runtime via hasattr, not via Protocol enforcement.
 
 
 @runtime_checkable
