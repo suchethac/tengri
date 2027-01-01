@@ -117,7 +117,7 @@ References
     C_AA_PER_S = 2.998e18
 
     # Load minimal SSP (constant star formation; AGN dominates).
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
     # Shared model components (minimal star formation, no dust).
     COMMON = dict(

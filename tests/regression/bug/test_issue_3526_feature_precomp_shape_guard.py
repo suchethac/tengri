@@ -126,7 +126,7 @@ def test_explicit_feature_precomp_raises_on_the_mist_default(phot_and_line_obs):
     obs, _ = phot_and_line_obs
     with pytest.raises(NebularShapeDriftError) as exc:
         _build(
-            tengri.load_ssp(),
+            tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
             obs,
             approx=(WavePrecomp(), FeaturePrecomp()),
             sfh={"type": "table"},
@@ -197,7 +197,11 @@ def test_the_default_free_sfh_is_refused_with_feature_precomp_on_the_mist_defaul
 
     obs, _ = phot_and_line_obs
     with pytest.raises(NebularShapeDriftError, match="#3526"):
-        _build(tengri.load_ssp(), obs, approx=(WavePrecomp(), FeaturePrecomp()))
+        _build(
+            tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
+            obs,
+            approx=(WavePrecomp(), FeaturePrecomp()),
+        )
 
 
 # ── approx="auto" through the fitter: fall back with a specific warning ──
@@ -218,7 +222,7 @@ def test_auto_policy_falls_back_to_the_exact_line_path_on_the_mist_default():
     from tengri.observation.photometry_config import Photometry
 
     obs = Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"]))
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     exact = _build(ssp, obs, approx=(WavePrecomp(),), sfh={"type": "table"})
     # Built with no approx=, the default a user gets: the auto policy then tries the
     # (WavePrecomp, FeaturePrecomp) pair on the photometry path (a model already carrying
@@ -270,7 +274,7 @@ def test_free_delayed_sfh_with_explicit_feature_precomp_raises_on_the_mist_defau
     obs, _ = phot_and_line_obs
     with pytest.raises(NebularShapeDriftError, match="#3526"):
         _build(
-            tengri.load_ssp(),
+            tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
             obs,
             approx=(WavePrecomp(), FeaturePrecomp()),
             sfh=_free_delayed(),
@@ -287,7 +291,7 @@ def test_free_delayed_sfh_auto_falls_back_with_the_warning_on_the_mist_default(
     from tengri.observation.photometry_config import Photometry
 
     obs = Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"]))
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     auto_model = _build(ssp, obs, approx=None, sfh=_free_delayed())
     phot = np.ones(3) * 1e-16
     with warnings.catch_warnings(record=True) as seen:
@@ -307,7 +311,7 @@ def test_fixed_constant_sfh_builds_with_feature_precomp_on_the_mist_default(phot
 
     obs, _ = phot_and_line_obs
     _build(
-        tengri.load_ssp(),
+        tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
         obs,
         approx=(WavePrecomp(), FeaturePrecomp()),
         sfh={"type": "const", "all_params": Fixed(DEFAULT)},
@@ -343,7 +347,7 @@ def test_a_free_amplitude_only_sfh_builds_with_feature_precomp_on_the_mist_defau
 
     obs, _ = phot_and_line_obs
     _build(
-        tengri.load_ssp(),
+        tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
         obs,
         approx=(WavePrecomp(), FeaturePrecomp()),
         sfh={

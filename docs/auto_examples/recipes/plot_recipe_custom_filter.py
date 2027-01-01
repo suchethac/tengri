@@ -29,7 +29,7 @@ setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
 REDSHIFT = 0.05
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 # Build a synthetic Gaussian filter at 2 μm (20000 Å with 2000 Å FWHM)
 wave_center = 20000.0

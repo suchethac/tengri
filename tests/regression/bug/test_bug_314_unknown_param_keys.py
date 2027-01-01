@@ -34,7 +34,7 @@ _SSP_FILE = _DATA_DIR / "ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5"
 def ssp():
     if not _SSP_FILE.is_file():
         pytest.skip(f"SSP file not present: {_SSP_FILE}")
-    return tengri.load_ssp()
+    return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 @pytest.fixture(scope="module")

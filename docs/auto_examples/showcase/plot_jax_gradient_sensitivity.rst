@@ -82,7 +82,7 @@ References: Bradbury+2018 (JAX); Hearin+2023 (DSPS).
     warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
     # Build a baseline model: star-forming galaxy at z=0 with 5 SDSS filters
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     obs = tengri.Observation(
         photometry=tengri.Photometry.from_names(["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]),
     )

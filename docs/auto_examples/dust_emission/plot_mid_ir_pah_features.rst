@@ -89,7 +89,7 @@ References:
     # =============================================================================
     # Case 1: Star-forming galaxy (no AGN)
     # =============================================================================
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
     model_sf = tengri.SEDModel.build(
         ssp,

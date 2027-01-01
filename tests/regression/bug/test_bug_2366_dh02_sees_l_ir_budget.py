@@ -128,7 +128,7 @@ def _max_relative_shape_difference(norm_lo: np.ndarray, norm_hi: np.ndarray) -> 
 def ssp():
     """The packaged default SSP grid, or a skip if unavailable."""
     try:
-        return tengri.load_ssp()
+        return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError as exc:
         pytest.skip(f"SSP data not on disk (CI runner): {exc}")
 

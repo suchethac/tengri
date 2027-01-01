@@ -531,6 +531,6 @@ def test_bosa_band_response_stays_disabled_regardless_of_override(ssp_real, decl
 @pytest.fixture(scope="module")
 def ssp_real():
     try:
-        return tengri.load_ssp()
+        return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError as exc:
         pytest.skip(f"SSP data not on disk (CI runner): {exc}")

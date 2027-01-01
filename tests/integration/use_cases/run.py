@@ -88,7 +88,7 @@ def _load_ssp(case: UseCase):
     import tengri
 
     if case.ssp is None:
-        return tengri.load_ssp_data(tengri.download_ssp())
+        return tengri.load_ssp_data(tengri.download_ssp("mist_c3k_hr_chabrier_wNE"))
     return tengri.load_ssp(case.ssp)
 
 

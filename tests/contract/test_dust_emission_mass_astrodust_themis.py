@@ -294,7 +294,7 @@ def test_log_dust_mass_float32_value_and_gradient():
     # upstream of this component; the mass itself is log-space and is fine in
     # float32 once the budget is in range (float32 tops out near 3.4e38
     # erg/s).
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     model = SEDModel.build(
         ssp_data=ssp,
         sfh={

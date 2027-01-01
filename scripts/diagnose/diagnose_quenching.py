@@ -12,7 +12,7 @@ import tengri
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 warnings.filterwarnings("ignore", message=".*SFH.*Before.*Big.*Bang.*")
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 models = []
 baselines = []
