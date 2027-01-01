@@ -15,6 +15,18 @@ import jax.numpy as jnp
 
 
 @jax.jit
+def _norm_cdf(x):
+    """Standard normal CDF Φ(x), keeping the lower tail."""
+    z = x / jnp.sqrt(2.0)
+    # 1 + erf cancels to 0 in the lower tail (float32: below about -5.4 sigma); erfc does not.
+    return jnp.where(
+        x < -4.0,
+        0.5 * jax.scipy.special.erfc(-z),
+        0.5 * (1.0 + jax.scipy.special.erf(z)),
+    )
+
+
+@jax.jit
 def sigmoid(x: jnp.ndarray, x0: float, k: float, ymin: float, ymax: float) -> jnp.ndarray:
     """Smooth bounded transform: R -> (ymin, ymax).
 
@@ -106,7 +118,7 @@ def to_bounded(u_param: jnp.ndarray, lo: float, hi: float) -> jnp.ndarray:
     prior under N(0,1) latent, fundamental for standardized inference.
     """
     # Standard normal CDF: Φ(u) = 0.5 * (1 + erf(u / sqrt(2)))
-    phi_u = 0.5 * (1.0 + jax.scipy.special.erf(u_param / jnp.sqrt(2.0)))
+    phi_u = _norm_cdf(u_param)
     return lo + (hi - lo) * phi_u
 
 

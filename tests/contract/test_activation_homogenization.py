@@ -143,26 +143,21 @@ class TestIgmActivationFollowsTheGroup:
         spec = parse_groups(sfh={"type": "dpl"}, igm={"type": "none"}, redshift=Fixed(3.0))
         assert spec.apply_igm is False
 
-    def test_a_typeless_igm_group_is_still_on(self):
-        """Presence activates; ``type`` only selects which model."""
-        spec = parse_groups(
-            sfh={"type": "dpl"}, igm={"all_params": Fixed(DEFAULT)}, redshift=Fixed(3.0)
-        )
-        assert spec.apply_igm is True
+    def test_a_typeless_igm_group_is_neither_on_nor_off(self):
+        """Presence activates, so the model it runs must be named."""
+        with pytest.raises(ValueError, match="The IGM model is not named"):
+            parse_groups(
+                sfh={"type": "dpl"}, igm={"all_params": Fixed(DEFAULT)}, redshift=Fixed(3.0)
+            )
 
 
-class TestTheTwoEntryPointsAgreeOnTheDefaultModel:
+class TestTheTwoEntryPointsAgreeOnTheModel:
     def test_grammar_and_flat_form_pick_the_same_igm_model(self):
-        """madau vs inoue14 is a different curve, not a different name.
-
-        The grammar defaulted to madau while ``Parameters.__init__`` defaulted
-        to ``inoue`` (an alias of inoue14), so one model written two ways got
-        different IGM physics. Asserted as equality between the paths rather
-        than against a literal, so the test pins the agreement rather than
-        today's choice.
-        """
+        """One model written two ways gets one IGM curve."""
         from_grammar = parse_groups(
-            sfh={"type": "dpl"}, igm={"all_params": Fixed(DEFAULT)}, redshift=Fixed(3.0)
+            sfh={"type": "dpl"},
+            igm={"type": "asada25", "all_params": Fixed(DEFAULT)},
+            redshift=Fixed(3.0),
         )
-        from_flat = Parameters(redshift=Fixed(3.0), apply_igm=True)
+        from_flat = Parameters(redshift=Fixed(3.0), apply_igm=True, igm_model="asada25")
         assert from_grammar.igm_model == from_flat.igm_model

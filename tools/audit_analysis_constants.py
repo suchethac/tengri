@@ -117,6 +117,7 @@ def _build_model(dust_emission: str | None) -> tuple[SEDModel, dict]:
         dust_emission=dust_emission,
         nebular_ssp=True,
         apply_igm=True,
+        igm_model="asada25",
         redshift=Fixed(1.0),
         **extra,
     )

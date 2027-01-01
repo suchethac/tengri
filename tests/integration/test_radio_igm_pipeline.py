@@ -14,7 +14,7 @@ from __future__ import annotations
 import jax.numpy as jnp
 import pytest
 
-from tengri.components.igm.component import IGMSEDComponent
+from tengri.components.igm.component import IGMSEDComponent, IGMSEDComponentConfig
 from tengri.components.igm.igm import igm_transmission
 from tengri.components.radio.component import RadioSEDComponent
 from tengri.components.radio.radio import radio_total
@@ -61,7 +61,7 @@ def test_orchestrator_matches_direct_calls(z, L_ir, L_agn_bol, log_mstar):
     }
 
     final = run_components(
-        [RadioSEDComponent(), IGMSEDComponent()],
+        [RadioSEDComponent(), IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="asada25"))],
         initial_state,
         params,
     )
@@ -101,7 +101,7 @@ def test_pipeline_preserves_input_state_immutability():
     snapshot_observed = initial.sed_observed
 
     _ = run_components(
-        [RadioSEDComponent(), IGMSEDComponent()],
+        [RadioSEDComponent(), IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="asada25"))],
         initial,
         {
             "redshift": 1.0,
@@ -165,6 +165,6 @@ def test_igm_noop_when_sed_observed_is_none():
     """IGM is a no-op if no upstream produced sed_observed."""
     wave = jnp.linspace(1e3, 1e9, 64)
     state = ForwardState(wave=wave)
-    igm = IGMSEDComponent()
+    igm = IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="asada25"))
     out = igm.apply(state, {"redshift": 1.0, "igm_z_mid": 7.0, "igm_dz": 0.5, "igm_log_nhi": 20.0})
     assert out.sed_observed is None

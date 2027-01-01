@@ -52,7 +52,7 @@ def test_both_entry_points_cite_the_agn_and_igm_of_one_model(ssp_data_fsps):
         observation=obs,
         sfh={"type": "dpl", "all_params": FREE},
         redshift=Fixed(3.0),
-        igm={},
+        igm={"type": "asada25"},
         agn={
             "type": "composable",
             "disc": {"type": "kubota_done"},
