@@ -1,0 +1,179 @@
+# Base-vs-head performance comparison on pull requests.
+#
+# Advisory (non-blocking) perf gate: checks out the PR base and head in the
+# **same job, on the same runner, in the same session**, runs the same tiny,
+# hermetic benchmark (``predict_photometry`` forward and gradient, exact vs
+# ``approx=WavePrecomp()``) against both, and posts the comparison as a PR
+# comment. The harness script ships with the PR, so every arm runs the head
+# harness with the arm's own ``src`` first on the import path (PYTHONPATH):
+# only the code under test changes between arms, and a ref that predates the
+# harness script needs no install of its own.
+#
+# Why base-vs-head: an absolute threshold on shared runners is useless because
+# the noise floor moves with the runner. Comparing head against base adjacent
+# cancels most of that (see issue #2164). An A/A arm (base vs base) calibrates
+# the noise band, and a liveness assertion confirms the WavePrecomp knob
+# actually changes the computation before its timing is believed (#1748).
+#
+# The benchmark uses a synthetic SSP grid (no download, no network), so both
+# arms measure identical inputs and nothing needs pinning beyond the checkout.
+#
+# Not blocking: a blocking perf gate on shared runners will be turned off
+# within a month. The value is the interval, not the veto.
+#
+# Classified in tools/check_ci_pr_coverage.py (OTHER_WORKFLOW_JOBS).
+
+name: Benchmark comparison (PR)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: bench-compare-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: ${{ !github.event.pull_request.draft }}
+    env:
+      JAX_PLATFORMS: cpu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            .github/ci-constraints.txt
+
+      - name: Install the benchmark harness and dependencies (this checkout = head)
+        run: pip install -e ".[dev]"
+
+      # ── Check out base and head side by side in the same runner ─────────
+      - name: Add base worktree
+        run: git worktree add --detach "$RUNNER_TEMP/base" ${{ github.event.pull_request.base.sha }}
+
+      - name: Add head worktree
+        run: git worktree add --detach "$RUNNER_TEMP/head" ${{ github.event.pull_request.head.sha }}
+
+      - name: Create result directory
+        run: mkdir -p "$RUNNER_TEMP/results"
+
+      # ── Base arm ────────────────────────────────────────────────────────
+      # The harness runs from this checkout; PYTHONPATH puts the base
+      # worktree's tengri first on the import path, so only the code under
+      # test changes between arms.
+      - name: Run tiny benchmark on base
+        run: |
+          PYTHONPATH="$RUNNER_TEMP/base/src" \
+            python bench/scripts/benchmark_compare_refs.py \
+            --run-here base --n-warmup 2 --n-repeats 20 \
+            --out "$RUNNER_TEMP/results/base.jsonl"
+
+      # A/A is base-vs-base: the base arm runs a second time and the compare
+      # step measures the noise band from the two base result files.
+      - name: Run tiny benchmark on base again (A/A arm)
+        run: |
+          PYTHONPATH="$RUNNER_TEMP/base/src" \
+            python bench/scripts/benchmark_compare_refs.py \
+            --run-here base --n-warmup 2 --n-repeats 20 \
+            --out "$RUNNER_TEMP/results/base-aa.jsonl"
+
+      # ── Head arm ────────────────────────────────────────────────────────
+      - name: Run tiny benchmark on head
+        run: |
+          PYTHONPATH="$RUNNER_TEMP/head/src" \
+            python bench/scripts/benchmark_compare_refs.py \
+            --run-here head --n-warmup 2 --n-repeats 20 \
+            --out "$RUNNER_TEMP/results/head.jsonl"
+
+      # ── Short SHAs for the comment footer. On pull_request events
+      #    GITHUB_SHA is the merge ref; the PR's own SHAs are passed from
+      #    github.event.pull_request.*.sha. ────────────────────────────────
+      - name: Compute short SHAs
+        id: short-shas
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          echo "base_short=${BASE_SHA:0:8}" >> "$GITHUB_OUTPUT"
+          echo "head_short=${HEAD_SHA:0:8}" >> "$GITHUB_OUTPUT"
+
+      # ── Compare and capture the table; the A/A band is measured from the
+      #    two base runs ───────────────────────────────────────────────
+      - name: Compare base vs head (A/A noise band from base-vs-base)
+        run: |
+          python bench/scripts/benchmark_compare_refs.py \
+            --results "$RUNNER_TEMP/results/base.jsonl" "$RUNNER_TEMP/results/head.jsonl" \
+            --aa-results "$RUNNER_TEMP/results/base-aa.jsonl" \
+            > "$RUNNER_TEMP/results/compare.md"
+
+      # ── Post the comparison as a PR comment ─────────────────────────────
+      - name: Post benchmark comparison to PR
+        if: always()
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = "<!-- bench-compare-bot -->";
+            let body = "";
+            try {
+              body = fs.readFileSync("${{ runner.temp }}/results/compare.md", "utf8");
+            } catch (e) {
+              body = "Benchmark comparison produced no output: " + e.message;
+            }
+            body = [
+              marker,
+              "### ⚡ Base-vs-head benchmark comparison (advisory, non-blocking)",
+              "",
+              "```",
+              body.trim(),
+              "```",
+              "",
+              "Compares the PR base and head in the same job on the same runner:",
+              "``predict_photometry`` forward and gradient, exact vs",
+              "``approx=WavePrecomp()``, compile time separated from run time,",
+              "trials x repeats with spread, an A/A noise-band calibration and a",
+              "liveness assertion on the WavePrecomp knob.",
+              "",
+              "Nothing here blocks a merge. Investigate anything flagged",
+              "``OUTSIDE NOISE BAND``.",
+              "",
+              `<sub>Built from head ${{ steps['short-shas'].outputs.head_short }} against base ` +
+              `${{ steps['short-shas'].outputs.base_short }} • ` +
+              `[run log](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})</sub>`,
+            ].join("\n");
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const existing = comments.find(c => c.body && c.body.startsWith(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }

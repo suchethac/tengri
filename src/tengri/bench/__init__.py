@@ -49,6 +49,10 @@ BENCHMARK_SCRIPTS: dict[str, tuple[str, str]] = {
         "benchmark_forward_model.py",
         "Forward photometry: exact / compositional / hybrid across all emitters and 3 SFHs.",
     ),
+    "compare_refs": (
+        "benchmark_compare_refs.py",
+        "Base-vs-head comparison of predict_photometry cost between refs or result files.",
+    ),
     "components": (
         "benchmark_components.py",
         "Per-component (stellar, dust, nebular, AGN, ...) wall-clock timing.",
