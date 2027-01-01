@@ -18,7 +18,7 @@ from tengri.components.agn._params import (
 )
 from tengri.components.agn.blocks._protocol import register_agn_block, register_line_energy
 from tengri.components.agn.blr import _blr_log10_l_hbeta, _fe2_pseudo_continuum, _fe2_total_power
-from tengri.utils.scale import apply_log10_scale, pow10
+from tengri.utils.scale import ZERO_PEAK_PER_LUMINOSITY, apply_log10_scale
 
 __all__ = [
     "boroson_green_feii_block",
@@ -118,14 +118,17 @@ def boroson_green_feii_block(
 
     # Compute H-beta luminosity using the same normalization as compute_blr_sed.
     # This ensures FeII scales consistently with BLR emission lines.
-    log10_l_hbeta = _blr_log10_l_hbeta(log10_l_disc_bol_erg, agn_blr_cf, agn_blr_line_efficiency)
+    log10_l_hbeta = _blr_log10_l_hbeta(log10_l_disc_bol_erg)
+    line_fraction = agn_blr_cf * agn_blr_line_efficiency
 
     # FeII L_lambda [1/Angstrom] per unit H-beta luminosity, scaled by
     # fe2_strength (the template's F_lambda shape is the L_lambda shape).
     fe2_spectrum = _fe2_pseudo_continuum(wave_aa, agn_blr_fwhm_kms, agn_fe2_strength)
 
     # Scale to absolute luminosity: L_lambda [erg/s/A] = L(H-beta) * spectrum.
-    return apply_log10_scale(fe2_spectrum, log10_l_hbeta)
+    return apply_log10_scale(
+        line_fraction * fe2_spectrum, log10_l_hbeta, zero_peak=ZERO_PEAK_PER_LUMINOSITY
+    )
 
 
 @register_line_energy("feii", "boroson_green")
@@ -173,5 +176,10 @@ def boroson_green_feii_line_power(
     """
     del agn_log_lbol
     log10_l_disc_bol_erg = jnp.log10(jnp.asarray(l5100_disc) * agn_blr_f_bol)
-    log10_l_hbeta = _blr_log10_l_hbeta(log10_l_disc_bol_erg, agn_blr_cf, agn_blr_line_efficiency)
-    return pow10(log10_l_hbeta) * _fe2_total_power(agn_blr_fwhm_kms, agn_fe2_strength)
+    log10_l_hbeta = _blr_log10_l_hbeta(log10_l_disc_bol_erg)
+    line_fraction = agn_blr_cf * agn_blr_line_efficiency
+    return apply_log10_scale(
+        line_fraction * _fe2_total_power(agn_blr_fwhm_kms, agn_fe2_strength),
+        log10_l_hbeta,
+        zero_peak=ZERO_PEAK_PER_LUMINOSITY,
+    )

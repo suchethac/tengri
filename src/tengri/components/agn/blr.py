@@ -50,7 +50,11 @@ from tengri.utils.physics_constants import (
     C_KM_S as _C_LIGHT_KMS,
     GAUSSIAN_FWHM_PER_SIGMA,
 )
-from tengri.utils.scale import apply_log10_scale, log10_magnitude, representable_denominator
+from tengri.utils.scale import (
+    ZERO_PEAK_PER_LUMINOSITY,
+    apply_log10_scale,
+    representable_denominator,
+)
 
 # ── BLR emission-line template ────────────────────────────────────
 
@@ -639,12 +643,8 @@ def _fe2_total_power(fwhm_kms, fe2_strength):
     return fe2_strength * total / window_flux
 
 
-def _blr_log10_l_hbeta(
-    log10_l_disc_bol_erg: float | jnp.ndarray,
-    covering_fraction: float = _BLR_COVERING_FRACTION_DEFAULT,
-    line_efficiency: float = _BLR_LINE_EFFICIENCY_DEFAULT,
-) -> jnp.ndarray:
-    """Compute log10 of the H-beta luminosity from disc bolometric and BLR parameters.
+def _blr_log10_l_hbeta(log10_l_disc_bol_erg: float | jnp.ndarray) -> jnp.ndarray:
+    """Compute log10 of the H-beta luminosity per unit ``covering fraction x efficiency``.
 
     This helper computes the H-beta luminosity used to normalize the Fe II
     pseudo-continuum. It ensures consistent normalization between the
@@ -654,19 +654,17 @@ def _blr_log10_l_hbeta(
     ----------
     log10_l_disc_bol_erg : float
         Bolometric disc luminosity [log10(erg/s)].
-    covering_fraction : float, optional
-        BLR covering fraction (0 to 1). Default 0.1.
-    line_efficiency : float, optional
-        Fraction of intercepted luminosity converted to line emission.
-        Default 0.08.
 
     Returns
     -------
     jnp.ndarray
-        H-beta luminosity [log10(erg/s)].
+        H-beta luminosity for a covering fraction and a line efficiency of 1 [log10(erg/s)].
 
     Notes
     -----
+    The caller multiplies its spectrum by the covering fraction and the efficiency. A log of
+    either has no finite slope at 0, where the line luminosity itself is linear (#4518).
+
     The H-beta strength in _BLR_LINES is 1.0 (rest wavelength 4862.68 Å,
     Vanden Berk et al. 2001). Its fractional share of total line luminosity
     is hbeta_strength / strength_sum, where strength_sum ≈ 25.0 is the sum
@@ -680,8 +678,6 @@ def _blr_log10_l_hbeta(
     strength_sum = jnp.sum(device_table(_BLR_LINE_STRENGTHS))
     return (
         jnp.log10(hbeta_strength)
-        + log10_magnitude(covering_fraction)
-        + log10_magnitude(line_efficiency)
         + log10_l_disc_bol_erg
         - jnp.log10(jnp.maximum(strength_sum, representable_denominator(1e-30)))
     )
@@ -772,12 +768,9 @@ def compute_blr_sed(
        Emission in Quasars as Derived from I Zwicky 1," ApJS, 134, 1 (2001).
        https://doi.org/10.1086/320357
     """
-    # The line luminosity is carried in log10: the linear erg/s value overflows float32.
-    log10_l_lines_total = (
-        log10_magnitude(covering_fraction)
-        + log10_magnitude(line_efficiency)
-        + log10_l_disc_bol_erg
-    )
+    # The disc luminosity is carried in log10: the linear erg/s value overflows float32. The
+    # two factors multiply the spectrum, so their slope at 0 is the line luminosity (#4518).
+    line_fraction = covering_fraction * line_efficiency
 
     # Sum broad Gaussian profiles for each line
     def _single_line(line_data):
@@ -791,17 +784,23 @@ def compute_blr_sed(
     line_spectra = vmap(_single_line)(device_table(_BLR_LINES))
     strength_sum = jnp.sum(device_table(_BLR_LINE_STRENGTHS))
     l_nu_blr = apply_log10_scale(
-        jnp.sum(line_spectra, axis=0)
+        line_fraction
+        * jnp.sum(line_spectra, axis=0)
         / jnp.maximum(strength_sum, representable_denominator(1e-30)),
-        log10_l_lines_total,
+        log10_l_disc_bol_erg,
+        zero_peak=ZERO_PEAK_PER_LUMINOSITY,
     )
 
     # Fe II pseudo-continuum (scaled relative to H-beta luminosity)
-    log10_l_hbeta = _blr_log10_l_hbeta(log10_l_disc_bol_erg, covering_fraction, line_efficiency)
+    log10_l_hbeta = _blr_log10_l_hbeta(log10_l_disc_bol_erg)
 
     # _fe2_pseudo_continuum returns L_lambda [1/Angstrom] per unit H-beta
     # luminosity; this function returns L_nu, so L_nu = L_lambda * lambda^2 / c.
     fe2_spectrum = _fe2_pseudo_continuum(wavelength, fwhm_kms, agn_fe2_strength)
-    l_nu_blr = l_nu_blr + apply_log10_scale(fe2_spectrum * wavelength**2 / _C_AA, log10_l_hbeta)
+    l_nu_blr = l_nu_blr + apply_log10_scale(
+        line_fraction * fe2_spectrum * wavelength**2 / _C_AA,
+        log10_l_hbeta,
+        zero_peak=ZERO_PEAK_PER_LUMINOSITY,
+    )
 
     return l_nu_blr
