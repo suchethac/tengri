@@ -256,7 +256,7 @@ def test_batched_spectroscopy_publishes_the_physical_pair(latent_model):
     stub = SimpleNamespace(
         spec=latent_model.spec,
         observation=SimpleNamespace(
-            spectroscopy=SimpleNamespace(cal_scale_prior=None),
+            spectroscopy=SimpleNamespace(calibration=None),
             line_treatment=SimpleNamespace(mode="off"),
         ),
     )

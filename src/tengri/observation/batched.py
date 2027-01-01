@@ -137,7 +137,7 @@ class GalaxySpectrum(NamedTuple):
     cal_scale_prior : tuple of float, optional
         ``(log10_center, sigma_dex)`` of this galaxy's log-normal prior on the mean
         calibration multiplier ``q``. ``None`` (default) takes the template's
-        ``Spectroscopy.cal_scale_prior``.
+        ``PolynomialCalibration.scale_prior``.
     covariance : BandedMatrix, optional
         Symmetric banded pixel covariance of ``flux`` [(erg/s/cm^2/Hz)^2], with
         ``n_pix`` columns. The spectral likelihood whitens by its banded Cholesky
@@ -889,6 +889,26 @@ def _chol_leaf(g: GalaxySpectrum, good: np.ndarray, n: int, n_max: int) -> np.nd
     return out
 
 
+def _refuse_dropped_calibration(cal, galaxies) -> None:
+    """Refuse calibration input that the batched likelihood would not read."""
+    if cal is not None and cal.segments is not None:
+        missing = [i for i, g in enumerate(galaxies) if g.segment_ids is None]
+        if missing:
+            raise ValueError(
+                "the template's PolynomialCalibration has segments, but a batched fit takes the "
+                f"segments from each galaxy: galaxies {missing} have segment_ids=None. Give each "
+                "GalaxySpectrum its segment_ids."
+            )
+    if cal is None or cal.scale_prior is None:
+        unread = [i for i, g in enumerate(galaxies) if g.cal_scale_prior is not None]
+        if unread:
+            raise ValueError(
+                f"galaxies {unread} have a cal_scale_prior, but the template's calibration has no "
+                "scale_prior, so it would not be used. Set PolynomialCalibration(..., "
+                "scale_prior=(log10_center, sigma_dex)) on the template, or drop cal_scale_prior."
+            )
+
+
 def _prepare_galaxy(
     index: int,
     g: GalaxySpectrum,
@@ -903,9 +923,8 @@ def _prepare_galaxy(
     """Validate one galaxy and return ``(spec, row, n_real, log_grid)``.
 
     ``eline`` is ``None`` when the template does not fit lines, else the catalog's
-    rest wavelengths. ``template_cal_prior`` and
-    ``template_cal_window`` are the template's ``cal_scale_prior`` and
-    ``cal_scale_window`` (``None`` without a template).
+    rest wavelengths. ``template_cal_prior`` and ``template_cal_window`` are the
+    ``scale_prior`` and ``scale_window`` of the template's calibration, or None.
     """
     try:
         wave = np.asarray(g.wave, dtype=np.float64)
@@ -967,7 +986,7 @@ def _prepare_galaxy(
         )
         if cal_prior is not None and n_segments == 0 and template_cal_window is None:
             raise ValueError(
-                "cal_scale_prior without cal_scale_window needs segment_ids: the default "
+                "a calibration scale prior without a scale_window needs segment_ids: the default "
                 "window is the segment that contains the r band"
             )
         if g.covariance is None:
@@ -1285,7 +1304,10 @@ def build_spectro_batches(
     cal_prior, cal_window = None, None
     if model is not None:
         spectroscopy = model.observation.spectroscopy
-        cal_prior, cal_window = spectroscopy.cal_scale_prior, spectroscopy.cal_scale_window
+        cal = spectroscopy.calibration
+        cal_prior = cal.scale_prior if cal is not None else None
+        cal_window = cal.scale_window if cal is not None else None
+        _refuse_dropped_calibration(cal, galaxies)
     buckets: dict[SpectroBatchSpec, list[tuple[int, dict, int, bool]]] = {}
     for i, g in enumerate(galaxies):
         spec, row, n_real, log_grid = _prepare_galaxy(

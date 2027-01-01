@@ -18,6 +18,7 @@ from tengri.observation.noise_model import NoiseModel
 from tengri.observation.observation import Observation
 from tengri.observation.photometry import FilterCurve
 from tengri.observation.photometry_config import Photometry
+from tengri.observation.polynomial_calibration import PolynomialCalibration
 from tengri.observation.spectroscopy import Spectroscopy
 from tengri.parameters.parameters import Parameters
 from tengri.parameters.priors import Fixed, Uniform
@@ -110,7 +111,9 @@ class TestObservationWithModel:
         wave_obs = jnp.linspace(10000, 50000, 100)
         obs = Observation(
             photometry=Photometry(filters=tuple(_make_synthetic_filters())),
-            spectroscopy=Spectroscopy(wave_obs=wave_obs, calibration_order=2),
+            spectroscopy=Spectroscopy(
+                wave_obs=wave_obs, calibration=PolynomialCalibration(order=2, prior_sigma=0.1)
+            ),
         )
         model = SEDModel(base_spec, ssp, observation=obs)
         assert "cal_c1" in model.spec.free_params
