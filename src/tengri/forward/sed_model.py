@@ -11664,7 +11664,8 @@ class SEDModel(_ModelRuntime):
         Notes
         -----
         **JIT-compatible**: yes, :func:`run_components` and every
-        adapter's ``apply`` are pure JAX.
+        adapter's ``apply`` are pure JAX; ``observables_only`` and
+        ``physical_sed`` must be static Python bools.
 
         ``self.spec.mean_sfh_type`` is a list (e.g. ``["tsnorm"]``,
         ``["dpl", "field"]``); the first entry is the mean SFH model,

@@ -1029,7 +1029,9 @@ def continuity_flex(
 
     Notes
     -----
-    **JIT-compatible**: yes, all operations use ``jnp`` primitives.
+    **JIT-compatible**: yes in ``age_yr``, the mass and the ratios.
+    ``bin_edges_gyr`` is read as Python floats, so inside ``jax.jit`` pass it as a
+    NumPy array or a tuple, not a JAX array.
     Gradients flow through the SFR *amplitudes* (via ``ratio_young``,
     ``flex_*``, ``ratio_old`` and ``log_total_mass``). Flex bin *edge positions*
     depend on ``jnp.searchsorted`` and are not differentiable.

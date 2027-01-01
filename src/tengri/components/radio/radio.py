@@ -822,7 +822,8 @@ def radio_sfr_mccheyne2022(
 
     Notes
     -----
-    **JIT-compatible**: yes, pure JAX function.
+    **JIT-compatible**: yes, pure JAX function, in the array arguments;
+    ``sed_unit_log10`` must be a static Python float (it selects a branch).
 
     Approximation: the joint fit is a linear-in-log M★ and power-law-in-(1+z) model, valid
     over M★ > 10^10.45 and z < 0.4 (the sample of the fit). Outside it the function is an

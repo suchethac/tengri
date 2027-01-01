@@ -5549,7 +5549,10 @@ class StellarSEDComponent:
 
         Notes
         -----
-        **JIT-compatible**: yes. Same restrictions as :meth:`compute_joint_weights`.
+        **JIT-compatible**: yes when the component has its SSP grid at
+        construction or a precompute state; without either, ``ssp_data``
+        must be concrete, because the number of ionizing bins sets an
+        array shape. Same restrictions as :meth:`compute_joint_weights`.
         """
         ssp = ssp_data if ssp_data is not None else self.ssp_data
         joint_weights, total_mass, _, _, _met_z = self._joint_weights_impl(params, ssp)
