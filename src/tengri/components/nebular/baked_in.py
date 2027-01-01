@@ -177,7 +177,7 @@ class BakedInBackend(NebularBackendDefaults):
                 "\n"
                 "  1. Download an SSP with nebular emission included (wNE grid): "
                 "\n"
-                "     tengri.download_ssp('ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0') "
+                "     tengri.download_ssp('mist_c3k_hr_chabrier_wNE') "
                 "\n"
                 "     Then rebuild the model with that grid. "
                 "\n"
