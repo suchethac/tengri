@@ -31,6 +31,7 @@ import jax.numpy as jnp
 import pytest
 
 from tengri import DEFAULT, Fixed, Observation, SEDModel, SpectrumPrecomp
+from tengri.observation.polynomial_calibration import PolynomialCalibration
 from tengri.observation.spectroscopy import Spectroscopy
 from tests._grad_parity import assert_grad_matches_fd
 
@@ -45,9 +46,10 @@ def wave_obs():
 
 
 def _build(ssp_data, wave_obs, order, approx=None):
+    calibration = PolynomialCalibration(order=order, prior_sigma=0.1) if order else None
     obs = Observation(
         spectroscopy=Spectroscopy(
-            resample="conserving", wave_obs=wave_obs, calibration_order=order
+            resample="conserving", wave_obs=wave_obs, calibration=calibration
         )
     )
     return SEDModel.build(

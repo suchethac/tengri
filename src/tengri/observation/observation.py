@@ -2187,18 +2187,9 @@ class Observation:
           :math:`\lambda_{\rm eff}`. Measured on an FSPS SSP through SDSS *gri*
           against the exact path: 2.7e-04, 6.1e-04 and 5.7e-04 over three
           ``(tau_v, z)`` cases, at the stellar-only floor of ~6.3e-04.
-        - **Shock**: the worst remaining channel by two orders of magnitude, and
-          **not** a band-averaging error. This path multiplies shock by
-          ``a_diff·a_bc``; the exact path applies *no* stellar dust screen to it at
-          all, because ``two_component`` never reads ``sed_shock`` and adds the
-          non-nebular remainder unattenuated. Measured on an FSPS SSP through SDSS
-          *gri*: **4.5 %** at :math:`\tau_{\rm bc}`\ =1/z=0.05, **7.4 %** at
-          :math:`\tau`\ =2/z=0.05, **37.7 %** at :math:`\tau`\ =2/z=1, and in the
-          exact path the shock's contribution over its intrinsic value is
-          1.66e-55 whatever :math:`\tau` is, the bare cosmology factor. A
-          quadrature cannot close a factor-of-40 disagreement about *whether* a
-          screen applies. Which path is right is a physics question, so the gap
-          is bounded and stated rather than silently resolved.
+        - **Shock**: *exact*. The two-component and single-component dust types
+          publish the reddened shock light integrated through each band
+          (``shock_phot_lnu_attenuated_precomp``), which this path adds as it is.
         - **IGM**: ``igm_phot_factor`` band-averages :math:`T` alone,
           forming :math:`\langle S\rangle\langle T\rangle` where the flux needs
           :math:`\langle S\,T\rangle`. Across GALEX FUV at :math:`z\approx0.8`
@@ -2291,34 +2282,15 @@ class Observation:
         # ``unattenuated_phi`` would make the LUT read high wherever the screen
         # bites, and only for models that enable shock (#1375, #851).
         #
-        # KNOWN RESIDUAL, and NOT the band-averaging one this comment used to
-        # claim. It read "like the nebular bucket, shock is a single number per
-        # filter, so the screen is applied at λ_eff... fixing it means giving
-        # shock a sub-band LUT". Measured, that is the wrong mechanism: the
-        # EXACT path applies no stellar screen to shock at all. two_component
-        # never reads sed_shock, it forms non_stellar_other = non_stellar_pre_dust
-        # - sed_neb and adds that bucket unattenuated, while this line multiplies
-        # shock by a_diff·a_bc (0.025-0.109 at tau_bc=2). In the exact path
-        # shock's photometric contribution over its intrinsic value measures
-        # 1.66e-55 whatever tau is: the bare cosmology factor.
-        #
-        # So the gap is 4.5 % at tau_bc=1/z=0.05, 7.4 % at tau=2/z=0.05 and
-        # 37.7 % at tau=2/z=1 on an FSPS SSP through SDSS gri, a disagreement
-        # about WHETHER the screen applies, which no quadrature can close. With
-        # tau=0 the paths agree to roundoff, localizing it here rather than in
-        # the filter integration. Whether shocked gas should sit behind the
-        # stellar screen is a physics decision, so this is left as measured and
-        # bounded in tests/contract/test_precomp_channel_drift.py.
         # Shock attenuation (#1434): consume the band-integrated attenuated form published
         # by dust.two_component.apply (lines 963-989). This is the unified seam: both
         # exact and precomp paths apply the same young-limit dust screen
         # (tau_bc·k_bc + tau_diff·k_diff). Precomp consumes the band-integrated
         # product, not re-multiplying at lambda_eff, which prevents drift.
         #
-        # Shock handling (#1434): depends on whether dust publishes attenuated form.
-        # Two-component dust publishes shock_phot_lnu_attenuated_precomp (band-integrated
-        # attenuated form, consumed by this path). Single-component dust and no-dust models
-        # do not publish this, so shock must be handled via the legacy λ_eff screen.
+        # Shock handling (#1434): the two-component and single-component dust types publish
+        # shock_phot_lnu_attenuated_precomp (band-integrated attenuated form, consumed by
+        # this path). A model without dust publishes none and adds the intrinsic shock.
         shock_phi_intrinsic = state.derived.get("shock_phot_lnu_precomp")
         shock_phi_attenuated_precomp = state.derived.get("shock_phot_lnu_attenuated_precomp")
         consume_attenuated = shock_phi_attenuated_precomp is not None
@@ -2353,7 +2325,7 @@ class Observation:
         )
         # Bucket accounting depends on whether attenuated form is available:
         if consume_attenuated:
-            # Two-component dust (#1434): shock is being replaced by attenuated form.
+            # Dust (#1434): shock is being replaced by attenuated form.
             # Subtract intrinsic shock from unattenuated_phi to avoid it leaking through.
             dust_attenuable_phi = stellar_phi + nebular_phi_for_dust
             unattenuated_phi = (
@@ -2362,8 +2334,7 @@ class Observation:
                 else total_phi - dust_attenuable_phi
             )
         else:
-            # Single-component dust or no dust: shock gets λ_eff screen (legacy behavior).
-            # Include shock in nebular_phi_for_dust so it gets screened normally.
+            # No screened shock published: it rides with the nebular bucket.
             if shock_phi_intrinsic is not None:
                 nebular_phi_for_dust = nebular_phi_for_dust + shock_only_phi
             dust_attenuable_phi = stellar_phi + nebular_phi_for_dust
@@ -2587,6 +2558,8 @@ class Observation:
             nebular_term = (
                 nebular_screened if nebular_screened is not None else a_lut * nebular_phi_for_dust
             )
+            if shock_phi_attenuated_precomp is not None:
+                nebular_term = nebular_term + shock_phi_attenuated_precomp
             # Sub-band quadrature (#1122), single screen. Per-age Phi_k contracted
             # against the law EVALUATED at each node. Must be checked before the
             # Taylor form: the quadrature supersedes it, and without this branch a

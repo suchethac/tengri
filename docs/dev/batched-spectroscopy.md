@@ -88,8 +88,7 @@ Two refusals are raised from `inference/batched_spectro.py`, not from the table:
 | Refused setting | Exception | What lifts it |
 |---|---|---|
 | Stochastic (GP-field) SFH | `NotImplementedError` | Use a parametric SFH |
-| `calibration_marginalize=True` with `calibration_order > 0` | `ConfigError` | Set `calibration_order=0`, or set `calibration_marginalize=False` and fit the coefficients |
-| `calibration_marginalize=True` with `mode='fitted'` | `NotImplementedError` | Use `mode='marginalized'` for the joint marginal, or set `calibration_marginalize=False` |
+| A marginalized calibration with `mode='fitted'` | `NotImplementedError` | Use `mode='marginalized'` for the joint marginal, or remove the calibration |
 
 ## One marginalization primitive
 
@@ -113,9 +112,9 @@ Two adapters sit on top of the primitive: `inference/likelihoods/marginalized.py
 `observation/calibration.py::calibration_basis`, a Chebyshev series on the grid's
 extremes.
 
-With `calibration_marginalize=True` the batched spectral term is
+With `PolynomialCalibration(marginalize=True)` on the template's `Spectroscopy` the batched spectral term is
 
-`marginalize_linear_nuisance(data=obs.flux, model0=spec_fnu, design=spec_fnu[:, None] * T(x), sigma=obs.sigma, pix_mask=obs.pix_mask, prior_precision=I / cal_prior_sigma**2).log_like`
+`marginalize_linear_nuisance(data=obs.flux, model0=spec_fnu, design=spec_fnu[:, None] * T(x), sigma=obs.sigma, pix_mask=obs.pix_mask, prior_precision=I / prior_sigma**2).log_like`
 
 with `T(x)` built on `cal_lo`, `cal_hi`. The photometric term is unchanged.
 
@@ -127,7 +126,7 @@ normal. The marginal is invariant under this change of variables, and the prior
 precision `1/eline_prior_sigma**2` is never formed, since it overflows float32 at
 F_nu scale. The reparametrization is one shared helper, `unit_line_prior` in
 `observation/eline_marginalization.py`, that the batched path and both per-galaxy classes call. The joint with calibration uses the design `[spec_fnu * T(x) | G_eff * eline_prior_sigma]`
-and the block prior `blockdiag(I / cal_prior_sigma**2, I)`. The per-galaxy classes
+and the block prior `blockdiag(I / prior_sigma**2, I)`. The per-galaxy classes
 `ELineMarginalizedLikelihood` and `CalibrationELineMarginalizedLikelihood` evaluate
 the same joint, and the two paths agree at rtol 1e-10 for one galaxy.
 
@@ -193,7 +192,7 @@ the batched path does not yet call them directly.
   offsets refusal, and the float32 value and gradient at log10 M = 4.0.
 - 2026-10-31, #3117: analytic emission-line marginalization on the batched spectroscopic
   path, and the exact joint of calibration and lines on both paths. `mode="marginalized"`
-  with a flat prior is accepted, alone or with `calibration_marginalize=True`. The
+  with a flat prior is accepted, alone or with a marginalized calibration. The
   per-galaxy `CalibrationELineMarginalizedLikelihood` is the exact joint, replacing the
   sequential point-estimate composition (#2354). `marginalize_emission_lines` is a wrapper
   over the primitive, and the value is the exact marginal: the prior penalty enters once.
@@ -203,15 +202,15 @@ the batched path does not yet call them directly.
   float32 value and gradient at log10 M = 4.0. The slow-tier comparison of batched and
   per-galaxy NUTS medians is in `tests/inference/test_batched_spectro_catalog.py`.
 - 2026-11-01, #3134: per-segment calibration scales, the scale-free coefficient prior and the
-  fiber-fraction prior on both paths. `Spectroscopy(calibration_segments=, cal_prior=,
-  cal_scale_prior=, cal_scale_window=)` and `GalaxySpectrum(segment_ids=, cal_scale_prior=)` feed
+  fiber-fraction prior on both paths. `PolynomialCalibration(segments=, prior=,
+  scale_prior=, scale_window=)` and `GalaxySpectrum(segment_ids=, cal_scale_prior=)` feed
   the leaves above; `SpectroBatchSpec.n_segments` is static and part of the bucket key, so
   galaxies with different segment counts land in different buckets. The per-galaxy
   `CalibrationMarginalizedLikelihood`, the joint class and the batched marginal all call
   `marginalize_calibration_segments`, and on the segment route the banded pixel covariance factor
   enters that same marginal (`chol_data=`, `chol_offsets=`). The mean multiplier over the window is carried as the
   latent `cal_log_q` (`ln q`): per galaxy a declared observation parameter with the Gaussian
-  prior from `cal_scale_prior`; batched, a latent with a unit-normal template prior whose
+  prior from `scale_prior`; batched, a latent with a unit-normal template prior whose
   standardized prior term `batched_neg_log_posterior` replaces by each galaxy's own
   log-normal. The coefficient block is conditioned on `q` through an orthonormal null-space
   basis of the window vector, and the value includes the coefficient prior's own marginal of
@@ -221,8 +220,8 @@ the batched path does not yet call them directly.
   padding, one compile and float32.
 - 2026-10-31, #3116: calibration marginalization on the batched spectroscopic path.
   `batched_log_likelihood`, `batched_neg_log_posterior`, `fit_spectra_map_vmap` and
-  `fit_spectra_catalog_mcmc` take `calibration_marginalize`, `cal_n_poly` and
-  `cal_prior_sigma`, which the batched spectral term passes to
+  `fit_spectra_catalog_mcmc` read the template's
+  `PolynomialCalibration`, which the batched spectral term passes to
   `marginalize_linear_nuisance`. The primitive itself is the part-A commit this lane
   merged. `tests/contract/test_batched_cal_marginal.py` pins the single-galaxy value
   and gradient against `CalibrationMarginalizedLikelihood`, padding and compile counts,

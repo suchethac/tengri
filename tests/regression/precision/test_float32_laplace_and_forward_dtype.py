@@ -80,9 +80,7 @@ FIXTURES = tuple(HESSIAN_BAR)
 def _build(fixture: str):
     recipe = recipes.mock_recovery_minimal()
     if fixture == "spec":
-        obs = Observation(
-            spectroscopy=Spectroscopy(wave_obs=jnp.logspace(3.3, 4.0, 120), calibration_order=0)
-        )
+        obs = Observation(spectroscopy=Spectroscopy(wave_obs=jnp.logspace(3.3, 4.0, 120)))
     else:
         bands = ["sdss_r"] if fixture == "narrow" else _BANDS
         obs = Observation(photometry=Photometry.from_names(bands))
@@ -310,7 +308,7 @@ def _line_model(dtype: str):
 
     obs = Observation(
         photometry=Photometry.from_names(["sdss_g", "sdss_r"]),
-        spectroscopy=Spectroscopy(wave_obs=jnp.logspace(3.5, 3.9, 40), calibration_order=0),
+        spectroscopy=Spectroscopy(wave_obs=jnp.logspace(3.5, 3.9, 40)),
     )
     recipe = recipes.mock_recovery_minimal()
     recipe["neb"] = {"type": "cue", "all_params": Fixed(DEFAULT)}

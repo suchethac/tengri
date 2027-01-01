@@ -114,9 +114,9 @@ def igm_weighted_parts(derived, dust_mode: str, line_splits: tuple, wave) -> lis
             split = shock_line_split(derived, sed_shock_att, wave, intrinsic=sed_shock)
             parts.append((shock_att, sed_shock_att, split))
     elif dust_mode == "single":
-        # One λ_eff screen over the shock band flux; the nebular band flux is screened at its
-        # emission by the dust component (``nebular_phot_lnu_attenuated_precomp``), with the
-        # attenuated dense spectrum republished as ``sed_nebular``.
+        # The dust component screens the nebular and the shock band flux at their emission
+        # (``*_phot_lnu_attenuated_precomp``); it republishes the attenuated dense nebular
+        # spectrum as ``sed_nebular``.
         screen = get("dust_attenuation_precomp")
         neb_att = get("nebular_phot_lnu_attenuated_precomp")
         sed_neb_int = get("sed_nebular_intrinsic")
@@ -127,8 +127,11 @@ def igm_weighted_parts(derived, dust_mode: str, line_splits: tuple, wave) -> lis
             parts.append((neb_att, sed_neb, split))
         elif neb is not None:
             parts.append((screen * neb, sed_neb, None))
-        if shock is not None:
-            parts.append((screen * shock, sed_shock, None))
+        shock_att = get("shock_phot_lnu_attenuated_precomp")
+        sed_shock_att = get("sed_shock_attenuated_precomp")
+        if shock_att is not None and sed_shock_att is not None:
+            split = shock_line_split(derived, sed_shock_att, wave, intrinsic=sed_shock)
+            parts.append((shock_att, sed_shock_att, split))
     else:
         # The nebular grid serves its band flux as sub-band chunks instead, which
         # :func:`subband_igm_correction` weights.
