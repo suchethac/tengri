@@ -140,8 +140,9 @@ def test_field_fast_line_matches_exact():
 @pytest.mark.parametrize("field", [False, True], ids=["smooth", "field"])
 def test_fast_line_matches_exact_for_every_metallicity_history(field, case):
     """Per-age metallicity reaches the fast path through the same joint weights (#1205)."""
-    # A tabulated Z(t) is read at the nodes of a tabulated SFH, so it needs one.
-    mean = "table" if case == "table" else "dpl"
+    # A tabulated Z(t) is read at the nodes of a tabulated SFH, so it needs one; the
+    # psb_two_step metallicity steps at the burst age, which only psb declares (#4727).
+    mean = "table" if case == "table" else "psb" if case == "psb_two_step" else "dpl"
     sfh = {"type": [mean, "field"] if field else mean}
     if field or mean == "dpl":  # a bare table declares no parameters to free
         sfh["all_params"] = FREE

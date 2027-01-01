@@ -130,25 +130,33 @@ class TestTwoStep:
 
 class TestPsbTwoStep:
     def test_equal_old_burst_reduces_to_delta(self, synthetic_ssp):
-        Z = -0.4
-        spec = Parameters(
-            met_mode="psb_two_step",
-            mean_sfh_type="dpl",
-            sfh_dpl_alpha=Fixed(1.5),
-            sfh_dpl_beta=Fixed(1.0),
-            sfh_dpl_tau_gyr=Fixed(5.0),
-            sfh_dpl_age_gyr=Fixed(5.0),
-            sfh_dpl_log_total_mass=Fixed(1.0),
-            met_logzsol_old=Fixed(Z),
-            met_logzsol_burst=Fixed(Z),
-            dust_tau_bc=Fixed(0.0),
-            dust_tau_diff=Fixed(0.0),
-            redshift=Fixed(0.0),
+        Z = 0.9  # inside the synthetic grid, which spans [0.35, 1.85]
+
+        def sed(**met):
+            spec = Parameters(
+                mean_sfh_type="psb",
+                sfh_psb_log_total_mass=Fixed(1.0),
+                sfh_psb_age_frac=Fixed(0.36),
+                sfh_psb_tau_gyr=Fixed(2.0),
+                sfh_psb_alpha=Fixed(2.0),
+                sfh_psb_beta=Fixed(2.0),
+                sfh_psb_fburst=Fixed(0.3),
+                sfh_psb_burstage_gyr=Fixed(0.5),
+                dust_tau_bc=Fixed(0.0),
+                dust_tau_diff=Fixed(0.0),
+                redshift=Fixed(0.0),
+                **met,
+            )
+            return SEDModel(spec, synthetic_ssp).predict_state({}).sed_intrinsic
+
+        equal = sed(met_mode="psb_two_step", met_logzsol_old=Fixed(Z), met_logzsol_burst=Fixed(Z))
+        delta = sed(met_mode="delta", met_logzsol=Fixed(Z))
+        np.testing.assert_allclose(equal, delta, rtol=1e-3)
+        # Control: unequal values are visible at this tolerance.
+        unequal = sed(
+            met_mode="psb_two_step", met_logzsol_old=Fixed(Z), met_logzsol_burst=Fixed(1.7)
         )
-        m = SEDModel(spec, synthetic_ssp)
-        sed = m.predict_state({}).sed_intrinsic
-        sed_delta = _delta_sed(synthetic_ssp, Z)
-        np.testing.assert_allclose(sed, sed_delta, rtol=1e-3)
+        assert float(jnp.max(jnp.abs(unequal / delta - 1.0))) > 1e-2
 
 
 # ── bins ──────────────────────────────────────────────────────────

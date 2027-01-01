@@ -49,8 +49,16 @@ import jax
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, FREE, Fixed, ForwardModel, Observation, SEDModel
+from tengri import (
+    DEFAULT,
+    FREE,
+    Fixed,
+    ForwardModel,
+    Observation,
+    SEDModel,
+)
 from tengri.forward.sed_model import FeaturePrecomp, WavePrecomp
+from tengri.inference import CatalogFitter
 from tengri.inference.fitter import Fitter, _resolve_batch_fit_approx
 from tengri.observation import LineRatioData
 
@@ -67,15 +75,17 @@ def _dummy_data(obs):
     return np.ones(n), np.full(n, 0.1)
 
 
-def _cue_model(ssp, obs, approx=None):
-    """A Cue model. ``approx=None`` leaves the fit policy to supply the LUT."""
+def _cue_model(ssp, obs, approx=None, sfh=None, combine="composite"):
+    """Build a Cue model with fixed SFH shape and configurable ionizing combine."""
+    if sfh is None:
+        sfh = {"type": "dpl", "all_params": Fixed(DEFAULT)}
     return SEDModel.build(
         ssp_data=ssp,
         observation=obs,
-        sfh={"type": "dpl", "all_params": FREE},
+        sfh=sfh,
         dust_attenuation={"type": "none"},
         redshift=0.05,
-        neb={"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": combine, "all_params": Fixed(DEFAULT)},
         approx=approx,
     )
 
@@ -135,7 +145,7 @@ class TestAutoPrecompForPhotometryOnlyCue:
         model = SEDModel.build(
             ssp_data=ssp_data_wne,
             observation=synthetic_tophat_obs,
-            sfh={"type": "dpl", "all_params": FREE},
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             dust_attenuation={"type": "none"},
             redshift=0.05,
             approx=None,
@@ -167,6 +177,58 @@ class TestAutoPrecompForPhotometryOnlyCue:
             model.predict_line_ratios(params, obs.line_ratios),
             rtol=1e-10,
         )
+
+
+class TestFreeHistoryDeclinesFeaturePrecomp:
+    """A composite per-Q_H grid cannot represent a free SFH shape."""
+
+    @pytest.mark.parametrize("build_wave", [False, True])
+    def test_single_fitter_keeps_wave_and_records_decline(
+        self, ssp_data_fsps, synthetic_tophat_obs, build_wave
+    ):
+        flux, err = _dummy_data(synthetic_tophat_obs)
+        model = _cue_model(
+            ssp_data_fsps,
+            synthetic_tophat_obs,
+            approx=WavePrecomp() if build_wave else None,
+            sfh={"type": "dpl", "all_params": FREE},
+        )
+        fitter = Fitter(ForwardModel.build(sed=model), flux, err)
+        assert fitter.model.approx.wave_precomp
+        assert not fitter.model.approx.feature_precomp
+        decline = fitter.model._band_tables["approx"]["feature_precomp"]
+        assert "free shape parameters" in decline.reason
+
+    @pytest.mark.parametrize("per_galaxy_redshift", [False, True])
+    def test_catalog_fitter_accepts_free_history(
+        self, ssp_data_fsps, synthetic_tophat_obs, per_galaxy_redshift
+    ):
+        model = _cue_model(
+            ssp_data_fsps,
+            synthetic_tophat_obs,
+            sfh={"type": "dpl", "all_params": FREE},
+        )
+        flux, err = _dummy_data(synthetic_tophat_obs)
+        galaxy = {"flux_obs": flux, "noise": err}
+        if per_galaxy_redshift:
+            galaxy["redshift"] = 0.05
+        fitter = CatalogFitter(model, [galaxy], data_type="photometry")
+        assert fitter.model.approx.wave_precomp
+        assert not fitter.model.approx.feature_precomp
+
+    def test_per_age_cue_accepts_free_history(self, ssp_data_fsps, synthetic_tophat_obs):
+        flux, err = _dummy_data(synthetic_tophat_obs)
+        model = _cue_model(
+            ssp_data_fsps,
+            synthetic_tophat_obs,
+            combine="per_age",
+            sfh={"type": "dpl", "all_params": FREE},
+        )
+        resolved = Fitter(ForwardModel.build(sed=model), flux, err)._resolve_fit_approx(
+            model, "auto"
+        )
+        assert resolved.approx.wave_precomp
+        assert resolved.approx.feature_precomp
 
 
 class TestBuildTimeApproxStillGetsTheFeatureTopUp:

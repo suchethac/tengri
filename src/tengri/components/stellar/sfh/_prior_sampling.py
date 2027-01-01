@@ -189,8 +189,8 @@ def sample_sfh_prior(
 
     Notes
     -----
-    **JIT-compatible**: yes for the inner evaluation; the outer draws are a
-    one-shot helper, not a hot path.
+    Not callable inside ``jax.jit`` with a traced ``redshift`` or ``n``:
+    they are read as Python numbers. The draws themselves are evaluated in JAX.
 
     For an age-anchored family the age of the universe at `redshift` comes
     from :func:`~tengri.components.stellar.component.age_universe_kwargs`, the
