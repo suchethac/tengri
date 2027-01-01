@@ -359,19 +359,35 @@ class EmissionComponent(SEDModelComponent):
 
     def _factor_l_ir(
         self, state: ForwardState, input_kwargs: dict[str, Any]
-    ) -> tuple[dict[str, Any], jnp.ndarray | None]:
-        """Swap ``L_ir`` for unity, returning the log10 offset to re-apply.
+    ) -> tuple[dict[str, Any], jnp.ndarray | None, jnp.ndarray]:
+        """Swap ``L_ir`` for unity and return the offset and linear factor.
 
-        Returns ``(input_kwargs, None)`` (leaving the inputs untouched) when
+        Returns the inputs and no offset (leaving the inputs untouched) when
         the component is not proportional to ``L_ir`` or when the producer has
-        published no ``log_L_ir`` to factor with.
+        published no dust-IR logarithmic scale key.
+
+        Parameters
+        ----------
+        state : ForwardState
+            Forward-pipeline state containing published dust-IR derived keys.
+        input_kwargs : dict
+            Optional-input values passed to dust-emission prediction.
+
+        Returns
+        -------
+        tuple[dict, ndarray or None, ndarray]
+            Factored inputs, logarithmic offset [dex], and linear factor
+            [dimensionless]. Unless both are published, they are ``log_L_ir`` and 1.0.
         """
-        log_l_ir = state.derived.get("log_L_ir")
-        if not self.factors_l_ir or log_l_ir is None:
-            return input_kwargs, None
+        log_l_ir_offset = state.derived.get("log_L_ir_offset")
+        l_ir_factor = state.derived.get("L_ir_factor")
+        if log_l_ir_offset is None or l_ir_factor is None:
+            log_l_ir_offset, l_ir_factor = state.derived.get("log_L_ir"), jnp.asarray(1.0)
+        if not self.factors_l_ir or log_l_ir_offset is None:
+            return input_kwargs, None, l_ir_factor
         factored = dict(input_kwargs)
-        factored["L_ir"] = jnp.ones_like(jnp.asarray(log_l_ir))
-        return factored, jnp.asarray(log_l_ir)
+        factored["L_ir"] = jnp.ones_like(jnp.asarray(log_l_ir_offset))
+        return factored, jnp.asarray(log_l_ir_offset), jnp.asarray(l_ir_factor)
 
     def _published_units(self) -> dict[str, str]:
         """Units of every key this component can publish, keyed by name.
@@ -384,7 +400,11 @@ class EmissionComponent(SEDModelComponent):
         return {key.name: key.units for key in self.outputs()} | _PRECOMP_UNITS
 
     def _rescale_published(
-        self, published: Mapping[str, Any], offset: jnp.ndarray | None, unit: float = 0.0
+        self,
+        published: Mapping[str, Any],
+        offset: jnp.ndarray | None,
+        factor: jnp.ndarray,
+        unit: float = 0.0,
     ) -> dict[str, Any]:
         """Re-apply the factored-out luminosity scale to published quantities.
 
@@ -393,6 +413,22 @@ class EmissionComponent(SEDModelComponent):
         raises rather than defaulting either way: silently rescaling it corrupts
         a dimensionless quantity, and silently skipping it leaves a luminosity
         short by the factored-out scale. Both are quiet wrong answers.
+
+        Parameters
+        ----------
+        published : mapping
+            Unit-luminosity dust-emission outputs.
+        offset : ndarray or None
+            Logarithmic scale offset [dex]. ``None`` disables rescaling.
+        factor : ndarray
+            Linear dimensionless factor [dimensionless].
+        unit : float, optional
+            Logarithmic SED unit [dex].
+
+        Returns
+        -------
+        dict
+            Published outputs restored to physical units.
         """
         if offset is None:
             return dict(published)
@@ -407,20 +443,22 @@ class EmissionComponent(SEDModelComponent):
                 "Add them to `outputs()` (full-grid families) or to `_PRECOMP_UNITS` "
                 "(LUT families) in components/dust/emission/_component_base.py."
             )
+
         # #1388: an L_nu-valued family ("erg/s/Hz") is carried as hat = L_nu / U, so its offset
         # drops the unit; a luminosity ("erg/s") stays physical.
-        return {
-            name: (
-                apply_log10_scale(
-                    value,
-                    sub_sed_unit(offset, unit) if "/Hz" in units[name] else offset,
-                    zero_peak=ZERO_PEAK_PER_LUMINOSITY,
+        # An "erg/s" value can be inf in float32, so its factor goes in before the scale: inf * 0
+        # is NaN.
+        def rescale(value, units):
+            if "/Hz" in units:
+                scale = sub_sed_unit(offset, unit)
+                return apply_log10_scale(value, scale, zero_peak=ZERO_PEAK_PER_LUMINOSITY) * factor
+            if "erg/s" in units:
+                return apply_log10_scale(
+                    value * factor, offset, zero_peak=ZERO_PEAK_PER_LUMINOSITY
                 )
-                if "erg/s" in units[name]
-                else value
-            )
-            for name, value in published.items()
-        }
+            return value
+
+        return {name: rescale(value, units[name]) for name, value in published.items()}
 
     def _hat_published(self, published: Mapping[str, Any]) -> dict[str, Any]:
         """Convert the L_nu-valued published families of a physical result to hat units (#1388).
@@ -439,13 +477,35 @@ class EmissionComponent(SEDModelComponent):
         sed: jnp.ndarray,
         published: Mapping[str, Any],
         offset: jnp.ndarray | None,
+        factor: jnp.ndarray,
         unit: float = 0.0,
     ) -> tuple[jnp.ndarray, dict[str, Any]]:
         """Re-apply the factored-out luminosity scale to a unit-``L_ir`` result.
 
-        ``offset`` of ``-inf`` (nothing absorbed) maps to exactly zero emission.
+        Parameters
+        ----------
+        sed : ndarray
+            Unit-luminosity re-emitted SED [erg/s/Hz].
+        published : mapping
+            Unit-luminosity published quantities.
+        offset : ndarray or None
+            Logarithmic scale offset [dex].
+        factor : ndarray
+            Linear dimensionless factor [dimensionless].
+        unit : float, optional
+            Logarithmic SED unit [dex].
+
+        Returns
+        -------
+        tuple[ndarray, dict]
+            Restored SED and published quantities.
+
+        Notes
+        -----
+        The factor multiplies the scaled SED, so a zero factor gives zero emission
+        whose derivative in ``dust_eta_balance`` is the SED at a factor of one.
         """
-        rescaled = self._rescale_published(published, offset, unit)
+        rescaled = self._rescale_published(published, offset, factor, unit)
         if offset is None:
             return sed, rescaled
         from tengri.utils.scale import ZERO_PEAK_PER_LUMINOSITY, apply_log10_scale
@@ -454,7 +514,7 @@ class EmissionComponent(SEDModelComponent):
         restored = apply_log10_scale(
             sed, sub_sed_unit(offset, unit), zero_peak=ZERO_PEAK_PER_LUMINOSITY
         )
-        return restored, rescaled
+        return restored * factor, rescaled
 
     def apply(
         self,
@@ -514,13 +574,18 @@ class EmissionComponent(SEDModelComponent):
                 # 1.0 linear, so the zero sentinel is -inf (#1206).
                 absent = -jnp.inf if opt_key.units == "dex" else 0.0
                 input_kwargs[key_name] = jnp.asarray(absent)
+        # A producer may publish only ``log_L_ir``: it is then the scale itself, with factor one.
+        pair = {"log_L_ir_offset", "L_ir_factor"}
+        if pair <= set(input_kwargs) and not pair <= set(state.derived):
+            input_kwargs["log_L_ir_offset"] = input_kwargs["log_L_ir"]
+            input_kwargs["L_ir_factor"] = jnp.asarray(1.0)
 
         # ``L_ir`` is ~2.4e43 erg/s and therefore inf in pure float32, while the
         # emitted SED it normalizes to (~4e30 erg/s/Hz) is comfortably in range.
         # Evaluate the template at unit luminosity and re-apply the true scale
         # in log space, so the out-of-range value is never materialized. Exact
         # for a model proportional to L_ir; see :attr:`factors_l_ir`.
-        input_kwargs, log_l_ir_offset = self._factor_l_ir(state, input_kwargs)
+        input_kwargs, log_l_ir_offset, l_ir_factor = self._factor_l_ir(state, input_kwargs)
 
         # Initialize SED if not yet done
         if state.sed_intrinsic is None:
@@ -602,9 +667,18 @@ class EmissionComponent(SEDModelComponent):
             # keys happen to be L_nu-valued today, but nothing said so, and an
             # unconditional rescale would silently corrupt the first
             # dimensionless precomp family anyone adds.
-            published = self._rescale_published(published, log_l_ir_offset, state.sed_unit_log10)
+            published = self._rescale_published(
+                published,
+                log_l_ir_offset,
+                l_ir_factor,
+                state.sed_unit_log10,
+            )
             sed_ir, published_full = self._restore_l_ir_scale(
-                sed_ir, published_full, log_l_ir_offset, state.sed_unit_log10
+                sed_ir,
+                published_full,
+                log_l_ir_offset,
+                l_ir_factor,
+                state.sed_unit_log10,
             )
             if log_l_ir_offset is None and state.sed_unit_log10 != 0.0:
                 # #1388 stage 3: this model is not L_ir-factored and creates a physical L_nu;
@@ -660,7 +734,11 @@ class EmissionComponent(SEDModelComponent):
                         state.derived.get("log_L_ir"),
                     )
                 sed_ir, published = self._restore_l_ir_scale(
-                    sed_ir, published, log_l_ir_offset, state.sed_unit_log10
+                    sed_ir,
+                    published,
+                    log_l_ir_offset,
+                    l_ir_factor,
+                    state.sed_unit_log10,
                 )
                 if log_l_ir_offset is None and state.sed_unit_log10 != 0.0:
                     # #1388 stage 3: not L_ir-factored, creates a physical L_nu; converts here.
