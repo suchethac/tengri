@@ -512,6 +512,9 @@ modules:
     - label: Conroy+10 bump
       src:
       - list_dust_laws:conroy2010
+    - label: Sommovigo+26
+      src:
+      - list_dust_laws:sommovigo2026
   - id: extinction_curves
     label: Extinction curves
     short: Extinction
