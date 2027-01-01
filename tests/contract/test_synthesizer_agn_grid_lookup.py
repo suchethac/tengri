@@ -10,6 +10,9 @@ written values (``/spectra`` is interpolated in the value, ``/lines`` in its log
 
 from __future__ import annotations
 
+import dataclasses
+import shutil
+
 import h5py
 import jax
 import jax.numpy as jnp
@@ -25,6 +28,9 @@ from tengri.components.agn.blocks.nlr import (
     nlr_synthesizer_block,
     nlr_synthesizer_spectra_block,
 )
+from tengri.components.grid_support import _synthesizer_agn_support
+from tengri.components.nebular.agn_nebular import _load_synthesizer_nlr_grid
+from tests._synthesizer_grid import write_synthesizer_agn_grids
 
 pytestmark = pytest.mark.contract
 
@@ -144,3 +150,60 @@ def test_gradient_matches_the_interpolant(key, axis, x):
     want = (_expected(key, axis, x + h) - _expected(key, axis, x - h)) / (2 * h)
     assert abs(want) > 1e-2
     np.testing.assert_allclose(got, want, rtol=1e-6)
+
+
+#: Older axis name -> plural name of current Synthesizer downloads. ``metallicities`` is the same
+#: in both, so it is not renamed.
+_PLURAL_AXES = {
+    "mass": "masses",
+    "accretion_rate_eddington": "accretion_rates_eddington",
+    "cosine_inclination": "cosine_inclinations",
+    "ionisation_parameter": "ionisation_parameters",
+    "hydrogen_density": "hydrogen_densities",
+}
+
+
+@pytest.mark.parametrize("region", ["nlr", "blr"])
+def test_plural_axis_names_load_like_the_singular_ones(region, tmp_path, monkeypatch):
+    """A grid whose axes carry the plural names loads to the same arrays and the same support."""
+    singular = tmp_path / "singular"
+    singular.mkdir()
+    write_synthesizer_agn_grids(singular)
+    plural = tmp_path / "plural"
+    plural.mkdir()
+    src = singular / f"test_grid_agn-{region}.hdf5"
+    dst = plural / src.name
+    shutil.copyfile(src, dst)
+    with h5py.File(dst, "r+") as f:
+        for old, new in _PLURAL_AXES.items():
+            f["axes"].move(old, new)
+
+    old_grid = _load_synthesizer_nlr_grid(src)
+    new_grid = _load_synthesizer_nlr_grid(dst)
+    arrays = [
+        field.name
+        for field in dataclasses.fields(old_grid)
+        if hasattr(getattr(old_grid, field.name), "shape")
+    ]
+    assert arrays
+    for name in arrays:
+        np.testing.assert_array_equal(
+            getattr(new_grid, name), getattr(old_grid, name), err_msg=name
+        )
+
+    monkeypatch.setenv("TENGRI_SYNTHESIZER_AGN_GRID_DIR", str(singular))
+    old_support = _synthesizer_agn_support(region, density=True)()
+    monkeypatch.setenv("TENGRI_SYNTHESIZER_AGN_GRID_DIR", str(plural))
+    new_support = _synthesizer_agn_support(region, density=True)()
+    assert old_support
+    assert new_support == old_support
+
+
+def test_axis_missing_under_both_names_raises_keyerror(tmp_path):
+    """An axis present under neither its old nor its plural name is refused, naming both."""
+    write_synthesizer_agn_grids(tmp_path)
+    path = tmp_path / "test_grid_agn-nlr.hdf5"
+    with h5py.File(path, "r+") as f:
+        del f["axes/mass"]
+    with pytest.raises(KeyError, match=r"'mass'.*'masses'"):
+        _load_synthesizer_nlr_grid(path)
