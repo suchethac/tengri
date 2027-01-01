@@ -213,7 +213,7 @@ def test_radio_without_dust_or_agn_warns_at_build():
     from tengri.config.exceptions import AdvisoryWarning
     from tengri.forward.component_factory import build_components
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     with pytest.warns(AdvisoryWarning, match=r"L_ir.*L_agn_bol"):
         build_components(ssp_data=ssp, use_radio=True, use_dust=False)
 
@@ -222,7 +222,7 @@ def test_radio_with_dust_publisher_is_silent_at_build():
     from tengri.config.exceptions import AdvisoryWarning
     from tengri.forward.component_factory import build_components
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         build_components(ssp_data=ssp, use_radio=True, use_dust=True)

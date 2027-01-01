@@ -60,7 +60,7 @@ def test_shipped_default_grid_is_accepted():
     oldest age is 20 Gyr (log10 = 1.3). The bound only has to exclude log10(yr) axes,
     which start near 6.
     """
-    ssp = load_ssp()
+    ssp = load_ssp("mist_c3k_hr_chabrier_wNE")
     assert float(np.max(np.asarray(ssp.ssp_lg_age_gyr))) < 1.5
     model = _model(ssp)
     assert model is not None

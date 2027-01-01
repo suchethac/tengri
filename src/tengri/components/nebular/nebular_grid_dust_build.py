@@ -376,7 +376,6 @@ def _nebular_eb_channel(
 
 
 _SUBBAND_NODE_CHUNK = 128
-_CONSERVATION_FLOOR = 1e-12
 
 
 def _nebular_filters(model) -> tuple | None:
@@ -440,12 +439,14 @@ def _check_conservation(parts: np.ndarray, whole, label: str, n_nodes: int) -> f
     about ``eps * sqrt(n_nodes)`` relative error; the bound allows eight times that,
     which is 1e-8 in float64 (the floor) and about 1e-4 in float32 on the SSP
     wavelength grid, while a genuine divergence of the two quadratures is 1e-3 or
-    worse.
+    worse. A band that holds no nebular light is round-off in both numbers, so a
+    difference of ``eps`` times the brightest band is always allowed.
+    In float32 that also passes a 1e-3 divergence in a band 1e-4 as bright as the brightest.
     """
     whole_np = np.asarray(whole, dtype=np.float64)
     eps = float(np.finfo(np.asarray(whole).dtype).eps)
     tol = max(1e-8, 8.0 * eps * math.sqrt(n_nodes))
-    floor = _CONSERVATION_FLOOR * max(float(np.max(np.abs(whole_np))), 1e-300)
+    floor = eps / tol * max(float(np.max(np.abs(whole_np))), 1e-300)
     rel = np.abs(parts.sum(axis=-1) - whole_np) / np.maximum(np.abs(whole_np), floor)
     worst = float(np.max(rel))
     if not worst <= tol:

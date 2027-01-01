@@ -4,10 +4,11 @@ r"""Adaptive-axis nebular line grid: variable ionization via precompute (#950).
 Generalizes the fixed-ionization line-per-Q_H table (#955) to a grid over the
 ionization parameters that are **free** in a given model. Cue makes each
 nebular line luminosity exactly linear in the hydrogen-
-ionizing photon rate Q_H, and the per-Q_H factor depends only on the stellar
-metallicity (which sets the ionizing-spectrum shape) and the gas conditions
-(logU, gas-phase metallicity): **not** on the star-formation-history shape
-(#950, CV = 0 % across SFH draws). So
+ionizing photon rate Q_H. For one star formation history the per-Q_H factor
+depends only on the stellar metallicity (which sets the ionizing-spectrum shape)
+and the gas conditions (logU, gas-phase metallicity). Where it also depends on
+stellar age (composite Cue, CLOUDY, CB19) the table stands for the history it was
+built on, and a model whose history can change is refused (#4569). So
 
 .. math::
 
@@ -29,8 +30,8 @@ Interpolation is **node-exact** monotone-cubic PCHIP
 log10-luminosity space, so the reconstruction is exact at grid nodes,
 JIT/gradient-safe, and free of the smoothing bias a kernel smoother introduces on
 the steeply logU-varying lines. The ionizing-spectrum shape is
-**not** a grid axis: it is carried by the ``met_logzsol`` axis (SFH-independent
-to ~0.2 %; #1018).
+**not** a grid axis: at a given history it is carried by the ``met_logzsol`` axis
+(#1018).
 
 When a dust component takes the nebular emission from the grid (has a stellar
 energy-balance LUT), the grid includes dust-channel fields: observed and
@@ -76,12 +77,14 @@ from tengri.components.nebular.nebular_grid_dust_build import (
     _nebular_screen_for,  # noqa: F401  (re-exported build helper)
     _nebular_subband_channels,
 )
-from tengri.components.stellar.reference_history import reference_history_params
+from tengri.components.stellar.reference_history import (
+    reference_history_params,
+    stellar_config_of,
+)
 from tengri.config.exceptions import PrecomputeRefusal, TengriError
 from tengri.observation.eline_marginalization import line_kinematics_at
 from tengri.observation.line_projection import grid_share
 from tengri.parameters.resolve import merge_fixed_params
-from tengri.parameters.timing import reference_timing_fracs
 from tengri.parameters.translate import LOG10_ZSUN
 from tengri.protocols.component import declared_default
 from tengri.utils.filter_convention import FilterConvention
@@ -904,9 +907,9 @@ def _is_per_age_cue(model) -> bool:
 def _refuse_non_composite_cue(model):
     """Refuse a young/old Cue: its per-photon lines depend on the SFH.
 
-    The per-Q_H table assumes per-photon line output independent of the SFH. That holds
-    roughly for ``composite``; under ``young_old`` the split moves the per-photon lines with
-    the SFH. A ``per_age`` table keeps the SFH dependence per age (see
+    The per-Q_H table holds per-photon line output at one SFH, which ``composite`` supports
+    for a fixed-shape history (#4569); under ``young_old`` the split moves the per-photon
+    lines with the SFH. A ``per_age`` table keeps the SFH dependence per age (see
     :func:`~tengri.components.nebular.nebular_grid_per_age.build_per_age_table`) and is not
     refused here.
     """
@@ -1092,15 +1095,78 @@ def _is_sfh_normalization(name: str) -> bool:
     return name.startswith("sfh_") and name.endswith("_log_total_mass")
 
 
-def _has_free_sfh(spec) -> bool:
-    """True when the SFH has a free parameter that can change its shape (#3526).
+def _sfh_shape_can_change(spec) -> bool:
+    """True when a draw can give a history of another shape than the one at build (#3526, #4569).
 
-    A free amplitude alone (``log_total_mass``) leaves the shape fixed, so the
-    grid's per-photon lines are the same for every draw and no probe is needed.
+    The stochastic field does, although its latent is not among ``free_params``. So does any
+    free ``sfh_*`` parameter, tied ones included, except the mass of a single component. The
+    masses of several components set the mixture, so one free mass beside a Fixed one counts;
+    masses all tied to one source keep the mixture.
     """
-    return any(
-        str(name).startswith("sfh_") and not _is_sfh_normalization(str(name))
-        for name in spec.free_params
+    if spec.stochastic:
+        return True
+    free = {n for n in map(str, spec.untied().free_params) if n.startswith("sfh_")}
+    masses = {n for n in map(str, spec.all_params) if _is_sfh_normalization(n)}
+    if free - masses:
+        return True
+    return bool(free) and len({spec.mirrors.get(n, n) for n in masses}) > 1
+
+
+def _refuse_unrepresented_history(model):
+    """Refuse a per-Q_H table for a model whose star formation history can change (#4569).
+
+    The table holds line output per ionizing photon at the history it was built on. Where the
+    backend's per-photon lines depend on stellar age (``line_per_qh_depends_on_age``) that
+    table is right for that history only: not for a tabulated history, a free shape, or a
+    redshift that is an input, at which the history's timings are read against another age of
+    the universe.
+
+    Raises
+    ------
+    PrecomputeRefusal
+        Naming which of the three applies.
+    """
+    from tengri.forward.sed_model import redshift_is_runtime
+
+    component = _nebular_component(model)
+    backend = None if component is None else component._backend_cls
+    if not getattr(backend, "line_per_qh_depends_on_age", True):
+        return
+    spec = model.spec
+    if getattr(stellar_config_of(model), "sfh_model", None) == "table":
+        why = "the star formation history is a runtime table"
+    elif _sfh_shape_can_change(spec):
+        why = (
+            "the star formation history has free shape parameters, a stochastic field or a "
+            "free mixture of components"
+        )
+    elif redshift_is_runtime(
+        spec.get_distribution("redshift"), model._catalog_z_range, model._z_runtime
+    ):
+        why = "the redshift is free or per-galaxy, and the history depends on it"
+    else:
+        return
+    raise PrecomputeRefusal(
+        f"FeaturePrecomp: {why}, and {getattr(backend, 'config_name', 'nebular')} line "
+        "output per ionizing photon depends on stellar age, which a per-Q_H table built "
+        "on one history does not carry. Use WavePrecomp without FeaturePrecomp (the exact "
+        "line path), or, for Cue at a fixed redshift, the default per-age table (#4569)."
+    )
+
+
+def _history_follows_redshift(model) -> bool:
+    """True when the redshift is an input and the backend's table is served there (#4569).
+
+    Such a backend declares ``line_per_qh_depends_on_age = False``. That holds only while the
+    stars it leaves out of its lines emit no ionizing light, which depends on the SSP, so the
+    shape probe checks it.
+    """
+    from tengri.forward.sed_model import redshift_is_runtime
+
+    component = _nebular_component(model)
+    backend = None if component is None else component._backend_cls
+    return not getattr(backend, "line_per_qh_depends_on_age", True) and redshift_is_runtime(
+        model.spec.get_distribution("redshift"), model._catalog_z_range, model._z_runtime
     )
 
 
@@ -1143,11 +1209,13 @@ def _refuse_ionizing_shape_drift(model, ref_params, *, axes, axis_names, wavelen
     Which model the probe runs on depends on the SFH:
 
     - tabulated: the model itself (its history is runtime data);
-    - free parametric: a tabulated twin of the model (its history is unknown at build);
-      if the twin cannot be built the grid is refused, never silently built unverified;
-    - fixed parametric: nothing to probe. The table is built on the model's own fixed
-      history (``ref_params`` carries it), so its per-photon lines are that history's by
-      construction, not a stand-in's.
+    - free parametric or stochastic: a tabulated twin of the model (its history is unknown at
+      build); if the twin cannot be built the grid is refused, never silently built unverified;
+    - fixed parametric at a runtime redshift: the same twin, because the history's ages
+      follow the redshift;
+    - fixed parametric at a fixed redshift: nothing to probe. The table is built on the
+      model's own fixed history (``ref_params`` carries it), so its per-photon lines are that
+      history's by construction, not a stand-in's.
 
     Raises
     ------
@@ -1157,7 +1225,7 @@ def _refuse_ionizing_shape_drift(model, ref_params, *, axes, axis_names, wavelen
     """
     if "sfh_t_gyr" in ref_params:
         probe_model, probe_params = model, ref_params
-    elif _has_free_sfh(model.spec):
+    elif _sfh_shape_can_change(model.spec) or _history_follows_redshift(model):
         try:
             twin = _tabulated_sfh_twin(model)
         except (TengriError, ValueError, TypeError, NotImplementedError) as exc:
@@ -1188,7 +1256,8 @@ def _refuse_ionizing_shape_drift(model, ref_params, *, axes, axis_names, wavelen
     raise NebularShapeDriftError(
         f"FeaturePrecomp refuses this grid (axes: {grid}). Its per-photon line table is "
         f"built on a constant-SFR stand-in history, and the SFH is not known at build "
-        f"(a free or tabulated history). For line {line}, the per-photon luminosity of a "
+        f"(a free or tabulated history, or a redshift that is an input). "
+        f"For line {line}, the per-photon luminosity of a "
         f"quenched delayed-tau = {_SHAPE_PROBE_TAU_GYR:g} Gyr history is {ratio:.3f}x the "
         f"stand-in's, a {departure:.1%} departure, above the {_SHAPE_DRIFT_TOL:.0%} "
         f"tolerance. The cause: this history's ionizing spectrum differs from the "
@@ -1548,15 +1617,11 @@ def build_reference_params(model, ref_params: dict | None = None) -> tuple[dict,
     # tabulated over redshift.
     ref_z = caller_z if caller_z is not None else reference_redshift(model)
     ref_params["redshift"] = ref_z
-    # A timing fraction converts to Gyr at ref_z, so the reference onset would differ
-    # between a catalog build (lower bound 0.01) and a plain one (0.1). Written in the
-    # z = 0 frame, it is the same absolute onset at every reference redshift (#2748).
-    ref_params = reference_timing_fracs(spec, ref_params, ref_z)
     # A tabulated SFH declares no parameters, so `spec.sample` cannot produce
     # its runtime arrays and the stellar component raises before the first row.
-    # This table is per-Q_H and so independent of the SFH that built it (#1718),
-    # which is why a stand-in serves: and why one already has to, since the
-    # whole grid is built at a single sampled SFH for parametric models too.
+    # The stand-in serves only where the table does not depend on the SFH that built it:
+    # per-photon lines without age dependence, and the per-age table (#1718). Every other
+    # backend is refused a tabulated SFH (`_refuse_unrepresented_history`, #4569).
     ref_params = {**reference_history_params(model, redshift=ref_z), **ref_params}
     # The table stores ONE photoionization regime per node (pure HII, no DIG):
     # DIG mixing happens at RECONSTRUCTION time via two lookups into this same
@@ -1725,10 +1790,13 @@ def precompute_nebular_grid(
 
     Auto-detects which of ``met_logzsol`` / ``neb_logU`` / ``neb_logZ_gas`` are
     free in ``model.spec`` and grids exactly those; fixed ones are baked at their
-    spec value. The per-Q_H factor is SFH-shape-independent only to ~0.2 % (#1018:
-    the ionizing-spectrum shape is the Q_H-weighted age mix, so re-weighting the SFH
-    shifts the forbidden-line emissivity slightly), so the reference SFH is nearly
-    but not exactly arbitrary: well inside the interpolation error.
+    spec value. The table is built on one history, and where the backend's per-photon
+    lines depend on stellar age (Cue in composite, CLOUDY and CB19) it stands for that
+    history only, so a runtime history table, a free SFH shape parameter, or a free or
+    per-galaxy redshift raises :class:`~tengri.config.exceptions.PrecomputeRefusal`
+    (#4569). The per-age table carries the history itself. Gutkin+2016 takes its lines from
+    stars younger than 100 Myr only, so its table serves any history unless older stars of
+    the SSP emit ionizing light, which :func:`_refuse_ionizing_shape_drift` probes.
 
     ``neb_logU`` is also gridded, and its range extended (never fixed at a
     single point), whenever DIG mixing could be active (``neb_dig_frac`` free,
@@ -1928,6 +1996,7 @@ def precompute_nebular_grid(
             axis_names=axis_names,
             wavelengths=wavelengths,
         )
+        _refuse_unrepresented_history(model)
 
     def _params_at(point_values):
         """Resolved reference parameters with the grid axes set to ``point_values``."""

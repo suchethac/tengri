@@ -77,7 +77,7 @@ Reference: Buchner et al. 2024 (GRAHSP recipe).
         "tau_bc": 0.0,
     }
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
     BLOCK_PROGRESSION = [
         ("disc only", {"disc": {"type": "grahsp_sbpl", "all_params": tengri.Fixed(tengri.DEFAULT)}}),

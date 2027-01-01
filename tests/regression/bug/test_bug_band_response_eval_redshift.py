@@ -101,7 +101,7 @@ def _observation(*names: str, extra: tuple = ()) -> Observation:
 def _fsps_ssp():
     from tengri import load_ssp
 
-    return load_ssp()
+    return load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 def _emitter_model(z, approx) -> SEDModel:

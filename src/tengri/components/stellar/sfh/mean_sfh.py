@@ -364,10 +364,10 @@ def truncated_skewnormal(
        MNRAS, 495, 905 (2020). arXiv:2002.06980.
        https://doi.org/10.1093/mnras/staa1116
 
-    Fitted to photometry alone at the default settings this family's shape is weakly
-    constrained (R-hat above 1.01 and/or divergences above 1% in the default-budget
-    sweep, #3871); the build warns (``SFHWeaklyConstrainedWarning``). This was
-    not tested with a spectrum.
+    Fitted to photometry alone this family's shape is weakly constrained: no budget up to
+    4 x (1000 + 2000) at target acceptance 0.85 gave R-hat below 1.01 and divergences at or
+    below 1% on both seeds tried (#3871). The build warns
+    (``SFHWeaklyConstrainedWarning``). This was not tested with a spectrum.
 
     Examples
     --------
@@ -555,10 +555,10 @@ def lognormal(
     **Gradient-safe**: yes, the 1/T factor is computed using safe division
     to avoid NaN leakage in gradients when T ≤ 0.
 
-    Fitted to photometry alone at the default settings this family's shape is weakly
-    constrained (R-hat above 1.01 and/or divergences above 1% in the default-budget
-    sweep, #3871); the build warns (``SFHWeaklyConstrainedWarning``). This was
-    not tested with a spectrum.
+    Fitted to photometry alone this family's shape is weakly constrained: no budget up to
+    4 x (1000 + 2000) at target acceptance 0.85 gave R-hat below 1.01 and divergences at or
+    below 1% on both seeds tried (#3871). The build warns
+    (``SFHWeaklyConstrainedWarning``). This was not tested with a spectrum.
 
     References
     ----------

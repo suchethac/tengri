@@ -171,7 +171,7 @@ def _lut_state(model):
 def test_hosted_grid_spectrum_lut_matches_exact_at_off_node_z():
     import tengri
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     exact = np.asarray(
         _build(approx=None, ssp=ssp, met_logzsol=_MET_LOGZSOL_HOSTED).predict_spectrum({})
     )

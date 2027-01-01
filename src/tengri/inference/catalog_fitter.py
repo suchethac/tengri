@@ -31,7 +31,7 @@ from tengri.inference._backend_registry import pip_hint
 from tengri.inference._batching import AUTO, chunking_was_requested, resolve_chunk_size
 from tengri.inference._dimension_guard import warn_if_nuts_high_dim as _warn_if_nuts_high_dim
 from tengri.inference._sample_utils import _mean_params, _vmap_samples_to_physical
-from tengri.inference._unit_check import refuse_other_units
+from tengri.inference._unit_check import refuse_other_units_per_galaxy
 from tengri.inference.backends.mcmc._shared import DEFAULT_MAX_NUM_DOUBLINGS
 from tengri.inference.backends.mcmc.catalog import (
     CATALOG_CHEES_ENSEMBLE,
@@ -1759,21 +1759,7 @@ class _CatalogFitterOriginal:
         """
         if self._units_checked:
             return
-        line_schema = getattr(getattr(self.model, "observation", None), "line_fluxes", None)
-        for i, g in enumerate(self.galaxies):
-            lines = None
-            if line_schema is not None and "line_flux_obs" in g:
-                lines = (line_schema.wavelengths, g["line_flux_obs"], g["line_flux_err"])
-            refuse_other_units(
-                self.model,
-                g["flux_obs"],
-                g["noise"],
-                self.data_type,
-                presence=g.get("presence"),
-                lines=lines,
-                redshift=g.get("redshift"),
-                who=f"galaxy {i}: ",
-            )
+        refuse_other_units_per_galaxy(self.model, self.galaxies, self.data_type)
         self._units_checked = True
 
     def _run_native(

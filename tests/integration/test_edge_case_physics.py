@@ -76,8 +76,8 @@ class TestExtremeDust:
             dust_tau_bc=3.0,
         )
 
-        fuv_clean = float(model_clean.predict_sed_quantities(params_clean).fuv_flux)
-        fuv_dusty = float(model_dusty.predict_sed_quantities(params_dusty).fuv_flux)
+        fuv_clean = float(model_clean._predict_sed_quantities(params_clean).fuv_flux)
+        fuv_dusty = float(model_dusty._predict_sed_quantities(params_dusty).fuv_flux)
 
         assert fuv_dusty < fuv_clean * 0.01, (
             f"Extreme dust UV suppression: {fuv_dusty / fuv_clean:.4f}, expected < 0.01"
@@ -91,7 +91,7 @@ class TestExtremeDust:
             dust_tau_diff=5.0,
             dust_tau_bc=3.0,
         )
-        sed = model.predict_rest_sed(params).sed
+        sed = model.predict(params).rest_sed()
         chex.assert_tree_all_finite(sed)
         assert_non_negative(sed, name="sed", msg="SED has negative values at extreme dust")
 
@@ -122,7 +122,7 @@ class TestZeroDust:
             dust_tau_bc=0.0,
             dust_tau_diff=0.0,
         )
-        sed_q = model.predict_sed_quantities(params)
+        sed_q = model._predict_sed_quantities(params)
 
         # Intrinsic FUV should equal observed FUV at zero dust
         fuv = float(sed_q.fuv_flux)
@@ -143,7 +143,7 @@ class TestExtremeRedshift:
     def test_very_low_redshift(self, ssp_data, filters):
         """z = 0.001: SED finite, positive, physical photometry."""
         model, params = _make_model(ssp_data, filters, redshift=0.001)
-        sed = model.predict_rest_sed(params).sed
+        sed = model.predict(params).rest_sed()
         chex.assert_tree_all_finite(sed)
         assert jnp.all(sed >= 0)
 
@@ -154,7 +154,7 @@ class TestExtremeRedshift:
     def test_high_redshift(self, ssp_data, filters):
         """z = 3.0: SED finite, positive."""
         model, params = _make_model(ssp_data, filters, redshift=3.0)
-        sed = model.predict_rest_sed(params).sed
+        sed = model.predict(params).rest_sed()
         chex.assert_tree_all_finite(sed)
         assert_non_negative(sed, name="sed")
 
@@ -199,7 +199,7 @@ class TestHighBurstiness:
         model = SEDModel(spec, ssp_data, filters=filters)
         params = spec.sample(jax.random.PRNGKey(42))
 
-        sed = model.predict_rest_sed(params).sed
+        sed = model.predict(params).rest_sed()
         chex.assert_tree_all_finite(sed)
         assert_non_negative(sed, name="sed", msg="Negative SED values at psd_sigma=5")
 
@@ -224,7 +224,7 @@ class TestHighBurstiness:
         model = SEDModel(spec, ssp_data, filters=filters)
         params = spec.sample(jax.random.PRNGKey(42))
 
-        d = model.predict_derived(params)
+        d = model._predict_derived(params)
         assert float(d["stellar_mass"]) > 0, "Negative stellar mass"
         assert np.isfinite(float(d["sfr_100myr"])), "Non-finite SFR"
 
@@ -240,8 +240,8 @@ class TestMetallicityExtremes:
         model_lo, params_lo = _make_model(ssp_data, filters, met_logzsol=-1.5)
         model_sol, params_sol = _make_model(ssp_data, filters, met_logzsol=0.0)
 
-        uv_lo = float(model_lo.predict_sed_quantities(params_lo).rest_uv_color)
-        uv_sol = float(model_sol.predict_sed_quantities(params_sol).rest_uv_color)
+        uv_lo = float(model_lo._predict_sed_quantities(params_lo).rest_uv_color)
+        uv_sol = float(model_sol._predict_sed_quantities(params_sol).rest_uv_color)
 
         assert uv_lo < uv_sol, f"Low-Z U-V={uv_lo:.2f} should be bluer than solar U-V={uv_sol:.2f}"
 
@@ -250,8 +250,8 @@ class TestMetallicityExtremes:
         model_sol, params_sol = _make_model(ssp_data, filters, met_logzsol=0.0)
         model_hi, params_hi = _make_model(ssp_data, filters, met_logzsol=0.2)
 
-        uv_sol = float(model_sol.predict_sed_quantities(params_sol).rest_uv_color)
-        uv_hi = float(model_hi.predict_sed_quantities(params_hi).rest_uv_color)
+        uv_sol = float(model_sol._predict_sed_quantities(params_sol).rest_uv_color)
+        uv_hi = float(model_hi._predict_sed_quantities(params_hi).rest_uv_color)
 
         assert uv_hi > uv_sol, (
             f"High-Z U-V={uv_hi:.2f} should be redder than solar U-V={uv_sol:.2f}"
@@ -260,13 +260,13 @@ class TestMetallicityExtremes:
     def test_extreme_low_z_finite(self, ssp_data, filters):
         """Lowest metallicity: SED finite and positive."""
         model, params = _make_model(ssp_data, filters, met_logzsol=-1.5)
-        sed = model.predict_rest_sed(params).sed
+        sed = model.predict(params).rest_sed()
         chex.assert_tree_all_finite(sed)
         assert_non_negative(sed, name="sed")
 
     def test_extreme_high_z_finite(self, ssp_data, filters):
         """Highest metallicity: SED finite and positive."""
         model, params = _make_model(ssp_data, filters, met_logzsol=0.2)
-        sed = model.predict_rest_sed(params).sed
+        sed = model.predict(params).rest_sed()
         chex.assert_tree_all_finite(sed)
         assert_non_negative(sed, name="sed")

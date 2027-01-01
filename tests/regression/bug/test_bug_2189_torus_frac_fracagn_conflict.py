@@ -98,7 +98,7 @@ _BANDS = (
 def ssp():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return tengri.load_ssp()
+        return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 @pytest.fixture(scope="module")

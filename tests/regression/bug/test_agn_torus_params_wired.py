@@ -50,7 +50,7 @@ _DISC = {
 @pytest.fixture(scope="module")
 def ssp():
     try:
-        return tengri.load_ssp()
+        return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError as exc:
         pytest.skip(f"SSP data not on disk (CI runner): {exc}")
 
@@ -64,7 +64,7 @@ def _sed(ssp, torus: dict) -> np.ndarray:
         redshift=tengri.Fixed(0.05),
     )
     p = dict(model.spec.sample(jax.random.PRNGKey(0)))
-    return np.asarray(model.predict_rest_sed(p).sed)
+    return np.asarray(model.predict(p).rest_sed())
 
 
 @pytest.mark.parametrize(
@@ -146,7 +146,7 @@ def test_skirtor_agnfitter_emits_physical_magnitude(ssp):
         redshift=tengri.Fixed(0.05),
     )
     p = dict(base.spec.sample(jax.random.PRNGKey(0)))
-    disc = np.asarray(base.predict_rest_sed(p).sed)
+    disc = np.asarray(base.predict(p).rest_sed())
     total = _sed(ssp, {"type": "skirtor_agnfitter", "all_params": tengri.Fixed(tengri.DEFAULT)})
     # Interpolate disc onto total's grid if needed, then require the torus adds
     # a contribution of order the disc luminosity (not ~1e-18).
@@ -180,20 +180,3 @@ def test_skirtor_agnfitter_runtime_normalized():
     assert sed.max() > 1e20, f"skirtor_agnfitter SED peak {sed.max():.2e} is unphysically faint"
     peak_um = float(wave[np.nanargmax(sed)] / 1e4)
     assert 15.0 < peak_um < 40.0, f"peak {peak_um:.1f} um outside the IR torus band"
-
-
-def test_analytic_aliases_still_resolve():
-    """Deprecated *_analytic names forward to the renamed *_sed functions."""
-    from tengri.components.agn import (
-        cat3d_wind_analytic,
-        cat3d_wind_sed,
-        silva04_analytic,
-        silva04_sed,
-    )
-
-    wave = jnp.geomspace(1e3, 1e7, 200)
-    with pytest.warns(DeprecationWarning):
-        a = np.asarray(cat3d_wind_analytic(wave, agn_log_lbol=12.0))
-    b = np.asarray(cat3d_wind_sed(wave, agn_log_lbol=12.0))
-    np.testing.assert_allclose(a, b)
-    assert silva04_analytic is not silva04_sed  # alias wraps, not identity

@@ -104,6 +104,17 @@ ALLOWLIST: dict[str, str] = {
         "catalog -> catalog floor; Fixed -> its value; free -> prior floor (no fixed value used "
         "for a runtime z)"
     ),
+    "components/nebular/nebular_grid_precompute.py::_history_follows_redshift": (
+        "a runtime redshift (free, catalog, or promoted) returns True where the per-photon lines "
+        "do not depend on stellar age, so the shape probe checks the table on a tabulated twin "
+        "and refuses it on drift or if the twin cannot be built; where they do, "
+        "_refuse_unrepresented_history refuses it; a fixed redshift needs no probe"
+    ),
+    "components/nebular/nebular_grid_precompute.py::_refuse_unrepresented_history": (
+        "a runtime redshift raises PrecomputeRefusal when the per-photon lines depend on stellar "
+        "age, so the fit stays on the exact line path; a fixed redshift passes, and the table is "
+        "built on the model's own fixed history"
+    ),
     "components/nebular/nebular_grid_per_age.py::refuse_unsupported_per_age": (
         "a runtime redshift (free, catalog, or promoted) raises PrecomputeRefusal, so the fit "
         "stays on the exact path; a fixed redshift passes, and the table is built at its own z"

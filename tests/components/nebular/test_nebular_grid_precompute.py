@@ -46,11 +46,9 @@ from tengri.components.nebular.nebular_grid_precompute import (
     reconstruct_nebular_line_lums,
     reconstruct_nebular_lines,
     reconstruct_nebular_phot,
-    reference_redshift,
 )
 from tengri.observation.line_flux_data import LineFluxData
 from tengri.parameters.resolve import merge_fixed_params
-from tengri.parameters.timing import reference_timing_fracs
 from tengri.utils.scale import apply_log10_scale, pow10
 
 pytestmark = pytest.mark.contract
@@ -69,7 +67,7 @@ def _require():
         pytest.skip("Cue weights (data/cue_weights.npz) not present")
 
 
-def _model(neb, sfh_wild=FREE, met=None, sfh_extra=None):
+def _model(neb, sfh_wild=FREE, met=None):
     import warnings
 
     _require()
@@ -80,7 +78,7 @@ def _model(neb, sfh_wild=FREE, met=None, sfh_extra=None):
         kwargs = dict(
             ssp_data=ssp,
             observation=obs,
-            sfh={"type": "dpl", "all_params": sfh_wild, **(sfh_extra or {})},
+            sfh={"type": "dpl", "all_params": sfh_wild},
             dust_attenuation=None,
             neb=neb,
             redshift=Fixed(Z),
@@ -132,10 +130,11 @@ def _wave_model(neb, sfh_wild=FREE, met=None):
 
 def test_axes_adapt_to_free_ionization():
     """The grid axes are exactly the free {met, logU, logZ_gas}, in order."""
-    # both gas params fixed, SFH free -> met-only axis
+    # both gas params fixed, SFH shape fixed -> met-only axis
     t0 = precompute_nebular_grid(
         _model(
             {"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)},
+            sfh_wild=Fixed(DEFAULT),
             met={"logzsol": FREE},
         ),
         _LW,
@@ -154,6 +153,7 @@ def test_axes_adapt_to_free_ionization():
             "logU": Uniform(-4.0, -1.0),
             "logZ_gas": Uniform(-1.0, 0.4),
         },
+        sfh_wild=Fixed(DEFAULT),
         met={"logzsol": FREE},
     )
     t3 = precompute_nebular_grid(m3, _LW, n_grid=3)
@@ -858,12 +858,7 @@ def test_degenerate_dig_extension_drops_the_axis_and_matches_hii():
         f"build an all-identical one: {table.axis_names}"
     )
 
-    # The table is built on the reference SFH, whose timing fraction is rescaled into the
-    # z = 0 frame (#2748). The exact models take that same rescaled onset as their Fixed
-    # timing, so the table and the exact prediction see one absolute onset. (A call-time
-    # override of a Fixed timing is refused, so the onset cannot be passed in `p`.)
-    ref_onset = reference_timing_fracs(m.spec, {}, reference_redshift(m))["sfh_dpl_age_frac"]
-    sfh_ref = {"age_frac": Fixed(ref_onset)}
+    # The table and exact models use their own model timing.
     p = dict(m.spec.sample(jax.random.PRNGKey(0)))
     m_ref = _model(
         {
@@ -875,7 +870,6 @@ def test_degenerate_dig_extension_drops_the_axis_and_matches_hii():
             "dig_delta_logU": Fixed(0.0),
         },
         sfh_wild=Fixed(DEFAULT),
-        sfh_extra=sfh_ref,
     )
     nion = _nion(m_ref, p)
     recon = np.asarray(reconstruct_nebular_line_lums(nion, p, table))
@@ -890,7 +884,6 @@ def test_degenerate_dig_extension_drops_the_axis_and_matches_hii():
             "dig_frac": Fixed(0.0),
         },
         sfh_wild=Fixed(DEFAULT),
-        sfh_extra=sfh_ref,
     )
     exact_hii = np.asarray(m_hii.predict_line_fluxes(p, target_wavelengths=_LW, redden=False))
     recon_flux = np.asarray(apply_log10_scale(recon, -_log10_four_pi_dl2(Z)))

@@ -4,8 +4,7 @@ r"""Regression test for #2464: skirtor_sed raises IndexError when called by keyw
 Mechanism: ``skirtor_sed(*args, **kwargs)`` unpacks ``args[0]`` directly as the
 wavelength grid without checking if ``args`` is empty. When called with all keyword
 arguments (e.g., ``skirtor_sed(wavelength=..., agn_log_lbol=...)``), ``args == ()``
-and ``args[0]`` raises ``IndexError: tuple index out of range``. The same defect
-affects the deprecated alias ``skirtor_analytic``.
+and ``args[0]`` raises ``IndexError: tuple index out of range``.
 
 Fix: resolve ``wavelength`` from ``args[0]`` when present, else
 ``kwargs.pop("wavelength")``;
@@ -40,25 +39,6 @@ class TestBug2464SkirTorSedKeywordCall:
         sed_kw = __import__("tengri").components.agn.skirtor_sed(
             wavelength=wave, agn_log_lbol=10.0
         )
-
-        # Must be exactly equal
-        np.testing.assert_array_equal(sed_kw, sed_pos)
-
-    def test_skirtor_analytic_keyword_call_with_deprecation_warning(self):
-        """Test (2): skirtor_analytic (deprecated alias) works by keyword.
-
-        Expects DeprecationWarning.
-        """
-        wave = np.array([1000.0, 5000.0, 10000.0])
-
-        # skirtor_analytic is a deprecated alias; expect DeprecationWarning
-        with pytest.warns(DeprecationWarning, match="skirtor_analytic"):
-            sed_pos = __import__("tengri").components.agn.skirtor_analytic(wave, agn_log_lbol=10.0)
-
-        with pytest.warns(DeprecationWarning, match="skirtor_analytic"):
-            sed_kw = __import__("tengri").components.agn.skirtor_analytic(
-                wavelength=wave, agn_log_lbol=10.0
-            )
 
         # Must be exactly equal
         np.testing.assert_array_equal(sed_kw, sed_pos)

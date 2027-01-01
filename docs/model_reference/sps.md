@@ -32,7 +32,7 @@ $$ (eq-csp-integral)
 
 This is the recommended integration mode. It delegates both age integration and metallicity marginalization to the dsps library (Hearin et al. 2023), using a single call to `calc_rest_sed_sfh_table_lognormal_mdf`.
 
-The SFH is integrated on *cosmic* time $t_{\rm cosmic}$ (not lookback time), which avoids the endpoint half-width ambiguity that affects the trapezoidal lookback-time schemes. The metallicity distribution at each age is a lognormal (Gaussian in $\log_{10}Z$) with scatter $\sigma_{\log Z}$ (default 0.2 dex), following the Prospector convention (Johnson 2021): $$P(\log_{10}Z) \propto
+The SFH is integrated on *cosmic* time $t_{\rm cosmic}$ (not lookback time), which avoids the endpoint half-width ambiguity that affects the trapezoidal lookback-time schemes. The metallicity distribution at each age is a lognormal (Gaussian in $\log_{10}Z$) with scatter $\sigma_{\log Z}$ (`met_logzsol_scatter`, 0.1 dex unless set), following the Prospector convention (Johnson 2021): $$P(\log_{10}Z) \propto
   \exp\!\left[-\frac{(\log_{10}Z - \mu_Z)^2}{2\sigma_{\log Z}^2}\right],
 
 $$ (eq-lognormal-mdf)
@@ -50,7 +50,7 @@ This mode extends `dsps_native` to support a *time-evolving* metallicity $Z(t)$,
           \cdot w_j^{\rm age},
 
 $$ (eq-dsps-met-table)
- where $P(\cdot|\mu,\sigma)$ is the lognormal kernel evaluated at SSP metallicity grid point $m$, $w_j^{\rm age}$ is the normalized age weight from the SFH integration, and $\sigma_{\log Z}$ (default 0.2 dex) is the intrinsic scatter applied at each age independently. The metallicity-marginalized SSP flux at each age is then $$\bar{S}_\nu(\lambda, t_j)
+ where $P(\cdot|\mu,\sigma)$ is the lognormal kernel evaluated at SSP metallicity grid point $m$, $w_j^{\rm age}$ is the normalized age weight from the SFH integration, and $\sigma_{\log Z}$ (`met_logzsol_scatter`, 0.1 dex unless set) is the intrinsic scatter applied at each age independently. The metallicity-marginalized SSP flux at each age is then $$\bar{S}_\nu(\lambda, t_j)
   = \sum_m \tilde{w}_{mj}\, S_\nu(\lambda, Z_m, t_j),
 
 $$ (eq-dsps-met-table-flux)
@@ -285,7 +285,7 @@ $$ (eq-rank1-response)
 
 #### Accuracy.
 
-At the default $K=5$, measured against the exact path with the `star_forming_photometry` recipe and the default SSP at a fixed redshift, the worst of SDSS $ugriz$ and 2MASS $JHK_s$ over three prior draws differs by $5.4\times10^{-4}$ at $z=0.01$, $1.5\times10^{-4}$ at $z=0.5$ and $4.1\times10^{-4}$ at $z=2$; heavy attenuation is the exception ($7.5\times10^{-3}$ in GALEX NUV at $z=0.01$ with `tau_diff` $=4$). Table {ref}`3 <tab-subband-convergence>` was measured on an earlier default SSP grid and has not been repeated on the current one; it lists the worst-case per-band error against the exact wavelength-grid path ({ref}`app-sps-precompute`, the reference is always the exact integral, never a lower-order preintegral) over $z\le1$ and dust optical depth $\tau\le2$. The default $K=5$ holds the worst rest-UV band below ${\sim}0.6\%$, where the single-wavelength scheme reads GALEX FUV $+45\%$ high at $z=0.05$, rising to $+215\%$ at $z=1$ as the attenuation curve steepens and the linear extrapolation diverges.
+At the default $K=5$, measured against the exact path with the `star_forming_photometry` recipe and the `mist_c3k_hr_chabrier_wNE` grid at a fixed redshift, the worst of SDSS $ugriz$ and 2MASS $JHK_s$ over three prior draws differs by $5.4\times10^{-4}$ at $z=0.01$, $1.5\times10^{-4}$ at $z=0.5$ and $4.1\times10^{-4}$ at $z=2$; heavy attenuation is the exception ($7.5\times10^{-3}$ in GALEX NUV at $z=0.01$ with `tau_diff` $=4$). Table {ref}`3 <tab-subband-convergence>` was measured on an earlier SSP grid and has not been repeated on the current one; it lists the worst-case per-band error against the exact wavelength-grid path ({ref}`app-sps-precompute`, the reference is always the exact integral, never a lower-order preintegral) over $z\le1$ and dust optical depth $\tau\le2$. The default $K=5$ holds the worst rest-UV band below ${\sim}0.6\%$, where the single-wavelength scheme reads GALEX FUV $+45\%$ high at $z=0.05$, rising to $+215\%$ at $z=1$ as the attenuation curve steepens and the linear extrapolation diverges.
 
 (tab-subband-convergence)=
 
@@ -313,7 +313,7 @@ $$ (eq-line-per-qh)
                       {4\pi\,d_L(z)^2},
 
 $$ (eq-line-reconstruct)
- with $Q_{\rm H}$ the ionizing rate published by the stellar component. The table stores a luminosity (distance-independent), so it is valid at any redshift and the cosmological factor is applied at evaluation. Because no downstream quantity needs the full-wavelength SED, the stellar synthesis is pruned entirely from the line likelihood. Backends that carry their lines inside the SSP templates use a per-line window LUT of SSP integrals instead, measured off the spectrum and contracted with the SFH weights and the dust screen at the line-window centers.
+ with $Q_{\rm H}$ the ionizing rate published by the stellar component. The table stores a luminosity (distance-independent), so the cosmological factor is applied at evaluation. Where the per-photon lines depend on stellar age (composite Cue, CLOUDY and CB19), the table stands for one star formation history: it requires a fixed-shape history and a fixed redshift, and otherwise `approx='auto'` keeps WavePrecomp with the exact line path while an explicit pair raises `PrecomputeRefusal`. Gutkin16 takes its lines from stars younger than 100 Myr, so it is served at any history and redshift unless older stars in the SSP emit ionizing light, which is checked when the table is built. Because no downstream quantity needs the full-wavelength SED, the stellar synthesis is pruned entirely from the line likelihood. Backends that carry their lines inside the SSP templates use a per-line window LUT of SSP integrals instead, measured off the spectrum and contracted with the SFH weights and the dust screen at the line-window centers.
 
 #### Spectroscopy.
 
@@ -321,7 +321,7 @@ The spectroscopic lookup table stores each SSP template as cell means of $\lambd
 
 #### Free redshift and API.
 
-When the redshift is a free parameter, each table, the photometric sub-band tensor with folded IGM {eq}`eq-igm-fold`, the spectral stack, and the line grid, is built on a uniform grid of $n_z$ redshifts (default $100$) and interpolated at the current $z$ with the same $C^2$-continuous triweight kernel used for the fixed-redshift tensor ({ref}`app-sps-precompute`), whose smooth weights keep the log-likelihood surface free of the derivative kinks that piecewise-linear interpolation would introduce. Precomputation is opt-in at model construction through the `approx` argument: `approx=None` selects the exact wavelength-grid reference path, while `WavePrecomp`, `SpectrumPrecomp`, and `FeaturePrecomp` (singly or in combination) build the corresponding tables. At fit time the default policy routes the likelihood through the table appropriate to the data, photometry through the sub-band LUT, emission lines through the line grid, unless the model was built with an explicit `approx`, while `predict` and all post-hoc analysis retain the exact path. Every table is validated against `approx=None`: the exact integration is the sole reference, and a precompute is never checked against a lower-order preintegral.
+When the redshift is a free parameter, the photometric sub-band tensor with folded IGM {eq}`eq-igm-fold` and the spectral stack are built on a uniform grid of $n_z$ redshifts (default $100$) and interpolated at the current $z$ with the same $C^2$-continuous triweight kernel used for the fixed-redshift tensor ({ref}`app-sps-precompute`), whose smooth weights keep the log-likelihood surface free of the derivative kinks that piecewise-linear interpolation would introduce. FeaturePrecomp line grids for composite Cue, CLOUDY and CB19 require fixed redshift and fixed-shape history; the default per-age Cue line table requires fixed redshift. Precomputation is opt-in at model construction through the `approx` argument: `approx=None` selects the exact wavelength-grid reference path, while `WavePrecomp`, `SpectrumPrecomp`, and `FeaturePrecomp` (singly or in combination) build the corresponding tables. At fit time the default policy routes the likelihood through the table appropriate to the data, photometry through the sub-band LUT, emission lines through the line grid, unless the model was built with an explicit `approx`, while `predict` and all post-hoc analysis retain the exact path. Every table is validated against `approx=None`: the exact integration is the sole reference, and a precompute is never checked against a lower-order preintegral.
 
 #### Performance.
 

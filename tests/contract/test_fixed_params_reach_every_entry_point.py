@@ -80,16 +80,10 @@ def spectroscopy_model(synthetic_ssp_wide):
     return _build_model(synthetic_ssp_wide, obs, Z_FIXED)
 
 
-@pytest.fixture(scope="module")
-def xray_model(synthetic_ssp_wide, synthetic_tophat_obs):
-    """The fixture model plus an X-ray block, for the entry point that needs one."""
-    return _build_model(synthetic_ssp_wide, synthetic_tophat_obs, Z_FIXED, xray={"type": "yang20"})
-
-
 #: Entry points defined only for a model that carries the named component: a model
 #: without it has no such quantities and the method refuses. Each is swept on a
 #: model that has the component instead of being exempted.
-NEEDS_COMPONENT = {"predict_xray_quantities": "xray_model", "line_design": "spectroscopy_model"}
+NEEDS_COMPONENT = {"line_design": "spectroscopy_model"}
 
 
 #: Entry points that take arguments beyond ``params`` and are still swept: the extra arguments
@@ -137,11 +131,9 @@ NEEDS_EXTRA_ARGS = {"predict_line_ratios", "predict_state"}
 # skip-on-exception is how the seventh instance would get in unnoticed.
 RAISES_ON_BARE_PARAMS = {
     "mock_spectrum": TypeError,
-    "predict_emission_lines": NotImplementedError,
     "predict_line_fluxes": ValueError,
     "predict_spectral_indices": TypeError,
     "predict_spectrum": ValueError,
-    "predict_spectrum_components": ValueError,
 }
 
 
@@ -258,10 +250,13 @@ def test_the_sweep_is_not_vacuous(model, synthetic_ssp_wide, synthetic_tophat_ob
     Two ways this suite could pass while proving nothing: it discovers no entry
     points, or it discovers only redshift-insensitive ones. Pin both.
     """
-    assert len(ENTRY_POINTS) > 20, f"discovery found only {len(ENTRY_POINTS)} entry points"
+    assert len(ENTRY_POINTS) >= 15, f"discovery found only {len(ENTRY_POINTS)} entry points"
 
-    # The three surfaces that actually broke must be in the swept set.
-    for known in ("predict_photometry", "measure_line_fluxes", "predict_magnitudes"):
+    # The surfaces that actually broke must be in the swept set. (The third
+    # historical surface, the magnitude alias, is deleted; its replacement
+    # model.predict(p).magnitudes() is a Prediction accessor, not a params
+    # entry point, so it is outside the sweep's scope by construction.)
+    for known in ("predict_photometry", "measure_line_fluxes"):
         assert known in ENTRY_POINTS, f"{known} is no longer discovered -- the sweep has a hole"
 
     # And the redshift must genuinely move the number, or the refusal above is

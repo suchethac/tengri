@@ -38,7 +38,7 @@ C_AA_PER_S = 2.998e18
 # =============================================================================
 # Case 1: Star-forming galaxy (no AGN)
 # =============================================================================
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 model_sf = tengri.SEDModel.build(
     ssp,

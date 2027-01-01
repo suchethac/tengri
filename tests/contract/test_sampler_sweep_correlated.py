@@ -85,9 +85,6 @@ def _hierarchical(method, n_chains, metric, monkeypatch, **settings):
 
 def _hierarchical_fit(method, n_chains, metric, monkeypatch, **settings):
     from tengri.inference import _hierarchical_flat as hf
-    from tengri.inference.sampling.target import LatentLayout
-
-    layout = LatentLayout.vector(2)
 
     def log_prior(flat):
         return -0.5 * jnp.sum(flat**2)
@@ -97,7 +94,7 @@ def _hierarchical_fit(method, n_chains, metric, monkeypatch, **settings):
 
     prob = hf.FlatProblem(
         init_flat=jnp.zeros(2),
-        unravel=layout.unravel,
+        unravel=lambda f: {"gal": {}},
         n_dim=2,
         log_likelihood=lambda f: log_lik_with_data(f, None),
         log_prior=log_prior,
@@ -113,6 +110,9 @@ def _hierarchical_fit(method, n_chains, metric, monkeypatch, **settings):
 
     class _Fitter:
         n_galaxies = 1
+        _spec = None
+        _free_names = ()
+        _template = None
 
     post = hf.run_flat_sampler(
         _Fitter(),

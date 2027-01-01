@@ -164,7 +164,7 @@ def test_multivariate_normalization_matches_scipy_density_banded():
 
 def _toy_mock(lo, hi, floor_prior=None):
     """Five-band SDSS mock at log M = 10; returns the fitter-ready model and data."""
-    ssp = load_ssp_data(tengri.download_ssp())
+    ssp = load_ssp_data(tengri.download_ssp("mist_c3k_hr_chabrier_wNE"))
     obs_kwargs = {}
     if floor_prior is not None:
         obs_kwargs["noise"] = NoiseModel(noise_frac_cal=floor_prior)

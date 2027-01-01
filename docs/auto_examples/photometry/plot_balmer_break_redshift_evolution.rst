@@ -114,7 +114,7 @@ Bruzual & Charlot 2003 (MNRAS, 344, 1000) for the SSP synthesis.
     REST_NORM_AA = 6000.0  # rest-frame wavelength each spectrum is normalized to
 
     # Build model: 2-Gyr-old stellar population, no dust
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
     model = tengri.SEDModel.build(
         ssp,

@@ -45,7 +45,7 @@ _BANDS = ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]
 
 def _build_toy():
     """Five-band SDSS photometry toy with one free mass parameter."""
-    ssp = load_ssp_data(tengri.download_ssp())
+    ssp = load_ssp_data(tengri.download_ssp("mist_c3k_hr_chabrier_wNE"))
     obs = Observation(photometry=Photometry.from_names(_BANDS))
     groups = dict(
         sfh={

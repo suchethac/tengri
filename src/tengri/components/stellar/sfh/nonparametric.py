@@ -53,7 +53,7 @@ import math
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.components.stellar.sfh.mean_sfh import periodic
+from tengri.components.stellar.sfh.mean_sfh import dpl, periodic
 from tengri.utils.host_array import device_table, host_array
 from tengri.utils.scale import (
     log10_weighted_sum,
@@ -240,10 +240,10 @@ def continuity(
     ``10**log_total_mass`` (see :func:`_normalized_bin_sfr`). Gradients with
     respect to the ratios and ``log_total_mass`` are finite.
 
-    Fitted to photometry alone at the default settings this family's shape is weakly
-    constrained (R-hat above 1.01 and/or divergences above 1% in the default-budget
-    sweep, #3871); the build warns (``SFHWeaklyConstrainedWarning``). This was
-    not tested with a spectrum.
+    Fitted to photometry alone this family's shape is weakly constrained: no budget up to
+    4 x (1000 + 2000) at target acceptance 0.85 gave R-hat below 1.01 and divergences at or
+    below 1% on both seeds tried (#3871). The build warns
+    (``SFHWeaklyConstrainedWarning``). This was not tested with a spectrum.
     """
     if bin_edges_gyr is None:
         bin_edges_gyr = device_table(DEFAULT_BIN_EDGES_GYR)
@@ -1029,7 +1029,9 @@ def continuity_flex(
 
     Notes
     -----
-    **JIT-compatible**: yes, all operations use ``jnp`` primitives.
+    **JIT-compatible**: yes in ``age_yr``, the mass and the ratios.
+    ``bin_edges_gyr`` is read as Python floats, so inside ``jax.jit`` pass it as a
+    NumPy array or a tuple, not a JAX array.
     Gradients flow through the SFR *amplitudes* (via ``ratio_young``,
     ``flex_*``, ``ratio_old`` and ``log_total_mass``). Flex bin *edge positions*
     depend on ``jnp.searchsorted`` and are not differentiable.
@@ -1210,6 +1212,9 @@ def sfh_bin_edges_yr(fn, sfh_kwargs: dict) -> jnp.ndarray | None:
     Returns the ascending bin edges in [yr], or ``None`` for callables without
     a known edge set (which then keep the plain dense integrand).
 
+    :func:`dpl` has no bins, but its onset is as sharp for ``beta < 1``; it gets knots
+    graded toward the onset (#4366).
+
     The post-starburst families are reached through :func:`psb_continuity_flex`:
     both registry entries name that callable, and it derives the whole ladder
     from ``tlast_gyr`` / ``tflex_gyr``. It had no branch here until #2184, so
@@ -1242,6 +1247,8 @@ def sfh_bin_edges_yr(fn, sfh_kwargs: dict) -> jnp.ndarray | None:
         if bin_edges_gyr is None:
             return device_table(DEFAULT_BIN_EDGES_GYR) * 1e9
         return jnp.asarray(bin_edges_gyr) * 1e9
+    if fn is dpl:
+        return _dpl_onset_knots_yr(sfh_kwargs)
     if fn is periodic:
         return _periodic_edges_yr(sfh_kwargs)
     return None
@@ -1252,6 +1259,12 @@ def sfh_bin_edges_yr(fn, sfh_kwargs: dict) -> jnp.ndarray | None:
 #: 1300 onsets; the margin covers a ``Fixed`` age a little beyond the ceiling. A
 #: static count keeps the integrand's shape fixed under ``jit`` / ``vmap``.
 PERIODIC_MAX_ONSETS = 1400
+
+#: Knots :func:`dpl` gets below its onset, and the span of their distances from it as
+#: fractions of the onset age. Its ``T**beta`` rise is infinitely steep at the onset for
+#: ``beta < 1``, so one knot at the onset itself is not enough (#4366).
+DPL_ONSET_RUNGS = 10
+DPL_ONSET_SPAN = (1e-5, 1e-2)
 
 
 def _periodic_edges_yr(sfh_kwargs: dict) -> jnp.ndarray:
@@ -1293,6 +1306,29 @@ def _periodic_edges_yr(sfh_kwargs: dict) -> jnp.ndarray:
             jnp.where(rectangular & (end > 0.0), end, dead_end),
         ]
     )
+
+
+def _dpl_onset_knots_yr(sfh_kwargs: dict) -> jnp.ndarray:
+    """Knots graded toward the onset of :func:`dpl`, as lookback times [yr] (#4366).
+
+    Parameters
+    ----------
+    sfh_kwargs : dict
+        The family's keyword arguments; reads ``age``, the onset lookback time [yr].
+
+    Returns
+    -------
+    ndarray, shape (DPL_ONSET_RUNGS + 1,)
+        Ascending lookback times [yr], the last one the onset itself.
+
+    Notes
+    -----
+    JIT/grad/vmap-safe: the knot count is static and each knot is linear in ``age``.
+    """
+    age = jnp.asarray(sfh_kwargs["age"])
+    near, far = DPL_ONSET_SPAN
+    offsets = 10.0 ** jnp.linspace(math.log10(far), math.log10(near), DPL_ONSET_RUNGS)
+    return jnp.append(age * (1.0 - offsets), age)
 
 
 def _psb_flex_edges_yr(sfh_kwargs: dict) -> jnp.ndarray:

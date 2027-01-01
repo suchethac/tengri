@@ -72,7 +72,7 @@ def _build(obs, approx, combine):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return SEDModel.build(
-            tengri.load_ssp(),
+            tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
             observation=obs,
             sfh={"type": "table"},
             met={"logzsol": Uniform(-2.0, 0.4)},

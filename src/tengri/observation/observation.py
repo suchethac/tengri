@@ -19,6 +19,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri._cache_keys import KeyPolicy, content, derive_key
+from tengri.config.exceptions import ParameterError
 from tengri.observation.line_flux_data import LineFluxData
 from tengri.observation.line_ratio_data import LineRatioData
 from tengri.observation.line_treatment import LineTreatment
@@ -26,6 +27,7 @@ from tengri.observation.noise_model import NoiseModel
 from tengri.observation.photometry_config import Photometry
 from tengri.observation.spectral_indices import SpectralIndexData
 from tengri.observation.spectroscopy import Spectroscopy, static_redshift
+from tengri.observation.zero_points import apply_zero_points, zero_point_params
 from tengri.parameters.priors import Distribution
 from tengri.parameters.resolve import require_redshift
 from tengri.utils.scale import (
@@ -63,7 +65,7 @@ def _restband_lnu(state) -> jnp.ndarray:
 
     Parameters
     ----------
-    state : PipelineState
+    state : ForwardState
         Carrying the ``*_restband_lnu_precomp`` family and the rest-band dust screens.
 
     Returns
@@ -93,8 +95,8 @@ def _restband_lnu(state) -> jnp.ndarray:
         total = total + c
 
     # Dust reddens the stellar + nebular + shock bucket, exactly as in the
-    # observed band. Everything else (AGN, radio, X-ray) carries its own
-    # attenuation already. Shock rides with nebular rather than in the
+    # observed band. Everything else (radio, X-ray, an AGN the galaxy dust does
+    # not screen) carries its own attenuation already. Shock rides with nebular rather than in the
     # unattenuated remainder because the exact path sums sed_shock into
     # sed_intrinsic *before* dust, so it is reddened there too (#1375).
     stellar = state.derived.get("stellar_restband_lnu_precomp")
@@ -102,12 +104,21 @@ def _restband_lnu(state) -> jnp.ndarray:
     shock = state.derived.get("shock_restband_lnu_precomp")
     stellar = stellar if stellar is not None else jnp.zeros_like(total)
     nebular = nebular if nebular is not None else jnp.zeros_like(total)
-    # Shock kept separately as well as summed in: the sum defines the screened bucket
-    # that ``unattenuated`` is the complement of, but only nebular has an exact
-    # band-integrated screen (#1738), so the two halves are reddened differently below.
-    shock_only = shock if shock is not None else jnp.zeros_like(total)
-    nebular = nebular + shock_only
-    unattenuated = total - stellar - nebular
+    shock = shock if shock is not None else jnp.zeros_like(total)
+    unattenuated = total - stellar - nebular - shock
+    # Published only when the galaxy dust screens the AGN (``agn_screen`` is not "none").
+    agn_exact = state.derived.get("agn_restband_lnu_attenuated_precomp")
+    if agn_exact is not None:
+        unattenuated = unattenuated - state.derived["agn_restband_lnu_precomp"] + agn_exact
+
+    def _screened_gas(screen):
+        # Both emitters are line-dominated, so the screen read at one wavelength per
+        # band is only the fallback for a state without the band-integrated form (#1738).
+        nebular_exact = state.derived.get("nebular_restband_lnu_attenuated_precomp")
+        shock_exact = state.derived.get("shock_restband_lnu_attenuated_precomp")
+        return (nebular_exact if nebular_exact is not None else screen * nebular) + (
+            shock_exact if shock_exact is not None else screen * shock
+        )
 
     a_bc = state.derived.get("dust_bc_restband_attenuation_precomp")
     a_diff = state.derived.get("dust_diff_restband_attenuation_precomp")
@@ -134,10 +145,7 @@ def _restband_lnu(state) -> jnp.ndarray:
         # component published the reddened continuum integrated through the rest band,
         # prefer it: sampling the screen at the pivot is only correct where the screen
         # is flat across the filter, and nebular emission is line-dominated (#1738).
-        nebular_exact = state.derived.get("nebular_restband_lnu_attenuated_precomp")
-        if nebular_exact is not None:
-            return stellar_att + nebular_exact + a_diff * a_bc * shock_only + unattenuated
-        return stellar_att + a_diff * a_bc * nebular + unattenuated
+        return stellar_att + _screened_gas(a_diff * a_bc) + unattenuated
 
     if a_single is not None:
         a_sub = state.derived.get("dust_restband_attenuation_subband_precomp")
@@ -145,10 +153,7 @@ def _restband_lnu(state) -> jnp.ndarray:
             stellar_att = jnp.sum(sub_per_age * a_sub, axis=(0, 2))
         else:
             stellar_att = a_single * stellar
-        nebular_exact = state.derived.get("nebular_restband_lnu_attenuated_precomp")
-        if nebular_exact is not None:
-            return stellar_att + nebular_exact + a_single * shock_only + unattenuated
-        return stellar_att + a_single * nebular + unattenuated
+        return stellar_att + _screened_gas(a_single) + unattenuated
 
     return total
 
@@ -1204,6 +1209,27 @@ class Observation:
                 "them. Add spectroscopy=Spectroscopy(...) or photometry=Photometry(...), or "
                 "leave mode='off'."
             )
+        self._check_zero_point_partners()
+
+    def _check_zero_point_partners(self) -> None:
+        """Refuse the settings that cannot be combined with photometric zero points."""
+        zero_points = None if self.photometry is None else self.photometry.calibration
+        if zero_points is None:
+            return
+        if self.line_treatment.mode != "off":
+            raise ParameterError(
+                "Photometry(calibration=ZeroPoints(...)) cannot be combined with "
+                f"LineTreatment(mode={self.line_treatment.mode!r}): the line amplitudes are "
+                "added to the bands without the zero-point factor. Use mode='off', or leave "
+                "the zero points out."
+            )
+        floor = 0.0 if self.noise is None else self.noise.noise_frac_cal
+        if zero_points.marginalize and (isinstance(floor, Distribution) or np.any(floor)):
+            raise ParameterError(
+                "ZeroPoints(marginalize=True) and NoiseModel(noise_frac_cal=...) both add a "
+                "fraction of the model flux to the band errors, so together they count it "
+                "twice. Keep one of them."
+            )
 
     def cache_key(self) -> tuple:
         """Return a hashable cache key for this observation configuration.
@@ -1545,8 +1571,8 @@ class Observation:
     def get_all_params(self) -> dict[str, Distribution]:
         """Collect all observation-driven parameters.
 
-        Merges calibration polynomial params from spectroscopy config
-        and noise model params from noise config.
+        Merges the sampled zero points of the photometry, the calibration polynomial
+        params from spectroscopy config and noise model params from noise config.
 
         Returns
         -------
@@ -1561,7 +1587,7 @@ class Observation:
         and noise model hyperparameters, but not SED or SFH params.
 
         """
-        params: dict[str, Distribution] = {}
+        params: dict[str, Distribution] = zero_point_params(self.photometry)
 
         if self.spectroscopy is not None:
             params.update(self.spectroscopy.get_calibration_params())
@@ -2826,6 +2852,7 @@ class Observation:
                         unit_log2=flux_unit_log2,
                     )
 
+        phot_fnu = apply_zero_points(phot_fnu, self.photometry, params)
         out = {"phot_fnu": phot_fnu, "phot_rest_fnu": phot_rest_fnu}
 
         if observables_type is not None:
@@ -2929,14 +2956,17 @@ class Observation:
         # ── Dust attenuation on the pixel grid ──────────────────────────
         # A spectrum pixel is a single wavelength, so transmission T(λ_pix)
         # is exact, no Taylor moment (contrast predict_via_precomp). Dust
-        # attenuates the stellar + nebular-continuum bucket; AGN carries its
-        # own attenuation and is added unattenuated.
+        # attenuates the stellar + nebular-continuum bucket. An AGN the galaxy dust
+        # screens arrives already reddened under its own key; any other is added as is.
         stellar_phi = state.derived.get("stellar_spec_lnu_precomp")
         stellar_phi = stellar_phi if stellar_phi is not None else jnp.zeros_like(total_spec_lnu)
         nebular_phi = state.derived.get("nebular_spec_lnu_precomp")
         nebular_phi = nebular_phi if nebular_phi is not None else jnp.zeros_like(total_spec_lnu)
         dust_attenuable = stellar_phi + nebular_phi
         unattenuated = total_spec_lnu - dust_attenuable
+        agn_screened = state.derived.get("agn_spec_lnu_attenuated_precomp")
+        if agn_screened is not None:
+            unattenuated = unattenuated - state.derived["agn_spec_lnu_precomp"] + agn_screened
 
         t_bc = state.derived.get("dust_spec_bc_transmission_precomp")
         t_diff = state.derived.get("dust_spec_diff_transmission_precomp")

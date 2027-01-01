@@ -347,6 +347,7 @@ class TestFitterDataArgsPacking:
         model.spec.free_params = []
         model.spec.get_fixed_values.return_value = {}
         model.spec.stochastic = False
+        model.spec.foreground_ebmv_mw = 0.0
         model.spec.resolve_mirrors = lambda x: x
         model._precomputed = MagicMock()
         model._precomputed.photometry = None
@@ -385,6 +386,7 @@ class TestFitterDataArgsPacking:
         model.spec.free_params = []
         model.spec.get_fixed_values.return_value = {}
         model.spec.stochastic = False
+        model.spec.foreground_ebmv_mw = 0.0
         model.spec.resolve_mirrors = lambda x: x
         model._precomputed = MagicMock()
         model._precomputed.photometry = None

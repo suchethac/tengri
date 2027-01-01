@@ -72,7 +72,6 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri._cache_keys import baked, frozen_dataclass_key
-from tengri._deprecated import UNSET, resolve_renamed_flag
 from tengri.components.stellar.component import SFHBeyondOldestTemplateWarning
 from tengri.components.stellar.sfh.registry import compute_field_gp, resolve_sfh
 from tengri.components.stellar.sps.dsps_wrapper import with_flux
@@ -116,6 +115,7 @@ from tengri.observation.photometry import (
     ab_mag_from_flux,
     filter_coverage_fraction,
 )
+from tengri.parameters.defaults import UNSET
 from tengri.parameters.resolve import (
     merge_fixed_internal,
     merge_fixed_params,
@@ -884,7 +884,7 @@ class FeaturePrecomp:
 
     * **Cue** (and any backend publishing discrete line luminosities). Lines are
       linear in the ionizing photon rate, :math:`L_{\rm line} = Q_H \times
-      \ell(\theta)`, with :math:`\ell` independent of the SFH *shape*. A grid of
+      \ell(\theta)`, with :math:`\ell` fixed for a given SFH *shape*. A grid of
       :math:`\ell` over the free ionization axes is built once (one Cue forward
       per node), and each evaluation reduces to :math:`Q_H \times
       \mathrm{interp}(\text{grid})`.
@@ -3175,11 +3175,11 @@ class SEDModel(_ModelRuntime):
         ``"float64"`` (default) or ``"float32"``. This is float32 SSP tables plus a
         float32 cast of the outputs, **not float32 arithmetic end to end**. The SSP
         tables are held in float32, and ``predict_photometry``, ``predict_spectrum``,
-        ``predict_magnitudes``, ``predict_line_fluxes`` and the observables the
-        ``Fitter`` evaluates are returned in float32. The parameters are not cast, so
-        with float64 parameters under x64 the chain promotes back to float64 after the
-        tables. The forward state (``predict_state``) and the ``predict(...)``
-        accessors are not cast. For float32 arithmetic throughout, run inside
+        ``predict_line_fluxes`` and the observables the ``Fitter`` evaluates are returned
+        in float32. The parameters are not cast, so with float64 parameters under x64 the
+        chain promotes back to float64 after the tables. The forward state
+        (``predict_state``) and the ``predict(...)`` accessors are not cast. For float32
+        arithmetic throughout, run inside
         ``jax.enable_x64(False)``.
 
     approx : dict or bool, optional
@@ -3235,7 +3235,7 @@ class SEDModel(_ModelRuntime):
         Parameter specification defining all free/fixed parameters and their priors.
     ssp_data : SSPData
         Pre-loaded stellar population synthesis templates (from ``load_ssp_data()``).
-    config : ModelConfig
+    config : SEDModelConfig
         Frozen model configuration (immutable after init).
 
     Notes
@@ -3260,7 +3260,7 @@ class SEDModel(_ModelRuntime):
     - Metallicity (SSP grid): log₁₀(Z) absolute. User API uses log₁₀(Z/Z☉).
     - AGN bolometric luminosity: log₁₀(L_bol/L☉) at API level.
 
-    **IGM absorption gotcha**: :meth:`predict_obs_sed` applies IGM transmission
+    **IGM absorption gotcha**: the ``pred.obs_sed()`` accessor applies IGM transmission
     at observed-frame wavelengths (input to ``igm_transmission()`` is redshifted).
     This is automatic when ``igm=True`` in spec.
 
@@ -3890,6 +3890,10 @@ class SEDModel(_ModelRuntime):
         _validate_fracagn_requires_dust(spec.untied())
         _validate_ir_frac_window_has_fraction(spec.untied())
         _validate_nebular_lines_in_spectrum(spec, observation)
+        from tengri.observation.line_flux_data import refuse_unstated_foreground
+
+        for field in ("line_fluxes", "line_ratios"):
+            refuse_unstated_foreground(spec, getattr(observation, field, None), field)
         self.observation = observation
         from tengri.forward.properties import observation_line_wavelengths, pdr_lines_in
 
@@ -4167,6 +4171,7 @@ class SEDModel(_ModelRuntime):
         param_map_deltas.append(self._init_metallicity(spec))
         self._validate_metallicity_bounds(spec.untied(), ssp_data)
         self._refuse_falling_metallicity_history(spec.untied())
+        self._refuse_psb_two_step_without_burst_age(spec.untied())
         self._warn_young_top_metallicity(spec.untied(), ssp_data)
         self._refuse_alpha_fe_without_alpha_axis(spec.untied(), ssp_data)
         self._warn_alpha_fe_unconstrained(spec.untied(), ssp_data)
@@ -4368,14 +4373,20 @@ class SEDModel(_ModelRuntime):
         spectrum, and it gets the window LUT instead (plus the flag that lets the
         likelihood reach it).
 
-        The Cue grid's band photometry follows the **evaluation** redshift, so it
-        serves a free redshift, a ``catalog_z_range`` fit's per-galaxy redshift, and
-        a ``Fixed`` one alike: lines are placed in each band at ``(1 + z) lambda_0``
-        and the continuum is tabulated over ``ln(1 + z)``
+        Where a per-Q_H grid is served, its band photometry follows the **evaluation**
+        redshift: lines are placed in each band at ``(1 + z) lambda_0`` and the
+        continuum is tabulated over ``ln(1 + z)``
         (:func:`~tengri.components.nebular.nebular_grid_precompute.precompute_nebular_grid`).
         The redshift the grid is built at is a deterministic convention
         (:func:`~tengri.components.nebular.nebular_grid_precompute.reference_redshift`),
         never a prior draw.
+
+        A per-photon line output that depends on stellar age is right only for the
+        history it was built on, so composite Cue, CLOUDY and CB19 are served only at a
+        fixed-shape history and a ``Fixed`` redshift; a runtime history table, a free SFH
+        shape parameter or a free or per-galaxy redshift raises here. Gutkin+2016 has no
+        age dependence and is served at any history and redshift, and the per-age Cue
+        table carries the history itself and declines only a free or runtime redshift.
 
         Parameters
         ----------
@@ -4392,7 +4403,7 @@ class SEDModel(_ModelRuntime):
         from tengri.observation.line_measurement import default_line_defs
 
         backend = self._nebular_backend
-        # Cue-like: L_line = Q_H x l(theta), l independent of the SFH shape.
+        # Cue-like: L_line = Q_H x l(theta), l fixed for a given SFH shape.
         cue_like = _is_q_h_linear_backend(backend)
 
         lines = cfg.lines
@@ -5110,6 +5121,21 @@ class SEDModel(_ModelRuntime):
         )
 
     @staticmethod
+    def _refuse_psb_two_step_without_burst_age(spec):
+        """Refuse ``psb_two_step`` unless the PSB burst-age parameter is in the spec."""
+        if spec.met_mode != "psb_two_step":
+            return
+        if "sfh_psb_burstage_gyr" in spec._distributions:
+            return
+        sfh_used = "+".join(spec.mean_sfh_type)
+        raise ParameterError(
+            f"met={{'type': 'psb_two_step'}}: the star formation history used is "
+            f"{sfh_used!r}, which has no burst age for the metallicity step. "
+            "Use met={'type': 'two_step'} and its step_age_gyr, or "
+            "sfh={'type': 'psb'}."
+        )
+
+    @staticmethod
     def _warn_chem_evol_off_grid(spec, grid_lo_zsol, grid_hi_zsol):
         """Warn when the present-day ``chem_evol`` metallicity can leave the SSP grid (#4407)."""
         from tengri.components.stellar.sfh.chemical_evolution import present_day_logzsol
@@ -5171,12 +5197,13 @@ class SEDModel(_ModelRuntime):
     def _warn_sfh_weakly_constrained(self, spec):
         """Warn once per build when a weakly constrained SFH family is free on photometry (#3871).
 
-        ``tsnorm``, ``lnorm`` and ``continuity`` did not converge on photometry alone at the
-        default sampler budget in the default-budget sweep (R-hat above 1.01 and/or
-        divergences above 1%). Not tested with a spectrum, line fluxes, line ratios or spectral
-        indices. Quiet when the observation has any of those, cannot do photometry, the mean SFH
-        is any other family, or no shape parameter of the family is free (``log_total_mass`` alone
-        does not count), the way :meth:`_warn_alpha_fe_unconstrained` judges a free parameter.
+        ``tsnorm``, ``lnorm`` and ``continuity`` did not converge on photometry alone on
+        both seeds tried at any budget up to 4 x (1000 + 2000), target acceptance 0.85 (R-hat
+        above 1.01 and/or divergences above 1%). Not tested with a spectrum, line fluxes, line
+        ratios or spectral indices. Quiet when the observation has any of those, cannot do
+        photometry, the mean SFH is any other family, or no shape parameter of the family is free
+        (``log_total_mass`` alone does not count), the way :meth:`_warn_alpha_fe_unconstrained`
+        judges a free parameter.
         """
         from tengri.components.stellar.sfh.registry import SFH_REGISTRY
 
@@ -5210,8 +5237,9 @@ class SEDModel(_ModelRuntime):
         text = (
             f"The {label} star-formation history has free shape parameters and is fitted to "
             "photometry only: its shape is weakly constrained, and at the default sampler "
-            "settings the chains typically do not reach R-hat < 1.01 with at most 1% "
-            "divergences (#3871). This was not tested with a spectrum."
+            "settings the chains may not reach R-hat < 1.01 with at most 1% divergences "
+            "(#3871). Check rhat() and effective_sample_size() on the result. This was not "
+            "tested with a spectrum."
         )
         warn_measured(
             text,
@@ -6423,17 +6451,21 @@ class SEDModel(_ModelRuntime):
 
     @staticmethod
     def _calibration_param_map(observation):
-        """Identity param-map entries for spectroscopic calibration coefficients.
+        """Identity param-map entries for the sampled calibration of the observation.
 
-        Returns ``{cal_cN: (cal_cN, 1.0, 0.0)}`` for each coefficient the
-        spectroscopy config samples (``PolynomialCalibration.order`` of them); empty when
-        there is no spectroscopy or no sampled calibration. The polynomial consumes the
-        coefficients directly, so the mapping is a pure identity.
+        Returns ``{name: (name, 1.0, 0.0)}`` for each coefficient the spectroscopy config
+        samples (``cal_cN``, ``PolynomialCalibration.order`` of them) and each sampled
+        photometric zero point (``phot_zp_offset_<filter>``); empty when nothing is sampled.
+        The projection consumes the values directly, so the mapping is a pure identity.
         """
-        if observation is None or not observation.can_do_spectroscopy:
+        if observation is None:
             return {}
-        cal_params = observation.spectroscopy.get_calibration_params()
-        return {name: (name, 1.0, 0.0) for name in cal_params}
+        from tengri.observation.zero_points import zero_point_params
+
+        names = list(zero_point_params(observation.photometry))
+        if observation.can_do_spectroscopy:
+            names += observation.spectroscopy.get_calibration_params()
+        return {name: (name, 1.0, 0.0) for name in names}
 
     @staticmethod
     def _eline_group_param_map(spec):
@@ -7095,8 +7127,9 @@ class SEDModel(_ModelRuntime):
         """Publish ``sfr`` as ``(t, sfr)`` bounded to ``[0, age(z)]`` with the formed mass (#2640).
 
         Applies the component's own :func:`bounded_rescaled_history` after the
-        SFH evaluation, so ``predict_sfh`` / ``predict_sfh_quantities`` publish
-        the same history the stellar component does (no second normalization).
+        SFH evaluation, so ``predict_sfh`` and the derived-quantity route
+        (``_predict_sfh_quantities``) publish the same history the stellar
+        component does (no second normalization).
         With ``resample`` (a callable ``(values, age_at_z_gyr) -> (t_gyr,
         values_out)``) the rescaled history is resampled onto the output grid,
         which ends at ``age(z)``; returns ``(t_gyr, values_out)``.
@@ -7681,27 +7714,6 @@ class SEDModel(_ModelRuntime):
             "sfr_full": sfr_full_lin,
         }
 
-    def predict_rest_sed(self, params, wave=None):
-        """Deprecated. Use ``model.predict(params).rest_sed()``.
-
-        .. deprecated:: 2026-07
-           Superseded by the property catalog and the ``Prediction`` surface
-           (#1043 contract §2). The body is unchanged, this shim is bit-exact
-           with the method it replaces, so migrating changes no number.
-           Will be removed in tengri v1.0.
-
-        Returns
-        -------
-        Same as :meth:`_predict_rest_sed`.
-        """
-        warnings.warn(
-            "predict_rest_sed() is deprecated, use model.predict(params).rest_sed() "
-            "instead (cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self._predict_rest_sed(params, wave=wave)
-
     def _predict_rest_sed(self, params, wave=None, *, fixed_values=None):
         """Compute rest-frame panchromatic SED luminosity spectrum.
 
@@ -7740,8 +7752,8 @@ class SEDModel(_ModelRuntime):
         -----
         **JIT-compatible**: no, computes SED components via the
         orchestrator path (:meth:`predict_state`) which is not
-        JIT'd. For JIT-compatible SED access, use
-        :meth:`predict_sed_quantities` instead.
+        JIT'd. For JIT-compatible derived-quantity access, use
+        :meth:`predict_properties` instead.
 
         **Physical units**:
 
@@ -7774,8 +7786,8 @@ class SEDModel(_ModelRuntime):
 
         See Also
         --------
-        predict_obs_sed : Observed-frame SED (redshifted + IGM).
-        predict_sed_quantities : JIT-compatible SED-derived quantities.
+        predict(params).obs_sed() : Observed-frame SED (redshifted + IGM).
+        predict_properties : JIT-compatible derived properties.
         """
         from tengri.forward.result import SEDResult
 
@@ -7801,41 +7813,12 @@ class SEDModel(_ModelRuntime):
         )
         return SEDResult(wavelength=wave_target, sed=sed_interp)
 
-    def predict_obs_sed(self, params, wave=None):
-        """Deprecated. Use ``model.predict(params).obs_sed()``.
-
-        .. deprecated:: 2026-07
-           Superseded by the property catalog and the ``Prediction`` surface
-           (#1043 contract §2). The body is unchanged, this shim is bit-exact
-           with the method it replaces, so migrating changes no number.
-           Will be removed in tengri v1.0.
-
-        Returns
-        -------
-        Same as :meth:`_predict_obs_sed`.
-        """
-        warnings.warn(
-            "predict_obs_sed() is deprecated, use model.predict(params).obs_sed() "
-            "instead (cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        # Refuse a Fixed key and merge the Fixed values in, the same seam
-        # Prediction uses (#2296). Without the merge, a Fixed value that the
-        # IGM/DLA reads need (e.g. dla_z) is absent and silently defaults.
-        # ``merge_fixed_params`` refuses a Fixed key before it merges. Unknown names
-        # are refused first: the merge would overwrite a typed ``agn_cos_inc``.
-        params = alias_gyr_timings(params, self._param_map, self.spec)
-        check_unknown_params(params, self._param_map)
-        full = merge_fixed_params(self.spec, params, self._runtime_keys)
-        return self._predict_obs_sed(full, wave=wave)
-
     def _predict_obs_sed(self, params, wave=None):
         """Compute observed-frame SED (redshifted + IGM + DLA transmission).
 
         Evaluates the rest-frame SED, redshifts to observed frame
         (wavelength × (1+z)), and applies IGM and DLA absorption where
-        configured. At z=0, identical to :meth:`predict_rest_sed`.
+        configured. At z=0, identical to the rest-frame SED.
 
         **Raw forward-pass output.** Returns ``(wavelength, sed)`` in the
         observed frame. For interactive use with derived quantities, see
@@ -7861,7 +7844,7 @@ class SEDModel(_ModelRuntime):
 
         Notes
         -----
-        **JIT-compatible**: no, delegates to :meth:`predict_rest_sed`.
+        **JIT-compatible**: no, delegates to the internal rest-frame accessor.
 
         **IGM absorption**: Applies transmission via
         :math:`T_{\\mathrm{IGM}}(\\lambda_{\\mathrm{obs}}, z)` when ``igm=True`` in spec.
@@ -7893,7 +7876,7 @@ class SEDModel(_ModelRuntime):
 
         See Also
         --------
-        predict_rest_sed : Rest-frame SED (before redshift/IGM).
+        predict(params).rest_sed() : Rest-frame SED (before redshift/IGM).
         predict_photometry : Filter-integrated observed flux (uses this internally).
 
         References
@@ -7987,7 +7970,7 @@ class SEDModel(_ModelRuntime):
             )
             # One flat dispatch: mean-IGM model (or 'none' when only a DLA is
             # requested) plus the optional DLA absorber. This is the same call
-            # the IGMSEDComponent projection makes, so predict_obs_sed and
+            # the IGMSEDComponent projection makes, so the obs_sed accessor and
             # photometry/spectroscopy stay consistent (#932). Transmission is
             # all-ones at z=0, so no z>0 comparison is needed under JIT.
             transmission = igm_absorption(
@@ -8558,7 +8541,7 @@ class SEDModel(_ModelRuntime):
         # refuse-then-merge. Without this, predict_state's internal
         # free-name filter would silently drop a Fixed-key override before
         # any refusal saw it -- the same silent-ignore closed for
-        # predict_obs_sed itself.
+        # the obs_sed accessor itself.
         refuse_fixed_overrides(self.spec, params, self._runtime_keys)
         spectroscopy = (
             getattr(self.observation, "spectroscopy", None) if self.observation else None
@@ -8715,27 +8698,6 @@ class SEDModel(_ModelRuntime):
         cache[key] = jit_fn
         return jit_fn
 
-    def predict_magnitudes(self, params):
-        """Deprecated. Use ``model.predict(params).magnitudes()``.
-
-        .. deprecated:: 2026-07
-           Superseded by the property catalog and the ``Prediction`` surface
-           (#1043 contract §2). The body is unchanged, this shim is bit-exact
-           with the method it replaces, so migrating changes no number.
-           Will be removed in tengri v1.0.
-
-        Returns
-        -------
-        Same as :meth:`_predict_magnitudes`.
-        """
-        warnings.warn(
-            "predict_magnitudes() is deprecated, use model.predict(params).magnitudes() "
-            "instead (cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self._predict_magnitudes(params)
-
     def _predict_magnitudes(self, params):
         """Compute observed AB magnitudes through all filters.
 
@@ -8772,46 +8734,6 @@ class SEDModel(_ModelRuntime):
         flux = self.predict_photometry(params)
         return ab_mag_from_flux(flux)
 
-    def predict_luminosity(self, params):
-        """Compute rest-frame luminosity SED in solar units.
-
-        **Raw forward-pass output.** For interactive use with derived
-        scalars (L_bol, L_uv, L_ir), see ``model.predict(params).sed.*``.
-
-        Parameters
-        ----------
-        params : dict
-            Parameter values using public parameter names.
-
-        Returns
-        -------
-        array, shape (n_wave,)
-            Rest-frame luminosity [L_sun/Hz].
-
-        Notes
-        -----
-        **JIT-compatible**: no, wraps :meth:`predict_rest_sed`.
-
-        Divides rest-frame SED by :math:`L_{\\odot} = 3.828 \\times 10^{33}` erg/s
-        (IAU 2015 definition).
-
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            Interactive getter moved to the lazy Prediction wrapper:
-            ``model.predict(params).sed.l_bol`` (one cached forward pass shared across
-            all derived quantities). Removed in tengri v1.0.
-        """
-        warnings.warn(
-            "predict_luminosity() is deprecated, use "
-            "model.predict(params).sed.l_bol instead "
-            "(cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        from tengri.utils.physics_constants import L_SUN
-
-        sed_erg = self._predict_rest_sed(params).sed
-        return sed_erg / L_SUN
-
     def _has_line_catalog(self):
         """Whether the nebular backend publishes a discrete line catalog.
 
@@ -8837,8 +8759,7 @@ class SEDModel(_ModelRuntime):
         """Dust-redden a line catalog with no :class:`ForwardState` (#2223).
 
         THE no-state fallback for :meth:`predict_line_fluxes` (dust off or the
-        #950 ``enable_fast_nebular()`` grid path) and the deprecated
-        :meth:`predict_emission_lines`. Dispatches to
+        #950 ``enable_fast_nebular()`` grid path). Dispatches to
         :meth:`_line_dust_component`'s own ``attenuate_line_catalog`` -- the
         SAME method the live forward pass calls for its continuum -- so this
         path cannot thread a different ``dust_delta``/``dust_Rv``/``redshift``/
@@ -8961,9 +8882,15 @@ class SEDModel(_ModelRuntime):
         )
 
     def _line_igm_transmission(
-        self, params, line_wave_rest, z, kinematic_waves=None, kinematic_index=None
+        self,
+        params,
+        line_wave_rest,
+        z,
+        kinematic_waves=None,
+        kinematic_index=None,
+        foreground=True,
     ):
-        r"""Profile-averaged IGM transmission at each line (#2520).
+        r"""Profile-averaged IGM and Milky Way transmission at each line (#2520, #4624).
 
         An integrated line flux is subject to the same intergalactic
         absorption as the spectrum channel (``state.sed_observed``, via
@@ -8973,7 +8900,10 @@ class SEDModel(_ModelRuntime):
         through
         :func:`~tengri.components.igm.component.igm_absorption_for_component`,
         the seam the continuum path uses, so every registered IGM model
-        (and ``igm={'type': 'none'}``) is treated identically.
+        (and ``igm={'type': 'none'}``) is treated identically. The spec's Milky Way
+        foreground multiplies it, the same
+        :func:`~tengri.components.dust.foreground.foreground_transmission` that reddens
+        the photometry and the spectrum.
 
         The line is not a delta function in observed wavelength -- it has a
         Gaussian profile set by the nebular line width -- so this averages
@@ -9002,13 +8932,16 @@ class SEDModel(_ModelRuntime):
         kinematic_index : array_like of int, shape (n_line,), optional
             Row of ``kinematic_waves`` each line takes; may be traced. Needed when
             ``line_wave_rest`` is traced and is a subset or reordering of the catalog.
+        foreground : bool, default True
+            Include the spec's Milky Way foreground. ``False`` for comparison with line
+            data already corrected for it.
 
         Returns
         -------
         ndarray, shape (n_line,)
             Transmission averaged over the line profile, dimensionless
             (0-1). Exactly 1.0 for every line when no IGM component is in
-            the chain.
+            the chain and no foreground applies.
 
         Notes
         -----
@@ -9028,9 +8961,11 @@ class SEDModel(_ModelRuntime):
         rest_input = line_wave_rest if kinematic_waves is None else kinematic_waves
         line_wave_rest = device_table(line_wave_rest)
         component = self._line_igm_component()
-        if component is None:
+        foreground = foreground and self.spec.foreground_ebmv_mw > 0.0
+        if component is None and not foreground:
             return jnp.ones_like(line_wave_rest)
 
+        from tengri.components.dust.foreground import foreground_transmission
         from tengri.components.igm.component import igm_absorption_for_component
         from tengri.observation.eline_marginalization import line_kinematics_at
         from tengri.utils.physics_constants import C_KM_S
@@ -9047,7 +8982,19 @@ class SEDModel(_ModelRuntime):
         n_sigma = _IGM_LINE_PROFILE_N_SIGMA
         offsets = jnp.linspace(-n_sigma, n_sigma, n_points)
         stencil_wave_obs = line_wave_obs[:, None] + offsets[None, :] * sigma_obs_aa[:, None]
-        flat_T = igm_absorption_for_component(component, params, stencil_wave_obs.reshape(-1), z)
+        flat_wave = stencil_wave_obs.reshape(-1)
+        flat_T = (
+            jnp.ones_like(flat_wave)
+            if component is None
+            else igm_absorption_for_component(component, params, flat_wave, z)
+        )
+        if foreground:
+            flat_T = flat_T * foreground_transmission(
+                flat_wave,
+                self.spec.foreground_ebmv_mw,
+                self.spec.foreground_rv,
+                self.spec.foreground_law,
+            )
         T_grid = flat_T.reshape(stencil_wave_obs.shape)
 
         profile = jnp.exp(-0.5 * offsets**2)
@@ -9196,13 +9143,15 @@ class SEDModel(_ModelRuntime):
         fixed_values=None,
         params_are_resolved=False,
         contributors=True,
+        foreground=True,
     ):
         """Predict observed emission line fluxes (dust-reddened by default).
 
         The **model's** nebular line emission: calls the photoionization backend
         (Cue / CloudyGrid) for line luminosities, applies dust attenuation at each
-        line wavelength (Charlot & Fall birth-cloud + diffuse), and converts to
-        observed flux ``L / (4 pi d_L^2)`` [erg/s/cm^2].
+        line wavelength (Charlot & Fall birth-cloud + diffuse), converts to flux
+        ``L / (4 pi d_L^2)`` [erg/s/cm^2], and applies the intergalactic absorption and the
+        Milky Way foreground at the observed wavelength of each line.
 
         See also :meth:`measure_line_fluxes`, which instead *measures* line fluxes
         off the model spectrum the way a spectroscopic pipeline measures data
@@ -9259,6 +9208,10 @@ class SEDModel(_ModelRuntime):
             catalog. ``False`` returns the nebular backend's lines alone: a table of
             line luminosity per ionizing photon is built this way, because a contributor's
             lines do not scale with Q_H.
+        foreground : bool, default True
+            Apply the model's Milky Way foreground (``foreground={'ebmv_mw': ...}``), as the
+            photometry and the spectrum do. Set ``False`` to compare with line fluxes
+            already corrected for Milky Way extinction. No effect without a foreground.
 
         Returns
         -------
@@ -9372,7 +9325,7 @@ class SEDModel(_ModelRuntime):
             # Merge the spec's Fixed values in exactly the way the exact path
             # does (``predict_state``'s ``full_params = {**fixed_values,
             # **params}``; the same one-line idiom is used verbatim elsewhere
-            # in this file, e.g. ``predict_photometry_components``). A
+            # in this file, e.g. ``predict_photometry``). A
             # registry-default fallback for an omitted key is NOT equivalent:
             # a dict missing a Fixed key is correct on the exact path (it
             # merges the spec's own value) and was silently wrong here for
@@ -9656,6 +9609,7 @@ class SEDModel(_ModelRuntime):
             z_line,
             kinematic_waves=catalog_np,
             kinematic_index=kinematic_index,
+            foreground=foreground,
         )
         # ``log10_magnitude``, not a bare ``jnp.log10``: a line
         # blueward of the Lyman limit at high z (or deep in a Gunn-Peterson
@@ -9995,7 +9949,8 @@ class SEDModel(_ModelRuntime):
             Parameter values (public names).
         line_ratio_data : LineRatioData
             The observed ratio set; supplies ``numerator_waves`` /
-            ``denominator_waves`` for matching and the ``log_space`` flag.
+            ``denominator_waves`` for matching, the ``log_space`` flag, and ``mw_corrected``,
+            which decides whether the ratios carry the model's Milky Way foreground.
         fixed_values : dict, optional
             Fixed parameter values (evaluation-time only). When supplied, these
             are consulted during redshift resolution to support per-galaxy or
@@ -10010,12 +9965,20 @@ class SEDModel(_ModelRuntime):
         ------
         ValueError
             If no nebular backend publishes a discrete line catalog.
+        ParameterError
+            If the model has a foreground and ``line_ratio_data.mw_corrected`` is ``None``.
 
         Notes
         -----
         **JIT-compatible**: no, delegates to the nebular backend via
         :meth:`predict_state`.
+
+        The intergalactic absorption is applied at the observed wavelength of each line, and
+        so is the Milky Way foreground unless the data are already corrected for it.
         """
+        from tengri.observation.line_flux_data import refuse_unstated_foreground
+
+        refuse_unstated_foreground(self.spec, line_ratio_data, "line_ratios")
         targets = np.concatenate(
             [
                 np.asarray(line_ratio_data.numerator_waves),
@@ -10027,6 +9990,7 @@ class SEDModel(_ModelRuntime):
             target_wavelengths=targets,
             state=state,
             fixed_values=fixed_values,
+            foreground=not line_ratio_data.mw_corrected,
         )
         n_ratios = line_ratio_data.n_ratios
         return line_ratio_data.model_ratio(fluxes[:n_ratios], fluxes[n_ratios:])
@@ -10038,7 +10002,6 @@ class SEDModel(_ModelRuntime):
         *,
         state=None,
         approx=False,
-        fast=UNSET,
         fixed_values=None,
         broaden=True,
     ):
@@ -10082,8 +10045,6 @@ class SEDModel(_ModelRuntime):
             SED (they are not window-LUT-expressible).
 
             Named for the build-time ``approx=FeaturePrecomp(...)`` it selects.
-        fast : bool, optional
-            Deprecated spelling of `approx`. Removed in v1.0.
         broaden : bool, default True
             Measure each index on the rest-frame SED broadened by the model's
             ``sigma_v_kms``, so the model index is comparable with an observed
@@ -10113,14 +10074,6 @@ class SEDModel(_ModelRuntime):
         """
         from tengri.forward.result import SEDResult
         from tengri.observation.spectral_indices import broaden_index_sed, measure_index_jax
-
-        approx = resolve_renamed_flag(
-            approx,
-            fast,
-            old_name="fast",
-            new_name="approx",
-            caller="SEDModel.predict_spectral_indices",
-        )
 
         # Indices are measured off the rest-frame SED, which the fast-nebular
         # grid path gutted (#1665). Same guard as predict_spectrum, this
@@ -10159,7 +10112,7 @@ class SEDModel(_ModelRuntime):
         #
         # ``state`` may be supplied by a caller that already ran the forward
         # (the joint loss shares ONE ``predict_state`` across the line-flux,
-        # line-ratio, and index channels), ``predict_rest_sed`` reads exactly
+        # line-ratio, and index channels), the internal rest-frame SED reads exactly
         # ``(state.wave, state.sed_intrinsic)`` on the native grid, so deriving
         # ``rest`` from a shared state is bit-identical to recomputing it.
         if state is None:
@@ -10474,7 +10427,7 @@ class SEDModel(_ModelRuntime):
         approx=False,
         state=None,
         fixed_values=None,
-        fast=UNSET,
+        foreground=True,
     ):
         r"""Emission-line fluxes **measured from the model spectrum**, catalog-style.
 
@@ -10525,8 +10478,10 @@ class SEDModel(_ModelRuntime):
             Fixed parameter values (evaluation-time only). When supplied, these
             are consulted during redshift resolution to support per-galaxy or
             per-call redshift overrides that do not appear in the free params.
-        fast : bool, optional
-            Deprecated spelling of `approx`. Removed in v1.0.
+        foreground : bool, default True
+            Apply the model's Milky Way foreground, as the photometry and the spectrum do.
+            Set ``False`` to compare with line fluxes already corrected for Milky Way
+            extinction. No effect without a foreground.
 
         Returns
         -------
@@ -10552,6 +10507,9 @@ class SEDModel(_ModelRuntime):
         -----
         **JIT-compatible / differentiable**: yes.
 
+        The lines are measured on the rest-frame spectrum; the intergalactic absorption and
+        the Milky Way foreground then multiply each flux at the line's observed wavelength.
+
         **Continuum caveat.** The side-band continuum carries the stellar
         absorption around the line; for baked-in nebular the Balmer flux is
         continuum-sensitive exactly as a real pipeline's is. See the
@@ -10565,13 +10523,6 @@ class SEDModel(_ModelRuntime):
             resolve_line_defs,
         )
 
-        approx = resolve_renamed_flag(
-            approx,
-            fast,
-            old_name="fast",
-            new_name="approx",
-            caller="SEDModel.measure_line_fluxes",
-        )
         # Omitting ``line_defs`` used to mean DESI_LINES unconditionally, ignoring
         # the model's own Observation: a model built with an eight-line
         # LineFluxData returned FIVE fluxes, for different lines, in a different
@@ -10686,8 +10637,8 @@ class SEDModel(_ModelRuntime):
         # dimensionless [0, 1] transmission onto that output is exact and
         # introduces no float32 hazard, while guaranteeing the exact and LUT
         # paths see the identical factor.
-        line_wave_rest = jnp.asarray([float(ld.wavelength) for ld in line_defs])
-        igm_T = self._line_igm_transmission(full_params, line_wave_rest, z)
+        line_wave_rest = np.asarray([float(ld.wavelength) for ld in line_defs])
+        igm_T = self._line_igm_transmission(full_params, line_wave_rest, z, foreground=foreground)
 
         if approx:
             from tengri.components.dust.two_component import DustSEDComponent
@@ -10752,123 +10703,13 @@ class SEDModel(_ModelRuntime):
         )
         return fluxes * igm_T
 
-    def predict_hbeta(self, params: dict) -> float:
-        """Predict Hβ luminosity for use with CLOUDY-informed emission line priors.
-
-        Required by ``marginalize_emission_lines_cloudy()`` as the ``l_hbeta``
-        argument, which scales CLOUDY's ratio-relative-to-Hβ priors to physical
-        units.
-
-        **Raw forward-pass output** (single scalar). For interactive access
-        to Balmer lines and ratios, see ``model.predict(params).lines.hbeta``
-        / ``.lines.balmer_decrement``.
-
-        Hβ luminosity is computed via the Case B recombination approximation
-        (Leitherer et al. 1999):
-
-        .. math::
-
-            L_{H\\beta} \\approx 5.22 \\times 10^7 \\times \\text{SFR}_{10} \\; [L_\\odot]
-
-        where :math:`\\text{SFR}_{10}` is the SFR averaged over the last 10 Myr
-        (the ionizing-photon relevant timescale), derived from
-        Q_H ≈ 4.2 × 10⁵³ × SFR [photons/s] and
-        L_Hβ = 4.76 × 10⁻¹³ × Q_H erg/s converted to L_sun.
-
-        Parameters
-        ----------
-        params : dict
-            Model parameters (from ``spec.sample()`` or a ``Posterior``).
-
-        Returns
-        -------
-        float
-            Hβ luminosity [Lsun].
-
-        Examples
-        --------
-        >>> l_hbeta = model.predict_hbeta(params)
-        >>> ln_L = marginalize_emission_lines_cloudy(
-        ...     residual,
-        ...     noise,
-        ...     A,
-        ...     log_z=params["met_logzsol"],
-        ...     neb_logU=-3.0,
-        ...     l_hbeta=l_hbeta,
-        ... )
-
-        Notes
-        -----
-        **JIT-compatible**: no, wraps :meth:`predict_sfh_quantities`.
-
-        Uses Case B recombination coefficients (Leitherer et al. 1999 [1]_).
-        Errors from the SFH computation propagate to the caller; there is no
-        fallback value, since a constant 1 Lsun would hide the failure.
-
-        See Also
-        --------
-        predict_sfh_quantities : JIT-compatible SFH quantities including sfr_10myr.
-
-        References
-        ----------
-        .. [1] C. Leitherer et al., "Starburst99: Synthesis Models for Galaxies
-           with Active Star Formation," ApJS, 123, 3 (1999).
-           arXiv:astro-ph/9807340.
-
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            Interactive getter moved to the lazy Prediction wrapper:
-            ``model.predict(params).lines.hbeta`` (one cached forward pass shared across
-            all derived quantities). Removed in tengri v1.0.
-        """
-        warnings.warn(
-            "predict_hbeta() is deprecated, use "
-            "model.predict(params).lines.hbeta instead "
-            "(cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        # Case B: L_Hbeta [Lsun] = 4.76e-13 * Q_H, Q_H = 4.2e53 * SFR [Msun/yr]
-        # => L_Hbeta = 4.76e-13 * 4.2e53 / 3.828e33 * SFR ≈ 5.22e7 * SFR
-        _L_HBETA_PER_SFR = 5.22e7  # Lsun per Msun/yr (Leitherer+1999)
-        try:
-            sfh_q = self._predict_sfh_quantities(params)
-            sfr_10 = float(sfh_q.sfr_10myr)
-            sfr_10 = max(sfr_10, 1e-10)
-            return float(_L_HBETA_PER_SFR * sfr_10)
-        except ParameterError:
-            # A Fixed-key override (#2296) or an unknown/missing free
-            # parameter is a caller mistake; it is re-raised unchanged so the
-            # message names what the caller did wrong.
-            raise
-
-    def predict_derived(self, params):
-        """Deprecated. Use ``model.predict(params).properties``.
-
-        .. deprecated:: 2026-07
-           Superseded by the property catalog and the ``Prediction`` surface
-           (#1043 contract §2). The body is unchanged, this shim is bit-exact
-           with the method it replaces, so migrating changes no number.
-           Will be removed in tengri v1.0.
-
-        Returns
-        -------
-        Same as :meth:`_predict_derived`.
-        """
-        warnings.warn(
-            "predict_derived() is deprecated, use model.predict(params).properties "
-            "instead (cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self._predict_derived(params)
-
     def _predict_derived(self, params):
         """Compute derived physical quantities as a flat dict.
 
         Convenience wrapper around :meth:`predict` that extracts the key
         SFH-derived scalars into a plain dict. Use :meth:`predict` for
         lazy on-demand access to all quantities, or
-        :meth:`predict_sfh_quantities` for JIT-compatible batch computation.
+        :meth:`predict_properties` for JIT-compatible batch computation.
 
         Parameters
         ----------
@@ -10891,7 +10732,7 @@ class SEDModel(_ModelRuntime):
         **JIT-compatible**: no, wraps :meth:`predict`.
 
         Convenience wrapper around the lazy :meth:`predict` object.
-        For batch operations, use :meth:`predict_sfh_quantities` directly
+        For batch operations, use :meth:`predict_properties` directly
         with :func:`jax.vmap`.
         """
         pred = self.predict(params)
@@ -11096,28 +10937,6 @@ class SEDModel(_ModelRuntime):
 
         return result
 
-    def predict_sfh_quantities(self, params):
-        """Deprecated. Use ``model.predict_properties(params, names=(...))``.
-
-        .. deprecated:: 2026-07
-           Superseded by the property catalog and the ``Prediction`` surface
-           (#1043 contract §2). The body is unchanged, this shim is bit-exact
-           with the method it replaces, so migrating changes no number.
-           Will be removed in tengri v1.0.
-
-        Returns
-        -------
-        Same as :meth:`_predict_sfh_quantities`.
-        """
-        warnings.warn(
-            "predict_sfh_quantities() is deprecated, use "
-            "model.predict_properties(params, names=(...)) instead "
-            "(cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self._predict_sfh_quantities(params)
-
     def _predict_sfh_quantities(self, params):
         """Compute SFH-derived quantities in JIT-compatible form.
 
@@ -11195,16 +11014,16 @@ class SEDModel(_ModelRuntime):
         **Batch over 10,000 posterior samples:**
 
         >>> import jax
-        >>> sfh_fn = jax.vmap(model.predict_sfh_quantities)
+        >>> sfh_fn = jax.vmap(lambda p: model.predict_properties(p, names=("stellar_mass",)))
         >>> sfh_batch = sfh_fn(params_batch)
-        >>> sfh_batch.stellar_mass  # shape (10000,)
-        >>> print(sfh_batch.stellar_mass.mean())
+        >>> sfh_batch["stellar_mass"]  # shape (10000,)
+        >>> print(sfh_batch["stellar_mass"].mean())
 
         See Also
         --------
         predict : Lazy prediction for single-galaxy exploration (non-JIT).
         predict_sfh : SFH on linear-time grid for visualization.
-        predict_sed_quantities : JIT-compatible SED quantities.
+        predict_properties : JIT-compatible derived properties.
         """
         from tengri.forward.prediction import SFHQuantities
         from tengri.utils.sed_quantities import (
@@ -11229,8 +11048,8 @@ class SEDModel(_ModelRuntime):
         # 'dsps_native', and NaN for 'dsps_met_table' -- which ``Posterior`` then
         # vmapped over every sample. Measured in #1500.
         #
-        # The default already routed here "so predict_sfh_quantities returns the
-        # same stellar_mass / weights as predict_derived ... was 4.1% apart with
+        # The default already routed here "so the quantities route returns the
+        # same stellar_mass / weights as predict(params).properties ... was 4.1% apart with
         # the legacy rectangle rule". That consistency fix was applied to the
         # values someone happened to test; the rest kept the divergent path. Now
         # there is no path to diverge.
@@ -11281,28 +11100,6 @@ class SEDModel(_ModelRuntime):
             mass_weighted_age_gyr=mw_age,
             mass_weighted_metallicity=mw_z,
         )
-
-    def predict_sed_quantities(self, params):
-        """Deprecated. Use ``model.predict_properties(params, names=(...))``.
-
-        .. deprecated:: 2026-07
-           Superseded by the property catalog and the ``Prediction`` surface
-           (#1043 contract §2). The body is unchanged, this shim is bit-exact
-           with the method it replaces, so migrating changes no number.
-           Will be removed in tengri v1.0.
-
-        Returns
-        -------
-        Same as :meth:`_predict_sed_quantities`.
-        """
-        warnings.warn(
-            "predict_sed_quantities() is deprecated, use "
-            "model.predict_properties(params, names=(...)) instead "
-            "(cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self._predict_sed_quantities(params)
 
     def _predict_sed_quantities(self, params):
         """Compute SED-derived quantities in JIT-compatible form.
@@ -11395,26 +11192,29 @@ class SEDModel(_ModelRuntime):
         **Batch over posterior samples:**
 
         >>> import jax
-        >>> sed_fn = jax.vmap(model.predict_sed_quantities)
+        >>> sed_fn = jax.vmap(
+        ...     lambda p: model.predict_properties(
+        ...         p, names=("m_uv", "dn4000", "irx", "uv_slope_beta")
+        ...     )
+        ... )
         >>> sed_batch = sed_fn(params_batch)
-        >>> sed_batch.m_uv  # shape (n_samples,)
-        >>> sed_batch.dn4000.mean()
+        >>> sed_batch["m_uv"]  # shape (n_samples,)
+        >>> sed_batch["dn4000"].mean()
 
         **Computing IRX − β relation:**
 
-        >>> sed_q = sed_fn(params_batch)
-        >>> irx = sed_q.irx
-        >>> beta = sed_q.uv_slope_beta
+        >>> irx = sed_batch["irx"]
+        >>> beta = sed_batch["uv_slope_beta"]
         >>> # Compare to Meurer et al. (1999) IRX-β calibration
 
         See Also
         --------
         predict : Lazy prediction for single-galaxy exploration.
-        predict_sfh_quantities : JIT-compatible SFH quantities.
-        predict_rest_sed : Full rest-frame SED (for custom analysis).
+        predict_properties : JIT-compatible derived properties.
+        predict(params).rest_sed() : Full rest-frame SED (for custom analysis).
         """
         # Dispatch to the orchestrator-backed bridge. Same semantics shift
-        # PR 5a applied to ``predict_rest_sed``: the orchestrator's
+        # PR 5a applied to the rest-frame SED: the orchestrator's
         # stellar adapter uses DSPS-canonical (lognormal-MDF) CSP
         # integration unconditionally. For ``csp_integration='dsps_native'``
         # the legacy path produces identical results (sub-0.1% drift on
@@ -11431,118 +11231,6 @@ class SEDModel(_ModelRuntime):
         return state_to_sed_quantities(self.predict_state(params))
 
     # ── Component orchestrator path ───────────────────────────────────
-
-    def predict_sfh_quantities_components(self, params):
-        """Deprecated alias of :meth:`predict_sfh_quantities`.
-
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            The migration-era A/B twin is gone, the canonical method is
-            orchestrator-routed. Removed in tengri v1.0.
-        """
-        warnings.warn(
-            "predict_sfh_quantities_components() is deprecated, use "
-            "state_to_sfh_quantities(model.predict_state(params)) for these "
-            "exact numerics, or predict_sfh_quantities(params) / "
-            "model.predict(params).sfh for the canonical surface. "
-            "Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        from tengri.forward import state_to_sfh_quantities
-
-        return state_to_sfh_quantities(self.predict_state(params))
-
-    def predict_sed_quantities_components(self, params):
-        """Deprecated alias of :meth:`predict_sed_quantities`.
-
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            The migration-era A/B twin is gone, the canonical method is
-            orchestrator-routed. Removed in tengri v1.0.
-        """
-        warnings.warn(
-            "predict_sed_quantities_components() is deprecated, use "
-            "predict_sed_quantities(params) (same orchestrator numerics). "
-            "Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self._predict_sed_quantities(params)
-
-    def predict_radio_quantities(self, params):
-        """Orchestrator-path radio quantities.
-
-        Returns
-        -------
-        RadioQuantities
-            ``l_1p4ghz``, ``l_thermal``, ``l_nonthermal``, ``q_ir``.
-            Fields are NaN if the configured chain has no
-            :class:`RadioSEDComponent`.
-
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            Interactive getter moved to the lazy Prediction wrapper:
-            ``model.predict(params).radio`` (one cached forward pass shared across
-            all derived quantities). Removed in tengri v1.0.
-        """
-        warnings.warn(
-            "predict_radio_quantities() is deprecated, use "
-            "model.predict(params).radio instead "
-            "(cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        from tengri.forward import state_to_radio_quantities
-
-        return state_to_radio_quantities(self.predict_state(params))
-
-    def predict_xray_quantities(self, params):
-        """Orchestrator-path X-ray quantities.
-
-        Returns
-        -------
-        XRayQuantities
-            ``l_x_xrb``, ``l_x_agn``, ``l_x_total``.
-
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            Interactive getter moved to the lazy Prediction wrapper:
-            ``model.predict(params).xray`` (one cached forward pass shared across
-            all derived quantities). Removed in tengri v1.0.
-        """
-        warnings.warn(
-            "predict_xray_quantities() is deprecated, use "
-            "model.predict(params).xray instead "
-            "(cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        from tengri.forward import state_to_xray_quantities
-
-        return state_to_xray_quantities(self.predict_state(params))
-
-    def predict_ionizing_quantities(self, params):
-        """Orchestrator-path ionizing-photon quantities.
-
-        Returns
-        -------
-        IonizingQuantities
-            ``xi_ion``. ``q_h`` was retired with no alias (#1206 §C); read
-            ``log_q_h`` from :meth:`predict_properties` instead
-            (``q_h = 10**log_q_h``).
-
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            Interactive getter moved to the lazy Prediction wrapper:
-            ``model.predict(params).ionizing`` (one cached forward pass shared across
-            all derived quantities). Removed in tengri v1.0.
-        """
-        warnings.warn(
-            "predict_ionizing_quantities() is deprecated, use "
-            "model.predict(params).ionizing instead "
-            "(cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        from tengri.forward import state_to_ionizing_quantities
-
-        return state_to_ionizing_quantities(self.predict_state(params))
 
     def _photometry_via_state(self, params):
         """Photometry through the orchestrator path (internal).
@@ -11667,43 +11355,7 @@ class SEDModel(_ModelRuntime):
             **self._observation_predict_kwargs(params),
         )["spec_fnu"]
 
-    def predict_photometry_components(self, params):
-        """Deprecated alias of the orchestrator photometry path.
-
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            The legacy-vs-orchestrator A/B split is gone, every public
-            predict method routes through the component chain now. Call
-            :meth:`predict_photometry` instead. Removed in tengri v1.0.
-        """
-        warnings.warn(
-            "predict_photometry_components() is deprecated, the orchestrator "
-            "is the only forward path now; use predict_photometry(params). "
-            "Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self._photometry_via_state(params)
-
-    def predict_spectrum_components(self, params, wave_obs=None):
-        """Deprecated alias of the orchestrator spectrum path.
-
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            The legacy-vs-orchestrator A/B split is gone, every public
-            predict method routes through the component chain now. Call
-            :meth:`predict_spectrum` instead. Removed in tengri v1.0.
-        """
-        warnings.warn(
-            "predict_spectrum_components() is deprecated, the orchestrator "
-            "is the only forward path now; use predict_spectrum(params). "
-            "Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        # Deprecated, but it reaches the rest SED by its own route rather than
-        # through predict_spectrum, so it needs the census guard too (#1665).
-        return self._spectrum_via_state(params, wave_obs=wave_obs)
-
-    def predict_emission_lines(self, params):
+    def _predict_emission_lines(self, params):
         """Orchestrator-path emission-line luminosities.
 
         Returns
@@ -11738,7 +11390,7 @@ class SEDModel(_ModelRuntime):
         write-only since #923/#2230) is live again as explicit config (#2234,
         #2234): see ``dust_attenuation={'nebular_screen': ...}`` /
         ``Parameters(dust_nebular_screen=...)``. The line-attenuated values
-        match the continuum treatment in :meth:`predict_rest_sed`, so Balmer
+        match the continuum treatment in the rest-frame SED accessor, so Balmer
         decrement, BPT, and other line-ratio diagnostics behave correctly
         under a dust sweep (regression: issue #313).
 
@@ -11747,23 +11399,12 @@ class SEDModel(_ModelRuntime):
         .. [1] S. Charlot & S. Fall, "A Simple Model for the Absorption of
            Starlight by Dust in Galaxies," ApJ 539, 718 (2000).
 
-        .. deprecated:: 2026-07 (cleanup PR-2)
-            Interactive getter moved to the lazy Prediction wrapper:
-            ``model.predict(params).lines`` (one cached forward pass shared across
-            all derived quantities). Removed in tengri v1.0.
         """
-        warnings.warn(
-            "predict_emission_lines() is deprecated, use "
-            "model.predict(params).lines instead "
-            "(cached, one forward pass). Will be removed in tengri v1.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
         from tengri.components.nebular import BakedInBackend
 
         if isinstance(self._nebular_backend, BakedInBackend):
             raise NotImplementedError(
-                "predict_emission_lines is not supported for the BakedIn "
+                "Emission lines are not available for the BakedIn "
                 "nebular backend: emission is baked into the SSP grid and "
                 "no discrete line catalog is published. To predict line "
                 "luminosities, build the model with a photoionization "
@@ -12059,7 +11700,8 @@ class SEDModel(_ModelRuntime):
         Notes
         -----
         **JIT-compatible**: yes, :func:`run_components` and every
-        adapter's ``apply`` are pure JAX.
+        adapter's ``apply`` are pure JAX; ``observables_only`` and
+        ``physical_sed`` must be static Python bools.
 
         ``self.spec.mean_sfh_type`` is a list (e.g. ``["tsnorm"]``,
         ``["dpl", "field"]``); the first entry is the mean SFH model,
@@ -12108,7 +11750,7 @@ class SEDModel(_ModelRuntime):
         # radio/xray is configured. RadioSEDComponent / XRaySEDComponent
         # populate ``state.derived["sed_radio"]`` / ``["sed_xray"]``
         # over the full ``state.wave`` range; downstream consumers
-        # (``predict_rest_sed.wavelength`` for the panchromatic SED,
+        # (``state.wave`` for the panchromatic SED,
         # FIR–radio q ratio, X-ray luminosity diagnostics) need pixels
         # below ~10 Å and above ~1e7 Å. Without the extension the
         # chain runs on the SSP grid only (typically 91–100000 Å) and
@@ -12128,7 +11770,7 @@ class SEDModel(_ModelRuntime):
 
         # Inject Fixed values from spec for parameters absent from
         # ``params``. Matches the legacy ``get_internal_params``
-        # convention so callers using ``predict_rest_sed`` and
+        # convention so callers using the rest-frame SED and
         # ``predict_state`` can pass the same params dict.
         #
         # ``fixed_values`` is an optional override. When provided
@@ -13069,8 +12711,10 @@ class SEDModel(_ModelRuntime):
         -------
         bool
             True when no continuum consumer remains after that exclusion. The
-            redshift may be fixed, free or a runtime ``catalog_z_range`` value: the
-            grid's band photometry follows the evaluation redshift.
+            redshift may be fixed, free or a runtime ``catalog_z_range`` value: where a
+            grid is served, its band photometry follows the evaluation redshift. The
+            history and redshift a per-photon table can stand for are checked at build
+            (:func:`~tengri.components.nebular.nebular_grid_precompute.precompute_nebular_grid`).
         """
         from tengri.components.dust.component import DustAttenuationSEDComponent
         from tengri.components.dust.two_component import DustSEDComponent

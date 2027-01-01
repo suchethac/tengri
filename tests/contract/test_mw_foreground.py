@@ -134,17 +134,17 @@ class TestForwardPassScreen:
                 foreground={"ebmv_mw": 0.0},
                 redshift=tengri.Fixed(0.05),
             )
-        out_base = baseline_model.predict_obs_sed(sample_params)
-        out_zero = zero_model.predict_obs_sed(sample_params)
-        np.testing.assert_allclose(out_zero.sed, out_base.sed, rtol=0)
+        base = baseline_model.predict(sample_params)
+        zero = zero_model.predict(sample_params)
+        np.testing.assert_allclose(zero.obs_sed(), base.obs_sed(), rtol=0)
 
     def test_positive_ebmv_attenuates(self, fg_model, baseline_model, sample_params):
         """A positive ``ebmv_mw`` reduces flux at V band."""
-        out_base = baseline_model.predict_obs_sed(sample_params)
-        out_fg = fg_model.predict_obs_sed(sample_params)
+        base = baseline_model.predict(sample_params)
+        fg = fg_model.predict(sample_params)
         # V band ≈ 5500 Å in the observed frame.
-        iv = int(jnp.argmin(jnp.abs(out_base.wavelength - 5500.0)))
-        ratio = float(out_fg.sed[iv] / out_base.sed[iv])
+        iv = int(jnp.argmin(jnp.abs(base.wave_obs - 5500.0)))
+        ratio = float(fg.obs_sed()[iv] / base.obs_sed()[iv])
         # A_V = R_V * E(B-V) = 3.1 * 0.1 = 0.31 mag.
         # Expected transmission ≈ 10^(-0.4 * 0.31) ≈ 0.7499. Cardelli's
         # k(λ) at observed-frame 5500 Å for a z=0.05 source is close to
@@ -154,13 +154,13 @@ class TestForwardPassScreen:
     def test_screen_steeper_in_uv_than_optical(self, fg_model, baseline_model, sample_params):
         """Cardelli's law has steeper UV extinction → larger fractional
         attenuation at FUV vs V."""
-        out_base = baseline_model.predict_obs_sed(sample_params)
-        out_fg = fg_model.predict_obs_sed(sample_params)
+        base = baseline_model.predict(sample_params)
+        fg = fg_model.predict(sample_params)
         # FUV ≈ 1500 Å (observed frame), V ≈ 5500 Å.
-        i_fuv = int(jnp.argmin(jnp.abs(out_base.wavelength - 1500.0)))
-        i_v = int(jnp.argmin(jnp.abs(out_base.wavelength - 5500.0)))
-        ratio_fuv = float(out_fg.sed[i_fuv] / out_base.sed[i_fuv])
-        ratio_v = float(out_fg.sed[i_v] / out_base.sed[i_v])
+        i_fuv = int(jnp.argmin(jnp.abs(base.wave_obs - 1500.0)))
+        i_v = int(jnp.argmin(jnp.abs(base.wave_obs - 5500.0)))
+        ratio_fuv = float(fg.obs_sed()[i_fuv] / base.obs_sed()[i_fuv])
+        ratio_v = float(fg.obs_sed()[i_v] / base.obs_sed()[i_v])
         # FUV attenuated more than V (transmission smaller in UV).
         assert ratio_fuv < ratio_v, (
             f"Expected FUV attenuation > V attenuation; got "
@@ -198,5 +198,5 @@ class TestComposabilityWithHostDust:
         assert model.spec.foreground_ebmv_mw == 0.1
         # The forward pass succeeds.
         params = dict(model.spec.sample(jax.random.PRNGKey(0)))
-        out = model.predict_obs_sed(params)
-        assert out.sed.shape == out.wavelength.shape
+        pred = model.predict(params)
+        assert pred.obs_sed().shape == pred.wave_obs.shape

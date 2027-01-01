@@ -67,7 +67,7 @@ FAMILIES = _unique_families()
 
 @pytest.fixture(scope="module")
 def ssp():
-    return tengri.load_ssp()
+    return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 @pytest.fixture(scope="module")
@@ -254,7 +254,7 @@ def test_4d_apply_matches_fast_path_on_the_collapsed_cube(ssp4, obs, kernel):
         dust_attenuation={"type": "none"},
         dust_emission={"type": "none"},
     )
-    sed_apply = np.asarray(m.predict_rest_sed({}).sed)
+    sed_apply = np.asarray(m.predict({}).rest_sed())
     stellar = next(c for c in m._build_component_chain() if type(c).__name__.startswith("Stellar"))
     params = {}
     for name in m.spec.all_params:

@@ -91,7 +91,7 @@ fig.tight_layout(rect=[0, 0, 1, 0.96])
 
 # --- Add bottom panels: σ and τ 1D sweeps in SED space ---
 C_AA_PER_S = 2.998e18
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 # Panel σ sweep (fixed τ)
 model_sigma = tengri.SEDModel.build(

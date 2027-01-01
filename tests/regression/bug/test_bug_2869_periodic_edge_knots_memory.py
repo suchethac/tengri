@@ -169,7 +169,7 @@ def test_runs_at_scale_and_matches_chunked_dense_reference():
 
 @pytest.fixture(scope="module")
 def ssp():
-    return tengri.load_ssp()
+    return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 SFHS = {

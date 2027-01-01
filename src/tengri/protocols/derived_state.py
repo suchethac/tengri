@@ -831,11 +831,16 @@ class DerivedState:
     # Published by the two-component dust component under WavePrecomp when shock
     # is present. Observed by predict_via_precomp in the dust-attenuable bucket.
     shock_phot_lnu_attenuated_precomp: jnp.ndarray | None = None
+    # The rest-frame twin, integrated with the filter at z=0 where ``phot_rest_fnu``
+    # projects. Emitted with its observed-frame partner, as for the nebular pair above.
+    shock_restband_lnu_attenuated_precomp: jnp.ndarray | None = None
     # AGN photometry attenuated by dust (PR-D2): rest-frame Lν per filter,
     # dust-reddened by the appropriate dust screen when agn_screen != 'none'.
     # Published by the two-component dust component under WavePrecomp when AGN
     # is present and screened. Observed by predict_via_precomp.
     agn_phot_lnu_attenuated_precomp: jnp.ndarray | None = None
+    # The rest-frame twin, as for shock.
+    agn_restband_lnu_attenuated_precomp: jnp.ndarray | None = None
     # The dense rest-grid SEDs whose band integrals ARE the three attenuated keys
     # above, shape (n_wave,) [erg/s/Hz], published beside them by the
     # two-component dust component. The IGM needs the spectrum inside the band,
@@ -872,6 +877,9 @@ class DerivedState:
     radio_spec_lnu_precomp: jnp.ndarray | None = None
     xray_spec_lnu_precomp: jnp.ndarray | None = None
     agn_spec_lnu_precomp: jnp.ndarray | None = None
+    # The same AGN light behind the galaxy dust, published by the two-component dust
+    # component when ``agn_screen`` is not "none"; it replaces the key above.
+    agn_spec_lnu_attenuated_precomp: jnp.ndarray | None = None
     igm_spec_transmission_precomp: jnp.ndarray | None = None
     # The part of stellar_spec_lnu_precomp younger than the birth-cloud lifetime,
     # shape ``(n_cells,)``, erg/s/Hz: the only age split two-component

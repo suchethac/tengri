@@ -244,9 +244,8 @@ _C_AA_S = 2.99792458e18
 class _FakeSED:
     """Minimal stand-in for SEDModel exposing the rest-SED entry point only.
 
-    Mocks the *private* ``_predict_rest_sed``: the public ``predict_rest_sed``
-    is a deprecation shim now (#1049), and internal callers were migrated to the
-    private twin so the library never warns at its own users.
+    Mocks the *private* ``_predict_rest_sed``, the raw SEDResult route internal
+    callers use so the library never warns at its own users.
     """
 
     def __init__(self, wave, line_centers, line_amplitudes, sigma_aa=5.0, cont_f_lambda=1.0):

@@ -21,6 +21,7 @@ import pytest
 import tengri
 from tengri import Fitter, Fixed, ForwardModel, Parameters, SEDModel, Uniform
 from tengri.inference.backends.mcmc import _shared
+from tengri.inference.backends.vi.gaussian import _whitened_2arg, fit_gaussian_vi
 from tengri.inference.jit_engine import clear_shared_caches
 from tengri.inference.owned_programs import jit_owned, memo_owned
 
@@ -33,6 +34,8 @@ LAYOUTS = [
     ("mcmc_hmc", {"chain_method": "vmap"}),
     ("mcmc_hmc", {"chain_method": "parallel"}),
 ]
+CHAINS = {"n_warmup": 10, "n_burnin": 0, "n_chains": 2}
+VARIATIONAL = ("vi_meanfield", "vi_fullrank")
 layouts = pytest.mark.parametrize(
     ("method", "run"), LAYOUTS, ids=lambda v: v if isinstance(v, str) else next(iter(v.values()))
 )
@@ -53,6 +56,8 @@ def fit_and_delete(synthetic_ssp, simple_observation, monkeypatch):
     for name in ("nuts", "hmc"):
         module = __import__(f"tengri.inference.backends.mcmc.{name}", fromlist=[name])
         monkeypatch.setattr(module, "_get_flat_logdensity", recording)
+    # The variational fit imports it when it runs.
+    monkeypatch.setattr(_shared, "_get_flat_logdensity", recording)
 
     def run_one(method, run, tau_bc=0.3):
         if {"pmap", "parallel"} & set(run.values()) and jax.device_count() < 2:
@@ -78,11 +83,9 @@ def fit_and_delete(synthetic_ssp, simple_observation, monkeypatch):
             Fitter(model, flux, 0.05 * flux).run(
                 method,
                 key=jax.random.PRNGKey(3),
-                n_warmup=10,
-                n_burnin=0,
                 n_samples=5,
-                n_chains=2,
                 verbose=False,
+                **({} if method in VARIATIONAL else CHAINS),
                 **run,
             )
         assert densities, "the sampler did not ask for its log density: nothing is tested"
@@ -100,6 +103,16 @@ def _alive(refs):
 def test_no_sampler_program_keeps_a_deleted_model(fit_and_delete, method, run):
     """Without tengri's bounded shared caches nothing else refers to the model."""
     refs = fit_and_delete(method, run)
+    clear_shared_caches(drop_xla=False)
+    assert _alive(refs) == []
+
+
+@pytest.mark.vi
+@pytest.mark.parametrize("method", VARIATIONAL)
+@pytest.mark.parametrize("precondition", [0.0, 1.0], ids=["plain", "whitened"])
+def test_no_variational_program_keeps_a_deleted_model(fit_and_delete, method, precondition):
+    """Same for a variational fit, with and without the whitened log density (#4499)."""
+    refs = fit_and_delete(method, {"n_steps": 20, "precondition": precondition})
     clear_shared_caches(drop_xla=False)
     assert _alive(refs) == []
 
@@ -248,3 +261,41 @@ def test_a_wrapped_function_keeps_its_own_programs():
         evaluate(wrapped, 3.0)
         sizes.append(evaluate._cache_size())
     assert sizes == [2, 2]
+
+
+@pytest.mark.vi
+@pytest.mark.parametrize("family", ["meanfield", "fullrank"])
+def test_a_vi_fit_releases_its_log_density(family):
+    """The ELBO optimizer's programs are stored on the log density and go with it."""
+
+    def log_density(x, data):
+        return -0.5 * jnp.sum((x - data) ** 2)
+
+    samples, info = fit_gaussian_vi(
+        jax.random.PRNGKey(0),
+        log_density,
+        jnp.array([1.0, -1.0]),
+        jnp.zeros(2),
+        family=family,
+        n_steps=30,
+        n_samples=4,
+        n_mc_samples=2,
+    )
+    assert np.all(np.isfinite(np.asarray(samples)))
+    assert info["n_nonfinite_elbo"] == 0
+    ref = weakref.ref(log_density)
+    del log_density
+    assert _alive([ref]) == []
+
+
+def test_whitened_log_density_is_one_function_per_log_density():
+    """A refit of one log density gets the function object its programs were compiled for."""
+
+    def log_density(x, data):
+        return -0.5 * jnp.sum((x - data) ** 2)
+
+    whitened = _whitened_2arg(log_density)
+    assert _whitened_2arg(log_density) is whitened
+    refs = [weakref.ref(log_density), weakref.ref(whitened)]
+    del log_density, whitened
+    assert _alive(refs) == []

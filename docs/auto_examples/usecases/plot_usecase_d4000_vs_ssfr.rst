@@ -82,7 +82,7 @@ is weak and the specific SFR is high. The Kauffmann+2003 green-valley cut at
         return float(np.mean(l_nu[red]) / np.mean(l_nu[blue]))
 
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     model = tengri.SEDModel.build(
         ssp,
         sfh={

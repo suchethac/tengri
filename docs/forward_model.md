@@ -50,7 +50,7 @@ SubModel underneath happens to be.
 import tengri
 from tengri import Fixed, DEFAULT, ForwardModel, SEDModel
 
-ssp = tengri.load_ssp_data(tengri.download_ssp())
+ssp = tengri.load_ssp_data(tengri.download_ssp("mist_c3k_hr_chabrier_wNE"))
 obs = tengri.Observation(photometry=tengri.Photometry.from_names(["sdss_u", "sdss_g", "sdss_r"]))
 
 # 1. Build the SED chain.
