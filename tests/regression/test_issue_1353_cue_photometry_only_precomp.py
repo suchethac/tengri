@@ -22,14 +22,14 @@ import jax
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, FREE, FeaturePrecomp, Fixed, SEDModel, WavePrecomp
+from tengri import DEFAULT, FREE, FeaturePrecomp, Fixed, SEDModel, Uniform, WavePrecomp
 
 
 def _cue_model(ssp, obs, approx):
     return SEDModel.build(
         ssp_data=ssp,
         observation=obs,
-        sfh={"type": "dpl", "all_params": FREE},
+        sfh={"type": "dpl", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(8.0, 12.0)},
         dust_attenuation={"type": "none"},
         redshift=0.05,
         neb={"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)},

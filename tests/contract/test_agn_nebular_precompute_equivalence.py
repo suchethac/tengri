@@ -203,7 +203,7 @@ def assert_nonvacuous_equivalence_delta(
 def real_ssp_data():
     """Load the standard SSP data (skips if not available)."""
     tengri_module = pytest.importorskip("tengri")
-    return tengri_module.load_ssp()
+    return tengri_module.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 def _gaussian_filter(center_aa, fwhm_aa, name):

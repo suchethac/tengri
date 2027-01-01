@@ -47,7 +47,7 @@ TAUS_GYR = (0.1, 0.5, 2.0)
 # walk spans the same baseline the galaxy has actually existed for.
 T_UNIV_GYR = float(age_at_z(REDSHIFT))
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 def build(tau_gyr=None):

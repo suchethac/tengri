@@ -107,8 +107,19 @@ def test_a_tabulated_metallicity_also_gets_a_stand_in_on_the_same_axis():
 # ── through the real builders ────────────────────────────────────────
 
 
-def _build(ssp, obs, *, met_mode, approx):
-    """Cue pinned to composite: the shape-sensitive table the refusal tests exercise."""
+# The build evaluates every node, and the default table over these priors has thousands. The
+# interpolation reads four nodes per axis, so this is the default table's node spacing kept on
+# the four nodes around the point the accuracy test reads (logU -2.5, logZ_gas -0.2, logzsol -0.3).
+_LUT_N_GRID = 4
+_LUT_RANGES = {
+    "neb_logU": (-2.8, -2.2),
+    "neb_logZ_gas": (-0.42, -0.06),
+    "met_logzsol": (-0.56, -0.08),
+}
+
+
+def _build(ssp, obs, *, met_mode, approx, combine="composite"):
+    """Build Cue with the requested ionizing-combination mode."""
     from tengri import DEFAULT, SEDModel
     from tengri.parameters.priors import Fixed, Uniform
 
@@ -122,7 +133,7 @@ def _build(ssp, obs, *, met_mode, approx):
             met=met,
             neb={
                 "type": "cue",
-                "ionizing_combine": "composite",
+                **({"ionizing_combine": combine} if combine != "per_age" else {}),
                 "all_params": Fixed(DEFAULT),
                 "logU": Uniform(-4.0, -1.0),
                 "logZ_gas": Uniform(-1.5, 0.3),
@@ -162,20 +173,52 @@ def line_obs():
     return obs, waves
 
 
+@pytest.fixture(scope="module")
+def per_age_lut(line_obs):
+    """One per-age table on a tabulated SFH, shared by the tests that read it."""
+    import tengri
+    from tengri import FeaturePrecomp, WavePrecomp
+
+    obs, _ = line_obs
+    return _build(
+        tengri.load_ssp("fsps_prsc_miles_chabrier"),
+        obs,
+        met_mode="delta",
+        approx=(WavePrecomp(), FeaturePrecomp(n_grid=_LUT_N_GRID, ranges=_LUT_RANGES)),
+        combine="per_age",
+    )
+
+
 @requires_cue
-def test_feature_precomp_builds_against_a_tabulated_sfh(line_obs):
+def test_feature_precomp_builds_against_a_tabulated_sfh(per_age_lut):
     """The defect: this raised the #996 guard before building a single row.
 
     Padova here: on the MIST default the same build is refused by the shape probe
     (#3526, see test_issue_3526_feature_precomp_shape_guard.py), so the #996 fix is
     pinned on a grid whose stand-in holds.
     """
+    grid = per_age_lut._nebular_grid_table
+    assert grid is not None
+    assert grid.per_age_log_line_per_qh is not None
+    assert np.all(np.isfinite(np.asarray(grid.per_age_log_line_per_qh)))
+
+
+@requires_cue
+def test_composite_feature_precomp_refuses_a_runtime_table(line_obs):
+    """Composite per-Q_H grids require a represented parametric history."""
     import tengri
     from tengri import FeaturePrecomp, WavePrecomp
+    from tengri.config.exceptions import PrecomputeRefusal
 
     obs, _ = line_obs
-    ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
-    _build(ssp, obs, met_mode="delta", approx=(WavePrecomp(), FeaturePrecomp()))
+    with pytest.raises(PrecomputeRefusal, match="runtime table"):
+        _build(
+            tengri.load_ssp("fsps_prsc_miles_chabrier"),
+            obs,
+            met_mode="delta",
+            approx=(WavePrecomp(), FeaturePrecomp()),
+            combine="composite",
+        )
 
 
 @requires_cue
@@ -193,11 +236,16 @@ def test_feature_precomp_refuses_a_tabulated_sfh_on_the_mist_default(line_obs):
 
     obs, _ = line_obs
     with pytest.raises(NebularShapeDriftError, match="#3526"):
-        _build(tengri.load_ssp(), obs, met_mode="delta", approx=(WavePrecomp(), FeaturePrecomp()))
+        _build(
+            tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
+            obs,
+            met_mode="delta",
+            approx=(WavePrecomp(), FeaturePrecomp()),
+        )
 
 
 @requires_cue
-def test_the_lut_agrees_with_the_exact_line_path_on_a_tabulated_sfh(line_obs):
+def test_the_lut_agrees_with_the_exact_line_path_on_a_tabulated_sfh(line_obs, per_age_lut):
     """Building is not enough — the table has to be right, across SFH shapes.
 
     The stand-in is one constant-SFR history; these are delayed exponentials from
@@ -207,14 +255,13 @@ def test_the_lut_agrees_with_the_exact_line_path_on_a_tabulated_sfh(line_obs):
     import jax.numpy as jnp
 
     import tengri
-    from tengri import FeaturePrecomp, WavePrecomp
+    from tengri import WavePrecomp
 
     obs, waves = line_obs
     # Padova: the stand-in holds there (the shape probe passes, #3526). The MIST default
     # refuses this table; see test_feature_precomp_refuses_a_tabulated_sfh_on_the_mist_default.
     ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
-    exact = _build(ssp, obs, met_mode="delta", approx=(WavePrecomp(),))
-    lut = _build(ssp, obs, met_mode="delta", approx=(WavePrecomp(), FeaturePrecomp()))
+    exact = _build(ssp, obs, met_mode="delta", approx=(WavePrecomp(),), combine="per_age")
 
     worst = 0.0
     for tau in (0.5, 2.0, 6.0):
@@ -227,7 +274,7 @@ def test_the_lut_agrees_with_the_exact_line_path_on_a_tabulated_sfh(line_obs):
             "sfh_sfr": jnp.asarray(sfr),
         }
         a = np.asarray(exact.predict_line_fluxes(p, target_wavelengths=waves))
-        b = np.asarray(lut.predict_line_fluxes(p, target_wavelengths=waves))
+        b = np.asarray(per_age_lut.predict_line_fluxes(p, target_wavelengths=waves))
         worst = max(worst, float(np.abs(b / a - 1).max()))
     assert worst < 0.01, (
         f"LUT departs from exact by {worst:.2%} (measured 0.35% on the MIST default before #3526)"
@@ -248,7 +295,12 @@ def test_a_tabulated_metallicity_is_refused_rather_than_silently_flattened(line_
 
     obs, _ = line_obs
     with pytest.raises(ValueError, match="cannot serve a tabulated metallicity") as exc:
-        _build(tengri.load_ssp(), obs, met_mode="table", approx=(WavePrecomp(), FeaturePrecomp()))
+        _build(
+            tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
+            obs,
+            met_mode="table",
+            approx=(WavePrecomp(), FeaturePrecomp()),
+        )
     message = str(exc.value)
     assert "met_logzsol" in message, "name the parameter whose absence removes the axis"
     assert "17.5%" in message, "quote the measurement, so the guard is not read as caution"
@@ -261,4 +313,6 @@ def test_wave_precomp_alone_still_serves_a_tabulated_metallicity(line_obs):
     from tengri import WavePrecomp
 
     obs, _ = line_obs
-    _build(tengri.load_ssp(), obs, met_mode="table", approx=(WavePrecomp(),))
+    _build(
+        tengri.load_ssp("mist_c3k_hr_chabrier_wNE"), obs, met_mode="table", approx=(WavePrecomp(),)
+    )

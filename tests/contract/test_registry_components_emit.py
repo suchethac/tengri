@@ -494,7 +494,7 @@ def _agn_census_context():
     from tengri import DEFAULT, Fixed, Observation, Photometry
     from tengri.observation.filters import load_filter_set
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     obs = Observation(photometry=Photometry.from_filter_set(load_filter_set(["sdss_g"])))
 
     def build(category=None, name=None, knobs=None):

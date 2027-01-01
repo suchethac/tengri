@@ -47,7 +47,7 @@ def _agn(**overrides):
 
 def _model(*, agn=None, approx=None):
     return SEDModel.build(
-        ssp_data=tengri.load_ssp(),
+        ssp_data=tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
         observation=Observation(photometry=Photometry.from_names(BANDS)),
         redshift=Fixed(0.1),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},

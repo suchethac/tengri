@@ -53,7 +53,7 @@ _DISC_TYPES = ("kd18_agnfitter", "kd18_agnfitter_warmindex")
 def ssp_data():
     import tengri
 
-    return tengri.load_ssp()
+    return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 def _short_key_priors(disc_type: str) -> dict:

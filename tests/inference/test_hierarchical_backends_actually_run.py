@@ -74,7 +74,7 @@ def population():
     # autodownload globally (#1548), so the hardcoded form raises
     # FileNotFoundError on any runner. ``load_ssp()`` resolves whatever grid is
     # actually present.
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     obs = Observation(photometry=Photometry.from_names(_BANDS))
 
     def factory(psd_sigma, psd_tau_myr):
@@ -142,7 +142,7 @@ def spectroscopic_population():
     small (D=20) — what is under test is the spectroscopy channel and the LUT
     resolution, not high-D sampling.
     """
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     # ``approx="auto"`` takes the spectrum table where it serves the pixels: flux-conserving
     # pixels (point-sampled ones with no kernel are declined, #3500), and a rest range
     # below the 0.63 micron step of the Calzetti law (6190 A at z = 0.05).
@@ -358,7 +358,7 @@ def test_population_fitter_refuses_a_factory_with_fixed_shared_psd():
     """
     from tengri.config.exceptions import ParameterError
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     obs = Observation(photometry=Photometry.from_names(_BANDS))
 
     def bad_factory(psd_sigma, psd_tau_myr):
@@ -405,7 +405,7 @@ def test_fit_population_public_factory_runs():
     """
     import warnings
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     obs = Observation(photometry=Photometry.from_names(_BANDS))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")

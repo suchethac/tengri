@@ -243,7 +243,7 @@ def test_gradient_wrt_tau_v_and_mu_is_finite_and_nonzero(synthetic_ssp_wide):
 @pytest.fixture(scope="module")
 def ssp():
     try:
-        return tengri.load_ssp()
+        return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError as exc:  # pragma: no cover - depends on checkout
         pytest.skip(f"default bare-stellar SSP not available: {exc}")
 

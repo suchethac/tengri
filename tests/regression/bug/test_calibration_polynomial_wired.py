@@ -46,7 +46,7 @@ _DUST = {"type": "single_component", "law": "calzetti", "all_params": Fixed(DEFA
 @pytest.fixture(scope="module")
 def ssp():
     try:
-        return tengri.load_ssp()
+        return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError as exc:
         pytest.skip(f"SSP data not on disk (CI runner): {exc}")
 

@@ -103,7 +103,7 @@ def _model(emission_type, shape, *, approx):
     emission = {"type": emission_type, "all_params": Fixed(DEFAULT)}
     emission.update({k: Fixed(v) for k, v in shape.items()})
     return SEDModel.build(
-        ssp_data=pytest.importorskip("tengri").load_ssp(),
+        ssp_data=pytest.importorskip("tengri").load_ssp("mist_c3k_hr_chabrier_wNE"),
         observation=Observation(photometry=Photometry.from_names(FILTERS)),
         redshift=Fixed(0.1),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},

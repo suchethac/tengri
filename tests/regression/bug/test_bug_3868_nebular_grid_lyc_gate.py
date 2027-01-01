@@ -41,7 +41,6 @@ from tengri.components.stellar.reference_history import reference_history_params
 from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 from tengri.forward.sed_model import WavePrecomp
 from tengri.parameters.resolve import merge_fixed_params
-from tengri.parameters.timing import reference_timing_fracs
 
 pytestmark = pytest.mark.regression_bug
 
@@ -95,7 +94,6 @@ def _resolved_params(m):
     p = merge_fixed_params(spec, dict(spec.sample(jax.random.PRNGKey(0))))
     ref_z = reference_redshift(m)
     p["redshift"] = ref_z
-    p = reference_timing_fracs(spec, p, ref_z)
     p = {**reference_history_params(m, redshift=ref_z), **p}
     p["neb_dig_frac"] = 0.0
     return p

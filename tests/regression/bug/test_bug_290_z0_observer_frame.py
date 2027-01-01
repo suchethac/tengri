@@ -30,7 +30,7 @@ def test_predict_photometry_z0_returns_finite_fluxes():
     )
     obs = tengri.Observation(photometry=tengri.Photometry(filters=curves))
     try:
-        ssp = tengri.load_ssp()
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError:
         pytest.skip("default wNE SSP not available")
 

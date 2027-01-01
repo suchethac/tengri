@@ -85,10 +85,8 @@ def _model_free_z(ssp, dust=None):
             },
             dust_attenuation=dust_config,
             dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-            # The per-age grid refuses a free redshift; these tests pin the composite grid.
             neb={
-                "type": "cue",
-                "ionizing_combine": "composite",
+                "type": "gutkin16",
                 "all_params": Fixed(DEFAULT),
                 "neb_logU": Uniform(-3.5, -2.0),
             },
@@ -118,7 +116,11 @@ def _model_catalog_z(ssp):
             },
             dust_attenuation=None,
             dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "neb_logU": Uniform(-3.5, -2.0)},
+            neb={
+                "type": "gutkin16",
+                "all_params": Fixed(DEFAULT),
+                "neb_logU": Uniform(-3.5, -2.0),
+            },
         )
 
     _CATALOG_Z_CACHE = model
@@ -141,7 +143,11 @@ def _model_fixed_z(ssp):
             },
             dust_attenuation=_TWO,
             dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "neb_logU": Uniform(-3.5, -2.0)},
+            neb={
+                "type": "gutkin16",
+                "all_params": Fixed(DEFAULT),
+                "neb_logU": Uniform(-3.5, -2.0),
+            },
         )
 
 
@@ -247,6 +253,8 @@ def test_a_runtime_redshift_is_served_by_the_grid(ssp):
     m = _model_catalog_z(ssp)
 
     assert fast_nebular_can_engage(m), "expected fast_nebular_can_engage for catalog_z"
+    with_grid = m.with_approx((*m.approx_configs, FeaturePrecomp()))
+    assert with_grid._nebular_grid_table is not None
 
 
 def test_a_fixed_redshift_is_served_from_the_grid(ssp):

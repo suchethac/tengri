@@ -112,7 +112,7 @@ is about 1.4 at 25 K and within 3% of unity at 40 K and above.
             "tau_bc": 1.0,
         }
         model = tengri.SEDModel.build(
-            tengri.load_ssp(),
+            tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
             sfh={"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT), "log_total_mass": 11.13},
             dust_attenuation=dust,
             dust_emission=dust_emission_dict,

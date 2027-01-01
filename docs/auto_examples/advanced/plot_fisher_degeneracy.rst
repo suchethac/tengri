@@ -83,7 +83,7 @@ Conroy 2013 (ARA&A, 51, 393) for SED fitting context.
     setup_style()
     warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
     FILTER_SETS = {
         "SDSS (5)": ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"],
