@@ -84,6 +84,7 @@ from tengri.inference.data_term import (
     DataTermOptions,
     build_data_args,
     line_column_decline,
+    marginal_calibration_options,
     resolve_data_term_options,
     without_lines,
 )
@@ -437,8 +438,7 @@ def split_fitter_kwargs(kwargs):
 
     The convenience surfaces (``ForwardModel.fit``, ``SEDModel.fit``) accept one
     ``**kwargs``; parameters declared by ``Fitter.__init__``, e.g.
-    ``calibration_marginalize``, ``cal_n_poly``, ``likelihood``,
-    belong to construction (spec #1320 §7 teaches them at the
+    ``likelihood``, belong to construction (spec #1320 §7 teaches them at the
     fit call), everything else to :meth:`Fitter.run`. The allowlist is derived
     from the live constructor signature so it cannot drift when the
     constructor gains parameters. Parameters the surfaces manage themselves
@@ -931,6 +931,20 @@ def _model_at_override_values(model, params_override, approx):
         and hasattr(getattr(seds[0], "sed", seds[0]), "with_approx")
     )
     if not values or not (has_tables or gets_tables):
+        # The rebuild below runs the build checks; this path does not rebuild,
+        # so we manually trigger the falling-metallicity-history check.
+        if values:
+            for s in seds:
+                sed = getattr(s, "sed", s)
+                if not (
+                    hasattr(sed, "_refuse_falling_metallicity_history") and hasattr(sed, "spec")
+                ):
+                    continue
+                spec = sed.spec
+                for name, value in values.items():
+                    if name in spec.get_fixed_values():
+                        spec = spec.with_fixed_value(name, value)
+                sed._refuse_falling_metallicity_history(spec.untied())
         return model
     if not hasattr(model, "with_fixed_values"):
         raise NotImplementedError(
@@ -1137,7 +1151,6 @@ def _photometry_grid_engages(model) -> bool:
         ``True`` when the grid serves photometry for the raw model, or for the
         Cue ``WavePrecomp`` clone of it.
     """
-    from tengri.components.nebular.nebular_grid_precompute import grid_baked_free_params
     from tengri.forward.sed_model import FeaturePrecomp, WavePrecomp
 
     if fast_nebular_can_engage(model):
@@ -1146,11 +1159,27 @@ def _photometry_grid_engages(model) -> bool:
     if state is not None and state.wave_precomp:
         # The raw model already is the WavePrecomp clone; the answer above is final.
         return False
+    # The pair, not WavePrecomp alone: without IR emission the dust keeps the grid
+    # only when FeaturePrecomp is configured (#3267).
+    return _grid_engages_on_clone(model, (WavePrecomp(), FeaturePrecomp()))
+
+
+def _grid_engages_on_clone(model, configs: tuple) -> bool:
+    """Whether the per-Q_H grid engages once ``configs`` are attached to a Cue model.
+
+    ``configs`` is what the resolvers attach, so a positive answer reuses the memoized
+    clone. A negative one is forgotten, so the probe is not kept alive by the memo.
+    """
     if not callable(getattr(model, "with_approx", None)):
         return False
     seds = _population_seds(model)
     if not _uses_pair_backend(seds):
         return False
+    from tengri.components.nebular.nebular_grid_precompute import (
+        NebularShapeDriftError,
+        grid_baked_free_params,
+    )
+
     if any(grid_baked_free_params(sed.spec) for sed in seds):
         return False
     # Cheap exits, read off the spec before any clone is built: WG00 dust and a free
@@ -1158,15 +1187,8 @@ def _photometry_grid_engages(model) -> bool:
     # answer False. Same predicate the energy-balance LUT itself uses (#2570).
     if any(sed._spec_rules_out_energy_balance_lut() for sed in seds):
         return False
-    # The pair, not WavePrecomp alone: without IR emission the dust keeps the grid
-    # only when FeaturePrecomp is configured (#3267). This is also the config the
-    # resolvers attach, so a positive answer reuses the memoized clone. A negative
-    # one is forgotten, so the probe is not kept alive by the memo.
-    pair = (WavePrecomp(), FeaturePrecomp())
-    from tengri.components.nebular.nebular_grid_precompute import NebularShapeDriftError
-
     try:
-        engages = fast_nebular_can_engage(_memoized_approx_clone(model, pair))
+        engages = fast_nebular_can_engage(_memoized_approx_clone(model, configs))
     except NebularShapeDriftError as exc:
         # #3526: the table would drift for this model's ionizing shape, so the auto
         # policy stays on the exact photometry path too, with a specific warning.
@@ -1178,11 +1200,28 @@ def _photometry_grid_engages(model) -> bool:
         # top-up, which records the reason and keeps the wave LUT (#4505).
         return True
     if not engages:
-        _forget_memoized_approx_clone(model, pair)
+        _forget_memoized_approx_clone(model, configs)
     return engages
 
 
-def _feature_precomp_can_pay(model, *, serves_line_channel: bool) -> bool:
+def _line_fit_grid_engages(model) -> bool:
+    """Whether the per-age table serves a photometry-plus-lines fit of ``model`` (#4396).
+
+    Only per-age Cue (the default ``ionizing_combine``), the mode whose line and band
+    errors were measured. The configs the model was built with are kept, so a configured
+    ``catalog_z_range`` survives.
+    """
+    from tengri.forward.sed_model import FeaturePrecomp, WavePrecomp
+
+    if not all(_is_per_age_cue(sed) for sed in _population_seds(model)):
+        return False
+    base = tuple(getattr(model, "approx_configs", ())) or (WavePrecomp(),)
+    return _grid_engages_on_clone(model, (*base, FeaturePrecomp()))
+
+
+def _feature_precomp_can_pay(
+    model, *, serves_line_channel: bool, probe_clone: bool = False
+) -> bool:
     """Whether appending ``FeaturePrecomp`` can change this fit's compiled graph.
 
     Parameters
@@ -1191,6 +1230,10 @@ def _feature_precomp_can_pay(model, *, serves_line_channel: bool) -> bool:
         The model about to be topped up.
     serves_line_channel : bool, keyword-only
         Whether this fit actually has a line-flux channel for the LUT to serve.
+    probe_clone : bool, keyword-only
+        For a line channel, also ask the model with the table attached, which may build
+        the table. The ``auto`` policy sets it for photometry-plus-lines fits; a warning
+        or a spectroscopic fit does not.
 
     Returns
     -------
@@ -1211,19 +1254,17 @@ def _feature_precomp_can_pay(model, *, serves_line_channel: bool) -> bool:
       component whose stellar energy-balance LUT is absent (shape-free attenuation,
       WG00, free redshift with a redshift-reading law) disarms it (#1281/#1748).
 
-    A Cue model therefore has exactly one lever, the photometry one, whatever
-    channels the fit carries. Treating its line channel as a second lever attached
-    a grid worth 0 compiled FLOPs on every dusty Cue line-flux fit, at a measured
-    7.2 s build and a duplicate ``compile_signature()`` (#2377).
+    A Cue model has only the grid. On a dusty model the grid engages once the pair
+    (``WavePrecomp``, ``FeaturePrecomp``) is attached, so the question is asked of the
+    clone (#4396). Where the clone does not engage either (WG00, a free curve shape),
+    the table would cost a build and save nothing (#2377).
     """
     from tengri.forward.sed_model import feature_lut_serves_line_channel
 
     if serves_line_channel:
-        # A line-flux fit keeps the raw answer: the Cue photometry pair is a
-        # photometry-only default (2026-11-06), so a dusty Cue line fit stays refused.
-        if feature_lut_serves_line_channel(model):
+        if feature_lut_serves_line_channel(model) or fast_nebular_can_engage(model):
             return True
-        return fast_nebular_can_engage(model)
+        return probe_clone and _line_fit_grid_engages(model)
     return _photometry_grid_engages(model)
 
 
@@ -1855,7 +1896,9 @@ def _resolve_batch_fit_approx(model, approx, data_type, defer_per_age: bool = Fa
                 not has_feature
                 and not _has_line_adjacent_channel(model)
                 and _feature_precomp_can_pay(
-                    model, serves_line_channel=_observation_serves_line_channel(model)
+                    model,
+                    serves_line_channel=_observation_serves_line_channel(model),
+                    probe_clone=True,
                 )
             ):
                 existing = tuple(getattr(model, "approx_configs", ()))
@@ -2322,18 +2365,6 @@ class Fitter:
         are never read and may be NaN or zero. Absent pixels are refused with a pixel
         covariance and with a user-supplied ``likelihood``. A length that does not match
         raises ``ValueError`` stating the expected length. Default ``None`` (all present).
-    calibration_marginalize : bool, optional
-        If ``True``, analytically marginalize over spectroscopic calibration
-        polynomial coefficients (Chebyshev order 1--``cal_n_poly``) when
-        computing spectroscopic log-likelihood. Only applies when
-        ``data_type`` ∈ {``"spectroscopy"``, ``"joint"``}. Follows Prospector
-        (Johnson et al. 2021). Default ``False``.
-    cal_n_poly : int, optional
-        Number of Chebyshev polynomial coefficients for calibration
-        marginalization (order 1 through ``cal_n_poly``). Default ``3``.
-    cal_prior_sigma : float, optional
-        Standard deviation of Gaussian prior on each calibration coefficient.
-        Default ``1.0``.
     compile_modes : tuple[str, ...] or str or None, optional
         Control background JIT compilation during ``__init__``. Accepted values:
 
@@ -2496,9 +2527,6 @@ class Fitter:
         data_mask=None,
         presence=None,
         line_flux_data=None,
-        calibration_marginalize=False,
-        cal_n_poly=3,
-        cal_prior_sigma=1.0,
         likelihood=None,
         auto_protocol_likelihood=True,
         use_components=False,
@@ -2634,6 +2662,7 @@ class Fitter:
         self.data_type = _resolve_data_type(data_type, model)
         self.spec = model.spec
         obs = getattr(model, "observation", None)
+        self._refuse_line_foreground_mismatch(getattr(obs, "line_fluxes", None))
         # A user likelihood owns the data layout (the library passes it the whole
         # prediction and never splits self.data), so the built-in block check must not
         # pre-empt its refusal in configure_profile_mass (#2509).
@@ -2658,10 +2687,12 @@ class Fitter:
             )
 
         # ── Calibration ────────────────────────────────────────────
-        self._calibration_marginalize = calibration_marginalize
-        self._cal_n_poly = cal_n_poly
-        self._cal_prior_sigma = cal_prior_sigma
         self._has_spectroscopy = self.data_type in ("spectroscopy", "joint")
+        (
+            self._calibration_marginalize,
+            self._cal_n_poly,
+            self._cal_prior_sigma,
+        ) = marginal_calibration_options(model if self._has_spectroscopy else None)
 
         # ── Per-fit override of Fixed values (#4373) ───────────────
         # Before anything below builds a table from the spec. The caller's own
@@ -2922,6 +2953,28 @@ class Fitter:
             return base
         return CompositeLikelihood(base, *extras)
 
+    def _refuse_line_foreground_mismatch(self, declared) -> None:
+        """Refuse line fluxes whose Milky Way correction is unstated or is not the model's.
+
+        The likelihood reads ``mw_corrected`` from the observation's own ``line_fluxes``
+        (``declared``), so a ``line_flux_data=`` override has to state the same.
+        """
+        from tengri.observation.line_flux_data import refuse_unstated_foreground
+
+        lines = declared if self._line_flux_override is None else self._line_flux_override
+        refuse_unstated_foreground(self.spec, lines, "line_fluxes")
+        if lines is None or not getattr(self.spec, "foreground_ebmv_mw", 0.0) > 0.0:
+            return
+        stated = getattr(declared, "mw_corrected", None)
+        # Without a declaration the model reddens its lines, which is right for observed fluxes.
+        if bool(lines.mw_corrected) != bool(stated):
+            raise ParameterError(
+                f"line_flux_data has mw_corrected={lines.mw_corrected}, but the observation's "
+                f"line_fluxes {'are not declared' if declared is None else f'state {stated}'}. "
+                "Build the model with Observation(line_fluxes=LineFluxData(..., "
+                f"mw_corrected={lines.mw_corrected}))."
+            )
+
     def _line_fluxes_for(self, model):
         """The line-flux config this fit scores against, for ``model``'s schema.
 
@@ -3124,7 +3177,11 @@ class Fitter:
                 "in Q_H and the fit carries no line_fluxes",
             )
         wants_lut = (
-            fits_lines and has_lines and _feature_precomp_can_pay(model, serves_line_channel=True)
+            fits_lines
+            and has_lines
+            and _feature_precomp_can_pay(
+                model, serves_line_channel=True, probe_clone=self.data_type == "photometry"
+            )
         )
         configs = (*base, FeaturePrecomp()) if wants_lut else base
         if not configs:
@@ -3206,7 +3263,11 @@ class Fitter:
         # WavePrecomp 1,933,823 -> WavePrecomp+FeaturePrecomp 405,825, a 4.77x
         # reduction, against a dust-free control that is identical to the digit
         # (251,783 either way) because the top-up has already happened there. (#2377)
-        if not _feature_precomp_can_pay(model, serves_line_channel=serves_line_channel):
+        if not _feature_precomp_can_pay(
+            model,
+            serves_line_channel=serves_line_channel,
+            probe_clone=self.data_type == "photometry",
+        ):
             # Recorded, not silent: the fit runs exact because the table cannot pay here.
             model.record_decline(
                 "approx",
@@ -3280,7 +3341,9 @@ class Fitter:
           by data type (see :meth:`_auto_approx_config`). A Cue photometry fit
           also takes ``FeaturePrecomp`` on top of ``WavePrecomp``, dusty or not:
           the predicate is evaluated on the ``WavePrecomp`` clone for a dusty
-          model (see :func:`_photometry_grid_engages`; 2026-11-06). A build-time
+          model (see :func:`_photometry_grid_engages`; 2026-11-06). Photometry fitted
+          together with line fluxes takes it too on a per-age Cue model (see
+          :func:`_line_fit_grid_engages`). A build-time
           ``approx=`` is respected, but is **topped up** with ``FeaturePrecomp``
           when a line channel is fit and it is missing, otherwise naming
           ``WavePrecomp()`` at build time would make a lines fit slower than
@@ -3417,16 +3480,15 @@ class Fitter:
             # as a defect in the caller's model.
             return
         if not _feature_precomp_can_pay(model, serves_line_channel=True):
-            # The remedy this warning names measures 1.00x here: a Cue backend's
-            # FeaturePrecomp has no line lever, and its photometry grid is disarmed
-            # (#2377). Advice you cannot act on reads as a defect in the caller's model.
+            # A dusty Cue model gets no advice here: knowing whether the table would pay
+            # takes building it, and this caller asked for a fit without it.
             return
         # Still no BARE ``fast_nebular_can_engage`` gate (#1770): on the window-LUT
         # backend the saving is the ``predict_state`` rebuild rather than the nebular
         # grid, so dust does not disarm it and the advice IS actionable there,
         # 4.77x in gradient FLOPs. The gate above is that predicate wrapped in the
         # backend question #1770 did not ask (#2377), so the #1770 case still warns
-        # while a Cue model, which has no line lever at all, no longer does.
+        # while a dusty Cue model does not.
         state = getattr(model, "approx", None)
         if state is not None and state.feature_precomp:
             return

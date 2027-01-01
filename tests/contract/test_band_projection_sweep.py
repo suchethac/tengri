@@ -151,8 +151,8 @@ def _build(request, name, convention, z_name, approx, physical=False):
             "grid": cases._synthetic_cloudy_grid(),
         }
     if name == "nebular_grid" and z_name == "free":
-        # The per-age grid declines a free redshift by design; pin the composite grid.
-        groups["neb"] = {**groups["neb"], "ionizing_combine": "composite"}
+        # The per-age grid declines a free redshift by design; use Gutkin16 instead.
+        groups["neb"] = {"type": "gutkin16", "all_params": Fixed(DEFAULT)}
     groups.setdefault("neb", {"type": "none"})
     groups.setdefault("dust_attenuation", {"type": "none"})
     return SEDModel.build(

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math as _math
 from collections.abc import Callable
-from typing import NamedTuple
+from typing import ClassVar, NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -1448,8 +1448,8 @@ class NebularBackendDefaults:
 
     A backend inherits the answer that suits it and overrides only what it
     differs on: Cue supplies the population keywords, the line-catalog keywords,
-    the derived ``neb_log_no`` and the continuum split; CloudyGrid supplies the
-    continuum split; BakedIn supplies the precompute construction.
+    the derived ``neb_log_no`` and the continuum split; CloudyGrid and Gutkin16
+    supply the continuum split; BakedIn supplies the precompute construction.
 
     ``predict_nebular_line_luminosities`` is declared, not defined: a backend
     publishes a line catalog exactly when it defines that method, and the
@@ -1464,6 +1464,10 @@ class NebularBackendDefaults:
     #: (#3683, :func:`~tengri.components.nebular.ionizing_spectrum.straight_through_clip`); the same
     #: range holds the HII query in Cue's gas-input assembly.
     trained_log_u: tuple[float, float] | None = None
+
+    #: Whether line luminosity per ionizing photon depends on the ages of the stars. A
+    #: per-Q_H table of such a backend serves only the history it was built on (#4569).
+    line_per_qh_depends_on_age: ClassVar[bool] = True
 
     @classmethod
     def precompute_check(cls, *, suppress_warning: bool) -> None:

@@ -3,8 +3,8 @@
 
 Provides a unified interface for computing AGN NLR emission using:
 
-- **cue**: Neural-network emulator (Li et al. 2025) driven by AGN ionizing
-  spectrum parameters.  This is the disc -> Cue -> NLR pipeline (Chain 2).
+- **cue**: Neural-network emulator (Li et al. 2025) driven by a power-law
+  ionizing continuum with its own slope, not by the chosen disc model.
   The recommended and default backend.
 - **feltre**: Feltre, Charlot & Gutkin (2016) CLOUDY photoionization grids.
   Parameterized by power-law slope α, log U_S, log n_H, metallicity Z, and
@@ -30,7 +30,7 @@ Feltre+2016 grid axes (BEAGLE-equivalent):
 +------------------+---------------------------+-------------------+
 | Axis             | Range                     | N points          |
 +==================+===========================+===================+
-| α (EUV slope)    | -2.0, -1.7, -1.4, -1.2   | 4 (discrete)      |
+| α (EUV slope)    | -2.0, -1.7, -1.4, -1.2   | 4 (continuous)    |
 +------------------+---------------------------+-------------------+
 | log U_S          | -5.0 to -1.0              | 9 (continuous)    |
 +------------------+---------------------------+-------------------+
@@ -38,7 +38,7 @@ Feltre+2016 grid axes (BEAGLE-equivalent):
 +------------------+---------------------------+-------------------+
 | Z (metallicity)  | 0.0001 to 0.07            | 16 (continuous)   |
 +------------------+---------------------------+-------------------+
-| ξ_d (dust/metal) | 0.1, 0.3, 0.5             | 3 (discrete)      |
+| ξ_d (dust/metal) | 0.1, 0.3, 0.5             | 3 (continuous)    |
 +------------------+---------------------------+-------------------+
 | **Total**        | 4 × 9 × 3 × 16 × 3        | **5,184 models**  |
 +------------------+---------------------------+-------------------+
@@ -63,8 +63,8 @@ following Charlot & Longhetti (2001).
 This is very different from Cue's 7-parameter ionizing SED description:
 Cue uses 4 segment slopes (``ionspec_index1..4``) in wavelength space plus
 3 log-luminosity ratios between adjacent segments (``ionspec_logLratio1..3``).
-Cue can represent an arbitrary broken power-law, while Feltre is restricted to
-4 choices of a single UV slope.
+Cue can represent an arbitrary broken power-law, while Feltre has a single UV
+slope, interpolated between 4 tabulated values.
 
 Cue vs Feltre+2016 comparison:
 
@@ -72,10 +72,10 @@ Cue vs Feltre+2016 comparison:
 | Feature                    | Feltre+2016 (BEAGLE)      | Cue (tengri default)      |
 +============================+===========================+===========================+
 | Ionizing SED shape         | Single power-law f_ν ~    | 4-segment broken power-   |
-|                            | ν^α; 4 discrete α values  | law; 7 continuous params  |
+|                            | ν^α; one free slope       | law; 7 continuous params  |
 +----------------------------+---------------------------+---------------------------+
-| Free α / slope values      | 4 grid points (-2,-1.7,   | fully continuous via NN   |
-|                            | -1.4,-1.2); nearest-nbr   | interpolation             |
+| Free α / slope values      | continuous; PCHIP between | fully continuous via NN   |
+|                            | -2, -1.7, -1.4 and -1.2   | interpolation             |
 +----------------------------+---------------------------+---------------------------+
 | N emission lines           | 20                        | ~271                      |
 +----------------------------+---------------------------+---------------------------+
@@ -83,9 +83,9 @@ Cue vs Feltre+2016 comparison:
 +----------------------------+---------------------------+---------------------------+
 | UV line coverage           | limited (UV-optical)      | UV to NIR                 |
 +----------------------------+---------------------------+---------------------------+
-| JAX / JIT                  | yes (triweight interp.)   | yes (neural network)      |
+| JAX / JIT                  | yes (PCHIP lookup)        | yes (neural network)      |
 +----------------------------+---------------------------+---------------------------+
-| Differentiable             | yes (C² triweight)        | yes (smooth NN)           |
+| Differentiable             | yes (C¹ PCHIP)            | yes (smooth NN)           |
 +----------------------------+---------------------------+---------------------------+
 | C/O axis                   | no                        | yes (gas_logco)           |
 +----------------------------+---------------------------+---------------------------+
@@ -118,13 +118,13 @@ newer than Feltre+2016 (c13.03).  Key structural differences:
 |                            |                           | 0.5] (type-1 / type-2)   |
 +----------------------------+---------------------------+---------------------------+
 | Ionizing SED               | single power-law α        | emergent from BH+disc     |
-|                            | (4 discrete values)       | Shakura-Sunyaev spectrum  |
+|                            | (4 tabulated values)      | Shakura-Sunyaev spectrum  |
 +----------------------------+---------------------------+---------------------------+
 | Metallicity axis           | 16 Z values               | 2 pts (test); prod TBD    |
 +----------------------------+---------------------------+---------------------------+
 | Normalization (lines)      | erg/s per L_acc=10^45     | W per bolometric L_bol    |
 +----------------------------+---------------------------+---------------------------+
-| JAX / JIT in tengri        | yes (FeltreNLRBackend)    | not yet integrated        |
+| JAX / JIT in tengri        | yes (FeltreNLRBackend)    | yes (nlr='synthesizer')   |
 +----------------------------+---------------------------+---------------------------+
 
 The Synthesizer test grids (2-point per axis, 19 MB each) are at
@@ -403,8 +403,8 @@ def agn_nlr_cue(
 ) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Compute AGN NLR emission using the Cue neural-network emulator.
 
-    This is the disc → Cue → NLR pipeline: the AGN power-law ionizing
-    spectrum is parameterized and fed to the Cue emulator to predict
+    The ionizing continuum is a power law of slope ``alpha_pl``, not the chosen
+    disc model. It is parameterized and fed to the Cue emulator to predict
     physically consistent nebular line emission from AGN-ionized gas.
 
     Parameters
@@ -611,6 +611,48 @@ def _synthesizer_line_ids_by_wavelength(ids, wavelengths) -> tuple[str, ...]:
 #: Solar mass of the Synthesizer grids [kg]: their ``mass[0]`` is exactly 1e8 Msun with it.
 SYNTHESIZER_M_SUN_KG = 1.98841586e30
 
+#: Older axis name tengri reads -> plural name current Synthesizer downloads use for the
+#: same axis (identical values, units and order).
+_SYNTHESIZER_AXIS_NEW_NAMES = {
+    "mass": "masses",
+    "accretion_rate_eddington": "accretion_rates_eddington",
+    "cosine_inclination": "cosine_inclinations",
+    "metallicities": "metallicities",
+    "ionisation_parameter": "ionisation_parameters",
+    "hydrogen_density": "hydrogen_densities",
+}
+
+
+def read_synthesizer_axis(f, name: str) -> np.ndarray:
+    """Read one axis of a Synthesizer AGN grid as float64.
+
+    Parameters
+    ----------
+    f : h5py.File
+        Open grid file with an ``axes`` group.
+    name : str
+        Older axis name (a key of ``_SYNTHESIZER_AXIS_NEW_NAMES``).
+
+    Returns
+    -------
+    ndarray
+        The axis values, read from ``axes/<name>`` or else ``axes/<plural name>``.
+
+    Raises
+    ------
+    KeyError
+        If the file holds neither name.
+    """
+    axes = f["axes"]
+    new_name = _SYNTHESIZER_AXIS_NEW_NAMES[name]
+    if name in axes:
+        key = name
+    elif new_name in axes:
+        key = new_name
+    else:
+        raise KeyError(f"Synthesizer AGN grid has no axis '{name}' or '{new_name}' under axes/.")
+    return np.asarray(axes[key][:], dtype=np.float64)
+
 
 def _load_synthesizer_nlr_grid(filepath: str | Path) -> SynthesizerGridData:
     """Load Synthesizer CLOUDY c23.01 AGN NLR grid from HDF5.
@@ -652,12 +694,12 @@ def _load_synthesizer_nlr_grid(filepath: str | Path) -> SynthesizerGridData:
     # arrays: the masses [kg] and the 1e-99 line floor do not fit in float32.
     with h5py.File(filepath, "r") as f:
         # Load axes: order from root attributes is preserved in the grid
-        mass_kg = np.asarray(f["axes"]["mass"][:], dtype=np.float64)
-        eddington = np.asarray(f["axes"]["accretion_rate_eddington"][:], dtype=np.float64)
-        cosine_inc = np.asarray(f["axes"]["cosine_inclination"][:], dtype=np.float64)
-        metallicities = np.asarray(f["axes"]["metallicities"][:], dtype=np.float64)
-        ionU = np.asarray(f["axes"]["ionisation_parameter"][:], dtype=np.float64)
-        nH = np.asarray(f["axes"]["hydrogen_density"][:], dtype=np.float64)
+        mass_kg = read_synthesizer_axis(f, "mass")
+        eddington = read_synthesizer_axis(f, "accretion_rate_eddington")
+        cosine_inc = read_synthesizer_axis(f, "cosine_inclination")
+        metallicities = read_synthesizer_axis(f, "metallicities")
+        ionU = read_synthesizer_axis(f, "ionisation_parameter")
+        nH = read_synthesizer_axis(f, "hydrogen_density")
 
         # Convert to log10 where appropriate. The grid stores BH mass in kg; the
         # backend's API uses log10(M_sun) (and its defaults assume it), so convert

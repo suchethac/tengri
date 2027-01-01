@@ -101,13 +101,9 @@ BENCHMARK_SCRIPTS: dict[str, tuple[str, str]] = {
         "benchmark_precompute_analytic.py",
         "Analytic precompute lookup vs full-spectrum integration.",
     ),
-    "precompute_quad": (
-        "benchmark_precompute_quad.py",
-        "Quadrature precompute: accuracy vs grid resolution.",
-    ),
     "ztable_interp": (
         "benchmark_ztable_interp.py",
-        "Metallicity-table interpolation kernel timing.",
+        "Redshift-table interpolation accuracy.",
     ),
 }
 
@@ -266,7 +262,7 @@ def _health_check() -> int:
     if ssp_path is None:
         _print_header("forward-model timing")
         print("  (skipped: no SSP grid found under data/ or $TENGRI_DATA_DIR;")
-        print("   run `python -c 'import tengri; tengri.download_ssp()'` to fetch one.)")
+        print("   tengri.list_known_ssps() lists the grids tengri.download_ssp(name) fetches.)")
         print()
         return 1
 

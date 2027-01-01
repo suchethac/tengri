@@ -44,19 +44,21 @@ chains, mock catalogs), use the JIT-compatible group methods instead:
     # Batch of 10,000 parameter sets
     params_batch = spec.sample_batch(jax.random.PRNGKey(0), n=10_000)
 
-    # vmap over SFH quantities, returns SFHQuantities with shape (10000,)
-    sfh_fn = jax.vmap(model.predict_sfh_quantities)
+    # vmap over a derived property, returns JAX scalars of shape (10000,)
+    sfh_fn = jax.vmap(lambda p: model.predict_properties(p, names=("stellar_mass",)))
     sfh_batch = sfh_fn(params_batch)
-    sfh_batch.stellar_mass  # shape (10000,)
+    sfh_batch["stellar_mass"]  # shape (10000,)
 
-    # vmap over SED quantities, returns SEDQuantities
-    sed_fn = jax.vmap(model.predict_sed_quantities)
+    # vmap over several SED quantities at once
+    sed_fn = jax.vmap(
+        lambda p: model.predict_properties(p, names=("m_uv", "dn4000", "uv_slope_beta"))
+    )
     sed_batch = sed_fn(params_batch)
-    sed_batch.m_uv  # shape (10000,)
+    sed_batch["m_uv"]  # shape (10000,)
 
 The lazy :class:`Prediction` object is NOT JIT-compatible (it uses
 Python-level caching). For inference loops and batches, always use
-the JIT-compatible methods (``predict_sfh_quantities``, etc.).
+the JIT-compatible :meth:`SEDModel.predict_properties` (``names=``).
 
 Caching hierarchy
 -----------------
@@ -82,7 +84,6 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri._deprecated import UNSET, resolve_renamed_flag
 from tengri._mapping import ReadOnlyPropertyMapping
 from tengri.forward.line_catalog import join_line_catalog, line_contributors
 
@@ -204,14 +205,15 @@ class SFHQuantities(NamedTuple):
 
     Returns
     -------
-    This is a NamedTuple (JAX pytree) returned by
-    :meth:`SEDModel.predict_sfh_quantities`.
+    This is a NamedTuple (JAX pytree) built by
+    :func:`tengri.forward.state_to_sfh_quantities`.
 
     Notes
     -----
     JAX-compatible array container. All fields are JAX arrays compatible with
-    ``jax.jit`` and ``jax.vmap``. Returned by :meth:`SEDModel.predict_sfh_quantities`
-    and :attr:`Prediction.sfh` when accessed.
+    ``jax.jit`` and ``jax.vmap``. The lazy user-facing equivalent is
+    :attr:`Prediction.sfh`; the JIT/batch surface is
+    :meth:`SEDModel.predict_properties`.
 
     Examples
     --------
@@ -281,14 +283,15 @@ class SEDQuantities(NamedTuple):
 
     Returns
     -------
-    This is a NamedTuple (JAX pytree) returned by
-    :meth:`SEDModel.predict_sed_quantities`.
+    This is a NamedTuple (JAX pytree) built by
+    :func:`tengri.forward.state_to_sed_quantities`.
 
     Notes
     -----
     JAX-compatible array container. All fields are JAX arrays compatible with
-    ``jax.jit`` and ``jax.vmap``. Returned by :meth:`SEDModel.predict_sed_quantities`
-    and :attr:`Prediction.sed` when accessed.
+    ``jax.jit`` and ``jax.vmap``. The lazy user-facing equivalent is
+    :attr:`Prediction.sed`; the JIT/batch surface is
+    :meth:`SEDModel.predict_properties`.
 
     Examples
     --------
@@ -323,8 +326,7 @@ class SEDQuantities(NamedTuple):
 class EmissionLines(NamedTuple):
     """Emission line luminosities, headline survey lines plus the full backend catalog.
 
-    **Units: every field is in erg/s.** This is the NamedTuple returned by
-    :meth:`SEDModel.predict_emission_lines` and built by
+    **Units: every field is in erg/s.** This is the NamedTuple built by
     :func:`tengri.forward.state_to_emission_lines`. It is not the
     :attr:`Prediction.lines` accessor, whose headline fields are in L_sun
     (:class:`LineProperties`).
@@ -378,8 +380,8 @@ class EmissionLines(NamedTuple):
 
     Returns
     -------
-    This is a NamedTuple (JAX pytree) returned by
-    :meth:`SEDModel.predict_emission_lines`.
+    This is a NamedTuple (JAX pytree) built by
+    :func:`tengri.forward.state_to_emission_lines`.
 
     Notes
     -----
@@ -391,9 +393,9 @@ class EmissionLines(NamedTuple):
     --------
     .. code-block:: python
 
-        lines = model.predict_emission_lines(params)  # EmissionLines, erg/s
-        print(float(lines.halpha))  # H-alpha luminosity [erg/s]
-        print(float(lines.oiii_5007))  # [OIII] 5007 Å luminosity [erg/s]
+        lines = model.predict(params).lines  # LineProperties, headline [Lsun]
+        print(float(lines.halpha))  # H-alpha luminosity [Lsun]
+        print(float(lines.oiii_5007))  # [OIII] 5007 Å luminosity [Lsun]
         # BPT diagram
         bpt_x = float(lines.nii_6584 / lines.halpha)
         bpt_y = float(lines.oiii_5007 / lines.hbeta)
@@ -530,14 +532,14 @@ class DerivedQuantities(NamedTuple):
 
     Returns
     -------
-    This is a NamedTuple (JAX pytree) returned by
-    :meth:`SEDModel.predict_derived`.
+    This is a NamedTuple (JAX pytree) of derived quantities, accessed via
+    ``model.predict(params).properties``.
 
     Notes
     -----
     JAX-compatible array container combining :class:`SFHQuantities` and
     :class:`SEDQuantities`. Compatible with ``jax.jit`` and ``jax.vmap``.
-    Returned by :meth:`SEDModel.predict_derived`.
+    Accessed via ``model.predict(params).properties``.
 
     Examples
     --------
@@ -608,7 +610,7 @@ class SFHProperties(_CachedBase):
     JAX-compatible array container. Properties are lazy-cached within a
     :class:`Prediction` object. Returned by :attr:`Prediction.sfh`.
     Not JIT-compatible (uses Python caching). For batch computation, use
-    JIT-compatible methods :meth:`SEDModel.predict_sfh_quantities` instead.
+    :meth:`SEDModel.predict_properties` with ``names=`` instead.
 
     Examples
     --------
@@ -823,7 +825,7 @@ class SEDProperties(_CachedBase):
     JAX-compatible array container. Properties are lazy-cached within a
     :class:`Prediction` object. Returned by :attr:`Prediction.sed`.
     Not JIT-compatible (uses Python caching). For batch computation,
-    use JIT-compatible methods :meth:`SEDModel.predict_sed_quantities`.
+    use :meth:`SEDModel.predict_properties` with ``names=``.
 
     Examples
     --------
@@ -1207,7 +1209,7 @@ class LineProperties(_CachedBase):
     JAX-compatible array container. Properties are lazy-cached within a
     :class:`Prediction` object. Returned by :attr:`Prediction.lines`.
     Not JIT-compatible (uses Python caching). For batch computation,
-    use JIT-compatible methods :meth:`SEDModel.predict_emission_lines`.
+    use JIT-compatible methods :meth:`SEDModel.predict_properties`.
 
     Examples
     --------
@@ -2451,7 +2453,7 @@ class Prediction:
         self._ensure_sed()
         return self._cache["sed_total"]
 
-    def photometry(self, filters=None, approx=False, *, fast=UNSET):
+    def photometry(self, filters=None, approx=False):
         r"""Observed-frame photometric flux densities.
 
         Integrates the model SED through each filter and applies the cosmological
@@ -2475,8 +2477,6 @@ class Prediction:
             when the model was built with ``approx=WavePrecomp(...)``. If
             `filters` is also provided, raises ValueError. Default: False
             (exact path).
-        fast : bool, optional
-            Deprecated spelling of `approx`. Removed in v1.0.
 
         Returns
         -------
@@ -2490,9 +2490,6 @@ class Prediction:
             ``approx=True`` is requested, or if both `filters` and ``approx=True``.
         ValueError
             If no photometry is configured on the model.
-        TypeError
-            If both `approx` and the deprecated `fast` are passed with
-            contradictory values.
 
         Notes
         -----
@@ -2540,13 +2537,6 @@ class Prediction:
         >>> phot_custom.shape
         (2,)
         """
-        approx = resolve_renamed_flag(
-            approx,
-            fast,
-            old_name="fast",
-            new_name="approx",
-            caller="Prediction.photometry",
-        )
         # A model built without an observation is a valid rest-frame-only model
         # (pred.rest_sed(), pred.stellar_mass, ... all work), but has nothing to
         # project photometry onto. Name the fix instead of crashing with a bare
@@ -2639,7 +2629,7 @@ class Prediction:
             self._ensure_state(), self._params, self._model.observation.photometry
         )
 
-    def magnitudes(self, filters=None, approx=False, *, fast=UNSET):
+    def magnitudes(self, filters=None, approx=False):
         r"""AB magnitudes through filters.
 
         Computes AB magnitudes by converting observed flux densities from
@@ -2656,8 +2646,6 @@ class Prediction:
             `filters` is also provided, raises ValueError. Default: False
             (exact path). See :meth:`photometry` for the measured size of the
             approximation.
-        fast : bool, optional
-            Deprecated spelling of `approx`. Removed in v1.0.
 
         Returns
         -------
@@ -2671,9 +2659,6 @@ class Prediction:
             ``approx=True`` is requested, or if both `filters` and ``approx=True``.
         ValueError
             If no photometry is configured on the model.
-        TypeError
-            If both `approx` and the deprecated `fast` are passed with
-            contradictory values.
 
         Notes
         -----
@@ -2703,19 +2688,10 @@ class Prediction:
         """
         from tengri.utils.magnitudes import fnu_to_ab_mag
 
-        # Resolved here rather than forwarded, so the DeprecationWarning names
-        # ``magnitudes`` (what the user called) and not ``photometry``.
-        approx = resolve_renamed_flag(
-            approx,
-            fast,
-            old_name="fast",
-            new_name="approx",
-            caller="Prediction.magnitudes",
-        )
         fnu = self.photometry(filters=filters, approx=approx)
         return fnu_to_ab_mag(fnu)
 
-    def spectrum(self, wave_obs=None, approx=False, *, fast=UNSET):
+    def spectrum(self, wave_obs=None, approx=False):
         r"""Instrument-grid, LSF-convolved spectrum.
 
         Computes the observed-frame spectrum at the instrument wavelength grid,
@@ -2730,8 +2706,6 @@ class Prediction:
             If True, use the build-time ``SpectrumPrecomp`` approximation. Only
             valid when the model was built with ``approx=SpectrumPrecomp(...)``.
             Default False (exact).
-        fast : bool, optional
-            Deprecated spelling of `approx`. Removed in v1.0.
 
         Returns
         -------
@@ -2743,9 +2717,6 @@ class Prediction:
         ValueError
             If no spectroscopy is configured on the model, or if ``approx=True``
             on a model not built with ``approx=SpectrumPrecomp(...)``.
-        TypeError
-            If both `approx` and the deprecated `fast` are passed with
-            contradictory values.
 
         Notes
         -----
@@ -2767,13 +2738,6 @@ class Prediction:
         >>> spec.shape
         (2048,)
         """
-        approx = resolve_renamed_flag(
-            approx,
-            fast,
-            old_name="fast",
-            new_name="approx",
-            caller="Prediction.spectrum",
-        )
         if self._model.observation is None or self._model.observation.spectroscopy is None:
             raise ValueError(
                 "No spectroscopy is configured on the model. "
@@ -2875,7 +2839,7 @@ class Prediction:
             sed = sed * 2.0**100
         if wave is None:
             return sed
-        # Same interpolation the deprecated predict_rest_sed(wave=...) used, so
+        # Same interpolation the removed SEDModel rest-SED method used, so
         # migrating a call site changes no number.
         return jnp.interp(jnp.asarray(wave), state.wave, sed)
 
@@ -2958,8 +2922,8 @@ class Prediction:
         costs one forward pass total, not one per call.
 
         ``wave_obs`` is OBSERVED-frame, matching this SED's own axis
-        (:attr:`wave_obs`) and :meth:`spectrum`. The deprecated
-        ``model.predict_obs_sed(params, wave=...)`` took a *rest*-frame grid
+        (:attr:`wave_obs`) and :meth:`spectrum`. The removed ``SEDModel``
+        observed-SED method took a *rest*-frame grid
         and redshifted it, an observed-frame result with a rest-frame
         argument. That asymmetry was a footgun; it is not reproduced here.
         """

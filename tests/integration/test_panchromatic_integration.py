@@ -30,7 +30,6 @@ import numpy as np
 import pytest
 
 from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
-from tengri.forward.result import SEDResult
 from tengri.forward.sed_model import SEDModel
 from tengri.observation.filters import load_filter_set
 from tengri.parameters.parameters import Parameters
@@ -127,11 +126,10 @@ class TestFullPanchromaticSED:
 
     def test_sed_finite_positive(self, dusty_sfg_model, dusty_params):
         """Full panchromatic SED must be finite and mostly positive."""
-        result = dusty_sfg_model.predict_rest_sed(dusty_params)
-        assert isinstance(result, SEDResult)
-        chex.assert_tree_all_finite(result.sed)
+        pred = dusty_sfg_model.predict(dusty_params)
+        chex.assert_tree_all_finite(pred.rest_sed())
         # Allow a few zero pixels at extreme wavelengths
-        frac_positive = float(jnp.mean(result.sed > 0))
+        frac_positive = float(jnp.mean(pred.rest_sed() > 0))
         assert frac_positive > 0.9, f"Only {frac_positive:.1%} positive pixels"
 
     def test_photometry_physical_range(self, dusty_sfg_model, dusty_params):
@@ -336,14 +334,14 @@ class TestRadioXrayIntegration:
     def test_radio_extends_sed_to_long_wavelengths(self, radio_xray_model, base_params):
         """With radio=True, the SED grid must extend to λ > 1e7 Å (>1mm)."""
         params = base_params
-        result = radio_xray_model.predict_rest_sed(params)
+        pred = radio_xray_model.predict(params)
 
-        max_wave = float(jnp.max(result.wavelength))
+        max_wave = float(jnp.max(pred.wave_rest))
         assert max_wave > 1e7, f"Radio SED grid max λ = {max_wave:.1e} Å, expected > 1e7 Å (1mm)"
 
         # Radio regime: λ > 1e7 Å should have nonzero flux
-        radio_mask = result.wavelength > 1e7
-        radio_flux = result.sed[radio_mask]
+        radio_mask = pred.wave_rest > 1e7
+        radio_flux = pred.rest_sed()[radio_mask]
         assert float(jnp.sum(radio_flux > 0)) > 10, (
             "Radio emission should populate many pixels above 1mm"
         )
@@ -351,14 +349,14 @@ class TestRadioXrayIntegration:
     def test_xray_extends_sed_to_short_wavelengths(self, radio_xray_model, base_params):
         """With xray=True, the SED grid must extend to λ < 10 Å (>1 keV)."""
         params = base_params
-        result = radio_xray_model.predict_rest_sed(params)
+        pred = radio_xray_model.predict(params)
 
-        min_wave = float(jnp.min(result.wavelength))
+        min_wave = float(jnp.min(pred.wave_rest))
         assert min_wave < 10.0, f"X-ray SED grid min λ = {min_wave:.1f} Å, expected < 10 Å"
 
         # X-ray regime: λ < 10 Å should have nonzero flux
-        xray_mask = result.wavelength < 10.0
-        xray_flux = result.sed[xray_mask]
+        xray_mask = pred.wave_rest < 10.0
+        xray_flux = pred.rest_sed()[xray_mask]
         assert float(jnp.sum(xray_flux > 0)) > 3, (
             "X-ray emission should populate pixels below 10 Å"
         )
@@ -370,9 +368,9 @@ class TestRadioXrayIntegration:
         For SFR=10 Msun/yr with default q_ir, L_1.4GHz ~ 1e29 erg/s/Hz.
         """
         params = base_params
-        result = radio_xray_model.predict_rest_sed(params)
-        wave = np.asarray(result.wavelength)
-        sed = np.asarray(result.sed)
+        pred = radio_xray_model.predict(params)
+        wave = np.asarray(pred.wave_rest)
+        sed = np.asarray(pred.rest_sed())
 
         # L_nu at 1.4 GHz (21 cm = 2.14e9 Å)
         idx_14ghz = np.argmin(np.abs(wave - 2.14e9))
@@ -390,9 +388,9 @@ class TestRadioXrayIntegration:
         At SFR=10 Msun/yr: L_X(2-10 keV) ~ 2.6e40 erg/s.
         """
         params = base_params
-        result = radio_xray_model.predict_rest_sed(params)
-        wave = np.asarray(result.wavelength)
-        sed = np.asarray(result.sed)
+        pred = radio_xray_model.predict(params)
+        wave = np.asarray(pred.wave_rest)
+        sed = np.asarray(pred.rest_sed())
 
         # Integrate 2-10 keV (λ: 1.24 - 6.20 Å)
         xray_mask = (wave > 1.0) & (wave < 7.0)
@@ -428,18 +426,19 @@ class TestRadioXrayIntegration:
             spec_stellar,
             radio_xray_model.ssp_data,
         )
-        sed_full = radio_xray_model.predict_rest_sed(params)
+        pred_full = radio_xray_model.predict(params)
         # ``m_stellar`` declares neither X-ray offset; the extra keys are inert
         # on this surface, as the same pairing in test_radio_zero_in_optical
         # has always relied on.
-        sed_stellar = m_stellar.predict_rest_sed(params)
+        pred_stellar = m_stellar.predict(params)
+        sed_stellar = pred_stellar.rest_sed()
 
         # In the optical (4000-7000 Å), both should be similar
-        opt_mask_full = (sed_full.wavelength > 4000) & (sed_full.wavelength < 7000)
-        opt_mask_star = (sed_stellar.wavelength > 4000) & (sed_stellar.wavelength < 7000)
+        opt_mask_full = (pred_full.wave_rest > 4000) & (pred_full.wave_rest < 7000)
+        opt_mask_star = (pred_stellar.wave_rest > 4000) & (pred_stellar.wave_rest < 7000)
 
-        l_opt_full = float(jnp.mean(sed_full.sed[opt_mask_full]))
-        l_opt_star = float(jnp.mean(sed_stellar.sed[opt_mask_star]))
+        l_opt_full = float(jnp.mean(pred_full.rest_sed()[opt_mask_full]))
+        l_opt_star = float(jnp.mean(sed_stellar[opt_mask_star]))
 
         # Optical should agree within 20% (radio/xray negligible there)
         ratio = l_opt_full / l_opt_star
@@ -452,9 +451,9 @@ class TestRadioXrayIntegration:
         Measure slope between 150 MHz and 1.4 GHz.
         """
         params = base_params
-        result = radio_xray_model.predict_rest_sed(params)
-        wave = np.asarray(result.wavelength)
-        sed = np.asarray(result.sed)
+        pred = radio_xray_model.predict(params)
+        wave = np.asarray(pred.wave_rest)
+        sed = np.asarray(pred.rest_sed())
 
         # 150 MHz = 2e9 Å, 1.4 GHz = 2.14e8 Å (wait: nu=c/lambda)
         # 150 MHz: lambda = 3e18/1.5e8 = 2e10 Å
@@ -479,9 +478,9 @@ class TestRadioXrayIntegration:
         q_TIR = log10(L_TIR / (3.75e12 * L_1.4GHz)).
         """
         params = base_params
-        result = radio_xray_model.predict_rest_sed(params)
-        wave = np.asarray(result.wavelength)
-        sed = np.asarray(result.sed)
+        pred = radio_xray_model.predict(params)
+        wave = np.asarray(pred.wave_rest)
+        sed = np.asarray(pred.rest_sed())
 
         # L_TIR: integrate 8-1000 um (8e4 - 1e7 Å)
         ir_mask = (wave > 8e4) & (wave < 1e7)
@@ -506,9 +505,9 @@ class TestRadioXrayIntegration:
         plus exponential cutoff above E_cut. So soft > hard.
         """
         params = base_params
-        result = radio_xray_model.predict_rest_sed(params)
-        wave = np.asarray(result.wavelength)
-        sed = np.asarray(result.sed)
+        pred = radio_xray_model.predict(params)
+        wave = np.asarray(pred.wave_rest)
+        sed = np.asarray(pred.rest_sed())
 
         # 2 keV → λ = 12398.4/2000 = 6.2 Å
         # 10 keV → λ = 12398.4/10000 = 1.24 Å
@@ -534,9 +533,9 @@ class TestRadioXrayIntegration:
         HMXB should be comparable or larger.
         """
         params = base_params
-        result = radio_xray_model.predict_rest_sed(params)
-        wave = np.asarray(result.wavelength)
-        sed = np.asarray(result.sed)
+        pred = radio_xray_model.predict(params)
+        wave = np.asarray(pred.wave_rest)
+        sed = np.asarray(pred.rest_sed())
 
         # Check that X-ray emission exists and is substantial
         # L_nu at 2 keV for L_X = 2.6e40 erg/s spread over ~2e18 Hz ≈ 1e22 erg/s/Hz
@@ -553,7 +552,7 @@ class TestRadioXrayIntegration:
         The radio mask in radio.py only activates at λ > ~1e7 Å.
         """
         params = base_params
-        result = radio_xray_model.predict_rest_sed(params)
+        pred = radio_xray_model.predict(params)
 
         # Build stellar-only model for comparison
         spec_stellar = Parameters(
@@ -572,16 +571,17 @@ class TestRadioXrayIntegration:
             redshift=0.01,
         )
         m_stellar = SEDModel(spec_stellar, radio_xray_model.ssp_data)
-        sed_stellar = m_stellar.predict_rest_sed(params)
+        pred_stellar = m_stellar.predict(params)
+        sed_stellar = pred_stellar.rest_sed()
 
         # In the optical (5000-7000 Å), radio+xray model should match stellar
-        wave_full = np.asarray(result.wavelength)
-        wave_star = np.asarray(sed_stellar.wavelength)
+        wave_full = np.asarray(pred.wave_rest)
+        wave_star = np.asarray(pred_stellar.wave_rest)
         opt_full = (wave_full > 5000) & (wave_full < 7000)
         opt_star = (wave_star > 5000) & (wave_star < 7000)
 
-        l_opt_full = float(np.mean(np.asarray(result.sed)[opt_full]))
-        l_opt_star = float(np.mean(np.asarray(sed_stellar.sed)[opt_star]))
+        l_opt_full = float(np.mean(np.asarray(pred.rest_sed())[opt_full]))
+        l_opt_star = float(np.mean(np.asarray(sed_stellar)[opt_star]))
 
         # Optical should be dominated by stellar, radio/xray negligible
         np.testing.assert_allclose(
@@ -717,9 +717,9 @@ class TestDerivedQuantityRanges:
         pred = milky_way_model.predict({})
         mstar = float(pred.sfh.stellar_mass)
 
-        result = milky_way_model.predict_rest_sed({})
-        wave = np.asarray(result.wavelength)
-        sed = np.asarray(result.sed)
+        pred_rest = milky_way_model.predict({})
+        wave = np.asarray(pred_rest.wave_rest)
+        sed = np.asarray(pred_rest.rest_sed())
         mask = (wave > 5900) & (wave < 6500)
         l_r = float(np.mean(sed[mask]))
 

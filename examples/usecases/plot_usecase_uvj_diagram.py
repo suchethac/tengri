@@ -46,7 +46,7 @@ def _sample_population(model, spec, n: int, seed: int) -> np.ndarray:
     return out
 
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 # Rest-frame UVJ: Johnson U/V + 2MASS J. z=0.01 keeps colors rest-frame
 # (1% shift) while avoiding D_L → 0 singularity at z=0.

@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Survey-published zero-point corrections for photometric fluxes.
+"""Zero-point corrections for photometric fluxes.
 
-Each entry: (survey, release, filter) -> magnitude offset (mag) and
-fractional systematic (dimensionless). Applied as:
-    flux_corrected = flux * 10**(-0.4 * mag_offset)
-    err_corrected = sqrt(err**2 + (frac_sys * flux_corrected)**2)
+tengri ships no survey zero-point table: pass your own ``ZeropointEntry``
+entries, one per filter, to ``apply_zeropoints``.
 
-NOTE: All numerical values in this registry are placeholders pending human
-verification against the published survey calibration notes. See the source
-string in each entry for verification status.
+Each entry holds a magnitude offset (mag) and a fractional systematic
+(dimensionless), applied as:
+    factor = 10**(-0.4 * mag_offset)
+    flux_corrected = flux * factor
+    err_corrected = sqrt((err * factor)**2 + (fractional_sys_err * flux_corrected)**2)
 """
 
 from __future__ import annotations
@@ -45,8 +45,8 @@ class ZeropointEntry:
 
     Notes
     -----
-    The `frozen=True` parameter makes this dataclass immutable, preventing
-    accidental mutations of registry entries.
+    The `frozen=True` parameter makes this dataclass immutable, so an entry
+    cannot be changed after it is built.
     """
 
     survey: str
@@ -55,264 +55,6 @@ class ZeropointEntry:
     mag_offset: float = 0.0
     fractional_sys_err: float = 0.0
     source: str = ""
-
-
-# ─────────────────────────────────────────────────────────────────────────
-# Zero-point registry (placeholder values, all pending verification)
-# ─────────────────────────────────────────────────────────────────────────
-
-ZEROPOINT_REGISTRY: list[ZeropointEntry] = [
-    # JADES DR5 NIRCam broadband filters
-    # All values placeholder: verify against JADES DR5 photometry notes
-    ZeropointEntry(
-        survey="JADES",
-        release="DR5",
-        filter_name="F090W",
-        mag_offset=0.0,
-        fractional_sys_err=0.02,
-        source="placeholder (needs JADES DR5 verification)",
-    ),
-    ZeropointEntry(
-        survey="JADES",
-        release="DR5",
-        filter_name="F115W",
-        mag_offset=0.0,
-        fractional_sys_err=0.02,
-        source="placeholder (needs JADES DR5 verification)",
-    ),
-    ZeropointEntry(
-        survey="JADES",
-        release="DR5",
-        filter_name="F150W",
-        mag_offset=0.0,
-        fractional_sys_err=0.02,
-        source="placeholder (needs JADES DR5 verification)",
-    ),
-    ZeropointEntry(
-        survey="JADES",
-        release="DR5",
-        filter_name="F200W",
-        mag_offset=0.0,
-        fractional_sys_err=0.02,
-        source="placeholder (needs JADES DR5 verification)",
-    ),
-    ZeropointEntry(
-        survey="JADES",
-        release="DR5",
-        filter_name="F277W",
-        mag_offset=0.0,
-        fractional_sys_err=0.02,
-        source="placeholder (needs JADES DR5 verification)",
-    ),
-    ZeropointEntry(
-        survey="JADES",
-        release="DR5",
-        filter_name="F356W",
-        mag_offset=0.0,
-        fractional_sys_err=0.02,
-        source="placeholder (needs JADES DR5 verification)",
-    ),
-    ZeropointEntry(
-        survey="JADES",
-        release="DR5",
-        filter_name="F410M",
-        mag_offset=0.0,
-        fractional_sys_err=0.02,
-        source="placeholder (needs JADES DR5 verification)",
-    ),
-    ZeropointEntry(
-        survey="JADES",
-        release="DR5",
-        filter_name="F444W",
-        mag_offset=0.0,
-        fractional_sys_err=0.02,
-        source="placeholder (needs JADES DR5 verification)",
-    ),
-    # CEERS v1 NIRCam medium-band filters
-    # Higher systematic floor due to medium-band calibration uncertainties
-    ZeropointEntry(
-        survey="CEERS",
-        release="v1",
-        filter_name="F277W",
-        mag_offset=0.0,
-        fractional_sys_err=0.05,
-        source="placeholder (CEERS medium-band systematics, not yet verified)",
-    ),
-    ZeropointEntry(
-        survey="CEERS",
-        release="v1",
-        filter_name="F410M",
-        mag_offset=0.0,
-        fractional_sys_err=0.05,
-        source="placeholder (CEERS medium-band systematics, not yet verified)",
-    ),
-    ZeropointEntry(
-        survey="CEERS",
-        release="v1",
-        filter_name="F430M",
-        mag_offset=0.0,
-        fractional_sys_err=0.05,
-        source="placeholder (CEERS medium-band systematics, not yet verified)",
-    ),
-    ZeropointEntry(
-        survey="CEERS",
-        release="v1",
-        filter_name="F460M",
-        mag_offset=0.0,
-        fractional_sys_err=0.05,
-        source="placeholder (CEERS medium-band systematics, not yet verified)",
-    ),
-    ZeropointEntry(
-        survey="CEERS",
-        release="v1",
-        filter_name="F470M",
-        mag_offset=0.0,
-        fractional_sys_err=0.05,
-        source="placeholder (CEERS medium-band systematics, not yet verified)",
-    ),
-    # CEERS v1 NIRCam broadband filters
-    ZeropointEntry(
-        survey="CEERS",
-        release="v1",
-        filter_name="F115W",
-        mag_offset=0.0,
-        fractional_sys_err=0.02,
-        source="placeholder (CEERS broadband systematics, not yet verified)",
-    ),
-    ZeropointEntry(
-        survey="CEERS",
-        release="v1",
-        filter_name="F150W",
-        mag_offset=0.0,
-        fractional_sys_err=0.02,
-        source="placeholder (CEERS broadband systematics, not yet verified)",
-    ),
-    ZeropointEntry(
-        survey="CEERS",
-        release="v1",
-        filter_name="F200W",
-        mag_offset=0.0,
-        fractional_sys_err=0.02,
-        source="placeholder (CEERS broadband systematics, not yet verified)",
-    ),
-    ZeropointEntry(
-        survey="CEERS",
-        release="v1",
-        filter_name="F356W",
-        mag_offset=0.0,
-        fractional_sys_err=0.02,
-        source="placeholder (CEERS broadband systematics, not yet verified)",
-    ),
-    ZeropointEntry(
-        survey="CEERS",
-        release="v1",
-        filter_name="F444W",
-        mag_offset=0.0,
-        fractional_sys_err=0.02,
-        source="placeholder (CEERS broadband systematics, not yet verified)",
-    ),
-    # COSMOS-Web DR0 placeholder entries
-    ZeropointEntry(
-        survey="COSMOS-Web",
-        release="DR0",
-        filter_name="F115W",
-        mag_offset=0.0,
-        fractional_sys_err=0.03,
-        source="placeholder (COSMOS-Web DR0 systematics, not yet verified)",
-    ),
-    ZeropointEntry(
-        survey="COSMOS-Web",
-        release="DR0",
-        filter_name="F150W",
-        mag_offset=0.0,
-        fractional_sys_err=0.03,
-        source="placeholder (COSMOS-Web DR0 systematics, not yet verified)",
-    ),
-    ZeropointEntry(
-        survey="COSMOS-Web",
-        release="DR0",
-        filter_name="F200W",
-        mag_offset=0.0,
-        fractional_sys_err=0.03,
-        source="placeholder (COSMOS-Web DR0 systematics, not yet verified)",
-    ),
-    ZeropointEntry(
-        survey="COSMOS-Web",
-        release="DR0",
-        filter_name="F277W",
-        mag_offset=0.0,
-        fractional_sys_err=0.03,
-        source="placeholder (COSMOS-Web DR0 systematics, not yet verified)",
-    ),
-    ZeropointEntry(
-        survey="COSMOS-Web",
-        release="DR0",
-        filter_name="F356W",
-        mag_offset=0.0,
-        fractional_sys_err=0.03,
-        source="placeholder (COSMOS-Web DR0 systematics, not yet verified)",
-    ),
-    ZeropointEntry(
-        survey="COSMOS-Web",
-        release="DR0",
-        filter_name="F444W",
-        mag_offset=0.0,
-        fractional_sys_err=0.03,
-        source="placeholder (COSMOS-Web DR0 systematics, not yet verified)",
-    ),
-]
-
-
-def lookup_zeropoints(survey: str, release: str, filters: list[str]) -> list[ZeropointEntry]:
-    """Return zero-point entries for the given filters.
-
-    Parameters
-    ----------
-    survey : str
-        Survey name (e.g., "JADES").
-    release : str
-        Data release identifier (e.g., "DR5").
-    filters : list of str
-        Filter names to retrieve (e.g., ["F150W", "F277W"]).
-
-    Returns
-    -------
-    list of ZeropointEntry
-        Entries matching the survey, release, and filters, in the order
-        requested.
-
-    Raises
-    ------
-    KeyError
-        If any requested filter is not found in the registry for the given
-        survey and release.
-
-    Notes
-    -----
-    **JIT-compatible**: no, pure Python, uses dict lookups.
-
-    Examples
-    --------
-    >>> entries = lookup_zeropoints("JADES", "DR5", ["F150W", "F277W"])
-    >>> print(entries[0].mag_offset)
-    0.0
-    """
-    # Build a dict for fast lookup
-    lookup_dict = {}
-    for entry in ZEROPOINT_REGISTRY:
-        if entry.survey == survey and entry.release == release:
-            lookup_dict[entry.filter_name] = entry
-
-    # Retrieve in order, raising KeyError if any filter is missing
-    results = []
-    for filt in filters:
-        if filt not in lookup_dict:
-            raise KeyError(
-                f"Filter '{filt}' not found in registry for survey='{survey}', release='{release}'"
-            )
-        results.append(lookup_dict[filt])
-
-    return results
 
 
 def apply_zeropoints(
@@ -335,7 +77,8 @@ def apply_zeropoints(
     flux_err : ndarray, same shape as flux
         Flux uncertainty array.
     entries : list of ZeropointEntry
-        Zero-point entries to apply. Must have length matching flux.shape[-1].
+        Zero-point entries to apply, one per filter. Must have length
+        matching flux.shape[-1].
 
     Returns
     -------
@@ -355,10 +98,15 @@ def apply_zeropoints(
 
     Examples
     --------
-    >>> entries = lookup_zeropoints("JADES", "DR5", ["F150W", "F277W"])
-    >>> flux = np.array([100.0, 50.0])
-    >>> err = np.array([5.0, 3.0])
-    >>> flux_c, err_c = apply_zeropoints(flux, err, entries)
+    >>> entry = ZeropointEntry(
+    ...     survey="TEST",
+    ...     release="v1",
+    ...     filter_name="F150W",
+    ...     mag_offset=0.1,
+    ...     fractional_sys_err=0.05,
+    ...     source="test",
+    ... )
+    >>> flux_c, err_c = apply_zeropoints(np.array([100.0]), np.array([5.0]), [entry])
     """
     flux_arr = np.asarray(flux, dtype=float)
     err_arr = np.asarray(flux_err, dtype=float)

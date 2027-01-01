@@ -30,6 +30,7 @@ from typing import Any, ClassVar
 import jax
 import jax.numpy as jnp
 
+from tengri.components.igm._models import DEFAULT_IGM_MODEL
 from tengri.components.igm._params import (
     PARAMS as _IGM_PARAMS,
 )
@@ -84,8 +85,8 @@ class IGMSEDComponentConfig(SEDComponentConfig):
         Diagnostic identifier. Default ``"igm"``.
     igm_model : str
         Mean-IGM transmission model resolved from the registry: ``"inoue"``
-        (Inoue+2014, default), ``"madau"`` (Madau+1995), ``"meiksin06"``
-        (Meiksin 2006), or ``"asada25"`` (Inoue + Asada+2025 CGM damping
+        (Inoue+2014), ``"madau"`` (Madau+1995), ``"meiksin06"``
+        (Meiksin 2006), or ``"asada25"`` (default: Inoue + Asada+2025 CGM damping
         wing). Threaded from ``spec.igm_model`` so the observed-frame
         photometry and spectroscopy honor the configured model rather than
         always falling back to Inoue.
@@ -99,11 +100,11 @@ class IGMSEDComponentConfig(SEDComponentConfig):
     use_dla : bool
         Multiply by a damped-Lyman-α absorber (params read at apply time),
         so photometry/spectroscopy see the DLA: not only
-        ``predict_obs_sed``. Default ``False``.
+        ``pred.obs_sed()``. Default ``False``.
     """
 
     name: str = "igm"
-    igm_model: str = "inoue"
+    igm_model: str = DEFAULT_IGM_MODEL
     igm_patchy: bool = False
     igm_cgm_logistic: bool = False
     use_dla: bool = False

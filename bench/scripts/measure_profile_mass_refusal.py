@@ -173,7 +173,7 @@ def build_model_from_recipe(
         (model, error_message). If successful, error_message is "".
     """
     try:
-        ssp = load_ssp()
+        ssp = load_ssp("mist_c3k_hr_chabrier_wNE")
         if ssp is None:
             return None, "ssp_not_available"
 
@@ -321,7 +321,7 @@ def measure_configuration(
                     guard_reason = "guard_8_emission_lines"
                 elif "line-ratio or spectral-index" in reason:
                     guard_reason = "guard_9_line_features"
-                elif "calibration_marginalize" in reason:
+                elif "calibration" in reason:
                     guard_reason = "guard_10_calib_marginalize"
                 elif "Student-t" in reason:
                     guard_reason = "guard_11_student_t"

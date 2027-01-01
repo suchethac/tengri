@@ -124,21 +124,6 @@ def _make_box_filters(n_filters: int = 5, z_max: float = 3.0) -> tuple[list, lis
     return [jnp.array(f) for f in fw], [jnp.array(f) for f in ft]
 
 
-def _try_real_filters(filter_names: list[str]) -> tuple[list, list] | None:
-    """Attempt to load real filters via tengri; return None if not available."""
-    try:
-        from tengri.observation.photometry import load_filter
-
-        fw, ft = [], []
-        for name in filter_names:
-            w, t = load_filter(name)
-            fw.append(w)
-            ft.append(t)
-        return fw, ft
-    except Exception:
-        return None
-
-
 # ---------------------------------------------------------------------------
 # Error computation
 # ---------------------------------------------------------------------------
@@ -182,7 +167,7 @@ def compute_errors(
         all_max_errs : array of shape (n_probe,) — max over (met, age, filt) per z
         probe_zs : array of shape (n_probe,)
     """
-    from tengri.sps.precompute import (
+    from tengri.components.stellar.sps.precompute import (
         interpolate_ztable_smooth,
         precompute_photometry,
         precompute_photometry_ztable,
@@ -367,7 +352,7 @@ def main() -> None:
     parser.add_argument(
         "--real-filters",
         action="store_true",
-        help="Try to load real SDSS ugriz filters (falls back to box filters)",
+        help="Use the SDSS ugriz filters instead of box filters",
     )
     parser.add_argument(
         "--profile-n-z",
@@ -386,13 +371,12 @@ def main() -> None:
 
     # Filters
     if args.real_filters:
-        real = _try_real_filters(["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"])
-        if real is not None:
-            fw, ft = real
-            print("Using real SDSS ugriz filters.")
-        else:
-            fw, ft = _make_box_filters()
-            print("Real filters not found — using synthetic box filters.")
+        from tengri.observation.filters import load_filter
+
+        names = ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]
+        curves = [load_filter(name) for name in names]
+        fw, ft = [c.wave for c in curves], [c.trans for c in curves]
+        print("Using real SDSS ugriz filters.")
     else:
         fw, ft = _make_box_filters()
         print("Using synthetic box filters (5 bands, UV–NIR).")

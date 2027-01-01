@@ -198,7 +198,7 @@ def ssp():
     this should not skip in CI.
     """
     try:
-        return tengri.load_ssp()
+        return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError as exc:
         pytest.skip(f"SSP data not on disk (CI runner): {exc}")
 

@@ -11,7 +11,7 @@ import tengri
 
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 model = tengri.SEDModel.build(
     ssp,
     sfh={
@@ -45,9 +45,9 @@ for agn_log_lbol in [0.0, 10.0, 11.0, 11.5]:
     params = dict(baseline)
     params["agn_log_lbol"] = agn_log_lbol
 
-    out = model.predict_rest_sed(params)
-    wave = np.asarray(out.wavelength)
-    sed = np.asarray(out.sed)
+    pred = model.predict(params)
+    wave = np.asarray(pred.wave_rest)
+    sed = np.asarray(pred.rest_sed())
 
     print(f"\nagn_log_lbol={agn_log_lbol}:")
     print(f"  SED min/max: {sed.min():.4e} / {sed.max():.4e}")

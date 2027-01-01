@@ -152,7 +152,7 @@ Each curve is one model, so the spread across curves comes only from the paramet
 
     # --- Add bottom panels: σ and τ 1D sweeps in SED space ---
     C_AA_PER_S = 2.998e18
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
     # Panel σ sweep (fixed τ)
     model_sigma = tengri.SEDModel.build(

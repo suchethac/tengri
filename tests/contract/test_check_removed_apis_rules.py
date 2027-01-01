@@ -84,6 +84,22 @@ def test_model_method_precompute_spectroscopy_is_flagged(tmp_path):
     assert "approx=SpectrumPrecomp()" in found[0]
 
 
+@pytest.mark.parametrize(
+    "method",
+    ["predict_rest_sed", "predict_obs_sed", "predict_magnitudes", "predict_luminosity"],
+)
+def test_removed_sed_model_method_is_flagged(tmp_path, method):
+    found = _reasons(tmp_path, "s.py", f"model.{method}(params)\n")
+    assert len(found) == 1
+    assert f"SEDModel.{method}" in found[0]
+    assert "#3547" in found[0]
+
+
+def test_private_sed_model_method_is_not_flagged(tmp_path):
+    src = "model._predict_rest_sed(params)\nmodel._predict_obs_sed(params)\n"
+    assert _reasons(tmp_path, "s.py", src) == []
+
+
 def test_module_level_precompute_spectroscopy_is_not_flagged(tmp_path):
     src = (
         "from tengri.components.stellar.sps import precompute\n"
@@ -96,6 +112,38 @@ def test_bare_imported_precompute_spectroscopy_is_not_flagged(tmp_path):
     src = (
         "from tengri.components.stellar.sps.precompute import precompute_spectroscopy\n"
         "precompute_spectroscopy(ssp, wave)\n"
+    )
+    assert _reasons(tmp_path, "s.py", src) == []
+
+
+@pytest.mark.parametrize(
+    "name,replacement",
+    [
+        ("predict_hbeta", "model.predict(params).lines.hbeta"),
+        ("predict_derived", "model.predict(params).properties"),
+        ("predict_emission_lines", "model.predict(params).lines"),
+        ("predict_photometry_components", "SEDModel.predict_photometry(params)"),
+        (
+            "predict_spectrum_components",
+            "SEDModel.predict_spectrum(params, wave_obs=...)",
+        ),
+    ],
+)
+def test_removed_sed_model_method_call_is_flagged(tmp_path, name, replacement):
+    found = _reasons(tmp_path, "s.py", f"model.{name}({{}})\n")
+    assert len(found) == 1
+    assert replacement in found[0]
+
+
+def test_private_routes_and_predict_surface_are_not_flagged(tmp_path):
+    src = (
+        "model._predict_derived(params)\n"
+        "model._predict_emission_lines(params)\n"
+        "model._photometry_via_state(params)\n"
+        "model._spectrum_via_state(params, wave_obs=wave_obs)\n"
+        "model.predict_photometry(params)\n"
+        "model.predict_spectrum(params, wave_obs=wave_obs)\n"
+        "model.predict(params).lines.hbeta\n"
     )
     assert _reasons(tmp_path, "s.py", src) == []
 
@@ -229,3 +277,48 @@ def test_main_exit_code_follows_hits(tmp_path, monkeypatch, capsys):
     assert "bad.py" in capsys.readouterr().out
     (tmp_path / "scripts" / "bad.py").write_text("from tengri import SEDModel\n")
     assert guard.main(["--root", "scripts"]) == 0
+
+
+@pytest.mark.parametrize(
+    "method, replacement",
+    [
+        (
+            "predict_sfh_quantities",
+            'predict_properties(params, names=("stellar_mass", "sfr_100myr"))',
+        ),
+        (
+            "predict_sed_quantities",
+            'predict_properties(params, names=("l_bol", "m_uv"))',
+        ),
+        (
+            "predict_sfh_quantities_components",
+            'predict_properties(params, names=("stellar_mass", "sfr_100myr"))',
+        ),
+        (
+            "predict_sed_quantities_components",
+            'predict_properties(params, names=("l_bol", "m_uv"))',
+        ),
+        ("predict_radio_quantities", "model.predict(params).radio"),
+        ("predict_xray_quantities", "model.predict(params).xray"),
+        ("predict_ionizing_quantities", "model.predict(params).ionizing"),
+    ],
+)
+def test_removed_predict_methods_are_flagged(tmp_path, method, replacement):
+    """Each of the seven predict_* methods removed in #3547 is flagged with its replacement."""
+    src = f"model = SEDModel.build()\nmodel.{method}({{}})\n"
+    path = tmp_path / "test.py"
+    path.write_text(src)
+    reasons = [reason for _where, reason in guard.scan_file(path)]
+    assert len(reasons) == 1, f"expected 1 reason, got {reasons}"
+    assert replacement in reasons[0], f"unexpected reason: {reasons[0]}"
+
+
+@pytest.mark.parametrize("method", sorted(guard._APPROX_METHODS))
+def test_fast_keyword_is_flagged(tmp_path, method):
+    """``fast=`` on a method that takes ``approx=`` is flagged; ``approx=`` is not."""
+    path = tmp_path / "test.py"
+    path.write_text(f"out = obj.{method}(fast=True)\n")
+    reasons = [reason for _where, reason in guard.scan_file(path)]
+    assert len(reasons) == 1 and "`approx=`" in reasons[0], reasons
+    path.write_text(f"out = obj.{method}(approx=True)\nother = tool.run(fast=True)\n")
+    assert not list(guard.scan_file(path))

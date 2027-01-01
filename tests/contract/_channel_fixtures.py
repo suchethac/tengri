@@ -8,6 +8,8 @@ at an O(1) residual.
 
 from __future__ import annotations
 
+import dataclasses
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -17,6 +19,7 @@ from tengri.components.stellar.sps.dsps_wrapper import SSPData
 from tengri.observation.line_list import LineList
 from tengri.observation.observation import Observation
 from tengri.observation.photometry_config import Photometry
+from tengri.observation.polynomial_calibration import PolynomialCalibration
 from tengri.observation.spectroscopy import Spectroscopy
 from tests.contract.test_inference_cache_keys import _small_ssp
 
@@ -140,6 +143,14 @@ def _photometry_fitter(noise=None, *, mask=None, presence=None, eline=None, **li
     return Fitter(model, data, err, data_type="photometry", data_mask=mask, presence=presence)
 
 
+def with_marginal_calibration(model, order: int = 3, prior_sigma: float = 1.0) -> SEDModel:
+    """``model`` with a marginalized calibration polynomial on its spectroscopy."""
+    calibration = PolynomialCalibration(order=order, prior_sigma=prior_sigma, marginalize=True)
+    spectroscopy = dataclasses.replace(model.observation.spectroscopy, calibration=calibration)
+    observation = dataclasses.replace(model.observation, spectroscopy=spectroscopy)
+    return SEDModel(model.spec, model.ssp_data, observation=observation)
+
+
 def _spectroscopy_model(
     noise, *, eline=None, covariance=None, wave_obs=WAVE_OBS, ssp=None, **line_kw
 ):
@@ -156,6 +167,7 @@ def _spectroscopy_fitter(
     wave_obs=WAVE_OBS,
     ssp=None,
     line_kw=None,
+    calibrated=False,
     **fit_kw,
 ) -> Fitter:
     cov = None
@@ -171,6 +183,8 @@ def _spectroscopy_fitter(
         noise, eline=eline, covariance=cov, wave_obs=wave_obs, ssp=ssp, **(line_kw or {})
     )
     data, err = _perturb(model.predict_spectrum(_reference_free(model)), 0.1)
+    if calibrated:
+        model = with_marginal_calibration(model)
     return Fitter(model, data, err, data_type="spectroscopy", approx=None, **fit_kw)
 
 
@@ -197,6 +211,7 @@ def _joint_fitter(
     wave_obs=WAVE_OBS,
     ssp=None,
     resample=None,
+    calibrated=False,
     fit_kw=None,
     **line_kw,
 ) -> Fitter:
@@ -211,6 +226,8 @@ def _joint_fitter(
     free = _reference_free(model)
     pd, pe = _perturb(model.predict_photometry(free), 0.1)
     sd, se = _perturb(model.predict_spectrum(free), 0.1)
+    if calibrated:
+        model = with_marginal_calibration(model)
     return Fitter(
         model,
         jnp.concatenate([pd, sd]),
@@ -246,7 +263,7 @@ def fitter_of(kind: str) -> Fitter:
     if kind == "mask_presence":
         return _photometry_fitter(mask=jnp.array([0, 1, -1]), presence=jnp.array([1.0, 1.0, 0.0]))
     if kind in ("spec_dense_cal", "spec_banded_cal"):
-        return _spectroscopy_fitter(covariance=kind.split("_")[1], calibration_marginalize=True)
+        return _spectroscopy_fitter(covariance=kind.split("_")[1], calibrated=True)
     if kind == "spec_dense_lines":
         return _spectroscopy_fitter(covariance="dense", eline="marginalized")
     if kind == "spec_dense_lines_fitted":
@@ -262,17 +279,15 @@ def fitter_of(kind: str) -> Fitter:
     if kind == "spec_floor_lines":
         return _spectroscopy_fitter("floor", eline="marginalized")
     if kind == "spec_floor_cal_lines":
-        return _spectroscopy_fitter("floor", eline="marginalized", calibration_marginalize=True)
+        return _spectroscopy_fitter("floor", eline="marginalized", calibrated=True)
     if kind == "spec_floor_cal":
-        return _spectroscopy_fitter("floor", calibration_marginalize=True)
+        return _spectroscopy_fitter("floor", calibrated=True)
     if kind == "spec_student_t_cal":
-        return _spectroscopy_fitter("student_t", calibration_marginalize=True)
+        return _spectroscopy_fitter("student_t", calibrated=True)
     if kind == "spec_student_t_lines":
         return _spectroscopy_fitter("student_t", eline="marginalized")
     if kind == "spec_student_t_cal_lines":
-        return _spectroscopy_fitter(
-            "student_t", eline="marginalized", calibration_marginalize=True
-        )
+        return _spectroscopy_fitter("student_t", eline="marginalized", calibrated=True)
     if kind.startswith("mask"):
         noise = {"mask": None, "mask_student_t": "student_t", "mask_floor": "floor"}[kind]
         return _photometry_fitter(noise, mask=jnp.array([0, 1, -1]))
@@ -283,13 +298,13 @@ def fitter_of(kind: str) -> Fitter:
     if kind in ("spec_dense", "spec_banded"):
         return _spectroscopy_fitter(covariance=kind.removeprefix("spec_"))
     if kind == "spec_cal":
-        return _spectroscopy_fitter(calibration_marginalize=True)
+        return _spectroscopy_fitter(calibrated=True)
     if kind == "spec_lines":
         return _spectroscopy_fitter(eline="marginalized")
     if kind == "spec_lines_fitted":
         return _spectroscopy_fitter(eline="fitted")
     if kind == "spec_cal_lines":
-        return _spectroscopy_fitter(eline="marginalized", calibration_marginalize=True)
+        return _spectroscopy_fitter(eline="marginalized", calibrated=True)
     if kind == "joint":
         return _joint_fitter()
     if kind == "joint_mask":

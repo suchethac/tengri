@@ -51,42 +51,31 @@ __all__ = [
 # Components that have not been annotated contribute the safe empty-tuple
 # default. These three helpers live at module scope so both
 # validate_pipeline and topological_sort can reuse them.
-#
-# Renamed from ``outputs`` / ``inputs`` / ``optional_inputs``. For one
-# minor version the accessors fall back to the old names with a
-# ``DeprecationWarning`` so components can be migrated incrementally;
-# the old names are removed in v1.0.
 
 
-def _contract_method(c: SEDComponent, new: str, old: str) -> tuple[DerivedKey, ...]:
-    fn = getattr(c, new, None)
+def _declared_keys(c: SEDComponent, name: str, removed: str) -> tuple[DerivedKey, ...]:
+    """Keys from contract method ``name``; raise if only its removed spelling is defined."""
+    fn = getattr(c, name, None)
     if callable(fn):
         return tuple(fn())
-    legacy = getattr(c, old, None)
-    if callable(legacy):
-        import warnings
-
-        warnings.warn(
-            f"Component {type(c).__name__!r} declares `{old}()`; this is "
-            f"deprecated and will be removed in tengri v1.0. Rename the "
-            f"method to `{new}()`.",
-            DeprecationWarning,
-            stacklevel=3,
+    if callable(getattr(c, removed, None)):
+        raise ComponentIOError(
+            f"Component {type(c).__name__!r} declares {removed}(), which was "
+            f"renamed to {name}(). Rename the method to {name}()."
         )
-        return tuple(legacy())
     return ()
 
 
 def _outputs(c: SEDComponent) -> tuple[DerivedKey, ...]:
-    return _contract_method(c, "outputs", "publishes")
+    return _declared_keys(c, "outputs", "publishes")
 
 
 def _inputs(c: SEDComponent) -> tuple[DerivedKey, ...]:
-    return _contract_method(c, "inputs", "requires")
+    return _declared_keys(c, "inputs", "requires")
 
 
 def _optional_inputs(c: SEDComponent) -> tuple[DerivedKey, ...]:
-    return _contract_method(c, "optional_inputs", "requires_optional")
+    return _declared_keys(c, "optional_inputs", "requires_optional")
 
 
 def components_consuming(
@@ -414,9 +403,11 @@ _CANONICAL_UNITS: dict[str, str] = {
     "stellar_spec_lnu_precomp": "erg/s/Hz",
     "nebular_spec_lnu_precomp": "erg/s/Hz",
     "dust_spec_lnu_precomp": "erg/s/Hz",
+    "agn_spec_lnu_attenuated_precomp": "erg/s/Hz",
     "agn_spec_lnu_precomp": "erg/s/Hz",
     # Band / spectrum L_nu arrays the precompute routes read. Each is a spectral L_nu, so each
     # carries the float32 SED unit (#1388) and is un-scaled by ``publish_physical_state``.
+    "agn_restband_lnu_attenuated_precomp": "erg/s/Hz",
     "agn_restband_lnu_precomp": "erg/s/Hz",
     "dust_emission_phot_lnu_precomp": "erg/s/Hz",
     "dust_emission_restband_lnu_precomp": "erg/s/Hz",
@@ -426,6 +417,7 @@ _CANONICAL_UNITS: dict[str, str] = {
     "radio_restband_lnu_precomp": "erg/s/Hz",
     "radio_spec_lnu_precomp": "erg/s/Hz",
     "shock_phot_lnu_attenuated_precomp": "erg/s/Hz",
+    "shock_restband_lnu_attenuated_precomp": "erg/s/Hz",
     "shock_restband_lnu_precomp": "erg/s/Hz",
     "stellar_phot_lnu_per_age_subband_igm_precomp": "erg/s/Hz",
     "stellar_phot_lnu_per_age_subband_precomp": "erg/s/Hz",
@@ -474,7 +466,9 @@ _SED_UNIT_CARRIED: frozenset[str] = frozenset(
         "L_age",
         "agn_phot_lnu_attenuated_precomp",
         "agn_phot_lnu_precomp",
+        "agn_restband_lnu_attenuated_precomp",
         "agn_restband_lnu_precomp",
+        "agn_spec_lnu_attenuated_precomp",
         "agn_spec_lnu_precomp",
         "dust_emission_phot_lnu_precomp",
         "dust_emission_restband_lnu_precomp",
@@ -523,6 +517,7 @@ _SED_UNIT_CARRIED: frozenset[str] = frozenset(
         "sed_xray",
         "shock_phot_lnu_attenuated_precomp",
         "shock_phot_lnu_precomp",
+        "shock_restband_lnu_attenuated_precomp",
         "shock_restband_lnu_precomp",
         "stellar_phot_lnu_per_age_precomp",
         "stellar_phot_lnu_per_age_precomp_lyc",

@@ -196,7 +196,6 @@ EXPECTED_ALL = frozenset(
         "PriorPredictive",
         "SEDResult",
         # Top-level convenience verbs
-        "fit_batch",
         # Bayesian model averaging over per-model evidences (nss/laplace/hmc_is)
         "bma_weights",
         "bma_resample",
@@ -215,6 +214,8 @@ EXPECTED_ALL = frozenset(
         "LineList",
         # Emission-line treatment on Observation (#3606)
         "LineTreatment",
+        "PolynomialCalibration",
+        "ZeroPoints",
         "Posterior",
         "load_filter",
     }
@@ -296,7 +297,6 @@ _FIRST_SESSION_SYMBOLS = (
     "ForwardModel",
     "builders",
     "recipes",
-    "fit_batch",
     "FREE",
     "DEFAULT",
     "Fixed",

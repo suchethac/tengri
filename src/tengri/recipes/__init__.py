@@ -80,11 +80,10 @@ def star_forming_photometry() -> dict:
     Suitable for optical+NIR+MIR photometry fits of star-forming galaxies
     at low-to-intermediate redshift.
 
-    **SSP requirement:** the default grid (``load_ssp()``, nebular-baked
-    ``mist_c3k_hr_chabrier_wNE``) or any bare-stellar grid. Cue and CLOUDY need the
-    bare stellar grid: a model on the default is built on its bare twin
-    (``mist_c3k_hr_chabrier_noNE``) automatically (#3465). Naming a wNE grid
-    explicitly with the Cue backend raises ``CueWNESSPError``.
+    **SSP requirement:** ``mist_c3k_hr_chabrier_wNE`` or any bare-stellar grid. Cue
+    and CLOUDY need bare starlight, so a model given ``mist_c3k_hr_chabrier_wNE`` is
+    built on its bare twin (``mist_c3k_hr_chabrier_noNE``, #3465). Any other wNE grid
+    raises ``CueWNESSPError`` with the Cue backend.
 
     **To download a bare-stellar SSP by name:**
 
@@ -101,7 +100,7 @@ def star_forming_photometry() -> dict:
     - **Dust IR emission**: Dale2014 templates (fixed)
     - **Nebular**: Cue neural emulator (fixed)
     - **Redshift**: Free with bounds (0.01, 6.0)
-    - **IGM**: Applied (Inoue+2014)
+    - **IGM**: Applied (Inoue+2014 with the Asada+2025 damping wing, which acts from z = 5.8)
     - **Metallicity**: Free
 
     Returns
@@ -134,7 +133,7 @@ def star_forming_photometry() -> dict:
         met={"logzsol": FREE},
         neb=builders.neb.cue(all_params=Fixed(DEFAULT)),
         redshift=Uniform(0.01, 6.0),
-        igm={"type": "inoue"},
+        igm={"type": "asada25"},
         approx=WavePrecomp(),
     )
 
@@ -270,7 +269,7 @@ def high_z() -> dict:
         },
         neb={"type": "ssp"},
         redshift=Uniform(3.5, 10.0),
-        igm={"type": "inoue"},
+        igm={"type": "asada25"},
     )
 
 
@@ -345,7 +344,7 @@ def photoz() -> dict:
         },
         neb={"type": "none"},
         redshift=Uniform(0.01, 12.0),
-        igm={"type": "inoue"},
+        igm={"type": "asada25"},
     )
 
 
@@ -596,7 +595,7 @@ def stochastic_sfh_jwst() -> dict:
     >>> from tengri import recipes
     >>> params = recipes.stochastic_sfh_jwst()
     >>> assert params["sfh"]["type"] == ["dpl", "field"]
-    >>> assert params["igm"]["type"] == "inoue"
+    >>> assert params["igm"]["type"] == "asada25"
     """
     # Composed SFH ("dpl" + "field" stochastic component) is expressed as a
     # type-list dict. The builder factories cover individual variants; the
@@ -613,7 +612,7 @@ def stochastic_sfh_jwst() -> dict:
         met={"logzsol": FREE},
         neb=builders.neb.cue(all_params=Fixed(DEFAULT)),
         redshift=Uniform(0.5, 12.0),
-        igm={"type": "inoue"},
+        igm={"type": "asada25"},
         approx=WavePrecomp(),
     )
 
@@ -678,11 +677,9 @@ def dust_demo() -> dict:
     that :func:`~tengri.analysis.plotting.sweep_parameter` can override
     one knob at a time without touching the rest.
 
-    **SSP requirement:** wNE (with-nebular-emission), i.e. the default
-    ``load_ssp()`` (``mist_c3k_hr_chabrier_wNE``). Uses the BakedIn nebular path
+    **SSP requirement:** wNE (with-nebular-emission), for example
+    ``load_ssp("mist_c3k_hr_chabrier_wNE")``. Uses the BakedIn nebular path
     bundled with the SSP, so optical emission lines render in the SED plots.
-    A recipe that asks for Cue or CLOUDY nebular emission is built on the bare
-    twin of the default instead (#3465).
 
     **Configuration:**
 
@@ -707,7 +704,8 @@ def dust_demo() -> dict:
         from tengri import SEDModel, load_ssp, recipes
         from tengri.analysis.plotting import sweep_parameter, SWEEP_CMAPS
 
-        model = SEDModel.build(ssp_data=load_ssp("mist_c3k_a_chabrier_wNE"), **recipes.dust_demo())
+        ssp = load_ssp("mist_c3k_hr_chabrier_wNE")
+        model = SEDModel.build(ssp_data=ssp, **recipes.dust_demo())
         sweep_parameter(
             model,
             "dust_tau_bc",
@@ -734,8 +732,7 @@ def dust_demo() -> dict:
             tau_diff=0.3,
             other_params=Fixed(DEFAULT),
         ),
-        # Explicit: the wNE default grid bakes nebular emission in (BakedIn),
-        # so state the backend instead of relying on the silent default.
+        # The wNE grid carries the nebular emission (BakedIn).
         neb={"type": "ssp"},
         redshift=Fixed(0.1),
     )

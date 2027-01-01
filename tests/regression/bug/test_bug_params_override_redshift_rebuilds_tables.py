@@ -26,12 +26,13 @@ import pytest
 
 from tengri import DEFAULT, FREE, FeaturePrecomp, Fitter, Fixed, Observation, SEDModel, Uniform
 from tengri.cosmology import age_at_z
-from tengri.forward import convenience
 from tengri.forward.forward_model import ForwardModel
 from tengri.forward.population import Population
 from tengri.forward.sed_model import WavePrecomp
+from tengri.inference.catalog import Catalog
 from tengri.inference.context import InferenceContext
 from tengri.observation.photometry_config import Photometry
+from tests._old_lyc_ssp import young_ionizing_only
 
 pytestmark = pytest.mark.regression_bug
 
@@ -113,18 +114,26 @@ def _cue_dust_free(ssp, obs, z, approx):
     )
 
 
-def _cue_composite_dust_free(ssp, obs, z, approx):
-    """As :func:`_cue_dust_free`, on the composite ionizing combine.
+def _gutkin_dust_free(ssp, obs, z, approx):
+    """As :func:`_cue_dust_free`, but with a Gutkin16 nebular grid.
 
-    The per-age default declines a runtime redshift (its table is fixed-z); the composite
-    grid serves it, so the tabulated bound below is measured on the composite table.
+    Gutkin16's lines count only stars younger than 100 Myr, so its lines per ionizing photon
+    are fixed only if older stars emit no ionizing light. The synthetic SSP has ionizing light
+    at old ages, and a free-SFH Gutkin16 build on it is refused, so the library is stripped of
+    that light first (:func:`young_ionizing_only`). It is used to test the runtime-redshift
+    contract bound.
     """
     return _build(
-        ssp,
+        young_ionizing_only(ssp),
         obs,
         z,
         approx,
-        neb={**_CUE, "ionizing_combine": "composite"},
+        neb={
+            "type": "gutkin16",
+            "all_params": Fixed(DEFAULT),
+            "neb_logU": Uniform(-4.0, -1.0),
+            "neb_logZ_gas": Uniform(-1.5, 0.3),
+        },
         dust_attenuation={"type": "none"},
         dust_emission={"type": "none"},
     )
@@ -224,13 +233,13 @@ def test_photometry_override_matches_direct_build(synthetic_ssp_wide):
 
 
 def test_cue_nebular_override_matches_direct_build(synthetic_ssp_wide):
-    """T2: a dust-free composite Cue model, so the nebular grid's reference redshift matters."""
+    """T2: a dust-free Gutkin16 model, so the nebular grid's reference redshift matters."""
     approx = (WavePrecomp(), FeaturePrecomp(n_grid=4))
     # Two tabulations of the nebular grid, on different redshift nodes: they agree to
     # the tabulated bound of the runtime-redshift contract (3e-3, see the sweep in
     # tests/contract/test_redshift_runtime_sweep.py), not to round-off.
     f_over, f_direct = _assert_matches_direct(
-        _cue_composite_dust_free, synthetic_ssp_wide, OPT_BANDS, approx, rtol=TABULATED_RTOL
+        _gutkin_dust_free, synthetic_ssp_wide, OPT_BANDS, approx, rtol=TABULATED_RTOL
     )
     grid_o = _inner(f_over.model)._nebular_grid_table
     grid_d = _inner(f_direct.model)._nebular_grid_table
@@ -294,7 +303,7 @@ def test_cue_override_tabulation_is_exact_to_the_bound_and_deterministic(synthet
     grid = (WavePrecomp(), FeaturePrecomp(n_grid=4))
     first, second = (
         promote_to_runtime_redshift(
-            _cue_composite_dust_free(synthetic_ssp_wide, obs, Z_BASE, grid), [Z_OVERRIDE]
+            _gutkin_dust_free(synthetic_ssp_wide, obs, Z_BASE, grid), [Z_OVERRIDE]
         )
         for _ in range(2)
     )
@@ -435,19 +444,20 @@ def _catalog_rows(ssp, obs, approx, zs, **variant):
     return rows, nb
 
 
-def _fit_catalog(base, rows, nb):
+def _fit_catalog(base, rows, nb, *, n_steps=200, **fit_kwargs):
+    catalog = Catalog(
+        ForwardModel.build(sed=base),
+        rows,
+        flux_unit="cgs_fnu",
+        flux_cols=[f"f{j}" for j in range(nb)],
+        err_cols=[f"e{j}" for j in range(nb)],
+        redshift_col="z",
+    )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return convenience.fit_batch(
-            base,
-            rows,
-            flux_cols=[f"f{j}" for j in range(nb)],
-            err_cols=[f"e{j}" for j in range(nb)],
-            redshift_col="z",
-            method="map",
-            n_steps=200,
-            verbose=False,
-        )
+        return catalog.fit(
+            method="map", key=jax.random.PRNGKey(0), n_steps=n_steps, **fit_kwargs
+        ).posteriors
 
 
 _CATALOG_VARIANTS = {
@@ -479,32 +489,18 @@ def test_catalog_rows_without_catalog_z_range_recover_each_galaxys_truth(
 
 
 def test_checkpointed_rows_recover_each_galaxys_truth(synthetic_ssp_wide, tmp_path):
-    """``output_dir=`` keeps the per-row loop; each row is still fitted at ITS redshift.
-
-    The loop used to copy the model's attributes and swap the spec, which left every
-    table, the component chain and the memoized signature at the model's own redshift.
-    """
+    """With ``output_dir=`` each row is still fitted at ITS redshift, resumed or not."""
     bands, approx, kw = _CATALOG_VARIANTS["wave"]
     obs = Observation(photometry=Photometry.from_names(bands))
     rows, nb = _catalog_rows(synthetic_ssp_wide, obs, approx, CATALOG_Z, **kw)
     base = _mass_only(synthetic_ssp_wide, obs, Z_BASE, approx, **kw)
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        posteriors = convenience.fit_batch(
-            base,
-            rows,
-            flux_cols=[f"f{j}" for j in range(nb)],
-            err_cols=[f"e{j}" for j in range(nb)],
-            redshift_col="z",
-            method="map",
-            n_steps=200,
-            verbose=False,
-            output_dir=str(tmp_path),
-        )
+    posteriors = _fit_catalog(base, rows, nb, output_dir=str(tmp_path))
+
+    resumed = _fit_catalog(base, rows, nb, output_dir=str(tmp_path))
 
     assert Z_BASE not in CATALOG_Z
-    for z, post in zip(CATALOG_Z, posteriors, strict=True):
+    for z, post in zip(CATALOG_Z * 2, [*posteriors, *resumed], strict=True):
         logm = float(post.params["sfh_dpl_log_total_mass"])
         assert abs(logm - TRUTH_LOGM) < 0.05, (
             f"z={z}: recovered log M = {logm:.3f}, truth {TRUTH_LOGM}; the row was "
@@ -520,8 +516,6 @@ def test_catalog_promotes_once_for_all_redshifts(synthetic_ssp_wide):
     rows, nb = _catalog_rows(synthetic_ssp_wide, obs, approx, zs)
     base = _mass_only(synthetic_ssp_wide, obs, Z_BASE, approx)
 
-    from tengri.forward.forward_model import ForwardModel
-
     real = ForwardModel.with_runtime_redshift
     with (
         mock.patch.object(
@@ -530,16 +524,15 @@ def test_catalog_promotes_once_for_all_redshifts(synthetic_ssp_wide):
         warnings.catch_warnings(record=True) as caught,
     ):
         warnings.simplefilter("always")
-        convenience.fit_batch(
-            base,
+        catalog = Catalog(
+            ForwardModel.build(sed=base),
             rows,
+            flux_unit="cgs_fnu",
             flux_cols=[f"f{j}" for j in range(nb)],
             err_cols=[f"e{j}" for j in range(nb)],
             redshift_col="z",
-            method="map",
-            n_steps=2,
-            verbose=False,
         )
+        catalog.fit(method="map", key=jax.random.PRNGKey(0), n_steps=2)
     assert not [w for w in caught if "recompiles" in str(w.message)]
     # One promoted model, whose table spans every catalog redshift, serves the catalog.
     spans = [c.args[1] for c in spy.call_args_list]

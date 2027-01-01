@@ -65,7 +65,8 @@ def apply_aperture_correction(
 
     Notes
     -----
-    **JIT-compatible**: yes, pure ``jnp`` arithmetic.
+    Not callable inside ``jax.jit``: the values of ``corrections`` are checked
+    before use. Apply the correction to the data before the fit.
 
     Because correction is multiplicative on the flux scale and applied
     identically to ``noise``, the per-band signal-to-noise ratio is

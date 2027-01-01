@@ -101,6 +101,13 @@ EXCLUDE_FILES = frozenset(
         "tests/regression/bug/test_catalog_met_table_advice.py",
         "tests/components/sfh/test_dense_basis_ordered_latents.py",
         "tests/contract/test_facade.py",
+        "tests/contract/test_fitter_batch_removed.py",
+        "tests/contract/test_api_convenience.py",
+        "tests/contract/test_catalog_z_range.py",
+        "tests/contract/test_redshift_runtime_sweep.py",
+        "tests/regression/bug/test_bug_4233_positional_columns.py",
+        "tests/regression/bug/test_bug_params_override_redshift_rebuilds_tables.py",
+        "tests/regression/test_issue_1316_fit_batch_recompile.py",
     }
 )
 
@@ -153,10 +160,7 @@ _DB_TX_FRAC_REASON = (
 )
 
 
-_FIT_BATCH_MAP_VMAP_REASON = (
-    '`fit_batch_map_vmap` was removed -- fit a catalog with `Catalog.fit(method="map")`, '
-    "which fits one galaxy at a time"
-)
+_FIT_BATCH_REASON = "`fit_batch` was removed -- use `Catalog(...).fit(...)`"
 
 
 def scan_tree(tree: ast.AST):
@@ -198,13 +202,13 @@ def scan_tree(tree: ast.AST):
             called = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", None)
             if called == "precompute_for_model":
                 yield node.lineno, _PRECOMPUTE_FOR_MODEL_REASON
-        # `fit_batch_map_vmap` was removed; Catalog.fit(method="map") is the catalog MAP route.
-        if (
-            isinstance(node, ast.ImportFrom)
-            and (node.module or "") == "tengri.forward.convenience"
-            and any(alias.name == "fit_batch_map_vmap" for alias in node.names)
-        ):
-            yield node.lineno, _FIT_BATCH_MAP_VMAP_REASON
+
+        # Check for calls to the seven SEDModel predict_* methods removed in #3547
+        if isinstance(node, ast.Call):
+            fn = node.func
+            called = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", None)
+            if called in _REMOVED_PREDICT_METHODS:
+                yield node.lineno, _REMOVED_PREDICT_METHODS[called]
 
         # #3364 -- the nebular shock backend route is gone; the shock group is `shock={...}`.
         if isinstance(node, ast.ImportFrom) and any(
@@ -273,6 +277,29 @@ _REMOVED_TENGRI_NAMES = {
         "`tengri.effective_metallicity` was removed in #3411 -- met_logzsol is the total "
         "metallicity on every grid; alpha enhancement needs a 4-D `_afe` grid"
     ),
+    "fit_batch": _FIT_BATCH_REASON,
+    # Removed in #3547 (2026-12-24): no deprecated aliases ship in v0.x
+    "Provenance": "`tengri.Provenance` was removed -- use `tengri.FitRecord`",
+    "DerivedBundle": "`tengri.DerivedBundle` was removed -- use `tengri.protocols.DerivedState`",
+    "PipelineContractError": (
+        "`tengri.PipelineContractError` was removed -- use `tengri.protocols.ComponentIOError`"
+    ),
+    "PipelineState": "`tengri.PipelineState` was removed -- use `tengri.protocols.ForwardState`",
+    "ModelConfig": (
+        "`tengri.ModelConfig` was removed -- use `tengri.config.settings.SEDModelConfig`"
+    ),
+    "cat3d_wind_analytic": (
+        "`tengri.cat3d_wind_analytic` was removed -- use `tengri.components.agn.cat3d_wind_sed`"
+    ),
+    "fritz_analytic": (
+        "`tengri.fritz_analytic` was removed -- use `tengri.components.agn.fritz_sed`"
+    ),
+    "silva04_analytic": (
+        "`tengri.silva04_analytic` was removed -- use `tengri.components.agn.silva04_sed`"
+    ),
+    "skirtor_analytic": (
+        "`tengri.skirtor_analytic` was removed -- use `tengri.components.agn.skirtor_sed`"
+    ),
     "presets": (
         "`tengri.presets` was removed (#3547) -- curated starting points live in "
         "`tengri.recipes`; list them with `tengri.list_recipes()`"
@@ -323,6 +350,28 @@ def _is_sed_ctor(node: ast.AST) -> bool:
     )
 
 
+#: The seven SEDModel predict_* methods removed in #3547, each with its one replacement.
+_REMOVED_PREDICT_METHODS = {
+    "predict_sfh_quantities": (
+        "removed (#3547): use model.predict_properties(params, "
+        'names=("stellar_mass", "sfr_100myr"))'
+    ),
+    "predict_sed_quantities": (
+        'removed (#3547): use model.predict_properties(params, names=("l_bol", "m_uv"))'
+    ),
+    "predict_sfh_quantities_components": (
+        "removed (#3547): use model.predict_properties(params, "
+        'names=("stellar_mass", "sfr_100myr"))'
+    ),
+    "predict_sed_quantities_components": (
+        'removed (#3547): use model.predict_properties(params, names=("l_bol", "m_uv"))'
+    ),
+    "predict_radio_quantities": "removed (#3547): use model.predict(params).radio",
+    "predict_xray_quantities": "removed (#3547): use model.predict(params).xray",
+    "predict_ionizing_quantities": "removed (#3547): use model.predict(params).ionizing",
+}
+
+
 def _is_galaxy_ref(node: ast.AST) -> bool:
     """``Galaxy`` or ``tengri.Galaxy`` as a bare reference."""
     return (isinstance(node, ast.Name) and node.id == "Galaxy") or (
@@ -343,6 +392,61 @@ _PRECOMPUTE_METHOD_REASON = (
     "`SEDModel.precompute_spectroscopy` was removed -- the spectrum table is "
     "built at build time: pass `approx=SpectrumPrecomp()` to `SEDModel.build`"
 )
+
+#: SEDModel methods removed in #3547, with no alias. Any attribute call to one is dead
+#: code; each entry names the replacement. The seven derived-quantity methods are in
+#: ``_REMOVED_PREDICT_METHODS``.
+_REMOVED_SED_MODEL_METHODS = {
+    "predict_rest_sed": (
+        "`SEDModel.predict_rest_sed` was removed in #3547 -- "
+        "use `model.predict(params).rest_sed()` and `pred.wave_rest`"
+    ),
+    "predict_obs_sed": (
+        "`SEDModel.predict_obs_sed` was removed in #3547 -- "
+        "use `model.predict(params).obs_sed()` and `pred.wave_obs`"
+    ),
+    "predict_magnitudes": (
+        "`SEDModel.predict_magnitudes` was removed in #3547 -- "
+        "use `model.predict(params).magnitudes()`"
+    ),
+    "predict_luminosity": (
+        "`SEDModel.predict_luminosity` was removed in #3547 -- "
+        "use `model.predict(params).rest_sed() / L_SUN` from "
+        "`tengri.utils.physics_constants`"
+    ),
+    "predict_hbeta": (
+        "`SEDModel.predict_hbeta` was removed (#3547) -- use `model.predict(params).lines.hbeta`"
+    ),
+    "predict_derived": (
+        "`SEDModel.predict_derived` was removed (#3547) -- use `model.predict(params).properties`"
+    ),
+    "predict_emission_lines": (
+        "`SEDModel.predict_emission_lines` was removed (#3547) -- "
+        "use `model.predict(params).lines`"
+    ),
+    "predict_photometry_components": (
+        "`SEDModel.predict_photometry_components` was removed (#3547) -- "
+        "use `SEDModel.predict_photometry(params)`"
+    ),
+    "predict_spectrum_components": (
+        "`SEDModel.predict_spectrum_components` was removed (#3547) -- "
+        "use `SEDModel.predict_spectrum(params, wave_obs=...)`"
+    ),
+}
+
+#: Methods that take the call-time ``approx=`` flag, which was spelled ``fast=``.
+_APPROX_METHODS = frozenset(
+    {
+        "photometry",
+        "magnitudes",
+        "spectrum",
+        "observables",
+        "spectra",
+        "predict_spectral_indices",
+        "measure_line_fluxes",
+    }
+)
+_FAST_KEYWORD_REASON = "`fast=` was removed (#3547) -- the keyword is `approx=`"
 
 #: The Gyr timing prior is a Fixed-only alias since #2748; the wording mirrors
 #: ``check_free_gyr_alias`` in src/tengri/parameters/timing.py.
@@ -448,6 +552,8 @@ def _scan_removed_names(tree: ast.AST):
                 )
             ):
                 yield node.lineno, _SED_FIT_REASON
+            if isinstance(fn, ast.Attribute) and fn.attr == "fit_batch":
+                yield node.lineno, _FIT_BATCH_REASON
             if (
                 isinstance(fn, ast.Attribute)
                 and fn.attr == "from_config"
@@ -463,6 +569,14 @@ def _scan_removed_names(tree: ast.AST):
                 and not (isinstance(fn.value, ast.Name) and fn.value.id in module_names)
             ):
                 yield node.lineno, _PRECOMPUTE_METHOD_REASON
+            if isinstance(fn, ast.Attribute) and fn.attr in _REMOVED_SED_MODEL_METHODS:
+                yield node.lineno, _REMOVED_SED_MODEL_METHODS[fn.attr]
+            if (
+                isinstance(fn, ast.Attribute)
+                and fn.attr in _APPROX_METHODS
+                and any(kw.arg == "fast" for kw in node.keywords)
+            ):
+                yield node.lineno, _FAST_KEYWORD_REASON
             for kw in node.keywords:
                 # The Gyr spelling as a keyword of any call (Parameters, build, dict).
                 if kw.arg in _GYR_PRIOR_KEYS and _is_free_gyr_prior(kw.value):

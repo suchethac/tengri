@@ -1928,6 +1928,10 @@ def _selected_component(selector: str, structural) -> str | None:
     # component off the spec carries no shock parameters, so there is nothing to narrow.
     if selector == "shock":
         base = "shock_model"
+    # A self-contained AGN model is named by ``agn_model``; a composable one reads
+    # "composable" there and is covered by its block selectors.
+    if selector == "agn":
+        base = "agn_model"
     for attr in (base, f"{base}_block"):
         value = getattr(structural, attr, None)
         if isinstance(value, str):
@@ -2069,6 +2073,7 @@ def _narrow_free_priors_to_grid(
     from tengri.components.grid_support import (
         SHARED_WITH_DISC,
         WARN_ONLY_SUPPORT,
+        grid_refusal_message,
         support_shift,
     )
     from tengri.config.exceptions import ParameterError
@@ -2089,6 +2094,10 @@ def _narrow_free_priors_to_grid(
                 selector, name, pname, _reach_of(resolved), {"cue_nitrogen": cue_nitrogen}
             )
             new_lo, new_hi = g_lo - s_lo, g_hi - s_hi
+            if g_lo == g_hi:
+                raise ParameterError(
+                    grid_refusal_message(selector, name, pname, "is free", (g_lo, g_hi))
+                )
             if not _physically_admissible(pname, new_lo, new_hi):
                 # The widened support crosses a physical limit the registry
                 # enforces (dust_lgU: [0, 7]). Keep as much of the declared
@@ -6223,20 +6232,15 @@ def _translate_igm(igm_dict: dict, result: dict) -> None:
     is provided, IGM is activated. If igm={'type': 'none'} is provided, IGM is
     deactivated. The apply_igm secondary switch is retired.
 
-    The typeless default is ``inoue14``, changed here from ``madau``. Those are
-    different transmission curves, not two names for one -- but the two entry
-    points disagreed about which the grammar meant. ``Parameters.__init__``
-    defaults ``igm_model="inoue"`` (an alias of ``inoue14``), so the same model
-    written flat and written as a group got different IGM physics, and
-    ``components/igm/igm.py`` documents the intent as "the dict-grammar API
-    consistently used ``inoue14``" -- which this function contradicted. The
-    comment described the design; the code had drifted from it.
-
-    Measured: no call site in the tree omits ``type``, so this moves nothing
-    today. That is also why it survived -- a latent default is invisible until
-    someone relies on it.
+    A dict without ``type`` gets ``DEFAULT_IGM_MODEL``,
+    the default of the flat ``Parameters(igm_model=...)`` as well, so one model written
+    either way has one transmission curve. ``patchy`` replaces the damping wing by its own
+    and sits on the Inoue+2014 mean, so a typeless patchy dict names that mean.
     """
-    igm_type = _normalize_off_switch(igm_dict.get("type", "inoue14"))
+    from tengri.components.igm._models import DEFAULT_IGM_MODEL
+
+    default = "inoue14" if igm_dict.get("patchy", False) else DEFAULT_IGM_MODEL
+    igm_type = _normalize_off_switch(igm_dict.get("type", default))
 
     # Validate type
     valid_igm = _valid_igm_types()

@@ -91,7 +91,7 @@ from tengri.components.nebular.ionizing_spectrum import require_ionizing_coverag
 from tengri.config.exceptions import BackendError, ParameterError
 from tengri.protocols.component import declared_default
 from tengri.utils.grid_interp import library_lookup
-from tengri.utils.scale import pow10
+from tengri.utils.scale import pow10, sub_sed_unit
 
 # Signature defaults are read off the ParamDeclarations (ADR-0011), never
 # repeated as literals: a bare numeral is a second copy that can drift.
@@ -329,9 +329,15 @@ class Gutkin16Backend(NebularBackendDefaults):
 
     config_name: ClassVar[str] = "gutkin16"
     supports_split_sed: ClassVar[bool] = True
+    #: Builds the SED directly in hat units when requested (#1388).
+    hat_native_sed: ClassVar[bool] = True
     line_fraction_policy: ClassVar[bool] = False
     reads: ClassVar[tuple[str, ...]] = ("lnu_age", "ssp_ages_yr")
     carries_freefree: ClassVar[bool] = True
+    #: The grid tabulates one age average, so per-photon lines do not vary with the history
+    #: while stars older than 100 Myr, left out of the lines, emit no ionizing light. That
+    #: depends on the SSP; the per-Q_H table's shape probe checks it (#3526, #4569).
+    line_per_qh_depends_on_age: ClassVar[bool] = False
     additive: ClassVar[bool] = True
     requires_instance: ClassVar[bool] = True
     caches_filters: ClassVar[bool] = True
@@ -433,10 +439,10 @@ class Gutkin16Backend(NebularBackendDefaults):
         log_w = jnp.where(positive, jnp.log10(jnp.where(positive, young_w, 1.0)), -jnp.inf)
         return _log10_sum_of_finite(log_w + log_qh)
 
-    def _log_lyc_share(self, neb_fesc, neb_fdust_frac):
-        """``log10`` of the LyC k-factor from the escape and dust shares."""
+    def _lyc_share(self, neb_fesc, neb_fdust_frac):
+        """LyC k-factor from the escape and dust shares [dimensionless]."""
         _, f_dust, _ = lyc_shares(neb_fesc, neb_fdust_frac)
-        return jnp.log10(lyc_dust_escape_factor(neb_fesc, f_dust))
+        return lyc_dust_escape_factor(neb_fesc, f_dust)
 
     def predict_nebular_line_luminosities(
         self,
@@ -524,16 +530,18 @@ class Gutkin16Backend(NebularBackendDefaults):
         log_line_per_qh = library_lookup(grid.log_line_per_qh, axes, point)
 
         log_qh = self._log_ionizing_rate(ssp_weights, ssp_log_ages_yr, log_z)
-        log_k = self._log_lyc_share(neb_fesc, neb_fdust_frac)
-        # erg/photon * photons/s = erg/s, then to Lsun. Summed in log10 throughout.
-        log_lines_lsun = log_line_per_qh + log_qh + log_k - jnp.log10(_LSUN_ERG)
+        k = self._lyc_share(neb_fesc, neb_fdust_frac)
+        # erg/photon * photons/s = erg/s, then to Lsun. The table terms are
+        # summed in log10. The LyC share stays linear: it is 0 when every
+        # ionizing photon is lost, where log10 has no gradient.
+        log_lines_lsun = log_line_per_qh + log_qh - jnp.log10(_LSUN_ERG)
         log_lya_lsun = log_lines_lsun[self._hbeta_index] + np.log10(LYA_OVER_HB_CASE_B)
         log_all = jnp.concatenate([log_lines_lsun, jnp.reshape(log_lya_lsun, (1,))])
 
         wavelengths = jnp.concatenate(
             [jnp.asarray(grid.line_wavelengths_aa), jnp.array([LYA_WAVE_AA])]
         )
-        luminosities = apply_lya_escape(pow10(log_all), wavelengths, neb_fesc_lya)
+        luminosities = apply_lya_escape(k * pow10(log_all), wavelengths, neb_fesc_lya)
         return wavelengths, luminosities
 
     def published_line_wavelengths(self, *, cloudyfsps_only: bool = False) -> np.ndarray:
@@ -552,9 +560,10 @@ class Gutkin16Backend(NebularBackendDefaults):
         log_z: float,
         neb_fesc: float = _DEFAULT_FESC,
         neb_fdust_frac: float = _DEFAULT_FDUST_FRAC,
+        sed_unit_log10: float = 0.0,
         **_kwargs,
     ) -> jnp.ndarray:
-        r"""Nebular continuum on the SSP wavelength grid [erg/s/Hz].
+        r"""Nebular continuum in L_nu / 10**sed_unit_log10 [erg/s/Hz / U].
 
         Free-free plus two-photon emission from
         ``compute_analytic_nebular_continuum``,
@@ -576,11 +585,14 @@ class Gutkin16Backend(NebularBackendDefaults):
         neb_fdust_frac : float, optional
             Dust share of the non-escaping ionizing budget [dimensionless, 0 to 1].
             Default 0.
+        sed_unit_log10 : float, optional
+            Log10 SED unit divisor [dex]. Default 0. Only 0.0 and
+            ``SED_UNIT_LOG10_F32`` (a division by exactly 2**100) are valid.
 
         Returns
         -------
         ndarray, shape (n_wave,)
-            Nebular continuum spectral luminosity density [erg/s/Hz].
+            Nebular continuum spectral luminosity density in the requested SED unit.
 
         Notes
         -----
@@ -593,10 +605,13 @@ class Gutkin16Backend(NebularBackendDefaults):
         if self.continuum == "none":
             return jnp.zeros_like(jnp.asarray(ssp_wave))
         log_qh = self._log_ionizing_rate(ssp_weights, ssp_log_ages_yr, log_z)
-        log_k = self._log_lyc_share(neb_fesc, neb_fdust_frac)
-        return compute_analytic_nebular_continuum(
-            jnp.asarray(ssp_wave), log_z_abs=log_z, log10_q_h=log_qh + log_k
+        k = self._lyc_share(neb_fesc, neb_fdust_frac)
+        continuum = compute_analytic_nebular_continuum(
+            jnp.asarray(ssp_wave),
+            log_z_abs=log_z,
+            log10_q_h=sub_sed_unit(log_qh, sed_unit_log10),
         )
+        return k * continuum
 
     def split_nebular(self, call: dict, template_data):
         """Return ``(continuum, line_wave, line_lum)`` for ``split_sed``, all in Lsun units.
@@ -624,10 +639,11 @@ class Gutkin16Backend(NebularBackendDefaults):
         neb_xi_d: float = _DEFAULT_XI_D,
         neb_co_ratio: float = _DEFAULT_CO_RATIO,
         line_sigma_kms: float = 0.0,
+        sed_unit_log10: float = 0.0,
         template_data: Any | None = None,
         **_kwargs,
     ) -> jnp.ndarray:
-        """Nebular SED on the SSP wavelength grid: continuum plus rendered lines [erg/s/Hz].
+        """Nebular SED on the SSP wavelength grid, in L_nu / 10**sed_unit_log10 [erg/s/Hz / U].
 
         Parameters
         ----------
@@ -643,8 +659,10 @@ class Gutkin16Backend(NebularBackendDefaults):
         neb_xi_d, neb_co_ratio, template_data
             As in :meth:`predict_nebular_line_luminosities`.
         line_sigma_kms : float, optional
-            Gaussian line width [km/s].
-            Default 0.
+            Gaussian line width [km/s]. Default 0.
+        sed_unit_log10 : float, optional
+            Log10 SED unit divisor [dex]. Default 0. Only 0.0 and
+            ``SED_UNIT_LOG10_F32`` (a division by exactly 2**100) are valid.
 
         Returns
         -------
@@ -681,8 +699,11 @@ class Gutkin16Backend(NebularBackendDefaults):
             log_z,
             neb_fesc=neb_fesc,
             neb_fdust_frac=neb_fdust_frac,
+            sed_unit_log10=sed_unit_log10,
         )
-        # Lines are in Lsun; the continuum is already erg/s/Hz.
+        # Lines are in Lsun; the continuum is already in the requested SED unit.
+        if sed_unit_log10 != 0.0:
+            return lines_sed * (_LSUN_ERG / 2.0**100) + continuum
         return lines_sed * _LSUN_ERG + continuum
 
     def __repr__(self) -> str:

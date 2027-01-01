@@ -557,7 +557,9 @@ _COMPONENT_USE: dict[str, str] = {
         "SEDModel.build(..., radio={'sf': {'type': 'bell2003'}, 'agn': {'type': 'powerlaw'}})  "
         "# see list_radio_models() / list_radio_blocks() for alternatives"
     ),
-    "igm": "SEDModel.build(..., igm={'type': 'inoue'})  # see list_igm_models() for alternatives",
+    "igm": (
+        "SEDModel.build(..., igm={'type': 'asada25'})  # see list_igm_models() for alternatives"
+    ),
     "xray": (
         "SEDModel.build(..., xray={'type': 'yang20'})  # see list_xray_models() for alternatives"
     ),
@@ -1587,7 +1589,10 @@ _METALLICITY_MODE_METADATA: dict[str, dict[str, str]] = {
     "delta": {"short_doc": "Single metallicity (the default)"},
     "ramp": {"short_doc": "Linear evolving metallicity"},
     "two_step": {"short_doc": "Step function at a lookback time"},
-    "psb_two_step": {"short_doc": "Step at post-starburst burst age"},
+    "psb_two_step": {
+        "short_doc": "Step at the burst age of sfh={'type': 'psb'}",
+        "use": "SEDModel.build(..., sfh={'type': 'psb'}, met={'type': 'psb_two_step'})",
+    },
     "bins": {"short_doc": "Per-bin metallicities (pairs with continuity SFH)"},
     "bins_continuity": {"short_doc": "Cumulative delta-log-Z steps"},
     "chem_evol": {"short_doc": "Gas-regulator model (Z derived from SFH)"},
@@ -1888,7 +1893,12 @@ def cite_components(obj=None) -> _RegistryTable:
     Examples
     --------
     >>> spec = tengri.Parameters(
-    ...     mean_sfh_type="dpl", agn_model="skirtor", dust_emission="dl07_tabulated"
+    ...     mean_sfh_type="dpl",
+    ...     agn_model="composable",
+    ...     agn_disc_block="skirtor",
+    ...     agn_torus_block="skirtor",
+    ...     agn_norm="cigale_joint",
+    ...     dust_emission="dl07_tabulated",
     ... )
     >>> tengri.cite_components(spec)
     >>>
@@ -2056,8 +2066,7 @@ def cite_components(obj=None) -> _RegistryTable:
     if getattr(spec, "shock", False):
         _add("shock", getattr(spec, "shock_model", "mappings"), list_shock_models)
 
-    # IGM: applied by default, so most fits genuinely ran Inoue+2014 (or the
-    # chosen alternative) and have never cited it.
+    # IGM: on in every photometry recipe, so most fits owe its citation.
     if getattr(spec, "apply_igm", False):
         igm_model = getattr(spec, "igm_model", None)
         if igm_model and igm_model != "none":
@@ -2103,7 +2112,12 @@ def print_components_bibtex(obj=None) -> None:
     Examples
     --------
     >>> spec = tengri.Parameters(
-    ...     mean_sfh_type="dpl", agn_model="skirtor", dust_emission="dl07_tabulated"
+    ...     mean_sfh_type="dpl",
+    ...     agn_model="composable",
+    ...     agn_disc_block="skirtor",
+    ...     agn_torus_block="skirtor",
+    ...     agn_norm="cigale_joint",
+    ...     dust_emission="dl07_tabulated",
     ... )
     >>> tengri.print_components_bibtex(spec)
     @article{Stalevski_2016, ...}
@@ -3185,7 +3199,7 @@ def suggest_parameters(
     Examples
     --------
     >>> tengri.suggest_parameters(
-    ...     mean_sfh_type="dpl", agn_model="skirtor", dust_emission="dl07_tabulated"
+    ...     mean_sfh_type="dpl", agn_model="composable", dust_emission="dl07_tabulated"
     ... )
 
     >>> # Stochastic SFH with the IFT field
@@ -3683,7 +3697,7 @@ tengri; differentiable galaxy SED fitting in JAX
     tengri.tutorial("diagnostics")        ESS / R-hat / convergence checking
     tengri.tutorial("properties")         derived quantities catalog (M*, SFR, …)
     tengri.tutorial("mock_catalog")       batch mock catalogs via vmap (no fit)
-    tengri.tutorial("fast_vs_exact")      exact vs fast photometry paths
+    tengri.tutorial("approx_vs_exact")    exact vs fast photometry paths
 
     tengri.explain(tengri.SEDModel)       architectural role of any class
     tengri.examples()                     list every runnable example script

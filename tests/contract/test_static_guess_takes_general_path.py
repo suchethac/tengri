@@ -71,6 +71,11 @@ ALLOWLIST: dict[str, str] = {
         "exact general path; the static index set is only an optimization for a concrete build "
         "grid."
     ),
+    "components/agn/skirtor.py::_match_point_to_axes": (
+        "only for a grid without a radius_ratio axis: a traced ratio takes a where-select that "
+        "returns the grid's SED at the default ratio and NaN at any other; a concrete "
+        "non-default ratio raises ConfigError (#4635)"
+    ),
     "components/agn/_skirtor_agnfitter_sightline.py::_is_concrete": (
         "read only for the retired agn_incl_skirtor alias (#3085); the sightline itself is "
         "always the traced jnp path (cos(radians(.)) then arccos, no branch). A traced alias "
@@ -98,6 +103,17 @@ ALLOWLIST: dict[str, str] = {
     "components/nebular/nebular_grid_precompute.py::reference_redshift": (
         "catalog -> catalog floor; Fixed -> its value; free -> prior floor (no fixed value used "
         "for a runtime z)"
+    ),
+    "components/nebular/nebular_grid_precompute.py::_history_follows_redshift": (
+        "a runtime redshift (free, catalog, or promoted) returns True where the per-photon lines "
+        "do not depend on stellar age, so the shape probe checks the table on a tabulated twin "
+        "and refuses it on drift or if the twin cannot be built; where they do, "
+        "_refuse_unrepresented_history refuses it; a fixed redshift needs no probe"
+    ),
+    "components/nebular/nebular_grid_precompute.py::_refuse_unrepresented_history": (
+        "a runtime redshift raises PrecomputeRefusal when the per-photon lines depend on stellar "
+        "age, so the fit stays on the exact line path; a fixed redshift passes, and the table is "
+        "built on the model's own fixed history"
     ),
     "components/nebular/nebular_grid_per_age.py::refuse_unsupported_per_age": (
         "a runtime redshift (free, catalog, or promoted) raises PrecomputeRefusal, so the fit "

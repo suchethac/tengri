@@ -12,7 +12,7 @@ Modes
 - ``delta``:  Single metallicity for all ages (default).
 - ``ramp``:  Linear ramp from initial to final Z.
 - ``two_step``:  Step function at a lookback time.
-- ``psb_two_step``:  Step at PSB burst age.
+- ``psb_two_step``:  Step at the burst age of ``sfh={'type': 'psb'}``.
 - ``bins``:  Per-bin metallicities (pairs with continuity SFH).
 - ``bins_continuity``:  Cumulative delta-log-Z steps from base.
 - ``chem_evol``:  Gas-regulator model (Z derived from SFH).
@@ -493,7 +493,11 @@ _register(
                 "log10(Z/Zsun) at the oldest age (Zstart)",
                 _always_true,
                 "",
-                Uniform(-2.0, 0.2),
+                # Fixed at the bottom of its range so the default history can
+                # only rise; SEDModel.build refuses supports that let the final
+                # value fall below the start (#4561).
+                Fixed(-2.0),
+                Uniform(-2.0, 0.2, "Start metallicity (oldest stars)", default=-2.0),
             ),
             "met_logzsol_final": MetParamDef(
                 "log10(Z/Zsun) at present day (Zfinal)",

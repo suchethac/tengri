@@ -4,7 +4,7 @@
 ``psb_flex`` and ``psb_suess2022`` (both :func:`psb_continuity_flex`) take the
 age of the universe at the evaluation redshift as their oldest fixed-bin edge.
 The stellar component and the model's public routes (``predict_sfh``, the SFR
-of ``predict_sfh_quantities``) and :func:`sample_sfh_prior` must all receive
+of ``_predict_sfh_quantities``) and :func:`sample_sfh_prior` must all receive
 it, so that they agree with the component's own published history: none may
 form stars older than the universe, and none may run past the component's
 support by more than one grid cell. The reference is the component's

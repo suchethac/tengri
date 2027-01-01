@@ -405,17 +405,15 @@ def test_nebular_line_fluxes_follow_runtime_z(representation):
         )
 
 
-def _grid_model(redshift, z_range=None, combine=None):
+def _grid_model(redshift, z_range=None):
     from tengri import FeaturePrecomp
 
     neb = {
-        "type": "cue",
+        "type": "gutkin16",
         "all_params": Fixed(DEFAULT),
-        "logU": Uniform(-4.0, -1.0),
-        "logZ_gas": Uniform(-1.5, 0.3),
+        "neb_logU": Uniform(-4.0, -1.0),
+        "neb_logZ_gas": Uniform(-1.5, 0.3),
     }
-    if combine is not None:
-        neb["ionizing_combine"] = combine
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         model = SEDModel.build(
@@ -435,7 +433,7 @@ def _grid_model(redshift, z_range=None, combine=None):
 def test_nebular_grid_photometry_follows_runtime_z():
     """The per-Q_H nebular grid's band photometry follows a runtime z (tabulated bound)."""
     free = {"neb_logU": -2.5, "neb_logZ_gas": 0.0}
-    model = _grid_model(ZS[0], Z_RANGE, combine="composite")
+    model = _grid_model(ZS[0], Z_RANGE)
     assert model._nebular_grid_table is not None, "no nebular grid: the cell tests nothing"
     traces = []
 
@@ -446,7 +444,7 @@ def test_nebular_grid_photometry_follows_runtime_z():
     jitted = jax.jit(program)
     for z in ZS:
         got = np.asarray(jitted(jnp.asarray(z)))
-        ref = np.asarray(_grid_model(z, combine="composite").predict_photometry(free))
+        ref = np.asarray(_grid_model(z).predict_photometry(free))
         np.testing.assert_allclose(got, ref, rtol=RTOL["wp"], atol=0.0, err_msg=f"grid z={z}")
     assert len(traces) == 1
 
@@ -456,6 +454,7 @@ def test_nebular_grid_line_fluxes_follow_runtime_z():
     free = {"neb_logU": -2.5, "neb_logZ_gas": 0.0}
     _line_waves()
     model = _grid_model(ZS[0], Z_RANGE)
+    assert model._nebular_grid_table is not None, "no nebular grid: the cell tests nothing"
     outs = _runtime_outputs(model, ZS, lambda m, p: _line_fluxes(m, {**free, **p}))
     for z, got in zip(ZS, outs, strict=True):
         ref = np.asarray(_line_fluxes(_grid_model(z), free))
@@ -472,7 +471,6 @@ def test_nebular_grid_line_fluxes_follow_runtime_z():
 
 import jax.monitoring as _jax_monitoring
 
-from tengri.forward import convenience
 from tengri.forward.sed_model import SEDModel as _SEDModel
 
 CATALOG_ZS = (0.12, 0.31, 0.58, 0.77)
@@ -538,26 +536,35 @@ def _run_catalog(entry, representation, rows, base, tmp_path):
             .posteriors
         )
     n_b = len(_obs().photometry.filters)
-    kw = {"output_dir": str(tmp_path)} if entry == "fit_batch_checkpoint" else {}
-    return convenience.fit_batch(
+    from tengri.inference.catalog import Catalog
+
+    cat = Catalog(
         base,
         rows,
+        flux_unit="cgs_fnu",
         flux_cols=[f"f{j}" for j in range(n_b)],
         err_cols=[f"e{j}" for j in range(n_b)],
         redshift_col="z",
+    )
+    checkpoint = {"output_dir": str(tmp_path)} if entry == "catalog_checkpoint" else {}
+    return cat.fit(
         method="map",
+        key=jax.random.PRNGKey(0),
         n_steps=20,
-        verbose=False,
         approx=approx,
-        **kw,
+        **checkpoint,
     )
 
 
 @pytest.mark.parametrize("representation", REPRESENTATIONS)
-@pytest.mark.parametrize("entry", ("catalog", "catalog_fitter", "fit_batch_checkpoint"))
+@pytest.mark.parametrize("entry", ("catalog", "catalog_fitter", "catalog_checkpoint"))
 def test_catalog_promotes_once_and_a_rerun_adds_no_lowering(entry, representation, tmp_path):
     """One promotion for the whole catalog; a second run compiles nothing new."""
+    from tengri import ForwardModel
+
     base = _mass_model(representation, Z_PLACEHOLDER)
+    if entry != "catalog_fitter":
+        base = ForwardModel.build(sed=base)
     rows = _catalog_rows(representation)
     promotions = []
     real = _SEDModel._promote_to_runtime_redshift

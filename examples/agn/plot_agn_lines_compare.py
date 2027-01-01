@@ -54,7 +54,7 @@ DUST = {
     "tau_bc": 0.0,
 }
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 fig, ax = plt.subplots(figsize=(9.5, 4.6))
 
 for (region, kind, label), color in zip(LINE_BACKBONES, COLORS):

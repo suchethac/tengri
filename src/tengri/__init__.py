@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""tengri: Differentiable SED fitting with IFT star formation history priors.
+"""tengri: differentiable galaxy SED inference.
 
 A modular, fully differentiable JAX pipeline:
 PSD-governed GP → SFH → DSPS SED → photometry/spectroscopy.
@@ -67,7 +67,7 @@ seven distributions (``Uniform``, ``Gaussian``, ``Fixed``, ``LogUniform``,
 
 **Toolkit:** precompute configs (``WavePrecomp``, ``FeaturePrecomp``,
 ``SpectrumPrecomp``), population and spatial models, SSP loading, instruments,
-line lists, spectral indices, ``fit_batch``, ``generate_mock``.
+line lists, spectral indices, ``generate_mock``.
 
 **Introspection:** ``help``, ``summary``, ``describe``, ``search``, ``explain``,
 ``examples``, ``tutorial``, ``doctor``, every ``list_*`` and ``describe_*``,
@@ -526,7 +526,7 @@ KernelStrategy = _KernelsRemoved("KernelStrategy")
 NoCompatibleKernelError = _KernelsRemoved("NoCompatibleKernelError")
 from tengri.components.sed_model_component import SEDModelComponent
 from tengri.components.spatial import Exponential, FlatSlab, Sersic
-from tengri.forward.convenience import catalog_summary, fit_batch
+from tengri.forward.convenience import catalog_summary
 from tengri.forward.forward_model import ForwardModel
 from tengri.forward.population import Population
 from tengri.forward.population_sed_model import PopulationSEDModel
@@ -788,6 +788,8 @@ __all__ = [  # noqa: RUF022
     "Observation",
     "Photometry",
     "LineTreatment",
+    "PolynomialCalibration",
+    "ZeroPoints",
     "Spectroscopy",
     "NoiseModel",
     "LineList",
@@ -868,7 +870,6 @@ __all__ = [  # noqa: RUF022
     "exp_squared_kernel",
     "gp_noise_covariance",
     "matern32_kernel",
-    "fit_batch",
     # Catalog fitting: the astronomer-facing noun (#1317)
     "Catalog",
     "compute_mass_remaining_fraction",
@@ -989,7 +990,9 @@ from tengri.observation.line_treatment import LineTreatment
 from tengri.observation.noise_model import NoiseModel
 from tengri.observation.observation import Observation
 from tengri.observation.photometry_config import Photometry
+from tengri.observation.polynomial_calibration import PolynomialCalibration
 from tengri.observation.spectroscopy import Spectroscopy
+from tengri.observation.zero_points import ZeroPoints
 from tengri.results import (
     CatalogPosterior,
     FitRecord,
@@ -1069,10 +1072,11 @@ _CURATED_DIR = (
     # is removed: it just must not be what tab-completion suggests first. The
     # canonical multi-galaxy entry point is ``Catalog``, below (#1455).
     "Catalog",
-    "fit_batch",
     "Observation",
     "Photometry",
     "LineTreatment",
+    "PolynomialCalibration",
+    "ZeroPoints",
     "Spectroscopy",
     "NoiseModel",
     "LineList",
@@ -1123,15 +1127,6 @@ _CURATED_DIR = (
 
 __dir__ = curated_dir(_CURATED_DIR)
 
-
-# Backward-compatibility shims for renamed public symbols. Each old name
-# resolves once, emits a DeprecationWarning pointing at the new name, and
-# then forwards. Will be removed in v1.0.
-_RENAMED_SYMBOLS = {
-    "Provenance": ("FitRecord", "tengri.FitRecord"),
-    "DerivedBundle": ("DerivedState", "tengri.protocols.DerivedState"),
-    "PipelineContractError": ("ComponentIOError", "tengri.protocols.ComponentIOError"),
-}
 
 # Config dataclasses demoted from the top-level namespace (2026-07, #887):
 # the nested-dict grammar (``SEDModel.build``) is the one construction
@@ -1186,12 +1181,6 @@ def __getattr__(name: str) -> object:
         obj = getattr(_plotting, name)
         globals()[name] = obj
         return obj
-    if name in _RENAMED_SYMBOLS:
-        new_name, new_path = _RENAMED_SYMBOLS[name]
-        from tengri._deprecated import deprecated_attribute
-
-        new_obj = globals()[new_name]
-        return deprecated_attribute(new_obj, old_name=f"tengri.{name}", new_name=new_path)
     if name in _DEMOTED_CONFIGS:
         import warnings
 

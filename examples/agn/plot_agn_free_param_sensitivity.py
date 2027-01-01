@@ -53,7 +53,7 @@ BLOCKS = {
     "blr": {"type": "none"},
 }
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 # %%
 # The headline: ``'all_params': FREE`` frees the AGN parameters the active

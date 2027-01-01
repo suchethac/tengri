@@ -62,6 +62,7 @@ from tengri.components.agn.grahsp.lines import feii_forest, gaussian_lines
 from tengri.components.agn.grahsp.publication import bolometric_unit_nm
 from tengri.components.agn.grahsp.templates import load_grahsp_templates
 from tengri.components.agn.grahsp.torus import (
+    floor_si_feature,
     si_feature,
     torus_dust_continuum,
     torus_mn12_continuum,
@@ -665,7 +666,7 @@ def grahsp_torus_block(
         fcov=agn_grahsp_fcov,
         si=agn_grahsp_si,
     )
-    si = jnp.maximum(si, -cont)
+    si = floor_si_feature(si, cont)
     return (cont + si) * 0.1
 
 
@@ -734,7 +735,7 @@ def grahsp_mn12_torus_block(
         si_wave_nm=templates.torus_mn12_si_wave_nm,
         si_lumin=templates.torus_mn12_si_lumin,
     )
-    si = jnp.maximum(si, -cont)
+    si = floor_si_feature(si, cont)
     return (cont + si) * 0.1
 
 

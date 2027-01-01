@@ -105,7 +105,7 @@ model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={
 model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={'type': 'none'}, redshift=Fixed(0.1))
 ```
 
-An optional group with no `'type'` but with other keys raises `ParameterError` with the required syntax.
+An optional group with no `'type'` but with other keys raises `ParameterError` with the required syntax; `igm` is the exception: a group without `'type'` falls back to the default IGM model (`'asada25'`).
 
 ### Wildcard rules and no-op detection
 
@@ -269,12 +269,14 @@ met={'type': 'table'}  # all_params defaults to Fixed(DEFAULT)
 met={'type': 'ramp', 'logzsol_0': Fixed(-0.3), 'logzsol_1': Free}  # two-knot ramp
 met={'type': 'bins', 'all_params': Fixed(DEFAULT), 'met_bin_edges_log_yr': [6.0, 8.0, 9.5]}  # custom ladder
 met={'alpha_fe_evolving': True, 'alpha_fe_old': Uniform(0.0, 0.6), 'alpha_fe_young': Fixed(0.0)}  # [α/Fe] ramp, 4-D grid
+met={'type': 'massmap_box', 'logzsol_final': FREE}  # closed box: start at -2.0, final value free
 ```
 
 **Gotchas:**
 - Metallicity is **separate from star formation**. `met=` selects SSP templates; `neb={'type': ..., 'logZ_gas': ...}` drives nebular emission independently.
 - Default `met_logzsol = 0.0` (solar). The SSP grid uses absolute `log10(Z)` internally, with a Zsun offset (Asplund 2009).
 - A tabulated (per-SSP-age) `met=` beside a non-tabulated `sfh` warns but does not raise.
+- `'massmap_box'` is a closed box, which cannot lower its metallicity. `logzsol_start` defaults to `Fixed(-2.0)` and `logzsol_final` to `Fixed(0.0)`. A model whose priors let the final value fall below the start raises `ParameterError` at build; this includes `'all_params': FREE`, so write `met={'type': 'massmap_box', 'logzsol_start': Fixed(-2.0), 'all_params': FREE}`, or give the two parameters priors that do not overlap. On an SSP grid whose lowest metallicity is above -2.0 (the BaSTI/MILES and Padova/MILES grids) the default start is clipped to the grid floor and a warning says so; set `logzsol_start` to a value inside the grid to avoid it.
 
 
 ### AGB circumstellar dust shell: `agb_dust`
@@ -318,7 +320,7 @@ agb_dust={'type': 'fsps_shell', 'weight': Fixed(2.0)}  # fixed at a non-default 
   - `'chevallard13'` (Chevallard et al. 2013, optical-depth-dependent curve) is accepted as `'law_diff'` only. Its slope flattens as the diffuse depth grows, and it is fitted over 0.1 to 2.5 μm, with the index held at its edge values outside that range.
 - `'law_neb'`: Nebular dust law (the curve for the nebular channel; which screen that channel passes through is `'nebular_screen'`). Under `'nebular_screen': 'own'` it is the law of the own screen.
 - `'nebular_screen'`: Which dust screen the nebular continuum, the line catalog and the fast-nebular fallback pass through. On `'two_component'`: `'birth_cloud'` (default: the young-star screen, birth cloud + diffuse, mixed by where the ionizing photons come from), `'diffuse'` (the old-star screen), `'none'` (`'off'` is a synonym), or `'own'`: one dedicated screen `T_neb(λ) = exp(−tau_neb · k_neb(λ))`, with `k_neb` the `'law_neb'` curve (default `'law_bc'`, normalized to k(5500 Å) = 1) and `tau_neb` the declared parameter `dust_tau_neb` (Fixed at 1 unless set or freed; `Uniform(0, 4)` when freed). `'own'` is the TOTAL nebular attenuation: no cascade through the diffuse screen, no young/old mixture, no `dust_f_obscuration` floor; the absorbed nebular energy joins the dust budget as for the other choices. On `'age_binned'`: `'birth_cloud'` (default, the ionizing-weighted interval mixture) or `'own'` (`law_neb` defaults to the first screen's law, with that screen's shape parameters; an explicit `law_neb` declares its own `<shape>_neb` parameters). `'tau_neb'` (and, on `'age_binned'`, `'law_neb'` and the `<shape>_neb` keys) is refused with any choice but `'own'`, naming `nebular_screen='own'`. `'single_component'` accepts only `'none'`. Cross-code: CIGALE's `E(B−V)_lines = f_att⁻¹ · E(B−V)_stars` is this screen with `tau_neb = f_att⁻¹ · tau_stars`; Prospector/FSPS (`dust1` + `dust2` on the lines) and BAGPIPES (`η · A_V` on the birth cloud) have no separate nebular depth, which is what the default reproduces.
-- `'shock_screen'`: Which screen the shock SED and the shock part of the line catalog pass through; `'birth_cloud'`, `'diffuse'` or `'none'`; default `'diffuse'` (AGN-outflow shocks sit outside the birth clouds). On `'age_binned'`, `'diffuse'` is the transmission an SSP of the grid's oldest age sees, `'birth_cloud'` the one its youngest age sees, and `'none'` leaves the shock unattenuated; the absorbed shock power joins the dust budget.
+- `'shock_screen'`: Which screen the shock SED and the shock part of the line catalog pass through; `'birth_cloud'`, `'diffuse'` or `'none'`; default `'diffuse'` (AGN-outflow shocks sit outside the birth clouds). On `'age_binned'`, `'diffuse'` is the transmission an SSP of the grid's oldest age sees, `'birth_cloud'` the one its youngest age sees (both whatever the star formation history; an age that no window covers has no screen), and `'none'` leaves the shock unattenuated; the absorbed shock power joins the dust budget.
 - `'agn_screen'`: Screen choice for AGN continuum attenuation: `'birth_cloud'`, `'diffuse'`, or `'none'` (default). Two-component only. Incompatible with `agn_norm='cigale_joint'` (both read the dust budget); use `agn_norm='independent'` or `'conserving'` instead.
 - `'dust_curve'`: WG00 dust curve: `'mw'` (default) or `'smc'` (only for `type='wg00'`).
 - `'geometry'`: WG00 geometry: `'shell'` (default), `'cloudy'` or `'dusty'` (only for `type='wg00'`).
@@ -440,7 +442,7 @@ dust_emission={'type': 'dale2014', 'eta_balance': Fixed(1.0), 'other_params': Fi
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
 - `'full_catalog'`: `cue` only: bool, default `True`. Publishes the full ~138-line Cue-trained catalog. Set to `False` to narrow to the legacy 128-line CLOUDY/FSPS-matched subset, kept for cross-code comparisons. No-op on other backends.
 - `'nitrogen'`: `cue` only: `'absolute'` (default) or a relation name (`'nicholls17'`). Selects the meaning of `gas_logno`; see the nebular notes below. Raises on other backends.
-- `'ionizing_combine'`: `cue` only: how the stellar ages are grouped into Cue calls, `'per_age'` (default), `'composite'` or `'young_old'`. `'per_age'` runs one Cue call per SSP age bin, each with that age's own ionizing shape and its own share of Q_H, and sums the line luminosities. `'composite'` runs one call on the summed ionizing spectrum, so every counted age shares one shape (faster). `'young_old'` runs two calls, one for ages below 1e7 yr and one for ages at or above it, each with the shape of its group. `'per_age'` and `'composite'` are both served by the fast nebular table: `'per_age'` at a fixed redshift, `'composite'` at any redshift. `'young_old'` uses the exact path. Raises on other backends.
+- `'ionizing_combine'`: `cue` only: how the stellar ages are grouped into Cue calls, `'per_age'` (default), `'composite'` or `'young_old'`. `'per_age'` runs one Cue call per SSP age bin, each with that age's own ionizing shape and its own share of Q_H, and sums the line luminosities. `'composite'` runs one call on the summed ionizing spectrum, so every counted age shares one shape (faster). `'young_old'` runs two calls, one for ages below 1e7 yr and one for ages at or above it, each with the shape of its group. Both `'per_age'` and `'composite'` can be served by the fast nebular table. A composite table needs a **fixed-shape** history at a **fixed** redshift: the same SFH type with every shape parameter Fixed, only `log_total_mass` free. A runtime history table, a free SFH shape parameter, a stochastic field, a free mass in a mixture of components, or a free or per-galaxy redshift makes the fast table refuse a composite Cue grid, CLOUDY and CB19 alike: an explicit pair raises `PrecomputeRefusal`, and `approx='auto'` keeps `WavePrecomp` with the exact line path. The Gutkin+2016 backend takes its lines from stars younger than 100 Myr, so it is served at any history and redshift unless older stars in the SSP emit ionizing light (as in BC03), which is checked when the table is built. The default per-age Cue table declines only a free or runtime redshift. `'young_old'` uses the exact path. In every mode, each C IV 1548, 1551 line of a call is limited to 20 times that call's Hβ, because the Cue network overshoots C IV for soft ionizing spectra near `logU` −2.0 to −1.3. Raises on other backends.
 - `'balmer_series_n_max'`: `cue` only: `50` (default), an integer from 10 to 50, or `None`. Appends the hydrogen Balmer lines H11 to H`n_max` above Cue's last native line (H10) to the full catalog, each at its Case-B emissivity ratio to H-beta (Storey & Hummer 1995) at 10^4 K and 10^2 cm^-3. `None` (or 10) publishes Cue's own lines only. The ratios are fixed at that temperature and density and change by up to 6.7% for H24 and below, and 27% at H50, over 5000-20000 K and 10^2-10^3 cm^-3; each added line carries that change in its model sigma. The legacy 128-line subset (`full_catalog: False`) is never extended. Raises on other backends.
 - `'lyc_max_age_yr'`: `cue` only: `'all'` (default) or the oldest stellar age [yr] whose ionizing photons Cue counts. By default Q_H and the ionizing-spectrum shape come from every age bin of the SSP, so a quiescent galaxy has the Hα luminosity its old (post-AGB) Lyman continuum implies. `1e8` gives the former 100 Myr cut: Q_H, the shape and the nebular lines and continuum are bit-identical to it, and with a finite value `dust_attenuation['lyc_reprocessed_by']` defaults to `'young'`, so the stellar SED below 912 Å keeps the LyC of the ages Cue does not count, as before. `'all'` together with a finite value raises (see `lyc_reprocessed_by`). With a birth-cloud dust type (`two_component`, `age_binned`) the supported pairings are: `lyc_max_age_yr='all'` with `lyc_reprocessed_by='all'` (the default); `lyc_max_age_yr` <= `t_birth_yr` with `'young'`; and `t_birth_yr` < `lyc_max_age_yr` <= `1e8` with `'young'` (one warning about the 10-100 Myr gap). A finite value above `1e8` has no supported pairing and raises, because energy is created under `'young'` (LyC of ages between `t_birth_yr` and the cutoff stays in the SED while Cue re-emits it) and lost under `'all'` (LyC of ages beyond the cutoff is removed and never re-emitted). `single_component` and `wg00` have no young/old split, so this pairing check does not apply to them. Raises on other backends.
 - `'publish_line_fraction'`: `cue` only: bool, default `False`. Publishes `derived['nebular_line_frac']`, the line share of the nebular SED, lines / (continuum + lines), with `sed_nebular` and every observable unchanged. Required by `Spectroscopy(nebular_lines=False)`, which removes Cue's lines from the spectrum only, so the photometry keeps them while the caller fits the spectrum's lines with its own free amplitudes. Raises with DIG active.
@@ -512,7 +514,7 @@ shock={'type': 'mappings', 'norm': 'lhalpha', 'lhalpha': 10**42}  # erg/s
 ### IGM absorption: `igm`
 
 **Structural keys:**
-- `'type'`: IGM model: `'inoue'` (Inoue+2014, default), `'madau'` (Madau+1995), `'meiksin06'` (Meiksin 2006), `'none'` (off).
+- `'type'`: IGM model: `'asada25'` (Inoue+2014 mean IGM plus the Asada+2025 Lyman-alpha damping wing of neutral gas around the galaxy; default), `'inoue'` (Inoue+2014 alone), `'madau'` (Madau+1995), `'meiksin06'` (Meiksin 2006), `'none'` (off). An `igm` group with no `'type'` takes the default model; omitting the `igm` group leaves IGM off.
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
 - `'patchy'`: Patchy reionization: bool, default `False`. Adds the damping wing and Gunn-Peterson absorption of a partly neutral IGM outside an ionized bubble on top of the Inoue+2014 mean IGM, with parameters `x_HI` (volume-averaged neutral fraction) and `bubble_mpc` (bubble radius [proper Mpc]). At `x_HI = 0` it equals the mean IGM.
 - `'dla'`: Damped Lyman alpha: omit for no DLA, or give a dict of its parameters: `log_n_hi` (log10 column density [cm^-2]), `z` (absorber redshift; the source redshift when omitted), `b_turb` (turbulent broadening [km/s]) and `temp` (gas temperature [K]).
@@ -528,6 +530,7 @@ igm={'type': 'inoue', 'dla': {'log_n_hi': Uniform(19, 22)}}  # With a DLA of fre
 - IGM is applied **only to observed-frame wavelengths** (after redshifting). It affects photometry and spectroscopy, not rest-frame predictions.
 - IGM models are applied to **observer-frame** wavelengths, so redshift must be specified for IGM to have an effect.
 - `'patchy'` matters only where the IGM is partly neutral (reionization, z above about 5.5); it builds on Inoue+2014 whatever `'type'` names.
+- The `'asada25'` damping wing is zero at z ≤ 5.8, rises linearly to full strength at z = 6, and is the published Asada+2025 relation from z = 6 (the relation is calibrated at z ≥ 6; the 5.8–6 ramp avoids a jump in band flux). It removes most of the Lyman-alpha line at z > 6: for a strong Lyman-alpha emitter choose `'inoue'` or free `log_nhi`/`z_mid`/`dz`. The fade-in does not apply to a column density you supply (`log_nhi`, `z_mid`, `dz`): that one acts from z = 5.
 
 
 ### Radio emission: `radio`
@@ -657,6 +660,8 @@ foreground={'ebmv_mw': 0.05, 'law': 'fitzpatrick99'}
 **Gotchas:**
 - Foreground reddening is applied **in addition to** any dust attenuation in the model.
 - The screen is applied once on the observed-frame projection path, so the spectrum and the photometry are reddened by the same transmission.
+- Line fluxes and line ratios (`predict_line_fluxes`, `measure_line_fluxes`, `predict_line_ratios`) carry the intergalactic absorption and the foreground at the observed wavelength of each line. Pass `foreground=False` to the two flux methods for lines without the foreground.
+- Line data must say whether they are already corrected for Milky Way extinction: `mw_corrected=False` (as observed) or `mw_corrected=True` on `LineFluxData` and `LineRatioData`, or `lines_mw_corrected=` on `Data`. A model with a foreground raises `ParameterError` when it is not stated, and leaves the foreground off the lines it compares with corrected data. The photometry and the spectrum are always compared as observed.
 - On the batched spectroscopic path the law and R_V come from the template and E(B-V) is per galaxy: give each `GalaxySpectrum` its `ebmv_mw` (a template with a nonzero foreground E(B-V) refuses galaxies without one).
 - No free parameters by default (use Fixed() if you need to pin values precisely).
 
@@ -711,16 +716,32 @@ model = SEDModel(spec, ssp, observation=obs)
 
 ---
 
-### Spectroscopic calibration: `Spectroscopy` options
+### Spectroscopic calibration: `PolynomialCalibration`
 
-These options configure the analytic calibration marginal (`calibration_marginalize=True`), not the SED build grammar. They are fields of `Spectroscopy`.
+`Spectroscopy(calibration=PolynomialCalibration(...))` multiplies the model spectrum by a Chebyshev polynomial. It belongs to the observation, not to the SED build grammar.
 
-- `calibration_segments`: the pixel count of each camera segment (for example `wave_obs_segment_sizes`) or one integer id per pixel, `0 .. n_seg - 1`. The calibration multiplier then carries one free scale per segment, `M = s_seg + sum_j a_j T_j`. Default `None`: the multiplier is `1 + sum_j a_j T_j`, bit-identical to a model without the option.
-- `cal_prior`: `"gaussian"` (default) puts `N(0, sigma^2)` on the tilt and `N(1, sigma^2)` on each segment scale; `"scale_free"` puts a flat prior on the coefficients in data-flux units, so the marginal does not depend on the model's flux scale.
-- `cal_scale_prior`: `(log10_center, sigma_dex)`, a log-normal prior on the mean multiplier `q` over a window. It adds one sampled parameter, `cal_log_q = ln q`. A Gaussian in `q` itself at 0.3 dex puts 7 % of its mass at `q < 0` and is much stronger on the high side, which is why the log-normal is the form.
-- `cal_scale_window`: `(lo, hi)` [Angstrom] inside the grid over which `q` is averaged. Default: every fitted pixel of the segment that contains the r band's effective wavelength (6231 Angstrom). Needs `cal_scale_prior`.
+```python
+from tengri import PolynomialCalibration, Spectroscopy
 
-On the batched path `GalaxySpectrum(segment_ids=..., cal_scale_prior=...)` gives each galaxy its own layout and prior.
+spectroscopy = Spectroscopy(
+    wave_obs=wave_obs,
+    calibration=PolynomialCalibration(order=3, prior_sigma=1.0, marginalize=True),
+)
+```
+
+- `order`: the polynomial order, at least 1.
+- `prior_sigma`: the width of the Gaussian prior on each coefficient. There is no default: state how well the flux calibration of your spectrum is known.
+- `marginalize`: `False` (default) samples the coefficients as `cal_c1`, `cal_c2`, ...; `True` integrates them out analytically.
+
+The remaining options need `marginalize=True`:
+
+
+- `segments`: the pixel count of each camera segment (for example `wave_obs_segment_sizes`) or one integer id per pixel, `0 .. n_seg - 1`. The calibration multiplier then carries one free scale per segment, `M = s_seg + sum_j a_j T_j`. Default `None`: the multiplier is `1 + sum_j a_j T_j`, bit-identical to a model without the option.
+- `prior`: `"gaussian"` (default) puts `N(0, sigma^2)` on the tilt and `N(1, sigma^2)` on each segment scale; `"scale_free"` puts a flat prior on the coefficients in data-flux units, so the marginal does not depend on the model's flux scale.
+- `scale_prior`: `(log10_center, sigma_dex)`, a log-normal prior on the mean multiplier `q` over a window. It adds one sampled parameter, `cal_log_q = ln q`. A Gaussian in `q` itself at 0.3 dex puts 7 % of its mass at `q < 0` and is much stronger on the high side, which is why the log-normal is the form.
+- `scale_window`: `(lo, hi)` [Angstrom] inside the grid over which `q` is averaged. Default: every fitted pixel of the segment that contains the r band's effective wavelength (6231 Angstrom). Needs `scale_prior`.
+
+On the batched path the segments come from each galaxy's `GalaxySpectrum(segment_ids=...)`. `GalaxySpectrum(cal_scale_prior=...)` replaces the template's `scale_prior` for one galaxy, and is refused when the template has none.
 
 ## III. Round-trip: configuration serialization
 

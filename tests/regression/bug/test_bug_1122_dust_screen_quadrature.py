@@ -27,7 +27,7 @@ KEY = jax.random.PRNGKey(0)
 
 @pytest.fixture(scope="module")
 def ssp():
-    return tengri.load_ssp()
+    return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 def _build(ssp, approx, tau_diff=0.5, tau_bc=1.0, z=0.2):

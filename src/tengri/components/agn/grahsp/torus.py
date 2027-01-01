@@ -38,6 +38,7 @@ from tengri.utils.host_array import device_table
 
 __all__ = [
     "SI_DEFAULTS",
+    "floor_si_feature",
     "si_feature",
     "torus_dust_continuum",
     "torus_mn12_continuum",
@@ -203,6 +204,32 @@ si_abs_width_nm
     em = si_em_ampl * jnp.exp(-0.5 * ((wave - si_em_lam_nm) / si_em_width_nm) ** 2)
     ab = abs_ampl * jnp.exp(-0.5 * ((wave - si_abs_lam_nm) / si_abs_width_nm) ** 2)
     return l_torus / 12000.0 * si * (em - ab)
+
+
+def floor_si_feature(si: Array, torus: Array) -> Array:
+    """Bound the Si feature so the torus continuum plus the feature is never negative.
+
+    Both are zero at zero covering factor. ``jnp.maximum`` averages the two slopes at that
+    tie and halves the gradient; here the feature keeps its own slope.
+
+    Parameters
+    ----------
+    si : array_like, shape (n_wave,)
+        Si feature, either sign [erg/s/nm].
+    torus : array_like, shape (n_wave,)
+        Torus continuum [erg/s/nm].
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        ``max(si, -torus)`` [erg/s/nm].
+
+    Notes
+    -----
+    JIT/grad/vmap-compatible. At zero covering factor the slope is that of ``si`` also where
+    the absorption is deeper than the continuum.
+    """
+    return jnp.where(si < -torus, -torus, si)
 
 
 def torus_mn12_continuum(

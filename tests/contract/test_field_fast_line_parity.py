@@ -65,9 +65,12 @@ _MET_CASES = {
             "bins",
             "bins_continuity",
             "massmap_lin",
-            "massmap_box",
         )
     },
+    # massmap_box: fix the start at its default (-2.0) so the two priors
+    # cannot cross (build refuses final < start, issue #4561); final stays
+    # free so a free metallicity history is still exercised.
+    "massmap_box": {"type": "massmap_box", "logzsol_start": Fixed(-2.0), "all_params": FREE},
 }
 #: A tabulated star formation and metallicity history, both rising to the present.
 _COSMIC_GYR = jnp.linspace(0.1, _AGE_AT_Z, 60)
@@ -137,8 +140,9 @@ def test_field_fast_line_matches_exact():
 @pytest.mark.parametrize("field", [False, True], ids=["smooth", "field"])
 def test_fast_line_matches_exact_for_every_metallicity_history(field, case):
     """Per-age metallicity reaches the fast path through the same joint weights (#1205)."""
-    # A tabulated Z(t) is read at the nodes of a tabulated SFH, so it needs one.
-    mean = "table" if case == "table" else "dpl"
+    # A tabulated Z(t) is read at the nodes of a tabulated SFH, so it needs one; the
+    # psb_two_step metallicity steps at the burst age, which only psb declares (#4727).
+    mean = "table" if case == "table" else "psb" if case == "psb_two_step" else "dpl"
     sfh = {"type": [mean, "field"] if field else mean}
     if field or mean == "dpl":  # a bare table declares no parameters to free
         sfh["all_params"] = FREE

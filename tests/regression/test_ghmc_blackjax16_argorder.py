@@ -72,7 +72,7 @@ def test_ghmc_scan_reproduces_a_unit_gaussian():
 
 def _tiny_fitter():
     """One free parameter (log total mass), three bands."""
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     curves = []
     for i, c in enumerate((4800.0, 6200.0, 7600.0)):
         wv = np.linspace(c - 500, c + 500, 16)

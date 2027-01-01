@@ -160,6 +160,30 @@ def _warn_short_draws(*, requested, collected, failure):
     )
 
 
+def _galaxy_chains(g: int, samp: dict, layout: tuple, exclude_prefixes: tuple) -> dict:
+    """One galaxy's draws with the chain axis restored.
+
+    Excluded names are dropped before any reshape. Every other array must have
+    ``n_chains * n_draws`` rows on its leading axis; its leading axis is split into
+    ``(n_chains, n_draws)`` and the trailing axes are kept.
+    """
+    n_chains, n_draws = layout
+    chains = {}
+    for name, val in samp.items():
+        if any(name.startswith(p) for p in exclude_prefixes):
+            continue
+        arr = np.asarray(val)
+        if arr.ndim == 0 or arr.shape[0] != n_chains * n_draws:
+            found = arr.shape[0] if arr.ndim else "no axis (0-d)"
+            raise ValueError(
+                f"individual_samples[{g}][{name!r}] has leading length {found}, expected "
+                f"n_chains * n_draws = {n_chains} * {n_draws} = {n_chains * n_draws} "
+                "to match shared_samples."
+            )
+        chains[name] = arr.reshape((n_chains, n_draws, *arr.shape[1:]))
+    return chains
+
+
 @dataclass
 class PopulationPosterior:
     """Results from hierarchical PSD inference.
@@ -177,8 +201,8 @@ class PopulationPosterior:
         Posterior mean of shared PSD params (computed from shared_samples).
     individual_samples : list of dict, optional
         Per-galaxy posterior samples. Each element is a dict with per-galaxy
-        parameter names as keys. If None, individual posteriors are not stored
-        (for memory efficiency).
+        parameter names as keys, in physical units. None when the method does
+        not keep per-galaxy draws (the CorrelatedFieldMaker geoVI path).
     method : str
         Inference method used (e.g., "Hierarchical EVI (JIT)").
     wall_time_s : float
@@ -254,12 +278,18 @@ class PopulationPosterior:
 
         # Flat draws: the per-galaxy arrays are one chain-concatenated series.
         shared = {k: np.ravel(v) for k, v in self.shared_samples.items()}
+        # The fit names the PSD block without its prefix; the model needs the full names.
+        full = {
+            "psd_sigma": "sfh_field_psd_sigma",
+            "psd_tau_myr": "sfh_field_psd_tau_myr",
+            "psd_xi": "sfh_field_xi",
+        }
         posts = [
             Posterior(
                 # The per-galaxy block is NOT a complete parameter set on its own:
                 # the shared PSD hyperparameters live in `shared_samples`. Merge
                 # them, per-galaxy values winning on any key collision.
-                samples={**shared, **samp},
+                samples={full.get(k, k): v for k, v in {**shared, **samp}.items()},
                 params={},
                 method=self.method,
                 wall_time_s=0.0,
@@ -384,8 +414,21 @@ class PopulationPosterior:
         Notes
         -----
         Reuses :func:`tengri.analysis.diagnostics.autocorrelation.rhat` and
-        :func:`tengri.analysis.diagnostics.effective_sample_size`. Static
-        (zero-variance) parameters are dropped silently.
+        :func:`tengri.analysis.diagnostics.autocorrelation.effective_sample_size_by_chain`.
+        Static (zero-variance) parameters are dropped silently.
+
+        The per-galaxy numbers respect the chain axis. ``individual_samples``
+        stores each galaxy as one flat series of ``n_chains * n_draws`` rows,
+        so when ``shared_samples`` are ``(n_chains, n_draws)`` each galaxy's
+        leading axis is split back into ``(n_chains, n_draws)`` before the
+        diagnostics. R-hat then compares the chains, and a galaxy whose chains
+        disagree shows a high ``rhat_max``. Excluded names are dropped before
+        the reshape and are never diagnosed. Arrays with a trailing axis beyond
+        the draws are skipped, as the underlying helpers skip them. If
+        ``shared_samples`` are 1-D or hold one chain, each galaxy is one series,
+        and R-hat compares its two halves. With several chains, a per-galaxy
+        array whose leading length is not ``n_chains * n_draws`` raises
+        ``ValueError``.
 
         Examples
         --------
@@ -417,14 +460,28 @@ class PopulationPosterior:
         if self.individual_samples is None or not self.individual_samples:
             return out
 
+        # A (n_chains, n_draws) shared block fixes the layout of every galaxy's flat
+        # draws: the same rows, chain by chain.
+        layouts = {np.shape(v) for v in self.shared_samples.values() if np.ndim(v) == 2}
+        if len(layouts) > 1:
+            raise ValueError(f"shared_samples disagree on (n_chains, n_draws): {sorted(layouts)}")
+        chain_layout = layouts.pop() if layouts else None
+        if chain_layout is not None and chain_layout[0] == 1:
+            chain_layout = None  # one chain: R-hat compares the two halves of the 1-D series
+
         # Aggregate per-galaxy diagnostics: for every parameter present in
         # at least one galaxy, collect that galaxy's rhat / ess and report
         # the median, 90th percentile, and (for rhat) max across galaxies.
         per_param_rhats: dict[str, list[float]] = {}
         per_param_esss: dict[str, list[float]] = {}
-        for samp in self.individual_samples:
-            r_i = rhat(samp, exclude_prefixes=exclude_prefixes)
-            e_i = effective_sample_size(samp)
+        for g, samp in enumerate(self.individual_samples):
+            if chain_layout is None:
+                r_i = rhat(samp, exclude_prefixes=exclude_prefixes)
+                e_i = effective_sample_size(samp)
+            else:
+                chains = _galaxy_chains(g, samp, chain_layout, exclude_prefixes)
+                r_i = rhat(chains, exclude_prefixes=())
+                e_i = effective_sample_size_by_chain(chains, exclude_prefixes=())
             for name, val in r_i.items():
                 per_param_rhats.setdefault(name, []).append(float(val))
             for name, val in e_i.items():
@@ -559,6 +616,7 @@ class PopulationFitter:
     # must not raise AttributeError when the per-age gate reads this attribute.
     # __init__ overrides it for real instances.
     _per_age_defer = False
+    _units_checked = False
 
     def __init__(
         self,
@@ -886,6 +944,12 @@ class PopulationFitter:
             self._refuse_unknown_kwargs(method, _method_map[method][0], kwargs)
         if method not in flat_method_map():
             self._refuse_flat_only_channels(method)
+
+        if not self._units_checked:
+            from tengri.inference._unit_check import refuse_other_units_per_galaxy
+
+            refuse_other_units_per_galaxy(self._template, self.galaxies, self.data_type)
+            self._units_checked = True
 
         # Per-age auto table (deferred at construction): gate on evaluations x galaxies.
         # Below break-even the exact path serves the population and the decline is recorded.
@@ -2391,9 +2455,27 @@ class PopulationFitter:
             print(f"  Hierarchical geoVI complete in {wall_time:.1f}s, {n_post} samples")
             print(f"  σ_PSD = {s['psd_sigma']:.2f}, τ_PSD = {s['psd_tau_myr']:.1f} Myr")
 
+        stacked = {
+            leaf: jnp.stack([d[leaf] for d in all_sample_dicts])
+            for leaf in all_sample_dicts[0]
+            if leaf.startswith("gal_")
+        }
+        individual_samples = []
+        for g in range(n_gal):
+            # The likelihood above maps with to_bounded, so the draws must too.
+            gal_samples = {
+                name: to_bounded(stacked[f"gal_{name}"][:, g], *bounds[name])
+                for name in free_names
+            }
+            if stochastic:
+                gal_samples["psd_xi"] = stacked["gal_psd_xi"][:, g]
+            gal_samples = publish_physical(gal_samples, self._template.spec)
+            individual_samples.append(gal_samples)
+
         return PopulationPosterior(
             shared_samples=shared_samples,
             shared_params=shared_params,
+            individual_samples=individual_samples,
             method="Hierarchical geoVI",
             wall_time_s=wall_time,
             diagnostics={
@@ -2401,6 +2483,7 @@ class PopulationFitter:
                 "n_iterations": n_iterations,
                 "n_samples": n_post,
             },
+            _model=self._template,
         )
 
     def _run_raytrace(
@@ -2421,7 +2504,10 @@ class PopulationFitter:
         Flattens all shared + per-galaxy params into one vector and
         runs the Ray Tracing Sampler. Works for moderate N (~10-50 gal).
         """
-        from tengri.inference._hierarchical_flat import build_flat_problem
+        from tengri.inference._hierarchical_flat import (
+            _publish_individual_samples,
+            build_flat_problem,
+        )
         from tengri.inference.backends.mcmc.raytrace import sample_raytrace
 
         # ONE definition of the hierarchical posterior, shared with every other
@@ -2504,6 +2590,14 @@ class PopulationFitter:
             "psd_tau_myr": shared_arr[:, 1],
         }
         shared_params = {k: float(jnp.mean(v)) for k, v in shared_samples.items()}
+        # Same rows as `shared_samples`: both come from the post-burn-in chain.
+        individual_samples = _publish_individual_samples(
+            chain,
+            prob.unravel,
+            spec=self._spec,
+            free_names=self._free_names,
+            n_galaxies=n_gal,
+        )
 
         if verbose:
             print(
@@ -2517,6 +2611,7 @@ class PopulationFitter:
         return PopulationPosterior(
             shared_samples=shared_samples,
             shared_params=shared_params,
+            individual_samples=individual_samples,
             method="Hierarchical Ray Tracing",
             wall_time_s=wall_time,
             diagnostics={
@@ -2532,4 +2627,5 @@ class PopulationFitter:
                 "step_size": float(step_size),
                 "D_total": D,
             },
+            _model=self._template,
         )

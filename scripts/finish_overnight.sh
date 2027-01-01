@@ -30,13 +30,13 @@ phase () {
 #
 # 1. Fill geoVI K=1,2,4 cells (idempotent — cached cells skip).
 phase B_geovi_K1_K2_K4 \
-    env JAX_PLATFORMS=cpu .venv/bin/python scripts/benchmark_vi_xlarge.py \
+    env JAX_PLATFORMS=cpu .venv/bin/python bench/scripts/benchmark_vi_xlarge.py \
         --geovi-only --ks 1,2,4 \
         --ns 4,8,16,32,64,128,256,512,1024,2048,4096,8192
 
 # 2. Rich-obs K=1 sweep for σ_PSD constraint figure (N capped at 8192).
 phase D_rich_obs_constraint_run_K1 \
-    env JAX_PLATFORMS=cpu .venv/bin/python scripts/benchmark_vi_xlarge.py \
+    env JAX_PLATFORMS=cpu .venv/bin/python bench/scripts/benchmark_vi_xlarge.py \
         --rich-obs --noise-frac 0.05 --ks 1 \
         --ns 4,8,16,32,64,128,256,512,1024,2048,4096,8192
 

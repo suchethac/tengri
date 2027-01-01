@@ -454,6 +454,9 @@ SSP_BASE_URL = "https://halos.as.arizona.edu/suchethacooray/ssp-spectra/"
 #: its ``SHA256SUMS`` file lists every grid in it.
 DSPS_SSP_BASE_URL = "https://halos.as.arizona.edu/suchethacooray/dsps_ssp/"
 
+#: GitHub Release mirror for the two default nebular-baked SSP grids.
+GITHUB_SSP_BASE_URL = "https://github.com/suchethac/tengri/releases/download/ssp-data-v1/"
+
 
 class _SSPEntry(NamedTuple):
     """One downloadable SSP grid: its file, its host, and its checksum when published."""
@@ -462,6 +465,7 @@ class _SSPEntry(NamedTuple):
     base_url: str = SSP_BASE_URL
     sha256: str | None = None  # verified after download when set
     nbytes: int | None = None
+    mirror_url: str | None = None
 
 
 #: Bare-stellar twin of each nebular-baked grid. Same wavelength, metallicity and
@@ -473,17 +477,14 @@ _BARE_TWIN_OF_WNE: dict[str, str] = {
     "mist_c3k_hr_chabrier_wNE": "mist_c3k_hr_chabrier_noNE",
 }
 
-#: The default SSP identifier: one constant consumed by BOTH
-#: :func:`download_ssp` and :func:`~tengri.load_ssp`, so a fresh user's
-#: ``tengri.download_ssp()`` fetches exactly what a subsequent
-#: ``tengri.load_ssp()`` loads. It is the MIST isochrone grid with the C3K HR
-#: spectral library and nebular emission baked in at logU = -3 (#3465). The
-#: Padova grids give old populations almost no far-UV, so they are not the
-#: default; they remain available by name. A model built on this default with
-#: neb={'type': 'cue'} (or any nebular backend other than baked-in) is paired with
-#: the bare twin in :data:`_BARE_TWIN_OF_WNE`, so the nebular backend never stacks
-#: on the baked emission. Explicit wNE grids keep the refusals.
-DEFAULT_SSP = "mist_c3k_hr_chabrier_wNE"
+#: Starting points named by :func:`_ssp_name_required_message`. Each is a key of
+#: :data:`_KNOWN_SSPS`; the catalog itself carries about 200 grids.
+_SSP_NAME_EXAMPLES = (
+    "mist_c3k_hr_chabrier_wNE",
+    "mist_c3k_hr_chabrier_noNE",
+    "fsps_prsc_miles_chabrier",
+    "bc03_pdva_stelib_chabrier",
+)
 
 # Data literal for the registry below: short alias → filename on SSP_BASE_URL. It
 # matches the live public catalog, which ships *bare-stellar* SSPs. The ``_wNE_*``
@@ -728,12 +729,14 @@ _KNOWN_SSPS: dict[str, _SSPEntry] = {
         base_url=DSPS_SSP_BASE_URL,
         sha256="6df07d9375cf25af9e4574d9e954213cf3ad589a451f0042103ecdd7f29dac3a",
         nbytes=95872755,
+        mirror_url=GITHUB_SSP_BASE_URL,
     ),
     "mist_c3k_hr_chabrier_noNE": _SSPEntry(
         filename="ssp_mist_c3k_hr_chabrier_noNE.h5",
         base_url=DSPS_SSP_BASE_URL,
         sha256="275f282da934f82235add974c15881747d39e46e9bc3fce762bc1db65b0b0699",
         nbytes=96065690,
+        mirror_url=GITHUB_SSP_BASE_URL,
     ),
 }
 
@@ -949,6 +952,20 @@ def _verify_cached(path: Path, *, sha256: str | None, nbytes: int | None) -> Non
     _write_verified_marker(path, sha256)
 
 
+def _ssp_name_required_message(caller: str) -> str:
+    """Message for a call that omitted the SSP library name.
+
+    Shared by :func:`download_ssp` and :func:`~tengri.load_ssp`, so the two answer
+    an unnamed call with the same grids. tengri names no grid of its own.
+    """
+    return (
+        f"{caller} needs an SSP library name: tengri has no default grid. "
+        f"Common names: {', '.join(repr(n) for n in _SSP_NAME_EXAMPLES)}. "
+        "A wNE grid has nebular emission baked in at logU = -3; its noNE twin is "
+        "starlight only. tengri.list_known_ssps() lists every name."
+    )
+
+
 def _resolve_ssp_filename(name: str) -> str:
     """Map a short SSP identifier or a catalog filename to a catalog filename.
 
@@ -1045,8 +1062,61 @@ def _fetch_file(
     return filepath
 
 
+def _fetch_ssp_file(
+    entry: _SSPEntry,
+    filepath: Path,
+    *,
+    force: bool,
+    progress: bool,
+) -> Path:
+    """Download an SSP entry from its mirror, then its primary host."""
+    base_url = entry.base_url + entry.filename
+    cached = filepath.exists() and filepath.stat().st_size > 0 and not force
+    # A cached file is verified, not fetched, so its failure is not a source failure.
+    if entry.mirror_url is None or cached:
+        return _fetch_file(
+            base_url,
+            filepath,
+            exists_label="SSP file",
+            done_label="SSP",
+            force=force,
+            progress=progress,
+            sha256=entry.sha256,
+            nbytes=entry.nbytes,
+        )
+
+    mirror_url = entry.mirror_url + entry.filename
+    urls = [mirror_url, base_url]
+    errors: list[tuple[str, str]] = []
+    last_error: RuntimeError | None = None
+    for index, url in enumerate(urls):
+        try:
+            return _fetch_file(
+                url,
+                filepath,
+                exists_label="SSP file",
+                done_label="SSP",
+                force=force,
+                progress=progress,
+                sha256=entry.sha256,
+                nbytes=entry.nbytes,
+            )
+        except RuntimeError as error:
+            errors.append((url, str(error)))
+            last_error = error
+            if index == 0:
+                from tengri._display import _display
+
+                _display(
+                    f"First SSP source failed; trying {base_url}. Failed source: {url}: {error}"
+                )
+
+    details = "; ".join(f"{url}: {error}" for url, error in errors)
+    raise RuntimeError(f"Failed to download SSP from every source ({details})") from last_error
+
+
 def download_ssp(
-    name: str = DEFAULT_SSP,
+    name: str | None = None,
     dest: str | os.PathLike | None = None,
     force: bool = False,
     progress: bool = True,
@@ -1055,11 +1125,10 @@ def download_ssp(
 
     Parameters
     ----------
-    name : str, optional
+    name : str
         Short SSP identifier (see ``list_known_ssps()``) or a bare catalog
-        filename ending in ``.h5``. Defaults to ``DEFAULT_SSP``,
-        ``"mist_c3k_hr_chabrier_wNE"`` (FSPS MIST tracks + C3K HR library, Chabrier
-        IMF, nebular emission baked in at logU = -3).
+        filename ending in ``.h5``. Required: tengri has no default grid, so
+        ``None`` raises before anything is fetched.
     dest : path-like, optional
         Target directory. Defaults to :func:`download_dir`, ``$TENGRI_DATA_DIR``
         if set, else ``data/`` relative to the working directory. Either way it
@@ -1078,6 +1147,9 @@ def download_ssp(
 
     Raises
     ------
+    ParameterError
+        If ``name`` is ``None``. The message names a few grids and points to
+        ``list_known_ssps()``.
     KeyError
         If ``name`` is neither in ``list_known_ssps()`` nor a ``.h5`` filename.
     RuntimeError
@@ -1086,9 +1158,14 @@ def download_ssp(
     Examples
     --------
     >>> import tengri
-    >>> tengri.download_ssp()  # default nebular-baked MIST+C3K HR grid → data/  # doctest: +SKIP
+    >>> tengri.download_ssp("mist_c3k_hr_chabrier_wNE")  # → data/  # doctest: +SKIP
     >>> tengri.download_ssp("bc03_pdva_stelib_chabrier", dest="/scratch/ssp")  # doctest: +SKIP
     """
+    if name is None:
+        from tengri.config.exceptions import ParameterError
+
+        raise ParameterError(_ssp_name_required_message("download_ssp()"))
+
     # Resolve target directory
     if dest is None:
         dest = download_dir()
@@ -1100,7 +1177,10 @@ def download_ssp(
     filename = entry.filename if entry is not None else _resolve_ssp_filename(name)
     filepath = dest / filename
 
-    url = (entry.base_url if entry is not None else SSP_BASE_URL) + filename
+    if entry is not None:
+        return _fetch_ssp_file(entry, filepath, force=force, progress=progress)
+
+    url = SSP_BASE_URL + filename
     return _fetch_file(
         url,
         filepath,
@@ -1108,8 +1188,6 @@ def download_ssp(
         done_label="SSP",
         force=force,
         progress=progress,
-        sha256=entry.sha256 if entry is not None else None,
-        nbytes=entry.nbytes if entry is not None else None,
     )
 
 

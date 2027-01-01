@@ -152,7 +152,7 @@ TIERS: frozenset[str] = frozenset({"primary", "experimental", "broken"})
 #:     ForwardModel.fit   'vi'                  <- canonical
 #:     Fitter.run         'vi_nonlinear_fast'   <- the engine ForwardModel.fit calls
 #:     SEDModel.fit       'vi'                  <- deprecated
-#:     fit_batch          'vi'
+#:     fit_batch          'vi'                  <- since removed
 #:     Galaxy.fit         'map'                 <- and a different kwarg name
 #:
 #: So ``forward.fit(d, n)`` and ``Fitter(forward, d, n).run()`` -- same objects,
@@ -582,8 +582,8 @@ def check_unknown_kwargs(
     # Suggest against everything the *surface* takes, not just this runner.
     # Constructor-routed options are documented fit() kwargs, so a typo'd one
     # must be correctable even though it is not a runner parameter -- without
-    # this, ``calibration_marginalze`` was rejected with a list that could not
-    # contain ``calibration_marginalize``, and no correction offered.
+    # this, ``eline_marginalze`` was rejected with a list that could not
+    # contain ``eline_marginalize``, and no correction offered.
     #
     # Suggestions only: the rejection set above is untouched. A correctly
     # spelled constructor kwarg is routed away by ``split_fitter_kwargs`` and

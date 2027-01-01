@@ -55,6 +55,8 @@ ALLOWED_TOP_LEVEL: frozenset[str] = frozenset(
         "LineList",
         # ── Emission-line treatment on Observation (#3606) ──────────
         "LineTreatment",
+        "PolynomialCalibration",
+        "ZeroPoints",
         # ── Catalog fitting — the astronomer-facing noun (#1317) ────
         "Catalog",
         # ── Spatial profile components ──────────────────────────────
@@ -83,7 +85,6 @@ ALLOWED_TOP_LEVEL: frozenset[str] = frozenset(
         # ── Results ─────────────────────────────────────────────────
         "Posterior",
         # ── Top-level convenience verbs (additional) ─────────────────
-        "fit_batch",
         # ── Filter loaders ──────────────────────────────────────────
         "load_filter",
         # ── Data discovery helpers ───────────────────────────────────
@@ -287,15 +288,10 @@ DEMOTED_BUT_IMPORTABLE: frozenset[str] = frozenset(
         "lean",
         "persistent",
         # SEDComponent extension surface — demoted to `tengri.protocols.*`
-        # Both renamed names and back-compat aliases resolve here.
         "ComponentIOError",
         "DerivedKey",
         "DerivedState",
         "ForwardState",
-        # Back-compat aliases for renamed classes — emit DeprecationWarning
-        "DerivedBundle",
-        "PipelineContractError",
-        "Provenance",
         # ── Phase 2 (2026-05) — relocated to sub-namespaces ─────────
         # Resolve via `__getattr__` deprecation shim, emit DeprecationWarning.
         # Result classes → tengri.results
@@ -455,34 +451,7 @@ UNSANCTIONED_PREDICT_METHODS = frozenset(
     }
 )
 
-#: Deprecated shims: emit DeprecationWarning, removal at v1.0. Every one of
-#: these must also appear in the ``:exclude-members:`` list of the SEDModel
-#: autoclass directive — a test below binds the two together, because the
-#: correspondence is hand-maintained and was previously unguarded.
-DEPRECATED_PREDICT_METHODS = frozenset(
-    {
-        "predict_rest_sed",
-        "predict_obs_sed",
-        "predict_magnitudes",
-        "predict_derived",
-        "predict_sfh_quantities",
-        "predict_sed_quantities",
-        "predict_photometry_components",
-        "predict_spectrum_components",
-        "predict_sfh_quantities_components",
-        "predict_sed_quantities_components",
-        "predict_hbeta",
-        "predict_emission_lines",
-        "predict_luminosity",
-        "predict_ionizing_quantities",
-        "predict_radio_quantities",
-        "predict_xray_quantities",
-    }
-)
-
-ALLOWED_PREDICT_METHODS = (
-    CONTRACT_PREDICT_METHODS | UNSANCTIONED_PREDICT_METHODS | DEPRECATED_PREDICT_METHODS
-)
+ALLOWED_PREDICT_METHODS = CONTRACT_PREDICT_METHODS | UNSANCTIONED_PREDICT_METHODS
 
 
 @pytest.mark.contract

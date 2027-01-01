@@ -7,6 +7,9 @@ MIST grids carry ``Q_H ~ 3e40-1e41`` photons/s/Msun there, from post-AGB stars a
 extreme horizontal-branch stars. This helper adds a 1e5 K blackbody below the Lyman
 limit to every age bin from 1 Gyr on, normalized to a stated ``Q_H`` per Msun, so
 tests can exercise the old-population path on a grid every runner has.
+
+:func:`young_ionizing_only` is the inverse: it removes the Lyman continuum above 1e8 yr, for
+tests whose Gutkin16 models need a library with no old-star ionizing light.
 """
 
 from __future__ import annotations
@@ -63,4 +66,35 @@ def ssp_with_old_lyc(q_h_per_msun: float = OLD_Q_H_PER_MSUN) -> SSPData:
     block = flux[:, old, :]
     block[..., ion] = scale * shape
     flux[:, old, :] = block
+    return with_flux(ssp, jnp.asarray(flux, dtype=ssp.ssp_flux.dtype))
+
+
+#: Wavelength below which :func:`young_ionizing_only` zeroes the flux [Angstrom].
+_YOUNG_IONIZING_CUT_AA = 912.0
+#: log10(age/yr) above which :func:`young_ionizing_only` zeroes the flux (1e8 yr).
+_YOUNG_ONLY_LG_AGE_YR = 8.0
+
+
+def young_ionizing_only(ssp: SSPData) -> SSPData:
+    """``ssp`` with the Lyman continuum removed from every age above 1e8 yr.
+
+    Flux at wavelengths below 912 A is set to zero in every age bin older than 1e8 yr.
+    Other bins and other wavelengths are unchanged. Gutkin+2016 lines count only stars
+    younger than 100 Myr, so its lines per ionizing photon are fixed only if older stars
+    emit no ionizing light.
+
+    Parameters
+    ----------
+    ssp : SSPData
+        A library whose ``ssp_flux`` ends in (n_age, n_wave) axes.
+
+    Returns
+    -------
+    SSPData
+        A new SSPData, built with the class's own ``_replace``. ``ssp`` is not modified.
+    """
+    log_age_yr = np.asarray(ssp.ssp_lg_age_gyr, dtype=np.float64) + 9.0
+    ionizing = np.asarray(ssp.ssp_wave, dtype=np.float64) < _YOUNG_IONIZING_CUT_AA
+    zero = (log_age_yr > _YOUNG_ONLY_LG_AGE_YR)[:, None] & ionizing[None, :]
+    flux = np.where(zero, 0.0, np.asarray(ssp.ssp_flux, dtype=np.float64))
     return with_flux(ssp, jnp.asarray(flux, dtype=ssp.ssp_flux.dtype))

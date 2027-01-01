@@ -19,6 +19,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri._cache_keys import KeyPolicy, content, derive_key
+from tengri.config.exceptions import ParameterError
 from tengri.observation.line_flux_data import LineFluxData
 from tengri.observation.line_ratio_data import LineRatioData
 from tengri.observation.line_treatment import LineTreatment
@@ -26,6 +27,7 @@ from tengri.observation.noise_model import NoiseModel
 from tengri.observation.photometry_config import Photometry
 from tengri.observation.spectral_indices import SpectralIndexData
 from tengri.observation.spectroscopy import Spectroscopy, static_redshift
+from tengri.observation.zero_points import apply_zero_points, zero_point_params
 from tengri.parameters.priors import Distribution
 from tengri.parameters.resolve import require_redshift
 from tengri.utils.scale import (
@@ -63,7 +65,7 @@ def _restband_lnu(state) -> jnp.ndarray:
 
     Parameters
     ----------
-    state : PipelineState
+    state : ForwardState
         Carrying the ``*_restband_lnu_precomp`` family and the rest-band dust screens.
 
     Returns
@@ -93,8 +95,8 @@ def _restband_lnu(state) -> jnp.ndarray:
         total = total + c
 
     # Dust reddens the stellar + nebular + shock bucket, exactly as in the
-    # observed band. Everything else (AGN, radio, X-ray) carries its own
-    # attenuation already. Shock rides with nebular rather than in the
+    # observed band. Everything else (radio, X-ray, an AGN the galaxy dust does
+    # not screen) carries its own attenuation already. Shock rides with nebular rather than in the
     # unattenuated remainder because the exact path sums sed_shock into
     # sed_intrinsic *before* dust, so it is reddened there too (#1375).
     stellar = state.derived.get("stellar_restband_lnu_precomp")
@@ -102,12 +104,21 @@ def _restband_lnu(state) -> jnp.ndarray:
     shock = state.derived.get("shock_restband_lnu_precomp")
     stellar = stellar if stellar is not None else jnp.zeros_like(total)
     nebular = nebular if nebular is not None else jnp.zeros_like(total)
-    # Shock kept separately as well as summed in: the sum defines the screened bucket
-    # that ``unattenuated`` is the complement of, but only nebular has an exact
-    # band-integrated screen (#1738), so the two halves are reddened differently below.
-    shock_only = shock if shock is not None else jnp.zeros_like(total)
-    nebular = nebular + shock_only
-    unattenuated = total - stellar - nebular
+    shock = shock if shock is not None else jnp.zeros_like(total)
+    unattenuated = total - stellar - nebular - shock
+    # Published only when the galaxy dust screens the AGN (``agn_screen`` is not "none").
+    agn_exact = state.derived.get("agn_restband_lnu_attenuated_precomp")
+    if agn_exact is not None:
+        unattenuated = unattenuated - state.derived["agn_restband_lnu_precomp"] + agn_exact
+
+    def _screened_gas(screen):
+        # Both emitters are line-dominated, so the screen read at one wavelength per
+        # band is only the fallback for a state without the band-integrated form (#1738).
+        nebular_exact = state.derived.get("nebular_restband_lnu_attenuated_precomp")
+        shock_exact = state.derived.get("shock_restband_lnu_attenuated_precomp")
+        return (nebular_exact if nebular_exact is not None else screen * nebular) + (
+            shock_exact if shock_exact is not None else screen * shock
+        )
 
     a_bc = state.derived.get("dust_bc_restband_attenuation_precomp")
     a_diff = state.derived.get("dust_diff_restband_attenuation_precomp")
@@ -134,10 +145,7 @@ def _restband_lnu(state) -> jnp.ndarray:
         # component published the reddened continuum integrated through the rest band,
         # prefer it: sampling the screen at the pivot is only correct where the screen
         # is flat across the filter, and nebular emission is line-dominated (#1738).
-        nebular_exact = state.derived.get("nebular_restband_lnu_attenuated_precomp")
-        if nebular_exact is not None:
-            return stellar_att + nebular_exact + a_diff * a_bc * shock_only + unattenuated
-        return stellar_att + a_diff * a_bc * nebular + unattenuated
+        return stellar_att + _screened_gas(a_diff * a_bc) + unattenuated
 
     if a_single is not None:
         a_sub = state.derived.get("dust_restband_attenuation_subband_precomp")
@@ -145,10 +153,7 @@ def _restband_lnu(state) -> jnp.ndarray:
             stellar_att = jnp.sum(sub_per_age * a_sub, axis=(0, 2))
         else:
             stellar_att = a_single * stellar
-        nebular_exact = state.derived.get("nebular_restband_lnu_attenuated_precomp")
-        if nebular_exact is not None:
-            return stellar_att + nebular_exact + a_single * shock_only + unattenuated
-        return stellar_att + a_single * nebular + unattenuated
+        return stellar_att + _screened_gas(a_single) + unattenuated
 
     return total
 
@@ -172,12 +177,19 @@ def _has_instrument_only_group(state) -> bool:
     return any(key in state.derived for key in _INSTRUMENT_ONLY_KEYS)
 
 
+def _screened_shock_lnu(derived) -> jnp.ndarray | None:
+    """Shock light [erg/s/Hz] behind the dust, or as emitted when no dust screens it."""
+    screened = derived.get("sed_shock_attenuated")
+    return derived.get("sed_shock") if screened is None else screened
+
+
 def _instrument_only_rest_sed(state) -> jnp.ndarray:
     """Rest-frame light that receives the instrument kernel alone (#2519, #2565).
 
     ``sed_nebular + sed_shock + sed_agn_lines_attenuated + sed_line_contrib``, each zeros
-    when its component is absent. The one definition both kernel splits read, so the
-    two cannot disagree on the group.
+    when its component is absent, all behind the dust screen like the total they are
+    subtracted from (:func:`_screened_shock_lnu`). The one definition both kernel splits
+    read, so the two cannot disagree on the group.
 
     Parameters
     ----------
@@ -189,7 +201,11 @@ def _instrument_only_rest_sed(state) -> jnp.ndarray:
     ndarray, shape (n_wave,)
         Instrument-only light [erg/s/Hz], pre-IGM.
     """
-    return sum(jnp.asarray(state.derived.get(key, 0.0)) for key in _INSTRUMENT_ONLY_KEYS)
+    published = {
+        **{key: state.derived.get(key) for key in _INSTRUMENT_ONLY_KEYS},
+        "sed_shock": _screened_shock_lnu(state.derived),
+    }
+    return sum(jnp.asarray(0.0 if lnu is None else lnu) for lnu in published.values())
 
 
 #: The one wording of the refusal, raised at build time (``SEDModel``) and at
@@ -1193,6 +1209,27 @@ class Observation:
                 "them. Add spectroscopy=Spectroscopy(...) or photometry=Photometry(...), or "
                 "leave mode='off'."
             )
+        self._check_zero_point_partners()
+
+    def _check_zero_point_partners(self) -> None:
+        """Refuse the settings that cannot be combined with photometric zero points."""
+        zero_points = None if self.photometry is None else self.photometry.calibration
+        if zero_points is None:
+            return
+        if self.line_treatment.mode != "off":
+            raise ParameterError(
+                "Photometry(calibration=ZeroPoints(...)) cannot be combined with "
+                f"LineTreatment(mode={self.line_treatment.mode!r}): the line amplitudes are "
+                "added to the bands without the zero-point factor. Use mode='off', or leave "
+                "the zero points out."
+            )
+        floor = 0.0 if self.noise is None else self.noise.noise_frac_cal
+        if zero_points.marginalize and (isinstance(floor, Distribution) or np.any(floor)):
+            raise ParameterError(
+                "ZeroPoints(marginalize=True) and NoiseModel(noise_frac_cal=...) both add a "
+                "fraction of the model flux to the band errors, so together they count it "
+                "twice. Keep one of them."
+            )
 
     def cache_key(self) -> tuple:
         """Return a hashable cache key for this observation configuration.
@@ -1534,8 +1571,8 @@ class Observation:
     def get_all_params(self) -> dict[str, Distribution]:
         """Collect all observation-driven parameters.
 
-        Merges calibration polynomial params from spectroscopy config
-        and noise model params from noise config.
+        Merges the sampled zero points of the photometry, the calibration polynomial
+        params from spectroscopy config and noise model params from noise config.
 
         Returns
         -------
@@ -1550,7 +1587,7 @@ class Observation:
         and noise model hyperparameters, but not SED or SFH params.
 
         """
-        params: dict[str, Distribution] = {}
+        params: dict[str, Distribution] = zero_point_params(self.photometry)
 
         if self.spectroscopy is not None:
             params.update(self.spectroscopy.get_calibration_params())
@@ -2176,18 +2213,9 @@ class Observation:
           :math:`\lambda_{\rm eff}`. Measured on an FSPS SSP through SDSS *gri*
           against the exact path: 2.7e-04, 6.1e-04 and 5.7e-04 over three
           ``(tau_v, z)`` cases, at the stellar-only floor of ~6.3e-04.
-        - **Shock**: the worst remaining channel by two orders of magnitude, and
-          **not** a band-averaging error. This path multiplies shock by
-          ``a_diff·a_bc``; the exact path applies *no* stellar dust screen to it at
-          all, because ``two_component`` never reads ``sed_shock`` and adds the
-          non-nebular remainder unattenuated. Measured on an FSPS SSP through SDSS
-          *gri*: **4.5 %** at :math:`\tau_{\rm bc}`\ =1/z=0.05, **7.4 %** at
-          :math:`\tau`\ =2/z=0.05, **37.7 %** at :math:`\tau`\ =2/z=1, and in the
-          exact path the shock's contribution over its intrinsic value is
-          1.66e-55 whatever :math:`\tau` is, the bare cosmology factor. A
-          quadrature cannot close a factor-of-40 disagreement about *whether* a
-          screen applies. Which path is right is a physics question, so the gap
-          is bounded and stated rather than silently resolved.
+        - **Shock**: *exact*. The two-component and single-component dust types
+          publish the reddened shock light integrated through each band
+          (``shock_phot_lnu_attenuated_precomp``), which this path adds as it is.
         - **IGM**: ``igm_phot_factor`` band-averages :math:`T` alone,
           forming :math:`\langle S\rangle\langle T\rangle` where the flux needs
           :math:`\langle S\,T\rangle`. Across GALEX FUV at :math:`z\approx0.8`
@@ -2280,34 +2308,15 @@ class Observation:
         # ``unattenuated_phi`` would make the LUT read high wherever the screen
         # bites, and only for models that enable shock (#1375, #851).
         #
-        # KNOWN RESIDUAL, and NOT the band-averaging one this comment used to
-        # claim. It read "like the nebular bucket, shock is a single number per
-        # filter, so the screen is applied at λ_eff... fixing it means giving
-        # shock a sub-band LUT". Measured, that is the wrong mechanism: the
-        # EXACT path applies no stellar screen to shock at all. two_component
-        # never reads sed_shock, it forms non_stellar_other = non_stellar_pre_dust
-        # - sed_neb and adds that bucket unattenuated, while this line multiplies
-        # shock by a_diff·a_bc (0.025-0.109 at tau_bc=2). In the exact path
-        # shock's photometric contribution over its intrinsic value measures
-        # 1.66e-55 whatever tau is: the bare cosmology factor.
-        #
-        # So the gap is 4.5 % at tau_bc=1/z=0.05, 7.4 % at tau=2/z=0.05 and
-        # 37.7 % at tau=2/z=1 on an FSPS SSP through SDSS gri, a disagreement
-        # about WHETHER the screen applies, which no quadrature can close. With
-        # tau=0 the paths agree to roundoff, localizing it here rather than in
-        # the filter integration. Whether shocked gas should sit behind the
-        # stellar screen is a physics decision, so this is left as measured and
-        # bounded in tests/contract/test_precomp_channel_drift.py.
         # Shock attenuation (#1434): consume the band-integrated attenuated form published
         # by dust.two_component.apply (lines 963-989). This is the unified seam: both
         # exact and precomp paths apply the same young-limit dust screen
         # (tau_bc·k_bc + tau_diff·k_diff). Precomp consumes the band-integrated
         # product, not re-multiplying at lambda_eff, which prevents drift.
         #
-        # Shock handling (#1434): depends on whether dust publishes attenuated form.
-        # Two-component dust publishes shock_phot_lnu_attenuated_precomp (band-integrated
-        # attenuated form, consumed by this path). Single-component dust and no-dust models
-        # do not publish this, so shock must be handled via the legacy λ_eff screen.
+        # Shock handling (#1434): the two-component and single-component dust types publish
+        # shock_phot_lnu_attenuated_precomp (band-integrated attenuated form, consumed by
+        # this path). A model without dust publishes none and adds the intrinsic shock.
         shock_phi_intrinsic = state.derived.get("shock_phot_lnu_precomp")
         shock_phi_attenuated_precomp = state.derived.get("shock_phot_lnu_attenuated_precomp")
         consume_attenuated = shock_phi_attenuated_precomp is not None
@@ -2342,7 +2351,7 @@ class Observation:
         )
         # Bucket accounting depends on whether attenuated form is available:
         if consume_attenuated:
-            # Two-component dust (#1434): shock is being replaced by attenuated form.
+            # Dust (#1434): shock is being replaced by attenuated form.
             # Subtract intrinsic shock from unattenuated_phi to avoid it leaking through.
             dust_attenuable_phi = stellar_phi + nebular_phi_for_dust
             unattenuated_phi = (
@@ -2351,8 +2360,7 @@ class Observation:
                 else total_phi - dust_attenuable_phi
             )
         else:
-            # Single-component dust or no dust: shock gets λ_eff screen (legacy behavior).
-            # Include shock in nebular_phi_for_dust so it gets screened normally.
+            # No screened shock published: it rides with the nebular bucket.
             if shock_phi_intrinsic is not None:
                 nebular_phi_for_dust = nebular_phi_for_dust + shock_only_phi
             dust_attenuable_phi = stellar_phi + nebular_phi_for_dust
@@ -2384,6 +2392,20 @@ class Observation:
         # ``phot_rest_fnu`` is projected at z=0 and carries no IGM by contract.
         sub_per_age_igm = state.derived.get("stellar_phot_lnu_per_age_subband_igm_precomp")
         stellar_attenuated_igm = None
+        # The Milky Way screen joins the IGM at the same nodes; without an IGM model it is
+        # the whole observed-frame transmission.
+        foreground_trans = state.derived.get("foreground_transmission")
+        if foreground_trans is not None and sub_per_age is not None:
+            node_waves = state.derived["stellar_subband_waves_rest_precomp"]
+            if sub_per_age_igm is None:
+                sub_per_age_igm = sub_per_age
+            else:
+                node_waves = state.derived.get(
+                    "stellar_subband_waves_rest_igm_precomp", node_waves
+                )
+            sub_per_age_igm = sub_per_age_igm * jnp.interp(
+                node_waves, state.wave, foreground_trans
+            )
 
         # Sub-band Lyman-continuum factor (#2439, #2427, R1/R2): published by
         # NebularSEDComponent (flat across age) and, on a dusty
@@ -2562,6 +2584,8 @@ class Observation:
             nebular_term = (
                 nebular_screened if nebular_screened is not None else a_lut * nebular_phi_for_dust
             )
+            if shock_phi_attenuated_precomp is not None:
+                nebular_term = nebular_term + shock_phi_attenuated_precomp
             # Sub-band quadrature (#1122), single screen. Per-age Phi_k contracted
             # against the law EVALUATED at each node. Must be checked before the
             # Taylor form: the quadrature supersedes it, and without this branch a
@@ -2689,7 +2713,6 @@ class Observation:
         # patchy/DLA fallback takes.
         from tengri.components.dust.foreground import combine_observed_transmission
 
-        foreground_trans = state.derived.get("foreground_transmission")
         igm_trans = combine_observed_transmission(
             state.derived.get("igm_band_transmission"), foreground_trans
         )
@@ -2716,6 +2739,9 @@ class Observation:
             # for the dense curve, so it is reused over every band.
             rest_t = state.derived.get("igm_rest_transmission_precomp")
             reach = state.derived.get("igm_reach_filters_precomp")
+            if foreground_trans is not None:
+                # That table holds the IGM alone; the foreground reaches every band.
+                rest_t = None
             if rest_t is None and from_dense_curve and bands is not None:
                 rest_t, reach = igm_trans, jnp.arange(igm_factor.shape[0])
             correction = 0.0
@@ -2826,6 +2852,7 @@ class Observation:
                         unit_log2=flux_unit_log2,
                     )
 
+        phot_fnu = apply_zero_points(phot_fnu, self.photometry, params)
         out = {"phot_fnu": phot_fnu, "phot_rest_fnu": phot_rest_fnu}
 
         if observables_type is not None:
@@ -2929,14 +2956,17 @@ class Observation:
         # ── Dust attenuation on the pixel grid ──────────────────────────
         # A spectrum pixel is a single wavelength, so transmission T(λ_pix)
         # is exact, no Taylor moment (contrast predict_via_precomp). Dust
-        # attenuates the stellar + nebular-continuum bucket; AGN carries its
-        # own attenuation and is added unattenuated.
+        # attenuates the stellar + nebular-continuum bucket. An AGN the galaxy dust
+        # screens arrives already reddened under its own key; any other is added as is.
         stellar_phi = state.derived.get("stellar_spec_lnu_precomp")
         stellar_phi = stellar_phi if stellar_phi is not None else jnp.zeros_like(total_spec_lnu)
         nebular_phi = state.derived.get("nebular_spec_lnu_precomp")
         nebular_phi = nebular_phi if nebular_phi is not None else jnp.zeros_like(total_spec_lnu)
         dust_attenuable = stellar_phi + nebular_phi
         unattenuated = total_spec_lnu - dust_attenuable
+        agn_screened = state.derived.get("agn_spec_lnu_attenuated_precomp")
+        if agn_screened is not None:
+            unattenuated = unattenuated - state.derived["agn_spec_lnu_precomp"] + agn_screened
 
         t_bc = state.derived.get("dust_spec_bc_transmission_precomp")
         t_diff = state.derived.get("dust_spec_diff_transmission_precomp")
@@ -2964,6 +2994,16 @@ class Observation:
             total_spec_lnu = dust_attenuable * t_single + unattenuated
             nebular_dust = nebular_phi * t_single
         # else: no dust component, leave total_spec_lnu unattenuated.
+
+        # The shock has no pixel table: its screened SED is averaged over the lattice cells
+        # and, like the nebular light, takes the instrument kernel alone.
+        sed_shock = _screened_shock_lnu(state.derived)
+        if sed_shock is not None:
+            from tengri.observation.spectrum import lattice_cell_lnu
+
+            shock_cells = lattice_cell_lnu(state.derived["spec_eff_waves"], state.wave, sed_shock)
+            total_spec_lnu = total_spec_lnu + shock_cells
+            nebular_dust = nebular_dust + shock_cells
 
         # A line contributor's light has its own screen (inside its table) and takes the
         # instrument kernel alone, like the nebular emission.
@@ -3025,6 +3065,10 @@ class Observation:
         igm_trans = state.derived.get("igm_transmission")
         if igm_factor is None and igm_trans is not None:
             igm_factor = lattice_cell_transmission(state.wave, igm_trans, origin, n_cells)
+        foreground_trans = state.derived.get("foreground_transmission")
+        if foreground_trans is not None:
+            screen = lattice_cell_transmission(state.wave, foreground_trans, origin, n_cells)
+            igm_factor = screen if igm_factor is None else igm_factor * screen
         stellar_group = total_spec_lnu - nebular_dust
         if igm_factor is not None:
             total_spec_lnu = total_spec_lnu * igm_factor
@@ -3048,6 +3092,7 @@ class Observation:
             if (
                 state.derived.get("nebular_spec_lnu_precomp") is not None
                 or contrib_phi is not None
+                or state.derived.get("sed_shock") is not None
             ):
                 pixel_lnu = pixel_lnu + _at_pixels(nebular_dust, resolution=resolution)
         # #1388: the cell SEDs are hat = L_nu / U; the distance carries the extra U.

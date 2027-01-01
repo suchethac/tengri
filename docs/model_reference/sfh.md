@@ -12,21 +12,28 @@ tengri provides a registry of parametric mean SFH models $\bar{\dot{M}}_{\star}(
 
 | Name | $N_p$ | Key Reference | Functional Form | Notes |
 |:---|:--:|:--:|:---|:--:|
-| `tsnorm` | 5 | Bellstedt et al. (2020) | $\dot{M}^{\rm pk} K(t)\,\tfrac{1}{2}\mathrm{erfc}[(t{-}t_p)/\sqrt{2}w\alpha_t]$ | Default; truncation suppresses recent SF |
-| `snorm` | 4 | Robotham et al. (2020) | $\dot{M}^{\rm pk} K(t)$ | No truncation ($\alpha_t \to 0$) |
+| `tsnorm` | 5 | Bellstedt et al. (2020) | $\dot{M}^{\rm pk} K(t)\,\tfrac{1}{2}\mathrm{erfc}[(t{-}t_p)/\sqrt{2}w\alpha_t]$ | Truncation suppresses star formation earlier than the peak ($t > t_p$) |
+| `snorm` | 4 | Robotham et al. (2020) | $\dot{M}^{\rm pk} K(t)$ | No truncation ($\alpha_t \to \infty$) |
 | `norm` | 3 | --- | $\dot{M}^{\rm pk} \exp[{-(t{-}t_p)^2/2w^2}]$ | Symmetric ($\gamma = 0$) |
 | `lnorm` | 3 | --- | $\dot{M}^{\rm pk} \exp[{-(\log t{-}\log t_p)^2/2\sigma_{\log}^2}]$ | Gaussian in $\log t$ |
 | `dpl` | 4 | Carnall et al. (2018) | $\dot{M}^{\rm pk} / [(t/\tau)^\alpha + (t/\tau)^{-\beta}]$ | Rising/declining slopes |
 | `dexp` | 3 | --- | $\dot{M}^{\rm pk} (\Delta t/\tau)\,e^{-\Delta t/\tau + 1}$, $\Delta t = t_{\rm start} - t$ | Forms in $[0, t_{\rm start}]$; peaks at lookback $t_{\rm start} - \tau$ |
 | `exp` | 3 | --- | $\dot{M}^{\rm pk} \exp[{-(t_{\rm start}{-}t)/\tau}]$ | Declining exponential in $[0, t_{\rm start}]$; $t_{\rm start}$ is the onset lookback |
 | `declining_exp` | 3 | Conroy et al. (2009); Carnall et al. (2018) | $\propto \exp[-(t_{\rm age}-t)/\tau]$ for $t \le t_{\rm age}$, scaled to $10^{\log M_{\rm formed}}$ | Declining-$\tau$ (FSPS `sfh=1`, Bagpipes `exponential`); amplitude is total mass formed, not peak SFR |
+| `delayed` | 3 | Boquien et al. (2019); Carnall et al. (2018) | $\propto T\,e^{-T/\tau}$ with $T = t_{\rm age} - t \ge 0$ | Delayed-$\tau$ (CIGALE `sfhdelayed`, Bagpipes `delayed`); rises from zero at formation, peaks at $T=\tau$; scaled to the mass formed |
+| `dpl_lookback` | 5 | Carnall et al. (2018), form | $\propto[(t/t_{\rm peak})^{\alpha} + (t/t_{\rm peak})^{-\beta}]^{-1}$ for $t_{\rm end} \le t \le t_{\rm age}$ | Double power law in lookback time, unlike `dpl`; scaled to the mass formed |
+| `trunc_exp` | 3 | --- | $\propto \exp[-(t_{\rm age}-t)/\tau]$ for $t_{\rm end} \le t \le t_{\rm age}$ | `declining_exp` with a cutoff at the young end; $\tau<0$ gives a rising history |
+| `sfh2exp` | 6 | Boquien et al. (2019) | Two declining exponentials (Eq. {eq}`eq-sfh2exp`) | Old population plus a recent burst holding a fraction $f_{\rm burst}$ of the mass |
 | `const` | 3 | --- | $10^{\log{\rm SFR}}$ for $t_{\rm start} \le t \le t_{\rm end}$ | Top-hat |
 | `table` | 0 | --- | Interpolated from input array | Simulation-derived SFHs |
 |  |  |  |  |  |
 | *Non-parametric models* |  |  |  |  |
-| `dense_basis` | 5 | Iyer and Gawiser (2017; Iyer et al. 2019) | GP on cumulative mass quantiles | **Default**; $M_\star$ direct |
+| `dense_basis` | 5 | Iyer and Gawiser (2017; Iyer et al. 2019) | GP on cumulative mass quantiles | $M_\star$ direct |
 | `dense_basis_pure` | 4 | Iyer and Gawiser (2017) | As above, no $\dot{M}_{\star,\rm inst}$ constraint | Auto for field composition |
 | `continuity` | 7 | Leja et al. (2019) | Piecewise-constant, Student-$t$ smoothness | $\log M_\star$ + 6 ratios |
+| `continuity_young_fraction` | 7 | Leja et al. (2019) | As `continuity`, in stick-breaking coordinates | $\log M_\star$ + 6 young fractions; same prior on the SFH |
+| `psb_suess2022` | 7 | Suess et al. (2022) | Piecewise-constant with two movable edges | Post-starburst; one flexible bin |
+| `psb_flex` | 11 | Suess et al. (2022) | As `psb_suess2022` | Post-starburst; five flexible bins |
 | `dirichlet` | 7 | Leja et al. (2017) | Piecewise-constant, Dirichlet prior | $\log M_\star$ + 6 stick-break |
 | `burst` | 2 | Zacharegkas et al. (2025) | Triweight in $\log t_{\rm age}$ (Eq. {eq}`eq-triweight-burst`) | Amplitude set by $f_b$ |
 | `recent` | 2 | Chevallard & Charlot (2016) | $\psi$ for $0\le t\le\Delta t$, smooth history outside (Eq. {eq}`eq-recent-episode`) | Spliced over a smooth member; $\psi = 10^{\texttt{log\_sfr}}$ |
@@ -34,7 +41,14 @@ tengri provides a registry of parametric mean SFH models $\bar{\dot{M}}_{\star}(
 
 : Parametric mean SFH models available in tengri. $N_p$ denotes the number of free parameters per model. All amplitudes are specified as $\log_{10}(\dot{M}_\star^{\rm peak} / M_\odot\,{\rm yr}^{-1})$.
 
-`declining_exp` is the declining-$\tau$ history, maximal at formation ($t=t_{\rm age}$) and declining to the present, rescaled so the mass formed is $10^{x}\,M_\odot$ with $x$ = `sfh_declining_exp_log_total_mass`. Its timescale `sfh_declining_exp_tau_gyr` has a uniform prior on $[0.1, 10]$ Gyr (default 2.0), and its onset `sfh_declining_exp_age_gyr` is fixed at 5.0 Gyr unless freed through the `sfh_declining_exp_age_frac` twin. With both free, the sampler moves in latent coordinates mapped to `(age_frac, tau)` by a Rosenblatt transform of their joint prior (#3871, #4387), and `tau_gyr` and `age_frac` are published as posterior outputs.
+`dpl` and `dpl_lookback` use the same formula on different clocks, so they are different models. In `dpl` the turnover $\tau$ is measured forward in cosmic time, as in Bagpipes. In `dpl_lookback` the turnover $t_{\rm peak}$ (`sfh_dpl_lookback_peak_gyr`) is measured back from the epoch of observation, $\alpha$ is the slope on the old side and $\beta$ the slope on the young side. An interior peak needs $\beta > 0$.
+
+`sfh2exp` follows the CIGALE module of the same name. A main population forms at lookback time $t_{\rm age}$ and declines with $\tau_{\rm main}$; a burst starts at $t_{\rm burst}$ and declines with $\tau_{\rm burst}$: $$\dot{M}_\star(t) \propto (1-f_{\rm burst})\,\frac{e^{-(t_{\rm age}-t)/\tau_{\rm main}}}{I_{\rm main}} + f_{\rm burst}\,\frac{e^{-(t_{\rm burst}-t)/\tau_{\rm burst}}}{I_{\rm burst}},
+
+$$ (eq-sfh2exp)
+ where each term is zero before its own onset and $I_{\rm main}$, $I_{\rm burst}$ are the integrals of the two exponentials, so that $f_{\rm burst}$ is exactly the fraction of the mass formed in the burst.
+
+`declining_exp` is the declining-$\tau$ history, maximal at formation ($t=t_{\rm age}$) and declining to the present, rescaled so the mass formed is $10^{x}\,M_\odot$ with $x$ = `sfh_declining_exp_log_total_mass`. Its timescale `sfh_declining_exp_tau_gyr` has a uniform prior on $[0.1, 10]$ Gyr (default 2.0), and its onset `sfh_declining_exp_age_gyr` is fixed at 5.0 Gyr unless freed through the `sfh_declining_exp_age_frac` twin. With both free, the sampler moves in latent coordinates mapped to `(age_frac, tau)` by a Rosenblatt transform of their joint prior, and `tau_gyr` and `age_frac` are published as posterior outputs.
 
 **Onset, age and peak-time parameters are fractions of the age of the universe.** Every lookback-time parameter that marks a star-formation onset, an age or a peak time has a `*_frac` twin: `sfh_dpl_age_frac`, `sfh_exp_start_frac`, `sfh_const_start_frac`, `sfh_tsnorm_peak_lbt_frac` and so on, 23 in all. The absolute time is $t = f \, t_{\rm univ}(z)$, with $t_{\rm univ}(z)$ the age of the universe at the galaxy's redshift, so a free fraction cannot place star formation before the Big Bang at any redshift. The default and the free prior are the Gyr values divided by the age of the universe at $z = 0$, with values at or above it mapping to exactly 1.
 
@@ -51,7 +65,7 @@ X = \frac{t - t_p}{w},
 $$ (eq-skewed-kernel)
  where $t_p$ is the peak lookback time, $w$ is the Gaussian width, and $\gamma$ is the skewness parameter ($\gamma = 0$ recovers a symmetric Gaussian).
 
-**Weakly constrained families on photometry alone.** Fitted to photometry alone at the default settings, the shape of the `tsnorm`, `lnorm` and `continuity` families is weakly constrained (R-hat above 1.01 and/or divergences above 1% in the default-budget sweep) and the build emits an advisory (`SFHWeaklyConstrainedWarning`) when a shape parameter of the family is free. These families were not tested with a spectrum.
+**Weakly constrained families on photometry alone.** Fitted to photometry alone, the shape of the `tsnorm`, `lnorm` and `continuity` families is weakly constrained (no sampling budget up to 4 x (1000 + 2000) at target acceptance 0.85 gave R-hat below 1.01 and divergences at or below 1% on both seeds tried) and the build emits an advisory (`SFHWeaklyConstrainedWarning`) when a shape parameter of the family is free. These families were not tested with a spectrum.
 
 (app-sfh-burst)=
 
@@ -104,11 +118,21 @@ f_j &= z_j \prod_{k=1}^{j-1} (1 - z_k), \quad j = 2, \ldots, N-1, \\
 f_N &= \prod_{k=1}^{N-1} (1 - z_k). \nonumber
 \end{aligned}$$ The SFR in each bin follows from $\mathrm{SFR}_j = f_j \cdot M_{\star,\rm formed} / \Delta t_j$, where $\Delta t_j$ is the bin width. The symmetric Dirichlet$(1, \ldots, 1)$ prior assigns equal probability to all mass-fraction simplices, placing no smoothness constraint between bins.
 
+#### Young-fraction coordinates.
+
+`continuity_young_fraction` describes the same SFH as `continuity` with a different set of free parameters. Each fraction $f_k = M_k / \sum_{j \ge k} M_j$ (`sfh_cont_young_frac_` with index 0 to 5, youngest bin first) is the share of the mass formed in bin $k$ or earlier that formed in bin $k$. The Student-$t$ prior on the SFR ratios is carried over to these coordinates, so the prior on the SFH is that of `continuity`; the fractions themselves are not uniform a priori.
+
+#### Post-starburst histories.
+
+`psb_suess2022` and `psb_flex` describe a galaxy that stopped forming stars recently, following Suess et al. (2022). The history has three parts: a youngest bin $[0, t_{\rm last}]$, a flexible zone $[t_{\rm last}, t_{\rm flex}]$, and three equal-width bins from $t_{\rm flex}$ to the age of the universe. Both edges are free parameters: with `'all_params': FREE` they are sampled as fractions of the age of the universe, `tlast_frac` and `tflex_frac`. The $\log_{10}$ SFR ratios between adjacent bins carry the Student-$t$ prior of `continuity`. The flexible zone is a single bin in `psb_suess2022` and five equal-width bins in `psb_flex`. Suess et al. (2022) instead use five flexible bins of equal mass with movable edges, so neither type reproduces their parameterization exactly.
+
 ## References
 
 Bellstedt, Sabine, and Aaron S. G. Robotham. 2024. "ProGeny II: the impact of libraries and model configurations on inferred galaxy properties in SED fitting." *arXiv e-Prints*, arXiv:2410.17698. <https://doi.org/10.48550/arXiv.2410.17698>.
 
 Bellstedt, Sabine, Aaron S. G. Robotham, Simon P. Driver, et al. 2020. "Galaxy And Mass Assembly (GAMA): a forensic SED reconstruction of the cosmic star formation history and metallicity evolution by galaxy type." 498 (4): 5581--603. <https://doi.org/10.1093/mnras/staa2620>.
+
+Boquien, M., D. Burgarella, Y. Roehlly, et al. 2019. "CIGALE: a python Code Investigating GALaxy Emission." 622: A103. <https://doi.org/10.1051/0004-6361/201834156>.
 
 Buat, V., A. Boselli, G. Gavazzi, and C. Bonfanti. 2008. "Star formation rates of galaxies as a function of wavelength and of the total IR luminosity." 483: 107--19. <https://doi.org/10.1051/0004-6361:20078263>.
 
@@ -125,6 +149,8 @@ Leja, Joel, Adam C. Carnall, Benjamin D. Johnson, Charlie Conroy, and Joshua S. 
 Leja, Joel, Benjamin D. Johnson, Charlie Conroy, Pieter G. van Dokkum, and Nell Byler. 2017. "Deriving Physical Properties from Broadband Photometry with Prospector: Description of the Model and a Demonstration of its Accuracy Using 129 Galaxies in the Local Universe." 837 (2): 170. <https://doi.org/10.3847/1538-4357/aa5ffe>.
 
 Robotham, A. S. G., S. Bellstedt, C. del P. Lagos, et al. 2020. "ProSpect: generating spectral energy distributions with complex star formation and metallicity histories." 495 (1): 905--31. <https://doi.org/10.1093/mnras/staa1116>.
+
+Suess, Katherine A., Joel Leja, Benjamin D. Johnson, et al. 2022. "Recovering the Star Formation Histories of Recently Quenched Galaxies: The Impact of Model and Prior Choices." 935 (2): 146. <https://doi.org/10.3847/1538-4357/ac82b0>.
 
 Wang, Bingjie, Joel Leja, Rachel Bezanson, et al. 2023. "Inferring More from Less: Prospector as a Photometric Redshift Engine in the Era of JWST." 944 (2): L58. <https://doi.org/10.3847/2041-8213/acba99>.
 
