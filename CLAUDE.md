@@ -187,7 +187,6 @@ Key directories:
 - `cosmology/` — re-exports from `utils/cosmology` (canonical user-facing path; added 2026-05)
 - `units/` — re-exports F_nu/L_nu/AB-magnitude conversions (canonical user-facing path; added 2026-05)
 - `plot/` — re-exports plotting helpers from `analysis/plotting` (canonical user-facing path; added 2026-05)
-- `_deprecated.py` — `deprecated_alias()` / `deprecated_attribute()` shims (added 2026-05)
 
 ## Model construction API (CURRENT)
 
@@ -252,8 +251,8 @@ model = SEDModel.build(
   emission group: `dust_eta_balance` (default `Fixed(1.0)` = strict balance,
   `L_IR = eta * L_absorbed`).
 - Sub-blocks: the six AGN composable selectors —
-  `agn.disc`, `agn.torus`, `agn.nlr`, `agn.blr`, `agn.feii`, `agn.atten`
-  (the deprecated `agn.lines` alias expands to an nlr/blr pair). Each nests
+  `agn.disc`, `agn.torus`, `agn.nlr`, `agn.blr`, `agn.feii`, `agn.atten`.
+  Each nests
   as a dict with its own `'type'`, `'all_params'`, and per-param keys.
 - Composable shock (#851): the top-level `shock={...}` group adds MAPPINGS V
   shock emission as a **separate additive** component that composes with any
@@ -271,7 +270,7 @@ model = SEDModel.build(
 - AGN cross-block normalisation policy: `agn={'type': 'composable', ...,
   'norm': 'cigale_joint' | 'independent'}` (#556). `'cigale_joint'` (default)
   ties disc/torus/polar to CIGALE's single `agn_power` reference (energy-
-  conserving; active only for `torus='skirtor'` + `agn_fracAGN>0`).
+  conserving; active only for `torus='skirtor'` + `agn_ir_frac>0`).
   `'independent'` keeps each component on its own luminosity scale (disc on
   `agn_log_lbol`, torus on `agn_power`, polar via the legacy face-on proxy) —
   the GRAHSP/AGNfitter-style bookkeeping. See `AGNSEDComponentConfig.agn_norm`.

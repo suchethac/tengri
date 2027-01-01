@@ -86,10 +86,23 @@ def _nion_log(value):
 
 
 def _split_log(value):
-    """``dust.emission.analytic.energy_balance_split._log10_nonneg``."""
-    from tengri.components.dust.emission.analytic.energy_balance_split import _log10_nonneg
+    """log10 of the ``energy_balance_split`` emission at 100 micron, from its AGN term alone."""
+    from tengri.components.dust.emission.analytic.energy_balance_split import (
+        EnergyBalanceSplitIRSEDComponent,
+    )
 
-    return _log10_nonneg(jnp.asarray(value))
+    params = {
+        "L_agn_ir": jnp.asarray(value),
+        "f_cold": 0.5,
+        "T_warm": 45.0,
+        "T_cold": 20.0,
+        "beta_warm": 1.5,
+        "beta_cold": 2.0,
+        "redshift": 0.0,
+    }
+    wave = jnp.logspace(4.0, 8.0, 201)
+    sed, _ = EnergyBalanceSplitIRSEDComponent().predict(params, jnp.zeros_like(wave), wave)
+    return jnp.log10(sed[100])
 
 
 def _lut_log(value, monkeypatch=None):
@@ -117,7 +130,7 @@ def _add_log(value):
 PRODUCERS = [
     ("energy_balance.bolometric_absorbed_log10", _energy_balance_log, 1e28, None, CORRUPT_LINEAR),
     ("stellar._integrate_nion_log10", _nion_log, 1e28, None, CORRUPT_LINEAR),
-    ("energy_balance_split._log10_nonneg", _split_log, 1e43, 0.0, CORRUPT_LINEAR),
+    ("energy_balance_split.predict", _split_log, 1e43, 0.0, CORRUPT_LINEAR),
     ("energy_balance_precompute.lut_...log10", _lut_log, 1.5, 0.0, CORRUPT_LINEAR),
     # zero=None: ``log10_add``'s zero case is *both* terms being -inf, which this
     # one-argument shape cannot express — ``_add_log(-inf)`` is 43.0 + 0, i.e.

@@ -212,11 +212,10 @@ def test_a_cached_function_may_not_hold_a_posterior(model):
         )
 
 
-def _derived(posterior, truth):
-    with pytest.warns(DeprecationWarning, match=r"Posterior\.derived"):
-        derived = posterior.derived
-    # This grid has no surviving-mass table: a point estimate reports None there.
-    return {name: np.asarray(value) for name, value in derived.items() if value is not None}
+def _sfh_properties(posterior, truth):
+    # This grid has no surviving-mass table, so stellar_mass_surviving is left out.
+    names = ("stellar_mass", "sfr_100myr", "sfr_10myr", "ssfr")
+    return {name: np.asarray(posterior.properties[name]) for name in names}
 
 
 def _curves(figure):
@@ -241,7 +240,7 @@ def _corner(posterior, truth):
 @pytest.mark.parametrize(
     "read",
     [
-        pytest.param(_derived, id="derived"),
+        pytest.param(_sfh_properties, id="properties"),
         pytest.param(lambda post, truth: _curves(post.plot_sed()), id="Posterior.plot_sed"),
         pytest.param(lambda post, truth: _curves(post.plot_sfh()), id="Posterior.plot_sfh"),
         pytest.param(_corner, id="Posterior.plot_corner"),

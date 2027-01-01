@@ -321,7 +321,7 @@ class TestCompileModesIntegration:
 
     def test_auto_compile_spawns_thread(self, model_and_data_parametric, monkeypatch):
         """compile_modes='auto' should spawn a thread (when cache is empty)."""
-        from tengri.inference._model_cache import get_model_cache
+        from tengri.inference._model_cache import _default_owner as _model_cache_owner
 
         monkeypatch.delenv("TENGRI_NO_BACKGROUND_COMPILE", raising=False)
         model, mock = model_and_data_parametric
@@ -330,7 +330,7 @@ class TestCompileModesIntegration:
         # worker checks, so the worker really compiles and the thread is created.
         from tengri.inference.jit_engine import _SHARED_ENGINE_CACHE
 
-        engine_cache = get_model_cache(model).get("jit_engine")
+        engine_cache = _model_cache_owner.get_or_compile_model(model).get("jit_engine")
         if engine_cache is not None:
             engine_cache.clear()
         _SHARED_ENGINE_CACHE.clear()

@@ -81,7 +81,8 @@ def main() -> None:
     # Template-heavy recipe — GRAHSP BBB / lines / FeII / SKIRTOR torus / SMC.
     recipe_kw = dict(
         agn_disc_block="grahsp_sbpl",
-        agn_lines_block="grahsp",
+        agn_nlr_block="grahsp",
+        agn_blr_block="grahsp",
         agn_feii_block="grahsp",
         agn_torus_block="skirtor",
         agn_attenuation_block="smc_prevot",

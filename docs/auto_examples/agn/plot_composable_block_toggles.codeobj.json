@@ -814,7 +814,7 @@
    "is_class": true,
    "is_explicit": false,
    "module": "tengri.parameters.priors",
-   "module_short": "tengri.parameters.priors",
+   "module_short": "tengri.parameters",
    "name": "Distribution"
   },
   {
@@ -860,6 +860,27 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "SEDModel.build"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "tengri.forward._model_runtime",
+   "module_short": "tengri.forward._model_runtime",
+   "name": "_ModelRuntime.build"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "tengri.forward",
+   "module_short": "tengri.forward",
+   "name": "_ModelRuntime.build"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "_ModelRuntime.build"
   },
   {
    "is_class": false,

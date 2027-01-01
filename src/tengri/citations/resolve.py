@@ -115,7 +115,8 @@ NAME_TO_BIBKEY: dict[str, str] = {
 }
 
 #: Suffixes a registered variant may carry that the base name does not.
-#: ``dl07_tabulated`` is the same physics, and the same paper, as ``dl07``.
+#: A ``"_tabulated"`` spelling names the same model (and the same paper) as
+#: its base spelling.
 _STRIPPABLE_SUFFIXES = ("_tabulated",)
 
 

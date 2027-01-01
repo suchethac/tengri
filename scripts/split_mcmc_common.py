@@ -50,7 +50,7 @@ import jax
 import jax.numpy as jnp
 from jax.flatten_util import ravel_pytree
 
-from tengri.inference._model_cache import get_model_cache
+from tengri.inference._model_cache import _default_owner as _model_cache_owner
 from tengri.inference._sample_utils import _maybe_map_init, _mean_params, _vmap_samples_to_physical
 """
 
@@ -151,7 +151,7 @@ def main() -> None:
         "import jax\n"
         "import jax.numpy as jnp\n"
         "from jax.flatten_util import ravel_pytree\n\n"
-        "from tengri.inference._model_cache import get_model_cache\n"
+        "from tengri.inference._model_cache import _default_owner as _model_cache_owner\n"
         "from tengri.inference._sample_utils import _maybe_map_init, _mean_params, _vmap_samples_to_physical\n"
         "\n\n" + "\n\n\n".join(shared_bodies) + "\n"
     )
@@ -187,7 +187,7 @@ def main() -> None:
         rt_extra_imports = (
             "import logging\n"
             "import time\n\n"
-            "from tengri.inference._model_cache import get_model_cache\n"
+            "from tengri.inference._model_cache import _default_owner as _model_cache_owner\n"
             "from tengri.inference._sample_utils import _maybe_map_init, _mean_params, _vmap_samples_to_physical\n"
             "from tengri.inference.backends.mcmc._shared import (\n"
             "    _get_cached_adaptation,\n"

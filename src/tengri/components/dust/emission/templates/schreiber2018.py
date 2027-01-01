@@ -59,7 +59,7 @@ class Schreiber2018IRSEDComponent(EmissionComponent):
 
     # Free parameters (user-facing names, prefix-stripped). Canonical names
     # (#849): ``dust_T`` (was ``dust_tdust``) + ``dust_f_pah`` (was
-    # ``dust_fpah``); old spellings resolve via _LEGACY_PARAM_ALIASES.
+    # ``dust_fpah``); the old spellings raise and name these.
     T = Fixed(SCHREIBER2018_T_K_DEFAULT)
     f_pah = Fixed(DEFAULT_DUST_F_PAH)
 

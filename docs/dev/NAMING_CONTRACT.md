@@ -306,7 +306,7 @@ Do **not** reach for `_get_dl_cm` as "the obvious helper": it short-circuits to 
 | expression | what it is | status |
 |---|---|---|
 | `state.derived["sed_agn"]`, `state.derived["L_absorbed"]`, … | `ForwardState.derived` — the internal cross-component pipeline dict (ADR-0009) | **not deprecated.** Leave it alone. |
-| `posterior.derived["stellar_mass"]` | the old `Posterior` accessor | **deprecated** → `posterior.properties[...]` |
+| `posterior.derived["stellar_mass"]` | the old `Posterior` accessor | **removed** → `posterior.properties[...]` |
 
 An audit that greps for `.derived` and "migrates" every hit will rewrite the physics accessors in the reproduction notebooks. Grep for `posterior.derived` / `\.derived\[` on a `Posterior`, never bare `.derived`.
 
@@ -542,12 +542,10 @@ and radio components read `log_L_agn_bol` (the accretion power), never either li
 key.
 
 Every case above is a **breaking change with no alias** (§0): the pre-v1.0 policy applies,
-and these are the wording template (`CHANGELOG.md` #1206 entries) for the next one. There are
-two exceptions, each keeping a `DeprecationWarning` alias through v0.x because the retired
+and these are the wording template (`CHANGELOG.md` #1206 entries) for the next one. There is
+one exception, keeping a `DeprecationWarning` alias through v0.x because the retired
 name travels as a plain mapping key that cannot be intercepted at a call signature:
-#2842's standalone-GRAHSP parameter `agn_grahsp_l5100`, and #3085's `agn_incl_skirtor`, which
-reaches the SKIRTOR-AGNfitter kernels and blocks inside the composable runner's `params`
-mapping (see "One inclination" below).
+#2842's standalone-GRAHSP parameter `agn_grahsp_l5100`.
 
 **One inclination (#2605, #3085).** Every torus reads the AGN's one inclination, `agn_inc_deg`
 (`i` in degrees from the polar axis, 0 = face-on), as the disc screen and the X-ray corona do.
@@ -556,10 +554,8 @@ A library tabulated in another angle derives it: Fritz et al. 2006 at the elevat
 `psi = 90 deg - i`, and the AGNfitter-rX SKIRTOR reductions (`skirtor_agnfitter`, `_1p`,
 `_2p`) at `i = agn_inc_deg` on their 0-90 deg axis. No torus declares an angle of
 its own. The retired `agn_incl_skirtor` [deg] is refused by the grammar (in any group, as
-`incl_skirtor` or `agn_incl_skirtor`) and by `model.predict`, each naming
-`agn_inc_deg`; the kernel and block functions accept it through v0.x as a `DeprecationWarning`
-alias for `agn_cos_inc = cos(radians(agn_incl_skirtor))` and refuse a call that passes both
-with different sightlines.
+`incl_skirtor` or `agn_incl_skirtor`) and by `model.predict`, each naming `agn_inc_deg`;
+the kernel and block functions refuse it too.
 
 ---
 
@@ -629,7 +625,7 @@ Internal-only (not public API; renamed without alias):
 | `gaussian` | `norm` | Normal (Gaussian) |
 | `double_powerlaw` | `dpl` | Double power-law |
 
-**Clarification:** The canonical names are the actual Python function names. The short aliases are string keys in `SFH_REGISTRY`, retained for backward compatibility and config-file brevity. `resolve_sfh("tsnorm")` and `resolve_sfh("truncated_skewnormal_sfh")` both resolve to the same function. New code and documentation should use the canonical names; the registry resolves both.
+**Clarification:** The canonical names are the actual Python function names. The short aliases are string keys in `SFH_REGISTRY`, the names a config writes. `resolve_sfh("tsnorm")` and `resolve_sfh("truncated_skewnormal_sfh")` both resolve to the same function. A model's `sfh={'type': ...}` takes the registry key only.
 
 ---
 

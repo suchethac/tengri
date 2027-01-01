@@ -67,10 +67,6 @@ from tengri._display import _display
 from tengri.components.igm._models import require_igm_model
 from tengri.config.exceptions import AdvisoryWarning, ConfigError, ParameterError
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
-from tengri.parameters._aliases import (
-    resolve_param_name,
-    resolve_sfh_type,
-)
 from tengri.parameters._builders import (
     SETTINGS_KEYS,
     _build_param_registry,
@@ -357,10 +353,11 @@ class Parameters:
     dust_emission : str or None
         IR emission model.  Default: ``None`` (disabled).
         Options: ``"modified_blackbody"``, ``"casey2012"``, ``"dale2014"``,
-        ``"draine_li2007"``, ``"draine_li2014"``, ``"dl07_tabulated"``,
+        ``"draine_li2007"``, ``"draine_li2014"``,
         ``"astrodust"``, ``"bosa"``, ``"themis"``, ``"draine2021_pah"``.
+
     dl07_grid_path : str
-        Path to DL07 HDF5 template grid (for ``"dl07_tabulated"``).
+        Path to DL07 HDF5 template grid (for ``"draine_li2007"``).
 
     **Nebular Emission Settings**
 
@@ -529,7 +526,7 @@ class Parameters:
             dust_f_obscuration=Uniform(0.0, 0.5),
             dust_bump_strength=Uniform(0.0, 5.0),
             # Dust emission (DL07 tabulated templates)
-            dust_emission="dl07_tabulated",
+            dust_emission="draine_li2007",
             dl07_grid_path="data/dl07_templates.h5",
             dust_umin=Uniform(0.1, 25.0),
             # Nebular (Cue neural emulator)
@@ -681,30 +678,12 @@ class Parameters:
         # here and let typo-detection happen at composition time so the
         # error message points at the right registry.
         self.agn_disc_block = kwargs.pop("agn_disc_block", "none")
-        # Handle legacy agn_lines_block → (agn_nlr_block, agn_blr_block) split.
-        # Accept both new independent selectors and deprecated combined form.
+        if "agn_lines_block" in kwargs:
+            raise ValueError(
+                "'agn_lines_block' is removed: write 'agn_nlr_block' and 'agn_blr_block'."
+            )
         agn_nlr_block_explicit = kwargs.pop("agn_nlr_block", None)
         agn_blr_block_explicit = kwargs.pop("agn_blr_block", None)
-        agn_lines_block_legacy = kwargs.pop("agn_lines_block", None)
-        if agn_lines_block_legacy is not None and agn_lines_block_legacy != "none":
-            # Expand the legacy name to (nlr, blr) pair
-            import warnings
-
-            from tengri.components.agn.blocks._aliases import expand_lines_alias
-
-            nlr_expanded, blr_expanded = expand_lines_alias(agn_lines_block_legacy)
-            warnings.warn(
-                f"The AGN 'lines' selector is deprecated; use agn_nlr_block / "
-                f"agn_blr_block. '{agn_lines_block_legacy}' maps to "
-                f"nlr='{nlr_expanded}', blr='{blr_expanded}'.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            # Set from expansion if user didn't provide explicit nlr/blr
-            if agn_nlr_block_explicit is None:
-                agn_nlr_block_explicit = nlr_expanded
-            if agn_blr_block_explicit is None:
-                agn_blr_block_explicit = blr_expanded
         self.agn_nlr_block = agn_nlr_block_explicit or "none"
         self.agn_blr_block = agn_blr_block_explicit or "none"
         self.agn_feii_block = kwargs.pop("agn_feii_block", "none")
@@ -829,32 +808,30 @@ class Parameters:
             raise ValueError(ELINE_BROAD_RETIRED)
         self.eline_groups = tuple(kwargs.pop("eline_groups", ()))
 
-        # --- Resolve short-form parameter aliases ---
         resolved_kwargs = {}
         detected_models = set()
         for name, val in kwargs.items():
-            new_name = resolve_param_name(name)
-            resolved_kwargs[new_name] = val
+            resolved_kwargs[name] = val
             # Auto-detect model from param name prefixes
-            if new_name.startswith("sfh_dpl_"):
+            if name.startswith("sfh_dpl_"):
                 detected_models.add("dpl")
-            elif new_name.startswith("sfh_tsnorm_"):
+            elif name.startswith("sfh_tsnorm_"):
                 detected_models.add("tsnorm")
-            elif new_name.startswith("sfh_snorm_"):
+            elif name.startswith("sfh_snorm_"):
                 detected_models.add("snorm")
-            elif new_name.startswith("sfh_norm_"):
+            elif name.startswith("sfh_norm_"):
                 detected_models.add("norm")
-            elif new_name.startswith("sfh_lnorm_"):
+            elif name.startswith("sfh_lnorm_"):
                 detected_models.add("lnorm")
-            elif new_name.startswith("sfh_const_"):
+            elif name.startswith("sfh_const_"):
                 detected_models.add("const")
-            elif new_name.startswith("sfh_exp_"):
+            elif name.startswith("sfh_exp_"):
                 detected_models.add("exp")
-            elif new_name.startswith("sfh_dexp_"):
+            elif name.startswith("sfh_dexp_"):
                 detected_models.add("dexp")
-            elif new_name.startswith("sfh_burst_"):
+            elif name.startswith("sfh_burst_"):
                 detected_models.add("burst")
-            elif new_name.startswith("sfh_field_"):
+            elif name.startswith("sfh_field_"):
                 detected_models.add("field")
 
         # --- Resolve mean_sfh_type ---
@@ -950,7 +927,7 @@ class Parameters:
 
         # --- Validate parameter names ---
         # Drop field params if field was removed (e.g., stochastic=False
-        # with short-form psd_sigma/psd_tau_myr that are Fixed)
+        # with Fixed sfh_field_* entries)
         import warnings
 
         dropped_field_priors = [
@@ -975,6 +952,10 @@ class Parameters:
         }
         for name in resolved_kwargs:
             if name not in self._valid_param_names:
+                from tengri.parameters.translate import _RETIRED_PARAM_HINTS
+
+                if name in _RETIRED_PARAM_HINTS:
+                    raise ValueError(f"Unknown parameter {name!r}: {_RETIRED_PARAM_HINTS[name]}")
                 valid_sorted = sorted(self._valid_param_names)
                 raise ValueError(
                     f"Unknown parameter '{name}' for mean_sfh_type={mean_sfh_type}. "
@@ -1726,6 +1707,14 @@ class Parameters:
         self.dust_ir_md_over_mh = str(kwargs.pop("dust_ir_md_over_mh", "jones2017"))
 
         self.dust_emission = kwargs.pop("dust_emission", None)
+        if self.dust_emission is not None:
+            from tengri.parameters.groups import RETIRED_DUST_EMISSION_TYPES
+
+            if self.dust_emission in RETIRED_DUST_EMISSION_TYPES:
+                raise ValueError(
+                    f"'{self.dust_emission}' is removed: "
+                    f"write '{RETIRED_DUST_EMISSION_TYPES[self.dust_emission]}'."
+                )
         self.dl07_grid_path = kwargs.pop("dl07_grid_path", None)
 
         # Astrodust+PAH (HD23) optional configuration: spinning dust (AME) enable flag
@@ -2044,7 +2033,7 @@ class Parameters:
             detected_models = set()
 
         if raw_sfh_type is not None:
-            result = resolve_sfh_type(raw_sfh_type)
+            result = [raw_sfh_type] if isinstance(raw_sfh_type, str) else list(raw_sfh_type)
 
             # Honor stochastic kwarg
             if explicit_stochastic is True and "field" not in result:

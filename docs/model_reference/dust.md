@@ -221,7 +221,7 @@ A 1-parameter family controlled by the power-law slope $\alpha$ of the radiation
 
 ### Draine & Li (2007)
 
-`dust_emission={'type': 'draine_li2007'}`, or its short name `dl07`, selects this model. The name `dl07_tabulated` is deprecated. A 3-parameter model ($U_{\min}$, $\gamma_{\rm PDR}$, $q_{\rm PAH}$) following Draine and Li (2007). Templates are loaded from a pre-computed grid and interpolated in the three parameters. The radiation field intensity $U_{\min}$ sets the diffuse ISM dust temperature, $\gamma_{\rm PDR}$ controls the fraction arising from photo-dissociation regions, and $q_{\rm PAH}$ modulates mid-IR features.
+`dust_emission={'type': 'draine_li2007'}`, or its short name `dl07`, selects this model. A 3-parameter model ($U_{\min}$, $\gamma_{\rm PDR}$, $q_{\rm PAH}$) following Draine and Li (2007). Templates are loaded from a pre-computed grid and interpolated in the three parameters. The radiation field intensity $U_{\min}$ sets the diffuse ISM dust temperature, $\gamma_{\rm PDR}$ controls the fraction arising from photo-dissociation regions, and $q_{\rm PAH}$ modulates mid-IR features.
 
 (app-draine-li2014)=
 
