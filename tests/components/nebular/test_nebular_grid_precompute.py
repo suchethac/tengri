@@ -43,13 +43,11 @@ from tengri.components.nebular.nebular_grid_precompute import (
     _log10_four_pi_dl2,
     precompute_nebular_grid,
     reconstruct_nebular_line_log_lums,
-    reconstruct_nebular_line_lums,
-    reconstruct_nebular_lines,
     reconstruct_nebular_phot,
 )
 from tengri.observation.line_flux_data import LineFluxData
 from tengri.parameters.resolve import merge_fixed_params
-from tengri.utils.scale import apply_log10_scale, pow10
+from tengri.utils.scale import pow10
 
 pytestmark = pytest.mark.contract
 
@@ -210,7 +208,10 @@ def test_reconstruct_matches_exact_variable_ionization():
         # redshift is Fixed(Z) on every `_model()` build (#2296): free-only
         # `p` never carries it, so use the module constant directly rather
         # than reading it back off the params dict.
-        fast = np.asarray(reconstruct_nebular_lines(_nion(m, p), p, Z, table))
+        log_nion = jnp.log10(jnp.asarray(_nion(m, p)))
+        fast = np.asarray(
+            pow10(reconstruct_nebular_line_log_lums(log_nion, p, table) - _log10_four_pi_dl2(Z))
+        )
         strong = np.abs(exact) > 1e-3 * np.max(np.abs(exact))
         rel = np.max(np.abs(fast - exact)[strong] / (np.abs(exact)[strong] + 1e-40))
         worst = max(worst, rel)
@@ -234,7 +235,11 @@ def test_reconstruct_is_jittable_and_gradient_safe():
     nion = _nion(m, p)
 
     def total(logU):
-        return jnp.sum(reconstruct_nebular_lines(nion, dict(p, neb_logU=logU), Z, table))
+        log_nion = jnp.log10(jnp.asarray(nion))
+        log_flux = reconstruct_nebular_line_log_lums(
+            log_nion, dict(p, neb_logU=logU), table
+        ) - _log10_four_pi_dl2(Z)
+        return jnp.sum(pow10(log_flux))
 
     val = jax.jit(total)(jnp.asarray(-2.5))
     g = jax.jit(jax.grad(total))(jnp.asarray(-2.5))
@@ -441,15 +446,15 @@ def test_snapped_met_axis_beats_uniform_on_a_dense_sweep():
         p = {**base, "met_logzsol": jnp.asarray(float(met))}
         exact = np.asarray(m.predict_line_fluxes(p, target_wavelengths=_LW, redden=False))[o3]
         state = m.predict_state(p)
-        nion = jnp.sum(state.derived["nion"])
         shares = per_age_log_shares(state.derived["lnu_age_ion"], state.derived["ssp_wave_ion"])
-        reader = grid_reader(reconstruct_nebular_line_lums, shares, fields=frozenset({LINES}))
+        log_nion = jnp.asarray(state.derived["log_nion"])
+        reader = grid_reader(reconstruct_nebular_line_log_lums, shares, fields=frozenset({LINES}))
         for tag, table in (("snapped", snapped), ("uniform", uniform)):
-            got = np.asarray(reader(nion, p, table))[o3]
-            # luminosity -> observed flux; the ~1e57 divisor stays an exponent (#1859)
+            got = np.asarray(reader(log_nion, p, table))[o3]
+            # log luminosity -> observed flux; the ~1e57 divisor stays an exponent (#1859)
             # redshift is Fixed(Z) on `m` (#2296): free-only `p` never carries
             # it, so use the module constant directly.
-            got = np.asarray(apply_log10_scale(got, -_log10_four_pi_dl2(Z)))
+            got = np.asarray(pow10(got - _log10_four_pi_dl2(Z)))
             worst[tag] = max(worst[tag], abs(got - exact) / max(abs(exact), 1e-40))
 
     assert worst["snapped"] < worst["uniform"], (
@@ -481,30 +486,24 @@ def test_snapped_met_axis_beats_uniform_on_a_dense_sweep():
 
 
 def _reconstruct_line_flux(nion, point, table):
-    """3-arg adapter: ``reconstruct_nebular_lines`` at this module's fixed ``Z``.
+    """3-arg linear-amplitude adapter through the production log-domain line read.
 
     ``mix_dig_grid_reconstruction`` expects a 3-arg ``reconstruct(amplitude,
-    point, table)`` (the shape ``reconstruct_nebular_phot`` /
-    ``reconstruct_nebular_restband`` / ``reconstruct_nebular_line_lums``
-    already have); ``reconstruct_nebular_lines`` additionally takes a
-    redshift, so this binds it at the fixture's fixed ``Z``, giving observed
-    flux instead of intrinsic luminosity (matching what
-    ``model.predict_line_fluxes(..., redden=False)`` returns).
+    point, table)``. This binds the fixture's fixed ``Z`` and converts the
+    production ``reconstruct_nebular_line_log_lums`` result to observed flux,
+    matching ``model.predict_line_fluxes(..., redden=False)``.
     """
-    return reconstruct_nebular_lines(nion, point, Z, table)
+    log_nion = jnp.log10(jnp.asarray(nion))
+    return pow10(reconstruct_nebular_line_log_lums(log_nion, point, table) - _log10_four_pi_dl2(Z))
 
 
 def _reconstruct_line_flux_log(log_nion, point, table):
     """Log10-domain 3-arg adapter: log10 observed flux at this module's fixed ``Z``.
 
-    The log-domain analog of :func:`_reconstruct_line_flux`: mirrors
-    ``reconstruct_nebular_lines``'s own body (log10 intrinsic luminosity via
-    ``reconstruct_nebular_line_log_lums``, then subtract the log10 cosmology
-    divisor) without the final ``pow10``, so ``mix_dig_grid_reconstruction``
-    can mix the HII and DIG evaluations in log space (``log_domain=True``) --
-    the branch ``predict_line_fluxes`` actually takes on the shipped
-    ``FeaturePrecomp`` fast path (#2263 review I1: the linear adapter above
-    exercises a branch production code never takes for lines).
+    It reads log10 intrinsic luminosity via
+    ``reconstruct_nebular_line_log_lums``, then subtracts the log10 cosmology
+    divisor without the final ``pow10``, so ``mix_dig_grid_reconstruction``
+    can mix the HII and DIG evaluations in log space (``log_domain=True``).
     """
     return reconstruct_nebular_line_log_lums(log_nion, point, table) - _log10_four_pi_dl2(Z)
 
@@ -529,9 +528,7 @@ def _dig_parity(m, table, *, n_seeds, seed0):
     ``log_domain=True`` (#2263 review I1): that is the branch
     ``predict_line_fluxes`` actually takes on the shipped ``FeaturePrecomp``
     fast path (``reconstruct_nebular_line_log_lums`` mixed via
-    :func:`~tengri.components.nebular.dig._log10_weighted_mix`), not the
-    linear ``reconstruct_nebular_lines`` / ``_linear_mix`` pair the plain
-    ``_reconstruct_line_flux`` adapter exercises.
+    :func:`~tengri.components.nebular.dig._log10_weighted_mix`).
     """
     worst_phot = worst_line = 0.0
     for i in range(n_seeds):
@@ -872,7 +869,7 @@ def test_degenerate_dig_extension_drops_the_axis_and_matches_hii():
         sfh_wild=Fixed(DEFAULT),
     )
     nion = _nion(m_ref, p)
-    recon = np.asarray(reconstruct_nebular_line_lums(nion, p, table))
+    recon = np.asarray(reconstruct_nebular_line_log_lums(jnp.log10(jnp.asarray(nion)), p, table))
     assert np.all(np.isfinite(recon)), f"reconstruction is not finite: {recon}"
 
     m_hii = _model(
@@ -886,7 +883,7 @@ def test_degenerate_dig_extension_drops_the_axis_and_matches_hii():
         sfh_wild=Fixed(DEFAULT),
     )
     exact_hii = np.asarray(m_hii.predict_line_fluxes(p, target_wavelengths=_LW, redden=False))
-    recon_flux = np.asarray(apply_log10_scale(recon, -_log10_four_pi_dl2(Z)))
+    recon_flux = np.asarray(pow10(recon - _log10_four_pi_dl2(Z)))
     rel = _worst_rel(recon_flux, exact_hii)
     assert rel < 1e-10, f"degenerate-DIG reconstruction vs pure HII off by {rel:.2e}"
 
@@ -991,7 +988,6 @@ def test_zero_frac_calls_interpolator_once_per_channel(monkeypatch):
     m = _wave_model(neb, sfh_wild=Fixed(DEFAULT))
     table = precompute_nebular_grid(m, _LW, n_grid=14)
     p = dict(m.spec.sample(jax.random.PRNGKey(0)))
-    nion = _nion(m, p)
     log_nion = _log_nion(m, p)
 
     calls = []
@@ -1005,7 +1001,7 @@ def test_zero_frac_calls_interpolator_once_per_channel(monkeypatch):
 
     for reconstruct, amplitude in (
         (ngp.reconstruct_nebular_phot, log_nion),
-        (ngp.reconstruct_nebular_line_lums, nion),
+        (ngp.reconstruct_nebular_line_log_lums, log_nion),
     ):
         calls.clear()
         mix_dig_grid_reconstruction(

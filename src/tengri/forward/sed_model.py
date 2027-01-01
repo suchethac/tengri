@@ -9357,10 +9357,10 @@ class SEDModel(_ModelRuntime):
                 shares = per_age_log_shares(cube, wave_ion)
             all_waves = jnp.asarray(grid.wavelengths)
             catalog_np = np.asarray(grid.wavelengths)
-            # Both lookups (HII and DIG) go through the log10 form: the
-            # linear sibling ``reconstruct_nebular_line_lums`` is ~1e40
-            # erg/s, out of float32 range (#2269), and mixing two such linear
-            # lookups would reintroduce exactly that overflow.
+            # Both lookups (HII and DIG) go through the log10 form: linear
+            # line luminosities are ~1e40 erg/s, out of float32 range
+            # (#2269), and mixing two such linear lookups would reintroduce
+            # exactly that overflow.
             # `log_domain=True` keeps the mix itself in log10 space
             # (`_log10_weighted_mix`) rather than exponentiating each lookup
             # to mix and re-logging. ``full_params["neb_dig_frac"]`` is a

@@ -2468,82 +2468,6 @@ def _kinds(table):
     return tuple(table.axis_kinds) or None
 
 
-def reconstruct_nebular_lines(nion, params, redshift, table) -> jnp.ndarray:
-    r"""Reconstruct observed line fluxes from the grid: no Cue forward.
-
-    .. math::
-
-        F_{\rm line} = \frac{n_{\rm ion}\,
-            \mathrm{interp}(\ell;\,Z_\star,\log U,\log Z_{\rm gas})}{4\pi\,d_L(z)^2}
-
-    Parameters
-    ----------
-    nion : float
-        Ionizing photon rate for this evaluation (stellar-published; == q_h).
-    params : Mapping
-        Parameter dict: the free-axis values (``params[name]`` for ``name`` in
-        ``table.axis_names``) locate the query point.
-    redshift : float
-        Evaluation redshift: the cosmology is applied here, not baked in.
-    table : NebularGridTable
-        The grid from :func:`precompute_nebular_grid`.
-
-    Returns
-    -------
-    ndarray, shape (n_lines,)
-        Observed line fluxes [erg/s/cm^2] at the evaluation redshift.
-
-    Notes
-    -----
-    **JIT-compatible / gradient-safe**: yes, node-exact PCHIP interpolation + a
-    scalar multiply + the cosmology divisor.
-    """
-    # The intrinsic luminosity (~1e40 erg/s) and the divisor (~1e57) are both out
-    # of float32 range and in opposite directions while the flux (~1e-16) is not,
-    # so neither end is materialized: one exponent, one ``pow10`` (#1859).
-    return pow10(
-        reconstruct_nebular_line_log_lums(jnp.log10(jnp.asarray(nion)), params, table)
-        - _log10_four_pi_dl2(redshift)
-    )
-
-
-def reconstruct_nebular_line_lums(nion, params, table) -> jnp.ndarray:
-    r"""Intrinsic line **luminosities** [erg/s] from the grid: no Cue, no cosmology.
-
-    The distance-independent core of :func:`reconstruct_nebular_lines`. Returns
-    the intrinsic (un-reddened) line luminosities so a caller can apply dust
-    attenuation at the line wavelengths and the cosmology dimming itself: the
-    order :meth:`SEDModel.predict_line_fluxes` uses (redden the intrinsic
-    catalog, then convert ``L / 4 pi d_L^2``).
-
-    Parameters
-    ----------
-    nion : float
-        Ionizing photon rate for this evaluation (stellar-published; == q_h).
-    params : Mapping
-        Parameter dict: the free-axis values (``params[name]`` for ``name`` in
-        ``table.axis_names``) locate the query point. Use full public names
-        (``met_logzsol`` / ``neb_logU`` / ``neb_logZ_gas``).
-    table : NebularGridTable
-        The grid from :func:`precompute_nebular_grid`.
-
-    Returns
-    -------
-    ndarray, shape (n_lines,)
-        Intrinsic line luminosities [erg/s].
-
-    Notes
-    -----
-    **Not float32-safe, by construction**: a line luminosity is ~1e40 erg/s and
-    ``nion`` ~1e53, both past float32's 3.4e38 ceiling, so this returns ``inf``
-    there. That is a property of the erg/s contract, not a defect. Callers that
-    must work at either precision take
-    :func:`reconstruct_nebular_line_log_lums` and stay in the exponent, which is
-    what :meth:`~tengri.forward.sed_model.SEDModel.predict_line_fluxes` does.
-    """
-    return pow10(reconstruct_nebular_line_log_lums(jnp.log10(jnp.asarray(nion)), params, table))
-
-
 def _refuse_raw_per_age(table):
     if table.per_age_columns is not None:
         raise ValueError(
@@ -2561,14 +2485,12 @@ def reconstruct_nebular_line_log_lums(log_nion, params, table) -> jnp.ndarray:
     with :math:`\ell` the interpolated luminosity-per-Q_H and :math:`n_{\rm ion}`
     the ionizing photon rate [photons/s].
 
-    The linear sibling :func:`reconstruct_nebular_line_lums` multiplies a ~1e53
-    :math:`n_{\rm ion}` by a ~1e-13 table value. Against a float32 max of 3.4e38
-    the factor is ``inf`` before the multiply and the ~1e40 product would be out of
-    range anyway, so the linear spelling is ``inf`` and the flux it feeds is
-    ``nan`` (#1859) — while the ~1e-16 flux at the end of the chain is
-    representable throughout. Adding the exponents keeps every intermediate in
-    range, and it is the same closing step :func:`reconstruct_nebular_phot`
-    already uses for the broadband twin — the line channel simply never got it.
+    The linear spelling of this result would multiply a ~1e53
+    :math:`n_{\rm ion}` by a ~1e-13 table value. Against a float32 max of
+    3.4e38 the factor is ``inf`` before the multiply and the ~1e40 product
+    would be out of range anyway (#1859). Adding the exponents keeps every
+    intermediate in range, and it is the same closing step
+    :func:`reconstruct_nebular_phot` already uses for the broadband twin.
 
     Parameters
     ----------
@@ -2611,7 +2533,7 @@ def reconstruct_nebular_phot(
 ) -> jnp.ndarray:
     r"""Reconstruct the intrinsic nebular photometry precompute: no Cue forward.
 
-    The broadband analog of :func:`reconstruct_nebular_lines`. Returns the
+    The broadband analog of the nebular line reconstruction. Returns the
     **rest-frame** filter-integrated ``L_nu`` (one column per filter) that the
     nebular component would publish as ``nebular_phot_lnu_precomp`` **at the
     evaluation redshift**:

@@ -8,8 +8,6 @@ from tengri.components.nebular.nebular_grid_precompute import (
     NebularGridTable,
     reconstruct_nebular_eb_absorbed_per_qh,
     reconstruct_nebular_line_log_lums,
-    reconstruct_nebular_line_lums,
-    reconstruct_nebular_lines,
     reconstruct_nebular_phot,
     reconstruct_nebular_phot_subband,
     reconstruct_nebular_restband,
@@ -31,9 +29,7 @@ def test_raw_readers_refuse_per_age_table():
         per_age_columns=(),
     )
     calls = (
-        lambda: reconstruct_nebular_line_lums(1.0, {}, table),
         lambda: reconstruct_nebular_line_log_lums(0.0, {}, table),
-        lambda: reconstruct_nebular_lines(1.0, {}, 0.15, table),
         lambda: reconstruct_nebular_phot(0.0, {}, table),
         lambda: reconstruct_nebular_restband(0.0, {}, table),
         lambda: reconstruct_nebular_phot_subband(0.0, {}, table),
