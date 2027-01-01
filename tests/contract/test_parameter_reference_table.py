@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tengri import Fixed, Uniform
+from tengri import Fixed, StudentT, Uniform
 from tengri.parameters.registry import registry
 
 pytestmark = pytest.mark.contract
@@ -57,6 +57,21 @@ def test_rows_have_four_cells_and_no_issue_numbers(render):
         (Uniform(0.0, 2.0), None, "`Uniform(0.0, 2.0)` | `Uniform(0.0, 2.0)`"),
         (Fixed(1.0), None, "`Fixed(1.0)` | stays fixed"),
         (Fixed(1.0), Fixed(1.0), "`Fixed(1.0)` | stays fixed"),
+        (
+            Uniform(0.0, 90.0, default=40.0),
+            None,
+            "`Uniform(0.0, 90.0)`, default `40` | `Uniform(0.0, 90.0)`, default `40`",
+        ),
+        (
+            Fixed(1.0),
+            Uniform(0.0, 2.0, default=1.5),
+            "`Fixed(1.0)` | `Uniform(0.0, 2.0)`, default `1.5`",
+        ),
+        (
+            StudentT(0.0, 1.0, 3.0, default=0.5),
+            None,
+            " | ".join(["`StudentT(mu=0.0, sigma=1.0, df=3.0)`, default `0.5`"] * 2),
+        ),
     ],
 )
 def test_value_and_free_prior(render, record, prior, free_prior, cells):
@@ -70,6 +85,7 @@ def test_value_and_free_prior(render, record, prior, free_prior, cells):
         ("Width a* of |x| (#12). Second sentence.", "", r"Width a\* of \|x\|"),
         ("Age", "Gyr", r"Age \[Gyr\]"),
         ("Age (Gyr)", "Gyr", "Age (Gyr)"),
+        ("(erg/s; >= 0)", "erg/s", "(erg/s; >= 0)"),
         ("See ``a_b*`` e.g. Here", "", "See ``a_b*`` e.g. Here"),
     ],
 )

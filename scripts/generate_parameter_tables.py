@@ -73,6 +73,9 @@ def _row(record) -> str:
 
     def code(prior) -> str:
         text = re.sub(r"-?\d+\.\d{6,}", lambda m: f"{float(m[0]):.6g}", repr(prior))
+        default = getattr(prior, "default", None)
+        if default is not None and type(prior).__name__ != "Fixed" and "default=" not in text:
+            text = f"{text}`, default `{float(default):.6g}"
         return f"`{text}`"
 
     def fixed(prior) -> bool:
@@ -85,7 +88,7 @@ def _row(record) -> str:
         " ".join(record.description.split()),
     )[0]
     text = re.sub(r",? ?#\d+", "", text).replace(" ()", "").rstrip(".")
-    if record.units and not re.search(rf"[\[(]{re.escape(record.units)}[\])]", text):
+    if record.units and not re.search(rf"[\[(]{re.escape(record.units)}[\];,)]", text):
         text += f" [{record.units}]"
     # Odd pieces are code spans, which need no escapes except for the cell separator.
     pieces = re.split(r"(`+[^`]+`+)", text)
