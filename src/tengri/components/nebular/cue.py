@@ -1632,11 +1632,10 @@ class CueBackend(NebularBackendDefaults):
         self.weights = load_cue_weights(weights_path)
         self.default_gas_logqion = default_gas_logqion
 
-        # Cache sorted wavelength arrays. NumPy, for the reason in
+        # The extension's line arrays are NumPy, for the reason in
         # ``load_cue_weights``: this backend is memoized in a module-level
         # global (``nlr_cloudy._CUE_AGN_BACKEND``), so anything built here
         # inside a jit trace would be handed to the *next* trace (#1631).
-        self._line_sort_idx = np.argsort(self.weights.nn_line_wav)
         self.balmer_series_n_max = validate_balmer_series_n_max(balmer_series_n_max)
         self._balmer = _build_balmer_extension(
             np.asarray(self.weights.nn_line_wav)[np.asarray(self.weights.batched_sort_idx)],
@@ -1706,7 +1705,6 @@ class CueBackend(NebularBackendDefaults):
         ionizing_layout(np.asarray(ssp_data.ssp_wave, dtype=np.float64), np.asarray(SEGMENT_EDGES))
 
         ssp_flux_np = np.array(ssp_data.ssp_flux)
-        self._alpha_fe_table_node = None
         if ssp_flux_np.ndim == 4:
             # A 4D ([alpha/Fe]-axis) library (#226): the ionizing-parameter tables are fitted per
             # (Z, age) from ONE [alpha/Fe] slab, the node nearest solar, so the nebular ionizing
@@ -1714,12 +1712,10 @@ class CueBackend(NebularBackendDefaults):
             # Lyman-continuum shape of the young, hot stars that set Q_H and the ionizing slopes
             # depends weakly on [alpha/Fe] next to its dependence on Z and age; the stellar
             # continuum and lines of the 4D cube are still interpolated at met_alpha_fe by the
-            # stellar component. Recorded in ``_alpha_fe_table_node`` so a record can state the
-            # approximation.
+            # stellar component.
             alpha_nodes = np.array(ssp_data.ssp_alpha_fe)
             k = int(np.argmin(np.abs(alpha_nodes)))
             ssp_flux_np = ssp_flux_np[:, k]
-            self._alpha_fe_table_node = float(alpha_nodes[k])
         result = precompute_ionizing_params_table(
             np.array(ssp_data.ssp_wave),
             ssp_flux_np,
@@ -2992,7 +2988,6 @@ _CUE_BACKEND_CACHE_KEY_POLICY: KeyPolicy = {
         "static arrays derived from weights and balmer_series_n_max, both content-keyed"
     ),
     "_lyc_max_log_age": exclude("log10 of lyc_max_age_yr, which is already content-keyed"),
-    "_line_sort_idx": exclude("argsort of weights.nn_line_wav; weights is already content-keyed"),
     "_ionspec_table": exclude(
         "precomputed from ssp_data (content-keyed at the model level); "
         "deterministic function of an already-keyed input"
@@ -3006,93 +3001,10 @@ _CUE_BACKEND_CACHE_KEY_POLICY: KeyPolicy = {
         "stashed ssp_data.ssp_wave (host copy for the ionizing-fit layout), already "
         "content-keyed at the model level"
     ),
-    "_alpha_fe_table_node": exclude(
-        "[alpha/Fe] node the ionizing tables were fitted at, set from ssp_data (content-keyed "
-        "at the model level); deterministic function of an already-keyed input"
-    ),
     "_ssp_log_age_yr": exclude(
         "stashed ssp_data age grid, already content-keyed at the model level"
     ),
 }
-
-
-# ── JIT-compiled pure-functional API (for use in inference loops) ─
-
-
-@jax.jit
-def predict_lines_jit(
-    nn_params_12: jnp.ndarray,
-    weights: CueWeights,
-    gas_logq: jnp.ndarray,
-    gas_logqion: jnp.ndarray,
-) -> tuple[jnp.ndarray, jnp.ndarray]:
-    """JIT-compiled emission line prediction (functional API).
-
-    Wrapper around predict_all_lines with @jax.jit decorator for use in
-    inference loops and differentiable workflows.
-
-    Parameters
-    ----------
-    nn_params_12 : array, shape (12,)
-        NN-ready parameters (already converted via _prepare_nn_params).
-    weights : CueWeights
-        Pre-loaded weights (treated static by JIT via pytree).
-    gas_logq : scalar
-        log10(Q) ionizing photon rate normalization.
-    gas_logqion : scalar
-        log10(Q_H) total ionizing photon rate.
-
-    Returns
-    -------
-    wavelengths : array, shape (n_lines,)
-        Line wavelengths [Angstrom].
-    luminosities : array, shape (n_lines,)
-        Line luminosities [Lsun].
-
-    Notes
-    -----
-    **JIT-compatible**: yes, decorated with @jax.jit.
-
-    """
-    return predict_all_lines(nn_params_12, weights, gas_logq, gas_logqion)
-
-
-@jax.jit
-def predict_continuum_jit(
-    nn_params_12: jnp.ndarray,
-    weights: CueWeights,
-    gas_logq: jnp.ndarray,
-    gas_logqion: jnp.ndarray,
-) -> tuple[jnp.ndarray, jnp.ndarray]:
-    """JIT-compiled nebular continuum prediction (functional API).
-
-    Wrapper around predict_continuum with @jax.jit decorator for use in
-    inference loops and differentiable workflows.
-
-    Parameters
-    ----------
-    nn_params_12 : array, shape (12,)
-        NN-ready parameters (already converted via _prepare_nn_params).
-    weights : CueWeights
-        Pre-loaded weights (treated static by JIT via pytree).
-    gas_logq : scalar
-        log10(Q) ionizing photon rate normalization.
-    gas_logqion : scalar
-        log10(Q_H) total ionizing photon rate.
-
-    Returns
-    -------
-    wavelength : array, shape (n_wave,)
-        Wavelength grid [Angstrom].
-    luminosity : array, shape (n_wave,)
-        Nebular continuum [erg/s/Hz].
-
-    Notes
-    -----
-    **JIT-compatible**: yes, decorated with @jax.jit.
-
-    """
-    return predict_continuum(nn_params_12, weights, gas_logq, gas_logqion)
 
 
 # ── JAX pytree registration for CueWeights (enables JIT with string fields)
