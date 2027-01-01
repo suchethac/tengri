@@ -146,7 +146,7 @@ def positive_width(width):
     return positive, jnp.where(positive, width, 1.0)
 
 
-def gaussian_cell_fractions(lam_lo, lam_hi, lam_center, width):
+def gaussian_cell_fractions(lam_lo, lam_hi, lam_center, width, *, offset_lo=0.0, offset_hi=0.0):
     r"""Share of a unit Gaussian line, in :math:`\ln\lambda`, that falls in a cell.
 
     .. math::
@@ -167,6 +167,9 @@ def gaussian_cell_fractions(lam_lo, lam_hi, lam_center, width):
         Line centers [Angstrom], broadcastable.
     width : array_like
         Line width in :math:`\ln\lambda`, :math:`\sigma/c` [dimensionless], broadcastable.
+    offset_lo, offset_hi : array_like, optional
+        Distances added to ``lam_lo`` and ``lam_hi`` [Angstrom]. An edge given as a grid node
+        plus an offset keeps its distance to the line center exact in float32. Default 0.
 
     Returns
     -------
@@ -181,11 +184,12 @@ def gaussian_cell_fractions(lam_lo, lam_hi, lam_center, width):
     limits are ``log1p((edge - center) / center)``, accurate in float32 for a narrow cell.
     """
     positive, safe = positive_width(width)
-    s_lo = jnp.log1p((lam_lo - lam_center) / lam_center)
-    s_hi = jnp.log1p((lam_hi - lam_center) / lam_center)
+    s_lo = jnp.log1p(((lam_lo - lam_center) + offset_lo) / lam_center)
+    s_hi = jnp.log1p(((lam_hi - lam_center) + offset_hi) / lam_center)
     share = ndtr_diff(s_hi / safe, s_lo / safe)
     # A delta line on a cell edge is shared between the cells that meet there, as the Gaussian
     # is in the limit of zero width; on the edge of the grid the other half is not rendered.
+    lam_lo, lam_hi = lam_lo + offset_lo, lam_hi + offset_hi
     inside = (
         ((lam_lo < lam_center) & (lam_center < lam_hi)).astype(share.dtype)
         + 0.5 * (lam_center == lam_lo)

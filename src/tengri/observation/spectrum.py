@@ -1331,10 +1331,24 @@ def _lattice_position(lam, origin):
     """Position of ``lam`` [Angstrom] on the lattice, in cells from the first node.
 
     The log of a wavelength ratio, not a difference of two logs: in float32 that difference
-    is good to about 1e-6, which is 2% of a cell. The nodes and centers are built from the
-    same ``exp(origin)``, so loading and reading agree.
+    is good to about 1e-6, which is 2% of a cell. Read the offset inside a cell with
+    :func:`_lattice_cell_and_offset`.
     """
     return jnp.log(lam / jnp.exp(origin)) / _LATTICE_DLNLAMBDA
+
+
+def _lattice_cell_and_offset(lam, origin, n_cells: int):
+    """Index of the lattice cell holding ``lam`` [Angstrom] and the offset from its lower node.
+
+    The offset, in cells, is measured from the node the model was loaded on. In float32 a node
+    is rounded by up to 2e-3 of a cell, and a position counted from the first node misses that,
+    which moves a line between loading and reading (#4326). ``lam`` outside the lattice takes
+    the end cell and an offset outside [0, 1].
+    """
+    index = jnp.floor(_lattice_position(lam, origin)).astype(jnp.int32)
+    index = jnp.clip(index, 0, n_cells - 1)
+    node = jnp.exp(origin) * jnp.exp(_LATTICE_DLNLAMBDA * index)
+    return index, jnp.log1p((lam - node) / node) / _LATTICE_DLNLAMBDA
 
 
 def _lattice_nodes(origin, n_cells: int) -> jnp.ndarray:
@@ -1400,19 +1414,27 @@ def _lattice_edge_readout(g, origin, n_cells, edges):
 
     The cumulative integral is exact at the lattice nodes (the cell means are its
     differences) and cubic Hermite between them, with the node slopes taken from the
-    neighboring cell means. ``origin`` may be traced.
+    neighboring cell means. ``origin`` may be traced, and ``edges`` may decrease where two
+    cameras overlap.
+
+    A pixel holds a few cells out of thousands, so its integral and its width are both small
+    differences of large numbers. The width is taken from the same cell index and offset as
+    the integral, so that a rounded edge moves the pixel instead of rescaling it, and the
+    running total carries the part its rounding loses (#4326).
     """
     h = _LATTICE_DLNLAMBDA
-    x = _lattice_position(edges, origin)
     zero = jnp.zeros((1,), dtype=g.dtype)
-    cum = jnp.concatenate([zero, jnp.cumsum(g * h)])
+    cell = g * h
+    cum = jnp.concatenate([zero, jnp.cumsum(cell)])
+    lost = jnp.concatenate([zero, jnp.cumsum(cell - jnp.diff(cum))])
     slope = jnp.concatenate([g[:1], 0.5 * (g[1:] + g[:-1]), g[-1:]])
-    kb = jnp.clip(jnp.floor(x).astype(jnp.int32), 0, n_cells - 1)
-    t = x - kb
+    kb, t = _lattice_cell_and_offset(edges, origin, n_cells)
     # A derivative of weights times cum cancels in float32 (#3182).
     lo, hi, step = h * slope[kb], h * slope[kb + 1], h * g[kb]
-    cum_edge = cum[kb] + t * (lo + t * ((3.0 * step - 2.0 * lo - hi) + t * (lo + hi - 2.0 * step)))
-    return (cum_edge[1:] - cum_edge[:-1]) / (edges[1:] - edges[:-1])
+    within = t * (lo + t * ((3.0 * step - 2.0 * lo - hi) + t * (lo + hi - 2.0 * step)))
+    integral = jnp.diff(cum[kb]) + jnp.diff(lost[kb]) + jnp.diff(within)
+    width = edges[:-1] * jnp.expm1(h * (jnp.diff(kb) + jnp.diff(t)))
+    return integral / width
 
 
 def _point_samples(sed_rest, wave_rest, lam_c, edge_aa):
@@ -2027,9 +2049,9 @@ def _lattice_center_readout(g, origin, n_cells, lam):
     A 4-point cubic through the two centers on each side, so the read is fourth order in
     the lattice spacing. ``origin`` may be traced.
     """
-    x = _lattice_position(lam, origin) - 0.5
-    i = jnp.clip(jnp.floor(x).astype(jnp.int32), 1, n_cells - 3)
-    t = x - i
+    cell, offset = _lattice_cell_and_offset(lam, origin, n_cells)
+    i = jnp.clip(cell - (offset < 0.5), 1, n_cells - 3)
+    t = (cell - i) + (offset - 0.5)
     return (
         (-t * (t - 1.0) * (t - 2.0) / 6.0) * g[i - 1]
         + ((t + 1.0) * (t - 1.0) * (t - 2.0) / 2.0) * g[i]
