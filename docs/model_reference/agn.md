@@ -8,7 +8,7 @@
 
 Existing SED-fitting codes each cover a subset of AGN physics: X-CIGALE (Yang et al. 2020, 2022) provides an $\alpha_{\rm ox}$ disc--corona bridge, SKIRTOR torus, and polar dust but no AGN-ionized emission lines; BEAGLE-AGN (Vidal-Garcı́a et al. 2024) uses CLOUDY grids to predict NLR emission but fixes nitrogen abundance; AGNfitter-rX (Martı́nez-Ramı́rez et al. 2024) provides flexible torus and radio backends but no nebular emission; Synthesizer (Lovell et al. 2025) introduces an emission-tree architecture but is a forward-modeling code without fitting infrastructure (see Table {ref}`4 <tab-agn-comparison>` for a detailed comparison).
 
-tengri's unified AGN framework synthesizes these capabilities into a single, modular, differentiable pipeline. The guiding principle is *causal energy flow with backend-swappable nodes*: the accretion engine ($M_{\rm BH}$, $\dot{m}$) sets the bolometric luminosity, photons propagate outward through successive emission zones, and at each zone the radiation is decomposed into incident, nebular, transmitted, and escaped channels. Every zone is served by an interchangeable backend, and presets wire backends together to reproduce existing codes' configurations. The emission-tree architecture follows Synthesizer (Lovell et al. 2025); disc physics from qsosed/RELAGN (Kubota and Done 2018; Hagen and Done 2023); the $\alpha_{\rm ox}$ bridge and polar dust from X-CIGALE; the CAT3D-Wind torus from AGNfitter-rX; the Feltre NLR grids from BEAGLE-AGN, all reimplemented in pure JAX for differentiability. The novel contributions are: (1) a self-consistent disc$\to$NLR pipeline via the Cue emulator ({ref}`app-agn-nebular`), where NLR line ratios shift with accretion rate; (2) free N/O and C/O abundance ratios enabling BPT-diagram fitting; and (3) full JAX differentiability of $\sim$20 AGN parameters.
+tengri's unified AGN framework synthesizes these capabilities into a single, modular, differentiable pipeline. The guiding principle is *causal energy flow with backend-swappable nodes*: the accretion engine ($M_{\rm BH}$, $\dot{m}$) sets the bolometric luminosity, photons propagate outward through successive emission zones, and at each zone the radiation is decomposed into incident, nebular, transmitted, and escaped channels. Every zone is served by an interchangeable backend, and the backends can be combined to match the configurations of existing codes. The emission-tree architecture follows Synthesizer (Lovell et al. 2025); disc physics from qsosed/RELAGN (Kubota and Done 2018; Hagen and Done 2023); the $\alpha_{\rm ox}$ bridge and polar dust from X-CIGALE; the CAT3D-Wind torus from AGNfitter-rX; the Feltre NLR grids from BEAGLE-AGN, all reimplemented in pure JAX for differentiability. The AGN parameters are differentiable through JAX.
 
 (app-unified-agn)=
 
@@ -21,7 +21,7 @@ The central engine is a supermassive black hole (SMBH) of mass $M_{\rm BH}$ accr
 
 The energy flow proceeds as follows:
 
-1.  **Accretion disc** (UV/optical, $\sim$1000--10000 Å). Gravitational energy is radiated as thermal emission from an optically thick, geometrically thin disc, producing the "big blue bump" that dominates the rest-frame UV. For the physical disc backends (`qsosed`, `relagn`), the disc is further stratified into three radial zones: an outer standard disc (Shakura--Sunyaev), a warm Comptonization region that bridges the UV to soft X-rays, and a hot inner corona ({ref}`app-xray-module`).
+1.  **Accretion disc** (UV/optical, $\sim$1000--10000 Å). Gravitational energy is radiated as thermal emission from an optically thick, geometrically thin disc, producing the "big blue bump" that dominates the rest-frame UV. In the `kubota_done` backend the disc is further stratified into three radial zones: an outer standard disc (Shakura--Sunyaev), a warm Comptonization region that bridges the UV to soft X-rays, and a hot inner corona ({ref}`app-xray-module`).
 
 2.  **Hot corona** (X-ray, $\sim$0.1--300 keV). A fraction $f_{\rm hard} \approx 0.02$ of the accretion luminosity is dissipated in a hot, optically thin plasma above the inner disc. This corona upscatters seed photons from the disc via inverse Compton scattering, producing a power-law X-ray spectrum $L_\nu \propto E^{1-\Gamma} e^{-E/E_{\rm cut}}$. The corona emission is moderately anisotropic ($L_X \propto 1 + \cos\theta$; Yang et al. (2022)).
 
@@ -69,9 +69,9 @@ $$ (eq-agn-total)
 
 Three internal consistency relations wire components together, ensuring that changes to the accretion engine propagate causally through the tree:
 
-1.  **Chain 1: Disc $\to$ Corona** (reimplemented from qsosed/RELAGN). For the physical disc backends, the accretion flow is stratified into three radial zones following Kubota and Done (2018): an outer standard disc (Shakura--Sunyaev), a warm Comptonization region ($kT_e \sim 0.2$ keV, $\tau \sim 10$--20), and a hot inner corona ($kT_e \sim 100$ keV, $\tau \sim 1$). All three zones share a single Novikov--Thorne emissivity profile. The corona dissipates a luminosity $L_{\rm diss} \approx 0.02\,L_{\rm Edd}$, and the hard X-ray photon index is derived self-consistently from the energy balance via the Beloborodov (1999) relation (Equation {eq}`eq-beloborodov`). As $\dot{m}$ increases, the corona truncation radius $R_{\rm hot}$ shrinks, the corona intercepts more seed photons, and $\Gamma_{\rm hot}$ steepens,  matching the observed $\Gamma$--$\dot{m}$ correlation. Our JAX reimplementation follows the qsosed code (Quera-Bofarull) and RELAGN (Hagen and Done 2023) as reference; those codes use numpy/scipy and are not JIT-compatible. For simpler disc backends, the corona is connected via the empirical $\alpha_{\rm ox}$ bridge ({ref}`app-xray-module`).
+1.  **Chain 1: Disc $\to$ Corona** (reimplemented from qsosed/RELAGN). In the `kubota_done` disc backend, the accretion flow is stratified into three radial zones following Kubota and Done (2018): an outer standard disc (Shakura--Sunyaev), a warm Comptonization region ($kT_e \sim 0.2$ keV, $\tau \sim 10$--20), and a hot inner corona ($kT_e \sim 100$ keV, $\tau \sim 1$). All three zones share a single Novikov--Thorne emissivity profile. The corona dissipates a luminosity $L_{\rm diss} \approx 0.02\,L_{\rm Edd}$, and the hard X-ray photon index is derived self-consistently from the energy balance via the Beloborodov (1999) relation (Equation {eq}`eq-beloborodov`). As $\dot{m}$ increases, the corona truncation radius $R_{\rm hot}$ shrinks, the corona intercepts more seed photons, and $\Gamma_{\rm hot}$ steepens,  matching the observed $\Gamma$--$\dot{m}$ correlation. Our JAX reimplementation follows the qsosed code (Quera-Bofarull) and RELAGN (Hagen and Done 2023) as reference; those codes use numpy/scipy and are not JIT-compatible. For simpler disc backends, the corona is connected via the empirical $\alpha_{\rm ox}$ bridge ({ref}`app-xray-module`).
 
-2.  **Chain 2: Disc $\to$ Ionizing field $\to$ NLR lines** (novel to tengri). The disc EUV output (below 912 Å) determines the shape of the ionizing spectrum incident on the NLR. This spectrum is characterized by the 7-parameter piecewise power-law accepted by the Cue neural emulator (Li et al. 2025), which predicts physically consistent NLR emission-line luminosities as a function of the ionizing shape and five gas parameters ($\log U$, $\log n_{\rm H}$, $\log Z$, $\log {\rm N/O}$, $\log {\rm C/O}$). As $\dot{m}$ varies, the EUV spectrum hardens, the ionizing photon production rate $Q_H$ increases, and the predicted position on the BPT diagram shifts accordingly. No other SED-fitting code implements this self-consistent coupling between the accretion physics and the narrow-line emission ({ref}`app-agn-nebular`).
+2.  **Chain 2: AGN luminosity $\to$ Ionizing field $\to$ NLR lines.** The bolometric luminosity `agn_log_lbol` sets the ionizing photon production rate $Q_H$, and so the strength of the narrow lines. What sets their ratios depends on the NLR backend. With `cue` and `feltre` the ionizing spectrum is a power law with its own slope, `agn_nlr_alpha_pl`, and does not follow the chosen disc backend: two disc models at the same luminosity give the same narrow lines. With `synthesizer` and `synthesizer_spectra` the ratios follow the black-hole mass and the Eddington ratio, which are axes of the grid ({ref}`app-agn-nebular`).
 
 3.  **Chain 3: Polar dust $\leftrightarrow$ Torus energy budget** (following X-CIGALE). Following Yang et al. (2020), optically thin polar dust along Type 1 sightlines attenuates the disc before the torus intercepts radiation. The absorbed luminosity is reemitted as a gray body with strict energy conservation ({ref}`app-polar-dust`). When the CAT3D-Wind torus model (Hönig and Kishimoto 2017) is selected, the separate polar-dust node is disabled because the wind component already accounts for polar-direction reprocessing.
 
@@ -87,7 +87,7 @@ $$ (eq-agn-mask)
 
 ## K&D Three-Zone Disc Model
 
-The physical disc backend (`qsosed`) implements the Kubota and Done (2018) three-zone accretion disc model in JAX. Three radial zones: (1) outer standard disc (Shakura--Sunyaev), (2) warm Comptonization region ($kT_e \sim 0.2$ keV, $\tau \sim 10$--20), (3) hot inner corona ($kT_e \sim 100$ keV, $\tau \sim 1$). All zones share the Novikov--Thorne emissivity $T(r) = T_{\rm in}\bigl(r/r_{\rm in}\bigr)^{-3/4}\bigl[1 - \sqrt{r_{\rm in}/r}\bigr]^{1/4}$ and radiative efficiency $\eta = 1 - \sqrt{1 - 2/(3\,r_{\rm ISCO})}$.
+The `kubota_done` disc backend implements the Kubota and Done (2018) three-zone accretion disc model in JAX. Three radial zones: (1) outer standard disc (Shakura--Sunyaev), (2) warm Comptonization region ($kT_e \sim 0.2$ keV, $\tau \sim 10$--20), (3) hot inner corona ($kT_e \sim 100$ keV, $\tau \sim 1$). All zones share the relativistic Novikov--Thorne emissivity of Page and Thorne (1974), $\sigma T^4(r) = \dfrac{3\,G M \dot M}{8\pi r^3}\,R_t(r)$. The factor $R_t(r)$ depends on the black-hole spin; it is zero at the innermost stable orbit and tends to 1 at large radius. The zones also share the radiative efficiency $\eta = 1 - \sqrt{1 - 2/(3\,r_{\rm ISCO})}$.
 
 Corona dissipates $L_{\rm diss} \approx 0.02\,L_{\rm Edd}$; hard X-ray photon index derived self-consistently from $$\Gamma_{\rm hot} = \tfrac{7}{3}\left(\frac{L_{\rm diss}}{L_{\rm seed}}\right)^{\!-0.1}.
 
@@ -136,25 +136,31 @@ The precomputed `nthcomp` templates replaced an earlier analytic approximation t
 
 ## ADAF Model for Low-Luminosity AGN
 
-At sub-Eddington accretion rates ($\dot{m} \lesssim 0.01$), the inner accretion flow transitions from a geometrically thin, optically thick disc to an advection-dominated accretion flow (ADAF) in which most of the viscously dissipated energy is advected into the black hole rather than radiated (Narayan and Yi 1994; Mahadevan 1997). The tengri ADAF backend implements a three-component spectral model:
+At sub-Eddington accretion rates ($\dot{m} \lesssim 0.01$), the inner accretion flow transitions from a geometrically thin, optically thick disc to an advection-dominated accretion flow (ADAF) in which most of the viscously dissipated energy is advected into the black hole rather than radiated (Narayan and Yi 1994; Mahadevan 1997). The `adaf` backend implements the analytic spectrum of Mahadevan (1997), which has three components:
 
-1.  **Synchrotron** (radio/mm): self-absorbed ($L_\nu \propto \nu^{2}$, Rayleigh--Jeans) below the self-absorption frequency $\nu_{\rm sa}$, transitioning to optically thin ($L_\nu \propto \nu^{1/3}\,\exp(-\nu/\nu_c)$) above it (Mahadevan 1997, Eqs. 19--25). The peak frequency $\nu_p \propto m^{-1/2}\,\dot{m}^{1/2}\,T_e^2\,r_{\rm min}^{-5/4}$ (Eq. 24) places the peak in the sub-mm band for typical SMBH masses. The magnetic pressure fraction $\beta$ controls the synchrotron emission strength.
+1.  **Synchrotron** (radio to sub-mm): $L_\nu \propto \nu^{2/5}$ up to the self-absorption peak $\nu_p \propto m^{-1/2}\,\dot{m}^{1/2}\,T_e^2\,r_{\rm min}^{-5/4}$ (Mahadevan 1997, Eqs. 21--22), which lies in the sub-mm band for typical SMBH masses. The spectrum is cut off exponentially below the peak frequency of the outermost radius.
 
-2.  **Bremsstrahlung** (X-ray): $L_\nu \propto \exp(-h\nu/kT_e)$, spectrally flat below the exponential cutoff (Mahadevan 1997, Eq. 30). The electron temperature is solved self-consistently from the coupled ion--electron energy balance (Mahadevan 1997, §5.1); the approximate scaling is $T_e \sim 10^{9}$--$10^{10}$ K, where $\delta$ (the fraction of viscous energy directly heating electrons, typically $\delta \sim 0.01$) and $\dot{m}$ set the equilibrium.
+2.  **Inverse Compton** (sub-mm to hard X-ray): $L_\nu \propto \nu^{-\alpha_c}$ above $\nu_p$, joined continuously to the synchrotron peak and cut off near $h\nu = 3kT_e$. The slope is $\alpha_c = -\ln\tau_{\rm es}/\ln A$, where $A = 1 + 4\theta_e + 16\theta_e^2$ is the mean amplification factor per scattering and $\theta_e = kT_e/m_e c^2$ (Mahadevan 1997, Eqs. 31--34).
 
-3.  **Inverse Compton** (hard X-ray): $L_\nu \propto \nu^{-\alpha_c}$, where $\alpha_c = -\ln\tau_{\rm es}/\ln A$ is the Compton spectral slope, $A = 1 + 4\theta_e + 16\theta_e^2$ is the mean amplification factor per scattering, and $\theta_e = kT_e/m_e c^2$ (Mahadevan 1997, Eqs. 33--34). Comptonization dominates bremsstrahlung in the sub-mm to X-ray band when $\alpha_c < 1$ (high $\dot{m}$).
+3.  **Bremsstrahlung** (X-ray): $L_\nu \propto \exp(-h\nu/kT_e)$, spectrally flat below the exponential cutoff (Mahadevan 1997, Eq. 30).
 
-The outer disc remains as a standard Shakura--Sunyaev disc truncated at a transition radius $r_{\rm tr}$ (in gravitational radii), which is a free parameter. The total ADAF luminosity scales as $L_{\rm ADAF} \sim L_{\rm bol}\,r_{\rm ISCO}/r_{\rm tr}$: larger truncation radii produce weaker ADAF emission and stronger outer disc emission. This model is appropriate for low-luminosity AGN (LINERs, FR I radio galaxies), where the standard thin-disc model over-predicts the UV/optical emission.
+The electron temperature follows from the balance between electron heating and the three cooling processes. Three parameters shape the flow: the viscosity `agn_adaf_alpha`, the ratio of gas to total pressure `agn_adaf_beta` (the magnetic fraction is $1-\beta$), and the fraction of the viscous energy that heats electrons directly, `agn_adaf_delta`.
+
+`agn_log_lbol` is the radiated luminosity of the flow, and the accretion rate is derived from it, with an upper limit at the critical rate $\dot{m}_{\rm crit} \simeq 0.28\,\alpha^2$ above which the solution does not exist. The spectrum is normalized so that its integral equals `agn_log_lbol`. The backend is the ADAF alone: it has no outer thin disc and no truncation radius, and almost no continuum at 5100 Å. Blocks that are scaled by the 5100 Å continuum should not be combined with it. The model is appropriate for low-luminosity AGN (LINERs, FR I radio galaxies), where the standard thin-disc model over-predicts the UV/optical emission.
 
 (app-kyconv-relagn)=
 
 ## Relativistic Outer Disc and Warm Comptonization
 
-For sources where the inner accretion flow is not adequately described by a stationary multi-color blackbody, tengri exposes two optional extensions of the K&D disc that can be enabled at configuration time without altering the rest of the pipeline.
+Two disc backends read pre-computed grids built with the RELAGN code (Hagen and Done 2023): `relagn` for the relativistic outer disc, and `kubota_done` for its warm Comptonization zone. Both grids are required by their backend. If the file is missing, tengri raises an error that names the build script.
 
 #### The relagn disc backend (`relagn`).
 
-The standard Kubota and Done (2018) parameterization assumes a non-relativistic disc; for moderate-to-high black-hole spins this under-predicts the redward asymmetry of the UV/optical continuum, and the warm-Comptonized intermediate zone is more accurately described by the `nthcomp` kernel than by an analytic power-law (Hagen and Done 2023). The `relagn` backend addresses both points in a single registered model. A pre-computed disc grid is sampled at runtime by triweight trilinear interpolation in $(\log\,M_{\rm BH},\,\log\,\dot{m},\,a_\star)$ over the spin range $a_\star \in [-0.998,\,+0.998]$, with the inclination dependence applied analytically as a $2\cos i$ projection rather than as an explicit grid axis. The warm-Compton component reads a separate pre-computed `pyNTHCOMP` grid of $\sim 1.5\times10^4$ Kompaneets solves indexed by photon index $\Gamma$, electron temperature $kT_e$, and seed-photon temperature $kT_{\rm bb}$, and is reconstructed by log-space trilinear interpolation, which preserves accuracy in the Wien tail far better than linear interpolation in $L_\nu$. When either pre-computed grid is absent on disk, tengri emits a structured warning and falls back to the analytic proxy, so the dependency is opt-in; build scripts (`scripts/build_relagn_disc_grid.py` and `scripts/build_nthcomp_templates.py`) regenerate the grids in of order minutes on a single core.
+The `kubota_done` disc uses the relativistic emissivity but does not trace the light from the disc to the observer, so it leaves out the Doppler and gravitational shifts that matter most for rapidly spinning black holes. The `relagn` backend includes them for the outer standard disc: each annulus is ray-traced in the Kerr metric when the grid is built (`scripts/build_relagn_disc_grid.py`). It has no warm Comptonization zone and no hot corona. The grid covers $\log\,(M_{\rm BH}/M_\odot)$ from 7 to 10, $\log\,\dot{m}$ from $-1.5$ to 0.3 and prograde spins $a_\star$ from 0 to 0.998, and is interpolated with a triweight kernel on the three axes. The inclination enters as a $2\cos i$ projection rather than as a grid axis, which is approximate for the innermost annuli.
+
+#### The warm Comptonization templates of `kubota_done`.
+
+The warm zone of `kubota_done` reads a shipped grid of $1.5\times10^4$ `nthcomp` spectra, indexed by photon index $\Gamma$, electron temperature $kT_e$ and seed-photon temperature $kT_{\rm bb}$ and interpolated in $\log L_\nu$, which follows the Wien tail better than interpolation in $L_\nu$ (`scripts/build_nthcomp_templates.py`).
 
 #### Planned: standalone differentiable Kerr ray-tracing backend.
 
@@ -173,7 +179,7 @@ f_\nu = {} & f_\nu^{\rm disc}(\alpha_1, \alpha_2, \lambda_{\rm break})
 
 ## GRAHSP Netzer Disc Template
 
-The `grahsp_netzer` disc reads a grid of 16 accretion-disc spectra over black-hole mass, spin and accretion rate (Mor & Netzer 2012), normalized to $\lambda L_\lambda(5100\,\text{\AA}) = $ `l5100`. Two conventions differ from the GRAHSP code that supplies the same table. First, GRAHSP assigns the table's columns to $(\log M, a, \dot m)$ in its own enumeration order rather than in the order of the table header; tengri follows the header, so the disc GRAHSP labels $(8, 0, 0.3)$ is the node tengri labels $(8, 0, 0.03)$, and the two agree to $10^{-15}$ at that node over 91.2 nm to 10 $\mu$m when both read the template by linear interpolation. Second, tengri interpolates the template in log wavelength and log luminosity. Beyond 3 $\mu$m the template falls as a power law with log slope from $-3.2$ to $-3.8$ and has three nodes between 3 and 10 $\mu$m, so linear interpolation overestimates it: at 10 $\mu$m the linear value is $2.74\times10^{-4}$, the log-space value $1.05\times10^{-4}$ and the $\lambda^{-4}$ continuation of the 6.2 $\mu$m node $0.95\times10^{-4}$ (per nm, unit `l5100`). Against GRAHSP's own disc the tengri spectrum is lower by 0.002 dex below 1 $\mu$m, 0.04 dex below 3 $\mu$m and 0.42 dex at 10 $\mu$m, and the bolometric power above the Lyman limit per unit `l5100` is 1.4 % lower at $(8, 0, 0.03)$.
+The `grahsp_netzer` disc reads a grid of 16 accretion-disc spectra over black-hole mass, spin and accretion rate (Netzer and Trakhtenbrot 2014), normalized to $\lambda L_\lambda(5100\,\text{\AA}) = $ `l5100`. Two conventions differ from the GRAHSP code that supplies the same table. First, GRAHSP assigns the table's columns to $(\log M, a, \dot m)$ in its own enumeration order rather than in the order of the table header; tengri follows the header, so the disc GRAHSP labels $(8, 0, 0.3)$ is the node tengri labels $(8, 0, 0.03)$, and the two agree to $10^{-15}$ at that node over 91.2 nm to 10 $\mu$m when both read the template by linear interpolation. Second, tengri interpolates the template in log wavelength and log luminosity. Beyond 3 $\mu$m the template falls as a power law with log slope from $-3.2$ to $-3.8$ and has three nodes between 3 and 10 $\mu$m, so linear interpolation overestimates it: at 10 $\mu$m the linear value is $2.74\times10^{-4}$, the log-space value $1.05\times10^{-4}$ and the $\lambda^{-4}$ continuation of the 6.2 $\mu$m node $0.95\times10^{-4}$ (per nm, unit `l5100`). Against GRAHSP's own disc the tengri spectrum is lower by 0.002 dex below 1 $\mu$m, 0.04 dex below 3 $\mu$m and 0.42 dex at 10 $\mu$m, and the bolometric power above the Lyman limit per unit `l5100` is 1.4 % lower at $(8, 0, 0.03)$.
 
 (app-agn-backends)=
 
@@ -187,53 +193,127 @@ Table {ref}`2 <tab-agn-backends>` lists the available backends at each node. Ea
 
 | Node | Backend | Params | Source | Notes |
 |:---|:---|:--:|:---|:---|
-| Disc | `powerlaw` | 3 | --- | $f_\nu \propto \nu^\alpha e^{-h\nu/kT_{\max}}$ |
-|  | `broken_pl` | 2 | X-CIGALE | Schartmann+2005, optional $\delta_{\rm AGN}$ tilt |
-|  | `multicolor` | 6 | --- | Shakura--Sunyaev with spin |
-|  | `qsosed` | 3 | qsosed (Quera-Bofarull) | Simplified K&D 3-zone; geometry hardwired |
-|  | `relagn` | 10 | RELAGN (Hagen and Done 2023) | Full K&D with GR corrections |
-|  | `adaf` | 6 | --- | ADAF + truncated disc for LLAGN |
+| Disc | `powerlaw` | 2 | --- | $f_\nu \propto \nu^\alpha e^{-h\nu/kT_{\max}}$ |
+|  | `schartmann2005` | 1 | Schartmann et al. (2005) | Broken power law of CIGALE `skirtor2016` `disk_type = 1`; slope offset `agn_cigale_disk_delta` |
+|  | `schartmann2005_skirtor_atten` | 5 | Stalevski et al. (2016) | `schartmann2005` times the inclination-dependent self-attenuation of the SKIRTOR torus |
+|  | `skirtor` | 1 | Stalevski et al. (2016) | Piecewise power law of CIGALE `skirtor2016` `disk_type = 0`; slope offset `agn_cigale_disk_delta` |
+|  | `multicolor` | 0 | --- | Shakura--Sunyaev with spin |
+|  | `kubota_done` | 6 | Kubota and Done (2018) | Three-zone disc with its own hot corona; takes no separate X-ray block |
+|  | `relagn` | 0 | RELAGN (Hagen and Done 2023) | Relativistic outer disc from a ray-traced grid; no warm zone, no corona |
+|  | `adaf` | 3 | Mahadevan (1997) | ADAF alone, no outer thin disc; for low-luminosity AGN |
 |  | `adaf_lopez2024` | 1 | CIGALE `skirtor2016` `disk_type = 2` (López et al. 2024) | ADAF-to-thin-disc blend; weight `agn_cigale_adaf_delta` in [0, 1] (0 = ADAF, default), not clipped |
-|  | `qsogen` | 9 | Temple et al. (2021) | Empirical quasar SED with emission lines |
-| Torus | `skirtor_grid` | 7 | Stalevski et al. (2016) | Full RT clumpy torus templates (default) |
-|  | `cat3d_wind` | 3 | AGNfitter-rX | Clumpy disc + polar wind; subsumes polar dust |
-|  | `simple` | 4 | --- | Single-$T$ toy model; deprecated |
-| NLR | `analytic` | 3 | Groves et al. (2004) | Fixed line ratios, fast |
-|  | `feltre` | 5 | Feltre et al. (2016) | CLOUDY grids; $\xi_d$; $\alpha_{\rm pl}$ on 4 tabulated nodes |
-|  | `cue` | 7 | Li et al. (2025) | Neural emulator; continuous $\alpha_{\rm pl}$; free N/O, C/O |
-| X-ray | `alpha_ox` | 2 | X-CIGALE | Just+2007 $\alpha_{\rm ox}$ bridge |
-|  | `alpha_ox_aniso` | 2 | CIGALE v2022 | \+ viewing-angle anisotropy |
-|  | `physical` | 0 | qsosed/RELAGN | Self-consistent K&D Zone 3 corona |
+|  | `qsogen` | 0 | Temple et al. (2021) | Empirical broken power-law continuum; its emission lines are the `qsogen` BLR backend |
+|  | `slone_netzer` | 0 | Slone and Netzer (2012) | Tabulated thin disc, as in AGNfitter-rX |
+|  | `kd18_agnfitter` | 0 | Kubota and Done (2018) | Tabulated three-zone disc of AGNfitter-rX, hot corona included |
+|  | `kd18_agnfitter_warmindex` | 1 | Kubota and Done (2018) | As `kd18_agnfitter`, with the warm Comptonization index `agn_gamma_warm` as a third axis |
+|  | `richards2006` | 0 | Richards et al. (2006) | Mean SED of SDSS quasars, fixed shape, 30.5 Å to 3 cm |
+|  | `grahsp_sbpl` | 6 | Buchner et al. (2024) | Smoothly bending power law |
+|  | `grahsp_netzer` | 4 | Netzer and Trakhtenbrot (2014) | 16 tabulated discs in black-hole mass, spin and Eddington ratio, as in GRAHSP |
+| Torus | `skirtor` | 6 | Stalevski et al. (2016) | Radiative-transfer templates, clumpy two-phase dust |
+|  | `cat3d_wind` | 4 | AGNfitter-rX | Clumpy disc + polar wind; subsumes polar dust |
+|  | `cat3d_wind_lowfwd` | 4 | Hönig and Kishimoto (2017) | Clumpy disc + polar wind, low wind fractions; does not overlap `cat3d_wind` |
+|  | `fritz` | 6 | Fritz et al. (2006) | Radiative-transfer templates, smooth dust |
+|  | `silva04` | 2 | Silva et al. (2004) | Semi-empirical smooth-dust templates, one shape parameter |
+|  | `nenkova` | 2 | Nenkova et al. (2008a) | CLUMPY templates, clumpy dust; equatorial optical depth `agn_tau` |
+|  | `nenkova_agnfitter` | 1 | Nenkova et al. (2008b) | CLUMPY templates as averaged in AGNfitter-rX; shape set by inclination |
+|  | `nenkova_agnfitter_2p` | 2 | Nenkova et al. (2008b) | As `nenkova_agnfitter`, with the opening angle |
+|  | `nenkova_agnfitter_3p` | 3 | Nenkova et al. (2008b) | As `nenkova_agnfitter_2p`, with the optical depth `agn_tv_nenkova` |
+|  | `skirtor_agnfitter` | 3 | Stalevski et al. (2016) | SKIRTOR templates as averaged in AGNfitter-rX; inclination, opening angle and optical depth `agn_tv_skirtor` |
+|  | `skirtor_agnfitter_2p` | 2 | Stalevski et al. (2016) | As `skirtor_agnfitter`, averaged over optical depth |
+|  | `skirtor_agnfitter_1p` | 1 | Stalevski et al. (2016) | As `skirtor_agnfitter_2p`, averaged over opening angle; shape set by inclination |
+|  | `grahsp` | 7 | Buchner et al. (2024) | Cool and hot dust components, each a Gaussian in log wavelength, and a silicate feature |
+|  | `grahsp_mn12` | 4 | Mor and Netzer (2012) | Mean torus template and its 25th to 75th percentile range, with a silicate feature, as in GRAHSP |
+|  | `qsogen` | 0 | Temple et al. (2021) | Hot-dust blackbody tied to the `qsogen` continuum at 2 µm |
+|  | `two_temperature` | 5 | --- | Two modified blackbodies; toy model, not for science fits |
+|  | `simple` | 3 | --- | Single-$T$ toy model; deprecated |
+| NLR | `analytic` | 2 | Richardson et al. (2014) | Fixed line ratios, fast |
+|  | `feltre` | 7 | Feltre et al. (2016) | CLOUDY grids; $\xi_d$; $\alpha_{\rm pl}$ on 4 tabulated nodes |
+|  | `cue` | 5 | Li et al. (2025) | Neural emulator; continuous $\alpha_{\rm pl}$; N/O and C/O fixed |
+|  | `synthesizer` | 3 | Lovell et al. (2025) | CLOUDY line grid; ratios follow $M_{\rm BH}$ and the Eddington ratio |
+|  | `synthesizer_spectra` | 4 | Lovell et al. (2025) | As `synthesizer`, with the nebular continuum and a gas-density axis |
+|  | `grahsp` | 0 | Buchner et al. (2024) | Narrow-line list scaled to the disc luminosity at 5100 Å |
+| BLR | `analytic` | 3 | Vanden Berk et al. (2001) | Fixed line ratios of the SDSS composite, Gaussian profiles; optional Fe II |
+|  | `qsogen` | 0 | Temple et al. (2021) | Whole quasar line spectrum, broad and narrow, with the Baldwin effect; use with no NLR block |
+|  | `grahsp` | 0 | Buchner et al. (2024) | Broad-line list scaled to the disc luminosity at 5100 Å |
+|  | `synthesizer` | 3 | Lovell et al. (2025) | CLOUDY line grid; ratios follow $M_{\rm BH}$ and the Eddington ratio |
+|  | `synthesizer_spectra` | 4 | Lovell et al. (2025) | As `synthesizer`, with the nebular continuum and a gas-density axis |
+| Fe II, Balmer | `boroson_green` | 3 | Boroson and Green (1992) | Fe II pseudo-continuum, scaled to broad H$\beta$ |
+|  | `grahsp_veroncetty` | 1 | Véron-Cetty et al. (2004) | Fe II template, scaled to GRAHSP's broad H$\beta$ |
+|  | `grahsp` | 1 | Bruhweiler and Verner (2008) | Fe II template, scaled as `grahsp_veroncetty` |
+|  | `qsogen_balmer` | 1 | Temple et al. (2021) | Balmer continuum only, no Fe II |
+| Attenuation | `smc_prevot` | 1 | Prévot et al. (1984) | SMC curve, $R_V = 2.72$; written `agn={'atten': {'law': 'prevot_smc'}}` |
+|  | `qsogen_smc` | 1 | Temple et al. (2021) | SMC curve of QSOGen, $R_V = 2.93$ |
+|  | `qsogen` | 1 | Temple et al. (2021) | Quasar extinction curve of QSOGen, $R_V = 3.1$ |
+|  | `polar_dust` | 4 | Pei (1992) | Polar dust in front of type 1 sightlines, SMC curve; absorbed light re-emitted as a modified blackbody |
+|  | `grahsp_biatten` | 2 | Buchner et al. (2024) | Broken power law; host and nuclear $E(B-V)$ add |
+| X-ray | `yang20` | 8 | Yang et al. (2020) | Just et al. (2007) $\alpha_{\rm ox}$ with a viewing-angle dependence; adds X-ray binaries and hot gas |
+|  | `lopez24` | 6 | López et al. (2024) | Corona scaled from the 12 µm AGN luminosity; adds X-ray binaries and hot gas |
+|  | `agn_xray_corona` | 3 | Just et al. (2007) | Corona only, no viewing-angle dependence |
+|  | `xray_aird` | 4 | Just et al. (2007) | 300 keV cutoff, no viewing-angle dependence; adds X-ray binaries and hot gas |
 | Radio | `bell2003` | 2 | Bell (2003) | Constant $q_{\rm IR}=2.64$ |
-|  | `delvecchio2021` | 4 | Delvecchio et al. (2021) | $q(M_\star,z)$; 2 extra free params |
-|  | `mccheyne2022` | 4 | McCheyne et al. (2022) | $q(M_\star,z)$; alternative calibration |
-|  | \+ free-free | +2 | Murphy et al. (2011) | Thermal bremsstrahlung ($T_e$, $\alpha_{\rm ff}$) |
+|  | `delvecchio2021` | 1 | Delvecchio et al. (2021) | $q(M_\star,z)$; zero point `radio_delv_q0` |
+|  | `mccheyne2022` | 1 | McCheyne et al. (2022) | $q(M_\star,z)$; zero point `radio_mcch_q0` |
+|  | \+ free-free | +1 | Murphy et al. (2011) | Thermal bremsstrahlung, electron temperature $T_e$ |
 |  | \+ AGN simple power law | +2 | --- | Radio-loudness $R$ + $\alpha_{\rm jet}$ |
-|  | \+ AGN double power law | +4 | AGNfitter-rX | \+ turnover $\nu_t$; spectral curvature |
+|  | \+ AGN double power law | +5 | AGNfitter-rX | Two slopes, turnover $\nu_t$ and cutoff $\nu_{\rm cut}$ |
 
-: Available backends at each AGN emission-tree node. "Params" gives the number of free parameters beyond the shared engine parameters ($M_{\rm BH}$, $\dot{m}$, $a_\star$, $\cos i$).
+: Available backends at each AGN emission-tree node. "Params" gives the number of parameters that `'all_params': FREE` frees on that block, not counting the shared engine parameters ($M_{\rm BH}$, $\dot{m}$, $a_\star$, inclination) and the disc reddening `agn_ebv_disc`. `FREE` on the whole AGN also frees the parameters that several GRAHSP line backends share, the line strength `agn_grahsp_a_lines` and the line width `agn_grahsp_linewidth_kms`.
+
+#### Tabulated disc and torus grids.
+
+These backends interpolate a template library. The template sets the shape only: it is divided by its integral over its own wavelength range and multiplied by the disc luminosity ($10^{\tt agn\_log\_lbol}\,L_\odot$) or by the torus share of it, `agn_torus_frac`. At wavelengths outside the tabulated range the template contributes zero.
+
+| Backend | Axes and tabulated range | Rest wavelength |
+|:---|:---|:---|
+| `slone_netzer` | `agn_log_mbh` 7.4 to 9.8; `agn_log_ledd` $-4$ to $-1.96$ | 451 Å to 3 mm |
+| `kd18_agnfitter` | `agn_log_mbh` 6 to 10; `agn_log_ledd` $-1.5$ to 0 | 0.062 Å to 12.4 µm |
+| `kd18_agnfitter_warmindex` | as `kd18_agnfitter`, and `agn_gamma_warm` 1.5 to 4 | 0.062 Å to 12.4 µm |
+| `cat3d_wind_lowfwd` | inclination 0° to 90°; `agn_a_cat3d_lowfwd` $-3$ to $-0.5$; `agn_fwd_cat3d_lowfwd` 0.15 to 0.75 | 100 Å to 3.6 cm |
+| `fritz` | `agn_fritz_r_ratio` 10 to 150; `agn_fritz_tau` 0.1 to 10; `agn_fritz_beta` $-1$ to 0; `agn_fritz_gamma` 0 to 6; `agn_oa_deg` 30° to 70°; inclination 0° to 90° | 10 Å to 1 mm |
+| `silva04` | `agn_log_nh_silva` 21.5 to 24.45 | 150 Å to 0.95 mm |
+
+`kd18_agnfitter_warmindex` is a separate library, so it does not reduce to `kd18_agnfitter` at any value of `agn_gamma_warm`. In `fritz`, `agn_fritz_tau` is the optical depth at 9.7 µm, `agn_fritz_r_ratio` the ratio of outer to inner radius, `agn_fritz_beta` and `agn_fritz_gamma` the radial and polar density gradients. `agn_log_nh_silva` is $\log_{10}(N_{\rm H}/{\rm cm}^{-2})$.
+
+`two_temperature` has no library. It adds blackbodies at `agn_T_hot` and `agn_T_warm`, weighted by `agn_frac_hot` and $1 - $`agn_frac_hot`, and multiplies the sum by $1 - e^{-\tau_\lambda}$ with a fixed $\tau_\lambda = 5\,(\lambda/9.7\,\mu{\rm m})^{-1.5}$.
+
+#### Fe II and Balmer continuum backends.
+
+`boroson_green` joins an ultraviolet template (non-zero from 1250 to 3499 Å) to the optical template of Boroson and Green (1992) (3686 to 7484 Å), broadens it to the width of the broad lines, and scales it so that the flux between 4434 and 4684 Å is `agn_fe2_strength` times broad H$\beta$. The H$\beta$ luminosity follows from the disc luminosity at 5100 Å, `agn_blr_cf` and `agn_blr_line_efficiency`. The templates hold no flux between about 3500 and 3686 Å, so the model has no Fe II there beyond what the broadening spreads in. With `agn_fe2_strength = 0` there is no Fe II.
+
+`grahsp_veroncetty` multiplies the Véron-Cetty et al. (2004) template by `agn_grahsp_a_feii` and by the broad H$\beta$ luminosity, $0.02\,A_{\rm lines}\,(L_{5100}/510\,{\rm nm})$, where $A_{\rm lines}$ is `agn_grahsp_a_lines` and $L_{5100}$ is $\lambda L_\lambda$ at 5100 Å. Only broad-line (type 1) AGN have it. `grahsp` is the same with the template of Bruhweiler and Verner (2008).
+
+`qsogen_balmer` adds $B_\nu(T)\,(1 - e^{-\tau})$ below the Balmer edge at 3646 Å, with $T = 15000$ K and $\tau = (\lambda/3646\,\text{Å})^3$. The edge is broadened by 5000 km s$^{-1}$ (FWHM). `agn_bcnorm` is its ratio to the continuum at 3000 Å.
+
+#### Attenuation backends.
+
+Each multiplies the AGN spectrum by $10^{-0.4 A_\lambda}$:
+
+- `smc_prevot`: $A_\lambda = 2.72\,E(B-V)\,k(\lambda)/k(0.55\,\mu{\rm m})$ with $k = 1.39\,\lambda_{\mu{\rm m}}^{-1.2} - 0.38$ and $E(B-V)$ = `agn_ebv`. The fit is calibrated between 1200 and 3200 Å and extrapolated elsewhere; it falls to zero in the X-ray, below about 62 Å.
+- `qsogen_smc`: $A_\lambda = 2.93\,E(B-V)\,k(\lambda)$ with the SMC curve of QSOGen and $E(B-V)$ = `agn_ebv`.
+- `grahsp_biatten`: $A_\lambda = 1.2\,E(B-V)\,(\lambda/1.1\,\mu{\rm m})^{\gamma}$, with $\gamma = -1.2$ below 1.1 µm and $-3$ above. $E(B-V)$ is the sum of `agn_grahsp_ebv` and `agn_grahsp_ebv_agn`; in GRAHSP the first also dims the host galaxy.
+- `qsogen`: $A_\lambda = E(B-V)\,[E(\lambda-V)/E(B-V) + 3.1]$ with the quasar extinction curve of QSOGen, tabulated from 500 Å to 6 µm, and $E(B-V)$ = `agn_ebv`. Outside that range there is no attenuation.
+- `polar_dust`: the SMC curve of Pei (1992) with $E(B-V)$ = `agn_polar_ebv`, applied only to type 1 sightlines (inclination below 90° minus `agn_polar_oa`, with a smooth transition) and not to the torus. The absorbed power is re-emitted isotropically as a modified blackbody with temperature `agn_polar_T` and emissivity index `agn_polar_beta`. `agn_polar_oa = 0` takes the opening angle of the torus.
 
 #### Presets.
 
-Table {ref}`3 <tab-agn-presets>` lists pre-registered configurations that reproduce the model choices of several existing codes. Each preset selects a specific backend at every tree node; users can also override individual backends within a preset to create hybrid configurations.
+Three functions in `tengri.recipes` return a complete AGN model configuration for `SEDModel.build(**...)`: `recipes.agn_panchromatic`, `recipes.composable_agn` and `recipes.unified_agn`. Individual blocks can be replaced in the returned dictionary.
+
+Table {ref}`3 <tab-agn-presets>` lists single names that stand for a choice of blocks. These names are deprecated: `agn={'type': 'adaf'}` builds the combination below and raises a `DeprecationWarning`. Name the blocks in an `agn={'type': 'composable', ...}` dictionary instead.
 
 (tab-agn-presets)=
 
-| Preset | Disc | Torus |
-|:---|:---|:---|
-| `simple` | power-law | simple (single-temperature) |
-| `standard` | multi-color (Shakura-Sunyaev) | two-temperature |
-| `multicolor_agn` | multi-color + spin | two-temperature |
-| `kubota_done_full` | K&D 3-zone disc | two-temperature |
-| `skirtor` | power-law | SKIRTOR clumpy torus |
-| `adaf` | ADAF + truncated disc | simple |
-| `unified_nlr_blr` | K&D 3-zone + NLR/BLR | two-temperature + polar dust |
+| Preset | Disc | Torus | Other blocks |
+|:---|:---|:---|:---|
+| `multicolor_agn` | `multicolor` | `silva04` | --- |
+| `kubota_done`, `kubota_done_full` | `kubota_done` | `silva04` | --- |
+| `silva04` | `powerlaw` | `silva04` | --- |
+| `cat3d_wind` | `powerlaw` | `cat3d_wind` | --- |
+| `adaf` | `adaf` | `silva04` | --- |
+| `relagn` | `relagn` | `silva04` | --- |
+| `skirtor` | `skirtor` | `skirtor` | --- |
+| `qsogen` | `qsogen` | `qsogen` | BLR `qsogen`, Balmer continuum `qsogen_balmer`, attenuation `qsogen_smc` |
 
-: AGN emission presets. Each row selects a backend at every emission-tree node.
-
-#### Additional presets.
-
-The backend architecture supports additional preset configurations that reproduce the model choices of X-CIGALE (Yang et al. 2022), BEAGLE-AGN (Vidal-Garcı́a et al. 2024), AGNfitter-rX (Martı́nez-Ramı́rez et al. 2024), and full self-consistent disc--corona--NLR chains with RELAGN (Hagen and Done 2023).
+: AGN presets and the blocks they select.
 
 #### Comparison with existing codes.
 
@@ -245,8 +325,6 @@ Table {ref}`4 <tab-agn-comparison>` compares tengri's unified AGN framework wit
 |:---|:--:|:--:|:--:|:--:|:--:|
 | Physical disc (K&D 3-zone) | $\checkmark$ | $\times$ | $\times$ | $\times$ | $\times$ |
 | Self-consistent disc$\to$corona | $\checkmark$ | $\times$ | $\times$ | $\times$ | $\times$ |
-| **Disc$\to$NLR line ratios** | $\checkmark$ | $\times$ | $\times$ | $\times$ | $\times$ |
-| **Free N/O, C/O in NLR** | $\checkmark$ | $\times$ | $\times$ | $\times$ | $\times$ |
 | Polar dust + energy conservation | $\checkmark$ | $\checkmark$ | $\times$ | $\sim$ | $\times$ |
 | X-ray anisotropy | $\checkmark$ | $\checkmark$ | $\times$ | $\times$ | $\times$ |
 | CAT3D-Wind torus (polar wind) | $\checkmark$ | $\times$ | $\times$ | $\checkmark$ | $\times$ |
@@ -255,44 +333,38 @@ Table {ref}`4 <tab-agn-comparison>` compares tengri's unified AGN framework wit
 | **Fully differentiable (JAX)** | $\checkmark$ | $\times$ | $\times$ | $\times$ | $\sim$ |
 | **Gradient-based inference** | $\checkmark$ | $\times$ | $\times$ | $\times$ | $\times$ |
 | HII + NLR simultaneous fitting | $\checkmark$ | $\times$ | $\checkmark$ | $\times$ | $\times$ |
-| **Unified preset system** | $\checkmark$ | $\times$ | $\times$ | $\times$ | $\times$ |
 | Multiple NLR backends | $\checkmark$ | $\times$ | $\times$ | $\times$ | $\times$ |
 
-: Comparison of AGN modeling capabilities across SED-fitting codes. $\checkmark$ = built-in, $\sim$ = partial or external, $\times$ = not available. Boldface marks capabilities novel to tengri.
+: Comparison of AGN modeling capabilities across SED-fitting codes. $\checkmark$ = built-in, $\sim$ = partial or external, $\times$ = not available.
 
 (app-agn-nebular)=
 
 ## AGN-Ionized Nebular Emission
 
-Hard ionizing photons from the AGN accretion disc photoionize gas in the narrow-line region (NLR), producing forbidden and recombination lines whose ratios carry information about the ionizing spectrum shape, gas metallicity, and density. Traditional SED-fitting codes either ignore AGN nebular emission entirely (e.g. CIGALE) or use pre-computed CLOUDY grids at a fixed set of power-law slopes and fixed nitrogen abundance (e.g. BEAGLE-AGN; Vidal-Garcı́a et al. (2024)). tengri provides three interchangeable NLR backends with different trade-offs, and introduces a novel self-consistent link between the disc model and the predicted NLR line ratios.
+Hard ionizing photons from the AGN accretion disc photoionize gas in the narrow-line region (NLR), producing forbidden and recombination lines whose ratios carry information about the ionizing spectrum shape, gas metallicity, and density. Traditional SED-fitting codes either ignore AGN nebular emission entirely (e.g. CIGALE) or use pre-computed CLOUDY grids at a fixed set of power-law slopes and fixed nitrogen abundance (e.g. BEAGLE-AGN; Vidal-Garcı́a et al. (2024)). The sections below describe three of tengri's NLR backends, which differ in speed and in the gas and spectrum parameters they expose.
 
-#### Backend 1: Analytic (Groves et al. 2004).
+#### Backend 1: Analytic (Richardson et al. 2014).
 
-Fixed emission-line ratios from Groves et al. (2004) are applied with Gaussian profiles of width FWHM $= 500$ km s$^{-1}$ (or free), scaled by $f_{\rm cov}^{\rm NLR} L_{\rm acc}$. This is fast ($\sim\!1\,\mu$s) but cannot capture how line ratios change with AGN luminosity or gas conditions.
+Fixed ratios of 23 emission lines, measured on a composite of SDSS AGN spectra (Richardson et al. 2014, Table 3, column a42), are applied with Gaussian profiles of width `agn_nlr_fwhm_kms`. Their summed luminosity is `agn_nlr_line_efficiency` $\times f_{\rm cov}^{\rm NLR} L_{\rm bol}$. This is fast but cannot capture how line ratios change with AGN luminosity or gas conditions.
 
 #### Backend 2: Feltre et al. (2016) CLOUDY grids.
 
-Full photoionization grids from Feltre et al. (2016) are interpolated in five dimensions ($\alpha_{\rm pl}$, $\log U$, $\log n_{\rm H}$, $\log Z/Z_\odot$, $\xi_d$), all five with the same $C^2$-continuous triweight kernel, so every axis carries a gradient and is fittable. This gives CLOUDY results including the dust-to-metal ratio $\xi_d$. The EUV slope and $\xi_d$ are tabulated on four and three nodes respectively ($\alpha_{\rm pl} \in
-\{-2.0, -1.7, -1.4, -1.2\}$, $\xi_d \in \{0.1, 0.3, 0.5\}$), so they are coarsely sampled rather than restricted, and nitrogen tracks oxygen at fixed solar N/O. The Cue backend (Backend 3) is recommended for a finely resolved ionizing spectrum and free abundance ratios.
+Full photoionization grids from Feltre et al. (2016) are interpolated in five dimensions ($\alpha_{\rm pl}$, $\log U$, $\log n_{\rm H}$, $\log Z/Z_\odot$, $\xi_d$), all five with a shape-preserving piecewise-cubic (PCHIP) interpolant that returns the tabulated value at every node, so every axis carries a gradient and is fittable. This gives CLOUDY results including the dust-to-metal ratio $\xi_d$. The EUV slope and $\xi_d$ are tabulated on four and three nodes respectively ($\alpha_{\rm pl} \in
+\{-2.0, -1.7, -1.4, -1.2\}$, $\xi_d \in \{0.1, 0.3, 0.5\}$), so they are coarsely sampled rather than restricted. The grid has no N/O axis: nitrogen follows the secondary-production relation adopted by Feltre et al. (2016), in which N/O rises with O/H. The Cue backend (Backend 3) resolves the slope of the ionizing spectrum continuously.
 
 #### Backend 3: Cue emulator (Li et al. 2025).
 
-The Li et al. (2025) neural-network emulator accepts a *continuous* ionizing spectrum parameterization (4 slopes + 3 log luminosity ratios across four EUV segments) together with gas parameters including free N/O and C/O. All operations are differentiable. Accuracy is $\sim\!5\%$ in log line luminosities relative to CLOUDY, but the Cue training set does not include $\xi_d$.
+The Li et al. (2025) neural-network emulator accepts a *continuous* ionizing spectrum parameterization (4 slopes + 3 log luminosity ratios across four EUV segments) together with gas parameters. In an AGN model one slope, `agn_nlr_alpha_pl`, sets all seven spectrum parameters; the free gas parameters are `agn_nlr_logU`, `agn_nlr_logn` and `agn_nlr_logZ`, and N/O and C/O stay at the emulator's reference values. All operations are differentiable. Accuracy is $\sim\!5\%$ in log line luminosities relative to CLOUDY, but the Cue training set does not include $\xi_d$.
 
-#### Chain 2 pipeline: Disc $\to$ Cue $\to$ NLR.
+#### From the AGN luminosity to the Cue lines.
 
-When a physical disc backend is used with the Cue NLR backend, tengri constructs the self-consistent chain:
+1.  The slope `agn_nlr_alpha_pl` ($f_\nu \propto \nu^{\alpha_{\rm pl}}$) gives the Cue spectrum parameters. All four segment slopes equal $-\alpha_{\rm pl}$ in wavelength space ($f_\nu \propto \lambda^{-\alpha_{\rm pl}}$), and the three log-luminosity ratios follow from the segment-integrated fluxes.
 
-1.  The disc EUV output (below 912 Å) is characterized by a power-law slope $\alpha_{\rm pl}$ (with $f_\nu \propto
-      \nu^{\alpha_{\rm pl}}$). For a single power law, all four Cue segment slopes equal $-\alpha_{\rm pl}$ in wavelength space ($f_\nu \propto \lambda^{-\alpha_{\rm pl}}$), and the three log-luminosity ratios follow from the segment-integrated fluxes.
+2.  These are passed to the Cue emulator together with the NLR gas parameters ($\log U$, $\log n_{\rm H}$, $\log Z/Z_\odot$).
 
-2.  The 7 ionizing-spectrum parameters are passed to the Cue emulator together with the NLR gas parameters ($\log U$, $\log n_{\rm H}$, $\log Z/Z_\odot$, $\log \mathrm{N/O}$, $\log \mathrm{C/O}$).
-
-3.  The ionizing photon rate $Q_{H,\rm AGN}$ is computed from $L_{\rm acc}$ and $\alpha_{\rm pl}$.
+3.  The ionizing photon rate $Q_{H,\rm AGN}$ is computed from $L_{\rm bol}$ and $\alpha_{\rm pl}$.
 
 4.  Line luminosities are scaled by the NLR covering fraction $f_{\rm cov}^{\rm NLR}$.
-
-As the accretion rate $\dot{m}$ varies, the EUV spectrum hardens, $Q_{H,\rm AGN}$ increases, and the predicted BPT-diagram position shifts physically, an effect that fixed-$\alpha_{\rm pl}$ approaches cannot capture.
 
 #### Total nebular emission.
 
@@ -313,13 +385,10 @@ Table {ref}`5 <tab-nlr-comparison>` summarizes the key differences between teng
 | Feature | tengri(Cue backend) | BEAGLE-AGN |
 |:---|:--:|:--:|
 | Ionizing spectrum | Continuous $\alpha_{\rm pl}$ | 4 discrete values |
-| N/O abundance | Free parameter | Fixed (solar) |
-| C/O abundance | Free parameter | Fixed (solar) |
-| Disc$\to$NLR coupling | Self-consistent (Chain 2) | External $\alpha_{\rm pl}$ |
 | Dust-to-metal $\xi_d$ | Not modeled | Free parameter |
 | Differentiable | Yes (JAX) | No |
 | Gradient-based sampling | Yes | No |
-| NLR backend choices | 3 (analytic/Feltre/Cue) | 1 (Feltre) |
+| NLR backend choices | Analytic, Feltre, Cue, Synthesizer (two grids) | Feltre |
 
 : Comparison of AGN nebular emission approaches.
 
@@ -366,15 +435,21 @@ Beloborodov, Andrei M. 1999. "On the Number of Active Galactic Nuclei at High Ac
 
 Boroson, Todd A., and Richard F. Green. 1992. "The Emission-Line Properties of Low-Redshift Quasi-stellar Objects." 80 (May): 109. <https://doi.org/10.1086/191661>.
 
+Bruhweiler, F., and E. Verner. 2008. "Modeling Fe II Emission and Revised Fe II (UV) Empirical Templates for the Seyfert 1 Galaxy I Zw 1." 675: 83--95. <https://doi.org/10.1086/525557>.
+
+Buchner, Johannes, Hattie Starck, Mara Salvato, et al. 2024. "Genuine Retrieval of the AGN Host Stellar Population (GRAHSP)." 692: A161. <https://doi.org/10.1051/0004-6361/202449372>.
+
 Delvecchio, I., E. Daddi, M. T. Sargent, et al. 2021. "The infrared-radio correlation of star-forming galaxies is strongly $M_{\star}$-dependent but nearly redshift-invariant since $z \sim 4$." 647 (March): A123. <https://doi.org/10.1051/0004-6361/202039647>.
 
 Feltre, A., S. Charlot, and J. Gutkin. 2016. "Nuclear activity versus star formation: emission-line diagnostics at ultraviolet and optical wavelengths." 456 (3): 3354--74. <https://doi.org/10.1093/mnras/stv2794>.
 
-Groves, Brent, Michael Dopita, and Ralph Sutherland. 2004. "Dusty, radiation pressure dominated photoionization: The solution to the narrow line region problem." In *The Interplay Among Black Holes, Stars and ISM in Galactic Nuclei*, edited by Thaisa Storchi-Bergmann, Luis C. Ho, and Henrique R. Schmitt, vol. 222. IAU Symposium. <https://doi.org/10.1017/S1743921304002224>.
+Fritz, J., A. Franceschini, and E. Hatziminaoglou. 2006. "Revisiting the infrared spectra of active galactic nuclei with a new torus emission model." 366: 767--86. <https://doi.org/10.1111/j.1365-2966.2006.09866.x>.
 
 Hagen, Scott, and Chris Done. 2023. "RELAGN: a relativistic multi-component AGN spectral model." 525: 3455--67. <https://doi.org/10.1093/mnras/stad2499>.
 
 Hönig, Sebastian F., and Makoto Kishimoto. 2017. "Dusty Winds in Active Galactic Nuclei: Reconciling Observations with Models." 838: L20. <https://doi.org/10.3847/2041-8213/aa6838>.
+
+Just, Darren W., W. N. Brandt, Ohad Shemmer, et al. 2007. "The X-Ray Properties of the Most Luminous Quasars from the Sloan Digital Sky Survey." 665: 1004--22. <https://doi.org/10.1086/519990>.
 
 Kovačević, Jelena, Luka Č. Popović, and Milan S. Dimitrijević. 2010. "Analysis of Optical Fe II Emission in a Sample of Active Galactic Nucleus Spectra." 189: 15--36. <https://doi.org/10.1088/0067-0049/189/1/15>.
 
@@ -384,6 +459,8 @@ Kubota, Aya, and Chris Done. 2019. "A physical interpretation of the optical-UV 
 
 Li, Yijia, Joel Leja, Benjamin D. Johnson, Sandro Tacchella, Rebecca Davies, Sirio Belli, Minjung Park, and Razieh Emami. 2025. "Cue: A Fast and Flexible Photoionization Emulator for Modeling Nebular Emission Powered By Almost Any Ionizing Source." <https://arxiv.org/abs/2405.04598>.
 
+López, I. E., G. Yang, G. Mountrichas, et al. 2024. "A CIGALE module tailored (not only) for low-luminosity active galactic nuclei." 692: A209. <https://doi.org/10.1051/0004-6361/202450510>.
+
 Lovell, Christopher C., William J. Roper, Aswin P. Vijayan, Scott Hagen, and Stephen M. Wilkins. 2025. "Synthesizer: a flexible code for generating synthetic astrophysical observations." *arXiv e-Prints*. <https://arxiv.org/abs/2508.03888>.
 
 Mahadevan, Rohan. 1997. "Scaling Laws for Advection-dominated Flows: Applications to Low-Luminosity Galactic Nuclei." 477: 585--601. <https://doi.org/10.1086/303727>.
@@ -392,11 +469,33 @@ Martı́nez-Ramı́rez, Gabriela C., Gabriela Calistro Rivera, Elisabeta Lusso, 
 
 McCheyne, I., S. Oliver, M. Sargent, et al. 2022. "The LOFAR Two-metre Sky Survey Deep fields. The mass dependence of the far-infrared radio correlation at 150 MHz using deblended Herschel fluxes." 662 (June): A100. <https://doi.org/10.1051/0004-6361/202141307>.
 
+Mor, Rivay, and Hagai Netzer. 2012. "Hot graphite dust and the infrared spectral energy distribution of active galactic nuclei." 420: 526--41. <https://doi.org/10.1111/j.1365-2966.2011.20060.x>.
+
 Murphy, E. J., J. J. Condon, E. Schinnerer, et al. 2011. "Calibrating Extinction-free Star Formation Rate Diagnostics with 33 GHz Free-free Emission in NGC 6946." 737 (2): 67. <https://doi.org/10.1088/0004-637X/737/2/67>.
 
 Narayan, Ramesh, and Insu Yi. 1994. "Advection-dominated Accretion: A Self-similar Solution." 428: L13. <https://doi.org/10.1086/187381>.
 
+Nenkova, Maia, Matthew M. Sirocky, Željko Ivezić, and Moshe Elitzur. 2008a. "AGN Dusty Tori. I. Handling of Clumpy Media." 685: 147--59. <https://doi.org/10.1086/590482>.
+
+Nenkova, Maia, Matthew M. Sirocky, Robert Nikutta, Željko Ivezić, and Moshe Elitzur. 2008b. "AGN Dusty Tori. II. Observational Implications of Clumpiness." 685: 160--80. <https://doi.org/10.1086/590483>.
+
+Netzer, Hagai, and Benny Trakhtenbrot. 2014. "Bolometric luminosity, black hole growth time and slim accretion discs in active galactic nuclei." 438: 672--79. <https://doi.org/10.1093/mnras/stt2238>.
+
+Page, Don N., and Kip S. Thorne. 1974. "Disk-Accretion onto a Black Hole. Time-Averaged Structure of Accretion Disk." *The Astrophysical Journal* 191: 499--506. <https://doi.org/10.1086/152990>.
+
 Pei, Yichuan C. 1992. "Interstellar Dust from the Milky Way to the Magellanic Clouds." 395 (August): 130. <https://doi.org/10.1086/171637>.
+
+Prévot, M. L., J. Lequeux, E. Maurice, L. Prévot, and B. Rocca-Volmerange. 1984. "The typical interstellar extinction in the Small Magellanic Cloud." *Astronomy and Astrophysics* 132: 389--92.
+
+Richards, Gordon T., Mark Lacy, Lisa J. Storrie-Lombardi, et al. 2006. "Spectral Energy Distributions and Multiwavelength Selection of Type 1 Quasars." 166: 470--97. <https://doi.org/10.1086/506525>.
+
+Richardson, Chris T., James T. Allen, Jack A. Baldwin, Paul C. Hewett, and Gary J. Ferland. 2014. "Interpreting the ionization sequence in AGN emission-line spectra." 437: 2376--2403. <https://doi.org/10.1093/mnras/stt2056>.
+
+Schartmann, M., K. Meisenheimer, M. Camenzind, S. Wolf, and Th. Henning. 2005. "Towards a physical model of dust tori in Active Galactic Nuclei." 437: 861--81. <https://doi.org/10.1051/0004-6361:20042363>.
+
+Silva, L., R. Maiolino, and G. L. Granato. 2004. "Connecting the cosmic infrared background to the X-ray background." 355: 973--85. <https://doi.org/10.1111/j.1365-2966.2004.08380.x>.
+
+Slone, Oren, and Hagai Netzer. 2012. "The effects of disc winds on the spectrum and black hole growth rate of active galactic nuclei." 426: 656--64. <https://doi.org/10.1111/j.1365-2966.2012.21699.x>.
 
 Stalevski, Marko, Claudio Ricci, Yoshihiro Ueda, Paulina Lira, Jacopo Fritz, and Maarten Baes. 2016. "The dust covering factor in active galactic nuclei." 458: 2288--302. <https://doi.org/10.1093/mnras/stw444>.
 
@@ -408,8 +507,10 @@ Urry, C. Megan, and Paolo Padovani. 1995. "Unified Schemes for Radio-Loud Active
 
 Vanden Berk, Daniel E., Gordon T. Richards, Amanda Bauer, et al. 2001. "Composite Quasar Spectra from the Sloan Digital Sky Survey." 122: 549--64. <https://doi.org/10.1086/321167>.
 
+Véron-Cetty, M.-P., M. Joly, and P. Véron. 2004. "The unusual emission line spectrum of I Zw 1." 417: 515--25. <https://doi.org/10.1051/0004-6361:20035714>.
+
 Vidal-Garcı́a, A., A. Plat, E. Curtis-Lake, et al. 2024. "BEAGLE-AGN I: Simultaneous constraints on the properties of gas in star-forming and AGN narrow-line regions." 527: 7217--42. <https://doi.org/10.1093/mnras/stad3578>.
 
-Yang, Guang, Médéric Boquien, W. N. Brandt, et al. 2022. "Fitting AGN/galaxy X-ray-to-radio SEDs with CIGALE and improvement of the code." 927: 192. <https://doi.org/10.3847/1538-4357/ac4971>.
-
 Yang, Guang, Médéric Boquien, Véronique Buat, et al. 2020. "X-CIGALE: fitting AGN/galaxy SEDs from X-ray to infrared." 491: 740--57. <https://doi.org/10.1093/mnras/stz3001>.
+
+Yang, Guang, Médéric Boquien, W. N. Brandt, et al. 2022. "Fitting AGN/galaxy X-ray-to-radio SEDs with CIGALE and improvement of the code." 927: 192. <https://doi.org/10.3847/1538-4357/ac4971>.
