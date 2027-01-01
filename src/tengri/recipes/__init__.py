@@ -707,7 +707,7 @@ def dust_demo() -> dict:
         from tengri import SEDModel, load_ssp, recipes
         from tengri.analysis.plotting import sweep_parameter, SWEEP_CMAPS
 
-        model = SEDModel.build(ssp_data=load_ssp("mist_c3k_a_chabrier_wNE"), **recipes.dust_demo())
+        model = SEDModel.build(ssp_data=load_ssp(), **recipes.dust_demo())
         sweep_parameter(
             model,
             "dust_tau_bc",
