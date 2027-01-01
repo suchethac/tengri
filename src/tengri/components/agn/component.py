@@ -135,7 +135,13 @@ from tengri.protocols.component import (
     declared_default,
 )
 from tengri.utils.band_projection import BandSpec
-from tengri.utils.scale import add_sed_unit, apply_log10_scale, log10_add, log10_magnitude
+from tengri.utils.scale import (
+    add_sed_unit,
+    apply_log10_scale,
+    log10_add,
+    log10_magnitude,
+    representable_denominator,
+)
 
 __all__ = [
     "AGNSEDComponent",
@@ -1138,11 +1144,12 @@ class AGNSEDComponent(TemplateThreading):
             )
             if _conserving:
                 # The torus is t x agn_lum_ratio x L_bol, and t is a covering factor.
-                _log_torus_frac = jnp.minimum(
-                    _log_torus_frac
-                    - jnp.log10(jnp.asarray(params.get("agn_lum_ratio", DEFAULT_AGN_LUM_RATIO))),
-                    0.0,
+                # The floor keeps the gradient finite at ratio 0, where the minimum gives 0.
+                _ratio = jnp.maximum(
+                    jnp.asarray(params.get("agn_lum_ratio", DEFAULT_AGN_LUM_RATIO)),
+                    representable_denominator(1e-30),
                 )
+                _log_torus_frac = jnp.minimum(_log_torus_frac - jnp.log10(_ratio), 0.0)
             agn_torus_frac_effective = jnp.where(
                 agn_ir_frac > 0.0, _pow10(_log_torus_frac), agn_torus_frac_user
             )
