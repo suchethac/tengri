@@ -73,14 +73,15 @@ class TestTheCheckerStillRejects:
     def test_a_local_name_shadows_the_tengri_one(self, resolve):
         """Resolution is module-aware, or correct docstrings get flagged.
 
-        There are two public ``list_filters``: ``tengri.list_filters(survey=)``
-        and ``tengri.observation.filters.list_filters(instrument=)``. Resolving
-        the bare name globally reports the second one's own correct docstring as
-        a violation of the first one's signature.
+        A module may define its own ``list_filters(instrument=)`` beside
+        ``tengri.list_filters(survey=)``. Resolving the bare name globally would report
+        that module's own correct docstring as a violation of the top-level signature.
         """
-        import tengri.observation.filters as local
 
-        ns = vars(local)
+        def list_filters(instrument=None):
+            return instrument
+
+        ns = {"list_filters": list_filters}
         assert bind_violations('list_filters(instrument="sdss")', ns, resolve) == []
         # ...and the same spelling is still wrong for the top-level function.
         assert bind_violations('tengri.list_filters(instrument="sdss")', {}, resolve)
