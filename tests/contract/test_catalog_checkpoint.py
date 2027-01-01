@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import warnings
 
 import jax
 import jax.numpy as jnp
@@ -13,7 +14,7 @@ import numpy as np
 import pytest
 
 from tengri import DEFAULT, Catalog, Fixed, ForwardModel, SEDModel, Uniform, WavePrecomp
-from tengri.inference import catalog_checkpoint
+from tengri.inference import catalog_checkpoint, catalog_fitter
 from tengri.inference.catalog_fitter import CatalogFitter, CatalogPosterior
 
 pytestmark = pytest.mark.contract
@@ -258,6 +259,35 @@ def test_the_recorded_key_is_the_same_in_every_process():
         for seed in ("1", "2")
     }
     assert len(keys) == 1 and len(keys.pop()) == 64
+
+
+@pytest.mark.parametrize("path", ["batched", "one_by_one", "checkpointed"])
+def test_a_catalog_reports_the_quality_bar_once(
+    forward, table, tmp_path, monkeypatch, sizes_fitted, path
+):
+    """300 draws cannot reach an ESS of 400: one message for five galaxies, on every path."""
+    options = {"method": "mcmc_nuts", "n_warmup": 150, "n_samples": 300, "n_chains": 1}
+    if path == "one_by_one":
+        monkeypatch.setattr(catalog_fitter, "_vmapped_mcmc_tags", dict)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        out = tmp_path if path == "checkpointed" else None
+        posteriors = _fit(forward, table, out, **options).posteriors
+
+    messages = [str(w.message) for w in caught if "quality bar" in str(w.message)]
+    assert len(messages) == 1, messages
+    assert f"{N_GALAXIES} of {N_GALAXIES} galaxies" in messages[0]
+    # A clear failure (ESS below 10 % of the draws) is recorded as one instead of as a note.
+    records = [p.diagnostics for p in posteriors]
+    texts = [
+        r.get("convergence_note") or r.get("convergence_warning") or str(r["convergence_problems"])
+        for r in records
+    ]
+    assert all("ESS" in text for text in texts), texts
+    assert any(r.get("convergence_note") for r in records)
+    assert bool(sizes_fitted) == (path == "one_by_one")
+    if path == "checkpointed":
+        assert not [w for w in caught if "could not be written" in str(w.message)]
 
 
 def test_a_bare_sed_model_is_refused_with_the_fix(forward, table):
