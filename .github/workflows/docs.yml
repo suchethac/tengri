@@ -44,6 +44,9 @@ jobs:
       # Every registry entry is placed on the Model Catalog wheel or excluded
       # by name, so a newly registered model cannot go missing from it.
       - run: python tools/check_model_wheel.py
+      # A registered model without text in docs/model_reference is a warning, not
+      # a failure, so a pull request that adds a model is not blocked here.
+      - run: python tools/check_model_reference_coverage.py
       # A documented listing is the first code a reader copies, and nothing ran
       # them: one carried eight defects (names that do not exist, an inverted
       # Observation/Data split) that every check missed (#2430). This executes
