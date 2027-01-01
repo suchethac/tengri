@@ -39,10 +39,12 @@ from tengri.components.nebular._shared import (
     apply_lya_escape,
     interp_continuum_with_freefree_tail,
 )
+from tengri.observation.line_projection import grid_share
 from tengri.observation.photometry import lnu_filter_integral
 from tengri.utils.band_projection import delta_line_matrix
 from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import interp_nd_pchip
+from tengri.utils.physics_constants import C_KM_S
 from tengri.utils.scale import pow10
 
 #: log10 floor for a band that is exactly zero (no filter overlap).
@@ -135,9 +137,10 @@ def _line_band_coefficients(
     renders it as: a line within a few grid cells of a sharp filter edge would otherwise read
     whatever its nodes put inside the edge (#4255). The rendered profile is linear in the
     luminosity, so the band of any line mix is the luminosity-weighted sum of these rows.
-    ``wave`` is unused: the response depends on the filter and the line, not on the grid.
+    Only the share of the profile that lies on the SED grid ``wave`` counts, as in the SED.
     """
-    del wave
+    centers = np.asarray(line_wavelengths) * (1.0 + np.asarray(delta_v_kms) / C_KM_S)
+    share = np.asarray(grid_share(wave, centers, sigma_kms))[:, None]
     rows = [
         delta_line_matrix(
             np.asarray(line_wavelengths, dtype=np.float64),
@@ -148,7 +151,7 @@ def _line_band_coefficients(
             sigma_kms=np.asarray(sigma_kms, dtype=np.float64),
             delta_v_kms=np.asarray(delta_v_kms, dtype=np.float64),
         )
-        * _LSUN_ERG
+        * (_LSUN_ERG * share)
         for frame_z in (float(redshift), 0.0)
     ]
     return np.stack(rows, axis=1)
