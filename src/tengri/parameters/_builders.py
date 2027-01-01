@@ -63,6 +63,7 @@ _LAZY_DECL_SOURCES: dict[str, tuple[str, str]] = {
     ),
     "_IGM_CGM_PARAMS": ("tengri.components.igm._params", "PARAMS"),
     "_IGM_PATCHY_PARAMS": ("tengri.components.igm._params", "PATCHY_PARAMS"),
+    "_IGM_MEAN_PARAMS": ("tengri.components.igm._params", "MEAN_PARAMS"),
     "_DLA_PARAMS": ("tengri.components.igm._params", "DLA_PARAMS"),
     # PR5: nebular sub-buckets + shock + stellar α/Fe
     "_CB19_PARAMS": ("tengri.components.nebular._params", "CB19_PARAMS"),
@@ -215,6 +216,7 @@ def _build_param_registry(
     shock=False,
     agb_dust=False,
     igm_patchy=False,
+    igm_mean=False,
     igm_cgm_logistic=False,
     dla=False,
     evolving_metallicity=False,
@@ -430,6 +432,14 @@ def _build_param_registry(
     if igm_patchy:
         igm_patchy_bucket = _resolve_lazy_bucket("_IGM_PATCHY_PARAMS")
         for pname, (desc, check, err, default) in igm_patchy_bucket.items():
+            registry[pname] = (desc, check, err)
+            defaults[pname] = default
+
+    # Mean-IGM opacity scale: declared exactly when the build evaluates a mean IGM
+    # model (has_mean_igm), the condition under which _igm_kwargs reads it.
+    if igm_mean:
+        igm_mean_bucket = _resolve_lazy_bucket("_IGM_MEAN_PARAMS")
+        for pname, (desc, check, err, default) in igm_mean_bucket.items():
             registry[pname] = (desc, check, err)
             defaults[pname] = default
 
