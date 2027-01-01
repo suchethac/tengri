@@ -419,14 +419,15 @@ def compute_nlr_sed_cue(
     _template=None,
     **_kwargs,
 ) -> jnp.ndarray:
-    r"""Cue-emulator AGN-ionized NLR adapter (the disc → Cue → NLR pipeline).
+    r"""Cue-emulator AGN-ionized NLR adapter (power-law continuum → Cue → NLR).
 
-    The disc's power-law ionizing continuum (:math:`f_\nu \propto \nu^{\alpha}`)
-    sets :math:`Q_{\rm H}` from :math:`L_{\rm acc}`, and the Cue neural-network
-    emulator (Li+2025) predicts AGN-ionized narrow lines from the ionizing
-    spectrum shape and gas parameters, the BEAGLE-style physical NLR, but with
-    Cue's fast differentiable emulator in place of a tabulated CLOUDY grid. Lines
-    are Gaussian-broadened at ``fwhm_kms``. Output is :math:`L_\nu` [erg/s/Hz].
+    The ionizing continuum is a power law (:math:`f_\nu \propto \nu^{\alpha}`)
+    with its own slope ``alpha_pl``; ``log10_l_disc_bol_erg`` sets its
+    :math:`Q_{\rm H}`. It does not follow the chosen disc model. The Cue
+    neural-network emulator (Li+2025) predicts AGN-ionized narrow lines from the
+    power-law spectrum and gas parameters, the BEAGLE-style physical NLR, but
+    with Cue's fast differentiable emulator in place of a tabulated CLOUDY grid.
+    Lines are Gaussian-broadened at ``fwhm_kms``. Output is :math:`L_\nu` [erg/s/Hz].
 
     Parameters
     ----------
@@ -468,7 +469,7 @@ def compute_nlr_sed_cue(
 
     References
     ----------
-    .. [1] M. Li et al., ApJ 986, 9 (2025). arXiv:2405.04598.
+    .. [1] Y. Li et al., ApJ, 986, 9 (2025). arXiv:2405.04598.
     """
     backend = get_cue_agn_backend(weights_path)
     # agn_nlr_cue takes Cue's native log10(Z/Zsun); the block axis is absolute.

@@ -264,6 +264,9 @@ def _build_prediction(
             "log_line_lums_attenuated", derived["log_line_lums"]
         )
     if has_line_fluxes:
+        # Declared on the observation; the Fitter refuses an override that disagrees with it.
+        declared = getattr(model.observation, "line_fluxes", None)
+        foreground = not getattr(declared, "mw_corrected", False)
         if measured_line_defs is not None:
             # No discrete line catalog (BakedIn) → measure the fluxes off the
             # model spectrum the way a pipeline does (measure_line_fluxes). With
@@ -274,6 +277,7 @@ def _build_prediction(
                 approx=fast_lines,
                 state=feature_state,
                 fixed_values=eval_fixed,
+                foreground=foreground,
             )
         else:
             prediction["line_fluxes"] = model.predict_line_fluxes(
@@ -281,6 +285,7 @@ def _build_prediction(
                 target_wavelengths=data_args["line_flux_waves"],
                 state=feature_state,
                 fixed_values=eval_fixed,
+                foreground=foreground,
             )
         # ``line_flux_scaling`` (#2527): a declared calibration nuisance of the
         # DATA channel (default ``Fixed(1.0)``, bit-identical unless a user
