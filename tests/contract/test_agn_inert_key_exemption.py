@@ -4,8 +4,8 @@
 The refusal is pure Python over the consumes table, so these tests need no
 Synthesizer grid and no SSP. They pin three things: a key another selected
 block reads is accepted, a key no selected block reads is refused and names its
-readers, and the deprecated ``lines`` alias expands through the grammar's own
-mapping before the refusal sees the selection.
+readers, and the explicit ``nlr`` and ``blr`` keys drive the selection the
+refusal sees.
 
 Tier: contract.
 """
@@ -46,11 +46,12 @@ def test_selection_without_a_nlr_or_blr_refuses_the_key():
         _reject_inert_agn_subblock_keys("disc", dict(DISC_LOG_LEDD), selection, PARTITION)
 
 
-def test_lines_alias_expands_to_the_synthesizer_nlr_and_blr():
-    """The deprecated lines slot maps through the grammar's expand_lines_alias."""
+def test_explicit_nlr_and_blr_keys_select_synthesizer():
+    """Explicit 'nlr' and 'blr' keys, both 'synthesizer', reach the block selection."""
     agn_top = {
         "disc": {"type": "powerlaw"},
-        "lines": {"type": "nlr_blr_synthesizer"},
+        "nlr": {"type": "synthesizer"},
+        "blr": {"type": "synthesizer"},
     }
     assert _agn_block_selection(agn_top) == {
         "disc": "powerlaw",
@@ -59,29 +60,13 @@ def test_lines_alias_expands_to_the_synthesizer_nlr_and_blr():
     }
 
 
-def test_disc_log_ledd_is_accepted_through_the_lines_alias():
-    """Regression: a lines alias naming the Synthesizer pair must exempt disc log_ledd."""
+def test_disc_log_ledd_is_accepted_with_an_explicit_synthesizer_pair():
+    """Regression: an explicit nlr/blr Synthesizer pair must exempt disc log_ledd."""
     agn_top = {
         "disc": dict(DISC_LOG_LEDD),
-        "lines": {"type": "nlr_blr_synthesizer"},
+        "nlr": {"type": "synthesizer"},
+        "blr": {"type": "synthesizer"},
     }
     _reject_inert_agn_subblock_keys(
         "disc", dict(DISC_LOG_LEDD), _agn_block_selection(agn_top), PARTITION
     )
-
-
-def test_explicit_nlr_takes_precedence_over_a_lines_alias():
-    """The grammar refuses nlr together with lines; the selection still prefers nlr."""
-    agn_top = {
-        "nlr": {"type": "analytic"},
-        "lines": {"type": "nlr_blr_synthesizer"},
-    }
-    selection = _agn_block_selection(agn_top)
-    assert selection["nlr"] == "analytic"
-    assert selection["blr"] == "synthesizer"
-
-
-def test_unknown_lines_alias_leaves_the_selection_to_the_grammar():
-    """An unknown alias is not expanded here; the grammar raises its own error."""
-    agn_top = {"disc": {"type": "powerlaw"}, "lines": {"type": "no_such_alias"}}
-    assert _agn_block_selection(agn_top) == {"disc": "powerlaw"}

@@ -9,9 +9,8 @@ Martinez-Ramirez et al. 2024 [2]_) tabulate the torus on the inclination
 torus along one sightline and its disc along another. The library is now keyed at
 :math:`i = \arccos(\cos i)`.
 
-``agn_incl_skirtor`` is retired: a call that passes it is translated to
-``agn_cos_inc = cos(radians(agn_incl_skirtor))`` with a ``DeprecationWarning``, a call that
-passes both with different sightlines raises, and the model grammar refuses it with the
+``agn_incl_skirtor`` is retired: a call that passes it is refused, naming
+``agn_cos_inc = cos(radians(agn_incl_skirtor))``, and the model grammar refuses it with the
 translated entry.
 
 The reference is the library itself, interpolated at the inclination in degrees with the
@@ -26,7 +25,6 @@ References
 from __future__ import annotations
 
 import importlib
-import warnings
 
 import jax.numpy as jnp
 import numpy as np
@@ -36,7 +34,6 @@ from tengri import DEFAULT, FREE, Fixed, SEDModel, Uniform
 from tengri._data_setup import find_data
 from tengri.components.agn._template_grid import torus_lnu_from_grid
 from tengri.components.agn._torus_inclination import torus_lnu_anisotropic
-from tengri.components.agn.blocks.registry import composable
 from tengri.components.agn.blocks.runner import composable_agn_l_nu
 
 pytestmark = pytest.mark.regression_bug
@@ -138,45 +135,12 @@ def test_disc_and_torus_move_together_with_agn_cos_inc(torus):
     np.testing.assert_allclose(edge["torus"][sig] / face["torus"][sig], ref_ratio[sig], rtol=1e-9)
 
 
+@pytest.mark.parametrize("extra", [{}, {"agn_cos_inc": 0.5}])
 @pytest.mark.parametrize("torus", sorted(_TORI))
-def test_retired_incl_skirtor_warns_and_translates(torus):
-    """``agn_incl_skirtor`` warns and equals ``agn_cos_inc = cos(radians(.))`` bit for bit."""
-    incl = 63.0
-    with pytest.warns(DeprecationWarning, match="agn_incl_skirtor.*agn_cos_inc"):
-        old = _sed(torus, agn_incl_skirtor=incl)
-    new = _sed(torus, agn_cos_inc=float(np.cos(np.radians(incl))))
-    np.testing.assert_array_equal(old, new)
-
-
-@pytest.mark.parametrize("torus", sorted(_TORI))
-def test_retired_incl_skirtor_conflicting_with_agn_cos_inc_raises(torus):
-    """Two different sightlines in one call raise; agreeing ones warn and run."""
-    with pytest.raises(ValueError, match="two different sightlines"):
-        _sed(torus, agn_incl_skirtor=60.0, agn_cos_inc=0.9)
-    with pytest.warns(DeprecationWarning):
-        _sed(torus, agn_incl_skirtor=60.0, agn_cos_inc=float(np.cos(np.radians(60.0))))
-
-
-def test_runner_translates_the_retired_angle_for_the_disc_too():
-    """``composable(..., agn_incl_skirtor=i)`` is ``composable(..., agn_cos_inc=cos i)``."""
-    _library("skirtor_agnfitter_1p")
-    base = dict(
-        agn_disc_block="multicolor",
-        agn_torus_block="skirtor_agnfitter_1p",
-        agn_norm="conserving",
-        agn_torus_frac=_KW["agn_torus_frac"],
-    )
-    with pytest.warns(DeprecationWarning, match="agn_incl_skirtor"):
-        old = np.asarray(composable(_WAVE, _KW["agn_log_lbol"], agn_incl_skirtor=72.0, **base))
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        new = np.asarray(
-            composable(
-                _WAVE, _KW["agn_log_lbol"], agn_cos_inc=float(np.cos(np.radians(72.0))), **base
-            )
-        )
-    assert not [w for w in caught if "agn_incl_skirtor" in str(w.message)]
-    np.testing.assert_array_equal(old, new)
+def test_retired_incl_skirtor_is_refused(torus, extra):
+    """``agn_incl_skirtor`` raises and names ``agn_cos_inc``, alone or beside it."""
+    with pytest.raises(ValueError, match="'agn_incl_skirtor' is removed: write 'agn_cos_inc'"):
+        _sed(torus, agn_incl_skirtor=60.0, **extra)
 
 
 @pytest.fixture(scope="module")

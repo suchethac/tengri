@@ -91,7 +91,7 @@ _SEAM_MODELS = {
             "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
             "norm": "cigale_joint",
             "log_lbol": Fixed(10.5),  # #2069: pinned to break flat direction
-            "fracAGN": 0.1,
+            "ir_frac": 0.1,
         },
     ),
     # Every seam at once — dust IR, Cue (Q_H ~1e56), AGN, radio, X-ray, shock — which
@@ -119,7 +119,7 @@ _SEAM_MODELS = {
             "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
             "norm": "cigale_joint",
             "log_lbol": Fixed(10.5),  # #2069: pinned to break flat direction
-            "fracAGN": 0.1,
+            "ir_frac": 0.1,
         },
         radio={"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw"}},
         xray={"type": "simple"},

@@ -168,7 +168,7 @@ def test_multicolor_agn_sed_gradient_is_accurate_in_float32(ssp_bare, obs, log_l
             "all_params": Fixed(DEFAULT),
             "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT)},
             "log_lbol": Uniform(9.0, 12.0),
-            "fracAGN": 0.1,
+            "ir_frac": 0.1,
         },
     )
     kw = dict(lo=0.0, hi=1e12, at={"agn_log_lbol": log_lbol})
@@ -242,7 +242,7 @@ def _agn_groups(disc):
             "all_params": Fixed(DEFAULT),
             "disc": {"type": disc, "all_params": Fixed(DEFAULT)},
             "log_lbol": Uniform(9.0, 12.0),
-            "fracAGN": 0.1,
+            "ir_frac": 0.1,
         },
     )
 

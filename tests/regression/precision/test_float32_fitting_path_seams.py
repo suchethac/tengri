@@ -90,7 +90,7 @@ _AGN = {
     "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
     "norm": "cigale_joint",
     "log_lbol": Fixed(10.5),  # #2069: pinned to break the flat direction
-    "fracAGN": 0.1,
+    "ir_frac": 0.1,
 }
 
 _MODELS = {
