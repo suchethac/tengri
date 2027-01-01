@@ -69,6 +69,7 @@ from tengri.observation.spectrum import (
     resolve_sigma_lib_kms,
     velocity_broaden,
 )
+from tengri.observation.zero_points import ZeroPoints
 
 __all__ = [
     "CLOUDY_LINE_NAMES",
@@ -95,6 +96,7 @@ __all__ = [
     "SpectralIndexDef",
     "Spectroscopy",
     "ValidatedData",
+    "ZeroPoints",
     "aperture_fraction",
     "apply_aperture_correction",
     "apply_lsf",
