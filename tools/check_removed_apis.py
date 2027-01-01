@@ -571,9 +571,12 @@ def _scan_removed_names(tree: ast.AST):
                 yield node.lineno, _PRECOMPUTE_METHOD_REASON
             if isinstance(fn, ast.Attribute) and fn.attr in _REMOVED_SED_MODEL_METHODS:
                 yield node.lineno, _REMOVED_SED_MODEL_METHODS[fn.attr]
-            if isinstance(fn, ast.Attribute) and fn.attr in _APPROX_METHODS:
-                if any(kw.arg == "fast" for kw in node.keywords):
-                    yield node.lineno, _FAST_KEYWORD_REASON
+            if (
+                isinstance(fn, ast.Attribute)
+                and fn.attr in _APPROX_METHODS
+                and any(kw.arg == "fast" for kw in node.keywords)
+            ):
+                yield node.lineno, _FAST_KEYWORD_REASON
             for kw in node.keywords:
                 # The Gyr spelling as a keyword of any call (Parameters, build, dict).
                 if kw.arg in _GYR_PRIOR_KEYS and _is_free_gyr_prior(kw.value):
