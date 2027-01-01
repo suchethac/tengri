@@ -213,8 +213,8 @@ All parameters use descriptive, prefixed names with explicit units:
 | `sfh_dpl_beta` | DPL rising slope (cosmic time) | dimensionless |
 | `sfh_dpl_tau_gyr` | DPL turnover time | Gyr |
 | `sfh_peak_sfr` | Peak SFR | M☉/yr |
-| `psd_sigma` | GP PSD amplitude | dex |
-| `psd_tau_myr` | GP damping timescale | Myr |
+| `sfh_field_psd_sigma` | GP PSD amplitude | dex |
+| `sfh_field_psd_tau_myr` | GP damping timescale | Myr |
 | `met_logzsol` | Metallicity | log₁₀(Z/Z☉) |
 | `dust_tau_bc` | Birth cloud optical depth | dimensionless |
 | `dust_tau_diff` | Diffuse ISM optical depth | dimensionless |
