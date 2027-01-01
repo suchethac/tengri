@@ -54,7 +54,7 @@ state which side each notebook uses:
 |---|---|
 | Solar luminosity | FSPS uses 3.839e33 erg/s; IAU 2015 is 3.828e33 — a flat 0.29 % |
 | IMF | Codes default differently (FSPS defaults to Kroupa); always pin it |
-| IGM | tengri applies IGM by default; most codes do not |
+| IGM | tengri applies it only when `igm={'type': ...}` names a model; each code has its own switch and model |
 | Filter convolution | Photon-counting `1/λ` (DSPS, FSPS) vs energy `1/λ²` (CIGALE) |
 | Metallicity | Absolute `log10(Z)` vs solar-relative, and `Zsun` per SSP library |
 | Dust energy balance | Lyman continuum excluded from dust heating (CIGALE, tengri) vs re-emitted (FSPS) |

@@ -12,6 +12,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from tengri.config.exceptions import ParameterError
+
 
 @dataclass(frozen=True)
 class IGMRegistryEntry:
@@ -31,8 +33,33 @@ class IGMRegistryEntry:
 
 IGM_MODELS: dict[str, IGMRegistryEntry] = {}
 
-#: Mean-IGM model of a build that names none: Inoue+2014 plus the Asada+2025 damping wing.
-DEFAULT_IGM_MODEL = "asada25"
+
+def require_igm_model(name: str | None, spelling: str) -> str:
+    """Return ``name``, or raise with the registered models if it is missing.
+
+    Parameters
+    ----------
+    name : str or None
+        The IGM model the caller gave.
+    spelling : str
+        How the caller names a model, e.g. ``"igm_model="``.
+
+    Returns
+    -------
+    str
+        ``name`` unchanged.
+
+    Raises
+    ------
+    ParameterError
+        If ``name`` is ``None``.
+    """
+    if name is None:
+        raise ParameterError(
+            f"The IGM model is not named: give {spelling}. Choose one of "
+            f"{', '.join(sorted(IGM_MODELS))} (tengri.list_igm_models() describes them)."
+        )
+    return name
 
 
 def register_igm_model(

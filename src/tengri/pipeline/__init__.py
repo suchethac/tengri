@@ -19,9 +19,11 @@ Example
 ...     IGMSEDComponent,
 ...     run_components,
 ... )
+>>> from tengri.components.igm.component import IGMSEDComponentConfig
 >>> wave = jnp.logspace(2, 8, 1024)
 >>> state = ForwardState(wave=wave, sed_intrinsic=jnp.zeros_like(wave))
->>> chain = [RadioSEDComponent(), IGMSEDComponent()]
+>>> igm = IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="inoue14"))
+>>> chain = [RadioSEDComponent(), igm]
 >>> params = {
 ...     "redshift": 0.5,
 ...     "radio_q_ir": 2.64,
