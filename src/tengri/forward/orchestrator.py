@@ -403,6 +403,7 @@ _CANONICAL_UNITS: dict[str, str] = {
     "stellar_spec_lnu_precomp": "erg/s/Hz",
     "nebular_spec_lnu_precomp": "erg/s/Hz",
     "dust_spec_lnu_precomp": "erg/s/Hz",
+    "agn_spec_lnu_attenuated_precomp": "erg/s/Hz",
     "agn_spec_lnu_precomp": "erg/s/Hz",
     # Band / spectrum L_nu arrays the precompute routes read. Each is a spectral L_nu, so each
     # carries the float32 SED unit (#1388) and is un-scaled by ``publish_physical_state``.
@@ -463,6 +464,7 @@ _SED_UNIT_CARRIED: frozenset[str] = frozenset(
         "agn_phot_lnu_attenuated_precomp",
         "agn_phot_lnu_precomp",
         "agn_restband_lnu_precomp",
+        "agn_spec_lnu_attenuated_precomp",
         "agn_spec_lnu_precomp",
         "dust_emission_phot_lnu_precomp",
         "dust_emission_restband_lnu_precomp",
