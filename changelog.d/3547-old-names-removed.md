@@ -21,7 +21,7 @@ Breaking
   | dust emission type `dl07_tabulated` | `draine_li2007` |
   | `agn={'lines': ...}` | `agn={'nlr': ..., 'blr': ...}` |
   | `agn_incl_skirtor=` of the SKIRTOR AGNfitter tori [deg] | `agn_cos_inc=` (its cosine) |
-  | `agn_torus_frac=` of the SKIRTOR functions | `frac_agn=` |
+  | `agn_torus_frac=` of `skirtor_components` (`skirtor_sed` still takes it) | `frac_agn=` |
   | `n_slope=` of the power-law dust curve | `dust_slope=` |
   | `SEDModel.build(csp_integration=...)` (had no effect) | `sfh={'age_kernel': ...}` |
   | assigning `SEDModel.filter_waves`, `filter_trans` | `Observation(photometry=...)` |
