@@ -36,15 +36,13 @@ class TestAdafDiscBounds:
 
         L_nu must be finite at all wavelengths (no NaN, inf).
         """
-        from tengri.components.agn.disc import adaf_disc
+        from tengri.components.agn.adaf import adaf_spectrum
 
-        l_nu = adaf_disc(
+        l_nu = adaf_spectrum(
             wavelength,
             agn_log_lbol=42.0,
             agn_lum_ratio=0.1,
             agn_log_mbh=8.0,
-            agn_log_ledd=-3.0,
-            agn_r_tr=100.0,
         )
         chex.assert_tree_all_finite(l_nu)
         chex.assert_equal_shape([l_nu, wavelength])
@@ -54,14 +52,13 @@ class TestAdafDiscBounds:
 
         L_nu ≥ 0 by definition (a spectrum cannot have negative flux).
         """
-        from tengri.components.agn.disc import adaf_disc
+        from tengri.components.agn.adaf import adaf_spectrum
 
-        l_nu = adaf_disc(
+        l_nu = adaf_spectrum(
             wavelength,
             agn_log_lbol=42.0,
             agn_lum_ratio=0.1,
             agn_log_mbh=8.0,
-            agn_log_ledd=-3.0,
         )
         assert_non_negative(l_nu, name="l_nu")
 
@@ -72,15 +69,14 @@ class TestAdafDiscBounds:
         while the standard disc peaks in the UV. This is a physical bound
         on the relative peak wavelengths of the two regimes.
         """
-        from tengri.components.agn.disc import adaf_disc, multicolor_disc
+        from tengri.components.agn.adaf import adaf_spectrum
+        from tengri.components.agn.disc import multicolor_disc
 
-        l_adaf = adaf_disc(
+        l_adaf = adaf_spectrum(
             wavelength,
             agn_log_lbol=42.0,
             agn_lum_ratio=1.0,
             agn_log_mbh=8.0,
-            agn_log_ledd=-3.0,
-            agn_r_tr=100.0,
         )
         l_disc = multicolor_disc(
             wavelength,
@@ -97,58 +93,22 @@ class TestAdafDiscBounds:
         # ADAF should peak at longer wavelength (lower frequency)
         assert peak_adaf > peak_disc
 
-    def test_truncation_radius_retired(self, optical_wavelength):
-        """agn_r_tr (the bundled truncated outer disc) was retired in #898 — the
-        faithful Mahadevan 1997 ADAF is inner-flow only, so r_tr has no effect.
-        """
-        from tengri.components.agn.disc import adaf_disc
+    def test_higher_lbol_is_brighter(self, wavelength):
+        """A higher ``agn_log_lbol`` gives a larger frequency integral of the SED."""
+        from tengri.components.agn.adaf import adaf_spectrum
 
-        l_small_tr = adaf_disc(
-            optical_wavelength,
-            agn_log_lbol=10.0,
-            agn_lum_ratio=1.0,
-            agn_log_mbh=8.0,
-            agn_r_tr=30.0,
-        )
-        l_large_tr = adaf_disc(
-            optical_wavelength,
-            agn_log_lbol=10.0,
-            agn_lum_ratio=1.0,
-            agn_log_mbh=8.0,
-            agn_r_tr=500.0,
-        )
-
-        # r_tr is a retired no-op kwarg -> identical SEDs.
-        assert bool(jnp.array_equal(l_small_tr, l_large_tr))
-
-    def test_adaf_faint_at_high_ledd(self, wavelength):
-        """At high L/L_Edd, ADAF component is faint relative to disc.
-
-        The ADAF radiative efficiency scales as r_isco/r_tr, so when
-        r_tr is small (high accretion) the ADAF is more efficient but
-        the disc dominates. Higher L_bol (disc regime) produces brighter
-        overall SED than low L_bol + large r_tr (ADAF regime).
-        """
-        from tengri.components.agn.disc import adaf_disc
-
-        # Low Eddington ratio: ADAF regime
-        l_low = adaf_disc(
+        l_low = adaf_spectrum(
             wavelength,
             agn_log_lbol=42.0,
             agn_lum_ratio=1.0,
             agn_log_mbh=8.0,
-            agn_log_ledd=-4.0,
-            agn_r_tr=300.0,
         )
 
-        # Higher Eddington ratio: disc-dominated
-        l_high = adaf_disc(
+        l_high = adaf_spectrum(
             wavelength,
             agn_log_lbol=44.0,
             agn_lum_ratio=1.0,
             agn_log_mbh=8.0,
-            agn_log_ledd=-1.0,
-            agn_r_tr=10.0,
         )
 
         # Higher L_bol should produce brighter overall SED.
@@ -170,10 +130,10 @@ class TestAdafDiscBounds:
         The SED must scale linearly with the AGN luminosity fraction:
         L_nu(agn_lum_ratio=0.5) = 0.5 * L_nu(agn_lum_ratio=1.0) everywhere.
         """
-        from tengri.components.agn.disc import adaf_disc
+        from tengri.components.agn.adaf import adaf_spectrum
 
-        l_full = adaf_disc(wavelength, agn_log_lbol=42.0, agn_lum_ratio=1.0)
-        l_half = adaf_disc(wavelength, agn_log_lbol=42.0, agn_lum_ratio=0.5)
+        l_full = adaf_spectrum(wavelength, agn_log_lbol=42.0, agn_lum_ratio=1.0)
+        l_half = adaf_spectrum(wavelength, agn_log_lbol=42.0, agn_lum_ratio=0.5)
 
         ratio = l_full / jnp.maximum(l_half, 1e-100)
         # Should be ~2 everywhere (within numerical precision)

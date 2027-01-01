@@ -244,10 +244,10 @@ class TestMahadevan1997:
         The combined ADAF + outer-disc SED must peak well into the infrared
         (λ > 1 μm = 1e4 Å), never in the UV/optical (λ < 4000 Å).
         """
-        from tengri.components.agn.disc import adaf_disc
+        from tengri.components.agn.adaf import adaf_spectrum
 
         wave = jnp.geomspace(1e4, 1e10, 2000)
-        l_nu = adaf_disc(wave, agn_log_lbol=10.0, agn_log_mbh=8.0)
+        l_nu = adaf_spectrum(wave, agn_log_lbol=10.0, agn_log_mbh=8.0)
         peak_wave = float(wave[jnp.argmax(l_nu)])
 
         # ADAF + outer disc SED must peak in the infrared (λ > 1 μm), not UV/optical.
@@ -271,23 +271,21 @@ class TestMahadevan1997:
             ν_peak = 1e12 * (M_BH / 10^8 Msun)^{-1/2} * ṁ^{1/2}  Hz
 
         So M_BH = 10^9 Msun must peak at λ ≈ 3 cm (10× longer than M_BH = 10^7 Msun).
-        This tests the adaf_disc code path (disc.py:1113) directly.
+        This tests ``adaf_spectrum`` directly.
 
         Uses a full-SED wavelength grid (X-ray to radio) so the internal normalization
-        is physically correct — adaf_disc normalizes over the passed wavelength array.
-        Outer disc is suppressed (r_tr ≈ ISCO) to isolate the ADAF synchrotron shape.
+        is physically correct.
         """
         import numpy as np
 
-        from tengri.components.agn.disc import adaf_disc
+        from tengri.components.agn.adaf import adaf_spectrum
 
         # Wide grid (1 Å to 1 m) for correct SED normalization
         wave_full = np.array(jnp.geomspace(1.0, 1e12, 8000))
 
-        # Suppress outer disc (r_tr = 7 R_g ≈ ISCO) to isolate ADAF synchrotron
-        common = dict(agn_log_lbol=10.0, agn_log_ledd=-3.0, agn_r_tr=7.0)
-        l_low_mbh = np.array(adaf_disc(jnp.array(wave_full), agn_log_mbh=7.0, **common))
-        l_high_mbh = np.array(adaf_disc(jnp.array(wave_full), agn_log_mbh=9.0, **common))
+        common = dict(agn_log_lbol=10.0)
+        l_low_mbh = np.array(adaf_spectrum(jnp.array(wave_full), agn_log_mbh=7.0, **common))
+        l_high_mbh = np.array(adaf_spectrum(jnp.array(wave_full), agn_log_mbh=9.0, **common))
 
         # Identify radio/mm range (1 mm to 10 m = 1e7 to 1e11 Å) where synchrotron peaks
         radio_mask = (wave_full >= 1e7) & (wave_full <= 1e11)

@@ -84,7 +84,7 @@ _SEDMODEL_LEDGER = {
 }
 
 _GRAHSP_PARAMS = {
-    "agn_grahsp_l5100": jnp.array(1.0e44),
+    "agn_grahsp_log_l5100": jnp.array(44.0),
     "agn_grahsp_uvslope": jnp.array(0.0),
     "agn_grahsp_plslope": jnp.array(-1.7),
     "agn_grahsp_plbendloc_nm": jnp.array(100.0),

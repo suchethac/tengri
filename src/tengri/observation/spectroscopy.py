@@ -1061,6 +1061,3 @@ def apply_wavelength_mask(
         in_range = (wave_obs >= lo) & (wave_obs <= hi)
         noise = jnp.where(in_range, jnp.inf, noise)
     return noise
-
-
-# ── Deprecated alias, removed in tengri v1.0 ─────────────────────
