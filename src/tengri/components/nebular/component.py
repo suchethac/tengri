@@ -1249,6 +1249,9 @@ class NebularSEDComponent(TemplateThreading):
                     common_kwargs["neb_fdust_frac"],
                     common_kwargs["neb_fesc_lya"],
                 )
+                # The table holds erg/s/Hz; the division at the end skips a native backend (#4706).
+                if sed_native:
+                    bands = bands / 2.0**100
                 derived_overrides["nebular_phot_lnu_precomp"] = bands[0]
                 derived_overrides["nebular_restband_lnu_precomp"] = bands[1]
             else:
