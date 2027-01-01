@@ -160,6 +160,30 @@ def _warn_short_draws(*, requested, collected, failure):
     )
 
 
+def _galaxy_chains(g: int, samp: dict, layout: tuple, exclude_prefixes: tuple) -> dict:
+    """One galaxy's draws with the chain axis restored.
+
+    Excluded names are dropped before any reshape. Every other array must have
+    ``n_chains * n_draws`` rows on its leading axis; its leading axis is split into
+    ``(n_chains, n_draws)`` and the trailing axes are kept.
+    """
+    n_chains, n_draws = layout
+    chains = {}
+    for name, val in samp.items():
+        if any(name.startswith(p) for p in exclude_prefixes):
+            continue
+        arr = np.asarray(val)
+        if arr.ndim == 0 or arr.shape[0] != n_chains * n_draws:
+            found = arr.shape[0] if arr.ndim else "no axis (0-d)"
+            raise ValueError(
+                f"individual_samples[{g}][{name!r}] has leading length {found}, expected "
+                f"n_chains * n_draws = {n_chains} * {n_draws} = {n_chains * n_draws} "
+                "to match shared_samples."
+            )
+        chains[name] = arr.reshape((n_chains, n_draws, *arr.shape[1:]))
+    return chains
+
+
 @dataclass
 class PopulationPosterior:
     """Results from hierarchical PSD inference.
@@ -390,8 +414,21 @@ class PopulationPosterior:
         Notes
         -----
         Reuses :func:`tengri.analysis.diagnostics.autocorrelation.rhat` and
-        :func:`tengri.analysis.diagnostics.effective_sample_size`. Static
-        (zero-variance) parameters are dropped silently.
+        :func:`tengri.analysis.diagnostics.autocorrelation.effective_sample_size_by_chain`.
+        Static (zero-variance) parameters are dropped silently.
+
+        The per-galaxy numbers respect the chain axis. ``individual_samples``
+        stores each galaxy as one flat series of ``n_chains * n_draws`` rows,
+        so when ``shared_samples`` are ``(n_chains, n_draws)`` each galaxy's
+        leading axis is split back into ``(n_chains, n_draws)`` before the
+        diagnostics. R-hat then compares the chains, and a galaxy whose chains
+        disagree shows a high ``rhat_max``. Excluded names are dropped before
+        the reshape and are never diagnosed. Arrays with a trailing axis beyond
+        the draws are skipped, as the underlying helpers skip them. If
+        ``shared_samples`` are 1-D or hold one chain, each galaxy is one series,
+        and R-hat compares its two halves. With several chains, a per-galaxy
+        array whose leading length is not ``n_chains * n_draws`` raises
+        ``ValueError``.
 
         Examples
         --------
@@ -423,14 +460,28 @@ class PopulationPosterior:
         if self.individual_samples is None or not self.individual_samples:
             return out
 
+        # A (n_chains, n_draws) shared block fixes the layout of every galaxy's flat
+        # draws: the same rows, chain by chain.
+        layouts = {np.shape(v) for v in self.shared_samples.values() if np.ndim(v) == 2}
+        if len(layouts) > 1:
+            raise ValueError(f"shared_samples disagree on (n_chains, n_draws): {sorted(layouts)}")
+        chain_layout = layouts.pop() if layouts else None
+        if chain_layout is not None and chain_layout[0] == 1:
+            chain_layout = None  # one chain: R-hat compares the two halves of the 1-D series
+
         # Aggregate per-galaxy diagnostics: for every parameter present in
         # at least one galaxy, collect that galaxy's rhat / ess and report
         # the median, 90th percentile, and (for rhat) max across galaxies.
         per_param_rhats: dict[str, list[float]] = {}
         per_param_esss: dict[str, list[float]] = {}
-        for samp in self.individual_samples:
-            r_i = rhat(samp, exclude_prefixes=exclude_prefixes)
-            e_i = effective_sample_size(samp)
+        for g, samp in enumerate(self.individual_samples):
+            if chain_layout is None:
+                r_i = rhat(samp, exclude_prefixes=exclude_prefixes)
+                e_i = effective_sample_size(samp)
+            else:
+                chains = _galaxy_chains(g, samp, chain_layout, exclude_prefixes)
+                r_i = rhat(chains, exclude_prefixes=())
+                e_i = effective_sample_size_by_chain(chains, exclude_prefixes=())
             for name, val in r_i.items():
                 per_param_rhats.setdefault(name, []).append(float(val))
             for name, val in e_i.items():
