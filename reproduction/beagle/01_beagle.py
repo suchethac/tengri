@@ -288,8 +288,8 @@ for lo, hi in WINDOWS_AA:
 # delayed member with the `recent` episode on top, the formed mass set to BEAGLE's `mass`. The figure shows the star formation rate against lookback time, and the tables
 # compare the 10 Myr episode, the smooth history and the integrated properties. BEAGLE's `M_tot` is
 # the total formed mass including the episode and `M_star` the surviving mass. For the 10 Myr episode
-# at tau = 0.1 Gyr, tengri's SFR_10 is 5 % above BEAGLE's and SFR_100 is 5 % below; this is numerical on
-# tengri's side, because its history grid starts at 1 Myr lookback.
+# at tau = 0.1 Gyr, tengri's SFR_10 and SFR_100 are both 5 % above BEAGLE's, because the episode rate
+# itself is 5 % higher there; this is numerical on tengri's side, from the sampling of its history grid.
 
 # %%
 r_sfh = beagle("s2_sfh_delayed")
@@ -352,7 +352,7 @@ for k, tau in enumerate(taus_gyr):
         )
 
 # %% [markdown]
-# The two §2 rows flagged for tau = 0.1 Gyr are numerical, from the sampling of the history on tengri's age grid, the same class as the episode SFR_10 and SFR_100 values in the summary. The episode case is 1.054 in the median; the smooth case, 1.94 in the median, is not isolated here and is left at this classification.
+# The two §2 rows flagged for tau = 0.1 Gyr are numerical, from the sampling of the history on tengri's age grid, the same class as the episode SFR_10 and SFR_100 values in the summary. The episode case is 1.053 in the median; the smooth case, 1.94 in the median, is not isolated here and is left at this classification.
 
 # %% [markdown]
 # ## §3 Integrated SED
@@ -1445,7 +1445,7 @@ FELTRE = get_feltre_backend()
 
 def tengri_nlr(z_abs, log_u, *, l_acc=1e45, xi=AGN_XI, log_n=AGN_LOG_N, alpha=AGN_ALPHA):
     """tengri NLR lines: wavelengths [A] and luminosities [erg/s] from the Feltre backend."""
-    wave, lum_lsun = FELTRE.predict_agn_nlr_lines(
+    wave, log_lum_lsun = FELTRE.predict_agn_nlr_lines(
         alpha_pl=alpha,
         neb_logU=log_u,
         neb_logn=log_n,
@@ -1454,7 +1454,7 @@ def tengri_nlr(z_abs, log_u, *, l_acc=1e45, xi=AGN_XI, log_n=AGN_LOG_N, alpha=AG
         log_qh=_log_qh_from_lacc(l_acc, alpha),
         neb_fesc=0.0,
     )
-    return np.asarray(wave, float), np.asarray(lum_lsun, float) * L_SUN
+    return np.asarray(wave, float), 10.0 ** np.asarray(log_lum_lsun, float) * L_SUN
 
 
 def line_at(waves, lum, wave_aa):
@@ -1475,6 +1475,7 @@ w_a, l_a = tengri_nlr(0.014, -2.5, xi=0.1, log_n=2.0, alpha=-1.2)
 anchor_t = line_at(w_a, l_a, hb_wave)
 print(f"§9 anchor node (Z 0.014, logU -2.5, xi 0.1, n_H 100, alpha -1.2, L_acc 1e45 erg/s): "
       f"H-beta raw {anchor_raw:.4e}, tengri {anchor_t:.4e} erg/s, ratio {anchor_t / anchor_raw:.4f}")
+assert abs(anchor_t / anchor_raw - 1.0) < 1e-3, "tengri NLR H-beta does not match the raw Feltre table"
 w1, l1 = tengri_nlr(0.014, -2.5, l_acc=1e44)
 w2, l2 = tengri_nlr(0.014, -2.5, l_acc=1e45)
 print(f"§9 H-beta linear in L_acc: tengri(1e44)/tengri(1e45) = {line_at(w1, l1, hb_wave) / line_at(w2, l2, hb_wave):.4f} "
@@ -2197,7 +2198,7 @@ for gid in CAPSTONE_IDS:
 # Each table is BEAGLE's posterior median with its 16 and 84 % range, and tengri's value at that median, so the difference is the model difference at fixed parameters. Tying the gas metallicity to the stellar one leaves every printed value unchanged at the printed precision; the first-band photometry moves by under 0.01 %. Four classes follow, one per quantity.
 #
 # - log M_star (surviving): the differences of 0.01 to 0.02 dex are a library bracket. The stellar set and the surviving-mass fraction of the two codes differ, and §1 gives the template spread that this inherits; the size of its share is not isolated here.
-# - log SFR_10: the differences of up to 0.02 dex are a library bracket too. Both codes use the same 10 Myr episode, so the residual comes from the template spread in §1 and not from the episode definition.
+# - log SFR_10: the differences of up to 0.01 dex are a library bracket too. Both codes use the same 10 Myr episode, so the residual comes from the template spread in §1 and not from the episode definition.
 # - tauV_eff: the difference is zero because tengri's `tau_v` input is set to BEAGLE's `tauV_eff` at the median. The row checks that the parameter reaches the model, and carries no physics.
 # - A_V: the differences of −0.28 to +0.10 mag come from the young-star dust. Both codes measure A_V over the 100 Å window at 5500 Å against the dust-free SED. For 1826 (BEAGLE median tauV_HII_max 0.83, §8f) the +0.10 mag is BEAGLE applying only the H I part of the birth-cloud depth externally, so BEAGLE's young stars carry the smaller share of the V light: implied young-star fraction 0.10 against 0.24. For 79, 7837 and 15775 tengri's young stars carry the smaller share: 0.68 against 0.62, 0.22 against 0.20 and 0.64 against 0.51 (BEAGLE against tengri). The cause of that smaller share is not isolated here.
 
@@ -2291,7 +2292,7 @@ plt.show()
 # | unit conversion | bolometric round trip | rel_err 3.1e-6 | numerical check |
 # | §1 | SSP window medians, tengri/BEAGLE: optical and NIR; rest UV 1500–2500 Å at log age 9 | 0.96 to 1.07; 0.72 | library bracket; UV template difference (not isolated) |
 # | §1a | CB16 against BC03 inside BEAGLE, window medians | 0.84 to 1.20 | library bracket |
-# | §2 | SFR_10 and SFR_100, 10 Myr episode at tau 0.1 Gyr | 1.054 and 0.948 | numerical (tengri history grid) |
+# | §2 | SFR_10 and SFR_100, 10 Myr episode at tau 0.1 Gyr | 1.046 and 1.053 | numerical (tengri history grid) |
 # | §2 | M_tot | 1.000 at each tau | agreement |
 # | §3 | CANDELS pivots below 0.35 μm | 1.005 to 1.009 | agreement |
 # | §3 | CANDELS pivots redward of 0.35 μm | 0.995 to 1.049 | library bracket |
@@ -2327,7 +2328,7 @@ plt.show()
 # | §13 | luminosity distance at z = 1, Planck 2015 against 2018 | ratio 1.00008 | convention |
 # | §13 | L_sun, BEAGLE against tengri | ratio 0.99948 | convention |
 # | §15 | log M_star (surviving), four capstone galaxies | -0.012 to -0.020 dex | library bracket |
-# | §15 | log SFR_10, four capstone galaxies | -0.001 to +0.016 dex | library bracket |
+# | §15 | log SFR_10, four capstone galaxies | 0.000 to +0.007 dex | library bracket |
 # | §15 | tauV_eff, four capstone galaxies | 0.000 | parameter mapping (set by construction) |
 # | §15 | A_V, four capstone galaxies | −0.28 to +0.10 mag | young-star dust share (1826: BEAGLE H I-only external screen; 79, 7837, 15775: smaller tengri young share) |
 # | §15 | implied young-star fraction f, BEAGLE/tengri, 1826, 79, 7837, 15775 | 0.10/0.24, 0.68/0.62, 0.22/0.20, 0.64/0.51 | cause not isolated |

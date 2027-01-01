@@ -60,6 +60,11 @@ def _curve(curve_name: str) -> tuple[np.ndarray, np.ndarray]:
         return np.asarray(group["wave_aa"][:]), np.asarray(group["response"][:])
 
 
+def _ujy_or_masked(fnu) -> float:
+    """F_nu [erg/s/cm^2/Hz] in microJy, or ``MASKED_VALUE`` for an unmeasured band."""
+    return MASKED_VALUE if np.ma.is_masked(fnu) else float(fnu_to_ujy(fnu))
+
+
 def _catalog_table(table: Table, bands: list[str]) -> Table:
     """Photometric catalog for the four galaxies, fluxes and errors in microJy."""
     columns: dict[str, np.ndarray] = {
@@ -70,10 +75,8 @@ def _catalog_table(table: Table, bands: list[str]) -> Table:
     }
     per_galaxy = [D.photometry_for_row(_single_row(table, g), bands) for g in CAPSTONE_IDS]
     for j, band in enumerate(bands):
-        flux = [np.ma.filled(np.asarray(fnu_to_ujy(f[j])), MASKED_VALUE) for _, f, _ in per_galaxy]
-        err = [np.ma.filled(np.asarray(fnu_to_ujy(s[j])), MASKED_VALUE) for _, _, s in per_galaxy]
-        columns[f"flux_{band}"] = np.array(flux, dtype=float)
-        columns[f"fluxerr_{band}"] = np.array(err, dtype=float)
+        columns[f"flux_{band}"] = np.array([_ujy_or_masked(f[j]) for _, f, _ in per_galaxy])
+        columns[f"fluxerr_{band}"] = np.array([_ujy_or_masked(s[j]) for _, _, s in per_galaxy])
     return Table(columns)
 
 
