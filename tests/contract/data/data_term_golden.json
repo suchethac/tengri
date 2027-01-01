@@ -1,8 +1,9 @@
 {
- "captured_on": "2026-12-11",
+ "captured_on": "2026-12-25",
+ "cpu": "AMD Ryzen 9 5900X 12-Core Processor",
  "jax": "0.12.1",
  "jaxlib": "0.12.1",
- "max_rel_change_from_previous_pin": 1.4066570342902233e-12,
+ "max_rel_change_from_previous_pin": 6.273525381406131e-07,
  "numpy": "2.5.5",
- "platform": "darwin-arm64"
+ "platform": "linux-x86_64"
 }

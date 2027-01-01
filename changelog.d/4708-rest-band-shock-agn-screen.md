@@ -1,0 +1,3 @@
+Fixed
+
+- With `WavePrecomp`, the rest-frame band fluxes and absolute magnitudes of a model with `shock` or a dust-screened AGN now match the exact ones. Shock light was reddened at one wavelength per band, and under `two_component` always through both screens, whatever `shock_screen` said. An AGN behind `agn_screen="diffuse"` or `"birth_cloud"` was not reddened at all. In the examples measured at z = 0.1 (SDSS u to z) the rest-frame bands were up to 86 % too faint for a strong shock and up to 8.5 times as bright as they should be for a strong AGN. Observed-frame photometry and fits were not affected. (#4708)
