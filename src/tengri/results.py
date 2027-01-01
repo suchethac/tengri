@@ -305,16 +305,6 @@ class FitResult:
     backend: str | None = None
     preset: str | None = None
 
-    @property
-    def provenance(self) -> FitRecord:
-        """Deprecated alias for :attr:`record`. Will be removed in tengri v1.0."""
-        _warnings.warn(
-            "FitResult.provenance is deprecated; use FitResult.record instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self.record
-
     def __getattr__(self, name: str) -> Any:
         """Forward attribute access to inner result object.
 
@@ -342,6 +332,8 @@ class FitResult:
         Attributes like ``inner``, ``record``, ``citations``, etc.
         are resolved normally without calling this method.
         """
+        if name == "provenance":
+            raise AttributeError("FitResult.provenance was removed; use FitResult.record.")
         # Avoid infinite recursion on dataclass initialization
         if name in ("inner", "record", "citation_keys", "backend", "preset"):
             raise AttributeError(f"FitResult has no attribute {name!r}")

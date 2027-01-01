@@ -61,11 +61,6 @@ _DUST_EMISSION_TEMPLATES: dict[str, tuple[tuple[str, str, float], ...]] = {
         ("dl07_templates_v2.h5", "wavelength", 1.0),
         ("dl07_templates.h5", "wavelength", 1.0),
     ),
-    # Alias for the deprecated registry name.
-    "dl07_tabulated": (
-        ("dl07_templates_v2.h5", "wavelength", 1.0),
-        ("dl07_templates.h5", "wavelength", 1.0),
-    ),
     "dl07": (
         ("dl07_templates_v2.h5", "wavelength", 1.0),
         ("dl07_templates.h5", "wavelength", 1.0),

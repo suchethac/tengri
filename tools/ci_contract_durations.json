@@ -267,7 +267,7 @@
  "tests/contract/test_dust_paired_screen_keys.py": 0.1,
  "tests/contract/test_dust_per_component_law.py": 14.4,
  "tests/contract/test_dust_per_screen_shape_priors.py": 36.1,
- "tests/contract/test_dust_slope_kwarg_alias.py": 19.9,
+ "tests/contract/test_dust_slope_kwarg.py": 19.9,
  "tests/contract/test_dust_split_builders.py": 0.2,
  "tests/contract/test_dust_tauv_mu_grammar.py": 0.1,
  "tests/contract/test_dusty_nebular_grid_parity.py": 956.8,

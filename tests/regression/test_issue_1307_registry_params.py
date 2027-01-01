@@ -6,10 +6,8 @@ describe_parameter, causing KeyError on lookup.
 
 ``agn_polar_temperature`` removed (Task 16, item 10): it was retired (no
 consumer remained in src/, grep-verified -- Task 13/14 already renamed
-every real consumer to the canonical ``agn_polar_T``) and is now a soft
-alias in ``parameters/_aliases.py``, not a directly registered parameter --
-``describe_parameter`` does not consult that alias table (it is consulted
-only at ``parse_groups`` build time), so asserting it here would now
+every real consumer to the canonical ``agn_polar_T``) and is refused by name
+at build and at predict time, so asserting it here would
 legitimately raise ``KeyError``, a different failure mode than #1307's
 "declared but not registered". #1307's OWN regression -- that a genuinely
 component-declared parameter is describable -- is still guarded by the

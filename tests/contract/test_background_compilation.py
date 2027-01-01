@@ -121,7 +121,7 @@ class TestBackgroundCompilation:
 
     def test_compilation_error_propagated(self, model_and_data):
         """A compile() exception must surface as RuntimeError when run() is called."""
-        from tengri.inference._model_cache import get_model_cache
+        from tengri.inference._model_cache import _default_owner as _model_cache_owner
 
         model, mock = model_and_data
 
@@ -132,7 +132,7 @@ class TestBackgroundCompilation:
             # Clear the engine cache so the thread actually tries to compile.
             # Uses get_model_cache (the current cache location) rather than the
             # legacy model._jit_engine_cache attribute.
-            engine_cache = get_model_cache(model).get("jit_engine")
+            engine_cache = _model_cache_owner.get_or_compile_model(model).get("jit_engine")
             if engine_cache is not None:
                 engine_cache.clear()
 

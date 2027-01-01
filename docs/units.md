@@ -33,7 +33,7 @@ The pair is the IAU standard (Morton 2000, ApJS 130, 403, Eq. 8, with the Ciddor
 
 Unit translations happen at three places, with the unit fixed everywhere else:
 
-1. **`Parameters` → forward model.** User-facing names (`psd_tau_myr`,
+1. **`Parameters` → forward model.** User-facing names (`sfh_field_psd_tau_myr`,
    `agn_log_lbol`, `met_logzsol`) are translated to internal units
    (years, erg/s, `log10(Z)` absolute) by the `internal_param_map` on
    each registered component. The user only sees the friendly unit;
@@ -179,7 +179,7 @@ The convention here (fixed unit per layer, conversion helpers at the boundary) h
 ## Common gotchas
 
 - **`agn_log_lbol`** is always `log10(L_bol / L_sun)` at the API level. The AGN component converts to erg/s internally, so user code should never multiply by 3.828e33 itself.
-- **PSD timescale** is **Myr** as `psd_tau_myr` at the API level and **years** as `psd_tau_yr` internally, with the internal-param map handling the `1e6` factor.
+- **PSD timescale** is **Myr** as `sfh_field_psd_tau_myr` at the API level and **years** as `psd_tau_yr` internally, with the internal-param map handling the `1e6` factor.
 - **Metallicity offset:** `met_logzsol` is `log10(Z/Z☉)` at the user layer, but the SSP grid is `log10(Z)` absolute. The translation adds `LOG10_ZSUN = -1.848`, defined in `tengri.utils.physics_constants`. Do not reproduce this constant by hand.
 - **Emission lines** are vacuum throughout (`H_alpha = 6564.61 Å`, not 6562.8 Å, which is air).
 - **All SED components return `erg/s/Hz`** (standardized 2026-04-08). If you are implementing a component from another code, normalize to this unit before returning.

@@ -21,16 +21,17 @@ import jax
 import jax.numpy as jnp
 import pytest
 
+# PR #329 changed the public `xray_agn_corona` to take L_2500_30deg
+# directly. The legacy L_bol-driven path (which this PR's N_H absorption
+# was originally implemented against) is the private
+# `_xray_agn_corona_bolometric` (the public name was removed). The N_H
+# math is identical in both paths; testing it via the private function
+# keeps the focus on absorption physics rather than re-deriving L_2500
+# from L_bol.
 from tengri.components.xray.xray import (
+    _xray_agn_corona_bolometric as xray_agn_corona,
     compton_scattering_transmission,
     wabs_transmission,
-    # PR #329 changed the public `xray_agn_corona` to take L_2500_30deg
-    # directly. The legacy L_bol-driven path (which this PR's N_H absorption
-    # was originally implemented against) lives behind the
-    # `xray_agn_corona_bolometric` deprecation shim. The N_H math is
-    # identical in both paths; testing it via the shim keeps the focus on
-    # absorption physics rather than re-deriving L_2500 from L_bol.
-    xray_agn_corona_bolometric as xray_agn_corona,
 )
 
 # Morrison & McCammon (1983) Table 2 reference: σ(E)·E³ values

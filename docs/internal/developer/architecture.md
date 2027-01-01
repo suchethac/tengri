@@ -270,7 +270,7 @@ The full parameter-to-observable pipeline:
 
 ```
 User defines Parameters:
-  sfh_alpha = Uniform(0.5, 3.0)         # Distribution object
+  sfh_dpl_alpha = Uniform(0.5, 3.0)         # Distribution object
   met_logzsol = Gaussian(-0.5, 0.3)
   sfh_field_psd_sigma = LogNormal(0.0, 0.8)  # free or fixed
   dust_tau_diff = 0.3                    # Fixed (scalar shorthand)

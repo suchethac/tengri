@@ -236,7 +236,7 @@ key in their `inputs`/`optional_inputs` see it the next step in the chain.
 The class-level priors flow through `declared_parameters()` →
 `Parameters` → the sampler. Whatever you choose — MAP, NUTS, VI, NSS —
 sees them as standard free parameters. The posterior `summary()` lists
-them, `Posterior.derived` resolves them.
+them, `Posterior.properties` resolves them.
 
 ### Wavelength precomputation (`WavePrecomp`)
 

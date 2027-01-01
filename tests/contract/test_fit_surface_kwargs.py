@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Three silent-failure defects on documented surfaces (#1500).
+"""Two silent-failure defects on documented surfaces (#1500).
 
 * ``forward.fit(data_type=...)`` was rejected: ``data_type`` is a real
   ``Fitter.__init__`` parameter, but ``_FIT_SURFACE_MANAGED`` excluded it from
@@ -7,9 +7,6 @@
   raised ``unexpected keyword argument``.
 * ``measure_line_fluxes(params)`` silently measured a built-in DESI set of five
   lines instead of the ones the model's own ``Observation`` declares.
-* ``csp_integration`` was accepted and validated but never reached the SED --
-  while still changing the reported stellar mass. Now inert and deprecated;
-  see ``test_csp_integration_consistency.py``.
 """
 
 from __future__ import annotations

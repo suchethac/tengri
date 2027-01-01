@@ -4,7 +4,7 @@
 Verifies that the fittable xray_log_nh parameter (hydrogen column density)
 correctly attenuates soft X-ray flux below ~2 keV, with higher N_H giving
 lower flux. Tests the Morrison & McCammon (1983) photoelectric absorption
-cross-section via tbabs_transmission.
+cross-section via wabs_transmission.
 """
 
 from __future__ import annotations
@@ -89,7 +89,7 @@ class TestXrayLogNh:
         Exercises all wiring layers through the full forward model — parameter
         declaration (``_params.py``), component read (``params['xray_log_nh']``
         in ``component.py``), and threading into ``xray_total`` →
-        ``tbabs_transmission``. ``tbabs`` absorbs the AGN corona (``l_intr``
+        ``wabs_transmission``. ``wabs`` absorbs the AGN corona (``l_intr``
         derived from L_2500), so a high column strongly suppresses the soft
         X-ray SED. Runs on the synthetic SSP (the X-ray component extends the
         rest grid into the X-ray), so it is CI-runnable without real data.
