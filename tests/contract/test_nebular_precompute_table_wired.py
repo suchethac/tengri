@@ -16,7 +16,8 @@ integrals. This file pins the four things that make that safe:
 (c) exact mode carries no table and stays at the exact path;
 (d) a free ``eline_sigma_kms`` declines the gate, with the reason recorded;
 (e) a CLOUDY backend that is not ``grid_interp="linear"`` declines the gate, because the
-    table's contraction reproduces only the linear scheme.
+    table's contraction reproduces only the linear scheme;
+(f) in float32, where the SED is carried as L_nu / 2**100, the table's bands are too (#4706).
 """
 
 from __future__ import annotations
@@ -240,3 +241,35 @@ def test_non_linear_grid_interp_declines_the_gate(cloudy_source, monkeypatch):
     template = model._template_data_for_jit()
     assert "nebular_band_table" not in (template or {})
     assert "grid_interp='triweight'" in model.band_table_decline("nebular", "band_table").reason
+
+
+def test_table_photometry_is_unchanged_in_the_scaled_sed_unit(cloudy_source):
+    """(f) Forcing the float32 SED unit in float64 reproduces the table photometry (#4706)."""
+    from tengri.utils.scale import SED_UNIT_LOG10_F32, force_sed_unit_log10
+
+    draw = _draws()[0]
+    plain = np.asarray(_build(cloudy_source, approx=True).predict_photometry(draw))
+    with force_sed_unit_log10(SED_UNIT_LOG10_F32):
+        model = _build(cloudy_source, approx=True)
+        assert "nebular_band_table" in model._template_data_for_jit()
+        assert model._predict_state_scaled(draw).sed_unit_log10 == SED_UNIT_LOG10_F32
+        scaled = np.asarray(model.predict_photometry(draw))
+    np.testing.assert_allclose(scaled, plain, rtol=1e-9)
+
+
+@pytest.mark.parametrize("cloudy_source", [pytest.param("real", marks=_REAL_SKIP)], indirect=True)
+def test_float32_table_photometry_matches_float64(cloudy_source):
+    """(f) Real float32 photometry through the table equals float64 (#4706: 1e29 too bright).
+
+    Real grid only: the synthetic one peaks near 1e77 erg/s/Hz, out of float32 range in any unit.
+    """
+    import jax
+
+    draw = _draws()[0]
+    phot = {}
+    for x64 in (True, False):
+        with jax.enable_x64(x64):
+            model = _build(cloudy_source, approx=True)
+            assert "nebular_band_table" in model._template_data_for_jit()
+            phot[x64] = np.asarray(model.predict_photometry(draw), dtype=float)
+    np.testing.assert_allclose(phot[False], phot[True], rtol=1e-4)

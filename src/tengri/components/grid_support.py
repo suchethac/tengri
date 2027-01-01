@@ -457,7 +457,10 @@ def _synthesizer_agn_support(region: str, *, density: bool) -> GridSupportFn:
         import h5py
 
         from tengri.components.agn.blocks.nlr import _resolve_synthesizer_grid
-        from tengri.components.nebular.agn_nebular import SYNTHESIZER_M_SUN_KG
+        from tengri.components.nebular.agn_nebular import (
+            SYNTHESIZER_M_SUN_KG,
+            read_synthesizer_axis,
+        )
         from tengri.config.exceptions import TengriIOError
 
         axes = {
@@ -471,7 +474,7 @@ def _synthesizer_agn_support(region: str, *, density: bool) -> GridSupportFn:
         try:
             with h5py.File(_resolve_synthesizer_grid(region), "r") as f:
                 stored = {
-                    pname: np.log10(np.asarray(f[f"axes/{axis}"][:], dtype=np.float64) / unit)
+                    pname: np.log10(read_synthesizer_axis(f, axis) / unit)
                     for pname, (axis, unit) in axes.items()
                 }
         except (TengriIOError, OSError):

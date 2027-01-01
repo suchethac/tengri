@@ -2256,7 +2256,8 @@ plt.show()
 #    Lyman continuum from dust heating, while FSPS re-emits all of it.
 #    At this fiducial the 30–1000 μm ratio is 0.998 in both conventions (§6). Opt into
 #    the FSPS convention with `dust_attenuation={'lyc_in_energy_balance': True}` (§6).
-# 2. **IGM**: `SEDModel.build` defaults the IGM **on** (Inoue+2014).
+# 2. **IGM**: tengri's photometry recipes turn the IGM **on** (`'asada25'`,
+#    the same as Inoue+2014 at z ≤ 5.8); a model without an `igm` group has none.
 #    Prospector defaults `add_igm_absorption=False`. At z = 1 this alone
 #    moves a GALEX FUV band by ~18 % (rest-frame Lyman continuum). Match
 #    with `igm={'type': 'none'}` (or set FSPS's flag and use `'madau'`).
