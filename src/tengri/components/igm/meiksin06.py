@@ -133,7 +133,7 @@ def igm_transmission_meiksin06(
 
     See Also
     --------
-    igm_transmission : Inoue+2014 (grid-based; the mean of the default ``'asada25'``).
+    igm_transmission : Inoue+2014 (grid-based; the mean of ``'asada25'``).
     igm_transmission_madau : Madau+1995 (simpler, fewer lines).
 
     References

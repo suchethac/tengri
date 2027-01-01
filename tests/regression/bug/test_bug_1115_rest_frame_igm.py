@@ -115,7 +115,7 @@ def test_the_igm_actually_reaches_this_band(synthetic_ssp_wide, z):
     wavelength, or if the band had no flux. Pin all three: T at the band must be well
     below 1, and the OBSERVED flux must move a lot.
     """
-    t = float(igm_absorption(np.array([LYC_REST * (1.0 + z)]), z)[0])
+    t = float(igm_absorption(np.array([LYC_REST * (1.0 + z)]), z, igm_model="inoue14")[0])
     assert t < 0.95, f"T = {t:.4f} at rest {LYC_REST} Å, z={z} — the IGM barely bites here"
 
     m_on = _build(synthetic_ssp_wide, z, None)
@@ -169,7 +169,7 @@ def test_lut_path_rest_frame_photometry_carries_no_igm(synthetic_ssp_wide, z):
 def test_the_redward_control_band_is_inert(synthetic_ssp_wide, z):
     """Redward of Lyα the transmission is exactly 1, so nothing may move there —
     on either path, before or after. Bounds the blast radius to rest λ < 1216 Å."""
-    t = float(igm_absorption(np.array([CTRL_REST * (1.0 + z)]), z)[0])
+    t = float(igm_absorption(np.array([CTRL_REST * (1.0 + z)]), z, igm_model="inoue14")[0])
     assert t == pytest.approx(1.0, abs=1e-12), f"T = {t} redward of Lyα at z={z}"
     for approx in (None, WavePrecomp()):
         on, off = _rest_igm_on_off(synthetic_ssp_wide, z, approx)
