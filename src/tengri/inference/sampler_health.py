@@ -28,7 +28,12 @@ import warnings
 
 import numpy as np
 
-from tengri.analysis.diagnostics.autocorrelation import RHAT_MAX, chain_matrix, split_rhat
+from tengri.analysis.diagnostics.autocorrelation import (
+    RHAT_MAX,
+    chain_matrix,
+    halve_chains,
+    split_rhat,
+)
 from tengri.config.exceptions import warn_measured
 
 #: Split R-hat above this marks a run that has not mixed at all: a clear failure,
@@ -84,11 +89,19 @@ def _scalar_columns(posterior) -> dict[str, np.ndarray]:
     return columns
 
 
-def _worst_rhat(columns: dict[str, np.ndarray], n_chains: int) -> tuple[float, str] | None:
-    """Largest split R-hat over the columns, with its parameter name."""
+def _worst_rhat(
+    columns: dict[str, np.ndarray], n_chains: int, *, exchangeable: bool = False
+) -> tuple[float, str] | None:
+    """Largest split R-hat over the columns, with its parameter name.
+
+    Each chain is halved, so chains that drift together do not pass. ``exchangeable`` compares
+    several particle populations whole: resampled particles have no time order.
+    """
     worst = None
     for name, arr in columns.items():
-        value = split_rhat(chain_matrix(arr, n_chains))
+        chains = np.atleast_2d(chain_matrix(arr, n_chains))
+        whole = exchangeable and len(chains) > 1
+        value = split_rhat(chains if whole else halve_chains(chains))
         if np.isfinite(value) and (worst is None or value > worst[0]):
             worst = (float(value), name)
     return worst
@@ -203,12 +216,13 @@ def _problems(posterior, backend: str) -> tuple[list[str], list[str], float | No
     for name in [n for n, arr in columns.items() if not np.all(np.isfinite(arr))]:
         strong += nonfinite_problems(columns.pop(name)[None, :, None], [name])[1]
 
-    worst_rhat = _worst_rhat(columns, n_chains) if columns else None
+    smc = backend == _SMC_BACKEND
+    worst_rhat = _worst_rhat(columns, n_chains, exchangeable=smc) if columns else None
     worst_ess = None
     if worst_rhat is not None and (problem := rhat_problem(*worst_rhat)):
         strong.append(problem)
 
-    if backend == _SMC_BACKEND:
+    if smc:
         smc_problem = smc_ess_problem(diagnostics)
         if smc_problem is not None:
             strong.append(smc_problem)
@@ -222,7 +236,7 @@ def _problems(posterior, backend: str) -> tuple[list[str], list[str], float | No
         strong.append(problem)
 
     mild = []
-    if backend != _SMC_BACKEND and columns:
+    if not smc and columns:
         mild = quality_bar_problems(worst_rhat, None if worst_ess is None else worst_ess[:2])
     return strong, mild, None if worst_rhat is None else worst_rhat[0]
 

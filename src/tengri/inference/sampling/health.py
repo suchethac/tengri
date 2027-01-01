@@ -15,7 +15,11 @@ import warnings
 import jax
 import numpy as np
 
-from tengri.analysis.diagnostics.autocorrelation import _pooled_chain_info, split_rhat
+from tengri.analysis.diagnostics.autocorrelation import (
+    _pooled_chain_info,
+    halve_chains,
+    split_rhat,
+)
 from tengri.inference.sampler_health import divergence_problem, ess_problem, rhat_problem
 
 #: Fraction of divergent steps above which a chain is dead rather than merely inexact: it
@@ -175,11 +179,8 @@ def chain_diagnostics(
             if n_chains < 2:
                 continue
             value = split_rhat(column)
-        elif n_chains >= 2:
-            half = n // 2
-            value = split_rhat(np.concatenate([column[:, :half], column[:, half : 2 * half]]))
         else:
-            value = split_rhat(column[0])
+            value = split_rhat(halve_chains(column))
         if not np.isfinite(value):
             problems.append(f"R-hat is not finite for '{names[j]}'")
         elif worst is None or value > worst[0]:

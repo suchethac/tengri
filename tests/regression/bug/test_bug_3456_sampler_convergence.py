@@ -148,6 +148,40 @@ class TestSharedConvergenceCheck:
         assert post.diagnostics["convergence_note"] is not None
         assert "R-hat" in post.diagnostics["convergence_note"]
 
+    @pytest.mark.parametrize(
+        "drift, category, key",
+        [(3.5, RuntimeWarning, "convergence_warning"), (0.7, UserWarning, "convergence_note")],
+    )
+    def test_chains_that_drift_together_miss_the_bar(self, recwarn, drift, category, key):
+        """Four chains with one shared drift agree with each other, not with their own halves."""
+        from tengri.inference.sampling.health import chain_diagnostics
+
+        n = 1000
+        draws = np.random.default_rng(3).normal(size=(4, n)) + np.linspace(0.0, drift, n)
+        post = _posterior({"x": draws.reshape(-1)}, {"n_chains": 4, "n_samples": n})
+
+        check_sampler_convergence(post, backend="mcmc_nuts")
+
+        found = [w for w in recwarn if issubclass(w.category, (RuntimeWarning, UserWarning))]
+        assert [w.category for w in found] == [category]
+        assert "R-hat" in post.diagnostics[key]
+        # A catalog fit judges the same draws by the same number.
+        record, _ = chain_diagnostics(draws[..., None], ["x"])
+        assert post.diagnostics["rhat_max"] == record["rhat_max"]
+
+    def test_smc_populations_are_compared_whole(self):
+        """Resampled particles have no time order, so their halves are not compared."""
+        populations = np.random.default_rng(3).normal(size=(4, 500)) + np.linspace(0.0, 3.5, 500)
+        post = _posterior(
+            {"x": populations.reshape(-1)},
+            {"n_chains": 4, "n_samples": 500, "n_particles": 500, "min_ancestor_ess": 400.0},
+        )
+
+        check_sampler_convergence(post, backend="mcmc_smc")
+
+        assert post.diagnostics["convergence_warning"] is None
+        assert post.diagnostics["rhat_max"] < RHAT_MAX
+
     def test_well_mixed_long_chains_are_silent(self, recwarn):
         """Well mixed chains with R-hat below 1.01 and no divergences: no warning at all."""
         rng = np.random.default_rng(11)
