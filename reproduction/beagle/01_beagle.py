@@ -397,7 +397,7 @@ for lo, hi in WINDOWS_AA:
     )
 
 # %% [markdown]
-# The rows flagged in §3 are the library bracket. The CANDELS pivots redward of 0.35 μm differ by 2 to 7 %, the same MILES-against-STELIB spread that §1 shows, and the window maxima of up to 15 % sit in the 1500–2500 Å and 3500–5500 Å windows, where the same template difference applies.
+# The rows flagged in §3 are the library bracket. The CANDELS pivots redward of 0.35 μm have tengri/BEAGLE ratios of 0.995 to 1.049, the same MILES-against-STELIB spread that §1 shows, and the window maxima of up to 15 % sit in the 1500–2500 Å and 3500–5500 Å windows, where the same template difference applies.
 
 # %% [markdown]
 # ## §4 Attenuation curves
