@@ -26,6 +26,7 @@ _AXIS_KEYS = [
     ("blr", "synthesizer", "blr_logZ", "agn_blr_logZ", -2.5),
     ("blr", "synthesizer_spectra", "blr_logU", "agn_blr_logU", -1.5),
     ("blr", "synthesizer_spectra", "blr_logn", "agn_blr_logn", 4.0),
+    ("blr", "synthesizer_spectra", "blr_logn", "agn_blr_logn", 9.0),
     ("blr", "synthesizer_spectra", "blr_logZ", "agn_blr_logZ", -2.5),
 ]
 
