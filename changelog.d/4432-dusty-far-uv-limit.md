@@ -1,2 +1,2 @@
 Changed
-- **The known-limitations page states how far fast photometry is off in dusty far-UV bands (#4432).** With two-component dust at optical depths of 2 and 2, bands above 1e-4 of the brightest band agree with the exact path within 0.4 %. Every band that differs by more than 1 % holds at most 2e-5 of the brightest band's flux. Use `approx=None` when an upper limit that deep matters.
+- **The known-limitations page states how far fast photometry is off in dusty far-UV bands (#4432).** The error grows with the light the dust removes from the band: at most 0.2 % where dust removes less than 3 mag, 4 % at 4 to 6 mag, and 18 % at 8 to 10 mag. Use `approx=None` when a band's flux uncertainty, or an upper limit, is that small.
