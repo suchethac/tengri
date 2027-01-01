@@ -8,7 +8,9 @@ This section details tengri's dust attenuation and emission models.
 
 ## Attenuation Framework
 
-tengri provides a configurable dust attenuation framework with three modes of increasing physical fidelity, selectable at configuration time. All modes share the same attenuation curve registry ({ref}`app-dust-curves`) and support the clumpy geometry of Lower et al. (2022).
+The `type` key of the `dust_attenuation` group selects the geometry: `single_component`, `two_component`, `age_binned`, or `wg00` (the radiative-transfer grid of Witt and Gordon 2000).
+
+The first three place analytic screens in front of the stars; they share the attenuation curves of {ref}`app-dust-curves` and support the clumpy geometry of Lower et al. (2022).
 
 ### Single-Component (Uniform Screen)
 
@@ -133,6 +135,8 @@ Table {ref}`1 <tab-dust-curves>` lists the attenuation curves registered in ten
 | `salim` | Salim+2018 (DSPS default) | Yes | $\delta$, $E_b$ |
 | `tea` | Faucher & Blanton (2024), Eq. 3 | Yes | $p$, $b_{\rm UV}/A_V$ (both required; the bump adds $0.096\,b_{\rm UV}/A_V$ at 5500 Å) |
 | `narayanan_z` | Narayanan+2018 ($z$-dependent) | Yes | $z$ (redshift) |
+| `reddy15` | Reddy+2015 ($R_V = 2.505$; 0.15--2.85 $\mu$m, held constant below 1500 Å) | No | None |
+| `fitzpatrick99` | Fitzpatrick 1999 (Milky Way; UV from Fitzpatrick & Massa 1990) | Yes | $R_V$ |
 | `conroy2010` | Conroy+2010 (CCM89, scaled 2175 Å bump) | Yes | $R_V$, $B$ (bump strength) |
 
 : Attenuation curves available in tengri. Three dust geometry models (`wg00_shell`, `wg00_cloudy`, `wg00_dusty`; Witt and Gordon (2000)) are also available.
@@ -181,7 +185,7 @@ $$ (eq-energy-balance)
 
 ### Modified Blackbody
 
-The optically thin modified blackbody (2--3 parameters: $T_{\rm dust}$, $\beta_{\rm IR}$, and optionally redshift for CMB correction): $$L_\nu^{\rm dust} \propto \left(\frac{\nu}{\nu_{\rm ref}}\right)^{\beta_{\rm IR}} B_\nu(T_{\rm eff}),$$ where $B_\nu(T)$ is the Planck function, $\nu_{\rm ref}$ corresponds to $250\,\mu$m, and $T_{\rm eff}$ is the CMB-corrected dust temperature.
+`dust_emission={'type': 'modified_blackbody'}`, or its short name `mbb`, selects the optically thin modified blackbody (2--3 parameters: $T_{\rm dust}$, $\beta_{\rm IR}$, and optionally redshift for CMB correction): $$L_\nu^{\rm dust} \propto \left(\frac{\nu}{\nu_{\rm ref}}\right)^{\beta_{\rm IR}} B_\nu(T_{\rm eff}),$$ where $B_\nu(T)$ is the Planck function, $\nu_{\rm ref}$ corresponds to $250\,\mu$m, and $T_{\rm eff}$ is the CMB-corrected dust temperature.
 
 #### CMB temperature correction.
 
@@ -217,19 +221,49 @@ A 1-parameter family controlled by the power-law slope $\alpha$ of the radiation
 
 ### Draine & Li (2007)
 
-A 3-parameter model ($U_{\min}$, $\gamma_{\rm PDR}$, $q_{\rm PAH}$) following Draine and Li (2007). Templates are loaded from a pre-computed grid and interpolated in the three parameters. The radiation field intensity $U_{\min}$ sets the diffuse ISM dust temperature, $\gamma_{\rm PDR}$ controls the fraction arising from photo-dissociation regions, and $q_{\rm PAH}$ modulates mid-IR features.
+`dust_emission={'type': 'draine_li2007'}`, or its short name `dl07`, selects this model. The name `dl07_tabulated` is deprecated. A 3-parameter model ($U_{\min}$, $\gamma_{\rm PDR}$, $q_{\rm PAH}$) following Draine and Li (2007). Templates are loaded from a pre-computed grid and interpolated in the three parameters. The radiation field intensity $U_{\min}$ sets the diffuse ISM dust temperature, $\gamma_{\rm PDR}$ controls the fraction arising from photo-dissociation regions, and $q_{\rm PAH}$ modulates mid-IR features.
 
 (app-draine-li2014)=
 
 ### Draine & Li (2014) Update
 
-The Draine and Li (2014) update adds a fourth parameter controlling the high-$U$ dust mass fraction independently of $\gamma_{\rm PDR}$, with revised emissivities from updated laboratory data. Templates are loaded from a separate pre-computed grid.
+`dust_emission={'type': 'draine_li2014'}`, or its short name `dl14`, selects this model. The Draine and Li (2014) update adds a fourth parameter controlling the high-$U$ dust mass fraction independently of $\gamma_{\rm PDR}$, with revised emissivities from updated laboratory data. Templates are loaded from a separate pre-computed grid.
 
-(app-magphys)=
+(app-draine2021-pah)=
 
-### MAGPHYS (da Cunha et al. 2008), planned
+### Draine et al. (2021) PAH Spectra
 
-*This backend is planned but not yet registered in `DUST_EMISSION_MODELS`; the description below corresponds to the model that will be exposed once the implementation lands.* The four-component model of da Cunha et al. (2008) decomposes the IR SED into PAH features (Drude profiles following Smith et al. (2007)), a hot MIR continuum ($T \sim 180$ K), warm grains ($T_W \sim 30$--$60$ K), and cold grains ($T_C \sim 15$--$25$ K), each as a modified blackbody with $\beta = 1.5$ (birth cloud) or $\beta = 2.0$ (ISM). The energy fractions $\xi_{\rm PAH}$, $\xi_{\rm MIR}$, $\xi_W$ are free parameters; $\xi_C = 1 - \xi_{\rm PAH} - \xi_{\rm MIR} - \xi_W$.
+`dust_emission={'type': 'draine2021_pah'}` evaluates the dust and PAH spectra of Draine et al. (2021), scaled to the absorbed luminosity. Its one parameter is the starlight intensity, `dust_lgU` $= \log_{10} U$, tabulated from 0 to 7 in steps of 0.5; it is fixed at 0 when not set. The model uses the spectra for the local interstellar radiation field with the standard PAH size distribution and the standard PAH ionization. The template file `data/pahspec_draine2021.h5` is not distributed with tengri; build it with `scripts/build_pahspec_hdf5.py --download`, which fetches about 7 GB from the authors' site. Without the file the build raises an error.
+
+(app-energy-balance-split)=
+
+### Two-Temperature Model with an AGN Term
+
+`dust_emission={'type': 'energy_balance_split'}` splits the infrared luminosity between two modified blackbodies, in the manner of da Cunha et al. (2008), and lets an AGN add to the energy budget, as in Kokorev et al. (2021): $$\begin{aligned}
+L_{\rm IR} &= \eta\,L_{\rm abs} + L_{\rm AGN,IR}, \\
+L_{\rm cold} &= f_{\rm cold}\,L_{\rm IR}, \qquad L_{\rm warm} = (1 - f_{\rm cold})\,L_{\rm IR},
+\end{aligned}
+
+$$ (eq-energy-balance-split)
+ where $L_{\rm abs}$ is the luminosity absorbed by dust. Both components include heating by the CMB.
+
+| Parameter | Value when not set | Free range | Description |
+|:---|:---|:---|:---|
+| `dust_T_warm` | 45 K | $[30, 60]$ K | Warm-component temperature |
+| `dust_T_cold` | 20 K | $[15, 25]$ K | Cold-component temperature |
+| `dust_f_cold` | 0.5 | $[0, 1]$ | Cold fraction of $L_{\rm IR}$ |
+| `dust_beta_warm` | 1.5 | $[1.5, 2]$ | Warm emissivity index |
+| `dust_beta_cold` | 2.0 | $[1.5, 2]$ | Cold emissivity index |
+| `dust_L_agn_ir` | 0 | none | AGN-heated infrared luminosity $L_{\rm AGN,IR}$ [erg s$^{-1}$] |
+| `dust_eta_balance` | 1 | Gaussian, $1 \pm 0.2$, $\geq 0$ | Energy-balance factor $\eta$ |
+
+`dust_L_agn_ir` has no built-in prior, so `'all_params': FREE` leaves it fixed; give it a prior to fit it. Set it to 0 when the model also has an AGN torus, because the two would count the AGN infrared light twice.
+
+(app-pah-drude)=
+
+### PAH Drude Profiles
+
+`pah_drude` is the sum of 18 PAH Drude profiles with the median strengths that Smith et al. (2007) measured in the SINGS galaxies. It has no free parameters and no thermal continuum, and carries about 0.02% of the absorbed luminosity, so it is a building block and not a dust model: `dust_emission={'type': 'pah_drude'}` raises an error.
 
 (app-astrodust)=
 
@@ -305,15 +339,23 @@ da Cunha, Elisabete, Brent Groves, Fabian Walter, et al. 2013. "On the Effect of
 
 Dale, Daniel A., George Helou, Georgios E. Magdis, Lee Armus, Tanio Dı́az-Santos, and Yong Shi. 2014. "A Two-parameter Model for the Infrared/Submillimeter/Radio Spectral Energy Distributions of Galaxies and Active Galactic Nuclei." 784: 83. <https://doi.org/10.1088/0004-637X/784/1/83>.
 
+Draine, B. T., Aigen Li, Brandon S. Hensley, L. K. Hunt, K. Sandstrom, and J.-D. T. Smith. 2021. "Excitation of Polycyclic Aromatic Hydrocarbon Emission: Dependence on Size Distribution, Ionization, and Starlight Spectrum and Intensity." 917: 3. <https://doi.org/10.3847/1538-4357/abff51>.
+
 Draine, B. T., and Aigen Li. 2007. "Infrared Emission from Interstellar Dust. IV. The Silicate-Graphite-PAH Model in the Post-Spitzer Era." 657 (2): 810--37. <https://doi.org/10.1086/511055>.
 
 Draine, Bruce T., and Aigen Li. 2014. "Interstellar Dust Models with Updated Optical Properties." 785: 159. <https://doi.org/10.1088/0004-637X/785/2/159>.
 
 Faucher, Nicholas, and Michael R. Blanton. 2024. "A Dust Attenuation Model Inspired by the NIHAO-SKIRT-Catalog." 977: 164. <https://doi.org/10.3847/1538-4357/ad9334>.
 
+Fitzpatrick, Edward L. 1999. "Correcting for the Effects of Interstellar Extinction." 111: 63. <https://doi.org/10.1086/316293>.
+
+Fitzpatrick, Edward L., and Derck Massa. 1990. "An Analysis of the Shapes of Ultraviolet Extinction Curves. III - an Atlas of Ultraviolet Extinction Curves." 72: 163. <https://doi.org/10.1086/191413>.
+
 Hensley, Brandon S., and Bruce T. Draine. 2023. "An Updated Model for Interstellar Grain Alignment and the Astrodust+PAH Grain Model." 948: 55. <https://doi.org/10.3847/1538-4357/acc4c2>.
 
 Jones, A. P., M. Köhler, N. Ysard, M. Bocchio, and L. Verstraete. 2017. "The global dust modelling framework THEMIS." 602: A46. <https://doi.org/10.1051/0004-6361/201630225>.
+
+Kokorev, Vasily I., Georgios E. Magdis, Iary Davidzon, et al. 2021. "The Evolving Interstellar Medium of Star-forming Galaxies, as Traced by Stardust." 921: 40. <https://doi.org/10.3847/1538-4357/ac18ce>.
 
 Kriek, Mariska, and Charlie Conroy. 2013. "The Dust Attenuation Law in Distant Galaxies: Evidence for Variation with Spectral Type." 775 (1): L16. <https://doi.org/10.1088/2041-8205/775/1/L16>.
 
@@ -330,6 +372,8 @@ Markov, V., S. Gallerani, A. Pallottini, et al. 2025. "Unveiling the trends betw
 Narayanan, Desika, Romeel Davé, Benjamin D. Johnson, Robert Thompson, Charlie Conroy, and James Geach. 2018. "The IRX-$\beta$ dust attenuation relation in cosmological galaxy formation simulations." 474 (2): 1718--36. <https://doi.org/10.1093/mnras/stx2860>.
 
 Pei, Yichuan C. 1992. "Interstellar Dust from the Milky Way to the Magellanic Clouds." 395 (August): 130. <https://doi.org/10.1086/171637>.
+
+Reddy, Naveen A., Mariska Kriek, Alice E. Shapley, et al. 2015. "The MOSDEF Survey: Measurements of Balmer Decrements and the Dust Attenuation Curve at Redshifts z ~ 1.4-2.6." 806: 259. <https://doi.org/10.1088/0004-637X/806/2/259>.
 
 Salim, Samir, Médéric Boquien, and Janice C. Lee. 2018. "Dust Attenuation Curves in the Local Universe: Demographics and New Laws for Star-forming Galaxies and High-redshift Analogs." 859 (1): 11. <https://doi.org/10.3847/1538-4357/aabf3c>.
 

@@ -2,7 +2,7 @@
 
 # Nebular Emission
 
-Nebular emission arises from gas photoionized by hot stars (in H 2 regions) or by the AGN accretion disc (in the narrow-line region). tengri registers four selectable nebular backends: (i) three core stellar backends of increasing complexity (BakedIn, CloudyGrid, and the Cue neural emulator; §{ref}`app-cue-details`), and (ii) the CB_19 extended grid ({ref}`app-cb19-details`). Any of these may be combined with the diffuse ionized gas mixing component, which is controlled by a mixing fraction rather than selected as a backend in its own right, while shock emission ({ref}`app-shock-details`) composes with any of them as a separate additive component. The MAPPINGS V photoionization grid ({ref}`app-mappings-photo`) is implemented but is not currently registered for selection through the model-construction API. AGN-ionized nebular emission is described separately in {ref}`app-agn-nebular`. All backends are selected at model construction time and share the same interface.
+Nebular emission arises from gas photoionized by hot stars (in H 2 regions) or by the AGN accretion disc (in the narrow-line region). The `neb` group selects one of five backends with its `type` key: `ssp` (emission already in the stellar templates), `cloudy` (a CLOUDY grid), `cue` (a neural emulator; {ref}`app-cue-details`), `cb19` (the CB_19 extended grid; {ref}`app-cb19-details`) and `gutkin16` ({ref}`app-gutkin16-details`). `neb={'type': 'none'}` turns nebular emission off. Any of these may be combined with the diffuse ionized gas mixing component, which is controlled by a mixing fraction rather than selected as a backend in its own right, while shock emission ({ref}`app-shock-details`) composes with any of them as a separate additive component. The MAPPINGS V photoionization backends ({ref}`app-mappings-photo`) cannot be selected in a model. AGN-ionized nebular emission is described separately in {ref}`app-agn-nebular`. All backends are selected at model construction time and share the same interface.
 
 ## Ionizing Photon Rate
 
@@ -21,7 +21,7 @@ The stellar metallicity `met` and the gas-phase metallicity `neb={'type': ..., '
 
 ## BakedIn Backend
 
-When SSP templates already include nebular emission (e.g., FSPS "wNE" files with fixed $\log U$ and $\log Z_{\rm gas}$), the `BakedIn` backend is a no-op: it returns zero additional nebular contribution since the emission is already part of the SSP flux arrays. This is the default when no CLOUDY grid is specified.
+When SSP templates already include nebular emission (e.g., FSPS "wNE" files with fixed $\log U$ and $\log Z_{\rm gas}$), the `BakedIn` backend (`neb={'type': 'ssp'}`) is a no-op: it returns zero additional nebular contribution since the emission is already part of the SSP flux arrays.
 
 ## CloudyGrid Backend
 
@@ -97,7 +97,7 @@ Hydrogen recombination lines are predicted to $<1\%$ accuracy. Of lines contribu
 
 In the high-level mode $Q_H$ and the ionizing-spectrum shape are combined over every age bin of the SSP, weighted by the population's mass: segment luminosities add linearly across ages and each slope is the luminosity-weighted mean of the bins'. Old bins (post-AGB and extreme horizontal-branch stars) therefore contribute, and a quiescent galaxy has nebular emission at about the case-B H$\alpha$ per ionizing photon. `neb={'type': 'cue', 'lyc_max_age_yr': 1e8}` limits the sum to ages below 100 Myr. Cue's forbidden-line ratios for old (post-AGB) ionizing shapes are not validated against CLOUDY.
 
-The stellar SED must give up the LyC of every age Cue re-emits, so with Cue counting every age the dust key `lyc_reprocessed_by` defaults to `'all'` (it defaults to `'young'` for the other backends, and for Cue with a finite `lyc_max_age_yr`, where the stellar SED keeps the LyC of the ages Cue does not count). `'young'` removes only the LyC of ages below `t_birth_yr` from the stellar SED, so pairing it with Cue counting older ages would create the older ages' energy twice (94-96% of the old LyC energy of a quiescent galaxy, about 0.2% of its bolometric luminosity); that pairing raises an error. Set `lyc_max_age_yr` <= `t_birth_yr` to use `'young'` with Cue. `'all'` with a finite `lyc_max_age_yr` is refused: it would remove the LyC of the uncounted ages from the SED and re-emit none of it. The former 100 Myr cut with `'young'` leaves a small gap (ages between `t_birth_yr` and 100 Myr keep their LyC in the SED while Cue re-emits it) and warns once.
+The stellar SED must give up the LyC of every age Cue re-emits, so with Cue counting every age the dust key `lyc_reprocessed_by` defaults to `'all'` (it defaults to `'young'` for the other backends, and for Cue with a finite `lyc_max_age_yr`, where the stellar SED keeps the LyC of the ages Cue does not count). `'young'` removes only the LyC of ages below `t_birth_yr` from the stellar SED, so pairing it with Cue counting older ages would create the older ages' energy twice (94-96% of the old LyC energy of a quiescent galaxy, about 0.2% of its bolometric luminosity); that pairing raises an error. Set `lyc_max_age_yr` <= `t_birth_yr` to use `'young'` with Cue. `'all'` with a finite `lyc_max_age_yr` is refused: it would remove the LyC of the uncounted ages from the SED and re-emit none of it. A cut at 100 Myr (`'lyc_max_age_yr': 1e8`) with `'young'` leaves a small gap (ages between `t_birth_yr` and 100 Myr keep their LyC in the SED while Cue re-emits it) and warns once.
 
 #### Two calling modes.
 
@@ -138,6 +138,24 @@ $$ (eq-cb19-line-lum)
 
 $$ (eq-oh-offset-cb19)
  where $\Delta_{\rm OH} = -3.07 - (-1.848) = -1.222$.
+
+(app-gutkin16-details)=
+
+## Gutkin et al. (2016) Grid Backend
+
+`neb={'type': 'gutkin16'}` evaluates the photoionization models of Gutkin et al. (2016), computed with CLOUDY c13.03 for a stellar population that has formed stars at a constant rate for 100 Myr. The table gives $\log_{10}(L_{\rm line}/Q_{\rm H})$ for 18 emission lines, so each line scales with the ionizing photon rate of the model's own stars. Ly$\alpha$ is not in the published table; its Case B value is added. The lookup is linear in every axis.
+
+| Parameter | Value when not set | Grid range | Description |
+|:---|:---|:---|:---|
+| `neb_logU` | $-3$ | $[-4, -1]$ | Ionization parameter at the Strömgren radius, $\log U_{\rm S}$ |
+| `neb_logZ_gas` | $-0.3$ | $[-2.15, 0.45]$ | $\log_{10}(Z_{\rm gas}/Z_\odot)$ |
+| `neb_log_nH` | $2$ | $[2, 3]$ | $\log_{10}(n_{\rm H}/{\rm cm}^{-3})$ |
+| `neb_xi_d` | $0.3$ | $[0.1, 0.5]$ | Dust-to-metal mass ratio $\xi_{\rm d}$ |
+| `neb_co_ratio` | $1$ | $[0.1, 1.4]$ | C/O relative to solar, linear, with $({\rm C/O})_\odot = 0.44$ |
+
+The upper mass cutoff of the initial mass function is a build-time choice, not a fitted parameter: `neb={'type': 'gutkin16', 'mup': 300}` selects $300\,M_\odot$, and the other tabulated value is $100\,M_\odot$, used when the key is absent. The key `continuum` takes `'analytic'` (free-free and two-photon emission, without the free-bound jumps) or `'none'`; the published table has no continuum.
+
+**Ionization parameter.** $U_{\rm S}$ is defined at the edge of the ionized region. The volume average is $\langle U\rangle \approx (9/4)\,U_{\rm S}$, and the `cue` backend defines $U$ at the inner face of the cloud, so equal values of `neb_logU` do not describe the same gas in the two backends.
 
 ## DIG Mixing Backend
 
@@ -182,27 +200,14 @@ Table {ref}`1 <tab-shock-params>` lists the registered parameters.
 
 ## MAPPINGS V Photoionization Backend (Flury+2024)
 
-This backend is withheld in v0.1.0 (the shipped grid is being rebuilt, #2082); the description below documents the implementation that returns after the rebuild.
+**Not available for model building.** `neb={'type': 'mappings'}` and `neb={'type': 'mappings_agn'}` raise an error: half of the stellar grid's H$\beta$ normalizations are missing, and the AGN backend does not connect to the model's disc. Use `cue`, `cloudy` or `gutkin16` for stars, and {ref}`app-agn-nebular` for AGN. This section describes the grids.
 
 The `MappingsPhotoStellar` and `MappingsPhotoAGN` backends implement the MAPPINGS V v5.2.1 photoionization grids from Flury et al. (2024), providing stellar and AGN-ionized nebular emission with homogeneous treatment of abundance patterns and dust depletion. Unlike traditional Cloudy grids (which use scaled-solar abundances), these grids leverage empirical stellar abundance patterns (Nicholls et al. 2017) with Jenkins dust depletion ($F_\star = 0.43$) and CHIANTI v10 atomic data, making them directly comparable to the shock grids ({ref}`app-shock-details`).
 
 The stellar grids are 5D ($\zeta_{\rm O}$, $\log U$, $\log t_{\rm age}$, $\log n_{\rm H}$, SFH mode) with Starburst99 and BPASS v2.2 populations. The AGN grids add $\log M_{\rm BH}$ and $\log(L/L_{\rm Edd})$ axes, normalized by ionizing luminosity rather than $Q_H$. Both include 140 emission lines from UV to far-infrared.
 
 For stellar grids, the line luminosity is: $$L_{\rm line} = \sum_i w_i \cdot Q_{\rm H}(Z_\star, t_i) \cdot
-\frac{L_{\rm line}}{Q_{\rm H}}(\zeta_{\rm O}, \log t_i, \log U, \log n_{\rm H}),$$ where $w_i$ are the CSP mass weights and only young SSP bins ($\log_{10}(t_{\rm age}/{\rm yr}) < 8.0$) contribute. For AGN grids, $Q_H$ is replaced by the ionizing luminosity from the disc model with 5D interpolation. Grids are available from Zenodo (doi:10.5281/zenodo.14140949). Table {ref}`2 <tab-mappings-photo-params>` lists the registered parameters.
-
-(tab-mappings-photo-params)=
-
-| Parameter | Default | Range | Description |
-|:---|:---|:---|:---|
-| `neb_logu` | $-3.0$ | $[-4, -0.5]$ | Ionization parameter |
-| `neb_logn` | $2.0$ | $[1, 4]$ | $\log_{10}(n_{\rm H}/{\rm cm}^{-3})$ |
-| `neb_logz_gas` | stellar | $[-2, 0.5]$ | Gas metallicity $\log_{10}(Z/Z_\odot)$ |
-| *AGN-specific (MappingsPhotoAGN only)* |  |  |  |
-| `agn_logmbh` | $7.0$ | $[4, 7]$ | $\log_{10}(M_{\rm BH}/M_\odot)$ |
-| `agn_logedd` | $-1.0$ | $[-2, -1]$ | $\log_{10}(L/L_{\rm Edd})$ |
-
-: MAPPINGS V photoionization parameters.
+\frac{L_{\rm line}}{Q_{\rm H}}(\zeta_{\rm O}, \log t_i, \log U, \log n_{\rm H}),$$ where $w_i$ are the CSP mass weights and only young SSP bins ($\log_{10}(t_{\rm age}/{\rm yr}) < 8.0$) contribute. For AGN grids, $Q_H$ is replaced by the ionizing luminosity from the disc model with 5D interpolation. Grids are available from Zenodo (doi:10.5281/zenodo.14140949).
 
 ## Parameter support
 
@@ -222,17 +227,15 @@ The installed extents, read from the grid files by `grid_support('neb', <backend
 | Backend | Data file | `neb_logU` | `neb_logZ_gas` |
 |---|---|---|---|
 | `cloudy` | `cloudy_grid_{mist,prsc,pdva,bpss}.h5` | [-4, -1] | [-1.98, 0.2] |
-| `cb19` | `cb19_templates.h5` | [-4, -1.5] | [-3.84, -1.36] |
-| `mappings_agn` | `flury2024_grids.h5` (`agn_oxaf/cpr`) | [-3.5, -0.5] | not registered (see below) |
+| `cb19` | `cb19_templates.h5` | [-4, -1.5] | [-1.99, 0.49] |
+| `gutkin16` | `gutkin16_grid.h5` | [-4, -1] | [-2.15, 0.45] |
 | `cue` | `cue_weights.npz` (trained range, Li et al. 2025, Table 1) | [-4, -1] (extrapolating) | [-2.2, 0.5] (extrapolating) |
 
-The MAPPINGS V stellar backend is withheld in v0.1.0 while its grid is rebuilt (#2082).
-
-`neb_logZ_gas` is log10(Z/Zsun). The `cb19` extent is its 12+log(O/H) axis converted with the backend's solar oxygen abundance. The CB19 nebular grid ships without data, so a `cb19` build refuses before any lookup (see the known limitations page); the extents above are its axes. The MAPPINGS backends take no gas-metallicity key, so `neb_logZ_gas` has no knob there.
+`neb_logZ_gas` is log10(Z/Zsun). The `cb19` extent is its 12+log(O/H) axis converted with the backend's solar oxygen abundance. The CB19 nebular grid ships without data, so a `cb19` build refuses before any lookup (see the known limitations page); the extents above are its axes.
 
 ## Differences from CIGALE's Nebular Module
 
-- **Density.** CIGALE's `ne` selects one of three tabulated electron densities (10, 100 and 1000 cm$^{-3}$). tengri's density axes are hydrogen densities: `gas_logn` ($\log_{10}n_{\rm H}$; the Cue gas parameters above give its range) for the `cue` backend and `neb_log_nH` (grid range 1 to 4) for `cb19`. The `cloudy` grid backend carries no density axis.
+- **Density.** CIGALE's `ne` selects one of three tabulated electron densities (10, 100 and 1000 cm$^{-3}$). tengri's density axes are hydrogen densities: `gas_logn` ($\log_{10}n_{\rm H}$; the Cue gas parameters above give its range) for the `cue` backend and `neb_log_nH` for `cb19` (grid range 1 to 4) and `gutkin16` (2 to 3). The `cloudy` grid backend carries no density axis.
 
 - **Emission-line profile.** The tengri profile is a Gaussian in $\ln\lambda$ of velocity dispersion `eline_sigma_kms` $= 100$ km s$^{-1}$ (the observation's kinematic groups set it per line; see the observation guide), integrated over each wavelength cell of the model grid, whose FWHM is $2.355\,\sigma \approx 235$ km s$^{-1}$. CIGALE broadens each line with a Gaussian of FWHM `lines_width` $= 300$ km s$^{-1}$ by default.
 
