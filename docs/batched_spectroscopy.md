@@ -198,10 +198,10 @@ joint marginal of calibration and lines is exact, so the two marginals are not a
 the other. The combination with fitted lines (`mode="fitted"`) is refused: use
 `"marginalized"` lines with it.
 
-**Per-segment calibration scales.** For a spectrum made of several camera segments, set
-`PolynomialCalibration(..., segments=...)`: either the pixel count of each segment or one
-integer id per pixel, and each segment gets its own free scale in the calibration marginal. A
-galaxy supplies its own ids with `GalaxySpectrum(segment_ids=...)`. Galaxies with different segment
+**Per-segment calibration scales.** For spectra made of several camera segments, give each
+galaxy one integer id per pixel with `GalaxySpectrum(segment_ids=...)`, and each segment gets its
+own free scale in the calibration marginal. The segments always come from the galaxies: a template
+with `PolynomialCalibration(segments=...)` is refused when a galaxy has no `segment_ids`. Galaxies with different segment
 counts form separate buckets. `prior="scale_free"` replaces the Gaussian prior on the
 coefficients with a prior flat in data-flux units; the default is `"gaussian"`.
 
@@ -209,7 +209,8 @@ coefficients with a prior flat in data-flux units; the default is `"gaussian"`.
 log-normal prior on the mean calibration multiplier q over a window, and q enters the fit as one
 sampled latent, `cal_log_q`. `scale_window=(lo, hi)` [Angstrom] sets the window; the default
 is the segment that holds the r band's effective wavelength. `GalaxySpectrum(cal_scale_prior=...)`
-sets the prior galaxy by galaxy.
+replaces the template's prior for one galaxy; the template must have a `scale_prior` for it to apply,
+and is refused otherwise.
 
 ## Correlated noise
 

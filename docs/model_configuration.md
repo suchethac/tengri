@@ -738,7 +738,7 @@ The remaining options need `marginalize=True`:
 - `scale_prior`: `(log10_center, sigma_dex)`, a log-normal prior on the mean multiplier `q` over a window. It adds one sampled parameter, `cal_log_q = ln q`. A Gaussian in `q` itself at 0.3 dex puts 7 % of its mass at `q < 0` and is much stronger on the high side, which is why the log-normal is the form.
 - `scale_window`: `(lo, hi)` [Angstrom] inside the grid over which `q` is averaged. Default: every fitted pixel of the segment that contains the r band's effective wavelength (6231 Angstrom). Needs `scale_prior`.
 
-On the batched path `GalaxySpectrum(segment_ids=..., cal_scale_prior=...)` gives each galaxy its own layout and prior.
+On the batched path the segments come from each galaxy's `GalaxySpectrum(segment_ids=...)`. `GalaxySpectrum(cal_scale_prior=...)` replaces the template's `scale_prior` for one galaxy, and is refused when the template has none.
 
 ## III. Round-trip: configuration serialization
 
