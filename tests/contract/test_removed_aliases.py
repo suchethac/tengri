@@ -31,3 +31,11 @@ def test_removed_aliases_refused(name, module, expected_error):
     """Removed aliases must be refused, not merely deprecated."""
     with pytest.raises(expected_error):
         getattr(__import__(module, fromlist=[name]), name)
+
+
+def test_tutorial_alias_refused():
+    """tengri.tutorial('fast_vs_exact') must fail like any unknown topic."""
+    from tengri import tutorial
+
+    with pytest.raises(KeyError, match="Unknown tutorial 'fast_vs_exact'"):
+        tutorial("fast_vs_exact")

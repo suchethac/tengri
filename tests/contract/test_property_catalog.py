@@ -170,6 +170,27 @@ class TestLegacyPathAgreement:
         print(f"Legacy path max relative diff (stellar_mass): {max_rel_diff:.2e}")
         assert max_rel_diff < 1e-6, f"Legacy mismatch: {max_rel_diff}"
 
+    def test_legacy_quantities_agree_with_catalog(self, base_model):
+        """_predict_sfh_quantities and _predict_sed_quantities agree with predict_properties.
+
+        These internal methods are used by Posterior.derived and other legacy routes.
+        They must be bit-equal to the orchestrator's predict_properties surface.
+        """
+        params = base_model.spec.sample(jax.random.PRNGKey(100))
+        props = base_model.predict_properties(params)
+
+        checked = 0
+        for method_name in ("_predict_sfh_quantities", "_predict_sed_quantities"):
+            method = getattr(base_model, method_name)
+            res = method(params)
+            for field in res._fields:
+                assert field in props, field
+                np.testing.assert_allclose(
+                    getattr(res, field), props[field], rtol=1e-10, atol=1e-12, err_msg=field
+                )
+                checked += 1
+        assert checked >= 20, f"Too few properties checked: {checked}"
+
 
 class TestJITCompatibility:
     """Test 3: JIT/vmap/grad compatibility."""

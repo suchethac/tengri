@@ -21,7 +21,7 @@ phase () {
 
 phase J_joint_obs_constraint_run_K1 \
     env JAX_PLATFORMS=cpu VI_BENCHMARK_TIMEOUT=7200 WORKER_MEM_LIMIT_GB=30 \
-        .venv/bin/python scripts/benchmark_vi_xlarge.py \
+        .venv/bin/python bench/scripts/benchmark_vi_xlarge.py \
         --joint-obs --noise-frac 0.05 --ks 1 \
         --ns 4,8,16,32,64,128,256,512,1024
 

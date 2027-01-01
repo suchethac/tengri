@@ -173,6 +173,13 @@ Spectroscopy
    :members:
    :show-inheritance:
 
+Polynomial calibration
+----------------------
+
+.. autoclass:: tengri.PolynomialCalibration
+   :members:
+   :show-inheritance:
+
 Line treatment
 --------------
 

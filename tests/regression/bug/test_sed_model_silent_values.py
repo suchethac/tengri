@@ -5,9 +5,9 @@ Each test pins one site where a missing or mis-merged input fell back to a
 default instead of failing. The shared symptom is a plausible float out of a
 path that should have refused:
 
-* The private ``_predict_obs_sed(free_params)``, the raw route behind
-  ``predict().obs_sed()``, does not merge Fixed values, so a Fixed DLA
-  redshift silently became 0 and the absorber sat at the source redshift.
+* ``predict_obs_sed(free_params)``, since removed, did not merge Fixed values, so
+  a Fixed DLA redshift silently became 0 and the absorber sat at the source
+  redshift. ``predict().obs_sed()`` is held to the same check.
 * ``_representative_redshift`` returned the placeholder redshift in catalog
   mode, where the real redshift is per galaxy and the catalog range is the
   honest summary.
@@ -22,7 +22,6 @@ References
 
 from __future__ import annotations
 
-import jax
 import numpy as np
 import pytest
 
@@ -56,20 +55,20 @@ def test_predict_obs_sed_honors_fixed_dla_redshift(synthetic_ssp_wide, synthetic
     With dla_z=2.0 and a source at z=3.0, the absorber sits at 2.0. Dropping the
     Fixed value puts it at the source redshift, a different SED with no error.
     """
-    model = _build(
-        synthetic_ssp_wide,
-        synthetic_tophat_obs,
-        redshift=Fixed(3.0),
-        igm={"type": "inoue", "dla": {"log_n_hi": Fixed(21.0), "z": Fixed(2.0)}},
-    )
-    free = dict(model.spec.sample(jax.random.PRNGKey(1)))
-    full = {**model.spec.get_fixed_values(), **free}
 
-    explicit = np.asarray(model._predict_obs_sed(full).sed)
-    current = np.asarray(model.predict(free).obs_sed())
-    np.testing.assert_allclose(current, explicit, rtol=1e-10)
-    at_source = np.asarray(model._predict_obs_sed({**full, "dla_z": 3.0}).sed)
-    assert np.max(np.abs(at_source - explicit)) > 1e-3 * np.max(explicit)
+    def obs_sed(dla_z, params):
+        model = _build(
+            synthetic_ssp_wide,
+            synthetic_tophat_obs,
+            redshift=Fixed(3.0),
+            igm={"type": "inoue", "dla": {"log_n_hi": Fixed(21.0), "z": dla_z}},
+        )
+        return np.asarray(model.predict(params).obs_sed())
+
+    fixed = obs_sed(Fixed(2.0), {})
+    np.testing.assert_allclose(fixed, obs_sed(Uniform(1.0, 3.0), {"dla_z": 2.0}), rtol=1e-10)
+    at_source = obs_sed(Fixed(3.0), {})
+    assert np.max(np.abs(at_source - fixed)) > 1e-2 * np.max(fixed)
 
 
 def test_representative_redshift_is_catalog_midpoint(synthetic_ssp_wide, synthetic_tophat_obs):

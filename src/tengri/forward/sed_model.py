@@ -1338,7 +1338,7 @@ def _validate_nebular_lines_in_spectrum(spec, observation) -> None:
     ValueError
         If ``publish_line_fraction`` is set with DIG active, or
         ``nebular_lines=False`` is requested without the Cue fraction or with a
-        dust model that leaves ``sed_nebular`` unattenuated.
+        dust model outside ``_DUST_MODELS_FOR_NEBULAR_LINES_OFF``.
     """
     from tengri.components.nebular.nebular_grid_precompute import _dig_may_be_active
     from tengri.observation.observation import NEBULAR_LINES_OFF_NEEDS_FRACTION
@@ -4133,8 +4133,8 @@ class SEDModel(_ModelRuntime):
         self._init_instrument(spec, observation)
 
         # ── Observation calibration coefficients ──────────────────
-        # ``cal_c1..cN`` are dynamic, their count is the spectroscopy
-        # ``calibration_order``, so, unlike the static noise params, they cannot
+        # ``cal_c1..cN`` are dynamic, their count is the spectroscopy's
+        # ``PolynomialCalibration.order``, so, unlike the static noise params, they cannot
         # be declared in a ``components/*/_params.py`` that ``_build_param_map``
         # auto-derives. They are consumed as-is by the calibration polynomial, so
         # register plain identity mappings here (#1031: previously the auto-merged
@@ -6290,8 +6290,8 @@ class SEDModel(_ModelRuntime):
         """Identity param-map entries for spectroscopic calibration coefficients.
 
         Returns ``{cal_cN: (cal_cN, 1.0, 0.0)}`` for each coefficient the
-        spectroscopy config declares (``calibration_order`` of them); empty when
-        there is no spectroscopy or no calibration. The polynomial consumes the
+        spectroscopy config samples (``PolynomialCalibration.order`` of them); empty when
+        there is no spectroscopy or no sampled calibration. The polynomial consumes the
         coefficients directly, so the mapping is a pure identity.
         """
         if observation is None or not observation.can_do_spectroscopy:

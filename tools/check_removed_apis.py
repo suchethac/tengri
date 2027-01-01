@@ -110,7 +110,6 @@ EXCLUDE_FILES = frozenset(
         "tests/regression/bug/test_bug_4233_positional_columns.py",
         "tests/regression/bug/test_bug_params_override_redshift_rebuilds_tables.py",
         "tests/regression/test_issue_1316_fit_batch_recompile.py",
-        "tests/unit/forward/test_fit_batch_alias.py",
     }
 )
 
@@ -418,6 +417,28 @@ _REMOVED_TENGRI_NAMES = {
         "`tengri.skirtor_analytic` was removed -- use `tengri.components.agn.skirtor_sed`"
     ),
     "fit_batch": _FIT_BATCH_REASON,
+    # Removed in #3547 (2026-12-24): no deprecated aliases ship in v0.x
+    "Provenance": "`tengri.Provenance` was removed -- use `tengri.FitRecord`",
+    "DerivedBundle": "`tengri.DerivedBundle` was removed -- use `tengri.protocols.DerivedState`",
+    "PipelineContractError": (
+        "`tengri.PipelineContractError` was removed -- use `tengri.protocols.ComponentIOError`"
+    ),
+    "PipelineState": "`tengri.PipelineState` was removed -- use `tengri.protocols.ForwardState`",
+    "ModelConfig": (
+        "`tengri.ModelConfig` was removed -- use `tengri.config.settings.SEDModelConfig`"
+    ),
+    "cat3d_wind_analytic": (
+        "`tengri.cat3d_wind_analytic` was removed -- use `tengri.components.agn.cat3d_wind_sed`"
+    ),
+    "fritz_analytic": (
+        "`tengri.fritz_analytic` was removed -- use `tengri.components.agn.fritz_sed`"
+    ),
+    "silva04_analytic": (
+        "`tengri.silva04_analytic` was removed -- use `tengri.components.agn.silva04_sed`"
+    ),
+    "skirtor_analytic": (
+        "`tengri.skirtor_analytic` was removed -- use `tengri.components.agn.skirtor_sed`"
+    ),
     "presets": (
         "`tengri.presets` was removed (#3547) -- curated starting points live in "
         "`tengri.recipes`; list them with `tengri.list_recipes()`"
@@ -552,6 +573,20 @@ _REMOVED_SED_MODEL_METHODS = {
     ),
 }
 
+#: Methods that take the call-time ``approx=`` flag, which was spelled ``fast=``.
+_APPROX_METHODS = frozenset(
+    {
+        "photometry",
+        "magnitudes",
+        "spectrum",
+        "observables",
+        "spectra",
+        "predict_spectral_indices",
+        "measure_line_fluxes",
+    }
+)
+_FAST_KEYWORD_REASON = "`fast=` was removed (#3547) -- the keyword is `approx=`"
+
 #: The Gyr timing prior is a Fixed-only alias since #2748; the wording mirrors
 #: ``check_free_gyr_alias`` in src/tengri/parameters/timing.py.
 #: Spellings of the Gyr timing prior: the flat name, and the ``sfh`` group short name.
@@ -675,6 +710,12 @@ def _scan_removed_names(tree: ast.AST):
                 yield node.lineno, _PRECOMPUTE_METHOD_REASON
             if isinstance(fn, ast.Attribute) and fn.attr in _REMOVED_SED_MODEL_METHODS:
                 yield node.lineno, _REMOVED_SED_MODEL_METHODS[fn.attr]
+            if (
+                isinstance(fn, ast.Attribute)
+                and fn.attr in _APPROX_METHODS
+                and any(kw.arg == "fast" for kw in node.keywords)
+            ):
+                yield node.lineno, _FAST_KEYWORD_REASON
             for kw in node.keywords:
                 # The Gyr spelling as a keyword of any call (Parameters, build, dict).
                 if kw.arg in _GYR_PRIOR_KEYS and _is_free_gyr_prior(kw.value):
