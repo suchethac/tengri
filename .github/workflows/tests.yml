@@ -1107,12 +1107,18 @@ jobs:
         with:
           path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
           key: ssp-mist_c3k_hr_noNE-v1
+      - name: Put the JAX compile cache in its own folder
+        # The cache action fails on a folder with more than about 125,000 files directly
+        # inside it, so it is given the parent of the compile cache.
+        run: |
+          mkdir -p "$HOME/.cache/tengri_jax/cache"
+          echo "TENGRI_JAX_CACHE_DIR=$HOME/.cache/tengri_jax/cache" >> "$GITHUB_ENV"
       # Every grid the examples need except the default SSP is committed (#1146). The
       # default SSP is not, so it is fetched above (#3465).
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: gallery_jax_cache
         with:
-          path: ~/.cache/tengri_jax_cache
+          path: ~/.cache/tengri_jax
           key: jax-gallery-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('src/tengri/**/*.py') }}
           restore-keys: jax-gallery-${{ runner.os }}-${{ matrix.shard }}-
       - name: Execute the gallery
@@ -1120,6 +1126,9 @@ jobs:
           JAX_PLATFORMS: cpu
           MPLBACKEND: Agg
         run: python tools/run_gallery_examples.py --shard ${{ matrix.shard }}/4
+      - name: Count the files in the JAX compile cache
+        if: always() && steps.gallery_jax_cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: find "$HOME/.cache/tengri_jax/cache" -type f | wc -l; du -sh "$HOME/.cache/tengri_jax"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         # `actions/cache` skips its implicit post-save when a job fails, so a cache
         # can never warm on a job that is ever red (the trap from #1055). Save
@@ -1128,7 +1137,7 @@ jobs:
         # would add a 120 MB entry per source change to a quota already full.
         if: always() && steps.gallery_jax_cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         with:
-          path: ~/.cache/tengri_jax_cache
+          path: ~/.cache/tengri_jax
           key: ${{ steps.gallery_jax_cache.outputs.cache-primary-key }}
 
   smoke:
@@ -1544,10 +1553,16 @@ jobs:
       # again and the snapshot went stale for as long as neither changed.
       - id: week
         run: echo "w=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - name: Put the JAX compile cache in its own folder
+        # The cache action fails on a folder with more than about 125,000 files directly
+        # inside it, so it is given the parent of the compile cache.
+        run: |
+          mkdir -p "$HOME/.cache/tengri_jax/cache"
+          echo "TENGRI_JAX_CACHE_DIR=$HOME/.cache/tengri_jax/cache" >> "$GITHUB_ENV"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: jax_cache
         with:
-          path: ~/.cache/tengri_jax_cache
+          path: ~/.cache/tengri_jax
           key: tengri-jax-test-${{ matrix.shard }}-${{ hashFiles('pyproject.toml') }}-jax${{ steps.jaxver.outputs.v }}-${{ steps.week.outputs.w }}
           # The regression-a1/a2/a3 shards (split from regression-a, #2908/#2909) fall
           # back to the old shard's snapshot, which compiled the same tests, until
@@ -1638,10 +1653,13 @@ jobs:
         # It bounds total wall clock; the per-test `--timeout=600` above is what
         # catches a real hang.
         timeout-minutes: ${{ matrix.timeout }}
+      - name: Count the files in the JAX compile cache
+        if: always() && steps.jax_cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: find "$HOME/.cache/tengri_jax/cache" -type f | wc -l; du -sh "$HOME/.cache/tengri_jax"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: always() && steps.jax_cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         with:
-          path: ~/.cache/tengri_jax_cache
+          path: ~/.cache/tengri_jax
           key: ${{ steps.jax_cache.outputs.cache-primary-key }}
 
   # The ONE context branch protection should require. Everything else advisory.
@@ -2059,10 +2077,16 @@ jobs:
         run: echo "v=$(python -c "from importlib.metadata import version; print(version('jax'))")" >> "$GITHUB_OUTPUT"
       - id: week
         run: echo "w=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - name: Put the JAX compile cache in its own folder
+        # The cache action fails on a folder with more than about 125,000 files directly
+        # inside it, so it is given the parent of the compile cache.
+        run: |
+          mkdir -p "$HOME/.cache/tengri_jax/cache"
+          echo "TENGRI_JAX_CACHE_DIR=$HOME/.cache/tengri_jax/cache" >> "$GITHUB_ENV"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: jax_cache
         with:
-          path: ~/.cache/tengri_jax_cache
+          path: ~/.cache/tengri_jax
           key: tengri-jax-test-${{ matrix.shard }}-${{ hashFiles('pyproject.toml') }}-jax${{ steps.jaxver.outputs.v }}-${{ steps.week.outputs.w }}
           restore-keys: |
             tengri-jax-test-${{ matrix.shard }}-${{ hashFiles('pyproject.toml') }}-
@@ -2355,7 +2379,7 @@ jobs:
           key: cloudy-grid-mist-fsps-v4.0-v1
       # Persist the JAX/XLA compilation cache across slow-tier runs.
       # `import tengri` auto-enables the on-disk cache
-      # (~/.cache/tengri_jax_cache), but ephemeral runners start cold, so
+      # (~/.cache/tengri_jax/cache), but ephemeral runners start cold, so
       # every run re-paid the full VI/geoVI compile bill (the majority of
       # tests/inference wall-clock). Entries are keyed internally by
       # jaxlib version + XLA program hash, so a stale restore after a JAX
@@ -2376,10 +2400,16 @@ jobs:
       # depended only on pyproject.toml and JAX left the snapshot stale.
       - id: week
         run: echo "w=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - name: Put the JAX compile cache in its own folder
+        # The cache action fails on a folder with more than about 125,000 files directly
+        # inside it, so it is given the parent of the compile cache.
+        run: |
+          mkdir -p "$HOME/.cache/tengri_jax/cache"
+          echo "TENGRI_JAX_CACHE_DIR=$HOME/.cache/tengri_jax/cache" >> "$GITHUB_ENV"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: jax_cache
         with:
-          path: ~/.cache/tengri_jax_cache
+          path: ~/.cache/tengri_jax
           key: tengri-jax-${{ matrix.suite }}-${{ matrix.part && format('{0}', matrix.part) || 'all' }}-${{ hashFiles('pyproject.toml') }}-jax${{ steps.jaxver.outputs.v }}-${{ steps.week.outputs.w }}
           restore-keys: |
             tengri-jax-${{ matrix.suite }}-${{ matrix.part && format('{0}', matrix.part) || 'all' }}-${{ hashFiles('pyproject.toml') }}-
@@ -2412,6 +2442,9 @@ jobs:
             python tools/ci_pytest_per_file.py ${{ matrix.paths }} -m 'slow and not population_fit and not vi and not weekly' ${{ matrix.ignore }} ${{ matrix.select }} ${{ matrix.each_test }}
           fi
         timeout-minutes: ${{ matrix.timeout }}
+      - name: Count the files in the JAX compile cache
+        if: always() && steps.jax_cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: find "$HOME/.cache/tengri_jax/cache" -type f | wc -l; du -sh "$HOME/.cache/tengri_jax"
       # The slow contract tests are NOT run here. They run in the
       # `contract` entry (paths include tests/contract, `-m slow`), except
       # test_agn_wildcard_measured_liveness.py, test_log10_scale_zero_standin.py and
@@ -2423,7 +2456,7 @@ jobs:
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: always() && steps.jax_cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         with:
-          path: ~/.cache/tengri_jax_cache
+          path: ~/.cache/tengri_jax
           key: ${{ steps.jax_cache.outputs.cache-primary-key }}
 
   # Cross-validation against FSPS / CIGALE / bagpipes / AGNfitter / Synthesizer.
@@ -2526,10 +2559,16 @@ jobs:
       # the nightly re-saves the snapshot.
       - id: week
         run: echo "w=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - name: Put the JAX compile cache in its own folder
+        # The cache action fails on a folder with more than about 125,000 files directly
+        # inside it, so it is given the parent of the compile cache.
+        run: |
+          mkdir -p "$HOME/.cache/tengri_jax/cache"
+          echo "TENGRI_JAX_CACHE_DIR=$HOME/.cache/tengri_jax/cache" >> "$GITHUB_ENV"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: jax_cache
         with:
-          path: ~/.cache/tengri_jax_cache
+          path: ~/.cache/tengri_jax
           key: tengri-jax-crossval-${{ hashFiles('pyproject.toml') }}-jax${{ steps.jaxver.outputs.v }}-${{ steps.week.outputs.w }}
           restore-keys: |
             tengri-jax-crossval-${{ hashFiles('pyproject.toml') }}-
@@ -2566,7 +2605,6 @@ jobs:
           exit $status
         env:
           JAX_PLATFORMS: cpu
-          TENGRI_JAX_CACHE_DIR: ~/.cache/tengri_jax_cache
       - name: Verify the per-file runs covered the whole tier
         if: always()
         env:
@@ -2606,8 +2644,11 @@ jobs:
         with:
           name: crossval-test-results
           path: crossval-results/
+      - name: Count the files in the JAX compile cache
+        if: always() && steps.jax_cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: find "$HOME/.cache/tengri_jax/cache" -type f | wc -l; du -sh "$HOME/.cache/tengri_jax"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: always() && steps.jax_cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         with:
-          path: ~/.cache/tengri_jax_cache
+          path: ~/.cache/tengri_jax
           key: ${{ steps.jax_cache.outputs.cache-primary-key }}
