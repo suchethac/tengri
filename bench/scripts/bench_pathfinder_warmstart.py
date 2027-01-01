@@ -17,13 +17,13 @@ jax.config.update("jax_enable_x64", True)
 
 from pathlib import Path
 
-from tengri.components.sps.dsps_wrapper import load_ssp_data
+from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 from tengri.forward.sed_model import SEDModel
 from tengri.inference.fitter import Fitter
 from tengri.parameters.parameters import Parameters
 from tengri.parameters.priors import Uniform
 
-_DATA = Path(__file__).resolve().parents[1] / "data"
+_DATA = Path(__file__).resolve().parents[2] / "data"
 _SSP = _DATA / "ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5"
 
 

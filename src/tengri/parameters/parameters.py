@@ -64,6 +64,7 @@ import jax.numpy as jnp
 
 from tengri._cache_keys import KeyPolicy, content, derive_key, exclude
 from tengri._display import _display
+from tengri.components.igm._models import DEFAULT_IGM_MODEL
 from tengri.config.exceptions import AdvisoryWarning, ConfigError, ParameterError
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
 from tengri.parameters._aliases import (
@@ -398,7 +399,7 @@ class Parameters:
     **IGM Settings**
 
     apply_igm : bool
-        Apply Inoue+2014 IGM absorption.  Default: ``True``.
+        Apply IGM absorption with ``igm_model`` (default ``'asada25'``).  Default: ``False``.
 
     **Metallicity Settings**
 
@@ -616,10 +617,10 @@ class Parameters:
         # Pop apply_igm if it's in kwargs (derived from igm dict in parse_groups)
         # In the new API, IGM activation is derived from the igm group.
         self.apply_igm = kwargs.pop("apply_igm", False)
-        # IGM transmission model: 'inoue' (default), 'madau', or 'meiksin06'.
+        # IGM transmission model: 'asada25' (default), 'inoue', 'madau', or 'meiksin06'.
         # Stored as a structural setting so the grammar-layer choice
         # propagates through to :meth:`SEDModel._init_igm` (#344, #440).
-        self.igm_model = kwargs.pop("igm_model", "inoue")
+        self.igm_model = kwargs.pop("igm_model", DEFAULT_IGM_MODEL)
 
         # Pop private grammar flags before any user-facing bookkeeping
         grammar_validated = bool(kwargs.pop("_grammar_validated", False))

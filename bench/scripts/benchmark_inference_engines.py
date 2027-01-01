@@ -50,7 +50,7 @@ def build_scenario_fitter(spec_kwargs, true_params, snr=20.0, key=None):
     if key is None:
         key = jr.PRNGKey(42)
 
-    data_dir = Path(__file__).resolve().parents[1] / "data"
+    data_dir = Path(__file__).resolve().parents[2] / "data"
     ssp_file = data_dir / "ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5"
     if not ssp_file.is_file():
         return None

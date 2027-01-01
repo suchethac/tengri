@@ -27,7 +27,7 @@ that identical parameter choices produce equivalent SEDs (parity test via
 | **Dust attenuation ISM** | Calzetti (same) | `DustConfig.law_diff` | `"calzetti"` or `None` | `Calzetti_2000` | If `None`, defaults to `law_bc` |
 | **Dust emission** | DL14 (Draine-Li 2014) | `DustConfig.emission` | `"draine_li2014"` | `Draine_2014` | |
 | **Dust emission geometry** | Optically thin (default) | (implicit in `DL14`) | n/a | n/a | Dust temperature T_dust computed from radiation field; U_min=1.0 (solar neighborhood) |
-| **IGM absorption** | Inoue+2014 | `MultiwavelengthConfig.igm_model` | `"inoue"` | `Inoue_2014` | IGM transmission applied to observed-frame wavelengths; _avoid_ rest-frame passband (P-20) |
+| **IGM absorption** | Inoue+2014 mean IGM plus the Asada+2025 Lyman-alpha damping wing | `MultiwavelengthConfig.igm_model` | `"asada25"` | `Inoue_2014, Asada_2025` | IGM transmission applied to observed-frame wavelengths; _avoid_ rest-frame passband (P-20). The wing is zero at z ≤ 5.8, ramps to full strength at z = 6, and is the published relation from z = 6 (calibrated at z ≥ 6); `igm={'type': 'inoue'}` selects Inoue+2014 alone. |
 | **Nebular emission** | CLOUDY grids (Byler+17) | `NebularConfig.backend` | `"cloudy"` / `"cue"` | `Byler_2017` / `Li_2024a` | synthesizer uses `NebularGrid` (CLOUDY+Byler); tengri uses Cue NN emulator (equivalent via validation) |
 | **Nebular metallicity** | SSP Z; grid-dependent | `neb_logZ_gas` via `Parameters` | `Fixed(-0.3)` | n/a | Synthesizer uses CLOUDY grid axis log(Z); tengri param is log10(Z_gas/Zsun) (grain-depleted; P-6) |
 | **Nebular ionization** | log10(U) = -3.0 (HII region) | `neb_logU` | `Fixed(-3.0)` | n/a | synthesizer's NebularEmission default |
@@ -163,10 +163,11 @@ Each parameter below can be passed to `Parameters(sfh_dpl_alpha=...)` or set via
   explicit L_bol (erg/s) and M_BH (M_sun) → L_Edd formula.
 
 ### IGM Transmission at Extreme Redshift
-- **Question**: Asada et al. 2025 (IGM model "asada") adds circumgalactic medium (CGM) absorption
-  at z ≥ 6 (reionization era). Synthesizer integration status unclear.
-- **Action**: If `MultiwavelengthConfig.igm_model="asada"` is supported, validate high-z transmission
-  (z=7) returns T ≤ 1 and differs from Inoue14 at extreme z (test_A24_transmission_high_z mirror).
+- **Question**: Asada et al. 2025 (IGM model "asada25") adds circumgalactic medium (CGM) absorption
+  at z ≥ 6 (reionization era); it is tengri's default IGM model. Synthesizer integration status unclear.
+- **Action**: Validate high-z transmission (z=7) returns T ≤ 1 and differs from Inoue14 at extreme z
+  (test_A24_transmission_high_z mirror). Note tengri's published-relation ramp starts at z = 5.8,
+  below the z ≥ 6 calibration range; the ramp is tengri's own, not synthesizer's.
 
 ### Emission Line Velocity Dispersion
 - **Question**: Tengri parameters `eline_sigma_kms` and `eline_delta_v_kms` (broadening + offset).
@@ -196,7 +197,7 @@ Each parameter below can be passed to `Parameters(sfh_dpl_alpha=...)` or set via
 | **Nebular** | `NebularConfig.backend` | ✓ Exists | `"off"` default; set to `"cue"` or `"cloudy"` |
 | | `NebularConfig.grid_path` | ✓ Exists (conditional) | Required only if backend=`"cloudy"` |
 | **Multi-wavelength** | `MultiwavelengthConfig.apply_igm` | ✓ Exists | `True` default ✓ |
-| | `MultiwavelengthConfig.igm_model` | ✓ Exists | `"inoue"` default ✓ |
+| | `MultiwavelengthConfig.igm_model` | ✓ Exists | `"asada25"` default ✓ |
 | | `MultiwavelengthConfig.radio` | ✓ Exists | `False` default ✓ |
 | | `MultiwavelengthConfig.xray` | ✓ Exists | `False` default ✓ |
 | **AGN** | `agn_model` | ✗ **Needs map** | Must document valid names (e.g., `"unified_nlr_blr"`) and register in `components/agn/unified.py` |
