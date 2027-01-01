@@ -9,7 +9,7 @@ integrated out analytically.
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -18,6 +18,9 @@ from jax.scipy.linalg import solve_triangular
 from tengri.observation.banded import BandedMatrix, banded_forward_substitution
 from tengri.observation.noise import multivariate_student_t_log_density, student_t_log_density
 from tengri.utils.scale import diag_gaussian_log_normalization
+
+if TYPE_CHECKING:
+    from jaxtyping import Array, Float, Shaped
 
 #: Iteratively-reweighted least-squares steps of the Student-t mode, fixed so the marginal has
 #: a static shape under jit. The objective stops changing by more than 1e-10 nat after at most
@@ -71,28 +74,28 @@ class MarginalResult(NamedTuple):
         describe. ``None`` for the Gaussian marginal.
     """
 
-    log_like: jnp.ndarray
-    coef_hat: jnp.ndarray
-    coef_cov: jnp.ndarray
-    log_det_cov: jnp.ndarray
-    weight_change: jnp.ndarray | None = None
-    start_gap: jnp.ndarray | None = None
-    n_data: jnp.ndarray | None = None
+    log_like: Float[Array, ""]
+    coef_hat: Float[Array, " k"]
+    coef_cov: Float[Array, " k k"]
+    log_det_cov: Float[Array, ""]
+    weight_change: Float[Array, ""] | None = None
+    start_gap: Float[Array, ""] | None = None
+    n_data: Float[Array, ""] | None = None
 
 
 def marginalize_linear_nuisance(
-    data: jnp.ndarray,
-    model0: jnp.ndarray,
-    design: jnp.ndarray,
+    data: Float[Array, " n"],
+    model0: Float[Array, " n"],
+    design: Float[Array, " n k"],
     *,
-    sigma: jnp.ndarray | None = None,
+    sigma: Float[Array, " n"] | None = None,
     chol_lower: BandedMatrix | None = None,
-    pix_mask: jnp.ndarray | None = None,
-    prior_mean: jnp.ndarray | None = None,
-    prior_precision: jnp.ndarray | None = None,
-    col_mask: jnp.ndarray | None = None,
+    pix_mask: Shaped[Array, " n"] | None = None,
+    prior_mean: Float[Array, " k"] | None = None,
+    prior_precision: Float[Array, " k k"] | None = None,
+    col_mask: Shaped[Array, " k"] | None = None,
     scale: float | jnp.ndarray | None = None,
-    flat_mask: jnp.ndarray | None = None,
+    flat_mask: Shaped[Array, " k"] | None = None,
     dof: float | jnp.ndarray | None = None,
 ) -> MarginalResult:
     r"""Integrate linear nuisance coefficients out of a Gaussian data model in closed form.
