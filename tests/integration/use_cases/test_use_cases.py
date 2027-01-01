@@ -44,8 +44,12 @@ def _judged(record: dict, case, check) -> list[str]:
 
 
 @pytest.mark.parametrize("case", [_param(case, "fit") for case in CASES])
-def test_fit(case):
-    assert _judged(_record(case.name), case, check_fit) == []
+def test_fit(case, capsys):
+    record = _record(case.name)
+    # The budgets in cases.py are re-baselined from this line of the CI log.
+    with capsys.disabled():
+        print(f"\n{case.name}: CPU {record['cpu_seconds']:.1f} s (child process)")
+    assert _judged(record, case, check_fit) == []
 
 
 @pytest.mark.parametrize("case", [_param(case, "posterior") for case in CASES])
