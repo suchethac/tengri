@@ -4,7 +4,8 @@
 The Synthesizer AGN test grids cover log Z = [-3, -2] while the declared default is
 solar (-1.8477). Line strengths from outside the Cloudy grid are not extrapolated.
 The other axes (ionization, density, black hole mass, Eddington ratio) are declared from
-the same file, so a value outside them warns too (#4469).
+the same file, so a value outside them warns too (#4469), and is held the same way
+(#4759, ``tests/regression/bug/test_bug_4759_synthesizer_held_at_grid_edge.py``).
 The backend and its grid are synthetic, so nothing here needs the downloaded files.
 """
 
