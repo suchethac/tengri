@@ -1095,7 +1095,13 @@ save_fig("synthesizer_07_panchromatic.png")
 # Stars and gas have the same absolute metallicity in both codes, so the two populations
 # supply the same number of ionizing photons (within 1%). tengri's Hβ is still about 1.6 times
 # Synthesizer's, because Cue emits more Hβ per photon. Cue is within 2% of the Case B value (Osterbrock &
-# Ferland 2006, at 10⁴ K) and Synthesizer's Cloudy grid is below it. This page does not establish why.
+# Ferland 2006, at 10⁴ K) and Synthesizer's Cloudy grid is 36% below it. The grid's Cloudy models contain
+# Orion-type dust grains, which absorb ionizing photons before the gas can. The loss follows the dust
+# content: for this population the grid's Hβ per photon is 1.01 of Case B at Z = 0.002, 0.81 at Z = 0.01,
+# 0.64 at Z = 0.02 and 0.42 at Z = 0.04. No ionizing photons leave the modeled cloud, and dust absorbs at
+# most about a tenth of the Hβ on its way out at Z = 0.02. In tengri the same loss is the nebular parameter
+# `fdust_frac`, the fraction of ionizing photons absorbed by dust inside H II regions. It is 0 here, so the
+# two Hβ luminosities describe different nebulae and are not expected to agree.
 #
 # **Caveat:** the ionization parameters are different quantities. Synthesizer's U
 # (`calculate_U_from_Q`) is the volume-averaged value, three times the Strömgren-
