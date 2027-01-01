@@ -2903,6 +2903,30 @@ for _c, _name in [(6564.61, "Hα"), (5008.24, "[O III]"), (4862.68, "Hβ")]:
 # (3.416, 5.499, 6.085). The cell shows that the response depends on the ionizing
 # shape; it does not by itself reproduce CIGALE's values, whose logU is defined
 # at a different radius (§8).
+#
+# **The [O II]/Hβ gap is a gas temperature gap.** At logU = −3 and Z_gas = 0.02
+# tengri's [O II]/Hβ is 2.999 and CIGALE's is 0.627. The [N II] 5755/(6548+6584)
+# ratio measures the temperature of the gas that emits both [N II] and [O II], and
+# it gives 7830 K for Cue and 5950 K for CIGALE's grid. [O II] 3727 is excited
+# from 3.3 eV above the ground state, so that difference alone raises [O II]/Hβ by
+# 5.3×. The O⁺ abundance that remains after the temperature is divided out is
+# 0.91× CIGALE's, and the N⁺ abundance is 0.94×: the two codes ionize the gas
+# alike and heat it differently. (Low-density, single-zone estimates.)
+#
+# Two inputs do not explain it. The ionizing spectrum: CIGALE's grid uses BC03 with
+# a constant star formation rate over 10 Myr (Villa-Vélez et al. 2021), and Cue fed
+# a 10 Myr old population gives 7790 K and 3.03. The ionization parameter: moving
+# Cue's logU from −3.5 to −2.5 changes its temperature only from 7760 K to 8050 K.
+#
+# The likely cause is the gas-phase metal content, which sets the cooling. CIGALE's
+# grid does not remove metals onto dust grains (Villa-Vélez et al. 2021).
+# Cue removes them with fixed depletion factors, 0.22 dex for oxygen and 0.30 dex
+# for carbon (Li et al. 2025). The Gutkin et al. (2016) grid shows the size of such
+# an effect at Z = 0.02, logU = −3 and solar C/O: [O II]/Hβ is
+# 0.84, 1.95 and 2.72 as the dust-to-metal mass ratio goes from 0.1 to 0.3 to 0.5.
+# This is an inference from a third grid; neither code was rerun with the other's
+# abundances. For a metal-rich galaxy at low logU, expect the two codes to return
+# different gas metallicities from the same [O II] flux.
 
 # %%
 _m_8b = SEDModel.build(
@@ -5700,7 +5724,7 @@ plt.show()
 # | 6 | dust IR | 10–100 μm energy-weighted 1.011×; `L_absorbed` 1.0116× `dust.luminosity`; energy balance residual 0; §6c 8–1000 μm medians 1.0112–1.0143×, worst filter 1.044× (`dl2007`, qpah = 4.58); `dl2014` as dust emission alone 1.0123×, 1.0120×, 1.0120× at α = 1, 2, 3 with no band outside 5 %; `schreiber2016` 1.0118–1.0119× |
 # | 6d | dust IR, `mbb` | dust emission alone, 8–1000 μm medians 1.0109×, 1.0114×, 1.0115× at T = 25, 35, 50 K with `graybody` (worst filter 1.015×, 1.015×, 1.016×, none outside 5 %); tengri's optically thin `mbb` 1.0517×, 1.0406×, 0.801× and, over 100–1000 μm, 0.532×, 0.377×, 0.245× |
 # | 7 | panchromatic | energy-weighted 1.0600× (912–1200 Å), 1.0614× (1250–3000 Å), 1.0137× (0.3–1 μm), 1.0057× (3–8 μm), 1.0109× (10–100 μm), 1.0121× (100–1000 μm) |
-# | 8 | nebular | Q_H 1.147× (shared SSP); raw Hα 1.11×, [O III] 1.04×, Hβ 1.12×, and per ionizing photon 0.968×, 0.904×, 0.973×; §8b at the six stable cases the largest ratio-of-ratios is 0.98× (Hα/Hβ), 1.97× ([O III]/Hβ) and 6.62× ([O II]/Hβ), with Z_gas = 0.041 degenerate in CIGALE's grid (36.14× and 55.49×); Hβ/Q_H at f_esc = 0.5 over f_esc = 0 is 0.3851 (tengri) and 0.3862 (CIGALE) against (1 − f)/(1 + 0.597 f) = 0.3851; Cue's [O III]/Hβ response to logU is 1.101 / 1.739 / 1.850 at the fitted shape and 3.416 / 5.499 / 6.085 at Cue's default hard shape, for logU = −3 / −2 / −1.5. The [O II]/Hβ gap is open: at logU = −3 tengri's ratio is 4.78× CIGALE's, and the two codes use different nebular models (Cue against CIGALE's CLOUDY templates), so which input drives it is not isolated |
+# | 8 | nebular | Q_H 1.147× (shared SSP); raw Hα 1.11×, [O III] 1.04×, Hβ 1.12×, and per ionizing photon 0.968×, 0.904×, 0.973×; §8b at the six stable cases the largest ratio-of-ratios is 0.98× (Hα/Hβ), 1.97× ([O III]/Hβ) and 6.62× ([O II]/Hβ), with Z_gas = 0.041 degenerate in CIGALE's grid (36.14× and 55.49×); Hβ/Q_H at f_esc = 0.5 over f_esc = 0 is 0.3851 (tengri) and 0.3862 (CIGALE) against (1 − f)/(1 + 0.597 f) = 0.3851; Cue's [O III]/Hβ response to logU is 1.101 / 1.739 / 1.850 at the fitted shape and 3.416 / 5.499 / 6.085 at Cue's default hard shape, for logU = −3 / −2 / −1.5. The [O II]/Hβ gap is a gas temperature gap: at logU = −3 tengri's ratio is 4.78× CIGALE's because Cue's low-ionization gas is at 7830 K against 5950 K, at nearly the same O⁺ abundance; the likely cause is that Cue depletes metals onto dust and CIGALE's grid does not |
 # | 9 | AGN, SKIRTOR | disc 1.0103×, torus 1.0115×, polar dust 1.0122× (§9); 1.0077×, 1.0151×, 1.0000× with the SKIRTOR disc (§9b); 1500–3000 Å full SED 1.027×, of which host 1.061× and disc 1.009×; §9d `R_faceon` 0.998154×, quadrature term 0.994058×, curve term 1.002761×, polar reference 0.996803× (`polar_law="bongiorno"`; 0.970908× with the default `"smc"`); §9e SKIRTOR grid band medians 1.011–1.012×, worst band 1.013× |
 # | 9 | AGN, Fritz | §9e band medians 1.011×, 1.010×, 1.010× (worst bands 0.975×, 0.974×, 0.974×; none of 12 bands outside 5 %): under `cigale_joint` tengri's torus plus polar dust is 1.012× of `agn_power` at every ψ, as pcigale holds it |
 # | 9 | AGN, tied disc edge | step across the 10 Å library edge, F(10⁻)/[F(10⁺) T_X], 1.0000–1.0032 for Fritz and SKIRTOR at cos i = 0.94, 0.70, 0.30; pcigale `fritz2006` and `skirtor2016` have 0 grid points shortward of 10 Å |
@@ -5753,4 +5777,5 @@ plt.show()
 # * Rybicki & Lightman 1979, Radiative Processes in Astrophysics (Wiley), §5.2, Eqs. 5.14a-b: thermal bremsstrahlung
 # * Silva et al. 2004, MNRAS 355, 973: AGN torus
 # * Stalevski et al. 2016, MNRAS 458, 2288: SKIRTOR
+# * Villa-Vélez et al. 2021, A&A 654, A153: CIGALE's CLOUDY nebular grid
 # * Yang et al. 2020, MNRAS 491, 740: X-ray CIGALE module
