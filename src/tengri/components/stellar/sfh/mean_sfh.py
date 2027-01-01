@@ -596,10 +596,11 @@ def lognormal(
     inv_T = 1.0 / T_safe
 
     # Lognormal kernel: (1/T) * exp(-(ln(T) - mu)^2 / (2*sigma^2))
-    exponent = -0.5 * ((ln_T - mu) / sigma_ln) ** 2
+    # Masked nodes get -inf, or the shift below overflows them in float32 (NaN gradient).
+    exponent = jnp.where(T > 0.0, -0.5 * ((ln_T - mu) / sigma_ln) ** 2, -jnp.inf)
     # Only the shape matters (it is renormalized below). Measured from its largest value, a
     # peak far after the observation epoch does not underflow to a history with no mass.
-    top = jnp.max(jnp.where(T > 0.0, exponent, -jnp.inf))
+    top = jnp.max(exponent)
     exponent = exponent - jax.lax.stop_gradient(jnp.where(jnp.isfinite(top), top, 0.0))
     kernel = inv_T * jnp.exp(exponent)
 

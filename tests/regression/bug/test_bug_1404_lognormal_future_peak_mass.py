@@ -36,6 +36,28 @@ def test_the_declared_mass_forms_in_float32():
     assert mass == pytest.approx(1.0, rel=1e-5)
 
 
+@pytest.mark.parametrize("x64", [True, False], ids=["float64", "float32"])
+def test_a_young_galaxy_inside_the_default_prior(x64):
+    """Age 0.5 Gyr, peak 12 Gyr, width 0.1 dex: the mass forms and the gradient is usable.
+
+    The nodes before the galaxy formed lie about 100 above the largest exponent of the
+    others, which overflows a single-precision exponential.
+    """
+    with jax.enable_x64(x64):
+        age = 0.5e9
+        t = jnp.concatenate([jnp.zeros(1), jnp.geomspace(1e5, 2.0 * age, 400)])
+        assert t.dtype == (jnp.float64 if x64 else jnp.float32)
+
+        def mean_age(peak_gyr, width):
+            sfr = lognormal(t, 0.0, 1e9 * peak_gyr, width, age)
+            return formed_mass(sfr * t / age, t)
+
+        mass = float(formed_mass(lognormal(t, 0.0, 12e9, 0.1, age), t))
+        gradient = np.array(jax.grad(mean_age, (0, 1))(12.0, 0.1))
+    assert mass == pytest.approx(1.0, rel=1e-12 if x64 else 1e-5)
+    assert np.all(np.isfinite(gradient)) and np.all(gradient != 0.0)
+
+
 @pytest.mark.parametrize("argnum", [0, 1], ids=["peak", "width"])
 def test_the_gradient_matches_central_differences(argnum):
     def mean_age(log_peak, log_width):
