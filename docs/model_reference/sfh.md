@@ -12,8 +12,8 @@ tengri provides a registry of parametric mean SFH models $\bar{\dot{M}}_{\star}(
 
 | Name | $N_p$ | Key Reference | Functional Form | Notes |
 |:---|:--:|:--:|:---|:--:|
-| `tsnorm` | 5 | Bellstedt et al. (2020) | $\dot{M}^{\rm pk} K(t)\,\tfrac{1}{2}\mathrm{erfc}[(t{-}t_p)/\sqrt{2}w\alpha_t]$ | Truncation suppresses recent SF |
-| `snorm` | 4 | Robotham et al. (2020) | $\dot{M}^{\rm pk} K(t)$ | No truncation ($\alpha_t \to 0$) |
+| `tsnorm` | 5 | Bellstedt et al. (2020) | $\dot{M}^{\rm pk} K(t)\,\tfrac{1}{2}\mathrm{erfc}[(t{-}t_p)/\sqrt{2}w\alpha_t]$ | Truncation suppresses star formation earlier than the peak ($t > t_p$) |
+| `snorm` | 4 | Robotham et al. (2020) | $\dot{M}^{\rm pk} K(t)$ | No truncation ($\alpha_t \to \infty$) |
 | `norm` | 3 | --- | $\dot{M}^{\rm pk} \exp[{-(t{-}t_p)^2/2w^2}]$ | Symmetric ($\gamma = 0$) |
 | `lnorm` | 3 | --- | $\dot{M}^{\rm pk} \exp[{-(\log t{-}\log t_p)^2/2\sigma_{\log}^2}]$ | Gaussian in $\log t$ |
 | `dpl` | 4 | Carnall et al. (2018) | $\dot{M}^{\rm pk} / [(t/\tau)^\alpha + (t/\tau)^{-\beta}]$ | Rising/declining slopes |
@@ -120,7 +120,7 @@ f_N &= \prod_{k=1}^{N-1} (1 - z_k). \nonumber
 
 #### Young-fraction coordinates.
 
-`continuity_young_fraction` describes the same SFH as `continuity` with a different set of free parameters. Each fraction $f_k = M_k / \sum_{j \ge k} M_j$ (`sfh_cont_young_frac_0` to `_5`, youngest bin first) is the share of the mass formed in bin $k$ or earlier that formed in bin $k$. The Student-$t$ prior on the SFR ratios is carried over to these coordinates, so the prior on the SFH is that of `continuity`; the fractions themselves are not uniform a priori.
+`continuity_young_fraction` describes the same SFH as `continuity` with a different set of free parameters. Each fraction $f_k = M_k / \sum_{j \ge k} M_j$ (`sfh_cont_young_frac_` with index 0 to 5, youngest bin first) is the share of the mass formed in bin $k$ or earlier that formed in bin $k$. The Student-$t$ prior on the SFR ratios is carried over to these coordinates, so the prior on the SFH is that of `continuity`; the fractions themselves are not uniform a priori.
 
 #### Post-starburst histories.
 
