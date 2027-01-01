@@ -62,12 +62,14 @@ def test_predict_obs_sed_honors_fixed_dla_redshift(synthetic_ssp_wide, synthetic
         redshift=Fixed(3.0),
         igm={"type": "inoue", "dla": {"log_n_hi": Fixed(21.0), "z": Fixed(2.0)}},
     )
-    full = dict(model.spec.sample(jax.random.PRNGKey(1)))
-    free = {k: full[k] for k in model.spec.free_params}
+    free = dict(model.spec.sample(jax.random.PRNGKey(1)))
+    full = {**model.spec.get_fixed_values(), **free}
 
-    legacy = np.asarray(model._predict_obs_sed(full).sed)
+    explicit = np.asarray(model._predict_obs_sed(full).sed)
     current = np.asarray(model.predict(free).obs_sed())
-    np.testing.assert_allclose(legacy, current, rtol=1e-10)
+    np.testing.assert_allclose(current, explicit, rtol=1e-10)
+    at_source = np.asarray(model._predict_obs_sed({**full, "dla_z": 3.0}).sed)
+    assert np.max(np.abs(at_source - explicit)) > 1e-3 * np.max(explicit)
 
 
 def test_representative_redshift_is_catalog_midpoint(synthetic_ssp_wide, synthetic_tophat_obs):
