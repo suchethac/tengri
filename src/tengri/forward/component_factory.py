@@ -65,6 +65,7 @@ from tengri.components.stellar import StellarSEDComponent
 from tengri.components.stellar.component import StellarSEDComponentConfig
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
 from tengri.protocols.component import SEDComponent
+from tengri.utils.scale import FLOOR_TINY
 
 __all__ = [
     "IonizingQuantities",
@@ -80,15 +81,6 @@ __all__ = [
     "state_to_sfh_quantities",
     "state_to_xray_quantities",
 ]
-
-# Tiny floor used as a zero-guard when computing ratios, sSFR, and
-# weighted averages where the denominator can legitimately be exactly
-# zero (no stellar mass, no AGN contribution, no UV luminosity, …).
-# 1e-30 sits far below any physical magnitude in M⊙, erg/s, or
-# photons/s encountered in SED fitting, well above the float64
-# underflow boundary, and well below double-precision rounding noise.
-_TINY = 1e-30
-
 
 # Alias map: grammar types -> _REGISTRY keys
 _EMISSION_TYPE_ALIASES = {
@@ -1190,7 +1182,7 @@ def state_to_sfh_quantities(state: Any):
     # without a mass-remaining table, but sSFR against the formed mass still does,
     # and going NaN here would be a regression. Same asymmetry as the ``ssfr``
     # property and as the method this replaces.
-    ssfr = sfr_100myr / jnp.maximum(jnp.power(10.0, log_mstar), _TINY)
+    ssfr = sfr_100myr / jnp.maximum(jnp.power(10.0, log_mstar), FLOOR_TINY)
 
     return SFHQuantities(
         stellar_mass=stellar_mass,
