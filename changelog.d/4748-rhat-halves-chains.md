@@ -1,0 +1,2 @@
+Fixed
+- **`posterior.rhat()` halves every chain (#4748).** With several chains it compared them whole, so chains that drifted together read as converged: four chains sharing a drift of 3.5 standard deviations gave 1.000 and now give 1.30. Reported values change for every multi-chain fit, and `population_diagnostics()`, `check_chain_length` and the catalog convergence report change with them. Single-chain fits and tempered SMC (`mcmc_smc`) keep their values.
