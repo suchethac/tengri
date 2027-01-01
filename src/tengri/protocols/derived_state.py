@@ -792,6 +792,14 @@ class DerivedState:
     #: Rest wavelength of each continuum chunk [Angstrom], shape (n_filter, K):
     #: the matching last K columns of ``nebular_subband_waves_rest_precomp``.
     nebular_cont_subband_waves_rest_precomp: jnp.ndarray | None = None
+    #: Middle-grid-node continuum spectrum normalized by its own maximum, shape
+    #: (n_shape,) [dimensionless], over the bands the Lyman-alpha step can fall in. Weights
+    #: the IGM over continuum chunks; ``None`` for tables without a continuum shape.
+    nebular_cont_shape_precomp: jnp.ndarray | None = None
+    #: Its rest wavelengths, shape (n_shape,) [Angstrom].
+    nebular_cont_shape_waves_rest_precomp: jnp.ndarray | None = None
+    #: The same shape behind the dust screen, shape (n_shape,) [dimensionless].
+    nebular_cont_shape_attenuated_precomp: jnp.ndarray | None = None
     # The same chunks after the dust screen, shape (n_filter, n_subbands)
     # [erg/s/Hz]: summed over chunks they are ``nebular_phot_lnu_attenuated_precomp``.
     # Kept per chunk so the IGM can be evaluated at each chunk's node (#2679).

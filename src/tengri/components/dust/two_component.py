@@ -764,6 +764,16 @@ class DustSEDComponent(TemplateThreading):
                     "Rest wavelength of each nebular sub-band chunk",
                 ),
                 DerivedKey(
+                    "nebular_cont_shape_precomp",
+                    "dimensionless",
+                    "Normalized continuum shape at the middle nebular-grid node",
+                ),
+                DerivedKey(
+                    "nebular_cont_shape_waves_rest_precomp",
+                    "Angstrom",
+                    "Rest wavelengths of the normalized continuum shape",
+                ),
+                DerivedKey(
                     "nebular_restband_lnu_subband_precomp",
                     "erg/s/Hz",
                     "Rest-frame twin of the sub-band nebular photometry",
@@ -2257,6 +2267,20 @@ class DustSEDComponent(TemplateThreading):
                 )
                 # Per chunk, for the IGM at each chunk's node (#2679).
                 derived_overrides["nebular_phot_lnu_subband_screened_precomp"] = _chunks
+                # The continuum behind the same screen weights the IGM in a band (#4568).
+                _cont_shape = state.derived.get("nebular_cont_shape_precomp")
+                if _cont_shape is not None:
+                    derived_overrides["nebular_cont_shape_attenuated_precomp"] = (
+                        _cont_shape
+                        * self._line_transmission(
+                            params,
+                            state.derived["nebular_cont_shape_waves_rest_precomp"],
+                            neb_law,
+                            neb_bc_params,
+                            diff_law_kw,
+                            neb_weights,
+                        )
+                    )
             elif _neb_phot is not None and _sed_neb is not None:
                 from tengri.components._band_projection import (
                     project_additive_onto_photometry,

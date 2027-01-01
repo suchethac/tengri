@@ -61,6 +61,7 @@ from tengri.components.nebular._params import (
 )
 from tengri.components.nebular._shared import _FixedLineCells
 from tengri.components.nebular.component import NebularSEDComponent
+from tengri.components.nebular.gutkin16 import LYA_WAVE_AA
 from tengri.components.nebular.ionizing_spectrum import straight_through_clip
 from tengri.components.nebular.nebular_band_z import (
     continuum_band_from_slab,
@@ -87,7 +88,7 @@ from tengri.protocols.component import declared_default
 from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import interp_nd_pchip
 from tengri.utils.host_array import device_table
-from tengri.utils.physics_constants import C_KM_S
+from tengri.utils.physics_constants import C_KM_S, LYMAN_LIMIT_AA
 from tengri.utils.scale import apply_log10_scale, log10_four_pi_dl2, pow10, representable_floor
 
 
@@ -383,6 +384,12 @@ class NebularGridTable:
         middle grid node.
     cont_subband_waves_rest : ndarray, shape (n_z, n_filter, K) or None
         Flux-weighted rest wavelength of the continuum in each chunk [Angstrom].
+    cont_shape : ndarray, shape (n_shape,) or None
+        Middle-grid-node continuum spectrum, divided by its own maximum [dimensionless],
+        over the rest wavelengths of every band the Lyman-alpha step can fall in. Zero
+        when the middle node has no continuum.
+    cont_shape_waves : ndarray, shape (n_shape,) or None
+        The nodes of the SED rest grid ``cont_shape`` is given at [Angstrom].
     band_filter_waves, band_filter_trans : tuple of ndarray
         The observed-frame filter curves the band channels were built with.
     log_phot_subband_per_qh : ndarray, shape ``(*grid_dims, n_filter, K)`` or None
@@ -432,6 +439,8 @@ class NebularGridTable:
     cont_keep: jnp.ndarray | None = None
     cont_subband_frac: jnp.ndarray | None = None
     cont_subband_waves_rest: jnp.ndarray | None = None
+    cont_shape: jnp.ndarray | None = None
+    cont_shape_waves: jnp.ndarray | None = None
     band_filter_waves: tuple = ()
     band_filter_trans: tuple = ()
     #: Bandpass weight the table's band channels were integrated with (the observation's
@@ -2251,6 +2260,20 @@ def precompute_nebular_grid(
     )
 
 
+def _igm_step_window(wave, filter_waves, z_max) -> slice:
+    """Nodes of the rest grid that a band holding the Lyman-alpha step can cover.
+
+    Such a band starts below Lyman-alpha (a tenth of margin for a damping wing), so it ends
+    below that times the widest band's ratio of edges. The window opens below the bluest band
+    at ``z_max`` and below the Lyman limit, whose step the band integral brackets.
+    """
+    edges = [(float(np.min(fw)), float(np.max(fw))) for fw in filter_waves]
+    lo = min(min(a for a, _ in edges) / (1.0 + z_max), 0.95 * LYMAN_LIMIT_AA)
+    hi = 1.1 * LYA_WAVE_AA * max(b / a for a, b in edges)
+    first = max(int(np.searchsorted(wave, lo)) - 1, 0)
+    return slice(first, int(np.searchsorted(wave, hi)) + 1)
+
+
 def _split_band_fields(
     *,
     params0,
@@ -2339,11 +2362,16 @@ def _split_band_fields(
     sub = {}
     if n_subbands is not None:
         # The continuum's chunk fractions and wavelengths at each redshift, taken at
-        # the middle grid node: the continuum shape across a band depends only
-        # weakly on the ionization parameters, and the dust screen is applied to
+        # the node in the middle of every axis: the continuum shape across a band depends
+        # only weakly on the ionization parameters, and the dust screen is applied to
         # the chunk it falls in. The lines carry their own exact wavelengths.
         k = int(n_subbands)
-        mid = np.asarray(cont_nodes)[cont_nodes.shape[0] // 2 : cont_nodes.shape[0] // 2 + 1]
+        row = np.ravel_multi_index([n // 2 for n in grid_shape], grid_shape) if grid_shape else 0
+        mid = np.asarray(cont_nodes)[row : row + 1]
+        window = _igm_step_window(wave_np, filter_waves, float(np.expm1(lnz[-1])))
+        cont_shape = np.asarray(mid[0], dtype=np.float64)[window]
+        cont_max = float(np.max(cont_shape))
+        cont_shape = cont_shape / cont_max if cont_max > 0.0 else np.zeros_like(cont_shape)
         filters_np = [
             (np.asarray(fw, dtype=np.float64), np.asarray(ft, dtype=np.float64))
             for fw, ft in zip(filter_waves, filter_trans, strict=True)
@@ -2360,6 +2388,8 @@ def _split_band_fields(
         sub = {
             "cont_subband_frac": jnp.asarray(frac),
             "cont_subband_waves_rest": jnp.asarray(lam),
+            "cont_shape": jnp.asarray(cont_shape, dtype=np.float32),
+            "cont_shape_waves": jnp.asarray(wave_np[window]),
         }
     # The exact path reads a dust screen at the line as drawn, linear between the two nodes
     # around it, so those nodes carry the same weights (the velocity offset moves them, #4255).

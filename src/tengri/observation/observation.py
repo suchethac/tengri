@@ -2819,6 +2819,21 @@ class Observation:
                             foreground_trans,
                         )
                         t_nodes = t_nodes.at[:, -uv_t.shape[0] :].set(uv_t[None, :])
+                    continuum = None
+                    if t_nodes is None and cont_nodes is not None:
+                        cont_shape = state.derived.get(
+                            "nebular_cont_shape_precomp"
+                            if dust_mode == "none"
+                            else "nebular_cont_shape_attenuated_precomp"
+                        )
+                        if cont_shape is not None:
+                            continuum = (
+                                cont_nodes.shape[-1],
+                                cont_shape,
+                                state.derived["nebular_cont_shape_waves_rest_precomp"],
+                                state.derived["phot_band_spec"],
+                                z,
+                            )
                     correction = correction + subband_igm_correction(
                         neb_chunks,
                         neb_nodes,
@@ -2827,6 +2842,7 @@ class Observation:
                         reach,
                         igm_factor,
                         t_at_nodes=t_nodes,
+                        continuum=continuum,
                     )
             if stellar_attenuated_igm is not None:
                 # Stellar already carries T evaluated AT the quadrature nodes
