@@ -254,6 +254,8 @@ _CANONICAL_UNITS: dict[str, str] = {
     "L_ir": "erg/s",
     "L_absorbed": "erg/s",
     "log_L_ir": "dex",
+    "log_L_ir_offset": "dex",
+    "L_ir_factor": "",
     "log_L_absorbed": "dex",
     "log_L_ir_emergent": "dex",
     "log_L_lyc_dust": "dex",

@@ -50,7 +50,7 @@ from tengri.protocols.component import (
     SEDComponentState,
 )
 from tengri.utils.physics_constants import C_AA, LYMAN_LIMIT_AA
-from tengri.utils.scale import log10_magnitude, pow10
+from tengri.utils.scale import ZERO_PEAK_PER_LUMINOSITY, apply_log10_scale, log10_magnitude, pow10
 
 __all__ = [
     "AGE_BINNED_NEBULAR_SCREENS",
@@ -460,6 +460,16 @@ class AgeBinnedDustComponent(TemplateThreading):
                 "log_L_ir",
                 "dex",
                 "log10(L_ir / (erg/s)); the float32-safe form of L_ir",
+            ),
+            DerivedKey(
+                "log_L_ir_offset",
+                "dex",
+                "Logarithmic scale offset for dust-IR unit-spectrum restoration",
+            ),
+            DerivedKey(
+                "L_ir_factor",
+                "",
+                "Linear factor on dust-IR unit-luminosity arrays",
             ),
             DerivedKey(
                 "log_L_absorbed",
@@ -919,13 +929,17 @@ class AgeBinnedDustComponent(TemplateThreading):
             log_L_absorbed + jnp.log10(jnp.where(eta_positive, eta_balance, 1.0)),
             -jnp.inf,
         )
+        log_L_ir_offset = log_L_absorbed
+        L_ir_factor = jnp.where(eta_balance < 0.0, 0.0, eta_balance)
         L_absorbed = pow10(log_L_absorbed)
-        L_ir = pow10(log_L_ir)
+        L_ir = apply_log10_scale(L_ir_factor, log_L_ir_offset, zero_peak=ZERO_PEAK_PER_LUMINOSITY)
 
         derived_overrides = dict(
             L_ir=L_ir,
             L_absorbed=L_absorbed,
             log_L_ir=log_L_ir,
+            log_L_ir_offset=log_L_ir_offset,
+            L_ir_factor=L_ir_factor,
             log_L_absorbed=log_L_absorbed,
             sed_dust_attenuated=sed_attenuated,
         )
