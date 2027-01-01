@@ -36,6 +36,7 @@ from tengri import (
     recipes,
 )
 from tengri.inference.fitter import Fitter
+from tests.contract._channel_fixtures import with_marginal_calibration
 
 pytestmark = pytest.mark.regression_bug
 
@@ -67,7 +68,6 @@ def _model_spec_only(ssp_data):
     obs = Observation(
         spectroscopy=Spectroscopy(
             wave_obs=jnp.logspace(2.0, 5.0, 300),
-            calibration_order=0,
         ),
     )
     recipe = recipes.mock_recovery_minimal()
@@ -81,7 +81,6 @@ def _model_joint(ssp_data):
         photometry=Photometry.from_names(_FILTERS),
         spectroscopy=Spectroscopy(
             wave_obs=jnp.logspace(2.0, 5.0, 300),
-            calibration_order=0,
         ),
     )
     recipe = recipes.mock_recovery_minimal()
@@ -94,7 +93,7 @@ def _model_spec_with_covariance(ssp_data):
     wave_obs = jnp.logspace(2.0, 5.0, 50)
     cov = np.eye(len(wave_obs)) * 0.01
     obs = Observation(
-        spectroscopy=Spectroscopy(wave_obs=wave_obs, calibration_order=0, covariance=cov),
+        spectroscopy=Spectroscopy(wave_obs=wave_obs, covariance=cov),
     )
     recipe = recipes.mock_recovery_minimal()
     recipe["neb"] = builders.neb.ssp()
@@ -107,7 +106,7 @@ def _model_joint_with_covariance(ssp_data):
     cov = np.eye(len(wave_obs)) * 0.01
     obs = Observation(
         photometry=Photometry.from_names(_FILTERS),
-        spectroscopy=Spectroscopy(wave_obs=wave_obs, calibration_order=0, covariance=cov),
+        spectroscopy=Spectroscopy(wave_obs=wave_obs, covariance=cov),
     )
     recipe = recipes.mock_recovery_minimal()
     recipe["neb"] = builders.neb.ssp()
@@ -143,7 +142,7 @@ def _fitter(model, obs, ssp_data, profile_mass="auto", likelihood=None, data_typ
     """Build a fitter with the given configuration.
 
     ``**kwargs`` forwards additional ``Fitter`` constructor arguments (e.g.
-    ``data_mask=``, ``calibration_marginalize=``) for configurations the
+    ``data_mask=``) for configurations the
     plain phot/spec/joint call sites above don't need.
     """
     key_truth, key_mock = jax.random.split(jax.random.PRNGKey(0))
@@ -318,7 +317,6 @@ class TestSpectralCovarianceRefusal:
         obs = Observation(
             spectroscopy=Spectroscopy(
                 wave_obs=wave_obs,
-                calibration_order=0,
                 covariance=cov,
             ),
         )
@@ -354,7 +352,6 @@ class TestSpectralCovarianceRefusal:
         obs = Observation(
             spectroscopy=Spectroscopy(
                 wave_obs=wave_obs,
-                calibration_order=0,
                 covariance=cov,
             ),
         )
@@ -393,7 +390,6 @@ class TestSpectralCovarianceRefusal:
             photometry=Photometry.from_names(_FILTERS),
             spectroscopy=Spectroscopy(
                 wave_obs=wave_obs,
-                calibration_order=0,
                 covariance=cov,
             ),
         )
@@ -523,14 +519,15 @@ def _case_covariance(model_fn, data_type):
 
 
 def _case_calibration_marginalize(ssp_data):
-    model, obs = _model_spec_only(ssp_data)
+    model, _ = _model_spec_only(ssp_data)
+    model = with_marginal_calibration(model)
+    obs = model.observation
     return _fitter(
         model,
         obs,
         ssp_data,
         profile_mass="auto",
         data_type="spectroscopy",
-        calibration_marginalize=True,
     )
 
 

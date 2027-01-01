@@ -10,6 +10,7 @@ from typing import ClassVar
 
 import jax.numpy as jnp
 
+from tengri.components._z_response import _clamp_unit
 from tengri.components.dust._params import (
     ANALYTIC_BETA_IR_DEFAULT,
     CASEY_T_K_DEFAULT,
@@ -19,7 +20,6 @@ from tengri.components.dust._params import (
 from tengri.components.dust.emission._component_base import EmissionComponent
 from tengri.parameters.priors import Fixed
 from tengri.parameters.resolve import require_redshift
-from tengri.utils.scale import representable_floor
 
 __all__ = ["GraybodyIRSEDComponent"]
 
@@ -96,13 +96,11 @@ class GraybodyIRSEDComponent(EmissionComponent):
     )
 
     def lookup_amplitude(self, p: dict[str, jnp.ndarray]) -> jnp.ndarray:
-        """Absorbed-luminosity fraction re-emitted, ``clip(epsilon_mbb, 0, 1)``.
+        """Absorbed-luminosity fraction re-emitted, ``epsilon_mbb`` held to [0, 1].
 
         The registry table is built at the closure default of ``epsilon_mbb``.
         """
-        return jnp.clip(p["epsilon_mbb"], representable_floor(0.0), 1.0) / min(
-            max(DEFAULT_DUST_EPSILON_MBB, 0.0), 1.0
-        )
+        return _clamp_unit(p["epsilon_mbb"]) / min(max(DEFAULT_DUST_EPSILON_MBB, 0.0), 1.0)
 
     def predict(
         self,

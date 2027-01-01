@@ -219,7 +219,8 @@ def gp_interpolate(
     which is both faster and better conditioned than a general solve. The
     :data:`_NUGGET` jitter keeps the factorization well posed; at 1e-8 it leaves
     the interpolant within ~3e-5 of upstream on a cumulative mass normalized to
-    [0, 1].
+    [0, 1]. It is at least one rounding step of the working precision, which makes
+    it 1.2e-7 in float32.
 
     Implements the same interpolation as ``dense_basis`` (Iyer et al. 2019 [1]_)
     with ``interpolator='gp_george'``, that package's default.
@@ -232,7 +233,10 @@ def gp_interpolate(
        https://doi.org/10.3847/1538-4357/ab2052
     """
     k_train = _george_combined_kernel(x_train, x_train, y_train)
-    k_train = k_train + jnp.diag(y_err**2) + _NUGGET * jnp.eye(k_train.shape[0])
+    # A smaller jitter is rounded away on the unit-scale diagonal, and the factorization
+    # of a third of the prior draws is then NaN in float32 (#1404).
+    nugget = max(_NUGGET, float(jnp.finfo(k_train.dtype).eps))
+    k_train = k_train + jnp.diag(y_err**2) + nugget * jnp.eye(k_train.shape[0])
     k_eval = _george_combined_kernel(x_eval, x_train, y_train)
     # Cholesky: L L^T = K, then solve L L^T α = y in two triangular steps
     cho_factor = jax.scipy.linalg.cho_factor(k_train)

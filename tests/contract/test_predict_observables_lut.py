@@ -2,11 +2,12 @@
 """Contract test for the #281 predict-half fix (2026-07).
 
 ``ForwardModel.predict_observables`` used to run the full-resolution component
-cube even for a single-population, photometry-only model built with a
+cube even for a single-population model with photometry built with a
 ``WavePrecomp`` LUT — so the LUT never accelerated it (~11-16x slower than
 ``predict_photometry``). It now delegates such models to the inner SEDModel's
 LUT-aware ``predict_observables_jit``. Multi-population, spatial,
-spectroscopy/joint, hierarchical, and exact (non-LUT) models are unaffected.
+spectrum-only and exact (non-LUT) models are unaffected. A joint model's
+likelihood reads the LUT photometry, so its prediction does too (#4590).
 
 Guard: post-fix, ``forward.predict_observables(p)["phot_fnu"]`` is **bit-identical**
 to ``model.predict_photometry(p)`` (both go through the LUT orchestrator). Pre-fix
@@ -15,9 +16,19 @@ they differed by the LUT approximation (~1e-4, cube vs LUT).
 
 import chex
 import jax
+import jax.numpy as jnp
 import pytest
 
-from tengri import DEFAULT, Fixed, ForwardModel, SEDModel, Uniform, WavePrecomp
+from tengri import (
+    DEFAULT,
+    Fixed,
+    ForwardModel,
+    Observation,
+    SEDModel,
+    Spectroscopy,
+    Uniform,
+    WavePrecomp,
+)
 
 pytestmark = pytest.mark.contract
 
@@ -83,3 +94,25 @@ def test_lut_vs_exact_within_tolerance(synthetic_ssp_wide, synthetic_tophat_obs)
         observation=synthetic_tophat_obs,
     ).predict_observables(p)["phot_fnu"]
     chex.assert_trees_all_close(lut, exact, rtol=5e-3)
+
+
+def test_joint_model_returns_the_photometry_its_fit_reads(
+    synthetic_ssp_wide, synthetic_tophat_obs
+):
+    """Joint: both channels are, bit for bit, the predictions the fit of the model reads."""
+    obs = Observation(
+        photometry=synthetic_tophat_obs.photometry,
+        spectroscopy=Spectroscopy(wave_obs=jnp.linspace(4500.0, 6500.0, 40)),
+    )
+    lut = _model(synthetic_ssp_wide, obs, approx=WavePrecomp())
+    exact = _model(synthetic_ssp_wide, obs)
+    p = lut.spec.sample(jax.random.PRNGKey(3))
+    out = ForwardModel.build(sed=lut, observation=obs).predict_observables(p)
+    reference = ForwardModel.build(sed=exact, observation=obs).predict_observables(p)
+
+    assert set(reference) <= set(out)
+    chex.assert_trees_all_equal(out["phot_fnu"], lut.predict_photometry(p))
+    # Guard the guard: the table and the exact photometry differ here, so the line above
+    # fails when the prediction is projected from the full-resolution spectrum.
+    assert float(jnp.max(jnp.abs(out["phot_fnu"] / reference["phot_fnu"] - 1.0))) > 1e-9
+    chex.assert_trees_all_equal(out["spec_fnu"], lut.predict_spectrum(p))
