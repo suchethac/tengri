@@ -108,7 +108,7 @@ from tengri.components.agn.grahsp.publication import (
     linewidth_sigma_nm,
     window_edges,
 )
-from tengri.components.agn.grahsp.torus import SI_DEFAULTS, _log_gaussian_pair
+from tengri.components.agn.grahsp.torus import SI_DEFAULTS, _log_gaussian_pair, floor_si_feature
 from tengri.utils.host_array import device_table
 
 if TYPE_CHECKING:
@@ -570,7 +570,7 @@ class PublishedLuminosities:
         root = _sign_change_roots(raw, lo, hi)
         lam, w = gauss_legendre_segments(jnp.stack([lo, root, hi], axis=1).ravel())
         torus, si = self._torus_at(lam, params, templates_state)
-        emitted = torus + jnp.maximum(si, -torus)
+        emitted = torus + floor_si_feature(si, torus)
         return jnp.sum(w * (emitted if weight_fn is None else emitted * weight_fn(lam)))
 
     def _si_clip_correction(self, params: Mapping[str, Array], weight_fn=None) -> Array:

@@ -44,6 +44,7 @@ from tengri.observation.photometry_config import Photometry
 from tengri.observation.polynomial_calibration import PolynomialCalibration
 from tengri.observation.spectral_indices import SpectralIndexData, SpectralIndexDef
 from tengri.observation.spectroscopy import Spectroscopy
+from tengri.observation.zero_points import ZeroPoints
 
 __all__ = [
     "Data",
@@ -60,5 +61,6 @@ __all__ = [
     "SpectralIndexDef",
     "Spectroscopy",
     "ValidatedData",
+    "ZeroPoints",
     "list_instruments",
 ]

@@ -88,6 +88,9 @@ def _model(*, declare_observation: bool) -> MagicMock:
         # A bare mock answers every attribute with a truthy mock; the stub carries the
         # default line treatment (no emission lines) instead.
         model.observation.line_treatment = LineTreatment()
+        # Zero points are not one of the channels under test, and the noise model reads
+        # numbers from them, which a mock does not have.
+        model.observation.photometry.calibration = None
     return model
 
 

@@ -39,7 +39,11 @@ A multiplicative polynomial absorbs flux-calibration uncertainties (Johnson 2021
 u \equiv \frac{2\lambda - \lambda_{\min} - \lambda_{\max}}{\lambda_{\max} - \lambda_{\min}},
 
 $$ (eq-chebyshev)
- where $T_k$ are Chebyshev polynomials of the first kind, $c_0 = 1$ (fixed), and $c_1, \ldots, c_K$ are free parameters with priors $c_k \sim \mathcal{N}(0, \sigma_c)$. The default is $K = 0$, i.e. calibration is disabled and the predicted spectrum is returned unmodified; $K = 3$ with $\sigma_c = 0.1$ is the recommended configuration when continuum systematics are expected, and both $K$ and $\sigma_c$ are configurable via `Parameters`. The model spectrum is $f_{\rm obs}(\lambda) = C(\lambda) \cdot f_{\rm model}(\lambda)$.
+ where $T_k$ are Chebyshev polynomials of the first kind, $c_0 = 1$ (fixed), and $c_1, \ldots, c_K$ are free parameters with priors $c_k \sim \mathcal{N}(0, \sigma_c)$. The polynomial is applied only when the observation asks for it, with `Spectroscopy(calibration=PolynomialCalibration(order=K, prior_sigma=sigma_c))`. Neither `order` nor `prior_sigma` has a default: state how well the flux calibration of the spectrum is known. With `marginalize=True` the coefficients are integrated out analytically instead of being sampled as `cal_c1` to `cal_cK`. The model spectrum is $f_{\rm obs}(\lambda) = C(\lambda) \cdot f_{\rm model}(\lambda)$.
+
+#### Photometric zero points.
+
+The calibration of each band is uncertain too. `Photometry.from_names(..., calibration=ZeroPoints(prior_sigma=...))` multiplies the model flux of band $b$ by its own factor: $$f_b = (1 + e_b)\, f_{{\rm model},b}, \quad e_b \sim \mathcal{N}(0, \sigma_b^2).$$ The width $\sigma_b$ (`prior_sigma`) has no default: give one number, or one per band. The offsets are sampled as `phot_zp_offset_<filter>`, or integrated out with `marginalize=True`, which is exact for Gaussian flux errors. Each fitted object has its own offsets; an offset shared by all galaxies of a survey is not described. An offset common to all bands cannot be told apart from a change in stellar mass, so the uncertainty of the mass grows with `prior_sigma`.
 
 (app-ew-conventions)=
 

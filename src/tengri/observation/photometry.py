@@ -857,7 +857,8 @@ def project_photometry(state, params, photometry, *, dl_cm=None, flux_unit_log2=
         Parameter dict. Reads ``params["redshift"]`` for cosmology and
         redshift. If redshift is absent, defaults to 0.0.
     photometry : Photometry
-        Photometry configuration. Reads ``n_filters`` (count of real filters),
+        Photometry configuration. Reads ``calibration`` (sampled zero points scale the
+        bands, read from ``params``), ``n_filters`` (count of real filters),
         ``_fw_padded`` and ``_ft_padded`` (zero-padded filter wavelengths and
         transmissions), and ``convention`` (FilterConvention for bandpass weight).
     dl_cm : float or jnp.ndarray, optional
@@ -893,6 +894,7 @@ def project_photometry(state, params, photometry, *, dl_cm=None, flux_unit_log2=
     project_spectrum : Spectroscopy projection twin (IGM composed by callers).
     """
     from tengri.cosmology import luminosity_distance
+    from tengri.observation.zero_points import apply_zero_points
 
     z = jnp.asarray(require_redshift(params, "observation.photometry.project_photometry"))
     if dl_cm is None:
@@ -985,7 +987,7 @@ def project_photometry(state, params, photometry, *, dl_cm=None, flux_unit_log2=
             transmission_at_lines=t_lines,
         )
         fluxes = fluxes + lnu_to_fnu(line_lnu, dl_cm, z)
-    return fluxes[:n_real]
+    return apply_zero_points(fluxes[:n_real], photometry, params)
 
 
 def compute_photometry(

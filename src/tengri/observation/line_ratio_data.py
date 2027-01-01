@@ -63,6 +63,11 @@ class LineRatioData:
         If True, ``ratios``/``errors`` are interpreted in log10 space, a
         log-normal likelihood, appropriate for BPT-style diagnostics whose
         scatter is symmetric in dex. If False, a linear Gaussian on the ratio.
+    mw_corrected : bool or None, default None
+        Whether the values are already corrected for Milky Way extinction. ``False``: they are
+        as observed, and the model applies its foreground to the lines it compares with them.
+        ``True``: the model leaves its foreground off these lines. ``None`` (not stated) is
+        refused by a model that has a foreground, and has no effect on a model without one.
 
     Notes
     -----
@@ -88,6 +93,7 @@ class LineRatioData:
     numerator_waves: jnp.ndarray = dataclasses.field(hash=False)
     denominator_waves: jnp.ndarray = dataclasses.field(hash=False)
     log_space: bool = False
+    mw_corrected: bool | None = None
 
     def __post_init__(self) -> None:
         n = len(self.numerators)
@@ -200,6 +206,7 @@ class LineRatioData:
         ratio_data: dict[tuple[str, str], tuple[float, float]],
         *,
         log_space: bool = False,
+        mw_corrected: bool | None = None,
     ) -> LineRatioData:
         """Construct from ``{(num_name, den_name): (ratio, error)}``.
 
@@ -214,6 +221,8 @@ class LineRatioData:
             ``{("Halpha", "Hbeta"): (4.2, 0.3)}``.
         log_space : bool, default False
             Interpret ratios/errors as log10 values (log-normal likelihood).
+        mw_corrected : bool, optional
+            Whether the values are already corrected for Milky Way extinction (see the class).
 
         Raises
         ------
@@ -239,6 +248,7 @@ class LineRatioData:
             numerator_waves=jnp.array(num_waves),
             denominator_waves=jnp.array(den_waves),
             log_space=log_space,
+            mw_corrected=mw_corrected,
         )
 
     def summary(self) -> str:
@@ -258,4 +268,5 @@ _LINE_RATIO_DATA_CACHE_KEY_POLICY: KeyPolicy = {
     "numerator_waves": content("numerator line wavelengths determine the likelihood function"),
     "denominator_waves": content("denominator line wavelengths determine the likelihood function"),
     "log_space": content("log vs linear space choice changes the likelihood function"),
+    "mw_corrected": content("decides whether the model line ratios carry the foreground"),
 }
