@@ -99,7 +99,7 @@ assume a constant dust mass and fixed attenuation, varying only temperature.
             "tau_bc": 1.0,
         }
         model = tengri.SEDModel.build(
-            tengri.load_ssp(),
+            tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
             sfh={"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT), "log_total_mass": 11.13},
             dust_attenuation=dust,
             dust_emission=dust_emission_dict,

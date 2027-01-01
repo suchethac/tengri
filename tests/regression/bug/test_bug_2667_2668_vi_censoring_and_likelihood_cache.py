@@ -64,7 +64,7 @@ def _build_model(ssp, *, free_noise=False):
 
 @pytest.fixture(scope="module")
 def ssp():
-    return tengri.load_ssp()
+    return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 @pytest.fixture(scope="module")

@@ -69,7 +69,7 @@ fixed grain composition and radiation-field minimum.
     warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
     C_AA_PER_S = 2.998e18
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
     model = tengri.SEDModel.build(
         ssp,

@@ -57,7 +57,7 @@ def ssp():
     threshold, and the error ordering is identical. ``load_ssp()`` resolves
     ``data/`` from any ancestor directory and never downloads (#1486).
     """
-    return tengri.load_ssp()
+    return tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 @pytest.fixture(scope="module")

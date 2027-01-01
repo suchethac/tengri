@@ -80,11 +80,10 @@ def star_forming_photometry() -> dict:
     Suitable for optical+NIR+MIR photometry fits of star-forming galaxies
     at low-to-intermediate redshift.
 
-    **SSP requirement:** the default grid (``load_ssp()``, nebular-baked
-    ``mist_c3k_hr_chabrier_wNE``) or any bare-stellar grid. Cue and CLOUDY need the
-    bare stellar grid: a model on the default is built on its bare twin
-    (``mist_c3k_hr_chabrier_noNE``) automatically (#3465). Naming a wNE grid
-    explicitly with the Cue backend raises ``CueWNESSPError``.
+    **SSP requirement:** ``mist_c3k_hr_chabrier_wNE`` or any bare-stellar grid. Cue
+    and CLOUDY need bare starlight, so a model given ``mist_c3k_hr_chabrier_wNE`` is
+    built on its bare twin (``mist_c3k_hr_chabrier_noNE``, #3465). Any other wNE grid
+    raises ``CueWNESSPError`` with the Cue backend.
 
     **To download a bare-stellar SSP by name:**
 
@@ -678,11 +677,9 @@ def dust_demo() -> dict:
     that :func:`~tengri.analysis.plotting.sweep_parameter` can override
     one knob at a time without touching the rest.
 
-    **SSP requirement:** wNE (with-nebular-emission), i.e. the default
-    ``load_ssp()`` (``mist_c3k_hr_chabrier_wNE``). Uses the BakedIn nebular path
+    **SSP requirement:** wNE (with-nebular-emission), for example
+    ``load_ssp("mist_c3k_hr_chabrier_wNE")``. Uses the BakedIn nebular path
     bundled with the SSP, so optical emission lines render in the SED plots.
-    A recipe that asks for Cue or CLOUDY nebular emission is built on the bare
-    twin of the default instead (#3465).
 
     **Configuration:**
 
@@ -707,7 +704,8 @@ def dust_demo() -> dict:
         from tengri import SEDModel, load_ssp, recipes
         from tengri.analysis.plotting import sweep_parameter, SWEEP_CMAPS
 
-        model = SEDModel.build(ssp_data=load_ssp(), **recipes.dust_demo())
+        ssp = load_ssp("mist_c3k_hr_chabrier_wNE")
+        model = SEDModel.build(ssp_data=ssp, **recipes.dust_demo())
         sweep_parameter(
             model,
             "dust_tau_bc",
@@ -734,8 +732,7 @@ def dust_demo() -> dict:
             tau_diff=0.3,
             other_params=Fixed(DEFAULT),
         ),
-        # Explicit: the wNE default grid bakes nebular emission in (BakedIn),
-        # so state the backend instead of relying on the silent default.
+        # The wNE grid carries the nebular emission (BakedIn).
         neb={"type": "ssp"},
         redshift=Fixed(0.1),
     )

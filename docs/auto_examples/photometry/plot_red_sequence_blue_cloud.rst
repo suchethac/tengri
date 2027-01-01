@@ -85,7 +85,7 @@ Physical insight made obvious:
     obs = tengri.Observation(photometry=tengri.Photometry.from_names(["sdss_u", "sdss_r"]))
 
     # Baseline SSP
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
     def build_model(peak_lbt, width, tau_diff, tau_bc):

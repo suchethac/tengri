@@ -203,7 +203,7 @@ def run_recovery(n_galaxies):
     # from the model rather than inventing one. Skipping pass 2 is what made
     # every earlier run photometry-only.
     print("[1/5] Loading SSP data and building model...")
-    ssp = load_ssp()
+    ssp = load_ssp("mist_c3k_hr_chabrier_wNE")
 
     bootstrap = build_model(ssp)
     boot_pop = make_population(

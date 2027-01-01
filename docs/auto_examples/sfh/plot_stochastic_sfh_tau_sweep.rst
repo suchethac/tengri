@@ -92,7 +92,7 @@ Reference: Iyer+2024 (arXiv:2208.05938); Caplar & Tacchella 2019.
     # walk spans the same baseline the galaxy has actually existed for.
     T_UNIV_GYR = float(age_at_z(REDSHIFT))
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
     def build(tau_gyr=None):

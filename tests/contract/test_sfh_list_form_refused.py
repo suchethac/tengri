@@ -20,7 +20,7 @@ pytestmark = pytest.mark.contract
 
 @pytest.fixture(scope="module")
 def ssp():
-    return load_ssp()
+    return load_ssp("mist_c3k_hr_chabrier_wNE")
 
 
 _LIST_FORM = [
