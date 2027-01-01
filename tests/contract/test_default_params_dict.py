@@ -47,7 +47,7 @@ def chain():
     return [
         RadioSEDComponent(),
         DustAttenuationSEDComponent(),
-        IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="inoue14")),
+        IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="asada25")),
     ]
 
 

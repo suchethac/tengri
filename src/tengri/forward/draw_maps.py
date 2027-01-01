@@ -97,8 +97,9 @@ def evaluate_draws(fn: Callable, samples: Mapping) -> np.ndarray:
 
     Notes
     -----
-    **JIT-compatible** when ``fn`` is: a non-traceable ``fn`` falls back to the
-    per-draw loop inside ``vmap_chunked``, with its warning.
+    Not callable inside ``jax.jit``: it returns a NumPy array. ``fn`` itself
+    is mapped with vmap when it is traceable, and falls back to the per-draw
+    loop inside ``vmap_chunked``, with its warning, when it is not.
     """
     return np.asarray(vmap_chunked(fn, chunk_size=DRAW_CHUNK)(_batch(samples)))
 

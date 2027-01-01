@@ -10679,17 +10679,20 @@ def parameters_to_groups(spec: Parameters) -> dict:
             wildcard_key = WILDCARD_ALIAS if not explicit_params else WILDCARD_ALIAS_OTHER
             group_output[wildcard_key] = wildcard_intent
 
-    # Also add groups that have no params but have a configured type (e.g., neb='none')
+    # Also add groups that have no params but have a configured type (e.g., neb='none').
+    # A sub-block (``igm.dla``) creates its parent's dict, which still needs the type.
     for group_name in sorted(_TOP_LEVEL_TYPED_GROUPS):
-        if group_name not in result:
+        if group_name not in groups_dict:
             type_value = _extract_group_type(group_name, spec)
             # Normalize a list type to the tuple the cached default holds, so
             # a composed SFH is not reported as differing from itself.
             comparable = tuple(type_value) if isinstance(type_value, list) else type_value
             if type_value is not None and (
-                type_value == "none" or comparable != _default_group_type(group_name)
+                group_name in result
+                or type_value == "none"
+                or comparable != _default_group_type(group_name)
             ):
-                result[group_name] = {"type": type_value}
+                result[group_name] = {"type": type_value, **result.get(group_name, {})}
 
     # Groups carrying structural settings but owning no declared parameters
     # never entered the per-group loop above, so their settings would vanish

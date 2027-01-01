@@ -261,7 +261,7 @@ def test_free_parameter_configs_are_not_frozen(cfg):
     """
     from tengri.components.igm.igm import igm_absorption, igm_mean_transmission
 
-    comp = IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="inoue14", **cfg))
+    comp = IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="asada25", **cfg))
     nodes = np.linspace(1000.0, 5000.0, 2 * 3 * 4 * 5).reshape(2, 3, 4, 5)
     z = 7.0
     table = np.asarray(comp.subband_node_transmission(nodes, [z]))
@@ -292,7 +292,7 @@ def test_shape_disagreement_refuses_rather_than_broadcasts():
     Returning None (fall back to the live path) is safe; broadcasting something
     plausible into the forward model is not.
     """
-    comp = IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="inoue14"))
+    comp = IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="asada25"))
     nodes = np.linspace(1000.0, 5000.0, 7 * 2 * 3 * 4 * 5).reshape(7, 2, 3, 4, 5)
     assert comp.subband_node_transmission(nodes, np.linspace(0.1, 2.0, 5)) is None
 

@@ -42,7 +42,7 @@ def test_band_factor_table_matches_per_redshift_loop():
     wave = jnp.asarray(WAVE)
 
     state = IGMSEDComponent(
-        config=IGMSEDComponentConfig(igm_model="inoue14")
+        config=IGMSEDComponentConfig(igm_model="asada25")
     ).precompute_band_factors(wave, bands, spec)
     zgrid = np.asarray(state.band_zgrid)
 

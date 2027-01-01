@@ -61,7 +61,9 @@ def _agn_block():
     }
 
 
-def _build(ssp, obs, mode, *, dust, neb, extra=None, emission=False, approx=None, z=0.05):
+def _build(
+    ssp, obs, mode, *, dust, neb, extra=None, emission=False, approx=None, z=0.05, sfh=None
+):
     """One model with ``dust`` and ``extra`` groups; ``mode`` None leaves the default."""
     d = dict(dust)
     if mode is not None:
@@ -75,7 +77,7 @@ def _build(ssp, obs, mode, *, dust, neb, extra=None, emission=False, approx=None
             ssp_data=ssp,
             observation=obs,
             met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
-            sfh=_sfh("delayed"),
+            sfh=_sfh("delayed") if sfh is None else sfh,
             dust_attenuation=d,
             dust_emission=_emission(emission),
             neb=neb,
@@ -91,6 +93,7 @@ def _pair(ssp, obs, case, approx=None):
         extra=case.get("extra"),
         emission=case.get("emission", False),
         approx=approx,
+        sfh=case.get("sfh"),
     )
     return _build(ssp, obs, None, **kw), _build(ssp, obs, "per_node", **kw)
 
@@ -152,6 +155,11 @@ CASES = {
         spectroscopy=False,
         ssp="fsps",
         approx=(WavePrecomp(n_z=8, z_min=0.0, z_max=0.2), FeaturePrecomp()),
+        sfh={
+            "type": "delayed",
+            "all_params": Fixed(DEFAULT),
+            "log_total_mass": Uniform(8.0, 12.0),
+        },
     ),
 }
 

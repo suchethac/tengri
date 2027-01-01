@@ -149,7 +149,7 @@ def xray_params():
 @pytest.fixture(scope="module")
 def igm_params():
     return _component_default_params(
-        IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="inoue14")), redshift=3.0
+        IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="asada25")), redshift=3.0
     )
 
 
@@ -158,7 +158,7 @@ COMPONENT_CASES = [
     ("xray", XRaySEDComponent, "xray_params"),
     (
         "igm",
-        lambda: IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="inoue14")),
+        lambda: IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="asada25")),
         "igm_params",
     ),
 ]
