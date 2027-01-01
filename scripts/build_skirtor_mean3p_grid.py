@@ -50,7 +50,7 @@ Dataset              Shape                          Description
 ``incl_axis``        ``(n_incl,)``                  inclination [deg], ascending
 ``tv_axis``          ``(n_tv,)``                    optical depth, ascending
 ``wavelength``       ``(n_wave,)``                  common wavelength grid [Å], ascending
-``template``         ``(n_oa, n_incl, n_tv, n_wave)``  F_nu template (unnormalized)
+``template``         ``(n_oa, n_incl, n_tv, n_wave)``  1e40 × the pickle's F_nu (unnormalized)
 ===================  ============================  ============================================
 
 Templates are shape-only; the runtime module
@@ -84,14 +84,11 @@ Usage
 from __future__ import annotations
 
 import argparse
-import importlib
-import io
-import pickle
-import pickletools
 from pathlib import Path
 
 import h5py
 import numpy as np
+from _restricted_pickle import safe_load
 
 _SAFE_CLASSES: frozenset[tuple[str, str]] = frozenset(
     {
@@ -123,83 +120,10 @@ _SAFE_CLASSES: frozenset[tuple[str, str]] = frozenset(
 )
 
 _C_LIGHT_M_S = 2.99792458e8
-_PY2_MODULE_ALIASES: dict[str, str] = {"__builtin__": "builtins"}
 
-# AGNfitter's cosmetic scaling factor for torus (TO) templates.
-# Templates in the pickle are stored divided by 1e-40, i.e., multiplied by 1e40.
-# When we load and regrid them, we keep this scaling intact for runtime use.
+# AGNfitter's cosmetic scale for torus templates. ``build`` multiplies the pickle's F_nu by
+# it, so the HDF5 file holds 1e40 times the pickle's values.
 _AGNFITTER_TORUS_SCALE = 1e40
-
-# AGNfitter's cosmetic renormalization for torus (TO) templates.
-# Pickle stores F_nu / 1e-40 = F_nu * 1e40, so we divide by 1e40 to undo it.
-_AGNFITTER_TORUS_COSMETIC_SCALE = 1e40
-
-
-class _RestrictedUnpickler(pickle.Unpickler):
-    """Unpickler that only allows numpy/pandas primitives."""
-
-    def find_class(self, module: str, name: str):
-        module = _PY2_MODULE_ALIASES.get(module, module)
-        if (module, name) not in _SAFE_CLASSES:
-            raise pickle.UnpicklingError(
-                f"Refusing to import {module}.{name}: not in safe allow-list. "
-                "If this is a legitimate numpy/pandas primitive, add it to "
-                "_SAFE_CLASSES in build_skirtor_mean3p_grid.py."
-            )
-        # Special handling for pandas new_block compat (same as agnfitter_driver.py)
-        if (module, name) == ("pandas.core.internals.blocks", "new_block"):
-            return _new_block_compat
-        return getattr(importlib.import_module(module), name)
-
-
-def _new_block_compat(values, placement, *args, **kwargs):
-    """Version-tolerant pandas.new_block for legacy pickles."""
-    from pandas._libs.internals import BlockPlacement
-    from pandas.core.internals.blocks import new_block as _nb
-
-    if isinstance(placement, slice):
-        placement = BlockPlacement(placement)
-    return _nb(values, placement, *args, **kwargs)
-
-
-def _preflight_opcode_scan(pickle_path: Path) -> None:
-    """Fail loudly if the pickle's opcode stream references anything non-numpy/pandas."""
-    seen: set[tuple[str, str]] = set()
-    with pickle_path.open("rb") as fh:
-        out = io.StringIO()
-        pickletools.dis(fh, annotate=0, out=out)
-    for line in out.getvalue().splitlines():
-        if "GLOBAL" not in line:
-            continue
-        try:
-            qual = line.split("'", 1)[1].rsplit("'", 1)[0]
-        except IndexError:
-            continue
-        parts = qual.rsplit(" ", 1)
-        if len(parts) != 2:
-            continue
-        mod, name = parts
-        mod = _PY2_MODULE_ALIASES.get(mod, mod)
-        seen.add((mod, name))
-    unexpected = seen - _SAFE_CLASSES
-    if unexpected:
-        raise RuntimeError(
-            f"Unexpected GLOBAL references in {pickle_path}: {sorted(unexpected)}. "
-            "Refusing to proceed. Vet each entry, then add legitimate "
-            "numpy/pandas primitives to _SAFE_CLASSES."
-        )
-
-
-def _safe_load(pickle_path: Path) -> dict:
-    """Safe-unpickle the SKIRTOR_mean_3p DataFrame."""
-    _preflight_opcode_scan(pickle_path)
-    with pickle_path.open("rb") as fh:
-        obj = _RestrictedUnpickler(fh, encoding="latin1").load()
-    if not hasattr(obj, "shape"):
-        raise TypeError(
-            f"SKIRTOR_mean_3p pickle root is {type(obj).__name__}, expected pandas.DataFrame."
-        )
-    return obj
 
 
 def _log_nu_to_wavelength_angstrom(log_nu_hz: np.ndarray) -> np.ndarray:
@@ -272,7 +196,11 @@ def build(
         If True (default), store templates as float32 to reduce file size.
     """
     # Load the DataFrame
-    df = _safe_load(input_pickle)
+    df = safe_load(input_pickle, _SAFE_CLASSES)
+    if not hasattr(df, "shape"):
+        raise TypeError(
+            f"SKIRTOR_mean_3p pickle root is {type(df).__name__}, expected pandas.DataFrame."
+        )
 
     # Extract unique parameter values
     oa_axis = np.sort(np.asarray(df["oa-values"].unique(), dtype=np.float64))
