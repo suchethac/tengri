@@ -121,13 +121,7 @@ STRUCTURAL_KEYS: frozenset[str] = frozenset(
 #: feature. Fixing the surrounding prose accurately is a separate audit; each
 #: entry names where it lives and why it is not fixed here, mirroring the
 #: ``ALLOWLIST`` pattern in ``check_param_defaults.py``.
-KNOWN_STALE: dict[str, str] = {
-    "agn_logedd": "nebular.md: retired short spelling of agn_log_ledd",
-    "agn_logmbh": "nebular.md: retired short spelling of agn_log_mbh",
-    "neb_logn": "nebular.md: retired, no current gas-density parameter under this name",
-    "neb_logu": "nebular.md: case mismatch with the real neb_logU",
-    "neb_logz_gas": "nebular.md: case mismatch with the real neb_logZ_gas",
-}
+KNOWN_STALE: dict[str, str] = {}
 
 _IDENT_RE = re.compile(r"`((?:dust|agn|neb|sfh)_[A-Za-z0-9_]*)`")
 
