@@ -791,7 +791,7 @@ jobs:
           set -uo pipefail
 
           # The shard table: the single definition. Per shard: `paths` for
-          # pytest, `bug_half` (non-empty for the six bug/ shards, split at
+          # pytest, `bug_half` (non-empty for the seven bug/ shards, split at
           # runtime), `contract_part` (1 to 5 for the five contract pieces, which
           # split tests/contract by the duration ledger; `paths` is empty for
           # them), `nproc` (xdist workers), `timeout` (step budget, minutes),
@@ -817,6 +817,7 @@ jobs:
             {"shard":"regression-b4","contract_part":"","paths":"","bug_half":"4","nproc":1,"timeout":90,"cache_gb":"0.48","scopes":["all"]},
             {"shard":"regression-b5","contract_part":"","paths":"","bug_half":"5","nproc":1,"timeout":90,"cache_gb":"0.48","scopes":["all"]},
             {"shard":"regression-b6","contract_part":"","paths":"","bug_half":"6","nproc":1,"timeout":90,"cache_gb":"0.48","scopes":["all"]},
+            {"shard":"regression-b7","contract_part":"","paths":"","bug_half":"7","nproc":1,"timeout":90,"cache_gb":"0.48","scopes":["all"]},
             {"shard":"regression-c","contract_part":"","paths":"tests/regression/paper tests/regression/agn","bug_half":"","nproc":1,"timeout":50,"cache_gb":"0.05","scopes":["cheap","cheap-docs","all"]},
             {"shard":"regression-d","contract_part":"","paths":"tests/regression --ignore=tests/regression/synthesizer_parity --ignore=tests/regression/precision --ignore=tests/regression/bug --ignore=tests/regression/agn --ignore=tests/regression/paper","bug_half":"","nproc":1,"timeout":50,"cache_gb":"0.65","scopes":["docs","cheap-docs","all"]},
             {"shard":"physics","contract_part":"","paths":"tests/physics --ignore=tests/physics/conservation/test_4d_lut_alpha_read_order.py","bug_half":"","nproc":2,"timeout":120,"cache_gb":"0.28","scopes":["cheap","cheap-docs","all"]},
@@ -879,7 +880,7 @@ jobs:
           # computed by this very machinery, so a PR that edits it cannot be
           # trusted to have been routed by the old rules.
           # tools/ci_bug_durations.json is the ledger that splits regression/bug
-          # across the six b-shards, and tools/ci_inference_durations.json the one
+          # across the seven b-shards, and tools/ci_inference_durations.json the one
           # that splits tests/inference across the three slow legs: a change to
           # either moves tests between shards.
           force_re='^(\.github/workflows/|tools/ci_ok\.py$|tools/ci_split_paths\.py$|tools/ci_(bug|inference)_durations\.json$|pyproject\.toml$|(.*/)?conftest\.py$)'
@@ -1431,7 +1432,7 @@ jobs:
       #     accumulates across the tests of a file (~0.66 GB/test unreleased in the
       #     worst one) and `--dist=loadfile` pins a file to one worker. More
       #     RUNNERS is free; more workers per runner is not (#1346).
-      #   * `bug/` is split in six at runtime from the committed duration ledger
+      #   * `bug/` is split in seven at runtime from the committed duration ledger
       #     (`tools/ci_bug_durations.json`, `tools/ci_split_paths.py`), so new test
       #     files are absorbed instead of landing on whichever side a frozen glob
       #     happens to match.
@@ -1454,9 +1455,9 @@ jobs:
       #     and test_per_age_line_grid_bound, 13.7 min together, moved to a3; run
       #     51654951518 on 2026-12-24 was killed at 99% again, on a slow runner, so
       #     test_agn_types_float32_values, 9.2 min, moved to a1, which took 24 min),
-      #     regression-b1..b6 90 (split from three legs on 2026-12-23: 293 ledger
-      #     minutes over six legs is 49 min each, 46% under 90; the three legs had
-      #     medians of 74 to 89 min and a worst case of 116 over 15 runs)), the rest
+      #     regression-b1..b7 90 (seven legs since 2027-01-01: 310 ledger minutes are 44
+      #     min each on a median runner, 70 on the slowest seen, 1.6x; six legs of uneven
+      #     weight had put b5 at 64 min and over the limit on slow runners)), the rest
       #     50 except components 70 (re-measured 2026-11-05: run 42071436204 was cut at 50 min at
       #     99 % with no failure; run 42036817533 took 50.5 min). The per-test `--timeout=600` below
       #     still catches a real hang, so a budget bounds total wall clock only.
@@ -1554,12 +1555,13 @@ jobs:
           # the nightly saves under their own keys. `regression-a-` cannot prefix-
           # match an `a1`/`a2`/`a3` key, and the empty line other shards get is
           # dropped by actions/cache. A fallback restore is not an exact hit, so the
-          # nightly still saves each shard's own entry. b4/b5/b6 (split from b1-b3)
-          # fall back to the older shards' snapshots until the nightly saves their own.
+          # nightly still saves each shard's own entry. b4/b5/b6/b7 (split from b1-b3;
+          # b7 is the seventh leg, falling back to b5) fall back to the older shards'
+          # snapshots until the nightly saves their own.
           restore-keys: |
             tengri-jax-test-${{ matrix.shard }}-${{ hashFiles('pyproject.toml') }}-
             tengri-jax-test-${{ matrix.shard }}-
-            ${{ startsWith(matrix.shard, 'regression-a') && 'tengri-jax-test-regression-a-' || matrix.shard == 'regression-b4' && 'tengri-jax-test-regression-b1-' || matrix.shard == 'regression-b5' && 'tengri-jax-test-regression-b2-' || matrix.shard == 'regression-b6' && 'tengri-jax-test-regression-b3-' || '' }}
+            ${{ startsWith(matrix.shard, 'regression-a') && 'tengri-jax-test-regression-a-' || matrix.shard == 'regression-b4' && 'tengri-jax-test-regression-b1-' || matrix.shard == 'regression-b5' && 'tengri-jax-test-regression-b2-' || matrix.shard == 'regression-b6' && 'tengri-jax-test-regression-b3-' || matrix.shard == 'regression-b7' && 'tengri-jax-test-regression-b5-' || '' }}
       # Fast PR feedback: NO coverage instrumentation (cov adds ~30-50% wall
       # clock) — coverage runs separately on push/nightly in the `coverage` job
       # below. tests/inference + integration are gated to the slow tier; crossval
@@ -1609,7 +1611,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "${{ matrix.bug_half }}" ]; then
-            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 6 --join --durations tools/ci_bug_durations.json 2>"$RUNNER_TEMP/split.err") || { cat "$RUNNER_TEMP/split.err" >&2; exit 1; }
+            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 7 --join --durations tools/ci_bug_durations.json 2>"$RUNNER_TEMP/split.err") || { cat "$RUNNER_TEMP/split.err" >&2; exit 1; }
             cat "$RUNNER_TEMP/split.err" >&2
             echo "value=$RESULT" >> "$GITHUB_OUTPUT"
           elif [ -n "${{ matrix.contract_part }}" ]; then
@@ -1933,7 +1935,7 @@ jobs:
           # 2026-10-23..30 nightlies these coverage shards were cut at their old
           # 75 min on 13 of 24 runs, and the ones that completed took 56-75 min.
           # bug/ has no hotspot to extract (its heaviest single file is
-          # 9.5% of the subtree), so it is split into six by the committed duration ledger at runtime rather
+          # 3.9% of the subtree), so it is split into seven by the committed duration ledger at runtime rather
           # than by a hardcoded list. `bug_half` triggers that in the run step;
           # new test files are absorbed automatically instead of silently landing
           # on whichever side a frozen glob happens to match.
@@ -1970,6 +1972,12 @@ jobs:
           - shard: regression-b6
             paths: ""
             bug_half: "6"
+            nproc: 1
+            budget: 90
+            coverage_budget: 135
+          - shard: regression-b7
+            paths: ""
+            bug_half: "7"
             nproc: 1
             budget: 90
             coverage_budget: 135
@@ -2089,7 +2097,7 @@ jobs:
           if [ -z "${{ matrix.bug_half }}" ]; then
             echo "value=${{ matrix.paths }}" >> "$GITHUB_OUTPUT"
           else
-            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 6 --join --durations tools/ci_bug_durations.json 2>"$RUNNER_TEMP/split.err") || { cat "$RUNNER_TEMP/split.err" >&2; exit 1; }
+            RESULT=$(python tools/ci_split_paths.py --root tests/regression/bug --part ${{ matrix.bug_half }} --of 7 --join --durations tools/ci_bug_durations.json 2>"$RUNNER_TEMP/split.err") || { cat "$RUNNER_TEMP/split.err" >&2; exit 1; }
             cat "$RUNNER_TEMP/split.err" >&2
             echo "value=$RESULT" >> "$GITHUB_OUTPUT"
           fi

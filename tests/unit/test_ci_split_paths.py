@@ -206,7 +206,7 @@ class TestBugTreeWorkflowSplit:
     """The workflow's bug/ shards must agree with the splitter's part count."""
 
     REPO = pathlib.Path(__file__).resolve().parents[2]
-    BUG_PARTS = ("1", "2", "3", "4", "5", "6")
+    BUG_PARTS = ("1", "2", "3", "4", "5", "6", "7")
 
     def _workflow(self) -> dict:
         import yaml
@@ -222,7 +222,7 @@ class TestBugTreeWorkflowSplit:
         body = script.split("<<'JSON'\n", 1)[1].split("\nJSON\n", 1)[0]
         return json.loads(body)
 
-    def test_every_matrix_has_six_bug_shards(self) -> None:
+    def test_every_matrix_has_seven_bug_shards(self) -> None:
         wf = self._workflow()
         expected = {
             "regression-b1": "1",
@@ -231,6 +231,7 @@ class TestBugTreeWorkflowSplit:
             "regression-b4": "4",
             "regression-b5": "5",
             "regression-b6": "6",
+            "regression-b7": "7",
         }
         include = wf["jobs"]["coverage"]["strategy"]["matrix"]["include"]
         halves = {e["shard"]: e["bug_half"] for e in include if e.get("bug_half")}
@@ -238,20 +239,23 @@ class TestBugTreeWorkflowSplit:
         halves = {e["shard"]: e["bug_half"] for e in self._gate_table() if e.get("bug_half")}
         assert halves == expected, "test (gate table)"
 
-    def test_split_command_uses_six_parts(self) -> None:
+    def test_split_command_uses_seven_parts(self) -> None:
         text = (self.REPO / ".github/workflows/tests.yml").read_text()
         calls = [ln for ln in text.splitlines() if "--root tests/regression/bug" in ln]
         assert len(calls) == 2
-        assert all("--of 6" in ln for ln in calls)
+        assert all("--of 7" in ln for ln in calls)
 
-    def test_b6_is_wired_like_b2(self) -> None:
+    def test_b6_and_b7_are_wired_like_b2(self) -> None:
         text = (self.REPO / ".github/workflows/tests.yml").read_text()
         assert "- shard: regression-b6" in text  # the coverage job's matrix
+        assert "- shard: regression-b7" in text  # the coverage job's matrix
         shards = {e["shard"]: e for e in self._gate_table()}
         assert shards["regression-b6"]["timeout"] == shards["regression-b2"]["timeout"]
         assert shards["regression-b6"]["cache_gb"] == "0.48"
+        assert shards["regression-b7"]["timeout"] == shards["regression-b2"]["timeout"]
+        assert shards["regression-b7"]["cache_gb"] == "0.48"
 
-    def test_six_parts_partition_the_real_bug_tree(self) -> None:
+    def test_seven_parts_partition_the_real_bug_tree(self) -> None:
         parts = []
         for n in self.BUG_PARTS:
             r = subprocess.run(
@@ -263,7 +267,7 @@ class TestBugTreeWorkflowSplit:
                     "--part",
                     n,
                     "--of",
-                    "6",
+                    "7",
                 ],
                 capture_output=True,
                 text=True,
@@ -432,7 +436,7 @@ class TestBugLedgerCoversTree:
     """A missing ledger entry warns and runs at the default; only rot fails (#4265)."""
 
     def test_the_real_ledger_has_no_failure(self) -> None:
-        failures, warnings_ = _ledger_report(LEDGER, REPO / BUG_ROOT, budget_min=90, parts=6)
+        failures, warnings_ = _ledger_report(LEDGER, REPO / BUG_ROOT, budget_min=90, parts=7)
         for w in warnings_:
             warnings.warn(w, stacklevel=1)
         assert not failures, failures
@@ -449,13 +453,13 @@ class TestBugLedgerCoversTree:
         del ledger[dropped]
         cut = tmp_path / "led.json"
         cut.write_text(json.dumps(ledger))
-        failures, warnings_ = _ledger_report(cut, REPO / BUG_ROOT, budget_min=90, parts=6)
+        failures, warnings_ = _ledger_report(cut, REPO / BUG_ROOT, budget_min=90, parts=7)
         assert failures == []
         assert len(warnings_) == 1 and pathlib.Path(dropped).name in warnings_[0]
         ran = []
-        for part in range(1, 7):
+        for part in range(1, 8):
             res = _run(
-                "--root", BUG_ROOT, "--part", str(part), "--of", "6", "--join",
+                "--root", BUG_ROOT, "--part", str(part), "--of", "7", "--join",
                 "--durations", str(cut),
             )  # fmt: skip
             assert res.returncode == 0, res.stderr
@@ -468,7 +472,7 @@ class TestBugLedgerCoversTree:
         ledger[f"{BUG_ROOT}/test_not_a_file.py"] = 1.0
         bad = tmp_path / "led.json"
         bad.write_text(json.dumps(ledger))
-        failures, _ = _ledger_report(bad, REPO / BUG_ROOT, budget_min=90, parts=6)
+        failures, _ = _ledger_report(bad, REPO / BUG_ROOT, budget_min=90, parts=7)
         assert len(failures) == 1 and "no file" in failures[0]
 
     def test_a_test_in_a_subdirectory_fails(self, tmp_path: pathlib.Path) -> None:
@@ -485,7 +489,7 @@ class TestBugLedgerCoversTree:
         ledger[sorted(ledger)[0]] = 90 * 60.0
         heavy = tmp_path / "led.json"
         heavy.write_text(json.dumps(ledger))
-        failures, _ = _ledger_report(heavy, REPO / BUG_ROOT, budget_min=90, parts=6)
+        failures, _ = _ledger_report(heavy, REPO / BUG_ROOT, budget_min=90, parts=7)
         assert any("over 75%" in f for f in failures)
 
 
