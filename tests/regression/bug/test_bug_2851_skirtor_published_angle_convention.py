@@ -195,17 +195,23 @@ def test_polar_reemission_does_not_depend_on_the_sightline(skirtor):
     assert abs(10.0 ** plain[0] / cone - 1.0) < _RTOL
 
 
-def test_polar_cone_weight_steps_at_the_edge():
-    """The Type-1/2 weight is a hard step at cos i = sin(oa).
+def test_polar_cone_weight_integrates_to_the_sphere_share_of_the_cone(skirtor):
+    """The ledger's sightlines average the Type-1 weight to ``1 - sin(oa)`` (1e-12).
 
-    The weight is 1 at sin(oa) + 0.01 in cos i and 0 at sin(oa) - 0.01.
+    The weight steps from 0 to 1 at ``sin(oa)`` plus the 1e-6 edge tolerance, so its integral
+    over ``cos i`` is the sphere share of the dust-free cone.
     """
+    from tengri.components.agn.blocks._ledger import ledger_sightlines
     from tengri.components.agn.polar_dust import type1_weight
 
+    comp, _ = skirtor
     for oa in (10.0, 38.0, 80.0):
         edge = np.sin(np.radians(oa))
-        assert float(type1_weight(edge + 0.01, oa)) == 1.0, oa
-        assert float(type1_weight(edge - 0.01, oa)) == 0.0, oa
+        mu, weight = ledger_sightlines(comp.data.native_cos_inc, [edge], jnp.float64)
+        got = float(np.sum(np.asarray(weight) * np.asarray(type1_weight(jnp.asarray(mu), oa))))
+        assert got == pytest.approx(1.0 - edge - 1e-6, rel=1e-12), oa
+        assert float(type1_weight(edge + 1e-4, oa)) == 1.0, oa
+        assert float(type1_weight(edge - 1e-4, oa)) == 0.0, oa
 
 
 @pytest.fixture(scope="module")
