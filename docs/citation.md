@@ -445,6 +445,10 @@ the forward model, and listed oldest first within each group.
   (2017), [doi:10.3847/2041-8213/aa6838](https://doi.org/10.3847/2041-8213/aa6838).
 - Type-1 quasar SED template. Richards et al. (2006),
   [doi:10.1086/506525](https://doi.org/10.1086/506525).
+- Empirical X-ray-selected AGN IR templates (AGN_A, AGN_B, AGN_Siem),
+  repackaged from the iragnsep package v7.3.2. Bernhard et al. (2021),
+  [doi:10.1093/mnras/stab419](https://doi.org/10.1093/mnras/stab419),
+  [arXiv:2102.05663](https://arxiv.org/abs/2102.05663).
 - Smooth torus SED model. Silva, Maiolino & Granato (2004),
   [doi:10.1111/j.1365-2966.2004.08380.x](https://doi.org/10.1111/j.1365-2966.2004.08380.x).
 - Physical model of dust tori in active galactic nuclei. Schartmann et al. (2005),
