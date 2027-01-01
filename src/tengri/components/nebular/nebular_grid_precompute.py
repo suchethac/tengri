@@ -1095,27 +1095,21 @@ def _is_sfh_normalization(name: str) -> bool:
     return name.startswith("sfh_") and name.endswith("_log_total_mass")
 
 
-def _has_free_sfh(spec) -> bool:
-    """True when the SFH has a free parameter that can change its shape (#3526).
-
-    A free amplitude alone (``log_total_mass``) leaves the shape fixed, so the
-    grid's per-photon lines are the same for every draw and no probe is needed.
-    """
-    return any(
-        str(name).startswith("sfh_") and not _is_sfh_normalization(str(name))
-        for name in spec.free_params
-    )
-
-
 def _sfh_shape_can_change(spec) -> bool:
-    """True when a draw can give a history of another shape than the one at build.
+    """True when a draw can give a history of another shape than the one at build (#3526, #4569).
 
-    Any free ``sfh_*`` parameter does, except one amplitude on its own. With several
-    components their free amplitudes set the mixture, so they change the shape.
+    The stochastic field does, although its latent is not among ``free_params``. So does any
+    free ``sfh_*`` parameter, tied ones included, except the mass of a single component. The
+    masses of several components set the mixture, so one free mass beside a Fixed one counts;
+    masses all tied to one source keep the mixture.
     """
-    free = [str(n) for n in spec.free_params if str(n).startswith("sfh_")]
-    amplitudes = [n for n in free if _is_sfh_normalization(n)]
-    return len(free) > len(amplitudes) or len(amplitudes) > 1
+    if spec.stochastic:
+        return True
+    free = {n for n in map(str, spec.untied().free_params) if n.startswith("sfh_")}
+    masses = {n for n in map(str, spec.all_params) if _is_sfh_normalization(n)}
+    if free - masses:
+        return True
+    return bool(free) and len({spec.mirrors.get(n, n) for n in masses}) > 1
 
 
 def _refuse_unrepresented_history(model):
@@ -1142,7 +1136,10 @@ def _refuse_unrepresented_history(model):
     if getattr(stellar_config_of(model), "sfh_model", None) == "table":
         why = "the star formation history is a runtime table"
     elif _sfh_shape_can_change(spec):
-        why = "the star formation history has free shape parameters"
+        why = (
+            "the star formation history has free shape parameters, a stochastic field or a "
+            "free mixture of components"
+        )
     elif redshift_is_runtime(
         spec.get_distribution("redshift"), model._catalog_z_range, model._z_runtime
     ):
@@ -1212,8 +1209,8 @@ def _refuse_ionizing_shape_drift(model, ref_params, *, axes, axis_names, wavelen
     Which model the probe runs on depends on the SFH:
 
     - tabulated: the model itself (its history is runtime data);
-    - free parametric: a tabulated twin of the model (its history is unknown at build);
-      if the twin cannot be built the grid is refused, never silently built unverified;
+    - free parametric or stochastic: a tabulated twin of the model (its history is unknown at
+      build); if the twin cannot be built the grid is refused, never silently built unverified;
     - fixed parametric at a runtime redshift: the same twin, because the history's ages
       follow the redshift;
     - fixed parametric at a fixed redshift: nothing to probe. The table is built on the
@@ -1228,7 +1225,7 @@ def _refuse_ionizing_shape_drift(model, ref_params, *, axes, axis_names, wavelen
     """
     if "sfh_t_gyr" in ref_params:
         probe_model, probe_params = model, ref_params
-    elif _has_free_sfh(model.spec) or _history_follows_redshift(model):
+    elif _sfh_shape_can_change(model.spec) or _history_follows_redshift(model):
         try:
             twin = _tabulated_sfh_twin(model)
         except (TengriError, ValueError, TypeError, NotImplementedError) as exc:

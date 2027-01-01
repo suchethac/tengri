@@ -22,6 +22,7 @@ from tengri import (
     FeaturePrecomp,
     Fitter,
     Fixed,
+    Parameters,
     SEDModel,
     Uniform,
     WavePrecomp,
@@ -272,6 +273,71 @@ def test_composite_cue_follows_the_same_rule(ssp):
     fit_model = Fitter(model, data=y, noise=0.05 * y, data_type="photometry").model
     assert getattr(fit_model, "_nebular_grid_table", None) is None
     assert "free shape parameters" in _decline(fit_model)
+
+
+_MASS_PRIOR = Uniform(8.0, 12.0)
+
+
+@pytest.mark.parametrize(
+    ("sfh", "changes"),
+    [
+        ({"type": ["const", "field"]}, True),
+        ({"type": ["const", "delayed"], "sfh_delayed_log_total_mass": _MASS_PRIOR}, True),
+        ({"type": "delayed", "log_total_mass": _MASS_PRIOR}, False),
+    ],
+    ids=["stochastic_field", "one_free_mass_of_two", "single_mass"],
+)
+def test_every_way_the_history_can_change_shape_refuses_the_table(ssp, sfh, changes):
+    """Not only a free ``sfh_*`` shape parameter: the field latent and a mixture too."""
+
+    def build(**kwargs):
+        return SEDModel.build(
+            ssp_data=ssp,
+            observation=_observation(2.0, lines=True),
+            sfh={"all_params": Fixed(DEFAULT), **sfh},
+            neb={"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)},
+            dust_attenuation={"type": "none"},
+            redshift=Fixed(2.0),
+            **kwargs,
+        )
+
+    pair = (WavePrecomp(), FeaturePrecomp())
+    if not changes:
+        assert getattr(build(approx=pair), "_nebular_grid_table", None) is not None
+        return
+    with pytest.raises(PrecomputeRefusal, match="free shape parameters, a stochastic field"):
+        build(approx=pair)
+    model = build()
+    y = model.predict_photometry(model.spec.sample(jax.random.PRNGKey(0)))
+    fit_model = Fitter(model, data=y, noise=0.05 * y, data_type="photometry").model
+    assert getattr(fit_model, "_nebular_grid_table", None) is None
+    assert "a stochastic field" in _decline(fit_model)
+
+
+def test_a_tie_counts_as_its_source():
+    """A tie is stored as a Fixed placeholder, so ``free_params`` alone misses it."""
+    changes = nebular_grid_precompute._sfh_shape_can_change
+    assert changes(
+        Parameters(
+            mean_sfh_type="delayed",
+            sfh_delayed_tau_gyr="dust_tau_bc",
+            dust_tau_bc=Uniform(0.1, 2.0),
+            sfh_delayed_age_frac=Fixed(0.5),
+            sfh_delayed_log_total_mass=Fixed(10.0),
+        )
+    )
+    # Two masses tied together keep the mixture fixed.
+    assert not changes(
+        Parameters(
+            mean_sfh_type=["const", "delayed"],
+            sfh_delayed_log_total_mass=_MASS_PRIOR,
+            sfh_const_log_total_mass="sfh_delayed_log_total_mass",
+            sfh_delayed_tau_gyr=Fixed(1.0),
+            sfh_delayed_age_frac=Fixed(0.5),
+            sfh_const_start_frac=Fixed(0.5),
+            sfh_const_end_gyr=Fixed(0.0),
+        )
+    )
 
 
 @pytest.mark.parametrize("old_ionizing_light", [True, False])
