@@ -228,7 +228,8 @@ def netzer_disc_interp(
 
     # Clamp inputs to grid support
     log_mbh_clamped = jnp.clip(log_mbh, 6.0, 9.0)
-    spin_clamped = jnp.clip(spin, 0.0, 0.998)
+    # jnp.clip would halve the gradient at exactly 0 and 0.998.
+    spin_clamped = jnp.where(spin < 0.0, 0.0, jnp.where(spin > 0.998, 0.998, spin))
     log_mdot_clamped = jnp.clip(log_mdot, log10_003, log10_03)
 
     # M dimension: find bracketing indices in [6, 7, 8, 9]
@@ -244,7 +245,6 @@ def netzer_disc_interp(
     # a dimension: interpolate between [0.0, 0.998]
     # a_idx=1 (a=0.0) when w_a=0, a_idx=0 (a=0.998) when w_a=1
     w_a = (spin_clamped - 0.0) / (0.998 - 0.0)
-    w_a = jnp.clip(w_a, 0.0, 1.0)
     a_idx_low = 1  # Lower bound: a=0.0 (bundle index 1)
     a_idx_high = 0  # Upper bound: a=0.998 (bundle index 0)
 

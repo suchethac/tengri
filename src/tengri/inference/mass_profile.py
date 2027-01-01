@@ -628,7 +628,8 @@ def _check_guards(fitter: Fitter, params_override: dict | None) -> tuple[str | N
         ``reason is None``, else ``{}``.
     """
     from tengri.inference.fitter import _has_line_adjacent_channel
-    from tengri.observation.noise import has_noise_model, uses_student_t
+    from tengri.observation.noise import uses_student_t
+    from tengri.observation.noise_model import has_variable_noise
 
     spec = fitter.spec
     if not hasattr(spec, "_distributions"):
@@ -754,8 +755,11 @@ def _check_guards(fitter: Fitter, params_override: dict | None) -> tuple[str | N
         return "the spectrum calibration is marginalized", {}
     if uses_student_t(spec):
         return "the likelihood is Student-t (noise_dof != 0), not Gaussian", {}
-    if has_noise_model(spec):
-        return "a variable-noise model (noise_frac_cal) is configured", {}
+    if has_variable_noise(fitter.model, spec):
+        return (
+            "a variable-noise model (noise_frac_cal, a per-band noise_frac_cal or "
+            "marginalized zero points) is configured"
+        ), {}
     if fitter.data_mask is not None and bool(jnp.any(jnp.asarray(fitter.data_mask) != 0)):
         return "censored data (upper/lower limits) is present", {}
 

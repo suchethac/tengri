@@ -14,6 +14,7 @@ import jax.numpy as jnp
 
 from tengri._cache_keys import KeyPolicy, content, derive_key, exclude
 from tengri.observation.photometry import FilterCurve
+from tengri.observation.zero_points import ZeroPoints, check_zero_points
 from tengri.utils.filter_convention import FilterConvention
 
 
@@ -49,6 +50,10 @@ class Photometry:
         Filter transmission curves.
     names : tuple of str
         Human-readable filter names (e.g. ``("sdss_r", "sdss_i")``).
+    calibration : ZeroPoints or None, optional
+        Fractional zero-point error of each band, sampled or marginalized
+        (:class:`~tengri.ZeroPoints`). Default None: the zero points are exact. Filters
+        passed at prediction time (``filters=[...]``) carry no zero-point error.
 
     Returns
     -------
@@ -91,6 +96,8 @@ class Photometry:
     # (default, photon-counting 1/lambda; matches DSPS/FSPS) or ``energy``
     # (1/lambda^2; matches CIGALE). Flows into the exact predict path.
     convention: FilterConvention = FilterConvention.BESSELL
+
+    calibration: ZeroPoints | None = None
 
     # Derived fields, set in __post_init__
     filter_waves: tuple[jnp.ndarray, ...] = dataclasses.field(default=(), hash=False, repr=False)
@@ -135,6 +142,7 @@ class Photometry:
             tuple(f.trans for f in self.filters),
         )
         object.__setattr__(self, "n_filters", len(self.filters))
+        check_zero_points(self)
 
         # Padded arrays for the batched projection path. n_filters_real is
         # equal to n_filters (the unpadded count); padded-out rows contribute
@@ -195,6 +203,7 @@ class Photometry:
         names: Sequence[str],
         cache_dir: str | None = None,
         convention: FilterConvention | str = FilterConvention.BESSELL,
+        calibration: ZeroPoints | None = None,
     ) -> Photometry:
         """Create Photometry from filter registry short names.
 
@@ -211,6 +220,8 @@ class Photometry:
             Filter-convolution convention: ``"bessell"`` (default,
             photon-counting 1/lambda; DSPS/FSPS) or ``"energy"`` (1/lambda^2;
             CIGALE). See :func:`tengri.list_filter_conventions`.
+        calibration : ZeroPoints or None, optional
+            Fractional zero-point error of each band. Default None.
 
         Returns
         -------
@@ -234,7 +245,12 @@ class Photometry:
         from tengri.observation.filters import load_filter_set
 
         _waves, _trans, curves = load_filter_set(list(names), cache_dir=cache_dir)
-        return Photometry(filters=tuple(curves), names=tuple(names), convention=convention)
+        return Photometry(
+            filters=tuple(curves),
+            names=tuple(names),
+            convention=convention,
+            calibration=calibration,
+        )
 
     @staticmethod
     def from_filter_set(
@@ -244,6 +260,7 @@ class Photometry:
             | tuple
         ),
         convention: FilterConvention | str = FilterConvention.BESSELL,
+        calibration: ZeroPoints | None = None,
     ) -> Photometry:
         """Create Photometry from existing filter data.
 
@@ -256,6 +273,10 @@ class Photometry:
             Either a 3-tuple ``(filter_waves, filter_trans, filter_curves)``
             from ``load_filter_set()``, or a list/tuple of ``FilterCurve``
             objects.
+        convention : FilterConvention or str, optional
+            Filter-convolution convention, as in :meth:`from_names`.
+        calibration : ZeroPoints or None, optional
+            Fractional zero-point error of each band. Default None.
 
         Returns
         -------
@@ -283,11 +304,15 @@ class Photometry:
                 and isinstance(filter_set[2], list)
             ):
                 curves = filter_set[2]
-                return Photometry(filters=tuple(curves), convention=convention)
+                return Photometry(
+                    filters=tuple(curves), convention=convention, calibration=calibration
+                )
 
             # List/tuple of FilterCurve
             if all(isinstance(f, FilterCurve) for f in filter_set):
-                return Photometry(filters=tuple(filter_set), convention=convention)
+                return Photometry(
+                    filters=tuple(filter_set), convention=convention, calibration=calibration
+                )
 
         raise TypeError(
             f"Expected 3-tuple from load_filter_set() or list of FilterCurve, "
@@ -300,14 +325,16 @@ class Photometry:
         Returns
         -------
         tuple
-            Cache key derived from filters, names, and convention.
+            Cache key derived from filters, names, convention and, when set, the
+            zero-point calibration.
 
         Notes
         -----
         Derived fields (filter_waves, filter_trans, n_filters) are excluded as
         they are computed from filters.
         """
-        return derive_key(self, _PHOTOMETRY_CACHE_KEY_POLICY)
+        tail = () if self.calibration is None else (("calibration", self.calibration),)
+        return derive_key(self, _PHOTOMETRY_CACHE_KEY_POLICY, tail=tail)
 
     def summary(self) -> str:
         """Return a one-line summary of the photometry configuration.
@@ -329,6 +356,7 @@ _PHOTOMETRY_CACHE_KEY_POLICY: KeyPolicy = {
     "filters": content("filter transmission curves define the bandpasses"),
     "names": content("filter names identify the bandpass set"),
     "convention": content("photon-counting vs energy convention changes the integral"),
+    "calibration": exclude("keyed through the tail of cache_key(), only when set"),
     "filter_waves": exclude("derived from filters in __post_init__"),
     "filter_trans": exclude("derived from filters in __post_init__"),
     "n_filters": exclude("derived from filters in __post_init__"),

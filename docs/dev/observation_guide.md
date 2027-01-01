@@ -566,6 +566,32 @@ print(noise.get_params())  # {}
 
 ---
 
+## Photometric zero points
+
+Photometric calibration is uncertain per band: `ZeroPoints(prior_sigma=...)` multiplies the model flux of each band by `1 + e_b`, with `e_b` drawn from `Gaussian(0, prior_sigma)`, and is passed to `Photometry.from_names(..., calibration=...)`.
+
+```python
+from tengri import Observation, Photometry, ZeroPoints
+
+obs = Observation(
+    photometry=Photometry.from_names(
+        ["sdss_g", "sdss_r", "sdss_i"],
+        calibration=ZeroPoints(prior_sigma=0.02),
+    ),
+)
+```
+
+- `prior_sigma` has no default; give one number or one per band.
+- `marginalize=False` (default) samples `phot_zp_offset_<filter>` per band; `marginalize=True` integrates them out exactly for Gaussian errors (an approximation for Student-t noise) and adds no parameter.
+- Each fitted object gets its own errors; a zero-point error shared across every galaxy of a survey is not described.
+- Refused with an error, sampled or marginalized: any `LineTreatment` on the same `Observation`.
+- Refused with `marginalize=True`: `NoiseModel(noise_frac_cal=...)`, a marginalized calibration or a pixel covariance of a spectrum fitted at the same time, and the batched spectrum fits (`fit_spectra_map_vmap`, `fit_spectra_catalog_mcmc`).
+- Refused with `marginalize=False`: repeated filter names.
+- `predict_photometry` includes the sampled factor; filters passed at prediction time, `pred.photometry(filters=[...])`, carry none.
+- A zero-point shift common to all bands cannot be told apart from a change of stellar mass, so the uncertainty of the stellar mass grows with `prior_sigma`; colors constrain only the differences between bands.
+
+---
+
 ## Joint Fitting
 
 ### Creating a joint Observation

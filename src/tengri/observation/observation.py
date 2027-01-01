@@ -19,6 +19,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri._cache_keys import KeyPolicy, content, derive_key
+from tengri.config.exceptions import ParameterError
 from tengri.observation.line_flux_data import LineFluxData
 from tengri.observation.line_ratio_data import LineRatioData
 from tengri.observation.line_treatment import LineTreatment
@@ -26,6 +27,7 @@ from tengri.observation.noise_model import NoiseModel
 from tengri.observation.photometry_config import Photometry
 from tengri.observation.spectral_indices import SpectralIndexData
 from tengri.observation.spectroscopy import Spectroscopy, static_redshift
+from tengri.observation.zero_points import apply_zero_points, zero_point_params
 from tengri.parameters.priors import Distribution
 from tengri.parameters.resolve import require_redshift
 from tengri.utils.scale import (
@@ -1204,6 +1206,27 @@ class Observation:
                 "them. Add spectroscopy=Spectroscopy(...) or photometry=Photometry(...), or "
                 "leave mode='off'."
             )
+        self._check_zero_point_partners()
+
+    def _check_zero_point_partners(self) -> None:
+        """Refuse the settings that cannot be combined with photometric zero points."""
+        zero_points = None if self.photometry is None else self.photometry.calibration
+        if zero_points is None:
+            return
+        if self.line_treatment.mode != "off":
+            raise ParameterError(
+                "Photometry(calibration=ZeroPoints(...)) cannot be combined with "
+                f"LineTreatment(mode={self.line_treatment.mode!r}): the line amplitudes are "
+                "added to the bands without the zero-point factor. Use mode='off', or leave "
+                "the zero points out."
+            )
+        floor = 0.0 if self.noise is None else self.noise.noise_frac_cal
+        if zero_points.marginalize and (isinstance(floor, Distribution) or np.any(floor)):
+            raise ParameterError(
+                "ZeroPoints(marginalize=True) and NoiseModel(noise_frac_cal=...) both add a "
+                "fraction of the model flux to the band errors, so together they count it "
+                "twice. Keep one of them."
+            )
 
     def cache_key(self) -> tuple:
         """Return a hashable cache key for this observation configuration.
@@ -1545,8 +1568,8 @@ class Observation:
     def get_all_params(self) -> dict[str, Distribution]:
         """Collect all observation-driven parameters.
 
-        Merges calibration polynomial params from spectroscopy config
-        and noise model params from noise config.
+        Merges the sampled zero points of the photometry, the calibration polynomial
+        params from spectroscopy config and noise model params from noise config.
 
         Returns
         -------
@@ -1561,7 +1584,7 @@ class Observation:
         and noise model hyperparameters, but not SED or SFH params.
 
         """
-        params: dict[str, Distribution] = {}
+        params: dict[str, Distribution] = zero_point_params(self.photometry)
 
         if self.spectroscopy is not None:
             params.update(self.spectroscopy.get_calibration_params())
@@ -2826,6 +2849,7 @@ class Observation:
                         unit_log2=flux_unit_log2,
                     )
 
+        phot_fnu = apply_zero_points(phot_fnu, self.photometry, params)
         out = {"phot_fnu": phot_fnu, "phot_rest_fnu": phot_rest_fnu}
 
         if observables_type is not None:
@@ -2929,14 +2953,17 @@ class Observation:
         # ── Dust attenuation on the pixel grid ──────────────────────────
         # A spectrum pixel is a single wavelength, so transmission T(λ_pix)
         # is exact, no Taylor moment (contrast predict_via_precomp). Dust
-        # attenuates the stellar + nebular-continuum bucket; AGN carries its
-        # own attenuation and is added unattenuated.
+        # attenuates the stellar + nebular-continuum bucket. An AGN the galaxy dust
+        # screens arrives already reddened under its own key; any other is added as is.
         stellar_phi = state.derived.get("stellar_spec_lnu_precomp")
         stellar_phi = stellar_phi if stellar_phi is not None else jnp.zeros_like(total_spec_lnu)
         nebular_phi = state.derived.get("nebular_spec_lnu_precomp")
         nebular_phi = nebular_phi if nebular_phi is not None else jnp.zeros_like(total_spec_lnu)
         dust_attenuable = stellar_phi + nebular_phi
         unattenuated = total_spec_lnu - dust_attenuable
+        agn_screened = state.derived.get("agn_spec_lnu_attenuated_precomp")
+        if agn_screened is not None:
+            unattenuated = unattenuated - state.derived["agn_spec_lnu_precomp"] + agn_screened
 
         t_bc = state.derived.get("dust_spec_bc_transmission_precomp")
         t_diff = state.derived.get("dust_spec_diff_transmission_precomp")

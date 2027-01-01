@@ -91,6 +91,7 @@ class ValidatedData(NamedTuple):
     line_values: dict | None  # name -> (value, err)
     presence: jnp.ndarray | None  # (n_filters,) 1 = measured, 0 = absent
     spectrum_presence: jnp.ndarray | None  # (n_pix,)
+    lines_mw_corrected: bool | None  # lines corrected for Milky Way extinction
 
 
 @dataclasses.dataclass(frozen=True)
@@ -127,6 +128,9 @@ class Data:
         Per-pixel presence, shape ``(n_pix,)``: ``1`` = measured,
         ``0`` = absent. Same sense as ``presence``: absent pixels contribute
         nothing to the likelihood and may hold NaN or invalid values.
+    lines_mw_corrected : bool or None
+        Whether ``lines`` are already corrected for Milky Way extinction. Required (``True``
+        or ``False``) when the model has a foreground; see ``LineFluxData.mw_corrected``.
     """
 
     photometry: tuple | None = None
@@ -135,6 +139,7 @@ class Data:
     censor: object | None = None
     presence: object | None = None
     spectrum_presence: object | None = None
+    lines_mw_corrected: bool | None = None
 
     def validate_against(self, observation) -> ValidatedData:
         if self.photometry is None and self.spectrum is None and not self.lines:
@@ -289,4 +294,5 @@ class Data:
             self.lines,
             None if self.presence is None else jnp.asarray(present, dtype=float),
             None if self.spectrum_presence is None else jnp.asarray(spec_present, dtype=float),
+            self.lines_mw_corrected,
         )

@@ -3878,6 +3878,10 @@ class SEDModel(_ModelRuntime):
         _validate_fracagn_requires_dust(spec.untied())
         _validate_ir_frac_window_has_fraction(spec.untied())
         _validate_nebular_lines_in_spectrum(spec, observation)
+        from tengri.observation.line_flux_data import refuse_unstated_foreground
+
+        for field in ("line_fluxes", "line_ratios"):
+            refuse_unstated_foreground(spec, getattr(observation, field, None), field)
         self.observation = observation
         from tengri.forward.properties import observation_line_wavelengths, pdr_lines_in
 
@@ -6411,17 +6415,21 @@ class SEDModel(_ModelRuntime):
 
     @staticmethod
     def _calibration_param_map(observation):
-        """Identity param-map entries for spectroscopic calibration coefficients.
+        """Identity param-map entries for the sampled calibration of the observation.
 
-        Returns ``{cal_cN: (cal_cN, 1.0, 0.0)}`` for each coefficient the
-        spectroscopy config samples (``PolynomialCalibration.order`` of them); empty when
-        there is no spectroscopy or no sampled calibration. The polynomial consumes the
-        coefficients directly, so the mapping is a pure identity.
+        Returns ``{name: (name, 1.0, 0.0)}`` for each coefficient the spectroscopy config
+        samples (``cal_cN``, ``PolynomialCalibration.order`` of them) and each sampled
+        photometric zero point (``phot_zp_offset_<filter>``); empty when nothing is sampled.
+        The projection consumes the values directly, so the mapping is a pure identity.
         """
-        if observation is None or not observation.can_do_spectroscopy:
+        if observation is None:
             return {}
-        cal_params = observation.spectroscopy.get_calibration_params()
-        return {name: (name, 1.0, 0.0) for name in cal_params}
+        from tengri.observation.zero_points import zero_point_params
+
+        names = list(zero_point_params(observation.photometry))
+        if observation.can_do_spectroscopy:
+            names += observation.spectroscopy.get_calibration_params()
+        return {name: (name, 1.0, 0.0) for name in names}
 
     @staticmethod
     def _eline_group_param_map(spec):
@@ -8838,9 +8846,15 @@ class SEDModel(_ModelRuntime):
         )
 
     def _line_igm_transmission(
-        self, params, line_wave_rest, z, kinematic_waves=None, kinematic_index=None
+        self,
+        params,
+        line_wave_rest,
+        z,
+        kinematic_waves=None,
+        kinematic_index=None,
+        foreground=True,
     ):
-        r"""Profile-averaged IGM transmission at each line (#2520).
+        r"""Profile-averaged IGM and Milky Way transmission at each line (#2520, #4624).
 
         An integrated line flux is subject to the same intergalactic
         absorption as the spectrum channel (``state.sed_observed``, via
@@ -8850,7 +8864,10 @@ class SEDModel(_ModelRuntime):
         through
         :func:`~tengri.components.igm.component.igm_absorption_for_component`,
         the seam the continuum path uses, so every registered IGM model
-        (and ``igm={'type': 'none'}``) is treated identically.
+        (and ``igm={'type': 'none'}``) is treated identically. The spec's Milky Way
+        foreground multiplies it, the same
+        :func:`~tengri.components.dust.foreground.foreground_transmission` that reddens
+        the photometry and the spectrum.
 
         The line is not a delta function in observed wavelength -- it has a
         Gaussian profile set by the nebular line width -- so this averages
@@ -8879,13 +8896,16 @@ class SEDModel(_ModelRuntime):
         kinematic_index : array_like of int, shape (n_line,), optional
             Row of ``kinematic_waves`` each line takes; may be traced. Needed when
             ``line_wave_rest`` is traced and is a subset or reordering of the catalog.
+        foreground : bool, default True
+            Include the spec's Milky Way foreground. ``False`` for comparison with line
+            data already corrected for it.
 
         Returns
         -------
         ndarray, shape (n_line,)
             Transmission averaged over the line profile, dimensionless
             (0-1). Exactly 1.0 for every line when no IGM component is in
-            the chain.
+            the chain and no foreground applies.
 
         Notes
         -----
@@ -8905,9 +8925,11 @@ class SEDModel(_ModelRuntime):
         rest_input = line_wave_rest if kinematic_waves is None else kinematic_waves
         line_wave_rest = device_table(line_wave_rest)
         component = self._line_igm_component()
-        if component is None:
+        foreground = foreground and self.spec.foreground_ebmv_mw > 0.0
+        if component is None and not foreground:
             return jnp.ones_like(line_wave_rest)
 
+        from tengri.components.dust.foreground import foreground_transmission
         from tengri.components.igm.component import igm_absorption_for_component
         from tengri.observation.eline_marginalization import line_kinematics_at
         from tengri.utils.physics_constants import C_KM_S
@@ -8924,7 +8946,19 @@ class SEDModel(_ModelRuntime):
         n_sigma = _IGM_LINE_PROFILE_N_SIGMA
         offsets = jnp.linspace(-n_sigma, n_sigma, n_points)
         stencil_wave_obs = line_wave_obs[:, None] + offsets[None, :] * sigma_obs_aa[:, None]
-        flat_T = igm_absorption_for_component(component, params, stencil_wave_obs.reshape(-1), z)
+        flat_wave = stencil_wave_obs.reshape(-1)
+        flat_T = (
+            jnp.ones_like(flat_wave)
+            if component is None
+            else igm_absorption_for_component(component, params, flat_wave, z)
+        )
+        if foreground:
+            flat_T = flat_T * foreground_transmission(
+                flat_wave,
+                self.spec.foreground_ebmv_mw,
+                self.spec.foreground_rv,
+                self.spec.foreground_law,
+            )
         T_grid = flat_T.reshape(stencil_wave_obs.shape)
 
         profile = jnp.exp(-0.5 * offsets**2)
@@ -9073,13 +9107,15 @@ class SEDModel(_ModelRuntime):
         fixed_values=None,
         params_are_resolved=False,
         contributors=True,
+        foreground=True,
     ):
         """Predict observed emission line fluxes (dust-reddened by default).
 
         The **model's** nebular line emission: calls the photoionization backend
         (Cue / CloudyGrid) for line luminosities, applies dust attenuation at each
-        line wavelength (Charlot & Fall birth-cloud + diffuse), and converts to
-        observed flux ``L / (4 pi d_L^2)`` [erg/s/cm^2].
+        line wavelength (Charlot & Fall birth-cloud + diffuse), converts to flux
+        ``L / (4 pi d_L^2)`` [erg/s/cm^2], and applies the intergalactic absorption and the
+        Milky Way foreground at the observed wavelength of each line.
 
         See also :meth:`measure_line_fluxes`, which instead *measures* line fluxes
         off the model spectrum the way a spectroscopic pipeline measures data
@@ -9136,6 +9172,10 @@ class SEDModel(_ModelRuntime):
             catalog. ``False`` returns the nebular backend's lines alone: a table of
             line luminosity per ionizing photon is built this way, because a contributor's
             lines do not scale with Q_H.
+        foreground : bool, default True
+            Apply the model's Milky Way foreground (``foreground={'ebmv_mw': ...}``), as the
+            photometry and the spectrum do. Set ``False`` to compare with line fluxes
+            already corrected for Milky Way extinction. No effect without a foreground.
 
         Returns
         -------
@@ -9533,6 +9573,7 @@ class SEDModel(_ModelRuntime):
             z_line,
             kinematic_waves=catalog_np,
             kinematic_index=kinematic_index,
+            foreground=foreground,
         )
         # ``log10_magnitude``, not a bare ``jnp.log10``: a line
         # blueward of the Lyman limit at high z (or deep in a Gunn-Peterson
@@ -9872,7 +9913,8 @@ class SEDModel(_ModelRuntime):
             Parameter values (public names).
         line_ratio_data : LineRatioData
             The observed ratio set; supplies ``numerator_waves`` /
-            ``denominator_waves`` for matching and the ``log_space`` flag.
+            ``denominator_waves`` for matching, the ``log_space`` flag, and ``mw_corrected``,
+            which decides whether the ratios carry the model's Milky Way foreground.
         fixed_values : dict, optional
             Fixed parameter values (evaluation-time only). When supplied, these
             are consulted during redshift resolution to support per-galaxy or
@@ -9887,12 +9929,20 @@ class SEDModel(_ModelRuntime):
         ------
         ValueError
             If no nebular backend publishes a discrete line catalog.
+        ParameterError
+            If the model has a foreground and ``line_ratio_data.mw_corrected`` is ``None``.
 
         Notes
         -----
         **JIT-compatible**: no, delegates to the nebular backend via
         :meth:`predict_state`.
+
+        The intergalactic absorption is applied at the observed wavelength of each line, and
+        so is the Milky Way foreground unless the data are already corrected for it.
         """
+        from tengri.observation.line_flux_data import refuse_unstated_foreground
+
+        refuse_unstated_foreground(self.spec, line_ratio_data, "line_ratios")
         targets = np.concatenate(
             [
                 np.asarray(line_ratio_data.numerator_waves),
@@ -9904,6 +9954,7 @@ class SEDModel(_ModelRuntime):
             target_wavelengths=targets,
             state=state,
             fixed_values=fixed_values,
+            foreground=not line_ratio_data.mw_corrected,
         )
         n_ratios = line_ratio_data.n_ratios
         return line_ratio_data.model_ratio(fluxes[:n_ratios], fluxes[n_ratios:])
@@ -10340,6 +10391,7 @@ class SEDModel(_ModelRuntime):
         approx=False,
         state=None,
         fixed_values=None,
+        foreground=True,
     ):
         r"""Emission-line fluxes **measured from the model spectrum**, catalog-style.
 
@@ -10390,6 +10442,10 @@ class SEDModel(_ModelRuntime):
             Fixed parameter values (evaluation-time only). When supplied, these
             are consulted during redshift resolution to support per-galaxy or
             per-call redshift overrides that do not appear in the free params.
+        foreground : bool, default True
+            Apply the model's Milky Way foreground, as the photometry and the spectrum do.
+            Set ``False`` to compare with line fluxes already corrected for Milky Way
+            extinction. No effect without a foreground.
 
         Returns
         -------
@@ -10414,6 +10470,9 @@ class SEDModel(_ModelRuntime):
         Notes
         -----
         **JIT-compatible / differentiable**: yes.
+
+        The lines are measured on the rest-frame spectrum; the intergalactic absorption and
+        the Milky Way foreground then multiply each flux at the line's observed wavelength.
 
         **Continuum caveat.** The side-band continuum carries the stellar
         absorption around the line; for baked-in nebular the Balmer flux is
@@ -10542,8 +10601,8 @@ class SEDModel(_ModelRuntime):
         # dimensionless [0, 1] transmission onto that output is exact and
         # introduces no float32 hazard, while guaranteeing the exact and LUT
         # paths see the identical factor.
-        line_wave_rest = jnp.asarray([float(ld.wavelength) for ld in line_defs])
-        igm_T = self._line_igm_transmission(full_params, line_wave_rest, z)
+        line_wave_rest = np.asarray([float(ld.wavelength) for ld in line_defs])
+        igm_T = self._line_igm_transmission(full_params, line_wave_rest, z, foreground=foreground)
 
         if approx:
             from tengri.components.dust.two_component import DustSEDComponent

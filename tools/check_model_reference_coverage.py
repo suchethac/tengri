@@ -6,6 +6,10 @@ A model counts as described when its registered name stands in backticks on any
 page of ``docs/model_reference/`` other than ``parameters.md``, which lists
 parameters. The check sees that a name occurs, not that the text is right.
 
+Names that several families share (``qsogen``, ``grahsp``, ``skirtor``, ``cue``,
+``synthesizer``, ``powerlaw``) are counted together: the text on the ``qsogen`` torus also
+counts for the ``qsogen`` disc.
+
 The census is the one the model catalog wheel uses (``model_wheel_data.py``),
 without the entries the wheel excludes, the inference methods, and the models
 that cannot be built (status ``unvalidated`` or ``deprecated``).
