@@ -81,11 +81,9 @@ def isco_radius(a_spin):
     -----
     **JIT-compatible**: yes, pure ``jnp``; differentiable in ``a`` (see below).
 
-    To ensure finite gradients at the Schwarzschild limit (a=0), the argument of the final
-    square root is clamped to a small positive value (1e-20). The BPT72 formula has a
-    gradient singularity at a=0 where (3-z1)->0, which makes
-    sqrt((3-z1)*(3+z1+2*z2)) undefined in AD. The physical limit is correct (r_isco=6 for
-    a=0), but the gradient path must be stabilized for JAX autodiff to work.
+    ``3 - Z_1`` is evaluated as ``q a^2`` with ``q`` finite and positive, so the square root is
+    ``a`` times a smooth function and the slope is right at the Schwarzschild limit, where
+    ``r_isco`` falls as ``6 - 4 sqrt(2/3) a``.
 
     References
     ----------
@@ -94,11 +92,22 @@ def isco_radius(a_spin):
        347 (1972). https://doi.org/10.1086/151796
     """
     # Prograde spin domain 0 <= a <= A_MAX (a physical boundary, not a denominator floor).
-    a = jnp.minimum(jnp.where(a_spin > 0.0, a_spin, 0.0), A_MAX)
-    z1 = 1.0 + (1.0 - a**2) ** (1.0 / 3.0) * ((1.0 + a) ** (1.0 / 3.0) + (1.0 - a) ** (1.0 / 3.0))
+    a = jnp.where(a_spin < 0.0, 0.0, jnp.where(a_spin > A_MAX, A_MAX, a_spin))
+    u = (1.0 + a) ** (1.0 / 3.0)
+    v = (1.0 - a) ** (1.0 / 3.0)
+    s = u + v
+    z1 = 1.0 + u * v * s
     z2 = jnp.sqrt(3.0 * a**2 + z1**2)
-    sqrt_arg = jnp.maximum((3.0 - z1) * (3.0 + z1 + 2.0 * z2), 1e-20)
-    return 3.0 + z2 - jnp.sqrt(sqrt_arg)
+    # ``3 - z1 = q a^2``, from ``u^3 + v^3 = 2`` and ``u^3 - v^3 = 2 a``. The difference itself is
+    # round-off for a small spin, and the square root of it has no slope at 0, where the radius
+    # falls as ``6 - 3.27 a`` (#4518).
+    q = (
+        2.0
+        * (1.0 + s)
+        * (4.0 + 2.0 * s + s**2)
+        / (3.0 * (1.0 + u + u**2) * (1.0 + v + v**2) * (u**2 + u * v + v**2))
+    )
+    return 3.0 + z2 - a * jnp.sqrt(q * (3.0 + z1 + 2.0 * z2))
 
 
 def nt_rt(x, a_spin):
@@ -136,7 +145,10 @@ def nt_rt(x, a_spin):
     .. [1] D. N. Page and K. S. Thorne, "Disk-Accretion onto a Black Hole. Time-Averaged
        Structure of Accretion Disk," ApJ, 191, 499 (1974). https://doi.org/10.1086/152990
     """
-    a = jnp.clip(a_spin, _A_FLOOR, A_MAX)
+    # Below the floor the value is the floor and the slope stays 1: the emissivity is linear in
+    # the spin there, and a clip would drop its gradient at a_spin = 0 (#4518).
+    a_floored = _A_FLOOR + (a_spin - jax.lax.stop_gradient(a_spin))
+    a = jnp.where(a_spin < _A_FLOOR, a_floored, jnp.where(a_spin > A_MAX, A_MAX, a_spin))
     r_isco = isco_radius(a)
     r = x * r_isco
     y = jnp.sqrt(r)
