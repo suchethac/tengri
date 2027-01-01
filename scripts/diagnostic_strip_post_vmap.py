@@ -1,7 +1,7 @@
 """Diagnostic strip: 4 cells re-run after vectorized MAP-init refactor.
 
 Compares wall-time and σ_PSD posterior to the existing baseline in
-`data/vi_scaling_benchmark.json` for the same (N, K, method) cells.
+`bench/results/vi_scaling_benchmark.json` for the same (N, K, method) cells.
 Output: analysis/diagnostic_strip_post_vmap.json with side-by-side numbers.
 """
 
@@ -26,7 +26,7 @@ CELLS = [
 N_ITER = 15
 N_SAMP = 3
 
-BASELINE_PATH = Path("data/vi_scaling_benchmark.json")
+BASELINE_PATH = Path("bench/results/vi_scaling_benchmark.json")
 OUT_PATH = Path("analysis/diagnostic_strip_post_vmap.json")
 
 

@@ -582,8 +582,8 @@ def check_unknown_kwargs(
     # Suggest against everything the *surface* takes, not just this runner.
     # Constructor-routed options are documented fit() kwargs, so a typo'd one
     # must be correctable even though it is not a runner parameter -- without
-    # this, ``calibration_marginalze`` was rejected with a list that could not
-    # contain ``calibration_marginalize``, and no correction offered.
+    # this, ``eline_marginalze`` was rejected with a list that could not
+    # contain ``eline_marginalize``, and no correction offered.
     #
     # Suggestions only: the rejection set above is untouched. A correctly
     # spelled constructor kwarg is routed away by ``split_fitter_kwargs`` and

@@ -403,6 +403,7 @@ _LOAD_SSP_PRESETS: dict[str, str] = {
     # ``_KNOWN_SSPS`` (the auto-fetch catalog); wNE entries are produced
     # locally and recorded here so demo scripts can ``load_ssp("…wNE")``
     # without spelling out the gas-grid suffix.
+    # These two carry emission lines one age step too young; see docs/known_limitations.md.
     "prsc_miles_chabrier_wNE": "ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5",
     "mist_c3k_a_chabrier_wNE": "ssp_mist_c3k_a_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5",
 }

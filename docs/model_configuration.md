@@ -105,7 +105,7 @@ model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={
 model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={'type': 'none'}, redshift=Fixed(0.1))
 ```
 
-An optional group with no `'type'` but with other keys raises `ParameterError` with the required syntax.
+An optional group with no `'type'` but with other keys raises `ParameterError` with the required syntax; `igm` is the exception: a group without `'type'` falls back to the default IGM model (`'asada25'`).
 
 ### Wildcard rules and no-op detection
 
@@ -320,7 +320,7 @@ agb_dust={'type': 'fsps_shell', 'weight': Fixed(2.0)}  # fixed at a non-default 
   - `'chevallard13'` (Chevallard et al. 2013, optical-depth-dependent curve) is accepted as `'law_diff'` only. Its slope flattens as the diffuse depth grows, and it is fitted over 0.1 to 2.5 μm, with the index held at its edge values outside that range.
 - `'law_neb'`: Nebular dust law (the curve for the nebular channel; which screen that channel passes through is `'nebular_screen'`). Under `'nebular_screen': 'own'` it is the law of the own screen.
 - `'nebular_screen'`: Which dust screen the nebular continuum, the line catalog and the fast-nebular fallback pass through. On `'two_component'`: `'birth_cloud'` (default: the young-star screen, birth cloud + diffuse, mixed by where the ionizing photons come from), `'diffuse'` (the old-star screen), `'none'` (`'off'` is a synonym), or `'own'`: one dedicated screen `T_neb(λ) = exp(−tau_neb · k_neb(λ))`, with `k_neb` the `'law_neb'` curve (default `'law_bc'`, normalized to k(5500 Å) = 1) and `tau_neb` the declared parameter `dust_tau_neb` (Fixed at 1 unless set or freed; `Uniform(0, 4)` when freed). `'own'` is the TOTAL nebular attenuation: no cascade through the diffuse screen, no young/old mixture, no `dust_f_obscuration` floor; the absorbed nebular energy joins the dust budget as for the other choices. On `'age_binned'`: `'birth_cloud'` (default, the ionizing-weighted interval mixture) or `'own'` (`law_neb` defaults to the first screen's law, with that screen's shape parameters; an explicit `law_neb` declares its own `<shape>_neb` parameters). `'tau_neb'` (and, on `'age_binned'`, `'law_neb'` and the `<shape>_neb` keys) is refused with any choice but `'own'`, naming `nebular_screen='own'`. `'single_component'` accepts only `'none'`. Cross-code: CIGALE's `E(B−V)_lines = f_att⁻¹ · E(B−V)_stars` is this screen with `tau_neb = f_att⁻¹ · tau_stars`; Prospector/FSPS (`dust1` + `dust2` on the lines) and BAGPIPES (`η · A_V` on the birth cloud) have no separate nebular depth, which is what the default reproduces.
-- `'shock_screen'`: Which screen the shock SED and the shock part of the line catalog pass through; `'birth_cloud'`, `'diffuse'` or `'none'`; default `'diffuse'` (AGN-outflow shocks sit outside the birth clouds). On `'age_binned'`, `'diffuse'` is the transmission an SSP of the grid's oldest age sees, `'birth_cloud'` the one its youngest age sees, and `'none'` leaves the shock unattenuated; the absorbed shock power joins the dust budget.
+- `'shock_screen'`: Which screen the shock SED and the shock part of the line catalog pass through; `'birth_cloud'`, `'diffuse'` or `'none'`; default `'diffuse'` (AGN-outflow shocks sit outside the birth clouds). On `'age_binned'`, `'diffuse'` is the transmission an SSP of the grid's oldest age sees, `'birth_cloud'` the one its youngest age sees (both whatever the star formation history; an age that no window covers has no screen), and `'none'` leaves the shock unattenuated; the absorbed shock power joins the dust budget.
 - `'agn_screen'`: Screen choice for AGN continuum attenuation: `'birth_cloud'`, `'diffuse'`, or `'none'` (default). Two-component only. Incompatible with `agn_norm='cigale_joint'` (both read the dust budget); use `agn_norm='independent'` or `'conserving'` instead.
 - `'dust_curve'`: WG00 dust curve: `'mw'` (default) or `'smc'` (only for `type='wg00'`).
 - `'geometry'`: WG00 geometry: `'shell'` (default), `'cloudy'` or `'dusty'` (only for `type='wg00'`).
@@ -514,7 +514,7 @@ shock={'type': 'mappings', 'norm': 'lhalpha', 'lhalpha': 10**42}  # erg/s
 ### IGM absorption: `igm`
 
 **Structural keys:**
-- `'type'`: IGM model: `'inoue'` (Inoue+2014, default), `'madau'` (Madau+1995), `'meiksin06'` (Meiksin 2006), `'none'` (off).
+- `'type'`: IGM model: `'asada25'` (Inoue+2014 mean IGM plus the Asada+2025 Lyman-alpha damping wing of neutral gas around the galaxy; default), `'inoue'` (Inoue+2014 alone), `'madau'` (Madau+1995), `'meiksin06'` (Meiksin 2006), `'none'` (off). An `igm` group with no `'type'` takes the default model; omitting the `igm` group leaves IGM off.
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
 - `'patchy'`: Patchy reionization: bool, default `False`. Adds the damping wing and Gunn-Peterson absorption of a partly neutral IGM outside an ionized bubble on top of the Inoue+2014 mean IGM, with parameters `x_HI` (volume-averaged neutral fraction) and `bubble_mpc` (bubble radius [proper Mpc]). At `x_HI = 0` it equals the mean IGM.
 - `'dla'`: Damped Lyman alpha: omit for no DLA, or give a dict of its parameters: `log_n_hi` (log10 column density [cm^-2]), `z` (absorber redshift; the source redshift when omitted), `b_turb` (turbulent broadening [km/s]) and `temp` (gas temperature [K]).
@@ -530,6 +530,7 @@ igm={'type': 'inoue', 'dla': {'log_n_hi': Uniform(19, 22)}}  # With a DLA of fre
 - IGM is applied **only to observed-frame wavelengths** (after redshifting). It affects photometry and spectroscopy, not rest-frame predictions.
 - IGM models are applied to **observer-frame** wavelengths, so redshift must be specified for IGM to have an effect.
 - `'patchy'` matters only where the IGM is partly neutral (reionization, z above about 5.5); it builds on Inoue+2014 whatever `'type'` names.
+- The `'asada25'` damping wing is zero at z ≤ 5.8, rises linearly to full strength at z = 6, and is the published Asada+2025 relation from z = 6 (the relation is calibrated at z ≥ 6; the 5.8–6 ramp avoids a jump in band flux). It removes most of the Lyman-alpha line at z > 6: for a strong Lyman-alpha emitter choose `'inoue'` or free `log_nhi`/`z_mid`/`dz`. The fade-in does not apply to a column density you supply (`log_nhi`, `z_mid`, `dz`): that one acts from z = 5.
 
 
 ### Radio emission: `radio`
@@ -713,16 +714,32 @@ model = SEDModel(spec, ssp, observation=obs)
 
 ---
 
-### Spectroscopic calibration: `Spectroscopy` options
+### Spectroscopic calibration: `PolynomialCalibration`
 
-These options configure the analytic calibration marginal (`calibration_marginalize=True`), not the SED build grammar. They are fields of `Spectroscopy`.
+`Spectroscopy(calibration=PolynomialCalibration(...))` multiplies the model spectrum by a Chebyshev polynomial. It belongs to the observation, not to the SED build grammar.
 
-- `calibration_segments`: the pixel count of each camera segment (for example `wave_obs_segment_sizes`) or one integer id per pixel, `0 .. n_seg - 1`. The calibration multiplier then carries one free scale per segment, `M = s_seg + sum_j a_j T_j`. Default `None`: the multiplier is `1 + sum_j a_j T_j`, bit-identical to a model without the option.
-- `cal_prior`: `"gaussian"` (default) puts `N(0, sigma^2)` on the tilt and `N(1, sigma^2)` on each segment scale; `"scale_free"` puts a flat prior on the coefficients in data-flux units, so the marginal does not depend on the model's flux scale.
-- `cal_scale_prior`: `(log10_center, sigma_dex)`, a log-normal prior on the mean multiplier `q` over a window. It adds one sampled parameter, `cal_log_q = ln q`. A Gaussian in `q` itself at 0.3 dex puts 7 % of its mass at `q < 0` and is much stronger on the high side, which is why the log-normal is the form.
-- `cal_scale_window`: `(lo, hi)` [Angstrom] inside the grid over which `q` is averaged. Default: every fitted pixel of the segment that contains the r band's effective wavelength (6231 Angstrom). Needs `cal_scale_prior`.
+```python
+from tengri import PolynomialCalibration, Spectroscopy
 
-On the batched path `GalaxySpectrum(segment_ids=..., cal_scale_prior=...)` gives each galaxy its own layout and prior.
+spectroscopy = Spectroscopy(
+    wave_obs=wave_obs,
+    calibration=PolynomialCalibration(order=3, prior_sigma=1.0, marginalize=True),
+)
+```
+
+- `order`: the polynomial order, at least 1.
+- `prior_sigma`: the width of the Gaussian prior on each coefficient. There is no default: state how well the flux calibration of your spectrum is known.
+- `marginalize`: `False` (default) samples the coefficients as `cal_c1`, `cal_c2`, ...; `True` integrates them out analytically.
+
+The remaining options need `marginalize=True`:
+
+
+- `segments`: the pixel count of each camera segment (for example `wave_obs_segment_sizes`) or one integer id per pixel, `0 .. n_seg - 1`. The calibration multiplier then carries one free scale per segment, `M = s_seg + sum_j a_j T_j`. Default `None`: the multiplier is `1 + sum_j a_j T_j`, bit-identical to a model without the option.
+- `prior`: `"gaussian"` (default) puts `N(0, sigma^2)` on the tilt and `N(1, sigma^2)` on each segment scale; `"scale_free"` puts a flat prior on the coefficients in data-flux units, so the marginal does not depend on the model's flux scale.
+- `scale_prior`: `(log10_center, sigma_dex)`, a log-normal prior on the mean multiplier `q` over a window. It adds one sampled parameter, `cal_log_q = ln q`. A Gaussian in `q` itself at 0.3 dex puts 7 % of its mass at `q < 0` and is much stronger on the high side, which is why the log-normal is the form.
+- `scale_window`: `(lo, hi)` [Angstrom] inside the grid over which `q` is averaged. Default: every fitted pixel of the segment that contains the r band's effective wavelength (6231 Angstrom). Needs `scale_prior`.
+
+On the batched path the segments come from each galaxy's `GalaxySpectrum(segment_ids=...)`. `GalaxySpectrum(cal_scale_prior=...)` replaces the template's `scale_prior` for one galaxy, and is refused when the template has none.
 
 ## III. Round-trip: configuration serialization
 

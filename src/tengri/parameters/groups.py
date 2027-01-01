@@ -6265,20 +6265,15 @@ def _translate_igm(igm_dict: dict, result: dict) -> None:
     is provided, IGM is activated. If igm={'type': 'none'} is provided, IGM is
     deactivated. The apply_igm secondary switch is retired.
 
-    The typeless default is ``inoue14``, changed here from ``madau``. Those are
-    different transmission curves, not two names for one -- but the two entry
-    points disagreed about which the grammar meant. ``Parameters.__init__``
-    defaults ``igm_model="inoue"`` (an alias of ``inoue14``), so the same model
-    written flat and written as a group got different IGM physics, and
-    ``components/igm/igm.py`` documents the intent as "the dict-grammar API
-    consistently used ``inoue14``" -- which this function contradicted. The
-    comment described the design; the code had drifted from it.
-
-    Measured: no call site in the tree omits ``type``, so this moves nothing
-    today. That is also why it survived -- a latent default is invisible until
-    someone relies on it.
+    A dict without ``type`` gets ``DEFAULT_IGM_MODEL``,
+    the default of the flat ``Parameters(igm_model=...)`` as well, so one model written
+    either way has one transmission curve. ``patchy`` replaces the damping wing by its own
+    and sits on the Inoue+2014 mean, so a typeless patchy dict names that mean.
     """
-    igm_type = _normalize_off_switch(igm_dict.get("type", "inoue14"))
+    from tengri.components.igm._models import DEFAULT_IGM_MODEL
+
+    default = "inoue14" if igm_dict.get("patchy", False) else DEFAULT_IGM_MODEL
+    igm_type = _normalize_off_switch(igm_dict.get("type", default))
 
     # Validate type
     valid_igm = _valid_igm_types()

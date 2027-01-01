@@ -324,7 +324,7 @@ def test_a_censored_joint_fit_drops_the_lines_in_both_blocks_and_says_so(mode):
 def test_a_joint_fit_with_marginalized_calibration_records_a_decline():
     from tests.contract._engagement import assert_declined
 
-    fitter = fixtures._joint_fitter(eline="marginalized", fit_kw={"calibration_marginalize": True})
+    fitter = fixtures._joint_fitter(eline="marginalized", calibrated=True)
     assert_declined(fitter, "line_treatment.line_columns", "calibration")
 
 
