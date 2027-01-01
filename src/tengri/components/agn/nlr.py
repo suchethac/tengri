@@ -50,7 +50,11 @@ import jax.numpy as jnp
 
 from tengri.components.agn._phys import gaussian_line_profile as _gaussian_line_profile
 from tengri.utils.host_array import device_table, host_array
-from tengri.utils.scale import apply_log10_scale, log10_magnitude, representable_denominator
+from tengri.utils.scale import (
+    ZERO_PEAK_PER_LUMINOSITY,
+    apply_log10_scale,
+    representable_denominator,
+)
 
 # ── Physical constants ────────────────────────────────────────────
 
@@ -273,14 +277,12 @@ def compute_nlr_sed_richardson2014(
        ApJS, 254, 22, 2021. https://doi.org/10.3847/1538-4365/abef67
     """
     # --- Line emission ---
-    # log10 of the line luminosity per unit template flux (normalized to Hbeta),
-    # carried in log space: the linear erg/s value overflows float32.
+    # log10 of the disc luminosity per unit template flux (normalized to Hbeta), carried in
+    # log space: the linear erg/s value overflows float32. The covering fraction and the
+    # efficiency multiply the spectrum, so their slope at 0 is the line luminosity (#4518).
     flux_sum = jnp.sum(device_table(_RICHARDSON_FLUXES))
-    log10_l_per_flux = (
-        log10_magnitude(covering_fraction)
-        + log10_magnitude(line_efficiency)
-        + log10_l_disc_bol_erg
-        - jnp.log10(jnp.maximum(flux_sum, representable_denominator(1e-30)))
+    log10_l_per_flux = log10_l_disc_bol_erg - jnp.log10(
+        jnp.maximum(flux_sum, representable_denominator(1e-30))
     )
 
     # Sum Gaussian profiles for each line
@@ -297,4 +299,8 @@ def compute_nlr_sed_richardson2014(
         [device_table(_RICHARDSON_WAVES), device_table(_RICHARDSON_FLUXES)], axis=1
     )
     line_spectra = vmap(_single_line)(line_data)
-    return apply_log10_scale(jnp.sum(line_spectra, axis=0), log10_l_per_flux)
+    return apply_log10_scale(
+        covering_fraction * line_efficiency * jnp.sum(line_spectra, axis=0),
+        log10_l_per_flux,
+        zero_peak=ZERO_PEAK_PER_LUMINOSITY,
+    )

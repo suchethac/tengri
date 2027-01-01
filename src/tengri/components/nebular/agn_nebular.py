@@ -1116,11 +1116,7 @@ class SynthesizerNLRBackend:
 
         # 10**20 L_bol would overflow float32 on its own: scale the grid by 1e20
         # and the luminosity by 1e-20 so the product stays finite (#3761).
-        l_nu_grid = (
-            nebular_per_lbol
-            * 1e20
-            * 10.0 ** (log10_l_bol_erg + log10_magnitude(covering_fraction) - 20.0)
-        )
+        l_nu_grid = nebular_per_lbol * 1e20 * covering_fraction * 10.0 ** (log10_l_bol_erg - 20.0)
         return jnp.interp(
             jnp.asarray(wavelength_out),
             grid.spectra_wavelengths_aa,
