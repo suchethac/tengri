@@ -615,7 +615,14 @@ html_baseurl = "https://suchethac.github.io/tengri/"
 html_title = "tengri"
 html_static_path = ["_static"]
 html_css_files = ["custom.css"]
-html_js_files = ["two-mode-theme.js"]
+html_js_files = [
+    "two-mode-theme.js",
+    # visit counts for the published docs (Cloudflare Web Analytics, no cookies)
+    (
+        "https://static.cloudflareinsights.com/beacon.min.js",
+        {"defer": "defer", "data-cf-beacon": '{"token": "19bdbf3a8b434860ae3d86eff87f6ab8"}'},
+    ),
+]
 
 html_logo = "_static/tengri-logo.png"
 html_favicon = "_static/tengri-logo.png"
