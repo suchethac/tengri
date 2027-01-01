@@ -428,9 +428,8 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
 
     Conversion applied element-wise: ``internal = public * scale + offset``.
 
-    Also accepts short-form parameter names (sfh_alpha, psd_sigma, etc.) via
-    reverse alias lookup, and fills in fixed values from the spec when a
-    parameter is absent from ``params``.
+    Takes full public names only. A parameter absent from ``params`` gets its
+    fixed value from the spec.
 
     Parameters
     ----------

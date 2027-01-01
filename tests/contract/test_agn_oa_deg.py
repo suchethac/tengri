@@ -356,6 +356,7 @@ def _flat_preset_sed(ssp, **agn):
             redshift=Fixed(0.0),
             agn_model="skirtor",
             agn_log_lbol=Fixed(12.0),
+            agn_inc_deg=Fixed(30.0),
             agn_ir_frac=Fixed(0.0),
             **agn,
         )

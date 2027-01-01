@@ -250,14 +250,26 @@ def test_the_sweep_is_not_vacuous(model, synthetic_ssp_wide, synthetic_tophat_ob
     Two ways this suite could pass while proving nothing: it discovers no entry
     points, or it discovers only redshift-insensitive ones. Pin both.
     """
-    assert len(ENTRY_POINTS) > 20, f"discovery found only {len(ENTRY_POINTS)} entry points"
-
-    # The surfaces that actually broke must be in the swept set. (The third
-    # historical surface, the magnitude alias, is deleted; its replacement
-    # model.predict(p).magnitudes() is a Prediction accessor, not a params
-    # entry point, so it is outside the sweep's scope by construction.)
-    for known in ("predict_photometry", "measure_line_fluxes"):
-        assert known in ENTRY_POINTS, f"{known} is no longer discovered -- the sweep has a hole"
+    required = {
+        "line_design",
+        "measure_line_fluxes",
+        "mock",
+        "mock_spectrum",
+        "predict",
+        "predict_line_fluxes",
+        "predict_line_ratios",
+        "predict_observables",
+        "predict_observables_jit",
+        "predict_photometry",
+        "predict_properties",
+        "predict_sfh",
+        "predict_spectral_indices",
+        "predict_spectrum",
+        "predict_state",
+    }
+    assert required <= set(ENTRY_POINTS), (
+        f"the discovered sweep is missing entry points: {sorted(required - set(ENTRY_POINTS))}"
+    )
 
     # And the redshift must genuinely move the number, or the refusal above is
     # satisfied vacuously by a model the redshift cannot affect. Compare TWO

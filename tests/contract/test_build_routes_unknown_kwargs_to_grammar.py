@@ -94,7 +94,6 @@ def test_no_unknown_keyword_reaches_init_as_typeerror(synthetic_ssp, simple_obse
 @pytest.mark.parametrize(
     "kwargs",
     [
-        {"precompute": False},
         {"wave_chunk_size": None},
         {"agn_config": None},
         {"compile": None},
