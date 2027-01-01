@@ -184,11 +184,11 @@ class TestLegacyPathAgreement:
             method = getattr(base_model, method_name)
             res = method(params)
             for field in res._fields:
-                if field in props:
-                    val_legacy = getattr(res, field)
-                    val_catalog = props[field]
-                    np.testing.assert_allclose(val_legacy, val_catalog, rtol=1e-10, atol=1e-12)
-                    checked += 1
+                assert field in props, field
+                np.testing.assert_allclose(
+                    getattr(res, field), props[field], rtol=1e-10, atol=1e-12, err_msg=field
+                )
+                checked += 1
         assert checked >= 20, f"Too few properties checked: {checked}"
 
 

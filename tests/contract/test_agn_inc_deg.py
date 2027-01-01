@@ -98,9 +98,7 @@ def test_gradient_wrt_free_viewing_angle_is_finite_at_both_ends(ssp_data_wne):
     base = dict(model.spec.sample(jax.random.PRNGKey(0)))
 
     def total(deg):
-        # Traced by jax.grad, so the private forward route (no Prediction
-        # wrapper) carries the gradient.
-        return jnp.sum(model._predict_rest_sed({**base, "agn_inc_deg": deg}).sed)
+        return jnp.sum(model.predict({**base, "agn_inc_deg": deg}).rest_sed())
 
     for deg in (0.0, 90.0):
         assert np.isfinite(float(jax.grad(total)(deg))), deg

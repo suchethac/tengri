@@ -214,7 +214,7 @@ def test_without_output_dir_nothing_is_written(forward, table, tmp_path, monkeyp
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize("approx", [WavePrecomp(), None])
+@pytest.mark.parametrize("approx", ["auto", WavePrecomp(), None])
 def test_approx_reaches_the_engine(forward, table, monkeypatch, approx):
     """``Catalog.fit(approx=)`` hands its value to the engine unchanged."""
     seen = []

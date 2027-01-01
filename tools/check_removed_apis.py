@@ -434,6 +434,20 @@ _REMOVED_SED_MODEL_METHODS = {
     ),
 }
 
+#: Methods that take the call-time ``approx=`` flag, which was spelled ``fast=``.
+_APPROX_METHODS = frozenset(
+    {
+        "photometry",
+        "magnitudes",
+        "spectrum",
+        "observables",
+        "spectra",
+        "predict_spectral_indices",
+        "measure_line_fluxes",
+    }
+)
+_FAST_KEYWORD_REASON = "`fast=` was removed (#3547) -- the keyword is `approx=`"
+
 #: The Gyr timing prior is a Fixed-only alias since #2748; the wording mirrors
 #: ``check_free_gyr_alias`` in src/tengri/parameters/timing.py.
 #: Spellings of the Gyr timing prior: the flat name, and the ``sfh`` group short name.
@@ -557,6 +571,9 @@ def _scan_removed_names(tree: ast.AST):
                 yield node.lineno, _PRECOMPUTE_METHOD_REASON
             if isinstance(fn, ast.Attribute) and fn.attr in _REMOVED_SED_MODEL_METHODS:
                 yield node.lineno, _REMOVED_SED_MODEL_METHODS[fn.attr]
+            if isinstance(fn, ast.Attribute) and fn.attr in _APPROX_METHODS:
+                if any(kw.arg == "fast" for kw in node.keywords):
+                    yield node.lineno, _FAST_KEYWORD_REASON
             for kw in node.keywords:
                 # The Gyr spelling as a keyword of any call (Parameters, build, dict).
                 if kw.arg in _GYR_PRIOR_KEYS and _is_free_gyr_prior(kw.value):

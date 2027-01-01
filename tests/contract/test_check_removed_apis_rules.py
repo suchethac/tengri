@@ -311,3 +311,14 @@ def test_removed_predict_methods_are_flagged(tmp_path, method, replacement):
     reasons = [reason for _where, reason in guard.scan_file(path)]
     assert len(reasons) == 1, f"expected 1 reason, got {reasons}"
     assert replacement in reasons[0], f"unexpected reason: {reasons[0]}"
+
+
+@pytest.mark.parametrize("method", sorted(guard._APPROX_METHODS))
+def test_fast_keyword_is_flagged(tmp_path, method):
+    """``fast=`` on a method that takes ``approx=`` is flagged; ``approx=`` is not."""
+    path = tmp_path / "test.py"
+    path.write_text(f"out = obj.{method}(fast=True)\n")
+    reasons = [reason for _where, reason in guard.scan_file(path)]
+    assert len(reasons) == 1 and "`approx=`" in reasons[0], reasons
+    path.write_text(f"out = obj.{method}(approx=True)\nother = tool.run(fast=True)\n")
+    assert not list(guard.scan_file(path))
