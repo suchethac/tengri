@@ -523,6 +523,14 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         lambda lo, hi: lo >= 0 and hi <= 1.0,
         "must be in [0, 1]",
     ),
+    ParamDeclaration(
+        "agn_nlr_tie_doublets",
+        Fixed(False),
+        "Whether to tie NLR forbidden doublets to theoretical atomic ratios "
+        "([O III] 5007/4959 = 2.98 from Storey & Zeippen 2000, MNRAS 312, 813; "
+        "[N II] and [O I] are shortcuts without a verified primary source, see "
+        "nlr.py). If False, uses empirical Richardson+2014 ratios.",
+    ),
     # Feltre+2016 CLOUDY NLR grid axes (used by the nlr='feltre' block). Bounds
     # match the shipped data/feltre_grid.h5 axes so the grammar can drive them
     # without silent grid extrapolation. agn_-prefixed so they reach the runner.

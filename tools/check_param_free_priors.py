@@ -142,6 +142,11 @@ REFUSED: dict[str, tuple[str, str]] = {
         "wildcard must never reach it and silently decouple the IR budget",
     ),
     # ── not-continuous: discrete values, sentinels, or ordering constraints ──
+    "agn_nlr_tie_doublets": (
+        "not-continuous",
+        "0/1 switch between the empirical a42 doublets and atomic ratios (#1774); "
+        "values between 0 and 1 name no model",
+    ),
     "sfh_periodic_burst_type": (
         "not-continuous",
         "validator requires int; selects one of 3 shapes",
