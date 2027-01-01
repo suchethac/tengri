@@ -45,14 +45,14 @@ _BESSELL = FilterConvention.BESSELL
 _REDSHIFT = 0.0
 #: Rest-frame wavelength grid [Angstrom] of the term shapes, from X-ray to 1 m radio.
 _WAVE = np.geomspace(1.0, 1.0e10, 4000)
-#: The bands the X-ray and radio emitters shine in (2-10 keV; 1.4 GHz; 30 GHz).
+#: The bands the X-ray and radio emitters shine in (2-10 keV; 1-2 keV; 1.4 GHz; 30 GHz).
 _XRAY_BANDS = (
     load_tophat_filter(3.72, 4.96, name="xray_2_10kev"),
-    load_tophat_filter(8.0, 6.0, name="xray_1_2kev"),
+    load_tophat_filter(9.3, 6.2, name="xray_1_2kev"),
 )
 _RADIO_BANDS = (
     load_tophat_filter(2.14e9, 2.14e8, name="radio_1p4ghz"),
-    load_tophat_filter(1.0e7, 1.0e6, name="radio_30ghz"),
+    load_tophat_filter(1.0e8, 1.0e7, name="radio_30ghz"),
 )
 #: Dust bands in micron: the far-infrared bands the thermal models dominate, and the 8 micron
 #: mid-infrared band for the dale2014 library.
@@ -369,7 +369,9 @@ def _cloudy_lines() -> Comparison:
             for model in (pair, ref)
         )
     labels = [", ".join(f"{n}={v:.4g}" for n, v in p.items()) for p in points]
-    return Comparison(got, want, labels)
+    # Each line on its own scale: the synthetic grid boosts Ly-alpha by 12 dex.
+    peak = want.max(axis=0)
+    return Comparison(got / peak, want / peak, labels)
 
 
 def _composable_agn() -> Comparison:
@@ -533,11 +535,13 @@ def _worst(cmp: Comparison) -> tuple[float, str]:
     want = np.asarray(cmp.want, dtype=np.float64)
     assert got.shape == want.shape and got.ndim == 2, f"got {got.shape}, want {want.shape}"
     assert np.all(np.isfinite(want)), "the exact value is not finite at some center"
+    assert np.all(np.isfinite(got)), "the table is not finite at some center"
     brightest = want.max(axis=1, keepdims=True)
     assert np.all(brightest > 0.0), "a center has no positive exact value"
     live = want >= LIVE_FRACTION * brightest
+    never_live = np.flatnonzero(~live.any(axis=0)).tolist()
+    assert not never_live, f"channels {never_live} are too faint to be checked at any center"
     assert np.all(want[live] > 0.0), "a live channel has a non-positive exact value"
-    assert np.all(np.isfinite(got[live])), "the table is not finite where the exact value is live"
     rel = np.where(live, np.abs(got / np.where(live, want, 1.0) - 1.0), 0.0)
     i, j = np.unravel_index(int(np.argmax(rel)), rel.shape)
     return float(rel[i, j]), f"center {cmp.points[i]}, channel {j}"
