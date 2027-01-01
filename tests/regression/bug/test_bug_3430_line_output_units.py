@@ -62,7 +62,7 @@ def _sfh_and_dust():
 
 
 def _build(backend: str):
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     if backend == "cloudy_grid":
         if not os.path.exists(_CLOUDY_GRID):
             pytest.skip(f"shipped CloudyGrid file not present: {_CLOUDY_GRID}")

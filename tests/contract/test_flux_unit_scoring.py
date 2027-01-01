@@ -83,6 +83,8 @@ def _plain_and_forced(kind):
     """``[value, *gradient]`` of one structure in both units, and the units it was scaled by."""
     fitter = _fitter_of(kind)
     term, physical = fixtures.build_term(fitter)
+    # The mass gradient cancels near the best fit, which leaves mostly rounding to compare.
+    physical = {k: v + 0.05 if k == "sfh_dpl_log_total_mass" else v for k, v in physical.items()}
     names = [n for n in ("sfh_dpl_alpha", "sfh_dpl_log_total_mass", "noise_frac_cal")]
     names = [n for n in names if n in physical]
     used = []

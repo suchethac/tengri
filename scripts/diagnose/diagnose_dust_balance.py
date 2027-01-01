@@ -12,7 +12,7 @@ import tengri
 
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 model = tengri.SEDModel.build(
     ssp,
     sfh={

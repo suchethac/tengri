@@ -85,7 +85,7 @@ References:
     warnings.filterwarnings("ignore", message=".*deprecated.*")
 
     ssp_bare = tengri.load_ssp("fsps_prsc_miles_chabrier")
-    ssp_wne = tengri.load_ssp()  # wNE: BakedIn needs wNE SSP
+    ssp_wne = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")  # wNE: BakedIn needs wNE SSP
 
     # Common SFH/dust/redshift config
     common_config = {

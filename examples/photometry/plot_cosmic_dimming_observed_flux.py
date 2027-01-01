@@ -51,7 +51,7 @@ warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
 
 # Load SSP stellar population synthesis grid
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 # Define the observation: three bands sampling optical to near-infrared
 # SDSS r: rest-frame optical, samples Balmer continuum at low z

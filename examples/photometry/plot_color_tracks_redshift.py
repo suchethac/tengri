@@ -44,7 +44,7 @@ obs = tengri.Observation(photometry=tengri.Photometry.from_names(["sdss_g", "sds
 
 def _build_population(peak_lbt, width, tau_diff):
     return tengri.SEDModel.build(
-        tengri.load_ssp(),
+        tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
         observation=obs,
         sfh={
             "type": "tsnorm",

@@ -410,6 +410,7 @@ _CANONICAL_UNITS: dict[str, str] = {
     "agn_spec_lnu_precomp": "erg/s/Hz",
     # Band / spectrum L_nu arrays the precompute routes read. Each is a spectral L_nu, so each
     # carries the float32 SED unit (#1388) and is un-scaled by ``publish_physical_state``.
+    "agn_restband_lnu_attenuated_precomp": "erg/s/Hz",
     "agn_restband_lnu_precomp": "erg/s/Hz",
     "dust_emission_phot_lnu_precomp": "erg/s/Hz",
     "dust_emission_restband_lnu_precomp": "erg/s/Hz",
@@ -419,6 +420,7 @@ _CANONICAL_UNITS: dict[str, str] = {
     "radio_restband_lnu_precomp": "erg/s/Hz",
     "radio_spec_lnu_precomp": "erg/s/Hz",
     "shock_phot_lnu_attenuated_precomp": "erg/s/Hz",
+    "shock_restband_lnu_attenuated_precomp": "erg/s/Hz",
     "shock_restband_lnu_precomp": "erg/s/Hz",
     "stellar_phot_lnu_per_age_subband_igm_precomp": "erg/s/Hz",
     "stellar_phot_lnu_per_age_subband_precomp": "erg/s/Hz",
@@ -466,6 +468,7 @@ _SED_UNIT_CARRIED: frozenset[str] = frozenset(
         "L_age",
         "agn_phot_lnu_attenuated_precomp",
         "agn_phot_lnu_precomp",
+        "agn_restband_lnu_attenuated_precomp",
         "agn_restband_lnu_precomp",
         "agn_spec_lnu_attenuated_precomp",
         "agn_spec_lnu_precomp",
@@ -516,6 +519,7 @@ _SED_UNIT_CARRIED: frozenset[str] = frozenset(
         "sed_xray",
         "shock_phot_lnu_attenuated_precomp",
         "shock_phot_lnu_precomp",
+        "shock_restband_lnu_attenuated_precomp",
         "shock_restband_lnu_precomp",
         "stellar_phot_lnu_per_age_precomp",
         "stellar_phot_lnu_per_age_precomp_lyc",

@@ -84,20 +84,20 @@ On every backend, `import tengri` enables 64-bit precision globally (`jax_enable
 
 ## SSP grids
 
-Tengri needs a pre-computed Simple Stellar Population grid in DSPS HDF5 format. The default is `mist_c3k_hr_chabrier_wNE`: FSPS with MIST isochrones and the C3K HR library (Chabrier IMF), with nebular emission included. The Padova grids (PARSEC, PADOVA) are still available by name, but they give old populations almost no far-UV, so they are not the default. It is the grid the quickstart notebook uses.
+Tengri needs a pre-computed Simple Stellar Population grid in DSPS HDF5 format. You choose the grid by name; there is no default, and `load_ssp()` or `download_ssp()` without a name raises an error that lists a few. The quickstart notebook uses `mist_c3k_hr_chabrier_wNE`: FSPS with MIST isochrones and the C3K HR library (Chabrier IMF), with nebular emission included. The Padova grids (PARSEC, PADOVA) give old populations almost no far-UV.
 
-`tengri.download_ssp()` fetches it on first use. The default grid and its stellar-only twin `mist_c3k_hr_chabrier_noNE` are hosted on the project's [GitHub releases](https://github.com/suchethac/tengri/releases/tag/ssp-data-v1), with the SSP archive as the second source; every file is checked against a pinned SHA-256.
+`tengri.download_ssp("mist_c3k_hr_chabrier_wNE")` fetches it on first use. This grid and its stellar-only twin `mist_c3k_hr_chabrier_noNE` are hosted on the project's [GitHub releases](https://github.com/suchethac/tengri/releases/tag/ssp-data-v1), with the SSP archive as the second source; every file is checked against a pinned SHA-256.
 
 ```python
 import tengri
-tengri.download_ssp()          # → data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5 (or $TENGRI_DATA_DIR)
-tengri.list_known_ssps()       # other grids
+tengri.download_ssp("mist_c3k_hr_chabrier_wNE")          # → data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5 (or $TENGRI_DATA_DIR)
+tengri.list_known_ssps()       # every grid name
 ```
 
 Or via shell, from a clone of the repository:
 
 ```bash
-bash scripts/setup_ssp.sh
+bash scripts/setup_ssp.sh mist_c3k_hr_chabrier_wNE
 ```
 
 The other pre-formatted grids (BC03, BPASS, FSPS,
@@ -142,7 +142,7 @@ import tengri
 from tengri import Fixed, Observation, Photometry, SEDModel, WavePrecomp, load_ssp_data
 
 model = SEDModel.build(
-    ssp_data=load_ssp_data(tengri.download_ssp()),
+    ssp_data=load_ssp_data(tengri.download_ssp("mist_c3k_hr_chabrier_wNE")),
     observation=Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"])),
     redshift=Fixed(0.1),
     approx=WavePrecomp(catalog_z_range=(0.05, 1.5)),

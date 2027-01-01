@@ -33,7 +33,7 @@ def test_schreiber2016_listed():
 def test_schreiber2016_builds_and_balances():
     """Acceptance #2+#3: end-to-end build + energy-balance."""
     try:
-        ssp = tengri.load_ssp()
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError as exc:
         pytest.skip(f"SSP data not on disk (CI runner): {exc}")
 

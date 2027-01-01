@@ -48,7 +48,7 @@ and the gradient went from 32 M to 222 M FLOPs with every test green; a rise her
 counts both branches of a ``lax.cond``, so each FLOP figure is an upper bound on the work a
 call executes and not a measure of its wall time. The FLOP counts are XLA's for one platform
 and jax version, so the baseline is the Linux CI count and is updated from the numbers a CI run
-prints, never from a macOS run. It needs the package and the default SSP grid, so it runs in
+prints, never from a macOS run. It needs the package and the README's SSP grid, so it runs in
 the ``smoke`` job.
 
 Usage
@@ -90,7 +90,7 @@ PYRIGHT_BASELINE_PATH = ROOT / "tools" / "pyright_ratchet_baseline.txt"
 #: Recorded cost of the README quickstart, one ``quickstart<TAB>quantity<TAB>count`` line each.
 QUICKSTART_BASELINE_PATH = ROOT / "tools" / "quickstart_cost_baseline.txt"
 
-#: The default SSP grid ``download_ssp()`` stands for in the README listing.
+#: The grid file ``download_ssp("mist_c3k_hr_chabrier_wNE")`` stands for in the README.
 QUICKSTART_SSP = "ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5"
 
 #: The tree the rules are measured on.
@@ -381,7 +381,7 @@ def _measure_quickstart() -> tuple[str, dict[Key, int]]:
         raise RuntimeError(f"expected one quickstart listing in README.md, found {len(codes)}")
     ssp_path = find_data(QUICKSTART_SSP)
     if ssp_path is None:
-        raise RuntimeError(f"the default SSP grid {QUICKSTART_SSP} is not in the data directory")
+        raise RuntimeError(f"the SSP grid {QUICKSTART_SSP} is not in the data directory")
 
     namespace: dict = {}
     with warnings.catch_warnings():

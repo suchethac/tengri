@@ -43,7 +43,7 @@ warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
 # ── Load data ──────────────────────────────────────────────────────
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 bands = ["johnson_u", "sdss_g", "sdss_r"]
 obs = tengri.Observation(photometry=tengri.Photometry.from_names(bands))
 

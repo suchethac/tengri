@@ -43,7 +43,7 @@ warnings.filterwarnings("ignore", message=".*deprecated.*")
 # Physical constant: c in Angstrom/s
 C_AA_PER_S = 2.998e18
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 # ============================================================================
 # Define the ULIRG→QSO sequence: (tau_V, agn_lum_ratio) pairs

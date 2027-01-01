@@ -100,7 +100,7 @@ def test_delayed_buildable_via_sedmodel_build():
     import tengri
 
     try:
-        ssp = tengri.load_ssp()
+        ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     except FileNotFoundError:
         pytest.skip("SSP fixture not present")
 

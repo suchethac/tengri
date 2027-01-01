@@ -96,7 +96,7 @@ References:
         ("Im (irregular)", 1.0, 2.0, 0.10, "#5566cc"),
     ]
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     AGE_Z0 = float(tengri.cosmology.age_at_z0())  # Gyr, the age of the universe at z = 0
     model = tengri.SEDModel.build(
         ssp,

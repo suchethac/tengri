@@ -22,7 +22,9 @@ def test_bakedin_predict_emission_lines_raises():
     import tengri
 
     try:
-        ssp = tengri.load_ssp()  # default grid → BakedInBackend (the default neb)
+        ssp = tengri.load_ssp(
+            "mist_c3k_hr_chabrier_wNE"
+        )  # default grid → BakedInBackend (the default neb)
     except FileNotFoundError:
         pytest.skip("default SSP not available")
     with warnings.catch_warnings():

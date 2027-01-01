@@ -98,7 +98,7 @@ when the data resolve > 5 SFR-bins.
     ]
     COLORS = plt.cm.viridis(np.linspace(0.05, 0.95, len(FORMS)))
 
-    ssp = tengri.load_ssp()
+    ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     fig, ax = plt.subplots(figsize=(7.0, 4.6))
 
     for (form, label), color in zip(FORMS, COLORS):

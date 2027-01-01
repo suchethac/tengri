@@ -28,7 +28,7 @@ setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
 C_AA_PER_S = 2.998e18
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
 WAVE_OBS = jnp.linspace(4800.0, 5500.0, 300)
 
