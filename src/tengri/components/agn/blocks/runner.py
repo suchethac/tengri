@@ -643,9 +643,8 @@ agn_torus_block, agn_attenuation_block : str
                 if (f"agn.{category}", name) in WARN_ONLY_SUPPORT:
                     _emit(
                         f"Composable AGN: {pname} reaches [{active[0]:g}, {active[1]:g}], but the "
-                        f"{name!r} {category} grid covers {extent}. Outside it the lines are "
-                        "extrapolated for at most half a grid spacing (metallicity: not at all) "
-                        "and then held at that value, where they no longer respond to "
+                        f"{name!r} {category} grid covers {extent}. Outside it the emission is "
+                        "held at its value on the nearest grid edge and does not respond to "
                         f"{pname}. Keep {pname} within {extent} to stay on the grid."
                         + (
                             " This disc sets it from agn_log_lbol and agn_log_mbh."

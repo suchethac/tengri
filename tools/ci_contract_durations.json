@@ -304,7 +304,6 @@
  "tests/contract/test_filter_cache_anchoring.py": 14.4,
  "tests/contract/test_filter_intake_formats.py": 28.9,
  "tests/contract/test_filter_offline_mode.py": 9.0,
- "tests/contract/test_filter_preintegrate.py": 7.2,
  "tests/contract/test_filter_vectorization.py": 21.7,
  "tests/contract/test_fit_defaults_agree.py": 32.5,
  "tests/contract/test_fit_exact_path_warning.py": 9.0,

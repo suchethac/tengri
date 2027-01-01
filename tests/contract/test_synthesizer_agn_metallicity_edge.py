@@ -4,7 +4,8 @@
 The Synthesizer AGN test grids cover log Z = [-3, -2] while the declared default is
 solar (-1.8477). Line strengths from outside the Cloudy grid are not extrapolated.
 The other axes (ionization, density, black hole mass, Eddington ratio) are declared from
-the same file, so a value outside them warns too (#4469).
+the same file, so a value outside them warns too (#4469), and is held the same way
+(#4759, ``tests/regression/bug/test_bug_4759_synthesizer_held_at_grid_edge.py``).
 The backend and its grid are synthetic, so nothing here needs the downloaded files.
 """
 
@@ -219,11 +220,11 @@ def test_a_free_ionization_parameter_takes_the_grid_range(grid_dir, region, bloc
 
 @_REGIONS
 def test_a_free_density_stays_within_the_declared_limits(grid_dir, region):
-    """The registry allows log n_H up to 4 (NLR) and 6 (BLR); the grid covers 4 to 10."""
+    """The registry allows log n_H up to 4 (NLR) and 12 (BLR); the grid covers 4 to 10."""
     spec, messages = _build(region, "synthesizer_spectra", line={f"{region}_logn": FREE})
     bounds = spec.get_distribution(f"agn_{region}_logn").bounds
     warned = any(f"agn_{region}_logn reaches [2, 4]" in m and "[4, 10]" in m for m in messages)
-    assert (bounds, warned) == (((2.0, 4.0), True) if region == "nlr" else ((4.0, 6.0), False))
+    assert (bounds, warned) == (((2.0, 4.0), True) if region == "nlr" else ((4.0, 10.0), False))
 
 
 @_REGIONS
