@@ -144,6 +144,9 @@ def measure_table_vs_exact(
 ) -> dict[tuple[str, str], WorstError]:
     """Worst error of the nebular feature table against the exact path.
 
+    When ``"lines"`` is checked, the grid is attached with ``enable_fast_nebular``
+    for ``line_waves`` first, so the lines are served from the table, not the exact path.
+
     Parameters
     ----------
     build : callable
@@ -175,6 +178,12 @@ def measure_table_vs_exact(
     ref = build((WavePrecomp(),))
     waves = jnp.asarray(line_waves, dtype=jnp.float64)
     base = _center_params(pair)
+    if "lines" in channels:
+        # FeaturePrecomp() tabulates no lines on a photometry-only observation, so
+        # attach the grid for these wavelengths; n_grid is the FeaturePrecomp default (16).
+        pair.enable_fast_nebular(waves)
+        if not pair._lines_served_state_free():
+            raise RuntimeError("the lines do not come from the table")
     pair.predict_line_fluxes(base, waves)  # builds the grid
     table = pair._nebular_grid_table
     names, axes = tuple(table.axis_names), tuple(table.axes)

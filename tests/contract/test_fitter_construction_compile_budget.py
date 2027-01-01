@@ -29,7 +29,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from tests._compile_count import count_fitter_compiles
+from tests._compile_count import count_compiles
 from tests._data_skip import CUE_WEIGHTS, DATA_DIR, requires_cue_weights
 
 pytestmark = pytest.mark.contract
@@ -73,7 +73,7 @@ def test_fitter_construction_compiles_within_budget(_fixture_available, monkeypa
     fnu = np.abs(rng.normal(1.0e-5, 1.0e-6, size=5))
     sigma = 0.1 * fnu
 
-    n, names = count_fitter_compiles(
+    n, names = count_compiles(
         lambda: Fitter(forward, data=fnu, noise=sigma, data_type="photometry")
     )
     assert n <= FITTER_COMPILE_BUDGET, (

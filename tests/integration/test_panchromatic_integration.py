@@ -29,11 +29,13 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tengri.components.agn._params import PARAMS as AGN_PARAMS
 from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 from tengri.forward.sed_model import SEDModel
 from tengri.observation.filters import load_filter_set
 from tengri.parameters.parameters import Parameters
 from tengri.parameters.priors import Fixed
+from tengri.protocols.component import declared_default
 
 # ── Skip if SSP data not available ────────────────────────────────
 _DATA_DIR = Path(__file__).resolve().parents[2] / "data"
@@ -118,11 +120,14 @@ class TestFullPanchromaticSED:
         return SEDModel(spec, ssp, filters=wide_filters)
 
     @pytest.fixture(scope="class")
-    def dusty_params(self):
-        return {
-            "dust_T": 35.0,
-            "dust_beta_ir": 1.6,
+    def dusty_params(self, dusty_sfg_model):
+        # The flat form frees every AGN parameter with a prior, and ``predict`` needs each one.
+        agn = {
+            name: declared_default(AGN_PARAMS, name)
+            for name in dusty_sfg_model.spec.free_params
+            if name.startswith("agn_")
         }
+        return {**agn, "dust_T": 35.0, "dust_beta_ir": 1.6}
 
     def test_sed_finite_positive(self, dusty_sfg_model, dusty_params):
         """Full panchromatic SED must be finite and mostly positive."""
