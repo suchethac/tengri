@@ -18,6 +18,7 @@ from scipy.special import log_ndtr
 
 from tengri import (
     Fixed,
+    ForwardModel,
     LineTreatment,
     Parameters,
     PolynomialCalibration,
@@ -241,6 +242,21 @@ def test_every_prediction_surface_applies_the_factor_once(approx):
     for surface in surfaces:
         ratio = np.asarray(surface(moved)) / np.asarray(surface(zeros))
         np.testing.assert_allclose(ratio, [1.02, 0.9, 1.3], rtol=1e-12)
+
+
+@pytest.mark.parametrize("approx", [None, WavePrecomp()])
+def test_joint_forward_applies_the_factor_once_and_leaves_the_spectrum(approx):
+    """``predict_observables`` of a joint model scales the bands and not the spectrum."""
+    spectroscopy = Spectroscopy(wave_obs=jnp.linspace(4500.0, 6500.0, 40))
+    model = _model(ZeroPoints(prior_sigma=0.1), spectroscopy=spectroscopy).with_approx(approx)
+    forward = ForwardModel.build(sed=model, observation=model.observation)
+    moved = forward.predict_observables(
+        {**POINT, **dict(zip(OFFSETS, (0.02, -0.1, 0.3), strict=True))}
+    )
+    zeros = forward.predict_observables({**POINT, **dict.fromkeys(OFFSETS, 0.0)})
+    ratio = np.asarray(moved["phot_fnu"]) / np.asarray(zeros["phot_fnu"])
+    np.testing.assert_allclose(ratio, [1.02, 0.9, 1.3], rtol=1e-12)
+    np.testing.assert_array_equal(moved["spec_fnu"], zeros["spec_fnu"])
 
 
 def test_runtime_filters_carry_no_zero_point():
