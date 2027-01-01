@@ -2617,6 +2617,8 @@ def gaussian_burst(
     """
     dt = t_lookback - t_peak
     exponent = -0.5 * (dt / sigma) ** 2
+    # Only the shape matters (renormalized below); the shift keeps it from underflowing.
+    exponent = exponent - jax.lax.stop_gradient(jnp.max(exponent))
     shape = jnp.maximum(jnp.exp(exponent), 0.0)
     return _renormalize_to_mass(shape, t_lookback, log_total_mass)
 
