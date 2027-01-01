@@ -505,21 +505,9 @@ fig6.savefig(FIG_DIR / "01_batch_scaling.png", dpi=300, bbox_inches="tight")
 plt.show()
 
 # %% [markdown]
-# ## Two switches worth knowing
+# ## The persistent compile cache
 #
-# **`compile=`** controls how the forward model is JIT-wrapped at build time. `per_component` (the default) compiles each `SEDComponent` independently, giving fast cold start and friendliness to notebook iteration. `fused` compiles the full pipeline as one graph, slower on first call but fastest in steady state, which is what a population fit needs.
-
-# %%
-cfg = {**recipes.mock_recovery_minimal(), "neb": {"type": "ssp"}}  # the wNE grid carries its nebular emission; the recipe's "no nebular" entry is replaced
-model_fused = SEDModel.build(
-    ssp_data=ssp,
-    observation=obs,
-    compile="fused",
-    **cfg,
-)
-
-# %% [markdown]
-# **Persistent JAX cache.** Importing `tengri` enables an on-disk JIT cache at `~/.cache/tengri_jax_cache`. Kernel restarts and new Slurm worker launches do not trigger recompilation of unchanged components; the first forward pass of a fresh process is already warm. Cache management has four modes: `tengri.lean` (default, drops the engine after each fit), `tengri.persistent` (keeps it for repeated same-shape fits), `tengri.gc` (one-shot garbage collection), and `tengri.clear_shared_caches()` (full reset for clean benchmarking).
+# Importing `tengri` enables an on-disk JIT cache at `~/.cache/tengri_jax_cache`. Kernel restarts and new Slurm worker launches do not trigger recompilation of unchanged components; the first forward pass of a fresh process is already warm. Cache management has four modes: `tengri.lean` (default, drops the engine after each fit), `tengri.persistent` (keeps it for repeated same-shape fits), `tengri.gc` (one-shot garbage collection), and `tengri.clear_shared_caches()` (full reset for clean benchmarking).
 #
 # ## Batch size in practice
 #
