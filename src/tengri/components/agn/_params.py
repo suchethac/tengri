@@ -597,11 +597,13 @@ PARAMS: tuple[ParamDeclaration, ...] = (
     ),
     ParamDeclaration(
         "agn_blr_logn",
-        Uniform(2.0, 6.0, default=4.0),
+        # No GRID_EXTENT_SOURCES entry: the grid is the user's download, not a shipped
+        # file. components/grid_support.py cuts a freed prior to it at build.
+        Uniform(2.0, 12.0, default=4.0),
         "BLR gas density log10(n_H / cm^-3) (Synthesizer AGN grid density axis; "
-        "BLR densities exceed the NLR range).",
-        lambda lo, hi: lo >= 2.0 and hi <= 6.0,
-        "must be in [2.0, 6.0]",
+        "a freed prior is cut to the loaded grid).",
+        lambda lo, hi: lo >= 2.0 and hi <= 12.0,
+        "must be in [2.0, 12.0]",
         units="log10(cm^-3)",
     ),
     ParamDeclaration(
