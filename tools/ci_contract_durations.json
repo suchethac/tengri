@@ -536,6 +536,7 @@
  "tests/contract/test_precompute_registry_fills_free_shape_gap.py": 407.4,
  "tests/contract/test_precompute_registry_parity.py": 301.2,
  "tests/contract/test_precompute_report_snapshot.py": 10.8,
+ "tests/contract/test_precompute_tables_at_cell_centers.py": 75.0,
  "tests/contract/test_precompute_template_axes_declared.py": 14.4,
  "tests/contract/test_preconditioning_capability.py": 0.2,
  "tests/contract/test_preconditioning_roundtrip.py": 27.1,

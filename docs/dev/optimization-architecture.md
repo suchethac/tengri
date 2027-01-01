@@ -35,7 +35,7 @@ SEDModel.build(..., approx=SpectrumPrecomp()) # spectrum lattice table     (Phas
 | `approx=` | What it does | Error vs exact |
 |-----------|--------------|----------------|
 | `None` | Full-resolution exact pipeline. | reference |
-| `WavePrecomp()` | Preintegrated SSP×filter LUT for stellar photometry (the speedup). Additive emitters (dust IR, radio, X-ray, AGN) are integrated through the true filter transmission — exact. Only the stellar **dust attenuation** uses the effective-wavelength (+Taylor) approximation. | stellar continuum machine-exact; additive emitters exact; stellar dust attenuation ~0.3–0.5% on real filters (Zacharegkas+2025) |
+| `WavePrecomp()` | Preintegrated SSP×filter LUT for stellar photometry (the speedup). Additive emitters (radio, X-ray, AGN) are integrated through the true filter transmission — exact. The energy that powers the dust IR is read from a table of optical depths, within 2.3e-4 in the IR bands (W2 to SPIRE 500). Only the stellar **dust attenuation** uses the effective-wavelength (+Taylor) approximation. | stellar continuum machine-exact; radio, X-ray and AGN exact; dust IR within 2.3e-4 in the IR bands (W2 to SPIRE 500); stellar dust attenuation ~0.3–0.5% on real filters (Zacharegkas+2025) |
 | `SpectrumPrecomp()` | SSP templates on the ln-lambda lattice of the exact spectrum projection, read at the pixel centers or as pixel means. Declines a banded resolution matrix and point-sampled pixels with a kernel under 20 km/s. | same caveats as above |
 
 On a **joint** photometry+spectroscopy observation, either opt-in builds *both*

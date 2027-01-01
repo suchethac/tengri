@@ -76,14 +76,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib
-import io
-import pickle
-import pickletools
 from pathlib import Path
 
 import h5py
 import numpy as np
+from _restricted_pickle import safe_load
 
 _SAFE_CLASSES: frozenset[tuple[str, str]] = frozenset(
     {
@@ -114,69 +111,12 @@ _SAFE_CLASSES: frozenset[tuple[str, str]] = frozenset(
     }
 )
 
-_PY2_MODULE_ALIASES: dict[str, str] = {"__builtin__": "builtins"}
 _C_LIGHT_M_S = 2.99792458e8
-
-
-class _RestrictedUnpickler(pickle.Unpickler):
-    """Unpickler that only allows numpy/pandas primitives."""
-
-    def find_class(self, module: str, name: str):
-        module = _PY2_MODULE_ALIASES.get(module, module)
-        if (module, name) not in _SAFE_CLASSES:
-            raise pickle.UnpicklingError(
-                f"Refusing to import {module}.{name}: not in safe allow-list. "
-                "If this is a legitimate numpy/pandas primitive, add it to "
-                "_SAFE_CLASSES in build_agnfitter_torus_reductions.py."
-            )
-        if (module, name) == ("pandas.core.internals.blocks", "new_block"):
-            return _new_block_compat
-        return getattr(importlib.import_module(module), name)
-
-
-def _new_block_compat(values, placement, *args, **kwargs):
-    """Version-tolerant ``pandas.new_block`` for legacy pickles."""
-    from pandas._libs.internals import BlockPlacement
-    from pandas.core.internals.blocks import new_block as _nb
-
-    if isinstance(placement, slice):
-        placement = BlockPlacement(placement)
-    return _nb(values, placement, *args, **kwargs)
-
-
-def _preflight_opcode_scan(pickle_path: Path) -> None:
-    """Fail loudly if the pickle's opcode stream references anything unexpected."""
-    seen: set[tuple[str, str]] = set()
-    with pickle_path.open("rb") as fh:
-        out = io.StringIO()
-        pickletools.dis(fh, annotate=0, out=out)
-    for line in out.getvalue().splitlines():
-        if "GLOBAL" not in line:
-            continue
-        try:
-            qual = line.split("'", 1)[1].rsplit("'", 1)[0]
-        except IndexError:
-            continue
-        parts = qual.rsplit(" ", 1)
-        if len(parts) != 2:
-            continue
-        mod, name = parts
-        mod = _PY2_MODULE_ALIASES.get(mod, mod)
-        seen.add((mod, name))
-    unexpected = seen - _SAFE_CLASSES
-    if unexpected:
-        raise RuntimeError(
-            f"Unexpected GLOBAL references in {pickle_path}: {sorted(unexpected)}. "
-            "Refusing to proceed. Vet each entry, then add legitimate "
-            "numpy/pandas primitives to _SAFE_CLASSES."
-        )
 
 
 def _safe_load(pickle_path: Path):
     """Safe-unpickle an AGNfitter-rX torus DataFrame."""
-    _preflight_opcode_scan(pickle_path)
-    with pickle_path.open("rb") as fh:
-        obj = _RestrictedUnpickler(fh, encoding="latin1").load()
+    obj = safe_load(pickle_path, _SAFE_CLASSES)
     if not hasattr(obj, "shape"):
         raise TypeError(f"{pickle_path} root is {type(obj).__name__}, expected pandas.DataFrame.")
     return obj

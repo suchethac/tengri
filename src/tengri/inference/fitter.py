@@ -2518,6 +2518,9 @@ class Fitter:
 
     # ── Construction ──────────────────────────────────────────────────
 
+    #: Set by a catalog loop, which reports the quality bar once for all its galaxies.
+    _in_catalog_fit: bool = False
+
     def __init__(
         self,
         model,
@@ -5335,7 +5338,11 @@ class Fitter:
         if entry.name.startswith("mcmc") and getattr(result, "samples", None) is not None:
             from tengri.inference.sampler_health import check_sampler_convergence
 
-            check_sampler_convergence(result, backend=entry.name)
+            check_sampler_convergence(
+                result,
+                backend=entry.name,
+                warn_quality=not self._in_catalog_fit,
+            )
         from tengri.inference.sampler_health import check_student_t_mode
 
         check_student_t_mode(self, result)

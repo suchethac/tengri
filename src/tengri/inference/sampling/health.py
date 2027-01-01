@@ -15,8 +15,12 @@ import warnings
 import jax
 import numpy as np
 
-from tengri.analysis.diagnostics.autocorrelation import _pooled_chain_info, split_rhat
-from tengri.inference.sampler_health import ess_problem, rhat_problem
+from tengri.analysis.diagnostics.autocorrelation import (
+    _pooled_chain_info,
+    halve_chains,
+    split_rhat,
+)
+from tengri.inference.sampler_health import divergence_problem, ess_problem, rhat_problem
 
 #: Fraction of divergent steps above which a chain is dead rather than merely inexact: it
 #: reports divergence on most of its steps and goes nowhere.
@@ -175,11 +179,8 @@ def chain_diagnostics(
             if n_chains < 2:
                 continue
             value = split_rhat(column)
-        elif n_chains >= 2:
-            half = n // 2
-            value = split_rhat(np.concatenate([column[:, :half], column[:, half : 2 * half]]))
         else:
-            value = split_rhat(column[0])
+            value = split_rhat(halve_chains(column))
         if not np.isfinite(value):
             problems.append(f"R-hat is not finite for '{names[j]}'")
         elif worst is None or value > worst[0]:
@@ -234,6 +235,10 @@ def catalog_diagnostics(positions, divergent, n_chains, n_samples, names):
             names,
             divergent=divergent[index].reshape(n_chains, n_samples),
         )
+        # Above the dead-chain share ``chain_diagnostics`` has already named the divergences.
+        share = record.get("divergent_fraction", 0.0)
+        if share <= DEAD_DIVERGENT_FRACTION and (problem := divergence_problem(share)):
+            found.append(problem)
         records.append({**record, "convergence_problems": found})
         if found:
             flagged[index] = found

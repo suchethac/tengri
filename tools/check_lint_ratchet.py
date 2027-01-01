@@ -365,7 +365,7 @@ def _measure_quickstart() -> tuple[str, dict[Key, int]]:
     import jax
 
     sys.path.insert(0, str(ROOT))
-    from tests._compile_count import count_fitter_compiles
+    from tests._compile_count import count_compiles
 
     from tengri._data_setup import find_data
     from tengri.components.nebular import ionizing_spectrum
@@ -396,7 +396,7 @@ def _measure_quickstart() -> tuple[str, dict[Key, int]]:
             ionizing_spectrum._ionspec_disk_cache_dir = lambda: Path(cold)
             exec(compile(ast.Module(build, []), "README.md", "exec"), namespace)
             fitter_code = compile(ast.Module([construct], []), "README.md", "exec")
-            compiles, _ = count_fitter_compiles(lambda: exec(fitter_code, namespace))
+            compiles, _ = count_compiles(lambda: exec(fitter_code, namespace))
         fitter, sed, key = namespace["fitter"], namespace["sed"], namespace["key"]
         context = InferenceContext.from_target(fitter)
         objective = jax.value_and_grad(context.neg_log_posterior_fn)

@@ -24,7 +24,7 @@ from tengri.analysis.diagnostics.spectral import equivalent_width
 from tengri.analysis.plotting import plot_sfh, posterior_plot_sed, posterior_plot_sfh
 from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tengri.inference.posterior import Posterior, _map_over_draws
-from tests._compile_count import count_fitter_compiles
+from tests._compile_count import count_compiles
 
 pytestmark = pytest.mark.regression_bug
 
@@ -100,8 +100,8 @@ def _read(posterior):
 
 def test_a_second_galaxy_compiles_nothing(model):
     first, second = (_galaxy(model, seed, z) for seed, z in enumerate(REDSHIFTS))
-    n_first, _ = count_fitter_compiles(lambda: _read(first))
-    n_second, names = count_fitter_compiles(lambda: _read(second), cold=False)
+    n_first, _ = count_compiles(lambda: _read(first))
+    n_second, names = count_compiles(lambda: _read(second), cold=False)
     assert n_first > 0
     assert n_second == 0, names
 
