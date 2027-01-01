@@ -884,7 +884,7 @@ class FeaturePrecomp:
 
     * **Cue** (and any backend publishing discrete line luminosities). Lines are
       linear in the ionizing photon rate, :math:`L_{\rm line} = Q_H \times
-      \ell(\theta)`, with :math:`\ell` independent of the SFH *shape*. A grid of
+      \ell(\theta)`, with :math:`\ell` fixed for a given SFH *shape*. A grid of
       :math:`\ell` over the free ionization axes is built once (one Cue forward
       per node), and each evaluation reduces to :math:`Q_H \times
       \mathrm{interp}(\text{grid})`.
@@ -4159,6 +4159,7 @@ class SEDModel(_ModelRuntime):
         param_map_deltas.append(self._init_metallicity(spec))
         self._validate_metallicity_bounds(spec.untied(), ssp_data)
         self._refuse_falling_metallicity_history(spec.untied())
+        self._refuse_psb_two_step_without_burst_age(spec.untied())
         self._warn_young_top_metallicity(spec.untied(), ssp_data)
         self._refuse_alpha_fe_without_alpha_axis(spec.untied(), ssp_data)
         self._warn_alpha_fe_unconstrained(spec.untied(), ssp_data)
@@ -4360,14 +4361,20 @@ class SEDModel(_ModelRuntime):
         spectrum, and it gets the window LUT instead (plus the flag that lets the
         likelihood reach it).
 
-        The Cue grid's band photometry follows the **evaluation** redshift, so it
-        serves a free redshift, a ``catalog_z_range`` fit's per-galaxy redshift, and
-        a ``Fixed`` one alike: lines are placed in each band at ``(1 + z) lambda_0``
-        and the continuum is tabulated over ``ln(1 + z)``
+        Where a per-Q_H grid is served, its band photometry follows the **evaluation**
+        redshift: lines are placed in each band at ``(1 + z) lambda_0`` and the
+        continuum is tabulated over ``ln(1 + z)``
         (:func:`~tengri.components.nebular.nebular_grid_precompute.precompute_nebular_grid`).
         The redshift the grid is built at is a deterministic convention
         (:func:`~tengri.components.nebular.nebular_grid_precompute.reference_redshift`),
         never a prior draw.
+
+        A per-photon line output that depends on stellar age is right only for the
+        history it was built on, so composite Cue, CLOUDY and CB19 are served only at a
+        fixed-shape history and a ``Fixed`` redshift; a runtime history table, a free SFH
+        shape parameter or a free or per-galaxy redshift raises here. Gutkin+2016 has no
+        age dependence and is served at any history and redshift, and the per-age Cue
+        table carries the history itself and declines only a free or runtime redshift.
 
         Parameters
         ----------
@@ -4384,7 +4391,7 @@ class SEDModel(_ModelRuntime):
         from tengri.observation.line_measurement import default_line_defs
 
         backend = self._nebular_backend
-        # Cue-like: L_line = Q_H x l(theta), l independent of the SFH shape.
+        # Cue-like: L_line = Q_H x l(theta), l fixed for a given SFH shape.
         cue_like = _is_q_h_linear_backend(backend)
 
         lines = cfg.lines
@@ -5099,6 +5106,21 @@ class SEDModel(_ModelRuntime):
             "'all_params': FREE}; to free both, give 'logzsol_start' and "
             "'logzsol_final' priors that do not overlap, e.g. Uniform(-2.0, -1.0) "
             "and Uniform(-1.0, 0.2)."
+        )
+
+    @staticmethod
+    def _refuse_psb_two_step_without_burst_age(spec):
+        """Refuse ``psb_two_step`` unless the PSB burst-age parameter is in the spec."""
+        if spec.met_mode != "psb_two_step":
+            return
+        if "sfh_psb_burstage_gyr" in spec._distributions:
+            return
+        sfh_used = "+".join(spec.mean_sfh_type)
+        raise ParameterError(
+            f"met={{'type': 'psb_two_step'}}: the star formation history used is "
+            f"{sfh_used!r}, which has no burst age for the metallicity step. "
+            "Use met={'type': 'two_step'} and its step_age_gyr, or "
+            "sfh={'type': 'psb'}."
         )
 
     @staticmethod
@@ -11664,7 +11686,8 @@ class SEDModel(_ModelRuntime):
         Notes
         -----
         **JIT-compatible**: yes, :func:`run_components` and every
-        adapter's ``apply`` are pure JAX.
+        adapter's ``apply`` are pure JAX; ``observables_only`` and
+        ``physical_sed`` must be static Python bools.
 
         ``self.spec.mean_sfh_type`` is a list (e.g. ``["tsnorm"]``,
         ``["dpl", "field"]``); the first entry is the mean SFH model,
@@ -12674,8 +12697,10 @@ class SEDModel(_ModelRuntime):
         -------
         bool
             True when no continuum consumer remains after that exclusion. The
-            redshift may be fixed, free or a runtime ``catalog_z_range`` value: the
-            grid's band photometry follows the evaluation redshift.
+            redshift may be fixed, free or a runtime ``catalog_z_range`` value: where a
+            grid is served, its band photometry follows the evaluation redshift. The
+            history and redshift a per-photon table can stand for are checked at build
+            (:func:`~tengri.components.nebular.nebular_grid_precompute.precompute_nebular_grid`).
         """
         from tengri.components.dust.component import DustAttenuationSEDComponent
         from tengri.components.dust.two_component import DustSEDComponent
