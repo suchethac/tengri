@@ -82,25 +82,44 @@ def _nu_quadrature_weights(obs_wavelengths: jnp.ndarray) -> jnp.ndarray:
     return jnp.zeros_like(obs_wavelengths).at[:-1].add(0.5 * dnu).at[1:].add(0.5 * dnu)
 
 
-def _cell_edges(obs_wavelengths: jnp.ndarray) -> jnp.ndarray:
+class _CellEdges(NamedTuple):
+    """Edges of the grid's cells [Å]: ``position = node + offset``, each rounded once.
+
+    A distance to a line center is ``(node - center) + offset``. ``position - center`` carries
+    the edge's rounding, which in float32 is 3e-4 of a 1 Å cell.
+    """
+
+    position: jnp.ndarray
+    node: jnp.ndarray
+    offset: jnp.ndarray
+
+
+def _cell_edges(obs_wavelengths: jnp.ndarray) -> _CellEdges:
     """Wavelength edges of the grid's cells: midpoints in frequency, the end nodes themselves.
 
     Returns
     -------
-    ndarray, shape (n_wave + 1,)
-        Edge ``i`` and ``i + 1`` bound the cell of node ``i`` [Å].
+    _CellEdges
+        Arrays of shape (n_wave + 1,). Edge ``i`` and ``i + 1`` bound the cell of node ``i`` [Å].
     """
     # Harmonic midpoint 2 lo hi / (lo + hi), as lo + (hi - lo) lo / (lo + hi): the difference is
     # exact, so float32 rounds the edge once instead of three times (about 1e-3 A at 6565 A).
     lo, hi = obs_wavelengths[:-1], obs_wavelengths[1:]
-    inner = lo + (hi - lo) * (lo / (lo + hi))
-    return jnp.concatenate([obs_wavelengths[:1], inner, obs_wavelengths[-1:]])
+    node = jnp.concatenate([obs_wavelengths[:1], lo, obs_wavelengths[-1:]])
+    end = jnp.zeros_like(obs_wavelengths[:1])
+    offset = jnp.concatenate([end, (hi - lo) * (lo / (lo + hi)), end])
+    return _CellEdges(node + offset, node, offset)
 
 
 def _line_cell_fractions(idx, valid, centers, width, edges, cell_nu):
     """Gaussian fractions and frequency widths on the selected cells."""
     fractions = gaussian_cell_fractions(
-        edges[idx], edges[idx + 1], centers[:, None], width[:, None]
+        edges.node[idx],
+        edges.node[idx + 1],
+        centers[:, None],
+        width[:, None],
+        offset_lo=edges.offset[idx],
+        offset_hi=edges.offset[idx + 1],
     )
     nu_w = cell_nu[idx]
     return fractions, nu_w, valid & (nu_w > 0.0)
@@ -121,7 +140,7 @@ def _line_cell_indices(centers, width, edges, n_wave, *, window):
         idx = jnp.broadcast_to(jnp.arange(n_wave), (centers.shape[0], n_wave))
         return idx, jnp.ones(idx.shape, bool)
     half = _LINE_WINDOW_SIGMAS * width * centers
-    below = jnp.searchsorted(edges, centers - half) - 1
+    below = jnp.searchsorted(edges.position, centers - half) - 1
     first = jnp.where(below < 0, 0, jnp.minimum(below, n_wave - 1))
     raw = first[:, None] + jnp.arange(LINE_WINDOW_NODES)[None, :]
     return jnp.minimum(raw, n_wave - 1), raw < n_wave
@@ -142,8 +161,8 @@ def _render_dense(centers, luminosities, width, edges, cell_nu):
 def _line_windows_fit(centers, width, edges):
     """Whether every line's Gaussian is covered by the fixed-size window."""
     half = _LINE_WINDOW_SIGMAS * width * centers
-    first = jnp.searchsorted(edges, centers - half)
-    last = jnp.searchsorted(edges, centers + half)
+    first = jnp.searchsorted(edges.position, centers - half)
+    last = jnp.searchsorted(edges.position, centers + half)
     return jnp.max(last - first) + 1 <= LINE_WINDOW_NODES
 
 

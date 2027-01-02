@@ -132,6 +132,9 @@ _CI_JAX = re.search(r"^jax==(\S+)$", _CI_CONSTRAINTS.read_text(), re.MULTILINE).
 #: in CI. An exact digest holds only at one platform and JAX version; the reference bounds above
 #: cover everywhere else. Checked only on Linux at the pinned version; a stale pin fails.
 _CI_LINUX_SPEC_JAX = "0.12.1"
+#: Re-pinned 2027-01-02 with the reference, on the same machine and jax, for #4326: float32 pixel
+#: readout keeps more digits, so the spectrum moved by up to 1.94e-4 of peak, toward float64. From
+#: 4ce44dbc59f2ca240d8c802bc33c9242b2390385bbbe42320750861fd8b689c6.
 #: Re-pinned 2027-01-01 on the same machine and jax for #4366 (see the note above), from
 #: 6429f9fe54dd626792afae25cc1bf47e2962fd22d18fc9878ec019caf07d9167.
 #: Re-pinned 2026-12-24 on the same machine and jax for #4315 and #4209 (see the note above), from
@@ -145,7 +148,7 @@ _CI_LINUX_SPEC_JAX = "0.12.1"
 #: the previous pin: #3529 (exact velocity line profiles) by 1.68e-5 of peak on 67 of 1500
 #: pixels, and #3528 (monotone PCHIP read of the SSP tables) by 8.2e-5 of peak on every pixel.
 #: Previous digest 9fbf05710951089e9ccb0e862c6de925c04a5fa706d00d8ea76da274246e2289.
-_CI_LINUX_SPEC_SHA256 = "4ce44dbc59f2ca240d8c802bc33c9242b2390385bbbe42320750861fd8b689c6"
+_CI_LINUX_SPEC_SHA256 = "6850b16bc859ec86e70123d02d808a89fa2aeb263ba6106a05243dd0225fb07d"
 
 
 def _build(ssp, *, neb: str = "cue"):

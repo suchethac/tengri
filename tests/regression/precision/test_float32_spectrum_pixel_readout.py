@@ -5,6 +5,10 @@
 with a cubic. Written as Hermite weights times the cumulative integral, its derivative is a
 small difference of large terms, which float32 rounds away. The cubic is now written from
 the cell's lower node.
+
+A pixel integral is the difference of two running totals, and a wavelength's place in its cell
+is the difference of two logarithms; both lose digits in float32 on a spectrum with lines
+(#4326). The tests below hold the loaded and read-back spectrum to float64.
 """
 
 import jax
@@ -14,6 +18,8 @@ import pytest
 
 from tengri.observation.spectrum import (
     _LATTICE_DLNLAMBDA,
+    _lattice_cell_means,
+    _lattice_center_readout,
     _lattice_edge_readout,
     _lattice_position,
 )
@@ -79,3 +85,71 @@ def test_the_float32_shift_gradient_matches_float64():
     _, grad64 = _values_and_vjps(_lattice_edge_readout, jnp.float64)
     # Measured median 9e-4; the textbook form gives 4e-3.
     assert np.median(np.abs(grad32 / grad64 - 1.0)) < 2e-3
+
+
+def _load_and_read(readout, lam, dtype):
+    """Load a spectrum with nine lines onto the lattice and read it back at ``lam``."""
+    wave = np.linspace(4000.0, 7000.0, 3001)
+    sed = (
+        1.0
+        + 0.3 * np.sin(wave / 300.0)
+        + sum(
+            30.0 * np.exp(-0.5 * ((wave - center) / 1.5) ** 2)
+            for center in np.linspace(4200.0, 6800.0, 9)
+        )
+    )
+
+    @jax.jit
+    def run(wave, sed, lam, origin):
+        means = _lattice_cell_means(wave, sed, origin, _N_CELLS, None)
+        return readout(means, origin, _N_CELLS, lam)
+
+    # Both precisions get the same float32-representable inputs: only the arithmetic differs.
+    # The lattice nodes take the process precision, so float32 needs x64 off.
+    with jax.enable_x64(dtype == jnp.float64):
+        inputs = (wave, sed, lam, np.log(4100.0))
+        out = run(*(jnp.asarray(np.float32(a), dtype) for a in inputs))
+    assert out.dtype == dtype
+    return np.asarray(out, float)
+
+
+@pytest.mark.parametrize(
+    "readout, lam",
+    [
+        (_lattice_edge_readout, np.linspace(4150.0, 6350.0, 1001)),
+        (_lattice_center_readout, np.linspace(4150.0, 6350.0, 1000)),
+    ],
+    ids=["pixel_mean", "point"],
+)
+def test_a_float32_spectrum_with_lines_reads_back_as_float64(readout, lam):
+    got = _load_and_read(readout, lam, jnp.float32)
+    want = _load_and_read(readout, lam, jnp.float64)
+    err = np.abs(got / want - 1.0)
+    on_line = want > 2.0 * np.median(want)
+    assert on_line.sum() > 20
+    # Measured 9e-8 overall and 6e-5 on the lines; before #4326, 1.1e-4 for the pixel means
+    # overall and 1.1e-4 on the lines for both readouts.
+    assert np.median(err) < 1e-6
+    assert np.median(err[on_line]) < 8e-5
+
+
+@pytest.mark.parametrize("width", [0.1, 0.01])
+def test_a_narrow_pixel_reads_back_as_float64(width):
+    edges = 5500.0 + width * np.arange(-500, 501)
+    got = _load_and_read(_lattice_edge_readout, edges, jnp.float32)
+    want = _load_and_read(_lattice_edge_readout, edges, jnp.float64)
+    # Measured at most 4e-4 and 6e-4; before #4326, 7e-3 and 7e-2.
+    np.testing.assert_allclose(got, want, rtol=1e-3)
+
+
+def test_pixels_may_decrease_where_cameras_overlap():
+    lam = np.exp(_ORIGIN + (np.arange(_N_CELLS) + 0.5) * _LATTICE_DLNLAMBDA)
+    g = jnp.asarray(1.0 + 0.3 * np.sin(lam / 300.0))
+    edges = jnp.asarray(
+        np.concatenate([np.linspace(4200.0, 5600.0, 701), np.linspace(5400.0, 6200.0, 401)])
+    )
+    np.testing.assert_allclose(
+        _lattice_edge_readout(g, _ORIGIN, _N_CELLS, edges),
+        _weights_times_cumulative(g, _ORIGIN, _N_CELLS, edges),
+        rtol=1e-10,
+    )
