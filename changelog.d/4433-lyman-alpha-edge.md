@@ -1,0 +1,3 @@
+Fixed
+- Band fluxes across the Lyman-alpha step of the IGM now follow the step inside its wavelength cell. Before, the product of node values turned the step into a ramp: on a grid with 10 Angstrom cells, the worst band holding Lyman-alpha was 1.4 % too faint at z = 3.5 and 11 % at z = 7. `spectrum()` and `obs_sed()` are unchanged (#4433).
+- Fast photometry of a model with a damping wing, patchy reionization or a damped Lyman-alpha absorber now averages the absorber with the same weights as its stored table. Near Lyman-alpha it was off from the exact photometry by up to 0.7 % in F090W; it now agrees within 0.03 % (#4433).

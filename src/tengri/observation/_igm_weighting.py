@@ -343,6 +343,9 @@ def nebular_continuum_transmission(cont_shape, wave, bands, z, reach, rest_t):
     log Z from -1.4 to 0.15: the continuum moves by at most 1.7 % in sdss_z and hsc_z at z = 6
     and in jwst_f115w at z = 8, and by 5.8 % in hsc_y at z = 8. In hsc_i at z = 6, which is
     nearly dark and where the continuum is 0.2 % of the light, it moves by up to 19 %.
+    In jwst_f090w at z = 7 the error of the continuum grows from 4 % to 19 % at log U = -3.9,
+    log Z = -1.3, and is at most 23 % anywhere in that range (47 % with one factor for the
+    whole band); the band flux stays within 0.17 %.
     """
     both = jnp.stack([cont_shape * rest_t, cont_shape])  # one filter interpolation for the two
     num, den = project_bands(both, wave, bands, z, select=reach).T

@@ -30,6 +30,10 @@ __all__ = ["RESOLVED_BELOW_AA", "SubbandGeometry", "subband_factor_mean", "subba
 #: sub-band edges are located.
 _EDGE_GRID = 2048
 
+#: Gauss-Legendre points per piece of a grid cell. The filter curve is the only factor that
+#: is not linear there; two points leave 1e-3 in a band next to Ly-alpha, four leave 3e-4.
+_POINTS = 4
+
 #: Smallest share of light a sub-band average is formed from.
 _LIVE_FLOOR = 1e-20
 
@@ -118,6 +122,10 @@ def subband_factor_mean(
         \frac{\int_{bk} S_a\,F\,T_{\rm mean}\,T_b\,w\,d\lambda}
              {\int_{bk} S_a\,T_{\rm mean}\,T_b\,w\,d\lambda}
 
+    The light is linear between template nodes, as in the build-time fold this average
+    multiplies. A cell that a sub-band edge cuts is shared the same way in both; weighting
+    whole node cells instead mixes the two sides of the Ly-alpha step (#4433).
+
     Parameters
     ----------
     geometry : SubbandGeometry
@@ -148,18 +156,21 @@ def subband_factor_mean(
         limit = jnp.clip(LYMAN_LIMIT_AA * (1.0 + z), edges[:, :1], edges[:, -1:])
         edges = jnp.sort(jnp.concatenate([edges, limit], axis=1), axis=1)
     wave = jnp.asarray(wave_rest, dtype=edges.dtype) * (1.0 + z)
-    mid = 0.5 * (wave[1:] + wave[:-1])
-    lo, hi = jnp.append(wave[0], mid), jnp.append(mid, wave[-1])
-    # Length of each node's cell inside each sub-band, as a fraction of the wavelength.
-    overlap = jnp.maximum(
-        jnp.minimum(hi, edges[:, 1:, None]) - jnp.maximum(lo, edges[:, :-1, None]), 0.0
-    )
-    response = jax.vmap(lambda fw, ft: jnp.interp(wave, fw, ft, left=0.0, right=0.0))(
-        jnp.asarray(geometry.filter_waves), jnp.asarray(geometry.filter_trans)
-    )
-    weight = (overlap / wave) * (response * filter_weight(wave, geometry.convention) * wave)[
-        :, None, :
-    ]
+    # The part of each grid cell inside each sub-band, and the two linear shares on it.
+    start = jnp.clip(wave[:-1], edges[:, :-1, None], edges[:, 1:, None])
+    stop = jnp.clip(wave[1:], edges[:, :-1, None], edges[:, 1:, None])
+    width = wave[1:] - wave[:-1]
+    width = jnp.where(width > 0.0, width, 1.0)  # two nodes may coincide in float32
+    points, shares = np.polynomial.legendre.leggauss(_POINTS)
+    weight = jnp.zeros((*start.shape[:2], wave.shape[0]), dtype=edges.dtype)
+    for point, share in zip((0.5 * (points + 1.0)).tolist(), (0.5 * shares).tolist(), strict=True):
+        at = start + (stop - start) * point
+        response = jax.vmap(lambda x, fw, ft: jnp.interp(x, fw, ft, left=0.0, right=0.0))(
+            at, jnp.asarray(geometry.filter_waves), jnp.asarray(geometry.filter_trans)
+        )
+        part = share * (stop - start) * response * filter_weight(at, geometry.convention)
+        right = (at - wave[:-1]) / width
+        weight = weight.at[..., :-1].add(part * (1.0 - right)).at[..., 1:].add(part * right)
     peak = jnp.max(spectra, axis=1, keepdims=True)
     light = spectra / jnp.where(peak > 0.0, peak, 1.0) * transmission
     total = jnp.einsum("aw,fkw->afk", light, weight)

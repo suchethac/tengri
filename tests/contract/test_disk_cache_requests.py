@@ -240,15 +240,16 @@ def test_ztable_version_is_10():
     assert _ZTABLE_CACHE_VERSION == 10
 
 
-def test_subband_version_is_6():
-    """_CACHE_VERSION in _subband_cache is 6.
+def test_subband_version_is_7():
+    """_CACHE_VERSION in _subband_cache is 7.
 
     4->5 for #3505: requests hash BandSpec.key(). 5->6 for #4521: the asada25 damping wing
-    fades in over 5.8 < z < 6.
+    fades in over 5.8 < z < 6. 6->7 for #4433: the cell holding the Ly-alpha step is averaged
+    over each node's share.
     """
     from tengri.components.igm._subband_cache import _CACHE_VERSION
 
-    assert _CACHE_VERSION == 6
+    assert _CACHE_VERSION == 7
 
 
 def test_ionspec_version_is_5():

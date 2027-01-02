@@ -33,6 +33,7 @@ import jax.numpy as jnp
 from tengri.components.igm._params import (
     PARAMS as _IGM_PARAMS,
 )
+from tengri.components.igm.edge_nodes import edge_node_transmission, mean_igm_node_transmission
 from tengri.components.igm.igm import (
     igm_absorption,
     igm_mean_transmission,
@@ -205,6 +206,11 @@ class IGMSEDComponent(TemplateThreading):
                 "",
                 "Inoue+2014 transmission T(lambda) on observed-frame grid",
             ),
+            DerivedKey(
+                "igm_band_transmission",
+                "",
+                "IGM transmission as node weights of a band integral, exact across Ly-alpha",
+            ),
         ]
         if self._state is not None and self._state.band_table is not None:
             keys.append(
@@ -362,13 +368,7 @@ class IGMSEDComponent(TemplateThreading):
         igm_model = self.config.igm_model
 
         def _band_row(z, wave):
-            trans = igm_absorption(
-                wave * (1.0 + z),
-                z,
-                igm_patchy=False,
-                igm_model=igm_model,
-                use_dla=False,
-            )
+            trans = mean_igm_node_transmission(wave, z, igm_model)
             # The IGM transmission carries no Lyman-limit step: ordinary quadrature.
             return project_bands(trans, wave, bands.replace(lyc_gate=False), z)
 
@@ -417,9 +417,10 @@ class IGMSEDComponent(TemplateThreading):
         absorbed = np.nonzero(t_hi < 1.0)[0]
         if absorbed.size == 0:
             return {}
-        # Through the first unabsorbed node: the band integral interpolates
-        # linearly between nodes, so the segment up to it still carries T < 1.
-        n_blue = int(min(absorbed[-1] + 2, wave.size))
+        # Through the second unabsorbed node. The first one carries part of the cell that
+        # holds the Ly-alpha step (``edge_node_transmission``), and the band integral
+        # interpolates linearly between nodes, so the segment beyond it has T < 1 too.
+        n_blue = int(min(absorbed[-1] + 3, wave.size))
         bound_obs = wave[n_blue - 1] * (1.0 + z_hi)
         reach = [i for i, fw in enumerate(filter_waves) if float(np.min(fw)) < bound_obs]
         if not reach:
@@ -434,13 +435,7 @@ class IGMSEDComponent(TemplateThreading):
             igm_model = self.config.igm_model
 
             def _blue_row(z, blue_waves):
-                return igm_absorption(
-                    blue_waves * (1.0 + z),
-                    z,
-                    igm_patchy=False,
-                    igm_model=igm_model,
-                    use_dla=False,
-                )
+                return mean_igm_node_transmission(blue_waves, z, igm_model)
 
             table = np.asarray(vmap_chunked(_blue_row, shared=jnp.asarray(blue))(jnp.asarray(zs)))
             _subband_cache.store(key, table, prefix="igm_rest")
@@ -739,7 +734,14 @@ class IGMSEDComponent(TemplateThreading):
         # fast at all (#932 regressed this: 108 us -> 1764 us).
         band_factor = self._band_factor(z)
         spec_factor = self._spec_factor(z)
-        derived = state.derived.with_(igm_transmission=T)
+        derived = state.derived.with_(
+            igm_transmission=T,
+            igm_band_transmission=edge_node_transmission(
+                T,
+                state.wave,
+                lambda wave: igm_absorption_for_component(self, params, wave * (1.0 + z), z),
+            ),
+        )
         derived = derived.with_(**self._line_transmissions(derived, params, z))
         if band_factor is not None:
             derived = derived.with_(igm_phot_factor=band_factor)
@@ -831,19 +833,29 @@ class IGMSEDComponent(TemplateThreading):
             geometry = None if self._state is None else self._state.subbands
             if spectra is not None and geometry is not None:
                 n = geometry.n_resolved
+
+                def mean_part(w):
+                    return igm_mean_transmission(
+                        w * (1.0 + z),
+                        z,
+                        igm_patchy=self.config.igm_patchy,
+                        igm_model=self.config.igm_model,
+                    )
+
+                def whole(w):
+                    return mean_part(w) * igm_parametric_factor(w * (1.0 + z), z, **kwargs)
+
                 blue = wave[:n]
+                mean_nodes = edge_node_transmission(mean_part(blue), blue, mean_part)
+                whole_nodes = edge_node_transmission(whole(blue), blue, whole)
+                lit = mean_nodes > 0.0
                 factor = subband_factor_mean(
                     geometry,
                     z,
                     blue,
                     spectra[:, :n],
-                    igm_mean_transmission(
-                        blue * (1.0 + z),
-                        z,
-                        igm_patchy=self.config.igm_patchy,
-                        igm_model=self.config.igm_model,
-                    ),
-                    igm_parametric_factor(blue * (1.0 + z), z, **kwargs),
+                    mean_nodes,
+                    jnp.where(lit, whole_nodes / jnp.where(lit, mean_nodes, 1.0), 0.0),
                     factor,
                 )
             return derived.with_(stellar_phot_lnu_per_age_subband_igm_precomp=folded * factor)
