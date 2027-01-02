@@ -14,7 +14,7 @@ import pytest
 
 from tengri.components.igm import exact_fold
 from tengri.components.igm.component import IGMSEDComponent, IGMSEDComponentConfig
-from tengri.components.igm.igm import igm_absorption
+from tengri.components.igm.edge_nodes import mean_igm_node_transmission
 from tengri.utils.band_projection import project_bands
 from tests._band_keys import spec_of
 
@@ -47,9 +47,7 @@ def test_band_factor_table_matches_per_redshift_loop():
     zgrid = np.asarray(state.band_zgrid)
 
     def _row(z):
-        trans = igm_absorption(
-            wave * (1.0 + z), z, igm_patchy=False, igm_model="inoue", use_dla=False
-        )
+        trans = mean_igm_node_transmission(wave, z, "asada25")
         return np.asarray(project_bands(trans, wave, bands, z))
 
     loop = np.stack([_row(z) for z in zgrid])

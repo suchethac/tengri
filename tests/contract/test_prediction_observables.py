@@ -192,7 +192,9 @@ def test_photometry_carries_the_igm_attenuation(ssp):
     pred = model.predict(params)
     state = pred._ensure_state()
 
-    igm = state.derived.get("igm_transmission")
+    # The band weights, not the values at the nodes: sdss_g holds the Ly-alpha step, whose
+    # cell the weights integrate exactly (test_bug_4433 checks them against a direct integral).
+    igm = state.derived.get("igm_band_transmission")
     assert igm is not None, "IGM is off — this test would be vacuous"
 
     # redshift is Fixed on this model (#2296: absent from the free-only

@@ -108,6 +108,22 @@ def test_free_column_density_moves_photometry_the_same_exact_and_precomputed(red
     assert float(band(fast, True, 21.8) / band(fast, True, 19.0)) < 0.99
 
 
+def test_free_column_density_photometry_is_exact_wherever_a_sub_band_edge_cuts_the_step():
+    """The fast photometry shares the cell of the Ly-alpha step as its build-time table does.
+
+    The redshift moves a sub-band edge through that cell. Averaging the absorber over whole
+    node cells was wrong by up to 1.3 % in F090W there (#4433).
+    """
+    igm = {"type": "asada25", **LOGISTIC, "log_nhi": Uniform(17.0, 22.0)}
+    exact = _build(igm, redshift=Uniform(6.5, 7.5))
+    fast = _build(igm, redshift=Uniform(6.5, 7.5), approx=WavePrecomp())
+    for redshift in (6.9, 6.95, 6.97, 7.05):
+        params = {"redshift": redshift, "igm_log_nhi": 21.8}
+        got = fast.predict(params).photometry(approx=True)
+        want = exact.predict(params).photometry(approx=False)
+        np.testing.assert_allclose(got, want, rtol=1e-3, err_msg=f"z = {redshift}")
+
+
 def test_round_trip_through_groups_keeps_the_keys():
     spec = _build({"type": "asada25", **LOGISTIC}).spec
     igm = parameters_to_groups(spec)["igm"]
