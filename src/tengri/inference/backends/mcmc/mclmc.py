@@ -12,6 +12,7 @@ parameter.
 
 from __future__ import annotations
 
+import functools
 import logging
 import time
 
@@ -23,11 +24,13 @@ from tengri.inference.backends.mcmc._shared import (
     _adjusted_mclmc_sample_scan,
     _get_cached_adaptation,
     _get_flat_logdensity,
+    _keyed_start_fn,
     _set_cached_adaptation,
+    _start_fn,
     _vmap_chains,
     adaptation_method_key,
 )
-from tengri.inference.owned_programs import jit_owned
+from tengri.inference.owned_programs import jit_owned, memo_owned
 
 logger = logging.getLogger(__name__)
 
@@ -125,6 +128,100 @@ def _mclmc_sample_scan_with_energy(
         return s, (s.position, info.energy_change, info.nonans)
 
     return jax.lax.scan(_step, state, keys)
+
+
+@functools.cache
+def _kernel(family):
+    """BlackJAX kernel of ``"mclmc"`` or ``"adjusted_mclmc"``, one object for every fit."""
+    import blackjax
+
+    return getattr(blackjax.mcmc, family).build_kernel(
+        integrator=blackjax.mcmc.integrators.isokinetic_mclachlan,
+    )
+
+
+@jit_owned(0, static_argnums=(1, 2))
+def _tune_mclmc(log_posterior_2arg, n_warmup, desired_energy_var, state, key, data_args):
+    """Tune L, step size and metric; return ``(state, params, n_integrator_steps)``."""
+    import blackjax
+
+    frac1, frac2, frac3 = _MCLMC_TUNE_FRACS
+    return blackjax.mclmc_find_L_and_step_size(
+        mclmc_kernel=_kernel("mclmc"),
+        logdensity_fn=lambda p: log_posterior_2arg(p, data_args),
+        num_steps=n_warmup,
+        state=state,
+        rng_key=key,
+        frac_tune1=frac1,
+        frac_tune2=frac2,
+        frac_tune3=frac3,
+        desired_energy_var=desired_energy_var,
+        diagonal_preconditioning=True,
+    )
+
+
+@jit_owned(0, static_argnums=(1, 2))
+def _tune_adjusted_mclmc(log_posterior_2arg, n_warmup, target, state, key, data_args):
+    """Tune L, step size and metric of the adjusted sampler; return ``(state, params)``."""
+    import blackjax
+
+    frac1, frac2 = _ADJUSTED_MCLMC_TUNE_FRACS
+    state, params, _ = blackjax.adjusted_mclmc_find_L_and_step_size(
+        mclmc_kernel=_kernel("adjusted_mclmc"),
+        logdensity_fn=lambda p: log_posterior_2arg(p, data_args),
+        num_steps=n_warmup,
+        state=state,
+        rng_key=key,
+        target=target,
+        frac_tune1=frac1,
+        frac_tune2=frac2,
+        diagonal_preconditioning=True,
+    )
+    return state, params
+
+
+@memo_owned()
+def _mclmc_scan_fn(log_posterior_2arg):
+    """Per-chain scan ``(state, keys, data_args, params)``, memoized so every fit reuses it."""
+
+    def scan(state, keys, data_args, params):
+        _, out = _mclmc_sample_scan_with_energy(
+            state,
+            keys,
+            _kernel("mclmc"),
+            params.L,
+            params.step_size,
+            lambda p: log_posterior_2arg(p, data_args),
+            params.inverse_mass_matrix,
+        )
+        return out
+
+    return scan
+
+
+@memo_owned()
+def _adjusted_mclmc_scan_fn(log_posterior_2arg):
+    """Per-chain scan of the adjusted sampler, memoized like :func:`_mclmc_scan_fn`."""
+
+    def scan(state, keys, data_args, params):
+        _, out = _adjusted_mclmc_sample_scan(
+            state,
+            keys,
+            _kernel("adjusted_mclmc"),
+            params.step_size,
+            jnp.ceil(params.L / params.step_size).astype(int),
+            lambda p: log_posterior_2arg(p, data_args),
+            params.inverse_mass_matrix,
+        )
+        return out
+
+    return scan
+
+
+@jit_owned(0)
+def _run_scan(scan_fn, state, keys, data_args, params):
+    """Run one chain with a memoized scan function."""
+    return scan_fn(state, keys, data_args, params)
 
 
 class MCLMCEnergyErrorWarning(UserWarning):
@@ -400,11 +497,6 @@ def run_mclmc(
 
     t0 = time.time()
 
-    # In blackjax >= 1.6, build_kernel takes only integrator (not logdensity_fn)
-    kernel = blackjax.mcmc.mclmc.build_kernel(
-        integrator=blackjax.mcmc.integrators.isokinetic_mclachlan,
-    )
-
     # adaptation_method_key binds every real run_mclmc parameter that produces
     # the adaptation (n_warmup, desired_energy_var); leaving one out is what
     # makes a knob silently inert on a model that already holds an entry.
@@ -442,18 +534,8 @@ def run_mclmc(
                 float(params.step_size),
             )
     else:
-        frac1, frac2, frac3 = _MCLMC_TUNE_FRACS
-        state, params, n_tuning_steps = blackjax.mclmc_find_L_and_step_size(
-            mclmc_kernel=kernel,
-            logdensity_fn=ld_1arg,
-            num_steps=n_warmup,
-            state=state,
-            rng_key=tune_key,
-            frac_tune1=frac1,
-            frac_tune2=frac2,
-            frac_tune3=frac3,
-            desired_energy_var=desired_energy_var,
-            diagonal_preconditioning=True,
+        state, params, n_tuning_steps = _tune_mclmc(
+            log_posterior_flat_2arg, n_warmup, desired_energy_var, state, tune_key, data_args
         )
 
         _set_cached_adaptation(fitter, adapt_key, params)
@@ -471,35 +553,21 @@ def run_mclmc(
 
     key, sample_key = jax.random.split(key)
     if n_chains > 1:
-
-        def _init(p, init_key):
-            return blackjax.mcmc.mclmc.init(p, ld_1arg, init_key)
-
-        def _scan(s, ks):
-            _, out = _mclmc_sample_scan_with_energy(
-                s, ks, kernel, params.L, params.step_size, ld_1arg, params.inverse_mass_matrix
-            )
-            return out
-
         positions, energy_change, nonans = _vmap_chains(
-            _init,
-            _scan,
+            _keyed_start_fn(blackjax.mcmc.mclmc.init, log_posterior_flat_2arg),
+            _mclmc_scan_fn(log_posterior_flat_2arg),
             init_flat=init_flat,
             chain_key=sample_key,
             n_chains=n_chains,
             n_iter=n_samples,
             n_burnin=0,
+            block_args=(data_args, params),
+            start_data=data_args,
         )
     else:
         sample_keys = jax.random.split(sample_key, n_samples)
-        _, (positions, energy_change, nonans) = _mclmc_sample_scan_with_energy(
-            state,
-            sample_keys,
-            kernel,
-            params.L,
-            params.step_size,
-            ld_1arg,
-            params.inverse_mass_matrix,
+        positions, energy_change, nonans = _run_scan(
+            _mclmc_scan_fn(log_posterior_flat_2arg), state, sample_keys, data_args, params
         )
 
     energy = _energy_diagnostics(energy_change, nonans, n_dim, desired_energy_var)
@@ -616,11 +684,6 @@ def run_adjusted_mclmc(
 
     t0 = time.time()
 
-    # In blackjax >= 1.6, build_kernel takes only integrator (not logdensity_fn)
-    kernel = blackjax.mcmc.adjusted_mclmc.build_kernel(
-        integrator=blackjax.mcmc.integrators.isokinetic_mclachlan,
-    )
-
     # See run_mclmc: the settings that produce the adaptation must be in the key.
     adapt_key = (
         "adjusted_mclmc",
@@ -653,17 +716,8 @@ def run_adjusted_mclmc(
                 float(params.step_size),
             )
     else:
-        frac1, frac2 = _ADJUSTED_MCLMC_TUNE_FRACS
-        state, params, _ = blackjax.adjusted_mclmc_find_L_and_step_size(
-            mclmc_kernel=kernel,
-            logdensity_fn=ld_1arg,
-            num_steps=n_warmup,
-            state=state,
-            rng_key=tune_key,
-            target=target_accept_rate,
-            frac_tune1=frac1,
-            frac_tune2=frac2,
-            diagonal_preconditioning=True,
+        state, params = _tune_adjusted_mclmc(
+            log_posterior_flat_2arg, n_warmup, target_accept_rate, state, tune_key, data_args
         )
 
         _set_cached_adaptation(fitter, adapt_key, params)
@@ -678,40 +732,25 @@ def run_adjusted_mclmc(
 
     L = params.L
     step_size = params.step_size
-    inverse_mass_matrix = params.inverse_mass_matrix
     n_integration_steps = jnp.ceil(L / step_size).astype(int)
 
     key, sample_key = jax.random.split(key)
     if n_chains > 1:
-
-        def _init(p):
-            return blackjax.mcmc.adjusted_mclmc.init(p, ld_1arg)
-
-        def _scan(s, ks):
-            _, (p, d) = _adjusted_mclmc_sample_scan(
-                s, ks, kernel, step_size, n_integration_steps, ld_1arg, inverse_mass_matrix
-            )
-            return p, d
-
         positions, divergent = _vmap_chains(
-            _init,
-            _scan,
+            _start_fn(blackjax.mcmc.adjusted_mclmc.init, log_posterior_flat_2arg),
+            _adjusted_mclmc_scan_fn(log_posterior_flat_2arg),
             init_flat=init_flat,
             chain_key=sample_key,
             n_chains=n_chains,
             n_iter=n_samples,
             n_burnin=0,
+            block_args=(data_args, params),
+            start_data=data_args,
         )
     else:
         sample_keys = jax.random.split(sample_key, n_samples)
-        _, (positions, divergent) = _adjusted_mclmc_sample_scan(
-            state,
-            sample_keys,
-            kernel,
-            step_size,
-            n_integration_steps,
-            ld_1arg,
-            inverse_mass_matrix,
+        positions, divergent = _run_scan(
+            _adjusted_mclmc_scan_fn(log_posterior_flat_2arg), state, sample_keys, data_args, params
         )
     n_divergent = int(jnp.sum(divergent))
 
