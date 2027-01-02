@@ -10,6 +10,8 @@ import pytest
 
 from tengri import DEFAULT, Fitter, Fixed, Observation, Photometry, SEDModel, Uniform
 from tengri.inference import _backend_registry
+from tengri.inference.evaluation_count import likelihood_evaluations
+from tengri.parameters import defaults
 from tengri.parameters.defaults import get_inference_defaults
 
 pytestmark = pytest.mark.contract
@@ -75,3 +77,22 @@ def test_mcmc_gives_ray_tracing_its_packaged_settings(fitter, monkeypatch):
     sampler, settings = _reached(fitter, "mcmc")
     assert sampler == "mcmc_raytrace"
     assert {name: settings.get(name) for name in packaged} == packaged
+
+
+@pytest.mark.parametrize("method", ["auto", "mcmc"])
+def test_a_user_section_named_after_the_dispatcher_wins(fitter, method, tmp_path, monkeypatch):
+    """A user's ``[inference.auto]`` or ``[inference.mcmc]`` beats the sampler's own section."""
+    before = likelihood_evaluations(method, {}, n_dim=1)
+    path = tmp_path / "defaults.toml"
+    path.write_text(
+        "[inference.mcmc_nuts]\nn_samples = 60\nn_warmup = 70\n"
+        f"[inference.{method}]\nn_samples = 50\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(defaults, "_USER_DEFAULTS", path)
+    _, settings = _reached(fitter, method)
+    assert settings["n_samples"] == 50
+    assert settings["n_warmup"] == 70
+    assert settings["n_chains"] == 4
+    # The evaluation count reads the same settings: kept draws plus warmup, per chain.
+    assert likelihood_evaluations(method, {}, n_dim=1) == before * (50 + 70) // (2000 + 1000)

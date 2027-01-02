@@ -5199,6 +5199,7 @@ class Fitter:
         # Resolved before the defaults merge, which looks the settings up by sampler name.
         # Pre-registry semantics: low-D → NUTS (exact), high-D → geoVI (scalable).
         # The threshold is [inference] mcmc_auto_d; an unreadable defaults file raises.
+        requested = method
         if method == "auto":
             d = self.spec.n_latent
             method = "mcmc_nuts" if d <= get_mcmc_auto_d() else "vi_nonlinear_fast"
@@ -5217,7 +5218,12 @@ class Fitter:
         try:
             from tengri.parameters.defaults import get_inference_defaults
 
-            kwargs = {**get_inference_defaults(method), **kwargs}
+            # A user's own [inference.auto] or [inference.mcmc] section wins over the sampler's.
+            kwargs = {
+                **get_inference_defaults(method),
+                **get_inference_defaults(requested),
+                **kwargs,
+            }
         except (ImportError, FileNotFoundError, OSError):
             # Config file unavailable or unreadable, skip defaults merge
             pass

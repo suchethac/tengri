@@ -232,16 +232,20 @@ def signature_defaults(fn: Callable) -> dict[str, Any]:
     return {p.name: p.default for p in params if p.default is not inspect.Parameter.empty}
 
 
+#: What each dispatcher name picks above the dimension threshold.
+_HIGH_D_PICK = {"auto": "vi_nonlinear_fast", "mcmc": "mcmc_raytrace"}
+
+
 def _concrete_method(method: str, n_dim: int) -> str:
-    """Resolve the ``"mcmc"`` dispatcher to the sampler it picks at this dimension."""
-    if method != "mcmc":
+    """Resolve ``"auto"`` and ``"mcmc"`` to the method ``Fitter.run`` picks at this dimension."""
+    if method not in _HIGH_D_PICK:
         return method
     from tengri.parameters.defaults import get_mcmc_auto_d
 
-    return "mcmc_nuts" if n_dim <= get_mcmc_auto_d() else "mcmc_raytrace"
+    return "mcmc_nuts" if n_dim <= get_mcmc_auto_d() else _HIGH_D_PICK[method]
 
 
-def _runner_settings(concrete: str) -> dict[str, Any]:
+def _runner_settings(method: str, concrete: str) -> dict[str, Any]:
     """Defaults of a single-galaxy fit: the runner's signature, then ``defaults.toml``."""
     from tengri.inference._backend_registry import get_backend
     from tengri.parameters.defaults import get_inference_defaults
@@ -254,6 +258,7 @@ def _runner_settings(concrete: str) -> dict[str, Any]:
         **wrapped,
         **signature_defaults(get_backend(concrete).runner),
         **get_inference_defaults(concrete),
+        **get_inference_defaults(method),
     }
 
 
@@ -269,8 +274,8 @@ def likelihood_evaluations(
     kwargs : Mapping
         The caller's settings; they win over every default.
     n_dim : int
-        Number of sampled dimensions, which sets the ``"mcmc"`` dispatch and the length of a
-        nested-sampling update.
+        Number of sampled dimensions, which sets what ``"auto"`` and ``"mcmc"`` pick and the
+        length of a nested-sampling update.
     engine_defaults : Mapping or None
         Defaults of the batch engine that runs the fit, when it is not the method's registered
         runner. They replace the runner's defaults and ``defaults.toml``, which the batch
@@ -290,7 +295,7 @@ def likelihood_evaluations(
     if rule is None:
         return None
     if engine_defaults is None:
-        engine_defaults = _runner_settings(concrete)
+        engine_defaults = _runner_settings(method, concrete)
     settings = {**engine_defaults, **kwargs}
     settings |= {new: settings[old] for old, new in _FLAT_SPELLING.items() if old in settings}
     try:
