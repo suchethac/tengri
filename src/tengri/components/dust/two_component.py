@@ -945,6 +945,7 @@ class DustSEDComponent(TemplateThreading):
         params: Mapping[str, jnp.ndarray],
         wavelength: jnp.ndarray,
         younger_fraction: jnp.ndarray,
+        ssp_ages_yr: jnp.ndarray,
     ) -> jnp.ndarray:
         r"""Age-resolved two-component transmission :math:`T(\lambda, a)` of every SSP node.
 
@@ -970,6 +971,9 @@ class DustSEDComponent(TemplateThreading):
             The stellar component's ``age_boundary_younger_fraction`` for
             ``config.age_boundaries_yr``: per-node formed-mass fraction
             younger than ``t_birth_yr`` [dimensionless].
+        ssp_ages_yr : ndarray, shape (n_age,)
+            SSP node ages [yr]. The Charlot & Fall screen reads only
+            ``younger_fraction``; an age-dependent screen reads this.
 
         Returns
         -------
@@ -995,11 +999,16 @@ class DustSEDComponent(TemplateThreading):
             tau_diff=tau_diff,
         )
         return self._transmission_from_law_params(
-            params, wavelength, jnp.asarray(younger_fraction)[0], bc_law_params, diff_law_params
+            params,
+            wavelength,
+            jnp.asarray(younger_fraction)[0],
+            jnp.asarray(ssp_ages_yr),
+            bc_law_params,
+            diff_law_params,
         )
 
     def _transmission_from_law_params(
-        self, params, wavelength, younger_fraction, bc_law_params, diff_law_params
+        self, params, wavelength, younger_fraction, ssp_ages_yr, bc_law_params, diff_law_params
     ) -> jnp.ndarray:
         """:func:`two_component_dust` evaluated with pre-resolved law params.
 
@@ -1007,6 +1016,13 @@ class DustSEDComponent(TemplateThreading):
         ``bc_law_params`` / ``diff_law_params`` once (it reuses them for the
         nebular-continuum block) and passes them here; :meth:`compute_transmission`
         resolves and delegates for the fast path.
+
+        A screen that varies continuously with stellar age belongs here: it
+        reads ``ssp_ages_yr`` (shape (n_age,), [yr]) and returns (n_age, n_wave).
+        The Charlot & Fall screen reads only ``younger_fraction``. ``grouped``
+        age mixing and the photometry and energy-balance tables evaluate the
+        young/old pair (:meth:`_interval_transmissions`) instead, so they do
+        not see the ages.
         """
         tau_bc, tau_diff = self._screen_depths(params)
         return two_component_dust(
@@ -1492,7 +1508,14 @@ class DustSEDComponent(TemplateThreading):
             sed_attenuated = contract_intervals(t_int, lnu_int)
             sed_intrinsic_stellar = jnp.sum(lnu_int, axis=0)
         else:
-            transmission = mix_intervals(fractions, t_int)  # (n_age, n_wave), in [0, 1]
+            transmission = self._transmission_from_law_params(
+                params,
+                wave,
+                y_age,
+                jnp.asarray(state.derived["ssp_ages_yr"]),
+                bc_law_params,
+                diff_law_params,
+            )  # (n_age, n_wave), in [0, 1]
             sed_attenuated = jnp.sum(lnu_age * transmission, axis=0)
             sed_intrinsic_stellar = jnp.sum(lnu_age, axis=0)
 
@@ -1599,7 +1622,12 @@ class DustSEDComponent(TemplateThreading):
                 sed_attenuated = contract_intervals(observed_int, lnu_int)
                 sed_intrinsic_stellar_eb = contract_intervals(intrinsic_int, lnu_int)
             else:
-                sed_attenuated = jnp.sum(lnu_age * mix_intervals(fractions, observed_int), axis=0)
+                observed = mix_intervals(fractions, observed_int)
+                if self.config.lyc_escape_geometry == "screened":
+                    # The gas acts below the Lyman edge only: redward of it the
+                    # node keeps its own, possibly age-dependent, transmission.
+                    observed = jnp.where(ionizing_mask(wave) > 0, observed, transmission)
+                sed_attenuated = jnp.sum(lnu_age * observed, axis=0)
                 sed_intrinsic_stellar_eb = jnp.sum(
                     lnu_age * mix_intervals(fractions, intrinsic_int), axis=0
                 )

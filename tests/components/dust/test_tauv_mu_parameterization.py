@@ -121,10 +121,11 @@ def test_no_literal_depth_reads_remain():
 def test_grad_wrt_mu_finite():
     comp = _component("tauv_mu")
     younger = jnp.array([[1.0, 0.0, 0.0]])
+    ages = jnp.array([1.0e7, 1.0e9, 1.0e10])
 
     def total_transmission(mu):
         params = {"dust_tau_v": 1.5, "dust_mu": mu, "dust_slope": -0.7}
-        return comp.compute_transmission(params, _WAVE, younger).sum()
+        return comp.compute_transmission(params, _WAVE, younger, ages).sum()
 
     grad = float(jax.grad(total_transmission)(0.4))
     assert np.isfinite(grad)
