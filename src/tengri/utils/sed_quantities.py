@@ -49,6 +49,7 @@ from tengri.utils.break_windows import DN4000_BLUE_AA, DN4000_RED_AA
 from tengri.utils.magnitudes import fnu_to_ab_mag, lnu_to_absolute_ab_mag
 from tengri.utils.physics_constants import C_AA, L_SUN, PC_CM
 from tengri.utils.scale import (
+    FLOOR_TINY,
     LN10,
     log10_magnitude,
     pow10,
@@ -1685,9 +1686,6 @@ def compute_l_radio_thermal_from_log_qh(log_q_h: jnp.ndarray) -> jnp.ndarray:
     return pow10(log_q_h + jnp.log10(5.5e-28))
 
 
-_TINY = 1e-30  # Floor for safe division (shared with radio/stellar components)
-
-
 def compute_xi_ion_from_log_qh(
     log_q_h: jnp.ndarray, sed: jnp.ndarray, wave: jnp.ndarray
 ) -> jnp.ndarray:
@@ -1718,8 +1716,10 @@ def compute_xi_ion_from_log_qh(
 
     fuv = compute_fuv_flux(sed, wave)
     fuv_pos = fuv > 0
-    log_l_nu_uv = jnp.where(fuv_pos, jnp.log10(jnp.where(fuv_pos, fuv, 1.0)), jnp.log10(_TINY))
-    log_l_nu_uv = jnp.maximum(log_l_nu_uv, jnp.log10(_TINY))
+    log_l_nu_uv = jnp.where(
+        fuv_pos, jnp.log10(jnp.where(fuv_pos, fuv, 1.0)), jnp.log10(FLOOR_TINY)
+    )
+    log_l_nu_uv = jnp.maximum(log_l_nu_uv, jnp.log10(FLOOR_TINY))
     return pow10(log_q_h - log_l_nu_uv)
 
 

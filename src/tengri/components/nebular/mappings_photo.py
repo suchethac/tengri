@@ -62,7 +62,7 @@ from tengri._cache_keys import KeyPolicy, content, derive_key, exclude
 from tengri._data_setup import package_or_env_data_path
 from tengri.components.agn._params import PARAMS as AGN_PARAMS
 from tengri.components.nebular._component_params import NEBULAR_STANDARD_PARAMS
-from tengri.components.nebular._constants import _LOG10_ZSUN, _LSUN_ERG
+from tengri.components.nebular._constants import _LOG10_ZSUN, _LSUN_ERG, MAX_NEB_LOG_AGE
 from tengri.components.nebular._line_ingest import (
     flury_infrared_to_vacuum,
     rounded_labels_to_vacuum,
@@ -147,9 +147,6 @@ def _emit_mappings_stellar_ionizing_warning(model: str, mode: str) -> None:
         warnings.warn(msg, IonizingSpectrumInconsistencyWarning, stacklevel=3)
     # mode == "suppress": silent
 
-
-# Age cut for nebular emission (same as CloudyGridBackend)
-_MAX_NEB_LOG_AGE_YR = 8.0  # log10(100 Myr in yr)
 
 _DEFAULT_GRID_PATH = package_or_env_data_path("flury2024_grids.h5")
 
@@ -705,7 +702,7 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
         self._qh_log_age = np.asarray(ssp_log_age_yr_axis(ssp_data.ssp_lg_age_gyr))  # log(age/yr)
 
         ssp_log_ages = np.array(self._qh_log_age)
-        self._young_idx = np.where(ssp_log_ages <= _MAX_NEB_LOG_AGE_YR)[0]
+        self._young_idx = np.where(ssp_log_ages <= MAX_NEB_LOG_AGE)[0]
 
     def _get_qh_at(self, log_z: float, log_age_yr: float) -> float:
         """Bilinear interpolation of Q_H table at (log_z, log_age_yr)."""
