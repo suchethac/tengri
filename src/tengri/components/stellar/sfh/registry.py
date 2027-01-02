@@ -819,7 +819,10 @@ _register(
                 Uniform(0.1, 3.0, default=1.0),
             ),
             "sfh_dpl_tau_gyr": ParamDef(
-                "DPL turnover time (Gyr), cosmic time since formation",
+                "DPL turnover time (Gyr), cosmic time since formation. "
+                "BEAGLE (Chevallard & Charlot 2016, Table 2) uses a log-uniform prior "
+                "over 10^7–10^10.5 yr (31.6 Gyr); Prospector's parametric_sfh uses "
+                "LogUniform(0.1, 30) Gyr.",
                 _lo_positive,
                 "must have lo > 0",
                 Uniform(0.1, 12.0, default=3.0),
@@ -1039,7 +1042,10 @@ _register(
                 _log_total_mass_prior(),
             ),
             "sfh_exp_tau_gyr": ParamDef(
-                "e-folding timescale (Gyr)",
+                "e-folding timescale (Gyr). "
+                "BEAGLE (Chevallard & Charlot 2016, Table 2) uses a log-uniform prior "
+                "over 10^7–10^10.5 yr (31.6 Gyr); Prospector's parametric_sfh uses "
+                "LogUniform(0.1, 30) Gyr.",
                 _lo_positive,
                 "must have lo > 0",
                 Uniform(0.1, 10.0, default=2.0),
@@ -1109,7 +1115,10 @@ _register(
                 _log_total_mass_prior(),
             ),
             "sfh_dexp_tau_gyr": ParamDef(
-                "Timescale (Gyr)",
+                "Timescale (Gyr). "
+                "BEAGLE (Chevallard & Charlot 2016, Table 2) uses a log-uniform prior "
+                "over 10^7–10^10.5 yr (31.6 Gyr); Prospector's parametric_sfh uses "
+                "LogUniform(0.1, 30) Gyr.",
                 _lo_positive,
                 "must have lo > 0",
                 Uniform(0.1, 10.0, default=2.0),
@@ -1188,7 +1197,10 @@ _register(
                 _log_total_mass_prior(),
             ),
             "sfh_declining_exp_tau_gyr": ParamDef(
-                "e-folding decline timescale (Gyr): larger τ declines slower",
+                "e-folding decline timescale (Gyr): larger τ declines slower. "
+                "BEAGLE (Chevallard & Charlot 2016, Table 2) uses a log-uniform prior "
+                "over 10^7–10^10.5 yr (31.6 Gyr); Prospector's parametric_sfh uses "
+                "LogUniform(0.1, 30) Gyr.",
                 _lo_positive,
                 "must have lo > 0",
                 _DECLINING_EXP_TAU_PRIOR,
@@ -1243,7 +1255,10 @@ _register(
             ),
             "sfh_trunc_exp_tau_gyr": ParamDef(
                 "e-folding timescale (Gyr); positive declines in cosmic time "
-                "(SFR rises with lookback age), negative rises",
+                "(SFR rises with lookback age), negative rises. "
+                "BEAGLE (Chevallard & Charlot 2016, Table 2) uses a log-uniform prior "
+                "over 10^7–10^10.5 yr (31.6 Gyr); Prospector's parametric_sfh uses "
+                "LogUniform(0.1, 30) Gyr.",
                 _lo_positive,
                 "must have lo > 0",
                 # The declared support stays positive: tau = 0 is a pole, so a
@@ -1322,7 +1337,10 @@ _register(
                 _log_total_mass_prior(),
             ),
             "sfh_delayed_tau_gyr": ParamDef(
-                "Timescale (Gyr): cosmic-time location of SFR peak",
+                "Timescale (Gyr): cosmic-time location of SFR peak. "
+                "BEAGLE (Chevallard & Charlot 2016, Table 2) uses a log-uniform prior "
+                "over 10^7–10^10.5 yr (31.6 Gyr); Prospector's parametric_sfh uses "
+                "LogUniform(0.1, 30) Gyr.",
                 _lo_positive,
                 "must have lo > 0",
                 _DELAYED_TAU_PRIOR,
@@ -1369,7 +1387,10 @@ _register(
                 _log_total_mass_prior(),
             ),
             "sfh_cexp_tau_gyr": ParamDef(
-                "Post-quench e-folding timescale (Gyr)",
+                "Post-quench e-folding timescale (Gyr). "
+                "BEAGLE (Chevallard & Charlot 2016, Table 2) uses a log-uniform prior "
+                "over 10^7–10^10.5 yr (31.6 Gyr); Prospector's parametric_sfh uses "
+                "LogUniform(0.1, 30) Gyr.",
                 _lo_positive,
                 "must have lo > 0",
                 Uniform(0.1, 10.0, default=2.0),
@@ -1675,7 +1696,10 @@ _register(
                 gyr_twin="sfh_psb_age_gyr",
             ),
             "sfh_psb_tau_gyr": ParamDef(
-                "Old-component e-folding timescale (Gyr)",
+                "Old-component e-folding timescale (Gyr). "
+                "BEAGLE (Chevallard & Charlot 2016, Table 2) uses a log-uniform prior "
+                "over 10^7–10^10.5 yr (31.6 Gyr); Prospector's parametric_sfh uses "
+                "LogUniform(0.1, 30) Gyr.",
                 _lo_positive,
                 "must have lo > 0",
                 Uniform(0.1, 10.0, default=2.0),
