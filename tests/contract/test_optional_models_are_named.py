@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Switching a component on without naming its model raises and lists the choices (#4720)."""
 
+import ast
+import re
+
 import pytest
 
 from tengri import Fixed, Parameters
@@ -84,3 +87,27 @@ def test_the_named_model_survives_a_round_trip(group):
         if key in group[name]:
             assert written[name][key] == group[name][key]
     parse_groups(**written)
+
+
+def test_the_unnamed_dust_error_offers_the_off_switch():
+    with pytest.raises(ParameterError, match=r"not named.*'none'"):
+        parse_groups(redshift=Z, dust_attenuation={"law": "calzetti"})
+
+
+@pytest.mark.parametrize(
+    "old, model",
+    [
+        ({"law": "calzetti"}, "two_component"),
+        ({"law_diff": "calzetti"}, "two_component"),
+        ({"tau_bc": 0.5, "tau_diff": 0.3}, "two_component"),
+        ({"type": "single_component", "law_bc": "smc"}, "single_component"),
+    ],
+)
+def test_the_advice_for_the_retired_dust_group_parses(old, model):
+    """The replacement printed for ``dust={...}`` is itself accepted."""
+    with pytest.raises(ValueError, match="retired") as excinfo:
+        parse_groups(redshift=Z, dust=old)
+    advice = re.search(r"^ +dust_attenuation=(\{.*\})", str(excinfo.value), re.MULTILINE)
+    assert advice, str(excinfo.value)
+    spec = parse_groups(redshift=Z, dust_attenuation=ast.literal_eval(advice.group(1)))
+    assert spec.dust_model == model

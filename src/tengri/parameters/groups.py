@@ -5103,7 +5103,7 @@ def _translate_dust_attenuation(dust_atten_dict: dict, result: dict) -> None:
             dust_atten_dict.get("type"),
             "dust attenuation",
             "dust_attenuation={'type': ...}",
-            sorted(_VALID_DUST_TYPES),
+            sorted(_VALID_DUST_TYPES | {"none"}),
             "tengri.list_dust_models()",
         )
     )
@@ -5696,9 +5696,9 @@ def _translate_dust_retired(dust_dict: dict, result: dict) -> None:
     as separate top-level groups. This function rejects the old form and
     provides a helpful error message showing the translation.
 
-    Before PR #1989, a missing attenuation law defaulted to 'power_law'.
-    When translating old dust= blocks, we add that default to the
-    dust_attenuation suggestion so it parses and reproduces the old behavior.
+    An old dust= block without a type meant 'two_component', and one without
+    an attenuation law meant 'power_law'. The dust_attenuation suggestion
+    names both, so it reproduces the old behavior.
     """
     # Passing both the old and the new form is caught in _translate_structural,
     # which sees every group; this function only ever runs for `dust=` and its
@@ -5712,7 +5712,8 @@ def _translate_dust_retired(dust_dict: dict, result: dict) -> None:
     # Before PR #1989, dust allowed partial law specs; we must translate them cleanly.
     dust_type = atten_dict.get("type", "two_component")
     atten_dict_translated = {
-        k: v for k, v in atten_dict.items() if k not in ("law", "law_bc", "law_diff")
+        "type": dust_type,
+        **{k: v for k, v in atten_dict.items() if k not in ("law", "law_bc", "law_diff")},
     }
 
     law_note = ""  # Explanation if we modified the law spec
