@@ -195,13 +195,14 @@ def test_fit_interim_reports_all_its_galaxies_once(monkeypatch, recwarn):
             return post
 
     class Model:
-        ssp_data = None
-        observation = None
         _gp_kernel = "drw"
         log_age_grid = np.linspace(6.0, 10.0, 4)
 
-        def __init__(self, spec, ssp_data=None, observation=None):
+        def __init__(self, spec):
             self.spec = spec
+
+        def _with_spec(self, spec):
+            return Model(spec)
 
     monkeypatch.setattr("tengri.Fitter", ScriptedFitter)
     spec = Parameters(

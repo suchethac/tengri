@@ -7417,8 +7417,12 @@ class SEDModel(_ModelRuntime):
             new_spec = new_spec.with_fixed_value(name, float(value))
         if new_spec is self.spec:
             return self
+        return self._with_spec(new_spec)
+
+    def _with_spec(self, spec):
+        """Return a model with the same data and build settings on ``spec``."""
         return SEDModel(
-            new_spec,
+            spec,
             self.ssp_data,
             observation=self.observation,
             forward_dtype=str(self._forward_dtype),
