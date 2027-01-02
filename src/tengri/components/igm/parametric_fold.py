@@ -163,7 +163,7 @@ def subband_factor_mean(
     width = jnp.where(width > 0.0, width, 1.0)  # two nodes may coincide in float32
     points, shares = np.polynomial.legendre.leggauss(_POINTS)
     weight = jnp.zeros((*start.shape[:2], wave.shape[0]), dtype=edges.dtype)
-    for point, share in zip(0.5 * (points + 1.0), 0.5 * shares, strict=True):
+    for point, share in zip((0.5 * (points + 1.0)).tolist(), (0.5 * shares).tolist(), strict=True):
         at = start + (stop - start) * point
         response = jax.vmap(lambda x, fw, ft: jnp.interp(x, fw, ft, left=0.0, right=0.0))(
             at, jnp.asarray(geometry.filter_waves), jnp.asarray(geometry.filter_trans)
