@@ -1157,9 +1157,6 @@ class RadioSEDComponent(TemplateThreading):
 # Radio group property registration (Phase 1B)
 # ─────────────────────────────────────────────────────────────────────
 
-_TINY = 1e-30  # Floor for safe division
-
-
 from tengri.utils.physics_constants import WAVE_1P4GHZ_AA
 
 

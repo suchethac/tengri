@@ -34,6 +34,10 @@ _LYMAN_LIMIT: float = 911.76
 _LOG_OH_SOLAR: float = -3.07
 _LOG_OH_OFFSET: float = _LOG_OH_SOLAR - _LOG10_ZSUN  # ≈ -1.222
 
+# Young-age cutoff, log10(age/yr) of 100 Myr: a backend with a hard cut counts only SSP ages
+# up to here as ionizing the gas.
+MAX_NEB_LOG_AGE: float = 8.0
+
 # Optically thin thermal bremsstrahlung spectral index (L_nu ∝ nu^alpha) used
 # to continue tabulated nebular continua past their last node (#2346).
 # The same value as the radio block's Murphy+2011 `radio_freefree` default

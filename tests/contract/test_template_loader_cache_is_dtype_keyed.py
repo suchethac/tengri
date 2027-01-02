@@ -81,11 +81,19 @@ _DEFAULTS = {
 }
 
 #: Zero-argument loaders of other modules' grids: (module, loader) -> (finder module, finder,
-#: kernel kwargs past the luminosity).
+#: kernel kwargs). The SKIRTOR components call their power fraction ``frac_agn``.
 _BOUND = {
-    ("torus", "_load_nenkova_default"): ("torus", "_find_nenkova_grid", {"agn_tau": 30.0}),
-    ("unified", "_load_skirtor_fn"): ("skirtor", "_find_skirtor_grid", _COS),
-    ("unified", "_load_skirtor_raw_total_fn"): ("skirtor", "_find_skirtor_grid", _COS),
+    ("torus", "_load_nenkova_default"): (
+        "torus",
+        "_find_nenkova_grid",
+        {**_POWER, "agn_tau": 30.0},
+    ),
+    ("unified", "_load_skirtor_fn"): ("skirtor", "_find_skirtor_grid", {**_POWER, **_COS}),
+    ("unified", "_load_skirtor_raw_total_fn"): (
+        "skirtor",
+        "_find_skirtor_grid",
+        {"agn_log_lbol": 10.0, "frac_agn": 0.4, **_COS},
+    ),
 }
 
 #: One loader per scaling code path, in the PR tier.
@@ -223,11 +231,11 @@ def _skip_without(mod_name, finder):
 def _evaluator(mod_name, loader_name):
     """``(loader args, fn(loaded, wave) -> L_nu)`` for one case."""
     if (mod_name, loader_name) in _BOUND:
-        finder_mod, finder, extra = _BOUND[(mod_name, loader_name)]
+        finder_mod, finder, bound_kwargs = _BOUND[(mod_name, loader_name)]
         _skip_without(finder_mod, finder)
 
         def bound_other(loaded, wave):
-            return loaded(wave, **_POWER, **extra)
+            return loaded(wave, **bound_kwargs)
 
         return (), bound_other
     finder, grid_loader, kernel, extra = _LIBRARIES[mod_name]

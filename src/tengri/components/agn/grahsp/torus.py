@@ -144,12 +144,12 @@ def si_feature(
     l5100: float,
     fcov: float,
     si: float,
-    si_em_ampl: float = 0.4,
-    si_ratio: float = 0.29,
-    si_em_lam_nm: float = 9841.0,
-    si_abs_lam_nm: float = 14224.0,
-    si_em_width_nm: float = 1025.3,
-    si_abs_width_nm: float = 1163.5,
+    si_em_ampl: float = SI_DEFAULTS["si_em_ampl"],
+    si_ratio: float = SI_DEFAULTS["si_ratio"],
+    si_em_lam_nm: float = SI_DEFAULTS["si_em_lam_nm"],
+    si_abs_lam_nm: float = SI_DEFAULTS["si_abs_lam_nm"],
+    si_em_width_nm: float = SI_DEFAULTS["si_em_width_nm"],
+    si_abs_width_nm: float = SI_DEFAULTS["si_abs_width_nm"],
 ) -> Array:
     r"""Si 9.7/18 um feature: difference of two Gaussians.
 
