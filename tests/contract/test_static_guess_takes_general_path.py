@@ -89,6 +89,10 @@ ALLOWLIST: dict[str, str] = {
         "concreteness via _fe2_is_concrete_narrow: traced width -> band-limited, NaN below 500 "
         "km/s (#2768, loud)"
     ),
+    "components/dust/_apply.py::_check_young_share": (
+        "a traced share skips the host-side 0-to-1 range check and the transmission is computed "
+        "as given; a concrete share outside that range raises ValueError"
+    ),
     "components/nebular/nebular_grid_precompute.py::nebular_z_request": (
         "None only when redshift is Fixed and not catalog; catalog or free -> z grid (runtime)"
     ),
