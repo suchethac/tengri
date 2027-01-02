@@ -1,0 +1,2 @@
+Fixed
+- `fit_interim` fits each galaxy with the population model you give it. It used to rebuild the model from the free parameters alone, so every `Fixed` value and model choice went back to its default without a message: a model at `redshift=Fixed(0.2)` with Calzetti dust was fitted at redshift 0.1 with power-law dust. Only the priors of `sfh_field_psd_sigma` and `sfh_field_psd_tau_myr` now change, to `interim_bounds`. Interim posteriors made with a model that fixes values or names components other than the defaults need to be rerun (#4793).
