@@ -137,7 +137,7 @@ groups_dict = {
     "dust_attenuation": dict(DUST_FREE),
     "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
     "met": {"logzsol": FREE},
-    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
+    "neb": {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
     "redshift": Uniform(0.01, 6.0),
     "igm": {"type": "inoue"},
 }
@@ -155,7 +155,7 @@ factory_groups = {
     "dust_attenuation": dict(DUST_FREE),
     "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
     "met": {"logzsol": FREE},
-    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
+    "neb": {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
     "redshift": Uniform(0.01, 6.0),
     "igm": {"type": "inoue"},
 }
@@ -268,7 +268,7 @@ base_groups = {
         "all_params": Fixed(DEFAULT),  # All dust params are [all_params Fixed(DEFAULT)]
         "tau_bc": 0.5,  # Override to explicit value (still fixed)
     },
-    "neb": {"type": "cue"},  # No wildcard → all use [default]
+    "neb": {"type": "cue", "ionizing_combine": "per_age"},  # No wildcard → all use [default]
     "redshift": Fixed(REDSHIFT),
     "igm": {"type": "none"},
 }
@@ -291,7 +291,7 @@ def _variant(**overrides):
             "law": "calzetti",
             "all_params": Fixed(DEFAULT),
         },
-        "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
+        "neb": {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         "redshift": Fixed(REDSHIFT),
     }
     return parse_groups(**{**groups, **overrides})
@@ -304,7 +304,7 @@ VARIANTS = [
     ("met", "logzsol free", _variant(met={"logzsol": Uniform(-0.5, 0.0)})),
     ("igm", "inoue14, log_n_hi free", _variant(igm=builders.igm.inoue14(log_n_hi=Uniform(20.0, 22.0)))),
     ("radio", "bell2003 + powerlaw, q_ir free", _variant(radio={"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw"}, "q_ir": Uniform(2.0, 2.8)})),
-    ("shock", "frac normalization, frac free", _variant(shock={"norm": "frac", "frac": Uniform(0.0, 0.5)})),
+    ("shock", "frac normalization, frac free", _variant(shock={"type": "mappings", "norm": "frac", "frac": Uniform(0.0, 0.5)})),
     ("agn", "composable, disc and log_lbol free", _variant(agn=agn_dict)),
 ]  # fmt: skip
 
@@ -324,7 +324,7 @@ for group, label, spec_v in VARIANTS:
 groups_radio = {
     "sfh": {"type": "tsnorm", "all_params": Fixed(DEFAULT)},
     "dust_attenuation": {"law": "calzetti", "type": "two_component", "all_params": Fixed(DEFAULT)},
-    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
+    "neb": {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
     "radio": {
         "sf": {"type": "bell2003"},  # FIR-radio correlation (Bell 2003)
         "agn": {"type": "powerlaw"},  # AGN radio as power-law
@@ -347,7 +347,7 @@ print("Radio free params:", [p for p in spec_radio.free_params if p.startswith("
 groups_xray = {
     "sfh": {"type": "tsnorm", "all_params": Fixed(DEFAULT)},
     "dust_attenuation": {"law": "calzetti", "type": "two_component", "all_params": Fixed(DEFAULT)},
-    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
+    "neb": {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
     "xray": {"type": "yang20", "all_params": Fixed(DEFAULT)},
     "redshift": Fixed(REDSHIFT),
 }
@@ -369,8 +369,9 @@ spec_xray = parse_groups(**groups_xray)
 groups_shock_lha = {
     "sfh": {"type": "tsnorm", "all_params": Fixed(DEFAULT)},
     "dust_attenuation": {"law": "calzetti", "type": "two_component", "all_params": Fixed(DEFAULT)},
-    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
+    "neb": {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
     "shock": {
+        "type": "mappings",
         "norm": "lhalpha",  # Absolute: direct shock Hα luminosity
         "log_lhalpha": Uniform(38.0, 42.0),  # log10(L_Hα / erg/s)
     },
@@ -411,7 +412,7 @@ groups_roundtrip = {
         "tau_diff": Fixed(0.3),
     },
     "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
-    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
+    "neb": {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
     "igm": {"type": "inoue"},
     "redshift": Uniform(0.01, 0.1),
 }
@@ -504,7 +505,7 @@ def _family_model(family, truth):
                 "tau_diff": Fixed(0.3),
             },
             dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(REDSHIFT),
             igm={"type": "none"},
         ),
@@ -707,7 +708,7 @@ emission_models = {
             },
             dust_attenuation=_screen("calzetti", 0.5, 0.3),
             dust_emission={"type": name, "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(REDSHIFT),
             igm={"type": "none"},
         ),
@@ -811,7 +812,7 @@ fan_model = SEDModel(
         met={"logzsol": FREE},
         dust_attenuation=dict(DUST_FREE),
         dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(REDSHIFT),
         igm={"type": "none"},
     ),

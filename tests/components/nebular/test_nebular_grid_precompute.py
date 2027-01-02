@@ -254,7 +254,12 @@ def test_axis_range_reads_prior_not_default():
     the axis; the old bug would clamp it to the default (-4, -1).
     """
     m = _model(
-        {"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-5.0, 0.0)},
+        {
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "logU": Uniform(-5.0, 0.0),
+        },
         sfh_wild=Fixed(DEFAULT),
     )
     table = precompute_nebular_grid(m, _LW, n_grid=4)
@@ -307,7 +312,12 @@ def test_phot_channel_absent_without_wave_precomp():
     """A line-only grid (no WavePrecomp filters) has no photometry channel, and
     reconstruct_nebular_phot raises loudly rather than silently returning garbage."""
     m = _model(
-        {"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-4.0, -1.0)},
+        {
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "logU": Uniform(-4.0, -1.0),
+        },
         sfh_wild=Fixed(DEFAULT),
     )
     table = precompute_nebular_grid(m, _LW, n_grid=4)
@@ -328,7 +338,12 @@ def test_unsnapped_met_axis_warns_and_snapped_one_does_not():
     import warnings as _w
 
     m = _model(
-        {"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-4.0, -1.0)},
+        {
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "logU": Uniform(-4.0, -1.0),
+        },
         sfh_wild=FREE,
         met={"logzsol": FREE},
     )
@@ -360,7 +375,12 @@ def test_met_axis_snaps_to_ssp_nodes_and_interpolates_linearly():
     from tengri.components.nebular.nebular_grid_precompute import _ssp_met_nodes
 
     m = _model(
-        {"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-4.0, -1.0)},
+        {
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "logU": Uniform(-4.0, -1.0),
+        },
         sfh_wild=FREE,
         met={"logzsol": FREE},
     )
@@ -385,6 +405,7 @@ def test_gas_only_axes_do_not_warn():
     m = _model(
         {
             "type": "cue",
+            "ionizing_combine": "per_age",
             "all_params": Fixed(DEFAULT),
             "logU": Uniform(-4.0, -1.0),
             "logZ_gas": Uniform(-1.0, 0.4),
@@ -412,7 +433,7 @@ def test_snapped_met_axis_beats_uniform_on_a_dense_sweep():
     resolves the SSP-node kinks, so the cubic's cross-kink tangent error is gone.
     """
     m = _model(
-        {"type": "cue", "all_params": Fixed(DEFAULT)},
+        {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         sfh_wild=FREE,
         met={"logzsol": FREE},
     )
@@ -694,6 +715,7 @@ def test_dig_extended_per_age_table_builds_within_the_bound():
     """
     neb = {
         "type": "cue",
+        "ionizing_combine": "per_age",
         "all_params": Fixed(DEFAULT),
         "logU": Uniform(-4.0, -1.0),
         "dig_frac": FREE,
@@ -719,6 +741,7 @@ def test_dig_extends_logU_axis_and_includes_fixed_logU():
     m_free = _model(
         {
             "type": "cue",
+            "ionizing_combine": "per_age",
             "all_params": Fixed(DEFAULT),
             "logU": Uniform(-4.0, -1.0),
             "dig_frac": Fixed(0.3),
@@ -735,6 +758,7 @@ def test_dig_extends_logU_axis_and_includes_fixed_logU():
     m_fixed_logu = _model(
         {
             "type": "cue",
+            "ionizing_combine": "per_age",
             "all_params": Fixed(DEFAULT),
             "logU": Fixed(-2.5),
             "dig_frac": Fixed(0.3),
@@ -768,6 +792,7 @@ def test_grid_line_fluxes_match_full_params_dict_when_keys_are_omitted():
     """
     neb = {
         "type": "cue",
+        "ionizing_combine": "per_age",
         "all_params": Fixed(DEFAULT),
         "logU": Fixed(-2.0),
         "dig_frac": Fixed(0.3),

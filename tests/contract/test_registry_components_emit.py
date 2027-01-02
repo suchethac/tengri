@@ -317,7 +317,10 @@ class TestRegistryComponentsEmit:
                         ssp_data=synthetic_ssp_wide,
                         observation=synthetic_tophat_obs,
                         sfh={"type": "const"},
-                        neb={"type": name},
+                        neb={
+                            "type": name,
+                            **({"ionizing_combine": "per_age"} if name == "cue" else {}),
+                        },
                         redshift=Fixed(0.1),
                     )
 

@@ -36,7 +36,7 @@ model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, redsh
 model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={'type': 'inoue'}, redshift=Fixed(0.1))
 ```
 
-Always name the `'type'` of a block you configure, for example `neb={'type': 'cue', ...}`. Do not rely on a group's default type.
+Always name the `'type'` of a block you configure, for example `neb={'type': 'cue', 'ionizing_combine': 'per_age', ...}`.
 
 ## Wildcards are checked
 
@@ -60,7 +60,7 @@ Wildcards stay inside their group. This is not accepted:
 
 ```python
 # NOT supported: a wildcard that spans groups
-sfh={'type': 'dpl', 'all_params': FREE}, neb={'type': 'cue', 'all_params': Fixed(DEFAULT)}
+sfh={'type': 'dpl', 'all_params': FREE}, neb={'type': 'cue', 'ionizing_combine': 'per_age', 'all_params': Fixed(DEFAULT)}
 ```
 
 Write each group's wildcard in that group's own dict.
@@ -80,7 +80,7 @@ dust_emission={'type': 'dale2014', ...}
 
 Attenuation requires the law to be named. `dust_attenuation={'type': 'two_component', 'all_params': Fixed(DEFAULT)}` raises. See `tengri.list_dust_laws()` for the options. On a two-component attenuation, give either one `law` for both screens, or both `law_bc` and `law_diff`. Giving only one of them raises.
 
-Physics is switched on by presence, not by flags: omit a group's dict and it is off. There is no `apply_neb=True` flag; nebular emission is switched on only by the `neb=` dict. A group given without `'type'` either falls back to a stated default (dust_attenuation uses `'two_component'`, shock `'mappings'`) or raises: `igm`, `neb`, `dust_emission`, `xray` and `agb_dust` have no default and refuse a dict without `'type'`. Use `{'type': 'none'}` to turn one off explicitly.
+Physics is switched on by presence, not by flags: omit a group's dict and it is off. There is no `apply_neb=True` flag; nebular emission is switched on only by the `neb=` dict. A group given without its `'type'` raises and lists the models to choose from. Use `{'type': 'none'}` to turn one off explicitly.
 
 ## Redshift is required
 

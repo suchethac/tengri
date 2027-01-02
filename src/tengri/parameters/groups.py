@@ -18,7 +18,7 @@ users can organize parameters into semantic groups::
             "all_params": Fixed(DEFAULT),
         },
         dust_emission={"type": "dale2014"},
-        neb={"type": "cue"},
+        neb={"type": "cue", "ionizing_combine": "per_age"},
         redshift=FREE,
     )
 
@@ -105,7 +105,7 @@ from typing import NamedTuple
 from tengri.components.dust.foreground import FOREGROUND_LAWS
 from tengri.components.dust.laws._registry import refuse_diffuse_only_law
 from tengri.components.nebular._balmer_series import BALMER_SERIES_N_MAX_DEFAULT
-from tengri.components.nebular.ionizing_spectrum import IONIZING_COMBINE_DEFAULT
+from tengri.components.nebular.ionizing_spectrum import IONIZING_COMBINE_MODES
 from tengri.config.exceptions import (
     AdvisoryWarning,
     ConfigError,
@@ -137,6 +137,7 @@ from tengri.parameters._dust_keys import (
 # Re-exported so `parameters.groups.<name>` keeps resolving for every caller
 # and test that already imports these from here (R35 moved the definitions to
 # their own module; the import paths are unchanged).
+from tengri.parameters._require_model import require_model
 from tengri.parameters.agn_ownership import (  # noqa: F401
     _AGN_CATEGORY_WIDE_COMPANION_PARAMS,
     _AGN_CONSUMES_CATEGORY,
@@ -5097,7 +5098,15 @@ def _translate_dust_attenuation(dust_atten_dict: dict, result: dict) -> None:
     validator :meth:`Parameters._init_dust_config` calls for the flat
     surface.
     """
-    dust_type = _normalize_off_switch(dust_atten_dict.get("type", "two_component"))
+    dust_type = _normalize_off_switch(
+        require_model(
+            dust_atten_dict.get("type"),
+            "dust attenuation",
+            "dust_attenuation={'type': ...}",
+            sorted(_VALID_DUST_TYPES),
+            "tengri.list_dust_models()",
+        )
+    )
 
     # Per-source dust-screen choice (#2234 replacement): resolved and
     # validated BEFORE any early return below, so every dust type (including
@@ -5996,12 +6005,16 @@ def _translate_neb(neb_dict: dict, result: dict) -> None:
             from tengri.components.nebular.ionizing_spectrum import validate_lyc_max_age_yr
 
             result["cue_lyc_max_age_yr"] = validate_lyc_max_age_yr(neb_dict["lyc_max_age_yr"])
-        if "ionizing_combine" in neb_dict:
-            from tengri.components.nebular.ionizing_spectrum import validate_ionizing_combine
+        from tengri.components.nebular.ionizing_spectrum import validate_ionizing_combine
 
-            result["cue_ionizing_combine"] = validate_ionizing_combine(
-                neb_dict["ionizing_combine"]
+        result["cue_ionizing_combine"] = validate_ionizing_combine(
+            require_model(
+                neb_dict.get("ionizing_combine"),
+                "Cue ionizing-spectrum",
+                "neb={'type': 'cue', 'ionizing_combine': ...}",
+                IONIZING_COMBINE_MODES,
             )
+        )
         # Highest Balmer level appended above Cue's last native line (H10): None or 10-50.
         if "balmer_series_n_max" in neb_dict:
             from tengri.components.nebular._balmer_series import validate_balmer_series_n_max
@@ -6095,7 +6108,15 @@ def _translate_shock(shock_dict: dict, result: dict) -> None:
     ``log_density``, ``b_over_sqrt_n``, ``logZ_gas``) resolve to the ``shock_*`` bucket
     params in :func:`parse_groups`.
     """
-    shock_type = _normalize_off_switch(shock_dict.get("type", "mappings"))
+    shock_type = _normalize_off_switch(
+        require_model(
+            shock_dict.get("type"),
+            "shock",
+            "shock={'type': ...}",
+            sorted(_VALID_SHOCK_TYPES),
+            "tengri.list_shock_models()",
+        )
+    )
     valid_shock = _VALID_SHOCK_TYPES
     if shock_type not in valid_shock:
         raise _unknown_name_error("shock type", shock_type, valid_shock, keyword="type")
@@ -6174,7 +6195,9 @@ def _translate_molecular(molecular_dict: dict, result: dict) -> None:
     if not isinstance(h2_dict, dict):
         raise TypeError(f"molecular['h2'] must be a dict, got {type(h2_dict).__name__}.")
 
-    h2_type = _normalize_off_switch(h2_dict.get("type", "powerlaw"))
+    h2_type = _normalize_off_switch(
+        require_model(h2_dict.get("type"), "H2", "molecular={'h2': {'type': ...}}", _H2_TYPES)
+    )
 
     # Validate H2 type
     valid_h2_types = _H2_TYPES
@@ -6459,17 +6482,28 @@ def _translate_radio(radio_dict: dict, result: dict) -> None:
                 "radio={'sf': {'type': 'none'}, 'agn': {'type': 'none'}}"
             )
 
-    # New composable form: extract SF and AGN sub-blocks
-    sf_variant = "bell2003"  # default
-    agn_variant = "powerlaw"  # default
-    radio_enabled = False
+    from tengri.components.radio.component import AGN_RADIO_MODELS, SF_RADIO_MODELS
+
+    # A sub-block left out is an unnamed model too: 'none' is how it is switched off.
+    sf_variant, agn_variant = (
+        _normalize_off_switch(
+            require_model(
+                block.get("type") if isinstance(block, dict) else "none",
+                f"radio {name}",
+                f"radio={{{name!r}: {{'type': ...}}}}",
+                sorted(models),
+                "tengri.list_radio_blocks()",
+            )
+        )
+        for name, block, models in (
+            ("sf", radio_dict.get("sf", {}), SF_RADIO_MODELS),
+            ("agn", radio_dict.get("agn", {}), AGN_RADIO_MODELS),
+        )
+    )
 
     if has_sf_block:
         sf_dict = radio_dict["sf"]
         if isinstance(sf_dict, dict):
-            sf_variant = _normalize_off_switch(sf_dict.get("type", "bell2003"))
-            from tengri.components.radio.component import SF_RADIO_MODELS
-
             valid_sf = frozenset(SF_RADIO_MODELS)
             if sf_variant not in valid_sf:
                 raise _unknown_name_error("radio sf type", sf_variant, valid_sf, keyword="type")
@@ -6502,9 +6536,6 @@ def _translate_radio(radio_dict: dict, result: dict) -> None:
     if has_agn_block:
         agn_dict = radio_dict["agn"]
         if isinstance(agn_dict, dict):
-            agn_variant = _normalize_off_switch(agn_dict.get("type", "powerlaw"))
-            from tengri.components.radio.component import AGN_RADIO_MODELS
-
             valid_agn = frozenset(AGN_RADIO_MODELS)
             if agn_variant not in valid_agn:
                 raise _unknown_name_error("radio agn type", agn_variant, valid_agn, keyword="type")
@@ -6800,7 +6831,13 @@ def _translate_foreground(fg_dict: dict, result: dict) -> None:
     radio, etc.), foreground carries no sub-blocks and no structural type.
     """
     ebmv = fg_dict.get("ebmv_mw", 0.0)
-    law = fg_dict.get("law", "cardelli")
+    law = require_model(
+        fg_dict.get("law"),
+        "foreground extinction",
+        "foreground={'law': ...}",
+        sorted(_VALID_FOREGROUND_LAWS),
+        "tengri.list_foreground_laws()",
+    )
     rv = fg_dict.get("rv", 3.1)
     if law not in _VALID_FOREGROUND_LAWS:
         raise _unknown_name_error(
@@ -7258,7 +7295,7 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
         _Structural(
             "ionizing_combine",
             "cue_ionizing_combine",
-            IONIZING_COMBINE_DEFAULT,
+            None,
             only_types=("cue",),
         ),
         _Structural(
@@ -7331,7 +7368,7 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
         # entered the per-group emit loop at all: see the no-parameter pass
         # at the end of parameters_to_groups.
         _Structural("ebmv_mw", "foreground_ebmv_mw", 0.0),
-        _Structural("law", "foreground_law", "cardelli"),
+        _Structural("law", "foreground_law", None),
         _Structural("rv", "foreground_rv", 3.1),
     ),
 }
@@ -8705,7 +8742,7 @@ def _neb_fdust_retired_error(group: str, key: str) -> ValueError:
         f"(1 - neb_fesc) that HII-region dust absorbs, so the shares always sum "
         f"to 1. Convert an old absolute value with "
         f"neb_fdust_frac = neb_fdust / (1 - neb_fesc):\n"
-        f"  neb={{'type': 'cue', 'neb_fesc': Fixed(0.3), "
+        f"  neb={{'type': 'cue', 'ionizing_combine': 'per_age', 'neb_fesc': Fixed(0.3), "
         f"'neb_fdust_frac': Fixed(0.2857)}}  # was neb_fesc=0.3, neb_fdust=0.2"
     )
 
@@ -9321,14 +9358,24 @@ def _translate_agn(agn_dict: dict, result: dict) -> None:
     # (_normalize_off_switch) -- so both spellings are indistinguishable from
     # this point on, ahead of the R37 validator and the R42 'none' branch
     # below.
-    top_type = _normalize_off_switch(agn_dict.get("type"))
+    from tengri.components.agn.unified import monolithic_agn_model_names
+
+    top_type = _normalize_off_switch(
+        require_model(
+            agn_dict.get("type"),
+            "AGN",
+            "agn={'type': ...} ('composable' for a model built from sub-blocks)",
+            sorted({"composable", "none", *monolithic_agn_model_names()}),
+            "tengri.list_agn_models()",
+        )
+    )
     # CIGALE's lambda_fracAGN window for agn_ir_frac (#2662): structural, a build-time
     # tuple. Parsed before the type branches so a monolithic model carries it too and the
     # build refuses it there, instead of accepting and dropping the key.
     if "ir_frac_window" in agn_dict:
         result["agn_ir_frac_window"] = _parse_ir_frac_window(agn_dict["ir_frac_window"])
 
-    if top_type is not None and top_type != "composable":
+    if top_type != "composable":
         # R37: validate the name HERE, before anything else reads it. It used
         # to be forwarded to ``agn_model`` unchecked, "validated lazily by
         # resolve_agn_model at predict time, where the available list is fully
@@ -9361,8 +9408,8 @@ def _translate_agn(agn_dict: dict, result: dict) -> None:
                 raise ValueError(
                     f"agn={{'type': 'none'}} switches the AGN off entirely, but "
                     f"sub-block keys {switched_off} are also present -- switched off, "
-                    f"they would be built by nothing and silently ignored. Drop "
-                    f"'type': 'none' to build those blocks, or drop the sub-blocks."
+                    f"they would be built by nothing and silently ignored. Set "
+                    f"'type': 'composable' to build those blocks, or drop the sub-blocks."
                 )
             return
         # Reject mixing a monolithic ``type`` with sub-block selectors;
@@ -9372,8 +9419,8 @@ def _translate_agn(agn_dict: dict, result: dict) -> None:
             raise ValueError(
                 f"agn['type']={top_type!r} selects a monolithic AGN model, "
                 f"but sub-block keys {used_blocks} are also present. Drop "
-                f"the sub-blocks, or remove 'type' and let the composable "
-                f"runner use the per-block selectors."
+                f"the sub-blocks, or set 'type': 'composable' to let the "
+                f"composable runner use the per-block selectors."
             )
         # Forward the validated ``type`` to ``agn_model`` and skip the
         # block-selector plumbing.
@@ -10828,9 +10875,7 @@ def _extract_group_type(group_name: str, spec: Parameters) -> str | list[str] | 
     elif group_name == "shock":
         # ``shock`` is a boolean toggle on Parameters; the grammar type is
         # the stored ``shock_model`` when active and ``"none"`` when off (#851).
-        return (
-            getattr(spec, "shock_model", "mappings") if getattr(spec, "shock", False) else "none"
-        )
+        return spec.shock_model if getattr(spec, "shock", False) else "none"
     elif group_name == "agb_dust":
         # ``agb_dust`` is a boolean toggle on Parameters, like ``shock``
         # above; the grammar type is the stored ``agb_dust_model`` when

@@ -199,7 +199,14 @@ def _onset_gyr(z):
 
 def _build(ssp, z, fesc, dust, igm, filters=None, wave_obs=None, resample="auto"):
     """Build the issue's model shape: delayed SFH, Cue nebular, optional dust/IGM."""
-    igm_group = {"type": "none"} if igm is None else {"type": igm, "all_params": Fixed(DEFAULT)}
+    igm_group = (
+        {"type": "none"}
+        if igm is None
+        else {
+            "type": igm,
+            "all_params": Fixed(DEFAULT),
+        }
+    )
     if filters is not None:
         observation = Observation(photometry=Photometry(filters=tuple(filters)))
     else:
@@ -215,7 +222,12 @@ def _build(ssp, z, fesc, dust, igm, filters=None, wave_obs=None, resample="auto"
             "all_params": Fixed(DEFAULT),
         },
         met={"logzsol": 0.0, "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "neb_fesc": Fixed(float(fesc))},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "neb_fesc": Fixed(float(fesc)),
+        },
         dust_attenuation=_dust_group(dust),
         igm=igm_group,
         redshift=Fixed(float(z)),
@@ -391,7 +403,12 @@ def test_gradient_wrt_fesc_finite_and_analytic(lyc_ssp):
             "all_params": Fixed(DEFAULT),
         },
         met={"logzsol": 0.0, "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "neb_fesc": Uniform(0.0, 1.0)},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "neb_fesc": Uniform(0.0, 1.0),
+        },
         dust_attenuation={"type": "none"},
         igm={"type": "none"},
         redshift=Fixed(z),

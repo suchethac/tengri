@@ -135,7 +135,7 @@ class TestRecipeParametersManualRecipes:
                 "all_params": FREE,
                 "tau_bc": Uniform(0, 1),
             },
-            "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
+            "neb": {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             "redshift": Uniform(0.01, 6.0),
         }
         params = recipe_parameters(recipe, free_only=True)

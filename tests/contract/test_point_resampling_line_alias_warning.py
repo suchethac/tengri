@@ -64,7 +64,12 @@ def _build(ssp, *, wave, resolution, resample, eline_sigma_kms, sigma_v_kms=None
                 "log_total_mass": Uniform(8, 12),
             },
             dust_attenuation=_DUST,
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "neb_logU": Uniform(-3.5, -2.0)},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": Fixed(DEFAULT),
+                "neb_logU": Uniform(-3.5, -2.0),
+            },
             approx=None,
             met={"logzsol": Fixed(0.0)},
         )

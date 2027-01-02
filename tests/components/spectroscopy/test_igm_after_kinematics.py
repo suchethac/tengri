@@ -396,7 +396,7 @@ def test_hbeta_width_unchanged_with_igm_on():
             observation=obs,
             sfh={"type": "dpl", "all_params": FREE},
             dust_attenuation={"type": "two_component", "law": "calzetti", "all_params": FREE},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             igm={"type": "inoue14"},
             redshift=Fixed(z),
         )
@@ -745,6 +745,7 @@ def test_spectrum_from_sfh_matches_physical_order(synthetic_ssp_wide):
         redshift=z,
         sigma_v=sigma_v,
         apply_igm=True,
+        igm_model="inoue14",
     )
     flux_tengri = np.asarray(out["flux"])
 
@@ -805,19 +806,29 @@ def test_mutation_spectrum_from_sfh_igm_before_kinematics_would_fail(synthetic_s
         "\n"
         "    # IGM: multiplies the already-kinematically-broadened observed flux.\n"
         "    if apply_igm and redshift > 0:\n"
-        "        from tengri.components.igm import igm_transmission\n"
+        "        from tengri.components.igm import igm_absorption\n"
+        "        from tengri.components.igm._models import require_igm_model\n"
         "\n"
-        "        igm_trans = igm_transmission(wave_obs, redshift)\n"
+        "        igm_trans = igm_absorption(\n"
+        "            wave_obs,\n"
+        "            redshift,\n"
+        '            igm_model=require_igm_model(igm_model, "igm_model="),\n'
+        "        )\n"
         "        flux = flux * igm_trans\n",
         # Pre-#2589 order, restored exactly: IGM folded into the rest-frame
         # SED (on the fine model grid) before resampling; kinematics applied
         # after, to the resampled observed-frame flux alone.
         "    # IGM\n"
         "    if apply_igm and redshift > 0:\n"
-        "        from tengri.components.igm import igm_transmission\n"
+        "        from tengri.components.igm import igm_absorption\n"
+        "        from tengri.components.igm._models import require_igm_model\n"
         "\n"
         "        wave_obs_full = wave * (1.0 + redshift)\n"
-        "        igm_trans = igm_transmission(wave_obs_full, redshift)\n"
+        "        igm_trans = igm_absorption(\n"
+        "            wave_obs_full,\n"
+        "            redshift,\n"
+        '            igm_model=require_igm_model(igm_model, "igm_model="),\n'
+        "        )\n"
         "        sed = sed * igm_trans\n"
         "\n"
         "    z_static = static_redshift(redshift)\n"
@@ -856,6 +867,7 @@ def test_mutation_spectrum_from_sfh_igm_before_kinematics_would_fail(synthetic_s
         redshift=z,
         sigma_v=sigma_v,
         apply_igm=True,
+        igm_model="inoue14",
     )
     flux_mutated = np.asarray(out["flux"])
 

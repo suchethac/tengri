@@ -49,7 +49,11 @@ def test_two_cue_models_predict_photometry_does_not_crash():
                 "tau_bc": 2.0,
                 "tau_diff": 0.5,
             },
-            neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             redshift=Fixed(0.5),
             igm={"type": "inoue"},
         )
@@ -69,7 +73,11 @@ def test_two_cue_models_predict_photometry_does_not_crash():
                 "tau_bc": 0.1,
                 "tau_diff": 0.05,
             },
-            neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             redshift=Fixed(1.0),
             igm={"type": "inoue"},
         )

@@ -112,6 +112,7 @@ References:
             "all_params": tengri.Fixed(tengri.DEFAULT),
         },
         agn={
+            "type": "composable",
             "torus": {"type": "none"},  # No AGN torus
             "lum_ratio": 0.0,  # No AGN contribution
             "all_params": tengri.Fixed(tengri.DEFAULT),
@@ -149,6 +150,7 @@ References:
             "all_params": tengri.Fixed(tengri.DEFAULT),
         },
         agn={
+            "type": "composable",
             "disc": {
                 "type": "grahsp_sbpl",
                 "all_params": tengri.Fixed(tengri.DEFAULT),
@@ -194,6 +196,7 @@ References:
             "all_params": tengri.Fixed(tengri.DEFAULT),
         },
         agn={
+            "type": "composable",
             "disc": {
                 "type": "grahsp_sbpl",
                 "all_params": tengri.Fixed(tengri.DEFAULT),

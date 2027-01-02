@@ -489,12 +489,14 @@ def _usage_hint(name: str, kind: str) -> str:
         # dust_emission requires a dust_attenuation block for energy balance;
         # show both groups together with the minimal attenuation spelling.
         return (
-            f"SEDModel.build(..., dust_attenuation={{'law': 'calzetti'}}, "
-            f"dust_emission={{'type': '{name}'}})"
+            f"SEDModel.build(..., dust_attenuation={{'type': 'two_component', "
+            f"'law': 'calzetti'}}, dust_emission={{'type': '{name}'}})"
         )
     if kind == "sfh_model":
         return f"SEDModel.build(..., sfh={{'type': '{name}'}})"
     if kind == "nebular_backend":
+        if name == "cue":
+            return "SEDModel.build(..., neb={'type': 'cue', 'ionizing_combine': 'per_age'})"
         return f"SEDModel.build(..., neb={{'type': '{name}'}})"
     if kind == "inference_method":
         return f'fitter.run("{name}")'
@@ -551,7 +553,8 @@ _COMPONENT_USE: dict[str, str] = {
         "# see list_agn_models() / list_agn_blocks() for alternatives"
     ),
     "nebular": (
-        "SEDModel.build(..., neb={'type': 'cue'})  # see list_nebular_backends() for alternatives"
+        "SEDModel.build(..., neb={'type': 'cue', 'ionizing_combine': 'per_age'})  "
+        "# see list_nebular_backends() for alternatives"
     ),
     "radio": (
         "SEDModel.build(..., radio={'sf': {'type': 'bell2003'}, 'agn': {'type': 'powerlaw'}})  "
@@ -570,12 +573,18 @@ _COMPONENT_USE: dict[str, str] = {
     "molecular": "SEDModel.build(..., molecular={'h2': {'type': 'powerlaw'}})",
     "fsps_shell": "SEDModel.build(..., agb_dust={'type': 'fsps_shell'})",
     "draine2021_pah_ir": (
-        "SEDModel.build(..., dust_attenuation={'law': 'calzetti'}, "
-        "dust_emission={'type': 'draine2021_pah'})"
+        "SEDModel.build(..., dust_attenuation={'type': 'two_component', "
+        "'law': 'calzetti'}, dust_emission={'type': 'draine2021_pah'})"
     ),
-    "kd18_disc": "SEDModel.build(..., agn={'disc': {'type': 'kubota_done'}})",
-    "powerlaw_disc": "SEDModel.build(..., agn={'disc': {'type': 'powerlaw'}})",
-    "skirtor_agnfitter": "SEDModel.build(..., agn={'torus': {'type': 'skirtor_agnfitter'}})",
+    "kd18_disc": (
+        "SEDModel.build(..., agn={'type': 'composable', 'disc': {'type': 'kubota_done'}})"
+    ),
+    "powerlaw_disc": (
+        "SEDModel.build(..., agn={'type': 'composable', 'disc': {'type': 'powerlaw'}})"
+    ),
+    "skirtor_agnfitter": (
+        "SEDModel.build(..., agn={'type': 'composable', 'torus': {'type': 'skirtor_agnfitter'}})"
+    ),
 }
 
 
@@ -898,7 +907,7 @@ def list_agn_blocks(category: str | None = None, *, status: str | None = None) -
     Blocks are the fine-grained components of AGN SEDs: disc, nlr, blr,
     feii, torus, and attenuation. Users compose an AGN by selecting one
     block per category inside the ``agn`` group dict, e.g.
-    ``SEDModel.build(..., agn={"disc": {"type": "multicolor"},
+    ``SEDModel.build(..., agn={"type": "composable", "disc": {"type": "multicolor"},
     "nlr": {"type": "analytic"}})``.
 
     This coexists with monolithic AGN models (:func:`list_agn_models`):
@@ -970,9 +979,12 @@ def list_agn_blocks(category: str | None = None, *, status: str | None = None) -
             meta = AGN_BLOCK_META.get((cat, name), {})
             # Special handling for atten/smc_prevot: use law key instead of type
             if cat == "attenuation" and name == "smc_prevot":
-                use_str = f"SEDModel.build(..., agn={{'{group_key}': {{'law': 'prevot_smc'}}}})"
+                selected = "{'law': 'prevot_smc'}"
             else:
-                use_str = f"SEDModel.build(..., agn={{'{group_key}': {{'type': '{name}'}}}})"
+                selected = f"{{'type': '{name}'}}"
+            use_str = (
+                f"SEDModel.build(..., agn={{'type': 'composable', '{group_key}': {selected}}})"
+            )
             entry_dict = {
                 "name": name,
                 "category": cat,
@@ -1504,7 +1516,10 @@ def list_radio_blocks(category: str | None = None, *, status: str | None = None)
                     "status": meta.get("status", "production"),
                     "citation": meta.get("citation", ""),
                     "short_doc": meta.get("short_doc", ""),
-                    "use": f"SEDModel.build(..., radio={{'{cat}': {{'type': '{name}'}}}})",
+                    "use": (
+                        f"SEDModel.build(..., radio={{'{cat}': {{'type': '{name}'}}, "
+                        f"'{'agn' if cat == 'sf' else 'sf'}': {{'type': 'none'}}}})"
+                    ),
                 }
             )
 
@@ -2060,7 +2075,7 @@ def cite_components(obj=None) -> _RegistryTable:
     # Shock: an enabled gate plus the spec's ``shock_model`` (``mappings`` or
     # ``flury2025``) names the selected entry.
     if getattr(spec, "shock", False):
-        _add("shock", getattr(spec, "shock_model", "mappings"), list_shock_models)
+        _add("shock", spec.shock_model, list_shock_models)
 
     # IGM: on in every photometry recipe, so most fits owe its citation.
     if getattr(spec, "apply_igm", False):

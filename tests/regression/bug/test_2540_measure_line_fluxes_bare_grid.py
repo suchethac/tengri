@@ -106,7 +106,7 @@ def test_measure_line_fluxes_refuses_when_backend_is_bakedin_on_unstamped_grid()
 def test_measure_line_fluxes_still_works_for_cue_backend():
     """A real additive backend (Cue) must keep working, unaffected."""
     ssp = tengri.load_ssp("fsps_prsc_miles_chabrier", download=False)
-    m = _build(ssp, {"type": "cue", "all_params": Fixed(DEFAULT)})
+    m = _build(ssp, {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)})
     params = dict(m.spec.sample(jax.random.PRNGKey(0)))
     result = m.measure_line_fluxes(params, [_HALPHA])
     assert result.shape == (1,)

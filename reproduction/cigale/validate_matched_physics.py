@@ -109,7 +109,7 @@ def cigale_stellar_dust():
 def tengri_stellar_dust(ssp, tau_bc):
     m = SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "tau_gyr": Fixed(TAU_GYR),
@@ -238,7 +238,7 @@ def xray_seds(ssp):
     def _tengri(log_lbol):
         return SEDModel.build(
             ssp_data=ssp,
-            met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
             sfh={
                 "type": "delayed",
                 "tau_gyr": Fixed(TAU_GYR),
@@ -329,7 +329,7 @@ def radio_seds(ssp):
 
     m = SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "tau_gyr": Fixed(TAU_GYR),

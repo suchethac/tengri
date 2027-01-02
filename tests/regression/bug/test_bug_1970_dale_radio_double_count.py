@@ -65,7 +65,7 @@ class TestDale2014RadioDoubleCount1970:
                     "law": "calzetti",
                 },
                 dust_emission={"type": "dale2014"},
-                radio={"sf": {"type": "bell2003"}},
+                radio={"agn": {"type": "powerlaw"}, "sf": {"type": "bell2003"}},
                 redshift=Fixed(0.1),
             )
 
@@ -89,7 +89,7 @@ class TestDale2014RadioDoubleCount1970:
                     "law": "calzetti",
                 },
                 dust_emission={"type": "dale2014"},
-                radio={"sf": {"type": "delvecchio2021"}},
+                radio={"agn": {"type": "powerlaw"}, "sf": {"type": "delvecchio2021"}},
                 redshift=Fixed(0.1),
             )
 
@@ -151,7 +151,7 @@ class TestDale2014RadioDoubleCount1970:
                 "law": "calzetti",
             },
             dust_emission={"type": "dale2014_cigale"},
-            radio={"sf": {"type": "bell2003"}},
+            radio={"agn": {"type": "powerlaw"}, "sf": {"type": "bell2003"}},
             redshift=Fixed(0.1),
         )
         assert model is not None
@@ -189,7 +189,7 @@ class TestDale2014RadioDoubleCount1970:
                 "law": "calzetti",
             },
             dust_emission={"type": "dale2014_cigale"},
-            radio={"sf": {"type": "bell2003"}},
+            radio={"agn": {"type": "powerlaw"}, "sf": {"type": "bell2003"}},
             redshift=Fixed(0.1),
         )
 

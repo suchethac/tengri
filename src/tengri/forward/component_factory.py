@@ -374,12 +374,12 @@ def build_components(
     dig_active: bool = True,
     # Shock nebular emission (MAPPINGS V), an ADDITIVE component that
     # composes with any photoionized ``nebular_backend`` (#851). Gated by
-    # the top-level ``shock={...}`` grammar group / ``Parameters(shock=True)``.
+    # the top-level ``shock={...}`` grammar group / ``Parameters(shock=True, shock_model=...)``.
     # ``shock_norm`` selects the relative (``"frac"``) or absolute
     # (``"lhalpha"``) Halpha normalization; the categorical knobs are static.
     use_shock: bool = False,
     shock_norm: str = "frac",
-    shock_model: str = "mappings",
+    shock_model: str = "none",
     shock_abundance: str = "solar",
     shock_component: str = "combined",
     # AGN
@@ -481,13 +481,13 @@ def build_components(
     h2_rates: str = "wan2018",
     # Multiwavelength
     use_radio: bool = False,
-    radio_sfr_mode: str = "bell2003",
-    radio_agn_model: str = "powerlaw",
+    radio_sfr_mode: str = "none",
+    radio_agn_model: str = "none",
     radio_include_freefree: bool | None = None,
     radio_ir_window: str | None = None,
     radio_sf_nu_ref: float | None = None,
     radio_agn_loudness_ref: str = "4400",
-    xray_model: str = "yang20",
+    xray_model: str = "none",
     xray_alpha_ox_mode: str = "delta",
     use_xray: bool = False,
     use_igm: bool = False,
@@ -623,6 +623,16 @@ def build_components(
     The ``StellarSEDComponent`` carries ``ssp_data`` on its instance.
     All other adapters are stateless except their config knobs.
     """
+    for name, used, named in (
+        ("radio", use_radio, (radio_sfr_mode, radio_agn_model)),
+        ("xray", use_xray, (xray_model,)),
+        ("shock", use_shock, (shock_model,)),
+    ):
+        if used and set(named) == {"none"}:
+            from tengri.config.exceptions import ConfigError
+
+            raise ConfigError(f"build_components: use_{name}=True, but no {name} model is named.")
+
     components: list[SEDComponent] = []
 
     # The attenuator's config is built FIRST: it is the ONE place that decides

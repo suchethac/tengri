@@ -169,6 +169,8 @@ def _build(selector: str, name: str, pname: str, value):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RecipeWarning)
             return parse_groups(sfh={"type": "dpl"}, agn=spec, redshift=0.1)
+    if name == "cue":
+        body = {**body, "ionizing_combine": "per_age"}
     return parse_groups(
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
         redshift=0.1,
@@ -319,7 +321,7 @@ def test_logzgas_gradient_is_live_at_interior_point(name, tmp_path):
     lo, hi = support["neb_logZ_gas"]
     mid = 0.5 * (lo + hi)
 
-    neb = {"type": name}
+    neb = {"type": name, **({"ionizing_combine": "per_age"} if name == "cue" else {})}
     if name == "cloudy":
         if _CLOUDY_GRID is None:
             pytest.skip("cloudy: cloudy_grid_prsc.h5 is not reachable from this checkout")

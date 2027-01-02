@@ -38,6 +38,7 @@ _DUST = {
 def _agn(torus, **extra):
     """A composable AGN with a torus of the given type and the given agn-level keys."""
     return {
+        "type": "composable",
         "all_params": Fixed(tengri.DEFAULT),
         "log_lbol": 12.0,
         "lum_ratio": 1.0,

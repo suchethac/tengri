@@ -116,10 +116,9 @@ class Spectroscopy:
         ``True`` (default) projects the full ``sed_nebular``. ``False`` drops
         the lines from ``spec_fnu`` and keeps the nebular continuum, for a
         likelihood that models the lines itself; photometry is unchanged.
-        Needs a Cue nebular component built with
-        ``neb={"type": "cue", "publish_line_fraction": True}`` and dust that
-        republishes the reddened ``sed_nebular`` (``two_component``,
-        ``age_binned``, or no dust). Default: True.
+        Needs a Cue nebular component built with ``"publish_line_fraction": True``
+        in the ``neb`` group and dust that republishes the reddened
+        ``sed_nebular`` (``two_component``, ``age_binned``, or no dust). Default: True.
     covariance : jnp.ndarray, BandedMatrix or None
         Spectral covariance matrix, a dense array of shape ``(n_pix, n_pix)`` or a
         symmetric :class:`~tengri.observation.banded.BandedMatrix`. When provided, the

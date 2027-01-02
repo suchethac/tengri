@@ -232,6 +232,7 @@ def test_photometry_scales_with_sfr(ssp_data_wne):
         dust_tau_bc=0.0,
         dust_tau_diff=0.0,
         apply_igm=True,
+        igm_model="inoue14",
     )
     result_2x = photometry_from_sfh(
         t_gyr,
@@ -243,6 +244,7 @@ def test_photometry_scales_with_sfr(ssp_data_wne):
         dust_tau_bc=0.0,
         dust_tau_diff=0.0,
         apply_igm=True,
+        igm_model="inoue14",
     )
 
     flux_base = result_base["flux"]

@@ -63,6 +63,7 @@ for (region, kind, label), color in zip(LINE_BACKBONES, COLORS):
         sfh=SFH,
         dust_attenuation=DUST,
         agn={
+            "type": "composable",
             "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
             "torus": {"type": "skirtor", "all_params": tengri.Fixed(tengri.DEFAULT)},
             region: {"type": kind, "all_params": tengri.Fixed(tengri.DEFAULT)},

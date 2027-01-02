@@ -62,7 +62,11 @@ def _build_cue_model(ssp_data):
         sfh={"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT)},
         dust_attenuation={"type": "two_component", "law": "calzetti"},
         dust_emission={"type": "draine_li2014"},
-        neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": tengri.Fixed(tengri.DEFAULT),
+        },
         redshift=tengri.Fixed(0.0),
     )
 
@@ -76,6 +80,7 @@ def _build_cue_model_free_logu(ssp_data):
         dust_emission={"type": "draine_li2014"},
         neb={
             "type": "cue",
+            "ionizing_combine": "per_age",
             "logU": tengri.FREE,
             "all_params": tengri.Fixed(tengri.DEFAULT),
         },

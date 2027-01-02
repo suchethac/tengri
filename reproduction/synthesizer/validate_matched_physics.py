@@ -148,7 +148,7 @@ def tengri_stellar_dust(ssp, tau_bc):
     """
     m = SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "tau_gyr": Fixed(TAU_GYR),
@@ -234,7 +234,7 @@ def dust_emission_only(ssp):
         }
         build_kwargs = {
             "ssp_data": ssp,
-            "met": {"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+            "met": {"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
             "sfh": {
                 "type": "delayed",
                 "tau_gyr": Fixed(TAU_GYR),
@@ -289,7 +289,7 @@ def nebular_only(ssp):
 
     m = SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "const",
             "start_gyr": Fixed(NEB_AGE),
@@ -306,6 +306,7 @@ def nebular_only(ssp):
         },
         neb={
             "type": "cue",
+            "ionizing_combine": "per_age",
             "neb_logU": Fixed(NEB_LOGU),
             "neb_logZ_gas": Fixed(NEB_LOGZ),
             "all_params": Fixed(DEFAULT),

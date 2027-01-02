@@ -38,20 +38,35 @@ class TestGrammarPlumbing:
     def test_default_is_true(self):
         """No ``full_catalog`` key at all: the #2239 default is the full catalog."""
         params = parse_groups(
-            neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)}, redshift=Fixed(0.05)
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
+            redshift=Fixed(0.05),
         )
         assert params.cue_full_catalog is True
 
     def test_explicit_true_is_true(self):
         params = parse_groups(
-            neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT), "full_catalog": True},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+                "full_catalog": True,
+            },
             redshift=Fixed(0.05),
         )
         assert params.cue_full_catalog is True
 
     def test_explicit_false_opts_out_to_the_legacy_subset(self):
         params = parse_groups(
-            neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT), "full_catalog": False},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+                "full_catalog": False,
+            },
             redshift=Fixed(0.05),
         )
         assert params.cue_full_catalog is False
@@ -77,7 +92,12 @@ class TestGrammarPlumbing:
         flag on the cue group."""
         # No raise means the key is in _GROUP_STRUCTURAL_KEYS['neb'].
         parse_groups(
-            neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT), "full_catalog": True},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+                "full_catalog": True,
+            },
             redshift=Fixed(0.05),
         )
 

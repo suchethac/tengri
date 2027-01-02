@@ -68,6 +68,7 @@ param_spec = tengri.parse_groups(
     },
     neb={
         "type": "cue",
+        "ionizing_combine": "per_age",
         "all_params": tengri.Fixed(tengri.DEFAULT),
         "logU": tengri.Fixed(-2.5),
         "fesc": tengri.Fixed(0.0),

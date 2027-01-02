@@ -292,7 +292,11 @@ def test_grid_key_refused_for_types_that_never_read_it():
     for neb_type in ("cue", "ssp"):
         with pytest.raises(ValueError) as excinfo:
             parse_groups(
-                neb={"type": neb_type, "grid": "/tmp/unused_cb19_grid.h5"},
+                neb={
+                    "type": neb_type,
+                    **({"ionizing_combine": "per_age"} if neb_type == "cue" else {}),
+                    "grid": "/tmp/unused_cb19_grid.h5",
+                },
                 redshift=Fixed(0.1),
             )
         message = str(excinfo.value)
@@ -328,7 +332,10 @@ def test_unknown_key_message_is_type_aware_for_grid():
     )
 
     with pytest.raises(ValueError) as excinfo:
-        parse_groups(neb={"type": "cue", "gird": "/tmp/unused.h5"}, redshift=Fixed(0.1))
+        parse_groups(
+            neb={"type": "cue", "ionizing_combine": "per_age", "gird": "/tmp/unused.h5"},
+            redshift=Fixed(0.1),
+        )
     cue_message = str(excinfo.value)
     assert "grid" not in cue_message, (
         f"cue does not read 'grid'; it must be neither suggested nor listed: {cue_message}"

@@ -311,7 +311,7 @@ def _line_model(dtype: str):
         spectroscopy=Spectroscopy(wave_obs=jnp.logspace(3.5, 3.9, 40)),
     )
     recipe = recipes.mock_recovery_minimal()
-    recipe["neb"] = {"type": "cue", "all_params": Fixed(DEFAULT)}
+    recipe["neb"] = {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
     model = SEDModel.build(
         ssp_data=load_ssp_data(_SSP), observation=obs, forward_dtype=dtype, **recipe
     )

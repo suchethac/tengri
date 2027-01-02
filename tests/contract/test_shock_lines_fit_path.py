@@ -36,7 +36,7 @@ def _build(obs, library="mappings"):
                 "law": "power_law",
                 "all_params": Fixed(DEFAULT),
             },
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             shock={"type": library, "frac": Uniform(0.0, 0.9), "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.1),
         )

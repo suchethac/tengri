@@ -83,7 +83,12 @@ def _dusty_model(ssp, dust=_TWO):
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(8, 12)},
             dust_attenuation=dust,
             dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "neb_logU": Uniform(-3.5, -2.0)},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": Fixed(DEFAULT),
+                "neb_logU": Uniform(-3.5, -2.0),
+            },
         )
 
 

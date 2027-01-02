@@ -126,7 +126,12 @@ CASES = [
         "neb.full_catalog",
         dict(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "full_catalog": False},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": Fixed(DEFAULT),
+                "full_catalog": False,
+            },
         ),
         "cue_full_catalog",
         False,
@@ -137,7 +142,12 @@ CASES = [
         "neb.lyc_max_age_yr",
         dict(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "lyc_max_age_yr": 1.0e8},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": Fixed(DEFAULT),
+                "lyc_max_age_yr": 1.0e8,
+            },
         ),
         "cue_lyc_max_age_yr",
         1.0e8,
@@ -153,14 +163,18 @@ CASES = [
     ),
     (
         "shock.norm",
-        dict(sfh={"type": "dpl", "all_params": Fixed(DEFAULT)}, shock={"norm": "lhalpha"}),
+        dict(
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            shock={"type": "mappings", "norm": "lhalpha"},
+        ),
         "shock_norm",
         "lhalpha",
     ),
     (
         "shock.abundance",
         dict(
-            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)}, shock={"abundance": "twice_solar"}
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            shock={"type": "mappings", "abundance": "twice_solar"},
         ),
         "shock_abundance",
         "twice_solar",
@@ -169,7 +183,7 @@ CASES = [
         "radio.sf.ir_window",
         dict(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            radio={"sf": {"type": "bell2003", "ir_window": "tir"}},
+            radio={"agn": {"type": "powerlaw"}, "sf": {"type": "bell2003", "ir_window": "tir"}},
         ),
         "radio_ir_window",
         "tir",
@@ -219,7 +233,10 @@ CASES = [
     ),
     (
         "foreground.ebmv_mw",
-        dict(sfh={"type": "dpl", "all_params": Fixed(DEFAULT)}, foreground={"ebmv_mw": 0.07}),
+        dict(
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            foreground={"law": "cardelli", "ebmv_mw": 0.07},
+        ),
         "foreground_ebmv_mw",
         0.07,
     ),
@@ -227,7 +244,7 @@ CASES = [
         "foreground.rv",
         dict(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            foreground={"ebmv_mw": 0.07, "rv": 2.9},
+            foreground={"law": "cardelli", "ebmv_mw": 0.07, "rv": 2.9},
         ),
         "foreground_rv",
         2.9,
@@ -399,7 +416,7 @@ def test_roundtrip_table_targets_real_attributes():
     # A Cue spec: cue_ionizing_combine exists only on Cue specs.
     spec = parse_groups(
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue"},
+        neb={"type": "cue", "ionizing_combine": "per_age"},
         redshift=Fixed(0.1),
     )
     unknown = [

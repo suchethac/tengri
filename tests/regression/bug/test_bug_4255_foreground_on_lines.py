@@ -24,16 +24,22 @@ from tests._cloudy_grid import write_synthetic_cloudy_grid
 pytestmark = pytest.mark.regression_bug
 
 _PARAMS = {"sfh_delayed_log_total_mass": jnp.asarray(10.0)}
-_FOREGROUND = {"ebmv_mw": 0.1}
+_FOREGROUND = {"law": "cardelli", "ebmv_mw": 0.1}
 _GRID = (WavePrecomp(), FeaturePrecomp(n_grid=4))
 _NEBULAR = {
     "cloudy": ({"type": "cloudy", "all_params": Fixed(DEFAULT)}, WavePrecomp()),
-    "cue": ({"type": "cue", "all_params": Fixed(DEFAULT)}, WavePrecomp()),
+    "cue": (
+        {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
+        WavePrecomp(),
+    ),
     "composite-grid": (
         {"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)},
         _GRID,
     ),
-    "per-age-grid": ({"type": "cue", "all_params": Fixed(DEFAULT)}, _GRID),
+    "per-age-grid": (
+        {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
+        _GRID,
+    ),
 }
 #: Without an IGM the lines of interest are optical; with patchy/DLA absorption, Lyman alpha.
 _CASES = {

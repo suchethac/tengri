@@ -76,7 +76,7 @@ def _build(ssp, obs, sfh):
         ssp_data=ssp,
         observation=obs,
         sfh=sfh,
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         dust_emission={"type": "none"},
         redshift=Fixed(Z_FIXED),
     )
@@ -104,7 +104,7 @@ def test_short_names_resolve_to_sfh_recent(ssp, obs):
             "log_sfr": Uniform(-1, 2),
             "timescale_myr": Fixed(10.0),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         dust_emission={"type": "none"},
         redshift=Fixed(1.0),
     )

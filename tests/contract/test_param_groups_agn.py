@@ -28,7 +28,7 @@ class TestAGNBasics:
         """Presence of agn group auto-activates agn_model='composable'."""
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            agn={"disc": {"type": "powerlaw", "all_params": Fixed(DEFAULT)}},
+            agn={"type": "composable", "disc": {"type": "powerlaw", "all_params": Fixed(DEFAULT)}},
             redshift=Fixed(0.1),
         )
         assert isinstance(params, Parameters)
@@ -38,7 +38,7 @@ class TestAGNBasics:
         """Omitted blocks default to 'none'."""
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            agn={"disc": {"type": "powerlaw", "all_params": Fixed(DEFAULT)}},
+            agn={"type": "composable", "disc": {"type": "powerlaw", "all_params": Fixed(DEFAULT)}},
             redshift=Fixed(0.1),
         )
         assert params.agn_disc_block == "powerlaw"
@@ -53,6 +53,7 @@ class TestAGNBasics:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             agn={
+                "type": "composable",
                 "disc": {"type": "powerlaw", "all_params": Fixed(DEFAULT)},
                 "torus": {"type": "simple", "all_params": Fixed(DEFAULT)},
                 "nlr": {"type": "analytic", "all_params": Fixed(DEFAULT)},
@@ -78,6 +79,7 @@ class TestAGNParameterRouting:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             agn={
+                "type": "composable",
                 "disc": {"type": "powerlaw", "all_params": Fixed(DEFAULT)},
                 "all_params": FREE,  # Free all shared agn params
                 "log_lbol": Uniform(9.42, 13.42),  # Override with explicit prior
@@ -93,6 +95,7 @@ class TestAGNParameterRouting:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             agn={
+                "type": "composable",
                 "disc": {"type": "powerlaw", "all_params": Fixed(DEFAULT)},
                 "torus": {"type": "skirtor", "all_params": FREE, "tau_skirtor": Uniform(3, 11)},
             },
@@ -108,6 +111,7 @@ class TestAGNParameterRouting:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             agn={
+                "type": "composable",
                 "atten": {
                     "type": "polar_dust",
                     "all_params": Fixed(DEFAULT),
@@ -127,6 +131,7 @@ class TestAGNParameterRouting:
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
                 agn={
+                    "type": "composable",
                     "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT)},
                     "atten": {
                         "type": "polar_dust",
@@ -144,6 +149,7 @@ class TestAGNParameterRouting:
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
                 agn={
+                    "type": "composable",
                     "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT)},
                     "atten": {
                         "type": "polar_dust",
@@ -161,6 +167,7 @@ class TestAGNParameterRouting:
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
                 agn={
+                    "type": "composable",
                     "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT)},
                     "atten": {
                         "type": "polar_dust",
@@ -192,6 +199,7 @@ class TestAGNParameterRouting:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             agn={
+                "type": "composable",
                 "all_params": FREE,
                 "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT)},
             },
@@ -242,6 +250,7 @@ class TestAGNParameterRouting:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             agn={
+                "type": "composable",
                 "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT)},
                 "torus": {"type": "skirtor", "all_params": FREE},
             },
@@ -273,6 +282,7 @@ class TestAGNParameterRouting:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             agn={
+                "type": "composable",
                 "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT)},
                 "torus": {
                     "type": "skirtor",
@@ -300,7 +310,7 @@ class TestAGNValidation:
         with pytest.raises(ValueError, match=r"Unknown.*disc.*block.*type"):
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                agn={"disc": {"type": "banana_disc"}},
+                agn={"type": "composable", "disc": {"type": "banana_disc"}},
                 redshift=Fixed(0.1),
             )
 
@@ -309,7 +319,7 @@ class TestAGNValidation:
         with pytest.raises(ValueError, match=r"Unknown.*torus.*block.*type"):
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                agn={"torus": {"type": "donut_model"}},
+                agn={"type": "composable", "torus": {"type": "donut_model"}},
                 redshift=Fixed(0.1),
             )
 
@@ -318,7 +328,7 @@ class TestAGNValidation:
         with pytest.raises(ValueError, match=r"Unknown.*nlr.*block.*type"):
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                agn={"nlr": {"type": "squiggly"}},
+                agn={"type": "composable", "nlr": {"type": "squiggly"}},
                 redshift=Fixed(0.1),
             )
 
@@ -327,7 +337,7 @@ class TestAGNValidation:
         with pytest.raises(ValueError, match=r"Unknown.*feii.*block.*type"):
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                agn={"feii": {"type": "iron_oxide"}},
+                agn={"type": "composable", "feii": {"type": "iron_oxide"}},
                 redshift=Fixed(0.1),
             )
 
@@ -336,7 +346,7 @@ class TestAGNValidation:
         with pytest.raises(ValueError, match=r"Unknown.*atten.*block.*type"):
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                agn={"atten": {"type": "cloud_of_dust"}},
+                agn={"type": "composable", "atten": {"type": "cloud_of_dust"}},
                 redshift=Fixed(0.1),
             )
 
@@ -349,6 +359,7 @@ class TestAGNProvenance:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             agn={
+                "type": "composable",
                 "all_params": Fixed(DEFAULT),  # Fix shared params
                 "disc": {"type": "powerlaw", "all_params": Fixed(DEFAULT)},
                 "log_lbol": Fixed(11.42),  # Override shared param at agn level
@@ -370,6 +381,7 @@ class TestAGNProvenance:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             agn={
+                "type": "composable",
                 "disc": {"type": "multicolor"},
                 "all_params": FREE,
             },
@@ -392,7 +404,7 @@ class TestAGNValidBlockTypes:
         """All known disc block types accepted."""
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            agn={"disc": {"type": block_type, "all_params": Fixed(DEFAULT)}},
+            agn={"type": "composable", "disc": {"type": block_type, "all_params": Fixed(DEFAULT)}},
             redshift=Fixed(0.1),
         )
         assert params.agn_disc_block == block_type
@@ -415,7 +427,10 @@ class TestAGNValidBlockTypes:
         """All known torus block types accepted."""
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            agn={"torus": {"type": block_type, "all_params": Fixed(DEFAULT)}},
+            agn={
+                "type": "composable",
+                "torus": {"type": block_type, "all_params": Fixed(DEFAULT)},
+            },
             redshift=Fixed(0.1),
         )
         assert params.agn_torus_block == block_type
@@ -428,7 +443,7 @@ class TestAGNValidBlockTypes:
         """All known NLR block types accepted."""
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            agn={"nlr": {"type": block_type, "all_params": Fixed(DEFAULT)}},
+            agn={"type": "composable", "nlr": {"type": block_type, "all_params": Fixed(DEFAULT)}},
             redshift=Fixed(0.1),
         )
         assert params.agn_nlr_block == block_type
@@ -441,7 +456,7 @@ class TestAGNValidBlockTypes:
         """All known BLR block types accepted."""
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            agn={"blr": {"type": block_type, "all_params": Fixed(DEFAULT)}},
+            agn={"type": "composable", "blr": {"type": block_type, "all_params": Fixed(DEFAULT)}},
             redshift=Fixed(0.1),
         )
         assert params.agn_blr_block == block_type
@@ -454,7 +469,7 @@ class TestAGNValidBlockTypes:
         """All known feii block types accepted."""
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            agn={"feii": {"type": block_type, "all_params": Fixed(DEFAULT)}},
+            agn={"type": "composable", "feii": {"type": block_type, "all_params": Fixed(DEFAULT)}},
             redshift=Fixed(0.1),
         )
         assert params.agn_feii_block == block_type
@@ -467,7 +482,10 @@ class TestAGNValidBlockTypes:
         """All known attenuation block types accepted via type key."""
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            agn={"atten": {"type": block_type, "all_params": Fixed(DEFAULT)}},
+            agn={
+                "type": "composable",
+                "atten": {"type": block_type, "all_params": Fixed(DEFAULT)},
+            },
             redshift=Fixed(0.1),
         )
         assert params.agn_attenuation_block == block_type
@@ -476,7 +494,10 @@ class TestAGNValidBlockTypes:
         """smc_prevot is now selected via law='prevot_smc', not type key."""
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            agn={"atten": {"law": "prevot_smc", "all_params": Fixed(DEFAULT)}},
+            agn={
+                "type": "composable",
+                "atten": {"law": "prevot_smc", "all_params": Fixed(DEFAULT)},
+            },
             redshift=Fixed(0.1),
         )
         assert params.agn_attenuation_block == "smc_prevot"
@@ -492,7 +513,7 @@ class TestAGNValidBlockTypes:
         with pytest.raises(ValueError) as exc_info:
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                agn={"atten": {"type": bad_type}},
+                agn={"type": "composable", "atten": {"type": bad_type}},
                 redshift=Fixed(0.1),
             )
         error_msg = str(exc_info.value)
@@ -525,6 +546,7 @@ class TestAGNEbvMigration:
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
                 agn={
+                    "type": "composable",
                     "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT)},
                     "atten": {"type": "smc_prevot"},
                     "all_params": Fixed(DEFAULT),
@@ -546,6 +568,7 @@ class TestAGNEbvMigration:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             agn={
+                "type": "composable",
                 "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT)},
                 "atten": {"law": "prevot_smc", key: Uniform(0.0, 1.0)},
                 "all_params": Fixed(DEFAULT),
@@ -575,6 +598,7 @@ class TestAGNEbvMigration:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             agn={
+                "type": "composable",
                 "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT)},
                 "atten": {"law": "prevot_smc", "ebv": Uniform(0.0, 1.0)},
                 "all_params": Fixed(DEFAULT),
@@ -642,6 +666,7 @@ class TestAGNComplexScenarios:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             agn={
+                "type": "composable",
                 "disc": {"type": "grahsp_sbpl", "all_params": Fixed(DEFAULT)},
                 "torus": {"type": "grahsp", "all_params": Fixed(DEFAULT)},
                 "nlr": {"type": "grahsp", "all_params": Fixed(DEFAULT)},
@@ -664,6 +689,7 @@ class TestAGNComplexScenarios:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             agn={
+                "type": "composable",
                 "disc": {"type": "grahsp_sbpl", "all_params": Fixed(DEFAULT)},
                 "nlr": {"type": "none", "all_params": Fixed(DEFAULT)},
                 "blr": {"type": "none", "all_params": Fixed(DEFAULT)},
@@ -684,7 +710,7 @@ class TestAGNComplexScenarios:
         """Empty agn dict: all blocks default to 'none'."""
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            agn={},
+            agn={"type": "composable"},
             redshift=Fixed(0.1),
         )
         assert params.agn_model == "composable"
@@ -714,6 +740,7 @@ class TestAGNCrossLevelPlacement:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             agn={
+                "type": "composable",
                 "disc": {"type": "qsogen", "all_params": Fixed(DEFAULT), "agn_log_lbol": supplied},
                 "torus": {"type": "none"},
                 "nlr": {"type": "none"},
@@ -738,6 +765,7 @@ class TestAGNCrossLevelPlacement:
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
                 agn={
+                    "type": "composable",
                     "all_params": Fixed(DEFAULT),
                     "tau_skirtor": 7.5,  # Wrong level! Should be in torus={...}
                     "disc": {"type": "qsogen", "all_params": Fixed(DEFAULT)},
@@ -756,6 +784,7 @@ class TestAGNCrossLevelPlacement:
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
                 agn={
+                    "type": "composable",
                     "agn_log_lbol": Uniform(9.42, 13.42),
                     "disc": {
                         "type": "qsogen",
@@ -778,6 +807,7 @@ class TestAGNCrossLevelPlacement:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             agn={
+                "type": "composable",
                 "disc": {
                     "type": "qsogen",
                     "all_params": Fixed(DEFAULT),
@@ -821,7 +851,7 @@ class TestUniversalKeyValidator:
             ("igm", {"type": "madau", "typo_igm_key": 1}),
             (
                 "radio",
-                {"sf": {"type": "none"}, "synth_radio_key": 1},
+                {"sf": {"type": "none"}, "agn": {"type": "none"}, "synth_radio_key": 1},
             ),  # composable, not legacy
             ("xray", {"type": "none", "typo_xray_key": 1}),
         ],
@@ -852,6 +882,7 @@ class TestUniversalKeyValidator:
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
                 agn={
+                    "type": "composable",
                     "disc": {
                         "type": "qsogen",
                         "all_params": Fixed(DEFAULT),
@@ -873,6 +904,7 @@ class TestUniversalKeyValidator:
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
                 agn={
+                    "type": "composable",
                     "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT), "tau_skirto": 5.0},
                     "disc": {"type": "qsogen", "all_params": Fixed(DEFAULT)},
                     "nlr": {"type": "none"},
@@ -1232,6 +1264,7 @@ class TestAGNSubblockStrictness:
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
                 agn={
+                    "type": "composable",
                     "disc": {"type": "powerlaw", "all_params": Fixed(DEFAULT)},
                     "tau_skirtor": Uniform(3, 11),  # Wrong level!
                 },
@@ -1244,6 +1277,7 @@ class TestAGNSubblockStrictness:
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
                 agn={
+                    "type": "composable",
                     "disc": {"type": "powerlaw", "all_params": Fixed(DEFAULT)},
                     "tau_skirtor": Uniform(3, 11),
                 },
@@ -1260,6 +1294,7 @@ class TestAGNSubblockStrictness:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             agn={
+                "type": "composable",
                 "disc": {"type": "powerlaw", "all_params": Fixed(DEFAULT)},
                 "torus": {
                     "type": "skirtor",
@@ -1278,6 +1313,7 @@ class TestAGNSubblockStrictness:
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
                 agn={
+                    "type": "composable",
                     "disc": {"type": "powerlaw", "all_params": Fixed(DEFAULT)},
                     "nlr_cf": Uniform(0.01, 0.5),  # nlr param at wrong level
                 },
@@ -1290,6 +1326,7 @@ class TestAGNSubblockStrictness:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             agn={
+                "type": "composable",
                 "disc": {"type": "powerlaw", "all_params": Fixed(DEFAULT)},
                 "log_lbol": Uniform(9.42, 13.42),  # Shared param at agn level is OK
             },
@@ -1304,6 +1341,7 @@ class TestAGNSubblockStrictness:
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
                 agn={
+                    "type": "composable",
                     "disc": {"type": "powerlaw", "all_params": Fixed(DEFAULT)},
                     "tau_skirtor": Uniform(3, 11),  # torus param
                     "nlr_cf": Uniform(0.01, 0.5),  # nlr param

@@ -147,7 +147,7 @@ def _build(ssp, dust_atten):
         ssp,
         sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
         dust_attenuation=dust_atten,
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         dust_emission={"type": "none"},
         redshift=Fixed(1.0),
         approx=None,

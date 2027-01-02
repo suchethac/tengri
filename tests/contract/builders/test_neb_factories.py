@@ -32,8 +32,11 @@ def test_cue_signature_lists_canonical_short_params() -> None:
 
 
 def test_cb19_signature_is_a_superset_of_cue() -> None:
-    """CB19 adds extra knobs (co, dno, hbfrac, log_nH) on top of Cue's set."""
-    cue_params = set(inspect.signature(builders.neb.cue).parameters)
+    """CB19 adds extra knobs (co, dno, hbfrac, log_nH) on top of Cue's parameters.
+
+    ``ionizing_combine`` names one of Cue's own models, not a parameter.
+    """
+    cue_params = set(inspect.signature(builders.neb.cue).parameters) - {"ionizing_combine"}
     cb19_params = set(inspect.signature(builders.neb.cb19).parameters)
     assert cue_params.issubset(cb19_params), (
         f"CB19 should be a superset of Cue. Cue-only: {cue_params - cb19_params}"
@@ -43,14 +46,21 @@ def test_cb19_signature_is_a_superset_of_cue() -> None:
 
 
 def test_cloudy_borrows_cue_signature() -> None:
-    """Cloudy shares ``_NEBULAR_PARAMS`` with Cue; signature must match."""
-    cue_params = set(inspect.signature(builders.neb.cue).parameters)
+    """Cloudy shares ``_NEBULAR_PARAMS`` with Cue; parameters must match.
+
+    ``ionizing_combine`` names one of Cue's own models, not a parameter.
+    """
+    cue_params = set(inspect.signature(builders.neb.cue).parameters) - {"ionizing_combine"}
     cloudy_params = set(inspect.signature(builders.neb.cloudy).parameters)
     assert cue_params == cloudy_params
 
 
 def test_default_call_returns_canonical_shape() -> None:
-    assert builders.neb.cue() == {"type": "cue", "all_params": Fixed(DEFAULT)}
+    assert builders.neb.cue(ionizing_combine="per_age") == {
+        "type": "cue",
+        "ionizing_combine": "per_age",
+        "all_params": Fixed(DEFAULT),
+    }
     assert builders.neb.none() == {"type": "none", "all_params": Fixed(DEFAULT)}
 
 
@@ -58,7 +68,7 @@ def test_per_param_override_round_trips_to_free() -> None:
     """An explicit Distribution on a nebular param must surface as FREE."""
     spec = parse_groups(
         sfh={"type": "dpl"},
-        neb=builders.neb.cue(fesc=Uniform(0.0, 0.5)),
+        neb=builders.neb.cue(fesc=Uniform(0.0, 0.5), ionizing_combine="per_age"),
         redshift=Fixed(0.1),
     )
     assert "neb_fesc" in spec.free_params
@@ -66,7 +76,7 @@ def test_per_param_override_round_trips_to_free() -> None:
 
 def test_typo_rejection_lists_valid_names() -> None:
     with pytest.raises(TypeError, match="cue") as exc:
-        builders.neb.cue(fes=Uniform(0.0, 0.5))  # typo for 'fesc'
+        builders.neb.cue(fes=Uniform(0.0, 0.5), ionizing_combine="per_age")  # typo for 'fesc'
     msg = str(exc.value)
     assert "fes" in msg
     assert "fesc" in msg

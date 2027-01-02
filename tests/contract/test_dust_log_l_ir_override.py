@@ -313,7 +313,11 @@ def test_l_absorbed_unaffected_by_override_wg00(ssp):
 
 def test_radio_follows_the_override(ssp):
     """A radio-enabled build's SED must move when the declared budget moves."""
-    radio = {"sf": {"type": "bell2003"}, "all_params": Fixed(DEFAULT)}
+    radio = {
+        "sf": {"type": "bell2003"},
+        "agn": {"type": "powerlaw"},
+        "all_params": Fixed(DEFAULT),
+    }
     m_plain = _build(ssp, emission_type="dale2014_cigale", radio=radio)
     m_over = _build(ssp, emission_type="dale2014_cigale", log_l_ir=13.0, radio=radio)
     state_plain = m_plain.predict_state({})
@@ -461,7 +465,11 @@ def test_band_response_fast_path_survives_free_override(ssp_real, declaration, e
             observation=obs,
             approx=approx,
             sfh={"all_params": Fixed(DEFAULT)},
-            dust_attenuation={"law": "calzetti", "all_params": Fixed(DEFAULT)},
+            dust_attenuation={
+                "type": "two_component",
+                "law": "calzetti",
+                "all_params": Fixed(DEFAULT),
+            },
             dust_emission={
                 "type": emission_type,
                 "log_L_ir": log_l_ir,
@@ -492,7 +500,11 @@ def test_dh02_band_response_fast_path_disabled_after_shape_tracking(ssp_real, de
         observation=obs,
         approx=WavePrecomp(),
         sfh={"all_params": Fixed(DEFAULT)},
-        dust_attenuation={"law": "calzetti", "all_params": Fixed(DEFAULT)},
+        dust_attenuation={
+            "type": "two_component",
+            "law": "calzetti",
+            "all_params": Fixed(DEFAULT),
+        },
         dust_emission={"type": "dh02_ce01", "log_L_ir": log_l_ir, "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.0),
     )
@@ -520,7 +532,11 @@ def test_bosa_band_response_stays_disabled_regardless_of_override(ssp_real, decl
         observation=obs,
         approx=WavePrecomp(),
         sfh={"all_params": Fixed(DEFAULT)},
-        dust_attenuation={"law": "calzetti", "all_params": Fixed(DEFAULT)},
+        dust_attenuation={
+            "type": "two_component",
+            "law": "calzetti",
+            "all_params": Fixed(DEFAULT),
+        },
         dust_emission={"type": "bosa", "log_L_ir": log_l_ir, "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.0),
     )

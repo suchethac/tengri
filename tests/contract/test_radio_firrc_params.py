@@ -78,7 +78,10 @@ class TestFirrcGrammar:
     def test_delv_per_param_free(self):
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            radio={"sf": {"type": "delvecchio2021", "delv_q0": Uniform(2.4, 3.1)}},
+            radio={
+                "agn": {"type": "powerlaw"},
+                "sf": {"type": "delvecchio2021", "delv_q0": Uniform(2.4, 3.1)},
+            },
             redshift=Fixed(0.1),
         )
         assert "radio_delv_q0" in params.free_params
@@ -86,7 +89,10 @@ class TestFirrcGrammar:
     def test_mcch_per_param_free(self):
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            radio={"sf": {"type": "mccheyne2022", "mcch_q0": Uniform(1.5, 2.5)}},
+            radio={
+                "agn": {"type": "powerlaw"},
+                "sf": {"type": "mccheyne2022", "mcch_q0": Uniform(1.5, 2.5)},
+            },
             redshift=Fixed(0.1),
         )
         assert "radio_mcch_q0" in params.free_params
@@ -94,7 +100,10 @@ class TestFirrcGrammar:
     def test_full_name_also_accepted(self):
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            radio={"sf": {"type": "delvecchio2021", "radio_delv_q0": Uniform(2.4, 3.1)}},
+            radio={
+                "agn": {"type": "powerlaw"},
+                "sf": {"type": "delvecchio2021", "radio_delv_q0": Uniform(2.4, 3.1)},
+            },
             redshift=Fixed(0.1),
         )
         assert "radio_delv_q0" in params.free_params
@@ -103,7 +112,10 @@ class TestFirrcGrammar:
         """The symmetric radio={'agn': {...}} sub-block frees DPL knobs."""
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            radio={"agn": {"type": "dpl", "alpha_thin": Uniform(-1.5, 0.0)}},
+            radio={
+                "sf": {"type": "bell2003"},
+                "agn": {"type": "dpl", "alpha_thin": Uniform(-1.5, 0.0)},
+            },
             # An AGN must be in the build: the radio AGN jet reads nothing without one (#3750).
             agn={
                 "type": "composable",
@@ -120,7 +132,10 @@ class TestFirrcGrammar:
         with pytest.raises(ValueError, match="Unknown key 'delv_q00'"):
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                radio={"sf": {"type": "delvecchio2021", "delv_q00": Uniform(2.0, 3.0)}},
+                radio={
+                    "agn": {"type": "powerlaw"},
+                    "sf": {"type": "delvecchio2021", "delv_q00": Uniform(2.0, 3.0)},
+                },
                 redshift=Fixed(0.1),
             )
 
@@ -128,7 +143,10 @@ class TestFirrcGrammar:
         """Freeing a delv coeff leaves the mcch coeffs fixed (and vice versa)."""
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            radio={"sf": {"type": "delvecchio2021", "delv_q0": Uniform(2.4, 3.1)}},
+            radio={
+                "agn": {"type": "powerlaw"},
+                "sf": {"type": "delvecchio2021", "delv_q0": Uniform(2.4, 3.1)},
+            },
             redshift=Fixed(0.1),
         )
         freed = [n for n in params.free_params if n.startswith("radio_")]
@@ -159,7 +177,7 @@ class TestFirrcSlopeDegeneracyGuard:
         with pytest.warns(RadioFIRRCDegeneracyWarning, match="degenerate"):
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                radio={"sf": radio_sf},
+                radio={"agn": {"type": "powerlaw"}, "sf": radio_sf},
                 redshift=Fixed(0.1),
             )
 
@@ -173,7 +191,10 @@ class TestFirrcSlopeDegeneracyGuard:
             warnings.simplefilter("error", RadioFIRRCDegeneracyWarning)
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                radio={"sf": {"type": "delvecchio2021", "delv_q0": Uniform(2.4, 3.1)}},
+                radio={
+                    "agn": {"type": "powerlaw"},
+                    "sf": {"type": "delvecchio2021", "delv_q0": Uniform(2.4, 3.1)},
+                },
                 redshift=Fixed(0.1),
             )
 
@@ -186,7 +207,7 @@ class TestFirrcSlopeDegeneracyGuard:
             warnings.simplefilter("error", RadioFIRRCDegeneracyWarning)
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                radio={"sf": {"type": "delvecchio2021"}},
+                radio={"agn": {"type": "powerlaw"}, "sf": {"type": "delvecchio2021"}},
                 redshift=Fixed(0.1),
             )
 
@@ -200,7 +221,10 @@ class TestFirrcSlopeDegeneracyGuard:
             warnings.simplefilter("ignore", RadioFIRRCDegeneracyWarning)
             params = parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                radio={"sf": {"type": "mccheyne2022", "mcch_mass_slope": Uniform(-0.5, 0.0)}},
+                radio={
+                    "agn": {"type": "powerlaw"},
+                    "sf": {"type": "mccheyne2022", "mcch_mass_slope": Uniform(-0.5, 0.0)},
+                },
                 redshift=Fixed(0.1),
             )
         # The param is still freed — the guard only warns, never blocks.
@@ -223,7 +247,7 @@ class TestFirrcBuilderGrammar:
         assert sf["type"] == "delvecchio2021"
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            radio={"sf": sf},
+            radio={"agn": {"type": "powerlaw"}, "sf": sf},
             redshift=Fixed(0.1),
         )
         assert "radio_delv_q0" in params.free_params
@@ -235,7 +259,7 @@ class TestFirrcBuilderGrammar:
         assert agn["type"] == "dpl"
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            radio={"agn": agn},
+            radio={"sf": {"type": "bell2003"}, "agn": agn},
             # An AGN must be in the build: the radio AGN jet reads nothing without one (#3750).
             agn={
                 "type": "composable",
@@ -262,7 +286,10 @@ class TestFirrcBuilderGrammar:
                 "tau_diff": Fixed(0.0),
                 "all_params": Fixed(DEFAULT),
             },
-            radio={"sf": builders.radio.sf.mccheyne2022(mcch_q0=Uniform(1.5, 2.5))},
+            radio={
+                "agn": {"type": "powerlaw"},
+                "sf": builders.radio.sf.mccheyne2022(mcch_q0=Uniform(1.5, 2.5)),
+            },
             redshift=Fixed(0.3),
         )
         assert "radio_mcch_q0" in model.spec.free_params
@@ -354,7 +381,7 @@ class TestFirrcEndToEnd:
             ssp_data=synthetic_ssp_wide,
             sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
             dust_attenuation=_DUST0,
-            radio={"sf": {"type": "delvecchio2021"}},
+            radio={"agn": {"type": "powerlaw"}, "sf": {"type": "delvecchio2021"}},
             redshift=Fixed(0.5),
         )
         assert model.spec.radio_sfr_mode == "delvecchio2021"
@@ -367,7 +394,10 @@ class TestFirrcEndToEnd:
             ssp_data=synthetic_ssp_wide,
             sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
             dust_attenuation=_DUST0,
-            radio={"sf": {"type": "delvecchio2021", "delv_q0": Uniform(2.4, 3.1)}},
+            radio={
+                "agn": {"type": "powerlaw"},
+                "sf": {"type": "delvecchio2021", "delv_q0": Uniform(2.4, 3.1)},
+            },
             redshift=Fixed(0.5),
         )
         assert "radio_delv_q0" in model.spec.free_params

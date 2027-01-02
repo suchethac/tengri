@@ -180,6 +180,7 @@ def test_cue_balmer_decrement_on_float32_grid(f32_bc03):
         load_ssp_data(f32_bc03),
         neb={
             "type": "cue",
+            "ionizing_combine": "per_age",
             "neb_logU": Fixed(-2.0),
             "neb_logZ_gas": Fixed(0.0),
             "all_params": Fixed(DEFAULT),

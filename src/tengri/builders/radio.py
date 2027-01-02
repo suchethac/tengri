@@ -8,7 +8,7 @@ Radio physics is decomposed into two independent axes:
 **SF synchrotron** (FIR–radio correlation):
 
 - ``none``: SF radio turned off (AGN only)
-- ``bell2003``: fixed q_IR (default)
+- ``bell2003``: fixed q_IR
 - ``bell2003_split``: AGNFITTER-RX parity mode (Bell 2003 total split
   90%/10% non-thermal/thermal; see ``components.radio.radio`` module
   docstring)
@@ -18,10 +18,10 @@ Radio physics is decomposed into two independent axes:
 **AGN radio** (jets + lobes):
 
 - ``none``: AGN radio turned off (SF only)
-- ``powerlaw``: single power-law (default)
+- ``powerlaw``: single power-law
 - ``dpl``: double power-law with aging cutoff (AGNfitter-rx)
 
-The nested-dict grammar supports independent selection:
+Both are named in the nested-dict grammar; ``'none'`` switches one off:
 
 .. code-block:: python
 
@@ -64,10 +64,8 @@ def _discover_sf_params(variant: str) -> list[str]:
         return []
     recipe = {
         "sfh": {"type": "dpl"},
-        "radio": {"sf": {"type": variant, WILDCARD_ALIAS: "FREE_PLACEHOLDER"}},
+        "radio": {"sf": {"type": variant, WILDCARD_ALIAS: FREE}, "agn": {"type": "none"}},
     }
-
-    recipe["radio"]["sf"][WILDCARD_ALIAS] = FREE
     records = recipe_parameters(recipe, free_only=False)
     return [
         short_form(rec.name, prefixes=("radio_",))
@@ -118,10 +116,8 @@ def _discover_agn_params(variant: str) -> list[str]:
         return []
     recipe = {
         "sfh": {"type": "dpl"},
-        "radio": {"agn": {"type": variant, WILDCARD_ALIAS: "FREE_PLACEHOLDER"}},
+        "radio": {"sf": {"type": "none"}, "agn": {"type": variant, WILDCARD_ALIAS: FREE}},
     }
-
-    recipe["radio"]["agn"][WILDCARD_ALIAS] = FREE
     records = recipe_parameters(recipe, free_only=False)
     return [
         short_form(rec.name, prefixes=("radio_",))

@@ -160,7 +160,10 @@ def test_radio_bell2003_lut_matches_exact(real_ssp):
     6e-3 = 3 x measured, rounded up.
     """
     obs = _tophat_observation([1e6, 1e7, 1e8], frac=0.18)
-    on = dict(dust_attenuation=_dust_att(), radio={"sf": {"type": "bell2003"}})
+    on = dict(
+        dust_attenuation=_dust_att(),
+        radio={"agn": {"type": "powerlaw"}, "sf": {"type": "bell2003"}},
+    )
     off = dict(
         dust_attenuation=_dust_att(), radio={"sf": {"type": "none"}, "agn": {"type": "none"}}
     )
@@ -265,6 +268,7 @@ def test_shock_lhalpha_lut_matches_exact(real_ssp):
     on = dict(
         neb={"type": "ssp"},
         shock={
+            "type": "mappings",
             "norm": "lhalpha",
             "log_lhalpha": Fixed(43.0),
             "velocity": Fixed(300.0),

@@ -259,7 +259,11 @@ def test_nebular_e2e(bare_ssp, obs, neb_type):
             ssp_data=bare_ssp,
             observation=obs,
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            neb={"type": neb_type, "all_params": Fixed(DEFAULT)},
+            neb={
+                "type": neb_type,
+                **({"ionizing_combine": "per_age"} if neb_type == "cue" else {}),
+                "all_params": Fixed(DEFAULT),
+            },
             dust_attenuation=_fixed_dust(),
             redshift=Fixed(0.05),
         )
@@ -309,7 +313,11 @@ def test_radio_e2e(ssp, obs, radio_agn):
         ssp_data=ssp,
         observation=obs,
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-        radio={"agn": {"type": radio_agn}, "all_params": Fixed(DEFAULT)},
+        radio={
+            "sf": {"type": "bell2003"},
+            "agn": {"type": radio_agn},
+            "all_params": Fixed(DEFAULT),
+        },
         dust_attenuation=_fixed_dust(),
         redshift=Fixed(0.05),
     )

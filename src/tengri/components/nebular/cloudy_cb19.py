@@ -307,7 +307,8 @@ def _reject_degenerate_line_ratios(ratios: np.ndarray, filepath: Path) -> None:
             "erratum, so there is currently no download route that can "
             "build this file for you.\n"
             "  2. Use a nebular backend whose shipped data varies: "
-            "neb={'type': 'cue'}, neb={'type': 'cloudy', 'grid': <path>}, or "
+            "neb={'type': 'cue', 'ionizing_combine': 'per_age'}"
+            ", neb={'type': 'cloudy', 'grid': <path>}, or "
             "neb={'type': 'ssp'} with a wNE SSP grid."
         )
 
@@ -472,7 +473,7 @@ def load_cb19_grid(
             "unpopulated pending the 3MdB team's own corrected grid and "
             "erratum, so there is currently no download route that can "
             "build this file for you. Or use a nebular backend whose "
-            "shipped data varies: neb={'type': 'cue'}, "
+            "shipped data varies: neb={'type': 'cue', 'ionizing_combine': 'per_age'}, "
             "neb={'type': 'cloudy', 'grid': <path>}, or neb={'type': 'ssp'} "
             "with a wNE SSP grid."
         )
@@ -672,7 +673,8 @@ def check_cb19_free_params(
         "download route that can build this file for you.\n"
         "  2. Pin them instead of fitting them, e.g. "
         "neb={'type': 'cb19', 'logU': Fixed(-3.0)}.\n"
-        "  3. Use a backend whose shipped grid varies: neb={'type': 'cue'}, "
+        "  3. Use a backend whose shipped grid varies: "
+        "neb={'type': 'cue', 'ionizing_combine': 'per_age'}, "
         "or neb={'type': 'cloudy', 'grid': <path>}."
     )
 

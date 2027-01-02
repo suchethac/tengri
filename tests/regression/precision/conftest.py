@@ -58,7 +58,7 @@ def build_minimal_cue_model(ssp, forward_dtype):
         ssp_data=ssp,
         observation=obs,
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(1.0),
         approx=None,
         forward_dtype=forward_dtype,

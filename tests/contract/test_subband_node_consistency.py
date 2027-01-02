@@ -103,7 +103,12 @@ def _build(convention, redshift, variant, z_band):
                 "all_params": Fixed(DEFAULT),
             },
             met={"logzsol": 0.0, "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "lyc_max_age_yr": 1.0e7},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": Fixed(DEFAULT),
+                "lyc_max_age_yr": 1.0e7,
+            },
             dust_attenuation={
                 "type": "two_component",
                 "law": "calzetti",

@@ -50,7 +50,11 @@ def test_cue_predict_paths_with_observation_attached():
                 "tau_diff": 0.05,
                 "tau_bc": 0.1,
             },
-            neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             redshift=tengri.Fixed(3.0),
         )
 

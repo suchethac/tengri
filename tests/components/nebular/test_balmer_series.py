@@ -260,12 +260,24 @@ def test_grammar_option_reaches_the_published_catalog(synthetic_ssp_wide):
             derived = model.predict_state({}).derived
         return model, np.asarray(derived["line_waves"]), np.asarray(derived["line_lums"])
 
-    _, w_def, l_def = published({"type": "cue", "all_params": Fixed(DEFAULT)})
+    _, w_def, l_def = published(
+        {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
+    )
     model_20, w_20, l_20 = published(
-        {"type": "cue", "all_params": Fixed(DEFAULT), "balmer_series_n_max": 20}
+        {
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "balmer_series_n_max": 20,
+        }
     )
     _, w_off, l_off = published(
-        {"type": "cue", "all_params": Fixed(DEFAULT), "balmer_series_n_max": None}
+        {
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "balmer_series_n_max": None,
+        }
     )
     n_native = sum(model_20._nebular_backend.weights.batched_n_lines)
     assert w_off.shape[0] == l_off.shape[0] == n_native
@@ -303,7 +315,11 @@ def test_cue_hbeta_is_case_b_and_linear_in_sfr():
                 "end_gyr": tengri.Fixed(1e-3),
             },
             met={"logzsol": tengri.Fixed(0.0)},
-            neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             dust_attenuation={"type": "none"},
             igm={"type": "none"},
             redshift=tengri.Fixed(0.1),

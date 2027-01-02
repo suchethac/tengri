@@ -76,7 +76,7 @@ def _build(ssp, approx):
             "all_params": Fixed(DEFAULT),
             "tau_diff": Uniform(0.0, 2.0),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.1),
         approx=approx,
     )
@@ -153,7 +153,12 @@ def _build_grid(ssp, z, approx):
         ssp_data=ssp,
         observation=Observation(photometry=Photometry.from_names(_BANDS)),
         sfh={"type": "delayed", "all_params": FREE, "log_total_mass": Fixed(10.0)},
-        neb={"type": "cue", "neb_logU": Uniform(-3.5, -1.0), "all_params": Fixed(DEFAULT)},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "neb_logU": Uniform(-3.5, -1.0),
+            "all_params": Fixed(DEFAULT),
+        },
         met={"logzsol": Uniform(-1.0, 0.2)},
         dust_attenuation={
             "type": "two_component",

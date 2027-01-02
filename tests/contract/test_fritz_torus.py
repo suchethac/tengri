@@ -542,6 +542,7 @@ def test_fritz_in_seds_model_build(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT), "log_total_mass": 0.0},
             met={"all_params": Fixed(DEFAULT)},
             agn={
+                "type": "composable",
                 "disc": {"type": "skirtor"},
                 "torus": {"type": torus_type},
                 "agn_log_lbol": Fixed(12.0),

@@ -336,7 +336,11 @@ def _build_chain(ssp, with_cue):
         approx=None,
     )
     if with_cue:
-        groups["neb"] = {"type": "cue", "all_params": Fixed(DEFAULT)}
+        groups["neb"] = {
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+        }
     return SEDModel.build(**groups)
 
 

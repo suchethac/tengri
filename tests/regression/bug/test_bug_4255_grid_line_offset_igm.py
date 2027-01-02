@@ -55,8 +55,8 @@ def _flux(ssp, kind, z, delta_v, igm, grid, dust="none", bands=None):
     neb = {"type": "cloudy" if kind == "cloudy" else "cue", "all_params": Fixed(DEFAULT)}
     if ssp.cloudy_grid is not None:
         neb["grid"] = ssp.cloudy_grid
-    if kind == "composite":
-        neb["ionizing_combine"] = "composite"
+    if kind != "cloudy":
+        neb["ionizing_combine"] = kind
     model = SEDModel.build(
         ssp_data=ssp.value,
         observation=Observation(photometry=Photometry.from_names(list(bands or _BANDS[z]))),

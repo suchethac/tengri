@@ -90,6 +90,7 @@ def make_factory(
     short_doc: str = "",
     bool_flags: tuple[str, ...] = (),
     flag_param_map: dict[str, str] | None = None,
+    choices: tuple[str, ...] = (),
 ) -> Callable[..., dict]:
     """Build one factory callable for a single variant.
 
@@ -115,6 +116,10 @@ def make_factory(
         Map ``short_param`` → ``flag_name``: providing the param
         auto-enables the flag. Useful for IGM where setting
         ``bubble_mpc=...`` implies ``patchy=True``.
+    choices : tuple of str, optional
+        Structural sub-keys that name a model (``ionizing_combine`` for Cue).
+        They are written into the dict when given; the parser refuses a dict
+        that lacks a required one.
     """
     flag_param_map = flag_param_map or {}
 
@@ -122,9 +127,10 @@ def make_factory(
         wildcard = _pop_wildcard(variant, kwargs)
         _validate_wildcard(variant, wildcard)
         flag_values: dict[str, bool] = {f: bool(kwargs.pop(f, False)) for f in bool_flags}
+        chosen = {c: kwargs.pop(c) for c in choices if kwargs.get(c, UNSET) is not UNSET}
         unknown = [k for k in kwargs if k not in short_params]
         if unknown:
-            valid_kwargs = [*bool_flags, *short_params]
+            valid_kwargs = [*choices, *bool_flags, *short_params]
             raise TypeError(
                 f"{variant}() got unexpected keyword arguments: {unknown}. "
                 f"Valid: {valid_kwargs}. "
@@ -137,7 +143,7 @@ def make_factory(
             if short in kwargs and kwargs[short] is not UNSET:
                 flag_values[flag] = True
 
-        out: dict[str, Any] = {"type": variant}
+        out: dict[str, Any] = {"type": variant, **chosen}
         for flag, value in flag_values.items():
             if value:
                 out[flag] = True
@@ -180,7 +186,7 @@ def make_factory(
                 annotation=bool,
             )
         )
-    for short in short_params:
+    for short in (*choices, *short_params):
         sig_params.append(
             inspect.Parameter(
                 short,
@@ -221,6 +227,9 @@ def make_factory(
             "free parameters become activatable by the parser. Defaults to "
             "``False``."
         )
+    for choice in choices:
+        lines.append(f"{choice} : str")
+        lines.append("    Model choice; the parser requires it and lists the valid names.")
     for short in short_params:
         flag_note = (
             f" (auto-enables ``{flag_param_map[short]}=True``)" if short in flag_param_map else ""

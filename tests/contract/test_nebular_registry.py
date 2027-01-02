@@ -82,7 +82,13 @@ class TestNebularRegistry:
         # contract is covered by ``test_validator_derived_from_registry``.
         expected_mode = {"none": "off", "ssp": "ssp", "cue": "cue", "cb19": "cb19"}
         for variant, mode in expected_mode.items():
-            params = parse_groups(neb={"type": variant}, redshift=Fixed(0.1))
+            params = parse_groups(
+                neb={
+                    "type": variant,
+                    **({"ionizing_combine": "per_age"} if variant == "cue" else {}),
+                },
+                redshift=Fixed(0.1),
+            )
             assert params.nebular_mode == mode, variant
 
     def test_parse_groups_rejects_unknown(self):

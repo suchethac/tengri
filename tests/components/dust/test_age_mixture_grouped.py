@@ -306,6 +306,7 @@ def _cue_model(ssp, age_mixture, lyc_fesc=False):
         dust["age_mixture"] = age_mixture
     neb = {
         "type": "cue",
+        "ionizing_combine": "per_age",
         "all_params": Fixed(DEFAULT),
         "logU": Uniform(-3.5, -1.5),
         "logZ_gas": Uniform(-1.0, 0.2),

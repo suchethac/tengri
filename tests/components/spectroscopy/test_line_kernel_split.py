@@ -169,7 +169,10 @@ def _cloudy_grid_or_skip():
 
 
 _NEB_BACKENDS = {
-    "cue": (lambda: {"type": "cue", "all_params": Fixed(DEFAULT)}, _cue_or_skip),
+    "cue": (
+        lambda: {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
+        _cue_or_skip,
+    ),
     "cloudy": (
         lambda: {"type": "cloudy", "grid": _cloudy_grid_or_skip(), "all_params": Fixed(DEFAULT)},
         lambda: None,
@@ -285,7 +288,7 @@ def test_hbeta_width_matches_instrument_only_formula():
     """
     _cue_or_skip()
     ssp = _ssp_or_skip(_MILES_BARE)
-    neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
+    neb = {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
     sigma_gas, widths = _hbeta_widths_across_sigma_v_and_library(ssp, neb, 150.0)
 
     expected = float(np.sqrt(sigma_gas**2 + 150.0**2))
@@ -403,7 +406,7 @@ def test_integrated_halpha_flux_unchanged_across_sigma_v():
     z = 0.05
     halpha_obs = _HALPHA_REST * (1.0 + z)
     wave_obs = jnp.linspace(halpha_obs - 9.0, halpha_obs + 9.0, 2000)
-    cue = {"type": "cue", "all_params": Fixed(DEFAULT)}
+    cue = {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
     model = _build_model_free_sigma_v(z, wave_obs, 5000.0, ssp, cue)
     stars = _build_model_free_sigma_v(z, wave_obs, 5000.0, ssp, {"type": "none"})
     p0 = dict(model.spec.sample(jax.random.PRNGKey(2)))

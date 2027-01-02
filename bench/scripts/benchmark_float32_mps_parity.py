@@ -277,7 +277,7 @@ def _seam_groups(DEFAULT, Fixed, Uniform):
         "tau_bc": 0.0,
     }
     dust_emission = {"type": "dale2014_cigale", "all_params": Fixed(DEFAULT)}
-    neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
+    neb = {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
     agn = {
         "type": "composable",
         "all_params": Fixed(DEFAULT),
@@ -289,7 +289,7 @@ def _seam_groups(DEFAULT, Fixed, Uniform):
     }
     radio = {"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw"}}
     xray = {"type": "simple"}
-    shock = {"frac": 0.1}
+    shock = {"type": "mappings", "frac": 0.1}
 
     groups = {"stellar_dust": dict(dust_attenuation=dust_attenuation)}
     groups["+dust IR"] = dict(groups["stellar_dust"], dust_emission=dust_emission)

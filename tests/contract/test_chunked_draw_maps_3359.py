@@ -265,7 +265,7 @@ def _build_cue_model(ssp, obs):
         observation=obs,
         approx=WavePrecomp(),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(9.0, 11.0)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(DEFAULT),
     )
 

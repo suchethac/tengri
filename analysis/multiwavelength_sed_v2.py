@@ -210,19 +210,24 @@ spec = Parameters(
     agn_frac_hot=Fixed(0.3),
     # Radio: mild radio AGN + SF synchrotron
     radio=True,
+    radio_sfr_mode="bell2003",
+    radio_agn_model="powerlaw",
     radio_loudness=Fixed(1.5),
     radio_q_ir=Fixed(2.64),
     radio_alpha_sf=Fixed(0.8),
     radio_alpha_agn=Fixed(0.7),
     # X-ray: XRBs + AGN corona (pipeline uses xray_total)
     xray=True,
+    xray_model="yang20",
     # Shocked ISM emission (low-level; ISM shock_frac=0.02 of L_ir)
     shock=True,
+    shock_model="mappings",
     shock_frac=Fixed(0.02),
     shock_velocity=Fixed(200.0),
     shock_log_density=Fixed(1.0),
     # Nebular: Cue neural emulator driven from SSP ionizing-photon flux
     nebular_cue=True,
+    cue_ionizing_combine="per_age",
     redshift=Fixed(0.0),
 )
 

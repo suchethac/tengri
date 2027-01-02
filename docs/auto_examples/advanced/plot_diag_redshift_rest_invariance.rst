@@ -94,7 +94,7 @@ is the largest difference from the z = 0 SED, relative to that SED's peak.
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "tau_bc": 0.3,
         },
-        neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": tengri.Fixed(tengri.DEFAULT)},
         redshift=tengri.Uniform(0.0, 5.0),
     )
 

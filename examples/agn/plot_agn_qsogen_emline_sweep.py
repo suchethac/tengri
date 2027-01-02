@@ -59,6 +59,7 @@ for lbol in log_lbol_values:
         sfh=SFH,
         dust_attenuation=DUST,
         agn={
+            "type": "composable",
             "disc": {"type": "qsogen", "all_params": tengri.Fixed(tengri.DEFAULT)},
             "nlr": {"type": "none", "all_params": tengri.Fixed(tengri.DEFAULT)},
             "blr": {"type": "qsogen", "all_params": tengri.Fixed(tengri.DEFAULT)},

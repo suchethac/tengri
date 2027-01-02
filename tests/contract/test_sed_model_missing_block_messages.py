@@ -117,7 +117,7 @@ def test_named_cue_configuration_gives_line_fluxes(ssp):
         observation=obs,
         sfh=_SFH,
         redshift=Fixed(0.2),
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
     )
     flux = np.asarray(
         model.predict_line_fluxes(
