@@ -201,6 +201,8 @@ def _fit_one_seed(model, forward, *, seed, snr, key_offset):
         # The default recipe's warmup. 100 left the unprofiled chain under-adapted on
         # the sparse model (pooled KS 0.049 at 100 vs 0.026 at 150, same draws).
         n_warmup=150,
+        # Fixed, not the default: at 200 draws the p-value moves a lot with the random draws.
+        n_burnin=0,
         n_samples=200,
         n_chains=1,
     )

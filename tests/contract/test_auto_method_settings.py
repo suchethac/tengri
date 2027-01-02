@@ -94,5 +94,8 @@ def test_a_user_section_named_after_the_dispatcher_wins(fitter, method, tmp_path
     assert settings["n_samples"] == 50
     assert settings["n_warmup"] == 70
     assert settings["n_chains"] == 4
-    # The evaluation count reads the same settings: kept draws plus warmup, per chain.
-    assert likelihood_evaluations(method, {}, n_dim=1) == before * (50 + 70) // (2000 + 1000)
+    # The evaluation count reads the same settings: kept draws, warmup and the
+    # packaged burn-in, per chain.
+    assert likelihood_evaluations(method, {}, n_dim=1) == before * (50 + 70 + 100) // (
+        2000 + 1000 + 100
+    )

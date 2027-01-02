@@ -56,7 +56,7 @@ NIFTy is the computational library implementing geoVI; the `vi` method uses its 
 
 | Problem | D | Recommended | Fallback |
 |---------|--:|-------------|----------|
-| Photometry, parametric SFH (the default) | 7-12 | `mcmc_nuts` (4 chains x 1000 + 2000, mass profiled, dense metric) | `mcmc_nuts` |
+| Photometry, parametric SFH (the default) | 7-12 | `mcmc_nuts` (4 chains x 1000 warmup + 100 burn-in + 2000 draws, mass profiled, dense metric) | `mcmc_nuts` |
 | Smooth SFH, few bands | ~7 | `vi` (15 iter) | `mcmc_raytrace` |
 | Stochastic SFH, photometry | ~137 | `vi` (15 iter) | `vi_linear` (20 iter) |
 | Stochastic SFH, spectrum | ~200 | `vi_linear` (20 iter) | `vi` (25 iter) |
@@ -69,13 +69,15 @@ The default budget does not guarantee convergence: check `result.rhat()` and
 `result.effective_sample_size()` before quoting intervals. The bar used below is R-hat < 1.01,
 minimum ESS > 400 and divergences <= 1% (#3871).
 
-A plain `fit()` with nothing overridden passes this bar on 11 of 12 seeds of one `dpl` mock (12
-photometry bands, GALEX to WISE, signal-to-noise 30; lowest min ESS 680). In the twelfth, one of
-the four chains stayed in a corner of the prior for the whole run: R-hat is 2.84, 8.6% of the draws
-diverged, and the fit warns. All twelve fits also warn about a low E-BFMI, because the first draws
-of each chain, on the way in from its starting point, are kept (#4692). They move medians by at
-most 0.02 sigma here; `n_burnin=100` discards them. No other history was measured with `fit()` at
-this budget except `tsnorm`: 6 of 30 seeds of one mock galaxy miss the bar.
+A plain `fit()` with nothing overridden passes this bar on 10 of 12 seeds of one `dpl` mock (12
+photometry bands, GALEX to WISE, signal-to-noise 30; lowest min ESS 644). In one of the other two,
+one of the four chains stayed in a corner of the prior for the whole run (R-hat 10.5); in the other,
+R-hat is 1.10 and 1.9% of the draws diverged. Both fits warn. The 100 burn-in steps discard each
+chain's way in from its starting point (#4692): the lowest E-BFMI of the twelve fits is 0.86. With
+`n_burnin=0` it is below 0.3 in 11 of 12 fits, down to 0.03, and 7 of 12 pass the bar. Burn-in does
+not free a stuck chain.
+No other history was measured with `fit()` at this budget. `tsnorm` was measured without burn-in: 6
+of 30 seeds of one mock galaxy miss the bar.
 
 The previous default, 4 chains x (500 + 1000), was measured on more histories. A plain `fit()` at
 that budget, on a 12-band photometry mock (GALEX to WISE, signal-to-noise 30), passed:
@@ -102,7 +104,7 @@ model = SEDModel(spec, ssp)
 fitter = Fitter(model, data, noise)
 
 # Simple: the default is mcmc_nuts -- four NUTS chains, 1000 warmup steps,
-# no separate burn-in, 2000 draws, on the mass-profiled posterior with a dense
+# 100 burn-in steps, 2000 draws, on the mass-profiled posterior with a dense
 # metric. Export
 # TENGRI_HOST_DEVICES=4 before importing tengri to pmap the chains.
 result = fitter.run()
