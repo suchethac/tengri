@@ -187,8 +187,8 @@ def profiled(
     Examples
     --------
     >>> @profiled("dust_atten", source="jit")
-    ... def dust_fn(wave, ages, tau_bc, tau_diff):
-    ...     return two_component_dust(wave, ages, tau_bc, tau_diff)
+    ... def dust_fn(wave, younger_fraction, tau_bc, tau_diff):
+    ...     return two_component_dust(wave, younger_fraction, tau_bc, tau_diff)
     """
 
     def decorator(fn: Callable) -> Callable:
