@@ -880,6 +880,15 @@ def _log_qion_of_groups(spec, total, wave_ion, log_nion) -> jnp.ndarray:
     return jnp.where(live, log_nion + log_i - log_i_all, -99.0)
 
 
+def _lyc_k_factor(neb_fesc, neb_fdust_frac) -> jnp.ndarray:
+    """CIGALE k-factor (Inoue 2011): nebular emission left after LyC escape and dust absorption.
+
+    ``neb_fdust_frac`` is the dust share of the photons that do not escape (#2436).
+    """
+    _, f_dust, _ = lyc_shares(neb_fesc, neb_fdust_frac)
+    return lyc_dust_escape_factor(neb_fesc, f_dust)
+
+
 def _effective_gas_logno(p: dict, nitrogen: str = "absolute") -> jnp.ndarray:
     """The absolute [N/O] fed to the network (#2693).
 
@@ -2027,6 +2036,7 @@ class CueBackend(NebularBackendDefaults):
         # Both the HII and the DIG query reach the network through here (#3683).
 
         _default_gas_logz = neb_logZ_gas - _LOG10_ZSUN if neb_logZ_gas is not None else 0.0
+        ionspec = self._IONSPEC_DEFAULTS
         return dict(
             # Both the HII and the DIG query reach the network through here (#3683).
             gas_logu=_gas_logu,
@@ -2035,13 +2045,19 @@ class CueBackend(NebularBackendDefaults):
             gas_logno=gas_logno,
             gas_logco=gas_logco,
             gas_logqion=_pick("gas_logqion", gas_logqion, self.default_gas_logqion),
-            ionspec_index1=_pick("ionspec_index1", ionspec_index1, 19.7),
-            ionspec_index2=_pick("ionspec_index2", ionspec_index2, 5.3),
-            ionspec_index3=_pick("ionspec_index3", ionspec_index3, 1.6),
-            ionspec_index4=_pick("ionspec_index4", ionspec_index4, 0.6),
-            ionspec_logLratio1=_pick("ionspec_logLratio1", ionspec_logLratio1, 3.9),
-            ionspec_logLratio2=_pick("ionspec_logLratio2", ionspec_logLratio2, 0.01),
-            ionspec_logLratio3=_pick("ionspec_logLratio3", ionspec_logLratio3, 0.2),
+            ionspec_index1=_pick("ionspec_index1", ionspec_index1, ionspec["ionspec_index1"]),
+            ionspec_index2=_pick("ionspec_index2", ionspec_index2, ionspec["ionspec_index2"]),
+            ionspec_index3=_pick("ionspec_index3", ionspec_index3, ionspec["ionspec_index3"]),
+            ionspec_index4=_pick("ionspec_index4", ionspec_index4, ionspec["ionspec_index4"]),
+            ionspec_logLratio1=_pick(
+                "ionspec_logLratio1", ionspec_logLratio1, ionspec["ionspec_logLratio1"]
+            ),
+            ionspec_logLratio2=_pick(
+                "ionspec_logLratio2", ionspec_logLratio2, ionspec["ionspec_logLratio2"]
+            ),
+            ionspec_logLratio3=_pick(
+                "ionspec_logLratio3", ionspec_logLratio3, ionspec["ionspec_logLratio3"]
+            ),
         )
 
     def effective_log_no(self, **kwargs) -> jnp.ndarray:
@@ -2068,14 +2084,7 @@ class CueBackend(NebularBackendDefaults):
         """Low-level line prediction from resolved param dict."""
         weights = template_data if template_data is not None else self.weights
         wav, lum = self._predict_emulator(p, predict_all_lines, weights)
-        # Apply nebular emission scaling from ionizing photon loss.
-        # Following CIGALE nebular.py, use the k-factor (Inoue 2011) which
-        # accounts for both escape fraction and dust absorption via the
-        # recombination coefficient ratio alpha_1 / alpha_B. #2436: the
-        # absolute f_dust share is derived from neb_fdust_frac (fraction of
-        # the NON-escaping budget) via the one shared lyc_shares helper.
-        _, _f_dust, _ = lyc_shares(neb_fesc, neb_fdust_frac)
-        k = lyc_dust_escape_factor(neb_fesc, _f_dust)
+        k = _lyc_k_factor(neb_fesc, neb_fdust_frac)
         lum = lum * k
         # Apply Lyα-specific resonant scattering escape via the shared helper.
         # This multiplies Lyα by neb_fesc_lya after k_factor was already applied.
@@ -2712,12 +2721,7 @@ class CueBackend(NebularBackendDefaults):
             ionspec_logLratio3=ionspec_logLratio3,
         )
         cont_wav, cont_lum = self._forward_continuum(p)
-        # Apply CIGALE nebular emission scaling factor (k) accounting for both
-        # ionizing photon escape (neb_fesc) and dust absorption (the absolute
-        # f_dust share, #2436: lyc_shares(neb_fesc, neb_fdust_frac)[1]).
-        # The k-factor applies the recombination coefficient ratio (alpha_1/alpha_B).
-        _, _f_dust, _ = lyc_shares(neb_fesc, neb_fdust_frac)
-        k = lyc_dust_escape_factor(neb_fesc, _f_dust)
+        k = _lyc_k_factor(neb_fesc, neb_fdust_frac)
         return cont_wav, cont_lum * k
 
     def predict_nebular_sed(
@@ -2940,12 +2944,8 @@ class CueBackend(NebularBackendDefaults):
 
         # Continuum (same resolved params: no double computation)
         cont_wav, cont_lum = self._forward_continuum(p, template_data=template_data)
-        # Apply CIGALE nebular emission scaling factor (k) accounting for both
-        # ionizing photon escape (neb_fesc) and dust absorption (the absolute
-        # f_dust share, #2436: lyc_shares(neb_fesc, neb_fdust_frac)[1]).
         # The k-factor applies to both continuum and lines per CIGALE nebular.py.
-        _, _f_dust, _ = lyc_shares(neb_fesc, neb_fdust_frac)
-        k = lyc_dust_escape_factor(neb_fesc, _f_dust)
+        k = _lyc_k_factor(neb_fesc, neb_fdust_frac)
         cont_lum = cont_lum * k
 
         # Interpolate continuum onto SSP grid; past the emulator's last node (1e8 Å)

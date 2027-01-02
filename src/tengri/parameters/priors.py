@@ -129,9 +129,8 @@ class Distribution:
         registry default without an explicit user-supplied value.
 
         Returns None if no default was registered at construction. Downstream
-        code (``parameters/groups.py``) raises ``ParameterDefaultMissingError``
-        if a registry entry is converted to ``Fixed`` via the ``'*': Fixed(DEFAULT)``
-        wildcard but the distribution carries no default.
+        code (``parameters/groups.py``) then emits a ``UserWarning`` and uses the
+        prior midpoint when the parameter is set to ``Fixed(DEFAULT)``.
 
         For ``Fixed(value)``, ``default`` is the value itself: see
         ``Fixed.default``.

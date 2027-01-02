@@ -3674,6 +3674,9 @@ def resolve_sfh(
             # public parameter, so _build_component_kw's pub_to_internal
             # filtering never sees it and it is forwarded by name.
             kw_i["age_universe_yr"] = kw["age_universe_yr"]
+        if fn_i is periodic and "cell_mean" in kw:
+            # The light integral asks for cell means (#4773); not a declared parameter.
+            kw_i["cell_mean"] = kw["cell_mean"]
         return kw_i
 
     def member_knots_yr(kw):
@@ -3772,10 +3775,11 @@ def compute_field_gp(
     Returns
     -------
     gp_x : array, shape (n_grid,)
-        GP realization sampled on the log-age grid. The draw defines the SFR at
-        these lookback nodes; the history between nodes is the linear
-        interpolation of the draw (edge-clamped outside), and both age kernels
-        (``'cic'`` and ``'dsps'``) integrate that one function.
+        GP realization sampled on the log-age grid. The draw defines the
+        modulation ``exp(gp_x - k0_half)`` of the mean history at these lookback
+        nodes. Between nodes the modulation is interpolated linearly in lookback
+        age (edge-clamped outside); the mean history is evaluated at every age.
+        Both age kernels (``'cic'`` and ``'dsps'``) integrate that product.
     k0_half : float
         Lognormal bias correction K(0)/2 so ``exp(gp_x - k0_half)`` is
         mean-preserving. For ``drw`` this is ``(psd_sigma * ln10)^2 / 2``.

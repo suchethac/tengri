@@ -25,6 +25,10 @@ import numpy
 LN10 = 2.302585092994046
 LOG10_4PI = math.log10(4.0 * math.pi)  # ~1.09921
 
+# Floor for safe division: far below any physical magnitude in Msun, erg/s or photons/s, and
+# inside the float32 range.
+FLOOR_TINY = 1e-30
+
 
 def representable_floor(value: float) -> float:
     """Raise a guard floor to the working dtype's smallest normal if it is below it.

@@ -39,7 +39,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri.components.lyc import LYMAN_LIMIT_AA, edge_trapezoid
-from tengri.components.nebular._constants import _C_AA, _H_PLANCK
+from tengri.components.nebular._constants import _C_AA, _H_PLANCK, MAX_NEB_LOG_AGE
 from tengri.config.exceptions import ConfigError
 from tengri.utils.blas_threads import single_thread_blas
 from tengri.utils.host_array import host_array
@@ -552,14 +552,6 @@ def fit_ionizing_spectrum(
         "log_seglum": log_L,
     }
 
-
-#: log10(age/yr) of 100 Myr. Ages up to here are always fitted bin by bin; older ages
-#: are counted (by default) from the thinned fits described at
-#: :data:`MAX_OLD_FITS_PER_METALLICITY`. It is also the cutoff the former hard age cut
-#: used, ``neb={'type': 'cue', 'lyc_max_age_yr': 1e8}``. Lives in :mod:`ionizing_spectrum`
-#: rather than :mod:`cue` to avoid a circular import (``cue`` already depends on this
-#: module).
-MAX_NEB_LOG_AGE: float = 8.0  # 100 Myr
 
 #: Value of ``neb={'type': 'cue', 'lyc_max_age_yr': ...}`` that counts every stellar age.
 LYC_ALL_AGES: str = "all"

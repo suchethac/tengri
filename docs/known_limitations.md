@@ -126,6 +126,23 @@ warns when that error is large enough to move the posterior, and names the band
 and the corner. A galaxy whose data resemble a steep, dusty corner gets the
 warning; a fit whose prior merely reaches that corner does not.
 
+### Emission lines on a coarse wavelength grid
+
+`pred.rest_sed()` holds each emission line in the cells of the model's own wavelength grid,
+which is the grid of the stellar library. The integral over frequency,
+$\int L_\nu\,d\nu$, returns the line's luminosity to round-off on every grid. The
+integral over wavelength, $\int L_\lambda\,d\lambda$ with the trapezoid rule, does so only
+where neighboring cells have similar widths. Measured on eight stellar grids with the lines of
+the Cue table at 100 km/s, every optical line (3700 to 7000 Å) agrees within 3e-5. On the
+MILES grid two ultraviolet lines near 1660 Å are off by 0.2 %. On
+`bc03_pdva_stelib_chabrier` and `bpss_stars_c3k_a_chabrier` most lines beyond 10 µm are
+off by more than 0.1 %, and the worst, at 10.5 µm, by a factor of two. On
+`bc03_miles_from_bagpipes` and `pgny_mist_c3k_chabrier` several lines between 1.0 and
+1.3 µm and most beyond 12 µm are off by more than 0.1 %, the worst by 17 % at 158 µm.
+For a line's flux use `model.predict_line_fluxes(params)`, and for a band
+`model.predict_photometry(params)`: neither reads the line off this grid. This section
+does not cover `pred.spectrum()`.
+
 ## Inference backends
 
 Each backend is tagged `primary` or `experimental`. Experimental backends
