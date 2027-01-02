@@ -1109,15 +1109,16 @@ def _warn_dead_gradient_params(spec) -> None:
     from tengri.parameters.opening_angle import opening_only_moves_edge
 
     dead = dict(_DEAD_GRADIENT_PARAMS)
-    # An explicit agn_polar_oa (> 0) detaches the polar cone from the torus angle.
-    cone = spec.get_distribution("agn_polar_oa") if "agn_polar_oa" in spec.all_params else None
-    follows = cone is None or (cone.is_fixed and float(cone.value) <= 0.0)
-    atten = spec.agn_attenuation_block if follows else None
-    if opening_only_moves_edge(spec._opening_owner, spec.agn_disc_block, atten):
-        dead["agn_oa_deg"] = (
-            f"with torus {spec.agn_torus_block!r} it only moves the hard edge between Type 1 "
-            "and Type 2 sightlines"
-        )
+    if "agn_oa_deg" in spec.free_params:
+        # An explicit agn_polar_oa (> 0) detaches the polar cone from the torus angle.
+        cone = spec.get_distribution("agn_polar_oa") if "agn_polar_oa" in spec.all_params else None
+        follows = cone is None or (cone.is_fixed and float(cone.value) <= 0.0)
+        atten = spec.agn_attenuation_block if follows else None
+        if opening_only_moves_edge(spec._opening_owner, spec.agn_disc_block, atten):
+            dead["agn_oa_deg"] = (
+                f"with torus {spec.agn_torus_block!r} it only moves the hard edge between Type 1 "
+                "and Type 2 sightlines"
+            )
     freed = [name for name in dead if name in set(spec.free_params)]
     if not freed:
         return
