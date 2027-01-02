@@ -251,7 +251,7 @@ sfh={'type': 'dpl', 'all_params': FREE, 'beta': Uniform(1, 3), 'age_kernel': 'ci
 
 **Gotchas:**
 - `'age_kernel': 'dsps'` gives the same weights as `'cic'` (identical to round-off). DSPS's own histogram assigns each parcel wholly to one SSP node, which mis-places structure narrower than the node spacing (a 30 Myr burst at z = 2.5: 14-19 % in the FUV) and cannot see an onset or step edge between table rows (a zero `psb_flex` `tflex` gradient); first-order sharing of the exact integrand is the exact answer, so the zeroth-order definition is not offered. It is not a speed knob.
-- A field SFH accepts both names: the draw is the linear interpolation of its own lookback nodes, integrated with the nodes as knots. Without an explicit `age_kernel` a field SFH uses `'cic'`.
+- A field SFH accepts both names: the mean history is evaluated at every age, the field's modulation is interpolated linearly between its own lookback nodes, and the product is integrated with the nodes and the mean's edges as knots. Without an explicit `age_kernel` a field SFH uses `'cic'`.
 - Default `age_kernel` is `'cic'` for every SFH type.
 
 

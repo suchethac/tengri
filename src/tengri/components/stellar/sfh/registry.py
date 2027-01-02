@@ -3772,10 +3772,11 @@ def compute_field_gp(
     Returns
     -------
     gp_x : array, shape (n_grid,)
-        GP realization sampled on the log-age grid. The draw defines the SFR at
-        these lookback nodes; the history between nodes is the linear
-        interpolation of the draw (edge-clamped outside), and both age kernels
-        (``'cic'`` and ``'dsps'``) integrate that one function.
+        GP realization sampled on the log-age grid. The draw defines the
+        modulation ``exp(gp_x - k0_half)`` of the mean history at these lookback
+        nodes. Between nodes the modulation is interpolated linearly in lookback
+        age (edge-clamped outside); the mean history is evaluated at every age.
+        Both age kernels (``'cic'`` and ``'dsps'``) integrate that product.
     k0_half : float
         Lognormal bias correction K(0)/2 so ``exp(gp_x - k0_half)`` is
         mean-preserving. For ``drw`` this is ``(psd_sigma * ln10)^2 / 2``.
