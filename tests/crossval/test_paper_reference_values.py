@@ -244,10 +244,10 @@ class TestMahadevan1997:
         The combined ADAF + outer-disc SED must peak well into the infrared
         (λ > 1 μm = 1e4 Å), never in the UV/optical (λ < 4000 Å).
         """
-        from tengri.components.agn.disc import adaf_disc
+        from tengri.components.agn.adaf import adaf_spectrum
 
         wave = jnp.geomspace(1e4, 1e10, 2000)
-        l_nu = adaf_disc(wave, agn_log_lbol=10.0, agn_log_mbh=8.0)
+        l_nu = adaf_spectrum(wave, agn_log_lbol=10.0, agn_log_mbh=8.0)
         peak_wave = float(wave[jnp.argmax(l_nu)])
 
         # ADAF + outer disc SED must peak in the infrared (λ > 1 μm), not UV/optical.

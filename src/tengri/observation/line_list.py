@@ -1325,6 +1325,3 @@ def _detect_doublets_by_proximity(
             break
 
     return tuple(doublets)
-
-
-# ── Deprecated alias, removed in tengri v1.0 ─────────────────────
