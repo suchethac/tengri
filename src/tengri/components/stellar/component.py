@@ -405,13 +405,12 @@ INTEGRAND_FACTOR_PARAMETRIC = 16
 #: 1.47x the FLOPs and 1.61x the bytes of the whole forward model.
 INTEGRAND_FACTOR_TABULATED = 8
 
-#: Same, for the **periodic** family (#2683): every burst onset is a jump followed
-#: by a decay over ``tau_bursts`` (20 Myr by default, 1 Myr at the prior's floor)
-#: that the 16x grid, 40 Myr wide at 5 Gyr, does not resolve. The onsets are exact
-#: knots (:func:`..sfh.nonparametric._periodic_edges_yr`), so the error converges
-#: monotonically, as ``(cell / tau)**2``; measured against a 2048x integrand at the
-#: default history, z = 0 FUV: -4.5 % at 16, -0.49 % at 64, -0.13 % at 128, -0.03 %
-#: at 256. 128 puts the default well under the 0.15 % every other family meets.
+#: Same, for the **periodic** family (#2683). The onsets are exact knots
+#: (:func:`..sfh.nonparametric._periodic_edges_yr`) and the integrand is the mean SFR
+#: of each cell (#4773), so a burst shorter than a cell keeps its mass and what is left is
+#: where in the cell that mass sits. Largest error over 48 draws of the default prior,
+#: seven bands from FUV to W1, against a 1024x integrand: 0.17 % at 16, 0.047 % at 32,
+#: 0.013 % at 64, 0.003 % at 128.
 INTEGRAND_FACTOR_SAWTOOTH = 128
 
 
@@ -736,6 +735,8 @@ def _cic_integrand(ssp_ages_yr, sfh_fn, sfh_kwargs, sfh_spec_fn, tab_lbt_yr, t_o
     fine_age_yr = jnp.concatenate([_sliver_ages_yr, fine_age_yr])
     if tab_lbt_yr is not None:
         fine_age_yr = jnp.sort(fine_age_yr)
+    if _is_periodic(sfh_spec_fn):
+        sfh_kwargs = {**sfh_kwargs, "cell_mean": True}
     sfr = sfh_fn(fine_age_yr, **sfh_kwargs)
     _warn_if_history_exceeds_ssp_grid(fine_age_yr, sfr, ssp_ages_yr, tab_lbt_yr)
     return fine_age_yr, sfr
