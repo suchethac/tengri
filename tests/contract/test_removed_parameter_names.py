@@ -13,6 +13,7 @@ import pytest
 
 import tengri
 from tengri import Fixed, Observation, Parameters, Photometry, SEDModel, Uniform
+from tengri.components.agn.blocks.registry import composable
 from tengri.inference.posterior import Posterior
 from tengri.parameters.groups import parse_groups
 from tengri.parameters.translate import _RETIRED_PARAM_HINTS
@@ -84,6 +85,14 @@ def test_build_groups_refuse(old, new):
 def test_parameters_refuse(old, new):
     with pytest.raises(ValueError, match=f"'{new}'"):
         Parameters(**{old: 1.0})
+
+
+@pytest.mark.parametrize("old,new", PAIRS)
+def test_composable_refuses(old, new):
+    wave = np.geomspace(1e3, 1e6, 8)
+    composable(wave, agn_disc_block="multicolor")  # control: the recipe itself runs
+    with pytest.raises(ValueError, match=f"'{new}'"):
+        composable(wave, agn_disc_block="multicolor", **{old: 1.0})
 
 
 @pytest.mark.parametrize("old,new", PAIRS)

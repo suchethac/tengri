@@ -106,7 +106,7 @@ from tengri.components.agn.blocks._protocol import (
     TORUS_ANISOTROPY_BLOCKS,
     resolve_agn_block,
 )
-from tengri.components.agn.blocks._unread_keys import refuse_unread_keys
+from tengri.components.agn.blocks._unread_keys import refuse_removed_names, refuse_unread_keys
 from tengri.components.agn.blocks.atten import polar_dust_reemission_lnu
 from tengri.components.agn.blocks.masking import (
     split_lines_result,
@@ -906,6 +906,7 @@ agn_torus_block, agn_attenuation_block : str
     }
     # One inclination for every block (#2605): refuse the removed torus-only angle.
     refuse_retired_incl_skirtor(params, caller="compose_l_nu()")
+    refuse_removed_names(params)
     # The one public opening angle becomes each reading block's own internal name.
     params = internal_opening(params, agn_torus_block, agn_disc_block)
     if strict_keys:

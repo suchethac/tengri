@@ -8,7 +8,7 @@ are physically distinct regimes, so they are summed independently and the
 shock contribution is published under its own ``sed_shock`` diagnostic key.
 
 Activated by the top-level ``shock={...}`` grammar group (or the low-level
-``Parameters(shock=True)`` escape hatch). The forward pipeline places this
+``Parameters(shock=True, shock_model=...)`` escape hatch). The forward pipeline places this
 component alongside the photoionized nebular component; its emission is
 accumulated into ``sed_intrinsic`` before dust runs, so it is reddened by the
 dust screen exactly like the rest of the intrinsic SED.
@@ -113,7 +113,7 @@ class ShockNebular(SEDModelComponent):
 
     Reads its free parameters from the ``shock_*`` bucket
     (``tengri.components.nebular._params.SHOCK_PARAMS``, registered by
-    ``Parameters(shock=True)`` / the ``shock`` grammar group) rather than
+    ``Parameters(shock=True, shock_model=...)`` / the ``shock`` grammar group) rather than
     auto-declaring them, so it composes with: and never double-declares
     against: the photoionized nebular backend.
 

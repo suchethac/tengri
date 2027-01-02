@@ -59,7 +59,7 @@ def _build(ssp, dust, *, sfh_end=0.0, approx=None, redshift=0.0):
             "end_gyr": sfh_end,
         },
         dust_attenuation=dust,
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(redshift),
         approx=approx,
     )

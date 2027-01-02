@@ -35,7 +35,11 @@ def _model(neb_type="cue", tau_gyr=1.0, approx=None):
             "tau_gyr": tau_gyr,
             "log_total_mass": 10.0,
         },
-        neb={"type": neb_type, "all_params": Fixed(DEFAULT)},
+        neb={
+            "type": neb_type,
+            **({"ionizing_combine": "per_age"} if neb_type == "cue" else {}),
+            "all_params": Fixed(DEFAULT),
+        },
         shock={"type": "mappings", "frac": FREE, "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.1),
         approx=approx,

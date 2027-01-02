@@ -40,6 +40,9 @@ def _build(**flags):
         agn_model=None,
         use_radio=flags.get("use_radio", False),
         use_xray=flags.get("use_xray", False),
+        radio_sfr_mode="bell2003",
+        radio_agn_model="powerlaw",
+        xray_model="yang20",
         use_igm=flags.get("use_igm", False),
     )
 

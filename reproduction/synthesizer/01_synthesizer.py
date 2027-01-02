@@ -130,6 +130,7 @@ def _logzsol(z_abs):
 def _met(z_abs):
     """Stellar metallicity group: all stars at one absolute metallicity, as in Synthesizer."""
     return {
+        "type": "delta",
         "logzsol": _logzsol(z_abs),
         "logzsol_scatter": Fixed(0.001),
         "all_params": Fixed(DEFAULT),
@@ -143,7 +144,7 @@ MET_FIDUCIAL = _met(Z_FIDUCIAL)
 # Every model carries this nebular emission; residuals include the Cue-vs-Cloudy
 # difference, quantified in §8.
 NEB_FIDUCIAL = {
-    "type": "cue",
+    "type": "cue", "ionizing_combine": "per_age",
     "logU": Fixed(LOGU_CUE_FIDUCIAL),
     "logZ_gas": _logzsol(Z_FIDUCIAL),
     "fesc": Fixed(0.0),
@@ -565,8 +566,9 @@ _law_pairs = [
 # both read the same `dust_extinction` grain tables, so agreement is
 # near-exact. `MWN18` (fixed Milky Way curve) against `narayanan_z` at
 # z = 0, 2, 6 — tengri's law evolves with redshift while Synthesizer's does not,
-# so the residual depends on z. It is largest in the far-UV at z = 0 (2.04× near
-# 0.12 μm) and falls to 1.76× at z = 2 and 20 % at z = 6 (max window deviation). The
+# so the residual depends on z. Over 1216–3000 Å the median ratio is 2.04× at z = 0,
+# 1.76× at z = 2 and 0.96× at z = 6, and the largest deviations are 159 % and 126 %
+# (both at 1216 Å) and 20 %. The
 # other cases stay within ±10 %. `ParametricLi08` against
 # `li08`, both at a Calzetti-like node — independent parameterizations of
 # the same functional family. `Calzetti2000(ampl=...)` against `noll09` at
@@ -1254,7 +1256,7 @@ for Z_node in (0.004, 0.02):
                 },
                 met=_met(Z_snap),
                 neb={
-                    "type": "cue",
+                    "type": "cue", "ionizing_combine": "per_age",
                     "logU": Fixed(logU_node),
                     "logZ_gas": _logzsol(Z_snap),
                     "fesc": Fixed(fesc_node),
@@ -1312,7 +1314,7 @@ for logU_node in LOGU_SWEEP:
         },
         met=_met(_Z_vis),
         neb={
-            "type": "cue",
+            "type": "cue", "ionizing_combine": "per_age",
             "logU": Fixed(logU_node),
             "logZ_gas": _logzsol(_Z_vis),
             "fesc": Fixed(0.0),
@@ -1389,10 +1391,10 @@ THETA_TORUS = 30.0  # degrees
 CF = 0.1  # NLR/BLR covering fraction
 # Line-region gas. Both codes interpolate the same grid, so they agree only when they
 # sit at the same point in it. The NLR values are Synthesizer's defaults. Its default BLR
-# density is 1e9 cm^-3, but tengri's agn_blr_logn stops at 6, so both codes use the grid's
-# 1e4 cm^-3 point instead.
+# density is 1e9 cm^-3, which lies between the grid's only two densities (1e4 and 1e10
+# cm^-3). Both codes therefore use the grid node at 1e10 cm^-3 for the BLR.
 NLR_LOGU, NLR_LOGN = -2.0, 4.0
-BLR_LOGU, BLR_LOGN = -1.0, 4.0
+BLR_LOGU, BLR_LOGN = -1.0, 10.0
 
 agn = S.agn_unified(
     mass_msun=BH_MASS,
@@ -1698,13 +1700,14 @@ print(f"§9c NLR shape correlation (log L_nu, 1000–10000 Å): r = {_nlr_r:.3f}
 #
 # **Caveat:** The downloadable test grids don't distinguish NLR from BLR.
 # `test_grid_agn-nlr` and `test_grid_agn-blr` are byte-identical placeholders,
-# so the BLR differs from §9c only through log U. A genuine NLR-vs-BLR contrast needs
+# so the BLR differs from §9c only in its gas settings: log U = −1 and n = 10¹⁰ cm⁻³
+# against log U = −2 and n = 10⁴ cm⁻³. A genuine NLR-vs-BLR contrast needs
 # production grids.
 
-# **Density:** Synthesizer's default BLR density is 10⁹ cm⁻³. tengri's `agn_blr_logn`
-# only reaches 6, so both codes are set to the grid's 10⁴ cm⁻³ point here, with
-# log U = −1 and Z = 0.01. This checks that the two codes read the grid the same way;
-# 10⁴ cm⁻³ is not a realistic broad-line density.
+# **Density:** Both codes sit at the grid's 10¹⁰ cm⁻³ point with log U = −1 and Z = 0.01.
+# The test grid has only two densities, 10⁴ and 10¹⁰ cm⁻³, so values in between,
+# including Synthesizer's default 10⁹ cm⁻³, are interpolated. Because the BLR point is a grid
+# node, this checks that the two codes read the grid the same way.
 
 # %%
 w_blr_s, L_blr_s = agn["blr"]
@@ -2476,7 +2479,7 @@ plt.show()
 # | Block | § | Cases | Largest tengri/Synthesizer difference over the cases ("median": over the bands of a case) | Where |
 # |---|---|---|---|---|
 # | Parametric SFH | §2b | 7 | 37.0 % of peak (LogNormal tail, different functional form) | SFR(t) window |
-# | Attenuation laws | §4b | 10 | 2.043x (MWN18 vs narayanan_z at z=0; far-UV only) | A(λ)/A_V window; other cases ±10% except MWN18 z=2 and z=6 |
+# | Attenuation laws | §4b | 10 | 2.043x median, 1216–3000 Å (MWN18 vs narayanan_z at z=0) | A(λ)/A_V window; other cases ±10% except MWN18 z=2 and z=6 |
 # | DL07/DL14 grid | §6b | 6 | 1.275x median (qpah=4.58%, Umin=20) | IR_BANDS |
 # | Analytic emitters | §6b | 6 | 1.227x median (Graybody T=45 K, β=2) | IR_BANDS |
 # | Nebular logU/Z/f_esc | §8b | 16 | 0.21x ([O III]/Hβ, Z=0.02, logU=-3.0) | line ratios |

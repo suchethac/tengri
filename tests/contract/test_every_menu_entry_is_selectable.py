@@ -180,12 +180,19 @@ def _cases() -> list[tuple[str, str, dict]]:
                 {
                     "neb": {
                         "type": n,
+                        **({"ionizing_combine": "per_age"} if n == "cue" else {}),
                         "all_params": Fixed(DEFAULT),
                         "ionizing_source_warning": "suppress",
                     }
                 }
                 if n in ("mappings", "mappings_agn")
-                else {"neb": {"type": n, "all_params": Fixed(DEFAULT)}}
+                else {
+                    "neb": {
+                        "type": n,
+                        **({"ionizing_combine": "per_age"} if n == "cue" else {}),
+                        "all_params": Fixed(DEFAULT),
+                    }
+                }
             ),
         ),
         (
@@ -240,7 +247,7 @@ def _cases() -> list[tuple[str, str, dict]]:
         name = row["name"]
         if name == "none":
             continue
-        m = re.search(r"agn=\{'(\w+)':", row.get("use", ""))
+        m = re.search(r"agn=\{(?:'type': 'composable', )?'(\w+)':", row.get("use", ""))
         if m is None:
             continue
         # Special handling for atten/smc_prevot: use law key instead of type

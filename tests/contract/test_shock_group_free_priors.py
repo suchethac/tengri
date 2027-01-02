@@ -32,7 +32,7 @@ def _free_shock(**shock_kwargs):
         warnings.filterwarnings("ignore", category=DefaultFixedParametersWarning)
         return tengri.parse_groups(
             sfh={"type": "dpl"},
-            shock={"norm": "frac", "all_params": FREE, **shock_kwargs},
+            shock={"type": "mappings", "norm": "frac", "all_params": FREE, **shock_kwargs},
             redshift=Fixed(0.1),
         )
 

@@ -73,7 +73,7 @@ model_ancient = tengri.SEDModel.build(
         "tau_diff": 0.0,
         "tau_bc": 0.0,
     },
-    neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+    neb={"type": "cue", "ionizing_combine": "per_age", "all_params": tengri.Fixed(tengri.DEFAULT)},
     redshift=tengri.Fixed(z),
 )
 
@@ -107,7 +107,7 @@ model_young = tengri.SEDModel.build(
         "tau_diff": 0.0,
         "tau_bc": 0.0,
     },
-    neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+    neb={"type": "cue", "ionizing_combine": "per_age", "all_params": tengri.Fixed(tengri.DEFAULT)},
     redshift=tengri.Fixed(z),
 )
 
@@ -156,7 +156,7 @@ model_combined_ancient = tengri.SEDModel.build(
         "tau_diff": 0.0,
         "tau_bc": 0.0,
     },
-    neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+    neb={"type": "cue", "ionizing_combine": "per_age", "all_params": tengri.Fixed(tengri.DEFAULT)},
     redshift=tengri.Fixed(z),
 )
 
@@ -178,7 +178,7 @@ model_combined_young = tengri.SEDModel.build(
         "tau_diff": 0.0,
         "tau_bc": 0.0,
     },
-    neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+    neb={"type": "cue", "ionizing_combine": "per_age", "all_params": tengri.Fixed(tengri.DEFAULT)},
     redshift=tengri.Fixed(z),
 )
 

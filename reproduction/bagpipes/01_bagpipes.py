@@ -93,7 +93,9 @@ MET_LOGZSOL = np.log10(Z_SUN_BAGPIPES) - LOG10_ZSUN
 # requests a 0.001 dex width, which weights the requested node alone; widths of 3e-4,
 # 1e-3 and 3e-3 dex give identical band ratios.
 MET_SCATTER_DEX = 0.001
-MET_NODE = {"logzsol_scatter": Fixed(MET_SCATTER_DEX), "all_params": Fixed(DEFAULT)}
+MET_NODE = {
+    "type": "delta", "logzsol_scatter": Fixed(MET_SCATTER_DEX), "all_params": Fixed(DEFAULT),
+}
 MET_FIDUCIAL = {"logzsol": Fixed(MET_LOGZSOL), **MET_NODE}
 
 # Notebook-vs-script compatible: ``__file__`` is undefined when this is
@@ -552,7 +554,7 @@ for tau_gyr in [0.3, 1.0, 3.0]:
             "all_params": Fixed(DEFAULT),
         },
         neb={
-            "type": "cue",
+            "type": "cue", "ionizing_combine": "per_age",
             "neb_logU": Fixed(-2.0),
             "neb_logZ_gas": Fixed(0.0),
             "all_params": Fixed(DEFAULT),
@@ -591,7 +593,7 @@ m_t = SEDModel.build(
         "all_params": Fixed(DEFAULT),
     },
     neb={
-        "type": "cue",
+        "type": "cue", "ionizing_combine": "per_age",
         "neb_logU": Fixed(-2.0),
         "neb_logZ_gas": Fixed(0.0),
         "all_params": Fixed(DEFAULT),
@@ -629,7 +631,7 @@ m_t = SEDModel.build(
         "all_params": Fixed(DEFAULT),
     },
     neb={
-        "type": "cue",
+        "type": "cue", "ionizing_combine": "per_age",
         "neb_logU": Fixed(-2.0),
         "neb_logZ_gas": Fixed(0.0),
         "all_params": Fixed(DEFAULT),
@@ -678,7 +680,7 @@ m_t = SEDModel.build(
         "all_params": Fixed(DEFAULT),
     },
     neb={
-        "type": "cue",
+        "type": "cue", "ionizing_combine": "per_age",
         "neb_logU": Fixed(-2.0),
         "neb_logZ_gas": Fixed(0.0),
         "all_params": Fixed(DEFAULT),
@@ -976,7 +978,7 @@ if _ratios.size:
 # %%
 _m_default_scatter = SEDModel.build(
     ssp_data=ssp,
-    met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+    met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
     sfh={
         "type": "delayed",
         "tau_gyr": Fixed(TAU_GYR_FIDUCIAL),
@@ -1494,7 +1496,7 @@ for av in [0.3, 1.0, 3.0]:
             "all_params": Fixed(DEFAULT),
         },
         neb={
-            "type": "cue",
+            "type": "cue", "ionizing_combine": "per_age",
             "neb_logU": Fixed(-2.0),
             "neb_logZ_gas": Fixed(0.0),
             "all_params": Fixed(DEFAULT),
@@ -1541,7 +1543,7 @@ for n in [0.5, 0.7, 1.0]:
             "all_params": Fixed(DEFAULT),
         },
         neb={
-            "type": "cue",
+            "type": "cue", "ionizing_combine": "per_age",
             "neb_logU": Fixed(-2.0),
             "neb_logZ_gas": Fixed(0.0),
             "all_params": Fixed(DEFAULT),
@@ -1605,7 +1607,7 @@ for delta, b in [(-0.3, 0.0), (0.0, 1.0), (0.3, 3.0)]:
             "all_params": Fixed(DEFAULT),
         },
         neb={
-            "type": "cue",
+            "type": "cue", "ionizing_combine": "per_age",
             "neb_logU": Fixed(-2.0),
             "neb_logZ_gas": Fixed(0.0),
             "all_params": Fixed(DEFAULT),
@@ -1674,7 +1676,7 @@ m_cardelli = SEDModel.build(
         "all_params": Fixed(DEFAULT),
     },
     neb={
-        "type": "cue",
+        "type": "cue", "ionizing_combine": "per_age",
         "neb_logU": Fixed(-2.0),
         "neb_logZ_gas": Fixed(0.0),
         "all_params": Fixed(DEFAULT),
@@ -1902,7 +1904,7 @@ for label, qpah, umin, gamma in dl07_cases:
             "all_params": Fixed(DEFAULT),
         },
         neb={
-            "type": "cue",
+            "type": "cue", "ionizing_combine": "per_age",
             "neb_logU": Fixed(-2.0),
             "neb_logZ_gas": Fixed(0.0),
             "all_params": Fixed(DEFAULT),
@@ -2000,7 +2002,7 @@ def _l_abs_tengri(*, neb: bool, include_lyc: bool) -> float:
     )
     if neb:
         groups["neb"] = {
-            "type": "cue",
+            "type": "cue", "ionizing_combine": "per_age",
             "neb_logU": Fixed(-2.0),
             "neb_logZ_gas": Fixed(0.0),
             "all_params": Fixed(DEFAULT),
@@ -2094,7 +2096,7 @@ m_neb_on = SEDModel.build(
         "all_params": Fixed(DEFAULT),
     },
     neb={
-        "type": "cue",
+        "type": "cue", "ionizing_combine": "per_age",
         "neb_logU": Fixed(-2.0),
         "neb_logZ_gas": Fixed(0.0),
         "all_params": Fixed(DEFAULT),
@@ -2248,7 +2250,7 @@ def neb_case_models(z, logu, fesc, *, match_nitrogen=True):
             "all_params": Fixed(DEFAULT),
         },
         neb={
-            "type": "cue",
+            "type": "cue", "ionizing_combine": "per_age",
             "neb_logU": Fixed(logu),
             "neb_logZ_gas": Fixed(float(np.log10(z))),
             "neb_fesc": Fixed(fesc),
@@ -2509,7 +2511,7 @@ def _tengri_broadened_halpha(sigma_line_kms):
             "all_params": Fixed(DEFAULT),
         },
         neb={
-            "type": "cue",
+            "type": "cue", "ionizing_combine": "per_age",
             "neb_logU": Fixed(-2.0),
             "neb_logZ_gas": Fixed(0.0),
             "all_params": Fixed(DEFAULT),
@@ -2795,7 +2797,7 @@ m_full = SEDModel.build(
         "all_params": Fixed(DEFAULT),
     },
     neb={
-        "type": "cue",
+        "type": "cue", "ionizing_combine": "per_age",
         "neb_logU": Fixed(-2.0),
         "neb_logZ_gas": Fixed(0.0),
         "all_params": Fixed(DEFAULT),
@@ -3070,7 +3072,7 @@ def _full_model_with_filters(redshift):
             "all_params": Fixed(DEFAULT),
         },
         neb={
-            "type": "cue",
+            "type": "cue", "ionizing_combine": "per_age",
             "neb_logU": Fixed(-2.0),
             "neb_logZ_gas": Fixed(0.0),
             "all_params": Fixed(DEFAULT),

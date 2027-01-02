@@ -47,7 +47,7 @@ _SPEC_GROUPS = {
     "b_dpl_cue": {
         "sfh": {"type": "dpl", "all_params": FREE},
         "dust_attenuation": DUST,
-        "neb": {"type": "cue", "all_params": FREE},
+        "neb": {"type": "cue", "ionizing_combine": "per_age", "all_params": FREE},
         "redshift": Fixed(0.1),
     },
     "c_continuity": {

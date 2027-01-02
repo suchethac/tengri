@@ -195,7 +195,7 @@ def tengri_model(*, sfh, logzsol, dust=None, z=1.0):
     """SEDModel on the shared SSP; BEAGLE's bc03 runs carry no nebular emission, so it is off here."""
     return SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(logzsol), "logzsol_scatter": Fixed(0.001), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(logzsol), "logzsol_scatter": Fixed(0.001), "all_params": Fixed(DEFAULT)},
         sfh=sfh,
         dust_attenuation=dust or {"type": "none"},
         neb={"type": "none"},
@@ -623,7 +623,7 @@ def neb_model(z_abs, *, continuum="analytic", onset_gyr=1.0):
     lz = float(np.log10(z_abs / Z_SUN))
     return SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(lz), "logzsol_scatter": Fixed(0.001), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(lz), "logzsol_scatter": Fixed(0.001), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "const",
             "log_total_mass": Fixed(LOG_MASS),
@@ -703,7 +703,7 @@ RB, RT, RR = (a / a[:, [HB]] for a in (B_LINES, T_LINES, RAW_LINES))
 # Build check: one row rebuilt with logU and xi_d fixed, against the free build predicted at the same values.
 _fixed = SEDModel.build(
     ssp_data=ssp,
-    met={"logzsol": Fixed(float(np.log10(0.014 / Z_SUN))), "logzsol_scatter": Fixed(0.001), "all_params": Fixed(DEFAULT)},
+    met={"type": "delta", "logzsol": Fixed(float(np.log10(0.014 / Z_SUN))), "logzsol_scatter": Fixed(0.001), "all_params": Fixed(DEFAULT)},
     sfh={"type": "const", "log_total_mass": Fixed(LOG_MASS), "start_gyr": Fixed(1.0), "end_gyr": Fixed(1e-4), "other_params": Fixed(DEFAULT)},
     dust_attenuation={"type": "none"},
     neb={"type": "gutkin16", "logU": Fixed(-3.0), "logZ_gas": Fixed(float(np.log10(0.014 / Z_SUN))),
@@ -967,7 +967,7 @@ def episode_model(*, log_sfr, timescale_myr, dust=None, fesc=None):
         neb["fesc"] = Fixed(fesc)  # the grammar short key of neb_fesc
     return SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(TENGRI_LOG_ZSOL_NEB), "logzsol_scatter": Fixed(0.001), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(TENGRI_LOG_ZSOL_NEB), "logzsol_scatter": Fixed(0.001), "all_params": Fixed(DEFAULT)},
         sfh={"type": ["delayed", "recent"], "tau_gyr": Fixed(EPISODE_AGE_GYR), "age_gyr": Fixed(EPISODE_AGE_GYR),
              "log_total_mass": Fixed(LOG_MASS), "log_sfr": Fixed(log_sfr), "timescale_myr": Fixed(timescale_myr),
              "other_params": Fixed(DEFAULT)},
@@ -1581,7 +1581,7 @@ def agn_mix_model(*, lacc=None, log_u=-2.5, zrel=0.0):
     kwargs = {"agn": agn} if agn is not None else {}
     return SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(TENGRI_LOG_ZSOL_NEB), "logzsol_scatter": Fixed(0.001), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(TENGRI_LOG_ZSOL_NEB), "logzsol_scatter": Fixed(0.001), "all_params": Fixed(DEFAULT)},
         sfh={"type": ["delayed", "recent"], "tau_gyr": Fixed(EPISODE_AGE_GYR), "age_gyr": Fixed(EPISODE_AGE_GYR),
              "log_total_mass": Fixed(LOG_MASS), "log_sfr": Fixed(RECENT_LOG_SFR),
              "timescale_myr": Fixed(RECENT_MYR), "other_params": Fixed(DEFAULT)},
@@ -2099,7 +2099,7 @@ def beagle_like_model(p, tengri_bands, *, dust=True):
     return SEDModel.build(
         ssp_data=ssp,
         observation=Observation(photometry=Photometry.from_names(tengri_bands)),
-        met={"logzsol": Fixed(p["met_logzsol"]), "logzsol_scatter": Fixed(0.001), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(p["met_logzsol"]), "logzsol_scatter": Fixed(0.001), "all_params": Fixed(DEFAULT)},
         sfh={"type": ["delayed", "recent_ssfr"], "all_params": Fixed(DEFAULT),
              "tau_gyr": Fixed(p["tau_gyr"]), "age_frac": Fixed(p["age_frac"]),
              "log_total_mass": Fixed(p["log_total_mass"]), "log_ssfr": Fixed(p["log_ssfr"]),

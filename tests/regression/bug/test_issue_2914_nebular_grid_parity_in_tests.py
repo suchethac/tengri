@@ -271,7 +271,12 @@ def test_fast_nebular_grid_build_runs_no_eager_forward(_cue_fixture_available):
             observation=Observation(photometry=Photometry.from_names(_BANDS)),
             sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
             dust_attenuation={"type": "none"},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-3.5, -1.5)},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": Fixed(DEFAULT),
+                "logU": Uniform(-3.5, -1.5),
+            },
             redshift=Fixed(0.1),
             approx=(WavePrecomp(), FeaturePrecomp(n_grid=4)),
         )
@@ -331,7 +336,12 @@ def test_other_fast_grid_builds_run_no_eager_forward(_cue_fixture_available, ext
         "observation": Observation(photometry=Photometry.from_names(_BANDS)),
         "sfh": {"type": "delayed", "all_params": Fixed(DEFAULT)},
         "dust_attenuation": {"type": "none"},
-        "neb": {"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-3.5, -1.5)},
+        "neb": {
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "logU": Uniform(-3.5, -1.5),
+        },
         "redshift": Fixed(0.1),
         "approx": (WavePrecomp(), FeaturePrecomp(n_grid=3)),
         **extra(),

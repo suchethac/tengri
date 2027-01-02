@@ -307,7 +307,7 @@ def test_grammar_accepts_allen_abundance():
     from tengri.parameters.groups import _translate_shock
 
     result: dict = {}
-    _translate_shock({"abundance": "allen2008"}, result)
+    _translate_shock({"type": "mappings", "abundance": "allen2008"}, result)
     assert result["shock_abundance"] == "allen2008"
 
 

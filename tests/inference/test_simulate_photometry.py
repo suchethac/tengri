@@ -106,6 +106,7 @@ def test_photometry_with_igm(synthetic_ssp, sdss_r_only):
         log_z=-0.3,
         redshift=0.5,
         apply_igm=True,
+        igm_model="inoue14",
     )
     assert out["flux"].shape == (1,)
     chex.assert_tree_all_finite(out["flux"])
@@ -131,6 +132,14 @@ def test_spectrum_from_sfh_with_igm(synthetic_ssp):
     t = jnp.linspace(0.5, 10.0, 50)
     sfr = jnp.exp(-t / 3.0) + 0.01
     wave_obs = jnp.linspace(4000.0, 9000.0, 150)
-    out = spectrum_from_sfh(t, sfr, synthetic_ssp, wave_obs, log_z=-0.3, redshift=0.3)
+    out = spectrum_from_sfh(
+        t,
+        sfr,
+        synthetic_ssp,
+        wave_obs,
+        log_z=-0.3,
+        redshift=0.3,
+        igm_model="inoue14",
+    )
     assert out["flux"].shape == (150,)
     chex.assert_tree_all_finite(out["flux"])

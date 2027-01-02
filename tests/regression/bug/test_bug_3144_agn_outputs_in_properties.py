@@ -68,9 +68,9 @@ def _assert_reachable(model, keys):
         np.testing.assert_array_equal(np.asarray(via_accessor[key]), expected, err_msg=key)
 
 
-def test_default_agn_outputs_are_reachable(synthetic_ssp_wide):
-    """The grammar's default AGN is the composable one (``agn={'all_params': ...}``)."""
-    model = _build(synthetic_ssp_wide, {"all_params": Fixed(DEFAULT)})
+def test_composable_agn_without_sub_blocks_outputs_are_reachable(synthetic_ssp_wide):
+    """A composable AGN that names none of its sub-blocks publishes the same outputs."""
+    model = _build(synthetic_ssp_wide, {"type": "composable", "all_params": Fixed(DEFAULT)})
     _assert_reachable(model, _DEFAULT_KEYS + _COMPOSABLE_KEYS)
 
 

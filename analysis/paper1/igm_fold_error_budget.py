@@ -79,6 +79,7 @@ def build(ssp, obs, z, approx, *, dust: bool, nebular: bool) -> SEDModel:
     if nebular:
         kwargs["neb"] = {
             "type": "cue",
+            "ionizing_combine": "per_age",
             "all_params": Fixed(DEFAULT),
             "neb_logU": Fixed(-2.5),
         }

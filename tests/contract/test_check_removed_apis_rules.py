@@ -346,9 +346,10 @@ def test_live_model_cache_owner_methods_are_not_flagged(tmp_path):
     [
         ("tbabs_transmission", "wabs_transmission"),
         ("xray_agn_corona_bolometric", "xray_agn_corona_from_disc"),
+        ("adaf_disc", "adaf_spectrum"),
     ],
 )
-def test_removed_xray_name_is_flagged_on_import_and_attribute(tmp_path, name, replacement):
+def test_removed_function_is_flagged_on_import_and_attribute(tmp_path, name, replacement):
     found = _reasons(tmp_path, "s.py", f"from tengri.components.xray.xray import {name}\n")
     assert len(found) == 1 and replacement in found[0] and "#3547" in found[0]
     found = _reasons(tmp_path, "s.py", f"xray.{name}(grid)\n")

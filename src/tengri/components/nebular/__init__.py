@@ -188,7 +188,8 @@ register_nebular_model(
     withheld=(
         "the MAPPINGS stellar nebular backend is withheld in v0.1.0: its shipped grid "
         "(data/flury2024_grids.h5) is 51% NaN in logHB_per_logq and is being rebuilt "
-        "(tracked in issue #2082). Use neb={'type': 'cue'} (or 'cloudy', 'cb19', 'ssp') "
+        "(tracked in issue #2082). Use "
+        "neb={'type': 'cue', 'ionizing_combine': 'per_age'} (or 'cloudy', 'cb19', 'ssp') "
         "instead."
     ),
 )(MappingsPhotoStellarBackend)

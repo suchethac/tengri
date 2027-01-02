@@ -94,8 +94,9 @@ class TestTransmission:
         wave = jnp.array([300.0, 700.0, 911.0, 913.0, 2000.0, 5500.0])
         ages = jnp.array([1e6, 1e8, 1e10])
         kw = dict(law_bc="calzetti", law_diff="calzetti")
-        t_off = two_component_dust(wave, ages, 0.5, 0.3, **kw)
-        t_on = two_component_dust(wave, ages, 0.5, 0.3, lyman_cutoff_aa=LYMAN_LIMIT_AA, **kw)
+        younger = (ages < 1.0e7).astype(float)
+        t_off = two_component_dust(wave, younger, 0.5, 0.3, **kw)
+        t_on = two_component_dust(wave, younger, 0.5, 0.3, lyman_cutoff_aa=LYMAN_LIMIT_AA, **kw)
         # Below 912 Å: cutoff -> full transmission (T == 1); default -> attenuated.
         assert np.allclose(np.asarray(t_on[:, :3]), 1.0)
         assert not np.allclose(np.asarray(t_off[:, :3]), 1.0)

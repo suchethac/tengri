@@ -305,7 +305,7 @@ def _build_cue_radio_model(ssp, obs, freefree=None):
             sfh={"type": "const", "all_params": FREE},
             dust_attenuation={"type": "two_component", "law": "calzetti"},
             dust_emission={"type": "draine_li2014"},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             radio=_pinned_radio(sf_dict, freefree),
         )
 

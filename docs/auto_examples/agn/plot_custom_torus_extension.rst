@@ -153,6 +153,7 @@ References
         sfh=SFH,
         dust_attenuation=DUST,
         agn={
+            "type": "composable",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "log_lbol": LOG_LBOL,
             "lum_ratio": 1.0,

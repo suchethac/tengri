@@ -281,7 +281,7 @@ def build_nebular_shock():
         observation=obs,
         approx=WavePrecomp(),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-        shock={"norm": "frac", "all_params": Fixed(DEFAULT)},
+        shock={"type": "mappings", "norm": "frac", "all_params": Fixed(DEFAULT)},
         dust_attenuation=dust_atten,
         redshift=Fixed(0.1),
     )

@@ -116,7 +116,7 @@ def test_shock_build_still_publishes_its_shock_sed(ssp_data_fsps):
             "tau_diff": Fixed(0.0),
             "tau_bc": Fixed(0.0),
         },
-        shock={"norm": "lhalpha", "all_params": Fixed(DEFAULT)},
+        shock={"type": "mappings", "norm": "lhalpha", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.1),
     )
     state = model.predict_state(model.spec.sample(jax.random.PRNGKey(0)))

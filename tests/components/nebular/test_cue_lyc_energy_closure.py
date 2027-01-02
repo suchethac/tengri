@@ -62,6 +62,7 @@ def _build(neb, reprocessed_by=None, fdust_frac=0.0):
     else:
         neb_group = {
             "type": "cue",
+            "ionizing_combine": "per_age",
             "neb_fesc": Fixed(0.0),
             "neb_fdust_frac": Fixed(fdust_frac),
             "neb_logZ_gas": Fixed(0.0),
@@ -220,7 +221,12 @@ def test_single_component_and_wg00_have_no_pairing_check():
     ):
         spec = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "lyc_max_age_yr": 5.0e8},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": Fixed(DEFAULT),
+                "lyc_max_age_yr": 5.0e8,
+            },
             dust_attenuation={**dust, "lyc_reprocessed_by": "all"},
             redshift=Fixed(0.1),
         )
@@ -257,7 +263,12 @@ def _spec(neb_extra, reprocessed_by):
 
     return parse_groups(
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), **neb_extra},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            **neb_extra,
+        },
         dust_attenuation={
             "type": "two_component",
             "law": "calzetti",
@@ -273,7 +284,12 @@ def _spec_default(neb_extra):
 
     return parse_groups(
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), **neb_extra},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            **neb_extra,
+        },
         dust_attenuation={
             "type": "two_component",
             "law": "calzetti",

@@ -71,6 +71,7 @@ for (torus, label), color in zip(TORI, COLORS):
         sfh=SFH,
         dust_attenuation=DUST,
         agn={
+            "type": "composable",
             "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
             "torus": {"type": torus, "all_params": tengri.Fixed(tengri.DEFAULT)},
             "all_params": tengri.Fixed(tengri.DEFAULT),

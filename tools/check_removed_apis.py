@@ -185,7 +185,8 @@ def _model_cache_reason(name: str) -> str:
     return f"`{name}` was removed (#3547) -- use the methods of `ModelCacheOwner`"
 
 
-_REMOVED_XRAY_NAMES = {
+_REMOVED_FUNCTIONS = {
+    "adaf_disc": "`adaf_disc` was removed (#3547) -- use `components.agn.adaf.adaf_spectrum`",
     "tbabs_transmission": ("`tbabs_transmission` was removed (#3547) -- use `wabs_transmission`"),
     "xray_agn_corona_bolometric": (
         "`xray_agn_corona_bolometric` was removed (#3547) -- use "
@@ -303,14 +304,14 @@ def scan_tree(tree: ast.AST):
         if isinstance(node, ast.Attribute) and node.attr in _REMOVED_MODEL_CACHE_FUNCTIONS:
             yield node.lineno, _model_cache_reason(node.attr)
 
-        # #3547 -- the xray spellings: wabs replaced tbabs, and the corona replacement
-        # takes the disc's 2500 A luminosity, so the arguments differ.
+        # #3547 -- removed functions. The corona replacement takes the disc's 2500 A
+        # luminosity, so its arguments differ.
         if isinstance(node, ast.ImportFrom):
             for alias in node.names:
-                if alias.name in _REMOVED_XRAY_NAMES:
-                    yield node.lineno, _REMOVED_XRAY_NAMES[alias.name]
-        if isinstance(node, ast.Attribute) and node.attr in _REMOVED_XRAY_NAMES:
-            yield node.lineno, _REMOVED_XRAY_NAMES[node.attr]
+                if alias.name in _REMOVED_FUNCTIONS:
+                    yield node.lineno, _REMOVED_FUNCTIONS[alias.name]
+        if isinstance(node, ast.Attribute) and node.attr in _REMOVED_FUNCTIONS:
+            yield node.lineno, _REMOVED_FUNCTIONS[node.attr]
 
         # #3547 -- the filters module's deprecated alias is gone. The top-level
         # `tengri.list_filters` is alive, so only the filters-module path is reported.
@@ -418,27 +419,6 @@ _REMOVED_TENGRI_NAMES = {
     ),
     "fit_batch": _FIT_BATCH_REASON,
     # Removed in #3547 (2026-12-24): no deprecated aliases ship in v0.x
-    "Provenance": "`tengri.Provenance` was removed -- use `tengri.FitRecord`",
-    "DerivedBundle": "`tengri.DerivedBundle` was removed -- use `tengri.protocols.DerivedState`",
-    "PipelineContractError": (
-        "`tengri.PipelineContractError` was removed -- use `tengri.protocols.ComponentIOError`"
-    ),
-    "PipelineState": "`tengri.PipelineState` was removed -- use `tengri.protocols.ForwardState`",
-    "ModelConfig": (
-        "`tengri.ModelConfig` was removed -- use `tengri.config.settings.SEDModelConfig`"
-    ),
-    "cat3d_wind_analytic": (
-        "`tengri.cat3d_wind_analytic` was removed -- use `tengri.components.agn.cat3d_wind_sed`"
-    ),
-    "fritz_analytic": (
-        "`tengri.fritz_analytic` was removed -- use `tengri.components.agn.fritz_sed`"
-    ),
-    "silva04_analytic": (
-        "`tengri.silva04_analytic` was removed -- use `tengri.components.agn.silva04_sed`"
-    ),
-    "skirtor_analytic": (
-        "`tengri.skirtor_analytic` was removed -- use `tengri.components.agn.skirtor_sed`"
-    ),
     "presets": (
         "`tengri.presets` was removed (#3547) -- curated starting points live in "
         "`tengri.recipes`; list them with `tengri.list_recipes()`"

@@ -87,7 +87,7 @@ def _build(ssp, approx, obs, *, dust_attenuation: bool):
             observation=obs,
             sfh={"type": "dpl", "all_params": FREE},
             dust_attenuation=dust_block,
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.1),
             approx=approx,
         )

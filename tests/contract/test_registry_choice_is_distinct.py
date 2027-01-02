@@ -365,7 +365,7 @@ DECLARED_COINCIDENT: list[dict] = [
             # composable resolution (bell2003 + powerlaw — the alias pair's
             # shared model).
             {"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw"}},
-            {"agn": {"type": "dpl"}},
+            {"sf": {"type": "bell2003"}, "agn": {"type": "dpl"}},
         ),
     },
 ]

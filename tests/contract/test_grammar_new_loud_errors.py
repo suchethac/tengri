@@ -56,18 +56,20 @@ class TestForegroundDeclaresNoParameters:
 
     def test_all_params_free_raises(self):
         with pytest.raises(ParameterError, match=r"declares no parameters"):
-            parse_groups(foreground={"all_params": FREE}, redshift=Fixed(0.1))
+            parse_groups(foreground={"law": "cardelli", "all_params": FREE}, redshift=Fixed(0.1))
 
     def test_all_params_fixed_default_raises_too(self):
         """The rejection is about the wildcard existing at all, not FREE specifically."""
         with pytest.raises(ParameterError, match=r"declares no parameters"):
-            parse_groups(foreground={"all_params": Fixed(DEFAULT)}, redshift=Fixed(0.1))
+            parse_groups(
+                foreground={"law": "cardelli", "all_params": Fixed(DEFAULT)}, redshift=Fixed(0.1)
+            )
 
     def test_typo_key_gets_a_suggestion(self):
         """``foreground`` is key-validated like every other group: a typo'd
         settings key ('ebmvv_mw' for 'ebmv_mw') is not silently dropped."""
         with pytest.raises(ValueError, match=r"Did you mean: ebmv_mw\?"):
-            parse_groups(foreground={"ebmvv_mw": 0.1}, redshift=Fixed(0.1))
+            parse_groups(foreground={"law": "cardelli", "ebmvv_mw": 0.1}, redshift=Fixed(0.1))
 
     def test_valid_foreground_settings_still_work(self):
         """The validation above must not have broken the legitimate spelling."""

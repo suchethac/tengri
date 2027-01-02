@@ -174,6 +174,7 @@ def build_mock_model(ssp, observation, z=REDSHIFT):
         # non-escaping budget, so every pair in [0, 1]^2 is physical.
         neb={
             "type": "cue",
+            "ionizing_combine": "per_age",
             "logU": FREE,
             "logZ_gas": FREE,
             "dig_frac": FREE,

@@ -69,7 +69,13 @@ class TestIGMPrecomputation:
         """
         fw, ft = filters
         zt = precompute_photometry_ztable(
-            ssp_data, fw, ft, n_z=10, apply_igm=True, convention=FilterConvention.BESSELL
+            ssp_data,
+            fw,
+            ft,
+            n_z=10,
+            apply_igm=True,
+            igm_model="inoue14",
+            convention=FilterConvention.BESSELL,
         )
         n_z_uniform = 10
         n_z_actual = len(zt.z_grid)
@@ -90,7 +96,13 @@ class TestIGMPrecomputation:
         """IGM transmission is in [0, 1]."""
         fw, ft = filters
         zt = precompute_photometry_ztable(
-            ssp_data, fw, ft, n_z=20, apply_igm=True, convention=FilterConvention.BESSELL
+            ssp_data,
+            fw,
+            ft,
+            n_z=20,
+            apply_igm=True,
+            igm_model="inoue14",
+            convention=FilterConvention.BESSELL,
         )
         assert_non_negative(zt.igm_trans_table, name="output")
         assert jnp.all(zt.igm_trans_table <= 1.0)
@@ -100,7 +112,13 @@ class TestIGMPrecomputation:
         fw, ft = filters
         z_grid = jnp.array([0.1, 0.5, 1.0, 2.0])
         zt = precompute_photometry_ztable(
-            ssp_data, fw, ft, z_grid=z_grid, apply_igm=True, convention=FilterConvention.BESSELL
+            ssp_data,
+            fw,
+            ft,
+            z_grid=z_grid,
+            apply_igm=True,
+            igm_model="inoue14",
+            convention=FilterConvention.BESSELL,
         )
 
         for zi, z_val in enumerate(z_grid):
@@ -118,7 +136,13 @@ class TestIGMPrecomputation:
         """All IGM values are finite."""
         fw, ft = filters
         zt = precompute_photometry_ztable(
-            ssp_data, fw, ft, n_z=15, apply_igm=True, convention=FilterConvention.BESSELL
+            ssp_data,
+            fw,
+            ft,
+            n_z=15,
+            apply_igm=True,
+            igm_model="inoue14",
+            convention=FilterConvention.BESSELL,
         )
         chex.assert_tree_all_finite(zt.igm_trans_table)
 
@@ -131,7 +155,13 @@ class TestIGMPrecomputation:
         fw, ft = filters
         z_grid = jnp.array([0.05, 0.1])
         zt = precompute_photometry_ztable(
-            ssp_data, fw, ft, z_grid=z_grid, apply_igm=True, convention=FilterConvention.BESSELL
+            ssp_data,
+            fw,
+            ft,
+            z_grid=z_grid,
+            apply_igm=True,
+            igm_model="inoue14",
+            convention=FilterConvention.BESSELL,
         )
         # The reddest filter (7500-9000 A) at z=0.1 is far from Ly-alpha
         assert_allclose(zt.igm_trans_table[:, 2], 1.0, atol=1e-10)
@@ -170,7 +200,13 @@ class TestIGMDisabled:
             ssp_data, fw, ft, z_grid=z_grid, apply_igm=False, convention=FilterConvention.BESSELL
         )
         zt_yes = precompute_photometry_ztable(
-            ssp_data, fw, ft, z_grid=z_grid, apply_igm=True, convention=FilterConvention.BESSELL
+            ssp_data,
+            fw,
+            ft,
+            z_grid=z_grid,
+            apply_igm=True,
+            igm_model="inoue14",
+            convention=FilterConvention.BESSELL,
         )
         assert_allclose(zt_no.ssp_phot_table, zt_yes.ssp_phot_table, rtol=1e-10)
 
@@ -186,7 +222,13 @@ class TestIGMInterpolation:
         fw, ft = filters
         z_grid = jnp.array([0.1, 0.5, 1.0, 2.0])
         zt = precompute_photometry_ztable(
-            ssp_data, fw, ft, z_grid=z_grid, apply_igm=True, convention=FilterConvention.BESSELL
+            ssp_data,
+            fw,
+            ft,
+            z_grid=z_grid,
+            apply_igm=True,
+            igm_model="inoue14",
+            convention=FilterConvention.BESSELL,
         )
         igm_interp = interpolate_igm_ztable(zt.igm_trans_table, zt.z_grid, 0.5)
         assert_allclose(igm_interp, zt.igm_trans_table[1], rtol=1e-6)
@@ -195,7 +237,13 @@ class TestIGMInterpolation:
         """Interpolation between grid points is reasonable (bounded by neighbors)."""
         fw, ft = filters
         zt = precompute_photometry_ztable(
-            ssp_data, fw, ft, n_z=200, apply_igm=True, convention=FilterConvention.BESSELL
+            ssp_data,
+            fw,
+            ft,
+            n_z=200,
+            apply_igm=True,
+            igm_model="inoue14",
+            convention=FilterConvention.BESSELL,
         )
         z_test = 0.75
         igm_interp = interpolate_igm_ztable(zt.igm_trans_table, zt.z_grid, z_test)
@@ -221,7 +269,13 @@ class TestIGMInterpolation:
         fw, ft = filters
         z_grid = jnp.array([0.1, 0.5, 1.0])
         zt = precompute_photometry_ztable(
-            ssp_data, fw, ft, z_grid=z_grid, apply_igm=True, convention=FilterConvention.BESSELL
+            ssp_data,
+            fw,
+            ft,
+            z_grid=z_grid,
+            apply_igm=True,
+            igm_model="inoue14",
+            convention=FilterConvention.BESSELL,
         )
         # Below minimum
         igm_low = interpolate_igm_ztable(zt.igm_trans_table, zt.z_grid, 0.01)
@@ -242,7 +296,13 @@ class TestIGMGradients:
         """Gradient of IGM interpolation w.r.t. z is finite."""
         fw, ft = filters
         zt = precompute_photometry_ztable(
-            ssp_data, fw, ft, n_z=20, apply_igm=True, convention=FilterConvention.BESSELL
+            ssp_data,
+            fw,
+            ft,
+            n_z=20,
+            apply_igm=True,
+            igm_model="inoue14",
+            convention=FilterConvention.BESSELL,
         )
 
         def loss(z):
@@ -275,6 +335,7 @@ class TestIGMGradients:
             z_min=0.5,
             z_max=5.0,
             apply_igm=True,
+            igm_model="inoue14",
             convention=FilterConvention.BESSELL,
         )
 
@@ -288,7 +349,13 @@ class TestIGMGradients:
         """Gradient through combined SSP + IGM z-table interpolation is finite."""
         fw, ft = filters
         zt = precompute_photometry_ztable(
-            ssp_data, fw, ft, n_z=20, apply_igm=True, convention=FilterConvention.BESSELL
+            ssp_data,
+            fw,
+            ft,
+            n_z=20,
+            apply_igm=True,
+            igm_model="inoue14",
+            convention=FilterConvention.BESSELL,
         )
 
         def loss(z):
@@ -315,7 +382,13 @@ class TestIGMGradients:
         """IGM interpolation works inside jax.jit."""
         fw, ft = filters
         zt = precompute_photometry_ztable(
-            ssp_data, fw, ft, n_z=10, apply_igm=True, convention=FilterConvention.BESSELL
+            ssp_data,
+            fw,
+            ft,
+            n_z=10,
+            apply_igm=True,
+            igm_model="inoue14",
+            convention=FilterConvention.BESSELL,
         )
 
         @jax.jit

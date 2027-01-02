@@ -925,7 +925,8 @@ def load_ssp_data(
                 f"'{fp.name}' is a wNE (with-Nebular-Emission) SSP: nebular "
                 "continuum and lines are already baked into the templates "
                 "at fixed logU/logZ_gas. Pair it with the default baked-in "
-                "nebular backend only: adding neb={'type': 'cue'} or a "
+                "nebular backend only: adding "
+                "neb={'type': 'cue', 'ionizing_combine': 'per_age'} or a "
                 "CLOUDY grid on top double-counts nebular emission.",
                 UserWarning,
                 stacklevel=2,

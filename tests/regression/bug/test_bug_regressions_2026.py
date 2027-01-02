@@ -240,14 +240,14 @@ class TestAdafSyncSpectralIndex:
 
     def test_log_slope_below_peak_is_two_fifths(self):
         """Log-slope d(log L_ν)/d(log ν) below the synchrotron peak ≈ 2/5."""
-        from tengri.components.agn.disc import adaf_disc
+        from tengri.components.agn.adaf import adaf_spectrum
 
         # Sample two frequencies below the ~1e12 Hz peak but above the low cutoff:
         # nu_lo ~ 1e10 Hz (lam 3e7 A), nu_hi ~ 3e10 Hz (lam 1e7 A).
         lam_lo = 3e7
         lam_hi = 1e7
         wave = jnp.array([lam_lo, lam_hi], dtype=jnp.float64)
-        sed = adaf_disc(wave, agn_log_lbol=10.0, agn_log_mbh=8.0)
+        sed = adaf_spectrum(wave, agn_log_lbol=10.0, agn_log_mbh=8.0)
 
         lam_ratio = float(lam_lo / lam_hi)
         lnu_ratio = float(sed[0] / jnp.maximum(sed[1], 1e-300))

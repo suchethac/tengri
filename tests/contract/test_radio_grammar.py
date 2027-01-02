@@ -60,7 +60,7 @@ class TestRadioGrammarParsing:
         """radio={'sf': {'type': 'delvecchio2021'}} enables SF only."""
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            radio={"sf": {"type": "delvecchio2021"}},
+            radio={"agn": {"type": "powerlaw"}, "sf": {"type": "delvecchio2021"}},
             redshift=Fixed(0.1),
         )
         assert params.radio is True
@@ -71,7 +71,7 @@ class TestRadioGrammarParsing:
         """radio={'agn': {'type': 'dpl'}} enables AGN only."""
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            radio={"agn": {"type": "dpl"}},
+            radio={"sf": {"type": "bell2003"}, "agn": {"type": "dpl"}},
             redshift=Fixed(0.1),
         )
         assert params.radio is True
@@ -154,7 +154,7 @@ class TestRadioGrammarParsing:
         with pytest.raises(ValueError, match="Unknown radio sf type"):
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                radio={"sf": {"type": "invalid_sf"}},
+                radio={"agn": {"type": "powerlaw"}, "sf": {"type": "invalid_sf"}},
                 redshift=Fixed(0.1),
             )
 
@@ -163,7 +163,7 @@ class TestRadioGrammarParsing:
         with pytest.raises(ValueError, match="Unknown radio agn type"):
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                radio={"agn": {"type": "invalid_agn"}},
+                radio={"sf": {"type": "bell2003"}, "agn": {"type": "invalid_agn"}},
                 redshift=Fixed(0.1),
             )
 
@@ -172,7 +172,7 @@ class TestRadioGrammarParsing:
         with pytest.raises(TypeError, match="radio\\['sf'\\] must be a dict"):
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                radio={"sf": "bell2003"},
+                radio={"agn": {"type": "powerlaw"}, "sf": "bell2003"},
                 redshift=Fixed(0.1),  # string, not dict
             )
 
@@ -181,7 +181,7 @@ class TestRadioGrammarParsing:
         with pytest.raises(TypeError, match="radio\\['agn'\\] must be a dict"):
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                radio={"agn": "powerlaw"},
+                radio={"sf": {"type": "bell2003"}, "agn": "powerlaw"},
                 redshift=Fixed(0.1),  # string, not dict
             )
 
@@ -407,7 +407,7 @@ class TestRadioLegacyTypeRetirement:
         """radio={'sf': {'type': 'bell2003'}} still works (non-legacy form)."""
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            radio={"sf": {"type": "bell2003"}},
+            radio={"agn": {"type": "powerlaw"}, "sf": {"type": "bell2003"}},
             redshift=Fixed(0.1),
         )
         assert params.radio is True
@@ -417,7 +417,7 @@ class TestRadioLegacyTypeRetirement:
         """radio={'agn': {'type': 'powerlaw'}} still works (non-legacy form)."""
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            radio={"agn": {"type": "powerlaw"}},
+            radio={"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw"}},
             redshift=Fixed(0.1),
         )
         assert params.radio is True

@@ -232,13 +232,17 @@ def signature_defaults(fn: Callable) -> dict[str, Any]:
     return {p.name: p.default for p in params if p.default is not inspect.Parameter.empty}
 
 
+#: What each dispatcher name picks above the dimension threshold.
+_HIGH_D_PICK = {"auto": "vi_nonlinear_fast", "mcmc": "mcmc_raytrace"}
+
+
 def _concrete_method(method: str, n_dim: int) -> str:
-    """Resolve the ``"mcmc"`` dispatcher to the sampler it picks at this dimension."""
-    if method != "mcmc":
+    """Resolve ``"auto"`` and ``"mcmc"`` to the method ``Fitter.run`` picks at this dimension."""
+    if method not in _HIGH_D_PICK:
         return method
     from tengri.parameters.defaults import get_mcmc_auto_d
 
-    return "mcmc_nuts" if n_dim <= get_mcmc_auto_d() else "mcmc_raytrace"
+    return "mcmc_nuts" if n_dim <= get_mcmc_auto_d() else _HIGH_D_PICK[method]
 
 
 def _runner_settings(method: str, concrete: str) -> dict[str, Any]:
@@ -253,6 +257,7 @@ def _runner_settings(method: str, concrete: str) -> dict[str, Any]:
     return {
         **wrapped,
         **signature_defaults(get_backend(concrete).runner),
+        **get_inference_defaults(concrete),
         **get_inference_defaults(method),
     }
 
@@ -269,8 +274,8 @@ def likelihood_evaluations(
     kwargs : Mapping
         The caller's settings; they win over every default.
     n_dim : int
-        Number of sampled dimensions, which sets the ``"mcmc"`` dispatch and the length of a
-        nested-sampling update.
+        Number of sampled dimensions, which sets what ``"auto"`` and ``"mcmc"`` pick and the
+        length of a nested-sampling update.
     engine_defaults : Mapping or None
         Defaults of the batch engine that runs the fit, when it is not the method's registered
         runner. They replace the runner's defaults and ``defaults.toml``, which the batch

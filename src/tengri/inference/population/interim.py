@@ -348,35 +348,19 @@ def fit_interim(
     sigma_bounds = interim_bounds["sigma_bounds"]
     tau_bounds = interim_bounds["tau_bounds_myr"]
 
-    # Create a copy of the model's spec with overridden priors
     from tengri import Uniform
 
-    spec_dict = {}
-    for name in model.spec.free_params:
-        dist = model.spec.get_distribution(name)
-        if name == "sfh_field_psd_sigma":
-            spec_dict[name] = Uniform(sigma_bounds[0], sigma_bounds[1])
-        elif name == "sfh_field_psd_tau_myr":
-            spec_dict[name] = Uniform(tau_bounds[0], tau_bounds[1])
-        else:
-            spec_dict[name] = dist
-
-    from tengri import Parameters
-
-    # ``field_centering`` rides along explicitly: this spec is rebuilt from the
-    # free-parameter distributions alone, so any structural setting not named
-    # here is silently reset to its default, and an interim fit that quietly
-    # reverts to the non-centered map is exactly the null result #1355's A/B
-    # would misread as "the knob does nothing" (#1355).
-    spec_interim = Parameters(
-        **spec_dict,
-        n_grid=model.spec.n_grid,
-        field_centering=getattr(model.spec, "field_centering", 1.0),
+    # Copy the spec, never rebuild it: a rebuild loses every Fixed value and model choice (#4793).
+    interim_priors = {
+        "sfh_field_psd_sigma": Uniform(sigma_bounds[0], sigma_bounds[1]),
+        "sfh_field_psd_tau_myr": Uniform(tau_bounds[0], tau_bounds[1]),
+    }
+    free = set(model.spec.free_params)
+    interim_model = model._with_spec(
+        model.spec.merge_observation_params(
+            **{name: prior for name, prior in interim_priors.items() if name in free}
+        )
     )
-
-    # Create interim model (same SSP, observation, n_grid as original)
-    # Note: spec_interim now has n_grid=model.spec.n_grid, so _n_grid is set correctly
-    interim_model = type(model)(spec_interim, model.ssp_data, observation=model.observation)
 
     # Fit each galaxy independently
     from tengri import Fitter

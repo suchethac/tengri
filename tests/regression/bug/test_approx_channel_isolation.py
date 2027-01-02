@@ -118,24 +118,24 @@ _MODELS = {
     "cue": dict(
         dust_attenuation=_DUST,
         dust_emission=_DUST_EMISSION,
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
     ),
     "cue_shock": dict(
         dust_attenuation=_DUST,
         dust_emission=_DUST_EMISSION,
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
-        shock={"frac": 0.1},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
+        shock={"type": "mappings", "frac": 0.1},
     ),
     "cue_agn": dict(
         dust_attenuation=_DUST,
         dust_emission=_DUST_EMISSION,
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         agn=_AGN,
     ),
     "cue_free_shape": dict(
         dust_attenuation=_DUST_FREE_SHAPE,
         dust_emission=_DUST_EMISSION,
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
     ),
 }
 
@@ -321,7 +321,10 @@ def test_the_grid_still_serves_photometry_when_nothing_consumes_the_continuum(ss
     model = _build(
         ssp_data_fsps,
         obs,
-        dict(dust_attenuation={"type": "none"}, neb={"type": "cue", "all_params": Fixed(DEFAULT)}),
+        dict(
+            dust_attenuation={"type": "none"},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
+        ),
         (WavePrecomp(), FeaturePrecomp()),
     )
     neb = [c for c in model._cached_component_chain if isinstance(c, NebularSEDComponent)]
@@ -355,7 +358,7 @@ def test_every_dust_law_is_seen_as_a_nebular_consumer(ssp_data_fsps, obs, dust_t
         obs,
         dict(
             dust_attenuation={"law": "power_law", "type": dust_type, "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         ),
         None,
     )

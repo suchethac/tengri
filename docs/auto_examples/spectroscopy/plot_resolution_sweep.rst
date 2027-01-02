@@ -125,7 +125,12 @@ at R~5000 (JWST-like).
             "tau_bc": 0.1,
             "tau_diff": 0.05,
         },
-        neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT), "logU": -2.0},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": tengri.Fixed(tengri.DEFAULT),
+            "logU": -2.0,
+        },
         redshift=tengri.Fixed(REDSHIFT),
     )
 
@@ -159,7 +164,12 @@ at R~5000 (JWST-like).
                 "tau_bc": 0.1,
                 "tau_diff": 0.05,
             },
-            neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT), "logU": -2.0},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+                "logU": -2.0,
+            },
             redshift=tengri.Fixed(REDSHIFT),
         )
 

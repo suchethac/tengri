@@ -110,9 +110,9 @@ def test_a_group_with_no_declared_ranges_still_raises_end_to_end():
     declarations the set shrinks, and this test should follow rather than break.
     """
     candidates = [
-        ("radio", {}),
+        ("radio", {"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw"}}),
         ("xray", {"type": "simple"}),
-        ("neb", {"type": "cue"}),
+        ("neb", {"type": "cue", "ionizing_combine": "per_age"}),
     ]
     for group, spec in candidates:
         try:
@@ -181,8 +181,13 @@ def test_error_names_the_group_and_the_stuck_params():
 
 def test_builders_path_resolves_identically_to_the_dict_form():
     """``builders.*(all_params=FREE)`` lowers to the same wildcard key."""
-    built = _free(sfh={"type": "dpl"}, neb=tengri.builders.neb.cue(all_params=FREE))
-    dictform = _free(sfh={"type": "dpl"}, neb={"type": "cue", "all_params": FREE})
+    built = _free(
+        sfh={"type": "dpl"},
+        neb=tengri.builders.neb.cue(all_params=FREE, ionizing_combine="per_age"),
+    )
+    dictform = _free(
+        sfh={"type": "dpl"}, neb={"type": "cue", "ionizing_combine": "per_age", "all_params": FREE}
+    )
     assert built == dictform
 
 
@@ -258,7 +263,7 @@ def test_partial_free_warns_end_to_end_through_parse_groups():
     "groups",
     [
         {"sfh": {"type": "dpl"}, "xray": {"type": "simple", "all_params": FREE}},
-        {"shock": {"all_params": FREE}},
+        {"shock": {"type": "mappings", "all_params": FREE}},
         # NOTE: The "sfh-with-met-params" edge case was removed after #1796.
         # Before the fix, sfh would incorrectly carry met_* params when there
         # was no met block, making the wildcard advice tricky. The fix excludes
@@ -314,18 +319,24 @@ def test_agn_wildcard_still_frees():
 
 def test_fixed_wildcard_never_raises():
     """Fixed(DEFAULT) is imperative and always honourable — it must never trip the guard."""
-    freed = _free(sfh={"type": "dpl"}, neb={"type": "cue", "all_params": Fixed(DEFAULT)})
+    freed = _free(
+        sfh={"type": "dpl"},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
+    )
     assert not any(p.startswith("neb_") for p in freed)
 
 
 def test_explicit_priors_are_the_documented_workaround():
-    freed = _free(sfh={"type": "dpl"}, neb={"type": "cue", "logU": Uniform(-4, -1)})
+    freed = _free(
+        sfh={"type": "dpl"},
+        neb={"type": "cue", "ionizing_combine": "per_age", "logU": Uniform(-4, -1)},
+    )
     assert "neb_logU" in freed
 
 
 def test_absent_wildcard_is_not_a_wildcard_failure():
     """No wildcard at all is not an empty wildcard — it must not raise."""
-    _free(sfh={"type": "dpl"}, neb={"type": "cue"})
+    _free(sfh={"type": "dpl"}, neb={"type": "cue", "ionizing_combine": "per_age"})
 
 
 # ── The shipped recipes must all survive the guard ────────────────────
@@ -359,8 +370,8 @@ def test_every_shipped_recipe_parses(name):
 @pytest.mark.parametrize(
     "group,spec,prefix",
     [
-        ("neb", {"type": "cue"}, "neb_"),
-        ("shock", {}, "shock_"),
+        ("neb", {"type": "cue", "ionizing_combine": "per_age"}, "neb_"),
+        ("shock", {"type": "mappings"}, "shock_"),
     ],
 )
 def test_wildcard_free_now_frees_declared_params(group, spec, prefix):
@@ -380,7 +391,9 @@ def test_free_uses_the_declared_range_not_the_fixed_default():
     # selection). DPL is a closed-form SFH shape with no template grid, so its
     # declared range is what FREE resolves to on every backend, now and later.
     freed = tengri.parse_groups(
-        sfh={"type": "dpl", "all_params": FREE}, neb={"type": "cue"}, redshift=Fixed(0.1)
+        sfh={"type": "dpl", "all_params": FREE},
+        neb={"type": "cue", "ionizing_combine": "per_age"},
+        redshift=Fixed(0.1),
     )
     alpha = freed.get_distribution("sfh_dpl_alpha")
     assert not alpha.is_fixed
@@ -433,7 +446,10 @@ def test_introspection_path_is_exempt():
     That must not trip a guard aimed at user model construction.
     """
     recs = tengri.recipe_parameters(
-        {"sfh": {"type": "dpl"}, "neb": {"type": "cue", "all_params": FREE}},
+        {
+            "sfh": {"type": "dpl"},
+            "neb": {"type": "cue", "ionizing_combine": "per_age", "all_params": FREE},
+        },
         free_only=False,
     )
     assert any(r.name.startswith("neb_") for r in recs)
@@ -955,7 +971,11 @@ def test_neb_logZ_gas_frees_under_every_shipped_backend(neb_type):
         try:
             spec = tengri.parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                neb={"type": neb_type, "all_params": FREE},
+                neb={
+                    "type": neb_type,
+                    **({"ionizing_combine": "per_age"} if neb_type == "cue" else {}),
+                    "all_params": FREE,
+                },
                 redshift=Fixed(0.1),
             )
         except ValueError as exc:
@@ -981,7 +1001,7 @@ def test_radio_dpl_slopes_free_at_the_martinez_ramirez_table_1_ranges():
         warnings.simplefilter("ignore")
         spec = tengri.parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            radio={"agn": {"type": "dpl", "all_params": FREE}},
+            radio={"sf": {"type": "bell2003"}, "agn": {"type": "dpl", "all_params": FREE}},
             agn={
                 "type": "composable",
                 "all_params": Fixed(DEFAULT),

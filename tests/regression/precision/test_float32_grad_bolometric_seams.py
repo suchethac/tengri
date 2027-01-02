@@ -123,7 +123,7 @@ _SEAM_MODELS = {
         },
         radio={"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw"}},
         xray={"type": "simple"},
-        shock={"frac": 0.1},
+        shock={"type": "mappings", "frac": 0.1},
     ),
 }
 

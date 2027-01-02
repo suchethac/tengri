@@ -59,7 +59,7 @@ def _build(shock_type="flury2025", *, approx=True, free_z=True):
             observation=Observation(photometry=Photometry.from_names(_FILTERS)),
             sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
             dust_attenuation={"type": "none"},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             shock=shock,
             redshift=Fixed(0.1),
             approx=WavePrecomp() if approx else None,
@@ -135,14 +135,12 @@ def test_abundance_with_flury2025_raises():
         _parse(type="flury2025", abundance="solar")
 
 
-@pytest.mark.parametrize("shock_type", [None, "mappings"])
-def test_logZ_gas_without_flury2025_raises(shock_type):
+def test_logZ_gas_without_flury2025_raises():
     """MAPPINGS has no metallicity axis, so a logZ_gas there would be inert."""
     from tengri import Fixed
 
-    kwargs = {"logZ_gas": Fixed(-0.5)} | ({} if shock_type is None else {"type": shock_type})
     with pytest.raises(ValueError, match="no metallicity axis"):
-        _parse(**kwargs)
+        _parse(type="mappings", logZ_gas=Fixed(-0.5))
 
 
 def test_flury2025_group_round_trips():

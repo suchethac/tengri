@@ -69,7 +69,12 @@ def _model(ssp, nebular_lines, foreground=None):
             "type": "two_component",
             "all_params": Fixed(DEFAULT),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "publish_line_fraction": True},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "publish_line_fraction": True,
+        },
     )
 
 
@@ -426,7 +431,12 @@ def _btemplate(ssp, *, free_ap=False, catalog=None, foreground=None):
             "type": "two_component",
             "all_params": Fixed(DEFAULT),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "publish_line_fraction": True},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "publish_line_fraction": True,
+        },
         **extra,
     )
     spec = model.spec.with_fixed_value("eline_sigma_kms", float(_BSIG_KMS))

@@ -70,7 +70,7 @@ model_a = SEDModel.build(
         "tau_bc": 2.0,
         "tau_diff": 0.8,
     },
-    neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+    neb={"type": "cue", "ionizing_combine": "per_age", "all_params": tengri.Fixed(tengri.DEFAULT)},
     # met_logzsol is overridden below to -0.1, so it is declared free.
     met={"logzsol": tengri.Uniform(-2.0, 0.2)},
     redshift=tengri.Fixed(0.5),
@@ -100,7 +100,7 @@ model_b = SEDModel.build(
         "tau_bc": 0.1,
         "tau_diff": 0.05,
     },
-    neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+    neb={"type": "cue", "ionizing_combine": "per_age", "all_params": tengri.Fixed(tengri.DEFAULT)},
     # met_logzsol is overridden below to -0.1, so it is declared free.
     met={"logzsol": tengri.Uniform(-2.0, 0.2)},
     redshift=tengri.Fixed(1.0),
@@ -131,7 +131,7 @@ model_c = SEDModel.build(
         "tau_bc": 0.7,
         "tau_diff": 0.3,
     },
-    neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+    neb={"type": "cue", "ionizing_combine": "per_age", "all_params": tengri.Fixed(tengri.DEFAULT)},
     # met_logzsol is overridden below to -0.1, so it is declared free.
     met={"logzsol": tengri.Uniform(-2.0, 0.2)},
     redshift=tengri.Fixed(1.5),

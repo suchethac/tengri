@@ -380,10 +380,18 @@ def test_mcmc_dispatch_counts_the_sampler_it_picks():
     from tengri.parameters.defaults import get_mcmc_auto_d
 
     draws = {"n_burnin": 0, "n_samples": 100, "n_warmup": 100}
-    assert _count("mcmc", n_dim=get_mcmc_auto_d(), **draws) == _count(
-        "mcmc_nuts", n_chains=1, **draws
-    )
+    assert _count("mcmc", n_dim=get_mcmc_auto_d(), **draws) == _count("mcmc_nuts", **draws)
     assert _count("mcmc", n_dim=get_mcmc_auto_d() + 1, n_steps=100, n_burnin=0) == 100 * 10
+
+
+def test_auto_dispatch_counts_the_method_it_picks():
+    from tengri.parameters.defaults import get_mcmc_auto_d
+
+    low, high = get_mcmc_auto_d(), get_mcmc_auto_d() + 1
+    for n_dim, picked in ((low, "mcmc_nuts"), (high, "vi_nonlinear_fast")):
+        count = _count("auto", n_dim=n_dim)
+        assert count is not None
+        assert count == _count(picked, n_dim=n_dim)
 
 
 def _decision_input(fitter, monkeypatch, method, **settings):
@@ -463,6 +471,14 @@ def test_batch_count_follows_the_engine_default(two_galaxies, monkeypatch, surfa
     assert count() == 2 * d["n_chains"] * draws * ADAPTED_STEPS_PER_DRAW
     monkeypatch.setitem(engine.__kwdefaults__, "n_samples", d["n_samples"] + 100)
     assert count() == 2 * d["n_chains"] * (draws + 100) * ADAPTED_STEPS_PER_DRAW
+
+
+def test_catalog_auto_fit_is_counted(two_galaxies, monkeypatch):
+    """An ``"auto"`` catalog runs one ``Fitter`` per galaxy, so it counts as those fits do."""
+    model, galaxies = two_galaxies
+    key = jax.random.PRNGKey(0)
+    seen = _decision_input(CatalogFitter(model, galaxies), monkeypatch, "auto", key=key)
+    assert seen == 2 * _count("auto", n_dim=int(model.spec.n_latent))
 
 
 @pytest.mark.parametrize("method", ["mcmc_hmc", "laplace", "nss", "vi_fullrank"])

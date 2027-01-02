@@ -42,12 +42,10 @@ class TestRingAreaPi:
         chex.assert_tree_all_finite(l_nu)
         assert_non_negative(l_nu, name="l_nu")
 
-    def test_adaf_disc_finite(self):
-        """adaf_disc should return finite, positive SED."""
-        from tengri.components.agn.disc import adaf_disc
+    def test_adaf_spectrum_finite(self):
+        """adaf_spectrum should return finite, positive SED."""
+        from tengri.components.agn.adaf import adaf_spectrum
 
-        l_nu = adaf_disc(
-            _WAVE, agn_log_lbol=10.0, agn_lum_ratio=0.1, agn_log_mbh=8.0, agn_log_ledd=-3.0
-        )
+        l_nu = adaf_spectrum(_WAVE, agn_log_lbol=10.0, agn_lum_ratio=0.1, agn_log_mbh=8.0)
         chex.assert_tree_all_finite(l_nu)
         assert_non_negative(l_nu, name="l_nu")

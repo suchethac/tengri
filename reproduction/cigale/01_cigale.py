@@ -140,7 +140,7 @@ TAU_BC_FIDUCIAL = 0.0  # CIGALE modified_starburst = single continuum screen
 # (Asplund+2009). Pin explicitly so the comparison is bit-aligned regardless
 # of registry-default convention.
 MET_LOGZSOL = float(np.log10(0.02) - LOG10_ZSUN)  # ≈ +0.149
-MET_FIDUCIAL = {"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)}
+MET_FIDUCIAL = {"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)}
 
 # One fiducial nebular configuration, reused in every build below (§1 excepted):
 # Cue at logU = -2, Z_gas matched to the stellar metallicity, f_esc = 0 — the
@@ -149,7 +149,7 @@ MET_FIDUCIAL = {"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)}
 # nebular-model difference §8 quantifies, on top of whatever else the section
 # is measuring.
 NEB_FIDUCIAL_TENGRI = {
-    "type": "cue",
+    "type": "cue", "ionizing_combine": "per_age",
     "neb_logU": Fixed(-2.0),
     "neb_logZ_gas": Fixed(MET_LOGZSOL),
     "neb_fesc": Fixed(0.0),
@@ -2936,7 +2936,7 @@ _m_8b = SEDModel.build(
     met=MET_FIDUCIAL,
     sfh=_neb_sfh_kw,
     neb={
-        "type": "cue",
+        "type": "cue", "ionizing_combine": "per_age",
         "neb_logU": Uniform(-4.0, -1.0, default=-2.0),
         "neb_logZ_gas": Uniform(-1.0, 0.5, default=MET_LOGZSOL),
         "neb_fesc": Uniform(0.0, 1.0, default=0.0),

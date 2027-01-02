@@ -56,14 +56,15 @@ for mode in ['exact','compositional','hybrid']:
 ```python
 configs = {
     "stellar":      dict(),
-    "cue":          dict(nebular='cue'),
+    "cue":          dict(nebular='cue', cue_ionizing_combine='per_age'),
     "cloudy":       dict(nebular='cloudy', cloudy_grid_path='data/cloudy_grid_mist.h5'),
     "dl07":         dict(dust_emission='draine_li2007'),
     "themis":       dict(dust_emission='themis'),
     "agn_simple":   dict(agn='simple'),
     "agn_kd_full":  dict(agn='kubota_done_full'),
-    "kitchen_sink": dict(nebular='cue', dust_emission='themis',
-                         agn='kubota_done_full', radio=True, xray=True),
+    "kitchen_sink": dict(nebular='cue', cue_ionizing_combine='per_age', dust_emission='themis',
+                         agn='kubota_done_full', radio=True, radio_sfr_mode='bell2003',
+                         radio_agn_model='powerlaw', xray=True, xray_model='yang20'),
 }
 ```
 

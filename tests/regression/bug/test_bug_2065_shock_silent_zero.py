@@ -101,7 +101,7 @@ def test_population_envelope_collapses_to_one_density_node_for_sparse_abundances
 def test_default_shock_build_does_not_raise(ssp_data_wne, synthetic_tophat_obs):
     """Setup guard: the declared Fixed defaults (density=0.0, B=1.0, solar)
     sit inside the populated envelope, so an ordinary shock build is unaffected."""
-    _build(ssp_data_wne, synthetic_tophat_obs, {"frac": 0.5})
+    _build(ssp_data_wne, synthetic_tophat_obs, {"type": "mappings", "frac": 0.5})
 
 
 def test_fixed_density_outside_envelope_raises(ssp_data_wne, synthetic_tophat_obs):
@@ -113,7 +113,7 @@ def test_fixed_density_outside_envelope_raises(ssp_data_wne, synthetic_tophat_ob
         _build(
             ssp_data_wne,
             synthetic_tophat_obs,
-            {"frac": 0.5, "abundance": "lmc", "log_density": 2.9},
+            {"type": "mappings", "frac": 0.5, "abundance": "lmc", "log_density": 2.9},
         )
     message = str(exc_info.value)
     assert "shock_log_density=2.9" in message
@@ -124,7 +124,11 @@ def test_fixed_density_outside_envelope_raises(ssp_data_wne, synthetic_tophat_ob
 def test_fixed_density_inside_solar_envelope_does_not_raise(ssp_data_wne, synthetic_tophat_obs):
     """The same value that raises for a sparse abundance is fine for solar,
     whose envelope spans the full declared range."""
-    _build(ssp_data_wne, synthetic_tophat_obs, {"frac": 0.5, "log_density": 2.9})
+    _build(
+        ssp_data_wne,
+        synthetic_tophat_obs,
+        {"type": "mappings", "frac": 0.5, "log_density": 2.9},
+    )
 
 
 # ── build-time guard: free priors ──────────────────────────────────
@@ -140,7 +144,7 @@ def test_free_density_entirely_outside_envelope_raises(ssp_data_wne, synthetic_t
         _build(
             ssp_data_wne,
             synthetic_tophat_obs,
-            {"frac": 0.5, "log_density": Uniform(10.0, 11.0)},
+            {"type": "mappings", "frac": 0.5, "log_density": Uniform(10.0, 11.0)},
         )
 
 
@@ -159,7 +163,12 @@ def test_free_density_degenerate_envelope_containing_point_warns(
         _build(
             ssp_data_wne,
             synthetic_tophat_obs,
-            {"frac": 0.5, "abundance": "lmc", "log_density": Uniform(-2.0, 3.0)},
+            {
+                "type": "mappings",
+                "frac": 0.5,
+                "abundance": "lmc",
+                "log_density": Uniform(-2.0, 3.0),
+            },
         )
 
     matches = [
@@ -182,7 +191,12 @@ def test_free_density_degenerate_envelope_missing_point_raises(ssp_data_wne, syn
         _build(
             ssp_data_wne,
             synthetic_tophat_obs,
-            {"frac": 0.5, "abundance": "lmc", "log_density": Uniform(1.0, 2.0)},
+            {
+                "type": "mappings",
+                "frac": 0.5,
+                "abundance": "lmc",
+                "log_density": Uniform(1.0, 2.0),
+            },
         )
 
 
@@ -198,7 +212,11 @@ def test_free_density_partial_overlap_warns_with_measured_dead_fraction(
     # above 3 -- exactly 50% dead.
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        _build(ssp_data_wne, synthetic_tophat_obs, {"frac": 0.5, "log_density": Uniform(1.0, 5.0)})
+        _build(
+            ssp_data_wne,
+            synthetic_tophat_obs,
+            {"type": "mappings", "frac": 0.5, "log_density": Uniform(1.0, 5.0)},
+        )
 
     matches = [
         w for w in caught if "shock_log_density" in str(w.message) and "#2065" in str(w.message)
@@ -222,7 +240,7 @@ def test_free_density_fully_inside_envelope_does_not_warn(ssp_data_wne, syntheti
         _build(
             ssp_data_wne,
             synthetic_tophat_obs,
-            {"frac": 0.5, "log_density": Uniform(-1.0, 1.0)},
+            {"type": "mappings", "frac": 0.5, "log_density": Uniform(-1.0, 1.0)},
         )
 
     matches = [w for w in caught if "#2065" in str(w.message)]
@@ -239,4 +257,8 @@ def test_free_shock_all_params_does_not_raise(ssp_data_wne, synthetic_tophat_obs
     it stays inside the populated envelope by construction."""
     from tengri import FREE
 
-    _build(ssp_data_wne, synthetic_tophat_obs, {"norm": "frac", "all_params": FREE})
+    _build(
+        ssp_data_wne,
+        synthetic_tophat_obs,
+        {"type": "mappings", "norm": "frac", "all_params": FREE},
+    )

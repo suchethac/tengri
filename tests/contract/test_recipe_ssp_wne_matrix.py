@@ -190,7 +190,10 @@ class TestRecipeSspMatrixWithWNE:
         """
         with pytest.raises(TengriIOError) as exc_info:
             recipe = recipes.unified_agn()
-            recipe["neb"] = {"type": "cue"}  # unified_agn requires Cue with bare SSP
+            recipe["neb"] = {
+                "type": "cue",
+                "ionizing_combine": "per_age",
+            }  # unified_agn requires Cue with bare SSP
             SEDModel.build(ssp_data=bare_ssp, observation=obs, **recipe)
         # Must error about unified_agn's own Synthesizer grid, not another component
         assert "synthesizer" in str(exc_info.value).lower()
@@ -199,7 +202,10 @@ class TestRecipeSspMatrixWithWNE:
         """unified_agn error must name the exact environment variable."""
         with pytest.raises(TengriIOError) as exc_info:
             recipe = recipes.unified_agn()
-            recipe["neb"] = {"type": "cue"}  # unified_agn requires Cue with bare SSP
+            recipe["neb"] = {
+                "type": "cue",
+                "ionizing_combine": "per_age",
+            }  # unified_agn requires Cue with bare SSP
             SEDModel.build(ssp_data=bare_ssp, observation=obs, **recipe)
         error_text = str(exc_info.value)
 
@@ -212,7 +218,10 @@ class TestRecipeSspMatrixWithWNE:
         """unified_agn error must include the exact download command."""
         with pytest.raises(TengriIOError) as exc_info:
             recipe = recipes.unified_agn()
-            recipe["neb"] = {"type": "cue"}  # unified_agn requires Cue with bare SSP
+            recipe["neb"] = {
+                "type": "cue",
+                "ionizing_combine": "per_age",
+            }  # unified_agn requires Cue with bare SSP
             SEDModel.build(ssp_data=bare_ssp, observation=obs, **recipe)
         error_text = str(exc_info.value)
 

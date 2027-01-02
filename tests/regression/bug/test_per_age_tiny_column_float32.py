@@ -38,8 +38,8 @@ model = SEDModel.build(
     observation=Observation(photometry=Photometry.from_names(["galex_fuv", "sdss_u", "sdss_r"])),
     redshift=Fixed(0.1),
     sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
-    neb={"type": "cue", "all_params": FREE, "fesc": Uniform(0.0, 1.0),
-         "fesc_lya": Fixed(DEFAULT)},
+    neb={"type": "cue", "ionizing_combine": "per_age", "all_params": FREE,
+         "fesc": Uniform(0.0, 1.0), "fesc_lya": Fixed(DEFAULT)},
     approx=(WavePrecomp(), FeaturePrecomp()),
 )
 served = model.nebular_grid_can_serve_photometry()

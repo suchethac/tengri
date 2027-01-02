@@ -103,7 +103,11 @@ def test_gaussian_lsf_paths_agree_to_1e10(sigma_v, lsf_scale, neb_type):
         _cue_or_skip()
     ssp = _ssp_or_skip(_MILES_BARE)
     wave_obs = jnp.linspace(6800.0, 6990.0, 400)
-    neb = {"type": "cue", "all_params": Fixed(DEFAULT)} if neb_type == "cue" else {"type": "none"}
+    neb = (
+        {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
+        if neb_type == "cue"
+        else {"type": "none"}
+    )
     model = _build_model(ssp, neb, wave_obs, resolution=3000.0)
     p = _params(model, sigma_v, lsf_scale)
 
@@ -126,7 +130,7 @@ def test_banded_path_agrees_across_surfaces(sigma_v):
     ssp = _ssp_or_skip(_MILES_BARE)
     wave_obs = jnp.linspace(6800.0, 6990.0, 400)
     bm = gaussian_resolution_bands(wave_obs, resolution=3000.0, n_diag=21)
-    neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
+    neb = {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
     model = _build_model(ssp, neb, wave_obs, resolution=None, resolution_matrix=bm)
     p = _params(model, sigma_v, 1.0)
 
@@ -148,7 +152,7 @@ def test_lsf_scale_excluded_from_banded_path():
     ssp = _ssp_or_skip(_MILES_BARE)
     wave_obs = jnp.linspace(6800.0, 6990.0, 400)
     bm = gaussian_resolution_bands(wave_obs, resolution=3000.0, n_diag=21)
-    neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
+    neb = {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
     model = _build_model(ssp, neb, wave_obs, resolution=None, resolution_matrix=bm)
     p_one = _params(model, 200.0, 1.0)
     p_scaled = _params(model, 200.0, 1.1)

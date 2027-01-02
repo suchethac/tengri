@@ -117,6 +117,7 @@ References
     TAU_REF = 7.0
 
     BASE_AGN = {
+        "type": "composable",
         "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
         "all_params": tengri.Fixed(tengri.DEFAULT),
         "log_lbol": 12.0,

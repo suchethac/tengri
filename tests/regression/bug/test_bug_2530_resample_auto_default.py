@@ -442,8 +442,14 @@ def test_sfh_spectrum_honors_resample(ssp):
         len(wave), 40
     )
     ref = np.trapezoid(np.interp(dense, wr, s), dense, axis=1) / np.diff(e) * scale
-    auto = np.asarray(spectrum_from_sfh(t, sfr, ssp, wave, redshift=z)["flux"])
-    point = np.asarray(spectrum_from_sfh(t, sfr, ssp, wave, redshift=z, resample="point")["flux"])
+    auto = np.asarray(
+        spectrum_from_sfh(t, sfr, ssp, wave, redshift=z, igm_model="inoue14")["flux"]
+    )
+    point = np.asarray(
+        spectrum_from_sfh(t, sfr, ssp, wave, redshift=z, resample="point", igm_model="inoue14")[
+            "flux"
+        ]
+    )
     np.testing.assert_allclose(auto, ref, rtol=2e-3, atol=1e-3 * ref.max())
     assert np.max(np.abs(point - ref)) / ref.max() > 5e-3
 

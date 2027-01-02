@@ -176,7 +176,7 @@ Shock emission is attenuated by whichever of the two-component dust screens the 
 - `"diffuse"` (**default**): the diffuse-ISM screen only,
   $$L_{\rm shock}^{\rm att}(\lambda) = L_{\rm shock}(\lambda)\;
   \exp\!\bigl(-\tau_{\rm diff}\,k_{\rm diff}(\lambda)\bigr).$$ (eq-shock-attenuation)
-  Shocked gas from an AGN-driven outflow (`shock={'norm': 'lhalpha', ...}`) is not, in general, still confined to the compact star-forming birth cloud the young-star screen models, so the diffuse-only form is the default for every shock normalization, including the star-formation-coupled one (`norm='frac'`).
+  Shocked gas from an AGN-driven outflow (`shock={'type': 'mappings', 'norm': 'lhalpha', ...}`) is not, in general, still confined to the compact star-forming birth cloud the young-star screen models, so the diffuse-only form is the default for every shock normalization, including the star-formation-coupled one (`norm='frac'`).
 - `"birth_cloud"`: both screens, $\exp\!\bigl(-(\tau_{\rm bc}\,k_{\rm bc}(\lambda) + \tau_{\rm diff}\,k_{\rm diff}(\lambda))\bigr)$ -- the same young-limit transmission the youngest stars and the nebular continuum receive by default. Appropriate when the shock is known to be embedded in the star-forming birth cloud (e.g. `norm='frac'` in a compact starburst).
 - `"none"` (synonym `"off"`): unattenuated, resolved once at build time.
 
