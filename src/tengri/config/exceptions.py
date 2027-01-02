@@ -107,14 +107,10 @@ class MissingParameterError(ParameterError):
 class ParameterDefaultMissingError(ParameterError):
     """A parameter was pinned at its registry default with no physically-motivated value to pin at.
 
-    Raised by :func:`tengri.parameters.groups.parse_groups` when the
-    ``'all_params': Fixed(DEFAULT)`` wildcard (or an explicit per-parameter
-    ``Fixed(DEFAULT)``) is applied to a registry entry whose ``Distribution``
-    carries no ``default=``. Prior
-    behavior silently fell back to the midpoint of the prior support, which
-    was an implicit and often physically wrong choice (e.g. ``Uniform(0, 5)``
-    for ``log10(n_H/cm^-3)`` collapsed to 2.5 (316 cm^-3) when the
-    CIGALE-faithful value is 2.0).
+    Kept for code that catches it: tengri does not currently raise it. When
+    ``Fixed(DEFAULT)`` is applied to a parameter whose ``Distribution`` carries no
+    ``default=``, :func:`tengri.parameters.groups.parse_groups` emits a
+    ``UserWarning`` and uses the midpoint of the prior.
 
     Fix: register a default at the declaration site, e.g.
     ``Uniform(0, 5, default=2.0)``.

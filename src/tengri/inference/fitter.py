@@ -4952,11 +4952,12 @@ class Fitter:
           (default), ``n_samples=3`` produces 6 effective samples (3 + 3 mirrors).
           When tuning convergence, think in effective samples.
 
-        - **Ray Tracing step_size scaling**: Ray Tracing uses ``step_size=0.05`` by
-          default for D~137. There is a sharp viability cliff at ~0.06 where
-          acceptance drops from 80% to 0%. Use smaller step sizes for safety.
+        - **Ray Tracing step_size scaling**: Ray Tracing resolves the default
+          step size from the dimension: ``0.03 * sqrt(D)`` for D ≤ 10 free
+          parameters, ``0.01`` above, and 0.3 times that when the chain starts
+          at a posterior mode (see :func:`_resolve_initial_step`).
 
-        - **Method defaults from file**: Default hyperparameters (``n_kl_iter``,
+        - **Method defaults from file**: Default hyperparameters (``n_iterations``,
           ``n_warmup``, etc.) are loaded from ``defaults.toml`` if available.
           Command-line kwargs override file defaults.
 
