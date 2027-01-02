@@ -40,12 +40,11 @@ for compatibility with gradient-based inference (VI, HMC):
    2004) rather than CLOUDY-generated photoionization grids. Grids would
    require non-differentiable table look-ups over (U, n_H) axes.
 
-3. **Smooth sigmoid geometric mask, not a hard binary**: Synthesizer zeros
-   the disc/BLR whenever ``inclination + theta_torus > 90°``. tengri replaces
-   this with a smooth sigmoid centered at the critical angle (see
-   ``_sigmoid_mask``). The sigmoid preserves the gradient through the
-   inclination parameter, which would otherwise be zero almost everywhere
-   under the hard mask.
+3. **Hard geometric mask, same as Synthesizer**: Synthesizer zeros
+   the disc/BLR whenever ``inclination + theta_torus > 90°``. tengri applies
+   the same hard step (inclination + theta_torus > 90° → obscured). The
+   gradient with respect to the inclination and the torus angle through the
+   mask is zero everywhere.
 
 4. **Explicit ``agn_torus_frac`` parameter, not derived from theta_torus**:
    Synthesizer internally computes ``torus_fraction = theta_torus / 90°``,
@@ -175,6 +174,7 @@ from tengri.components.agn.disc import (
     powerlaw_disc,
 )
 from tengri.components.agn.nlr import compute_nlr_sed
+from tengri.components.agn.polar_dust import type1_weight
 from tengri.components.agn.reddening import redden_disc as _redden_disc
 from tengri.components.agn.silva04 import silva04_sed
 from tengri.components.agn.skirtor import _find_skirtor_grid, create_skirtor_from_grid
@@ -1461,64 +1461,6 @@ def relagn_agn(
     return l_disc + l_torus
 
 
-# ── Geometric masking (smooth sigmoid for differentiability) ──────
-
-
-def _sigmoid_mask(
-    cos_inc: float,
-    theta_torus: float,
-    width: float = 2.0,
-) -> float:
-    """Smooth geometric mask for disc/BLR visibility.
-
-    Returns ~1 (visible) for face-on orientations and ~0 (obscured)
-    when the line of sight passes through the torus.
-
-    The critical angle is ``inc_crit = 90° - theta_torus``: above this
-    the torus intercepts the sightline. In Synthesizer [1]_ this condition
-    is implemented as a hard binary step (``inclination + theta_torus > 90°``
-    → zeroed). tengri replaces the hard step with a smooth sigmoid to
-    preserve differentiability for gradient-based inference.
-
-    .. math::
-
-        \\sigma(i, \\theta_t) = \\mathrm{sigmoid}\\!\\left(
-            -\\frac{\\arccos(\\cos i) - (90^\\circ - \\theta_t)}{w}
-        \\right)
-
-    where :math:`w` is the transition half-width in degrees (default 2°).
-    At :math:`w \\to 0` this converges to Synthesizer's hard binary mask.
-
-    Parameters
-    ----------
-    cos_inc : float
-        Cosine of inclination (0 = edge-on, 1 = face-on).
-    theta_torus : float
-        Torus half-opening angle [degrees].
-    width : float
-        Sigmoid transition width [degrees]. Default 2.0.
-
-    Returns
-    -------
-    float
-        Visibility fraction in [0, 1].
-
-    Notes
-    -----
-    JIT/grad/vmap compatible.
-
-    References
-    ----------
-    .. [1] Synthesizer ``torus_edgeon_condition``:
-           https://github.com/synthesizer-project/synthesizer/blob/main/src/synthesizer/emission_models/agn/unified_agn.py
-    """
-    # Canonical implementation lives in the shared masking module so the
-    # composable runner and this monolithic model apply the identical mask.
-    from tengri.components.agn.blocks.masking import sigmoid_visibility_mask
-
-    return sigmoid_visibility_mask(cos_inc, theta_torus, width)
-
-
 # ── Unified AGN with NLR + BLR decomposition ──────────────────────
 
 
@@ -1592,13 +1534,11 @@ def unified_nlr_blr(
        empirically calibrated Gaussian line templates (Vanden Berk et al.
        2001 for BLR; Groves et al. 2004 for NLR). Rationale: same as above.
 
-    3. **Smooth sigmoid mask, not a hard binary**: Synthesizer zeros the disc
+    3. **Hard geometric mask, same as Synthesizer**: Synthesizer zeros the disc
        and BLR when ``inclination + theta_torus > 90°``, a hard step
-       function. tengri replaces this with a smooth sigmoid (see
-       ``_sigmoid_mask``) centered at the same critical angle with a ~2°
-       transition width. Rationale: the hard mask has zero gradient with
-       respect to inclination almost everywhere, making gradient-based VI
-       and HMC blind to inclination information near the critical angle.
+       function. tengri applies the same hard step about the same critical
+       angle. The gradient with respect to the inclination and the torus
+       angle through the mask is zero everywhere.
 
     4. **``agn_torus_frac`` decoupled from ``theta_torus``**: Synthesizer
        internally sets ``torus_fraction = theta_torus / 90°``, coupling the
@@ -1626,8 +1566,9 @@ def unified_nlr_blr(
             + \\mathbb{1}_{\\rm X-ray} \\, L_{\\rm X-ray}(\\lambda)
             + \\mathbb{1}_{\\rm radio} \\, L_{\\rm radio}(\\lambda)
 
-    where :math:`\\sigma(i, \\theta_t)` is the smooth sigmoid mask
-    (1 = visible, 0 = obscured), :math:`A_{\\rm pol,eff}(\\lambda) = 1 + \\sigma(i, \\theta_t) \\,
+    where :math:`\\sigma(i, \\theta_t)` is the hard Type-1/2 mask
+    (1 = visible, 0 = obscured; zero gradient in ``i`` and ``\\theta_t``),
+    :math:`A_{\\rm pol,eff}(\\lambda) = 1 + \\sigma(i, \\theta_t) \\,
     (A_{\\rm pol}(\\lambda) - 1)` is the visibility-weighted SMC polar dust transmission
     (SMC law; only reddens when disc is visible to the observer), :math:`f_{\\rm NLR/BLR}`
     are the covering fractions, :math:`\\eta_{\\rm NLR/BLR}` are the normalized
@@ -1801,9 +1742,8 @@ def unified_nlr_blr(
     # not in the forward pass.
     _ = geom_cf  # retained for reference; used when agn_torus_frac is fixed by Parameters
 
-    # --- Geometric masks ---
-    mask_disc = _sigmoid_mask(agn_cos_inc, agn_theta_torus)
-    mask_blr = _sigmoid_mask(agn_cos_inc, agn_theta_torus)
+    # --- Geometric masks: hard Type-1/2 step, shared by disc and BLR ---
+    mask_disc = mask_blr = type1_weight(agn_cos_inc, agn_theta_torus)
 
     # --- Disc emission (intrinsic, before masking) ---
     # Disc gets (1 - torus_frac) of L_bol

@@ -31,18 +31,40 @@ __all__ = [
     "H_PLANCK",
     "K_BOLTZ",
     "L_SUN",
+    "TORUS_EDGE_TOL",
     "TWO_FACES",
     "bolometric_integral_nu",
     "gaussian_line_profile",
     "lines_to_sed",
     "log10_nu_lnu_at",
+    "misses_torus",
     "planck_lnu",
     "ring_area",
+    "torus_edge_cos_inc",
     "wavelength_to_nu",
 ]
 
 
 # ── Planck function ───────────────────────────────────────────────
+
+
+#: Margin on the torus edge in cos i [dimensionless]. Float cos/sin of one angle differ by
+#: round-off, so an inclination exactly on the edge must not fall on either side by chance:
+#: the margin is about ten float32 epsilons, under 4e-4 deg for opening angles of 10 to 80 deg.
+TORUS_EDGE_TOL = 1e-6
+
+
+def torus_edge_cos_inc(oa_deg):
+    """Cos i above which a sightline misses the torus (``oa_deg`` from the equator [deg])."""
+    return jnp.sin(jnp.radians(oa_deg)) + TORUS_EDGE_TOL
+
+
+def misses_torus(cos_inc, oa_deg):
+    """True where the sightline misses the torus, ``i < 90 - oa``; the edge itself is obscured.
+
+    The one Type-1/Type-2 rule: disc, polar dust, lines and X-ray screens all step here.
+    """
+    return cos_inc > torus_edge_cos_inc(oa_deg)
 
 
 def planck_lnu(

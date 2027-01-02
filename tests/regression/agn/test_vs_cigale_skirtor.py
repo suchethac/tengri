@@ -134,8 +134,8 @@ class TestSKIRTORComponentSeparation:
 
     def test_type1_type2_sightline(self, skirtor_components_fn, test_wavelength):
         """Test Type 1 vs Type 2 sightline definitions."""
-        # Type 1: face-on, cos_inc ≥ cos(90° - oa)
-        # Type 2: edge-on, cos_inc < cos(90° - oa)
+        # Type 1: face-on, cos_inc > sin(oa)
+        # Type 2: edge-on, cos_inc ≤ sin(oa)
 
         oa_deg = 40.0
         cos_threshold = jnp.cos(jnp.radians(90.0 - oa_deg))
@@ -786,7 +786,7 @@ class TestTheResidualPolarShareConstantIsTheSmcCurve:
         raw = _load_raw_disk_dust_grid()
         if raw is None:
             pytest.skip("raw SKIRTOR disk/dust grid not available")
-        _disk, _dust, wave_grid, _axes, _norm = _as_disc_dust_grid(raw)
+        wave_grid = _as_disc_dust_grid(raw).wave_grid
         wl = np.asarray(wave_grid)
         shape = np.asarray(
             resolve_agn_block("disc", "schartmann2005")(

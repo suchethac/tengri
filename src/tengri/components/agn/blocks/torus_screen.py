@@ -19,11 +19,10 @@ Fritz et al. (2006) library keys its torus by that cone's half-angle
 2\theta_c`), so for it :math:`{\rm oa} = 90^\circ - \theta_c` and Type 1 is
 :math:`i < \theta_c`; the library's own viewing elevation
 :math:`\psi = 90^\circ - i` is derived from the same inclination. The
-transition is the sigmoid of the polar-dust Type-1 mask (``polar_dust._type1_mask``),
-at the one width :data:`~tengri.components.agn.polar_dust.TYPE_TRANSITION_WIDTH`
-the polar mask uses, so the screen is C¹ in ``cos_inc`` (gradient-safe for
-inference); face-on (Type 1) sightlines get unit transmission, so a
-default-inclination model is unchanged.
+transition is the hard step of the polar-dust Type-1 mask (``polar_dust.type1_weight``),
+so the screen is a step in ``cos_inc``; the gradient is zero with respect to inclination
+and the torus angle because the edge is a hard step. Face-on (Type 1) sightlines get unit
+transmission, so a default-inclination model is unchanged.
 
 The wavelength dependence uses the torus equatorial V-band optical depth
 ``tau_v`` and an SMC (default) or Calzetti reddening curve, normalized at V
@@ -56,9 +55,9 @@ from tengri.components.agn._params import (
 )
 from tengri.components.agn.blocks.torus_library_transmission import NH_PER_AV
 from tengri.components.agn.polar_dust import (
-    _type1_mask,
     calzetti2000_extinction_curve,
     smc_extinction_curve,
+    type1_weight,
 )
 from tengri.components.xray.xray import wabs_cross_section
 from tengri.utils.physics_constants import HC_KEV_ANGSTROM
@@ -206,8 +205,8 @@ def torus_screen_transmission(
     -----
     **JIT-compatible**: yes, pure ``jnp`` primitives.
 
-    **Gradient-safe**: yes, the Type-1/Type-2 edge is a sigmoid in ``cos_inc``,
-    so the screen is differentiable everywhere (no hard ``where`` step).
+    **Gradient**: finite everywhere; zero with respect to the inclination and the torus
+    angle, because the Type-1/2 edge is a hard step.
 
     The screen multiplies only the central-engine components (disc + lines +
     FeII); the torus IR emission is *not* screened by it.
@@ -220,9 +219,9 @@ def torus_screen_transmission(
         k_lambda = smc_extinction_curve(wave)
         k_v = smc_extinction_curve(jnp.array([5500.0]))[0]
 
-    # Type-2 weight: 1 when edge-on (cos_inc < sin(oa)), 0 when face-on; the
-    # complement of the polar mask's Type-1 weight, at the same width.
-    type2 = 1.0 - _type1_mask(cos_inc, oa_deg)
+    # Type-2 weight: 1 when edge-on (cos_inc <= sin(oa)), 0 when face-on;
+    # the complement of the polar mask's Type-1 weight.
+    type2 = 1.0 - type1_weight(cos_inc, oa_deg)
 
     tau_v_eff = jnp.maximum(tau_v, 0.0) * type2
     tau_lambda = tau_v_eff * (k_lambda / jnp.maximum(k_v, representable_denominator(1e-30)))

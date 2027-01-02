@@ -10,10 +10,10 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri.components.agn.polar_dust import (
-    _type1_mask,
     polar_dust_emission,
     polar_dust_extinction,
     polar_dust_total,
+    type1_weight,
 )
 from tengri.utils.physics_constants import C_AA as _C_AA
 
@@ -66,14 +66,13 @@ class TestPolarDustExtinction:
         # Some luminosity absorbed
         assert jnp.sum(l_abs) > 0.0
 
-    def test_sigmoid_smooth_transition(self):
-        """At the Type 1/2 boundary, extinction should be ~50%."""
+    def test_boundary_is_type_2(self):
+        """A sightline exactly on the Type 1/2 boundary is behind the torus."""
         opening = 40.0
-        # cos_threshold = cos(90 - 40) = cos(50 deg) ~ 0.6428
+        # cos_threshold = cos(90 - 40) = cos(50 deg) = sin(40 deg)
         cos_boundary = jnp.cos(jnp.radians(90.0 - opening))
-        mask = _type1_mask(cos_boundary, opening)
-        # At the boundary, sigmoid(0) = 0.5
-        assert jnp.abs(mask - 0.5) < 0.01
+        mask = type1_weight(cos_boundary, opening)
+        assert mask == 0.0
 
     def test_higher_ebv_more_extinction(self):
         """E(B-V)=0.3 should attenuate more than E(B-V)=0.1."""

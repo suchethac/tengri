@@ -643,7 +643,7 @@ TORUS_AXIS_PAIRS: tuple[tuple[str, str], ...] = tuple(
 )
 
 
-def _torus_model(torus: str, param: str, approx):
+def _torus_model(torus: str, param: str, approx, inclination=_COS_UNIFORM_AS_ANGLE):
     from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Uniform
 
     tor = {"type": torus}
@@ -656,7 +656,7 @@ def _torus_model(torus: str, param: str, approx):
     if param == "agn_T_torus":
         tor["agn_T_torus"] = Uniform(100.0, 1500.0)
     else:
-        agn[param] = _COS_UNIFORM_AS_ANGLE
+        agn[param] = inclination
     return SEDModel.build(
         ssp_data=_ssp(),
         observation=Observation(
@@ -681,30 +681,41 @@ def test_every_torus_type_declares_a_shape_axis():
     assert not empty, f"torus types with no declared shape axis: {empty}"
 
 
-#: Torus axes whose table the build keeps (measured verdicts; the rest are declined at the cell
-#: centers: cat3d_wind cos_inc 1.24e-3, fritz cos_inc 4.1e-3, simple T_torus 1.5e-2 at 65 nodes).
-#: Pinned so a regression that declines every table fails here rather than passing quietly.
-_KEPT_TORUS_AXES = {("silva04", "agn_inc_deg"), ("nenkova", "agn_inc_deg")}
-
-
-#: Torus axes the PR gate runs: one declined by the gate's measured error (simple's T_torus), one
-#: kept (nenkova's cos_inc). The other pairs check the same two outcomes, so they are slow.
+#: Torus axes the PR gate runs: simple's T_torus (declined, 1.5e-2 at 65 nodes) and nenkova's
+#: inclination. The other pairs check the same outcome, so they are slow.
 _GATE_TORUS_AXES = {("simple", "agn_T_torus"), ("nenkova", "agn_inc_deg")}
 
 
 @pytest.mark.parametrize("torus,param", _gated(TORUS_AXIS_PAIRS, _GATE_TORUS_AXES))
 def test_torus_axis_table_matches_exact_or_is_declined(torus, param):
-    """A torus shape axis is tabulated to the gate's bound against exact, or declined by it."""
+    """A torus shape axis is tabulated to the gate's bound against exact, or declined by it.
+
+    An inclination prior that spans the hard Type-1/2 edge is always declined: the disc steps
+    there, so no table over the whole range is accurate (#4093).
+    """
+    table, exact = _table_and_exact(torus, param)
+    kept = _assert_kept_tables_match_exact(table, exact)
+    assert not (param == "agn_inc_deg" and kept), f"{torus}: a table was kept across the edge"
+
+
+@pytest.mark.parametrize("torus", ["silva04", "nenkova"])
+@pytest.mark.parametrize("inc_range", [(5.0, 40.0), (65.0, 85.0)], ids=["clear", "obscured"])
+def test_inclination_table_is_kept_on_one_side_of_the_edge(torus, inc_range):
+    """An inclination prior that stays on one side of the edge keeps its table."""
+    table, exact = _table_and_exact(torus, "agn_inc_deg", IsotropicInclination(*inc_range))
+    assert _assert_kept_tables_match_exact(table, exact), _decline_reason(table)
+
+
+def _table_and_exact(torus, param, inclination=_COS_UNIFORM_AS_ANGLE):
+    """The same torus model with the photometry table and on the exact path."""
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            table = _torus_model(torus, param, _wavepre())
-            exact = _torus_model(torus, param, None)
+            return tuple(
+                _torus_model(torus, param, approx, inclination) for approx in (_wavepre(), None)
+            )
     except (FileNotFoundError, TengriIOError) as exc:
         pytest.skip(f"{torus}: model needs data absent from this checkout ({exc})")
-    kept = _assert_kept_tables_match_exact(table, exact)
-    if (torus, param) in _KEPT_TORUS_AXES:
-        assert kept, _decline_reason(table)
 
 
 #: Every disc, nlr, blr, feii, torus and attenuation block that loads a library or a grid,

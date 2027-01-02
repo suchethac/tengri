@@ -32,7 +32,6 @@ from tengri.components.agn._lbol_reference import reference_evaluation, rescale
 from tengri.components.agn._params import PARAMS as _AGN_PARAMS, cos_inc_prior
 from tengri.components.agn._publication import (
     INCLINATION_GL_ORDER,
-    inclination_quadrature,
     with_lsun_outputs,
     with_lsun_siblings,
 )
@@ -360,8 +359,8 @@ class SKIRTORTorus(SEDModelComponent):
         log10 of the power the polar dust absorbs from the disc light emitted into the polar
         cone and re-emits as a graybody [dex re erg/s]:
         :math:`\int_0^1 w(\mu)\,A(\mu)\,d\mu`, with :math:`A(\mu)` the absorbed power of the
-        disc emitted along :math:`\mu` and :math:`w` the Type-1 weight of the SED, the logistic
-        in :math:`\cos i` of width 0.025 about :math:`\sin\Phi` (:math:`\Phi` the torus
+        disc emitted along :math:`\mu` and :math:`w` the Type-1 weight of the SED, the hard
+        step in :math:`\cos i` at :math:`\sin\Phi` (:math:`\Phi` the torus
         half-opening angle ``oa_skirtor``) that attenuates the observed disc. The weight that
         removes the power from each sightline is the weight that sums it, so the emitted SEDs
         conserve energy over the sphere. It does not depend on ``cos_inc``. ``-inf`` is an
@@ -393,8 +392,8 @@ class SKIRTORTorus(SEDModelComponent):
     ``load`` raises when ``grid_path`` is unset or unreadable; the torus never emits zero
     silently (#1738). Remove the component to run without a torus.
 
-    **Polar dust**: the observed disc is attenuated on Type 1 sightlines (cos_inc ≥
-    cos(90° - oa)) via the smooth sigmoid from polar_dust.py. The re-emitted power does not
+    **Polar dust**: the observed disc is attenuated on Type 1 sightlines (cos_inc >
+    sin(oa)) via the hard step from polar_dust.py. The re-emitted power does not
     depend on the sightline: it is the disc light emitted into the polar cone (the
     solid-angle integral of the disc emission over the cone) that the dust absorbs, re-emitted
     as a Casey-2012 modified blackbody. This class's polar dust is bundled
@@ -655,6 +654,7 @@ class SKIRTORTorus(SEDModelComponent):
             polar_dust_extinction,
             type1_weight,
         )
+        from tengri.components.agn.skirtor import disc_inclination_quadrature
         from tengri.utils.scale import representable_denominator
 
         # No template data: precompute() has not run (or found no grid). Emitting zero here would
@@ -806,14 +806,13 @@ class SKIRTORTorus(SEDModelComponent):
         # Angle-integrated: the mean of the line-of-sight power over the sphere,
         # (1/2) int L(theta) sin(theta) dtheta = int_0^1 L(mu) dmu by symmetry about the
         # equator, by Gauss-Legendre on each interval between the template's own inclination
-        # nodes (measured error in ``inclination_quadrature``). The polar dust takes the disc
-        # light emitted into the polar cone, whose edge is the Type-1 weight of the SED: the
-        # same logistic in cos i that attenuates the observed disc, so what the dust absorbs
-        # from the sphere is exactly what the emitted SEDs lose. The weight is analytic
-        # (poles at distance pi * 0.025 from the real axis), which the rule resolves on every
-        # interval. This depends on the torus, not on the sightline.
-        mu_nodes, mu_weight = inclination_quadrature(
-            skirtor_fn.native_cos_inc, INCLINATION_GL_ORDER
+        # nodes and the torus edge, where both the disc and the Type-1 weight step. The polar
+        # dust takes the disc light emitted into the polar cone, whose edge is the Type-1
+        # weight of the SED: the same step that attenuates the observed disc, so what the dust
+        # absorbs from the sphere is exactly what the emitted SEDs lose. This depends on the
+        # torus, not on the sightline.
+        mu_nodes, mu_weight = disc_inclination_quadrature(
+            skirtor_fn.native_cos_inc, p["oa_skirtor"], INCLINATION_GL_ORDER
         )
         unit_mean = jnp.tensordot(
             jnp.asarray(mu_weight, dtype=wave.dtype),

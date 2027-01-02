@@ -14,11 +14,10 @@ effect** — the same accretion disc + dusty torus system appears as:
   emission visible.
 
 This gallery shows both sightlines for the same AGN (L_bol = 10^12 L_sun) using
-the composable unified AGN model in tengri, plus a smooth 3-angle transition
-narrative (Type 1 → Intermediate → Type 2) demonstrating how the optical SED
-and feature visibility evolve continuously with inclination angle. In Type 2
-edge-on sightlines, the torus screening of the disc is incomplete, resulting
-in over-bright continuum in the UV/optical.
+the composable unified AGN model in tengri, plus three inclinations from
+Type 1 to Type 2. The disc and the broad lines drop in a step where the sightline meets
+the torus, at i = 90° - (torus opening angle). Beyond it, only the light that the SKIRTOR
+library lets through is left: below 1% of the face-on broad Hα line in the second figure.
 
 References
 ----------
@@ -147,12 +146,12 @@ for wl, _lbl in [(6563, r"[N II]"), (6583, r"H$\alpha$"), (5007, r"[O III]")]:
     ax2.axvline(wl, color="darkred", ls=":", lw=0.8, alpha=0.4)
 
 # ============================================================================
-# Additional: Show the smooth transition from Type 1 → Type 2 via 3 angles
+# Additional: Three angles from Type 1 to Type 2
 # ============================================================================
 
 INCLINATIONS = (
     ("Type 1 (face-on)", 18.19, "#1f77b4"),
-    ("Intermediate (45°)", 60.0, "#ff7f0e"),
+    ("Intermediate (60°)", 60.0, "#ff7f0e"),
     ("Type 2 (edge-on)", 84.26, "#d62728"),
 )
 SFH_TRANS = {"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT), "log_total_mass": -10.0}
@@ -213,9 +212,7 @@ fig.text(
     0.02,
     (
         "Unified AGN model with viewing-angle dependent line and continuum "
-        "masking (Urry & Padovani 1995; Antonucci 1993).\n"
-        "Caveat: tengri's composable AGN does not properly screen the disc "
-        "in Type 2 sightlines; the observed disc flux is over-bright."
+        "masking (Urry & Padovani 1995; Antonucci 1993)."
     ),
     ha="center",
     fontsize=9,

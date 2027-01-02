@@ -127,9 +127,6 @@ def _abs_dmu_dx(x, variable: str):
 def inclination_quadrature_in(x_nodes, variable: str, order: int = TORUS_GL_ORDER):
     r"""Points and weights for :math:`\int_0^1 f\,d\mu` in a library's inclination variable.
 
-    The traced, variable-aware sibling of ``_publication.inclination_quadrature`` (host
-    constants, nodes in ``cos i`` only).
-
     Parameters
     ----------
     x_nodes : array_like, shape (n_inc,)

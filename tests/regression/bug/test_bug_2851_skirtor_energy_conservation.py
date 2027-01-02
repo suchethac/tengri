@@ -25,8 +25,6 @@ are Gauss-Legendre of order 48 per inclination interval.
 
 from __future__ import annotations
 
-import itertools
-
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -36,7 +34,7 @@ from tengri._data_setup import find_data
 from tengri.utils.physics_constants import C_AA, L_SUN
 from tests.physics._agn_publication import PUB_COARSE, ln_nu_integral
 from tests.physics._agn_published import build_component, declared_box
-from tests.physics._skirtor_reference import DISC_SUPPORT_AA, RawSkirtor
+from tests.physics._skirtor_reference import DISC_SUPPORT_AA, RawSkirtor, interval_quadrature
 
 pytestmark = pytest.mark.regression_bug
 
@@ -143,17 +141,13 @@ def test_sphere_integral_of_the_emitted_sed_is_the_accretion_power(
     wide = jnp.asarray(_WIDE)
     emitted = jax.jit(lambda p: comp.predict(p, jnp.zeros_like(wide), wide)[0])
     nodes = np.asarray(comp.data.native_cos_inc)
-    edges = np.concatenate([[0.0], nodes[1:]])
-    x, w = np.polynomial.legendre.leggauss(12)
     total = 0.0
-    for a, b in itertools.pairwise(edges):
-        for xi, wi in zip(x, w, strict=True):
-            mu = 0.5 * (b - a) * xi + 0.5 * (a + b)
-            sed = np.asarray(emitted({**params, "cos_inc": jnp.asarray(mu)}))
-            total += 0.5 * (b - a) * wi * ln_nu_integral(sed, _WIDE)
+    for mu, weight in zip(*interval_quadrature(nodes, mid["oa_skirtor"], 12), strict=True):
+        sed = np.asarray(emitted({**params, "cos_inc": jnp.asarray(mu)}))
+        total += weight * ln_nu_integral(sed, _WIDE)
     point = tuple(mid[k] for k in _PARAM_KEYS)
     unemitted = raw_library.scale(mid) * raw_library.sphere_mean(
-        lambda m: raw_library.unemitted_power(point, m)
+        lambda m: raw_library.unemitted_power(point, m), point[3]
     )
     expected = float(params["torus_frac"]) * 10.0 ** mid["log_lbol"] * L_SUN - unemitted
     assert abs(total / expected - 1.0) < _RTOL
@@ -183,8 +177,7 @@ def test_templates_at_inclination_nodes_are_the_raw_records_times_one_scale(
     template = jax.jit(comp.data)
     scales = []
     for key in ("disk", "dust"):
-        ref_lam = raw_library.record(key, *point)  # (n_inc, n_wave)
-        for k, mu in enumerate(nodes):
+        for mu in nodes:
             out = template(
                 wavelength=jnp.asarray(wave),
                 agn_log_lbol=params["log_lbol"],
@@ -197,13 +190,15 @@ def test_templates_at_inclination_nodes_are_the_raw_records_times_one_scale(
                 frac_agn=1.0,
             )
             lnu = np.asarray(out.disk if key == "disk" else out.dust)
-            ref_lnu = ref_lam[k] * wave**2 / C_AA
+            ref_lnu = raw_library.l_lambda(key, point, mu) * wave**2 / C_AA
             keep = ref_lnu > 1e-30 * ref_lnu.max()
             ratio = lnu[keep] / ref_lnu[keep]
             scales.append(ratio)
     flat = np.concatenate(scales)
     assert np.max(np.abs(flat / flat[0] - 1.0)) < 1e-12
-    mean_total = raw_library.sphere_mean(lambda m: raw_library.native_total_power(point, m))
+    mean_total = raw_library.sphere_mean(
+        lambda m: raw_library.native_total_power(point, m), point[3]
+    )
     expected = 10.0 ** params["log_lbol"] * L_SUN / mean_total
     assert abs(flat[0] / expected - 1.0) < 1e-10
 
@@ -219,8 +214,8 @@ def test_templates_at_inclination_nodes_are_the_raw_records_times_one_scale(
 def test_inclination_quadrature_is_converged(monkeypatch, extra):
     """Every published sphere power at the shipped order equals order 64 to 1e-10.
 
-    The quadrature is Gauss-Legendre on each interval between the library's inclination nodes
-    (one PCHIP cubic per interval); the power is a smooth function of that cubic.
+    The quadrature is Gauss-Legendre on each interval between the library's inclination nodes,
+    cut at the torus edge; the power is a smooth function of the one PCHIP cubic on each panel.
     """
     from tengri.components.agn import _publication, skirtor_model
 

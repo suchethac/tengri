@@ -27,8 +27,13 @@ alone is therefore
     \qquad
     \eta_{\rm Fritz} = 1,
 
-evaluated at the actual inclination with node-exact PCHIP in :math:`\ln R_n`. The Fritz
-library is isotropic in its disc (``docs/model_reference/agn.md``).
+evaluated at the actual inclination with node-exact PCHIP in :math:`\ln R_n`. The SKIRTOR
+disc is interpolated separately on dust-free sightlines (:math:`\cos i > \sin{\rm oa}`, as
+:math:`T`) and on obscured ones, so it stays unobscured up to the torus edge
+:math:`i = 90^\circ - {\rm oa}` and drops there; one curve in :math:`\cos i` would blend the
+last dust-free record with the first obscured one and dim the disc before the edge. The Fritz
+library is isotropic in its disc (``docs/model_reference/agn.md``); its records are joined by
+one curve in the elevation angle, on both sides of its edge.
 
 Two forms are returned, because :math:`\eta \to 0` at :math:`i = 90^\circ`.
 
@@ -83,11 +88,13 @@ from tengri.components.agn.fritz import (
 from tengri.components.agn.skirtor import (
     SKIRTORBundle,
     SKIRTORDiscAttenGrid,
+    _as_disc_dust_grid,
+    _disc_side,
     load_skirtor_disc_atten_grid,
 )
 from tengri.components.xray.xray import wabs_cross_section
 from tengri.config.exceptions import TengriIOError
-from tengri.utils.grid_interp import library_lookup_points, resample_template
+from tengri.utils.grid_interp import library_lookup, resample_template
 from tengri.utils.host_array import device_table
 from tengri.utils.interpolation import edges_for_grid
 from tengri.utils.physics_constants import HC_KEV_ANGSTROM
@@ -220,54 +227,40 @@ def _hold_at_library_edges(wavelength, wave_grid):
     return jnp.clip(jnp.asarray(wavelength), wg[0], wg[-1])
 
 
-def _normalized_ratio(
-    log_disk, log_norm, axes, point, point_face, wave_grid, wavelength, extrapolate
-):
-    """:math:`R_n` on ``wavelength`` and the mask of wavelengths where the face-on disc exists.
-
-    Node-exact PCHIP of the logarithms of the disc and of ``norm`` at the viewing record and
-    at the face-on record; the ratio is the exponential of the difference, so no quotient by a
-    near-zero face-on disc enters the reverse pass. ``extrapolate`` is the per-axis flag of
-    :func:`library_lookup`: the numerical gaps of the prior (see :data:`_LOOKUP_EXTRAPOLATE`)
-    continue the end cubic rather than clip to a zero gradient.
-    """
-    # #3884: the disc and norm tables share the parameter axes and both queries (the viewing
-    # record and the face-on record), so one traced read serves all four lookups. The two
-    # tables are flattened to their wavelength axis and stacked on it, then split back.
-    n_axes = len(axes)
-    flat_disk = log_disk.reshape(*log_disk.shape[:n_axes], -1)
-    flat_norm = log_norm.reshape(*log_norm.shape[:n_axes], -1)
-    n_disk = flat_disk.shape[-1]
-    queries = jnp.stack(
-        [
-            jnp.stack([jnp.asarray(c) for c in point]),
-            jnp.stack([jnp.asarray(c) for c in point_face]),
-        ]
-    )
-    both = library_lookup_points(
-        jnp.concatenate([flat_disk, flat_norm], axis=-1), axes, queries, extrapolate
-    )
-    log_i = both[0, :n_disk].reshape(log_disk.shape[n_axes:])
-    log_0 = both[1, :n_disk].reshape(log_disk.shape[n_axes:])
-    log_n = (both[0, n_disk:] - both[1, n_disk:]).reshape(log_norm.shape[n_axes:])
-    drift_native = log_i - log_0 + log_n
-    live_native = (log_0 > jnp.log(_TABLE_FLOOR) + _LIVE_MARGIN).astype(drift_native.dtype)
+def _on_caller_grid(log_ratio, log_face_on, wave_grid, wavelength):
+    """A native log ratio as a ratio on ``wavelength``, and where the face-on disc exists."""
+    live_native = (log_face_on > jnp.log(_TABLE_FLOOR) + _LIVE_MARGIN).astype(log_ratio.dtype)
     wave_grid = jnp.asarray(wave_grid)
     held = _hold_at_library_edges(wavelength, wave_grid)
-    drift = resample_template(held, wave_grid, drift_native, left=0.0, right=0.0, log_flux=False)
+    drift = resample_template(held, wave_grid, log_ratio, left=0.0, right=0.0, log_flux=False)
     live = (
         resample_template(held, wave_grid, live_native, left=0.0, right=0.0, log_flux=False) > 0.5
     )
-    return jnp.minimum(jnp.exp(drift), _RATIO_CLIP), live
+    return jnp.exp(drift), live
 
 
-def _log_table(table):
-    """Logarithm of a library table, floored, taken at the process float precision.
+def _log_values(values):
+    """Logarithm of library values, floored, taken at the process float precision.
 
     The files store float32; a logarithm of order -30 taken in float32 carries 2e-6 of
-    absolute error into the ratio, so the table is promoted first when x64 is enabled.
+    absolute error into the ratio, so the values are promoted first when x64 is enabled.
     """
-    return jnp.log(jnp.maximum(jnp.asarray(table, dtype=jnp.result_type(float)), _TABLE_FLOOR))
+    return jnp.log(jnp.maximum(jnp.asarray(values, dtype=jnp.result_type(float)), _TABLE_FLOOR))
+
+
+def _log_lookup(table, axes, point, torus_block: str, pick=lambda values: values):
+    """The logarithm of a library table at one record, node-exact PCHIP.
+
+    ``pick`` chooses between the tables when ``table`` is a tuple of them. The choice and the
+    logarithm act on the nodes the lookup gathers, not on whole cubes.
+    """
+    return library_lookup(
+        table,
+        axes,
+        point,
+        extrapolate=_LOOKUP_EXTRAPOLATE[torus_block],
+        window_map=lambda *tables: _log_values(pick(*tables)),
+    )
 
 
 def _require_norm(norm, library: str):
@@ -315,20 +308,15 @@ def skirtor_line_of_sight_ratio(
     TengriIOError
         If the grid has no ``norm``.
     """
+    _require_norm(grid.norm, "SKIRTOR")
     axes = tuple(device_table(a) for a in grid.axes)
-    log_disk = _log_table(grid.disk)
-    log_norm = _log_table(_require_norm(grid.norm, "SKIRTOR"))
     geometry = (tau, p, q, oa, radius)
-    return _normalized_ratio(
-        log_disk,
-        log_norm,
-        axes,
-        (*geometry, cos_inc),
-        (*geometry, 1.0),
-        grid.wave_grid,
-        wavelength,
-        _LOOKUP_EXTRAPOLATE["skirtor"],
-    )
+    point = (*geometry, cos_inc)
+    pick, law = _disc_side(cos_inc, oa)
+    log_record = _log_lookup((grid.disc_clear, grid.disc_blocked), axes, point, "skirtor", pick)
+    log_face_on = _log_lookup(grid.disk, axes, (*geometry, 1.0), "skirtor")
+    ratio, live = _on_caller_grid(log_record, log_face_on, grid.wave_grid, wavelength)
+    return jnp.minimum(law * ratio, _RATIO_CLIP), live
 
 
 def fritz_line_of_sight_ratio(
@@ -369,19 +357,17 @@ def fritz_line_of_sight_ratio(
         If the grid has no ``norm``.
     """
     axes = tuple(device_table(a) for a in grid.axes)
-    log_disk = _log_table(grid.disk)
-    log_norm = _log_table(_require_norm(grid.norm, "Fritz (2006)"))
+    _require_norm(grid.norm, "Fritz (2006)")
     geometry = (r_ratio, tau, beta, gamma, oa)
-    return _normalized_ratio(
-        log_disk,
-        log_norm,
-        axes,
-        (*geometry, fritz_psy_from_cos_inc(cos_inc)),
-        (*geometry, axes[5][-1]),
-        grid.wave_grid,
-        wavelength,
-        _LOOKUP_EXTRAPOLATE["fritz"],
+    point = (*geometry, fritz_psy_from_cos_inc(cos_inc))
+    face_on = (*geometry, axes[5][-1])
+    log_face_on = _log_lookup(grid.disk, axes, face_on, "fritz")
+    log_record = _log_lookup(grid.disk, axes, point, "fritz") - log_face_on
+    log_norm = _log_lookup(grid.norm, axes, point, "fritz") - _log_lookup(
+        grid.norm, axes, face_on, "fritz"
     )
+    ratio, live = _on_caller_grid(log_record + log_norm, log_face_on, grid.wave_grid, wavelength)
+    return jnp.minimum(ratio, _RATIO_CLIP), live
 
 
 def _skirtor_anisotropy(cos_inc):
@@ -407,6 +393,7 @@ def _skirtor_disc_grid(library) -> SKIRTORDiscAttenGrid | None:
     dd = library.disc_dust
     if dd is None:
         return None
+    dd = _as_disc_dust_grid(dd)
     axes = tuple(device_table(a) for a in dd.axes)
     return SKIRTORDiscAttenGrid(
         disk=device_table(dd.disk),
@@ -414,6 +401,8 @@ def _skirtor_disc_grid(library) -> SKIRTORDiscAttenGrid | None:
         axes=axes,
         edges=tuple(edges_for_grid(a) for a in axes),
         norm=None if dd.norm is None else device_table(dd.norm),
+        disc_clear=device_table(dd.disc_clear),
+        disc_blocked=device_table(dd.disc_blocked),
     )
 
 

@@ -19,7 +19,7 @@ TWICE (mechanisms 1 and 3, plus mechanism 2's own graybody on the torus
 side); under any other attenuation-block selection mechanism 1 leaked energy
 with no re-emission credit at all. There is now exactly ONE mechanism: the
 standalone ``polar_dust`` attenuation block owns line-of-sight reddening
-(Type-1 sightlines only, via the existing smooth Type-1/2 mask) and isotropic
+(Type-1 sightlines only, via the Type-1/2 mask) and isotropic
 re-emission end to end. This is a deliberate behavior change: polar dust now
 applies ONLY when ``agn_attenuation_block == "polar_dust"`` is explicitly
 selected -- the ``agn_polar_ebv`` default (0.03) no longer silently reddens
@@ -88,7 +88,7 @@ def test_polar_dust_inert_when_atten_is_not_polar_dust(torus_type, atten_type):
     knobs can reach the computation graph at all.
 
     Each knob is changed ONE AT A TIME against a shared baseline (rather
-    than all four at once). Mechanism 1's own Type-1/2 sigmoid mask read
+    than all four at once). Mechanism 1's own Type-1/2 mask read
     ``agn_polar_oa`` directly, so a joint perturbation that also swings
     ``agn_polar_oa`` across that mask's threshold can silently cancel
     mechanism 1's ``agn_polar_ebv`` effect against a fixed ``agn_cos_inc`` --

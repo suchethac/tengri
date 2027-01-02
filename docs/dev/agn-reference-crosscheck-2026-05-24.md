@@ -144,17 +144,11 @@ if self.i <= (90.0 - self.oa):  # Type 1 test (inclusive at boundary)
     apply_extinction(...)  # Polar dust only extinguishes Type 1
 ```
 
-**Tengri equivalent:** `src/tengri/components/agn/polar_dust.py:35–57`
+**Tengri equivalent:** `type1_weight` in `src/tengri/components/agn/polar_dust.py`, which reads `misses_torus` in `src/tengri/components/agn/_phys.py`: 1 where `cos i > sin(oa)`, 0 elsewhere.
 
-```python
-def _type1_mask(cos_inc, opening_angle_deg, ...):
-    cos_threshold = jnp.cos(jnp.radians(90.0 - opening_angle_deg))
-    return jax.nn.sigmoid((cos_inc - cos_threshold) * sharpness)
-```
+**Verdict:** ✅ match, except exactly on the edge
 
-**Verdict:** ✅ match (soft version)
-
-**Detail:** CIGALE uses a **hard cutoff** `i ≤ 90° − oa` (inclusive at boundary); Tengri uses a **smooth sigmoid** transition. The threshold is mathematically equivalent: `cos_threshold = cos(90° − oa)`. For sharp sigmoid (default `sharpness=20`), Tengri's mask ≈ hard cutoff within ±0.1° of boundary. The smooth version is more suitable for differentiation (VI/NUTS). No physics discrepancy; trade-off is JAX-friendly smoothness.
+**Detail:** Both codes use a hard step at `i = 90° − oa`. CIGALE counts a sightline exactly on the edge as unobscured here; tengri counts it as obscured, for every torus. The gradient of the mask in inclination and opening angle is zero.
 
 ---
 
@@ -205,7 +199,7 @@ sed_polar_reemit = polar_dust_emission(
 | CC-3 | PyQSOFit Fe II templates (SHA + normalization) | ✅ match | — |
 | CC-4 | VB01 Si IV / O IV blend handling | ⚠ minor | P1 |
 | CC-5 | SKIRTOR component split & disc anisotropy | ✅ match | — |
-| CC-6 | Polar dust LOS test (inclusive vs smooth) | ✅ match | — |
+| CC-6 | Polar dust LOS test (hard step; the exact edge differs) | ✅ match | — |
 | CC-7 | Casey+2012 polar dust defaults (T, β, λ₀) | ✅ match | — |
 
 ---

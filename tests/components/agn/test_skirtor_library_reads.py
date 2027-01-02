@@ -1,15 +1,12 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""The composable AGN SKIRTOR path reads its library stencil at most 3x per trace (#3884).
+"""The composable AGN SKIRTOR path reads its library at most 6 times per trace (#3884).
 
-One ``jax.jit`` lowering of ``value_and_grad`` of the composable AGN SED
-(disc + SKIRTOR torus + polar dust, the ``recipes.composable_agn()["agn"]``
-selectors) traces the SKIRTOR 6-axis cube once and its 6-axis norm grid once.
-Each ``interp_nd_pchip`` call lowers to a ``dynamic_slice`` whose gradient
-re-evaluates the stencil (``grid_interp._evaluate_stencils``) for the slice's
-backward rule, so the per-forward stencil reads are multiplied. Counting the
-SKIRTOR-cube stencil reads during the lowering alone pins that budget: a
-regression that re-traces the library read (or fails to share it between the
-disc tie and the torus) must fail here, not only in a wall-clock benchmark.
+One lowering of ``value_and_grad`` of the composable AGN SED (disc, SKIRTOR torus and polar
+dust) needs the library at two inclinations, the observer's and face-on, for the disc tie and
+again for the torus sightline, plus two reads of the torus emission (the budget repeats it).
+Tables wanted at the same inclination share one read. Each ``interp_nd_pchip`` call adds its
+gathers and their backward rule to the program the compiler has to process, so a change that
+reads the tables one by one must fail here, not only in a wall-clock benchmark.
 """
 
 import jax
@@ -34,15 +31,16 @@ def _is_skirtor_read(grid) -> bool:
     return len(shape) == 6 or shape[-1:] == (136,) or shape[:6] == _CUBE_PREFIX
 
 
-def test_skirtor_library_reads_per_trace_at_most_three():
+def test_skirtor_library_reads_per_trace():
     original = gi._evaluate_stencils
     count = 0
 
-    def counting(grid, stencils, kinds):
+    def counting(grid, stencils, kinds, *args):
         nonlocal count
-        if _is_skirtor_read(grid):
-            count += 1
-        return original(grid, stencils, kinds)
+        # Tables that share one read arrive as a tuple.
+        tables = grid if isinstance(grid, tuple) else (grid,)
+        count += any(_is_skirtor_read(table) for table in tables)
+        return original(grid, stencils, kinds, *args)
 
     gi._evaluate_stencils = counting
     try:
@@ -67,8 +65,4 @@ def test_skirtor_library_reads_per_trace_at_most_three():
     finally:
         gi._evaluate_stencils = original
 
-    # Budget 4 for the batched-read PR (#3884): origin/main traces 11 reads. The four left
-    # are the disc-template read in _skirtor_grid_sed, which the runner evaluates twice per
-    # trace through torus.py skirtor_sed (a runner-level duplicate), one batched native read,
-    # and one batched torus-ratio read. The follow-up PR removes the duplicate and sets 3.
-    assert count <= 4, f"SKIRTOR stencil reads during lowering: {count} (budget 4, see #3884)"
+    assert count == 6, f"SKIRTOR library reads during lowering: {count}, expected 6 (#3884)"

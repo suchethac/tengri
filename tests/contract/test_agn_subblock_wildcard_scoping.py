@@ -88,6 +88,7 @@ from tengri.config.exceptions import TengriIOError
 from tengri.observation import Observation, Photometry
 from tengri.observation.photometry import FilterCurve
 from tengri.parameters.groups import _agn_subblock_declared_params
+from tengri.parameters.opening_angle import opening_only_moves_edge
 
 #: Grammar sub-block key -> AGN_BLOCKS/AGN_BLOCK_CONSUMES category label.
 _CONSUMES_CATEGORY: dict[str, str] = {
@@ -377,13 +378,16 @@ def _priorless_agn_names() -> frozenset[str]:
 def freeable_scope(category: str, block_type: str) -> frozenset[str]:
     """The names ``category``'s wildcard can actually FREE for ``block_type``.
 
-    The declared scope minus :func:`_priorless_agn_names`, under the selection
-    :func:`_build` produces.
+    The declared scope minus :func:`_priorless_agn_names`, and minus an opening angle that
+    only moves the Type-1/2 edge, under the selection :func:`_build` produces.
     """
-    declared = _agn_subblock_declared_params(
-        category, block_type, selection=_build_selection(category, block_type)
+    selection = _build_selection(category, block_type)
+    declared = _agn_subblock_declared_params(category, block_type, selection=selection)
+    edge_only = opening_only_moves_edge(
+        *(selection.get(key) for key in ("torus", "disc", "attenuation"))
     )
-    return frozenset(declared or ()) - _priorless_agn_names()
+    pinned = {"agn_oa_deg"} if edge_only else set()
+    return frozenset(declared or ()) - _priorless_agn_names() - pinned
 
 
 def assert_wildcard_refuses_if_nothing_freeable(
@@ -618,19 +622,16 @@ def test_describe_agn_block_params_match_wildcard_scope(ssp, obs, category, bloc
     # describe equals the isolation-scoped set, the build equals its own
     # selection-scoped set, and both come from the same function.
     isolated = _agn_subblock_declared_params(category, block_type)
-    build_scoped = _agn_subblock_declared_params(
-        category, block_type, selection=_build_selection(category, block_type)
-    )
+    freeable = freeable_scope(category, block_type)
     rec = tengri.describe_agn_block(block_type, category=category)
     described = set(rec.get("params", []))
     assert described == isolated, (
         f"{category}/{block_type}: describe_agn_block params {sorted(described)} "
         f"!= the isolation-scoped declared set {sorted(isolated)}"
     )
-    assert free_agn == build_scoped - _priorless_agn_names(), (
-        f"{category}/{block_type}: wildcard froze {sorted(free_agn)}, "
-        f"selection-scoped declared set {sorted(build_scoped)} (minus prior-less "
-        f"{sorted(_priorless_agn_names())})"
+    assert free_agn == freeable, (
+        f"{category}/{block_type}: wildcard freed {sorted(free_agn)}, "
+        f"selection-scoped freeable set {sorted(freeable)}"
     )
 
 

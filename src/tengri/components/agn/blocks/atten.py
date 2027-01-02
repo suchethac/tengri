@@ -58,7 +58,7 @@ def polar_dust_attenuation_block(
     r"""Polar-dust extinction as an attenuation-stage block.
 
     Applies a Type-1-only screen (face-on sightlines extinguished, edge-on
-    sightlines untouched, sigmoid transition at the torus opening angle).
+    sightlines untouched, hard step at the torus opening angle).
 
     Parameters
     ----------

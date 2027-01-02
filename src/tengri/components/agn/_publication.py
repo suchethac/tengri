@@ -27,8 +27,6 @@ __all__ = [
     "PUBLICATION_LO_AA",
     "PUBLICATION_NODES",
     "emitted_bolometric",
-    "inclination_edges",
-    "inclination_quadrature",
     "log10_emitted_bolometric",
     "log10_native_bolometric",
     "publication_wave",
@@ -286,61 +284,6 @@ def log10_native_bolometric(lnu_native, wave_native) -> jnp.ndarray:
 #: raw records (12 parameter points, order 48 reference) the disc mean is off by 7e-10, 3e-11
 #: and 2e-12 at the same orders, the dust by 4e-12, 3e-14 and 2e-14.
 INCLINATION_GL_ORDER: int = 16
-
-
-def inclination_edges(cos_inc_nodes) -> np.ndarray:
-    r"""Interval edges in :math:`\cos i` that the inclination quadrature panels span.
-
-    Parameters
-    ----------
-    cos_inc_nodes : array_like, shape (n_inc,)
-        The template's :math:`\cos i` nodes [dimensionless], ascending.
-
-    Returns
-    -------
-    ndarray, shape (n_edge,)
-        ``[0, nodes[1:]]`` when the first node sits at ~0 (the edge-on end is then extended
-        to exactly 0), else the nodes themselves.
-    """
-    nodes = np.asarray(cos_inc_nodes, dtype=np.float64)
-    return np.concatenate([[0.0], nodes[1:]]) if nodes[0] < 1e-9 else nodes
-
-
-def inclination_quadrature(cos_inc_nodes, order: int = INCLINATION_GL_ORDER):
-    r"""Quadrature points and weights for :math:`\int_0^1 f(\mu)\,d\mu` on a template's nodes.
-
-    Gauss-Legendre of ``order`` points on each interval between consecutive inclination nodes,
-    so every panel is a smooth stretch of the template's interpolant.
-
-    Parameters
-    ----------
-    cos_inc_nodes : array_like, shape (n_inc,)
-        The template's :math:`\cos i` nodes [dimensionless], ascending, the first at ~0 and
-        the last at 1.
-    order : int, optional
-        Points per interval.
-
-    Returns
-    -------
-    mu : ndarray, shape (n_points,)
-        :math:`\cos i` at the quadrature points [dimensionless], within ``[0, 1]``.
-    weight : ndarray, shape (n_points,)
-        Weights [dimensionless], summing to 1.
-
-    Notes
-    -----
-    A host (numpy) constant: the nodes are static, so this is safe under ``jit``.
-
-    For an emitter with luminosity :math:`L(\theta)` per solid angle, the angle-integrated
-    power divided by :math:`4\pi` is :math:`\tfrac12\int_0^\pi L(\theta)\sin\theta\,d\theta
-    = \int_0^1 L(\mu)\,d\mu` by symmetry about the equator, the quantity this weights.
-    """
-    edges = inclination_edges(cos_inc_nodes)
-    x, w = np.polynomial.legendre.leggauss(order)
-    lo, hi = edges[:-1, None], edges[1:, None]
-    mu = (0.5 * (hi - lo) * x + 0.5 * (hi + lo)).ravel()
-    weight = (0.5 * (hi - lo) * w).ravel()
-    return mu, weight / weight.sum()
 
 
 def template_sed_and_log_power(shape_fn, native_wave, wave, agn_log_lbol):

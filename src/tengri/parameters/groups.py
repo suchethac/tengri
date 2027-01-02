@@ -328,6 +328,17 @@ def _torus_has_opening_angle(structural_params) -> bool:
     return opening_default(_opening_owner_of(structural_params)) is not None
 
 
+def _opening_only_moves_edge(structural_params) -> bool:
+    """Whether ``agn_oa_deg`` acts only as a step in this build, so a wildcard pins it (#4093)."""
+    from tengri.parameters.opening_angle import opening_only_moves_edge
+
+    return opening_only_moves_edge(
+        _opening_owner_of(structural_params),
+        getattr(structural_params, "agn_disc_block", None),
+        getattr(structural_params, "agn_attenuation_block", None),
+    )
+
+
 def _opening_owner_of(structural_params) -> str | None:
     """The torus block, or the self-contained AGN model, whose opening angle the build reads."""
     from tengri.parameters.opening_angle import opening_owner
@@ -1603,6 +1614,15 @@ def parse_groups(**kwargs) -> Parameters:
                 raise
             hint = _alpha_fe_grid_hint(ssp_data, param_name.removeprefix("met_"))
             raise ParameterError(f"{err}{hint}") from err
+
+        if (
+            tag == "wildcard_free"
+            and param_name == "agn_oa_deg"
+            and _opening_only_moves_edge(structural_params)
+        ):
+            from tengri.parameters.opening_angle import opening_default
+
+            final_dist = Fixed(opening_default(_opening_owner_of(structural_params)))
 
         # Record whether an active wildcard-FREE actually freed this parameter.
         # ``wildcard_fixed_inactive`` is deliberate block scoping, not a failure,
@@ -3122,6 +3142,19 @@ def _check_wildcard_freed_something(
                 f"your chosen configuration actually declares)."
             )
         entries = _without_twinned_gyr_aliases(entries)
+        if ("agn_oa_deg", False) in entries and _opening_only_moves_edge(structural_params):
+            # Pinned for its zero gradient, not for want of a prior: its own message.
+            warnings.warn(
+                f"'all_params: FREE' leaves 'agn_oa_deg' fixed: with torus "
+                f"{_opening_owner_of(structural_params)!r} the opening angle only moves the hard "
+                f"edge between Type 1 and Type 2 sightlines, so its gradient is zero and a "
+                f"gradient-based fit cannot move it. Give it an explicit prior to free it "
+                f"anyway, or use a torus with an opening-angle axis, such as 'skirtor' or "
+                f"'fritz'.",
+                WildcardPartialFreeWarning,
+                stacklevel=3,
+            )
+            entries = [entry for entry in entries if entry[0] != "agn_oa_deg"]
         stuck = [name for name, freed in entries if not freed]
         if not stuck:
             # Freed everything it covered; exactly what was asked for.

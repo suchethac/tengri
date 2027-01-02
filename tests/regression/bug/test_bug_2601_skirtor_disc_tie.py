@@ -61,7 +61,6 @@ _LOG_LBOL = 12.0
 _TORUS_FRAC = 0.5  # agn_power = _TORUS_FRAC * L_bol
 _PARAMS = dict(t=7, pl=1.0, q=1.0, oa=40, R=20, Mcl=0.97)
 _INCLINATIONS = (0, 30, 50, 70, 90)
-_TYPE1 = (0, 30, 50)  # i <= 90 - oa
 _TYPE2 = (70, 90)
 _COS = {i: float(np.cos(np.radians(i))) for i in _INCLINATIONS}
 _ETA = lambda i: np.cos(np.radians(i)) * (1 + 2 * np.cos(np.radians(i))) / 3  # noqa: E731
@@ -276,7 +275,9 @@ def _agn_power_target():
 
 
 def _screen(wave_aa, i_deg, oa=40.0, tau_v=7.0):
-    """Torus screen from its documented formula (``torus_screen.py``).
+    """Fixed multiplier of the stored references of the seam sweep below.
+
+    It has a smooth edge in inclination. The model's own torus screen is a hard step.
 
     ``T = exp(-min(tau, 50))``, ``tau = tau_V k(lambda)/k(V) w``,
     ``w = sigmoid((sin(oa) - cos i)/0.025)`` with the SMC curve normalized at V (5500 A).
@@ -307,7 +308,8 @@ def _library_transmission(wave_aa, i_deg):
     oa = 40, R = 20), node-exact PCHIP in the logarithms, a power law between library nodes and
     held at the library's 10 A edge below its grid; ``T = R_n / eta`` with
     ``eta = c (1 + 2c)/3`` and ``c`` floored at cos 85 deg by a softplus of width 0.01 (so the
-    edge-on value is finite). Where the face-on disc is absent, ``T = 1``. Below the library's
+    edge-on value is finite). Where the face-on disc is absent, ``T = 1``; between the last
+    wavelength that has one and the first that does not, the last ratio holds. Below the library's
     10 A edge: Morrison & McCammon (1983) absorption of the column 2.21e21 A_V (A_V from T at
     V). This replaces the previous logistic Type-1/Type-2 blend ``T = R exp((w2 - 1) ln R)``,
     which had no ``norm``.
@@ -323,6 +325,9 @@ def _library_transmission(wave_aa, i_deg):
 
     drift = at(log_disk, cos) - at(log_disk, 1.0) + (at(log_norm, cos) - at(log_norm, 1.0))
     live = (at(log_disk, 1.0) > np.log(1e-35) + 1.0).astype(float)
+    # Past the last wavelength with face-on disc light there is no ratio; keep the last one.
+    last = np.flatnonzero(live)[-1]
+    drift = np.where(np.arange(drift.size) > last, drift[last], drift)
     held = np.clip(np.asarray(wave_aa, float), wave_native[0], wave_native[-1])
     lx = np.log(wave_native)
     drift_q = np.interp(np.log(held), lx, drift)
@@ -508,7 +513,7 @@ def test_polar_dust_leaves_the_tie_unchanged(i_deg, ebv):
 
     ``torus + polar`` carries exactly the polar-off ``agn_power`` (the ``R_faceon``
     bookkeeping closes), E(B-V) = 0 leaves the disc untouched at every inclination, and for
-    i > 90 - oa (no line-of-sight reddening) the disc is the polar-off disc divided by
+    i >= 90 - oa (no line-of-sight reddening) the disc is the polar-off disc divided by
     ``1 + polar share``, the factor the torus carries: CIGALE's joint normalization
     ``1/int(dust + polar)`` scales the disc and the dust together (#2602).
     """
@@ -524,7 +529,7 @@ def test_polar_dust_leaves_the_tie_unchanged(i_deg, ebv):
     ratio = _power(on["disc"], _DENSE_WAVE) / _power(off["disc"], _DENSE_WAVE)
     if ebv == 0.0:
         assert ratio == pytest.approx(1.0, abs=1e-3)
-    elif i_deg in _TYPE2:
+    elif i_deg >= 90 - _PARAMS["oa"]:
         # CIGALE's ``norm = 1/int(dust + polar)`` divides the disc by 1 + l_ext, with
         # l_ext = polar/torus read off this run's own components.
         expected = 1.0 / (

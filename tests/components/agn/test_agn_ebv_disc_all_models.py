@@ -37,7 +37,7 @@ _CASES = [
     ),
     (
         "cat3d_wind",
-        {"agn_cos_inc": 0.5, "agn_a_cat3d": -2.0, "agn_fwd_cat3d": 0.45},
+        {"agn_cos_inc": 0.8, "agn_a_cat3d": -2.0, "agn_fwd_cat3d": 0.45},
         _CAT3D.is_file(),
         "CAT3D-Wind grid not built",
     ),

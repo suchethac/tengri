@@ -177,6 +177,30 @@ def opening_default(torus: str | None) -> float | None:
     return None if spec is None else spec.default
 
 
+def opening_only_moves_edge(
+    owner: str | None, disc: str | None = None, atten: str | None = None
+) -> bool:
+    """Whether ``agn_oa_deg`` acts only through the hard Type-1/2 edge, so its gradient is zero.
+
+    Parameters
+    ----------
+    owner : str or None
+        The key whose opening angle the build reads (:func:`opening_owner`).
+    disc : str or None, optional
+        The selected disc block.
+    atten : str or None, optional
+        The selected attenuation block, when its polar cone follows the torus.
+
+    Returns
+    -------
+    bool
+        True for the gray Type-1/2 tori, whose templates have no opening-angle axis, unless
+        the disc reads the angle through a torus library (:data:`DISC_OPENING_ANGLE`) or
+        polar dust takes its covering fraction, hence its infrared emission, from it.
+    """
+    return _spec_of(owner) is _GRAY_OA and disc not in DISC_OPENING_ANGLE and atten != "polar_dust"
+
+
 def disc_keeps_own_opening(owner: str | None, disc: str | None) -> bool:
     """Whether an ``agn_oa_deg`` nobody gave leaves the disc at a default of its own.
 

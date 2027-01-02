@@ -5,10 +5,10 @@ r"""One inclination and one opening angle: torus screen, Fritz library and polar
 dust-free polar cone of a torus has half-angle :math:`\theta_c`: :math:`90^\circ - {\rm oa}` for
 SKIRTOR (``agn_oa_skirtor`` is the elevation from the equatorial plane, Stalevski et al. 2016
 [1]_), and ``agn_fritz_oa`` itself for the Fritz et al. (2006) library [2]_ (full opening
-:math:`\Theta = 180^\circ - 2\theta_c`). The sightline is Type 1 when :math:`i < \theta_c`, that
-is :math:`\cos i > \cos\theta_c`, for the disc screen and the polar-dust mask alike, and both
-weights are the same logistic in :math:`\cos i` of width 0.025 about :math:`\cos\theta_c`, so
-they sum to one. The Fritz library's own elevation :math:`\psi = 90^\circ - i` is derived from
+:math:`\Theta = 180^\circ - 2\theta_c`). The sightline is Type 1 when :math:`i < \theta_c`,
+that is :math:`\cos i > \cos\theta_c`, and the polar-dust Type-1 weight is the hard step at
+:math:`\cos\theta_c`: 1 inside the cone, 0 on its boundary and beyond. The Fritz library's own
+elevation :math:`\psi = 90^\circ - i` is derived from
 the inclination, and an explicit ``agn_fritz_psy`` is refused (the public angle is
 ``agn_inc_deg``).
 
@@ -61,7 +61,6 @@ pytestmark = pytest.mark.regression_bug
 _WAVE = jnp.asarray(np.geomspace(500.0, 1.0e9, 4000))  # [A]
 _WAVE_TIE = jnp.asarray(np.geomspace(8.0, 1.0e8, 3000))  # [A] covers the SKIRTOR library axis
 _HALVES = (20.0, 40.0, 60.0)  # Fritz dust-free cone half-angles = the grid axis
-_WIDTH = 0.025  # the one Type-1/2 width in cos i
 _V = 5500.0  # [A]
 _LOG_LBOL = 12.0
 
@@ -81,10 +80,6 @@ _POLAR_PARAMS = dict(agn_polar_T=100.0, agn_polar_beta=1.6)
 
 def _cos(i_deg):
     return float(np.cos(np.radians(i_deg)))
-
-
-def _sigmoid(x):
-    return 0.5 * (1.0 + np.tanh(0.5 * x))
 
 
 def _power(component, wave=_WAVE):
@@ -284,10 +279,10 @@ def test_fritz_disc_screen_is_the_library_at_the_half_angle(half):
 
 @pytest.mark.parametrize("half", _HALVES)
 def test_fritz_polar_mask_type1_limit_is_the_half_angle(half):
-    """The polar mask follows the Fritz half-angle: Type-1 weight 0.5 at i = half."""
-    cos_half = _cos(half)
-    for i in (half - 15.0, half, half + 15.0):
-        expected = _sigmoid((_cos(i) - cos_half) / _WIDTH)
+    """The polar mask is the hard step at the Fritz half-angle: Type-1 weight 1 for i < half."""
+    for i in (half - 15.0, half - 1.0, half, half + 1.0, half + 15.0):
+        i = float(np.clip(i, 0.0, 90.0))
+        expected = float(i < half)
         got = _fritz_polar_weight(i, half)
         assert got == pytest.approx(expected, abs=2e-3), (
             f"half={half}: polar Type-1 weight at i={i:g} deg is {got:.4f}, "
@@ -298,10 +293,9 @@ def test_fritz_polar_mask_type1_limit_is_the_half_angle(half):
 @pytest.mark.parametrize("oa", (10.0, 40.0, 70.0))
 def test_skirtor_polar_mask_follows_the_torus_angle(oa):
     """With ``agn_polar_oa`` unset the cone's boundary is the torus's own, i = 90 - oa."""
-    cos_limit = np.sin(np.radians(oa))
-    for i in (90.0 - oa - 12.0, 90.0 - oa, 90.0 - oa + 12.0):
+    for i in (90.0 - oa - 12.0, 90.0 - oa - 1.0, 90.0 - oa, 90.0 - oa + 1.0, 90.0 - oa + 12.0):
         i = float(np.clip(i, 0.0, 90.0))
-        expected = _sigmoid((_cos(i) - cos_limit) / _WIDTH)
+        expected = float(i < 90.0 - oa)
         got = _skirtor_polar_weight(i, oa)
         assert got == pytest.approx(expected, abs=2e-3), (
             f"oa={oa}: polar Type-1 weight at i={i:g} deg is {got:.4f}, expected {expected:.4f}"
@@ -310,24 +304,33 @@ def test_skirtor_polar_mask_follows_the_torus_angle(oa):
 
 @pytest.mark.parametrize("i_deg", (30.0, 45.0, 50.0, 55.0, 60.0, 70.0))
 def test_skirtor_screen_and_polar_cone_share_the_torus_angle(i_deg):
-    """One angle: the polar cone is Type 1 about ``90 - oa`` and the screen is the library's.
+    """One angle: the polar cone's hard Type-1 edge is at ``90 - oa``, the screen is the library's.
 
-    The screen was a logistic whose Type-2 weight plus the polar Type-1 weight summed to one.
-    The screen is now the library's ``R_n/eta`` at the same ``oa`` (no logistic), so the pair is
-    checked as two statements about the one angle: the polar weight is the logistic about
-    ``90 - oa``, and the screen is the library value at that ``oa``.
+    The pair is checked as two statements about the one angle: the polar weight is the hard
+    step at ``90 - oa`` (1 for ``i < 90 - oa``, 0 from there on), and the screen is the library's
+    ``R_n/eta`` at that ``oa``: equal to it at a library inclination, 1 between two dust-free
+    ones, and between the neighboring values between two obscured ones.
     """
     oa = 40.0
-    expected_polar = _sigmoid((_cos(i_deg) - np.sin(np.radians(oa))) / _WIDTH)
+    expected_polar = float(i_deg < 90.0 - oa)
     assert _skirtor_polar_weight(i_deg, oa) == pytest.approx(expected_polar, abs=2e-3)
-    got, expected = _skirtor_screen(i_deg, oa)
-    assert got == pytest.approx(expected, abs=2e-3)
+    got, library = _skirtor_screen(i_deg, oa)
+    if i_deg % 10.0 == 0.0:
+        assert got == pytest.approx(library, abs=2e-3)
+    elif i_deg < 90.0 - oa:
+        # direct light follows the anisotropy law to 1 % in the records
+        assert got == pytest.approx(1.0, abs=1.5e-2)
+    else:
+        nearer, farther = (_skirtor_screen(i_deg + d, oa)[1] for d in (-5.0, 5.0))
+        assert farther < got < nearer
 
 
 def test_explicit_polar_oa_overrides_the_torus_angle():
     """A positive ``agn_polar_oa`` is the one angle; it need not equal the torus's."""
-    got = _skirtor_polar_weight(50.0, 70.0, agn_polar_oa=40.0)  # polar boundary 90 - 40 = 50
-    assert got == pytest.approx(0.5, abs=2e-3)
+    # polar boundary 90 - 40 = 50; the torus's own 90 - 70 = 20 would give weight 0 at both
+    assert _skirtor_polar_weight(48.0, 70.0, agn_polar_oa=40.0) == pytest.approx(1.0, abs=2e-3)
+    assert _skirtor_polar_weight(50.0, 70.0, agn_polar_oa=40.0) == pytest.approx(0.0, abs=2e-3)
+    assert _skirtor_polar_weight(52.0, 70.0, agn_polar_oa=40.0) == pytest.approx(0.0, abs=2e-3)
 
 
 # ----------------------------------------------------------------------------------
@@ -700,7 +703,7 @@ def _disc_power_of_cos(cos_inc, half=40.0):
 
 
 def test_gradient_wrt_cos_inc_across_the_type_boundary_is_finite_and_nonzero():
-    """d(disc power)/d(cos i) at i = half is finite and non-zero (the soft edge is kept)."""
+    """d(disc power)/d(cos i) at i = half is finite, and non-zero from the disc's own cos i law."""
     for half in _HALVES:
         grad = float(jax.grad(_disc_power_of_cos)(_cos(half), half))
         assert np.isfinite(grad) and grad != 0.0, f"half={half}: gradient {grad}"

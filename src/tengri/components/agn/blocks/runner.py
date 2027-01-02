@@ -1160,7 +1160,7 @@ agn_torus_block, agn_attenuation_block : str
     # removed 76% of the AGN SED when ``agn_polar_ebv`` went 0 -> 0.3, with
     # torus="skirtor" + atten="polar_dust" double-screening the disc on top.
     # Now there is exactly ONE mechanism: the ``polar_dust`` attenuation
-    # block owns LOS reddening (Type-1 sightlines only, via the smooth
+    # block owns LOS reddening (Type-1 sightlines only, via the hard step
     # Type-1/2 mask) AND isotropic re-emission end to end (Stage 5/6 below).
     # Polar dust therefore applies ONLY when ``agn_attenuation_block ==
     # "polar_dust"`` is explicitly selected -- a deliberate behavior change:
@@ -1899,7 +1899,7 @@ agn_torus_block, agn_attenuation_block : str
                     else jnp.where(_agn_fracAGN > 0.0, 1.0, _sight.transmission)
                 )
     elif agn_torus_block not in _SELF_CONTAINED_TORI | LIBRARY_GEOMETRY_TORI:
-        # The generic tori read the same Type-1/2 weight, one width in cos i, as the dusty-
+        # The generic tori read the same hard Type-1/2 step in cos i as the dusty-
         # screen tori and the polar mask: Type 1 iff i < 90 - agn_theta_torus. The
         # AGNfitter-rX library tori take no mask: their library already carries the
         # sightline, and their disc is obscured by agn_ebv_disc alone (#4129).
@@ -2250,20 +2250,22 @@ agn_torus_block, agn_attenuation_block : str
                 **{**_params_in, "agn_cos_inc": mu},
             )[1]
 
-        # The Type-1/2 sigmoids the sightline quadrature lays panels about: the torus's own
+        # The Type-1/2 step edges the sightline quadrature lays panels about: the torus's own
         # (gray mask or screen) and the polar dust's.
-        _sigmoids = []
+        _step_centers = []
         if agn_torus_block in TORUS_SCREEN_BLOCKS:
-            _sigmoids.append(
+            _step_centers.append(
                 jnp.sin(jnp.radians(torus_screen_geometry(agn_torus_block, params)[0]))
             )
         elif agn_torus_block not in _SELF_CONTAINED_TORI:
-            _sigmoids.append(
+            _step_centers.append(
                 jnp.sin(jnp.radians(params.get("agn_theta_torus", DEFAULT_AGN_THETA_TORUS)))
             )
         if agn_attenuation_block == "polar_dust":
-            _sigmoids.append(jnp.sin(jnp.radians(_atten_params["agn_polar_oa"])))
-        _mu_q, _w_q = ledger_sightlines(library_cos_nodes(agn_torus_block), _sigmoids, wave.dtype)
+            _step_centers.append(jnp.sin(jnp.radians(_atten_params["agn_polar_oa"])))
+        _mu_q, _w_q = ledger_sightlines(
+            library_cos_nodes(agn_torus_block), _step_centers, wave.dtype
+        )
         _cos_obs = jnp.asarray(
             _params_in.get("agn_cos_inc", DEFAULT_AGN_COS_INC), dtype=wave.dtype
         )
