@@ -5,9 +5,9 @@
 table exists, and sets **both** arrays from the grid::
 
     all_waves = jnp.asarray(grid.wavelengths)  # the requested targets
-    all_lums = reconstruct_nebular_line_lums(nion, params, grid)
+    all_log_lums = reconstruct_nebular_line_log_lums(log_nion, params, grid)
 
-The shared redden tail (#1877) then replaces ``all_lums`` with the state's
+The shared redden tail (#1877) then replaces ``all_log_lums`` with the state's
 published ``log_line_lums_attenuated`` — and leaves ``all_waves`` alone. That
 array is indexed on the backend's FULL catalog (128 entries for Cue), so the
 target match walks the 3-entry grid axis and reads the first three entries of

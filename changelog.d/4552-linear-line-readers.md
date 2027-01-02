@@ -1,0 +1,2 @@
+Breaking
+- **The linear nebular line readers are removed (#4552).** `reconstruct_nebular_lines` and `reconstruct_nebular_line_lums` in `tengri.components.nebular.nebular_grid_precompute` overflowed in float32 and no model used them. Use `reconstruct_nebular_line_log_lums`, which takes log10 of the ionizing photon rate and returns log10 line luminosities; for observed fluxes subtract log10(4π d_L²) before exponentiating.

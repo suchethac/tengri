@@ -621,10 +621,7 @@ def mix_dig_grid_reconstruction(
         ``log_domain=False``), or
         :func:`~tengri.components.nebular.nebular_grid_precompute.reconstruct_nebular_line_log_lums`
         (``ndarray, shape (n_lines,)``, log10 erg/s -- pass with
-        ``log_domain=True``). The plain linear
-        :func:`~tengri.components.nebular.nebular_grid_precompute.reconstruct_nebular_line_lums`
-        is float32-unsafe by construction (its own docstring) and should not
-        be mixed here; use the log form instead.
+        ``log_domain=True``).
     amplitude : float or array_like, shape ()
         The Q_H-derived amplitude every ``reconstruct`` variant above expects:
         ``log_nion`` [dex re photons/s].
