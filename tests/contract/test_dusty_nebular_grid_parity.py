@@ -410,7 +410,7 @@ def test_photometry_matches_the_wave_precomp_path(views):
 
 def test_photometry_matches_the_exact_model(views):
     """Verify fast photometry reproduces exact model within tolerance."""
-    case_name, age_name, _m_wave, m_fast, m_exact, _m_lines, _m_no_neb, points = views
+    case_name, _age_name, _m_wave, m_fast, m_exact, _m_lines, _m_no_neb, points = views
 
     rtol_optical = _RTOL_EXACT_OPTICAL[case_name]
     rtol_ir = _RTOL_EXACT_IR[case_name]
@@ -421,11 +421,7 @@ def test_photometry_matches_the_exact_model(views):
         flux_fast = np.asarray(m_fast.predict_photometry(p))
 
         rel_error = np.abs(flux_fast / flux_exact - 1.0)
-        # WavePrecomp alone is 4% low in the IR here, with or without the grid (#4698).
-        skip_ir = age_name == "young" and p.get("dust_tau_v", 1.0) < 0.1
         for i, band in enumerate(_BANDS):
-            if skip_ir and i in _IR:
-                continue
             worst[band] = max(worst[band], rel_error[i])
 
     print(f"{case_name} FAST vs EXACT, worst rtol per band:")

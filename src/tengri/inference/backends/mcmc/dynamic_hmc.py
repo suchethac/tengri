@@ -16,6 +16,7 @@ from tengri.inference._sample_utils import _maybe_map_init, _mean_params, _vmap_
 from tengri.inference.backends.mcmc._shared import (
     _get_cached_adaptation,
     _get_flat_logdensity,
+    _keyed_start_fn,
     _resolve_chain_parallel,
     _set_cached_adaptation,
     _stabilize_dense_mass_step,
@@ -35,6 +36,7 @@ from tengri.inference.backends.mcmc.chain_program import (
     divergence_record,
     sample_chain,
 )
+from tengri.inference.owned_programs import memo_owned
 from tengri.inference.preconditioning import prepare_preconditioning
 
 logger = logging.getLogger(__name__)
@@ -50,6 +52,17 @@ logger = logging.getLogger(__name__)
 #: the prewarm, hierarchical and catalog paths call) also adapts with, so a
 #: cached adaptation and the fused path tune at the same trajectory length.
 _DHMC_WARMUP_LEAPFROG_STEPS = DYNAMIC_HMC_TUNING_LEAPFROG_STEPS
+
+
+@memo_owned()
+def _dynamic_hmc_scan_fn(log_posterior_2arg):
+    """Per-chain scan ``(state, keys, data_args, params)``, memoized so every fit reuses it."""
+
+    def scan(state, keys, data_args, params):
+        draws = sample_chain(DYNAMIC_HMC, state, keys, log_posterior_2arg, data_args, params, None)
+        return draws.position, draws.divergent
+
+    return scan
 
 
 def run_dynamic_hmc(
@@ -308,30 +321,17 @@ def run_dynamic_hmc(
     if n_chains > 1:
         chain_parallel_effective = _resolve_chain_parallel(chain_parallel, n_chains)
 
-        def _init(p, init_key):
-            return DYNAMIC_HMC.init(p, ld_1arg, init_key)
-
-        def _scan(s, ks):
-            draws = sample_chain(
-                DYNAMIC_HMC,
-                s,
-                ks,
-                log_posterior_flat_2arg,
-                data_args,
-                (parameters["step_size"], parameters["inverse_mass_matrix"]),
-                None,
-            )
-            return draws.position, draws.divergent
-
         positions, divergent = _vmap_chains(
-            _init,
-            _scan,
+            _keyed_start_fn(DYNAMIC_HMC.init, log_posterior_flat_2arg),
+            _dynamic_hmc_scan_fn(log_posterior_flat_2arg),
             init_flat=init_flat,
             chain_key=chain_key,
             n_chains=n_chains,
             n_iter=n_burnin + n_samples,
             n_burnin=n_burnin,
             chain_parallel=chain_parallel_effective,
+            block_args=(data_args, (parameters["step_size"], parameters["inverse_mass_matrix"])),
+            start_data=data_args,
         )
         _multichain_burnin_done = True
     else:

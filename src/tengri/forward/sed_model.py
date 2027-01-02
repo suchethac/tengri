@@ -14187,7 +14187,7 @@ class SEDModel(_ModelRuntime):
             ``'law'`` (dust law; e.g., ``'mw_rv31'``), ``'rv'`` (RV override).
             No ``'type'`` (not a registry). Default: off (no foreground reddening).
         redshift : scalar, Distribution, or sentinel
-            Source redshift. **REQUIRED**. Omitting it raises ``ParameterError``.
+            Source redshift. **REQUIRED**. Omitting it raises ``ValueError``.
             Specify as one of:
 
             - ``Fixed(z)`` for a known redshift (e.g., ``Fixed(0.05)``)
@@ -14202,8 +14202,8 @@ class SEDModel(_ModelRuntime):
             ``__init__``.
         sigma_v_kms : scalar, Distribution, or None, optional
             Stellar velocity dispersion sigma_v [km/s], added in quadrature
-            to the instrumental LSF when computing spectra. **REQUIRED** by
-            the grammar when spectroscopy is present; default ``Fixed(0.0)``.
+            to the instrumental LSF when computing spectra. Default
+            ``Fixed(0.0)``, with or without spectroscopy.
             Specify as ``Fixed(v)`` for a known value, a ``Distribution`` for
             a fit, or a bare scalar (auto-converts to ``Fixed``). Bounds:
             ``[0, 2000]`` km/s.

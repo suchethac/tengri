@@ -2543,6 +2543,16 @@ def _start_fn(sampler_init, log_posterior_2arg):
     return start
 
 
+@memo_owned(1)
+def _keyed_start_fn(sampler_init, log_posterior_2arg):
+    """Like :func:`_start_fn` for a sampler whose start draws: ``(position, key, data_args)``."""
+
+    def start(position, key, data_args):
+        return sampler_init(position, lambda p: log_posterior_2arg(p, data_args), key)
+
+    return start
+
+
 #: Broadcast arrays below this size [bytes] are left to JAX, which copies them per device.
 _SHARE_MIN_BYTES = 2**20
 
@@ -2618,6 +2628,16 @@ def _mapped_start(start_fn, mode, devices):
 
         return jax.jit(run)
     return jax.vmap(start_fn, in_axes=(0, None))
+
+
+def _start_with_data(init_state_fn, mode, devices, init_flat_batch, per_chain_init_keys, data):
+    """Build every chain's initial state with a start function that serves every fit."""
+    import inspect as _inspect
+
+    if len(_inspect.signature(init_state_fn).parameters) == 2:
+        return _mapped_start(init_state_fn, mode, devices)(init_flat_batch, data)
+    start = _mapped_block(init_state_fn, mode, devices, 1, False)
+    return start(init_flat_batch, per_chain_init_keys, data)
 
 
 def _init_chains(init_state_fn, mapper, init_flat_batch, per_chain_init_keys):
@@ -2789,7 +2809,9 @@ def _vmap_chains(
         Runs the per-chain scan (burn-in + sampling). Outputs may be a
         single jnp.ndarray (e.g. positions) or a tuple where the leading
         axis is iterations (e.g. ``(positions, divergent)``). Ignored when
-        ``chain_block_fn`` is given.
+        ``chain_block_fn`` is given. With ``block_args`` it is called as
+        ``chain_scan_fn(chain_state, chain_keys, *block_args)``, must be a stable object
+        across fits, and its mapped program is reused when only those arguments change.
     init_flat : jnp.ndarray, shape (D,)
         Reference initial position; each chain is jittered around this.
     chain_key : PRNGKey
@@ -2818,7 +2840,8 @@ def _vmap_chains(
     chain_full_block_fn : callable(state, block_keys, *block_args) -> (state, outputs), optional
         Unmasked form of ``chain_block_fn`` for full-width blocks. Required with it.
     block_args : tuple, default ()
-        Arguments broadcast to every chain of ``chain_block_fn`` (data and parameters).
+        Arguments broadcast to every chain of ``chain_block_fn``, or of ``chain_scan_fn``
+        when there is no block form (data and parameters).
     on_first_block : callable(outputs), optional
         Called once with the first block's outputs, before the later blocks run. Only the
         block form (``chain_block_fn``) has blocks to hand over.
@@ -2826,8 +2849,10 @@ def _vmap_chains(
         Applied to the jittered starts before the chains are initialized
         (``chains.settle_starts``). ``None`` keeps the jittered starts.
     start_data : pytree, optional
-        Data handed to ``init_state_fn(init_pos_for_chain, start_data)`` as an argument.
-        ``init_state_fn`` must then be a stable object across fits (:func:`_start_fn`), and
+        Data handed to ``init_state_fn(init_pos_for_chain, start_data)``, or
+        ``init_state_fn(init_pos_for_chain, init_key, start_data)``, as an argument.
+        ``init_state_fn`` must then be a stable object across fits (:func:`_start_fn`,
+        :func:`_keyed_start_fn`), and
         its mapped program is reused when only the data change. ``None`` (default) calls
         ``init_state_fn`` without it and compiles it for each fit.
 
@@ -2861,7 +2886,9 @@ def _vmap_chains(
     )
     mapper = _sequential_map if layout == "sequential" else jax.vmap
     if start_data is not None:
-        states = _mapped_start(init_state_fn, layout, ())(init_flat_batch, start_data)
+        states = _start_with_data(
+            init_state_fn, layout, (), init_flat_batch, per_chain_init_keys, start_data
+        )
     else:
         states = _init_chains(init_state_fn, mapper, init_flat_batch, per_chain_init_keys)
     if chain_block_fn is not None:
@@ -2876,7 +2903,11 @@ def _vmap_chains(
             block_args=block_args,
             on_first_block=on_first_block,
         )
-    out = mapper(chain_scan_fn)(states, per_chain_keys)
+    if block_args:
+        scan = _mapped_block(chain_scan_fn, layout, (), len(block_args), False)
+        out = scan(states, per_chain_keys, *block_args)
+    else:
+        out = mapper(chain_scan_fn)(states, per_chain_keys)
     return _trim_and_flatten_chains(out, n_burnin)
 
 
@@ -2940,8 +2971,9 @@ def _parallel_chains(
         init_flat, chain_key, n_chains, n_iter, jitter_scale, settle_fn
     )
     if start_data is not None:
-        start = _mapped_start(init_state_fn, "pmap", tuple(devices))
-        states = start(init_flat_batch, start_data)
+        states = _start_with_data(
+            init_state_fn, "pmap", tuple(devices), init_flat_batch, per_chain_init_keys, start_data
+        )
     else:
         states = _init_chains(
             init_state_fn,
@@ -2961,7 +2993,11 @@ def _parallel_chains(
             block_args=block_args,
             on_first_block=on_first_block,
         )
-    out = _one_chain_per_device(chain_scan_fn, devices, (0, 0))(states, per_chain_keys)
+    if block_args:
+        scan = _mapped_block(chain_scan_fn, "pmap", tuple(devices), len(block_args), False)
+        out = scan(states, per_chain_keys, *block_args)
+    else:
+        out = _one_chain_per_device(chain_scan_fn, devices, (0, 0))(states, per_chain_keys)
     # Gather the draws to the host before they leave. The outputs are
     # sharded one chain per device, and every jitted consumer downstream --
     # the whitening restore, the physical transform, and above all the

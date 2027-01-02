@@ -72,6 +72,7 @@ from tengri.inference.backends.mcmc._shared import (
     ghmc_catalog_scan,
 )
 from tengri.inference.likelihoods.gaussian import inv_noise_std
+from tengri.inference.owned_programs import memo_owned
 from tengri.inference.preconditioning import (
     MAX_METRIC_CONDITION,
     PRECONDITION_MAX_DIM,
@@ -83,18 +84,6 @@ from tengri.inference.preconditioning import (
 from tengri.inference.sampling.chains import jittered_starts
 from tengri.inference.sampling.families import DENSE_FAMILIES, run_chain_family
 from tengri.inference.sampling.target import pilot_whitening, whiten_logdensity
-
-#: Cache of preconditioned log-densities, keyed by ``(base_fn, strength)``.
-#:
-#: Not an optimization -- a correctness requirement for the warm path. The scan
-#: cores in ``_shared`` take ``logdensity_fn_2arg`` as a **static** argument, so
-#: JAX keys their compilation on function *identity*. ``_get_flat_logdensity``
-#: caches the base function on the Model for exactly that reason; a wrapper built
-#: fresh inside every ``build_catalog_mcmc_engine`` call would be a new object
-#: every time and would re-trace the whole sampler on every catalog fit, turning
-#: the "warm" call back into a cold one. The key's first element is already
-#: model-cached, so this cannot grow without bound.
-_PRECOND_LOGDENSITY_CACHE: dict = {}
 
 #: Adaptation-ensemble width for a *catalog* ChEES fit.
 #:
@@ -321,6 +310,7 @@ def _make_substitute(fitter, thread_redshift: bool, thread_line_fluxes: bool):
     return substitute
 
 
+@memo_owned()
 def _preconditioned_logdensity(log_posterior_flat_2arg, strength):
     """Return a cached ``log_p(zeta, (A, data_args))`` for one whitening strength.
 
@@ -358,24 +348,19 @@ def _preconditioned_logdensity(log_posterior_flat_2arg, strength):
     callable
         ``log_p(zeta, (A, data_args)) -> scalar``, stable across calls.
     """
-    key = (log_posterior_flat_2arg, float(strength))
-    cached = _PRECOND_LOGDENSITY_CACHE.get(key)
-    if cached is None:
 
-        def log_posterior_precond_2arg(zeta, precond_args):
-            """Log posterior in whitened coordinates: ``log p(A @ zeta)``.
+    def log_posterior_precond_2arg(zeta, precond_args):
+        """Log posterior in whitened coordinates: ``log p(A @ zeta)``.
 
-            The constant ``log|det A|`` is dropped, as in
-            :meth:`LinearPreconditioner.wrap`: the map is linear, so it shifts
-            the log-density by a constant and leaves the sampled distribution
-            untouched.
-            """
-            matrix, data_args = precond_args
-            return log_posterior_flat_2arg(matrix @ zeta, data_args)
+        The constant ``log|det A|`` is dropped, as in
+        :meth:`LinearPreconditioner.wrap`: the map is linear, so it shifts
+        the log-density by a constant and leaves the sampled distribution
+        untouched.
+        """
+        matrix, data_args = precond_args
+        return log_posterior_flat_2arg(matrix @ zeta, data_args)
 
-        cached = log_posterior_precond_2arg
-        _PRECOND_LOGDENSITY_CACHE[key] = cached
-    return cached
+    return log_posterior_precond_2arg
 
 
 def build_catalog_metric_diagnostics(
@@ -848,7 +833,7 @@ def build_catalog_mcmc_engine(
     sample_logdensity = (
         log_posterior_flat_2arg
         if strength is None
-        else _preconditioned_logdensity(log_posterior_flat_2arg, strength)
+        else _preconditioned_logdensity(log_posterior_flat_2arg, float(strength))
     )
 
     def run_one(

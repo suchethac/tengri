@@ -1128,6 +1128,10 @@ class NebularSEDComponent(TemplateThreading):
                     derived_overrides["nebular_cont_subband_waves_rest_precomp"] = lam_sub[
                         :, -n_cont:
                     ]
+                    derived_overrides["nebular_cont_shape_precomp"] = grid.cont_shape
+                    derived_overrides["nebular_cont_shape_waves_rest_precomp"] = (
+                        grid.cont_shape_waves
+                    )
                 derived_overrides["nebular_phot_lnu_precomp"] = line_bands.sum(axis=-2) + cont_band
             else:
                 derived_overrides["nebular_phot_lnu_precomp"] = mix_dig_grid_reconstruction(

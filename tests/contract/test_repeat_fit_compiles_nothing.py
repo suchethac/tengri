@@ -25,6 +25,8 @@ from tengri.inference.likelihoods.protocol import StudentTLikelihood
 
 pytestmark = pytest.mark.contract
 
+UNVALIDATED = {"allow_unvalidated": True}  # the sampler runs only when asked for by this flag
+
 
 @pytest.fixture
 def build(synthetic_ssp, simple_observation):
@@ -55,18 +57,16 @@ def build(synthetic_ssp, simple_observation):
 
 
 def _draws(model, data, method="mcmc_nuts", run=None, **options):
-    run = run or {"chain_parallel": "sequential"}
+    run = {"chain_parallel": "sequential"} if run is None else run
+    budget = {"n_warmup": 40, "n_burnin": 0, "n_samples": 20, "n_chains": 2} | run
+    budget = {name: value for name, value in budget.items() if value is not None}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = Fitter(model, *data, **options).run(
             method,
             key=jax.random.PRNGKey(3),
-            n_warmup=40,
-            n_burnin=0,
-            n_samples=20,
-            n_chains=2,
             verbose=False,
-            **run,
+            **budget,
         )
     return {name: np.asarray(value) for name, value in result.samples.items()}
 
@@ -102,21 +102,33 @@ def _differ(a, b):
         ("mcmc_nuts", {"chain_parallel": "pmap"}),
         ("mcmc_hmc", {"chain_method": "vmap"}),
         ("mcmc_hmc", {"chain_method": "parallel"}),
+        ("mcmc_dynamic_hmc", {"chain_parallel": "sequential"}),
+        ("mcmc_dynamic_hmc", {"chain_parallel": "vmap"}),
+        ("mcmc_dynamic_hmc", {"chain_parallel": "pmap"}),
+        ("mcmc_ghmc", UNVALIDATED),
+        ("mcmc_mclmc", UNVALIDATED | {"n_burnin": None}),
+        ("mcmc_mclmc", UNVALIDATED | {"n_burnin": None, "n_chains": 1}),
+        ("mcmc_adjusted_mclmc", {"n_burnin": None}),
+        ("mcmc_adjusted_mclmc", {"n_burnin": None, "n_chains": 1}),
     ],
-    ids=lambda v: v if isinstance(v, str) else next(iter(v.values())),
+    ids=lambda v: (
+        v if isinstance(v, str) else "-".join(f"{k}={x}" for k, x in v.items()) or "default"
+    ),
 )
 def test_a_refit_with_new_data_compiles_nothing(build, method, run):
     if {"pmap", "parallel"} & set(run.values()) and jax.device_count() < 2:
         pytest.skip("one device; TENGRI_HOST_DEVICES=2 enables this layout")
     new_model, (first, second) = build
     model = new_model()
-    old = _draws(model, first, method, run)
+    # MCLMC needs two sampled parameters, so the mass is sampled and not profiled out.
+    options = {"profile_mass": False} if "mclmc" in method else {}
+    old = _draws(model, first, method, run, **options)
 
     with _counted_compiles() as compiled:
-        new = _draws(model, second, method, run)
+        new = _draws(model, second, method, run, **options)
     assert not compiled, dict(compiled)
     assert _differ(old, new)
-    _assert_same(new, _draws(new_model(), second, method, run))
+    _assert_same(new, _draws(new_model(), second, method, run, **options))
 
 
 def test_a_map_refit_of_another_length_compiles_nothing(build):
