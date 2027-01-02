@@ -71,6 +71,7 @@ _TWO_COMPONENT = {
 }
 _CUE = {
     "type": "cue",
+    "ionizing_combine": "per_age",
     "all_params": Fixed(DEFAULT),
     "logU": Uniform(-4.0, -1.0),
     "logZ_gas": Uniform(-1.5, 0.3),
@@ -392,6 +393,7 @@ def _mass_only(ssp, obs, z, approx, *, cue=False, dust_emission=False):
     if cue:
         blocks["neb"] = {
             "type": "cue",
+            "ionizing_combine": "per_age",
             "all_params": Fixed(DEFAULT),
             "logU": Fixed(-2.5),
             "logZ_gas": Fixed(0.0),

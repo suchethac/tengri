@@ -113,6 +113,7 @@ def _predict(ssp, row: dict, section: str, age_gyr: float) -> tuple[np.ndarray, 
     model = SEDModel.build(
         ssp_data=ssp,
         met={
+            "type": "delta",
             "logzsol": Fixed(row["metallicity"] + LOG10_ZSUN_SHIFT),
             "all_params": Fixed(DEFAULT),
         },

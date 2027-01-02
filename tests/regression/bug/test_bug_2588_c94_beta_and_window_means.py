@@ -498,7 +498,10 @@ def _line_flux_numpy(w, lnu, line, dl_cm) -> float:
     "backend",
     [
         ("data/ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5", {"type": "none"}),
-        ("data/fsps_prsc_miles_chabrier.h5", {"type": "cue", "all_params": Fixed(DEFAULT)}),
+        (
+            "data/fsps_prsc_miles_chabrier.h5",
+            {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
+        ),
     ],
     ids=["wNE-baked-in", "cue-additive"],
 )

@@ -152,7 +152,7 @@ def fiducial_kwargs(
             "log_total_mass": Fixed(LOG_TOTAL_MASS_FIDUCIAL),
             "all_params": Fixed(DEFAULT),
         },
-        "stellar": {"logzsol": Fixed(MET_LOGZSOL_FIDUCIAL), "all_params": Fixed(DEFAULT)},
+        "met": {"type": "delta", "logzsol": Fixed(MET_LOGZSOL_FIDUCIAL), "all_params": Fixed(DEFAULT)},
         "redshift": Fixed(0.0),
     }
     if with_dust or with_ir:
@@ -177,7 +177,7 @@ def fiducial_kwargs(
             "all_params": Fixed(DEFAULT),
         }
     if with_neb:
-        kw["neb"] = {"type": "cue", "all_params": Fixed(DEFAULT)}
+        kw["neb"] = {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
     if with_agn:
         # Mirror reproduction §9 / §10. All tengri AGN library defaults
         # match CIGALE skirtor2016 defaults (oa=40, tau=7, p=q=1, i=30,

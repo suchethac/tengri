@@ -275,6 +275,7 @@ def test_builder_exposes_agn_tau_as_free(synthetic_ssp) -> None:
             "tau_bc": 0.0,
         },
         agn={
+            "type": "composable",
             "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
             "torus": {
                 "type": "nenkova",
@@ -330,6 +331,7 @@ def test_agn_tau_threads_through_model_layer() -> None:
             "tau_bc": 0.0,
         },
         agn={
+            "type": "composable",
             "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
             "torus": {
                 "type": "nenkova",

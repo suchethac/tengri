@@ -2018,6 +2018,53 @@ def tabulated_history_met_read(
     return joint_met, total_met, lgmet_on_ssp_ages
 
 
+def tabulated_history_younger_fraction(t_gyr, sfr, ssp_lg_age_gyr, t_obs_gyr, boundary_yr):
+    """Per-SSP-node fraction of formed mass younger than a given age boundary.
+
+    Runs the same CIC integrand chain as :func:`tabulated_history_met_read`,
+    then calls :func:`age_boundary_younger_fraction_cic` with a single
+    boundary at ``boundary_yr`` and zero dispersal width (hard step).
+
+    Parameters
+    ----------
+    t_gyr, sfr : ndarray, shape (n_t,)
+        Cosmic time [Gyr], strictly increasing, and SFR [Msun/yr] at those nodes.
+    ssp_lg_age_gyr : ndarray, shape (n_age,)
+        SSP grid log10(age/Gyr).
+    t_obs_gyr : float
+        Cosmic age at the observation redshift [Gyr]: the lookback origin.
+    boundary_yr : float
+        Age boundary [yr]; fraction of mass younger than this age is returned.
+        A static Python number, not a traced value.
+
+    Returns
+    -------
+    ndarray, shape (n_age,)
+        Per-node younger-fraction [dimensionless, in [0, 1]]; ``1.0`` where the
+        node's entire age range lies below ``boundary_yr``, ``0.0`` where it
+        lies entirely above, and intermediate values where the node straddles
+        the boundary.  JIT-safe: pure ``jnp``, no Python-side branching on
+        traced values.
+
+    Notes
+    -----
+    The returned fraction is exactly the input to ``two_component_dust``'s
+    ``younger_fraction`` parameter (``shape (n_age,)``), so that birth-cloud
+    attenuation applies only to the fraction of each SSP node that formed
+    younger than ``boundary_yr`` [yr].  Use ``boundary_yr = 1.0e7`` (10 Myr)
+    for the birth-cloud lifetime of Charlot & Fall (2000).
+    """
+    ssp_ages_yr = 10.0 ** (jnp.asarray(ssp_lg_age_gyr) + 9.0)
+    t_obs = jnp.asarray(t_obs_gyr)
+    sfh_fn, tab_lbt_yr, _ = _tabulated_sfh({"sfh_t_gyr": t_gyr, "sfh_sfr": sfr}, t_obs)
+    age_yr, sfr_grid = _cic_integrand(ssp_ages_yr, sfh_fn, {}, None, tab_lbt_yr, t_obs)
+    contrib, idx, f, _, age = _cic_parcels(age_yr, sfr_grid, ssp_ages_yr, t_obs)
+    younger_fraction = age_boundary_younger_fraction_cic(
+        contrib, idx, f, age, ssp_ages_yr.shape[0], (boundary_yr,), 0.0
+    )[0]
+    return younger_fraction
+
+
 # Jitted so an eager call reuses one program: the loop bodies are new closures each call,
 # and a bare ``fori_loop`` would compile them again every time. ``inline`` leaves traced
 # callers with the same program as before.

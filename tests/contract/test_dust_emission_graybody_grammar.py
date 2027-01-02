@@ -33,7 +33,11 @@ class TestGraybodyRegistration:
         model = tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
-            dust_attenuation={"law": "calzetti", "all_params": tengri.Fixed(tengri.DEFAULT)},
+            dust_attenuation={
+                "type": "two_component",
+                "law": "calzetti",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             dust_emission={
                 "type": "graybody",
                 "all_params": tengri.Fixed(tengri.DEFAULT),
@@ -48,7 +52,11 @@ class TestGraybodyRegistration:
         tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
-            dust_attenuation={"law": "calzetti", "all_params": tengri.Fixed(tengri.DEFAULT)},
+            dust_attenuation={
+                "type": "two_component",
+                "law": "calzetti",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             dust_emission={
                 "type": "graybody",
                 "all_params": tengri.Fixed(tengri.DEFAULT),
@@ -65,7 +73,11 @@ class TestGraybodyRegistration:
         model = tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
-            dust_attenuation={"law": "calzetti", "all_params": tengri.Fixed(tengri.DEFAULT)},
+            dust_attenuation={
+                "type": "two_component",
+                "law": "calzetti",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             dust_emission={
                 "type": "graybody",
                 "all_params": tengri.Fixed(tengri.DEFAULT),
@@ -98,7 +110,11 @@ class TestLambda0UmParameter:
             model = tengri.SEDModel.build(
                 ssp_data=ssp,
                 sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
-                dust_attenuation={"law": "calzetti", "all_params": tengri.Fixed(tengri.DEFAULT)},
+                dust_attenuation={
+                    "type": "two_component",
+                    "law": "calzetti",
+                    "all_params": tengri.Fixed(tengri.DEFAULT),
+                },
                 dust_emission={
                     "type": dust_type,
                     "all_params": tengri.Fixed(tengri.DEFAULT),
@@ -127,7 +143,11 @@ class TestGraybodyWavelengthExtension:
         model = tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
-            dust_attenuation={"law": "calzetti", "all_params": tengri.Fixed(tengri.DEFAULT)},
+            dust_attenuation={
+                "type": "two_component",
+                "law": "calzetti",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             dust_emission={"type": "graybody", "all_params": tengri.Fixed(tengri.DEFAULT)},
             redshift=tengri.Fixed(0.0),
         )
@@ -144,7 +164,11 @@ class TestGraybodyWavelengthExtension:
         model = tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
-            dust_attenuation={"law": "calzetti", "all_params": tengri.Fixed(tengri.DEFAULT)},
+            dust_attenuation={
+                "type": "two_component",
+                "law": "calzetti",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             dust_emission={
                 "type": "graybody",
                 "all_params": tengri.Fixed(tengri.DEFAULT),
@@ -175,7 +199,11 @@ class TestBetaIrRelaxation:
         tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
-            dust_attenuation={"law": "calzetti", "all_params": tengri.Fixed(tengri.DEFAULT)},
+            dust_attenuation={
+                "type": "two_component",
+                "law": "calzetti",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             dust_emission={
                 "type": "modified_blackbody",
                 "all_params": tengri.Fixed(tengri.DEFAULT),
@@ -190,7 +218,11 @@ class TestBetaIrRelaxation:
         tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
-            dust_attenuation={"law": "calzetti", "all_params": tengri.Fixed(tengri.DEFAULT)},
+            dust_attenuation={
+                "type": "two_component",
+                "law": "calzetti",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             dust_emission={
                 "type": "graybody",
                 "all_params": tengri.Fixed(tengri.DEFAULT),
@@ -205,7 +237,11 @@ class TestBetaIrRelaxation:
         tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
-            dust_attenuation={"law": "calzetti", "all_params": tengri.Fixed(tengri.DEFAULT)},
+            dust_attenuation={
+                "type": "two_component",
+                "law": "calzetti",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             dust_emission={
                 "type": "casey2012",
                 "all_params": tengri.Fixed(tengri.DEFAULT),

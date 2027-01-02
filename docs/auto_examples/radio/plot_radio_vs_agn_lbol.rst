@@ -106,6 +106,7 @@ AGN-driven radio in unresolved sources (Best+2005, Pracy+2016).
         dust_attenuation=DUST,
         dust_emission=DUST_EMISSION,
         agn={
+            "type": "composable",
             "disc": {"type": "qsogen", "all_params": tengri.Fixed(tengri.DEFAULT)},
             "torus": {"type": "skirtor", "all_params": tengri.Fixed(tengri.DEFAULT)},
             "all_params": tengri.Fixed(tengri.DEFAULT),

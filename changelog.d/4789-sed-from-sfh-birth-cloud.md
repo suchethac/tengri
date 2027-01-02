@@ -1,0 +1,2 @@
+Fixed
+- `sed_from_sfh`, `photometry_from_sfh` and `spectrum_from_sfh` no longer return negative light when `dust_tau_bc > 0`. The birth-cloud screen was given the ages of the stellar templates in years where it expects the share of stars younger than 10 Myr. The spectrum now agrees with `SEDModel` for the same star-formation history and dust ([#4789](https://github.com/suchethac/tengri/issues/4789)).

@@ -73,7 +73,12 @@ def _build(ssp, approx, *, dust_attenuation: bool, extra_neb: dict | None = None
             "age_gyr": 5.0,
         },
         dust_attenuation=dust_group,
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), **(extra_neb or {})},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            **(extra_neb or {}),
+        },
         redshift=Fixed(0.1),
         approx=approx,
     )
@@ -193,7 +198,7 @@ def test_feature_precomp_stays_exact_on_a_dusty_model_that_cannot_engage(ssp_dat
                 "tau_bc": 0.0,
                 "f_obscuration": Uniform(0.0, 0.5),
             },
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.1),
             approx=approx,
         )

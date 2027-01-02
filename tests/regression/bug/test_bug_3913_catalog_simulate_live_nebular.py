@@ -26,7 +26,7 @@ def test_catalog_simulate_measures_lines_with_live_cue(synthetic_ssp_wide, synth
                 "law": "calzetti",
                 "all_params": Fixed(DEFAULT),
             },
-            neb={"type": "cue"},
+            neb={"type": "cue", "ionizing_combine": "per_age"},
             redshift=Fixed(0.05),
         )
     fwd = ForwardModel.build(sed=sed, observation=synthetic_tophat_obs)

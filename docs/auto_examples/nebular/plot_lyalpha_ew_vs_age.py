@@ -62,6 +62,7 @@ for met in met_logzsol:
 
         neb_config = {
             "type": "cue",
+            "ionizing_combine": "per_age",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "logZ_gas": met,
             "logU": -2.0,

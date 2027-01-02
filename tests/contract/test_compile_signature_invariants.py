@@ -426,7 +426,7 @@ def test_signature_is_memoized_and_invalidated():
             "law": "calzetti",
             "all_params": _Fixed(DEFAULT),
         },
-        neb={"type": "cue", "all_params": _Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": _Fixed(DEFAULT)},
         redshift=_Fixed(0.1),
     )
 

@@ -161,13 +161,20 @@ def test_unknown_window_raises_at_grammar(ssp, synthetic_tophat_obs):
 
 def test_ir_window_round_trips_and_default_emits_nothing():
     base = dict(sfh={"type": "const", "all_params": FREE}, redshift=Fixed(0.1))
-    spec = parse_groups(radio={"sf": {"type": "bell2003", "ir_window": "fir"}}, **base)
+    spec = parse_groups(
+        radio={"agn": {"type": "powerlaw"}, "sf": {"type": "bell2003", "ir_window": "fir"}}, **base
+    )
     groups = spec.to_groups()
     assert groups["radio"]["sf"]["ir_window"] == "fir"
     assert parse_groups(**groups).radio_ir_window == "fir"
-    default_groups = parse_groups(radio={"sf": {"type": "bell2003"}}, **base).to_groups()
+    default_groups = parse_groups(
+        radio={"agn": {"type": "powerlaw"}, "sf": {"type": "bell2003"}}, **base
+    ).to_groups()
     assert "ir_window" not in default_groups["radio"].get("sf", {})
-    total = parse_groups(radio={"sf": {"type": "bell2003", "ir_window": "total"}}, **base)
+    total = parse_groups(
+        radio={"agn": {"type": "powerlaw"}, "sf": {"type": "bell2003", "ir_window": "total"}},
+        **base,
+    )
     assert total.to_groups()["radio"]["sf"]["ir_window"] == "total"
 
 
@@ -190,7 +197,7 @@ def test_21cm_anchor_with_tir_window(ssp, synthetic_tophat_obs):
 def test_combined_sf_settings_round_trip():
     sf = {"type": "bell2003", "nu_ref": "21cm", "ir_window": "tir", "freefree": False}
     base = dict(sfh={"type": "const", "all_params": FREE}, redshift=Fixed(0.1))
-    spec = parse_groups(radio={"sf": sf}, **base)
+    spec = parse_groups(radio={"agn": {"type": "powerlaw"}, "sf": sf}, **base)
     groups = spec.to_groups()
     again = parse_groups(**groups)
     assert (again.radio_ir_window, again.radio_sf_nu_ref) == ("tir", NU_REF_21CM_HZ)

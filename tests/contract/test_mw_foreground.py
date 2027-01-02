@@ -47,7 +47,7 @@ class TestGrammarPlumbing:
     def test_default_is_no_op(self):
         params = parse_groups(redshift=Fixed(0.05))
         assert params.foreground_ebmv_mw == 0.0
-        assert params.foreground_law == "cardelli"
+        assert params.foreground_law is None
         assert params.foreground_rv == 3.1
 
     def test_grammar_accepts_flat_kwargs(self):
@@ -68,11 +68,13 @@ class TestGrammarPlumbing:
 
     def test_negative_ebmv_raises(self):
         with pytest.raises(ValueError, match=r"ebmv_mw must be >= 0"):
-            parse_groups(foreground={"ebmv_mw": -0.1}, redshift=Fixed(0.05))
+            parse_groups(foreground={"law": "cardelli", "ebmv_mw": -0.1}, redshift=Fixed(0.05))
 
     def test_zero_rv_raises(self):
         with pytest.raises(ValueError, match=r"rv must be > 0"):
-            parse_groups(foreground={"ebmv_mw": 0.1, "rv": 0.0}, redshift=Fixed(0.05))
+            parse_groups(
+                foreground={"law": "cardelli", "ebmv_mw": 0.1, "rv": 0.0}, redshift=Fixed(0.05)
+            )
 
 
 class TestForwardPassScreen:
@@ -131,7 +133,7 @@ class TestForwardPassScreen:
                     "type": "two_component",
                     "all_params": tengri.Fixed(tengri.DEFAULT),
                 },
-                foreground={"ebmv_mw": 0.0},
+                foreground={"law": "cardelli", "ebmv_mw": 0.0},
                 redshift=tengri.Fixed(0.05),
             )
         base = baseline_model.predict(sample_params)
@@ -189,7 +191,7 @@ class TestComposabilityWithHostDust:
                     "tau_bc": tengri.Fixed(0.5),
                     "tau_diff": tengri.Fixed(0.3),
                 },
-                foreground={"ebmv_mw": 0.1},
+                foreground={"law": "cardelli", "ebmv_mw": 0.1},
                 redshift=tengri.Fixed(0.05),
             )
         # Host dust is fully wired (two_component) AND foreground is

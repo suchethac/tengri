@@ -68,6 +68,7 @@ model = tengri.SEDModel.build(
     dust_emission=dust_emission,
     neb={
         "type": "cue",
+        "ionizing_combine": "per_age",
         "all_params": tengri.Fixed(tengri.DEFAULT),
         "logZ_gas": -0.5,
         "logU": -2.0,

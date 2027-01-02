@@ -337,7 +337,7 @@ groups = {
         "all_params": FREE,
         "emission": {"type": "dale2014", "all_params": FIXED},
     },
-    "neb": {"type": "cue", "all_params": FIXED},
+    "neb": {"type": "cue", "ionizing_combine": "per_age", "all_params": FIXED},
     "redshift": Uniform(0.01, 6.0),
 }
 

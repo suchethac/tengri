@@ -398,7 +398,7 @@ def test_list_components_lists_every_class_a_built_model_chains(
         sfh={"type": "dpl", "all_params": FREE},
         dust_attenuation={"type": "two_component", "law": "calzetti", "all_params": FREE},
         dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.05),
     )
     rows = tengri.list_components()

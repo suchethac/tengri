@@ -73,7 +73,7 @@ def _equivalent(all_kwargs: dict, other_kwargs: dict):
 # sfh 'dpl', met 'delta' (met_logzsol), dust_attenuation 'two_component',
 # dust_emission 'astrodust' (the one backend that frees its own declared
 # param silently, per test_dust_emission_wildcard.py), neb 'cue' (neb_logU),
-# shock/xray/radio/agn at their defaults (shock_*, xray_gamma_agn, the bare
+# shock 'mappings', xray, radio 'bell2003' + 'powerlaw', agn (shock_*, xray_gamma_agn, the bare
 # 'radio' params radio_q_ir/alpha_sf/T_e, agn_* shared params), igm 'inoue14'
 # with patchy: True (igm_bubble_mpc, igm_x_HI, freed by the wildcard).
 TOP_LEVEL_GROUPS = [
@@ -81,10 +81,10 @@ TOP_LEVEL_GROUPS = [
     ("met", {"type": "delta"}),
     ("dust_attenuation", {"type": "two_component", "law": "calzetti"}),
     ("dust_emission", {"type": "astrodust"}),
-    ("neb", {"type": "cue"}),
-    ("shock", {}),
+    ("neb", {"type": "cue", "ionizing_combine": "per_age"}),
+    ("shock", {"type": "mappings"}),
     ("igm", {"type": "inoue14", "patchy": True}),
-    ("radio", {}),
+    ("radio", {"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw"}}),
     ("xray", {"type": "simple"}),
     ("agn", {"type": "composable"}),
 ]
@@ -159,12 +159,18 @@ def test_radio_sf_subblock_other_params_matches_all_params():
     all_kwargs = {
         "redshift": Fixed(0.1),
         "sfh": {"type": "dpl", "all_params": Fixed(DEFAULT)},
-        "radio": {"sf": {"type": "delvecchio2021", "all_params": FREE}},
+        "radio": {
+            "agn": {"type": "powerlaw"},
+            "sf": {"type": "delvecchio2021", "all_params": FREE},
+        },
     }
     other_kwargs = {
         "redshift": Fixed(0.1),
         "sfh": {"type": "dpl", "all_params": Fixed(DEFAULT)},
-        "radio": {"sf": {"type": "delvecchio2021", "other_params": FREE}},
+        "radio": {
+            "agn": {"type": "powerlaw"},
+            "sf": {"type": "delvecchio2021", "other_params": FREE},
+        },
     }
     result = _equivalent(all_kwargs, other_kwargs)
     assert "radio_delv_q0" in result.free_params
@@ -183,13 +189,13 @@ def test_radio_agn_subblock_other_params_matches_all_params():
     all_kwargs = {
         "redshift": Fixed(0.1),
         "sfh": {"type": "dpl", "all_params": Fixed(DEFAULT)},
-        "radio": {"agn": {"type": "dpl", "all_params": FREE}},
+        "radio": {"sf": {"type": "bell2003"}, "agn": {"type": "dpl", "all_params": FREE}},
         "agn": agn,
     }
     other_kwargs = {
         "redshift": Fixed(0.1),
         "sfh": {"type": "dpl", "all_params": Fixed(DEFAULT)},
-        "radio": {"agn": {"type": "dpl", "other_params": FREE}},
+        "radio": {"sf": {"type": "bell2003"}, "agn": {"type": "dpl", "other_params": FREE}},
         "agn": agn,
     }
     result = _equivalent(all_kwargs, other_kwargs)

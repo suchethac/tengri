@@ -53,7 +53,7 @@ def _build(ssp, *, phot: bool, spec: bool, approx):
             "log_total_mass": Uniform(9.0, 11.0),
         },
         dust_attenuation={"type": "none"},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.1),
         approx=approx,
     )

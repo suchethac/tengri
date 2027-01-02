@@ -43,7 +43,13 @@ def _build(neb_type: str, log_z_rel: float, **neb_extra):
         photometry=Photometry.from_names(["des_g"]),
         line_fluxes=LineFluxData.from_dict({"Hbeta": (1e-16, 1e-17), "NII_6584": (1e-16, 1e-17)}),
     )
-    neb = {"type": neb_type, "all_params": Fixed(DEFAULT), "logZ_gas": log_z_rel, "logU": -2.0}
+    neb = {
+        "type": neb_type,
+        **({"ionizing_combine": "per_age"} if neb_type == "cue" else {}),
+        "all_params": Fixed(DEFAULT),
+        "logZ_gas": log_z_rel,
+        "logU": -2.0,
+    }
     neb.update(neb_extra)
     if neb_type == "cue":
         neb["ionizing_combine"] = "composite"
@@ -232,11 +238,17 @@ def test_nitrogen_key_is_cue_only_and_round_trips():
     with pytest.raises(ConfigError, match="cue"):
         parse_groups(redshift=Fixed(0.1), neb={"type": "cloudy", "nitrogen": "nicholls17"})
     with pytest.raises(ConfigError, match="nicholls17"):
-        parse_groups(redshift=Fixed(0.1), neb={"type": "cue", "nitrogen": "bogus"})
+        parse_groups(
+            redshift=Fixed(0.1),
+            neb={"type": "cue", "ionizing_combine": "per_age", "nitrogen": "bogus"},
+        )
 
-    spec = parse_groups(redshift=Fixed(0.1), neb={"type": "cue", "nitrogen": "nicholls17"})
+    spec = parse_groups(
+        redshift=Fixed(0.1),
+        neb={"type": "cue", "ionizing_combine": "per_age", "nitrogen": "nicholls17"},
+    )
     assert spec.cue_nitrogen == "nicholls17"
     assert spec.to_groups()["neb"]["nitrogen"] == "nicholls17"
-    default = parse_groups(redshift=Fixed(0.1), neb={"type": "cue"})
+    default = parse_groups(redshift=Fixed(0.1), neb={"type": "cue", "ionizing_combine": "per_age"})
     assert default.cue_nitrogen == "absolute"
     assert "nitrogen" not in default.to_groups().get("neb", {})

@@ -56,7 +56,7 @@ def model_with_cue(ssp_bare):
             "tau_diff": 0.5,
             "tau_bc": 0.1,
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.05),
     )
 

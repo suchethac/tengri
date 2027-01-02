@@ -84,7 +84,11 @@ def _build(ssp_data, backend: str, neb_fesc: object | None):
 
     ``neb_fesc`` is the value of the escape-fraction key, or None to leave it undeclared.
     """
-    neb = {"type": backend, "all_params": Fixed(DEFAULT)}
+    neb = {
+        "type": backend,
+        **({"ionizing_combine": "per_age"} if backend == "cue" else {}),
+        "all_params": Fixed(DEFAULT),
+    }
     if neb_fesc is not None:
         neb["fesc"] = neb_fesc
     with warnings.catch_warnings():

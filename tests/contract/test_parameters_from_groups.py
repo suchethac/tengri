@@ -35,7 +35,7 @@ class TestFromGroupsBridge:
                 "all_params": Fixed(DEFAULT),
                 "tau_bc": 0.5,
             },
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.05),
         )
         via_method = parse_groups(**kwargs)
@@ -61,7 +61,7 @@ class TestFromGroupsBridge:
                 "tau_bc": 0.5,
             },
             dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             redshift=FREE,
         )
         assert "sfh_dpl_beta" in spec.free_params

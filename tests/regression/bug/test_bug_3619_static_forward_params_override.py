@@ -53,7 +53,7 @@ def _nebular_photometry_fitter(ssp, fesc, override):
         ssp_data=ssp,
         observation=Observation(photometry=Photometry.from_names(filters)),
         sfh={"type": "dpl", "all_params": FREE},
-        neb={"type": "cue", "fesc": Fixed(fesc)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "fesc": Fixed(fesc)},
         redshift=Fixed(0.1),
     )
     params = model.spec.sample(jax.random.PRNGKey(0))

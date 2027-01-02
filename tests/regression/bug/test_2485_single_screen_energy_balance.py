@@ -223,7 +223,12 @@ def test_a_free_curve_shape_parameter_is_still_refused(synthetic_ssp_wide):
 # configurations II and V of the paper grid use.
 # ---------------------------------------------------------------------------
 
-CUE_NEB = {"type": "cue", "all_params": Fixed(DEFAULT), "neb_logU": Fixed(-2.5)}
+CUE_NEB = {
+    "type": "cue",
+    "ionizing_combine": "per_age",
+    "all_params": Fixed(DEFAULT),
+    "neb_logU": Fixed(-2.5),
+}
 
 #: Module-level so it is not a call in a default argument (ruff B008).
 Z_FIXED = Fixed(0.1)

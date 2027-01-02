@@ -87,7 +87,12 @@ def _build(neb, *, dust_on=True, precomp=True, met=None):
         )
 
 
-_CUE = {"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-4.0, -1.0)}
+_CUE = {
+    "type": "cue",
+    "ionizing_combine": "per_age",
+    "all_params": Fixed(DEFAULT),
+    "logU": Uniform(-4.0, -1.0),
+}
 
 
 def test_enable_attaches_grid_no_silent_noop():
@@ -200,6 +205,7 @@ def test_gas_and_stellar_metallicity_are_separate_axes():
     """
     neb = {
         "type": "cue",
+        "ionizing_combine": "per_age",
         "all_params": Fixed(DEFAULT),
         "logU": Fixed(-2.5),
         "logZ_gas": Uniform(-1.0, 0.4),

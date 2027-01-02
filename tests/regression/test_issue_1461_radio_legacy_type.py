@@ -61,7 +61,9 @@ def test_radio_dpl_selects_the_double_power_law() -> None:
     single power-law -- a broken double power-law with an exponential
     aging cutoff. The composable form explicitly selects it.
     """
-    spec = parse_groups(radio={"agn": {"type": "dpl"}}, redshift=Fixed(0.1))
+    spec = parse_groups(
+        radio={"sf": {"type": "bell2003"}, "agn": {"type": "dpl"}}, redshift=Fixed(0.1)
+    )
 
     assert spec.radio is True
     assert spec.radio_agn_model == "dpl", (
@@ -78,7 +80,11 @@ def test_composable_radio_mapping_consistency() -> None:
     the same underlying model when selected through different paths.
     """
     # Test that dpl is consistently selected
-    dpl_direct = _radio_state(parse_groups(radio={"agn": {"type": "dpl"}}, redshift=Fixed(0.1)))
+    dpl_direct = _radio_state(
+        parse_groups(
+            radio={"sf": {"type": "bell2003"}, "agn": {"type": "dpl"}}, redshift=Fixed(0.1)
+        )
+    )
     # dpl_from_legacy would use _legacy_radio_type_to_blocks("radio_dpl")
     # which gives sf=bell2003, agn=dpl, same as above
     spec = {"sf": {"type": "bell2003"}, "agn": {"type": "dpl"}}
@@ -130,7 +136,9 @@ def test_composable_radio_is_properly_attributed() -> None:
     """
     import tengri
 
-    spec = parse_groups(radio={"agn": {"type": "dpl"}}, redshift=Fixed(0.1))
+    spec = parse_groups(
+        radio={"sf": {"type": "bell2003"}, "agn": {"type": "dpl"}}, redshift=Fixed(0.1)
+    )
     rows = [r for r in tengri.cite_components(spec) if str(r.get("component", "")) == "radio_agn"]
 
     assert len(rows) == 1, f"expected exactly one radio_agn citation row, got {rows}"

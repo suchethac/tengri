@@ -51,7 +51,9 @@ def _ssp():
 
 def _build(dust, *, shock, neb="none", approx=None):
     groups = {"shock": SHOCK} if shock else {}
-    neb_group = {"type": neb} if neb == "none" else {"type": neb, "all_params": Fixed(DEFAULT)}
+    neb_group = {"type": neb}
+    if neb == "cue":
+        neb_group |= {"ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
     return SEDModel.build(
         ssp_data=_ssp(),
         observation=Observation(photometry=Photometry.from_names(list(BANDS))),

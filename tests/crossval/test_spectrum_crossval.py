@@ -165,10 +165,11 @@ class TestDustySpectrumCrossval:
 
         # Compute attenuation at several wavelengths for old stars
         ages_yr = np.array([1e10])
+        younger_10Gyr = (ages_yr < 1.0e7).astype(float)
         trans = np.asarray(
             two_component_dust(
                 jnp.array(ssp_wave),
-                jnp.array(ages_yr),
+                younger_10Gyr,
                 0.0,
                 tau_v2,
                 law_bc="power_law",

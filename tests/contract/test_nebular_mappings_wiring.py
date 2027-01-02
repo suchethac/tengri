@@ -42,7 +42,9 @@ def test_bare_backend_warns_or_raises(ssp_data_fsps, backend_type):
                 observation=obs,
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
                 redshift=Fixed(0.1),
-                neb={"type": backend_type},
+                neb={
+                    "type": backend_type,
+                },
             )
     elif backend_type == "mappings_agn":
         # AGN raises at build time due to protocol incompleteness
@@ -52,7 +54,9 @@ def test_bare_backend_warns_or_raises(ssp_data_fsps, backend_type):
                 observation=obs,
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
                 redshift=Fixed(0.1),
-                neb={"type": backend_type},
+                neb={
+                    "type": backend_type,
+                },
             )
 
 
@@ -159,6 +163,7 @@ def test_unknown_neb_key_refused(ssp_data_fsps):
             redshift=Fixed(0.1),
             neb={
                 "type": "cue",
+                "ionizing_combine": "per_age",
                 "densty": "cpr",  # typo: should be 'density'
             },
         )

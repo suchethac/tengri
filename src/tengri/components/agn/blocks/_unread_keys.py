@@ -137,6 +137,32 @@ def _spelling_hint(key: str, reads: frozenset[str]) -> str:
     return f"{nearest}{cigale}"
 
 
+def refuse_removed_names(params: Mapping) -> None:
+    """Raise when ``params`` holds a removed parameter name, which no block reads.
+
+    Parameters
+    ----------
+    params : mapping
+        The keyword arguments handed to the runner.
+
+    Raises
+    ------
+    ParameterError
+        Naming the removed name and the one to write instead.
+
+    Notes
+    -----
+    **JIT-compatible**: composition-time only (string keys).
+    """
+    from tengri.parameters.translate import REMOVED_PARAM_NAMES
+
+    for name in params:
+        if name in REMOVED_PARAM_NAMES:
+            raise ParameterError(
+                f"compose_l_nu: {name!r} is removed: write {REMOVED_PARAM_NAMES[name]!r}."
+            )
+
+
 def refuse_unread_keys(selectors: Mapping[str, str], params: Mapping) -> None:
     """Raise when ``params`` holds a key no selected block and not the runner reads.
 

@@ -133,6 +133,7 @@ References
 
     # Base AGN: multicolor disc + SKIRTOR torus (common to both Type 1 and 2).
     BASE_AGN = {
+        "type": "composable",
         "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
         "torus": {"type": "skirtor", "all_params": tengri.Fixed(tengri.DEFAULT), "tau_skirtor": 7.0},
         "all_params": tengri.Fixed(tengri.DEFAULT),
@@ -238,6 +239,7 @@ References
             sfh=SFH_TRANS,
             dust_attenuation=DUST_TRANS,
             agn={
+                "type": "composable",
                 "all_params": tengri.Fixed(tengri.DEFAULT),
                 "log_lbol": 12.5,
                 "lum_ratio": 1.0,

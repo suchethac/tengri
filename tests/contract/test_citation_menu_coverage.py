@@ -154,21 +154,23 @@ def test_dust_model_is_cited() -> None:
 def test_disabled_components_are_not_cited() -> None:
     """A component that is off must not be credited.
 
-    ``radio_sfr_mode`` / ``xray_model`` / ``shock_norm`` all keep real
-    defaults while their gate is ``False``, so a gate-blind walk would
-    attach Bell 2003 and Yang+2020 to a plain stellar+dust fit.
+    An absent radio, X-ray or shock component reads ``'none'`` as its
+    model, but ``shock_norm`` keeps a real value while its gate is
+    ``False``, so a gate-blind walk could still cite a component that is
+    not in the fit.
     """
     spec = parse_groups(
         sfh={"type": "dpl"},
         dust_attenuation={"law": "power_law", "type": "two_component"},
         redshift=Fixed(0.1),
     )
-    # Premise: the defaults really are non-None while the gates are off.
+    # Premise: the gates are off, and no model is implied by leaving them off.
     assert spec.radio is False
     assert spec.shock is False
     assert spec.xray is False
-    assert spec.radio_sfr_mode == "bell2003"
-    assert spec.xray_model == "yang20"
+    assert spec.radio_sfr_mode == "none"
+    assert spec.xray_model == "none"
+    assert spec.shock_norm == "frac"
 
     components = {row["component"] for row in _cited(spec)}
     blob = " ".join(row["citation"] for row in _cited(spec))

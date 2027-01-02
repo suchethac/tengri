@@ -55,6 +55,7 @@ COMMON = dict(
 # AGN: multicolor disc + SKIRTOR torus + polar-dust attenuation.
 # Make agn_polar_ebv and agn_inc_deg FREE so we can sweep them at predict time.
 AGN = {
+    "type": "composable",
     "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
     "torus": {
         "type": "skirtor",

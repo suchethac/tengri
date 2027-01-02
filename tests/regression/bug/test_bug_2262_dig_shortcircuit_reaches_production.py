@@ -133,7 +133,12 @@ def _build_exact(neb_extra: dict):
             "all_params": Fixed(DEFAULT),
         },
         dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), **neb_extra},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            **neb_extra,
+        },
         redshift=Fixed(_REDSHIFT),
     )
 
@@ -162,6 +167,7 @@ def _build_grid(neb_extra: dict):
         dust_attenuation={"type": "none"},
         neb={
             "type": "cue",
+            "ionizing_combine": "per_age",
             "all_params": Fixed(DEFAULT),
             "logU": Uniform(-4.0, -1.0),
             **neb_extra,
@@ -317,7 +323,12 @@ def test_dig_shortcircuit_gradient_flops(_cue_fixture_available):
                 "all_params": Fixed(DEFAULT),
             },
             dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), **neb_extra},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": Fixed(DEFAULT),
+                **neb_extra,
+            },
             redshift=Fixed(_REDSHIFT),
         )
 

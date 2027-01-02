@@ -39,7 +39,7 @@ BUILDER_VARIANTS = [
         id="dust_two_component",
     ),
     pytest.param(
-        lambda: builders.neb.cue(all_params=Fixed(DEFAULT)),
+        lambda: builders.neb.cue(all_params=Fixed(DEFAULT), ionizing_combine="per_age"),
         "neb.cue",
         id="neb_cue",
     ),
@@ -130,14 +130,14 @@ class TestMultipleBuilderTypes:
 
     def test_neb_all_params_canonical(self):
         """neb.cue accepts all_params= canonically."""
-        neb_dict = builders.neb.cue(all_params=Fixed(DEFAULT))
+        neb_dict = builders.neb.cue(all_params=Fixed(DEFAULT), ionizing_combine="per_age")
         assert neb_dict["type"] == "cue"
         assert neb_dict["all_params"] == Fixed(DEFAULT)
 
     def test_neb_defaults_retired_raises(self):
         """neb.cue rejects retired defaults=."""
         with pytest.raises(TypeError, match=r"defaults=.*retired"):
-            builders.neb.cue(defaults=Fixed(DEFAULT))
+            builders.neb.cue(defaults=Fixed(DEFAULT), ionizing_combine="per_age")
 
 
 class TestBuilderDictEquivalence:

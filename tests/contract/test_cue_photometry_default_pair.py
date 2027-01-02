@@ -472,7 +472,7 @@ def test_a_free_redshift_on_per_age_cue_falls_back_to_the_wave_path(ssp, dust, l
             ),
             redshift=Uniform(0.05, 0.2),
             sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             **_dust_groups(dust, ir=False),
         )
         # Resolved directly: the Fitter defers this step until a run is long enough.
@@ -516,7 +516,7 @@ def test_a_table_refused_for_any_reason_is_recorded_and_dropped(ssp, monkeypatch
         observation=Observation(photometry=Photometry.from_names(["des_g", "des_r"]), **channels),
         redshift=Fixed(0.1),
         sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         **_dust_groups(not lines, ir=False),
     )
     clone = fitmod._memoized_approx_clone

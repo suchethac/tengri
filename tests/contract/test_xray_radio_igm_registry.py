@@ -170,7 +170,10 @@ class TestRadioRegistry:
 
     def test_parse_groups_rejects_unknown(self):
         with pytest.raises(ValueError, match="Unknown radio agn type"):
-            parse_groups(radio={"agn": {"type": "ska-2030"}}, redshift=Fixed(0.1))
+            parse_groups(
+                radio={"sf": {"type": "bell2003"}, "agn": {"type": "ska-2030"}},
+                redshift=Fixed(0.1),
+            )
 
 
 class TestIGMRegistry:

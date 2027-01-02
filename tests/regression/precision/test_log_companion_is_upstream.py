@@ -69,7 +69,7 @@ def _model(ssp):
             "type": "two_component",
             "all_params": Fixed(DEFAULT),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
     )
 
 

@@ -120,6 +120,7 @@ near 9.7 and 18 μm.
             sfh=SFH,
             dust_attenuation=DUST,
             agn={
+                "type": "composable",
                 "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
                 "torus": {"type": torus, "all_params": tengri.Fixed(tengri.DEFAULT)},
                 "all_params": tengri.Fixed(tengri.DEFAULT),

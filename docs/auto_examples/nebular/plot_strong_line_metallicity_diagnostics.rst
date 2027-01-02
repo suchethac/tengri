@@ -94,6 +94,7 @@ References:
         },
         neb={
             "type": "cue",
+            "ionizing_combine": "per_age",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "logZ_gas": tengri.Uniform(-2.0, 0.5),
         },

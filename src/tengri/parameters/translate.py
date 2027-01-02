@@ -589,6 +589,21 @@ def _unknown_param_keys(params, param_map):
     )
 
 
+#: Removed parameter names and the name to write instead (#3547).
+REMOVED_PARAM_NAMES: dict[str, str] = {
+    "sfh_alpha": "sfh_dpl_alpha",
+    "sfh_beta": "sfh_dpl_beta",
+    "sfh_tau_peak_gyr": "sfh_dpl_tau_gyr",
+    "psd_sigma": "sfh_field_psd_sigma",
+    "psd_tau_myr": "sfh_field_psd_tau_myr",
+    "agn_polar_temperature": "agn_polar_T",
+    "dust_tdust": "dust_T",
+    "dust_fpah": "dust_f_pah",
+    "agn_fracAGN": "agn_ir_frac",
+    "agn_frac_agn": "agn_torus_frac",
+    "agn_frac": "agn_lum_ratio",
+}
+
 #: Retired parameter names -> what to write instead. A retired name is unknown to every
 #: live model, so it reaches :func:`_unknown_param_msg`, where a did-you-mean guess would
 #: name an unrelated parameter.
@@ -624,22 +639,7 @@ _RETIRED_PARAM_HINTS: dict[str, str] = {
         "retired: the TEA law (Faucher & Blanton 2024, Eq. 3) reads 'dust_tea_slope' "
         "(the power-law slope p) and 'dust_tea_bump' (b_UV / A_V); set both."
     ),
-    **{
-        old: f"removed: write {new!r}."
-        for old, new in (
-            ("sfh_alpha", "sfh_dpl_alpha"),
-            ("sfh_beta", "sfh_dpl_beta"),
-            ("sfh_tau_peak_gyr", "sfh_dpl_tau_gyr"),
-            ("psd_sigma", "sfh_field_psd_sigma"),
-            ("psd_tau_myr", "sfh_field_psd_tau_myr"),
-            ("agn_polar_temperature", "agn_polar_T"),
-            ("dust_tdust", "dust_T"),
-            ("dust_fpah", "dust_f_pah"),
-            ("agn_fracAGN", "agn_ir_frac"),
-            ("agn_frac_agn", "agn_torus_frac"),
-            ("agn_frac", "agn_lum_ratio"),
-        )
-    },
+    **{old: f"removed: write {new!r}." for old, new in REMOVED_PARAM_NAMES.items()},
 }
 
 #: The retired opening-angle spellings (one public ``agn_oa_deg``, per-torus default).

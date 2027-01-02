@@ -61,6 +61,7 @@ def base_model():
         },
         neb={
             "type": "cue",
+            "ionizing_combine": "per_age",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "dig_frac": Uniform(0.0, 1.0),
             "dig_delta_logU": Uniform(-3.0, -0.1),

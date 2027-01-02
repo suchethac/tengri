@@ -172,7 +172,7 @@ sed = SEDModel.build(
     sfh={'type': 'dpl', 'all_params': FREE, 'beta': Uniform(1, 3)},
     met={'logzsol': Uniform(-2.0, 0.2)},
     dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'all_params': Fixed(DEFAULT)},
-    neb={'type': 'cue', 'all_params': Fixed(DEFAULT)},
+    neb={'type': 'cue', 'ionizing_combine': 'per_age', 'all_params': Fixed(DEFAULT)},
 )
 ```
 

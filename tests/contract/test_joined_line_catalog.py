@@ -75,7 +75,7 @@ def _kw(ssp, *, free=False, neb=None, observation=None, **extra):
         dust.update(tau_bc=Uniform(0.0, 4.0), tau_diff=Uniform(0.0, 4.0))
     else:
         dust.update(tau_bc=Fixed(1.2), tau_diff=Fixed(0.6))
-    cue = {"type": "cue", "all_params": Fixed(DEFAULT)}
+    cue = {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
     if free:
         cue["logU"] = Uniform(-3.5, -1.5)
     return dict(

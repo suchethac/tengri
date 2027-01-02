@@ -242,6 +242,7 @@ def test_sed_from_sfh_matches_the_catalog_path(grid_ssp, shape):
         load_filter_set(["sdss_r"]),
         log_z=_LOG_Z,
         redshift=_Z_OBS,
+        igm_model="inoue14",
     )
     assert float(res["stellar_mass"]) == pytest.approx(mass_cat, rel=1e-3)
     np.testing.assert_allclose(np.asarray(res["flux"]), flux_cat, rtol=1e-3)
@@ -349,6 +350,7 @@ def test_catalog_fixed_metallicity_declares_no_scatter(grid_ssp):
         load_filter_set(["sdss_r"]),
         log_z=float(node_rel),
         redshift=_Z_OBS,
+        igm_model="inoue14",
     )
     np.testing.assert_allclose(flux, np.asarray(ref["flux"]), rtol=1e-3)
 

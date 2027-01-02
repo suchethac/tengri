@@ -64,6 +64,7 @@ import jax.numpy as jnp
 
 from tengri._cache_keys import KeyPolicy, content, derive_key, exclude
 from tengri._display import _display
+from tengri.components.dust.foreground import FOREGROUND_LAWS
 from tengri.components.igm._models import require_igm_model
 from tengri.config.exceptions import AdvisoryWarning, ConfigError, ParameterError
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
@@ -83,6 +84,7 @@ from tengri.parameters._dust_keys import (
     validate_shape_requests,
 )
 from tengri.parameters._dust_laws import resolve_dust_screen_laws
+from tengri.parameters._require_model import require_model
 from tengri.parameters.priors import (
     Distribution,
     Fixed,
@@ -477,7 +479,7 @@ class Parameters:
     agn_inc_deg                Fixed(30.0)       Viewing angle [deg] (0=face-on, 90=edge-on)
     ========================== ================= =======================================
 
-    **Radio** (``radio=True``):
+    **Radio** (``radio=True`` with ``radio_sfr_mode`` and ``radio_agn_model``):
 
     ========================== ================= =======================================
     radio_q_ir                 Fixed(2.64)       FIR-radio correlation (Bell 2003)
@@ -486,7 +488,7 @@ class Parameters:
     radio_alpha_agn            Fixed(0.7)        AGN radio spectral index
     ========================== ================= =======================================
 
-    **X-ray** (``xray=True``):
+    **X-ray** (``xray=True`` with ``xray_model``):
 
     ========================== ================= =======================================
     xray_gamma_agn             Fixed(1.8)        AGN X-ray photon index
@@ -531,6 +533,7 @@ class Parameters:
             dust_umin=Uniform(0.1, 25.0),
             # Nebular (Cue neural emulator)
             nebular_cue=True,
+            cue_ionizing_combine="per_age",
             neb_logU=Uniform(-4.0, -1.0),
             neb_fesc_lya=Uniform(0.0, 1.0),
             # AGN (qsogen empirical quasar)
@@ -548,7 +551,10 @@ class Parameters:
             igm_model="asada25",
             # Radio + X-ray
             radio=True,
+            radio_sfr_mode="bell2003",
+            radio_agn_model="powerlaw",
             xray=True,
+            xray_model="yang20",
             # Evolving metallicity
             evolving_metallicity=True,
             met_logzsol_0=Uniform(-2.0, 0.2),
@@ -610,7 +616,15 @@ class Parameters:
         # observed-frame SED boundary, independent of host-galaxy dust
         # (#297). ``foreground_ebmv_mw=0.0`` is the no-op default.
         self.foreground_ebmv_mw = float(kwargs.pop("foreground_ebmv_mw", 0.0))
-        self.foreground_law = kwargs.pop("foreground_law", "cardelli")
+        self.foreground_law = kwargs.pop("foreground_law", None)
+        if self.foreground_ebmv_mw != 0.0:
+            require_model(
+                self.foreground_law,
+                "foreground extinction",
+                "foreground_law=...",
+                sorted(FOREGROUND_LAWS),
+                "tengri.list_foreground_laws()",
+            )
         self.foreground_rv = float(kwargs.pop("foreground_rv", 3.1))
         # Pop apply_igm if it's in kwargs (derived from igm dict in parse_groups)
         # In the new API, IGM activation is derived from the igm group.
@@ -754,14 +768,37 @@ class Parameters:
                     "use agn_axis_grids=None (default) to disable precompute."
                 )
         self.radio = kwargs.pop("radio", False)
-        self.radio_sfr_mode = kwargs.pop("radio_sfr_mode", "bell2003")
-        self.radio_agn_model = kwargs.pop("radio_agn_model", "powerlaw")
+        from tengri.components.radio.component import AGN_RADIO_MODELS, SF_RADIO_MODELS
+        from tengri.parameters.groups import _VALID_SHOCK_TYPES, _valid_xray_types
+
+        # Off reads as 'none'; on, both radio models are named by the user.
+        off = None if self.radio else "none"
+        self.radio_sfr_mode = require_model(
+            kwargs.pop("radio_sfr_mode", off),
+            "radio sf",
+            "radio_sfr_mode=...",
+            sorted(SF_RADIO_MODELS),
+            "tengri.list_radio_blocks()",
+        )
+        self.radio_agn_model = require_model(
+            kwargs.pop("radio_agn_model", off),
+            "radio agn",
+            "radio_agn_model=...",
+            sorted(AGN_RADIO_MODELS),
+            "tengri.list_radio_blocks()",
+        )
         self.radio_include_freefree = kwargs.pop("radio_include_freefree", None)
         self.radio_ir_window = kwargs.pop("radio_ir_window", None)
         self.radio_sf_nu_ref = kwargs.pop("radio_sf_nu_ref", None)
         self.radio_agn_loudness_ref = kwargs.pop("radio_agn_loudness_ref", "4400")
         self.xray = kwargs.pop("xray", False)
-        self.xray_model = kwargs.pop("xray_model", "yang20")
+        self.xray_model = require_model(
+            kwargs.pop("xray_model", None if self.xray else "none"),
+            "X-ray",
+            "xray_model=...",
+            sorted(_valid_xray_types()),
+            "tengri.list_xray_models()",
+        )
         # yang20 alpha_ox declaration: "delta" (offset) or "absolute" (#2661). Static
         # structural setting, not a traced parameter.
         self.xray_alpha_ox_mode = kwargs.pop("xray_alpha_ox_mode", "delta")
@@ -773,7 +810,13 @@ class Parameters:
         # structural settings (like ``radio_sfr_mode`` / ``xray_model``), not traced
         # free params.
         self.shock_norm = kwargs.pop("shock_norm", "frac")
-        self.shock_model = kwargs.pop("shock_model", "mappings")
+        self.shock_model = require_model(
+            kwargs.pop("shock_model", None if self.shock else "none"),
+            "shock",
+            "shock_model=...",
+            sorted(_VALID_SHOCK_TYPES),
+            "tengri.list_shock_models()",
+        )
         self.shock_abundance = kwargs.pop("shock_abundance", "solar")
         self.shock_component = kwargs.pop("shock_component", "combined")
 
@@ -1196,14 +1239,14 @@ class Parameters:
         # Set only on Cue specs (below, with nebular_mode), so non-Cue keys stay unchanged (#3667).
         cue_lyc_max_age_yr = validate_lyc_max_age_yr(kwargs.pop("cue_lyc_max_age_yr", "all"))
         from tengri.components.nebular.ionizing_spectrum import (
-            IONIZING_COMBINE_DEFAULT,
+            IONIZING_COMBINE_MODES,
             validate_ionizing_combine,
         )
 
         # Set only on Cue specs (below, with nebular_mode), so non-Cue keys stay unchanged.
-        cue_ionizing_combine = validate_ionizing_combine(
-            kwargs.pop("cue_ionizing_combine", IONIZING_COMBINE_DEFAULT)
-        )
+        cue_ionizing_combine = kwargs.pop("cue_ionizing_combine", None)
+        if cue_ionizing_combine is not None:
+            validate_ionizing_combine(cue_ionizing_combine)
         from tengri.components.nebular._balmer_series import (
             BALMER_SERIES_N_MAX_DEFAULT,
             validate_balmer_series_n_max,
@@ -1280,7 +1323,12 @@ class Parameters:
         # Resolve mode
         if nebular_cue:
             self.nebular_mode = "cue"
-            self.cue_ionizing_combine = cue_ionizing_combine
+            self.cue_ionizing_combine = require_model(
+                cue_ionizing_combine,
+                "Cue ionizing-spectrum",
+                "cue_ionizing_combine=...",
+                IONIZING_COMBINE_MODES,
+            )
             self.cue_lyc_max_age_yr = cue_lyc_max_age_yr
             self.cue_balmer_series_n_max = cue_balmer_series_n_max
             if self.cue_weights_path is None:

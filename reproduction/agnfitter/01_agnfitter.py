@@ -202,6 +202,7 @@ NO_DUST = {
 # `met_logzsol` is relative to its own solar value, Z = 0.0142, so matching it needs a shift.
 Z_SUN_BC03, Z_SUN_TENGRI = 0.02, 0.0142
 MET_BC03_SOLAR = {
+    "type": "delta",
     "logzsol": Fixed(float(np.log10(Z_SUN_BC03 / Z_SUN_TENGRI))),
     "all_params": Fixed(DEFAULT),
 }
@@ -308,7 +309,7 @@ for _z in _ax_m["metal"]:
     _logzsol = float(np.log10(_z * Z_SUN_BC03 / Z_SUN_TENGRI))
     _mm = SEDModel.build(
         ssp_data=ssp, sfh=_sfh_m, dust_attenuation=NO_DUST, neb={"type": "none"}, redshift=Fixed(0.0),
-        met={"logzsol": Fixed(_logzsol), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(_logzsol), "all_params": Fixed(DEFAULT)},
     )
     _pm = _mm.predict({})
     _wm = np.asarray(_pm.sed.components["wavelength"])
@@ -830,7 +831,7 @@ for _lab, _lo, _hi, _why in [
 
 # %% [markdown]
 # **Result.** The total infrared power is matched by construction. The stellar bands, which test the
-# formed-mass mapping of §1.3 and the Calzetti curve together, agree to 0.3% (0.1–1 μm) and 0.1%
+# formed-mass mapping of §1.3 and the Calzetti curve together, agree to 0.3% (0.1–1 μm) and 0.2%
 # (1–3 μm). The infrared sub-band rows test the S17 shape at fixed $L_{\rm IR}$: 0.994 at 8–30 μm,
 # where the model grid has 220 points, and 1.000 at 30–1000 μm.
 
@@ -1785,7 +1786,7 @@ print(
 # the parameter grids of §8.4 stay within 1.4e-4. The star-formation radio in the parity mode, run at
 # the $q_{\rm IR} = 2.915$ the template embeds (0.015 above the paper's quoted 2.90), follows the
 # template over 1.1–30 GHz to 0.09%. Users who keep tengri's default $q_{\rm IR}$ get the factor
-# printed above, 1.884, at 1.4 GHz.
+# printed above, 1.885, at 1.4 GHz.
 
 # %% [markdown]
 # ## 6 Where tengri and AGNfitter-rX differ, and why
@@ -2553,11 +2554,11 @@ print(
 
 # %% [markdown]
 # **Result.** The translated model reproduces the AGNfitter-rX sum component by component. The host
-# at the matched formed mass closes to 0.1% (GA 1.001 at 0.3–1 μm, 0.999 at 1–3 μm), the cold dust to
+# at the matched formed mass closes to 0.2% (GA 1.002 at 0.3–1 μm, 0.998 at 1–3 μm), the cold dust to
 # 0.1% (SB 1.000 and 0.999), the torus to 0.1% (TO 1.000 and 1.000), the jet to 0.3% (RAD 1.003), and
 # the disc shape at 0.1–1 μm to 2% (BB 1.016). Over 4e14–8e14 Hz the optical normalization ratio has a
 # median of 1.024 (16–84%: 0.996–1.046), and from radio to UV the fractional residual has a median of
-# +0.003 (-0.009 to +0.021). The corona is the one component that does not close, 0.915 at 2 keV,
+# +0.003 (-0.010 to +0.022). The corona is the one component that does not close, 0.915 at 2 keV,
 # and the step-by-step table accounts for it: tengri anchors its corona on the disc continuum, which
 # is 0.770 of the disc plus lines at 2500 Å from which the upstream amplitude is set (a factor
 # 0.846), and the face-on anisotropy multiplies it by 1.072; the product, 0.915, equals the measured

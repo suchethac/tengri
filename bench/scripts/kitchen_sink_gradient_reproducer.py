@@ -35,7 +35,10 @@ kitchen_sink_kwargs = dict(
     agn_norm="conserving",
     agn_log_lbol=Fixed(10.0),
     radio=True,
+    radio_sfr_mode="bell2003",
+    radio_agn_model="powerlaw",
     xray=True,
+    xray_model="yang20",
     radio_q_ir=Fixed(2.64),
 )
 

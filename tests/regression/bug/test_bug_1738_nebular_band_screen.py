@@ -126,7 +126,11 @@ def _build(ssp, approx, *, tau_diff, tau_bc, z, neb="cue", free_mass=False):
             "tau_diff": tau_diff,
             "tau_bc": tau_bc,
         },
-        neb={"type": neb, "all_params": Fixed(DEFAULT)},
+        neb={
+            "type": neb,
+            **({"ionizing_combine": "per_age"} if neb == "cue" else {}),
+            "all_params": Fixed(DEFAULT),
+        },
         redshift=Fixed(z),
         approx=approx,
     )

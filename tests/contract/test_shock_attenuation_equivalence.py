@@ -85,7 +85,7 @@ class TestShockAttenuationEquivalence:
                 "tau_diff": 1.0,
             },
             neb={"type": "none"},
-            shock={"frac": FREE, "all_params": Fixed(DEFAULT)},
+            shock={"type": "mappings", "frac": FREE, "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.5),
         )
 
@@ -111,7 +111,7 @@ class TestShockAttenuationEquivalence:
                 "tau_diff": 1.0,
             },
             neb={"type": "none"},
-            shock={"frac": FREE, "all_params": Fixed(DEFAULT)},
+            shock={"type": "mappings", "frac": FREE, "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.5),
             approx=WavePrecomp(),  # Enables WavePrecomp for photometry
         )

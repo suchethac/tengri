@@ -41,7 +41,7 @@ def _groups(**atten_overrides):
         redshift=Fixed(1.0),
         sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
         dust_attenuation=_atten(**atten_overrides),
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         dust_emission={"type": "none"},
     )
 

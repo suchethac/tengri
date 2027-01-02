@@ -145,8 +145,10 @@ class TestRadioPowerlawCutoff:
             neb={"type": "none"},
             agn={"type": "composable", "all_params": tengri.Fixed(tengri.DEFAULT)},
             radio={
+                "sf": {"type": "bell2003"},
                 "all_params": tengri.Fixed(tengri.DEFAULT),
                 "agn": {
+                    "type": "powerlaw",
                     "all_params": tengri.Fixed(tengri.DEFAULT),
                     "radio_loudness": tengri.Fixed(3.0),
                 },
@@ -179,8 +181,10 @@ class TestRadioPowerlawCutoff:
             neb={"type": "none"},
             agn={"type": "composable", "all_params": tengri.Fixed(tengri.DEFAULT)},
             radio={
+                "sf": {"type": "bell2003"},
                 "all_params": tengri.Fixed(tengri.DEFAULT),
                 "agn": {
+                    "type": "powerlaw",
                     "all_params": tengri.Fixed(tengri.DEFAULT),
                     "radio_loudness": tengri.Fixed(3.0),
                     "radio_log_nu_cut": tengri.Fixed(40.0),
@@ -212,8 +216,10 @@ class TestRadioPowerlawCutoff:
             neb={"type": "none"},
             agn={"type": "composable", "all_params": tengri.Fixed(tengri.DEFAULT)},
             radio={
+                "sf": {"type": "bell2003"},
                 "all_params": tengri.Fixed(tengri.DEFAULT),
                 "agn": {
+                    "type": "powerlaw",
                     "all_params": tengri.Fixed(tengri.DEFAULT),
                     "radio_loudness": tengri.Fixed(-30.0),
                 },
@@ -259,8 +265,10 @@ class TestRadioPowerlawCutoff:
             neb={"type": "none"},
             agn={"type": "composable", "all_params": tengri.Fixed(tengri.DEFAULT)},
             radio={
+                "sf": {"type": "bell2003"},
                 "all_params": tengri.Fixed(tengri.DEFAULT),
                 "agn": {
+                    "type": "powerlaw",
                     "all_params": tengri.Fixed(tengri.DEFAULT),
                     "radio_loudness": tengri.Fixed(3.0),
                     "radio_log_nu_cut": tengri.Fixed(11.0),
@@ -304,7 +312,11 @@ class TestRadioPowerlawCutoff:
             dust_emission={"type": "none"},
             neb={"type": "none"},
             agn={"type": "composable", "all_params": tengri.Fixed(tengri.DEFAULT)},
-            radio={"all_params": tengri.Fixed(tengri.DEFAULT)},
+            radio={
+                "agn": {"type": "powerlaw"},
+                "sf": {"type": "bell2003"},
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             redshift=tengri.Fixed(0.0),
         )
 
@@ -330,8 +342,12 @@ class TestRadioPowerlawCutoff:
             neb={"type": "none"},
             agn={"type": "composable", "all_params": tengri.Fixed(tengri.DEFAULT)},
             radio={
+                "sf": {"type": "bell2003"},
                 "all_params": tengri.Fixed(tengri.DEFAULT),
-                "agn": {"radio_log_nu_cut": tengri.Fixed(13.0)},
+                "agn": {
+                    "type": "powerlaw",
+                    "radio_log_nu_cut": tengri.Fixed(13.0),
+                },
             },
             redshift=tengri.Fixed(0.0),
         )

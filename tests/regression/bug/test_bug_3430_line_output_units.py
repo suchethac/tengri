@@ -68,7 +68,11 @@ def _build(backend: str):
             pytest.skip(f"shipped CloudyGrid file not present: {_CLOUDY_GRID}")
         neb = {"type": "cloudy", "all_params": Fixed(DEFAULT), "grid": _CLOUDY_GRID}
     else:
-        neb = {"type": backend, "all_params": Fixed(DEFAULT)}
+        neb = {
+            "type": backend,
+            **({"ionizing_combine": "per_age"} if backend == "cue" else {}),
+            "all_params": Fixed(DEFAULT),
+        }
     return tengri.SEDModel.build(ssp, neb=neb, redshift=Fixed(0.05), **_sfh_and_dust())
 
 

@@ -1347,7 +1347,7 @@ class CueBackend(NebularBackendDefaults):
         none. Default 50. The legacy 128-line subset is never extended.
     ionizing_combine : {"per_age", "composite", "young_old"}, optional
         How the counted SSP ages are grouped into Cue calls; the group line
-        luminosities are summed. ``per_age`` (default) gives each age bin its own
+        luminosities are summed. ``per_age`` gives each age bin its own
         call with that row's shape, ``young_old`` splits at 1e7 yr, and
         ``composite`` is one call on the summed spectrum. See the Notes.
 
@@ -1603,7 +1603,7 @@ class CueBackend(NebularBackendDefaults):
             ssp_data=ssp_data,
             nitrogen=getattr(spec, "cue_nitrogen", "absolute"),
             lyc_max_age_yr=getattr(spec, "cue_lyc_max_age_yr", "all"),
-            ionizing_combine=getattr(spec, "cue_ionizing_combine", IONIZING_COMBINE_DEFAULT),
+            ionizing_combine=spec.cue_ionizing_combine,
             balmer_series_n_max=getattr(
                 spec, "cue_balmer_series_n_max", BALMER_SERIES_N_MAX_DEFAULT
             ),

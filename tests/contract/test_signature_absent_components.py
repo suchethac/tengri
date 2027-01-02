@@ -179,5 +179,10 @@ def test_fits_sharing_programs_match_a_fit_that_built_its_own(
 def test_cue_settings_key_only_cue_specs(setting, value):
     assert Parameters(**{setting: value}).cache_key() == Parameters().cache_key()
     assert not hasattr(Parameters(), setting)
-    cue = Parameters(nebular_cue=True)
-    assert Parameters(nebular_cue=True, **{setting: value}).cache_key() != cue.cache_key()
+    cue = Parameters(nebular_cue=True, cue_ionizing_combine="per_age")
+    assert (
+        Parameters(
+            nebular_cue=True, cue_ionizing_combine="per_age", **{setting: value}
+        ).cache_key()
+        != cue.cache_key()
+    )

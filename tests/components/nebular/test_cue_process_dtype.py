@@ -155,7 +155,11 @@ def _build(ssp, *, neb: str = "cue"):
             wave_obs=jnp.asarray(_WAVE), resolution=3000.0, resample="conserving"
         )
     )
-    neb_group = {"type": "cue", "all_params": Fixed(DEFAULT)} if neb == "cue" else {"type": "none"}
+    neb_group = (
+        {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
+        if neb == "cue"
+        else {"type": "none"}
+    )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return SEDModel.build(

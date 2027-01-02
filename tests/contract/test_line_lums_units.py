@@ -78,7 +78,11 @@ def _model(ssp, backend):
             "type": "two_component",
             "all_params": Fixed(DEFAULT),
         },
-        neb={"type": backend, "all_params": Fixed(DEFAULT)},
+        neb={
+            "type": backend,
+            **({"ionizing_combine": "per_age"} if backend == "cue" else {}),
+            "all_params": Fixed(DEFAULT),
+        },
     )
 
 

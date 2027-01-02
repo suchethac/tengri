@@ -213,6 +213,7 @@ Schaerer 2003, A&A, 397, 527 (ionizing photon production in massive starburst po
 
             neb_config = {
                 "type": "cue",
+                "ionizing_combine": "per_age",
                 "all_params": tengri.Fixed(tengri.DEFAULT),
                 "logZ_gas": met,
                 "logU": -2.0,

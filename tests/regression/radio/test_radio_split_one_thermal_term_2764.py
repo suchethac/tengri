@@ -105,7 +105,7 @@ def test_one_thermal_term_in_the_built_model(ssp_data_bc03, backend):
 
         if find_data_str("cue_weights.npz") is None:
             pytest.skip("Cue weights file not found")
-        neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
+        neb = {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
     else:
         neb = {"type": "none"}
     model = _build(ssp_data_bc03, neb)

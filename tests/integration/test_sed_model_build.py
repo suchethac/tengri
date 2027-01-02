@@ -190,7 +190,7 @@ class TestValidation:
         model = SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            agn={"disc": {"type": "powerlaw", "all_params": Fixed(DEFAULT)}},
+            agn={"type": "composable", "disc": {"type": "powerlaw", "all_params": Fixed(DEFAULT)}},
             redshift=Fixed(0.1),
         )
         assert model.spec.agn_model == "composable"

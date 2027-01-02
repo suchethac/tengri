@@ -322,7 +322,7 @@ def test_list_agn_blocks_use_strings_name_valid_grammar_keys(
 
     rows = tengri.list_agn_blocks()
     for r in rows:
-        m = re.search(r"agn=\{'(\w+)':", r["use"])
+        m = re.search(r"agn=\{'type': 'composable', '(\w+)':", r["use"])
         assert m, f"unparseable use string: {r['use']!r}"
         key = m.group(1)
         assert key in _AGN_SUBBLOCK_KEYS, f"{r['category']}/{r['name']}: bad key {key!r}"
@@ -338,7 +338,7 @@ def test_list_agn_blocks_use_strings_name_valid_grammar_keys(
             observation=synthetic_tophat_obs,
             sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
             neb={"type": "none"},
-            agn={"disc": {"type": "powerlaw"}, "atten": {"type": "qsogen"}},
+            agn={"type": "composable", "disc": {"type": "powerlaw"}, "atten": {"type": "qsogen"}},
             redshift=Fixed(0.1),
         )
     assert model is not None

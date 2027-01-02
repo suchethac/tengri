@@ -67,7 +67,9 @@ _DEFAULT_BANDS = ["sdss_g", "sdss_r", "sdss_z", "2mass_ks"]
 EMITTERS: dict[str, dict] = {
     "stellar": {"groups": {}, "ssp": "wide"},
     "nebular_grid": {
-        "groups": {"neb": {"type": "cue", "all_params": Fixed(DEFAULT)}},
+        "groups": {
+            "neb": {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
+        },
         "ssp": "fsps",
         "bands": ["sdss_r"],
         "approx": (WavePrecomp(), FeaturePrecomp()),
@@ -84,6 +86,7 @@ EMITTERS: dict[str, dict] = {
         "bands": ["wise_w3", "sdss_r"],
     },
     "agn": {
+        "type": "composable",
         "groups": {
             "agn": {
                 "type": "composable",
@@ -96,6 +99,8 @@ EMITTERS: dict[str, dict] = {
         "ssp": "wide",
     },
     "radio": {
+        "agn": {"type": "powerlaw"},
+        "sf": {"type": "bell2003"},
         "groups": {
             "dust_attenuation": _DUST_ATT,
             "radio": {

@@ -132,7 +132,12 @@ def _build_model() -> ForwardModel:
             "tau_bc": Fixed(0.0),
             "tau_diff": Fixed(0.0),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "logU": Fixed(-2.5)},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "logU": Fixed(-2.5),
+        },
         redshift=Fixed(_Z),
         molecular={"h2": {"type": "powerlaw", "all_params": FREE}},
     )

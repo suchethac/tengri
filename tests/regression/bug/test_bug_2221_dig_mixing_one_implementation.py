@@ -98,6 +98,7 @@ def _model():
         dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
         neb={
             "type": "cue",
+            "ionizing_combine": "per_age",
             "all_params": Fixed(DEFAULT),
             "dig_frac": FREE,
             "logU": FREE,
