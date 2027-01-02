@@ -50,7 +50,7 @@ def fitter_joint_line_fluxes_with_cue() -> Fitter:
     model = SEDModel.build(
         ssp_data=ssp,
         observation=obs,
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         sfh={"type": "dpl", "alpha": Uniform(0.5, 4.0), "beta": Uniform(0.3, 3.0)},
         redshift=0.1,
     )

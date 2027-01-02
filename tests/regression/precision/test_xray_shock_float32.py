@@ -99,8 +99,10 @@ def test_xray_finite_and_matches_f64_in_float32(ssp_bare, xray_type):
         # float32 resolution, so both shock modes carry a small (still tiny)
         # tolerance. The point of the guard is finiteness plus no gross error —
         # before the fix these were NaN, not 1e-3 off.
-        pytest.param({"frac": 0.3}, 5e-3, id="norm=frac"),
-        pytest.param({"norm": "lhalpha", "log_lhalpha": 41.0}, 5e-3, id="norm=lhalpha"),
+        pytest.param({"type": "mappings", "frac": 0.3}, 5e-3, id="norm=frac"),
+        pytest.param(
+            {"type": "mappings", "norm": "lhalpha", "log_lhalpha": 41.0}, 5e-3, id="norm=lhalpha"
+        ),
     ],
 )
 def test_shock_finite_and_matches_f64_in_float32(ssp_bare, shock_group, tol):

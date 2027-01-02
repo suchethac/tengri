@@ -90,7 +90,7 @@ class TestLineRatioPrediction:
                     "law": "calzetti",
                     "all_params": Fixed(DEFAULT),
                 },
-                neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+                neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
                 redshift=Fixed(0.05),
                 approx=approx,
             )
@@ -135,7 +135,7 @@ class TestLineRatioLikelihood:
                     "law": "calzetti",
                     "all_params": Fixed(DEFAULT),
                 },
-                neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+                neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
                 redshift=Fixed(0.05),
             )
             fitter = Fitter(

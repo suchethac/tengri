@@ -115,10 +115,17 @@ Reference: Buchner et al. 2024 (GRAHSP recipe).
     ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 
     BLOCK_PROGRESSION = [
-        ("disc only", {"disc": {"type": "grahsp_sbpl", "all_params": tengri.Fixed(tengri.DEFAULT)}}),
+        (
+            "disc only",
+            {
+                "type": "composable",
+                "disc": {"type": "grahsp_sbpl", "all_params": tengri.Fixed(tengri.DEFAULT)},
+            },
+        ),
         (
             "+ lines",
             {
+                "type": "composable",
                 "disc": {"type": "grahsp_sbpl", "all_params": tengri.Fixed(tengri.DEFAULT)},
                 "nlr": {"type": "grahsp", "all_params": tengri.Fixed(tengri.DEFAULT)},
                 "blr": {"type": "grahsp", "all_params": tengri.Fixed(tengri.DEFAULT)},
@@ -127,6 +134,7 @@ Reference: Buchner et al. 2024 (GRAHSP recipe).
         (
             "+ Fe II",
             {
+                "type": "composable",
                 "disc": {"type": "grahsp_sbpl", "all_params": tengri.Fixed(tengri.DEFAULT)},
                 "nlr": {"type": "grahsp", "all_params": tengri.Fixed(tengri.DEFAULT)},
                 "blr": {"type": "grahsp", "all_params": tengri.Fixed(tengri.DEFAULT)},
@@ -136,6 +144,7 @@ Reference: Buchner et al. 2024 (GRAHSP recipe).
         (
             "+ torus",
             {
+                "type": "composable",
                 "disc": {"type": "grahsp_sbpl", "all_params": tengri.Fixed(tengri.DEFAULT)},
                 "nlr": {"type": "grahsp", "all_params": tengri.Fixed(tengri.DEFAULT)},
                 "blr": {"type": "grahsp", "all_params": tengri.Fixed(tengri.DEFAULT)},
@@ -146,6 +155,7 @@ Reference: Buchner et al. 2024 (GRAHSP recipe).
         (
             "+ attenuation (full)",
             {
+                "type": "composable",
                 "disc": {"type": "grahsp_sbpl", "all_params": tengri.Fixed(tengri.DEFAULT)},
                 "nlr": {"type": "grahsp", "all_params": tengri.Fixed(tengri.DEFAULT)},
                 "blr": {"type": "grahsp", "all_params": tengri.Fixed(tengri.DEFAULT)},

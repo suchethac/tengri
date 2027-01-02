@@ -6,7 +6,7 @@ Declaring an AGN parameter ``FREE`` gives it a physically motivated
 ``Uniform``/``LogUniform`` prior (Nenkova+2008, Kubota & Done 2018,
 Stalevski+2016 grid extents), so the fit samples it.
 
-A group-level ``agn={'all_params': FREE}`` is **block-scoped**: it frees only the
+A group-level ``'all_params': FREE`` is **block-scoped**: it frees only the
 parameters the active disc / torus / lines blocks actually consume, not the
 full declared superset — so you never get unconstrained no-op nuisance
 dimensions for parameters belonging to inactive blocks.
@@ -58,18 +58,25 @@ ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 # %%
 # The headline: ``'all_params': FREE`` frees the AGN parameters the active
 # blocks consume.
-agn_free = {"all_params": tengri.FREE, "log_lbol": 12.0, "lum_ratio": 1.0, **BLOCKS}
+agn_free = {
+    "type": "composable",
+    "all_params": tengri.FREE,
+    "log_lbol": 12.0,
+    "lum_ratio": 1.0,
+    **BLOCKS,
+}
 model_free = tengri.SEDModel.build(
     ssp, sfh=SFH, dust_attenuation=DUST, agn=agn_free, redshift=tengri.Fixed(0.0)
 )
 free_agn = [p for p in model_free.spec.free_params if p.startswith("agn_")]
-print(f"AGN parameters freed by agn={{'all_params': FREE}} (block-scoped): {sorted(free_agn)}")
+print(f"AGN parameters freed by 'all_params': FREE (block-scoped): {sorted(free_agn)}")
 
 # %%
 # Sweep three consumed parameters across their priors. We build the model once
 # with the AGN sector held fixed at its defaults, then override one parameter at
 # a time in the prediction dict — a clean, deterministic parameter sweep.
 agn_fixed = {
+    "type": "composable",
     "all_params": tengri.Fixed(tengri.DEFAULT),
     "log_lbol": 12.0,
     "lum_ratio": 1.0,

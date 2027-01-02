@@ -211,6 +211,7 @@ def _build_model_fixed_dust(ssp, obs, z, approx, *, tau_bc):
             met={"logzsol": Fixed(0.0)},
             neb={
                 "type": "cue",
+                "ionizing_combine": "per_age",
                 "all_params": Fixed(DEFAULT),
                 "logU": Fixed(-2.5),
                 "logZ_gas": Fixed(0.0),

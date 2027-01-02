@@ -36,8 +36,8 @@ def _unpinned(monkeypatch):
 
 
 @pytest.mark.unit
-def test_list_known_ssps_includes_default():
-    """Verify the default FSPS PARSEC+MILES Chabrier SSP is in the known list."""
+def test_list_known_ssps_includes_fsps_prsc_miles_chabrier():
+    """The FSPS PARSEC+MILES Chabrier grid is in the known list."""
     # Returns a _RegistryTable since #1285; ``.to_dict()`` is the old shape.
     ssps = list_known_ssps().to_dict("filename")
     assert "fsps_prsc_miles_chabrier" in ssps

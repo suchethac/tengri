@@ -55,7 +55,7 @@ def test_cue_model_is_plotted_on_its_own_rest_grid(
     model = _build(
         synthetic_ssp_wide,
         synthetic_tophat_obs,
-        {"type": "cue", "all_params": Fixed(DEFAULT)},
+        {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
     )
     sed = model._predict_rest_sed(_posterior(model, samples).params)
     wave = np.asarray(sed.wavelength)

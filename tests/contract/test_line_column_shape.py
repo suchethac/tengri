@@ -76,7 +76,12 @@ def _model(ssp, *, nebular_lines, igm=None):
             observation=obs,
             sfh={"type": "dpl", "all_params": FREE},
             dust_attenuation={"type": "two_component", "law": "calzetti", "all_params": FREE},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "publish_line_fraction": True},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": Fixed(DEFAULT),
+                "publish_line_fraction": True,
+            },
             redshift=Fixed(_Z),
             **extra,
         )

@@ -139,8 +139,9 @@ anatomy = dict(
     # star-forming synchrotron that the plain template also carries, so this avoids
     # counting it twice.
     dust_emission={"type": "dale2014_cigale", "all_params": Fixed(DEFAULT), "alpha_dale": 2.2},
-    neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+    neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
     agn={
+        "type": "composable",
         "all_params": Fixed(DEFAULT),
         "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT), "log_lbol": 10.5},
         "torus": {
@@ -461,6 +462,7 @@ log_lbol_grid = [9.5, 10.0, 10.5, 11.0, 11.5]
 cmap = plt.colormaps["plasma"]
 cfg = deepcopy(base)
 cfg["agn"] = {
+    "type": "composable",
     "all_params": Fixed(DEFAULT),  # unprovided sub-blocks (nlr/blr/feii/atten) stay fixed
     "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT), "log_lbol": Uniform(9.0, 12.0)},
     "torus": {"type": "nenkova", "all_params": Fixed(DEFAULT)},

@@ -779,9 +779,9 @@ class AGNSEDComponent(TemplateThreading):
             filter_trans = tuple(jnp.asarray(ft) for _, ft in filters)
 
         # Composable-block template libraries. Driven by the block recipe, NOT
-        # by ``config.model``: ``composable`` is the default in the build
-        # grammar, so a gate on ``model == "skirtor"`` publishes nothing for
-        # the recommended surface and every torus library bakes (#1383).
+        # by ``config.model``: a composable AGN carries its torus in a block,
+        # so a gate on ``model == "skirtor"`` publishes nothing for it and
+        # every torus library bakes (#1383).
         # The whole result, declines included: the model that holds this state records them.
         block_templates = collect_block_templates(self.block_recipe())
 

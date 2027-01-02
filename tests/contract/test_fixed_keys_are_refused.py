@@ -86,7 +86,7 @@ def model_with_fixed_redshift(synthetic_ssp_wide, synthetic_tophat_obs):
         ssp_data=synthetic_ssp_wide,
         observation=synthetic_tophat_obs,
         sfh={"type": "dpl", "alpha": FREE, "beta": FREE},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.05),
     )
 
@@ -303,7 +303,7 @@ def fast_nebular_model(synthetic_ssp_wide, synthetic_tophat_obs):
         ssp_data=synthetic_ssp_wide,
         observation=synthetic_tophat_obs,
         sfh={"type": "dpl", "alpha": FREE, "beta": FREE},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.05),
     )
     target_wavelengths = np.asarray([6564.61, 4862.68])  # Halpha, Hbeta (vacuum)

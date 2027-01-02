@@ -210,6 +210,7 @@ Allen et al. 2008, ApJS, 178, 20 (MAPPINGS V shocks).
                 },
                 neb={
                     "type": "cue",
+                    "ionizing_combine": "per_age",
                     "all_params": tengri.Fixed(tengri.DEFAULT),
                     "logU": tengri.Fixed(logu),
                     "logZ_gas": tengri.Fixed(logz),
@@ -271,6 +272,7 @@ Allen et al. 2008, ApJS, 178, 20 (MAPPINGS V shocks).
             },
             neb={
                 "type": "cue",
+                "ionizing_combine": "per_age",
                 "all_params": tengri.Fixed(tengri.DEFAULT),
                 "logU": tengri.Fixed(config["logu"]),
                 "logZ_gas": tengri.Fixed(config["logz"]),

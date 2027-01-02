@@ -112,6 +112,7 @@ References:
         ssp_bare,
         neb={
             "type": "cue",
+            "ionizing_combine": "per_age",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "neb_logU": tengri.Fixed(-3.0),
         },

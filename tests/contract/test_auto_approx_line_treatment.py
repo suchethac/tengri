@@ -66,7 +66,12 @@ def _cue_model(observation, ssp):
             "type": "two_component",
             "all_params": Fixed(DEFAULT),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "publish_line_fraction": True},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "publish_line_fraction": True,
+        },
     )
 
 

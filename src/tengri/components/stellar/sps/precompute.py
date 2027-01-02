@@ -696,6 +696,8 @@ class ZTableRequest:
     z_grid: tuple
     #: Whether to apply IGM absorption
     apply_igm: bool
+    #: IGM model name, or None when IGM is disabled
+    igm_model: str | None
     #: Whether to apply Taylor expansion correction
     taylor_correction: bool
     #: Cosmology parameters (baked DEFAULT_COSMO or equivalent)
@@ -766,7 +768,9 @@ def _ztable_cache_dir():
     return _shared_cache_dir()
 
 
-def _ztable_cache_key(ssp_data, bands, z_grid, apply_igm, taylor_correction) -> str:
+def _ztable_cache_key(
+    ssp_data, bands, z_grid, apply_igm, taylor_correction, igm_model=None
+) -> str:
     """Content hash over everything the table depends on.
 
     Includes session precision (jax_enable_x64) and JAX backend since stored
@@ -789,6 +793,7 @@ def _ztable_cache_key(ssp_data, bands, z_grid, apply_igm, taylor_correction) -> 
         bands=bands.key(),
         z_grid=array_key(z_grid),
         apply_igm=bool(apply_igm),
+        igm_model=igm_model if bool(apply_igm) else None,
         taylor_correction=bool(taylor_correction),
         cosmology=baked(DEFAULT_COSMO),
         x64=bool(jax.config.jax_enable_x64),
@@ -812,6 +817,7 @@ def precompute_photometry_ztable(
     *,
     convention: FilterConvention,
     lyc_gate: bool = False,
+    igm_model: str | None = None,
 ) -> PhotometricZTable:
     """Pre-compute SSP broadband fluxes on a redshift grid, disk-cached.
 
@@ -826,6 +832,10 @@ def precompute_photometry_ztable(
 
     Parameters
     ----------
+    igm_model : str, optional
+        IGM model name (see tengri.list_igm_models()); required when apply_igm is True.
+    convention : FilterConvention
+        Photometric flux convention.
     lyc_gate : bool
         Whether this model has a live nebular Lyman-continuum mask (a
         photoionized nebular backend whose ``neb_fesc`` is not pinned at
@@ -835,10 +845,20 @@ def precompute_photometry_ztable(
         :func:`_compute_photometry_ztable`; see its parameter for what it
         changes.
 
+    Raises
+    ------
+    ParameterError
+        If apply_igm is True and igm_model is not named.
+
     Notes
     -----
     **JIT-compatible**: no, data precomputation with file I/O.
     """
+    if apply_igm:
+        from tengri.components.igm._models import require_igm_model
+
+        igm_model = require_igm_model(igm_model, "igm_model=")
+
     if z_grid is None:
         z_grid = build_edge_aware_z_grid(z_min, z_max, n_z, filter_waves, filter_trans)
     else:
@@ -858,6 +878,7 @@ def precompute_photometry_ztable(
             z_grid,
             apply_igm,
             taylor_correction,
+            igm_model,
         )
         cache_path = cache_dir / f"ztable_{key}.npz"
         if cache_path.is_file():
@@ -912,6 +933,7 @@ def precompute_photometry_ztable(
         n_subbands=n_subbands,
         convention=convention,
         lyc_gate=lyc_gate,
+        igm_model=igm_model,
     )
 
     if cache_path is not None:
@@ -989,6 +1011,7 @@ def _compute_photometry_ztable(
     *,
     convention: FilterConvention,
     lyc_gate: bool = False,
+    igm_model: str | None = None,
 ) -> PhotometricZTable:
     """Pre-compute SSP broadband fluxes on a redshift grid.
 
@@ -1014,9 +1037,11 @@ def _compute_photometry_ztable(
     n_z : int
         Number of redshift grid points (default 100).
     apply_igm : bool
-        If True, precompute IGM transmission (Inoue+2014) at the
-        effective observed wavelengths for each z in the grid.
+        If True, precompute IGM transmission at the effective observed
+        wavelengths for each z in the grid.
         Default False (igm_trans_table will be all ones).
+    igm_model : str, optional
+        IGM model name (see tengri.list_igm_models()); required when apply_igm is True.
     lyc_gate : bool
         Whether this model has a live nebular Lyman-continuum mask (a
         photoionized nebular backend whose ``neb_fesc`` is not pinned at
@@ -1038,6 +1063,11 @@ def _compute_photometry_ztable(
     **JIT-compatible**: no, data precomputation function with nested loops.
     **Gradient-safe**: not applicable (CPU preprocessing).
 
+    Raises
+    ------
+    ParameterError
+        If apply_igm is True and igm_model is not named.
+
     """
     from tengri.cosmology import luminosity_distance
 
@@ -1057,6 +1087,7 @@ def _compute_photometry_ztable(
             n_subbands=n_subbands,
             convention=convention,
             lyc_gate=lyc_gate,
+            igm_model=igm_model,
         )
 
     n_z_pts = len(z_grid)
@@ -1114,10 +1145,20 @@ def _compute_photometry_ztable(
     # primitives as ~40 separate XLA compiles per build, each below the cache floor.
     dl_cm_all = np.asarray(jax.jit(jax.vmap(luminosity_distance))(jnp.asarray(z_np)))
     if apply_igm:
-        from tengri.components.igm import igm_transmission
+        from tengri.components.igm import igm_absorption
+        from tengri.components.igm._models import require_igm_model
 
         eff_waves_obs_jnp = jnp.asarray(eff_waves_obs)
-        igm_batch = jax.jit(jax.vmap(lambda z: igm_transmission(eff_waves_obs_jnp, z)))
+        resolved_igm_model = require_igm_model(igm_model, "igm_model=")
+        igm_batch = jax.jit(
+            jax.vmap(
+                lambda z: igm_absorption(
+                    eff_waves_obs_jnp,
+                    z,
+                    igm_model=resolved_igm_model,
+                )
+            )
+        )
         igm_trans_all[:] = np.asarray(igm_batch(jnp.asarray(z_np)))
 
     for zi, z_val in enumerate(z_grid):

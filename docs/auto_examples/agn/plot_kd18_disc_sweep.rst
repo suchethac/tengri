@@ -125,6 +125,7 @@ References
                 sfh=SFH,
                 dust_attenuation=DUST,
                 agn={
+                    "type": "composable",
                     "disc": {
                         "type": "kubota_done",
                         "all_params": tengri.Fixed(tengri.DEFAULT),

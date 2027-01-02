@@ -106,6 +106,8 @@ def test_wrapped_analytic_continuum_suppresses_radio_freefree(ssp_data_fsps):
     components = build_components(
         ssp_data=ssp_data_fsps,
         use_radio=True,
+        radio_sfr_mode="bell2003",
+        radio_agn_model="powerlaw",
         nebular_backend="cb19",
         nebular_backend_instance=wrapped,
     )

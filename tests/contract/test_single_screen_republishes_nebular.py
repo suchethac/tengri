@@ -59,7 +59,12 @@ def _model(ssp, *, dust, dust_emission=False):
             },
             dust_attenuation=dust,
             **extra,
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "neb_logU": Uniform(-3.5, -2.0)},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": Fixed(DEFAULT),
+                "neb_logU": Uniform(-3.5, -2.0),
+            },
             approx=None,
             met={"logzsol": Fixed(0.0)},
         )

@@ -149,7 +149,7 @@ def tengri_stellar_dust(ssp, log_mass, *, collapse_screen=False):
     tau_diff = (TAU_BIRTH + TAU_SCREEN) if collapse_screen else TAU_SCREEN
     m = SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "snorm",
             "peak_lbt_gyr": Fixed(SFH_PARS["mpeak"]),

@@ -332,7 +332,11 @@ def test_the_declared_free_box_and_the_nonthermal_spelling_build(ssp_data_fsps):
 
 _NEBULAR = {
     "none": {"type": "none"},
-    "cue": {"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+    "cue": {
+        "type": "cue",
+        "ionizing_combine": "per_age",
+        "all_params": tengri.Fixed(tengri.DEFAULT),
+    },
 }
 _FF = {"unset": None, "true": True, "false": False}
 
@@ -364,6 +368,7 @@ def _public(ssp, neb, ff, *, radio=True):
     if radio:
         kw["radio"] = {
             "sf": sf,
+            "agn": {"type": "powerlaw"},
             "radio_q_ir": tengri.Fixed(2.64),
             "radio_alpha_sf": tengri.Fixed(0.8),
             "all_params": tengri.Fixed(tengri.DEFAULT),

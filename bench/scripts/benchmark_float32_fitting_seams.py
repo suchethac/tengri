@@ -77,7 +77,7 @@ MODELS = {
     "panchromatic": dict(
         dust_attenuation=_DUST_FREE,
         dust_emission={"type": "dale2014_cigale", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         agn={
             "type": "composable",
             "all_params": Fixed(DEFAULT),
@@ -89,7 +89,7 @@ MODELS = {
         },
         radio={"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw"}},
         xray={"type": "simple"},
-        shock={"frac": 0.1},
+        shock={"type": "mappings", "frac": 0.1},
     ),
 }
 

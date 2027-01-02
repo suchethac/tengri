@@ -112,6 +112,7 @@ def _model(dusty, neb_extra):
         },
         neb={
             "type": "cue",
+            "ionizing_combine": "per_age",
             "all_params": Fixed(DEFAULT),
             "neb_logU": Uniform(-3.5, -2.0),
             **{k: v for k, v in neb_extra.items() if not k.startswith("eline_")},

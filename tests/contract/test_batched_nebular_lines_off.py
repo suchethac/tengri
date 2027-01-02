@@ -84,7 +84,12 @@ def _template(ssp, nebular_lines):
             wave_obs=jnp.asarray(_WAVE), resolution=3000.0, nebular_lines=nebular_lines
         ),
     )
-    neb = {"type": "cue", "all_params": Fixed(DEFAULT), "publish_line_fraction": True}
+    neb = {
+        "type": "cue",
+        "ionizing_combine": "per_age",
+        "all_params": Fixed(DEFAULT),
+        "publish_line_fraction": True,
+    }
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return SEDModel.build(

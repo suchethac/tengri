@@ -101,7 +101,11 @@ def _build_model(ssp_bare, observation, *, dust, redshift=0.05, neb=True, combin
         redshift=Fixed(redshift),
     )
     if neb:
-        kwargs["neb"] = {"type": "cue", "all_params": Fixed(DEFAULT)}
+        kwargs["neb"] = {
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+        }
         if combine is not None:
             kwargs["neb"]["ionizing_combine"] = combine
     with warnings.catch_warnings():

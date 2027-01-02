@@ -261,7 +261,11 @@ def test_helper_matches_every_listed_line_within_the_velocity_window():
 # ── every registered backend ───────────────────────────────────────────────────────────────
 
 #: Backends whose model builds on the FSPS grid: the sweep calls the helper on the real model.
-_BUILT = {"cue": {"type": "cue"}, "gutkin16": {"type": "gutkin16"}, "cb19": {"type": "cb19"}}
+_BUILT = {
+    "cue": {"type": "cue", "ionizing_combine": "per_age"},
+    "gutkin16": {"type": "gutkin16"},
+    "cb19": {"type": "cb19"},
+}
 
 
 def _standalone_backends():

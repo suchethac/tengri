@@ -171,7 +171,7 @@ class TestEquivalence:
                 "type": "dale2014",
                 "all_params": Fixed(DEFAULT),
             },
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             igm={"type": "madau"},
             radio={"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw"}},
             xray={"type": "simple"},
@@ -246,7 +246,7 @@ class TestTypeMapping:
     def test_neb_cue(self):
         """neb={'type': 'cue'} should set nebular_cue=True."""
         params = parse_groups(
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.1),
         )
         assert params.nebular_mode == "cue"
@@ -531,7 +531,7 @@ class TestCanonicalExample:
                 "tau_bc": 0.5,
             },
             dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             redshift=Uniform(0.01, 5.0),
         )
 
@@ -599,12 +599,22 @@ class TestEdgeCases:
         """
         # Short form (always worked).
         short = parse_groups(
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "logU": Fixed(-2.5)},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": Fixed(DEFAULT),
+                "logU": Fixed(-2.5),
+            },
             redshift=Fixed(0.01),
         )
         # Full-prefix form (regressed silently before #424).
         full = parse_groups(
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "neb_logU": Fixed(-2.5)},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": Fixed(DEFAULT),
+                "neb_logU": Fixed(-2.5),
+            },
             redshift=Fixed(0.01),
         )
         assert float(short._distributions["neb_logU"].value) == -2.5
@@ -645,7 +655,12 @@ class TestCueOptionalKnobExposure:
     def test_gas_logn_settable_and_free(self):
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "gas_logn": Uniform(1.0, 4.0)},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": Fixed(DEFAULT),
+                "gas_logn": Uniform(1.0, 4.0),
+            },
             redshift=Fixed(0.05),
         )
         assert "gas_logn" in params.free_params
@@ -656,6 +671,7 @@ class TestCueOptionalKnobExposure:
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             neb={
                 "type": "cue",
+                "ionizing_combine": "per_age",
                 "all_params": Fixed(DEFAULT),
                 "ionspec_index1": Uniform(1.0, 20.0),
                 "ionspec_logLratio1": Uniform(0.0, 5.0),
@@ -670,6 +686,7 @@ class TestCueOptionalKnobExposure:
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             neb={
                 "type": "cue",
+                "ionizing_combine": "per_age",
                 "all_params": Fixed(DEFAULT),
                 "gas_logno": Uniform(-1.0, 1.0),
                 "gas_logco": Fixed(0.1),
@@ -682,7 +699,12 @@ class TestCueOptionalKnobExposure:
     def test_bare_value_is_fixed(self):
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "gas_logn": 2.0},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": Fixed(DEFAULT),
+                "gas_logn": 2.0,
+            },
             redshift=Fixed(0.05),
         )
         assert "gas_logn" not in params.free_params
@@ -702,7 +724,7 @@ class TestCueOptionalKnobExposure:
         with pytest.raises(ValueError, match="neb_n_h"):
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                neb={"type": "cue", "neb_n_h": Fixed(2.0)},
+                neb={"type": "cue", "ionizing_combine": "per_age", "neb_n_h": Fixed(2.0)},
                 redshift=Fixed(0.05),
             )
 
@@ -712,7 +734,12 @@ class TestCueOptionalKnobExposure:
         with pytest.raises(ValueError, match="explicit prior"):
             parse_groups(
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                neb={"type": "cue", "all_params": Fixed(DEFAULT), "gas_logn": FREE},
+                neb={
+                    "type": "cue",
+                    "ionizing_combine": "per_age",
+                    "all_params": Fixed(DEFAULT),
+                    "gas_logn": FREE,
+                },
                 redshift=Fixed(0.05),
             )
 
@@ -725,7 +752,7 @@ class TestElineModeExposure:
     def test_fitted_registers_eline_params(self):
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             eline_mode="fitted",
             redshift=Fixed(0.05),
         )
@@ -741,7 +768,7 @@ class TestElineModeExposure:
         """
         rendered = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.05),
         )
         assert "eline_sigma_kms" in rendered.all_params
@@ -939,7 +966,9 @@ class TestRoundTripGroupTypes:
         assert rebuilt.radio is True
 
     def test_radio_composable_variant_survives(self):
-        _, groups, rebuilt = self._roundtrip(radio={"sf": {"type": "delvecchio2021"}})
+        _, groups, rebuilt = self._roundtrip(
+            radio={"agn": {"type": "powerlaw"}, "sf": {"type": "delvecchio2021"}}
+        )
         assert groups["radio"]["sf"]["type"] == "delvecchio2021"
         assert rebuilt.radio_sfr_mode == "delvecchio2021"
 

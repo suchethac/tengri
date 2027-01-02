@@ -99,7 +99,7 @@ def _cue_or_gutkin(neb):
 @pytest.mark.parametrize(
     "neb",
     [
-        {"type": "cue", "all_params": Fixed(DEFAULT)},
+        {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         {"type": "gutkin16", "all_params": Fixed(DEFAULT)},
     ],
     ids=["cue", "gutkin16"],
@@ -255,10 +255,20 @@ def test_neb_eline_sigma_kms_is_rejected():
     with pytest.raises(ValueError, match="neb_eline_sigma_kms"):
         cases.build(
             obs,
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "neb_eline_sigma_kms": Fixed(1.0)},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": Fixed(DEFAULT),
+                "neb_eline_sigma_kms": Fixed(1.0),
+            },
         )
     with pytest.raises((ValueError, TypeError), match="neb_eline_sigma_kms"):
-        Parameters(mean_sfh_type="dpl", nebular_cue=True, neb_eline_sigma_kms=Fixed(1.0))
+        Parameters(
+            mean_sfh_type="dpl",
+            nebular_cue=True,
+            cue_ionizing_combine="per_age",
+            neb_eline_sigma_kms=Fixed(1.0),
+        )
 
 
 @requires_cue_weights
@@ -402,7 +412,9 @@ def test_float32_gradient_wrt_the_width_is_finite_at_an_edge_and_at_zero(sigma):
 
 @requires_cue_weights
 def test_exact_photometry_gradient_wrt_the_width_is_finite_and_nonzero():
-    build = _cue_or_gutkin({"type": "cue", "all_params": Fixed(DEFAULT)})
+    build = _cue_or_gutkin(
+        {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
+    )
     lam0 = _rendered_line(build, _H_BETA_REST) * (1.0 + _Z)
     model = build(
         Observation(photometry=Photometry(filters=(_edge_filter(lam0),))), Uniform(50.0, 900.0)
@@ -487,8 +499,13 @@ def _shock_model(*, approx, **top):
         ),
         sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
         dust_attenuation={"type": "none"},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
-        shock={"norm": "lhalpha", "log_lhalpha": Fixed(40.0), "velocity": Fixed(300.0)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
+        shock={
+            "type": "mappings",
+            "norm": "lhalpha",
+            "log_lhalpha": Fixed(40.0),
+            "velocity": Fixed(300.0),
+        },
         redshift=Fixed(0.1),
         approx=WavePrecomp() if approx else None,
         **top,

@@ -113,6 +113,7 @@ def _neb(kind, *, lyc_fesc=False):
         return {"type": "none"}
     neb = {
         "type": "cue",
+        "ionizing_combine": "per_age",
         "all_params": Fixed(DEFAULT),
         "logU": Uniform(-3.5, -1.5),
         "logZ_gas": Uniform(-1.0, 0.2),

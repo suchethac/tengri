@@ -57,7 +57,7 @@ table = precompute_ionizing_params_table(
     np.asarray(ssp.ssp_lgmet),
     ssp_log_age_yr=np.asarray(ssp.ssp_lg_age_gyr) + 9.0,
 )
-neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
+neb = {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
 if kind == "cloudy":
     neb = {"type": "cloudy"}
 elif kind == "cb19":

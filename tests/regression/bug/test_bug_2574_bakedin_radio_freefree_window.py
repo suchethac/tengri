@@ -84,7 +84,13 @@ def _build(
         },
         dust_emission={"type": "draine_li2014", "all_params": Fixed(DEFAULT)},
         neb=neb if neb is not None else {"type": "ssp"},
-        radio={"sf": sf, "agn": {"type": agn_type}, "all_params": Fixed(DEFAULT)},
+        radio={
+            "sf": sf,
+            "agn": {
+                "type": agn_type,
+            },
+            "all_params": Fixed(DEFAULT),
+        },
         redshift=Fixed(_Z),
         approx=approx,
     )
@@ -149,7 +155,12 @@ def test_factory_sets_the_window_from_the_ssp_nebular_stamp(ssp_data_wne, ssp_da
         assert (cfg.include_freefree, cfg.freefree_wave_min) == (True, None), stamp
 
     # A backend that carries free-free itself owns the thermal term everywhere.
-    cfg = _radio_config(_build(ssp_data_fsps, neb={"type": "cue", "all_params": Fixed(DEFAULT)}))
+    cfg = _radio_config(
+        _build(
+            ssp_data_fsps,
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
+        )
+    )
     assert (cfg.include_freefree, cfg.freefree_wave_min) == (False, None)
 
 

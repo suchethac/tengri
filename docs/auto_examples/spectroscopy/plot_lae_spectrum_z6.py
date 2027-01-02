@@ -59,6 +59,7 @@ model = tengri.SEDModel.build(
     },  # Minimal birth cloud dust
     neb={
         "type": "cue",
+        "ionizing_combine": "per_age",
         "all_params": tengri.Fixed(tengri.DEFAULT),
         "logU": -2.5,  # Low ionization parameter
         "logZ_gas": -1.0,  # Low metallicity: Z ~ 0.1 Zsun

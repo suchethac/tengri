@@ -13,7 +13,7 @@ pytestmark = pytest.mark.contract
 
 _SFH = {"type": "const", "all_params": Fixed(DEFAULT)}
 _DUST = {"type": "two_component", "law": "power_law", "all_params": Fixed(DEFAULT)}
-_CUE = {"type": "cue", "all_params": Fixed(DEFAULT)}
+_CUE = {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
 
 _CASES = {
     "dust": ("dust_tau_diff", lambda v: {"dust_attenuation": {**_DUST, "tau_diff": v}}),
@@ -40,7 +40,7 @@ def test_a_string_for_a_numeric_parameter_is_refused_by_name(case, wrap):
 
 
 def test_a_structural_key_still_takes_its_string():
-    spec = _parse(shock={"norm": "frac", "abundance": "lmc"})
+    spec = _parse(shock={"type": "mappings", "norm": "frac", "abundance": "lmc"})
     assert spec.shock_abundance == "lmc"
 
 

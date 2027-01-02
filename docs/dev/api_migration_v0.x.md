@@ -409,7 +409,7 @@ model = SEDModel.build(
         'all_params': FREE,
     },
     dust_emission={'type': 'dale2014', 'all_params': Fixed(DEFAULT)},
-    neb={'type': 'cue', 'all_params': Fixed(DEFAULT)},
+    neb={'type': 'cue', 'ionizing_combine': 'per_age', 'all_params': Fixed(DEFAULT)},
     redshift=Uniform(0.01, 6.0),
     igm={'type': 'asada25'},
 )
@@ -868,7 +868,7 @@ likelihood evaluation, and composes with the other two:
 ```python
 model = SEDModel.build(
     ssp_data=ssp, observation=obs,          # obs carries line_fluxes
-    neb={'type': 'cue', 'logU': Uniform(-4, -1)},
+    neb={'type': 'cue', 'ionizing_combine': 'per_age', 'logU': Uniform(-4, -1)},
     approx=(WavePrecomp(), FeaturePrecomp()),
 )
 ```

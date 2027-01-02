@@ -69,6 +69,7 @@ def _build(ssp, obs, name, value, approx=None, tau_bc=0.5):
     }
     if name == "agn_tau_skirtor":
         groups["agn"] = {
+            "type": "composable",
             "all_params": Fixed(DEFAULT),
             "log_lbol": Uniform(9.0, 12.0),
             "lum_ratio": 1.0,

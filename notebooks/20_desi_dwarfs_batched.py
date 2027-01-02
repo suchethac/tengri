@@ -263,8 +263,8 @@ def build_template():
             "other_params": Fixed(DEFAULT),
         },
         met={"logzsol": Uniform(-1.5, 0.2), "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
-        foreground={"ebmv_mw": 0.02},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
+        foreground={"law": "cardelli", "ebmv_mw": 0.02},
         redshift=Uniform(0.0, Z_TEMPLATE_MAX),
         approx=WavePrecomp(catalog_z_range=Z_RANGE),
     )

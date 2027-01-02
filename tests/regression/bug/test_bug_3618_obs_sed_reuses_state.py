@@ -43,7 +43,10 @@ _CASES = [
     ("igm_inoue", {"igm": {"type": "inoue"}}),
     ("igm_dla", {"igm": {"type": "inoue", "dla": {"all_params": FREE}}}),
     ("patchy_igm", {"igm": {"type": "inoue", "patchy": True, "all_params": FREE}}),
-    ("mw_foreground", {"igm": {"type": "none"}, "foreground": {"ebmv_mw": 0.1}}),
+    (
+        "mw_foreground",
+        {"igm": {"type": "none"}, "foreground": {"law": "cardelli", "ebmv_mw": 0.1}},
+    ),
 ]
 
 

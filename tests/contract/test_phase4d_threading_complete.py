@@ -171,7 +171,12 @@ class TestNebularBackendSelection:
                 observation=obs,
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT), "log_total_mass": Fixed(10.0)},
                 met={"logzsol": Fixed(-0.5)},
-                neb={"type": backend, "all_params": Fixed(DEFAULT), "logU": Fixed(-3.0)},
+                neb={
+                    "type": backend,
+                    **({"ionizing_combine": "per_age"} if backend == "cue" else {}),
+                    "all_params": Fixed(DEFAULT),
+                    "logU": Fixed(-3.0),
+                },
                 redshift=Fixed(0.1),
             )
         _assert_predicts(model, obs, f"neb={backend}")

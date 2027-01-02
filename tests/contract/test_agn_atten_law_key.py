@@ -18,7 +18,7 @@ class TestAgNAttenLawKey:
         model = SEDModel.build(
             ssp_data=synthetic_ssp_wide,
             observation=simple_observation,
-            agn={"atten": {"law": "prevot_smc", "ebv": Uniform(0.0, 0.5)}},
+            agn={"type": "composable", "atten": {"law": "prevot_smc", "ebv": Uniform(0.0, 0.5)}},
             redshift=Fixed(0.1),
         )
         assert model.spec.agn_attenuation_block == "smc_prevot"
@@ -30,7 +30,7 @@ class TestAgNAttenLawKey:
             SEDModel.build(
                 ssp_data=synthetic_ssp_wide,
                 observation=simple_observation,
-                agn={"atten": {"law": "nonexistent_law"}},
+                agn={"type": "composable", "atten": {"law": "nonexistent_law"}},
                 redshift=Fixed(0.1),
             )
         error_msg = str(exc_info.value)
@@ -42,7 +42,7 @@ class TestAgNAttenLawKey:
         model = SEDModel.build(
             ssp_data=synthetic_ssp_wide,
             observation=simple_observation,
-            agn={"atten": {"type": "polar_dust", "polar_ebv": 0.1}},
+            agn={"type": "composable", "atten": {"type": "polar_dust", "polar_ebv": 0.1}},
             redshift=Fixed(0.1),
         )
         assert model.spec.agn_attenuation_block == "polar_dust"
@@ -52,7 +52,7 @@ class TestAgNAttenLawKey:
         model = SEDModel.build(
             ssp_data=synthetic_ssp_wide,
             observation=simple_observation,
-            agn={"atten": {"type": "qsogen", "ebv": 0.1}},
+            agn={"type": "composable", "atten": {"type": "qsogen", "ebv": 0.1}},
             redshift=Fixed(0.1),
         )
         assert model.spec.agn_attenuation_block == "qsogen"
@@ -62,7 +62,7 @@ class TestAgNAttenLawKey:
         model = SEDModel.build(
             ssp_data=synthetic_ssp_wide,
             observation=simple_observation,
-            agn={"atten": {"type": "qsogen_smc"}},
+            agn={"type": "composable", "atten": {"type": "qsogen_smc"}},
             redshift=Fixed(0.1),
         )
         assert model.spec.agn_attenuation_block == "qsogen_smc"
@@ -72,7 +72,7 @@ class TestAgNAttenLawKey:
         model = SEDModel.build(
             ssp_data=synthetic_ssp_wide,
             observation=simple_observation,
-            agn={"atten": {"type": "grahsp_biatten"}},
+            agn={"type": "composable", "atten": {"type": "grahsp_biatten"}},
             redshift=Fixed(0.1),
         )
         assert model.spec.agn_attenuation_block == "grahsp_biatten"
@@ -82,7 +82,7 @@ class TestAgNAttenLawKey:
         model = SEDModel.build(
             ssp_data=synthetic_ssp_wide,
             observation=simple_observation,
-            agn={"atten": {"type": "none"}},
+            agn={"type": "composable", "atten": {"type": "none"}},
             redshift=Fixed(0.1),
         )
         assert model.spec.agn_attenuation_block == "none"
@@ -93,7 +93,7 @@ class TestAgNAttenLawKey:
             SEDModel.build(
                 ssp_data=synthetic_ssp_wide,
                 observation=simple_observation,
-                agn={"atten": {"type": "smc_prevot"}},
+                agn={"type": "composable", "atten": {"type": "smc_prevot"}},
                 redshift=Fixed(0.1),
             )
         error_msg = str(exc_info.value)
@@ -109,10 +109,11 @@ class TestAgNAttenLawKey:
             ssp_data=synthetic_ssp_wide,
             observation=simple_observation,
             agn={
+                "type": "composable",
                 "atten": {
                     "law": "prevot_smc",
                     "ebv": FREE,
-                }
+                },
             },
             redshift=Fixed(0.1),
         )
@@ -125,10 +126,11 @@ class TestAgNAttenLawKey:
             ssp_data=synthetic_ssp_wide,
             observation=simple_observation,
             agn={
+                "type": "composable",
                 "atten": {
                     "law": "prevot_smc",
                     "ebv": Fixed(0.2),
-                }
+                },
             },
             redshift=Fixed(0.1),
         )
@@ -141,7 +143,7 @@ class TestAgNAttenLawKey:
         model = SEDModel.build(
             ssp_data=synthetic_ssp_wide,
             observation=simple_observation,
-            agn={"atten": {"law": "prevot_smc", "ebv": 0.1}},
+            agn={"type": "composable", "atten": {"law": "prevot_smc", "ebv": 0.1}},
             redshift=Fixed(0.1),
         )
         groups = model.spec.to_groups()
@@ -157,7 +159,7 @@ class TestAgNAttenLawKey:
         model = SEDModel.build(
             ssp_data=synthetic_ssp_wide,
             observation=simple_observation,
-            agn={"atten": {"type": "polar_dust", "polar_ebv": 0.1}},
+            agn={"type": "composable", "atten": {"type": "polar_dust", "polar_ebv": 0.1}},
             redshift=Fixed(0.1),
         )
         groups = model.spec.to_groups()
@@ -171,7 +173,7 @@ class TestAgNAttenLawKey:
         """Test that roundtrip preserves parameters through grammar."""
         original_groups = {
             "redshift": Fixed(0.1),
-            "agn": {"atten": {"law": "prevot_smc", "ebv": 0.15}},
+            "agn": {"type": "composable", "atten": {"law": "prevot_smc", "ebv": 0.15}},
         }
         model = SEDModel.build(
             ssp_data=synthetic_ssp_wide,
@@ -212,7 +214,7 @@ class TestAgNAttenLawKey:
             SEDModel.build(
                 ssp_data=synthetic_ssp_wide,
                 observation=simple_observation,
-                agn={"atten": {"law": "prevot_smc", "type": "polar_dust"}},
+                agn={"type": "composable", "atten": {"law": "prevot_smc", "type": "polar_dust"}},
                 redshift=Fixed(0.1),
             )
         error_msg = str(exc_info.value)

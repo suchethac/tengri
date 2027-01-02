@@ -351,13 +351,25 @@ class TestNebFdustRetired:
         from tengri.parameters import DEFAULT, Fixed
 
         with pytest.raises(ValueError, match=r"neb_fdust.*neb_fdust_frac.*2436"):
-            self._parse(neb={"type": "cue", "neb_fdust": Fixed(0.2), "all_params": Fixed(DEFAULT)})
+            self._parse(
+                neb={
+                    "type": "cue",
+                    "ionizing_combine": "per_age",
+                    "neb_fdust": Fixed(0.2),
+                    "all_params": Fixed(DEFAULT),
+                }
+            )
 
     def test_neb_fdust_frac_survives(self):
         """The surviving neb_fdust_frac name works for model construction."""
         from tengri.parameters import DEFAULT, Fixed
 
         groups = self._parse(
-            neb={"type": "cue", "neb_fdust_frac": Fixed(0.2), "all_params": Fixed(DEFAULT)},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "neb_fdust_frac": Fixed(0.2),
+                "all_params": Fixed(DEFAULT),
+            },
         )
         assert "neb_fdust_frac" in groups.all_params

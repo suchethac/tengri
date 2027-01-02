@@ -105,7 +105,12 @@ def _kw(ssp, observation, **extra):
             "tau_bc": Uniform(0.0, 4.0),
             "tau_diff": Uniform(0.0, 4.0),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-3.5, -1.5)},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "logU": Uniform(-3.5, -1.5),
+        },
         redshift=Fixed(Z),
         **extra,
     )

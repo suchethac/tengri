@@ -57,16 +57,18 @@ class TestNebularFlagConflicts:
         assert spec.nebular_mode == "cloudy"
 
     def test_nebular_cue_sets_mode(self):
-        spec = Parameters(nebular_cue=True)
+        spec = Parameters(nebular_cue=True, cue_ionizing_combine="per_age")
         assert spec.nebular_mode == "cue"
 
     def test_nebular_cue_default_weights_path(self):
-        spec = Parameters(nebular_cue=True)
+        spec = Parameters(nebular_cue=True, cue_ionizing_combine="per_age")
         assert spec.cue_weights_path is not None
         assert "cue_weights" in str(spec.cue_weights_path)
 
     def test_nebular_cue_custom_weights_path(self):
-        spec = Parameters(nebular_cue=True, cue_weights_path="/custom/path.npz")
+        spec = Parameters(
+            nebular_cue=True, cue_ionizing_combine="per_age", cue_weights_path="/custom/path.npz"
+        )
         assert spec.cue_weights_path == "/custom/path.npz"
 
     def test_conflict_ssp_and_cloudy(self):
@@ -75,11 +77,16 @@ class TestNebularFlagConflicts:
 
     def test_conflict_ssp_and_cue(self):
         with pytest.raises(ValueError, match="mutually exclusive"):
-            Parameters(nebular_ssp=True, nebular_cue=True)
+            Parameters(nebular_ssp=True, nebular_cue=True, cue_ionizing_combine="per_age")
 
     def test_conflict_cloudy_and_cue(self):
         with pytest.raises(ValueError, match="mutually exclusive"):
-            Parameters(nebular=True, nebular_cue=True, cloudy_grid_path="x.h5")
+            Parameters(
+                nebular=True,
+                nebular_cue=True,
+                cue_ionizing_combine="per_age",
+                cloudy_grid_path="x.h5",
+            )
 
 
 class TestNebularSspWarnings:
@@ -115,26 +122,30 @@ class TestNebularCueParams:
     """Cue mode registers nebular params + optional ionspec."""
 
     def test_registers_standard_neb_params(self):
-        spec = Parameters(nebular_cue=True)
+        spec = Parameters(nebular_cue=True, cue_ionizing_combine="per_age")
         assert "neb_logU" in spec.all_params
         assert "neb_fesc" in spec.all_params
 
     def test_ionspec_not_registered_by_default(self):
-        spec = Parameters(nebular_cue=True)
+        spec = Parameters(nebular_cue=True, cue_ionizing_combine="per_age")
         assert "ionspec_index1" not in spec.all_params
         assert "ionspec_index1" not in spec.free_params
 
     def test_ionspec_fixed_registered(self):
-        spec = Parameters(nebular_cue=True, ionspec_index1=Fixed(5.0))
+        spec = Parameters(
+            nebular_cue=True, cue_ionizing_combine="per_age", ionspec_index1=Fixed(5.0)
+        )
         assert "ionspec_index1" in spec.all_params
         assert "ionspec_index1" not in spec.free_params
 
     def test_ionspec_free_registered(self):
-        spec = Parameters(nebular_cue=True, ionspec_index1=Uniform(1, 42))
+        spec = Parameters(
+            nebular_cue=True, cue_ionizing_combine="per_age", ionspec_index1=Uniform(1, 42)
+        )
         assert "ionspec_index1" in spec.free_params
 
     def test_gas_extra_params_optional(self):
-        spec = Parameters(nebular_cue=True, gas_logn=Fixed(2.5))
+        spec = Parameters(nebular_cue=True, cue_ionizing_combine="per_age", gas_logn=Fixed(2.5))
         assert "gas_logn" in spec.all_params
 
     def test_ionspec_on_cloudy_raises(self):
@@ -150,27 +161,27 @@ class TestNebularIonization:
     """neb_ionization flag for Cue."""
 
     def test_default_is_ssp(self):
-        spec = Parameters(nebular_cue=True)
+        spec = Parameters(nebular_cue=True, cue_ionizing_combine="per_age")
         assert spec.neb_ionization == "ssp"
 
     def test_agn_not_implemented(self):
         with pytest.raises(NotImplementedError, match="AGN ionization"):
-            Parameters(nebular_cue=True, neb_ionization="agn")
+            Parameters(nebular_cue=True, cue_ionizing_combine="per_age", neb_ionization="agn")
 
     def test_ssp_agn_not_implemented(self):
         with pytest.raises(NotImplementedError, match="AGN ionization"):
-            Parameters(nebular_cue=True, neb_ionization="ssp+agn")
+            Parameters(nebular_cue=True, cue_ionizing_combine="per_age", neb_ionization="ssp+agn")
 
 
 class TestBackwardCompat:
     """Old-style nebular flags still work."""
 
     def test_nebular_string_cue(self):
-        spec = Parameters(nebular="cue")
+        spec = Parameters(nebular="cue", cue_ionizing_combine="per_age")
         assert spec.nebular_mode == "cue"
 
     def test_cue_weights_path_implies_cue(self):
-        spec = Parameters(cue_weights_path="data/cue_weights.npz")
+        spec = Parameters(cue_weights_path="data/cue_weights.npz", cue_ionizing_combine="per_age")
         assert spec.nebular_mode == "cue"
 
     def test_cloudy_grid_path_implies_cloudy(self):

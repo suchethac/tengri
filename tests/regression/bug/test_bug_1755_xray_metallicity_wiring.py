@@ -150,7 +150,11 @@ def _sed_xray(ssp, obs, logzsol, xray_type):
         ssp_data=ssp,
         observation=obs,
         sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
-        dust_attenuation={"law": "power_law", "all_params": Fixed(DEFAULT)},
+        dust_attenuation={
+            "type": "two_component",
+            "law": "power_law",
+            "all_params": Fixed(DEFAULT),
+        },
         met={"logzsol": Fixed(logzsol)},
         xray={"type": xray_type, "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.05),

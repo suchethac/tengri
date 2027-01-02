@@ -133,7 +133,7 @@ def _build(ssp, obs, *, met_mode, approx, combine="composite"):
             met=met,
             neb={
                 "type": "cue",
-                **({"ionizing_combine": combine} if combine != "per_age" else {}),
+                "ionizing_combine": combine,
                 "all_params": Fixed(DEFAULT),
                 "logU": Uniform(-4.0, -1.0),
                 "logZ_gas": Uniform(-1.5, 0.3),

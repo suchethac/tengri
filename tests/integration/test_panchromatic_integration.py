@@ -309,7 +309,10 @@ class TestRadioXrayIntegration:
             dust_T=(20.0, 80.0),
             dust_beta_ir=(1.0, 2.5),
             radio=True,
+            radio_sfr_mode="bell2003",
+            radio_agn_model="powerlaw",
             xray=True,
+            xray_model="yang20",
             redshift=0.01,  # nearby so fluxes are large
         )
         return SEDModel(spec, ssp)

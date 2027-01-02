@@ -525,6 +525,7 @@ References
                 # in log10(Z/Zsun). Values outside it clip silently to the edge node.
                 neb = {
                     "type": "cue",
+                    "ionizing_combine": "per_age",
                     "all_params": tengri.Fixed(tengri.DEFAULT),
                     "logZ_gas": tengri.Uniform(-2.15, 0.62),
                 }

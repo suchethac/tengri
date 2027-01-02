@@ -127,6 +127,7 @@ Swap any one into a full model with ``agn={'disc': {'type': <name>}}``.
             sfh=SFH,
             dust_attenuation=DUST,
             agn={
+                "type": "composable",
                 "disc": {"type": disc, "all_params": tengri.Fixed(tengri.DEFAULT)},
                 "all_params": tengri.Fixed(tengri.DEFAULT),
                 "log_lbol": LOG_LBOL,

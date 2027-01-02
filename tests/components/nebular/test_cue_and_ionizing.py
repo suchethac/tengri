@@ -569,7 +569,7 @@ class TestCueMultiBuildBudget:
             return SEDModel.build(
                 ssp_data=ssp,
                 sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
-                neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+                neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
                 dust_attenuation={
                     "law": "power_law",
                     "type": "two_component",

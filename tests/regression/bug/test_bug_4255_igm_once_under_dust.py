@@ -28,7 +28,11 @@ def test_nebular_grid_takes_the_igm_once(ssp_data_fsps, dust):
             observation=observation,
             sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
             neb={"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)},
-            dust_attenuation={"type": dust, "law": "calzetti", "all_params": Fixed(DEFAULT)},
+            dust_attenuation={
+                "type": dust,
+                "law": "calzetti",
+                "all_params": Fixed(DEFAULT),
+            },
             igm={"type": "inoue14"},
             redshift=Fixed(8.0),
             approx=approx,

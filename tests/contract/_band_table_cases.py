@@ -203,6 +203,7 @@ def build_shock():
         dust_attenuation={"type": "none"},
         neb={"type": "none"},
         shock={
+            "type": "mappings",
             "norm": "lhalpha",
             "log_lhalpha": Uniform(39.0, 42.0),
             "velocity": Uniform(200.0, 800.0),
