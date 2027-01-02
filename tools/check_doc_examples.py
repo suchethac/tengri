@@ -84,6 +84,16 @@ defined nowhere under ``src/tengri``, so a real name attached to the wrong
 class passes. Check 6 requires every ``docs/*.md`` or ``.rst`` path named in
 ``src/`` to exist.
 
+Check 7 verifies that reference wavelengths cited in ``agn_grahsp_*``
+parameter descriptions appear as numeric constants in the GRAHSP
+implementation module (``src/tengri/components/agn/grahsp/``). A reference
+point is ``at <number> <unit>`` or ``reference <number> <unit>`` with a
+wavelength unit (``nm``, ``Å``, ``um``, ``micron``). The value is checked
+modulo unit conversion: ``5100 Å`` passes if ``510.0`` appears in the module.
+Ranges (``10-30 um``) and ``Typical`` values are not extracted. Only the
+``agn_grahsp_*`` family is scanned, since its prefix maps cleanly onto the
+grahsp module directory; other families are skipped rather than guessed.
+
 Usage
 -----
     python tools/check_doc_examples.py            # check
@@ -103,6 +113,8 @@ import sys
 import textwrap
 from collections.abc import Sequence
 from pathlib import Path
+
+from tengri.protocols.component import ParamDeclaration
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
@@ -684,6 +696,125 @@ def _docs_path_violations(text: str) -> list[str]:
     return violations
 
 
+# Reference wavelength checking.
+
+#: Wavelength units and their conversion factor to nanometres.
+_WAVELENGTH_TO_NM: dict[str, float] = {
+    "nm": 1.0,
+    "Å": 0.1,
+    "a": 0.1,
+    "um": 1000.0,
+    "micron": 1000.0,
+}
+
+#: A reference point in a parameter description: ``at <number> <unit>`` or
+#: ``reference <number> <unit>``. Ranges (``10-30 um``) are not matched
+#: because the number pattern requires a single value, and ``Typical``
+#: values are not matched because the keyword must be ``at`` or
+#: ``reference``.
+_REFERENCE_POINT_RE = re.compile(
+    r"\b(?:at|reference)\s+(\d+(?:\.\d+)?)\s*(nm|Å|A|um|micron)\b", re.IGNORECASE
+)
+
+#: A float literal anywhere in source text, including scientific notation.
+#: Kept for potential future use; the check itself walks the AST so that
+#: numbers in comments, docstrings, and citation titles are not matched.
+_FLOAT_LITERAL_RE = re.compile(r"\d+(?:\.\d+)?(?:[eE][+-]?\d+)?")
+
+#: Directory holding the GRAHSP implementation. The ``agn_grahsp_*``
+#: parameter prefix maps cleanly onto this directory, so every
+#: parameter's implementation lives in one of these files.
+_GRAHSP_MODULE_DIR = REPO / "src" / "tengri" / "components" / "agn" / "grahsp"
+
+#: Parameter declarations whose reference wavelength genuinely lives outside
+#: the implementing module directory. Skipped by the check. Add entries here
+#: with a tracking note, the same pattern as
+#: ``tools/check_reimplementation_language.py``'s ``EXCLUDE_FILES``.
+_GRAHSP_REFERENCE_ALLOWLIST: frozenset[str] = frozenset()
+
+
+def _extract_reference_points(
+    description: str,
+) -> list[tuple[float, float, str]]:
+    """Extract reference wavelengths from a parameter description.
+
+    Returns a list of ``(value_in_nm, value_in_original_unit,
+    original_text)`` for each reference point found. Only
+    ``at <number> <unit>`` and ``reference <number> <unit>`` phrases are
+    extracted; ranges (``X-Y um``) and ``Typical`` values are not.
+    """
+    points: list[tuple[float, float, str]] = []
+    for m in _REFERENCE_POINT_RE.finditer(description):
+        value = float(m.group(1))
+        unit = m.group(2).lower()
+        # ``Å`` lowercases to ``å``; normalize to ``a`` for lookup.
+        if unit == "å":
+            unit = "a"
+        value_nm = value * _WAVELENGTH_TO_NM[unit]
+        points.append((value_nm, value, m.group(0)))
+    return points
+
+
+def _value_in_sources(target_nm: float, target_original: float, files: Sequence[Path]) -> bool:
+    """Return True if *target_nm* or *target_original* appears as a numeric constant.
+
+    A reference wavelength is considered present in the implementing module
+    if the value (in nm) or the value (in its original unit) appears as a
+    numeric constant in any source file's AST. This covers both bare
+    literals (``510.0``) and named constants
+    (``LAMBDA_5100_NM = 510.0``). Numbers in comments, docstrings, and
+    citation titles are not matched, since they are not implementation
+    constants.
+    """
+    import ast as _ast
+
+    for path in files:
+        try:
+            tree = _ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, SyntaxError):
+            continue
+        for node in _ast.walk(tree):
+            if (
+                isinstance(node, _ast.Constant)
+                and isinstance(node.value, (int, float))
+                and (node.value == target_nm or node.value == target_original)
+            ):
+                return True
+    return False
+
+
+def _check_grahsp_reference_wavelengths(
+    params: Sequence[ParamDeclaration] | None = None,
+) -> list[str]:
+    """Check that reference wavelengths in agn_grahsp_* descriptions appear in the GRAHSP module.
+
+    The scanned population is derived from the declaration registry
+    (``tengri.components.agn._params.PARAMS``), filtered to the
+    ``agn_grahsp_*`` prefix, not from a hand-maintained list.
+    """
+    if params is None:
+        from tengri.components.agn._params import PARAMS as params
+
+    grahsp_files = sorted(_GRAHSP_MODULE_DIR.glob("*.py"))
+    if not grahsp_files:
+        return [f"no GRAHSP module files found in {_GRAHSP_MODULE_DIR}"]
+
+    violations: list[str] = []
+    for decl in params:
+        if not decl.name.startswith("agn_grahsp_"):
+            continue
+        if decl.name in _GRAHSP_REFERENCE_ALLOWLIST:
+            continue
+        for value_nm, value_original, original in _extract_reference_points(decl.description):
+            if not _value_in_sources(value_nm, value_original, grahsp_files):
+                violations.append(
+                    f"src/tengri/components/agn/_params.py: `{decl.name}` description cites "
+                    f"{original} (= {value_nm:g} nm) but that value does not appear as a literal "
+                    f"in {_GRAHSP_MODULE_DIR.name}/"
+                )
+    return violations
+
+
 def check(verbose: bool = False) -> list[str]:
     resolve = public_api()
     violations: list[str] = []
@@ -728,6 +859,16 @@ def check(verbose: bool = False) -> list[str]:
         raise SystemExit(
             "check_doc_examples is broken: a wrapped cross-reference target is no "
             "longer joined, so every wrapped role would read as dead."
+        )
+
+    # And for the new reference-wavelength check: prove the extractor still
+    # parses a known reference point. A broken extractor would report a clean
+    # run forever, so assert against a real example before trusting it.
+    probe_points = _extract_reference_points("relative to the powerlaw at 5100 Å")
+    if probe_points != [(510.0, 5100.0, "at 5100 Å")]:
+        raise SystemExit(
+            "check_doc_examples is broken: the reference-point extractor no longer "
+            "parses 'at 5100 Å' into 510 nm. Refusing to report a clean run."
         )
 
     targets: list[tuple[Path, list[str]]] = []
@@ -886,6 +1027,12 @@ def check(verbose: bool = False) -> list[str]:
         for violation in _docs_path_violations(text):
             checked += 1
             violations.append(f"{rel}: {violation}")
+
+    # 7. Reference wavelengths cited in agn_grahsp_* parameter descriptions
+    #    must appear as literals in the GRAHSP implementation module.
+    for violation in _check_grahsp_reference_wavelengths():
+        checked += 1
+        violations.append(violation)
 
     print(f"checked {checked} references across {len(targets)} files")
     return sorted(set(violations))
