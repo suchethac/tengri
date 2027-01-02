@@ -72,6 +72,7 @@ for disc, _label in DISC_MODELS:
         sfh=SFH,
         dust_attenuation=DUST,
         agn={
+            "type": "composable",
             "disc": {"type": disc, "all_params": tengri.Fixed(tengri.DEFAULT)},
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "log_lbol": LOG_LBOL,

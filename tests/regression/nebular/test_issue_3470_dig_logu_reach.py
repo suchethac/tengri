@@ -100,6 +100,7 @@ def test_dig_off_is_never_checked():
 def test_cue_is_exempt():
     neb = {
         "type": "cue",
+        "ionizing_combine": "per_age",
         "dig_frac": Uniform(0.0, 1.0),
         "dig_delta_logU": Uniform(-4.0, 0.0),
         "logU": Uniform(-4.0, -1.0),

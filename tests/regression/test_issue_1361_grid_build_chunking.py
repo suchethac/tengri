@@ -71,7 +71,12 @@ def _cue_model(ssp, obs, combine=None, *, sfh=None, **extra):
 
 def _neb(combine):
     """The Cue nebular group; ``combine`` pins ``ionizing_combine`` when given."""
-    neb = {"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-3.5, -1.5)}
+    neb = {
+        "type": "cue",
+        "ionizing_combine": "per_age",
+        "all_params": Fixed(DEFAULT),
+        "logU": Uniform(-3.5, -1.5),
+    }
     if combine is not None:
         neb["ionizing_combine"] = combine
     return neb

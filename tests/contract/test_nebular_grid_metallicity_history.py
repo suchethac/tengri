@@ -57,7 +57,7 @@ def _build(ssp, met, *, lines=None, **kwargs):
                 "log_total_mass": Uniform(8, 12),
             },
             met=met,
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             dust_attenuation={
                 "type": "two_component",
                 "law": "calzetti",

@@ -58,7 +58,6 @@ All free parameters carry the ``agn_grahsp_`` prefix
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
@@ -91,6 +90,7 @@ from tengri.components.agn.grahsp.torus import (
     torus_mn12_continuum,
     torus_mn12_si,
 )
+from tengri.config.exceptions import ParameterError
 from tengri.parameters.priors import Fixed, LogUniform, Uniform
 from tengri.protocols.component import (
     DerivedKey,
@@ -567,24 +567,23 @@ class GRAHSPSEDComponent(PublishedLuminosities):
         use_ref : bool
             True in float32, where every output is rescaled by ``offset``.
 
+        Raises
+        ------
+        ParameterError
+            If the removed linear ``agn_grahsp_l5100`` is supplied.
+
         Notes
         -----
         **JIT-compatible**: yes. Every output of the model is linear in ``l5100`` (the
         bending power law, the lines, the FeII forest, the Balmer continuum, the Netzer disc
         and the torus all scale with it), so evaluating at a reference and rescaling is exact.
         """
-        if "agn_grahsp_log_l5100" not in params and "agn_grahsp_l5100" in params:
-            warnings.warn(
-                "GRAHSPSEDComponent: the linear parameter 'agn_grahsp_l5100' [erg/s] is "
-                "deprecated and will be removed in tengri v1.0. A value of 1e44 erg/s is `inf` "
-                "in float32 before any physics runs. Pass 'agn_grahsp_log_l5100' = "
-                "log10(agn_grahsp_l5100) [dex re erg/s] instead.",
-                DeprecationWarning,
-                stacklevel=3,
+        if "agn_grahsp_l5100" in params:
+            raise ParameterError(
+                "GRAHSPSEDComponent: 'agn_grahsp_l5100' was removed. "
+                "Pass agn_grahsp_log_l5100 = log10(agn_grahsp_l5100) [dex re erg/s]."
             )
-            log_l5100 = jnp.log10(jnp.asarray(params["agn_grahsp_l5100"]))
-        else:
-            log_l5100 = jnp.asarray(params["agn_grahsp_log_l5100"])
+        log_l5100 = jnp.asarray(params["agn_grahsp_log_l5100"])
         if dtype == jnp.float32:
             reference = jnp.asarray(L5100_REFERENCE_ERG_S, dtype=dtype)
             return {**params, "agn_grahsp_l5100": reference}, log_l5100 - _LOG10_L5100_REF, True

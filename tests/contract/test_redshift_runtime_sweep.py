@@ -267,7 +267,10 @@ _AGN = {
 _COMPONENT_CELLS = {
     "nebular_cue": (
         _BANDS_OPT,
-        {"neb": {"type": "cue", "all_params": Fixed(DEFAULT)}, "dust_attenuation": _TAU},
+        {
+            "neb": {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
+            "dust_attenuation": _TAU,
+        },
         ZS,
         Z_RANGE,
     ),

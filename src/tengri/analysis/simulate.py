@@ -25,7 +25,15 @@ Quick photometry from an SFH array::
 
     sed = sed_from_sfh(t_gyr, sfr, ssp, log_z=-0.3)
     phot = photometry_from_sfh(
-        t_gyr, sfr, ssp, filters, log_z=-0.3, redshift=0.5, dust_tau_bc=0.3, dust_tau_diff=0.5
+        t_gyr,
+        sfr,
+        ssp,
+        filters,
+        log_z=-0.3,
+        redshift=0.5,
+        dust_tau_bc=0.3,
+        dust_tau_diff=0.5,
+        igm_model="inoue14",
     )
 
 With metallicity history::
@@ -52,11 +60,15 @@ from tengri.components.stellar.component import (
     _mass_scale_lnu,
     _met_read_ops,
     tabulated_history_met_read,
+    tabulated_history_younger_fraction,
 )
 from tengri.cosmology import age_at_z, luminosity_distance
 from tengri.inference.history_ingest import _check_ssp_grid, _mass_weights
 from tengri.parameters.translate import LOG10_ZSUN
 from tengri.utils.filter_convention import FilterConvention
+
+#: Age at which a birth cloud disperses [yr] (Charlot & Fall 2000).
+_BIRTH_CLOUD_AGE_YR = 1.0e7
 
 # ── Constants ─────────────────────────────────────────────────────
 
@@ -132,7 +144,7 @@ def sed_from_sfh(
         Lognormal metallicity-distribution width [dex], applied with the same
         kernel as the forward model. Default: 0.
     dust_tau_bc : float, optional
-        Birth cloud V-band optical depth. Default: 0 (no dust).
+        Birth cloud V-band optical depth, on stars younger than 10 Myr. Default: 0 (no dust).
     dust_tau_diff : float, optional
         Diffuse ISM V-band optical depth. Default: 0 (no dust).
     dust_law : str, optional
@@ -211,9 +223,16 @@ def sed_from_sfh(
         # dict carrying "whatever its author remembered"; here the selected law
         # decides what survives, which is the property the rule wants.
         law_kw = select_law_kwargs(dust_law, dict(dust_slope=dust_slope))
+        younger = tabulated_history_younger_fraction(
+            t_gyr,
+            sfr,
+            ssp_data.ssp_lg_age_gyr,
+            t_obs,
+            _BIRTH_CLOUD_AGE_YR,
+        )
         return two_component_dust(
             ssp_data.ssp_wave,
-            ssp_ages_yr,
+            younger,
             tau_v1=dust_tau_bc,
             tau_v2=dust_tau_diff,
             law_bc=dust_law,
@@ -298,6 +317,7 @@ def photometry_from_sfh(
     dust_tau_bc: float = 0.0,
     dust_tau_diff: float = 0.0,
     apply_igm: bool = True,
+    igm_model: str | None = None,
     **kwargs,
 ):
     """Compute observed photometry from a tabulated SFH.
@@ -322,8 +342,16 @@ def photometry_from_sfh(
         Dust optical depths.
     apply_igm : bool
         Apply IGM absorption. Default True.
+    igm_model : str, optional
+        IGM model name (see tengri.list_igm_models()); required when
+        apply_igm is True and the redshift is above 0.
     **kwargs
         Additional dust/model parameters.
+
+    Raises
+    ------
+    ParameterError
+        If apply_igm is True and redshift is above 0, but igm_model is not named.
 
     Returns
     -------
@@ -350,10 +378,15 @@ def photometry_from_sfh(
 
     # IGM absorption
     if apply_igm and redshift > 0:
-        from tengri.components.igm import igm_transmission
+        from tengri.components.igm import igm_absorption
+        from tengri.components.igm._models import require_igm_model
 
         wave_obs = wave * (1.0 + redshift)
-        igm_trans = igm_transmission(wave_obs, redshift)
+        igm_trans = igm_absorption(
+            wave_obs,
+            redshift,
+            igm_model=require_igm_model(igm_model, "igm_model="),
+        )
         sed = sed * igm_trans
 
     # Luminosity distance: ``luminosity_distance`` already applies the
@@ -390,6 +423,7 @@ def spectrum_from_sfh(
     apply_igm: bool = True,
     sigma_v: float = 0.0,
     resample: str = "auto",
+    igm_model: str | None = None,
     **kwargs,
 ):
     """Compute observed spectrum from a tabulated SFH.
@@ -419,8 +453,16 @@ def spectrum_from_sfh(
         default of :attr:`~tengri.Spectroscopy.resample` (#2530): ``"auto"``
         integrates over each pixel where the pixels are wider than the model
         grid and point-samples otherwise.
+    igm_model : str, optional
+        IGM model name (see tengri.list_igm_models()); required when
+        apply_igm is True and the redshift is above 0.
     **kwargs
         Additional parameters.
+
+    Raises
+    ------
+    ParameterError
+        If apply_igm is True and redshift is above 0, but igm_model is not named.
 
     Returns
     -------
@@ -475,9 +517,14 @@ def spectrum_from_sfh(
 
     # IGM: multiplies the already-kinematically-broadened observed flux.
     if apply_igm and redshift > 0:
-        from tengri.components.igm import igm_transmission
+        from tengri.components.igm import igm_absorption
+        from tengri.components.igm._models import require_igm_model
 
-        igm_trans = igm_transmission(wave_obs, redshift)
+        igm_trans = igm_absorption(
+            wave_obs,
+            redshift,
+            igm_model=require_igm_model(igm_model, "igm_model="),
+        )
         flux = flux * igm_trans
 
     result["flux"] = flux

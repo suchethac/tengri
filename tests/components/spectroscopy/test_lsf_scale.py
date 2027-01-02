@@ -93,7 +93,7 @@ def test_predict_spectrum_bit_identical_at_lsf_scale_one():
             observation=obs,
             sfh={"type": "dpl", "all_params": FREE},
             dust_attenuation={"type": "two_component", "law": "calzetti", "all_params": FREE},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(z),
         )
         model_default = SEDModel(base.spec, ssp, observation=obs)

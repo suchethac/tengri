@@ -91,6 +91,7 @@ def shock_sed_model_factory(synthetic_ssp):
                 shock_b_over_sqrt_n=Fixed(1.0),
                 redshift=Fixed(0.1),
                 shock=True,
+                shock_model="mappings",
             )
         else:
             spec = Parameters(

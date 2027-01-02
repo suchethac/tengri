@@ -103,6 +103,7 @@ class TestSEDModelCueParamMap:
 
         spec = Parameters(
             nebular_cue=True,
+            cue_ionizing_combine="per_age",
             sfh_tsnorm_log_total_mass=Fixed(1.0),
             sfh_tsnorm_peak_lbt_gyr=Fixed(0.5),
             sfh_tsnorm_width_gyr=Fixed(0.3),

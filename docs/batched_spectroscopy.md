@@ -187,7 +187,7 @@ measured set below, a 3.3 to 3.9 thousand-angstrom window with sky, camera-join 
 12 to 24 of the 39 catalog lines.
 
 **Balmer series.** `LineList.default_optical()` carries H8 to H14, He I 3889 and [Ne III] 3968
-beside the lower-order lines. With `neb={"type": "cue", "balmer_series_n_max": 50}`, the default,
+beside the lower-order lines. With `neb={"type": "cue", "ionizing_combine": "per_age", "balmer_series_n_max": 50}`, the default,
 Cue's emission appends H11 to H50 at the Case-B ratios of Storey and Hummer (1995) to H-beta.
 `balmer_series_n_max=None` leaves the series at Cue's own last line.
 

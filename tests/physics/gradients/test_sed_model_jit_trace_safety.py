@@ -75,6 +75,7 @@ def shock_spec_with_filters(synthetic_ssp):
         shock_b_over_sqrt_n=Fixed(1.0),
         redshift=Fixed(0.1),
         shock=True,
+        shock_model="mappings",
     )
 
     return spec, observation, synthetic_ssp

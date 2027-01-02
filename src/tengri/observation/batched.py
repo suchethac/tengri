@@ -1296,6 +1296,17 @@ def build_spectro_batches(
                     "each GalaxySpectrum an ebmv_mw, or set the template's foreground "
                     "E(B-V) to 0."
                 )
+        elif any(g.ebmv_mw is not None for g in galaxies):
+            from tengri.components.dust.foreground import FOREGROUND_LAWS
+            from tengri.parameters._require_model import require_model
+
+            require_model(
+                model.spec.foreground_law,
+                "foreground extinction",
+                "the template model foreground={'ebmv_mw': 0.0, 'law': ...}",
+                FOREGROUND_LAWS,
+                "tengri.list_foreground_laws()",
+            )
     elif lsf_n_bins is None:
         lsf_n_bins = 16
 

@@ -113,6 +113,8 @@ AGN = {
 #: physics: the exact per-call filter integral the emitter falls back to).
 EMITTERS = {
     "radio": {
+        "agn": {"type": "powerlaw"},
+        "sf": {"type": "bell2003"},
         # #1980: condon92's retired spelling, composable; the alpha_sf knob
         # stays at radio level, where the composable grammar accepts params.
         "group": {

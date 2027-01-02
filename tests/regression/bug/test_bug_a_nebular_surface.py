@@ -135,7 +135,7 @@ def test_balmer_decrement_rises_under_dust_sweep(ssp_bare):
                 "tau_diff": tau_diff,
                 "tau_bc": 0.0,
             },
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.05),
         )
         p = dict(m.spec.sample(jax.random.PRNGKey(0)))
@@ -168,7 +168,7 @@ def test_cue_exposes_more_than_thirteen_species(ssp_bare):
             "tau_diff": 0.0,
             "tau_bc": 0.0,
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.05),
     )
     p = dict(m.spec.sample(jax.random.PRNGKey(0)))
@@ -194,7 +194,12 @@ def test_stellar_lyc_attenuated_by_fesc(ssp_bare):
                 "start_gyr": 10.0,
                 "end_gyr": 0.0,
             },
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "fesc": fesc},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": Fixed(DEFAULT),
+                "fesc": fesc,
+            },
             dust_attenuation={
                 "law": "power_law",
                 "type": "two_component",

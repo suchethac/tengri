@@ -151,7 +151,7 @@ def test_agn_torus_coupling_reads_absorbed_not_ir(ssp):
                 "all_params": Fixed(DEFAULT),
                 "eta_balance": Fixed(eta),
             },
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             agn={
                 "type": "composable",
                 "disc": {"type": "multicolor"},

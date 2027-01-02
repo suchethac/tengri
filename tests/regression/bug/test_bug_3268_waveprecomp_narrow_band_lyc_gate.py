@@ -52,7 +52,7 @@ def _build(ssp, obs, approx, *, dust):
         observation=obs,
         sfh={"type": "dpl", "all_params": FREE},
         redshift=Fixed(REDSHIFT),
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         dust_attenuation=dust_cfg,
         approx=approx,
     )
@@ -135,7 +135,7 @@ def _build_broad(ssp, band, z, tau_bc, tau_diff, sfh, logU, logZ, approx):
         sfh={"type": "delayed", "tau_gyr": Fixed(tau_gyr), "age_frac": Fixed(age_frac)},
         met={"logzsol": Fixed(logZ)},
         redshift=Fixed(z),
-        neb={"type": "cue", "logU": Fixed(logU)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "logU": Fixed(logU)},
         dust_attenuation={
             "type": "two_component",
             "law": "calzetti",

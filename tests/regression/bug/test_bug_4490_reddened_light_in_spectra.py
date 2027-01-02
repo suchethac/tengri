@@ -59,7 +59,11 @@ SHOCK = {
 }
 GAS = {
     "shock": ({"type": "none"}, {"shock": SHOCK}, "sed_shock"),
-    "nebular": ({"type": "cue", "all_params": F}, {}, "sed_nebular"),
+    "nebular": (
+        {"type": "cue", "ionizing_combine": "per_age", "all_params": F},
+        {},
+        "sed_nebular",
+    ),
 }
 
 

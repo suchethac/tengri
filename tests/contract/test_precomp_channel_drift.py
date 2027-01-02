@@ -86,7 +86,9 @@ _SHOCK_BOUND = 2e-3
 def _build(ssp, approx, *, tau_diff, tau_bc, z, neb, shock, dust_type="two_component"):
     from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel
 
-    shock_group = {"frac": 0.5, "all_params": Fixed(DEFAULT)} if shock else {"type": "none"}
+    shock_group = {"type": "none"}
+    if shock:
+        shock_group = {"type": "mappings", "frac": 0.5, "all_params": Fixed(DEFAULT)}
     if dust_type == "single_component":
         # One screen over all stars; tau_v is its depth. tau_bc has no analog here.
         dust_group = {
@@ -114,7 +116,11 @@ def _build(ssp, approx, *, tau_diff, tau_bc, z, neb, shock, dust_type="two_compo
             "age_gyr": 5.0,
         },
         dust_attenuation=dust_group,
-        neb={"type": neb, "all_params": Fixed(DEFAULT)},
+        neb={
+            "type": neb,
+            **({"ionizing_combine": "per_age"} if neb == "cue" else {}),
+            "all_params": Fixed(DEFAULT),
+        },
         shock=shock_group,
         redshift=Fixed(z),
         approx=approx,

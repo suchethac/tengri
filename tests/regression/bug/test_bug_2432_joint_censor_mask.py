@@ -72,7 +72,7 @@ def joint_model():
             "law": "calzetti",
             "all_params": Fixed(DEFAULT),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.1),
     )
     return ForwardModel.build(sed=sed)
@@ -139,7 +139,7 @@ def test_photometry_only_censoring_unaffected(joint_model):
             "law": "calzetti",
             "all_params": Fixed(DEFAULT),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.1),
     )
     flux = np.array([1.0e-28, 1.2e-28, 1.4e-28])

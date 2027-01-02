@@ -186,7 +186,7 @@ def build_nebular_shock():
         approx=WavePrecomp(),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
         neb={"type": "none"},
-        shock={"norm": "frac", "all_params": Fixed(DEFAULT)},
+        shock={"type": "mappings", "norm": "frac", "all_params": Fixed(DEFAULT)},
         dust_attenuation=dust_atten,
         redshift=Fixed(0.1),
     )
@@ -318,10 +318,14 @@ def build_kitchen_sink_for_completeness():
             "law": "calzetti",
             "all_params": Fixed(DEFAULT),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         agn={"type": "composable", "all_params": Fixed(DEFAULT)},
-        radio={"all_params": Fixed(DEFAULT)},
-        shock={"norm": "frac", "all_params": Fixed(DEFAULT)},
+        radio={
+            "agn": {"type": "powerlaw"},
+            "sf": {"type": "bell2003"},
+            "all_params": Fixed(DEFAULT),
+        },
+        shock={"type": "mappings", "norm": "frac", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.1),
     )
 

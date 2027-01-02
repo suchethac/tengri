@@ -237,7 +237,7 @@ def _shock_cases():
                     "all_params": Fixed(DEFAULT),
                 },
                 "neb": {"type": "none"},
-                "shock": {"norm": norm, "all_params": FREE},
+                "shock": {"type": "mappings", "norm": norm, "all_params": FREE},
             },
             overrides=_LUMINOUS_SHOCK,
             log_total_mass=_FAINT_GALAXY,

@@ -24,7 +24,11 @@ def _get_ssp():
 
 
 def _neb_group(backend, fesc=None, fdust_frac=None, grid_path=None):
-    g = {"type": backend, "all_params": Fixed(DEFAULT)}
+    g = {
+        "type": backend,
+        **({"ionizing_combine": "per_age"} if backend == "cue" else {}),
+        "all_params": Fixed(DEFAULT),
+    }
     if backend in ("cue", "cloudy", "cb19", "mappings"):
         if fesc is not None:
             g["fesc"] = Fixed(fesc)

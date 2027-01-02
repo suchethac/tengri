@@ -391,7 +391,7 @@ individual_components = [
     # --- Nebular ---
     ("+ nebular (baked-in SSP)", dict(nebular_ssp=True)),
     ("+ nebular (CLOUDY grid)", dict(nebular="cloudy")),
-    ("+ nebular (Cue emulator)", dict(nebular_cue=True)),
+    ("+ nebular (Cue emulator)", dict(nebular_cue=True, cue_ionizing_combine="per_age")),
     # --- Dust emission ---
     ("+ dust IR (MBB)", dict(dust_emission="modified_blackbody", dust_T=Fixed(35.0))),
     (
@@ -451,8 +451,16 @@ individual_components = [
         ),
     ),
     # --- Multi-wavelength ---
-    ("+ radio (SF + AGN)", dict(radio=True, radio_q_ir=Fixed(2.64))),
-    ("+ X-ray (XRB + corona)", dict(xray=True)),
+    (
+        "+ radio (SF + AGN)",
+        dict(
+            radio=True,
+            radio_sfr_mode="bell2003",
+            radio_agn_model="powerlaw",
+            radio_q_ir=Fixed(2.64),
+        ),
+    ),
+    ("+ X-ray (XRB + corona)", dict(xray=True, xray_model="yang20")),
 ]
 
 composite_configs = [
@@ -464,7 +472,10 @@ composite_configs = [
             dust_qpah=Fixed(2.5),
             dust_umin=Fixed(1.0),
             radio=True,
+            radio_sfr_mode="bell2003",
+            radio_agn_model="powerlaw",
             xray=True,
+            xray_model="yang20",
             radio_q_ir=Fixed(2.64),
         ),
     ),
@@ -481,7 +492,10 @@ composite_configs = [
             agn_norm="conserving",
             agn_log_lbol=Fixed(10.0),
             radio=True,
+            radio_sfr_mode="bell2003",
+            radio_agn_model="powerlaw",
             xray=True,
+            xray_model="yang20",
             radio_q_ir=Fixed(2.64),
         ),
     ),
@@ -489,6 +503,7 @@ composite_configs = [
         "Cue+DL07+composable AGN",
         dict(
             nebular_cue=True,
+            cue_ionizing_combine="per_age",
             dust_emission="draine_li2007",
             dust_qpah=Fixed(2.5),
             dust_umin=Fixed(1.0),
@@ -510,7 +525,10 @@ composite_configs = [
             agn_norm="conserving",
             agn_log_lbol=Fixed(10.0),
             radio=True,
+            radio_sfr_mode="bell2003",
+            radio_agn_model="powerlaw",
             xray=True,
+            xray_model="yang20",
             radio_q_ir=Fixed(2.64),
         ),
     ),

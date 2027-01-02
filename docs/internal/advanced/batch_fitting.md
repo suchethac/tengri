@@ -207,7 +207,7 @@ model = SEDModel.build(
     observation=obs,
     sfh={'type': 'field'},
     dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'all_params': FREE},
-    neb={'type': 'cue', 'all_params': FREE},
+    neb={'type': 'cue', 'ionizing_combine': 'per_age', 'all_params': FREE},
     redshift=Fixed(7.5),  # fixed high-redshift
 )
 ```

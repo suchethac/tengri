@@ -51,7 +51,7 @@ class TestFIRRCDustCoupling2106:
                 observation=synthetic_tophat_obs,
                 sfh={"type": "const"},
                 dust_attenuation={"type": "none"},
-                radio={"sf": {"type": "bell2003"}},
+                radio={"agn": {"type": "powerlaw"}, "sf": {"type": "bell2003"}},
                 redshift=Fixed(0.1),
             )
 
@@ -65,7 +65,7 @@ class TestFIRRCDustCoupling2106:
                 observation=synthetic_tophat_obs,
                 sfh={"type": "const"},
                 dust_attenuation={"type": "none"},
-                radio={"sf": {"type": "bell2003_split"}},
+                radio={"agn": {"type": "powerlaw"}, "sf": {"type": "bell2003_split"}},
                 redshift=Fixed(0.1),
             )
 
@@ -83,7 +83,7 @@ class TestFIRRCDustCoupling2106:
                 observation=synthetic_tophat_obs,
                 sfh={"type": "const"},
                 dust_attenuation={"type": "none"},
-                radio={"sf": {"type": "delvecchio2021"}},
+                radio={"agn": {"type": "powerlaw"}, "sf": {"type": "delvecchio2021"}},
                 redshift=Fixed(0.1),
             )
 
@@ -101,7 +101,7 @@ class TestFIRRCDustCoupling2106:
                 observation=synthetic_tophat_obs,
                 sfh={"type": "const"},
                 dust_attenuation={"type": "none"},
-                radio={"sf": {"type": "mccheyne2022"}},
+                radio={"agn": {"type": "powerlaw"}, "sf": {"type": "mccheyne2022"}},
                 redshift=Fixed(0.1),
             )
 
@@ -166,7 +166,7 @@ class TestFIRRCDustCoupling2106:
                 "law": "calzetti",
             },
             dust_emission={"type": "dale2014_cigale"},
-            radio={"sf": {"type": "bell2003"}},
+            radio={"agn": {"type": "powerlaw"}, "sf": {"type": "bell2003"}},
             redshift=Fixed(0.1),
         )
         assert model is not None
@@ -195,7 +195,7 @@ class TestFIRRCDustCoupling2106:
                 "law": "calzetti",
             },
             dust_emission={"type": "dale2014_cigale"},
-            radio={"sf": {"type": "delvecchio2021"}},
+            radio={"agn": {"type": "powerlaw"}, "sf": {"type": "delvecchio2021"}},
             redshift=Fixed(0.1),
         )
         assert model is not None
@@ -224,7 +224,7 @@ class TestFIRRCDustCoupling2106:
                 "law": "calzetti",
             },
             dust_emission={"type": "dale2014_cigale"},
-            radio={"sf": {"type": "mccheyne2022"}},
+            radio={"agn": {"type": "powerlaw"}, "sf": {"type": "mccheyne2022"}},
             redshift=Fixed(0.1),
         )
         assert model is not None
@@ -253,7 +253,10 @@ class TestFIRRCDustCoupling2106:
                 "law": "calzetti",
             },
             dust_emission={"type": "dale2014_cigale"},
-            radio={"sf": {"type": "delvecchio2021", "delv_q0": Uniform(2.4, 3.1)}},
+            radio={
+                "agn": {"type": "powerlaw"},
+                "sf": {"type": "delvecchio2021", "delv_q0": Uniform(2.4, 3.1)},
+            },
             redshift=Fixed(0.1),
         )
         assert "radio_delv_q0" in model.spec.free_params

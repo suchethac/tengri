@@ -141,10 +141,11 @@ class TestDustCF00Crossval:
             # tengri (old stars, 10 Gyr)
             wavs = jnp.array([5500.0])
             ages = jnp.array([1e10])
+            younger_10Gyr = (ages < 1.0e7).astype(float)
             trans_ds = float(
                 two_component_dust(
                     wavs,
-                    ages,
+                    younger_10Gyr,
                     0.0,
                     tau_v2,
                     law_bc="power_law",
@@ -183,10 +184,11 @@ class TestDustCF00Crossval:
 
         # tengri
         ages = jnp.array([5e9])  # 5 Gyr
+        younger_5Gyr = (ages < 1.0e7).astype(float)
         trans_ds = np.asarray(
             two_component_dust(
                 jnp.array(test_wavs),
-                ages,
+                younger_5Gyr,
                 0.0,
                 tau_v2,
                 law_bc="power_law",
@@ -225,10 +227,11 @@ class TestDustCF00Crossval:
 
         # tengri: young star (1 Myr) should have tau_eff ~ tau_v1 + tau_v2
         ages = jnp.array([1e6])  # 1 Myr
+        younger_1myr = (ages < 1.0e7).astype(float)
         trans_ds = float(
             two_component_dust(
                 jnp.array([5500.0]),
-                ages,
+                younger_1myr,
                 tau_v1,
                 tau_v2,
                 law_bc="power_law",

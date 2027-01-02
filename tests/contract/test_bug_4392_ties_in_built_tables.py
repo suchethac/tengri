@@ -102,6 +102,7 @@ def test_a_map_fit_recovers_a_tied_depth(ssp):
 def test_the_nebular_grid_follows_gas_metallicity_tied_to_stellar(ssp):
     params = dict(
         nebular="cue",
+        cue_ionizing_combine="per_age",
         met_logzsol=Uniform(-1.0, 0.2),
         dust_tau_bc=Fixed(0.0),
         dust_tau_diff=Fixed(0.0),
@@ -156,6 +157,7 @@ def test_the_constructor_checks_read_the_source():
         mean_sfh_type="const",
         redshift=Fixed(0.1),
         xray=True,
+        xray_model="yang20",
         xray_gamma_agn="dust_tau_bc",
         dust_tau_bc=Uniform(1.5, 2.2),
     )
@@ -165,6 +167,7 @@ def test_the_constructor_checks_read_the_source():
             mean_sfh_type="const",
             redshift=Fixed(0.1),
             xray=True,
+            xray_model="yang20",
             xray_gamma_agn="met_logzsol",
             met_logzsol=Uniform(-1.0, 0.2),
         )
@@ -201,6 +204,7 @@ def test_a_parameter_the_grid_holds_is_counted_through_its_tie():
         mean_sfh_type="const",
         redshift=Fixed(0.1),
         nebular="cue",
+        cue_ionizing_combine="per_age",
         gas_logn="dust_tau_bc",
         dust_tau_bc=Uniform(1.0, 3.0),
     )
@@ -234,6 +238,7 @@ def test_the_diffuse_gas_fraction_follows_its_source(ssp, approx):
     """A tied fraction read as 0 turns the diffuse-gas evaluation off for the whole model."""
     params = dict(
         nebular="cue",
+        cue_ionizing_combine="per_age",
         neb_fesc=Uniform(0.0, 0.5),
         dust_tau_bc=Fixed(0.0),
         dust_tau_diff=Fixed(0.0),

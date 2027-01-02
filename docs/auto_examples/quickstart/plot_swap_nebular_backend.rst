@@ -83,6 +83,7 @@ Reference: Li+2025 (Cue emulator; arXiv:2405.04598).
         dust_attenuation=dust,
         neb={
             "type": "cue",
+            "ionizing_combine": "per_age",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "neb_logU": tengri.Fixed(-2.5),
             "neb_logZ_gas": tengri.Fixed(-0.3),

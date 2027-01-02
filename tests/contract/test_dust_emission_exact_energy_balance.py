@@ -83,7 +83,11 @@ def _integral_over_l_ir(dust_type: str) -> float:
     model = tengri.SEDModel.build(
         _ssp(),
         sfh={"all_params": tengri.Fixed(tengri.DEFAULT)},
-        dust_attenuation={"law": "calzetti", "all_params": tengri.Fixed(tengri.DEFAULT)},
+        dust_attenuation={
+            "type": "two_component",
+            "law": "calzetti",
+            "all_params": tengri.Fixed(tengri.DEFAULT),
+        },
         dust_emission={"type": dust_type, "all_params": tengri.Fixed(tengri.DEFAULT)},
         redshift=tengri.Fixed(0.0),
     )

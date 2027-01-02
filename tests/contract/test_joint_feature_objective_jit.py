@@ -191,7 +191,7 @@ def test_desi_joint_phot_lines_dn4000_objective(ssp_data_fsps):
                     "all_params": Fixed(DEFAULT),
                     "tau_diff": Uniform(0.0, 2.0),
                 },
-                neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+                neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
                 redshift=Fixed(0.1),
                 approx=WavePrecomp(),
             )

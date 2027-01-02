@@ -21,7 +21,7 @@ _NA_LINE = "LyC reprocessed by: n/a (no young/old split)"
 
 def _build_wg00(ssp, obs, *, neb_type="none", **dust_extra):
     neb = (
-        {"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)}
+        {"type": "cue", "ionizing_combine": "per_age", "all_params": tengri.Fixed(tengri.DEFAULT)}
         if neb_type == "cue"
         else {"type": "none"}
     )

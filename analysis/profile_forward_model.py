@@ -25,6 +25,9 @@ from tengri.sps.dsps_wrapper import (
     interpolate_metallicity,
 )
 
+# Birth-cloud age threshold (10 Myr) for younger-fraction calculations.
+_BIRTH_CLOUD_AGE_YR = 1.0e7
+
 print("Loading SSP data and filters...")
 ssp = load_ssp_data("data/ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5")
 obs = Observation(
@@ -52,6 +55,8 @@ model = SEDModel.build(ssp_data=ssp, observation=obs, **groups)
 spec = model.spec
 params = spec.sample(jax.random.PRNGKey(42))
 p = model._get_internal_params(params)
+# Younger fraction for birth-cloud attenuation (10 Myr)
+younger = (model.ssp_ages_yr < _BIRTH_CLOUD_AGE_YR).astype(float)
 
 N = 200
 
@@ -99,7 +104,7 @@ t_dust_pl, dust_pl = bench(
     "Dust PL",
     lambda: two_component_dust(
         ssp.ssp_wave,
-        model.ssp_ages_yr,
+        younger,
         p["tau_bc"],
         p["tau_diff"],
         law_bc="power_law",
@@ -114,7 +119,7 @@ t_dust_cal, dust_cal = bench(
     "Dust Calz",
     lambda: two_component_dust(
         ssp.ssp_wave,
-        model.ssp_ages_yr,
+        younger,
         p["tau_bc"],
         p["tau_diff"],
         law_bc="calzetti",
@@ -129,7 +134,7 @@ t_dust_kc, _ = bench(
     "Dust KC",
     lambda: two_component_dust(
         ssp.ssp_wave,
-        model.ssp_ages_yr,
+        younger,
         p["tau_bc"],
         p["tau_diff"],
         law_bc="kriek_conroy",
@@ -144,7 +149,7 @@ t_dust_smc, _ = bench(
     "Dust SMC",
     lambda: two_component_dust(
         ssp.ssp_wave,
-        model.ssp_ages_yr,
+        younger,
         p["tau_bc"],
         p["tau_diff"],
         law_bc="smc",

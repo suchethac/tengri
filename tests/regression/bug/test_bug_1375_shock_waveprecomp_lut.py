@@ -52,7 +52,7 @@ def _build(ssp, obs, *, shock, approx, tau_bc=0.5):
         approx=approx,
     )
     if shock:
-        kwargs["shock"] = {"frac": SHOCK_FRAC}
+        kwargs["shock"] = {"type": "mappings", "frac": SHOCK_FRAC}
     return SEDModel.build(**kwargs)
 
 

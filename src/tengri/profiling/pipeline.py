@@ -28,6 +28,9 @@ import jax.numpy as jnp
 
 from tengri.profiling.timers import _sync, bench
 
+#: Age at which a birth cloud disperses [yr]; sets which SSP nodes the timed screen covers.
+_BIRTH_CLOUD_AGE_YR = 1.0e7
+
 # ── Data containers ───────────────────────────────────────────────
 
 
@@ -247,12 +250,13 @@ def _profile_exact_path(model, params, n: int = 200) -> PipelineReport:
         tau_diff=p["tau_diff"],
     )
 
+    younger = (model.ssp_ages_yr < _BIRTH_CLOUD_AGE_YR).astype(float)
     steps.append(
         _time_step(
             "dust_attenuation",
             lambda: two_component_dust(
                 model.ssp_data.ssp_wave,
-                model.ssp_ages_yr,
+                younger,
                 p["tau_bc"],
                 p["tau_diff"],
                 law_bc=getattr(model, "_dust_law_bc", "power_law"),
@@ -265,7 +269,7 @@ def _profile_exact_path(model, params, n: int = 200) -> PipelineReport:
     )
     dust = two_component_dust(
         model.ssp_data.ssp_wave,
-        model.ssp_ages_yr,
+        younger,
         p["tau_bc"],
         p["tau_diff"],
         law_bc=getattr(model, "_dust_law_bc", "power_law"),

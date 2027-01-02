@@ -180,6 +180,7 @@ class TestToGroupsRoundtrip:
                 "all_params": Fixed(DEFAULT),
             },
             agn={
+                "type": "composable",
                 "disc": {"type": "powerlaw", "all_params": FREE},
                 "torus": {"type": "simple", "all_params": Fixed(DEFAULT)},
                 "nlr": {"type": "analytic"},
@@ -448,7 +449,7 @@ class TestToGroupsStructuralSettings:
         """nebular type is preserved."""
         original = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.1),
         )
         result = original.to_groups()
@@ -554,7 +555,7 @@ class TestWildcardEmissionIdempotence:
                     "all_params": FREE,
                 },
                 dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-                neb={"type": "cue", "all_params": FREE},
+                neb={"type": "cue", "ionizing_combine": "per_age", "all_params": FREE},
                 igm={"type": "inoue14", "all_params": Fixed(DEFAULT)},
                 # 'composable', not the removed toy model 'simple': a block name
                 # at the agn top level is refused at build time (R37). The
@@ -754,7 +755,12 @@ class TestOptionalCueParameterRoundTrip:
     def test_optional_cue_parameter_round_trips(self, name, prior):
         spec = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), name: prior},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": Fixed(DEFAULT),
+                name: prior,
+            },
             redshift=Fixed(0.1),
         )
         rebuilt = parse_groups(**spec.to_groups())

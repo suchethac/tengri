@@ -111,7 +111,7 @@ def _build(approx, index_data):
                 "law": "calzetti",
                 "all_params": Fixed(DEFAULT),
             },
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.05),
             approx=approx,
         )

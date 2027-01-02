@@ -93,6 +93,7 @@ def test_changed_inputs_miss(
         n_z=7,
         z_max=2.0,
         apply_igm=True,
+        igm_model="inoue14",
         convention=FilterConvention.BESSELL,
     )
     pc.precompute_photometry_ztable(
@@ -101,6 +102,33 @@ def test_changed_inputs_miss(
 
     assert len(counting_compute) == 4, "different z grid / flags / filters must recompute"
     assert len(list(tmp_path.glob("ztable_*.npz"))) == 4
+
+
+def test_igm_model_is_part_of_the_key_only_when_igm_is_applied(
+    synthetic_ssp_wide, tophat_filters, tmp_path, monkeypatch, counting_compute
+):
+    """Two IGM models never share a table; without IGM the name changes nothing."""
+    monkeypatch.setenv("TENGRI_PRECOMP_CACHE_DIR", str(tmp_path))
+    monkeypatch.delenv("TENGRI_DISABLE_PRECOMP_CACHE", raising=False)
+    fw, ft = tophat_filters
+
+    def build(apply_igm, igm_model):
+        pc.precompute_photometry_ztable(
+            synthetic_ssp_wide,
+            fw,
+            ft,
+            n_z=7,
+            z_max=2.0,
+            apply_igm=apply_igm,
+            igm_model=igm_model,
+            convention=FilterConvention.BESSELL,
+        )
+        return len(counting_compute)
+
+    assert build(True, "inoue14") == 1
+    assert build(True, "asada25") == 2, "another IGM model must recompute"
+    assert build(False, "inoue14") == 3
+    assert build(False, "asada25") == 3, "IGM off: the model name must not matter"
 
 
 def test_disable_env_bypasses_cache(

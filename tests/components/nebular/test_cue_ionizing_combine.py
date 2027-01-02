@@ -24,7 +24,7 @@ from tengri import DEFAULT, Fixed
 from tengri.components.lyc import LYMAN_LIMIT_AA
 from tengri.components.nebular.cue import CueBackend, per_age_log_qion
 from tengri.components.nebular.ionizing_spectrum import IONSPEC_NAMES
-from tengri.config.exceptions import ConfigError
+from tengri.config.exceptions import ConfigError, ParameterError
 from tengri.parameters.groups import parse_groups
 from tests._cue_lnu import cue_log_nion, cue_population_kwargs
 from tests._old_lyc_ssp import FSPS_PRSC, ssp_with_old_lyc
@@ -163,7 +163,7 @@ def test_group_q_h_sums_to_composite_total(mode):
 
 
 def test_default_is_per_age_and_composite_is_selectable():
-    neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
+    neb = {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
     spec = parse_groups(
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)}, neb=neb, redshift=Fixed(0.1)
     )
@@ -176,9 +176,17 @@ def test_default_is_per_age_and_composite_is_selectable():
     assert composite.cue_ionizing_combine == "composite"
 
 
-@pytest.mark.parametrize("value", ["young", "Composite", None, 3])
-def test_bad_ionizing_combine_is_refused(value):
-    with pytest.raises(ConfigError, match="ionizing_combine"):
+@pytest.mark.parametrize(
+    "value, error",
+    [
+        ("young", ConfigError),
+        ("Composite", ConfigError),
+        (None, ParameterError),
+        (3, ConfigError),
+    ],
+)
+def test_bad_ionizing_combine_is_refused(value, error):
+    with pytest.raises(error, match="ionizing_combine"):
         parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             neb={"type": "cue", "all_params": Fixed(DEFAULT), "ionizing_combine": value},

@@ -60,13 +60,16 @@ def test_the_hr_wne_grid_has_a_bare_twin():
 def test_wne_grid_with_a_twin_and_cue_is_built_on_the_bare_twin():
     # Main: the hr name does not exist there (stubbed in the scratch check), and the
     # assertion below is the one a regression of the swap would break.
-    model = _build(tengri.load_ssp(HR_WNE), neb={"type": "cue"})
+    model = _build(tengri.load_ssp(HR_WNE), neb={"type": "cue", "ionizing_combine": "per_age"})
     assert model.ssp_data.nebular == "bare"
     assert model.ssp_data.source == "ssp_mist_c3k_hr_chabrier_noNE"
 
 
 def test_default_ssp_with_cue_is_built_on_the_bare_twin():
-    model = _build(tengri.load_ssp("mist_c3k_hr_chabrier_wNE"), neb={"type": "cue"})
+    model = _build(
+        tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
+        neb={"type": "cue", "ionizing_combine": "per_age"},
+    )
     assert model.ssp_data.nebular == "bare"
 
 
@@ -86,7 +89,7 @@ def test_twinless_wne_grid_with_cue_is_still_refused():
 
     assert TWINLESS_WNE not in _BARE_TWIN_OF_WNE
     with pytest.raises(CueWNESSPError):
-        _build(tengri.load_ssp(TWINLESS_WNE), neb={"type": "cue"})
+        _build(tengri.load_ssp(TWINLESS_WNE), neb={"type": "cue", "ionizing_combine": "per_age"})
 
 
 def test_twinless_wne_grid_with_none_warns_that_the_emission_stays():
@@ -138,7 +141,9 @@ def _synthetic_wne(source=""):
     )
 
 
-@pytest.mark.parametrize("neb", [{"type": "cue"}, {"type": "cb19"}, {"type": "cloudy"}])
+@pytest.mark.parametrize(
+    "neb", [{"type": "cue", "ionizing_combine": "per_age"}, {"type": "cb19"}, {"type": "cloudy"}]
+)
 def test_synthetic_wne_flagged_grid_is_not_swapped(neb):
     # Only the hosted file, matched by name, is swapped. A grid that carries the nebular
     # flag but is not the hosted wNE file keeps the twinless behavior (the backend's own
@@ -163,6 +168,6 @@ def test_hosted_wne_pairs_with_its_twin_under_float32():
     # check must accept the cast (test_chevallard13_plumbing::test_float32_matches_float64).
     wne = tengri.load_ssp(HR_WNE)
     with jax.enable_x64(False):
-        twin = resolve_nebular_grid(wne, {"type": "cue"})
+        twin = resolve_nebular_grid(wne, {"type": "cue", "ionizing_combine": "per_age"})
     assert twin.nebular == "bare"
     assert twin.source == "ssp_mist_c3k_hr_chabrier_noNE"

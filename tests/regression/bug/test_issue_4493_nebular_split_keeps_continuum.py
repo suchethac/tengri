@@ -54,7 +54,10 @@ _SPLIT_BACKENDS = sorted(
     if cls.supports_split_sed and not _withheld(name)
 )
 #: Build options where the grammar needs more than the class's ``config_name``.
-_NEB_GROUP = {"cloudy_grid": {"type": "cloudy"}}
+_NEB_GROUP = {
+    "cue": {"type": "cue", "ionizing_combine": "per_age"},
+    "cloudy_grid": {"type": "cloudy"},
+}
 _DATA_FILE = {"cue": CUE_WEIGHTS, "cloudy_grid": CLOUDY_GRID_MIST}
 
 

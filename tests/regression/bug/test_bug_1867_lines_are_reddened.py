@@ -17,9 +17,8 @@ This is #313 reappearing on the surface that replaced the one #313 fixed.
 #313's own guard (``test_bug_a_nebular_surface.py``) never caught it because
 its fixture pointed at ``data/ssp_prsc_miles_chabrier_noNE.h5``, a filename
 that does not exist, so it skipped unconditionally on every checkout
-including CI. This module resolves the grid through ``tengri.load_ssp()``
-instead — the same grid ``download_ssp()`` fetches — so it runs wherever the
-default grid is present.
+including CI. This module loads mist_c3k_hr_chabrier_wNE
+through ``tengri.load_ssp``, so it runs wherever that grid is present.
 
 The suite is built so it cannot pass vacuously. Both controls come from the
 model's own code rather than from an assumption about the fixture:
@@ -115,7 +114,7 @@ def model(ssp_bare, observation):
             "tau_bc": Uniform(0.1, 1.0),
             "tau_diff": Uniform(0.1, 3.0),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.05),
     )
 
@@ -382,7 +381,7 @@ def test_every_public_line_surface_shares_one_screen(ssp_bare, observation, law)
             "tau_bc": Uniform(0.1, 1.0),
             "tau_diff": Uniform(0.1, 3.0),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.05),
     )
     params = dict(model.spec.sample(jax.random.PRNGKey(0)))

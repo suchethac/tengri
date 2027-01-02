@@ -550,7 +550,11 @@ class TestGateGroupBoolRejected:
         [
             ("radio", {"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw"}}, {}),
             ("xray", {"type": "simple"}, {}),
-            ("shock", {"type": "mappings"}, {"neb": {"type": "cue"}}),
+            (
+                "shock",
+                {"type": "mappings"},
+                {"neb": {"type": "cue", "ionizing_combine": "per_age"}},
+            ),
         ],
     )
     def test_dict_gate_group_activates_params(self, group, decl, extra):

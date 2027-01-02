@@ -58,7 +58,7 @@ _BASE = dict(
     redshift=Fixed(0.1),
 )
 
-_CUE = {"type": "cue", "all_params": Fixed(DEFAULT)}
+_CUE = {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
 
 _DUST_EMIT = {
     "type": "two_component",
@@ -79,7 +79,9 @@ _DUST_EMISSION = {"type": "dale2014", "all_params": Fixed(DEFAULT)}
 #: this defect.
 _MODELS = {
     "dust_free_cue": dict(dust_attenuation={"type": "none"}, neb=_CUE),
-    "dust_free_cue_shock": dict(dust_attenuation={"type": "none"}, neb=_CUE, shock={"frac": 0.1}),
+    "dust_free_cue_shock": dict(
+        dust_attenuation={"type": "none"}, neb=_CUE, shock={"type": "mappings", "frac": 0.1}
+    ),
     "dust_emitting_cue": dict(dust_attenuation=_DUST_EMIT, dust_emission=_DUST_EMISSION, neb=_CUE),
 }
 

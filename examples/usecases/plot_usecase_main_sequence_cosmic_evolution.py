@@ -158,7 +158,7 @@ def build_star_forming_model(z):
             "tau_diff": 0.0,
             "tau_bc": 0.0,
         },
-        neb={"type": "cue", "all_params": Fixed(tengri.DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(tengri.DEFAULT)},
         redshift=Fixed(z),
     )
 

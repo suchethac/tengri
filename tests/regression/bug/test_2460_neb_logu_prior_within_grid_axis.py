@@ -88,7 +88,7 @@ def _prsc_model(ssp, **neb_overrides):
 
 def _cue_model(ssp, **neb_overrides):
     obs = Observation(photometry=Photometry.from_names(["sdss_g"]))
-    neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
+    neb = {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
     neb.update(neb_overrides)
     return tengri.SEDModel.build(
         ssp_data=ssp,

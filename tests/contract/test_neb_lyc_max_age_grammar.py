@@ -20,7 +20,7 @@ pytestmark = pytest.mark.contract
 def _spec(**neb):
     return parse_groups(
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), **neb},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT), **neb},
         redshift=Fixed(0.1),
     )
 
@@ -51,7 +51,11 @@ def test_only_cue_accepts_the_key(neb_type):
     with pytest.raises(ConfigError, match="lyc_max_age_yr"):
         parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            neb={"type": neb_type, "lyc_max_age_yr": 1.0e8},
+            neb={
+                "type": neb_type,
+                **({"ionizing_combine": "per_age"} if neb_type == "cue" else {}),
+                "lyc_max_age_yr": 1.0e8,
+            },
             redshift=Fixed(0.1),
         )
 

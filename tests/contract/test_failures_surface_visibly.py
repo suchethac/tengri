@@ -215,7 +215,13 @@ def test_radio_without_dust_or_agn_warns_at_build():
 
     ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     with pytest.warns(AdvisoryWarning, match=r"L_ir.*L_agn_bol"):
-        build_components(ssp_data=ssp, use_radio=True, use_dust=False)
+        build_components(
+            ssp_data=ssp,
+            use_radio=True,
+            radio_sfr_mode="bell2003",
+            radio_agn_model="powerlaw",
+            use_dust=False,
+        )
 
 
 def test_radio_with_dust_publisher_is_silent_at_build():
@@ -225,7 +231,13 @@ def test_radio_with_dust_publisher_is_silent_at_build():
     ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        build_components(ssp_data=ssp, use_radio=True, use_dust=True)
+        build_components(
+            ssp_data=ssp,
+            use_radio=True,
+            radio_sfr_mode="bell2003",
+            radio_agn_model="powerlaw",
+            use_dust=True,
+        )
     assert not [
         w for w in caught if issubclass(w.category, AdvisoryWarning) and "L_ir" in str(w.message)
     ]

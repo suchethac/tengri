@@ -64,7 +64,12 @@ for met in met_logzsol:
                 "tau_diff": 0.0,
                 "tau_bc": 0.0,
             },
-            neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT), "logZ_gas": met},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+                "logZ_gas": met,
+            },
             redshift=tengri.Fixed(0.0),
         )
         params = dict(model.spec.sample(jax.random.PRNGKey(0)))

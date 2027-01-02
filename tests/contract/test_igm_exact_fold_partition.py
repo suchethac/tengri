@@ -229,9 +229,12 @@ def test_the_build_folds_a_cue_model_over_its_lyman_limit_partition(ssp, filters
         ssp_data=ssp,
         observation=tengri.Observation(photometry=Photometry.from_names(BANDS)),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(PROBE_Z),
-        igm={"type": IGM_MODEL, "all_params": Fixed(DEFAULT)},
+        igm={
+            "type": IGM_MODEL,
+            "all_params": Fixed(DEFAULT),
+        },
         approx=WavePrecomp(igm_fold="exact", n_subbands=K),
     )
     lut = model._build_component_chain()[0]._state.ssp_phot_lut

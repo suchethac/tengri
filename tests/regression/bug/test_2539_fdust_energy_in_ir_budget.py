@@ -169,7 +169,11 @@ def _build(
     tau: float = 1.0,
     neb_type: str = "cue",
 ) -> SEDModel:
-    neb: dict = {"type": neb_type, "all_params": Fixed(DEFAULT)}
+    neb: dict = {
+        "type": neb_type,
+        **({"ionizing_combine": "per_age"} if neb_type == "cue" else {}),
+        "all_params": Fixed(DEFAULT),
+    }
     if neb_type == "cue" and dust_type == "two_component" and lyc_reprocessed_by == "young":
         # Cue counts only the ages the 'young' split removes (<= t_birth_yr = 1e7): every
         # age with 'young' would double-count the old LyC and raises.
@@ -177,7 +181,10 @@ def _build(
     if neb_type != "none":
         neb["neb_fesc"] = Fixed(fesc)
         neb["neb_fdust_frac"] = FREE if free_fdust else Fixed(fdust)
-    dust: dict = {"type": dust_type, "all_params": Fixed(DEFAULT)}
+    dust: dict = {
+        "type": dust_type,
+        "all_params": Fixed(DEFAULT),
+    }
     if dust_type == "two_component":
         dust.update(
             law_bc="calzetti",
@@ -230,7 +237,11 @@ def _build_nodust(
     genuine grid-boundary effect of the tabulated model, not a #2539 defect),
     so a ``tau=0`` wg00 build is not a screen-transparent proxy.
     """
-    neb: dict = {"type": neb_type, "all_params": Fixed(DEFAULT)}
+    neb: dict = {
+        "type": neb_type,
+        **({"ionizing_combine": "per_age"} if neb_type == "cue" else {}),
+        "all_params": Fixed(DEFAULT),
+    }
     if neb_type == "cue" and young_split_cut:
         # The twin shares the dust model's Cue configuration: counting only the ages the
         # 'young' split removes (<= t_birth_yr = 1e7).
@@ -725,7 +736,11 @@ def _build_two_component_lut(
     ``needs_l_ir`` engages the WavePrecomp energy-balance LUT at all, #2539
     item 1) and an explicit ``approx``.
     """
-    neb: dict = {"type": neb_type, "all_params": Fixed(DEFAULT)}
+    neb: dict = {
+        "type": neb_type,
+        **({"ionizing_combine": "per_age"} if neb_type == "cue" else {}),
+        "all_params": Fixed(DEFAULT),
+    }
     if neb_type == "cue" and lyc_reprocessed_by == "young":
         # Cue counts only the ages the 'young' split removes (<= t_birth_yr = 1e7).
         neb["lyc_max_age_yr"] = 1.0e7

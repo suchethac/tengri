@@ -156,6 +156,7 @@ def test_grammar_activates_shock(synthetic_ssp_wide, synthetic_tophat_obs):
         synthetic_ssp_wide,
         synthetic_tophat_obs,
         shock={
+            "type": "mappings",
             "norm": "frac",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "frac": tengri.Fixed(0.3),
@@ -172,6 +173,7 @@ def test_grammar_explicit_priors_free_shock_params(synthetic_ssp_wide, synthetic
         synthetic_ssp_wide,
         synthetic_tophat_obs,
         shock={
+            "type": "mappings",
             "norm": "frac",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "frac": tengri.Uniform(0.0, 0.9),
@@ -195,6 +197,7 @@ def test_norm_enters_compile_signature(synthetic_ssp_wide, synthetic_tophat_obs)
         synthetic_ssp_wide,
         synthetic_tophat_obs,
         shock={
+            "type": "mappings",
             "norm": "frac",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "frac": tengri.Fixed(0.3),
@@ -204,6 +207,7 @@ def test_norm_enters_compile_signature(synthetic_ssp_wide, synthetic_tophat_obs)
         synthetic_ssp_wide,
         synthetic_tophat_obs,
         shock={
+            "type": "mappings",
             "norm": "lhalpha",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "log_lhalpha": tengri.Fixed(41.0),
@@ -217,7 +221,11 @@ def test_invalid_norm_raises(synthetic_ssp_wide, synthetic_tophat_obs):
         _build(
             synthetic_ssp_wide,
             synthetic_tophat_obs,
-            shock={"norm": "bogus", "all_params": tengri.Fixed(tengri.DEFAULT)},
+            shock={
+                "type": "mappings",
+                "norm": "bogus",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
         )
 
 
@@ -228,6 +236,7 @@ def test_shock_group_round_trips(synthetic_ssp_wide, synthetic_tophat_obs):
         synthetic_ssp_wide,
         synthetic_tophat_obs,
         shock={
+            "type": "mappings",
             "norm": "lhalpha",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "log_lhalpha": tengri.Uniform(38.0, 44.0),
@@ -267,6 +276,7 @@ def test_shock_composes_in_component_chain(synthetic_ssp_wide, synthetic_tophat_
         synthetic_tophat_obs,
         neb={"type": "none"},
         shock={
+            "type": "mappings",
             "norm": "frac",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             # FREE (#2296): the test's whole point is comparing two explicit
@@ -291,6 +301,7 @@ def test_shock_and_photoionized_are_independent(synthetic_ssp_wide, synthetic_to
         synthetic_tophat_obs,
         neb={"type": "ssp"},  # baked-in photoionized (no external grid needed)
         shock={
+            "type": "mappings",
             "norm": "frac",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             # FREE (#2296): compared at two explicit values below, so a Fixed
@@ -327,6 +338,7 @@ def test_grammar_matches_low_level_shock_flag(synthetic_ssp_wide, synthetic_toph
         synthetic_tophat_obs,
         neb={"type": "none"},
         shock={
+            "type": "mappings",
             "norm": "frac",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "frac": tengri.Fixed(0.6),
@@ -338,6 +350,7 @@ def test_grammar_matches_low_level_shock_flag(synthetic_ssp_wide, synthetic_toph
         redshift=0.1,
         dust_model="off",
         shock=True,
+        shock_model="mappings",
         shock_norm="frac",
         shock_frac=0.6,
         shock_velocity=350.0,
@@ -370,6 +383,7 @@ def test_absolute_knob_composes_via_grammar(synthetic_ssp_wide, synthetic_tophat
         synthetic_tophat_obs,
         neb={"type": "none"},
         shock={
+            "type": "mappings",
             "norm": "lhalpha",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "log_lhalpha": tengri.Fixed(41.0),
@@ -405,7 +419,11 @@ def test_exact_nebular_without_shock_publishes_no_sed_shock(
         ssp_data=synthetic_ssp_wide,
         observation=synthetic_tophat_obs,
         sfh={"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT)},
-        neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": tengri.Fixed(tengri.DEFAULT),
+        },
         dust_attenuation=dust,
         redshift=tengri.Fixed(0.1),
     )

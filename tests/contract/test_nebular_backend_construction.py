@@ -82,7 +82,15 @@ def _nebular_component(model):
 
 @pytest.mark.parametrize("mode, fixture, config, cls", _BUILDABLE)
 def test_built_model_names_its_backend(request, mode, fixture, config, cls):
-    neb = {"type": "ssp"} if mode == "ssp" else {"type": mode, "all_params": Fixed(DEFAULT)}
+    neb = (
+        {"type": "ssp"}
+        if mode == "ssp"
+        else {
+            "type": mode,
+            **({"ionizing_combine": "per_age"} if mode == "cue" else {}),
+            "all_params": Fixed(DEFAULT),
+        }
+    )
     model = _build(request.getfixturevalue(fixture), neb)
 
     component = _nebular_component(model)

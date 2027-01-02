@@ -80,7 +80,11 @@ def _no_agn(ssp, obs):
 
 def _skirtor(ssp, obs):
     """SKIRTOR torus, every parameter pinned so `params = {}` is complete."""
-    return _build(ssp, obs, agn={"torus": {"type": "skirtor"}, "all_params": Fixed(DEFAULT)})
+    return _build(
+        ssp,
+        obs,
+        agn={"type": "composable", "torus": {"type": "skirtor"}, "all_params": Fixed(DEFAULT)},
+    )
 
 
 # ── _template_data_for_jit() contract ────────────────────────────────────────

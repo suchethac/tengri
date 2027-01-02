@@ -14,14 +14,13 @@ never set for pytest.
 
 from __future__ import annotations
 
-import warnings
-
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
 from tengri.components.agn.grahsp import GRAHSPSEDComponent, GRAHSPSEDComponentConfig
+from tengri.config.exceptions import ParameterError
 from tengri.protocols.component import ForwardState
 
 pytestmark = pytest.mark.regression_bug
@@ -126,18 +125,16 @@ def test_sed_scales_linearly_with_l5100():
         assert up[key] - base[key] == pytest.approx(2.0, abs=1e-12)
 
 
-def test_retired_linear_l5100_name_warns_and_is_translated():
-    """The linear ``agn_grahsp_l5100`` still works for the deprecation period, with a warning."""
+def test_retired_linear_l5100_name_raises():
+    """The linear ``agn_grahsp_l5100`` name is rejected in favor of the log name."""
     comp = GRAHSPSEDComponent()
     templates = comp.precompute()
     point = {k: 0.5 * (lo + hi) for k, (lo, hi) in _box(comp).items()}
     new, sed_new = _apply(comp, templates, point, float32=False)
+    assert np.all(np.isfinite(sed_new))
+    assert all(np.isfinite(new[key]) for key in _LOG_KEYS)
     legacy = {k: v for k, v in point.items() if k != "agn_grahsp_log_l5100"}
     legacy["agn_grahsp_l5100"] = 10.0 ** point["agn_grahsp_log_l5100"]
-    with pytest.warns(DeprecationWarning, match="agn_grahsp_log_l5100"):
-        old, sed_old = _apply(comp, templates, legacy, float32=False)
-    np.testing.assert_allclose(sed_old, sed_new, rtol=1e-12)
-    assert old["log_L_agn_bol"] == pytest.approx(new["log_L_agn_bol"], abs=1e-12)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        _apply(comp, templates, point, float32=False)  # the new name is silent
+    for params in (legacy, {**point, **legacy}):  # alone, and beside the log name
+        with pytest.raises(ParameterError, match="agn_grahsp_log_l5100"):
+            _apply(comp, templates, params, float32=False)

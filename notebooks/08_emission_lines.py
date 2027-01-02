@@ -88,7 +88,7 @@ COMMON = dict(
     sfh_tsnorm_skew=Fixed(0.1),
     sfh_tsnorm_trunc=Fixed(T_COSMIC),
     dust_slope=Fixed(-0.7),
-    nebular_cue=True,
+    nebular_cue=True, cue_ionizing_combine="per_age",
     redshift=Fixed(Z_REF),
 )
 GALAXY_KW = {
@@ -347,7 +347,7 @@ SWEEP_KW = dict(
     dust_slope=Fixed(-0.7),
     neb_logU=Uniform(-3.5, -1.0),
     neb_logZ_gas=Uniform(-1.9, 0.25),  # overridden per point below
-    nebular_cue=True,
+    nebular_cue=True, cue_ionizing_combine="per_age",
     redshift=Fixed(Z_REF),
 )
 spec_sweep = Parameters(**SWEEP_KW)

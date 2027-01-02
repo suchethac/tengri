@@ -137,6 +137,7 @@ def young_cue_model(ssp_fsps_chabrier):
         },
         neb={
             "type": "cue",
+            "ionizing_combine": "per_age",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "neb_logU": -2.5,
             "neb_fesc": 0.0,
@@ -297,7 +298,11 @@ def test_sed_additivity():
         sfh=sfh_cfg,
         dust_attenuation=dust_attenuation_cfg,
         dust_emission=dust_emission_cfg,
-        neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": tengri.Fixed(tengri.DEFAULT),
+        },
         redshift=tengri.Fixed(0.05),
     )
 

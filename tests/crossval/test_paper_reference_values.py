@@ -244,10 +244,10 @@ class TestMahadevan1997:
         The combined ADAF + outer-disc SED must peak well into the infrared
         (λ > 1 μm = 1e4 Å), never in the UV/optical (λ < 4000 Å).
         """
-        from tengri.components.agn.disc import adaf_disc
+        from tengri.components.agn.adaf import adaf_spectrum
 
         wave = jnp.geomspace(1e4, 1e10, 2000)
-        l_nu = adaf_disc(wave, agn_log_lbol=10.0, agn_log_mbh=8.0)
+        l_nu = adaf_spectrum(wave, agn_log_lbol=10.0, agn_log_mbh=8.0)
         peak_wave = float(wave[jnp.argmax(l_nu)])
 
         # ADAF + outer disc SED must peak in the infrared (λ > 1 μm), not UV/optical.
@@ -257,50 +257,51 @@ class TestMahadevan1997:
             f"not UV/optical. Standard thin disc peaks in UV; ADAF must not."
         )
 
-    @pytest.mark.xfail(
-        strict=False,
-        reason="#1728 category B: both synchrotron peaks saturate at the 1e7 A grid edge "
-        "(lambda_peak identical for M_BH=1e7 and 1e9) — grid range or missing peak "
-        "physics, awaiting adjudication",
-    )
-    @pytest.mark.owner_blocked
     def test_bh_mass_shifts_synchrotron_peak(self):
-        """Mahadevan 1997 Eq. 24: ν_peak ∝ M_BH^{-1/2} — higher M_BH → longer radio λ.
+        """Mahadevan 1997 Eqs. 21-22: a heavier black hole peaks at longer wavelength.
 
-        The ADAF synchrotron peak frequency scales as:
-            ν_peak = 1e12 * (M_BH / 10^8 Msun)^{-1/2} * ṁ^{1/2}  Hz
+        The self-absorbed synchrotron peak is at
 
-        So M_BH = 10^9 Msun must peak at λ ≈ 3 cm (10× longer than M_BH = 10^7 Msun).
-        This tests the adaf_disc code path (disc.py:1113) directly.
+            ν_peak ∝ x_M T_e² ṁ^(1/2) M_BH^(-1/2)
 
-        Uses a full-SED wavelength grid (X-ray to radio) so the internal normalization
-        is physically correct — adaf_disc normalizes over the passed wavelength array.
-        Outer disc is suppressed (r_tr ≈ ISCO) to isolate the ADAF synchrotron shape.
+        At fixed luminosity ṁ, T_e and x_M also change with mass, so from 10^7 to 10^9 Msun the
+        peak moves by about 5 times, not by the 10 times of M_BH^(-1/2) alone. Dividing those
+        three factors out of the spectrum's own peak must leave M_BH^(-1/2).
         """
-        import numpy as np
+        from tengri.components.agn import adaf
 
-        from tengri.components.agn.disc import adaf_disc
+        log_lbol, alpha, beta, delta = 10.0, 0.3, 0.5, 0.1
+        # 0.3 um to 10 cm; both peaks (0.03 and 0.14 mm) lie well inside.
+        wave = jnp.geomspace(3e3, 1e9, 8000)
 
-        # Wide grid (1 Å to 1 m) for correct SED normalization
-        wave_full = np.array(jnp.geomspace(1.0, 1e12, 8000))
+        def peak_and_reduced_frequency(log_mbh):
+            """Peak wavelength [A] and ν_peak / (x_M T_e² ṁ^(1/2)) of the spectrum."""
+            l_nu = adaf.adaf_spectrum(
+                wave,
+                agn_log_lbol=log_lbol,
+                agn_log_mbh=log_mbh,
+                agn_adaf_alpha=alpha,
+                agn_adaf_beta=beta,
+                agn_adaf_delta=delta,
+            )
+            i_peak = int(jnp.argmax(l_nu))
+            assert 0 < i_peak < wave.size - 1, "the peak must lie inside the wavelength grid"
+            m = 10.0**log_mbh
+            mdot = adaf._adaf_mdot_of_log_lbol(log_lbol, m, alpha, beta, delta, False)
+            t_e = adaf._adaf_electron_temperature(m, mdot, alpha, beta, delta)
+            x_m = adaf._adaf_x_m(t_e, m, mdot, alpha, beta)
+            peak = float(wave[i_peak])
+            return peak, 1.0 / peak / float(x_m * t_e**2 * mdot**0.5)
 
-        # Suppress outer disc (r_tr = 7 R_g ≈ ISCO) to isolate ADAF synchrotron
-        common = dict(agn_log_lbol=10.0, agn_log_ledd=-3.0, agn_r_tr=7.0)
-        l_low_mbh = np.array(adaf_disc(jnp.array(wave_full), agn_log_mbh=7.0, **common))
-        l_high_mbh = np.array(adaf_disc(jnp.array(wave_full), agn_log_mbh=9.0, **common))
-
-        # Identify radio/mm range (1 mm to 10 m = 1e7 to 1e11 Å) where synchrotron peaks
-        radio_mask = (wave_full >= 1e7) & (wave_full <= 1e11)
-        wave_radio = wave_full[radio_mask]
-
-        peak_low = wave_radio[np.argmax(l_low_mbh[radio_mask])]
-        peak_high = wave_radio[np.argmax(l_high_mbh[radio_mask])]
+        peak_low, reduced_low = peak_and_reduced_frequency(7.0)
+        peak_high, reduced_high = peak_and_reduced_frequency(9.0)
 
         assert peak_high > peak_low, (
-            f"Mahadevan 1997 Eq. 24: ν_peak ∝ M_BH^(-1/2), so M_BH=10^9 Msun must "
-            f"synchrotron-peak at longer λ than M_BH=10^7 Msun. "
+            f"M_BH=10^9 Msun must synchrotron-peak at longer λ than M_BH=10^7 Msun. "
             f"Got λ_peak(10^7 Msun)={peak_low:.2e} Å, λ_peak(10^9 Msun)={peak_high:.2e} Å"
         )
+        # 100 times the mass: a factor 10. One grid step is 0.16 %.
+        np.testing.assert_allclose(reduced_low / reduced_high, 10.0, rtol=5e-3)
 
 
 # ── 6. BARDEEN, PRESS & TEUKOLSKY 1972 — ISCO radius ──────────────

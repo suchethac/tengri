@@ -88,6 +88,7 @@ def _build_raw(ssp, obs, dust_attenuation: dict):
         },
         neb={
             "type": "cue",
+            "ionizing_combine": "per_age",
             "neb_fesc": Fixed(0.3),
             "neb_fdust_frac": Fixed(0.2),
             "all_params": Fixed(DEFAULT),
@@ -301,7 +302,9 @@ class TestNonDefaultEmission:
         from tengri.config.exceptions import ConfigError
 
         with pytest.raises(ConfigError, match="double-counts"):
-            self._groups({"type": "cue"}, lyc_reprocessed_by="young")
+            self._groups(
+                {"type": "cue", "ionizing_combine": "per_age"}, lyc_reprocessed_by="young"
+            )
 
 
 class TestLycEscapeGeometryKey:

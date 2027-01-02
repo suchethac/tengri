@@ -63,7 +63,7 @@ model_intrinsic = SEDModel.build(
     observation=obs,
     redshift=Fixed(z),
     sfh={"type": "tsnorm", "all_params": Fixed(DEFAULT), "peak_lbt_gyr": 0.3},
-    neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+    neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
 )
 print(f"Intrinsic model free params: {model_intrinsic.spec.free_params}")
 
@@ -102,7 +102,7 @@ model_dust = SEDModel.build(
         "tau_bc": 0.5,
     },
     dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-    neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+    neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
 )
 print(f"Dust model free params: {model_dust.spec.free_params}")
 

@@ -45,7 +45,10 @@ def _build(ssp, **extra):
 @pytest.mark.parametrize(
     "extra, expected",
     [
-        ({"neb": {"type": "cue", "all_params": Fixed(DEFAULT)}}, "cue"),
+        (
+            {"neb": {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}},
+            "cue",
+        ),
         (
             {
                 "neb": {"type": "none"},

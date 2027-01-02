@@ -25,8 +25,10 @@ identical set for both backends).
 Examples
 --------
 >>> from tengri import builders, FREE, Uniform
->>> builders.neb.cue(all_params=FREE, fesc=Uniform(0.0, 0.5))  # doctest: +SKIP
-{'type': 'cue', 'fesc': Uniform(...), 'other_params': FREE}
+>>> builders.neb.cue(ionizing_combine="per_age", all_params=FREE)  # doctest: +SKIP
+{'type': 'cue', 'ionizing_combine': 'per_age', 'all_params': FREE}
+>>> builders.neb.cue(ionizing_combine="per_age", fesc=Uniform(0.0, 0.5))  # doctest: +SKIP
+{'type': 'cue', 'ionizing_combine': 'per_age', 'fesc': Uniform(...), ...}
 """
 
 from __future__ import annotations
@@ -57,6 +59,8 @@ def _discover_params(variant: str) -> list[str]:
         "sfh": {"type": "dpl"},
         "neb": {"type": introspect_variant, WILDCARD_ALIAS: FREE},
     }
+    if introspect_variant == "cue":
+        recipe["neb"]["ionizing_combine"] = "per_age"  # any combination has the same parameters
     records = recipe_parameters(recipe, free_only=False)
     return [
         short_form(rec.name, prefixes=_PREFIXES)
@@ -74,6 +78,7 @@ def _populate_factories() -> dict[str, Callable[..., dict]]:
             qualname_prefix="tengri.builders.neb",
             module_name="tengri.builders.neb",
             short_doc=f"Nebular emission backend: {variant!r}.",
+            choices=("ionizing_combine",) if variant == "cue" else (),
         )
     return factories
 

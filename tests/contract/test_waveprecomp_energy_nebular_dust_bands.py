@@ -63,7 +63,7 @@ def ssp(ssp_data_fsps):
     return ssp_data_fsps
 
 
-NEB = {"neb": {"type": "cue", "all_params": Fixed(DEFAULT)}}
+NEB = {"neb": {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}}
 DUST = {
     "dust_attenuation": {
         "type": "two_component",

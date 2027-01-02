@@ -103,7 +103,7 @@ Understanding model structure through parameter provenance tags
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "tau_bc": 0.5,  # [user] override on a Fixed(DEFAULT) wildcard
         },
-        neb={"type": "cue"},  # All defaults
+        neb={"type": "cue", "ionizing_combine": "per_age"},  # All defaults
         redshift=tengri.Fixed(0.05),  # [user]
     )
 

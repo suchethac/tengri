@@ -173,7 +173,9 @@ def _build(
 ):
     """Build the #2439 model shape: delayed SFH, Cue nebular, optional dust/IGM."""
     neb_group: dict = (
-        {"type": "cue", "all_params": Fixed(DEFAULT)} if nebular else {"type": "none"}
+        {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
+        if nebular
+        else {"type": "none"}
     )
     if nebular:
         if lyc_reprocessed_by == "young":
@@ -855,7 +857,12 @@ def _spec_build(ssp, z, approx, fesc=0.0, n_pix=40):
             "all_params": Fixed(DEFAULT),
         },
         met={"logzsol": 0.0, "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "neb_fesc": Fixed(float(fesc))},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "neb_fesc": Fixed(float(fesc)),
+        },
         dust_attenuation={"type": "none"},
         igm={"type": "none"},
         redshift=Fixed(float(z)),
@@ -1073,7 +1080,12 @@ class TestRealGridIssueRows:
         )
         neb_extra = {"lyc_max_age_yr": 1.0e7} if lyc_reprocessed_by == "young" else {}
         igm_group = (
-            {"type": "none"} if igm is None else {"type": igm, "all_params": Fixed(DEFAULT)}
+            {"type": "none"}
+            if igm is None
+            else {
+                "type": igm,
+                "all_params": Fixed(DEFAULT),
+            }
         )
         return SEDModel.build(
             ssp_data=real_ssp,
@@ -1088,6 +1100,7 @@ class TestRealGridIssueRows:
             met={"logzsol": 0.0, "all_params": Fixed(DEFAULT)},
             neb={
                 "type": "cue",
+                "ionizing_combine": "per_age",
                 "all_params": Fixed(DEFAULT),
                 "neb_fesc": Fixed(float(fesc)),
                 **neb_extra,

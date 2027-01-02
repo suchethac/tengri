@@ -102,7 +102,7 @@ def compute_sed_curves():
             "tau_bc": 0.8, "tau_diff": 0.3,
         },
         "dust_emission": {"type": "dale2014_cigale", "all_params": Fixed(DEFAULT), "alpha_dale": 2.2},
-        "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
+        "neb": {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         "agn": {
             "type": "composable", "all_params": Fixed(DEFAULT),
             "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT), "log_lbol": 10.5},

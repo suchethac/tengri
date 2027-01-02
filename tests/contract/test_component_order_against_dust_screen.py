@@ -41,7 +41,7 @@ DUST_NAME = {
 }
 
 SCREENED = {
-    "nebular": {"neb": {"type": "cue", "other_params": F}},
+    "nebular": {"neb": {"type": "cue", "ionizing_combine": "per_age", "other_params": F}},
     "shock": {
         "neb": {"type": "none"},
         "shock": {
@@ -72,7 +72,7 @@ SOURCE_SETTINGS = {
     },
     "radio": {
         "neb": {"type": "none"},
-        "radio": {"sf": {"type": "bell2003"}, "other_params": F},
+        "radio": {"agn": {"type": "powerlaw"}, "sf": {"type": "bell2003"}, "other_params": F},
     },
     "molecular": {"neb": {"type": "none"}, "molecular": {"h2": {"type": "powerlaw"}}},
     "igm": {"neb": {"type": "none"}, "igm": {"type": "inoue14"}},
