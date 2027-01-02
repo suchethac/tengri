@@ -109,12 +109,15 @@ def test_param_registers_with_nebular_fittable():
     import tengri
     from tengri.parameters.parameters import Parameters
 
-    p = Parameters(mean_sfh_type="dpl", nebular_cue=True)
+    p = Parameters(mean_sfh_type="dpl", nebular_cue=True, cue_ionizing_combine="per_age")
     assert "eline_sigma_kms" in p.all_params
     assert float(p.get_distribution("eline_sigma_kms").sample(jax.random.PRNGKey(0))) == 100.0
 
     p_free = Parameters(
-        mean_sfh_type="dpl", nebular_cue=True, eline_sigma_kms=tengri.Uniform(30.0, 300.0)
+        mean_sfh_type="dpl",
+        nebular_cue=True,
+        cue_ionizing_combine="per_age",
+        eline_sigma_kms=tengri.Uniform(30.0, 300.0),
     )
     assert "eline_sigma_kms" in p_free.free_params
 

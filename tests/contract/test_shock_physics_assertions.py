@@ -50,7 +50,7 @@ def _build_shock_dust_model():
             "tau_diff": 1.0,
         },
         neb={"type": "none"},
-        shock={"frac": FREE, "all_params": Fixed(DEFAULT)},
+        shock={"type": "mappings", "frac": FREE, "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.5),
         approx=WavePrecomp(),
     )
@@ -108,7 +108,7 @@ class TestShockAttenuationPhysics:
                 "tau_diff": 1.0,
             },
             neb={"type": "none"},
-            shock={"frac": FREE, "all_params": Fixed(DEFAULT)},
+            shock={"type": "mappings", "frac": FREE, "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.5),
             approx=WavePrecomp(),
         )
@@ -179,7 +179,7 @@ class TestShockAttenuationPhysics:
                 "tau_diff": 0.0,
             },
             neb={"type": "none"},
-            shock={"frac": FREE, "all_params": Fixed(DEFAULT)},
+            shock={"type": "mappings", "frac": FREE, "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.05),
         )
 
@@ -202,7 +202,7 @@ class TestShockAttenuationPhysics:
                 "tau_diff": 1.0,
             },
             neb={"type": "none"},
-            shock={"frac": FREE, "all_params": Fixed(DEFAULT)},
+            shock={"type": "mappings", "frac": FREE, "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.05),
         )
 
@@ -351,7 +351,7 @@ class TestShockAttenuationPhysics:
                 "tau_v": 1.0,
             },
             neb={"type": "none"},
-            shock={"frac": FREE, "all_params": Fixed(DEFAULT)},
+            shock={"type": "mappings", "frac": FREE, "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.5),
             approx=None,
         )
@@ -374,7 +374,7 @@ class TestShockAttenuationPhysics:
                 "tau_v": 1.0,
             },
             neb={"type": "none"},
-            shock={"frac": FREE, "all_params": Fixed(DEFAULT)},
+            shock={"type": "mappings", "frac": FREE, "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.5),
             approx=WavePrecomp(),
         )

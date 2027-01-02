@@ -1321,7 +1321,7 @@ def _validate_nebular_lines_in_spectrum(spec, observation) -> None:
     ``Spectroscopy(nebular_lines=False)`` subtracts
     ``nebular_line_frac * sed_nebular`` from the spectrum. That is the
     attenuated line light only when the Cue component publishes the fraction
-    (``neb={"type": "cue", "publish_line_fraction": True}``, DIG inactive) and
+    (``"publish_line_fraction": True`` in the ``neb`` group, DIG inactive) and
     the dust republishes the reddened ``sed_nebular``. Run by
     :meth:`SEDModel.__init__` so both :meth:`SEDModel.build` and direct
     construction refuse it.
@@ -1898,7 +1898,7 @@ def _validate_firrc_requires_dust(spec) -> None:
         return
 
     # Check if any FIRRC mode is active
-    sfr_mode = getattr(spec, "radio_sfr_mode", "bell2003")
+    sfr_mode = spec.radio_sfr_mode
     if sfr_mode not in ("bell2003", "bell2003_split", "delvecchio2021", "mccheyne2022"):
         return  # Non-FIRRC mode selected, no validation needed
 
@@ -2088,7 +2088,7 @@ def _validate_radio_q_total_support(spec) -> None:
     """
     if not getattr(spec, "radio", False):
         return
-    mode = getattr(spec, "radio_sfr_mode", "bell2003")
+    mode = spec.radio_sfr_mode
     if mode not in _TOTAL_Q_MODES:
         return
     if getattr(spec, "radio_include_freefree", None) is False:
@@ -2145,7 +2145,7 @@ def _validate_radio_firrc_domain(spec) -> None:
     """
     if not getattr(spec, "radio", False):
         return
-    mode = getattr(spec, "radio_sfr_mode", "bell2003")
+    mode = spec.radio_sfr_mode
     if mode not in ("delvecchio2021", "mccheyne2022"):
         return
     if getattr(spec, "radio_include_freefree", None) is False:
@@ -2253,9 +2253,7 @@ def _validate_dale2014_requires_no_sf_radio(spec) -> None:
         return  # Radio disabled, no conflict
 
     # Check if SF synchrotron is active (radio_sfr_mode != 'none')
-    # The default for radio_sfr_mode is 'bell2003', so if it exists and is not
-    # 'none', we have an active SF radio component
-    radio_sfr_mode = getattr(spec, "radio_sfr_mode", "bell2003")
+    radio_sfr_mode = spec.radio_sfr_mode
     if radio_sfr_mode == "none":
         return  # SF synchrotron is disabled (AGN-only), no conflict
 
@@ -5946,15 +5944,15 @@ class SEDModel(_ModelRuntime):
         if self._uses_radio:
             # Identity entries for radio_* now come from registry auto-derive
             # in _build_param_map (Step B).
-            self._radio_sfr_mode = getattr(spec, "radio_sfr_mode", "bell2003")
-            self._radio_agn_model = getattr(spec, "radio_agn_model", "powerlaw")
+            self._radio_sfr_mode = spec.radio_sfr_mode
+            self._radio_agn_model = spec.radio_agn_model
             self._radio_include_freefree = getattr(spec, "radio_include_freefree", None)
             self._radio_ir_window = getattr(spec, "radio_ir_window", None)
             self._radio_sf_nu_ref = getattr(spec, "radio_sf_nu_ref", None)
             self._radio_agn_loudness_ref = getattr(spec, "radio_agn_loudness_ref", "4400")
 
         self._uses_xray = getattr(spec, "xray", False)
-        self._xray_model = getattr(spec, "xray_model", "yang20")
+        self._xray_model = getattr(spec, "xray_model", "none")
         self._xray_alpha_ox_mode = getattr(spec, "xray_alpha_ox_mode", "delta")
 
         # ── Master rest-wavelength grid (issue #463) ─────────────────
@@ -6075,7 +6073,7 @@ class SEDModel(_ModelRuntime):
         # Composable-shock config (#851): normalization mode + categorical
         # MAPPINGS knobs, threaded to the ShockNebular component config.
         self._shock_norm = getattr(spec, "shock_norm", "frac")
-        self._shock_model = getattr(spec, "shock_model", "mappings")
+        self._shock_model = getattr(spec, "shock_model", "none")
         self._shock_abundance = getattr(spec, "shock_abundance", "solar")
         self._shock_component = getattr(spec, "shock_component", "combined")
 
@@ -7394,8 +7392,12 @@ class SEDModel(_ModelRuntime):
             new_spec = new_spec.with_fixed_value(name, float(value))
         if new_spec is self.spec:
             return self
+        return self._with_spec(new_spec)
+
+    def _with_spec(self, spec):
+        """Return a model with the same data and build settings on ``spec``."""
         return SEDModel(
-            new_spec,
+            spec,
             self.ssp_data,
             observation=self.observation,
             forward_dtype=str(self._forward_dtype),
@@ -9030,7 +9032,7 @@ class SEDModel(_ModelRuntime):
         ValueError
             If neither a nebular backend with lines nor a line contributor is configured
             (a line-capable nebular setting is, for example
-            ``neb={'type': 'cue', 'all_params': Fixed(DEFAULT)}``), or if a target matches
+            ``neb={'type': 'cue', 'ionizing_combine': 'per_age'}``), or if a target matches
             no line of the nebular catalog or of any contributor.
 
         Notes
@@ -9062,7 +9064,9 @@ class SEDModel(_ModelRuntime):
         if not has_nebular and not line_owners:
             raise ValueError(
                 "No nebular backend with line prediction configured. Cannot compute line fluxes. "
-                "Build with neb={'type': 'cue', 'all_params': Fixed(DEFAULT)} to get them."
+                "Build with "
+                "neb={'type': 'cue', 'ionizing_combine': 'per_age', 'all_params': Fixed(DEFAULT)} "
+                "to get them."
             )
 
         # Read the discrete line catalog published by
@@ -10393,7 +10397,8 @@ class SEDModel(_ModelRuntime):
                     f"tengri.download_ssp('mist_c3k_hr_chabrier_wNE'). "
                     f"\n"
                     f"  2. Add a separate nebular backend: "
-                    f"neb={{'type': 'cue'}} or neb={{'type': 'cloudy_grid'}}. "
+                    f"neb={{'type': 'cue', 'ionizing_combine': 'per_age'}}"
+                    f" or neb={{'type': 'cloudy_grid'}}. "
                     f"\n"
                     f"  3. If the grid genuinely does carry baked-in emission, "
                     f"stamp its metadata with tools/stamp_ssp_nebular_attrs.py "
@@ -11202,7 +11207,9 @@ class SEDModel(_ModelRuntime):
                 "nebular backend: emission is baked into the SSP grid and "
                 "no discrete line catalog is published. To predict line "
                 "luminosities, build the model with a photoionization "
-                "backend, e.g. neb={'type': 'cue', 'all_params': Fixed(DEFAULT)} (requires "
+                "backend, e.g. "
+                "neb={'type': 'cue', 'ionizing_combine': 'per_age', 'all_params': Fixed(DEFAULT)} "
+                "(requires "
                 "a bare-stellar SSP) or neb={'type': 'cloudy_grid', ...}. "
                 "For a quick narrow-band measurement on the BakedIn SED, "
                 "integrate model._predict_rest_sed(params).sed across the "
@@ -13629,14 +13636,14 @@ class SEDModel(_ModelRuntime):
             wg00_geometry=getattr(self, "_wg00_geometry", "shell"),
             wg00_structure=getattr(self, "_wg00_structure", "homogeneous"),
             use_radio=bool(getattr(self, "_uses_radio", False)),
-            radio_sfr_mode=getattr(self, "_radio_sfr_mode", "bell2003"),
-            radio_agn_model=getattr(self, "_radio_agn_model", "powerlaw"),
+            radio_sfr_mode=getattr(self, "_radio_sfr_mode", "none"),
+            radio_agn_model=getattr(self, "_radio_agn_model", "none"),
             radio_include_freefree=getattr(self, "_radio_include_freefree", None),
             radio_ir_window=getattr(self, "_radio_ir_window", None),
             radio_sf_nu_ref=getattr(self, "_radio_sf_nu_ref", None),
             radio_agn_loudness_ref=getattr(self, "_radio_agn_loudness_ref", "4400"),
             use_xray=bool(getattr(self, "_uses_xray", False)),
-            xray_model=getattr(self, "_xray_model", "yang20"),
+            xray_model=getattr(self, "_xray_model", "none"),
             xray_alpha_ox_mode=getattr(self, "_xray_alpha_ox_mode", "delta"),
             use_igm=bool(getattr(self, "_uses_igm", False)),
             igm_model=self._igm_model,
@@ -13645,7 +13652,7 @@ class SEDModel(_ModelRuntime):
             use_dla=bool(getattr(self, "_uses_dla", False)),
             use_shock=bool(getattr(self, "_uses_shock", False)),
             shock_norm=getattr(self, "_shock_norm", "frac"),
-            shock_model=getattr(self, "_shock_model", "mappings"),
+            shock_model=getattr(self, "_shock_model", "none"),
             shock_abundance=getattr(self, "_shock_abundance", "solar"),
             shock_component=getattr(self, "_shock_component", "combined"),
             molecular_h2=bool(getattr(self.spec, "molecular_h2", False)),
@@ -14282,7 +14289,7 @@ class SEDModel(_ModelRuntime):
         ...         "tau_diff": 0.3,
         ...     },
         ...     dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-        ...     neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        ...     neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         ...     redshift=Fixed(0.05),
         ...     filters=["sdss_u", "sdss_g", "sdss_r"],
         ... )
@@ -14299,7 +14306,7 @@ class SEDModel(_ModelRuntime):
         ...         "tau_bc": Uniform(0, 1),
         ...         "tau_diff": Uniform(0, 0.5),
         ...     },
-        ...     neb={"type": "cue", "logZ_gas": Uniform(-1, 0)},
+        ...     neb={"type": "cue", "ionizing_combine": "per_age", "logZ_gas": Uniform(-1, 0)},
         ...     redshift=Uniform(2, 4),  # photo-z
         ...     observation=obs,
         ... )

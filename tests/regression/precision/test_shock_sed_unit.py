@@ -36,7 +36,7 @@ def test_shock_waveprecomp_sed_unit():
         ssp_data=ssp_data,
         observation=obs,
         **recipe,
-        shock={"frac": 0.1},
+        shock={"type": "mappings", "frac": 0.1},
         redshift=Fixed(0.1),
         approx=WavePrecomp(),
     )

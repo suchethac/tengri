@@ -61,6 +61,7 @@ model_sf = tengri.SEDModel.build(
         "all_params": tengri.Fixed(tengri.DEFAULT),
     },
     agn={
+        "type": "composable",
         "torus": {"type": "none"},  # No AGN torus
         "lum_ratio": 0.0,  # No AGN contribution
         "all_params": tengri.Fixed(tengri.DEFAULT),
@@ -98,6 +99,7 @@ model_agn = tengri.SEDModel.build(
         "all_params": tengri.Fixed(tengri.DEFAULT),
     },
     agn={
+        "type": "composable",
         "disc": {
             "type": "grahsp_sbpl",
             "all_params": tengri.Fixed(tengri.DEFAULT),
@@ -143,6 +145,7 @@ model_composite = tengri.SEDModel.build(
         "all_params": tengri.Fixed(tengri.DEFAULT),
     },
     agn={
+        "type": "composable",
         "disc": {
             "type": "grahsp_sbpl",
             "all_params": tengri.Fixed(tengri.DEFAULT),

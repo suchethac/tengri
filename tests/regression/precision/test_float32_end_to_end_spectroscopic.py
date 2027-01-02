@@ -107,7 +107,7 @@ try:
         ),
     )
     if CONFIG["neb"] == "cue":
-        neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
+        neb = {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
     else:
         neb = {"type": "none"}
     model = SEDModel.build(

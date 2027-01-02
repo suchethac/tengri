@@ -82,10 +82,19 @@ def _cue_model(
             resample=resample,
         ),
     )
-    neb = {"type": "cue", "all_params": Fixed(DEFAULT), **(neb_extra or {})}
+    neb = {
+        "type": "cue",
+        "ionizing_combine": "per_age",
+        "all_params": Fixed(DEFAULT),
+        **(neb_extra or {}),
+    }
     if publish_line_fraction:
         neb["publish_line_fraction"] = True
-    dust_group = {"type": dust, "law": "calzetti", "all_params": FREE}
+    dust_group = {
+        "type": dust,
+        "law": "calzetti",
+        "all_params": FREE,
+    }
     extra = {} if igm is None else {"igm": {"type": igm}}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")

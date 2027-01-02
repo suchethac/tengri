@@ -82,6 +82,7 @@ class TestBuildResolverDustEmission:
             SEDModel.build(
                 ssp_data=ssp_data_bc03,
                 dust_attenuation={
+                    "type": "two_component",
                     "law": "power_law",
                 },
                 dust_emission={"type": emission},
@@ -109,7 +110,7 @@ class TestBuildResolverDustEmission:
         with pytest.raises(ValueError, match="Unknown dust_emission type"):
             SEDModel.build(
                 ssp_data=ssp_data_bc03,
-                dust_attenuation={"law": "power_law"},
+                dust_attenuation={"type": "two_component", "law": "power_law"},
                 dust_emission={"type": component_name},
                 redshift=Fixed(0.1),
             )
@@ -146,7 +147,7 @@ class TestBuildResolverNebular:
         try:
             model = SEDModel.build(
                 ssp_data=ssp_data_bc03,
-                neb={"type": "cue"},
+                neb={"type": "cue", "ionizing_combine": "per_age"},
                 redshift=Fixed(0.1),
             )
         except FileNotFoundError as exc:
@@ -191,7 +192,7 @@ class TestBuildResolverAGNTorus:
         assert "skirtor" in _REGISTRY
         model = SEDModel.build(
             ssp_data=ssp_data_bc03,
-            agn={"torus": {"type": "skirtor"}},
+            agn={"type": "composable", "torus": {"type": "skirtor"}},
             redshift=Fixed(0.1),
         )
         assert model is not None
@@ -201,7 +202,7 @@ class TestBuildResolverAGNTorus:
         assert "silva04" in _REGISTRY
         model = SEDModel.build(
             ssp_data=ssp_data_bc03,
-            agn={"torus": {"type": "silva04"}},
+            agn={"type": "composable", "torus": {"type": "silva04"}},
             redshift=Fixed(0.1),
         )
         assert model is not None
@@ -211,7 +212,7 @@ class TestBuildResolverAGNTorus:
         assert "cat3d_wind" in _REGISTRY
         model = SEDModel.build(
             ssp_data=ssp_data_bc03,
-            agn={"torus": {"type": "cat3d_wind"}},
+            agn={"type": "composable", "torus": {"type": "cat3d_wind"}},
             redshift=Fixed(0.1),
         )
         assert model is not None
@@ -231,7 +232,7 @@ class TestBuildResolverAGNDisc:
         """Build with AGN disc block 'kubota_done' (Kubota & Done 2018)."""
         SEDModel.build(
             ssp_data=ssp_data_bc03,
-            agn={"disc": {"type": "kubota_done"}},
+            agn={"type": "composable", "disc": {"type": "kubota_done"}},
             redshift=Fixed(0.1),
         )
 
@@ -239,6 +240,6 @@ class TestBuildResolverAGNDisc:
         """Build with AGN disc block 'powerlaw'."""
         SEDModel.build(
             ssp_data=ssp_data_bc03,
-            agn={"disc": {"type": "powerlaw"}},
+            agn={"type": "composable", "disc": {"type": "powerlaw"}},
             redshift=Fixed(0.1),
         )

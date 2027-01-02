@@ -46,14 +46,21 @@ def _model(name, dust, approx, neb_type="cue"):
         load_ssp,
     )
 
-    neb = {"type": neb_type, "all_params": Fixed(DEFAULT)}
+    neb = {
+        "type": neb_type,
+        **({"ionizing_combine": "per_age"} if neb_type == "cue" else {}),
+        "all_params": Fixed(DEFAULT),
+    }
     extra = {}
     if name == "shock_frac":
         extra["shock"] = {"type": "mappings", "frac": FREE, "all_params": Fixed(DEFAULT)}
     else:
         neb[name.removeprefix("neb_")] = Uniform(0.0, 1.0)
     if dust != "none":
-        law = {"type": dust, "law": "calzetti"}
+        law = {
+            "type": dust,
+            "law": "calzetti",
+        }
         if dust == "two_component":
             law.update(other_params=Fixed(DEFAULT), tau_diff=0.3, tau_bc=0.5)
         else:

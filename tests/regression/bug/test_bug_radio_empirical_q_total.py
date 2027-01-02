@@ -87,7 +87,11 @@ def _murphy_ff(nu, l_ir):
 
 _NEBULAR = {
     "none": {"type": "none"},
-    "cue": {"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+    "cue": {
+        "type": "cue",
+        "ionizing_combine": "per_age",
+        "all_params": tengri.Fixed(tengri.DEFAULT),
+    },
 }
 
 

@@ -85,6 +85,7 @@ def test_the_read_key_moves_the_photometry(synthetic_ssp_wide, simple_observatio
         ssp_data=synthetic_ssp_wide,
         observation=simple_observation,
         agn={
+            "type": "composable",
             "all_params": Fixed(DEFAULT),
             "disc": {"type": "powerlaw", "all_params": Fixed(DEFAULT)},
             "atten": {"law": "prevot_smc", "agn_ebv": Uniform(0.0, 0.5)},

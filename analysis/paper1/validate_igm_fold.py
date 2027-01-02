@@ -123,7 +123,12 @@ def build(ssp, obs, z, approx, *, bare=False):
             "tau_v": Fixed(0.3),
         },
         dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "neb_logU": Fixed(-2.5)},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "neb_logU": Fixed(-2.5),
+        },
         redshift=Fixed(z),
         igm={"type": "inoue"},
         approx=approx,

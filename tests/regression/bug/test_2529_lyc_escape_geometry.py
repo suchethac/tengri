@@ -134,6 +134,7 @@ def _build(
         },
         neb={
             "type": "cue",
+            "ionizing_combine": "per_age",
             # Cue counts only the ages the 'young' split removes (<= t_birth_yr = 1e7).
             "lyc_max_age_yr": 1.0e7 if reprocessed_by == "young" else "all",
             "neb_fesc": Fixed(fesc),
@@ -287,6 +288,7 @@ class TestScreenedIsExplicitDefault:
             },
             neb={
                 "type": "cue",
+                "ionizing_combine": "per_age",
                 # Cue counts only the ages the 'young' split removes (<= t_birth_yr = 1e7).
                 "lyc_max_age_yr": 1.0e7 if reprocessed_by == "young" else "all",
                 "neb_fesc": Fixed(0.4),
@@ -637,6 +639,7 @@ class TestGradient:
             },
             neb={
                 "type": "cue",
+                "ionizing_combine": "per_age",
                 # Cue counts only the ages the 'young' split removes (<= t_birth_yr = 1e7).
                 "lyc_max_age_yr": 1.0e7,
                 "neb_fesc": FREE,

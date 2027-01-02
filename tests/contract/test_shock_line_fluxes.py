@@ -38,7 +38,7 @@ def _model(**dust):
         },
         dust_attenuation=dust
         or {"law": "power_law", "type": "two_component", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         shock={"type": "mappings", "frac": FREE, "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.1),
     )
@@ -130,7 +130,7 @@ def test_explicit_none_shock_leaves_the_catalog_photoionized():
         ssp_data=load_ssp("fsps_prsc_miles_chabrier"),
         observation=Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r"])),
         sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         shock={"type": "none"},
         redshift=Fixed(0.1),
     )

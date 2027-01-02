@@ -80,7 +80,7 @@ def _build(full_catalog: bool | None, *, one_free_param: bool = False):
     """
     from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 
-    neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
+    neb = {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
     if full_catalog is not None:
         neb["full_catalog"] = full_catalog
     sfh = {"type": "delayed", "all_params": Fixed(DEFAULT)}

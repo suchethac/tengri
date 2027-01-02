@@ -71,7 +71,12 @@ def models():
             "tau_bc": 1.2,
             "tau_diff": 0.6,
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "logU": -2.5},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "logU": -2.5,
+        },
         redshift=Fixed(Z),
         molecular={"h2": _H2_BLOCK},
     )
@@ -117,7 +122,12 @@ def test_the_h2_lines_really_reach_the_lut_photometry(models):
             "tau_bc": 1.2,
             "tau_diff": 0.6,
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "logU": -2.5},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "logU": -2.5,
+        },
         redshift=Fixed(Z),
         molecular={"h2": {"type": "none"}},
         approx=WavePrecomp(),

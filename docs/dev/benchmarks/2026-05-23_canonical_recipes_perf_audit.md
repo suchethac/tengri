@@ -57,7 +57,7 @@ def star_forming_photometry() -> dict:
     return dict(
         sfh=builders.sfh.dpl(defaults=FREE),
         dust=...,
-        neb=builders.neb.cue(defaults=FIXED),
+        neb=builders.neb.cue(ionizing_combine="per_age", defaults=FIXED),
         redshift=Uniform(0.01, 6.0),
         apply_igm=True,
         approx=WavePrecomp(),            # ← add this line

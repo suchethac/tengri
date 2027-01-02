@@ -75,7 +75,9 @@ MET_LOGZSOL = np.log10(Z_SUN_BAGPIPES) - LOG10_ZSUN
 # BAGPIPES's `metallicity` is a single Z; tengri's default 0.1 dex metallicity scatter has no
 # BAGPIPES counterpart, so every tengri model here requests a 0.001 dex width (the node alone).
 MET_SCATTER_DEX = 0.001
-MET_NODE = {"logzsol_scatter": Fixed(MET_SCATTER_DEX), "all_params": Fixed(DEFAULT)}
+MET_NODE = {
+    "type": "delta", "logzsol_scatter": Fixed(MET_SCATTER_DEX), "all_params": Fixed(DEFAULT),
+}
 LOG_MASS = 10.0
 TAU_GYR, AGE_GYR = 1.0, 5.0
 A_V = 1.0
@@ -216,6 +218,7 @@ def nebular_only(ssp):
         },
         neb={
             "type": "cue",
+            "ionizing_combine": "per_age",
             "neb_logU": Fixed(NEB_LOGU),
             "neb_logZ_gas": Fixed(NEB_LOGZ),
             "all_params": Fixed(DEFAULT),

@@ -42,7 +42,7 @@ _LINES = LineFluxData.from_dict({n: (1e-16, 1e-17) for n in _NAMES}, mw_correcte
 _WAVES = np.asarray(_LINES.wavelengths, dtype=np.float64)
 _PARAMS = {"sfh_delayed_log_total_mass": jnp.asarray(10.0)}
 _BANDS = ["sdss_g", "sdss_r", "sdss_i"]
-_CUE = {"type": "cue", "all_params": Fixed(DEFAULT)}
+_CUE = {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
 
 
 def _curve(waves=_WAVES, z=_Z):

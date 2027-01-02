@@ -78,6 +78,7 @@ _TABLE_AGN = {**_RANK1_AGN, "atten": {"law": "prevot_smc", "ebv": Uniform(0.0, 0
 #: Shock emission strong enough to change every optical band of the recipe.
 _SHOCK = {
     "shock": {
+        "type": "mappings",
         "norm": "lhalpha",
         "log_lhalpha": Fixed(43.0),
         "velocity": Fixed(300.0),
@@ -91,11 +92,11 @@ COMPONENT_CASES = {
     "agn_ir_frac_window": ("agn_panchromatic", {"agn": _WINDOW_AGN}),
     "radio_bell2003": (
         "star_forming_photometry",
-        {**_NO_RADIO_IR, "radio": {"sf": {"type": "bell2003"}}},
+        {**_NO_RADIO_IR, "radio": {"agn": {"type": "powerlaw"}, "sf": {"type": "bell2003"}}},
     ),
     "radio_delvecchio2021": (
         "star_forming_photometry",
-        {**_NO_RADIO_IR, "radio": {"sf": {"type": "delvecchio2021"}}},
+        {**_NO_RADIO_IR, "radio": {"agn": {"type": "powerlaw"}, "sf": {"type": "delvecchio2021"}}},
     ),
     # X-ray binaries and hot gas scale with the SFR and the stellar mass; no AGN corona here.
     "xray_simple": ("star_forming_photometry", {"xray": {"type": "simple"}}),
@@ -105,11 +106,11 @@ COMPONENT_CASES = {
     "xray_aird": ("star_forming_photometry", {"xray": {"type": "xray_aird"}}),
     "radio_mccheyne2022": (
         "star_forming_photometry",
-        {**_NO_RADIO_IR, "radio": {"sf": {"type": "mccheyne2022"}}},
+        {**_NO_RADIO_IR, "radio": {"agn": {"type": "powerlaw"}, "sf": {"type": "mccheyne2022"}}},
     ),
     # Shock forms its SED and WavePrecomp band table in the state's unit: the relative (frac)
     # and the absolute (lhalpha) normalizations.
-    "shock_frac": ("star_forming_photometry", {"shock": {"frac": 0.1}}),
+    "shock_frac": ("star_forming_photometry", {"shock": {"type": "mappings", "frac": 0.1}}),
     "shock_lhalpha": ("star_forming_photometry", _SHOCK),
 }
 

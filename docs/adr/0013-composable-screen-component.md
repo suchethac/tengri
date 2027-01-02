@@ -76,6 +76,7 @@ model = SEDModel.build(
 model = SEDModel.build(
     ssp_data=ssp,
     agn={
+        'type': 'composable',
         'disc': {'type': 'qsogen'},
         'torus': {'type': 'skirtor', 'inclination_deg': Fixed(85)},
         'torus_screens_disc': True,   # opt-in switch

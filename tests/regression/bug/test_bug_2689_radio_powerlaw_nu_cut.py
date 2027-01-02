@@ -46,7 +46,7 @@ def ssp():
 
 
 def _build(ssp, agn_radio):
-    """Radio-only model; ``agn_radio`` is the ``radio['agn']`` dict."""
+    """Radio-only model; ``agn_radio`` updates a power-law ``radio['agn']`` dict."""
     return SEDModel.build(
         ssp_data=ssp,
         met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
@@ -65,7 +65,11 @@ def _build(ssp, agn_radio):
         dust_emission={"type": "none"},
         neb={"type": "none"},
         agn={"type": "composable", "all_params": Fixed(DEFAULT)},
-        radio={"all_params": Fixed(DEFAULT), "agn": agn_radio},
+        radio={
+            "sf": {"type": "bell2003"},
+            "all_params": Fixed(DEFAULT),
+            "agn": {"type": "powerlaw", **agn_radio},
+        },
         redshift=Fixed(0.0),
     )
 

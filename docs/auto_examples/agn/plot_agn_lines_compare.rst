@@ -108,6 +108,7 @@ with the gallery, and the ``cue`` NLR backbone is omitted here.
             sfh=SFH,
             dust_attenuation=DUST,
             agn={
+                "type": "composable",
                 "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
                 "torus": {"type": "skirtor", "all_params": tengri.Fixed(tengri.DEFAULT)},
                 region: {"type": kind, "all_params": tengri.Fixed(tengri.DEFAULT)},

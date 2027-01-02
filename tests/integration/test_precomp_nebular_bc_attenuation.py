@@ -74,7 +74,7 @@ def _sfh_dust_neb():
             "tau_bc": Uniform(0.0, 2.0),
             "tau_diff": Uniform(0.0, 2.0),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
     )
 
 

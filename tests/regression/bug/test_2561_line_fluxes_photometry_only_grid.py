@@ -49,7 +49,7 @@ def _build(ssp, *, approx):
             "end_gyr": Fixed(0.0),
             "log_total_mass": FREE,
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         approx=approx,
     )
 

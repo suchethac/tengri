@@ -218,21 +218,11 @@ class TestGaussianBurst:
 class TestEvolvingMetallicity:
     """Tests for evolving metallicity support in SFH models."""
 
-    def test_simulate_accepts_z_history(self):
+    def test_simulate_accepts_z_history(self, ssp_data_fsps):
         """Test that sed_from_sfh accepts Z(t) array (evolving metallicity)."""
         pytest.importorskip("tengri.analysis")
 
         from tengri.analysis.simulate import sed_from_sfh
-
-        try:
-            from tengri.io import load_ssp_data
-        except (ImportError, ModuleNotFoundError):
-            pytest.skip("SSP data module not available")
-
-        try:
-            ssp = load_ssp_data()
-        except FileNotFoundError:
-            pytest.skip("SSP data not available")
 
         t_gyr = jnp.linspace(0.1, 13.7, 32)
         sfr = jnp.ones_like(t_gyr)
@@ -241,7 +231,7 @@ class TestEvolvingMetallicity:
         result = sed_from_sfh(
             t_gyr,
             sfr,
-            ssp,
+            ssp_data_fsps,
             log_z=z_history,  # Pass array instead of scalar
         )
 
@@ -249,28 +239,18 @@ class TestEvolvingMetallicity:
         assert result["sed"].shape[0] > 0
         chex.assert_tree_all_finite(result["sed"])
 
-    def test_simulate_z_scalar_vs_array(self):
+    def test_simulate_z_scalar_vs_array(self, ssp_data_fsps):
         """Test scalar and array metallicity give consistent results."""
         pytest.importorskip("tengri.analysis")
 
         from tengri.analysis.simulate import sed_from_sfh
 
-        try:
-            from tengri.io import load_ssp_data
-        except (ImportError, ModuleNotFoundError):
-            pytest.skip("SSP data module not available")
-
-        try:
-            ssp = load_ssp_data()
-        except FileNotFoundError:
-            pytest.skip("SSP data not available")
-
         t_gyr = jnp.linspace(0.1, 13.7, 32)
         sfr = jnp.ones_like(t_gyr)
 
         # Constant metallicity (scalar vs constant array)
-        result_scalar = sed_from_sfh(t_gyr, sfr, ssp, log_z=-0.3)
-        result_array = sed_from_sfh(t_gyr, sfr, ssp, log_z=-0.3 * jnp.ones_like(t_gyr))
+        result_scalar = sed_from_sfh(t_gyr, sfr, ssp_data_fsps, log_z=-0.3)
+        result_array = sed_from_sfh(t_gyr, sfr, ssp_data_fsps, log_z=-0.3 * jnp.ones_like(t_gyr))
 
         # Results should be nearly identical
         assert jnp.allclose(result_scalar["sed"], result_array["sed"], rtol=1e-3)

@@ -34,7 +34,7 @@ pytestmark = pytest.mark.regression_bug
 _PIN = Fixed(DEFAULT)
 _NONE = {"type": "none"}
 _IGM = {"type": "inoue14"}
-_CUE = {"type": "cue", "all_params": _PIN}
+_CUE = {"type": "cue", "ionizing_combine": "per_age", "all_params": _PIN}
 _DUST = {
     "type": "two_component",
     "law": "calzetti",
@@ -76,7 +76,11 @@ _STELLAR = {
 _LINES = {
     "cue": {"neb": _CUE},
     "cue+igm": {"neb": _CUE, "igm": _IGM},
-    "shock+igm": {"neb": _CUE, "igm": _IGM, "shock": {"frac": Fixed(0.3), "all_params": _PIN}},
+    "shock+igm": {
+        "neb": _CUE,
+        "igm": _IGM,
+        "shock": {"type": "mappings", "frac": Fixed(0.3), "all_params": _PIN},
+    },
 }
 
 
@@ -95,7 +99,7 @@ def _model(ssp, ebmv, approx, observation, *, neb=None, redshift=1.0, **groups):
             observation=observation,
             approx=approx,
             neb=neb or _NONE,
-            foreground={"ebmv_mw": ebmv},
+            foreground={"law": "cardelli", "ebmv_mw": ebmv},
             **{"dust_attenuation": _NONE, "igm": _NONE, **groups},
         )
 

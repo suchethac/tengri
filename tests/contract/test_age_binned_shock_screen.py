@@ -30,7 +30,7 @@ def _model_wave_refusing(screen):
             ],
             "all_params": Fixed(DEFAULT),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         shock={"type": "mappings", "frac": Fixed(0.5), "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.1),
         approx=WavePrecomp(),
@@ -59,7 +59,7 @@ def _model_free_tau():
             ],
             "dust_tau_1": Uniform(0.0, 3.0, default=0.3),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         shock={"type": "mappings", "frac": Fixed(0.5), "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.1),
     )
@@ -90,7 +90,7 @@ def _model(screen):
             ],
             "all_params": Fixed(DEFAULT),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         shock={"type": "mappings", "frac": Fixed(0.5), "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.1),
     )
@@ -246,8 +246,13 @@ def _model_window(windows, screen, sfh=None):
             "screens": [{"law": "calzetti", "window_log_yr": w} for w in windows],
             "all_params": Fixed(DEFAULT),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
-        shock={"norm": "lhalpha", "log_lhalpha": Fixed(43.0), "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
+        shock={
+            "type": "mappings",
+            "norm": "lhalpha",
+            "log_lhalpha": Fixed(43.0),
+            "all_params": Fixed(DEFAULT),
+        },
         redshift=Fixed(0.1),
     )
 

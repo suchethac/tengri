@@ -115,6 +115,7 @@ km/s — above that the two lines merge into the wing of Hα.
         },
         neb={
             "type": "cue",
+            "ionizing_combine": "per_age",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "logU": tengri.Fixed(-2.5),
             "fesc": tengri.Fixed(0.0),

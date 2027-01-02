@@ -34,6 +34,7 @@ def test_ztable_request_all_fields_change_digest():
         bands="spec-a",
         z_grid=array_key(np.arange(5.0)),
         apply_igm=False,
+        igm_model=None,
         taylor_correction=False,
         cosmology=baked(DEFAULT_COSMO),
         x64=False,
@@ -56,6 +57,8 @@ def test_ztable_request_all_fields_change_digest():
             perturbed = dataclasses.replace(baseline, z_grid=array_key(np.arange(6.0)))
         elif field.name == "apply_igm":
             perturbed = dataclasses.replace(baseline, apply_igm=True)
+        elif field.name == "igm_model":
+            perturbed = dataclasses.replace(baseline, igm_model="inoue14")
         elif field.name == "taylor_correction":
             perturbed = dataclasses.replace(baseline, taylor_correction=True)
         elif field.name == "cosmology":

@@ -78,6 +78,7 @@ def cue_spec():
         dust_tau_diff=Fixed(0.1),
         dust_slope=Fixed(-0.7),
         nebular="cue",
+        cue_ionizing_combine="per_age",
         redshift=0.1,
     )
 

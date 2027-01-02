@@ -131,7 +131,7 @@ def star_forming_photometry() -> dict:
         ),
         dust_emission=builders.dust.emission.dale2014(all_params=Fixed(DEFAULT)),
         met={"logzsol": FREE},
-        neb=builders.neb.cue(all_params=Fixed(DEFAULT)),
+        neb=builders.neb.cue(ionizing_combine="per_age", all_params=Fixed(DEFAULT)),
         redshift=Uniform(0.01, 6.0),
         igm={"type": "asada25"},
         approx=WavePrecomp(),
@@ -197,7 +197,7 @@ def quiescent_z0() -> dict:
             other_params=Fixed(DEFAULT),
         ),
         met={"logzsol": FREE},
-        neb=builders.neb.cue(all_params=Fixed(DEFAULT)),
+        neb=builders.neb.cue(ionizing_combine="per_age", all_params=Fixed(DEFAULT)),
         redshift=Fixed(0.05),
         approx=WavePrecomp(),
     )
@@ -414,7 +414,7 @@ def agn_panchromatic() -> dict:
         # (#1970).
         dust_emission=builders.dust.emission.dale2014_cigale(all_params=Fixed(DEFAULT)),
         met={"logzsol": FREE},
-        neb=builders.neb.cue(all_params=Fixed(DEFAULT)),
+        neb=builders.neb.cue(ionizing_combine="per_age", all_params=Fixed(DEFAULT)),
         agn=builders.agn.composable(
             all_params=FREE,
             # 'all_params' on the disc block is load-bearing, not a restated
@@ -523,7 +523,7 @@ def composable_agn() -> dict:
         # (#1970).
         dust_emission=builders.dust.emission.dale2014_cigale(all_params=Fixed(DEFAULT)),
         met={"logzsol": FREE},
-        neb=builders.neb.cue(all_params=Fixed(DEFAULT)),
+        neb=builders.neb.cue(ionizing_combine="per_age", all_params=Fixed(DEFAULT)),
         agn={
             "type": "composable",
             "disc": {"type": "multicolor"},
@@ -610,7 +610,7 @@ def stochastic_sfh_jwst() -> dict:
         ),
         dust_emission=builders.dust.emission.dale2014(all_params=Fixed(DEFAULT)),
         met={"logzsol": FREE},
-        neb=builders.neb.cue(all_params=Fixed(DEFAULT)),
+        neb=builders.neb.cue(ionizing_combine="per_age", all_params=Fixed(DEFAULT)),
         redshift=Uniform(0.5, 12.0),
         igm={"type": "asada25"},
         approx=WavePrecomp(),

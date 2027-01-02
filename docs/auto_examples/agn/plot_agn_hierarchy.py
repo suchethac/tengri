@@ -47,11 +47,15 @@ ssp = tengri.load_ssp("mist_c3k_hr_chabrier_wNE")
 TIERS = [
     (
         "bare multicolor disc",
-        {"disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)}},
+        {
+            "type": "composable",
+            "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
+        },
     ),
     (
         "disc + SKIRTOR torus",
         {
+            "type": "composable",
             "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
             "torus": {"type": "skirtor", "all_params": tengri.Fixed(tengri.DEFAULT)},
         },
@@ -59,6 +63,7 @@ TIERS = [
     (
         "disc + torus + NLR lines",
         {
+            "type": "composable",
             "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
             "torus": {"type": "skirtor", "all_params": tengri.Fixed(tengri.DEFAULT)},
             "nlr": {"type": "analytic", "all_params": tengri.Fixed(tengri.DEFAULT)},
@@ -67,7 +72,10 @@ TIERS = [
     ),
     (
         "empirical QSOgen template",
-        {"disc": {"type": "qsogen", "all_params": tengri.Fixed(tengri.DEFAULT)}},
+        {
+            "type": "composable",
+            "disc": {"type": "qsogen", "all_params": tengri.Fixed(tengri.DEFAULT)},
+        },
     ),
 ]
 colors = plt.cm.viridis(np.linspace(0.05, 0.9, len(TIERS)))

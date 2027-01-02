@@ -58,7 +58,7 @@ def _model(ssp, bands, z, approx, **groups):
         ssp_data=ssp,
         observation=tengri.Observation(photometry=tengri.Photometry.from_names(bands)),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         igm={"type": "inoue", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(z),
         approx=approx,

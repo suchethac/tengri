@@ -74,7 +74,11 @@ RUNS = [
         "#33aa55",
         dict(
             dust_attenuation=DUST_OFF,
-            neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "per_age",
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
         ),
     ),
     ("+ dust", "#cc6633", dict(dust_attenuation=DUST_ON, dust_emission=DUST_EMISSION)),
@@ -85,6 +89,7 @@ RUNS = [
             dust_attenuation=DUST_ON,
             dust_emission=DUST_EMISSION,
             agn={
+                "type": "composable",
                 "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
                 "torus": {"type": "skirtor", "all_params": tengri.Fixed(tengri.DEFAULT)},
                 "nlr": {"type": "analytic", "all_params": tengri.Fixed(tengri.DEFAULT)},

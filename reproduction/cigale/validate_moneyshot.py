@@ -81,8 +81,9 @@ def tengri_moneyshot(ssp):
             "tau_diff": 0.3,
         },
         dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT), "alpha_dale": 2.2},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         agn={
+            "type": "composable",
             "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT), "log_lbol": 10.5},
             "torus": {
                 "type": "skirtor",

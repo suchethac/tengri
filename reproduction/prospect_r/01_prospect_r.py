@@ -110,7 +110,7 @@ NEB_LOGU_FIDUCIAL = float(np.log10(P.z2q(Z_SOLAR) / C_CGS))
 
 # Fiducial nebular emission (Cue at matched ionization and metallicity).
 NEB_FIDUCIAL = {
-    "type": "cue",
+    "type": "cue", "ionizing_combine": "per_age",
     "neb_logU": Fixed(NEB_LOGU_FIDUCIAL),
     "neb_logZ_gas": Fixed(MET_LOGZSOL),
     "all_params": Fixed(DEFAULT),
@@ -264,7 +264,7 @@ t_p_dt, sfr_p_dt = P.sfh_curve(sfh="dtau", mSFR=10.0, mpeak=10.0, mtau=3.0)
 LOG_MASS_SNORM = float(np.log10(PRO_MASS))
 m_sfh = SEDModel.build(
     ssp_data=ssp,
-    met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+    met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
     sfh={
         "type": "snorm",
         "peak_lbt_gyr": Fixed(SNORM_FIDUCIAL["mpeak"]),
@@ -321,7 +321,7 @@ for tau in (1.0, 3.0):
     if tau == 1.0:
         m_dtau = SEDModel.build(
             ssp_data=ssp,
-            met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
             sfh={
                 "type": "delayed",
                 "log_total_mass": Uniform(7.0, 12.5, default=10.0),
@@ -372,7 +372,7 @@ for mburst in (1.0, 5.0):
     if mburst == 1.0:
         m_burst = SEDModel.build(
             ssp_data=ssp,
-            met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
             sfh={
                 "type": "snorm_burst",
                 "log_total_mass": Uniform(7.0, 12.5, default=10.0),
@@ -413,7 +413,7 @@ for mtrunc in (1.0, 2.0, 4.0):
     if mtrunc == 1.0:
         m_tsnorm = SEDModel.build(
             ssp_data=ssp,
-            met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
             sfh={
                 "type": "tsnorm",
                 "log_total_mass": Uniform(7.0, 12.5, default=10.0),
@@ -645,7 +645,7 @@ L_p3 = L_p3 * PRO_SCALE
 
 m_stellar = SEDModel.build(
     ssp_data=ssp,
-    met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+    met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
     sfh={
         "type": "snorm",
         "peak_lbt_gyr": Fixed(SNORM_FIDUCIAL["mpeak"]),
@@ -798,7 +798,7 @@ DUST_FIDUCIAL = {
 }
 m_d = SEDModel.build(
     ssp_data=ssp,
-    met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+    met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
     sfh={
         "type": "snorm",
         "peak_lbt_gyr": Fixed(SNORM_FIDUCIAL["mpeak"]),
@@ -861,7 +861,7 @@ DUST_APPLIED_TB = (0.5, 1.5)
 DUST_APPLIED_TS = (0.1, 0.3, 1.0)
 m_dsweep = SEDModel.build(
     ssp_data=ssp,
-    met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+    met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
     sfh={
         "type": "snorm",
         "peak_lbt_gyr": Fixed(SNORM_FIDUCIAL["mpeak"]),
@@ -956,7 +956,7 @@ L_p6 = L_p6 * PRO_SCALE
 
 m_ir = SEDModel.build(
     ssp_data=ssp,
-    met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+    met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
     sfh={
         "type": "snorm",
         "peak_lbt_gyr": Fixed(SNORM_FIDUCIAL["mpeak"]),
@@ -1011,7 +1011,7 @@ print(f"§6 dust IR nu*Lnu peak: ProSpect {_peak_p6 / 1e4:.0f} um, tengri {_peak
 # %%
 m_ir_sweep = SEDModel.build(
     ssp_data=ssp,
-    met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+    met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
     sfh={
         "type": "snorm",
         "peak_lbt_gyr": Fixed(SNORM_FIDUCIAL["mpeak"]),
@@ -1195,8 +1195,8 @@ V.print_window_table(
 #
 # **Matched ionization parameter.** ProSpect's `emissionLines` derives the ionization parameter from metallicity via `Z2q` (Orsi 2014). At solar Z,
 # this gives a soft `q ≈ 1.4e7` cm/s that suppresses metal lines: [O III]/Hα ≈ 0.014 (roughly 50 times below Cloudy).
-# ProSpect receives the matching `q = U·c ≈ 3e8` cm/s for Cue's `logU = -2` and then returns [O III]/Hα ≈ 0.21; the
-# residual versus Cue's 0.72 is a genuine Levesque-2010 versus Cloudy-22.00 difference, not an ionization mismatch.
+# ProSpect receives the matching `q = U·c ≈ 3e8` cm/s for Cue's `logU = -2` and then returns [O III]/Hα ≈ 0.16; the
+# residual versus Cue's 0.70 is a genuine Levesque-2010 versus Cloudy-22.00 difference, not an ionization mismatch.
 # Balmer lines remain q-insensitive. Cue clamps the ionizing shape on BC03's sparse Lyman-continuum sampling, so
 # §8's line ratios carry that caveat.
 
@@ -1212,7 +1212,7 @@ ssp_neb = load_ssp_data(
 )
 m_neb = SEDModel.build(
     ssp_data=ssp_neb,
-    met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+    met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
     # Confine star formation to the last 10 Myr — a young, ionizing population.
     sfh={
         "type": "const",
@@ -1229,7 +1229,7 @@ m_neb = SEDModel.build(
         "all_params": Fixed(DEFAULT),
     },
     neb={
-        "type": "cue",
+        "type": "cue", "ionizing_combine": "per_age",
         "neb_logU": Fixed(-2.0),
         "neb_logZ_gas": Fixed(0.0),
         "all_params": Fixed(DEFAULT),
@@ -1297,7 +1297,7 @@ if _L["Hα"][0] > 0 and _L["Hβ"][0] > 0:
 # %%
 m_neb2 = SEDModel.build(
     ssp_data=ssp_neb,
-    met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+    met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
     sfh={
         "type": "const",
         "start_gyr": Fixed(NEB_AGE_GYR),
@@ -1313,7 +1313,7 @@ m_neb2 = SEDModel.build(
         "all_params": Fixed(DEFAULT),
     },
     neb={
-        "type": "cue",
+        "type": "cue", "ionizing_combine": "per_age",
         "neb_logU": Uniform(-4.0, -1.0, default=-2.0),
         "neb_logZ_gas": Uniform(-2.0, 0.2, default=0.0),
         "all_params": Fixed(DEFAULT),
@@ -1392,16 +1392,13 @@ save_fig("prospect_r_08cont_nebular_params.png")
 # - Radius ratio: `SKIRTOR_interp` evaluates its default `rm=60` at the last node of its grid, 30. So
 #   `agn_radius_ratio = 30`.
 #
-# The two spectra are given the same line-of-sight luminosity over the wavelengths both cover. ProSpect's template
-# starts at 10 Å and this tengri model's at 91 Å, the first wavelength of the stellar library: the model
-# does not extend its grid to the template's own, a limitation of `skirtor_stalevski`. About 13% of the template's
-# luminosity lies below 91 Å, so matching the full integrals instead would raise tengri by about 15% at every
-# wavelength.
+# The two spectra are given the same line-of-sight luminosity over the wavelengths both cover, which start at 10 Å in
+# both codes.
 #
 # The panels show `νL_ν`, where the thermal bump is a true maximum. (In `L_ν`, a torus rises into the far-IR simply
 # because `L_ν = νL_ν · λ/c`, which is easy to misread.) Both the torus (peak 9.3 μm with 10 μm silicate) and the disc
 # shortward of approximately 1 μm track ProSpect: at 2000 Å the disc reads 1.00 times ProSpect.
-# At ProSpect's own tabulated wavelengths from 100 Å to 300 μm the ratio stays within 0.997–1.003. Between them, in the
+# At ProSpect's own tabulated wavelengths from 100 Å to 300 μm the ratio is 1.0003 throughout. Between them, in the
 # far infrared, linear interpolation across ProSpect's sparse grid lowers it by up to 4%. This uses
 # the **`skirtor_stalevski`** model, which sums the disc and dust spectra of the Stalevski et al. (2016) grid with no
 # analytic-disc substitution. The composable `disc.skirtor`+`torus.skirtor` pair follows CIGALE's `skirtor2016`
@@ -1433,7 +1430,7 @@ print(
 def _agn_model(log_lbol: float, agn_type: str = "skirtor_stalevski", **agn_extra) -> SEDModel:
     return SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "snorm",
             "peak_lbt_gyr": Fixed(SNORM_FIDUCIAL["mpeak"]),
@@ -1570,8 +1567,8 @@ nuLnu_t = L_t9 * U.C_ANGSTROM_PER_S / w_t9
 # `SKIRTOR_interp`, plus three Fritz et al. (2006) nodes against `Fritz_interp`. Tengri has an exact composable
 # equivalent for the latter (`torus={"type": "fritz"}`), matching ProSpect's `AGNct`/`AGNrm`/`AGNan`/`AGNta`/`AGNal`/
 # `AGNbe` one-to-one (`AGNal`→`gamma`, `AGNbe`→`beta`). Both curves are peak-normalized over 1–100 μm, so the
-# comparison is shape, not normalization. The six SKIRTOR nodes (all at `p=q=1`) agree to 0.4% at every wavelength in
-# that range.
+# comparison is shape, not normalization. The six SKIRTOR nodes (all at `p=q=1`) agree to better than 0.1% at every
+# wavelength in that range.
 #
 # The Fritz medians are 0.92, 0.99 and 0.51, and the shapes differ. This tengri build has a torus and no disc.
 # ProSpect's curves continue below 1 μm where tengri's fall away, which suggests that its Fritz template includes the
@@ -1581,7 +1578,7 @@ nuLnu_t = L_t9 * U.C_ANGSTROM_PER_S / w_t9
 # %%
 m_skirtor_sweep = SEDModel.build(
     ssp_data=ssp,
-    met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+    met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
     sfh={
         "type": "snorm",
         "peak_lbt_gyr": Fixed(SNORM_FIDUCIAL["mpeak"]),
@@ -1666,7 +1663,7 @@ V.print_window_table(
 FRITZ_NODES = ((40, 30, 1, 4, -0.5), (40, 80, 1, 4, -0.5), (60, 30, 6, 2, -0.75))
 m_fritz = SEDModel.build(
     ssp_data=ssp,
-    met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+    met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
     sfh={
         "type": "snorm",
         "peak_lbt_gyr": Fixed(SNORM_FIDUCIAL["mpeak"]),
@@ -1683,6 +1680,7 @@ m_fritz = SEDModel.build(
         "all_params": Fixed(DEFAULT),
     },
     agn={
+        "type": "composable",
         "torus": {
             "type": "fritz",
             "agn_oa_deg": Uniform(30.0, 70.0, default=30.0),
@@ -1782,7 +1780,7 @@ L_p11 = L_p11 * PRO_SCALE
 
 m_radio = SEDModel.build(
     ssp_data=ssp,
-    met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+    met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
     sfh={
         "type": "snorm",
         "peak_lbt_gyr": Fixed(SNORM_FIDUCIAL["mpeak"]),
@@ -1865,7 +1863,7 @@ import rpy2.robjects as _ro
 
 m_radio_sweep = SEDModel.build(
     ssp_data=ssp,
-    met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+    met={"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
     sfh={
         "type": "snorm",
         "peak_lbt_gyr": Fixed(SNORM_FIDUCIAL["mpeak"]),
@@ -1884,6 +1882,7 @@ m_radio_sweep = SEDModel.build(
     },
     dust_emission={"type": "dale2014_cigale", "alpha_dale": Fixed(3.0), "all_params": Fixed(DEFAULT)},
     radio={
+        "agn": {"type": "powerlaw"},
         "sf": {"type": "bell2003"},
         "radio_q_ir": Uniform(1.8, 3.5, default=2.64),
         "radio_alpha_sf": Uniform(0.5, 1.2, default=0.8),

@@ -307,8 +307,16 @@ def test_free_free_gate_holds_with_a_nebular_continuum(ssp_data_bc03, neb):
     from tengri.components.radio.component import RadioSEDComponentConfig as Cfg  # noqa: F401
 
     key = jax.random.PRNGKey(0)
-    gated = _build_bare(ssp_data_bc03, {"type": "bell2003"}, neb={"type": neb})
-    plain = _build_bare(ssp_data_bc03, {"type": "bell2003", "freefree": False}, neb={"type": neb})
+    gated = _build_bare(
+        ssp_data_bc03,
+        {"type": "bell2003"},
+        neb={"type": neb, **({"ionizing_combine": "per_age"} if neb == "cue" else {})},
+    )
+    plain = _build_bare(
+        ssp_data_bc03,
+        {"type": "bell2003", "freefree": False},
+        neb={"type": neb, **({"ionizing_combine": "per_age"} if neb == "cue" else {})},
+    )
     s_g = gated.predict_state(gated.spec.sample(key))
     s_p = plain.predict_state(plain.spec.sample(key))
     wave = np.asarray(s_g.wave)

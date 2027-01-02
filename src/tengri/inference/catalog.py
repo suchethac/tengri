@@ -857,7 +857,8 @@ class Catalog:
             raise ValueError(
                 "met_gas= sets the gas-phase metallicity that drives nebular "
                 "emission, but this model has no active nebular backend, so "
-                "nothing would consume it. Build with neb={'type': 'cue'} (or "
+                "nothing would consume it. Build with "
+                "neb={'type': 'cue', 'ionizing_combine': 'per_age'} (or "
                 "another backend from tengri.list_nebular_backends()), or drop "
                 "met_gas=. Note neb={'type': 'ssp'} bakes emission into the "
                 "templates and takes no gas-phase metallicity either."

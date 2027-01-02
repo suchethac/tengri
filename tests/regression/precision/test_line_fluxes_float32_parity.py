@@ -236,7 +236,12 @@ def _cue_model(ssp_bare, **neb_extra):
         approx=None,
         **_base(Fixed(0.1)),
         dust_attenuation=_DUST_FREE,
-        neb={"type": "cue", **neb_extra, "all_params": Fixed(DEFAULT)},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            **neb_extra,
+            "all_params": Fixed(DEFAULT),
+        },
     )
 
 

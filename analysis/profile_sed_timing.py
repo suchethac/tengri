@@ -162,10 +162,11 @@ def _time_exact_steps(model: SEDModel, params: dict, n: int = N_STEADY) -> dict:
     results["met_interpolation"] = (t_met, compile_met)
 
     # 6. Dust attenuation
+    younger = (model.ssp_ages_yr < 1.0e7).astype(float)  # birth clouds last 10 Myr
     t_dust, dust, compile_dust = bench(
         lambda: two_component_dust(
             ssp.ssp_wave,
-            model.ssp_ages_yr,
+            younger,
             p["tau_bc"],
             p["tau_diff"],
             dust_slope=p["dust_slope"],

@@ -104,10 +104,11 @@ class TestDustCurveCrossval:
 
         # tengri transmission for old stars
         ages_old = np.array([1e10])  # 10 Gyr >> t_birth
+        younger_old = (ages_old < 1.0e7).astype(float)
         trans_tengri = np.asarray(
             two_component_dust(
                 jnp.array(wavs),
-                jnp.array(ages_old),
+                younger_old,
                 tau_v1=0.0,  # no birth cloud
                 tau_v2=tau_v,
                 law_bc="power_law",
@@ -136,10 +137,11 @@ class TestDustCurveCrossval:
 
         # tengri (old stars)
         ages_old = np.array([1e10])
+        younger_old = (ages_old < 1.0e7).astype(float)
         trans_ds = np.asarray(
             two_component_dust(
                 jnp.array(wavs),
-                jnp.array(ages_old),
+                younger_old,
                 0.0,
                 tau_v2,
                 law_bc="power_law",
@@ -514,10 +516,11 @@ class TestCharlotFallReference:
         """tau_bc=0, tau_diff=0 should give transmission=1 at all ages."""
         wave = jnp.linspace(1000.0, 10000.0, 100)
         age_grid = jnp.array([1e6, 1e7, 1e8, 1e9])
+        younger_grid = (age_grid < 1.0e7).astype(float)
 
         trans = two_component_dust(
             wave,
-            age_grid,
+            younger_grid,
             tau_v1=0.0,
             tau_v2=0.0,
         )

@@ -615,7 +615,7 @@ def test_predict_spectral_indices_fast_raises_on_additive_nebular():
             observation=obs,
             sfh={"type": "dpl", "all_params": FREE},
             dust_attenuation=None,
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.05),
         )
     p = dict(m.spec.sample(jax.random.PRNGKey(0)))

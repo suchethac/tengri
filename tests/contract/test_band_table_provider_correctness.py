@@ -223,6 +223,7 @@ CASES: dict[str, _Case] = {
         ),
         groups={
             "shock": {
+                "type": "mappings",
                 "norm": "lhalpha",
                 "log_lhalpha": Fixed(41.0),
                 "velocity": Fixed(400.0),

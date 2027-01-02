@@ -178,8 +178,9 @@ class TestGradientCorrectness:
         ages = jnp.logspace(6, 10, 30)
 
         def total_attenuation(tau_bc: float) -> float:
+            younger = (ages < 1.0e7).astype(float)
             atten = two_component_dust(
-                wave, ages, tau_v1=tau_bc, tau_v2=0.3, law_bc="power_law", law_diff="power_law"
+                wave, younger, tau_v1=tau_bc, tau_v2=0.3, law_bc="power_law", law_diff="power_law"
             )
             return jnp.sum(atten)
 
@@ -271,9 +272,10 @@ class TestGradientDirection:
         ages = jnp.logspace(6, 10, 30)
 
         def total_flux(tau_v1):
+            younger = (ages < 1.0e7).astype(float)
             return jnp.sum(
                 two_component_dust(
-                    wave, ages, tau_v1, 0.3, law_bc="power_law", law_diff="power_law"
+                    wave, younger, tau_v1, 0.3, law_bc="power_law", law_diff="power_law"
                 )
             )
 
@@ -358,9 +360,10 @@ class TestGradientThroughPipeline:
         ages = jnp.logspace(6, 10, 30)
 
         def pipeline(tau_v1, tau_v2, dust_n):
+            younger = (ages < 1.0e7).astype(float)
             atten = two_component_dust(
                 wave,
-                ages,
+                younger,
                 tau_v1,
                 tau_v2,
                 law_bc="power_law",
@@ -374,8 +377,15 @@ class TestGradientThroughPipeline:
 
         # Test tau_v1 gradient
         def pipeline_tau_v1(tau_v1):
+            younger = (ages < 1.0e7).astype(float)
             atten = two_component_dust(
-                wave, ages, tau_v1, 0.3, law_bc="power_law", law_diff="power_law", dust_slope=-0.7
+                wave,
+                younger,
+                tau_v1,
+                0.3,
+                law_bc="power_law",
+                law_diff="power_law",
+                dust_slope=-0.7,
             )
             return jnp.sum(atten)
 
@@ -392,8 +402,15 @@ class TestGradientThroughPipeline:
 
         # Test tau_v2 gradient
         def pipeline_tau_v2(tau_v2):
+            younger = (ages < 1.0e7).astype(float)
             atten = two_component_dust(
-                wave, ages, 0.5, tau_v2, law_bc="power_law", law_diff="power_law", dust_slope=-0.7
+                wave,
+                younger,
+                0.5,
+                tau_v2,
+                law_bc="power_law",
+                law_diff="power_law",
+                dust_slope=-0.7,
             )
             return jnp.sum(atten)
 
@@ -410,8 +427,15 @@ class TestGradientThroughPipeline:
 
         # Test dust_n gradient
         def pipeline_dust_n(dust_n):
+            younger = (ages < 1.0e7).astype(float)
             atten = two_component_dust(
-                wave, ages, 0.5, 0.3, law_bc="power_law", law_diff="power_law", dust_slope=dust_n
+                wave,
+                younger,
+                0.5,
+                0.3,
+                law_bc="power_law",
+                law_diff="power_law",
+                dust_slope=dust_n,
             )
             return jnp.sum(atten)
 

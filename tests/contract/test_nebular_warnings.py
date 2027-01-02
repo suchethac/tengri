@@ -255,7 +255,9 @@ def test_explicit_cue_unaffected(ssp_data_fsps):
     with warnings.catch_warnings(record=True) as w:
         warnings.simplefilter("always", BakedInNebularWarning)
         try:
-            _build(ssp_data_fsps, neb_kwargs={"neb": {"type": "cue"}})
+            _build(
+                ssp_data_fsps, neb_kwargs={"neb": {"type": "cue", "ionizing_combine": "per_age"}}
+            )
         except FileNotFoundError:
             pytest.skip("Cue weights file not present")
     assert not any(issubclass(x.category, BakedInNebularWarning) for x in w)

@@ -65,7 +65,15 @@ def _build(dust, *, shock, bands=OPTICAL, neb="none", emission=False, h2=False, 
         groups["molecular"] = {"h2": {"type": "powerlaw", "all_params": Fixed(DEFAULT)}}
     if emission:
         groups["dust_emission"] = {"type": "dale2014", "all_params": Fixed(DEFAULT)}
-    neb_group = {"type": neb} if neb == "none" else {"type": neb, "all_params": Fixed(DEFAULT)}
+    neb_group = (
+        {"type": neb, **({"ionizing_combine": "per_age"} if neb == "cue" else {})}
+        if neb == "none"
+        else {
+            "type": neb,
+            **({"ionizing_combine": "per_age"} if neb == "cue" else {}),
+            "all_params": Fixed(DEFAULT),
+        }
+    )
     return SEDModel.build(
         ssp_data=_ssp(),
         observation=Observation(photometry=Photometry.from_names(list(bands))),

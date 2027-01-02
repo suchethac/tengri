@@ -45,7 +45,12 @@ def _fit(approx, data=None, noise=None):
             "all_params": Fixed(DEFAULT),
             "log_total_mass": Uniform(8.0, 12.0),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-3.5, -1.5)},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "logU": Uniform(-3.5, -1.5),
+        },
     )
     if data is None:
         sample = model.spec.sample(jax.random.PRNGKey(3))

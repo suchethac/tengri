@@ -57,7 +57,7 @@ def _model(ssp):
             "tau_diff": Uniform(0.0, 1.5),
             "tau_bc": 0.0,
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         # The X-ray block is here so the pair sweep actually covers `l_x_*`. Without
         # it those properties are not published and every assertion below would pass
         # while saying nothing about them -- the same fixture gap that let

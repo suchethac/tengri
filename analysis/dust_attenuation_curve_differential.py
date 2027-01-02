@@ -69,16 +69,15 @@ def tengri_two_component_curve(
 ) -> np.ndarray:
     """A(lambda) [mag] for the young (weight->1) or old (weight->0) limit.
 
-    Uses the public ``two_component_dust`` transmission at a single age far
-    inside the birth-cloud (1e6 yr) or far outside it (1e10 yr), so the sigmoid
-    weight collapses to 1 or 0 and the curve is the pure component combination.
-    Both birth-cloud and diffuse laws are ``power_law`` and currently share the
-    one ``dust_slope`` argument (the crux of the discrepancy).
+    Uses the public ``two_component_dust`` transmission of a population that is
+    entirely younger (fraction 1) or older (fraction 0) than the birth clouds, so
+    the curve is the pure component combination. Both birth-cloud and diffuse laws
+    are ``power_law`` and currently share the one ``dust_slope`` argument (the crux
+    of the discrepancy).
     """
-    age = jnp.asarray([1.0e6 if young else 1.0e10])
     trans = two_component_dust(
         wavelength=WAVE,
-        age_grid=age,
+        younger_fraction=jnp.asarray([1.0 if young else 0.0]),
         tau_v1=tau_bc,
         tau_v2=tau_diff,
         law_bc="power_law",

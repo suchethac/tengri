@@ -313,7 +313,7 @@ class TestParametersPolicy:
         # cue_ionizing_combine is set only on Cue specs, so a Cue spec joins the union.
         cue = parse_groups(
             sfh={"type": "dpl", "all_params": FREE},
-            neb={"type": "cue"},
+            neb={"type": "cue", "ionizing_combine": "per_age"},
             redshift=Fixed(0.1),
         )
         assert_policy_complete([flat, grammar, cue], _PARAMETERS_CACHE_KEY_POLICY)

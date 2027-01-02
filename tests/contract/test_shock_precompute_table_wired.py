@@ -52,8 +52,9 @@ def _build(*, approx, redshift=None, norm="lhalpha"):
         observation=obs,
         sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
         dust_attenuation={"type": "none"},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         shock={
+            "type": "mappings",
             "norm": norm,
             "log_lhalpha": Uniform(39.0, 42.0),
             "velocity": Uniform(200.0, 800.0),

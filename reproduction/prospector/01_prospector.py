@@ -98,7 +98,7 @@ print(
 # sides is logzsol = 0. A library whose Z⊙ differs (BC03/Padova, PARSEC, BASTI)
 # breaks that identity — see LOG10_ZSUN_BY_LIBRARY.
 MET_LOGZSOL = 0.0
-MET_FIDUCIAL = {"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)}
+MET_FIDUCIAL = {"type": "delta", "logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)}
 
 # Fiducial galaxy shared across the SED panels.
 LOG_MASS_FIDUCIAL = 10.0
@@ -115,7 +115,7 @@ MASS_SCALE = 10.0**LOG_MASS_FIDUCIAL
 
 # Nebular emission fiducial: Cue at solar metallicity, logU = −2, f_esc = 0.
 NEB_FIDUCIAL = {
-    "type": "cue",
+    "type": "cue", "ionizing_combine": "per_age",
     "neb_logU": Fixed(-2.0),
     "neb_logZ_gas": Fixed(0.0),
     "all_params": Fixed(DEFAULT),
@@ -435,7 +435,7 @@ V.print_window_table(_p1_rows, ref_name="FSPS", title="§2 cont'd — SFR(t) ove
 # codes order log-SFR ratios youngest-first with the same sign, so the same
 # numbers drive both.
 #
-# Remaining 1.6–4.7% optical residuals (printed in §2a–§2d) trace to comparison conventions: tengri's
+# Remaining 1.0–4.5% optical residuals (printed in §2a–§2d) trace to comparison conventions: tengri's
 # age weights match dense code-independent quadrature of the same SSP arrays
 # to ~1e-4 per node; Prospector floors the youngest bin at 1 Myr where
 # tengri fills to lookback 0; and FSPS's `sfh=3` path carries its own
@@ -947,7 +947,7 @@ print(
 # %%
 _m_met_grid = SEDModel.build(
     ssp_data=ssp,
-    met={"logzsol": Uniform(-1.0, 0.3, default=0.0), "all_params": Fixed(DEFAULT)},
+    met={"type": "delta", "logzsol": Uniform(-1.0, 0.3, default=0.0), "all_params": Fixed(DEFAULT)},
     sfh={
         "type": "delayed",
         "tau_gyr": Fixed(TAU_GYR_FIDUCIAL),
@@ -1382,7 +1382,7 @@ save_fig("prospector_05b_dust_av_bc.png")
 # templates via `add_dust_emission=True`. Tengri uses its own DL07 grid with
 # energy balance enforced to floating point.
 #
-# At matched parameters, both DL07 SEDs agree in shape (both peak ~130 μm;
+# At matched parameters, both DL07 SEDs agree in shape (FSPS peaks at 142 μm;
 # 30–100 μm track to ~6%). The PDR luminosity weighting is critical: `γ` is
 # dust-mass fraction, but PDR dust emits `R ≈ 14×` more per unit mass (DL07
 # Eq. 33). With that weight, the warm component lands where FSPS places it.
@@ -1665,7 +1665,7 @@ m_full = SEDModel.build(
         "all_params": Fixed(DEFAULT),
     },
     neb={
-        "type": "cue",
+        "type": "cue", "ionizing_combine": "per_age",
         "neb_logU": Fixed(-2.0),
         "neb_logZ_gas": Fixed(0.0),
         "all_params": Fixed(DEFAULT),
@@ -1733,7 +1733,7 @@ m_neb = SEDModel.build(
         "all_params": Fixed(DEFAULT),
     },
     neb={
-        "type": "cue",
+        "type": "cue", "ionizing_combine": "per_age",
         "neb_logU": Fixed(-2.0),
         "neb_logZ_gas": Fixed(0.0),
         "all_params": Fixed(DEFAULT),
@@ -1803,7 +1803,7 @@ _m_neb_grid = SEDModel.build(
         "all_params": Fixed(DEFAULT),
     },
     neb={
-        "type": "cue",
+        "type": "cue", "ionizing_combine": "per_age",
         "neb_logU": Uniform(-4.0, -1.0, default=-2.0),
         "neb_logZ_gas": Uniform(-1.0, 0.3, default=0.0),
         "all_params": Fixed(DEFAULT),
@@ -1973,7 +1973,7 @@ print(f"§9 torus mid-IR peak: FSPS {_peak_p_agn / 1e4:.1f} μm, tengri {_peak_t
 #
 # At agn_tau = 5, 10, 30, 80 and 150 the tengri Nenkova torus and FSPS's torus
 # have the same spectral shape from 3.1 μm into the far-IR. The broadband ratio
-# is 0.98–0.99 in all 13 bands, and the mid-IR peak wavelengths agree to 0.1 μm.
+# is 0.98–0.99 in all 13 bands, and the mid-IR peak wavelengths agree to 0.2 μm.
 # Both read the same Nenkova et al. (2008) clumpy-torus table, so this confirms
 # the lookup; the remaining 1–2 % normalization offset, which falls slightly with
 # optical depth, is not explained.
@@ -2235,11 +2235,11 @@ plt.show()
 # |---|---|---|---|---|
 # | SFH families | §2 cont'd | 8 | 0.3 % of peak | SFR(t), 2–95 % of age (sfh=4 τ=0.3, age=1) |
 # | logzsol | §3b | 4 | 1.039× | UV-to-NIR bands (logzsol = −1) |
-# | Dust types | §4b | 11 | 1.00× (WG00, same table as FSPS) | A(λ)/A_V, 1216–10000 Å |
+# | Dust types | §4b | 11 | 0.96× (SMC, median over 1216–3000 Å) | A(λ)/A_V, 1216–10000 Å |
 # | A_V + birth cloud | §5b | 5 | 0.90× (A_V = 3, Calzetti); birth cloud up to 1.10× | UV-to-NIR bands |
 # | DL07 grid | §6b | 4 | 0.84× | broadband, 3.4–863 μm |
-# | gas_logU × gas_logZ | §8b | 9 | 0.45× ([O III]/Hβ) | line ratios to Hβ |
-# | agn_tau | §9b | 5 | 0.98–0.99× at every optical depth; peak within 0.1 μm | mid/far-IR bands |
+# | gas_logU × gas_logZ | §8b | 9 | 0.57× ([O III]/Hβ) | line ratios to Hβ |
+# | agn_tau | §9b | 5 | 0.98–0.99× at every optical depth; peak within 0.2 μm | mid/far-IR bands |
 # | IGM z sweep | §12b | 4 | 1.000× (max 0.0 % of unit T) | T(λ), 850–1210 Å |
 #
 # At matched parameters, FSPS-via-Prospector and tengri agree wherever they

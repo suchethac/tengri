@@ -47,7 +47,7 @@ def cue_model(synthetic_ssp_wide):
                 "type": "two_component",
                 "all_params": Fixed(DEFAULT),
             },
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.0),
         )
 
@@ -104,7 +104,11 @@ def test_indices_prediction_traces_the_chain_once(
     # The grid serves the photometry bands only on the WavePrecomp LUT, and only where no dust
     # component materializes the continuum. Without a grid the model has no nebular grid.
     approx = {"approx": WavePrecomp()} if grid else {}
-    neb = {"type": "cue", "all_params": Fixed(DEFAULT)} if grid else {"type": "none"}
+    neb = (
+        {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)}
+        if grid
+        else {"type": "none"}
+    )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         model = SEDModel.build(

@@ -154,6 +154,7 @@ def build(line_data, approx):
         },
         neb={
             "type": "cue",
+            "ionizing_combine": "per_age",
             "all_params": Fixed(DEFAULT),
             "logU": Uniform(-4.0, -1.0),
             "logZ_gas": Uniform(-1.5, 0.3),

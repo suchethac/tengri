@@ -73,6 +73,7 @@ model = tengri.SEDModel.build(
     },
     neb={
         "type": "cue",
+        "ionizing_combine": "per_age",
         "all_params": tengri.Fixed(tengri.DEFAULT),
         "logU": tengri.Uniform(-4.0, -1.0),
         "logZ_gas": tengri.Uniform(-2.0, 0.5),

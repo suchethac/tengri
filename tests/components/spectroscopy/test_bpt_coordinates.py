@@ -86,7 +86,7 @@ def lines(synthetic_ssp_wide):
                 "tau_diff": 0.0,
                 "tau_bc": 0.0,
             },
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.0),
         )
         return model.predict({}).lines

@@ -409,7 +409,7 @@ model = SEDModel.build(
         'all_params': FREE,
     },
     dust_emission={'type': 'dale2014', 'all_params': Fixed(DEFAULT)},
-    neb={'type': 'cue', 'all_params': Fixed(DEFAULT)},
+    neb={'type': 'cue', 'ionizing_combine': 'per_age', 'all_params': Fixed(DEFAULT)},
     redshift=Uniform(0.01, 6.0),
     igm={'type': 'asada25'},
 )
@@ -868,7 +868,7 @@ likelihood evaluation, and composes with the other two:
 ```python
 model = SEDModel.build(
     ssp_data=ssp, observation=obs,          # obs carries line_fluxes
-    neb={'type': 'cue', 'logU': Uniform(-4, -1)},
+    neb={'type': 'cue', 'ionizing_combine': 'per_age', 'logU': Uniform(-4, -1)},
     approx=(WavePrecomp(), FeaturePrecomp()),
 )
 ```
@@ -1565,7 +1565,7 @@ line-of-sight disc).
 
 | Old spelling | New spelling | Status (v0.x) |
 | --- | --- | --- |
-| `agn_grahsp_l5100` on the standalone `GRAHSPSEDComponent` — `LogUniform(1e38, 1e50)` [erg/s] | `agn_grahsp_log_l5100` — `Uniform(38.0, 50.0)` [dex] | Deprecated alias: `DeprecationWarning`, translated as `log10(agn_grahsp_l5100)`; removed in v1.0 |
+| `agn_grahsp_l5100` on the standalone `GRAHSPSEDComponent` — `LogUniform(1e38, 1e50)` [erg/s] | `agn_grahsp_log_l5100` — `Uniform(38.0, 50.0)` [dex] | Removed: passing `agn_grahsp_l5100` raises `ParameterError` |
 
 New derived outputs of the composable AGN with the `adaf` disc: `agn_adaf_mdot` (`mdot`,
 Mahadevan 1997 Eq. 4) and `log_L_agn_adaf_accretion` (`log10(mdot L_Edd) = log10(eta_eff Mdot

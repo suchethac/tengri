@@ -45,7 +45,7 @@ def _model(ssp, obs, *, free_scale=False):
             "start_gyr": Fixed(1.0),
             "end_gyr": Fixed(0.0),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
     )
     spec = parse_groups(**groups)
     if free_scale:

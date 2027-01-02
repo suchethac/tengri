@@ -40,6 +40,7 @@ _DUST = {
     "tau_bc": 0.0,
 }
 _DISC = {
+    "type": "composable",
     "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
     "all_params": tengri.Fixed(tengri.DEFAULT),
     "log_lbol": 12.0,
@@ -138,6 +139,7 @@ def test_skirtor_agnfitter_emits_physical_magnitude(ssp):
         sfh=_SFH,
         dust_attenuation=_DUST,
         agn={
+            "type": "composable",
             "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "log_lbol": 12.0,

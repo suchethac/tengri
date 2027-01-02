@@ -549,7 +549,8 @@ def _warn_if_headline_line_uncovered(model, backend, requested) -> None:
         getattr(getattr(model, "spec", None), "cue_full_catalog", CUE_FULL_CATALOG_DEFAULT)
     )
     remedy = (
-        "Rebuild the model with neb={'type': 'cue', 'full_catalog': True} "
+        "Rebuild the model with "
+        "neb={'type': 'cue', 'ionizing_combine': 'per_age', 'full_catalog': True} "
         "to reach the full catalog."
         if is_cue_subset
         else "Select a different nebular backend or grid that carries this line."
@@ -632,7 +633,8 @@ def warn_if_lines_are_unavailable(model, names) -> None:
             f"Nebular backend {backend_name!r} does not publish a per-line "
             f"luminosity catalog, so {sorted(requested)[:4]} and the other "
             f"'lines' properties will be NaN. To get discrete line luminosities, "
-            f"rebuild the model with neb={{'type': 'cue'}}, 'cloudy', or 'cb19' "
+            f"rebuild the model with "
+            f"neb={{'type': 'cue', 'ionizing_combine': 'per_age'}}, 'cloudy', or 'cb19' "
             f"(each requires a compatible SSP and any backing grid; see "
             f"tengri.list_nebular_backends() for details). See #361.",
             UserWarning,

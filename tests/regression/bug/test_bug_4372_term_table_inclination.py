@@ -31,6 +31,7 @@ def test_fast_photometry_follows_a_fixed_inclination(ssp_data_wne, torus, inc):
             "all_params": Fixed(DEFAULT),
         },
         agn={
+            "type": "composable",
             "all_params": Fixed(DEFAULT),
             "log_lbol": Uniform(9.0, 12.0),
             "ir_frac": 0.0,

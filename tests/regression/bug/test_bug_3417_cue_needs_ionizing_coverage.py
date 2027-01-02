@@ -33,7 +33,7 @@ def _ssp_on(wave) -> SSPData:
 def _cue_model(ssp: SSPData) -> SEDModel:
     return SEDModel.build(
         ssp,
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.1),
     )
 

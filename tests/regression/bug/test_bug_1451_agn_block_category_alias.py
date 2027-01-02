@@ -52,7 +52,7 @@ def test_the_advertised_use_key_is_queryable():
     import re
 
     for row in tengri.list_agn_blocks():
-        match = re.search(r"agn=\{'(\w+)':", row["use"])
+        match = re.search(r"agn=\{'type': 'composable', '(\w+)':", row["use"])
         assert match, f"unparseable use string: {row['use']!r}"
         advertised = match.group(1)
         assert len(tengri.list_agn_blocks(category=advertised)) > 0, (

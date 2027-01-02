@@ -61,7 +61,11 @@ def test_aird_corona_responds_to_gamma_agn_with_composable_agn(ssp_data_wne, obs
             ssp_data=ssp_data_wne,
             observation=obs,
             sfh={"type": "dpl", "all_params": FREE},
-            dust_attenuation={"law": "power_law", "all_params": Fixed(DEFAULT)},
+            dust_attenuation={
+                "type": "two_component",
+                "law": "power_law",
+                "all_params": Fixed(DEFAULT),
+            },
             xray={
                 "type": "xray_aird",
                 "all_params": FREE,
