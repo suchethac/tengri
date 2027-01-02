@@ -3162,16 +3162,6 @@ class SEDModel(_ModelRuntime):
         - ``ztable=True`` requires ``wave_precomp=True``.
         - Unknown flag names raise ``ValueError`` with list of legal flags.
 
-    compile : str, optional
-        JIT-wrapping strategy for the forward pass. Default ``"per_component"``
-        wraps each :class:`SEDComponent.apply` independently, suited to notebooks and
-        interactive work; ``"fused"`` compiles the entire ``observation.predict ∘
-        run_components`` chain at once for hot inference loops; ``"auto"``
-        resolves to ``"per_component"``.
-
-        **Legal values:** ``"per_component"`` (default), ``"fused"``, ``"auto"``.
-        Invalid values raise ``ValueError``.
-
     Attributes
     ----------
     observation : Observation or None
@@ -3802,9 +3792,7 @@ class SEDModel(_ModelRuntime):
         observation=None,
         forward_dtype="float64",
         approx=None,
-        wave_chunk_size=None,
         agn_config=None,
-        compile=None,
         z_runtime=False,
     ):
         self._agn_config = agn_config
@@ -3862,7 +3850,6 @@ class SEDModel(_ModelRuntime):
         self._ssp_data_as_given = self.ssp_data  # the probe memo keys on the grid, not its cast
         if self._forward_dtype == jnp.dtype("float32"):
             self.ssp_data = _cast_floats(self.ssp_data, self._forward_dtype)
-        self._wave_chunk_size = wave_chunk_size
 
         # ── Observables NamedTuple (synthesized per model) ───────
         from tengri.observation.observables import build_observables_class
@@ -3871,15 +3858,7 @@ class SEDModel(_ModelRuntime):
             build_observables_class(self.observation) if self.observation is not None else None
         )
 
-        # ── Compile mode + Approximation settings ─────────────────
-        # Validate compile= kwarg
-        if compile is None:
-            compile = "per_component"
-        if compile not in ("per_component", "fused", "auto"):
-            legal = "per_component, fused, auto"
-            raise ValueError(f"compile={compile!r} is illegal. Legal values: {legal}.")
-        self._compile_mode = compile
-
+        # ── Approximation settings ────────────────────────────────
         # Resolve and validate approximation kwarg.
         # Contract (2026-05-20):
         #   * ``approx=None`` (default): exact wave-grid integration.
@@ -7247,9 +7226,7 @@ class SEDModel(_ModelRuntime):
             self.ssp_data,
             observation=self.observation if observation is None else observation,
             forward_dtype=str(self._forward_dtype),
-            wave_chunk_size=self._wave_chunk_size,
             agn_config=self._agn_config,
-            compile=str(self._compile_mode),
             approx=approx,
         )
 
@@ -7327,9 +7304,7 @@ class SEDModel(_ModelRuntime):
                 self.ssp_data,
                 observation=self.observation,
                 forward_dtype=str(self._forward_dtype),
-                wave_chunk_size=self._wave_chunk_size,
                 agn_config=self._agn_config,
-                compile=str(self._compile_mode),
                 approx=approx_policy,
                 z_runtime=True,
             )
@@ -7426,9 +7401,7 @@ class SEDModel(_ModelRuntime):
             self.ssp_data,
             observation=self.observation,
             forward_dtype=str(self._forward_dtype),
-            wave_chunk_size=self._wave_chunk_size,
             agn_config=self._agn_config,
-            compile=str(self._compile_mode),
             approx=self.approx_configs or None,
             z_runtime=self._z_runtime,
         )
@@ -8212,7 +8185,6 @@ class SEDModel(_ModelRuntime):
         self,
         params,
         wave_obs=None,
-        wave_chunk_size=None,
         *,
         ssp_data=None,
         template_data=None,
@@ -8240,11 +8212,6 @@ class SEDModel(_ModelRuntime):
                ``observation.spectroscopy.wave_obs``
             2. Raises ValueError if no grid is available
 
-        wave_chunk_size : int, optional
-            If specified, split observed-frame wavelength axis into chunks of
-            this size and evaluate via ``jax.lax.map`` to reduce XLA compile
-            time. Default None (no chunking, exact behavior).
-            For spectroscopy with R~500 at N≥64 galaxies, typical value is 32–64.
         ssp_data, template_data : Any | None, keyword-only, optional
             The JIT-threading channel, see :meth:`predict_photometry` for what it
             is for. Honored on the configured-spectroscopy route (taken when
@@ -8287,11 +8254,6 @@ class SEDModel(_ModelRuntime):
         resampled onto that fixed grid at construction, so ``wave_obs`` need
         not be passed on every call.
 
-        **Wavelength-axis chunking**: Set ``wave_chunk_size`` to split the
-        observed-frame wavelength axis into ~N/chunk_size chunks and evaluate
-        independently via lax.map, reducing XLA compile time. Numerical output
-        is bitwise-identical to unchunked.
-
         Examples
         --------
         >>> wave_obs = np.linspace(4000, 5500, 1000)  # observed frame [Å]
@@ -8300,10 +8262,6 @@ class SEDModel(_ModelRuntime):
         >>> plt.plot(wave_obs, flux)
         >>> plt.xlabel("Wavelength (Å)")
         >>> plt.ylabel("Flux (erg/s/cm²/Hz)")
-
-        For large spectroscopy sets with many galaxies, use chunking::
-
-            >>> flux = model.predict_spectrum(params, wave_obs, wave_chunk_size=64)
 
         See Also
         --------
@@ -8323,7 +8281,7 @@ class SEDModel(_ModelRuntime):
         # spectrum on this grid, on any model and in any call order
         # (suchethac/tengri#707).
         if wave_obs is not None:
-            return self._predict_spectrum_on_grid(params, jnp.asarray(wave_obs), wave_chunk_size)
+            return self._predict_spectrum_on_grid(params, jnp.asarray(wave_obs))
 
         # No explicit grid: a configured spectroscopy channel routes through the
         # orchestrator, the JIT/grad/LUT-friendly cached path the Fitter relies
@@ -8334,7 +8292,6 @@ class SEDModel(_ModelRuntime):
             and getattr(self.observation, "spectroscopy", None) is not None
             and getattr(self.observation.spectroscopy, "wave_obs", None) is not None
         ):
-            del wave_obs, wave_chunk_size
             return self.predict_observables_jit(
                 params, ssp_data=ssp_data, template_data=template_data, ztable_data=ztable_data
             ).spec_fnu
@@ -8344,15 +8301,13 @@ class SEDModel(_ModelRuntime):
         # regardless of the predict_observables cache state (#707).
         manual_grid = getattr(self, "_wave_obs", None)
         if manual_grid is not None:
-            return self._predict_spectrum_on_grid(
-                params, jnp.asarray(manual_grid), wave_chunk_size
-            )
+            return self._predict_spectrum_on_grid(params, jnp.asarray(manual_grid))
         raise ValueError(
             "No wavelength grid. Pass wave_obs, "
             "or attach an Observation with spectroscopy.wave_obs set."
         )
 
-    def _predict_spectrum_on_grid(self, params, wave_obs, wave_chunk_size=None):
+    def _predict_spectrum_on_grid(self, params, wave_obs):
         """Evaluate the observed-frame model spectrum on an arbitrary grid.
 
         Self-contained projector that does **not** depend on the model having a
@@ -8374,11 +8329,6 @@ class SEDModel(_ModelRuntime):
             Public-name parameter values.
         wave_obs : array_like, shape (n_pix,)
             Observed-frame wavelength grid [Angstrom].
-        wave_chunk_size : int, optional
-            Currently advisory on this direct path, the per-pixel projection is
-            cheap and LSF convolution couples pixels, so the grid is evaluated in
-            one pass. Chunking remains active on the configured-grid orchestrator
-            path.
 
         Returns
         -------
@@ -8393,7 +8343,6 @@ class SEDModel(_ModelRuntime):
         recomputing them by hand: one calculation, read from two places,
         cannot disagree.
         """
-        del wave_chunk_size  # see Parameters note
 
         # Refuse a Fixed key up front (#2296): this is a raw, caller-supplied
         # dict (both of predict_spectrum's explicit-wave_obs branches route

@@ -443,22 +443,20 @@ class ForwardModel(_ModelRuntime):
             return signature
         return (signature, own.cache_key())
 
-    def predict_spectrum(
-        self, params, wave_obs=None, wave_chunk_size=None, *, ssp_data=None, template_data=None
-    ):
+    def predict_spectrum(self, params, wave_obs=None, *, ssp_data=None, template_data=None):
         """Channel-specific prediction: ``spec_fnu`` extracted from :meth:`predict_observables`.
 
         Symmetric with :meth:`predict_photometry`. Single-galaxy fits return
         shape ``(n_pix,)`` and hierarchical fits (:class:`PopulationSEDModel`)
         return ``(N_gal, n_pix)``.
 
-        An explicit ``wave_obs``/``wave_chunk_size`` (interactive plotting on a
-        custom grid) evaluates the SED on the requested grid.
+        An explicit ``wave_obs`` (interactive plotting on a custom grid)
+        evaluates the SED on the requested grid.
 
         ``ssp_data``/``template_data`` are the JIT-threading channel, see
         :meth:`SEDModel.predict_photometry`.
         """
-        if wave_obs is None and wave_chunk_size is None:
+        if wave_obs is None:
             pred = self.predict_observables(params, ssp_data=ssp_data, template_data=template_data)
             for key in ("spec_fnu", "spec_obs"):
                 if key in pred:
@@ -470,7 +468,6 @@ class ForwardModel(_ModelRuntime):
         return self._inner_sed_for_delegation().predict_spectrum(
             params,
             wave_obs=wave_obs,
-            wave_chunk_size=wave_chunk_size,
             ssp_data=ssp_data,
             template_data=template_data,
         )

@@ -214,12 +214,7 @@ def run_worker(
 
     def model_factory(psd_sigma=1.0, psd_tau_myr=50.0):
         spec = make_spec(psd_sigma, psd_tau_myr)
-        # wave_chunk_size=64 dramatically shrinks spec HLO (~7×). Only enabled
-        # for spec mode where the wave grid is 460 points (= 7×64 + 12).
-        # Joint mode's per-galaxy line-window grid is 164 points; chunking
-        # there triggers a ConcretizationTypeError in the MAP jit path.
-        wcs = 64 if spec_obs else None
-        return _patch_joint_predict(SEDModel(spec, ssp_data, observation=obs, wave_chunk_size=wcs))
+        return _patch_joint_predict(SEDModel(spec, ssp_data, observation=obs))
 
     # Build mock galaxies
     key = jax.random.PRNGKey(42)

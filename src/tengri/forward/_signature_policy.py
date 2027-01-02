@@ -256,8 +256,6 @@ SIGNATURE_POLICY: KeyPolicy = {
         "does not have, so a parameter of an absent component keeps the signature (#4244)"
     ),
     # ── Compile-time knobs ──────────────────────────────────────────────
-    "_compile_mode": content("compile mode changes the JIT strategy"),
-    "_wave_chunk_size": content("wavelength chunking changes the graph shape"),
     "_alpha_fe_evolving": content("alpha-Fe evolution model selection changes parameters"),
     "_fast_line_measurement": content("FeaturePrecomp routing flag for the line channel (#1748)"),
     # ── Approximation policy ────────────────────────────────────────────

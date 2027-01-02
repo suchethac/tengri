@@ -94,9 +94,7 @@ def test_no_unknown_keyword_reaches_init_as_typeerror(synthetic_ssp, simple_obse
 @pytest.mark.parametrize(
     "kwargs",
     [
-        {"wave_chunk_size": None},
         {"agn_config": None},
-        {"compile": None},
     ],
 )
 def test_real_init_keywords_are_not_misrouted(synthetic_ssp, simple_observation, kwargs):
@@ -107,3 +105,11 @@ def test_real_init_keywords_are_not_misrouted(synthetic_ssp, simple_observation,
     on the working path rather than the broken one.
     """
     _build(synthetic_ssp, simple_observation, **kwargs)
+
+
+@pytest.mark.parametrize("kwargs", [{"wave_chunk_size": 64}, {"compile": "fused"}])
+def test_removed_inert_options_are_refused(synthetic_ssp, simple_observation, kwargs):
+    """Both options were accepted and changed nothing (#3620), so a call naming one must fail."""
+    (name,) = kwargs
+    with pytest.raises(ValueError, match=name):
+        _build(synthetic_ssp, simple_observation, **kwargs)

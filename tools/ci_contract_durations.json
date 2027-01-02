@@ -545,7 +545,6 @@
  "tests/contract/test_predict_mag_phot_agreement.py": 1.8,
  "tests/contract/test_predict_observables_lut.py": 5.4,
  "tests/contract/test_predict_sfh_jit_vmap.py": 12.6,
- "tests/contract/test_predict_spectrum_wave_chunk.py": 12.6,
  "tests/contract/test_predict_spectrum_wave_obs.py": 14.4,
  "tests/contract/test_predict_surface_classification.py": 0.1,
  "tests/contract/test_prediction_observables.py": 30.7,
