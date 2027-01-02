@@ -465,6 +465,8 @@ class RadioSEDComponent(TemplateThreading):
         """
         return (
             DerivedKey("L_ir", "erg/s", "Read from dust if present; falls back to 0.0"),
+            DerivedKey("log_L_ir_offset", "dex", "log10 scale of L_ir; read with L_ir_factor"),
+            DerivedKey("L_ir_factor", "", "L_ir = L_ir_factor * 10**log_L_ir_offset"),
             DerivedKey("L_agn_bol", "erg/s", "Read from AGN if present; falls back to 0.0"),
             DerivedKey(
                 "L_4400_intrinsic",
@@ -546,7 +548,9 @@ class RadioSEDComponent(TemplateThreading):
             [dex Msun]. When the dust / AGN components publish the float32-safe
             log companions ``log_L_ir`` / ``log_L_agn_bol`` (#1206), they are
             forwarded too so :meth:`emission_terms` can bypass the ~1e43 / ~1e46
-            linear luminosities that overflow float32.
+            linear luminosities that overflow float32. ``log_L_ir_offset`` [dex] and
+            ``L_ir_factor`` are forwarded when published:
+            ``L_ir = L_ir_factor * 10**log_L_ir_offset``.
         """
         inputs = {
             "L_ir": jnp.asarray(derived.get("L_ir", 0.0)),
@@ -562,6 +566,10 @@ class RadioSEDComponent(TemplateThreading):
         log_L_ir = derived.get("log_L_ir")
         if log_L_ir is not None:
             inputs["log_L_ir"] = jnp.asarray(log_L_ir)
+        offset, factor = derived.get("log_L_ir_offset"), derived.get("L_ir_factor")
+        if offset is not None and factor is not None:
+            inputs["log_L_ir_offset"] = jnp.asarray(offset)
+            inputs["L_ir_factor"] = jnp.asarray(factor)
         if self.config.resolved_ir_window != "total":
             inputs.update(self._windowed_l_ir(derived, wave, log_window_fraction, sed_unit_log10))
         log_L_agn_bol = derived.get("log_L_agn_bol")
@@ -584,7 +592,8 @@ class RadioSEDComponent(TemplateThreading):
         kernels read, so every consumer of ``L_ir`` (the three SF calibrations,
         the free-free term, the band-response amplitudes of the LUT path) sees
         the same windowed luminosity. The log companion is always returned:
-        the linear value is ~1e43 erg/s and overflows float32.
+        the linear value is ~1e43 erg/s and overflows float32. The pair
+        ``log_L_ir_offset`` / ``L_ir_factor`` is re-formed over the window too.
 
         Raises
         ------
@@ -593,7 +602,10 @@ class RadioSEDComponent(TemplateThreading):
         """
         from tengri.config.exceptions import ConfigError
         from tengri.utils.scale import add_sed_unit, pow10
-        from tengri.utils.sed_quantities import log10_band_luminosity
+        from tengri.utils.sed_quantities import (
+            band_luminosity_offset_and_factor,
+            log10_band_luminosity,
+        )
 
         window = self.config.resolved_ir_window
         if log_window_fraction is not None:
@@ -602,7 +614,11 @@ class RadioSEDComponent(TemplateThreading):
             if log_l_ir is None:
                 log_l_ir = jnp.log10(jnp.asarray(derived["L_ir"]))
             log_l = jnp.asarray(log_l_ir) + log_window_fraction
-            return {"L_ir": pow10(log_l), "log_L_ir": log_l}
+            windowed = {"L_ir": pow10(log_l), "log_L_ir": log_l}
+            offset = derived.get("log_L_ir_offset")
+            if offset is not None:  # the linear factor does not depend on the window
+                windowed["log_L_ir_offset"] = jnp.asarray(offset) + log_window_fraction
+            return windowed
         sed_ir = derived.get("sed_dust_ir")
         if sed_ir is None and self.config.ir_window is None:
             # No dust-emission SED to integrate: a defaulted window falls back to the
@@ -627,11 +643,15 @@ class RadioSEDComponent(TemplateThreading):
             )
         # sed_dust_ir is carried in the SED unit (#1388): the integral is physical once the
         # unit is added back, and the radio kernels read a physical L_ir.
-        log_l = add_sed_unit(
-            log10_band_luminosity(jnp.asarray(sed_ir), jnp.asarray(wave), lo_aa, hi_aa),
-            sed_unit_log10,
-        )
-        return {"L_ir": pow10(log_l), "log_L_ir": log_l}
+        band = (jnp.asarray(sed_ir), jnp.asarray(wave), lo_aa, hi_aa)
+        log_l = add_sed_unit(log10_band_luminosity(*band), sed_unit_log10)
+        offset, factor = band_luminosity_offset_and_factor(*band)
+        return {
+            "L_ir": pow10(log_l),
+            "log_L_ir": log_l,
+            "log_L_ir_offset": add_sed_unit(jnp.asarray(offset), sed_unit_log10),
+            "L_ir_factor": factor,
+        }
 
     def _table_log_window_fraction(self, template_data: Any, z: jnp.ndarray) -> jnp.ndarray | None:
         """``log10`` share of the dust power in the window, from the build-time table.
@@ -665,7 +685,12 @@ class RadioSEDComponent(TemplateThreading):
         from tengri.utils.physics_constants import L_SUN
         from tengri.utils.sed_quantities import derived_luminosity_lsun
 
-        l_lsun = derived_luminosity_lsun(inputs, "L_ir", "log_L_ir")
+        if "L_ir_factor" in inputs:
+            l_lsun = inputs["L_ir_factor"] * derived_luminosity_lsun(
+                inputs, "L_ir", "log_L_ir_offset"
+            )
+        else:
+            l_lsun = derived_luminosity_lsun(inputs, "L_ir", "log_L_ir")
         log_in = inputs.get("log_L_ir")
         if log_in is not None:
             log_lsun = jnp.asarray(log_in) - math.log10(L_SUN)
@@ -692,11 +717,14 @@ class RadioSEDComponent(TemplateThreading):
         terms: dict[str, jnp.ndarray],
         wave: jnp.ndarray,
         thermal: jnp.ndarray | None = None,
+        l_ir_factor: jnp.ndarray | None = None,
     ) -> dict[str, jnp.ndarray]:
         r"""Zero the thermal term below ``config.freefree_wave_min`` [Angstrom] (#2574).
 
         ``thermal`` is a windowed-thermal share that is added to the ``"ff"`` term
         before the window, when :attr:`_split_thermal_windowed` (#2962).
+        ``l_ir_factor`` multiplies the two terms proportional to ``L_ir``, ``"sf"`` and
+        ``"ff"``, when they were evaluated at ``log_L_ir_offset``.
 
         The term is kept at the limit itself: the grid node at the SSP edge must
         carry it so that the term is complete across the first grid cell above
@@ -705,6 +733,8 @@ class RadioSEDComponent(TemplateThreading):
         band-response path indexes terms by position.
         """
         ff = terms["ff"] if thermal is None else terms["ff"] + thermal
+        if l_ir_factor is not None:
+            terms, ff = {**terms, "sf": terms["sf"] * l_ir_factor}, ff * l_ir_factor
         wave_min = self.config.freefree_wave_min
         if wave_min is None:
             return {**terms, "ff": ff}
@@ -721,6 +751,8 @@ class RadioSEDComponent(TemplateThreading):
         log_mstar: jnp.ndarray,
         log_L_ir: jnp.ndarray | None = None,
         log_L_agn_bol: jnp.ndarray | None = None,
+        log_L_ir_offset: jnp.ndarray | None = None,
+        L_ir_factor: jnp.ndarray | None = None,
         L_2500_intrinsic: jnp.ndarray | float = 0.0,
         sed_unit_log10: float = 0.0,
     ) -> dict[str, jnp.ndarray]:
@@ -755,6 +787,9 @@ class RadioSEDComponent(TemplateThreading):
         sed_unit_log10 : float, optional
             log10 of the SED unit the terms are returned in [dex] (#1388): each term is
             ``L_nu / 10**sed_unit_log10``. Default 0.0, physical [erg/s/Hz].
+        log_L_ir_offset, L_ir_factor : array_like, scalar, optional
+            ``L_ir = L_ir_factor * 10**log_L_ir_offset`` [dex, linear]. When both are given
+            they replace ``log_L_ir``, and ``"sf"`` and ``"ff"`` are linear in the factor.
 
         Returns
         -------
@@ -791,7 +826,11 @@ class RadioSEDComponent(TemplateThreading):
         # d(radio)/d(agn_log_lbol) == 0. The kernels form the representable ~1e28
         # radio luminosity from the logs via ``pow10`` and keep the derivative; their
         # linear-value fallback still covers components publishing no log companion.
-        _log_L_ir = log_L_ir
+        # The star-forming terms are proportional to ``L_ir``: evaluate them at the offset and
+        # multiply by the linear factor, whose slope survives at ``dust_eta_balance`` = 0.
+        factored = log_L_ir_offset is not None and L_ir_factor is not None
+        _log_L_ir = log_L_ir_offset if factored else log_L_ir
+        _l_ir_factor = L_ir_factor if factored else None
         _log_L_agn = log_L_agn_bol
 
         # FIRRC evolution coefficients for the evolving SF-radio models. The
@@ -850,7 +889,7 @@ class RadioSEDComponent(TemplateThreading):
                 else jnp.zeros_like(wave)
             )
             return self._window_freefree(
-                {"sf": sf, "ff": ff, "agn": jnp.zeros_like(wave)}, wave, thermal
+                {"sf": sf, "ff": ff, "agn": jnp.zeros_like(wave)}, wave, thermal, _l_ir_factor
             )
 
         if model == "powerlaw":
@@ -883,6 +922,7 @@ class RadioSEDComponent(TemplateThreading):
                 ),
                 wave,
                 thermal,
+                _l_ir_factor,
             )
 
         # model == "dpl"
@@ -917,6 +957,7 @@ class RadioSEDComponent(TemplateThreading):
             ),
             wave,
             thermal,
+            _l_ir_factor,
         )
 
     #: Term order of :meth:`emission_terms`, the order the shape-only tables are read in.

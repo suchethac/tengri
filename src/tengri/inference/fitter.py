@@ -2518,7 +2518,7 @@ class Fitter:
 
     # ── Construction ──────────────────────────────────────────────────
 
-    #: Set by a catalog loop, which reports the quality bar once for all its galaxies.
+    #: Set by a catalog or population loop, which reports the quality bar once for its galaxies.
     _in_catalog_fit: bool = False
 
     def __init__(
