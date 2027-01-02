@@ -108,6 +108,8 @@ EXCLUDE_FILES = frozenset(
     {
         # The rule statements themselves must quote the banned wording.
         "CLAUDE.md",
+        # The guard entries moved out of CLAUDE.md, quoting the same wording.
+        "docs/dev/ci-guards.md",
         "docs/dev/docstring-standard.md",
         "docs/dev/NAMING_CONTRACT.md",
         "reproduction/CONTRACT.md",
