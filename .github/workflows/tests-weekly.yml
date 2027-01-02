@@ -103,10 +103,16 @@ jobs:
         run: echo "v=$(python -c "from importlib.metadata import version; print(version('jax'))")" >> "$GITHUB_OUTPUT"
       - id: week
         run: echo "w=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - name: Put the JAX compile cache in its own folder
+        # The cache action fails on a folder with more than about 125,000 files directly
+        # inside it, so it is given the parent of the compile cache.
+        run: |
+          mkdir -p "$HOME/.cache/tengri_jax/cache"
+          echo "TENGRI_JAX_CACHE_DIR=$HOME/.cache/tengri_jax/cache" >> "$GITHUB_ENV"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: jax_cache
         with:
-          path: ~/.cache/tengri_jax_cache
+          path: ~/.cache/tengri_jax
           key: tengri-jax-slow-weekly-${{ hashFiles('pyproject.toml') }}-jax${{ steps.jaxver.outputs.v }}-${{ steps.week.outputs.w }}
           restore-keys: |
             tengri-jax-slow-weekly-${{ hashFiles('pyproject.toml') }}-
@@ -115,10 +121,13 @@ jobs:
       # does not apply; `-n 0` keeps it serial (NUTS peaks at several GB).
       - run: python -X faulthandler -m pytest tests/inference/test_profile_mass.py -v -m 'weekly and not vi' -n 0 --timeout=9000 --timeout-method=signal --durations=30
         timeout-minutes: 155
+      - name: Count the files in the JAX compile cache
+        if: always() && steps.jax_cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: find "$HOME/.cache/tengri_jax/cache" -type f | wc -l; du -sh "$HOME/.cache/tengri_jax"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: always() && steps.jax_cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         with:
-          path: ~/.cache/tengri_jax_cache
+          path: ~/.cache/tengri_jax
           key: ${{ steps.jax_cache.outputs.cache-primary-key }}
 
   weekly-alarm:
