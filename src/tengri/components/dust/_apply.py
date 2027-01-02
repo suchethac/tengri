@@ -12,7 +12,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
+import jax
 import jax.numpy as jnp
+import numpy as np
 
 from tengri.components.dust._age_mixture import (
     interval_fractions,
@@ -440,6 +442,22 @@ def two_component_curves(
     )
 
 
+def _check_young_share(younger_fraction) -> None:
+    """Refuse a concrete ``younger_fraction`` outside 0 to 1, such as ages in years.
+
+    A traced value has no number to compare and is left alone.
+    """
+    if isinstance(younger_fraction, jax.core.Tracer):
+        return
+    share = np.asarray(younger_fraction)
+    if not np.all((share >= -1e-6) & (share <= 1.0 + 1e-6)):  # NaN fails both comparisons
+        raise ValueError(
+            "younger_fraction is the share (0 to 1) of each age node's stars younger than the "
+            f"birth-cloud lifetime, not an age; got values from {share.min():.6g} to "
+            f"{share.max():.6g}."
+        )
+
+
 def two_component_dust(
     wavelength: jnp.ndarray,
     younger_fraction: jnp.ndarray,
@@ -520,6 +538,11 @@ def two_component_dust(
     ndarray, shape (n_ages, n_wave)
         Multiplicative transmission factor T(λ, t_age), where T in [0, 1]. [dimensionless]
 
+    Raises
+    ------
+    ValueError
+        If a concrete ``younger_fraction`` has a value outside 0 to 1.
+
     Notes
     -----
     **JIT-compatible**: yes, all operations are ``jnp`` primitives and safe for ``jax.jit``.
@@ -554,6 +577,7 @@ def two_component_dust(
     >>> T.shape
     (64, 300)
     """
+    _check_young_share(younger_fraction)
     t_int = two_component_interval_transmission(
         wavelength,
         tau_v1,
@@ -712,6 +736,11 @@ def two_component_dust_separable(
     ndarray, shape (n_ages, n_wave)
         Multiplicative transmission T(λ, t_age) in [0, 1]. [dimensionless]
 
+    Raises
+    ------
+    ValueError
+        If a concrete ``younger_fraction`` has a value outside 0 to 1.
+
     Notes
     -----
     **JIT-compatible**: yes.  **Gradient-safe**: yes.
@@ -724,6 +753,7 @@ def two_component_dust_separable(
        Dust in Galaxies," ApJ, 539, 718 (2000).
        https://doi.org/10.1086/309250
     """
+    _check_young_share(younger_fraction)
     reject_unread_law_kwargs(law_params, (law_bc_fn, law_diff_fn), "two_component_dust_separable")
     k_bc = law_bc_fn(
         wavelength,
@@ -788,10 +818,16 @@ def two_component_dust_fast(
     ndarray, shape (n_ages, n_wave)
         Multiplicative attenuation factor in [0, 1]. [dimensionless]
 
+    Raises
+    ------
+    ValueError
+        If a concrete ``younger_fraction`` has a value outside 0 to 1.
+
     Notes
     -----
     **JIT-compatible**: yes.  **Gradient-safe**: yes.
     """
+    _check_young_share(younger_fraction)
     reject_unread_law_kwargs(law_params, (law_bc, law_diff), "two_component_dust_fast")
     k_bc = resolve_dust_law(law_bc)(
         wavelengths, **select_law_kwargs(law_bc, offer_screen_depth(law_bc, law_params, tau_v1))
