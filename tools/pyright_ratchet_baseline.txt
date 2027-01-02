@@ -11,7 +11,7 @@ pyright	src/tengri/inference/backends/mcmc/catalog.py	3
 pyright	src/tengri/inference/backends/mcmc/chain_program.py	4
 pyright	src/tengri/inference/backends/mcmc/elliptical_slice.py	1
 pyright	src/tengri/inference/backends/mcmc/hmc_is.py	1
-pyright	src/tengri/inference/backends/mcmc/mclmc.py	2
+pyright	src/tengri/inference/backends/mcmc/mclmc.py	1
 pyright	src/tengri/inference/backends/mcmc/raytrace.py	8
 pyright	src/tengri/inference/backends/mcmc/smc.py	2
 pyright	src/tengri/inference/backends/nested/adaptive.py	1

@@ -31,6 +31,7 @@ from tengri.inference.backends.mcmc._shared import (
     _MEADS_JITTER_SCALE,
     _get_cached_adaptation,
     _get_flat_logdensity,
+    _keyed_start_fn,
     _resolve_meads_ensemble,
     _set_cached_adaptation,
     _vmap_chains,
@@ -44,8 +45,20 @@ from tengri.inference.backends.mcmc.chain_program import (
     run_chain,
     sample_chain,
 )
+from tengri.inference.owned_programs import memo_owned
 
 logger = logging.getLogger(__name__)
+
+
+@memo_owned()
+def _ghmc_scan_fn(log_posterior_2arg, cfg):
+    """Per-chain scan ``(state, keys, data_args, params)``, memoized so every fit reuses it."""
+
+    def scan(state, keys, data_args, params):
+        draws = sample_chain(GHMC, state, keys, log_posterior_2arg, data_args, params, cfg)
+        return draws.position, draws.divergent
+
+    return scan
 
 
 def run_ghmc(
@@ -304,37 +317,26 @@ def run_ghmc(
         cached_params = (step_size, momentum_inv_scale, used_alpha, used_delta)
         sampler_cfg = GHMCConfig(alpha=None, delta=None)
 
-        def _scan(state, keys):
-            """Sample one chain from the cached adaptation."""
-            draws = sample_chain(
-                GHMC,
-                state,
-                keys,
-                log_posterior_flat_2arg,
-                data_args,
-                cached_params,
-                sampler_cfg,
-            )
-            return draws.position, draws.divergent
+        scan = _ghmc_scan_fn(log_posterior_flat_2arg, sampler_cfg)
 
         if n_chains > 1:
-
-            def _init(p, init_key):
-                return GHMC.init(p, ld_1arg, init_key)
-
             positions, divergent = _vmap_chains(
-                _init,
-                _scan,
+                _keyed_start_fn(GHMC.init, log_posterior_flat_2arg),
+                scan,
                 init_flat=init_flat,
                 chain_key=chain_key,
                 n_chains=n_chains,
                 n_iter=n_iter,
                 n_burnin=n_burnin,
+                block_args=(data_args, cached_params),
+                start_data=data_args,
             )
         else:
             sample_key, ghmc_init_key = jax.random.split(chain_key)
             state = GHMC.init(init_flat, ld_1arg, ghmc_init_key)
-            positions, divergent = _scan(state, jax.random.split(sample_key, n_iter))
+            positions, divergent = scan(
+                state, jax.random.split(sample_key, n_iter), data_args, cached_params
+            )
             if n_burnin > 0:
                 positions = positions[n_burnin:]
                 divergent = divergent[n_burnin:]

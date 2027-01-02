@@ -137,6 +137,28 @@ def _renormalize_to_mass(
     )
 
 
+def _trapezoid_cells(t: jnp.ndarray) -> tuple[jnp.ndarray, jnp.ndarray]:
+    """Lower and upper bound [yr] of the cell each node of ``t`` has under ``trapezoid``."""
+    if t.shape[0] < 2:
+        # :func:`formed_mass` holds a lone node's SFR back to lookback 0.
+        return jnp.zeros_like(t), t
+    # Cells are bounded by neighbor midpoints, and the two END cells stop at
+    # their own node rather than being mirrored outward. That is not a detail:
+    # ``trapezoid`` weights the end nodes by HALF a spacing, so a mirrored
+    # full-width end cell would make the weights inconsistent with the very
+    # quadrature this function exists to be exact under.
+    mid = 0.5 * (t[1:] + t[:-1])
+    edge_lo = jnp.concatenate([t[:1], mid])
+    edge_hi = jnp.concatenate([mid, t[-1:]])
+
+    # min/max rather than assuming ascending: a descending grid is a valid
+    # representation of the same cells, and silently returning zeros for it is
+    # exactly the fail-open pattern this function exists to remove.
+    cell_lo = jnp.minimum(edge_lo, edge_hi)
+    cell_hi = jnp.maximum(edge_lo, edge_hi)
+    return cell_lo, cell_hi
+
+
 def window_weight(
     t_lookback: jnp.ndarray,
     lo: float | jnp.ndarray = -jnp.inf,
@@ -202,20 +224,7 @@ def window_weight(
         # test, which is the only defined answer.
         return jnp.where((t >= lo) & (t <= hi), 1.0, 0.0)
 
-    # Cells are bounded by neighbor midpoints, and the two END cells stop at
-    # their own node rather than being mirrored outward. That is not a detail:
-    # ``trapezoid`` weights the end nodes by HALF a spacing, so a mirrored
-    # full-width end cell would make the weights inconsistent with the very
-    # quadrature this function exists to be exact under.
-    mid = 0.5 * (t[1:] + t[:-1])
-    edge_lo = jnp.concatenate([t[:1], mid])
-    edge_hi = jnp.concatenate([mid, t[-1:]])
-
-    # min/max rather than assuming ascending: a descending grid is a valid
-    # representation of the same cells, and silently returning zeros for it is
-    # exactly the fail-open pattern this function exists to remove.
-    cell_lo = jnp.minimum(edge_lo, edge_hi)
-    cell_hi = jnp.maximum(edge_lo, edge_hi)
+    cell_lo, cell_hi = _trapezoid_cells(t)
     width = cell_hi - cell_lo
 
     overlap = jnp.clip(jnp.minimum(cell_hi, hi) - jnp.maximum(cell_lo, lo), 0.0, None)
@@ -1800,6 +1809,71 @@ def delayed_bq(
     return _renormalize_to_mass(jnp.maximum(shape, 0.0), t_lookback, log_total_mass)
 
 
+def _decaying_burst_cell_mean(cell_lo, cell_hi, delta, tau, age_yr, *, delayed):
+    r"""Mean over each lookback cell of a train of decaying bursts.
+
+    A burst that began a time :math:`x\tau` ago still has the fraction :math:`S(x)` of its
+    mass to form, :math:`S = e^{-x}` (exponential) or :math:`(1 + x)\,e^{-x}` (delayed), so a
+    cell holds :math:`S(x_a) - S(x_b)` of every burst that is under way when it begins and
+    :math:`1 - S(x_b)` of every burst that begins inside it. Both sums over the bursts are
+    geometric series. They are written as differences that stay accurate in float32.
+
+    Parameters
+    ----------
+    cell_lo, cell_hi : ndarray, shape (n_age,)
+        Lookback bounds of the cells [yr].
+    delta, tau : float
+        Time between onsets and decay time [yr].
+    age_yr : float
+        Lookback time of the first onset [yr].
+    delayed : bool
+        Delayed shape :math:`(u/\tau^2) e^{-u/\tau}` instead of :math:`e^{-u/\tau}`.
+
+    Returns
+    -------
+    ndarray, shape (n_age,)
+        Cell-averaged SFR shape: peak 1 for one exponential burst, unit mass [1/yr] for one
+        delayed burst.
+
+    Notes
+    -----
+    **JIT/grad/vmap-safe**: yes, closed form.
+    """
+    hi = jnp.minimum(cell_hi, age_yr)
+    lo = jnp.minimum(cell_lo, age_yr)
+    start, end = age_yr - hi, age_yr - lo
+    # Not (end - start): float32 cannot resolve the width of a young cell in those.
+    y = (hi - lo) / tau
+    # Onsets at k * delta: n_a + 1 of them by the start of the cell, m more inside it.
+    n_a = jnp.floor(start / delta)
+    n_b = jnp.floor(end / delta)
+    m = n_b - n_a
+    x_a = (start - n_a * delta) / tau
+    x_b = (end - n_b * delta) / tau
+
+    d = delta / tau
+    r = jnp.exp(-d)
+
+    def series(n):
+        """Sums of r**j and j * r**j over j = 0 .. n - 1."""
+        s0 = jnp.expm1(-n * d) / jnp.expm1(-d)
+        return s0, (r * s0 - n * jnp.exp(-n * d)) / -jnp.expm1(-d)
+
+    a0, a1 = series(n_a + 1.0)
+    b0, b1 = series(m)
+    decayed = -jnp.expm1(-y)
+    begun = (m - b0) - jnp.expm1(-x_b) * b0
+    if delayed:
+        under_way = jnp.exp(-x_a) * (((1.0 + x_a) * a0 + d * a1) * decayed - y * jnp.exp(-y) * a0)
+        begun = begun - jnp.exp(-x_b) * (x_b * b0 + d * b1)
+        scale = 1.0
+    else:
+        under_way = jnp.exp(-x_a) * a0 * decayed
+        scale = tau
+    width = cell_hi - cell_lo
+    return scale * (under_way + begun) / jnp.where(width > 0.0, width, 1.0)
+
+
 def periodic(
     t_lookback: jnp.ndarray,
     log_total_mass: float,
@@ -1807,6 +1881,8 @@ def periodic(
     tau_bursts_yr: float,
     burst_type: int,
     age_yr: float,
+    *,
+    cell_mean: bool = False,
 ) -> jnp.ndarray:
     r"""Periodic SFH with regularly-spaced star formation events (CIGALE ``sfhperiodic``).
 
@@ -1856,6 +1932,10 @@ def periodic(
         Galaxy age [yr] = lookback time of formation. Bursts occur at
         cosmic times T = k * delta_bursts_yr for k = 0, 1, 2, ... while kΔ < age.
         SFR is zero before formation (``t_lookback > age_yr``).
+    cell_mean : bool
+        Return the mean SFR of each grid cell (the interval ``trapezoid`` gives the
+        node) instead of the SFR at the node, for the decaying types. The light integral
+        uses it, so that a burst shorter than a cell keeps its mass. Default False.
 
     Returns
     -------
@@ -1949,6 +2029,11 @@ def periodic(
 
     # Cell-averaged window so ``age_yr`` has a gradient (#1374).
     shape = raw * window_weight(t_lookback, 0.0, age_yr)
+    if cell_mean:
+        cells = _trapezoid_cells(jnp.asarray(t_lookback))
+        for kind, delayed in ((0, False), (1, True)):
+            mean = _decaying_burst_cell_mean(*cells, delta, tau, age_yr, delayed=delayed)
+            shape = jnp.where(burst_type == kind, mean, shape)
     return _renormalize_to_mass(jnp.maximum(shape, 0.0), t_lookback, log_total_mass)
 
 

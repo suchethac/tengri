@@ -484,20 +484,26 @@ def run_nuts(
     The sampling proceeds in four phases:
 
     1. **MAP initialization** (automatic if ``init_from`` is None):
-       200-step MAP optimization to find the posterior mode. Starts
-       warmup near the mode instead of the prior, reducing warmup
-       time by ~5x and improving mass matrix quality.
-    2. **Warmup** (300 steps): BlackJAX window adaptation tunes
-       step size and mass matrix.  Dense mass matrix (default)
-       captures parameter correlations, critical for the
-       age-dust-metallicity degeneracy.
-    3. **Burn-in** (100 steps): post-warmup samples discarded.
+       1000-step MAP optimization (``_MAP_INIT_STEPS``) to find the posterior
+       mode, reusing a cached MAP when there is one. Starts warmup near the
+       mode instead of the prior, reducing warmup time by ~5x and improving
+       mass matrix quality.
+    2. **Warmup** (``n_warmup`` steps): BlackJAX window adaptation tunes
+       step size and mass matrix. A dense mass matrix captures parameter
+       correlations such as the age-dust-metallicity degeneracy; it is the
+       default for up to 12 free parameters, except with a ``dense_basis``
+       star formation history. Otherwise the default is diagonal.
+    3. **Burn-in** (``n_burnin`` steps): post-warmup samples discarded.
        Lets the chain diffuse away from the MAP point estimate
        to the typical set of the posterior.
-    4. **Sampling** (1000 steps): posterior samples collected.
+    4. **Sampling** (``n_samples`` steps): posterior samples collected.
 
     Convergence criterion: N > 5τ for all parameters (Sokal/Behroozi).
     Check with ``result.check_convergence()``.
+
+    The defaults below apply to a direct call of ``run_nuts``.
+    ``Fitter.run("mcmc_nuts")`` uses the packaged ``defaults.toml`` instead:
+    4 chains, 1000 warmup steps, no burn-in, 2000 samples, target acceptance 0.9.
 
     Parameters
     ----------
@@ -520,12 +526,10 @@ def run_nuts(
     n_chains : int, default 1
         Number of independent NUTS chains to run in parallel via
         ``jax.vmap`` or ``jax.shard_map`` over chain seeds (see ``chain_parallel``).
-        Each chain shares the cached warmup adaptation (so this is only
-        honored on the second ``run_nuts(...)`` call against the same model,
-        the first call populates the cache). Final posterior has
-        ``n_chains * n_samples`` total samples. Initial chain positions are
-        MAP + small Gaussian jitter so the chains explore independent
-        neighborhoods.
+        Honored on every call. Final posterior has ``n_chains * n_samples``
+        total samples. Initial chain positions start overdispersed: spread by
+        2 adapted posterior widths and capped by the prior scale, so the
+        chains explore independent neighborhoods.
     target_accept_rate : float
         Target acceptance rate for step size adaptation. 0.85 is
         slightly more conservative than the Stan default (0.8),
