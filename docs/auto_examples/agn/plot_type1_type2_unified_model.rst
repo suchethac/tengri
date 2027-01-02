@@ -36,7 +36,7 @@ This gallery shows both sightlines for the same AGN (L_bol = 10^12 L_sun) using
 the composable unified AGN model in tengri, plus three inclinations from
 Type 1 to Type 2. The disc and the broad lines drop in a step where the sightline meets
 the torus, at i = 90° - (torus opening angle). Beyond it, only the light that the SKIRTOR
-library lets through is left: below 1% of the face-on broad H-alpha line in the second figure.
+library lets through is left: below 1% of the face-on broad Hα line in the second figure.
 
 References
 ----------
