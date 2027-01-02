@@ -20,8 +20,8 @@ Three facts frame everything below:
 
 | When | File | What it gives you |
 |---|---|---|
-| Always, first | this file | route of a change, fix discipline, evidence, traps, rulings |
-| Always | `CLAUDE.md` | commands, units, model and prediction API, critical gotchas, labels, the CI guards |
+| Always, first | this file | route of a change, fix discipline, rules by what you touch (section 9), evidence, rulings |
+| Always | `CLAUDE.md` | commands, units, model and prediction API, critical gotchas, the CI guards |
 | Before a PR | `CONTRIBUTING.md`, `.github/PULL_REQUEST_TEMPLATE.md` | setup, scientific standards, the checklist |
 | Before naming anything | `docs/dev/NAMING_CONTRACT.md` | canonical names, American spelling |
 | Before a docstring | `docs/dev/docstring-standard.md`, `docs/dev/style-and-voice.md` | tiers, units, shapes, no narration |
@@ -67,7 +67,8 @@ export JAX_PLATFORMS=cpu          # Apple GPU (Metal) gives wrong test results; 
 3. **Read the precedent.** Search closed PRs and issues in the same area before
    designing a fix. Many conventions that look odd were decided on purpose
    (section 8).
-4. **Scope the fix by mechanism** (section 4), then write the failing test, then
+4. **Scope the fix by mechanism** (section 4) and find your rules (section 9), then
+write the failing test, then
    the fix.
 5. **Branch from `upstream/main`** (`fix/…`, `feat/…`, `docs/…`, `test/…`). Local
    `main` is often behind; always `git fetch upstream` and read `upstream/main`.
@@ -118,7 +119,6 @@ label, and every failure-class label that applies; an issue that spans areas
 takes several `area:*` labels. From a fork you cannot apply labels to a PR or to an issue: write the ones you
 want on the first line of the body (`Labels: bug, area:nebular`) and the
 maintainer applies them. Leave "Allow edits by maintainers" on.
-The reasoning and worked examples are in `CLAUDE.md` ("Issue / PR labels").
 
 | Group | Labels |
 |---|---|
@@ -127,6 +127,31 @@ The reasoning and worked examples are in `CLAUDE.md` ("Issue / PR labels").
 | Kind | `bug` `enhancement` `documentation` `type:refactor` (no behavior change) `type:audit` (difference found against another code) `type:parity` (match a named upstream model) |
 | Failure class | `silent-failure` (silent NaN, dropped keyword, ignored config) `jit-safety` (tracer leaks) `oom` (memory) `breaking-change` (public API break) |
 | CI request, PRs only | `full-tests` (whole fast suite) `run-slow-tests` (inference and integration trees) `run-crossval` (cross-code tier) `run-notebooks` (execute published notebooks) |
+
+What each code area covers:
+
+- `area:api` — `SEDModel.build`, builders, registries, public surface (`__init__.py` re-exports)
+- `area:forward` — forward model pipeline, `ForwardState`, kernels, `ForwardModel`
+- `area:observation` — photometry, spectroscopy, filters, noise, apertures
+- `area:inference` — VI/MCMC/NUTS/MAP backends, `InferenceContext`
+- `area:population` — `PopulationSEDModel`, hierarchical PSD fits
+- `area:spatial` — `SpatialSEDModel`, fiber, aperture, multi-component spatial
+- `area:examples` — sphinx-gallery scripts under `examples/` (rendered into `docs/auto_examples/`)
+- `area:notebooks` — jupytext fundamentals/quickstart notebooks
+- `area:docs` — user/dev docs (not gallery, not ADR)
+- `area:adr` — architecture decision records under `docs/adr/`
+- `area:ci` — GitHub Actions workflows
+- `area:perf` — compile time, runtime, benchmarks
+- `area:tests` — test infra, taxonomy markers, flakes, rehoming
+
+Examples:
+
+- "Cue neb_fesc has no effect on LyC" → `area:nebular`, `bug`
+- "X-ray missing N_H photoelectric absorption" → `area:xray`, `type:parity`
+- "audit: tengri vs CIGALE — stellar normalization 30% low" → `type:audit`, `area:stellar`, `area:dust`, `bug`
+- "Derive _VALID_SFH_TYPES from SFH_REGISTRY" → `area:sfh`, `area:api`, `type:refactor`
+- "NUTS warmup peaks at 20+ GB on D≈8" → `area:inference`, `oom`, `bug`
+- "Tracer leak in Dale 2014 dust IR under jit" → `area:dust`, `jit-safety`, `bug`
 
 Do not invent labels (no per-model `area:cue`, no `priority:*`). `nightly-red`,
 `dependencies` and `github_actions` are applied by automation.
@@ -138,6 +163,7 @@ resolving that conflict with "ours" silently reverts what landed in between.
 ## 4. How a fix is scoped
 
 These are standing rulings. Each has cost a re-do when ignored.
+They say how a fix is scoped; section 9 says what to do while writing the code.
 
 - **Fix the root cause, not the reproducer.** A guard that hides the symptom is
   not a fix.
@@ -362,7 +388,137 @@ one, report it in an issue; do not "fix" either side on your own.
   structural refusals stay.
 - Likelihoods for fitting start in JAX, with exact gradients.
 
-## 9. Numerical and inference traps
+## 9. Rules by what you touch
+
+Each rule is a class of mistake that was fixed four or more times on `main` in
+December 2026 (386 fix commits read; the PR numbers are examples). Find the line
+for what you are writing, follow it, and run its check before you push. The check
+takes about a minute and is run by hand; it does not replace the regression test.
+
+**Light and routes**
+
+1. **You add or change anything that alters the light** (an emitter, an
+   attenuator, a foreground, an IGM term, a per-galaxy redshift). Before coding,
+   write for every route the line that applies it or the refusal: exact
+   photometry, exact spectrum, `WavePrecomp`, `SpectrumPrecomp`, `FeaturePrecomp`,
+   line fluxes and ratios, rest-frame bands, the batched catalog, the population
+   fit, `ForwardModel` and any other wrapper, the SED decomposition and the plots.
+   *Check:* predict one model with the effect switched on through each route and
+   compare with the exact path. (#4629, #4700, #4429, #3974)
+
+**Parameters and inputs**
+
+2. **You declare a parameter or accept a dictionary key.** It exists only if an
+   output moves when it moves. A key the block does not read raises and names the
+   keys it does read; an option that does nothing is removed, not kept.
+   *Check:* `jax.grad` of a prediction with respect to the parameter is nonzero on
+   the built model, and a misspelled key raises. (#4672, #3875, #3811, #4376)
+3. **You take user data.** Bind columns by name, never by position. Check the
+   unit, the count, the order and that every present error is finite and positive,
+   at ingestion and before any name is dropped. *Check:* pass the columns shuffled,
+   then in the wrong unit; both raise. (#4329, #4368, #3743)
+4. **A quantity can be undefined** (a line off the grid, a zero weight, a line
+   that is not emitted, a missing template). Undefined is NaN and missing data
+   raises; never zero, never a finite stand-in. *Check:* call it on the empty or
+   off-grid case. (#4378, #4325, #4237)
+5. **You state a default.** A model or modeling choice gets none (ruling of 2027-01-01). A
+   parameter default is declared once and read with `declared_default(...)`. A
+   sampler default ships with the run that shows it converges. *Check:* grep the
+   number; it appears once. (#4572, #4048, #3745)
+
+**Numerics**
+
+6. **A parameter can sit on a bound** (0, 1, a grid edge). No `clip`, `where`,
+   `sqrt`, `log` or power whose derivative vanishes or diverges there: carry the
+   factor separately or in log space, and hold the table at its edge instead of
+   clipping the parameter. *Check:* `jax.grad` at each bound equals the one-sided
+   finite difference, in float64 and in float32. (#4762, #4757, #4422)
+7. **You form a very large or very small number, or load a template.** No
+   erg/s-scale linear intermediate (`src/tengri/utils/scale.py`). Read and
+   resample a table in float64, bring it to unit scale, then cast: float32
+   interpolation across values near 1e-36 underflows. *Check:* evaluate inside
+   `with jax.enable_x64(False)` and compare with float64. (#3774, #3874, #4707)
+8. **You interpolate or integrate a table.** Normalize and resample on the same
+   interpolant. Put integration knots on every edge, onset and member knot. At a
+   grid edge hold every axis or refuse, the same on all axes. A quadrature that is
+   accurate for the integral can be too coarse for the CDF: check quantiles when a
+   result depends on them. Zeroing unpopulated grid cells without renormalizing
+   dilutes the result by the populated weight fraction: use a normalized
+   convolution. `np.interp` returns the fill value silently when `xp` descends, as
+   a derived axis such as age minus lookback time does. *Check:* halve the step
+   and compare; evaluate one point past each edge. (#3690, #4195, #4766, #4777)
+9. **A history or a component carries mass or energy.** It forms the mass it was
+   given for every value in the prior, including a peak before the galaxy formed
+   or far in the future, and its published pieces sum to the total. *Check:*
+   integrate at the corners of the prior. (#4764, #4756, #3967, #4435)
+10. **You implement an equation.** Take it from the paper, give the equation
+    number in the docstring, use vacuum wavelengths. *Check:* reproduce one number
+    printed in the paper, and check the units of what you publish.
+    (#3600, #4145, #4107)
+11. **A result could depend on the machine** (an exact float tie that decides a
+    branch, `hash()` of a string, an operation a GPU compiler lacks, a reference
+    recorded on one CPU). Remove the dependence. *Check:* rerun with another
+    `PYTHONHASHSEED`. (#3766, #3987, #4030, #4382)
+
+**State, caches and files**
+
+12. **You add a cache, a memo or a compiled function.** Everything that changes
+    the result is in the key (override values, data values, a digest of the code);
+    nothing else is (a docstring, the fitter handle). A cache never holds a model
+    or a fitter strongly. An override rebuilds every table built from the old
+    value. Compile once per model, not per fitter or per galaxy. *Check:* two fits
+    that differ in one input give different answers; after `del model` and
+    `gc.collect()` the model is gone; a second fit compiles nothing.
+    (#4200, #3942, #4557, #3962, #3771)
+13. **You touch process-wide state** (the precision, a logger filter, an
+    `lru_cache` of host tables, a module-level table). A model built afterwards
+    must not inherit it. *Check:* build a second, different model in the same
+    process and compare with a fresh process. (#4390, #4285, #4216)
+14. **You write a file** (a cache, a result, a config, a download). Write through
+    `atomic_path` in `src/tengri/utils/atomic_io.py`; a truncated file reads as a
+    miss. *Check:* grep your diff for a bare `open(..., "w")` or `np.savez(` on a
+    final path. (#3930, #3956, #3652)
+
+**Fits**
+
+15. **You add a fit surface or a sampler path.** Report through the shared checks
+    in `src/tengri/inference/sampler_health.py` (divergences, tree depth at the
+    cap, E-BFMI, R-hat and ESS computed with the chain axis). A requested setting
+    that is replaced warns. *Check:* run one deliberately bad fit and read what it
+    prints. (#4648, #4619, #3628, #4686)
+
+**Names, docs and registration**
+
+16. **You rename, move or remove anything.** Grep the whole repository, not only
+    `src/` and `tests/`: `scripts/`, `bench/`, `paper1_figures/`, `reproduction/`,
+    `notebooks/`, `examples/`, `docs/`, the menu hint strings and the surface
+    tests. *Check:* `git grep` for the old name returns nothing.
+    (#4717, #4690, #4543, #4275)
+17. **You add a component or a model.** The same PR carries a menu hint that
+    pastes as valid Python, its citations, its entry in the SED decomposition, a
+    `to_dict()` and `to_groups()` round trip, and any data file in the sdist with
+    a checked download. *Check:* paste the hint; rebuild from `to_dict()` and
+    compare one prediction. (#4536, #4527, #4593, #4661)
+18. **You cite a paper.** Resolve the DOI against Crossref or ADS and copy the
+    title, year and first author from the record (section 5). *Check:* open the
+    DOI. (#4113, #4117, #4134)
+19. **A docstring or a page names an API, a capability or a number.** The name
+    imports, the capability holds (a function marked JIT-compatible runs under
+    `jax.jit`), and the number is one the code produces. *Check:* run the example.
+    (#3943, #4414, #4747)
+
+**Before you push**
+
+20. **Your change moves a stored number, a census, a ledger or a baseline.**
+    Update it in the same PR and say by how much (section 5). *Check:* run every
+    gate step on the branch merged with `upstream/main` (section 6).
+    (#3882, #3796, #3748)
+21. **You write the test** for a fix. It runs in the tier the PR gate runs, it
+    covers the regime where the bug lived, and it fails on the unfixed code
+    (section 6). *Check:* revert the fixed line and watch it fail.
+    (#3832, #4772, #4616)
+
+### Traps when running and reading a fit
 
 `CLAUDE.md` ("Critical gotchas") has the main list. These are the additions.
 
@@ -386,17 +542,9 @@ one, report it in an issue; do not "fix" either side on your own.
   wavelengths and interpolate spectra to them. Nearest-node lookup gave a fake
   0.4% residual.
 - BAGPIPES' published `sfr` is a 100 Myr average. Match the timescale first.
-- `np.interp` returns the fill value silently when `xp` descends, as a derived
-  axis such as age minus lookback time does.
 - On current JAX, `TracerArrayConversionError` is not a subclass of
   `ConcretizationTypeError`. Test the jitted surface and use
   `isinstance(x, jax.core.Tracer)`.
-- A quadrature that is accurate for the integral can be too coarse for the CDF.
-  Check quantiles when a result depends on them.
-- Zeroing unpopulated grid cells without renormalizing dilutes the result by the
-  populated weight fraction. Use a normalized convolution.
-- Store templates at unit scale: float32 interpolation across values near 1e-36
-  underflows.
 
 ## 10. Docs, notebooks and wording
 
