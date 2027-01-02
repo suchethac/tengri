@@ -66,7 +66,7 @@ def _model(ssp, *, dust, dust_emission=False):
                 "neb_logU": Uniform(-3.5, -2.0),
             },
             approx=None,
-            met={"logzsol": Fixed(0.0)},
+            met={"type": "delta", "logzsol": Fixed(0.0)},
         )
 
 

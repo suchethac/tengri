@@ -279,9 +279,15 @@ def test_the_advice_the_partial_warning_gives_actually_works(groups):
     under test. Parse it back out and run it.
     """
     with pytest.warns(WildcardPartialFreeWarning) as rec:
-        tengri.parse_groups(**{"redshift": Fixed(0.1), **groups})
+        tengri.parse_groups(
+            **{
+                "sfh": {"type": "dpl"},
+                "redshift": Fixed(0.1),
+                **groups,
+            }
+        )
 
-    match = re.search(r"e\.g\. (\w+)=\{'([^']+)': Uniform", str(rec[0].message))
+    match = re.search(r"e\.g\. (\w+)=\{\.\.\., '([^']+)': Uniform", str(rec[0].message))
     assert match, f"the warning no longer prints a runnable example: {rec[0].message}"
     group_kwarg, param_key = match.group(1), match.group(2)
 
@@ -298,7 +304,15 @@ def test_the_advice_the_partial_warning_gives_actually_works(groups):
     patched.setdefault(group_kwarg, {})[param_key] = Uniform(lo, hi)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", WildcardPartialFreeWarning)
-        freed = set(tengri.parse_groups(**{"redshift": Fixed(0.1), **patched}).free_params)
+        freed = set(
+            tengri.parse_groups(
+                **{
+                    "sfh": {"type": "dpl"},
+                    "redshift": Fixed(0.1),
+                    **patched,
+                }
+            ).free_params
+        )
 
     assert any(param_key in name for name in freed), (
         f"the advice {group_kwarg}={{{param_key!r}: ...}} did not free anything"

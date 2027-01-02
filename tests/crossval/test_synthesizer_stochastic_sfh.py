@@ -363,7 +363,7 @@ class TestPublicApiDraw:
     def _common(ssp):
         return dict(
             ssp_data=ssp,
-            met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
             dust_attenuation={
                 "type": "two_component",
                 "law": "power_law",

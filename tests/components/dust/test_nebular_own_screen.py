@@ -333,42 +333,60 @@ _NON_OWN = ["birth_cloud", "diffuse", "none"]
 def test_tau_neb_with_another_screen_is_refused_in_the_grammar(choice):
     group = {"type": "two_component", "law": "calzetti", "nebular_screen": choice, "tau_neb": 1.0}
     with pytest.raises(ParameterError, match=r"nebular_screen='own'"):
-        parse_groups(dust_attenuation=group)
+        parse_groups(
+            dust_attenuation=group, sfh={"type": ["dpl", "field"], "all_params": tengri.FREE}
+        )
 
 
 @pytest.mark.parametrize("choice", _NON_OWN)
 def test_tau_neb_with_another_screen_is_refused_on_the_flat_surface(choice):
     with pytest.raises(ParameterError, match=r"nebular_screen='own'"):
-        Parameters(dust_tau_neb=Fixed(1.0), dust_nebular_screen=choice)
+        Parameters(
+            dust_tau_neb=Fixed(1.0), dust_nebular_screen=choice, mean_sfh_type=["dpl", "field"]
+        )
 
 
 def test_tau_neb_without_a_screen_choice_is_refused_naming_own():
     """The default choice ('birth_cloud') does not read tau_neb either."""
     with pytest.raises(ParameterError, match=r"nebular_screen='own'"):
-        parse_groups(dust_attenuation={"type": "two_component", "law": "calzetti", "tau_neb": 1})
+        parse_groups(
+            dust_attenuation={"type": "two_component", "law": "calzetti", "tau_neb": 1},
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+        )
     with pytest.raises(ParameterError, match=r"nebular_screen='own'"):
-        Parameters(dust_tau_neb=Fixed(1.0))
+        Parameters(dust_tau_neb=Fixed(1.0), mean_sfh_type=["dpl", "field"])
 
 
 @pytest.mark.parametrize("key", ["tau_neb", "law_neb", "slope_neb"])
 def test_age_binned_refuses_the_own_screen_keys_without_own(key):
     group = _age_binned(**{key: 1.0 if key != "law_neb" else "smc"})
     with pytest.raises(ParameterError, match=r"nebular_screen='own'"):
-        parse_groups(dust_attenuation=group)
+        parse_groups(
+            dust_attenuation=group, sfh={"type": ["dpl", "field"], "all_params": tengri.FREE}
+        )
 
 
 @pytest.mark.parametrize("choice", ["diffuse", "none"])
 def test_age_binned_refuses_a_nebular_screen_it_cannot_honor(choice):
     with pytest.raises(ParameterError, match=r"age_binned"):
-        parse_groups(dust_attenuation=_age_binned(nebular_screen=choice))
+        parse_groups(
+            dust_attenuation=_age_binned(nebular_screen=choice),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+        )
 
 
 def test_own_is_a_nebular_only_choice():
     """shock_screen / agn_screen take the three stellar-derived choices only."""
     with pytest.raises(ParameterError, match=r"shock_screen"):
-        parse_groups(dust_attenuation=_two(shock_screen="own"))
+        parse_groups(
+            dust_attenuation=_two(shock_screen="own"),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+        )
     with pytest.raises(ParameterError, match=r"agn_screen"):
-        parse_groups(dust_attenuation=_two(agn_screen="own"))
+        parse_groups(
+            dust_attenuation=_two(agn_screen="own"),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+        )
 
 
 # ── (f) gradients ───────────────────────────────────────────────────────────
@@ -424,12 +442,20 @@ def test_own_screen_round_trips_through_to_groups(attenuator, ssp):
         if attenuator == "two_component"
         else _age_binned(nebular_screen="own", tau_neb=Fixed(1.7))
     )
-    spec = parse_groups(dust_attenuation=group, redshift=Fixed(_Z))
+    spec = parse_groups(
+        dust_attenuation=group,
+        redshift=Fixed(_Z),
+        sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+    )
     out = spec.to_groups()["dust_attenuation"]
     assert out["nebular_screen"] == "own"
     assert out["tau_neb"] == 1.7 or getattr(out["tau_neb"], "value", None) == 1.7
 
-    again = parse_groups(dust_attenuation=out, redshift=Fixed(_Z))
+    again = parse_groups(
+        dust_attenuation=out,
+        redshift=Fixed(_Z),
+        sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+    )
     assert again.dust_nebular_screen == "own"
     assert float(again.get_distribution("dust_tau_neb").bounds[0]) == 1.7
 

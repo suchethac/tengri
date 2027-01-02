@@ -180,7 +180,7 @@ def _build_model(ssp, obs, z, approx, neb=None):
             observation=obs,
             redshift=Fixed(z),
             sfh={"type": "dpl", "all_params": FREE},
-            met={"logzsol": Fixed(0.0)},
+            met={"type": "delta", "logzsol": Fixed(0.0)},
             neb=neb,
             dust_attenuation={
                 "type": "two_component",
@@ -208,7 +208,7 @@ def _build_model_fixed_dust(ssp, obs, z, approx, *, tau_bc):
             observation=obs,
             redshift=Fixed(z),
             sfh={"type": "dpl", "all_params": FREE},
-            met={"logzsol": Fixed(0.0)},
+            met={"type": "delta", "logzsol": Fixed(0.0)},
             neb={
                 "type": "cue",
                 "ionizing_combine": "per_age",
@@ -721,7 +721,7 @@ def _build_bare_stellar_model(ssp, obs, z, approx):
             observation=obs,
             redshift=Fixed(z),
             sfh={"type": "dpl", "all_params": FREE},
-            met={"logzsol": Fixed(0.0)},
+            met={"type": "delta", "logzsol": Fixed(0.0)},
             dust_attenuation={
                 "type": "two_component",
                 "law": "calzetti",

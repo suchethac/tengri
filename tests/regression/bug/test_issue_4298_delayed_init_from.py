@@ -59,7 +59,7 @@ def fitter(ssp_data_fsps):
             "law": "calzetti",
             "all_params": Fixed(DEFAULT),
         },
-        met={"logzsol": Fixed(-0.3)},
+        met={"type": "delta", "logzsol": Fixed(-0.3)},
         neb={"type": "none"},
         redshift=Fixed(0.05),
     )
@@ -215,7 +215,7 @@ def fitter_free_z(ssp_data_fsps):
             "law": "calzetti",
             "all_params": Fixed(DEFAULT),
         },
-        met={"logzsol": Fixed(-0.3)},
+        met={"type": "delta", "logzsol": Fixed(-0.3)},
         neb={"type": "none"},
         redshift=Uniform(0.05, 0.3),
     )

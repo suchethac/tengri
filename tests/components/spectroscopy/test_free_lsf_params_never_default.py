@@ -30,7 +30,9 @@ class _Host:
     ],
 )
 def test_free_parameter_absent_from_params_raises(name, getter):
-    spec = Parameters(**{name: Uniform(0.5, 1.5), "redshift": Fixed(0.1)})
+    spec = Parameters(
+        mean_sfh_type=["dpl", "field"], **{name: Uniform(0.5, 1.5), "redshift": Fixed(0.1)}
+    )
     with pytest.raises(ValueError, match=name):
         getter(_Host(spec), {})
 
@@ -44,7 +46,10 @@ def test_free_parameter_absent_from_params_raises(name, getter):
 )
 def test_fixed_parameter_absent_from_params_still_uses_its_value(name, getter):
     """A Fixed parameter is a declared constant, so its value is the right default."""
-    spec = Parameters(**{name: Fixed(1.0 if name == "lsf_scale" else 0.0), "redshift": Fixed(0.1)})
+    spec = Parameters(
+        mean_sfh_type=["dpl", "field"],
+        **{name: Fixed(1.0 if name == "lsf_scale" else 0.0), "redshift": Fixed(0.1)},
+    )
     value = getter(_Host(spec), {})
     assert float(value) == float(spec.get_distribution(name).bounds[0])
 
@@ -57,5 +62,7 @@ def test_fixed_parameter_absent_from_params_still_uses_its_value(name, getter):
     ],
 )
 def test_free_parameter_present_in_params_is_used(name, getter):
-    spec = Parameters(**{name: Uniform(0.5, 1.5), "redshift": Fixed(0.1)})
+    spec = Parameters(
+        mean_sfh_type=["dpl", "field"], **{name: Uniform(0.5, 1.5), "redshift": Fixed(0.1)}
+    )
     assert float(getter(_Host(spec), {name: 0.9})) == pytest.approx(0.9)

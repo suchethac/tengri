@@ -23,8 +23,8 @@ The returned ``fn`` is a pure JAX closure that can be JIT-compiled.
 References
 ----------
 
-- Bellstedt+2020 (arXiv:2005.11917): snorm, tsnorm.
-- Robotham+2020 (arXiv:2002.06980): snorm_burst, tsnorm_burst (ProSpect).
+- Bellstedt+2020 (arXiv:2005.11917): tsnorm.
+- Robotham+2020 (arXiv:2002.06980): snorm, snorm_burst, tsnorm_burst (ProSpect).
 - Carnall+2018: DPL.
 - Zacharegkas+2025 (arXiv:2506.19919): triweight burst.
 - Conroy+2009 (FSPS), Carnall+2018 (Bagpipes): declining_exp, trunc_exp.
@@ -520,8 +520,8 @@ _snorm_spec = SFHModelSpec(
 )
 _register(
     _snorm_spec,
-    citation="Bellstedt et al. 2020 (arXiv:2005.11917)",
-    short_doc="Skew-normal SFH (Bellstedt+2020)",
+    citation="Robotham et al. 2020 (arXiv:2002.06980) ProSpect",
+    short_doc="Skew-normal SFH (Robotham+2020)",
 )
 # --- snorm_burst (skew-normal + flat burst) ---
 _snorm_burst_spec = SFHModelSpec(
@@ -1008,7 +1008,7 @@ _register(
                 # So the wildcard frees the onset and leaves cessation at 0
                 # ("still forming stars"), which is the common case; free it
                 # explicitly with a prior that stays below your onset's floor,
-                # e.g. sfh={'const_start_gyr': Uniform(8, 14),
+                # e.g. sfh={'type': 'const', 'const_start_gyr': Uniform(8, 14),
                 #           'const_end_gyr': Uniform(0, 6)}.
             ),
         },
@@ -1518,14 +1518,14 @@ _register(
             ),
             "sfh_delayed_bq_age_bq_gyr": ParamDef(
                 "Lookback time of burst/quench onset (Gyr); prior ceiling equals "
-                "the age_main_gyr floor so quench-before-formation (#2644) is "
+                "the age_main_gyr floor so quench-before-formation is "
                 "unreachable by default",
                 _lo_positive,
                 "must have lo > 0",
                 Uniform(0.01, _DELAYED_BQ_AGE_BQ_CEIL_GYR, default=0.3),
             ),
             "sfh_delayed_bq_r_sfr": ParamDef(
-                "SFR ratio after/before burst/quench (0 = full quench, #2623)",
+                "SFR ratio after/before burst/quench (0 = full quench)",
                 _lo_nonneg,
                 "must have lo >= 0",
                 Uniform(0.0, 10.0, default=1.0),
@@ -2720,7 +2720,7 @@ _register(
     ),
     short_doc=(
         "GP field modulator with DRW power spectrum; sampling coordinates "
-        "selectable via sfh={'field_centering': a}"
+        "selectable via sfh={..., 'field_centering': a}"
     ),
 )
 

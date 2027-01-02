@@ -90,7 +90,7 @@ def _observation():
 def _model(ssp, config, *, alpha, approx):
     """Model for one configuration: 4D when ``alpha`` is True, else a 3D slab."""
     z, sigma, _ = CONFIGS[config]
-    met = {"logzsol": Fixed(-0.3)}
+    met = {"type": "delta", "logzsol": Fixed(-0.3)}
     if alpha:
         met["alpha_fe"] = Uniform(-0.2, 0.6)
     kwargs = dict(

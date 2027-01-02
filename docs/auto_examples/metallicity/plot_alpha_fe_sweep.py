@@ -74,7 +74,7 @@ model = tengri.SEDModel.build(
         "tau_diff": 0.1,
     },
     # met_alpha_fe is swept below, so it is declared free. Bounds cover the grid-supported range.
-    met={"alpha_fe": tengri.Uniform(-0.2, 0.6)},
+    met={"type": "delta", "alpha_fe": tengri.Uniform(-0.2, 0.6)},
     redshift=tengri.Fixed(0.05),
 )
 baseline = dict(model.spec.sample(jax.random.PRNGKey(0)))

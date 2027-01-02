@@ -35,7 +35,7 @@ def _model(ssp, channel):
     return SEDModel.build(
         ssp_data=ssp,
         observation=observation,
-        met={"logzsol": Uniform(-1.0, 0.2), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Uniform(-1.0, 0.2), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "log_total_mass": Uniform(9.0, 11.0),

@@ -129,6 +129,7 @@ def _model(ssp, *, logzsol_hi=0.7, scatter=0.0, age_gyr=0.002, age_frac=None):
             "all_params": Fixed(DEFAULT),
         },
         met={
+            "type": "delta",
             "logzsol": Uniform(-2.0, logzsol_hi),
             "logzsol_scatter": scatter if not isinstance(scatter, float) else Fixed(scatter),
         },
@@ -499,7 +500,7 @@ def test_gradients_are_finite_through_the_clip(policy):
             "log_total_mass": Fixed(6.0),
             "all_params": Fixed(DEFAULT),
         },
-        met={"logzsol": Uniform(-2.0, 0.7)},
+        met={"type": "delta", "logzsol": Uniform(-2.0, 0.7)},
         neb={"type": "none"},
         dust_attenuation={"type": "none"},
         redshift=Fixed(Z_MODEL),

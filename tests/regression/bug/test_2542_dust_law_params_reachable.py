@@ -34,7 +34,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, SSPData
+from tengri import DEFAULT, FREE, Fixed, Observation, Photometry, SEDModel, SSPData
 from tengri.components.dust._params import ATTENUATION_PARAMS
 from tengri.components.dust.laws._registry import (
     DUST_LAWS,
@@ -623,4 +623,5 @@ def test_law_specific_param_per_screen_spelling_raises(key: str):
                 key: 20.0,
             },
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )

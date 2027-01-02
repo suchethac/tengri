@@ -307,7 +307,11 @@ def test_menu_entry_builds_or_refuses_clearly(menu, entry, kwargs, bare_stellar_
         SEDModel.build(
             ssp_data=bare_stellar_ssp,
             observation=observation,
-            **{"redshift": Fixed(0.1), **kwargs},
+            **{
+                "sfh": {"type": ["dpl", "field"], "all_params": tengri.FREE},
+                "redshift": Fixed(0.1),
+                **kwargs,
+            },
         )
     except ValueError as exc:
         if all(marker in str(exc) for marker in MISSING_DATA_MARKERS):

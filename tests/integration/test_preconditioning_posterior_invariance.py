@@ -61,7 +61,7 @@ def _model(ssp):
         ssp_data=ssp,
         observation=obs,
         sfh={"type": "dpl", "all_params": FREE},
-        met={"logzsol": Fixed(-0.3)},
+        met={"type": "delta", "logzsol": Fixed(-0.3)},
         dust_attenuation={
             "type": "two_component",
             "law": "calzetti",

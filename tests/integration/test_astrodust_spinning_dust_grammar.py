@@ -15,6 +15,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tengri import FREE
+
 HDF5 = Path("data/astrodust_templates.h5")
 # Wide-wavelength (wNE) SSP grid needed for radio/microwave coverage
 SSP_FILE = Path("data/ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5")
@@ -57,6 +59,7 @@ def test_grammar_accepts_spinning_dust(fixture_path, ssp_data):
         },
         dust_emission={"type": "astrodust", "spinning_dust": True},
         redshift=0.0,
+        sfh={"type": ["dpl", "field"], "all_params": FREE},
     )
 
     # Verify the spec was set correctly
@@ -81,6 +84,7 @@ def test_grammar_accepts_f_cnm(fixture_path, ssp_data):
         },
         dust_emission={"type": "astrodust", "f_cnm": 0.5},
         redshift=0.0,
+        sfh={"type": ["dpl", "field"], "all_params": FREE},
     )
 
     # Verify the spec was set correctly

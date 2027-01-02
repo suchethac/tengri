@@ -22,6 +22,8 @@ import warnings
 import numpy as np
 import pytest
 
+from tengri import FREE
+
 pytestmark = [pytest.mark.regression_bug]
 
 _N_T = 40
@@ -70,15 +72,13 @@ def _build(ssp, obs, *, approx, sfh=None):
     from tengri import DEFAULT, SEDModel
     from tengri.parameters.priors import Fixed, Uniform
 
-    kwargs = {}
-    if sfh is not None:
-        kwargs["sfh"] = sfh
+    kwargs = {"sfh": {"type": ["dpl", "field"], "all_params": FREE} if sfh is None else sfh}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return SEDModel.build(
             ssp,
             observation=obs,
-            met={"logzsol": Uniform(-2.0, 0.4)},
+            met={"type": "delta", "logzsol": Uniform(-2.0, 0.4)},
             neb={
                 "type": "cue",
                 "ionizing_combine": "composite",
@@ -392,7 +392,7 @@ def test_per_age_cue_builds_its_table_on_a_tabulated_sfh(phot_and_line_obs):
         tengri.load_ssp("fsps_prsc_miles_chabrier"),
         observation=obs,
         sfh={"type": "table"},
-        met={"logzsol": Fixed(-0.3)},
+        met={"type": "delta", "logzsol": Fixed(-0.3)},
         neb={
             "type": "cue",
             "ionizing_combine": "per_age",

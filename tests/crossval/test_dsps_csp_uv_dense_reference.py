@@ -60,7 +60,7 @@ def _build_state():
     ssp = load_ssp_data(str(_BC03))
     model = SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(_MET_002), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(_MET_002), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "tau_gyr": Fixed(1.0),

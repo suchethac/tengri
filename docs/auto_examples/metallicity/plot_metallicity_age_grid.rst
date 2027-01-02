@@ -151,7 +151,7 @@ breaks (young stars are bluer).
                     "tau_diff": 0.0,
                 },
                 # met_logzsol is overridden below, so it is declared free. Bounds cover the logz_grid.
-                met={"logzsol": tengri.Uniform(-2.0, 0.5)},
+                met={"type": "delta", "logzsol": tengri.Uniform(-2.0, 0.5)},
                 redshift=tengri.Fixed(0.0),
             )
             params = dict(model.spec.sample(jax.random.PRNGKey(0)))

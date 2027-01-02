@@ -416,7 +416,7 @@ def _wne_toy(ssp_data):
         "all_params": Fixed(DEFAULT),
         "tau_diff": Fixed(1.0),
     }
-    config["met"] = {"all_params": Fixed(DEFAULT), "logzsol": Fixed(-0.5)}
+    config["met"] = {"type": "delta", "all_params": Fixed(DEFAULT), "logzsol": Fixed(-0.5)}
     sed = SEDModel.build(ssp_data=ssp_data, observation=obs, **config)
     forward = ForwardModel.build(sed=sed, observation=obs)
     mock = sed.mock({"sfh_dpl_log_total_mass": 10.0}, key=jax.random.PRNGKey(1))

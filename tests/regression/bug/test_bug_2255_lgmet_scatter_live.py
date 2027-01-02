@@ -76,6 +76,7 @@ def test_grammar_met_logzsol_scatter_free_prior_untouched():
         observation=obs,
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},  # pinned SFH isolates the test
         met={
+            "type": "delta",
             "logzsol_scatter": Uniform(0.02, 0.4),  # free with a declared prior
         },
         redshift=Fixed(0.1),

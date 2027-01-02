@@ -19,6 +19,7 @@ GRAHSP-pure recipe (every stage uses the GRAHSP impl)::
     from tengri import Parameters
 
     p = Parameters(
+        mean_sfh_type="dpl",
         agn_model="composable",
         agn_disc_block="grahsp_sbpl",
         agn_nlr_block="grahsp",
@@ -33,6 +34,7 @@ Cross-model mix (GRAHSP BBB + simple two-temperature torus + Prevot SMC
 attenuation)::
 
     p = Parameters(
+        mean_sfh_type="dpl",
         agn_model="composable",
         agn_disc_block="grahsp_sbpl",
         agn_nlr_block="none",

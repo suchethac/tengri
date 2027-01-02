@@ -105,7 +105,9 @@ class TestRedshiftIsRequired:
         """
         from tengri import FREE
 
-        spec = parse_groups(sfh={"all_params": FREE}, redshift=Fixed(0.5))
+        spec = parse_groups(
+            sfh={"type": ["dpl", "field"], "all_params": FREE}, redshift=Fixed(0.5)
+        )
         assert "redshift" not in spec.free_params
 
 
@@ -159,5 +161,10 @@ class TestTheTwoEntryPointsAgreeOnTheModel:
             igm={"type": "asada25", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(3.0),
         )
-        from_flat = Parameters(redshift=Fixed(3.0), apply_igm=True, igm_model="asada25")
+        from_flat = Parameters(
+            redshift=Fixed(3.0),
+            apply_igm=True,
+            igm_model="asada25",
+            mean_sfh_type=["dpl", "field"],
+        )
         assert from_grammar.igm_model == from_flat.igm_model

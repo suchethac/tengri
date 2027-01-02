@@ -33,7 +33,7 @@ def _model(approx):
             observation=obs,
             redshift=Fixed(0.1),
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            met={"logzsol": Fixed(0.0)},
+            met={"type": "delta", "logzsol": Fixed(0.0)},
             neb={
                 "type": "cue",
                 "ionizing_combine": "composite",
@@ -77,7 +77,7 @@ def test_catalog_composite_grid_refuses_free_catalog_redshift():
                 observation=obs,
                 redshift=Fixed(0.1),
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-                met={"logzsol": Fixed(0.0)},
+                met={"type": "delta", "logzsol": Fixed(0.0)},
                 neb={
                     "type": "cue",
                     "ionizing_combine": "composite",

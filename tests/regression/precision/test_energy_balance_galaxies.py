@@ -67,7 +67,7 @@ def _build(
     }
     kwargs = {
         "ssp_data": ssp,
-        "met": {"logzsol": Fixed(logzsol), "all_params": Fixed(DEFAULT)},
+        "met": {"type": "delta", "logzsol": Fixed(logzsol), "all_params": Fixed(DEFAULT)},
         "sfh": sfh,
         "dust_attenuation": dust_attenuation,
         "redshift": Fixed(z),

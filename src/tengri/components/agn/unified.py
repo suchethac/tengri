@@ -844,7 +844,7 @@ def multicolor_agn(
     References
     ----------
     .. [1] Silva, L., Maiolino, R., & Granato, G. L. (2004). MNRAS, 355, 973.
-       arXiv:astro-ph/0403425. AGN torus radiative transfer.
+       arXiv:astro-ph/0403381. AGN torus radiative transfer.
     .. [2] Kubota, A. & Done, C. (2018). MNRAS, 480, 1247. Disc model.
     """
     l_nu = unified_agn(
@@ -939,7 +939,7 @@ def kubota_done_full_agn(
     References
     ----------
     .. [1] Silva, L., Maiolino, R., & Granato, G. L. (2004). MNRAS, 355, 973.
-       arXiv:astro-ph/0403425. AGN torus radiative transfer.
+       arXiv:astro-ph/0403381. AGN torus radiative transfer.
     .. [2] Kubota, A. & Done, C. (2018). MNRAS, 480, 1247. Disc model.
     """
     # 3-zone disc gets (1 - covering_factor) of L_bol
@@ -1317,7 +1317,7 @@ def adaf_agn(
     ----------
     .. [1] Mahadevan, R. 1997, ApJ, 477, 585. arXiv:astro-ph/9609107.
     .. [2] Silva, L., Maiolino, R., & Granato, G. L. (2004). MNRAS, 355, 973.
-       arXiv:astro-ph/0403425. AGN torus radiative transfer.
+       arXiv:astro-ph/0403381. AGN torus radiative transfer.
     """
     # ADAF disc gets (1 - torus_frac) of L_bol (energy-conserving debit).
     l_disc = adaf_spectrum(
@@ -1410,7 +1410,7 @@ def relagn_agn(
        MNRAS, 525, 3455-3467. doi:10.1093/mnras/stad2499  [RELAGN disc]
 
     .. [3] Silva, L., Maiolino, R., & Granato, G. L. (2004). MNRAS, 355, 973.
-       arXiv:astro-ph/0403425. AGN torus radiative transfer.
+       arXiv:astro-ph/0403381. AGN torus radiative transfer.
     """
     disc_fn = _load_relagn_fn()
 

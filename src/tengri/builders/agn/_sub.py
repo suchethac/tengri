@@ -52,7 +52,7 @@ def _discover_sub_block_params(axis: str, representative_variant: str) -> list[s
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        records = recipe_parameters(recipe, free_only=False)
+        records = recipe_parameters({"sfh": {"type": "dpl"}, **recipe}, free_only=False)
     full_names = sorted(rec.name for rec in records if _AGN_PARTITION.get(rec.name) == target_path)
     # Short-form: strip leading ``agn_`` (the parser's
     # _extract_short_name for AGN sub-blocks strips just the agn_

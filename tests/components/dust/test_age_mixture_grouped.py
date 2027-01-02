@@ -74,7 +74,7 @@ def _synthetic_model(ssp, obs, width, age_mixture):
     return SEDModel.build(
         ssp_data=ssp,
         observation=obs,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "tau_gyr": Uniform(0.001, 5.0),
@@ -268,7 +268,7 @@ def test_age_mixture_refuses_unknown_value_and_other_dust_types(
         SEDModel.build(
             ssp_data=synthetic_ssp_wide,
             observation=synthetic_tophat_obs,
-            met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
             sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
             dust_attenuation={
                 "type": "single_component",

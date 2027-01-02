@@ -94,7 +94,7 @@ class TestBug29MstarSurvivingMass:
             ssp_data=ssp,
             observation=None,
             sfh={"type": "dpl", "all_params": FREE},
-            met={"logzsol": Fixed(0.0)},
+            met={"type": "delta", "logzsol": Fixed(0.0)},
             redshift=Fixed(0.0),
         )
         params = model.spec.sample(jax.random.PRNGKey(0))

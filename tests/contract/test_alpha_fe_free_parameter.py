@@ -67,7 +67,7 @@ def observation():
 
 def _model(ssp, observation, alpha_spec):
     """One model in which [alpha/Fe] is the only thing that varies."""
-    met = {"logzsol": Fixed(-0.3)}
+    met = {"type": "delta", "logzsol": Fixed(-0.3)}
     if alpha_spec is not None:
         met["alpha_fe"] = alpha_spec
     return SEDModel.build(

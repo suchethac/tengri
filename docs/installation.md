@@ -139,11 +139,12 @@ A sibling cache at `~/.cache/tengri_precomp` persists the photometry redshift ta
 
 ```python
 import tengri
-from tengri import Fixed, Observation, Photometry, SEDModel, WavePrecomp, load_ssp_data
+from tengri import FREE, Fixed, Observation, Photometry, SEDModel, WavePrecomp, load_ssp_data
 
 model = SEDModel.build(
     ssp_data=load_ssp_data(tengri.download_ssp("mist_c3k_hr_chabrier_wNE")),
     observation=Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"])),
+    sfh={"type": ["dpl", "field"], "all_params": FREE},
     redshift=Fixed(0.1),
     approx=WavePrecomp(catalog_z_range=(0.05, 1.5)),
 )

@@ -203,7 +203,7 @@ def _build(
         dust["lyc_in_energy_balance"] = True
     return SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh=_sfh(),
         neb=neb,
         dust_attenuation=dust,
@@ -251,7 +251,7 @@ def _build_nodust(
         neb["neb_fdust_frac"] = Fixed(fdust)
     return SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh=_sfh(),
         neb=neb,
         dust_attenuation={"type": "none"},
@@ -749,7 +749,7 @@ def _build_two_component_lut(
         neb["neb_fdust_frac"] = Fixed(fdust)
     return SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh=_sfh(),
         neb=neb,
         dust_attenuation={

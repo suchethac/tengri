@@ -540,7 +540,7 @@ def test_fritz_in_seds_model_build(
             ssp_data=synthetic_ssp_wide,
             observation=obs_ir,
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT), "log_total_mass": 0.0},
-            met={"all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "all_params": Fixed(DEFAULT)},
             agn={
                 "type": "composable",
                 "disc": {"type": "skirtor"},

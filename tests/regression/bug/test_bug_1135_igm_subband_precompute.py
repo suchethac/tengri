@@ -233,7 +233,7 @@ def test_the_fold_tracks_metallicity(ssp):
     # met_logzsol is swept below (#2296: a params-dict key the spec declared
     # Fixed is refused), so it must be declared free at build time; no met=
     # group at all defaults the whole group Fixed(DEFAULT).
-    met_free = {"met": {"logzsol": FREE}}
+    met_free = {"met": {"type": "delta", "logzsol": FREE}}
     m_exact = _build(ssp, None, z=0.8, **met_free)
     m_lut = _build(ssp, WavePrecomp(), z=0.8, **met_free)
     p = dict(m_exact.spec.sample(KEY))

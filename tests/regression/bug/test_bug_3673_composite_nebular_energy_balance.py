@@ -65,7 +65,7 @@ def test_composite_grid_keeps_nebular_bands_and_uses_exact_heating(age_dependent
         },
         dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(Z),
-        met={"logzsol": -0.2, "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": -0.2, "all_params": Fixed(DEFAULT)},
         neb={"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)},
     )
     fast = exact.with_approx((WavePrecomp(), FeaturePrecomp(lines=list(LINES), n_grid=4)))
@@ -110,7 +110,7 @@ def test_composite_grid_refuses_a_history_table(age_dependent_ssp):
         approx=WavePrecomp(),
         sfh={"type": "table"},
         redshift=Fixed(Z),
-        met={"logzsol": -0.2, "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": -0.2, "all_params": Fixed(DEFAULT)},
         neb={"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)},
     )
     with pytest.raises(PrecomputeRefusal, match="runtime table"):

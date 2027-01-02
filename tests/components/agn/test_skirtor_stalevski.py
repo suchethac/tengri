@@ -124,7 +124,7 @@ def _build(radius_ratio, approx=None):
         observation=Observation(photometry=Photometry.from_names(_BANDS)),
         redshift=Fixed(0.05),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-        met={"all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "all_params": Fixed(DEFAULT)},
         agn={
             "type": "skirtor_stalevski",
             "log_lbol": Fixed(12.0),
@@ -155,7 +155,7 @@ def _parse(kind, radius_ratio):
 
     return parse_groups(
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-        met={"all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.05),
         agn=_agn_grammar(kind, radius_ratio),
     )

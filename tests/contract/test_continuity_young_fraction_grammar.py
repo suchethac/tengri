@@ -164,7 +164,7 @@ def ratio_model(synthetic_ssp_raw):
     return SEDModel.build(
         ssp_data=synthetic_ssp_raw,
         sfh={"type": "continuity", "coordinates": "ratios", "all_params": FREE},
-        met={"logzsol": Fixed(-0.5), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(-0.5), "all_params": Fixed(DEFAULT)},
         neb={"type": "none"},
         redshift=Fixed(0.1),
     )
@@ -207,7 +207,7 @@ def test_young_fraction_sed_equals_ratio_sed_at_the_same_history(synthetic_ssp):
 
     kw = {
         "ssp_data": synthetic_ssp,
-        "met": {"logzsol": Fixed(-0.5), "all_params": Fixed(DEFAULT)},
+        "met": {"type": "delta", "logzsol": Fixed(-0.5), "all_params": Fixed(DEFAULT)},
         "neb": {"type": "none"},
         "redshift": Fixed(0.1),
     }

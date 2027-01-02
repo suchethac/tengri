@@ -248,6 +248,7 @@ class TestTypeMapping:
         params = parse_groups(
             neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.nebular_mode == "cue"
         assert "neb_logU" in params.all_params
@@ -257,6 +258,7 @@ class TestTypeMapping:
         params = parse_groups(
             neb={"type": "ssp", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.nebular_mode == "ssp"
 
@@ -265,10 +267,13 @@ class TestTypeMapping:
         params1 = parse_groups(
             neb={"type": "none"},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params1.nebular_mode == "off"
 
-        params2 = parse_groups(redshift=Fixed(0.1))
+        params2 = parse_groups(
+            redshift=Fixed(0.1), sfh={"type": ["dpl", "field"], "all_params": FREE}
+        )
         assert params2.nebular_mode == "off"
 
     def test_neb_cb19(self):
@@ -276,6 +281,7 @@ class TestTypeMapping:
         params = parse_groups(
             neb={"type": "cb19", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.nebular_mode == "cb19"
         assert "neb_log_nH" in params.all_params
@@ -285,6 +291,7 @@ class TestTypeMapping:
         params = parse_groups(
             igm={"type": "madau"},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.apply_igm is True
 
@@ -293,6 +300,7 @@ class TestTypeMapping:
         params = parse_groups(
             igm={"type": "inoue14"},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.apply_igm is True
 
@@ -301,6 +309,7 @@ class TestTypeMapping:
         params = parse_groups(
             igm={"type": "none"},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.apply_igm is False
 
@@ -309,6 +318,7 @@ class TestTypeMapping:
         params = parse_groups(
             igm={"type": "madau", "patchy": True},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.igm_patchy is True
         assert "igm_x_HI" in params.all_params
@@ -318,28 +328,45 @@ class TestTypeMapping:
         params = parse_groups(
             igm={"type": "madau", "dla": True},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.dla is True
         assert "dla_log_n_hi" in params.all_params
 
     def test_igm_model_madau_propagated(self):
         """Regression for #344: igm={'type': 'madau'} must set igm_model='madau'."""
-        params = parse_groups(igm={"type": "madau"}, redshift=Fixed(0.1))
+        params = parse_groups(
+            igm={"type": "madau"},
+            redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
+        )
         assert params.igm_model == "madau"
 
     def test_igm_model_inoue14_propagated(self):
         """Regression for #344: igm={'type': 'inoue14'} must select Inoue, not the default."""
-        params = parse_groups(igm={"type": "inoue14"}, redshift=Fixed(0.1))
+        params = parse_groups(
+            igm={"type": "inoue14"},
+            redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
+        )
         assert params.igm_model == "inoue"
 
     def test_igm_model_inoue_alias_propagated(self):
         """The short alias 'inoue' resolves to the canonical 'inoue' name."""
-        params = parse_groups(igm={"type": "inoue"}, redshift=Fixed(0.1))
+        params = parse_groups(
+            igm={"type": "inoue"},
+            redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
+        )
         assert params.igm_model == "inoue"
 
     def test_igm_none_does_not_set_model(self):
         """igm={'type': 'none'} must not error and must leave igm_model at its default."""
-        params = parse_groups(igm={"type": "none"}, redshift=Fixed(0.1))
+        params = parse_groups(
+            igm={"type": "none"},
+            redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
+        )
         assert params.apply_igm is False
 
     def test_radio_condon92(self):
@@ -347,6 +374,7 @@ class TestTypeMapping:
         params = parse_groups(
             radio={"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw"}},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.radio is True
         assert "radio_q_ir" in params.all_params
@@ -356,10 +384,13 @@ class TestTypeMapping:
         params1 = parse_groups(
             radio={"sf": {"type": "none"}, "agn": {"type": "none"}},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params1.radio is False
 
-        params2 = parse_groups(redshift=Fixed(0.1))
+        params2 = parse_groups(
+            redshift=Fixed(0.1), sfh={"type": ["dpl", "field"], "all_params": FREE}
+        )
         assert params2.radio is False
 
     def test_xray_simple(self):
@@ -367,6 +398,7 @@ class TestTypeMapping:
         params = parse_groups(
             xray={"type": "simple"},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.xray is True
         assert "xray_gamma_agn" in params.all_params
@@ -376,10 +408,13 @@ class TestTypeMapping:
         params1 = parse_groups(
             xray={"type": "none"},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params1.xray is False
 
-        params2 = parse_groups(redshift=Fixed(0.1))
+        params2 = parse_groups(
+            redshift=Fixed(0.1), sfh={"type": ["dpl", "field"], "all_params": FREE}
+        )
         assert params2.xray is False
 
     def test_dust_law_mapping(self):
@@ -391,6 +426,7 @@ class TestTypeMapping:
                 "all_params": Fixed(DEFAULT),
             },
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.dust_law_bc == "calzetti"
 
@@ -403,6 +439,7 @@ class TestTypeMapping:
                 "all_params": Fixed(DEFAULT),
             },
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.dust_model == "single_component"
         assert "dust_tau_v" in params.all_params
@@ -414,7 +451,9 @@ class TestValidation:
     def test_unknown_group_key_raises_value_error(self):
         """Unknown group key should raise ValueError with suggestions."""
         with pytest.raises(ValueError, match=r"Unknown group key|foo"):
-            parse_groups(foo={}, redshift=Fixed(0.1))
+            parse_groups(
+                foo={}, redshift=Fixed(0.1), sfh={"type": ["dpl", "field"], "all_params": FREE}
+            )
 
     def test_unknown_sfh_type_raises_value_error(self):
         """Unknown SFH type should raise ValueError."""
@@ -430,6 +469,7 @@ class TestValidation:
             parse_groups(
                 dust_attenuation={"type": "magic"},
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
 
     def test_unknown_neb_type_raises_value_error(self):
@@ -438,6 +478,7 @@ class TestValidation:
             parse_groups(
                 neb={"type": "invalid"},
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
 
     def test_unknown_igm_type_raises_value_error(self):
@@ -446,6 +487,7 @@ class TestValidation:
             parse_groups(
                 igm={"type": "invalid"},
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
 
     def test_unknown_key_error_does_not_show_wildcard_key(self):
@@ -468,6 +510,7 @@ class TestTopLevel:
         """redshift=Fixed(0.05) should override to Fixed(0.05)."""
         params = parse_groups(
             redshift=Fixed(0.05),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         dist = params.get_distribution("redshift")
         assert isinstance(dist, Fixed)
@@ -477,6 +520,7 @@ class TestTopLevel:
         """redshift=Uniform(...) should make redshift free."""
         params = parse_groups(
             redshift=Uniform(0.01, 0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert "redshift" in params.free_params
         dist = params.get_distribution("redshift")
@@ -486,7 +530,7 @@ class TestTopLevel:
 
     def test_redshift_bare_value_becomes_fixed(self):
         """redshift=0.1 should become Fixed(0.1)."""
-        params = parse_groups(redshift=0.1)
+        params = parse_groups(redshift=0.1, sfh={"type": ["dpl", "field"], "all_params": FREE})
         dist = params.get_distribution("redshift")
         assert isinstance(dist, Fixed)
         assert dist.value == 0.1
@@ -505,11 +549,16 @@ class TestTopLevel:
                 igm={"type": "madau"},
                 apply_igm=False,
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
 
     def test_igm_type_none_is_how_you_turn_it_off(self):
         """The replacement for the retired override."""
-        params = parse_groups(igm={"type": "none"}, redshift=Fixed(0.1))
+        params = parse_groups(
+            igm={"type": "none"},
+            redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
+        )
         assert params.apply_igm is False
 
 
@@ -587,7 +636,9 @@ class TestEdgeCases:
 
     def test_no_groups_at_all(self):
         """Calling parse_groups with only top-level should work."""
-        params = parse_groups(redshift=Fixed(0.1))
+        params = parse_groups(
+            redshift=Fixed(0.1), sfh={"type": ["dpl", "field"], "all_params": FREE}
+        )
         assert isinstance(params, Parameters)
         assert "redshift" in params.all_params
 
@@ -606,6 +657,7 @@ class TestEdgeCases:
                 "logU": Fixed(-2.5),
             },
             redshift=Fixed(0.01),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         # Full-prefix form (regressed silently before #424).
         full = parse_groups(
@@ -616,6 +668,7 @@ class TestEdgeCases:
                 "neb_logU": Fixed(-2.5),
             },
             redshift=Fixed(0.01),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert float(short._distributions["neb_logU"].value) == -2.5
         assert float(full._distributions["neb_logU"].value) == -2.5
@@ -642,6 +695,7 @@ class TestEdgeCases:
                 "all_params": Fixed(DEFAULT),
             },
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.dust_law_bc == "calzetti"
         assert params.dust_law_diff == "smc"
@@ -950,7 +1004,9 @@ class TestRoundTripGroupTypes:
     """
 
     def _roundtrip(self, **kw):
-        spec = parse_groups(redshift=Fixed(0.05), **kw)
+        spec = parse_groups(
+            redshift=Fixed(0.05), **{"sfh": {"type": ["dpl", "field"], "all_params": FREE}, **kw}
+        )
         groups = spec.to_groups()
         return spec, groups, parse_groups(**groups)
 

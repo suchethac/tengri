@@ -84,7 +84,7 @@ class TestAGNNebularConfigFlags:
         from tengri import Parameters, SEDModel
         from tengri.config import AGNConfig
 
-        spec = Parameters(redshift=0.1)
+        spec = Parameters(redshift=0.1, mean_sfh_type=["dpl", "field"])
 
         # Should not raise when passing agn_config
         cfg = AGNConfig()

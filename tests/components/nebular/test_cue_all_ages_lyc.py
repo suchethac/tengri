@@ -125,7 +125,7 @@ def _model(lyc_max_age_yr=None, fesc=0.0, fdust_frac=0.0):
                 "tau_diff": Fixed(0.0),
                 "all_params": Fixed(DEFAULT),
             },
-            met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
             neb=neb,
             redshift=Fixed(0.0),
         )

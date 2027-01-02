@@ -255,6 +255,7 @@ class TestMassmapIntegration:
             met_mode="massmap_lin",
             met_logzsol_start=Uniform(-4.0, -2.0),
             met_logzsol_final=Uniform(-2.0, 0.0),
+            mean_sfh_type=["dpl", "field"],
         )
         assert params.met_mode == "massmap_lin"
 
@@ -273,6 +274,7 @@ class TestMassmapIntegration:
             met_mode="massmap_box",
             met_logzsol_start=Uniform(-4.0, -2.0),
             met_yield=Fixed(0.03),
+            mean_sfh_type=["dpl", "field"],
         )
         assert params.met_mode == "massmap_box"
         assert any("met_logzsol_start" in p for p in params.free_params)

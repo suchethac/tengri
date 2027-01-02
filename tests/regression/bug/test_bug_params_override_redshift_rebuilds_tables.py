@@ -86,7 +86,7 @@ def _build(ssp, obs, z, approx, **blocks):
             observation=obs,
             redshift=Fixed(z),
             sfh=_SFH,
-            met={"logzsol": Fixed(0.0)},
+            met={"type": "delta", "logzsol": Fixed(0.0)},
             approx=approx,
             **blocks,
         )
@@ -426,7 +426,7 @@ def _build_mass_only(ssp, obs, z, approx, blocks):
                 "all_params": Fixed(DEFAULT),
                 "log_total_mass": Uniform(8.0, 12.0),
             },
-            met={"logzsol": Fixed(0.0)},
+            met={"type": "delta", "logzsol": Fixed(0.0)},
             approx=approx,
             **blocks,
         )
@@ -618,7 +618,7 @@ def test_a_free_redshift_population_refuses_the_rebuild(synthetic_ssp_wide):
             observation=obs,
             redshift=Uniform(0.01, 0.2),
             sfh=_SFH,
-            met={"logzsol": Fixed(0.0)},
+            met={"type": "delta", "logzsol": Fixed(0.0)},
             dust_attenuation={"type": "none"},
             dust_emission={"type": "none"},
         )
@@ -685,7 +685,7 @@ def _spec_model(ssp, obs, z, sfh):
             observation=obs,
             redshift=Fixed(z),
             sfh=sfh,
-            met={"logzsol": Fixed(0.0)},
+            met={"type": "delta", "logzsol": Fixed(0.0)},
             dust_attenuation={"type": "none"},
             dust_emission={"type": "none"},
         )

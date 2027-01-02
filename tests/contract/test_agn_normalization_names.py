@@ -129,9 +129,12 @@ def test_the_old_short_form_key_is_refused(legacy, current):
     from tengri import Fixed
     from tengri.parameters.groups import parse_groups
 
+    sfh = {"type": ["dpl", "field"], "all_params": tengri.FREE}
     with pytest.raises(ValueError, match=f"agn_{current}"):
-        parse_groups(agn={"type": "composable", legacy: Fixed(0.37)}, redshift=Fixed(0.1))
-    spec = parse_groups(agn={"type": "composable", current: Fixed(0.37)}, redshift=Fixed(0.1))
+        parse_groups(agn={"type": "composable", legacy: Fixed(0.37)}, redshift=Fixed(0.1), sfh=sfh)
+    spec = parse_groups(
+        agn={"type": "composable", current: Fixed(0.37)}, redshift=Fixed(0.1), sfh=sfh
+    )
     assert spec.get_fixed_values()[f"agn_{current}"] == pytest.approx(0.37)
 
 
@@ -140,8 +143,16 @@ def test_the_short_form_probe_can_detect_a_difference():
     from tengri import Fixed
     from tengri.parameters.groups import parse_groups
 
-    a = parse_groups(agn={"type": "composable", "lum_ratio": Fixed(0.37)}, redshift=Fixed(0.1))
-    b = parse_groups(agn={"type": "composable", "lum_ratio": Fixed(0.99)}, redshift=Fixed(0.1))
+    a = parse_groups(
+        agn={"type": "composable", "lum_ratio": Fixed(0.37)},
+        redshift=Fixed(0.1),
+        sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+    )
+    b = parse_groups(
+        agn={"type": "composable", "lum_ratio": Fixed(0.99)},
+        redshift=Fixed(0.1),
+        sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+    )
     assert a.get_fixed_values() != b.get_fixed_values(), (
         "get_fixed_values() cannot distinguish two different values, so the "
         "equivalence test above proves nothing"

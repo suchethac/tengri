@@ -216,7 +216,7 @@ def _build(
             "age_gyr": Fixed(min(3.0, float(age_at_z(z)))),
             "all_params": Fixed(DEFAULT),
         },
-        met={"logzsol": 0.0, "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": 0.0, "all_params": Fixed(DEFAULT)},
         neb=neb_group,
         dust_attenuation=dust_group,
         igm=igm_group,
@@ -856,7 +856,7 @@ def _spec_build(ssp, z, approx, fesc=0.0, n_pix=40):
             "age_gyr": Fixed(min(3.0, float(age_at_z(z)))),
             "all_params": Fixed(DEFAULT),
         },
-        met={"logzsol": 0.0, "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": 0.0, "all_params": Fixed(DEFAULT)},
         neb={
             "type": "cue",
             "ionizing_combine": "per_age",
@@ -1097,7 +1097,7 @@ class TestRealGridIssueRows:
                 "age_gyr": 0.5,
                 "all_params": Fixed(DEFAULT),
             },
-            met={"logzsol": 0.0, "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": 0.0, "all_params": Fixed(DEFAULT)},
             neb={
                 "type": "cue",
                 "ionizing_combine": "per_age",

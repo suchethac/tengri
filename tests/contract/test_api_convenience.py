@@ -316,7 +316,7 @@ class TestModelFitIntegration:
                 "log_total_mass": tengri.Uniform(-1, 2.5),
                 "all_params": tengri.FREE,
             },
-            met={"logzsol": tengri.Uniform(-1.5, 0.2)},
+            met={"type": "delta", "logzsol": tengri.Uniform(-1.5, 0.2)},
             neb={"type": "none"},
             dust_attenuation={
                 "type": "two_component",

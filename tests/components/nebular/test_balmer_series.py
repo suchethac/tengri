@@ -314,7 +314,7 @@ def test_cue_hbeta_is_case_b_and_linear_in_sfr():
                 "start_gyr": tengri.Fixed(1.0),
                 "end_gyr": tengri.Fixed(1e-3),
             },
-            met={"logzsol": tengri.Fixed(0.0)},
+            met={"type": "delta", "logzsol": tengri.Fixed(0.0)},
             neb={
                 "type": "cue",
                 "ionizing_combine": "per_age",

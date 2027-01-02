@@ -34,6 +34,7 @@ class TestPerScreenDustShapePriors:
                 "delta_diff": Uniform(-0.5, 0.5),
             },
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
         assert "dust_slope_bc" in spec.free_params
@@ -170,6 +171,7 @@ class TestPerScreenDustShapePriors:
                 "all_params": FREE,
             },
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
         free_params = spec.free_params
@@ -184,7 +186,10 @@ class TestPerScreenDustShapePriors:
     def test_flat_surface_diagnostic_rejects_per_screen_prior(self):
         """Flat surface: dust_law_overrides with prior raises ParameterError."""
         with pytest.raises(ParameterError, match=r"per-screen.*override"):
-            Parameters(dust_law_overrides={"bc": {"dust_slope": Uniform(-1.5, -0.3)}})
+            Parameters(
+                dust_law_overrides={"bc": {"dust_slope": Uniform(-1.5, -0.3)}},
+                mean_sfh_type=["dpl", "field"],
+            )
 
     def test_neb_screen_prior(self, synthetic_ssp_wide, synthetic_tophat_obs):
         """Neb screen: per-screen shape with prior works like bc/diff."""
@@ -199,6 +204,7 @@ class TestPerScreenDustShapePriors:
                 "Rv_neb": Uniform(2.0, 6.0),
             },
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
         assert "dust_Rv_neb" in spec.free_params
@@ -258,6 +264,7 @@ class TestPerScreenDustShapePriors:
                 "slope_bc": Uniform(-1.5, -0.3),
             },
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
         groups = model.spec.to_groups()
@@ -402,6 +409,7 @@ class TestPerScreenFreeRoundTrip:
             dust_slope_bc=Uniform(-1.5, -0.3),
             dust_slope_diff=Fixed(-0.7),
             redshift=Fixed(0.1),
+            mean_sfh_type=["dpl", "field"],
         )
         model, model2 = self._flat_roundtrip(spec, synthetic_ssp_wide, synthetic_tophat_obs)
 
@@ -422,6 +430,7 @@ class TestPerScreenFreeRoundTrip:
             dust_slope_bc=Uniform(-1.5, -0.3),
             dust_slope_diff=Uniform(-1.5, -0.3),
             redshift=Fixed(0.1),
+            mean_sfh_type=["dpl", "field"],
         )
         model, model2 = self._flat_roundtrip(spec, synthetic_ssp_wide, synthetic_tophat_obs)
 
@@ -443,6 +452,7 @@ class TestPerScreenFreeRoundTrip:
             dust_slope_bc=Fixed(-1.0),
             dust_slope_diff=Fixed(-0.7),
             redshift=Fixed(0.1),
+            mean_sfh_type=["dpl", "field"],
         )
         model, model2 = self._flat_roundtrip(spec, synthetic_ssp_wide, synthetic_tophat_obs)
 
@@ -559,6 +569,7 @@ class TestPerScreenFreeAndFixedDefault:
                     "slope_diff": Fixed(-0.7),
                 },
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
 
 

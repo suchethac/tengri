@@ -305,7 +305,7 @@ class TestParametersPolicy:
         flat case -- would hide a stale ``_group_provenance`` policy row
         instead of catching it.
         """
-        flat = Parameters()
+        flat = Parameters(mean_sfh_type=["dpl", "field"])
         grammar = parse_groups(
             sfh={"type": "dpl", "all_params": FREE},
             redshift=Fixed(0.1),
@@ -320,7 +320,7 @@ class TestParametersPolicy:
 
     def test_cache_key_generated(self):
         """cache_key() returns a tuple."""
-        params = Parameters()
+        params = Parameters(mean_sfh_type=["dpl", "field"])
         key = params.cache_key()
         assert isinstance(key, tuple)
 
@@ -467,10 +467,12 @@ class TestKeyContentSensitivity:
         params1 = parse_groups(
             dust_attenuation={"type": "two_component", "law": "calzetti"},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         params2 = parse_groups(
             dust_attenuation={"type": "two_component", "law": "smc"},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params1.cache_key() != params2.cache_key()
 
@@ -483,6 +485,7 @@ class TestKeyContentSensitivity:
                 "law_diff": "calzetti",
             },
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         params2 = parse_groups(
             dust_attenuation={
@@ -491,6 +494,7 @@ class TestKeyContentSensitivity:
                 "law_diff": "smc",
             },
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params1.cache_key() != params2.cache_key()
 
@@ -528,9 +532,11 @@ class TestKeyFixedParametersInsensitivity:
         """Different fixed parameter values produce equal keys (value is not structural)."""
         params1 = parse_groups(
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         params2 = parse_groups(
-            redshift=Fixed(0.5),  # Different fixed value
+            redshift=Fixed(0.5),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},  # Different fixed value
         )
         assert params1.cache_key() == params2.cache_key()
 
@@ -589,8 +595,8 @@ class TestKeySemantics:
     def test_parameters_free_vs_fixed_dust_tau_diff_moves_key(self):
         """Fixing one more parameter moves the key (the fixed/free name sets
         are in the cache_key() tail)."""
-        params_fixed = Parameters(dust_tau_diff=Fixed(0.3))
-        params_free = Parameters(dust_tau_diff=Uniform(0.0, 1.0))
+        params_fixed = Parameters(dust_tau_diff=Fixed(0.3), mean_sfh_type=["dpl", "field"])
+        params_free = Parameters(dust_tau_diff=Uniform(0.0, 1.0), mean_sfh_type=["dpl", "field"])
         assert params_fixed.cache_key() != params_free.cache_key()
 
     def test_parameters_dust_slope_provenance_moves_key(self):
@@ -598,8 +604,8 @@ class TestKeySemantics:
         provenance, even when pinned at the registry's own default (#2231):
         the fixed value is identical in both cases, so the difference is in
         ``_user_provided`` / ``_flat_provenance``, not in the value."""
-        params_named = Parameters(dust_slope=Fixed(-0.7))
-        params_default = Parameters()
+        params_named = Parameters(dust_slope=Fixed(-0.7), mean_sfh_type=["dpl", "field"])
+        params_default = Parameters(mean_sfh_type=["dpl", "field"])
         assert params_named.fixed_value("dust_slope") == params_default.fixed_value("dust_slope")
         assert params_named.cache_key() != params_default.cache_key()
 

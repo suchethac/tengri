@@ -108,7 +108,7 @@ def _notebook_common() -> dict:
             tau_bc=Uniform(0.0, 1.0),
             tau_diff=Uniform(0.0, 1.0),
         ),
-        met={"logzsol": Uniform(-1.5, 0.3)},
+        met={"type": "delta", "logzsol": Uniform(-1.5, 0.3)},
     )
 
 

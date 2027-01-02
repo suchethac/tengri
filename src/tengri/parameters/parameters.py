@@ -311,7 +311,8 @@ class Parameters:
         SFH model(s). Composable: ``["dpl", "field"]``.
         Options: ``dpl``, ``tsnorm``, ``snorm``, ``norm``, ``lnorm``, ``const``,
         ``exp``, ``dexp``, ``burst``, ``field``.
-        Default: ``["dpl", "field"]``.
+        Required, unless the name of an ``sfh_*`` parameter of one of these models
+        is given. Full menu: :func:`tengri.list_sfh_models`.
     n_grid : int
         Grid size for stochastic SFH (latent dimensions).
         Default: 256.
@@ -2075,7 +2076,7 @@ class Parameters:
         1. Explicit ``mean_sfh_type`` kwarg (highest)
         2. Auto-detected from parameter name prefixes
         3. ``stochastic`` kwarg (adds/removes "field")
-        4. Default: ``["dpl", "field"]``
+        4. No type and no ``sfh_*`` names: raises, no model is assumed
         """
         if detected_models is None:
             detected_models = set()
@@ -2091,15 +2092,16 @@ class Parameters:
 
             return result
 
-        # No explicit mean_sfh_type and no auto-detected models
-        # Use stochastic flag or default
-        if explicit_stochastic is True:
-            return ["dpl", "field"]
-        elif explicit_stochastic is False:
-            return ["dpl"]
-        else:
-            # Default: dpl + field
-            return ["dpl", "field"]
+        # ``stochastic`` adds or removes the field; it does not name a mean history.
+        from tengri.parameters.groups import _valid_sfh_types
+
+        return require_model(
+            None,
+            "star formation history",
+            "mean_sfh_type=...",
+            sorted(_valid_sfh_types()),
+            "tengri.list_sfh_models()",
+        )
 
     def _selected_grid_components(self) -> list[tuple[str, str]]:
         """``(selector, name)`` pairs for the template-backed components in play.
@@ -2716,7 +2718,7 @@ class Parameters:
         Examples
         --------
         >>> from tengri import Parameters, Uniform
-        >>> spec = Parameters(redshift=0.1)
+        >>> spec = Parameters(mean_sfh_type="dpl", redshift=0.1)
         >>> # Merge in observation-level calibration parameters
         >>> spec_aug = spec.with_params(
         ...     cal_offset_aper=Uniform(-0.1, 0.1),
@@ -2796,6 +2798,7 @@ class Parameters:
         --------
         >>> from tengri import Parameters
         >>> spec = Parameters(  # doctest: +SKIP
+        ...     mean_sfh_type="dpl",
         ...     met_logzsol=(-2, 0.5),
         ...     neb_logZ_gas="met_logzsol",  # Mirror: neb → met
         ... )
@@ -2841,6 +2844,7 @@ class Parameters:
         --------
         >>> from tengri import Parameters, Uniform
         >>> spec = Parameters(
+        ...     mean_sfh_type="dpl",
         ...     dust_tau_bc=Uniform(0, 4),
         ...     redshift=0.1,
         ... )
@@ -2882,6 +2886,7 @@ class Parameters:
         --------
         >>> from tengri import Parameters
         >>> spec = Parameters(
+        ...     mean_sfh_type="dpl",
         ...     redshift=0.1,
         ...     dust_tau_bc=(0, 4),
         ... )
@@ -2920,6 +2925,7 @@ class Parameters:
         --------
         >>> from tengri import Parameters, Uniform, Fixed
         >>> spec = Parameters(
+        ...     mean_sfh_type="dpl",
         ...     redshift=Fixed(0.1),
         ...     dust_tau_bc=Uniform(0, 4),
         ... )
@@ -2957,7 +2963,7 @@ class Parameters:
         Examples
         --------
         >>> from tengri import Parameters, Fixed
-        >>> spec = Parameters(redshift=Fixed(0.1))
+        >>> spec = Parameters(mean_sfh_type="dpl", redshift=Fixed(0.1))
         >>> spec.fixed_value("redshift")
         0.1
         """
@@ -3000,7 +3006,7 @@ class Parameters:
         Examples
         --------
         >>> from tengri import Parameters, Uniform
-        >>> spec = Parameters(redshift=0.1)
+        >>> spec = Parameters(mean_sfh_type="dpl", redshift=0.1)
         >>> spec_aug = spec.merge_observation_params(
         ...     eline_EW_Halpha=Uniform(0, 1000),
         ...     eline_EW_OIII=Uniform(0, 500),
@@ -3269,7 +3275,7 @@ class Parameters:
         Examples
         --------
         >>> from tengri import Parameters, Uniform
-        >>> spec = Parameters(dust_tau_bc=Uniform(0, 4))
+        >>> spec = Parameters(mean_sfh_type="dpl", dust_tau_bc=Uniform(0, 4))
         >>> params_valid = {"dust_tau_bc": 2.0}
         >>> spec.validate(params_valid)  # OK
         >>> params_bad = {"dust_tau_bc": 5.0}

@@ -99,7 +99,7 @@ def boroson_green_feii_block(
     **JIT-compatible**: yes.
 
     **Upstream**: Boroson & Green (1992) empirical FeII model, templated
-    via PyQSOFit (Temple, Hewett & Banerji 2021).
+    via PyQSOFit (Guo, Shen & Wang 2018 [3]_).
 
     References
     ----------
@@ -109,8 +109,8 @@ def boroson_green_feii_block(
     .. [2] Krawczyk, C. M., et al. 2013, ApJS, 206, 4. Mean Spectral Energy
        Distributions and Bolometric Corrections for Luminous Quasars.
        arXiv:1304.5573. https://doi.org/10.1088/0067-0049/206/1/4
-    .. [3] Temple, M. J., Hewett, P. C., & Banerji, M. 2021, MNRAS, 508,
-       737. PyQSOFit: A Python-based spectral fitting code for quasars.
+    .. [3] Guo, H., Shen, Y., & Wang, S. 2018, PyQSOFit, Astrophysics Source
+       Code Library, ascl:1809.008.
     """
     del agn_log_lbol  # normalization comes from l5100_disc
     wave_aa = jnp.asarray(wavelength)

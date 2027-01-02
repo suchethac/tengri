@@ -66,7 +66,7 @@ def _model(ssp, observation, met):
         ssp_data=ssp,
         observation=observation,
         sfh={"type": "delayed", "all_params": Fixed(DEFAULT), "log_total_mass": Fixed(10.0)},
-        met={"logzsol": Fixed(-0.3), **met},
+        met={"type": "delta", "logzsol": Fixed(-0.3), **met},
         redshift=Fixed(0.05),
         neb={"type": "ssp"},
     )

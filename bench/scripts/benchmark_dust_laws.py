@@ -52,7 +52,7 @@ def build_model(law, *, precompute, f_obscuration=None, redshift=0.1):
             "tau_gyr": Uniform(0.5, 13.0),
             "log_total_mass": Uniform(8.0, 12.0),
         },
-        met={"logzsol": Uniform(-2.0, 0.5)},
+        met={"type": "delta", "logzsol": Uniform(-2.0, 0.5)},
         dust_attenuation=dust,
         neb={"type": "ssp"},
         redshift=Fixed(redshift),

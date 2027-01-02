@@ -56,7 +56,7 @@ def _model(dust, approx=None, **channels):
         ssp_data=ssp_with_old_lyc(),
         observation=Observation(photometry=Photometry.from_names(BANDS), **channels),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(9.0, 11.0)},
-        met={"logzsol": Uniform(-1.5, 0.3)},
+        met={"type": "delta", "logzsol": Uniform(-1.5, 0.3)},
         neb={
             "type": "cue",
             "all_params": Fixed(DEFAULT),

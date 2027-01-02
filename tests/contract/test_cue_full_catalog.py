@@ -44,6 +44,7 @@ class TestGrammarPlumbing:
                 "all_params": tengri.Fixed(tengri.DEFAULT),
             },
             redshift=Fixed(0.05),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
         )
         assert params.cue_full_catalog is True
 
@@ -56,6 +57,7 @@ class TestGrammarPlumbing:
                 "full_catalog": True,
             },
             redshift=Fixed(0.05),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
         )
         assert params.cue_full_catalog is True
 
@@ -68,6 +70,7 @@ class TestGrammarPlumbing:
                 "full_catalog": False,
             },
             redshift=Fixed(0.05),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
         )
         assert params.cue_full_catalog is False
 
@@ -81,6 +84,7 @@ class TestGrammarPlumbing:
                 "full_catalog": False,
             },
             redshift=Fixed(0.05),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
         )
         # Allowed by the validator, but not interpreted for cb19: the
         # attribute still holds the (now True) default, not the cb19 group's
@@ -99,6 +103,7 @@ class TestGrammarPlumbing:
                 "full_catalog": True,
             },
             redshift=Fixed(0.05),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
         )
 
 

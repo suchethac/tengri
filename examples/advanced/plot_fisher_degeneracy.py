@@ -97,7 +97,7 @@ for fname, filters in FILTER_SETS.items():
                 "skew": 0.0,
                 "trunc": 5.0,
             },
-            met={"logzsol": tengri.FREE},
+            met={"type": "delta", "logzsol": tengri.FREE},
             dust_attenuation={
                 "law": "power_law",
                 "type": "two_component",

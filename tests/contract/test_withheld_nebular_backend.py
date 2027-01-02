@@ -86,7 +86,7 @@ def _entry_fn(entry: str, ssp_data):
     if entry == "a":
         return lambda: _translate_neb({"type": "mappings"}, {})
     if entry == "b":
-        return lambda: Parameters(nebular="mappings")
+        return lambda: Parameters(nebular="mappings", mean_sfh_type=["dpl", "field"])
     if entry == "c":
 
         def _build() -> None:

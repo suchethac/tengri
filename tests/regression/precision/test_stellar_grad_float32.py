@@ -28,7 +28,7 @@ pytestmark = pytest.mark.regression_bug
 def _model(ssp):
     return SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Uniform(-1.0, 0.2), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Uniform(-1.0, 0.2), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "tau_gyr": Fixed(1.0),

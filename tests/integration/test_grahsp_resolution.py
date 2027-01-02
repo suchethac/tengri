@@ -71,6 +71,7 @@ def test_parameters_accepts_grahsp_params():
         agn_grahsp_hot_fcov=Fixed(1.0),
         agn_grahsp_ebv=Fixed(0.05),
         agn_grahsp_ebv_agn=Fixed(0.05),
+        mean_sfh_type=["dpl", "field"],
     )
     free = list(p.free_params)
     assert "agn_grahsp_log_l5100" in free
@@ -87,6 +88,7 @@ def test_parameters_rejects_unknown_grahsp_param():
         Parameters(
             agn_model="grahsp",
             agn_grahsp_DOES_NOT_EXIST=Fixed(0.0),
+            mean_sfh_type=["dpl", "field"],
         )
 
 

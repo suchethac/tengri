@@ -55,7 +55,7 @@ model = tengri.SEDModel.build(
         "beta_ir": 1.8,
     },
     # met_logzsol is swept below, so it is declared free. Bounds cover the -1.5..0.5 sweep.
-    met={"logzsol": tengri.Uniform(-2.0, 0.5)},
+    met={"type": "delta", "logzsol": tengri.Uniform(-2.0, 0.5)},
     redshift=tengri.Fixed(0.2),
 )
 baseline = dict(model.spec.sample(jax.random.PRNGKey(0)))

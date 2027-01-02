@@ -280,7 +280,8 @@ def test_parameters_typo_in_block_selector_raises():
         Parameters(
             agn_model="composable",
             agn_disc_block="powerlaw",
-            agn_torus_block="bogus_torus",  # deliberate typo
+            agn_torus_block="bogus_torus",
+            mean_sfh_type=["dpl", "field"],  # deliberate typo
         )
 
 
@@ -297,6 +298,7 @@ def test_parameters_clean_composable_recipe_constructs():
         agn_log_lbol=Uniform(9.42, 13.42),
         agn_log_mbh=Fixed(8.0),
         agn_tau_skirtor=Fixed(7.0),
+        mean_sfh_type=["dpl", "field"],
     )
     assert p.agn_model == "composable"
     assert p.agn_disc_block == "multicolor"

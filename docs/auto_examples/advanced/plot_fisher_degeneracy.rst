@@ -145,7 +145,7 @@ Conroy 2013 (ARA&A, 51, 393) for SED fitting context.
                     "skew": 0.0,
                     "trunc": 5.0,
                 },
-                met={"logzsol": tengri.FREE},
+                met={"type": "delta", "logzsol": tengri.FREE},
                 dust_attenuation={
                     "law": "power_law",
                     "type": "two_component",

@@ -41,12 +41,14 @@ def test_lsf_scale_declared_fixed_one_default_uniform_free_prior():
 
     from tengri import Parameters
 
-    spec = Parameters(lsf_scale=Fixed(1.0), redshift=Fixed(0.1))
+    spec = Parameters(lsf_scale=Fixed(1.0), redshift=Fixed(0.1), mean_sfh_type=["dpl", "field"])
     dist = spec.get_distribution("lsf_scale")
     assert dist.is_fixed
     assert float(dist.value) == 1.0
 
-    spec_free = Parameters(lsf_scale=Uniform(0.8, 1.2), redshift=Fixed(0.1))
+    spec_free = Parameters(
+        lsf_scale=Uniform(0.8, 1.2), redshift=Fixed(0.1), mean_sfh_type=["dpl", "field"]
+    )
     free_dist = spec_free.get_distribution("lsf_scale")
     assert free_dist.bounds == (0.8, 1.2)
 

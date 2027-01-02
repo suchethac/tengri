@@ -52,7 +52,11 @@ def _registry_cases():
 def _build(ssp, obs, **groups):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return SEDModel.build(ssp_data=ssp, observation=obs, **groups)
+        return SEDModel.build(
+            ssp_data=ssp,
+            observation=obs,
+            **{"sfh": {"type": ["dpl", "field"], "all_params": tengri.FREE}, **groups},
+        )
 
 
 def _assert_roundtrip(model, ssp, obs):

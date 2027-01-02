@@ -89,7 +89,7 @@ model_mean = tengri.SEDModel.build(
     ssp,
     observation=obs,
     sfh={"type": "table"},
-    met={"logzsol": tengri.Uniform(grid_lo, grid_hi)},
+    met={"type": "delta", "logzsol": tengri.Uniform(grid_lo, grid_hi)},
     dust_attenuation={
         "law": "power_law",
         "type": "two_component",

@@ -27,7 +27,7 @@ _TLAST_FRAC_CEIL = _AGE_FRAC_PRIORS["sfh_psb2022_tlast_frac"].bounds[1]
 def _build(ssp, *, redshift=None, **sfh_extra):
     return SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh={"type": "psb_suess2022", **sfh_extra},
         redshift=Fixed(0.05) if redshift is None else redshift,
     )

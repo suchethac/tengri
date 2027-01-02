@@ -113,6 +113,7 @@ class TestGaussianPrior:
             met_logzsol=Gaussian(-0.3, 0.1, lo=-2.0, hi=0.2),
             redshift=0.1,
             stochastic=False,
+            mean_sfh_type=["dpl", "field"],
         )
         model = SEDModel(spec, ssp, filters=filters)
         params = spec.sample(jax.random.PRNGKey(0))

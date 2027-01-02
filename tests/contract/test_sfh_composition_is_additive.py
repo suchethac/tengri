@@ -141,9 +141,9 @@ def test_burst_mixture_is_applied(ssp_data_fsps):
     )
 
 
-def test_single_type_and_default_builds_are_unchanged(ssp_data_fsps):
-    """The default group and a single explicit type still take the single-type path."""
-    s_default = _state(ssp_data_fsps, {})
-    assert np.isfinite(float(s_default.derived["log_mstar_formed"]))
+def test_single_type_and_field_builds_are_unchanged(ssp_data_fsps):
+    """A field on a smooth history and a single explicit type keep the single-type path."""
+    s_field = _state(ssp_data_fsps, {"type": ["dpl", "field"]})
+    assert np.isfinite(float(s_field.derived["log_mstar_formed"]))
     s_delayed = _state(ssp_data_fsps, {"type": "delayed", "log_total_mass": Fixed(10.0)})
     assert abs(float(s_delayed.derived["log_mstar_formed"]) - 10.0) < 1e-6

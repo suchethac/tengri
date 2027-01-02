@@ -159,7 +159,7 @@ def _build_grid(ssp, z, approx):
             "neb_logU": Uniform(-3.5, -1.0),
             "all_params": Fixed(DEFAULT),
         },
-        met={"logzsol": Uniform(-1.0, 0.2)},
+        met={"type": "delta", "logzsol": Uniform(-1.0, 0.2)},
         dust_attenuation={
             "type": "two_component",
             "law": "calzetti",

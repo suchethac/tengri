@@ -76,7 +76,7 @@ def _build(
         return SEDModel.build(
             ssp_data=ssp,
             observation=obs,
-            met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
             sfh=_sfh("delayed") if sfh is None else sfh,
             dust_attenuation=d,
             dust_emission=_emission(emission),

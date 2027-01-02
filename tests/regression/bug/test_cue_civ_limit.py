@@ -125,7 +125,7 @@ def test_fuv_flux_of_an_affected_model_matches_the_composite_mode():
             observation=Observation(photometry=Photometry.from_names(["galex_fuv", "sdss_r"])),
             redshift=Fixed(0.01),
             sfh={"type": "delayed", "all_params": FREE},
-            met={"logzsol": Fixed(-0.485)},
+            met={"type": "delta", "logzsol": Fixed(-0.485)},
             neb={
                 "type": "cue",
                 "logU": Fixed(-1.77),

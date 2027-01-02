@@ -414,6 +414,7 @@ def test_parameters_agn_axis_grids_accepted():
         agn_axis_grids={
             "agn_grahsp_log_l5100": np.linspace(43, 46, 4),
         },
+        mean_sfh_type=["dpl", "field"],
     )
     assert p.agn_axis_grids is not None
     assert "agn_grahsp_log_l5100" in p.agn_axis_grids
@@ -428,6 +429,7 @@ def test_parameters_agn_axis_grids_rejects_non_composable():
         Parameters(
             agn_model="skirtor_stalevski",
             agn_axis_grids={"agn_log_lbol": np.array([43.0, 45.0, 47.0])},
+            mean_sfh_type=["dpl", "field"],
         )
 
 
@@ -438,7 +440,8 @@ def test_parameters_agn_axis_grids_rejects_non_dict():
         Parameters(
             agn_model="composable",
             agn_disc_block="grahsp_sbpl",
-            agn_axis_grids=[1.0, 2.0, 3.0],  # wrong type
+            agn_axis_grids=[1.0, 2.0, 3.0],
+            mean_sfh_type=["dpl", "field"],  # wrong type
         )
 
 
@@ -450,6 +453,7 @@ def test_parameters_agn_axis_grids_rejects_empty():
             agn_model="composable",
             agn_disc_block="grahsp_sbpl",
             agn_axis_grids={},
+            mean_sfh_type=["dpl", "field"],
         )
 
 

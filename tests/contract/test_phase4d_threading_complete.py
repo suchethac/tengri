@@ -170,7 +170,7 @@ class TestNebularBackendSelection:
                 ssp_data=ssp_data_fsps,
                 observation=obs,
                 sfh={"type": "dpl", "all_params": Fixed(DEFAULT), "log_total_mass": Fixed(10.0)},
-                met={"logzsol": Fixed(-0.5)},
+                met={"type": "delta", "logzsol": Fixed(-0.5)},
                 neb={
                     "type": backend,
                     **({"ionizing_combine": "per_age"} if backend == "cue" else {}),

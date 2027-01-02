@@ -130,10 +130,14 @@ def test_declaration_detection_follows_user_input():
     from tengri.parameters.parameters import Parameters
     from tengri.parameters.priors import Fixed, Uniform
 
-    assert not _met_scatter_declared(Parameters())
-    assert _met_scatter_declared(Parameters(met_logzsol_scatter=Fixed(0.2)))
-    assert _met_scatter_declared(Parameters(met_logzsol_scatter=Uniform(0.0, 0.5)))
-    assert _met_scatter_declared(Parameters(lgmet_scatter=0.3))
+    assert not _met_scatter_declared(Parameters(mean_sfh_type=["dpl", "field"]))
+    assert _met_scatter_declared(
+        Parameters(met_logzsol_scatter=Fixed(0.2), mean_sfh_type=["dpl", "field"])
+    )
+    assert _met_scatter_declared(
+        Parameters(met_logzsol_scatter=Uniform(0.0, 0.5), mean_sfh_type=["dpl", "field"])
+    )
+    assert _met_scatter_declared(Parameters(lgmet_scatter=0.3, mean_sfh_type=["dpl", "field"]))
 
 
 def test_exact_read_reproduces_linear_data_between_nodes(lgmet_grid):

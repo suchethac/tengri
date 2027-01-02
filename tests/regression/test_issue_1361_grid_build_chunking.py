@@ -62,7 +62,7 @@ def _cue_model(ssp, obs, combine=None, *, sfh=None, **extra):
         observation=obs,
         sfh={"type": "dpl", "all_params": FREE} if sfh is None else sfh,
         dust_attenuation={"type": "none"},
-        met={"logzsol": FREE},
+        met={"type": "delta", "logzsol": FREE},
         redshift=0.05,
         neb=_neb(combine),
         **extra,

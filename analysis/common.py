@@ -59,7 +59,7 @@ DEFAULT_SFH = dict(
 )
 
 # Metallicity group and Charlot-Fall power-law dust (slope fixed at -0.7).
-DEFAULT_MET = {"logzsol": Gaussian(-0.5, 0.3, lo=-2.0, hi=0.0)}
+DEFAULT_MET = {"type": "delta", "logzsol": Gaussian(-0.5, 0.3, lo=-2.0, hi=0.0)}
 DEFAULT_DUST_TAU = dict(tau_bc=Uniform(0.0, 2.0), tau_diff=Uniform(0.0, 1.0))
 
 

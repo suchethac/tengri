@@ -231,10 +231,12 @@ def has_noise_model(spec) -> bool:
     Examples
     --------
     >>> from tengri import Parameters, Uniform, has_noise_model
-    >>> spec = Parameters(dust_tau_bc=Uniform(0.1, 4.0))
+    >>> spec = Parameters(mean_sfh_type="dpl", dust_tau_bc=Uniform(0.1, 4.0))
     >>> has_noise_model(spec)
     False
-    >>> spec2 = Parameters(dust_tau_bc=Uniform(0.1, 4.0), noise_frac_cal=Uniform(0.01, 0.2))
+    >>> spec2 = Parameters(
+    ...     mean_sfh_type="dpl", dust_tau_bc=Uniform(0.1, 4.0), noise_frac_cal=Uniform(0.01, 0.2)
+    ... )
     >>> has_noise_model(spec2)
     True
     """
@@ -313,7 +315,7 @@ def uses_student_t(spec) -> bool:
     Examples
     --------
     >>> from tengri import Parameters, Uniform, uses_student_t
-    >>> spec = Parameters(dust_tau_bc=Uniform(0.1, 4.0))
+    >>> spec = Parameters(mean_sfh_type="dpl", dust_tau_bc=Uniform(0.1, 4.0))
     >>> uses_student_t(spec)
     False
     """

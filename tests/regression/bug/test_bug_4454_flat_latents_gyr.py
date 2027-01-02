@@ -125,7 +125,7 @@ def _grouped(family, ssp, redshift):
             observation=_obs(),
             neb={"type": "none"},
             sfh={"type": family, "all_params": FREE},
-            met={"logzsol": Fixed(-0.3)},
+            met={"type": "delta", "logzsol": Fixed(-0.3)},
             dust_attenuation={
                 "type": "single_component",
                 "law": "calzetti",

@@ -86,7 +86,7 @@ def _model(ssp, observation, met, redshift=None):
         ssp_data=ssp,
         observation=observation,
         sfh={"type": "delayed", "all_params": Fixed(DEFAULT), "log_total_mass": Fixed(10.0)},
-        met={"logzsol": Fixed(-0.3), **met},
+        met={"type": "delta", "logzsol": Fixed(-0.3), **met},
         redshift=Fixed(0.05) if redshift is None else redshift,
         neb={"type": "ssp"},
     )
@@ -191,7 +191,7 @@ def test_catalog_mode_checks_the_catalog_redshift_range_not_the_placeholder(ssp4
             ssp_data=ssp4d,
             observation=observation,
             sfh={"type": "delayed", "all_params": Fixed(DEFAULT), "log_total_mass": Fixed(10.0)},
-            met={"logzsol": Fixed(-0.3), "alpha_fe": Uniform(-0.2, 0.4)},
+            met={"type": "delta", "logzsol": Fixed(-0.3), "alpha_fe": Uniform(-0.2, 0.4)},
             redshift=Fixed(0.05),
             neb={"type": "ssp"},
             approx=WavePrecomp(catalog_z_range=(0.0, 1.0)),

@@ -65,7 +65,7 @@ def _model(ssp: SSPData, sigma_v_kms: float) -> SEDModel:
             "age_gyr": Fixed(3.0),
             "log_total_mass": Fixed(10.0),
         },
-        met={"logzsol": Fixed(-0.3)},
+        met={"type": "delta", "logzsol": Fixed(-0.3)},
         redshift=Fixed(0.05),
         neb={"type": "ssp"},
     )

@@ -1710,7 +1710,7 @@ _AGE_KERNELS: tuple[tuple[str, str, str], ...] = (
 
 
 def list_age_kernels(*, status: str | None = None) -> _RegistryTable:
-    """List the SFH→SSP age-weight kernels selectable via ``sfh={'age_kernel': ...}``.
+    """List the SFH→SSP age-weight kernels selectable via ``sfh={'type': ..., 'age_kernel': ...}``.
 
     The kernel decides how the star-formation history is integrated onto the SSP
     age grid. ``'cic'`` splits each ``SFR(t)*dt`` parcel between its bracketing
@@ -1748,7 +1748,7 @@ def list_age_kernels(*, status: str | None = None) -> _RegistryTable:
             "status": st,
             "citation": "hearin2021" if name == "dsps" else "",
             "short_doc": doc,
-            "use": f"SEDModel.build(..., sfh={{'age_kernel': {name!r}}})",
+            "use": f"SEDModel.build(..., sfh={{'type': 'dpl', 'age_kernel': {name!r}}})",
         }
         for name, st, doc in _AGE_KERNELS
     ]

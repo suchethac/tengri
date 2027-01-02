@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from tengri import DEFAULT, Fixed, SEDModel, Uniform
+from tengri import DEFAULT, FREE, Fixed, SEDModel, Uniform
 from tengri.parameters.groups import parameters_to_groups, parse_groups
 
 pytestmark = pytest.mark.contract
@@ -27,7 +27,9 @@ NAMES = ("sigma_v_kms", "lsf_scale", "line_flux_scaling")
 
 @pytest.mark.parametrize(("name", "value"), CASES)
 def test_setting_is_parsed_and_survives_the_round_trip(name, value):
-    spec = parse_groups(redshift=Fixed(0.1), **{name: value})
+    spec = parse_groups(
+        redshift=Fixed(0.1), **{"sfh": {"type": ["dpl", "field"], "all_params": FREE}, name: value}
+    )
     again = parse_groups(**parameters_to_groups(spec))
     for parsed in (spec, again):
         got = parsed.get_distribution(name)
@@ -36,7 +38,9 @@ def test_setting_is_parsed_and_survives_the_round_trip(name, value):
 
 
 def test_defaults_are_not_emitted():
-    groups = parameters_to_groups(parse_groups(redshift=Fixed(0.1)))
+    groups = parameters_to_groups(
+        parse_groups(redshift=Fixed(0.1), sfh={"type": ["dpl", "field"], "all_params": FREE})
+    )
     assert not set(NAMES) & set(groups)
 
 
@@ -46,12 +50,12 @@ def test_defaults_are_not_emitted():
 )
 def test_range_is_checked(name, bad, match):
     with pytest.raises(ValueError, match=match):
-        parse_groups(**{name: Fixed(bad)})
+        parse_groups(**{"sfh": {"type": ["dpl", "field"], "all_params": FREE}, name: Fixed(bad)})
 
 
 def test_sigma_v_is_not_an_alias():
     with pytest.raises(ValueError, match="sigma_v"):
-        parse_groups(sigma_v=Fixed(150.0))
+        parse_groups(sfh={"type": "dpl"}, sigma_v=Fixed(150.0))
 
 
 def test_build_takes_all_three(synthetic_ssp_wide):

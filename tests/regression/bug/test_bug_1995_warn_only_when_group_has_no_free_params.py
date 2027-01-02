@@ -26,12 +26,15 @@ from tengri.parameters import parse_groups
 
 pytestmark = pytest.mark.regression_bug
 
+# States its own disposition, so only the group under test can warn.
+SFH = {"type": ["dpl", "field"], "all_params": FREE}
+
 
 def _warnings_for(**kwargs):
     """Return the DefaultFixedParametersWarning messages raised by a build."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", DefaultFixedParametersWarning)
-        params = parse_groups(**kwargs)
+        params = parse_groups(**{"sfh": SFH, **kwargs})
     msgs = [
         str(w.message) for w in caught if issubclass(w.category, DefaultFixedParametersWarning)
     ]
@@ -50,7 +53,9 @@ class TestGroupWithFreeParametersIsSilent:
         spellings yield nothing free in the group and keep warning, which is
         the rule working rather than a gap in it.
         """
-        params, msgs = _warnings_for(met={"logzsol": Uniform(-1.5, 0.3)}, redshift=0.5)
+        params, msgs = _warnings_for(
+            met={"type": "delta", "logzsol": Uniform(-1.5, 0.3)}, redshift=0.5
+        )
 
         assert "met_logzsol" in params.free_params
         assert msgs == [], f"met yielded a free parameter but still warned: {msgs[:1]}"
@@ -132,9 +137,12 @@ class TestExistingBehaviorPreserved:
 
     def test_free_parameters_and_fixed_values_are_unchanged(self):
         """Warning-only change: the resolved model must be identical."""
-        quiet, _ = _warnings_for(met={"logzsol": Uniform(-1.5, 0.3)}, redshift=0.5)
+        quiet, _ = _warnings_for(
+            met={"type": "delta", "logzsol": Uniform(-1.5, 0.3)}, redshift=0.5
+        )
         stated, _ = _warnings_for(
-            met={"logzsol": Uniform(-1.5, 0.3), "all_params": Fixed(DEFAULT)}, redshift=0.5
+            met={"type": "delta", "logzsol": Uniform(-1.5, 0.3), "all_params": Fixed(DEFAULT)},
+            redshift=0.5,
         )
 
         assert quiet.n_free == stated.n_free

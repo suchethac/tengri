@@ -47,7 +47,7 @@ def test_forward_model_forwards_band_spec_and_line_design_to_inner_sed():
         ssp_data=load_ssp_data(str(_SSP)),
         observation=observation,
         sfh={"type": ["dpl", "field"], "all_params": FREE},
-        met={"logzsol": Fixed(-0.3)},
+        met={"type": "delta", "logzsol": Fixed(-0.3)},
         dust_attenuation=builders.dust.two_component(all_params=FREE, law="calzetti"),
         neb=builders.neb.ssp(),
         redshift=Fixed(0.1),

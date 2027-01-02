@@ -101,7 +101,7 @@ def _builder(backend: str, dust: bool):
     obs = Observation(photometry=Photometry.from_names(list(BANDS)))
     groups = dict(
         sfh={"type": "delayed_bq", "all_params": FREE},
-        met={"logzsol": FREE},
+        met={"type": "delta", "logzsol": FREE},
         neb={"type": backend, "logU": FREE, "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.1),
     )

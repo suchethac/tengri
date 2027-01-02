@@ -21,7 +21,7 @@ def _model(ssp, obs, **kwargs):
         ssp_data=ssp,
         observation=obs,
         sfh={"type": "dpl", "all_params": FREE},
-        met={"logzsol": Fixed(-0.3)},
+        met={"type": "delta", "logzsol": Fixed(-0.3)},
         redshift=Fixed(0.1),
         igm={"type": "none"},
         **kwargs,

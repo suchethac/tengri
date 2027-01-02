@@ -137,7 +137,7 @@ model = SEDModel.build(
     redshift=Fixed(Z_GAL),
     sfh={"type": "continuity", "all_params": FREE, "bin_edges_gyr": BIN_EDGES},
     # The two remaining metallicity parameters are not varied on this page.
-    met={"logzsol": Uniform(-1.5, 0.3), "all_params": Fixed(DEFAULT)},
+    met={"type": "delta", "logzsol": Uniform(-1.5, 0.3), "all_params": Fixed(DEFAULT)},
     dust_attenuation={
         "type": "two_component",
         "law": "calzetti",

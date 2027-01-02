@@ -36,7 +36,7 @@ def model(ssp):
     sig, tau_break_myr = 0.4, 150.0
     return SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": ["delayed", "field"],
             "sfh_delayed_log_total_mass": Fixed(0.0),

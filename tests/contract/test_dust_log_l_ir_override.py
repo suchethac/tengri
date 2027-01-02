@@ -106,7 +106,7 @@ def _build(
 
     kwargs = dict(
         ssp_data=ssp,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "tau_gyr": Fixed(1.0),
@@ -181,6 +181,7 @@ def test_declared_prior_frees_with_users_exact_prior():
         dust_emission={"type": "dale2014", "log_L_ir": Uniform(9.0, 12.0)},
         ssp_data=None,
         redshift=Fixed(0.05),
+        sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
     )
     assert "dust_log_L_ir" in params.free_params
     dist = params.get_distribution("dust_log_L_ir")
@@ -419,7 +420,7 @@ def test_energy_balance_lut_survives_declared_override(ssp, declaration):
             ssp_data=ssp,
             observation=obs,
             approx=approx,
-            met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
             sfh={
                 "type": "delayed",
                 "tau_gyr": Fixed(1.0),
@@ -464,7 +465,7 @@ def test_band_response_fast_path_survives_free_override(ssp_real, declaration, e
             ssp_data=ssp_real,
             observation=obs,
             approx=approx,
-            sfh={"all_params": Fixed(DEFAULT)},
+            sfh={"type": ["dpl", "field"], "all_params": Fixed(DEFAULT)},
             dust_attenuation={
                 "type": "two_component",
                 "law": "calzetti",
@@ -499,7 +500,7 @@ def test_dh02_band_response_fast_path_disabled_after_shape_tracking(ssp_real, de
         ssp_data=ssp_real,
         observation=obs,
         approx=WavePrecomp(),
-        sfh={"all_params": Fixed(DEFAULT)},
+        sfh={"type": ["dpl", "field"], "all_params": Fixed(DEFAULT)},
         dust_attenuation={
             "type": "two_component",
             "law": "calzetti",
@@ -531,7 +532,7 @@ def test_bosa_band_response_stays_disabled_regardless_of_override(ssp_real, decl
         ssp_data=ssp_real,
         observation=obs,
         approx=WavePrecomp(),
-        sfh={"all_params": Fixed(DEFAULT)},
+        sfh={"type": ["dpl", "field"], "all_params": Fixed(DEFAULT)},
         dust_attenuation={
             "type": "two_component",
             "law": "calzetti",

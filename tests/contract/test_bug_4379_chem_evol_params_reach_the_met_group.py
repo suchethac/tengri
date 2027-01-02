@@ -49,6 +49,7 @@ def _parse(**kwargs):
         warnings.simplefilter("ignore")
         if "redshift" not in kwargs:
             kwargs["redshift"] = Fixed(0.1)
+        kwargs.setdefault("sfh", {"type": ["dpl", "field"]})
         return parse_groups(**kwargs)
 
 

@@ -49,7 +49,7 @@ def _reference_weights(sfr_fn, lg_age_gyr, n=1_000_000):
 def _age_marginal(ssp, sfh):
     m = SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh=sfh,
         dust_attenuation={
             "law": "power_law",

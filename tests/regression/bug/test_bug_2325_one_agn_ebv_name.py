@@ -9,7 +9,7 @@ read the old name.
 
 import pytest
 
-from tengri import DEFAULT, Fixed, SEDModel
+from tengri import DEFAULT, FREE, Fixed, SEDModel
 
 pytestmark = pytest.mark.regression_bug
 
@@ -29,6 +29,7 @@ def test_agn_attenuation_ebv_flat_form_refused(synthetic_ssp_wide, synthetic_top
                 "atten": {"law": "prevot_smc"},
                 "agn_attenuation_ebv": Fixed(0.3),  # Old name at wrong level
             },
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
 
@@ -51,6 +52,7 @@ def test_agn_attenuation_ebv_dict_form_atten_subblock_refused(
                     "agn_attenuation_ebv": 0.3,  # Old name in atten subblock
                 },
             },
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
 
@@ -69,6 +71,7 @@ def test_agn_attenuation_ebv_dict_form_agn_level_refused(synthetic_ssp_wide, syn
                 "atten": {"law": "prevot_smc"},
                 "agn_attenuation_ebv": 0.3,  # Old name at wrong level
             },
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
 
@@ -83,7 +86,7 @@ def test_agn_ebv_survives_smc_prevot_block(synthetic_ssp_wide, synthetic_tophat_
         ssp_data=synthetic_ssp_wide,
         observation=synthetic_tophat_obs,
         redshift=Fixed(0.0),
-        sfh={"all_params": Fixed(DEFAULT)},
+        sfh={"type": ["dpl", "field"], "all_params": Fixed(DEFAULT)},
         dust_attenuation={"type": "none"},
         dust_emission={"type": "none"},
         neb={"type": "none"},
@@ -113,7 +116,7 @@ def test_agn_ebv_survives_qsogen_block(synthetic_ssp_wide, synthetic_tophat_obs)
         ssp_data=synthetic_ssp_wide,
         observation=synthetic_tophat_obs,
         redshift=Fixed(0.0),
-        sfh={"all_params": Fixed(DEFAULT)},
+        sfh={"type": ["dpl", "field"], "all_params": Fixed(DEFAULT)},
         dust_attenuation={"type": "none"},
         dust_emission={"type": "none"},
         neb={"type": "none"},
@@ -151,6 +154,7 @@ def test_attenuation_ebv_short_spelling_refused(synthetic_ssp_wide, synthetic_to
                     "attenuation_ebv": 0.3,  # Old short dict spelling
                 },
             },
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
 

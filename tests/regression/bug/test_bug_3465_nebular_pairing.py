@@ -45,7 +45,7 @@ def _build(ssp, neb=None):
         approx=WavePrecomp(),
         sfh={"type": "dpl", "all_params": FREE, "age_frac": Fixed(1.0)},
         dust_attenuation={"type": "single_component", "law": "calzetti", "tau_v": Uniform(0, 4)},
-        met={"logzsol": Uniform(-2.0, 0.2)},
+        met={"type": "delta", "logzsol": Uniform(-2.0, 0.2)},
         redshift=Fixed(0.05),
     )
     if neb is not None:

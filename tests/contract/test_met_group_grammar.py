@@ -37,6 +37,7 @@ def _parse(**kwargs):
         warnings.simplefilter("ignore")
         if "redshift" not in kwargs:
             kwargs["redshift"] = Fixed(0.1)
+        kwargs.setdefault("sfh", {"type": ["dpl", "field"]})
         return parse_groups(**kwargs)
 
 
@@ -63,7 +64,7 @@ def test_the_removed_stellar_group_says_how_to_translate():
         _parse(stellar={"met_mode": "table"})
     message = str(exc.value)
     assert "met={'type': 'table'}" in message, "give the literal replacement line"
-    assert "met={'logzsol': ...}" in message, "and the per-parameter form too"
+    assert "met={'type': 'delta', 'logzsol': ...}" in message, "and the per-parameter form too"
 
     # A translation has to name what is being translated *from*. Asserting only
     # the replacement forms is what let this message ship reading
@@ -132,7 +133,7 @@ def test_an_unknown_mode_names_the_valid_ones():
 def test_met_mode_inside_the_met_group_is_refused_with_the_right_form():
     """The old key inside the new group. Say which key this group uses."""
     with pytest.raises(ValueError, match="selects its mode with 'type'"):
-        _parse(met={"met_mode": "table"})
+        _parse(met={"type": "delta", "met_mode": "table"})
 
 
 def test_there_is_exactly_one_spelling_left():

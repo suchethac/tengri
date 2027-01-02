@@ -88,17 +88,26 @@ class TestNebularRegistry:
                     **({"ionizing_combine": "per_age"} if variant == "cue" else {}),
                 },
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
             )
             assert params.nebular_mode == mode, variant
 
     def test_parse_groups_rejects_unknown(self):
         with pytest.raises(ValueError, match="Unknown nebular type"):
-            parse_groups(neb={"type": "not-a-real-backend"}, redshift=Fixed(0.1))
+            parse_groups(
+                neb={"type": "not-a-real-backend"},
+                redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+            )
 
     def test_parse_groups_suggests_close_match(self):
         """Suggestion machinery still works against the derived set."""
         with pytest.raises(ValueError, match="Did you mean"):
-            parse_groups(neb={"type": "cue1"}, redshift=Fixed(0.1))
+            parse_groups(
+                neb={"type": "cue1"},
+                redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+            )
 
 
 class TestNebularRegistryParity:

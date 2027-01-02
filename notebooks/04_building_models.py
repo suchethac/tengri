@@ -136,7 +136,7 @@ groups_dict = {
     "sfh": {"type": "dpl", "all_params": FREE},
     "dust_attenuation": dict(DUST_FREE),
     "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
-    "met": {"logzsol": FREE},
+    "met": {"type": "delta", "logzsol": FREE},
     "neb": {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
     "redshift": Uniform(0.01, 6.0),
     "igm": {"type": "inoue"},
@@ -154,7 +154,7 @@ factory_groups = {
     "sfh": builders.sfh.dpl(all_params=FREE, log_total_mass=Uniform(9.0, 11.0)),
     "dust_attenuation": dict(DUST_FREE),
     "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
-    "met": {"logzsol": FREE},
+    "met": {"type": "delta", "logzsol": FREE},
     "neb": {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
     "redshift": Uniform(0.01, 6.0),
     "igm": {"type": "inoue"},
@@ -260,7 +260,8 @@ base_groups = {
         "skew": Uniform(-1.0, 1.0),
     },  # skew is [user], others are [all_params FREE]
     "met": {
-        "logzsol": Fixed(-0.1)
+        "type": "delta",
+        "logzsol": Fixed(-0.1),
     },  # stated explicitly: the sfh wildcard does not free metallicity
     "dust_attenuation": {
         "type": "two_component",
@@ -299,9 +300,9 @@ def _variant(**overrides):
 
 VARIANTS = [
     ("sfh", "tsnorm, skew free", _variant(sfh=builders.sfh.tsnorm(all_params=Fixed(DEFAULT), skew=Uniform(-1.0, 1.0)))),
-    ("sfh", "dpl, all free", _variant(sfh=builders.sfh.dpl(all_params=FREE), met={"logzsol": FREE})),
+    ("sfh", "dpl, all free", _variant(sfh=builders.sfh.dpl(all_params=FREE), met={"type": "delta", "logzsol": FREE})),
     ("dust_attenuation", "two_component, tau_bc free", _variant(dust_attenuation=builders.dust.two_component(law="calzetti", all_params=Fixed(DEFAULT), tau_bc=Uniform(0.0, 2.0)))),
-    ("met", "logzsol free", _variant(met={"logzsol": Uniform(-0.5, 0.0)})),
+    ("met", "logzsol free", _variant(met={"type": "delta", "logzsol": Uniform(-0.5, 0.0)})),
     ("igm", "inoue14, log_n_hi free", _variant(igm=builders.igm.inoue14(log_n_hi=Uniform(20.0, 22.0)))),
     ("radio", "bell2003 + powerlaw, q_ir free", _variant(radio={"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw"}, "q_ir": Uniform(2.0, 2.8)})),
     ("shock", "frac normalization, frac free", _variant(shock={"type": "mappings", "norm": "frac", "frac": Uniform(0.0, 0.5)})),
@@ -403,7 +404,7 @@ print(f"{len(tengri.list_metallicity_modes())} metallicity modes in the registry
 # %%
 groups_roundtrip = {
     "sfh": {"type": "tsnorm", "all_params": FREE, "skew": Uniform(-1.0, 1.0)},
-    "met": {"logzsol": Uniform(-0.5, 0.0)},
+    "met": {"type": "delta", "logzsol": Uniform(-0.5, 0.0)},
     "dust_attenuation": {
         "type": "two_component",
         "law": "calzetti",
@@ -776,7 +777,7 @@ plt.show()
 # %%
 groups_ref = {
     "sfh": {"type": "tsnorm", "all_params": FREE},
-    "met": {"logzsol": Fixed(-0.1)},
+    "met": {"type": "delta", "logzsol": Fixed(-0.1)},
     "dust_attenuation": dict(DUST_FREE),
     "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
     "redshift": Uniform(0.01, 0.1),
@@ -809,7 +810,7 @@ FAN_N = 30
 fan_model = SEDModel(
     parse_groups(
         sfh={"type": "dpl", "all_params": FREE, "log_total_mass": Uniform(9.5, 10.5)},
-        met={"logzsol": FREE},
+        met={"type": "delta", "logzsol": FREE},
         dust_attenuation=dict(DUST_FREE),
         dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
         neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},

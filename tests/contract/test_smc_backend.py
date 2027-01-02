@@ -501,7 +501,7 @@ def _toy_fitter():
         ssp_data=ssp,
         observation=obs,
         sfh={"type": "dpl", "log_total_mass": Uniform(9.0, 12.0)},
-        met={"logzsol": Uniform(-1.0, 0.3)},
+        met={"type": "delta", "logzsol": Uniform(-1.0, 0.3)},
         dust_attenuation={
             "type": "single_component",
             "law": "calzetti",

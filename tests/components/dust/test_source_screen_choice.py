@@ -21,6 +21,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tengri import FREE
 from tengri.components.dust.attenuation import (
     apply_lyman_cutoff,
     resolve_bc_diff_law_params,
@@ -277,6 +278,7 @@ def test_grammar_and_flat_spellings_build_the_same_config(raw, resolved):
     spec_grammar = parse_groups(
         dust_attenuation={"type": "two_component", "law": "calzetti", "nebular_screen": raw},
         redshift=Fixed(0.1),
+        sfh={"type": ["dpl", "field"], "all_params": FREE},
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -286,6 +288,7 @@ def test_grammar_and_flat_spellings_build_the_same_config(raw, resolved):
             dust_law_diff="calzetti",
             dust_nebular_screen=raw,
             redshift=Fixed(0.1),
+            mean_sfh_type=["dpl", "field"],
         )
     assert spec_grammar.dust_nebular_screen == resolved
     assert spec_flat.dust_nebular_screen == resolved
@@ -302,6 +305,7 @@ def test_screen_choices_round_trip_through_to_groups():
                 "shock_screen": "off",
             },
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         groups = parameters_to_groups(spec)
     dust_group = groups["dust_attenuation"]
@@ -341,6 +345,7 @@ def test_single_component_refuses_non_default_screen(source):
                 f"{source}_screen": choice,
             },
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
 
@@ -349,7 +354,9 @@ def test_single_component_refuses_non_default_screen(source):
 
 def test_unknown_value_names_the_three_choices():
     with pytest.raises(ParameterError) as excinfo:
-        Parameters(dust_nebular_screen="bogus", redshift=Fixed(0.1))
+        Parameters(
+            dust_nebular_screen="bogus", redshift=Fixed(0.1), mean_sfh_type=["dpl", "field"]
+        )
     message = str(excinfo.value)
     for choice in SCREEN_CHOICES:
         assert choice in message, f"{choice!r} missing from error message: {message}"
@@ -372,6 +379,7 @@ def test_agn_screen_non_none_raises_cycle_rule():
             agn_model="composable",
             dust_agn_screen="diffuse",
             redshift=Fixed(0.1),
+            mean_sfh_type=["dpl", "field"],
         )
     # Grammar surface: requires an AGN group
     with pytest.raises(ParameterError, match="incompatible with agn_norm"):
@@ -379,6 +387,7 @@ def test_agn_screen_non_none_raises_cycle_rule():
             dust_attenuation={"type": "two_component", "law": "calzetti", "agn_screen": "diffuse"},
             agn={"type": "composable"},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
 

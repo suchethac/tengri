@@ -84,7 +84,7 @@ def _discover_params(variant: str) -> list[str]:
         },
         "dust_emission": {"type": variant, WILDCARD_ALIAS: FREE},
     }
-    records = recipe_parameters(recipe, free_only=False)
+    records = recipe_parameters({"sfh": {"type": "dpl"}, **recipe}, free_only=False)
     out: list[str] = []
     for rec in records:
         if not rec.name.startswith(_EMISSION_PREFIXES):

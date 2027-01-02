@@ -87,7 +87,7 @@ def _build(ssp, model_name, umin, gamma, qpah, eta=1.0, alpha=2.0):
         emission["alpha_dl14"] = Fixed(alpha)
     return SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "tau_gyr": Fixed(1.0),
@@ -253,7 +253,7 @@ def test_log_dust_mass_float32_value_and_gradient(synthetic_ssp_wide):
     # the mass uses the log form).
     model = SEDModel.build(
         ssp_data=tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "tau_gyr": Fixed(1.0),

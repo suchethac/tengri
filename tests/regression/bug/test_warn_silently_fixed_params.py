@@ -265,6 +265,7 @@ class TestDefect2MessageAccuracy:
                     # dust_Rv, dust_bump_strength, etc. NOT explicitly set → default
                 },
                 redshift=0.5,
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
 
             dfp_warnings = [x for x in w if issubclass(x.category, DefaultFixedParametersWarning)]

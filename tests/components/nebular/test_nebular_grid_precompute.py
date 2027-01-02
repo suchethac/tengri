@@ -135,7 +135,7 @@ def test_axes_adapt_to_free_ionization():
         _model(
             {"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)},
             sfh_wild=Fixed(DEFAULT),
-            met={"logzsol": FREE},
+            met={"type": "delta", "logzsol": FREE},
         ),
         _LW,
         n_grid=3,
@@ -154,7 +154,7 @@ def test_axes_adapt_to_free_ionization():
             "logZ_gas": Uniform(-1.0, 0.4),
         },
         sfh_wild=Fixed(DEFAULT),
-        met={"logzsol": FREE},
+        met={"type": "delta", "logzsol": FREE},
     )
     t3 = precompute_nebular_grid(m3, _LW, n_grid=3)
     assert t3.axis_names == ("met_logzsol", "neb_logU", "neb_logZ_gas"), t3.axis_names
@@ -345,7 +345,7 @@ def test_unsnapped_met_axis_warns_and_snapped_one_does_not():
             "logU": Uniform(-4.0, -1.0),
         },
         sfh_wild=FREE,
-        met={"logzsol": FREE},
+        met={"type": "delta", "logzsol": FREE},
     )
 
     with _w.catch_warnings(record=True) as rec:
@@ -382,7 +382,7 @@ def test_met_axis_snaps_to_ssp_nodes_and_interpolates_linearly():
             "logU": Uniform(-4.0, -1.0),
         },
         sfh_wild=FREE,
-        met={"logzsol": FREE},
+        met={"type": "delta", "logzsol": FREE},
     )
     t = precompute_nebular_grid(m, _LW, n_grid=4)
 
@@ -435,7 +435,7 @@ def test_snapped_met_axis_beats_uniform_on_a_dense_sweep():
     m = _model(
         {"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         sfh_wild=FREE,
-        met={"logzsol": FREE},
+        met={"type": "delta", "logzsol": FREE},
     )
     assert "met_logzsol" in m.spec.free_params
     lo, hi = -1.8, 0.2

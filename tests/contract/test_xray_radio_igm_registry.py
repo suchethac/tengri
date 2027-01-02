@@ -118,12 +118,20 @@ class TestXRayRegistry:
             tengri.list_xray_models(status=typo)
 
     def test_parse_groups_accepts_simple(self):
-        params = parse_groups(xray={"type": "simple"}, redshift=Fixed(0.1))
+        params = parse_groups(
+            xray={"type": "simple"},
+            redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+        )
         assert params.xray is True
 
     def test_parse_groups_rejects_unknown(self):
         with pytest.raises(ValueError, match="Unknown X-ray type"):
-            parse_groups(xray={"type": "definitely-not-a-real-model"}, redshift=Fixed(0.1))
+            parse_groups(
+                xray={"type": "definitely-not-a-real-model"},
+                redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+            )
 
 
 class TestRadioRegistry:
@@ -165,6 +173,7 @@ class TestRadioRegistry:
         params = parse_groups(
             radio={"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw"}},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
         )
         assert params.radio is True
 
@@ -173,6 +182,7 @@ class TestRadioRegistry:
             parse_groups(
                 radio={"sf": {"type": "bell2003"}, "agn": {"type": "ska-2030"}},
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
             )
 
 
@@ -198,13 +208,21 @@ class TestIGMRegistry:
 
     def test_parse_groups_propagates_model(self):
         # The #344 regression: igm.type must reach Parameters.igm_model.
-        params = parse_groups(igm={"type": "madau"}, redshift=Fixed(0.1))
+        params = parse_groups(
+            igm={"type": "madau"},
+            redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+        )
         assert params.apply_igm is True
         assert params.igm_model == "madau"
 
     def test_parse_groups_rejects_unknown(self):
         with pytest.raises(ValueError, match="Unknown IGM type"):
-            parse_groups(igm={"type": "lyman-something"}, redshift=Fixed(0.1))
+            parse_groups(
+                igm={"type": "lyman-something"},
+                redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+            )
 
 
 class TestRegistryParityWithSFH:

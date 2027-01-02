@@ -153,6 +153,7 @@ def test_agn_log_ledd_is_refused_when_set_on_composable():
             agn_model="composable",
             agn_disc_block="multicolor",
             agn_log_ledd=Fixed(-0.5),
+            mean_sfh_type=["dpl", "field"],
         )
 
 
@@ -162,4 +163,6 @@ def test_agn_log_ledd_default_does_not_warn():
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
-        Parameters(agn_model="composable", agn_disc_block="multicolor")
+        Parameters(
+            agn_model="composable", agn_disc_block="multicolor", mean_sfh_type=["dpl", "field"]
+        )

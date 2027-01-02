@@ -31,7 +31,7 @@ def _build(ssp, sfh_dict):
         observation=Observation(photometry=Photometry.from_names(_BANDS)),
         redshift=Fixed(_Z),
         sfh=sfh_dict,
-        met={"logzsol": Uniform(-1.5, 0.3)},
+        met={"type": "delta", "logzsol": Uniform(-1.5, 0.3)},
         dust_attenuation={
             "law": "power_law",
             "type": "two_component",

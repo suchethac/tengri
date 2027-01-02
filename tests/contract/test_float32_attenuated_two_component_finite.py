@@ -58,7 +58,7 @@ def _attenuated(x64: bool) -> np.ndarray:
                 "age_gyr": Fixed(3.0),
                 "log_total_mass": Fixed(LOG_MASS_DWARF),
             },
-            met={"logzsol": Fixed(-0.3), "alpha_fe": Uniform(-0.2, 0.6)},
+            met={"type": "delta", "logzsol": Fixed(-0.3), "alpha_fe": Uniform(-0.2, 0.6)},
             dust_attenuation={
                 "law": "power_law",
                 "type": "two_component",

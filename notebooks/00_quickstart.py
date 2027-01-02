@@ -114,7 +114,7 @@ sed_model = SEDModel.build(
         "tau_v": Uniform(0.0, 4.0),
     },
     neb={"type": "ssp"},
-    met={"logzsol": Uniform(-2.0, 0.2)},
+    met={"type": "delta", "logzsol": Uniform(-2.0, 0.2)},
     redshift=Fixed(0.05),
 )
 

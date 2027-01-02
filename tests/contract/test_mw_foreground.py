@@ -45,7 +45,9 @@ class TestGrammarPlumbing:
     """``foreground={...}`` reaches ``Parameters`` as flat structural settings."""
 
     def test_default_is_no_op(self):
-        params = parse_groups(redshift=Fixed(0.05))
+        params = parse_groups(
+            redshift=Fixed(0.05), sfh={"type": ["dpl", "field"], "all_params": tengri.FREE}
+        )
         assert params.foreground_ebmv_mw == 0.0
         assert params.foreground_law is None
         assert params.foreground_rv == 3.1
@@ -54,6 +56,7 @@ class TestGrammarPlumbing:
         params = parse_groups(
             foreground={"ebmv_mw": 0.05, "law": "cardelli", "rv": 3.1},
             redshift=Fixed(0.05),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
         )
         assert params.foreground_ebmv_mw == 0.05
         assert params.foreground_law == "cardelli"
@@ -64,16 +67,23 @@ class TestGrammarPlumbing:
             parse_groups(
                 foreground={"ebmv_mw": 0.05, "law": "not-a-real-law"},
                 redshift=Fixed(0.05),
+                sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
             )
 
     def test_negative_ebmv_raises(self):
         with pytest.raises(ValueError, match=r"ebmv_mw must be >= 0"):
-            parse_groups(foreground={"law": "cardelli", "ebmv_mw": -0.1}, redshift=Fixed(0.05))
+            parse_groups(
+                foreground={"law": "cardelli", "ebmv_mw": -0.1},
+                redshift=Fixed(0.05),
+                sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+            )
 
     def test_zero_rv_raises(self):
         with pytest.raises(ValueError, match=r"rv must be > 0"):
             parse_groups(
-                foreground={"law": "cardelli", "ebmv_mw": 0.1, "rv": 0.0}, redshift=Fixed(0.05)
+                foreground={"law": "cardelli", "ebmv_mw": 0.1, "rv": 0.0},
+                redshift=Fixed(0.05),
+                sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
             )
 
 

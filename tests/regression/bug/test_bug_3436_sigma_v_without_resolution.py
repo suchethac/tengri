@@ -158,7 +158,7 @@ def _model(ssp, sigma, approx=None):
             "age_gyr": Fixed(10.0),
             "log_total_mass": Fixed(10.0),
         },
-        met={"logzsol": Fixed(-0.2)},
+        met={"type": "delta", "logzsol": Fixed(-0.2)},
         redshift=Fixed(_MODEL_Z),
         neb={"type": "none"},
     )

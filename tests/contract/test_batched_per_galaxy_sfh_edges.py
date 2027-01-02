@@ -56,7 +56,7 @@ def _continuity_model(ssp, wave, bm, edges):
         ssp_data=ssp,
         observation=Observation(spectroscopy=spectroscopy),
         sfh={"type": "continuity", "all_params": FREE, "bin_edges_gyr": [float(e) for e in edges]},
-        met={"logzsol": Fixed(-0.5), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(-0.5), "all_params": Fixed(DEFAULT)},
         neb={"type": "none"},
         redshift=_Z_PRIOR,
     )

@@ -54,7 +54,7 @@ def _build(ssp, *, eta=1.0, log_l_ir=None, tau_bc=1.0, tau_diff=0.7):
         emission["log_L_ir"] = Fixed(log_l_ir)
     return tengri.SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "tau_gyr": Fixed(1.0),
@@ -130,7 +130,7 @@ def test_agn_torus_coupling_reads_absorbed_not_ir(ssp):
     def _build_agn(eta):
         return tengri.SEDModel.build(
             ssp_data=ssp,
-            met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
             sfh={
                 "type": "delayed",
                 "tau_gyr": Fixed(1.0),

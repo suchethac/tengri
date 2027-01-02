@@ -215,7 +215,7 @@ sed_model = SEDModel.build(
     ),
     dust_emission=builders.dust.emission.modified_blackbody(all_params=Fixed(DEFAULT)),
     neb={"type": "ssp"},
-    met={"logzsol": Uniform(-1.5, 0.3)},
+    met={"type": "delta", "logzsol": Uniform(-1.5, 0.3)},
     redshift=Fixed(0.0062),
 )
 forward = ForwardModel.build(sed=sed_model)

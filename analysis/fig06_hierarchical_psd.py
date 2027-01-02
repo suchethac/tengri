@@ -56,7 +56,7 @@ def make_sed_template(ssp, obs):
             "log_total_mass": Uniform(10.0, 11.5),
             "field": {"psd_sigma": Uniform(0.1, 4.0), "psd_tau_myr": Uniform(1.0, 300.0)},
         },
-        met={"logzsol": Fixed(-0.3)},
+        met={"type": "delta", "logzsol": Fixed(-0.3)},
         dust_attenuation=builders.dust.two_component(
             law="power_law",
             tau_bc=Fixed(0.3),

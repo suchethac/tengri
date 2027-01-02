@@ -125,7 +125,9 @@ def _draw(model, seed):
 @pytest.mark.skipif(not _SSP.exists(), reason="wNE SSP grid not available")
 def test_field_fast_line_matches_exact():
     # met_logzsol is Fixed: measure_line_fluxes fills it in and refuses an explicit key (#2296).
-    model, ld = _build({"type": ["dpl", "field"], "all_params": FREE}, {"logzsol": Fixed(-0.3)})
+    model, ld = _build(
+        {"type": ["dpl", "field"], "all_params": FREE}, {"type": "delta", "logzsol": Fixed(-0.3)}
+    )
     p = _draw(model, 3)
 
     fast = np.asarray(model.measure_line_fluxes(p, ld, approx=True))

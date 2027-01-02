@@ -21,7 +21,7 @@ class TestParamMapFreeze:
     @pytest.fixture
     def minimal_model(self, synthetic_ssp_wide):
         """Build a minimal SEDModel."""
-        spec = Parameters(redshift=0.05)
+        spec = Parameters(redshift=0.05, mean_sfh_type=["dpl", "field"])
         return SEDModel(spec, synthetic_ssp_wide)
 
     def test_param_map_is_frozen_type(self, minimal_model):
@@ -73,7 +73,7 @@ class TestParamMapValidation:
         that no component declares.
         """
         # Create a spec with a free param that won't be in the param_map
-        spec = Parameters(redshift=0.05)
+        spec = Parameters(redshift=0.05, mean_sfh_type=["dpl", "field"])
         # Manually add a free param to the spec that won't be registered
         # (This is artificial but tests the validation)
         # We do this by patching free_params property to include a bogus param
@@ -84,7 +84,7 @@ class TestParamMapValidation:
             def free_params(self):
                 return [*original_free_params, "nonexistent_param"]
 
-        mock_spec = MockSpec(redshift=0.05)
+        mock_spec = MockSpec(redshift=0.05, mean_sfh_type=["dpl", "field"])
         # This should raise ParameterMapError during construction
         with pytest.raises(ParameterMapError, match="nonexistent_param"):
             SEDModel(mock_spec, synthetic_ssp_wide)
@@ -144,7 +144,7 @@ class TestParamMapDeltas:
 
     def test_init_sfh_returns_dict(self, synthetic_ssp_wide):
         """_init_sfh should return a dict, not mutate self._param_map."""
-        spec = Parameters(redshift=0.05)
+        spec = Parameters(redshift=0.05, mean_sfh_type=["dpl", "field"])
         model = SEDModel(spec, synthetic_ssp_wide)
 
         assert isinstance(model._init_sfh(spec), dict)
@@ -156,6 +156,7 @@ class TestParamMapDeltas:
             agn_model="parametric",
             agn_log_lbol=Fixed(11.92),
             redshift=Fixed(0.05),
+            mean_sfh_type=["dpl", "field"],
         )
         model = SEDModel(spec, synthetic_ssp_wide)
 
@@ -167,6 +168,7 @@ class TestParamMapDeltas:
         spec = Parameters(
             dust_emission="draine_li2007",
             redshift=Fixed(0.05),
+            mean_sfh_type=["dpl", "field"],
         )
         model = SEDModel(spec, synthetic_ssp_wide)
 

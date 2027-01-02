@@ -19,7 +19,8 @@ References
 - Synthesizer issue #159 (mass mismatch in sample_sfzh)
 - Synthesizer PR #1061 (fix for ignored initial_mass parameter)
 - Carnall+2017 (double power law): arXiv:1712.04452
-- Bellstedt+2020 (snorm/tsnorm): arXiv:2005.11917
+- Robotham+2020 (snorm): arXiv:2002.06980
+- Bellstedt+2020 (tsnorm): arXiv:2005.11917
 - Robotham+2020 (ProSpect SFH models): arXiv:2002.06980
 """
 

@@ -137,7 +137,7 @@ sed = SEDModel.build(
         "tau_v": Uniform(0.0, 4.0),
     },
     neb={"type": "ssp"},
-    met={"logzsol": Uniform(-2.0, 0.2)},
+    met={"type": "delta", "logzsol": Uniform(-2.0, 0.2)},
     redshift=Fixed(0.05),
 )
 forward = ForwardModel.build(sed=sed, observation=obs)
@@ -170,7 +170,7 @@ from tengri import DEFAULT, Fixed, FREE, Uniform
 sed = SEDModel.build(
     ssp_data=ssp, observation=obs, redshift=Fixed(0.05),
     sfh={'type': 'dpl', 'all_params': FREE, 'beta': Uniform(1, 3)},
-    met={'logzsol': Uniform(-2.0, 0.2)},
+    met={'type': 'delta', 'logzsol': Uniform(-2.0, 0.2)},
     dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'all_params': Fixed(DEFAULT)},
     neb={'type': 'cue', 'ionizing_combine': 'per_age', 'all_params': Fixed(DEFAULT)},
 )

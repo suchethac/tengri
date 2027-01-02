@@ -59,7 +59,7 @@ def _model():
             # every test below sweeps/overwrites met_logzsol in the sampled
             # params dict, which is a refused presence override of a Fixed
             # key regardless of whether the written value matches the pin.
-            met={"logzsol": FREE},
+            met={"type": "delta", "logzsol": FREE},
             dust_attenuation=None,
             neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.15),

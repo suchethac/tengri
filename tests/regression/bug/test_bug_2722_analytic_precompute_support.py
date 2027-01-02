@@ -60,7 +60,7 @@ def _exact(model, query, band_index):
 
 
 def _spec(model, **priors):
-    return Parameters(dust_emission=model, **priors)
+    return Parameters(dust_emission=model, mean_sfh_type=["dpl", "field"], **priors)
 
 
 @functools.cache

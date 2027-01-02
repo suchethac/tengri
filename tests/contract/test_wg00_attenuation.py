@@ -19,6 +19,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tengri import FREE
 from tests._grad_parity import assert_grad_matches_fd
 
 pytestmark = pytest.mark.contract
@@ -120,11 +121,13 @@ def test_wg00_attenuates_forward_sed(synthetic_ssp_wide):
         ssp_data=synthetic_ssp_wide,
         dust_attenuation={"type": "wg00", "geometry": "shell", "tau_v": Fixed(0.25)},
         redshift=Fixed(0.1),
+        sfh={"type": ["dpl", "field"], "all_params": FREE},
     )
     m_hi = SEDModel.build(
         ssp_data=synthetic_ssp_wide,
         dust_attenuation={"type": "wg00", "geometry": "shell", "tau_v": Fixed(5.0)},
         redshift=Fixed(0.1),
+        sfh={"type": ["dpl", "field"], "all_params": FREE},
     )
     w, s_lo = _sed(m_lo)
     _, s_hi = _sed(m_hi)
@@ -142,6 +145,7 @@ def test_wg00_geometry_changes_forward_curve(synthetic_ssp_wide):
             ssp_data=synthetic_ssp_wide,
             dust_attenuation={"type": "wg00", "geometry": geom, "tau_v": Fixed(3.0)},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
     w, s_shell = _sed(build("shell"))
@@ -166,6 +170,7 @@ def test_wg00_tau_v_is_free_param_and_cited(synthetic_ssp_wide):
             "tau_v": Uniform(0.25, 10.0),
         },
         redshift=Fixed(0.1),
+        sfh={"type": ["dpl", "field"], "all_params": FREE},
     )
     assert "dust_tau_v" in model.spec.free_params
     assert model.spec.dust_model == "wg00"
@@ -182,6 +187,7 @@ def test_wg00_forward_gradient_in_tau_v(synthetic_ssp_wide):
         ssp_data=synthetic_ssp_wide,
         dust_attenuation={"type": "wg00", "tau_v": Uniform(0.25, 10.0)},
         redshift=Fixed(0.1),
+        sfh={"type": ["dpl", "field"], "all_params": FREE},
     )
     base = dict(model.spec.sample(jax.random.PRNGKey(1)))
 

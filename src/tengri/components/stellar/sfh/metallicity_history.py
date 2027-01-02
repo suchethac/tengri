@@ -332,7 +332,7 @@ def massmap_lin_metallicity(
 
     References
     ----------
-    .. [1] Bellstedt, S., Forbes, D. A., Robotham, A. S. G., et al.
+    .. [1] Bellstedt, S., Robotham, A. S. G., Driver, S. P., et al.
            2020, MNRAS 498, 5581.
            "Galaxy And Mass Assembly (GAMA): a forensic SED reconstruction
            of the cosmic star formation history and metallicity evolution by galaxy type."
@@ -459,14 +459,14 @@ def massmap_box_metallicity(
 
     References
     ----------
-    .. [1] Bellstedt, S., Forbes, D. A., Robotham, A. S. G., et al.
+    .. [1] Bellstedt, S., Robotham, A. S. G., Driver, S. P., et al.
            2020, MNRAS 498, 5581.
            "Galaxy And Mass Assembly (GAMA): a forensic SED reconstruction
            of the cosmic star formation history and metallicity evolution by galaxy type."
-    .. [2] Robotham, A. S. G., & Obreschkow, D.
-           2015, PASA 32, e033.
-           "ProSpect: Bayesian SED fitting with application to galaxy
-           clustering and SMF estimation."
+    .. [2] Robotham, A. S. G., Bellstedt, S., Lagos, C. del P., et al.
+           2020, MNRAS 495, 905.
+           "ProSpect: generating spectral energy distributions with complex
+           star formation and metallicity histories."
     """
     # Convert absolute log10(Z) to linear Z for the box-model calculation
     z_start = 10.0**log_z_abs_start

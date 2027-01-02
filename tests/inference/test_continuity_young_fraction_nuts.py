@@ -59,7 +59,7 @@ def _build(ssp, observation, coordinates):
         ssp_data=ssp,
         observation=observation,
         sfh={"type": "continuity", "coordinates": coordinates, "all_params": FREE},
-        met={"logzsol": Fixed(-0.5), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(-0.5), "all_params": Fixed(DEFAULT)},
         neb={"type": "none"},
         redshift=Fixed(0.1),
     )

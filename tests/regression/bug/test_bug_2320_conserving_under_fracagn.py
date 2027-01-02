@@ -217,6 +217,7 @@ def _flat(norm, screen, **extra):
         agn_torus_block="skirtor",
         agn_norm=norm,
         dust_agn_screen=screen,
+        mean_sfh_type=["dpl", "field"],
         **extra,
     )
 
@@ -313,7 +314,9 @@ def test_flat_screened_named_declared_prior_is_refused():
     """Flat path: naming agn_ir_frac with its declared prior is still the caller's choice."""
     from tengri.parameters.parameters import Parameters
 
-    declared = Parameters(agn_model="composable").get_distribution("agn_ir_frac")
+    declared = Parameters(agn_model="composable", mean_sfh_type=["dpl", "field"]).get_distribution(
+        "agn_ir_frac"
+    )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         with pytest.raises(ConfigError, match="dust_agn_screen='diffuse'"):

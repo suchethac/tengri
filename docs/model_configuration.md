@@ -87,10 +87,11 @@ Sub-blocks inherit the same grammar rules as top-level groups.
 
 ### Activation and optional physics
 
-Optional physics blocks (those NOT in the core set) are **OFF by default**:
+Optional physics blocks are **OFF** when you leave them out:
 
-- **Core groups with defaults:** `sfh`, `met`, `dust_attenuation`, `dust_emission`, `redshift`
-- **Optional groups:** `neb`, `shock`, `agn`, `igm`, `radio`, `xray`, `foreground`
+- **Required:** `sfh` (with a `'type'`) and `redshift`
+- **Metallicity:** without `met`, the stars have one metallicity at all ages, `met_logzsol`, fixed at its default value
+- **Optional groups:** `dust_attenuation`, `dust_emission`, `neb`, `shock`, `agn`, `igm`, `radio`, `xray`, `foreground`
 
 To activate an optional group, provide its dict with a `'type'`:
 
@@ -116,7 +117,7 @@ An optional group with no `'type'` but with other keys raises `ParameterError` w
 <!-- raises: ParameterError -->
 ```python
 model = SEDModel.build(
-    ssp_data=ssp, observation=obs,
+    ssp_data=ssp, observation=obs, sfh={'type': 'dpl'},
     radio={'sf': {'type': 'none'}, 'agn': {'type': 'none'}, 'all_params': FREE},
     redshift=Fixed(0.1),
 )
@@ -146,6 +147,7 @@ model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, met={
 # nebular backend:
 model = SEDModel.build(
     ssp_data=ssp, observation=obs,
+    sfh={'type': ['dpl', 'field'], 'all_params': FREE},
     neb={'type': 'cue', 'ionizing_combine': 'per_age', 'logZ_gas': Uniform(-1.0, 0.3)},
     redshift=Fixed(0.1),
 )
@@ -260,7 +262,7 @@ sfh={'type': 'dpl', 'all_params': FREE, 'beta': Uniform(1, 3), 'age_kernel': 'ci
 **Structural keys:**
 - `'type'`: Metallicity model (`'table'` for per-age SSP indexing, `'ramp'` for a linear Z(t) history, etc.). Menu: `tengri.list_metallicity_modes()`.
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
-- `'met_bin_edges_log_yr'`: Lookback-time bin edges [log₁₀ yr] for metallicity-history modes (`'bins'` or `'bins_continuity'`). Default spans 1 Myr to 13.8 Gyr. Accepts an array of strictly increasing edge values (at least 2 edges). Mirroring `sfh={'bin_edges_gyr': [...]}` for non-parametric star formation histories.
+- `'met_bin_edges_log_yr'`: Lookback-time bin edges [log₁₀ yr] for metallicity-history modes (`'bins'` or `'bins_continuity'`). Default spans 1 Myr to 13.8 Gyr. Accepts an array of strictly increasing edge values (at least 2 edges). Mirroring `sfh={..., 'bin_edges_gyr': [...]}` for non-parametric star formation histories.
 - `'alpha_fe_evolving'`: `True` replaces the single `alpha_fe` by a linear ramp in lookback time between `alpha_fe_young` (today) and `alpha_fe_old` (the oldest stars). Needs an SSP grid with an [α/Fe] axis; `alpha_fe` and `alpha_fe_evolving` cannot be given together. Both ends are fixed at 0.0 unless given explicit priors, which follow the same rule as `alpha_fe`. Default `False`.
 
 **Minimal example:**
@@ -268,7 +270,7 @@ sfh={'type': 'dpl', 'all_params': FREE, 'beta': Uniform(1, 3), 'age_kernel': 'ci
 met={'type': 'table'}  # all_params defaults to Fixed(DEFAULT)
 met={'type': 'ramp', 'logzsol_0': Fixed(-0.3), 'logzsol_1': Free}  # two-knot ramp
 met={'type': 'bins', 'all_params': Fixed(DEFAULT), 'met_bin_edges_log_yr': [6.0, 8.0, 9.5]}  # custom ladder
-met={'alpha_fe_evolving': True, 'alpha_fe_old': Uniform(0.0, 0.6), 'alpha_fe_young': Fixed(0.0)}  # [α/Fe] ramp, 4-D grid
+met={'type': 'delta', 'alpha_fe_evolving': True, 'alpha_fe_old': Uniform(0.0, 0.6), 'alpha_fe_young': Fixed(0.0)}  # [α/Fe] ramp, 4-D grid
 met={'type': 'massmap_box', 'logzsol_final': FREE}  # closed box: start at -2.0, final value free
 ```
 
@@ -859,7 +861,10 @@ agn = {
     'blr': {'type': 'analytic'},  # uses defaults
     # feii and atten omitted (OFF)
 }
-model = SEDModel.build(ssp_data=ssp, observation=obs, agn=agn, redshift=Fixed(0.1))
+model = SEDModel.build(
+    ssp_data=ssp, observation=obs, agn=agn, redshift=Fixed(0.1),
+    sfh={'type': 'dpl', 'all_params': Fixed(DEFAULT)},
+)
 ```
 
 ---
@@ -923,7 +928,7 @@ sfh={'type': 'dpl', '*': FREE}
 
 <!-- raises: ValueError -->
 ```python
-model = SEDModel.build(ssp_data=ssp, observation=obs, radio={'type': 'sfonly', 'all_params': FREE}, redshift=Fixed(0.1))
+model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, radio={'type': 'sfonly', 'all_params': FREE}, redshift=Fixed(0.1))
 # ValueError: radio legacy type form is retired. radio={'type': 'sfonly'} → use the
 # composable form: radio={'sf': {'type': 'bell2003'}, 'agn': {'type': 'powerlaw'}}
 ```

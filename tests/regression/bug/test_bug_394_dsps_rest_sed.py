@@ -120,7 +120,7 @@ def test_sed_intrinsic_uses_total_mass_reconstruction(synthetic_ssp_wide):
         ssp_data=ssp,
         observation=None,  # No observation needed for state test
         sfh={"type": "dpl", "all_params": FREE},  # All SFH params free
-        met={"logzsol": Fixed(0.0)},  # Fixed solar metallicity
+        met={"type": "delta", "logzsol": Fixed(0.0)},  # Fixed solar metallicity
         redshift=Fixed(0.0),  # Rest-frame observation
     )
 

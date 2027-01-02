@@ -98,7 +98,7 @@ sed_model = SEDModel.build(
         "slope": Fixed(PARAM_MEDIANS["dust_slope"]),
     },
     neb={"type": "none"},
-    met={"logzsol": Fixed(0.0)},
+    met={"type": "delta", "logzsol": Fixed(0.0)},
     redshift=Uniform(0.01, 3.0),
 )
 
@@ -123,7 +123,7 @@ sed_model_32 = SEDModel.build(
         "slope": Fixed(PARAM_MEDIANS["dust_slope"]),
     },
     neb={"type": "none"},
-    met={"logzsol": Fixed(0.0)},
+    met={"type": "delta", "logzsol": Fixed(0.0)},
     redshift=Uniform(0.01, 3.0),
 )
 

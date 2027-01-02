@@ -63,7 +63,7 @@ def _model(ssp, observation):
             "age_gyr": Fixed(3.0),
             "log_total_mass": Fixed(10.0),
         },
-        met={"logzsol": Fixed(X), "alpha_fe": Fixed(0.0)},
+        met={"type": "delta", "logzsol": Fixed(X), "alpha_fe": Fixed(0.0)},
         redshift=Fixed(0.1),
         neb={"type": "ssp"},
     )
