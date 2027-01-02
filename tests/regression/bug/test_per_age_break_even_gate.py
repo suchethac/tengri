@@ -380,9 +380,7 @@ def test_mcmc_dispatch_counts_the_sampler_it_picks():
     from tengri.parameters.defaults import get_mcmc_auto_d
 
     draws = {"n_burnin": 0, "n_samples": 100, "n_warmup": 100}
-    assert _count("mcmc", n_dim=get_mcmc_auto_d(), **draws) == _count(
-        "mcmc_nuts", n_chains=1, **draws
-    )
+    assert _count("mcmc", n_dim=get_mcmc_auto_d(), **draws) == _count("mcmc_nuts", **draws)
     assert _count("mcmc", n_dim=get_mcmc_auto_d() + 1, n_steps=100, n_burnin=0) == 100 * 10
 
 

@@ -241,7 +241,7 @@ def _concrete_method(method: str, n_dim: int) -> str:
     return "mcmc_nuts" if n_dim <= get_mcmc_auto_d() else "mcmc_raytrace"
 
 
-def _runner_settings(method: str, concrete: str) -> dict[str, Any]:
+def _runner_settings(concrete: str) -> dict[str, Any]:
     """Defaults of a single-galaxy fit: the runner's signature, then ``defaults.toml``."""
     from tengri.inference._backend_registry import get_backend
     from tengri.parameters.defaults import get_inference_defaults
@@ -253,7 +253,7 @@ def _runner_settings(method: str, concrete: str) -> dict[str, Any]:
     return {
         **wrapped,
         **signature_defaults(get_backend(concrete).runner),
-        **get_inference_defaults(method),
+        **get_inference_defaults(concrete),
     }
 
 
@@ -290,7 +290,7 @@ def likelihood_evaluations(
     if rule is None:
         return None
     if engine_defaults is None:
-        engine_defaults = _runner_settings(method, concrete)
+        engine_defaults = _runner_settings(concrete)
     settings = {**engine_defaults, **kwargs}
     settings |= {new: settings[old] for old, new in _FLAT_SPELLING.items() if old in settings}
     try:

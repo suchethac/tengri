@@ -5195,6 +5195,24 @@ class Fitter:
             # promise, and distinct from "iterate".
             pass
 
+        # --- "auto" and "mcmc": dimensionality-based selection ---
+        # Resolved before the defaults merge, which looks the settings up by sampler name.
+        # Pre-registry semantics: low-D → NUTS (exact), high-D → geoVI (scalable).
+        # The threshold is [inference] mcmc_auto_d; an unreadable defaults file raises.
+        if method == "auto":
+            d = self.spec.n_latent
+            method = "mcmc_nuts" if d <= get_mcmc_auto_d() else "vi_nonlinear_fast"
+        elif method == "mcmc":
+            # Auto-select within the MCMC family: NUTS for low-D, ray tracing for high-D.
+            # Same configured threshold as method="auto".
+            d = self.spec.n_latent
+            threshold = get_mcmc_auto_d()
+            method = "mcmc_nuts" if d <= threshold else "mcmc_raytrace"
+            print(
+                f"  [mcmc auto-pick]  D={d} (threshold {threshold}) → "
+                f"using '{method}'.  Pass method='mcmc_nuts' or 'mcmc_raytrace' to override."
+            )
+
         # --- Merge TOML method-specific defaults (caller kwargs win) ---
         try:
             from tengri.parameters.defaults import get_inference_defaults
@@ -5239,13 +5257,6 @@ class Fitter:
         # prewarm() pass prewarm=False to avoid re-entry.
         prewarm = kwargs.pop("prewarm", True)
 
-        # --- "auto" method: dimensionality-based selection ---
-        # Pre-registry semantics: low-D → NUTS (exact), high-D → geoVI (scalable).
-        # The threshold is [inference] mcmc_auto_d; an unreadable defaults file raises.
-        if method == "auto":
-            d = self.spec.n_latent
-            method = "mcmc_nuts" if d <= get_mcmc_auto_d() else "vi_nonlinear_fast"
-
         # --- Dispatch to underlying _run_* methods via registry ---
         from tengri.inference._backend_registry import (
             check_capabilities,
@@ -5255,19 +5266,7 @@ class Fitter:
             get_backend,
         )
 
-        if method == "mcmc":
-            # Auto-select within the MCMC family: NUTS for low-D, ray tracing for high-D.
-            # Same configured threshold as method="auto".
-            d = self.spec.n_latent
-            threshold = get_mcmc_auto_d()
-            chosen = "mcmc_nuts" if d <= threshold else "mcmc_raytrace"
-            print(
-                f"  [mcmc auto-pick]  D={d} (threshold {threshold}) → "
-                f"using '{chosen}'.  Pass method='mcmc_nuts' or 'mcmc_raytrace' to override."
-            )
-            entry = get_backend(chosen)
-        else:
-            entry = get_backend(method)
+        entry = get_backend(method)
 
         # Pre-flight speed guard: steer many-evaluation samplers off the slow
         # exact forward path onto the WavePrecomp LUT (see helper above).
