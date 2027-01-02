@@ -192,10 +192,16 @@ jobs:
       # depended only on pyproject.toml and JAX left the snapshot stale.
       - id: week
         run: echo "w=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - name: Put the JAX compile cache in its own folder
+        # The cache action fails on a folder with more than about 125,000 files directly
+        # inside it, so it is given the parent of the compile cache.
+        run: |
+          mkdir -p "$HOME/.cache/tengri_jax/cache"
+          echo "TENGRI_JAX_CACHE_DIR=$HOME/.cache/tengri_jax/cache" >> "$GITHUB_ENV"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: jax_cache
         with:
-          path: ~/.cache/tengri_jax_cache
+          path: ~/.cache/tengri_jax
           key: tengri-jax-notebooks-${{ hashFiles('pyproject.toml') }}-jax${{ steps.jaxver.outputs.v }}-${{ steps.week.outputs.w }}
           restore-keys: |
             tengri-jax-notebooks-${{ hashFiles('pyproject.toml') }}-
@@ -237,6 +243,9 @@ jobs:
         # The renders the script writes into this ephemeral workspace are
         # discarded — publishing renders remains a local human step. This job
         # only proves the notebook executes without error.
+      - name: Count the files in the JAX compile cache
+        if: always() && steps.jax_cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: find "$HOME/.cache/tengri_jax/cache" -type f | wc -l; du -sh "$HOME/.cache/tengri_jax"
       # Save the JAX cache on every run, whether the job passed or failed.
       # (Explicit save with `if: always()` instead of the combined action's
       # implicit post-save, because the implicit save is skipped when the job
@@ -246,7 +255,7 @@ jobs:
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: always() && steps.jax_cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         with:
-          path: ~/.cache/tengri_jax_cache
+          path: ~/.cache/tengri_jax
           key: ${{ steps.jax_cache.outputs.cache-primary-key }}
       # On failure, upload the executed notebook so its traceback is accessible.
       # When a cell fails, execute_notebooks.py still writes notebooks/<slug>.ipynb

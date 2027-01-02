@@ -49,6 +49,7 @@ from tengri.utils.break_windows import DN4000_BLUE_AA, DN4000_RED_AA
 from tengri.utils.magnitudes import fnu_to_ab_mag, lnu_to_absolute_ab_mag
 from tengri.utils.physics_constants import C_AA, L_SUN, PC_CM
 from tengri.utils.scale import (
+    FLOOR_TINY,
     LN10,
     log10_magnitude,
     pow10,
@@ -387,6 +388,63 @@ def compute_l_tir(sed: jnp.ndarray, wave: jnp.ndarray) -> jnp.ndarray:
     return jnp.maximum(_trapz_to_lsun(sed_ir, C_AA / wave), 0.0)
 
 
+def _band_integral(f, wave, lo_aa, hi_aa, nu_unit=1.0):
+    """Edge-exact trapezoid of ``f`` over frequency in the window, in units of ``nu_unit`` [Hz]."""
+    nu = C_AA / wave
+    nu_lo = C_AA / hi_aa
+    nu_hi = C_AA / lo_aa
+    nu_a, nu_b = nu[:-1], nu[1:]  # nu_a > nu_b: wave ascends
+    f_a, f_b = f[:-1], f[1:]
+    a = jnp.clip(nu_a, nu_lo, nu_hi)
+    b = jnp.clip(nu_b, nu_lo, nu_hi)
+    # A float32 rest grid spanning 10 A to 3e11 A repeats nodes at the long end
+    # (nu_a == nu_b), where the slope is 0/0 and poisons the sum. Such a cell has
+    # zero width after clipping, so it carries no weight; the double where keeps
+    # the NaN out of the backward pass as well.
+    dnu = nu_a - nu_b
+    wide = dnu > 0.0
+    slope = jnp.where(wide, (f_a - f_b) / jnp.where(wide, dnu, jnp.ones_like(dnu)), 0.0)
+    f_at_a = f_b + slope * (a - nu_b)
+    f_at_b = f_b + slope * (b - nu_b)
+    return jnp.sum(0.5 * (f_at_a + f_at_b) * ((a - b) / nu_unit))
+
+
+def band_luminosity_offset_and_factor(
+    sed: jnp.ndarray, wave: jnp.ndarray, lo_aa: float, hi_aa: float
+) -> tuple[float, jnp.ndarray]:
+    r"""Band luminosity split as ``factor * 10**offset``, linear in the SED.
+
+    .. math::
+
+        L_{[\lambda_{\rm lo},\lambda_{\rm hi}]} = f \, 10^{o}, \qquad
+        f = \int \frac{L_\nu}{10^{o}} \, d\nu, \quad o = 13
+
+    The quadrature is that of :func:`log10_band_luminosity`. The factor is never
+    passed through a logarithm, so its derivative survives where the SED is zero.
+
+    Parameters
+    ----------
+    sed : array, shape (n_wave,)
+        Rest-frame :math:`L_\nu` [erg/s/Hz].
+    wave : array, shape (n_wave,)
+        Rest wavelength grid, ascending [Angstrom].
+    lo_aa, hi_aa : float
+        Window edges [Angstrom], ``lo_aa < hi_aa``.
+
+    Returns
+    -------
+    offset : float
+        :math:`o` [dex], a constant.
+    factor : ndarray, shape ()
+        :math:`f` [erg/s]: of the order of the SED peak, so it is finite in float32.
+
+    Notes
+    -----
+    **JIT/grad/vmap-compatible**: yes; the window is a static Python pair.
+    """
+    return 13.0, _band_integral(sed, wave, lo_aa, hi_aa, nu_unit=1.0e13)
+
+
 def log10_band_luminosity(
     sed: jnp.ndarray, wave: jnp.ndarray, lo_aa: float, hi_aa: float
 ) -> jnp.ndarray:
@@ -424,26 +482,9 @@ def log10_band_luminosity(
     -----
     **JIT/grad/vmap-compatible**: yes; the window is a static Python pair.
     """
-    nu = C_AA / wave
-    nu_lo = C_AA / hi_aa
-    nu_hi = C_AA / lo_aa
     peak = jax.lax.stop_gradient(jnp.max(jnp.abs(sed), initial=0.0))
     peak = jnp.where(peak > 0, peak, jnp.ones_like(peak))
-    f = sed / peak
-    nu_a, nu_b = nu[:-1], nu[1:]  # nu_a > nu_b: wave ascends
-    f_a, f_b = f[:-1], f[1:]
-    a = jnp.clip(nu_a, nu_lo, nu_hi)
-    b = jnp.clip(nu_b, nu_lo, nu_hi)
-    # A float32 rest grid spanning 10 A to 3e11 A repeats nodes at the long end
-    # (nu_a == nu_b), where the slope is 0/0 and poisons the sum. Such a cell has
-    # zero width after clipping, so it carries no weight; the double where keeps
-    # the NaN out of the backward pass as well.
-    dnu = nu_a - nu_b
-    wide = dnu > 0.0
-    slope = jnp.where(wide, (f_a - f_b) / jnp.where(wide, dnu, jnp.ones_like(dnu)), 0.0)
-    f_at_a = f_b + slope * (a - nu_b)
-    f_at_b = f_b + slope * (b - nu_b)
-    norm = jnp.sum(0.5 * (f_at_a + f_at_b) * (a - b))
+    norm = _band_integral(sed / peak, wave, lo_aa, hi_aa)
     positive = norm > 0.0
     safe = jnp.where(positive, norm, jnp.ones_like(norm))
     log_l = jnp.log10(safe) + jnp.log10(peak)
@@ -1645,9 +1686,6 @@ def compute_l_radio_thermal_from_log_qh(log_q_h: jnp.ndarray) -> jnp.ndarray:
     return pow10(log_q_h + jnp.log10(5.5e-28))
 
 
-_TINY = 1e-30  # Floor for safe division (shared with radio/stellar components)
-
-
 def compute_xi_ion_from_log_qh(
     log_q_h: jnp.ndarray, sed: jnp.ndarray, wave: jnp.ndarray
 ) -> jnp.ndarray:
@@ -1678,8 +1716,10 @@ def compute_xi_ion_from_log_qh(
 
     fuv = compute_fuv_flux(sed, wave)
     fuv_pos = fuv > 0
-    log_l_nu_uv = jnp.where(fuv_pos, jnp.log10(jnp.where(fuv_pos, fuv, 1.0)), jnp.log10(_TINY))
-    log_l_nu_uv = jnp.maximum(log_l_nu_uv, jnp.log10(_TINY))
+    log_l_nu_uv = jnp.where(
+        fuv_pos, jnp.log10(jnp.where(fuv_pos, fuv, 1.0)), jnp.log10(FLOOR_TINY)
+    )
+    log_l_nu_uv = jnp.maximum(log_l_nu_uv, jnp.log10(FLOOR_TINY))
     return pow10(log_q_h - log_l_nu_uv)
 
 

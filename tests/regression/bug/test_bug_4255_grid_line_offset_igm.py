@@ -8,7 +8,7 @@ break and did not follow the offset across a filter edge. Both kinds of grid (pe
 by CLOUDY and composite Cue, and per age, the default Cue one) are held to the exact path.
 The CLOUDY cases need the real grid, which is not distributed, and skip without it. One
 further CLOUDY case runs everywhere, on a synthetic grid that isolates how a line enters a
-band: it has no continuum (#4568 is the continuum's error under the IGM) and line
+band: it has no continuum (test_bug_4568_nebular_continuum_igm.py covers that) and line
 luminosities independent of age (#4569 is the age mix of the CLOUDY table).
 """
 

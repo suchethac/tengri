@@ -70,7 +70,7 @@ from tengri._cache_keys import KeyPolicy, content, derive_key, exclude
 from tengri._data_setup import package_or_env_data_path
 from tengri.components.lyc import lyc_shares
 from tengri.components.nebular._component_params import NEBULAR_STANDARD_PARAMS
-from tengri.components.nebular._constants import _LSUN_ERG
+from tengri.components.nebular._constants import _LSUN_ERG, MAX_NEB_LOG_AGE
 from tengri.components.nebular._params import (
     CB19_PARAMS,
     GUTKIN16_PARAMS,
@@ -392,7 +392,7 @@ class Gutkin16Backend(NebularBackendDefaults):
         self.line_names = gutkin16_line_names(self.grid_path)
         self._hbeta_index = self.line_names.index(_HBETA_NAME)
         # Young-age cut, log10(yr): only bins at or below 100 Myr ionize the gas.
-        self._max_neb_log_age = 8.0
+        self._max_neb_log_age = MAX_NEB_LOG_AGE
         self._qh_table = None
         self._qh_log_met = None
         self._qh_log_age = None

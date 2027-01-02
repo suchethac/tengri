@@ -14,6 +14,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from jax.flatten_util import ravel_pytree
+from scipy.stats import kstest
 
 from tengri import (
     DEFAULT,
@@ -183,6 +184,10 @@ def _assert_profiled_matches_brute_force(
     nlp = ctx.neg_log_posterior_fn
     log_prior = ctx.log_prior_fn
     data_args = ctx.data_args
+    fitter_on = Fitter(forward, data=flux, noise=noise, data_type=data_type, profile_mass=True)
+    ctx_on = InferenceContext.from_target(fitter_on)
+    nlp_on = ctx_on.neg_log_posterior_fn
+    log_prior_on = ctx_on.log_prior_fn
     other_names = [n for n in fitter_off._free_names if n != _MASS_NAME]
 
     mass_prior = fitter_off.spec.get_distribution(_MASS_NAME)
@@ -229,6 +234,43 @@ def _assert_profiled_matches_brute_force(
             f"seed {seed}: profiled={profiled_log_z:.10f} "
             f"brute_force={brute_force_log_z:.10f} rel_diff={rel_diff:.3e}"
         )
+        # The same number from the objective the sampler calls.
+        sampled_log_z = float(-nlp_on(other_xi, ctx_on.data_args) - log_prior_on(other_xi))
+        assert abs(sampled_log_z - brute_force_log_z) / abs(brute_force_log_z) < 1e-6, (
+            f"seed {seed}: sampled objective={sampled_log_z:.10f} "
+            f"brute_force={brute_force_log_z:.10f}"
+        )
+
+
+def _conditional_mass_cdf(fitter_off, post, *, half_width=0.04, n_nodes=161):
+    """CDF of ``p(log10 M | other parameters, data)`` at each posterior mass draw.
+
+    ``fitter_off`` must not profile the mass. The conditional is integrated on a grid of
+    ``half_width`` dex around each draw; a conditional that does not fit inside fails.
+    """
+    ctx = InferenceContext.from_target(fitter_off)
+    mass_prior = fitter_off.spec.get_distribution(_MASS_NAME)
+    names = fitter_off._free_names
+    draws = {name: jnp.asarray(post.samples[name]).reshape(-1) for name in names}
+    offsets = jnp.linspace(-half_width, half_width, n_nodes)
+    # Built here, not in the traced code below: the first build runs checks on concrete data.
+    nlp, log_prior = ctx.neg_log_posterior_fn, ctx.log_prior_fn
+
+    def log_density(ell, xi):
+        xi = {**xi, _MASS_NAME: mass_prior.standardize(ell)}
+        loglik = -nlp(xi, ctx.data_args) - log_prior(xi)
+        return loglik + mass_prior.log_prob(ell)
+
+    def one_draw(draw):
+        xi = {n: fitter_off.spec.get_distribution(n).standardize(draw[n]) for n in names}
+        return jax.lax.map(lambda d: log_density(draw[_MASS_NAME] + d, xi), offsets)
+
+    log_p = np.asarray(jax.jit(lambda d: jax.lax.map(one_draw, d))(draws))
+    p = np.exp(log_p - log_p.max(axis=1, keepdims=True))
+    assert np.all(p[:, [0, -1]] < 1e-6), "the conditional is wider than the grid around a draw"
+    cells = 0.5 * (p[:, 1:] + p[:, :-1])
+    middle = (n_nodes - 1) // 2  # the node that holds the draw itself
+    return cells[:, :middle].sum(axis=1) / cells.sum(axis=1)
 
 
 class TestMarginalLikelihoodCorrectness:
@@ -442,12 +484,12 @@ class TestMapParity:
     # cross-estimator MAP tolerance is the right assertion here; correctness
     # for these data types is covered by ``TestMarginalLikelihoodCorrectness``
     # (the brute-force integral, an exact target) and
-    # ``TestSamplerParity.test_nuts_posterior_means_agree_joint`` (exact
-    # posterior sampling, not a point estimate).
+    # ``TestSamplerParity.test_nuts_joint_mass_draws_follow_the_exact_conditional``
+    # (the mass draws of a joint fit).
 
 
 class TestSamplerParity:
-    """method='mcmc_nuts' with and without profile_mass agree in the posterior mean."""
+    """method='mcmc_nuts' with profile_mass samples the same posterior as without it."""
 
     def test_nuts_posterior_means_agree(self, ssp_data_fsps):
         model = _minimal_model(ssp_data_fsps)
@@ -490,67 +532,47 @@ class TestSamplerParity:
             z = abs(a.mean() - b.mean()) / se if se > 0 else 0.0
             assert z < 3.0, f"{name}: off_mean={a.mean():.4g} on_mean={b.mean():.4g} z={z:.2f}"
 
-    # Two NUTS runs (2 chains, 400 warmup steps, dense mass matrix) of the joint
-    # photometry+spectrum model. Measured on a GitHub runner at 3,652 s (run
-    # 41294360604, before #3224's ~10 % cut), against 83 s for the photometry
-    # sibling: the spectrum stays on the exact pixel-integral path by design. Too
-    # long for the nightly legs, so it carries `weekly` and runs only in the
-    # `slow-weekly` job (`-m weekly`, --timeout=4500).
+    # The spectrum stays on the exact pixel-integral path by design, which makes a joint
+    # NUTS run too slow for the nightly legs, so this carries `weekly` and runs only in
+    # the `slow-weekly` job (`-m weekly`, --timeout=4500).
     @pytest.mark.weekly
     @pytest.mark.timeout(4500)
-    def test_nuts_posterior_means_agree_joint(self, ssp_data_fsps):
-        """Joint photometry+spectrum posterior means agree with and without profiling.
+    def test_nuts_joint_mass_draws_follow_the_exact_conditional(self, ssp_data_fsps):
+        """Each mass a joint profiled NUTS fit returns is a draw from ``p(M | rest, d)``.
 
-        The profiled objective is exact: over 20 prior draws and the age kernel
-        (``cic`` and ``dsps`` name the same integration), the joint prediction
-        is linear in the mass to 3e-14 relative, the profiled prediction vector
-        equals the joint one bit for bit, the reference mass drops out of
-        ``(a_star, chi2_min)`` to 7e-14, and ``chi2(M)`` equals the quadratic
-        ``chi2_min + A (M/M_ref - a_star)^2`` to 9e-14, including draws whose
-        SFH extends past ``age(z)``. So the two arms sample the same posterior
-        and only the Monte Carlo error separates the means. At 100 warmup
-        steps the dense mass matrix was not yet adapted (ESS 3 to 40 on
-        ``met_logzsol``) and one draw gave z = 4.4; the run is therefore 400
-        warmup steps. Measured z (profiled minus unprofiled, per parameter),
-        mock seed 0, sampler keys 7 / 0 / 1 / 2: worst |z| 1.36 / 0.99 / 1.67 /
-        1.95, and ``met_logzsol`` z = +0.22 / +0.91 / -0.76 / -0.77, so no
-        parameter is offset in a consistent direction.
+        Profiling samples the other parameters from the mass-integrated posterior, then
+        draws one mass per sample. ``TestMarginalLikelihoodCorrectness`` checks the first
+        part without sampling; this checks the second on the result of a fit. The
+        conditional is built from the objective that still holds the mass, so nothing of
+        the profiling code enters it.
+
+        The position of a draw in its own conditional is uniform on [0, 1], and
+        independent of the other draws because each has its own key. That holds however
+        slowly the chains move, which matters here: on this model 300 draws carry an
+        effective sample size near 5, too few to compare the means of two runs (#4778).
         """
         model = _joint_model(ssp_data_fsps)
         forward = ForwardModel.build(sed=model)
         _, data, noise = _joint_mock(model, seed=0)
 
-        kw = dict(
+        fitter_on = Fitter(forward, data=data, noise=noise, data_type="joint", profile_mass=True)
+        post = fitter_on.run(
             method="mcmc_nuts",
             dense_mass_matrix=True,
-            n_warmup=400,
+            n_warmup=100,
             n_samples=150,
             n_chains=2,
             key=jax.random.PRNGKey(7),
         )
+        assert post.diagnostics["profile_mass_resolved"] is True
+        assert post.samples[_MASS_NAME].shape == post.samples["dust_tau_bc"].shape
+
         fitter_off = Fitter(forward, data=data, noise=noise, data_type="joint", profile_mass=False)
-        fitter_on = Fitter(forward, data=data, noise=noise, data_type="joint", profile_mass=True)
-        assert fitter_on.data_type == "joint"
-
-        post_off = fitter_off.run(**kw)
-        post_on = fitter_on.run(**kw)
-
-        assert post_on.diagnostics["profile_mass_resolved"] is True
-        assert post_on.samples[_MASS_NAME].shape == post_on.samples["dust_tau_bc"].shape
-
-        from blackjax.diagnostics import effective_sample_size
-
-        n_chains = int(post_off.diagnostics["n_chains"])
-        for name in post_off.samples:
-            a = np.asarray(post_off.samples[name]).reshape(n_chains, -1)
-            b = np.asarray(post_on.samples[name]).reshape(n_chains, -1)
-            if a.std() == 0.0 and b.std() == 0.0:
-                continue  # Fixed parameter, both sides constant.
-            ess_a = max(float(effective_sample_size(jnp.asarray(a))), 1.0)
-            ess_b = max(float(effective_sample_size(jnp.asarray(b))), 1.0)
-            se = float(np.sqrt(a.std() ** 2 / ess_a + b.std() ** 2 / ess_b))
-            z = abs(a.mean() - b.mean()) / se if se > 0 else 0.0
-            assert z < 3.0, f"{name}: off_mean={a.mean():.4g} on_mean={b.mean():.4g} z={z:.2f}"
+        u = _conditional_mass_cdf(fitter_off, post)
+        # An offset of the draws shows in u; a wrong scatter shows in the folded value.
+        for what, value in (("offset", u), ("scatter", np.abs(2.0 * u - 1.0))):
+            ks = kstest(value, "uniform")
+            assert ks.pvalue > 1e-3, f"{what}: KS D={ks.statistic:.3f} p={ks.pvalue:.2g}"
 
 
 class TestFreeNamesLength:

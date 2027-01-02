@@ -359,15 +359,10 @@ def _default_fixed_value(param_name: str, registry_default: Distribution) -> flo
        across the several stellar metallicity models).
     2. ``registry_default.default``: the per-declaration default set on the
        ``Distribution`` itself via #478 (``Uniform(lo, hi, default=...)``).
-    3. ``ParameterDefaultMissingError``: every declared free parameter must
-       carry one of the above. The pre-#478 fallback to
-       ``registry_default.unstandardize(0.0)`` (the prior midpoint) is gone:
-       for symmetric ranges the midpoint often coincided with the physical
-       default (``Uniform(-2, 2)`` → 0.0 = solar for ``gas_logno``) but for
-       skewed ranges it silently injected non-physical values (``Uniform(0, 5)``
-       for ``gas_logn = log10(n_H/cm^-3)`` → 2.5 = 316 cm⁻³, three times the
-       CIGALE-canonical 100 cm⁻³). Forcing an explicit default at the
-       declaration site eliminates that class of silent footgun.
+    3. The prior midpoint, ``registry_default.unstandardize(0.0)``, with a
+       ``UserWarning``. The midpoint can be a poor physical value (``Uniform(0, 5)``
+       for ``gas_logn = log10(n_H/cm^-3)`` gives 2.5, or 316 cm⁻³, against the usual
+       100 cm⁻³), so a parameter should declare its ``default=``.
     """
     if param_name in _CANONICAL_FIXED_DEFAULTS:
         return _CANONICAL_FIXED_DEFAULTS[param_name]

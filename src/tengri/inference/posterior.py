@@ -2052,8 +2052,9 @@ class Posterior:
     def rhat(self, exclude_prefixes: tuple[str, ...] = ("psd_xi",)) -> dict[str, float]:
         r"""Per-parameter split-:math:`\hat R` (Gelman-Rubin).
 
-        Splits each parameter chain in half and computes the classical
-        :math:`\hat R = \sqrt{\hat V / W}` against the two halves.
+        Splits every chain in half and computes the classical
+        :math:`\hat R = \sqrt{\hat V / W}` over all the halves. The particle
+        populations of ``mcmc_smc`` have no time order and are compared whole.
         :math:`\hat R \approx 1.0` indicates convergence;
         :math:`\hat R > 1.01` (Vehtari+2021) suggests failure to mix.
 
@@ -2097,6 +2098,8 @@ class Posterior:
         result = _rhat(
             {k: chain_matrix(v, n_chains) for k, v in columns.items()},
             exclude_prefixes=exclude_prefixes,
+            # Only tempered SMC records this key; ``method`` is a display string.
+            exchangeable="min_ancestor_ess" in (self.diagnostics or {}),
         )
         # A frozen chain must not leave silently (#1438). Static parameters are
         # dropped above -- ordinary for a pinned one, but when EVERY parameter is

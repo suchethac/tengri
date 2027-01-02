@@ -226,7 +226,14 @@ def spectral_igm_correction(
 
 
 def subband_igm_correction(
-    chunks, nodes_rest, transmission, wave, reach, band_factor, t_at_nodes=None
+    chunks,
+    nodes_rest,
+    transmission,
+    wave,
+    reach,
+    band_factor,
+    t_at_nodes=None,
+    continuum=None,
 ):
     r"""Correction for a band flux served as sub-band chunks, with no dense spectrum.
 
@@ -258,6 +265,13 @@ def subband_igm_correction(
         dust-free nebular grid carry the transmission averaged over each rendered
         line profile; only the continuum chunks read ``T`` off the coarse rest
         grid at their nodes.
+    continuum : tuple ``(n_cont, shape, shape_waves, bands, z)`` or None
+        When given, the last ``n_cont`` chunks read the transmission averaged over the
+        nebular continuum (:func:`nebular_continuum_transmission`) in place of the one at
+        their nodes: a few nodes per band do not resolve the Lyman-alpha step (#4568).
+        ``shape``, shape (n_shape,), is the continuum after the dust screen, up to a
+        constant factor [dimensionless]; ``shape_waves`` its rest wavelengths [Angstrom];
+        ``bands`` the observation's ``BandSpec``; ``z`` the redshift [dimensionless].
 
     Returns
     -------
@@ -273,8 +287,68 @@ def subband_igm_correction(
         t_at_nodes = jnp.interp(nodes_rest[reach], wave, transmission)
     else:
         t_at_nodes = t_at_nodes[reach]
+    if continuum is not None:
+        n_cont, shape, shape_waves, bands, z = continuum
+        t_cont, holds = nebular_continuum_transmission(
+            shape, shape_waves, bands, z, reach, jnp.interp(shape_waves, wave, transmission)
+        )
+        t_at_nodes = t_at_nodes.at[:, -n_cont:].set(
+            jnp.where(holds[:, None], t_cont[:, None], t_at_nodes[:, -n_cont:])
+        )
     delta = jnp.sum(chunks[reach] * (t_at_nodes - band_factor[reach][:, None]), axis=-1)
     return jnp.zeros_like(band_factor).at[reach].add(delta)
+
+
+def nebular_continuum_transmission(cont_shape, wave, bands, z, reach, rest_t):
+    r"""Band transmission of the IGM weighted by the nebular continuum, and where it holds.
+
+    .. math::
+
+       T_b = \frac{\int S_\nu\,T\,T_b^{\rm filt}\,w\,d\lambda}
+                  {\int S_\nu\,T_b^{\rm filt}\,w\,d\lambda}
+
+    with :math:`S_\nu` the continuum after the dust screen [dimensionless], :math:`T` the
+    transmission [dimensionless], :math:`T_b^{\rm filt}` the filter curve and :math:`w` the
+    bandpass weight.
+
+    Parameters
+    ----------
+    cont_shape : ndarray, shape (n_shape,)
+        Continuum spectrum up to a constant factor [dimensionless], dust screen included.
+    wave : ndarray, shape (n_shape,)
+        Its rest wavelengths [Angstrom].
+    bands : BandSpec
+        The observation's bands.
+    z : float
+        Redshift [dimensionless].
+    reach : ndarray of int, shape (n_reach,)
+        Filters the IGM can reach.
+    rest_t : ndarray, shape (n_shape,)
+        IGM transmission at ``wave`` [dimensionless].
+
+    Returns
+    -------
+    transmission : ndarray, shape (n_reach,)
+        :math:`T_b` [dimensionless]; zero where the shape has no light in the band.
+    holds : ndarray of bool, shape (n_reach,)
+        Whether the shape has light in the band and covers it to the red end. A band that
+        reaches past ``wave`` starts above Lyman-alpha.
+
+    Notes
+    -----
+    **JIT-compatible**: yes.
+
+    Approximation: the shape is the one at the center of the table's axes, and exact for it.
+    Measured on the ``prsc`` CLOUDY grid for a 3 Myr population, log U from -3.9 to -1.1 and
+    log Z from -1.4 to 0.15: the continuum moves by at most 1.7 % in sdss_z and hsc_z at z = 6
+    and in jwst_f115w at z = 8, and by 5.8 % in hsc_y at z = 8. In hsc_i at z = 6, which is
+    nearly dark and where the continuum is 0.2 % of the light, it moves by up to 19 %.
+    """
+    both = jnp.stack([cont_shape * rest_t, cont_shape])  # one filter interpolation for the two
+    num, den = project_bands(both, wave, bands, z, select=reach).T
+    lit = den > 0.0
+    covered = jnp.asarray(bands.padded()[0].max(axis=1))[reach] <= wave[-1] * (1.0 + z)
+    return jnp.where(lit, num / jnp.where(lit, den, 1.0), 0.0), lit & covered
 
 
 def line_igm_correction(line_bands, line_transmission, reach, band_factor):

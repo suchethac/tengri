@@ -89,3 +89,14 @@ def test_gradient_matches_the_central_difference(members, name):
     x, h = PARAMS[name], 1e-4
     central = (f(x + h) - f(x - h)) / (2 * h)
     np.testing.assert_allclose(jax.grad(f)(x), central, rtol=1e-3)
+
+
+def test_onset_gradient_of_a_later_member_is_its_share():
+    """The dpl onset moves a two-member mean age by half of what it moves dpl alone."""
+
+    def slope(model):
+        return jax.grad(lambda x: _mean_age_gyr(model, {**PARAMS, "sfh_dpl_age_frac": x}))(
+            PARAMS["sfh_dpl_age_frac"]
+        )
+
+    np.testing.assert_allclose(slope(["continuity", "dpl"]), 0.5 * slope("dpl"), rtol=1e-3)
