@@ -225,15 +225,15 @@ def test_plain_mcmc_defaults_are_the_sampler_defaults_and_build_the_photometry_t
     """The gate counts a plain mcmc_nuts fit from the layered defaults Fitter.run merges.
 
     Fitter.run hands the gate ``{**get_inference_defaults(method), **kwargs}``; with no caller
-    kwargs that is the defaults.toml layer alone, so the chain, warmup and sample counts the
-    gate needs must all be in it. At those defaults the ugriz photometry table pays for itself.
+    kwargs that is the defaults.toml layer alone, so the chain, warmup, burn-in and sample counts
+    the gate needs must all be in it. At those defaults the ugriz photometry table pays for itself.
     """
     from tengri.parameters.defaults import get_inference_defaults
 
     fitter = ugriz_fitter
     merged = {**get_inference_defaults("mcmc_nuts")}
-    assert {"n_chains", "n_warmup", "n_samples"} <= merged.keys()
-    draws = merged["n_warmup"] + merged["n_samples"]
+    assert {"n_chains", "n_warmup", "n_burnin", "n_samples"} <= merged.keys()
+    draws = merged["n_warmup"] + merged["n_burnin"] + merged["n_samples"]
     assert _count("mcmc_nuts") == merged["n_chains"] * draws * ADAPTED_STEPS_PER_DRAW
     assert fitter._decide_per_age_table("mcmc_nuts", merged)
     assert not fitter._per_age_deferred

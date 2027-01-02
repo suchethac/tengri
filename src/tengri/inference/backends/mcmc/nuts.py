@@ -503,7 +503,7 @@ def run_nuts(
 
     The defaults below apply to a direct call of ``run_nuts``.
     ``Fitter.run("mcmc_nuts")`` uses the packaged ``defaults.toml`` instead:
-    4 chains, 1000 warmup steps, no burn-in, 2000 samples, target acceptance 0.9.
+    4 chains, 1000 warmup steps, 100 burn-in steps, 2000 samples, target acceptance 0.9.
 
     Parameters
     ----------

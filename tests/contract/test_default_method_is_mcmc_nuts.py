@@ -104,7 +104,7 @@ def test_bit_identity_lightest_photometry_fixture(ssp_data_wne, simple_observati
         method="mcmc_nuts",
         n_chains=4,
         n_warmup=1000,
-        n_burnin=0,
+        n_burnin=100,
         n_samples=2000,
         target_accept_rate=0.9,
         key=key,
@@ -144,7 +144,7 @@ def test_mcmc_nuts_defaults_are_the_measured_recipe():
     } == {
         "n_chains": 4,
         "n_warmup": 1000,
-        "n_burnin": 0,
+        "n_burnin": 100,
         "n_samples": 2000,
         "target_accept_rate": 0.9,
     }
