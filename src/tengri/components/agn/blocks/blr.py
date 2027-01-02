@@ -43,7 +43,7 @@ __all__ = [
 ]
 
 from tengri.utils.physics_constants import C_AA as _C_AA_PER_S
-from tengri.utils.scale import log10_magnitude, pow10
+from tengri.utils.scale import ZERO_PEAK_PER_LUMINOSITY, apply_log10_scale
 
 DEFAULT_F_BOL_5100: float = 9.0
 
@@ -197,9 +197,15 @@ def blr_analytic_line_power(
     """
     del agn_log_lbol
     log10_l_disc_bol_erg = jnp.log10(jnp.asarray(l5100_disc) * agn_blr_f_bol)
-    l_lines = pow10(log10_magnitude(agn_blr_line_efficiency * agn_blr_cf) + log10_l_disc_bol_erg)
-    log10_l_hbeta = _blr_log10_l_hbeta(log10_l_disc_bol_erg, agn_blr_cf, agn_blr_line_efficiency)
-    return l_lines + pow10(log10_l_hbeta) * _fe2_total_power(agn_blr_fwhm_kms, agn_fe2_strength)
+    line_fraction = agn_blr_line_efficiency * agn_blr_cf
+    l_lines = apply_log10_scale(
+        line_fraction, log10_l_disc_bol_erg, zero_peak=ZERO_PEAK_PER_LUMINOSITY
+    )
+    return l_lines + apply_log10_scale(
+        line_fraction * _fe2_total_power(agn_blr_fwhm_kms, agn_fe2_strength),
+        _blr_log10_l_hbeta(log10_l_disc_bol_erg),
+        zero_peak=ZERO_PEAK_PER_LUMINOSITY,
+    )
 
 
 @register_agn_block(

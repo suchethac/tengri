@@ -121,6 +121,8 @@ class DH02CE01IRSEDComponent(EmissionComponent):
     optional_inputs: ClassVar[dict[str, str]] = {
         "L_ir": "erg/s",
         "log_L_ir": "dex",
+        "log_L_ir_offset": "dex",
+        "L_ir_factor": "",
     }
 
     def load(self, wave: jnp.ndarray | None = None):
@@ -152,6 +154,8 @@ class DH02CE01IRSEDComponent(EmissionComponent):
         *,
         L_ir: float,
         log_L_ir: float | None = None,
+        log_L_ir_offset: float | None = None,
+        L_ir_factor: float = 1.0,
         templates=None,
     ) -> tuple[jnp.ndarray, dict[str, jnp.ndarray]]:
         """Compute DH02_CE01 cold-dust emission.
@@ -175,6 +179,12 @@ class DH02CE01IRSEDComponent(EmissionComponent):
             log10(L_TIR/Lsun) axis -- this is what lets the shape track the
             real budget at astrophysical scales (#2366). ``None`` preserves the
             original linear-only, unconverted formula for direct callers.
+        log_L_ir_offset : float, optional
+            Logarithm of the amplitude [dex, erg/s], so that
+            ``L_ir = L_ir_factor * 10**log_L_ir_offset``. ``None`` uses ``log_L_ir``.
+        L_ir_factor : float
+            Linear factor on the amplitude [dimensionless]. Kept out of the logarithm so the
+            slope at zero survives.
         templates : dict, optional
             Grid threaded in as a traced argument. When ``None`` the
             module-level lazy loader is used, which captures the library as a
@@ -210,9 +220,21 @@ class DH02CE01IRSEDComponent(EmissionComponent):
             # fine, capturing a concrete array is what bakes (#1649).
             from tengri.components.dust.emission_templates import create_dh02_ce01_from_grid
 
-            sed = create_dh02_ce01_from_grid(templates)(wave, L_ir, log_L_ir=log_L_ir)
+            sed = create_dh02_ce01_from_grid(templates)(
+                wave,
+                L_ir,
+                log_L_ir=log_L_ir,
+                log_L_ir_offset=log_L_ir_offset,
+                L_ir_factor=L_ir_factor,
+            )
         else:
             from tengri.components.dust.emission.emission import DUST_EMISSION_MODELS
 
-            sed = DUST_EMISSION_MODELS["dh02_ce01"](wave, L_ir, log_L_ir=log_L_ir)
+            sed = DUST_EMISSION_MODELS["dh02_ce01"](
+                wave,
+                L_ir,
+                log_L_ir=log_L_ir,
+                log_L_ir_offset=log_L_ir_offset,
+                L_ir_factor=L_ir_factor,
+            )
         return sed_in + sed, {"sed_dust_ir": sed}

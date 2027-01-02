@@ -1,15 +1,10 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""GRAHSP registration in the unified AGN model registry.
+"""The self-contained GRAHSP AGN model as one function.
 
-Importing this module side-effects ``AGN_MODELS["grahsp"]`` via
-:func:`tengri.components.agn.unified.register_agn_model`. The registry
-entry follows the same signature contract as
-:func:`tengri.components.agn.qsogen.qsogen`::
-
-    fn(wavelength, agn_log_lbol, agn_lum_ratio, **agn_grahsp_*) -> L_nu
-
-This file is the analog of the ``@register_agn_model("qsogen")`` block
-at the bottom of :mod:`tengri.components.agn.qsogen`.
+:func:`grahsp` has the signature of the other whole-AGN models,
+``fn(wavelength, agn_log_lbol, agn_lum_ratio, **agn_grahsp_*) -> L_nu``. It is not in
+``AGN_MODELS``: :func:`tengri.components.agn.unified.resolve_agn_model` returns it for the
+deprecated name ``"grahsp"``, with a warning.
 """
 
 from __future__ import annotations

@@ -81,7 +81,7 @@ from tengri.protocols.component import (
     SEDComponentState,
 )
 from tengri.utils.physics_constants import C_AA
-from tengri.utils.scale import log10_magnitude, pow10
+from tengri.utils.scale import ZERO_PEAK_PER_LUMINOSITY, apply_log10_scale, log10_magnitude, pow10
 
 
 def _sum_ages(sed):
@@ -657,6 +657,16 @@ class DustSEDComponent(TemplateThreading):
                 "log10(L_ir / (erg/s)); the float32-safe form of L_ir",
             ),
             DerivedKey(
+                "log_L_ir_offset",
+                "dex",
+                "Logarithmic scale offset for dust-IR unit-spectrum restoration",
+            ),
+            DerivedKey(
+                "L_ir_factor",
+                "",
+                "Linear factor on dust-IR unit-luminosity arrays",
+            ),
+            DerivedKey(
                 "log_L_absorbed",
                 "dex",
                 "log10(L_absorbed / (erg/s)); the ABSORBED stellar+nebular energy "
@@ -762,6 +772,16 @@ class DustSEDComponent(TemplateThreading):
                     "nebular_subband_waves_rest_precomp",
                     "Angstrom",
                     "Rest wavelength of each nebular sub-band chunk",
+                ),
+                DerivedKey(
+                    "nebular_cont_shape_precomp",
+                    "dimensionless",
+                    "Normalized continuum shape at the middle nebular-grid node",
+                ),
+                DerivedKey(
+                    "nebular_cont_shape_waves_rest_precomp",
+                    "Angstrom",
+                    "Rest wavelengths of the normalized continuum shape",
                 ),
                 DerivedKey(
                     "nebular_restband_lnu_subband_precomp",
@@ -2041,6 +2061,8 @@ class DustSEDComponent(TemplateThreading):
             from tengri.utils.sed_quantities import LOG10_L_SUN
 
             log_L_ir = jnp.asarray(params["dust_log_L_ir"]) + LOG10_L_SUN
+            log_L_ir_offset = log_L_ir
+            L_ir_factor = jnp.asarray(1.0)
         else:
             eta_balance = jnp.asarray(params.get("dust_eta_balance", DEFAULT_DUST_ETA_BALANCE))
             # ``eta_balance`` relaxes energy balance multiplicatively, so it is a
@@ -2053,8 +2075,10 @@ class DustSEDComponent(TemplateThreading):
                 log_L_absorbed + jnp.log10(jnp.where(eta_positive, eta_balance, 1.0)),
                 -jnp.inf,
             )
+            log_L_ir_offset = log_L_absorbed
+            L_ir_factor = jnp.where(eta_balance < 0.0, 0.0, eta_balance)
         L_absorbed = pow10(log_L_absorbed)
-        L_ir = pow10(log_L_ir)
+        L_ir = apply_log10_scale(L_ir_factor, log_L_ir_offset, zero_peak=ZERO_PEAK_PER_LUMINOSITY)
 
         # ── 4. Combine stellar + nebular SEDs (emission handled by components) ─
         # Preserve any non-stellar contribution that may have been added
@@ -2121,6 +2145,8 @@ class DustSEDComponent(TemplateThreading):
             L_ir=L_ir,
             L_absorbed=L_absorbed,
             log_L_ir=log_L_ir,
+            log_L_ir_offset=log_L_ir_offset,
+            L_ir_factor=L_ir_factor,
             log_L_absorbed=log_L_absorbed,
             sed_dust_attenuated=sed_attenuated,
         )
@@ -2257,6 +2283,20 @@ class DustSEDComponent(TemplateThreading):
                 )
                 # Per chunk, for the IGM at each chunk's node (#2679).
                 derived_overrides["nebular_phot_lnu_subband_screened_precomp"] = _chunks
+                # The continuum behind the same screen weights the IGM in a band (#4568).
+                _cont_shape = state.derived.get("nebular_cont_shape_precomp")
+                if _cont_shape is not None:
+                    derived_overrides["nebular_cont_shape_attenuated_precomp"] = (
+                        _cont_shape
+                        * self._line_transmission(
+                            params,
+                            state.derived["nebular_cont_shape_waves_rest_precomp"],
+                            neb_law,
+                            neb_bc_params,
+                            diff_law_kw,
+                            neb_weights,
+                        )
+                    )
             elif _neb_phot is not None and _sed_neb is not None:
                 from tengri.components._band_projection import (
                     project_additive_onto_photometry,

@@ -23,9 +23,9 @@ class TestXrayAgnCorona:
         """
         # PR #329 changed xray_agn_corona's signature to take L_2500_30deg
         # directly (matching X-CIGALE yang20.py). The legacy L_bol-driven path
-        # lives behind the xray_agn_corona_bolometric deprecation shim, which is
+        # is the private _xray_agn_corona_bolometric (the public name was removed), which is
         # what these physics-pinning tests target.
-        from tengri.components.xray.xray import xray_agn_corona_bolometric as xray_agn_corona
+        from tengri.components.xray.xray import _xray_agn_corona_bolometric as xray_agn_corona
 
         wl = jnp.array([6.2])
         L = float(np.array(xray_agn_corona(wl, L_agn_bol=1e44))[0])
@@ -35,9 +35,9 @@ class TestXrayAgnCorona:
         """Gamma=1.8 ⇒ F_nu ∝ nu^(1-Gamma) ⇒ L(10)/L(1) ≈ 10^(-0.8) ≈ 0.158."""
         # PR #329 changed xray_agn_corona's signature to take L_2500_30deg
         # directly (matching X-CIGALE yang20.py). The legacy L_bol-driven path
-        # lives behind the xray_agn_corona_bolometric deprecation shim, which is
+        # is the private _xray_agn_corona_bolometric (the public name was removed), which is
         # what these physics-pinning tests target.
-        from tengri.components.xray.xray import xray_agn_corona_bolometric as xray_agn_corona
+        from tengri.components.xray.xray import _xray_agn_corona_bolometric as xray_agn_corona
 
         wl = jnp.array([12.4, 1.24])  # 1 keV, 10 keV
         L = np.array(xray_agn_corona(wl, L_agn_bol=1e44, gamma=1.8))
@@ -47,9 +47,9 @@ class TestXrayAgnCorona:
     def test_linearity_in_Lbol(self):
         # PR #329 changed xray_agn_corona's signature to take L_2500_30deg
         # directly (matching X-CIGALE yang20.py). The legacy L_bol-driven path
-        # lives behind the xray_agn_corona_bolometric deprecation shim, which is
+        # is the private _xray_agn_corona_bolometric (the public name was removed), which is
         # what these physics-pinning tests target.
-        from tengri.components.xray.xray import xray_agn_corona_bolometric as xray_agn_corona
+        from tengri.components.xray.xray import _xray_agn_corona_bolometric as xray_agn_corona
 
         wl = jnp.array([6.2])
         a = float(np.array(xray_agn_corona(wl, L_agn_bol=1e44))[0])

@@ -350,6 +350,13 @@ class DerivedState:
     #: log10(L_ir / (erg/s)) [dex]: the float32-safe form of ``L_ir``, which
     #: is ~1e43 and therefore outside the float32 range entirely (#1206).
     log_L_ir: jnp.ndarray | None = None
+    #: log10(L_ir offset / (erg/s)) [dex]: scale offset used to restore
+    #: unit-luminosity dust-IR arrays. It is ``log_L_absorbed`` under energy
+    #: balance and the declared dust-IR budget under an override.
+    log_L_ir_offset: jnp.ndarray | None = None
+    #: Linear dimensionless factor on unit-luminosity dust-IR arrays.
+    #: It is the energy-balance factor and 1.0 under an override.
+    L_ir_factor: jnp.ndarray | None = None
     #: log10(L_absorbed / (erg/s)) [dex]: the ABSORBED stellar+nebular energy
     #: budget, independent of ``dust_eta_balance`` and of a declared
     #: ``dust_log_L_ir`` override -- unlike ``log_L_ir`` (the re-emitted
@@ -792,6 +799,14 @@ class DerivedState:
     #: Rest wavelength of each continuum chunk [Angstrom], shape (n_filter, K):
     #: the matching last K columns of ``nebular_subband_waves_rest_precomp``.
     nebular_cont_subband_waves_rest_precomp: jnp.ndarray | None = None
+    #: Middle-grid-node continuum spectrum normalized by its own maximum, shape
+    #: (n_shape,) [dimensionless], over the bands the Lyman-alpha step can fall in. Weights
+    #: the IGM over continuum chunks; ``None`` for tables without a continuum shape.
+    nebular_cont_shape_precomp: jnp.ndarray | None = None
+    #: Its rest wavelengths, shape (n_shape,) [Angstrom].
+    nebular_cont_shape_waves_rest_precomp: jnp.ndarray | None = None
+    #: The same shape behind the dust screen, shape (n_shape,) [dimensionless].
+    nebular_cont_shape_attenuated_precomp: jnp.ndarray | None = None
     # The same chunks after the dust screen, shape (n_filter, n_subbands)
     # [erg/s/Hz]: summed over chunks they are ``nebular_phot_lnu_attenuated_precomp``.
     # Kept per chunk so the IGM can be evaluated at each chunk's node (#2679).

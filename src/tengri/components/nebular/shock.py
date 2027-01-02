@@ -426,7 +426,7 @@ def _load_mappings_grids() -> dict | None:
             shock_ratios, shock_pop_mask = _load_ratios(g["shock_ratios"])
             precursor_ratios, precursor_pop_mask = _load_ratios(g["precursor_ratios"])
             combined_ratios, combined_pop_mask = _load_ratios(g["combined_ratios"])
-            hbeta_ratios, hbeta_pop_mask = _load_ratios(g["hbeta_log_lum_erg_s"])
+            hbeta_ratios, _ = _load_ratios(g["hbeta_log_lum_erg_s"])
 
             grids["mappings5"] = {
                 "velocities_kms": jnp.array(g["velocities_kms"][:], dtype=jnp.float32),
@@ -453,7 +453,6 @@ def _load_mappings_grids() -> dict | None:
                 "shock_pop_mask": shock_pop_mask,
                 "precursor_pop_mask": precursor_pop_mask,
                 "combined_pop_mask": combined_pop_mask,
-                "hbeta_pop_mask": hbeta_pop_mask,
             }
 
         return grids

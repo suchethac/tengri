@@ -889,7 +889,9 @@ def run_raytrace(
     n_leapfrog_steps : int
         Leapfrog integration steps per trajectory.
     step_size : float, optional
-        Integration step size. Default: 0.03 * sqrt(D).
+        Integration step size. Default: ``0.03 * sqrt(D)`` for D ≤ 10 free
+        parameters, ``0.01`` above, and 0.3 times that when the chain starts
+        at a posterior mode (see :func:`_resolve_initial_step`).
     refresh_rate : float
         Partial momentum refresh rate. 0 = no refresh (pure ray tracing).
     verbose : bool

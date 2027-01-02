@@ -14,6 +14,7 @@ import jax.numpy as jnp
 import pytest
 
 import tengri.pipeline as pipeline
+from tengri.components.igm.component import IGMSEDComponentConfig
 
 
 @pytest.mark.unit
@@ -55,7 +56,7 @@ def test_full_five_adapter_chain_via_public_api():
         pipeline.DustAttenuationSEDComponent(),
         pipeline.NebularSEDComponent(),
         pipeline.XRaySEDComponent(),
-        pipeline.IGMSEDComponent(),
+        pipeline.IGMSEDComponent(config=IGMSEDComponentConfig(igm_model="asada25")),
     ]
 
     merged = pipeline.merge_declared_parameters(chain)

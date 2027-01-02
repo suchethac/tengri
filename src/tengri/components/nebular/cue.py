@@ -880,6 +880,15 @@ def _log_qion_of_groups(spec, total, wave_ion, log_nion) -> jnp.ndarray:
     return jnp.where(live, log_nion + log_i - log_i_all, -99.0)
 
 
+def _lyc_k_factor(neb_fesc, neb_fdust_frac) -> jnp.ndarray:
+    """CIGALE k-factor (Inoue 2011): nebular emission left after LyC escape and dust absorption.
+
+    ``neb_fdust_frac`` is the dust share of the photons that do not escape (#2436).
+    """
+    _, f_dust, _ = lyc_shares(neb_fesc, neb_fdust_frac)
+    return lyc_dust_escape_factor(neb_fesc, f_dust)
+
+
 def _effective_gas_logno(p: dict, nitrogen: str = "absolute") -> jnp.ndarray:
     """The absolute [N/O] fed to the network (#2693).
 
@@ -1632,11 +1641,10 @@ class CueBackend(NebularBackendDefaults):
         self.weights = load_cue_weights(weights_path)
         self.default_gas_logqion = default_gas_logqion
 
-        # Cache sorted wavelength arrays. NumPy, for the reason in
+        # The extension's line arrays are NumPy, for the reason in
         # ``load_cue_weights``: this backend is memoized in a module-level
         # global (``nlr_cloudy._CUE_AGN_BACKEND``), so anything built here
         # inside a jit trace would be handed to the *next* trace (#1631).
-        self._line_sort_idx = np.argsort(self.weights.nn_line_wav)
         self.balmer_series_n_max = validate_balmer_series_n_max(balmer_series_n_max)
         self._balmer = _build_balmer_extension(
             np.asarray(self.weights.nn_line_wav)[np.asarray(self.weights.batched_sort_idx)],
@@ -1706,7 +1714,6 @@ class CueBackend(NebularBackendDefaults):
         ionizing_layout(np.asarray(ssp_data.ssp_wave, dtype=np.float64), np.asarray(SEGMENT_EDGES))
 
         ssp_flux_np = np.array(ssp_data.ssp_flux)
-        self._alpha_fe_table_node = None
         if ssp_flux_np.ndim == 4:
             # A 4D ([alpha/Fe]-axis) library (#226): the ionizing-parameter tables are fitted per
             # (Z, age) from ONE [alpha/Fe] slab, the node nearest solar, so the nebular ionizing
@@ -1714,12 +1721,10 @@ class CueBackend(NebularBackendDefaults):
             # Lyman-continuum shape of the young, hot stars that set Q_H and the ionizing slopes
             # depends weakly on [alpha/Fe] next to its dependence on Z and age; the stellar
             # continuum and lines of the 4D cube are still interpolated at met_alpha_fe by the
-            # stellar component. Recorded in ``_alpha_fe_table_node`` so a record can state the
-            # approximation.
+            # stellar component.
             alpha_nodes = np.array(ssp_data.ssp_alpha_fe)
             k = int(np.argmin(np.abs(alpha_nodes)))
             ssp_flux_np = ssp_flux_np[:, k]
-            self._alpha_fe_table_node = float(alpha_nodes[k])
         result = precompute_ionizing_params_table(
             np.array(ssp_data.ssp_wave),
             ssp_flux_np,
@@ -2031,6 +2036,7 @@ class CueBackend(NebularBackendDefaults):
         # Both the HII and the DIG query reach the network through here (#3683).
 
         _default_gas_logz = neb_logZ_gas - _LOG10_ZSUN if neb_logZ_gas is not None else 0.0
+        ionspec = self._IONSPEC_DEFAULTS
         return dict(
             # Both the HII and the DIG query reach the network through here (#3683).
             gas_logu=_gas_logu,
@@ -2039,13 +2045,19 @@ class CueBackend(NebularBackendDefaults):
             gas_logno=gas_logno,
             gas_logco=gas_logco,
             gas_logqion=_pick("gas_logqion", gas_logqion, self.default_gas_logqion),
-            ionspec_index1=_pick("ionspec_index1", ionspec_index1, 19.7),
-            ionspec_index2=_pick("ionspec_index2", ionspec_index2, 5.3),
-            ionspec_index3=_pick("ionspec_index3", ionspec_index3, 1.6),
-            ionspec_index4=_pick("ionspec_index4", ionspec_index4, 0.6),
-            ionspec_logLratio1=_pick("ionspec_logLratio1", ionspec_logLratio1, 3.9),
-            ionspec_logLratio2=_pick("ionspec_logLratio2", ionspec_logLratio2, 0.01),
-            ionspec_logLratio3=_pick("ionspec_logLratio3", ionspec_logLratio3, 0.2),
+            ionspec_index1=_pick("ionspec_index1", ionspec_index1, ionspec["ionspec_index1"]),
+            ionspec_index2=_pick("ionspec_index2", ionspec_index2, ionspec["ionspec_index2"]),
+            ionspec_index3=_pick("ionspec_index3", ionspec_index3, ionspec["ionspec_index3"]),
+            ionspec_index4=_pick("ionspec_index4", ionspec_index4, ionspec["ionspec_index4"]),
+            ionspec_logLratio1=_pick(
+                "ionspec_logLratio1", ionspec_logLratio1, ionspec["ionspec_logLratio1"]
+            ),
+            ionspec_logLratio2=_pick(
+                "ionspec_logLratio2", ionspec_logLratio2, ionspec["ionspec_logLratio2"]
+            ),
+            ionspec_logLratio3=_pick(
+                "ionspec_logLratio3", ionspec_logLratio3, ionspec["ionspec_logLratio3"]
+            ),
         )
 
     def effective_log_no(self, **kwargs) -> jnp.ndarray:
@@ -2072,14 +2084,7 @@ class CueBackend(NebularBackendDefaults):
         """Low-level line prediction from resolved param dict."""
         weights = template_data if template_data is not None else self.weights
         wav, lum = self._predict_emulator(p, predict_all_lines, weights)
-        # Apply nebular emission scaling from ionizing photon loss.
-        # Following CIGALE nebular.py, use the k-factor (Inoue 2011) which
-        # accounts for both escape fraction and dust absorption via the
-        # recombination coefficient ratio alpha_1 / alpha_B. #2436: the
-        # absolute f_dust share is derived from neb_fdust_frac (fraction of
-        # the NON-escaping budget) via the one shared lyc_shares helper.
-        _, _f_dust, _ = lyc_shares(neb_fesc, neb_fdust_frac)
-        k = lyc_dust_escape_factor(neb_fesc, _f_dust)
+        k = _lyc_k_factor(neb_fesc, neb_fdust_frac)
         lum = lum * k
         # Apply Lyα-specific resonant scattering escape via the shared helper.
         # This multiplies Lyα by neb_fesc_lya after k_factor was already applied.
@@ -2716,12 +2721,7 @@ class CueBackend(NebularBackendDefaults):
             ionspec_logLratio3=ionspec_logLratio3,
         )
         cont_wav, cont_lum = self._forward_continuum(p)
-        # Apply CIGALE nebular emission scaling factor (k) accounting for both
-        # ionizing photon escape (neb_fesc) and dust absorption (the absolute
-        # f_dust share, #2436: lyc_shares(neb_fesc, neb_fdust_frac)[1]).
-        # The k-factor applies the recombination coefficient ratio (alpha_1/alpha_B).
-        _, _f_dust, _ = lyc_shares(neb_fesc, neb_fdust_frac)
-        k = lyc_dust_escape_factor(neb_fesc, _f_dust)
+        k = _lyc_k_factor(neb_fesc, neb_fdust_frac)
         return cont_wav, cont_lum * k
 
     def predict_nebular_sed(
@@ -2944,12 +2944,8 @@ class CueBackend(NebularBackendDefaults):
 
         # Continuum (same resolved params: no double computation)
         cont_wav, cont_lum = self._forward_continuum(p, template_data=template_data)
-        # Apply CIGALE nebular emission scaling factor (k) accounting for both
-        # ionizing photon escape (neb_fesc) and dust absorption (the absolute
-        # f_dust share, #2436: lyc_shares(neb_fesc, neb_fdust_frac)[1]).
         # The k-factor applies to both continuum and lines per CIGALE nebular.py.
-        _, _f_dust, _ = lyc_shares(neb_fesc, neb_fdust_frac)
-        k = lyc_dust_escape_factor(neb_fesc, _f_dust)
+        k = _lyc_k_factor(neb_fesc, neb_fdust_frac)
         cont_lum = cont_lum * k
 
         # Interpolate continuum onto SSP grid; past the emulator's last node (1e8 Å)
@@ -2992,7 +2988,6 @@ _CUE_BACKEND_CACHE_KEY_POLICY: KeyPolicy = {
         "static arrays derived from weights and balmer_series_n_max, both content-keyed"
     ),
     "_lyc_max_log_age": exclude("log10 of lyc_max_age_yr, which is already content-keyed"),
-    "_line_sort_idx": exclude("argsort of weights.nn_line_wav; weights is already content-keyed"),
     "_ionspec_table": exclude(
         "precomputed from ssp_data (content-keyed at the model level); "
         "deterministic function of an already-keyed input"
@@ -3006,93 +3001,10 @@ _CUE_BACKEND_CACHE_KEY_POLICY: KeyPolicy = {
         "stashed ssp_data.ssp_wave (host copy for the ionizing-fit layout), already "
         "content-keyed at the model level"
     ),
-    "_alpha_fe_table_node": exclude(
-        "[alpha/Fe] node the ionizing tables were fitted at, set from ssp_data (content-keyed "
-        "at the model level); deterministic function of an already-keyed input"
-    ),
     "_ssp_log_age_yr": exclude(
         "stashed ssp_data age grid, already content-keyed at the model level"
     ),
 }
-
-
-# ── JIT-compiled pure-functional API (for use in inference loops) ─
-
-
-@jax.jit
-def predict_lines_jit(
-    nn_params_12: jnp.ndarray,
-    weights: CueWeights,
-    gas_logq: jnp.ndarray,
-    gas_logqion: jnp.ndarray,
-) -> tuple[jnp.ndarray, jnp.ndarray]:
-    """JIT-compiled emission line prediction (functional API).
-
-    Wrapper around predict_all_lines with @jax.jit decorator for use in
-    inference loops and differentiable workflows.
-
-    Parameters
-    ----------
-    nn_params_12 : array, shape (12,)
-        NN-ready parameters (already converted via _prepare_nn_params).
-    weights : CueWeights
-        Pre-loaded weights (treated static by JIT via pytree).
-    gas_logq : scalar
-        log10(Q) ionizing photon rate normalization.
-    gas_logqion : scalar
-        log10(Q_H) total ionizing photon rate.
-
-    Returns
-    -------
-    wavelengths : array, shape (n_lines,)
-        Line wavelengths [Angstrom].
-    luminosities : array, shape (n_lines,)
-        Line luminosities [Lsun].
-
-    Notes
-    -----
-    **JIT-compatible**: yes, decorated with @jax.jit.
-
-    """
-    return predict_all_lines(nn_params_12, weights, gas_logq, gas_logqion)
-
-
-@jax.jit
-def predict_continuum_jit(
-    nn_params_12: jnp.ndarray,
-    weights: CueWeights,
-    gas_logq: jnp.ndarray,
-    gas_logqion: jnp.ndarray,
-) -> tuple[jnp.ndarray, jnp.ndarray]:
-    """JIT-compiled nebular continuum prediction (functional API).
-
-    Wrapper around predict_continuum with @jax.jit decorator for use in
-    inference loops and differentiable workflows.
-
-    Parameters
-    ----------
-    nn_params_12 : array, shape (12,)
-        NN-ready parameters (already converted via _prepare_nn_params).
-    weights : CueWeights
-        Pre-loaded weights (treated static by JIT via pytree).
-    gas_logq : scalar
-        log10(Q) ionizing photon rate normalization.
-    gas_logqion : scalar
-        log10(Q_H) total ionizing photon rate.
-
-    Returns
-    -------
-    wavelength : array, shape (n_wave,)
-        Wavelength grid [Angstrom].
-    luminosity : array, shape (n_wave,)
-        Nebular continuum [erg/s/Hz].
-
-    Notes
-    -----
-    **JIT-compatible**: yes, decorated with @jax.jit.
-
-    """
-    return predict_continuum(nn_params_12, weights, gas_logq, gas_logqion)
 
 
 # ── JAX pytree registration for CueWeights (enables JIT with string fields)

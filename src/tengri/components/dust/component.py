@@ -247,6 +247,16 @@ class DustAttenuationSEDComponent(TemplateThreading):
             ),
             DerivedKey("log_L_ir", "dex", "log10(L_ir / (erg/s)); float32-safe form"),
             DerivedKey(
+                "log_L_ir_offset",
+                "dex",
+                "Logarithmic scale offset for dust-IR unit-spectrum restoration",
+            ),
+            DerivedKey(
+                "L_ir_factor",
+                "",
+                "Linear factor on dust-IR unit-luminosity arrays",
+            ),
+            DerivedKey(
                 "log_L_absorbed",
                 "dex",
                 "log10(L_absorbed / (erg/s)); the ABSORBED energy budget, "
@@ -351,6 +361,16 @@ class DustAttenuationSEDComponent(TemplateThreading):
                     "nebular_subband_waves_rest_precomp",
                     "Angstrom",
                     "Rest wavelength of each nebular sub-band chunk",
+                ),
+                DerivedKey(
+                    "nebular_cont_shape_precomp",
+                    "dimensionless",
+                    "Normalized continuum shape at the middle nebular-grid node",
+                ),
+                DerivedKey(
+                    "nebular_cont_shape_waves_rest_precomp",
+                    "Angstrom",
+                    "Rest wavelengths of the normalized continuum shape",
                 ),
                 DerivedKey(
                     "nebular_restband_lnu_subband_precomp",
@@ -615,7 +635,13 @@ class DustAttenuationSEDComponent(TemplateThreading):
             warn_if_corrupt,
         )
         from tengri.utils.physics_constants import C_AA
-        from tengri.utils.scale import log10_add, log10_add_signed, pow10
+        from tengri.utils.scale import (
+            ZERO_PEAK_PER_LUMINOSITY,
+            apply_log10_scale,
+            log10_add,
+            log10_add_signed,
+            pow10,
+        )
 
         nu = C_AA / state.wave  # Hz
         # Absorbed luminosities are ~1e43 erg/s (outside float32) so the
@@ -794,6 +820,8 @@ class DustAttenuationSEDComponent(TemplateThreading):
             from tengri.utils.sed_quantities import LOG10_L_SUN
 
             log_l_ir = jnp.asarray(params["dust_log_L_ir"]) + LOG10_L_SUN
+            log_l_ir_offset = log_l_ir
+            l_ir_factor = jnp.asarray(1.0)
         else:
             # dust_eta_balance: L_IR = eta * L_absorbed. Declared
             # ``components/dust/_params.py`` and already wired on the
@@ -812,7 +840,11 @@ class DustAttenuationSEDComponent(TemplateThreading):
                 log_l_absorbed + jnp.log10(jnp.where(eta_positive, eta_balance, 1.0)),
                 -jnp.inf,
             )
-        l_ir = pow10(log_l_ir)  # erg/s
+            log_l_ir_offset = log_l_absorbed
+            l_ir_factor = jnp.where(eta_balance < 0.0, 0.0, eta_balance)
+        l_ir = apply_log10_scale(
+            l_ir_factor, log_l_ir_offset, zero_peak=ZERO_PEAK_PER_LUMINOSITY
+        )  # erg/s
         l_absorbed = pow10(log_l_absorbed)  # erg/s
 
         # Filter-level A(λ_eff) and A'(λ_eff) LUTs.
@@ -832,6 +864,8 @@ class DustAttenuationSEDComponent(TemplateThreading):
             L_ir=l_ir,
             L_absorbed=l_absorbed,
             log_L_ir=log_l_ir,
+            log_L_ir_offset=log_l_ir_offset,
+            L_ir_factor=l_ir_factor,
             log_L_absorbed=log_l_absorbed,
         )
         if sed_agn_lines_unatt is not None:
@@ -929,6 +963,15 @@ class DustAttenuationSEDComponent(TemplateThreading):
                     if _out_key == "nebular_phot_lnu_attenuated_precomp":
                         # Per chunk, for the IGM at each chunk's node (#2679).
                         derived_overrides["nebular_phot_lnu_subband_screened_precomp"] = _chunks
+                # The continuum behind the same screen weights the IGM in a band (#4568).
+                _cont_shape = state.derived.get("nebular_cont_shape_precomp")
+                if _cont_shape is not None:
+                    derived_overrides["nebular_cont_shape_attenuated_precomp"] = (
+                        _cont_shape
+                        * self.nebular_screen_transmission(
+                            params, state.derived["nebular_cont_shape_waves_rest_precomp"]
+                        )
+                    )
             elif _neb_phot is not None and _sed_neb is not None:
                 # The reddened continuum integrated through each band: the screen is
                 # applied where the emission is. ``A(lambda_eff) * Phi_neb`` is only

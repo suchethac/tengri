@@ -105,7 +105,7 @@ model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={
 model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={'type': 'none'}, redshift=Fixed(0.1))
 ```
 
-An optional group with no `'type'` but with other keys raises `ParameterError` with the required syntax; `igm` is the exception: a group without `'type'` falls back to the default IGM model (`'asada25'`).
+An optional group with no `'type'` but with other keys raises `ParameterError` with the required syntax.
 
 ### Wildcard rules and no-op detection
 
@@ -251,7 +251,7 @@ sfh={'type': 'dpl', 'all_params': FREE, 'beta': Uniform(1, 3), 'age_kernel': 'ci
 
 **Gotchas:**
 - `'age_kernel': 'dsps'` gives the same weights as `'cic'` (identical to round-off). DSPS's own histogram assigns each parcel wholly to one SSP node, which mis-places structure narrower than the node spacing (a 30 Myr burst at z = 2.5: 14-19 % in the FUV) and cannot see an onset or step edge between table rows (a zero `psb_flex` `tflex` gradient); first-order sharing of the exact integrand is the exact answer, so the zeroth-order definition is not offered. It is not a speed knob.
-- A field SFH accepts both names: the draw is the linear interpolation of its own lookback nodes, integrated with the nodes as knots. Without an explicit `age_kernel` a field SFH uses `'cic'`.
+- A field SFH accepts both names: the mean history is evaluated at every age, the field's modulation is interpolated linearly between its own lookback nodes, and the product is integrated with the nodes and the mean's edges as knots. Without an explicit `age_kernel` a field SFH uses `'cic'`.
 - Default `age_kernel` is `'cic'` for every SFH type.
 
 
@@ -514,7 +514,7 @@ shock={'type': 'mappings', 'norm': 'lhalpha', 'lhalpha': 10**42}  # erg/s
 ### IGM absorption: `igm`
 
 **Structural keys:**
-- `'type'`: IGM model: `'asada25'` (Inoue+2014 mean IGM plus the Asada+2025 Lyman-alpha damping wing of neutral gas around the galaxy; default), `'inoue'` (Inoue+2014 alone), `'madau'` (Madau+1995), `'meiksin06'` (Meiksin 2006), `'none'` (off). An `igm` group with no `'type'` takes the default model; omitting the `igm` group leaves IGM off.
+- `'type'`: IGM model: `'asada25'` (Inoue+2014 mean IGM plus the Asada+2025 Lyman-alpha damping wing of neutral gas around the galaxy), `'inoue'` (Inoue+2014 alone), `'madau'` (Madau+1995), `'meiksin06'` (Meiksin 2006), `'none'` (off). Required: an `igm` group with no `'type'` raises `ParameterError` and lists the models. Omitting the `igm` group leaves IGM off.
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
 - `'patchy'`: Patchy reionization: bool, default `False`. Adds the damping wing and Gunn-Peterson absorption of a partly neutral IGM outside an ionized bubble on top of the Inoue+2014 mean IGM, with parameters `x_HI` (volume-averaged neutral fraction) and `bubble_mpc` (bubble radius [proper Mpc]). At `x_HI = 0` it equals the mean IGM.
 - `'dla'`: Damped Lyman alpha: omit for no DLA, or give a dict of its parameters: `log_n_hi` (log10 column density [cm^-2]), `z` (absorber redshift; the source redshift when omitted), `b_turb` (turbulent broadening [km/s]) and `temp` (gas temperature [K]).
@@ -622,7 +622,6 @@ molecular={'h2': {'type': 'powerlaw', 'tau_si': Fixed(0.0), 'rates': 'flower_rou
 - `'blr'`: Broad-line region sub-block (with `'type'`, `'all_params'`, parameters).
 - `'feii'`: Iron emission sub-block (with `'type'`, `'all_params'`, parameters).
 - `'atten'`: AGN-specific attenuation sub-block (with `'type'`, `'all_params'`, parameters, and `'law'` for dust law selection).
-- `'lines'`: Deprecated: expands to `'nlr'` + `'blr'`.
 
 **Minimal example:**
 ```python

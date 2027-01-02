@@ -1030,6 +1030,9 @@ class _CatalogFitterOriginal:
             replacements["is_lower_limit"] = censor == -1
         return dataclasses.replace(template, **replacements)
 
+    #: True on the public class. ``Catalog.fit`` and a checkpoint block report on their own.
+    _reports_quality: bool = False
+
     def __init__(self, model, galaxies, data_type="photometry", *, approx="auto"):
         from tengri.inference.fitter import _is_per_age_cue
         from tengri.inference.jit_engine import CompileCache
@@ -1243,21 +1246,27 @@ class _CatalogFitterOriginal:
         from tengri.inference.fitter import resolve_method
 
         if fallback is not None and output_dir is None:
-            return self._run_with_fallback(
-                method,
-                fallback,
-                key=key,
-                chunk_size=chunk_size,
-                n_pad=n_pad,
-                devices=devices,
-                store=store,
-                percentiles=percentiles,
-                reducers=reducers,
-                properties=properties,
-                allow_unvalidated=allow_unvalidated,
-                record_refusals=True,
-                **kwargs,
-            )
+            # The fallback calls ``run`` again on this object: report the merged catalog only.
+            reports, self._reports_quality = self._reports_quality, False
+            try:
+                result = self._run_with_fallback(
+                    method,
+                    fallback,
+                    key=key,
+                    chunk_size=chunk_size,
+                    n_pad=n_pad,
+                    devices=devices,
+                    store=store,
+                    percentiles=percentiles,
+                    reducers=reducers,
+                    properties=properties,
+                    allow_unvalidated=allow_unvalidated,
+                    record_refusals=True,
+                    **kwargs,
+                )
+            finally:
+                self._reports_quality = reports
+            return self._report_quality(result)
 
         # Auto-select store mode based on catalog size if not specified
         if store is None:
@@ -1380,7 +1389,7 @@ class _CatalogFitterOriginal:
                 "devices": devices,
                 **{name: kwargs.pop(name) for name in ("verbose",) if name in kwargs},
             }
-            return run_checkpointed(
+            result = run_checkpointed(
                 self,
                 method,
                 output_dir,
@@ -1397,6 +1406,7 @@ class _CatalogFitterOriginal:
                     **kwargs,
                 },
             )
+            return self._report_quality(result)
 
         if resolved in self._NATIVE_VMAPPABLE:
             with bounded_scratch_memory():
@@ -1413,7 +1423,7 @@ class _CatalogFitterOriginal:
                 )
         elif resolved in _vmapped_mcmc_tags():
             with bounded_scratch_memory():
-                return self._run_native_mcmc(
+                result = self._run_native_mcmc(
                     resolved,
                     key=key,
                     chunk_size=chunk_size,
@@ -1425,6 +1435,7 @@ class _CatalogFitterOriginal:
                     properties=properties,
                     **kwargs,
                 )
+                return self._report_quality(result)
         else:
             # Both lists are DERIVED from the dispatch frozensets above, never
             # written out by hand: the previous hard-coded text still named only
@@ -1470,7 +1481,7 @@ class _CatalogFitterOriginal:
                     UserWarning,
                     stacklevel=2,
                 )
-            return self._run_sequential(
+            result = self._run_sequential(
                 method,
                 key=key,
                 store=store,
@@ -1480,6 +1491,7 @@ class _CatalogFitterOriginal:
                 record_refusals=record_refusals,
                 **kwargs,
             )
+            return self._report_quality(result)
 
     # ------------------------------------------------------------------
     # Internal: experimental opt-in fallback
@@ -1616,6 +1628,20 @@ class _CatalogFitterOriginal:
         merged.percentile_levels = cat_levels
         merged.store = store
         return merged
+
+    def _report_quality(self, result):
+        """Return ``result``, warning once when its galaxies miss the usual quality bar."""
+        if self._reports_quality:
+            from tengri.inference.sampler_health import warn_catalog_quality
+
+            # The caller of ``run``: this method, ``run``, then the user's line.
+            warn_catalog_quality(
+                result.posteriors,
+                backend=result.method,
+                refusals=result.refusals,
+                stacklevel=4,
+            )
+        return result
 
     def _sub_catalog(self, galaxies):
         """A catalog over a subset of these galaxies, sharing model and cache.
@@ -2837,7 +2863,7 @@ class _CatalogFitterOriginal:
         # (compile_signature, method) across runs and drops only stale
         # entries. For a same-shape catalog every galaxy hits the cache;
         # for a mixed-shape catalog the prior entry is dropped before
-        # the next compile, bounding peak RAM. No persistent() wrap
+        # the next compile, bounding peak RAM. No persistent cache mode
         # needed, the wrap was strictly worse for mixed-shape loops.
         for i, galaxy in enumerate(self.galaxies):
             if verbose:
@@ -2919,6 +2945,8 @@ class CatalogFitter(_CatalogFitterOriginal):
     imports, but the ``tengri.CatalogFitter`` re-export bypassed it, so the
     taught name never warned, #1369.)
     """
+
+    _reports_quality = True
 
     def __init__(self, model, galaxies, data_type="photometry", *, approx="auto"):
         warnings.warn(

@@ -77,6 +77,7 @@ def profile_model_components(fitter, mode):
         dust_gamma_dl=Fixed(0.1),
         nebular_ssp=True,
         apply_igm=True,
+        igm_model="asada25",
         redshift=Fixed(1.0),
     )
 
@@ -140,6 +141,7 @@ def main():
         dust_gamma_dl=Uniform(0.0, 0.2),
         nebular_ssp=True,
         apply_igm=True,
+        igm_model="asada25",
         redshift=Fixed(1.0),
     )
 

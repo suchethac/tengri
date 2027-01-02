@@ -1044,18 +1044,6 @@ PROFILE_MASS_BACKENDS = frozenset(
     }
 )
 
-#: Backends that take a Hessian of the objective function and therefore trigger
-#: the known float32 NaN failure in the SED model's photometry Hessian
-#: (bench/reports/2026-09-11_profile_mass_20s.md, Finding 8). Currently laplace only.
-#: Preconditioning's ``negative_hessian_metric`` (optional metric whitening for
-#: Hamiltonian samplers) takes a Hessian under float32 but is caught downstream by
-#: the metric's non-finiteness check (see ``preconditioning.py``'s
-#: ``FLOAT32_METRIC_CLAUSE``), with the dtype named in the error message. The float32
-#: NaN is **not** specific to ``profile_mass`` — it reproduces on the plain objective
-#: with ``profile_mass=False`` — so float32 refusal names which objective this is, not
-#: which fitting path triggered it.
-HESSIAN_BACKEND_SET = frozenset({"laplace"})
-
 
 def disable_profile_mass(fitter: Fitter, reason: str) -> None:
     """Undo the working-spec rewrite so the fitter samples the mass again.

@@ -191,6 +191,16 @@ class WG00AttenuationSEDComponent(TemplateThreading):
             ),
             DerivedKey("log_L_ir", "dex", "log10(L_ir / (erg/s)); float32-safe form"),
             DerivedKey(
+                "log_L_ir_offset",
+                "dex",
+                "Logarithmic scale offset for dust-IR unit-spectrum restoration",
+            ),
+            DerivedKey(
+                "L_ir_factor",
+                "",
+                "Linear factor on dust-IR unit-luminosity arrays",
+            ),
+            DerivedKey(
                 "log_L_absorbed",
                 "dex",
                 "log10(L_absorbed / (erg/s)); the ABSORBED energy budget, "
@@ -350,7 +360,7 @@ class WG00AttenuationSEDComponent(TemplateThreading):
             warn_if_corrupt,
         )
         from tengri.utils.physics_constants import C_AA
-        from tengri.utils.scale import pow10
+        from tengri.utils.scale import ZERO_PEAK_PER_LUMINOSITY, apply_log10_scale, pow10
 
         nu = C_AA / state.wave
         _eb_cutoff = None if self.config.lyc_in_energy_balance else LYMAN_LIMIT_AA
@@ -404,6 +414,8 @@ class WG00AttenuationSEDComponent(TemplateThreading):
             from tengri.utils.sed_quantities import LOG10_L_SUN
 
             log_l_ir = jnp.asarray(params["dust_log_L_ir"]) + LOG10_L_SUN
+            log_l_ir_offset = log_l_ir
+            l_ir_factor = jnp.asarray(1.0)
         else:
             # dust_eta_balance: L_IR = eta * L_absorbed. Same log-space
             # treatment as component.py/two_component.py, so the parameter
@@ -420,7 +432,9 @@ class WG00AttenuationSEDComponent(TemplateThreading):
                 log_l_absorbed + jnp.log10(jnp.where(eta_positive, eta_balance, 1.0)),
                 -jnp.inf,
             )
-        l_ir = pow10(log_l_ir)
+            log_l_ir_offset = log_l_absorbed
+            l_ir_factor = jnp.where(eta_balance < 0.0, 0.0, eta_balance)
+        l_ir = apply_log10_scale(l_ir_factor, log_l_ir_offset, zero_peak=ZERO_PEAK_PER_LUMINOSITY)
         l_absorbed = pow10(log_l_absorbed)
 
         derived_overrides = dict(
@@ -429,6 +443,8 @@ class WG00AttenuationSEDComponent(TemplateThreading):
             L_ir=l_ir,
             L_absorbed=l_absorbed,
             log_L_ir=log_l_ir,
+            log_L_ir_offset=log_l_ir_offset,
+            L_ir_factor=l_ir_factor,
             log_L_absorbed=log_l_absorbed,
         )
         # The nebular light and the shock light are republished through the same screen as

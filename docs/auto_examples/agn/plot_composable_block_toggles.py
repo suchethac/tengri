@@ -2,7 +2,7 @@
 Cumulative buildup of the GRAHSP AGN recipe, one sub-block at a time
 =====================================================================
 
-The ``agn.disc``, ``agn.lines``, ``agn.feii``, ``agn.torus``,
+The ``agn.disc``, ``agn.nlr``, ``agn.blr``, ``agn.feii``, ``agn.torus``,
 ``agn.atten`` sub-blocks of ``SEDModel.build`` are composable: turning
 one on at a time and overlaying the all-on reference (dashed gray)
 shows which features each sub-block contributes. Five panels at fixed

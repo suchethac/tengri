@@ -140,7 +140,6 @@ from tengri.parameters._dust_keys import (
 from tengri.parameters.agn_ownership import (  # noqa: F401
     _AGN_CATEGORY_WIDE_COMPANION_PARAMS,
     _AGN_CONSUMES_CATEGORY,
-    _AGN_IR_FRAC_LEGACY_SPELLINGS,
     _AGN_IR_FRAC_SPELLINGS,
     _AGN_PARTITION,
     _AGN_SUBBLOCK_COMPANION_KEY,
@@ -349,15 +348,10 @@ def _default_fixed_value(param_name: str, registry_default: Distribution) -> flo
        across the several stellar metallicity models).
     2. ``registry_default.default``: the per-declaration default set on the
        ``Distribution`` itself via #478 (``Uniform(lo, hi, default=...)``).
-    3. ``ParameterDefaultMissingError``: every declared free parameter must
-       carry one of the above. The pre-#478 fallback to
-       ``registry_default.unstandardize(0.0)`` (the prior midpoint) is gone:
-       for symmetric ranges the midpoint often coincided with the physical
-       default (``Uniform(-2, 2)`` → 0.0 = solar for ``gas_logno``) but for
-       skewed ranges it silently injected non-physical values (``Uniform(0, 5)``
-       for ``gas_logn = log10(n_H/cm^-3)`` → 2.5 = 316 cm⁻³, three times the
-       CIGALE-canonical 100 cm⁻³). Forcing an explicit default at the
-       declaration site eliminates that class of silent footgun.
+    3. The prior midpoint, ``registry_default.unstandardize(0.0)``, with a
+       ``UserWarning``. The midpoint can be a poor physical value (``Uniform(0, 5)``
+       for ``gas_logn = log10(n_H/cm^-3)`` gives 2.5, or 316 cm⁻³, against the usual
+       100 cm⁻³), so a parameter should declare its ``default=``.
     """
     if param_name in _CANONICAL_FIXED_DEFAULTS:
         return _CANONICAL_FIXED_DEFAULTS[param_name]
@@ -518,7 +512,6 @@ _WG00_STRUCTURES = ("homogeneous", "clumpy")
 #: a pure function of static state.
 _LAZY_DUST_EMISSION_TYPES = frozenset(
     {
-        "dl07_tabulated",
         # AGNfitter-rX DH02_CE01 legacy cold-dust library: an engine-only
         # tabulated model registered lazily in DUST_EMISSION_MODELS (no
         # SEDModelComponent), so it is not discovered via the _REGISTRY
@@ -526,6 +519,11 @@ _LAZY_DUST_EMISSION_TYPES = frozenset(
         "dh02_ce01",
     }
 )
+
+#: Retired dust emission spellings: retired name -> current spelling.
+#: Refused outright (no alias, no warning): :func:`_translate_dust_emission`
+#: and :class:`tengri.Parameters` raise before the unknown-name refusal.
+RETIRED_DUST_EMISSION_TYPES: dict[str, str] = {"dl07_tabulated": "draine_li2007"}
 
 
 def _valid_dust_emission_types() -> frozenset[str]:
@@ -588,7 +586,7 @@ def _dust_emission_component_class(emission_type: str):
     -------
     type or None
         The registered class, or ``None`` for a name that resolves only through
-        the lazy loader cache (``dl07_tabulated``) and has no component.
+        the lazy loader cache (``dh02_ce01``) and has no component.
     """
     from tengri.components.sed_model_component import _REGISTRY
     from tengri.forward.component_factory import _EMISSION_TYPE_ALIASES
@@ -1227,8 +1225,8 @@ def parse_groups(**kwargs) -> Parameters:
     ------
     ValueError
         If an unknown group key, unknown type value, or unknown parameter
-        name is provided. Also raised if both deprecated 'lines' and
-        'nlr'/'blr' sub-blocks are provided under 'agn'.
+        name is provided. Also raised for a 'lines' sub-block under 'agn':
+        write 'nlr' and 'blr'.
 
     Notes
     -----
@@ -1503,8 +1501,8 @@ def parse_groups(**kwargs) -> Parameters:
             group_dict = dla_val if isinstance(dla_val, dict) else igm_dict
         elif group == "agn" or group.startswith("agn."):
             # AGN params live in a two-level nest: shared (`agn` itself) and
-            # five sub-blocks (`agn.disc`, `agn.torus`, `agn.lines`, `agn.feii`,
-            # `agn.atten`). Users naturally place a shared parameter inside
+            # six sub-blocks (`agn.disc`, `agn.torus`, `agn.nlr`, `agn.blr`,
+            # `agn.feii`, `agn.atten`). Users naturally place a shared parameter inside
             # a sub-block (`agn={'disc': {'agn_log_lbol': Uniform(...)}}`)
             # or (less commonly) a sub-block parameter at the top level.
             # Both should work. Build a merged search view across the
@@ -3505,8 +3503,7 @@ def _agn_ir_frac_explicit_and_active(agn_dict: object) -> bool:
 
     Checked on the RAW dict, before alias/short-key resolution runs (this is
     consulted while computing wildcard scopes, upstream of per-parameter
-    resolution) -- every spelling in :data:`_AGN_IR_FRAC_SPELLINGS` is tried,
-    since a user may write any of the full/short, canonical/legacy forms.
+    resolution), in its short and full spelling.
 
     Parameters
     ----------
@@ -3536,15 +3533,6 @@ def _agn_ir_frac_explicit_and_active(agn_dict: object) -> bool:
     short_name = _extract_short_name("agn_ir_frac", {})
     if short_name in view:
         written.append(view[short_name])
-    # The legacy spellings the view does not resolve, at the top level ONLY.
-    # fracAGN is a top-level key (R38): every sub-block placement of any of its
-    # four spellings is refused by _translate_agn, so scanning sub-dicts here
-    # could only ever disagree with what the builder honors -- which is exactly
-    # what it did, silently narrowing agn_torus_frac out of the torus wildcard
-    # on the strength of a sub-block key the builder dropped.
-    for key in _AGN_IR_FRAC_LEGACY_SPELLINGS:
-        if key in agn_dict:
-            written.append(agn_dict[key])
     # Any active write makes it active: an answer that depended on which
     # spelling was reached first would depend on set iteration order.
     return any(_fracagn_value_is_active(value) for value in written)
@@ -4392,6 +4380,8 @@ def _translate_sfh(sfh_dict: dict, result: dict) -> None:
         result["mean_sfh_type"] = ["dpl", "field"]
         return
 
+    from tengri.components.stellar.sfh.registry import RETIRED_SFH_TYPES, UNVALIDATED_SFH_TYPES
+
     valid = _valid_sfh_types()
     if not isinstance(sfh_type, (str, list)):
         raise TypeError(
@@ -4413,6 +4403,7 @@ def _translate_sfh(sfh_dict: dict, result: dict) -> None:
                     valid,
                     keyword=None,
                     n_suggestions=3,
+                    alias_hint=RETIRED_SFH_TYPES.get(type_name),
                     extra=(
                         " This name is in composition. Replace it inside the "
                         "sfh 'type' list, not with a scalar 'type='."
@@ -4420,8 +4411,6 @@ def _translate_sfh(sfh_dict: dict, result: dict) -> None:
                 )
         result["mean_sfh_type"] = sfh_type
         return
-
-    from tengri.components.stellar.sfh.registry import UNVALIDATED_SFH_TYPES
 
     if sfh_type in UNVALIDATED_SFH_TYPES:
         raise ValueError(
@@ -4431,7 +4420,14 @@ def _translate_sfh(sfh_dict: dict, result: dict) -> None:
         )
 
     if sfh_type not in valid:
-        raise _unknown_name_error("SFH type", sfh_type, valid, keyword="type", n_suggestions=3)
+        raise _unknown_name_error(
+            "SFH type",
+            sfh_type,
+            valid,
+            keyword="type",
+            n_suggestions=3,
+            alias_hint=RETIRED_SFH_TYPES.get(sfh_type),
+        )
 
     result["mean_sfh_type"] = sfh_type
 
@@ -5833,6 +5829,11 @@ def _translate_dust_emission(dust_emis_dict: dict, result: dict) -> None:
         # off switch. Leave result['dust_emission'] unset (its off default).
         emission_type = None
     if emission_type is not None:
+        if emission_type in RETIRED_DUST_EMISSION_TYPES:
+            raise ValueError(
+                f"'{emission_type}' is removed: "
+                f"write '{RETIRED_DUST_EMISSION_TYPES[emission_type]}'."
+            )
         # Dust IR emission types are engine names (modified_blackbody, dale2014,
         # dl07, dl14, astrodust, etc.) resolved by the DUST_EMISSION_MODELS loader cache.
         valid_emission_types = _valid_dust_emission_types()
@@ -6232,15 +6233,12 @@ def _translate_igm(igm_dict: dict, result: dict) -> None:
     is provided, IGM is activated. If igm={'type': 'none'} is provided, IGM is
     deactivated. The apply_igm secondary switch is retired.
 
-    A dict without ``type`` gets ``DEFAULT_IGM_MODEL``,
-    the default of the flat ``Parameters(igm_model=...)`` as well, so one model written
-    either way has one transmission curve. ``patchy`` replaces the damping wing by its own
-    and sits on the Inoue+2014 mean, so a typeless patchy dict names that mean.
+    A dict without ``type`` raises: the transmission model is the user's choice.
+    ``patchy`` replaces the damping wing by its own and sits on the Inoue+2014 mean.
     """
-    from tengri.components.igm._models import DEFAULT_IGM_MODEL
+    from tengri.components.igm._models import require_igm_model
 
-    default = "inoue14" if igm_dict.get("patchy", False) else DEFAULT_IGM_MODEL
-    igm_type = _normalize_off_switch(igm_dict.get("type", default))
+    igm_type = _normalize_off_switch(require_igm_model(igm_dict.get("type"), "igm={'type': ...}"))
 
     # Validate type
     valid_igm = _valid_igm_types()
@@ -6891,10 +6889,9 @@ def _translate_xray(xray_dict: dict, result: dict) -> None:
 
 #: AGN sub-block keys recognized by the nested-dict grammar. Used when
 #: walking a user's top-level ``agn`` dict to tell sub-block dicts apart
-#: from per-parameter overrides. The new split includes independent ``nlr``
-#: and ``blr`` categories; ``lines`` is deprecated (expanded to an (nlr, blr)
-#: pair via expand_lines_alias).
-_AGN_SUBBLOCK_KEYS = frozenset({"disc", "torus", "nlr", "blr", "feii", "atten", "lines"})
+#: from per-parameter overrides. The categories are ``disc``, ``torus``,
+#: independent ``nlr`` and ``blr``, ``feii`` and ``atten``.
+_AGN_SUBBLOCK_KEYS = frozenset({"disc", "torus", "nlr", "blr", "feii", "atten"})
 
 #: Per-group structural keys the grammar accepts on top of declared params.
 #: Keys nested in a sub-block (e.g. ``dust.emission``) appear separately.
@@ -7050,8 +7047,6 @@ _GROUP_STRUCTURAL_KEYS: dict[str, frozenset[str]] = {
     "agn.blr": frozenset({"type", "*", "all_params"}),
     "agn.feii": frozenset({"type", "*", "all_params"}),
     "agn.atten": frozenset({"type", "*", "all_params", "law", "polar_law"}),
-    # Deprecated: agn.lines is expanded to (agn.nlr, agn.blr) via expand_lines_alias
-    "agn.lines": frozenset({"type", "*", "all_params"}),
     "foreground": frozenset({"ebmv_mw", "law", "rv"}),
 }
 
@@ -7429,8 +7424,7 @@ def _name_spellings(full_names: Iterable[str]) -> set[str]:
     Returns
     -------
     set of str
-        Both the full and short spelling of each name, plus both spellings of
-        every legacy alias it carries.
+        Both the full and short spelling of each name.
 
     Notes
     -----
@@ -7439,19 +7433,10 @@ def _name_spellings(full_names: Iterable[str]) -> set[str]:
     the unnarrowed one. Expanding a narrowed set by hand is how a guard starts
     rejecting the full-name spelling of a key it accepts in short form.
     """
-    from tengri.parameters._aliases import legacy_names_for
-
     out: set[str] = set()
     for full_name in full_names:
         out.add(full_name)
         out.add(_extract_short_name(full_name, {}))
-        # Legacy spellings stay accepted so a rename does not turn a working
-        # group dict into "Unknown key" (#1296). The override lookup warns
-        # when one is actually used; admitting them here only stops the
-        # validator rejecting them first.
-        for legacy_full in legacy_names_for(full_name):
-            out.add(legacy_full)
-            out.add(_extract_short_name(legacy_full, {}))
     return out
 
 
@@ -7786,27 +7771,13 @@ def _agn_block_selection(agn_top: dict) -> dict[str, str]:
     dict of str to str
         The selected block type of every sub-block that names one: a string ``'type'``,
         or the ``atten`` law form (:func:`_agn_sub_block_type`).
-        A deprecated ``lines`` sub-block contributes its ``nlr`` and ``blr`` types,
-        expanded by the grammar's own :func:`expand_lines_alias`. An explicit
-        ``nlr`` / ``blr`` takes precedence; the grammar refuses the two together.
     """
-    from tengri.components.agn.blocks._aliases import expand_lines_alias
-
     selection: dict[str, str] = {}
     for cat in _AGN_SELECTABLE_CATEGORIES:
         sub = agn_top.get(cat)
         block_type = _agn_sub_block_type(cat, sub) if isinstance(sub, dict) else "none"
         if block_type != "none":
             selection[cat] = block_type
-    lines = agn_top.get("lines")
-    if isinstance(lines, dict) and isinstance(lines.get("type"), str):
-        try:
-            nlr_type, blr_type = expand_lines_alias(lines["type"])
-        except ValueError:
-            # An unknown alias is refused by the grammar with its own message.
-            return selection
-        selection.setdefault("nlr", nlr_type)
-        selection.setdefault("blr", blr_type)
     return selection
 
 
@@ -9288,9 +9259,8 @@ def _translate_agn(agn_dict: dict, result: dict) -> None:
     ``type='composable'`` (or absent), the sub-block selectors are honored.
     Mixing a non-composable ``type`` with sub-blocks is an error.
 
-    The deprecated ``lines`` sub-block (which combined NLR and BLR) is
-    expanded to independent ``nlr`` and ``blr`` sub-blocks via
-    ``expand_lines_alias``, with a ``DeprecationWarning`` emitted.
+    A ``lines`` sub-block raises: the narrow and broad lines are the independent
+    ``nlr`` and ``blr`` sub-blocks.
 
     Parameters
     ----------
@@ -9303,9 +9273,13 @@ def _translate_agn(agn_dict: dict, result: dict) -> None:
     ------
     ValueError
         If unknown block type, unknown model type, or invalid block
-        specification. Also raised if both ``lines`` and ``nlr``/``blr``
-        are provided.
+        specification, or if the removed ``lines`` sub-block is given.
     """
+    if "lines" in agn_dict:
+        raise ValueError(
+            "The AGN 'lines' sub-block is removed: write independent 'nlr' and 'blr' "
+            "sub-blocks, agn={'nlr': {'type': ...}, 'blr': {'type': ...}}."
+        )
     # R17 (Task 16): the retired agn_band_frac reaches its replacement from
     # wherever a pre-rename config wrote it, which is overwhelmingly the agn
     # top level (reproduction/prospect_r/01_prospect_r.py wrote it there), not
@@ -9322,7 +9296,7 @@ def _translate_agn(agn_dict: dict, result: dict) -> None:
     # detector saw all four -- so a dropped key still narrowed agn_torus_frac
     # out of the torus wildcard, and the conflict guard, which reads
     # provenance, did not fire.
-    for sub_name in (*_AGN_SUBBLOCK_KEYS, "lines"):
+    for sub_name in _AGN_SUBBLOCK_KEYS:
         sub_spec = agn_dict.get(sub_name)
         if not isinstance(sub_spec, dict):
             continue
@@ -9409,66 +9383,7 @@ def _translate_agn(agn_dict: dict, result: dict) -> None:
     # Activate composable model
     result["agn_model"] = "composable"
 
-    # Handle deprecated `lines` sub-block: expand to independent nlr/blr
-    # and emit a DeprecationWarning.
     agn_dict = dict(agn_dict)  # Shallow copy to avoid modifying the original
-    if "lines" in agn_dict:
-        lines_spec = agn_dict.pop("lines")
-        # Check for conflicting specification: both lines and nlr/blr
-        if isinstance(lines_spec, dict) and ("nlr" in agn_dict or "blr" in agn_dict):
-            raise ValueError(
-                "Cannot specify both deprecated 'lines' sub-block and "
-                "the new 'nlr' and/or 'blr' sub-blocks. Use only 'nlr' "
-                "and 'blr', or update your code to use the new grammar."
-            )
-        # Expand the deprecated lines type to (nlr_type, blr_type)
-        if isinstance(lines_spec, dict):
-            lines_type = lines_spec.get("type", "none")
-            from tengri.components.agn.blocks._aliases import expand_lines_alias
-
-            try:
-                nlr_type, blr_type = expand_lines_alias(lines_type)
-            except ValueError as e:
-                raise ValueError(f"Invalid 'lines' type in agn dict: {e}") from e
-
-            # Emit the deprecation warning
-            warnings.warn(
-                f"The AGN 'lines' slot is deprecated; use independent 'nlr' "
-                f"and 'blr' slots. 'lines' type '{lines_type}' maps to "
-                f"nlr='{nlr_type}', blr='{blr_type}'.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-
-            # Construct nlr and blr sub-blocks from the expanded types.
-            # Carry over any wildcard and per-param overrides from lines.
-            nlr_spec = {"type": nlr_type}
-            blr_spec = {"type": blr_type}
-
-            # Copy over wildcard and per-param overrides from lines_spec.
-            # Heuristic: parameters with "blr" in the name go to blr only;
-            # those with "nlr" go to nlr only; wildcard and other params
-            # replicate to both.
-            for key, val in lines_spec.items():
-                if key == "type":
-                    continue
-                if key == "*":
-                    # Wildcard applies to both sub-blocks
-                    nlr_spec["*"] = val
-                    blr_spec["*"] = val
-                elif isinstance(key, str) and "blr" in key:
-                    # BLR-specific parameter
-                    blr_spec[key] = val
-                elif isinstance(key, str) and "nlr" in key:
-                    # NLR-specific parameter
-                    nlr_spec[key] = val
-                else:
-                    # Ambiguous or shared: replicate to both
-                    nlr_spec[key] = val
-                    blr_spec[key] = val
-
-            agn_dict["nlr"] = nlr_spec
-            agn_dict["blr"] = blr_spec
 
     # Define the six canonical sub-blocks and their type validator sets
     block_specs = {
@@ -9824,7 +9739,7 @@ def _partition_by_group(
     return partition
 
 
-def _override_key_for(param_name: str, group_dict: dict, *, warn: bool = True) -> str | None:
+def _override_key_for(param_name: str, group_dict: dict) -> str | None:
     """The key in ``group_dict`` that overrides ``param_name``, or None.
 
     Parameters
@@ -9833,25 +9748,18 @@ def _override_key_for(param_name: str, group_dict: dict, *, warn: bool = True) -
         Full parameter name (``sfh_dpl_alpha``).
     group_dict : dict
         The user's group dict.
-    warn : bool, optional
-        Emit the once-per-name deprecation warning when the match is a legacy
-        spelling. Default True. Pass False from a *validator* that only reads
-        the dict, so a build does not warn twice for one key.
 
     Returns
     -------
     str or None
         The matching key, in the grammar's own order of precedence: the short
-        form (``logU``), then the full-prefixed form (``neb_logU``), then each
-        legacy alias in both spellings.
+        form (``logU``), then the full-prefixed form (``neb_logU``).
 
     Notes
     -----
     Both spellings are accepted because :func:`_short_names_for_group` admits
     both, so silently dropping the full-prefixed form here would be a footgun
-    (#424). A renamed parameter also invalidates its *short* key: after
-    ``agn_frac`` became ``agn_lum_ratio``, ``agn={'frac': 0.5}`` read as
-    "Unknown key" (#1296), so legacy spellings resolve too.
+    (#424).
 
     Factored out so that every reader of a group dict resolves the same key.
     A guard that reads only one spelling is a guard with a documented bypass:
@@ -9864,15 +9772,6 @@ def _override_key_for(param_name: str, group_dict: dict, *, warn: bool = True) -
     if param_name != short_name and param_name in group_dict:
         return param_name
 
-    from tengri.parameters._aliases import _warn_once_if_legacy, legacy_names_for
-
-    for legacy_full in legacy_names_for(param_name):
-        legacy_short = _extract_short_name(legacy_full, group_dict)
-        for candidate in (legacy_short, legacy_full):
-            if candidate in group_dict:
-                if warn:
-                    _warn_once_if_legacy(candidate, short_name)
-                return candidate
     return None
 
 
@@ -10682,17 +10581,20 @@ def parameters_to_groups(spec: Parameters) -> dict:
             wildcard_key = WILDCARD_ALIAS if not explicit_params else WILDCARD_ALIAS_OTHER
             group_output[wildcard_key] = wildcard_intent
 
-    # Also add groups that have no params but have a configured type (e.g., neb='none')
+    # Also add groups that have no params but have a configured type (e.g., neb='none').
+    # A sub-block (``igm.dla``) creates its parent's dict, which still needs the type.
     for group_name in sorted(_TOP_LEVEL_TYPED_GROUPS):
-        if group_name not in result:
+        if group_name not in groups_dict:
             type_value = _extract_group_type(group_name, spec)
             # Normalize a list type to the tuple the cached default holds, so
             # a composed SFH is not reported as differing from itself.
             comparable = tuple(type_value) if isinstance(type_value, list) else type_value
             if type_value is not None and (
-                type_value == "none" or comparable != _default_group_type(group_name)
+                group_name in result
+                or type_value == "none"
+                or comparable != _default_group_type(group_name)
             ):
-                result[group_name] = {"type": type_value}
+                result[group_name] = {"type": type_value, **result.get(group_name, {})}
 
     # Groups carrying structural settings but owning no declared parameters
     # never entered the per-group loop above, so their settings would vanish
